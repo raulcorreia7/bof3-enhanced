@@ -496,11 +496,17 @@ void Bof3BattleHealth(u32* current, u32* maximum)
     }
 }
 
+extern OT_TYPE g_GfxLayerLinks[][GFX_LAYER_COUNT];
+
 int Bof3NativeIsGpuTag(const void* base, unsigned long offset)
 {
     if (base == g_AreaCellPrims)
     {
         return offset == offsetof(POLY_FT4, tag);
+    }
+    if (base == g_GfxLayerLinks)
+    {
+        return offset == 0;
     }
     if (base != g_GfxBuffers)
     {

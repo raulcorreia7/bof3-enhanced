@@ -626,10 +626,7 @@ void VerifyVideoExchange(psx::IVideo& cpu, psx::IVideo& display)
 
 bool CheckBoundary(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video)
 {
-    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
-    {
-        VerifyResidentGpuTags(disc, game, video);
-    }
+    VerifyResidentGpuTags(disc, game, video);
     const auto cpu = psx::MakeHeadlessVideo();
     VerifyVideoExchange(*cpu, video);
     CHECK(machine::test::CheckContinuation(disc, game, *cpu));

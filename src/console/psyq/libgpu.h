@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 #ifndef OT_TYPE
-typedef psx_uptr OT_TYPE;
+typedef psyq_ot_tag_t OT_TYPE;
 #endif
 #ifndef O_TAG
 typedef psyq_ot_tag_t O_TAG;

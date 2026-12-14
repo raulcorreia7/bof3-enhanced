@@ -255,7 +255,7 @@ bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
         {
             return true;
         }
-        return (raw >> kGuestAddrShift) == 0U &&
+        return (static_cast<std::uint64_t>(raw) >> kGuestAddrShift) == 0U &&
                psx::HostPointer(static_cast<std::uint32_t>(raw)) != nullptr;
     }
     else

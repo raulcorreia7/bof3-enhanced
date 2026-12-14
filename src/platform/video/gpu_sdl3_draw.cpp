@@ -1127,7 +1127,8 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
                              ((static_cast<std::uint32_t>(first.v) & kByteMask) << kByteShift);
     const std::uint64_t name = motion.owner.name;
     const std::uint32_t part = motion.owner_part++;
-    const auto bucket = (name != 0U ? name + part : key ^ uv) % motion.current.heads.size();
+    const auto bucket = static_cast<std::size_t>((name != 0U ? name + part : key ^ uv) %
+                                                 motion.current.heads.size());
     auto& head = motion.current.heads[bucket];
     auto& surface = motion.current.surfaces.emplace_back(
         FieldMotion::Surface{{}, key, head, points.size(), name, part});

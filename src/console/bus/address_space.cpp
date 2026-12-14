@@ -287,7 +287,7 @@ std::uint64_t EncodeGpuTagAddress(const void* host) noexcept
         return 0ULL;
     }
     const auto masked = static_cast<std::uint64_t>(raw) & kGpuTagTermAddr;
-    if (masked == kGpuTagTermAddr)
+    if (masked == kGpuTagTermAddr || raw == std::numeric_limits<std::uintptr_t>::max())
     {
         return kGpuTagTermAddr;
     }
@@ -296,13 +296,10 @@ std::uint64_t EncodeGpuTagAddress(const void* host) noexcept
         return static_cast<std::uint64_t>(guest);
     }
     // Area packet lists use the head as the first tag, then link its encoded address again.
-    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    if ((static_cast<std::uint64_t>(raw) >> kHighWordShift) == 0U &&
+        HostPointer(static_cast<std::uint32_t>(raw)) != nullptr)
     {
-        if ((raw >> kHighWordShift) == 0U &&
-            HostPointer(static_cast<std::uint32_t>(raw)) != nullptr)
-        {
-            return raw;
-        }
+        return static_cast<std::uint64_t>(raw);
     }
     s_gpu_tag_host_fallback = true;
     return masked;
