@@ -32,6 +32,7 @@ constexpr int kMaxPostBattleRecovery = 3;
 constexpr int kMaxFieldStepRegen = 3;
 constexpr int kMaxFishingTensionMode = 3;
 constexpr int kMaxDesertWaterMode = 2;
+constexpr int kMaxLevelLockMask = 0xFF;
 } // namespace
 
 int ClampCheatMultiplier(int value) noexcept
@@ -97,6 +98,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .second_wind = m_settings.second_wind,
         .shared_training = m_settings.shared_training,
         .master_learn_all = m_settings.master_learn_all,
+        .level_lock = static_cast<std::uint32_t>(m_settings.level_lock),
     };
 }
 
@@ -135,6 +137,7 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     m_settings.second_wind = settings.second_wind;
     m_settings.shared_training = settings.shared_training;
     m_settings.master_learn_all = settings.master_learn_all;
+    m_settings.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);
     if (m_apply != nullptr)
     {
         m_apply(Frame());

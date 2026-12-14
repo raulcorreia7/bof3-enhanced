@@ -59,6 +59,7 @@ struct CheatSettings
     bool second_wind = false;
     bool shared_training = false;
     bool master_learn_all = false;
+    int level_lock = 0;
 
     [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;
 };

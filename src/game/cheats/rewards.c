@@ -32,6 +32,7 @@ enum
     kBountyMidPercent = 150,
     kBountyEarlyPercent = 100,
     kPercent = 100,
+    kHookExpGrant = 135,
     kCleanseStatusMask = STATUS_POISONED | STATUS_BLIND | STATUS_SLEEPING | STATUS_CONFUSED
 };
 
@@ -126,6 +127,8 @@ int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
     s_sort_orders_dirty = 0U;
     return 1;
 }
+static uint32_t s_runtime_level_lock_override = 0U;
+static uint32_t s_runtime_level_lock_value = 0U;
 
 static RewardOptions NormalizeOptions(const RewardOptions* in)
 {
@@ -197,6 +200,68 @@ void Rewards_ResetRuntime(void)
     }
     s_last_battle_exp = 0;
     s_step_regen_counter = 0;
+    s_runtime_level_lock_override = 0U;
+    s_runtime_level_lock_value = 0U;
+}
+
+static int CharacterSlotFromId(int char_id)
+{
+    switch (char_id)
+    {
+    case CHAR_ID_RYU_YOUNG:
+    case CHAR_ID_RYU_ADULT:
+    case CHAR_ID_RYU_PAJAMAS:
+        return CHAR_INDEX_RYU;
+    case CHAR_ID_NINA_YOUNG:
+    case CHAR_ID_NINA_ADULT:
+        return CHAR_INDEX_NINA;
+    case CHAR_ID_GARR:
+        return CHAR_INDEX_GARR;
+    case CHAR_ID_TEEPO:
+        return CHAR_INDEX_TEEPO;
+    case CHAR_ID_REI:
+        return CHAR_INDEX_REI;
+    case CHAR_ID_MOMO:
+        return CHAR_INDEX_MOMO;
+    case CHAR_ID_PECO:
+        return CHAR_INDEX_PECO;
+    case CHAR_ID_WHELP:
+        return CHAR_INDEX_WHELP;
+    default:
+        return -1;
+    }
+}
+
+bool Rewards_LevelLocked(int char_index)
+{
+    if (char_index < 0 || char_index >= CHAR_INDEX_COUNT)
+    {
+        return false;
+    }
+    const uint32_t bit = 1U << (unsigned)char_index;
+    if ((s_runtime_level_lock_override & bit) != 0U)
+    {
+        return (s_runtime_level_lock_value & bit) != 0U;
+    }
+    return (s_options.level_lock & bit) != 0U;
+}
+
+void Rewards_SetLevelLocked(int char_index, bool locked)
+{
+    if (char_index < 0 || char_index >= CHAR_INDEX_COUNT)
+    {
+        return;
+    }
+    const uint32_t bit = 1U << (unsigned)char_index;
+    s_runtime_level_lock_override |= bit;
+    if (locked)
+    {
+        s_runtime_level_lock_value |= bit;
+    }
+    else
+    {
+        s_runtime_level_lock_value &= ~bit;
+    }
 }
 
 static int64_t Cap(int64_t value, int64_t ceiling)
@@ -576,6 +641,11 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         }
         return s_sort_orders[list] >= 0 ? (int64_t)s_sort_orders[list] : value;
     }
+    case kHookExpGrant:
+    {
+        const int slot = CharacterSlotFromId(va_arg(context, int));
+        return Rewards_LevelLocked(slot) ? 0 : value;
+    }
     default:
         return value;
     }
@@ -675,6 +745,10 @@ static void ApplyBenchExpShare(void)
         unsigned slot;
         int in_battle = 0;
         if (saved->level == 0 || saved->stats.max_hp == 0 || saved->name[0] == 0)
+        {
+            continue;
+        }
+        if (Rewards_LevelLocked((int)i))
         {
             continue;
         }

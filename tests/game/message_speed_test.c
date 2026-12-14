@@ -270,9 +270,77 @@ static int TestRewards(void)
     return 0;
 }
 
+static int TestLevelLock(void)
+{
+    const int kHookExpGrant = 135;
+    RewardOptions options = {
+        .exp_multiplier = 1,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .encounter_rate_percent = 100,
+        .bench_exp_percent = 50,
+        .ap_cost_percent = 100,
+        .dragon_ap_percent = 100,
+        .shop_buy_percent = 100,
+        .shop_sell_percent = 100,
+        .fairy_speed = 1,
+        .level_lock = (1U << CHAR_INDEX_RYU) | (1U << CHAR_INDEX_WHELP),
+    };
+    Rewards_ResetRuntime();
+    Rewards_Configure(&options);
+    CHECK(Rewards_LevelLocked(CHAR_INDEX_RYU));
+    CHECK(!Rewards_LevelLocked(CHAR_INDEX_NINA));
+    CHECK(Rewards_LevelLocked(CHAR_INDEX_WHELP));
+    CHECK(!Rewards_LevelLocked(-1) && !Rewards_LevelLocked(CHAR_INDEX_COUNT));
+    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_RYU_YOUNG) == 0);
+    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_RYU_ADULT) == 0);
+    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_WHELP) == 0);
+    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_NINA_ADULT) == 250);
+
+    Rewards_SetLevelLocked(CHAR_INDEX_NINA, true);
+    Rewards_SetLevelLocked(CHAR_INDEX_RYU, false);
+    Rewards_Configure(&options);
+    CHECK(Rewards_LevelLocked(CHAR_INDEX_NINA));
+    CHECK(!Rewards_LevelLocked(CHAR_INDEX_RYU));
+    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_NINA_YOUNG) == 0);
+    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_RYU_YOUNG) == 250);
+
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    g_Battle.party_count = 1;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_YOUNG;
+    g_SaveData.characters[CHAR_INDEX_RYU].character_id = CHAR_ID_RYU_YOUNG;
+    g_SaveData.characters[CHAR_INDEX_RYU].level = 5;
+    g_SaveData.characters[CHAR_INDEX_RYU].stats.max_hp = 50;
+    g_SaveData.characters[CHAR_INDEX_RYU].name[0] = 'R';
+    g_SaveData.characters[CHAR_INDEX_NINA].character_id = CHAR_ID_NINA_YOUNG;
+    g_SaveData.characters[CHAR_INDEX_NINA].level = 5;
+    g_SaveData.characters[CHAR_INDEX_NINA].stats.max_hp = 40;
+    g_SaveData.characters[CHAR_INDEX_NINA].name[0] = 'N';
+    g_SaveData.characters[CHAR_INDEX_GARR].character_id = CHAR_ID_GARR;
+    g_SaveData.characters[CHAR_INDEX_GARR].level = 5;
+    g_SaveData.characters[CHAR_INDEX_GARR].stats.max_hp = 60;
+    g_SaveData.characters[CHAR_INDEX_GARR].name[0] = 'G';
+
+    CHECK(Filter(HOOK_REWARD_EXP, 200, SOURCE_BATTLE) == 200);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_SaveData.characters[CHAR_INDEX_NINA].exp == 0);
+    CHECK(g_SaveData.characters[CHAR_INDEX_GARR].exp == 100);
+
+    Rewards_ResetRuntime();
+    CHECK(Rewards_LevelLocked(CHAR_INDEX_RYU));
+    CHECK(!Rewards_LevelLocked(CHAR_INDEX_NINA));
+    options.level_lock = 0U;
+    options.bench_exp_percent = 0;
+    Rewards_Configure(&options);
+    return 0;
+}
+
 int main(void)
 {
-    if (TestRewards() != 0)
+    if (TestRewards() != 0 || TestLevelLock() != 0)
     {
         return 1;
     }

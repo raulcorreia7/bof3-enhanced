@@ -348,6 +348,7 @@ shared_training = false  # Every surviving ally earns the full battle EXP instea
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
 encounter_rate = 100  # Random battle frequency in percent of retail
 bench_exp_percent = 0  # Share of battle EXP that benched party members earn
+level_lock = 0  # Per-character EXP lock bitmask (0 = none, 255 = all characters)
 learn_rate_mode = "retail"  # Chance to learn an enemy skill (retail, smooth pity, 2x, guaranteed)
 steal_rate_mode = "retail"  # Steal success (retail, pity per miss, 2x, 3x, guaranteed)
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)

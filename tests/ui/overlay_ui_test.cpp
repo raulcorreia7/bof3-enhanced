@@ -3586,6 +3586,12 @@ void TestPartyEditorSubView()
     overlay_detail::BuildMenuModel(ov, model);
     const ui::Row* pe_row = FindSubRowByLabel(model, "Party Editor");
     CHECK(pe_row != nullptr && pe_row->kind == ui::Row::Kind::SubView);
+    const ui::Row* lock_all_row = FindSubRowByLabel(model, "Level Lock (All)");
+    CHECK(lock_all_row != nullptr && lock_all_row->get() == 0);
+    lock_all_row->set(1);
+    CHECK(settings.cheats.level_lock == 0xFF);
+    lock_all_row->set(0);
+    CHECK(settings.cheats.level_lock == 0);
 
     pe_row->run();
     CHECK(ov.menu.sub_view == ui::SubViewKind::PartyEditor);
@@ -3593,6 +3599,12 @@ void TestPartyEditorSubView()
 
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Party Editor");
+    const ui::Row* lock_char_row = FindSubRowByLabel(model, "Lock Level (0 EXP)");
+    CHECK(lock_char_row != nullptr && lock_char_row->get() == 0);
+    lock_char_row->set(1);
+    CHECK(settings.cheats.level_lock == 1);
+    lock_char_row->set(0);
+    CHECK(settings.cheats.level_lock == 0);
 
     CheckPartyLevelRows(model);
     CheckPartyStatRows(model);

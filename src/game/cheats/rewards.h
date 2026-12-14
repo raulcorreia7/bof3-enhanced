@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -38,6 +39,7 @@ extern "C"
         uint8_t always_run;
         uint8_t master_learn_all;
         uint8_t always_sort;
+        uint32_t level_lock;
     } RewardOptions;
 
     typedef void (*RewardsLevelUpFn)(int char_id);
@@ -52,6 +54,8 @@ extern "C"
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);
     int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out);
+    bool Rewards_LevelLocked(int char_index);
+    void Rewards_SetLevelLocked(int char_index, bool locked);
     int64_t Rewards_FilterValue(int id, int64_t value, va_list context);
     int Rewards_OnEvent(int id, va_list context);
 
