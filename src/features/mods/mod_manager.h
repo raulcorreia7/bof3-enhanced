@@ -1,0 +1,94 @@
+#pragma once
+
+#include "features/mods/mod_catalog.h"
+#include "features/mods/mod_profile.h"
+#include "runtime/settings/options.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine
+{
+struct InstalledMod
+{
+    ModPack pack;
+    bool enabled = false;
+    bool started = false;
+};
+
+// One catalog per session. A pack is inert until the user selects its exact payload.
+class ModManager
+{
+public:
+    ~ModManager();
+    bool Open(const Options& options, const std::filesystem::path& exe_dir,
+              const std::filesystem::path& settings_dir, Settings& settings,
+              LaunchOverrides& overrides);
+    [[nodiscard]] std::string Manifest(bool scripts_only = false) const;
+    [[nodiscard]] std::string ActiveModSetToken() const;
+
+    [[nodiscard]] bool CanInstall() const { return !m_directory.empty(); }
+
+    bool Install(std::string_view id, std::span<const std::uint8_t> bytes);
+    bool Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides);
+
+    [[nodiscard]] const auto& Items() const { return m_items; }
+
+    [[nodiscard]] auto& Items() { return m_items; }
+
+    [[nodiscard]] std::vector<std::string> Languages() const;
+
+    [[nodiscard]] int LanguageIndex() const noexcept { return m_language_index; }
+
+    [[nodiscard]] bool SelectLanguage(int index);
+
+    bool TakeStartPending() { return std::exchange(m_start_pending, false); }
+
+    [[nodiscard]] bool HasScripts() const { return m_has_scripts; }
+
+    [[nodiscard]] std::vector<std::size_t> LoadOrder() const;
+
+    [[nodiscard]] bool NeedsConsent(std::size_t index) const;
+    bool Consent(std::size_t index);
+
+    [[nodiscard]] int SettingValue(std::size_t index, std::size_t setting) const;
+    bool SetSetting(std::size_t index, std::size_t setting, int value);
+
+private:
+    void Discover(const std::filesystem::path& override_dir, const std::filesystem::path& exe_dir,
+                  const std::filesystem::path& settings_dir);
+    void OpenLanguages(const std::filesystem::path& directory, const std::filesystem::path& config);
+    bool ApplyLanguage(int index);
+    std::vector<ModPack> m_languages;
+    std::filesystem::path m_language_file;
+    int m_language_index = 0;
+    int m_system_language = 1;
+
+    bool Activate(const Options& options, Settings& settings, LaunchOverrides& overrides);
+    [[nodiscard]] bool DependenciesAllow(std::size_t index) const;
+    [[nodiscard]] bool
+    ReportUnresolved(std::span<const std::pair<std::size_t, bool>> pending) const;
+    bool ConflictsWithActive(const ModPack& pack) const;
+    bool ApplyPayload(const InstalledMod& item, Settings& settings, LaunchOverrides& overrides);
+    bool Change(std::size_t index, Settings& settings, LaunchOverrides& overrides);
+    bool SaveSelection() const;
+    std::vector<InstalledMod> m_items;
+    std::filesystem::path m_directory;
+    std::filesystem::path m_selection;
+    std::filesystem::path m_consent_file;
+    std::filesystem::path m_values_file;
+    std::set<std::string> m_consent;
+    std::map<std::string, std::string> m_values;
+    ModProfile m_profile;
+    bool m_has_scripts = false;
+    bool m_start_pending = false;
+};
+} // namespace engine

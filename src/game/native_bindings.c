@@ -1,13 +1,29 @@
 #include "game/game.h"
+#include "game/state.h"
 
+#include "area/area.h"
+#include "area/map.h"
+#include "qol/auto_battle.h"
+#include "battle/records.h"
 #include "engine/area/map/map.h"
-#include "hooks/runtime.h"
+#include "engine/state/mode/mode.h"
+#include "gfx/prim.h"
+#include "hooks/hooks.h"
+#include "menu/gameui.h"
 #include "menu/save_data.h"
+#include "precision.h"
+#include "slus/data.h"
 #include "slus/exports.h"
 #include "sys/cd.h"
+#include "sys/sched.h"
+#include "world_state.h"
 
 #include <stddef.h>
+#include <stdint.h>
+#include <string.h>
 
+// A record may contain 0xff operands. Only an opcode at a record boundary
+// can terminate a stream. Carry any partial record into the next region.
 int Bof3SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset)
 {
     while (*offset < size)
@@ -39,10 +55,598 @@ int Bof3SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset)
     return 0;
 }
 
+// Shop lists slide to x=320, where the original draw area hides them. Only
+// clip the menu layer, keeping scenery and full-screen fades in the margins.
+void Bof3ShopClip(const void* root, const void** begin, const void** end)
+{
+    if (g_GameMode != GAME_MODE_SHOP || !g_GfxCurrentBuffer ||
+        root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
+    {
+        return;
+    }
+    *begin = &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+    *end = &g_GfxCurrentBuffer->ot[GFX_LAYER_TOP];
+}
+
+enum
+{
+    kFieldSurfaceTop = 1,
+    kFieldSurfaceEastWall,
+    kFieldSurfaceSouthWall,
+    kFieldSurfaceRoleBits = 2,
+    kFieldSurfaceTileBits = 2 * BYTE_WIDTH,
+    kFieldOwnerCapacity = 1024,
+    kFieldOwnerNameShift = 32,
+};
+
+typedef struct
+{
+    PreciseVertex corners[4];
+} Projection;
+
+static Projection s_parts[kFieldOwnerCapacity];
+static unsigned s_part_count;
+
+typedef struct FieldOwner
+{
+    const u8* begin;
+    const u8* end;
+    u32 address;
+    s16 anchor[2];
+    u8 anchored;
+    u8 buffer;
+    unsigned first_part;
+    unsigned part_count;
+} FieldOwner;
+
+static u32 s_field_surfaces[DECOMP_CELL_STORAGE];
+static u32 s_field_surfaces_frame;
+static FieldOwner s_field_owners[kFieldOwnerCapacity];
+static unsigned s_field_owner_count;
+static u32 s_field_owners_frame;
+static u8 s_field_owner_open;
+
+static void NameFieldSurface(unsigned slot, const AreaCell* cell, u32 role)
+{
+    if (slot != 0 && slot < DECOMP_CELL_STORAGE)
+    {
+        const u32 tile = ((u32)cell->tile_x << BYTE_WIDTH) | cell->tile_y;
+        s_field_surfaces[slot] =
+            (((slot << kFieldSurfaceTileBits) | tile) << kFieldSurfaceRoleBits) | role;
+    }
+}
+
+static void NameFieldSurfaces(void)
+{
+    memset(s_field_surfaces, 0, sizeof(s_field_surfaces));
+    for (unsigned row = 0; row < AREA_CELL_GRID_ROWS; ++row)
+    {
+        for (unsigned col = 0; col < AREA_CELL_GRID_COLS; ++col)
+        {
+            const AreaCell* cell = &g_AreaCells[row][col];
+            const unsigned slot = cell->prim_slot & AREA_CELL_PRIM_MASK;
+            if (slot != 0 && slot < DECOMP_CELL_STORAGE)
+            {
+                NameFieldSurface(slot, cell, kFieldSurfaceTop);
+                NameFieldSurface(g_AreaCellPrims[slot][1].pad1, cell, kFieldSurfaceEastWall);
+                NameFieldSurface(g_AreaCellPrims[slot][1].pad2, cell, kFieldSurfaceSouthWall);
+            }
+        }
+    }
+}
+
+static void BeginFieldOwner(const void* owner, int anchored, int x, int y)
+{
+    FieldOwner* entry;
+    if (s_field_owners_frame != g_FrameCount)
+    {
+        s_field_owners_frame = g_FrameCount;
+        s_field_owner_count = 0;
+        s_part_count = 0;
+    }
+    const u32 address = PSX_GUEST_ADDR(owner);
+    s_field_owner_open = address != 0 && s_field_owner_count < kFieldOwnerCapacity;
+    if (!s_field_owner_open)
+    {
+        return;
+    }
+    entry = &s_field_owners[s_field_owner_count];
+    entry->begin = g_GfxPrimCursor;
+    entry->address = address;
+    entry->anchor[0] = (s16)x;
+    entry->anchor[1] = (s16)y;
+    entry->anchored = (u8)anchored;
+    entry->buffer = g_GfxBufferIndex;
+    entry->first_part = s_part_count;
+    entry->part_count = 0;
+}
+
+void Port_BeginFieldSprite(const void* actor)
+{
+    const Actor* sprite = actor;
+    BeginFieldOwner(actor, 1, sprite->screen_x, sprite->screen_y);
+}
+
+void Port_BeginFieldModel(const void* owner)
+{
+    BeginFieldOwner(owner, 0, 0, 0);
+}
+
+void Port_EndFieldDraw(void)
+{
+    FieldOwner* entry = &s_field_owners[s_field_owner_count];
+    if (s_field_owner_open && entry->begin != g_GfxPrimCursor)
+    {
+        entry->end = g_GfxPrimCursor;
+        s_field_owner_count++;
+    }
+    s_field_owner_open = 0;
+}
+
+static const FieldOwner* FindFieldOwner(const u8* packet)
+{
+    unsigned first = 0;
+    unsigned count = s_field_owners_frame + 1 == g_FrameCount ? s_field_owner_count : 0;
+    while (count != 0)
+    {
+        const unsigned half = count / 2;
+        const FieldOwner* entry = &s_field_owners[first + half];
+        if (packet < entry->begin)
+        {
+            count = half;
+        }
+        else if (packet >= entry->end)
+        {
+            first += half + 1;
+            count -= half + 1;
+        }
+        else
+        {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static void RefreshFieldSurfaces(void)
+{
+    if (s_field_surfaces_frame != g_FrameCount)
+    {
+        s_field_surfaces_frame = g_FrameCount;
+        NameFieldSurfaces();
+    }
+}
+
+static u32 FieldSurface(const void* packet)
+{
+    const uintptr_t offset = (uintptr_t)packet - (uintptr_t)g_AreaCellPrims;
+    if (offset >= sizeof(g_AreaCellPrims))
+    {
+        return 0;
+    }
+    RefreshFieldSurfaces();
+    return s_field_surfaces[offset / sizeof(g_AreaCellPrims[0])];
+}
+
+static Projection s_surfaces[DECOMP_CELL_STORAGE][2];
+static const Projection* s_top;
+static u16 s_surface_heads[DECOMP_CELL_STORAGE];
+static u16 s_surface_next[DECOMP_CELL_STORAGE];
+static u32 s_index_frame;
+static int s_index_buffer = -1;
+
+static unsigned SurfaceBucket(u32 packed)
+{
+    return (packed ^ (packed >> 16)) % DECOMP_CELL_STORAGE;
+}
+
+static void IndexSurfaces(u8 buffer)
+{
+    if (s_index_frame == g_FrameCount && s_index_buffer == buffer)
+    {
+        return;
+    }
+    RefreshFieldSurfaces();
+    memset(s_surface_heads, 0, sizeof(s_surface_heads));
+    for (unsigned slot = 1; slot < DECOMP_CELL_STORAGE; ++slot)
+    {
+        if (s_field_surfaces[slot])
+        {
+            const PreciseVertex* first = s_surfaces[slot][buffer].corners;
+            if (!first->source)
+            {
+                continue;
+            }
+            const unsigned bucket = SurfaceBucket(first->packed);
+            s_surface_next[slot] = s_surface_heads[bucket];
+            s_surface_heads[bucket] = (u16)slot;
+        }
+    }
+    s_index_frame = g_FrameCount;
+    s_index_buffer = buffer;
+}
+
+static size_t SurfaceOffset(const void* packet)
+{
+    return (uintptr_t)packet - (uintptr_t)g_AreaCellPrims;
+}
+
+static Projection* ProjectionAt(size_t offset)
+{
+    return &s_surfaces[offset / sizeof(g_AreaCellPrims[0])][(offset / sizeof(POLY_FT4)) % 2];
+}
+
+static void RecordPart(const void* first, const PreciseVertex* screen)
+{
+    if (!s_field_owner_open || s_part_count >= kFieldOwnerCapacity)
+    {
+        return;
+    }
+    FieldOwner* owner = &s_field_owners[s_field_owner_count];
+    const size_t offset = (uintptr_t)first - (uintptr_t)owner->begin;
+    if (!owner->anchored &&
+        offset == owner->part_count * sizeof(POLY_FT4) + offsetof(POLY_FT4, x1) &&
+        (uintptr_t)g_GfxPrimCursor - (uintptr_t)owner->begin ==
+            (owner->part_count + 1U) * sizeof(POLY_FT4))
+    {
+        memcpy(s_parts[s_part_count++].corners, screen, sizeof(s_parts[0].corners));
+        owner->part_count++;
+    }
+}
+
+void RecordSurface(const void* first, const PreciseVertex* screen)
+{
+    if (!first)
+    {
+        s_index_buffer = -1;
+        s_field_surfaces_frame = ~g_FrameCount;
+        s_field_owner_count = 0;
+        s_part_count = 0;
+        s_field_owner_open = 0;
+        s_top = NULL;
+        memset(s_surfaces, 0, sizeof(s_surfaces));
+        return;
+    }
+    const size_t offset = SurfaceOffset(first);
+    if (offset >= sizeof(g_AreaCellPrims))
+    {
+        RecordPart(first, screen);
+        return;
+    }
+    s_index_buffer = -1;
+    Projection* surface = ProjectionAt(offset);
+    const size_t field = offset % sizeof(POLY_FT4);
+    if (field == offsetof(POLY_FT4, x1))
+    {
+        memcpy(surface->corners, screen, sizeof(surface->corners));
+        s_top = surface;
+    }
+    else if (s_top && (field == offsetof(POLY_FT4, x2) || field == offsetof(POLY_FT4, x3)))
+    {
+        const int east = field == offsetof(POLY_FT4, x3);
+        surface->corners[0] = s_top->corners[east ? 3 : 2];
+        surface->corners[1] = s_top->corners[east ? 1 : 3];
+        surface->corners[2] = screen[east ? 2 : 1];
+        surface->corners[3] = screen[east ? 1 : 2];
+    }
+}
+
+static const PreciseVertex* LookupPart(const u8* packet)
+{
+    const FieldOwner* owner = FindFieldOwner(packet);
+    if (!owner || owner->anchored || owner->buffer >= 2)
+    {
+        return NULL;
+    }
+    const size_t offset = (size_t)(packet - owner->begin);
+    const size_t part = offset / sizeof(POLY_FT4);
+    if (part < owner->part_count && offset % sizeof(POLY_FT4) == offsetof(POLY_FT4, r0))
+    {
+        return s_parts[owner->first_part + part].corners;
+    }
+
+    enum
+    {
+        kFlatQuad = 0x28
+    };
+
+    if (packet[offsetof(POLY_F4, code) - offsetof(POLY_F4, r0)] != kFlatQuad ||
+        (size_t)(owner->end - packet) < sizeof(POLY_F4) - offsetof(POLY_F4, r0))
+    {
+        return NULL;
+    }
+    u32 xy[4];
+    memcpy(xy, packet + offsetof(POLY_F4, x0) - offsetof(POLY_F4, r0), sizeof(xy));
+    IndexSurfaces(owner->buffer);
+    const PreciseVertex* result = NULL;
+    for (unsigned slot = s_surface_heads[SurfaceBucket(xy[0])]; slot; slot = s_surface_next[slot])
+    {
+        const PreciseVertex* corners = s_surfaces[slot][owner->buffer].corners;
+        if (corners[0].packed != xy[0] || corners[1].packed != xy[1] ||
+            corners[2].packed != xy[2] || corners[3].packed != xy[3])
+        {
+            continue;
+        }
+        if (result)
+        {
+            return NULL;
+        }
+        result = corners;
+    }
+    return result;
+}
+
+const PreciseVertex* LookupSurface(const void* packet)
+{
+    const size_t offset = SurfaceOffset(packet);
+    if (offset >= sizeof(g_AreaCellPrims))
+    {
+        return LookupPart(packet);
+    }
+    if (offset % sizeof(POLY_FT4) != offsetof(POLY_FT4, r0))
+    {
+        return NULL;
+    }
+    return ProjectionAt(offset)->corners;
+}
+
+uint64_t Bof3FieldOwner(const void* packet, const int16_t** anchor)
+{
+    const FieldOwner* owner = FindFieldOwner(packet);
+    uint64_t name;
+    if (owner == NULL)
+    {
+        return FieldSurface(packet);
+    }
+    name = (uint64_t)owner->address << kFieldOwnerNameShift;
+    if (owner->anchored)
+    {
+        *anchor = owner->anchor;
+        return name;
+    }
+    return name | (uint32_t)((const u8*)packet - owner->begin);
+}
+
+u16 Bof3ObservedArea(void)
+{
+    return g_GameArea.area_id;
+}
+
+Bof3WorldState Bof3ReadWorld(void)
+{
+    const int has_battle = g_GameMode == GAME_MODE_BATTLE &&
+                           g_GameEntrySubstate <= kBattleUpdateStep &&
+                           g_Battle.phase.mode <= BATTLE_MODE_RESULT;
+    const int live_battlers = has_battle && g_Battle.phase.mode >= BATTLE_MODE_COMMANDS;
+    Bof3WorldState world = {
+        .scenario_id = g_ScenarioState.scenario_id,
+        .scenario_step = g_ScenarioState.step,
+        .zenny = g_SaveData.zenny,
+        .battle_count = g_SaveData.battle_count,
+        .has_battle = has_battle,
+        .has_position = g_GameMode == GAME_MODE_FIELD,
+    };
+    if (world.has_battle)
+    {
+        world.encounter = g_Battle.encounter;
+        // The entrance hook can run before the battle overlay initializes the round counter.
+        world.round = live_battlers ? g_Battle.round : 0;
+    }
+    if (live_battlers && g_Battle.enemy_count <= kWorldEnemyCapacity)
+    {
+        world.is_random = BATTLE_IS_RANDOM();
+        for (unsigned slot = 0; slot < g_Battle.enemy_count; ++slot)
+        {
+            const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
+            if (!enemy->header.flags || enemy->stats.max_hp == 0)
+            {
+                continue;
+            }
+            world.enemies[world.enemy_count++] = (Bof3WorldEnemy){
+                .slot = enemy->slot,
+                .type = enemy->enemy_id.byte.type,
+                .hp = enemy->hp,
+                .max_hp = enemy->stats.max_hp,
+                .status = enemy->status,
+            };
+        }
+    }
+    const unsigned party_count = live_battlers ? g_Battle.party_count : g_Game.party_size;
+    const u8* ids = g_SaveData.party.order[has_battle ? PARTY_ORDER_BATTLE : PARTY_ORDER_FIELD];
+    for (unsigned slot = 0; slot < party_count && slot < kWorldPartyCapacity; ++slot)
+    {
+        const u8 id = live_battlers ? g_Game.members[slot].chr.character_id : ids[slot];
+        if (id > CHAR_ID_WHELP)
+        {
+            continue;
+        }
+        const Character* member =
+            live_battlers ? &g_Game.members[slot].chr : &g_SaveData.characters[g_CharSlot[id]];
+        if (member->stats.max_hp == 0)
+        {
+            continue;
+        }
+        world.party[world.party_count++] = (Bof3WorldPartyMember){
+            .id = id,
+            .level = member->level,
+            .hp = member->hp,
+            .max_hp = member->stats.max_hp,
+            .ap = member->ap,
+            .max_ap = member->stats.max_ap,
+        };
+    }
+    return world;
+}
+
+// Only compare HP during combat. Party setup and post-battle cleanup replace whole rows.
+void Bof3BattleHealth(u32* current, u32* maximum)
+{
+    *current = 0;
+    *maximum = 0;
+    if (g_GameMode != GAME_MODE_BATTLE || g_Battle.phase.mode < BATTLE_MODE_COMMANDS ||
+        g_Battle.phase.mode > BATTLE_MODE_ROUND_END ||
+        g_Battle.party_count > BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return;
+    }
+    for (unsigned i = 0; i < g_Battle.party_count; ++i)
+    {
+        *current += g_Game.members[i].chr.hp;
+        *maximum += g_Game.members[i].chr.stats.max_hp;
+    }
+}
+
+int Bof3NativeIsGpuTag(const void* base, unsigned long offset)
+{
+    if (base == g_AreaCellPrims)
+    {
+        return offset == offsetof(POLY_FT4, tag);
+    }
+    if (base != g_GfxBuffers)
+    {
+        return 0;
+    }
+    return offset == offsetof(GfxFrame, draw.dr_env.tag) ||
+           (offset >= offsetof(GfxFrame, ot) &&
+            offset - offsetof(GfxFrame, ot) < sizeof(g_GfxBuffers[0].ot));
+}
+
 int Bof3IsTitleLoad(u8 site)
 {
+#ifdef HOOK_RESUME_FIRST_LOAD
     return site == HOOK_RESUME_FIRST_LOAD || site == HOOK_RESUME_GAME_LOAD ||
            site == HOOK_RESUME_TITLE_LOAD;
+#else
+    (void)site;
+    return 0;
+#endif
+}
+
+// Resume immediately after the outer SYS_ThreadWait in Game_UpdateMain.
+// Running its initialization again would erase the restored mode and UI tasks.
+s32 Bof3ResumeGameLoop(void)
+{
+    for (;;)
+    {
+        g_GameModeHandlers[g_GameMode]();
+        Game_UpdateClock();
+        HOOK_RESUME_SITE(HOOK_RESUME_GAME_LOOP);
+        SYS_ThreadWait(1U);
+    }
+}
+
+static int FieldLeaderIsIdle(void)
+{
+    // Party_LeaderRun dispatches step zero to Party_LeaderIdle.
+    const u32 blocked = AREA_WALK_ENTRY_ACTIVE | AREA_WALK_ENTRY_PENDING |
+                        AREA_WALK_LEADER_SWITCH_ACTIVE | AREA_WALK_MENU_ACTIVE |
+                        AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING;
+    return g_Game.members[0].header.mode == 1 && g_Game.members[0].header.step == 0 &&
+           !(g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) &&
+           !(g_Game.walk_flags & blocked) &&
+           !(g_GameArea.request_flags & (AREA_LOAD_FLAG_WORLD_MAP | AREA_LOAD_FLAG_FISHING));
+}
+
+enum
+{
+    kCardSaveReady = 0,
+    kCardSaveSettleNeutral = 1,
+    kCardSaveCloseFieldMenu = 2,
+    kCardSaveDeferredBattle = 3,
+    kCardSaveDeferredShop = 4,
+    kCardSaveDeferredWorldMap = 5,
+    kCardSaveDeferredCutscene = 6,
+    kCardSaveDeferredMenu = 7,
+    kCardSaveDeferredMinigame = 8,
+    kCardSaveUnavailable = 9,
+};
+
+int Bof3CardSaveReadiness(void)
+{
+    if (g_SysThreads[0].entry != Game_UpdateMain)
+    {
+        return kCardSaveUnavailable;
+    }
+    switch (g_GameMode)
+    {
+    case GAME_MODE_BATTLE:
+        return kCardSaveDeferredBattle;
+    case GAME_MODE_SHOP:
+        return kCardSaveDeferredShop;
+    case GAME_MODE_FISHING:
+        return kCardSaveDeferredMinigame;
+    case GAME_MODE_MENU:
+    case GAME_MODE_ABILITY_MENU:
+    case GAME_MODE_SHISU:
+        return kCardSaveDeferredMenu;
+    case GAME_MODE_MESSAGE:
+    case GAME_MODE_CAMERA_LOOK:
+    case GAME_MODE_SCENE_CAMERA:
+        return kCardSaveDeferredCutscene;
+    case GAME_MODE_AREA_LOAD:
+    case GAME_MODE_NEW_GAME:
+        return kCardSaveSettleNeutral;
+    case GAME_MODE_FIELD:
+        break;
+    default:
+        return kCardSaveUnavailable;
+    }
+    if (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
+    {
+        return kCardSaveDeferredWorldMap;
+    }
+    if (g_GameArea.request_flags & AREA_LOAD_FLAG_FISHING)
+    {
+        return kCardSaveDeferredMinigame;
+    }
+    if ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) ||
+        g_SaveData.scene_event.mode != SCENE_EVENT_NONE)
+    {
+        return kCardSaveDeferredCutscene;
+    }
+    if (g_Game.walk_flags & AREA_WALK_MENU_ACTIVE)
+    {
+        return kCardSaveCloseFieldMenu;
+    }
+    if (g_GameRequest != GAME_REQUEST_IDLE || WINDOW_EFFECT_BUSY() || !EMI_IsReady() ||
+        !FieldLeaderIsIdle())
+    {
+        return kCardSaveSettleNeutral;
+    }
+    return kCardSaveReady;
+}
+
+int Bof3OpenCardSave(void)
+{
+    if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_FIELD ||
+        g_GameRequest != GAME_REQUEST_IDLE || !FieldLeaderIsIdle() || WINDOW_EFFECT_BUSY() ||
+        g_SaveData.scene_event.mode != SCENE_EVENT_NONE || !EMI_IsReady())
+    {
+        return 0;
+    }
+    // Scene_RunInn's save-only shop request. The game owns card selection and writes.
+    D_8014865C = -2;
+    D_80148698 = 1;
+    D_80148699 = 0;
+    g_MenuStep.step = 0;
+    g_GameEntrySubstate = 0;
+    g_GameMode = GAME_MODE_SHOP;
+    return 1;
+}
+
+int Bof3NativeHasResumeSites(void)
+{
+#ifdef HOOK_RESUME_MAIN_LOOP
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+void NativeTextSource(uint32_t* file, uint32_t* entry)
+{
+    *file = g_EmiStream.requested_slot;
+    *entry = (uint32_t)g_EmiStream.next_slot - 2U;
 }
 
 u32* Bof3NativeEmiStepPtr(void)
@@ -68,4 +672,78 @@ unsigned long Bof3NativeSeqStride(void)
 unsigned long Bof3NativeSeqCount(void)
 {
     return (unsigned long)(sizeof(D_80148A50) / SS_SEQ_TABSIZ);
+}
+
+extern void Bof3RetailAreaRunWalk(void);
+extern void Bof3RetailAreaSetWalkVelocity(void);
+
+enum
+{
+    kFieldLeaderFreeMode = 1,
+    kFieldSpeedFastRun = 5,
+};
+
+static int s_fast_run = 0;
+
+void Bof3SetFastRun(int enabled)
+{
+    s_fast_run = enabled != 0;
+}
+
+static int CanBoostRunSpeed(int include_followers)
+{
+    const Actor* self;
+    if (!s_fast_run)
+    {
+        return 0;
+    }
+    self = (const Actor*)g_Self;
+    if (self == NULL || g_Game.current == NULL)
+    {
+        return 0;
+    }
+    if ((g_Game.flags & GAME_FLAG_SCRIPT_ACTIVE) != 0 ||
+        (g_Game.walk_flags & AREA_WALK_ENTRY_PENDING) != 0)
+    {
+        return 0;
+    }
+    if (g_Game.current->u.field.counter.unsigned_value != FIELD_SPEED_RUN)
+    {
+        return 0;
+    }
+    if (self == (const Actor*)&g_Game.members[0])
+    {
+        return self->header.mode == kFieldLeaderFreeMode;
+    }
+    if (include_followers &&
+        (self == (const Actor*)&g_Game.members[1] || self == (const Actor*)&g_Game.members[2]))
+    {
+        return self->header.mode == kFieldLeaderFreeMode &&
+               g_Game.members[0].header.mode == kFieldLeaderFreeMode;
+    }
+    return 0;
+}
+
+void Area_RunWalk(void)
+{
+    if (CanBoostRunSpeed(0))
+    {
+        g_Game.current->u.field.counter.unsigned_value = kFieldSpeedFastRun;
+        Bof3RetailAreaRunWalk();
+        g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
+        return;
+    }
+    Bof3RetailAreaRunWalk();
+}
+
+void Area_SetWalkVelocity(void)
+{
+    if (CanBoostRunSpeed(1))
+    {
+        g_Game.current->u.field.counter.unsigned_value = kFieldSpeedFastRun;
+        Bof3RetailAreaSetWalkVelocity();
+        g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
+        return;
+    }
+    Bof3RetailAreaSetWalkVelocity();
 }

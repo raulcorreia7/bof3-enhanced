@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
+#include <vector>
 
 namespace psx
 {
@@ -14,7 +17,7 @@ class OverlayRegistry;
 struct ProgramImage;
 }
 
-namespace bof3
+namespace game
 {
 
 struct EmiLoaderBindings
@@ -23,13 +26,17 @@ struct EmiLoaderBindings
     const std::uint32_t* slot_lbas = nullptr;
     std::size_t slot_count = 0;
     std::uint32_t* step = nullptr;
+    void (*on_transfer)(std::uint32_t base, std::uint32_t size) = nullptr;
 };
 
+// Tracks the pending executable during native CD callbacks. The original loader
+// still owns sector copies and the transition to archive readiness.
 class EmiLoader
 {
 public:
     bool Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                  const EmiLoaderBindings& bindings);
+    void ResetPending();
     int OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
 
     static EmiLoader* Active() noexcept;
@@ -47,5 +54,23 @@ private:
 
 bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings);
+void ResetEmiPending();
 
-}
+struct EmiTocEntry
+{
+    std::uint32_t size = 0U;
+    std::uint32_t load_arg = 0U;
+    std::uint32_t first_word = 0U;
+    std::uint16_t type = 0U;
+    std::uint32_t data_offset = 0U;
+};
+
+// Clears out_entries on failure. Offsets are relative to the complete archive.
+[[nodiscard]] bool ParseEmiToc(std::span<const std::uint8_t> archive,
+                               std::vector<EmiTocEntry>& out_entries);
+
+[[nodiscard]] bool ResolveEmiAsset(std::string_view path, std::size_t entry,
+                                   std::span<const std::uint8_t> archive, std::uint32_t& offset,
+                                   std::uint32_t& size);
+
+} // namespace game

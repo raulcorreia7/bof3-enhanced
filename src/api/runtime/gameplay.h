@@ -1,0 +1,125 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace machine
+{
+
+inline constexpr std::size_t kPartyEditorNameMax = 16U;
+
+struct CharacterSnapshot
+{
+    bool valid = false;
+    bool joined = false;
+    char name[kPartyEditorNameMax]{};
+    int level = 1;
+    std::uint32_t exp = 0;
+    int hp = 0;
+    int max_hp = 0;
+    int ap = 0;
+    int max_ap = 0;
+    int base_hp = 0;
+    int base_ap = 0;
+    int base_power = 0;
+    int base_defense = 0;
+    int base_agility = 0;
+    int base_intelligence = 0;
+    int live_power = 0;
+    int live_defense = 0;
+    int live_agility = 0;
+    int live_intelligence = 0;
+    int mentor_id = -1;
+    int mentor_level = 0;
+    int skill_count = 0;
+};
+
+struct CharacterEdit
+{
+    int base_hp = 1;
+    int base_ap = 0;
+    int base_power = 1;
+    int base_defense = 1;
+    int base_agility = 1;
+    int base_intelligence = 1;
+    int mentor_id = -1;
+    int mentor_level = 0;
+};
+
+struct PartyEditor
+{
+    int (*character_count)() = nullptr;
+    bool (*read_character)(int index, CharacterSnapshot& out) = nullptr;
+    bool (*write_character)(int index, const CharacterEdit& edit) = nullptr;
+    bool (*set_character_level)(int index, int target_level) = nullptr;
+    int (*reset_all_to_level_1)() = nullptr;
+    int (*reset_character_to_defaults)(int index) = nullptr;
+    int (*reset_all_to_defaults)() = nullptr;
+    int (*stash_character_skills)(int index) = nullptr;
+    int (*mentor_count)() = nullptr;
+    std::string_view (*mentor_name)(int mentor_id) = nullptr;
+    std::uint32_t (*read_currency)() = nullptr;
+    void (*write_currency)(std::uint32_t amount) = nullptr;
+};
+
+inline constexpr std::size_t kInfoPanelLines = 8U;
+inline constexpr std::size_t kInfoPanelLineBytes = 64U;
+
+struct InfoPanel
+{
+    std::size_t line_count = 0U;
+    char lines[kInfoPanelLines][kInfoPanelLineBytes]{};
+};
+
+struct Notice
+{
+    char text[kInfoPanelLineBytes]{};
+};
+
+struct CheatFrame
+{
+    bool no_random_encounters = false;
+    bool fast_run = false;
+    bool restore_party = false;
+    bool max_currency = false;
+    int experience_multiplier = 1;
+    int currency_multiplier = 1;
+    int drop_rate_multiplier = 1;
+    int item_multiplier = 1;
+    int encounter_rate_percent = 100;
+    int bench_exp_percent = 0;
+    int learn_rate_mode = 0;
+    int steal_rate_mode = 0;
+    int escape_rate_mode = 0;
+    int master_penalty_mode = 0;
+    int master_level_mode = 0;
+    int post_battle_recovery = 0;
+    int field_step_regen = 0;
+    int ap_cost_percent = 100;
+    int dragon_ap_percent = 100;
+    int shop_buy_percent = 100;
+    int shop_sell_percent = 100;
+    int fairy_speed = 1;
+    int fishing_tension_mode = 0;
+    int desert_water_mode = 0;
+    bool always_run = false;
+    bool bounty = false;
+    bool second_wind = false;
+    bool shared_training = false;
+    bool master_learn_all = false;
+};
+
+struct Gameplay
+{
+    void (*apply_cheats)(const CheatFrame& frame) = nullptr;
+    void (*apply_message_speed)(int multiplier) = nullptr;
+    bool (*read_party_pos)(std::int32_t& x, std::int32_t& y) = nullptr;
+    void (*reset)() = nullptr;
+    bool (*area_from_image)(std::string_view image, std::uint32_t& area) = nullptr;
+    PartyEditor party_editor{};
+    bool (*read_info_panel)(InfoPanel& out) = nullptr;
+    bool (*poll_notice)(Notice& out) = nullptr;
+};
+
+} // namespace machine

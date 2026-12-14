@@ -1,38 +1,45 @@
 #include "platform/window/shared_library.h"
 
-#include "runtime/game_module_loader.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_loadso.h>
 
+#include <filesystem>
 #include <string>
 
-namespace host
-{
-namespace
+namespace frontend
 {
 
-void* OpenSharedLibrary(const char* utf8_path, std::string& error_out)
+void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_out)
 {
-    SDL_SharedObject* obj = SDL_LoadObject(utf8_path);
-    if (obj == nullptr)
+    error_out.clear();
+    const std::u8string u8 = path.u8string();
+    const std::string utf8(reinterpret_cast<const char*>(u8.data()), u8.size());
+    SDL_SharedObject* const handle = SDL_LoadObject(utf8.c_str());
+    if (handle == nullptr)
     {
-        const char* err = SDL_GetError();
-        error_out = err != nullptr ? err : "SDL_LoadObject failed";
+        const char* const err = SDL_GetError();
+        error_out = err != nullptr && err[0] != '\0' ? err : "SDL_LoadObject failed";
     }
-    return obj;
+    return handle;
 }
 
-void* LookupSharedSymbol(void* handle, const char* name, std::string& error_out)
+SharedFunction FindSharedLibraryFunction(void* handle, const char* symbol_name,
+                                         std::string& error_out)
 {
-    auto* obj = static_cast<SDL_SharedObject*>(handle);
-    SDL_FunctionPointer fn = SDL_LoadFunction(obj, name);
-    if (fn == nullptr)
+    error_out.clear();
+    if (handle == nullptr || symbol_name == nullptr || symbol_name[0] == '\0')
     {
-        const char* err = SDL_GetError();
-        error_out = err != nullptr ? err : "SDL_LoadFunction failed";
+        error_out = "invalid shared library handle or symbol name";
         return nullptr;
     }
-    return reinterpret_cast<void*>(fn);
+    const SDL_FunctionPointer fn =
+        SDL_LoadFunction(static_cast<SDL_SharedObject*>(handle), symbol_name);
+    if (fn == nullptr)
+    {
+        const char* const err = SDL_GetError();
+        error_out = err != nullptr && err[0] != '\0' ? err : "SDL_LoadFunction failed";
+    }
+    return fn;
 }
 
 void CloseSharedLibrary(void* handle) noexcept
@@ -41,17 +48,6 @@ void CloseSharedLibrary(void* handle) noexcept
     {
         SDL_UnloadObject(static_cast<SDL_SharedObject*>(handle));
     }
-}
-
-}
-
-machine::SharedLibraryOps SdlSharedLibraryOps() noexcept
-{
-    return {
-        .open = &OpenSharedLibrary,
-        .symbol = &LookupSharedSymbol,
-        .close = &CloseSharedLibrary,
-    };
 }
 
 }

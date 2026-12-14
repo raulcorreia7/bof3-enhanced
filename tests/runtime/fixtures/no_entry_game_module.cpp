@@ -1,4 +1,6 @@
-extern "C" int ClassicNoEntryFixturePlaceholder()
+#include "base/os.h"
+
+extern "C" CORE_EXPORT int FixtureUnrelatedSymbol()
 {
-    return 0;
+    return 42;
 }

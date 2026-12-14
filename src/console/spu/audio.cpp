@@ -6,10 +6,14 @@
 #include "console/kernel/vsync.h"
 #include "console/spu/spu.h"
 
+#include "base/memory.h"
+#include "base/profile.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <libspu.h>
+#include <span>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -30,13 +34,13 @@ namespace
 {
 constexpr std::size_t kChannels = 2U;
 constexpr std::uint64_t kSampleRate = psx::kSpuSampleRate;
-using psx::kNtscRateDen;
-using psx::kNtscRateNum;
-using psx::kPalRateDen;
-using psx::kPalRateNum;
 
 struct AudioState
 {
+    psx::SndSnapshotSizeFn snd_snap_size = nullptr;
+    psx::SndCaptureSnapshotFn snd_snap_capture = nullptr;
+    psx::SndValidateSnapshotFn snd_snap_validate = nullptr;
+    psx::SndRestoreSnapshotFn snd_snap_restore = nullptr;
     std::uint64_t rate_remainder = 0;
 };
 
@@ -45,15 +49,16 @@ AudioState s_audio;
 int FramesForOneVBlank()
 {
     const bool pal = GetVideoMode() != 0;
-    const std::uint64_t rate_num = pal ? kPalRateNum : kNtscRateNum;
-    const std::uint64_t rate_den = pal ? kPalRateDen : kNtscRateDen;
+    const std::uint64_t rate_num = pal ? psx::kPalRateNum : psx::kNtscRateNum;
+    const auto ntsc_cycles = psx::VSyncCount() == 0 ? psx::kNtscFirstVBlank : psx::kNtscRateDen;
+    const std::uint64_t rate_den = pal ? psx::kPalRateDen : ntsc_cycles;
     const std::uint64_t total = (kSampleRate * rate_den) + s_audio.rate_remainder;
     const std::uint64_t frames = total / rate_num;
     s_audio.rate_remainder = total % rate_num;
     return static_cast<int>(frames);
 }
 
-}
+} // namespace
 
 namespace psx
 {
@@ -77,6 +82,7 @@ void PullSpuSamples(std::int16_t* dst, int frames)
 
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
 {
+    BOF3_ZONE_SCOPED_N("SPU::PumpVBlank");
     const int frames = FramesForOneVBlank();
     out.resize(static_cast<std::size_t>(frames) * kChannels);
     PullSpuSamples(out.data(), frames);
@@ -97,12 +103,86 @@ std::uint32_t ActiveSpuVoices() noexcept
     return GlobalSpu().ActiveVoiceCount();
 }
 
+bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
+{
+    spu_out.assign(Spu::SnapshotSize(), 0U);
+    if (!GlobalSpu().CaptureSnapshot(spu_out.data(), spu_out.size()))
+    {
+        spu_out.clear();
+        return false;
+    }
+    return true;
+}
+
+bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
+{
+    return GlobalSpu().RestoreSnapshot(spu_in.data(), spu_in.size());
+}
+
+void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture_fn,
+                         SndValidateSnapshotFn validate_fn,
+                         SndRestoreSnapshotFn restore_fn) noexcept
+{
+    s_audio.snd_snap_size = size_fn;
+    s_audio.snd_snap_capture = capture_fn;
+    s_audio.snd_snap_validate = validate_fn;
+    s_audio.snd_snap_restore = restore_fn;
+}
+
+bool CaptureSndSnapshot(std::vector<std::uint8_t>& out)
+{
+    const std::size_t libsnd_bytes =
+        s_audio.snd_snap_size != nullptr ? s_audio.snd_snap_size() : 0U;
+    out.resize(sizeof(std::uint64_t) + libsnd_bytes);
+    const std::uint64_t rem = s_audio.rate_remainder;
+    core::MemoryCopy(out.data(), &rem, sizeof(rem));
+    if (libsnd_bytes > 0U && s_audio.snd_snap_capture != nullptr)
+    {
+        if (s_audio.snd_snap_capture(out.data() + sizeof(rem), libsnd_bytes) == 0)
+        {
+            out.clear();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ValidateSndSnapshot(std::span<const std::uint8_t> in) noexcept
+{
+    const std::size_t libsnd_bytes =
+        s_audio.snd_snap_size != nullptr ? s_audio.snd_snap_size() : 0U;
+    if (in.size() != sizeof(std::uint64_t) + libsnd_bytes)
+    {
+        return false;
+    }
+    return libsnd_bytes == 0U ||
+           (s_audio.snd_snap_validate != nullptr &&
+            s_audio.snd_snap_validate(in.data() + sizeof(std::uint64_t), libsnd_bytes) != 0);
+}
+
+bool RestoreSndSnapshot(std::span<const std::uint8_t> in)
+{
+    if (!ValidateSndSnapshot(in))
+    {
+        return false;
+    }
+    std::uint64_t rem = 0U;
+    core::MemoryCopy(&rem, in.data(), sizeof(rem));
+    s_audio.rate_remainder = rem;
+    const std::size_t libsnd_bytes = in.size() - sizeof(rem);
+    if (libsnd_bytes > 0U && s_audio.snd_snap_restore != nullptr)
+    {
+        return s_audio.snd_snap_restore(in.data() + sizeof(rem), libsnd_bytes) != 0;
+    }
+    return true;
+}
+
 void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user)
 {
     SetGlobalSpuWriteObserver(observer, user);
 }
 
-}
+} // namespace psx
 
 namespace
 {
@@ -192,7 +272,7 @@ template <typename Dst, typename Src> void CopyReverbAttr(const Src& src, Dst& d
     dst.feedback = src.feedback;
 }
 
-}
+} // namespace
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

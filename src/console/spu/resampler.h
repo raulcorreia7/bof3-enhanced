@@ -33,6 +33,10 @@ public:
     void Configure(std::uint32_t dev_freq, std::uint32_t dev_frames);
     void SetLatencyTargetMs(int target_ms);
     void ArmSmoothRamp();
+    void Flush();
+    void RequestRefill();
+    // The consumer reserves the entire callback before splitting it into smaller pulls.
+    void ReserveCallbackFrames(std::uint32_t frames);
 
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);
     std::uint32_t PushDecimated(const std::int16_t* src, std::uint32_t frames, unsigned factor);
@@ -65,11 +69,13 @@ private:
     [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
     [[nodiscard]] Frame NextUnderrunFrame(float target_gain);
     [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
-                                           float target_gain, double step);
+                                           float target_gain, double step,
+                                           std::uint32_t refill_threshold);
+    void ResetBufferState(std::uint32_t target);
+    void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r);
+    [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused);
     void EnterUnderrun(bool paused);
-    template <typename SampleT>
-    void EmitOverflowCrossfade(SampleT* dst, std::uint32_t& r, std::uint32_t skip,
-                               float target_gain);
+    void StartCrossfade();
     template <typename SampleT>
     void PullImpl(SampleT* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
@@ -80,11 +86,20 @@ private:
 
     std::uint32_t m_dev_freq = kSourceRate;
     std::uint32_t m_dev_frames = 512U;
+    std::atomic<std::uint32_t> m_min_refill_frames{1024U};
+    std::atomic<std::uint32_t> m_min_target_fill{1024U};
+    std::atomic<std::uint32_t> m_requested_target_fill{1024U};
     std::atomic<std::uint32_t> m_target_fill{1024U};
     double m_base_step = 1.0;
+    std::uint32_t m_callback_frames_remaining = 0U;
+    double m_callback_step = 1.0;
+    bool m_callback_step_valid = false;
     float m_hardware_period_ms = 0.0F;
 
     std::atomic<std::uint32_t> m_ramp_epoch{0U};
+    std::atomic<std::uint32_t> m_refill_epoch{0U};
+    std::atomic<std::uint32_t> m_flush_epoch{0U};
+    std::atomic<std::uint32_t> m_flush_target{0U};
     std::atomic<float> m_last_drc_ratio{1.0F};
     std::atomic<std::uint32_t> m_underrun_count{0U};
     std::atomic<std::uint32_t> m_overflow_count{0U};
@@ -106,6 +121,8 @@ private:
     std::uint32_t m_fade_out_rem = 0U;
     std::uint32_t m_fade_in_rem = 0U;
     std::uint32_t m_seen_ramp_epoch = 0U;
+    std::uint32_t m_seen_refill_epoch = 0U;
+    std::uint32_t m_seen_flush_epoch = 0U;
     bool m_in_underrun = true;
 };
 

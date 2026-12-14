@@ -34,7 +34,7 @@ typedef psx_uptr psyq_ot_tag_t;
 #define PSYQ_ASSERT_JOIN2(a, b) a##b
 #define PSYQ_ASSERT_JOIN(a, b) PSYQ_ASSERT_JOIN2(a, b)
 #define PSYQ_ASSERT_SIZE(name, type, expected)                                                     \
-    typedef char PSYQ_ASSERT_JOIN(bof3_psyq_size_, name)[(sizeof(type) == (expected)) ? 1 : -1]
+    typedef char PSYQ_ASSERT_JOIN(psyq_size_, name)[(sizeof(type) == (expected)) ? 1 : -1]
 #define PSYQ_EXTERN_C_BEGIN
 #define PSYQ_EXTERN_C_END
 #endif

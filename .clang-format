@@ -23,7 +23,7 @@ KeepEmptyLinesAtTheStartOfBlocks: false
 IncludeBlocks: Regroup
 IncludeIsMainRegex: "(_posix|_windows)?$"
 IncludeCategories:
-  - Regex: '^"(base|console|game|app)/'
+  - Regex: '^"(console|game|app)/'
     Priority: 2
   - Regex: '^<(SDL3|psyz|toml\+\+|minicoro|imgui)'
     Priority: 3

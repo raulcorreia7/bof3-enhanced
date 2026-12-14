@@ -3,6 +3,7 @@
 #define PSYQ_INLINE_C_H
 
 #include "_abi.h"
+#include "precision.h"
 
 #include <stdint.h>
 
@@ -34,8 +35,8 @@ PSYQ_EXTERN_C_END
      PsxBackend_GteDataWrite(4, PSYQ_GTE_WORD(r0, 4)),                                             \
      PsxBackend_GteDataWrite(5, PSYQ_GTE_WORD(r0, 5)))
 
-#define gte_rtps() PsxBackend_GteCommand(0x0180001u)
-#define gte_rtpt() PsxBackend_GteCommand(0x0280030u)
+#define gte_rtps() (PsxBackend_GteCommand(0x0180001u), CaptureProjection(1U))
+#define gte_rtpt() (PsxBackend_GteCommand(0x0280030u), CaptureProjection(3U))
 #define gte_nclip() PsxBackend_GteCommand(0x1400006u)
 #define gte_avsz3() PsxBackend_GteCommand(0x158002du)
 #define gte_avsz4() PsxBackend_GteCommand(0x168002eu)
@@ -44,9 +45,18 @@ PSYQ_EXTERN_C_END
 #define gte_stsxy1(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(13))
 #define gte_stsxy2(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(14))
 #define gte_stsxy(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(14))
-#define gte_stsxy3(r0, r1, r2)                                                                     \
-    (*(uint32_t*)(r0) = PsxBackend_GteDataRead(12), *(uint32_t*)(r1) = PsxBackend_GteDataRead(13), \
-     *(uint32_t*)(r2) = PsxBackend_GteDataRead(14))
+
+static inline uint32_t StoreScreenTriple(void* first, void* second, void* third)
+{
+    *(uint32_t*)first = PsxBackend_GteDataRead(12);
+    *(uint32_t*)second = PsxBackend_GteDataRead(13);
+    const uint32_t last = PsxBackend_GteDataRead(14);
+    *(uint32_t*)third = last;
+    StoreProjection(first);
+    return last;
+}
+
+#define gte_stsxy3(r0, r1, r2) StoreScreenTriple((r0), (r1), (r2))
 #define gte_stsz(r0) (*(int32_t*)(r0) = (int32_t)PsxBackend_GteDataRead(19))
 #define gte_stszotz(r0) (*(int32_t*)(r0) = (int32_t)PsxBackend_GteDataRead(19) >> 2)
 #define gte_stopz(r0) (*(int32_t*)(r0) = (int32_t)PsxBackend_GteDataRead(24))

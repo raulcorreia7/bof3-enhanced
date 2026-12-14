@@ -1,0 +1,32 @@
+id: machine-no-frontend
+language: cpp
+severity: error
+message: Machine layers (psx, machine, game, sim) must stay independent of engine, frontend, SDL3, wall clocks, and SDL_Delay.
+files:
+  - "src/api/**"
+  - "src/console/**"
+  - "src/formats/**"
+  - "src/game/**"
+  - "src/runtime/game_module_loader.cpp"
+  - "src/runtime/game_module_loader.h"
+  - "src/runtime/machine.cpp"
+  - "src/runtime/machine.h"
+  - "src/runtime/overlay_registry.cpp"
+  - "src/runtime/sim_setup.cpp"
+  - "src/runtime/sim_setup.h"
+rule:
+  any:
+    - kind: preproc_include
+      has:
+        field: path
+        any:
+          - kind: string_literal
+            regex: '^"(app/enhanced/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|runtime/(input|media|settings)/|runtime/saves/(save_cli|saves)\.h|runtime/diagnostics/(audio_recorder|build_info|crash|metrics|observe|spu_log)\.h|base/(localization|utf8|worker)\.h|platform/|runtime/diagnostics/digest_log\.h)'
+          - kind: system_lib_string
+            regex: '^<SDL3/'
+    - kind: namespace_identifier
+      regex: '^(steady_clock|system_clock)$'
+    - kind: type_identifier
+      regex: '^(steady_clock|system_clock)$'
+    - kind: identifier
+      regex: '^(steady_clock|system_clock|SDL_Delay|SDL_DelayNS|SDL_DelayPrecise)$'

@@ -1,0 +1,732 @@
+#include "base/geometry.h"
+#include "base/math.h"
+#include "runtime/diagnostics/metrics.h"
+#include "runtime/gameplay.h"
+#include "runtime/input/keybindings.h"
+#include "runtime/settings/options.h"
+#include "ui/screens/views.h"
+#include "ui/toolkit/canvas.h"
+#include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/prompts.h"
+#include "ui/toolkit/theme.h"
+#include "ui/toolkit/widgets.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine
+{
+namespace
+{
+using ui::Rect;
+
+constexpr float kHalf = 0.5F;
+constexpr float kDouble = 2.0F;
+constexpr float kToastFadeSec = 0.35F;
+constexpr float kMetricGapEm = 1.25F;
+constexpr float kMetricLineEm = 1.32F;
+constexpr float kLineBoxEm = 1.35F;
+constexpr float kToastBgAlpha = 0.92F;
+constexpr float kSmallRadiusEm = 0.4F;
+constexpr float kToastAccentBarPx = 3.0F;
+constexpr float kRewindBgAlpha = 0.96F;
+constexpr float kCardRadiusEm = 0.6F;
+constexpr float kRewindTrackYEm = 1.8F;
+constexpr float kRewindTrackHEm = 0.7F;
+constexpr float kRewindThumbScale = 0.9F;
+constexpr float kRewindBtnPadXTotalEm = 1.6F;
+constexpr float kRewindBtnPadXEm = 0.8F;
+constexpr float kRewindBtnGapEm = 0.6F;
+constexpr float kHintFontEm = 0.85F;
+constexpr float kHudMarginPx = 12.0F;
+constexpr float kPlacerGapPx = 6.0F;
+constexpr float kBaseFontPx = 15.0F;
+constexpr float kBasePadEm = 0.7F;
+constexpr float kBannerBgAlpha = 0.94F;
+constexpr float kRewindWidthFrac = 0.62F;
+constexpr float kRewindMinWidthPx = 420.0F;
+constexpr float kRewindMaxWidthPx = 860.0F;
+constexpr float kRewindHeightEm = 5.0F;
+constexpr float kMetricsFontPx = 12.5F;
+constexpr float kHudMinFontPx = 11.0F;
+constexpr float kHudPadEm = 0.55F;
+constexpr float kOpacityScale = 100.0F;
+constexpr float kGameAvoidTopFrac = 0.62F;
+constexpr float kDetailedMaxWidthFrac = 0.6F;
+constexpr float kInputBgAlpha = 0.9F;
+constexpr float kGameBoxInsetPx = 5.0F;
+constexpr ui::Color4 kWarn{0.96F, 0.66F, 0.26F, 1.0F};
+constexpr ui::Color4 kHudLabel{0.84F, 0.87F, 0.92F, 1.0F};
+constexpr ui::Color4 kHudBg{0.04F, 0.045F, 0.055F, 1.0F};
+
+constexpr std::array<ui::Anchor, 4> kHudCorners = {
+    ui::Anchor::TopLeft,
+    ui::Anchor::TopRight,
+    ui::Anchor::BottomLeft,
+    ui::Anchor::BottomRight,
+};
+
+const theme::UiTheme& ResolveTheme(const HudScene& s) noexcept
+{
+    static const theme::UiTheme s_neutral = theme::MakeNeutralTheme();
+    return s.ui_theme != nullptr ? *s.ui_theme : s_neutral;
+}
+
+void DrawHudChrome(const ui::Canvas& c, const Rect& r, const theme::UiTheme& ui_theme,
+                   ui::Color4 fallback_bg, float alpha, float min_skin_alpha, float radius)
+{
+    if (ui_theme.HasSkin())
+    {
+        ui::DrawThemedPanel(c, r, ui_theme, std::max(alpha, min_skin_alpha), radius);
+    }
+    else
+    {
+        c.Fill(r, ui::Color(fallback_bg, alpha), radius);
+    }
+}
+
+struct MetricRow
+{
+    std::string_view label;
+    std::string value;
+    bool warn = false;
+    float label_width = 0.0F;
+    float value_width = 0.0F;
+};
+
+struct Hud
+{
+    float fh;
+    float pad;
+    float alpha;
+    const theme::UiTheme* theme;
+};
+
+std::string SpeedText(unsigned speed)
+{
+    return speed == kUncappedFastForwardSpeed ? "Max" : std::format("{}x", speed);
+}
+
+float BoxInset(const ui::Canvas& c, const theme::UiTheme& ui_theme)
+{
+    return ui_theme.HasGameStyle() ? static_cast<float>(ui::GamePixelScale(c)) * kGameBoxInsetPx
+                                   : 0.0F;
+}
+
+void DrawHudBox(const ui::Canvas& c, const Rect& r, const theme::UiTheme& ui_theme, float alpha,
+                float radius)
+{
+    if (ui_theme.HasGameStyle())
+    {
+        ui::DrawGameSubBox(c, r, ui_theme, alpha, false, true);
+    }
+    else if (ui_theme.HasSkin())
+    {
+        ui::DrawThemedPanel(c, r, ui_theme, alpha, radius);
+    }
+    else
+    {
+        c.Fill(r, ui::Color(kHudBg, alpha), radius);
+    }
+}
+
+void DrawMetricsBackground(const ui::Canvas& c, const Hud& h, const Rect& r)
+{
+    DrawHudBox(c, r, *h.theme, h.alpha, h.fh * kSmallRadiusEm);
+    c.Note(ui::ProbeKind::Region, "hud", r);
+}
+
+std::vector<MetricRow> BuildMetricRows(const HudScene& s)
+{
+    const RuntimeMetrics& m = *s.metrics;
+    const MetricsSummary& summary = m.summary;
+    const auto& audio = m.audio;
+    std::vector<MetricRow> rows;
+    rows.push_back({"Frame rate", std::format("{:.1f} fps", summary.display_fps)});
+    rows.push_back({"Frame time", std::format("{:.1f} ms", summary.avg_ms), m.warn_frames});
+    if (summary.one_pct_low_fps > 0.0F)
+    {
+        rows.push_back({"1% low", std::format("{:.1f} fps", summary.one_pct_low_fps)});
+    }
+    if (m.cpu_valid)
+    {
+        rows.push_back({"CPU", std::format("{:.0f}%", m.process_cpu_pct)});
+    }
+    if (m.gpu_busy)
+    {
+        rows.push_back({m.gpu_busy->whole_device ? "GPU (system)" : "GPU",
+                        std::format("{:.0f}%", m.gpu_busy->percent)});
+    }
+    if (summary.sim_avg_ms > 0.0F)
+    {
+        rows.push_back({"Game logic", std::format("{:.1f} ms", summary.sim_avg_ms)});
+    }
+    if (summary.gpu_avg_ms > 0.0F)
+    {
+        rows.push_back({"GPU submit", std::format("{:.1f} ms", summary.gpu_avg_ms)});
+    }
+    if (m.ram_used_mb > 0.0F)
+    {
+        rows.push_back({"Memory", std::format("{:.0f} MB", m.ram_used_mb)});
+    }
+    if (m.vram_used_mb > 0.0F)
+    {
+        rows.push_back({"Video memory", std::format("~{:.0f} MB", m.vram_used_mb)});
+    }
+    if (audio.total_latency_ms > 0.0F)
+    {
+        rows.push_back({"Audio delay", std::format("{:.0f} ms", audio.total_latency_ms)});
+    }
+    if (const auto glitches = audio.underruns + audio.overflows; glitches > 0U)
+    {
+        rows.push_back({"Audio glitches", std::to_string(glitches), true});
+    }
+    if (s.fast_forward)
+    {
+        rows.push_back({"Speed", SpeedText(s.ff_speed)});
+    }
+    return rows;
+}
+
+float MeasureHudValueWidth(const ui::Canvas& c, std::string_view value, float fh, bool bold)
+{
+    const float digit_w = c.Measure("0", fh, bold).x;
+    float width = 0.0F;
+    for (std::size_t i = 0U; i < value.size(); ++i)
+    {
+        const char ch = value[i];
+        if (ch >= '0' && ch <= '9')
+        {
+            width += digit_w;
+        }
+        else
+        {
+            width += c.Measure(value.substr(i, 1U), fh, bold).x;
+        }
+    }
+    return width;
+}
+
+void DrawHudText(const ui::Canvas& c, ui::Vec2 pos, float fh, ui::Color4 color,
+                 std::string_view text, bool bold)
+{
+    c.Text(pos, fh, ui::Color(color), text, bold, true);
+}
+
+void DrawHudTabularValue(const ui::Canvas& c, ui::Vec2 pos, float fh, ui::Color4 color,
+                         std::string_view value, bool bold)
+{
+    const float digit_w = c.Measure("0", fh, bold).x;
+    const ui::Color32 col = ui::Color(color);
+    float x = pos.x;
+    for (std::size_t i = 0U; i < value.size(); ++i)
+    {
+        const std::string_view ch = value.substr(i, 1U);
+        const float w = c.Measure(ch, fh, bold).x;
+        if (value[i] >= '0' && value[i] <= '9')
+        {
+            const float offset = std::max(0.0F, (digit_w - w) * kHalf);
+            c.Text({x + offset, pos.y}, fh, col, ch, bold, true);
+            x += digit_w;
+        }
+        else
+        {
+            c.Text({x, pos.y}, fh, col, ch, bold, true);
+            x += w;
+        }
+    }
+}
+
+bool DrawDetailedHud(const ui::Canvas& c, const HudScene& s, const Hud& h, ui::Placer& placer,
+                     ui::Anchor anchor, float margin, std::span<const Rect> avoid)
+{
+    auto rows = BuildMetricRows(s);
+    const float line = h.fh * kMetricLineEm;
+    float label_width = 0.0F;
+    float value_width = 0.0F;
+    for (MetricRow& row : rows)
+    {
+        row.label_width = c.Measure(row.label, h.fh, false).x;
+        row.value_width = MeasureHudValueWidth(c, row.value, h.fh, false);
+        label_width = std::max(label_width, row.label_width);
+        value_width = std::max(value_width, row.value_width);
+    }
+    const float width = label_width + (h.fh * kMetricGapEm) + value_width + (h.pad * kDouble);
+    const float height = (static_cast<float>(rows.size()) * line) + (h.pad * kDouble);
+    if (width > c.Frame().Safe().W() * kDetailedMaxWidthFrac)
+    {
+        return false;
+    }
+    const Rect r = placer.Place(anchor, {width, height}, margin, avoid);
+    if (r.Empty())
+    {
+        return false;
+    }
+    DrawMetricsBackground(c, h, r);
+    const float left = r.x0 + h.pad;
+    const float right = r.x1 - h.pad;
+    const float text_off_y = (line - h.fh) * kHalf;
+    float y = r.y0 + h.pad;
+    for (const MetricRow& row : rows)
+    {
+        const float value_x = right - row.value_width;
+        DrawHudText(c, {left, y + text_off_y}, h.fh, kHudLabel, row.label, false);
+        DrawHudTabularValue(c, {value_x, y + text_off_y}, h.fh,
+                            row.warn ? kWarn : theme::kTextPrimary, row.value, false);
+        c.Note(ui::ProbeKind::Label, row.label, {left, y, left + row.label_width, y + line});
+        c.Note(ui::ProbeKind::Value, row.label, {value_x, y, right, y + line});
+        y += line;
+    }
+    return true;
+}
+
+void DrawSimpleHud(const ui::Canvas& c, const HudScene& s, const Hud& h, ui::Placer& placer,
+                   ui::Anchor anchor, float margin, std::span<const Rect> avoid)
+{
+    const RuntimeMetrics& m = *s.metrics;
+    std::string fps = std::format("{:.0f} fps  {:.1f} ms", m.summary.display_fps, m.summary.avg_ms);
+    if (s.fast_forward)
+    {
+        fps += "  " + SpeedText(s.ff_speed);
+    }
+    constexpr std::string_view kAudioWarning = "! Audio";
+    const float fps_width = MeasureHudValueWidth(c, fps, h.fh, true);
+    const float alert_gap = h.fh * kMetricGapEm;
+    const float alert_width =
+        m.warn_audio ? alert_gap + c.Measure(kAudioWarning, h.fh, true).x : 0.0F;
+    const float box_h = (h.fh * kLineBoxEm) + (h.pad * kDouble);
+    const Rect r =
+        placer.Place(anchor, {fps_width + alert_width + (h.pad * kDouble), box_h}, margin, avoid);
+    if (r.Empty())
+    {
+        return;
+    }
+    DrawMetricsBackground(c, h, r);
+    const float x = r.x0 + h.pad;
+    const float y = r.y0 + ((box_h - h.fh) * kHalf);
+    DrawHudTabularValue(c, {x, y}, h.fh, theme::kTextPrimary, fps, true);
+    c.Note(ui::ProbeKind::Value, fps, {x, y, x + fps_width, y + h.fh});
+    if (m.warn_audio)
+    {
+        const float alert_x = x + fps_width + alert_gap;
+        DrawHudText(c, {alert_x, y}, h.fh, kWarn, kAudioWarning, true);
+        c.Note(ui::ProbeKind::Label, kAudioWarning, {alert_x, y, r.x1 - h.pad, y + h.fh});
+    }
+}
+
+float Fade(const OsdToast& t) noexcept
+{
+    const float out = core::Clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
+    const float in =
+        core::Clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
+    return std::min(in, out);
+}
+
+void DrawToastSection(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
+                      float pad, float margin)
+{
+    struct Line
+    {
+        std::string text;
+        ui::Color4 accent;
+        float alpha;
+    };
+
+    std::vector<Line> lines;
+    float w = 0.0F;
+    float total_h = 0.0F;
+    const float row_h = (f * kLineBoxEm) + (pad * kDouble);
+    for (const OsdToast& t : s.toasts)
+    {
+        if (const float a = Fade(t); a > 0.0F)
+        {
+            std::string fit = c.Fit(t.text, f, (c.Frame().Safe().W() * kHalf) - (pad * kDouble));
+            w = std::max(w, c.Measure(fit, f).x + (pad * kDouble));
+            total_h += row_h + (pad * kHalf);
+            lines.push_back({std::move(fit), t.accent, a});
+        }
+    }
+    if (lines.empty())
+    {
+        return;
+    }
+    const Rect r =
+        placer.Place(ui::Anchor::BottomLeft, {w, std::max(0.0F, total_h - (pad * kHalf))}, margin);
+    if (r.Empty())
+    {
+        return;
+    }
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    c.Note(ui::ProbeKind::Region, "toasts", r);
+    float y = r.y1;
+    for (const Line& line : std::views::reverse(lines))
+    {
+        const Rect box{r.x0, y - row_h, r.x0 + c.Measure(line.text, f).x + (pad * kDouble), y};
+        DrawHudChrome(c, box, ui_theme, ui_theme.rail, line.alpha * kToastBgAlpha, 0.0F,
+                      f * kSmallRadiusEm);
+        c.Fill({box.x0, box.y0, box.x0 + c.Px(kToastAccentBarPx), box.y1},
+               ui::Color(line.accent, line.alpha), f * kSmallRadiusEm);
+        c.Text({box.x0 + pad, box.y0 + pad}, f, ui::Color(ui_theme.text_primary, line.alpha),
+               line.text);
+        c.Note(ui::ProbeKind::Label, "toast",
+               {box.x0 + pad, box.y0 + pad, box.x1 - pad, box.y1 - pad});
+        y = box.y0 - (pad * kHalf);
+    }
+}
+
+void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& track, float f,
+                     const ui::InputState& in)
+{
+    const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
+    const float t =
+        max_idx > 0U ? static_cast<float>(d.cursor) / static_cast<float>(max_idx) : 1.0F;
+    const float tx = track.x0 + (track.W() * t);
+    c.Fill(track, ui::Color(theme::kBorder), track.H() * kHalf);
+    c.Fill({track.x0, track.y0, tx, track.y1}, ui::Color(theme::kAccent), track.H() * kHalf);
+    c.CircleFilled({tx, (track.y0 + track.y1) * kHalf}, track.H() * kRewindThumbScale,
+                   ui::Color(theme::kTextPrimary));
+    if (in.mouse_left_clicked &&
+        Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(in.mouse_pos) && max_idx > 0U)
+    {
+        const float u = core::Clamp((in.mouse_pos.x - track.x0) / track.W(), 0.0F, 1.0F);
+        d.cursor = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
+        d.changed = true;
+    }
+}
+
+float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, float y0, float f,
+                        const ui::InputState& in)
+{
+    static constexpr std::array<const char*, 2> kLabels = {"Resume here", "Cancel"};
+    float bx = x0;
+    for (std::size_t i = 0U; i < kLabels.size(); ++i)
+    {
+        const float bw = c.Measure(kLabels[i], f, true).x + (f * kRewindBtnPadXTotalEm);
+        const Rect b{bx, y0, bx + bw, y0 + (f * kDouble)};
+        const bool hot = b.Contains(in.mouse_pos);
+        c.Fill(b, ui::Color(hot ? theme::kCardActive : theme::kCard), f * kSmallRadiusEm);
+        c.Border(b, ui::Color(i == 0U ? theme::kAccent : theme::kBorder), 1.0F, f * kSmallRadiusEm);
+        const float px = f * kRewindBtnPadXEm;
+        const float py = f * kHalf;
+        c.Text({b.x0 + px, b.y0 + py}, f, ui::Color(theme::kTextPrimary), kLabels[i], true);
+        c.Note(ui::ProbeKind::Label, kLabels[i], {b.x0 + px, b.y0 + py, b.x1 - px, b.y1 - py});
+        if (in.mouse_left_clicked && hot)
+        {
+            (i == 0U ? d.confirm : d.cancel) = true;
+        }
+        bx = b.x1 + (f * kRewindBtnGapEm);
+    }
+    return bx;
+}
+
+void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float f, float pad)
+{
+    RewindBarViewData& d = *s.rewind;
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    ui::DrawThemedPanel(c, r, ui_theme, kRewindBgAlpha, f * kCardRadiusEm);
+    c.Note(ui::ProbeKind::Region, "rewind", r);
+    c.Text({r.x0 + pad, r.y0 + pad}, f, ui::Color(ui_theme.accent), "Rewind", true);
+    c.Note(ui::ProbeKind::Label, "rewind-title",
+           {r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure("Rewind", f, true).x, r.y0 + pad + f});
+    const std::string meta =
+        std::format("-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
+    const float mw = c.Measure(meta, f).x;
+    c.Text({r.x1 - pad - mw, r.y0 + pad}, f, ui::Color(ui_theme.text_primary), meta);
+    c.Note(ui::ProbeKind::Value, "rewind-meta",
+           {r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
+    const float ty = r.y0 + pad + (f * kRewindTrackYEm);
+    const Rect track{r.x0 + pad, ty, r.x1 - pad, ty + (f * kRewindTrackHEm)};
+    const ui::InputState in = c.Input();
+    DrawRewindTrack(c, d, track, f, in);
+    const float by = track.y1 + f;
+    const float bx = DrawRewindButtons(c, d, r.x0 + pad, by, f, in);
+    ui::DrawHints(c, {bx + f, by, r.x1 - pad, by + (f * kDouble)}, f * kHintFontEm,
+                  ui::kRewindHints, *s.bindings, s.device, true, &ui_theme);
+}
+
+void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f, float pad,
+                     float margin)
+{
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const ui::Vec2 lsz = ui::MeasureUiText(c, "PAUSED", f, ui_theme, true);
+    const Rect probe =
+        ui::DrawHints(c,
+                      {c.Frame().Safe().x0, c.Frame().Safe().y0, c.Frame().Safe().x1,
+                       c.Frame().Safe().y0 + (f * kDouble)},
+                      f * kHintFontEm, ui::kPauseHints, *s.bindings, s.device, false, &ui_theme);
+    const float w = (pad * kDouble) + lsz.x + (probe.W() > 0.0F ? f + probe.W() : 0.0F);
+    const Rect r = placer.Place(ui::Anchor::TopCenter,
+                                {w, std::max(lsz.y, probe.H()) + (pad * kDouble)}, margin);
+    if (r.Empty())
+    {
+        return;
+    }
+    if (ui_theme.HasGameStyle())
+    {
+        ui::DrawGameSubBox(c, r, ui_theme, kBannerBgAlpha, false, true);
+    }
+    else if (ui_theme.HasSkin())
+    {
+        ui::DrawThemedPanel(c, r, ui_theme, kBannerBgAlpha, f * kHalf);
+    }
+    else
+    {
+        c.Fill(r, ui::Color(ui_theme.rail, kBannerBgAlpha), f * kHalf);
+        c.Border(r, ui::Color(ui_theme.accent), 1.0F, f * kHalf);
+    }
+    const float ly = r.y0 + ((r.H() - lsz.y) * kHalf);
+    ui::DrawUiText(c, {r.x0 + pad, ly}, f, ui_theme.accent, 1.0F, "PAUSED", ui_theme, true);
+    c.Note(ui::ProbeKind::Region, "banner", r);
+    c.Note(ui::ProbeKind::Label, "paused", {r.x0 + pad, ly, r.x0 + pad + lsz.x, ly + lsz.y});
+    ui::DrawHints(c, {r.x0 + pad + lsz.x + f, r.y0, r.x1 - pad, r.y1}, f * kHintFontEm,
+                  ui::kPauseHints, *s.bindings, s.device, true, &ui_theme);
+}
+
+void DrawMetricsHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float margin)
+{
+    const ui::UiFrame& fr = c.Frame();
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const float fh = std::max(c.Px(kMetricsFontPx), kHudMinFontPx * fr.dpi);
+    const Hud h{fh, BoxInset(c, ui_theme) + (fh * kHudPadEm),
+                core::Clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F), &ui_theme};
+    const ui::Anchor anchor = kHudCorners[static_cast<std::size_t>(core::Clamp(s.corner, 0, 3))];
+    const float zone_y = fr.game.y0 + (fr.game.H() * kGameAvoidTopFrac);
+    const std::array<Rect, 1> zone = {Rect{fr.game.x0, zone_y, fr.game.x1, fr.game.y1}};
+    const std::span<const Rect> avoid =
+        s.corner >= 2 && !fr.game.Empty() ? std::span<const Rect>(zone) : std::span<const Rect>();
+    if (s.level > kMetricsHudSimple && DrawDetailedHud(c, s, h, placer, anchor, margin, avoid))
+    {
+        return;
+    }
+    DrawSimpleHud(c, s, h, placer, anchor, margin, avoid);
+}
+
+constexpr float kPadWidth = 10.2F;
+constexpr float kPadKeySize = 0.84F;
+constexpr float kArrowEm = 0.70F;
+constexpr float kShoulderEm = 1.10F;
+constexpr float kMenuKeyEm = 0.57F;
+
+struct PadTile
+{
+    ui::Vec2 center;
+    float width;
+    float icon_em;
+};
+
+constexpr auto kPadTiles = []
+{
+    constexpr float kDpadX = 1.55F;
+    constexpr float kFaceX = kPadWidth - kDpadX;
+    constexpr float kCenterY = 2.42F;
+    constexpr float kStep = 0.96F;
+    constexpr float kTriggerX = 0.80F;
+    constexpr float kShoulderX = 2.30F;
+    constexpr float kShoulderY = 0.44F;
+    constexpr float kShoulderWidth = 1.38F;
+    constexpr float kSelectX = 4.02F;
+    constexpr float kMenuKeyWidth = 1.90F;
+    std::array<PadTile, kPadTokenCount> tiles{};
+    const auto set =
+        [&](PadToken token, ui::Vec2 center, float width = kPadKeySize, float icon_em = kArrowEm)
+    { tiles[static_cast<std::size_t>(token)] = {center, width, icon_em}; };
+    set(PadToken::DpadUp, {kDpadX, kCenterY - kStep});
+    set(PadToken::DpadLeft, {kDpadX - kStep, kCenterY});
+    set(PadToken::DpadRight, {kDpadX + kStep, kCenterY});
+    set(PadToken::DpadDown, {kDpadX, kCenterY + kStep});
+    set(PadToken::North, {kFaceX, kCenterY - kStep});
+    set(PadToken::West, {kFaceX - kStep, kCenterY});
+    set(PadToken::East, {kFaceX + kStep, kCenterY});
+    set(PadToken::South, {kFaceX, kCenterY + kStep});
+    set(PadToken::LeftTrigger, {kTriggerX, kShoulderY}, kShoulderWidth, kShoulderEm);
+    set(PadToken::LeftShoulder, {kShoulderX, kShoulderY}, kShoulderWidth, kShoulderEm);
+    set(PadToken::RightShoulder, {kPadWidth - kShoulderX, kShoulderY}, kShoulderWidth, kShoulderEm);
+    set(PadToken::RightTrigger, {kPadWidth - kTriggerX, kShoulderY}, kShoulderWidth, kShoulderEm);
+    set(PadToken::Back, {kSelectX, kCenterY}, kMenuKeyWidth, kMenuKeyEm);
+    set(PadToken::Start, {kPadWidth - kSelectX, kCenterY}, kMenuKeyWidth, kMenuKeyEm);
+    return tiles;
+}();
+
+const ui::Chip& PadIcon(PadToken token)
+{
+    static const auto s_icons = []
+    {
+        std::array<ui::Chip, kPadTokenCount> icons{};
+        for (const PadChipSpec& spec : PadInputChips())
+        {
+            icons[static_cast<std::size_t>(spec.token)] =
+                ui::PadChip(ui::Device::PlayStation, spec.token);
+        }
+        icons[static_cast<std::size_t>(PadToken::Back)].text = "Select";
+        icons[static_cast<std::size_t>(PadToken::Start)].text = "Start";
+        icons[static_cast<std::size_t>(PadToken::DpadUp)] = ui::KeyChip("up");
+        icons[static_cast<std::size_t>(PadToken::DpadDown)] = ui::KeyChip("down");
+        icons[static_cast<std::size_t>(PadToken::DpadLeft)] = ui::KeyChip("left");
+        icons[static_cast<std::size_t>(PadToken::DpadRight)] = ui::KeyChip("right");
+        return icons;
+    }();
+    return s_icons[static_cast<std::size_t>(token)];
+}
+
+void DrawPadTile(const ui::Canvas& c, const PadChipSpec& spec, ui::Vec2 origin, float unit,
+                 bool pressed)
+{
+    constexpr ui::Color4 kIdle{0.14F, 0.17F, 0.21F, 1.0F};
+    constexpr float kKeyRadius = 0.18F;
+    constexpr float kIconEm = 0.92F;
+    const PadTile& tile = kPadTiles[static_cast<std::size_t>(spec.token)];
+    const ui::Chip& icon = PadIcon(spec.token);
+    const ui::Vec2 center(origin.x + (tile.center.x * unit), origin.y + (tile.center.y * unit));
+    const float half_w = tile.width * unit * kHalf;
+    const float half_h = kPadKeySize * unit * kHalf;
+    const Rect r{center.x - half_w, center.y - half_h, center.x + half_w, center.y + half_h};
+    const ui::Color32 fill = pressed ? icon.color : ui::Color(kIdle);
+    const ui::Color32 ink = pressed ? ui::Color(kHudBg) : icon.color;
+    const bool face = spec.token == PadToken::North || spec.token == PadToken::South ||
+                      spec.token == PadToken::West || spec.token == PadToken::East;
+    if (face)
+    {
+        c.CircleFilled(center, half_w, fill);
+    }
+    else
+    {
+        c.Fill(r, fill, unit * kKeyRadius);
+    }
+    const float font = unit * (face ? kIconEm : tile.icon_em);
+    const ui::Vec2 size = c.Measure(icon.text, font, true);
+    c.Text({center.x - (size.x * kHalf), center.y - (size.y * kHalf)}, font, ink, icon.text, true);
+    c.Note(ui::ProbeKind::Label, spec.label, r);
+}
+
+void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float margin)
+{
+    constexpr float kInputUnitPx = 16.0F;
+    constexpr float kInputMinUnitPx = 13.0F;
+    constexpr float kInputPad = 0.42F;
+    constexpr float kInputRadius = 0.3F;
+    constexpr float kInputHeight = 3.8F;
+    const float unit = std::max(c.Px(kInputUnitPx), kInputMinUnitPx * c.Frame().dpi);
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const float pad = std::max(unit * kInputPad, BoxInset(c, ui_theme));
+    const Rect r = placer.Place(
+        ui::Anchor::BottomRight,
+        {(unit * kPadWidth) + (pad * kDouble), (unit * kInputHeight) + (pad * kDouble)}, margin);
+    if (r.Empty())
+    {
+        return;
+    }
+    DrawHudBox(c, r, ui_theme, kInputBgAlpha, unit * kInputRadius);
+    c.Note(ui::ProbeKind::Region, "input", r);
+    const ui::Vec2 origin(r.x0 + pad, r.y0 + pad);
+    for (const PadChipSpec& spec : PadInputChips())
+    {
+        DrawPadTile(c, spec, origin, unit, (s.pad_mask & spec.bit) != 0U);
+    }
+}
+
+void DrawInfoPanel(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f, float pad,
+                   float margin)
+{
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const std::span<const char[machine::kInfoPanelLineBytes]> lines(s.info_panel->lines,
+                                                                    s.info_panel->line_count);
+    float width = 0.0F;
+    for (const char* line : lines)
+    {
+        width = std::max(width, ui::MeasureUiText(c, line, f, ui_theme, true).x);
+    }
+    const float line_h = f * kLineBoxEm;
+    const Rect r = placer.Place(
+        ui::Anchor::TopRight,
+        {width + (pad * kDouble), (line_h * static_cast<float>(lines.size())) + (pad * kDouble)},
+        margin);
+    if (r.Empty())
+    {
+        return;
+    }
+    DrawHudBox(c, r, ui_theme, kInputBgAlpha, pad);
+    float y = r.y0 + pad;
+    for (const char* line : lines)
+    {
+        ui::DrawUiText(c, {r.x0 + pad, y}, f, theme::kTextPrimary, 1.0F, line, ui_theme, true,
+                       true);
+        c.Note(ui::ProbeKind::Label, line, {r.x0 + pad, y, r.x1 - pad, y + f});
+        y += line_h;
+    }
+}
+
+}
+
+void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
+                        float pad, float margin)
+{
+    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const ui::Vec2 sz = ui::MeasureUiText(c, s.card_save_status, f, ui_theme, true);
+    const Rect r = placer.Place(ui::Anchor::TopCenter,
+                                {sz.x + (pad * kDouble), sz.y + (pad * kDouble)}, margin);
+    if (r.Empty())
+    {
+        return;
+    }
+    DrawHudBox(c, r, ui_theme, kInputBgAlpha, pad);
+    ui::DrawUiText(c, {r.x0 + pad, r.y0 + pad}, f, ui_theme.accent, 1.0F, s.card_save_status,
+                   ui_theme, true, true);
+    c.Note(ui::ProbeKind::Label, "card-save-status",
+           {r.x0 + pad, r.y0 + pad, r.x0 + pad + sz.x, r.y0 + pad + sz.y});
+}
+
+void DrawHudScene(const ui::Canvas& c, const HudScene& s)
+{
+    const ui::UiFrame& fr = c.Frame();
+    const float margin = c.Px(kHudMarginPx);
+    ui::Placer placer(fr.Safe(), c.Px(kPlacerGapPx));
+    const float f = c.Px(kBaseFontPx);
+    const float pad = f * kBasePadEm;
+    if (s.banner)
+    {
+        DrawPauseBanner(c, s, placer, f, pad, margin);
+    }
+    if (!s.card_save_status.empty())
+    {
+        DrawCardSaveBanner(c, s, placer, f, pad, margin);
+    }
+    if (s.rewind != nullptr)
+    {
+        const float w = std::min(fr.Safe().W() - (margin * kDouble),
+                                 core::Clamp(fr.Safe().W() * kRewindWidthFrac,
+                                             c.Px(kRewindMinWidthPx), c.Px(kRewindMaxWidthPx)));
+        if (const Rect r = placer.Place(ui::Anchor::BottomCenter,
+                                        {w, (pad * kDouble) + (f * kRewindHeightEm)}, margin);
+            !r.Empty())
+        {
+            DrawRewindBar(c, s, r, f, pad);
+        }
+    }
+    if (s.level > 0 && s.metrics != nullptr)
+    {
+        DrawMetricsHud(c, s, placer, margin);
+    }
+    if (s.input_display)
+    {
+        DrawInputDisplay(c, s, placer, margin);
+    }
+    if (s.info_panel != nullptr && s.info_panel->line_count != 0U)
+    {
+        DrawInfoPanel(c, s, placer, f, pad, margin);
+    }
+    if (!s.toasts.empty())
+    {
+        DrawToastSection(c, s, placer, f, pad, margin);
+    }
+}
+
+}

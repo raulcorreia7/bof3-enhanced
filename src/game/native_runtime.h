@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace bof3
+namespace game
 {
 
 [[nodiscard]] std::span<const machine::ProgramImage> NativeProgramImages();
@@ -16,4 +16,4 @@ namespace bof3
 [[nodiscard]] std::uint32_t* NativeEmiStepPtr();
 void NativeResetAll();
 
-}
+} // namespace game

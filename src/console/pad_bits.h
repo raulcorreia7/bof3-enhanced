@@ -60,7 +60,7 @@ struct PadDeviceState
     float right_trigger = 0.0F;
 };
 
-namespace PadBit // NOLINT(readability-identifier-naming)
+namespace PadBit
 {
 inline constexpr std::uint16_t kSelect = 1U << 0U;
 inline constexpr std::uint16_t kL3 = 1U << 1U;
@@ -91,7 +91,7 @@ constexpr std::uint16_t ToPsyqMask(std::uint16_t wire_mask) noexcept
 {
     return FromPsyqMask(wire_mask);
 }
-}
+} // namespace PadBit
 
 struct DefaultPadBinding
 {
@@ -99,6 +99,7 @@ struct DefaultPadBinding
     std::string_view key;
 };
 
+// Single default PlayStation pad map shared by Enhanced and Classic.
 inline constexpr std::array<DefaultPadBinding, 16> kDefaultPadBindings = {{
     {PadBit::kUp, "Up"},
     {PadBit::kDown, "Down"},
@@ -118,4 +119,4 @@ inline constexpr std::array<DefaultPadBinding, 16> kDefaultPadBindings = {{
     {PadBit::kSelect, "Backspace"},
 }};
 
-}
+} // namespace psx

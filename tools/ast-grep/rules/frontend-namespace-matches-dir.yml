@@ -1,0 +1,17 @@
+id: frontend-namespace-matches-dir
+language: cpp
+severity: error
+message: Code in src/platform/ must define symbols in namespace frontend, not namespace psx.
+files:
+  - "src/platform/audio/**"
+  - "src/platform/input/**"
+  - "src/platform/video/**"
+  - "src/platform/window/**"
+  - "src/runtime/diagnostics/digest_log.cpp"
+  - "src/runtime/diagnostics/digest_log.h"
+ignores:
+rule:
+  kind: namespace_definition
+  has:
+    field: name
+    regex: '^psx(::|$)'

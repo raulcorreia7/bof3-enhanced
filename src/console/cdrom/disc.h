@@ -21,7 +21,11 @@ namespace psx
 {
 inline constexpr std::uint32_t kRawSectorSize = 2352;
 inline constexpr std::uint32_t kSectorSize = 2048;
+inline constexpr std::uint32_t kSectorDataOffset = 24; // Mode 2 sync, header and subheader
 inline constexpr std::uint32_t kXaSectorSize = 2336;
+
+inline constexpr std::array<std::uint8_t, 12> kSectorSync = {0,    0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                                             0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0};
 
 struct DiscCacheStats
 {
@@ -39,12 +43,29 @@ struct DiscCacheStats
     }
 };
 
+struct DiscCatalogEntry
+{
+    std::string_view path;
+    std::uint32_t lba;
+    std::uint32_t size;
+    std::string_view sha1;
+    bool raw_xa;
+};
+
+struct DiscCatalog
+{
+    std::string_view serial;
+    std::span<const DiscCatalogEntry> files;
+};
+
 struct DiscFile
 {
     std::uint32_t lba;
     std::uint32_t size;
 };
 
+// A read-only, path-addressed snapshot of disc files. Paths are normalized using
+// NormalizeDiscPath. Providers expose raw file bytes (including XA subheaders).
 struct DiscFileEntry
 {
     std::string path;
@@ -72,8 +93,16 @@ public:
 
     virtual std::optional<DiscFile> Find(std::string_view path) = 0;
 
+    // A verified, reduced folder may omit the executables. Their positions
+    // are still useful for drive timing, but their bytes must stay unreadable.
+    [[nodiscard]] virtual std::string_view DataSerial() const { return {}; }
+
+    virtual std::optional<DiscFile> TimingExtent(std::string_view path) { return Find(path); }
+
     virtual bool ReadSector(std::uint32_t lba, std::uint8_t* raw) = 0;
 
+    /// Returns a read-only view of @p lba (zero-copy when memory-mapped; uses @p scratch
+    /// otherwise).
     virtual std::span<const std::uint8_t>
     SectorView(std::uint32_t lba, std::span<std::uint8_t, kRawSectorSize> scratch)
     {
@@ -81,8 +110,9 @@ public:
                                                : std::span<const std::uint8_t>{};
     }
 
-    virtual void BindSlotLbas(std::span<const std::uint32_t>) {}
+    virtual void BindSlotLbas(std::span<const std::uint32_t> /*slot_lbas*/) {}
 
+    // Replay selection for an image, a raw data track or a mixed directory.
     [[nodiscard]] virtual std::filesystem::path Cue() const { return {}; }
 
     [[nodiscard]] virtual std::uint32_t TotalSectors() const { return 0U; }
@@ -94,20 +124,34 @@ public:
     std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path);
 };
 
+std::unique_ptr<IDiscSource> OpenSectorImage(std::unique_ptr<IDiscSource> source);
+std::unique_ptr<IDiscSource> OpenDiscImage(const std::filesystem::path& path, DiscCatalog catalog);
 std::unique_ptr<IDiscSource> OpenCueImage(const std::filesystem::path& cue);
 
+// A single raw MODE2/2352 data track, starting at sector zero.
 std::unique_ptr<IDiscSource> OpenBinImage(const std::filesystem::path& bin);
 
 bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe);
 
+// Adapt a virtual file tree to the legacy sector-based disc interface.
 std::unique_ptr<IDiscSource> OpenFileDisc(std::unique_ptr<IDiscFileSystem> files,
-                                          std::string_view boot_exe);
+                                          std::string_view boot_exe, DiscCatalog catalog = {});
 
 std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root,
-                                               std::string_view boot_exe);
+                                               std::string_view boot_exe, DiscCatalog catalog = {},
+                                               std::string_view prefix = {});
+
+std::unique_ptr<IDiscSource> OpenMixedTree(const std::filesystem::path& root,
+                                           const std::filesystem::path& cue,
+                                           std::string_view boot_exe, DiscCatalog catalog);
 
 std::unique_ptr<IDiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
-                                        std::string_view boot_exe);
+                                        std::string_view boot_exe, DiscCatalog catalog = {});
+
+// An explicit selection is exclusive. Automatic search never probes a parent directory.
+std::unique_ptr<IDiscSource> LocateDisc(const std::filesystem::path& selection,
+                                        std::span<const std::filesystem::path> search_dirs,
+                                        std::string_view boot_exe, DiscCatalog catalog = {});
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw);
 

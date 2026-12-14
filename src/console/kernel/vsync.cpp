@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -81,9 +82,10 @@ void RunKernelVBlank()
     PsxBackend_KernelVBlank();
 }
 
-bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept
+bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
+                           std::optional<std::uint64_t> expected) noexcept
 {
-    return EventKernel::ValidateVSyncSnapshot(data);
+    return EventKernel::ValidateVSyncSnapshot(data, expected);
 }
 
 bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out)
@@ -96,7 +98,7 @@ bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     return ActiveConsole()->events.RestoreVSyncSnapshot(data);
 }
 
-}
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -129,6 +131,13 @@ extern "C"
     void MyPadInit(int mode)
     {
         (void)mode;
+    }
+
+    // The adapted entry point above owns the logical VBlank clock.
+    int PsxBackend_VideoVSync(int mode)
+    {
+        (void)mode;
+        return 0;
     }
 
     void PsxBackend_PadsPoll(void) {}

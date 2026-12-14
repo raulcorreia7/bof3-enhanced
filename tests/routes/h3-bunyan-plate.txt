@@ -1,0 +1,60 @@
+include h3-ambush
+
+step "Clear the return road and line up with the northwest exit"
+hold down left for 196
+hold up left for 310
+press cross every 15 for 6500
+shot cleared_road
+hold down left for 25
+
+include h3-rei-leads
+
+step "Clear the Cedar Woods battle and cross the ridge above the cottage"
+hold up left for 400
+wait vblanks 45
+press cross every 15 for 1200
+hold up left for 400
+wait vblanks 45
+shot cedar_battle
+press cross every 15 for 1128
+hold up left for 250
+hold up for 350
+wait vblanks 33
+shot west_junction
+hold down left for 55
+hold up left for 120
+hold up right for 195
+wait vblanks 33
+shot ridge
+hold down right for 620
+press cross every 15 for 4500
+shot above_cottage
+
+step "Face the cottage door and have Rei pick the lock"
+hold down right for 165
+hold down left for 200
+hold up left for 48
+hold cross for 12
+wait vblanks 120
+shot rei_picked_lock
+press cross every 15 for 1200
+shot cottage_table
+press cross every 15 for 1200
+shot cottage_search
+press cross every 15 for 1200
+shot cottage_party
+
+step "Open Items and select the Plate below the Healing Herb"
+wait vblanks 600
+hold square for 12
+wait vblanks 220
+hold cross for 12
+wait vblanks 220
+hold cross for 12
+wait vblanks 120
+shot healing_herb
+hold down for 12
+wait vblanks 120
+shot plate_selected
+expect image emi/world00/area008/13 loaded
+expect no crash

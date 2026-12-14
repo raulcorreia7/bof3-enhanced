@@ -1,12 +1,13 @@
 #include "console/kernel/psyq_ext.h"
 
-#include "base/log.h"
 #include "console/backend.h"
 #include "console/bus/console.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/_backend.h"
 #include "console/psyq/libetc.h"
 #include "console/psyq/libgte.h"
+
+#include "base/log.h"
 
 #include <array>
 #include <cstdarg>
@@ -114,6 +115,8 @@ void SetPadBuffer(int port, std::span<const char> buffer)
 extern "C"
 {
 #if !defined(__MINGW32__)
+    // MinGW's CRT already supplies an idempotent __main() for C++ static constructors;
+    // defining a stub here would shadow CRT init and pull this object into Windows tests.
     void __main(void) {}
 #endif
 
@@ -131,8 +134,9 @@ extern "C"
     __attribute__((format(printf, 5, 6)))
 #endif
     // NOLINTNEXTLINE(cert-dcl50-cpp)
-    void PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
-                        const char* fmt, ...)
+    void
+    PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
+                   const char* fmt, ...)
     {
         constexpr std::array<core::LogLevel, 4> kLevels = {
             core::LogLevel::Debug,
@@ -159,6 +163,11 @@ extern "C"
         const char* safe_file = file != nullptr ? file : "";
         const char* safe_func = func != nullptr ? func : "";
         core::Log::Print(mapped, "psyz", "[{}:{}][{}] {}", safe_file, line, safe_func, buf.data());
+    }
+
+    std::int32_t PsxBackend_Csqrt(std::int32_t a)
+    {
+        return static_cast<std::int32_t>(SquareRoot12(a));
     }
 
     MATRIX* MulMatrix2(MATRIX* m0, MATRIX* m1)
@@ -242,11 +251,6 @@ extern "C"
     void SsSetAutoKeyOffMode(short mode)
     {
         _svm_auto_kof_mode = static_cast<char>(mode);
-    }
-
-    int32_t Psyq_csqrt(int32_t a)
-    {
-        return static_cast<int32_t>(SquareRoot12(a));
     }
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

@@ -1,0 +1,46 @@
+#pragma once
+
+#include "features/mods/v1/manifest.h"
+
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace engine
+{
+struct ModPack
+{
+    std::string id;
+    std::string name;
+    std::string description;
+    std::string theme;
+    std::string profile;
+    std::filesystem::path filename;
+    std::string localization;
+    std::string font_hex;
+    std::optional<modding::v1::Manifest> mod;
+    std::map<std::string, std::string> scripts;
+    std::string manifest_text;
+};
+
+inline constexpr std::size_t kMaxCatalogPacks = 32;
+inline constexpr std::size_t kArchiveLimit = 64UZ * 1024 * 1024;
+[[nodiscard]] bool ValidModId(std::string_view id);
+[[nodiscard]] bool ValidModLabel(std::string_view name);
+[[nodiscard]] std::optional<ModPack> ReadModFile(const std::filesystem::path& path);
+
+// Reads a bundle archive whose manifest carries a [[languages]] or [[themes]]
+// array. Each entry becomes one ModPack whose ID and payload match the
+// equivalent single pack, so saved selections keep their meaning. Archives
+// that are not valid bundles return no packs.
+[[nodiscard]] std::vector<ModPack> ReadBundleFile(const std::filesystem::path& path);
+[[nodiscard]] bool CanAddMod(const std::filesystem::path& directory, std::string_view id);
+
+// Reads one payload per pack without executing scripts or applying settings.
+// Duplicate IDs are omitted so a filename cannot decide which mod is enabled.
+[[nodiscard]] std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory);
+} // namespace engine

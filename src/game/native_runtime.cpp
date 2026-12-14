@@ -1,7 +1,6 @@
 #include "game/native_runtime.h"
 
 #include "base/log.h"
-
 #include "native_slots.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
@@ -19,6 +18,7 @@ extern "C"
     void Area_RunSetupStream(std::uint8_t* script);
     int Bof3SetupPartEndsStream(const std::uint8_t* bytes, std::size_t size, std::size_t* offset);
     void Bof3RunContiguousSetup(std::uint8_t* script);
+    int Bof3NativeIsGpuTag(const void* base, unsigned long offset);
     std::uint32_t* Bof3NativeEmiStepPtr(void);
     void* Bof3NativeSeqStateA(void);
     void* Bof3NativeSeqStateB(void);
@@ -28,7 +28,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3
+namespace game
 {
 namespace
 {
@@ -112,6 +112,7 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
         .base_offset = static_cast<std::uint32_t>(base_offset),
         .stride = static_cast<std::uint32_t>(stride),
         .count = static_cast<std::uint32_t>(count),
+        .gpu_tag = Bof3NativeIsGpuTag(span.base, span.field_offset) != 0,
     });
 }
 
@@ -216,11 +217,13 @@ void OnSlotForgetAll()
     native_slot_reset();
 }
 
-}
+} // namespace
 
 namespace
 {
 
+// Runs a stream that starts with `size` bytes at `script` and may continue into `rest`.
+// Returns false without running it when no end opcode is found.
 bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const NativeStateRegion> rest)
 {
     const std::uint8_t* bytes = script;
@@ -246,8 +249,10 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
     return true;
 }
 
-}
+} // namespace
 
+// Some area setup streams continue into the following arrays of their state chunk.
+// Keep those regions intact for snapshots and give the interpreter a contiguous copy.
 extern "C" void Area_RunSetupStream(std::uint8_t* script)
 {
     const auto address = reinterpret_cast<std::uintptr_t>(script);
@@ -312,4 +317,4 @@ void NativeResetAll()
     native_state_reset_all();
 }
 
-}
+} // namespace game

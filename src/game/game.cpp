@@ -1,52 +1,96 @@
-#include "runtime/game.h"
-
-#include "console/bus/address_space.h"
-#include "console/bus/arena.h"
-#include "console/kernel/kernel.h"
+#include "game/data_tables.h"
 #include "game/descriptor.h"
+#include "game/disc_catalog.h"
 #include "game/emi.h"
+#include "game/hooks.h"
+#include "game/mod_dispatch.h"
+#include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 
+#include "mod/mod_api_v1.h"
+#ifdef PORT_TEXT_HOOKS
+#include "game/text/text_service.h"
+#endif
+#include "console/bus/address_space.h"
+#include "console/bus/arena.h"
+#include "console/gpu/precision.h"
+#include "console/gpu/video.h"
+#include "console/kernel/kernel.h"
+#include "console/psyq/precision.h"
+
+#include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
     extern const std::uint32_t g_EmiSlotLbas[];
+    void NativeTextSource(std::uint32_t* file, std::uint32_t* entry);
     void SYS_Main(void);
+    void Bof3ShopClip(const void* root, const void** begin, const void** end);
+    void RecordSurface(const void*, const PreciseVertex*);
+    const PreciseVertex* LookupSurface(const void*);
+    std::uint64_t Bof3FieldOwner(const void* packet, const std::int16_t** anchor);
+#ifdef BOF3_RETROACHIEVEMENTS
+    std::uint16_t Bof3ObservedArea(void);
+#endif
+    int Bof3NativeHasResumeSites(void);
+    std::int32_t Bof3ResumeGameLoop(void);
+    int Bof3OpenCardSave(void);
+    int Bof3CardSaveReadiness(void);
     int Bof3IsTitleLoad(std::uint8_t site);
-
-    void Port_SetResumeSite(std::uint8_t site)
-    {
-        psx::SetResumeSite(site);
-    }
+    void Bof3BattleHealth(std::uint32_t* current, std::uint32_t* maximum);
 }
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace bof3
+namespace game
 {
 namespace
 {
-constexpr std::size_t kEmiSlotCount = 887;
+constexpr std::string_view kSerial = "SLUS-00422";
 constexpr std::uint32_t kLogoMovieSectors = 1155;
+// ScratchPad grows to 0x408 bytes on 64-bit hosts; keep 64 bytes of slack past the 1 KiB PS1 size.
 constexpr std::size_t kScratchpadHostSlack = 64U;
 constexpr std::size_t kScratchpadBackingBytes = psx::kArenaScratchpadBytes + kScratchpadHostSlack;
 
 alignas(psx::kArenaAlign) std::array<std::uint8_t, psx::kArenaTotalBytes> s_psx_arenas{};
 alignas(psx::kArenaAlign) std::array<std::uint8_t, kScratchpadBackingBytes> s_psx_scratchpad{};
 
+void RebindModHostOnBoot() noexcept
+{
+    if (const ModHost* mod_host = game::InstalledModHost(); mod_host != nullptr)
+    {
+        for (const ModHook& func : game::kModFuncs)
+        {
+            if (mod_host->func_call != nullptr)
+            {
+                SetHookFuncHandler(func.id, &game::ModHookFuncCall);
+            }
+        }
+        game::ApplyModToggles();
+    }
+}
+
 bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
+    if (!psx::TryBindDefaultArenas(s_psx_arenas, s_psx_scratchpad) ||
+        !psx::ActiveArenas()->TryReset())
+    {
+        return false;
+    }
+    ClearAllHookFixes();
+    ClearAllHookFuncs();
+    RebindModHostOnBoot();
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
-    psx::BindDefaultArenas(s_psx_arenas.data(), s_psx_scratchpad.data());
-    psx::ActiveArenas()->Reset();
     psx::ClearResidentRegions();
     for (const machine::StateRegion& region : NativeStateRegions())
     {
@@ -54,14 +98,34 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
                                     region.ResolvedSize());
     }
     NativeResetAll();
+    for (const ModTable& table : game::kModTables)
+    {
+        if (table.apply == MOD_APPLY_BOOT)
+        {
+            DataTables_Apply(game::InstalledModHost(), DataTables_Find(table.row));
+        }
+    }
+    psx::SetOrderingTableClip(&Bof3ShopClip);
+    psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
+    psx::SetPrimitiveOwner(&Bof3FieldOwner);
     overlays.SetSlotHooks(NativeSlotHooks());
-    const EmiLoaderBindings bindings{
+    const game::EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,
-        .slot_count = kEmiSlotCount,
+        .slot_count = kDiscCatalog.size(),
         .step = NativeEmiStepPtr(),
+#ifdef PORT_TEXT_HOOKS
+        .on_transfer =
+            [](std::uint32_t base, std::uint32_t size)
+        {
+            std::uint32_t file = 0;
+            std::uint32_t entry = 0;
+            NativeTextSource(&file, &entry);
+            TextTransfer(base, size, file, entry);
+        },
+#endif
     };
-    return InstallEmiLoader(overlays, disc, bindings);
+    return game::InstallEmiLoader(overlays, disc, bindings);
 }
 
 void RunMain()
@@ -69,11 +133,22 @@ void RunMain()
     SYS_Main();
 }
 
+} // namespace
+
+machine::CardSaveReadiness ReadCardSaveReadiness()
+{
+    const auto sites = psx::CurrentResumeSites();
+    if (!sites || !psx::IsGameLoopSites(*sites))
+    {
+        return machine::CardSaveReadiness::Unavailable;
+    }
+    return static_cast<machine::CardSaveReadiness>(Bof3CardSaveReadiness());
 }
 
-bool IsLoadingTitle() noexcept
+bool OpenBof3CardSave()
 {
-    return psx::AnyThreadAtResumeSite(Bof3IsTitleLoad);
+    const auto sites = psx::CurrentResumeSites();
+    return sites && psx::IsGameLoopSites(*sites) && Bof3OpenCardSave() != 0;
 }
 
 const machine::Game& GameDescriptor()
@@ -82,11 +157,13 @@ const machine::Game& GameDescriptor()
     static const machine::Game kGame{
         .title = "Breath of Fire III",
         .short_name = "BOF III",
-        .serial = "SLUS-00422",
+        .serial = kSerial,
         .region = "USA",
         .boot_exe = "SLUS_004.22",
+        .catalog = {kSerial, kDiscCatalog},
         .config_name = "bof3",
         .is_pal = false,
+        .has_resume_sites = Bof3NativeHasResumeSites() != 0,
         .logo_exe_path = "LOGO/LOGO.EXE",
         .logo_movie_path = "LOGO/CAPCOM30.STR",
         .logo_movie_sectors = kLogoMovieSectors,
@@ -98,8 +175,29 @@ const machine::Game& GameDescriptor()
         .resident_pointers = NativePointerSpans(),
         .on_boot = &OnBoot,
         .main = &RunMain,
+        .resume_game_loop = &Bof3ResumeGameLoop,
+        .open_card_save = &OpenBof3CardSave,
+        .card_save_readiness = &ReadCardSaveReadiness,
+
+#ifdef BOF3_RETROACHIEVEMENTS
+        .read_area = &Bof3ObservedArea,
+#endif
+        .set_item_rollback_fix = &SetItemRollbackFix,
+        .loading_title =
+            []()
+        {
+            const auto sites = psx::CurrentResumeSites();
+            return sites && std::ranges::any_of(*sites, Bof3IsTitleLoad);
+        },
+        .read_battle_health =
+            []()
+        {
+            machine::BattleHealth health;
+            Bof3BattleHealth(&health.current, &health.maximum);
+            return health;
+        },
     };
     return kGame;
 }
 
-}
+} // namespace game

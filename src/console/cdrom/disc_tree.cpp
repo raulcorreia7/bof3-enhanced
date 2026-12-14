@@ -1,9 +1,11 @@
+#include "console/cdrom/bcd.h"
+#include "console/cdrom/disc.h"
+
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/raii.h"
-#include "console/cdrom/bcd.h"
-#include "console/cdrom/disc.h"
+#include <sha1.hpp>
 
 #include <algorithm>
 #include <array>
@@ -13,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -34,14 +37,10 @@ constexpr std::uint32_t kSecondsPerMinute = 60;
 constexpr std::uint8_t kMode2 = 2;
 constexpr std::uint8_t kSubmodeData = 0x08;
 
-constexpr std::size_t kHeaderOffset = 12;
+constexpr std::size_t kHeaderOffset = kSectorSync.size();
 constexpr std::size_t kHeaderModeOffset = 3;
 constexpr std::size_t kSubheaderOffset = 16;
 constexpr std::size_t kSubheaderBytes = 8;
-constexpr std::size_t kDataOffset = 24;
-
-constexpr std::array<std::uint8_t, kHeaderOffset> kSync = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                                                           0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
 
 using FileHandle = core::UniqueFile;
 
@@ -50,12 +49,29 @@ struct TreeFile
     std::string path;
     std::uint32_t lba = 0;
     std::uint32_t size = 0;
+    std::uint64_t allocation_end = 0;
 };
 
 bool IsXa(const TreeFile& file)
 {
     const std::string_view path = file.path;
-    return path.ends_with(".STR") && file.size % kXaSectorSize == 0;
+    return (path.ends_with(".STR") || path.ends_with(".XA")) && file.size % kXaSectorSize == 0;
+}
+
+std::uint32_t LogicalSize(const TreeFile& file)
+{
+    return IsXa(file) ? file.size / kXaSectorSize * kSectorSize : file.size;
+}
+
+std::uint64_t EndLba(const TreeFile& file)
+{
+    if (file.allocation_end)
+    {
+        return file.allocation_end;
+    }
+    const std::uint32_t unit = IsXa(file) ? kXaSectorSize : kSectorSize;
+    const std::uint64_t size = file.size;
+    return file.lba + std::max<std::uint64_t>(1U, (size + unit - 1U) / unit);
 }
 
 bool IsDiscContentPath(std::string_view path)
@@ -72,6 +88,12 @@ bool IsDiscContentPath(std::string_view path)
     return false;
 }
 
+bool IsKnownPath(std::string_view path, std::string_view boot_exe)
+{
+    return path == "SYSTEM.CNF" || (!boot_exe.empty() && path == boot_exe) ||
+           IsDiscContentPath(path);
+}
+
 std::pair<std::string_view, std::string_view> SplitDirAndName(std::string_view path)
 {
     const std::size_t slash = path.rfind('/');
@@ -80,28 +102,6 @@ std::pair<std::string_view, std::string_view> SplitDirAndName(std::string_view p
         return {{}, path};
     }
     return {path.substr(0, slash), path.substr(slash + 1)};
-}
-
-std::uint32_t FileSize(const std::filesystem::path& path)
-{
-    std::error_code ec;
-    const auto bytes = std::filesystem::file_size(path, ec);
-    return ec ? 0U : static_cast<std::uint32_t>(bytes);
-}
-
-std::map<std::string, std::filesystem::path> IndexFiles(const std::filesystem::path& root)
-{
-    std::map<std::string, std::filesystem::path> index;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(root, ec))
-    {
-        if (entry.is_regular_file(ec))
-        {
-            const std::string relative = entry.path().lexically_relative(root).generic_string();
-            index.emplace(NormalizeDiscPath(relative), entry.path());
-        }
-    }
-    return index;
 }
 
 std::vector<std::string> CollectSubfiles(const std::map<std::string, std::uint32_t>& index)
@@ -132,18 +132,41 @@ std::vector<std::string> CollectSubfiles(const std::map<std::string, std::uint32
 class CDirectoryDiscFiles final : public IDiscFileSystem
 {
 public:
-    explicit CDirectoryDiscFiles(std::filesystem::path root)
-        : m_root(std::move(root)), m_index(IndexFiles(m_root))
+    explicit CDirectoryDiscFiles(std::filesystem::path root) : m_root(std::move(root)) {}
+
+    bool IndexFiles(std::string_view boot_exe, std::string_view prefix)
     {
+        std::error_code ec;
+        for (std::filesystem::recursive_directory_iterator it(m_root, ec), end; !ec && it != end;
+             it.increment(ec))
+        {
+            const auto& entry = *it;
+            // Only descend into disc directories. A search root can be a home
+            // or installation directory with a large unrelated file tree.
+            if (it.depth() == 0 && prefix.empty() && entry.is_directory(ec))
+            {
+                const auto name = NormalizeDiscPath(entry.path().filename().string());
+                if (name != "BIN" && name != "LOGO")
+                {
+                    it.disable_recursion_pending();
+                }
+                continue;
+            }
+            if (!IndexFile(entry, boot_exe, prefix))
+            {
+                return false;
+            }
+        }
+        return !ec;
     }
 
     [[nodiscard]] std::vector<DiscFileEntry> Files() const override
     {
         std::vector<DiscFileEntry> entries;
         entries.reserve(m_index.size());
-        for (const auto& [path, disk_path] : m_index)
+        for (const auto& [path, file] : m_index)
         {
-            entries.push_back({.path = path, .size = FileSize(disk_path)});
+            entries.push_back({.path = path, .size = file.size});
         }
         return entries;
     }
@@ -158,19 +181,30 @@ public:
             {
                 return 0U;
             }
-            m_cached_file = core::OpenFile(found->second, "rb");
+            m_cached_file = core::OpenFile(found->second.path, "rb");
             if (!m_cached_file)
             {
                 m_cached_path.clear();
                 return 0U;
             }
             m_cached_path = path;
+            m_next_offset = 0U;
         }
-        if (!core::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
+        if (m_next_offset != offset &&
+            !core::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
         {
+            m_next_offset.reset();
             return 0U;
         }
-        return std::fread(out.data(), 1U, out.size(), m_cached_file.get());
+        const auto count = std::fread(out.data(), 1U, out.size(), m_cached_file.get());
+        if (count != out.size())
+        {
+            // A seek on the next read clears EOF left by a partial read.
+            m_next_offset.reset();
+            return count;
+        }
+        m_next_offset = offset + count;
+        return count;
     }
 
     [[nodiscard]] std::string Describe() const override
@@ -179,10 +213,47 @@ public:
     }
 
 private:
+    bool IndexFile(const std::filesystem::directory_entry& entry, std::string_view boot_exe,
+                   std::string_view prefix)
+    {
+        std::error_code ec;
+        const auto relative = entry.path().lexically_relative(m_root).generic_string();
+        const auto path = std::string(prefix) + NormalizeDiscPath(relative);
+        if (!entry.is_regular_file(ec))
+        {
+            if (IsKnownPath(path, boot_exe))
+            {
+                core::Log::Error("disc", "expected a regular extracted file for {}", path);
+                return false;
+            }
+            return true;
+        }
+        const auto bytes = entry.file_size(ec);
+        if (ec || !std::in_range<std::uint32_t>(bytes))
+        {
+            if (IsKnownPath(path, boot_exe))
+            {
+                core::Log::Warn("disc", "invalid extracted file size for {}", path);
+                return false;
+            }
+            return true;
+        }
+        m_index.emplace(path, DiskFile{entry.path(), static_cast<std::uint32_t>(bytes)});
+        return true;
+    }
+
+    struct DiskFile
+    {
+        std::filesystem::path path;
+        std::uint32_t size;
+    };
+
     std::filesystem::path m_root;
-    std::map<std::string, std::filesystem::path> m_index;
+    // Keep aliases visible to the same duplicate check used for virtual providers.
+    std::multimap<std::string, DiskFile> m_index;
     std::string m_cached_path;
     FileHandle m_cached_file;
+    std::optional<std::uint64_t> m_next_offset;
 };
 
 class CFileDisc final : public IDiscSource
@@ -191,29 +262,53 @@ public:
     CFileDisc(std::unique_ptr<IDiscFileSystem> source, std::string_view boot_exe)
         : m_source(std::move(source)), m_boot_exe(NormalizeDiscPath(boot_exe))
     {
+    }
+
+    bool Initialize(DiscCatalog catalog, const std::filesystem::path& cue = {})
+    {
         for (const DiscFileEntry& entry : m_source->Files())
         {
-            m_index.emplace(entry.path, entry.size);
+            const auto [it, inserted] = m_index.emplace(NormalizeDiscPath(entry.path), entry.size);
+            const auto& path = it->first;
+            if (!inserted && IsKnownPath(path, m_boot_exe))
+            {
+                core::Log::Warn("disc", "duplicate extracted disc path {}", path);
+                return false;
+            }
+        }
+        if (!catalog.files.empty())
+        {
+            if (!cue.empty())
+            {
+                BindFallback(cue, catalog);
+            }
+            return BindCatalog(catalog);
         }
         std::uint32_t next_lba = 0;
         m_files.reserve(m_index.size());
         for (const auto& [path, size] : m_index)
         {
-            TreeFile entry{.path = path, .lba = next_lba, .size = size};
-            const std::uint32_t unit = IsXa(entry) ? kXaSectorSize : kSectorSize;
-            const std::uint32_t sectors = std::max<std::uint32_t>(1U, (size + unit - 1U) / unit);
-            m_files.push_back(std::move(entry));
-            next_lba += sectors;
+            m_files.push_back({.path = path, .lba = next_lba, .size = size});
+            const auto end = EndLba(m_files.back());
+            if (!std::in_range<std::uint32_t>(end))
+            {
+                return false;
+            }
+            next_lba = static_cast<std::uint32_t>(end);
         }
         RebuildPathIndex();
+        return true;
     }
 
     void BindSlotLbas(std::span<const std::uint32_t> slot_lbas) override
     {
-        if (slot_lbas.empty())
+        if (m_catalog_bound)
         {
             return;
         }
+        // A failed bind must not serve the synthetic layout or a previous slot table.
+        m_files.clear();
+        m_path_to_file.clear();
         if (slot_lbas.size() < 2)
         {
             core::Log::Warn(
@@ -243,8 +338,27 @@ public:
             BindRoot(bound, m_index, m_boot_exe, slot_lbas[slot_lbas.size() - 1]);
         }
         std::ranges::sort(bound, {}, &TreeFile::lba);
+        std::uint64_t next_lba = 0;
+        for (const TreeFile& file : bound)
+        {
+            const auto end = EndLba(file);
+            if (file.lba < next_lba || !std::in_range<std::uint32_t>(end))
+            {
+                core::Log::Warn("disc", "invalid extracted disc extent for {}", file.path);
+                return;
+            }
+            next_lba = end;
+        }
         m_files = std::move(bound);
         RebuildPathIndex();
+    }
+
+    [[nodiscard]] std::string_view DataSerial() const override { return m_data_serial; }
+
+    std::optional<DiscFile> TimingExtent(std::string_view path) override
+    {
+        const auto missing = m_absent.find(NormalizeDiscPath(path));
+        return missing == m_absent.end() ? Find(path) : missing->second;
     }
 
     std::optional<DiscFile> Find(std::string_view path) override
@@ -253,10 +367,19 @@ public:
         const auto it = m_path_to_file.find(want);
         if (it == m_path_to_file.end())
         {
-            return std::nullopt;
+            const auto absent = m_absent.find(want);
+            return m_fallback && absent != m_absent.end() ? std::optional{absent->second}
+                                                          : std::nullopt;
         }
         const TreeFile& file = m_files[it->second];
-        const std::uint32_t size = IsXa(file) ? file.size / kXaSectorSize * kSectorSize : file.size;
+        const auto size = LogicalSize(file);
+        // Keep the existing limit for SYSTEM.CNF, read in full during disc verification.
+        // The boot and logo loaders still round executable sizes up to sectors in 32 bits.
+        if (size > std::numeric_limits<std::uint32_t>::max() - (kSectorSize - 1U) &&
+            (file.path == "SYSTEM.CNF" || file.path == m_boot_exe || file.path.ends_with(".EXE")))
+        {
+            return std::nullopt;
+        }
         return DiscFile{.lba = file.lba, .size = size};
     }
 
@@ -264,9 +387,10 @@ public:
     SectorView(std::uint32_t lba, std::span<std::uint8_t, kRawSectorSize> scratch) override
     {
         const auto next = std::ranges::upper_bound(m_files, lba, {}, &TreeFile::lba);
-        if (next == m_files.begin())
+        if (next == m_files.begin() || lba >= EndLba(*std::prev(next)))
         {
-            return {};
+            return m_fallback ? m_fallback->SectorView(lba, scratch)
+                              : std::span<const std::uint8_t>{};
         }
 
         const TreeFile& file = *std::prev(next);
@@ -280,41 +404,176 @@ public:
         std::array<std::uint8_t, kXaSectorSize> payload{};
         const std::size_t want_bytes =
             static_cast<std::size_t>(std::min<std::uint64_t>(file.size - offset, unit));
-        const std::size_t got_bytes =
-            m_source->ReadAt(file.path, offset, std::span(payload).first(want_bytes));
-        if (got_bytes == 0U)
+        const auto bytes = std::span(payload).first(want_bytes);
+        if (m_source->ReadAt(file.path, offset, bytes) != bytes.size())
         {
             return {};
         }
 
-        ComposeSector(lba, std::span<const std::uint8_t>(payload.data(), got_bytes),
-                      scratch.data());
+        ComposeSector(lba, bytes, scratch.data());
         return scratch;
     }
 
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
-        return raw != nullptr &&
-               !SectorView(lba, std::span<std::uint8_t, kRawSectorSize>(raw, kRawSectorSize))
-                    .empty();
+        if (!raw)
+        {
+            return false;
+        }
+        const auto view =
+            SectorView(lba, std::span<std::uint8_t, kRawSectorSize>(raw, kRawSectorSize));
+        if (view.size() != kRawSectorSize)
+        {
+            return false;
+        }
+        if (view.data() != raw)
+        {
+            std::ranges::copy(view, raw);
+        }
+        return true;
     }
 
     [[nodiscard]] std::uint32_t TotalSectors() const override
     {
-        std::uint32_t end_lba = 0U;
-        for (const TreeFile& file : m_files)
+        if (m_fallback)
         {
-            const std::uint32_t unit = IsXa(file) ? kXaSectorSize : kSectorSize;
-            const std::uint32_t sectors =
-                std::max<std::uint32_t>(1U, (file.size + unit - 1U) / unit);
-            end_lba = std::max(end_lba, file.lba + sectors);
+            return m_fallback->TotalSectors();
         }
-        return end_lba;
+        return m_files.empty() ? 0U : static_cast<std::uint32_t>(EndLba(m_files.back()));
     }
 
-    [[nodiscard]] std::string Describe() const override { return m_source->Describe(); }
+    [[nodiscard]] std::filesystem::path Cue() const override { return m_mixed_root; }
+
+    [[nodiscard]] DiscCacheStats CacheStats() const override
+    {
+        return m_fallback ? m_fallback->CacheStats() : DiscCacheStats{};
+    }
+
+    [[nodiscard]] std::string Describe() const override
+    {
+        return m_fallback ? m_source->Describe() + " over " + m_fallback->Describe()
+                          : m_source->Describe();
+    }
 
 private:
+    bool Matches(const DiscCatalogEntry& file, std::uint32_t size)
+    {
+        if (size != file.size)
+        {
+            return false;
+        }
+        constexpr std::size_t kChunk = 16'384;
+        // The NTSC-U manifest identifies original files by SHA-1.
+        SHA1 hash;
+        std::string buffer;
+        std::size_t offset = 0;
+        while (offset < file.size)
+        {
+            buffer.resize(std::min(kChunk, file.size - offset));
+            const std::span bytes{reinterpret_cast<std::uint8_t*>(buffer.data()), buffer.size()};
+            if (m_source->ReadAt(file.path, offset, bytes) != bytes.size())
+            {
+                return false;
+            }
+            hash.update(buffer);
+            offset += bytes.size();
+        }
+        return hash.final() == file.sha1;
+    }
+
+    void BindFallback(const std::filesystem::path& cue, DiscCatalog catalog)
+    {
+        const auto missing = [&](const DiscCatalogEntry& file)
+        { return !m_index.contains(std::string(file.path)); };
+        if (std::ranges::none_of(catalog.files, missing))
+        {
+            return;
+        }
+        auto image = OpenDiscImage(cue, catalog);
+        if (!image || !VerifyDisc(*image, catalog.serial, m_boot_exe).ok)
+        {
+            core::Log::Warn("disc", "ignoring invalid fallback image {}", cue.string());
+            return;
+        }
+        for (const auto& file : catalog.files)
+        {
+            if (!missing(file))
+            {
+                continue;
+            }
+            const auto extent = image->Find(file.path);
+            const TreeFile data{std::string(file.path), file.lba, file.size};
+            if (!extent || extent->lba != file.lba || extent->size != LogicalSize(data) ||
+                IsXa(data) != file.raw_xa)
+            {
+                core::Log::Warn("disc", "ignoring fallback with wrong extent for {}", file.path);
+                return;
+            }
+        }
+        m_mixed_root = cue.parent_path();
+        m_fallback = std::move(image);
+    }
+
+    bool BindMissing(const DiscCatalogEntry& file)
+    {
+        if (!m_fallback && file.path.starts_with("BIN/"))
+        {
+            core::Log::Error("disc", "missing gameplay file {}", file.path);
+            return false;
+        }
+        const TreeFile absent{std::string(file.path), file.lba, file.size};
+        m_absent.emplace(file.path, DiscFile{file.lba, LogicalSize(absent)});
+        return true;
+    }
+
+    bool BindFile(const DiscCatalogEntry& file, bool reduced, std::string_view serial)
+    {
+        const auto found = m_index.find(std::string(file.path));
+        if (found == m_index.end())
+        {
+            return BindMissing(file);
+        }
+        const auto& [path, size] = *found;
+        // Full imports can replace data within the original allocation. A
+        // raw stream still needs complete XA sectors, including subheaders.
+        TreeFile data{.path = path, .lba = file.lba, .size = size};
+        const auto allocation_end = EndLba({path, file.lba, file.size});
+        if ((m_fallback && size == 0) || IsXa(data) != file.raw_xa ||
+            EndLba(data) > allocation_end || (reduced && !Matches(file, size)))
+        {
+            core::Log::Error("disc", "content mismatch for {} in {}", path, serial);
+            return false;
+        }
+        // A shortened extraction still owns every sector of its original allocation.
+        data.allocation_end = allocation_end;
+        m_files.push_back(std::move(data));
+        return true;
+    }
+
+    bool BindCatalog(DiscCatalog catalog)
+    {
+        // A complete tree retains the usual serial check and may contain local edits.
+        // Without boot metadata, only accept the complete, verified gameplay profile.
+        const bool reduced = !m_index.contains("SYSTEM.CNF") || !m_index.contains(m_boot_exe);
+        m_files.reserve(catalog.files.size());
+        for (const auto& file : catalog.files)
+        {
+            if (!BindFile(file, reduced, catalog.serial))
+            {
+                return false;
+            }
+        }
+        if (m_fallback)
+        {
+            core::Log::Info("disc", "{} extracted files over {}", m_files.size(),
+                            m_fallback->Describe());
+        }
+        m_data_serial = reduced && !m_fallback ? catalog.serial : std::string_view{};
+        m_catalog_bound = true;
+        RebuildPathIndex();
+        return true;
+    }
+
     static void BindRoot(std::vector<TreeFile>& bound,
                          const std::map<std::string, std::uint32_t>& index, std::string_view path,
                          std::uint32_t lba)
@@ -338,7 +597,12 @@ private:
     }
 
     std::unique_ptr<IDiscFileSystem> m_source;
+    std::unique_ptr<IDiscSource> m_fallback;
+    std::filesystem::path m_mixed_root;
     std::string m_boot_exe;
+    std::string m_data_serial;
+    bool m_catalog_bound = false;
+    std::map<std::string, DiscFile> m_absent;
     std::map<std::string, std::uint32_t> m_index;
     std::vector<TreeFile> m_files;
     std::unordered_map<std::string, std::size_t> m_path_to_file;
@@ -346,50 +610,60 @@ private:
 
 }
 
-bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe)
-{
-    const std::string want_exe = NormalizeDiscPath(boot_exe);
-    if (want_exe.empty())
-    {
-        return false;
-    }
-    bool has_cnf = false;
-    bool has_exe = false;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(folder, ec))
-    {
-        const std::string name = NormalizeDiscPath(entry.path().filename().string());
-        has_cnf = has_cnf || name == "SYSTEM.CNF";
-        has_exe = has_exe || name == want_exe;
-    }
-    return has_cnf && has_exe;
-}
-
 std::unique_ptr<IDiscSource> OpenFileDisc(std::unique_ptr<IDiscFileSystem> files,
-                                          std::string_view boot_exe)
+                                          std::string_view boot_exe, DiscCatalog catalog)
 {
     if (!files)
     {
         return nullptr;
     }
-    return std::make_unique<CFileDisc>(std::move(files), boot_exe);
+    auto disc = std::make_unique<CFileDisc>(std::move(files), boot_exe);
+    if (!disc->Initialize(catalog))
+    {
+        return nullptr;
+    }
+    return disc;
 }
 
 std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root,
-                                               std::string_view boot_exe)
+                                               std::string_view boot_exe, DiscCatalog catalog,
+                                               std::string_view prefix)
 {
-    return OpenFileDisc(std::make_unique<CDirectoryDiscFiles>(root), boot_exe);
+    auto files = std::make_unique<CDirectoryDiscFiles>(root);
+    if (!files->IndexFiles(NormalizeDiscPath(boot_exe), prefix))
+    {
+        return nullptr;
+    }
+    return OpenFileDisc(std::move(files), boot_exe, catalog);
+}
+
+std::unique_ptr<IDiscSource> OpenMixedTree(const std::filesystem::path& root,
+                                           const std::filesystem::path& cue,
+                                           std::string_view boot_exe, DiscCatalog catalog)
+{
+    auto files = std::make_unique<CDirectoryDiscFiles>(root);
+    if (!files->IndexFiles(NormalizeDiscPath(boot_exe), {}))
+    {
+        return nullptr;
+    }
+    auto disc = std::make_unique<CFileDisc>(std::move(files), boot_exe);
+    if (!disc->Initialize(catalog, cue))
+    {
+        return nullptr;
+    }
+    return disc;
 }
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw)
 {
     core::MemorySet(raw, 0, kRawSectorSize);
-    core::MemoryCopy(raw, kSync.data(), kSync.size());
+    core::MemoryCopy(raw, kSectorSync.data(), kSectorSync.size());
 
-    const std::uint32_t frames = lba + kLeadIn;
-    raw[kHeaderOffset + 0] = ToBcd(frames / (kSecondsPerMinute * kFramesPerSecond));
-    raw[kHeaderOffset + 1] = ToBcd(frames / kFramesPerSecond % kSecondsPerMinute);
-    raw[kHeaderOffset + 2] = ToBcd(frames % kFramesPerSecond);
+    const std::uint64_t frames = std::uint64_t{lba} + kLeadIn;
+    const auto seconds = static_cast<std::uint32_t>(frames / kFramesPerSecond);
+    raw[kHeaderOffset + 0] = ToBcd(seconds / kSecondsPerMinute);
+    raw[kHeaderOffset + 1] = ToBcd(seconds % kSecondsPerMinute);
+    raw[kHeaderOffset + 2] = ToBcd(static_cast<std::uint32_t>(frames % kFramesPerSecond));
     raw[kHeaderOffset + kHeaderModeOffset] = kMode2;
 
     if (payload.size() == kXaSectorSize)
@@ -401,7 +675,7 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
     const std::array<std::uint8_t, kSubheaderBytes> subheader = {0, 0, kSubmodeData, 0,
                                                                  0, 0, kSubmodeData, 0};
     core::MemoryCopy(raw + kSubheaderOffset, subheader.data(), subheader.size());
-    core::MemoryCopy(raw + kDataOffset, payload.data(),
+    core::MemoryCopy(raw + kSectorDataOffset, payload.data(),
                      std::min<std::size_t>(payload.size(), kSectorSize));
 }
 

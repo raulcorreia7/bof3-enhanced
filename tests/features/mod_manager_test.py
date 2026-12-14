@@ -1,0 +1,109 @@
+"""Run the mod manager with independent local archives and no game files."""
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from mod_catalog_test import MANIFEST, SCRIPT, THEME_FILE, write_pack
+
+MODULE = "--!strict\nreturn {api_version=1,on_victory=function() return nil end}"
+PROFILE = "[video]\ninternal_res = 2\n"
+THEME = '[ui]\nstyle="modern"\n' + "".join(
+    f"{key}=123\n"
+    for key in [
+        "backdrop",
+        "rail",
+        "card",
+        "card_active",
+        "border",
+        "accent",
+        "text_primary",
+        "text_secondary",
+        "text_muted",
+        "danger",
+    ]
+)
+LOCALIZATION = "assets/localization.toml"
+
+
+def localization_packs(root: Path) -> None:
+    directory = root / "locales/mods"
+    directory.mkdir(parents=True)
+    for key, version, label in (("pt", 1, "Jogo"), ("es", 1, "Juego"), ("invalid", 2, "Game")):
+        manifest = (
+            MANIFEST.replace("zulu", key)
+            .replace("theme =", "localization =")
+            .replace(THEME_FILE, LOCALIZATION)
+        )
+        catalog = f'version = {version}\n[strings]\n"tab.game.label" = "{label}"\n'
+        write_pack(directory / f"{key}.pk4", manifest, **{LOCALIZATION: catalog})
+
+
+def scripted_packs(root: Path) -> None:
+    directory = root / "scripted/mods"
+    directory.mkdir(parents=True)
+    setting = '[[settings]]\nkey="bonus"\nlabel="Bonus"\ntype="choice"\nchoices=["low","high"]\ndefault="low"\n'
+    for key, extra in (
+        ("beta", 'dependencies = ["zeta"]\n'),
+        ("foe", 'dependencies = ["! zeta"]\n'),
+        ("internalsmod", 'internals = ["party.gold"]\nversion = "1.0"\nauthor = "A"\n' + setting),
+        ("zeta", ""),
+    ):
+        manifest = f'api_version = 1\napi = 1\nid = "{key}"\nname = "{key}"\n{extra}'
+        write_pack(directory / f"{key}.pk4", manifest, **{"scripts/control.luau": "return"})
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        localization_packs(root)
+        scripted_packs(root)
+        for directory, key, label in (
+            ("bundle/mods", "bundled", "Bundled pack"),
+            ("bundle/mods", "shared", "Bundled version"),
+            ("bundle-settings/mods", "installed", "Installed pack"),
+            ("bundle-settings/mods", "shared", "Installed version"),
+        ):
+            target = root / directory
+            target.mkdir(parents=True, exist_ok=True)
+            manifest = MANIFEST.replace('id = "zulu"', f'id = "{key}"')
+            manifest = manifest.replace('name = "First theme"', f'name = "{label}"')
+            write_pack(target / f"{key}.pk4", manifest, **{THEME_FILE: THEME})
+        for directory in ("mods", "updated/mods"):
+            target = root / directory
+            target.mkdir(parents=True)
+            write_pack(
+                target / "ignored-script.pk4",
+                'api_version = 1\nid = "alpha"\nname = "Ignored script"\nscript = "scripts/plugin.luau"\n',
+                **{SCRIPT: MODULE},
+            )
+            profile_manifest = (
+                MANIFEST.replace("zulu", "fast-profile")
+                .replace("theme =", "profile =")
+                .replace(THEME_FILE, "profile.toml")
+            )
+            write_pack(
+                target / "fast-profile.pk4",
+                profile_manifest,
+                **{"profile.toml": PROFILE + ("\n" if directory == "mods" else "")},
+            )
+            for key, pixels in (("sky", "0" * 256), ("sun2", "1" * 256), ("void", "4" * 256)):
+                manifest = MANIFEST.replace("zulu", key)
+                asset = "assets/ui/emblem.txt"
+                write_pack(
+                    target / f"{key}.pk4",
+                    manifest + f'emblem = "{asset}"\n',
+                    **{"theme.toml": THEME, asset: pixels},
+                )
+            for key, path in (("absent", "assets/ui/emblem.txt"), ("external", "../outside")):
+                write_pack(
+                    target / f"{key}.pk4",
+                    manifest.replace("void", key) + f'emblem = "{path}"\n',
+                    **{"theme.toml": THEME},
+                )
+        subprocess.run([sys.argv[1]], cwd=root, check=True)
+
+
+if __name__ == "__main__":
+    main()

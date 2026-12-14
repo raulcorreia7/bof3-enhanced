@@ -1,9 +1,10 @@
 #include "app/classic/config.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
 #include "console/cdrom/cd.h"
 
+#include "base/fs.h"
+#include "base/strings.h"
+#include "platform/video/video.h"
 #include "platform/window/host.h"
 
 #include <cstddef>
@@ -59,7 +60,7 @@ void ApplyConfigEntry(std::string_view key, std::string_view val, Config& out)
     }
 }
 
-}
+} // namespace
 
 Options ParseOptions(int argc, char** argv)
 {
@@ -94,17 +95,14 @@ Options ParseOptions(int argc, char** argv)
 
 std::string HelpText(std::string_view exe_name)
 {
-    return std::format(
-        "Usage: {} [DISC] [--fullscreen] [--version] [--help]\n\n"
-        "Faithful PlayStation 1 port of Breath of Fire III.\n\n"
-        "Arguments:\n"
-        "  DISC           .cue, raw .bin data track or extracted disc folder\n"
-        "  --fullscreen   Start in fullscreen (toggle: F11 / Alt+Enter)\n"
-        "  --version      Print version and exit\n"
-        "  -h, --help     Show this help\n\n"
-        "Environment:\n"
-        "  BOF3_RENDERER  auto (Vulkan with software fallback), software or vulkan\n",
-        exe_name);
+    return std::format("Usage: {} [DISC] [--fullscreen] [--version] [--help]\n\n"
+                       "Faithful PlayStation 1 port of Breath of Fire III.\n\n"
+                       "Arguments:\n"
+                       "  DISC           .cue, raw .bin, extracted disc or BIN folder\n"
+                       "  --fullscreen   Start in fullscreen (toggle: F11 / Alt+Enter)\n"
+                       "  --version      Print version and exit\n"
+                       "  -h, --help     Show this help\n",
+                       exe_name);
 }
 
 std::string VersionText()
@@ -163,13 +161,27 @@ Config LoadConfig(const std::filesystem::path& exe_dir, const std::filesystem::p
 void ApplyFaithfulDefaults(bool fullscreen, std::string_view title)
 {
     const std::string title_str(title);
-    host::SetHeadlessMode(false);
-    host::SetWindowTitle(title_str.c_str());
+    frontend::SetHeadlessMode(false);
+    frontend::SetWindowTitle(title_str.c_str());
+    frontend::SetInternalResolution(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::ConsolePar));
+    frontend::SetPresentLinearFilter(false);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+    frontend::SetChromaSmoothing(false);
+    frontend::SetAntiAliasMode(0);
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScaleAlgo(0);
+    frontend::SetTextureScale(0);
+    frontend::SetFlashReduction(false);
+    frontend::SetVsyncMode(frontend::kVsyncOff);
     psx::SetFastCdLoad(false);
     if (fullscreen)
     {
-        host::SetFullscreen(true);
+        frontend::SetFullscreen(true);
     }
 }
 
-}
+} // namespace classic

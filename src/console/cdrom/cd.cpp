@@ -1,6 +1,6 @@
 #include "console/cdrom/cd.h"
 
-#include "base/memory.h"
+#include "console/bus/address_space.h"
 #include "console/bus/console.h"
 #include "console/bus/event_sink.h"
 #include "console/cdrom/bcd.h"
@@ -11,6 +11,7 @@
 #include "console/psyq/kernel.h"
 #include "console/psyq/libcd.h"
 
+#include "base/memory.h"
 #include "formats/xa_decoder.h"
 
 #include <algorithm>
@@ -22,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -77,34 +79,31 @@ constexpr std::size_t kUserOffset = 24;
 constexpr std::size_t kHeaderGetSize = 12;
 constexpr std::size_t kStatusResultBytes = 4;
 
+// PS1 hardware CD-ROM drive timings in R3000A CPU cycles (33.8688 MHz, PSX-SPX
+// "CDROM - Response Timings" / KSM-440ACM drive specs).
 constexpr std::uint64_t kCpuHz = 33'868'800ULL;
-
-constexpr std::uint64_t RoundedCyclesPerVBlank(std::uint64_t rate_num, std::uint64_t rate_den)
-{
-    return ((kCpuHz * rate_den) + (rate_num / 2ULL)) / rate_num;
-}
-
+// Round the same field duration used by the SPU to the nearest whole CPU cycle.
 constexpr std::uint64_t kCyclesPerVBlankNtsc =
-    RoundedCyclesPerVBlank(psx::kNtscRateNum, psx::kNtscRateDen);
+    (kCpuHz * kNtscRateDen + kNtscRateNum / 2U) / kNtscRateNum;
 constexpr std::uint64_t kCyclesPerVBlankPal =
-    RoundedCyclesPerVBlank(psx::kPalRateNum, psx::kPalRateDen);
-constexpr std::uint64_t kSectorCycles1x = kCpuHz / 75ULL;
-constexpr std::uint64_t kSectorCycles2x = kCpuHz / 150ULL;
+    (kCpuHz * kPalRateDen + kPalRateNum / 2U) / kPalRateNum;
+constexpr std::uint64_t kSectorCycles1x = kCpuHz / 75ULL; // 451,584 cycles (13.33 ms)
+constexpr std::uint64_t kSectorCycles2x = kCpuHz / 150ULL; // 225,792 cycles (6.67 ms)
 constexpr std::uint64_t kMaxBudgetSectors = 16ULL;
-constexpr std::uint64_t kFirstResponseCycles = 0xC4E1ULL;
-constexpr std::uint64_t kSeekMinCycles = 0x10000ULL;
+constexpr std::uint64_t kFirstResponseCycles = 0xC4E1ULL; // ~1.49 ms INT3 ACK
+constexpr std::uint64_t kSeekMinCycles = 0x10000ULL; // ~1.94 ms zero-distance settle
 constexpr std::uint64_t kSeekBaseCycles = 677'376ULL; // 20 ms track jump base
 constexpr std::uint64_t kSeekFullStrokeCycles = 15'240'960ULL; // 450 ms full-disc stroke
-constexpr std::uint64_t kDiscSectors = 333'000ULL;
-constexpr std::uint64_t kSpinUpCycles = kCpuHz;
-constexpr std::uint64_t kSpeedSwitchCycles = 5'080'320ULL;
-constexpr std::uint64_t kPauseCycles1x = 0x21181CULL;
-constexpr std::uint64_t kPauseCycles2x = 0x10BD93ULL;
-constexpr std::uint64_t kPauseIdleCycles = 0x1DF2ULL;
-constexpr std::uint64_t kStopSpinningCycles = 13'863'626ULL;
-constexpr std::uint64_t kStopIdleCycles = 0x18A6ULL;
-constexpr std::uint64_t kInitCycles = 0x40000ULL;
-constexpr std::uint64_t kReadStartCycles = 0x30000ULL;
+constexpr std::uint64_t kDiscSectors = 333'000ULL; // 74 min disc capacity
+constexpr std::uint64_t kSpinUpCycles = kCpuHz; // 1.0 s spindle spin-up
+constexpr std::uint64_t kSpeedSwitchCycles = 5'080'320ULL; // 150 ms 1x<->2x speed switch
+constexpr std::uint64_t kPauseCycles1x = 0x21181CULL; // ~64.0 ms pause from 1x read
+constexpr std::uint64_t kPauseCycles2x = 0x10BD93ULL; // ~32.4 ms pause from 2x read
+constexpr std::uint64_t kPauseIdleCycles = 0x1DF2ULL; // ~0.23 ms pause while idle
+constexpr std::uint64_t kStopSpinningCycles = 13'863'626ULL; // ~409 ms spindle stop
+constexpr std::uint64_t kStopIdleCycles = 0x18A6ULL; // ~0.19 ms stop while stopped
+constexpr std::uint64_t kInitCycles = 0x40000ULL; // ~7.7 ms CdlReset warm init
+constexpr std::uint64_t kReadStartCycles = 0x30000ULL; // ~5.8 ms read/play lock-on
 constexpr std::size_t kSectorUserSize = 2048;
 constexpr std::size_t kSectorRawUserSize = 2328;
 constexpr std::size_t kSectorWholeSize = 2340;
@@ -133,6 +132,89 @@ enum class CdCommand : std::uint8_t
     ReadS = CdlReadS,
 };
 
+struct CdSnapshotPod
+{
+    std::array<std::uint8_t, kRawSectorSize> raw{};
+    std::array<std::uint8_t, CdDrive::kResultBytes> last_result{};
+    std::array<std::uint8_t, CdDrive::kResultBytes> pending_result{};
+    std::uint32_t last_result_size = 0;
+    std::uint32_t pending_result_size = 0;
+    std::int32_t last_interrupt = CdlComplete;
+    std::uint32_t lba = 0;
+    std::uint32_t head_lba = 0;
+    std::uint32_t getsector_calls = 0;
+    std::uint64_t cycle_budget = 0;
+    std::uint64_t pending_cmd_cycles = 0;
+    std::uint64_t read_delay_cycles = 0;
+    std::int32_t cd_status = 0;
+    CdLocation cd_pos{};
+    std::uint8_t cd_mode = 0;
+    std::uint8_t cd_com = 0;
+    std::uint8_t pending_cmd = 0;
+    std::uint8_t filter_file = 0;
+    std::uint8_t filter_channel = 0;
+    std::uint8_t flags = 0;
+    std::uint16_t pad = 0;
+    std::uint32_t sync_cb_guest = 0;
+    std::uint32_t ready_cb_guest = 0;
+    std::uint32_t read_buffer_guest = 0;
+    std::uint32_t read_lba = 0;
+    std::int32_t read_remaining = 0;
+    std::uint32_t read_written = 0;
+    std::uint32_t read_sector_size = 0;
+    std::uint32_t read_sector_offset = 0;
+};
+
+constexpr std::uint8_t kCdFlagReading = 0x01U;
+constexpr std::uint8_t kCdFlagValid = 0x02U;
+constexpr std::uint8_t kCdFlagHasHeader = 0x04U;
+constexpr std::uint8_t kCdFlagConsumed = 0x08U;
+constexpr std::uint8_t kCdFlagMotor = 0x10U;
+constexpr std::uint8_t kCdFlagLastSpeed2x = 0x20U;
+constexpr std::uint8_t kCdFlagPendingHasResult = 0x40U;
+
+CdDrive::CallbackFn UnpackCdCallback(std::uint32_t guest) noexcept
+{
+    return guest != 0U ? reinterpret_cast<CdDrive::CallbackFn>(
+                             reinterpret_cast<std::uintptr_t>(HostPointer(guest)))
+                       : nullptr;
+}
+
+bool ValidRead(const CdSnapshotPod& pod) noexcept
+{
+    if (pod.read_remaining <= 0)
+    {
+        return pod.read_remaining == 0;
+    }
+    const bool user =
+        pod.read_sector_offset == kUserOffset &&
+        (pod.read_sector_size == kSectorUserSize || pod.read_sector_size == kSectorRawUserSize);
+    const bool whole =
+        pod.read_sector_offset == kAddressOffset && pod.read_sector_size == kSectorWholeSize;
+    const auto sectors = static_cast<std::uint64_t>(pod.read_remaining) + pod.read_written;
+    return (user || whole) &&
+           FitsSnapshotRegion(pod.read_buffer_guest, sectors * pod.read_sector_size);
+}
+
+bool ValidCdState(const CdSnapshotPod& pod) noexcept
+{
+    return pod.last_result_size <= CdDrive::kResultBytes &&
+           pod.pending_result_size <= CdDrive::kResultBytes &&
+           (pod.sync_cb_guest == 0U || UnpackCdCallback(pod.sync_cb_guest) != nullptr) &&
+           (pod.ready_cb_guest == 0U || UnpackCdCallback(pod.ready_cb_guest) != nullptr) &&
+           ValidRead(pod);
+}
+
+bool DecodeCdState(std::span<const std::uint8_t> data, CdSnapshotPod& pod) noexcept
+{
+    if (data.size() != CdDrive::SnapshotSize())
+    {
+        return false;
+    }
+    core::MemoryCopy(&pod, data.data(), sizeof(pod));
+    return ValidCdState(pod);
+}
+
 class CKernelCdEventSink final : public IEventSink
 {
 public:
@@ -151,7 +233,7 @@ CdDrive& ActiveCd()
     return console->cd;
 }
 
-}
+} // namespace
 
 std::uint32_t CdDrive::PosToLba(const CdLocation& pos) noexcept
 {
@@ -205,9 +287,9 @@ std::uint64_t CdDrive::ReadStartOverheadCycles() noexcept
     return kFirstResponseCycles + kReadStartCycles;
 }
 
-std::uint64_t CdDrive::PauseCycles(bool double_speed) noexcept
+std::uint64_t CdDrive::StreamStopCycles() noexcept
 {
-    return kFirstResponseCycles + (double_speed ? kPauseCycles2x : kPauseCycles1x);
+    return kSectorCycles2x + (2U * kFirstResponseCycles) + kPauseCycles2x;
 }
 
 void CdDrive::CompletePendingCommandNow()
@@ -724,6 +806,8 @@ int CdDrive::ControlWrite(std::uint8_t command, const std::uint8_t* param, std::
     }
     if (m_pending_cmd_cycles > 0U)
     {
+        // Two-response command: INT3 ACK has been returned; INT2 (CdlComplete) will fire after
+        // the modelled mechanical/controller latency elapses in DeliverSectors().
         return 0;
     }
     if (async_ack && (!m_fast_load || (m_mode & CdlModeRT) != 0U))
@@ -816,6 +900,17 @@ int CdDrive::ReadSectors(int sectors, std::uint32_t* buffer, int mode)
     }
     m_status = BuildStatusByte();
     return 1;
+}
+
+void CdDrive::IncludeFileLookup() noexcept
+{
+    // The volume descriptor, path table and file directory each cost one sector.
+    // Share the first read's cycle budget so the lookup doesn't round up separately.
+    constexpr std::uint64_t kLookupSectors = 3;
+    if (m_read_remaining > 0)
+    {
+        m_read_delay_cycles += kLookupSectors * CurrentSectorCycles();
+    }
 }
 
 int CdDrive::ReadSync(std::uint8_t* result) const
@@ -938,6 +1033,110 @@ void CdDrive::DeliverSectors(std::size_t fast_cap, bool is_pal)
     }
 }
 
+std::size_t CdDrive::SnapshotSize() noexcept
+{
+    return sizeof(CdSnapshotPod);
+}
+
+bool CdDrive::CaptureSnapshot(std::vector<std::uint8_t>& out) const
+{
+    const CdSnapshotPod pod{
+        .raw = m_raw,
+        .last_result = m_last_result,
+        .pending_result = m_pending_result,
+        .last_result_size = static_cast<std::uint32_t>(m_last_result_size),
+        .pending_result_size = static_cast<std::uint32_t>(m_pending_result_size),
+        .last_interrupt = static_cast<std::int32_t>(m_last_interrupt),
+        .lba = m_lba,
+        .head_lba = m_head_lba,
+        .getsector_calls = m_getsector_calls,
+        .cycle_budget = m_cycle_budget,
+        .pending_cmd_cycles = m_pending_cmd_cycles,
+        .read_delay_cycles = m_read_delay_cycles,
+        .cd_status = static_cast<std::int32_t>(m_status),
+        .cd_pos = m_pos,
+        .cd_mode = m_mode,
+        .cd_com = m_com,
+        .pending_cmd = m_pending_cmd,
+        .filter_file = m_filter_file,
+        .filter_channel = m_filter_channel,
+        .flags = static_cast<std::uint8_t>(
+            (m_reading ? kCdFlagReading : 0U) | (m_valid ? kCdFlagValid : 0U) |
+            (m_has_header ? kCdFlagHasHeader : 0U) | (m_consumed ? kCdFlagConsumed : 0U) |
+            (m_motor ? kCdFlagMotor : 0U) | (m_last_speed_2x ? kCdFlagLastSpeed2x : 0U) |
+            (m_pending_has_result ? kCdFlagPendingHasResult : 0U)),
+        .sync_cb_guest = PackableGuestAddress(
+            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_cbsync))),
+        .ready_cb_guest = PackableGuestAddress(
+            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(m_cbready))),
+        .read_buffer_guest = PackableGuestAddress(m_read_buffer),
+        .read_lba = m_read_lba,
+        .read_remaining = static_cast<std::int32_t>(m_read_remaining),
+        .read_written = static_cast<std::uint32_t>(m_read_written),
+        .read_sector_size = static_cast<std::uint32_t>(m_read_sector_size),
+        .read_sector_offset = static_cast<std::uint32_t>(m_read_sector_offset),
+    };
+    if ((m_cbsync && pod.sync_cb_guest == 0U) || (m_cbready && pod.ready_cb_guest == 0U))
+    {
+        return false;
+    }
+    out.resize(sizeof(pod));
+    core::MemoryCopy(out.data(), &pod, sizeof(pod));
+    return true;
+}
+
+bool CdDrive::ValidateSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    CdSnapshotPod pod{};
+    return DecodeCdState(data, pod);
+}
+
+bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
+{
+    CdSnapshotPod pod{};
+    if (!DecodeCdState(data, pod))
+    {
+        return false;
+    }
+    m_raw = pod.raw;
+    m_last_result = pod.last_result;
+    m_pending_result = pod.pending_result;
+    m_last_result_size = pod.last_result_size;
+    m_pending_result_size = pod.pending_result_size;
+    m_last_interrupt = static_cast<int>(pod.last_interrupt);
+    m_lba = pod.lba;
+    m_head_lba = pod.head_lba;
+    m_getsector_calls = pod.getsector_calls;
+    m_cycle_budget = pod.cycle_budget;
+    m_pending_cmd_cycles = pod.pending_cmd_cycles;
+    m_read_delay_cycles = pod.read_delay_cycles;
+    m_status = static_cast<int>(pod.cd_status);
+    m_pos = pod.cd_pos;
+    m_mode = pod.cd_mode;
+    m_com = pod.cd_com;
+    m_pending_cmd = pod.pending_cmd;
+    m_filter_file = pod.filter_file;
+    m_filter_channel = pod.filter_channel;
+    m_reading = (pod.flags & kCdFlagReading) != 0U;
+    m_valid = (pod.flags & kCdFlagValid) != 0U;
+    m_has_header = (pod.flags & kCdFlagHasHeader) != 0U;
+    m_consumed = (pod.flags & kCdFlagConsumed) != 0U;
+    m_motor = (pod.flags & kCdFlagMotor) != 0U;
+    m_last_speed_2x = (pod.flags & kCdFlagLastSpeed2x) != 0U;
+    m_pending_has_result = (pod.flags & kCdFlagPendingHasResult) != 0U;
+    m_cbsync = UnpackCdCallback(pod.sync_cb_guest);
+    m_cbready = UnpackCdCallback(pod.ready_cb_guest);
+    m_read_buffer = pod.read_buffer_guest != 0U
+                        ? static_cast<std::uint8_t*>(HostPointer(pod.read_buffer_guest))
+                        : nullptr;
+    m_read_lba = pod.read_lba;
+    m_read_remaining = static_cast<int>(pod.read_remaining);
+    m_read_written = pod.read_written;
+    m_read_sector_size = pod.read_sector_size;
+    m_read_sector_offset = pod.read_sector_offset;
+    return true;
+}
+
 bool AttachDisc(IDiscSource& source)
 {
     CdDrive& drive = ActiveCd();
@@ -973,7 +1172,27 @@ bool IsFastCdLoadEnabled()
     return ActiveCd().FastLoadEnabled();
 }
 
+bool CaptureCdSnapshot(std::vector<std::uint8_t>& out)
+{
+    CdDrive& drive = ActiveCd();
+    drive.SyncFromPsyqGlobals();
+    // Per-tick observations also cover transient boot reads into host scratch.
+    // A machine save additionally requires a restorable destination.
+    return drive.CaptureSnapshot(out) && CdDrive::ValidateSnapshot(out);
 }
+
+bool RestoreCdSnapshot(std::span<const std::uint8_t> data)
+{
+    CdDrive& drive = ActiveCd();
+    if (!drive.RestoreSnapshot(data))
+    {
+        return false;
+    }
+    drive.SyncToPsyqGlobals();
+    return true;
+}
+
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

@@ -1,7 +1,8 @@
 #pragma once
 
-#include "base/memory.h"
 #include "console/bus/address_space.h"
+
+#include "base/memory.h"
 
 #include <cstddef>
 #include <cstdint>

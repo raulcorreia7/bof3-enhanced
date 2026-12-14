@@ -1,0 +1,248 @@
+#include "console/bus/address_space.h"
+#include "console/cdrom/disc.h"
+#include "game/hooks.h"
+#include "game/text/text_provider.h"
+#include "game/text/text_runtime.h"
+#include "game/text/text_service.h"
+#include "game/text/text_table.h"
+
+#include "base/endian.h"
+#include "runtime/text_output.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <hooks/mods.h>
+#include <optional>
+#include <source_location>
+#include <span>
+#include <string>
+#include <string_view>
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C"
+{
+    std::int64_t Port_HookValue(int id, std::int64_t value, ...);
+    int Port_HookEvent(int id, ...);
+}
+
+// NOLINTEND(readability-identifier-naming)
+
+namespace
+{
+void Check(bool ok, std::source_location where = std::source_location::current())
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "%s:%u failed\n", where.file_name(), where.line());
+        std::abort();
+    }
+}
+
+constexpr std::array<std::uint8_t, 3> kMessage{'X', 0xff, 0};
+
+class Output final : public game::TextRuntime::Output
+{
+public:
+    [[nodiscard]] std::string_view Lookup(game::TextKey key) const override
+    {
+        Check(key.table == "slus-00422.bin.temp.emi.0.dialogue");
+        return key.slot == 0 ? "PQ{END}" : "Z{END}";
+    }
+
+    [[nodiscard]] game::TextCluster MeasureNext(std::string_view /*text*/) const override
+    {
+        return {1, 6, false};
+    }
+
+    [[nodiscard]] int Right(int /*y*/, int /*style*/) const override { return 64; }
+
+    bool Submit(const game::TextCell& cell, game::TextPosition /*position*/) override
+    {
+        Check(cell.text == "Z");
+        return true;
+    }
+};
+
+class Disc final : public psx::IDiscSource
+{
+public:
+    std::array<std::uint8_t, static_cast<std::size_t>(psx::kSectorSize) * 2U> bytes{};
+
+    std::optional<psx::DiscFile> Find(std::string_view path) override
+    {
+        Check(path == "BIN/TEMP.EMI");
+        return psx::DiscFile{0, psx::kSectorSize * 2};
+    }
+
+    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
+    {
+        Check(lba < 2);
+        const auto offset =
+            static_cast<std::size_t>(lba) * static_cast<std::size_t>(psx::kSectorSize);
+        psx::ComposeSector(lba, std::span{bytes}.subspan(offset).first<psx::kSectorSize>(), raw);
+        return true;
+    }
+
+    [[nodiscard]] std::string Describe() const override { return "fixture"; }
+};
+
+class Layer final : public machine::TextOutput
+{
+public:
+    std::string_view localized;
+    std::string rendered;
+
+    [[nodiscard]] bool Contains(std::string_view prefix) const override
+    {
+        return !localized.empty() &&
+               std::string_view("slus-00422.bin.temp.emi.0.dialogue.0").starts_with(prefix);
+    }
+
+    [[nodiscard]] std::string_view Lookup(std::string_view key) const override
+    {
+        return key == "slus-00422.bin.temp.emi.0.dialogue.0" ? localized : std::string_view{};
+    }
+
+    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view /*text*/) const override
+    {
+        return {1, 6, false};
+    }
+
+    bool Draw(std::string_view text, int x, int y, int width, int height) override
+    {
+        Check(x == 8 && y == 16 && width == 6 && height == 12);
+        rendered += text;
+        return true;
+    }
+};
+
+void TestSelection(Disc& disc, const std::uint8_t* source)
+{
+    const std::array files{
+        psx::DiscCatalogEntry{"BIN/TEMP.EMI", 0, psx::kSectorSize * 2, {}, false}};
+    Layer layer;
+    const auto draw = [source]()
+    { return Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7); };
+    game::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    game::TextTransfer(0x80010000U, 7, 0, 0);
+    Check(draw() == 0);
+    layer.localized = "QP{END}";
+    game::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    Check(draw() == 1 && layer.rendered == "Q");
+    layer.localized = "R{END}";
+    game::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    Check(draw() == 1 && layer.rendered == "QR");
+    game::TextTransfer(0x80010000U, 7, 1, 0);
+    Check(draw() == 0);
+    game::ConnectText(nullptr, {}, nullptr);
+}
+
+void TestArchive()
+{
+    constexpr auto kBase = 0x80010000U;
+    constexpr std::array<std::uint8_t, 7> kPayload{4, 0, 4, 0, 'X', 0xff, 0};
+    Disc disc;
+    auto& bytes = disc.bytes;
+    bytes[0] = 1;
+    std::ranges::copy(std::string_view("MATH_TBL"), bytes.begin() + 8);
+    bytes[16] = static_cast<std::uint8_t>(kPayload.size());
+    core::WriteLe32(bytes.data() + 20, kBase);
+    std::ranges::copy(kPayload, bytes.begin() + psx::kSectorSize);
+    auto* ram = psx::HostPointer(kBase);
+    Check(ram != nullptr);
+    std::ranges::copy(kPayload, ram);
+    const auto* source = ram + 4;
+    TestSelection(disc, source);
+    Output output;
+    game::TextRuntime runtime(output);
+    runtime.Load("BIN/TEMP.EMI", bytes, 0);
+    game::SetTextPresentation(&runtime);
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);
+    Check(Port_HookEvent(HOOK_TEXT_GET, source, HOOK_TEXT_DIALOGUE, 0, 1, 41) == 0);
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, source + 1) == 0);
+    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7) == 1);
+    Check(std::equal(kPayload.begin(), kPayload.end(), ram));
+    ram[4] = 'Y';
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'Y', HOOK_TEXT_NORMAL, source) == 8);
+    ram[4] = 'X';
+    runtime.Forget(kBase, kPayload.size());
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
+    game::SetTextPresentation(nullptr);
+}
+
+class Presentation final : public game::TextPresentation
+{
+public:
+    game::TextCell cell{"界", 12, 12};
+    int draws = 0;
+    int observations = 0;
+
+    void Observe(const std::uint8_t* source, game::TextRequest request) override
+    {
+        Check(source == kMessage.data());
+        Check(request.family == HOOK_TEXT_SHARED && request.group == 2 && request.slot == 19 &&
+              request.area == 41);
+        ++observations;
+    }
+
+    const game::TextCell* Find(const std::uint8_t* source, int style) const override
+    {
+        Check(style == HOOK_TEXT_NORMAL);
+        return source == kMessage.data() + 1 ? &cell : nullptr;
+    }
+
+    [[nodiscard]] int Right(int y, int style) const override
+    {
+        Check(y == 16 && style == HOOK_TEXT_NORMAL);
+        return 64;
+    }
+
+    bool Draw(const game::TextCell& selected, game::TextPosition pos) override
+    {
+        Check(&selected == &cell && pos.x == 8 && pos.y == 16 && pos.glyph == 255);
+        Check(pos.style == HOOK_TEXT_NORMAL && pos.palette == 3 && pos.layer == 7);
+        ++draws;
+        return true;
+    }
+};
+}
+
+int main()
+{
+    TestArchive();
+    const auto* start = kMessage.data();
+    const auto* space = start + 1;
+    Presentation presentation;
+    game::SetHookHandlers(
+        [](int id, std::int64_t value, std::va_list args)
+        {
+            Check(id == HOOK_REWARD_EXP);
+            return value + va_arg(args, int);
+        },
+        [](int id, std::va_list args)
+        {
+            Check(id == HOOK_FIELD_STEP);
+            return va_arg(args, int);
+        });
+    game::SetTextPresentation(&presentation);
+    Check(Port_HookEvent(HOOK_TEXT_GET, start, HOOK_TEXT_SHARED, 2, 19, 41) == 0);
+    Check(presentation.observations == 1);
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, start) == 8);
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 12);
+    Check(Port_HookValue(HOOK_TEXT_WRAP, 0, 56, 16, 8, HOOK_TEXT_NORMAL, space) == 1);
+    Check(Port_HookValue(HOOK_TEXT_WRAP, 0, 52, 16, 8, HOOK_TEXT_NORMAL, space) == 0);
+    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
+    presentation.cell = {};
+    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
+    Check(presentation.draws == 1);
+    Check(Port_HookValue(HOOK_REWARD_EXP, 4, 5) == 9);
+    Check(Port_HookEvent(HOOK_FIELD_STEP, 6) == 6);
+    game::SetTextPresentation(nullptr);
+    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
+    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
+    game::SetHookHandlers(nullptr, nullptr);
+}

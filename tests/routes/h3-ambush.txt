@@ -1,0 +1,13 @@
+include h3-story
+
+step "Return down the road to the gate and watch the ambush"
+# Move from (9, 27) to x = 22 before walking toward the gate at y = 12 to 13.5.
+hold down right for 208
+hold up right for 280
+wait vblanks 120
+shot gate_dialogue
+press cross every 15 for 4500
+shot ambush
+press cross every 15 for 3300
+shot after_ambush
+expect no crash

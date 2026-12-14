@@ -1,6 +1,5 @@
 set(_machine_sources
     game_module_loader.cpp
-    machine.cpp
     overlay_registry.cpp
 )
 
@@ -8,10 +7,18 @@ set(_machine_headers
     ../api/runtime/game.h
     ../api/runtime/game_module.h
     game_module_loader.h
+    ../api/runtime/gameplay.h
     ../api/runtime/images.h
-    machine.h
     ../api/runtime/overlay_registry.h
+    ../api/runtime/save_codec.h
+    ../api/runtime/text_output.h
+    ../api/runtime/ui_skin.h
 )
+
+if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+    list(APPEND _machine_sources machine.cpp)
+    list(APPEND _machine_headers machine.h)
+endif()
 
 add_library(bof3_machine STATIC ${_machine_sources})
 target_sources(
@@ -27,3 +34,32 @@ target_link_libraries(
     PRIVATE bof3_warnings
 )
 target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+
+if(BOF3_HAS_SDL)
+    add_library(bof3_digest_log STATIC diagnostics/digest_log.cpp)
+    target_sources(
+        bof3_digest_log
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES diagnostics/digest_log.h
+    )
+    target_link_libraries(
+        bof3_digest_log
+        PUBLIC bof3_frontend bof3_psx bof3_core
+        PRIVATE bof3_warnings
+    )
+endif()
+
+if(BOF3_ENHANCED OR BUILD_TESTING)
+    include(engine.cmake)
+endif()
+
+if(BOF3_SIM)
+    add_library(bof3_sim STATIC sim_setup.cpp)
+    target_link_libraries(
+        bof3_sim
+        PUBLIC bof3_machine
+        PRIVATE bof3_toml bof3_warnings
+    )
+endif()

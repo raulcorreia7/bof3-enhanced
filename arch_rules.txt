@@ -1,0 +1,179 @@
+# bof3-port layered architecture rules
+# Strictly downward DAG:
+#   app           -> {game, engine, machine, psx, psyq, core, platform}
+#   engine        -> {frontend, machine, psx, psyq, core, platform}
+#   game          -> {machine, psx, psyq, core, platform, sim/setup.h (sim adapter only)}
+#   sim           -> {machine, core, platform, third_party}
+#   frontend      -> {psx, psyq, core, platform, SDL3}
+#   machine       -> {modding, psx, psyq, core, platform}
+#   modding       -> {STL}
+#   psx           -> {psyq, core, platform, third_party(psyz/minicoro)}
+#   core          -> {platform, STL}
+#   platform      -> {OS/STL}
+
+layer achievements = src/features/achievements/
+layer modding     = src/features/mods/v1/
+layer platform    = src/base/os.cpp src/base/os.h src/base/os_symbolize.cpp
+layer core        = src/base/arena.cpp src/base/arena.h src/base/bits.h src/base/clock.cpp src/base/clock.h src/base/endian.h src/base/fs.cpp src/base/fs.h src/base/geometry.h src/base/hash.h src/base/log.cpp src/base/log.h src/base/math.h src/base/memory.cpp src/base/memory.h src/base/profile.h src/base/raii.h src/base/strings.cpp src/base/strings.h src/base/sys_stats.cpp src/base/sys_stats.h src/features/rewind/ src/runtime/saves/codec.cpp src/runtime/saves/codec.h
+layer psyq        = src/console/psyq/
+layer psx         = src/console/backend.h src/console/bus/ src/console/cdrom/ src/console/gpu/ src/console/kernel/ src/console/memcard.cpp src/console/memcard.h src/console/pad_bits.h src/console/snapshot.cpp src/console/snapshot.h src/console/spu/ src/formats/
+layer machine     = src/api/runtime/ src/runtime/game_module_loader.cpp src/runtime/game_module_loader.h src/runtime/machine.cpp src/runtime/machine.h src/runtime/overlay_registry.cpp
+layer sim         = src/runtime/sim_setup.cpp src/runtime/sim_setup.h
+layer game        = src/api/mod/ src/game/
+layer frontend    = src/platform/audio/ src/platform/input/ src/platform/video/av1.cpp src/platform/video/av1.h src/platform/video/gpu_busy.cpp src/platform/video/gpu_frame_replay.cpp src/platform/video/gpu_frame_replay.h src/platform/video/gpu_sdl3_device.cpp src/platform/video/gpu_sdl3_draw.cpp src/platform/video/gpu_sdl3_filters.cpp src/platform/video/gpu_sdl3_internal.h src/platform/video/gpu_sdl3_present.cpp src/platform/video/gpu_sdl3_texcache.cpp src/platform/video/gpu_sdl3_vram.cpp src/platform/video/shaders/ src/platform/video/software_video.cpp src/platform/video/tex_upscale.cpp src/platform/video/tex_upscale.h src/platform/video/texture_file.cpp src/platform/video/texture_file.h src/platform/video/touch_overlay.cpp src/platform/video/touch_overlay.h src/platform/video/ui2d_sdl3.cpp src/platform/video/ui2d_sdl3.h src/platform/video/video.h src/platform/window/ src/runtime/diagnostics/digest_log.cpp src/runtime/diagnostics/digest_log.h
+layer engine      = src/app/enhanced/doctor.cpp src/app/enhanced/doctor.h src/app/enhanced/game_main.cpp src/app/enhanced/game_main.h src/app/enhanced/session.h src/app/enhanced/session_boot.cpp src/app/enhanced/session_loop.cpp src/base/localization.cpp src/base/localization.h src/base/utf8.cpp src/base/utf8.h src/base/worker.cpp src/base/worker.h src/features/cheats/cheats.cpp src/features/cheats/cheats.h src/features/mods/languages.cpp src/features/mods/mod_catalog.cpp src/features/mods/mod_catalog.h src/features/mods/mod_manager.cpp src/features/mods/mod_manager.h src/features/mods/mod_profile.cpp src/features/mods/mod_profile.h src/features/mods/packs.cpp src/features/registry.cpp src/features/registry.h src/runtime/asset_mount.cpp src/runtime/asset_mount.h src/runtime/diagnostics/audio_recorder.cpp src/runtime/diagnostics/audio_recorder.h src/runtime/diagnostics/build_info.cpp src/runtime/diagnostics/build_info.h src/runtime/diagnostics/crash.cpp src/runtime/diagnostics/crash.h src/runtime/diagnostics/crash_symbolize.cpp src/runtime/diagnostics/metrics.cpp src/runtime/diagnostics/metrics.h src/runtime/diagnostics/observe.cpp src/runtime/diagnostics/observe.h src/runtime/diagnostics/spu_log.cpp src/runtime/diagnostics/spu_log.h src/runtime/input/ src/runtime/media/ src/runtime/pack_archive.cpp src/runtime/pack_archive.h src/runtime/saves/save_cli.cpp src/runtime/saves/save_cli.h src/runtime/saves/saves.cpp src/runtime/saves/saves.h src/runtime/settings/ src/ui/
+layer app         = src/app/headless.cpp src/app/enhanced/main.cpp src/app/enhanced/texture_upscale.cpp
+layer classic     = src/app/classic/config.cpp src/app/classic/config.h src/app/classic/main.cpp
+layer third_party = third_party/
+
+# The optional client observes host state without a game, UI or scripting dependency.
+deny achievements -> game
+deny achievements -> engine
+deny achievements -> frontend
+deny achievements -> machine
+deny achievements -> app
+deny achievements -> classic
+deny modding -> achievements
+deny platform -> achievements
+deny core -> achievements
+deny psx -> achievements
+deny machine -> achievements
+deny game -> achievements
+deny sim -> achievements
+
+# Reusable contracts must build with the standard library alone.
+deny modding -> platform
+deny modding -> core
+deny modding -> psyq
+deny modding -> psx
+deny modding -> machine
+deny modding -> sim
+deny modding -> game
+deny modding -> frontend
+deny modding -> engine
+deny modding -> app
+deny modding -> classic
+deny modding -> third_party
+deny path ^(?:src/features/mods/v1/) -> ^SDL3/
+
+# platform is the OS boundary: no dependencies on any other layer or third_party
+deny platform -> core
+deny platform -> psyq
+deny platform -> psx
+deny platform -> machine
+deny platform -> sim
+deny platform -> game
+deny platform -> frontend
+deny platform -> engine
+deny platform -> third_party
+
+# core is the foundation: no upward dependencies on any other layer or third_party
+deny core -> psyq
+deny core -> psx
+deny core -> machine
+deny core -> sim
+deny core -> game
+deny core -> frontend
+deny core -> engine
+deny core -> third_party
+
+# psyq is pure C ABI headers: no dependencies on any other layer
+deny psyq -> platform
+deny psyq -> core
+deny psyq -> psx
+deny psyq -> machine
+deny psyq -> sim
+deny psyq -> game
+deny psyq -> frontend
+deny psyq -> engine
+deny psyq -> third_party
+
+# psx may depend only on core and psyq (plus non-SDL third_party backends), never upper layers
+deny psx -> machine
+deny psx -> sim
+deny psx -> game
+deny psx -> frontend
+deny psx -> engine
+deny path ^(?:src/console/|src/formats/) -> ^SDL3/
+
+# machine may depend only on modding, psx, psyq, core, platform (never frontend, engine, sim, game)
+deny machine -> sim
+deny machine -> game
+deny machine -> frontend
+deny machine -> engine
+
+# sim may depend on machine, core, platform, third_party (never frontend, engine, game)
+deny sim -> game
+deny sim -> frontend
+deny sim -> engine
+
+# game may depend on machine, psx, psyq, core, platform (never frontend, engine, private psx headers, or third_party);
+# only the game's sim adapter may include sim/setup.h
+deny path ^(?:src/api/mod/|src/game/camera_history\.h$|src/game/cheats/|src/game/qol/|src/game/title/|src/game/classic_module_entry\.cpp$|src/game/data_tables\.c$|src/game/data_tables\.h$|src/game/emi\.cpp$|src/game/emi\.h$|src/game/emi_archive\.cpp$|src/game/field_camera\.h$|src/game/game\.cpp$|src/game/game\.h$|src/game/hooks\.cpp$|src/game/hooks\.h$|src/game/mod_dispatch\.cpp$|src/game/mod_dispatch\.h$|src/game/module_entry\.cpp$|src/game/native_bindings\.c$|src/game/native_runtime\.cpp$|src/game/native_runtime\.h$|src/game/party_editor\.c$|src/game/party_editor\.h$|src/game/port\.h$|src/game/qol_hud\.c$|src/game/qol_hud\.h$|src/game/save_codec\.cpp$|src/game/save_codec\.h$|src/game/sim_save\.c$|src/game/sim_save\.h$|src/game/sim_setup\.h$|src/game/symbol_db\.cpp$|src/game/symbol_db\.h$|src/game/text/|src/game/ui_skin\.cpp$|src/game/ui_skin\.h$|src/game/world_state\.h$) -> ^(?:src/runtime/sim_setup\.cpp$|src/runtime/sim_setup\.h$)
+deny path ^(?:src/api/mod/|src/game/) -> ^src/runtime/sim_setup\.cpp$
+deny game -> frontend
+deny game -> engine
+deny game -> third_party
+deny path ^(?:src/api/mod/|src/game/) -> ^(?:src/console/cdrom/cd_xa\.h$|src/console/gpu/gpu_tag\.h$|src/console/kernel/psyz_renames\.h$|src/formats/xa_decoder\.h$)
+
+# frontend is the SDL3 host/presentation layer below engine: never depends on engine, game, sim, machine, or app
+deny frontend -> engine
+deny frontend -> game
+deny frontend -> sim
+deny frontend -> machine
+deny frontend -> app
+deny path ^(?:src/platform/video/gpu_sdl3_device\.cpp$|src/platform/video/gpu_sdl3_draw\.cpp$|src/platform/video/gpu_sdl3_filters\.cpp$|src/platform/video/gpu_sdl3_internal\.h$|src/platform/video/gpu_sdl3_present\.cpp$|src/platform/video/gpu_sdl3_texcache\.cpp$|src/platform/video/gpu_sdl3_vram\.cpp$) -> ^(?:src/console/bus/events\.cpp$|src/console/cdrom/cd\.cpp$|src/console/cdrom/cd\.h$|src/console/cdrom/cd_xa\.cpp$|src/console/cdrom/cd_xa\.h$|src/console/cdrom/disc\.cpp$|src/console/cdrom/disc\.h$|src/console/cdrom/disc_cue\.cpp$|src/console/cdrom/disc_tree\.cpp$|src/console/cdrom/movie\.cpp$|src/console/cdrom/movie\.h$|src/console/kernel/kernel\.cpp$|src/console/kernel/kernel\.h$|src/console/kernel/vsync\.cpp$|src/console/kernel/vsync\.h$|src/console/memcard\.cpp$|src/console/memcard\.h$|src/console/pad_bits\.h$|src/console/snapshot\.cpp$|src/console/snapshot\.h$|src/console/spu/audio\.cpp$|src/console/spu/audio\.h$|src/console/spu/spu\.cpp$|src/console/spu/spu\.h$)
+deny path ^src/platform/audio/ -> ^src/console/spu/spu\.h$
+
+# engine may depend on frontend, machine, psx public headers, core, platform (never game, sim, private psx headers, or psyz)
+deny engine -> game
+deny engine -> sim
+deny engine -> classic
+deny path ^(?:src/app/enhanced/doctor\.cpp$|src/app/enhanced/doctor\.h$|src/app/enhanced/game_main\.cpp$|src/app/enhanced/game_main\.h$|src/app/enhanced/session\.h$|src/app/enhanced/session_boot\.cpp$|src/app/enhanced/session_loop\.cpp$|src/base/localization\.cpp$|src/base/localization\.h$|src/base/utf8\.cpp$|src/base/utf8\.h$|src/base/worker\.cpp$|src/base/worker\.h$|src/features/cheats/cheats\.cpp$|src/features/cheats/cheats\.h$|src/features/mods/languages\.cpp$|src/features/mods/mod_catalog\.cpp$|src/features/mods/mod_catalog\.h$|src/features/mods/mod_manager\.cpp$|src/features/mods/mod_manager\.h$|src/features/mods/mod_profile\.cpp$|src/features/mods/mod_profile\.h$|src/features/mods/packs\.cpp$|src/features/registry\.cpp$|src/features/registry\.h$|src/runtime/asset_mount\.cpp$|src/runtime/asset_mount\.h$|src/runtime/diagnostics/audio_recorder\.cpp$|src/runtime/diagnostics/audio_recorder\.h$|src/runtime/diagnostics/build_info\.cpp$|src/runtime/diagnostics/build_info\.h$|src/runtime/diagnostics/crash\.cpp$|src/runtime/diagnostics/crash\.h$|src/runtime/diagnostics/crash_symbolize\.cpp$|src/runtime/diagnostics/metrics\.cpp$|src/runtime/diagnostics/metrics\.h$|src/runtime/diagnostics/observe\.cpp$|src/runtime/diagnostics/observe\.h$|src/runtime/diagnostics/spu_log\.cpp$|src/runtime/diagnostics/spu_log\.h$|src/runtime/input/|src/runtime/pack_archive\.cpp$|src/runtime/pack_archive\.h$|src/runtime/saves/save_cli\.cpp$|src/runtime/saves/save_cli\.h$|src/runtime/saves/saves\.cpp$|src/runtime/saves/saves\.h$|src/runtime/settings/|src/ui/) -> ^(?:src/console/cdrom/cd_xa\.h$|src/console/gpu/gpu_tag\.h$|src/console/kernel/psyz_renames\.h$|src/formats/xa_decoder\.h$)
+deny path ^(?:src/app/enhanced/doctor\.cpp$|src/app/enhanced/doctor\.h$|src/app/enhanced/game_main\.cpp$|src/app/enhanced/game_main\.h$|src/app/enhanced/session\.h$|src/app/enhanced/session_boot\.cpp$|src/app/enhanced/session_loop\.cpp$|src/base/worker\.cpp$|src/base/worker\.h$|src/features/cheats/cheats\.cpp$|src/features/cheats/cheats\.h$|src/features/mods/languages\.cpp$|src/features/mods/mod_catalog\.cpp$|src/features/mods/mod_catalog\.h$|src/features/mods/mod_manager\.cpp$|src/features/mods/mod_manager\.h$|src/features/mods/mod_profile\.cpp$|src/features/mods/mod_profile\.h$|src/features/mods/packs\.cpp$|src/features/registry\.cpp$|src/features/registry\.h$|src/runtime/asset_mount\.cpp$|src/runtime/asset_mount\.h$|src/runtime/diagnostics/audio_recorder\.cpp$|src/runtime/diagnostics/audio_recorder\.h$|src/runtime/diagnostics/build_info\.cpp$|src/runtime/diagnostics/build_info\.h$|src/runtime/diagnostics/crash\.cpp$|src/runtime/diagnostics/crash\.h$|src/runtime/diagnostics/crash_symbolize\.cpp$|src/runtime/diagnostics/metrics\.cpp$|src/runtime/diagnostics/metrics\.h$|src/runtime/diagnostics/observe\.cpp$|src/runtime/diagnostics/observe\.h$|src/runtime/diagnostics/spu_log\.cpp$|src/runtime/diagnostics/spu_log\.h$|src/runtime/input/|src/runtime/pack_archive\.cpp$|src/runtime/pack_archive\.h$|src/runtime/saves/save_cli\.cpp$|src/runtime/saves/save_cli\.h$|src/runtime/saves/saves\.cpp$|src/runtime/saves/saves\.h$|src/runtime/settings/|src/ui/screens/overlay\.h$) -> ^(?:src/console/kernel/kernel\.h$|src/console/kernel/vsync\.h$|src/console/spu/spu\.h$)
+deny path ^(?:src/app/enhanced/doctor\.cpp$|src/app/enhanced/doctor\.h$|src/app/enhanced/game_main\.cpp$|src/app/enhanced/game_main\.h$|src/app/enhanced/session\.h$|src/app/enhanced/session_boot\.cpp$|src/app/enhanced/session_loop\.cpp$|src/base/localization\.cpp$|src/base/localization\.h$|src/base/utf8\.cpp$|src/base/utf8\.h$|src/base/worker\.cpp$|src/base/worker\.h$|src/features/cheats/cheats\.cpp$|src/features/cheats/cheats\.h$|src/features/mods/languages\.cpp$|src/features/mods/mod_catalog\.cpp$|src/features/mods/mod_catalog\.h$|src/features/mods/mod_manager\.cpp$|src/features/mods/mod_manager\.h$|src/features/mods/mod_profile\.cpp$|src/features/mods/mod_profile\.h$|src/features/mods/packs\.cpp$|src/features/registry\.cpp$|src/features/registry\.h$|src/runtime/asset_mount\.cpp$|src/runtime/asset_mount\.h$|src/runtime/diagnostics/audio_recorder\.cpp$|src/runtime/diagnostics/audio_recorder\.h$|src/runtime/diagnostics/build_info\.cpp$|src/runtime/diagnostics/build_info\.h$|src/runtime/diagnostics/crash\.cpp$|src/runtime/diagnostics/crash\.h$|src/runtime/diagnostics/crash_symbolize\.cpp$|src/runtime/diagnostics/metrics\.cpp$|src/runtime/diagnostics/metrics\.h$|src/runtime/diagnostics/observe\.cpp$|src/runtime/diagnostics/observe\.h$|src/runtime/diagnostics/spu_log\.cpp$|src/runtime/diagnostics/spu_log\.h$|src/runtime/input/|src/runtime/pack_archive\.cpp$|src/runtime/pack_archive\.h$|src/runtime/saves/save_cli\.cpp$|src/runtime/saves/save_cli\.h$|src/runtime/saves/saves\.cpp$|src/runtime/saves/saves\.h$|src/runtime/settings/|src/ui/) -> ^src/platform/video/shaders/
+deny path ^(?:src/app/enhanced/doctor\.cpp$|src/app/enhanced/doctor\.h$|src/app/enhanced/game_main\.cpp$|src/app/enhanced/game_main\.h$|src/app/enhanced/session\.h$|src/app/enhanced/session_boot\.cpp$|src/app/enhanced/session_loop\.cpp$|src/base/localization\.cpp$|src/base/localization\.h$|src/base/utf8\.cpp$|src/base/utf8\.h$|src/base/worker\.cpp$|src/base/worker\.h$|src/features/cheats/cheats\.cpp$|src/features/cheats/cheats\.h$|src/features/mods/languages\.cpp$|src/features/mods/mod_catalog\.cpp$|src/features/mods/mod_catalog\.h$|src/features/mods/mod_manager\.cpp$|src/features/mods/mod_manager\.h$|src/features/mods/mod_profile\.cpp$|src/features/mods/mod_profile\.h$|src/features/mods/packs\.cpp$|src/features/registry\.cpp$|src/features/registry\.h$|src/runtime/asset_mount\.cpp$|src/runtime/asset_mount\.h$|src/runtime/diagnostics/audio_recorder\.cpp$|src/runtime/diagnostics/audio_recorder\.h$|src/runtime/diagnostics/build_info\.cpp$|src/runtime/diagnostics/build_info\.h$|src/runtime/diagnostics/crash\.cpp$|src/runtime/diagnostics/crash\.h$|src/runtime/diagnostics/crash_symbolize\.cpp$|src/runtime/diagnostics/metrics\.cpp$|src/runtime/diagnostics/metrics\.h$|src/runtime/diagnostics/observe\.cpp$|src/runtime/diagnostics/observe\.h$|src/runtime/diagnostics/spu_log\.cpp$|src/runtime/diagnostics/spu_log\.h$|src/runtime/input/|src/runtime/pack_archive\.cpp$|src/runtime/pack_archive\.h$|src/runtime/saves/save_cli\.cpp$|src/runtime/saves/save_cli\.h$|src/runtime/saves/saves\.cpp$|src/runtime/saves/saves\.h$|src/runtime/settings/|src/ui/) -> ^third_party/psyz/
+
+# Pure-drawing UI modules stay decoupled from SDL UI2D backend, machine, and low-level PSX headers
+deny path ^(?:src/ui/screens/boot\.cpp$|src/ui/screens/console\.cpp$|src/ui/screens/console\.h$|src/ui/screens/hud\.cpp$|src/ui/screens/menu\.cpp$|src/ui/screens/menu\.h$|src/ui/toolkit/canvas\.cpp$|src/ui/toolkit/canvas\.h$|src/ui/toolkit/prompts\.cpp$|src/ui/toolkit/prompts\.h$|src/ui/toolkit/theme\.h$|src/ui/toolkit/widgets\.cpp$|src/ui/toolkit/widgets\.h$) -> ^src/platform/video/ui2d_sdl3\.h$
+deny path ^(?:src/ui/screens/boot\.cpp$|src/ui/screens/console\.cpp$|src/ui/screens/console\.h$|src/ui/screens/hud\.cpp$|src/ui/screens/menu\.cpp$|src/ui/screens/menu\.h$|src/ui/toolkit/canvas\.cpp$|src/ui/toolkit/canvas\.h$|src/ui/toolkit/prompts\.cpp$|src/ui/toolkit/prompts\.h$|src/ui/toolkit/theme\.h$|src/ui/toolkit/widgets\.cpp$|src/ui/toolkit/widgets\.h$) -> ^src/runtime/machine\.h$
+deny path ^(?:src/ui/screens/boot\.cpp$|src/ui/screens/console\.cpp$|src/ui/screens/console\.h$|src/ui/screens/hud\.cpp$|src/ui/screens/menu\.cpp$|src/ui/screens/menu\.h$|src/ui/toolkit/canvas\.cpp$|src/ui/toolkit/canvas\.h$|src/ui/toolkit/prompts\.cpp$|src/ui/toolkit/prompts\.h$|src/ui/toolkit/theme\.h$|src/ui/toolkit/widgets\.cpp$|src/ui/toolkit/widgets\.h$) -> ^(?:src/console/cdrom/cd\.h$|src/console/cdrom/disc\.h$|src/console/kernel/vsync\.h$|src/console/pad_bits\.h$|src/console/snapshot\.h$|src/console/spu/audio\.h$)
+
+# classic is the faithful standalone frontend: never depends on engine, sim, ui2d, rewind/codec, third_party, or SDL3 directly
+deny classic -> engine
+deny classic -> sim
+deny classic -> third_party
+deny path ^(?:src/api/|src/app/classic/config\.cpp$|src/app/classic/config\.h$|src/app/classic/main\.cpp$|src/base/arena\.cpp$|src/base/arena\.h$|src/base/bits\.h$|src/base/clock\.cpp$|src/base/clock\.h$|src/base/endian\.h$|src/base/fs\.cpp$|src/base/fs\.h$|src/base/geometry\.h$|src/base/hash\.h$|src/base/log\.cpp$|src/base/log\.h$|src/base/math\.h$|src/base/memory\.cpp$|src/base/memory\.h$|src/base/os\.cpp$|src/base/os\.h$|src/base/os_symbolize\.cpp$|src/base/profile\.h$|src/base/raii\.h$|src/base/strings\.cpp$|src/base/strings\.h$|src/base/sys_stats\.cpp$|src/base/sys_stats\.h$|src/features/rewind/|src/game/|src/runtime/game_module_loader\.cpp$|src/runtime/game_module_loader\.h$|src/runtime/machine\.cpp$|src/runtime/machine\.h$|src/runtime/overlay_registry\.cpp$|src/runtime/saves/codec\.cpp$|src/runtime/saves/codec\.h$) -> ^SDL3/
+deny path ^(?:src/app/classic/config\.cpp$|src/app/classic/config\.h$|src/app/classic/main\.cpp$) -> ^src/platform/video/ui2d_sdl3\.h$
+deny path ^(?:src/app/classic/config\.cpp$|src/app/classic/config\.h$|src/app/classic/main\.cpp$) -> ^(?:src/features/rewind/rewind\.h$|src/runtime/saves/codec\.h$)
+deny path ^(?:src/app/classic/config\.cpp$|src/app/classic/config\.h$|src/app/classic/main\.cpp$) -> ^src/game/save_codec\.h$
+# app is the top composition root: no lower layer may depend on app
+deny platform -> app
+deny core -> app
+deny psyq -> app
+deny psx -> app
+deny machine -> app
+deny sim -> app
+deny game -> app
+deny engine -> app
+deny classic -> app
+deny app -> classic
+deny path ^(?:src/app/headless\.cpp$|src/app/enhanced/main\.cpp$|src/app/enhanced/texture_upscale\.cpp$) -> ^(?:src/app/enhanced/doctor\.cpp$|src/app/enhanced/doctor\.h$|src/app/enhanced/game_main\.cpp$|src/app/enhanced/session\.h$|src/app/enhanced/session_boot\.cpp$|src/app/enhanced/session_loop\.cpp$|src/base/localization\.cpp$|src/base/localization\.h$|src/base/utf8\.cpp$|src/base/utf8\.h$|src/base/worker\.cpp$|src/base/worker\.h$|src/features/cheats/cheats\.cpp$|src/features/cheats/cheats\.h$|src/features/mods/languages\.cpp$|src/features/mods/mod_catalog\.cpp$|src/features/mods/mod_catalog\.h$|src/features/mods/mod_manager\.cpp$|src/features/mods/mod_manager\.h$|src/features/mods/mod_profile\.cpp$|src/features/mods/mod_profile\.h$|src/features/mods/packs\.cpp$|src/features/registry\.cpp$|src/features/registry\.h$|src/runtime/asset_mount\.cpp$|src/runtime/asset_mount\.h$|src/runtime/diagnostics/audio_recorder\.cpp$|src/runtime/diagnostics/audio_recorder\.h$|src/runtime/diagnostics/build_info\.cpp$|src/runtime/diagnostics/build_info\.h$|src/runtime/diagnostics/crash\.cpp$|src/runtime/diagnostics/crash\.h$|src/runtime/diagnostics/crash_symbolize\.cpp$|src/runtime/diagnostics/metrics\.cpp$|src/runtime/diagnostics/metrics\.h$|src/runtime/diagnostics/observe\.cpp$|src/runtime/diagnostics/observe\.h$|src/runtime/diagnostics/spu_log\.cpp$|src/runtime/diagnostics/spu_log\.h$|src/runtime/input/|src/runtime/pack_archive\.cpp$|src/runtime/pack_archive\.h$|src/runtime/saves/save_cli\.cpp$|src/runtime/saves/save_cli\.h$|src/runtime/saves/saves\.cpp$|src/runtime/saves/saves\.h$|src/runtime/settings/|src/ui/)
+deny app -> sim
+
+deny platform -> classic
+deny core -> classic
+deny psyq -> classic
+deny psx -> classic
+deny machine -> classic
+deny sim -> classic
+deny game -> classic
+deny frontend -> classic
+
+# Draw contract is platform-independent; the SDL adapter owns native resources.
+deny path ^src/ui/toolkit/draw_backend\.h$ -> ^SDL3/
+deny path ^src/ui/toolkit/draw_backend\.h$ -> ^(?:src/app/enhanced/doctor\.cpp$|src/app/enhanced/doctor\.h$|src/app/enhanced/game_main\.cpp$|src/app/enhanced/game_main\.h$|src/app/enhanced/session\.h$|src/app/enhanced/session_boot\.cpp$|src/app/enhanced/session_loop\.cpp$|src/base/localization\.cpp$|src/base/localization\.h$|src/base/utf8\.cpp$|src/base/utf8\.h$|src/base/worker\.cpp$|src/base/worker\.h$|src/features/cheats/cheats\.cpp$|src/features/cheats/cheats\.h$|src/features/mods/languages\.cpp$|src/features/mods/mod_catalog\.cpp$|src/features/mods/mod_catalog\.h$|src/features/mods/mod_manager\.cpp$|src/features/mods/mod_manager\.h$|src/features/mods/mod_profile\.cpp$|src/features/mods/mod_profile\.h$|src/features/mods/packs\.cpp$|src/features/registry\.cpp$|src/features/registry\.h$|src/runtime/asset_mount\.cpp$|src/runtime/asset_mount\.h$|src/runtime/diagnostics/audio_recorder\.cpp$|src/runtime/diagnostics/audio_recorder\.h$|src/runtime/diagnostics/build_info\.cpp$|src/runtime/diagnostics/build_info\.h$|src/runtime/diagnostics/crash\.cpp$|src/runtime/diagnostics/crash\.h$|src/runtime/diagnostics/crash_symbolize\.cpp$|src/runtime/diagnostics/metrics\.cpp$|src/runtime/diagnostics/metrics\.h$|src/runtime/diagnostics/observe\.cpp$|src/runtime/diagnostics/observe\.h$|src/runtime/diagnostics/spu_log\.cpp$|src/runtime/diagnostics/spu_log\.h$|src/runtime/input/|src/runtime/pack_archive\.cpp$|src/runtime/pack_archive\.h$|src/runtime/saves/save_cli\.cpp$|src/runtime/saves/save_cli\.h$|src/runtime/saves/saves\.cpp$|src/runtime/saves/saves\.h$|src/runtime/settings/|src/ui/)
+deny path ^(?:src/base/utf8\.h$|src/ui/toolkit/prompts\.h$) -> ^SDL3/
+deny path ^(?:src/ui/screens/views\.cpp$|src/ui/screens/views\.h$) -> ^SDL3/
+# The SDL event listener stays with the platform layer and its SDL adapters.
+deny path ^(?:src/api/|src/app/classic/config\.cpp$|src/app/classic/config\.h$|src/app/classic/main\.cpp$|src/base/arena\.cpp$|src/base/arena\.h$|src/base/bits\.h$|src/base/clock\.cpp$|src/base/clock\.h$|src/base/endian\.h$|src/base/fs\.cpp$|src/base/fs\.h$|src/base/geometry\.h$|src/base/hash\.h$|src/base/log\.cpp$|src/base/log\.h$|src/base/math\.h$|src/base/memory\.cpp$|src/base/memory\.h$|src/base/os\.cpp$|src/base/os\.h$|src/base/os_symbolize\.cpp$|src/base/profile\.h$|src/base/raii\.h$|src/base/strings\.cpp$|src/base/strings\.h$|src/base/sys_stats\.cpp$|src/base/sys_stats\.h$|src/console/|src/features/rewind/|src/formats/|src/game/|src/runtime/game_module_loader\.cpp$|src/runtime/game_module_loader\.h$|src/runtime/machine\.cpp$|src/runtime/machine\.h$|src/runtime/overlay_registry\.cpp$|src/runtime/saves/codec\.cpp$|src/runtime/saves/codec\.h$|src/runtime/sim_setup\.cpp$|src/runtime/sim_setup\.h$) -> ^src/platform/window/host_events\.h$

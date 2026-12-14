@@ -1,0 +1,78 @@
+# Shared build/link setup for a desktop engine executable and its loadable game module.
+
+function(bof3_configure_shared_engine target)
+    cmake_parse_arguments(ARG "" "OUTPUT_DIR" "" ${ARGN})
+    foreach(_export_target bof3_core bof3_platform bof3_machine bof3_psx psyz bof3_frontend)
+        if(TARGET ${_export_target})
+            set_target_properties(${_export_target} PROPERTIES BOF3_EXPORT_SYMBOLS ON)
+        endif()
+    endforeach()
+    target_compile_definitions(${target} PRIVATE BOF3_SHARED_GAME_MODULE=1)
+    set_target_properties(
+        ${target}
+        PROPERTIES
+            ENABLE_EXPORTS ON
+            WINDOWS_EXPORT_ALL_SYMBOLS ON
+    )
+    if(ARG_OUTPUT_DIR)
+        set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ARG_OUTPUT_DIR}")
+    endif()
+    set(_link_args "")
+    if(NOT MSVC AND NOT APPLE)
+        list(APPEND _link_args -static-libstdc++ -static-libgcc)
+        if(MINGW)
+            list(APPEND _link_args -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic -Wl,--export-all-symbols)
+        endif()
+    endif()
+    target_link_options(${target} PRIVATE ${_link_args})
+endfunction()
+
+function(bof3_export_runtime target)
+    if(MSVC)
+        # Automatic exports scan object files, not members of linked archives.
+        # The sequencer callback table is a common data symbol in the host.
+        target_link_options(${target} PRIVATE "/EXPORT:SsFCALL,DATA")
+        foreach(runtime IN LISTS ARGN)
+            if(TARGET ${runtime})
+                target_sources(${target} PRIVATE "$<TARGET_OBJECTS:${runtime}>")
+            endif()
+        endforeach()
+    else()
+        list(JOIN ARGN "," libraries)
+        set_property(TARGET ${target} PROPERTY LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,${libraries}")
+    endif()
+endfunction()
+
+function(bof3_configure_shared_game_module target)
+    cmake_parse_arguments(ARG "" "ENGINE;OUTPUT_DIR" "" ${ARGN})
+    target_compile_definitions(${target} PRIVATE BOF3_VERSION="${PROJECT_VERSION}")
+    set(_out_dir "${CMAKE_BINARY_DIR}")
+    if(ARG_OUTPUT_DIR)
+        set(_out_dir "${ARG_OUTPUT_DIR}")
+    endif()
+    set_target_properties(
+        ${target}
+        PROPERTIES
+            OUTPUT_NAME "game"
+            PREFIX ""
+            RUNTIME_OUTPUT_DIRECTORY "${_out_dir}"
+            LIBRARY_OUTPUT_DIRECTORY "${_out_dir}"
+            ARCHIVE_OUTPUT_DIRECTORY "${_out_dir}/lib"
+    )
+    if(APPLE)
+        target_link_options(${target} PRIVATE -Wl,-undefined,dynamic_lookup)
+        add_dependencies(${ARG_ENGINE} ${target})
+    elseif(WIN32)
+        target_link_libraries(${target} PRIVATE ${ARG_ENGINE})
+    else()
+        add_dependencies(${ARG_ENGINE} ${target})
+    endif()
+    set(_link_args "")
+    if(NOT MSVC AND NOT APPLE)
+        list(APPEND _link_args -static-libstdc++ -static-libgcc)
+        if(MINGW)
+            list(APPEND _link_args -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
+        endif()
+    endif()
+    target_link_options(${target} PRIVATE ${_link_args})
+endfunction()

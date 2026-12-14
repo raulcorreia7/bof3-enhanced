@@ -1,0 +1,36 @@
+id: no-raw-time-outside-platform
+language: cpp
+severity: error
+message: Use core::WallClockSecondsPlatform / core::LocalTimePlatform from base/os.h instead of std::time / localtime / gmtime outside src/platform/.
+files:
+  - "src/api/**"
+  - "src/app/enhanced/**"
+  - "src/base/**"
+  - "src/console/**"
+  - "src/features/**"
+  - "src/formats/**"
+  - "src/game/**"
+  - "src/platform/**"
+  - "src/runtime/**"
+  - "src/ui/**"
+ignores:
+  - "src/console/psyq/**"
+  - "src/app/enhanced/main.cpp"
+  - "src/app/enhanced/texture_upscale.cpp"
+  - "src/base/os.cpp"
+  - "src/base/os.h"
+  - "src/base/os_symbolize.cpp"
+  - "src/features/achievements/client.cpp"
+  - "src/features/achievements/client.h"
+  - "src/features/achievements/probe.cpp"
+  - "src/features/achievements/probe.h"
+  - "src/features/mods/v1/**"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - kind: identifier
+        regex: '^(localtime|localtime_r|localtime_s|gmtime|gmtime_r|gmtime_s)$'
+      - kind: qualified_identifier
+        regex: '^std::(time|localtime|gmtime)$'

@@ -1,0 +1,320 @@
+#pragma once
+
+#include "base/raii.h"
+#if BOF3_FEATURE_REWIND
+#include "features/rewind/rewind.h"
+#endif
+#include "base/localization.h"
+#include "platform/window/host.h"
+#include "runtime/input/keybindings.h"
+#include "runtime/machine.h"
+#include "runtime/saves/saves.h"
+#include "ui/screens/console.h"
+#include "ui/screens/menu.h"
+#include "ui/screens/overlay.h"
+#include "ui/screens/views.h"
+#include "ui/toolkit/backend.h"
+#include "ui/toolkit/skin_atlas.h"
+#include "ui/toolkit/text_layer.h"
+#include "ui/toolkit/theme.h"
+#include <SDL3/SDL_gpu.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct SDL_Window;
+union SDL_Event;
+struct SDL_KeyboardEvent;
+
+namespace engine
+{
+
+struct SettingSpec;
+
+enum class OverlayTab : std::uint8_t
+{
+    Play = 0,
+    Gameplay = 1,
+    Display = 2,
+    Sound = 3,
+    Controls = 4,
+    Developer = 5,
+};
+
+enum class OverlayMode : std::uint8_t
+{
+    Hidden,
+    MainMenu,
+    RewindBar,
+    Radial,
+    QuickPause,
+    Console,
+};
+
+struct BootPromptState
+{
+    std::string title;
+    std::string subtitle;
+    std::string message;
+    std::string log_path;
+    std::mutex dialog_mutex;
+    std::filesystem::path pending_path;
+    const DiscCheck* check = nullptr;
+    int focused_btn = 0;
+    bool editing_path = false;
+    std::string path_input;
+    bool accepted = false;
+    bool dismissed = false;
+};
+
+struct TitleSettingsState
+{
+    std::uint16_t last_pad = 0;
+    std::uint16_t consumed_pad = 0;
+    std::uint8_t confirm_sound_vblanks = 0;
+    bool selected = false;
+    bool hovered = false;
+    bool clicked = false;
+    bool opened = false;
+    ui::TextureHandle art_texture = ui::kInvalidTexture;
+    int art_scale = 0;
+    int art_algo = 0;
+    ui::Backend::TexFilter art_filter = ui::Backend::TexFilter::PixelArtAA;
+};
+
+enum class CardSavePhase : std::uint8_t
+{
+    Idle = 0,
+    Settling = 1,
+    Queued = 2,
+};
+
+struct PendingCardSave
+{
+    CardSavePhase phase = CardSavePhase::Idle;
+    std::uint32_t settle_vblanks = 0U;
+    std::uint32_t cancel_pulse = 0U;
+    bool close_field_menu = false;
+    bool suspend_pending = false;
+    std::string status_label;
+};
+
+struct PendingSlotOperation
+{
+    int slot = 0;
+    bool load = false;
+    std::uint64_t deadline_ns = 0;
+    std::optional<machine::StartSnapshot> snapshot{};
+};
+
+struct OverlayState
+{
+    OverlayConfig cfg;
+    BootPhase boot_phase = BootPhase::Running;
+    BootPromptState boot;
+    bool installed = false;
+    bool gpu_ready = false;
+    SDL_Window* window = nullptr;
+    SDL_GPUDevice* device = nullptr;
+    SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    ui::Localization localization;
+    std::unique_ptr<TextLayer> text_layer;
+    std::uint64_t text_revision = 0;
+    std::unique_ptr<ui::Backend> backend;
+    ui::Backend* active_backend = nullptr;
+    ui::SkinAtlas skin_atlas;
+    ui::ConsoleState console;
+
+    OverlayMode mode = OverlayMode::Hidden;
+    TitleSettingsState title_settings;
+    ui::MenuState menu;
+    ui::NavInput nav;
+    ui::NavMask nav_fired = 0;
+    ui::Device pad_device = ui::Device::Xbox;
+    bool bindings_dirty = false;
+    float menu_alpha = 0.0F;
+    float ui_anim_sec = 0.0F;
+    float skin_idle_sec = 0.0F;
+    float intro_fade_elapsed_sec = 0.0F;
+    bool intro_fade_active = false;
+    bool window_focused = true;
+    bool focus_paused = false;
+    bool fast_forward_toggled = false;
+    bool fast_forward_active = false;
+    bool ff_polled_this_tick = false;
+    int previous_message_speed = 1;
+    int party_editor_char = 0;
+
+    int active_slot = 1;
+    std::optional<PendingSlotOperation> slot_operation;
+    PendingCardSave card_save;
+    std::array<SaveSlotCard, kSaveStateSlotCount> slots{};
+    std::array<bool, kSaveStateSlotCount> slot_dirty{};
+    bool settings_save_dirty = false;
+    std::uint64_t settings_save_deadline_ns = 0U;
+    std::uint64_t last_metrics_refresh_ns = 0U;
+
+    Keybindings bindings = DefaultKeybindings();
+    RebindState rebind{};
+    RadialMenuState radial{};
+    RadialLatch radial_latch{};
+    RuntimeMetrics metrics{};
+    std::vector<OsdToast> toasts;
+
+#if BOF3_FEATURE_REWIND
+    std::uint64_t last_rewind_vsync = 0;
+    std::uint64_t rewind_cancel_vsync = 0;
+    std::optional<psx::ResumeSites> last_rewind_sites;
+    std::vector<std::uint8_t> rewind_cancel_snap;
+    bool rewind_has_cancel = false;
+    std::size_t rewind_cursor = 0;
+#endif
+
+    std::uint64_t last_tick_ns = 0;
+    bool last_input_gamepad = false;
+    bool pending_screenshot = false;
+    std::uint32_t last_xruns = 0U;
+    std::uint64_t xrun_until_ns = 0U;
+    std::uint16_t last_game_pad = 0;
+};
+
+namespace overlay_detail
+{
+
+inline constexpr float kHalf = 0.5F;
+
+[[nodiscard]] bool OverlayIsPaused(const OverlayState& ov) noexcept;
+[[nodiscard]] bool IsInteractiveMode(OverlayMode mode) noexcept;
+[[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;
+[[nodiscard]] PadDeviceState ActivePadState(const OverlayState& ov);
+
+void PushToast(OverlayState& ov, std::string text, ui::Color4 accent = theme::kAccent);
+void SyncEffectiveAudio(const OverlayState& ov);
+void SyncEffectiveVsync(const OverlayState& ov);
+void ApplyOverlayRuntimeSettings(const OverlayState& ov);
+void SaveCurrentSettings(OverlayState& ov);
+void SaveCurrentKeybindings(OverlayState& ov);
+void SetMode(OverlayState& ov, OverlayMode next);
+void OpenMenuOnTab(OverlayState& ov, OverlayTab tab);
+void CloseAllMenus(OverlayState& ov);
+[[nodiscard]] machine::TitleMenu ReadTitleMenu(const OverlayState& ov);
+void DrawTitleSettings(OverlayState& ov, const ui::UiFrame& frame);
+void ReleaseTitleSettingsTexture(OverlayState& ov);
+[[nodiscard]] bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous);
+
+void ReleaseSlotTextures(OverlayState& ov);
+void RefreshSlotSummaries(OverlayState& ov);
+void RefreshDirtyThumbnails(OverlayState& ov);
+void DoSaveSlot(OverlayState& ov, int slot);
+void DoLoadSlot(OverlayState& ov, int slot);
+[[nodiscard]] bool ProcessPendingSlot(OverlayState& ov, std::uint64_t now_ns);
+void CancelWaitingSlotOperation(OverlayState& ov, OverlayMode next);
+void RequestCardSave(OverlayState& ov);
+void CancelPendingCardSave(OverlayState& ov);
+void StepPendingCardSave(OverlayState& ov);
+[[nodiscard]] bool ApplyCardSavePad(OverlayState& ov, std::uint16_t& pad_port1) noexcept;
+void DoDeleteSlot(OverlayState& ov, int slot);
+void DoScreenshot(OverlayState& ov);
+void OpenRewindBar(OverlayState& ov);
+void CancelRewindBar(OverlayState& ov);
+void ClearRewindHistory(OverlayState& ov, std::uint64_t current_vsync);
+[[nodiscard]] RewindBarViewData RewindView(OverlayState& ov);
+void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar);
+void MaybeCaptureRewindSnapshot(OverlayState& ov);
+[[nodiscard]] core::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept;
+[[nodiscard]] std::size_t RewindFrameCount(const OverlayState& ov) noexcept;
+[[nodiscard]] float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept;
+[[nodiscard]] float RewindBufferedSeconds(const OverlayState& ov) noexcept;
+
+enum class OverlayCommand : std::uint8_t
+{
+    Resume = 0,
+    OpenMenu,
+    ToggleMenu,
+    ToggleHelp,
+    ToggleQuickPause,
+    SaveActiveSlot,
+    LoadActiveSlot,
+    PrevSlot,
+    NextSlot,
+    OpenRewind,
+    ToggleRewind,
+    ToggleFastForward,
+    CycleFastForwardSpeed,
+    ToggleFastStory,
+    ToggleFullscreen,
+    TakeScreenshot,
+    CycleMetricsHud,
+    ToggleNoEncounters,
+    ToggleFastRun,
+    RestoreParty,
+    GrantMaxZenny,
+    CycleExpMultiplier,
+    CycleZennyMultiplier,
+    CycleDropRateMultiplier,
+    CycleItemMultiplier,
+    PromptSoftReset,
+    SoftReset,
+    OpenConsole,
+    ExitGame,
+    PromptReturnToTitle,
+    ReturnToTitle,
+    CardSave,
+    Count,
+};
+
+struct OverlayCommandInfo
+{
+    OverlayCommand id = OverlayCommand::Count;
+    std::string_view name;
+    std::string_view label;
+    bool vanilla_disabled = false;
+    bool radial_assignable = false;
+};
+
+[[nodiscard]] std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept;
+[[nodiscard]] const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept;
+[[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
+void DispatchCommand(OverlayState& ov, OverlayCommand cmd);
+
+void DrawMainMenuShell(OverlayState& ov);
+void BuildMenuModel(OverlayState& ov, ui::Model& model);
+void ApplyMenuChanges(OverlayState& ov);
+[[nodiscard]] bool IsRadialSetting(const SettingSpec& spec) noexcept;
+[[nodiscard]] ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings);
+void ExecuteSoftReset(OverlayState& ov);
+void ExecuteReturnToTitle(OverlayState& ov);
+void OpenSoftResetDialog(OverlayState& ov);
+void OpenReturnToTitleDialog(OverlayState& ov);
+
+void OpenConsole(OverlayState& ov);
+void DrawConsoleMode(OverlayState& ov);
+void EnsureSkinAtlasLoaded(OverlayState& ov);
+void TickSkinIdleEviction(OverlayState& ov, float dt_sec);
+void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id);
+[[nodiscard]] theme::UiTheme ActiveTheme(const OverlayState& ov);
+[[nodiscard]] ui::Device ActiveDevice(const OverlayState& ov);
+[[nodiscard]] ui::UiFrame CurrentFrame(const OverlayState& ov);
+
+void DrawRadialMode(OverlayState& ov);
+void HandleHotkeys(OverlayState& ov, const RouterOutput& router);
+void UpdateFastForward(OverlayState& ov, const RouterOutput& router);
+void UpdateRadial(OverlayState& ov, const RouterOutput& router);
+void UpdateFastForwardAndRadial(OverlayState& ov, const RouterOutput& router);
+
+void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event);
+[[nodiscard]] RebindKey ToRebindKey(const SDL_KeyboardEvent& key);
+void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_view subtitle,
+                       std::string_view message, bool is_fatal);
+
+}
+
+}

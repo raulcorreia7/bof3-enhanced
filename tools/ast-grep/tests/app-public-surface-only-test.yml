@@ -1,0 +1,11 @@
+id: app-public-surface-only
+valid:
+  - '#include "app/enhanced/game_main.h"'
+  - '#include "game/sim_setup.h"'
+  - '#include "game/game.h"'
+  - '#include "runtime/game.h"'
+invalid:
+  - '#include "features/cheats/cheats.h"'
+  - '#include "runtime/saves/save_cli.h"'
+  - '#include "runtime/settings/options.h"'
+  - '#include "runtime/sim_setup.h"'

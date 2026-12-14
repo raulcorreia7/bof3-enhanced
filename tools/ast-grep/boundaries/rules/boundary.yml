@@ -1,0 +1,74 @@
+id: boundary
+language: Cpp
+severity: info
+message: Check the owner of this header or name.
+rule:
+  any:
+    - any:
+        - kind: string_literal
+        - kind: system_lib_string
+      inside:
+        kind: preproc_include
+        field: path
+    - kind: namespace_identifier
+      not:
+        inside:
+          kind: namespace_definition
+      regex: '^(app|classic|core|engine|frontend|game|machine|platform|psx|sim)$'
+---
+id: sdl
+language: Cpp
+severity: info
+message: Check SDL use outside its backend.
+ignores: ['src/platform/audio/*.cpp', 'src/platform/input/*.cpp', 'src/platform/video/*.cpp', 'src/platform/window/*.cpp', 'src/runtime/diagnostics/digest_log.cpp', 'src/platform/video/gpu_sdl3_internal.h']
+rule:
+  any:
+    - any:
+        - kind: string_literal
+        - kind: system_lib_string
+      inside:
+        kind: preproc_include
+        field: path
+      regex: '^["<](\.\.?/)*(src/)?(SDL[23]?/|SDL[_.])'
+    - any:
+        - kind: type_identifier
+        - kind: identifier
+      regex: '^(SDL_|SDLK_|SDLCALL$|[US]int(8|16|32|64)$)'
+---
+id: sdk
+language: Cpp
+severity: info
+message: Check SDK use outside its backend.
+ignores: ['src/api/mod/**', 'src/console/**', 'src/formats/**', 'src/game/**']
+rule:
+  any:
+    - any:
+        - kind: string_literal
+        - kind: system_lib_string
+      inside:
+        kind: preproc_include
+        field: path
+      regex: '^["<](\.\.?/)*(src/)?((console/)?psyq/|console/bus/(address_space|arena|mem)\.h|(_abi|_backend|lib(api|card|cd|etc|gpu|gte|pad|press|snd|spu)|kernel|inline_c)\.h)'
+    - any:
+        - kind: type_identifier
+        - kind: identifier
+      regex: '^(u_(char|short|int|long)|psx_(u?long_t|[us]ptr)|psyq_\w+|RECT(32)?|[CDERS]?VECTOR|MATRIX|POLY_\w+|DR_\w+|LINE_[FG]\d|SPRT(_\d+)?|TILE(_\d+)?|P_(CODE|TAG|TAG_HEAD)|O_TAG|OT_TYPE|TIM_IMAGE|DRAWENV|DISPENV|Cdl\w+|Spu\w+Attr|SpuVolume|SpuEnv|SndVolume|VabHdr|VagAtr|ProgAtr|DECDCTENV|ENCSPUENV|[QT]MESH|GuestAddress|PackableGuestAddress|HostPointer|InRam|InScratchpad|kArenaRangeBase)$'
+---
+id: os
+language: Cpp
+severity: info
+message: Check OS use outside its backend.
+ignores: ['src/base/os.cpp', 'src/base/os_symbolize.cpp', 'src/console/psyq/**']
+rule:
+  any:
+    - any:
+        - kind: string_literal
+        - kind: system_lib_string
+      inside:
+        kind: preproc_include
+        field: path
+      regex: '^["<](\.\.?/)*(src/)?((linux|mach|arpa|netinet)/|(unistd|ucontext|fcntl|dlfcn|windows|io|direct|execinfo|pthread|psapi|winsock2?|shlobj|knownfolders|dbghelp|libproc|pwd|elf|link)\.h)'
+    - any:
+        - kind: type_identifier
+        - kind: identifier
+      regex: '^(HANDLE|HWND|DWORD|HMODULE|HRESULT|LRESULT|WPARAM|LPARAM|LPCWSTR|BOOL|pid_t|off_t|ssize_t|pthread_\w+|ucontext_t|mach_port_t|[gs]etcontext|makecontext|swapcontext)$'

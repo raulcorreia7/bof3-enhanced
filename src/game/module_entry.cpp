@@ -1,6 +1,8 @@
-#include "console/bus/address_space.h"
-#include "game/descriptor.h"
+#include "game/hooks.h"
+#include "game/text/text_export.h"
+#include "game/title/enhanced.h"
 
+#include "base/os.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
@@ -8,32 +10,32 @@
 #define BOF3_VERSION "0.0.0"
 #endif
 
-extern "C" BOF3_CLASSIC_MODULE_EXPORT bool
-ClassicGameModuleInit(const machine::GameModuleHost* host,
-                      machine::GameModuleDescriptor* out_descriptor)
+extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
+                                                 machine::GameModuleDescriptor* out)
 {
-    if (host == nullptr || out_descriptor == nullptr)
+    if (host == nullptr || out == nullptr)
     {
         return false;
     }
     if (host->magic != machine::kGameModuleMagic ||
         host->abi_version != machine::kGameModuleAbiVersion ||
+        host->edition != machine::GameModuleEdition::kEnhanced ||
         host->struct_size != sizeof(machine::GameModuleHost) ||
-        host->game_struct_size != sizeof(machine::Game) ||
-        host->module_id != machine::kGameModuleId)
+        host->game_struct_size != sizeof(machine::Game))
     {
         return false;
     }
-    psx::RegisterModuleImage(reinterpret_cast<const void*>(&ClassicGameModuleInit));
-    *out_descriptor = machine::GameModuleDescriptor{
+    game::SetFieldCameraHost(host->field_camera);
+    *out = machine::GameModuleDescriptor{
         .magic = machine::kGameModuleMagic,
         .abi_version = machine::kGameModuleAbiVersion,
+        .edition = machine::GameModuleEdition::kEnhanced,
         .struct_size = sizeof(machine::GameModuleDescriptor),
         .game_struct_size = sizeof(machine::Game),
-        .module_id = machine::kGameModuleId,
+        .module_id = "bof3-enhanced-game",
         .module_version = BOF3_VERSION,
-        .game = &bof3::GameDescriptor(),
-        .is_loading_title = &bof3::IsLoadingTitle,
+        .game = game::EnhancedGame(),
+        .export_text = &game::ExportText,
     };
     return true;
 }

@@ -1,0 +1,722 @@
+#include "rewards.h"
+
+#include "game/game.h"
+#include "game/item.h"
+#include "game/state.h"
+
+#include "battle/records.h"
+#include "engine/game/00/game_00.h"
+#include "hooks/mods.h"
+#include "menu/save_data.h"
+
+enum
+{
+    kRewardCeiling = 9999999,
+    kVictoryPayoutSteps = 30,
+    kBattleRewardCeiling = (UINT16_MAX + 1U) * kVictoryPayoutSteps - 1U,
+    kChanceCeiling = 255,
+    kStealCeiling = 256,
+    kStealPityStep = 51,
+    kStealEnemySlots = 8,
+    kEscapeCeiling = 64,
+    kApCostCeiling = 255,
+    kItemStackCeiling = 99,
+    kEncounterDisableThreshold = 0x7FFFFFFF,
+    kFishingNoSnapThreshold = 0x7FFFFFFF,
+    kBattleVictory = 1,
+    kBountyLateBattle = 80,
+    kBountyMidBattle = 40,
+    kBountyLatePercent = 200,
+    kBountyMidPercent = 150,
+    kBountyEarlyPercent = 100,
+    kPercent = 100,
+    kCleanseStatusMask = STATUS_POISONED | STATUS_BLIND | STATUS_SLEEPING | STATUS_CONFUSED
+};
+
+static RewardOptions s_options = {
+    .exp_multiplier = 1,
+    .zenny_multiplier = 1,
+    .drop_rate_multiplier = 1,
+    .item_multiplier = 1,
+    .encounter_rate_percent = 100,
+    .ap_cost_percent = 100,
+    .dragon_ap_percent = 100,
+    .shop_buy_percent = 100,
+    .shop_sell_percent = 100,
+    .fairy_speed = 1,
+};
+
+static RewardsLevelUpFn s_level_up_fn = 0;
+static RewardsLevelUpFn s_level_up_note_fn = 0;
+static uint8_t s_steal_misses[kStealEnemySlots] = {0};
+static int64_t s_last_battle_exp = 0;
+static uint32_t s_step_regen_counter = 0;
+
+static RewardOptions NormalizeOptions(const RewardOptions* in)
+{
+    RewardOptions out = *in;
+    if (out.exp_multiplier <= 0)
+    {
+        out.exp_multiplier = 1;
+    }
+    if (out.zenny_multiplier <= 0)
+    {
+        out.zenny_multiplier = 1;
+    }
+    if (out.drop_rate_multiplier <= 0)
+    {
+        out.drop_rate_multiplier = 1;
+    }
+    if (out.item_multiplier <= 0)
+    {
+        out.item_multiplier = 1;
+    }
+    if (out.encounter_rate_percent == 0 && !out.no_random_encounters &&
+        in->encounter_rate_percent == 0 && in->ap_cost_percent == 0 && in->shop_buy_percent == 0 &&
+        in->shop_sell_percent == 0 && in->fairy_speed == 0)
+    {
+        /* Zero-initialized legacy tail defaults to vanilla rates. */
+        out.encounter_rate_percent = kPercent;
+        out.ap_cost_percent = kPercent;
+        out.dragon_ap_percent = kPercent;
+        out.shop_buy_percent = kPercent;
+        out.shop_sell_percent = kPercent;
+        out.fairy_speed = 1;
+    }
+    if (out.fairy_speed < 1)
+    {
+        out.fairy_speed = 1;
+    }
+    return out;
+}
+
+void Rewards_Configure(const RewardOptions* options)
+{
+    s_options = NormalizeOptions(options);
+    if (s_options.always_run)
+    {
+        g_SaveData.auto_run = 1;
+    }
+}
+
+void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
+{
+    s_level_up_fn = fn;
+}
+
+void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
+{
+    s_level_up_note_fn = fn;
+}
+
+void Rewards_ResetRuntime(void)
+{
+    unsigned i;
+    for (i = 0; i < kStealEnemySlots; ++i)
+    {
+        s_steal_misses[i] = 0;
+    }
+    s_last_battle_exp = 0;
+    s_step_regen_counter = 0;
+}
+
+static int64_t Cap(int64_t value, int64_t ceiling)
+{
+    return value > ceiling ? ceiling : value;
+}
+
+static int64_t Multiply(int64_t value, int32_t multiplier, int64_t ceiling)
+{
+    if (value <= 0 || multiplier <= 1 || value >= ceiling)
+    {
+        return value;
+    }
+    return Cap(value * multiplier, ceiling);
+}
+
+static int64_t BountyPercent(void)
+{
+    if (g_SaveData.battle_count >= kBountyLateBattle)
+    {
+        return kBountyLatePercent;
+    }
+    if (g_SaveData.battle_count >= kBountyMidBattle)
+    {
+        return kBountyMidPercent;
+    }
+    return kBountyEarlyPercent;
+}
+
+static int64_t AddBounty(int64_t value)
+{
+    if (!s_options.bounty || value <= 0 || value >= kBattleRewardCeiling)
+    {
+        return value;
+    }
+    return Cap(value + value * BountyPercent() / kPercent, kBattleRewardCeiling);
+}
+
+static int64_t FilterExp(int64_t share, int source)
+{
+    if (source == SOURCE_BATTLE)
+    {
+        int64_t final_share;
+        if (s_options.shared_training && (int64_t)g_Battle.outcome.reward_exp > share)
+        {
+            share = g_Battle.outcome.reward_exp;
+        }
+        final_share = Multiply(AddBounty(share), s_options.exp_multiplier, kBattleRewardCeiling);
+        s_last_battle_exp = final_share;
+        return final_share;
+    }
+    return Multiply(share, s_options.exp_multiplier, kRewardCeiling);
+}
+
+static int64_t FilterZenny(int64_t zenny, int source)
+{
+    if (source == SOURCE_BATTLE)
+    {
+        return Multiply(AddBounty(zenny), s_options.zenny_multiplier, kBattleRewardCeiling);
+    }
+    return Multiply(zenny, s_options.zenny_multiplier, kRewardCeiling);
+}
+
+static int64_t HeldItemCount(int category, int item_id)
+{
+    const u8 key = (u8)(item_id & 0xFF);
+    const u8* keys = g_SaveData.inventory_ids[category];
+    const u8* vals = g_SaveData.inventory_counts[category];
+    unsigned i;
+    if (key == 0)
+    {
+        return 0;
+    }
+    for (i = 0; i < INV_SLOTS_PER_CATEGORY; ++i)
+    {
+        if (keys[i] == key)
+        {
+            return vals[i];
+        }
+    }
+    return 0;
+}
+
+static int64_t FilterItemCount(int64_t count, int category, int item_id)
+{
+    int64_t scaled;
+    int64_t held;
+    if (count <= 0 || s_options.item_multiplier <= 1 || category < ITEM_CATEGORY_ITEM ||
+        category >= ITEM_CATEGORY_VITAL)
+    {
+        return count;
+    }
+    scaled = Multiply(count, s_options.item_multiplier, kItemStackCeiling);
+    held = HeldItemCount(category, item_id);
+    if (held > 0 && held + count <= kItemStackCeiling && held + scaled > kItemStackCeiling)
+    {
+        return kItemStackCeiling - held;
+    }
+    return scaled;
+}
+
+static int64_t FilterEncounter(int64_t threshold)
+{
+    if (s_options.no_random_encounters || s_options.encounter_rate_percent <= 0)
+    {
+        return kEncounterDisableThreshold;
+    }
+    if (s_options.encounter_rate_percent == kPercent || threshold <= 0)
+    {
+        return threshold;
+    }
+    {
+        const int64_t scaled = (threshold * kPercent) / s_options.encounter_rate_percent;
+        return scaled < 1 ? 1 : scaled;
+    }
+}
+
+static int64_t FilterLearnChance(int64_t denom, int tier)
+{
+    if (denom <= 1)
+    {
+        return denom;
+    }
+    switch (s_options.learn_rate_mode)
+    {
+    case 1: /* smooth: 1/(tier + 1) */
+        return tier >= 0 ? (int64_t)(tier + 1) : 1;
+    case 2: /* 2x */
+        return (denom + 1) / 2;
+    case 3: /* guaranteed */
+        return 1;
+    default:
+        return denom;
+    }
+}
+
+static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
+{
+    if (threshold <= 0)
+    {
+        return threshold;
+    }
+    switch (s_options.steal_rate_mode)
+    {
+    case 1: /* pity: +20% per failed steal attempt on this enemy slot */
+    {
+        int64_t bonus = 0;
+        if (enemy_slot >= 0 && enemy_slot < kStealEnemySlots)
+        {
+            bonus = (int64_t)s_steal_misses[enemy_slot] * kStealPityStep;
+            if (s_steal_misses[enemy_slot] < 5)
+            {
+                s_steal_misses[enemy_slot]++;
+            }
+        }
+        return Cap(threshold + bonus, kStealCeiling);
+    }
+    case 2: /* 2x */
+        return Cap(threshold * 2, kStealCeiling);
+    case 3: /* 3x */
+        return Cap(threshold * 3, kStealCeiling);
+    case 4: /* guaranteed */
+        return kStealCeiling;
+    default:
+        return threshold;
+    }
+}
+
+static int64_t FilterEscapeChance(int64_t roll)
+{
+    switch (s_options.escape_rate_mode)
+    {
+    case 1: /* 2x */
+        return Cap(roll * 2, kEscapeCeiling);
+    case 2: /* guaranteed (non-boss) */
+        return kEscapeCeiling;
+    default:
+        return roll;
+    }
+}
+
+static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
+{
+    s8 mod;
+    if (s_options.master_penalty_mode <= 0 || char_id < 0 || char_id >= CHAR_INDEX_COUNT ||
+        stat < 0 || stat >= 6)
+    {
+        return gain;
+    }
+    mod = g_SaveData.characters[char_id].level_up_modifiers[stat];
+    if (mod >= 0)
+    {
+        return gain;
+    }
+    if (s_options.master_penalty_mode == 1)
+    {
+        /* Half negative master penalties. */
+        return gain + ((-mod) + 1) / 2;
+    }
+    /* Remove negative master penalties while keeping positive bonuses. */
+    return gain - mod;
+}
+
+int64_t Rewards_MasterLevels(int64_t required)
+{
+    if (required <= 1)
+    {
+        return required;
+    }
+    switch (s_options.master_level_mode)
+    {
+    case 1: /* half */
+        return (required + 1) / 2;
+    case 2: /* 1 level */
+        return 1;
+    default:
+        return required;
+    }
+}
+
+static int64_t FilterApCost(int64_t cost, int32_t percent)
+{
+    int64_t scaled;
+    if (cost <= 0 || percent == kPercent)
+    {
+        return cost;
+    }
+    if (percent <= 0)
+    {
+        return 0;
+    }
+    scaled = (cost * percent) / kPercent;
+    return Cap(scaled, kApCostCeiling);
+}
+
+static int64_t FilterShopBuy(int64_t price)
+{
+    if (price <= 0 || s_options.shop_buy_percent == kPercent)
+    {
+        return price;
+    }
+    {
+        const int64_t scaled = (price * s_options.shop_buy_percent) / kPercent;
+        return scaled < 1 ? 1 : scaled;
+    }
+}
+
+static int64_t FilterShopSell(int64_t price)
+{
+    if (price <= 0 || s_options.shop_sell_percent == kPercent)
+    {
+        return price;
+    }
+    return Cap((price * s_options.shop_sell_percent) / kPercent, kRewardCeiling);
+}
+
+static int64_t FilterFishingTension(int64_t threshold)
+{
+    if (threshold <= 0)
+    {
+        return threshold;
+    }
+    switch (s_options.fishing_tension_mode)
+    {
+    case 1: /* forgiving (1.5x window) */
+        return (threshold * 3 + 1) / 2;
+    case 2: /* relaxed (2x window) */
+        return threshold * 2;
+    case 3: /* no snap */
+        return kFishingNoSnapThreshold;
+    default:
+        return threshold;
+    }
+}
+
+static int64_t FilterDesertWater(int64_t drain)
+{
+    switch (s_options.desert_water_mode)
+    {
+    case 1: /* half drain, rounded by the step's saved clock parity (3 -> 1, 2; 1 -> 0, 1) */
+        return (drain + (g_SaveData.desert.clock & 1)) / 2;
+    case 2: /* no drain */
+        return 0;
+    default:
+        return drain;
+    }
+}
+
+int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+{
+    switch (id)
+    {
+    case HOOK_REWARD_EXP:
+        return FilterExp(value, va_arg(context, int));
+    case HOOK_REWARD_ZENNY:
+        return FilterZenny(value, va_arg(context, int));
+    case HOOK_REWARD_ITEM_COUNT:
+    {
+        const int source = va_arg(context, int);
+        const int category = va_arg(context, int);
+        const int item_id = va_arg(context, int);
+        if (source == SOURCE_STEAL)
+        {
+            unsigned i;
+            for (i = 0; i < kStealEnemySlots; ++i)
+            {
+                s_steal_misses[i] = 0;
+            }
+        }
+        return FilterItemCount(value, category, item_id);
+    }
+    case HOOK_DROP_CHANCE:
+        return Multiply(value, s_options.drop_rate_multiplier, kChanceCeiling);
+    case HOOK_ENCOUNTER:
+        return FilterEncounter(value);
+    case HOOK_LEARN_CHANCE:
+    {
+        const int tier = va_arg(context, int);
+        return FilterLearnChance(value, tier);
+    }
+    case HOOK_STEAL_CHANCE:
+    {
+        const int enemy_slot = va_arg(context, int);
+        return FilterStealChance(value, enemy_slot);
+    }
+    case HOOK_ESCAPE_CHANCE:
+        return FilterEscapeChance(value);
+    case HOOK_LEVEL_UP:
+    {
+        const int char_id = va_arg(context, int);
+        (void)va_arg(context, int); /* level */
+        const int stat = va_arg(context, int);
+        if (s_level_up_note_fn != 0)
+        {
+            s_level_up_note_fn(char_id);
+        }
+        return FilterLevelUp(value, char_id, stat);
+    }
+    case HOOK_MASTER_LEVELS:
+        return Rewards_MasterLevels(value);
+    case HOOK_MASTER_TEACH_AGAIN:
+        return s_options.master_learn_all != 0U ? 1 : value;
+    case HOOK_AP_COST:
+        return FilterApCost(value, s_options.ap_cost_percent);
+    case HOOK_DRAGON_AP_COST:
+        return FilterApCost(value, s_options.dragon_ap_percent);
+    case HOOK_PRICE_BUY:
+        return FilterShopBuy(value);
+    case HOOK_PRICE_SELL:
+        return FilterShopSell(value);
+    case HOOK_FISHING_TENSION:
+        return FilterFishingTension(value);
+    case HOOK_DESERT_WATER:
+        return FilterDesertWater(value);
+    default:
+        return value;
+    }
+}
+
+static Character* FindSavedCharacter(u8 character_id)
+{
+    unsigned i;
+    for (i = 0; i < CHAR_INDEX_COUNT; ++i)
+    {
+        Character* saved = &g_SaveData.characters[i];
+        if (saved->character_id == character_id && saved->stats.max_hp > 0)
+        {
+            return saved;
+        }
+    }
+    return 0;
+}
+
+static void ApplyPostBattleRecovery(void)
+{
+    const int mode = s_options.second_wind ? 3 : s_options.post_battle_recovery;
+    unsigned i;
+    if (mode <= 0)
+    {
+        return;
+    }
+    for (i = 0; i < g_Battle.party_count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    {
+        Character* member = &g_Game.members[i].chr;
+        Character* saved = FindSavedCharacter(member->character_id);
+        if (member->stats.max_hp == 0)
+        {
+            continue;
+        }
+        if (mode == 3)
+        {
+            if (member->hp > 0)
+            {
+                member->hp = member->stats.max_hp;
+                member->ap = member->stats.max_ap;
+                if (saved != 0)
+                {
+                    saved->hp = saved->stats.max_hp;
+                    saved->ap = saved->stats.max_ap;
+                }
+            }
+        }
+        else if (mode == 2)
+        {
+            member->status &= (u16)(~kCleanseStatusMask);
+            if (member->hp == 0)
+            {
+                member->hp = 1;
+                member->status &= (u16)(~STATUS_KO);
+            }
+            if (saved != 0)
+            {
+                saved->status &= (u16)(~kCleanseStatusMask);
+                if (saved->hp == 0)
+                {
+                    saved->hp = 1;
+                    saved->status &= (u16)(~STATUS_KO);
+                }
+            }
+        }
+        else if (mode == 1)
+        {
+            if (member->hp > 0)
+            {
+                member->status &= (u16)(~kCleanseStatusMask);
+                if (saved != 0)
+                {
+                    saved->status &= (u16)(~kCleanseStatusMask);
+                }
+            }
+        }
+    }
+}
+
+static void ApplyBenchExpShare(void)
+{
+    int64_t gain;
+    unsigned i;
+    if (s_options.bench_exp_percent <= 0 || s_last_battle_exp <= 0)
+    {
+        return;
+    }
+    gain = (s_last_battle_exp * s_options.bench_exp_percent) / kPercent;
+    if (gain <= 0)
+    {
+        return;
+    }
+    for (i = 0; i < CHAR_INDEX_COUNT; ++i)
+    {
+        Character* saved = &g_SaveData.characters[i];
+        unsigned slot;
+        int in_battle = 0;
+        if (saved->level == 0 || saved->stats.max_hp == 0 || saved->name[0] == 0)
+        {
+            continue;
+        }
+        for (slot = 0; slot < g_Battle.party_count && slot < BATTLE_PARTY_CHARACTERS_COUNT; ++slot)
+        {
+            if (g_Game.members[slot].chr.character_id == saved->character_id)
+            {
+                in_battle = 1;
+                break;
+            }
+        }
+        if (in_battle)
+        {
+            continue;
+        }
+        if ((int64_t)saved->exp + gain >= kRewardCeiling)
+        {
+            saved->exp = (u32)kRewardCeiling;
+        }
+        else
+        {
+            saved->exp += (u32)gain;
+        }
+        if (s_level_up_fn != 0)
+        {
+            s_level_up_fn((int)i);
+        }
+    }
+}
+
+static void ApplyFieldStepRegen(void)
+{
+    unsigned interval = 0;
+    unsigned percent = 0;
+    unsigned i;
+    if (s_options.always_run)
+    {
+        g_SaveData.auto_run = 1;
+    }
+    switch (s_options.field_step_regen)
+    {
+    case 1:
+        interval = 10;
+        percent = 1;
+        break;
+    case 2:
+        interval = 8;
+        percent = 2;
+        break;
+    case 3:
+        interval = 5;
+        percent = 5;
+        break;
+    default:
+        return;
+    }
+    s_step_regen_counter++;
+    if (s_step_regen_counter < interval)
+    {
+        return;
+    }
+    s_step_regen_counter = 0;
+    for (i = 0; i < g_Game.party_size && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    {
+        Character* member = &g_Game.members[i].chr;
+        Character* saved = FindSavedCharacter(member->character_id);
+        if (member->hp > 0 && member->stats.max_hp > 0)
+        {
+            u32 hp_add = (member->stats.max_hp * percent) / kPercent;
+            u32 ap_add = (member->stats.max_ap * percent) / kPercent;
+            if (hp_add < 1)
+            {
+                hp_add = 1;
+            }
+            if (member->stats.max_ap > 0 && ap_add < 1)
+            {
+                ap_add = 1;
+            }
+            member->hp = (u16)((u32)member->hp + hp_add > member->stats.max_hp
+                                   ? member->stats.max_hp
+                                   : (u32)member->hp + hp_add);
+            member->ap = (u16)((u32)member->ap + ap_add > member->stats.max_ap
+                                   ? member->stats.max_ap
+                                   : (u32)member->ap + ap_add);
+            if (saved != 0)
+            {
+                saved->hp = member->hp;
+                saved->ap = member->ap;
+            }
+        }
+    }
+}
+
+int Rewards_OnEvent(int id, va_list context)
+{
+    switch (id)
+    {
+    case HOOK_BATTLE_START:
+    {
+        unsigned i;
+        for (i = 0; i < kStealEnemySlots; ++i)
+        {
+            s_steal_misses[i] = 0;
+        }
+        s_last_battle_exp = 0;
+        break;
+    }
+    case HOOK_FAIRY_TICK:
+    {
+        int tick;
+        for (tick = 1; tick < s_options.fairy_speed; ++tick)
+        {
+            func_801C2018();
+        }
+        break;
+    }
+    case HOOK_ENEMY_SPAWN:
+    {
+        const int slot = va_arg(context, int);
+        if (slot >= 0 && slot < kStealEnemySlots)
+        {
+            s_steal_misses[slot] = 0;
+        }
+        break;
+    }
+    case HOOK_BATTLE_END:
+    {
+        const int result = va_arg(context, int);
+        unsigned i;
+        for (i = 0; i < kStealEnemySlots; ++i)
+        {
+            s_steal_misses[i] = 0;
+        }
+        if (result == kBattleVictory)
+        {
+            ApplyBenchExpShare();
+            ApplyPostBattleRecovery();
+        }
+        s_last_battle_exp = 0;
+        break;
+    }
+    case HOOK_FIELD_STEP:
+        ApplyFieldStepRegen();
+        break;
+    default:
+        break;
+    }
+    return 0;
+}

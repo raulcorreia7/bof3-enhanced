@@ -135,8 +135,8 @@ void StSetStream(uint32_t mode, uint32_t start_frame, uint32_t end_frame, void (
                  void (*func2)(void));
 void StSetMask(uint32_t mask, uint32_t start, uint32_t end);
 void StCdInterrupt(void);
-int32_t StGetNext(uint32_t** addr, uint32_t** header);
-int32_t StGetNextS(uint32_t** addr, uint32_t** header);
+uint32_t StGetNext(uint32_t** addr, uint32_t** header);
+uint32_t StGetNextS(uint32_t** addr, uint32_t** header);
 
 PSYQ_EXTERN_C_END
 

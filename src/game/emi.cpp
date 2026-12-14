@@ -1,9 +1,9 @@
 #include "game/emi.h"
 
-#include "base/log.h"
 #include "console/bus/address_space.h"
 #include "console/cdrom/disc.h"
 
+#include "base/log.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 
@@ -14,13 +14,11 @@
 
 namespace
 {
-constexpr std::uint32_t kEmiSectorBytes = 0x800U;
+game::EmiLoader* s_active_loader = nullptr;
 
-bof3::EmiLoader* s_active_loader = nullptr;
-
-bof3::EmiLoader& DefaultLoader()
+game::EmiLoader& DefaultLoader()
 {
-    static bof3::EmiLoader s_default;
+    static game::EmiLoader s_default;
     return s_default;
 }
 
@@ -37,20 +35,7 @@ bool TransferCoversCode(const machine::ProgramImage& image, std::uint32_t destin
 
 }
 
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C" int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
-                                    std::uint32_t bytes_left)
-{
-    if (bof3::EmiLoader* loader = bof3::EmiLoader::Active())
-    {
-        return loader->OnLoadEntry(load_arg, first_word, bytes_left);
-    }
-    return 0;
-}
-
-// NOLINTEND(readability-identifier-naming)
-
-namespace bof3
+namespace game
 {
 
 EmiLoader* EmiLoader::Active() noexcept
@@ -90,6 +75,10 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
         m_entry_image = nullptr;
         m_registry->SetPendingTransferImage(std::nullopt);
         const std::size_t installed_before = m_registry->Installed().size();
+        if (m_bindings.on_transfer != nullptr)
+        {
+            m_bindings.on_transfer(load_arg, bytes_left);
+        }
         ForgetClamped(load_arg, bytes_left);
         evicted = m_registry->Installed().size() != installed_before;
         SelectEntryCandidate(load_arg, first_word, bytes_left);
@@ -104,7 +93,7 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
         return 0;
     }
 
-    if (bytes_left <= kEmiSectorBytes)
+    if (bytes_left <= psx::kSectorSize)
     {
         m_registry->Activate(*m_entry_image);
         m_entry_image = nullptr;
@@ -155,14 +144,32 @@ bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& di
     registry.SetPendingTransferImage(std::nullopt);
     SetActive(this);
     registry.Activate(*exe);
+    registry.SetAfterRestore(&ResetEmiPending);
     registry.NotifyChanged();
     return true;
+}
+
+void EmiLoader::ResetPending()
+{
+    m_entry_image = nullptr;
+    if (m_registry != nullptr)
+    {
+        m_registry->SetPendingTransferImage(std::nullopt);
+    }
 }
 
 bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings)
 {
     return DefaultLoader().Install(registry, disc, bindings);
+}
+
+void ResetEmiPending()
+{
+    if (EmiLoader* loader = EmiLoader::Active())
+    {
+        loader->ResetPending();
+    }
 }
 
 }

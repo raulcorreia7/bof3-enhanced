@@ -1,0 +1,15 @@
+id: game-symbols-owned-by-game
+language: cpp
+severity: error
+message: Declare and define Port_* hooks only under src/game/. Other layers expose plain functions the hook file calls.
+files:
+  - "src/**"
+ignores:
+  - "src/api/mod/**"
+  - "src/game/**"
+rule:
+  kind: function_declarator
+  has:
+    field: declarator
+    kind: identifier
+    regex: '^Port_[A-Z]'

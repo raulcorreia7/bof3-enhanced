@@ -1,0 +1,16 @@
+id: machine-namespace-matches-dir
+language: cpp
+severity: error
+message: Code in src/runtime/ must define symbols in namespace machine, not namespace engine.
+files:
+  - "src/api/runtime/**"
+  - "src/runtime/game_module_loader.cpp"
+  - "src/runtime/game_module_loader.h"
+  - "src/runtime/machine.cpp"
+  - "src/runtime/machine.h"
+  - "src/runtime/overlay_registry.cpp"
+rule:
+  kind: namespace_definition
+  has:
+    field: name
+    regex: '^engine(::|$)'

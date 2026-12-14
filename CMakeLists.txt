@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-classic VERSION 0.2.0 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.2.0 LANGUAGES C CXX ASM)
+
+set(BOF3_PACKAGE_VERSION "" CACHE STRING "Optional release version for binaries and package names, including prerelease suffixes")
+set(BOF3_DISPLAY_VERSION "${PROJECT_VERSION}")
+if(NOT BOF3_PACKAGE_VERSION STREQUAL "")
+    if(NOT BOF3_PACKAGE_VERSION MATCHES "^[0-9]+(\\.[0-9]+)+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$")
+        message(FATAL_ERROR "Invalid BOF3_PACKAGE_VERSION: ${BOF3_PACKAGE_VERSION}")
+    endif()
+    set(BOF3_DISPLAY_VERSION "${BOF3_PACKAGE_VERSION}")
+endif()
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,110 +19,406 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-include(cmake/Toolchain.cmake)
+option(BOF3_ANDROID_APP "Build shared libraries for the Android SDL activity" OFF)
+if(BOF3_ANDROID_APP AND NOT ANDROID)
+    message(FATAL_ERROR "BOF3_ANDROID_APP requires the Android NDK toolchain")
+endif()
+option(BOF3_SDL "Build SDL3 desktop providers and applications" ON)
+option(BOF3_ENHANCED "Build the Enhanced desktop application alongside Classic" ON)
+option(BOF3_RETROACHIEVEMENTS "Build the offline RetroAchievements probe" OFF)
+option(BOF3_SIM "Build optional simulation harness library (src/runtime)" ON)
+option(BOF3_PREFER_SYSTEM_LIBS "Prefer installed SDL3, toml++ and libzip for local builds" OFF)
+option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(Toolchain)
+include(Features)
+include(Decomp)
 include(CTest)
-find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter)
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -c "import yaml"
-    RESULT_VARIABLE _python_yaml_rc
-    OUTPUT_QUIET ERROR_QUIET
-)
-if(NOT _python_yaml_rc EQUAL 0)
-    foreach(_py_candidate IN ITEMS
-            "${CMAKE_CURRENT_SOURCE_DIR}/../decomp/.venv/bin/python"
-            "/usr/bin/python3"
-            "/usr/local/bin/python3")
-        if(EXISTS "${_py_candidate}")
-            execute_process(
-                COMMAND "${_py_candidate}" -c "import sys, yaml; assert sys.version_info >= (3, 12)"
-                RESULT_VARIABLE _cand_rc
-                OUTPUT_QUIET ERROR_QUIET
-            )
-            if(_cand_rc EQUAL 0)
-                set(Python3_EXECUTABLE "${_py_candidate}")
-                set(Python3_EXECUTABLE "${_py_candidate}" CACHE FILEPATH "Python 3.12+ with PyYAML" FORCE)
-                set(_python_yaml_rc 0)
-                break()
+
+set(_desktop_mods OFF)
+if(BOF3_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL AND BOF3_FEATURE_CHEATS
+   AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$")
+    set(_desktop_mods ON)
+endif()
+option(BOF3_PK4 "Enable read-only PK4 mounts in Enhanced" ${_desktop_mods})
+
+# Desktop engines always load the game layer as a separate shared library (no static fallback).
+# Android/iOS keep static linking because their app bundles package a single native library.
+set(BOF3_SHARED_GAME_MODULE OFF)
+if(BOF3_BUILD_GAME AND BOF3_SDL AND NOT BOF3_ANDROID_APP AND NOT IOS
+   AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$")
+    set(BOF3_SHARED_GAME_MODULE ON)
+endif()
+include(cmake/GameModule.cmake)
+
+# ==============================================================================
+# Third-Party Dependencies
+# ==============================================================================
+set(_bof3_saved_verify_headers "${CMAKE_VERIFY_INTERFACE_HEADER_SETS}")
+set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
+
+# libzip 1.12.1 (BSD-3-Clause) reads PK4 packs. third_party/vendor.toml records the vendored sources.
+if(BOF3_PK4 AND BOF3_ENHANCED)
+    if(BOF3_PREFER_SYSTEM_LIBS)
+        find_package(libzip 1.12.1 CONFIG QUIET)
+    endif()
+    if(NOT TARGET libzip::zip)
+        set(libzip_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libzip")
+        if(FETCHCONTENT_SOURCE_DIR_LIBZIP)
+            set(libzip_SOURCE_DIR "${FETCHCONTENT_SOURCE_DIR_LIBZIP}")
+        endif()
+        block()
+            # Store and Deflate only: no encryption backends or extra codecs, tools, tests or install.
+            foreach(feature COMMONCRYPTO GNUTLS MBEDTLS OPENSSL WINDOWS_CRYPTO BZIP2 LZMA ZSTD)
+                set(ENABLE_${feature} OFF)
+            endforeach()
+            foreach(part TOOLS REGRESS OSSFUZZ EXAMPLES DOC)
+                set(BUILD_${part} OFF)
+            endforeach()
+            set(BUILD_SHARED_LIBS OFF)
+            set(LIBZIP_DO_INSTALL OFF)
+            set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+            if(WIN32)
+                set(ZLIB_USE_STATIC_LIBS ON)
+            endif()
+            add_subdirectory("${libzip_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/libzip" SYSTEM EXCLUDE_FROM_ALL)
+        endblock()
+        if(MINGW)
+            # Older MinGW headers only provide MAXDWORD.
+            include(CheckCXXSymbolExists)
+            check_cxx_symbol_exists(DWORD_MAX "windows.h" BOF3_HAVE_DWORD_MAX)
+            if(NOT BOF3_HAVE_DWORD_MAX)
+                target_compile_definitions(zip PRIVATE DWORD_MAX=MAXDWORD)
             endif()
         endif()
-    endforeach()
-endif()
-if(NOT _python_yaml_rc EQUAL 0)
-    message(FATAL_ERROR "Python 3.12+ with PyYAML is required (${Python3_EXECUTABLE} lacks 'yaml').")
-endif()
-
-# Sources are pinned submodules in third_party (minicoro is vendored); configuring downloads nothing.
-# FETCHCONTENT_SOURCE_DIR_<NAME> points at another source tree.
-function(classic_source name dir marker)
-    string(TOUPPER "${name}" upper)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/third_party/${dir}")
-    if(FETCHCONTENT_SOURCE_DIR_${upper})
-        set(source "${FETCHCONTENT_SOURCE_DIR_${upper}}")
     endif()
-    if(NOT EXISTS "${source}/${marker}")
-        message(FATAL_ERROR "${source}/${marker} is missing. Run 'git submodule update --init' "
-            "or set FETCHCONTENT_SOURCE_DIR_${upper}.")
-    endif()
-    set(${name}_SOURCE_DIR "${source}" PARENT_SCOPE)
-endfunction()
-
-if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_DECOMP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../decomp/cmake/native.cmake")
-    get_filename_component(_classic_local_decomp "${CMAKE_CURRENT_SOURCE_DIR}/../decomp" ABSOLUTE)
-    set(FETCHCONTENT_SOURCE_DIR_DECOMP "${_classic_local_decomp}" CACHE PATH "Local sibling bof3-decomp checkout")
 endif()
-classic_source(psyz psyz psyz/src/platform/psyz.c)
-classic_source(minicoro minicoro minicoro.h)
-classic_source(decomp bof3-decomp cmake/native.cmake)
-classic_source(sdl SDL CMakeLists.txt)
 
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
-foreach(
-    _sdl_off
-    IN
-    ITEMS
-        SDL_SHARED
-        SDL_TEST_LIBRARY
-        SDL_TESTS
-        SDL_EXAMPLES
-        SDL_INSTALL
-        SDL_CAMERA
-        SDL_SENSOR
-        SDL_TRAY
-        SDL_POWER
-        SDL_LOCALE
-        SDL_HAPTIC
-        SDL_OPENGL
-        SDL_OPENGLES
-        SDL_KMSDRM
-        SDL_RENDER_GPU
-        SDL_RENDER_VULKAN
-        SDL_DISKAUDIO
-        SDL_FRIBIDI
-        SDL_LIBTHAI
-)
-    set(${_sdl_off} OFF CACHE BOOL "" FORCE)
-endforeach()
-add_subdirectory("${sdl_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/sdl" SYSTEM EXCLUDE_FROM_ALL)
+if(BOF3_PREFER_SYSTEM_LIBS)
+    find_package(tomlplusplus 3.4 CONFIG QUIET)
+    if(BOF3_SDL)
+        find_package(SDL3 3.4.20 CONFIG QUIET)
+    endif()
+endif()
+
+add_library(bof3_toml INTERFACE)
+if(BOF3_PREFER_SYSTEM_LIBS AND TARGET tomlplusplus::tomlplusplus)
+    target_link_libraries(bof3_toml INTERFACE tomlplusplus::tomlplusplus)
+else()
+    target_include_directories(
+        bof3_toml
+        SYSTEM
+        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
+    )
+endif()
 
 add_library(bof3_minicoro INTERFACE)
 target_include_directories(
     bof3_minicoro
     SYSTEM
-    INTERFACE "${minicoro_SOURCE_DIR}"
+    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
 
+set(BOF3_HAS_SDL FALSE)
+if(BOF3_SDL AND BOF3_PREFER_SYSTEM_LIBS AND TARGET SDL3::SDL3)
+    set(BOF3_HAS_SDL TRUE)
+elseif(BOF3_SDL AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.txt")
+    set(BOF3_HAS_SDL TRUE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    foreach(
+        _sdl_off
+        IN
+        ITEMS
+            SDL_SHARED
+            SDL_TEST_LIBRARY
+            SDL_TESTS
+            SDL_EXAMPLES
+            SDL_INSTALL
+            SDL_CAMERA
+            SDL_SENSOR
+            SDL_TRAY
+            SDL_POWER
+            SDL_LOCALE
+            SDL_HAPTIC
+            SDL_OPENGL
+            SDL_OPENGLES
+            SDL_KMSDRM
+            SDL_RENDER_GPU
+            SDL_RENDER_VULKAN
+            SDL_DISKAUDIO
+            SDL_FRIBIDI
+            SDL_LIBTHAI
+    )
+        set(${_sdl_off} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    if(BOF3_ANDROID_APP)
+        set(SDL_SHARED ON CACHE BOOL "" FORCE)
+        set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    endif()
+    add_subdirectory(third_party/psyz/external/SDL SYSTEM EXCLUDE_FROM_ALL)
+endif()
 add_subdirectory(third_party)
 
-add_subdirectory(src/base)
-add_subdirectory(src/console)
-add_subdirectory(src/runtime)
-add_subdirectory(src/platform)
-add_subdirectory(src/app/classic)
-add_subdirectory(src/game)
+set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_bof3_saved_verify_headers}")
 
-foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_host psyz)
+if(BOF3_BUILD_GAME AND NOT TARGET bof3_psx_backend)
+    message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run tools/bootstrap.sh")
+endif()
+if(BOF3_BUILD_GAME AND BOF3_SDL AND NOT BOF3_HAS_SDL)
+    message(FATAL_ERROR "Desktop game build requires third_party/psyz/external/SDL; run tools/bootstrap.sh or use BOF3_SDL=OFF")
+endif()
+
+# ==============================================================================
+# Targets (platform -> core -> psx -> machine -> [frontend] -> engine -> [sim] -> game -> bof3)
+# ==============================================================================
+add_subdirectory(src/base)
+if(BOF3_TRACY)
+    find_package(Tracy REQUIRED)
+    target_compile_definitions(bof3_core PUBLIC BOF3_ENABLE_TRACY=1)
+    target_link_libraries(bof3_core PUBLIC Tracy::TracyClient)
+endif()
+add_subdirectory(src/console)
+add_subdirectory(src/platform)
+if(BOF3_FEATURE_REWIND)
+    add_subdirectory(src/features/rewind)
+endif()
+add_subdirectory(src/runtime)
+if(BOF3_RETROACHIEVEMENTS)
+    add_subdirectory(src/features/achievements)
+    target_sources(bof3_achievements PRIVATE src/features/achievements/probe.cpp)
+    target_link_libraries(bof3_achievements PRIVATE bof3_psx bof3_core)
+    target_compile_definitions(bof3_achievements PUBLIC BOF3_RETROACHIEVEMENTS=1)
+endif()
+if(BOF3_PK4 AND BOF3_ENHANCED)
+    add_subdirectory(src/features/mods)
+endif()
+add_subdirectory(src/game)
+add_subdirectory(src/app/enhanced)
+add_subdirectory(src/app/classic)
+if(BOF3_RETROACHIEVEMENTS)
+    if(TARGET bof3_engine)
+        target_link_libraries(bof3_engine PUBLIC bof3_achievements)
+    endif()
+    if(TARGET bof3-classic)
+        target_link_libraries(bof3-classic PRIVATE bof3_achievements)
+    endif()
+    if(TARGET bof3_native_bindings)
+        target_compile_definitions(bof3_native_bindings PRIVATE BOF3_RETROACHIEVEMENTS=1)
+        target_compile_definitions(bof3_game PRIVATE BOF3_RETROACHIEVEMENTS=1)
+    endif()
+endif()
+
+if(EXISTS "${_bof3_decomp_resolved}/Makefile")
+    find_program(_bof3_make_exe make)
+    if(_bof3_make_exe)
+        add_custom_target(
+            bof3-classic-psx
+            COMMAND "${_bof3_make_exe}" -C "${_bof3_decomp_resolved}" check
+            COMMENT "Build byte-matching PS1 binary and verify 428-image match in third_party/bof3-decomp"
+        )
+    endif()
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(TARGET bof3-classic)
+        set(_classic_engine_map "$<TARGET_FILE:bof3-classic>.map")
+        target_link_options(bof3-classic PRIVATE "LINKER:-Map,${_classic_engine_map}")
+    endif()
+    if(TARGET bof3_classic_game_module)
+        set(_classic_map "$<TARGET_FILE:bof3_classic_game_module>.map")
+        target_link_options(bof3_classic_game_module PRIVATE "LINKER:-Map,${_classic_map}")
+    elseif(TARGET bof3-classic)
+        set(_classic_map "${_classic_engine_map}")
+    endif()
+    if(TARGET bof3-enhanced)
+        set(_enhanced_engine_map "$<TARGET_FILE:bof3-enhanced>.map")
+        target_link_options(bof3-enhanced PRIVATE "LINKER:-Map,${_enhanced_engine_map}")
+    endif()
+    if(TARGET bof3_game_module)
+        set(_enhanced_game_map "$<TARGET_FILE:bof3_game_module>.map")
+        target_link_options(bof3_game_module PRIVATE "LINKER:-Map,${_enhanced_game_map}")
+    endif()
+endif()
+
+foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)
     bof3_enable_hot_opt(${_hot_target})
 endforeach()
 
-install(TARGETS bof3-classic bof3_game_module RUNTIME DESTINATION . LIBRARY DESTINATION .)
-install(FILES README.md CHANGELOG.md LICENSE NOTICE NOTICE-game DESTINATION .)
+if(BOF3_SHARED_GAME_MODULE AND NOT MSVC)
+    foreach(_runtime_export_target IN ITEMS bof3_platform bof3_core bof3_psx psyz bof3_machine bof3_sim)
+        if(TARGET ${_runtime_export_target})
+            target_compile_options(
+                ${_runtime_export_target}
+                PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-fvisibility=default>
+            )
+        endif()
+    endforeach()
+endif()
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
+
+if(NOT BOF3_BUILD_GAME AND NOT _bof3_game_mode STREQUAL "OFF")
+    message(
+        STATUS
+        "No decomp at ${_bof3_decomp_resolved} (or 64-bit target): building port layers and tests only"
+    )
+endif()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# Strict Classic verification uses a separate matching checkout and never builds the native game.
+set(BOF3_SPEEDRUN_DECOMP_DIR "" CACHE PATH "Clean Decomp checkout for Classic media verification")
+add_custom_target(
+    bof3-classic-verify
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/speedrun.py" --decomp "${BOF3_SPEEDRUN_DECOMP_DIR}"
+    VERBATIM
+)
+add_custom_target(bof3-classic-speedrun)
+add_dependencies(bof3-classic-speedrun bof3-classic-verify)
+
+# ==============================================================================
+# Packaging (CPack)
+# ==============================================================================
+set(_generated_notice "${CMAKE_CURRENT_BINARY_DIR}/NOTICE")
+set(_generated_game_notice "${CMAKE_CURRENT_BINARY_DIR}/NOTICE-game")
+set(_notice_args "")
+if(NOT BOF3_HAS_SDL)
+    list(APPEND _notice_args --no-sdl)
+endif()
+# Separate engine and game-module notices so each binary's third-party terms stay clear.
+add_custom_target(
+    bof3_notice ALL
+    BYPRODUCTS "${_generated_notice}" "${_generated_game_notice}"
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
+        --repo "${CMAKE_CURRENT_SOURCE_DIR}"
+        --decomp "${_bof3_decomp_resolved}"
+        --scope engine
+        ${_notice_args}
+        --output "${_generated_notice}"
+    COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
+        --repo "${CMAKE_CURRENT_SOURCE_DIR}"
+        --decomp "${_bof3_decomp_resolved}"
+        --scope game
+        --output "${_generated_game_notice}"
+    COMMENT "Generating separate engine NOTICE and game-module NOTICE-game"
+    VERBATIM
+)
+
+if(TARGET bof3-enhanced)
+    add_dependencies(bof3-enhanced bof3_notice)
+    install(TARGETS bof3-enhanced RUNTIME DESTINATION . COMPONENT enhanced)
+    if(TARGET bof3_game_module)
+        install(
+            TARGETS bof3_game_module
+            RUNTIME DESTINATION . COMPONENT enhanced
+            LIBRARY DESTINATION . COMPONENT enhanced
+        )
+    endif()
+    install(FILES docs/play.md DESTINATION . RENAME README.md COMPONENT enhanced)
+    install(FILES "${_generated_notice}" "${_generated_game_notice}" DESTINATION . COMPONENT enhanced)
+    install(FILES docs/settings.md DESTINATION docs COMPONENT enhanced)
+    set(BOF3_LOCALES_DIR "" CACHE PATH "Optional release directory of language PK4s")
+    if(BOF3_LOCALES_DIR)
+        if(EXISTS "${BOF3_LOCALES_DIR}/languages.pk4")
+            set(_language_packs "${BOF3_LOCALES_DIR}/languages.pk4")
+        else()
+            file(GLOB _language_packs CONFIGURE_DEPENDS LIST_DIRECTORIES false
+                "${BOF3_LOCALES_DIR}/bof3-locale-*.pk4")
+        endif()
+        if(NOT _language_packs OR NOT BOF3_PK4)
+            message(FATAL_ERROR "Bundled languages require language PK4s and the Enhanced pack reader")
+        endif()
+        install(FILES ${_language_packs} DESTINATION languages COMPONENT enhanced)
+    endif()
+    set(BOF3_MODS_DIR "" CACHE PATH "Optional desktop release directory of selectable mod PK4s")
+    if(BOF3_MODS_DIR AND NOT ANDROID)
+        file(GLOB _mod_packs CONFIGURE_DEPENDS LIST_DIRECTORIES false
+            "${BOF3_MODS_DIR}/bof3-*.pk4")
+        list(FILTER _mod_packs EXCLUDE REGEX "/bof3-locale-")
+        if(EXISTS "${BOF3_MODS_DIR}/themes.pk4")
+            list(APPEND _mod_packs "${BOF3_MODS_DIR}/themes.pk4")
+        endif()
+        if(NOT _mod_packs OR NOT BOF3_PK4)
+            message(FATAL_ERROR "Bundled mods require mod PK4s and the Enhanced pack reader")
+        endif()
+        set(_validate_mod_bundle "${CMAKE_CURRENT_SOURCE_DIR}/tools/mods/validate_bundle.py")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${_validate_mod_bundle}" ${_mod_packs})
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" "${_validate_mod_bundle}" ${_mod_packs}
+            COMMAND_ERROR_IS_FATAL ANY
+        )
+        install(FILES ${_mod_packs} DESTINATION mods COMPONENT enhanced)
+    endif()
+    install(FILES LICENSE DESTINATION . OPTIONAL COMPONENT enhanced)
+endif()
+if(TARGET bof3-classic)
+    add_dependencies(bof3-classic bof3_notice)
+    set(_classic_install COMPONENT classic)
+    if(TARGET bof3-enhanced)
+        list(APPEND _classic_install EXCLUDE_FROM_ALL)
+    endif()
+    install(TARGETS bof3-classic RUNTIME DESTINATION . ${_classic_install})
+    if(TARGET bof3_classic_game_module)
+        install(
+            TARGETS bof3_classic_game_module
+            RUNTIME DESTINATION . ${_classic_install}
+            LIBRARY DESTINATION . ${_classic_install}
+        )
+    endif()
+    install(
+        FILES docs/classic.md "${_generated_notice}" "${_generated_game_notice}"
+        DESTINATION .
+        ${_classic_install}
+    )
+    install(FILES LICENSE DESTINATION . OPTIONAL ${_classic_install})
+endif()
+
+if(WIN32)
+    set(_cpack_os "windows")
+elseif(APPLE)
+    set(_cpack_os "macos")
+else()
+    set(_cpack_os "linux")
+endif()
+set(_target_arch "${CMAKE_SYSTEM_PROCESSOR}")
+if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+    set(_target_arch "${CMAKE_OSX_ARCHITECTURES}")
+endif()
+if(APPLE AND _target_arch MATCHES ";")
+    set(_cpack_arch "universal")
+elseif(_target_arch MATCHES "^(AMD64|x86_64|X64)$")
+    set(_cpack_arch "x64")
+elseif(_target_arch MATCHES "^(ARM64|aarch64|arm64)$")
+    set(_cpack_arch "arm64")
+else()
+    string(TOLOWER "${_target_arch}" _cpack_arch)
+endif()
+
+set(CPACK_PACKAGE_VERSION "${BOF3_DISPLAY_VERSION}")
+set(_cpack_suffix "${CPACK_PACKAGE_VERSION}-${_cpack_os}-${_cpack_arch}")
+if(TARGET bof3-classic AND NOT TARGET bof3-enhanced)
+    set(_cpack_edition classic)
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Breath of Fire III Classic")
+else()
+    set(_cpack_edition enhanced)
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Breath of Fire III Enhanced")
+endif()
+set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};${PROJECT_NAME};${_cpack_edition};/")
+set(CPACK_PACKAGE_NAME "bof3-${_cpack_edition}")
+set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${_cpack_suffix}")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+if(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+else()
+    set(CPACK_GENERATOR "TGZ")
+endif()
+include(CPack)
+configure_file(cmake/CPackClassicConfig.cmake.in CPackClassicConfig.cmake @ONLY)

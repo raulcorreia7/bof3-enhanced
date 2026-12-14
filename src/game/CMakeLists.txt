@@ -1,5 +1,95 @@
-add_library(bof3_game STATIC game.cpp emi.cpp)
-target_link_libraries(bof3_game PUBLIC bof3_machine PRIVATE bof3_warnings)
+# Breath of Fire III game layer: game descriptor, EMI loader, and decomp native target integration.
+if(BOF3_SHARED_GAME_MODULE)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
+add_library(
+    bof3_game_save
+    STATIC
+    save_codec.cpp
+)
+target_sources(
+    bof3_game_save
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            save_codec.h
+)
+target_link_libraries(
+    bof3_game_save
+    PUBLIC bof3_machine
+    PRIVATE bof3_toml bof3_warnings
+)
+
+if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+    add_library(
+        bof3_game
+        STATIC
+        emi.cpp
+        emi_archive.cpp
+        text/text_codec.cpp
+        text/text_export.cpp
+        text/text_inventory.cpp
+        text/text_provider.cpp
+        text/text_table.cpp
+    )
+    target_sources(
+        bof3_game
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES
+                descriptor.h
+                emi.h
+                text/text_codec.h
+                text/text_export.h
+                text/text_inventory.h
+                text/text_provider.h
+                text/text_table.h
+                native_runtime.h
+    )
+    target_link_libraries(
+        bof3_game
+        PUBLIC bof3_machine
+        PRIVATE bof3_warnings
+    )
+
+    # Direct CD builds remain standalone. A content checkout enables validated EMI views.
+    set(BOF3_CONTENT_DIR "" CACHE PATH "Path to a bof3-content checkout")
+    if(BOF3_CONTENT_DIR)
+        block()
+            set(BUILD_TESTING OFF)
+            set(BOF3_CONTENT_DATA OFF)
+            add_subdirectory("${BOF3_CONTENT_DIR}" content SYSTEM EXCLUDE_FROM_ALL)
+        endblock()
+        target_link_libraries(bof3_game PRIVATE content::retail)
+        target_compile_definitions(bof3_game PRIVATE PORT_HAS_EMI_CODEC=1)
+        # Catch the codec's parse exceptions inside the adapter only.
+        if(MSVC)
+            set_source_files_properties(emi_archive.cpp PROPERTIES COMPILE_OPTIONS "/EHsc;/U_HAS_EXCEPTIONS")
+        else()
+            set_source_files_properties(emi_archive.cpp PROPERTIES COMPILE_OPTIONS -fexceptions)
+        endif()
+    endif()
+endif()
+
+if(BOF3_HAS_SDL)
+    add_library(bof3_game_ui_skin STATIC ui_skin.cpp)
+    target_sources(
+        bof3_game_ui_skin
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES
+                ui_skin.h
+    )
+    target_link_libraries(bof3_game_ui_skin PUBLIC bof3_machine PRIVATE bof3_game bof3_warnings)
+endif()
+
+if(NOT BOF3_BUILD_GAME)
+    return()
+endif()
 
 set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
 
@@ -15,16 +105,150 @@ set(BOF3_DECOMP_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
-set(BOF3_DECOMP_NATIVE_WIDESCREEN OFF CACHE BOOL "" FORCE)
-set(BOF3_DECOMP_GENERATOR_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH "" FORCE)
-add_subdirectory("${decomp_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
+set(BOF3_DECOMP_NATIVE_WIDESCREEN "${BOF3_FEATURE_WIDESCREEN}" CACHE BOOL "" FORCE)
 
-# Keep the original interpreter behind the contiguous stream adapter.
+set(BOF3_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
+if(NOT BOF3_DECOMP_PYTHON)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    set(_bof3_py_candidates "")
+    if(Python3_EXECUTABLE)
+        list(APPEND _bof3_py_candidates "${Python3_EXECUTABLE}")
+    endif()
+    find_program(_bof3_sys_python3 NAMES python3 PATHS /usr/bin /usr/local/bin NO_DEFAULT_PATH)
+    if(_bof3_sys_python3)
+        list(APPEND _bof3_py_candidates "${_bof3_sys_python3}")
+    endif()
+    foreach(_py IN LISTS _bof3_py_candidates)
+        execute_process(
+            COMMAND "${_py}" -c "import yaml"
+            RESULT_VARIABLE _yaml_rc
+            OUTPUT_QUIET
+            ERROR_QUIET
+        )
+        if(_yaml_rc EQUAL 0)
+            set(BOF3_DECOMP_PYTHON "${_py}" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp" FORCE)
+            break()
+        endif()
+    endforeach()
+endif()
+
+target_sources(bof3_game PRIVATE game.cpp hooks.cpp)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_mod_hook_table "${_bof3_decomp_resolved}/config/hooks.toml")
+set(_mod_hook_header "${CMAKE_CURRENT_BINARY_DIR}/generated/game/mod_hook_table.h")
+if(EXISTS "${_mod_hook_table}")
+    add_custom_command(
+        OUTPUT "${_mod_hook_header}"
+        COMMAND
+            "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/gen_hook_table.py" "${_mod_hook_table}"
+            "${_mod_hook_header}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_hook_table.py" "${_mod_hook_table}"
+        COMMENT "Generating the mod hook descriptor table"
+        VERBATIM
+    )
+elseif(BOF3_ENHANCED)
+    message(
+        FATAL_ERROR
+            "Enhanced build requires ${_mod_hook_table} (point BOF3_DECOMP_DIR at decomp enhanced)"
+    )
+else()
+    add_custom_command(
+        OUTPUT "${_mod_hook_header}"
+        COMMAND
+            "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/gen_hook_table.py" --empty
+            "${_mod_hook_header}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_hook_table.py"
+        COMMENT "Generating empty mod hook descriptor table for Decomp main"
+        VERBATIM
+    )
+endif()
+target_sources(bof3_game PRIVATE mod_dispatch.cpp "${_mod_hook_header}")
+target_include_directories(bof3_game PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+if(TARGET modding)
+    target_sources(bof3_game PRIVATE mod_host_adapter.cpp)
+    target_link_libraries(bof3_game PRIVATE modding)
+endif()
+if(EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
+    target_sources(bof3_game PRIVATE text/text_runtime.cpp text/text_service.cpp)
+    target_compile_definitions(bof3_game PUBLIC PORT_TEXT_HOOKS)
+    set_source_files_properties(
+        hooks.cpp text/text_runtime.cpp text/text_service.cpp
+        PROPERTIES
+            INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/src;${_bof3_decomp_resolved}/include"
+    )
+endif()
+set(_catalog_python "${BOF3_DECOMP_PYTHON}")
+if(NOT _catalog_python)
+    set(_catalog_python "${Python3_EXECUTABLE}")
+endif()
+set(_disc_manifest "${_bof3_decomp_resolved}/config/disc.toml")
+set(_catalog_generator "${PROJECT_SOURCE_DIR}/tools/disc_catalog.py")
+set(_disc_catalog "${CMAKE_CURRENT_BINARY_DIR}/generated/game/disc_catalog.h")
+add_custom_command(
+    OUTPUT "${_disc_catalog}"
+    COMMAND
+        "${_catalog_python}" "${_catalog_generator}"
+        --manifest "${_disc_manifest}" --output "${_disc_catalog}"
+    DEPENDS "${_catalog_generator}" "${_disc_manifest}"
+    COMMENT "Generating NTSC-U disc catalog"
+    VERBATIM
+)
+target_sources(
+    bof3_game
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        FILES "${_disc_catalog}"
+)
+
+set(BOF3_NATIVE_EMIT_CACHE
+    "${PROJECT_SOURCE_DIR}/build/.cache/native-emit"
+    CACHE PATH
+    "Folder that keeps native.py emit output by input key; empty runs it on every configure"
+)
+if(BOF3_DECOMP_PYTHON AND BOF3_NATIVE_EMIT_CACHE)
+    set(_bof3_launcher_args
+        "\"${BOF3_DECOMP_PYTHON}\" \"${PROJECT_SOURCE_DIR}/tools/decomp_python.py\" --cache \"${BOF3_NATIVE_EMIT_CACHE}\""
+    )
+    if(CMAKE_HOST_WIN32)
+        set(_bof3_launcher "${CMAKE_CURRENT_BINARY_DIR}/decomp-python.cmd")
+        file(CONFIGURE OUTPUT "${_bof3_launcher}" CONTENT "@${_bof3_launcher_args} %*\r\n" @ONLY)
+    else()
+        set(_bof3_launcher "${CMAKE_CURRENT_BINARY_DIR}/decomp-python")
+        file(CONFIGURE OUTPUT "${_bof3_launcher}" CONTENT "#!/bin/sh\nexec ${_bof3_launcher_args} \"$@\"\n" @ONLY)
+        file(CHMOD "${_bof3_launcher}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    endif()
+    set(BOF3_DECOMP_GENERATOR_PYTHON "${_bof3_launcher}" CACHE FILEPATH "" FORCE)
+else()
+    set(BOF3_DECOMP_GENERATOR_PYTHON "${BOF3_DECOMP_PYTHON}" CACHE FILEPATH "" FORCE)
+endif()
+
+add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
+
+# Keep the original interpreter behind the port's contiguous stream adapter.
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_setup_script.c"
     TARGET_DIRECTORY native_game
     APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=Bof3RunContiguousSetup
 )
+
+# Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
+set_property(
+    SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"
+    TARGET_DIRECTORY native_game
+    APPEND PROPERTY COMPILE_DEFINITIONS
+        Area_RunWalk=Bof3RetailAreaRunWalk
+        Area_SetWalkVelocity=Bof3RetailAreaSetWalkVelocity
+)
+
+# Older checkouts silently select the standalone SDK when they ignore the port's settings.
+get_target_property(_native_links native_game LINK_LIBRARIES)
+if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)
+    message(FATAL_ERROR
+        "Decomp at ${_bof3_decomp_resolved} did not select ${BOF3_DECOMP_NATIVE_PSYQ_TARGET}. "
+        "Run 'git submodule update --init third_party/bof3-decomp' or update BOF3_DECOMP_DIR."
+    )
+endif()
 
 # Decomp units have cross-TU prototype mismatches (e.g. Actor_RequestRoute) that GCC LTO flags.
 set_target_properties(
@@ -36,6 +260,16 @@ set_target_properties(
         UNITY_BUILD OFF
 )
 
+if(BOF3_FEATURE_WIDESCREEN)
+    set_target_properties(
+        native_game_widescreen
+        PROPERTIES
+            INTERPROCEDURAL_OPTIMIZATION OFF
+            INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+            UNITY_BUILD OFF
+    )
+endif()
+
 if(MSVC)
     set(_port_game_c_args
         /J
@@ -43,8 +277,8 @@ if(MSVC)
         -DTARGET_PSX=0
         -DBOF3_PORT=1
         "/FI${_prelude}"
-        "-I${decomp_SOURCE_DIR}/src"
-        "-I${decomp_SOURCE_DIR}/include"
+        "-I${_bof3_decomp_resolved}/src"
+        "-I${_bof3_decomp_resolved}/include"
     )
 else()
     set(_port_game_c_args
@@ -53,8 +287,121 @@ else()
         -DTARGET_PSX=0
         -DBOF3_PORT=1
         "SHELL:-include \"${_prelude}\""
-        "-I${decomp_SOURCE_DIR}/src"
-        "-I${decomp_SOURCE_DIR}/include"
+        "-I${_bof3_decomp_resolved}/src"
+        "-I${_bof3_decomp_resolved}/include"
+    )
+endif()
+
+add_library(bof3_data_tables OBJECT data_tables.c)
+set_target_properties(bof3_data_tables PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+target_include_directories(bof3_data_tables PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
+target_link_libraries(bof3_data_tables PRIVATE bof3_psyq_compat)
+target_compile_options(bof3_data_tables PRIVATE ${_port_game_c_args})
+
+if(BOF3_HAS_SDL AND BOF3_ENHANCED)
+    add_library(bof3_title_menu OBJECT title/title_menu.c)
+    set_target_properties(bof3_title_menu PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_link_libraries(bof3_title_menu PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_title_menu PRIVATE ${_port_game_c_args})
+endif()
+
+if(BOF3_ENHANCED)
+    set(_symbol_db_generator "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py")
+    set(_symbol_db_table "${CMAKE_CURRENT_BINARY_DIR}/generated/game/symbol_db_table.c")
+    file(
+        GLOB_RECURSE _symbol_db_inputs
+        CONFIGURE_DEPENDS
+        "${_bof3_decomp_resolved}/config/symbols/*.toml"
+        "${_bof3_decomp_resolved}/include/*.h"
+        "${_bof3_decomp_resolved}/src/*.c"
+    )
+    add_custom_command(
+        OUTPUT "${_symbol_db_table}"
+        COMMAND "${_catalog_python}" "${_symbol_db_generator}" --decomp "${_bof3_decomp_resolved}" --output "${_symbol_db_table}"
+        DEPENDS "${_symbol_db_generator}" "${_bof3_decomp_resolved}/tools/harness/cparse.py" ${_symbol_db_inputs}
+        COMMENT "Generating the raw symbol and type registry"
+        VERBATIM
+    )
+    add_library(bof3_symbol_db_table OBJECT "${_symbol_db_table}")
+    set_target_properties(bof3_symbol_db_table PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_compile_options(bof3_symbol_db_table PRIVATE ${_port_game_c_args} "-I${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(bof3_symbol_db_table PRIVATE bof3_psyq_compat)
+    add_library(bof3_symbol_db STATIC symbol_db.cpp $<TARGET_OBJECTS:bof3_symbol_db_table>)
+    target_sources(
+        bof3_symbol_db
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES symbol_db.h
+    )
+    target_link_libraries(bof3_symbol_db PRIVATE bof3_warnings)
+endif()
+
+add_library(bof3_game_cheats OBJECT EXCLUDE_FROM_ALL cheats/cheats.c cheats/rewards.c)
+set_target_properties(
+    bof3_game_cheats
+    PROPERTIES
+        C_STANDARD 17
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+        UNITY_BUILD OFF
+)
+target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
+target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
+target_compile_definitions(bof3_game_cheats PRIVATE BOF3_HAS_OVERLAYS=1)
+
+add_library(bof3_party_editor OBJECT party_editor.c)
+set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
+target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
+
+if(BOF3_HAS_SDL AND (BOF3_FEATURE_CHEATS OR BOF3_FEATURE_FAST_STORY))
+    add_library(bof3_gameplay STATIC cheats/gameplay.cpp)
+    add_library(bof3_qol_hud OBJECT qol_hud.c)
+    set_target_properties(bof3_qol_hud PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_link_libraries(bof3_qol_hud PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_qol_hud PRIVATE ${_port_game_c_args})
+    target_link_libraries(bof3_gameplay PRIVATE bof3_qol_hud)
+    if(BOF3_FEATURE_CHEATS)
+        add_library(bof3_auto_battle OBJECT qol/auto_battle.c)
+        set_target_properties(bof3_auto_battle PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+        target_link_libraries(bof3_auto_battle PRIVATE bof3_psyq_compat)
+        target_compile_options(bof3_auto_battle PRIVATE ${_port_game_c_args})
+        target_link_libraries(bof3_gameplay PRIVATE bof3_auto_battle)
+        target_link_libraries(bof3_gameplay PRIVATE bof3_party_editor)
+    endif()
+    target_link_libraries(
+        bof3_gameplay
+        PUBLIC bof3_machine
+        PRIVATE bof3_game_cheats bof3_feature_flags bof3_warnings
+    )
+endif()
+
+if(BOF3_SIM)
+    add_library(bof3_sim_glue OBJECT sim_save.c)
+    set_target_properties(
+        bof3_sim_glue
+        PROPERTIES
+            C_STANDARD 17
+            C_STANDARD_REQUIRED ON
+            C_EXTENSIONS OFF
+            UNITY_BUILD OFF
+    )
+    target_link_libraries(bof3_sim_glue PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_sim_glue PRIVATE ${_port_game_c_args})
+
+    add_library(bof3_game_sim STATIC sim_setup.cpp)
+    target_sources(
+        bof3_game_sim
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES sim_setup.h
+    )
+    target_link_libraries(
+        bof3_game_sim
+        PUBLIC bof3_machine
+        PRIVATE bof3_sim bof3_warnings
     )
 endif()
 
@@ -85,67 +432,23 @@ target_sources(
     INTERFACE
         $<TARGET_OBJECTS:bof3_native_bindings>
         $<TARGET_OBJECTS:bof3_native_runtime>
+        $<TARGET_OBJECTS:bof3_data_tables>
         $<TARGET_OBJECTS:native_game>
         $<TARGET_OBJECTS:native_slots>
 )
 
-set_target_properties(
-    bof3_game
-    bof3_native_bindings
-    bof3_native_runtime
-    native_game
-    native_slots
-    PROPERTIES POSITION_INDEPENDENT_CODE ON
-)
-
-add_library(bof3_game_module SHARED module_entry.cpp)
-set_target_properties(
-    bof3_game_module
-    PROPERTIES
-        OUTPUT_NAME "game"
-        PREFIX ""
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
-)
-target_compile_definitions(bof3_game_module PRIVATE BOF3_VERSION="${PROJECT_VERSION}")
-target_link_libraries(
-    bof3_game_module
-    PRIVATE
-        $<COMPILE_ONLY:bof3_game>
-        $<TARGET_FILE:bof3_game>
-        bof3_code
-        bof3_warnings
-)
-add_dependencies(bof3_game_module bof3_game)
-
-if(APPLE)
-    target_link_options(bof3_game_module PRIVATE -Wl,-undefined,dynamic_lookup)
-    add_dependencies(bof3-classic bof3_game_module)
-elseif(WIN32)
-    target_link_libraries(bof3_game_module PRIVATE bof3-classic)
+# Enhanced alone links the widescreen-enabled native game variant.
+add_library(bof3_code_enhanced INTERFACE)
+if(BOF3_FEATURE_WIDESCREEN)
+    target_sources(
+        bof3_code_enhanced
+        INTERFACE
+            $<TARGET_OBJECTS:bof3_native_bindings>
+            $<TARGET_OBJECTS:bof3_native_runtime>
+            $<TARGET_OBJECTS:bof3_data_tables>
+            $<TARGET_OBJECTS:native_game_widescreen>
+            $<TARGET_OBJECTS:native_slots>
+    )
 else()
-    add_dependencies(bof3-classic bof3_game_module)
-endif()
-
-if(NOT MSVC AND NOT APPLE)
-    set(_game_mod_link_args -static-libstdc++ -static-libgcc)
-    if(MINGW)
-        list(APPEND _game_mod_link_args -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
-    endif()
-    target_link_options(bof3_game_module PRIVATE ${_game_mod_link_args})
-endif()
-
-if(BUILD_TESTING)
-    add_test(
-        NAME classic_game_module_runtime_test
-        COMMAND
-            "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/runtime/game_module_runtime_test.py"
-            --engine "$<TARGET_FILE:bof3-classic>"
-            --module "$<TARGET_FILE:bof3_game_module>"
-            --bad-abi "$<TARGET_FILE:classic_bad_abi_module>"
-    )
-    set_tests_properties(
-        classic_game_module_runtime_test
-        PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
-    )
+    target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
 endif()

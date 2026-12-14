@@ -1,0 +1,82 @@
+#include "platform/video/mpeg1.h"
+#include "platform/video/video.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+constexpr std::size_t kFrameCount = 462;
+
+std::vector<std::byte> BlackOpening()
+{
+    constexpr auto kHeader = std::to_array<std::uint8_t>(
+        {0,    0,    1,    0xb3, 0x3c, 0x02, 0xd0, 0x18, 0xff, 0xff, 0xe0, 0x18, 0,
+         0,    1,    0xb8, 0,    8,    0,    0x40, 0,    0,    1,    0,    0,    0x0f,
+         0xff, 0xf8, 0,    0,    1,    1,    0x1b, 0xf8, 0x7d, 0x29, 0x48});
+    constexpr auto kBlackBlocks = std::to_array<std::uint8_t>(
+        {0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22, 0xe5, 0x29, 0x48});
+    constexpr auto kStop = std::to_array<std::uint8_t>({0, 0, 1, 0xb7});
+    constexpr std::size_t kPictureBytes = 10159;
+    std::array<std::uint8_t, kPictureBytes> picture{};
+    for (std::size_t i = 0; i < picture.size(); ++i)
+    {
+        picture[i] = i < kHeader.size() ? kHeader[i]
+                                        : kBlackBlocks[(i - kHeader.size()) % kBlackBlocks.size()];
+    }
+    std::vector<std::byte> bytes((picture.size() * kFrameCount) + kStop.size());
+    auto* out = bytes.data();
+    for (std::size_t i = 0; i < kFrameCount; ++i)
+    {
+        std::memcpy(out, picture.data(), picture.size());
+        out += picture.size();
+    }
+    std::memcpy(out, kStop.data(), kStop.size());
+    return bytes;
+}
+}
+
+int main()
+{
+    auto input = BlackOpening();
+    constexpr int kWrongHeight = 1440;
+    constexpr int kSmallDisplay = 480;
+    if (frontend::media::OpenMovie(input, kWrongHeight) ||
+        frontend::media::OpenMovie(input, 0, false, kSmallDisplay))
+    {
+        return 5;
+    }
+    auto movie = frontend::media::OpenMovie(input);
+    if (!movie)
+    {
+        return 1;
+    }
+    constexpr unsigned kPictureWidth = 960;
+    constexpr unsigned kPictureHeight = 720;
+    constexpr std::uint32_t kBlack = 0xff000000U;
+    const auto frame = movie->Frame(0);
+    if (frame.width != kPictureWidth || frame.height != kPictureHeight || frame.pixels.empty() ||
+        frame.pixels.front() != kBlack || movie->Frame(2).pixels.empty() ||
+        !movie->Frame(1).pixels.empty() || movie->Frame(kFrameCount - 1).pixels.empty() ||
+        !movie->Frame(kFrameCount).pixels.empty())
+    {
+        return 2;
+    }
+    auto queued = frontend::media::OpenMovie(input, 0, false, 0, true);
+    if (!queued || queued->Frame(0).pixels.empty() || queued->Repeats() != 0 ||
+        queued->Frame(kFrameCount - 1).pixels.empty() || queued->Repeats() != 1)
+    {
+        return 1;
+    }
+    input.front() = std::byte{1};
+    if (frontend::media::OpenMovie(input))
+    {
+        return 1;
+    }
+    input.front() = std::byte{0};
+    input.pop_back();
+    return frontend::media::OpenMovie(input) ? 1 : 0;
+}

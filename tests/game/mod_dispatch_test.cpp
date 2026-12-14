@@ -1,0 +1,258 @@
+#include "game/hooks.h"
+#include "game/mod_dispatch.h"
+
+#include "mod/mod_api_v1.h"
+
+#include <array>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <source_location>
+
+namespace
+{
+game::HookValueFn s_mod_value = nullptr;
+game::HookEventFn s_mod_event = nullptr;
+std::array<game::HookFuncFn, static_cast<std::size_t>(game::kMaxHookFuncId)> s_mod_funcs{};
+std::array<bool, static_cast<std::size_t>(game::kMaxHookFixId)> s_mod_fixes{};
+}
+
+namespace game
+{
+void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
+{
+    if (slot == HookSlot::Mod)
+    {
+        s_mod_value = value;
+        s_mod_event = event;
+    }
+}
+
+void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
+{
+    if (func_id >= 0 && func_id < kMaxHookFuncId)
+    {
+        s_mod_funcs[static_cast<std::size_t>(func_id)] = fn;
+    }
+}
+
+void SetHookFix(int fix_id, bool enabled) noexcept
+{
+    if (fix_id >= 0 && fix_id < kMaxHookFixId)
+    {
+        s_mod_fixes[static_cast<std::size_t>(fix_id)] = enabled;
+    }
+}
+}
+
+namespace
+{
+void Check(bool ok, std::source_location where = std::source_location::current())
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "%s:%u failed\n", where.file_name(), where.line());
+        std::exit(1);
+    }
+}
+
+struct Recorder
+{
+    const ModHook* hook = nullptr;
+    std::array<std::int64_t, MOD_HOOK_MAX_ARGS> args{};
+    std::int64_t value = 0;
+    std::int64_t answer = 0;
+    std::int64_t low = 0;
+    std::int64_t high = 0;
+    int toggle_answer = -1;
+    int calls = 0;
+    int rejects = 0;
+};
+
+std::int64_t Filter(void* context, const ModHook* hook, std::int64_t value,
+                    const std::int64_t* args, std::int64_t low, std::int64_t high)
+{
+    auto& r = *static_cast<Recorder*>(context);
+    r.low = low;
+    r.high = high;
+    r.hook = hook;
+    r.value = value;
+    for (std::size_t i = 0; i < hook->argc; ++i)
+    {
+        r.args[i] = args[i];
+    }
+    ++r.calls;
+    return r.answer;
+}
+
+int Notify(void* context, const ModHook* hook, const std::int64_t* args)
+{
+    auto& r = *static_cast<Recorder*>(context);
+    r.hook = hook;
+    r.args[0] = hook->argc > 0 ? args[0] : 0;
+    ++r.calls;
+    return static_cast<int>(r.answer);
+}
+
+void Reject(void* context, [[maybe_unused]] const ModHook* hook,
+            [[maybe_unused]] std::int64_t result)
+{
+    ++static_cast<Recorder*>(context)->rejects;
+}
+
+int FuncCall(void* context, const ModHook* hook, std::int32_t* out_ret, const std::int64_t* args)
+{
+    auto& r = *static_cast<Recorder*>(context);
+    r.hook = hook;
+    for (std::size_t i = 0; i < hook->argc; ++i)
+    {
+        r.args[i] = args[i];
+    }
+    ++r.calls;
+    if (r.answer != 0)
+    {
+        if (out_ret != nullptr)
+        {
+            *out_ret = static_cast<std::int32_t>(r.answer);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+int Toggle(void* context, const ModHook* hook)
+{
+    auto& r = *static_cast<Recorder*>(context);
+    r.hook = hook;
+    return r.toggle_answer;
+}
+
+// NOLINTNEXTLINE(cert-dcl50-cpp)
+std::int64_t Value(int id, std::int64_t value, ...)
+{
+    std::va_list context;
+    va_start(context, value);
+    const std::int64_t result = game::ModHookValue(id, value, context);
+    va_end(context);
+    return result;
+}
+
+// NOLINTNEXTLINE(cert-dcl50-cpp)
+int Event(int id, ...)
+{
+    std::va_list context;
+    va_start(context, id);
+    const int result = game::ModHookEvent(id, context);
+    va_end(context);
+    return result;
+}
+
+// NOLINTNEXTLINE(cert-dcl50-cpp)
+int Func(int id, std::int32_t* out_ret, ...)
+{
+    std::va_list context;
+    va_start(context, out_ret);
+    const int result = game::ModHookFuncCall(id, out_ret, context);
+    va_end(context);
+    return result;
+}
+
+void TestFilterReceivesTypedArgs(Recorder& r)
+{
+    r = {};
+    r.answer = 250;
+    Check(Value(10, 100, 3, 7, 2) == 250);
+    Check(r.calls == 1 && r.value == 100);
+    Check(r.hook->arg_types[0] == MOD_ARG_BATTLER && r.hook->arg_types[2] == MOD_ARG_ELEMENT);
+    Check(r.args[0] == 3 && r.args[1] == 7 && r.args[2] == 2);
+}
+
+void TestOutOfRangeIsRejected(Recorder& r)
+{
+    r = {};
+    r.answer = 10000;
+    Check(Value(10, 100, 3, 7, 2) == 100);
+    Check(r.rejects == 1);
+}
+
+void TestDynamicRangeFromArg(Recorder& r)
+{
+    r = {};
+    r.answer = 3;
+    Check(Value(230, 0, 3) == 3);
+    Check(r.low == 0 && r.high == 3);
+    r.answer = 4;
+    Check(Value(230, 0, 3) == 0 && r.rejects == 1);
+}
+
+void TestCancelOnlyWhereAllowed(Recorder& r)
+{
+    r = {};
+    r.answer = 1;
+    Check(Event(192, 5) == 1 && r.args[0] == 5);
+    Check(Event(22) == 0 && r.rejects == 1);
+}
+
+void TestFuncAndToggleDispatch(Recorder& r)
+{
+    r = {};
+    r.answer = 777;
+    std::int32_t ret = 0;
+    Check(s_mod_funcs[0] == &game::ModHookFuncCall);
+    Check(Func(0, &ret, 1, 4, 2) == 1 && ret == 777);
+    Check(r.calls == 1 && r.args[0] == 1 && r.args[1] == 4 && r.args[2] == 2);
+    r.answer = 0;
+    Check(Func(0, &ret, 1, 4, 2) == 0);
+    Check(s_mod_fixes[0]);
+    r.toggle_answer = 0;
+    game::ApplyModToggles();
+    Check(!s_mod_fixes[0]);
+}
+
+void TestUnboundHooksAreIdentity(Recorder& r)
+{
+    r = {};
+    r.answer = 1;
+    Check(Event(20, nullptr) == 0);
+    Check(Event(224, nullptr, 4) == 0);
+    Check(Value(999, 42) == 42);
+    Check(r.calls == 0);
+}
+
+void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)
+{
+    ModHost wrong = host;
+    wrong.version = MOD_HOST_VERSION + 1U;
+    Check(!game::SetModHost(&wrong));
+    ModHost truncated = host;
+    truncated.size = sizeof(ModHost) - 1U;
+    Check(!game::SetModHost(&truncated));
+    Check(game::SetModHost(nullptr));
+    Check(s_mod_value == nullptr && s_mod_event == nullptr && s_mod_funcs[0] == nullptr);
+    r = {};
+    r.answer = 5;
+    Check(Value(10, 100, 3, 7, 2) == 100 && r.calls == 0);
+}
+}
+
+int main()
+{
+    Recorder recorder;
+    recorder.toggle_answer = 1;
+    const ModHost host{MOD_HOST_VERSION, sizeof(ModHost), &recorder, &Filter,   &Notify,
+                       &Reject,          nullptr,         nullptr,   &FuncCall, &Toggle};
+    Check(game::SetModHost(&host));
+    Check(s_mod_value == &game::ModHookValue && s_mod_event == &game::ModHookEvent);
+    Check(game::FindModHook(10) != nullptr && game::FindModHook(0) == nullptr);
+    Check(game::FindModFunc(0) != nullptr && game::FindModFix(0) != nullptr);
+    TestFilterReceivesTypedArgs(recorder);
+    TestOutOfRangeIsRejected(recorder);
+    TestDynamicRangeFromArg(recorder);
+    TestCancelOnlyWhereAllowed(recorder);
+    TestFuncAndToggleDispatch(recorder);
+    TestUnboundHooksAreIdentity(recorder);
+    TestHostVersionAndAbsence(recorder, host);
+    return 0;
+}

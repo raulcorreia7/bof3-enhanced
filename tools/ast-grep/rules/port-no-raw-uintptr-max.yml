@@ -1,0 +1,15 @@
+id: port-no-raw-uintptr-max
+language: cpp
+severity: error
+message: Raw UINTPTR_MAX check; use CORE_PTR32 from base/os.h.
+ignores:
+  - "src/console/psyq/**"
+  - "src/platform/video/shaders/**"
+  - "src/base/os.h"
+  - "src/game/port.h"
+rule:
+  any:
+    - kind: preproc_if
+      regex: 'UINTPTR_MAX\s*[!=]=\s*0x[fF]{8}[uU]?'
+    - kind: preproc_elif
+      regex: 'UINTPTR_MAX\s*[!=]=\s*0x[fF]{8}[uU]?'

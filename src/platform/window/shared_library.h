@@ -1,10 +1,18 @@
 #pragma once
 
-#include "runtime/game_module_loader.h"
+#include <filesystem>
+#include <string>
 
-namespace host
+namespace frontend
 {
 
-[[nodiscard]] machine::SharedLibraryOps SdlSharedLibraryOps() noexcept;
+using SharedFunction = void (*)();
+
+[[nodiscard]] void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_out);
+
+[[nodiscard]] SharedFunction FindSharedLibraryFunction(void* handle, const char* symbol_name,
+                                                       std::string& error_out);
+
+void CloseSharedLibrary(void* handle) noexcept;
 
 }

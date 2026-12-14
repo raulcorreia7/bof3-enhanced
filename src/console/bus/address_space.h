@@ -17,7 +17,7 @@ void SeedKernelRam();
 bool RestoreLowGuestRam(std::span<const std::uint8_t> bytes) noexcept;
 void ClearResidentRegions() noexcept;
 void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept;
-void RegisterModuleImage(const void* address) noexcept;
+void SetStaticImageAnchor(const void* anchor) noexcept;
 
 inline bool InRam(std::uint32_t address)
 {
@@ -29,6 +29,8 @@ inline bool InScratchpad(std::uint32_t address)
     return address - kScratchpadBase < kScratchpadSize;
 }
 
+// Transfers resumed after loading must fit in one serialized memory owner.
+[[nodiscard]] bool FitsSnapshotRegion(std::uint32_t address, std::uint64_t size) noexcept;
 std::uint8_t* HostPointer(std::uint32_t address);
 std::uint32_t GuestAddress(const void* host);
 std::uint32_t PackableGuestAddress(const void* host);
@@ -37,4 +39,4 @@ void* DecodeGpuTagAddress(std::uint64_t addr) noexcept;
 [[nodiscard]] bool HasGpuTagHostFallback() noexcept;
 void ClearGpuTagHostFallback() noexcept;
 
-}
+} // namespace psx

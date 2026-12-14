@@ -131,6 +131,15 @@ public:
     int Close(int fd);
     std::uint32_t Lseek(int fd, std::uint32_t offset, int flag);
 
+    [[nodiscard]] static constexpr std::size_t SnapshotSize() noexcept
+    {
+        return static_cast<std::size_t>(kPortCount) * kMemCardSize;
+    }
+
+    [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out);
+    [[nodiscard]] static bool ValidateSnapshot(std::span<const std::uint8_t> data) noexcept;
+    [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> data);
+
 private:
     struct CardImage
     {
@@ -173,6 +182,11 @@ private:
     int CreateCardFile(CardImage& card, int port, int existing_slot, std::string_view name,
                        int flag);
     std::int32_t TransferCardFd(int fd, void* buf, std::size_t count, bool is_write);
+    // Raises the async completion or error event and passes `result` through.
+    std::int32_t FinishTransfer(bool is_async, std::int32_t result) const;
+    // Writes and persists; on a store failure the card keeps its old bytes.
+    bool StoreWrite(int port, std::span<const int> chain, std::size_t start,
+                    std::span<const std::uint8_t> bytes);
 
     CDiskCardStore m_disk_store;
     ICardStore* m_store = nullptr;

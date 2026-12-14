@@ -3,11 +3,32 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace psx
 {
+
+// Progressive video clock in Hz divided by the GPU cycles per field (PSX-SPX GPU timings).
+inline constexpr std::uint64_t kNtscRateNum = 53'693'175ULL;
+inline constexpr std::uint64_t kNtscCyclesPerLine = 3413ULL;
+inline constexpr std::uint64_t kNtscFirstVBlank = 240ULL * kNtscCyclesPerLine;
+inline constexpr std::uint64_t kNtscRateDen = 263ULL * kNtscCyclesPerLine;
+inline constexpr std::uint64_t kPalRateNum = 53'203'425ULL;
+inline constexpr std::uint64_t kPalRateDen = 314ULL * 3406ULL;
+
+enum class RngBackend : std::uint8_t
+{
+    Original = 0,
+    Permuted = 1,
+    XoshiroMix = 2,
+};
+
+// Maps the just-advanced retail seed to a 15-bit roll (PsyQ RAND_MAX).
+// The platform swaps this function when the backend changes at runtime;
+// snapshots store the backend ID above, never the pointer.
+using RandMixFn = int (*)(std::uint32_t seed) noexcept;
 
 class EventKernel
 {
@@ -89,13 +110,20 @@ public:
 
     void SetRandSeed(std::uint32_t seed) noexcept { m_rand_seed = seed; }
 
+    [[nodiscard]] RngBackend GetRngBackend() const noexcept { return m_rng_backend; }
+
+    // All backends advance the same state, so switching preserves the draw position.
+    void SetRngBackend(RngBackend backend) noexcept;
+
     int NextRand() noexcept;
 
     [[nodiscard]] int CheckCallback() const noexcept { return m_in_interrupt ? 1 : 0; }
 
     [[nodiscard]] bool IsPal() const noexcept;
 
-    [[nodiscard]] static bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
+    [[nodiscard]] static bool
+    ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
+                          std::optional<std::uint64_t> expected = std::nullopt) noexcept;
     [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data);
 
@@ -127,6 +155,10 @@ private:
         std::uint32_t desc = 0;
         std::uint32_t spec = 0;
     };
+
+    static int MixOriginal(std::uint32_t seed) noexcept;
+    static int MixPermuted(std::uint32_t seed) noexcept;
+    static int MixXoshiro(std::uint32_t seed) noexcept;
 
     [[nodiscard]] std::uint32_t NowUs() const;
     [[nodiscard]] std::uint32_t CounterClock(std::size_t index, std::int32_t mode) const;
@@ -164,6 +196,8 @@ private:
     std::array<char*, kPadPortCount> m_pad_buffers{};
     std::array<int, kPadPortCount> m_pad_lens{};
     std::uint32_t m_rand_seed = 0U;
+    RngBackend m_rng_backend = RngBackend::Original;
+    RandMixFn m_rand_mix = &MixOriginal;
 
     VideoModeFn m_video_mode = nullptr;
 };
@@ -187,18 +221,15 @@ void RunKernelVBlank();
 
 inline constexpr std::size_t kPadBufferSize = 34;
 
-inline constexpr std::uint64_t kNtscRateNum = 53'693'175ULL;
-inline constexpr std::uint64_t kNtscRateDen = 263ULL * 3413ULL;
-inline constexpr std::uint64_t kPalRateNum = 53'203'425ULL;
-inline constexpr std::uint64_t kPalRateDen = 314ULL * 3406ULL;
-
 [[nodiscard]] bool IsPalVideoMode();
 void SetPadBuffer(int port, std::span<const char> buffer);
 
-[[nodiscard]] bool ValidateVSyncSnapshot(std::span<const std::uint8_t> data) noexcept;
+[[nodiscard]] bool
+ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
+                      std::optional<std::uint64_t> expected = std::nullopt) noexcept;
 
 [[nodiscard]] bool CaptureVSyncSnapshot(std::vector<std::uint8_t>& out);
 
 [[nodiscard]] bool RestoreVSyncSnapshot(std::span<const std::uint8_t> data);
 
-}
+} // namespace psx

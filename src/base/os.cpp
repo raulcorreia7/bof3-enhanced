@@ -1,28 +1,39 @@
 #include "base/os.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
-#include <limits>
+#include <fstream>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #if CORE_PLATFORM_LINUX
+#include <chrono>
+#include <csignal>
+#include <execinfo.h>
 #include <fcntl.h>
-#include <link.h>
 #include <linux/prctl.h>
+#include <pthread.h>
+#include <stdio.h> // NOLINT(modernize-deprecated-headers)
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/uio.h>
+#include <thread>
+#include <time.h> // NOLINT(modernize-deprecated-headers)
+#include <ucontext.h> // IWYU pragma: keep
 #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
-#include <mach-o/dyld.h>
-#include <mach-o/loader.h>
-
 #include <csignal>
 #include <execinfo.h>
 #include <fcntl.h>
@@ -63,6 +74,455 @@ extern "C" void __sanitizer_set_death_callback(void (*callback)()) __attribute__
 
 namespace core
 {
+
+#if CORE_PLATFORM_LINUX
+// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" const char __executable_start;
+extern "C" const char etext;
+
+// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
+#endif
+
+namespace
+{
+
+constexpr std::size_t kMaxStack = 32;
+constexpr int kHexDigitsPerByte = 2;
+constexpr std::size_t kHexAddrChars = sizeof(std::uintptr_t) * kHexDigitsPerByte;
+constexpr std::size_t kHexFramingChars = 3U;
+constexpr std::size_t kHexLineSize = kHexAddrChars + kHexFramingChars;
+constexpr unsigned kHexShiftBits = 4U;
+constexpr std::uintptr_t kHexNibbleMask = 0xFU;
+constexpr std::string_view kHexDigits = "0123456789ABCDEF";
+
+std::atomic<CrashHandlerFn> s_crash_handler{nullptr};
+
+void FormatHexAddress(std::uintptr_t addr, std::span<char> out) noexcept
+{
+    if (out.size() < kHexLineSize)
+    {
+        return;
+    }
+    out[0] = '0';
+    out[1] = 'x';
+    for (std::size_t i = 0; i < kHexAddrChars; ++i)
+    {
+        const unsigned shift = static_cast<unsigned>(kHexAddrChars - 1U - i) * kHexShiftBits;
+        out[2U + i] = kHexDigits[(addr >> shift) & kHexNibbleMask];
+    }
+    out[2U + kHexAddrChars] = '\n';
+}
+
+#if CORE_PLATFORM_LINUX
+constexpr std::size_t kScanWords = 2048;
+constexpr int kSampleAttempts = 100;
+constexpr int kSampleWaitMs = 10;
+
+std::array<std::uintptr_t, kMaxStack> s_hang_stack{};
+std::atomic<int> s_hang_depth{-1};
+pthread_t s_game_thread{};
+std::atomic<std::uintptr_t> s_hang_esp{0};
+
+void SampleStack([[maybe_unused]] int signal, [[maybe_unused]] siginfo_t* info, void* context)
+{
+#if CORE_ARCH_X64
+    const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+    s_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_RIP]);
+    s_hang_esp = static_cast<std::uintptr_t>(regs[REG_RSP]);
+    s_hang_depth = 1;
+#elif CORE_ARCH_X86
+    const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+    s_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_EIP]);
+    s_hang_esp = static_cast<std::uintptr_t>(regs[REG_ESP]);
+    s_hang_depth = 1;
+#elif CORE_ARCH_ARM64
+    const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext;
+    s_hang_stack[0] = regs.pc;
+    s_hang_esp = regs.sp;
+    s_hang_depth = 1;
+#else
+    (void)context;
+    s_hang_depth = 0;
+#endif
+}
+
+std::size_t ScanStackFromSp(std::uintptr_t pc, std::uintptr_t sp,
+                            std::span<std::uintptr_t> out) noexcept
+{
+    if (out.empty())
+    {
+        return 0U;
+    }
+    std::size_t depth = 0U;
+    if (pc != 0U)
+    {
+        out[depth++] = pc;
+    }
+    if (sp == 0U || depth >= out.size())
+    {
+        return depth;
+    }
+    std::array<std::uintptr_t, kScanWords> words{};
+    iovec local{.iov_base = words.data(), .iov_len = sizeof(words)};
+    iovec remote{.iov_base = reinterpret_cast<void*>(sp), .iov_len = sizeof(words)};
+    const auto read = process_vm_readv(getpid(), &local, 1, &remote, 1, 0);
+    const auto text_begin = reinterpret_cast<std::uintptr_t>(&__executable_start);
+    const auto text_end = reinterpret_cast<std::uintptr_t>(&etext);
+    const auto count = read > 0 ? static_cast<std::size_t>(read) / sizeof(std::uintptr_t) : 0U;
+    for (std::size_t i = 0; i < count && depth < out.size(); ++i)
+    {
+        if (words[i] >= text_begin && words[i] < text_end)
+        {
+            out[depth++] = words[i];
+        }
+    }
+    return depth;
+}
+
+void ScanHangStack()
+{
+    const std::size_t depth = ScanStackFromSp(s_hang_stack[0], s_hang_esp.load(), s_hang_stack);
+    s_hang_depth = static_cast<int>(depth);
+}
+#endif
+
+#if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
+constexpr std::size_t kAltStackBytes = std::size_t{64U} * 1024U;
+constexpr std::array<int, 5> kCrashSignals = {SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS};
+
+std::array<char, kAltStackBytes> s_alt_stack{};
+bool s_alt_stack_installed = false;
+
+const char* SignalName(int sig) noexcept
+{
+    switch (sig)
+    {
+    case SIGSEGV:
+        return "SIGSEGV";
+    case SIGABRT:
+        return "SIGABRT";
+    case SIGFPE:
+        return "SIGFPE";
+    case SIGILL:
+        return "SIGILL";
+    case SIGBUS:
+        return "SIGBUS";
+    default:
+        return "SIGNAL";
+    }
+}
+
+std::uintptr_t ContextPc(void* context) noexcept
+{
+#if CORE_PLATFORM_LINUX && CORE_ARCH_X64
+    if (context != nullptr)
+    {
+        const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+        return static_cast<std::uintptr_t>(regs[REG_RIP]);
+    }
+#elif CORE_PLATFORM_LINUX && CORE_ARCH_X86
+    if (context != nullptr)
+    {
+        const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+        return static_cast<std::uintptr_t>(regs[REG_EIP]);
+    }
+#elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
+    if (context != nullptr)
+    {
+        return static_cast<ucontext_t*>(context)->uc_mcontext.pc;
+    }
+#else
+    (void)context;
+#endif
+    return 0U;
+}
+
+#if CORE_PLATFORM_LINUX
+std::uintptr_t ContextSp([[maybe_unused]] void* context) noexcept
+{
+#if CORE_ARCH_X64
+    if (context != nullptr)
+    {
+        const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+        return static_cast<std::uintptr_t>(regs[REG_RSP]);
+    }
+#elif CORE_ARCH_X86
+    if (context != nullptr)
+    {
+        const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+        return static_cast<std::uintptr_t>(regs[REG_ESP]);
+    }
+#elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
+    if (context != nullptr)
+    {
+        return static_cast<ucontext_t*>(context)->uc_mcontext.sp;
+    }
+#endif
+    return 0U;
+}
+#endif
+
+void CrashSignalEntry(int sig, [[maybe_unused]] siginfo_t* info, void* context)
+{
+    std::array<std::uintptr_t, kMaxStack> frames{};
+#if CORE_PLATFORM_LINUX
+    const std::size_t count = ScanStackFromSp(ContextPc(context), ContextSp(context), frames);
+#else
+    std::size_t count = 0U;
+    if (const std::uintptr_t pc = ContextPc(context); pc != 0U)
+    {
+        frames[count++] = pc;
+    }
+    count += CaptureCurrentStack(std::span<std::uintptr_t>(frames).subspan(count));
+#endif
+    if (CrashHandlerFn fn = s_crash_handler.load(std::memory_order_acquire))
+    {
+        fn(SignalName(sig), std::span<const std::uintptr_t>(frames.data(), count));
+    }
+    std::raise(sig);
+}
+#endif
+
+#if CORE_PLATFORM_LINUX && (CORE_COMPILER_GCC || CORE_COMPILER_CLANG)
+void OnSanitizerDeath()
+{
+    std::array<std::uintptr_t, kMaxStack> frames{};
+    const auto sp = reinterpret_cast<std::uintptr_t>(frames.data());
+    const std::size_t count = ScanStackFromSp(0U, sp, frames);
+    if (CrashHandlerFn fn = s_crash_handler.load(std::memory_order_acquire))
+    {
+        fn("sanitizer", std::span<const std::uintptr_t>(frames.data(), count));
+    }
+}
+#endif
+
+#if CORE_PLATFORM_WINDOWS
+LONG WINAPI WindowsCrashFilter([[maybe_unused]] EXCEPTION_POINTERS* info)
+{
+    std::array<std::uintptr_t, kMaxStack> frames{};
+    const std::size_t count = CaptureCurrentStack(frames);
+    if (CrashHandlerFn fn = s_crash_handler.load(std::memory_order_acquire))
+    {
+        fn("exception", std::span<const std::uintptr_t>(frames.data(), count));
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
+}
+
+bool IsStderrTty()
+{
+#if CORE_PLATFORM_WINDOWS
+    return false;
+#else
+    return isatty(STDERR_FILENO) != 0;
+#endif
+}
+
+void RecordObservedThread()
+{
+#if CORE_PLATFORM_LINUX
+    s_game_thread = pthread_self();
+    s_hang_depth = -1;
+#endif
+}
+
+std::span<const std::uintptr_t> SampleObservedThreadStack()
+{
+#if CORE_PLATFORM_LINUX
+    struct sigaction action{};
+    action.sa_sigaction = SampleStack;
+    action.sa_flags = SA_SIGINFO;
+    sigaction(SIGPROF, &action, nullptr);
+    pthread_kill(s_game_thread, SIGPROF);
+    for (int i = 0; i < kSampleAttempts && s_hang_depth.load() < 0; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSampleWaitMs));
+    }
+    if (s_hang_depth.load() > 0)
+    {
+        ScanHangStack();
+    }
+    const int depth = s_hang_depth.load();
+    return depth > 0 ? std::span<const std::uintptr_t>(s_hang_stack.data(),
+                                                       static_cast<std::size_t>(depth))
+                     : std::span<const std::uintptr_t>{};
+#else
+    return {};
+#endif
+}
+
+std::size_t CaptureCurrentStack(std::span<std::uintptr_t> out) noexcept
+{
+    if (out.empty())
+    {
+        return 0U;
+    }
+#if defined(__ANDROID__) && __ANDROID_API__ < 33
+    // Bionic first provides backtrace at API 33.
+    return 0U;
+#elif CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
+    std::array<void*, kMaxStack> raw{};
+    const int want = static_cast<int>(std::min(out.size(), raw.size()));
+    const int got = backtrace(raw.data(), want);
+    const std::size_t count = got > 0 ? static_cast<std::size_t>(got) : 0U;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        out[i] = reinterpret_cast<std::uintptr_t>(raw[i]);
+    }
+    return count;
+#elif CORE_PLATFORM_WINDOWS
+    std::array<void*, kMaxStack> raw{};
+    const auto want = static_cast<USHORT>(std::min(out.size(), raw.size()));
+    const USHORT got = CaptureStackBackTrace(0U, want, raw.data(), nullptr);
+    for (USHORT i = 0; i < got; ++i)
+    {
+        out[i] = reinterpret_cast<std::uintptr_t>(raw[i]);
+    }
+    return static_cast<std::size_t>(got);
+#else
+    return 0U;
+#endif
+}
+
+void InstallCrashHandlers(CrashHandlerFn handler)
+{
+    s_crash_handler.store(handler, std::memory_order_release);
+#if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
+    std::array<std::uintptr_t, 2> warmup{};
+    (void)CaptureCurrentStack(warmup);
+
+    if (!s_alt_stack_installed)
+    {
+        stack_t ss{};
+        ss.ss_sp = s_alt_stack.data();
+        ss.ss_size = s_alt_stack.size();
+        ss.ss_flags = 0;
+        s_alt_stack_installed = (sigaltstack(&ss, nullptr) == 0);
+    }
+    struct sigaction action{};
+    action.sa_sigaction = CrashSignalEntry;
+    sigemptyset(&action.sa_mask);
+    const unsigned flags = static_cast<unsigned>(SA_SIGINFO) | SA_RESETHAND |
+                           (s_alt_stack_installed ? static_cast<unsigned>(SA_ONSTACK) : 0U);
+    action.sa_flags = static_cast<int>(flags);
+    for (const int sig : kCrashSignals)
+    {
+        sigaction(sig, &action, nullptr);
+    }
+#if CORE_PLATFORM_LINUX && (CORE_COMPILER_GCC || CORE_COMPILER_CLANG)
+    if (&__sanitizer_set_death_callback != nullptr)
+    {
+        __sanitizer_set_death_callback(OnSanitizerDeath);
+    }
+#endif
+#elif CORE_PLATFORM_WINDOWS
+    SetUnhandledExceptionFilter(WindowsCrashFilter);
+#endif
+}
+
+void UninstallCrashHandlers()
+{
+    s_crash_handler.store(nullptr, std::memory_order_release);
+#if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
+    struct sigaction action{};
+    action.sa_handler = SIG_DFL;
+    sigemptyset(&action.sa_mask);
+    for (const int sig : kCrashSignals)
+    {
+        sigaction(sig, &action, nullptr);
+    }
+#elif CORE_PLATFORM_WINDOWS
+    SetUnhandledExceptionFilter(nullptr);
+#endif
+}
+
+bool MakeDirectoryRaw(const char* path) noexcept
+{
+#if CORE_PLATFORM_WINDOWS
+    return _mkdir(path) == 0;
+#else
+    constexpr mode_t kDirMode = 0755;
+    return mkdir(path, kDirMode) == 0;
+#endif
+}
+
+int OpenWriteFileRaw(const char* path) noexcept
+{
+#if CORE_PLATFORM_WINDOWS
+    return _open(path, _O_CREAT | _O_WRONLY | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+    constexpr mode_t kFileMode = 0644;
+    return open(path, O_CREAT | O_WRONLY | O_TRUNC, kFileMode);
+#endif
+}
+
+void WriteBytesRaw(int fd, std::span<const char> data) noexcept
+{
+    if (fd < 0)
+    {
+        return;
+    }
+    std::size_t offset = 0U;
+    while (offset < data.size())
+    {
+#if CORE_PLATFORM_WINDOWS
+        const auto chunk = static_cast<unsigned>(
+            std::min<std::size_t>(data.size() - offset, static_cast<std::size_t>(INT_MAX)));
+        const int wrote = _write(fd, data.data() + offset, chunk);
+#else
+        const auto wrote = write(fd, data.data() + offset, data.size() - offset);
+#endif
+        if (wrote <= 0)
+        {
+            break;
+        }
+        offset += static_cast<std::size_t>(wrote);
+    }
+}
+
+void WriteTextRaw(int fd, std::string_view text) noexcept
+{
+    WriteBytesRaw(fd, std::span<const char>(text.data(), text.size()));
+}
+
+void WriteStderrRaw(std::string_view text) noexcept
+{
+#if CORE_PLATFORM_WINDOWS
+    constexpr int kStderrFd = 2;
+    WriteTextRaw(kStderrFd, text);
+#else
+    WriteTextRaw(STDERR_FILENO, text);
+#endif
+}
+
+void CloseFileRaw(int fd) noexcept
+{
+    if (fd < 0)
+    {
+        return;
+    }
+#if CORE_PLATFORM_WINDOWS
+    (void)_close(fd);
+#else
+    (void)close(fd);
+#endif
+}
+
+void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept
+{
+    if (fd < 0 || stack.empty())
+    {
+        return;
+    }
+    std::array<char, kHexLineSize> line{};
+    for (const std::uintptr_t addr : stack)
+    {
+        FormatHexAddress(addr, line);
+        WriteBytesRaw(fd, line);
+    }
+}
 
 void SetHighResolutionTimerSlack() noexcept
 {
@@ -130,6 +590,179 @@ bool ReplaceFileAtomicPlatform(const std::filesystem::path& from, const std::fil
     }
     return true;
 #endif
+}
+
+namespace
+{
+
+#if CORE_PLATFORM_LINUX
+std::uint64_t ReadLinuxRssBytes() noexcept
+{
+    std::ifstream statm("/proc/self/statm");
+    std::uint64_t total_pages = 0U;
+    std::uint64_t rss_pages = 0U;
+    if (!(statm >> total_pages >> rss_pages))
+    {
+        return 0U;
+    }
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0)
+    {
+        return 0U;
+    }
+    return rss_pages * static_cast<std::uint64_t>(page_size);
+}
+
+std::string_view NextSpaceToken(std::string_view& rest) noexcept
+{
+    while (!rest.empty() && rest.front() == ' ')
+    {
+        rest.remove_prefix(1U);
+    }
+    const std::size_t sp = rest.find(' ');
+    if (sp == std::string_view::npos)
+    {
+        const std::string_view field = rest;
+        rest = {};
+        return field;
+    }
+    const std::string_view field = rest.substr(0U, sp);
+    rest.remove_prefix(sp + 1U);
+    return field;
+}
+
+bool ParseU64Token(std::string_view field, std::uint64_t& out) noexcept
+{
+    if (field.empty())
+    {
+        return false;
+    }
+    const auto [end, ec] = std::from_chars(field.data(), field.data() + field.size(), out);
+    return ec == std::errc{} && end == field.data() + field.size();
+}
+
+double ReadLinuxCpuSeconds() noexcept
+{
+    std::ifstream stat_file("/proc/self/stat");
+    std::string line;
+    if (!std::getline(stat_file, line))
+    {
+        return 0.0;
+    }
+    const std::size_t rparen = line.rfind(')');
+    if (rparen == std::string::npos || rparen + 2U >= line.size())
+    {
+        return 0.0;
+    }
+    std::string_view rest(line.data() + rparen + 2U, line.size() - (rparen + 2U));
+    constexpr int kUtimeToken = 11;
+    for (int token = 0; token < kUtimeToken; ++token)
+    {
+        if (NextSpaceToken(rest).empty())
+        {
+            return 0.0;
+        }
+    }
+    std::uint64_t utime = 0U;
+    std::uint64_t stime = 0U;
+    if (!ParseU64Token(NextSpaceToken(rest), utime) || !ParseU64Token(NextSpaceToken(rest), stime))
+    {
+        return 0.0;
+    }
+    const long ticks_per_sec = sysconf(_SC_CLK_TCK);
+    if (ticks_per_sec <= 0)
+    {
+        return 0.0;
+    }
+    return static_cast<double>(utime + stime) / static_cast<double>(ticks_per_sec);
+}
+#endif
+
+#if CORE_PLATFORM_WINDOWS
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    RawProcessCounters out{};
+    const HANDLE process = GetCurrentProcess();
+    PROCESS_MEMORY_COUNTERS mem{};
+    if (GetProcessMemoryInfo(process, &mem, sizeof(mem)) != 0)
+    {
+        out.rss_bytes = static_cast<std::uint64_t>(mem.WorkingSetSize);
+    }
+    FILETIME creation{};
+    FILETIME exit_t{};
+    FILETIME kernel{};
+    FILETIME user{};
+    if (GetProcessTimes(process, &creation, &exit_t, &kernel, &user) != 0)
+    {
+        constexpr double kTicksPerSec = 10000000.0;
+        constexpr unsigned kHighShift = 32U;
+        const auto to_u64 = [](FILETIME ft) -> std::uint64_t
+        {
+            return (static_cast<std::uint64_t>(ft.dwHighDateTime) << kHighShift) | ft.dwLowDateTime;
+        };
+        out.cpu_time_sec = static_cast<double>(to_u64(kernel) + to_u64(user)) / kTicksPerSec;
+    }
+    return out;
+}
+#elif CORE_PLATFORM_MACOS
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    RawProcessCounters out{};
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info),
+                  &count) == KERN_SUCCESS)
+    {
+        out.rss_bytes = static_cast<std::uint64_t>(info.resident_size);
+    }
+    task_thread_times_info times{};
+    mach_msg_type_number_t times_count = TASK_THREAD_TIMES_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_THREAD_TIMES_INFO, reinterpret_cast<task_info_t>(&times),
+                  &times_count) == KERN_SUCCESS)
+    {
+        constexpr double kMicrosPerSec = 1000000.0;
+        const double user_s = static_cast<double>(times.user_time.seconds) +
+                              (static_cast<double>(times.user_time.microseconds) / kMicrosPerSec);
+        const double sys_s = static_cast<double>(times.system_time.seconds) +
+                             (static_cast<double>(times.system_time.microseconds) / kMicrosPerSec);
+        out.cpu_time_sec = user_s + sys_s;
+    }
+    return out;
+}
+#elif CORE_PLATFORM_LINUX
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    return RawProcessCounters{
+        .rss_bytes = ReadLinuxRssBytes(),
+        .cpu_time_sec = ReadLinuxCpuSeconds(),
+    };
+}
+#else
+RawProcessCounters ReadPlatformCountersImpl() noexcept
+{
+    return RawProcessCounters{};
+}
+#endif
+
+}
+
+RawProcessCounters ReadProcessCountersPlatform() noexcept
+{
+    return ReadPlatformCountersImpl();
+}
+
+bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
+{
+#if CORE_PLATFORM_WINDOWS
+    return localtime_s(&out, &seconds) == 0;
+#else
+    return localtime_r(&seconds, &out) != nullptr;
+#endif
+}
+
+std::int64_t WallClockSecondsPlatform() noexcept
+{
+    return static_cast<std::int64_t>(std::time(nullptr));
 }
 
 namespace
@@ -223,151 +856,20 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
     view = {};
 }
 
-namespace
+std::string SharedLibraryFilename(std::string_view stem)
 {
-#if CORE_PLATFORM_LINUX
-struct ModuleSearch
-{
-    std::uintptr_t target_address = 0U;
-    std::uintptr_t module_base = 0U;
-    std::uintptr_t module_end = 0U;
-    bool found = false;
-};
-
-int FindModuleCallback(dl_phdr_info* info, [[maybe_unused]] std::size_t size, void* data)
-{
-    auto* out = static_cast<ModuleSearch*>(data);
-    if (info == nullptr || info->dlpi_phdr == nullptr || out == nullptr)
-    {
-        return 0;
-    }
-    std::uintptr_t min_vaddr = std::numeric_limits<std::uintptr_t>::max();
-    std::uintptr_t max_vaddr = 0U;
-    bool has_load = false;
-    bool contains_target = out->target_address == 0U;
-    const auto bias = static_cast<std::uintptr_t>(info->dlpi_addr);
-    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
-    {
-        const ElfW(Phdr) & ph = info->dlpi_phdr[i];
-        if (ph.p_type != PT_LOAD)
-        {
-            continue;
-        }
-        const auto vaddr = static_cast<std::uintptr_t>(ph.p_vaddr);
-        const auto seg_begin = bias + vaddr;
-        const auto seg_end = seg_begin + static_cast<std::uintptr_t>(ph.p_memsz);
-        min_vaddr = std::min(min_vaddr, vaddr);
-        max_vaddr = std::max(max_vaddr, vaddr + static_cast<std::uintptr_t>(ph.p_memsz));
-        if (out->target_address >= seg_begin && out->target_address < seg_end)
-        {
-            contains_target = true;
-        }
-        has_load = true;
-    }
-    if (has_load && contains_target)
-    {
-        out->module_base = bias + min_vaddr;
-        out->module_end = bias + max_vaddr;
-        out->found = true;
-        return 1;
-    }
-    return out->target_address == 0U ? 1 : 0;
-}
-#endif
-
-ProcessImageRange ComputeImageRange(const void* address) noexcept
-{
-#if CORE_PLATFORM_LINUX
-    ModuleSearch search{.target_address = reinterpret_cast<std::uintptr_t>(address)};
-    dl_iterate_phdr(&FindModuleCallback, &search);
-    if (search.found && search.module_base < search.module_end)
-    {
-        return {.begin = search.module_base, .end = search.module_end};
-    }
-#elif CORE_PLATFORM_WINDOWS
-    HMODULE mod_handle = nullptr;
-    if (address == nullptr)
-    {
-        mod_handle = GetModuleHandleW(nullptr);
-    }
-    else
-    {
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           static_cast<LPCWSTR>(address), &mod_handle);
-    }
-    MODULEINFO mod{};
-    if (mod_handle != nullptr &&
-        GetModuleInformation(GetCurrentProcess(), mod_handle, &mod, sizeof(mod)) != 0)
-    {
-        const auto base = reinterpret_cast<std::uintptr_t>(mod.lpBaseOfDll);
-        return {.begin = base, .end = base + static_cast<std::uintptr_t>(mod.SizeOfImage)};
-    }
+#if CORE_PLATFORM_WINDOWS
+    constexpr std::string_view kSuffix = ".dll";
 #elif CORE_PLATFORM_MACOS
-    const std::uint32_t count = _dyld_image_count();
-    const auto target = reinterpret_cast<std::uintptr_t>(address);
-    for (std::uint32_t idx = 0U; idx < count; ++idx)
-    {
-        if (address == nullptr && idx > 0U)
-        {
-            break;
-        }
-        const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(idx));
-        if (header == nullptr || header->magic != MH_MAGIC_64)
-        {
-            continue;
-        }
-        const auto slide = static_cast<std::uintptr_t>(_dyld_get_image_vmaddr_slide(idx));
-        const auto* cmd = reinterpret_cast<const load_command*>(header + 1);
-        std::uintptr_t min_addr = std::numeric_limits<std::uintptr_t>::max();
-        std::uintptr_t max_addr = 0U;
-        bool contains_target = address == nullptr;
-        for (std::uint32_t i = 0U; i < header->ncmds; ++i)
-        {
-            if (cmd->cmd == LC_SEGMENT_64)
-            {
-                const auto* seg = reinterpret_cast<const segment_command_64*>(cmd);
-                if (seg->vmsize > 0U && std::string_view(seg->segname) != "__PAGEZERO")
-                {
-                    const auto seg_begin = slide + static_cast<std::uintptr_t>(seg->vmaddr);
-                    const auto seg_end = seg_begin + static_cast<std::uintptr_t>(seg->vmsize);
-                    min_addr = std::min(min_addr, seg_begin);
-                    max_addr = std::max(max_addr, seg_end);
-                    if (target >= seg_begin && target < seg_end)
-                    {
-                        contains_target = true;
-                    }
-                }
-            }
-            cmd = reinterpret_cast<const load_command*>(reinterpret_cast<const std::uint8_t*>(cmd) +
-                                                        cmd->cmdsize);
-        }
-        if (contains_target && min_addr < max_addr)
-        {
-            return {.begin = min_addr, .end = max_addr};
-        }
-    }
+    constexpr std::string_view kSuffix = ".dylib";
 #else
-    (void)address;
+    constexpr std::string_view kSuffix = ".so";
 #endif
-    return {};
-}
-
-ProcessImageRange ComputeMainExecutableImageRange() noexcept
-{
-    return ComputeImageRange(nullptr);
-}
-}
-
-ProcessImageRange MainExecutableImageRange() noexcept
-{
-    static const ProcessImageRange s_range = ComputeMainExecutableImageRange();
-    return s_range;
-}
-
-ProcessImageRange ImageRangeForAddress(const void* address) noexcept
-{
-    return address != nullptr ? ComputeImageRange(address) : MainExecutableImageRange();
+    std::string name;
+    name.reserve(stem.size() + kSuffix.size());
+    name.append(stem);
+    name.append(kSuffix);
+    return name;
 }
 
 const char* GetEnv(const char* name) noexcept

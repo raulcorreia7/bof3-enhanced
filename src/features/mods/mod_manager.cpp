@@ -1,0 +1,540 @@
+#include "features/mods/mod_manager.h"
+
+#include "base/fs.h"
+#include "base/hash.h"
+#include "base/localization.h"
+#include "base/log.h"
+#include "features/mods/mod_catalog.h"
+#include "features/mods/v1/manifest.h"
+#include "runtime/settings/options.h"
+#include "ui/screens/mod_theme.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <format>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace engine
+{
+namespace
+{
+std::string SelectionKey(const ModPack& pack)
+{
+    std::string_view kind = "profile";
+    std::string_view data = pack.profile;
+    std::string source;
+    if (pack.mod)
+    {
+        kind = "script";
+        source = pack.manifest_text;
+        for (const auto& [name, text] : pack.scripts)
+        {
+            source.append(1, '\0').append(name).append(1, '\0').append(text);
+        }
+        data = source;
+    }
+    else if (!pack.theme.empty())
+    {
+        kind = "theme";
+        data = pack.theme;
+    }
+    else if (!pack.localization.empty())
+    {
+        kind = "localization";
+        data = pack.localization;
+    }
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());
+    auto hash = core::Fnv1a64({bytes, data.size()});
+    const auto* font = reinterpret_cast<const std::uint8_t*>(pack.font_hex.data());
+    hash = core::Fnv1a64Update(hash, {font, pack.font_hex.size()});
+    return std::format("{} {} {:016x}", pack.id, kind, hash);
+}
+
+std::set<std::string> ReadSelection(const std::filesystem::path& file,
+                                    std::size_t max_lines = 2 * kMaxCatalogPacks)
+{
+    std::set<std::string> keys;
+    if (!file.empty())
+    {
+        const auto input = core::OpenFile(file, "rb");
+        constexpr std::size_t kMaxLine = 256;
+        char line[kMaxLine]{};
+        while (input && keys.size() < max_lines &&
+               std::fgets(line, sizeof(line), input.get()) != nullptr)
+        {
+            const std::string_view text(line);
+            keys.emplace(text.substr(0, text.find_first_of("\r\n")));
+        }
+    }
+    return keys;
+}
+
+bool ValidDisplayPayload(const ModPack& pack)
+{
+    return (pack.theme.empty() || ValidateModTheme(pack.theme)) &&
+           (pack.localization.empty() ||
+            ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex));
+}
+
+bool WriteLines(const std::filesystem::path& file, std::string_view contents)
+{
+    const auto* data = reinterpret_cast<const std::uint8_t*>(contents.data());
+    return core::EnsureParentDir(file) && core::WriteFileAtomic(file, {data, contents.size()});
+}
+
+std::string ValueKey(const ModPack& pack, const modding::v1::Setting& setting)
+{
+    return std::format("{} {}", pack.id, setting.key);
+}
+
+bool SameSlot(const ModPack& lhs, const ModPack& rhs)
+{
+    return (!lhs.theme.empty() && !rhs.theme.empty()) ||
+           (!lhs.profile.empty() && !rhs.profile.empty()) ||
+           (!lhs.localization.empty() && !rhs.localization.empty());
+}
+} // namespace
+
+ModManager::~ModManager()
+{
+    if (!m_languages.empty())
+    {
+        (void)ui::Localization::ApplyLanguage({}, {});
+    }
+    if (std::ranges::any_of(m_items, [](const auto& item)
+                            { return item.enabled && !item.pack.theme.empty(); }))
+    {
+        (void)ApplyModTheme({});
+    }
+    if (std::ranges::any_of(m_items, [](const auto& item)
+                            { return item.enabled && !item.pack.localization.empty(); }))
+    {
+        (void)ui::Localization::ApplyModCatalog({});
+    }
+}
+
+bool ModManager::Open(const Options& options, const std::filesystem::path& exe_dir,
+                      const std::filesystem::path& settings_dir, Settings& settings,
+                      LaunchOverrides& overrides)
+{
+    if (options.vanilla || (options.headless && options.mod_ids.empty()))
+    {
+        return true;
+    }
+    if (!options.headless)
+    {
+        OpenLanguages(exe_dir / "languages", settings_dir);
+    }
+    if (options.mod_ids.empty() && options.mods_dir.empty() && !settings_dir.empty() &&
+        !options.offscreen)
+    {
+        m_selection = settings_dir / "mods.enabled";
+    }
+    if (!settings_dir.empty())
+    {
+        m_consent_file = settings_dir / "mods.internals";
+        m_values_file = settings_dir / "mods.settings";
+        constexpr std::size_t kMaxValues = 1024;
+        m_consent = ReadSelection(m_consent_file, kMaxValues);
+        for (const auto& line : ReadSelection(m_values_file, kMaxValues))
+        {
+            const auto split = line.find(' ', line.find(' ') + 1);
+            if (split != std::string::npos)
+            {
+                m_values[line.substr(0, split)] = line.substr(split + 1);
+            }
+        }
+    }
+    Discover(options.mods_dir, exe_dir, settings_dir);
+    return Activate(options, settings, overrides);
+}
+
+void ModManager::Discover(const std::filesystem::path& override_dir,
+                          const std::filesystem::path& exe_dir,
+                          const std::filesystem::path& settings_dir)
+{
+#if defined(__ANDROID__)
+    const auto bundled = exe_dir / "bundled-mods";
+#else
+    const auto bundled = exe_dir / "mods";
+#endif
+    const auto& user_root = settings_dir.empty() ? exe_dir : settings_dir;
+    m_directory = override_dir.empty() ? user_root / "mods" : override_dir;
+    std::set<std::string> ids;
+    const auto discover = [&](const std::filesystem::path& directory)
+    {
+        for (auto& pack : DiscoverMods(directory))
+        {
+            if (ValidDisplayPayload(pack) && ids.insert(pack.id).second)
+            {
+                m_items.push_back({std::move(pack)});
+            }
+        }
+    };
+    discover(m_directory);
+    if (override_dir.empty() && bundled != m_directory)
+    {
+        discover(bundled);
+    }
+    std::ranges::stable_sort(m_items, {}, [](const auto& item) { return item.pack.filename; });
+}
+
+bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> bytes)
+{
+    if (!CanInstall() || !ValidModId(id) || bytes.empty() || bytes.size() > kArchiveLimit ||
+        std::ranges::any_of(m_items, [&](const auto& item) { return item.pack.id == id; }))
+    {
+        return false;
+    }
+    const auto file = m_directory / std::format("bof3-{}.pk4", id);
+    const auto stage = m_directory / std::format(".bof3-{}.install", id);
+    std::error_code ec;
+    if (!core::EnsureParentDir(file) ||
+        !std::filesystem::is_directory(std::filesystem::symlink_status(m_directory, ec)) ||
+        !CanAddMod(m_directory, id) || !std::filesystem::create_directory(stage, ec))
+    {
+        return false;
+    }
+    const auto temp = stage / file.filename();
+    auto pack = core::WriteFileAtomic(temp, bytes) ? ReadModFile(temp) : std::nullopt;
+    const bool valid = pack && pack->id == id && ValidDisplayPayload(*pack);
+    // A previous installation may still be selected on disk. Never reactivate it silently.
+    const bool ready =
+        valid && (!ReadSelection(m_selection).contains(SelectionKey(*pack)) || SaveSelection());
+    if (ready)
+    {
+        // Publish the verified inode without replacing an existing file or link.
+        std::filesystem::create_hard_link(temp, file, ec);
+    }
+    const bool installed = ready && !ec;
+    std::filesystem::remove(temp, ec);
+    std::filesystem::remove(stage, ec);
+    if (!installed)
+    {
+        return false;
+    }
+    const auto pos = std::ranges::lower_bound(m_items, pack->filename, {},
+                                              [](const auto& item) { return item.pack.filename; });
+    m_items.insert(pos, InstalledMod{std::move(*pack)});
+    return true;
+}
+
+bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
+{
+    auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
+    const auto saved = ReadSelection(m_selection);
+    std::vector<std::pair<std::size_t, bool>> pending;
+    for (std::size_t i = 0; i < m_items.size(); ++i)
+    {
+        const auto& pack = m_items[i].pack;
+        const bool explicit_id = requested.erase(pack.id) != 0;
+        if (explicit_id || saved.contains(SelectionKey(pack)))
+        {
+            pending.emplace_back(i, explicit_id);
+        }
+    }
+    const auto enable = [&](const auto& entry)
+    {
+        const auto [i, explicit_id] = entry;
+        return !(explicit_id && ConflictsWithActive(m_items[i].pack)) && !NeedsConsent(i) &&
+               DependenciesAllow(i) && Change(i, settings, overrides);
+    };
+    while (std::erase_if(pending, enable) != 0)
+    {
+    }
+    if (!ReportUnresolved(pending))
+    {
+        return false;
+    }
+    if (!requested.empty())
+    {
+        core::Log::Error("mods", "Requested mod unavailable: {}", *requested.begin());
+    }
+    return requested.empty();
+}
+
+bool ModManager::ReportUnresolved(std::span<const std::pair<std::size_t, bool>> pending) const
+{
+    return std::ranges::all_of(
+        pending,
+        [this](const auto& entry)
+        {
+            const auto [i, explicit_id] = entry;
+            const auto& pack = m_items[i].pack;
+            if (explicit_id && ConflictsWithActive(pack))
+            {
+                core::Log::Error("mods", "Conflicting theme, video profile or localization: {}",
+                                 pack.id);
+                return false;
+            }
+            core::Log::Warn("mods", "Could not enable {}{}", pack.id,
+                            NeedsConsent(i) ? ": Game internals need consent under Gameplay > Mods"
+                                            : "");
+            return !explicit_id;
+        });
+}
+
+bool ModManager::ConflictsWithActive(const ModPack& pack) const
+{
+    return std::ranges::any_of(m_items, [&](const auto& other)
+                               { return other.enabled && SameSlot(pack, other.pack); });
+}
+
+bool ModManager::DependenciesAllow(std::size_t index) const
+{
+    std::vector<modding::v1::Node> nodes;
+    for (std::size_t i = 0; i < m_items.size(); ++i)
+    {
+        const auto& item = m_items[i];
+        if (item.pack.mod && item.enabled != (i == index))
+        {
+            nodes.push_back({item.pack.id, &*item.pack.mod});
+        }
+    }
+    const auto order = modding::v1::LoadOrder(nodes);
+    if (!order)
+    {
+        core::Log::Warn("mods", "{}", order.error());
+    }
+    return order.has_value();
+}
+
+std::vector<std::size_t> ModManager::LoadOrder() const
+{
+    std::vector<modding::v1::Node> nodes;
+    std::vector<std::size_t> indices;
+    for (std::size_t i = 0; i < m_items.size(); ++i)
+    {
+        const auto& item = m_items[i];
+        if (item.enabled && item.pack.mod)
+        {
+            nodes.push_back({item.pack.id, &*item.pack.mod});
+            indices.push_back(i);
+        }
+    }
+    auto order = modding::v1::LoadOrder(nodes).value_or(std::vector<std::size_t>{});
+    for (auto& i : order)
+    {
+        i = indices[i];
+    }
+    return order;
+}
+
+bool ModManager::NeedsConsent(std::size_t index) const
+{
+    if (index >= m_items.size())
+    {
+        return false;
+    }
+    const auto& pack = m_items[index].pack;
+    return pack.mod && !pack.mod->internals.empty() && !m_consent.contains(SelectionKey(pack));
+}
+
+bool ModManager::Consent(std::size_t index)
+{
+    if (index >= m_items.size())
+    {
+        return false;
+    }
+    m_consent.insert(SelectionKey(m_items[index].pack));
+    std::string contents;
+    for (const auto& key : m_consent)
+    {
+        contents += key + "\n";
+    }
+    if (!m_consent_file.empty() && !WriteLines(m_consent_file, contents))
+    {
+        core::Log::Warn("mods", "Could not save the Game internals consent.");
+    }
+    return true;
+}
+
+int ModManager::SettingValue(std::size_t index, std::size_t setting) const
+{
+    const auto& pack = m_items.at(index).pack;
+    if (!pack.mod || setting >= pack.mod->settings.size())
+    {
+        return 0;
+    }
+    const auto& spec = pack.mod->settings[setting];
+    const auto found = m_values.find(ValueKey(pack, spec));
+    if (found == m_values.end())
+    {
+        return spec.initial;
+    }
+    const std::string_view text = found->second;
+    if (spec.type == modding::v1::SettingType::Choice)
+    {
+        const auto choice = std::ranges::find(spec.choices, text);
+        return choice == spec.choices.end() ? spec.initial
+                                            : static_cast<int>(choice - spec.choices.begin());
+    }
+    int value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    const bool valid = error == std::errc{} && end == text.data() + text.size() &&
+                       value >= spec.min && value <= spec.max;
+    return valid ? value : spec.initial;
+}
+
+bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
+{
+    if (index >= m_items.size())
+    {
+        return false;
+    }
+    const auto& pack = m_items[index].pack;
+    if (!pack.mod || setting >= pack.mod->settings.size())
+    {
+        return false;
+    }
+    const auto& spec = pack.mod->settings[setting];
+    if (value < spec.min || value > spec.max)
+    {
+        return false;
+    }
+    m_values[ValueKey(pack, spec)] = spec.type == modding::v1::SettingType::Choice
+                                         ? spec.choices[static_cast<std::size_t>(value)]
+                                         : std::to_string(value);
+    std::string contents;
+    for (const auto& [key, stored] : m_values)
+    {
+        contents += std::format("{} {}\n", key, stored);
+    }
+    if (!m_values_file.empty() && !WriteLines(m_values_file, contents))
+    {
+        core::Log::Warn("mods", "Could not save mod settings. Changes apply to this run only.");
+    }
+    return true;
+}
+
+bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
+                              LaunchOverrides& overrides)
+{
+    const auto& pack = item.pack;
+    if (pack.mod)
+    {
+        return true;
+    }
+    if (!pack.theme.empty())
+    {
+        return ApplyModTheme(item.enabled ? std::string_view{} : pack.theme);
+    }
+    if (!pack.localization.empty())
+    {
+        return item.enabled ? ui::Localization::ApplyModCatalog({})
+                            : ui::Localization::ApplyModCatalog(pack.localization, pack.font_hex);
+    }
+    if (!item.enabled)
+    {
+        return m_profile.Enable(pack.profile, settings, overrides);
+    }
+    m_profile.Disable(settings, overrides);
+    return true;
+}
+
+bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& overrides)
+{
+    auto& item = m_items[index];
+    const auto& pack = item.pack;
+    if (!ApplyPayload(item, settings, overrides))
+    {
+        return false;
+    }
+    if (!item.enabled)
+    {
+        for (auto& other : m_items)
+        {
+            if (SameSlot(pack, other.pack))
+            {
+                other.enabled = false;
+            }
+        }
+    }
+    item.enabled = !item.enabled;
+    item.started = false;
+    m_start_pending = m_start_pending || (item.enabled && !pack.scripts.empty());
+    m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
+                                        { return mod.enabled && !mod.pack.scripts.empty(); });
+    core::Log::Info("mods", "{} {}", pack.id, item.enabled ? "enabled" : "disabled");
+    return true;
+}
+
+std::string ModManager::Manifest(bool scripts_only) const
+{
+    std::string contents;
+    for (const auto& item : m_items)
+    {
+        if (item.enabled && (!scripts_only || !item.pack.scripts.empty()))
+        {
+            contents += SelectionKey(item.pack) + "\n";
+        }
+    }
+    return contents;
+}
+
+std::string ModManager::ActiveModSetToken() const
+{
+    const auto order = LoadOrder();
+    if (order.empty())
+    {
+        return {};
+    }
+    std::string summary;
+    std::string payload;
+    for (const std::size_t index : order)
+    {
+        const ModPack& pack = m_items[index].pack;
+        if (!summary.empty())
+        {
+            summary.push_back(',');
+        }
+        const std::string_view ver =
+            pack.mod && pack.mod->version ? std::string_view(*pack.mod->version) : "0";
+        summary += std::format("{}@{}", pack.id, ver);
+        payload += SelectionKey(pack);
+        payload.push_back('\n');
+        if (pack.mod)
+        {
+            for (std::size_t s = 0; s < pack.mod->settings.size(); ++s)
+            {
+                payload +=
+                    std::format("{}={}\n", pack.mod->settings[s].key, SettingValue(index, s));
+            }
+        }
+    }
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(payload.data());
+    const std::uint64_t hash = core::Fnv1a64({bytes, payload.size()});
+    return std::format("{}#{:016x}", summary, hash);
+}
+
+bool ModManager::SaveSelection() const
+{
+    return WriteLines(m_selection, Manifest());
+}
+
+bool ModManager::Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides)
+{
+    if (index >= m_items.size() || (!m_items[index].enabled && NeedsConsent(index)) ||
+        !DependenciesAllow(index) || !Change(index, settings, overrides))
+    {
+        return false;
+    }
+    if (!m_selection.empty() && !SaveSelection())
+    {
+        core::Log::Warn("mods",
+                        "Could not save the selected mods. Changes apply to this run only.");
+    }
+    return true;
+}
+} // namespace engine

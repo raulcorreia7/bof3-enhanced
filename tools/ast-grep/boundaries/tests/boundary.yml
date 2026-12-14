@@ -1,0 +1,31 @@
+id: boundary
+valid:
+  - 'const char* text = "app/enhanced/game_main.h";'
+invalid:
+  - '#include "menu/save_data.h"'
+  - 'engine::Config options;'
+---
+id: sdl
+valid:
+  - 'const char* text = "SDL_Event";'
+  - 'class CSDLInput {};'
+invalid:
+  - '#include <SDL3/SDL.h>'
+  - 'union SDL_Event;'
+  - 'auto flag = SDL_INIT_AUDIO;'
+---
+id: sdk
+valid:
+  - '/* POLY_F3 */ VideoRect area;'
+  - '#include "console/kernel/psyq_ext.h"'
+invalid:
+  - '#include "console/psyq/libgpu.h"'
+  - 'POLY_FT4 packet;'
+  - 'u_long count;'
+---
+id: os
+valid:
+  - 'auto window = 0;'
+invalid:
+  - 'ucontext_t ctx;'
+  - '#include <windows.h>'

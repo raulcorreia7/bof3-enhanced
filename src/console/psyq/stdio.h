@@ -8,4 +8,14 @@
 #include_next <stdio.h>
 #endif
 
+#if defined(__ANDROID__) && defined(BOF3_PORT) && !defined(__cplusplus)
+// The game uses two-argument sprintf for preformatted labels. Pass labels as
+// data while leaving real format calls and Bionic's fortified checks intact.
+#define BOF3_COPY_LABEL(dest, text) sprintf((char*)(dest), "%s", (const char*)(text))
+#define BOF3_FORMAT_SELECT(fn, ...) fn
+#define sprintf(dest, format, ...)                                                                 \
+    BOF3_FORMAT_SELECT(__VA_OPT__(sprintf, ) BOF3_COPY_LABEL)(dest,                                \
+                                                              format __VA_OPT__(, ) __VA_ARGS__)
+#endif
+
 #endif

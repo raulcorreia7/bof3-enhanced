@@ -1,25 +1,26 @@
 #pragma once
 
-#include "base/raii.h"
 #include "console/pad_bits.h"
 
+#include "base/raii.h"
+#include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <memory>
+#include <utility>
 
 struct SDL_Gamepad;
 
-namespace host
+namespace frontend
 {
 
 [[nodiscard]] std::uint16_t PollDefaultKeyboard();
-[[nodiscard]] std::uint16_t TouchPointToPadBit(float x, float y) noexcept;
+void ConfigureGamepadHints();
 void MergeGamepadState(SDL_Gamepad* pad, psx::PadDeviceState& out);
-[[nodiscard]] psx::PadDeviceState SampleAnyGamepad();
 [[nodiscard]] std::uint16_t PadStateToDigital(const psx::PadDeviceState& state) noexcept;
 
 class GamepadPool
@@ -39,6 +40,10 @@ public:
     [[nodiscard]] bool HasId(std::uint32_t id) const noexcept;
     SDL_Gamepad* Add(std::uint32_t id, bool log_events = false);
     bool Remove(std::uint32_t id, bool log_events = false);
+    void NoteActivity(std::uint32_t id) noexcept;
+    [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
+                              std::uint32_t duration_ms) noexcept;
+    void StopRumble() noexcept;
 
     [[nodiscard]] std::size_t Size() const noexcept { return m_count; }
 
@@ -58,23 +63,67 @@ private:
         core::UniqueHandle<SDL_Gamepad, Deleter> pad;
     };
 
+    [[nodiscard]] SDL_Gamepad* FindConnectedPad(std::uint32_t id) const noexcept;
+
     std::array<Slot, kMaxGamepads> m_pads{};
     std::size_t m_count = 0U;
+    std::uint32_t m_last_active_id = 0U;
+    bool m_rumbling = false;
 };
 
-class IHostInput
+enum class FingerPhase : std::uint8_t
 {
-public:
-    virtual ~IHostInput() = default;
-
-    [[nodiscard]] virtual std::uint16_t PollPort1() const = 0;
+    Down,
+    Move,
+    Up,
 };
 
-class DefaultPadHost final : public IHostInput, public IEventListener
+class TouchInput
 {
 public:
-    static constexpr std::size_t kMaxTouchFingers = 8U;
+    explicit TouchInput(bool shortcuts);
+    ~TouchInput();
+    TouchInput(const TouchInput&) = delete;
+    TouchInput& operator=(const TouchInput&) = delete;
+    TouchInput(TouchInput&&) = delete;
+    TouchInput& operator=(TouchInput&&) = delete;
 
+    [[nodiscard]] IEventListener& Events() noexcept { return *m_events; }
+
+    void Finger(FingerPhase phase, std::uint64_t id, std::uint32_t window_id,
+                core::Vec2 normalized);
+    void WindowChanged(std::uint32_t window_id);
+    void ConfigureFromHostWindow();
+
+    void Back() noexcept { m_back = true; }
+
+    void Release() noexcept;
+
+    [[nodiscard]] bool TakeBack() noexcept { return std::exchange(m_back, false); }
+
+    [[nodiscard]] bool Active() const noexcept { return m_active; }
+
+    [[nodiscard]] TouchPadController& Pad() noexcept { return m_pad; }
+
+    [[nodiscard]] const TouchPadController& Pad() const noexcept { return m_pad; }
+
+private:
+    void Configure(std::uint32_t window_id);
+
+    TouchPadController m_pad;
+    std::unique_ptr<IEventListener> m_events;
+    std::uint32_t m_window = 0U;
+    core::Vec2 m_size{};
+    bool m_shortcuts = false;
+    bool m_active = false;
+    bool m_back = false;
+};
+
+class IOverlayHooks;
+
+class DefaultPadHost final : public IEventListener
+{
+public:
     DefaultPadHost();
     ~DefaultPadHost() override;
 
@@ -82,24 +131,14 @@ public:
     DefaultPadHost& operator=(const DefaultPadHost&) = delete;
 
     void OnEvent(const SDL_Event& event) override;
-    [[nodiscard]] std::uint16_t PollPort1() const override;
+    [[nodiscard]] std::uint16_t PollPort1();
 
 private:
-    struct TouchFinger
-    {
-        std::uint64_t id = 0U;
-        float x = 0.0F;
-        float y = 0.0F;
-    };
+    void ShowTouchOverlay();
 
-    void UpdateFinger(std::uint64_t id, float x, float y) noexcept;
-    void ReleaseFinger(std::uint64_t id) noexcept;
-    [[nodiscard]] std::uint16_t PollTouch() const noexcept;
-
-    mutable GamepadPool m_pads;
-    mutable std::vector<std::uint32_t> m_pending_pads;
-    std::array<TouchFinger, kMaxTouchFingers> m_fingers{};
-    std::size_t m_finger_count = 0U;
+    GamepadPool m_pads;
+    TouchInput m_touch{false};
+    std::unique_ptr<IOverlayHooks> m_overlay;
 };
 
-}
+} // namespace frontend

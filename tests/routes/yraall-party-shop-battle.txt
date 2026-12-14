@@ -1,0 +1,23 @@
+# Dauna train -> Cedar Woods -> Rei's house -> Yraall world map -> McNeil Village ->
+# Yraall Road (3-member party) -> Party Menu (all 6 pages) -> McNeil Item Shop (Buy/Sell) ->
+# World Map -> ! encounter (area029/13) -> random battle won (batl_end/00).
+require fast-cd-load
+include mcneil-shop
+
+step "Exit McNeil Village, enter ! encounter and win random battle"
+hold up left for 450
+hold up right for 30
+hold up left for 300
+wait vblanks 120
+hold up left for 40
+wait vblanks 30
+hold cross for 6
+wait image emi/world00/area029/13 timeout 300
+wait vblanks 180
+hold up right for 200
+hold down left for 120
+wait vblanks 180
+press cross every 15 for 3500
+expect image emi/battle/batl_end/00 loaded
+shot after_battle_won
+expect no crash

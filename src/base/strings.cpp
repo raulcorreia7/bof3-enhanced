@@ -1,6 +1,8 @@
 #include "base/strings.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,7 +36,7 @@ constexpr char ToUpperAsciiChar(char ch) noexcept
     return ch;
 }
 
-}
+} // namespace
 
 std::string_view TrimAscii(std::string_view text) noexcept
 {
@@ -116,6 +118,24 @@ std::vector<std::string_view> SplitTrimmed(std::string_view text, char delimiter
         text.remove_prefix(pos + 1);
     }
     return parts;
+}
+
+std::string HexEncode(std::span<const std::uint8_t> bytes, bool uppercase)
+{
+    constexpr std::string_view kLower = "0123456789abcdef";
+    constexpr std::string_view kUpper = "0123456789ABCDEF";
+    constexpr unsigned kHighNibbleShift = 4U;
+    constexpr std::uint8_t kLowNibbleMask = 0x0FU;
+    const std::string_view digits = uppercase ? kUpper : kLower;
+
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const std::uint8_t byte : bytes)
+    {
+        out.push_back(digits[byte >> kHighNibbleShift]);
+        out.push_back(digits[byte & kLowNibbleMask]);
+    }
+    return out;
 }
 
 }

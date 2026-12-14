@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 
 namespace psx
 {
@@ -34,9 +36,21 @@ void YieldOneVBlank();
 
 [[nodiscard]] bool IsInGameFiber() noexcept;
 
+void SetResumeSite(std::uint8_t site) noexcept;
+
 [[nodiscard]] int ActiveThreadIndex();
 
-void SetResumeSite(std::uint8_t site) noexcept;
-[[nodiscard]] bool AnyThreadAtResumeSite(int (*matches)(std::uint8_t)) noexcept;
+using ResumeSites = std::array<std::uint8_t, 8>;
+inline constexpr ResumeSites kGameLoopSites{1, 7};
+
+// A suspended main thread and every open worker must have published an audited site.
+[[nodiscard]] std::optional<ResumeSites> CurrentResumeSites() noexcept;
+[[nodiscard]] bool ValidResumeSites(const ResumeSites& sites) noexcept;
+[[nodiscard]] bool IsGameLoopSites(const ResumeSites& sites) noexcept;
+using WorkerEntry = std::int32_t (*)();
+[[nodiscard]] bool CanResume(const ResumeSites& saved, WorkerEntry game_loop = nullptr) noexcept;
+
+[[nodiscard]] bool RestoreWorkers(const ResumeSites& saved, WorkerEntry game_loop);
+void RetireUnsavedWorkers(const ResumeSites& saved) noexcept;
 
 }

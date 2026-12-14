@@ -1,10 +1,15 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace core
 {
@@ -19,17 +24,41 @@ enum class LogLevel : std::int8_t
     Trace = 4,
 };
 
+struct LogEntry
+{
+    std::uint64_t seq = 0U;
+    std::int64_t epoch_ms = 0;
+    LogLevel level = LogLevel::Info;
+    std::string category{};
+    std::string message{};
+};
+
 struct Log
 {
     using Level = LogLevel;
 
-    static void SetLevel(Level level) noexcept;
-    [[nodiscard]] static Level GetLevel() noexcept;
-    [[nodiscard]] static bool ShouldLog(Level level, std::string_view channel = {}) noexcept;
-    static void SetStderr(bool on) noexcept;
+    static constexpr std::size_t kDefaultMaxFileBytes = std::size_t{4U} * 1024U * 1024U;
+
+    static std::optional<Level> ParseLevel(std::string_view name);
+    static std::optional<Level> ParseChannelLevel(std::string_view name);
+    static Level Shift(Level level, int steps);
+    static void SetLevel(Level level);
+    static Level GetLevel();
+    static void SetChannelLevel(std::string_view channel, Level level);
+    static void ClearChannelLevel(std::string_view channel);
+    static void ClearChannelLevels();
+    static bool ApplyChannelSpec(std::string_view spec, std::string* error_out = nullptr);
+    [[nodiscard]] static Level EffectiveChannelLevel(std::string_view channel) noexcept;
+    [[nodiscard]] static bool ShouldLog(Level level, std::string_view channel) noexcept;
+    static void SetStderr(bool on);
+    static void SetMaxFileBytes(std::size_t max_bytes);
     static bool Open(const std::filesystem::path& file);
+    static std::filesystem::path Path();
     static void Flush();
     static void Close();
+    static std::size_t CopyTailUnsafe(std::span<char> out) noexcept;
+    static std::size_t ReadRing(std::uint64_t since_seq, std::vector<LogEntry>& out,
+                                std::size_t max_entries = 0U);
     static void Write(Level level, std::string_view category, std::string_view message);
 
     template <typename... Args>
@@ -80,7 +109,7 @@ struct Log
     }
 };
 
-}
+} // namespace core
 
 #define BOF3_LOG(level, channel, ...)                                                              \
     do                                                                                             \

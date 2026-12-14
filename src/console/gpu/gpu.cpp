@@ -1,10 +1,12 @@
-#include "base/bits.h"
-#include "base/math.h"
+#include "console/bus/address_space.h"
+#include "console/gpu/precision.h"
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/libetc.h"
 #include "console/psyq/libgpu.h"
 
+#include "base/bits.h"
+#include "base/math.h"
 #include "gpu_tag.h"
 
 #include <algorithm>
@@ -13,6 +15,8 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <type_traits>
+#include <vector>
 
 namespace
 {
@@ -134,6 +138,8 @@ using DrawSyncCbFn = void (*)();
 DrawSyncCbFn s_draw_sync_cb = nullptr;
 psx::Gp0PacketObserverFn s_gp0_observer = nullptr;
 psx::IVideo* s_active_video = nullptr;
+psx::OrderingTableClipFn s_ordering_table_clip = nullptr;
+psx::PrimitiveOwnerFn s_primitive_owner = nullptr;
 
 psx::VideoRect ToVideoRect(const RECT& r) noexcept
 {
@@ -146,6 +152,20 @@ bool s_gpu_busy = false;
 int s_graph_debug = 0;
 DRAWENV s_draw_env{};
 DISPENV s_disp_env{};
+
+constexpr std::size_t kGpuGlobalsPadBytes = 3U;
+
+struct GpuGlobalsPod
+{
+    DRAWENV draw_env{};
+    DISPENV disp_env{};
+    std::uint32_t draw_sync_cb_guest = 0U;
+    std::int32_t graph_debug = 0;
+    std::uint8_t gpu_busy = 0U;
+    std::array<std::uint8_t, kGpuGlobalsPadBytes> pad{};
+};
+
+static_assert(std::is_trivially_copyable_v<GpuGlobalsPod>);
 
 std::uint32_t PackXY(int x, int y) noexcept
 {
@@ -504,10 +524,67 @@ psx::VideoDisplayMode BuildDisplayMode(const DISPENV& env, int video_mode) noexc
     return mode;
 }
 
+void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, const void* end)
+{
+    bool clipped = false;
+    void* cur = root;
+    for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
+    {
+        if (cur == begin || cur == end)
+        {
+            clipped = cur == begin;
+            video->SetViewportClip(clipped);
+        }
+        const std::uint64_t tag = GpuLoadTag(cur);
+        const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
+        if (len > 0U)
+        {
+            DispatchPacketWords(video, GpuPayloadWords(cur), len);
+        }
+        const std::uint64_t next = tag & kGpuTermAddr;
+        if (next == kGpuTermAddr)
+        {
+            break;
+        }
+        cur = GpuDecodePtr(next);
+    }
+    if (clipped)
+    {
+        video->SetViewportClip(false);
+    }
+}
+
 }
 
 namespace psx
 {
+void SetOrderingTableClip(OrderingTableClipFn query) noexcept
+{
+    s_ordering_table_clip = query;
+}
+
+void SetPrimitiveOwner(PrimitiveOwnerFn query) noexcept
+{
+    s_primitive_owner = query;
+}
+
+PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
+{
+    PrimitiveOwner owner{};
+    if (s_primitive_owner != nullptr)
+    {
+        const std::int16_t* anchor = nullptr;
+        owner.name = s_primitive_owner(packet, &anchor);
+        if (anchor != nullptr)
+        {
+            owner.anchor_x = anchor[0];
+            owner.anchor_y = anchor[1];
+            owner.anchored = true;
+        }
+    }
+    return owner;
+}
+
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept
 {
     s_gp0_observer = observer;
@@ -527,6 +604,7 @@ IVideo* SetActiveVideo(IVideo* video) noexcept
 
 void ResetGpuGlobals() noexcept
 {
+    InvalidateProjection();
     s_draw_sync_cb = nullptr;
     s_pending_stores.fill({});
     s_pending_store_count = 0U;
@@ -536,6 +614,72 @@ void ResetGpuGlobals() noexcept
     s_disp_env = {};
 }
 
+bool HasPendingGpuStores() noexcept
+{
+    return s_pending_store_count != 0U;
+}
+
+std::size_t GpuGlobalsSnapshotSize() noexcept
+{
+    return sizeof(GpuGlobalsPod);
+}
+
+bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out)
+{
+    std::uint32_t cb_guest = 0U;
+    if (s_draw_sync_cb != nullptr)
+    {
+        cb_guest = PackableGuestAddress(
+            reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(s_draw_sync_cb)));
+        if (cb_guest == 0U)
+        {
+            return false;
+        }
+    }
+    const GpuGlobalsPod pod{
+        .draw_env = s_draw_env,
+        .disp_env = s_disp_env,
+        .draw_sync_cb_guest = cb_guest,
+        .graph_debug = s_graph_debug,
+        .gpu_busy = static_cast<std::uint8_t>(s_gpu_busy ? 1U : 0U),
+    };
+    out.resize(sizeof(pod));
+    std::memcpy(out.data(), &pod, sizeof(pod));
+    return true;
+}
+
+bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    if (data.size() != sizeof(GpuGlobalsPod))
+    {
+        return false;
+    }
+    GpuGlobalsPod pod{};
+    std::memcpy(&pod, data.data(), sizeof(pod));
+    return pod.draw_sync_cb_guest == 0U || HostPointer(pod.draw_sync_cb_guest) != nullptr;
+}
+
+bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    if (!ValidateGpuGlobalsSnapshot(data))
+    {
+        return false;
+    }
+    GpuGlobalsPod pod{};
+    InvalidateProjection();
+    std::memcpy(&pod, data.data(), sizeof(pod));
+    s_draw_env = pod.draw_env;
+    s_disp_env = pod.disp_env;
+    s_draw_sync_cb = pod.draw_sync_cb_guest != 0U
+                         ? reinterpret_cast<DrawSyncCbFn>(reinterpret_cast<std::uintptr_t>(
+                               HostPointer(pod.draw_sync_cb_guest)))
+                         : nullptr;
+    s_graph_debug = pod.graph_debug;
+    s_gpu_busy = pod.gpu_busy != 0U;
+    s_pending_stores.fill({});
+    s_pending_store_count = 0U;
+    return true;
+}
 }
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -708,22 +852,13 @@ extern "C"
             return;
         }
         psx::IVideo* const video = (s_gp0_observer == nullptr) ? psx::ActiveVideo() : nullptr;
-        void* cur = p;
-        for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
+        const void* begin = nullptr;
+        const void* end = nullptr;
+        if (video && s_ordering_table_clip && psx::WidescreenHostExtraCols() > 0)
         {
-            const std::uint64_t tag = GpuLoadTag(cur);
-            const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
-            if (len > 0U)
-            {
-                DispatchPacketWords(video, GpuPayloadWords(cur), len);
-            }
-            const std::uint64_t next = tag & kGpuTermAddr;
-            if (next == kGpuTermAddr)
-            {
-                break;
-            }
-            cur = GpuDecodePtr(next);
+            s_ordering_table_clip(p, &begin, &end);
         }
+        DispatchOrderingTable(video, p, begin, end);
     }
 
     void DrawOTag2(OT_TYPE* p)

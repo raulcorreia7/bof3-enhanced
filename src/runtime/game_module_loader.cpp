@@ -1,7 +1,6 @@
 #include "runtime/game_module_loader.h"
 
 #include "base/os.h"
-
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
@@ -9,79 +8,58 @@
 #include <format>
 #include <optional>
 #include <string>
-#include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace machine
 {
 namespace
 {
-
-std::string PathToUtf8(const std::filesystem::path& path)
+std::string PathUtf8(const std::filesystem::path& path)
 {
-    const std::u8string utf8 = path.u8string();
-    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+    const std::u8string u8 = path.u8string();
+    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
 }
 
-bool ValidateDescriptor(const std::filesystem::path& path, const GameModuleHost& host,
-                        const GameModuleDescriptor& desc, std::string& error_out)
+bool ValidateDescriptor(const std::filesystem::path& module_path, const GameModuleHost& host,
+                        const GameModuleDescriptor& descriptor, std::string& error_out)
 {
-    const std::string display = PathToUtf8(path);
-    if (desc.magic != kGameModuleMagic)
+    const std::string display_path = PathUtf8(module_path);
+    if (descriptor.magic != kGameModuleMagic)
     {
         error_out = std::format(R"(game module "{}" magic mismatch (expected {:#x}, got {:#x}))",
-                                display, kGameModuleMagic, desc.magic);
+                                display_path, kGameModuleMagic, descriptor.magic);
         return false;
     }
-    if (desc.abi_version != kGameModuleAbiVersion)
+    if (descriptor.abi_version != kGameModuleAbiVersion)
     {
         error_out = std::format(R"(game module "{}" ABI version mismatch (expected {}, got {}))",
-                                display, kGameModuleAbiVersion, desc.abi_version);
+                                display_path, kGameModuleAbiVersion, descriptor.abi_version);
         return false;
     }
-    if (desc.struct_size != sizeof(GameModuleDescriptor) || desc.game_struct_size != sizeof(Game))
+    if (descriptor.edition == GameModuleEdition::kUnknown || descriptor.edition != host.edition)
     {
-        error_out = std::format(R"(game module "{}" ABI layout mismatch)", display);
+        error_out = std::format(R"(game module "{}" edition mismatch (expected {}, got {}))",
+                                display_path, GameModuleEditionName(host.edition),
+                                GameModuleEditionName(descriptor.edition));
         return false;
     }
-    if (desc.module_id != host.module_id)
+    if (descriptor.struct_size != sizeof(GameModuleDescriptor) ||
+        descriptor.game_struct_size != sizeof(Game))
     {
-        error_out = std::format(R"(game module "{}" id mismatch (expected "{}", got "{}"))",
-                                display, host.module_id, desc.module_id);
+        error_out = std::format(R"(game module "{}" layout size mismatch (descriptor={} game={}))",
+                                display_path, descriptor.struct_size, descriptor.game_struct_size);
         return false;
     }
-    if (desc.module_version.empty())
+    if (descriptor.module_id == nullptr || descriptor.module_id[0] == '\0' ||
+        descriptor.game.main == nullptr || descriptor.game.on_boot == nullptr)
     {
-        error_out = std::format(R"(game module "{}" reported empty module_version)", display);
-        return false;
-    }
-    if (desc.game == nullptr || desc.game->main == nullptr || desc.game->on_boot == nullptr ||
-        desc.is_loading_title == nullptr)
-    {
-        error_out = std::format(R"(game module "{}" returned incomplete callbacks)", display);
+        error_out =
+            std::format(R"(game module "{}" returned incomplete game descriptor)", display_path);
         return false;
     }
     return true;
 }
-
-}
-
-std::string DefaultGameModuleFilename()
-{
-#if CORE_PLATFORM_WINDOWS
-    return "game.dll";
-#elif CORE_PLATFORM_MACOS
-    return "game.dylib";
-#else
-    return "game.so";
-#endif
-}
-
-LoadedGameModule::LoadedGameModule(void* handle, SharedLibraryOps ops,
-                                   GameModuleDescriptor descriptor,
-                                   std::filesystem::path path) noexcept
-    : m_handle(handle), m_ops(ops), m_descriptor(descriptor), m_path(std::move(path))
-{
 }
 
 LoadedGameModule::~LoadedGameModule()
@@ -120,66 +98,94 @@ LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
     return *this;
 }
 
-std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path& exe_dir)
+std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path& executable_path)
 {
-    if (const char* override_path = core::GetEnv("BOF3_GAME_MODULE");
-        override_path != nullptr && override_path[0] != '\0')
+    const char* override_path = core::GetEnv("BOF3_GAME_MODULE");
+    if (override_path != nullptr && override_path[0] != '\0')
     {
         return {override_path};
     }
-    const std::string filename = DefaultGameModuleFilename();
-    return exe_dir.empty() ? std::filesystem::path(filename) : exe_dir / filename;
+
+    const std::string filename = core::SharedLibraryFilename(kDefaultGameModuleStem);
+    if (!executable_path.empty())
+    {
+        std::error_code ec;
+        const std::filesystem::path resolved = std::filesystem::canonical(executable_path, ec);
+        const std::filesystem::path& base = ec ? executable_path : resolved;
+        const std::filesystem::path exe_dir = base.parent_path();
+        if (!exe_dir.empty())
+        {
+            return exe_dir / filename;
+        }
+    }
+    return {filename};
 }
 
-std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::path& path,
+namespace
+{
+bool ResolveDescriptor(const std::filesystem::path& module_path, void* handle,
+                       const GameModuleHost& host, const SharedLibraryOps& ops,
+                       GameModuleDescriptor& descriptor_out, std::string& error_out)
+{
+    std::string loader_error;
+    const SharedLibraryOps::FunctionPtr raw_symbol =
+        ops.find_function(handle, kGameModuleEntrySymbol, loader_error);
+    const std::string display_path = PathUtf8(module_path);
+    if (raw_symbol == nullptr)
+    {
+        error_out = std::format(R"(game module "{}" is missing entry symbol "{}": {})",
+                                display_path, kGameModuleEntrySymbol, loader_error);
+        return false;
+    }
+    const auto init_fn = reinterpret_cast<GameModuleInitFn>(raw_symbol);
+    if (!init_fn(&host, &descriptor_out))
+    {
+        error_out = std::format(
+            R"(game module "{}" rejected host ABI (edition={} magic={:#x} version={} host_size={} game_size={}))",
+            display_path, GameModuleEditionName(host.edition), kGameModuleMagic,
+            kGameModuleAbiVersion, sizeof(GameModuleHost), sizeof(Game));
+        return false;
+    }
+    return ValidateDescriptor(module_path, host, descriptor_out, error_out);
+}
+} // namespace
+
+std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::path& module_path,
                                                        const GameModuleHost& host,
                                                        const SharedLibraryOps& ops,
                                                        std::string& error_out)
 {
     error_out.clear();
-    const std::string utf8_path = PathToUtf8(path);
-    if (ops.open == nullptr || ops.symbol == nullptr || ops.close == nullptr)
+    if (module_path.empty() || ops.open == nullptr || ops.find_function == nullptr ||
+        ops.close == nullptr)
     {
-        error_out = "shared library loader callbacks are not configured";
+        error_out = module_path.empty() ? "game module path is empty"
+                                        : "shared library backend is not configured";
         return std::nullopt;
     }
 
-    std::string loader_err;
-    void* const handle = ops.open(utf8_path.c_str(), loader_err);
+    std::string loader_error;
+    void* const handle = ops.open(module_path, loader_error);
     if (handle == nullptr)
     {
-        error_out = std::format(R"(failed to load game module "{}": {})", utf8_path,
-                                loader_err.empty() ? "unknown error" : loader_err);
+        error_out = std::format(R"(failed to load game module "{}": {})", PathUtf8(module_path),
+                                loader_error);
         return std::nullopt;
     }
 
-    void* const raw_entry = ops.symbol(handle, kGameModuleEntrySymbol, loader_err);
-    if (raw_entry == nullptr)
-    {
-        ops.close(handle);
-        error_out = std::format(R"(game module "{}" missing entry symbol "{}": {})", utf8_path,
-                                kGameModuleEntrySymbol,
-                                loader_err.empty() ? "symbol not found" : loader_err);
-        return std::nullopt;
-    }
-
-    auto init_fn = reinterpret_cast<GameModuleInitFn>(raw_entry);
     GameModuleDescriptor descriptor{};
-    if (!init_fn(&host, &descriptor))
-    {
-        ops.close(handle);
-        error_out = std::format(R"(game module "{}" rejected host ABI (version {}))", utf8_path,
-                                host.abi_version);
-        return std::nullopt;
-    }
-
-    if (!ValidateDescriptor(path, host, descriptor, error_out))
+    if (!ResolveDescriptor(module_path, handle, host, ops, descriptor, error_out))
     {
         ops.close(handle);
         return std::nullopt;
     }
 
-    return LoadedGameModule(handle, ops, descriptor, path);
+    LoadedGameModule loaded;
+    loaded.m_handle = handle;
+    loaded.m_ops = ops;
+    loaded.m_descriptor = descriptor;
+    loaded.m_path = module_path;
+    return loaded;
 }
 
 }

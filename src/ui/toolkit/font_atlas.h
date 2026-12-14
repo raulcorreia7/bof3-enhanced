@@ -1,0 +1,170 @@
+#pragma once
+
+#include "ui/toolkit/backend.h"
+
+#include <cstdint>
+#include <stb_rect_pack.h>
+#include <stb_truetype.h>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace engine::ui
+{
+
+class BitmapFont;
+struct BitmapGlyph;
+
+enum class FontLayout : std::uint8_t
+{
+    Default,
+    Game,
+};
+
+struct BakedGlyph
+{
+    float x0 = 0.0F;
+    float y0 = 0.0F;
+    float x1 = 0.0F;
+    float y1 = 0.0F;
+    float u0 = 0.0F;
+    float v0 = 0.0F;
+    float u1 = 0.0F;
+    float v1 = 0.0F;
+    float advance_x = 0.0F;
+    bool visible = false;
+};
+
+class FontAtlas
+{
+public:
+    explicit FontAtlas(const BitmapFont* bitmap_font = nullptr) : m_bitmap_font(bitmap_font) {}
+
+    [[nodiscard]] bool Init();
+
+    void Reset() noexcept;
+
+    [[nodiscard]] bool Ready() const noexcept { return m_ready; }
+
+    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold,
+                                   FontLayout layout) const;
+    [[nodiscard]] const BakedGlyph* GetGlyph(char32_t cp, float baked_size, bool bold,
+                                             FontLayout layout);
+
+    [[nodiscard]] int Width() const noexcept { return m_width; }
+
+    [[nodiscard]] int Height() const noexcept { return m_height; }
+
+    [[nodiscard]] std::uint32_t Generation() const noexcept { return m_generation; }
+
+    [[nodiscard]] bool Dirty() const noexcept { return m_dirty; }
+
+    void ClearDirty() noexcept { m_dirty = false; }
+
+    [[nodiscard]] Vec2 WhiteUv() const noexcept
+    {
+        constexpr float kHalf = 0.5F;
+        return {kHalf / static_cast<float>(m_width), kHalf / static_cast<float>(m_height)};
+    }
+
+    [[nodiscard]] CpuTextureView TextureView() const noexcept
+    {
+        return {m_pixels.data(), m_width, m_height, false};
+    }
+
+    [[nodiscard]] const std::vector<std::uint8_t>& Pixels() const noexcept { return m_pixels; }
+
+    [[nodiscard]] static float QuantizeSize(float size) noexcept;
+
+private:
+    struct GlyphSource
+    {
+        const stbtt_fontinfo* font = nullptr;
+        const BitmapGlyph* bitmap = nullptr;
+        int index = 0;
+        bool icon = false;
+    };
+
+    struct FaceKey
+    {
+        int size_px = 0;
+        bool bold = false;
+        FontLayout layout = FontLayout::Default;
+
+        bool operator==(const FaceKey& other) const noexcept = default;
+    };
+
+    struct FaceKeyHash
+    {
+        std::size_t operator()(const FaceKey& k) const noexcept
+        {
+            return (static_cast<std::size_t>(k.size_px) << 2U) | (k.bold ? 2U : 0U) |
+                   static_cast<std::size_t>(k.layout);
+        }
+    };
+
+    struct OutlineMetrics
+    {
+        Vec2 scale{};
+        float baseline = 0.0F;
+    };
+
+    struct FaceMetrics
+    {
+        float size_px = 0.0F;
+        OutlineMetrics base{};
+        OutlineMetrics icons{};
+    };
+
+    struct BakedFace
+    {
+        FaceMetrics metrics{};
+        std::unordered_map<char32_t, BakedGlyph> glyphs;
+    };
+
+    [[nodiscard]] const stbtt_fontinfo& BaseFont(bool bold) const noexcept
+    {
+        return bold ? m_semibold : m_regular;
+    }
+
+    [[nodiscard]] GlyphSource PickGlyphSource(char32_t cp, bool bold) const noexcept;
+    [[nodiscard]] GlyphSource ResolveGlyphSource(char32_t cp, bool bold) const noexcept;
+    [[nodiscard]] static OutlineMetrics DefaultOutlineMetrics(const stbtt_fontinfo& font,
+                                                              float size) noexcept;
+    [[nodiscard]] OutlineMetrics BaseOutlineMetrics(float size, bool bold,
+                                                    FontLayout layout) const noexcept;
+    [[nodiscard]] FaceMetrics MakeFaceMetrics(float size, bool bold,
+                                              FontLayout layout) const noexcept;
+    [[nodiscard]] static float GlyphAdvance(const GlyphSource& source,
+                                            const FaceMetrics& face) noexcept;
+    BakedFace& GetOrCreateFace(float baked_size, bool bold, FontLayout layout);
+    bool PackRect(int w, int h, int& out_x, int& out_y);
+    bool GrowAtlasHeight();
+    void BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::uint8_t* alpha);
+    void BakeGlyphBitmap(const stbtt_fontinfo* info, int glyph_idx, const FaceMetrics& face,
+                         bool is_icon, BakedGlyph& g);
+    void BakeBitmapGlyph(const BitmapGlyph& bitmap, float size, BakedGlyph& g);
+    void SetGlyphUvs(int x, int y, int width, int height, BakedGlyph& g) const noexcept;
+    void InitWhiteBlock();
+
+    std::vector<std::uint8_t> m_regular_ttf;
+    std::vector<std::uint8_t> m_semibold_ttf;
+    std::vector<std::uint8_t> m_icons_ttf;
+    stbtt_fontinfo m_regular{};
+    stbtt_fontinfo m_semibold{};
+    stbtt_fontinfo m_icons{};
+    const BitmapFont* m_bitmap_font = nullptr;
+
+    int m_width = 0;
+    int m_height = 0;
+    int m_band_y = 0;
+    std::vector<std::uint8_t> m_pixels;
+    std::vector<stbrp_node> m_pack_nodes;
+    stbrp_context m_pack_ctx{};
+    std::unordered_map<FaceKey, BakedFace, FaceKeyHash> m_faces;
+    std::uint32_t m_generation = 0U;
+    bool m_dirty = false;
+    bool m_ready = false;
+};
+
+} // namespace engine::ui

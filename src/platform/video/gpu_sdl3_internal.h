@@ -1,18 +1,23 @@
 #pragma once
 
-#include "base/math.h"
-#include "base/raii.h"
 #include "console/backend.h"
 #include "console/gpu/video.h"
-#include "console/psyq/libgpu.h"
 
+#include "base/math.h"
+#include "base/raii.h"
+#include "platform/video/gpu_frame_replay.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -32,20 +37,24 @@ extern "C"
     void Draw_SetAreaStart(int x, int y);
     void Draw_SetAreaEnd(int x, int y);
     void Draw_SetOffset(int x, int y);
+    int Draw_SetHorizontalGrid(unsigned int source_width, unsigned int target_width);
     void Draw_SetMask(int set_mask, int check_mask);
-    void Draw_ClearImage(RECT* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b);
-    void Draw_LoadImage(RECT* rect, const GpuPacketWord* p);
-    void Draw_StoreImage(RECT* rect, GpuPacketWord* p);
-    void Draw_MoveImage(RECT* rect, unsigned int x, unsigned int y);
+    void Draw_ClearImage(const psx::VideoRect* rect, std::uint8_t r, std::uint8_t g,
+                         std::uint8_t b);
+    void Draw_LoadImage(const psx::VideoRect* rect, const GpuPacketWord* p);
+    const std::uint16_t* ResolveLoadImageSource(const GpuPacketWord* p);
+    void Draw_StoreImage(const psx::VideoRect* rect, GpuPacketWord* p);
+    void Draw_MoveImage(const psx::VideoRect* rect, unsigned int x, unsigned int y);
     int Draw_PushPrim(const GpuPacketWord* packets, int max_len);
     void Draw_FlushBuffer(void);
     void Draw_ResetBuffer(void);
     int Draw_ExequeSync(void);
     bool InitPlatform(void);
 }
+
 // NOLINTEND(readability-identifier-naming)
 
-namespace host
+namespace frontend
 {
 namespace gpu_detail
 {
@@ -68,6 +77,8 @@ using GpuTransferBufferHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
 using GpuPipelineHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
+using GpuComputePipelineHandle =
+    core::BoundHandle<SDL_GPUDevice, SDL_GPUComputePipeline, SDL_ReleaseGPUComputePipeline>;
 using GpuShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
 using GpuSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
 using GpuFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
@@ -80,9 +91,32 @@ inline constexpr std::uint32_t kVramBytes =
     static_cast<std::uint32_t>(kVramWidth) * kVramHeight * 4U;
 inline constexpr int kDefaultWindowWidth = 1280;
 inline constexpr int kDefaultWindowHeight = 960;
+inline constexpr unsigned kMaxInternalRes = 8U;
+inline constexpr unsigned kAutoInternalResMax = 4U;
+inline constexpr int kLowMemoryMiB = 4096;
+inline constexpr unsigned kLowMemoryAutoResMax = 2U;
+
+[[nodiscard]] constexpr unsigned AutoInternalResCap(int system_ram_mib) noexcept
+{
+    return system_ram_mib <= kLowMemoryMiB ? kLowMemoryAutoResMax : kAutoInternalResMax;
+}
+
+inline constexpr unsigned kMaxTextureDim = 16384U;
 inline constexpr std::uint32_t kUploadAlign = 16U;
-inline constexpr std::size_t kMaxVertices = 4096;
+inline constexpr std::uint32_t kGeomAlign = 16U;
+inline constexpr std::size_t kMaxVertices = 16384;
 inline constexpr std::size_t kMaxIndices = (kMaxVertices / 4) * 6;
+inline constexpr std::uint32_t kVbufRingBytes = 2U * 1024U * 1024U;
+inline constexpr std::uint32_t kIbufRingBytes = 512U * 1024U;
+inline constexpr std::uint32_t kVtxTransferRingBytes = kVbufRingBytes + kIbufRingBytes;
+inline constexpr int kVramTileShift = 4;
+inline constexpr int kVramTileCols = kVramWidth >> kVramTileShift;
+inline constexpr int kHwDepthTileShift = 3;
+inline constexpr int kHwDepthTileCols = kVramWidth >> kHwDepthTileShift;
+inline constexpr int kHwDepthTileRows = kVramHeight >> kHwDepthTileShift;
+inline constexpr std::size_t kHwDepthTileCount =
+    static_cast<std::size_t>(kHwDepthTileCols) * static_cast<std::size_t>(kHwDepthTileRows);
+inline constexpr std::uint8_t kMaxHwBlendDepth = 8U;
 inline constexpr std::size_t kMaxPendingStores = 16;
 inline constexpr std::uint32_t kReadbackAlign = 512U;
 inline constexpr std::size_t kMaxFramesInFlight = 2;
@@ -95,10 +129,14 @@ inline constexpr float kNtscActiveHorizRange = 280.0F;
 inline constexpr float kPalActiveHorizRange = 276.66F;
 inline constexpr float kNtscVisibleLines = 240.0F;
 inline constexpr float kPalVisibleLines = 288.0F;
-inline constexpr int kHorizRangeDivisor = 10;
+inline constexpr double kRefreshTolerance = 0.05;
+inline constexpr double kDefaultMonitorHz = 60.0;
 
 inline constexpr std::uint16_t kTpageMask = 0x01FFU;
-inline constexpr std::uint16_t kTpageDitherFlag = 0x0200U;
+// The renderer masks out the GP0 dither flag before packing vertex flags.
+inline constexpr std::uint16_t kTpageTileSeamBit = 0x0200U;
+inline constexpr std::uint16_t kTpageSpriteQuadBit = 0x0400U;
+inline constexpr std::uint16_t kTpageSpriteQuadFlipUBit = 0x0800U;
 inline constexpr std::uint16_t kTpageCanDitherBit = 0x1000U;
 inline constexpr std::uint16_t kTpagePolygonBit = 0x2000U;
 inline constexpr std::uint16_t kTpageDitherBit = 0x4000U;
@@ -114,10 +152,12 @@ inline constexpr std::uint8_t kPrimTileFlag = 0x60U;
 inline constexpr std::uint8_t kNeutralTint = 0x80U;
 inline constexpr std::uint8_t kSemiAlpha = 0x80U;
 inline constexpr std::uint8_t kOpaqueAlpha = 0xFFU;
-inline constexpr std::uint32_t kDefaultTwin = 0x0000FFFFU;
+inline constexpr std::uint32_t kDefaultTwin = psx::GpuRegisters::kDefaultWindow;
 inline constexpr unsigned kCoordBits = 11U;
 inline constexpr int kChannel5Max = 31;
 inline constexpr int kChannel8Max = 255;
+inline constexpr int kChannel5Round = 15;
+inline constexpr int kChannel8Round = 127;
 inline constexpr unsigned kColor8To5Shift = 3U;
 inline constexpr std::size_t kAlphaChannel = 3U;
 inline constexpr std::size_t kTriVertices = 3U;
@@ -126,6 +166,7 @@ inline constexpr std::size_t kTriIndices = 3U;
 inline constexpr std::size_t kQuadIndices = 6U;
 inline constexpr Uint32 kClearQuadVertices = 4U;
 inline constexpr Uint32 kPresentTriangleVertices = 3U;
+inline constexpr std::uint32_t kHalfWordMask = 0xFFFFU;
 inline constexpr unsigned kHalfWordShift = 16U;
 inline constexpr std::uint32_t kByteMask = 0xFFU;
 inline constexpr unsigned kByteShift = 8U;
@@ -135,19 +176,138 @@ inline constexpr std::uint32_t kTileWidthMask = 0x3FFU;
 inline constexpr std::uint32_t kTileHeightMask = 0x1FFU;
 inline constexpr std::size_t kVramPixels = static_cast<std::size_t>(kVramWidth) * kVramHeight;
 inline constexpr std::size_t kVramRgb5551Bytes = kVramPixels * sizeof(std::uint16_t);
+inline constexpr double kMsPerSecond = 1000.0;
+inline constexpr double kMicrosPerMs = 1000.0;
 inline constexpr std::uint16_t kStpMask = 0x8000U;
 inline constexpr std::uint8_t kAlphaThreshold = 0x80U;
+inline constexpr std::size_t kTitleCapacity = 256;
 inline constexpr int kRgb24BytesPerPixel = 3;
 inline constexpr int kRgbaBytesPerPixel = 4;
-inline constexpr std::uint32_t kDefaultDisplayWidth = 256;
-inline constexpr std::uint32_t kDefaultDisplayHeight = 240;
-inline constexpr std::uint32_t kWidth320 = 320;
-inline constexpr std::uint32_t kWidth384 = 384;
-inline constexpr std::uint32_t kWidth512 = 512;
-inline constexpr std::uint32_t kWidth640 = 640;
-inline constexpr std::uint32_t kHeight480 = 480;
+inline constexpr std::uint32_t kDefaultDisplayWidth = psx::GpuRegisters::kDefaultWidth;
+inline constexpr std::uint32_t kDefaultDisplayHeight = psx::GpuRegisters::kDefaultHeight;
+inline constexpr int kWideBaseWidth = 320;
+inline constexpr int kWideBaseHeight = 480;
+#if BOF3_FEATURE_FSR1
+inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Fsr1);
+#else
+inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Cas);
+#endif
+inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtAA);
+inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);
+inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Smaa);
+inline constexpr int kDisplayEffectMax = static_cast<int>(DisplayEffect::CoolShadows);
+inline constexpr int kTexturePolicyMax = static_cast<int>(TexturePolicy::SpritesOnly);
+inline constexpr int kTextureScaleAlgoMax = static_cast<int>(TextureScaleAlgo::Adaptive);
+inline constexpr std::size_t kUpscaleComputePipeCount = 3U;
+inline constexpr int kAntiAliasModeMax = static_cast<int>(AntiAliasMode::Ssaa2x);
+inline constexpr int kDitherModeMax = static_cast<int>(DitherMode::Deband);
 inline constexpr std::size_t kVramUploadCacheSlots = 256U;
+inline constexpr std::uint64_t kDefaultTexScaleCacheBudgetBytes = 64ULL * 1024ULL * 1024ULL;
 inline constexpr std::size_t kShadowTileRows = 32U;
+inline constexpr std::size_t kVramTileCount =
+    static_cast<std::size_t>(kVramTileCols) * kShadowTileRows;
+
+enum class PsxBlendMode : std::uint8_t
+{
+    Opaque = 0U,
+    HwAdd = 1U,
+    HwAddTex = 2U,
+    HwSub = 3U,
+    Software = 4U,
+};
+
+inline constexpr std::size_t kPsxBlendPipeCount = 4U;
+
+struct BatchDrawRun
+{
+    std::uint32_t first_index = 0U;
+    std::uint32_t index_count = 0U;
+    PsxBlendMode blend = PsxBlendMode::Opaque;
+};
+
+struct TexScaleKey
+{
+    std::uint64_t tex_hash = 0U;
+    std::uint64_t clut_hash = 0U;
+    std::uint32_t twin = kDefaultTwin;
+    std::uint16_t tex_w = 0U;
+    std::uint16_t tex_h = 0U;
+    std::uint8_t bpp = 0U;
+    std::uint8_t scale = 0U;
+    std::uint8_t algo = 0U;
+
+    [[nodiscard]] bool operator==(const TexScaleKey&) const noexcept = default;
+};
+
+struct TexScaleKeyHash
+{
+    [[nodiscard]] std::size_t operator()(const TexScaleKey& k) const noexcept;
+};
+
+struct TexScaleEntry
+{
+    GpuTextureHandle texture;
+    std::uint64_t bytes = 0U;
+    std::uint64_t last_used = 0U;
+};
+
+struct BatchTexRun
+{
+    std::uint32_t first_index = 0U;
+    std::uint32_t index_count = 0U;
+    SDL_GPUTexture* tex = nullptr;
+    SDL_Rect texel_rect{0, 0, 0, 0};
+    int scale = 0;
+    PsxBlendMode blend = PsxBlendMode::Opaque;
+};
+
+enum class PostSlot : std::size_t
+{
+    Downsample = 0U,
+    Chroma = 1U,
+    Deband = 2U,
+    Fxaa = 3U,
+    SmaaEdge = 4U,
+    SmaaWeight = 5U,
+    SmaaBlend = 6U,
+    FsrEasu = 7U,
+    FsrRcas = 8U,
+    DisplayPre = 9U,
+    DisplayMid = 10U,
+    DisplayPost = 11U,
+    Count = 12U,
+};
+
+inline constexpr std::size_t kPostSlotCount = static_cast<std::size_t>(PostSlot::Count);
+
+struct PostPassResource
+{
+    GpuPipelineHandle pipe;
+    SDL_GPUTextureFormat pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    const std::uint8_t* pipe_spv = nullptr;
+    GpuTextureHandle target;
+    unsigned target_w = 0;
+    unsigned target_h = 0;
+
+    void Reset() noexcept
+    {
+        pipe.Reset();
+        pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        pipe_spv = nullptr;
+        target.Reset();
+        target_w = 0;
+        target_h = 0;
+    }
+};
+
+// Prime slot count keeps aligned VRAM coordinates spread across the table.
+inline constexpr std::size_t kShadowHashSlots = 257U;
+
+struct ShadowHashEntry
+{
+    SDL_Rect rect{};
+    std::uint64_t hash = 0U;
+};
 
 struct VramUploadEntry
 {
@@ -155,6 +315,13 @@ struct VramUploadEntry
     std::uint64_t hash = 0U;
     std::uint64_t last_used = 0U;
     bool valid = false;
+};
+
+struct ProjectedPoint
+{
+    float x = 0;
+    float y = 0;
+    float depth = 0;
 };
 
 struct GpuVertex
@@ -174,6 +341,90 @@ struct GpuVertex
     std::int16_t v_min = 0;
     std::int16_t u_max = 0;
     std::int16_t v_max = 0;
+    ProjectedPoint projected{};
+};
+
+struct FieldMotion
+{
+    // Indices survive vector growth. Zero ends a bucket chain. A page is
+    // written once, then consumed by the following page's motion search.
+    struct Surface
+    {
+        std::array<GpuVertex, kQuadVertices> vertices;
+        std::uint32_t key;
+        std::size_t next;
+        std::size_t count;
+        std::uint64_t name = 0;
+        std::uint32_t part = 0;
+        bool matched = false;
+
+        std::span<const GpuVertex> Points() const { return {vertices.data(), count}; }
+    };
+
+    struct Anchor
+    {
+        std::uint64_t name = 0;
+        std::int16_t x = 0;
+        std::int16_t y = 0;
+    };
+
+    struct Page
+    {
+        struct Corner
+        {
+            std::uint64_t key;
+            std::size_t next;
+            std::size_t surface;
+            std::size_t index;
+        };
+
+        std::vector<Corner> corners;
+        std::vector<std::size_t> corner_heads;
+        std::vector<Surface> surfaces;
+        std::vector<std::size_t> heads;
+        std::vector<Anchor> anchors;
+        std::size_t remaining = 0;
+
+        void Begin()
+        {
+            constexpr std::size_t kTypicalSurfaces = 2048U;
+            constexpr std::size_t kBucketCount = 2053U;
+            corners.clear();
+            corners.reserve(kTypicalSurfaces * kQuadVertices);
+            corner_heads.assign(kBucketCount, 0U);
+            surfaces.clear();
+            surfaces.reserve(kTypicalSurfaces);
+            heads.assign(kBucketCount, 0U);
+            anchors.clear();
+            remaining = 0;
+        }
+    };
+
+    // Each camera update prepares packets for the next page flip.
+    std::uint64_t draw_tick = 0;
+    std::uint64_t queued_tick = 0;
+    bool queued_continuous = false;
+    bool tracking = false;
+    bool rendering = false;
+    int page = -1;
+    unsigned width = 0;
+    unsigned scale = 0;
+    std::array<std::uint64_t, kQuadVertices> sources{};
+    psx::PrimitiveOwner owner;
+    std::uint32_t owner_part = 0;
+    Page previous;
+    Page current;
+    std::size_t tracked = 0;
+    std::size_t matched = 0;
+    std::size_t moved = 0;
+    std::vector<GpuVertex> vertices;
+    GpuTextureHandle target;
+    GpuTextureHandle dst;
+    GpuTextureHandle msaa_target;
+    GpuTextureHandle msaa_dst;
+    SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
+    SDL_Rect msaa_dirty_rect{0, 0, 0, 0};
+    bool msaa_needs_resolve = false;
 };
 
 struct ClearVertex
@@ -202,8 +453,13 @@ struct FragUbo
 {
     std::uint32_t set_mask = 0;
     std::uint32_t check_mask = 0;
-    std::uint32_t pad0 = 0;
-    std::uint32_t pad1 = 0;
+    std::uint32_t flags = 0;
+    std::uint32_t dither_scale = 1;
+    std::int32_t tex_origin_u = 0;
+    std::int32_t tex_origin_v = 0;
+    std::int32_t tex_width = 0;
+    std::int32_t tex_height = 0;
+    GlowColors brightmap_keys = {-1, -1, -1, -1};
 };
 
 struct ClearUbo
@@ -222,8 +478,12 @@ struct PresentUbo
     float src_h = 0.0F;
     float tex_w = 0.0F;
     float tex_h = 0.0F;
-    float pad0 = 0.0F;
-    float pad1 = 0.0F;
+    float dst_w = 0.0F;
+    float dst_h = 0.0F;
+    float preset = 0.0F;
+    float disp_h = 0.0F;
+    float disp_w = 0.0F;
+    float pad = 0.0F;
 };
 
 struct ReadbackEntry
@@ -236,25 +496,113 @@ struct ReadbackEntry
 
 }
 
-struct GpuContext
+struct TexWindowParams;
+class ITextureUpscaler;
+
+namespace gpu_detail
+{
+struct PassSource
+{
+    SDL_GPUTexture* tex = nullptr;
+    SDL_Rect rect{0, 0, 0, 0};
+    unsigned tex_w = 0;
+    unsigned tex_h = 0;
+};
+
+using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                             int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
+                             int reg_h, std::span<std::uint32_t> dst);
+using ResolveUpscalerFn = const frontend::ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
+using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
+                              SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
+                              const SDL_Rect& dst_rect, PostAaMode post_aa,
+                              DisplayEffect disp_effect, int output_filter);
+}
+
+struct GpuContext : psx::GpuRegisters
 {
     SDL_Window* window = nullptr;
+    std::unique_ptr<IMovieSource> movie;
+    std::optional<std::uint64_t> movie_start;
+    std::optional<std::uint64_t> movie_tick;
     gpu_detail::GpuDeviceHandle device;
     gpu_detail::GpuWindowClaimHandle window_claim;
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
     bool initialized = false;
     bool init_ok = false;
+    bool debug_show_vram = false;
+    bool present_linear = false;
+    int present_shader = static_cast<int>(OutputFilter::Nearest);
+    PostFilter post_filter = PostFilter::None;
+    PostAaMode post_aa_mode = PostAaMode::None;
+    DisplayEffect display_effect = DisplayEffect::None;
+    std::array<int, 4> glow_colors = {-1, -1, -1, -1};
+    TexturePolicy texture_policy = TexturePolicy::All;
+    AspectMode present_aspect_mode = AspectMode::FourThree;
+    bool widescreen_auto = false;
+    bool widescreen_pending = false;
+    bool keep_widescreen_overscan = false;
+    int pending_widescreen_extra_cols = 0;
+    int present_widescreen_extra_cols = 0;
+    std::optional<std::uint64_t> widescreen_world_tick;
+    std::uint64_t guest_draw_tick = 0;
+    int dither_setting = 0;
+    bool dither_force_on = false;
+    bool color_24bit = false;
+    bool chroma_smooth = false;
+    AntiAliasMode aa_mode = AntiAliasMode::Off;
+    int tex_3d_filter = 0;
+    int texture_scale = 0;
+    int texture_scale_algo = 0;
+    bool display_target_dirty = false;
+    bool flash_reduction = false;
+    float frame_flash_peak = 0.0F;
+    float flash_damp_alpha = 0.0F;
+    SDL_Rect last_dst_rect{0, 0, 0, 0};
 
+    bool motion_interpolation = false;
+    gpu_detail::FieldMotion motion;
+    gpu_detail::CFrameReplayLog frame_replay;
     gpu_detail::GpuTextureHandle vram_1x;
     gpu_detail::GpuTextureHandle vram_sample;
+    gpu_detail::GpuTextureHandle display_nx;
+    gpu_detail::GpuTextureHandle dst_nx;
+    unsigned display_nx_scale = 0;
+    gpu_detail::GpuTextureHandle msaa_target;
+    gpu_detail::GpuTextureHandle msaa_dst;
+    SDL_GPUSampleCount msaa_samples = SDL_GPU_SAMPLECOUNT_1;
+    unsigned requested_nx_scale = 0;
+    SDL_GPUSampleCount requested_samples = SDL_GPU_SAMPLECOUNT_1;
+    SDL_Rect msaa_dirty_rect{0, 0, 0, 0};
+    bool msaa_needs_resolve = false;
+    gpu_detail::GpuTextureHandle wide_target;
+    gpu_detail::GpuTextureHandle wide_dst;
+    gpu_detail::GpuTextureHandle wide_msaa_target;
+    gpu_detail::GpuTextureHandle wide_msaa_dst;
+    SDL_Rect wide_msaa_dirty_rect{0, 0, 0, 0};
+    bool wide_msaa_needs_resolve = false;
+    unsigned wide_target_w = 0;
+    unsigned wide_target_h = 0;
+    unsigned wide_target_scale = 0;
+    unsigned wide_requested_w = 0;
+    unsigned wide_requested_h = 0;
+    SDL_GPUSampleCount wide_requested_samples = SDL_GPU_SAMPLECOUNT_1;
+    gpu_detail::GpuTextureHandle present_tex;
+    unsigned present_tex_w = 0;
+    unsigned present_tex_h = 0;
     gpu_detail::GpuTextureHandle rgb24_tex;
     unsigned rgb24_tex_w = 0;
     unsigned rgb24_tex_h = 0;
+    gpu_detail::GpuTextureHandle composite_tex;
+    unsigned composite_tex_w = 0;
+    unsigned composite_tex_h = 0;
+    SDL_GPUTextureFormat composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;
     gpu_detail::GpuSamplerHandle sampler;
+    gpu_detail::GpuSamplerHandle linear_sampler;
     gpu_detail::GpuBufferHandle vbuf;
     gpu_detail::GpuBufferHandle ibuf;
     gpu_detail::GpuBufferHandle clear_vbuf;
@@ -263,10 +611,23 @@ struct GpuContext
     gpu_detail::GpuTransferBufferHandle download_transfer;
     std::uint32_t upload_used = 0;
     bool upload_needs_cycle = true;
-    gpu_detail::GpuPipelineHandle psx_pipe;
+    std::uint32_t vtx_transfer_used = 0;
+    bool vtx_transfer_cycle = true;
+    std::uint32_t vbuf_used = 0;
+    bool vbuf_cycle = true;
+    std::uint32_t ibuf_used = 0;
+    bool ibuf_cycle = true;
+    std::uint32_t batch_vbuf_offset = 0;
+    std::uint32_t batch_ibuf_offset = 0;
+    std::array<gpu_detail::GpuPipelineHandle, gpu_detail::kPsxBlendPipeCount> psx_pipes{};
+    std::array<gpu_detail::GpuPipelineHandle, gpu_detail::kPsxBlendPipeCount> psx_msaa_pipes{};
+    gpu_detail::GpuPipelineHandle psx_msaa_blend_pipe;
+    gpu_detail::GpuPipelineHandle msaa_seed_pipe;
+    SDL_GPUSampleCount msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
     gpu_detail::GpuPipelineHandle clear_pipe;
     gpu_detail::GpuPipelineHandle present_pipe;
     SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::array<gpu_detail::PostPassResource, gpu_detail::kPostSlotCount> post_passes{};
     SDL_GPUCommandBuffer* cmd = nullptr;
     std::array<gpu_detail::GpuFenceHandle, gpu_detail::kMaxFramesInFlight> frame_fences{};
     std::size_t frame_fence_idx = 0;
@@ -282,47 +643,117 @@ struct GpuContext
     std::size_t index_count = 0;
     bool batch_has_texture = false;
     bool batch_has_semitrans = false;
+    bool batch_needs_dst = false;
     SDL_Rect pending_box{0, 0, 0, 0};
+    SDL_Rect wide_pending_box{0, 0, 0, 0};
+    SDL_Rect batch_sample_box{0, 0, 0, 0};
     SDL_Rect vram_dirty{0, 0, 0, 0};
+    std::array<std::uint64_t, gpu_detail::kShadowTileRows> pending_tiles{};
+    std::array<std::uint64_t, gpu_detail::kShadowTileRows> wide_pending_tiles{};
+    std::array<std::uint8_t, gpu_detail::kHwDepthTileCount> hw_blend_depth{};
+    SDL_Rect hw_blend_dirty_box{0, 0, 0, 0};
+    SDL_Rect wide_hw_blend_dirty_box{0, 0, 0, 0};
+    std::vector<gpu_detail::BatchDrawRun> batch_runs;
 
-    std::uint16_t cur_tpage = 0;
-    std::uint32_t cur_twin = gpu_detail::kDefaultTwin;
-    bool tex_flip_x = false;
-    bool tex_flip_y = false;
-    bool dither_flag = false;
-    bool set_mask = false;
-    bool check_mask = false;
-
-    bool disp_on = false;
-    bool display_rgb24 = false;
+    unsigned grid_src_w = 1;
+    unsigned grid_dst_w = 1;
     bool display_pal = false;
-    int disp_x = 0;
-    int disp_y = 0;
-    int disp_w = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
-    int disp_h = static_cast<int>(gpu_detail::kDefaultDisplayHeight);
-    int disp_horiz = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
+    int cur_disp_w = -1;
+    int cur_disp_h = -1;
     int disp_v_lines = static_cast<int>(gpu_detail::kDefaultDisplayHeight);
-    int draw_offset_x = 0;
-    int draw_offset_y = 0;
-    int area_start_x = 0;
-    int area_start_y = 0;
-    int area_end_x = gpu_detail::kVramWidth - 1;
-    int area_end_y = gpu_detail::kVramHeight - 1;
+    bool clip_to_viewport = false;
     SDL_Rect scissor{0, 0, gpu_detail::kVramWidth, gpu_detail::kVramHeight};
 
+    unsigned internal_res = 1;
+    unsigned pending_internal_res = 1;
     int win_w = gpu_detail::kDefaultWindowWidth;
     int win_h = gpu_detail::kDefaultWindowHeight;
+    PsyzAspectMode aspect_mode = PSYZ_ASPECT_DISPLAY;
+    PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
+    PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
+    bool vsync_dirty = false;
     int applied_present_mode = -1;
+    PsyzDitherMode dither_mode = PSYZ_DITHER_AUTO;
+    PsyzSize res_request{0, 0};
+    PsyzAnchor anchor = PSYZ_ANCHOR_CENTER;
+    PsyzSize simulated_display{0, 0};
+    bool use_driver_vsync = false;
+
     double target_fps = gpu_detail::kNtscFps;
+    double target_frame_us = gpu_detail::kMicrosPerSecond / gpu_detail::kNtscFps;
+    std::uint64_t perf_freq = 0;
+    std::uint64_t last_frame_time = 0;
+    std::uint64_t finish_time = 0;
+    // Swapchain acquire blocks on vsync; kept out of the frame's draw time.
+    std::uint64_t acquire_wait_ticks = 0;
+    PsyzVideoStats stats{};
+    std::uint32_t frame_batches = 0;
+    std::uint32_t frame_triangles = 0;
+    std::uint32_t frame_hazard_flushes = 0;
+    std::uint32_t last_batches = 0;
+    std::uint32_t last_triangles = 0;
+    std::uint32_t last_hazard_flushes = 0;
     std::vector<std::uint8_t> vram_rgba_scratch;
     std::array<gpu_detail::VramUploadEntry, gpu_detail::kVramUploadCacheSlots> upload_cache{};
+    std::array<gpu_detail::ShadowHashEntry, gpu_detail::kShadowHashSlots> shadow_hashes{};
+    std::array<std::uint64_t, gpu_detail::kVramHeight> clut_row_last_tick{};
+    std::array<std::uint8_t, gpu_detail::kVramHeight> clut_row_churn{};
     std::uint64_t upload_cache_clock = 0U;
+    std::uint64_t upload_total = 0U;
+    std::uint64_t upload_skips = 0U;
     std::array<std::uint64_t, gpu_detail::kShadowTileRows> shadow_valid_tiles{};
+    std::unordered_map<gpu_detail::TexScaleKey, gpu_detail::TexScaleEntry,
+                       gpu_detail::TexScaleKeyHash>
+        tex_scale_cache;
+    std::uint64_t tex_scale_cache_bytes = 0U;
+    std::uint64_t tex_scale_budget_bytes = gpu_detail::kDefaultTexScaleCacheBudgetBytes;
+    std::uint64_t tex_scale_clock = 0U;
+    std::uint64_t tex_scale_hits = 0U;
+    std::uint64_t tex_scale_misses = 0U;
+    std::uint64_t tex_scale_evictions = 0U;
+    double tex_scale_upload_us = 0.0;
+    std::array<gpu_detail::GpuComputePipelineHandle, gpu_detail::kUpscaleComputePipeCount>
+        upscale_compute_pipes{};
+    gpu_detail::GpuTextureHandle tex_scale_compute_src;
+    unsigned tex_scale_compute_src_w = 0U;
+    unsigned tex_scale_compute_src_h = 0U;
+    std::array<gpu_detail::GpuTextureHandle, 2> tex_scale_compute_mid{};
+    std::array<unsigned, 2> tex_scale_compute_mid_w{};
+    std::array<unsigned, 2> tex_scale_compute_mid_h{};
+    gpu_detail::GpuTransferBufferHandle tex_scale_transfer;
+    Uint32 tex_scale_transfer_bytes = 0U;
+    Uint32 tex_scale_transfer_used = 0U;
+    bool tex_scale_transfer_cycle = true;
+    std::vector<std::uint32_t> tex_scale_src_scratch;
+    std::vector<std::uint32_t> tex_scale_mid_scratch;
+    std::vector<std::uint32_t> tex_scale_dst_scratch;
+    std::vector<gpu_detail::BatchTexRun> batch_tex_runs;
+
+    frontend::IOverlayHooks* overlay_hooks = nullptr;
+    gpu_detail::DecodePsxFn decode_psx_fn = nullptr;
+    gpu_detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
+    gpu_detail::PostFilterFn post_filter_fn = nullptr;
 };
 
 namespace gpu_detail
 {
 GpuContext& ActiveGpu();
+
+struct DrmClientBusy
+{
+    std::string device;
+    std::uint64_t client = 0;
+    std::uint64_t busy_ns = 0;
+};
+
+using DrmBusyTotals = std::map<std::string, std::uint64_t>;
+[[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
+                                                          std::string_view driver);
+[[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;
+[[nodiscard]] std::optional<float> DrmBusyPercent(const DrmBusyTotals& before,
+                                                  const DrmBusyTotals& after,
+                                                  std::uint64_t wall_ns) noexcept;
+void ResetGpuBusy();
 
 inline std::uint8_t Color5To8(unsigned c5)
 {
@@ -366,17 +797,71 @@ inline SDL_Rect ClampToVram(const SDL_Rect& r)
 {
     const int x0 = core::Clamp(r.x, 0, kVramWidth);
     const int y0 = core::Clamp(r.y, 0, kVramHeight);
-    const int x1 = core::Clamp(r.x + r.w, x0, kVramWidth);
-    const int y1 = core::Clamp(r.y + r.h, y0, kVramHeight);
+    const int rx1 = r.x + r.w;
+    const int ry1 = r.y + r.h;
+    const int x1 = core::Clamp(rx1, x0, kVramWidth);
+    const int y1 = core::Clamp(ry1, y0, kVramHeight);
     return {x0, y0, x1 - x0, y1 - y0};
 }
+
+inline SDL_Rect ScaleRect(const SDL_Rect& r, unsigned scale)
+{
+    const int n = static_cast<int>(scale);
+    return {r.x * n, r.y * n, r.w * n, r.h * n};
+}
+
+inline void MarkMsaaDirtyRect(SDL_Rect& dirty_rect, const SDL_Rect& area) noexcept
+{
+    if (area.w > 0 && area.h > 0)
+    {
+        dirty_rect = UnionRect(dirty_rect, area);
+    }
+}
+
+void ResetGeometryRingCursors() noexcept;
+void AllocGpuRingSlot(Uint32 bytes, Uint32 capacity, Uint32& used, bool& needs_cycle,
+                      Uint32& out_offset, bool& out_cycle) noexcept;
+void ResetHwBlendDepth(const SDL_Rect& area) noexcept;
+void ClearAllHwBlendDepth() noexcept;
+void SeedMsaaTargetRect(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
+                        SDL_GPUTexture* msaa_tex, unsigned target_w, unsigned target_h,
+                        SDL_Rect& dirty_rect);
+void ResolveMsaaTargetIfNeeded(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* msaa_tex,
+                               SDL_GPUTexture* resolved_tex, unsigned target_w, unsigned target_h,
+                               SDL_Rect& dirty_rect, bool& needs_resolve);
+void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
 
 SDL_GPUCommandBuffer* AcquireCmd();
 void SubmitCmd();
 void SubmitCmdAndWait();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
-void ConfigureVSync();
+SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
+                                            std::size_t spv_len, SDL_GPUTextureFormat format,
+                                            std::uint32_t samplers = 1U);
+SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h);
+PostPassResource& PostPass(PostSlot slot) noexcept;
+void ReleaseUnusedPostPasses();
+bool EnsureMsaaPipelines(SDL_GPUSampleCount samples);
+void ReleaseMsaaPipelines();
+[[nodiscard]] SDL_GPUSampleCount ResolveMsaaSampleCount() noexcept;
+[[nodiscard]] bool HasDisplayTarget() noexcept;
+[[nodiscard]] unsigned ActiveRenderScale() noexcept;
+[[nodiscard]] bool NeedsDisplayTarget(unsigned logical_res) noexcept;
+[[nodiscard]] unsigned TargetRenderScaleFor(unsigned logical_res) noexcept;
+[[nodiscard]] unsigned SampleCountMultiplier(SDL_GPUSampleCount samples) noexcept;
+SDL_GPUTexture*
+CreateMsaaTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureFormat format,
+                    SDL_GPUSampleCount samples,
+                    SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+void ConfigureVSync(double target_fps);
+void UpdateTargetFramerate(double fps);
+void ApplyPendingDisplaySettings();
+void ApplyDisplayPendingChanges();
+void ApplyPendingWidescreen();
+void SetViewportClipNow(bool enabled);
+[[nodiscard]] bool IsWidescreenScene() noexcept;
+[[nodiscard]] PresentRect DrawableSafeArea(int width, int height) noexcept;
 bool InitGpuDevice(SDL_Window* window, bool headless);
 void ShutdownGpuDevice();
 void ResetGpuState();
@@ -389,6 +874,7 @@ void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVramDirty(const SDL_Rect& rect);
+void NoteClutRowUpload(const SDL_Rect& area) noexcept;
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept;
 [[nodiscard]] bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
@@ -396,13 +882,55 @@ void ClearUploadCache();
 void MarkShadowTilesValid(const SDL_Rect& rect) noexcept;
 void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept;
 [[nodiscard]] bool AreShadowTilesValid(const SDL_Rect& rect) noexcept;
+void ReleaseTexScaleCache();
+void ResetTexScaleTransferCursor() noexcept;
+void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
+[[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
 bool EnsureRgb24Shadow();
 void ReleaseRgb24Shadow() noexcept;
 bool CreateBuffersAndTextures();
+bool EnsureDstNx();
+void ReleaseDisplayTargets();
+void ReleaseScaledTargets();
+[[nodiscard]] int WideLogicalWidth() noexcept;
+[[nodiscard]] bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept;
+[[nodiscard]] bool IsFullWidthMainDisplayScissor(const SDL_Rect& sc) noexcept;
+[[nodiscard]] SDL_Rect WideScissorRect(const SDL_Rect& sc, int extra_cols) noexcept;
+[[nodiscard]] SDL_Rect ClampToWide(const SDL_Rect& r) noexcept;
+bool EnsureWideTarget(bool seed_from_vram = true);
+bool EnsureWideDst();
+void ReleaseWideTargets();
+void SyncVramDisplayBuffersToWide();
+[[nodiscard]] bool WidePresentActive() noexcept;
+[[nodiscard]] int EffectiveDisplayWidth() noexcept;
+[[nodiscard]] bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
+                                         SDL_GPUSampleCount next_samples, bool wide_only) noexcept;
+void ApplyPendingInternalRes();
+
+struct RasterSettings
+{
+    unsigned internal_res = 1;
+    unsigned display_scale = 0;
+    SDL_GPUSampleCount msaa_samples = SDL_GPU_SAMPLECOUNT_1;
+    unsigned wide_scale = 0;
+    int extra_cols = 0;
+    AntiAliasMode aa_mode = AntiAliasMode::Off;
+    int tex_3d_filter = 0;
+    TexturePolicy texture_policy = TexturePolicy::All;
+    int texture_scale = 0;
+    int texture_scale_algo = 0;
+    int dither_setting = 0;
+    bool color_24bit = false;
+
+    [[nodiscard]] bool operator==(const RasterSettings&) const noexcept = default;
+};
+
+[[nodiscard]] RasterSettings CurrentRasterSettings() noexcept;
+void ReplayRecordedFrames();
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
                     const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b);
 void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, const SDL_Rect& d,
-                 bool clear);
+                 bool clear, bool linear = false);
 void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTexture* dst_tex,
                        const SDL_Rect& area);
 void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
@@ -410,13 +938,26 @@ void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTe
 std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,
                              const SDL_Rect& dst_rect);
+void EnsurePresentTexture(unsigned w, unsigned h);
 SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                 SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 SDL_GPUTexture* PrepareRgb24();
+bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame);
 void HandleRgb24ModeTransition(bool prev_rgb24);
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);
 
-void PresentFrame(bool flush_pending = true);
+unsigned char* AllocRgb24Region(int x, int y, int w, int h);
+void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                                SDL_GPUTexture* target_tex, bool clear_target,
+                                const SDL_Rect& viewport_rect,
+                                std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                                const PresentUbo& ubo);
+void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                        SDL_GPUTexture* target_tex, bool clear_target,
+                        const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
+                        const PresentUbo& ubo);
+PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
+                          const SDL_Rect& dst_rect, float param0) noexcept;
 
 }
 }

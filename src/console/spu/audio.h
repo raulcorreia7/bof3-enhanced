@@ -28,6 +28,10 @@ struct AudioStats
 };
 
 using SpuWriteObserverFn = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
+using SndSnapshotSizeFn = std::size_t (*)();
+using SndCaptureSnapshotFn = int (*)(void* dst, std::size_t size);
+using SndValidateSnapshotFn = int (*)(const void* src, std::size_t size);
+using SndRestoreSnapshotFn = int (*)(const void* src, std::size_t size);
 
 void InitSpu();
 void ResetAudioClock() noexcept;
@@ -36,6 +40,14 @@ void PumpAudioVBlank(std::vector<std::int16_t>& out);
 void SetAudioMusicVolume(float volume);
 void SetAudioSfxVolume(float volume);
 [[nodiscard]] std::uint32_t ActiveSpuVoices() noexcept;
+[[nodiscard]] bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out);
+[[nodiscard]] bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in);
+void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture_fn,
+                         SndValidateSnapshotFn validate_fn,
+                         SndRestoreSnapshotFn restore_fn) noexcept;
+[[nodiscard]] bool CaptureSndSnapshot(std::vector<std::uint8_t>& out);
+[[nodiscard]] bool ValidateSndSnapshot(std::span<const std::uint8_t> in) noexcept;
+[[nodiscard]] bool RestoreSndSnapshot(std::span<const std::uint8_t> in);
 void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user = nullptr);
 void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
                       std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept;

@@ -1,116 +1,49 @@
+# Minimal faithful Breath of Fire III port (bof3-classic).
+# Links only platform -> core -> psx -> machine -> frontend (presentation) -> game -> code.
+# Never links bof3_engine, bof3_game_cheats, bof3_game_save, bof3_sim, bof3_imgui, bof3_stb, or bof3_toml.
+
+if(NOT BOF3_HAS_SDL)
+    return()
+endif()
+
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
     OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
 )
-    set(_classic_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend,bof3_host>")
+    set(_classic_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend,bof3_frontend>")
 else()
-    set(_classic_psx_link bof3_psx bof3_psx_backend bof3_host)
+    set(_classic_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 endif()
 
 add_library(bof3_classic_config STATIC config.cpp)
 target_sources(
-    bof3_classic_config
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES config.h
+    bof3_classic_config PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES config.h
 )
 target_compile_definitions(bof3_classic_config PRIVATE BOF3_VERSION="${PROJECT_VERSION}")
-target_link_libraries(
-    bof3_classic_config
-    PUBLIC bof3_core
-    PRIVATE ${_classic_psx_link} bof3_warnings
-)
-target_include_directories(bof3_classic_config PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(bof3_classic_config PUBLIC bof3_core PRIVATE ${_classic_psx_link} bof3_warnings)
 
-add_executable(bof3-classic main.cpp)
-foreach(_export_target bof3_core bof3_machine bof3_psx psyz)
-    if(TARGET ${_export_target})
-        set_target_properties(${_export_target} PROPERTIES BOF3_EXPORT_SYMBOLS ON)
+if(NOT BOF3_BUILD_GAME)
+    return()
+endif()
+
+if(BOF3_ANDROID_APP)
+    add_library(bof3-classic SHARED main.cpp)
+    target_compile_definitions(bof3-classic PRIVATE BOF3_ANDROID_APP=1)
+    target_link_libraries(bof3-classic PRIVATE bof3_classic_config bof3_game bof3_code bof3_machine bof3_frontend ${_classic_psx_link} bof3_warnings)
+elseif(BOF3_SHARED_GAME_MODULE)
+    set(_classic_out_dir "${CMAKE_BINARY_DIR}/classic")
+    add_executable(bof3-classic main.cpp)
+    bof3_configure_shared_engine(bof3-classic OUTPUT_DIR "${_classic_out_dir}")
+    if(MSVC)
+        bof3_export_runtime(bof3-classic bof3_machine bof3_psx psyz bof3_core bof3_platform)
+    else()
+        bof3_export_runtime(bof3-classic bof3_machine bof3_psx psyz bof3_platform)
     endif()
-endforeach()
-set_target_properties(
-    bof3-classic
-    PROPERTIES
-        ENABLE_EXPORTS ON
-        WINDOWS_EXPORT_ALL_SYMBOLS ON
-)
-if(MSVC)
-    # Automatic exports scan object files, not members of linked archives.
-    foreach(runtime IN ITEMS bof3_machine bof3_psx bof3_core psyz)
-        target_sources(bof3-classic PRIVATE "$<TARGET_OBJECTS:${runtime}>")
-    endforeach()
-    target_link_options(bof3-classic PRIVATE "/EXPORT:SsFCALL,DATA")
+    target_link_libraries(bof3-classic PRIVATE bof3_classic_config bof3_machine bof3_frontend bof3_core SDL3::SDL3 bof3_warnings)
+    add_library(bof3_classic_game_module SHARED ../../game/classic_module_entry.cpp)
+    bof3_configure_shared_game_module(bof3_classic_game_module ENGINE bof3-classic OUTPUT_DIR "${_classic_out_dir}")
+    target_link_libraries(bof3_classic_game_module PRIVATE $<COMPILE_ONLY:bof3_game> $<TARGET_FILE:bof3_game> bof3_code bof3_warnings)
+    add_dependencies(bof3_classic_game_module bof3_game)
 else()
-    set_property(TARGET bof3-classic PROPERTY LINK_LIBRARY_OVERRIDE "WHOLE_ARCHIVE,bof3_machine,bof3_psx,psyz")
-endif()
-target_compile_definitions(bof3-classic PRIVATE BOF3_VERSION="${PROJECT_VERSION}")
-target_link_libraries(
-    bof3-classic
-    PRIVATE
-        bof3_classic_config
-        bof3_machine
-        bof3_host
-        ${_classic_psx_link}
-        bof3_warnings
-)
-
-set(_classic_link_args "")
-if(NOT MSVC AND NOT APPLE)
-    list(APPEND _classic_link_args -static-libstdc++ -static-libgcc)
-    if(MINGW)
-        list(APPEND _classic_link_args -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
-    endif()
-endif()
-target_link_options(bof3-classic PRIVATE ${_classic_link_args})
-if(MINGW)
-    # LTO objects hide symbols from the .def generator, so no import library is written without this.
-    target_link_options(bof3-classic PRIVATE -Wl,--export-all-symbols)
-endif()
-
-if(BUILD_TESTING)
-    add_executable(classic_test "${PROJECT_SOURCE_DIR}/tests/app/classic_test.cpp")
-    target_link_libraries(classic_test PRIVATE bof3_classic_config ${_classic_psx_link} bof3_warnings)
-    target_link_options(classic_test PRIVATE ${_classic_link_args})
-    add_test(NAME classic_test COMMAND classic_test)
-    add_test(NAME classic_software COMMAND classic_test --software)
-    set_tests_properties(classic_software PROPERTIES
-        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;BOF3_RENDERER=software"
-    )
-    add_test(NAME classic_fallback COMMAND classic_test --software)
-    set_tests_properties(classic_fallback PROPERTIES
-        ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_GPU_DRIVER=unavailable;BOF3_RENDERER=auto"
-    )
-    add_test(NAME classic_version COMMAND bof3-classic --version)
-    add_test(NAME classic_help COMMAND bof3-classic --help)
-    set_tests_properties(classic_test classic_version classic_help PROPERTIES
-        ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
-    )
-
-    add_library(classic_valid_module SHARED "${PROJECT_SOURCE_DIR}/tests/runtime/fixtures/valid_game_module.cpp")
-    target_link_libraries(classic_valid_module PRIVATE $<COMPILE_ONLY:bof3_machine> bof3_warnings)
-    set_target_properties(classic_valid_module PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_modules" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_modules")
-
-    add_library(classic_bad_abi_module SHARED "${PROJECT_SOURCE_DIR}/tests/runtime/fixtures/bad_abi_game_module.cpp")
-    target_link_libraries(classic_bad_abi_module PRIVATE $<COMPILE_ONLY:bof3_machine> bof3_warnings)
-    set_target_properties(classic_bad_abi_module PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_modules" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_modules")
-
-    add_library(classic_no_entry_module SHARED "${PROJECT_SOURCE_DIR}/tests/runtime/fixtures/no_entry_game_module.cpp")
-    target_link_libraries(classic_no_entry_module PRIVATE bof3_warnings)
-    set_target_properties(classic_no_entry_module PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_modules" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_modules")
-
-    add_executable(classic_game_module_test "${PROJECT_SOURCE_DIR}/tests/runtime/game_module_test.cpp")
-    target_link_libraries(classic_game_module_test PRIVATE bof3_machine bof3_host bof3_warnings)
-    target_link_options(classic_game_module_test PRIVATE ${_classic_link_args})
-    add_test(
-        NAME classic_game_module_test
-        COMMAND
-            classic_game_module_test
-            "$<TARGET_FILE:classic_valid_module>"
-            "$<TARGET_FILE:classic_bad_abi_module>"
-            "$<TARGET_FILE:classic_no_entry_module>"
-    )
-    set_tests_properties(classic_game_module_test PROPERTIES
-        ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
-    )
+    message(FATAL_ERROR "Desktop bof3-classic requires BOF3_SHARED_GAME_MODULE")
 endif()

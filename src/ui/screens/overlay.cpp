@@ -1,0 +1,1408 @@
+#include "ui/screens/overlay.h"
+
+#include "console/cdrom/cd.h"
+#include "console/cdrom/disc.h"
+#include "console/gpu/precision.h"
+#include "console/kernel/vsync.h"
+#include "console/spu/audio.h"
+
+#if BOF3_FEATURE_REWIND
+#include "features/rewind/rewind.h"
+#endif
+#include "base/math.h"
+#include "base/sys_stats.h"
+#include "features/registry.h"
+#include "platform/video/video.h"
+#include "platform/window/host.h"
+#include "platform/window/host_events.h"
+#include "runtime/diagnostics/audio_recorder.h"
+#include "runtime/diagnostics/metrics.h"
+#include "runtime/game.h"
+#include "runtime/gameplay.h"
+#include "runtime/input/actions.h"
+#include "runtime/input/keybindings.h"
+#include "runtime/machine.h"
+#include "runtime/settings/options.h"
+#include "runtime/settings/settings_table.h"
+#include "runtime/ui_skin.h"
+#include "ui/screens/console.h"
+#include "ui/screens/internal.h"
+#include "ui/screens/menu.h"
+#include "ui/screens/views.h"
+#include "ui/toolkit/backend.h"
+#include "ui/toolkit/canvas.h"
+#include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/prompts.h"
+#include "ui/toolkit/text_layer.h"
+#include "ui/toolkit/theme.h"
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine
+{
+void SyncRestoredRng(machine::Machine& machine, Settings* settings, bool vanilla)
+{
+    if (vanilla)
+    {
+        machine.SetRngMode(machine::RngMode::Original);
+    }
+    if (settings)
+    {
+        settings->rng_mode = machine.GetRngMode();
+    }
+}
+
+namespace
+{
+constexpr float kGameWindowStepSpeedPerSec = 12.0F;
+constexpr float kToastDurationSec = 2.55F;
+constexpr std::size_t kMaxToasts = 3U;
+constexpr unsigned kUncappedFastForwardSubsteps = 4U;
+constexpr float kBytesPerMb = 1024.0F * 1024.0F;
+constexpr float kNavDeadzoneMin = 0.3F;
+constexpr float kDefaultFrameDtSec = 1.0F / 60.0F;
+constexpr float kMaxFrameDtSec = 0.1F;
+constexpr float kNsToSec = 1.0e-9F;
+constexpr std::uint64_t kSettingsDebounceNs = 300000000ULL;
+constexpr std::uint64_t kMetricsRefreshNs = 250000000ULL;
+constexpr float kIntroHoldSec = 0.25F;
+constexpr float kIntroFadeSec = 0.40F;
+
+void FlushPendingSettingsSave(OverlayState& ov, bool force, std::uint64_t now_ns)
+{
+    if (!ov.settings_save_dirty || ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    if (!force && now_ns < ov.settings_save_deadline_ns)
+    {
+        return;
+    }
+    ov.settings_save_dirty = false;
+    (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings, ov.cfg.launch_overrides);
+}
+
+std::string_view CurrentActiveOverlayName(const OverlayState& ov)
+{
+    if (ov.cfg.machine == nullptr)
+    {
+        return {};
+    }
+    const auto installed = ov.cfg.machine->Images().Installed();
+    return (!installed.empty() && installed.back()->name != nullptr) ? installed.back()->name
+                                                                     : std::string_view{};
+}
+
+MetricsTracker* LiveMetricsTracker(const OverlayState& ov)
+{
+    return ov.cfg.metrics ? ov.cfg.metrics() : nullptr;
+}
+
+void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
+{
+    constexpr std::uint64_t kXrunHoldNs = 5000000000ULL;
+    constexpr int kSpikesToWarn = 3;
+    constexpr std::size_t kWindow = 120U;
+    constexpr float kRewindWarnThreshold = 0.98F;
+    RuntimeMetrics& m = ov.metrics;
+    const std::uint32_t xruns = m.audio.underruns + m.audio.overflows;
+    if (xruns > ov.last_xruns)
+    {
+        ov.xrun_until_ns = now_ns + kXrunHoldNs;
+    }
+    ov.last_xruns = xruns;
+    m.warn_audio = now_ns < ov.xrun_until_ns;
+    const float spike_ms = m.TargetFrameMs() * kFrameSpikeFactor;
+    int spikes = 0;
+    if (m.tracker != nullptr)
+    {
+        const std::size_t n = m.tracker->Count();
+        for (std::size_t i = n > kWindow ? n - kWindow : 0U; i < n; ++i)
+        {
+            spikes += m.tracker->SampleAt(i).total_ms > spike_ms ? 1 : 0;
+        }
+    }
+    m.warn_frames = spikes >= kSpikesToWarn;
+    m.warn_rewind = ov.cfg.settings != nullptr && ov.cfg.settings->rewind_enabled &&
+                    m.rewind_budget_mb > 0.0F &&
+                    m.rewind_used_mb >= m.rewind_budget_mb * kRewindWarnThreshold;
+}
+
+void RefreshRewindMetrics(OverlayState& ov) noexcept
+{
+#if BOF3_FEATURE_REWIND
+    const core::RewindBuffer* rewind = overlay_detail::ActiveRewind(ov);
+    ov.metrics.rewind_budget_mb =
+        rewind != nullptr ? static_cast<float>(rewind->MemoryBudgetBytes()) / kBytesPerMb : 0.0F;
+    ov.metrics.rewind_used_mb =
+        rewind != nullptr ? static_cast<float>(rewind->MemoryBytes()) / kBytesPerMb : 0.0F;
+    ov.metrics.rewind_frames = overlay_detail::RewindFrameCount(ov);
+    ov.metrics.rewind_seconds = overlay_detail::RewindBufferedSeconds(ov);
+#else
+    (void)ov;
+#endif
+}
+
+void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
+{
+    ov.metrics.tracker = LiveMetricsTracker(ov);
+    const bool visible = ov.cfg.settings != nullptr && ov.cfg.settings->metrics_hud_mode > 0 &&
+                         ov.mode != OverlayMode::MainMenu && ov.mode != OverlayMode::Radial;
+    if (!visible || (ov.last_metrics_refresh_ns != 0U &&
+                     (now_ns - ov.last_metrics_refresh_ns) < kMetricsRefreshNs))
+    {
+        return;
+    }
+    ov.last_metrics_refresh_ns = now_ns;
+    const frontend::VideoStats vs = frontend::GetVideoStats();
+    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
+    const core::ProcessSystemStats sys = core::SampleProcessSystemStats();
+    RuntimeMetrics& m = ov.metrics;
+    m.audio = ov.cfg.audio != nullptr ? ov.cfg.audio->Stats() : psx::AudioStats{};
+    m.internal_res = vs.internal_res;
+    m.display_w = static_cast<std::uint32_t>(std::max(1, vp.disp_w));
+    m.display_h = static_cast<std::uint32_t>(std::max(1, vp.disp_h));
+    m.gpu_batches = vs.gpu_batches;
+    m.gpu_triangles = vs.gpu_triangles;
+    m.gpu_hazard_flushes = vs.gpu_hazard_flushes;
+    m.driver_vsync = vs.driver_vsync;
+    m.is_pal = psx::IsPalVideoMode();
+    m.ram_used_mb = static_cast<float>(sys.rss_bytes) / kBytesPerMb;
+    m.vram_used_mb = static_cast<float>(vs.vram_used_bytes) / kBytesPerMb;
+    m.process_cpu_pct = sys.cpu_usage_pct;
+    m.cpu_valid = sys.cpu_valid;
+    m.gpu_busy = ov.cfg.settings->metrics_hud_mode > kMetricsHudSimple ? frontend::SampleGpuBusy()
+                                                                       : std::nullopt;
+    m.cd_cache_hit_pct =
+        ov.cfg.disc != nullptr ? static_cast<float>(ov.cfg.disc->CacheStats().HitRatePct()) : 0.0F;
+    m.input_gamepad = ov.last_input_gamepad;
+    m.connected_gamepads = ov.cfg.input != nullptr ? ov.cfg.input->ConnectedGamepadCount() : 0;
+    m.gamepad_poll_us = ov.cfg.input != nullptr ? ov.cfg.input->LastGamepadPollUs() : 0.0F;
+    if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
+    {
+        tracker->SetInputPollUs(m.gamepad_poll_us);
+        tracker->SetActiveOverlay(CurrentActiveOverlayName(ov));
+        m.summary = tracker->ComputeSummary();
+    }
+    RefreshRewindMetrics(ov);
+    UpdateWarnings(ov, now_ns);
+}
+
+bool NeedsOverlayUi(const OverlayState& ov) noexcept
+{
+    if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
+        !ov.cfg.initial_surface.empty() || !ov.toasts.empty() || ov.intro_fade_active ||
+        ov.fast_forward_active || !ov.card_save.status_label.empty() ||
+        overlay_detail::ReadTitleMenu(ov).opacity > 0.0F)
+    {
+        return true;
+    }
+    const Settings* st = ov.cfg.settings;
+    return st != nullptr &&
+           (st->metrics_hud_mode > 0 || st->input_display || st->info_panel || st->flash_reduction);
+}
+
+bool EnsureOverlayBackend(OverlayState& ov)
+{
+    if (ov.gpu_ready)
+    {
+        return true;
+    }
+    if (ov.device == nullptr)
+    {
+        return false;
+    }
+    ov.backend = std::make_unique<ui::Backend>(&ov.localization.Font());
+    ov.active_backend = ov.backend.get();
+    if (ov.backend && ov.backend->InitGpu(ov.window, ov.device, ov.target_format))
+    {
+        ov.gpu_ready = true;
+        overlay_detail::RefreshSlotSummaries(ov);
+        return true;
+    }
+    ov.backend.reset();
+    ov.active_backend = nullptr;
+    return false;
+}
+
+void RefreshText(OverlayState& ov)
+{
+    const auto* game = ov.cfg.game;
+    if (game == nullptr || game->connect_text == nullptr || ov.cfg.vanilla ||
+        ov.cfg.disc == nullptr)
+    {
+        return;
+    }
+    const auto revision = ui::Localization::FontRevision();
+    if (ov.text_layer && ov.text_revision == revision)
+    {
+        return;
+    }
+    if (!ov.text_layer)
+    {
+        ov.text_layer = std::make_unique<TextLayer>(ov);
+    }
+    if (game->has_text != nullptr && game->has_text(*ov.text_layer) && !EnsureOverlayBackend(ov))
+    {
+        return;
+    }
+    ov.text_revision = revision;
+    game->connect_text(ov.cfg.disc, game->catalog, ov.text_layer.get());
+}
+
+void OnGpuInit(OverlayState& ov, SDL_Window* window, SDL_GPUDevice* device)
+{
+    if (device == nullptr)
+    {
+        return;
+    }
+    SDL_GPUTextureFormat fmt = window != nullptr ? SDL_GetGPUSwapchainTextureFormat(device, window)
+                                                 : SDL_GPU_TEXTUREFORMAT_INVALID;
+    ov.window = window;
+    ov.device = device;
+    ov.target_format =
+        fmt == SDL_GPU_TEXTUREFORMAT_INVALID ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : fmt;
+    if (window != nullptr && ov.cfg.settings != nullptr && ov.cfg.settings->window_width > 0U &&
+        ov.cfg.settings->window_height > 0U && !frontend::IsFullscreen())
+    {
+        SDL_SetWindowSize(window, static_cast<int>(ov.cfg.settings->window_width),
+                          static_cast<int>(ov.cfg.settings->window_height));
+    }
+    overlay_detail::ApplyOverlayRuntimeSettings(ov);
+}
+
+void HandleWindowFocusOrScale(OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+    {
+        ov.window_focused = false;
+        ov.focus_paused = ov.cfg.settings != nullptr && ov.cfg.settings->pause_on_focus_loss;
+        overlay_detail::SyncEffectiveAudio(ov);
+    }
+    else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+    {
+        ov.window_focused = true;
+        ov.focus_paused = false;
+        overlay_detail::SyncEffectiveAudio(ov);
+    }
+    else if (event.type == SDL_EVENT_WINDOW_RESIZED && ov.cfg.settings != nullptr &&
+             !frontend::IsFullscreen() && event.window.data1 > 0 && event.window.data2 > 0)
+    {
+        ov.cfg.settings->window_width = static_cast<unsigned>(event.window.data1);
+        ov.cfg.settings->window_height = static_cast<unsigned>(event.window.data2);
+        overlay_detail::SaveCurrentSettings(ov);
+    }
+}
+
+bool IsInteractiveInputEvent(Uint32 type) noexcept
+{
+    return type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP || type == SDL_EVENT_TEXT_INPUT ||
+           type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+           type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+}
+
+bool HandleConsoleToggleKey(OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_GRAVE ||
+        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    {
+        return false;
+    }
+    if (ov.mode == OverlayMode::Console)
+    {
+        overlay_detail::CloseAllMenus(ov);
+    }
+    else if (ov.mode == OverlayMode::Hidden || ov.mode == OverlayMode::MainMenu)
+    {
+        overlay_detail::OpenConsole(ov);
+    }
+    return true;
+}
+
+void UpdateLastInputDevice(OverlayState& ov, const SDL_Event& event) noexcept
+{
+    constexpr int kAxisThreshold = static_cast<int>(SDL_JOYSTICK_AXIS_MAX * kNavDeadzoneMin);
+    const auto type = event.type;
+    if (type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+        (type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(event.gaxis.value) > kAxisThreshold))
+    {
+        ov.last_input_gamepad = true;
+    }
+    else if (type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+    {
+        ov.last_input_gamepad = false;
+    }
+}
+
+bool IsModifierScancode(SDL_Scancode sc)
+{
+    return sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL || sc == SDL_SCANCODE_LALT ||
+           sc == SDL_SCANCODE_RALT || sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT ||
+           sc == SDL_SCANCODE_LGUI || sc == SDL_SCANCODE_RGUI;
+}
+
+std::string FormatKeyChord(const SDL_KeyboardEvent& key)
+{
+    std::string out;
+    if ((key.mod & SDL_KMOD_CTRL) != 0U)
+    {
+        out += "Ctrl+";
+    }
+    if ((key.mod & SDL_KMOD_ALT) != 0U)
+    {
+        out += "Alt+";
+    }
+    if ((key.mod & SDL_KMOD_SHIFT) != 0U)
+    {
+        out += "Shift+";
+    }
+    const char* name = SDL_GetScancodeName(key.scancode);
+    if (name == nullptr || name[0] == '\0')
+    {
+        return {};
+    }
+    out += name;
+    return out;
+}
+
+void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
+{
+    HandleWindowFocusOrScale(ov, event);
+    UpdateLastInputDevice(ov, event);
+    if (ov.boot_phase != BootPhase::Running)
+    {
+        overlay_detail::HandleBootSDLEvent(ov, event);
+        return;
+    }
+    if (ov.rebind.active)
+    {
+        if (event.type == SDL_EVENT_KEY_DOWN &&
+            ov.rebind.HandleKeyDown(overlay_detail::ToRebindKey(event.key), ov.bindings))
+        {
+            overlay_detail::SaveCurrentKeybindings(ov);
+        }
+        return;
+    }
+    if (HandleConsoleToggleKey(ov, event) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
+        event.type == SDL_EVENT_GAMEPAD_REMOVED)
+    {
+        return;
+    }
+    if (ov.gpu_ready && ov.active_backend != nullptr &&
+        (!IsInteractiveInputEvent(event.type) || overlay_detail::IsInteractiveMode(ov.mode)))
+    {
+        ov.active_backend->ProcessEvent(event);
+    }
+}
+
+void TickTimersAndToasts(OverlayState& ov, float dt_sec)
+{
+    ov.ui_anim_sec += dt_sec;
+    const float target = ov.mode == OverlayMode::MainMenu ? 1.0F : 0.0F;
+    const float step = kGameWindowStepSpeedPerSec * dt_sec;
+    ov.menu_alpha = core::MoveTowards(ov.menu_alpha, target, step);
+    if (ov.intro_fade_active)
+    {
+        ov.intro_fade_elapsed_sec += dt_sec;
+        ov.intro_fade_active = ov.intro_fade_elapsed_sec < (kIntroHoldSec + kIntroFadeSec);
+    }
+    for (OsdToast& toast : ov.toasts)
+    {
+        toast.remaining_sec -= dt_sec;
+    }
+    std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
+    overlay_detail::TickSkinIdleEviction(ov, dt_sec);
+}
+
+void DrawIntroFade(const OverlayState& ov)
+{
+    if (!ov.intro_fade_active || ov.active_backend == nullptr)
+    {
+        return;
+    }
+    float alpha = 1.0F;
+    if (ov.intro_fade_elapsed_sec > kIntroHoldSec)
+    {
+        const float t =
+            core::Clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
+        alpha = (1.0F - t) * (1.0F - t);
+    }
+    const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
+    c.Fill(c.Frame().Window(), ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, alpha)));
+}
+
+void DrawFlashDamp(const OverlayState& ov, const ui::UiFrame& frame, const Settings* st)
+{
+    if (st == nullptr || !st->flash_reduction)
+    {
+        return;
+    }
+    const float flash_damp = frontend::GetFlashDampAlpha();
+    if (flash_damp <= 0.0F)
+    {
+        return;
+    }
+    constexpr float kFlashDampScale = 0.55F;
+    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
+    const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
+    bg.Fill(ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
+                     static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
+            ui::Color(ui::Color4(0.0F, 0.0F, 0.0F,
+                                 core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
+}
+
+bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
+{
+    const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
+                         ov.mode == OverlayMode::Console;
+    const bool has_hud =
+        (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel)) ||
+        ov.mode == OverlayMode::QuickPause || ov.mode == OverlayMode::RewindBar ||
+        !ov.card_save.status_label.empty() || !ov.toasts.empty();
+    return !covered && has_hud;
+}
+
+bool ReadInfoPanel(const OverlayState& ov, const Settings* st, machine::InfoPanel& out)
+{
+    const auto* game = ov.cfg.game;
+    return st != nullptr && st->info_panel && !ov.cfg.vanilla && game != nullptr &&
+           game->gameplay.read_info_panel != nullptr && game->gameplay.read_info_panel(out);
+}
+
+void PollGameNotices(OverlayState& ov)
+{
+    const auto* game = ov.cfg.game;
+    const Settings* st = ov.cfg.settings;
+    if (st == nullptr || !st->master_alert || ov.cfg.vanilla ||
+        ov.boot_phase != BootPhase::Running || game == nullptr ||
+        game->gameplay.poll_notice == nullptr)
+    {
+        return;
+    }
+    machine::Notice notice;
+    while (game->gameplay.poll_notice(notice))
+    {
+        overlay_detail::PushToast(ov, notice.text, overlay_detail::ActiveTheme(ov).accent);
+    }
+}
+
+void DrawGameOverlays(OverlayState& ov)
+{
+    if (ov.active_backend == nullptr)
+    {
+        return;
+    }
+    const ui::UiFrame frame = overlay_detail::CurrentFrame(ov);
+    const Settings* st = ov.cfg.settings;
+    DrawFlashDamp(ov, frame, st);
+    DrawIntroFade(ov);
+    overlay_detail::DrawTitleSettings(ov, frame);
+    if (!HasActiveHud(ov, st))
+    {
+        return;
+    }
+    overlay_detail::EnsureSkinAtlasLoaded(ov);
+    const theme::UiTheme ui_theme = overlay_detail::ActiveTheme(ov);
+    RewindBarViewData rewind{};
+    if (ov.mode == OverlayMode::RewindBar)
+    {
+        rewind = overlay_detail::RewindView(ov);
+    }
+    const bool in_rewind = ov.mode == OverlayMode::RewindBar;
+    machine::InfoPanel panel;
+    const bool has_panel = ReadInfoPanel(ov, st, panel);
+    const HudScene scene{
+        .metrics = &ov.metrics,
+        .level = st != nullptr ? st->metrics_hud_mode : 0,
+        .opacity = st != nullptr ? st->hud_opacity : kDefaultHudOpacity,
+        .corner = st != nullptr ? st->hud_corner : 0,
+        .fast_forward = ov.fast_forward_active,
+        .ff_speed = st != nullptr ? st->fast_forward_speed : 0U,
+        .banner = ov.mode == OverlayMode::QuickPause,
+        .input_display = st != nullptr && st->input_display,
+        .pad_mask = ov.last_game_pad,
+        .toasts = ov.toasts,
+        .rewind = in_rewind ? &rewind : nullptr,
+        .device = overlay_detail::ActiveDevice(ov),
+        .bindings = &ov.bindings,
+        .ui_theme = &ui_theme,
+        .info_panel = has_panel ? &panel : nullptr,
+        .card_save_status = ov.card_save.status_label,
+    };
+    DrawHudScene(ui::Canvas(ov.active_backend, frame), scene);
+    if (in_rewind)
+    {
+        overlay_detail::ApplyRewindView(ov, rewind);
+    }
+}
+
+std::vector<DynamicChoice> RadialSlotChoices()
+{
+    std::vector<DynamicChoice> out;
+    for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
+    {
+        if (info.radial_assignable)
+        {
+            out.push_back({std::string(info.name), std::string(info.label)});
+        }
+    }
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (overlay_detail::IsRadialSetting(spec))
+        {
+            out.push_back(
+                {std::string("setting:") + std::string(spec.id), std::string(spec.label)});
+        }
+    }
+    return out;
+}
+
+void RegisterOverlayDynamicChoices()
+{
+    RegisterDynamicChoices("audio.device",
+                           []()
+                           {
+                               std::vector<DynamicChoice> out{{"", "Default"}};
+                               for (std::string& name : AudioOut::PlaybackDevices())
+                               {
+                                   out.push_back({name, name});
+                               }
+                               return out;
+                           });
+    constexpr std::array<std::string_view, 6> kRadialIds = {
+        "radial.slot_1", "radial.slot_2", "radial.slot_3",
+        "radial.slot_4", "radial.slot_5", "radial.slot_6",
+    };
+    for (const std::string_view id : kRadialIds)
+    {
+        RegisterDynamicChoices(id, &RadialSlotChoices);
+    }
+}
+
+void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
+{
+    struct CaptureRoute
+    {
+        std::string_view name;
+        OverlayTab tab;
+        ui::SubViewKind sub;
+        bool adv;
+    };
+
+    static constexpr std::array<CaptureRoute, 14> kRoutes = {{
+        {"gameplay", OverlayTab::Gameplay, ui::SubViewKind::None, false},
+        {"display", OverlayTab::Display, ui::SubViewKind::None, false},
+        {"display_adv", OverlayTab::Display, ui::SubViewKind::DisplayFilters, false},
+        {"sound", OverlayTab::Sound, ui::SubViewKind::None, false},
+        {"sound_adv", OverlayTab::Sound, ui::SubViewKind::None, false},
+        {"controls", OverlayTab::Controls, ui::SubViewKind::None, false},
+        {"developer", OverlayTab::Developer, ui::SubViewKind::None, false},
+        {"saves", OverlayTab::Play, ui::SubViewKind::SaveStates, false},
+        {"boosters", OverlayTab::Gameplay, ui::SubViewKind::Boosters, false},
+        {"qol", OverlayTab::Gameplay, ui::SubViewKind::QualityOfLife, false},
+        {"party_editor", OverlayTab::Gameplay, ui::SubViewKind::PartyEditor, false},
+        {"memcards", OverlayTab::Gameplay, ui::SubViewKind::MemoryCards, false},
+        {"mods", OverlayTab::Gameplay, ui::SubViewKind::Mods, false},
+        {"radial_slots", OverlayTab::Controls, ui::SubViewKind::RadialSlots, false},
+    }};
+    ov.menu_alpha = 1.0F;
+    ov.menu.ResetTransientOnClose();
+    ov.menu.tab = static_cast<int>(OverlayTab::Play);
+
+    ov.menu.focus.fill(0);
+    ov.menu.scroll.fill(0.0F);
+    for (const CaptureRoute& r : kRoutes)
+    {
+        if (s == r.name)
+        {
+            ov.menu.tab = static_cast<int>(r.tab);
+            ov.menu.ShowSubView(r.sub);
+            ov.menu.advanced_open[static_cast<std::size_t>(r.tab)] = r.adv;
+            return;
+        }
+    }
+}
+
+void DrawForcedConsoleCapture(OverlayState& ov)
+{
+    overlay_detail::EnsureSkinAtlasLoaded(ov);
+    if (ov.console.output.empty())
+    {
+        ui::ExecuteConsoleCommand(ov.console, "status", ov);
+    }
+    const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
+    ui::DrawConsole(c, ov.console, overlay_detail::ActiveDevice(ov), ov.bindings,
+                    overlay_detail::ActiveTheme(ov));
+}
+
+void DrawForcedCaptureSurface(OverlayState& ov)
+{
+    std::string_view s = ov.cfg.initial_surface;
+    constexpr std::string_view kPadSuffix = "_pad";
+    if (s.ends_with(kPadSuffix))
+    {
+        ov.last_input_gamepad = true;
+        ov.pad_device = ui::Device::PlayStation;
+        s.remove_suffix(kPadSuffix.size());
+    }
+    if (s == "boot")
+    {
+        overlay_detail::DrawBootCardFrame(
+            ov, "Breath of Fire III", "USA (SLUS-00422)",
+            "Select your Breath of Fire III (USA, SLUS-00422) .cue, raw .bin or "
+            "extracted BIN folder to begin.\nChoose a file below, drag and drop it onto this "
+            "window, "
+            "or enter a path.",
+            false);
+        return;
+    }
+    if (s == "radial" || s == "radial_speed")
+    {
+        constexpr int kBottomWedge = 3;
+        ov.radial.hovered = s == "radial_speed" ? kBottomWedge : 0;
+        overlay_detail::DrawRadialMode(ov);
+        return;
+    }
+    if (s == "console")
+    {
+        DrawForcedConsoleCapture(ov);
+        return;
+    }
+    if (s == "toast")
+    {
+        if (ov.toasts.empty())
+        {
+            overlay_detail::PushToast(ov, "Saved State — Slot 1",
+                                      overlay_detail::ActiveTheme(ov).accent);
+            constexpr float kToastMidLifeFrac = 0.5F;
+            ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * kToastMidLifeFrac;
+        }
+        DrawGameOverlays(ov);
+        return;
+    }
+    ConfigureForcedMenuCapture(ov, s);
+    overlay_detail::DrawMainMenuShell(ov);
+}
+
+ui::NavMask SampleHeldNav(const OverlayState& ov)
+{
+    int count = 0;
+    const bool* keys = SDL_GetKeyboardState(&count);
+    constexpr float kNavDeadzoneMax = 0.9F;
+    ui::NavMask held = ui::SampleNav(
+        overlay_detail::ActivePadState(ov), keys, count,
+        core::Clamp(ov.bindings.sticks.left_deadzone, kNavDeadzoneMin, kNavDeadzoneMax));
+    if (ov.mode == OverlayMode::MainMenu && keys != nullptr && count > SDL_SCANCODE_TAB &&
+        keys[SDL_SCANCODE_TAB])
+    {
+        const auto direction =
+            (SDL_GetModState() & SDL_KMOD_SHIFT) != 0U ? ui::NavKey::TabPrev : ui::NavKey::TabNext;
+        held |= ui::Bit(direction);
+    }
+    return held;
+}
+
+void HandleOverlayHotkeys(OverlayState& ov, RouterOutput router)
+{
+    // Escape also defaults to the menu toggle. Let navigation unwind one level.
+    constexpr auto kMenu = 1U << static_cast<std::size_t>(InputAction::Menu);
+    if (ov.mode == OverlayMode::MainMenu && (router.shell_triggers & kMenu) != 0U &&
+        SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE])
+    {
+        router.shell_triggers &= ~kMenu;
+    }
+    overlay_detail::HandleHotkeys(ov, router);
+}
+
+ui::Device PadDeviceForKind(PadKind k) noexcept
+{
+    if (k == PadKind::PlayStation)
+    {
+        return ui::Device::PlayStation;
+    }
+    return k == PadKind::Switch ? ui::Device::Switch : ui::Device::Xbox;
+}
+
+void UpdateNav(OverlayState& ov, float dt)
+{
+    ov.nav_fired = 0;
+    if (ov.cfg.input != nullptr)
+    {
+        ov.pad_device = PadDeviceForKind(ov.cfg.input->ActivePadKind());
+    }
+    if (!overlay_detail::IsInteractiveMode(ov.mode) && ov.boot_phase == BootPhase::Running)
+    {
+        return;
+    }
+    const ui::NavMask held = SampleHeldNav(ov);
+    if (ov.rebind.active)
+    {
+        ov.nav.Rearm(held);
+        return;
+    }
+    ov.nav_fired = ov.nav.Update(held, dt);
+}
+
+void DrawActiveOverlayLayers(OverlayState& ov)
+{
+    if (ov.boot_phase != BootPhase::Running)
+    {
+        overlay_detail::DrawBootCardFrame(ov, ov.boot.title, ov.boot.subtitle, ov.boot.message,
+                                          ov.boot_phase == BootPhase::Fatal);
+        return;
+    }
+    if (!ov.cfg.initial_surface.empty())
+    {
+        DrawForcedCaptureSurface(ov);
+        return;
+    }
+    if (ov.text_layer)
+    {
+        ov.text_layer->Render();
+    }
+    overlay_detail::DrawMainMenuShell(ov);
+    if (ov.mode == OverlayMode::Radial)
+    {
+        overlay_detail::DrawRadialMode(ov);
+    }
+    if (ov.mode == OverlayMode::Console)
+    {
+        overlay_detail::DrawConsoleMode(ov);
+    }
+    DrawGameOverlays(ov);
+}
+
+void OnOverlayFrame(OverlayState& ov)
+{
+    if (ov.device == nullptr)
+    {
+        return;
+    }
+    const std::uint64_t now_ns = SDL_GetTicksNS();
+    const float dt = ov.last_tick_ns == 0U
+                         ? kDefaultFrameDtSec
+                         : core::Clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec,
+                                       0.0F, kMaxFrameDtSec);
+    ov.last_tick_ns = now_ns;
+    RefreshText(ov);
+    TickTimersAndToasts(ov, dt);
+    PollGameNotices(ov);
+    FlushPendingSettingsSave(ov, false, now_ns);
+    RefreshLiveMetrics(ov, now_ns);
+    if (ov.rebind.active &&
+        ov.rebind.PollGamepadCapture(overlay_detail::ActivePadState(ov), ov.bindings))
+    {
+        overlay_detail::SaveCurrentKeybindings(ov);
+    }
+    if ((!ov.gpu_ready && (!NeedsOverlayUi(ov) || !EnsureOverlayBackend(ov))) ||
+        ov.active_backend == nullptr)
+    {
+        return;
+    }
+    UpdateNav(ov, dt);
+    overlay_detail::RefreshDirtyThumbnails(ov);
+    ov.active_backend->BeginFrame({});
+    DrawActiveOverlayLayers(ov);
+    ov.active_backend->EndFrame();
+}
+
+void ReleaseGpuResources(OverlayState& ov)
+{
+    if (!ov.gpu_ready)
+    {
+        return;
+    }
+    ov.skin_atlas.Release(ov.active_backend);
+    overlay_detail::ReleaseSlotTextures(ov);
+    overlay_detail::ReleaseTitleSettingsTexture(ov);
+    if (ov.backend)
+    {
+        ov.backend->Shutdown();
+        ov.backend.reset();
+    }
+    ov.active_backend = nullptr;
+    ov.gpu_ready = false;
+}
+
+}
+
+class COverlayBridge final : public frontend::IOverlayHooks, public frontend::IEventListener
+{
+public:
+    explicit COverlayBridge(OverlayState& ov) noexcept : m_ov(ov) {}
+
+    void OnInit(SDL_Window* window, SDL_GPUDevice* device) override
+    {
+        OnGpuInit(m_ov, window, device);
+    }
+
+    void OnPrepare(SDL_GPUCommandBuffer* cmd) override
+    {
+        if (m_ov.gpu_ready && m_ov.active_backend != nullptr)
+        {
+            m_ov.active_backend->PrepareGpu(cmd);
+        }
+    }
+
+    void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) override
+    {
+        if (m_ov.gpu_ready && m_ov.active_backend != nullptr)
+        {
+            m_ov.active_backend->RenderGpu(cmd, pass);
+        }
+    }
+
+    void OnFrame() override { OnOverlayFrame(m_ov); }
+
+    void OnDestroy() override
+    {
+        ReleaseGpuResources(m_ov);
+        m_ov.window = nullptr;
+        m_ov.device = nullptr;
+    }
+
+    void OnEvent(const SDL_Event& event) override { OnSDLEvent(m_ov, event); }
+
+private:
+    OverlayState& m_ov;
+};
+
+namespace overlay_detail
+{
+
+RebindKey ToRebindKey(const SDL_KeyboardEvent& key)
+{
+    if (key.repeat)
+    {
+        return {};
+    }
+    if (key.scancode == SDL_SCANCODE_ESCAPE)
+    {
+        return {.kind = RebindKind::Cancel};
+    }
+    if (key.scancode == SDL_SCANCODE_BACKSPACE)
+    {
+        return {.kind = RebindKind::Clear};
+    }
+    const std::string chord =
+        IsModifierScancode(key.scancode) ? std::string{} : FormatKeyChord(key);
+    if (chord.empty())
+    {
+        return {};
+    }
+    return {.kind = RebindKind::Bind, .chord = chord};
+}
+
+bool OverlayIsPaused(const OverlayState& ov) noexcept
+{
+    const bool menu_pauses =
+        ov.mode != OverlayMode::Hidden && ov.title_settings.confirm_sound_vblanks == 0U;
+    return ov.installed && (menu_pauses || ov.focus_paused);
+}
+
+bool IsInteractiveMode(OverlayMode mode) noexcept
+{
+    return mode == OverlayMode::MainMenu || mode == OverlayMode::RewindBar ||
+           mode == OverlayMode::Radial || mode == OverlayMode::Console;
+}
+
+const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept
+{
+    return !ov.cfg.data_dir.empty() ? ov.cfg.data_dir : ov.cfg.save_dir;
+}
+
+PadDeviceState ActivePadState(const OverlayState& ov)
+{
+    return ov.cfg.input != nullptr ? ov.cfg.input->GamepadState() : PadDeviceState{};
+}
+
+void PushToast(OverlayState& ov, std::string text, ui::Color4 accent)
+{
+    ov.toasts.push_back(OsdToast{
+        .text = std::move(text),
+        .accent = accent,
+        .remaining_sec = kToastDurationSec,
+        .total_sec = kToastDurationSec,
+    });
+    if (ov.toasts.size() > kMaxToasts)
+    {
+        ov.toasts.erase(ov.toasts.begin());
+    }
+}
+
+void SyncEffectiveAudio(const OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr || ov.cfg.audio == nullptr)
+    {
+        return;
+    }
+    const Settings& st = *ov.cfg.settings;
+    const bool muted = st.muted || (ov.fast_forward_active && st.mute_fast_forward) ||
+                       (!ov.window_focused && st.mute_on_focus_loss);
+    ov.cfg.audio->SetVolume(st.volume);
+    ov.cfg.audio->SetMuted(muted);
+    ov.cfg.audio->SetPaused(OverlayIsPaused(ov));
+}
+
+void SyncEffectiveVsync(const OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    const bool uncapped_ff =
+        ov.fast_forward_active && ov.cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
+    frontend::SetVsyncMode(uncapped_ff ? frontend::kVsyncLimitless : ov.cfg.settings->vsync_mode);
+}
+
+void SaveCurrentSettings(OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    ApplyOverlayRuntimeSettings(ov);
+#if BOF3_FEATURE_REWIND
+    if (!ov.cfg.settings->rewind_enabled)
+    {
+        ov.rewind_has_cancel = false;
+        ov.rewind_cancel_vsync = 0;
+        ov.last_rewind_sites.reset();
+        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+    }
+#endif
+    ov.settings_save_dirty = true;
+    ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
+}
+
+void ApplyOverlayRuntimeSettings(const OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    ApplyRuntimeSettings(*ov.cfg.settings, ov.cfg.audio);
+    SyncEffectiveAudio(ov);
+#if BOF3_FEATURE_FAST_CD_LOAD
+    psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load);
+#else
+    psx::SetFastCdLoad(false);
+#endif
+    if (ov.cfg.on_settings_changed)
+    {
+        ov.cfg.on_settings_changed();
+    }
+    SyncEffectiveVsync(ov);
+}
+
+void SaveCurrentKeybindings(OverlayState& ov)
+{
+    if (ov.cfg.input != nullptr)
+    {
+        ov.cfg.input->ApplyBindings(ov.bindings);
+    }
+    (void)SaveKeybindingsFile(ov.cfg.settings_file, ov.bindings);
+}
+
+void SetMode(OverlayState& ov, OverlayMode next)
+{
+    const OverlayMode prev = ov.mode;
+    CancelWaitingSlotOperation(ov, next);
+    ov.title_settings.selected = false;
+    ov.title_settings.hovered = false;
+    ov.title_settings.clicked = false;
+    ov.mode = next;
+    ov.radial.open = next == OverlayMode::Radial;
+    if (next == OverlayMode::Radial)
+    {
+        ov.radial = RadialMenuState{.open = true};
+    }
+    if (next != OverlayMode::Console && ov.active_backend != nullptr)
+    {
+        ov.active_backend->SetTextInputActive(false);
+    }
+    if (next != OverlayMode::MainMenu)
+    {
+        ov.rebind.Cancel();
+        ov.menu.ResetTransientOnClose();
+    }
+    ov.nav.Rearm(SampleHeldNav(ov));
+    if (ov.cfg.input != nullptr)
+    {
+        ov.cfg.input->SetLayer(IsInteractiveMode(next) ? InputLayer::Overlay : InputLayer::Game);
+    }
+    SyncEffectiveAudio(ov);
+    if (HandleTitleSettingsModeChange(ov, prev))
+    {
+        return;
+    }
+    if (prev == OverlayMode::Hidden && next != OverlayMode::Hidden)
+    {
+        EnsureSkinAtlasLoaded(ov);
+        PlayUiSfx(ov, machine::SkinSfxId::Open);
+    }
+    else if (prev != OverlayMode::Hidden && next == OverlayMode::Hidden)
+    {
+        PlayUiSfx(ov, machine::SkinSfxId::Cancel);
+    }
+}
+
+void OpenMenuOnTab(OverlayState& ov, OverlayTab tab)
+{
+    EnsureSkinAtlasLoaded(ov);
+    ov.menu.ResetTransientOnClose();
+    if (ov.active_backend != nullptr)
+    {
+        ov.menu.last_mouse = ov.active_backend->Input().mouse_pos;
+    }
+    ov.menu.tab = static_cast<int>(tab);
+    ov.menu.focus[static_cast<std::size_t>(tab)] = 0;
+    ov.menu.scroll[static_cast<std::size_t>(tab)] = 0.0F;
+    if (ov.cfg.input != nullptr)
+    {
+        ov.bindings = ov.cfg.input->CurrentBindings();
+    }
+    RefreshSlotSummaries(ov);
+    SetMode(ov, OverlayMode::MainMenu);
+}
+
+void CloseAllMenus(OverlayState& ov)
+{
+    SetMode(ov, OverlayMode::Hidden);
+}
+
+}
+
+OverlayController::OverlayController() : m_state(std::make_unique<OverlayState>()) {}
+
+OverlayController::~OverlayController()
+{
+    Close();
+}
+
+void OverlayController::Install(const OverlayConfig& config)
+{
+    Close();
+    if (!m_state)
+    {
+        m_state = std::make_unique<OverlayState>();
+    }
+    OverlayState& ov = *m_state;
+    ov.cfg = config;
+    ov.localization = {};
+    if (!config.vanilla && !config.settings_file.empty())
+    {
+        ov.localization.LoadFromDirectory(config.settings_file.parent_path());
+    }
+    ov.installed = true;
+    ov.mode = OverlayMode::Hidden;
+    ov.title_settings = {};
+    ov.menu = ui::MenuState{};
+    ov.menu.focus.fill(0);
+    ov.active_slot = 1;
+    ov.menu_alpha = 0.0F;
+    ov.ui_anim_sec = 0.0F;
+    ov.skin_idle_sec = 0.0F;
+    ov.intro_fade_elapsed_sec = 0.0F;
+    ov.intro_fade_active =
+        !config.offscreen && config.settings != nullptr && config.settings->intro_fade;
+    ov.previous_message_speed = 1;
+    ov.fast_forward_toggled = false;
+    ov.fast_forward_active = false;
+    ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
+    ov.metrics.tracker = LiveMetricsTracker(ov);
+
+    RegisterOverlayDynamicChoices();
+    m_bridge = std::make_unique<COverlayBridge>(ov);
+    frontend::SetOverlayHooks(m_bridge.get());
+    frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, m_bridge.get());
+    overlay_detail::ApplyOverlayRuntimeSettings(ov);
+}
+
+void OverlayController::Close()
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    OverlayState& ov = *m_state;
+    if (ov.text_layer && ov.cfg.game != nullptr && ov.cfg.game->connect_text != nullptr)
+    {
+        ov.cfg.game->connect_text(nullptr, {}, nullptr);
+    }
+    ov.text_layer.reset();
+    ov.text_revision = 0;
+    ov.slot_operation.reset();
+    ov.card_save = {};
+    FlushPendingSettingsSave(ov, true, 0U);
+    frontend::SetOverlayHooks(nullptr);
+    frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, nullptr);
+    m_bridge.reset();
+    ReleaseGpuResources(ov);
+#if BOF3_FEATURE_REWIND
+    ov.rewind_has_cancel = false;
+    ov.rewind_cancel_vsync = 0;
+    ov.last_rewind_sites.reset();
+    std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+#endif
+    ov.installed = false;
+}
+
+bool OverlayController::IsPaused() const
+{
+    return m_state && overlay_detail::OverlayIsPaused(*m_state);
+}
+
+unsigned OverlayController::FastForwardSteps() const
+{
+    if (!m_state || !m_state->installed || !m_state->fast_forward_active ||
+        m_state->cfg.settings == nullptr || IsPaused())
+    {
+        return 1U;
+    }
+    if (m_state->cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed)
+    {
+        return kUncappedFastForwardSubsteps;
+    }
+    return core::Clamp(m_state->cfg.settings->fast_forward_speed, kMinFastForwardSpeed,
+                       kMaxFastForwardSpeed);
+}
+
+bool OverlayController::IsUncappedFastForward() const
+{
+    return m_state && m_state->installed && m_state->fast_forward_active &&
+           m_state->cfg.settings != nullptr && !IsPaused() &&
+           m_state->cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
+}
+
+void OverlayController::ShowMessage(std::string_view message)
+{
+    if (m_state && m_state->installed)
+    {
+        overlay_detail::PushToast(*m_state, std::string(message));
+    }
+}
+
+void OverlayController::PlayCue(std::string_view cue)
+{
+    if (!m_state || !m_state->installed || m_state->cfg.vanilla || m_state->cfg.offscreen ||
+        m_state->cfg.audio == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *m_state;
+    const Settings* st = ov.cfg.settings;
+    if (st != nullptr && (st->muted || st->mute_output))
+    {
+        return;
+    }
+
+    struct CueEntry
+    {
+        std::string_view name;
+        machine::SkinSfxId id;
+    };
+
+    constexpr std::array kCues = {
+        CueEntry{"confirm", machine::SkinSfxId::Confirm},
+        CueEntry{"cancel", machine::SkinSfxId::Cancel},
+        CueEntry{"move", machine::SkinSfxId::Move},
+    };
+    for (const CueEntry& entry : kCues)
+    {
+        if (entry.name != cue)
+        {
+            continue;
+        }
+        if (EnsureOverlayBackend(ov))
+        {
+            overlay_detail::EnsureSkinAtlasLoaded(ov);
+            overlay_detail::PlayUiSfx(ov, entry.id);
+        }
+        return;
+    }
+}
+
+void OverlayController::StepPaused()
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    OverlayState& ov = *m_state;
+    ov.ff_polled_this_tick = false;
+    const RouterOutput router =
+        ov.cfg.input != nullptr ? ov.cfg.input->PollRouter() : RouterOutput{};
+    HandleOverlayHotkeys(ov, router);
+    overlay_detail::UpdateFastForwardAndRadial(ov, router);
+    if (ov.pending_screenshot)
+    {
+        ov.pending_screenshot = false;
+        overlay_detail::DoScreenshot(ov);
+    }
+    if (overlay_detail::OverlayIsPaused(ov))
+    {
+        frontend::PresentPausedFrame();
+    }
+    (void)ProcessPendingSaveState();
+}
+
+bool OverlayController::ProcessPendingSaveState()
+{
+    return m_state && m_state->installed && m_state->slot_operation &&
+           overlay_detail::ProcessPendingSlot(*m_state, SDL_GetTicksNS());
+}
+
+void OverlayController::StepPendingCardSave()
+{
+    if (m_state && m_state->installed && m_state->card_save.phase != CardSavePhase::Idle)
+    {
+        overlay_detail::StepPendingCardSave(*m_state);
+    }
+}
+
+bool OverlayController::ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept
+{
+    return m_state && m_state->installed && overlay_detail::ApplyCardSavePad(*m_state, pad_port1);
+}
+
+void OverlayController::PollFastForward(const RouterOutput& router)
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    overlay_detail::UpdateFastForward(*m_state, router);
+    m_state->ff_polled_this_tick = true;
+}
+
+void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
+                                    const FrameSample& sample, bool allow_rewind_capture)
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    OverlayState& ov = *m_state;
+    ov.last_game_pad = router.game_pad;
+    HandleOverlayHotkeys(ov, router);
+    if (ov.ff_polled_this_tick)
+    {
+        ov.ff_polled_this_tick = false;
+        overlay_detail::UpdateRadial(ov, router);
+    }
+    else
+    {
+        overlay_detail::UpdateFastForwardAndRadial(ov, router);
+    }
+    if (ov.pending_screenshot)
+    {
+        ov.pending_screenshot = false;
+        overlay_detail::DoScreenshot(ov);
+    }
+    if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
+    {
+        tracker->PushSample(sample);
+    }
+    if (presented && allow_rewind_capture)
+    {
+        overlay_detail::MaybeCaptureRewindSnapshot(ov);
+    }
+}
+
+void OverlayController::ResetRewindHistory(std::uint64_t current_vsync)
+{
+    if (m_state && m_state->installed)
+    {
+        overlay_detail::ClearRewindHistory(*m_state, current_vsync);
+    }
+}
+
+namespace
+{
+void ApplyRuntimeVideoSettings(const Settings& settings)
+{
+#if BOF3_FEATURE_VIDEO_FILTERS
+    frontend::SetInternalResolution(settings.internal_res);
+    frontend::SetPresentLinearFilter(settings.linear_filter);
+    frontend::SetOutputFilter(settings.present_shader);
+    frontend::SetPostAaMode(settings.post_aa_mode);
+    frontend::SetDisplayEffect(settings.display_effect);
+    psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation);
+    frontend::SetMotionInterpolation(settings.motion_interpolation);
+    frontend::SetGlowColors(settings.glow_colors);
+    frontend::SetTextureFilter(settings.tex_3d_filter);
+    frontend::SetTexturePolicy(settings.texture_policy);
+    frontend::SetDitherMode(settings.dither_mode);
+    frontend::SetColor24Bit(settings.color_24bit);
+#else
+    frontend::SetInternalResolution(1U);
+    frontend::SetPresentLinearFilter(false);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTexturePolicy(0);
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+#endif
+#if BOF3_FEATURE_WIDESCREEN
+    frontend::SetAspectMode(settings.aspect_mode);
+#else
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::ConsolePar));
+    frontend::SetWidescreenExtraCols(0);
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    frontend::SetTextureScale(settings.texture_scale);
+#else
+    frontend::SetTextureScale(0);
+#endif
+    frontend::SetFullscreen(settings.fullscreen);
+    frontend::SetFlashReduction(settings.flash_reduction);
+    frontend::SetVsyncMode(settings.vsync_mode);
+    frontend::SetDebugShowVram(settings.debug_vram);
+}
+}
+
+void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
+{
+    constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
+    const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
+    ApplyRuntimeVideoSettings(settings);
+#if BOF3_FEATURE_FAST_CD_LOAD
+    psx::SetFastCdLoad(settings.fast_cd_load);
+#else
+    psx::SetFastCdLoad(false);
+#endif
+    psx::SetAudioMusicVolume(settings.music_volume);
+    psx::SetAudioSfxVolume(settings.sfx_volume);
+    if (audio != nullptr)
+    {
+        audio->SetVolume(settings.volume);
+        audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
+        audio->SetMuted(settings.muted);
+        audio->SetOutputMuted(settings.mute_output);
+#if !BOF3_FEATURE_AUDIO_FILTERS
+        audio->SetLowPassEnabled(false);
+        audio->SetDeviceName(settings.audio_device);
+#endif
+    }
+}
+
+}
