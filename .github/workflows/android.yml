@@ -1,0 +1,62 @@
+name: Android packages
+on:
+  workflow_dispatch:
+    inputs:
+      classic_decomp_ref:
+        description: Gated Decomp main commit for Classic; Enhanced uses the third_party/bof3-decomp pin
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: raulcorreia7/bof3-decomp
+          ref: ${{ inputs.classic_decomp_ref }}
+          path: build/decomp-main
+          persist-credentials: false
+      - name: Fetch pinned dependencies
+        run: |
+          tools/bootstrap.sh
+          ndk=$(sed -n 's/^ANDROID_NDK_VERSION := //p' Makefile)
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;$ndk"
+          python3 -m venv build/py
+          build/py/bin/pip install pyyaml
+      - name: Test disc import
+        run: make android-test
+      # The runner's preset ANDROID_NDK_HOME is not the pinned NDK.
+      - name: Build Classic from Decomp main
+        run: |
+          make android ANDROID_EDITION=classic BOF3_DECOMP_DIR="$PWD/build/decomp-main" JOBS=3 \
+            ANDROID_PYTHON="$PWD/build/py/bin/python" \
+            ANDROID_NDK_HOME='$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)'
+      - name: Build Enhanced from the pinned Decomp
+        run: |
+          make android ANDROID_EDITION=enhanced JOBS=3 \
+            ANDROID_PYTHON="$PWD/build/py/bin/python" \
+            ANDROID_NDK_HOME='$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)'
+      - name: Checksums
+        run: |
+          mkdir -p build/android-dist
+          cp build/android-arm64-v8a-classic/bof3-classic-arm64-v8a-*.apk \
+            build/android-arm64-v8a-enhanced/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
+          cd build/android-dist
+          sha256sum bof3-*.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-arm64
+          path: build/android-dist/
+          if-no-files-found: error
+          retention-days: 7

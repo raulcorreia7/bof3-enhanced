@@ -1,0 +1,71 @@
+name: Desktop builds
+on:
+  workflow_dispatch:
+    inputs:
+      run_linux_desktop:
+        description: Run Linux x64 and Wine cross-build
+        type: boolean
+        default: true
+      run_windows_native:
+        description: Run native Windows evaluation build
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.repository_id == '1494090299' && github.event_name == 'workflow_dispatch' && inputs.run_linux_desktop == true && vars.DESKTOP_LINUX_RUNNER != '' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ${{ vars.DESKTOP_LINUX_RUNNER }}
+    concurrency:
+      group: desktop-linux
+      cancel-in-progress: false
+    timeout-minutes: 120
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
+      BOF3_LTO_JOBS: 2
+      BOF3_LINK_JOBS: 1
+      CCACHE_MAXSIZE: 4G
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+      WINEDEBUG: "-all"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/bootstrap.sh
+      - name: Build, test and verify the Linux x64 release
+        run: tools/release_build.sh linux-x64
+      - name: Cross-compile the Windows x64 release and check it under Wine
+        env:
+          WINEPREFIX: ${{ runner.temp }}/wine
+        run: tools/release_build.sh windows-x64 all
+
+  windows-native:
+    if: github.repository_id == '1494090299' && github.event_name == 'workflow_dispatch' && inputs.run_windows_native == true && vars.DESKTOP_WINDOWS_RUNNER != '' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ${{ vars.DESKTOP_WINDOWS_RUNNER }}
+    concurrency:
+      group: desktop-windows
+      cancel-in-progress: false
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: C:\msys64\usr\bin\bash.exe --login -e {0}
+    env:
+      HOME: C:\actions-runner\msys-home
+      MSYSTEM: MINGW64
+      CHERE_INVOKING: "1"
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
+      BOF3_LTO_JOBS: 2
+      BOF3_LINK_JOBS: 1
+      CCACHE_MAXSIZE: 4G
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/bootstrap.sh
+      - name: Build, test and verify the native Windows x64 release
+        run: tools/release_build.sh windows-x64 all -DBOF3_NATIVE_EMIT_CACHE=C:/actions-runner/msys-home/emit

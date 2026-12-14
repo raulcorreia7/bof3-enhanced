@@ -1,0 +1,418 @@
+name: check
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      full_ci: ${{ steps.filter.outputs.full_ci }}
+    steps:
+      - if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 2
+      - name: Classify changed paths and CI tier
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          only_docs = False
+          full_ci = True
+          event = os.environ["EVENT_NAME"]
+          if event == "pull_request":
+              labels = json.loads(os.environ["LABELS_JSON"] or "[]") or []
+              full_ci = "full-ci" in labels
+              from tools.ci_changes import docs_only
+
+              only_docs = not full_ci and docs_only(
+                  os.environ["BASE_SHA"], os.environ["HEAD_SHA"], pull_request=True
+              )
+          elif event == "push":
+              from tools.ci_changes import docs_only
+
+              only_docs = docs_only(os.environ["BEFORE_SHA"], os.environ["PUSH_SHA"])
+              full_ci = not only_docs
+
+          print(f"docs_only={only_docs} full_ci={full_ci}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"docs_only={str(only_docs).lower()}", file=output)
+              print(f"full_ci={str(full_ci).lower()}", file=output)
+          PY
+
+  linux-static:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Format, changelog, Python, and architecture checks
+        run: |
+          make format CHECK=1
+          make release-check
+          if command -v ast-grep >/dev/null 2>&1; then
+            ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
+            ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/
+            make check-boundaries BOUNDARY_BASE=HEAD^1
+          fi
+          if command -v ripwire >/dev/null 2>&1; then
+            ripwire . --arch=arch_rules.txt
+          fi
+
+  linux-build:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install native 64-bit toolchain and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libcurl4-openssl-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-build-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-build-${{ steps.pin.outputs.rev }}-
+            ccache-linux-build-
+      # Inside the build tree, so the lint context carries its headers.
+      - name: Check out doctest at its pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: doctest/doctest
+          ref: 2d0a9359a60c51affe2a9bebb1be1dca47868151
+          path: build/linux-x64/doctest-src
+          persist-credentials: false
+      - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
+        run: |
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_DOCTEST=ON -DBOF3_PK4=ON \
+            -DFETCHCONTENT_SOURCE_DIR_DOCTEST="$GITHUB_WORKSPACE/build/linux-x64/doctest-src"
+          cmake --build --preset linux-x64
+          cmake --build --preset linux-x64 --target all_verify_interface_header_sets
+          ctest --preset linux-x64 -L "small|medium" --output-on-failure
+          ctest --preset linux-x64 -R '^core_doctest$' --no-tests=error --output-on-failure
+      - name: Pack lint configure context
+        run: |
+          tar -czf lint-context.tar.gz \
+            --exclude='*.o' --exclude='*.a' --exclude='*.gch' --exclude='*.pch' \
+            --exclude='dist' --exclude='bof3-enhanced' --exclude='bof3-classic' --exclude='*_test' --exclude='*_tests' \
+            --exclude='build/linux-x64/src/game/overlays' \
+            build/linux-x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-lint-context
+          path: lint-context.tar.gz
+          retention-days: 1
+      - name: Build and test minimal hosted targets (linux-x64)
+        if: needs.changes.outputs.full_ci == 'true'
+        run: |
+          cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF -DBOF3_FEATURES=none
+          cmake --build build/host-none --target all all_verify_interface_header_sets
+          ctest --test-dir build/host-none --no-tests=error --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  linux-lint:
+    needs: [changes, linux-build]
+    if: ${{ !cancelled() && needs.linux-build.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 2
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-lint-context
+      - name: Extract configure context from linux-build
+        run: tar -xzf lint-context.tar.gz
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
+            python3 tools/lint.py --build build/linux-x64 --jobs 2
+          else
+            python3 tools/lint.py --build build/linux-x64 --jobs 2 --changed
+          fi
+
+  linux:
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    needs: [changes, linux-static, linux-build, linux-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.linux-static.result }}" = success
+          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
+            echo "Docs-only PR: skipping C/C++ build and lint."
+            exit 0
+          fi
+          test "${{ needs.linux-build.result }}" = success
+          test "${{ needs.linux-lint.result }}" = success
+
+  linux-release-clang:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install toolchain and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-
+            ccache-linux-rel-clang-
+      - name: Package & verify Release LTO (linux-x64-release)
+        run: |
+          make build PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"
+          packages="$(tools/package.sh build/linux-x64-release)"
+          mapfile -t archives <<< "$packages"
+          test "${#archives[@]}" -eq 2
+          for archive in "${archives[@]}"; do tools/verify-release.sh "$archive"; done
+      - name: Build and test Clang (linux-x64-clang)
+        run: |
+          cmake --preset linux-x64-clang -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-clang
+          for test_name in classic_test classic_symbol_check; do
+            ctest --preset linux-x64-clang --output-on-failure --no-tests=error -R "^${test_name}$"
+          done
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  linux-asan:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install native 64-bit toolchain and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-linux-asan-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-asan-${{ steps.pin.outputs.rev }}-
+            ccache-linux-asan-
+      - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
+        run: |
+          cmake --preset linux-x64-asan -DBOF3_GAME=ON
+          cmake --build --preset linux-x64-asan
+          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure
+      - name: Build and test hosted targets with all features (linux-x64-asan)
+        run: |
+          cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF -DBOF3_FEATURES=all
+          cmake --build build/host-asan --target all all_verify_interface_header_sets
+          ctest --test-dir build/host-asan --no-tests=error --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  windows-build:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: windows-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: MINGW64
+          cache: true
+          install: >-
+            git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-cmake mingw-w64-x86_64-python
+            mingw-w64-x86_64-ccache
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-win-x64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-win-x64-${{ steps.pin.outputs.rev }}-
+            ccache-win-x64-
+      - name: Install the Python packages
+        run: |
+          python3 -m venv build/py
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
+      - name: Configure, build and test (windows-x64-mingw, BOF3_GAME=ON)
+        run: |
+          CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
+          cmake --preset windows-x64-mingw \
+            -DBOF3_GAME=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
+            -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
+          cmake --build --preset windows-x64-mingw
+          cmake --build --preset windows-x64-mingw --target all_verify_interface_header_sets
+          ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  windows:
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    needs: [changes, windows-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "${{ needs.changes.result }}" = success
+          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
+            echo "Docs-only PR: skipping Windows C/C++ build."
+            exit 0
+          fi
+          if [ "${{ needs.changes.outputs.full_ci }}" != "true" ]; then
+            echo "Fast PR gate: Windows runs on main, nightly, or PRs labeled full-ci."
+            exit 0
+          fi
+          test "${{ needs.windows-build.result }}" = success
+
+  macos:
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: macos-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Install build tools
+        run: brew install ninja ccache
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-macos-arm64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-macos-arm64-${{ steps.pin.outputs.rev }}-
+            ccache-macos-arm64-
+      - name: Install the Python packages
+        run: |
+          python3 -m venv build/py
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
+      - name: Configure, build and test (macos-arm64, BOF3_GAME=ON)
+        run: |
+          cmake --preset macos-arm64 \
+            -DBOF3_GAME=ON \
+            -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
+          cmake --build --preset macos-arm64
+          cmake --build --preset macos-arm64 --target all_verify_interface_header_sets
+          ctest --preset macos-arm64 --output-on-failure
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
