@@ -5,6 +5,8 @@
 #include "menu/gameui.h"
 #include "overlays/area/area030/04/area030_04.h"
 #include "overlays/commu/commu00/00/commu00_00.h"
+#include "overlays/commu/commu01/07/commu01_07.h"
+#include "overlays/menu/start/08/start_08.h"
 #include "sys/sched.h"
 
 #include <stdio.h>
@@ -404,9 +406,36 @@ static int TestFastRun(void)
     return 0;
 }
 
+static int TestSkillsTabHelpIds(void)
+{
+    static u8 prim_scratch[4096];
+    static const s32 expected[SKILLS_COMMAND_COUNT] = {44, 45, 46, 38};
+    for (int tab = 0; tab < SKILLS_COMMAND_COUNT; ++tab)
+    {
+        memset(&g_PadStates[0], 0, sizeof(g_PadStates[0]));
+        memset(&g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION], 0,
+               sizeof(g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION]));
+        g_GfxPrimCursor = prim_scratch;
+        D_801ED648 = (s8)tab;
+        Menu_SkillsChooseCommand();
+        CHECK(g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION].u.message.id == expected[tab]);
+        CHECK(D_801EC488[tab] == expected[tab]);
+    }
+    return 0;
+}
+
+static int TestOverlayTableBounds(void)
+{
+    CHECK(sizeof(g_FairyCellFrames) == COMMU_CELL_FRAME_TOTAL * sizeof(CommuCellFrame));
+    CHECK(sizeof(g_FishingDrawModes) == FISHING_DRAW_MODE_COUNT * sizeof(FishingDrawMode));
+    CHECK(g_FairyCellFrames[11].points[2][0] == 290 && g_FairyCellFrames[11].points[2][1] == 210);
+    return 0;
+}
+
 int main(void)
 {
     return TestFishingRecords() || TestFishingLureLoss() || TestFairyWorkPower() ||
            TestFairyMerchantProgress() || TestBattleHealth() || TestSplitAreaSetup() ||
-           TestEncounterRates() || TestVitalItemCounts() || TestFastRun();
+           TestEncounterRates() || TestVitalItemCounts() || TestFastRun() ||
+           TestSkillsTabHelpIds() || TestOverlayTableBounds();
 }
