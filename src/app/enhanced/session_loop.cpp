@@ -667,7 +667,8 @@ public:
         m_uncapped_ff = IsUncappedPacedMode(app);
         m_audio_factor = AudioDecimationFor(app, m_uncapped_ff);
         SyncFastForwardVsync(app, true);
-        m_plan = m_loop.BeginTick(FastForwardSpeed(app), m_uncapped_ff);
+        m_plan = m_loop.BeginTick(FastForwardSpeed(app), m_uncapped_ff,
+                                  !app.options.vanilla && app.settings.motion_interpolation);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;

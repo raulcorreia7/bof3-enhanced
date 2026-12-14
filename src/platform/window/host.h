@@ -22,6 +22,15 @@ void PollHostEvents();
 void HideIdleHostCursor(std::uint64_t now_ns) noexcept;
 
 void InstallHostLog();
+
+struct HostHardwareInfo
+{
+    int logical_cpus = 0;
+    int system_ram_mib = 0;
+    bool steam_deck = false;
+};
+
+[[nodiscard]] HostHardwareInfo ProbeHostHardware() noexcept;
 [[nodiscard]] std::string ProbeGpuDrivers();
 [[nodiscard]] std::string ProbeAudioDevice();
 void PreferOffscreenVideo();
@@ -115,7 +124,8 @@ public:
     void SetPaused(bool paused) noexcept { m_clock.SetPaused(paused); }
 
     void ResetClock() noexcept;
-    [[nodiscard]] PacedPlan BeginTick(unsigned speed = 1U, bool uncapped = false);
+    [[nodiscard]] PacedPlan BeginTick(unsigned speed = 1U, bool uncapped = false,
+                                      bool allow_idle_present = false);
     PacedTickTiming EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped, bool flush);
 
 private:
