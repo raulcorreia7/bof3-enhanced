@@ -22,6 +22,12 @@
 #include <utility>
 #include <vector>
 
+#if defined(__x86_64__) || defined(_M_X64) || defined(__SSE2__)
+#include <immintrin.h>
+#elif defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace frontend
 {
 namespace
@@ -30,6 +36,16 @@ constexpr int kWidth = static_cast<int>(psx::kCanonicalVramWidth);
 constexpr int kHeight = static_cast<int>(psx::kCanonicalVramHeight);
 constexpr int kXMask = kWidth - 1;
 constexpr int kYMask = kHeight - 1;
+constexpr int kByteXMask = (kWidth * 2) - 1;
+constexpr int kSimdWidth = 8;
+constexpr int kSimdWidth16 = 16;
+constexpr int kSimdWidth32 = 32;
+constexpr std::size_t kSimdAlign = 64U;
+constexpr int kSimdModulateShift = 7;
+constexpr int kSimdAllZeroMask = 0xFFFF;
+constexpr int kAvx2PermLo = 0x20;
+constexpr int kAvx2PermHi = 0x31;
+constexpr int kBlueChannelShift = 10;
 constexpr int kDefaultLines = psx::GpuRegisters::kDefaultHeight;
 constexpr int kMaxDisplayWidth = 640;
 constexpr int kMaxDisplayHeight = 480;
@@ -404,8 +420,8 @@ inline Pixel SampleTexelRow(const RasterState& st, const Pixel* tex_row, int u_r
     }
     else if constexpr (Depth == kDepth8)
     {
-        const int packed = tex_row[(st.page_x + (u >> 1)) & kXMask];
-        const int index = (packed >> ((u & 1) << kByteShiftInt)) & kColorMax;
+        const auto* row_bytes = reinterpret_cast<const std::uint8_t*>(tex_row);
+        const int index = row_bytes[((st.page_x << 1) + u) & kByteXMask];
         return st.clut_row[(st.clut_x + index) & kXMask];
     }
     else
@@ -541,6 +557,413 @@ template <bool Dither> int DitherAt(const int* dither_row, int x) noexcept
     return 0;
 }
 
+struct SimdKernels
+{
+    using ShadeFlatSpanFn = void (*)(Pixel* dst, const Pixel* texels, int count, int r, int g,
+                                     int b, int set_mask) noexcept;
+    using ExpandRow15Fn = void (*)(Word* dst, const Pixel* src, int w) noexcept;
+    const char* name = "scalar";
+    ShadeFlatSpanFn shade_flat = nullptr;
+    ExpandRow15Fn expand_row15 = nullptr;
+};
+
+void ShadeFlatSpanScalar(Pixel* dst, const Pixel* texels, int count, int r, int g, int b,
+                         int set_mask) noexcept
+{
+    for (int i = 0; i < count; ++i)
+    {
+        const Pixel texel = texels[i];
+        if (texel != 0)
+        {
+            const int mask_bits = set_mask | (texel & kMask);
+            const int r5 = std::min(((texel & kChannelMax) * r) >> kSimdModulateShift, kChannelMax);
+            const int g5 = std::min(
+                (((texel >> kChannelBits) & kChannelMax) * g) >> kSimdModulateShift, kChannelMax);
+            const int b5 =
+                std::min((((texel >> kBlueChannelShift) & kChannelMax) * b) >> kSimdModulateShift,
+                         kChannelMax);
+            dst[i] = PackRgb5(r5, g5, b5, mask_bits);
+        }
+    }
+}
+
+void ExpandRow15Scalar(Word* dst, const Pixel* src, int w) noexcept
+{
+    for (int i = 0; i < w; ++i)
+    {
+        dst[i] = ExpandRgb5551(src[i]);
+    }
+}
+
+#if defined(__SSE2__)
+void ShadeFlatSpanSse2(Pixel* dst, const Pixel* texels, int count, int r, int g, int b,
+                       int set_mask) noexcept
+{
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i c31 = _mm_set1_epi16(static_cast<short>(kChannelMax));
+    const __m128i vr = _mm_set1_epi16(static_cast<short>(r));
+    const __m128i vg = _mm_set1_epi16(static_cast<short>(g));
+    const __m128i vb = _mm_set1_epi16(static_cast<short>(b));
+    const __m128i vmask = _mm_set1_epi16(static_cast<short>(kMask));
+    const __m128i vset = _mm_set1_epi16(static_cast<short>(set_mask));
+    int i = 0;
+    for (; i + kSimdWidth <= count; i += kSimdWidth)
+    {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(texels + i));
+        const __m128i zmask = _mm_cmpeq_epi16(v, zero);
+        const int zbits = _mm_movemask_epi8(zmask);
+        if (zbits == kSimdAllZeroMask)
+        {
+            continue;
+        }
+        const __m128i r5 = _mm_min_epi16(
+            _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(v, c31), vr), kSimdModulateShift), c31);
+        const __m128i g5 = _mm_min_epi16(
+            _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(v, kChannelBits), c31), vg),
+                           kSimdModulateShift),
+            c31);
+        const __m128i b5 = _mm_min_epi16(
+            _mm_srli_epi16(
+                _mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(v, kBlueChannelShift), c31), vb),
+                kSimdModulateShift),
+            c31);
+        const __m128i packed =
+            _mm_or_si128(_mm_or_si128(r5, _mm_slli_epi16(g5, kChannelBits)),
+                         _mm_or_si128(_mm_slli_epi16(b5, kBlueChannelShift),
+                                      _mm_or_si128(_mm_and_si128(v, vmask), vset)));
+        if (zbits == 0)
+        {
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), packed);
+            continue;
+        }
+        const __m128i cur = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + i));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i),
+                         _mm_or_si128(_mm_and_si128(zmask, cur), _mm_andnot_si128(zmask, packed)));
+    }
+    if (i < count)
+    {
+        ShadeFlatSpanScalar(dst + i, texels + i, count - i, r, g, b, set_mask);
+    }
+}
+
+void ExpandRow15Sse2(Word* dst, const Pixel* src, int w) noexcept
+{
+    const __m128i c31 = _mm_set1_epi16(static_cast<short>(kChannelMax));
+    int i = 0;
+    for (; i + kSimdWidth <= w; i += kSimdWidth)
+    {
+        const __m128i p = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+        const __m128i r5 = _mm_and_si128(p, c31);
+        const __m128i g5 = _mm_and_si128(_mm_srli_epi16(p, kChannelBits), c31);
+        const __m128i b5 = _mm_and_si128(_mm_srli_epi16(p, kBlueChannelShift), c31);
+        const __m128i r8 = _mm_or_si128(_mm_slli_epi16(r5, kColorDropBits), _mm_srli_epi16(r5, 2));
+        const __m128i g8 = _mm_or_si128(_mm_slli_epi16(g5, kColorDropBits), _mm_srli_epi16(g5, 2));
+        const __m128i b8 = _mm_or_si128(_mm_slli_epi16(b5, kColorDropBits), _mm_srli_epi16(b5, 2));
+        const __m128i bg = _mm_or_si128(b8, _mm_slli_epi16(g8, static_cast<int>(kByteBits)));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), _mm_unpacklo_epi16(bg, r8));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i + (kSimdWidth / 2)),
+                         _mm_unpackhi_epi16(bg, r8));
+    }
+    if (i < w)
+    {
+        ExpandRow15Scalar(dst + i, src + i, w - i);
+    }
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("sse4.1"))) void ShadeFlatSpanSse41(Pixel* dst, const Pixel* texels,
+                                                          int count, int r, int g, int b,
+                                                          int set_mask) noexcept
+{
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i c31 = _mm_set1_epi16(static_cast<short>(kChannelMax));
+    const __m128i vr = _mm_set1_epi16(static_cast<short>(r));
+    const __m128i vg = _mm_set1_epi16(static_cast<short>(g));
+    const __m128i vb = _mm_set1_epi16(static_cast<short>(b));
+    const __m128i vmask = _mm_set1_epi16(static_cast<short>(kMask));
+    const __m128i vset = _mm_set1_epi16(static_cast<short>(set_mask));
+    int i = 0;
+    for (; i + kSimdWidth <= count; i += kSimdWidth)
+    {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(texels + i));
+        const __m128i zmask = _mm_cmpeq_epi16(v, zero);
+        const int zbits = _mm_movemask_epi8(zmask);
+        if (zbits == kSimdAllZeroMask)
+        {
+            continue;
+        }
+        const __m128i r5 = _mm_min_epi16(
+            _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(v, c31), vr), kSimdModulateShift), c31);
+        const __m128i g5 = _mm_min_epi16(
+            _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(v, kChannelBits), c31), vg),
+                           kSimdModulateShift),
+            c31);
+        const __m128i b5 = _mm_min_epi16(
+            _mm_srli_epi16(
+                _mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(v, kBlueChannelShift), c31), vb),
+                kSimdModulateShift),
+            c31);
+        const __m128i packed =
+            _mm_or_si128(_mm_or_si128(r5, _mm_slli_epi16(g5, kChannelBits)),
+                         _mm_or_si128(_mm_slli_epi16(b5, kBlueChannelShift),
+                                      _mm_or_si128(_mm_and_si128(v, vmask), vset)));
+        if (zbits == 0)
+        {
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), packed);
+            continue;
+        }
+        const __m128i cur = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + i));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), _mm_blendv_epi8(packed, cur, zmask));
+    }
+    if (i < count)
+    {
+        ShadeFlatSpanScalar(dst + i, texels + i, count - i, r, g, b, set_mask);
+    }
+}
+
+__attribute__((target("avx2"))) void ShadeFlatSpanAvx2(Pixel* dst, const Pixel* texels, int count,
+                                                       int r, int g, int b, int set_mask) noexcept
+{
+    const __m256i zero = _mm256_setzero_si256();
+    const __m256i c31 = _mm256_set1_epi16(static_cast<short>(kChannelMax));
+    const __m256i vr = _mm256_set1_epi16(static_cast<short>(r));
+    const __m256i vg = _mm256_set1_epi16(static_cast<short>(g));
+    const __m256i vb = _mm256_set1_epi16(static_cast<short>(b));
+    const __m256i vmask = _mm256_set1_epi16(static_cast<short>(kMask));
+    const __m256i vset = _mm256_set1_epi16(static_cast<short>(set_mask));
+    int i = 0;
+    for (; i + kSimdWidth16 <= count; i += kSimdWidth16)
+    {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(texels + i));
+        const __m256i zmask = _mm256_cmpeq_epi16(v, zero);
+        const int zbits = _mm256_movemask_epi8(zmask);
+        if (zbits == -1)
+        {
+            continue;
+        }
+        const __m256i r5 = _mm256_min_epi16(
+            _mm256_srli_epi16(_mm256_mullo_epi16(_mm256_and_si256(v, c31), vr), kSimdModulateShift),
+            c31);
+        const __m256i g5 = _mm256_min_epi16(
+            _mm256_srli_epi16(
+                _mm256_mullo_epi16(_mm256_and_si256(_mm256_srli_epi16(v, kChannelBits), c31), vg),
+                kSimdModulateShift),
+            c31);
+        const __m256i b5 = _mm256_min_epi16(
+            _mm256_srli_epi16(
+                _mm256_mullo_epi16(_mm256_and_si256(_mm256_srli_epi16(v, kBlueChannelShift), c31),
+                                   vb),
+                kSimdModulateShift),
+            c31);
+        const __m256i packed =
+            _mm256_or_si256(_mm256_or_si256(r5, _mm256_slli_epi16(g5, kChannelBits)),
+                            _mm256_or_si256(_mm256_slli_epi16(b5, kBlueChannelShift),
+                                            _mm256_or_si256(_mm256_and_si256(v, vmask), vset)));
+        if (zbits == 0)
+        {
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), packed);
+            continue;
+        }
+        const __m256i cur = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + i));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i),
+                            _mm256_blendv_epi8(packed, cur, zmask));
+    }
+    if (i < count)
+    {
+        ShadeFlatSpanSse41(dst + i, texels + i, count - i, r, g, b, set_mask);
+    }
+}
+
+__attribute__((target("avx2"))) void ExpandRow15Avx2(Word* dst, const Pixel* src, int w) noexcept
+{
+    const __m256i c31 = _mm256_set1_epi16(static_cast<short>(kChannelMax));
+    int i = 0;
+    for (; i + kSimdWidth16 <= w; i += kSimdWidth16)
+    {
+        const __m256i p = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
+        const __m256i r5 = _mm256_and_si256(p, c31);
+        const __m256i g5 = _mm256_and_si256(_mm256_srli_epi16(p, kChannelBits), c31);
+        const __m256i b5 = _mm256_and_si256(_mm256_srli_epi16(p, kBlueChannelShift), c31);
+        const __m256i r8 =
+            _mm256_or_si256(_mm256_slli_epi16(r5, kColorDropBits), _mm256_srli_epi16(r5, 2));
+        const __m256i g8 =
+            _mm256_or_si256(_mm256_slli_epi16(g5, kColorDropBits), _mm256_srli_epi16(g5, 2));
+        const __m256i b8 =
+            _mm256_or_si256(_mm256_slli_epi16(b5, kColorDropBits), _mm256_srli_epi16(b5, 2));
+        const __m256i bg = _mm256_or_si256(b8, _mm256_slli_epi16(g8, static_cast<int>(kByteBits)));
+        const __m256i ulo = _mm256_unpacklo_epi16(bg, r8);
+        const __m256i uhi = _mm256_unpackhi_epi16(bg, r8);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i),
+                            _mm256_permute2x128_si256(ulo, uhi, kAvx2PermLo));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + kSimdWidth),
+                            _mm256_permute2x128_si256(ulo, uhi, kAvx2PermHi));
+    }
+    if (i < w)
+    {
+        ExpandRow15Sse2(dst + i, src + i, w - i);
+    }
+}
+
+__attribute__((target("avx512f,avx512bw"))) void ShadeFlatSpanAvx512(Pixel* dst,
+                                                                     const Pixel* texels, int count,
+                                                                     int r, int g, int b,
+                                                                     int set_mask) noexcept
+{
+    const __m512i zero = _mm512_setzero_si512();
+    const __m512i c31 = _mm512_set1_epi16(static_cast<short>(kChannelMax));
+    const __m512i vr = _mm512_set1_epi16(static_cast<short>(r));
+    const __m512i vg = _mm512_set1_epi16(static_cast<short>(g));
+    const __m512i vb = _mm512_set1_epi16(static_cast<short>(b));
+    const __m512i vmask = _mm512_set1_epi16(static_cast<short>(kMask));
+    const __m512i vset = _mm512_set1_epi16(static_cast<short>(set_mask));
+    int i = 0;
+    for (; i + kSimdWidth32 <= count; i += kSimdWidth32)
+    {
+        const __m512i v = _mm512_loadu_si512(texels + i);
+        const __mmask32 nz = _mm512_cmpneq_epu16_mask(v, zero);
+        if (nz == 0U)
+        {
+            continue;
+        }
+        const __m512i r5 = _mm512_min_epi16(
+            _mm512_srli_epi16(_mm512_mullo_epi16(_mm512_and_si512(v, c31), vr), kSimdModulateShift),
+            c31);
+        const __m512i g5 = _mm512_min_epi16(
+            _mm512_srli_epi16(
+                _mm512_mullo_epi16(_mm512_and_si512(_mm512_srli_epi16(v, kChannelBits), c31), vg),
+                kSimdModulateShift),
+            c31);
+        const __m512i b5 = _mm512_min_epi16(
+            _mm512_srli_epi16(
+                _mm512_mullo_epi16(_mm512_and_si512(_mm512_srli_epi16(v, kBlueChannelShift), c31),
+                                   vb),
+                kSimdModulateShift),
+            c31);
+        const __m512i packed =
+            _mm512_or_si512(_mm512_or_si512(r5, _mm512_slli_epi16(g5, kChannelBits)),
+                            _mm512_or_si512(_mm512_slli_epi16(b5, kBlueChannelShift),
+                                            _mm512_or_si512(_mm512_and_si512(v, vmask), vset)));
+        _mm512_mask_storeu_epi16(dst + i, nz, packed);
+    }
+    if (i < count)
+    {
+        ShadeFlatSpanAvx2(dst + i, texels + i, count - i, r, g, b, set_mask);
+    }
+}
+#endif
+#elif defined(__ARM_NEON)
+void ShadeFlatSpanNeon(Pixel* dst, const Pixel* texels, int count, int r, int g, int b,
+                       int set_mask) noexcept
+{
+    const uint16x8_t zero = vdupq_n_u16(0);
+    const uint16x8_t c31 = vdupq_n_u16(static_cast<Pixel>(kChannelMax));
+    const uint16x8_t vr = vdupq_n_u16(static_cast<Pixel>(r));
+    const uint16x8_t vg = vdupq_n_u16(static_cast<Pixel>(g));
+    const uint16x8_t vb = vdupq_n_u16(static_cast<Pixel>(b));
+    const uint16x8_t vmask = vdupq_n_u16(static_cast<Pixel>(kMask));
+    const uint16x8_t vset = vdupq_n_u16(static_cast<Pixel>(set_mask));
+    int i = 0;
+    for (; i + kSimdWidth <= count; i += kSimdWidth)
+    {
+        const uint16x8_t v = vld1q_u16(texels + i);
+        const uint16x8_t zmask = vceqq_u16(v, zero);
+        const uint16x8_t r5 =
+            vminq_u16(vshrq_n_u16(vmulq_u16(vandq_u16(v, c31), vr), kSimdModulateShift), c31);
+        const uint16x8_t g5 =
+            vminq_u16(vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(v, kChannelBits), c31), vg),
+                                  kSimdModulateShift),
+                      c31);
+        const uint16x8_t b5 =
+            vminq_u16(vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(v, kBlueChannelShift), c31), vb),
+                                  kSimdModulateShift),
+                      c31);
+        const uint16x8_t packed = vorrq_u16(
+            vorrq_u16(r5, vshlq_n_u16(g5, kChannelBits)),
+            vorrq_u16(vshlq_n_u16(b5, kBlueChannelShift), vorrq_u16(vandq_u16(v, vmask), vset)));
+        vst1q_u16(dst + i, vbslq_u16(zmask, vld1q_u16(dst + i), packed));
+    }
+    if (i < count)
+    {
+        ShadeFlatSpanScalar(dst + i, texels + i, count - i, r, g, b, set_mask);
+    }
+}
+
+void ExpandRow15Neon(Word* dst, const Pixel* src, int w) noexcept
+{
+    const uint16x8_t c31 = vdupq_n_u16(static_cast<Pixel>(kChannelMax));
+    int i = 0;
+    for (; i + kSimdWidth <= w; i += kSimdWidth)
+    {
+        const uint16x8_t p = vld1q_u16(src + i);
+        const uint16x8_t r5 = vandq_u16(p, c31);
+        const uint16x8_t g5 = vandq_u16(vshrq_n_u16(p, kChannelBits), c31);
+        const uint16x8_t b5 = vandq_u16(vshrq_n_u16(p, kBlueChannelShift), c31);
+        const uint16x8_t r8 = vorrq_u16(vshlq_n_u16(r5, kColorDropBits), vshrq_n_u16(r5, 2));
+        const uint16x8_t g8 = vorrq_u16(vshlq_n_u16(g5, kColorDropBits), vshrq_n_u16(g5, 2));
+        const uint16x8_t b8 = vorrq_u16(vshlq_n_u16(b5, kColorDropBits), vshrq_n_u16(b5, 2));
+        const uint16x8_t bg = vorrq_u16(b8, vshlq_n_u16(g8, static_cast<int>(kByteBits)));
+        const uint16x8x2_t zipped = vzipq_u16(bg, r8);
+        vst1q_u32(dst + i, vreinterpretq_u32_u16(zipped.val[0]));
+        vst1q_u32(dst + i + (kSimdWidth / 2), vreinterpretq_u32_u16(zipped.val[1]));
+    }
+    if (i < w)
+    {
+        ExpandRow15Scalar(dst + i, src + i, w - i);
+    }
+}
+#endif
+
+SimdKernels SelectSimdKernels() noexcept
+{
+#if defined(__SSE2__)
+#if defined(__GNUC__) || defined(__clang__)
+    if (SDL_HasAVX512F() && __builtin_cpu_supports("avx512bw"))
+    {
+        return {"avx512bw", &ShadeFlatSpanAvx512, &ExpandRow15Avx2};
+    }
+    if (SDL_HasAVX2())
+    {
+        return {"avx2", &ShadeFlatSpanAvx2, &ExpandRow15Avx2};
+    }
+    if (SDL_HasSSE41())
+    {
+        return {"sse4.1", &ShadeFlatSpanSse41, &ExpandRow15Sse2};
+    }
+#endif
+    return {"sse2", &ShadeFlatSpanSse2, &ExpandRow15Sse2};
+#elif defined(__ARM_NEON)
+    if (SDL_HasNEON())
+    {
+        return {"neon", &ShadeFlatSpanNeon, &ExpandRow15Neon};
+    }
+    return {"scalar", &ShadeFlatSpanScalar, &ExpandRow15Scalar};
+#else
+    return {"scalar", &ShadeFlatSpanScalar, &ExpandRow15Scalar};
+#endif
+}
+
+const SimdKernels& ActiveSimdKernels() noexcept
+{
+    static const SimdKernels s_kernels = SelectSimdKernels();
+    return s_kernels;
+}
+
+template <int Depth>
+void DrawFlatOpaqueTexturedSpan(Pixel* dst_row, int start, int end, const RasterState& st, int r,
+                                int g, int b, SpanUv uv) noexcept
+{
+    const int count = end - start + 1;
+    alignas(kSimdAlign) std::array<Pixel, psx::kCanonicalVramWidth> texels;
+    for (int i = 0; i < count; ++i)
+    {
+        texels[static_cast<std::size_t>(i)] = SampleTexel<Depth>(
+            st, static_cast<int>(uv.u >> kFracBits), static_cast<int>(uv.v >> kFracBits));
+        uv.u += uv.u_dx;
+        uv.v += uv.v_dx;
+    }
+    ActiveSimdKernels().shade_flat(dst_row + start, texels.data(), count, r, g, b, st.set_mask);
+}
+
 template <int Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
 void DrawTexturedSpanConstV(Pixel* dst_row, int start, int end, const int* dither_row,
                             const RasterState& st, SpanColor color, SpanUv uv) noexcept
@@ -577,6 +1000,16 @@ void DrawTexturedSpan(Pixel* dst_row, int start, int end, const int* dither_row,
         DrawTexturedSpanConstV<Depth, Raw, Semi, Dither, Shaded>(dst_row, start, end, dither_row,
                                                                  st, color, uv);
         return;
+    }
+    if constexpr (!Raw && !Semi && !Dither && !Shaded)
+    {
+        if (st.check_mask == 0)
+        {
+            DrawFlatOpaqueTexturedSpan<Depth>(dst_row, start, end, st, static_cast<int>(color.r),
+                                              static_cast<int>(color.g), static_cast<int>(color.b),
+                                              uv);
+            return;
+        }
     }
     const int check = st.check_mask;
     for (int x = start; x <= end; ++x)
@@ -1468,6 +1901,19 @@ Word SoftwareVideo::DisplayPixel24(int x, int y) const noexcept
     return (byte(0) << kRedShift) | (byte(1) << kByteBits) | byte(2);
 }
 
+void ExpandScanoutRow15(Word* row, const Pixel* src_row, int dx, int w, bool wraps) noexcept
+{
+    if (!wraps)
+    {
+        ActiveSimdKernels().expand_row15(row, src_row + dx, w);
+        return;
+    }
+    for (int x = 0; x < w; ++x)
+    {
+        row[x] = ExpandRgb5551(src_row[(dx + x) & kXMask]);
+    }
+}
+
 void SoftwareVideo::ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h) const noexcept
 {
     if (m_gpu.display_rgb24)
@@ -1491,10 +1937,7 @@ void SoftwareVideo::ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h
         const Pixel* src_row =
             m_vram.data() +
             (static_cast<std::size_t>((m_gpu.disp_y + y) & kYMask) * psx::kCanonicalVramWidth);
-        for (int x = 0; x < w; ++x)
-        {
-            row[x] = ExpandRgb5551(wraps ? src_row[(dx + x) & kXMask] : src_row[dx + x]);
-        }
+        ExpandScanoutRow15(row, src_row, dx, w, wraps);
     }
 }
 
