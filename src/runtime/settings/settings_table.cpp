@@ -297,12 +297,26 @@ struct LookPresetSpec
     bool linear_filter = false;
     std::optional<int> widescreen_mode = std::nullopt;
     int texture_policy = 0;
+    std::optional<bool> precise_geometry = std::nullopt;
     std::optional<bool> motion_interpolation = std::nullopt;
     std::optional<int> vsync_mode = std::nullopt;
+    std::optional<bool> rewind_enabled = std::nullopt;
 };
 
-constexpr std::array<LookPresetSpec, 10> kLookPresets = {{
+constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
     {LookPreset::Faithful, 1U, 4, 0, 0, 0, 0, 1, 0, 0, 0, false, false, false},
+    {
+        .preset = LookPreset::Performance,
+        .internal_res = 1U,
+        .aspect_mode = 0,
+        .present_shader = 1,
+#if BOF3_FEATURE_WIDESCREEN
+        .widescreen_mode = 0,
+#endif
+        .precise_geometry = false,
+        .motion_interpolation = false,
+        .rewind_enabled = false,
+    },
     {LookPreset::Crisp, 4U, 0, 1, 0, 0, 3, 4, 0, 0, 1, true, true, false},
     {LookPreset::Smooth, 4U, 0, 0, 2, 2, 2, 5, 2, 0, 3, true, true, true},
     {LookPreset::Crt, 2U, 0, 0, 0, 0, 0, 0, 0, 2, 0, false, true, true},
@@ -445,10 +459,11 @@ constexpr std::array<ChoiceOption, 3> kDesertWaterChoices = {{
 }};
 #endif
 
-constexpr std::array<ChoiceOption, 11> kLookPresetChoices = {{
+constexpr std::array<ChoiceOption, 12> kLookPresetChoices = {{
     {"faithful", "Vanilla", static_cast<int>(LookPreset::Faithful)},
     {"vanilla_plus", "Vanilla+", static_cast<int>(LookPreset::VanillaPlus)},
     {"recommended", "Enhanced", static_cast<int>(LookPreset::Recommended)},
+    {"performance", "Performance", static_cast<int>(LookPreset::Performance)},
     {"steam_deck", "Steam Deck", static_cast<int>(LookPreset::SteamDeck)},
     {"hd_light", "HD Light", static_cast<int>(LookPreset::HdLight)},
     {"modern_hd", "Modern HD", static_cast<int>(LookPreset::ModernHd)},
@@ -724,9 +739,10 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Curated visual preset (faithful, vanilla_plus, recommended, steam_deck, "
-                "hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)",
-        .menu_help = "Try Modern HD for automatic widescreen or HD Light for lower GPU load.",
+        .help = "Curated visual preset (faithful, vanilla_plus, recommended, performance, "
+                "steam_deck, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)",
+        .menu_help = "Pick Performance for older PCs, Modern HD for widescreen, or HD Light for "
+                     "lower GPU load.",
         .default_int = 0,
         .choices = kLookPresetChoices,
         .get_int = &GetLookPresetField,
@@ -2504,10 +2520,12 @@ namespace
 {
 bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
 {
+    const bool want_precise = p.precise_geometry.value_or(p.preset != LookPreset::Faithful);
     const bool timing_ok =
-        s.precise_geometry == (p.preset != LookPreset::Faithful) &&
+        s.precise_geometry == want_precise &&
         p.motion_interpolation.value_or(s.motion_interpolation) == s.motion_interpolation &&
-        p.vsync_mode.value_or(s.vsync_mode) == s.vsync_mode;
+        p.vsync_mode.value_or(s.vsync_mode) == s.vsync_mode &&
+        p.rewind_enabled.value_or(s.rewind_enabled) == s.rewind_enabled;
     const bool scale_ok = s.texture_policy == p.texture_policy &&
                           s.texture_scale == p.texture_scale &&
                           (p.texture_scale == 0 || s.texture_scale_algo == p.texture_scale_algo);
@@ -2540,9 +2558,10 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.widescreen_mode = p.widescreen_mode.value_or(settings.widescreen_mode);
     settings.aa_mode = p.aa_mode;
     settings.texture_policy = p.texture_policy;
-    settings.precise_geometry = p.preset != LookPreset::Faithful;
+    settings.precise_geometry = p.precise_geometry.value_or(p.preset != LookPreset::Faithful);
     settings.motion_interpolation = p.motion_interpolation.value_or(settings.motion_interpolation);
     settings.vsync_mode = p.vsync_mode.value_or(settings.vsync_mode);
+    settings.rewind_enabled = p.rewind_enabled.value_or(settings.rewind_enabled);
     settings.texture_scale = p.texture_scale;
     settings.texture_scale_algo = p.texture_scale_algo;
     settings.tex_3d_filter = p.tex_3d_filter;
@@ -2553,6 +2572,84 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
+}
+
+bool ShouldPreferPerformancePreset(const HardwareProfile& hw) noexcept
+{
+    constexpr int kLowEndCpuCutoff = 2;
+    constexpr int kLowEndRamMib = 4096;
+    if (hw.software_renderer)
+    {
+        return true;
+    }
+    if (hw.logical_cpus > 0 && hw.logical_cpus <= kLowEndCpuCutoff)
+    {
+        return true;
+    }
+    return hw.system_ram_mib > 0 && hw.system_ram_mib <= kLowEndRamMib;
+}
+
+int RecommendedRewindMemoryMb(int system_ram_mib) noexcept
+{
+    constexpr int kLowRamMib = 4096;
+    constexpr int kMidRamMib = 8192;
+    constexpr int kLowRewindMb = 8;
+    constexpr int kMidRewindMb = 16;
+    if (system_ram_mib <= 0)
+    {
+        return kDefaultRewindMemoryMb;
+    }
+    if (system_ram_mib <= kLowRamMib)
+    {
+        return kLowRewindMb;
+    }
+    if (system_ram_mib <= kMidRamMib)
+    {
+        return kMidRewindMb;
+    }
+    return kDefaultRewindMemoryMb;
+}
+
+std::uint64_t RecommendedTextureScaleCacheBudgetBytes(int system_ram_mib) noexcept
+{
+    constexpr int kVeryLowRamMib = 2048;
+    constexpr int kLowRamMib = 4096;
+    constexpr int kMidRamMib = 8192;
+    constexpr std::uint64_t kBytesPerMiB = 1024ULL * 1024ULL;
+    constexpr std::uint64_t kTinyCacheMiB = 8ULL;
+    constexpr std::uint64_t kLowCacheMiB = 16ULL;
+    constexpr std::uint64_t kMidCacheMiB = 32ULL;
+    constexpr std::uint64_t kDefaultCacheMiB = 64ULL;
+    if (system_ram_mib <= 0)
+    {
+        return kDefaultCacheMiB * kBytesPerMiB;
+    }
+    if (system_ram_mib <= kVeryLowRamMib)
+    {
+        return kTinyCacheMiB * kBytesPerMiB;
+    }
+    if (system_ram_mib <= kLowRamMib)
+    {
+        return kLowCacheMiB * kBytesPerMiB;
+    }
+    if (system_ram_mib <= kMidRamMib)
+    {
+        return kMidCacheMiB * kBytesPerMiB;
+    }
+    return kDefaultCacheMiB * kBytesPerMiB;
+}
+
+void ApplyHardwareDefaultSettings(Settings& settings, const HardwareProfile& hw) noexcept
+{
+    settings.rewind_memory_mb = RecommendedRewindMemoryMb(hw.system_ram_mib);
+    if (ShouldPreferPerformancePreset(hw))
+    {
+        ApplyLookPreset(settings, static_cast<int>(LookPreset::Performance));
+    }
+    else if (hw.steam_deck)
+    {
+        ApplyLookPreset(settings, static_cast<int>(LookPreset::SteamDeck));
+    }
 }
 
 int DetectLookPreset(const Settings& settings) noexcept

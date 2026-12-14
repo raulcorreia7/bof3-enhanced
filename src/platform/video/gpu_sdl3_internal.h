@@ -93,11 +93,17 @@ inline constexpr int kDefaultWindowWidth = 1280;
 inline constexpr int kDefaultWindowHeight = 960;
 inline constexpr unsigned kMaxInternalRes = 8U;
 inline constexpr unsigned kAutoInternalResMax = 4U;
+inline constexpr int kVeryLowMemoryMiB = 1536;
+inline constexpr unsigned kVeryLowMemoryAutoResMax = 1U;
 inline constexpr int kLowMemoryMiB = 4096;
 inline constexpr unsigned kLowMemoryAutoResMax = 2U;
 
 [[nodiscard]] constexpr unsigned AutoInternalResCap(int system_ram_mib) noexcept
 {
+    if (system_ram_mib > 0 && system_ram_mib <= kVeryLowMemoryMiB)
+    {
+        return kVeryLowMemoryAutoResMax;
+    }
     return system_ram_mib <= kLowMemoryMiB ? kLowMemoryAutoResMax : kAutoInternalResMax;
 }
 

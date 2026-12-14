@@ -963,8 +963,20 @@ static void LoadLaunchSettings(Session& app, const machine::Game& game,
 {
     const std::filesystem::path settings_path =
         ResolveConfigPath(app.options, settings_dir, game.config_name);
+    std::error_code cfg_ec;
+    const bool config_exists =
+        !settings_path.empty() && std::filesystem::exists(settings_path, cfg_ec);
+    app.first_run_defaults = !app.options.vanilla && !config_exists;
     app.settings =
         app.options.vanilla ? VanillaSettings() : ReadLaunchSettings(app.options, settings_path);
+    if (app.first_run_defaults)
+    {
+        const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+        ApplyHardwareDefaultSettings(app.settings, {.logical_cpus = hw.logical_cpus,
+                                                    .system_ram_mib = hw.system_ram_mib,
+                                                    .software_renderer = false,
+                                                    .steam_deck = hw.steam_deck});
+    }
     app.launch_overrides.file = app.settings;
     std::string override_err;
     const bool overrides_ok = ApplyCliSettingOverrides(app.options, app.settings, &override_err);
@@ -1187,6 +1199,16 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return true;
     }
+    if (app.first_run_defaults && !app.options.vanilla)
+    {
+        const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+        ApplyHardwareDefaultSettings(app.settings, {.logical_cpus = hw.logical_cpus,
+                                                    .system_ram_mib = hw.system_ram_mib,
+                                                    .software_renderer = true,
+                                                    .steam_deck = hw.steam_deck});
+        (void)ApplyCliSettingOverrides(app.options, app.settings);
+        app.launch_overrides.launch = app.settings;
+    }
     if (!CreateOrResetMachine(app, disc, frontend::HostVideo()))
     {
         return false;
@@ -1258,6 +1280,9 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     BeginCrashBackupSession(app);
 #endif
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
+    const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+    frontend::SetTextureScaleCacheBudgetBytes(
+        RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
     frontend::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
     return true;

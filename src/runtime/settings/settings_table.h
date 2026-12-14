@@ -132,7 +132,24 @@ enum class LookPreset : int
     VanillaPlus = 8,
     HdLight = 9,
     GlowHd = 10,
+    Performance = 11,
 };
+
+struct HardwareProfile
+{
+    int logical_cpus = 0;
+    int system_ram_mib = 0;
+    bool software_renderer = false;
+    bool steam_deck = false;
+};
+
+[[nodiscard]] bool ShouldPreferPerformancePreset(const HardwareProfile& hw) noexcept;
+
+[[nodiscard]] int RecommendedRewindMemoryMb(int system_ram_mib) noexcept;
+
+[[nodiscard]] std::uint64_t RecommendedTextureScaleCacheBudgetBytes(int system_ram_mib) noexcept;
+
+void ApplyHardwareDefaultSettings(Settings& settings, const HardwareProfile& hw) noexcept;
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept;
 

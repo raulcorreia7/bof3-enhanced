@@ -137,18 +137,19 @@ profile that selects one of them keeps that setting and shows its full list.
 
 Select **Display → Look Preset** or set `look_preset` under `[video]`.
 
-| Preset         | TOML value     | Rendering                                                                                                                                                                  |
-| -------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vanilla**    | `faithful`     | Original 1x rendering, console pixel aspect ratio, nearest sampling, and PS1 color.                                                                                        |
-| **Vanilla+**   | `vanilla_plus` | 2x rendering, nearest texture sampling, Sharp Bilinear output, and PS1 color. Preserves your aspect ratio.                                                                 |
-| **Enhanced**   | `recommended`  | Automatic 1x–4x resolution, 2x MSAA where supported, nearest texture sampling, Sharp Bilinear output, 24-bit color, and FMV chroma smoothing. Preserves your aspect ratio. |
-| **Steam Deck** | `steam_deck`   | Fixed 2x rendering and 16:10 widescreen for the 1280×800 screen where supported, with nearest texture sampling and Sharp Bilinear output.                                  |
-| **HD Light**   | `hd_light`     | 2x rendering, 2x MMPX for polygons only, and Sharp Bilinear output. Leaves sprite pixels intact.                                                                           |
-| **Modern HD**  | `modern_hd`    | 2x rendering, 2x OmniScale textures, 3D Pixel Art AA, Sharp Bilinear output, FXAA, and debanding.                                                                          |
-| **Glow HD**    | `glow_hd`      | 4x rendering, 2x xBRZ textures, Sharp Bilinear texture sampling, Pixel Art AA output, 2x MSAA, debanding, and selective glow.                                              |
-| **Crisp**      | `crisp`        | 4x rendering with Pixel Art AA and no texture upscaling.                                                                                                                   |
-| **Smooth**     | `smooth`       | 4x rendering with ScaleFX, Lanczos output, and SMAA.                                                                                                                       |
-| **CRT**        | `crt`          | 2x rendering with a heavy CRT effect.                                                                                                                                      |
+| Preset          | TOML value     | Rendering                                                                                                                                                                                               |
+| --------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Vanilla**     | `faithful`     | Original 1x rendering, console pixel aspect ratio, nearest sampling, and PS1 color.                                                                                                                     |
+| **Vanilla+**    | `vanilla_plus` | 2x rendering, nearest texture sampling, Sharp Bilinear output, and PS1 color. Preserves your aspect ratio.                                                                                              |
+| **Enhanced**    | `recommended`  | Automatic 1x–4x resolution, 2x MSAA where supported, nearest texture sampling, Sharp Bilinear output, 24-bit color, and FMV chroma smoothing. Preserves your aspect ratio.                              |
+| **Steam Deck**  | `steam_deck`   | Fixed 2x rendering and 16:10 widescreen for the 1280×800 screen where supported, with nearest texture sampling and Sharp Bilinear output.                                                               |
+| **Performance** | `performance`  | Low-end 1x rendering with nearest output, no filters, no AA, no widescreen, no motion smoothing, and rewind off. Selected automatically on first run on 2-core, 4 GB RAM, or software-rendered systems. |
+| **HD Light**    | `hd_light`     | 2x rendering, 2x MMPX for polygons only, and Sharp Bilinear output. Leaves sprite pixels intact.                                                                                                        |
+| **Modern HD**   | `modern_hd`    | 2x rendering, 2x OmniScale textures, 3D Pixel Art AA, Sharp Bilinear output, FXAA, and debanding.                                                                                                       |
+| **Glow HD**     | `glow_hd`      | 4x rendering, 2x xBRZ textures, Sharp Bilinear texture sampling, Pixel Art AA output, 2x MSAA, debanding, and selective glow.                                                                           |
+| **Crisp**       | `crisp`        | 4x rendering with Pixel Art AA and no texture upscaling.                                                                                                                                                |
+| **Smooth**      | `smooth`       | 4x rendering with ScaleFX, Lanczos output, and SMAA.                                                                                                                                                    |
+| **CRT**         | `crt`          | 2x rendering with a heavy CRT effect.                                                                                                                                                                   |
 
 Try **Modern HD** for a modern widescreen display. If the frame rate drops, choose **HD Light**. All
 three HD presets select automatic widescreen and VSync, 24-bit color and movie chroma smoothing.
@@ -272,7 +273,7 @@ level = "info"  # Log error, warn, info or debug and above (default: info; [log]
 channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
 
 [video]
-look_preset = "faithful"  # Curated visual preset (faithful, vanilla_plus, recommended, steam_deck, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)
+look_preset = "faithful"  # Curated visual preset (faithful, vanilla_plus, recommended, steam_deck, performance, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
 aspect = "console"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
 widescreen = "off"  # Render more geometry or automatically match the current display

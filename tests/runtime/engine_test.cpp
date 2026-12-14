@@ -891,6 +891,82 @@ void CheckQuickLookPresets()
     CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::Integer) &&
           settings.widescreen_mode == 2 && settings.memcard_slot1 == "keep.mcr");
 }
+
+void CheckHardwareProbeBudgets()
+{
+    constexpr int kDualCore = 2;
+    constexpr int kQuadCore = 4;
+    constexpr int kRam1Gb = 1024;
+    constexpr int kRam4Gb = 4096;
+    constexpr int kRam8Gb = 8192;
+    constexpr int kRam16Gb = 16384;
+    constexpr int kRewind8Mb = 8;
+    constexpr int kRewind16Mb = 16;
+    constexpr std::uint64_t kBytesPerMiB = 1024ULL * 1024ULL;
+    constexpr std::uint64_t kCache8MiB = 8ULL * kBytesPerMiB;
+    constexpr std::uint64_t kCache16MiB = 16ULL * kBytesPerMiB;
+    constexpr std::uint64_t kCache32MiB = 32ULL * kBytesPerMiB;
+    constexpr std::uint64_t kCache64MiB = 64ULL * kBytesPerMiB;
+
+    CHECK(ShouldPreferPerformancePreset(
+        {.logical_cpus = kDualCore, .system_ram_mib = kRam16Gb, .software_renderer = false}));
+    CHECK(ShouldPreferPerformancePreset(
+        {.logical_cpus = kQuadCore, .system_ram_mib = kRam4Gb, .software_renderer = false}));
+    CHECK(ShouldPreferPerformancePreset(
+        {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = true}));
+    CHECK(!ShouldPreferPerformancePreset(
+        {.logical_cpus = kQuadCore, .system_ram_mib = kRam8Gb, .software_renderer = false}));
+    CHECK(RecommendedRewindMemoryMb(0) == kDefaultRewindMemoryMb);
+    CHECK(RecommendedRewindMemoryMb(kRam1Gb) == kRewind8Mb);
+    CHECK(RecommendedRewindMemoryMb(kRam4Gb) == kRewind8Mb);
+    CHECK(RecommendedRewindMemoryMb(kRam8Gb) == kRewind16Mb);
+    CHECK(RecommendedRewindMemoryMb(kRam16Gb) == kDefaultRewindMemoryMb);
+    CHECK(RecommendedTextureScaleCacheBudgetBytes(0) == kCache64MiB);
+    CHECK(RecommendedTextureScaleCacheBudgetBytes(kRam1Gb) == kCache8MiB);
+    CHECK(RecommendedTextureScaleCacheBudgetBytes(kRam4Gb) == kCache16MiB);
+    CHECK(RecommendedTextureScaleCacheBudgetBytes(kRam8Gb) == kCache32MiB);
+    CHECK(RecommendedTextureScaleCacheBudgetBytes(kRam16Gb) == kCache64MiB);
+}
+
+void CheckPerformancePresetAndHardwareProbe(const fs::path& folder)
+{
+    constexpr int kDualCore = 2;
+    constexpr int kQuadCore = 4;
+    constexpr int kRam4Gb = 4096;
+    constexpr int kRam16Gb = 16384;
+    constexpr int kRewind8Mb = 8;
+
+    CheckHardwareProbeBudgets();
+    Settings capable{};
+    ApplyHardwareDefaultSettings(
+        capable,
+        {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = false});
+    CHECK(capable.internal_res == 1U && capable.aspect_mode == kDefaultAspectMode &&
+          capable.precise_geometry && capable.rewind_memory_mb == kDefaultRewindMemoryMb);
+
+    Settings low_end{};
+    low_end.rewind_enabled = true;
+    low_end.internal_res = 2U;
+    low_end.widescreen_mode = 2;
+    ApplyHardwareDefaultSettings(
+        low_end,
+        {.logical_cpus = kDualCore, .system_ram_mib = kRam4Gb, .software_renderer = false});
+    CHECK(DetectLookPreset(low_end) == static_cast<int>(LookPreset::Performance));
+    CHECK(low_end.internal_res == 1U && low_end.aa_mode == 0 && low_end.texture_scale == 0 &&
+          low_end.present_shader == 1 && !low_end.precise_geometry &&
+          !low_end.motion_interpolation && !low_end.rewind_enabled &&
+          low_end.rewind_memory_mb == kRewind8Mb);
+    const fs::path file = folder / "performance.toml";
+    CHECK(SaveSettings(file, low_end));
+    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Performance));
+
+    Settings deck{};
+    ApplyHardwareDefaultSettings(deck, {.logical_cpus = kQuadCore,
+                                        .system_ram_mib = kRam16Gb,
+                                        .software_renderer = false,
+                                        .steam_deck = true});
+    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::SteamDeck));
+}
 #endif
 
 void CheckSettingsTableRoundTrip(const fs::path& folder)
@@ -921,6 +997,7 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckSteamDeckLookPreset();
     CheckQuickLookPresets();
     CheckHdPresets(folder);
+    CheckPerformancePresetAndHardwareProbe(folder);
 #endif
 }
 

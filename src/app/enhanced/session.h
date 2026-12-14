@@ -131,6 +131,7 @@ struct Session
     std::optional<machine::StartSnapshot> start_snapshot;
     bool suspend_restore_failed = false;
     bool crash_backup_restore = false;
+    bool first_run_defaults = false;
     OverlayController overlay;
     SpuLogger spu_log;
 #if BOF3_FEATURE_HUD
