@@ -1,5 +1,6 @@
 #include "base/geometry.h"
 #include "base/math.h"
+#include "platform/input/touch_pad.h"
 #include "runtime/diagnostics/metrics.h"
 #include "runtime/gameplay.h"
 #include "runtime/input/keybindings.h"
@@ -664,6 +665,168 @@ void DrawInfoPanel(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, f
     }
 }
 
+constexpr float kTouchIdleAlpha = 0.42F;
+constexpr float kTouchPressedAlpha = 0.78F;
+constexpr float kTouchBorderAlpha = 0.65F;
+constexpr float kTouchBorderPx = 1.5F;
+constexpr float kTouchRoundingFrac = 0.24F;
+constexpr float kTouchWordFontFrac = 0.36F;
+constexpr float kTouchFaceFontFrac = 0.56F;
+constexpr float kTouchDPadArmFrac = 0.34F;
+constexpr float kTouchDPadInsetFrac = 0.12F;
+
+[[nodiscard]] std::string_view TouchControlName(frontend::TouchControl control) noexcept
+{
+    static constexpr std::array<std::string_view, frontend::kTouchControlCount> kNames = {
+        "touch_l2",     "touch_l1",    "touch_r1",   "touch_r2",     "touch_menu",
+        "touch_toggle", "touch_wheel", "touch_dpad", "touch_tri",    "touch_sq",
+        "touch_cir",    "touch_x",     "touch_fast", "touch_select", "touch_start",
+    };
+    return kNames[static_cast<std::size_t>(control)];
+}
+
+[[nodiscard]] std::string_view TouchControlLabel(frontend::TouchControl control,
+                                                 bool shown) noexcept
+{
+    using frontend::TouchControl;
+    switch (control)
+    {
+    case TouchControl::L2:
+        return "L2";
+    case TouchControl::L1:
+        return "L1";
+    case TouchControl::R1:
+        return "R1";
+    case TouchControl::R2:
+        return "R2";
+    case TouchControl::Menu:
+        return "Menu";
+    case TouchControl::Toggle:
+        return shown ? "Hide" : "Pad";
+    case TouchControl::Wheel:
+        return "Wheel";
+    case TouchControl::FastHold:
+        return "FF";
+    case TouchControl::Select:
+        return "Sel";
+    case TouchControl::Start:
+        return "Start";
+    default:
+        return {};
+    }
+}
+
+void DrawTouchDPad(const ui::Canvas& c, const Rect& r, const frontend::TouchPadController& pad,
+                   bool pressed)
+{
+    const float radius = r.W() * kHalf;
+    const ui::Vec2 center = r.Centre();
+    const ui::Color4 bg = pressed ? theme::kCardActive : theme::kCard;
+    c.CircleFilled(center, radius, ui::Color(bg, pressed ? kTouchPressedAlpha : kTouchIdleAlpha));
+    const float arm = r.W() * kTouchDPadArmFrac;
+    const float half_arm = arm * kHalf;
+    const float pad_inset = r.W() * kTouchDPadInsetFrac;
+    const Rect vert{center.x - half_arm, r.y0 + pad_inset, center.x + half_arm, r.y1 - pad_inset};
+    const Rect horiz{r.x0 + pad_inset, center.y - half_arm, r.x1 - pad_inset, center.y + half_arm};
+    const ui::Color32 arm_col = ui::Color(theme::kBorder, kTouchBorderAlpha);
+    const float round = arm * kTouchRoundingFrac;
+    c.Fill(vert, arm_col, round);
+    c.Fill(horiz, arm_col, round);
+
+    const auto& btns = pad.State().buttons;
+    const ui::Color32 hi = ui::Color(theme::kAccent, kTouchPressedAlpha);
+    if (btns[static_cast<std::size_t>(PadToken::DpadUp)])
+    {
+        c.Fill({vert.x0, vert.y0, vert.x1, center.y - half_arm}, hi, round);
+    }
+    if (btns[static_cast<std::size_t>(PadToken::DpadDown)])
+    {
+        c.Fill({vert.x0, center.y + half_arm, vert.x1, vert.y1}, hi, round);
+    }
+    if (btns[static_cast<std::size_t>(PadToken::DpadLeft)])
+    {
+        c.Fill({horiz.x0, horiz.y0, center.x - half_arm, horiz.y1}, hi, round);
+    }
+    if (btns[static_cast<std::size_t>(PadToken::DpadRight)])
+    {
+        c.Fill({center.x + half_arm, horiz.y0, horiz.x1, horiz.y1}, hi, round);
+    }
+}
+
+void DrawTouchFaceButton(const ui::Canvas& c, const Rect& r, frontend::TouchControl control,
+                         bool pressed)
+{
+    using frontend::TouchControl;
+    PadToken token = PadToken::South;
+    if (control == TouchControl::Triangle)
+    {
+        token = PadToken::North;
+    }
+    else if (control == TouchControl::Square)
+    {
+        token = PadToken::West;
+    }
+    else if (control == TouchControl::Circle)
+    {
+        token = PadToken::East;
+    }
+    const ui::Chip& icon = PadIcon(token);
+    const ui::Vec2 center = r.Centre();
+    const float radius = std::min(r.W(), r.H()) * kHalf;
+    const ui::Color32 fill = pressed ? icon.color : ui::Color(theme::kCard, kTouchIdleAlpha);
+    const ui::Color32 ink = pressed ? ui::Color(kHudBg) : icon.color;
+    c.CircleFilled(center, radius, fill);
+    c.Border(r, ui::Color(pressed ? theme::kAccent : theme::kBorder, kTouchBorderAlpha),
+             kTouchBorderPx, radius);
+    const float font = std::min(r.W(), r.H()) * kTouchFaceFontFrac;
+    const ui::Vec2 sz = c.Measure(icon.text, font, true);
+    c.Text({center.x - (sz.x * kHalf), center.y - (sz.y * kHalf)}, font, ink, icon.text, true);
+}
+
+void DrawTouchWordButton(const ui::Canvas& c, const Rect& r, std::string_view label, bool pressed)
+{
+    const float rounding = std::min(r.W(), r.H()) * kTouchRoundingFrac;
+    const ui::Color4 bg = pressed ? theme::kAccentTint : theme::kCard;
+    const ui::Color4 edge = pressed ? theme::kAccent : theme::kBorder;
+    c.Fill(r, ui::Color(bg, pressed ? kTouchPressedAlpha : kTouchIdleAlpha), rounding);
+    c.Border(r, ui::Color(edge, kTouchBorderAlpha), kTouchBorderPx, rounding);
+    const float font = std::min(r.W(), r.H()) * kTouchWordFontFrac;
+    const ui::Vec2 sz = c.Measure(label, font, true);
+    const ui::Vec2 center = r.Centre();
+    const ui::Color32 ink = ui::Color(pressed ? theme::kAccent : theme::kTextPrimary);
+    c.Text({center.x - (sz.x * kHalf), center.y - (sz.y * kHalf)}, font, ink, label, true);
+}
+
+void DrawTouchControls(const ui::Canvas& c, const frontend::TouchPadController& pad)
+{
+    using frontend::TouchControl;
+    const bool shown = pad.Shown();
+    for (std::size_t i = 0U; i < frontend::kTouchControlCount; ++i)
+    {
+        const auto control = static_cast<TouchControl>(i);
+        if (!pad.Visible(control))
+        {
+            continue;
+        }
+        const Rect r = pad.Layout().Rect(control);
+        const bool pressed = pad.Pressed(control);
+        c.Note(ui::ProbeKind::Region, TouchControlName(control), r);
+        if (control == TouchControl::DPad)
+        {
+            DrawTouchDPad(c, r, pad, pressed);
+        }
+        else if (control == TouchControl::Triangle || control == TouchControl::Square ||
+                 control == TouchControl::Circle || control == TouchControl::Cross)
+        {
+            DrawTouchFaceButton(c, r, control, pressed);
+        }
+        else
+        {
+            DrawTouchWordButton(c, r, TouchControlLabel(control, shown), pressed);
+        }
+    }
+}
+
 }
 
 void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
@@ -722,6 +885,10 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
     if (s.info_panel != nullptr && s.info_panel->line_count != 0U)
     {
         DrawInfoPanel(c, s, placer, f, pad, margin);
+    }
+    if (s.touch_pad != nullptr)
+    {
+        DrawTouchControls(c, *s.touch_pad);
     }
     if (!s.toasts.empty())
     {

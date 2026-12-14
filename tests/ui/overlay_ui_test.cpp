@@ -11,6 +11,7 @@
 #if BOF3_FEATURE_REWIND
 #include "features/rewind/rewind.h"
 #endif
+#include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/metrics.h"
@@ -3909,6 +3910,92 @@ void RunInteractionAndThemeTests()
     TestRebindKeys();
 }
 
+bool RectMatches(const ui::Rect& a, const ui::Rect& b) noexcept
+{
+    constexpr float kEps = 0.01F;
+    return std::fabs(a.x0 - b.x0) < kEps && std::fabs(a.y0 - b.y0) < kEps &&
+           std::fabs(a.x1 - b.x1) < kEps && std::fabs(a.y1 - b.y1) < kEps;
+}
+
+bool MatchesVisibleTouchRect(const ui::Rect& rect, const frontend::TouchPadController& pad) noexcept
+{
+    for (std::size_t i = 0U; i < frontend::kTouchControlCount; ++i)
+    {
+        const auto ctrl = static_cast<frontend::TouchControl>(i);
+        if (pad.Visible(ctrl) && RectMatches(rect, pad.Layout().Rect(ctrl)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void CheckTouchProbeMatchesPad(const ui::Probe& probe, const frontend::TouchPadController& pad)
+{
+    std::size_t expected_visible = 0U;
+    std::size_t found_touch = 0U;
+    for (std::size_t i = 0U; i < frontend::kTouchControlCount; ++i)
+    {
+        expected_visible += pad.Visible(static_cast<frontend::TouchControl>(i)) ? 1U : 0U;
+    }
+    for (const ui::ProbeItem& item : probe.items)
+    {
+        if (item.kind == ui::ProbeKind::Region && item.name.starts_with("touch_"))
+        {
+            ++found_touch;
+            CHECK(MatchesVisibleTouchRect(item.rect, pad));
+        }
+    }
+    CHECK(found_touch == expected_visible);
+}
+
+void TestTouchControlsDrawMatchesHitTest()
+{
+    using frontend::TouchControl;
+    using frontend::TouchLayoutInput;
+    using frontend::TouchPadController;
+
+    Gui gui;
+    const ui::Vec2 landscape{1280.0F, 720.0F};
+    gui.Begin(landscape);
+    TouchPadController pad;
+    pad.Configure(TouchLayoutInput{.size = landscape, .shortcuts = true});
+    const ui::Rect dpad_rect = pad.Layout().Rect(TouchControl::DPad);
+    CHECK(pad.FingerDown(1U, {dpad_rect.x1 - 4.0F, dpad_rect.y0 + 4.0F}));
+    CHECK(pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Cross).Centre()));
+
+    ui::Probe probe;
+    const ui::UiFrame frame = ui::MakeFrame(landscape, 1.0F, {});
+    const ui::Canvas canvas(gui.backend.get(), frame, &probe);
+    HudScene scene{};
+    scene.touch_pad = &pad;
+    DrawHudScene(canvas, scene);
+    CheckTouchProbeMatchesPad(probe, pad);
+
+    pad.FingerUp(1U);
+    pad.FingerUp(2U);
+    CHECK(pad.FingerDown(3U, pad.Layout().Rect(TouchControl::Toggle).Centre()));
+    CHECK(!pad.Shown());
+    ui::Probe hidden_probe;
+    DrawHudScene(ui::Canvas(gui.backend.get(), frame, &hidden_probe), scene);
+    CheckTouchProbeMatchesPad(hidden_probe, pad);
+
+    pad.FingerUp(3U);
+    pad.Configure(TouchLayoutInput{.size = {480.0F, 854.0F}, .shortcuts = false});
+    pad.SetGamepadConnected(true);
+    ui::Probe pad_probe;
+    DrawHudScene(
+        ui::Canvas(gui.backend.get(), ui::MakeFrame({480.0F, 854.0F}, 1.0F, {}), &pad_probe),
+        scene);
+    CheckTouchProbeMatchesPad(pad_probe, pad);
+    gui.End();
+}
+
+void RunInputAndTouchTests()
+{
+    TestTouchControlsDrawMatchesHitTest();
+}
+
 }
 }
 
@@ -3916,6 +4003,7 @@ int main()
 {
     engine::test::RunCoreOverlayTests();
     engine::test::RunInteractionAndThemeTests();
+    engine::test::RunInputAndTouchTests();
     if (const char* dir = std::getenv("BOF3_UI_SHOTS"))
     {
         engine::test::TakeScreenshots(dir);
