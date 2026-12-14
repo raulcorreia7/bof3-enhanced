@@ -181,14 +181,29 @@ private:
     [[nodiscard]] std::uint8_t* ScratchpadData() noexcept;
     [[nodiscard]] const std::uint8_t* ScratchpadData() const noexcept;
 
+    struct MetadataLayout
+    {
+        std::uint64_t generation;
+        std::size_t borrows;
+        ArenaDiagnostics diagnostics;
+        std::unique_ptr<AlignedBlock[]> slab;
+        std::uint8_t* external_slab;
+        std::uint8_t* external_scratchpad;
+    };
+
+    static constexpr std::size_t kMetaRemainder = sizeof(MetadataLayout) % kArenaAlign;
+    static constexpr std::size_t kMetaTailPadding =
+        kMetaRemainder == 0U ? kArenaAlign : (kArenaAlign - kMetaRemainder);
+
+    alignas(
+        kArenaAlign) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> m_scratchpad{};
     std::uint64_t m_generation;
     std::size_t m_borrows = 0U;
     ArenaDiagnostics m_diagnostics{};
     mutable std::unique_ptr<AlignedBlock[]> m_slab;
     std::uint8_t* m_external_slab = nullptr;
-    alignas(
-        kArenaAlign) std::array<std::uint8_t, kArenaScratchpadBytes + kArenaAlign> m_scratchpad{};
     std::uint8_t* m_external_scratchpad = nullptr;
+    [[maybe_unused]] std::array<std::byte, kMetaTailPadding> m_tail_padding{};
 };
 
 [[nodiscard]] MemoryArenas* ActiveArenas();

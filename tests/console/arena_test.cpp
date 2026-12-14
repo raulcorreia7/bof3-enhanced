@@ -1,12 +1,10 @@
+#include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 #include "console/bus/console.h"
 #include "console/cdrom/disc.h"
 #include "console/psyq/_backend.h"
 
 #include "base/os.h"
-#if !CORE_PTR32
-#include "console/bus/address_space.h"
-#endif
 
 #include <algorithm>
 #include <array>
