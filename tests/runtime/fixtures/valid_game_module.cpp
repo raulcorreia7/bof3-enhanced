@@ -1,59 +1,59 @@
+#include "console/cdrom/disc.h"
+
+#include "base/os.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
 namespace
 {
-
-bool DummyOnBoot(psx::IDiscSource&, machine::OverlayRegistry&)
+bool StubBoot([[maybe_unused]] psx::IDiscSource& disc,
+              [[maybe_unused]] machine::OverlayRegistry& overlays)
 {
     return true;
 }
 
-void DummyMain() {}
-
-bool DummyIsLoadingTitle() noexcept
-{
-    return false;
+void StubMain() {}
 }
 
-const machine::Game kFixtureGame{
-    .title = "Fixture Classic",
-    .short_name = "FIX",
-    .serial = "SLUS-00422",
-    .region = "USA",
-    .boot_exe = "SLUS_004.22",
-    .config_name = "bof3",
-    .on_boot = &DummyOnBoot,
-    .main = &DummyMain,
-};
-
-}
-
-extern "C" BOF3_CLASSIC_MODULE_EXPORT bool
-ClassicGameModuleInit(const machine::GameModuleHost* host,
-                      machine::GameModuleDescriptor* out_descriptor)
+extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
+                                                 machine::GameModuleDescriptor* out)
 {
-    if (host == nullptr || out_descriptor == nullptr)
+    if (host == nullptr || out == nullptr)
     {
         return false;
     }
     if (host->magic != machine::kGameModuleMagic ||
         host->abi_version != machine::kGameModuleAbiVersion ||
+        host->edition != machine::GameModuleEdition::kEnhanced ||
         host->struct_size != sizeof(machine::GameModuleHost) ||
-        host->game_struct_size != sizeof(machine::Game) ||
-        host->module_id != machine::kGameModuleId)
+        host->game_struct_size != sizeof(machine::Game))
     {
         return false;
     }
-    *out_descriptor = machine::GameModuleDescriptor{
+    if (host->field_camera.reset_field_motion != nullptr)
+    {
+        host->field_camera.reset_field_motion();
+    }
+    *out = machine::GameModuleDescriptor{
         .magic = machine::kGameModuleMagic,
         .abi_version = machine::kGameModuleAbiVersion,
+        .edition = machine::GameModuleEdition::kEnhanced,
         .struct_size = sizeof(machine::GameModuleDescriptor),
         .game_struct_size = sizeof(machine::Game),
-        .module_id = machine::kGameModuleId,
-        .module_version = "0.1.1-test",
-        .game = &kFixtureGame,
-        .is_loading_title = &DummyIsLoadingTitle,
+        .module_id = "bof3-fixture-game",
+        .module_version = "1.0.0",
+        .game =
+            machine::Game{
+                .title = "Fixture Game",
+                .short_name = "FIXTURE",
+                .serial = "TEST-00001",
+                .region = "USA",
+                .boot_exe = "TEST.EXE",
+                .config_name = "fixture",
+                .on_boot = &StubBoot,
+                .main = &StubMain,
+            },
+        .export_text = nullptr,
     };
     return true;
 }

@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
+#include <vector>
 
 namespace psx
 {
@@ -46,6 +48,8 @@ constexpr int kPredictorShift = 6;
 constexpr std::array<int, 4> kFilterNewer = {0, 60, 115, 98};
 constexpr std::array<int, 4> kFilterOlder = {0, 0, -52, -55};
 
+// 29-tap symmetric Kaiser half-band FIR (18.9 kHz -> 37.8 kHz): even arm is identity,
+// odd arm holds the 14 non-zero symmetric Q15 taps (exact sum = 32768).
 constexpr std::size_t kHalfBandCenter = 6U;
 constexpr int kFirShift = 15;
 constexpr int kFirRound = 1 << (kFirShift - 1);
@@ -53,6 +57,8 @@ constexpr std::array<std::int16_t, XaDecoder::kHalfBandTaps> kHalfBandOdd = {
     34, -169, 518, -1258, 2725, -5983, 20517, 20517, -5983, 2725, -1258, 518, -169, 34,
 };
 
+// Exact 6:7 rational polyphase FIR (37.8 kHz -> 44.1 kHz): 7 output phases x 12 Q15 taps.
+// Monotonic +6/7 input samples per output sample across all 7 phases.
 constexpr std::size_t kPolyPhases = 7U;
 constexpr std::array<std::uint8_t, kPolyPhases> kPolyAdvance = {1, 0, 1, 1, 1, 1, 1};
 constexpr std::array<std::array<std::int16_t, XaDecoder::kPolyTaps>, kPolyPhases> kPolyTapsTable = {
@@ -140,6 +146,33 @@ std::array<std::int16_t, 2> ApplyFirSymmetric(
     }
     return {core::Clamp16(acc0 >> kFirShift), core::Clamp16(acc1 >> kFirShift)};
 }
+
+constexpr std::size_t kStereoHistoryWords = 4U;
+constexpr std::size_t kVolumeWordCount = 4U;
+
+struct XaSnapshotPod
+{
+    std::uint32_t ring_read = 0U;
+    std::uint32_t ring_count = 0U;
+    std::array<int, kStereoHistoryWords> history{};
+    std::array<std::array<std::int16_t, 2>, XaDecoder::kHalfBandTaps * 2U> half_window{};
+    std::uint32_t half_pos = 0U;
+    std::array<std::array<std::int16_t, 2>, XaDecoder::kPolyTaps * 2U> poly_window{};
+    std::uint32_t poly_pos = 0U;
+    std::uint32_t poly_phase = 0U;
+    std::uint8_t poly_primed = 0U;
+    std::uint8_t muted = 0U;
+    std::uint8_t had_audio = 0U;
+    std::uint8_t pad = 0U;
+    XaVolume target_vol{};
+    std::array<float, kVolumeWordCount> cur_vol{};
+    std::array<int, kVolumeWordCount> cur_vol_i{};
+    std::array<float, kVolumeWordCount> vol_step{};
+    std::uint32_t vol_ramp_rem = 0U;
+    std::array<std::int16_t, 2> last_out{};
+    std::array<std::int16_t, 2> decay_anchor{};
+    std::uint32_t decay_rem = 0U;
+};
 
 }
 
@@ -445,6 +478,93 @@ std::size_t XaDecoder::PullSamples(std::int16_t* out, std::size_t num_frames)
         ++written;
     }
     return written;
+}
+
+std::size_t XaDecoder::SnapshotSize() noexcept
+{
+    // The sample ring precedes the small decoder state in the original XA chunk.
+    static_assert(sizeof(m_ring) % alignof(XaSnapshotPod) == 0U);
+    return sizeof(m_ring) + sizeof(XaSnapshotPod);
+}
+
+bool XaDecoder::CaptureSnapshot(std::vector<std::uint8_t>& out) const
+{
+    XaSnapshotPod pod{};
+    pod.ring_read = static_cast<std::uint32_t>(m_ring_read);
+    pod.ring_count = static_cast<std::uint32_t>(m_ring_count);
+    pod.history = {m_history[0].newer, m_history[0].older, m_history[1].newer, m_history[1].older};
+    pod.half_window = m_half_window;
+    pod.half_pos = static_cast<std::uint32_t>(m_half_pos);
+    pod.poly_window = m_poly_window;
+    pod.poly_pos = static_cast<std::uint32_t>(m_poly_pos);
+    pod.poly_phase = static_cast<std::uint32_t>(m_poly_phase);
+    pod.poly_primed = static_cast<std::uint8_t>(m_poly_primed ? 1U : 0U);
+    pod.muted = static_cast<std::uint8_t>(m_muted ? 1U : 0U);
+    pod.had_audio = static_cast<std::uint8_t>(m_had_audio ? 1U : 0U);
+    pod.target_vol = m_target_vol;
+    pod.cur_vol = m_cur_vol;
+    pod.cur_vol_i = m_cur_vol_i;
+    pod.vol_step = m_vol_step;
+    pod.vol_ramp_rem = static_cast<std::uint32_t>(m_vol_ramp_rem);
+    pod.last_out = m_last_out;
+    pod.decay_anchor = m_decay_anchor;
+    pod.decay_rem = static_cast<std::uint32_t>(m_decay_rem);
+    out.resize(SnapshotSize());
+    std::memcpy(out.data(), m_ring.data(), sizeof(m_ring));
+    std::memcpy(out.data() + sizeof(m_ring), &pod, sizeof(pod));
+    return true;
+}
+
+bool XaDecoder::ValidateSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    if (data.size() != SnapshotSize())
+    {
+        return false;
+    }
+    // Read just the native playback indices. The sample ring is large and may be unaligned.
+    const auto index = [data](std::size_t offset)
+    {
+        std::uint32_t value{};
+        std::memcpy(&value, data.data() + sizeof(m_ring) + offset, sizeof(value));
+        return value;
+    };
+    return index(offsetof(XaSnapshotPod, ring_read)) < kRingCapacity &&
+           index(offsetof(XaSnapshotPod, ring_count)) <= kRingCapacity &&
+           index(offsetof(XaSnapshotPod, half_pos)) < kHalfBandTaps &&
+           index(offsetof(XaSnapshotPod, poly_pos)) < kPolyTaps &&
+           index(offsetof(XaSnapshotPod, poly_phase)) < kPolyPhases;
+}
+
+bool XaDecoder::RestoreSnapshot(std::span<const std::uint8_t> data)
+{
+    if (!ValidateSnapshot(data))
+    {
+        return false;
+    }
+    XaSnapshotPod pod{};
+    std::memcpy(m_ring.data(), data.data(), sizeof(m_ring));
+    std::memcpy(&pod, data.data() + sizeof(m_ring), sizeof(pod));
+    m_ring_read = pod.ring_read;
+    m_ring_count = pod.ring_count;
+    m_history[0] = {.newer = pod.history[0], .older = pod.history[1]};
+    m_history[1] = {.newer = pod.history[2], .older = pod.history[kStereoHistoryWords - 1U]};
+    m_half_window = pod.half_window;
+    m_half_pos = pod.half_pos;
+    m_poly_window = pod.poly_window;
+    m_poly_pos = pod.poly_pos;
+    m_poly_phase = pod.poly_phase;
+    m_poly_primed = pod.poly_primed != 0U;
+    m_muted = pod.muted != 0U;
+    m_had_audio = pod.had_audio != 0U;
+    m_target_vol = pod.target_vol;
+    m_cur_vol = pod.cur_vol;
+    m_cur_vol_i = pod.cur_vol_i;
+    m_vol_step = pod.vol_step;
+    m_vol_ramp_rem = pod.vol_ramp_rem;
+    m_last_out = pod.last_out;
+    m_decay_anchor = pod.decay_anchor;
+    m_decay_rem = pod.decay_rem;
+    return true;
 }
 
 }

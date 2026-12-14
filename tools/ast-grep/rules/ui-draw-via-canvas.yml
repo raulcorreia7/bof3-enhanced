@@ -1,0 +1,26 @@
+id: ui-draw-via-canvas
+language: cpp
+severity: error
+message: UI modules must draw through ui::Canvas instead of calling Backend::Add* directly.
+files:
+  - "src/ui/screens/**"
+  - "src/ui/toolkit/**"
+  - "src/base/localization.cpp"
+  - "src/base/localization.h"
+  - "src/base/utf8.cpp"
+  - "src/base/utf8.h"
+ignores:
+  - "src/ui/toolkit/canvas.h"
+  - "src/ui/toolkit/canvas.cpp"
+  - "src/ui/toolkit/backend.h"
+  - "src/ui/toolkit/backend.cpp"
+  - "src/ui/screens/overlay.h"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: field_expression
+    has:
+      field: field
+      kind: field_identifier
+      regex: '^(AddRectFilled|AddRect|AddLine|AddTriangleFilled|AddCircleFilled|AddCircle|AddConcavePolyFilled|AddPolyline|AddText|AddImage|AddTextureQuad)$'

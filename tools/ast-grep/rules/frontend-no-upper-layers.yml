@@ -1,0 +1,18 @@
+id: frontend-no-upper-layers
+language: cpp
+severity: error
+message: src/platform/ is the host/presentation layer below engine and must not include engine, game, sim, machine, or app headers.
+files:
+  - "src/platform/audio/**"
+  - "src/platform/input/**"
+  - "src/platform/video/**"
+  - "src/platform/window/**"
+  - "src/runtime/diagnostics/digest_log.cpp"
+  - "src/runtime/diagnostics/digest_log.h"
+ignores:
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    kind: string_literal
+    regex: '^"(app/enhanced/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/|runtime/(input|media|settings)/|runtime/saves/(save_cli|saves)\.h|runtime/diagnostics/(audio_recorder|build_info|crash|metrics|observe|spu_log)\.h|base/(localization|utf8|worker)\.h|game/|runtime/sim_setup\.h|runtime/[^/]+\.h)'

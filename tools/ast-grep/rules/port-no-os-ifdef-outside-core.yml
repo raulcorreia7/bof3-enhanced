@@ -1,0 +1,76 @@
+id: port-no-os-ifdef-outside-core
+language: cpp
+severity: error
+message: Keep OS-specific #ifdefs (_WIN32, __linux__, __APPLE__) isolated in src/base/ (or psyq shims).
+files:
+  - "src/api/mod/**"
+  - "src/app/enhanced/**"
+  - "src/console/**"
+  - "src/features/**"
+  - "src/formats/**"
+  - "src/game/**"
+  - "src/runtime/**"
+  - "src/ui/**"
+  - "src/base/localization.cpp"
+  - "src/base/localization.h"
+  - "src/base/utf8.cpp"
+  - "src/base/utf8.h"
+  - "src/base/worker.cpp"
+  - "src/base/worker.h"
+ignores:
+  - "src/console/psyq/**"
+  # Existing platform-boundary shims (host timer slack, ASan ucontext, PsyZ C ABI, SDL gamepad hints, localtime):
+  - "src/platform/window/host.cpp"
+  - "src/console/kernel/kernel.cpp"
+  - "src/console/memcard.cpp"
+  - "src/runtime/input/actions.cpp"
+  - "src/ui/screens/overlay.cpp"
+  - "src/runtime/saves/saves.cpp"
+  - "src/game/port.h"
+  - "src/app/enhanced/main.cpp"
+  - "src/app/enhanced/texture_upscale.cpp"
+  - "src/features/achievements/client.cpp"
+  - "src/features/achievements/client.h"
+  - "src/features/achievements/probe.cpp"
+  - "src/features/achievements/probe.h"
+  - "src/features/mods/v1/**"
+  - "src/features/rewind/rewind.cpp"
+  - "src/features/rewind/rewind.h"
+  - "src/runtime/diagnostics/digest_log.cpp"
+  - "src/runtime/diagnostics/digest_log.h"
+  - "src/runtime/game_module_loader.cpp"
+  - "src/runtime/game_module_loader.h"
+  - "src/runtime/machine.cpp"
+  - "src/runtime/machine.h"
+  - "src/runtime/overlay_registry.cpp"
+  - "src/runtime/saves/codec.cpp"
+  - "src/runtime/saves/codec.h"
+  - "src/runtime/sim_setup.cpp"
+  - "src/runtime/sim_setup.h"
+rule:
+  any:
+    - kind: preproc_ifdef
+      has:
+        field: name
+        kind: identifier
+        regex: '^(_WIN32|__linux__|__APPLE__)$'
+    - kind: preproc_if
+      has:
+        field: condition
+        any:
+          - kind: identifier
+            regex: '^(_WIN32|__linux__|__APPLE__)$'
+          - has:
+              kind: identifier
+              regex: '^(_WIN32|__linux__|__APPLE__)$'
+              stopBy: end
+    - kind: preproc_elif
+      has:
+        field: condition
+        any:
+          - kind: identifier
+            regex: '^(_WIN32|__linux__|__APPLE__)$'
+          - has:
+              kind: identifier
+              regex: '^(_WIN32|__linux__|__APPLE__)$'
+              stopBy: end

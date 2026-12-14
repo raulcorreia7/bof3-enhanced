@@ -23,53 +23,126 @@ namespace psx
 {
 namespace
 {
-constexpr std::uint32_t kDataOffset = 24;
+constexpr std::size_t kReadFileInitialReserveLimit = 1024UZ * 1024U;
 
-std::optional<std::filesystem::path> SingleCueIn(const std::filesystem::path& folder)
+struct DiscFolder
 {
+    bool complete = false;
+    bool has_bin = false;
+    bool has_extract = false;
     std::optional<std::filesystem::path> cue;
+};
+
+DiscFolder InspectFolder(const std::filesystem::path& folder, std::string_view boot_exe)
+{
+    DiscFolder result;
+    bool has_cnf = false;
+    bool has_exe = false;
+    unsigned cue_count = 0;
+    const auto exe = NormalizeDiscPath(boot_exe);
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(folder, ec))
+    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end;
+         it.increment(ec))
     {
-        if (!core::EqualsIgnoreCaseAscii(entry.path().extension().string(), ".cue"))
+        const auto name = NormalizeDiscPath(it->path().filename().string());
+        has_cnf = has_cnf || name == "SYSTEM.CNF";
+        has_exe = has_exe || name == exe;
+        result.has_bin = result.has_bin || name == "BIN";
+        result.has_extract |= name == "LOGO";
+        if (name.ends_with(".CUE") && it->is_regular_file(ec))
         {
-            continue;
+            ++cue_count;
+            result.cue = it->path();
         }
-        if (cue)
-        {
-            return std::nullopt;
-        }
-        cue = entry.path();
     }
-    return cue;
+    if (ec)
+    {
+        return {};
+    }
+    result.has_extract = result.has_extract || result.has_bin || has_cnf || has_exe;
+    result.complete = !exe.empty() && has_cnf && has_exe;
+    if (cue_count > 1U)
+    {
+        result.cue.reset();
+    }
+    return result;
+}
+
+std::unique_ptr<IDiscSource> OpenBinFolder(const std::filesystem::path& candidate,
+                                           std::string_view boot_exe, bool allow_bin,
+                                           DiscCatalog catalog)
+{
+    const auto dir = candidate.has_filename() ? candidate : candidate.parent_path();
+    if ((!allow_bin && catalog.files.empty()) ||
+        !core::EqualsIgnoreCaseAscii(dir.filename().string(), "BIN"))
+    {
+        return nullptr;
+    }
+    const auto root = dir.has_parent_path() ? dir.parent_path() : std::filesystem::path(".");
+    if (allow_bin && HoldsExtractedDisc(root, boot_exe))
+    {
+        return OpenExtractedTree(root, boot_exe, catalog);
+    }
+    return catalog.files.empty() ? nullptr : OpenExtractedTree(dir, boot_exe, catalog, "BIN/");
 }
 
 std::unique_ptr<IDiscSource> OpenCandidate(const std::filesystem::path& candidate,
-                                           std::string_view boot_exe)
+                                           std::string_view boot_exe, bool allow_bin,
+                                           DiscCatalog catalog)
 {
     std::error_code ec;
     if (std::filesystem::is_regular_file(candidate, ec))
     {
-        const auto extension = candidate.extension().string();
-        if (core::EqualsIgnoreCaseAscii(extension, ".bin"))
-        {
-            return OpenBinImage(candidate);
-        }
-        return core::EqualsIgnoreCaseAscii(extension, ".cue") ? OpenCueImage(candidate) : nullptr;
+        return OpenDiscImage(candidate, catalog);
     }
     if (!std::filesystem::is_directory(candidate, ec))
     {
         return nullptr;
     }
 
-    if (HoldsExtractedDisc(candidate, boot_exe))
+    const auto folder = InspectFolder(candidate, boot_exe);
+    if (folder.has_extract && folder.cue && !catalog.files.empty())
     {
-        return OpenExtractedTree(candidate, boot_exe);
+        return OpenMixedTree(candidate, *folder.cue, boot_exe, catalog);
     }
-    const auto cue = SingleCueIn(candidate);
-    return cue ? OpenCueImage(*cue) : nullptr;
+    if (folder.complete)
+    {
+        return OpenExtractedTree(candidate, boot_exe, catalog);
+    }
+    if (folder.cue)
+    {
+        return OpenCueImage(*folder.cue);
+    }
+    if (folder.has_bin && !catalog.files.empty())
+    {
+        return OpenExtractedTree(candidate, boot_exe, catalog);
+    }
+    return OpenBinFolder(candidate, boot_exe, allow_bin, catalog);
 }
 
+std::unique_ptr<IDiscSource> OpenFirst(std::span<const std::filesystem::path> candidates,
+                                       std::string_view boot_exe, bool allow_bin,
+                                       DiscCatalog catalog)
+{
+    for (const auto& candidate : candidates)
+    {
+        if (candidate.empty())
+        {
+            continue;
+        }
+        if (auto source = OpenCandidate(candidate, boot_exe, allow_bin, catalog))
+        {
+            return source;
+        }
+    }
+    return nullptr;
+}
+
+}
+
+bool HoldsExtractedDisc(const std::filesystem::path& folder, std::string_view boot_exe)
+{
+    return InspectFolder(folder, boot_exe).complete;
 }
 
 std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view path)
@@ -94,11 +167,17 @@ std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view 
         const std::uint32_t count = std::min(kSectorSize, file->size - offset);
         const std::span<const std::uint8_t> view =
             SectorView(file->lba + (offset / kSectorSize), scratch);
-        if (view.size() < kDataOffset + count)
+        if (view.size() < kSectorDataOffset + count)
         {
             return std::nullopt;
         }
-        const auto payload = view.subspan(kDataOffset, count);
+        if (offset == 0U)
+        {
+            // Whole-archive reads usually fit in one allocation. Bound the reserve because a
+            // reported extent may be larger than the readable data.
+            data.reserve(std::min<std::size_t>(file->size, kReadFileInitialReserveLimit));
+        }
+        const auto payload = view.subspan(kSectorDataOffset, count);
         data.insert(data.end(), payload.begin(), payload.end());
         offset += count;
     }
@@ -106,20 +185,17 @@ std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view 
 }
 
 std::unique_ptr<IDiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
-                                        std::string_view boot_exe)
+                                        std::string_view boot_exe, DiscCatalog catalog)
 {
-    for (const std::filesystem::path& candidate : candidates)
-    {
-        if (candidate.empty())
-        {
-            continue;
-        }
-        if (auto source = OpenCandidate(candidate, boot_exe))
-        {
-            return source;
-        }
-    }
-    return nullptr;
+    return OpenFirst(candidates, boot_exe, true, catalog);
+}
+
+std::unique_ptr<IDiscSource> LocateDisc(const std::filesystem::path& selection,
+                                        std::span<const std::filesystem::path> search_dirs,
+                                        std::string_view boot_exe, DiscCatalog catalog)
+{
+    return selection.empty() ? OpenFirst(search_dirs, boot_exe, false, catalog)
+                             : OpenCandidate(selection, boot_exe, true, catalog);
 }
 
 std::string_view NormalizeDiscPathInto(std::string_view path, core::Arena& arena) noexcept
@@ -206,7 +282,7 @@ bool FitsSerialAt(std::string_view text, std::size_t at) noexcept
     return true;
 }
 
-}
+} // namespace
 
 std::optional<std::string> SerialInSystemCnf(std::string_view text)
 {
@@ -230,9 +306,21 @@ std::optional<std::string> SerialInSystemCnf(std::string_view text)
 DiscVerifyResult VerifyDisc(IDiscSource& disc, std::string_view expected_serial,
                             std::string_view boot_exe)
 {
+    if (const auto serial = disc.DataSerial(); !serial.empty())
+    {
+        return {.ok = serial == expected_serial,
+                .found_serial = std::string(serial),
+                .reason = serial == expected_serial ? "" : "data belongs to a different edition"};
+    }
     const auto system = disc.ReadFile("SYSTEM.CNF");
     if (!system)
     {
+        if (disc.Find("PSP_GAME") || disc.Find("UMD_DATA.BIN"))
+        {
+            return {.ok = false,
+                    .found_serial = std::nullopt,
+                    .reason = "PSP UMD detected. This build requires a PlayStation disc."};
+        }
         return {.ok = false, .found_serial = std::nullopt, .reason = "SYSTEM.CNF is missing"};
     }
     const auto found =

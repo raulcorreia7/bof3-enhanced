@@ -1,40 +1,93 @@
+if(NOT BOF3_HAS_SDL)
+    return()
+endif()
+
 add_library(
-    bof3_host
+    bof3_frontend
     STATIC
-    window/host.cpp
-    window/shared_library.cpp
     audio/audio_out.cpp
+    window/host.cpp
     input/pad_input.cpp
-    video/software_video.cpp
+    video/gpu_frame_replay.cpp
+    video/gpu_busy.cpp
     video/gpu_sdl3_device.cpp
     video/gpu_sdl3_draw.cpp
     video/gpu_sdl3_present.cpp
+    video/gpu_sdl3_texcache.cpp
     video/gpu_sdl3_vram.cpp
+    window/shared_library.cpp
+    video/software_video.cpp
+    video/touch_overlay.cpp
+    input/touch_pad.cpp
+    video/ui2d_sdl3.cpp
 )
 target_sources(
-    bof3_host
+    bof3_frontend
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
+            audio/audio_out.h
             window/host.h
             window/host_events.h
-            window/shared_library.h
-            audio/audio_out.h
             input/pad_input.h
+            window/shared_library.h
+            video/touch_overlay.h
+            input/touch_pad.h
+            video/ui2d_sdl3.h
             video/video.h
 )
 target_link_libraries(
-    bof3_host
-    PUBLIC bof3_psx bof3_core
+    bof3_frontend
+    PUBLIC bof3_psx bof3_core bof3_feature_flags
     PRIVATE
         bof3_psx_backend_headers
-        SDL3::SDL3-static
+        SDL3::SDL3
         bof3_warnings
 )
-target_include_directories(bof3_host PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
-include("${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake")
-target_include_directories(bof3_host BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-if(WIN32 AND NOT MSVC)
-    target_compile_options(bof3_host PRIVATE -Wno-array-bounds)
+target_include_directories(bof3_frontend PUBLIC "${PROJECT_SOURCE_DIR}/src")
+if(BOF3_PK4 AND BOF3_ENHANCED)
+    target_sources(bof3_frontend PRIVATE video/mpeg1.cpp)
+    target_include_directories(bof3_frontend SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg")
+    install(
+        FILES "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg/LICENSE"
+        DESTINATION licenses
+        RENAME pl_mpeg.txt
+        COMPONENT enhanced
+    )
 endif()
+find_program(BOF3_GLSLANG_VALIDATOR glslangValidator)
+find_program(BOF3_XXD xxd)
+if(BOF3_GLSLANG_VALIDATOR AND BOF3_XXD)
+    file(GLOB BOF3_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
+    set(BOF3_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
+    set(BOF3_GENERATED_SPV_HEADER "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
+    add_custom_command(
+        OUTPUT "${BOF3_GENERATED_SPV_HEADER}"
+        COMMAND
+            bash "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" --out "${BOF3_GENERATED_SPV_HEADER}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" ${BOF3_SHADER_GLSL_SOURCES}
+        COMMENT "Compiling GLSL shaders to SPIR-V header"
+        VERBATIM
+    )
+    target_sources(bof3_frontend PRIVATE "${BOF3_GENERATED_SPV_HEADER}")
+    target_include_directories(bof3_frontend BEFORE PRIVATE "${BOF3_GENERATED_SPV_DIR}")
+endif()
+if(WIN32 AND NOT MSVC)
+    target_compile_options(bof3_frontend PRIVATE -Wno-array-bounds)
+endif()
+
+add_library(bof3_post_filters STATIC video/gpu_sdl3_filters.cpp)
+target_link_libraries(
+    bof3_post_filters
+    PUBLIC bof3_frontend
+    PRIVATE
+        bof3_psx_backend_headers
+        SDL3::SDL3
+        bof3_warnings
+)
+target_include_directories(bof3_post_filters PUBLIC "${PROJECT_SOURCE_DIR}/src")
+
+add_library(bof3_tex_upscale STATIC video/tex_upscale.cpp)
+target_link_libraries(bof3_tex_upscale PUBLIC bof3_frontend PRIVATE bof3_warnings)
+target_include_directories(bof3_tex_upscale PUBLIC "${PROJECT_SOURCE_DIR}/src")

@@ -1,0 +1,7 @@
+id: no-fstream-in-headers
+valid:
+  - '#include "base/fs.h"'
+  - '#include <cstdio>'
+invalid:
+  - '#include <fstream>'
+  - '#include <iostream>'

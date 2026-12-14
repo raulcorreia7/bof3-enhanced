@@ -1,0 +1,118 @@
+#include "game/text/text_provider.h"
+
+#include "game/text/text_codec.h"
+#include "game/text/text_inventory.h"
+#include "game/text/text_table.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace game
+{
+namespace
+{
+bool SetCells(std::span<std::optional<TextCell>> cells, std::string_view text,
+              const TextLocale& locale)
+{
+    std::vector<TextCluster> clusters;
+    int width = 0;
+    for (auto rest = text; !rest.empty();)
+    {
+        const auto cluster = locale.MeasureNext(rest);
+        if (cluster.bytes == 0 || cluster.bytes > rest.size() || cluster.advance < 0 ||
+            cluster.advance > std::numeric_limits<int>::max() - width)
+        {
+            return false;
+        }
+        width += cluster.advance;
+        clusters.push_back(cluster);
+        rest.remove_prefix(cluster.bytes);
+    }
+    std::size_t index = 0;
+    std::size_t remainder = cells.empty() ? 0 : cells.size() - 1;
+    TextCell* word = nullptr;
+    for (auto& target : cells)
+    {
+        auto& cell = target.emplace();
+        remainder += clusters.size();
+        const auto count = remainder / cells.size();
+        remainder %= cells.size();
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const auto& cluster = clusters[index++];
+            if (word == nullptr || cluster.break_before)
+            {
+                word = &cell;
+                word->word_width = cell.advance;
+            }
+            cell.text.append(text.substr(0, cluster.bytes));
+            text.remove_prefix(cluster.bytes);
+            cell.advance += cluster.advance;
+            word->word_width += cluster.advance;
+        }
+    }
+    return true;
+}
+}
+
+bool TextCell::Wrap(int x, int left, int right) const noexcept
+{
+    if (x <= left || right <= left || advance == 0)
+    {
+        return false;
+    }
+    const auto available = static_cast<std::int64_t>(right) - left;
+    const auto required = word_width > available ? advance : std::max(word_width, advance);
+    return static_cast<std::int64_t>(x) + required > right;
+}
+
+std::optional<TextReplacement> TextReplacement::Prepare(const DiscTextTable& table,
+                                                        std::size_t slot,
+                                                        std::span<const std::uint8_t> archive,
+                                                        const TextLocale& locale)
+{
+    const auto translation = ResolveText(table.slots, {table.id, slot},
+                                         [&locale](TextKey key) { return locale.Lookup(key); });
+    if (translation.empty())
+    {
+        return std::nullopt;
+    }
+    const auto& source = table.slots[slot];
+    if (source.offset > archive.size() || source.length > archive.size() - source.offset)
+    {
+        return std::nullopt;
+    }
+    const auto runs =
+        TranslateRuns(table.form, archive.subspan(source.offset, source.length), translation);
+    if (!runs)
+    {
+        return std::nullopt;
+    }
+    TextReplacement result;
+    result.m_cells.resize(source.length);
+    for (const auto& run : *runs)
+    {
+        if (!SetCells(std::span{result.m_cells}.subspan(run.offset, run.length), run.text, locale))
+        {
+            return std::nullopt;
+        }
+    }
+    return result;
+}
+
+const TextCell* TextReplacement::At(std::size_t source_offset) const noexcept
+{
+    if (source_offset >= m_cells.size())
+    {
+        return nullptr;
+    }
+    const auto& cell = m_cells[source_offset];
+    return cell.has_value() ? &cell.value() : nullptr;
+}
+}

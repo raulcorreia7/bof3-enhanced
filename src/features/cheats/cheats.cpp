@@ -1,0 +1,182 @@
+#include "features/cheats/cheats.h"
+
+#include "base/math.h"
+#include "features/registry.h"
+#include "runtime/gameplay.h"
+#include "runtime/settings/options.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+namespace engine
+{
+
+namespace
+{
+constexpr int kPercentFull = 100;
+constexpr int kMaxEncounterRatePercent = 200;
+constexpr int kMinShopBuyPercent = 25;
+constexpr int kMaxShopSellPercent = 200;
+constexpr int kMaxFairySpeed = 5;
+constexpr int kMaxLearnRateMode = 3;
+constexpr int kMaxStealRateMode = 4;
+constexpr int kMaxEscapeRateMode = 2;
+constexpr int kMaxMasterPenaltyMode = 2;
+constexpr int kMaxMasterLevelMode = 2;
+constexpr int kMaxPostBattleRecovery = 3;
+constexpr int kMaxFieldStepRegen = 3;
+constexpr int kMaxFishingTensionMode = 3;
+constexpr int kMaxDesertWaterMode = 2;
+} // namespace
+
+int ClampCheatMultiplier(int value) noexcept
+{
+    return core::Clamp(value, kMinCheatMultiplier, kMaxCheatMultiplier);
+}
+
+std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
+                                  std::uint16_t confirm_bit) noexcept
+{
+    if (!enabled || (port1 & confirm_bit) == 0U)
+    {
+        Reset();
+        return port1;
+    }
+    if (frame != last_frame)
+    {
+        last_frame = frame;
+        if (held_frames < std::numeric_limits<std::uint32_t>::max())
+        {
+            ++held_frames;
+        }
+    }
+    if (held_frames <= kTurboConfirmDelayFrames)
+    {
+        return port1;
+    }
+    if (((held_frames - kTurboConfirmDelayFrames) & 1U) != 0U)
+    {
+        return static_cast<std::uint16_t>(port1 & static_cast<std::uint16_t>(~confirm_bit));
+    }
+    return port1;
+}
+
+machine::CheatFrame CCheats::Frame() const noexcept
+{
+    return {
+        .no_random_encounters = m_settings.no_random_encounters,
+        .fast_run = m_settings.fast_run,
+        .experience_multiplier = m_settings.exp_multiplier,
+        .currency_multiplier = m_settings.zenny_multiplier,
+        .drop_rate_multiplier = m_settings.drop_rate_multiplier,
+        .item_multiplier = m_settings.item_multiplier,
+        .encounter_rate_percent = m_settings.encounter_rate,
+        .bench_exp_percent = m_settings.bench_exp_percent,
+        .learn_rate_mode = m_settings.learn_rate_mode,
+        .steal_rate_mode = m_settings.steal_rate_mode,
+        .escape_rate_mode = m_settings.escape_rate_mode,
+        .master_penalty_mode = m_settings.master_penalty_mode,
+        .master_level_mode = m_settings.master_level_mode,
+        .post_battle_recovery = m_settings.post_battle_recovery,
+        .field_step_regen = m_settings.field_step_regen,
+        .ap_cost_percent = m_settings.ap_cost_percent,
+        .dragon_ap_percent = m_settings.dragon_ap_percent,
+        .shop_buy_percent = m_settings.shop_buy_percent,
+        .shop_sell_percent = m_settings.shop_sell_percent,
+        .fairy_speed = m_settings.fairy_speed,
+        .fishing_tension_mode = m_settings.fishing_tension_mode,
+        .desert_water_mode = m_settings.desert_water_mode,
+        .always_run = m_settings.always_run,
+        .bounty = m_settings.bounty,
+        .second_wind = m_settings.second_wind,
+        .shared_training = m_settings.shared_training,
+        .master_learn_all = m_settings.master_learn_all,
+    };
+}
+
+void CCheats::SetSettings(const CheatSettings& settings) noexcept
+{
+    m_settings.no_random_encounters = settings.no_random_encounters;
+    m_settings.fast_run = settings.fast_run;
+    m_settings.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
+    m_settings.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
+    m_settings.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);
+    m_settings.item_multiplier = ClampCheatMultiplier(settings.item_multiplier);
+    m_settings.encounter_rate = core::Clamp(settings.encounter_rate, 0, kMaxEncounterRatePercent);
+    m_settings.bench_exp_percent = core::Clamp(settings.bench_exp_percent, 0, kPercentFull);
+    m_settings.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
+    m_settings.steal_rate_mode = core::Clamp(settings.steal_rate_mode, 0, kMaxStealRateMode);
+    m_settings.escape_rate_mode = core::Clamp(settings.escape_rate_mode, 0, kMaxEscapeRateMode);
+    m_settings.master_penalty_mode =
+        core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
+    m_settings.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
+    m_settings.post_battle_recovery =
+        core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
+    m_settings.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
+    m_settings.ap_cost_percent = core::Clamp(settings.ap_cost_percent, 0, kPercentFull);
+    m_settings.dragon_ap_percent = core::Clamp(settings.dragon_ap_percent, 0, kPercentFull);
+    m_settings.shop_buy_percent =
+        core::Clamp(settings.shop_buy_percent, kMinShopBuyPercent, kPercentFull);
+    m_settings.shop_sell_percent =
+        core::Clamp(settings.shop_sell_percent, kPercentFull, kMaxShopSellPercent);
+    m_settings.fairy_speed = core::Clamp(settings.fairy_speed, 1, kMaxFairySpeed);
+    m_settings.fishing_tension_mode =
+        core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
+    m_settings.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
+    m_settings.always_run = settings.always_run;
+    m_settings.bounty = settings.bounty;
+    m_settings.second_wind = settings.second_wind;
+    m_settings.shared_training = settings.shared_training;
+    m_settings.master_learn_all = settings.master_learn_all;
+    if (m_apply != nullptr)
+    {
+        m_apply(Frame());
+    }
+    m_enabled = !(m_settings == CheatSettings{}) || m_restore_party_pending || m_max_zenny_pending;
+}
+
+void CCheats::BeforeFrame()
+{
+    machine::CheatFrame frame = Frame();
+    frame.restore_party = std::exchange(m_restore_party_pending, false);
+    frame.max_currency = std::exchange(m_max_zenny_pending, false);
+    if (m_apply != nullptr)
+    {
+        m_apply(frame);
+    }
+    if (m_settings == CheatSettings{})
+    {
+        m_enabled = false;
+    }
+}
+
+void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
+{
+    if (ctx.before_step)
+    {
+        BeforeFrame();
+    }
+}
+
+void CCheats::OnSettings(const engine::Settings& settings)
+{
+    SetSettings(settings.cheats);
+}
+
+int NextCheatMultiplier(int current) noexcept
+{
+    constexpr std::array<int, 7> kSteps = {1, 2, 5, 10, 25, 50, 100};
+    for (std::size_t i = 0U; i < kSteps.size(); ++i)
+    {
+        if (kSteps[i] == current)
+        {
+            return kSteps[(i + 1U) % kSteps.size()];
+        }
+    }
+    return 1;
+}
+
+} // namespace engine

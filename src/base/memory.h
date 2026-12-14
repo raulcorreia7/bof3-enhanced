@@ -17,7 +17,7 @@ char* StringCopyN(char* dst, const char* src, std::size_t n);
 char* StringAppend(char* dst, const char* src);
 int StringCompare(const char* a, const char* b);
 int StringCompareN(const char* a, const char* b, std::size_t n);
-}
+} // namespace core
 
 extern "C"
 {

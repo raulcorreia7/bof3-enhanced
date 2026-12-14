@@ -1,0 +1,56 @@
+step "Exit Yraall Road NW to World Map and swap Rei to field leader (Party Change, WM only)"
+hold up left for 400
+wait vblanks 90
+shot wm_spawn
+hold square for 12
+wait vblanks 120
+hold right for 12
+wait vblanks 60
+hold right for 12
+wait vblanks 60
+hold right for 12
+wait vblanks 90
+shot menu_tactics
+hold cross for 12
+wait vblanks 180
+hold right for 12
+wait vblanks 120
+shot party_change_command
+hold cross for 12
+wait vblanks 240
+shot party_change_open
+hold down for 12
+wait vblanks 60
+hold cross for 12
+wait vblanks 120
+hold up for 12
+wait vblanks 60
+shot party_change_ryu
+hold cross for 12
+wait vblanks 180
+shot party_swapped
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 90
+hold triangle for 12
+wait vblanks 120
+shot after_menu
+
+step "Walk NW to Cedar Woods icon and enter area008 with Rei as leader"
+hold up left for 400
+wait vblanks 45
+hold up left for 400
+wait vblanks 45
+hold up left for 400
+wait vblanks 45
+hold up for 400
+wait vblanks 45
+shot at_cedar_woods_icon
+hold cross for 12
+wait vblanks 180
+shot cedar_spawn

@@ -1,0 +1,1226 @@
+#include "base/hash.h"
+#include "base/math.h"
+#include "gpu_sdl3_internal.h"
+#include "platform/video/shaders/psx_spv.h"
+#include "platform/video/tex_upscale.h"
+#include "platform/video/video.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <unordered_map>
+#include <utility>
+
+namespace frontend::gpu_detail
+{
+
+std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
+{
+    constexpr std::size_t kKeyBytes = 24U;
+    constexpr std::size_t kOffClut = 8U;
+    constexpr std::size_t kOffTwin = 16U;
+    constexpr std::size_t kOffW = 20U;
+    constexpr std::size_t kOffH = 22U;
+    std::array<std::uint8_t, kKeyBytes> buf{};
+    std::memcpy(buf.data(), &k.tex_hash, sizeof(k.tex_hash));
+    std::memcpy(buf.data() + kOffClut, &k.clut_hash, sizeof(k.clut_hash));
+    std::memcpy(buf.data() + kOffTwin, &k.twin, sizeof(k.twin));
+    std::memcpy(buf.data() + kOffW, &k.tex_w, sizeof(k.tex_w));
+    std::memcpy(buf.data() + kOffH, &k.tex_h, sizeof(k.tex_h));
+    std::uint64_t h = core::Fnv1a64(buf);
+    constexpr unsigned kMixShift = 13U;
+    constexpr unsigned kAlgoShift = 21U;
+    h ^= (static_cast<std::uint64_t>(k.bpp) << 1U) ^
+         (static_cast<std::uint64_t>(k.scale) << kMixShift) ^
+         (static_cast<std::uint64_t>(k.algo) << kAlgoShift);
+    return static_cast<std::size_t>(h);
+}
+
+namespace
+{
+
+constexpr int kTileShift = 4;
+constexpr int kTileCols = kVramWidth >> kTileShift;
+constexpr int kPageUnitW = 64;
+constexpr int kPageH = 256;
+constexpr int kPageMask = 255;
+constexpr unsigned kTpagePageMask = 0x019FU;
+constexpr unsigned kBppShift = 7U;
+constexpr unsigned kPageYShift = 4U;
+constexpr unsigned kPageXMask = 0x0FU;
+constexpr unsigned kClutMaskX = 63U;
+constexpr unsigned kClutMaskY = 511U;
+constexpr unsigned kClutShiftY = 6U;
+constexpr int kClutUnitX = 16;
+constexpr int kClut4Count = 16;
+constexpr int kClut8Count = 256;
+constexpr std::uint64_t kFnvPrime = 0x00000100000001B3ULL;
+constexpr std::uint64_t kFnvBasis = 0xCBF29CE484222325ULL;
+
+std::uint64_t TileRowMask(int x0, int x1) noexcept
+{
+    const int t0 = core::Clamp(x0 >> kTileShift, 0, kTileCols - 1);
+    const int t1 = core::Clamp((x1 - 1) >> kTileShift, t0, kTileCols - 1);
+    const int count = t1 - t0 + 1;
+    if (count >= kTileCols)
+    {
+        return ~0ULL;
+    }
+    return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
+}
+
+bool RectContains(const SDL_Rect& outer, const SDL_Rect& inner) noexcept
+{
+    return outer.x <= inner.x && outer.y <= inner.y && (outer.x + outer.w) >= (inner.x + inner.w) &&
+           (outer.y + outer.h) >= (inner.y + inner.h);
+}
+
+SDL_Rect IntersectRect(const SDL_Rect& a, const SDL_Rect& b) noexcept
+{
+    const int x0 = std::max(a.x, b.x);
+    const int y0 = std::max(a.y, b.y);
+    const int x1 = std::min(a.x + a.w, b.x + b.w);
+    const int y1 = std::min(a.y + a.h, b.y + b.h);
+    if (x1 <= x0 || y1 <= y0)
+    {
+        return {0, 0, 0, 0};
+    }
+    return {x0, y0, x1 - x0, y1 - y0};
+}
+
+std::uint64_t MixRectIntoHash(std::uint64_t base_hash, int rx, int ry, int rw, int rh) noexcept
+{
+    const std::array<std::int32_t, 4> dims{rx, ry, rw, rh};
+    std::uint64_t h = base_hash;
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(dims.data());
+    for (std::size_t i = 0; i < sizeof(dims); ++i)
+    {
+        h ^= bytes[i];
+        h *= kFnvPrime;
+    }
+    return h;
+}
+
+std::uint64_t HashShadowRect(const SDL_Rect& r) noexcept
+{
+    const auto& shadow = ActiveGpu().rgb24_shadow;
+    std::uint64_t h = kFnvBasis;
+    const std::size_t row_bytes = static_cast<std::size_t>(r.w) * sizeof(std::uint16_t);
+    for (int row = 0; row < r.h; ++row)
+    {
+        const auto* ptr = reinterpret_cast<const std::uint8_t*>(
+            shadow.data() + (static_cast<std::size_t>(r.y + row) * kVramWidth) +
+            static_cast<std::size_t>(r.x));
+        for (std::size_t i = 0; i < row_bytes; ++i)
+        {
+            h ^= ptr[i];
+            h *= kFnvPrime;
+        }
+    }
+    return h;
+}
+
+// Only cache validated rectangles. Collisions replace the previous digest.
+std::uint64_t CachedShadowHash(const SDL_Rect& r) noexcept
+{
+    const auto offset =
+        (static_cast<std::size_t>(r.y) * kVramWidth) + static_cast<std::size_t>(r.x);
+    const auto shape = (static_cast<std::size_t>(r.h) * kVramWidth) + static_cast<std::size_t>(r.w);
+    auto& entry = ActiveGpu().shadow_hashes[(offset * kVramHeight + shape) % kShadowHashSlots];
+    if (!SDL_RectsEqual(&entry.rect, &r))
+    {
+        entry = {r, HashShadowRect(r)};
+    }
+    return entry.hash;
+}
+
+void InvalidateShadowHashes(const SDL_Rect& dirty) noexcept
+{
+    for (auto& entry : ActiveGpu().shadow_hashes)
+    {
+        if (entry.rect.w != 0 && RectsIntersect(entry.rect, dirty))
+        {
+            entry.rect = {};
+        }
+    }
+}
+
+bool ComputeClutHash(int bpp, std::uint16_t clut, std::uint64_t& out_hash) noexcept
+{
+    if (bpp >= 2)
+    {
+        out_hash = 0U;
+        return true;
+    }
+    const int count = (bpp == 0) ? kClut4Count : kClut8Count;
+    const int cx = static_cast<int>(clut & kClutMaskX) * kClutUnitX;
+    const int cy = static_cast<int>((clut >> kClutShiftY) & kClutMaskY);
+    const int first_w = std::min(count, kVramWidth - cx);
+    if (!AreShadowTilesValid({cx, cy, first_w, 1}))
+    {
+        return false;
+    }
+    if (first_w == count)
+    {
+        out_hash = CachedShadowHash({cx, cy, count, 1});
+        return true;
+    }
+    if (!AreShadowTilesValid({0, cy, count - first_w, 1}))
+    {
+        return false;
+    }
+    std::array<std::uint16_t, kClut8Count> words{};
+    const auto* row = ActiveGpu().rgb24_shadow.data() + (static_cast<std::size_t>(cy) * kVramWidth);
+    std::memcpy(words.data(), row + cx, static_cast<std::size_t>(first_w) * sizeof(std::uint16_t));
+    std::memcpy(words.data() + first_w, row,
+                static_cast<std::size_t>(count - first_w) * sizeof(std::uint16_t));
+    out_hash = core::Fnv1a64({reinterpret_cast<const std::uint8_t*>(words.data()),
+                              static_cast<std::size_t>(count) * sizeof(std::uint16_t)});
+    return true;
+}
+
+constexpr int kTexels4bpp = 4;
+constexpr int kTexels8bpp = 2;
+constexpr int kScale2x = 2;
+constexpr int kScale4x = 4;
+constexpr int kScale8x = 8;
+constexpr int kScale16x = 16;
+
+int TexelsPerWord(int bpp) noexcept
+{
+    if (bpp == 0)
+    {
+        return kTexels4bpp;
+    }
+    return bpp == 1 ? kTexels8bpp : 1;
+}
+
+struct SampledPageSpec
+{
+    int page_x = 0;
+    int page_y = 0;
+    int bpp = 0;
+    int texels_per_word = kTexels4bpp;
+    SDL_Rect page_vram{0, 0, 0, 0};
+    SDL_Rect need_vram{0, 0, 0, 0};
+    bool has_window = false;
+};
+
+SDL_Rect IsolatedSpriteRect(const GpuVertex& v) noexcept
+{
+    const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
+    const bool sprite_quad = (v.tpage & kTpageSpriteQuadBit) != 0U;
+    if (v.twin != kDefaultTwin || (is_poly && !sprite_quad))
+    {
+        return {};
+    }
+    // A sprite quad's trailing edges are one texel beyond the sampled span.
+    const bool flipped_u = (v.tpage & kTpageSpriteQuadFlipUBit) != 0U;
+    const int min_u = v.u_min + static_cast<int>(sprite_quad && flipped_u);
+    const int max_u = v.u_max - static_cast<int>(sprite_quad && !flipped_u);
+    const int max_v = v.v_max - static_cast<int>(sprite_quad);
+    if (min_u < 0 || v.v_min < 0 || max_u > kPageMask || max_v > kPageMask)
+    {
+        return {};
+    }
+    return {min_u, v.v_min, max_u - min_u + 1, max_v - v.v_min + 1};
+}
+
+void ComputeSampledTexelBounds(const GpuVertex& v, bool has_window, int& min_u, int& max_u,
+                               int& min_v, int& max_v) noexcept
+{
+    min_u = 0;
+    max_u = kPageMask;
+    min_v = 0;
+    max_v = kPageMask;
+    if (has_window)
+    {
+        const auto mx = static_cast<int>(v.twin & kByteMask);
+        const auto my = static_cast<int>((v.twin >> kByteShift) & kByteMask);
+        const auto ox = static_cast<int>((v.twin >> kHalfWordShift) & kByteMask);
+        const auto oy = static_cast<int>((v.twin >> kTopByteShift) & kByteMask);
+        min_u = ox;
+        max_u = ox | mx;
+        min_v = oy;
+        max_v = oy | my;
+        return;
+    }
+    const bool wrap_u =
+        (v.u_max - v.u_min >= kPageMask) || ((v.u_min & ~kPageMask) != (v.u_max & ~kPageMask));
+    const bool wrap_v =
+        (v.v_max - v.v_min >= kPageMask) || ((v.v_min & ~kPageMask) != (v.v_max & ~kPageMask));
+    if (!wrap_u)
+    {
+        min_u = v.u_min & kPageMask;
+        max_u = v.u_max & kPageMask;
+    }
+    if (!wrap_v)
+    {
+        min_v = v.v_min & kPageMask;
+        max_v = v.v_max & kPageMask;
+    }
+}
+
+bool BuildSampledPageSpec(const GpuVertex& v, const SDL_Rect& isolated,
+                          SampledPageSpec& out) noexcept
+{
+    out.bpp = std::min(static_cast<int>((v.tpage >> kBppShift) & kTwoBitMask), 2);
+    out.page_x = static_cast<int>(v.tpage & kPageXMask) * kPageUnitW;
+    out.page_y = static_cast<int>((v.tpage >> kPageYShift) & 1U) * kPageH;
+    out.texels_per_word = TexelsPerWord(out.bpp);
+    const int page_words_w = kPageH / out.texels_per_word;
+    if (out.page_x + page_words_w > kVramWidth)
+    {
+        return false;
+    }
+    out.page_vram = {out.page_x, out.page_y, page_words_w, kPageH};
+    out.has_window = (v.twin != kDefaultTwin);
+
+    int min_u = 0;
+    int max_u = 0;
+    int min_v = 0;
+    int max_v = 0;
+    if (isolated.w > 0)
+    {
+        min_u = isolated.x;
+        max_u = isolated.x + isolated.w - 1;
+        min_v = isolated.y;
+        max_v = isolated.y + isolated.h - 1;
+    }
+    else
+    {
+        ComputeSampledTexelBounds(v, out.has_window, min_u, max_u, min_v, max_v);
+    }
+    const int x0 = out.page_x + (min_u / out.texels_per_word);
+    const int x1 = out.page_x + (max_u / out.texels_per_word) + 1;
+    out.need_vram = {x0, out.page_y + min_v, x1 - x0, max_v - min_v + 1};
+    return out.need_vram.w > 0 && out.need_vram.h > 0 &&
+           (out.need_vram.x + out.need_vram.w) <= kVramWidth &&
+           (out.need_vram.y + out.need_vram.h) <= kVramHeight;
+}
+
+VramUploadEntry* FindCoveringUploadEntry(const SDL_Rect& need_vram) noexcept
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (entry.valid && RectContains(entry.rect, need_vram))
+        {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+bool IsClutAnimating(int bpp, std::uint16_t clut) noexcept
+{
+    if (bpp >= 2)
+    {
+        return false;
+    }
+    constexpr std::uint64_t kClutActiveWindow = 8U;
+    constexpr std::uint8_t kMinChurn = 2U;
+    const auto cy = static_cast<std::size_t>((clut >> kClutShiftY) & kClutMaskY);
+    const auto& gpu = ActiveGpu();
+    const std::uint64_t frame = gpu.stats.total_frames + 1U;
+    return gpu.clut_row_churn[cy] >= kMinChurn &&
+           frame <= gpu.clut_row_last_tick[cy] + kClutActiveWindow;
+}
+
+bool ResolveRegionAndHash(const SampledPageSpec& spec, bool isolated, bool trim_region,
+                          SDL_Rect& out_vram, std::uint64_t& out_hash) noexcept
+{
+    if (VramUploadEntry* entry = FindCoveringUploadEntry(spec.need_vram))
+    {
+        entry->last_used = ++ActiveGpu().upload_cache_clock;
+        SDL_Rect region = IntersectRect(entry->rect, spec.page_vram);
+        if (spec.has_window || isolated || trim_region)
+        {
+            region = IntersectRect(region, spec.need_vram);
+        }
+        if (region.w <= 0 || region.h <= 0)
+        {
+            return false;
+        }
+        out_vram = region;
+        const bool exact = region.x == entry->rect.x && region.y == entry->rect.y &&
+                           region.w == entry->rect.w && region.h == entry->rect.h;
+        out_hash = exact ? entry->hash
+                         : MixRectIntoHash(entry->hash, region.x - entry->rect.x,
+                                           region.y - entry->rect.y, region.w, region.h);
+        return true;
+    }
+    if (!AreShadowTilesValid(spec.need_vram))
+    {
+        return false;
+    }
+    out_vram = spec.need_vram;
+    out_hash = CachedShadowHash(spec.need_vram);
+    return true;
+}
+
+bool EnsureTexScaleTransfer(Uint32 need_bytes)
+{
+    auto& gpu = ActiveGpu();
+    if (gpu.tex_scale_transfer && gpu.tex_scale_transfer_bytes >= need_bytes)
+    {
+        return true;
+    }
+    const auto full_page = static_cast<Uint32>(kPageH * gpu.texture_scale) *
+                           static_cast<Uint32>(kPageH * gpu.texture_scale) * kRgbaBytesPerPixel;
+    const Uint32 alloc_bytes = std::max(need_bytes, full_page);
+    if (gpu.tex_scale_transfer)
+    {
+        SubmitCmdAndWait();
+        SDL_WaitForGPUIdle(gpu.device.get());
+        gpu.tex_scale_transfer.Reset();
+    }
+    SDL_GPUDevice* dev = gpu.device.get();
+    const SDL_GPUTransferBufferCreateInfo info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, alloc_bytes, 0};
+    gpu.tex_scale_transfer.Reset(dev, SDL_CreateGPUTransferBuffer(dev, &info));
+    gpu.tex_scale_transfer_bytes = gpu.tex_scale_transfer ? alloc_bytes : 0U;
+    gpu.tex_scale_transfer_used = 0U;
+    gpu.tex_scale_transfer_cycle = true;
+    return static_cast<bool>(gpu.tex_scale_transfer);
+}
+
+using TexScaleMap = std::unordered_map<TexScaleKey, TexScaleEntry, TexScaleKeyHash>;
+
+TexScaleMap::iterator FindEvictionVictim(TexScaleMap& cache, std::uint64_t pinned_clock) noexcept
+{
+    auto victim = cache.end();
+    for (auto it = cache.begin(); it != cache.end(); ++it)
+    {
+        if (it->second.last_used > pinned_clock)
+        {
+            continue;
+        }
+        if (victim == cache.end() || it->second.last_used < victim->second.last_used)
+        {
+            victim = it;
+        }
+    }
+    return victim;
+}
+
+void EvictForBudget(std::uint64_t need_bytes, std::uint64_t pinned_clock)
+{
+    auto& gpu = ActiveGpu();
+    while (gpu.tex_scale_cache_bytes + need_bytes > gpu.tex_scale_budget_bytes &&
+           !gpu.tex_scale_cache.empty())
+    {
+        const auto victim = FindEvictionVictim(gpu.tex_scale_cache, pinned_clock);
+        if (victim == gpu.tex_scale_cache.end())
+        {
+            break;
+        }
+        gpu.tex_scale_cache_bytes -= victim->second.bytes;
+        gpu.tex_scale_cache.erase(victim);
+        ++gpu.tex_scale_evictions;
+    }
+}
+
+struct ComputeUpscaleUbo
+{
+    int src_w = 0;
+    int src_h = 0;
+    int scale = 2;
+    int twin_active = 0;
+    int twin_mask_x = static_cast<int>(kByteMask);
+    int twin_mask_y = static_cast<int>(kByteMask);
+    int twin_off_x = 0;
+    int twin_off_y = 0;
+    int twin_origin_u = 0;
+    int twin_origin_v = 0;
+    int pad0 = 0;
+    int pad1 = 0;
+};
+
+constexpr Uint32 kComputeGroupSize = 8U;
+
+bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, unsigned w,
+                           unsigned h, std::span<const std::uint32_t> pixels)
+{
+    auto& gpu = ActiveGpu();
+    const auto bytes = static_cast<Uint32>(pixels.size() * sizeof(std::uint32_t));
+    if (!EnsureTexScaleTransfer(bytes))
+    {
+        return false;
+    }
+    Uint32 aligned = (gpu.tex_scale_transfer_used + kUploadAlign - 1U) & ~(kUploadAlign - 1U);
+    bool cycle = gpu.tex_scale_transfer_cycle;
+    if (cycle || aligned + bytes > gpu.tex_scale_transfer_bytes)
+    {
+        aligned = 0U;
+        cycle = true;
+    }
+    SDL_GPUDevice* dev = gpu.device.get();
+    auto* mapped = static_cast<std::uint8_t*>(
+        SDL_MapGPUTransferBuffer(dev, gpu.tex_scale_transfer.Get(), cycle));
+    if (mapped == nullptr)
+    {
+        return false;
+    }
+    std::memcpy(mapped + aligned, pixels.data(), bytes);
+    SDL_UnmapGPUTransferBuffer(dev, gpu.tex_scale_transfer.Get());
+    gpu.tex_scale_transfer_used = aligned + bytes;
+    gpu.tex_scale_transfer_cycle = false;
+
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const SDL_GPUTextureTransferInfo src{gpu.tex_scale_transfer.Get(), aligned, w, h};
+    const SDL_GPUTextureRegion dst{dst_tex, 0, 0, 0, 0, 0, w, h, 1};
+    SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    SDL_EndGPUCopyPass(copy);
+    return true;
+}
+
+GpuTextureHandle CreateRgbaTexture(unsigned w, unsigned h, SDL_GPUTextureUsageFlags usage)
+{
+    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    const SDL_GPUTextureCreateInfo tex_info{
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage = usage,
+        .width = w,
+        .height = h,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+        .sample_count = SDL_GPU_SAMPLECOUNT_1,
+        .props = 0,
+    };
+    return {dev, SDL_CreateGPUTexture(dev, &tex_info)};
+}
+
+GpuTextureHandle CreateAndUploadUpscaledTexture(SDL_GPUCommandBuffer* cmd, unsigned up_w,
+                                                unsigned up_h,
+                                                std::span<const std::uint32_t> pixels)
+{
+    GpuTextureHandle tex = CreateRgbaTexture(up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (!tex || !UploadPixelsToTexture(cmd, tex.Get(), up_w, up_h, pixels))
+    {
+        return {};
+    }
+    return tex;
+}
+
+std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind kind) noexcept
+{
+    if (kind == UpscalerComputeKind::ScaleFx)
+    {
+        return {frontend::kUpscaleScaleFxCompSpv, frontend::kUpscaleScaleFxCompSpvLen};
+    }
+    if (kind == UpscalerComputeKind::OmniScale)
+    {
+        return {frontend::kUpscaleOmniScaleCompSpv, frontend::kUpscaleOmniScaleCompSpvLen};
+    }
+    return {frontend::kUpscaleMmpxCompSpv, frontend::kUpscaleMmpxCompSpvLen};
+}
+
+SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
+{
+    if (kind == UpscalerComputeKind::None)
+    {
+        return nullptr;
+    }
+    const auto slot = static_cast<std::size_t>(kind) - 1U;
+    if (slot >= kUpscaleComputePipeCount)
+    {
+        return nullptr;
+    }
+    auto& gpu = ActiveGpu();
+    if (gpu.upscale_compute_pipes[slot])
+    {
+        return gpu.upscale_compute_pipes[slot].Get();
+    }
+    SDL_GPUDevice* dev = gpu.device.get();
+    constexpr SDL_GPUTextureUsageFlags kStorageSamplerUsage =
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    if (dev == nullptr ||
+        !SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                      SDL_GPU_TEXTURETYPE_2D, kStorageSamplerUsage))
+    {
+        return nullptr;
+    }
+    const std::span<const std::uint8_t> spv = SelectUpscaleComputeSpv(kind);
+    const SDL_GPUComputePipelineCreateInfo info{
+        .code_size = spv.size(),
+        .code = spv.data(),
+        .entrypoint = "main",
+        .format = SDL_GPU_SHADERFORMAT_SPIRV,
+        .num_samplers = 1U,
+        .num_readonly_storage_textures = 0U,
+        .num_readonly_storage_buffers = 0U,
+        .num_readwrite_storage_textures = 1U,
+        .num_readwrite_storage_buffers = 0U,
+        .num_uniform_buffers = 1U,
+        .threadcount_x = kComputeGroupSize,
+        .threadcount_y = kComputeGroupSize,
+        .threadcount_z = 1U,
+        .props = 0,
+    };
+    gpu.upscale_compute_pipes[slot].Reset(dev, SDL_CreateGPUComputePipeline(dev, &info));
+    return gpu.upscale_compute_pipes[slot].Get();
+}
+
+SDL_GPUTexture* EnsureComputeScratchTex(GpuTextureHandle& slot, unsigned& slot_w, unsigned& slot_h,
+                                        unsigned need_w, unsigned need_h,
+                                        SDL_GPUTextureUsageFlags usage)
+{
+    if (slot && slot_w >= need_w && slot_h >= need_h)
+    {
+        return slot.Get();
+    }
+    const unsigned alloc_w = std::max(slot_w, need_w);
+    const unsigned alloc_h = std::max(slot_h, need_h);
+    slot = CreateRgbaTexture(alloc_w, alloc_h, usage);
+    slot_w = slot ? alloc_w : 0U;
+    slot_h = slot ? alloc_h : 0U;
+    return slot.Get();
+}
+
+ComputeUpscaleUbo MakeComputeUbo(int src_w, int src_h, int scale,
+                                 const TexWindowParams& twin) noexcept
+{
+    return {
+        .src_w = src_w,
+        .src_h = src_h,
+        .scale = scale,
+        .twin_active = twin.active ? 1 : 0,
+        .twin_mask_x = twin.mask_x,
+        .twin_mask_y = twin.mask_y,
+        .twin_off_x = twin.off_x,
+        .twin_off_y = twin.off_y,
+        .twin_origin_u = twin.origin_u,
+        .twin_origin_v = twin.origin_v,
+    };
+}
+
+void DispatchUpscalePass(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,
+                         SDL_GPUTexture* src, SDL_GPUTexture* dst, const ComputeUpscaleUbo& ubo,
+                         unsigned dispatch_w, unsigned dispatch_h)
+{
+    const SDL_GPUStorageTextureReadWriteBinding rw_binding{
+        .texture = dst,
+        .mip_level = 0U,
+        .layer = 0U,
+        .cycle = false,
+        .padding1 = 0U,
+        .padding2 = 0U,
+        .padding3 = 0U,
+    };
+    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rw_binding, 1U, nullptr, 0U);
+    SDL_BindGPUComputePipeline(pass, pipe);
+    const SDL_GPUTextureSamplerBinding samp{src, ActiveGpu().sampler.Get()};
+    SDL_BindGPUComputeSamplers(pass, 0U, &samp, 1U);
+    SDL_PushGPUComputeUniformData(cmd, 0U, &ubo, sizeof(ubo));
+    const Uint32 gx = (dispatch_w + kComputeGroupSize - 1U) / kComputeGroupSize;
+    const Uint32 gy = (dispatch_h + kComputeGroupSize - 1U) / kComputeGroupSize;
+    SDL_DispatchGPUCompute(pass, gx, gy, 1U);
+    SDL_EndGPUComputePass(pass);
+}
+
+bool DispatchMmpxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,
+                              SDL_GPUTexture* src_tex, SDL_GPUTexture* out_tex, int src_w,
+                              int src_h, int scale, const TexWindowParams& twin)
+{
+    auto& gpu = ActiveGpu();
+    constexpr SDL_GPUTextureUsageFlags kMidUsage =
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    int cur_w = src_w;
+    int cur_h = src_h;
+    int rem = scale;
+    SDL_GPUTexture* cur_src = src_tex;
+    std::size_t mid_idx = 0U;
+    TexWindowParams cur_twin = twin;
+    while (rem > kScale2x)
+    {
+        const auto next_w = static_cast<unsigned>(cur_w * kScale2x);
+        const auto next_h = static_cast<unsigned>(cur_h * kScale2x);
+        SDL_GPUTexture* mid = EnsureComputeScratchTex(
+            gpu.tex_scale_compute_mid[mid_idx], gpu.tex_scale_compute_mid_w[mid_idx],
+            gpu.tex_scale_compute_mid_h[mid_idx], next_w, next_h, kMidUsage);
+        if (mid == nullptr)
+        {
+            return false;
+        }
+        DispatchUpscalePass(cmd, pipe, cur_src, mid,
+                            MakeComputeUbo(cur_w, cur_h, kScale2x, cur_twin),
+                            static_cast<unsigned>(cur_w), static_cast<unsigned>(cur_h));
+        cur_src = mid;
+        cur_w *= kScale2x;
+        cur_h *= kScale2x;
+        rem /= kScale2x;
+        cur_twin = {};
+        mid_idx ^= 1U;
+    }
+    DispatchUpscalePass(cmd, pipe, cur_src, out_tex,
+                        MakeComputeUbo(cur_w, cur_h, kScale2x, cur_twin),
+                        static_cast<unsigned>(cur_w), static_cast<unsigned>(cur_h));
+    return true;
+}
+
+bool DispatchScaleFxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,
+                                 SDL_GPUTexture* src_tex, SDL_GPUTexture* out_tex, int src_w,
+                                 int src_h, int scale, const TexWindowParams& twin)
+{
+    if (scale <= kScale4x)
+    {
+        DispatchUpscalePass(cmd, pipe, src_tex, out_tex, MakeComputeUbo(src_w, src_h, scale, twin),
+                            static_cast<unsigned>(src_w), static_cast<unsigned>(src_h));
+        return true;
+    }
+    auto& gpu = ActiveGpu();
+    constexpr SDL_GPUTextureUsageFlags kMidUsage =
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    const int mid_w = src_w * kScale4x;
+    const int mid_h = src_h * kScale4x;
+    SDL_GPUTexture* mid =
+        EnsureComputeScratchTex(gpu.tex_scale_compute_mid[0], gpu.tex_scale_compute_mid_w[0],
+                                gpu.tex_scale_compute_mid_h[0], static_cast<unsigned>(mid_w),
+                                static_cast<unsigned>(mid_h), kMidUsage);
+    if (mid == nullptr)
+    {
+        return false;
+    }
+    DispatchUpscalePass(cmd, pipe, src_tex, mid, MakeComputeUbo(src_w, src_h, kScale4x, twin),
+                        static_cast<unsigned>(src_w), static_cast<unsigned>(src_h));
+    const TexWindowParams no_twin{};
+    DispatchUpscalePass(cmd, pipe, mid, out_tex,
+                        MakeComputeUbo(mid_w, mid_h, scale / kScale4x, no_twin),
+                        static_cast<unsigned>(mid_w), static_cast<unsigned>(mid_h));
+    return true;
+}
+
+GpuTextureHandle BuildGpuComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, UpscalerComputeKind kind,
+                                                const TexWindowParams& twin, int src_w, int src_h,
+                                                int scale, std::span<const std::uint32_t> src_px)
+{
+    SDL_GPUComputePipeline* pipe = EnsureUpscaleComputePipe(kind);
+    if (pipe == nullptr)
+    {
+        return {};
+    }
+    auto& gpu = ActiveGpu();
+    SDL_GPUTexture* src_tex = EnsureComputeScratchTex(
+        gpu.tex_scale_compute_src, gpu.tex_scale_compute_src_w, gpu.tex_scale_compute_src_h,
+        static_cast<unsigned>(src_w), static_cast<unsigned>(src_h), SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (src_tex == nullptr || !UploadPixelsToTexture(cmd, src_tex, static_cast<unsigned>(src_w),
+                                                     static_cast<unsigned>(src_h), src_px))
+    {
+        return {};
+    }
+    const auto up_w = static_cast<unsigned>(src_w * scale);
+    const auto up_h = static_cast<unsigned>(src_h * scale);
+    GpuTextureHandle out = CreateRgbaTexture(
+        up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
+    if (!out)
+    {
+        return {};
+    }
+    bool ok = false;
+    if (kind == UpscalerComputeKind::OmniScale)
+    {
+        DispatchUpscalePass(cmd, pipe, src_tex, out.Get(),
+                            MakeComputeUbo(src_w, src_h, scale, twin), up_w, up_h);
+        ok = true;
+    }
+    else if (kind == UpscalerComputeKind::Mmpx)
+    {
+        ok = DispatchMmpxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
+    }
+    else if (kind == UpscalerComputeKind::ScaleFx)
+    {
+        ok = DispatchScaleFxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
+    }
+    return ok ? std::move(out) : GpuTextureHandle{};
+}
+
+TexWindowParams BuildTexWindowParams(const SampledPageSpec& spec, const GpuVertex& v,
+                                     const SDL_Rect& texel_rect) noexcept
+{
+    return {
+        .mask_x = static_cast<std::uint8_t>(v.twin & kByteMask),
+        .mask_y = static_cast<std::uint8_t>((v.twin >> kByteShift) & kByteMask),
+        .off_x = static_cast<std::uint8_t>((v.twin >> kHalfWordShift) & kByteMask),
+        .off_y = static_cast<std::uint8_t>((v.twin >> kTopByteShift) & kByteMask),
+        .origin_u = texel_rect.x,
+        .origin_v = texel_rect.y,
+        .active = spec.has_window,
+    };
+}
+
+GpuTextureHandle BuildCpuUpscaledTexture(SDL_GPUCommandBuffer* cmd, GpuContext& gpu,
+                                         const ITextureUpscaler& upscaler,
+                                         const TexWindowParams& twin_params,
+                                         const SDL_Rect& texel_rect, std::size_t dst_pixels)
+{
+    gpu.tex_scale_dst_scratch.resize(dst_pixels);
+    const std::size_t scratch_pixels =
+        upscaler.ScratchPixels(texel_rect.w, texel_rect.h, gpu.texture_scale);
+    std::span<std::uint32_t> mid_scratch{};
+    if (scratch_pixels > 0U)
+    {
+        gpu.tex_scale_mid_scratch.resize(scratch_pixels);
+        mid_scratch =
+            std::span<std::uint32_t>(gpu.tex_scale_mid_scratch).subspan(0U, scratch_pixels);
+    }
+    upscaler.Upscale({.src = gpu.tex_scale_src_scratch,
+                      .width = texel_rect.w,
+                      .height = texel_rect.h,
+                      .scale = gpu.texture_scale,
+                      .twin = twin_params,
+                      .dst = gpu.tex_scale_dst_scratch,
+                      .scratch = mid_scratch});
+    return CreateAndUploadUpscaledTexture(
+        cmd, static_cast<unsigned>(texel_rect.w * gpu.texture_scale),
+        static_cast<unsigned>(texel_rect.h * gpu.texture_scale), gpu.tex_scale_dst_scratch);
+}
+
+SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
+                                   const GpuVertex& v, const SDL_Rect& texel_rect,
+                                   const TexScaleKey& key, std::uint64_t pinned_clock)
+{
+    auto& gpu = ActiveGpu();
+    const ITextureUpscaler* upscaler =
+        gpu.resolve_upscaler_fn != nullptr
+            ? gpu.resolve_upscaler_fn(static_cast<TextureScaleAlgo>(key.algo))
+            : nullptr;
+    if (upscaler == nullptr)
+    {
+        return nullptr;
+    }
+    ++gpu.tex_scale_misses;
+    const std::uint64_t t0 = SDL_GetPerformanceCounter();
+    const auto src_pixels =
+        static_cast<std::size_t>(texel_rect.w) * static_cast<std::size_t>(texel_rect.h);
+    const auto scale_u = static_cast<std::size_t>(gpu.texture_scale);
+    const std::size_t dst_pixels = src_pixels * scale_u * scale_u;
+    gpu.tex_scale_src_scratch.resize(src_pixels);
+    gpu.decode_psx_fn(gpu.rgb24_shadow, spec.page_x, spec.page_y, spec.bpp, v.clut, texel_rect.x,
+                      texel_rect.y, texel_rect.w, texel_rect.h, gpu.tex_scale_src_scratch);
+    const TexWindowParams twin_params = BuildTexWindowParams(spec, v, texel_rect);
+
+    const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
+    EvictForBudget(entry_bytes, pinned_clock);
+    GpuTextureHandle tex =
+        BuildGpuComputeUpscaledTexture(cmd, upscaler->ComputeKind(), twin_params, texel_rect.w,
+                                       texel_rect.h, gpu.texture_scale, gpu.tex_scale_src_scratch);
+    if (!tex)
+    {
+        tex = BuildCpuUpscaledTexture(cmd, gpu, *upscaler, twin_params, texel_rect, dst_pixels);
+    }
+    const std::uint64_t t1 = SDL_GetPerformanceCounter();
+    if (gpu.perf_freq > 0U)
+    {
+        gpu.tex_scale_upload_us +=
+            static_cast<double>(t1 - t0) * kMicrosPerSecond / static_cast<double>(gpu.perf_freq);
+    }
+    if (!tex)
+    {
+        return nullptr;
+    }
+    SDL_GPUTexture* raw = tex.Get();
+    gpu.tex_scale_cache.emplace(key,
+                                TexScaleEntry{std::move(tex), entry_bytes, ++gpu.tex_scale_clock});
+    gpu.tex_scale_cache_bytes += entry_bytes;
+    return raw;
+}
+
+std::uint8_t TextureAlgorithm(int setting, bool isolated)
+{
+    auto algo = static_cast<TextureScaleAlgo>(setting);
+    if (algo == TextureScaleAlgo::Adaptive)
+    {
+        algo = isolated ? TextureScaleAlgo::Mmpx : TextureScaleAlgo::OmniScale;
+    }
+    return static_cast<std::uint8_t>(algo);
+}
+
+SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVertex& v,
+                                       const SDL_Rect& isolated, std::uint64_t pinned_clock,
+                                       SDL_Rect& out_texel_rect)
+{
+    auto& gpu = ActiveGpu();
+    if (gpu.decode_psx_fn == nullptr || gpu.resolve_upscaler_fn == nullptr ||
+        !gpu.rgb24_shadow_valid || gpu.rgb24_shadow.size() != kVramPixels)
+    {
+        return nullptr;
+    }
+    SampledPageSpec spec{};
+    if (!BuildSampledPageSpec(v, isolated, spec))
+    {
+        return nullptr;
+    }
+    SDL_Rect region_vram{};
+    std::uint64_t tex_hash = 0U;
+    std::uint64_t clut_hash = 0U;
+    const bool anim_clut = IsClutAnimating(spec.bpp, v.clut);
+    if (!ResolveRegionAndHash(spec, isolated.w > 0, anim_clut, region_vram, tex_hash) ||
+        !ComputeClutHash(spec.bpp, v.clut, clut_hash))
+    {
+        return nullptr;
+    }
+    out_texel_rect = {(region_vram.x - spec.page_x) * spec.texels_per_word,
+                      region_vram.y - spec.page_y, region_vram.w * spec.texels_per_word,
+                      region_vram.h};
+    if (isolated.w > 0)
+    {
+        // Packed VRAM words can cover more texels than the sprite uses. Trim before
+        // scaling, since the pixel-art scaler samples a neighborhood around each texel.
+        out_texel_rect = isolated;
+        tex_hash =
+            MixRectIntoHash(tex_hash, isolated.x % spec.texels_per_word, 0, isolated.w, isolated.h);
+    }
+    const TexScaleKey key{
+        .tex_hash = tex_hash,
+        .clut_hash = clut_hash,
+        .twin = spec.has_window ? v.twin : kDefaultTwin,
+        .tex_w = static_cast<std::uint16_t>(out_texel_rect.w),
+        .tex_h = static_cast<std::uint16_t>(out_texel_rect.h),
+        .bpp = static_cast<std::uint8_t>(spec.bpp),
+        .scale = static_cast<std::uint8_t>(gpu.texture_scale),
+        .algo = TextureAlgorithm(gpu.texture_scale_algo, isolated.w > 0),
+    };
+    if (const auto it = gpu.tex_scale_cache.find(key); it != gpu.tex_scale_cache.end())
+    {
+        it->second.last_used = ++gpu.tex_scale_clock;
+        ++gpu.tex_scale_hits;
+        return it->second.texture.Get();
+    }
+    return BuildUpscaledEntry(cmd, spec, v, out_texel_rect, key, pinned_clock);
+}
+
+} // namespace
+
+int NormalizeTextureScale(int scale) noexcept
+{
+    if (scale <= 1)
+    {
+        return 0;
+    }
+    if (scale >= kScale16x)
+    {
+        return kScale16x;
+    }
+    if (scale >= kScale8x)
+    {
+        return kScale8x;
+    }
+    return scale >= kScale4x ? kScale4x : kScale2x;
+}
+
+void NoteClutRowUpload(const SDL_Rect& area) noexcept
+{
+    constexpr int kMaxClutUploadHeight = 4;
+    constexpr std::uint64_t kChurnWindow = 8U;
+    constexpr std::uint8_t kMaxChurn = 4U;
+    if (area.h <= 0 || area.h > kMaxClutUploadHeight)
+    {
+        return;
+    }
+    GpuContext& gpu = ActiveGpu();
+    const std::uint64_t tick = gpu.stats.total_frames + 1U;
+    for (int row = area.y; row < area.y + area.h && row < kVramHeight; ++row)
+    {
+        const auto idx = static_cast<std::size_t>(row);
+        if (tick > gpu.clut_row_last_tick[idx] &&
+            tick <= gpu.clut_row_last_tick[idx] + kChurnWindow)
+        {
+            gpu.clut_row_churn[idx] = static_cast<std::uint8_t>(
+                std::min<unsigned>(gpu.clut_row_churn[idx] + 1U, kMaxChurn));
+        }
+        else if (tick != gpu.clut_row_last_tick[idx])
+        {
+            gpu.clut_row_churn[idx] = 1U;
+        }
+        gpu.clut_row_last_tick[idx] = tick;
+    }
+}
+
+void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (entry.valid && RectsIntersect(entry.rect, dirty))
+        {
+            entry.valid = false;
+        }
+    }
+}
+
+bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (entry.valid && entry.hash == hash && entry.rect.x == area.x && entry.rect.y == area.y &&
+            entry.rect.w == area.w && entry.rect.h == area.h)
+        {
+            entry.last_used = ++ActiveGpu().upload_cache_clock;
+            return true;
+        }
+    }
+    return false;
+}
+
+void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
+{
+    VramUploadEntry* victim = ActiveGpu().upload_cache.data();
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        if (!entry.valid)
+        {
+            victim = &entry;
+            break;
+        }
+        if (entry.last_used < victim->last_used)
+        {
+            victim = &entry;
+        }
+    }
+    victim->rect = area;
+    victim->hash = hash;
+    victim->last_used = ++ActiveGpu().upload_cache_clock;
+    victim->valid = true;
+}
+
+void ClearUploadCache()
+{
+    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    {
+        entry.valid = false;
+    }
+    ActiveGpu().upload_cache_clock = 0U;
+    ActiveGpu().clut_row_last_tick.fill(0U);
+    ActiveGpu().clut_row_churn.fill(0U);
+}
+
+void MarkShadowTilesValid(const SDL_Rect& rect) noexcept
+{
+    const SDL_Rect c = ClampToVram(rect);
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return;
+    }
+    InvalidateShadowHashes(c);
+    const std::uint64_t mask = TileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kTileShift;
+    const int r1 = (c.y + c.h - 1) >> kTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        ActiveGpu().shadow_valid_tiles[static_cast<std::size_t>(row)] |= mask;
+    }
+}
+
+void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept
+{
+    if (!ActiveGpu().rgb24_shadow_valid)
+    {
+        return;
+    }
+    const SDL_Rect c = ClampToVram(rect);
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return;
+    }
+    InvalidateShadowHashes(c);
+    const std::uint64_t mask = TileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kTileShift;
+    const int r1 = (c.y + c.h - 1) >> kTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        ActiveGpu().shadow_valid_tiles[static_cast<std::size_t>(row)] &= ~mask;
+    }
+}
+
+bool AreShadowTilesValid(const SDL_Rect& rect) noexcept
+{
+    const SDL_Rect c = ClampToVram(rect);
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return false;
+    }
+    const std::uint64_t mask = TileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kTileShift;
+    const int r1 = (c.y + c.h - 1) >> kTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        if ((ActiveGpu().shadow_valid_tiles[static_cast<std::size_t>(row)] & mask) != mask)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ResetTexScaleTransferCursor() noexcept
+{
+    ActiveGpu().tex_scale_transfer_used = 0U;
+    ActiveGpu().tex_scale_transfer_cycle = true;
+}
+
+void ReleaseTexScaleCache()
+{
+    auto& gpu = ActiveGpu();
+    if (gpu.device && (!gpu.tex_scale_cache.empty() || gpu.tex_scale_transfer))
+    {
+        SubmitCmdAndWait();
+        SDL_WaitForGPUIdle(gpu.device.get());
+    }
+    decltype(gpu.tex_scale_cache){}.swap(gpu.tex_scale_cache);
+    gpu.tex_scale_cache_bytes = 0U;
+    gpu.tex_scale_clock = 0U;
+    gpu.tex_scale_compute_src.Reset();
+    gpu.tex_scale_compute_src_w = 0U;
+    gpu.tex_scale_compute_src_h = 0U;
+    for (std::size_t i = 0; i < gpu.tex_scale_compute_mid.size(); ++i)
+    {
+        gpu.tex_scale_compute_mid[i].Reset();
+        gpu.tex_scale_compute_mid_w[i] = 0U;
+        gpu.tex_scale_compute_mid_h[i] = 0U;
+    }
+    gpu.tex_scale_transfer.Reset();
+    gpu.tex_scale_transfer_bytes = 0U;
+    gpu.tex_scale_transfer_used = 0U;
+    gpu.tex_scale_transfer_cycle = true;
+    gpu.tex_scale_src_scratch.clear();
+    gpu.tex_scale_src_scratch.shrink_to_fit();
+    gpu.tex_scale_mid_scratch.clear();
+    gpu.tex_scale_mid_scratch.shrink_to_fit();
+    gpu.tex_scale_dst_scratch.clear();
+    gpu.tex_scale_dst_scratch.shrink_to_fit();
+    gpu.batch_tex_runs.clear();
+    gpu.batch_tex_runs.shrink_to_fit();
+}
+
+namespace
+{
+
+constexpr std::uint16_t kInvalidPageKey = 0xFFFFU;
+
+struct PrevRunState
+{
+    std::uint16_t page = kInvalidPageKey;
+    std::uint16_t clut = 0U;
+    std::uint32_t twin = 0U;
+    SDL_GPUTexture* tex = nullptr;
+    SDL_Rect rect{0, 0, 0, 0};
+    bool isolated = false;
+};
+
+bool MatchesPrevRun(const GpuVertex& v, std::uint16_t page_key, const SDL_Rect& isolated,
+                    const PrevRunState& prev) noexcept
+{
+    if (prev.tex == nullptr || page_key != prev.page || v.clut != prev.clut || v.twin != prev.twin)
+    {
+        return false;
+    }
+    if (prev.isolated || isolated.w > 0)
+    {
+        return prev.isolated && SDL_RectsEqual(&isolated, &prev.rect);
+    }
+    return v.twin != kDefaultTwin ||
+           (v.u_min >= prev.rect.x && v.v_min >= prev.rect.y &&
+            v.u_max < (prev.rect.x + prev.rect.w) && v.v_max < (prev.rect.y + prev.rect.h));
+}
+
+void AppendBatchTexRun(std::size_t index_start, SDL_GPUTexture* tex, const SDL_Rect& rect,
+                       int run_scale, PsxBlendMode blend)
+{
+    auto& runs = ActiveGpu().batch_tex_runs;
+    if (!runs.empty())
+    {
+        BatchTexRun& last = runs.back();
+        if (last.blend == blend && last.tex == tex && last.scale == run_scale &&
+            last.texel_rect.x == rect.x && last.texel_rect.y == rect.y &&
+            last.texel_rect.w == rect.w && last.texel_rect.h == rect.h)
+        {
+            last.index_count += static_cast<std::uint32_t>(kTriIndices);
+            return;
+        }
+    }
+    runs.push_back(BatchTexRun{static_cast<std::uint32_t>(index_start),
+                               static_cast<std::uint32_t>(kTriIndices), tex, rect, run_scale,
+                               blend});
+}
+
+bool TexturePolicyApplies(TexturePolicy policy, bool is_poly)
+{
+    return policy == TexturePolicy::All || (policy == TexturePolicy::PolysOnly && is_poly) ||
+           (policy == TexturePolicy::SpritesOnly && !is_poly);
+}
+
+} // namespace
+
+void SetTextureUpscaler(DecodePsxFn decode_fn, ResolveUpscalerFn resolve_fn) noexcept
+{
+    auto& gpu = ActiveGpu();
+    gpu.decode_psx_fn = decode_fn;
+    gpu.resolve_upscaler_fn = resolve_fn;
+}
+
+constexpr std::size_t kRunLruSlots = 8U;
+
+SDL_GPUTexture* ResolveRunWithLru(SDL_GPUCommandBuffer* cmd, const GpuVertex& v,
+                                  std::uint64_t pinned_clock,
+                                  std::array<PrevRunState, kRunLruSlots>& lru,
+                                  std::size_t& next_slot, SDL_Rect& out_rect)
+{
+    const auto page_key = static_cast<std::uint16_t>(v.tpage & kTpagePageMask);
+    const auto isolated = IsolatedSpriteRect(v);
+    for (const PrevRunState& entry : lru)
+    {
+        if (MatchesPrevRun(v, page_key, isolated, entry))
+        {
+            out_rect = entry.rect;
+            ++ActiveGpu().tex_scale_hits;
+            return entry.tex;
+        }
+    }
+    SDL_GPUTexture* tex = ResolveUpscaledTexture(cmd, v, isolated, pinned_clock, out_rect);
+    lru[next_slot] = {page_key, v.clut, v.twin, tex, out_rect, isolated.w > 0};
+    next_slot = (next_slot + 1U) % lru.size();
+    return tex;
+}
+
+void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
+{
+    auto& gpu = ActiveGpu();
+    gpu.batch_tex_runs.clear();
+    const std::uint64_t pinned_clock = gpu.tex_scale_clock;
+    std::array<PrevRunState, kRunLruSlots> lru{};
+    std::size_t next_slot = 0U;
+
+    for (const BatchDrawRun& draw_run : gpu.batch_runs)
+    {
+        const std::size_t end =
+            static_cast<std::size_t>(draw_run.first_index) + draw_run.index_count;
+        for (std::size_t i = draw_run.first_index; i + kTriIndices <= end; i += kTriIndices)
+        {
+            const GpuVertex& v = gpu.vertices[gpu.indices[i]];
+            SDL_GPUTexture* tex = nullptr;
+            SDL_Rect rect{0, 0, 0, 0};
+            const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
+            if ((v.tpage & kTpageNoTextureBit) == 0U &&
+                TexturePolicyApplies(gpu.texture_policy, is_poly))
+            {
+                tex = ResolveRunWithLru(cmd, v, pinned_clock, lru, next_slot, rect);
+            }
+            AppendBatchTexRun(i, tex, rect, tex != nullptr ? gpu.texture_scale : 0, draw_run.blend);
+        }
+    }
+}
+
+bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)
+{
+    const auto bytes = static_cast<Uint32>(frame.pixels.size_bytes());
+    if (!EnsureTexScaleTransfer(bytes))
+    {
+        return false;
+    }
+    auto* cmd = AcquireCmd();
+    return cmd != nullptr &&
+           UploadPixelsToTexture(cmd, texture, frame.width, frame.height, frame.pixels);
+}
+} // namespace frontend::gpu_detail

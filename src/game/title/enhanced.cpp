@@ -1,0 +1,117 @@
+#include "game/title/enhanced.h"
+
+#include "game/descriptor.h"
+#include "game/emi.h"
+#include "game/qol/desert_directions.h"
+#include "game/save_codec.h"
+#ifdef BOF3_WITH_SIM
+#include "game/sim_setup.h"
+#endif
+#ifdef PORT_TEXT_HOOKS
+#include "game/text/text_service.h"
+#endif
+#include "console/pad_bits.h"
+#include "game/title/title_menu.h"
+#include "game/ui_skin.h"
+
+#include "runtime/game.h"
+#include "runtime/images.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace game
+{
+namespace
+{
+void ApplyTitleMenuAction(machine::TitleMenuAction action)
+{
+    switch (action)
+    {
+    case machine::TitleMenuAction::Move:
+        Bof3ApplyTitleMenuAction(BOF3_TITLE_MOVE);
+        break;
+    case machine::TitleMenuAction::Confirm:
+        Bof3ApplyTitleMenuAction(BOF3_TITLE_CONFIRM);
+        break;
+    case machine::TitleMenuAction::Cancel:
+        Bof3ApplyTitleMenuAction(BOF3_TITLE_CANCEL);
+        break;
+    }
+}
+
+void ShowTitleSettingsRow(machine::TitleSettingsRow row)
+{
+    switch (row)
+    {
+    case machine::TitleSettingsRow::Hidden:
+        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_HIDDEN);
+        break;
+    case machine::TitleSettingsRow::Idle:
+        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_IDLE);
+        break;
+    case machine::TitleSettingsRow::Lit:
+        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_LIT);
+        break;
+    }
+}
+
+void ConnectTitleMenu(machine::Game& game)
+{
+    game.read_title_menu = []
+    {
+        const Bof3TitleMenu menu = Bof3ReadTitleMenu();
+        return machine::TitleMenu{
+            .ready = menu.ready,
+            .last_choice_selected = menu.last_choice_selected,
+            .confirm_buttons = psx::PadBit::FromPsyqMask(menu.confirm_buttons),
+            .cancel_buttons = psx::PadBit::FromPsyqMask(menu.cancel_buttons),
+            .next_choice_y = menu.next_choice_y,
+            .opacity = menu.opacity,
+            .brightness = menu.brightness,
+        };
+    };
+    game.read_title_settings_art = [](std::span<std::uint32_t> rgba)
+    { return Bof3ReadTitleSettingsArt(rgba.data(), rgba.size()); };
+    game.title_menu_action = &ApplyTitleMenuAction;
+    game.show_title_settings = &ShowTitleSettingsRow;
+    game.on_frame_boundary = &Bof3DrawTitleSettings;
+    std::size_t state_size = 0;
+    void* const state = Bof3TitleSettingsState(&state_size);
+    const machine::StateRegion region{.ptr = state, .size = state_size};
+    AppendResidentState(game, {&region, 1U});
+}
+
+#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
+bool BootEnhanced(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
+{
+    LoadMasterLessons(disc);
+    return GameDescriptor().on_boot(disc, overlays);
+}
+#endif
+}
+
+machine::Game EnhancedGame()
+{
+    machine::Game game = GameDescriptor();
+    game.resolve_asset = &ResolveEmiAsset;
+    game.save_codec = &Bof3SaveSlotCodec();
+#ifdef PORT_TEXT_HOOKS
+    game.has_text = &HasText;
+    game.connect_text = &ConnectText;
+#endif
+    game.apply_text_fixes = &ApplyDesertDirections;
+    game.ui_skin = &Bof3UiSkinProvider();
+    ConnectTitleMenu(game);
+#ifdef BOF3_WITH_SIM
+    game.sim_setup = SimSetupAdapter();
+#endif
+#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
+    game.gameplay = GameplayServices();
+    game.on_boot = &BootEnhanced;
+#endif
+    return game;
+}
+
+} // namespace game

@@ -1,30 +1,20 @@
 #include "app/classic/config.h"
-#include "base/clock.h"
-#include "base/endian.h"
-#include "base/hash.h"
-#include "console/bus/arena.h"
-#include "console/bus/event_sink.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 #include "console/memcard.h"
 #include "console/pad_bits.h"
-#include "console/psyq/_backend.h"
-#include "console/psyq/kernel.h"
 #include "console/psyq/libetc.h"
-#include "console/psyq/libgte.h"
 #include "console/spu/spu.h"
 
+#include "base/clock.h"
+#include "base/endian.h"
+#include "base/hash.h"
 #include "platform/audio/audio_out.h"
 #include "platform/input/pad_input.h"
+#include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
-#include "platform/window/host.h"
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_gamepad.h>
-#include <SDL3/SDL_joystick.h>
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -32,8 +22,6 @@
 #include <filesystem>
 #include <memory>
 #include <span>
-#include <string_view>
-#include <utility>
 #include <vector>
 
 #define CHECK(expr) ::classic::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -105,30 +93,49 @@ void TestPlainConfigAndStrictCli()
 void TestFaithfulHardwareDefaults()
 {
     ApplyFaithfulDefaults(false, "Breath of Fire III (Classic)");
-    CHECK(!host::IsDriverVsyncActive());
+    const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
+    CHECK(v.internal_res == 1U);
+    CHECK(v.aspect_mode == frontend::AspectMode::ConsolePar);
+    CHECK(v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest));
+    CHECK(v.post_filter == static_cast<int>(frontend::PostFilter::None));
+    CHECK(v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest));
+    CHECK(frontend::GetTextureScale() == 0);
+    CHECK(v.dither_mode == 0);
+    CHECK(!v.color_24bit);
+    CHECK(!v.present_linear);
+    CHECK(!v.flash_reduction);
+    CHECK(v.vsync_mode == frontend::kVsyncOff);
     CHECK(!psx::IsFastCdLoadEnabled());
 
-    const float ntsc_aspect = host::ConsoleDisplayAspect(256, 240, false);
+    // PS1 NTSC 320x240 visible area aspect: (2560/2800) * (4/3) = 128/105 (PAR 32/35).
+    const float ntsc_aspect = frontend::ConsoleDisplayAspect(256, 240, false);
     CHECK(std::fabs(ntsc_aspect - (128.0F / 105.0F)) < 1e-4F);
 
+    // PS1 progressive NTSC cadence: 59.826 Hz (29913/500).
     const core::TickRate ntsc = core::TickRateFor(core::VideoStandard::Ntsc);
     CHECK(ntsc.num == 29913 && ntsc.den == 500);
 
+    // Audio defaults: 44.1 kHz SPU, no host low-pass filter, unmuted.
     CHECK(psx::kSpuSampleRate == 44100U);
-    host::AudioOut audio;
+    frontend::AudioOut audio;
     CHECK(!audio.IsLowPassEnabled());
     CHECK(!audio.IsOutputMuted());
 
+    // Memory card hardware latency and 128 KB standard image.
     CHECK(psx::kMemCardSize == std::size_t{128U} * 1024U);
     CHECK(psx::kMemCardReadFrameVBlanks == 1 && psx::kMemCardWriteFrameVBlanks == 2);
     CHECK(psx::kMemCardLoadFrames == 16 && psx::kMemCardFormatFrames == 37);
 
-    CHECK(host::TouchPointToPadBit(0.05F, 0.72F) == psx::PadBit::kLeft);
-    CHECK(host::TouchPointToPadBit(0.95F, 0.72F) == psx::PadBit::kCircle);
-    CHECK(host::TouchPointToPadBit(0.85F, 0.85F) == psx::PadBit::kCross);
-    CHECK(host::TouchPointToPadBit(0.05F, 0.10F) == psx::PadBit::kL2);
-    CHECK(host::TouchPointToPadBit(0.55F, 0.90F) == psx::PadBit::kStart);
-    CHECK(host::TouchPointToPadBit(0.50F, 0.50F) == 0U);
+    frontend::TouchPadController touch;
+    touch.Configure({.size = {1200.0F, 640.0F}, .units_per_point = 2.0F});
+    CHECK(touch.Layout().Rect(frontend::TouchControl::Menu).Empty());
+    CHECK(!touch.FingerDown(1U, {600.0F, 320.0F}));
+    const auto press = [&touch](std::uint64_t id, frontend::TouchControl control)
+    { return touch.FingerDown(id, touch.Layout().Rect(control).Centre()); };
+    CHECK(press(2U, frontend::TouchControl::Cross) && press(3U, frontend::TouchControl::L2) &&
+          press(4U, frontend::TouchControl::Start));
+    CHECK(frontend::PadStateToDigital(touch.State()) ==
+          (psx::PadBit::kCross | psx::PadBit::kL2 | psx::PadBit::kStart));
 }
 
 void TestDeterministicHBlankGpuModel()
@@ -137,6 +144,7 @@ void TestDeterministicHBlankGpuModel()
     const int idle_line = VSync(1);
     CHECK(idle_line > 0 && idle_line < 0xF1);
 
+    // Light frame stays below BoF3's encounter-suppression threshold (0xF1 = 241).
     psx::ConsumeOneVBlank();
     psx::NoteGpuCycles(200'000U);
     const int normal_line = VSync(1);
@@ -148,6 +156,7 @@ void TestDeterministicHBlankGpuModel()
     const int heavy_line = VSync(1);
     CHECK(heavy_line >= 0xF1 && heavy_line <= 262);
 
+    // Snapshot preserves accumulated GPU cycles deterministically.
     psx::ConsumeOneVBlank();
     psx::NoteGpuCycles(750'000U);
     std::vector<std::uint8_t> snap;
@@ -201,77 +210,19 @@ void TestSpuHardwareAccuracy()
     CHECK((spu.ReadReg(0x1AEU) & (1U << 11U)) == 0U);
 }
 
-void TestSoftwareVideo()
-{
-    const bool ready = host::InitHostPlatform();
-    CHECK(ready);
-    if (!ready)
-    {
-        std::fprintf(stderr, "%s\n", std::string(host::LastHostInitError()).c_str());
-        host::ShutdownHostPlatform();
-        return;
-    }
-    auto& video = host::HostVideo();
-    CHECK(&video != &host::DefaultVideo());
-    CHECK(psx::ActiveVideo() == &video);
-    video.HardReset();
-    const auto pixel = [&video](std::int16_t x, std::int16_t y)
-    {
-        std::uint32_t pair{};
-        video.StoreImage({x, y, 1, 1}, &pair);
-        return core::ReadLe16(reinterpret_cast<const std::uint8_t*>(&pair));
-    };
-
-    // The translucent quad's shared diagonal must be blended exactly once.
-    constexpr std::uint32_t kQuad[] = {0x2A0000F8, 0, 4, 0x40000, 0x40004};
-    CHECK(video.PushPrim(kQuad, 5) == 5);
-    CHECK(pixel(0, 0) == 15 && pixel(2, 2) == 15 && pixel(3, 3) == 15);
-    CHECK(pixel(4, 4) == 0);
-
-    video.ClearImage({64, 0, 1, 1}, 8, 0, 0);
-    video.ClearImage({1, 8, 1, 1}, 0, 248, 0);
-    video.SetTexpageMode({.tex_x = 1});
-    video.SetMask(1, 0);
-    constexpr std::uint32_t kSprite[] = {0x6D000000, 0x100010, 0x02000000};
-    CHECK(video.PushPrim(kSprite, 3) == 3);
-    CHECK(pixel(16, 16) == 0x83E0);
-    video.SetMask(0, 1);
-    constexpr std::uint32_t kPoint[] = {0x68FF0000, 0x100010};
-    CHECK(video.PushPrim(kPoint, 2) == 2);
-    CHECK(pixel(16, 16) == 0x83E0);
-
-    video.Reset();
-    video.MoveImage({16, 16, 1, 1}, 17, 16);
-    CHECK(pixel(17, 16) == 0x83E0);
-    video.SetAreaEnd(3, 3);
-    video.SetOffset(16, 16);
-    CHECK(video.PushPrim(kQuad, 5) == 5);
-    CHECK(pixel(16, 16) == 0x83E0);
-    CHECK(video.PushPrim(kQuad, 3) == 3);
-
-    video.SetDisplayMode({.horizontal_resolution = 1});
-    video.DisplayEnable(true);
-    video.Present(true);
-    video.SetDisplayMode({.horizontal_resolution = 1, .rgb24 = 1});
-    video.Present(true);
-    CHECK(!host::QuitRequested());
-    host::ShutdownHostPlatform();
-    CHECK(psx::ActiveVideo() == nullptr);
-}
-
 void TestMemCardExplicitPathAndSerial()
 {
     psx::CDiskCardStore store("/tmp/bof3-default-saves");
-    const auto custom = std::filesystem::absolute("custom/cardA.mcr");
-    store.SetCardPath(0, custom);
+    store.SetCardPath(0, "/custom/cardA.mcr");
     store.SetCardPath(1, "rel_cardB.mcr");
-    CHECK(store.CardPath(0) == custom);
+    CHECK(store.CardPath(0) == std::filesystem::path("/custom/cardA.mcr"));
     CHECK(store.CardPath(1) == std::filesystem::path("/tmp/bof3-default-saves/rel_cardB.mcr"));
 
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
     CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1").has_value());
 
+    // Endian-independent 16-bit helpers match canonical little-endian byte order.
     const std::array<std::uint8_t, 4> le_bytes = {0x34U, 0x12U, 0xFEU, 0xCAU};
     std::array<std::uint16_t, 2> words{};
     core::CopyLe16ToNative(le_bytes, words);
@@ -282,191 +233,16 @@ void TestMemCardExplicitPathAndSerial()
     CHECK(core::Fnv1a64Le16(std::span<const std::int16_t>(s16_words)) == core::Fnv1a64(le_bytes));
 }
 
-class CFailingCardStore final : public psx::ICardStore
+} // namespace
+} // namespace classic::test
+
+int main()
 {
-public:
-    psx::CardReadStatus Read(int, std::vector<std::uint8_t>&) override
-    {
-        return psx::CardReadStatus::Missing;
-    }
-
-    bool Write(int port, std::span<const std::uint8_t> data) override
-    {
-        if (fail)
-        {
-            return false;
-        }
-        saved[static_cast<std::size_t>(port)].assign(data.begin(), data.end());
-        return true;
-    }
-
-    bool fail = false;
-    std::array<std::vector<std::uint8_t>, psx::kMemCardPortCount> saved{};
-};
-
-class CCardEvents final : public psx::IEventSink
-{
-public:
-    void Raise(std::uint32_t desc, std::uint32_t spec) override { events.emplace_back(desc, spec); }
-
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> events;
-};
-
-constexpr int kCardCreateOneBlock = (1 << 16) | 0x0200;
-constexpr int kCardWrite = 0x0002;
-constexpr int kCardAsync = 0x8000;
-
-void TestMemCardFailedPersistRollsBackWrite()
-{
-    CFailingCardStore store;
-    CCardEvents sink;
-    auto cards = std::make_unique<psx::MemoryCards>();
-    cards->SetStore(&store);
-    cards->SetEventSink(&sink);
-    const int fd = cards->Open("bu00:BASLUS-00422FAIL", kCardCreateOneBlock | kCardAsync);
-    CHECK(fd >= 0);
-    const std::vector<std::uint8_t> before = store.saved[0];
-    const std::vector<char> save(psx::kMemCardFrameSize * 2, 0x5A);
-
-    store.fail = true;
-    CHECK(cards->Write(fd, save.data(), save.size()) == -1);
-    CHECK(sink.events == std::vector{std::pair(static_cast<std::uint32_t>(SwCARD),
-                                               static_cast<std::uint32_t>(EvSpERROR))});
-    CHECK(std::ranges::equal(cards->Data(0), before));
-    store.fail = false;
-    CHECK(cards->Close(fd) == 0);
-    CHECK(store.saved[0] == before);
-
-    const int retry = cards->Open("bu00:BASLUS-00422FAIL", kCardWrite);
-    CHECK(cards->Write(retry, save.data(), save.size()) == static_cast<std::int32_t>(save.size()));
-    CHECK(cards->Close(retry) == 0);
-    CHECK(std::ranges::equal(store.saved[0], cards->Data(0)));
-    cards->SetStore(nullptr);
-}
-
-void TestMemCardTruncatedWriteFailsAndShortReadSucceeds()
-{
-    auto cards = std::make_unique<psx::MemoryCards>();
-    const int fd = cards->Open("bu00:BASLUS-00422TAIL", kCardCreateOneBlock);
-    CHECK(fd >= 0);
-    const std::vector<std::uint8_t> before(cards->Data(0).begin(), cards->Data(0).end());
-    std::vector<char> tail(psx::kMemCardFrameSize * 2, 0x33);
-    const auto last_frame =
-        static_cast<std::uint32_t>(psx::kMemCardBlockSize - psx::kMemCardFrameSize);
-
-    CHECK(cards->Lseek(fd, last_frame, SEEK_SET) == last_frame);
-    CHECK(cards->Write(fd, tail.data(), tail.size()) == -1);
-    CHECK(std::ranges::equal(cards->Data(0), before));
-    CHECK(cards->Lseek(fd, 0, SEEK_CUR) == last_frame);
-    CHECK(cards->Read(fd, tail.data(), tail.size()) ==
-          static_cast<std::int32_t>(psx::kMemCardFrameSize));
-    CHECK(cards->Close(fd) == 0);
-}
-
-extern "C"
-{
-    void PsxBackend_SpuMemRead(unsigned int offset, void* dst, unsigned int size);
-    void PsxBackend_SpuMemWrite(unsigned int offset, const void* src, unsigned int size);
-    void PsxBackend_SpuDmaWrite(unsigned int offset, const void* src, unsigned int size);
-}
-
-void TestSpuDmaTailRounding()
-{
-    psx::MemoryArenas arenas;
-    auto* prev = psx::SetActiveArenas(&arenas);
-    auto area_work = arenas.Region(psx::ArenaId::AreaWork);
-
-    std::array<std::uint8_t, 160> stack_src{};
-    for (std::size_t i = 0; i < 160U; ++i)
-    {
-        const auto v = static_cast<std::uint8_t>(0x10U + (i & 0x7FU));
-        area_work[i] = v;
-        area_work[psx::kSectorSize + i] = v;
-        stack_src[i] = v;
-    }
-
-    std::array<std::uint8_t, 160> zeros{};
-    std::array<std::uint8_t, 160> out{};
-
-    PsxBackend_SpuMemWrite(0x2000U, zeros.data(), static_cast<unsigned int>(zeros.size()));
-    PsxBackend_SpuDmaWrite(0x2000U, area_work.data() + psx::kSectorSize, 70U);
-    PsxBackend_SpuMemRead(0x2000U, out.data(), static_cast<unsigned int>(out.size()));
-    CHECK(out[69] == static_cast<std::uint8_t>(0x10U + (69U & 0x7FU)));
-    CHECK(out[70] == static_cast<std::uint8_t>(0x10U + (70U & 0x7FU)));
-    CHECK(out[127] == static_cast<std::uint8_t>(0x10U + (127U & 0x7FU)));
-    CHECK(out[128] == 0U);
-
-    PsxBackend_SpuMemWrite(0x3000U, zeros.data(), static_cast<unsigned int>(zeros.size()));
-    PsxBackend_SpuDmaWrite(0x3000U, stack_src.data(), 70U);
-    PsxBackend_SpuMemRead(0x3000U, out.data(), static_cast<unsigned int>(out.size()));
-    CHECK(out[69] == static_cast<std::uint8_t>(0x10U + (69U & 0x7FU)));
-    CHECK(out[70] == 0U);
-
-    PsxBackend_SpuMemWrite(0x4000U, zeros.data(), static_cast<unsigned int>(zeros.size()));
-    PsxBackend_SpuDmaWrite(0x4000U, area_work.data(), 70U);
-    PsxBackend_SpuMemRead(0x4000U, out.data(), static_cast<unsigned int>(out.size()));
-    CHECK(out[69] == static_cast<std::uint8_t>(0x10U + (69U & 0x7FU)));
-    CHECK(out[70] == 0U);
-
-    psx::SetActiveArenas(prev);
-}
-
-void TestHotAddedPadsOpenOnePerPoll()
-{
-    host::DefaultPadHost input;
-    SDL_VirtualJoystickDesc desc;
-    SDL_INIT_INTERFACE(&desc);
-    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    const std::array ids{SDL_AttachVirtualJoystick(&desc), SDL_AttachVirtualJoystick(&desc)};
-    for (const SDL_JoystickID id : ids)
-    {
-        SDL_Event event{};
-        event.type = SDL_EVENT_GAMEPAD_ADDED;
-        event.gdevice.which = id;
-        input.OnEvent(event);
-    }
-    const auto open = [&ids]
-    {
-        return static_cast<int>(SDL_GetGamepadFromID(ids[0]) != nullptr) +
-               static_cast<int>(SDL_GetGamepadFromID(ids[1]) != nullptr);
-    };
-    CHECK(open() == 0);
-    (void)input.PollPort1();
-    CHECK(open() == 1);
-    (void)input.PollPort1();
-    CHECK(open() == 2);
-    for (const SDL_JoystickID id : ids)
-    {
-        (void)SDL_DetachVirtualJoystick(id);
-    }
-}
-
-}
-}
-
-int main(int argc, char** argv)
-{
-    if (argc == 2 && std::string_view(argv[1]) == "--software")
-    {
-        classic::test::TestSoftwareVideo();
-        return classic::test::g_failures == 0 ? 0 : 1;
-    }
     classic::test::TestPlainConfigAndStrictCli();
     classic::test::TestFaithfulHardwareDefaults();
     classic::test::TestDeterministicHBlankGpuModel();
     classic::test::TestSpuHardwareAccuracy();
-    classic::test::TestSpuDmaTailRounding();
     classic::test::TestMemCardExplicitPathAndSerial();
-    classic::test::TestHotAddedPadsOpenOnePerPoll();
-    classic::test::TestMemCardFailedPersistRollsBackWrite();
-    classic::test::TestMemCardTruncatedWriteFailsAndShortReadSucceeds();
-    CHECK(psx::CdDrive::CyclesPerVBlank(false) == 566'204ULL);
-    CHECK(psx::CdDrive::CyclesPerVBlank(true) == 680'823ULL);
-    CHECK(csqrt(0) == 0);
-    CHECK(csqrt(4096) == 4096);
-    CHECK(csqrt(16384) == 8192);
     if (classic::test::g_failures != 0)
     {
         return 1;

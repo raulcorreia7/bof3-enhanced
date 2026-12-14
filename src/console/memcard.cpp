@@ -1,16 +1,17 @@
 #include "console/memcard.h"
 
+#include "console/bus/console.h"
+#include "console/kernel/kernel.h"
+#include "console/psyq/_abi.h"
+#include "console/psyq/_backend.h"
+#include "console/psyq/kernel.h"
+
 #include "base/bits.h"
 #include "base/endian.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/os.h"
-#include "console/bus/console.h"
-#include "console/kernel/kernel.h"
-#include "console/psyq/_abi.h"
-#include "console/psyq/_backend.h"
-#include "console/psyq/kernel.h"
 
 #include <algorithm>
 #include <array>
@@ -222,6 +223,41 @@ int FindFileSlot(std::span<const std::uint8_t> data, std::string_view name)
         }
     }
     return -1;
+}
+
+// Walks `length` bytes of a file from `start` across its block chain: visit(card offset, done,
+// size).
+template <typename Visit>
+void ForEachChainChunk(std::span<const int> chain, std::size_t start, std::size_t length,
+                       Visit visit)
+{
+    for (std::size_t done = 0; done < length;)
+    {
+        const std::size_t offset = start + done;
+        const std::size_t in_block = offset % kMemCardBlockSize;
+        const std::size_t chunk = std::min(length - done, kMemCardBlockSize - in_block);
+        visit(((static_cast<std::size_t>(chain[offset / kMemCardBlockSize]) + 1U) *
+               kMemCardBlockSize) +
+                  in_block,
+              done, chunk);
+        done += chunk;
+    }
+}
+
+void ReadChain(std::span<const std::uint8_t> card, std::span<const int> chain, std::size_t start,
+               std::span<std::uint8_t> out)
+{
+    ForEachChainChunk(chain, start, out.size(),
+                      [&](std::size_t at, std::size_t done, std::size_t chunk)
+                      { core::MemoryCopy(out.data() + done, card.data() + at, chunk); });
+}
+
+void WriteChain(std::span<std::uint8_t> card, std::span<const int> chain, std::size_t start,
+                std::span<const std::uint8_t> bytes)
+{
+    ForEachChainChunk(chain, start, bytes.size(),
+                      [&](std::size_t at, std::size_t done, std::size_t chunk)
+                      { core::MemoryCopy(card.data() + at, bytes.data() + done, chunk); });
 }
 
 std::size_t CollectBlockChain(std::span<const std::uint8_t> data, int first_slot,
@@ -711,6 +747,33 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
     return slot;
 }
 
+bool MemoryCards::StoreWrite(int port, std::span<const int> chain, std::size_t start,
+                             std::span<const std::uint8_t> bytes)
+{
+    CardImage& card = m_cards[static_cast<std::size_t>(port)];
+    std::vector<std::uint8_t> previous(bytes.size());
+    const bool was_dirty = card.dirty;
+    ReadChain(card.data, chain, start, previous);
+    WriteChain(card.data, chain, start, bytes);
+    card.dirty = true;
+    if (PersistCard(port))
+    {
+        return true;
+    }
+    WriteChain(card.data, chain, start, previous);
+    card.dirty = was_dirty;
+    return false;
+}
+
+std::int32_t MemoryCards::FinishTransfer(bool is_async, std::int32_t result) const
+{
+    if (is_async)
+    {
+        RaiseEvent(SwCARD, result < 0 ? EvSpERROR : EvSpIOE);
+    }
+    return result;
+}
+
 std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, bool is_write)
 {
     OpenFile* file = LookupFd(fd);
@@ -726,54 +789,20 @@ std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, b
     const std::uint32_t start = file->offset;
     const std::size_t length = std::min(count, max_bytes - std::min<std::size_t>(start, max_bytes));
     const bool is_async = (file->flags & kFlagAsync) != 0;
-    const auto fail = [&]
-    {
-        if (is_async)
-        {
-            RaiseEvent(SwCARD, EvSpERROR);
-        }
-        return -1;
-    };
+    // A write is all or nothing: the game treats any count but -1 as a complete save.
     if (is_write && length < count)
     {
-        return fail();
+        return FinishTransfer(is_async, -1);
     }
-    const auto copy = [&](std::uint8_t* to, const std::uint8_t* from, bool to_card)
-    {
-        for (std::size_t done = 0; done < length;)
-        {
-            const std::size_t offset = start + done;
-            const std::size_t in_block = offset % kMemCardBlockSize;
-            const std::size_t chunk = std::min(length - done, kMemCardBlockSize - in_block);
-            std::uint8_t* card_ptr =
-                card.data.data() +
-                ((static_cast<std::size_t>(chain[offset / kMemCardBlockSize]) + 1U) *
-                 kMemCardBlockSize) +
-                in_block;
-            core::MemoryCopy(to_card ? card_ptr : to + done, to_card ? from + done : card_ptr,
-                             chunk);
-            done += chunk;
-        }
-    };
     auto* bytes_buf = static_cast<std::uint8_t*>(buf);
     bool persisted = true;
     if (is_write && length > 0)
     {
-        std::vector<std::uint8_t> previous(length);
-        const bool was_dirty = card.dirty;
-        copy(previous.data(), nullptr, false);
-        copy(nullptr, bytes_buf, true);
-        card.dirty = true;
-        persisted = PersistCard(file->port);
-        if (!persisted)
-        {
-            copy(nullptr, previous.data(), true);
-            card.dirty = was_dirty;
-        }
+        persisted = StoreWrite(file->port, chain, start, {bytes_buf, length});
     }
     else if (!is_write)
     {
-        copy(bytes_buf, nullptr, false);
+        ReadChain(card.data, chain, start, {bytes_buf, length});
     }
     if (persisted)
     {
@@ -782,15 +811,7 @@ std::int32_t MemoryCards::TransferCardFd(int fd, void* buf, std::size_t count, b
     const std::size_t frames = (length + kMemCardFrameSize - 1U) / kMemCardFrameSize;
     PaceVBlanks(static_cast<int>(frames) *
                 (is_write ? kMemCardWriteFrameVBlanks : kMemCardReadFrameVBlanks));
-    if (!persisted)
-    {
-        return fail();
-    }
-    if (is_async)
-    {
-        RaiseEvent(SwCARD, EvSpIOE);
-    }
-    return static_cast<std::int32_t>(length);
+    return FinishTransfer(is_async, persisted ? static_cast<std::int32_t>(length) : -1);
 }
 
 void MemoryCards::Configure(const std::filesystem::path& save_dir)
@@ -1104,6 +1125,59 @@ std::uint32_t MemoryCards::Lseek(int fd, std::uint32_t offset, int flag)
     }
     file->offset = static_cast<std::uint32_t>(target);
     return file->offset;
+}
+
+bool MemoryCards::CaptureSnapshot(std::vector<std::uint8_t>& out)
+{
+    out.resize(SnapshotSize());
+    for (int port = 0; port < kPortCount; ++port)
+    {
+        EnsureCardLoaded(port);
+        core::MemoryCopy(out.data() + (static_cast<std::size_t>(port) * kMemCardSize),
+                         m_cards[static_cast<std::size_t>(port)].data.data(), kMemCardSize);
+    }
+    return ValidateSnapshot(out);
+}
+
+bool MemoryCards::ValidateSnapshot(std::span<const std::uint8_t> data) noexcept
+{
+    if (data.size() != SnapshotSize())
+    {
+        return false;
+    }
+    for (int port = 0; port < kPortCount; ++port)
+    {
+        const auto card_slice =
+            data.subspan(static_cast<std::size_t>(port) * kMemCardSize, kMemCardSize);
+        if (!VerifyHeader(card_slice))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
+{
+    if (!ValidateSnapshot(data))
+    {
+        return false;
+    }
+    FlushDirty();
+    CloseFiles();
+    m_search = SearchState{};
+    m_suppress_new = false;
+    for (int port = 0; port < kPortCount; ++port)
+    {
+        auto& card = m_cards[static_cast<std::size_t>(port)];
+        core::MemoryCopy(card.data.data(),
+                         data.data() + (static_cast<std::size_t>(port) * kMemCardSize),
+                         kMemCardSize);
+        card.loaded = true;
+        card.dirty = false;
+        card.unconfirmed = false;
+    }
+    return true;
 }
 
 std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless)

@@ -1,0 +1,38 @@
+id: port-runtime-game-agnostic
+language: cpp
+severity: error
+message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/game/.
+files:
+  - "src/api/runtime/**"
+  - "src/app/enhanced/**"
+  - "src/base/**"
+  - "src/console/**"
+  - "src/features/mods/**"
+  - "src/features/rewind/**"
+  - "src/formats/**"
+  - "src/platform/**"
+  - "src/runtime/**"
+  - "src/ui/**"
+  - "src/features/cheats/cheats.cpp"
+  - "src/features/cheats/cheats.h"
+  - "src/features/registry.cpp"
+  - "src/features/registry.h"
+ignores:
+  - "src/app/enhanced/main.cpp"
+  - "src/app/enhanced/texture_upscale.cpp"
+  - "src/base/os.cpp"
+  - "src/base/os.h"
+  - "src/base/os_symbolize.cpp"
+  - "src/features/mods/v1/**"
+  - "src/runtime/sim_setup.cpp"
+  - "src/runtime/sim_setup.h"
+rule:
+  any:
+    - kind: identifier
+      regex: '^(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'
+    - kind: type_identifier
+      regex: '^(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'
+    - kind: field_identifier
+      regex: '^(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'
+    - kind: string_literal
+      regex: '(SLUS_004|Game_|Battle_|Area_|D_800|D_801)'

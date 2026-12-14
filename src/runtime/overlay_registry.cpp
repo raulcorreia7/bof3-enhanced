@@ -1,8 +1,8 @@
 #include "runtime/overlay_registry.h"
 
+#include "base/endian.h"
 #include "base/log.h"
 #include "base/memory.h"
-
 #include "runtime/images.h"
 
 #include <algorithm>
@@ -22,6 +22,10 @@ namespace machine
 {
 namespace
 {
+constexpr std::size_t kImagesHeaderBytes = 8U;
+constexpr std::size_t kImagesRecordBytes = 8U;
+constexpr std::size_t kImagesExecOffset = 4U;
+
 const OverlayRegistry* s_active_registry = nullptr;
 
 std::vector<std::uint8_t> CaptureInitialMutable(std::span<const StateRegion> regions)
@@ -92,7 +96,7 @@ void ApplyImageBindings(const ProgramImage& image)
     }
 }
 
-}
+} // namespace
 
 OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images)
     : m_images(images.begin(), images.end()), m_initial_mutable(m_images.size()),
@@ -267,6 +271,88 @@ void OverlayRegistry::ForgetAll()
     }
 }
 
+std::vector<std::uint8_t> OverlayRegistry::SerializeImagesChunk() const
+{
+    std::vector<std::uint8_t> out;
+    SerializeImagesChunk(out);
+    return out;
+}
+
+void OverlayRegistry::SerializeImagesChunk(std::vector<std::uint8_t>& out) const
+{
+    out.clear();
+    out.reserve(kImagesHeaderBytes + (m_installed.size() * kImagesRecordBytes));
+    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_installed.size()));
+    core::AppendLe<std::uint32_t>(out, m_active_exec_image.value_or(kNoExecImage));
+    for (const ProgramImage* image : m_installed)
+    {
+        const auto index = ImageIndex(*image);
+        core::AppendLe<std::uint32_t>(out, index.value_or(kNoExecImage));
+        core::AppendLe<std::uint32_t>(out, image->first_word);
+    }
+}
+
+bool OverlayRegistry::ValidateImagesChunk(std::span<const std::uint8_t> data,
+                                          std::vector<InstalledImageRecord>& out_records) const
+{
+    out_records.clear();
+    if (data.size() < kImagesHeaderBytes)
+    {
+        return false;
+    }
+    const std::uint32_t count = core::ReadLe32(data.data());
+    const std::uint32_t exec_index = core::ReadLe32(data.data() + kImagesExecOffset);
+    if (exec_index != kNoExecImage || count > m_images.size())
+    {
+        return false;
+    }
+    if (data.size() != kImagesHeaderBytes + (static_cast<std::size_t>(count) * kImagesRecordBytes))
+    {
+        return false;
+    }
+
+    std::vector<bool> seen(m_images.size(), false);
+    out_records.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        const std::size_t offset =
+            kImagesHeaderBytes + (static_cast<std::size_t>(i) * kImagesRecordBytes);
+        const std::uint32_t index = core::ReadLe32(data.data() + offset);
+        const std::uint32_t first_word = core::ReadLe32(data.data() + offset + kImagesExecOffset);
+        if (index >= m_images.size() || seen[index])
+        {
+            out_records.clear();
+            return false;
+        }
+        const std::uint32_t expected_word = m_images[index].first_word;
+        if (expected_word != 0U && first_word != 0U && expected_word != first_word)
+        {
+            out_records.clear();
+            return false;
+        }
+        seen[index] = true;
+        out_records.push_back(InstalledImageRecord{.index = index, .first_word = first_word});
+    }
+    return true;
+}
+
+void OverlayRegistry::RestoreInstalledImages(std::span<const InstalledImageRecord> records)
+{
+    ForgetAll();
+    for (const InstalledImageRecord& record : records)
+    {
+        if (record.index >= m_images.size())
+        {
+            continue;
+        }
+        Activate(m_images[record.index], false);
+    }
+    if (m_after_restore != nullptr)
+    {
+        m_after_restore();
+    }
+}
+
 const ImageFunction* OverlayRegistry::FunctionAt(std::uint32_t address) const
 {
     const auto [first, last] = std::ranges::equal_range(
@@ -358,10 +444,10 @@ void ApplyImageBindings(const ProgramImage& image)
     }
 }
 
-}
+} // namespace machine
 
 // NOLINTBEGIN(readability-identifier-naming)
-extern "C" [[noreturn]] void bof3_unbound_call(std::uint32_t address, const char* name)
+extern "C" [[noreturn]] void machine_unbound_call(std::uint32_t address, const char* name)
 {
     core::Log::Error("game", "{}",
                      machine::FormatUnboundCall(machine::OverlayRegistry::Active(), address, name));

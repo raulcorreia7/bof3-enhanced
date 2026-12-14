@@ -5,28 +5,55 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <span>
+#include <string>
 #include <string_view>
 
 struct SDL_Window;
 
-namespace host
+namespace frontend
 {
+// Identifies the simulation tick for frame matching, including paused and batched presentations.
+[[nodiscard]] std::uint64_t CurrentVideoTick() noexcept;
 
 class IHostVideo;
 
 void PollHostEvents();
+void HideIdleHostCursor(std::uint64_t now_ns) noexcept;
+
+void InstallHostLog();
+[[nodiscard]] std::string ProbeGpuDrivers();
+[[nodiscard]] std::string ProbeAudioDevice();
+void PreferOffscreenVideo();
+void ForceOffscreenVideo();
+[[nodiscard]] bool IsWindowlessVideoDriver() noexcept;
+[[nodiscard]] bool ShowHostConfirmation(const char* title, const char* message, const char* confirm,
+                                        const char* cancel);
 
 [[nodiscard]] bool InitHostVideo(bool headless);
 [[nodiscard]] bool InitHostPlatform();
 [[nodiscard]] std::string_view LastHostInitError() noexcept;
 void ShowHostErrorDialog(std::string_view title, std::string_view message);
+void ShowHostWarningDialog(std::string_view title, std::string_view message);
 void ShutdownHostPlatform();
 
 [[nodiscard]] bool IsHeadlessMode() noexcept;
 [[nodiscard]] SDL_Window* HostWindow() noexcept;
+
+struct SafeFraction
+{
+    float x0 = 0.0F;
+    float y0 = 0.0F;
+    float x1 = 1.0F;
+    float y1 = 1.0F;
+};
+
+[[nodiscard]] SafeFraction WindowSafeFraction() noexcept;
 [[nodiscard]] bool IsHostWindowVisible() noexcept;
 [[nodiscard]] bool IsHostInBackground() noexcept;
-enum class TimingResetConsumer : std::uint8_t
+/// Who reacts to a timing reset (return from background). Each consumer clears only its own bit,
+/// so the frame pacer and the GPU presenter both see every reset.
+enum class TimingResetConsumer : int
 {
     Pacer = 1,
     Gpu = 2,
@@ -48,6 +75,15 @@ void ShutdownPlatform();
 [[nodiscard]] std::filesystem::path ExecutableDir();
 [[nodiscard]] std::filesystem::path ResolveConfigDir(std::string_view config_name,
                                                      std::string_view extra_marker = {});
+
+[[nodiscard]] bool SaveRgb24Png(const std::filesystem::path& path,
+                                std::span<const std::uint8_t> rgb, int stride_w, int x, int y,
+                                int w, int h);
+[[nodiscard]] bool SaveRgba32Png(const std::filesystem::path& path,
+                                 std::span<const std::uint8_t> rgba, int w, int h);
+[[nodiscard]] bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite = false);
+[[nodiscard]] bool SaveVramPpm(const std::filesystem::path& path, int* width_out = nullptr,
+                               int* height_out = nullptr);
 
 struct PacedTickTiming
 {
@@ -89,4 +125,4 @@ private:
     std::chrono::steady_clock::time_point m_prev_frame_tp{};
 };
 
-}
+} // namespace frontend

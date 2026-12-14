@@ -1,0 +1,28 @@
+# Title screen, then New Game, then confirm every prompt with cross. Vanilla settings.
+include boot-to-title
+
+step "Title screen"
+wait vblanks 250
+shot title
+wait vblanks 718
+hold start for 12
+wait vblanks 288
+shot title_menu
+wait vblanks 100
+hold cross for 12
+wait vblanks 488
+shot title_new_game
+wait vblanks 100
+hold start for 12
+
+step "Name entry"
+wait image emi/etc/start/09
+wait vblanks 58
+hold cross for 12
+wait vblanks 188
+press cross every 80 for 88
+wait vblanks 12
+shot name_entry
+wait vblanks 60
+press cross every 80 for 14808
+expect no crash

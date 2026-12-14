@@ -71,6 +71,7 @@ struct StatePointerSpan
     std::uint32_t base_offset = 0;
     std::uint32_t stride = 0;
     std::uint32_t count = 1;
+    bool gpu_tag = false;
 };
 
 struct ProgramImage
@@ -91,4 +92,4 @@ struct ProgramImage
     [[nodiscard]] bool IsActivatable() const { return HasCodeRange() || !data_bindings.empty(); }
 };
 
-}
+} // namespace machine

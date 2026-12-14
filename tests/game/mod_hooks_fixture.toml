@@ -1,0 +1,10 @@
+hook = [
+    {id = 10, name = "DAMAGE", kind = "value", value = "damage", context = "attacker, target, element", api = "battle.damage", tier = "stable", since = 1, args = [{name = "attacker", type = "battler"}, {name = "target", type = "battler"}, {name = "element", type = "element"}], range = [0, 9999]},
+    {id = 20, name = "STATS", kind = "event", value = "", context = "the Character*", tier = "internal", internal_reason = "host_only"},
+    {id = 22, name = "BATTLE_START", kind = "event", value = "", context = "", api = "battle.start", tier = "stable", since = 1},
+    {id = 192, name = "INTERACT", kind = "event", value = "", context = "target", api = "field.interact", tier = "experimental", since = 1, cancel = true, args = [{name = "target", type = "int"}]},
+    {id = 224, name = "FLAG_SET", kind = "event", value = "", context = "bits, bit", api = "story.flag_set", tier = "experimental", since = 1, args = [{name = "array", type = "flags"}, {name = "bit", type = "flag"}]},
+    {id = 230, name = "CHOICE", kind = "value", value = "choice row", context = "last row", api = "story.choice", tier = "experimental", since = 1, args = [{name = "last_row", type = "int"}], range = [0, 255], range_max_arg = "last_row"},
+    {id = 0, name = "ITEM_ROLLBACK", kind = "fix", value = "", context = "", api = "fixes.item_rollback", tier = "experimental", since = 1},
+    {id = 0, name = "BATTLE_CALC_DAMAGE", kind = "func", value = "s16", context = "attacker, target, element", api = "battle.calc_damage", tier = "experimental", since = 1, args = [{name = "attacker", type = "battler"}, {name = "target", type = "battler"}, {name = "element", type = "element"}]},
+]

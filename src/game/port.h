@@ -12,26 +12,52 @@
 #define O_TAG psyq_ot_tag_t
 #endif
 
-void* bof3_host_ptr(uint32_t address);
-uint32_t bof3_guest_addr(const void* host);
-uint64_t bof3_ot_encode_addr(uintptr_t addr);
-void* bof3_ot_decode_addr(uint64_t addr);
-#define PSX_ADDR(address) bof3_host_ptr((uint32_t)(address))
-#define PSX_GUEST_ADDR(host) bof3_guest_addr((const void*)(host))
-#define PSYQ_OT_ENCODE_ADDR(addr) bof3_ot_encode_addr((uintptr_t)(addr))
-#define PSYQ_OT_DECODE_ADDR(addr) bof3_ot_decode_addr((uint64_t)(addr))
+void* psx_host_ptr(uint32_t address);
+uint32_t psx_guest_addr(const void* host);
+uint64_t psx_ot_encode_addr(uintptr_t addr);
+void* psx_ot_decode_addr(uint64_t addr);
+#define PSX_ADDR(address) psx_host_ptr((uint32_t)(address))
+#define PSX_GUEST_ADDR(host) psx_guest_addr((const void*)(host))
+#define PSYQ_OT_ENCODE_ADDR(addr) psx_ot_encode_addr((uintptr_t)(addr))
+#define PSYQ_OT_DECODE_ADDR(addr) psx_ot_decode_addr((uint64_t)(addr))
 
 int Port_PlayLogoMovie(void);
 void Port_OnFrameBoundary(void);
 void Port_SetResumeSite(uint8_t site);
 int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
+int Port_ViewportLeft(void);
+int Port_ViewportRight(void);
 #define HOOK_LOGO_MOVIE() Port_PlayLogoMovie()
 #define HOOK_FRAME_BOUNDARY() Port_OnFrameBoundary()
 #define HOOK_RESUME_SITE(site) Port_SetResumeSite((uint8_t)(site))
+int64_t Port_HookValue(int id, int64_t value, ...);
+int Port_HookEvent(int id, ...);
+int Port_HookFix(int id);
+int Port_HookFuncCall(int id, int32_t* out_ret, ...);
+#define HOOK_VALUE(id, value, ...) Port_HookValue((int)(id), (int64_t)(value), ##__VA_ARGS__)
+#define HOOK_EVENT(id, ...) Port_HookEvent((int)(id), ##__VA_ARGS__)
+#define HOOK_FIX(id) Port_HookFix((int)(id))
+#define HOOK_FUNC_CALL(id, result, ...) Port_HookFuncCall((int)(id), (result), ##__VA_ARGS__)
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
+#if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
+#include "field_camera.h"
+#define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                         \
+    Port_OnFieldCamera((Bof3FieldCamera){(tick), (id), (mode), (cam).x, (cam).y, (cam).height,     \
+                                         (cam).angle.vx, (cam).angle.vy, (cam).angle.vz, (dx),     \
+                                         (dy), (dz)})
+#define HOOK_FIELD_CAMERA_RESET() Port_ResetFieldCamera()
+void Port_BeginFieldSprite(const void* actor);
+void Port_BeginFieldModel(const void* owner);
+void Port_EndFieldDraw(void);
+#define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
+#define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)
+#define HOOK_END_FIELD_DRAW() Port_EndFieldDraw()
+#define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
+#define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
+#endif
 
-#include "platform/mem.h"
+#include <platform/mem.h>
 
 #undef KERNEL_RAM
 #define KERNEL_RAM(offset) MEM_PTR(u8, 0x80000100u + (u32)(offset))

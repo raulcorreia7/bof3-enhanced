@@ -1,22 +1,24 @@
 #include "app/classic/config.h"
-#include "base/log.h"
-#include "base/os.h"
-#include "base/raii.h"
 #include "console/cdrom/disc.h"
 #include "console/memcard.h"
 
+#include "base/log.h"
+#include "base/os.h"
+#include "base/raii.h"
+#include "features/achievements/probe.h"
 #include "platform/audio/audio_out.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include "platform/window/shared_library.h"
 #include "runtime/game.h"
-#include "runtime/game_module.h"
-#include "runtime/game_module_loader.h"
 #include "runtime/machine.h"
 
-#ifndef BOF3_VERSION
-#define BOF3_VERSION "0.0.0"
+#ifdef BOF3_SHARED_GAME_MODULE
+#include "platform/window/shared_library.h"
+#include "runtime/game_module.h"
+#include "runtime/game_module_loader.h"
+#else
+#include "game/descriptor.h"
 #endif
 
 #include <array>
@@ -24,6 +26,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -34,7 +37,6 @@ namespace
 {
 
 constexpr int kUsageExitCode = 2;
-constexpr unsigned kTitleLoadSpeed = 8U;
 
 void ConfigureCards(const Config& cfg, const std::filesystem::path& cfg_dir)
 {
@@ -49,22 +51,22 @@ void ConfigureCards(const Config& cfg, const std::filesystem::path& cfg_dir)
     }
 }
 
-void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine,
-              host::IHostVideo& video, host::IHostAudio& audio, const host::IHostInput& input)
+void RunPaced(const machine::Game& game, machine::Machine& machine, frontend::IHostVideo& video,
+              psx::IDiscSource& disc)
 {
+    achievements::Probe probe;
+    probe.Start(disc, game.read_area);
+    frontend::DefaultPadHost input;
+    frontend::AudioOut audio;
     auto close_audio = core::MakeScopeExit([&audio] { audio.Close(); });
     (void)audio.Open();
 
-    const machine::Game& game = module.GameDescriptor();
-    const char* retail_timing = core::GetEnv("BOF3_RETAIL_TITLE_TIMING");
-    const bool quick_title = retail_timing == nullptr || std::string_view(retail_timing) != "1";
-    host::PacedLoop loop(game.is_pal);
-    while (!host::QuitRequested())
+    frontend::PacedLoop loop(game.is_pal);
+    while (!frontend::QuitRequested())
     {
-        host::PollHostEvents();
-        host::ApplyPendingHostFullscreen();
-        const bool loading_title = quick_title && module.IsLoadingTitle();
-        const host::PacedPlan plan = loop.BeginTick(loading_title ? kTitleLoadSpeed : 1U);
+        frontend::PollHostEvents();
+        frontend::ApplyPendingHostFullscreen();
+        const frontend::PacedPlan plan = loop.BeginTick();
         if (plan.slept || plan.vblanks == 0U)
         {
             continue;
@@ -74,14 +76,10 @@ void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine
         {
             const machine::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
             running = step.running;
-            const bool loading_continues = loading_title && module.IsLoadingTitle();
             if (running)
             {
-                audio.PushVBlank(machine.Audio(), loading_continues ? kTitleLoadSpeed : 1U);
-            }
-            if (loading_title && !loading_continues)
-            {
-                break;
+                probe.Frame();
+                audio.PushVBlank(machine.Audio());
             }
         }
         (void)loop.EndTick(video, plan, false, true);
@@ -98,13 +96,13 @@ std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& 
 {
     std::error_code ec;
     const char* env_disc = core::GetEnv("BOF3_DISC");
-    const std::array<std::filesystem::path, 4> defaults = {
+    const std::array<std::filesystem::path, 4> candidates = {
         env_disc != nullptr ? env_disc : "", cfg.disc, exe_dir, std::filesystem::current_path(ec)};
-    const std::array selected = {opt.disc};
-    auto disc = opt.disc.empty() ? psx::LocateDisc(defaults, game.boot_exe)
-                                 : psx::LocateDisc(selected, game.boot_exe);
+    auto disc = psx::LocateDisc(opt.disc, candidates, game.boot_exe, game.catalog);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
     {
+        core::Log::Error("disc", "no valid {} ({}) disc found: {}", game.title, game.serial,
+                         opt.disc.empty() ? "pass <DISC> path" : opt.disc.string());
         return nullptr;
     }
     return disc;
@@ -112,10 +110,57 @@ std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& 
 
 int ReportInitFailure(std::string_view title)
 {
-    const std::string_view err = host::LastHostInitError();
-    host::ShowHostErrorDialog(title, err.empty() ? "Video initialization failed." : err);
-    host::ShutdownPlatform();
+    const std::string_view err = frontend::LastHostInitError();
+    frontend::ShowHostErrorDialog(title,
+                                  err.empty() ? "Vulkan graphics driver is unavailable." : err);
+    frontend::ShutdownPlatform();
     return 1;
+}
+
+#ifdef BOF3_SHARED_GAME_MODULE
+std::optional<machine::LoadedGameModule> LoadClassicModule(const char* argv0)
+{
+    std::filesystem::path exe = core::MainExecutablePath();
+    if (exe.empty() && argv0 != nullptr)
+    {
+        exe = std::filesystem::path(argv0);
+    }
+    const machine::SharedLibraryOps ops{&frontend::OpenSharedLibrary,
+                                        &frontend::FindSharedLibraryFunction,
+                                        &frontend::CloseSharedLibrary};
+    std::string err;
+    auto mod = machine::LoadedGameModule::Load(machine::LoadedGameModule::ResolvePath(exe),
+                                               {.edition = machine::GameModuleEdition::kClassic},
+                                               ops, err);
+    if (!mod)
+    {
+        std::fprintf(stderr, "bof3-classic: %s\n", err.c_str());
+    }
+    return mod;
+}
+#endif
+
+int RunSession(const Options& opt, const Config& cfg, const std::filesystem::path& cfg_dir,
+               const machine::Game& game, psx::IDiscSource& disc)
+{
+    ApplyFaithfulDefaults(opt.fullscreen || cfg.fullscreen,
+                          std::format("{} (Classic)", game.title));
+    if (!frontend::InitHostPlatform())
+    {
+        return ReportInitFailure(game.title);
+    }
+    frontend::IHostVideo& video = frontend::HostVideo();
+    auto machine = machine::Machine::Create(disc, game, video);
+    if (!machine)
+    {
+        return ReportInitFailure(game.title);
+    }
+    ConfigureCards(cfg, cfg_dir);
+    RunPaced(game, *machine, video, disc);
+    machine.reset();
+    frontend::ShutdownPlatform();
+    core::Log::Close();
+    return 0;
 }
 
 int RunApp(int argc, char** argv)
@@ -132,54 +177,37 @@ int RunApp(int argc, char** argv)
         std::fputs(VersionText().c_str(), stdout);
         return 0;
     }
-    const std::filesystem::path exe_dir = host::ExecutableDir();
-    const std::filesystem::path module_path = machine::LoadedGameModule::ResolvePath(exe_dir);
-    const machine::GameModuleHost module_host{.host_version = BOF3_VERSION};
-    std::string module_error;
-    auto game_module = machine::LoadedGameModule::Load(module_path, module_host,
-                                                       host::SdlSharedLibraryOps(), module_error);
-    if (!game_module)
+#ifdef BOF3_SHARED_GAME_MODULE
+    const auto mod = LoadClassicModule(argc > 0 ? argv[0] : nullptr);
+    if (!mod)
     {
-        std::fprintf(stderr, "bof3-classic: %s\n", module_error.c_str());
         return kUsageExitCode;
     }
-    const machine::Game& game = game_module->GameDescriptor();
+    machine::Machine::SetResidentImagePath(mod->Path());
+    const machine::Game& game = mod->GameDescriptor();
+#else
+    const machine::Game& game = game::GameDescriptor();
+#endif
+    const std::filesystem::path exe_dir = frontend::ExecutableDir();
     const std::filesystem::path cfg_dir =
-        host::ResolveConfigDir(game.config_name, FindConfigName(exe_dir));
+        frontend::ResolveConfigDir(game.config_name, FindConfigName(exe_dir));
     const Config cfg = LoadConfig(exe_dir, cfg_dir);
     auto disc = ResolveDisc(opt, cfg, exe_dir, game);
     if (!disc)
     {
-        core::Log::Error("disc", "no valid {} ({}) disc found; pass <DISC> path", game.title,
-                         game.serial);
         return kUsageExitCode;
     }
-    ApplyFaithfulDefaults(opt.fullscreen || cfg.fullscreen,
-                          std::format("{} (Classic)", game.title));
-    if (!host::InitHostPlatform())
-    {
-        return ReportInitFailure(game.title);
-    }
-    host::IHostVideo& video = host::HostVideo();
-    auto machine = machine::Machine::Create(*disc, game, video);
-    if (!machine)
-    {
-        return ReportInitFailure(game.title);
-    }
-    ConfigureCards(cfg, cfg_dir);
-    host::DefaultPadHost input;
-    host::AudioOut audio;
-    RunPaced(*game_module, *machine, video, audio, input);
-    machine.reset();
-    host::ShutdownPlatform();
-    core::Log::Close();
-    return 0;
+    return RunSession(opt, cfg, cfg_dir, game, *disc);
 }
 
-}
-}
+} // namespace
+} // namespace classic
 
+#ifdef BOF3_ANDROID_APP
+extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv)
+#else
 int main(int argc, char** argv)
+#endif
 {
     return classic::RunApp(argc, argv);
 }

@@ -1,0 +1,28 @@
+id: core-no-upper-layer-includes
+language: cpp
+severity: error
+message: src/base/ must stay independent of upper layers (psx, engine, game, sim) and SDL3.
+files:
+  - "src/base/**"
+  - "src/features/rewind/**"
+  - "src/runtime/saves/codec.cpp"
+  - "src/runtime/saves/codec.h"
+ignores:
+  - "src/base/localization.cpp"
+  - "src/base/localization.h"
+  - "src/base/os.cpp"
+  - "src/base/os.h"
+  - "src/base/os_symbolize.cpp"
+  - "src/base/utf8.cpp"
+  - "src/base/utf8.h"
+  - "src/base/worker.cpp"
+  - "src/base/worker.h"
+rule:
+  kind: preproc_include
+  has:
+    field: path
+    any:
+      - kind: string_literal
+        regex: '^"(console/|app/enhanced/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/|runtime/(input|media|settings)/|runtime/saves/(save_cli|saves)\.h|runtime/diagnostics/(audio_recorder|build_info|crash|metrics|observe|spu_log)\.h|base/(localization|utf8|worker)\.h|game/|runtime/sim_setup\.h)'
+      - kind: system_lib_string
+        regex: '^<SDL3/'

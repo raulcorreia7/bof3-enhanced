@@ -1,0 +1,937 @@
+#include "console/bus/address_space.h"
+#include "console/bus/arena.h"
+#include "console/cdrom/cd.h"
+#include "console/cdrom/disc.h"
+#include "console/gpu/video.h"
+#include "console/memcard.h"
+#include "console/psyq/libgpu.h"
+#include "console/snapshot.h"
+#include "console/spu/audio.h"
+#include "console/spu/snd_snapshot.h"
+#include "game/descriptor.h"
+#include "game/emi.h"
+#include "game/native_runtime.h"
+
+#include "base/endian.h"
+#include "base/hash.h"
+#include "platform/video/video.h"
+#include "platform/window/host.h"
+#include "replay_test.h"
+#include "runtime/game.h"
+#include "runtime/images.h"
+#include "runtime/machine.h"
+#include "runtime/overlay_registry.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <native_slots.h>
+#include <new>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#if defined(_WIN32) || defined(__SANITIZE_ADDRESS__)
+#define BOF3_COUNT_FRAME_ALLOCS 0
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define BOF3_COUNT_FRAME_ALLOCS 0
+#else
+#define BOF3_COUNT_FRAME_ALLOCS 1
+#endif
+#else
+#define BOF3_COUNT_FRAME_ALLOCS 1
+#endif
+
+namespace
+{
+std::atomic<bool> s_count_allocs{false};
+std::atomic<std::size_t> s_alloc_count{0U};
+} // namespace
+
+#if BOF3_COUNT_FRAME_ALLOCS
+void* operator new(std::size_t size)
+{
+    if (s_count_allocs.load(std::memory_order_relaxed))
+    {
+        s_alloc_count.fetch_add(1U, std::memory_order_relaxed);
+    }
+    void* const ptr = std::malloc(size == 0U ? 1U : size);
+    if (ptr == nullptr)
+    {
+        std::abort();
+    }
+    return ptr;
+}
+
+void* operator new[](std::size_t size)
+{
+    return ::operator new(size);
+}
+
+void* operator new(std::size_t size, std::align_val_t align)
+{
+    if (s_count_allocs.load(std::memory_order_relaxed))
+    {
+        s_alloc_count.fetch_add(1U, std::memory_order_relaxed);
+    }
+    const std::size_t a = std::max(static_cast<std::size_t>(align), alignof(std::max_align_t));
+    const std::size_t rounded = ((size == 0U ? 1U : size) + a - 1U) & ~(a - 1U);
+    void* const ptr = std::aligned_alloc(a, rounded);
+    if (ptr == nullptr)
+    {
+        std::abort();
+    }
+    return ptr;
+}
+
+void* operator new[](std::size_t size, std::align_val_t align)
+{
+    return ::operator new(size, align);
+}
+
+void operator delete(void* ptr) noexcept
+{
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr) noexcept
+{
+    std::free(ptr);
+}
+
+void operator delete(void* ptr, std::size_t size) noexcept
+{
+    (void)size;
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr, std::size_t size) noexcept
+{
+    (void)size;
+    std::free(ptr);
+}
+
+void operator delete(void* ptr, std::align_val_t align) noexcept
+{
+    (void)align;
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr, std::align_val_t align) noexcept
+{
+    (void)align;
+    std::free(ptr);
+}
+
+void operator delete(void* ptr, std::size_t size, std::align_val_t align) noexcept
+{
+    (void)size;
+    (void)align;
+    std::free(ptr);
+}
+
+void operator delete[](void* ptr, std::size_t size, std::align_val_t align) noexcept
+{
+    (void)size;
+    (void)align;
+    std::free(ptr);
+}
+#endif
+
+#define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
+
+namespace engine::test
+{
+namespace
+{
+constexpr int kSkipExitCode = 77;
+constexpr int kTotalVBlanks = 600;
+constexpr int kSnapshotAfterVBlanks = 300;
+constexpr int kBoundarySearchLimit = 60;
+
+int g_failures = 0;
+
+void Check(bool ok, const char* expr, const char* file, int line)
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, expr);
+        ++g_failures;
+    }
+}
+
+struct RunResult
+{
+    std::uint64_t ram_hash = 0;
+    std::uint64_t audio_hash = core::kFnv1a64OffsetBasis;
+    std::uint64_t snapshot_vsync = 0;
+    std::uint64_t snapshot_audio_hash = core::kFnv1a64OffsetBasis;
+    std::vector<std::uint8_t> mid_snapshot;
+    std::vector<std::uint8_t> final_vram;
+    std::vector<std::uint8_t> final_gpu;
+};
+
+std::uint64_t HashRam()
+{
+    std::vector<std::uint8_t> ram;
+    (void)psx::ActiveArenas()->CaptureSnapshot(ram);
+    return core::Fnv1a64(ram);
+}
+
+std::uint64_t UpdateAudioHash(std::uint64_t state, std::span<const std::int16_t> pcm)
+{
+    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(pcm.data()),
+                                              pcm.size_bytes());
+    return core::Fnv1a64Update(state, bytes);
+}
+
+void VerifyHostPointerFallbackRejected(const machine::Machine& machine)
+{
+    const auto heap_word = std::make_unique<std::uint64_t>(0U);
+    CHECK(psx::PackableGuestAddress(heap_word.get()) == 0U);
+    auto* head =
+        reinterpret_cast<OT_TYPE*>(psx::ActiveArenas()->Region(psx::ArenaId::GfxPrim).data());
+    const OT_TYPE saved = *head;
+    ClearOTagR(head, 1);
+    AddPrim(head, heap_word.get());
+    CHECK(psx::HasGpuTagHostFallback());
+    std::vector<std::uint8_t> rejected;
+    CHECK(machine.Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    CHECK(rejected.empty());
+    psx::ClearGpuTagHostFallback();
+
+    // A copied packet can reach the decoder without passing through the encoder again.
+    DrawOTag(head);
+    CHECK(psx::HasGpuTagHostFallback());
+    CHECK(machine.Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    CHECK(rejected.empty());
+    *head = saved;
+    psx::ClearGpuTagHostFallback();
+    CHECK(!psx::HasGpuTagHostFallback());
+}
+
+bool StepToSnapshotBoundary(machine::Machine& machine, int limit = kBoundarySearchLimit)
+{
+    for (int i = 0; i < limit && !machine.CanSnapshot(); ++i)
+    {
+        if (!machine.RunVBlank(machine::Pads{}).running)
+        {
+            return false;
+        }
+    }
+    return machine.CanSnapshot();
+}
+
+bool RunFreshMachine(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
+                     bool capture_mid, RunResult& out)
+{
+    auto machine = machine::Machine::Create(disc, game, video);
+    CHECK(machine != nullptr);
+    if (!machine)
+    {
+        return false;
+    }
+    CHECK(machine::Machine::Create(disc, game, video) == nullptr);
+
+    out = RunResult{};
+    for (int i = 0; i < kTotalVBlanks; ++i)
+    {
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
+        if (!step.running)
+        {
+            CHECK(step.running);
+            return false;
+        }
+        out.audio_hash = UpdateAudioHash(out.audio_hash, machine->Audio());
+        if (capture_mid && out.mid_snapshot.empty() && i + 1 >= kSnapshotAfterVBlanks &&
+            machine->CanSnapshot())
+        {
+            CHECK(machine->Snapshot(out.mid_snapshot) == psx::SnapshotError::Ok);
+            CHECK(!out.mid_snapshot.empty());
+            out.snapshot_vsync = machine->VSync();
+            out.snapshot_audio_hash = out.audio_hash;
+            VerifyHostPointerFallbackRejected(*machine);
+        }
+    }
+    CHECK(video.CaptureSnapshot(out.final_vram, out.final_gpu));
+    out.ram_hash = HashRam();
+    return true;
+}
+
+void VerifyNoSteadyAllocs(machine::Machine& machine);
+
+void VerifySnapshotRules(machine::Machine& machine)
+{
+    machine::PluginEvents events{.area = 24, .round = 2, .commands_pending = 1};
+    machine.BindPluginEvents(&events);
+    machine.SetSnapshotRules("text=1 scripts=abc");
+    std::vector<std::uint8_t> snapshot;
+    CHECK(machine.Snapshot(snapshot) == psx::SnapshotError::Ok);
+    const auto vsync = machine.VSync();
+    const auto hash = HashRam();
+    events = {};
+    machine.SetSnapshotRules("text=1 scripts=def");
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::RulesMismatch);
+    CHECK(machine.VSync() == vsync && HashRam() == hash);
+    machine.SetSnapshotRules("text=1 scripts=abc");
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::Ok);
+    CHECK(events.area == 24U && events.round == 2U && events.commands_pending == 1U);
+    machine.BindPluginEvents(nullptr);
+    machine.SetSnapshotRules("mods=bounty@1.0#0123456789abcdef");
+    std::vector<std::uint8_t> modded_snapshot;
+    CHECK(machine.Snapshot(modded_snapshot) == psx::SnapshotError::Ok);
+    machine.SetSnapshotRules({});
+    CHECK(machine.Restore(modded_snapshot) == psx::SnapshotError::RulesMismatch);
+    std::vector<std::uint8_t> unmodded_snapshot;
+    CHECK(machine.Snapshot(unmodded_snapshot) == psx::SnapshotError::Ok);
+    machine.SetSnapshotRules("mods=bounty@1.0#0123456789abcdef");
+    CHECK(machine.Restore(unmodded_snapshot) == psx::SnapshotError::RulesMismatch);
+    CHECK(machine.Restore(modded_snapshot) == psx::SnapshotError::Ok);
+    machine.SetSnapshotRules({});
+}
+
+void VerifyPendingTransfer(machine::Machine& machine, std::span<const std::uint8_t> snapshot)
+{
+    auto& arenas = *psx::ActiveArenas();
+    const auto ref = arenas.Reference(psx::ArenaId::Scratchpad, psx::kArenaScratchpadBase, 1U);
+    const auto before = machine.VSync();
+    {
+        const auto pending = arenas.Borrow(ref);
+        CHECK(!pending.Bytes().empty());
+        CHECK(!machine.CanSnapshot());
+        CHECK(machine.Restore(snapshot) == psx::SnapshotError::NotAtBoundary);
+        CHECK(machine.VSync() == before);
+    }
+    CHECK(machine.CanSnapshot());
+}
+
+void VerifyPendingReadback(machine::Machine& machine, psx::IVideo& video,
+                           std::span<const std::uint8_t> snapshot)
+{
+    DR_TPAGE page{};
+    setDrawTPage(&page, 0, 0, 0);
+    DrawPrim(&page);
+    RECT area{0, 0, 2, 1};
+    std::uint32_t pixels = 0;
+    CHECK(StoreImage(&area, &pixels) == 0);
+    CHECK(!machine.CanSnapshot());
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::NotAtBoundary);
+    CHECK(DrawSync(1) == 0);
+    CHECK(machine.CanSnapshot());
+    // Only the SDL_GPU backend defers host readbacks.
+    if (frontend::SoftwareRendering())
+    {
+        return;
+    }
+
+    // Exercise backend refusal after validation, without a pending guest transfer.
+    std::vector<std::uint8_t> before;
+    std::vector<std::uint8_t> after;
+    CHECK(machine.Snapshot(before) == psx::SnapshotError::Ok);
+    const auto vsync = machine.VSync();
+    std::uint32_t pending = ~pixels;
+    video.StoreImage({0, 0, 2, 1}, &pending);
+    CHECK(machine.Snapshot(after) == psx::SnapshotError::InvalidPayload);
+    CHECK(after.empty());
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::InvalidPayload);
+    CHECK(pending == ~pixels);
+    CHECK(video.ExequeSync() == 0);
+    CHECK(pending == pixels);
+    CHECK(machine.VSync() == vsync);
+    CHECK(machine.Snapshot(after) == psx::SnapshotError::Ok);
+    CHECK(after == before);
+}
+
+void VerifyFailedCapture(machine::Machine& machine)
+{
+    std::vector<std::uint8_t> rejected;
+    psx::SetSndSnapshotHooks(
+        &Psx_SndSnapshotSize, +[](void*, std::size_t) -> int { return 0; },
+        &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+    CHECK(machine.Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    CHECK(rejected.empty());
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+    CHECK(machine.CanSnapshot());
+}
+
+void CheckRejectedChunk(machine::Machine& machine, const psx::SnapshotReader& reader,
+                        const psx::ChunkId& id, const psx::SnapshotChunkView* replacement)
+{
+    // Each malformed snapshot has a valid CRC and header.
+    const std::uint64_t before_vsync = machine.VSync();
+    std::vector<std::uint8_t> before;
+    std::vector<std::uint8_t> after;
+    CHECK(machine.Snapshot(before) == psx::SnapshotError::Ok);
+    psx::SnapshotWriter writer(reader.Header().vsync_count);
+    for (const auto& chunk : reader.Chunks())
+    {
+        const auto* part = chunk.id == id ? replacement : &chunk;
+        if (part != nullptr)
+        {
+            CHECK(writer.AddChunk(part->id, part->data, part->version) == psx::SnapshotError::Ok);
+        }
+    }
+    const auto invalid = writer.Finish();
+    CHECK(machine.Restore(invalid) == psx::SnapshotError::InvalidPayload);
+    CHECK(machine.VSync() == before_vsync);
+    CHECK(machine.CanSnapshot());
+    CHECK(machine.Snapshot(after) == psx::SnapshotError::Ok);
+    CHECK(after == before);
+}
+
+void VerifyResidentGpuTags(psx::IDiscSource& disc, machine::Game game, psx::IVideo& video)
+{
+    // A resident packet's length shares the slot with a null, mapped or terminal link.
+    constexpr std::array<std::uint64_t, 3> kTags{0x0900000000000000ULL, 0x0900000080020020ULL,
+                                                 0x09FFFFFFFFFFFFFFULL};
+    auto tags = kTags;
+    std::vector regions(game.resident_state.begin(), game.resident_state.end());
+    std::vector spans(game.resident_pointers.begin(), game.resident_pointers.end());
+    spans.push_back({.region_index = static_cast<std::uint32_t>(regions.size()),
+                     .stride = sizeof(tags[0]),
+                     .count = static_cast<std::uint32_t>(tags.size()),
+                     .gpu_tag = true});
+    regions.push_back({.ptr = tags.data(), .size = sizeof(tags)});
+    game.resident_state = regions;
+    game.resident_pointers = spans;
+
+    auto machine = machine::Machine::Create(disc, game, video);
+    if (!machine || !StepToSnapshotBoundary(*machine, kTotalVBlanks))
+    {
+        CHECK(machine && machine->CanSnapshot());
+        return;
+    }
+    std::vector<std::uint8_t> snapshot;
+    std::vector<std::uint8_t> rejected;
+    spans.back().gpu_tag = false;
+    CHECK(machine->Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    spans.back().gpu_tag = true;
+    CHECK(machine->Snapshot(snapshot) == psx::SnapshotError::Ok);
+    tags[1] = 0x09000000DEADBEEFULL;
+    CHECK(machine->Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    tags[1] = 0x0900000180020020ULL;
+    CHECK(machine->Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
+    CHECK(rejected.empty());
+    CHECK(machine->Restore(snapshot) == psx::SnapshotError::Ok);
+    CHECK(tags == kTags);
+
+    psx::SnapshotReader reader;
+    CHECK(psx::SnapshotReader::Open(snapshot, reader) == psx::SnapshotError::Ok);
+    auto resident = reader.FindChunk(psx::kChunkResident);
+    if (!resident || resident->data.size() < sizeof(tags))
+    {
+        CHECK(false);
+        return;
+    }
+    std::vector<std::uint8_t> corrupt(resident->data.begin(), resident->data.end());
+    std::fill_n(corrupt.end() - sizeof(tags), sizeof(tags[0]), 0xAAU);
+    resident->data = corrupt;
+    CheckRejectedChunk(*machine, reader, psx::kChunkResident, &*resident);
+    CHECK(tags == kTags);
+}
+
+void VerifyDuplicateOwner(machine::Machine& machine)
+{
+    // Change the second ID before the writer computes the CRC. AddChunk rejects duplicates.
+    std::array<std::uint8_t, psx::kSnapshotHeaderSize + (2 * psx::kSnapshotChunkHeaderSize)>
+        bytes{};
+    psx::SnapshotWriter writer(machine.VSync());
+    writer.AttachBuffer(bytes);
+    CHECK(writer.AddChunk(psx::kChunkMeta, {}) == psx::SnapshotError::Ok);
+    CHECK(writer.AddChunk(psx::kChunkRam, {}) == psx::SnapshotError::Ok);
+    std::ranges::copy(psx::kChunkMeta.bytes, bytes.end() - psx::kSnapshotChunkHeaderSize);
+    CHECK(machine.Restore(writer.FinishInPlace()) == psx::SnapshotError::DuplicateChunk);
+}
+
+void VerifyInvalidChunks(machine::Machine& machine, const psx::SnapshotReader& reader)
+{
+    VerifyDuplicateOwner(machine);
+    constexpr std::array kRequired{psx::kChunkMeta,   psx::kChunkImages,   psx::kChunkRam,
+                                   psx::kChunkLowRam, psx::kChunkResident, psx::kChunkCoros,
+                                   psx::kChunkVram,   psx::kChunkGpu,      psx::kChunkGpuExt,
+                                   psx::kChunkSpu,    psx::kChunkSnd,      psx::kChunkCd,
+                                   psx::kChunkXa,     psx::kChunkMemCard,  psx::kChunkKernel};
+    for (const auto& id : kRequired)
+    {
+        auto changed = reader.FindChunk(id);
+        if (!changed || changed->data.empty())
+        {
+            CHECK(changed && !changed->data.empty());
+            return;
+        }
+        CheckRejectedChunk(machine, reader, id, nullptr);
+        auto malformed = *changed;
+        ++malformed.version;
+        CheckRejectedChunk(machine, reader, id, &malformed);
+        malformed = *changed;
+        malformed.data = malformed.data.first(malformed.data.size() - 1U);
+        CheckRejectedChunk(machine, reader, id, &malformed);
+
+        // These owners also reject same-size payloads with invalid internal fields.
+        if (id != psx::kChunkXa && id != psx::kChunkMemCard)
+        {
+            continue;
+        }
+        std::vector<std::uint8_t> invalid(changed->data.begin(), changed->data.end());
+        if (id == psx::kChunkMemCard)
+        {
+            invalid.at(psx::kMemCardSize) ^= 1U;
+        }
+        else
+        {
+            std::ranges::fill(invalid, 0xFFU);
+        }
+        changed->data = invalid;
+        CheckRejectedChunk(machine, reader, id, &*changed);
+    }
+}
+
+void VerifyFailedRestore(machine::Machine& machine, const psx::SnapshotReader& reader,
+                         std::span<const std::uint8_t> snapshot)
+{
+    // Reject a backend restore after the snapshot has passed structural validation.
+    // The machine must not continue from partially restored state.
+    CHECK(StepToSnapshotBoundary(machine));
+    CHECK(reader.FindChunk(psx::kChunkSnd).has_value());
+    psx::SetSndSnapshotHooks(
+        &Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndValidateSnapshot,
+        +[](const void*, std::size_t) -> int { return 0; });
+    CHECK(machine.Restore(snapshot) == psx::SnapshotError::InvalidPayload);
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+    CHECK(!machine.CanSnapshot());
+    CHECK(!machine.RunVBlank(machine::Pads{}).running);
+    CHECK(machine.Audio().empty());
+}
+
+void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
+                              const RunResult& ref)
+{
+    auto machine = machine::Machine::Create(disc, game, video);
+    CHECK(machine != nullptr);
+    if (!machine)
+    {
+        return;
+    }
+    psx::SnapshotReader reader;
+    CHECK(psx::SnapshotReader::Open(ref.mid_snapshot, reader) == psx::SnapshotError::Ok);
+
+    std::uint64_t second_audio = core::kFnv1a64OffsetBasis;
+    for (int i = 0; i < kTotalVBlanks; ++i)
+    {
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
+        CHECK(step.running);
+        second_audio = UpdateAudioHash(second_audio, machine->Audio());
+    }
+    CHECK(HashRam() == ref.ram_hash);
+    CHECK(second_audio == ref.audio_hash);
+
+    CHECK(StepToSnapshotBoundary(*machine));
+    VerifySnapshotRules(*machine);
+    VerifyPendingTransfer(*machine, ref.mid_snapshot);
+    VerifyPendingReadback(*machine, video, ref.mid_snapshot);
+    VerifyFailedCapture(*machine);
+    VerifyInvalidChunks(*machine, reader);
+    CHECK(machine->Restore(ref.mid_snapshot) == psx::SnapshotError::Ok);
+    CHECK(machine->VSync() == ref.snapshot_vsync);
+
+    std::uint64_t restored_audio = ref.snapshot_audio_hash;
+    const int remaining = kTotalVBlanks - static_cast<int>(ref.snapshot_vsync);
+    for (int i = 0; i < remaining; ++i)
+    {
+        const machine::VBlankStep step = machine->RunVBlank(machine::Pads{});
+        CHECK(step.running);
+        restored_audio = UpdateAudioHash(restored_audio, machine->Audio());
+    }
+    CHECK(HashRam() == ref.ram_hash);
+    CHECK(restored_audio == ref.audio_hash);
+    std::vector<std::uint8_t> vram;
+    std::vector<std::uint8_t> gpu;
+    CHECK(video.CaptureSnapshot(vram, gpu));
+    CHECK(vram == ref.final_vram && gpu == ref.final_gpu);
+    VerifyNoSteadyAllocs(*machine);
+
+    VerifyFailedRestore(*machine, reader, ref.mid_snapshot);
+}
+
+void VerifyNoSteadyAllocs(machine::Machine& machine)
+{
+    constexpr int kSteadyWindow = 120;
+    s_alloc_count.store(0U, std::memory_order_relaxed);
+    s_count_allocs.store(true, std::memory_order_release);
+    for (int i = 0; i < kSteadyWindow; ++i)
+    {
+        const machine::VBlankStep step = machine.RunVBlank(machine::Pads{});
+        CHECK(step.running);
+    }
+    s_count_allocs.store(false, std::memory_order_release);
+    const std::size_t steady_allocs = s_alloc_count.load(std::memory_order_relaxed);
+    if (steady_allocs != 0U)
+    {
+        std::fprintf(stderr, "machine_test: %zu steady-state allocations over %d VBlanks\n",
+                     steady_allocs, kSteadyWindow);
+    }
+    CHECK(steady_allocs == 0U);
+}
+
+void VerifyVideoExchange(psx::IVideo& cpu, psx::IVideo& display)
+{
+    cpu.DisplayEnable(true);
+    cpu.DisplayArea(4, 8);
+    cpu.SetDisplayMode({.horizontal_resolution = 2});
+    cpu.DisplayHorizontalRange(600, 3160);
+    cpu.SetAreaStart(1, 2);
+    cpu.SetAreaEnd(255, 239);
+    cpu.SetOffset(-1, 3);
+    cpu.SetMask(1, 0);
+    cpu.SetTextureWindow(7, 3, 5, 1);
+    cpu.SetTexpageMode({.tex_x = 3, .bpp = 1, .dither = 1, .tex_flip_y = 1});
+    constexpr std::uint32_t kPixels = 0x81237FFFU;
+    cpu.LoadImage({4, 8, 2, 1}, &kPixels);
+
+    std::vector<std::uint8_t> vram;
+    std::vector<std::uint8_t> gpu;
+    CHECK(cpu.CaptureSnapshot(vram, gpu));
+    std::vector<std::uint8_t> restored_vram;
+    std::vector<std::uint8_t> restored_gpu;
+    for (auto* target : {&display, &cpu})
+    {
+        target->HardReset();
+        CHECK(target->ValidateSnapshot(vram, gpu));
+        CHECK(target->RestoreSnapshot(vram, gpu));
+        CHECK(target->GetFrameInfo().display_w == 512);
+        CHECK(target->CaptureSnapshot(restored_vram, restored_gpu));
+        CHECK(restored_vram == vram && restored_gpu == gpu);
+        vram.swap(restored_vram);
+        gpu.swap(restored_gpu);
+    }
+    const auto registers = psx::GpuRegisters::Decode(vram, gpu);
+    CHECK(registers && registers->cur_tpage == 0x83U && registers->cur_twin == 0x0828E7C7U &&
+          registers->tex_flip_y && registers->dither_flag && registers->set_mask);
+
+    CHECK(!cpu.RestoreSnapshot(vram, {}));
+    CHECK(cpu.CaptureSnapshot(restored_vram, restored_gpu));
+    CHECK(restored_vram == vram && restored_gpu == gpu);
+}
+
+bool CheckBoundary(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video)
+{
+    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    {
+        VerifyResidentGpuTags(disc, game, video);
+    }
+    const auto cpu = psx::MakeHeadlessVideo();
+    VerifyVideoExchange(*cpu, video);
+    CHECK(machine::test::CheckContinuation(disc, game, *cpu));
+    CHECK(machine::test::CheckContinuation(disc, game, video));
+    RunResult run1;
+    if (RunFreshMachine(disc, game, video, /*capture_mid=*/true, run1))
+    {
+        CHECK(!run1.mid_snapshot.empty());
+        VerifyRestoreDeterminism(disc, game, video, run1);
+    }
+
+    if (g_failures != 0)
+    {
+        std::fprintf(stderr, "machine_test: %d failure(s)\n", g_failures);
+        return false;
+    }
+    std::printf("machine_test: passed (ram=%016llx audio=%016llx)\n",
+                static_cast<unsigned long long>(run1.ram_hash),
+                static_cast<unsigned long long>(run1.audio_hash));
+    return true;
+}
+
+void VerifySoftwareRaster(psx::IVideo& video)
+{
+    video.HardReset();
+    const auto pixel = [&video](std::int16_t x, std::int16_t y)
+    {
+        std::uint32_t pair{};
+        video.StoreImage({x, y, 1, 1}, &pair);
+        return core::ReadLe16(reinterpret_cast<const std::uint8_t*>(&pair));
+    };
+
+    // The translucent quad's shared diagonal must be blended exactly once.
+    constexpr std::uint32_t kQuad[] = {0x2A0000F8, 0, 4, 0x40000, 0x40004};
+    CHECK(video.PushPrim(kQuad, 5) == 5);
+    CHECK(pixel(0, 0) == 15 && pixel(2, 2) == 15 && pixel(3, 3) == 15);
+    CHECK(pixel(4, 4) == 0);
+
+    // Texture index 1 in the first 4-bit texel samples the second entry in CLUT row 8.
+    video.ClearImage({64, 0, 1, 1}, 8, 0, 0);
+    video.ClearImage({1, 8, 1, 1}, 0, 248, 0);
+    video.SetTexpageMode({.tex_x = 1});
+    video.SetMask(1, 0);
+    constexpr std::uint32_t kSprite[] = {0x6D000000, 0x100010, 0x02000000};
+    CHECK(video.PushPrim(kSprite, 3) == 3);
+    CHECK(pixel(16, 16) == 0x83E0);
+    video.SetMask(0, 1);
+    constexpr std::uint32_t kPoint[] = {0x68FF0000, 0x100010};
+    CHECK(video.PushPrim(kPoint, 2) == 2);
+    CHECK(pixel(16, 16) == 0x83E0);
+
+    video.Reset();
+    video.MoveImage({16, 16, 1, 1}, 17, 16);
+    CHECK(pixel(17, 16) == 0x83E0);
+    video.SetAreaEnd(3, 3);
+    video.SetOffset(16, 16);
+    CHECK(video.PushPrim(kQuad, 5) == 5);
+    CHECK(pixel(16, 16) == 0x83E0);
+    CHECK(video.PushPrim(kQuad, 3) == 3);
+}
+
+// The software renderer must draw like Classic and carry a running game through snapshot and
+// restore.
+bool CheckSoftwareRenderer(psx::IDiscSource& disc, const machine::Game& game,
+                           psx::IVideo& /*gpu_video*/)
+{
+    CHECK(frontend::InitHostPlatform());
+    CHECK(frontend::SoftwareRendering());
+    psx::IVideo& video = frontend::HostVideo();
+    VerifySoftwareRaster(video);
+    CHECK(machine::test::CheckContinuation(disc, game, video));
+    RunResult run;
+    if (RunFreshMachine(disc, game, video, /*capture_mid=*/true, run))
+    {
+        CHECK(!run.mid_snapshot.empty());
+        VerifyRestoreDeterminism(disc, game, video, run);
+    }
+    return g_failures == 0;
+}
+
+constexpr std::size_t kTitleEntry = 1U;
+constexpr unsigned long kTitleExportAddress = 0x801D0C04UL;
+constexpr int kTitleBootBudget = 658;
+
+struct TitleTransfer
+{
+    const machine::ProgramImage& image;
+    std::uint32_t image_index;
+    int native_slot;
+};
+
+std::optional<TitleTransfer> FindTitleTransfer(const machine::OverlayRegistry& registry,
+                                               const game::EmiTocEntry& entry)
+{
+    const auto* image = registry.Find(entry.load_arg, entry.first_word);
+    if (image == nullptr || std::string_view(image->name) != "emi/etc/game/01")
+    {
+        return std::nullopt;
+    }
+    const auto index = registry.ImageIndex(*image);
+    if (!index || std::cmp_greater_equal(*index, native_image_count))
+    {
+        return std::nullopt;
+    }
+    const int slot = native_images[*index].slot;
+    if (slot < 0 || slot >= native_slot_count)
+    {
+        return std::nullopt;
+    }
+    return TitleTransfer{*image, *index, slot};
+}
+
+void CheckTitlePending(const machine::Machine& machine, const TitleTransfer& title,
+                       std::span<const std::uint8_t> payload)
+{
+    CHECK(!machine.Images().IsInstalled(title.image));
+    CHECK(native_slot_current[title.native_slot] == -1);
+    std::vector<std::uint8_t> rejected;
+    CHECK(!machine.Images().CanSnapshot());
+    CHECK(machine.Snapshot(rejected) == psx::SnapshotError::NotAtBoundary);
+    CHECK(rejected.empty());
+    const auto* guest = static_cast<const std::uint8_t*>(psx::HostPointer(title.image.destination));
+    CHECK(guest != nullptr);
+    if (guest != nullptr)
+    {
+        const auto copied = std::span(guest, payload.size());
+        CHECK(std::ranges::equal(copied.first(psx::kSectorSize), payload.first(psx::kSectorSize)));
+        CHECK(!std::ranges::equal(copied, payload));
+    }
+}
+
+void CheckCancelledTitleTransfer(machine::Machine& machine, const TitleTransfer& title,
+                                 const game::EmiTocEntry& entry)
+{
+    auto* loader = game::EmiLoader::Active();
+    CHECK(loader != nullptr && *game::NativeEmiStepPtr() != 0U);
+    if (loader == nullptr)
+    {
+        return;
+    }
+    loader->ResetPending();
+    CHECK(!machine.Images().PendingTransferImage());
+
+    // Exercise the port hook with the final callback's arguments. The interrupted
+    // game coroutine is not resumed here, so no additional CD data is delivered.
+    constexpr auto kSectorBytes = static_cast<std::uint32_t>(psx::kSectorSize);
+    const std::uint32_t tail_offset = ((entry.size - 1U) / kSectorBytes) * kSectorBytes;
+    CHECK(loader->OnLoadEntry(entry.load_arg + tail_offset, entry.first_word,
+                              entry.size - tail_offset) == 0);
+    CHECK(!machine.Images().IsInstalled(title.image));
+    CHECK(!machine.Images().PendingTransferImage());
+    CHECK(native_slot_current[title.native_slot] == -1);
+}
+
+void CheckLoadedTitle(const machine::Machine& machine, const TitleTransfer& title,
+                      const game::EmiTocEntry& entry, std::span<const std::uint8_t> payload)
+{
+    CHECK(!machine.Images().PendingTransferImage());
+    const bool native_slot_owns_title =
+        std::cmp_equal(native_slot_current[title.native_slot], title.image_index);
+    CHECK(native_slot_owns_title);
+    if (native_slot_owns_title)
+    {
+        CHECK(native_slot_find(kTitleExportAddress, "GAME/01 entry", "machine_emi_test") !=
+              nullptr);
+    }
+    const auto* copied = static_cast<const std::uint8_t*>(psx::HostPointer(entry.load_arg));
+    CHECK(copied != nullptr && std::ranges::equal(payload, std::span(copied, payload.size())));
+}
+
+enum class TitleRun : std::uint8_t
+{
+    Cancel,
+    Complete,
+};
+
+bool RunTitleTransfer(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
+                      const game::EmiTocEntry& entry, std::span<const std::uint8_t> payload,
+                      TitleRun run)
+{
+    const auto machine = machine::Machine::Create(disc, game, video);
+    if (!machine)
+    {
+        return false;
+    }
+    const auto title = FindTitleTransfer(machine->Images(), entry);
+    if (!title)
+    {
+        return false;
+    }
+    CHECK(native_slot_current[title->native_slot] == -1);
+    bool saw_pending = false;
+    bool saw_loading = false;
+    for (int tick = 0; tick < kTitleBootBudget && machine->RunVBlank({}).running; ++tick)
+    {
+        saw_loading |= game.loading_title();
+        if (machine->Images().PendingTransferImage() == title->image_index)
+        {
+            CheckTitlePending(*machine, *title, payload);
+            saw_pending = true;
+            if (run == TitleRun::Cancel)
+            {
+                CheckCancelledTitleTransfer(*machine, *title, entry);
+                std::printf("machine_emi_test: reset pending GAME/01 at VBlank %llu\n",
+                            static_cast<unsigned long long>(machine->VSync()));
+                return true;
+            }
+        }
+        if (machine->Images().IsInstalled(title->image))
+        {
+            CheckLoadedTitle(*machine, *title, entry, payload);
+            std::printf("machine_emi_test: GAME/01 installed at VBlank %llu (%zu bytes)\n",
+                        static_cast<unsigned long long>(machine->VSync()), payload.size());
+            return saw_pending && saw_loading;
+        }
+    }
+    std::fprintf(stderr, "machine_emi_test: GAME/01 did not reach the expected boundary\n");
+    return false;
+}
+
+bool CheckRetailEmi(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video)
+{
+    if (game.loading_title == nullptr || !psx::VerifyDisc(disc, game.serial, game.boot_exe).ok)
+    {
+        return false;
+    }
+    const auto archive = disc.ReadFile("BIN/ETC/GAME.EMI");
+    std::vector<game::EmiTocEntry> entries;
+    if (!archive || !game::ParseEmiToc(*archive, entries) || entries.size() <= kTitleEntry)
+    {
+        return false;
+    }
+    const auto& entry = entries[kTitleEntry];
+    if (entry.type != 0U || entry.size <= psx::kSectorSize || entry.size % psx::kSectorSize == 0U)
+    {
+        return false;
+    }
+    const auto payload = std::span(*archive).subspan(entry.data_offset, entry.size);
+    CHECK(RunTitleTransfer(disc, game, video, entry, payload, TitleRun::Complete));
+    CHECK(RunTitleTransfer(disc, game, video, entry, payload, TitleRun::Cancel));
+    CHECK(RunTitleTransfer(disc, game, video, entry, payload, TitleRun::Complete));
+    return g_failures == 0;
+}
+
+int RunMachineBoundaryTest(std::string_view mode)
+{
+    const char* env_disc = std::getenv("BOF3_DISC");
+    if (env_disc == nullptr || env_disc[0] == '\0')
+    {
+        std::printf("machine_test: skipped (BOF3_DISC not set)\n");
+        return kSkipExitCode;
+    }
+    const std::filesystem::path disc_path(env_disc);
+    if (!std::filesystem::exists(disc_path))
+    {
+        std::printf("machine_test: skipped (disc not found: %s)\n", env_disc);
+        return kSkipExitCode;
+    }
+
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+    frontend::SetHeadlessMode(true);
+    psx::SetFastCdLoad(mode != "--emi");
+
+    const machine::Game& game = game::GameDescriptor();
+    const std::array<std::filesystem::path, 1> candidates{disc_path};
+    const auto disc = psx::LocateDisc(candidates, game.boot_exe);
+    CHECK(disc != nullptr);
+    if (!disc)
+    {
+        return 1;
+    }
+    if (mode == "--emi" && disc->Cue().empty())
+    {
+        std::puts("machine_emi_test: skipped (BOF3_DISC must select a retail CUE or BIN)");
+        return kSkipExitCode;
+    }
+
+    psx::IVideo& video = frontend::DefaultVideo();
+    auto check = CheckBoundary;
+    if (mode == "--emi")
+    {
+        check = CheckRetailEmi;
+    }
+    else if (mode == "--software")
+    {
+        check = CheckSoftwareRenderer;
+    }
+    else if (mode == "--replay")
+    {
+        check = machine::test::CheckSchedules;
+    }
+    const bool ok = check(*disc, game, video);
+    frontend::ShutdownPlatform();
+    return ok ? 0 : 1;
+}
+
+} // namespace
+} // namespace engine::test
+
+int main(int argc, char** argv)
+{
+    return engine::test::RunMachineBoundaryTest(argc == 2 ? std::string_view(argv[1])
+                                                          : std::string_view{});
+}

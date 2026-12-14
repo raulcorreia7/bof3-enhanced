@@ -17,6 +17,7 @@ class OverlayRegistry
 {
 public:
     using OnChangeFn = void (*)(const OverlayRegistry&, void*);
+    using AfterRestoreFn = void (*)();
 
     struct SlotHooks
     {
@@ -26,6 +27,12 @@ public:
     };
 
     static constexpr std::uint32_t kNoExecImage = std::numeric_limits<std::uint32_t>::max();
+
+    struct InstalledImageRecord
+    {
+        std::uint32_t index = 0;
+        std::uint32_t first_word = 0;
+    };
 
     explicit OverlayRegistry(std::span<const ProgramImage> images);
     ~OverlayRegistry();
@@ -74,6 +81,17 @@ public:
         return m_pending_transfer_image;
     }
 
+    [[nodiscard]] bool CanSnapshot() const
+    {
+        return !m_active_exec_image.has_value() && !m_pending_transfer_image.has_value();
+    }
+
+    [[nodiscard]] std::vector<std::uint8_t> SerializeImagesChunk() const;
+    void SerializeImagesChunk(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] bool ValidateImagesChunk(std::span<const std::uint8_t> data,
+                                           std::vector<InstalledImageRecord>& out_records) const;
+    void RestoreInstalledImages(std::span<const InstalledImageRecord> records);
+
     void SetOnChange(OnChangeFn on_change, void* user = nullptr)
     {
         m_on_change = on_change;
@@ -87,6 +105,8 @@ public:
             m_on_change(*this, m_on_change_user);
         }
     }
+
+    void SetAfterRestore(AfterRestoreFn after_restore) { m_after_restore = after_restore; }
 
     void SetSlotHooks(SlotHooks hooks) { m_slot_hooks = hooks; }
 
@@ -115,6 +135,7 @@ private:
     std::optional<std::uint32_t> m_pending_transfer_image;
     OnChangeFn m_on_change = nullptr;
     void* m_on_change_user = nullptr;
+    AfterRestoreFn m_after_restore = nullptr;
     SlotHooks m_slot_hooks{};
     const OverlayRegistry* m_prev_active = nullptr;
 };
@@ -122,4 +143,4 @@ private:
 [[nodiscard]] std::string FormatUnboundCall(const OverlayRegistry* registry, std::uint32_t address,
                                             const char* name);
 
-}
+} // namespace machine

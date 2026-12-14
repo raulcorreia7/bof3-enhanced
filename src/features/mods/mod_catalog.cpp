@@ -1,0 +1,398 @@
+#include "features/mods/mod_catalog.h"
+
+#include "base/localization.h"
+#include "features/mods/v1/manifest.h"
+#include "runtime/pack_archive.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace engine
+{
+namespace
+{
+constexpr std::size_t kManifestLimit = 4096;
+constexpr std::size_t kDocumentLimit = 64UZ * 1024;
+constexpr std::size_t kNameLimit = 128;
+constexpr std::string_view kLocalizationAsset = "assets/localization.toml";
+
+std::set<std::filesystem::path> Candidates(const std::filesystem::path& directory)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_directory(std::filesystem::symlink_status(directory, ec)))
+    {
+        return {};
+    }
+
+    // Keep only the first 32 filenames, independent of filesystem iteration order.
+    std::set<std::filesystem::path> paths;
+    for (std::filesystem::directory_iterator it(directory, ec), end; it != end; it.increment(ec))
+    {
+        if (it->path().extension() != ".pk4" ||
+            !std::filesystem::is_regular_file(it->symlink_status(ec)))
+        {
+            continue;
+        }
+        paths.insert(it->path());
+        if (paths.size() > kMaxCatalogPacks)
+        {
+            paths.erase(std::prev(paths.end()));
+        }
+    }
+    return paths;
+}
+
+std::string ReadText(const PackArchive& pack, std::string_view path, std::size_t limit)
+{
+    const auto size = pack.FileSize(path);
+    if (!size || *size == 0 || *size > limit)
+    {
+        return {};
+    }
+    std::string text(static_cast<std::size_t>(*size), '\0');
+    const auto count = pack.Read(path, 0, std::as_writable_bytes(std::span(text)));
+    if (!count || *count != text.size() || text.contains('\0'))
+    {
+        return {};
+    }
+    return text;
+}
+
+std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) ||
+        std::filesystem::file_size(path, ec) > kArchiveLimit)
+    {
+        return nullptr;
+    }
+    constexpr PackLimits kLimits{.max_entries = 1024, .max_total_size = kArchiveLimit};
+    return PackArchive::Open(path, kLimits);
+}
+
+} // namespace
+
+bool ValidModId(std::string_view id)
+{
+    return !id.empty() && id.size() <= kNameLimit && !id.starts_with('-') && !id.ends_with('-') &&
+           !id.contains("--") &&
+           id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string_view::npos;
+}
+
+bool ValidModLabel(std::string_view name)
+{
+    constexpr auto kDelete = 0x7f;
+    return name.size() <= kNameLimit && name.find_first_not_of(' ') != std::string_view::npos &&
+           std::ranges::none_of(name, [](char c)
+                                { return static_cast<unsigned char>(c) < ' ' || c == kDelete; });
+}
+
+namespace
+{
+// Resolve the optional indexed texture inside this pack's mount. Only the four
+// pixel indices can enter the normalized palette, which also fingerprints the asset.
+bool ReadTheme(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
+{
+    mod.theme = ReadText(pack, "theme.toml", kDocumentLimit);
+    if (!manifest.emblem)
+    {
+        return !mod.theme.empty();
+    }
+    constexpr std::string_view kAsset = "assets/ui/emblem.txt";
+    constexpr std::size_t kPixelCount = 16UZ * 16UZ;
+    if (mod.theme.empty() || *manifest.emblem != kAsset)
+    {
+        return false;
+    }
+    const auto pixels = ReadText(pack, kAsset, kPixelCount);
+    if (pixels.size() != kPixelCount || pixels.find_first_not_of("0123") != std::string::npos)
+    {
+        return false;
+    }
+    mod.theme += "\nemblem = \"" + pixels + "\"\n";
+    return true;
+}
+
+bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
+{
+    mod.localization = ReadText(pack, kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
+    if (!manifest.font)
+    {
+        return !mod.localization.empty();
+    }
+    constexpr std::string_view kFont = "assets/localization.hex";
+    if (*manifest.font != kFont)
+    {
+        return false;
+    }
+    mod.font_hex = ReadText(pack, kFont, ui::Localization::kMaxCatalogBytes);
+    return !mod.localization.empty() && !mod.font_hex.empty();
+}
+
+bool ReadPayload(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
+{
+    if (manifest.theme == "theme.toml")
+    {
+        return ReadTheme(pack, manifest, mod);
+    }
+    if (manifest.profile == "profile.toml")
+    {
+        mod.profile = ReadText(pack, "profile.toml", kDocumentLimit);
+        return !mod.profile.empty();
+    }
+    if (manifest.localization == kLocalizationAsset)
+    {
+        return ReadLanguage(pack, manifest, mod);
+    }
+    return false;
+}
+
+bool ReadScripts(const PackArchive& pack, ModPack& mod)
+{
+    for (const std::string_view name : {"control.luau", "data.luau"})
+    {
+        const std::string path = "scripts/" + std::string(name);
+        if (pack.Find(path) != PackEntry::file)
+        {
+            continue;
+        }
+        auto source = ReadText(pack, path, kDocumentLimit);
+        if (source.empty())
+        {
+            return false;
+        }
+        mod.scripts.emplace(name, std::move(source));
+    }
+    return !mod.scripts.empty();
+}
+
+bool ReadThemeEntry(const PackArchive& pack, bool flagged, ModPack& mod)
+{
+    mod.theme = ReadText(pack, "assets/themes/" + mod.id + ".toml", kDocumentLimit);
+    if (mod.theme.empty())
+    {
+        return false;
+    }
+    if (!flagged)
+    {
+        return true;
+    }
+    constexpr std::size_t kPixelCount = 16UZ * 16UZ;
+    auto pixels = ReadText(pack, "assets/themes/" + mod.id + ".txt", kPixelCount + 1U);
+    if (pixels.ends_with('\n'))
+    {
+        pixels.pop_back();
+    }
+    if (pixels.size() != kPixelCount || pixels.find_first_not_of("0123") != std::string::npos)
+    {
+        return false;
+    }
+    mod.theme += "\nemblem = \"" + pixels + "\"\n";
+    return true;
+}
+
+bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
+{
+    constexpr std::string_view kPrefix = "locale-";
+    if (!mod.id.starts_with(kPrefix) || mod.id.size() == kPrefix.size())
+    {
+        return false;
+    }
+    const std::string code = mod.id.substr(kPrefix.size());
+    mod.localization = ReadText(pack, "assets/localizations/" + code + ".toml",
+                                ui::Localization::kMaxCatalogBytes);
+    if (mod.localization.empty())
+    {
+        return false;
+    }
+    if (!flagged)
+    {
+        return true;
+    }
+    mod.font_hex =
+        ReadText(pack, "assets/localizations/" + code + ".hex", ui::Localization::kMaxCatalogBytes);
+    return !mod.font_hex.empty();
+}
+
+std::optional<ModPack> ReadBundleEntry(const PackArchive& pack,
+                                       const modding::v1::BundleEntry& entry,
+                                       modding::v1::BundleKind kind,
+                                       const std::filesystem::path& filename)
+{
+    ModPack mod;
+    mod.filename = filename;
+    mod.id = entry.id;
+    mod.name = entry.name;
+    if (!ValidModId(mod.id) || !ValidModLabel(mod.name))
+    {
+        return std::nullopt;
+    }
+    const bool valid = kind == modding::v1::BundleKind::Themes
+                           ? ReadThemeEntry(pack, entry.flagged, mod)
+                           : ReadLanguageEntry(pack, entry.flagged, mod);
+    return valid ? std::optional<ModPack>{std::move(mod)} : std::nullopt;
+}
+
+bool ValidBundleHeader(const modding::v1::BundleManifest& bundle)
+{
+    return ValidModId(bundle.id) && ValidModLabel(bundle.name) &&
+           (!bundle.description || ValidModLabel(*bundle.description));
+}
+
+// Duplicate IDs are collected here and erased by the caller, so a filename
+// cannot decide which pack wins.
+void AppendPack(std::vector<ModPack>& mods, std::set<std::string>& ids,
+                std::set<std::string>& duplicates, ModPack mod)
+{
+    if (!ids.insert(mod.id).second)
+    {
+        duplicates.insert(mod.id);
+    }
+    mods.push_back(std::move(mod));
+}
+
+bool ReadIdentity(const modding::v1::PackManifest& manifest, ModPack& mod)
+{
+    mod.id = manifest.id;
+    mod.name = manifest.name;
+    mod.description = manifest.description.value_or(std::string{});
+    return (!manifest.description || ValidModLabel(mod.description)) && ValidModId(mod.id) &&
+           ValidModLabel(mod.name);
+}
+
+std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackManifest& manifest,
+                                  std::string text, const std::filesystem::path& filename)
+{
+    ModPack mod;
+    mod.filename = filename;
+    if (!ReadIdentity(manifest, mod))
+    {
+        return std::nullopt;
+    }
+    if (!manifest.script)
+    {
+        return ReadPayload(pack, manifest, mod) ? std::optional{std::move(mod)} : std::nullopt;
+    }
+    mod.mod = std::move(manifest.script);
+    mod.manifest_text = std::move(text);
+    return ReadScripts(pack, mod) ? std::optional{std::move(mod)} : std::nullopt;
+}
+
+std::vector<ModPack> ReadBundle(const PackArchive& pack, const modding::v1::BundleManifest& bundle,
+                                const std::filesystem::path& filename)
+{
+    if (!ValidBundleHeader(bundle) || bundle.entries.empty() ||
+        bundle.entries.size() > kMaxCatalogPacks)
+    {
+        return {};
+    }
+    std::vector<ModPack> mods;
+    std::set<std::string> ids;
+    std::set<std::string> duplicates;
+    for (const auto& entry : bundle.entries)
+    {
+        auto mod = ReadBundleEntry(pack, entry, bundle.kind, filename);
+        if (!mod)
+        {
+            return {};
+        }
+        AppendPack(mods, ids, duplicates, std::move(*mod));
+    }
+    std::erase_if(mods, [&](const ModPack& mod) { return duplicates.contains(mod.id); });
+    return mods;
+}
+
+enum class CatalogFile : std::uint8_t
+{
+    Single,
+    Bundle,
+    Any,
+};
+
+std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogFile accept)
+{
+    const auto pack = OpenArchive(path);
+    if (!pack)
+    {
+        return {};
+    }
+    auto text = ReadText(*pack, "mod.toml", kManifestLimit);
+    auto manifest = modding::v1::ParseCatalogManifest(text);
+    if (!manifest)
+    {
+        return {};
+    }
+    if (auto* single = std::get_if<modding::v1::PackManifest>(&*manifest))
+    {
+        if (accept == CatalogFile::Bundle)
+        {
+            return {};
+        }
+        auto mod = ReadSingle(*pack, *single, std::move(text), path.filename());
+        std::vector<ModPack> mods;
+        if (mod)
+        {
+            mods.push_back(std::move(*mod));
+        }
+        return mods;
+    }
+    return accept == CatalogFile::Single
+               ? std::vector<ModPack>{}
+               : ReadBundle(*pack, std::get<modding::v1::BundleManifest>(*manifest),
+                            path.filename());
+}
+
+} // namespace
+
+std::optional<ModPack> ReadModFile(const std::filesystem::path& path)
+{
+    auto mods = ReadCatalogFile(path, CatalogFile::Single);
+    return mods.empty() ? std::nullopt : std::optional{std::move(mods.front())};
+}
+
+std::vector<ModPack> ReadBundleFile(const std::filesystem::path& path)
+{
+    return ReadCatalogFile(path, CatalogFile::Bundle);
+}
+
+bool CanAddMod(const std::filesystem::path& directory, std::string_view id)
+{
+    const auto paths = Candidates(directory);
+    return paths.size() < kMaxCatalogPacks && std::ranges::none_of(
+                                                  paths,
+                                                  [&](const auto& file)
+                                                  {
+                                                      const auto pack = ReadModFile(file);
+                                                      return pack && pack->id == id;
+                                                  });
+}
+
+std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory)
+{
+    std::vector<ModPack> mods;
+    std::set<std::string> ids;
+    std::set<std::string> duplicates;
+    for (const auto& path : Candidates(directory))
+    {
+        for (auto& mod : ReadCatalogFile(path, CatalogFile::Any))
+        {
+            AppendPack(mods, ids, duplicates, std::move(mod));
+        }
+    }
+    std::erase_if(mods, [&](const ModPack& mod) { return duplicates.contains(mod.id); });
+    return mods;
+}
+} // namespace engine

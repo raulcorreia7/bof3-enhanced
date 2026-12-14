@@ -1,0 +1,1392 @@
+#include "console/cdrom/cd.h"
+#include "console/cdrom/disc.h"
+#include "console/memcard.h"
+#include "console/snapshot.h"
+
+#include "base/fs.h"
+#include "base/log.h"
+#include "base/strings.h"
+#if BOF3_FEATURE_CHEATS
+#include "features/cheats/cheats.h"
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
+#include "runtime/diagnostics/crash.h"
+#endif
+#include "features/registry.h"
+#include "runtime/asset_mount.h"
+#include "runtime/input/keybindings.h"
+#ifdef BOF3_MOD_MANAGER
+#include "runtime/media/opening.h"
+#endif
+#include "base/worker.h"
+#include "platform/video/video.h"
+#include "platform/window/host.h"
+#include "runtime/diagnostics/digest_log.h"
+#include "runtime/diagnostics/metrics.h"
+#include "runtime/game.h"
+#include "runtime/images.h"
+#include "runtime/machine.h"
+#include "runtime/overlay_registry.h"
+#include "runtime/saves/saves.h"
+#include "runtime/settings/options.h"
+#include "runtime/settings/settings_table.h"
+#include "session.h"
+#include "ui/screens/overlay.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <future>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace engine
+{
+namespace
+{
+std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const machine::Game& game)
+{
+    const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
+    return res.ok ? std::string{} : WrongDiscSentence(res.found_serial, game, res.reason);
+}
+
+std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
+                                             const machine::Game& game, std::string& problem)
+{
+    const std::array one = {path};
+    auto disc = psx::LocateDisc(one, game.boot_exe, game.catalog);
+    if (!disc)
+    {
+        problem = std::format(
+            R"("{}" holds no {} disc. Drop a .cue, a .bin or .iso image, an extracted folder or its BIN directory.)",
+            path.string(), game.title);
+        return nullptr;
+    }
+    problem = VerifyDiscOrSentence(*disc, game);
+    return problem.empty() ? std::move(disc) : nullptr;
+}
+
+void OpenLogSink(const Session& app, const std::filesystem::path& exe_dir,
+                 const std::filesystem::path& settings_dir)
+{
+    if (!app.options.log_file.empty())
+    {
+        core::Log::Open(app.options.log_file);
+        return;
+    }
+    if (!Windowed(app.options))
+    {
+        return;
+    }
+    const std::string log_name = std::format("{}.log", app.game->config_name);
+    if (!exe_dir.empty() && core::Log::Open(exe_dir / log_name))
+    {
+        return;
+    }
+    if (!settings_dir.empty())
+    {
+        core::Log::Open(settings_dir / log_name);
+    }
+}
+
+void ConfigureLogging(const Session& app, const std::filesystem::path& exe_dir,
+                      const std::filesystem::path& settings_dir)
+{
+    auto level = core::Log::Level::Info;
+    for (const std::string& name : {app.settings.log_level, app.options.log_level})
+    {
+        if (name.empty())
+        {
+            continue;
+        }
+        if (const auto parsed = core::Log::ParseChannelLevel(name))
+        {
+            level = *parsed;
+        }
+        else
+        {
+            core::Log::Warn(
+                "settings",
+                R"("{}" is not a log level (off, error, warn, info, debug, trace); using "info")",
+                name);
+        }
+    }
+    core::Log::SetLevel(core::Log::Shift(level, app.options.verbosity));
+    core::Log::ClearChannelLevels();
+    for (const std::string& spec : {app.settings.log_channels, app.options.log_channels})
+    {
+        std::string err;
+        if (!spec.empty() && !core::Log::ApplyChannelSpec(spec, &err))
+        {
+            core::Log::Warn("settings", R"(invalid log channel filter "{}": {})", spec, err);
+        }
+    }
+    OpenLogSink(app, exe_dir, settings_dir);
+}
+
+std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
+                                                     const std::filesystem::path& exe_dir,
+                                                     const std::filesystem::path& settings_dir,
+                                                     const machine::Game& game,
+                                                     std::string& problem)
+{
+    std::error_code cwd_error;
+    const auto candidates =
+        DiscCandidates(app.settings, exe_dir, std::filesystem::current_path(cwd_error));
+    auto disc = psx::LocateDisc(app.options.disc, candidates, game.boot_exe, game.catalog);
+    if (!disc)
+    {
+        if (!app.options.disc.empty())
+        {
+            problem =
+                std::format(R"(No {} disc found at "{}".)", game.title, app.options.disc.string());
+            core::Log::Error("disc", "{}", problem);
+            return nullptr;
+        }
+        problem = std::format("No {} disc was found.", game.title);
+        const std::string command = app.CommandName();
+        const auto cfg_path = settings_dir / std::format("{}.toml", game.config_name);
+        core::Log::Error(
+            "disc",
+            R"(no {} disc found; pass a .cue, .bin or .iso image, extracted folder or BIN directory as "{} DISC", put {} beside the extracted files, or set path under [disc] in "{}" (supported: serial {}))",
+            game.title, command, command, cfg_path.string(), game.serial);
+        return nullptr;
+    }
+    problem = VerifyDiscOrSentence(*disc, game);
+    if (!problem.empty())
+    {
+        core::Log::Error("disc", R"("{}" is not the supported disc: {})", disc->Describe(),
+                         problem);
+        return nullptr;
+    }
+    return disc;
+}
+
+Settings VanillaSettings()
+{
+    Settings settings;
+    ApplyVanillaSettings(settings);
+    return settings;
+}
+
+std::filesystem::path WritableSettingsFile(const Options& options, const machine::Game& game,
+                                           const std::filesystem::path& settings_path,
+                                           const std::filesystem::path& preferred_dir)
+{
+    if (options.vanilla)
+    {
+        return {};
+    }
+    std::error_code ec;
+    return std::filesystem::exists(settings_path, ec)
+               ? settings_path
+               : ResolveConfigPath(options, preferred_dir, game.config_name);
+}
+
+bool OpenTelemetryOutputs(Session& app)
+{
+    if (!app.options.audio_out.empty() && !app.audio_out.Open(app.options.audio_out))
+    {
+        return false;
+    }
+    if (!app.options.spu_log.empty() && !app.spu_log.Open(app.options.spu_log))
+    {
+        return false;
+    }
+    if (!app.options.digest_log.empty())
+    {
+        app.digest_log.SetPath(app.options.digest_log);
+        if (!app.features.Start(app.digest_log))
+        {
+            return false;
+        }
+        app.observer.SetDigestLogger(app.digest_log.Logger());
+    }
+    return true;
+}
+
+void ApplyRuntimeCliHints(Session& app)
+{
+    if (app.options.offscreen)
+    {
+        frontend::PreferOffscreenVideo();
+    }
+    if (app.options.dev_mode)
+    {
+        app.settings.developer_mode = true;
+    }
+}
+
+void OnSessionImagesChanged(const machine::OverlayRegistry& registry, void* user)
+{
+    if (auto* app = static_cast<Session*>(user); app != nullptr)
+    {
+        app->observer.OnImagesChanged(registry);
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
+        app->battle_ff.OnImagesChanged(registry);
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+        app->auto_save_area.OnImagesChanged(registry);
+#endif
+    }
+}
+
+void SyncMemCardSelection(Session& app)
+{
+    if (!app.async_card_store.Active())
+    {
+        return;
+    }
+    const std::array<std::string_view, 2> names = {app.settings.memcard_slot1,
+                                                   app.settings.memcard_slot2};
+    for (int port = 0; port < 2; ++port)
+    {
+        const std::string_view raw = names[static_cast<std::size_t>(port)];
+        const std::string normalized = psx::CDiskCardStore::NormalizeCardName(port, raw);
+        if (app.async_card_store.CardName(port) == normalized)
+        {
+            continue;
+        }
+        SharedDiskWorker().Flush();
+        app.async_card_store.SetCardName(port, raw);
+        psx::SetMemCardName(port, raw);
+    }
+}
+
+machine::Machine* ResetMachineForOverlay(Session& app, psx::IDiscSource& disc,
+                                         frontend::IHostVideo& video)
+{
+    return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr;
+}
+
+machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
+                                         frontend::IHostVideo& video)
+{
+    if (!CreateOrResetMachine(app, disc, video))
+    {
+        return nullptr;
+    }
+    app.machine->SetSkipLogo(true);
+    return app.machine.get();
+}
+
+const char* RngModeLogName(machine::RngMode mode)
+{
+    switch (mode)
+    {
+    case machine::RngMode::Permuted:
+        return "permuted";
+    case machine::RngMode::XoshiroMix:
+        return "xoshiro";
+    case machine::RngMode::Original:
+        return "original";
+    }
+    return "original";
+}
+
+// Only inputs to the simulation belong here. The kernel saves the RNG stream
+// and backend in snapshots, while a recording also needs its initial mode.
+void AppendQolRules(std::string& rules, const CheatSettings& c)
+{
+    const CheatSettings retail{};
+    const std::pair<std::string_view, int CheatSettings::*> dials[] = {
+        {"encounter_rate", &CheatSettings::encounter_rate},
+        {"bench_exp", &CheatSettings::bench_exp_percent},
+        {"learn", &CheatSettings::learn_rate_mode},
+        {"steal", &CheatSettings::steal_rate_mode},
+        {"escape", &CheatSettings::escape_rate_mode},
+        {"master_penalty", &CheatSettings::master_penalty_mode},
+        {"master_level", &CheatSettings::master_level_mode},
+        {"recovery", &CheatSettings::post_battle_recovery},
+        {"step_regen", &CheatSettings::field_step_regen},
+        {"ap_cost", &CheatSettings::ap_cost_percent},
+        {"dragon_ap", &CheatSettings::dragon_ap_percent},
+        {"shop_buy", &CheatSettings::shop_buy_percent},
+        {"shop_sell", &CheatSettings::shop_sell_percent},
+        {"fairy", &CheatSettings::fairy_speed},
+        {"fishing", &CheatSettings::fishing_tension_mode},
+        {"desert_water", &CheatSettings::desert_water_mode},
+    };
+    for (const auto& [name, field] : dials)
+    {
+        if (c.*field != retail.*field)
+        {
+            rules += std::format(" {}={}", name, c.*field);
+        }
+    }
+    if (c.master_learn_all)
+    {
+        rules += " master_learn_all=true";
+    }
+    if (c.always_run)
+    {
+        rules += " always_run=true";
+    }
+}
+
+std::string SimulationRules(const Session& app)
+{
+    const auto& s = app.settings;
+    const auto& c = s.cheats;
+    auto rules =
+        std::format("vanilla={} fast_cd={} text={} rollback={} desert={} "
+                    "no_encounters={} exp={} zenny={} drops={}",
+                    app.options.vanilla, EffectiveFastCdLoad(app.options, s), s.message_speed,
+                    s.fix_item_rollback, s.fix_desert_notes, c.no_random_encounters,
+                    c.exp_multiplier, c.zenny_multiplier, c.drop_rate_multiplier);
+    if (c.item_multiplier > 1)
+    {
+        rules += std::format(" items={}", c.item_multiplier);
+    }
+    if (c.fast_run)
+    {
+        rules += " fast_run=true";
+    }
+    if (c.bounty || c.second_wind || c.shared_training)
+    {
+        rules += std::format(" bounty={} second_wind={} shared_training={}", c.bounty,
+                             c.second_wind, c.shared_training);
+    }
+    AppendQolRules(rules, c);
+    if (!app.asset_fingerprint.empty())
+    {
+        rules += " assets=" + app.asset_fingerprint;
+    }
+#ifdef BOF3_MOD_MANAGER
+    if (const std::string mods = app.mods.ActiveModSetToken(); !mods.empty())
+    {
+        rules += " mods=" + mods;
+    }
+#endif
+    return rules;
+}
+
+std::string RecordingRules(const Session& app)
+{
+    return std::format("{} rng={} skip_logo={}", SimulationRules(app),
+                       RngModeLogName(app.settings.rng_mode), app.settings.skip_logo);
+}
+
+void ApplySessionRules(const Session& app)
+{
+    if (app.machine)
+    {
+        const machine::RngMode mode =
+            app.options.vanilla ? machine::RngMode::Original : app.settings.rng_mode;
+        app.machine->SetRngMode(mode);
+        const bool strict_replay =
+            !app.options.input_script.empty() || !app.options.record_input.empty();
+        bool has_mods = false;
+#ifdef BOF3_MOD_MANAGER
+        has_mods = !app.mods.ActiveModSetToken().empty();
+#endif
+        app.machine->SetSnapshotRules((strict_replay || has_mods) ? SimulationRules(app)
+                                                                  : std::string{});
+        core::Log::Info("game", "random rolls: {}", RngModeLogName(mode));
+    }
+    if (app.game && app.game->set_item_rollback_fix)
+    {
+        app.game->set_item_rollback_fix(!app.options.vanilla && app.settings.fix_item_rollback);
+    }
+}
+
+void OnOverlaySettingsChanged(Session& app)
+{
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    ApplySessionRules(app);
+    ApplyGameFixes(app);
+    SyncMemCardSelection(app);
+}
+
+#ifdef BOF3_MOD_MANAGER
+std::string SaveModSelection(const Session& app)
+{
+    auto manifest = app.mods.Manifest();
+    if (!manifest.empty())
+    {
+        manifest += std::format("victory_seed={}\n", app.options.victory_seed);
+    }
+    return manifest;
+}
+#endif
+
+#ifdef BOF3_MOD_MANAGER
+void ConnectMods(OverlayConfig& config, Session& app)
+{
+    config.languages = app.mods.Languages();
+    config.language_index = [&app]() { return app.mods.LanguageIndex(); };
+    config.select_language = [&app](int i) { return app.mods.SelectLanguage(i); };
+    config.mod_count = [&app]() { return app.mods.Items().size(); };
+    config.mod_name = [&app](std::size_t i) { return app.mods.Items()[i].pack.name; };
+    config.mod_help = [&app](std::size_t i)
+    {
+        const auto& text = app.mods.Items()[i].pack.description;
+        return text.empty() ? std::string("Changes take effect immediately.") : text;
+    };
+    config.mod_enabled = [&app](std::size_t i) { return app.mods.Items()[i].enabled; };
+    config.mod_info = [&app](std::size_t i)
+    {
+        const auto& mod = app.mods.Items()[i].pack.mod;
+        return mod ? &*mod : nullptr;
+    };
+    config.mod_needs_consent = [&app](std::size_t i) { return app.mods.NeedsConsent(i); };
+    config.consent_mod = [&app](std::size_t i) { return app.mods.Consent(i); };
+    config.mod_setting = [&app](std::size_t i, std::size_t s)
+    { return app.mods.SettingValue(i, s); };
+    config.set_mod_setting = [&app](std::size_t i, std::size_t s, int value)
+    { return app.mods.SetSetting(i, s, value); };
+    config.toggle_mod = [&app](std::size_t i)
+    { return app.mods.Toggle(i, app.settings, app.launch_overrides); };
+    config.mod_manifest = [&app]() { return SaveModSelection(app); };
+}
+#endif
+
+bool SaveSuspendNow(Session& app)
+{
+    if (app.options.vanilla || !app.machine || !app.machine->CanSnapshot() || app.data_dir.empty())
+    {
+        return false;
+    }
+    const auto path = SuspendStatePath(app.data_dir);
+    std::vector<std::uint8_t> bytes;
+    if (app.machine->Snapshot(bytes) != psx::SnapshotError::Ok)
+    {
+        return false;
+    }
+    SharedDiskWorker().Flush();
+    return WriteSnapshotBytes(path, std::move(bytes));
+}
+
+OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
+{
+    OverlayConfig config{
+        .game = app.game,
+        .machine = app.machine.get(),
+        .disc = &disc,
+        .settings = &app.settings,
+#if BOF3_FEATURE_CHEATS
+        .cheats = &app.cheats,
+#endif
+#if BOF3_FEATURE_HUD
+        .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
+#endif
+        .input = &app.input,
+        .audio = &app.live_audio,
+        .reset_machine = [&app, &disc, &video]() -> machine::Machine*
+        { return ResetMachineForOverlay(app, disc, video); },
+        .reset_to_title = [&app, &disc, &video]() -> machine::Machine*
+        { return ResetToTitleForOverlay(app, disc, video); },
+        .open_card_save = [&app]() { return OpenCardSave(app); },
+        .save_suspend = [&app]() { return SaveSuspendNow(app); },
+#if BOF3_FEATURE_REWIND
+        .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
+#endif
+        .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
+        .settings_file = app.settings_file,
+        .launch_overrides = &app.launch_overrides,
+        .save_dir = app.save_dir,
+        .data_dir = app.data_dir,
+#if BOF3_FEATURE_FAST_CD_LOAD
+        .force_fast_cd_load = app.options.fast_cd_load,
+#endif
+        .offscreen = app.options.offscreen,
+        .vanilla = app.options.vanilla,
+        .initial_surface = app.options.ui_open,
+    };
+#ifdef BOF3_MOD_MANAGER
+    ConnectMods(config, app);
+#endif
+    return config;
+}
+
+void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
+{
+    SharedDiskWorker().Start();
+    if (!app.save_dir.empty())
+    {
+        app.async_card_store.Configure(app.save_dir, &SharedDiskWorker());
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
+        psx::SetMemCardStore(&app.async_card_store);
+    }
+    app.input.Install(app.settings_file);
+    if (app.options.vanilla || !BOF3_FEATURE_FAST_FORWARD)
+    {
+        auto bindings = app.input.CurrentBindings();
+        bindings.pad[static_cast<std::size_t>(InputAction::FastForwardHold)].clear();
+        app.input.ApplyBindings(bindings);
+    }
+    if (!app.options.offscreen && !app.options.mute_audio)
+    {
+        (void)app.live_audio.Open();
+    }
+    // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
+    if (!frontend::SoftwareRendering())
+    {
+        app.overlay.Install(MakeOverlayConfig(app, disc, video));
+    }
+}
+
+void HoldHangWatch(Session& app, bool held) noexcept
+{
+#if BOF3_FEATURE_CRASH_RECORDER
+    if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+    {
+        reporter->SetPaused(held);
+    }
+#else
+    (void)app;
+    (void)held;
+#endif
+}
+
+#if BOF3_FEATURE_CRASH_BACKUP
+bool PromptResumeBeforeCrash()
+{
+    return frontend::ShowHostConfirmation(
+        "Recover Session",
+        "The previous session ended unexpectedly. Resume from the last automatic backup?",
+        "Resume before crash", "Start fresh");
+}
+
+void MaybePromptAndRestoreCrashBackup(Session& app)
+{
+    if (!app.crash_backup.HasPendingPrompt() || !app.machine)
+    {
+        return;
+    }
+    app.crash_backup.ClearPendingPrompt();
+    if (!app.options.load_snapshot.empty())
+    {
+        app.crash_backup.ResolvePendingRecovery();
+        return;
+    }
+    HoldHangWatch(app, true);
+    const bool resume = PromptResumeBeforeCrash();
+    HoldHangWatch(app, false);
+    if (!resume)
+    {
+        app.crash_backup.ResolvePendingRecovery();
+        return;
+    }
+    app.options.load_snapshot = app.crash_backup.BackupPath();
+    app.crash_backup_restore = true;
+    core::Log::Info("state", "scheduled crash backup restore from \"{}\"",
+                    app.crash_backup.BackupPath().string());
+}
+
+void BeginCrashBackupSession(Session& app)
+{
+    app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
+    if (app.crash_backup.MarkerUnwritable())
+    {
+        HoldHangWatch(app, true);
+        frontend::ShowHostWarningDialog(
+            "Automatic Backups", std::format("Automatic backups are off: can't write to {}.",
+                                             app.crash_backup.MarkerPath().parent_path().string()));
+        HoldHangWatch(app, false);
+    }
+    MaybePromptAndRestoreCrashBackup(app);
+}
+#endif
+
+void BindVideoAudioFeatureCallbacks(Session& app)
+{
+#if BOF3_FEATURE_WIDESCREEN
+    // Keep the extra columns available before the overlay pauses native drawing.
+    frontend::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
+    app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
+                             {
+                                 frontend::SetAspectMode(aspect_mode);
+                                 frontend::SetWidescreenMode(
+                                     extra_cols, extra_cols == CWidescreenFeature::kExtraColsAuto);
+                             });
+#endif
+#if BOF3_FEATURE_VIDEO_FILTERS
+    app.video_filters.BindApply(+[](const VideoFilterState& state)
+                                {
+                                    frontend::SetTextureFilter(state.texture_filter);
+                                    frontend::SetTexturePolicy(state.texture_policy);
+                                    frontend::SetOutputFilter(state.output_filter);
+                                    frontend::SetPostAaMode(state.post_aa_mode);
+                                    frontend::SetDisplayEffect(state.display_effect);
+                                    frontend::SetPresentLinearFilter(state.linear_filter);
+                                    frontend::SetAntiAliasMode(state.aa_mode);
+                                    frontend::SetDitherMode(state.dither_mode);
+                                    frontend::SetColor24Bit(state.color_24bit);
+                                    frontend::SetChromaSmoothing(state.chroma_smooth);
+                                });
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    app.texture_scale.BindApply(+[](int scale, int algo)
+                                {
+                                    frontend::SetTextureScaleAlgo(algo);
+                                    frontend::SetTextureScale(scale);
+                                });
+#endif
+#if BOF3_FEATURE_AUDIO_FILTERS
+    app.audio_filters.BindApply(
+        +[](void* user, bool low_pass, int character, const std::string& device)
+        {
+            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
+            {
+                audio->SetLowPassEnabled(low_pass);
+                audio->SetCharacter(character);
+                audio->SetDeviceName(device);
+            }
+        },
+        &app.live_audio);
+#endif
+    (void)app;
+}
+
+void BindFeatureCallbacks(Session& app)
+{
+#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
+    const bool enabled = !app.options.vanilla && app.game != nullptr;
+#endif
+#if BOF3_FEATURE_CHEATS
+    app.cheats.BindApply(enabled ? app.game->gameplay.apply_cheats : nullptr);
+#endif
+#if BOF3_FEATURE_FAST_STORY
+    app.fast_story.BindApply(enabled ? app.game->gameplay.apply_message_speed : nullptr);
+#endif
+    BindVideoAudioFeatureCallbacks(app);
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD || BOF3_FEATURE_AUTO_SAVE_AREA
+    if (app.game != nullptr)
+    {
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
+        app.battle_ff.ConfigurePrefixes(app.game->battle_image_prefix, app.game->boss_image_prefix);
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+        app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
+#endif
+    }
+#endif
+}
+
+bool RegisterFeatureList(CFeatureRegistry& registry, std::initializer_list<IFeature*> features)
+{
+    return std::ranges::all_of(features,
+                               [&registry](IFeature* feature)
+                               {
+                                   if (registry.Register(*feature))
+                                   {
+                                       return true;
+                                   }
+                                   core::Log::Error("feature", "duplicate feature ID {}",
+                                                    feature->Name());
+                                   return false;
+                               });
+}
+
+bool RegisterGameplayFeatures(Session& app)
+{
+    const std::initializer_list<IFeature*> features = {
+#if BOF3_FEATURE_CHEATS
+        &app.cheats,
+#endif
+#if BOF3_FEATURE_FAST_STORY
+        &app.fast_story,
+#endif
+#if BOF3_FEATURE_REWIND
+        &app.rewind,
+#endif
+#if BOF3_FEATURE_FAST_FORWARD
+        &app.fast_forward,
+#endif
+#if BOF3_FEATURE_CRASH_BACKUP
+        &app.crash_backup,
+#endif
+#if BOF3_FEATURE_BATTLE_FAST_FORWARD
+        &app.battle_ff,
+#endif
+#if BOF3_FEATURE_SKIP_LOGO
+        &app.logo_skip,
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+        &app.auto_save_area,
+#endif
+    };
+    return RegisterFeatureList(app.features, features);
+}
+
+bool RegisterDisplayAndToolFeatures(Session& app)
+{
+    const std::initializer_list<IFeature*> features = {
+#if BOF3_FEATURE_HUD
+        &app.hud,
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
+        &app.flight,
+#endif
+#if BOF3_FEATURE_INPUT_DISPLAY
+        &app.input_display,
+#endif
+        &app.digest_log,
+#if BOF3_FEATURE_SCREENSHOT
+        &app.screenshot,
+#endif
+#if BOF3_FEATURE_WIDESCREEN
+        &app.widescreen,
+#endif
+#if BOF3_FEATURE_VIDEO_FILTERS
+        &app.video_filters,
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+        &app.texture_scale,
+#endif
+#if BOF3_FEATURE_AUDIO_FILTERS
+        &app.audio_filters,
+#endif
+    };
+    return RegisterFeatureList(app.features, features);
+}
+
+bool EnableRunFeatures(Session& app)
+{
+    BindFeatureCallbacks(app);
+#if BOF3_FEATURE_FAST_FORWARD
+    if (!app.options.vanilla && !app.features.Start(app.fast_forward))
+    {
+        return false;
+    }
+#endif
+#if BOF3_FEATURE_SCREENSHOT
+    if ((!app.options.shots.empty() || app.options.vram_dump) &&
+        !app.features.Start(app.screenshot))
+    {
+        return false;
+    }
+#endif
+    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    bool need_disk_worker = false;
+#if BOF3_FEATURE_CRASH_BACKUP
+    need_disk_worker = need_disk_worker || app.crash_backup.IsEnabled();
+#endif
+#if BOF3_FEATURE_AUTO_SAVE_AREA
+    need_disk_worker = need_disk_worker || app.auto_save_area.IsEnabled();
+#endif
+    if (need_disk_worker)
+    {
+        SharedDiskWorker().Start();
+    }
+    return true;
+}
+
+#if BOF3_FEATURE_CRASH_RECORDER
+[[noreturn]] void FinishOnHang(int status, const char* reason, void* user)
+{
+    if (auto* observer = static_cast<SessionObserver*>(user); observer != nullptr)
+    {
+        observer->Finish(status, reason);
+    }
+    std::fflush(nullptr);
+    std::_Exit(status);
+}
+
+std::filesystem::path ResolveCrashRoot(const Session& app)
+{
+    if (!app.options.crash_dir.empty())
+    {
+        return app.options.crash_dir;
+    }
+    if (!app.options.out_dir.empty())
+    {
+        return app.options.out_dir;
+    }
+    return !app.data_dir.empty() ? (app.data_dir / "crashes") : std::filesystem::path("crashes");
+}
+#endif
+
+#if BOF3_FEATURE_CRASH_BACKUP
+std::filesystem::path ResolveBackupDir(const Session& app)
+{
+    if (!app.options.out_dir.empty())
+    {
+        return app.options.out_dir;
+    }
+    auto exe_dir = ExecutableDir();
+    std::error_code ec;
+    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / CCrashBackupFeature::kMarkerFile, ec))
+    {
+        return exe_dir;
+    }
+    return !app.data_dir.empty() ? app.data_dir : exe_dir;
+}
+#endif
+
+bool PrepareInitialSnapshot(Session& app)
+{
+    const bool suspend = app.options.load_snapshot.empty();
+    if (suspend && (!Windowed(app.options) || !app.settings.suspend_on_quit))
+    {
+        return true;
+    }
+    const auto path = suspend ? SuspendStatePath(app.data_dir) : app.options.load_snapshot;
+    if (suspend)
+    {
+        const auto status = InspectSuspendState(path);
+        if (status != SuspendStateStatus::Present)
+        {
+            app.suspend_restore_failed = status == SuspendStateStatus::Failed;
+            return true;
+        }
+    }
+
+    auto bytes = core::ReadFileBytes(path);
+    if (bytes)
+    {
+        app.start_snapshot = app.machine->PrepareStartSnapshot(std::move(*bytes));
+    }
+    if (app.start_snapshot)
+    {
+        return true;
+    }
+    if (app.crash_backup_restore)
+    {
+        FailCrashBackupRestore(app, "missing or incompatible snapshot", false);
+        return true;
+    }
+    core::Log::Error("snapshot", "missing or incompatible snapshot {}", path.string());
+    app.suspend_restore_failed = suspend;
+    return suspend;
+}
+
+} // namespace
+
+bool CAsyncCardStore::Write(int port, std::span<const std::uint8_t> data)
+{
+    if (!m_disk.Active())
+    {
+        return true;
+    }
+    if (m_worker != nullptr)
+    {
+        const std::filesystem::path target = m_disk.CardPath(port);
+        std::promise<bool> committed;
+        std::future<bool> result = committed.get_future();
+        const bool queued = m_worker->EnqueueTask(
+            [&committed, &target, data]
+            {
+                std::string error;
+                const bool written = core::WriteFileAtomic(target, data, &error);
+                if (!written)
+                {
+                    core::Log::Warn("memcard", "{}", error);
+                }
+                committed.set_value(written);
+            });
+        return queued && result.get();
+    }
+    return m_disk.Write(port, data);
+}
+
+void CDigestLogFeature::Enable()
+{
+    if (m_path.empty())
+    {
+        return;
+    }
+    if (!m_logger)
+    {
+        m_logger = std::make_unique<frontend::DigestLogger>();
+    }
+    if (!m_logger->IsOpen() && !m_logger->Open(m_path))
+    {
+        m_logger.reset();
+    }
+}
+
+void CDigestLogFeature::Disable()
+{
+    if (m_logger)
+    {
+        m_logger->Close();
+        m_logger.reset();
+    }
+}
+
+bool Windowed(const Options& options)
+{
+    if (options.headless || !options.dump_at.empty() || options.load_only || options.list_missing)
+    {
+        return false;
+    }
+    if (options.offscreen)
+    {
+        return true;
+    }
+    return options.soak_seed == 0 && options.input_script.empty();
+}
+
+bool LoadInputScript(Session& app)
+{
+    if (app.options.input_script.empty())
+    {
+        return true;
+    }
+    const auto bytes = core::ReadFileBytes(app.options.input_script);
+    if (!bytes)
+    {
+        core::Log::Error("input", R"(cannot read the input script "{}")",
+                         app.options.input_script.string());
+        return false;
+    }
+    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    InputScript script;
+    std::string bad_word;
+    if (!ParseInputScript(text, script, bad_word))
+    {
+        core::Log::Error("input", R"("{}": {})", app.options.input_script.string(), bad_word);
+        return false;
+    }
+    app.script = std::move(script);
+    return true;
+}
+
+static void LoadLaunchSettings(Session& app, const machine::Game& game,
+                               const std::filesystem::path& exe_dir,
+                               const std::filesystem::path& settings_dir)
+{
+    const std::filesystem::path settings_path =
+        ResolveConfigPath(app.options, settings_dir, game.config_name);
+    app.settings =
+        app.options.vanilla ? VanillaSettings() : ReadLaunchSettings(app.options, settings_path);
+    app.launch_overrides.file = app.settings;
+    std::string override_err;
+    const bool overrides_ok = ApplyCliSettingOverrides(app.options, app.settings, &override_err);
+    app.launch_overrides.launch = app.settings;
+    ConfigureLogging(app, exe_dir, settings_dir);
+
+    if (!overrides_ok)
+    {
+        core::Log::Warn("settings", "{}", override_err);
+    }
+    app.settings_file = WritableSettingsFile(app.options, game, settings_path,
+                                             settings_dir.empty() ? exe_dir : settings_dir);
+}
+
+#ifdef BOF3_PK4
+static bool MountSessionAssets(Session& app, std::unique_ptr<psx::IDiscSource>& disc)
+{
+    if (app.options.vanilla || app.options.asset_pack.empty())
+    {
+        return true;
+    }
+    std::vector<AssetReplacement> entries;
+    std::string error = "invalid asset manifest or payload";
+    const bool loaded = ReadAssets(app.options.asset_pack, entries);
+    const auto count = entries.size();
+    if (!loaded || !MountAssets(*app.game, disc, std::move(entries), app.asset_fingerprint, error))
+    {
+        core::Log::Error("disc", "{}: {}", app.options.asset_pack.string(), error);
+        return false;
+    }
+    core::Log::Info("disc", "mounted {} assets ({})", count, app.asset_fingerprint);
+    return true;
+}
+#endif
+
+std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
+{
+    const machine::Game& game = *app.game;
+    const std::filesystem::path exe_dir = ExecutableDir();
+    LoadLaunchSettings(app, game, exe_dir, settings_dir);
+    std::string problem;
+    auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);
+    std::optional<std::filesystem::path> picked;
+    if (!disc && app.options.disc.empty() && Windowed(app.options))
+    {
+        AskForDisc(
+            game, problem,
+            [&](const std::filesystem::path& path)
+            {
+                std::string why;
+                disc = OpenChosen(path, game, why);
+                if (disc)
+                {
+                    picked = path;
+                }
+                return why;
+            },
+            app.settings_file, &app.settings);
+    }
+    if (!disc)
+    {
+        return nullptr;
+    }
+    if (picked && SaveDiscSetting(app.settings_file, *picked))
+    {
+        core::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
+                        app.settings_file.string());
+    }
+#ifdef BOF3_PK4
+    if (!MountSessionAssets(app, disc))
+    {
+        return nullptr;
+    }
+#endif
+    app.achievements.Start(*disc, game.read_area);
+    core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
+    return disc;
+}
+
+#if BOF3_FEATURE_CRASH_RECORDER
+std::string DetectCrashSourceKind(const psx::IDiscSource& disc,
+                                  const std::filesystem::path& disc_path)
+{
+    const std::filesystem::path& cue = disc.Cue();
+    std::error_code ec;
+    if (!cue.empty() && std::filesystem::is_directory(cue, ec))
+    {
+        return "mixed";
+    }
+    if (cue.empty())
+    {
+        return !disc_path.empty() && std::filesystem::is_directory(disc_path, ec) ? "dir"
+                                                                                  : "unknown";
+    }
+    const std::string ext = core::LowerAscii(cue.extension().string());
+    if (ext == ".cue")
+    {
+        return "cue";
+    }
+    if (ext == ".bin" || ext == ".iso")
+    {
+        return "bin";
+    }
+    return "unknown";
+}
+#endif
+
+bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
+{
+    const auto rules = RecordingRules(app);
+    if (!app.script.replay_rules.empty() && app.script.replay_rules != rules)
+    {
+        core::Log::Error("input", "recording needs [{}], current session has [{}]",
+                         app.script.replay_rules, rules);
+        return false;
+    }
+    if (!RegisterGameplayFeatures(app) || !RegisterDisplayAndToolFeatures(app))
+    {
+        return false;
+    }
+    std::filesystem::path backup_path;
+#if BOF3_FEATURE_CRASH_BACKUP
+    app.crash_backup.Configure(ResolveBackupDir(app));
+    backup_path = app.crash_backup.BackupPath();
+#endif
+#if BOF3_FEATURE_CRASH_RECORDER
+    const std::filesystem::path disc_path = !disc.Cue().empty() ? disc.Cue() : app.options.disc;
+    const std::string source_kind = DetectCrashSourceKind(disc, disc_path);
+    app.flight.Configure(CrashReporterConfig{
+        .crash_root = ResolveCrashRoot(app),
+        .executable = app.executable,
+        .disc = disc_path,
+        .data_dir = app.data_dir,
+        .record_input_out = app.options.record_input,
+        .replay_rules = rules,
+        .backup_state_path = backup_path,
+        .image_id = machine::Machine::ResidentImageId(),
+        .source_kind = source_kind,
+        .asset_fingerprint = source_kind == "mixed" ? "unknown" : "",
+        .hang_timeout_seconds = app.options.hang_timeout,
+        .install_handlers = true,
+        .capture_snapshots = !app.options.vanilla,
+        .on_hang_exit = &FinishOnHang,
+        .on_hang_exit_user = &app.observer,
+    });
+    return app.features.Start(app.flight);
+#else
+    (void)disc;
+    (void)backup_path;
+    return true;
+#endif
+}
+
+bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
+{
+#if BOF3_FEATURE_SKIP_LOGO
+    app.logo_skip.BindMachine(nullptr);
+#endif
+    app.machine.reset();
+    if (app.game->gameplay.reset != nullptr)
+    {
+        app.game->gameplay.reset();
+    }
+    app.machine = machine::Machine::Create(disc, *app.game, video);
+    if (!app.machine)
+    {
+        return false;
+    }
+    ApplySessionRules(app);
+    app.machine->SetOnImagesChanged(&OnSessionImagesChanged, &app);
+    OnSessionImagesChanged(app.machine->Images(), &app);
+#if BOF3_FEATURE_SKIP_LOGO
+    app.logo_skip.BindMachine(app.machine.get());
+#endif
+    if (app.async_card_store.Active())
+    {
+        SharedDiskWorker().Flush();
+        app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
+        app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
+        psx::SetMemCardStore(&app.async_card_store);
+    }
+    else
+    {
+        psx::ConfigureMemCards(app.save_dir);
+    }
+    app.vsyncs = 0;
+    app.frame = 0;
+    app.next_flight_snapshot_frame = 1;
+    return true;
+}
+
+void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
+{
+    const auto missing = overlays.MissingBodies();
+    if (missing.empty())
+    {
+        return;
+    }
+    std::size_t total = 0;
+    for (const machine::ProgramImage& image : overlays.All())
+    {
+        total += image.functions.size();
+    }
+    core::Log::Print(list ? core::Log::Level::Info : core::Log::Level::Debug, "game",
+                     "{} of {} game functions have no native body yet; --list-missing names them",
+                     missing.size(), total);
+    if (list)
+    {
+        for (const machine::ImageFunction* f : missing)
+        {
+            core::Log::Info("game", "no native body for \"{}\" at 0x{:08X}", f->name, f->address);
+        }
+    }
+}
+
+// The machine was created before platform init chose the software renderer.
+static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
+{
+    if (!frontend::SoftwareRendering())
+    {
+        return true;
+    }
+    if (!CreateOrResetMachine(app, disc, frontend::HostVideo()))
+    {
+        return false;
+    }
+    frontend::ShowHostWarningDialog(
+        "Software rendering",
+        "Vulkan is unavailable or BOF3_RENDERER=software is set, so this session uses software "
+        "rendering. The settings menu and overlay, widescreen, upscaling, video filters and frame "
+        "interpolation are unavailable. Saved gameplay settings and cheats stay active but cannot "
+        "be changed. For the original rules, start with --vanilla; it uses no save folder unless "
+        "BOF3_SAVE_DIR is set.");
+    return true;
+}
+
+static bool PrepareHost(Session& app, psx::IDiscSource& disc)
+{
+    if (!frontend::InitHostPlatform() || !AdoptHostRenderer(app, disc))
+    {
+        return false;
+    }
+#ifdef BOF3_MOD_MANAGER
+    if (!app.options.vanilla && !app.settings.skip_logo && app.options.pack_files)
+    {
+        media::InstallOpening(*app.options.pack_files, app.options.opening_tier,
+                              !app.options.unthrottled && !frontend::IsHeadlessMode() &&
+                                  !frontend::IsWindowlessVideoDriver());
+    }
+#endif
+    return true;
+}
+
+bool PrepareToRun(Session& app, psx::IDiscSource& disc)
+{
+#if BOF3_FEATURE_VIDEO_FILTERS
+    frontend::RegisterPostFilters();
+#endif
+#if BOF3_FEATURE_TEXTURE_SCALE
+    frontend::RegisterTextureUpscaler();
+#endif
+    ApplyRuntimeCliHints(app);
+#if BOF3_FEATURE_VIDEO_FILTERS
+    if (app.options.internal_res_given)
+    {
+        app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
+    }
+#endif
+    frontend::SetHeadlessMode(!Windowed(app.options));
+    ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
+    app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
+                                  app.settings.mute_output);
+    frontend::SetWindowTitle(std::string(app.game->title).c_str());
+    if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
+    {
+        frontend::SetVsyncMode(frontend::kVsyncLimitless);
+    }
+    if (!PrepareHost(app, disc) || !EnableRunFeatures(app))
+    {
+        return false;
+    }
+    if (Windowed(app.options))
+    {
+        InstallWindowedServices(app, disc, frontend::HostVideo());
+    }
+    if (!OpenTelemetryOutputs(app))
+    {
+        return false;
+    }
+#if BOF3_FEATURE_CRASH_BACKUP
+    BeginCrashBackupSession(app);
+#endif
+    psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
+    frontend::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    UpdateFlightRuntimeSettings(app);
+    return true;
+}
+
+bool PrepareInitialSimOptions(Session& app)
+{
+    if (!PrepareInitialSnapshot(app))
+    {
+        return false;
+    }
+    if (app.options.sim_setup.empty())
+    {
+        return true;
+    }
+    if (app.game->sim_setup == nullptr)
+    {
+        core::Log::Error("sim", "simulation harness is disabled in this build");
+        return false;
+    }
+    std::string sim_err;
+    if (!app.game->sim_setup->Load(app.options.sim_setup, sim_err))
+    {
+        core::Log::Error("sim", "cannot read \"{}\": {}", app.options.sim_setup.string(), sim_err);
+        return false;
+    }
+    app.sim_setup_pending = app.game->sim_setup->Active();
+    return true;
+}
+
+std::string SetupFailureMessage(std::string_view command)
+{
+    const std::string_view init_err = frontend::LastHostInitError();
+    if (!init_err.empty())
+    {
+        return std::string(init_err);
+    }
+    return std::format("The game could not set up its window or sound. Close other programs that "
+                       "use them and start {} again.",
+                       command);
+}
+
+void FatalSessionError(const Session& app, std::string_view sentence)
+{
+    core::Log::Error("game", "{}", sentence);
+    if (Windowed(app.options))
+    {
+        ShowFatal(*app.game, sentence);
+    }
+}
+
+bool OpenCardSave(Session& app)
+{
+    if (app.options.vanilla || !app.machine || !app.machine->CanSnapshot() ||
+        !app.game->open_card_save || !app.game->open_card_save())
+    {
+        return false;
+    }
+#if BOF3_FEATURE_CRASH_RECORDER
+    if (auto* reporter = app.flight.Reporter())
+    {
+        reporter->RecordCardSave(app.machine->VSync());
+    }
+#endif
+    return true;
+}
+
+void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_required)
+{
+    app.crash_backup_restore = false;
+    app.options.load_snapshot.clear();
+    app.start_snapshot.reset();
+    std::filesystem::path kept;
+#if BOF3_FEATURE_CRASH_BACKUP
+    kept = app.crash_backup.SetAsideFailedBackup();
+    app.crash_backup.ResolvePendingRecovery();
+#endif
+    if (restart_required)
+    {
+        app.suspend_restore_failed = true;
+    }
+    core::Log::Warn("state", R"(crash backup not restored: {}; {})", reason,
+                    kept.empty() ? std::string("left in place, backups paused this session")
+                                 : std::format(R"(kept as "{}")", kept.string()));
+    const std::string message =
+        restart_required ? "Couldn't resume from the automatic backup. Please restart the game."
+                         : "Couldn't resume from the automatic backup. Starting fresh.";
+    HoldHangWatch(app, true);
+    frontend::ShowHostWarningDialog("Recover Session", message);
+    HoldHangWatch(app, false);
+}
+
+void UpdateFlightRuntimeSettings(Session& app) noexcept
+{
+#if BOF3_FEATURE_CRASH_RECORDER
+    CCrashReporter* reporter = app.flight.Reporter();
+    if (reporter == nullptr)
+    {
+        return;
+    }
+#if BOF3_FEATURE_CHEATS
+    const CheatSettings cheats = app.cheats.Settings();
+#else
+    const CheatSettings cheats{};
+#endif
+    machine::RngMode rng_mode = machine::RngMode::Original;
+    if (!app.options.vanilla)
+    {
+        rng_mode = app.machine ? app.machine->GetRngMode() : app.settings.rng_mode;
+    }
+    reporter->SetRuntimeSettings(CrashRuntimeSettings{
+        .internal_res = frontend::GetInternalResolution(),
+        .fast_cd_load = psx::IsFastCdLoadEnabled(),
+        .vanilla = app.options.vanilla,
+        .unthrottled = app.options.unthrottled,
+        .fast_forward_active = app.overlay.FastForwardSteps() > 1U,
+        .fast_forward_uncapped = app.overlay.IsUncappedFastForward(),
+        .fast_forward_speed = app.settings.fast_forward_speed,
+        .cheat_no_encounters = cheats.no_random_encounters,
+        .cheat_fast_run = cheats.fast_run,
+        .cheat_exp_mult = cheats.exp_multiplier,
+        .cheat_zenny_mult = cheats.zenny_multiplier,
+        .cheat_drop_mult = cheats.drop_rate_multiplier,
+        .cheat_item_mult = cheats.item_multiplier,
+        .rng_mode = static_cast<int>(rng_mode),
+    });
+#else
+    (void)app;
+#endif
+}
+
+} // namespace engine

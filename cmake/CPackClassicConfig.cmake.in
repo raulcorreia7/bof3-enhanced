@@ -1,0 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/CPackConfig.cmake")
+set(CPACK_PACKAGE_NAME "bof3-classic")
+set(CPACK_PACKAGE_FILE_NAME "bof3-classic-@_cpack_suffix@")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Breath of Fire III Classic")
+set(CPACK_INSTALL_CMAKE_PROJECTS "@CMAKE_BINARY_DIR@;@PROJECT_NAME@;classic;/")

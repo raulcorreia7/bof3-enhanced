@@ -1,0 +1,22 @@
+id: psyq-no-bare-long
+valid:
+  - |
+    int32_t GsInit(uint32_t flags);
+  - |
+    struct SpuVoiceAttr {
+        uint32_t mask;
+        int32_t pitch;
+    };
+  - |
+    long PsxBackend_Read(long fd, void* buf, long n);
+  - |
+    unsigned long PsxBackend_Lseek(int fd, unsigned int offset, int flag);
+invalid:
+  - |
+    long DrawSync(int mode);
+  - |
+    unsigned long GetVideoMode(void);
+  - |
+    struct Foo {
+        long x;
+    };

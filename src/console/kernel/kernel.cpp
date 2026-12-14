@@ -1,14 +1,15 @@
 #include "console/kernel/kernel.h"
 
-#include "base/log.h"
-#include "base/raii.h"
 #include "console/bus/console.h"
 #include "console/kernel/vsync.h"
 
-#include <algorithm>
+#include "base/log.h"
+#include "base/raii.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #if defined(__SANITIZE_ADDRESS__)
 #define PSX_KERNEL_ASAN 1
@@ -36,7 +37,13 @@ namespace
 constexpr std::uint32_t kThreadIdBase = 0xFF000000U;
 constexpr std::int32_t kInvalidThreadId = -1;
 constexpr std::uint32_t kThreadIndexMask = 0xFFFFU;
-constexpr int kMaxThreads = 8;
+constexpr int kMaxThreads = static_cast<int>(psx::ResumeSites{}.size());
+constexpr std::uint8_t kMainResumeSite = 1;
+constexpr std::uint8_t kFirstWorkerSite = 2;
+constexpr std::uint8_t kGameLoadSite = 4;
+constexpr std::uint8_t kTitleLoopSite = 5;
+constexpr std::uint8_t kTitleLoadSite = 6;
+constexpr std::uint8_t kLastWorkerSite = 7;
 constexpr std::size_t kStackSize = std::size_t{128U} * 1024U;
 constexpr std::size_t kMainStackSize = std::size_t{1024U} * 1024U;
 
@@ -83,10 +90,11 @@ struct KernelState
     std::array<UniqueCoro, kMaxThreads> coro{};
 #endif
     std::array<bool, kMaxThreads> open{};
-    std::array<std::uint8_t, kMaxThreads> resume_sites{};
+    psx::ResumeSites resume_sites{};
     int current = 0;
     int next = 0;
     bool at_vsync = false;
+    bool runtime_initialized = false;
     psx::ProgramRunner program_runner = nullptr;
 };
 
@@ -251,10 +259,11 @@ void ShutdownKernel()
 #if PSX_KERNEL_USE_UCONTEXT
     s_kernel.active_fiber = nullptr;
 #endif
+    s_kernel.resume_sites.fill(0);
+    s_kernel.runtime_initialized = false;
     s_kernel.current = 0;
     s_kernel.next = 0;
     s_kernel.at_vsync = false;
-    s_kernel.resume_sites.fill(0);
 }
 
 bool ResumeGame()
@@ -263,7 +272,9 @@ bool ResumeGame()
     {
         s_kernel.at_vsync = false;
         s_kernel.next = s_kernel.current;
-        ResumeActiveFiber(static_cast<std::size_t>(s_kernel.current));
+        const auto slot = static_cast<std::size_t>(s_kernel.current);
+        s_kernel.resume_sites[slot] = 0;
+        ResumeActiveFiber(slot);
         if (IsMainFiberDead())
         {
             return false;
@@ -304,14 +315,144 @@ int ActiveThreadIndex()
     return s_kernel.current;
 }
 
-void SetResumeSite(std::uint8_t site) noexcept
+bool ValidResumeSites(const ResumeSites& sites) noexcept
 {
-    s_kernel.resume_sites[static_cast<std::size_t>(s_kernel.current)] = site;
+    if (sites[0] != kMainResumeSite)
+    {
+        return false;
+    }
+    for (std::size_t i = 1; i < sites.size(); ++i)
+    {
+        if (sites[i] != 0 && (sites[i] < kFirstWorkerSite || sites[i] > kLastWorkerSite))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
-bool AnyThreadAtResumeSite(int (*matches)(std::uint8_t)) noexcept
+// Game_UpdateMain publishes this site after the mode handler has returned.
+// The next dispatch uses only restored globals. Nested waits have no such guarantee.
+static_assert(kGameLoopSites[0] == kMainResumeSite && kGameLoopSites[1] == kLastWorkerSite);
+
+constexpr int kNoWorkerSlot = -1;
+
+int FindSoloWorkerSite(const ResumeSites& sites, std::uint8_t target_site) noexcept
 {
-    return std::ranges::any_of(s_kernel.resume_sites, matches);
+    if (sites[0] != kMainResumeSite)
+    {
+        return kNoWorkerSlot;
+    }
+    int found = kNoWorkerSlot;
+    for (std::size_t i = 1; i < sites.size(); ++i)
+    {
+        if (sites[i] == 0)
+        {
+            continue;
+        }
+        if (sites[i] != target_site || found != kNoWorkerSlot)
+        {
+            return kNoWorkerSlot;
+        }
+        found = static_cast<int>(i);
+    }
+    return found;
+}
+
+bool IsGameLoopSites(const ResumeSites& sites) noexcept
+{
+    return FindSoloWorkerSite(sites, kLastWorkerSite) > 0;
+}
+
+bool CanResume(const ResumeSites& saved, WorkerEntry game_loop) noexcept
+{
+    // A saved worker needs either its suspended caller or an audited continuation.
+    if (!s_kernel.at_vsync || s_kernel.current != 0)
+    {
+        return false;
+    }
+    if (game_loop && IsGameLoopSites(saved) && s_kernel.runtime_initialized &&
+        s_kernel.resume_sites[0] == kMainResumeSite)
+    {
+        return true;
+    }
+    for (std::size_t i = 0; i < saved.size(); ++i)
+    {
+        if (saved[i] != 0 && s_kernel.resume_sites[i] != saved[i])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RestoreWorkers(const ResumeSites& saved, WorkerEntry game_loop)
+{
+    if (!CanResume(saved, game_loop))
+    {
+        return false;
+    }
+    if (const int target = FindSoloWorkerSite(saved, kLastWorkerSite);
+        target > 0 && game_loop != nullptr &&
+        s_kernel.resume_sites[static_cast<std::size_t>(target)] != kLastWorkerSite)
+    {
+        const auto slot = static_cast<std::size_t>(target);
+        if (!CreateFiber(target, kStackSize))
+        {
+            return false;
+        }
+        s_kernel.entry[slot] = game_loop;
+        s_kernel.open[slot] = true;
+        s_kernel.resume_sites[slot] = kLastWorkerSite;
+    }
+    RetireUnsavedWorkers(saved);
+    return true;
+}
+
+void RetireUnsavedWorkers(const ResumeSites& saved) noexcept
+{
+    for (std::size_t i = 1; i < saved.size(); ++i)
+    {
+        if (saved[i] == 0 && s_kernel.open[i])
+        {
+            s_kernel.open[i] = false;
+            s_kernel.entry[i] = nullptr;
+            s_kernel.resume_sites[i] = 0;
+            DestroyFiber(i);
+        }
+    }
+}
+
+std::optional<ResumeSites> CurrentResumeSites() noexcept
+{
+    const auto& sites = s_kernel.resume_sites;
+    if (!s_kernel.at_vsync || !ValidResumeSites(sites))
+    {
+        return std::nullopt;
+    }
+    for (std::size_t i = 1; i < sites.size(); ++i)
+    {
+        if (s_kernel.open[i] != (sites[i] != 0))
+        {
+            return std::nullopt;
+        }
+    }
+    return sites;
+}
+
+void SetResumeSite(std::uint8_t site) noexcept
+{
+    const auto slot = static_cast<std::size_t>(s_kernel.current);
+    if (IsInGameFiber() && (slot == 0 || s_kernel.open[slot]))
+    {
+        s_kernel.resume_sites[slot] = site;
+        // Allow boot to finish SND_Start and install SDK callbacks before replacing any worker.
+        if (slot != 0 && (site == kGameLoadSite || site == kTitleLoopSite ||
+                          site == kTitleLoadSite || site == kLastWorkerSite))
+        {
+            s_kernel.runtime_initialized = true;
+        }
+    }
 }
 
 }
@@ -329,6 +470,7 @@ extern "C"
             {
                 continue;
             }
+            s_kernel.resume_sites[slot] = 0;
             s_kernel.entry[slot] = func;
             if (!CreateFiber(i, kStackSize))
             {

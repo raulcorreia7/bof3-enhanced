@@ -212,8 +212,11 @@ psx_long_t VectorNormalSS(SVECTOR* v0, SVECTOR* v1);
 
 int32_t rsin(int32_t a);
 int32_t rcos(int32_t a);
-int32_t Psyq_csqrt(int32_t a);
-#define csqrt Psyq_csqrt
+/* libgte csqrt uses 12 fractional bits. Reserve the host name for complex math. */
+int32_t PsxBackend_Csqrt(int32_t a);
+#if !defined(__cplusplus)
+#define csqrt PsxBackend_Csqrt
+#endif
 psx_long_t ratan2(psx_long_t y, psx_long_t x);
 
 void LoadAverage12(VECTOR* v0, VECTOR* v1, int32_t p0, int32_t p1, VECTOR* v2);

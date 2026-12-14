@@ -1,0 +1,17 @@
+# Luau 0.750 (MIT), vendored in third_party/luau.
+set(luau_SOURCE_DIR "${PROJECT_SOURCE_DIR}/third_party/luau")
+if(FETCHCONTENT_SOURCE_DIR_LUAU)
+    set(luau_SOURCE_DIR "${FETCHCONTENT_SOURCE_DIR_LUAU}")
+endif()
+block()
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+    set(LUAU_BUILD_CLI OFF)
+    set(LUAU_BUILD_TESTS OFF)
+    set(LUAU_EXTERN_C ON)
+    set(CMAKE_UNITY_BUILD OFF)
+    add_subdirectory("${luau_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/luau" SYSTEM EXCLUDE_FROM_ALL)
+endblock()
+
+add_library(modding STATIC v1/vm.cpp v1/runtime.cpp)
+target_include_directories(modding PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(modding PRIVATE Luau.VM Luau.Compiler bof3_warnings)

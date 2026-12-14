@@ -1,0 +1,661 @@
+#include "ui/toolkit/font_atlas.h"
+
+#include "base/localization.h"
+#include "base/utf8.h"
+#include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/fonts.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <stb_rect_pack.h>
+#include <stb_truetype.h>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine::ui
+{
+namespace
+{
+constexpr float kBaseFontPx = 17.0F;
+constexpr float kPromptGlyphOffsetY = 1.0F;
+constexpr float kOversampleMaxPx = 36.0F;
+constexpr int kInitialAtlasW = 1024;
+constexpr int kInitialAtlasH = 256;
+constexpr int kMaxAtlasH = 4096;
+constexpr int kGlyphPadding = 1;
+constexpr int kWhiteBlockPx = 2;
+constexpr std::size_t kRgbaStride = 4U;
+constexpr std::size_t kAlphaChannel = 3U;
+
+constexpr std::uint32_t kBase85Radix = 85U;
+constexpr std::size_t kBase85GroupIn = 5U;
+constexpr std::size_t kBase85GroupOut = 4U;
+constexpr std::size_t kByteIdx3 = 3U;
+constexpr std::size_t kByteIdx4 = 4U;
+constexpr std::uint32_t kByteMask = 0xFFU;
+constexpr unsigned kShift8 = 8U;
+constexpr unsigned kShift16 = 16U;
+constexpr unsigned kShift24 = 24U;
+
+constexpr std::uint32_t kStbMagic = 0x57BC0000U;
+constexpr std::size_t kStbHeaderBytes = 16U;
+constexpr std::size_t kStbHeaderReservedOff = 4U;
+constexpr std::size_t kStbHeaderSizeOff = 8U;
+constexpr std::uint8_t kStbEnd0 = 0x05U;
+constexpr std::uint8_t kStbEnd1 = 0xFAU;
+
+std::uint32_t Decode85Byte(char ch) noexcept
+{
+    constexpr int kOffsetHigh = 36;
+    constexpr int kOffsetLow = 35;
+    const int val = static_cast<unsigned char>(ch);
+    return static_cast<std::uint32_t>(ch >= '\\' ? val - kOffsetHigh : val - kOffsetLow);
+}
+
+std::vector<std::uint8_t> DecodeBase85(const char* src)
+{
+    const std::size_t len = std::strlen(src);
+    const std::size_t out_len = ((len + kBase85GroupOut) / kBase85GroupIn) * kBase85GroupOut;
+    std::vector<std::uint8_t> dst(out_len, 0U);
+    std::size_t s = 0U;
+    std::size_t d = 0U;
+    while (s + kBase85GroupIn <= len)
+    {
+        std::uint32_t tmp = Decode85Byte(src[s + kByteIdx4]);
+        tmp = (tmp * kBase85Radix) + Decode85Byte(src[s + kByteIdx3]);
+        tmp = (tmp * kBase85Radix) + Decode85Byte(src[s + 2U]);
+        tmp = (tmp * kBase85Radix) + Decode85Byte(src[s + 1U]);
+        tmp = (tmp * kBase85Radix) + Decode85Byte(src[s]);
+        dst[d + 0U] = static_cast<std::uint8_t>(tmp & kByteMask);
+        dst[d + 1U] = static_cast<std::uint8_t>((tmp >> kShift8) & kByteMask);
+        dst[d + 2U] = static_cast<std::uint8_t>((tmp >> kShift16) & kByteMask);
+        dst[d + kByteIdx3] = static_cast<std::uint8_t>((tmp >> kShift24) & kByteMask);
+        s += kBase85GroupIn;
+        d += kBase85GroupOut;
+    }
+    return dst;
+}
+
+std::uint32_t ReadBe16(const std::uint8_t* p) noexcept
+{
+    return (static_cast<std::uint32_t>(p[0]) << kShift8) | static_cast<std::uint32_t>(p[1]);
+}
+
+std::uint32_t ReadBe24(const std::uint8_t* p) noexcept
+{
+    return (static_cast<std::uint32_t>(p[0]) << kShift16) | ReadBe16(p + 1);
+}
+
+std::uint32_t ReadBe32(const std::uint8_t* p) noexcept
+{
+    return (static_cast<std::uint32_t>(p[0]) << kShift24) | ReadBe24(p + 1);
+}
+
+struct StbDecompState
+{
+    std::span<const std::uint8_t> in;
+    std::size_t in_pos = 0U;
+    std::vector<std::uint8_t> out;
+    std::size_t out_pos = 0U;
+    bool error = false;
+
+    void CopyMatch(std::size_t dist, std::size_t len)
+    {
+        if (dist == 0U || dist > out_pos || out_pos + len > out.size())
+        {
+            error = true;
+            return;
+        }
+        std::size_t src = out_pos - dist;
+        for (std::size_t i = 0U; i < len; ++i)
+        {
+            out[out_pos++] = out[src++];
+        }
+    }
+
+    void CopyLit(std::size_t src_off, std::size_t len)
+    {
+        if (src_off + len > in.size() || out_pos + len > out.size())
+        {
+            error = true;
+            return;
+        }
+        std::memcpy(out.data() + out_pos, in.data() + src_off, len);
+        out_pos += len;
+    }
+};
+
+constexpr std::size_t kTokLen3 = 3U;
+constexpr std::size_t kTokLen4 = 4U;
+constexpr std::size_t kTokLen5 = 5U;
+constexpr std::size_t kTokLen6 = 6U;
+
+bool StepSmallToken(StbDecompState& st, std::uint8_t b0)
+{
+    constexpr std::uint8_t kTagMatchShort = 0x80U;
+    constexpr std::uint8_t kTagMatchMed = 0x40U;
+    constexpr std::uint8_t kTagLitShort = 0x20U;
+    constexpr std::uint32_t kMedBase = 0x4000U;
+    const std::uint8_t* p = st.in.data() + st.in_pos;
+    if (b0 >= kTagMatchShort)
+    {
+        st.CopyMatch(static_cast<std::size_t>(p[1]) + 1U,
+                     static_cast<std::size_t>(b0 - kTagMatchShort) + 1U);
+        st.in_pos += 2U;
+        return true;
+    }
+    if (b0 >= kTagMatchMed)
+    {
+        st.CopyMatch(static_cast<std::size_t>(ReadBe16(p) - kMedBase) + 1U,
+                     static_cast<std::size_t>(p[2]) + 1U);
+        st.in_pos += kTokLen3;
+        return true;
+    }
+    const std::size_t len = static_cast<std::size_t>(b0 - kTagLitShort) + 1U;
+    st.CopyLit(st.in_pos + 1U, len);
+    st.in_pos += 1U + len;
+    return true;
+}
+
+bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
+{
+    constexpr std::uint8_t kTagMatch24A = 0x18U;
+    constexpr std::uint8_t kTagMatch24B = 0x10U;
+    constexpr std::uint8_t kTagLitMed = 0x08U;
+    constexpr std::uint8_t kTagLitLong = 0x07U;
+    constexpr std::uint8_t kTagMatchLongA = 0x06U;
+    constexpr std::uint8_t kTagMatchLongB = 0x04U;
+    constexpr std::uint32_t kBase24A = 0x180000U;
+    constexpr std::uint32_t kBase24B = 0x100000U;
+    constexpr std::uint32_t kBaseLitMed = 0x0800U;
+    const std::uint8_t* p = st.in.data() + st.in_pos;
+    if (b0 >= kTagMatch24A)
+    {
+        st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24A) + 1U,
+                     static_cast<std::size_t>(p[kByteIdx3]) + 1U);
+        st.in_pos += kTokLen4;
+        return true;
+    }
+    if (b0 >= kTagMatch24B)
+    {
+        st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24B) + 1U,
+                     static_cast<std::size_t>(ReadBe16(p + kByteIdx3)) + 1U);
+        st.in_pos += kTokLen5;
+        return true;
+    }
+    if (b0 >= kTagLitMed)
+    {
+        const std::size_t len = static_cast<std::size_t>(ReadBe16(p) - kBaseLitMed) + 1U;
+        st.CopyLit(st.in_pos + 2U, len);
+        st.in_pos += 2U + len;
+        return true;
+    }
+    if (b0 == kTagLitLong)
+    {
+        const std::size_t len = static_cast<std::size_t>(ReadBe16(p + 1)) + 1U;
+        st.CopyLit(st.in_pos + kTokLen3, len);
+        st.in_pos += kTokLen3 + len;
+        return true;
+    }
+    if (b0 == kTagMatchLongA || b0 == kTagMatchLongB)
+    {
+        const bool is_a = b0 == kTagMatchLongA;
+        const std::size_t len =
+            (is_a ? static_cast<std::size_t>(p[kByteIdx4]) : ReadBe16(p + kByteIdx4)) + 1U;
+        st.CopyMatch(static_cast<std::size_t>(ReadBe24(p + 1)) + 1U, len);
+        st.in_pos += is_a ? kTokLen5 : kTokLen6;
+        return true;
+    }
+    return false;
+}
+
+std::vector<std::uint8_t> DecodeCompressedBase85(const char* b85)
+{
+    const std::vector<std::uint8_t> comp = DecodeBase85(b85);
+    if (comp.size() < kStbHeaderBytes || ReadBe32(comp.data()) != kStbMagic ||
+        ReadBe32(comp.data() + kStbHeaderReservedOff) != 0U)
+    {
+        return {};
+    }
+    const std::uint32_t out_len = ReadBe32(comp.data() + kStbHeaderSizeOff);
+    StbDecompState st{
+        .in = comp, .in_pos = kStbHeaderBytes, .out = std::vector<std::uint8_t>(out_len)};
+    constexpr std::uint8_t kSmallThreshold = 0x20U;
+    while (!st.error && st.in_pos < comp.size())
+    {
+        const std::uint8_t b0 = comp[st.in_pos];
+        const bool stepped =
+            b0 >= kSmallThreshold ? StepSmallToken(st, b0) : StepLargeToken(st, b0);
+        if (!stepped)
+        {
+            if (st.in_pos + 1U < comp.size() && b0 == kStbEnd0 &&
+                comp[st.in_pos + 1U] == kStbEnd1 && st.out_pos == out_len)
+            {
+                return std::move(st.out);
+            }
+            return {};
+        }
+    }
+    return {};
+}
+
+bool InitTtf(const char* b85, std::vector<std::uint8_t>& buf, stbtt_fontinfo& info)
+{
+    buf = DecodeCompressedBase85(b85);
+    if (buf.empty())
+    {
+        return false;
+    }
+    const int offset = stbtt_GetFontOffsetForIndex(buf.data(), 0);
+    return offset >= 0 && stbtt_InitFont(&info, buf.data(), offset) != 0;
+}
+
+} // namespace
+
+float FontAtlas::QuantizeSize(float size) noexcept
+{
+    return std::max(1.0F, std::round(size));
+}
+
+bool FontAtlas::Init()
+{
+    if (!InitTtf(FontInterRegularBase85(), m_regular_ttf, m_regular) ||
+        !InitTtf(FontInterSemiBoldBase85(), m_semibold_ttf, m_semibold) ||
+        !InitTtf(FontPromptIconsBase85(), m_icons_ttf, m_icons))
+    {
+        return false;
+    }
+    m_width = kInitialAtlasW;
+    m_height = kInitialAtlasH;
+    m_band_y = 0;
+    m_pixels.assign(
+        static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * kRgbaStride, 0U);
+    m_pack_nodes.resize(static_cast<std::size_t>(m_width));
+    stbrp_init_target(&m_pack_ctx, m_width, m_height, m_pack_nodes.data(),
+                      static_cast<int>(m_pack_nodes.size()));
+    m_faces.clear();
+    m_generation = 1U;
+    InitWhiteBlock();
+    m_dirty = true;
+    m_ready = true;
+    return true;
+}
+
+void FontAtlas::Reset() noexcept
+{
+    std::vector<std::uint8_t>().swap(m_regular_ttf);
+    std::vector<std::uint8_t>().swap(m_semibold_ttf);
+    std::vector<std::uint8_t>().swap(m_icons_ttf);
+    std::vector<std::uint8_t>().swap(m_pixels);
+    std::vector<stbrp_node>().swap(m_pack_nodes);
+    m_faces.clear();
+    m_width = 0;
+    m_height = 0;
+    m_band_y = 0;
+    m_generation = 0U;
+    m_dirty = false;
+    m_ready = false;
+}
+
+void FontAtlas::InitWhiteBlock()
+{
+    int wx = 0;
+    int wy = 0;
+    if (!PackRect(kWhiteBlockPx, kWhiteBlockPx, wx, wy))
+    {
+        return;
+    }
+    for (int y = 0; y < kWhiteBlockPx; ++y)
+    {
+        for (int x = 0; x < kWhiteBlockPx; ++x)
+        {
+            const std::size_t off =
+                ((static_cast<std::size_t>(wy + y) * static_cast<std::size_t>(m_width)) +
+                 static_cast<std::size_t>(wx + x)) *
+                kRgbaStride;
+            m_pixels[off + 0U] = kFullByte;
+            m_pixels[off + 1U] = kFullByte;
+            m_pixels[off + 2U] = kFullByte;
+            m_pixels[off + kAlphaChannel] = kFullByte;
+        }
+    }
+}
+
+FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const noexcept
+{
+    if (cp >= glyphs::kPromptRangeStart && cp <= glyphs::kPromptRangeEnd)
+    {
+        const int index = stbtt_FindGlyphIndex(&m_icons, static_cast<int>(cp));
+        if (index != 0)
+        {
+            return {.font = &m_icons, .index = index, .icon = true};
+        }
+    }
+    constexpr auto kFirstNonAscii = 0x80U;
+    if (cp >= kFirstNonAscii)
+    {
+        const std::array fonts = {&Localization::ModFont(), m_bitmap_font,
+                                  &Localization::LanguageFont()};
+        for (const auto* font : fonts)
+        {
+            if (const auto* glyph = font != nullptr ? font->Find(cp) : nullptr)
+            {
+                return {.bitmap = glyph};
+            }
+        }
+    }
+    const stbtt_fontinfo& base = BaseFont(bold);
+    const int index = stbtt_FindGlyphIndex(&base, static_cast<int>(cp));
+    return index == 0 ? GlyphSource{} : GlyphSource{.font = &base, .index = index};
+}
+
+FontAtlas::GlyphSource FontAtlas::ResolveGlyphSource(char32_t cp, bool bold) const noexcept
+{
+    GlyphSource source = PickGlyphSource(cp, bold);
+    if (source.font == nullptr && source.bitmap == nullptr && cp != kReplacementCodepoint)
+    {
+        source = PickGlyphSource(kReplacementCodepoint, bold);
+    }
+    if (source.font == nullptr && source.bitmap == nullptr)
+    {
+        source = PickGlyphSource(U'?', bold);
+    }
+    return source;
+}
+
+FontAtlas::OutlineMetrics FontAtlas::DefaultOutlineMetrics(const stbtt_fontinfo& font,
+                                                           float size) noexcept
+{
+    const float scale = stbtt_ScaleForPixelHeight(&font, size);
+    int ascent = 0;
+    stbtt_GetFontVMetrics(&font, &ascent, nullptr, nullptr);
+    return {{scale, scale}, std::ceil(static_cast<float>(ascent) * scale)};
+}
+
+FontAtlas::OutlineMetrics FontAtlas::BaseOutlineMetrics(float size, bool bold,
+                                                        FontLayout layout) const noexcept
+{
+    const auto& base = BaseFont(bold);
+    if (layout == FontLayout::Game)
+    {
+        int x_height = 0;
+        int n_advance = 0;
+        stbtt_GetCodepointBox(&base, 'x', nullptr, nullptr, nullptr, &x_height);
+        stbtt_GetCodepointHMetrics(&base, 'n', &n_advance, nullptr);
+        if (x_height > 0 && n_advance > 0)
+        {
+            // In the disc's 8×12 text cells, x spans nine rows and n advances eight pixels.
+            constexpr float kCellHeight = 12.0F;
+            constexpr float kXHeight = 9.0F;
+            constexpr float kNAdvance = 8.0F;
+            const float cell_scale = size / kCellHeight;
+            return {{(kNAdvance * cell_scale) / static_cast<float>(n_advance),
+                     (kXHeight * cell_scale) / static_cast<float>(x_height)},
+                    size};
+        }
+    }
+    return DefaultOutlineMetrics(base, size);
+}
+
+FontAtlas::FaceMetrics FontAtlas::MakeFaceMetrics(float size, bool bold,
+                                                  FontLayout layout) const noexcept
+{
+    const auto base = BaseOutlineMetrics(size, bold, layout);
+    auto icons = DefaultOutlineMetrics(m_icons, size);
+    icons.baseline = layout == FontLayout::Default
+                         ? base.baseline
+                         : DefaultOutlineMetrics(BaseFont(bold), size).baseline;
+    return {.size_px = size, .base = base, .icons = icons};
+}
+
+float FontAtlas::GlyphAdvance(const GlyphSource& source, const FaceMetrics& face) noexcept
+{
+    if (source.bitmap != nullptr)
+    {
+        return face.size_px * static_cast<float>(source.bitmap->width) /
+               static_cast<float>(BitmapGlyph::kHeight);
+    }
+    if (source.font == nullptr)
+    {
+        return 0.0F;
+    }
+    int adv = 0;
+    int lsb = 0;
+    stbtt_GetGlyphHMetrics(source.font, source.index, &adv, &lsb);
+    return static_cast<float>(adv) * (source.icon ? face.icons.scale.x : face.base.scale.x);
+}
+
+Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLayout layout) const
+{
+    if (!m_ready || size <= 0.0F)
+    {
+        return {};
+    }
+    const float baked_size = QuantizeSize(size);
+    const float scale = size / baked_size;
+    const auto face = MakeFaceMetrics(baked_size, bold, layout);
+    float line_w = 0.0F;
+    float max_w = 0.0F;
+    float total_h = size;
+    std::size_t pos = 0U;
+    while (pos < text.size())
+    {
+        const char32_t cp = NextUtf8Codepoint(text, pos);
+        if (cp == U'\r')
+        {
+            continue;
+        }
+        if (cp == U'\n')
+        {
+            max_w = std::max(max_w, line_w);
+            line_w = 0.0F;
+            total_h += size;
+            continue;
+        }
+        line_w += GlyphAdvance(ResolveGlyphSource(cp, bold), face) * scale;
+    }
+    return {std::max(max_w, line_w), total_h};
+}
+
+FontAtlas::BakedFace& FontAtlas::GetOrCreateFace(float baked_size, bool bold, FontLayout layout)
+{
+    const FaceKey key{static_cast<int>(baked_size), bold, layout};
+    if (const auto it = m_faces.find(key); it != m_faces.end())
+    {
+        return it->second;
+    }
+    BakedFace face{.metrics = MakeFaceMetrics(baked_size, bold, layout), .glyphs = {}};
+    return m_faces.emplace(key, std::move(face)).first->second;
+}
+
+bool FontAtlas::GrowAtlasHeight()
+{
+    if (m_height >= kMaxAtlasH)
+    {
+        return false;
+    }
+    const int old_h = m_height;
+    m_height *= 2;
+    m_pixels.resize(
+        static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * kRgbaStride, 0U);
+    constexpr float kHalf = 0.5F;
+    for (auto& [key, face] : m_faces)
+    {
+        (void)key;
+        for (auto& [cp, g] : face.glyphs)
+        {
+            (void)cp;
+            g.v0 *= kHalf;
+            g.v1 *= kHalf;
+        }
+    }
+    m_band_y = old_h;
+    m_pack_nodes.assign(static_cast<std::size_t>(m_width), stbrp_node{});
+    stbrp_init_target(&m_pack_ctx, m_width, m_height - m_band_y, m_pack_nodes.data(),
+                      static_cast<int>(m_pack_nodes.size()));
+    ++m_generation;
+    m_dirty = true;
+    return true;
+}
+
+bool FontAtlas::PackRect(int w, int h, int& out_x, int& out_y)
+{
+    stbrp_rect rect{};
+    rect.w = w + kGlyphPadding;
+    rect.h = h + kGlyphPadding;
+    if (stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0)
+    {
+        if (!GrowAtlasHeight() || stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0)
+        {
+            return false;
+        }
+    }
+    out_x = rect.x;
+    out_y = m_band_y + rect.y;
+    return true;
+}
+
+void FontAtlas::BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::uint8_t* alpha)
+{
+    for (int y = 0; y < h; ++y)
+    {
+        for (int x = 0; x < w; ++x)
+        {
+            const std::size_t dst_off =
+                ((static_cast<std::size_t>(dst_y + y) * static_cast<std::size_t>(m_width)) +
+                 static_cast<std::size_t>(dst_x + x)) *
+                kRgbaStride;
+            m_pixels[dst_off + 0U] = kFullByte;
+            m_pixels[dst_off + 1U] = kFullByte;
+            m_pixels[dst_off + 2U] = kFullByte;
+            m_pixels[dst_off + kAlphaChannel] =
+                alpha[(static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) +
+                      static_cast<std::size_t>(x)];
+        }
+    }
+    m_dirty = true;
+}
+
+void FontAtlas::BakeGlyphBitmap(const stbtt_fontinfo* info, int glyph_idx, const FaceMetrics& face,
+                                bool is_icon, BakedGlyph& g)
+{
+    const auto& metrics = is_icon ? face.icons : face.base;
+    const int oversample_h = face.size_px <= kOversampleMaxPx ? 2 : 1;
+    const float raster_scale_x = metrics.scale.x * static_cast<float>(oversample_h);
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    stbtt_GetGlyphBitmapBox(info, glyph_idx, raster_scale_x, metrics.scale.y, &x0, &y0, &x1, &y1);
+    if (x0 == x1 || y0 == y1)
+    {
+        return;
+    }
+    const int w = x1 - x0 + oversample_h - 1;
+    const int h = y1 - y0;
+    int px = 0;
+    int py = 0;
+    if (!PackRect(w, h, px, py))
+    {
+        return;
+    }
+    std::vector<std::uint8_t> bmp(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0U);
+    float sub_x = 0.0F;
+    float sub_y = 0.0F;
+    stbtt_MakeGlyphBitmapSubpixelPrefilter(info, bmp.data(), w, h, w, raster_scale_x,
+                                           metrics.scale.y, 0.0F, 0.0F, oversample_h, 1, &sub_x,
+                                           &sub_y, glyph_idx);
+    BlitAlphaToAtlas(px, py, w, h, bmp.data());
+    constexpr float kHalf = 0.5F;
+    const float icon_off_y =
+        is_icon ? std::floor((kPromptGlyphOffsetY * (face.size_px / kBaseFontPx)) + kHalf) : 0.0F;
+    const float off_y = icon_off_y + sub_y + metrics.baseline;
+    const float recip_h = 1.0F / static_cast<float>(oversample_h);
+    g.x0 = (static_cast<float>(x0) * recip_h) + sub_x;
+    g.y0 = static_cast<float>(y0) + off_y;
+    g.x1 = (static_cast<float>(x0 + w) * recip_h) + sub_x;
+    g.y1 = static_cast<float>(y0 + h) + off_y;
+    SetGlyphUvs(px, py, w, h, g);
+}
+
+void FontAtlas::BakeBitmapGlyph(const BitmapGlyph& bitmap, float size, BakedGlyph& g)
+{
+    if (std::ranges::all_of(bitmap.rows, [](std::uint16_t row) { return row == 0U; }))
+    {
+        return;
+    }
+    constexpr int kHeight = static_cast<int>(BitmapGlyph::kHeight);
+    int px = 0;
+    int py = 0;
+    if (!PackRect(bitmap.width, kHeight, px, py))
+    {
+        return;
+    }
+    std::array<std::uint8_t, BitmapGlyph::kHeight * BitmapGlyph::kHeight> alpha{};
+    const auto width = static_cast<std::size_t>(bitmap.width);
+    for (std::size_t y = 0U; y < bitmap.rows.size(); ++y)
+    {
+        for (std::size_t x = 0U; x < width; ++x)
+        {
+            if ((bitmap.rows[y] & (1U << (width - 1U - x))) != 0U)
+            {
+                alpha[(y * width) + x] = kFullByte;
+            }
+        }
+    }
+    BlitAlphaToAtlas(px, py, bitmap.width, kHeight, alpha.data());
+    g.x1 = g.advance_x;
+    g.y1 = size;
+    SetGlyphUvs(px, py, bitmap.width, kHeight, g);
+}
+
+void FontAtlas::SetGlyphUvs(int x, int y, int width, int height, BakedGlyph& g) const noexcept
+{
+    const float inv_w = 1.0F / static_cast<float>(m_width);
+    const float inv_h = 1.0F / static_cast<float>(m_height);
+    g.u0 = static_cast<float>(x) * inv_w;
+    g.v0 = static_cast<float>(y) * inv_h;
+    g.u1 = static_cast<float>(x + width) * inv_w;
+    g.v1 = static_cast<float>(y + height) * inv_h;
+    g.visible = true;
+}
+
+const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, FontLayout layout)
+{
+    if (!m_ready)
+    {
+        return nullptr;
+    }
+    BakedFace& face = GetOrCreateFace(baked_size, bold, layout);
+    if (const auto it = face.glyphs.find(cp); it != face.glyphs.end())
+    {
+        return &it->second;
+    }
+    const GlyphSource source = ResolveGlyphSource(cp, bold);
+    BakedGlyph g{};
+    g.advance_x = GlyphAdvance(source, face.metrics);
+    if (source.bitmap != nullptr)
+    {
+        BakeBitmapGlyph(*source.bitmap, baked_size, g);
+    }
+    else if (source.font != nullptr)
+    {
+        BakeGlyphBitmap(source.font, source.index, face.metrics, source.icon, g);
+        if (layout == FontLayout::Game && !source.icon && g.visible)
+        {
+            // Accents and descenders can extend beyond the disc text cell.
+            const float height = std::min(g.y1 - g.y0, baked_size);
+            g.y0 = std::clamp(g.y0, 0.0F, baked_size - height);
+            g.y1 = g.y0 + height;
+        }
+    }
+    return &face.glyphs.emplace(cp, g).first->second;
+}
+
+} // namespace engine::ui

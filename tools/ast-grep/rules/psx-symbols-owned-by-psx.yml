@@ -1,0 +1,15 @@
+id: psx-symbols-owned-by-psx
+language: cpp
+severity: error
+message: Declare and define Psx_* functions only under src/console/. Other layers include the psx header that owns them.
+files:
+  - "src/**"
+ignores:
+  - "src/console/**"
+  - "src/formats/**"
+rule:
+  kind: function_declarator
+  has:
+    field: declarator
+    kind: identifier
+    regex: '^Psx_[A-Z]'

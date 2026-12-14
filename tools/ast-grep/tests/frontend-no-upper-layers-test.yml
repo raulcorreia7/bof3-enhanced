@@ -1,0 +1,12 @@
+id: frontend-no-upper-layers
+valid:
+  - '#include "console/gpu/video.h"'
+  - '#include "base/hash.h"'
+  - '#include "platform/window/host.h"'
+  - '#include <SDL3/SDL.h>'
+invalid:
+  - '#include "app/enhanced/game_main.h"'
+  - '#include "game/game.h"'
+  - '#include "runtime/sim_setup.h"'
+  - '#include "runtime/machine.h"'
+  - '#include "app/enhanced/session.h"'

@@ -32,7 +32,15 @@ struct VolumeSweep
     std::int64_t wait = 0;
 };
 
-struct alignas(64) SpuVoice
+inline constexpr std::size_t kSpuVoiceCacheLine = 64U;
+inline constexpr std::size_t kSpuVoiceWideAlign = 8U;
+inline constexpr std::size_t kSpuVoiceWideTailPadding = 62U;
+inline constexpr std::size_t kSpuVoiceNarrowTailPadding = 6U;
+inline constexpr std::size_t kSpuVoiceTailPadding = alignof(std::int64_t) == kSpuVoiceWideAlign
+                                                        ? kSpuVoiceWideTailPadding
+                                                        : kSpuVoiceNarrowTailPadding;
+
+struct alignas(kSpuVoiceCacheLine) SpuVoice
 {
     std::uint32_t cur_addr = 0U;
     std::uint32_t repeat_addr = 0U;
@@ -51,7 +59,7 @@ struct alignas(64) SpuVoice
     bool loop_addr_written = false;
     bool ended = false;
     bool key_off_pending = false;
-    std::array<std::byte, alignof(std::int64_t) == 8 ? 62 : 6> padding{};
+    std::array<std::byte, kSpuVoiceTailPadding> padding{};
 };
 
 struct SpuReverbState

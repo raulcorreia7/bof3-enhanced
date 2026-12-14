@@ -12,4 +12,4 @@ public:
     virtual void Raise(std::uint32_t desc, std::uint32_t spec) = 0;
 };
 
-}
+} // namespace psx

@@ -7,6 +7,8 @@ layout(location = 3) in vec4 color;
 layout(location = 4) in uvec4 twin;
 layout(location = 5) in ivec4 bounds;
 
+layout(location = 6) in vec3 projected;
+
 layout(set = 1, binding = 0) uniform VertexUbo
 {
     vec2 drawOffset;
@@ -34,14 +36,22 @@ void main()
     uint texWord = tc.y;
     bool isPoly = (texWord & 0x2000u) != 0u;
     vec2 shift = isPoly ? polyShift : vec2(0.0);
-    float x = ((float(pos.x) + drawOffset.x + shift.x) / (targetSize.x * 0.5)) - 1.0;
-    float y = ((float(pos.y) + drawOffset.y + shift.y) / (targetSize.y * 0.5)) - 1.0;
-    gl_Position = vec4(x, -y, 0.0, 1.0);
+    bool useProjection = halfPixel.y < 0.5 && projected.z > 0.0;
+    vec2 p = useProjection ? projected.xy : vec2(pos);
+    float x = ((p.x + drawOffset.x + shift.x) / (targetSize.x * 0.5)) - 1.0;
+    float y = ((p.y + drawOffset.y + shift.y) / (targetSize.y * 0.5)) - 1.0;
+    gl_Position = vec4(x, -y, 0.0, 1.0) * (useProjection ? projected.z : 1.0);
 
     vertexColor = color;
-    rawUV = isPoly ? vec2(uv) : (vec2(uv) - halfPixel);
+    ivec2 sampledUV = uv;
+    if ((texWord & 0x0200u) != 0u)
+    {
+        // The high byte holds the wall seam UV for scaled targets.
+        sampledUV = ((halfPixel.y < 0.5) ? (uv >> 8) : uv) & 255;
+    }
+    rawUV = isPoly ? vec2(sampledUV) : (vec2(sampledUV) - halfPixel);
     clut = tc.x;
-    tpage = texWord & 0x21FFu;
+    tpage = (texWord & 0x21FFu) | (useProjection ? 0x10000u : 0u);
     dither = ((texWord & 0x4000u) != 0u ? 1u : 0u) | ((texWord & 0x1000u) != 0u ? 2u : 0u);
     subPixelMask = 0u;
     texelShift = 0u;
@@ -78,4 +88,11 @@ void main()
     pageBase = ivec2(int(tpage & 0xFu) * 64, int((tpage >> 4u) & 1u) * 256);
     texWindow = twin;
     uvBounds = bounds;
+    if (halfPixel.y < 0.5 && (texWord & 0x0400u) != 0u)
+    {
+        bool flippedU = (texWord & 0x0800u) != 0u;
+        uvBounds.x += flippedU ? 1 : 0;
+        uvBounds.z -= flippedU ? 0 : 1;
+        uvBounds.w -= 1;
+    }
 }

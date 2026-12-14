@@ -1,0 +1,8 @@
+id: game-symbols-owned-by-game
+valid:
+  - '#include "game/title/title_menu.h"'
+  - 'Port_OnFrameBoundary();'
+  - 'void SetResumeSite(std::uint8_t site) noexcept;'
+invalid:
+  - 'extern "C" void Port_OnFrameBoundary(void);'
+  - 'void Port_SetResumeSite(std::uint8_t site) {}'

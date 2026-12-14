@@ -1,0 +1,5 @@
+include mcneil-shop
+wait vblanks 60
+hold circle up left for 140
+hold r1 right for 60
+hold r1 left for 90

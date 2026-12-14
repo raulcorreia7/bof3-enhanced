@@ -1,0 +1,428 @@
+#include "features/mods/v1/runtime.h"
+#include "features/mods/v1/vm.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#define CHECK(expr) ::modding::v1::test::Check((expr), #expr, __FILE__, __LINE__)
+
+namespace modding::v1::test
+{
+namespace
+{
+int g_failures = 0;
+
+constexpr std::size_t kSmallHeapBytes = 512UZ * 1024;
+constexpr std::int64_t kRangeTen = 10;
+constexpr std::int64_t kRangeHundred = 100;
+constexpr std::int64_t kRangeThousand = 1000;
+constexpr std::int64_t kSampleValue = 21;
+constexpr std::int64_t kExpectedDouble = 42;
+constexpr std::int64_t kArgFive = 5;
+constexpr std::int64_t kArgSix = 6;
+constexpr std::int64_t kArgSeven = 7;
+constexpr std::uint64_t kSeed = 1337U;
+constexpr std::size_t kPartySlots = 8;
+constexpr int kRowSize = 4;
+constexpr int kRowCount = 16;
+constexpr int kArgThree = 3;
+constexpr int kArgNine = 9;
+constexpr int kHpHalf = 50;
+constexpr int kApQuarter = 25;
+constexpr std::int32_t kExpectedReplaced = 28;
+constexpr std::int32_t kExpectedPreShort = 154;
+
+void Check(bool ok, const char* what, const char* file, int line)
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
+        ++g_failures;
+    }
+}
+
+class CFakeActions final : public IModActions
+{
+public:
+    [[nodiscard]] bool LevelLocked(int character) const override
+    {
+        return character >= 0 && std::cmp_less(character, m_locked.size()) &&
+               m_locked[static_cast<std::size_t>(character)];
+    }
+
+    void SetLevelLocked(int character, bool locked) override
+    {
+        if (character >= 0 && std::cmp_less(character, m_locked.size()))
+        {
+            m_locked[static_cast<std::size_t>(character)] = locked;
+        }
+    }
+
+    void RestoreParty(int hp_percent, int ap_percent) override
+    {
+        last_hp = hp_percent;
+        last_ap = ap_percent;
+    }
+
+    void GrantItem(int category, int item, int count) override
+    {
+        granted_category = category;
+        granted_item = item;
+        granted_count += count;
+    }
+
+    void Message(std::string_view text) override { messages.emplace_back(text); }
+
+    void Cue(std::string_view id) override { cues.emplace_back(id); }
+
+    void SetFlag(int flag, bool value) override
+    {
+        last_flag = flag;
+        last_flag_value = value;
+    }
+
+    [[nodiscard]] VictoryFacts Victory() const override { return victory; }
+
+    void Log(std::string_view message) override { logs.emplace_back(message); }
+
+    std::array<bool, kPartySlots> m_locked{};
+    int last_hp = 0;
+    int last_ap = 0;
+    int granted_category = -1;
+    int granted_item = -1;
+    int granted_count = 0;
+    int last_flag = -1;
+    bool last_flag_value = false;
+    VictoryFacts victory{.fallen = 1,
+                         .wounded = 2,
+                         .turns = static_cast<int>(kArgFive),
+                         .battle_count = kArgNine,
+                         .enemy_count = kArgThree};
+    std::vector<std::string> messages;
+    std::vector<std::string> cues;
+    std::vector<std::string> logs;
+};
+
+constexpr std::array kDefaultSpecs{
+    HookSpec{.api = "reward.exp", .kind = HookKind::Value},
+    HookSpec{.api = "battle.end", .kind = HookKind::Event, .cancel = false},
+    HookSpec{.api = "field.interact", .kind = HookKind::Event, .cancel = true},
+    HookSpec{.api = "game.saved", .kind = HookKind::Event, .cancel = false},
+    HookSpec{.api = "battle.calc_damage", .kind = HookKind::Func},
+    HookSpec{.api = "fixes.item_rollback", .kind = HookKind::Fix},
+    HookSpec{.api = "features.always_run", .kind = HookKind::Feature},
+    HookSpec{
+        .api = "data.items", .kind = HookKind::Table, .row_size = kRowSize, .row_count = kRowCount},
+};
+
+bool ContainsText(const std::string& text, std::string_view part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+void TestHeapCap()
+{
+    auto vm = Vm::Create(VmConfig{.limits = Limits{.heap_bytes = kSmallHeapBytes}});
+    CHECK(vm.has_value());
+    const auto loaded = (*vm)->Load("heap", "local s = string.rep('x', 1024 * 1024)");
+    CHECK(!loaded && ContainsText(loaded.error(), "memory limit of 524288 bytes"));
+}
+
+void TestRunawayLoopInterrupted()
+{
+    auto vm = Vm::Create({});
+    CHECK(vm.has_value());
+    CHECK((*vm)
+              ->Load("loop", "function spin(v) while true do pcall(function() end) end end\n"
+                             "function same(v) return v end")
+              .has_value());
+    const auto spun = (*vm)->Filter("spin", 1, 0, kRangeTen);
+    CHECK(!spun && ContainsText(spun.error(), "interrupt budget of 10000 exceeded"));
+    CHECK((*vm)->Filter("same", kArgSeven, 0, kRangeTen) == kArgSeven);
+}
+
+void TestHostLibrariesAbsent()
+{
+    auto vm = Vm::Create({});
+    CHECK(vm.has_value());
+    CHECK((*vm)
+              ->Load("absent",
+                     "function probe(v)\n"
+                     "  if os or io or debug or math.random or loadstring then return -1 end\n"
+                     "  return v\n"
+                     "end")
+              .has_value());
+    CHECK((*vm)->Filter("probe", kArgThree, 0, kRangeTen) == kArgThree);
+}
+
+void TestFailedHandlerLeavesValueUnchanged()
+{
+    CFakeActions actions;
+    auto vm = Vm::Create(VmConfig{.actions = &actions});
+    CHECK(vm.has_value());
+    CHECK((*vm)
+              ->Load("tx", "function boom(v) mods.log('a') error('boom') end\n"
+                           "function wide(v) mods.log('b') return 1000 end\n"
+                           "function double(v) mods.log('c') return v * 2 end")
+              .has_value());
+    CHECK(!(*vm)->Filter("boom", kArgFive, 0, kRangeHundred));
+    CHECK(!(*vm)->Filter("wide", kArgSix, 0, kRangeHundred));
+    CHECK(actions.logs.empty());
+    CHECK((*vm)->Filter("double", kSampleValue, 0, kRangeHundred) == kExpectedDouble);
+    CHECK(actions.logs.size() == 1U && actions.logs.front() == "c");
+}
+
+void TestDisabledAfterFailures()
+{
+    auto vm = Vm::Create({});
+    CHECK(vm.has_value());
+    CHECK((*vm)
+              ->Load("fail", "function boom(v) error('boom') end\n"
+                             "function huge(v) return 2 ^ 63 end\n"
+                             "function same(v) return v end")
+              .has_value());
+    CHECK(!(*vm)->Filter("boom", 1, 0, kRangeTen));
+    CHECK(!(*vm)->Filter("huge", 1, INT64_MIN, INT64_MAX));
+    CHECK((*vm)->Filter("same", 1, 0, kRangeTen) == 1);
+    CHECK(!(*vm)->Filter("boom", 1, 0, kRangeTen));
+    const auto disabled = (*vm)->Filter("same", 1, 0, kRangeTen);
+    CHECK(!disabled && ContainsText(disabled.error(), "disabled after 3 failures"));
+}
+
+void TestInternalsNeedConsent()
+{
+    constexpr std::array<std::string_view, 1> kInternals{kInternalsCapability};
+    constexpr std::array<std::string_view, 1> kPaths{"party.gold"};
+    const std::string_view probe =
+        "function has_internals(v) return internals and internals.has('party.gold') and 1 or 0 end";
+    auto refused =
+        Vm::Create(VmConfig{.grants = Grants{.capabilities = kInternals, .internals = kPaths}});
+    auto consented = Vm::Create(VmConfig{
+        .grants =
+            Grants{.capabilities = kInternals, .internals_consent = true, .internals = kPaths}});
+    CHECK(refused.has_value() && consented.has_value());
+    CHECK((*refused)->Load("internals", probe).has_value() &&
+          (*consented)->Load("internals", probe).has_value());
+    CHECK((*refused)->Filter("has_internals", 0, 0, 1) == 0);
+    CHECK((*consented)->Filter("has_internals", 0, 0, 1) == 1);
+}
+
+void TestEventsPrePostAndDeterminism()
+{
+    constexpr std::string_view kScript =
+        "mods.on('battle.end', function(res) mods.log('end:' .. tostring(res)) return false end)\n"
+        "mods.on('field.interact', function(target) return target ~= 5 end)\n"
+        "mods.on('game.saved', function() mods.log('saved') end)\n";
+    auto run_once = [&]()
+    {
+        CFakeActions actions;
+        CModRuntime runtime;
+        CHECK(runtime
+                  .AddMod(ModLoadRequest{.id = "ev",
+                                         .version = "1.0",
+                                         .control_source = std::string(kScript),
+                                         .config =
+                                             VmConfig{.specs = kDefaultSpecs, .actions = &actions}})
+                  .has_value());
+        const std::array<std::int64_t, 1> win{1};
+        const std::array<std::int64_t, 1> blocked_target{kArgFive};
+        const std::array<std::int64_t, 1> allowed_target{2};
+        CHECK(!runtime.Notify("battle.end", win, false));
+        CHECK(runtime.Notify("field.interact", blocked_target, true));
+        CHECK(!runtime.Notify("field.interact", allowed_target, true));
+        CHECK(!runtime.Notify("game.saved", {}, false));
+        return actions.logs;
+    };
+    const auto first = run_once();
+    const auto second = run_once();
+    CHECK(first == second && first.size() == 2U && first[0] == "end:1" && first[1] == "saved");
+}
+
+void TestFiltersLoadOrderAndDeterminism()
+{
+    auto run_once = [&]()
+    {
+        CModRuntime runtime;
+        CHECK(runtime
+                  .AddMod(ModLoadRequest{
+                      .id = "first",
+                      .version = "1.0",
+                      .control_source =
+                          "mods.filter('reward.exp', function(v, src) return v + src end)",
+                      .config = VmConfig{.specs = kDefaultSpecs}})
+                  .has_value());
+        CHECK(runtime
+                  .AddMod(ModLoadRequest{
+                      .id = "second",
+                      .version = "1.0",
+                      .control_source =
+                          "mods.filter('reward.exp', function(v, src) return v * 2 end)",
+                      .config = VmConfig{.specs = kDefaultSpecs}})
+                  .has_value());
+        const std::array<std::int64_t, 1> args{kArgFive};
+        return runtime.Filter("reward.exp", kRangeTen, args, 0, kRangeThousand);
+    };
+    const std::int64_t expected = (kRangeTen + kArgFive) * 2;
+    CHECK(run_once() == expected && run_once() == expected);
+}
+
+void TestFuncHooksPreReplacePostAndDeterminism()
+{
+    auto run_once = [&](std::int64_t attacker)
+    {
+        CModRuntime runtime;
+        CHECK(runtime
+                  .AddMod(ModLoadRequest{
+                      .id = "func-a",
+                      .version = "1.0",
+                      .control_source =
+                          "mods.func('battle.calc_damage', {\n"
+                          "  pre = function(a, t, e) if a == 9 then return 77 end return nil end,\n"
+                          "  replace = function(orig, a, t, e) return orig(a, t, e) + 10 end,\n"
+                          "  post = function(res, a, t, e) return res * 2 end,\n"
+                          "})",
+                      .config = VmConfig{.specs = kDefaultSpecs}})
+                  .has_value());
+        const std::array<std::int64_t, 3> args{attacker, 2, 1};
+        const auto original = [](std::span<const std::int64_t> a)
+        { return static_cast<std::int32_t>(a[0] + a[1] + a[2]); };
+        return runtime.FuncCall("battle.calc_damage", args, original);
+    };
+    const auto replaced = run_once(1);
+    const auto replaced_again = run_once(1);
+    const auto pre_short = run_once(kArgNine);
+    CHECK(replaced.handled && replaced.value == kExpectedReplaced &&
+          replaced_again.value == kExpectedReplaced);
+    CHECK(pre_short.handled && pre_short.value == kExpectedPreShort);
+}
+
+void TestDataStageAndDeterminism()
+{
+    auto run_once = [&]()
+    {
+        CModRuntime runtime;
+        CHECK(runtime
+                  .AddMod(ModLoadRequest{.id = "d1",
+                                         .version = "1.0",
+                                         .data_source = "data.override('data.items', 2, 'ABCD')",
+                                         .config = VmConfig{.specs = kDefaultSpecs}})
+                  .has_value());
+        CHECK(runtime
+                  .AddMod(ModLoadRequest{.id = "d2",
+                                         .version = "1.0",
+                                         .data_source = "data.override('data.items', 2, 'WXYZ')",
+                                         .config = VmConfig{.specs = kDefaultSpecs}})
+                  .has_value());
+        CHECK(
+            !runtime
+                 .AddMod(ModLoadRequest{.id = "bad-stage",
+                                        .version = "1.0",
+                                        .control_source = "data.override('data.items', 0, 'AAAA')",
+                                        .config = VmConfig{.specs = kDefaultSpecs}})
+                 .has_value());
+        const auto rows = runtime.Rows("data.items");
+        CHECK(rows.size() == 1U && rows[0].index == 2U && rows[0].bytes.size() == kRowSize &&
+              rows[0].bytes[0] == 'W');
+        return runtime.ActiveModDigest();
+    };
+    const std::string first = run_once();
+    const std::string second = run_once();
+    CHECK(!first.empty() && first == second);
+}
+
+void TestTogglesAndUnloadRestoresBaseline()
+{
+    CModRuntime runtime;
+    CHECK(runtime.Toggle("fixes.item_rollback") == -1);
+    CHECK(runtime
+              .AddMod(ModLoadRequest{.id = "t1",
+                                     .version = "1.0",
+                                     .control_source = "mods.toggle('fixes.item_rollback', true)",
+                                     .config = VmConfig{.specs = kDefaultSpecs}})
+              .has_value());
+    CHECK(runtime
+              .AddMod(ModLoadRequest{.id = "t2",
+                                     .version = "1.0",
+                                     .control_source = "mods.toggle('fixes.item_rollback', false)",
+                                     .config = VmConfig{.specs = kDefaultSpecs}})
+              .has_value());
+    CHECK(runtime.Toggle("fixes.item_rollback") == 0);
+    CHECK(runtime.RemoveMod("t2"));
+    CHECK(runtime.Toggle("fixes.item_rollback") == 1);
+    CHECK(runtime.RemoveMod("t1"));
+    CHECK(runtime.Toggle("fixes.item_rollback") == -1 && runtime.ActiveModDigest().empty());
+}
+
+void TestAccessorsStorageAndRngDeterminism()
+{
+    constexpr std::array<std::string_view, 2> kCaps{"party.write", "inventory.write"};
+    const std::array<SettingEntry, 1> settings{SettingEntry{"rate", std::int64_t{kSampleValue}}};
+    CFakeActions actions;
+    auto vm = Vm::Create(VmConfig{.grants = Grants{.capabilities = kCaps},
+                                  .specs = kDefaultSpecs,
+                                  .actions = &actions,
+                                  .rng_seed = kSeed,
+                                  .settings = settings});
+    CHECK(vm.has_value());
+    CHECK((*vm)
+              ->Load("acc", "mods.on('battle.end', function()\n"
+                            "  local v = game.victory()\n"
+                            "  mods.storage.turns = v.turns\n"
+                            "  mods.storage.roll = mods.rng(1, 100)\n"
+                            "  mods.storage.rate = mods.settings.rate\n"
+                            "  party.set_level_locked(0, not party.level_locked(0))\n"
+                            "  party.restore(50, 25)\n"
+                            "  inventory.grant(0, 3, 2)\n"
+                            "  game.message('hi')\n"
+                            "  game.cue('chime')\n"
+                            "end)")
+              .has_value());
+    CHECK((*vm)->Notify("battle.end", {}, false).has_value());
+    CHECK(actions.LevelLocked(0) && actions.last_hp == kHpHalf && actions.last_ap == kApQuarter);
+    CHECK(actions.granted_item == kArgThree && actions.granted_count == 2);
+    CHECK(actions.messages.size() == 1U && actions.cues.size() == 1U);
+
+    const std::string saved_storage = (*vm)->SerializeStorage();
+    const std::uint64_t saved_rng = (*vm)->RngState();
+    auto vm2 = Vm::Create(VmConfig{.grants = Grants{.capabilities = kCaps},
+                                   .specs = kDefaultSpecs,
+                                   .actions = &actions,
+                                   .rng_seed = kSeed,
+                                   .settings = settings});
+    CHECK(vm2.has_value() && (*vm2)->RestoreStorage(saved_storage));
+    (*vm2)->SetRngState(saved_rng);
+    CHECK((*vm2)->SerializeStorage() == saved_storage && (*vm2)->RngState() == saved_rng);
+}
+
+}
+
+int RunVmTest()
+{
+    TestHeapCap();
+    TestRunawayLoopInterrupted();
+    TestHostLibrariesAbsent();
+    TestFailedHandlerLeavesValueUnchanged();
+    TestDisabledAfterFailures();
+    TestInternalsNeedConsent();
+    TestEventsPrePostAndDeterminism();
+    TestFiltersLoadOrderAndDeterminism();
+    TestFuncHooksPreReplacePostAndDeterminism();
+    TestDataStageAndDeterminism();
+    TestTogglesAndUnloadRestoresBaseline();
+    TestAccessorsStorageAndRngDeterminism();
+    if (g_failures != 0)
+    {
+        return 1;
+    }
+    std::printf("modding vm tests: all passed\n");
+    return 0;
+}
+
+}

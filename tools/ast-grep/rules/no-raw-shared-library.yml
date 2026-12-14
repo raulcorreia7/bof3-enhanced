@@ -1,0 +1,12 @@
+id: no-raw-shared-library
+language: cpp
+severity: error
+message: Use the shared library wrapper in platform/window/shared_library.h.
+files:
+  - "src/**"
+  - "tests/**"
+ignores:
+  - "src/platform/window/shared_library.cpp"
+rule:
+  kind: identifier
+  regex: '^(SDL_(LoadObject|LoadFunction|UnloadObject)|dlopen|dlsym|dlclose|LoadLibrary(Ex)?[AW]?|GetProcAddress|FreeLibrary)$'

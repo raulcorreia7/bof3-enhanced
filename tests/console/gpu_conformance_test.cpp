@@ -1,0 +1,4931 @@
+#if defined(BOF3_TEST_CPU_VIDEO)
+
+#include "console/gpu/video.h"
+
+#include "base/hash.h"
+
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstdio>
+
+namespace
+{
+
+bool RejectsOutOfBoundsTransfer(psx::IVideo& video)
+{
+    constexpr psx::VideoRect kCorner{1023, 511, 1, 1};
+    constexpr std::array kCrossings{psx::VideoRect{kCorner.x, kCorner.y, 2, 1},
+                                    psx::VideoRect{kCorner.x, kCorner.y, 1, 2}};
+    constexpr std::uint32_t kSentinel = 0x3456U;
+    constexpr std::uint32_t kPayload = 0x22221111U;
+    video.LoadImage(kCorner, &kSentinel);
+    for (const auto& rect : kCrossings)
+    {
+        std::uint32_t readback = 0xCCCCCCCCU;
+        video.LoadImage(rect, &kPayload);
+        video.StoreImage(rect, &readback);
+        if (readback != 0xCCCCCCCCU)
+        {
+            return false;
+        }
+    }
+
+    const auto pixel = [&video](std::int16_t x, std::int16_t y)
+    {
+        std::uint32_t value = 0;
+        video.StoreImage({x, y, 1, 1}, &value);
+        return value;
+    };
+    return pixel(kCorner.x, kCorner.y) == kSentinel && pixel(0, kCorner.y) == 0U &&
+           pixel(kCorner.x, 0) == 0U;
+}
+
+} // namespace
+
+int main()
+{
+    const auto video = psx::MakeHeadlessVideo();
+    constexpr psx::VideoRect kRect{200, 100, 3, 2};
+    using Pixels = std::array<std::uint16_t, 6>;
+    using TransferWords = std::array<std::uint32_t, 3>;
+    constexpr auto kUpload = std::bit_cast<TransferWords>(Pixels{1, 2, 3, 4, 5, 6});
+    video->LoadImage(kRect, kUpload.data());
+
+    video->SetAreaStart(201, 100);
+    video->SetAreaEnd(202, 101);
+    video->SetOffset(202, 100);
+    constexpr std::array kOpaquePixel{0x686016F9U, 0x000007FFU}; // (-1, 0) + offset
+    constexpr std::array kClippedPixel{0x68F80020U, 0x000107FEU}; // (-2, 1) + offset
+    constexpr int kPrimitiveWords = 2;
+    if (video->PushPrim(kOpaquePixel.data(), kPrimitiveWords) != kPrimitiveWords ||
+        video->PushPrim(kClippedPixel.data(), kPrimitiveWords) != kPrimitiveWords)
+    {
+        std::fputs("cpu video did not consume both words of each primitive\n", stderr);
+        return 1;
+    }
+
+    TransferWords readback{};
+    video->StoreImage(kRect, readback.data());
+    const auto pixels = std::bit_cast<Pixels>(readback);
+    const auto hash = core::Fnv1a64Le16<std::uint16_t>(pixels);
+    // Player ed18744 GPUREAD after GP0 A0, E3/E4/E5, two 68 packets and C0.
+    constexpr Pixels kExpected{1, 0x305F, 3, 4, 5, 6};
+    constexpr std::uint64_t kExpectedHash = 0x6B9A29680526A4C7ULL;
+    if (pixels != kExpected || hash != kExpectedHash)
+    {
+        std::fprintf(stderr, "cpu video readback mismatch: %016llx, expected %016llx\n",
+                     static_cast<unsigned long long>(hash),
+                     static_cast<unsigned long long>(kExpectedHash));
+        return 1;
+    }
+    if (!RejectsOutOfBoundsTransfer(*video))
+    {
+        std::fputs("cpu video accepted a malformed transfer rectangle\n", stderr);
+        return 1;
+    }
+    std::printf("cpu video readback: %016llx\n", static_cast<unsigned long long>(hash));
+    return 0;
+}
+
+#else
+
+#include "console/gpu/precision.h"
+#include "console/kernel/vsync.h"
+#include "console/psyq/libgpu.h"
+#include "console/psyq/precision.h"
+
+#include "base/math.h"
+#include "platform/video/gpu_sdl3_internal.h"
+#include "platform/video/tex_upscale.h"
+#include "platform/video/video.h"
+#include "platform/window/host.h"
+#include <SDL3/SDL_hints.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
+
+namespace psx::test
+{
+namespace
+{
+int s_failures = 0;
+
+constexpr int kCanvasSize = 256;
+constexpr int kTexPageX = 512;
+constexpr int kTexPageY = 0;
+constexpr int kTexPageSize = 256;
+constexpr std::uint16_t kStpBit = 0x8000U;
+constexpr std::uint16_t kChanMask = 0x1FU;
+
+void Check(bool ok, const char* what, const char* file, int line)
+{
+    if (!ok)
+    {
+        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
+        ++s_failures;
+    }
+}
+
+constexpr std::uint16_t Rgb5551(unsigned r5, unsigned g5, unsigned b5, bool stp = false)
+{
+    constexpr unsigned kShiftG = 5U;
+    constexpr unsigned kShiftB = 10U;
+    return static_cast<std::uint16_t>((r5 & kChanMask) | ((g5 & kChanMask) << kShiftG) |
+                                      ((b5 & kChanMask) << kShiftB) | (stp ? kStpBit : 0U));
+}
+
+constexpr std::size_t GridIdx(int x, int y, int stride)
+{
+    return (static_cast<std::size_t>(y) * static_cast<std::size_t>(stride)) +
+           static_cast<std::size_t>(x);
+}
+
+alignas(8) std::array<std::uint8_t, 65536> s_prim_pool{};
+std::size_t s_prim_pool_used = 0U;
+
+template <typename T> T* AllocPrim()
+{
+    constexpr std::size_t kAlign = alignof(std::uint64_t);
+    s_prim_pool_used = (s_prim_pool_used + (kAlign - 1U)) & ~(kAlign - 1U);
+    void* ptr = s_prim_pool.data() + s_prim_pool_used;
+    s_prim_pool_used += sizeof(T);
+    std::memset(ptr, 0, sizeof(T));
+    return static_cast<T*>(ptr);
+}
+
+void SubmitPrim(void* prim)
+{
+    OT_TYPE ot = 0U;
+    ClearOTagR(&ot, 1);
+    AddPrim(&ot, prim);
+    DrawOTag(&ot);
+    DrawSync(0);
+}
+
+void SubmitRawGp0(std::uint32_t word)
+{
+    struct RawPkt
+    {
+        OT_TYPE tag;
+        std::uint32_t word;
+    };
+
+    RawPkt pkt{};
+    pkt.tag = (1ULL << 56U) | PSYQ_OT_TERM_ADDR;
+    pkt.word = word;
+    DrawOTag(&pkt.tag);
+    DrawSync(0);
+}
+
+void BeginCanvas(std::uint32_t scale, bool dither = false)
+{
+    s_prim_pool_used = 0U;
+    frontend::SetInternalResolution(scale);
+    frontend::SetDitherMode(0);
+    frontend::PresentDisplay(true);
+    frontend::ResetGpuForSoftReset();
+
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, kCanvasSize, kCanvasSize);
+    draw.dtd = dither ? 1U : 0U;
+    draw.isbg = 1U;
+    PutDrawEnv(&draw);
+
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kCanvasSize, kCanvasSize);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+    DrawSync(0);
+}
+
+std::vector<std::uint16_t> ReadVram(int x, int y, int w, int h)
+{
+    std::vector<std::uint16_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0U);
+    RECT r{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), static_cast<std::int16_t>(w),
+           static_cast<std::int16_t>(h)};
+    StoreImage(&r, reinterpret_cast<std::uint32_t*>(out.data()));
+    DrawSync(0);
+    return out;
+}
+
+void UploadTexPage16(const std::vector<std::uint16_t>& pixels)
+{
+    RECT r{static_cast<std::int16_t>(kTexPageX), static_cast<std::int16_t>(kTexPageY),
+           static_cast<std::int16_t>(kTexPageSize), static_cast<std::int16_t>(kTexPageSize)};
+    LoadImage(&r, reinterpret_cast<std::uint32_t*>(const_cast<std::uint16_t*>(pixels.data())));
+    DrawSync(0);
+}
+
+bool IsChannelRgb555(std::uint16_t px, unsigned primary_shift)
+{
+    constexpr unsigned kShiftStep = 5U;
+    constexpr unsigned kChannelCount = 3U;
+    for (unsigned i = 0; i < kChannelCount; ++i)
+    {
+        const unsigned shift = i * kShiftStep;
+        const unsigned val = (px >> shift) & kChanMask;
+        if (shift == primary_shift ? val <= 20U : val >= 4U)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IsRedRgb555(std::uint16_t px)
+{
+    return IsChannelRgb555(px, 0U);
+}
+
+bool IsGreenRgb555(std::uint16_t px)
+{
+    return IsChannelRgb555(px, 5U);
+}
+
+bool IsBlueRgb555(std::uint16_t px)
+{
+    return IsChannelRgb555(px, 10U);
+}
+
+bool IsRedRgb8(unsigned r, unsigned g, unsigned b)
+{
+    return r > 180U && g < 32U && b < 32U;
+}
+
+bool MatchesTargetRgb8(unsigned r, unsigned g, unsigned b, bool want_blue)
+{
+    return want_blue ? (b > 180U && r < 32U && g < 32U) : (g > 180U && r < 32U && b < 32U);
+}
+
+void EmitFt4(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1, std::int16_t x2,
+             std::int16_t y2, std::int16_t x3, std::int16_t y3, std::uint8_t u0, std::uint8_t v0,
+             std::uint8_t u1, std::uint8_t v1, std::uint16_t tpage, std::uint16_t clut = 0U,
+             bool semi = false)
+{
+    auto* p = AllocPrim<POLY_FT4>();
+    SetPolyFT4(p);
+    SetShadeTex(p, 1);
+    SetSemiTrans(p, semi ? 1 : 0);
+    p->x0 = x0;
+    p->y0 = y0;
+    p->x1 = x1;
+    p->y1 = y1;
+    p->x2 = x2;
+    p->y2 = y2;
+    p->x3 = x3;
+    p->y3 = y3;
+    p->u0 = u0;
+    p->v0 = v0;
+    p->u1 = u1;
+    p->v1 = v0;
+    p->u2 = u0;
+    p->v2 = v1;
+    p->u3 = u1;
+    p->v3 = v1;
+    p->tpage = tpage;
+    p->clut = clut;
+    SubmitPrim(p);
+}
+
+void CheckCapturedNoRedAndHasColor(int x0, int y0, int w, int h, int scale, bool want_blue)
+{
+    int cw = 0;
+    int ch = 0;
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        return;
+    }
+    int hits = 0;
+    int red_leaks = 0;
+    const int sy1 = std::min((y0 + h) * scale, ch);
+    const int sx1 = std::min((x0 + w) * scale, cw);
+    for (int y = y0 * scale; y < sy1; ++y)
+    {
+        for (int x = x0 * scale; x < sx1; ++x)
+        {
+            const std::size_t off = GridIdx(x, y, cw) * 3U;
+            red_leaks += IsRedRgb8(rgb[off], rgb[off + 1U], rgb[off + 2U]) ? 1 : 0;
+            hits += MatchesTargetRgb8(rgb[off], rgb[off + 1U], rgb[off + 2U], want_blue) ? 1 : 0;
+        }
+    }
+    std::free(rgb);
+    CHECK(red_leaks == 0);
+    CHECK(hits > 0);
+}
+
+void TestPolygonCornerSampling()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                       static_cast<std::size_t>(kTexPageSize),
+                                   Rgb5551(31U, 0U, 0U));
+    for (int y = 32; y < 64; ++y)
+    {
+        for (int x = 32; x < 64; ++x)
+        {
+            tex[GridIdx(x, y, kTexPageSize)] = Rgb5551(0U, 31U, 0U);
+        }
+    }
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<int, 7> shears = {-24, -12, -1, 0, 1, 12, 24};
+    for (const std::uint32_t scale : {1U, 4U})
+    {
+        for (const int shear : shears)
+        {
+            BeginCanvas(scale);
+            UploadTexPage16(tex);
+            const auto bx = static_cast<std::int16_t>(64);
+            const auto by = static_cast<std::int16_t>(64);
+            const auto s = static_cast<std::int16_t>(shear);
+            EmitFt4(bx, by, static_cast<std::int16_t>(bx + 32), by,
+                    static_cast<std::int16_t>(bx + s), static_cast<std::int16_t>(by + 32),
+                    static_cast<std::int16_t>(bx + 32 + s), static_cast<std::int16_t>(by + 32), 32U,
+                    32U, 63U, 63U, tpage);
+            EmitFt4(static_cast<std::int16_t>(bx + 80), by, static_cast<std::int16_t>(bx + 112),
+                    static_cast<std::int16_t>(by + s), static_cast<std::int16_t>(bx + 80),
+                    static_cast<std::int16_t>(by + 32), static_cast<std::int16_t>(bx + 112),
+                    static_cast<std::int16_t>(by + 32 + s), 32U, 32U, 63U, 63U, tpage);
+            CheckCapturedNoRedAndHasColor(0, 0, kCanvasSize, kCanvasSize, static_cast<int>(scale),
+                                          false);
+        }
+    }
+}
+
+void CheckVramRectColor(int x0, int y0, int w, int h, bool want_blue)
+{
+    const auto fb = ReadVram(x0, y0, w, h);
+    int hits = 0;
+    int red_leaks = 0;
+    for (const std::uint16_t px : fb)
+    {
+        red_leaks += IsRedRgb555(px) ? 1 : 0;
+        hits += ((want_blue && IsBlueRgb555(px)) || (!want_blue && IsGreenRgb555(px))) ? 1 : 0;
+    }
+    CHECK(red_leaks == 0);
+    CHECK(hits == w * h);
+}
+
+std::vector<std::uint16_t> BuildWrapTestTexture()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                       static_cast<std::size_t>(kTexPageSize),
+                                   Rgb5551(31U, 0U, 0U));
+    for (int y = 0; y < 16; ++y)
+    {
+        for (int x = 0; x < 16; ++x)
+        {
+            tex[GridIdx(x, y, kTexPageSize)] = Rgb5551(0U, 31U, 0U);
+        }
+        for (int x = 224; x < 256; ++x)
+        {
+            tex[GridIdx(x, y, kTexPageSize)] = Rgb5551(0U, 0U, 31U);
+        }
+    }
+    return tex;
+}
+
+void TestBof3SpriteAndWindowWrap()
+{
+    const auto tex = BuildWrapTestTexture();
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    for (const std::uint32_t scale : {1U, 4U})
+    {
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        EmitFt4(16, 16, 32, 16, 16, 32, 32, 32, 0U, 0U, 16U, 16U, tpage);
+        EmitFt4(48, 16, 64, 16, 48, 32, 64, 32, 15U, 0U, 255U, 16U, tpage);
+        EmitFt4(80, 16, 96, 16, 80, 32, 96, 32, 0U, 15U, 16U, 255U, tpage);
+        EmitFt4(112, 16, 128, 16, 112, 32, 128, 32, 15U, 15U, 255U, 255U, tpage);
+        EmitFt4(16, 48, 160, 48, 16, 64, 160, 64, 15U, 0U, 255U, 16U, tpage);
+        EmitFt4(16, 80, 48, 80, 16, 96, 48, 96, 224U, 0U, 0U, 16U, tpage);
+
+        CheckVramRectColor(16, 16, 16, 16, false);
+        CheckVramRectColor(48, 16, 16, 16, false);
+        CheckVramRectColor(80, 16, 16, 16, false);
+        CheckVramRectColor(112, 16, 16, 16, false);
+        CheckVramRectColor(16, 48, 132, 16, false);
+        CheckVramRectColor(16, 80, 32, 16, true);
+
+        const int s = static_cast<int>(scale);
+        CheckCapturedNoRedAndHasColor(16, 16, 112, 16, s, false);
+        CheckCapturedNoRedAndHasColor(16, 48, 144, 16, s, false);
+        CheckCapturedNoRedAndHasColor(16, 80, 32, 16, s, true);
+
+        EmitFt4(16, 120, 80, 120, 16, 136, 80, 136, 0U, 0U, 255U, 16U, tpage);
+        const auto full_page = ReadVram(16, 120, 64, 16);
+        const auto red_count = std::ranges::count_if(full_page, IsRedRgb555);
+        CHECK(red_count > 500);
+    }
+}
+
+std::vector<std::uint16_t> BuildColumnTexture()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                   static_cast<std::size_t>(kTexPageSize));
+    for (int y = 0; y < kTexPageSize; ++y)
+    {
+        for (int x = 0; x < kTexPageSize; ++x)
+        {
+            tex[GridIdx(x, y, kTexPageSize)] =
+                Rgb5551(static_cast<unsigned>(x) & kChanMask, static_cast<unsigned>(x) >> 5U, 1U);
+        }
+    }
+    return tex;
+}
+
+std::vector<int> CapturedColumnRow(int y, int scale, int pixels)
+{
+    std::vector<int> columns;
+    int cw = 0;
+    int ch = 0;
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        return columns;
+    }
+    for (int x = 0; x < pixels * scale; ++x)
+    {
+        const std::size_t off = GridIdx(x, (y * scale) + (scale / 2), cw) * 3U;
+        columns.push_back((rgb[off] >> 3U) | ((rgb[off + 1U] >> 3U) << 5U));
+    }
+    std::free(rgb);
+    return columns;
+}
+
+void TestPolygonRoundsUvToNearest()
+{
+    const auto tex = BuildColumnTexture();
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    for (const std::uint32_t scale : {1U, 4U})
+    {
+        const int s = static_cast<int>(scale);
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        EmitFt4(0, 0, 34, 0, 0, 32, 34, 32, 135U, 0U, 103U, 31U, tpage);
+        auto row = CapturedColumnRow(10, s, 34);
+        CHECK(!row.empty());
+        if (!row.empty())
+        {
+            CHECK(std::ranges::count(row, 103) == 0);
+            CHECK(row.front() == 135);
+            CHECK(row.back() == 104);
+        }
+
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        EmitFt4(0, 0, 40, 0, 0, 32, 40, 32, 0U, 0U, 16U, 31U, tpage);
+        row = CapturedColumnRow(10, s, 40);
+        CHECK(!row.empty());
+        if (!row.empty())
+        {
+            CHECK(row.front() == 0);
+            CHECK(row.back() == 16);
+        }
+    }
+}
+
+void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, std::uint8_t r,
+              std::uint8_t g, std::uint8_t b)
+{
+    auto* t = AllocPrim<TILE>();
+    SetTile(t);
+    t->r0 = r;
+    t->g0 = g;
+    t->b0 = b;
+    t->x0 = x;
+    t->y0 = y;
+    t->w = w;
+    t->h = h;
+    SubmitPrim(t);
+}
+
+bool BlockHasDitherVariance(int x0, int y0, int w, int h)
+{
+    const auto fb = ReadVram(x0, y0, w, h);
+    const std::uint16_t first = fb[0];
+    return std::ranges::any_of(fb, [first](std::uint16_t px) { return px != first; });
+}
+
+template <typename Poly> void SetQuadBox(Poly* p, std::int16_t x0)
+{
+    p->x0 = x0;
+    p->y0 = 0;
+    p->x1 = static_cast<std::int16_t>(x0 + 16);
+    p->y1 = 0;
+    p->x2 = x0;
+    p->y2 = 16;
+    p->x3 = static_cast<std::int16_t>(x0 + 16);
+    p->y3 = 16;
+}
+
+template <typename Poly> void SetQuadUv(Poly* p, std::uint16_t tpage)
+{
+    p->u0 = 0U;
+    p->v0 = 0U;
+    p->u1 = 16U;
+    p->v1 = 0U;
+    p->u2 = 0U;
+    p->v2 = 16U;
+    p->u3 = 16U;
+    p->v3 = 16U;
+    p->tpage = tpage;
+}
+
+void TestPolygonDithering(std::uint8_t mid, std::uint16_t tpage)
+{
+    auto* pg4 = AllocPrim<POLY_G4>();
+    SetPolyG4(pg4);
+    pg4->r0 = pg4->r1 = pg4->r2 = pg4->r3 = mid;
+    pg4->g0 = pg4->g1 = pg4->g2 = pg4->g3 = mid;
+    pg4->b0 = pg4->b1 = pg4->b2 = pg4->b3 = mid;
+    SetQuadBox(pg4, 0);
+    SubmitPrim(pg4);
+    CHECK(BlockHasDitherVariance(2, 2, 8, 8));
+
+    auto* pf4 = AllocPrim<POLY_F4>();
+    SetPolyF4(pf4);
+    pf4->r0 = pf4->g0 = pf4->b0 = mid;
+    SetQuadBox(pf4, 24);
+    SubmitPrim(pf4);
+    CHECK(!BlockHasDitherVariance(26, 2, 8, 8));
+
+    auto* ft4_mod = AllocPrim<POLY_FT4>();
+    SetPolyFT4(ft4_mod);
+    SetShadeTex(ft4_mod, 0);
+    ft4_mod->r0 = ft4_mod->g0 = ft4_mod->b0 = mid;
+    SetQuadBox(ft4_mod, 48);
+    SetQuadUv(ft4_mod, tpage);
+    SubmitPrim(ft4_mod);
+    CHECK(BlockHasDitherVariance(50, 2, 8, 8));
+
+    auto* ft4_raw = AllocPrim<POLY_FT4>();
+    SetPolyFT4(ft4_raw);
+    SetShadeTex(ft4_raw, 1);
+    ft4_raw->r0 = ft4_raw->g0 = ft4_raw->b0 = mid;
+    SetQuadBox(ft4_raw, 72);
+    SetQuadUv(ft4_raw, tpage);
+    SubmitPrim(ft4_raw);
+    CHECK(!BlockHasDitherVariance(74, 2, 8, 8));
+
+    auto* gt4_raw = AllocPrim<POLY_GT4>();
+    SetPolyGT4(gt4_raw);
+    SetShadeTex(gt4_raw, 1);
+    gt4_raw->r0 = gt4_raw->r1 = gt4_raw->r2 = gt4_raw->r3 = mid;
+    gt4_raw->g0 = gt4_raw->g1 = gt4_raw->g2 = gt4_raw->g3 = mid;
+    gt4_raw->b0 = gt4_raw->b1 = gt4_raw->b2 = gt4_raw->b3 = mid;
+    SetQuadBox(gt4_raw, 96);
+    SetQuadUv(gt4_raw, tpage);
+    SubmitPrim(gt4_raw);
+    CHECK(!BlockHasDitherVariance(98, 2, 8, 8));
+}
+
+void TestLineAndSpriteDithering(std::uint8_t mid, std::uint16_t tpage)
+{
+    auto* lf2 = AllocPrim<LINE_F2>();
+    SetLineF2(lf2);
+    lf2->r0 = lf2->g0 = lf2->b0 = mid;
+    lf2->x0 = 0;
+    lf2->y0 = 24;
+    lf2->x1 = 15;
+    lf2->y1 = 24;
+    SubmitPrim(lf2);
+    CHECK(BlockHasDitherVariance(0, 24, 16, 1));
+
+    auto* lg2 = AllocPrim<LINE_G2>();
+    SetLineG2(lg2);
+    lg2->r0 = lg2->r1 = lg2->g0 = lg2->g1 = lg2->b0 = lg2->b1 = mid;
+    lg2->x0 = 24;
+    lg2->y0 = 24;
+    lg2->x1 = 39;
+    lg2->y1 = 24;
+    SubmitPrim(lg2);
+    CHECK(BlockHasDitherVariance(24, 24, 16, 1));
+
+    EmitTile(0, 32, 16, 16, mid, mid, mid);
+    CHECK(!BlockHasDitherVariance(2, 34, 8, 8));
+
+    auto* dm = AllocPrim<DR_MODE>();
+    SetDrawMode(dm, 0, 1, tpage, nullptr);
+    SubmitPrim(dm);
+
+    auto* sprt = AllocPrim<SPRT>();
+    SetSprt(sprt);
+    SetShadeTex(sprt, 0);
+    sprt->r0 = sprt->g0 = sprt->b0 = mid;
+    sprt->x0 = 24;
+    sprt->y0 = 32;
+    sprt->w = 16;
+    sprt->h = 16;
+    sprt->u0 = 0U;
+    sprt->v0 = 0U;
+    SubmitPrim(sprt);
+    CHECK(!BlockHasDitherVariance(26, 34, 8, 8));
+}
+
+void TestDitheringRules()
+{
+    BeginCanvas(1U, true);
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                       static_cast<std::size_t>(kTexPageSize),
+                                   Rgb5551(31U, 31U, 31U));
+    UploadTexPage16(tex);
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    constexpr std::uint8_t kMid = 15U;
+    TestPolygonDithering(kMid, tpage);
+    TestLineAndSpriteDithering(kMid, tpage);
+}
+
+void TestMoveImageOverlapAndSetDrawEnv()
+{
+    BeginCanvas(1U);
+    std::array<std::uint16_t, 16> seed_row{};
+    seed_row.fill(Rgb5551(0U, 31U, 31U));
+    RECT seed_rect{16, 16, 16, 1};
+    LoadImage(&seed_rect, reinterpret_cast<std::uint32_t*>(seed_row.data()));
+    DrawSync(0);
+
+    RECT move_rect{16, 16, 16, 7};
+    MoveImage(&move_rect, 16, 17);
+    DrawSync(0);
+
+    const auto moved = ReadVram(16, 16, 16, 8);
+    const std::uint16_t cyan = Rgb5551(0U, 31U, 31U);
+    for (const std::uint16_t px : moved)
+    {
+        CHECK((px & ~kStpBit) == cyan);
+    }
+
+    DRAWENV sub_env{};
+    SetDefDrawEnv(&sub_env, 64, 64, 16, 16);
+    sub_env.isbg = 1U;
+    sub_env.r0 = 0U;
+    sub_env.g0 = 248U;
+    sub_env.b0 = 0U;
+    auto* dr_env = AllocPrim<DR_ENV>();
+    SetDrawEnv(dr_env, &sub_env);
+    SubmitPrim(dr_env);
+
+    CheckVramRectColor(64, 64, 16, 16, false);
+    const auto outside = ReadVram(63, 64, 1, 1);
+    CHECK(!IsGreenRgb555(outside[0]));
+}
+
+constexpr int kRuleCanvas = 64;
+constexpr int kClut4Y = 256;
+constexpr int kClut8Y = 257;
+constexpr std::array<std::array<int, 4>, 4> kPs1Dither = {{
+    {-4, 0, -3, 1},
+    {2, -2, 3, -1},
+    {-3, 1, -4, 0},
+    {3, -1, 2, -2},
+}};
+
+std::uint16_t Color8To5(unsigned c8)
+{
+    return static_cast<std::uint16_t>((c8 * 31U + 127U) / 255U);
+}
+
+std::uint16_t PackRgb555(unsigned r8, unsigned g8, unsigned b8)
+{
+    return Rgb5551(Color8To5(r8), Color8To5(g8), Color8To5(b8), false);
+}
+
+struct RefVertex
+{
+    int x = 0;
+    int y = 0;
+    int u = 0;
+    int v = 0;
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+};
+
+struct ShadeSpec
+{
+    int px = 0;
+    int py = 0;
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    bool textured = false;
+    bool shade = true;
+    bool semi = false;
+    bool dither_prim = false;
+    int u = 0;
+    int v = 0;
+};
+
+struct RefGpu
+{
+    int scale = 1;
+    std::vector<std::uint16_t> fb;
+    std::vector<std::uint16_t> tex;
+    std::array<std::uint16_t, 256> clut{};
+    int clip_x0 = 0;
+    int clip_y0 = 0;
+    int clip_x1 = kRuleCanvas - 1;
+    int clip_y1 = kRuleCanvas - 1;
+    int off_x = 0;
+    int off_y = 0;
+    int tw_mask_x = 0xFF;
+    int tw_mask_y = 0xFF;
+    int tw_off_x = 0;
+    int tw_off_y = 0;
+    bool set_mask = false;
+    bool check_mask = false;
+    bool dither = false;
+    bool flip_x = false;
+    bool flip_y = false;
+    int abr = 0;
+    int tp = 2;
+
+    explicit RefGpu(int s)
+        : scale(s),
+          fb(static_cast<std::size_t>(kRuleCanvas * s) * static_cast<std::size_t>(kRuleCanvas * s),
+             0U),
+          tex(static_cast<std::size_t>(kTexPageSize) * static_cast<std::size_t>(kTexPageSize), 0U)
+    {
+    }
+
+    [[nodiscard]] std::uint16_t FetchTexel(int u, int v) const
+    {
+        const int tu = ((u & 0xFF) & tw_mask_x) | tw_off_x;
+        const int tv = ((v & 0xFF) & tw_mask_y) | tw_off_y;
+        if (tp >= 2)
+        {
+            return tex[GridIdx(tu, tv, kTexPageSize)];
+        }
+        if (tp == 1)
+        {
+            const std::uint16_t word = tex[GridIdx(tu >> 1, tv, kTexPageSize)];
+            return clut[(word >> ((tu & 1) * 8)) & 0xFFU];
+        }
+        const std::uint16_t word = tex[GridIdx(tu >> 2, tv, kTexPageSize)];
+        return clut[(word >> ((tu & 3) * 4)) & 0xFU];
+    }
+
+    static int BlendChan(int bg, int fg, int mode)
+    {
+        if (mode == 0)
+        {
+            return (bg + fg) >> 1;
+        }
+        if (mode == 1)
+        {
+            return std::min(31, bg + fg);
+        }
+        if (mode == 2)
+        {
+            return std::max(0, bg - fg);
+        }
+        return std::min(31, bg + (fg >> 2));
+    }
+
+    [[nodiscard]] bool InClip(int px, int py) const
+    {
+        const int limit = kRuleCanvas * scale;
+        return clip_x1 >= clip_x0 && clip_y1 >= clip_y0 && px >= clip_x0 * scale &&
+               px < (clip_x1 + 1) * scale && py >= clip_y0 * scale && py < (clip_y1 + 1) * scale &&
+               px >= 0 && px < limit && py >= 0 && py < limit;
+    }
+
+    bool ShadeTexel(const ShadeSpec& s, std::array<int, 3>& rgb8, bool& tex_stp) const
+    {
+        if (!s.textured)
+        {
+            return true;
+        }
+        const std::uint16_t tx = FetchTexel(s.u, s.v);
+        if (tx == 0U)
+        {
+            return false;
+        }
+        tex_stp = (tx & kStpBit) != 0U;
+        const std::array<int, 3> t5 = {static_cast<int>(tx & kChanMask),
+                                       static_cast<int>((tx >> 5U) & kChanMask),
+                                       static_cast<int>((tx >> 10U) & kChanMask)};
+        for (std::size_t c = 0; c < 3U; ++c)
+        {
+            rgb8[c] = s.shade ? std::min((t5[c] * rgb8[c]) >> 4, 255) : (t5[c] << 3);
+        }
+        return true;
+    }
+
+    void ApplyDither(const ShadeSpec& s, std::array<int, 3>& rgb8) const
+    {
+        if (!dither || !s.dither_prim)
+        {
+            return;
+        }
+        const int d = kPs1Dither[(s.py / scale) & 3][(s.px / scale) & 3];
+        for (int& c : rgb8)
+        {
+            c = core::Clamp(c + d, 0, 255);
+        }
+    }
+
+    void PlotPixel(const ShadeSpec& s)
+    {
+        if (!InClip(s.px, s.py))
+        {
+            return;
+        }
+        std::array<int, 3> rgb8 = {s.r, s.g, s.b};
+        bool tex_stp = false;
+        if (!ShadeTexel(s, rgb8, tex_stp))
+        {
+            return;
+        }
+        ApplyDither(s, rgb8);
+        std::array<int, 3> c5 = {rgb8[0] >> 3, rgb8[1] >> 3, rgb8[2] >> 3};
+        const std::size_t idx = GridIdx(s.px, s.py, kRuleCanvas * scale);
+        const std::uint16_t dst = fb[idx];
+        if (check_mask && (dst & kStpBit) != 0U)
+        {
+            return;
+        }
+        if (s.semi && (!s.textured || tex_stp))
+        {
+            const std::array<int, 3> b5 = {static_cast<int>(dst & kChanMask),
+                                           static_cast<int>((dst >> 5U) & kChanMask),
+                                           static_cast<int>((dst >> 10U) & kChanMask)};
+            for (std::size_t c = 0; c < 3U; ++c)
+            {
+                c5[c] = BlendChan(b5[c], c5[c], abr);
+            }
+        }
+        fb[idx] = Rgb5551(static_cast<unsigned>(c5[0]), static_cast<unsigned>(c5[1]),
+                          static_cast<unsigned>(c5[2]), set_mask || tex_stp);
+    }
+
+    static bool InsideEdge(int edge, bool top_left) { return edge > 0 || (edge == 0 && top_left); }
+
+    static bool IsTopLeftEdge(int ax, int ay, int bx, int by)
+    {
+        return by < ay || (by == ay && bx > ax);
+    }
+
+    static int FloorDiv(std::int64_t num, std::int64_t den)
+    {
+        const std::int64_t q = num / den;
+        const std::int64_t r = num % den;
+        return static_cast<int>((r < 0) ? (q - 1) : q);
+    }
+
+    static std::pair<int, int> InterpUvExact(const RefVertex& v0, const RefVertex& v1,
+                                             const RefVertex& v2, int px, int py, int off_x,
+                                             int off_y, int scale, std::int64_t area1)
+    {
+        const std::int64_t s2 = static_cast<std::int64_t>(scale) * 2;
+        const std::int64_t sx2 = (static_cast<std::int64_t>(px) * 2) + 1 - scale - (s2 * off_x);
+        const std::int64_t sy2 = (static_cast<std::int64_t>(py) * 2) + 1 - scale - (s2 * off_y);
+        const std::int64_t den = area1 * s2;
+        const std::int64_t w0 =
+            ((v2.x - v1.x) * (sy2 - (v1.y * s2))) - ((v2.y - v1.y) * (sx2 - (v1.x * s2)));
+        const std::int64_t w1 =
+            ((v0.x - v2.x) * (sy2 - (v2.y * s2))) - ((v0.y - v2.y) * (sx2 - (v2.x * s2)));
+        const std::int64_t w2 = den - w0 - w1;
+        const std::int64_t u_num = (w0 * v0.u) + (w1 * v1.u) + (w2 * v2.u);
+        const std::int64_t v_num = (w0 * v0.v) + (w1 * v1.v) + (w2 * v2.v);
+        return {FloorDiv((u_num * 2) + den, den * 2), FloorDiv((v_num * 2) + den, den * 2)};
+    }
+
+    void ShadeTriPixel(const RefVertex& v0, const RefVertex& v1, const RefVertex& v2, int px,
+                       int py, std::int64_t area1, bool textured, bool shade, bool semi,
+                       bool dither_prim)
+    {
+        ShadeSpec sp{};
+        sp.px = px;
+        sp.py = py;
+        sp.r = v0.r;
+        sp.g = v0.g;
+        sp.b = v0.b;
+        sp.textured = textured;
+        sp.shade = shade;
+        sp.semi = semi;
+        sp.dither_prim = dither_prim;
+        if (textured)
+        {
+            const auto [u, v] = InterpUvExact(v0, v1, v2, px, py, off_x, off_y, scale, area1);
+            sp.u = u;
+            sp.v = v;
+        }
+        PlotPixel(sp);
+    }
+
+    void DrawTri(RefVertex v0, RefVertex v1, RefVertex v2, bool textured, bool shade, bool semi,
+                 bool dither_prim)
+    {
+        int ax = (v0.x + off_x) * scale;
+        int ay = (v0.y + off_y) * scale;
+        int bx = (v1.x + off_x) * scale;
+        int by = (v1.y + off_y) * scale;
+        int cx = (v2.x + off_x) * scale;
+        int cy = (v2.y + off_y) * scale;
+        const int area = ((bx - ax) * (cy - ay)) - ((by - ay) * (cx - ax));
+        if (area == 0)
+        {
+            return;
+        }
+        if (area < 0)
+        {
+            std::swap(v1, v2);
+            std::swap(bx, cx);
+            std::swap(by, cy);
+        }
+        const bool tl_ab = IsTopLeftEdge(ax, ay, bx, by);
+        const bool tl_bc = IsTopLeftEdge(bx, by, cx, cy);
+        const bool tl_ca = IsTopLeftEdge(cx, cy, ax, ay);
+        const std::int64_t area1 = (static_cast<std::int64_t>(v1.x - v0.x) * (v2.y - v0.y)) -
+                                   (static_cast<std::int64_t>(v1.y - v0.y) * (v2.x - v0.x));
+        const int limit = kRuleCanvas * scale;
+        const int y_lo = std::max(0, std::min({ay, by, cy}));
+        const int y_hi = std::min(limit - 1, std::max({ay, by, cy}));
+        const int x_lo = std::max(0, std::min({ax, bx, cx}));
+        const int x_hi = std::min(limit - 1, std::max({ax, bx, cx}));
+        for (int py = y_lo; py <= y_hi; ++py)
+        {
+            for (int px = x_lo; px <= x_hi; ++px)
+            {
+                const int e_ab = ((bx - ax) * (py - ay)) - ((by - ay) * (px - ax));
+                const int e_bc = ((cx - bx) * (py - by)) - ((cy - by) * (px - bx));
+                const int e_ca = ((ax - cx) * (py - cy)) - ((ay - cy) * (px - cx));
+                if (InsideEdge(e_ab, tl_ab) && InsideEdge(e_bc, tl_bc) && InsideEdge(e_ca, tl_ca))
+                {
+                    ShadeTriPixel(v0, v1, v2, px, py, area1, textured, shade, semi, dither_prim);
+                }
+            }
+        }
+    }
+
+    void DrawRect(int rx, int ry, int rw, int rh, int tu, int tv, std::uint8_t r, std::uint8_t g,
+                  std::uint8_t b, bool textured, bool shade, bool semi)
+    {
+        const int limit = kRuleCanvas * scale;
+        const int x0 = std::max(0, (rx + off_x) * scale);
+        const int y0 = std::max(0, (ry + off_y) * scale);
+        const int x1 = std::min(limit, (rx + off_x + rw) * scale);
+        const int y1 = std::min(limit, (ry + off_y + rh) * scale);
+        for (int py = y0; py < y1; ++py)
+        {
+            const int dy = (py / scale) - (ry + off_y);
+            for (int px = x0; px < x1; ++px)
+            {
+                const int dx = (px / scale) - (rx + off_x);
+                ShadeSpec sp{};
+                sp.px = px;
+                sp.py = py;
+                sp.r = r;
+                sp.g = g;
+                sp.b = b;
+                sp.textured = textured;
+                sp.shade = shade;
+                sp.semi = semi;
+                sp.u = flip_x ? (tu - dx) : (tu + dx);
+                sp.v = flip_y ? (tv - dy) : (tv + dy);
+                PlotPixel(sp);
+            }
+        }
+    }
+
+    void FillPs1Pixel(int x1, int y1, std::uint8_t r, std::uint8_t g, std::uint8_t b, bool semi)
+    {
+        for (int sy = 0; sy < scale; ++sy)
+        {
+            for (int sx = 0; sx < scale; ++sx)
+            {
+                ShadeSpec sp{};
+                sp.px = (x1 * scale) + sx;
+                sp.py = (y1 * scale) + sy;
+                sp.r = r;
+                sp.g = g;
+                sp.b = b;
+                sp.semi = semi;
+                sp.dither_prim = true;
+                PlotPixel(sp);
+            }
+        }
+    }
+
+    void DrawLine(int lx0, int ly0, int lx1, int ly1, std::uint8_t r, std::uint8_t g,
+                  std::uint8_t b, bool semi)
+    {
+        const int x0 = lx0 + off_x;
+        const int y0 = ly0 + off_y;
+        const int x1 = lx1 + off_x;
+        const int y1 = ly1 + off_y;
+        const int dx = x1 - x0;
+        const int dy = y1 - y0;
+        const int steps = std::max(std::abs(dx), std::abs(dy));
+        if (steps == 0)
+        {
+            FillPs1Pixel(x0, y0, r, g, b, semi);
+            return;
+        }
+        const std::int64_t step_x = (static_cast<std::int64_t>(dx) << 32) / steps;
+        const std::int64_t step_y = (static_cast<std::int64_t>(dy) << 32) / steps;
+        std::int64_t cx = (static_cast<std::int64_t>(x0) << 32) + 0x80000000LL - (dx < 0 ? 1 : 0);
+        std::int64_t cy = (static_cast<std::int64_t>(y0) << 32) + 0x80000000LL - (dy < 0 ? 1 : 0);
+        for (int i = 0; i <= steps; ++i)
+        {
+            FillPs1Pixel(static_cast<int>(cx >> 32), static_cast<int>(cy >> 32), r, g, b, semi);
+            cx += step_x;
+            cy += step_y;
+        }
+    }
+};
+
+std::vector<std::uint16_t> BuildUniqueTex15()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                   static_cast<std::size_t>(kTexPageSize));
+    for (int y = 0; y < kTexPageSize; ++y)
+    {
+        for (int x = 0; x < kTexPageSize; ++x)
+        {
+            const unsigned r5 = static_cast<unsigned>(x) & kChanMask;
+            const unsigned g5 = static_cast<unsigned>(y) & kChanMask;
+            const unsigned b5 = 1U + ((static_cast<unsigned>(x) >> 5U) & 7U);
+            tex[GridIdx(x, y, kTexPageSize)] = Rgb5551(r5, g5, b5, false);
+        }
+    }
+    return tex;
+}
+
+void SyncDrawMode(RefGpu& ref, int tp, int abr, bool dither, bool flip_x, bool flip_y)
+{
+    ref.tp = tp;
+    ref.abr = abr;
+    ref.dither = dither;
+    ref.flip_x = flip_x;
+    ref.flip_y = flip_y;
+    const std::uint32_t tpage = GetTPage(tp, abr, kTexPageX, kTexPageY);
+    const std::uint32_t word = 0xE1000000U | (tpage & 0x1FFU) | (dither ? 0x0200U : 0U) |
+                               (flip_x ? 0x1000U : 0U) | (flip_y ? 0x2000U : 0U);
+    SubmitRawGp0(word);
+}
+
+void SyncMaskBits(RefGpu& ref, bool set_mask, bool check_mask)
+{
+    ref.set_mask = set_mask;
+    ref.check_mask = check_mask;
+    SubmitRawGp0(0xE6000000U | (set_mask ? 1U : 0U) | (check_mask ? 2U : 0U));
+}
+
+void SyncClip(RefGpu& ref, int x0, int y0, int x1, int y1)
+{
+    ref.clip_x0 = x0;
+    ref.clip_y0 = y0;
+    ref.clip_x1 = x1;
+    ref.clip_y1 = y1;
+    SubmitRawGp0(0xE3000000U | (static_cast<std::uint32_t>(y0 & 0x3FF) << 10U) |
+                 static_cast<std::uint32_t>(x0 & 0x3FF));
+    SubmitRawGp0(0xE4000000U | (static_cast<std::uint32_t>(y1 & 0x3FF) << 10U) |
+                 static_cast<std::uint32_t>(x1 & 0x3FF));
+}
+
+void SyncOffset(RefGpu& ref, int ox, int oy)
+{
+    ref.off_x = ox;
+    ref.off_y = oy;
+    SubmitRawGp0(0xE5000000U | (static_cast<std::uint32_t>(oy & 0x7FF) << 11U) |
+                 static_cast<std::uint32_t>(ox & 0x7FF));
+}
+
+void EmitAndRefTile(RefGpu& ref, int x, int y, int w, int h, std::uint8_t r, std::uint8_t g,
+                    std::uint8_t b, bool semi = false)
+{
+    auto* t = AllocPrim<TILE>();
+    SetTile(t);
+    SetSemiTrans(t, semi ? 1 : 0);
+    t->r0 = r;
+    t->g0 = g;
+    t->b0 = b;
+    t->x0 = static_cast<std::int16_t>(x);
+    t->y0 = static_cast<std::int16_t>(y);
+    t->w = static_cast<std::int16_t>(w);
+    t->h = static_cast<std::int16_t>(h);
+    SubmitPrim(t);
+    ref.DrawRect(x, y, w, h, 0, 0, r, g, b, false, true, semi);
+}
+
+void EmitAndRefSprt(RefGpu& ref, int x, int y, int w, int h, int u, int v, std::uint16_t clut,
+                    bool shade, bool semi, std::uint8_t r = 128U, std::uint8_t g = 128U,
+                    std::uint8_t b = 128U)
+{
+    auto* s = AllocPrim<SPRT>();
+    SetSprt(s);
+    SetShadeTex(s, shade ? 0 : 1);
+    SetSemiTrans(s, semi ? 1 : 0);
+    s->r0 = r;
+    s->g0 = g;
+    s->b0 = b;
+    s->x0 = static_cast<std::int16_t>(x);
+    s->y0 = static_cast<std::int16_t>(y);
+    s->w = static_cast<std::int16_t>(w);
+    s->h = static_cast<std::int16_t>(h);
+    s->u0 = static_cast<std::uint8_t>(u);
+    s->v0 = static_cast<std::uint8_t>(v);
+    s->clut = clut;
+    SubmitPrim(s);
+    ref.DrawRect(x, y, w, h, u, v, r, g, b, true, shade, semi);
+}
+
+void EmitAndRefLine(RefGpu& ref, int x0, int y0, int x1, int y1, std::uint8_t r, std::uint8_t g,
+                    std::uint8_t b, bool semi = false)
+{
+    auto* l = AllocPrim<LINE_F2>();
+    SetLineF2(l);
+    SetSemiTrans(l, semi ? 1 : 0);
+    l->r0 = r;
+    l->g0 = g;
+    l->b0 = b;
+    l->x0 = static_cast<std::int16_t>(x0);
+    l->y0 = static_cast<std::int16_t>(y0);
+    l->x1 = static_cast<std::int16_t>(x1);
+    l->y1 = static_cast<std::int16_t>(y1);
+    SubmitPrim(l);
+    ref.DrawLine(x0, y0, x1, y1, r, g, b, semi);
+}
+
+void EmitAndRefPolyF3(RefGpu& ref, RefVertex v0, RefVertex v1, RefVertex v2)
+{
+    auto* p = AllocPrim<POLY_F3>();
+    SetPolyF3(p);
+    p->r0 = v0.r;
+    p->g0 = v0.g;
+    p->b0 = v0.b;
+    p->x0 = static_cast<std::int16_t>(v0.x);
+    p->y0 = static_cast<std::int16_t>(v0.y);
+    p->x1 = static_cast<std::int16_t>(v1.x);
+    p->y1 = static_cast<std::int16_t>(v1.y);
+    p->x2 = static_cast<std::int16_t>(v2.x);
+    p->y2 = static_cast<std::int16_t>(v2.y);
+    SubmitPrim(p);
+    ref.DrawTri(v0, v1, v2, false, true, false, false);
+}
+
+void EmitAndRefPolyFt4(RefGpu& ref, std::array<RefVertex, 4> v, std::uint16_t tpage,
+                       std::uint16_t clut, bool shade, bool semi)
+{
+    auto* p = AllocPrim<POLY_FT4>();
+    SetPolyFT4(p);
+    SetShadeTex(p, shade ? 0 : 1);
+    SetSemiTrans(p, semi ? 1 : 0);
+    p->r0 = v[0].r;
+    p->g0 = v[0].g;
+    p->b0 = v[0].b;
+    p->x0 = static_cast<std::int16_t>(v[0].x);
+    p->y0 = static_cast<std::int16_t>(v[0].y);
+    p->u0 = static_cast<std::uint8_t>(v[0].u);
+    p->v0 = static_cast<std::uint8_t>(v[0].v);
+    p->x1 = static_cast<std::int16_t>(v[1].x);
+    p->y1 = static_cast<std::int16_t>(v[1].y);
+    p->u1 = static_cast<std::uint8_t>(v[1].u);
+    p->v1 = static_cast<std::uint8_t>(v[1].v);
+    p->x2 = static_cast<std::int16_t>(v[2].x);
+    p->y2 = static_cast<std::int16_t>(v[2].y);
+    p->u2 = static_cast<std::uint8_t>(v[2].u);
+    p->v2 = static_cast<std::uint8_t>(v[2].v);
+    p->x3 = static_cast<std::int16_t>(v[3].x);
+    p->y3 = static_cast<std::int16_t>(v[3].y);
+    p->u3 = static_cast<std::uint8_t>(v[3].u);
+    p->v3 = static_cast<std::uint8_t>(v[3].v);
+    p->tpage = tpage;
+    p->clut = clut;
+    SubmitPrim(p);
+    ref.DrawTri(v[0], v[1], v[2], true, shade, semi, shade);
+    ref.DrawTri(v[1], v[3], v[2], true, shade, semi, shade);
+}
+
+void RowPolyFlatAndTex(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    EmitAndRefPolyF3(ref, {.x = 4, .y = 4, .r = 240U, .g = 32U, .b = 16U},
+                     {.x = 20, .y = 4, .r = 240U, .g = 32U, .b = 16U},
+                     {.x = 4, .y = 20, .r = 240U, .g = 32U, .b = 16U});
+    EmitAndRefPolyF3(ref, {.x = 20, .y = 4, .r = 16U, .g = 224U, .b = 48U},
+                     {.x = 20, .y = 20, .r = 16U, .g = 224U, .b = 48U},
+                     {.x = 4, .y = 20, .r = 16U, .g = 224U, .b = 48U});
+
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<RefVertex, 4> q = {{
+        {.x = 28, .y = 4, .u = 18, .v = 2, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 54, .y = 4, .u = 4, .v = 2, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 28, .y = 24, .u = 18, .v = 18, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 54, .y = 24, .u = 4, .v = 18, .r = 128U, .g = 128U, .b = 128U},
+    }};
+    EmitAndRefPolyFt4(ref, q, tpage, 0U, false, false);
+}
+
+void RowSpritesAndRects(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    EmitAndRefTile(ref, 2, 2, 10, 8, 200U, 80U, 40U);
+
+    auto* t1 = AllocPrim<TILE_1>();
+    SetTile1(t1);
+    t1->r0 = 40U;
+    t1->g0 = 200U;
+    t1->b0 = 240U;
+    t1->x0 = 15;
+    t1->y0 = 4;
+    SubmitPrim(t1);
+    ref.DrawRect(15, 4, 1, 1, 0, 0, 40U, 200U, 240U, false, true, false);
+
+    EmitAndRefSprt(ref, 2, 16, 12, 10, 4, 6, 0U, false, false);
+    EmitAndRefSprt(ref, 16, 16, 1, 1, 9, 11, 0U, false, false);
+
+    SyncDrawMode(ref, 2, 0, false, true, true);
+    EmitAndRefSprt(ref, 24, 16, 12, 10, 15, 15, 0U, false, false);
+}
+
+void RowLines(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefLine(ref, 4, 4, 19, 4, 240U, 32U, 32U);
+    EmitAndRefLine(ref, 19, 8, 4, 8, 32U, 240U, 32U);
+    EmitAndRefLine(ref, 24, 4, 24, 19, 32U, 32U, 240U);
+    EmitAndRefLine(ref, 28, 19, 28, 4, 240U, 240U, 32U);
+    EmitAndRefLine(ref, 34, 10, 34, 10, 240U, 32U, 240U);
+}
+
+void RowLinesDiagonal(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefLine(ref, 4, 4, 14, 5, 240U, 120U, 32U);
+    EmitAndRefLine(ref, 4, 12, 11, 19, 32U, 200U, 240U);
+    EmitAndRefLine(ref, 14, 28, 4, 25, 240U, 64U, 200U);
+    EmitAndRefLine(ref, 30, 4, 26, 18, 64U, 240U, 96U);
+    EmitAndRefLine(ref, 40, 20, 45, 5, 240U, 224U, 64U);
+}
+
+void UploadSemiBandTexture(RefGpu& ref)
+{
+    for (int y = 0; y < 12; ++y)
+    {
+        for (int x = 0; x < 16; ++x)
+        {
+            std::uint16_t px = 0U;
+            if (x >= 4 && x < 8)
+            {
+                px = Rgb5551(28U, 4U, 4U, false);
+            }
+            else if (x >= 8 && x < 12)
+            {
+                px = Rgb5551(24U, 12U, 8U, true);
+            }
+            else if (x >= 12)
+            {
+                px = kStpBit;
+            }
+            ref.tex[GridIdx(x, y, kTexPageSize)] = px;
+        }
+    }
+    UploadTexPage16(ref.tex);
+}
+
+void RowSemiTransparency(RefGpu& ref)
+{
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, 40, 128U, 128U, 128U);
+    for (int abr = 0; abr < 4; ++abr)
+    {
+        SyncDrawMode(ref, 2, abr, false, false, false);
+        const int x0 = 2 + (abr * 16);
+        auto* q = AllocPrim<POLY_F4>();
+        SetPolyF4(q);
+        SetSemiTrans(q, 1);
+        q->r0 = 128U;
+        q->g0 = 64U;
+        q->b0 = 32U;
+        q->x0 = static_cast<std::int16_t>(x0);
+        q->y0 = 4;
+        q->x1 = static_cast<std::int16_t>(x0 + 10);
+        q->y1 = 4;
+        q->x2 = static_cast<std::int16_t>(x0);
+        q->y2 = 16;
+        q->x3 = static_cast<std::int16_t>(x0 + 10);
+        q->y3 = 16;
+        SubmitPrim(q);
+        const RefVertex v0{.x = x0, .y = 4, .r = 128U, .g = 64U, .b = 32U};
+        const RefVertex v1{.x = x0 + 10, .y = 4, .r = 128U, .g = 64U, .b = 32U};
+        const RefVertex v2{.x = x0, .y = 16, .r = 128U, .g = 64U, .b = 32U};
+        const RefVertex v3{.x = x0 + 10, .y = 16, .r = 128U, .g = 64U, .b = 32U};
+        ref.DrawTri(v0, v1, v2, false, true, true, false);
+        ref.DrawTri(v1, v3, v2, false, true, true, false);
+    }
+
+    UploadSemiBandTexture(ref);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefSprt(ref, 4, 22, 16, 10, 0, 0, 0U, false, true);
+}
+
+void RowFadeSemi5Bit(RefGpu& ref)
+{
+    // Verify PS1 fade-pass blend maths: 8-bit -> 5-bit truncation (>> 3) before blending, clamping
+    // at [0, 31], undithered TILE fade passes, and dithered semi-transparent POLY_G4 across abr
+    // 0..3.
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, 48, 173U, 99U, 29U);
+    for (int abr = 0; abr < 4; ++abr)
+    {
+        SyncDrawMode(ref, 2, abr, true, false, false);
+        const int x0 = 2 + (abr * 15);
+        // Semi-transparent TILE with non-multiple-of-8 fade colour must NOT dither and must
+        // truncate each 8-bit channel via >> 3 before 5-bit semi-transparency blending.
+        EmitAndRefTile(ref, x0, 4, 12, 16, 117U, 103U, 45U, true);
+
+        // Semi-transparent Gouraud quad with dither=true applies dither before >> 3 and blending.
+        auto* q = AllocPrim<POLY_G4>();
+        SetPolyG4(q);
+        SetSemiTrans(q, 1);
+        q->r0 = q->r1 = q->r2 = q->r3 = 117U;
+        q->g0 = q->g1 = q->g2 = q->g3 = 103U;
+        q->b0 = q->b1 = q->b2 = q->b3 = 45U;
+        q->x0 = static_cast<std::int16_t>(x0);
+        q->y0 = 24;
+        q->x1 = static_cast<std::int16_t>(x0 + 12);
+        q->y1 = 24;
+        q->x2 = static_cast<std::int16_t>(x0);
+        q->y2 = 40;
+        q->x3 = static_cast<std::int16_t>(x0 + 12);
+        q->y3 = 40;
+        SubmitPrim(q);
+        const RefVertex v0{.x = x0, .y = 24, .r = 117U, .g = 103U, .b = 45U};
+        const RefVertex v1{.x = x0 + 12, .y = 24, .r = 117U, .g = 103U, .b = 45U};
+        const RefVertex v2{.x = x0, .y = 40, .r = 117U, .g = 103U, .b = 45U};
+        const RefVertex v3{.x = x0 + 12, .y = 40, .r = 117U, .g = 103U, .b = 45U};
+        ref.DrawTri(v0, v1, v2, false, true, true, true);
+        ref.DrawTri(v1, v3, v2, false, true, true, true);
+    }
+}
+
+void RowTextureWindow(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    RECT tw{16, 24, 8, 16};
+    auto* twin = AllocPrim<DR_TWIN>();
+    SetTexWindow(twin, &tw);
+    SubmitPrim(twin);
+    ref.tw_mask_x = 7;
+    ref.tw_mask_y = 15;
+    ref.tw_off_x = 16 & ~7;
+    ref.tw_off_y = 24 & ~15;
+
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<RefVertex, 4> q = {{
+        {.x = 4, .y = 4, .u = 0, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 36, .y = 4, .u = 32, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 4, .y = 36, .u = 0, .v = 32, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 36, .y = 36, .u = 32, .v = 32, .r = 128U, .g = 128U, .b = 128U},
+    }};
+    EmitAndRefPolyFt4(ref, q, tpage, 0U, false, false);
+    EmitAndRefSprt(ref, 40, 4, 20, 20, 0, 0, 0U, false, false);
+}
+
+void RowMaskBit(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    SyncMaskBits(ref, true, false);
+    EmitAndRefTile(ref, 4, 4, 16, 16, 248U, 0U, 0U);
+    SyncMaskBits(ref, false, true);
+    EmitAndRefTile(ref, 12, 4, 16, 16, 0U, 248U, 0U);
+    SyncMaskBits(ref, false, false);
+    EmitAndRefTile(ref, 8, 12, 16, 12, 0U, 0U, 248U);
+}
+
+void EmitFlatGouraudQuad(RefGpu& ref, int x0, int y0, std::uint8_t r, std::uint8_t g,
+                         std::uint8_t b)
+{
+    auto* p = AllocPrim<POLY_G4>();
+    SetPolyG4(p);
+    p->r0 = p->r1 = p->r2 = p->r3 = r;
+    p->g0 = p->g1 = p->g2 = p->g3 = g;
+    p->b0 = p->b1 = p->b2 = p->b3 = b;
+    p->x0 = static_cast<std::int16_t>(x0);
+    p->y0 = static_cast<std::int16_t>(y0);
+    p->x1 = static_cast<std::int16_t>(x0 + 12);
+    p->y1 = static_cast<std::int16_t>(y0);
+    p->x2 = static_cast<std::int16_t>(x0);
+    p->y2 = static_cast<std::int16_t>(y0 + 12);
+    p->x3 = static_cast<std::int16_t>(x0 + 12);
+    p->y3 = static_cast<std::int16_t>(y0 + 12);
+    SubmitPrim(p);
+    const RefVertex v0{.x = x0, .y = y0, .r = r, .g = g, .b = b};
+    const RefVertex v1{.x = x0 + 12, .y = y0, .r = r, .g = g, .b = b};
+    const RefVertex v2{.x = x0, .y = y0 + 12, .r = r, .g = g, .b = b};
+    const RefVertex v3{.x = x0 + 12, .y = y0 + 12, .r = r, .g = g, .b = b};
+    ref.DrawTri(v0, v1, v2, false, true, false, true);
+    ref.DrawTri(v1, v3, v2, false, true, false, true);
+}
+
+void RowDithering(RefGpu& ref)
+{
+    std::ranges::fill(ref.tex, Rgb5551(31U, 31U, 31U, false));
+    UploadTexPage16(ref.tex);
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    constexpr std::uint8_t kR = 15U;
+    constexpr std::uint8_t kG = 19U;
+    constexpr std::uint8_t kB = 23U;
+
+    SyncDrawMode(ref, 2, 0, true, false, false);
+    EmitFlatGouraudQuad(ref, 4, 4, kR, kG, kB);
+
+    const std::array<RefVertex, 4> mod_q = {{
+        {.x = 20, .y = 4, .u = 0, .v = 0, .r = kR, .g = kG, .b = kB},
+        {.x = 32, .y = 4, .u = 12, .v = 0, .r = kR, .g = kG, .b = kB},
+        {.x = 20, .y = 16, .u = 0, .v = 12, .r = kR, .g = kG, .b = kB},
+        {.x = 32, .y = 16, .u = 12, .v = 12, .r = kR, .g = kG, .b = kB},
+    }};
+    EmitAndRefPolyFt4(ref, mod_q, tpage, 0U, true, false);
+    EmitAndRefTile(ref, 36, 4, 12, 12, kR, kG, kB);
+
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitFlatGouraudQuad(ref, 4, 24, kR, kG, kB);
+}
+
+void RowOffsetAndClip(RefGpu& ref)
+{
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    SyncClip(ref, 12, 12, 35, 31);
+    SyncOffset(ref, 10, -600);
+    EmitAndRefTile(ref, -4, 608, 24, 20, 48U, 200U, 96U);
+
+    ref.clip_x0 = 20;
+    ref.clip_y0 = 16;
+    SubmitRawGp0(0xE3000000U | (16U << 10U) | 20U);
+    EmitAndRefTile(ref, 4, 610, 32, 24, 224U, 160U, 32U);
+
+    SyncClip(ref, 30, 30, 20, 20);
+    SyncOffset(ref, 0, 0);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 248U, 0U, 0U);
+}
+
+void DrawClut4Sample(RefGpu& ref)
+{
+    std::array<std::uint16_t, 16> clut4{};
+    for (int i = 1; i < 16; ++i)
+    {
+        clut4[static_cast<std::size_t>(i)] =
+            Rgb5551(static_cast<unsigned>(i * 2), static_cast<unsigned>(31 - i), 8U, (i & 1) != 0);
+    }
+    RECT c4_rect{0, kClut4Y, 16, 1};
+    LoadImage(&c4_rect, reinterpret_cast<std::uint32_t*>(clut4.data()));
+    DrawSync(0);
+
+    std::ranges::fill(ref.tex, 0U);
+    for (int y = 0; y < 16; ++y)
+    {
+        for (int x = 0; x < 16; x += 4)
+        {
+            std::uint16_t packed = 0U;
+            for (int k = 0; k < 4; ++k)
+            {
+                const auto idx = static_cast<std::uint16_t>(((x + k) + y) & 0xF);
+                packed = static_cast<std::uint16_t>(packed | (idx << (k * 4)));
+            }
+            ref.tex[GridIdx(x >> 2, y, kTexPageSize)] = packed;
+        }
+    }
+    std::ranges::copy(clut4, ref.clut.begin());
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 0, 0, false, false, false);
+    EmitAndRefSprt(ref, 4, 4, 16, 16, 0, 0, GetClut(0, kClut4Y), false, false);
+}
+
+void DrawClut8Sample(RefGpu& ref)
+{
+    std::array<std::uint16_t, 256> clut8{};
+    for (int i = 1; i < 256; ++i)
+    {
+        clut8[static_cast<std::size_t>(i)] =
+            Rgb5551(static_cast<unsigned>(i) & 31U, static_cast<unsigned>(i >> 3) & 31U,
+                    static_cast<unsigned>(31 - (i & 31)), false);
+    }
+    RECT c8_rect{0, kClut8Y, 256, 1};
+    LoadImage(&c8_rect, reinterpret_cast<std::uint32_t*>(clut8.data()));
+    DrawSync(0);
+    for (int y = 0; y < 16; ++y)
+    {
+        for (int x = 0; x < 16; x += 2)
+        {
+            const auto lo = static_cast<std::uint16_t>(((x * 13) + (y * 7)) & 0xFF);
+            const auto hi = static_cast<std::uint16_t>((((x + 1) * 13) + (y * 7)) & 0xFF);
+            ref.tex[GridIdx(x >> 1, y, kTexPageSize)] = static_cast<std::uint16_t>(lo | (hi << 8U));
+        }
+    }
+    ref.clut = clut8;
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 1, 0, false, false, false);
+    EmitAndRefSprt(ref, 24, 4, 16, 16, 0, 0, GetClut(0, kClut8Y), false, false);
+}
+
+void RowClutFormats(RefGpu& ref)
+{
+    DrawClut4Sample(ref);
+    DrawClut8Sample(ref);
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefSprt(ref, 44, 4, 16, 16, 0, 0, 0U, false, false);
+}
+
+void RowSpriteBoundsClip(RefGpu& ref)
+{
+    ref.tex = BuildUniqueTex15();
+    UploadTexPage16(ref.tex);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+
+    SyncClip(ref, 16, 16, 35, 35);
+    SyncOffset(ref, 16, 16);
+    EmitAndRefSprt(ref, -6, -6, 14, 14, 0, 0, 0U, false, false);
+    EmitAndRefSprt(ref, 14, 14, 14, 14, 16, 16, 0U, false, false);
+
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const std::array<RefVertex, 4> char_q = {{
+        {.x = -4, .y = 6, .u = 28, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 24, .y = 6, .u = 0, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+        {.x = -4, .y = 14, .u = 28, .v = 8, .r = 128U, .g = 128U, .b = 128U},
+        {.x = 24, .y = 14, .u = 0, .v = 8, .r = 128U, .g = 128U, .b = 128U},
+    }};
+    EmitAndRefPolyFt4(ref, char_q, tpage, 0U, false, false);
+
+    SyncClip(ref, 0, 0, 11, 11);
+    SyncOffset(ref, 0, 0);
+    EmitAndRefSprt(ref, -4, -4, 12, 12, 2, 2, 0U, false, false);
+}
+
+struct DiffSummary
+{
+    int count = 0;
+    int first_x = -1;
+    int first_y = -1;
+    std::uint16_t expected = 0;
+    std::uint16_t actual = 0;
+};
+
+DiffSummary CompareVram1x(const RefGpu& ref)
+{
+    const auto actual = ReadVram(0, 0, kRuleCanvas, kRuleCanvas);
+    DiffSummary diff{};
+    for (int y = 0; y < kRuleCanvas; ++y)
+    {
+        for (int x = 0; x < kRuleCanvas; ++x)
+        {
+            const std::size_t idx = GridIdx(x, y, kRuleCanvas);
+            if (actual[idx] != ref.fb[idx])
+            {
+                if (diff.count == 0)
+                {
+                    diff.first_x = x;
+                    diff.first_y = y;
+                    diff.expected = ref.fb[idx];
+                    diff.actual = actual[idx];
+                }
+                ++diff.count;
+            }
+        }
+    }
+    return diff;
+}
+
+DiffSummary CompareCapturedNx(const RefGpu& ref)
+{
+    DiffSummary diff{};
+    int cw = 0;
+    int ch = 0;
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        diff.count = -1;
+        return diff;
+    }
+    const int dim = kRuleCanvas * ref.scale;
+    for (int y = 0; y < dim; ++y)
+    {
+        for (int x = 0; x < dim; ++x)
+        {
+            const std::size_t off = GridIdx(x, y, cw) * 3U;
+            const std::uint16_t got = PackRgb555(rgb[off], rgb[off + 1U], rgb[off + 2U]);
+            const auto want = static_cast<std::uint16_t>(ref.fb[GridIdx(x, y, dim)] & ~kStpBit);
+            if (got != want)
+            {
+                if (diff.count == 0)
+                {
+                    diff.first_x = x;
+                    diff.first_y = y;
+                    diff.expected = want;
+                    diff.actual = got;
+                }
+                ++diff.count;
+            }
+        }
+    }
+    std::free(rgb);
+    return diff;
+}
+
+struct ConformanceRow
+{
+    const char* name = nullptr;
+    void (*run)(RefGpu&) = nullptr;
+};
+
+void RunConformanceRow(const ConformanceRow& row)
+{
+    BeginCanvas(1U);
+    RefGpu ref1(1);
+    row.run(ref1);
+    const DiffSummary d1_vram = CompareVram1x(ref1);
+    const DiffSummary d1_cap = CompareCapturedNx(ref1);
+
+    BeginCanvas(4U);
+    RefGpu ref4(4);
+    row.run(ref4);
+    const DiffSummary d4 = CompareCapturedNx(ref4);
+
+    if (d1_vram.count != 0 || d1_cap.count != 0 || d4.count != 0)
+    {
+        std::fprintf(
+            stderr,
+            "conformance [%s]: FAIL 1x_vram=%d (%d,%d want=0x%04x got=0x%04x) "
+            "1x_cap=%d (%d,%d want=0x%04x got=0x%04x) 4x=%d (%d,%d want=0x%04x got=0x%04x)\n",
+            row.name, d1_vram.count, d1_vram.first_x, d1_vram.first_y, d1_vram.expected,
+            d1_vram.actual, d1_cap.count, d1_cap.first_x, d1_cap.first_y, d1_cap.expected,
+            d1_cap.actual, d4.count, d4.first_x, d4.first_y, d4.expected, d4.actual);
+        ++s_failures;
+    }
+}
+
+void TestPs1RuleConformanceTable()
+{
+    static constexpr std::array<ConformanceRow, 12> kRows = {{
+        {"poly_flat_and_tex", &RowPolyFlatAndTex},
+        {"sprites_and_rects", &RowSpritesAndRects},
+        {"lines", &RowLines},
+        {"lines_diagonal", &RowLinesDiagonal},
+        {"semi_transparency", &RowSemiTransparency},
+        {"fade_semi_5bit", &RowFadeSemi5Bit},
+        {"texture_window", &RowTextureWindow},
+        {"mask_bit", &RowMaskBit},
+        {"dithering", &RowDithering},
+        {"offset_and_clip", &RowOffsetAndClip},
+        {"clut_formats", &RowClutFormats},
+        {"sprite_bounds_clip", &RowSpriteBoundsClip},
+    }};
+    for (const ConformanceRow& row : kRows)
+    {
+        RunConformanceRow(row);
+    }
+}
+
+void TestScaledTargetRetry()
+{
+    namespace detail = frontend::gpu_detail;
+    BeginCanvas(2U);
+    auto& gpu = detail::ActiveGpu();
+    const unsigned scale = gpu.requested_nx_scale;
+    const SDL_GPUSampleCount samples = gpu.requested_samples;
+    gpu.requested_samples = SDL_GPU_SAMPLECOUNT_2;
+    CHECK(gpu.msaa_samples == SDL_GPU_SAMPLECOUNT_1);
+    CHECK(detail::IsInternalResUpToDate(2U, scale, SDL_GPU_SAMPLECOUNT_2, false));
+    CHECK(!detail::IsInternalResUpToDate(2U, scale, SDL_GPU_SAMPLECOUNT_4, false));
+    gpu.requested_samples = samples;
+    static_assert(detail::AutoInternalResCap(2048) == 2U);
+    static_assert(detail::AutoInternalResCap(detail::kLowMemoryMiB) == 2U);
+    static_assert(detail::AutoInternalResCap(8192) == detail::kAutoInternalResMax);
+}
+
+void TestLazyDstNxAllocation()
+{
+    constexpr std::uint64_t kOneMiB = 1024ULL * 1024ULL;
+    BeginCanvas(1U);
+    const std::uint64_t bytes_1x = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_1x < 16ULL * kOneMiB);
+
+    BeginCanvas(8U);
+    auto* opaque = AllocPrim<POLY_F4>();
+    setPolyF4(opaque);
+    setRGB0(opaque, 0x80, 0x40, 0x20);
+    setXY4(opaque, 0, 0, 32, 0, 0, 32, 32, 32);
+    SubmitPrim(opaque);
+    const std::uint64_t bytes_8x_opaque = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_8x_opaque < 160ULL * kOneMiB);
+
+    auto* semi = AllocPrim<POLY_F4>();
+    setPolyF4(semi);
+    setSemiTrans(semi, 1);
+    setRGB0(semi, 0x40, 0x40, 0x40);
+    setXY4(semi, 8, 8, 24, 8, 8, 24, 24, 24);
+    SubmitPrim(semi);
+    const std::uint64_t bytes_8x_semi = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_8x_semi >= bytes_8x_opaque + (120ULL * kOneMiB));
+
+    BeginCanvas(1U);
+    const std::uint64_t bytes_back_1x = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_back_1x == bytes_1x);
+}
+
+void TestLoadImageContentHashDedup()
+{
+    BeginCanvas(1U);
+    constexpr int kUploadX = 512;
+    constexpr int kUploadY = 64;
+    constexpr int kUploadW = 16;
+    constexpr int kUploadH = 16;
+    constexpr std::uint16_t kPatA = Rgb5551(31U, 8U, 4U, false);
+    constexpr std::uint16_t kPatB = Rgb5551(4U, 31U, 12U, true);
+
+    std::vector<std::uint16_t> pixels(static_cast<std::size_t>(kUploadW) * kUploadH, kPatA);
+    pixels[0] = kPatB;
+    RECT upload_rect{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY),
+                     static_cast<std::int16_t>(kUploadW), static_cast<std::int16_t>(kUploadH)};
+
+    const frontend::VideoStats s0 = frontend::GetVideoStats();
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const frontend::VideoStats s1 = frontend::GetVideoStats();
+    CHECK(s1.vram_upload_total == s0.vram_upload_total + 1U);
+    CHECK(s1.vram_upload_skips == s0.vram_upload_skips);
+
+    // Repeat identical LoadImage at same rect -> skipped by content hash.
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const frontend::VideoStats s2 = frontend::GetVideoStats();
+    CHECK(s2.vram_upload_total == s1.vram_upload_total + 1U);
+    CHECK(s2.vram_upload_skips == s1.vram_upload_skips + 1U);
+    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+
+    // Overwrite overlapping VRAM via ClearImage -> subsequent identical LoadImage MUST NOT skip.
+    RECT clobber{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY), 4, 4};
+    ClearImage(&clobber, 0, 0, 0);
+    DrawSync(0);
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const frontend::VideoStats s3 = frontend::GetVideoStats();
+    CHECK(s3.vram_upload_total == s2.vram_upload_total + 1U);
+    CHECK(s3.vram_upload_skips == s2.vram_upload_skips);
+    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+
+    // Flip 1 pixel -> content hash changes -> NOT skipped and updates VRAM.
+    pixels[17] = kPatB;
+    LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    DrawSync(0);
+    const frontend::VideoStats s4 = frontend::GetVideoStats();
+    CHECK(s4.vram_upload_total == s3.vram_upload_total + 1U);
+    CHECK(s4.vram_upload_skips == s3.vram_upload_skips);
+    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+}
+
+struct PresentBorderCase
+{
+    int win_w;
+    int win_h;
+    frontend::AspectMode mode;
+    int dst_x;
+    int dst_y;
+    int dst_w;
+    int dst_h;
+    bool cropped;
+};
+
+bool PixelMatches(const unsigned char* rgb, int stride_w, int x, int y, unsigned char r,
+                  unsigned char g, unsigned char b)
+{
+    const std::size_t off = GridIdx(x, y, stride_w) * 3U;
+    constexpr int kTol = 20;
+    return std::abs(static_cast<int>(rgb[off]) - static_cast<int>(r)) <= kTol &&
+           std::abs(static_cast<int>(rgb[off + 1U]) - static_cast<int>(g)) <= kTol &&
+           std::abs(static_cast<int>(rgb[off + 2U]) - static_cast<int>(b)) <= kTol;
+}
+
+void UploadBorderTestFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(8U, 8U, 8U));
+    for (int x = 0; x < kW; ++x)
+    {
+        frame[GridIdx(x, 0, kW)] = Rgb5551(31U, 0U, 0U);
+        frame[GridIdx(x, kH - 1, kW)] = Rgb5551(0U, 31U, 0U);
+        frame[GridIdx(x, 30, kW)] = Rgb5551(0U, 31U, 31U);
+        frame[GridIdx(x, 209, kW)] = Rgb5551(31U, 0U, 31U);
+    }
+    for (int y = 1; y < kH - 1; ++y)
+    {
+        frame[GridIdx(0, y, kW)] = Rgb5551(0U, 0U, 31U);
+        frame[GridIdx(kW - 1, y, kW)] = Rgb5551(31U, 31U, 0U);
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void CheckPresentBorderCase(const PresentBorderCase& c)
+{
+    frontend::SetAspectMode(static_cast<int>(c.mode));
+    unsigned char* rgb = frontend::AllocCapturedPresentFrame(c.win_w, c.win_h);
+    CHECK(rgb != nullptr);
+    if (rgb == nullptr)
+    {
+        return;
+    }
+    const int mid_x = c.win_w / 2;
+    const int mid_y = c.win_h / 2;
+    CHECK(PixelMatches(rgb, c.win_w, c.dst_x, mid_y, 0U, 0U, 248U));
+    CHECK(PixelMatches(rgb, c.win_w, c.dst_x + c.dst_w - 1, mid_y, 248U, 248U, 0U));
+    const unsigned char top_r = c.cropped ? 0U : 248U;
+    const unsigned char top_g = c.cropped ? 248U : 0U;
+    const unsigned char top_b = c.cropped ? 248U : 0U;
+    const unsigned char bot_r = c.cropped ? 248U : 0U;
+    const unsigned char bot_g = c.cropped ? 0U : 248U;
+    const unsigned char bot_b = c.cropped ? 248U : 0U;
+    CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y, top_r, top_g, top_b));
+    CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y + c.dst_h - 1, bot_r, bot_g, bot_b));
+    if (c.dst_x > 0)
+    {
+        CHECK(PixelMatches(rgb, c.win_w, c.dst_x - 1, mid_y, 0U, 0U, 0U));
+        CHECK(PixelMatches(rgb, c.win_w, c.dst_x + c.dst_w, mid_y, 0U, 0U, 0U));
+    }
+    if (c.dst_y > 0)
+    {
+        CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y - 1, 0U, 0U, 0U));
+        CHECK(PixelMatches(rgb, c.win_w, mid_x, c.dst_y + c.dst_h, 0U, 0U, 0U));
+    }
+    std::free(rgb);
+}
+
+void TestPresentAspectModes()
+{
+    frontend::SetInternalResolution(1U);
+    frontend::SetPresentShader(1);
+    UploadBorderTestFrame();
+    constexpr std::array<PresentBorderCase, 8> kCases = {{
+        {640, 360, frontend::AspectMode::FourThree, 80, 0, 480, 360, false},
+        {640, 360, frontend::AspectMode::Integer, 160, 60, 320, 240, false},
+        {640, 360, frontend::AspectMode::Stretch, 0, 0, 640, 360, false},
+        {640, 360, frontend::AspectMode::Crop16x9, 0, 0, 640, 360, true},
+        {1280, 720, frontend::AspectMode::FourThree, 160, 0, 960, 720, false},
+        {1280, 720, frontend::AspectMode::Integer, 160, 0, 960, 720, false},
+        {1280, 720, frontend::AspectMode::Stretch, 0, 0, 1280, 720, false},
+        {1280, 720, frontend::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
+    }};
+    for (const PresentBorderCase& c : kCases)
+    {
+        CheckPresentBorderCase(c);
+    }
+    frontend::SetAspectMode(0);
+    frontend::SetPresentShader(0);
+}
+
+std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
+{
+    unsigned char* raw = frontend::AllocCapturedFrame(w, h);
+    CHECK(raw != nullptr);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::size_t bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U;
+    std::vector<unsigned char> out(raw, raw + bytes);
+    std::free(raw);
+    return out;
+}
+
+std::vector<unsigned char> CapturePresentVec(int w, int h)
+{
+    unsigned char* raw = frontend::AllocCapturedPresentFrame(w, h);
+    CHECK(raw != nullptr);
+    if (raw == nullptr)
+    {
+        return {};
+    }
+    const std::size_t bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3U;
+    std::vector<unsigned char> out(raw, raw + bytes);
+    std::free(raw);
+    return out;
+}
+
+struct GreenBandStats
+{
+    int mid_greens = 0;
+    int red_leaks = 0;
+};
+
+GreenBandStats AnalyzeGreenBand(const std::vector<unsigned char>& rgb, int stride, int x0, int y0,
+                                int w, int h)
+{
+    GreenBandStats stats{};
+    for (int y = y0; y < y0 + h; ++y)
+    {
+        for (int x = x0; x < x0 + w; ++x)
+        {
+            const std::size_t off = GridIdx(x, y, stride) * 3U;
+            const unsigned r = rgb[off];
+            const unsigned g = rgb[off + 1U];
+            const unsigned b = rgb[off + 2U];
+            if (IsRedRgb8(r, g, b))
+            {
+                ++stats.red_leaks;
+            }
+            if (g > 48U && g < 210U && r < 24U && b < 24U)
+            {
+                ++stats.mid_greens;
+            }
+        }
+    }
+    return stats;
+}
+
+std::vector<std::uint16_t> BuildFilterTestTexture()
+{
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) *
+                                       static_cast<std::size_t>(kTexPageSize),
+                                   Rgb5551(31U, 0U, 0U));
+    const auto fill_stripes = [&](int x0, int y0, int w, int h)
+    {
+        for (int y = y0; y < y0 + h; ++y)
+        {
+            for (int x = x0; x < x0 + w; ++x)
+            {
+                tex[GridIdx(x, y, kTexPageSize)] =
+                    ((x & 1) == 0) ? Rgb5551(0U, 31U, 0U) : Rgb5551(0U, 4U, 0U);
+            }
+        }
+    };
+    fill_stripes(32, 32, 8, 8);
+    fill_stripes(248, 0, 8, 8);
+    return tex;
+}
+
+std::vector<unsigned char> RenderTexFilterScene(const std::vector<std::uint16_t>& tex,
+                                                frontend::TextureFilter mode, int& cw, int& ch)
+{
+    const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    BeginCanvas(4U);
+    UploadTexPage16(tex);
+    frontend::SetTextureFilter(static_cast<int>(mode));
+
+    EmitFt4(8, 8, 24, 8, 8, 24, 24, 24, 32U, 32U, 39U, 39U, tpage);
+
+    auto* dm = AllocPrim<DR_MODE>();
+    SetDrawMode(dm, 0, 0, tpage, nullptr);
+    SubmitPrim(dm);
+
+    const auto draw_sprt = [](std::int16_t x0, std::uint8_t u0, std::uint8_t v0)
+    {
+        auto* sp = AllocPrim<SPRT>();
+        SetSprt(sp);
+        SetShadeTex(sp, 1);
+        sp->x0 = x0;
+        sp->y0 = 8;
+        sp->w = 8;
+        sp->h = 8;
+        sp->u0 = u0;
+        sp->v0 = v0;
+        SubmitPrim(sp);
+    };
+    draw_sprt(40, 32U, 32U);
+    draw_sprt(64, 248U, 0U);
+    return CaptureFrameVec(cw, ch);
+}
+
+void CheckTexFilterBand(const std::vector<unsigned char>& rgb, int cw, bool expect_blended)
+{
+    const auto poly = AnalyzeGreenBand(rgb, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
+    const auto sprt = AnalyzeGreenBand(rgb, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
+    const auto edge = AnalyzeGreenBand(rgb, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
+    CHECK(poly.red_leaks == 0 && sprt.red_leaks == 0 && edge.red_leaks == 0);
+    if (expect_blended)
+    {
+        CHECK(poly.mid_greens > 0 && sprt.mid_greens > 0 && edge.mid_greens > 0);
+    }
+    else
+    {
+        CHECK(poly.mid_greens == 0 && sprt.mid_greens == 0 && edge.mid_greens == 0);
+    }
+}
+
+void TestTextureFilterSelectors()
+{
+    const auto tex = BuildFilterTestTexture();
+    int cw = 0;
+    int ch = 0;
+    const auto nearest = RenderTexFilterScene(tex, frontend::TextureFilter::Nearest, cw, ch);
+    const auto bilinear = RenderTexFilterScene(tex, frontend::TextureFilter::Bilinear, cw, ch);
+    const auto sharp = RenderTexFilterScene(tex, frontend::TextureFilter::SharpBilinear, cw, ch);
+    const auto pixel_aa = RenderTexFilterScene(tex, frontend::TextureFilter::PixelArtAA, cw, ch);
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+
+    CheckTexFilterBand(nearest, cw, false);
+    CheckTexFilterBand(bilinear, cw, true);
+    CheckTexFilterBand(sharp, cw, true);
+    CHECK(sharp != nearest && sharp != bilinear);
+    const auto aa_poly = AnalyzeGreenBand(pixel_aa, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
+    const auto aa_sprt = AnalyzeGreenBand(pixel_aa, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
+    const auto aa_edge = AnalyzeGreenBand(pixel_aa, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
+    CHECK(aa_poly.red_leaks == 0 && aa_sprt.red_leaks == 0 && aa_edge.red_leaks == 0);
+    CHECK(aa_poly.mid_greens > 0 && aa_sprt.mid_greens == 0 && aa_edge.mid_greens == 0);
+}
+
+std::array<PreciseVertex, 4> s_slope{};
+
+const PreciseVertex* SlopeProjection([[maybe_unused]] const void* packet)
+{
+    return s_slope.data();
+}
+
+enum class SlopeLayer : std::uint8_t
+{
+    Opaque,
+    Backed,
+    Additive
+};
+
+template <typename Packet>
+void DrawBacking(void (*init)(Packet*), std::int16_t x, std::int16_t y, std::int16_t right,
+                 std::int16_t bottom)
+{
+    auto* p = AllocPrim<Packet>();
+    init(p);
+    p->g0 = 255U;
+    setXY3(p, x, y, right, static_cast<std::int16_t>(y + 2), x, bottom);
+    if constexpr (requires { p->x3; })
+    {
+        p->x3 = right;
+        p->y3 = static_cast<std::int16_t>(bottom + 2);
+    }
+    if constexpr (requires { p->g1; })
+    {
+        p->g1 = p->g2 = 255U;
+        if constexpr (requires { p->g3; })
+        {
+            p->g3 = 255U;
+        }
+    }
+    SubmitPrim(p);
+}
+
+void DrawSlopeTile(std::int16_t x, SlopeLayer layer = SlopeLayer::Opaque, float shift = 0.75F)
+{
+    const auto right = static_cast<std::int16_t>(x + 16);
+    const auto y = static_cast<std::int16_t>(x == 10 ? 10 : 12);
+    const auto bottom = static_cast<std::int16_t>(y + 16);
+    const auto corner = [shift](int vx, int vy, float depth)
+    {
+        const auto packed =
+            static_cast<std::uint32_t>(vx) | (static_cast<std::uint32_t>(vy) << 16U);
+        return PreciseVertex{static_cast<float>(vx) + shift, static_cast<float>(vy), depth, packed,
+                             packed};
+    };
+    s_slope = {corner(x, y, 1000), corner(right, y + 2, 1000), corner(x, bottom, 1250),
+               corner(right, bottom + 2, 1250)};
+    if (layer == SlopeLayer::Backed)
+    {
+        DrawBacking(&SetPolyF3, x, y, right, bottom);
+        DrawBacking(&SetPolyG3, x, y, right, bottom);
+        DrawBacking(&SetPolyF4, x, y, right, bottom);
+        DrawBacking(&SetPolyG4, x, y, right, bottom);
+    }
+    const bool semi = layer == SlopeLayer::Additive;
+    EmitFt4(x, y, right, static_cast<std::int16_t>(y + 2), x, bottom, right,
+            static_cast<std::int16_t>(bottom + 2), 0, 0, 16, 16,
+            GetTPage(2, semi ? 1 : 0, kTexPageX, kTexPageY), 0U, semi);
+}
+
+std::vector<unsigned char> CaptureLitSlope(unsigned scale, bool semi)
+{
+    BeginCanvas(scale);
+    SetPrecision(true);
+    UploadTexPage16(
+        std::vector<std::uint16_t>(static_cast<std::size_t>(kTexPageSize) * kTexPageSize,
+                                   Rgb5551(31, 0, semi ? 0 : 31, true)));
+    EmitTile(0, 0, 60, 60, 0, 0, 255);
+    DrawSlopeTile(10, semi ? SlopeLayer::Additive : SlopeLayer::Opaque, -0.75F);
+    int w = 0;
+    int h = 0;
+    return CaptureFrameVec(w, h);
+}
+
+void TestLayeredSlope()
+{
+    SetProjectionHooks({nullptr, &SlopeProjection});
+    for (unsigned scale : {1U, 2U, 3U, 4U})
+    {
+        const auto render = [scale](SlopeLayer layer)
+        {
+            BeginCanvas(scale);
+            SetPrecision(true);
+            UploadTexPage16(std::vector<std::uint16_t>(
+                static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0, true)));
+            DrawSlopeTile(10, layer);
+            DrawSlopeTile(26);
+            int w = 0;
+            int h = 0;
+            return CaptureFrameVec(w, h);
+        };
+        const auto opaque = render(SlopeLayer::Opaque);
+        CHECK(!opaque.empty());
+        const auto backed = render(SlopeLayer::Backed);
+        const auto additive = render(SlopeLayer::Additive);
+        CHECK(backed == opaque);
+        CHECK(additive == opaque);
+        const auto lit = CaptureLitSlope(scale, true);
+        const auto expected = CaptureLitSlope(scale, false);
+        CHECK(!lit.empty() && lit == expected);
+    }
+    SetPrecision(false);
+    SetProjectionHooks({});
+}
+
+void TestSubpixelSlope()
+{
+    SetProjectionHooks({nullptr, &SlopeProjection});
+    const auto render = [](unsigned scale, bool enabled)
+    {
+        BeginCanvas(scale);
+        SetPrecision(enabled);
+        UploadTexPage16(std::vector<std::uint16_t>(
+            static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+        DrawSlopeTile(10);
+        DrawSlopeTile(26);
+        return ReadVram(0, 0, kCanvasSize, kCanvasSize);
+    };
+    const auto reference = render(1, false);
+    for (int scale : {1, 2, 3, 4})
+    {
+        CHECK(render(static_cast<unsigned>(scale), true) == reference);
+        int width = 0;
+        int height = 0;
+        const auto image = CaptureFrameVec(width, height);
+        CHECK(width >= 44 * scale && height >= 24 * scale && !image.empty());
+        if (width < 44 * scale || height < 24 * scale || image.empty())
+        {
+            continue;
+        }
+        for (int x = 11 * scale; x < 42 * scale; ++x)
+        {
+            CHECK(image[GridIdx(x, 20 * scale, width) * 3U] == 255U);
+        }
+        CHECK(image[GridIdx(10 * scale, 20 * scale, width) * 3U] == (scale == 1 ? 255U : 0U));
+    }
+    SetPrecision(false);
+    SetProjectionHooks({});
+}
+
+void TestWallTileSeamSampling()
+{
+    constexpr int kLeftU = 32;
+    constexpr int kRightU = 47;
+    constexpr int kScale = 4;
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kTexPageSize) * kTexPageSize,
+                                   Rgb5551(31U, 0U, 0U));
+    for (int y = 0; y < kTexPageSize; ++y)
+    {
+        tex[GridIdx(kLeftU, y, kTexPageSize)] = Rgb5551(0U, 31U, 0U);
+        tex[GridIdx(kRightU, y, kTexPageSize)] = Rgb5551(0U, 31U, 0U);
+    }
+    const auto render = [&](unsigned scale)
+    {
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        const auto tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+        // Two wedges with the short edge on opposite sides, followed by a wider triangle.
+        EmitFt4(30, 8, 30, 8, 29, 60, 30, 48, kLeftU, 0, kRightU, 36, tpage);
+        EmitFt4(36, 8, 36, 8, 36, 48, 37, 60, kLeftU, 0, kRightU, 36, tpage);
+        EmitFt4(46, 8, 46, 8, 41, 60, 46, 48, kLeftU, 0, kRightU, 36, tpage);
+        return ReadVram(0, 0, kCanvasSize, kCanvasSize);
+    };
+    const auto native = render(1U);
+    CHECK(render(kScale) == native);
+    CheckCapturedNoRedAndHasColor(28, 8, 4, 52, kScale, false);
+    CheckCapturedNoRedAndHasColor(34, 8, 5, 52, kScale, false);
+    int width = 0;
+    int height = 0;
+    const auto scaled = CaptureFrameVec(width, height);
+    CHECK(!scaled.empty());
+    if (!scaled.empty())
+    {
+        CHECK(AnalyzeGreenBand(scaled, width, 41 * kScale, 8 * kScale, 6 * kScale, 52 * kScale)
+                  .red_leaks > 0);
+    }
+    frontend::SetInternalResolution(1U);
+}
+
+void UploadStripePatternFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(2U, 2U, 2U));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if ((x & 1) == 0)
+            {
+                frame[GridIdx(x, y, kW)] = Rgb5551(30U, 30U, 30U);
+            }
+        }
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void TestOutputFilterSelectors()
+{
+    BeginCanvas(1U);
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    UploadStripePatternFrame();
+
+    int gw = 0;
+    int gh = 0;
+    const auto base_game = CaptureFrameVec(gw, gh);
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    const auto out_nearest = CapturePresentVec(kOutW, kOutH);
+    const auto game_nearest = CaptureFrameVec(gw, gh);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Bilinear));
+    const auto out_bilinear = CapturePresentVec(kOutW, kOutH);
+    const auto game_bilinear = CaptureFrameVec(gw, gh);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    const auto out_sharp = CapturePresentVec(kOutW, kOutH);
+    const auto game_sharp = CaptureFrameVec(gw, gh);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Bicubic));
+    const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
+    const auto game_bicubic = CaptureFrameVec(gw, gh);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+
+    // Each output filter pass produces a distinct result.
+    CHECK(out_nearest != out_bilinear);
+    CHECK(out_sharp != out_nearest && out_sharp != out_bilinear);
+    CHECK(out_bicubic != out_nearest && out_bicubic != out_bilinear && out_bicubic != out_sharp);
+
+    // Game-frame capture stays completely unfiltered across every output scaling filter.
+    CHECK(game_nearest == base_game);
+    CHECK(game_bilinear == base_game);
+    CHECK(game_sharp == base_game);
+    CHECK(game_bicubic == base_game);
+}
+
+void UploadDiagonalEdgeFrame()
+{
+    constexpr int kW = 320;
+    constexpr int kH = 240;
+    std::vector<std::uint16_t> frame(static_cast<std::size_t>(kW) * static_cast<std::size_t>(kH),
+                                     Rgb5551(2U, 2U, 2U));
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x > y + 40)
+            {
+                frame[GridIdx(x, y, kW)] = Rgb5551(30U, 30U, 30U);
+            }
+        }
+    }
+    RECT rect{0, 0, kW, kH};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(frame.data()));
+    DrawSync(0);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kW, kH);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+}
+
+void TestPostFilterChainAndLazyMemory()
+{
+    BeginCanvas(1U);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    UploadDiagonalEdgeFrame();
+
+    constexpr int kOutW = 640;
+    constexpr int kOutH = 480;
+    int gw = 0;
+    int gh = 0;
+    const auto base_game = CaptureFrameVec(gw, gh);
+    const auto out_none = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Fxaa));
+    const auto out_fxaa = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_fxaa = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(out_fxaa != out_none);
+    CHECK(bytes_fxaa > bytes_off);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Crt));
+    const auto out_crt = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_crt = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(out_crt != out_none && out_crt != out_fxaa);
+    CHECK(bytes_crt > bytes_off);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::FxaaCrt));
+    const auto out_both = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_both = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(out_both != out_none && out_both != out_fxaa && out_both != out_crt);
+    CHECK(bytes_both > bytes_crt);
+    CHECK(CaptureFrameVec(gw, gh) == base_game);
+
+    // Deselecting releases every post-filter target and returns GPU memory to exact baseline.
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void EmitWidescreenTestScene()
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1;
+    draw.r0 = 0;
+    draw.g0 = 0;
+    draw.b0 = 0;
+    PutDrawEnv(&draw);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+
+    auto emit_tile =
+        [](int x, int y, int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b, bool semi)
+    {
+        auto* t = AllocPrim<TILE>();
+        SetTile(t);
+        SetSemiTrans(t, semi ? 1 : 0);
+        t->x0 = static_cast<std::int16_t>(x);
+        t->y0 = static_cast<std::int16_t>(y);
+        t->w = static_cast<std::int16_t>(w);
+        t->h = static_cast<std::int16_t>(h);
+        t->r0 = r;
+        t->g0 = g;
+        t->b0 = b;
+        SubmitPrim(t);
+    };
+    // Left extra-column marker, right extra-column marker, centred UI marker, fullscreen dim fade.
+    emit_tile(-40, 20, 20, 20, 240U, 0U, 0U, false);
+    emit_tile(330, 20, 20, 20, 0U, 0U, 240U, false);
+    emit_tile(10, 100, 20, 20, 0U, 240U, 0U, false);
+    emit_tile(0, 0, 320, 240, 64U, 64U, 64U, true);
+    DrawSync(0);
+}
+
+void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int cw, int extra,
+                                int scale = 1)
+{
+    const auto px_at = [&](int x, int y)
+    {
+        const std::size_t off = GridIdx(x * scale, y * scale, cw) * 3U;
+        return std::array<unsigned char, 3>{wide_rgb[off], wide_rgb[off + 1U], wide_rgb[off + 2U]};
+    };
+    const auto left_red = px_at(extra - 30, 30);
+    const auto right_blue = px_at(extra + 340, 30);
+    const auto center_green = px_at(extra + 20, 110);
+    const auto left_fade = px_at(4, 200);
+    const auto right_fade = px_at((cw / scale) - 5, 200);
+    CHECK(left_red[0] > 120U && left_red[2] < 60U);
+    CHECK(right_blue[2] > 120U && right_blue[0] < 60U);
+    CHECK(center_green[1] > 120U && center_green[0] < 60U);
+    CHECK(left_fade[0] > 16U && left_fade[1] > 16U && left_fade[2] > 16U);
+    CHECK(right_fade[0] == left_fade[0] && right_fade[1] == left_fade[1] &&
+          right_fade[2] == left_fade[2]);
+}
+
+void TestWidescreenViewportGeometry()
+{
+    constexpr float kBaseAspect = 4.0F / 3.0F;
+    CHECK(frontend::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
+    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
+    CHECK(frontend::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
+    CHECK(frontend::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 120);
+    CHECK(frontend::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
+    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+    constexpr frontend::PresentRect kWideSource{0, 240, 560, 240};
+    constexpr frontend::PresentRect kCropped{66, 240, 427, 240};
+    const auto crop = frontend::ComputePresentLayout(frontend::AspectMode::Crop16x9, 1280, 720,
+                                                     kWideSource, 560, 240, 21.0F / 9.0F);
+    CHECK(crop.src == kCropped);
+    constexpr frontend::PresentRect kSafe{20, 10, 760, 420};
+    constexpr frontend::PresentRect kScaledSafe{40, 20, 1520, 840};
+    CHECK(frontend::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
+}
+
+void CheckWidescreenLayerClip(int extra)
+{
+    int cw = 0;
+    int ch = 0;
+    // A sliding menu must not cover the blue scenery marker beyond x=320.
+    // The following layer can still draw a red marker in that margin.
+    std::array<OT_TYPE, 2> layers{};
+    ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+    TILE panel{};
+    SetTile(&panel);
+    setRGB0(&panel, 0, 240, 0);
+    setXY0(&panel, 310, 20);
+    setWH(&panel, 40, 20);
+    AddPrim(&layers[1], &panel);
+    TILE marker{};
+    SetTile(&marker);
+    setRGB0(&marker, 240, 0, 0);
+    setXY0(&marker, 330, 20);
+    setWH(&marker, 5, 5);
+    AddPrim(layers.data(), &marker);
+    psx::SetOrderingTableClip(
+        [](const void* root, const void** begin, const void** end)
+        {
+            *begin = root;
+            *end = static_cast<const OT_TYPE*>(root) - 1;
+        });
+    DrawOTag(&layers[1]);
+    psx::SetOrderingTableClip(nullptr);
+    DrawSync(0);
+    const auto clipped = CaptureFrameVec(cw, ch);
+    CHECK(clipped.at((GridIdx(extra + 315, 30, cw) * 3U) + 1U) > 200U);
+    CHECK(clipped.at((GridIdx(extra + 340, 30, cw) * 3U) + 2U) > 120U);
+    CHECK(clipped.at((GridIdx(extra + 332, 22, cw) * 3U)) > 200U);
+}
+
+void TestLeavingWideSceneAllocatesScaledTarget()
+{
+    BeginCanvas(1U);
+    frontend::SetWidescreenExtraCols(54);
+    EmitWidescreenTestScene();
+    frontend::SetInternalResolution(2U);
+    frontend::PresentDisplay(true);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 256, 240);
+    PutDispEnv(&disp);
+    frontend::PresentDisplay(true);
+    const auto& gpu = frontend::gpu_detail::ActiveGpu();
+    CHECK(gpu.display_nx && gpu.display_nx_scale == 2U);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::SetInternalResolution(1U);
+}
+
+void TestWidescreenWideTargetAndSnapshot()
+{
+    constexpr int kExtra16x9 = 54;
+    constexpr int kWideW = 320 + (2 * kExtra16x9);
+    constexpr int kDispH = 240;
+    constexpr std::size_t kSentinelPixels = std::size_t{16U} * std::size_t{16U};
+
+    BeginCanvas(1U);
+    frontend::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    std::vector<std::uint16_t> sentinel(kSentinelPixels, Rgb5551(31U, 0U, 31U));
+    RECT tex_r{320, 0, 16, 16};
+    LoadImage(&tex_r, reinterpret_cast<std::uint32_t*>(sentinel.data()));
+    EmitWidescreenTestScene();
+
+    std::vector<std::uint8_t> vram_43;
+    std::vector<std::uint8_t> gpu_43;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_43, gpu_43));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetWidescreenExtraCols(kExtra16x9);
+    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
+    EmitWidescreenTestScene();
+    CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
+
+    int cw = 0;
+    int ch = 0;
+    const auto wide_rgb = CaptureFrameVec(cw, ch);
+    CHECK(cw == kWideW && ch == kDispH);
+    CheckWidescreenFramePixels(wide_rgb, cw, kExtra16x9);
+
+    std::vector<std::uint8_t> vram_wide;
+    std::vector<std::uint8_t> gpu_wide;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_wide, gpu_wide));
+    CHECK(vram_wide == vram_43 && gpu_wide == gpu_43);
+
+    CheckWidescreenLayerClip(kExtra16x9);
+    CHECK(frontend::RestoreVramAndGpuSnapshot(vram_43, gpu_43));
+
+    frontend::SetWidescreenExtraCols(0);
+    CHECK(frontend::GetWidescreenExtraCols() == 0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
+void ClipOrderingTableLayerOne(const void* root, const void** begin, const void** end)
+{
+    *begin = root;
+    *end = static_cast<const OT_TYPE*>(root) - 1;
+}
+
+std::vector<unsigned char> RenderClippedClearAndSlide(int extra, int& cw, int& ch)
+{
+    EmitWidescreenTestScene();
+    std::array<OT_TYPE, 2> layers{};
+    ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+
+    TILE sliding_before{};
+    SetTile(&sliding_before);
+    setRGB0(&sliding_before, 0, 240, 0);
+    setXY0(&sliding_before, 310, 20);
+    setWH(&sliding_before, 40, 20);
+
+    TILE clear_tile{};
+    SetTile(&clear_tile);
+    setRGB0(&clear_tile, 0, 0, 0);
+    setXY0(&clear_tile, -extra, 0);
+    setWH(&clear_tile, 320 + (2 * extra), 240);
+
+    TILE sliding_after{};
+    SetTile(&sliding_after);
+    setRGB0(&sliding_after, 0, 240, 0);
+    setXY0(&sliding_after, 310, 60);
+    setWH(&sliding_after, 40, 20);
+
+    TILE wide_stripe{};
+    SetTile(&wide_stripe);
+    setRGB0(&wide_stripe, 0, 180, 180);
+    setXY0(&wide_stripe, -extra, 180);
+    setWH(&wide_stripe, 320 + (2 * extra), 13);
+
+    TILE top_marker{};
+    SetTile(&top_marker);
+    setRGB0(&top_marker, 240, 0, 0);
+    setXY0(&top_marker, 330, 140);
+    setWH(&top_marker, 8, 8);
+
+    AddPrim(&layers[1], &wide_stripe);
+    AddPrim(&layers[1], &sliding_after);
+    AddPrim(&layers[1], &clear_tile);
+    AddPrim(&layers[1], &sliding_before);
+    AddPrim(layers.data(), &top_marker);
+
+    psx::SetOrderingTableClip(&ClipOrderingTableLayerOne);
+    DrawOTag(&layers[1]);
+    psx::SetOrderingTableClip(nullptr);
+    DrawSync(0);
+    return CaptureFrameVec(cw, ch);
+}
+
+std::array<unsigned char, 3> SampleRgbPixel(const std::vector<unsigned char>& buf, int cw, int x,
+                                            int y)
+{
+    const std::size_t off = GridIdx(x, y, cw) * 3U;
+    return {buf[off], buf[off + 1U], buf[off + 2U]};
+}
+
+void CheckClippedLayerFullscreenFade(int extra, int cw)
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1;
+    draw.r0 = 0;
+    draw.g0 = 0;
+    draw.b0 = 0;
+    PutDrawEnv(&draw);
+    std::array<OT_TYPE, 2> fade_layers{};
+    ClearOTagR(fade_layers.data(), static_cast<int>(fade_layers.size()));
+    POLY_F4 fade{};
+    SetPolyF4(&fade);
+    SetSemiTrans(&fade, 1);
+    setRGB0(&fade, 96, 96, 96);
+    setXY4(&fade, 0, 0, 320, 0, 0, 240, 320, 240);
+    AddPrim(&fade_layers[1], &fade);
+    psx::SetOrderingTableClip(&ClipOrderingTableLayerOne);
+    DrawOTag(&fade_layers[1]);
+    psx::SetOrderingTableClip(nullptr);
+    DrawSync(0);
+    int fw = 0;
+    int fh = 0;
+    const auto faded = CaptureFrameVec(fw, fh);
+    CHECK(fw == cw && fh == 240);
+    const auto fade_left = SampleRgbPixel(faded, fw, 6, 120);
+    const auto fade_center = SampleRgbPixel(faded, fw, extra + 160, 120);
+    const auto fade_right = SampleRgbPixel(faded, fw, fw - 7, 120);
+    CHECK(fade_center[0] > 16U);
+    CHECK(fade_left == fade_center && fade_right == fade_center);
+}
+
+void CheckWidescreenClippedLayerMargins(const std::vector<unsigned char>& rgb, int cw, int extra)
+{
+    constexpr std::array<unsigned char, 3> kBlack{0U, 0U, 0U};
+    CHECK(SampleRgbPixel(rgb, cw, 6, 30) == kBlack);
+    CHECK(SampleRgbPixel(rgb, cw, extra + 340, 30) == kBlack);
+    CHECK(SampleRgbPixel(rgb, cw, cw - 7, 30) == kBlack);
+    CHECK(SampleRgbPixel(rgb, cw, extra + 340, 70) == kBlack);
+    const auto top_margin = SampleRgbPixel(rgb, cw, extra + 334, 144);
+    const auto stripe_left = SampleRgbPixel(rgb, cw, 6, 186);
+    const auto stripe_right = SampleRgbPixel(rgb, cw, cw - 7, 186);
+    CHECK(top_margin[0] > 200U && top_margin[1] < 32U && top_margin[2] < 32U);
+    CHECK(stripe_left[1] > 150U && stripe_left[2] > 150U);
+    CHECK(stripe_right[1] > 150U && stripe_right[2] > 150U);
+    CheckClippedLayerFullscreenFade(extra, cw);
+}
+
+void CheckWidescreenClippedLayerForExtra(int extra, const std::vector<std::uint8_t>& ref_vram,
+                                         const std::vector<std::uint8_t>& ref_gpu)
+{
+    frontend::SetWidescreenExtraCols(extra);
+    int cw = 0;
+    int ch = 0;
+    const auto rgb = RenderClippedClearAndSlide(extra, cw, ch);
+    CHECK(cw == 320 + (2 * extra) && ch == 240);
+
+    std::vector<std::uint8_t> vram;
+    std::vector<std::uint8_t> gpu;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram, gpu));
+    CHECK(vram == ref_vram && gpu == ref_gpu);
+
+    constexpr std::array<unsigned char, 3> kBlack{0U, 0U, 0U};
+    CHECK(SampleRgbPixel(rgb, cw, extra + 20, 110) == kBlack);
+    const auto sliding_inside = SampleRgbPixel(rgb, cw, extra + 315, 70);
+    const auto stripe_center = SampleRgbPixel(rgb, cw, extra + 160, 186);
+    CHECK(sliding_inside[1] > 200U && sliding_inside[0] < 32U);
+    CHECK(stripe_center[1] > 150U && stripe_center[2] > 150U);
+
+    if (extra > 0)
+    {
+        CheckWidescreenClippedLayerMargins(rgb, cw, extra);
+    }
+}
+
+void TestWidescreenClippedLayerFullViewportPrimitives()
+{
+    BeginCanvas(1U);
+    frontend::SetWidescreenExtraCols(0);
+    EmitWidescreenTestScene();
+    std::array<OT_TYPE, 2> ref_layers{};
+    ClearOTagR(ref_layers.data(), static_cast<int>(ref_layers.size()));
+    TILE ref_clear{};
+    SetTile(&ref_clear);
+    setRGB0(&ref_clear, 0, 0, 0);
+    setXY0(&ref_clear, 0, 0);
+    setWH(&ref_clear, 320, 240);
+    TILE ref_slide{};
+    SetTile(&ref_slide);
+    setRGB0(&ref_slide, 0, 240, 0);
+    setXY0(&ref_slide, 310, 60);
+    setWH(&ref_slide, 40, 20);
+    TILE ref_stripe{};
+    SetTile(&ref_stripe);
+    setRGB0(&ref_stripe, 0, 180, 180);
+    setXY0(&ref_stripe, 0, 180);
+    setWH(&ref_stripe, 320, 13);
+    AddPrim(&ref_layers[1], &ref_stripe);
+    AddPrim(&ref_layers[1], &ref_slide);
+    AddPrim(&ref_layers[1], &ref_clear);
+    DrawOTag(&ref_layers[1]);
+    DrawSync(0);
+    std::vector<std::uint8_t> ref_vram;
+    std::vector<std::uint8_t> ref_gpu;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(ref_vram, ref_gpu));
+
+    constexpr std::array<int, 3> kExtras = {0, 54, 120};
+    for (int extra : kExtras)
+    {
+        CheckWidescreenClippedLayerForExtra(extra, ref_vram, ref_gpu);
+    }
+    frontend::SetWidescreenExtraCols(0);
+}
+
+void TestWidescreenOutputFilters()
+{
+    constexpr int kExtra = 120;
+    constexpr int kWidth = 840;
+    constexpr int kHeight = 360;
+    BeginCanvas(1U);
+    frontend::SetWidescreenExtraCols(kExtra);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    EmitWidescreenTestScene();
+    // A sky strip spanning both margins, with a different colour at each edge.
+    EmitTile(-kExtra, 0, 280, 16, 240U, 0U, 0U);
+    EmitTile(160, 0, 280, 16, 0U, 0U, 240U);
+    for (const auto filter : {frontend::OutputFilter::SharpBilinear,
+                              frontend::OutputFilter::Nearest, frontend::OutputFilter::Bilinear,
+                              frontend::OutputFilter::Bicubic, frontend::OutputFilter::PixelArtAA,
+                              frontend::OutputFilter::Lanczos, frontend::OutputFilter::Cas
+#if BOF3_FEATURE_FSR1
+                              ,
+                              frontend::OutputFilter::Fsr1
+#endif
+         })
+    {
+        frontend::SetOutputFilter(static_cast<int>(filter));
+        const auto rgb = CapturePresentVec(kWidth, kHeight);
+        if (!rgb.empty())
+        {
+            CHECK(rgb.front() > 200U);
+            CHECK(rgb[(GridIdx(kWidth - 1, 0, kWidth) * 3U) + 2U] > 200U);
+            CHECK(rgb[GridIdx(0, kHeight - 1, kWidth) * 3U] > 16U);
+            CHECK(rgb.back() > 16U);
+        }
+    }
+    frontend::SetWidescreenExtraCols(0);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+}
+
+void TestSmaaTargetReuse()
+{
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+    constexpr std::uint64_t kRgbaBytes = 4;
+    for (const int extra : {0, 54, 120})
+    {
+        const unsigned scale = extra == 0 ? 1U : 4U;
+        BeginCanvas(scale);
+        frontend::SetWidescreenExtraCols(extra);
+        frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+        if (extra == 0)
+        {
+            UploadDiagonalEdgeFrame();
+        }
+        else
+        {
+            EmitWidescreenTestScene();
+        }
+        const auto base = CapturePresentVec(kOutW, kOutH);
+        const auto before = frontend::GetVideoStats().vram_used_bytes;
+        frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Smaa));
+        const auto filtered = CapturePresentVec(kOutW, kOutH);
+        const auto width = 320U + (2U * static_cast<std::uint64_t>(extra));
+        const auto target_bytes = width * 240U * scale * scale * kRgbaBytes;
+        const auto used = frontend::GetVideoStats().vram_used_bytes - before;
+        CHECK(used == 2U * target_bytes);
+        CHECK(filtered.size() == base.size() && !filtered.empty());
+        CHECK(CapturePresentVec(kOutW, kOutH) == filtered);
+        frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+        CHECK(frontend::GetVideoStats().vram_used_bytes == before);
+        CHECK(CapturePresentVec(kOutW, kOutH) == base);
+        frontend::SetWidescreenExtraCols(0);
+    }
+    frontend::SetInternalResolution(1U);
+}
+
+void TestWidescreenReleases43Targets()
+{
+    constexpr int kExtra16x9 = 54;
+    constexpr unsigned kScale4 = 4U;
+    BeginCanvas(kScale4);
+    frontend::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_43_4x = frontend::GetVideoStats().vram_used_bytes;
+    frontend::SetWidescreenMode(kExtra16x9, false);
+    CHECK(frontend::GetWidescreenExtraCols() == 0);
+    frontend::PresentDisplay(true);
+    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
+    EmitWidescreenTestScene();
+    const std::uint64_t bytes_wide_4x = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(bytes_wide_4x < bytes_43_4x);
+    frontend::SetWidescreenMode(0, false);
+    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
+    frontend::PresentDisplay(true);
+    CHECK(frontend::GetWidescreenExtraCols() == 0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_43_4x);
+    frontend::SetInternalResolution(1U);
+}
+
+std::vector<unsigned char> CaptureWidescreenScene(int extra, unsigned scale)
+{
+    BeginCanvas(scale);
+    frontend::SetWidescreenExtraCols(extra);
+    EmitWidescreenTestScene();
+    int width = 0;
+    int height = 0;
+    auto rgb = CaptureFrameVec(width, height);
+    frontend::SetWidescreenExtraCols(0);
+    return rgb;
+}
+
+void TestPausedWidescreenAndScale()
+{
+    constexpr int kNativeWidth = 320;
+    constexpr int kNativeHeight = 240;
+    constexpr int kExtra = 54;
+    constexpr int kWideWidth = kNativeWidth + (2 * kExtra);
+    constexpr unsigned kScale = 2U;
+    const auto wide_reference = CaptureWidescreenScene(kExtra, 1U);
+    const auto scaled_wide_reference = CaptureWidescreenScene(kExtra, kScale);
+    const auto scaled_native_reference = CaptureWidescreenScene(0, kScale);
+    BeginCanvas(1U);
+    frontend::SetWidescreenExtraCols(0);
+    EmitWidescreenTestScene();
+    const auto vblank = VSyncCount();
+    std::vector<std::uint8_t> vram_before;
+    std::vector<std::uint8_t> gpu_before;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_before, gpu_before));
+
+    int width = 0;
+    int height = 0;
+    const auto native = CaptureFrameVec(width, height);
+    CHECK(!native.empty() && width == kNativeWidth && height == kNativeHeight);
+    frontend::SetWidescreenMode(kExtra, false);
+    frontend::PresentPausedFrame();
+    const auto wide = CaptureFrameVec(width, height);
+    CHECK(!wide.empty() && width == kWideWidth && height == kNativeHeight);
+    CHECK(wide == wide_reference);
+    if (!wide.empty())
+    {
+        CheckWidescreenFramePixels(wide, width, kExtra);
+    }
+
+    frontend::SetInternalResolution(kScale);
+    frontend::PresentPausedFrame();
+    const auto scaled_wide = CaptureFrameVec(width, height);
+    CHECK(width == 2 * kWideWidth && height == 2 * kNativeHeight);
+    CHECK(scaled_wide == scaled_wide_reference);
+    CHECK(frontend::GetInternalResolution() == kScale);
+
+    frontend::SetWidescreenMode(0, false);
+    frontend::PresentPausedFrame();
+    const auto scaled_native = CaptureFrameVec(width, height);
+    CHECK(width == 2 * kNativeWidth && height == 2 * kNativeHeight);
+    CHECK(scaled_native == scaled_native_reference);
+
+    std::vector<std::uint8_t> vram_after;
+    std::vector<std::uint8_t> gpu_after;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_after, gpu_after));
+    CHECK(vram_before == vram_after && gpu_before == gpu_after);
+    CHECK(VSyncCount() == vblank);
+    frontend::SetInternalResolution(1U);
+}
+
+void TestPausedWidescreenRetainsGeometry()
+{
+    constexpr int kNativeWidth = 320;
+    constexpr int kNativeHeight = 240;
+    BeginCanvas(1U);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    EmitWidescreenTestScene();
+    int width = 0;
+    int height = 0;
+    const auto native = CaptureFrameVec(width, height);
+    CHECK(!native.empty() && width == kNativeWidth && height == kNativeHeight);
+
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenMode(54, false);
+    frontend::PresentPausedFrame();
+    CHECK(CaptureFrameVec(width, height) == native);
+
+    frontend::SetWidescreenExtraCols(0);
+    frontend::MarkWidescreenWorld(VSyncCount());
+    EmitWidescreenTestScene();
+    CHECK(CaptureFrameVec(width, height) == native);
+    const auto vblank = VSyncCount();
+    const auto vram_bytes = frontend::GetVideoStats().vram_used_bytes;
+    for (const int extra : {32, 54, 120})
+    {
+        frontend::SetWidescreenMode(extra, false);
+        frontend::PresentPausedFrame();
+        const auto wide = CaptureFrameVec(width, height);
+        CHECK(!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight);
+        if (!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight)
+        {
+            CheckWidescreenFramePixels(wide, width, extra);
+        }
+        CHECK(frontend::GetVideoStats().vram_used_bytes == vram_bytes);
+    }
+
+    frontend::SetWidescreenMode(32, false);
+    frontend::PresentPausedFrame();
+    const auto composite = CapturePresentVec(824, 360);
+    const auto viewport = frontend::GetDisplayViewport();
+    CHECK(!composite.empty() && viewport.x == 124 && viewport.w == 576 && viewport.h == 360);
+
+    frontend::SetWidescreenMode(0, false);
+    frontend::PresentPausedFrame();
+    CHECK(CaptureFrameVec(width, height) == native);
+    CHECK(VSyncCount() == vblank);
+    frontend::KeepWidescreenOverscan(false);
+}
+
+void TestPausedWidescreenRescalesGeometry()
+{
+    constexpr int kExtra = 54;
+    constexpr int kWideWidth = 320 + (2 * kExtra);
+    BeginCanvas(1U);
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenExtraCols(kExtra);
+    const auto vblank = VSyncCount();
+    frontend::MarkWidescreenWorld(vblank);
+    EmitWidescreenTestScene();
+    for (const int scale : {2, 1})
+    {
+        frontend::SetInternalResolution(static_cast<unsigned>(scale));
+        frontend::PresentPausedFrame();
+        int width = 0;
+        int height = 0;
+        const auto wide = CaptureFrameVec(width, height);
+        const bool resized = !wide.empty() && width == kWideWidth * scale && height == 240 * scale;
+        CHECK(resized);
+        if (resized)
+        {
+            CheckWidescreenFramePixels(wide, width, kExtra, scale);
+        }
+    }
+    CHECK(VSyncCount() == vblank);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+}
+
+void TestWidescreenHoldsWhileGuestIdle()
+{
+    constexpr int kExtra = 54;
+    constexpr int kWideWidth = 320 + (2 * kExtra);
+    constexpr int kIdleVblanks = 30;
+    BeginCanvas(1U);
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenExtraCols(kExtra);
+    frontend::MarkWidescreenWorld(VSyncCount());
+    EmitWidescreenTestScene();
+    int width = 0;
+    int height = 0;
+    (void)CaptureFrameVec(width, height);
+    CHECK(width == kWideWidth);
+
+    for (int i = 0; i < kIdleVblanks; ++i)
+    {
+        ConsumeOneVBlank();
+    }
+    const auto idle = CaptureFrameVec(width, height);
+    CHECK(!idle.empty() && width == kWideWidth && height == 240);
+    if (!idle.empty() && width == kWideWidth && height == 240)
+    {
+        CheckWidescreenFramePixels(idle, width, kExtra);
+    }
+
+    EmitWidescreenTestScene();
+    (void)CaptureFrameVec(width, height);
+    CHECK(width == 320);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+}
+
+constexpr int kSwapBufferWidth = 320;
+constexpr int kSwapBufferHeight = 240;
+
+void ShowBufferAndDrawTriangle(int shown_y, int drawn_y, std::uint8_t r, std::uint8_t b)
+{
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, shown_y, kSwapBufferWidth, kSwapBufferHeight);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, drawn_y, kSwapBufferWidth, kSwapBufferHeight);
+    draw.isbg = 1U;
+    PutDrawEnv(&draw);
+    auto* tri = AllocPrim<POLY_F3>();
+    SetPolyF3(tri);
+    tri->r0 = r;
+    tri->b0 = b;
+    tri->x0 = 13;
+    tri->y0 = 7;
+    tri->x1 = 301;
+    tri->y1 = 61;
+    tri->x2 = 97;
+    tri->y2 = 229;
+    SubmitPrim(tri);
+}
+
+void ShowBuffer(int shown_y)
+{
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, shown_y, kSwapBufferWidth, kSwapBufferHeight);
+    PutDispEnv(&disp);
+}
+
+struct SwapFrames
+{
+    std::vector<unsigned char> shown;
+    std::vector<unsigned char> next;
+};
+
+SwapFrames DrawSwapFrames(unsigned capture_scale, unsigned paused_scale)
+{
+    constexpr std::uint8_t kFull = 240U;
+    BeginCanvas(capture_scale);
+    ShowBufferAndDrawTriangle(kSwapBufferHeight, 0, kFull, 0U);
+    ShowBufferAndDrawTriangle(0, kSwapBufferHeight, 0U, kFull);
+    DrawSync(0);
+    if (paused_scale != capture_scale)
+    {
+        frontend::SetInternalResolution(paused_scale);
+        frontend::PresentPausedFrame();
+    }
+    int width = 0;
+    int height = 0;
+    SwapFrames frames;
+    frames.shown = CaptureFrameVec(width, height);
+    CHECK(width == kSwapBufferWidth * static_cast<int>(paused_scale));
+    ShowBuffer(kSwapBufferHeight);
+    frames.next = CaptureFrameVec(width, height);
+    return frames;
+}
+
+void TestPausedResolutionRedrawsLastFrames()
+{
+    constexpr unsigned kScale = 4U;
+    const SwapFrames reference = DrawSwapFrames(kScale, kScale);
+    const SwapFrames paused = DrawSwapFrames(1U, kScale);
+    CHECK(!reference.shown.empty() && paused.shown == reference.shown);
+    CHECK(!reference.next.empty() && paused.next == reference.next);
+    CHECK(reference.shown != reference.next);
+    frontend::SetInternalResolution(1U);
+}
+
+void TestTexUpscaleAlgorithm()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    constexpr std::uint32_t kRedStp = 0xFF0000FFU;
+    constexpr std::uint32_t kBlueOpaque = 0x00FF0000U;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW * kH), 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(kW)) +
+                                    static_cast<std::size_t>(x);
+            src[idx] = (x >= y) ? kRedStp : 0U;
+        }
+    }
+    const frontend::TexWindowParams no_win{};
+    const auto wu = static_cast<std::size_t>(kW);
+    const auto hu = static_cast<std::size_t>(kH);
+    std::vector<std::uint32_t> out2(wu * 2U * hu * 2U, 0U);
+    frontend::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
+    for (std::uint32_t px : out2)
+    {
+        CHECK(px == 0U || px == kRedStp);
+    }
+
+    std::vector<std::uint32_t> out4(wu * 4U * hu * 4U, 0U);
+    frontend::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
+    for (std::uint32_t px : out4)
+    {
+        CHECK(px == 0U || px == kRedStp);
+    }
+    // Check diagonal smoothing: at (3,3) center is red, left/bottom are transparent;
+    // bottom-left sub-pixel of (3,3) at 4x is smoothed to transparent.
+    const std::size_t bl_sub = (std::size_t{15U} * wu * 4U) + std::size_t{12U};
+    CHECK(out4[bl_sub] == 0U);
+
+    // Check texture window periodic wrap smooths a diagonal crossing the x=7 -> x=0 seam.
+    std::vector<std::uint32_t> win_src(wu * hu, kBlueOpaque);
+    win_src[wu - 1U] = kRedStp; // (7, 0)
+    win_src[wu] = kRedStp; // (0, 1)
+    win_src[(2U * wu) + 1U] = kRedStp; // (1, 2)
+    win_src[((hu - 1U) * wu) + 6U] = kRedStp; // (6, 7)
+    const frontend::TexWindowParams wrapped{0x07U, 0x07U, 0U, 0U, 0, 0, true};
+    std::vector<std::uint32_t> clamp_out(wu * 2U * hu * 2U, 0U);
+    std::vector<std::uint32_t> win_out(wu * 2U * hu * 2U, 0U);
+    frontend::UpscaleTextureRgba(win_src, kW, kH, 2, no_win, clamp_out);
+    frontend::UpscaleTextureRgba(win_src, kW, kH, 2, wrapped, win_out);
+    const std::size_t bl_at_origin = wu * 2U; // (x=0, y=1) in 2x
+    CHECK(clamp_out[bl_at_origin] == kBlueOpaque);
+    CHECK(win_out[bl_at_origin] != kBlueOpaque);
+}
+
+void EmitTexScaleDiagSprite(std::uint16_t clut)
+{
+    constexpr int kDispW = 128;
+    constexpr int kDispH = 128;
+    RECT fb{0, 0, kDispW, kDispH};
+    ClearImage(&fb, 0, 0, 0);
+    auto* dr = AllocPrim<DR_TPAGE>();
+    setDrawTPage(dr, 0, 0, getTPage(0, 0, 320, 0));
+    SubmitPrim(dr);
+    auto* sp = AllocPrim<SPRT>();
+    setSprt(sp);
+    setShadeTex(sp, 1);
+    sp->x0 = 16;
+    sp->y0 = 16;
+    sp->w = 32;
+    sp->h = 32;
+    sp->u0 = 0;
+    sp->v0 = 0;
+    sp->clut = clut;
+    SubmitPrim(sp);
+    DrawSync(0);
+}
+
+void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
+{
+    constexpr int kTexWordsW = 16;
+    constexpr int kTexH = 64;
+    std::vector<std::uint16_t> words(static_cast<std::size_t>(kTexWordsW * kTexH), 0U);
+    for (int y = 0; y < kTexH; ++y)
+    {
+        for (int x = 0; x < kTexWordsW * 4; ++x)
+        {
+            const std::uint16_t idx = (x >= y) ? 1U : 2U;
+            const std::size_t widx =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(kTexWordsW)) +
+                static_cast<std::size_t>(x >> 2);
+            words[widx] |= static_cast<std::uint16_t>(idx << static_cast<unsigned>((x & 3) * 4));
+        }
+    }
+    RECT tex_r{320, 0, kTexWordsW, kTexH};
+    LoadImage(&tex_r, reinterpret_cast<std::uint32_t*>(words.data()));
+
+    std::array<std::uint16_t, 16> pal_a{};
+    pal_a[1] = Rgb5551(31U, 4U, 4U);
+    pal_a[2] = Rgb5551(4U, 4U, 31U);
+    RECT pal_a_r{0, 480, 16, 1};
+    LoadImage(&pal_a_r, reinterpret_cast<std::uint32_t*>(pal_a.data()));
+
+    std::array<std::uint16_t, 16> pal_b{};
+    pal_b[1] = Rgb5551(4U, 31U, 4U);
+    pal_b[2] = Rgb5551(31U, 31U, 4U);
+    RECT pal_b_r{16, 480, 16, 1};
+    LoadImage(&pal_b_r, reinterpret_cast<std::uint32_t*>(pal_b.data()));
+
+    clut_a = getClut(0, 480);
+    clut_b = getClut(16, 480);
+}
+
+void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
+{
+    const std::uint64_t saved_budget = frontend::GetTextureScaleCacheBudgetBytes();
+    constexpr std::uint64_t kTinyBudget = 96ULL * 1024ULL;
+    frontend::SetTextureScaleCacheBudgetBytes(kTinyBudget);
+    frontend::SetTextureScale(4);
+    EmitTexScaleDiagSprite(clut_a);
+    EmitTexScaleDiagSprite(clut_b);
+    const frontend::VideoStats st = frontend::GetVideoStats();
+    CHECK(st.tex_scale_evictions >= 1U);
+    CHECK(st.tex_scale_cache_bytes <= kTinyBudget);
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleCacheBudgetBytes(saved_budget);
+}
+
+void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& rgb_off,
+                         const std::vector<std::uint8_t>& vram_off,
+                         const std::vector<std::uint8_t>& gpu_off)
+{
+    int w_4x = 0;
+    int h_4x = 0;
+    std::vector<std::uint8_t> vram_4x;
+    std::vector<std::uint8_t> gpu_4x;
+    for (const auto algo :
+         {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::Mmpx,
+          frontend::TextureScaleAlgo::ScaleFx, frontend::TextureScaleAlgo::Hqx,
+          frontend::TextureScaleAlgo::OmniScale, frontend::TextureScaleAlgo::Adaptive})
+    {
+        frontend::SetTextureScaleAlgo(static_cast<int>(algo));
+        for (const int scale : {2, 4, 8, 16})
+        {
+            frontend::SetTextureScale(scale);
+            EmitTexScaleDiagSprite(clut_a);
+            CHECK(CaptureFrameVec(w_4x, h_4x) != rgb_off);
+            CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+            CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
+        }
+    }
+    frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Xbrz));
+}
+
+void TestTextureScalingCacheAndInvariance()
+{
+    BeginCanvas(4U);
+    frontend::SetTextureScale(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+    CHECK(frontend::GetVideoStats().tex_scale_cache_bytes == 0U);
+
+    std::uint16_t clut_a = 0U;
+    std::uint16_t clut_b = 0U;
+    UploadDiag4bppPageAndCluts(clut_a, clut_b);
+
+    EmitTexScaleDiagSprite(clut_a);
+    std::vector<std::uint8_t> vram_off;
+    std::vector<std::uint8_t> gpu_off;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
+    int w_off = 0;
+    int h_off = 0;
+    const auto rgb_off = CaptureFrameVec(w_off, h_off);
+
+    frontend::SetTextureScale(4);
+    EmitTexScaleDiagSprite(clut_a);
+    const frontend::VideoStats st1 = frontend::GetVideoStats();
+    CHECK(st1.tex_scale_cache_misses == 1U && st1.tex_scale_cache_bytes > 0U);
+    CHECK(st1.vram_used_bytes > bytes_off);
+
+    std::vector<std::uint8_t> vram_4x;
+    std::vector<std::uint8_t> gpu_4x;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+    CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
+    int w_4x = 0;
+    int h_4x = 0;
+    const auto rgb_4x = CaptureFrameVec(w_4x, h_4x);
+    CHECK(w_4x == w_off && h_4x == h_off && rgb_4x != rgb_off);
+
+    EmitTexScaleDiagSprite(clut_a);
+    const frontend::VideoStats st2 = frontend::GetVideoStats();
+    CHECK(st2.tex_scale_cache_misses == 1U && st2.tex_scale_cache_hits > st1.tex_scale_cache_hits);
+
+    EmitTexScaleDiagSprite(clut_b);
+    CHECK(frontend::GetVideoStats().tex_scale_cache_misses == 2U);
+
+    CheckTextureScalers(clut_a, rgb_off, vram_off, gpu_off);
+    TestTexScaleEviction(clut_a, clut_b);
+    CHECK(frontend::GetVideoStats().tex_scale_cache_bytes == 0U);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
+void TestShadowHashInvalidation()
+{
+    BeginCanvas(4U);
+    frontend::SetTextureScale(4);
+    std::uint16_t clut_a = 0U;
+    std::uint16_t clut_b = 0U;
+    UploadDiag4bppPageAndCluts(clut_a, clut_b);
+    const auto capture = [](std::uint16_t clut)
+    {
+        EmitTexScaleDiagSprite(clut);
+        int width = 0;
+        int height = 0;
+        return CaptureFrameVec(width, height);
+    };
+    const auto original = capture(clut_a);
+    const auto alternate = capture(clut_b);
+    CHECK(original != alternate);
+    RECT colors{17, 480, 2, 1};
+    MoveImage(&colors, 1, 480);
+    CHECK(capture(clut_a) == alternate);
+
+    // Partial writes discard the covering upload and force the shadow hash path.
+    RECT stripe{322, 1, 2, 16};
+    ClearImage(&stripe, 0, 0, 0);
+    const auto striped = capture(clut_a);
+    CHECK(striped != alternate);
+    RECT patch{323, 2, 2, 8};
+    ClearImage(&patch, 0, 0, 0);
+    CHECK(capture(clut_a) != striped);
+    UploadDiag4bppPageAndCluts(clut_a, clut_b);
+    CHECK(capture(clut_a) == original);
+    frontend::SetTextureScale(0);
+}
+
+void TestExtendedTexScaleAlgorithms()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW) * kH, 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x == y)
+            {
+                src[GridIdx(x, y, kW)] = 0xFF20E040U;
+            }
+            else if (x > y)
+            {
+                src[GridIdx(x, y, kW)] = 0x00E04020U;
+            }
+        }
+    }
+    const frontend::TexWindowParams no_twin{};
+    std::array<std::vector<std::uint32_t>, 4> out2{};
+    std::array<std::vector<std::uint32_t>, 4> out4{};
+    for (int a = 0; a < 4; ++a)
+    {
+        const auto algo = static_cast<frontend::TextureScaleAlgo>(a);
+        const auto w2 = static_cast<std::size_t>(kW) * 2U;
+        const auto h2 = static_cast<std::size_t>(kH) * 2U;
+        const auto w4 = static_cast<std::size_t>(kW) * 4U;
+        const auto h4 = static_cast<std::size_t>(kH) * 4U;
+        out2[static_cast<std::size_t>(a)].assign(w2 * h2, 0U);
+        out4[static_cast<std::size_t>(a)].assign(w4 * h4, 0U);
+        frontend::UpscaleTextureRgba(src, kW, kH, 2, no_twin, out2[static_cast<std::size_t>(a)],
+                                     algo);
+        frontend::UpscaleTextureRgba(src, kW, kH, 4, no_twin, out4[static_cast<std::size_t>(a)],
+                                     algo);
+        CHECK(out2[static_cast<std::size_t>(a)][GridIdx(0, (kH * 2) - 1, kW * 2)] == 0U);
+        CHECK(out4[static_cast<std::size_t>(a)][GridIdx(0, (kH * 4) - 1, kW * 4)] == 0U);
+    }
+    CHECK(out2[0] != out2[1] && out2[1] != out2[2] && out2[1] != out2[3]);
+    CHECK(out4[0] != out4[1] && out4[1] != out4[2] && out4[2] != out4[3]);
+}
+
+void TestGlowPalette()
+{
+    BeginCanvas(1U);
+    EmitTile(0, 0, kCanvasSize, kCanvasSize, 192, 0, 0);
+    DrawSync(0);
+    const auto raw = ReadVram(0, 0, kCanvasSize, kCanvasSize);
+    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
+    const auto neutral = CapturePresentVec(320, 240);
+    const auto bytes = frontend::GetVideoStats().vram_used_bytes;
+    frontend::SetGlowColors({0x0000C0, -1, -1, -1});
+    CHECK(CapturePresentVec(320, 240) == neutral);
+    frontend::SetGlowColors({0x0000C0, 0xC00000, -1, -1});
+    const auto red = CapturePresentVec(320, 240);
+    CHECK(!neutral.empty() && red.size() == neutral.size() && red != neutral);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
+    CHECK(ReadVram(0, 0, kCanvasSize, kCanvasSize) == raw);
+    frontend::SetGlowColors({-1, -1, -1, -1});
+    CHECK(CapturePresentVec(320, 240) == neutral);
+    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::None));
+}
+
+constexpr int kBrightmapPageX = 512;
+constexpr int kBrightmapClutY = 480;
+constexpr int kBrightmapSpritePos = 32;
+
+void UploadBrightmapSprite()
+{
+    constexpr int kSpriteHeight = 8;
+    constexpr int kWordWidth = 4;
+    alignas(std::uint32_t) std::array<std::uint16_t, std::size_t{kWordWidth} * kSpriteHeight>
+        words{};
+    for (int y = 0; y < kSpriteHeight; ++y)
+    {
+        words[GridIdx(0, y, kWordWidth)] = 0x1111U;
+        words[GridIdx(1, y, kWordWidth)] = 0x2222U;
+        words[GridIdx(2, y, kWordWidth)] = 0x3333U;
+    }
+    constexpr std::uint16_t kRed = Rgb5551(24U, 0U, 0U);
+    constexpr std::uint16_t kGreen = Rgb5551(0U, 24U, 0U);
+    alignas(std::uint32_t) std::array<std::uint16_t, 16> palette{0U, kRed, kGreen, kRed | 0x8000U};
+    RECT tex{kBrightmapPageX, 0, kWordWidth, kSpriteHeight};
+    RECT clut{0, kBrightmapClutY, 16, 1};
+    LoadImage(&tex, reinterpret_cast<std::uint32_t*>(words.data()));
+    LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
+    DrawSync(0);
+}
+
+std::vector<std::uint8_t> CaptureBrightmapSprite(std::uint8_t shade)
+{
+    EmitTile(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8, 0U, 0U, 64U);
+    auto* page = AllocPrim<DR_TPAGE>();
+    setDrawTPage(page, 0, 0, GetTPage(0, 0, kBrightmapPageX, 0));
+    SubmitPrim(page);
+    auto* sprite = AllocPrim<SPRT>();
+    SetSprt(sprite);
+    SetSemiTrans(sprite, 1);
+    sprite->r0 = sprite->g0 = sprite->b0 = shade;
+    sprite->x0 = sprite->y0 = kBrightmapSpritePos;
+    sprite->w = 16;
+    sprite->h = 8;
+    sprite->u0 = sprite->v0 = 0;
+    sprite->clut = GetClut(0, kBrightmapClutY);
+    SubmitPrim(sprite);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    return CaptureFrameVec(w, h);
+}
+
+void CheckBrightmapSprite(const std::vector<std::uint8_t>& base,
+                          const std::vector<std::uint8_t>& lit)
+{
+    constexpr int kRenderScale = 4;
+    constexpr int kWidth = kCanvasSize * kRenderScale;
+    const auto sample = [](int stripe, std::size_t channel)
+    {
+        constexpr int kY = (kBrightmapSpritePos + 3) * kRenderScale;
+        const int x = (kBrightmapSpritePos + 2 + (stripe * 4)) * kRenderScale;
+        return (GridIdx(x, kY, kWidth) * 3U) + channel;
+    };
+    CHECK(lit.size() == base.size() && lit.size() > sample(3, 2));
+    if (lit.size() != base.size() || lit.size() <= sample(3, 2))
+    {
+        return;
+    }
+    CHECK(base[sample(0, 0)] > 50U && lit[sample(0, 0)] >= 190U);
+    CHECK(base[sample(1, 1)] > 50U && lit[sample(1, 1)] == base[sample(1, 1)]);
+    CHECK(lit[sample(2, 0)] > base[sample(2, 0)] && lit[sample(2, 0)] < lit[sample(0, 0)]);
+    CHECK(lit[sample(2, 2)] == base[sample(2, 2)] && lit[sample(2, 2)] > 0U);
+    CHECK(lit[sample(3, 2)] == base[sample(3, 2)] && lit[sample(3, 0)] == 0U);
+}
+
+void TestTextureBrightmap()
+{
+    struct RenderCase
+    {
+        int scale;
+        frontend::TextureFilter filter;
+        bool color24;
+    };
+
+    constexpr std::array<RenderCase, 3> kCases{{
+        {4, frontend::TextureFilter::Nearest, false},
+        {2, frontend::TextureFilter::SharpBilinear, true},
+        {4, frontend::TextureFilter::Bilinear, false},
+    }};
+    constexpr frontend::GlowColors kNoKeys{-1, -1, -1, -1};
+    constexpr frontend::GlowColors kRedKey{0xC60000, -1, -1, -1};
+    constexpr frontend::GlowColors kShadedRedKey{0x630000, -1, -1, -1};
+    constexpr int kGlow = static_cast<int>(frontend::DisplayEffect::SelectiveGlow);
+    BeginCanvas(4U);
+    UploadBrightmapSprite();
+    frontend::SetDisplayEffect(kGlow);
+    for (const auto& test : kCases)
+    {
+        frontend::SetTextureScale(test.scale);
+        frontend::SetTextureFilter(static_cast<int>(test.filter));
+        frontend::SetColor24Bit(test.color24);
+        frontend::SetGlowColors(kNoKeys);
+        const auto base = CaptureBrightmapSprite(64U);
+        const auto vram = ReadVram(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8);
+        // The darker red appears after lighting and has no source texel with that color.
+        frontend::SetGlowColors(kShadedRedKey);
+        CHECK(CaptureBrightmapSprite(64U) == base);
+        frontend::SetGlowColors(kRedKey);
+        CheckBrightmapSprite(base, CaptureBrightmapSprite(64U));
+        CHECK(ReadVram(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8) == vram);
+        frontend::SetDisplayEffect(0);
+        CHECK(CaptureBrightmapSprite(64U) == base);
+        frontend::SetDisplayEffect(kGlow);
+    }
+    const auto neutral = CaptureBrightmapSprite(128U);
+    frontend::SetGlowColors(kNoKeys);
+    CHECK(CaptureBrightmapSprite(128U) == neutral);
+    BeginCanvas(1U);
+    UploadBrightmapSprite();
+    const auto one_x = CaptureBrightmapSprite(64U);
+    frontend::SetGlowColors(kRedKey);
+    CHECK(CaptureBrightmapSprite(64U) == one_x);
+    frontend::SetGlowColors(kNoKeys);
+    frontend::SetDisplayEffect(0);
+    frontend::SetTextureFilter(0);
+    frontend::SetTextureScale(0);
+}
+
+void TestSelectiveGlow()
+{
+    BeginCanvas(1U);
+    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::None));
+    UploadDiagonalEdgeFrame();
+    const auto base = CapturePresentVec(640, 480);
+    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
+    const auto lit = CapturePresentVec(640, 480);
+    CHECK(!base.empty() && base.size() == lit.size() && base != lit);
+    for (std::size_t i = 0; i < std::min(base.size(), lit.size()); ++i)
+    {
+        CHECK(lit[i] >= base[i] && lit[i] - base[i] <= 34);
+    }
+    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::CoolShadows));
+    const auto dark = CapturePresentVec(640, 480);
+    CHECK(dark.size() == base.size() && dark != base && dark != lit);
+    for (std::size_t i = 0; i < std::min(base.size(), dark.size()); ++i)
+    {
+        CHECK(dark[i] <= base[i]);
+    }
+    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::None));
+    CHECK(CapturePresentVec(640, 480) == base);
+}
+
+void TestExtendedOutputAndPostMethods()
+{
+    BeginCanvas(1U);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    UploadDiagonalEdgeFrame();
+
+    constexpr int kOutW = 800;
+    constexpr int kOutH = 600;
+    const auto base = CapturePresentVec(kOutW, kOutH);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    for (const frontend::OutputFilter of :
+         {frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
+          frontend::OutputFilter::Cas
+#if BOF3_FEATURE_FSR1
+          ,
+          frontend::OutputFilter::Fsr1
+#endif
+         })
+    {
+        frontend::SetOutputFilter(static_cast<int>(of));
+        CHECK(CapturePresentVec(kOutW, kOutH) != base);
+    }
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    for (const frontend::PostFilter pf :
+         {frontend::PostFilter::Smaa, frontend::PostFilter::CrtHeavy, frontend::PostFilter::Ntsc,
+          frontend::PostFilter::Lcd, frontend::PostFilter::SmaaCrt,
+          frontend::PostFilter::SmaaCrtHeavy})
+    {
+        frontend::SetPostFilter(static_cast<int>(pf));
+        const auto img = CapturePresentVec(kOutW, kOutH);
+        CHECK(img != base);
+        CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
+    }
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    (void)CapturePresentVec(kOutW, kOutH);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void EmitDiagGouraudPoly()
+{
+    constexpr std::int16_t kP4 = 4;
+    constexpr std::int16_t kP12 = 12;
+    constexpr std::int16_t kP16 = 16;
+    constexpr std::int16_t kP58 = 58;
+    constexpr std::uint8_t kHi = 240U;
+    constexpr std::uint8_t kLo = 40U;
+    auto* p = AllocPrim<POLY_G3>();
+    SetPolyG3(p);
+    p->x0 = kP4;
+    p->y0 = kP4;
+    p->r0 = kHi;
+    p->g0 = kLo;
+    p->b0 = kLo;
+    p->x1 = kP58;
+    p->y1 = kP12;
+    p->r1 = kLo;
+    p->g1 = kHi;
+    p->b1 = kLo;
+    p->x2 = kP16;
+    p->y2 = kP58;
+    p->r2 = kLo;
+    p->g2 = kLo;
+    p->b2 = kHi;
+    SubmitPrim(p);
+    DrawSync(0);
+}
+
+void TestAaAndCanonicalVramInvariance()
+{
+    BeginCanvas(1U);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScale(0);
+    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+
+    EmitDiagGouraudPoly();
+    std::vector<std::uint8_t> vram_base;
+    std::vector<std::uint8_t> gpu_base;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_base, gpu_base));
+
+    for (const frontend::AntiAliasMode aa :
+         {frontend::AntiAliasMode::Msaa2x, frontend::AntiAliasMode::Msaa4x,
+          frontend::AntiAliasMode::Ssaa2x})
+    {
+        BeginCanvas(1U);
+        frontend::SetAntiAliasMode(static_cast<int>(aa));
+        frontend::SetColor24Bit(true);
+        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+        frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::PixelArtAA));
+        frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+        frontend::SetTextureScale(2);
+        EmitDiagGouraudPoly();
+        std::vector<std::uint8_t> vram_cur;
+        std::vector<std::uint8_t> gpu_cur;
+        CHECK(frontend::CaptureVramAndGpuSnapshot(vram_cur, gpu_cur));
+        CHECK(vram_cur == vram_base && gpu_cur == gpu_base);
+    }
+
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+}
+
+void UploadBorderedSpriteAtlas()
+{
+    constexpr int kTexX = 512;
+    constexpr int kTexY = 0;
+    constexpr int kAtlasW = 24;
+    constexpr int kAtlasH = 24;
+    constexpr int kSpriteSpan = 16;
+    constexpr int kInnerLo = 4;
+    constexpr int kInnerHi = 12;
+    constexpr std::uint16_t kBrightCyan = 0x7FE0U;
+    constexpr std::uint16_t kWarmOrange = 0x021FU;
+    std::vector<std::uint16_t> atlas(static_cast<std::size_t>(kAtlasW) * kAtlasH, kBrightCyan);
+    for (int y = 0; y < kSpriteSpan; ++y)
+    {
+        for (int x = 0; x < kSpriteSpan; ++x)
+        {
+            const bool inside = x >= kInnerLo && x < kInnerHi && y >= kInnerLo && y < kInnerHi;
+            atlas[GridIdx(x, y, kAtlasW)] = inside ? kWarmOrange : 0U;
+        }
+    }
+    RECT rc{kTexX, kTexY, kAtlasW, kAtlasH};
+    LoadImage(&rc, reinterpret_cast<std::uint32_t*>(atlas.data()));
+    DrawSync(0);
+}
+
+void TestSpriteMsaaNoEdgeBoxArtifact()
+{
+    constexpr unsigned kScale4 = 4U;
+    constexpr int kTexX = 512;
+    constexpr int kQuadX = 32;
+    constexpr int kQuadY = 32;
+    constexpr int kSpan = 16;
+    constexpr std::uint8_t kNeutral = 128U;
+    constexpr int kCyanBThresh = 120;
+    BeginCanvas(kScale4);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
+    UploadBorderedSpriteAtlas();
+    auto* q = AllocPrim<POLY_FT4>();
+    SetPolyFT4(q);
+    q->r0 = q->g0 = q->b0 = kNeutral;
+    q->tpage = GetTPage(2, 0, kTexX, 0);
+    q->x0 = q->x2 = kQuadX;
+    q->x1 = q->x3 = kQuadX + kSpan;
+    q->y0 = q->y1 = kQuadY;
+    q->y2 = q->y3 = kQuadY + kSpan;
+    q->u0 = q->u2 = 0;
+    q->u1 = q->u3 = kSpan;
+    q->v0 = q->v1 = 0;
+    q->v2 = q->v3 = kSpan;
+    SubmitPrim(q);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    int cyan_leaks = 0;
+    const int s = static_cast<int>(kScale4);
+    for (int y = (kQuadY - 1) * s; y <= (kQuadY + kSpan + 1) * s; ++y)
+    {
+        for (int x = (kQuadX - 1) * s; x <= (kQuadX + kSpan + 1) * s; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            if (rgb[off + 2U] > kCyanBThresh)
+            {
+                ++cyan_leaks;
+            }
+        }
+    }
+    CHECK(cyan_leaks == 0);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+}
+
+POLY_G4* MakeAdditiveQuad(std::uint8_t value, std::int16_t x0, std::int16_t y0, std::int16_t x1,
+                          std::int16_t y1, std::int16_t x2, std::int16_t y2, std::int16_t x3,
+                          std::int16_t y3)
+{
+    auto* q = AllocPrim<POLY_G4>();
+    SetPolyG4(q);
+    SetSemiTrans(q, 1);
+    q->r0 = q->g0 = q->b0 = value;
+    q->r1 = q->g1 = q->b1 = value;
+    q->r2 = q->g2 = q->b2 = value;
+    q->r3 = q->g3 = q->b3 = value;
+    q->x0 = x0;
+    q->y0 = y0;
+    q->x1 = x1;
+    q->y1 = y1;
+    q->x2 = x2;
+    q->y2 = y2;
+    q->x3 = x3;
+    q->y3 = y3;
+    return q;
+}
+
+int CountOverbrightPixels(const std::vector<std::uint8_t>& rgb, int w, int x0, int y0, int x1,
+                          int y1, std::uint8_t max_allowed)
+{
+    int overbright = 0;
+    for (int y = y0; y < y1; ++y)
+    {
+        for (int x = x0; x < x1; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            overbright += static_cast<int>(rgb[off] > max_allowed || rgb[off + 1U] > max_allowed ||
+                                           rgb[off + 2U] > max_allowed);
+        }
+    }
+    return overbright;
+}
+
+void CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode mode)
+{
+    constexpr unsigned kScale4 = 4U;
+    constexpr std::uint8_t kBg = 64U;
+    constexpr std::uint8_t kAdd = 80U;
+    constexpr std::uint8_t kMaxAllowed = kBg + kAdd + 4U;
+    BeginCanvas(kScale4);
+    frontend::SetColor24Bit(true);
+    frontend::SetAntiAliasMode(static_cast<int>(mode));
+
+    auto* bg = AllocPrim<POLY_F4>();
+    SetPolyF4(bg);
+    bg->r0 = bg->g0 = bg->b0 = kBg;
+    bg->x0 = 0;
+    bg->y0 = 0;
+    bg->x1 = kCanvasSize;
+    bg->y1 = 0;
+    bg->x2 = 0;
+    bg->y2 = kCanvasSize;
+    bg->x3 = kCanvasSize;
+    bg->y3 = kCanvasSize;
+    SubmitPrim(bg);
+
+    auto* dm = AllocPrim<DR_MODE>();
+    SetDrawMode(dm, 0, 0, GetTPage(0, 1, 0, 0), nullptr);
+    SubmitPrim(dm);
+
+    OT_TYPE ot = 0U;
+    ClearOTagR(&ot, 1);
+    AddPrim(&ot, MakeAdditiveQuad(kAdd, 60, 20, 100, 20, 40, 60, 80, 60));
+    AddPrim(&ot, MakeAdditiveQuad(kAdd, 20, 20, 60, 20, 10, 60, 40, 60));
+    DrawOTag(&ot);
+    DrawSync(0);
+
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    const int s = static_cast<int>(kScale4);
+    CHECK(CountOverbrightPixels(rgb, w, 35 * s, 22 * s, 65 * s, 58 * s, kMaxAllowed) == 0);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetColor24Bit(false);
+}
+
+void TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam()
+{
+    CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode::Msaa2x);
+    CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode::Msaa4x);
+}
+
+constexpr int kSpriteAtlasOffset = 5;
+constexpr int kSpriteAtlasSpan = 12;
+constexpr int kSpriteAtlasPage = 512;
+constexpr int kSpriteAtlasPaletteY = 480;
+
+void UploadSpriteAtlas(std::uint16_t outside, int span)
+{
+    constexpr int kAtlas = 24;
+    constexpr int kTexelsPerWord = 4;
+    constexpr int kWordWidth = kAtlas / kTexelsPerWord;
+    const int atlas_end = kSpriteAtlasOffset + span;
+    alignas(std::uint32_t) std::array<std::uint16_t, std::size_t{kWordWidth} * kAtlas> words{};
+    for (int y = 0; y < kAtlas; ++y)
+    {
+        for (int x = 0; x < kAtlas; ++x)
+        {
+            const bool inside = x >= kSpriteAtlasOffset && x < atlas_end &&
+                                y >= kSpriteAtlasOffset && y < atlas_end;
+            const unsigned sprite_color = x > y ? 1U : 2U;
+            const unsigned idx = inside ? sprite_color : outside;
+            const int shift = (x % kTexelsPerWord) * kTexelsPerWord;
+            words[GridIdx(x / kTexelsPerWord, y, kWordWidth)] |=
+                static_cast<std::uint16_t>(idx << shift);
+        }
+    }
+    alignas(std::uint32_t) std::array<std::uint16_t, 16> palette{0U, 0x02AEU, 0x4524U, 0x7FE0U,
+                                                                 0x7C1FU};
+    RECT atlas{kSpriteAtlasPage, 0, kWordWidth, kAtlas};
+    RECT clut_area{0, kSpriteAtlasPaletteY, 16, 1};
+    LoadImage(&atlas, reinterpret_cast<std::uint32_t*>(words.data()));
+    LoadImage(&clut_area, reinterpret_cast<std::uint32_t*>(palette.data()));
+    DrawSync(0);
+}
+
+std::vector<std::uint8_t> CaptureSpriteAtlas(std::uint16_t outside, int span = kSpriteAtlasSpan,
+                                             int growth = 0)
+{
+    RECT frame{0, 0, kCanvasSize, 240};
+    ClearImage(&frame, 0, 0, 0);
+    UploadSpriteAtlas(outside, span);
+    constexpr int kOffset = kSpriteAtlasOffset;
+    const int size = span + growth;
+    constexpr int kDraw = 32;
+    constexpr int kSecond = 72;
+    constexpr int kThird = 112;
+    const auto page = getTPage(0, 0, kSpriteAtlasPage, 0);
+    const auto clut = getClut(0, kSpriteAtlasPaletteY);
+    auto* dr = AllocPrim<DR_TPAGE>();
+    setDrawTPage(dr, 0, 0, page);
+    SubmitPrim(dr);
+    auto* sprite = AllocPrim<SPRT>();
+    SetSprt(sprite);
+    SetShadeTex(sprite, 1);
+    sprite->x0 = kDraw;
+    sprite->y0 = kDraw;
+    sprite->w = static_cast<std::int16_t>(span);
+    sprite->h = static_cast<std::int16_t>(span);
+    sprite->u0 = kOffset;
+    sprite->v0 = kOffset;
+    sprite->clut = clut;
+    SubmitPrim(sprite);
+
+    // Camera depth changes the projected extent without changing the source cell.
+    const auto bottom = static_cast<std::int16_t>(kDraw + size);
+    const auto uv_end = static_cast<std::uint8_t>(kOffset + span);
+    const auto cell = [&](std::int16_t x, std::uint8_t u0, std::uint8_t u1)
+    {
+        const auto right = static_cast<std::int16_t>(x + size);
+        EmitFt4(x, kDraw, right, kDraw, x, bottom, right, bottom, u0, kOffset, u1, uv_end, page,
+                clut);
+    };
+    cell(kSecond, kOffset, uv_end);
+    cell(kThird, static_cast<std::uint8_t>(uv_end - 1), kOffset - 1);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    return CaptureFrameVec(w, h);
+}
+
+void TestSpriteAtlasIsolation()
+{
+    BeginCanvas(4U);
+    frontend::SetTextureScale(0);
+    for (const int growth : {-1, 1, 4})
+    {
+        const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
+        CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
+    }
+    for (const int scale : {2, 4})
+    {
+        frontend::SetTextureScale(scale);
+        for (const auto algo :
+             {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::Mmpx,
+              frontend::TextureScaleAlgo::ScaleFx, frontend::TextureScaleAlgo::Hqx})
+        {
+            frontend::SetTextureScaleAlgo(static_cast<int>(algo));
+            const auto sprite = CaptureSpriteAtlas(3U);
+            CHECK(!sprite.empty() && CaptureSpriteAtlas(4U) == sprite);
+            for (const int growth : {-1, 1})
+            {
+                const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
+                CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
+            }
+        }
+    }
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+}
+
+void TestTexUpscaleTransparentAndEdgeRules()
+{
+    constexpr int kSize = 6;
+    constexpr std::size_t kOut2Pixels = static_cast<std::size_t>(kSize) * 2U * kSize * 2U;
+    constexpr std::uint32_t kBrown = 0x00284068U;
+    constexpr std::uint32_t kCyan = 0x00E0E020U;
+    constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
+    const frontend::TexWindowParams no_twin{};
+
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kSize) * kSize, 0U);
+    src[GridIdx(3, 2, kSize)] = kBrown;
+    src[GridIdx(2, 3, kSize)] = kCyan;
+    src[GridIdx(3, 3, kSize)] = kBrown;
+    std::vector<std::uint32_t> dst(kOut2Pixels, 0U);
+    for (const frontend::TextureScaleAlgo algo :
+         {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::ScaleFx,
+          frontend::TextureScaleAlgo::OmniScale})
+    {
+        frontend::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst, algo);
+        CHECK(dst[GridIdx(5, 5, kSize * 2)] == 0U);
+    }
+
+    std::vector<std::uint32_t> edge(static_cast<std::size_t>(kSize) * kSize, kOpaqueBlack);
+    for (int y = 0; y < kSize; ++y)
+    {
+        for (int x = 3; x < kSize; ++x)
+        {
+            edge[GridIdx(x, y, kSize)] = kBrown;
+        }
+    }
+    frontend::UpscaleTextureRgba(edge, kSize, kSize, 2, no_twin, dst,
+                                 frontend::TextureScaleAlgo::Hqx);
+    CHECK(dst[GridIdx(5, 4, kSize * 2)] == kOpaqueBlack);
+    CHECK(dst[GridIdx(5, 5, kSize * 2)] == kOpaqueBlack);
+}
+
+void TestForcedDitherSkipsRects()
+{
+    constexpr std::uint8_t kMidColor = 132U;
+    constexpr int kRectX = 40;
+    constexpr int kRectY = 40;
+    constexpr int kRectSize = 16;
+    BeginCanvas(1U);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+    auto* tile = AllocPrim<TILE>();
+    SetTile(tile);
+    tile->r0 = tile->g0 = tile->b0 = kMidColor;
+    tile->x0 = kRectX;
+    tile->y0 = kRectY;
+    tile->w = kRectSize;
+    tile->h = kRectSize;
+    SubmitPrim(tile);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    const std::size_t base_off =
+        (static_cast<std::size_t>(kRectY) * static_cast<std::size_t>(w) + kRectX) * 3U;
+    bool uniform_rect = true;
+    for (int y = kRectY; y < kRectY + kRectSize; ++y)
+    {
+        for (int x = kRectX; x < kRectX + kRectSize; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                     static_cast<std::size_t>(x)) *
+                                    3U;
+            if (rgb[off] != rgb[base_off] || rgb[off + 1U] != rgb[base_off + 1U] ||
+                rgb[off + 2U] != rgb[base_off + 2U])
+            {
+                uniform_rect = false;
+            }
+        }
+    }
+    CHECK(uniform_rect);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+}
+
+void TestWidescreenDitherPhaseMatches4x3()
+{
+    constexpr int kWideExtraCols = 54;
+    constexpr int kDispW = 320;
+    constexpr int kDispH = 240;
+    auto setup_scene = []()
+    {
+        BeginCanvas(2U);
+        DRAWENV draw{};
+        SetDefDrawEnv(&draw, 0, 0, kDispW, kDispH);
+        draw.dtd = 1U;
+        draw.isbg = 1U;
+        PutDrawEnv(&draw);
+        DISPENV disp{};
+        SetDefDispEnv(&disp, 0, 0, kDispW, kDispH);
+        PutDispEnv(&disp);
+        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+        EmitDiagGouraudPoly();
+    };
+    frontend::SetWidescreenExtraCols(0);
+    setup_scene();
+    int w43 = 0;
+    int h43 = 0;
+    const auto img43 = CaptureFrameVec(w43, h43);
+    frontend::SetWidescreenExtraCols(kWideExtraCols);
+    setup_scene();
+    int w169 = 0;
+    int h169 = 0;
+    const auto img169 = CaptureFrameVec(w169, h169);
+    const int x_pad = (w169 - w43) / 2;
+    bool center_match = (h169 == h43) && (x_pad > 0);
+    for (int y = 0; y < h43 && center_match; ++y)
+    {
+        const std::size_t row43 = static_cast<std::size_t>(y) * static_cast<std::size_t>(w43) * 3U;
+        const std::size_t row169 = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w169) +
+                                    static_cast<std::size_t>(x_pad)) *
+                                   3U;
+        center_match = std::memcmp(img43.data() + row43, img169.data() + row169,
+                                   static_cast<std::size_t>(w43) * 3U) == 0;
+    }
+    CHECK(center_match);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+}
+
+double MeasureGreenLocalDiffSum(const std::vector<unsigned char>& rgb, int w, int x0, int y0,
+                                int x1, int y1) noexcept
+{
+    double sum = 0.0;
+    for (int y = y0; y < y1; ++y)
+    {
+        for (int x = x0; x < x1; ++x)
+        {
+            const std::size_t c = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                   static_cast<std::size_t>(x)) *
+                                  3U;
+            const std::size_t r = c + 3U;
+            const std::size_t d = c + (static_cast<std::size_t>(w) * 3U);
+            const double dx = static_cast<double>(rgb[c + 1U]) - static_cast<double>(rgb[r + 1U]);
+            const double dy = static_cast<double>(rgb[c + 1U]) - static_cast<double>(rgb[d + 1U]);
+            sum += (dx * dx) + (dy * dy);
+        }
+    }
+    return sum;
+}
+
+void TestDebandReducesDitherVariance()
+{
+    constexpr int kOutW = 256;
+    constexpr int kOutH = 256;
+    constexpr int kRoiLo = 32;
+    constexpr int kRoiHi = 192;
+    constexpr std::uint8_t kLoG = 120U;
+    constexpr std::uint8_t kHiG = 128U;
+    BeginCanvas(1U, true);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    auto* g = AllocPrim<POLY_G4>();
+    SetPolyG4(g);
+    g->x0 = g->x2 = 0;
+    g->x1 = g->x3 = kCanvasSize;
+    g->y0 = g->y1 = 0;
+    g->y2 = g->y3 = kCanvasSize;
+    g->r0 = g->r1 = g->r2 = g->r3 = 0U;
+    g->b0 = g->b1 = g->b2 = g->b3 = 0U;
+    g->g0 = g->g2 = kLoG;
+    g->g1 = g->g3 = kHiG;
+    SubmitPrim(g);
+    DrawSync(0);
+
+    const auto img_auto = CapturePresentVec(kOutW, kOutH);
+    const double var_auto =
+        MeasureGreenLocalDiffSum(img_auto, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    const auto img_deband = CapturePresentVec(kOutW, kOutH);
+    const double var_deband =
+        MeasureGreenLocalDiffSum(img_deband, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
+    CHECK(var_auto > 0.0 && var_deband * 2.0 < var_auto);
+}
+
+void TestScaledDeband(frontend::AntiAliasMode aa)
+{
+    constexpr int kScale = 4;
+    constexpr int kWidth = kCanvasSize * kScale;
+    BeginCanvas(kScale);
+    frontend::SetAntiAliasMode(static_cast<int>(aa));
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    EmitTile(0, 0, 16, 16, 0U, 120U, 0U);
+    EmitTile(8, 0, 1, 16, 0U, 128U, 0U);
+    EmitTile(16, 0, 16, 16, 0U, 248U, 0U);
+    const auto rgb = CapturePresentVec(kWidth, 240 * kScale);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetInternalResolution(1U);
+    if (rgb.empty())
+    {
+        return;
+    }
+    // A hard edge aligned to a pixel boundary must remain sharp after SSAA.
+    CHECK(rgb[(GridIdx(16 * kScale, 8 * kScale, kWidth) * 3U) + 1U] == 255U);
+    // Every subpixel of the stripe should sample both neighbouring logical pixels.
+    for (int x = 8 * kScale; x < 9 * kScale; ++x)
+    {
+        const auto green = rgb[(GridIdx(x, 8 * kScale, kWidth) * 3U) + 1U];
+        CHECK(green > 123U && green < 132U);
+    }
+}
+
+void TestTexturedGouraudPrecision()
+{
+    BeginCanvas(1U);
+    frontend::SetColor24Bit(true);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31U, 31U, 31U)));
+    auto* p = AllocPrim<POLY_GT4>();
+    SetPolyGT4(p);
+    SetQuadBox(p, 0);
+    SetQuadUv(p, GetTPage(2, 0, kTexPageX, kTexPageY));
+    p->r0 = p->r2 = 32U;
+    p->r1 = p->r3 = 40U;
+    SubmitPrim(p);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    CHECK(w == kCanvasSize && h == 240);
+    if (!rgb.empty())
+    {
+        for (int x = 1; x < 16; ++x)
+        {
+            const auto offset = GridIdx(x, 8, w) * 3U;
+            CHECK(rgb[offset] > rgb[offset - 3U]);
+        }
+    }
+    frontend::SetColor24Bit(false);
+}
+
+void TestMmpxScratchMatchesOwned()
+{
+    constexpr int kW = 8;
+    constexpr int kH = 8;
+    constexpr int kScale4 = 4;
+    constexpr std::size_t kScale4U = 4U;
+    constexpr std::size_t kScale2U = 2U;
+    constexpr std::uint32_t kRedStp = 0xFF0000FFU;
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW * kH), 0U);
+    for (int y = 0; y < kH; ++y)
+    {
+        for (int x = 0; x < kW; ++x)
+        {
+            if (x >= y)
+            {
+                src[(static_cast<std::size_t>(y) * static_cast<std::size_t>(kW)) +
+                    static_cast<std::size_t>(x)] = kRedStp;
+            }
+        }
+    }
+    const frontend::TexWindowParams no_win{};
+    const auto wu = static_cast<std::size_t>(kW);
+    const auto hu = static_cast<std::size_t>(kH);
+    std::vector<std::uint32_t> mmpx_owned(wu * kScale4U * hu * kScale4U, 0U);
+    std::vector<std::uint32_t> mmpx_scratch_out(wu * kScale4U * hu * kScale4U, 0U);
+    std::vector<std::uint32_t> mmpx_scratch(wu * kScale2U * hu * kScale2U, 0U);
+    frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_owned,
+                                 frontend::TextureScaleAlgo::Mmpx);
+    frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_scratch_out,
+                                 frontend::TextureScaleAlgo::Mmpx, mmpx_scratch);
+    CHECK(mmpx_owned == mmpx_scratch_out);
+}
+
+void TestFaithfulMatchesOff()
+{
+    constexpr int kOutW = 256;
+    constexpr int kOutH = 256;
+    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    const auto img_off = CapturePresentVec(kOutW, kOutH);
+    frontend::SetInternalResolution(1U);
+    frontend::SetAntiAliasMode(0);
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+    frontend::SetTextureFilter(0);
+    frontend::SetOutputFilter(0);
+    frontend::SetPostFilter(0);
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+    frontend::SetChromaSmoothing(false);
+    frontend::SetPresentLinearFilter(false);
+    frontend::SetWidescreenExtraCols(0);
+    CHECK(CapturePresentVec(kOutW, kOutH) == img_off);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void DrawScrollingPage(int page, int start, bool scrolling, int spacing = 24, int slope = 0,
+                       bool backing = false)
+{
+    constexpr int kPageHeight = 240;
+    frontend::QueueFieldMotion(VSyncCount(), scrolling);
+    ConsumeOneVBlank();
+    ConsumeOneVBlank();
+    DISPENV display{};
+    SetDefDispEnv(&display, 0, kPageHeight - page, 320, kPageHeight);
+    PutDispEnv(&display);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, page, 320, kPageHeight);
+    draw.dtd = 0;
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+
+    const auto tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    for (int i = 0; i < 12; ++i)
+    {
+        const auto x = static_cast<std::int16_t>(start + (i * spacing));
+        const auto end = static_cast<std::int16_t>(x + 4);
+        if (backing)
+        {
+            auto* p = AllocPrim<POLY_F4>();
+            SetPolyF4(p);
+            p->g0 = 255U;
+            p->x0 = p->x2 = x;
+            p->x1 = p->x3 = end;
+            p->y0 = 10;
+            p->y1 = static_cast<std::int16_t>(10 + slope);
+            p->y2 = 14;
+            p->y3 = static_cast<std::int16_t>(14 + slope);
+            SubmitPrim(p);
+        }
+        EmitFt4(x, 10, end, static_cast<std::int16_t>(10 + slope), x, 14, end,
+                static_cast<std::int16_t>(14 + slope), 0, 0, 4, 4, tpage);
+    }
+}
+
+void TestFieldMotion()
+{
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    CHECK(!frontend::MotionInterpolationEnabled());
+    frontend::SetMotionInterpolation(true);
+    // Green backing quads stay hidden when they scroll with the red wall tiles.
+    DrawScrollingPage(0, 10, false, 24, 0, true);
+    DrawScrollingPage(240, 18, true, 24, 0, true);
+    const auto pages = ReadVram(0, 0, 320, 480);
+    ConsumeOneVBlank();
+    int w = 0;
+    int h = 0;
+    const auto endpoint = CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    const auto midpoint = CaptureFrameVec(w, h);
+    CHECK(w == 320 && h == 240);
+    if (!endpoint.empty() && !midpoint.empty() && w == 320 && h == 240)
+    {
+        for (int x = 10; x < 22; ++x)
+        {
+            const auto idx = GridIdx(x, 12, w) * 3U;
+            CHECK(endpoint[idx] == (x < 14 ? 255U : 0U));
+            CHECK(midpoint[idx] == (x >= 14 && x < 18 ? 255U : 0U));
+            CHECK(midpoint[idx + 1U] == 0U);
+        }
+    }
+    CHECK(ReadVram(0, 0, 320, 480) == pages);
+    frontend::SetMotionInterpolation(false);
+    CHECK(CaptureFrameVec(w, h) == endpoint);
+}
+
+void DrawDiagonalFieldPage(int page, std::int16_t offset)
+{
+    DrawScrollingPage(page, 10 + offset, page != 0);
+    const auto start = static_cast<std::int16_t>(40 + offset);
+    const auto edge = static_cast<std::int16_t>(start + 16);
+    const auto end = static_cast<std::int16_t>(edge + 16);
+    const auto tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    EmitFt4(start, start, edge, start, start, edge, edge, edge, 0, 0, 16, 16, tpage);
+
+    // Two triangles share the red tile's right and lower edges.
+    auto* right = AllocPrim<POLY_F3>();
+    SetPolyF3(right);
+    right->g0 = 255U;
+    right->x0 = right->x2 = edge;
+    right->x1 = end;
+    right->y0 = right->y1 = start;
+    right->y2 = edge;
+    SubmitPrim(right);
+
+    auto* below = AllocPrim<POLY_FT3>();
+    SetPolyFT3(below);
+    SetShadeTex(below, 1);
+    below->tpage = tpage;
+    below->x0 = below->x2 = start;
+    below->x1 = edge;
+    below->y0 = below->y1 = edge;
+    below->y2 = end;
+    below->u1 = below->v2 = 16;
+    SubmitPrim(below);
+
+    // The one-pixel wall seam closes at the endpoint but is still visible
+    // halfway through the move. Only the green edge texels belong in it.
+    const auto wall = static_cast<std::int16_t>(100 + offset);
+    const auto tip = static_cast<std::int16_t>(wall - (page == 0 ? 1 : 0));
+    EmitFt4(wall, start, wall, start, wall, edge, tip, end, 32, 0, 47, 16, tpage);
+}
+
+void TestDiagonalFieldMotion()
+{
+    for (const unsigned scale : {1U, 4U})
+    {
+        BeginCanvas(scale);
+        std::vector<std::uint16_t> texture(static_cast<std::size_t>(kTexPageSize) * kTexPageSize,
+                                           Rgb5551(31, 0, 0));
+        for (int y = 0; y < kTexPageSize; ++y)
+        {
+            texture[GridIdx(32, y, kTexPageSize)] = Rgb5551(0, 31, 0);
+        }
+        UploadTexPage16(texture);
+        frontend::SetMotionInterpolation(true);
+        DrawDiagonalFieldPage(0, 0);
+        DrawDiagonalFieldPage(240, 7);
+        ConsumeOneVBlank();
+        int w = 0;
+        int h = 0;
+        const auto endpoint = CaptureFrameVec(w, h);
+        ConsumeOneVBlank();
+        const auto midpoint = CaptureFrameVec(w, h);
+        CHECK(w == 320 * static_cast<int>(scale) && h == 240 * static_cast<int>(scale));
+        if (!midpoint.empty() && w > 0 && h > 0)
+        {
+            const auto pixel = [&](int x, int y)
+            { return GridIdx(x * (w / 320), y * (h / 240), w) * 3U; };
+            // The common edge is at 59.5, rounded toward the origin at 1x.
+            const int edge = scale == 1U ? 59 : 60;
+            CHECK(midpoint[pixel(edge - 1, 50)] == 255U);
+            CHECK(midpoint[pixel(edge, 50) + 1U] == 255U);
+            CHECK(midpoint[pixel(50, edge)] == 255U);
+        }
+        if (scale == 4U)
+        {
+            CheckCapturedNoRedAndHasColor(103, 44, 3, 32, 4, false);
+        }
+        frontend::SetMotionInterpolation(false);
+        CHECK(CaptureFrameVec(w, h) == endpoint);
+    }
+    frontend::SetInternalResolution(1U);
+}
+
+void TestRepeatedTerrainMotion()
+{
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolation(true);
+    // Each tile scrolls four pixels. Its identical neighbor is ten pixels away.
+    DrawScrollingPage(0, 10, false, 14, 2);
+    DrawScrollingPage(240, 14, true, 14, 2);
+    ConsumeOneVBlank();
+    int w = 0;
+    int h = 0;
+    const auto endpoint = CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    const auto midpoint = CaptureFrameVec(w, h);
+    CHECK(w == 320 && h == 240);
+    if (!endpoint.empty() && !midpoint.empty() && w == 320 && h == 240)
+    {
+        for (int x = 10; x < 16; ++x)
+        {
+            const auto idx = GridIdx(x, 12, w) * 3U;
+            CHECK(endpoint[idx] == (x < 14 ? 255U : 0U));
+            CHECK(midpoint[idx] == (x >= 12 ? 255U : 0U));
+        }
+    }
+    frontend::SetMotionInterpolation(false);
+}
+
+std::uint64_t s_first_surface_name = 0;
+std::uint64_t s_next_surface_name = 0;
+
+std::uint64_t NameSurfacesInDrawOrder([[maybe_unused]] const void* packet,
+                                      [[maybe_unused]] const std::int16_t** anchor)
+{
+    return s_next_surface_name++;
+}
+
+void DrawNamedPage(int page, int start, bool scrolling, int spacing, int slope = 2)
+{
+    s_next_surface_name = s_first_surface_name;
+    DrawScrollingPage(page, start, scrolling, spacing, slope);
+}
+
+void TestNamedTerrainMotion()
+{
+    constexpr int kStart = 10;
+    constexpr int kScroll = 6;
+    constexpr int kSpacing = 2 * kScroll;
+    constexpr int kTileWidth = 4;
+    constexpr std::uint64_t kReusedSlots = 100U;
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolation(true);
+    psx::SetPrimitiveOwner(&NameSurfacesInDrawOrder);
+    s_first_surface_name = 1U;
+    DrawNamedPage(0, kStart, false, kSpacing);
+    DrawNamedPage(240, kStart + kScroll, true, kSpacing);
+    ConsumeOneVBlank();
+    int w = 0;
+    int h = 0;
+    const auto endpoint = CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    const auto midpoint = CaptureFrameVec(w, h);
+    CHECK(w == 320 && h == 240);
+    if (!endpoint.empty() && !midpoint.empty() && w == 320 && h == 240)
+    {
+        const int half = kStart + (kScroll / 2);
+        for (int x = kStart; x < kStart + kSpacing; ++x)
+        {
+            const auto idx = GridIdx(x, 12, w) * 3U;
+            CHECK(endpoint[idx] == (x < kStart + kTileWidth ? 255U : 0U));
+            CHECK(midpoint[idx] == (x >= half && x < half + kTileWidth ? 255U : 0U));
+        }
+    }
+    DrawNamedPage(0, kStart, false, kSpacing);
+    s_first_surface_name += kReusedSlots;
+    DrawNamedPage(240, kStart + kScroll, true, kSpacing);
+    ConsumeOneVBlank();
+    const auto renamed = CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    CHECK(CaptureFrameVec(w, h) == renamed);
+    psx::SetPrimitiveOwner(nullptr);
+    frontend::SetMotionInterpolation(false);
+}
+
+void TestTurningSurfaceMotion()
+{
+    constexpr int kStart = 10;
+    constexpr int kSpacing = 24;
+    constexpr int kTurn = 8;
+    constexpr int kProbeX = kStart + 3;
+    constexpr int kProbeY = 15;
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolation(true);
+    psx::SetPrimitiveOwner(&NameSurfacesInDrawOrder);
+    s_first_surface_name = 1U;
+    DrawNamedPage(0, kStart, false, kSpacing, 0);
+    DrawNamedPage(240, kStart, true, kSpacing, kTurn);
+    ConsumeOneVBlank();
+    int w = 0;
+    int h = 0;
+    const auto origin = CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    const auto midpoint = CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    const auto endpoint = CaptureFrameVec(w, h);
+    CHECK(w == 320 && h == 240);
+    if (!origin.empty() && !midpoint.empty() && !endpoint.empty() && w == 320 && h == 240)
+    {
+        const auto idx = GridIdx(kProbeX, kProbeY, w) * 3U;
+        CHECK(origin[idx] == 0U);
+        CHECK(midpoint[idx] == 255U);
+        CHECK(endpoint[idx] == 0U);
+    }
+    psx::SetPrimitiveOwner(nullptr);
+    frontend::SetMotionInterpolation(false);
+}
+
+std::array<std::int16_t, 2> s_sprite_anchor{};
+
+std::uint64_t AnchorEveryPrimitive([[maybe_unused]] const void* packet, const std::int16_t** anchor)
+{
+    constexpr std::uint64_t kSprite = 1U;
+    *anchor = s_sprite_anchor.data();
+    return kSprite;
+}
+
+void DrawAnchoredPage(int page, int start, int spacing)
+{
+    s_sprite_anchor = {static_cast<std::int16_t>(start), 0};
+    DrawScrollingPage(page, start, true, spacing);
+}
+
+void CheckAnchoredSpriteMotion(int scale)
+{
+    constexpr int kStart = 10;
+    constexpr int kStep = 6;
+    constexpr int kSpacing = 2 * kStep;
+    constexpr int kTileWidth = 4;
+    BeginCanvas(static_cast<unsigned>(scale));
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolation(true);
+    psx::SetPrimitiveOwner(&AnchorEveryPrimitive);
+    DrawAnchoredPage(0, kStart, kSpacing);
+    DrawAnchoredPage(240, kStart + kStep, kSpacing);
+    ConsumeOneVBlank();
+    ConsumeOneVBlank();
+    int w = 0;
+    int h = 0;
+    const auto midpoint = CaptureFrameVec(w, h);
+    CHECK(w == 320 * scale && h == 240 * scale);
+    if (!midpoint.empty() && w == 320 * scale && h == 240 * scale)
+    {
+        const int half = kStart + (kStep / 2);
+        for (int x = kStart * scale; x < (kStart + kSpacing) * scale; ++x)
+        {
+            const auto idx = GridIdx(x, 12 * scale, w) * 3U;
+            CHECK(midpoint[idx] ==
+                  (x >= half * scale && x < (half + kTileWidth) * scale ? 255U : 0U));
+        }
+    }
+    psx::SetPrimitiveOwner(nullptr);
+    frontend::SetMotionInterpolation(false);
+}
+
+void TestAnchoredSpriteMotion()
+{
+    for (int scale : {1, 2, 3, 4})
+    {
+        CheckAnchoredSpriteMotion(scale);
+    }
+}
+
+void TestFieldMotionFallbacks()
+{
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolation(true);
+    int w = 0;
+    int h = 0;
+    const auto check_repeat = [&]
+    {
+        ConsumeOneVBlank();
+        const auto start = CaptureFrameVec(w, h);
+        ConsumeOneVBlank();
+        CHECK(CaptureFrameVec(w, h) == start);
+    };
+    DrawScrollingPage(0, 10, false);
+    DrawScrollingPage(240, 18, false); // Camera discontinuity.
+    check_repeat();
+    DrawScrollingPage(0, 10, false, 18);
+    DrawScrollingPage(240, 18, true, 18); // Multiple plausible copies of the same tile.
+    check_repeat();
+    DrawScrollingPage(0, 10, false, 14, 2);
+    DrawScrollingPage(240, 17, true, 14, 2); // Equidistant terrain tiles.
+    check_repeat();
+    DrawScrollingPage(0, 10, false, 14);
+    DrawScrollingPage(240, 14, true, 14); // Repeated axis-aligned sprites.
+    check_repeat();
+    frontend::SetMotionInterpolation(false);
+}
+
+class CCpuOnlyUpscalerAdapter final : public frontend::ITextureUpscaler
+{
+public:
+    explicit CCpuOnlyUpscalerAdapter(const frontend::ITextureUpscaler* inner) noexcept
+        : m_inner(inner)
+    {
+    }
+
+    [[nodiscard]] const char* Name() const noexcept override
+    {
+        return m_inner != nullptr ? m_inner->Name() : "none";
+    }
+
+    [[nodiscard]] std::size_t ScratchPixels(int width, int height,
+                                            int scale) const noexcept override
+    {
+        return m_inner != nullptr ? m_inner->ScratchPixels(width, height, scale) : 0U;
+    }
+
+    void Upscale(const frontend::TextureUpscaleRequest& req) const noexcept override
+    {
+        if (m_inner != nullptr)
+        {
+            m_inner->Upscale(req);
+        }
+    }
+
+private:
+    const frontend::ITextureUpscaler* m_inner = nullptr;
+};
+
+void TestGpuComputeUpscalersMatchCpu()
+{
+    BeginCanvas(4U);
+    std::uint16_t clut_a = 0U;
+    std::uint16_t clut_b = 0U;
+    UploadDiag4bppPageAndCluts(clut_a, clut_b);
+    for (const auto algo : {frontend::TextureScaleAlgo::Mmpx, frontend::TextureScaleAlgo::ScaleFx,
+                            frontend::TextureScaleAlgo::OmniScale})
+    {
+        const frontend::ITextureUpscaler* default_impl = frontend::FindTextureUpscaler(algo);
+        CHECK(default_impl != nullptr &&
+              default_impl->ComputeKind() != frontend::UpscalerComputeKind::None);
+        const CCpuOnlyUpscalerAdapter cpu_only(default_impl);
+        frontend::SetTextureScaleAlgo(static_cast<int>(algo));
+        for (const int scale : {2, 4, 8, 16})
+        {
+            frontend::SetTextureScale(0);
+            frontend::SetTextureScale(scale);
+            EmitTexScaleDiagSprite(clut_a);
+            int wg = 0;
+            int hg = 0;
+            const auto gpu_rgb = CaptureFrameVec(wg, hg);
+
+            frontend::RegisterTextureUpscalerImpl(algo, &cpu_only);
+            frontend::SetTextureScale(0);
+            frontend::SetTextureScale(scale);
+            EmitTexScaleDiagSprite(clut_a);
+            int wc = 0;
+            int hc = 0;
+            const auto cpu_rgb = CaptureFrameVec(wc, hc);
+
+            frontend::RegisterTextureUpscalerImpl(algo, nullptr);
+            CHECK(!gpu_rgb.empty() && wg == wc && hg == hc && gpu_rgb == cpu_rgb);
+        }
+    }
+    frontend::SetTextureScale(0);
+    frontend::SetTextureScaleAlgo(0);
+}
+
+void TestGpuBusyCounters()
+{
+    namespace detail = frontend::gpu_detail;
+    constexpr std::string_view kInfo = "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t7\n"
+                                       "drm-pdev:\t0000:79:00.0\ndrm-engine-gfx:\t250 ns\n";
+    const auto client = detail::ParseDrmFdinfo(kInfo, "amdgpu");
+    CHECK(client && client->device == "0000:79:00.0" && client->client == 7U &&
+          client->busy_ns == 250U);
+    CHECK(!detail::ParseDrmFdinfo(kInfo, "i915"));
+    CHECK(!detail::ParseDrmFdinfo("drm-driver:\tamdgpu\ndrm-engine-gfx:\t1 ns\n", "amdgpu"));
+    CHECK(!detail::ParseDrmFdinfo("drm-driver:\tamdgpu\n", "amdgpu"));
+    CHECK(detail::DrmDriverFor("radv") == "amdgpu" && detail::DrmDriverFor("NVIDIA").empty());
+    const detail::DrmBusyTotals before{{"a", 100U}};
+    const detail::DrmBusyTotals after{{"a", 600U}};
+    CHECK(detail::DrmBusyPercent(before, after, 1000U) == 50.0F);
+    CHECK(!detail::DrmBusyPercent({}, after, 1000U));
+    CHECK(!detail::DrmBusyPercent(before, {{"a", 600U}, {"b", 1U}}, 1000U));
+}
+
+void TestPresentationPipeline()
+{
+    TestFieldMotion();
+    TestDiagonalFieldMotion();
+    TestRepeatedTerrainMotion();
+    TestNamedTerrainMotion();
+    TestTurningSurfaceMotion();
+    TestAnchoredSpriteMotion();
+    TestFieldMotionFallbacks();
+    TestPresentAspectModes();
+    TestTextureFilterSelectors();
+    TestSubpixelSlope();
+    TestLayeredSlope();
+    TestWallTileSeamSampling();
+    TestOutputFilterSelectors();
+    TestPostFilterChainAndLazyMemory();
+    TestWidescreenViewportGeometry();
+    TestLeavingWideSceneAllocatesScaledTarget();
+    TestWidescreenWideTargetAndSnapshot();
+    TestWidescreenClippedLayerFullViewportPrimitives();
+    TestWidescreenOutputFilters();
+    TestTexUpscaleAlgorithm();
+    TestTextureScalingCacheAndInvariance();
+    TestShadowHashInvalidation();
+    TestExtendedTexScaleAlgorithms();
+    TestExtendedOutputAndPostMethods();
+    TestSelectiveGlow();
+    TestGlowPalette();
+    TestTextureBrightmap();
+    TestAaAndCanonicalVramInvariance();
+    TestSpriteMsaaNoEdgeBoxArtifact();
+    TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam();
+    TestSpriteAtlasIsolation();
+    TestTexUpscaleTransparentAndEdgeRules();
+    TestForcedDitherSkipsRects();
+    TestWidescreenDitherPhaseMatches4x3();
+    TestDebandReducesDitherVariance();
+    TestFaithfulMatchesOff();
+    TestScaledDeband(frontend::AntiAliasMode::Off);
+    TestScaledDeband(frontend::AntiAliasMode::Ssaa2x);
+    TestTexturedGouraudPrecision();
+    TestSmaaTargetReuse();
+    TestWidescreenReleases43Targets();
+    TestPausedWidescreenAndScale();
+    TestPausedWidescreenRetainsGeometry();
+    TestPausedWidescreenRescalesGeometry();
+    TestWidescreenHoldsWhileGuestIdle();
+    TestPausedResolutionRedrawsLastFrames();
+    TestMmpxScratchMatchesOwned();
+}
+
+void EmitHwBlendStack(OT_TYPE& ot, RefGpu& ref, std::uint16_t tpage, int x0, std::uint8_t r,
+                      std::uint8_t g, std::uint8_t b, int abr)
+{
+    ref.abr = abr;
+    ref.dither = false;
+    for (int i = 0; i < 15; ++i)
+    {
+        auto* q = AllocPrim<POLY_F4>();
+        SetPolyF4(q);
+        SetSemiTrans(q, 1);
+        setRGB0(q, r, g, b);
+        setXY4(q, x0, 4, x0 + 16, 4, x0, 20, x0 + 16, 20);
+        AddPrim(&ot, q);
+        auto* dm = AllocPrim<DR_MODE>();
+        SetDrawMode(dm, 0, 0, tpage, nullptr);
+        AddPrim(&ot, dm);
+        const RefVertex v0{.x = x0, .y = 4, .r = r, .g = g, .b = b};
+        const RefVertex v1{.x = x0 + 16, .y = 4, .r = r, .g = g, .b = b};
+        const RefVertex v2{.x = x0, .y = 20, .r = r, .g = g, .b = b};
+        const RefVertex v3{.x = x0 + 16, .y = 20, .r = r, .g = g, .b = b};
+        ref.DrawTri(v0, v1, v2, false, true, true, false);
+        ref.DrawTri(v1, v3, v2, false, true, true, false);
+    }
+}
+
+void TestHwBlendChainedExactnessForMode(std::uint32_t scale, frontend::AntiAliasMode aa)
+{
+    frontend::SetAntiAliasMode(static_cast<int>(aa));
+    BeginCanvas(scale);
+    RefGpu ref(static_cast<int>(scale));
+
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 0U, 248U, 0U);
+
+    // 15 stacked ABR 1/2/3 quads exercise the K=8 5-bit snap path with 0 drift and 0 hazards.
+    OT_TYPE ot = 0U;
+    ClearOTagR(&ot, 1);
+    EmitHwBlendStack(ot, ref, GetTPage(2, 1, kTexPageX, kTexPageY), 4, 16U, 0U, 16U, 1);
+    EmitHwBlendStack(ot, ref, GetTPage(2, 2, kTexPageX, kTexPageY), 24, 0U, 16U, 0U, 2);
+    EmitHwBlendStack(ot, ref, GetTPage(2, 3, kTexPageX, kTexPageY), 44, 64U, 0U, 0U, 3);
+    DrawOTag(&ot);
+    DrawSync(0);
+    frontend::PresentDisplay(true);
+
+    const frontend::VideoStats stats = frontend::GetVideoStats();
+    CHECK(stats.gpu_hazard_flushes == 0U);
+    if (scale == 1U)
+    {
+        CHECK(CompareVram1x(ref).count == 0);
+    }
+    CHECK(CompareCapturedNx(ref).count == 0);
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+}
+
+void TestFoldedTexturedQuad()
+{
+    constexpr auto kBlended = Rgb5551(8, 12, 16, true);
+    constexpr auto kOpaque = Rgb5551(3, 5, 7);
+    constexpr std::array kExpected = {Rgb5551(10, 16, 22, true), Rgb5551(20, 31, 31, true),
+                                      Rgb5551(4, 8, 12, true), Rgb5551(14, 23, 31, true)};
+    constexpr std::uint16_t kTransparent = 0;
+    constexpr std::array kPairs{std::pair{kBlended, kBlended}, std::pair{kOpaque, kBlended},
+                                std::pair{kBlended, kOpaque}, std::pair{kBlended, kTransparent}};
+    RefGpu ref(1);
+    for (const auto& [first, last] : kPairs)
+    {
+        BeginCanvas(1U);
+        std::ranges::fill(ref.tex, first);
+        for (int y = 8; y <= 16; ++y)
+        {
+            std::fill_n(&ref.tex[GridIdx(8, y, kTexPageSize)], 9, last);
+        }
+        UploadTexPage16(ref.tex);
+        for (std::size_t abr = 0; abr < kExpected.size(); ++abr)
+        {
+            const auto render = [&](bool check_mask)
+            {
+                SyncMaskBits(ref, false, false);
+                EmitTile(0, 0, 40, 40, 96, 160, 224);
+                SyncMaskBits(ref, false, check_mask);
+                const auto page = GetTPage(2, static_cast<int>(abr), kTexPageX, kTexPageY);
+                EmitFt4(8, 8, 32, 8, 8, 32, 12, 12, 0, 0, 16, 16, page, 0, true);
+                return ReadVram(0, 0, 40, 40);
+            };
+            const auto actual = render(false);
+            CHECK(actual == render(true));
+            const auto expected = last == kOpaque ? kOpaque : kExpected[abr];
+            CHECK(actual[GridIdx(14, 14, 40)] == expected);
+        }
+    }
+    SyncMaskBits(ref, false, false);
+}
+
+void TestHwBlendTexturedMixedStp()
+{
+    BeginCanvas(4U);
+    RefGpu ref(4);
+    SyncDrawMode(ref, 2, 0, false, false, false);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 64U, 64U, 64U);
+    UploadSemiBandTexture(ref);
+
+    // Textured semi-trans ABR 1 and ABR 3 with mixed transparent (0), opaque (STP=0),
+    // and blended (STP=1) texels must match reference bit-for-bit via HwAddTex.
+    for (int abr : {1, 3})
+    {
+        SyncDrawMode(ref, 2, abr, false, false, false);
+        const int y0 = abr == 1 ? 8 : 28;
+        const std::uint16_t tp = GetTPage(2, abr, kTexPageX, kTexPageY);
+        for (int i = 0; i < 10; ++i)
+        {
+            const std::array<RefVertex, 4> q = {{
+                {.x = 8, .y = y0, .u = 0, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+                {.x = 24, .y = y0, .u = 16, .v = 0, .r = 128U, .g = 128U, .b = 128U},
+                {.x = 8, .y = y0 + 12, .u = 0, .v = 12, .r = 128U, .g = 128U, .b = 128U},
+                {.x = 24, .y = y0 + 12, .u = 16, .v = 12, .r = 128U, .g = 128U, .b = 128U},
+            }};
+            EmitAndRefPolyFt4(ref, q, tp, 0U, false, true);
+        }
+    }
+    const DiffSummary dn = CompareCapturedNx(ref);
+    CHECK(dn.count == 0);
+}
+
+void TestGouraudLineAndDeferredMsaa()
+{
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
+    BeginCanvas(4U);
+    RefGpu ref(4);
+    SyncDrawMode(ref, 2, 1, false, false, false);
+    EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 16U, 16U, 32U);
+
+    // Offscreen CLUT upload must not clobber MSAA display target or force broken seed.
+    std::array<std::uint16_t, 16> clut{};
+    clut.fill(Rgb5551(31U, 0U, 31U, true));
+    RECT clut_rect{0, 480, 16, 1};
+    LoadImage(&clut_rect, reinterpret_cast<std::uint32_t*>(clut.data()));
+
+    // Draw semi-transparent Gouraud line (diagonal + horizontal) and verify non-black blended
+    // pixels.
+    auto* lg = AllocPrim<LINE_G4>();
+    SetLineG4(lg);
+    SetSemiTrans(lg, 1);
+    setRGB0(lg, 48U, 48U, 48U);
+    setRGB1(lg, 8U, 8U, 8U);
+    setRGB2(lg, 48U, 48U, 48U);
+    setRGB3(lg, 8U, 8U, 8U);
+    setXY4(lg, 8, 8, 40, 24, 56, 24, 56, 48);
+    SubmitPrim(lg);
+    frontend::PresentDisplay(true);
+
+    const auto vram = ReadVram(0, 0, kRuleCanvas, kRuleCanvas);
+    // Start pixel (8,8): base (2,2,4) + (6,6,6) = (8,8,10).
+    CHECK(vram[GridIdx(8, 8, kRuleCanvas)] == Rgb5551(8U, 8U, 10U, false));
+    // End pixel (56,48): base (2,2,4) + (1,1,1) = (3,3,5).
+    CHECK(vram[GridIdx(56, 48, kRuleCanvas)] == Rgb5551(3U, 3U, 5U, false));
+    // Untouched background pixel (2,2): still (2,2,4).
+    CHECK(vram[GridIdx(2, 2, kRuleCanvas)] == Rgb5551(2U, 2U, 4U, false));
+
+    int cw = 0;
+    int ch = 0;
+    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    CHECK(rgb != nullptr);
+    if (rgb != nullptr)
+    {
+        const std::size_t bg_off = GridIdx((2 * 4) + 2, (2 * 4) + 2, cw) * 3U;
+        CHECK(PackRgb555(rgb[bg_off], rgb[bg_off + 1U], rgb[bg_off + 2U]) ==
+              Rgb5551(2U, 2U, 4U, false));
+        const std::size_t line_off = GridIdx((8 * 4) + 2, (8 * 4) + 2, cw) * 3U;
+        CHECK(PackRgb555(rgb[line_off], rgb[line_off + 1U], rgb[line_off + 2U]) ==
+              Rgb5551(8U, 8U, 10U, false));
+        std::free(rgb);
+    }
+    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+}
+
+}
+
+int RunGpuConformanceTest()
+{
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    frontend::RegisterPostFilters();
+    frontend::RegisterTextureUpscaler();
+    frontend::SetHeadlessMode(true);
+    if (!InitPlatform())
+    {
+        std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
+        return 0;
+    }
+
+    ResetGraph(0);
+
+    TestPolygonCornerSampling();
+    TestBof3SpriteAndWindowWrap();
+    TestPolygonRoundsUvToNearest();
+    TestDitheringRules();
+    TestMoveImageOverlapAndSetDrawEnv();
+    TestScaledTargetRetry();
+    TestLazyDstNxAllocation();
+    TestLoadImageContentHashDedup();
+    TestPs1RuleConformanceTable();
+    TestHwBlendChainedExactnessForMode(1U, frontend::AntiAliasMode::Off);
+    TestHwBlendChainedExactnessForMode(4U, frontend::AntiAliasMode::Off);
+    TestHwBlendChainedExactnessForMode(4U, frontend::AntiAliasMode::Msaa4x);
+    TestFoldedTexturedQuad();
+    TestHwBlendTexturedMixedStp();
+    TestGouraudLineAndDeferredMsaa();
+    TestGpuComputeUpscalersMatchCpu();
+    TestGpuBusyCounters();
+    TestPresentationPipeline();
+    frontend::ShutdownPlatform();
+
+    if (s_failures != 0)
+    {
+        std::fprintf(stderr, "gpu_conformance_test: %d failure(s)\n", s_failures);
+        return 1;
+    }
+    return 0;
+}
+}
+
+int main()
+{
+    return psx::test::RunGpuConformanceTest();
+}
+
+#endif

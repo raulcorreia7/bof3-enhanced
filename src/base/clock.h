@@ -1,6 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace core
 {
@@ -11,6 +15,7 @@ enum class VideoStandard : std::uint8_t
     Pal,
 };
 
+// PS1 progressive NTSC refresh: 53,693,175 / (263 * 3412.5) = 59.826 Hz (29913 / 500).
 inline constexpr std::int64_t kNtscTickNum = 29913;
 inline constexpr std::int64_t kNtscTickDen = 500;
 inline constexpr std::int64_t kPalTickNum = 50;
@@ -96,4 +101,24 @@ private:
     bool m_paused = false;
 };
 
-}
+struct VBlankAnchor
+{
+    std::string event;
+    std::int64_t offset = 0;
+};
+
+[[nodiscard]] bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out);
+[[nodiscard]] std::vector<VBlankAnchor> ParseAnchorList(std::string_view list);
+[[nodiscard]] std::string FormatAnchorPath(std::string_view pattern, const VBlankAnchor& anchor);
+
+struct DisplayEdgeTracker
+{
+    static constexpr std::int64_t kOffDebounce = 2;
+    std::int64_t off_run = 0;
+    std::vector<std::int64_t> edges;
+
+    void Note(std::int64_t vblank, bool display_on);
+    [[nodiscard]] std::optional<std::int64_t> Resolve(std::string_view event) const noexcept;
+};
+
+} // namespace core

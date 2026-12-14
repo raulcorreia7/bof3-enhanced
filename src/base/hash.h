@@ -152,4 +152,4 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
                     MulMix64(a, b) ^ kFastSecret1 ^ static_cast<std::uint64_t>(len));
 }
 
-}
+} // namespace core

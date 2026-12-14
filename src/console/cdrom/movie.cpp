@@ -1,8 +1,5 @@
 #include "console/cdrom/movie.h"
 
-#include "base/endian.h"
-#include "base/log.h"
-#include "base/memory.h"
 #include "console/bus/console.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
@@ -12,6 +9,9 @@
 #include "console/psyq/libgpu.h"
 #include "console/psyq/libpress.h"
 
+#include "base/endian.h"
+#include "base/log.h"
+#include "base/memory.h"
 #include "cd_xa.h"
 
 #include <algorithm>
@@ -51,7 +51,7 @@ constexpr int kClearWidth = 960;
 constexpr int kClearHeight = 480;
 constexpr int kVSyncsPerFrame = 2;
 constexpr std::uint8_t kFullVolume = 128;
-constexpr int kExeReadMode = 0x80;
+constexpr int kExeReadMode = 0x80; // CdlModeSpeed (2x), matches sys_load_exe.c
 constexpr std::size_t kSectorWords = psx::kSectorSize / sizeof(std::uint32_t);
 
 struct FrameBuffer
@@ -202,10 +202,12 @@ void PaceLogoExeLoad(psx::IDiscSource& disc, std::string_view exe_path)
     std::vector<std::uint32_t> scratch(
         static_cast<std::size_t>(std::max(body_sectors, 1)) * kSectorWords, 0U);
 
+    // SYS_LoadExe calls CdSearchFile before reading the header. Find above uses the host index.
     CdlLOC loc{};
     CdIntToPos(static_cast<int>(exe->lba), &loc);
     CdControl(CdlSetloc, reinterpret_cast<std::uint8_t*>(&loc), nullptr);
     CdRead(1, scratch.data(), kExeReadMode);
+    psx::ActiveConsole()->cd.IncludeFileLookup();
     while (CdReadSync(1, nullptr) > 0)
     {
         VSync(0);
@@ -342,7 +344,13 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
     XaReset();
     if (!IsFastCdLoadEnabled())
     {
-        WaitCyclesAsVSyncs(CdDrive::PauseCycles(true), spec.is_pal);
+        // The stream drains a sector, sets the mode and pauses. The mask changes at
+        // completion, so only boundaries crossed during teardown yield a VBlank.
+        const auto fields = CdDrive::StreamStopCycles() / CdDrive::CyclesPerVBlank(spec.is_pal);
+        for (std::uint64_t field = 0; field < fields; ++field)
+        {
+            VSync(0);
+        }
     }
     SetDispMask(0);
     decoder->env[0].isrgb24 = 0;

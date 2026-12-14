@@ -1,0 +1,11 @@
+# The port's Python tools (tools/). Formatting and lint, checked by `make format CHECK=1`.
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90", "N"]
+# The formatter owns line length; what it leaves long is a string or a URL.
+ignore = ["E501"]
+
+[lint.mccabe]
+max-complexity = 15

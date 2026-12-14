@@ -1,0 +1,15 @@
+id: no-raw-sdl-savepng
+language: cpp
+severity: error
+message: Use frontend::SaveRgb24Png / frontend::SaveRgba32Png from platform/window/host.h instead of calling SDL_SavePNG directly.
+files:
+  - "src/**"
+  - "tests/**"
+ignores:
+  - "src/platform/window/host.cpp"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: identifier
+    regex: '^SDL_SavePNG$'

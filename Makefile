@@ -1,59 +1,183 @@
-# Breath of Fire III Classic: build, run, test, and format targets.
-BUILD_DIR ?= build
-RELEASE_DIR ?= build-release
-BUILD_TYPE ?= RelWithDebInfo
+# Port build, check and run targets driven by CMakePresets.json.
+PRESET ?= linux-x64
+RELEASE_PRESET ?= linux-x64-release
+PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
+PACKAGE_DIR := build/$(PACKAGE_PRESET)
+PACKAGE_DIST_DIR := $(PACKAGE_DIR)/dist
+BUILD_DIR := build/$(PRESET)
+BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
-LINT_JOBS ?=
-override LINT_WORKERS := $(if $(filter 1,$(JOBS) $(LINT_JOBS) $(HEAVY_JOBS)),1,2)
-DISC ?=
-CLANG_FORMAT ?= $(shell command -v clang-format || echo "uvx --quiet clang-format@20.1.8")
-CLANG_TIDY ?= clang-tidy
+FLAVOR ?= all
+ANDROID_HOME ?= $(HOME)/Android/sdk
+ANDROID_NDK_VERSION := 30.0.16248370
+ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)
+ANDROID_ABI ?= arm64-v8a
+ANDROID_EDITION ?= all
+ANDROID_TARGETS := $(if $(filter all,$(ANDROID_EDITION)),bof3-classic bof3-enhanced,bof3-$(ANDROID_EDITION))
+ANDROID_BUILD_DIR ?= build/android-$(ANDROID_ABI)$(if $(filter all,$(ANDROID_EDITION)),,-$(ANDROID_EDITION))
+ANDROID_TEST_DIR := build/android-tests
+ANDROID_PYTHON ?= $(shell command -v python3)
+
+PY_SOURCES = tools
+MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
+CLANG_FORMAT = uvx --quiet clang-format@20.1.8
+RUFF = uvx --quiet ruff@0.17.6
+MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
+GIT_CLIFF = uvx --quiet git-cliff@2.10.1
+KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
+CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help build release run test format lint check clean distclean
+.PHONY: help presets setup sync decomp-bump release build pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run test format lint check-boundaries check slice sim soak doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
-	@echo "bof3-classic: minimal 1:1 native PC port"
-	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo "bof3-port: the native PC port (CMake presets)"
+	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-17s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Variables: BUILD_DIR=$(BUILD_DIR), BUILD_TYPE=$(BUILD_TYPE), JOBS=$(JOBS), DISC=<.cue or folder>, CHECK=1 (format: verify only), CMAKE_ARGS=..."
+	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR), JOBS=<n>, CHECK=1 (format: verify only),"
+	@echo "  CMAKE_ARGS=..., FLAVOR=$(FLAVOR) (package), ANDROID_EDITION, ANDROID_ABI, ANDROID_HOME and ANDROID_NDK_HOME (android), DISC=<.cue or folder> (run, pgo, sim, soak), SEED and FRAMES (soak), SINCE=<ref> (changelog), VERSION=X.Y.Z, TAG=vX.Y.Z (release)."
+
+presets: ## List all OS/arch CMake presets (default PRESET=linux-x64).
+	@cmake --list-presets
+	@echo ""
+	@echo "Default PRESET=$(PRESET)."
+
+setup: ## Fetch the PsyZ, SDL3 and bof3-decomp submodules.
+	git submodule update --init --recursive
+
+sync: ## Align the initialized submodules with their recorded commits.
+	git submodule sync --recursive
+	git submodule update --checkout --recursive
+
+decomp-bump: ## Advance third_party/bof3-decomp to the latest upstream branch.
+	git submodule sync -- third_party/bof3-decomp
+	git submodule update --init --remote third_party/bof3-decomp
 
 ##@ Build
 $(BUILD_DIR)/build.ninja:
-	cmake -S . -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) $(CMAKE_ARGS)
+	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 
-build: $(BUILD_DIR)/build.ninja ## Build bof3-classic into BUILD_DIR (default: build).
-	cmake --build $(BUILD_DIR) $(if $(JOBS),-j $(JOBS))
+build: $(BUILD_DIR)/build.ninja ## Build PRESET (Debug) into build/<preset> and verify headers.
+	cmake --build --preset $(PRESET) --target all all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
 
-release: ## Build an optimized Release binary into RELEASE_DIR (default: build-release).
-	cmake -S . -B $(RELEASE_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Release $(CMAKE_ARGS)
-	cmake --build $(RELEASE_DIR) $(if $(JOBS),-j $(JOBS))
+release: ## Build RELEASE_PRESET (optimized) into build/<release preset>.
+	$(MAKE) build PRESET=$(RELEASE_PRESET)
+
+pgo: ## Train PGO on the suite routes and build the optimized Release binary.
+	rm -rf build/pgo-gen build/pgo-use
+	cmake --preset $(RELEASE_PRESET) -B build/pgo-gen -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=GENERATE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
+	cmake --build build/pgo-gen --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
+	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/train
+	cmake --preset $(RELEASE_PRESET) -B build/pgo-use -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=USE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
+	cmake --build build/pgo-use --target bof3-enhanced bof3-classic $(if $(JOBS),-j $(JOBS))
+
+package: ## Package release archives via CPack, FLAVOR=all|enhanced|classic.
+	$(MAKE) build PRESET=$(PACKAGE_PRESET)
+	tools/package.sh $(PACKAGE_DIR) $(FLAVOR)
+
+android: ## Build test-signed APKs: ANDROID_EDITION=all|classic|enhanced, ANDROID_ABI=arm64-v8a|x86_64.
+	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset android-arm64 -B "$(ANDROID_BUILD_DIR)" \
+		-DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON \
+		-DBOF3_ANDROID_APP=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(ANDROID_PYTHON)" $(CMAKE_ARGS)
+	cmake --build "$(ANDROID_BUILD_DIR)" --target $(ANDROID_TARGETS) $(if $(JOBS),-j $(JOBS))
+	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" \
+		python3 android/build.py "$(ANDROID_BUILD_DIR)" --edition $(ANDROID_EDITION) --test-sign
+
+android-test: ## Test the Android disc import on the host, without a device.
+	javac --release 11 -d $(ANDROID_TEST_DIR) android/Disc.java android/tests/DiscTest.java
+	java -cp $(ANDROID_TEST_DIR) org.bof3.port.DiscTest
+
+bof3-classic-psx: ## Build the byte-matching PS1 binary in the decomp (428-image check).
+	$(MAKE) -C $(BOF3_DECOMP_DIR) check
+
+##@ Release notes and tags
+changelog: ## Draft CHANGELOG bullets from the commits since the last tag (SINCE=ref).
+	@$(GIT_CLIFF) --unreleased --strip all $(if $(SINCE),-- $(SINCE)..HEAD)
+
+release-check: ## Validate CHANGELOG.md, and TAG=vX.Y.Z readiness.
+	$(KACL) verify
+ifneq ($(TAG),)
+	@v="$(patsubst v%,%,$(TAG))"; base="$${v%%-*}"; \
+	if [ "$(CMAKE_VERSION)" != "$$base" ]; then \
+		echo "CMakeLists.txt VERSION is $(CMAKE_VERSION); $(TAG) needs $$base (make release-prepare VERSION=$$base)" >&2; exit 1; \
+	fi; \
+	if [ "$$v" = "$$base" ] && ! $(KACL) get "$$base" >/dev/null 2>&1; then \
+		echo "CHANGELOG.md has no [$$base] section (make release-prepare VERSION=$$base)" >&2; exit 1; \
+	fi; \
+	echo "$(TAG) is ready to tag"
+endif
+
+release-notes: ## Print the release notes for VERSION (default Unreleased).
+	@$(KACL) get $(or $(VERSION),unreleased) | tail -n +2
+
+release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and set the CMake version.
+	$(eval NEXT := $(or $(VERSION),$(patsubst v%,%,$(shell $(GIT_CLIFF) --bumped-version 2>/dev/null))))
+	$(KACL) release $(NEXT) --modify --auto-link
+	perl -pi -e 's/^(project\(bof3-port VERSION )[0-9.]+/$${1}$(NEXT)/' CMakeLists.txt
+	$(MAKE) release-check TAG=v$(NEXT)
 
 ##@ Run and test
-run: build ## Run bof3-classic (pass DISC=<.cue or folder> if not in classic.cfg).
-	./$(BUILD_DIR)/bof3-classic $(if $(DISC),"$(DISC)")
+run: build ## Run the game: DISC=<.cue or extracted folder>.
+	$(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
 
-test: build ## Run all unit and smoke tests.
-	ctest --test-dir $(BUILD_DIR) --output-on-failure $(if $(JOBS),-j $(JOBS))
+test: build ## Run the unit tests that need no game data.
+	ctest --preset $(PRESET) --output-on-failure $(if $(JOBS),-j $(JOBS))
+
+slice: build ## Boot to the title screen on your disc (BOF3_DISC=.cue, BOF3_TREE=folder).
+	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3-enhanced --out $(BUILD_DIR)/observe/slice
+
+sim: build ## Run the quick simulation cases (tools/simulate.py --list shows all).
+	python3 tools/simulate.py --suite all --tier quick --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
+
+soak: build ## Run random input headless (DISC, SEED=1, FRAMES=6000).
+	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 
 ##@ Check
-format: ## Format C/C++ sources; CHECK=1 only verifies.
-	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
-		xargs -0 -r $(CLANG_FORMAT) $(if $(filter 1,$(CHECK)),--dry-run --Werror,-i)
+format: ## Format C++, Python and Markdown; CHECK=1 only verifies.
+ifeq ($(CHECK),1)
+	python3 tools/format_cpp.py $(CLANG_FORMAT) --dry-run --Werror
+	$(RUFF) format --check $(PY_SOURCES)
+	$(RUFF) check $(PY_SOURCES)
+	$(MDFORMAT) --check --wrap 100 $(MD_SOURCES)
+else
+	python3 tools/format_cpp.py $(CLANG_FORMAT) -i
+	$(RUFF) format $(PY_SOURCES)
+	$(RUFF) check --fix $(PY_SOURCES)
+	$(MDFORMAT) --wrap 100 $(MD_SOURCES)
+endif
 
-lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy on classic C++ sources (excludes decomp and PsyQ).
-	@git ls-files -z 'src/*.cpp' 'tests/*.cpp' | \
-		xargs -0 -r -P $(LINT_WORKERS) -n 1 $(CLANG_TIDY) -p $(BUILD_DIR) --quiet
+check-boundaries: ## Compare layer includes and foreign names with the reviewed baseline.
+	@if command -v ast-grep >/dev/null 2>&1; then \
+		ast-grep test --config tools/ast-grep/boundaries/sgconfig.yml --skip-snapshot-tests && \
+		python3 tools/ast-grep/check_boundaries.py $(BOUNDARY_BASE); \
+	fi
 
-check: ## Run format check, build, lint, and tests.
+lint: $(BUILD_DIR)/build.ninja check-boundaries ## Run clang-tidy, cppcheck, architecture rules and ast-grep.
+	@if command -v glslangValidator >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then \
+		bash tools/build_shaders.sh --check; \
+	fi
+	@if command -v ast-grep >/dev/null 2>&1; then \
+		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
+		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
+	fi
+	$(RUFF) check $(PY_SOURCES)
+	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
+	python3 tools/lint.py --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
+
+check: ## The full gate: format check, build, lint, tests, and slice when BOF3_DISC is set.
 	$(MAKE) format CHECK=1
-	$(MAKE) test
+	$(MAKE) build
 	$(MAKE) lint
+	$(MAKE) test
+	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3-enhanced ]; then $(MAKE) slice; fi
 
 ##@ Housekeeping
-clean: ## Remove build directories.
-	rm -rf $(BUILD_DIR) $(RELEASE_DIR)
+doctor: ## Report host tools, submodules, decomp and disc status.
+	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"
 
-distclean: clean ## Same as clean: build directories hold all generated files.
+clean: ## Remove the build folder.
+	rm -rf build
+
+distclean: clean ## Same as clean: build/ holds every generated file.

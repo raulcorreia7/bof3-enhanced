@@ -1,0 +1,8 @@
+id: psx-symbols-owned-by-psx
+valid:
+  - '#include "console/spu/snd_snapshot.h"'
+  - 'psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);'
+  - 'unsigned PsxBackend_VideoGetInternalResolution(void);'
+invalid:
+  - 'extern "C" { std::size_t Psx_SndSnapshotSize(void); }'
+  - 'int Psx_SndCaptureSnapshot(void* dst, std::size_t size);'

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,5 +17,6 @@ namespace core
                                              std::string_view prefix) noexcept;
 [[nodiscard]] std::vector<std::string_view> SplitTrimmed(std::string_view text, char delimiter,
                                                          bool skip_empty = true);
+[[nodiscard]] std::string HexEncode(std::span<const std::uint8_t> bytes, bool uppercase = false);
 
 }

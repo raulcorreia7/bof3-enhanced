@@ -1,0 +1,125 @@
+#pragma once
+
+#include "features/registry.h"
+#include "runtime/gameplay.h"
+
+#include <cstdint>
+
+namespace engine
+{
+
+inline constexpr int kMinCheatMultiplier = 1;
+inline constexpr int kMaxCheatMultiplier = 100;
+inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
+
+struct TurboConfirm
+{
+    std::int64_t last_frame = -1;
+    std::uint32_t held_frames = 0U;
+
+    void Reset() noexcept
+    {
+        last_frame = -1;
+        held_frames = 0U;
+    }
+
+    [[nodiscard]] std::uint16_t Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
+                                      std::uint16_t confirm_bit) noexcept;
+};
+
+struct CheatSettings
+{
+    bool no_random_encounters = false;
+    bool fast_run = false;
+    int exp_multiplier = 1;
+    int zenny_multiplier = 1;
+    int drop_rate_multiplier = 1;
+    int item_multiplier = 1;
+    int encounter_rate = 100;
+    int bench_exp_percent = 0;
+    int learn_rate_mode = 0;
+    int steal_rate_mode = 0;
+    int escape_rate_mode = 0;
+    int master_penalty_mode = 0;
+    int master_level_mode = 0;
+    int post_battle_recovery = 0;
+    int field_step_regen = 0;
+    int ap_cost_percent = 100;
+    int dragon_ap_percent = 100;
+    int shop_buy_percent = 100;
+    int shop_sell_percent = 100;
+    int fairy_speed = 1;
+    int fishing_tension_mode = 0;
+    int desert_water_mode = 0;
+    bool always_run = false;
+    bool bounty = false;
+    bool second_wind = false;
+    bool shared_training = false;
+    bool master_learn_all = false;
+
+    [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;
+};
+
+[[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
+
+class CCheats final : public IFeature
+{
+public:
+    using ApplyFn = void (*)(const machine::CheatFrame& frame);
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "cheats"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override { m_enabled = true; }
+
+    void Disable() override
+    {
+        if (m_apply != nullptr)
+        {
+            m_apply({});
+        }
+        m_enabled = false;
+        m_restore_party_pending = false;
+        m_max_zenny_pending = false;
+    }
+
+    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
+
+    void SetSettings(const CheatSettings& settings) noexcept;
+
+    [[nodiscard]] const CheatSettings& Settings() const noexcept { return m_settings; }
+
+    void RequestRestoreParty() noexcept
+    {
+        m_restore_party_pending = true;
+        m_enabled = true;
+    }
+
+    void RequestMaxZenny() noexcept
+    {
+        m_max_zenny_pending = true;
+        m_enabled = true;
+    }
+
+    void BeforeFrame();
+
+    void OnVBlank(const FeatureVBlankContext& ctx) override;
+
+    void OnSettings(const engine::Settings& settings) override;
+
+private:
+    [[nodiscard]] machine::CheatFrame Frame() const noexcept;
+
+    ApplyFn m_apply = nullptr;
+    CheatSettings m_settings{};
+    bool m_enabled = false;
+    bool m_restore_party_pending = false;
+    bool m_max_zenny_pending = false;
+};
+
+[[nodiscard]] int NextCheatMultiplier(int current) noexcept;
+
+} // namespace engine

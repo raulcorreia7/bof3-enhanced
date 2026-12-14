@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -16,6 +18,26 @@ inline constexpr std::size_t kCanonicalVramHeight = 512U;
 inline constexpr std::size_t kCanonicalVramBytes =
     kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
 inline constexpr int kRetailViewportWidth = 320;
+inline constexpr int kMaxWidescreenExtraCols = 120;
+
+namespace detail
+{
+inline int& WidescreenHostExtraColsSlot() noexcept
+{
+    static int s_extra_cols = 0;
+    return s_extra_cols;
+}
+} // namespace detail
+
+inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
+{
+    detail::WidescreenHostExtraColsSlot() = core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+}
+
+[[nodiscard]] inline int WidescreenHostExtraCols() noexcept
+{
+    return detail::WidescreenHostExtraColsSlot();
+}
 
 struct FrameInfo
 {
@@ -52,6 +74,50 @@ struct VideoDisplayMode
     unsigned int reversed = 0;
 };
 
+// GPUS v1 registers shared by both video backends. Presentation resources stay local.
+struct GpuRegisters
+{
+    static constexpr int kDefaultWidth = 256;
+    static constexpr int kDefaultHeight = 240;
+    static constexpr std::uint32_t kDefaultWindow = 0x0000FFFFU;
+
+    std::int32_t disp_x = 0;
+    std::int32_t disp_y = 0;
+    std::int32_t disp_w = kDefaultWidth;
+    std::int32_t disp_h = kDefaultHeight;
+    std::int32_t disp_horiz = kDefaultWidth;
+    std::int32_t draw_offset_x = 0;
+    std::int32_t draw_offset_y = 0;
+    std::int32_t area_start_x = 0;
+    std::int32_t area_start_y = 0;
+    std::int32_t area_end_x = kCanonicalVramWidth - 1;
+    std::int32_t area_end_y = kCanonicalVramHeight - 1;
+    std::uint32_t cur_twin = kDefaultWindow;
+    std::uint16_t cur_tpage = 0;
+    bool disp_on = false;
+    bool display_rgb24 = false;
+    bool tex_flip_x = false;
+    bool tex_flip_y = false;
+    bool dither_flag = false;
+    bool set_mask = false;
+    bool check_mask = false;
+
+    void SetDisplayMode(const VideoDisplayMode& mode) noexcept;
+    void SetHorizontalRange(unsigned int start, unsigned int end) noexcept;
+    void SetTexpageMode(const VideoTexpageMode& mode) noexcept;
+    void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
+                          unsigned int off_y) noexcept;
+
+    [[nodiscard]] FrameInfo Frame() const noexcept
+    {
+        return {disp_x, disp_y, disp_w, disp_h, display_rgb24, disp_on, 0U};
+    }
+
+    [[nodiscard]] bool Encode(std::vector<std::uint8_t>& gpu) const;
+    [[nodiscard]] static std::optional<GpuRegisters>
+    Decode(std::span<const std::uint8_t> vram, std::span<const std::uint8_t> gpu) noexcept;
+};
+
 struct VideoRect
 {
     std::int16_t x = 0;
@@ -62,8 +128,29 @@ struct VideoRect
 
 using Gp0PacketObserverFn = void (*)(std::span<const std::uint32_t> words);
 
+// Titles can designate a range of ordering-table layers that must retain
+// their original horizontal clip even when scenery uses overscan.
+using OrderingTableClipFn = void (*)(const void* root, const void** begin, const void** end);
+void SetOrderingTableClip(OrderingTableClipFn query) noexcept;
+
+struct PrimitiveOwner
+{
+    std::uint64_t name = 0;
+    std::int16_t anchor_x = 0;
+    std::int16_t anchor_y = 0;
+    bool anchored = false;
+};
+
+using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);
+void SetPrimitiveOwner(PrimitiveOwnerFn query) noexcept;
+[[nodiscard]] PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept;
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 void ResetGpuGlobals() noexcept;
+[[nodiscard]] bool HasPendingGpuStores() noexcept;
+[[nodiscard]] std::size_t GpuGlobalsSnapshotSize() noexcept;
+[[nodiscard]] bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out);
+[[nodiscard]] bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
+[[nodiscard]] bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 
 class IVideo
 {
@@ -80,6 +167,9 @@ public:
     virtual void SetTexpageMode(const VideoTexpageMode& mode) = 0;
     virtual void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                                   unsigned int off_y) = 0;
+
+    virtual void SetViewportClip(bool /*enabled*/) {}
+
     virtual void SetAreaStart(int x, int y) = 0;
     virtual void SetAreaEnd(int x, int y) = 0;
     virtual void SetOffset(int x, int y) = 0;
@@ -94,9 +184,23 @@ public:
     virtual int ExequeSync() = 0;
 
     [[nodiscard]] virtual FrameInfo GetFrameInfo() const = 0;
+    [[nodiscard]] virtual bool CaptureSnapshot(std::vector<std::uint8_t>& vram_out,
+                                               std::vector<std::uint8_t>& gpu_out) = 0;
+
+    // Backends must recognize their own serialized state before the machine can commit.
+    [[nodiscard]] virtual bool ValidateSnapshot(std::span<const std::uint8_t>,
+                                                std::span<const std::uint8_t>) const noexcept
+    {
+        return false;
+    }
+
+    // A failed restore must preserve the live registers and VRAM.
+    [[nodiscard]] virtual bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
+                                               std::span<const std::uint8_t> gpu_in) = 0;
 };
 
+[[nodiscard]] std::unique_ptr<IVideo> MakeHeadlessVideo();
 [[nodiscard]] IVideo* ActiveVideo() noexcept;
 IVideo* SetActiveVideo(IVideo* video) noexcept;
 
-}
+} // namespace psx

@@ -1,9 +1,7 @@
 [submodule "third_party/psyz"]
 	path = third_party/psyz
-	url = https://github.com/Xeeynamo/psyz.git
-[submodule "third_party/SDL"]
-	path = third_party/SDL
-	url = https://github.com/libsdl-org/SDL.git
+	url = https://github.com/Xeeynamo/psyz
 [submodule "third_party/bof3-decomp"]
 	path = third_party/bof3-decomp
 	url = https://github.com/raulcorreia7/bof3-decomp.git
+	branch = enhanced

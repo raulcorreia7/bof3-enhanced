@@ -1,22 +1,19 @@
+#include "base/os.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
-extern "C" BOF3_CLASSIC_MODULE_EXPORT bool
-ClassicGameModuleInit(const machine::GameModuleHost*, machine::GameModuleDescriptor* out_descriptor)
+extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
+                                                 machine::GameModuleDescriptor* out)
 {
-    if (out_descriptor == nullptr)
+    if (host == nullptr || out == nullptr)
     {
         return false;
     }
-    *out_descriptor = machine::GameModuleDescriptor{
+    *out = machine::GameModuleDescriptor{
         .magic = machine::kGameModuleMagic,
-        .abi_version = machine::kGameModuleAbiVersion + 7U,
+        .abi_version = machine::kGameModuleAbiVersion + 99U,
         .struct_size = sizeof(machine::GameModuleDescriptor),
         .game_struct_size = sizeof(machine::Game),
-        .module_id = machine::kGameModuleId,
-        .module_version = "0.0.0-bad-abi",
-        .game = nullptr,
-        .is_loading_title = nullptr,
     };
     return true;
 }

@@ -1,0 +1,39 @@
+include h3-story
+
+include h3-rei-leads
+
+step "Cross NW inland to junction, south to the pond woodcutter clearing, talk"
+hold up left for 400
+wait vblanks 45
+press cross every 15 for 1200
+hold up left for 400
+wait vblanks 45
+shot cedar_nw2
+press cross every 15 for 1200
+hold down for 200
+wait vblanks 45
+shot talk_pos
+hold up for 25
+wait vblanks 20
+hold up for 25
+wait vblanks 20
+shot at_woodcutter
+hold right for 25
+wait vblanks 20
+hold down for 25
+wait vblanks 20
+hold left for 25
+wait vblanks 20
+hold left for 25
+wait vblanks 20
+hold left for 25
+wait vblanks 20
+hold cross for 12
+wait vblanks 180
+shot woodcutter_talk1
+press cross every 15 for 4000
+wait vblanks 60
+shot woodcutter_talk_end
+expect image emi/world00/area008/13 loaded
+expect image emi/world00/area019/13 loaded
+expect no crash

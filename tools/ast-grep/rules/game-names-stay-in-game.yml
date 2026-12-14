@@ -1,0 +1,19 @@
+id: game-names-stay-in-game
+language: cpp
+severity: error
+message: Only src/game/ may name the game. Other layers use neutral names and reach game facts through the game layer's interface.
+files:
+  - "src/**"
+ignores:
+  - "src/api/mod/**"
+  - "src/game/**"
+rule:
+  any:
+    - kind: identifier
+      regex: '^[Bb]of3'
+    - kind: type_identifier
+      regex: '^[Bb]of3'
+    - kind: namespace_identifier
+      regex: '^[Bb]of3'
+    - kind: field_identifier
+      regex: '^[Bb]of3'

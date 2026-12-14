@@ -70,6 +70,12 @@
 #define CORE_COMPILER_MSVC 0
 #endif
 
+#if CORE_PLATFORM_WINDOWS
+#define CORE_EXPORT __declspec(dllexport)
+#else
+#define CORE_EXPORT __attribute__((visibility("default")))
+#endif
+
 #if defined(CORE_SHARED)
 #if CORE_PLATFORM_WINDOWS
 #if defined(CORE_EXPORTS)
@@ -103,6 +109,34 @@
 namespace core
 {
 
+using CrashHandlerFn = void (*)(const char* reason, std::span<const std::uintptr_t> stack);
+
+bool IsStderrTty();
+
+void RecordObservedThread();
+
+std::span<const std::uintptr_t> SampleObservedThreadStack();
+
+std::size_t CaptureCurrentStack(std::span<std::uintptr_t> out) noexcept;
+
+void InstallCrashHandlers(CrashHandlerFn handler);
+
+void UninstallCrashHandlers();
+
+bool MakeDirectoryRaw(const char* path) noexcept;
+
+int OpenWriteFileRaw(const char* path) noexcept;
+
+void WriteBytesRaw(int fd, std::span<const char> data) noexcept;
+
+void WriteTextRaw(int fd, std::string_view text) noexcept;
+
+void WriteStderrRaw(std::string_view text) noexcept;
+
+void CloseFileRaw(int fd) noexcept;
+
+void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
+
 void SetHighResolutionTimerSlack() noexcept;
 
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode);
@@ -112,6 +146,27 @@ bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept;
 bool ReplaceFileAtomicPlatform(const std::filesystem::path& from, const std::filesystem::path& to,
                                std::string* error_out);
 
+struct RawProcessCounters
+{
+    std::uint64_t rss_bytes = 0U;
+    double cpu_time_sec = 0.0;
+};
+
+RawProcessCounters ReadProcessCountersPlatform() noexcept;
+
+bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept;
+
+[[nodiscard]] std::int64_t WallClockSecondsPlatform() noexcept;
+
+struct ProcessBinaryInfo
+{
+    bool supported = false;
+    std::uintptr_t module_base = 0U;
+    std::string build_id;
+    std::string executable_path;
+    std::string status;
+};
+
 struct ProcessImageRange
 {
     std::uintptr_t begin = 0U;
@@ -120,6 +175,30 @@ struct ProcessImageRange
 
 [[nodiscard]] ProcessImageRange MainExecutableImageRange() noexcept;
 [[nodiscard]] ProcessImageRange ImageRangeForAddress(const void* address) noexcept;
+[[nodiscard]] std::filesystem::path MainExecutablePath();
+
+struct SymbolizedFrame
+{
+    std::uintptr_t address = 0U;
+    std::string symbol;
+    std::uintptr_t offset = 0U;
+    bool resolved = false;
+};
+
+struct SymbolizeResult
+{
+    bool supported = false;
+    bool ok = false;
+    std::string status;
+    std::vector<SymbolizedFrame> frames;
+};
+
+[[nodiscard]] ProcessBinaryInfo ReadProcessBinaryInfo();
+
+[[nodiscard]] SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_path,
+                                                         std::string_view expected_build_id,
+                                                         std::uintptr_t module_base,
+                                                         std::span<const std::uintptr_t> addresses);
 
 struct MappedFileView
 {
@@ -132,6 +211,8 @@ struct MappedFileView
                                            MappedFileView& out, bool sequential = false) noexcept;
 
 void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
+
+[[nodiscard]] std::string SharedLibraryFilename(std::string_view stem);
 
 [[nodiscard]] const char* GetEnv(const char* name) noexcept;
 

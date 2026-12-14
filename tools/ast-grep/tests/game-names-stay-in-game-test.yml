@@ -1,0 +1,12 @@
+id: game-names-stay-in-game
+valid:
+  - 'const machine::Game game = game::EnhancedGame();'
+  - 'void* psx_host_ptr(std::uint32_t address);'
+  - '#if BOF3_FEATURE_CHEATS'
+  - 'const char* name = "bof3-enhanced";'
+invalid:
+  - 'machine::Game game = bof3::GameDescriptor();'
+  - 'void* bof3_host_ptr(std::uint32_t address);'
+  - 'Bof3TitleMenu menu{};'
+  - 'namespace bof3 { int x; }'
+  - 'game.save_codec = &Bof3SaveSlotCodec();'

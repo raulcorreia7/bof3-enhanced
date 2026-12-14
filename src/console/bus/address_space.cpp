@@ -1,8 +1,9 @@
 #include "console/bus/address_space.h"
 
+#include "console/bus/arena.h"
+
 #include "base/memory.h"
 #include "base/os.h"
-#include "console/bus/arena.h"
 
 #include <algorithm>
 #include <array>
@@ -23,14 +24,17 @@ constexpr std::size_t kMaxResidentRegions = 16384U;
 constexpr std::uint32_t kResidentWindowBase = 0x40000000U;
 constexpr std::uint32_t kResidentWindowSize = 0x40000000U;
 constexpr std::size_t kResidentAlign = 16U;
-constexpr std::uint32_t kModuleWindowBase = 0x20000000U;
-constexpr std::uint32_t kModuleWindowSize = 0x08000000U;
-constexpr std::uint32_t kStaticWindowBase = 0x30000000U;
+constexpr std::uint32_t kMainStaticBase = 0x28000000U;
+constexpr std::uint32_t kModuleStaticBase = 0x38000000U;
 constexpr std::uint32_t kStaticWindowHalf = 0x08000000U;
+constexpr std::uint32_t kStaticWindowCount = 2U;
+constexpr std::uint32_t kStaticCombinedSpan = kStaticWindowCount * 2U * kStaticWindowHalf;
 constexpr std::uint64_t kGpuTagTermAddr = 0x00FFFFFFFFFFFFFFULL;
 constexpr unsigned kHighWordShift = 32U;
 
 alignas(kGuestRamAlign) std::uint8_t s_static_anchor = 0U;
+const std::uint8_t* s_static_anchor_override = nullptr;
+core::ProcessImageRange s_static_image_range{};
 
 struct ResidentRegion
 {
@@ -56,7 +60,6 @@ bool s_resident_host_index_dirty = false;
 std::uintptr_t s_resident_min = std::numeric_limits<std::uintptr_t>::max();
 std::uintptr_t s_resident_max = 0U;
 bool s_gpu_tag_host_fallback = false;
-core::ProcessImageRange s_module_image{};
 
 void EnsureResidentHostIndex() noexcept
 {
@@ -80,69 +83,87 @@ void EnsureResidentHostIndex() noexcept
     s_resident_host_index_dirty = false;
 }
 
-bool InMainExecutableImage(std::uintptr_t addr) noexcept
+const ResidentRegion* FindResident(std::uint32_t address) noexcept
 {
-    const core::ProcessImageRange img = core::MainExecutableImageRange();
+    const std::span regions(s_resident_regions.data(), s_resident_region_count);
+    const auto it = std::ranges::upper_bound(regions, address, {}, &ResidentRegion::guest_base);
+    if (it == regions.begin())
+    {
+        return nullptr;
+    }
+    const auto& region = *(it - 1);
+    return address - region.guest_base < region.size ? &region : nullptr;
+}
+
+bool InImageRange(core::ProcessImageRange img, std::uintptr_t addr) noexcept
+{
     return img.begin < img.end && addr >= img.begin && addr < img.end;
 }
 
-bool InModuleImage(std::uintptr_t addr) noexcept
+std::uint32_t PackWindowAddress(core::ProcessImageRange img, const std::uint8_t* anchor,
+                                std::uint32_t base, std::uintptr_t addr) noexcept
 {
-    return s_module_image.begin < s_module_image.end && addr >= s_module_image.begin &&
-           addr < s_module_image.end;
-}
-
-std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
-{
-    if (InModuleImage(addr))
-    {
-        const std::uintptr_t offset = addr - s_module_image.begin;
-        if (offset < kModuleWindowSize)
-        {
-            return kModuleWindowBase + static_cast<std::uint32_t>(offset);
-        }
-    }
-    if (!InMainExecutableImage(addr))
+    if (anchor == nullptr || !InImageRange(img, addr))
     {
         return 0U;
     }
-    const auto delta =
-        static_cast<std::int64_t>(addr) -
-        static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(&s_static_anchor));
+    const auto delta = static_cast<std::int64_t>(addr) -
+                       static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(anchor));
     constexpr auto kHalf = static_cast<std::int64_t>(kStaticWindowHalf);
     if (delta > -kHalf && delta < kHalf)
     {
-        return kStaticWindowBase + static_cast<std::uint32_t>(delta);
+        return base + static_cast<std::uint32_t>(delta);
     }
     return 0U;
 }
 
+std::uint8_t* UnpackWindowAddress(core::ProcessImageRange img, const std::uint8_t* anchor,
+                                  std::uint32_t base, std::uint32_t address) noexcept
+{
+    if (anchor == nullptr)
+    {
+        return nullptr;
+    }
+    const std::uint8_t* const host =
+        anchor + (static_cast<std::int64_t>(address) - static_cast<std::int64_t>(base));
+    return InImageRange(img, reinterpret_cast<std::uintptr_t>(host))
+               ? const_cast<std::uint8_t*>(host)
+               : nullptr;
+}
+
+std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
+{
+    if (const std::uint32_t packed = PackWindowAddress(core::MainExecutableImageRange(),
+                                                       &s_static_anchor, kMainStaticBase, addr);
+        packed != 0U)
+    {
+        return packed;
+    }
+    return PackWindowAddress(s_static_image_range, s_static_anchor_override, kModuleStaticBase,
+                             addr);
+}
+
 std::uint8_t* UnpackStaticAddress(std::uint32_t address) noexcept
 {
-    std::uint8_t* const host = &s_static_anchor + (static_cast<std::int64_t>(address) -
-                                                   static_cast<std::int64_t>(kStaticWindowBase));
-    return InMainExecutableImage(reinterpret_cast<std::uintptr_t>(host)) ? host : nullptr;
-}
-
-std::uint8_t* UnpackModuleAddress(std::uint32_t address) noexcept
-{
-    if (s_module_image.begin >= s_module_image.end)
+    if (address - (kMainStaticBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
     {
-        return nullptr;
+        return UnpackWindowAddress(core::MainExecutableImageRange(), &s_static_anchor,
+                                   kMainStaticBase, address);
     }
-    const std::uintptr_t offset = static_cast<std::uintptr_t>(address - kModuleWindowBase);
-    if (offset >= s_module_image.end - s_module_image.begin)
+    if (address - (kModuleStaticBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
     {
-        return nullptr;
+        return UnpackWindowAddress(s_static_image_range, s_static_anchor_override,
+                                   kModuleStaticBase, address);
     }
-    return reinterpret_cast<std::uint8_t*>(s_module_image.begin + offset);
+    return nullptr;
 }
 }
 
-void RegisterModuleImage(const void* address) noexcept
+void SetStaticImageAnchor(const void* anchor) noexcept
 {
-    s_module_image =
-        address != nullptr ? core::ImageRangeForAddress(address) : core::ProcessImageRange{};
+    s_static_anchor_override = static_cast<const std::uint8_t*>(anchor);
+    s_static_image_range =
+        anchor != nullptr ? core::ImageRangeForAddress(anchor) : core::ProcessImageRange{};
 }
 
 void ClearResidentRegions() noexcept
@@ -177,28 +198,30 @@ void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept
     s_resident_max = std::max(s_resident_max, begin + size);
 }
 
+bool FitsSnapshotRegion(std::uint32_t address, std::uint64_t size) noexcept
+{
+    const auto fits = [address, size](std::uint32_t base, std::size_t capacity)
+    {
+        const auto offset = address - base;
+        return size != 0U && offset < capacity && size <= capacity - offset;
+    };
+    if (const auto* region = FindResident(address))
+    {
+        return fits(region->guest_base, region->size);
+    }
+    return fits(kRamBase, LowGuestRam().size()) || fits(kScratchpadBase, kScratchpadSize) ||
+           std::ranges::any_of(kArenaTable, [&fits](const ArenaDesc& arena)
+                               { return fits(arena.ps1_base, arena.size); });
+}
+
 std::uint8_t* HostPointer(std::uint32_t address)
 {
-    if (address - kResidentWindowBase < s_resident_next_offset && s_resident_region_count > 0U)
+    if (address - kResidentWindowBase < s_resident_next_offset)
     {
-        const std::span regions(s_resident_regions.data(), s_resident_region_count);
-        const auto it = std::ranges::upper_bound(regions, address, {}, &ResidentRegion::guest_base);
-        if (it != regions.begin())
-        {
-            const ResidentRegion& r = *(it - 1);
-            const std::uint32_t off = address - r.guest_base;
-            if (off < r.size)
-            {
-                return r.host_base + off;
-            }
-        }
-        return nullptr;
+        const auto* region = FindResident(address);
+        return region ? region->host_base + (address - region->guest_base) : nullptr;
     }
-    if (address - kModuleWindowBase < kModuleWindowSize)
-    {
-        return UnpackModuleAddress(address);
-    }
-    if (address - (kStaticWindowBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
+    if (address - (kMainStaticBase - kStaticWindowHalf) < kStaticCombinedSpan)
     {
         return UnpackStaticAddress(address);
     }
@@ -272,6 +295,15 @@ std::uint64_t EncodeGpuTagAddress(const void* host) noexcept
     {
         return static_cast<std::uint64_t>(guest);
     }
+    // Area packet lists use the head as the first tag, then link its encoded address again.
+    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    {
+        if ((raw >> kHighWordShift) == 0U &&
+            HostPointer(static_cast<std::uint32_t>(raw)) != nullptr)
+        {
+            return raw;
+        }
+    }
     s_gpu_tag_host_fallback = true;
     return masked;
 }
@@ -300,6 +332,9 @@ void* DecodeGpuTagAddress(std::uint64_t addr) noexcept
             return host;
         }
     }
+    // Copied links can bypass EncodeGpuTagAddress. Their raw host addresses are
+    // usable for this draw only and cannot survive snapshot relocation.
+    s_gpu_tag_host_fallback = true;
     return reinterpret_cast<void*>(static_cast<std::uintptr_t>(masked));
 }
 
@@ -335,22 +370,22 @@ void SeedKernelRam()
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void* bof3_host_ptr(std::uint32_t address)
+    void* psx_host_ptr(std::uint32_t address)
     {
         return psx::HostPointer(address);
     }
 
-    std::uint32_t bof3_guest_addr(const void* host)
+    std::uint32_t psx_guest_addr(const void* host)
     {
         return psx::PackableGuestAddress(host);
     }
 
-    std::uint64_t bof3_ot_encode_addr(std::uintptr_t addr)
+    std::uint64_t psx_ot_encode_addr(std::uintptr_t addr)
     {
         return psx::EncodeGpuTagAddress(reinterpret_cast<const void*>(addr));
     }
 
-    void* bof3_ot_decode_addr(std::uint64_t addr)
+    void* psx_ot_decode_addr(std::uint64_t addr)
     {
         return psx::DecodeGpuTagAddress(addr);
     }

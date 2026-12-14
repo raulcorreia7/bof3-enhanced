@@ -70,6 +70,8 @@ public:
     int Ready(std::uint8_t* result) const;
     int GetSector(void* destination, int words);
     int ReadSectors(int sectors, std::uint32_t* buffer, int mode);
+    /// Include a cold ISO file lookup in the pending read's startup time.
+    void IncludeFileLookup() noexcept;
     int ReadSync(std::uint8_t* result) const;
     int SetVolume(const CdAtvVolume& volume) const;
     void DeliverSectors(std::size_t fast_cap = kFastLoadSectorsPerFrame, bool is_pal = false);
@@ -97,7 +99,12 @@ public:
     [[nodiscard]] static std::uint64_t CyclesPerVBlank(bool is_pal = false) noexcept;
     [[nodiscard]] static std::uint64_t SectorCycles(bool double_speed) noexcept;
     [[nodiscard]] static std::uint64_t ReadStartOverheadCycles() noexcept;
-    [[nodiscard]] static std::uint64_t PauseCycles(bool double_speed) noexcept;
+    [[nodiscard]] static std::uint64_t StreamStopCycles() noexcept;
+
+    [[nodiscard]] static std::size_t SnapshotSize() noexcept;
+    [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] static bool ValidateSnapshot(std::span<const std::uint8_t> data) noexcept;
+    [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> data);
 
     [[nodiscard]] static std::uint32_t PosToLba(const CdLocation& pos) noexcept;
 
@@ -142,7 +149,7 @@ private:
     std::array<std::uint8_t, kResultBytes> m_pending_result{};
     std::size_t m_last_result_size = 0;
     std::size_t m_pending_result_size = 0;
-    int m_last_interrupt = 2;
+    int m_last_interrupt = 2; // CdlComplete
     std::uint32_t m_lba = 0;
     std::uint32_t m_head_lba = 0;
     unsigned m_getsector_calls = 0;
@@ -186,4 +193,8 @@ void SetFastCdLoad(bool enabled);
 
 [[nodiscard]] bool IsFastCdLoadEnabled();
 
-}
+[[nodiscard]] bool CaptureCdSnapshot(std::vector<std::uint8_t>& out);
+
+[[nodiscard]] bool RestoreCdSnapshot(std::span<const std::uint8_t> data);
+
+} // namespace psx

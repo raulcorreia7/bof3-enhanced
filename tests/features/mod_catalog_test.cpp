@@ -1,0 +1,71 @@
+#include "features/mods/mod_catalog.h"
+
+#include <cstddef>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace
+{
+bool IsolatedPacks()
+{
+    const auto mods = engine::DiscoverMods("valid");
+    constexpr std::size_t kExpected = 4;
+    if (mods.size() != kExpected)
+    {
+        return false;
+    }
+    const auto& first = mods.front();
+    const auto& last = mods.back();
+    return first.id == "zulu" && first.name == "First theme" && !first.mod &&
+           first.theme == "color = 1" && first.profile.empty() && mods[1].theme == "color = 1" &&
+           mods[2].profile == "scale = 2" && last.id == "alpha-test" && last.theme == "color = 2";
+}
+
+bool BundledPacks()
+{
+    const auto mods = engine::DiscoverMods("bundle");
+    constexpr std::size_t kExpected = 4;
+    if (mods.size() != kExpected)
+    {
+        return false;
+    }
+    // Bundles expand in filename order: languages.pk4, then themes.pk4.
+    std::string emblem(256, '0');
+    for (std::size_t i = 0; i < emblem.size(); i += 4)
+    {
+        emblem.replace(i, 4, "0123");
+    }
+    return mods[0].id == "locale-en" && mods[0].localization == "tab.game.label = \"Game\"" &&
+           mods[0].font_hex.empty() && mods[1].id == "locale-ja-jp" &&
+           mods[1].font_hex == "glyphs" && mods[2].id == "lagoon" && mods[2].name == "Lagoon" &&
+           mods[2].theme == "backdrop = 1\nemblem = \"" + emblem + "\"\n" &&
+           mods[3].id == "orchid" && mods[3].theme == "backdrop = 2";
+}
+
+bool Limited()
+{
+    constexpr auto kMaxPacks = 32U;
+    const auto mods = engine::DiscoverMods("limit");
+    return mods.size() == kMaxPacks && mods.front().id == "aa" && mods.back().id == "bf";
+}
+}
+
+int main(int argc, char** argv)
+{
+    if (!IsolatedPacks() || !BundledPacks() || !Limited())
+    {
+        std::fputs("Pack order, isolation, content or limit failed\n", stderr);
+        return 1;
+    }
+    for (int i = 1; i < argc; ++i)
+    {
+        const auto* path = argv[i];
+        if (!engine::DiscoverMods(path).empty())
+        {
+            std::fprintf(stderr, "Unexpected pack in %s\n", path);
+            return 1;
+        }
+    }
+    return 0;
+}

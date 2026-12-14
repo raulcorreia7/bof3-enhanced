@@ -1,0 +1,154 @@
+#pragma once
+
+#include "features/mods/v1/manifest.h"
+#include "runtime/diagnostics/metrics.h"
+#include "runtime/game.h"
+#include "runtime/input/keybindings.h"
+#include "runtime/settings/options.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace frontend
+{
+class AudioOut;
+}
+
+namespace core
+{
+class RewindBuffer;
+}
+
+namespace psx
+{
+class IDiscSource;
+}
+
+namespace machine
+{
+class Machine;
+}
+
+namespace engine
+{
+using frontend::AudioOut;
+class CCheats;
+class COverlayBridge;
+class IInput;
+struct OverlayState;
+
+void SyncRestoredRng(machine::Machine& machine, Settings* settings, bool vanilla);
+
+enum class BootPhase : std::uint8_t
+{
+    Running = 0,
+    Picker = 1,
+    Fatal = 2,
+};
+
+struct OverlayConfig
+{
+    const machine::Game* game = nullptr;
+    machine::Machine* machine = nullptr;
+    psx::IDiscSource* disc = nullptr;
+    Settings* settings = nullptr;
+    CCheats* cheats = nullptr;
+    std::function<MetricsTracker*()> metrics = {};
+    IInput* input = nullptr;
+    AudioOut* audio = nullptr;
+    std::function<machine::Machine*()> reset_machine = {};
+    std::function<machine::Machine*()> reset_to_title = {};
+    std::function<bool()> open_card_save = {};
+    std::function<bool()> save_suspend = {};
+#if BOF3_FEATURE_REWIND
+    /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
+    /// enable, freed on disable), so callers must not cache the pointer across settings changes.
+    std::function<core::RewindBuffer*()> rewind_buffer = {};
+#endif
+    std::function<std::size_t()> mod_count = {};
+    std::function<std::string(std::size_t)> mod_name = {};
+    std::function<std::string(std::size_t)> mod_help = {};
+    std::function<bool(std::size_t)> mod_enabled = {};
+    std::function<const modding::v1::Manifest*(std::size_t)> mod_info = {};
+    std::function<bool(std::size_t)> mod_needs_consent = {};
+    std::function<bool(std::size_t)> consent_mod = {};
+    std::function<int(std::size_t, std::size_t)> mod_setting = {};
+    std::function<bool(std::size_t, std::size_t, int)> set_mod_setting = {};
+    std::function<bool(std::size_t)> toggle_mod = {};
+    std::function<std::string()> mod_manifest = {};
+    std::function<void()> on_settings_changed = {};
+    std::filesystem::path settings_file;
+    const LaunchOverrides* launch_overrides = nullptr;
+    std::filesystem::path save_dir;
+    std::filesystem::path data_dir;
+    bool force_fast_cd_load = false;
+    bool offscreen = false;
+    bool vanilla = false;
+    std::string initial_surface;
+    std::vector<std::string> languages = {};
+    std::function<int()> language_index = {};
+    std::function<bool(int)> select_language = {};
+};
+
+class OverlayController
+{
+public:
+    OverlayController();
+    ~OverlayController();
+
+    OverlayController(const OverlayController&) = delete;
+    OverlayController& operator=(const OverlayController&) = delete;
+
+    void Install(const OverlayConfig& config);
+    void Close();
+
+    [[nodiscard]] bool IsPaused() const;
+    [[nodiscard]] unsigned FastForwardSteps() const;
+    [[nodiscard]] bool IsUncappedFastForward() const;
+
+    void ShowMessage(std::string_view message);
+    void PlayCue(std::string_view cue);
+    void StepPaused();
+    [[nodiscard]] bool ProcessPendingSaveState();
+    void StepPendingCardSave();
+    [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept;
+    std::uint16_t FilterTitleSettingsPad(std::uint16_t pad);
+    void PollFastForward(const RouterOutput& router);
+    void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
+                     bool allow_rewind_capture = true);
+    void ResetRewindHistory(std::uint64_t current_vsync);
+
+    [[nodiscard]] OverlayState& State() noexcept { return *m_state; }
+
+    [[nodiscard]] const OverlayState& State() const noexcept { return *m_state; }
+
+private:
+    std::unique_ptr<OverlayState> m_state;
+    std::unique_ptr<COverlayBridge> m_bridge;
+};
+
+void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);
+
+using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
+
+std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,
+                              std::string_view reason);
+std::filesystem::path ExecutableDir();
+[[nodiscard]] bool IsPortableMode();
+std::filesystem::path SettingsDir(std::string_view config_name);
+bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
+                const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
+void ShowFatal(const machine::Game& game, std::string_view sentence);
+
+bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check);
+void RunBootFatal(const machine::Game& game, std::string_view sentence,
+                  const std::filesystem::path& log_path);
+
+}

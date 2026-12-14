@@ -1,0 +1,12 @@
+id: no-raw-shared-library
+valid:
+  - 'auto handle = frontend::OpenSharedLibrary(path, error);'
+  - 'auto fn = frontend::FindSharedLibraryFunction(handle, symbol, error);'
+  - 'frontend::CloseSharedLibrary(handle);'
+invalid:
+  - 'auto handle = SDL_LoadObject(name);'
+  - 'auto fn = SDL_LoadFunction(handle, symbol);'
+  - 'SDL_UnloadObject(handle);'
+  - 'auto handle = dlopen(name, flags);'
+  - 'auto handle = LoadLibraryW(name);'
+  - 'auto fn = ::GetProcAddress(handle, name);'

@@ -1,2 +1,6 @@
-# Vendored sources: check them out byte for byte.
+# Vendored sources are hashed (third_party/vendor.toml): check them out byte for byte.
+third_party/libzip/** -text
+third_party/luau/** -text
 third_party/minicoro/** -text
+third_party/pl_mpeg/** -text
+third_party/tomlplusplus/** -text

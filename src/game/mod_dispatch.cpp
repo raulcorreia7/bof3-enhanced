@@ -1,0 +1,195 @@
+#include "game/mod_dispatch.h"
+
+#include "game/hooks.h"
+#include "game/mod_hook_table.h"
+
+#include "mod/mod_api_v1.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+namespace
+{
+const ModHost* s_host = nullptr;
+
+using ArgBuffer = std::array<std::int64_t, MOD_HOOK_MAX_ARGS>;
+
+bool Unpack(const ModHook& hook, std::va_list context, ArgBuffer& args)
+{
+    for (std::size_t i = 0; i < hook.argc; ++i)
+    {
+        if (hook.arg_types[i] == MOD_ARG_FLAGS)
+        {
+            return false;
+        }
+        args[i] = va_arg(context, int);
+    }
+    return true;
+}
+}
+
+namespace game
+{
+
+bool SetModHost(const ModHost* host) noexcept
+{
+    if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
+    {
+        return false;
+    }
+    s_host = host;
+    if (host == nullptr)
+    {
+        SetHookSlot(HookSlot::Mod, nullptr, nullptr);
+        for (const ModHook& func : kModFuncs)
+        {
+            SetHookFuncHandler(func.id, nullptr);
+        }
+    }
+    else
+    {
+        SetHookSlot(HookSlot::Mod, &ModHookValue, &ModHookEvent);
+        for (const ModHook& func : kModFuncs)
+        {
+            SetHookFuncHandler(func.id, host->func_call != nullptr ? &ModHookFuncCall : nullptr);
+        }
+        ApplyModToggles();
+    }
+    return true;
+}
+
+const ModHost* InstalledModHost() noexcept
+{
+    return s_host;
+}
+
+const ModHook* FindModHook(int id) noexcept
+{
+    if (id < 0 || static_cast<std::size_t>(id) >= kModHookIndex.size())
+    {
+        return nullptr;
+    }
+    const int position = kModHookIndex[static_cast<std::size_t>(id)];
+    return position < 0 ? nullptr : &kModHooks[static_cast<std::size_t>(position)];
+}
+
+const ModHook* FindModFunc(int id) noexcept
+{
+    if (id < 0 || static_cast<std::size_t>(id) >= kModFuncIndex.size())
+    {
+        return nullptr;
+    }
+    const int position = kModFuncIndex[static_cast<std::size_t>(id)];
+    return position < 0 ? nullptr : &kModFuncs[static_cast<std::size_t>(position)];
+}
+
+const ModHook* FindModFix(int id) noexcept
+{
+    for (const ModHook& fix : kModFixes)
+    {
+        if (std::cmp_equal(fix.id, id))
+        {
+            return &fix;
+        }
+    }
+    return nullptr;
+}
+
+const ModHook* FindModFeature(int id) noexcept
+{
+    for (const ModHook& feature : kModFeatures)
+    {
+        if (std::cmp_equal(feature.id, id))
+        {
+            return &feature;
+        }
+    }
+    return nullptr;
+}
+
+std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context)
+{
+    const ModHook* hook = FindModHook(id);
+    ArgBuffer args{};
+    if (s_host == nullptr || s_host->filter == nullptr || hook == nullptr ||
+        hook->kind != MOD_HOOK_VALUE || !Unpack(*hook, context, args))
+    {
+        return value;
+    }
+    std::int64_t low = std::numeric_limits<std::int64_t>::min();
+    std::int64_t high = std::numeric_limits<std::int64_t>::max();
+    if (hook->has_range != 0U)
+    {
+        low = hook->range_min;
+        high = hook->range_max_arg == MOD_HOOK_NO_ARG
+                   ? hook->range_max
+                   : std::min(hook->range_max, args[hook->range_max_arg]);
+    }
+    const std::int64_t result =
+        s_host->filter(s_host->context, hook, value, args.data(), low, high);
+    if (result < low || result > high)
+    {
+        if (s_host->reject != nullptr)
+        {
+            s_host->reject(s_host->context, hook, result);
+        }
+        return value;
+    }
+    return result;
+}
+
+int ModHookEvent(int id, std::va_list context)
+{
+    const ModHook* hook = FindModHook(id);
+    ArgBuffer args{};
+    if (s_host == nullptr || s_host->notify == nullptr || hook == nullptr ||
+        hook->kind != MOD_HOOK_EVENT || !Unpack(*hook, context, args))
+    {
+        return 0;
+    }
+    const int result = s_host->notify(s_host->context, hook, args.data());
+    if (result != 0 && hook->cancel == 0U)
+    {
+        if (s_host->reject != nullptr)
+        {
+            s_host->reject(s_host->context, hook, result);
+        }
+        return 0;
+    }
+    return result != 0 ? 1 : 0;
+}
+
+int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)
+{
+    const ModHook* hook = FindModFunc(id);
+    ArgBuffer unpacked{};
+    if (s_host == nullptr || s_host->func_call == nullptr || hook == nullptr ||
+        hook->kind != MOD_HOOK_FUNC || !Unpack(*hook, args, unpacked))
+    {
+        return 0;
+    }
+    return s_host->func_call(s_host->context, hook, out_ret, unpacked.data()) != 0 ? 1 : 0;
+}
+
+void ApplyModToggles() noexcept
+{
+    if (s_host == nullptr || s_host->toggle == nullptr)
+    {
+        return;
+    }
+    for (const ModHook& fix : kModFixes)
+    {
+        const int state = s_host->toggle(s_host->context, &fix);
+        if (state >= 0)
+        {
+            SetHookFix(fix.id, state != 0);
+        }
+    }
+}
+
+}

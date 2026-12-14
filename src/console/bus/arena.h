@@ -37,6 +37,7 @@ enum class ArenaId : std::uint8_t
     AreaCode = 13,
     MapBundle = 14,
     SndHeap = 15,
+    Scratchpad = 16,
 };
 
 struct ArenaDesc
@@ -66,10 +67,71 @@ inline constexpr std::array<ArenaDesc, kArenaCount> kArenaTable{{
     {ArenaId::SndHeap, "snd_heap", 0x8011A000U, 0x026000U},
 }};
 
+// Host-only transfer metadata. A reference can be queued, but access requires a live borrow.
+struct ArenaReference
+{
+    ArenaId owner;
+    std::uint32_t address;
+    std::size_t size;
+    std::size_t alignment;
+    std::uint64_t generation;
+};
+
+// Lifetime totals for checked transfers only. Excluded from canonical snapshots.
+// Each high-water mark is the greatest exclusive byte offset reached in that owner.
+struct ArenaDiagnostics
+{
+    std::array<std::size_t, kArenaCount + 1U> high_water_bytes{};
+    std::uint64_t stale_references = 0U;
+};
+
+class MemoryArenas;
+
+class ArenaBorrow
+{
+public:
+    ArenaBorrow(const ArenaBorrow&) = delete;
+    ArenaBorrow& operator=(const ArenaBorrow&) = delete;
+    ~ArenaBorrow();
+
+    [[nodiscard]] std::span<std::uint8_t> Bytes() const noexcept { return m_bytes; }
+
+private:
+    friend class MemoryArenas;
+    ArenaBorrow() = default;
+    ArenaBorrow(MemoryArenas& arenas, std::span<std::uint8_t> bytes) noexcept;
+
+    MemoryArenas* m_arenas = nullptr;
+    std::span<std::uint8_t> m_bytes{};
+};
+
 class MemoryArenas
 {
 public:
-    MemoryArenas() noexcept = default;
+    MemoryArenas() noexcept;
+    ~MemoryArenas();
+    MemoryArenas(const MemoryArenas&) = delete;
+    MemoryArenas& operator=(const MemoryArenas&) = delete;
+
+    // Stamp a guest interval with this timeline. Borrow checks the owner, nonzero extent
+    // and power-of-two alignment (up to kArenaAlign) against both guest and host layout.
+    [[nodiscard]] ArenaReference Reference(ArenaId owner, std::uint32_t address, std::size_t size,
+                                           std::size_t alignment = 1U) const noexcept;
+    // Invalid references yield an empty byte span. The arena must outlive the borrow,
+    // and the borrow must outlive the transfer.
+    [[nodiscard]] ArenaBorrow Borrow(ArenaReference ref) noexcept;
+
+    [[nodiscard]] const ArenaDiagnostics& Diagnostics() const noexcept { return m_diagnostics; }
+
+    // A transfer through any alias of the external buffers pins the backing.
+    [[nodiscard]] bool HasBorrows() const noexcept;
+
+    // Reset and rebind invalidate prior references. Both fail unchanged during a borrow.
+    [[nodiscard]] bool TryReset() noexcept;
+    // Null spans select owned storage. External buffers must be aligned, disjoint and
+    // cover the slab and scratchpad (including kArenaAlign bytes of host padding).
+    [[nodiscard]] bool TryBindExternal(std::span<std::uint8_t> slab,
+                                       std::span<std::uint8_t> scratchpad) noexcept;
 
     void Reset() noexcept;
     void BindExternal(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
@@ -86,6 +148,16 @@ public:
     [[nodiscard]] const std::uint8_t* Resolve(std::uint32_t ps1_addr) const noexcept;
     [[nodiscard]] std::uint32_t GuestAddress(const void* host) const noexcept;
 
+    [[nodiscard]] static constexpr std::size_t SnapshotSize() noexcept
+    {
+        return kArenaTotalBytes + kArenaScratchpadBytes;
+    }
+
+    [[nodiscard]] bool CanonicalizeScratchpad(std::span<std::uint8_t> out) const noexcept;
+    [[nodiscard]] bool RestoreCanonicalScratchpad(std::span<const std::uint8_t> in) noexcept;
+    [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& out) const;
+    [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> in) noexcept;
+
 private:
     struct alignas(kArenaAlign) AlignedBlock
     {
@@ -94,16 +166,24 @@ private:
 
     static constexpr std::size_t kArenaBlockCount = kArenaTotalBytes / kArenaAlign;
 
-    MemoryArenas(std::uint8_t* external_slab, std::uint8_t* external_scratchpad) noexcept;
-    friend MemoryArenas& DefaultArenas();
-    friend void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
+    friend class ArenaBorrow;
+    friend bool TryBindDefaultArenas(std::span<std::uint8_t> slab,
+                                     std::span<std::uint8_t> scratchpad) noexcept;
 
+    void InvalidateReferences() noexcept;
+    [[nodiscard]] bool SharesBacking(const MemoryArenas& other) const noexcept;
+
+    [[nodiscard]] bool CanBind(std::span<std::uint8_t> slab,
+                               std::span<std::uint8_t> scratchpad) const noexcept;
     void EnsureOwnSlab() const;
     [[nodiscard]] std::uint8_t* SlabData() noexcept;
     [[nodiscard]] const std::uint8_t* SlabData() const noexcept;
     [[nodiscard]] std::uint8_t* ScratchpadData() noexcept;
     [[nodiscard]] const std::uint8_t* ScratchpadData() const noexcept;
 
+    std::uint64_t m_generation;
+    std::size_t m_borrows = 0U;
+    ArenaDiagnostics m_diagnostics{};
     mutable std::unique_ptr<AlignedBlock[]> m_slab;
     std::uint8_t* m_external_slab = nullptr;
     alignas(
@@ -113,9 +193,12 @@ private:
 
 [[nodiscard]] MemoryArenas* ActiveArenas();
 MemoryArenas* SetActiveArenas(MemoryArenas* arenas) noexcept;
+// Check both bindings before publishing either. A failed bind preserves both timelines.
+[[nodiscard]] bool TryBindDefaultArenas(std::span<std::uint8_t> slab,
+                                        std::span<std::uint8_t> scratchpad) noexcept;
 void BindDefaultArenas(std::uint8_t* slab, std::uint8_t* scratchpad) noexcept;
 
-}
+} // namespace psx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

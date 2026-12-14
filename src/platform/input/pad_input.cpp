@@ -1,10 +1,14 @@
 #include "platform/input/pad_input.h"
 
+#include "console/pad_bits.h"
+
+#include "base/geometry.h"
 #include "base/log.h"
 #include "base/math.h"
 #include "base/raii.h"
-#include "console/pad_bits.h"
-
+#include "platform/input/touch_pad.h"
+#include "platform/video/touch_overlay.h"
+#include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
 #include <SDL3/SDL_events.h>
@@ -14,18 +18,23 @@
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_platform.h>
+#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 
-namespace host
+namespace frontend
 {
 namespace
 {
@@ -72,7 +81,7 @@ constexpr std::array<PadBtnEntry, 15> kGamepadTable = {{
     {SDL_GAMEPAD_BUTTON_BACK, psx::PadToken::Back, psx::PadBit::kSelect},
     {SDL_GAMEPAD_BUTTON_GUIDE, psx::PadToken::Guide, 0U},
 }};
-}
+} // namespace
 
 std::uint16_t PollDefaultKeyboard()
 {
@@ -132,26 +141,6 @@ template <typename Fn> void ForEachGamepadId(Fn&& fn)
     }
 }
 
-psx::PadDeviceState SampleAnyGamepad()
-{
-    psx::PadDeviceState out{};
-    ForEachGamepadId(
-        [&](SDL_JoystickID id)
-        {
-            SDL_Gamepad* existing = SDL_GetGamepadFromID(id);
-            SDL_Gamepad* gp = existing != nullptr ? existing : SDL_OpenGamepad(id);
-            if (gp != nullptr)
-            {
-                MergeGamepadState(gp, out);
-                if (existing == nullptr)
-                {
-                    SDL_CloseGamepad(gp);
-                }
-            }
-        });
-    return out;
-}
-
 std::uint16_t PadStateToDigital(const psx::PadDeviceState& s) noexcept
 {
     std::uint16_t mask = 0U;
@@ -175,8 +164,9 @@ void GamepadPool::Deleter::operator()(SDL_Gamepad* pad) const noexcept
     SDL_CloseGamepad(pad);
 }
 
-bool GamepadPool::OpenConnected(bool log_events)
+void ConfigureGamepadHints()
 {
+    // SDL can start device discovery with video, before the first gamepad opens.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
 #if defined(__linux__)
     for (const char* hint : {SDL_HINT_HIDAPI_LIBUSB, SDL_HINT_HIDAPI_UDEV,
@@ -186,6 +176,11 @@ bool GamepadPool::OpenConnected(bool log_events)
     }
     SDL_SetHintWithPriority("SDL_JOYSTICK_DISABLE_UDEV", "1", SDL_HINT_DEFAULT);
 #endif
+}
+
+bool GamepadPool::OpenConnected(bool log_events)
+{
+    ConfigureGamepadHints();
     const bool ok = SDL_WasInit(SDL_INIT_GAMEPAD) != 0U || SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     ForEachGamepadId([&](SDL_JoystickID id)
                      { (void)Add(static_cast<std::uint32_t>(id), log_events); });
@@ -194,6 +189,8 @@ bool GamepadPool::OpenConnected(bool log_events)
 
 void GamepadPool::Close()
 {
+    StopRumble();
+    m_last_active_id = 0U;
     m_pads = {};
     m_count = 0U;
 }
@@ -244,6 +241,11 @@ bool GamepadPool::Remove(std::uint32_t id, bool log_events)
         {
             continue;
         }
+        if (m_last_active_id == id)
+        {
+            StopRumble();
+            m_last_active_id = 0U;
+        }
         if (log_events)
         {
             core::Log::Info("input", "gamepad disconnected: \"{}\"", PadName(m_pads[i].pad.get()));
@@ -255,6 +257,58 @@ bool GamepadPool::Remove(std::uint32_t id, bool log_events)
         return true;
     }
     return false;
+}
+
+SDL_Gamepad* GamepadPool::FindConnectedPad(std::uint32_t id) const noexcept
+{
+    const auto slots = std::span(m_pads.data(), m_count);
+    const auto slot = std::ranges::find(slots, id, &Slot::id);
+    if (slot == slots.end() || !slot->pad || !SDL_GamepadConnected(slot->pad.get()))
+    {
+        return nullptr;
+    }
+    return slot->pad.get();
+}
+
+void GamepadPool::NoteActivity(std::uint32_t id) noexcept
+{
+    if (id == m_last_active_id || FindConnectedPad(id) == nullptr)
+    {
+        return;
+    }
+    StopRumble();
+    m_last_active_id = id;
+}
+
+bool GamepadPool::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
+                         std::uint32_t duration_ms) noexcept
+{
+    if ((low_frequency == 0U && high_frequency == 0U) || duration_ms == 0U)
+    {
+        StopRumble();
+        return false;
+    }
+    SDL_Gamepad* pad = FindConnectedPad(m_last_active_id);
+    if (pad == nullptr || !SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad),
+                                                  SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
+    {
+        return false;
+    }
+    const bool started = SDL_RumbleGamepad(pad, low_frequency, high_frequency, duration_ms);
+    m_rumbling = m_rumbling || started;
+    return started;
+}
+
+void GamepadPool::StopRumble() noexcept
+{
+    if (!std::exchange(m_rumbling, false))
+    {
+        return;
+    }
+    if (SDL_Gamepad* pad = FindConnectedPad(m_last_active_id))
+    {
+        (void)SDL_RumbleGamepad(pad, 0U, 0U, 0U);
+    }
 }
 
 int GamepadPool::ConnectedCount() const noexcept
@@ -305,85 +359,6 @@ int GamepadPool::Sample(psx::PadDeviceState& out) const
 
 namespace
 {
-struct TouchRectZone
-{
-    float x0;
-    float y0;
-    float x1;
-    float y1;
-    std::uint16_t bit;
-};
-
-struct TouchCrossZone
-{
-    float x0;
-    float x1;
-    float cx;
-    float cy;
-    std::uint16_t left;
-    std::uint16_t right;
-    std::uint16_t up;
-    std::uint16_t down;
-};
-
-constexpr float kTouchCrossTop = 0.45F;
-constexpr float kTouchDeadzone = 0.025F;
-constexpr std::array<TouchRectZone, 6> kTouchRectZones = {{
-    {0.00F, 0.00F, 0.14F, 0.25F, psx::PadBit::kL2},
-    {0.14F, 0.00F, 0.30F, 0.25F, psx::PadBit::kL1},
-    {0.70F, 0.00F, 0.86F, 0.25F, psx::PadBit::kR1},
-    {0.86F, 0.00F, 1.00F, 0.25F, psx::PadBit::kR2},
-    {0.35F, 0.80F, 0.50F, 1.00F, psx::PadBit::kSelect},
-    {0.50F, 0.80F, 0.65F, 1.00F, psx::PadBit::kStart},
-}};
-constexpr std::array<TouchCrossZone, 2> kTouchCrossZones = {{
-    {0.00F, 0.30F, 0.15F, 0.72F, psx::PadBit::kLeft, psx::PadBit::kRight, psx::PadBit::kUp,
-     psx::PadBit::kDown},
-    {0.70F, 1.00F, 0.85F, 0.72F, psx::PadBit::kSquare, psx::PadBit::kCircle, psx::PadBit::kTriangle,
-     psx::PadBit::kCross},
-}};
-
-std::uint16_t MatchCrossZone(const TouchCrossZone& c, float x, float y) noexcept
-{
-    const float dx = x - c.cx;
-    const float dy = y - c.cy;
-    if (std::fabs(dx) < kTouchDeadzone && std::fabs(dy) < kTouchDeadzone)
-    {
-        return 0U;
-    }
-    if (std::fabs(dx) >= std::fabs(dy))
-    {
-        return dx < 0.0F ? c.left : c.right;
-    }
-    return dy < 0.0F ? c.up : c.down;
-}
-}
-
-std::uint16_t TouchPointToPadBit(float x, float y) noexcept
-{
-    for (const TouchRectZone& z : kTouchRectZones)
-    {
-        if (x >= z.x0 && x < z.x1 && y >= z.y0 && y <= z.y1)
-        {
-            return z.bit;
-        }
-    }
-    if (y < kTouchCrossTop)
-    {
-        return 0U;
-    }
-    for (const TouchCrossZone& c : kTouchCrossZones)
-    {
-        if (x >= c.x0 && x <= c.x1)
-        {
-            return MatchCrossZone(c, x, y);
-        }
-    }
-    return 0U;
-}
-
-namespace
-{
 void HandleHostKeyDown(const SDL_KeyboardEvent& key)
 {
     if (key.repeat)
@@ -400,109 +375,206 @@ void HandleHostKeyDown(const SDL_KeyboardEvent& key)
         ToggleFullscreen();
     }
 }
+} // namespace
+
+namespace
+{
+constexpr std::array<std::string_view, 2> kTouchFirstPlatforms = {"Android", "iOS"};
+
+bool TouchFirstPlatform()
+{
+    const std::string_view platform = SDL_GetPlatform();
+    return std::ranges::find(kTouchFirstPlatforms, platform) != kTouchFirstPlatforms.end();
+}
+} // namespace
+
+class TouchEvents final : public IEventListener
+{
+public:
+    explicit TouchEvents(TouchInput& touch) noexcept : m_touch(touch) {}
+
+    void OnEvent(const SDL_Event& event) override
+    {
+        const SDL_TouchFingerEvent& f = event.tfinger;
+        switch (event.type)
+        {
+        case SDL_EVENT_WINDOW_RESIZED:
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+            m_touch.WindowChanged(event.window.windowID);
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_FINGER_CANCELED:
+            m_touch.Release();
+            break;
+        case SDL_EVENT_KEY_DOWN:
+            if (event.key.key == SDLK_AC_BACK && !event.key.repeat)
+            {
+                m_touch.Back();
+            }
+            break;
+        case SDL_EVENT_FINGER_DOWN:
+            m_touch.Finger(FingerPhase::Down, f.fingerID, f.windowID, {f.x, f.y});
+            break;
+        case SDL_EVENT_FINGER_MOTION:
+            m_touch.Finger(FingerPhase::Move, f.fingerID, f.windowID, {f.x, f.y});
+            break;
+        case SDL_EVENT_FINGER_UP:
+            m_touch.Finger(FingerPhase::Up, f.fingerID, f.windowID, {f.x, f.y});
+            break;
+        default:
+            break;
+        }
+    }
+
+private:
+    TouchInput& m_touch;
+};
+
+TouchInput::TouchInput(bool shortcuts)
+    : m_events(std::make_unique<TouchEvents>(*this)), m_shortcuts(shortcuts),
+      m_active(TouchFirstPlatform())
+{
+}
+
+TouchInput::~TouchInput() = default;
+
+void TouchInput::Configure(std::uint32_t window_id)
+{
+    SDL_Window* window = SDL_GetWindowFromID(window_id);
+    int width = 0;
+    int height = 0;
+    SDL_Rect safe{};
+    if (window == nullptr || !SDL_GetWindowSize(window, &width, &height) ||
+        !SDL_GetWindowSafeArea(window, &safe))
+    {
+        return;
+    }
+    const float density = SDL_GetWindowPixelDensity(window);
+    const float scale = SDL_GetWindowDisplayScale(window);
+    m_window = window_id;
+    m_size = {static_cast<float>(width), static_cast<float>(height)};
+    m_pad.Configure(TouchLayoutInput{
+        .size = m_size,
+        .safe = {.left = static_cast<float>(safe.x),
+                 .top = static_cast<float>(safe.y),
+                 .right = static_cast<float>(width - safe.x - safe.w),
+                 .bottom = static_cast<float>(height - safe.y - safe.h)},
+        .units_per_point = density > 0.0F && scale > 0.0F ? scale / density : 1.0F,
+        .shortcuts = m_shortcuts,
+    });
+}
+
+void TouchInput::ConfigureFromHostWindow()
+{
+    if (m_active && m_window == 0U && HostWindow() != nullptr)
+    {
+        Configure(SDL_GetWindowID(HostWindow()));
+    }
+}
+
+void TouchInput::Release() noexcept
+{
+    m_pad.ReleaseAll();
+    m_back = false;
+}
+
+void TouchInput::WindowChanged(std::uint32_t window_id)
+{
+    if (m_active)
+    {
+        Configure(window_id);
+    }
+}
+
+void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t window_id,
+                        core::Vec2 normalized)
+{
+    if (phase == FingerPhase::Down && (!m_active || window_id != m_window))
+    {
+        m_active = true;
+        Configure(window_id);
+    }
+    const core::Vec2 position{normalized.x * m_size.x, normalized.y * m_size.y};
+    switch (phase)
+    {
+    case FingerPhase::Down:
+        (void)m_pad.FingerDown(id, position);
+        break;
+    case FingerPhase::Move:
+        m_pad.FingerMove(id, position);
+        break;
+    case FingerPhase::Up:
+        m_pad.FingerUp(id);
+        break;
+    }
 }
 
 DefaultPadHost::DefaultPadHost()
 {
     (void)m_pads.OpenConnected();
+    m_touch.ConfigureFromHostWindow();
+    if (m_touch.Active())
+    {
+        ShowTouchOverlay();
+    }
     SetHostEventListener(HostEventPriority::Input, this);
 }
 
 DefaultPadHost::~DefaultPadHost()
 {
     RemoveHostEventListener(HostEventPriority::Input, this);
-}
-
-void DefaultPadHost::UpdateFinger(std::uint64_t id, float x, float y) noexcept
-{
-    for (std::size_t i = 0U; i < m_finger_count; ++i)
+    if (m_overlay)
     {
-        if (m_fingers[i].id == id)
-        {
-            m_fingers[i].x = x;
-            m_fingers[i].y = y;
-            return;
-        }
-    }
-    if (m_finger_count < kMaxTouchFingers)
-    {
-        m_fingers[m_finger_count++] = TouchFinger{.id = id, .x = x, .y = y};
+        SetOverlayHooks(nullptr);
+        m_overlay->OnDestroy();
     }
 }
 
-void DefaultPadHost::ReleaseFinger(std::uint64_t id) noexcept
+void DefaultPadHost::ShowTouchOverlay()
 {
-    for (std::size_t i = 0U; i < m_finger_count; ++i)
-    {
-        if (m_fingers[i].id == id)
-        {
-            m_fingers[i] = m_fingers[--m_finger_count];
-            return;
-        }
-    }
-}
-
-std::uint16_t DefaultPadHost::PollTouch() const noexcept
-{
-    std::uint16_t mask = 0U;
-    for (std::size_t i = 0U; i < m_finger_count; ++i)
-    {
-        mask =
-            static_cast<std::uint16_t>(mask | TouchPointToPadBit(m_fingers[i].x, m_fingers[i].y));
-    }
-    return mask;
+    m_overlay = MakeTouchOverlay(m_touch.Pad());
+    SetOverlayHooks(m_overlay.get());
 }
 
 void DefaultPadHost::OnEvent(const SDL_Event& event)
 {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED)
     {
-        const auto id = static_cast<std::uint32_t>(event.gdevice.which);
-        if (!m_pads.HasId(id))
-        {
-            m_pending_pads.push_back(id);
-        }
+        (void)m_pads.Add(static_cast<std::uint32_t>(event.gdevice.which));
     }
     else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
-        const auto id = static_cast<std::uint32_t>(event.gdevice.which);
-        std::erase(m_pending_pads, id);
-        (void)m_pads.Remove(id);
+        (void)m_pads.Remove(static_cast<std::uint32_t>(event.gdevice.which));
     }
     else if (event.type == SDL_EVENT_KEY_DOWN)
     {
         HandleHostKeyDown(event.key);
     }
-    else if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_MOTION)
+    m_touch.Events().OnEvent(event);
+    if (m_touch.Active() && !m_overlay)
     {
-        UpdateFinger(static_cast<std::uint64_t>(event.tfinger.fingerID), event.tfinger.x,
-                     event.tfinger.y);
-    }
-    else if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
-    {
-        ReleaseFinger(static_cast<std::uint64_t>(event.tfinger.fingerID));
+        ShowTouchOverlay();
     }
 }
 
-std::uint16_t DefaultPadHost::PollPort1() const
+std::uint16_t DefaultPadHost::PollPort1()
 {
-    if (!m_pending_pads.empty())
-    {
-        (void)m_pads.Add(m_pending_pads.front());
-        m_pending_pads.erase(m_pending_pads.begin());
-    }
     if (!IsWindowFocused())
     {
+        m_touch.Release();
         return 0U;
     }
     psx::PadDeviceState snap{};
     const int connected = m_pads.Sample(snap);
     auto mask = static_cast<std::uint16_t>(PollDefaultKeyboard() | PadStateToDigital(snap));
-    if (connected == 0 && m_finger_count > 0U)
-    {
-        mask = static_cast<std::uint16_t>(mask | PollTouch());
-    }
+    m_touch.ConfigureFromHostWindow();
+    m_touch.Pad().SetGamepadConnected(connected > 0);
+    mask = static_cast<std::uint16_t>(mask | PadStateToDigital(m_touch.Pad().State()));
+    m_touch.Pad().Latch();
     return mask;
 }
 
-}
+} // namespace frontend

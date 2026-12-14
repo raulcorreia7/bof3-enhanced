@@ -1,0 +1,10 @@
+id: core-no-upper-layer-includes
+valid:
+  - '#include "base/fs.h"'
+  - '#include "base/os.h"'
+  - '#include <lz4.h>'
+invalid:
+  - '#include "console/cdrom/disc.h"'
+  - '#include "ui/toolkit/canvas.h"'
+  - '#include "game/port.h"'
+  - '#include <SDL3/SDL.h>'

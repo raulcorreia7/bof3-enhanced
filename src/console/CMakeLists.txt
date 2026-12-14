@@ -17,8 +17,13 @@ set(_psx_sources
     cdrom/disc.cpp
     cdrom/disc_cue.cpp
     cdrom/disc_tree.cpp
+    bus/events.cpp
+    gpu/headless_video.cpp
+    kernel/kernel.cpp
     memcard.cpp
+    snapshot.cpp
     spu/spu.cpp
+    gpu/video.cpp
 )
 
 set(_psx_headers
@@ -31,30 +36,38 @@ set(_psx_headers
     ../formats/xa_decoder.h
     bus/console.h
     cdrom/disc.h
+    kernel/kernel.h
     memcard.h
     pad_bits.h
+    snapshot.h
     spu/spu.h
-    kernel/vsync.h
-    spu/audio.h
-    kernel/kernel.h
-    cdrom/movie.h
-    kernel/psyq_ext.h
     gpu/video.h
+    kernel/vsync.h
 )
 
-list(
-    APPEND _psx_sources
-    spu/audio.cpp
-    bus/events.cpp
-    gpu/gpu.cpp
-    gpu/gpu_primitives.cpp
-    kernel/kernel.cpp
-    cdrom/movie.cpp
-    kernel/psyq_ext.cpp
-    kernel/vsync.cpp
-)
+if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+    list(
+        APPEND _psx_sources
+        spu/audio.cpp
+        gpu/precision.cpp
+        gpu/gpu.cpp
+        gpu/gpu_primitives.cpp
+        cdrom/movie.cpp
+        kernel/psyq_ext.cpp
+        kernel/vsync.cpp
+    )
+    list(
+        APPEND _psx_headers
+        gpu/precision.h
+        spu/audio.h
+        cdrom/movie.h
+        kernel/psyq_ext.h
+        spu/snd_snapshot.h
+    )
+endif()
 
 add_library(bof3_psx STATIC ${_psx_sources})
+target_include_directories(bof3_psx SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/sha1")
 target_sources(
     bof3_psx
     PUBLIC
@@ -65,11 +78,11 @@ target_sources(
 target_link_libraries(
     bof3_psx
     PUBLIC bof3_core
-    PRIVATE
-        bof3_warnings
-        bof3_psx_backend_headers
-        bof3_minicoro
+    PRIVATE bof3_warnings bof3_minicoro
 )
+if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+    target_link_libraries(bof3_psx PRIVATE bof3_psx_backend_headers)
+endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_psx PRIVATE -Wno-array-bounds)
 endif()

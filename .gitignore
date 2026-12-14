@@ -1,9 +1,5 @@
-/build*/
-/install/
-/saves/
-*.cue
-*.bin
-*.iso
-*.mcr
-*.log
-*.cfg
+build/
+__pycache__/
+*.ppm
+/bu00/
+/bu10/

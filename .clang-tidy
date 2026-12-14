@@ -1,28 +1,52 @@
-# bof3-classic C++ lint & style config (src/, tests/). Game C and third-party deps are excluded.
+# The port's C++ (src/, tests/). Generated code and the game's C are not linted. Left out:
+# int-to-pointer casts (PS1 addresses are pointers by design), designated initialisers for
+# every aggregate, and literal-suffix case.
 Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
-  -bugprone-narrowing-conversions,
-  -bugprone-implicit-widening-of-multiplication-result,
-  -bugprone-branch-clone,
-  -bugprone-signed-bitwise,
   clang-analyzer-*,
   -clang-analyzer-osx.*,
   -clang-analyzer-optin.core.EnumCastOutOfRange,
-  -clang-analyzer-optin.performance.Padding,
-  -clang-analyzer-security.insecureAPI.strcpy,
+  cert-*,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err33-c,
+  -cert-err58-cpp,
+  -cert-msc50-cpp,
+  -cert-msc51-cpp,
+  concurrency-*,
+  -concurrency-mt-unsafe,
   performance-*,
   -performance-no-int-to-ptr,
-  readability-identifier-naming,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  -modernize-use-designated-initializers,
+  -modernize-use-std-print,
+  readability-*,
+  -readability-identifier-length,
+  -readability-implicit-bool-conversion,
+  -readability-braces-around-statements,
+  -readability-uppercase-literal-suffix,
   misc-include-cleaner,
   misc-unused-*,
   misc-redundant-expression
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/(base|platform|runtime|api|app|formats)/.*\\.h$|src/console/((bus|cdrom|gpu|kernel|spu)/)?[^/]+\\.h$|src/game/[^/]+\\.h$"
+HeaderFilterRegex: "src/(base|platform|runtime|features|ui|app|formats|api)/.*|src/console/((bus|cdrom|gpu|kernel|spu)/)?[^/]+\\.h$|src/game/.*\\.h$"
 CheckOptions:
   - key: misc-include-cleaner.IgnoreHeaders
-    value: "SDL3/.*;psyz/.*;minicoro.h;bits/.*;sys/.*;signal.h;libgpu.h;libetc.h;libcd.h;libspu.h;libgte.h;elf.h;link.h"
+    value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;imgui\\.h;imgui_impl_.*;bits/.*;sys/ucontext.h;signal.h"
+  - key: readability-function-size.LineThreshold
+    value: 50
+  - key: readability-function-cognitive-complexity.Threshold
+    value: 12
+  - key: readability-magic-numbers.IgnoredIntegerValues
+    value: "0;1;2;-1"
+  - key: readability-magic-numbers.IgnoreBitFieldsWidths
+    value: "true"
+  - key: readability-magic-numbers.IgnoreAllFloatingPointValues
+    value: "false"
   - key: readability-identifier-naming.IgnoreMainLikeFunctions
     value: "true"
   - key: readability-identifier-naming.NamespaceCase
