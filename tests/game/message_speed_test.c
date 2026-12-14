@@ -124,7 +124,10 @@ static int Event(int id, ...)
 
 static int TestRewards(void)
 {
-    RewardOptions options = {.exp_multiplier = 1, .zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1};
+    RewardOptions options = {.exp_multiplier = 1,
+                             .zenny_multiplier = 1,
+                             .drop_rate_multiplier = 1,
+                             .item_multiplier = 1};
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_BATTLE) == 10);
     CHECK(Filter(HOOK_DROP_CHANCE, 3, 0, 0) == 3);
@@ -159,7 +162,12 @@ static int TestRewards(void)
     g_SaveData.inventory_ids[ITEM_CATEGORY_ITEM][0] = 0;
     g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 0;
 
-    options = (RewardOptions){.exp_multiplier = 1, .zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1, .bounty = 1, .shared_training = 1};
+    options = (RewardOptions){.exp_multiplier = 1,
+                              .zenny_multiplier = 1,
+                              .drop_rate_multiplier = 1,
+                              .item_multiplier = 1,
+                              .bounty = 1,
+                              .shared_training = 1};
     Rewards_Configure(&options);
     g_SaveData.battle_count = 0;
     g_Battle.outcome.reward_exp = 30;
@@ -171,7 +179,11 @@ static int TestRewards(void)
     CHECK(Filter(HOOK_REWARD_ZENNY, 10, SOURCE_BATTLE) == 30);
     CHECK(Filter(HOOK_REWARD_ZENNY, 10, SOURCE_CHEST) == 10);
 
-    options = (RewardOptions){.exp_multiplier = 1, .zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1, .second_wind = 1};
+    options = (RewardOptions){.exp_multiplier = 1,
+                              .zenny_multiplier = 1,
+                              .drop_rate_multiplier = 1,
+                              .item_multiplier = 1,
+                              .second_wind = 1};
     Rewards_Configure(&options);
     g_Battle.party_count = 3;
     for (int i = 0; i < 3; ++i)
@@ -194,7 +206,10 @@ static int TestRewards(void)
     CHECK(g_Game.members[1].chr.hp == 100 && g_Game.members[2].chr.hp == 0);
     CHECK(g_SaveData.characters[0].hp == 100 && g_SaveData.characters[2].hp == 5);
 
-    options = (RewardOptions){.exp_multiplier = 1, .zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1};
+    options = (RewardOptions){.exp_multiplier = 1,
+                              .zenny_multiplier = 1,
+                              .drop_rate_multiplier = 1,
+                              .item_multiplier = 1};
     Rewards_Configure(&options);
     CHECK(Event(HOOK_FAIRY_TICK) == 0 && s_fairy_ticks == 0);
     options.fairy_speed = 3;
@@ -206,12 +221,51 @@ static int TestRewards(void)
     for (u16 clock = 0; clock < 2; ++clock)
     {
         g_SaveData.desert.clock = clock;
-        CHECK(Filter(HOOK_DESERT_WATER, 3) == 1 + clock && Filter(HOOK_DESERT_WATER, 3) == 1 + clock);
+        CHECK(Filter(HOOK_DESERT_WATER, 3) == 1 + clock &&
+              Filter(HOOK_DESERT_WATER, 3) == 1 + clock);
         CHECK(Filter(HOOK_DESERT_WATER, 1) == clock);
     }
     Rewards_ResetRuntime();
     CHECK(Filter(HOOK_DESERT_WATER, 1) == 1);
     options.desert_water_mode = 0;
+    Rewards_Configure(&options);
+
+    Rewards_ResetRuntime();
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 48);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 48);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 10) == 36);
+
+    options.learn_rate_mode = 1;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 48);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 24);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 12);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 6);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 3);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 1);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 1);
+
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 36);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 18);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 9);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 4);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 2);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 1);
+
+    CHECK(Event(HOOK_SKILL_LEARNED, 0, 10) == 0);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 48);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 1);
+
+    Rewards_ResetRuntime();
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 36);
+
+    options.learn_rate_mode = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 24);
+    options.learn_rate_mode = 3;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 1);
+    options.learn_rate_mode = 0;
     Rewards_Configure(&options);
     return 0;
 }
