@@ -348,6 +348,26 @@ if(BOF3_BUILD_GAME)
     target_include_directories(character_growth_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game")
     target_include_directories(data_tables_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
 
+    add_library(menu_help_fixture OBJECT game/menu_help_fixture.c)
+    target_include_directories(
+        menu_help_fixture SYSTEM PRIVATE "${_bof3_decomp_resolved}/include" "${_bof3_decomp_resolved}/src"
+    )
+    target_compile_options(
+        menu_help_fixture PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>"
+    )
+    target_link_libraries(menu_help_fixture PRIVATE bof3_psyq_compat)
+    bof3_add_test(
+        menu_help_test
+        game/menu_help_test.cpp
+        LIBS menu_help_fixture bof3_game bof3_code bof3_machine ${_engine_psx_link}
+    )
+    set_tests_properties(
+        menu_help_test
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
+
     if(TARGET bof3_gameplay AND BOF3_FEATURE_CHEATS)
         add_library(master_lesson_fixture OBJECT game/master_lesson_fixture.c)
         target_include_directories(
