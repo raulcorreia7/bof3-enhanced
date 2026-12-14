@@ -468,6 +468,11 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UiFrame& frame, const Setti
                                  core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }
 
+const frontend::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
+{
+    return ov.cfg.input != nullptr ? ov.cfg.input->TouchPad() : nullptr;
+}
+
 bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
 {
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
@@ -475,7 +480,7 @@ bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
     const bool has_hud =
         (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel)) ||
         ov.mode == OverlayMode::QuickPause || ov.mode == OverlayMode::RewindBar ||
-        !ov.card_save.status_label.empty() || !ov.toasts.empty();
+        !ov.card_save.status_label.empty() || !ov.toasts.empty() || ActiveTouchPad(ov) != nullptr;
     return !covered && has_hud;
 }
 
@@ -545,6 +550,7 @@ void DrawGameOverlays(OverlayState& ov)
         .ui_theme = &ui_theme,
         .info_panel = has_panel ? &panel : nullptr,
         .card_save_status = ov.card_save.status_label,
+        .touch_pad = ActiveTouchPad(ov),
     };
     DrawHudScene(ui::Canvas(ov.active_backend, frame), scene);
     if (in_rewind)
