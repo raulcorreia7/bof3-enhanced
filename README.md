@@ -1,123 +1,94 @@
-# Breath of Fire III Classic
+# Breath of Fire III Enhanced
 
-A native desktop port of the US PlayStation release (`SLUS-00422`) that keeps the console look and
-rules. It is for players who want the original game on a PC and for developers who work on the
-port.
+A native port of *Breath of Fire III* for the USA release (`SLUS-00422`) with optional features:
+widescreen, filters, a settings overlay, and data packs. Bring your own disc image or extracted disc
+files. The download contains the port and its documentation.
 
-Fan project, not affiliated with or endorsed by Capcom. *Breath of Fire* is a Capcom trademark. No
-game data is included: the source and installation contain no disc image, music, movies or
-extracted game files. Bring your own disc.
+**No game data is included.** This is a fan project, not affiliated with or endorsed by Capcom.
+*Breath of Fire* is a Capcom trademark.
 
-[Downloads](https://github.com/raulcorreia7/bof3-downloads/releases) · [Play](#play) ·
-[Renderer](#choose-a-renderer) · [Settings and saves](#settings-and-saves) ·
-[Requirements](#requirements) · [Developers](#developers)
+[Gamers](#gamers) · [Modders](#modders) · [Developers](#developers) · [Requirements](#requirements)
+· [Docs](#docs)
+
+## Quick start
+
+1. Get the **Enhanced** archive for your operating system and CPU from the
+   [downloads repository](https://github.com/raulcorreia7/bof3-downloads/releases).
+1. Extract the archive and launch `bof3-enhanced` (`bof3-enhanced.exe` on Windows).
+1. Drop your USA `.cue`, raw `.bin` track, or extracted disc folder onto the disc prompt. The port
+   remembers the accepted path in `bof3.toml`. You can also pass the path on the command line.
+
+```sh
+bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
+```
 
 ## Gamers
 
-Classic has no mod loader or scripting. Mods run in
-[Enhanced](https://github.com/raulcorreia7/bof3-downloads/releases).
+| If you want to…                                                     | Read                                      |
+| ------------------------------------------------------------------- | ----------------------------------------- |
+| Start playing, install mods, or solve startup problems              | [Player guide](docs/play.md)              |
+| Find the default controls, change the picture, or locate your saves | [Settings and controls](docs/settings.md) |
+| See what changed between releases                                   | [Changelog](CHANGELOG.md)                 |
 
-### Play
+## Modders
 
-Download the Classic archive for your system from the
-[releases](https://github.com/raulcorreia7/bof3-downloads/releases) and extract it. Keep the CUE
-file and its BIN tracks together. Pass the CUE path to the executable.
+| If you want to…                         | Read                                 |
+| --------------------------------------- | ------------------------------------ |
+| Make a PK4 theme or profile pack        | [PK4 packs](docs/packs.md)           |
+| Build a locale catalog and supply fonts | [Localization](docs/localization.md) |
 
-```sh
-./bof3-classic "/path/to/Breath of Fire III (USA).cue"
-```
-
-On Windows use `bof3-classic.exe`. Classic also accepts the raw MODE2/2352 data track
-(`Track 1.bin`) or a complete extracted disc directory containing `SYSTEM.CNF` and
-`SLUS_004.22`. A partial directory containing only `BIN` is insufficient.
-
-Use a gamepad or the keyboard. Arrow keys move. Z, X, A and S correspond to Cross,
-Circle, Square and Triangle. Q and W are L1 and R1. The 1 and 2 keys are L2 and R2.
-Enter starts, Backspace selects, F11 or Alt+Enter toggles fullscreen, and Escape quits.
-
-Classic uses the console display aspect, nearest sampling and the standard digital pad.
-This preview can differ from a console in timing, video and sound. Keep backups of
-existing memory cards. A full playthrough has yet to be verified.
-
-### Choose a renderer
-
-Classic tries Vulkan first. If Vulkan cannot start, Classic draws the game on the CPU
-and displays it through SDL. This experimental software renderer can differ in shading
-and timing and may run slowly on older CPUs.
-
-Set `BOF3_RENDERER` before launch to choose a renderer. Use `software` to skip Vulkan,
-`vulkan` to require it or `auto` for the default behavior.
-
-On Linux or macOS, set the variable for one launch.
-
-```sh
-BOF3_RENDERER=software ./bof3-classic "/path/to/Breath of Fire III (USA).cue"
-```
-
-On Windows, set it for the current PowerShell session.
-
-```powershell
-$env:BOF3_RENDERER = "software"
-.\bof3-classic.exe "D:\Games\Breath of Fire III (USA).cue"
-```
-
-### Settings and saves
-
-Classic shortens the disc-loading waits before the opening sequence. Set
-`BOF3_RETAIL_TITLE_TIMING=1` before launch to keep the original loading pace.
-
-With no disc argument, Classic checks `BOF3_DISC`, the configured disc, the executable
-directory and the current directory in order. A directory can contain a single CUE.
-An explicit path takes precedence and must be valid.
-
-Put an optional `classic.cfg` beside the executable for portable storage. Otherwise
-Classic looks in the SDL user preferences directory for `bof3-port`. It also accepts
-the older `chocolate.cfg` if `classic.cfg` is absent in that directory.
-
-```ini
-disc = "/path/to/Breath of Fire III (USA).cue"
-fullscreen = false
-card1 = card1.mcr
-card2 = card2.mcr
-```
-
-The two 128 KiB cards live in `saves/` under the configuration directory by default.
-Set `BOF3_SAVE_DIR` to choose another folder. Relative card paths use that folder.
-Run `bof3-classic --help` to see the available command-line options.
-
-## Requirements
-
-To play, you need your US disc and a release for Linux (x64 or arm64), macOS (x64 or arm64) or
-Windows x64. Vulkan is optional: Classic falls back to software rendering.
-
-To build, you need a C++23 toolchain, CMake 3.28+, Ninja, Python 3.12+ with PyYAML and
-`glslangValidator`.
-[Building Classic](https://github.com/raulcorreia7/bof3-classic/blob/main/docs/building.md#requirements)
-lists the full set per platform.
+Optional content is distributed through [mod releases](https://github.com/raulcorreia7/bof3-mods).
 
 ## Developers
 
-Leave the code, tests, build files and docs you touch clearer than you found them. Keep that
-cleanup in scope, commit it apart from fixes, and never weaken a check.
+| If you want to…                                                            | Read                                                                                            |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Build from source and run the test suites                                  | [Building](docs/building.md) and [testing](docs/testing.md)                                     |
+| Find engine interfaces, understand the port, or inspect a run              | [Architecture](docs/architecture.md), [mod API](docs/mod-api.md) and [observe](docs/observe.md) |
+| Check the design decisions behind quality-of-life features or achievements | [Quality-of-life design](docs/qol.md) and [RetroAchievements probe](docs/retroachievements.md)  |
+| Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                  |
 
-Classic builds with CMake and Ninja. Configure, build and run the media-free tests:
+Start from a clean clone:
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+make setup                                              # fetch the pinned submodules
+make build                                              # build build/linux-x64/bof3-enhanced (dev preset)
+make run DISC="/path/to/Breath of Fire III (USA).cue"   # run the dev preset binary
+make test                                               # run the unit tests that need no game data
+make check                                              # the full gate: format, build, lint and tests
 ```
 
-[Building Classic](https://github.com/raulcorreia7/bof3-classic/blob/main/docs/building.md) covers
-installing, offline builds and pinned dependency checkouts. The
-[changelog](CHANGELOG.md) lists each release.
+## Requirements
 
-## Source, credits and license
+To play, you need your USA disc and an Enhanced archive for Linux, macOS or Windows. The
+[player guide](docs/play.md) covers startup problems.
 
-Classic is based on the native port by the bof3-decomp-port contributors (revision `0e4e2c7`).
-This edition has its own build, launcher, configuration reader and disc selection.
-It builds the standard game code and the desktop runtime.
+To build, you need CMake 3.28+, Ninja, a C++23 compiler (GCC, Clang or MinGW-w64), Python with
+PyYAML and, on Linux, the SDL3 development headers. Run `make doctor` to check your host.
+[Building](docs/building.md#requirements) lists every package and option.
 
-Classic’s original code uses the [MIT license](LICENSE). Breath of Fire III belongs to Capcom.
-See [NOTICE](NOTICE) for engine credits and dependency licenses and [NOTICE-game](NOTICE-game)
-for the separately loaded game module.
+## Docs
+
+The tables above route each reader. These pages cover the rest of the port:
+
+- [Profiles and feature modules](docs/tiers.md): what separates Classic from Enhanced?
+- [Virtual disc files](docs/virtual-disc.md): how do EMI archives reach the native modules?
+- [Overlay boundaries](docs/overlay-components.md): where does a menu row or widget live?
+- [Porting and parity](docs/porting.md): how do I bring up a new host or chase a parity bug?
+- [Routes](docs/routes.md) and [timing](docs/timing.md): how do I replay and measure a session?
+- [Classic in this tree](docs/classic.md): how do the Classic targets here relate to the Classic
+  source?
+- [PGXP spike](docs/pgxp-spike.md): subpixel geometry and perspective-correct texturing
+  (`video.precise_geometry`).
+
+## Branches
+
+This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream. The
+Classic desktop product builds from that source tree. Classic targets here support cross-edition
+tests and Android integration. Keep the two development histories separate, bring reviewed Classic
+fixes into a topic branch here, and publish only tested artifacts to the
+[downloads repository](https://github.com/raulcorreia7/bof3-downloads).
+
+## License
+
+MIT; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the third-party code and its licenses.

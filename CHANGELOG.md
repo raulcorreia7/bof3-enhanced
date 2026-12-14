@@ -1,77 +1,379 @@
-# Classic changelog
+# Changelog
 
-## Unreleased
+All user-visible changes to the port. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.2.0-rc.1 · 2026-12-14
+## [Unreleased]
 
-### For Gamers
+## [0.2.0-rc.1] - 2026-12-14
 
-- Fixed crashes when casting Death and Sudden Death by declaring their full retail orbit buffers.
-- Fixed a 13-byte global buffer overflow during Dragon Gene transformations (`battle/15`).
-- Fixed six 64-bit native crash and state-corruption bugs in Super Combo, Pilfer, Zublo, arena
-  boss battles, Beyd's training, and exiting the fishing shop.
-- Fixed garbled Abilities menu help text (Sort, Note, Gene) and out-of-bounds table reads in
-  fishing (`area030`), fairy village (`commu01`), and scenario (`scena03`, `scena04`) overlays.
-- Fixed area setup in areas whose setup data continues past its first array
-  (areas 003, 015, 026, 037, 045, 050 and 094).
-- Fixed music looping (sequence controllers 64, 98 and 99) and SPU sound bank DMA tail uploads.
-- Fixed memory card writes so an incomplete or failed write fails cleanly and leaves the existing
-  card intact.
-- Controllers connected during play now open one per frame without stalling even if an open fails.
-- Ships verified Linux x64 (glibc 2.31 baseline) and Windows x64 (MSVC static runtime) builds;
-  keep `game.so` / `game.dll` beside `bof3-classic`.
+### Added
 
-### For Modders
+- **For Gamers — Save & Recovery**: **Play → Save to Card** (and its radial action) settles walking,
+  transitions, and open field menus automatically, and during battles, cutscenes, shops, or on the
+  world map writes an immediate suspend backup and queues the card save for the next safe field
+  frame. Automatic crash backups recover cleanly after unexpected exits, and next-launch sanitized
+  `<bundle>.share.zip` crash bundles exclude saves, memory cards, snapshots, and private paths.
+- **For Gamers — Gameplay & Quality of Life**: Master Learn All and Master Ready alerts, Party
+  Editor **Reset to Defaults** (preserving Skill Notes capacity and returning gear to the bag),
+  Gameplay menu grouped into **Game Fixes**, **Quality of Life**, and **Cheats**, hold **L3** to
+  fast-forward independently of **Tab**, 100x reward multiplier cap, fast-run toggle, and QoL info
+  panel.
+- **For Gamers — Visuals, Audio & Platforms**: Automatic software rendering fallback when Vulkan is
+  unavailable, GPU upscalers (OmniScale, 8x/16x texture scaling) with subpixel geometry precision
+  (`video.precise_geometry`), sane VSync-on visual presets (**Modern HD** using Sharp Bilinear +
+  FXAA, **HD Light**, **Glow HD**, **Steam Deck**, **Vanilla+**), bundled MIT `pl_mpeg` 60 fps
+  MPEG-1 opening video playback for private local packs, verified Linux x64 (glibc 2.31 baseline)
+  and Windows x64 (MSVC static runtime) builds, and Android controls & navigation fixes.
+- **For Modders — Mod API v1 & Asset Overrides**: Sandboxed Luau 0.750 mod runtime with typed
+  `mod.toml`, stable named hook bindings across all hook kinds (value, event, fix, feature, row,
+  func), boot-time data-table overrides, verified local texture/sound/text replacement packs
+  (`--asset-pack`, extracted disc folder precedence over verified disc image), and 7 gameplay script
+  packs ported to Mod API v1 in `bof3-mods`.
+- **For Developers — Architecture & Tooling**: Retail game code loads as a separate shared module
+  (`game.so`, `game.dylib`, or `game.dll`) built from pinned `bof3-decomp` `enhanced`
+  (`2ada6421b0`). Reorganized the entire source tree into Option B (`src/base`, `src/console`,
+  `src/platform`, `src/runtime`, `src/api`, `src/game`, `src/features`, `src/ui`, `src/app`) with
+  134/134 Classic/Enhanced parity, modern CMake presets (`CMakePresets.json`), and strict `ast-grep`
+  \+ `ripwire arch` boundary gates.
 
-- Classic stays 1:1 faithful to the original PlayStation release with no mod loader; use Enhanced
-  0.2.0 for Luau/native mods and optional QoL features.
-- Classic now loads the retail game code as a separate shared module (`game.so`, `game.dylib` or
-  `game.dll`) beside the host binary, built from pinned `bof3-decomp` `main` (`e6d16bc5f3`).
+### Changed
 
-### For Developers
+- Rewind (`BOF3_FEATURE_REWIND`) and AMD FSR 1 (`BOF3_FEATURE_FSR1`) are compiled out by default in
+  0.2.0 while being reworked; legacy `"fsr1"` configs fall back cleanly to Sharp Bilinear, and the
+  default radial wedge 3 uses Screenshot.
+- All visual presets now keep VSync enabled (`vsync_mode = 1`) by default; `--vanilla` stays 100%
+  1x/4:3/nearest.
 
-- Reorganized the source tree by console device, platform backend, and runtime (`src/base`,
-  `src/console`, `src/platform`, `src/runtime`, `src/api`, `src/game`, `src/app/classic`) with
-  134/134 path parity with Enhanced and removed `psyq_module_exports.c`.
-- Added Windows MSVC and `msvc-wine` CMake presets (`CMakePresets.json`), CMake 3.28 minimum
-  support, MIT `LICENSE`, refreshed `NOTICE` / `NOTICE-game`, and offline builds from pinned
-  submodules plus vendored minicoro.
+### Fixed
 
-## 0.1.1 · 2026-12-13
+- Fixed a 13-byte global buffer overflow during Dragon Gene transformations (`bof3-decomp` `#3809`,
+  `battle/15`).
+- Fixed six 64-bit native crash and state-corruption bugs from `bof3-decomp` `#3808` (Super Combo,
+  Pilfer, Zublo, arena boss battles, Beyd's training, and exiting the fishing shop), plus Death and
+  Sudden Death orbit buffers (`#3805`), Abilities help text and overlay split tables (`#3806`), and
+  `scena04` laser rays (`#3807`).
+- Fixed ultrawide camp/inn rest, party swap, and full-screen fade clipping so wide frames cover side
+  margins cleanly (including the Desert of Death), and fixed folded-quad additive blending.
+- Fixed Performance HUD typography and alignment (crisp tabular digits, clean `~` fallback, zero
+  jitter across 4:3, 16:9, and 21:9).
+- Fixed memory card writes to fail cleanly without corrupting existing cards, area setup streams
+  continuing past their first array, field motion smoothing, projected layer alignment, and sprite
+  atlas edges.
 
-- Re-release with the Breath of Fire III decompilation pinned to `2d653ef`,
-  superseding the 0.1.0 tag's `2e01a27` pin (writable native encounter rates).
-  No other changes.
+## [0.1.1] - 2026-12-13
 
-## 0.1.0 · 2026-12-13
+### Changed
 
-- First stable release. Bumped pinned dependencies: Breath of Fire III decompilation
-  to `2d653ef` (14 commits past the RC2 pin, including the `platform/` SDK header
-  layout and writable native encounter rates), SDL3 to 3.4.22 and minicoro to
-  `02dad0f`. PsyZ stays at `00fb42e`, its newest revision. The binary now reports
-  version `0.1.0` instead of `0.1.0-rc.2`.
-- Inherits the RC2 changes below.
+- All menu languages now ship in one `languages.pk4` bundle beside the executable instead of 13
+  per-language packs, and the overlay themes likewise in one `themes.pk4` bundle. Bundle entries
+  keep the former pack IDs, so saved language and theme choices are unchanged; neither bundle is a
+  toggleable Mod Store pack. A local `localization.toml` beside your settings keeps working.
+- Snapshot recording checksums and VRAM texture/palette hashing are faster, reducing recorder stalls
+  and redundant work during play. Crash bundles now record the RNG mode.
 
-## 0.1.0-rc.2 · 2026-12-13
+## [0.1.0] - 2026-12-13
 
-- Fixed a crash when the save diary fills all 64 bytes of the card title. The Linux
-  check covered creating a second slot, restarting, loading and overwriting it on
-  software and Vulkan renderers.
-- Fixed a crash when the Windows logger shut down after the renderer.
-- The loading pause after the logo is shorter. Set `BOF3_RETAIL_TITLE_TIMING=1`
-  to keep the original loading pace. The movie and title animation play at normal speed.
-- Classic now tries Vulkan first and falls back to CPU rendering through SDL if Vulkan
-  cannot start. Set `BOF3_RENDERER=software` to skip the Vulkan check.
-- The experimental software renderer draws the game and plays the opening video.
-  Shading and timing can differ from a console. Older CPUs may struggle to keep up.
-- Both renderers reached the new-game name screen on Linux x64. The Windows x64 build
-  reached the title screen with software rendering under Wine. A full playthrough
-  and tests on older physical hardware remain outstanding.
+### Changed
 
-## 0.1.0-rc.1 · 2026-12-13
+- `make help` groups the targets. `make release` builds the release preset in its own folder;
+  `make debug` is gone because `make build` already builds Debug.
+- In English, the game draws **Settings** on the title screen in the same lettering as New Game and
+  Load Game, built from the game's own letters plus a drawn S, T and I. It slides in, dims and fades
+  with them, and moving to it, confirming and backing out play the same game sounds. Translated
+  labels keep the overlay lettering.
+- The settings menu keeps the same size and position on every tab and sub-menu instead of shrinking
+  and moving to fit each page. Short pages leave room at the bottom and long pages scroll.
+- The performance HUD and the input display use the same game-style frame, background and lettering
+  as the overlay menus, and keep one size at every internal resolution.
+- The input display draws its buttons with the controller icon font: the face buttons in their
+  PlayStation colours, arrows on the d-pad and shoulder icons. A held button fills with its colour.
+- In the settings menu, Left and Right now only move around: Left goes to the tab list and Right
+  opens a sub-menu. Press Select on a slider or a multi-choice row to change it with Left and Right,
+  then Select or Back to finish. On/off toggles still flip with Select.
 
-- Classic builds from a standalone C++23 source tree with pinned public dependencies.
-- The desktop launcher accepts a US CUE, a raw Mode 2 data track or an extracted disc folder.
-- The Linux and Windows x64 builds use standard controls, a 4:3 view and native memory cards.
-- The current video backend needs Vulkan. Timing, sound and video can differ from a console.
-  The opening has been tested. Full campaign coverage is still in progress.
+### Fixed
+
+- Music loops again. Every track used to play once and then stay silent until the next area, because
+  loop markers and the sustain pedal reached the wrong sequencer handlers.
+- Changing the internal resolution, filtering or other render settings while paused redraws the
+  current frame at once instead of waiting until you close the menu.
+- In widescreen, the picture no longer shrinks to 4:3 and back while the save menu checks the memory
+  card or writes a file.
+
+## [0.1.0-rc.3] - 2026-12-13
+
+### Added
+
+- Enhanced packages include 19 optional packs and 13 menu languages. Enable packs in **Game →
+  Mods**. Gameplay changes start off. The first eligible command in a random encounter lets a script
+  request extra enemy HP. Scripted battles and bosses keep their normal stats.
+- Luau victory hooks can request one bonus consumable per paid victory. Each title controls which
+  item IDs it accepts. Scripts can use up to 12 KiB of source. A battle-start event, read-only world
+  snapshot and sound cues let scripts react to the party and encounter. A round callback reports the
+  active enemy roster, status and HP.
+- The title screen now draws **Settings** as a third menu choice with navigation sounds and focus
+  that returns when you close the overlay.
+- **Game → Message Speed** offers 1×, 2×, 4× and Instant. Confirm Text Speed to switch between
+  Instant and the previous speed.
+- Change **Rewind Memory** under **Saving & Recovery** without restarting. The default is 32 MiB.
+
+### Changed
+
+- Save and Load wait for a compatible frame during transfers. Reopen the menu to cancel a waiting
+  request. Use memory cards to move saves between builds.
+- Tap **G** or **R3** to open quick actions. Confirm to run one, or tap again to close.
+- Adjust **Text Speed** and **Fast-Forward** directly on the radial menu with Q/E, the shoulders or
+  the mouse wheel. Only Save State and Load State change the quick slot.
+- The menu fits complete rows, keeps its cursor visible and aligns values. The compact performance
+  display leaves more room for play. Held inputs light up in a controller layout.
+- **Display → Widescreen → Automatic** fits the window in field and battle views. Switch ratios
+  while paused to preview the scene without advancing the simulation. Original map edges can still
+  be visible.
+- The display menus offer fewer filters. Existing configurations and packs retain their settings.
+  Developer mode shows the full list.
+- Reuse terrain motion data and background save buffers to reduce allocations while moving.
+- Enhanced reuses open controllers in the disc picker. Linux controller settings apply before video
+  startup. Hot-plug bursts attempt at most one new device per input poll, even if an open fails.
+
+### Fixed
+
+- Keep trees, shadows and terrain visible at the edges of widescreen field views. Larger scenes now
+  have room for the floor tiles and their connected walls.
+- Extra steam plumes in widescreen no longer change random rolls in later battles.
+- Correct the width of battle results panels and keep sliding shop lists inside the menu area.
+- Fix gaps between repeating terrain tiles during motion smoothing and reduce narrow wall streaks at
+  higher resolutions.
+- Keep adjacent sprite textures out of upscaled artwork. Improve audio buffering at different device
+  callback sizes and when switching fast-forward speeds.
+
+## [0.1.0-rc.2] - 2026-12-13
+
+### Added
+
+- Open Game → Mod Store on desktop to browse the public catalog or your own HTTPS stores. Confirm
+  each download, then enable it in Mods. Manual installation still works offline.
+- Choose Original or PCG Mix under Game → Gameplay → Random Rolls. Save states remember the mode.
+- Enable party damage feedback under Controls → Controller Vibration.
+- Game → Game Fixes can correct the desert notes and keep unequipped gear when you cancel a queued
+  item in battle. Both options start off.
+- Choose from 13 [menu languages](docs/localization.md) in Game → Language. Auto follows your
+  system. Enhanced ships with the catalogs and their additional glyphs for offline use.
+
+### Changed
+
+- Shortened the silent loading pause between the logo and intro. Turn off Faster Title Load for the
+  original timing.
+- The radial menu accepts the mouse wheel for adjustments and cancels when you return to its center.
+  Confirmation dialogs show their own controls.
+- Reduced allocations during archive reads, redundant seeks in extracted files and the CPU cost of
+  checksumming snapshots.
+
+### Fixed
+
+- Saving at camp handles a full 64-byte card title without overflowing the field.
+- The background logger can wake its worker safely at shutdown on Windows.
+- A save now warns you if its pack list belongs to an earlier snapshot of the same slot.
+- Empty mod lists show the Back action. Accented fallback letters better match the disc font.
+
+## [0.1.0-rc.1] - 2026-12-13
+
+### Added
+
+- Desktop Enhanced packages include player instructions and settings. Android Enhanced includes the
+  libzip notice when PK4 support is enabled.
+- Enhanced adds Settings to the title screen, click and keyboard navigation, a Mods list, and
+  [overlay translation catalogs and bitmap font support](docs/localization.md). Message Speed is now
+  on the basic gameplay page. The detailed HUD separates display rate from simulation rate.
+- [Selectable packs](docs/packs.md) combine Luau scripts, a theme and a graphics profile. Save
+  states warn when pack selections or seeds differ. Battle commands and party recovery are available
+  to opted-in scripts.
+- Display presets now include Vanilla, Vanilla+, Enhanced and Steam Deck. Experimental Motion
+  Smoothing interpolates matched field scrolling geometry without blending whole frames. Paused
+  display changes preserve the simulation clock.
+- Audio buffering adapts to the device period. Short fades smooth overflow recovery and live
+  switches of the optional 8 kHz filter.
+- Enhanced reports missing discs before the first frame. Concurrent log flushes no longer hang.
+- Linux x64 release builds now check baseline CPU support before publishing. Earlier local previews
+  required x86-64-v4 and failed to start on many laptops.
+- Classic and Enhanced now offer an optional [RetroAchievements probe](docs/retroachievements.md).
+  It checks original disc identity and area transitions offline. Live unlocks are unavailable.
+- Test routes verify Classic continues from a generated camp card and check the Yraall ambush and
+  Bunyan's Plate against saved story flags and inventory.
+- [Android test APKs](docs/building.md#android-arm64-cross-build) support Classic and Enhanced on
+  64-bit Vulkan devices from Android 7. The launcher verifies local disc files and includes touch
+  controls. Enhanced includes Luau victory scripts.
+- Enhanced accepts a [Luau plugin](docs/plugin-luau.md) for session start, area changes and victory.
+  Plugins can inspect enabled features, display messages and adjust rewards at victory.
+- Enhanced offers a bounded Luau victory callback and versioned C++ interfaces for gameplay, save
+  data and UI assets. Game rules and content packs ship separately.
+- Enhanced can load settings and trusted scripts from [PK4 archives](docs/packs.md) when built with
+  libzip. Later packs override earlier ones. Mounting a pack never runs its scripts.
+- Enhanced checks feature startup and cleans up in reverse order after a failure. The test routes
+  now verify the McNeil Config page and keep issuing commands through defeat at 21:9.
+- `tools/timing.py --shots DIR` compares consecutive RGB captures against VRAM updates to measure
+  how often displayed frames actually change.
+- Selective Glow highlights up to four display colors. Cool Shadows preserves bright text and
+  highlights. Both filters are optional.
+- Enhanced lets you adjust fast-forward speed with Q/E or the shoulder buttons while its radial
+  command is selected. Release to toggle at the chosen speed.
+- The offline [mod checker](tools/mods/README.md) validates draft Enhanced manifests, dependency
+  graphs, texture, model and brightmap paths, and strict Luau headers. It does not load assets or
+  run scripts.
+- The camera inventory lists explicit projection and drawing calls at a selected Decomp revision and
+  flags missing route descriptions.
+- Display and Sound reset their own page from Advanced; Reset All Settings opens Game Advanced.
+  Hovering a menu tab focuses it.
+- Native *Breath of Fire III* overlay style (`[video] ui_style = "game" | "modern"`, default `game`,
+  `--ui-style`), drawing the pause menu, settings, save states, Memory Cards, boosters, radial, and
+  console with the disc's own window frames, stone tiles, 8×12 pixel font, cursor, icons, and lazily
+  decoded menu SFX.
+- Unified CLI switches generated from the settings and option tables (`--help`, `--help-all`,
+  `-V`/`--version`, `--set KEY=VALUE`, `--fullscreen`, `--windowed`, `--save-export`,
+  `--save-import`, inline `--flag=value` syntax, and nearest-match typo suggestions).
+- Per-channel and per-severity logging (`error`, `warn`, `info`, `debug`, `trace`, `off`),
+  structured ring buffer, `--log-channel` filtering, size-capped `.previous.log` rotation beside the
+  binary, and zero-evaluation-cost disabled log macros.
+- Quality-of-life feature modules: battle-only fast-forward (`gameplay.battle_fast_forward`), logo
+  skip (`gameplay.skip_logo`), area-change auto-save (`gameplay.auto_save_area`), and radial cheat
+  action IDs (`cheats.*`).
+- Link-time optimization (`BOF3_LTO=ON`) enabled for `linux-x64-release`.
+- Self-contained release packaging with generated third-party notices (`tools/notices.py`, including
+  `stb`), concise player quick-start `README.md`, and `tools/verify-release.sh`.
+- Input router with SDL gamepad hot-plug, rebindable keyboard (`[input.keys]`) and gamepad
+  (`[input.pad]`) mappings from one registry, left-stick 8-way directions with `left_deadzone` and
+  `left_diagonal` settings, right-stick L1/R1 camera turn, analog triggers as L2/R2, and chord
+  modifiers (`Guide` and `L3+R3`) that hide chord buttons from the game.
+- First run without a terminal: when no disc is found, a window asks you to drop the disc image or
+  folder on it, or press Enter to browse (F for a folder). A wrong disc gets a plain sentence that
+  names the serial found and the one supported, and the choice is remembered in `bof3.toml`. A fatal
+  error shows a message box with what to do and where the log is.
+- A log: `bof3.log` in the user folder (the last run is kept), one sentence per event, with
+  `--log-level`, `--log-file`, `-v` and `-q`, and `[log] level` in `bof3.toml`. SDL's and PsyZ's
+  messages join it.
+- Music: the port plays the game's own sequences (SEQ and SEP) through the one SPU mixer.
+- Run from a disc image (`.cue` and `.bin`) or from the disc's extracted files; a folder picker on
+  the first launch; the disc is checked against the US release.
+- The window title, a window size that is remembered, and key bindings in `bof3.toml`
+  (`[input.keys]`, reloaded while the game runs). A gamepad works without setup.
+- `--internal-res N` for the internal resolution.
+- Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
+  hang watchdog ([docs/observe.md](docs/observe.md)).
+- `--audio-out FILE` records the game's sound to a WAV file in step with the frames, for tests and
+  for listening to a run without a window.
+- The logo movie plays: picture, sound and timing equal the PS1's; Start skips it.
+- Every game function has a native body; the 112 SDK copies in the logo program, which the native
+  movie player replaces, are the exception.
+- Classic can [verify a US disc](docs/classic.md#strict-media-verification-for-speedruns) before a
+  speedrun.
+- `bof3-enhanced` includes the optional additions. [`bof3-classic`](docs/classic.md) keeps the
+  PlayStation resolution, pacing, audio, CD and memory card timing.
+- An in-game menu with save states in several slots, live rewind (`gameplay.rewind_enabled`),
+  fast-forward at 2x, 3x, 4x, 8x or uncapped, held or toggled (`gameplay.fast_forward_speed`,
+  `gameplay.fast_forward_mode`, `gameplay.mute_fast_forward`), suspend on quit
+  (`gameplay.suspend_on_quit`), and a six-wedge radial quick menu configured under `[radial]`.
+- Crash-safe play: a rolling backup state every `gameplay.crash_backup_minutes` (default 5, 0 turns
+  it off), written in the background, and an offer to resume from it after a crash.
+- Fast story (`gameplay.fast_story`, also on the radial menu): message text appears at once and
+  dialogue that asks no question advances by itself.
+- Widescreen rendering (`video.widescreen = "16_10" | "16_9" | "21_9"`) and aspect modes
+  (`video.aspect = "display" | "integer" | "fill" | "crop_16_9"`).
+- Picture options: scaling filters (`video.present_shader`), texture filtering
+  (`video.tex_3d_filter`), xBRZ-style texture upscaling (`video.texture_scale`), FXAA and CRT passes
+  (`video.post_filter`), dithering and 24-bit colour (`video.dither`, `video.color_24bit`), flash
+  reduction (`video.flash_reduction`), and a performance HUD with four layouts
+  (`video.metrics_hud_mode`).
+- Sound options: master, music and effects volume, output device, latency, an analog-style low-pass
+  filter, mute or pause when the window loses focus, and `--mute-audio` (`[audio]`).
+- Optional cheats under `[cheats]`, all off by default: no random encounters and multipliers for
+  experience, zenny and item drops.
+- Comfort options: on-screen input display (`gameplay.input_display`), controller glyph style
+  (`gameplay.glyph_style`), turbo confirm (`gameplay.turbo_confirm`), and a Developer tab with a
+  debug console (`gameplay.developer_mode`).
+- Opt-in fast CD loading (`gameplay.fast_cd_load`) that shortens ordinary reads but keeps streamed
+  music and movies at the drive's rate.
+- `--vanilla` runs the console without the port's additions and ignores `bof3.toml`.
+- Memory cards are standard 128 KB `.mcr` images that emulators read (`[saves] card1`, `card2`).
+- A flight recorder: a crash, hang or sanitizer report leaves a bundle with the log tail, build
+  information and a backtrace beside the log.
+- `bof3-enhanced --version` prints the release version as well as the commit and build type.
+
+### Changed
+
+- The [native Classic notes](docs/classic.md) document observed differences in video, audio and
+  timing during the opening. The desktop preview includes no PlayStation build.
+- SMAA reuses a render target, saving one third of its temporary texture memory.
+- Local builds can prefer installed SDL3 and toml++ with `-DBOF3_PREFER_SYSTEM_LIBS=ON`. Release
+  builds retain the pinned dependencies.
+- Enhanced gives selected menu rows a clearer border, wraps help text and enlarges slider targets.
+  Right opens submenus and Back takes priority over simultaneous input.
+- Optional 24-bit color keeps fractional lighting through texture modulation for smoother gradients.
+- Launch Enhanced with `bof3-enhanced` and Classic with `bof3-classic`. Classic reads `classic.cfg`
+  and still accepts existing `chocolate.cfg` files.
+- Menu values line up in one column per page, sliders leave their labels whole, and long values end
+  in an ellipsis. PlayStation prompts and the input display draw ✕ ○ □ △ and pad icons instead of
+  letters. The aspect ratio's display mode reads Native.
+- The game runs from native code at every overlay load instead of faulting into it.
+- Memory-mapped RAM and the scratchpad sit at their PS1 addresses on Linux and Windows.
+- The game runs as native 64-bit code on Linux, Windows and macOS, with no PS1 code blobs loaded at
+  run time.
+- Frame pacing follows the PS1's progressive NTSC rate (59.826 Hz) from machine time, independent of
+  the display's refresh rate; fast-forward runs several machine frames per presented frame.
+- The CD drive keeps the PS1's 1x and 2x read rate and seek times by default, the logo movie is
+  paced like the console's, and memory card reads and writes take as many frames as on hardware.
+- The in-game menu, HUD and radial menu are drawn by the port itself instead of Dear ImGui.
+- Rewind history is compressed and capped at 32 MB.
+- Windows release binaries are fully static and need no MinGW DLLs.
+
+### Fixed
+
+- Turning Fast Story off on the radial menu restores the dialogue speed you had selected earlier in
+  the session.
+- [Android arm64 cross-builds](docs/building.md#android-arm64-cross-build) use Bionic file offsets,
+  preserve 32-bit PsyQ types and pass plain menu labels to the C library as text.
+- Enhanced honors named HUD layouts and the last command-line override at startup. The help and
+  video test matrix now follow the menu's Off, Simple and Detailed modes.
+- Both scrolling layers of the Enhanced desert sky and their outer haze gradients now extend to the
+  wide viewport. The Classic sky keeps the original bounds.
+- NTSC sound accounts for the shorter time to the first vertical blank. The opening movie now
+  accounts for the first file lookup and completed fields during shutdown.
+- Enhanced crops ultrawide sources horizontally in 16:9 Crop mode, keeps aligned edges sharper with
+  SSAA and applies Deband at the correct scale.
+- The overlay clears pending clicks on focus loss and respects flipped mouse wheel direction.
+- Linux ARM64 crash and hang reports now collect the interrupted program and stack addresses.
+- Release checks recognize fortified libc calls on Ubuntu. Intel Mac packaging uses Ninja when
+  available without waiting for an optional compiler cache.
+- Positional sound uses the PlayStation fixed-point square root to calculate distance.
+- Restoring a save state preserves the links between graphics commands and checks audio playback
+  positions before changing the running game.
+- Enhanced visual presets preserve the selected widescreen mode. Automatic widescreen adapts to
+  drawable size, with a fixed 18:9 option and separate widescreen-enabled native game objects.
+- Settings given on the command line (`--set`, `--fullscreen`, `--mute-audio`) last for that run
+  only; changing any option in the menu no longer writes them into `config.toml`. Mute Output in the
+  menu takes effect at once.
+- Cycling the performance HUD to Off with F8 no longer crashes, and a HUD turned on after starting
+  with it off shows its numbers.
+- Toasts and the input display draw their whole panel while fading instead of a grey inset box.
+- A save written with `--save-import` loads in the game; it was listed on the card but the game said
+  "Can't open file!".
+- Screenshots of a 24-bit display (movies) show the picture instead of noise; the CD's audio reaches
+  the speakers (the SPU's CD volume and enable were never set).
+- A new game reaches the first field map under random input (the Dauna Mine); the area setup, the
+  static data of overlays, reads through null pointers and the sound and reverb state were wrong
+  before.
+- Textures sample, wrap and round polygon UVs like the PS1 GPU, which removes seams and flicker;
+  5-bit fades, semi-transparency and dithering match hardware.
+- Music and sound: loop counts, sustain pedal, sequence volume, note-off and XA stepping follow the
+  retail libsnd; reverb no longer carries a DC bias, and audio no longer drifts against the video.
+- Crashes in battle, menus and area loads on 64-bit hosts.
+- Gamepad hot-plug no longer stalls a frame, and Steam's overlay chords no longer reach the game.
+- The macOS build.
+
+[0.1.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.3...v0.1.0
+[0.1.0-rc.1]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.1
+[0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
+[0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.3
+[0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
+[0.2.0-rc.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0-rc.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0-rc.1...HEAD

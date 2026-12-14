@@ -1,0 +1,274 @@
+# Enhanced mods and PK4 packs
+
+| I want to…                     | Start here                                          |
+| ------------------------------ | --------------------------------------------------- |
+| Download and play with a mod   | [Install and toggle mods](#install-and-toggle-mods) |
+| Make a first mod               | [Build a display profile](#make-your-first-mod)     |
+| Find the right pack type       | [Package format](#package-format)                   |
+| Host a store or publish a pack | [Distribute a pack](#distribute-a-pack)             |
+| Load an exact file for one run | [Direct file access](#direct-file-access)           |
+
+## Install and toggle mods
+
+In the running game, pause and open **Gameplay → Mod Store**. Select **Refresh Catalog**, choose a
+pack, then confirm the download. Opening the pane by itself makes no request. Once the store reports
+**Installed. Enable in Mods.**, go back and enable the pack in **Gameplay → Mods**. Install starts
+it in the Disabled state. The store leaves existing packs in place.
+
+Bundled desktop packs appear in **Gameplay → Mods** and start disabled. For a manual install, copy a
+trusted `.pk4` into `mods/` beside your settings file or beside the Enhanced executable and launch
+the game. The [public mod releases](https://github.com/raulcorreia7/bof3-mods/releases) provide
+individual archives. The game scans the first 32 regular `.pk4` files per folder in filename order
+and skips duplicate IDs within a folder. A pack beside your settings takes precedence over one with
+the same ID beside the executable. A changed payload requires enabling it again.
+
+- You can combine scripts with one theme and one display profile. Selecting a new theme or profile
+  replaces the active one of that kind. Menu languages are not mods: they live in the single
+  `languages.pk4` bundle beside the executable and are chosen under **Gameplay → Language**.
+- Turning a profile off restores the prior settings and preserves manual changes. Disabling a script
+  stops future callbacks. Rewards already granted stay in your save. Language choices are separate:
+  use **Gameplay → Language**, not **Gameplay → Mods**.
+- Manual overlay states record pack fingerprints and the seed in a sibling `.mods` file. Keep the
+  two files together. A different selection shows a warning when you load the state. Enable packs
+  separately in **Gameplay → Mods**.
+
+For a one-run test, use a separate save folder. Replace the disc path and pack ID for your setup.
+
+```sh
+mkdir -p mod-test-saves
+BOF3_SAVE_DIR="$PWD/mod-test-saves" ./bof3-enhanced "/path/to/game.cue" \
+  --mods-dir ./mods --mod first-look
+```
+
+Repeat `--mod` to select more packs. Explicit choices take precedence over `mods.enabled` beside
+`bof3.toml`. Choose at most one theme or profile on the command line. Classic and Enhanced with
+`--vanilla` skip these packs.
+
+### Desktop store requirements
+
+Enhanced uses libcurl for HTTPS and PicoSHA2 to verify the catalog's SHA-256 digest for each pack.
+Linux and macOS use the system libcurl. Windows includes libcurl and uses the system certificate
+store. Android supports manual installation only.
+
+The `mods/` directory beside your settings must be writable and its filesystem must support hard
+links. If **Refresh Catalog** fails, check your store URL and HTTPS access. Only use stores you
+trust. A digest checks that the download matches the catalog. It cannot establish who published the
+catalog.
+
+## Configure store sources
+
+Enhanced uses the
+[official catalog](https://github.com/raulcorreia7/bof3-mods/blob/main/catalog.toml) by default. To
+choose stores, create `mod-stores.toml` beside your settings file, normally `bof3.toml`. It replaces
+the built-in list. Define up to four HTTPS sources in priority order. When sources list the same
+pack ID, the first source wins. Select **Refresh Catalog** to apply the file.
+
+```toml
+version = 1
+
+[[stores]]
+name = "Official BOF3 mods"
+url = "https://raw.githubusercontent.com/raulcorreia7/bof3-mods/main/catalog.toml"
+```
+
+To opt out of catalog requests, use `version = 1` and `stores = []`. The Mod Store accepts HTTPS
+URLs up to 2,048 characters and checks the downloaded pack's size, SHA-256, archive format and
+matching manifest ID. The hash verifies the listed bytes. Choose stores and publishers you trust.
+
+## Make your first mod
+
+Create a directory with two files. Save this manifest as `mod.toml`.
+
+```toml
+api_version = 1
+id = "first-look"
+name = "First Look"
+description = "Render at 2x with a sharp output filter."
+profile = "profile.toml"
+```
+
+Save the display settings as `profile.toml`.
+
+```toml
+[video]
+internal_res = 2
+present_shader = "sharp_bilinear"
+```
+
+Run these commands from that directory to create and check the archive.
+
+```sh
+python3 -m zipfile -c first-look.pk4 mod.toml profile.toml
+python3 -m zipfile -t first-look.pk4
+```
+
+Copy it to `mods/`, launch Enhanced and enable **First Look** under **Gameplay → Mods**. Check
+**Display → Internal Resolution** for **2x**. Disable the pack and check that your previous value
+returns. Once the profile works, add other immediate `[video]` keys from the
+[settings reference](settings.md).
+
+### Package format
+
+A PK4 is a ZIP archive using Store or Deflate compression. Put `mod.toml` at the archive root and
+choose one payload. The `id` uses lowercase letters, digits and single internal hyphens. The
+optional `description` appears in the overlay. IDs, names and descriptions each allow up to 128
+bytes.
+
+| Pack type       | `mod.toml` entry                           | Use it to…                                                                                                                                                         |
+| --------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Display profile | `profile = "profile.toml"`                 | Apply immediate `[video]` settings, `[glow]` colors and optional sound filters.                                                                                    |
+| Overlay theme   | `theme = "theme.toml"`                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                         |
+| Language bundle | `[[languages]]` entries in `languages.pk4` | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md). |
+| Script mod      | `api = 1` and `scripts/control.luau`       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                          |
+
+A profile can include `[audio]` with `character = "warm"` (softer highs), `"clear"` (more treble on
+quieter sounds) or `"off"`. The separate `low_pass = true` filter runs first. No other sound
+settings are accepted. Both filters affect playback only and leave the recorded mix untouched.
+
+A profile can add `[glow]` with `colors = [0xC073FF, 0xFFE593]` when using Selective Glow. Supply up
+to four RGB colors. Empty `colors` selects the usual brightness-based glow.
+
+A theme accepts `[ui]` with `style = "modern"` and 24-bit RGB integers for `backdrop`, `rail`,
+`card`, `card_active`, `border`, `accent`, `text_primary`, `text_secondary`, `text_muted` and
+`danger`. The optional `emblem` is a row-major 16×16 string. Digits 0 through 3 select transparency,
+accent, primary text and danger colors. For an emblem in its own file, omit the inline field and add
+`emblem = "assets/ui/emblem.txt"` to `mod.toml`. Store the 256 digits without a newline. The emblem
+resolves inside its own pack.
+
+Selectable packs allow up to 1,024 entries, a 64 MiB archive and 64 MiB total uncompressed. The
+manifest allows 4 KiB, profiles and themes 64 KiB and scripts 12 KiB. Payload text must be nonempty
+and contain no NUL bytes. A language bundle allows up to 32 catalogs, each at most 256 KiB, with at
+most 256 KiB of bitmap glyphs per catalog.
+
+## Distribute a pack
+
+Ship the intact `.pk4` with a short guide, its license, tested Enhanced version and expected
+changes. Keep the game disc separate. Before sharing, test in a clean `mods/` directory, enable and
+disable the pack, and check its behavior alongside compatible packs. For scripts that change
+rewards, use a copy of your saves.
+
+For a store listing, host the final archive at an HTTPS release URL and add it to a version 1
+catalog. The entry below comes from the public catalog. For your own pack, replace the metadata,
+URL, SHA-256 and exact byte count with values for your archive.
+
+```toml
+version = 1
+
+[[packs]]
+id = "auto-battle"
+name = "Auto Battle"
+description = "Start Auto in ordinary random battles. Hold Cancel during combat to resume manual control."
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.1.0-rc.1/bof3-auto-battle.pk4"
+sha256 = "2f2c78d475f8fdc7f1e9b3894d2033df64373d543d26a81b1f97344bfe5c50d5"
+bytes = 1848
+```
+
+Each catalog allows up to 128 packs and 128 KiB. Pack IDs must be unique within the catalog and
+match the archive manifests. The merged store list holds up to 128 entries. On Linux, run
+`sha256sum first-look.pk4` and `wc -c < first-look.pk4` for the listing. On macOS, use
+`shasum -a 256 first-look.pk4` for the hash. Use 64 lowercase hexadecimal digits in `sha256`.
+
+## Mixed disc folders
+
+Selecting a folder uses extracted files first. A single verified CUE in that folder supplies missing
+catalog files. A partial extraction without both boot files must match the original file hashes.
+Invalid extracted files fail the load. Select a CUE or BIN file directly to use only that image. An
+explicit asset pack takes priority over either source.
+
+The image reader checks the sector layout and ISO 9660 directory. Raw 2352-byte tracks and 2336-byte
+Mode 2 sectors retain XA data. Cooked 2048-byte ISO files lack XA subheaders and CD audio. Use a raw
+image for movies and streamed sound. PSP UMD images use a different game build.
+
+## Private asset packs
+
+Use `--asset-pack PATH` at launch with one PK4 or unpacked folder. Omit the option to restore the
+original. Vanilla skips it. Keep disc-derived files private. Enhanced accepts whole VRAM uploads
+(type 3) and block-aligned VAB sample bodies (type 7) with a matching bank header in the same BIN
+archive. Keep the original size, texture layout, sample boundaries and loop flags. Put each
+converted file under `assets/` and repeat this table in `assets/entries.toml` for each zero-based
+entry. The limits are 2,048 entries, 512 KiB per file and 128 MiB of replacement data.
+
+```toml
+[[entries]]
+archive = "BIN/ETC/FIRST.EMI"
+entry = 3
+sha256 = "<lowercase SHA-256 of the original entry payload>"
+file = "assets/font.img"
+```
+
+A bad digest, unsupported target, wrong size or duplicate stops launch. The replacement affects disc
+reads in memory only. Use the same pack for input recordings. Its content fingerprint is part of the
+replay rules.
+
+## Direct file access
+
+Use `--pack` to mount a PK4 for explicit `pack:` paths. A regular path still opens a local file.
+Repeat `--pack` in order from lowest to highest priority. Mounting a pack by itself leaves code and
+settings inactive. A missing, damaged or oversized entry fails launch.
+
+```sh
+./bof3-enhanced "/path/to/game.cue" --pack visuals.pk4 --config pack:profiles/bright.toml
+./bof3-enhanced "/path/to/game.cue" --pack base.pk4 --pack patch.pk4 --config pack:settings.toml
+```
+
+A packed config supplies in-memory settings for this session. Enhanced skips its `[disc]` and
+`[saves]` sections, and `--set` still takes precedence. Script mods load through `--mod` or the mod
+manager (see the [mod API](mod-api.md)). Scripts that generate profiles are build tools. Supply
+their generated TOML through `--config`.
+
+### Paths and limits
+
+The read-only pack reader normalizes ASCII case, slash direction and ISO version suffixes such as
+`;1`. Paths are relative. It rejects absolute paths, drive names, parent traversal and conflicting
+names in one archive. Later packs override earlier ones, including across differences in case.
+Enhanced reads entries in place. The original game continues to load assets from the disc.
+
+You can mount up to 32 packs. Each supports up to 65,536 entries, 64 MiB per file, 1 GiB total
+uncompressed and a maximum compression ratio of 1,000. The loader checks text sizes before reading
+entries. Packed settings allow 1 MiB and callbacks 12 KiB.
+
+## Build and test
+
+Desktop Enhanced enables `BOF3_PK4` by default. Install zlib and libcurl development headers.
+Selectable mods also need SDL and `BOF3_FEATURE_CHEATS`. libzip 1.12.1 and Luau 0.750 are vendored
+in `third_party/`; the build downloads neither. `-DFETCHCONTENT_SOURCE_DIR_LIBZIP=` and
+`-DFETCHCONTENT_SOURCE_DIR_LUAU=` build from another source tree. With
+`-DBOF3_PREFER_SYSTEM_LIBS=ON`, the build can use a compatible installed libzip.
+
+The archive tests generate temporary packs with Python and run without a disc or graphics device.
+For example, configure an archive-only test build as follows.
+
+```sh
+cmake -S . -B build/packs -DBOF3_GAME=OFF -DBOF3_SDL=OFF -DBOF3_PK4=ON
+cmake --build build/packs --target packs_test
+ctest --test-dir build/packs -R '^packs_test$' --output-on-failure
+```
+
+In an Enhanced desktop build with selectable mods, run the focused integration tests.
+
+```sh
+SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
+  ctest --test-dir build/linux-x64 -R '^(mod_.*_test|packs_test|localization_test)$' --output-on-failure
+```
+
+## Optional 60 fps opening
+
+Use a private pack made from your US disc. Launch Enhanced with
+`--pack bof3-intro-hd.pk4 --set gameplay.skip_logo=false`. Removing the flag or choosing vanilla
+restores the original movie. The game keeps the original movie clock, skip handling and XA audio.
+The pack contains a picture stream only. Keep the pack private.
+
+The standard entry is `media/movies/opening.mpg` at 1080p. An optional 720p version uses
+`media/movies/opening-720.mpg`. The larger version uses `opening-1440.mpg` in the same directory.
+The last mounted pack wins for each path.
+
+Use `--opening-tier auto` to try the largest tier that fits the display and meets a 72 fps decode
+trial after a six-frame pre-roll. Use `--opening-tier 720`, `1080` or `1440` to select a tier, or
+`--opening-tier native` to bypass the replacement. Interactive playback repeats the last picture on
+a late frame without delaying sound. Windowless and unthrottled captures decode synchronously.
+Missing or invalid streams fall back to the original.
+
+Build Enhanced with `BOF3_PK4=ON`. The built-in pl_mpeg decoder reads video-only MPEG-1 elementary
+streams with 462 pictures at 60 fps, square pixels, 4:3 framing, limited-range BT.601 and I/P
+pictures only. Each stream has a sequence end code and a 64 MiB limit. The kit converts editor
+exports and supplies the pack layout.
