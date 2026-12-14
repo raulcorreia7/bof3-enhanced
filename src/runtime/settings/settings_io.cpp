@@ -1,3 +1,4 @@
+#include "api/runtime/gameplay.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/math.h"
@@ -5,6 +6,7 @@
 #include "runtime/settings/options.h"
 #include "runtime/settings/settings_table.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -448,6 +450,58 @@ void ReadGlowColors(const toml::table& table, Settings& out)
 }
 #endif
 
+void ReadSortOrders(const toml::table& table, Settings& out)
+{
+    const auto* orders = table["qol"]["sort_orders"].as_array();
+    if (orders == nullptr)
+    {
+        return;
+    }
+    const std::size_t limit = std::min(orders->size(), out.sort_orders.size());
+    for (std::size_t i = 0U; i < limit; ++i)
+    {
+        const auto* entry = (*orders)[i].as_integer();
+        if (entry == nullptr)
+        {
+            continue;
+        }
+        const std::int64_t raw = entry->get();
+        if (raw >= machine::kSortOrderNone && raw <= machine::kMaxSortOrder)
+        {
+            out.sort_orders[i] = static_cast<int>(raw);
+        }
+    }
+}
+
+void WriteSortOrdersToTable(toml::table& table, std::span<const int> orders)
+{
+    std::size_t active_len = 0U;
+    const std::size_t limit = std::min(orders.size(), machine::kMaxSortLists);
+    for (std::size_t i = 0U; i < limit; ++i)
+    {
+        if (orders[i] >= 0 && orders[i] <= machine::kMaxSortOrder)
+        {
+            active_len = i + 1U;
+        }
+    }
+    toml::table& qol = SubTable(table, "qol");
+    if (active_len == 0U)
+    {
+        qol.erase("sort_orders");
+        return;
+    }
+    toml::array encoded;
+    for (std::size_t i = 0U; i < active_len; ++i)
+    {
+        const int value =
+            (orders[i] >= machine::kSortOrderNone && orders[i] <= machine::kMaxSortOrder)
+                ? orders[i]
+                : machine::kSortOrderNone;
+        encoded.push_back(static_cast<std::int64_t>(value));
+    }
+    qol.insert_or_assign("sort_orders", std::move(encoded));
+}
+
 Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& file)
 {
     if (!parsed)
@@ -467,6 +521,7 @@ Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& 
 #if BOF3_FEATURE_VIDEO_FILTERS
     ReadGlowColors(table, out);
 #endif
+    ReadSortOrders(table, out);
 #if BOF3_FEATURE_HUD
     if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())
     {
@@ -527,6 +582,12 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
                });
 }
 
+bool SaveSortOrders(const std::filesystem::path& file, std::span<const int> orders)
+{
+    return !file.empty() && UpdateSettingsFile(file, [&](toml::table& table)
+                                               { WriteSortOrdersToTable(table, orders); });
+}
+
 bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
                   const LaunchOverrides* overrides)
 {
@@ -550,6 +611,7 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
                                           WriteSettingToToml(table, spec, normalized);
                                       }
                                   }
+                                  WriteSortOrdersToTable(table, normalized.sort_orders);
                               });
 }
 

@@ -8,7 +8,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
+#include <span>
 #include <utility>
 
 namespace engine
@@ -90,6 +92,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .fishing_tension_mode = m_settings.fishing_tension_mode,
         .desert_water_mode = m_settings.desert_water_mode,
         .always_run = m_settings.always_run,
+        .always_sort = m_settings.always_sort,
         .bounty = m_settings.bounty,
         .second_wind = m_settings.second_wind,
         .shared_training = m_settings.shared_training,
@@ -127,6 +130,7 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
         core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
     m_settings.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
     m_settings.always_run = settings.always_run;
+    m_settings.always_sort = settings.always_sort;
     m_settings.bounty = settings.bounty;
     m_settings.second_wind = settings.second_wind;
     m_settings.shared_training = settings.shared_training;
@@ -138,6 +142,20 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     m_enabled = !(m_settings == CheatSettings{}) || m_restore_party_pending || m_max_zenny_pending;
 }
 
+void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
+                                  std::filesystem::path settings_file,
+                                  engine::Settings* target_settings)
+{
+    m_load_sort_orders = load_fn;
+    m_poll_sort_orders = poll_fn;
+    m_settings_file = std::move(settings_file);
+    m_target_settings = target_settings;
+    if (m_load_sort_orders != nullptr && m_target_settings != nullptr)
+    {
+        m_load_sort_orders(m_target_settings->sort_orders);
+    }
+}
+
 void CCheats::BeforeFrame()
 {
     machine::CheatFrame frame = Frame();
@@ -146,6 +164,21 @@ void CCheats::BeforeFrame()
     if (m_apply != nullptr)
     {
         m_apply(frame);
+    }
+    if (m_poll_sort_orders != nullptr)
+    {
+        std::array<int, machine::kMaxSortLists> orders = kDefaultSortOrders;
+        if (m_poll_sort_orders(orders))
+        {
+            if (m_target_settings != nullptr)
+            {
+                m_target_settings->sort_orders = orders;
+            }
+            if (!m_settings_file.empty())
+            {
+                (void)SaveSortOrders(m_settings_file, orders);
+            }
+        }
     }
     if (m_settings == CheatSettings{})
     {

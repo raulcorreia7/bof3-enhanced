@@ -1988,6 +1988,21 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetCheatBool<&CheatSettings::always_run>,
         .set_bool = &SetCheatBool<&CheatSettings::always_run>,
     },
+    {
+        .id = "qol.always_sort",
+        .type = SettingType::Bool,
+        .section = "qol",
+        .key = "always_sort",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Always Sort",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Keep inventory and ability lists sorted in the last chosen order",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::always_sort>,
+        .set_bool = &SetCheatBool<&CheatSettings::always_sort>,
+    },
 #endif
     {
         .id = "gameplay.suspend_on_quit",

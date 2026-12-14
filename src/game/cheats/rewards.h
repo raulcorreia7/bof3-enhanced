@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -36,15 +37,21 @@ extern "C"
         int32_t desert_water_mode;
         uint8_t always_run;
         uint8_t master_learn_all;
+        uint8_t always_sort;
     } RewardOptions;
 
     typedef void (*RewardsLevelUpFn)(int char_id);
+    typedef void (*RewardsAutoSortFn)(int list_id, int character_index, int ability_id,
+                                      const int32_t* orders, size_t count);
 
     void Rewards_Configure(const RewardOptions* options);
     void Rewards_SetLevelUpFn(RewardsLevelUpFn fn);
     void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn);
+    void Rewards_SetAutoSortFn(RewardsAutoSortFn fn);
     void Rewards_ResetRuntime(void);
     int64_t Rewards_MasterLevels(int64_t required);
+    void Rewards_SetSortOrders(const int32_t* orders, size_t count);
+    int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out);
     int64_t Rewards_FilterValue(int id, int64_t value, va_list context);
     int Rewards_OnEvent(int id, va_list context);
 
