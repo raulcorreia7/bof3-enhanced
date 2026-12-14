@@ -4,17 +4,21 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 #if BOF3_FEATURE_CHEATS
+#include "game/auto_sort.h"
 #include "game/party_editor.h"
 #endif
 #include "console/cdrom/disc.h"
 #include "game/cheats/rewards.h"
 #include "game/qol_hud.h"
 
+#include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -80,12 +84,44 @@ void ApplyCheats(const machine::CheatFrame& frame)
         .desert_water_mode = frame.desert_water_mode,
         .always_run = static_cast<std::uint8_t>(frame.always_run),
         .master_learn_all = static_cast<std::uint8_t>(frame.master_learn_all),
+        .always_sort = static_cast<std::uint8_t>(frame.always_sort),
     };
     Rewards_SetLevelUpFn(&Char_ApplyLevelUps);
     Rewards_SetLevelUpNoteFn(&Bof3PartyEditorNoteLevelUp);
+    Rewards_SetAutoSortFn(&Bof3AutoSortApply);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
     Bof3PartyEditorDropRegrantedAbilities();
+}
+
+void LoadSortOrders(std::span<const int> orders)
+{
+    std::array<std::int32_t, machine::kMaxSortLists> raw{};
+    raw.fill(machine::kSortOrderNone);
+    const std::size_t count = std::min(orders.size(), raw.size());
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        raw[i] = static_cast<std::int32_t>(orders[i]);
+    }
+    Rewards_SetSortOrders(raw.data(), count);
+}
+
+bool PollSortOrders(std::span<int> out)
+{
+    std::array<std::int32_t, machine::kMaxSortLists> raw{};
+    raw.fill(machine::kSortOrderNone);
+    std::size_t count = 0U;
+    if (Rewards_PollSortOrders(raw.data(), raw.size(), &count) == 0)
+    {
+        return false;
+    }
+    std::ranges::fill(out, machine::kSortOrderNone);
+    const std::size_t limit = std::min(count, out.size());
+    for (std::size_t i = 0U; i < limit; ++i)
+    {
+        out[i] = static_cast<int>(raw[i]);
+    }
+    return true;
 }
 
 #endif
@@ -233,6 +269,10 @@ machine::Gameplay GameplayServices() noexcept
 #endif
         .read_info_panel = &ReadInfoPanel,
         .poll_notice = &PollNotice,
+#if BOF3_FEATURE_CHEATS
+        .load_sort_orders = &LoadSortOrders,
+        .poll_sort_orders = &PollSortOrders,
+#endif
     };
 }
 

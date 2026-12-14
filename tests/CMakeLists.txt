@@ -390,6 +390,29 @@ if(BOF3_BUILD_GAME)
                 SDL3::SDL3
         )
         target_include_directories(master_lesson_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+
+        add_library(always_sort_fixture OBJECT game/always_sort_fixture.c)
+        target_include_directories(
+            always_sort_fixture SYSTEM PRIVATE "${_bof3_decomp_resolved}/include" "${_bof3_decomp_resolved}/src"
+        )
+        target_compile_options(
+            always_sort_fixture PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>"
+        )
+        target_link_libraries(always_sort_fixture PRIVATE bof3_psyq_compat $<COMPILE_ONLY:native_slots>)
+        bof3_add_test(
+            always_sort_test
+            game/always_sort_test.cpp
+            LIBS
+                always_sort_fixture
+                bof3_gameplay
+                bof3_game
+                bof3_code
+                bof3_engine
+                bof3_machine
+                ${_engine_psx_link}
+                SDL3::SDL3
+        )
+        target_include_directories(always_sort_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
     endif()
 endif()
 

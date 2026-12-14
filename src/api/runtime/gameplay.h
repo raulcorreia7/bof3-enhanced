@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace machine
@@ -65,6 +66,9 @@ struct PartyEditor
 
 inline constexpr std::size_t kInfoPanelLines = 8U;
 inline constexpr std::size_t kInfoPanelLineBytes = 64U;
+inline constexpr std::size_t kMaxSortLists = 16U;
+inline constexpr int kSortOrderNone = -1;
+inline constexpr int kMaxSortOrder = 6;
 
 struct InfoPanel
 {
@@ -104,6 +108,7 @@ struct CheatFrame
     int fishing_tension_mode = 0;
     int desert_water_mode = 0;
     bool always_run = false;
+    bool always_sort = false;
     bool bounty = false;
     bool second_wind = false;
     bool shared_training = false;
@@ -120,6 +125,8 @@ struct Gameplay
     PartyEditor party_editor{};
     bool (*read_info_panel)(InfoPanel& out) = nullptr;
     bool (*poll_notice)(Notice& out) = nullptr;
+    void (*load_sort_orders)(std::span<const int> orders) = nullptr;
+    bool (*poll_sort_orders)(std::span<int> out) = nullptr;
 };
 
 } // namespace machine

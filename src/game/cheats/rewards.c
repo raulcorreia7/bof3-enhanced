@@ -50,10 +50,82 @@ static RewardOptions s_options = {
 
 static RewardsLevelUpFn s_level_up_fn = 0;
 static RewardsLevelUpFn s_level_up_note_fn = 0;
+static RewardsAutoSortFn s_auto_sort_fn = 0;
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
 static uint32_t s_step_regen_counter = 0;
+static int32_t s_sort_orders[HOOK_SORT_LIST_COUNT];
+static uint8_t s_sort_orders_init = 0;
+static uint8_t s_sort_orders_dirty = 0;
+
+static void EnsureSortOrdersInit(void)
+{
+    unsigned i;
+    if (s_sort_orders_init != 0U)
+    {
+        return;
+    }
+    for (i = 0; i < HOOK_SORT_LIST_COUNT; ++i)
+    {
+        s_sort_orders[i] = HOOK_SORT_ORDER_NONE;
+    }
+    s_sort_orders_init = 1U;
+}
+
+void Rewards_SetSortOrders(const int32_t* orders, size_t count)
+{
+    size_t i;
+    EnsureSortOrdersInit();
+    for (i = 0; i < HOOK_SORT_LIST_COUNT; ++i)
+    {
+        if (orders != 0 && i < count && orders[i] > HOOK_SORT_ORDER_MANUAL &&
+            orders[i] <= HOOK_SORT_ORDER_TYPE)
+        {
+            s_sort_orders[i] = orders[i];
+        }
+        else
+        {
+            s_sort_orders[i] = HOOK_SORT_ORDER_NONE;
+        }
+    }
+    s_sort_orders_dirty = 0U;
+}
+
+static void DispatchAutoSort(int list_id, int character_index, int ability_id)
+{
+    EnsureSortOrdersInit();
+    if (s_options.always_sort == 0U || s_auto_sort_fn == 0)
+    {
+        return;
+    }
+    s_auto_sort_fn(list_id, character_index, ability_id, s_sort_orders, HOOK_SORT_LIST_COUNT);
+}
+
+void Rewards_SetAutoSortFn(RewardsAutoSortFn fn)
+{
+    s_auto_sort_fn = fn;
+}
+
+int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
+{
+    size_t i;
+    EnsureSortOrdersInit();
+    if (s_sort_orders_dirty == 0U || out == 0 || capacity < HOOK_SORT_LIST_COUNT)
+    {
+        return 0;
+    }
+    for (i = 0; i < HOOK_SORT_LIST_COUNT; ++i)
+    {
+        out[i] = s_sort_orders[i];
+    }
+    if (count_out != 0)
+    {
+        *count_out = HOOK_SORT_LIST_COUNT;
+    }
+    s_sort_orders_dirty = 0U;
+    return 1;
+}
 
 static RewardOptions NormalizeOptions(const RewardOptions* in)
 {
@@ -494,6 +566,16 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         return FilterFishingTension(value);
     case HOOK_DESERT_WATER:
         return FilterDesertWater(value);
+    case HOOK_SORT_ORDER:
+    {
+        const int list = va_arg(context, int);
+        EnsureSortOrdersInit();
+        if (s_options.always_sort == 0U || list < 0 || list >= HOOK_SORT_LIST_COUNT)
+        {
+            return value;
+        }
+        return s_sort_orders[list] >= 0 ? (int64_t)s_sort_orders[list] : value;
+    }
     default:
         return value;
     }
@@ -731,19 +813,57 @@ int Rewards_OnEvent(int id, va_list context)
             ApplyBenchExpShare();
             ApplyPostBattleRecovery();
         }
+        DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
         s_last_battle_exp = 0;
         break;
     }
     case HOOK_FIELD_STEP:
         ApplyFieldStepRegen();
         break;
+    case HOOK_ITEM_GAINED:
+    case HOOK_ITEM_REMOVED:
+    {
+        const int category = va_arg(context, int);
+        if (category >= ITEM_CATEGORY_ITEM && category <= ITEM_CATEGORY_ACCESSORY)
+        {
+            DispatchAutoSort(category, -1, 0);
+        }
+        break;
+    }
     case HOOK_SKILL_LEARNED:
     {
-        (void)va_arg(context, int);
+        const int character = va_arg(context, int);
         const int ability = va_arg(context, int);
         if (ability >= 0 && ability < kLearnAbilitySlots)
         {
             s_learn_attempts[ability] = 0;
+        }
+        if (character >= 0 && character < CHAR_INDEX_COUNT)
+        {
+            DispatchAutoSort(-1, character, ability);
+        }
+        break;
+    }
+    case HOOK_MENU_OPEN:
+    case HOOK_GAME_LOADED:
+        DispatchAutoSort(-1, -1, 0);
+        break;
+    case HOOK_SORT_SELECTED:
+    {
+        const int list = va_arg(context, int);
+        const int order = va_arg(context, int);
+        EnsureSortOrdersInit();
+        if (s_options.always_sort != 0U && list >= 0 && list < HOOK_SORT_LIST_COUNT)
+        {
+            const int32_t stored = (order > HOOK_SORT_ORDER_MANUAL && order <= HOOK_SORT_ORDER_TYPE)
+                                       ? (int32_t)order
+                                       : HOOK_SORT_ORDER_NONE;
+            if (s_sort_orders[list] != stored)
+            {
+                s_sort_orders[list] = stored;
+                s_sort_orders_dirty = 1U;
+            }
+            DispatchAutoSort(list, -1, 0);
         }
         break;
     }

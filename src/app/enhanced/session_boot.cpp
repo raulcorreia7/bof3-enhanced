@@ -334,6 +334,10 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
     {
         rules += " always_run=true";
     }
+    if (c.always_sort)
+    {
+        rules += " always_sort=true";
+    }
 }
 
 std::string SimulationRules(const Session& app)
@@ -659,6 +663,9 @@ void BindFeatureCallbacks(Session& app)
 #endif
 #if BOF3_FEATURE_CHEATS
     app.cheats.BindApply(enabled ? app.game->gameplay.apply_cheats : nullptr);
+    app.cheats.BindSortPersistence(enabled ? app.game->gameplay.load_sort_orders : nullptr,
+                                   enabled ? app.game->gameplay.poll_sort_orders : nullptr,
+                                   app.settings_file, &app.settings);
 #endif
 #if BOF3_FEATURE_FAST_STORY
     app.fast_story.BindApply(enabled ? app.game->gameplay.apply_message_speed : nullptr);

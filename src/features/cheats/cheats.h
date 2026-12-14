@@ -4,6 +4,8 @@
 #include "runtime/gameplay.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <span>
 
 namespace engine
 {
@@ -52,6 +54,7 @@ struct CheatSettings
     int fishing_tension_mode = 0;
     int desert_water_mode = 0;
     bool always_run = false;
+    bool always_sort = false;
     bool bounty = false;
     bool second_wind = false;
     bool shared_training = false;
@@ -66,6 +69,8 @@ class CCheats final : public IFeature
 {
 public:
     using ApplyFn = void (*)(const machine::CheatFrame& frame);
+    using LoadSortOrdersFn = void (*)(std::span<const int> orders);
+    using PollSortOrdersFn = bool (*)(std::span<int> out);
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "cheats"; }
 
@@ -87,6 +92,10 @@ public:
     }
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
+
+    void BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
+                             std::filesystem::path settings_file,
+                             engine::Settings* target_settings);
 
     void SetSettings(const CheatSettings& settings) noexcept;
 
@@ -114,6 +123,10 @@ private:
     [[nodiscard]] machine::CheatFrame Frame() const noexcept;
 
     ApplyFn m_apply = nullptr;
+    LoadSortOrdersFn m_load_sort_orders = nullptr;
+    PollSortOrdersFn m_poll_sort_orders = nullptr;
+    std::filesystem::path m_settings_file;
+    engine::Settings* m_target_settings = nullptr;
     CheatSettings m_settings{};
     bool m_enabled = false;
     bool m_restore_party_pending = false;

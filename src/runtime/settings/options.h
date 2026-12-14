@@ -1,5 +1,6 @@
 #pragma once
 
+#include "api/runtime/gameplay.h"
 #include "features/cheats/cheats.h"
 #include "runtime/game.h"
 #include "runtime/input/keybindings.h"
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +31,12 @@ inline constexpr int kDefaultHangTimeoutSec = 20;
 inline constexpr int kDefaultRewindMemoryMb = 32;
 inline constexpr int kMinRewindMemoryMb = 8;
 inline constexpr int kMaxRewindMemoryMb = 256;
+inline constexpr std::array<int, machine::kMaxSortLists> kDefaultSortOrders = []() constexpr
+{
+    std::array<int, machine::kMaxSortLists> values{};
+    values.fill(machine::kSortOrderNone);
+    return values;
+}();
 
 enum class OpeningTier : std::uint16_t
 {
@@ -199,6 +207,7 @@ struct Settings
 #endif
     };
     CheatSettings cheats{};
+    std::array<int, machine::kMaxSortLists> sort_orders = kDefaultSortOrders;
 };
 
 Settings ReadSettings(const std::filesystem::path& file);
@@ -207,6 +216,8 @@ Settings ReadLaunchSettings(const Options& options, const std::filesystem::path&
 bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::path& disc);
 
 bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned height);
+
+bool SaveSortOrders(const std::filesystem::path& file, std::span<const int> orders);
 
 struct LaunchOverrides
 {

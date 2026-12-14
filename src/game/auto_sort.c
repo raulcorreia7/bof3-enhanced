@@ -1,0 +1,218 @@
+#include "auto_sort.h"
+
+#include "engine/party/item/item.h"
+#include "engine/slus/slus.h"
+#include "hooks/mods.h"
+
+static int SortOrderValidForItemCategory(u8 category, int32_t order)
+{
+    switch (category)
+    {
+    case ITEM_CATEGORY_ITEM:
+        return order == HOOK_SORT_ORDER_ITEM_NORMAL || order == HOOK_SORT_ORDER_ITEM_COMBAT;
+    case ITEM_CATEGORY_WEAPON:
+        return order == HOOK_SORT_ORDER_WEAPON_POWER;
+    case ITEM_CATEGORY_ARMOR:
+        return order == HOOK_SORT_ORDER_ARMOR_DEFENSE || order == HOOK_SORT_ORDER_TYPE;
+    case ITEM_CATEGORY_ACCESSORY:
+        return order == HOOK_SORT_ORDER_TYPE;
+    default:
+        return 0;
+    }
+}
+
+static int ItemSortShouldSwap(u8 category, int32_t order, u8 left, u8 right)
+{
+    switch (order)
+    {
+    case HOOK_SORT_ORDER_ITEM_NORMAL:
+        return !(g_Items[left].flags & ITEM_TARGET_BOTH) &&
+               (g_Items[right].flags & ITEM_TARGET_BOTH);
+    case HOOK_SORT_ORDER_ITEM_COMBAT:
+        return !(g_Items[left].flags & ITEM_TARGET_SELECTABLE) &&
+               (g_Items[right].flags & ITEM_TARGET_SELECTABLE);
+    case HOOK_SORT_ORDER_WEAPON_POWER:
+        return g_Weapons[left].power < g_Weapons[right].power;
+    case HOOK_SORT_ORDER_ARMOR_DEFENSE:
+        return g_Armors[left].power < g_Armors[right].power;
+    case HOOK_SORT_ORDER_TYPE:
+        return (u8)Item_GetIcon((ItemCategory)category, left) >
+               (u8)Item_GetIcon((ItemCategory)category, right);
+    default:
+        return 0;
+    }
+}
+
+static void SortItems(u8 category, int32_t order)
+{
+    u8* ids;
+    u8* counts;
+    unsigned i;
+    unsigned j;
+    u8 tmp;
+
+    if (category > ITEM_CATEGORY_ACCESSORY || !SortOrderValidForItemCategory(category, order))
+    {
+        return;
+    }
+    ids = g_ItemCategoryIds[category];
+    counts = g_ItemCategoryCounts[category];
+    for (i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
+    {
+        for (j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
+        {
+            if (ids[j] == 0U && ids[j + 1U] != 0U)
+            {
+                tmp = ids[j];
+                ids[j] = ids[j + 1U];
+                ids[j + 1U] = tmp;
+                tmp = counts[j];
+                counts[j] = counts[j + 1U];
+                counts[j + 1U] = tmp;
+            }
+        }
+    }
+    for (i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
+    {
+        for (j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
+        {
+            if (ids[j] != 0U && ids[j + 1U] != 0U &&
+                ItemSortShouldSwap(category, order, ids[j], ids[j + 1U]))
+            {
+                tmp = ids[j];
+                ids[j] = ids[j + 1U];
+                ids[j + 1U] = tmp;
+                tmp = counts[j];
+                counts[j] = counts[j + 1U];
+                counts[j + 1U] = tmp;
+            }
+        }
+    }
+}
+
+static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
+{
+    unsigned i;
+    unsigned j;
+    u8 tmp;
+
+    if (order != HOOK_SORT_ORDER_AP_DESC && order != HOOK_SORT_ORDER_AP_ASC)
+    {
+        return;
+    }
+    for (i = 0; i < count - 1U; ++i)
+    {
+        for (j = 0; j < count - 1U - i; ++j)
+        {
+            if (list[j] == 0U && list[j + 1U] != 0U)
+            {
+                tmp = list[j];
+                list[j] = list[j + 1U];
+                list[j + 1U] = tmp;
+            }
+        }
+    }
+    for (i = 0; i < count - 1U; ++i)
+    {
+        for (j = 0; j < count - 1U - i; ++j)
+        {
+            if (list[j] != 0U && list[j + 1U] != 0U)
+            {
+                const int swap = (order == HOOK_SORT_ORDER_AP_DESC)
+                                     ? (g_Abilities[list[j]].cost < g_Abilities[list[j + 1U]].cost)
+                                     : (g_Abilities[list[j]].cost > g_Abilities[list[j + 1U]].cost);
+                if (swap)
+                {
+                    tmp = list[j];
+                    list[j] = list[j + 1U];
+                    list[j + 1U] = tmp;
+                }
+            }
+        }
+    }
+}
+
+static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t order)
+{
+    Character* record;
+    u8* list;
+
+    if (character_index >= CHAR_INDEX_COUNT || ability_type > ABILITY_TYPE_SKILL)
+    {
+        return;
+    }
+    record = &g_SaveData.characters[character_index];
+    switch (ability_type)
+    {
+    case ABILITY_TYPE_HEAL:
+        list = record->abilities.healing;
+        break;
+    case ABILITY_TYPE_ASSIST:
+        list = record->abilities.assist;
+        break;
+    case ABILITY_TYPE_ATTACK:
+        list = record->abilities.attack;
+        break;
+    case ABILITY_TYPE_SKILL:
+        list = record->abilities.skill;
+        break;
+    default:
+        return;
+    }
+    SortAbilityBuffer(list, 10U, order);
+}
+
+void Bof3AutoSortApply(int list_id, int character_index, int ability_id, const int32_t* orders,
+                       size_t count)
+{
+    if (orders == 0 || count < HOOK_SORT_LIST_COUNT)
+    {
+        return;
+    }
+    if (list_id >= HOOK_SORT_LIST_ITEMS && list_id <= HOOK_SORT_LIST_ACCESSORIES)
+    {
+        SortItems((u8)list_id, orders[list_id]);
+        return;
+    }
+    if (list_id >= HOOK_SORT_LIST_ABILITIES_HEAL && list_id <= HOOK_SORT_LIST_ABILITIES_SKILL)
+    {
+        u8 chr;
+        const u8 group = (u8)(list_id - HOOK_SORT_LIST_ABILITIES_HEAL);
+        for (chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
+        {
+            SortCharacterAbilities(chr, group, orders[list_id]);
+        }
+        return;
+    }
+    if (list_id == HOOK_SORT_LIST_ABILITY_STOCK)
+    {
+        SortAbilityBuffer(g_SaveData.ability_stock, ABILITY_STOCK_SLOT_COUNT,
+                          orders[HOOK_SORT_LIST_ABILITY_STOCK]);
+        return;
+    }
+    if (ability_id > 0 && character_index >= 0 && character_index < CHAR_INDEX_COUNT)
+    {
+        const u8 group = (u8)(g_Abilities[ability_id & BYTE_MASK].type & 3U);
+        SortCharacterAbilities((u8)character_index, group,
+                               orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
+        return;
+    }
+    {
+        u8 cat;
+        u8 chr;
+        u8 group;
+        for (cat = ITEM_CATEGORY_ITEM; cat <= ITEM_CATEGORY_ACCESSORY; ++cat)
+        {
+            SortItems(cat, orders[cat]);
+        }
+        for (chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
+        {
+            for (group = ABILITY_TYPE_HEAL; group <= ABILITY_TYPE_SKILL; ++group)
+            {
+                SortCharacterAbilities(chr, group, orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
+            }
+        }
+        SortAbilityBuffer(g_SaveData.ability_stock, ABILITY_STOCK_SLOT_COUNT,
+                          orders[HOOK_SORT_LIST_ABILITY_STOCK]);
+    }
+}

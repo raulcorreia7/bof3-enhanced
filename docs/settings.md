@@ -367,6 +367,9 @@ rng_mode = "original"  # Choose original rolls, a PCG mix, or a Xoshiro256++ mix
 fix_desert_notes = false  # Correct two wrong turns in the written desert route
 fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
 
+[qol]
+always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
+
 [saves]
 card1 = "card1.mcr"  # Memory card image file name for Slot 1
 card2 = "card2.mcr"  # Memory card image file name for Slot 2
