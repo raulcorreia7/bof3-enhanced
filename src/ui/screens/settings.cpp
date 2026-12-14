@@ -1582,6 +1582,35 @@ void ToastParty(OverlayState& ov, std::string message)
         {}, "Move equipped learned/master skills off this character into the Skill Note.");
 }
 
+[[nodiscard]] ui::Row PartyLevelLockRow(OverlayState& ov, int char_idx)
+{
+    const int bit = 1 << char_idx;
+    return ui::Choice(
+        "Lock Level (0 EXP)", {"Off", "On"},
+        [&ov, bit]
+        {
+            return ov.cfg.settings != nullptr && (ov.cfg.settings->cheats.level_lock & bit) != 0
+                       ? 1
+                       : 0;
+        },
+        [&ov, bit](int locked)
+        {
+            if (ov.cfg.settings == nullptr)
+            {
+                return;
+            }
+            if (locked != 0)
+            {
+                ov.cfg.settings->cheats.level_lock |= bit;
+            }
+            else
+            {
+                ov.cfg.settings->cheats.level_lock &= ~bit;
+            }
+        },
+        "Freeze EXP gains for this character from battles and Bench EXP.");
+}
+
 void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
                                 const machine::CharacterSnapshot& cur, const std::string& char_name,
                                 std::vector<ui::Row>& rows)
@@ -1591,6 +1620,11 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
     {
         rows.push_back(PartyLevelRow(ov, pe, char_idx));
         rows.push_back(PartyResetRow(ov, pe, char_idx, cur.level, char_name));
+    }
+    constexpr int kMaxLevelLockChars = 8;
+    if (ov.cfg.settings != nullptr && char_idx >= 0 && char_idx < kMaxLevelLockChars)
+    {
+        rows.push_back(PartyLevelLockRow(ov, char_idx));
     }
     if (pe.reset_character_to_defaults != nullptr)
     {
@@ -1913,6 +1947,16 @@ void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
     }
 }
 
+[[nodiscard]] ui::Row LevelLockAllRow(Settings& st)
+{
+    constexpr int kAllLevelLockMask = 0xFF;
+    return ui::Choice(
+        "Level Lock (All)", {"Off", "On"},
+        [&st] { return (st.cheats.level_lock & kAllLevelLockMask) == kAllLevelLockMask ? 1 : 0; },
+        [&st](int locked) { st.cheats.level_lock = locked != 0 ? kAllLevelLockMask : 0; },
+        "Freeze EXP gains for all party members (per-character locks are in Party Editor).");
+}
+
 void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
@@ -1927,7 +1971,8 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
     std::vector<ui::Row> tuning;
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section != "cheats" || !HasRealChoice(spec, st))
+        if (spec.section != "cheats" || spec.menu_page == SettingPage::None ||
+            !HasRealChoice(spec, st))
         {
             continue;
         }
@@ -1942,6 +1987,7 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
         }
         group->push_back(RowForSetting(spec, st));
     }
+    toggles.push_back(LevelLockAllRow(st));
     AppendRowGroup(m.sub_rows, "Convenience", toggles);
     AppendRowGroup(m.sub_rows, "Multipliers", multipliers);
     AppendRowGroup(m.sub_rows, "Rates & Prices", tuning);

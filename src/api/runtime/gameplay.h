@@ -113,6 +113,7 @@ struct CheatFrame
     bool second_wind = false;
     bool shared_training = false;
     bool master_learn_all = false;
+    std::uint32_t level_lock = 0U;
 };
 
 struct Gameplay

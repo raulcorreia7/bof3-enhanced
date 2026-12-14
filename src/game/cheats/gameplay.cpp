@@ -85,6 +85,7 @@ void ApplyCheats(const machine::CheatFrame& frame)
         .always_run = static_cast<std::uint8_t>(frame.always_run),
         .master_learn_all = static_cast<std::uint8_t>(frame.master_learn_all),
         .always_sort = static_cast<std::uint8_t>(frame.always_sort),
+        .level_lock = frame.level_lock,
     };
     Rewards_SetLevelUpFn(&Char_ApplyLevelUps);
     Rewards_SetLevelUpNoteFn(&Bof3PartyEditorNoteLevelUp);
