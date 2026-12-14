@@ -18,6 +18,8 @@ enum
     kStealCeiling = 256,
     kStealPityStep = 51,
     kStealEnemySlots = 8,
+    kLearnAbilitySlots = 256,
+    kLearnPityMaxShift = 7,
     kEscapeCeiling = 64,
     kApCostCeiling = 255,
     kItemStackCeiling = 99,
@@ -49,6 +51,7 @@ static RewardOptions s_options = {
 static RewardsLevelUpFn s_level_up_fn = 0;
 static RewardsLevelUpFn s_level_up_note_fn = 0;
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
+static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
 static uint32_t s_step_regen_counter = 0;
 
@@ -115,6 +118,10 @@ void Rewards_ResetRuntime(void)
     for (i = 0; i < kStealEnemySlots; ++i)
     {
         s_steal_misses[i] = 0;
+    }
+    for (i = 0; i < kLearnAbilitySlots; ++i)
+    {
+        s_learn_attempts[i] = 0;
     }
     s_last_battle_exp = 0;
     s_step_regen_counter = 0;
@@ -235,7 +242,7 @@ static int64_t FilterEncounter(int64_t threshold)
     }
 }
 
-static int64_t FilterLearnChance(int64_t denom, int tier)
+static int64_t FilterLearnChance(int64_t denom, int ability)
 {
     if (denom <= 1)
     {
@@ -243,11 +250,25 @@ static int64_t FilterLearnChance(int64_t denom, int tier)
     }
     switch (s_options.learn_rate_mode)
     {
-    case 1: /* smooth: 1/(tier + 1) */
-        return tier >= 0 ? (int64_t)(tier + 1) : 1;
-    case 2: /* 2x */
+    case 1:
+    {
+        unsigned shift = 0;
+        if (ability >= 0 && ability < kLearnAbilitySlots)
+        {
+            shift = s_learn_attempts[ability];
+            if (s_learn_attempts[ability] < kLearnPityMaxShift)
+            {
+                s_learn_attempts[ability]++;
+            }
+        }
+        {
+            const int64_t scaled = denom >> shift;
+            return scaled > 1 ? scaled : 1;
+        }
+    }
+    case 2:
         return (denom + 1) / 2;
-    case 3: /* guaranteed */
+    case 3:
         return 1;
     default:
         return denom;
@@ -435,8 +456,9 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         return FilterEncounter(value);
     case HOOK_LEARN_CHANCE:
     {
-        const int tier = va_arg(context, int);
-        return FilterLearnChance(value, tier);
+        (void)va_arg(context, int);
+        const int ability = va_arg(context, int);
+        return FilterLearnChance(value, ability);
     }
     case HOOK_STEAL_CHANCE:
     {
@@ -649,12 +671,12 @@ static void ApplyFieldStepRegen(void)
             {
                 ap_add = 1;
             }
-            member->hp = (u16)((u32)member->hp + hp_add > member->stats.max_hp
-                                   ? member->stats.max_hp
-                                   : (u32)member->hp + hp_add);
-            member->ap = (u16)((u32)member->ap + ap_add > member->stats.max_ap
-                                   ? member->stats.max_ap
-                                   : (u32)member->ap + ap_add);
+            member->hp =
+                (u16)((u32)member->hp + hp_add > member->stats.max_hp ? member->stats.max_hp
+                                                                      : (u32)member->hp + hp_add);
+            member->ap =
+                (u16)((u32)member->ap + ap_add > member->stats.max_ap ? member->stats.max_ap
+                                                                      : (u32)member->ap + ap_add);
             if (saved != 0)
             {
                 saved->hp = member->hp;
@@ -715,6 +737,16 @@ int Rewards_OnEvent(int id, va_list context)
     case HOOK_FIELD_STEP:
         ApplyFieldStepRegen();
         break;
+    case HOOK_SKILL_LEARNED:
+    {
+        (void)va_arg(context, int);
+        const int ability = va_arg(context, int);
+        if (ability >= 0 && ability < kLearnAbilitySlots)
+        {
+            s_learn_attempts[ability] = 0;
+        }
+        break;
+    }
     default:
         break;
     }
