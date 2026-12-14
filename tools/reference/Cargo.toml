@@ -1,0 +1,11 @@
+[package]
+name = "bof3-reference"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Runs the disc in the workspace's PS1 interpreter and dumps VRAM: the port's reference picture."
+
+[dependencies]
+psx-machine = { git = "https://github.com/raulcorreia7/bof3-player.git", rev = "df6ac88cd4cef01fd581d49c084c19617f1b6381" }
+
+[workspace]

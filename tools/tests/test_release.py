@@ -1,0 +1,332 @@
+"""Release packaging and notice generation tests."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import unittest
+import zipfile
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+DECOMP = Path(os.environ["BOF3_DECOMP_DIR"]) if os.environ.get("BOF3_DECOMP_DIR") else None
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+NOTICES_PATH = REPO_ROOT / "tools/notices.py"
+SPEC = importlib.util.spec_from_file_location("notices", NOTICES_PATH)
+assert SPEC is not None and SPEC.loader is not None
+notices = importlib.util.module_from_spec(SPEC)
+sys.modules["notices"] = notices
+SPEC.loader.exec_module(notices)
+SDK_ABSENT = (
+    os.getenv("BOF3_TEST_WITHOUT_SDL_SDK") == "1"
+    and not (REPO_ROOT / "third_party/psyz/external/SDL/LICENSE.txt").is_file()
+)
+
+
+class ReleasePackagingTest(unittest.TestCase):
+    def test_vendored_trees_match_their_pins(self) -> None:
+        manifest = tomllib.loads((REPO_ROOT / "third_party/vendor.toml").read_text())
+        for name, row in manifest.items():
+            root = REPO_ROOT / "third_party" / name
+            tree = hashlib.sha256()
+            files = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
+            # Sorted by the POSIX name, so every OS hashes in the same order.
+            for key in sorted(files):
+                data = files[key].read_bytes()
+                tree.update(f"{key}\0{len(data)}\0".encode())
+                tree.update(data)
+            self.assertEqual(tree.hexdigest(), row["tree_sha256"], name)
+
+    def test_notice_for_build_without_sdl(self) -> None:
+        text = notices.render_notices(REPO_ROOT, decomp=DECOMP, include_sdl=False)
+        self.assertIn("PsyZ (third_party/psyz) [Upstream directory map]", text)
+        self.assertIn("Unlicensed\n    psyz/include", text)
+        self.assertIn("github.com/psyqz members", text)
+        self.assertIn("Mozilla Public License Version 2.0", text)
+        self.assertNotIn("SDL3", text)
+        self.assertNotIn("MoltenVK", text)
+
+    def test_missing_or_empty_psyz_license_fails_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for comp in notices.active_components(REPO_ROOT, decomp=DECOMP, include_sdl=False):
+                if comp.license_file is None:
+                    continue
+                for filename in (comp.license_file, *comp.related_files):
+                    path = root / filename
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(filename, encoding="utf-8")
+            moved = Path(tmp) / "decomp"
+            (root / notices.DECOMP_LOCATION).rename(moved)
+            notices.render_notices(root, include_sdl=False, decomp=moved)
+            (moved).rename(root / notices.DECOMP_LOCATION)
+            target = root / "third_party/psyz/psyz/src/platform/LICENSE"
+            target.unlink()
+            with self.assertRaises(FileNotFoundError):
+                notices.render_notices(root, include_sdl=False)
+            target.write_text("   \n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                notices.render_notices(root, include_sdl=False)
+
+    @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
+    def test_notices_cover_bundled_deps_and_toggle_imgui(self) -> None:
+        with_default = notices.render_notices(REPO_ROOT, decomp=DECOMP)
+        for dep in (
+            "Breath of Fire III Decompilation",
+            "PsyZ",
+            "SDL3",
+            "SDL3 HIDAPI",
+            "SDL3 yuv2rgb",
+            "toml++",
+            "minicoro",
+            "lz4",
+            "stb",
+            "Inter Font Family",
+            "PromptFont",
+            "libzip",
+            "SIL OPEN FONT LICENSE Version 1.1",
+            "Contributors to the native port include masentow.",
+            "Thanks to Kerok.",
+        ):
+            self.assertIn(dep, with_default)
+        without_imgui = notices.render_notices(REPO_ROOT, decomp=DECOMP, include_imgui=False)
+        self.assertNotIn("Dear ImGui", without_imgui)
+        self.assertIn("stb", without_imgui)
+
+    @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
+    def test_repo_notice_matches_generator(self) -> None:
+        self.assertEqual(
+            (REPO_ROOT / "NOTICE").read_text(encoding="utf-8"),
+            notices.render_notices(REPO_ROOT, decomp=DECOMP),
+        )
+
+    def test_separate_engine_and_game_notices(self) -> None:
+        engine_text = notices.render_notices(
+            REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="engine"
+        )
+        game_text = notices.render_notices(
+            REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="game"
+        )
+        self.assertIn("Thanks to Kerok.", engine_text)
+        self.assertNotIn("Thanks to Kerok.", game_text)
+        self.assertIn("PsyZ", engine_text)
+        self.assertNotIn("Breath of Fire III Decompilation", engine_text)
+        self.assertIn("Breath of Fire III Decompilation", game_text)
+        self.assertNotIn("PsyZ", game_text)
+
+    def test_package_script_checks_engine_and_game_notices(self) -> None:
+        package_sh = REPO_ROOT / "tools/package.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            build_dir = tmp_path / "build"
+            build_dir.mkdir()
+            cache_lines = ["BOF3_SDL:BOOL=OFF"]
+            if DECOMP is not None:
+                cache_lines.append(f"BOF3_DECOMP_DIR:PATH={DECOMP}")
+            (build_dir / "CMakeCache.txt").write_text(
+                "\n".join(cache_lines) + "\n", encoding="utf-8"
+            )
+            (build_dir / "CPackConfig.cmake").write_text(
+                'set(CPACK_GENERATOR "TGZ")\n'
+                'set(CPACK_PACKAGE_FILE_NAME "bof3-enhanced-0.0.0-test")\n',
+                encoding="utf-8",
+            )
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            cpack = fake_bin / "cpack"
+            cpack.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "dist=''\n"
+                "while [ $# -gt 0 ]; do\n"
+                '    if [ "$1" = -B ]; then dist="$2"; shift 2; else shift; fi\n'
+                "done\n"
+                'mkdir -p "$dist"\n'
+                ': > "$dist/bof3-enhanced-0.0.0-test.tar.gz"\n',
+                encoding="utf-8",
+            )
+            cpack.chmod(cpack.stat().st_mode | stat.S_IXUSR)
+            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}")
+
+            engine_notice = notices.render_notices(
+                REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="engine"
+            )
+            game_notice = notices.render_notices(
+                REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="game"
+            )
+            (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
+            (build_dir / "NOTICE-game").write_text(game_notice, encoding="utf-8")
+            ok = subprocess.run(
+                ["bash", str(package_sh), str(build_dir), "enhanced"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(
+                ok.stdout.strip(),
+                str(build_dir / "dist/bof3-enhanced-0.0.0-test.tar.gz"),
+            )
+
+            combined_notice = notices.render_notices(
+                REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="all"
+            )
+            (build_dir / "NOTICE").write_text(combined_notice, encoding="utf-8")
+            bad_engine = subprocess.run(
+                ["bash", str(package_sh), str(build_dir), "enhanced"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_engine.returncode, 0)
+
+            (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
+            (build_dir / "NOTICE-game").write_text("stale\n", encoding="utf-8")
+            bad_game = subprocess.run(
+                ["bash", str(package_sh), str(build_dir), "enhanced"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_game.returncode, 0)
+
+    def test_forbidden_disc_entry_detector_and_archives(self) -> None:
+        bad = notices.find_forbidden_disc_entries(
+            [
+                "bof3/bof3",
+                "bof3/README.md",
+                "bof3/NOTICE",
+                "bof3/SLUS_004.22",
+                "bof3/BIN/BTL.EMI",
+                "bof3/disc.cue",
+                "bof3/disc.bin",
+            ]
+        )
+        self.assertEqual(
+            bad,
+            ["bof3/SLUS_004.22", "bof3/BIN/BTL.EMI", "bof3/disc.cue", "bof3/disc.bin"],
+        )
+
+        # Verify any locally packaged archive contains zero disc files and includes required docs.
+        build_dir = REPO_ROOT / "build"
+        archives = sorted((*build_dir.glob("*/dist/*.tar.gz"), *build_dir.glob("*/dist/*.zip")))
+        for archive in archives:
+            if archive.suffix == ".zip":
+                with zipfile.ZipFile(archive) as zf:
+                    names = zf.namelist()
+            else:
+                with tarfile.open(archive, "r:gz") as tf:
+                    names = tf.getnames()
+            base = archive.name.removesuffix(".zip").removesuffix(".tar.gz")
+            self.assertRegex(base, r"^bof3-(classic|enhanced)-[0-9].*-(linux|windows|macos)-[^-]+$")
+            self.assertEqual({name.split("/", 1)[0] for name in names}, {base})
+            self.assertEqual(
+                notices.find_forbidden_disc_entries(names), [], f"{archive} contains disc files"
+            )
+            leaves = {Path(name).name for name in names}
+            is_classic = base.startswith("bof3-classic-")
+            edition, other = ("classic", "enhanced") if is_classic else ("enhanced", "classic")
+            guide = "classic.md" if is_classic else "README.md"
+            exe = ".exe" if archive.suffix == ".zip" else ""
+            expected = {f"bof3-{edition}{exe}", guide, "NOTICE"}
+            self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
+            self.assertNotIn(f"bof3-{other}{exe}", leaves)
+
+    def test_workflows_valid_and_release_is_draft_only(self) -> None:
+        wf_dir = REPO_ROOT / ".github/workflows"
+        workflows = {file.name for file in wf_dir.glob("*.y*ml")}
+        self.assertTrue({"check.yml", "android.yml", "release.yml", "desktop.yml"} <= workflows)
+        self.assertNotIn("pr.yml", workflows)
+        for name in sorted(workflows):
+            text = (wf_dir / name).read_text(encoding="utf-8")
+            self.assertTrue(text.strip(), name)
+            self.assertNotIn("raulcorreia7/bof3/.github/workflows/", text)
+            self.assertNotRegex(text, r"actions/(?:upload|download)-artifact@v\d+")
+            if yaml is not None:
+                doc = yaml.safe_load(text)
+                self.assertIsInstance(doc, dict, name)
+        rel_text = (wf_dir / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("--draft", rel_text)
+        self.assertNotIn("pull_request:", rel_text)
+        if yaml is not None:
+            rel = yaml.safe_load(rel_text)
+            triggers = rel[True] if True in rel else rel["on"]
+            self.assertNotIn("pull_request", triggers)
+            self.assertIn("workflow_dispatch", triggers)
+            self.assertFalse(triggers["workflow_dispatch"]["inputs"]["publish_draft"]["default"])
+            self.assertEqual(
+                triggers["workflow_dispatch"]["inputs"]["flavor"]["options"],
+                ["all", "enhanced", "classic"],
+            )
+            chk = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
+            self.assertIn("concurrency", chk)
+            self.assertIn("linux-static", chk["jobs"])
+
+    @unittest.skipIf(yaml is None, "PyYAML required to inspect workflow matrices")
+    def test_release_targets_have_build_and_test_presets(self) -> None:
+        workflows = REPO_ROOT / ".github/workflows"
+        release = yaml.safe_load((workflows / "release.yml").read_text())
+        rows = release["jobs"]["build"]["strategy"]["matrix"]["include"]
+        expected = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64"]
+        self.assertCountEqual([row["target"] for row in rows], expected)
+        presets = json.loads((REPO_ROOT / "CMakePresets.json").read_text())
+        for group in ("configurePresets", "buildPresets", "testPresets"):
+            names = {preset["name"] for preset in presets[group]}
+            for row in rows:
+                self.assertIn(row["preset"], names, group)
+
+    @unittest.skipIf(yaml is None, "PyYAML required to inspect the desktop workflow")
+    def test_desktop_builds_require_owner_dispatch_on_main(self) -> None:
+        workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/desktop.yml").read_text())
+        triggers = workflow.get(True, workflow.get("on"))
+        self.assertEqual(list(triggers), ["workflow_dispatch"])
+        self.assertEqual(workflow["name"], "Desktop builds")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        for name, platform in (
+            ("desktop", "linux"),
+            ("windows-native", "windows"),
+        ):
+            job = workflow["jobs"][name]
+            variable = f"vars.DESKTOP_{platform.upper()}_RUNNER"
+            self.assertEqual(job["runs-on"], "${{ " + variable + " }}")
+            self.assertIn(f"{variable} != ''", job["if"])
+            self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
+            self.assertEqual(job["concurrency"]["group"], f"desktop-{platform}")
+            self.assertIn("github.ref == 'refs/heads/main'", job["if"])
+            self.assertIn("github.actor == github.repository_owner", job["if"])
+            self.assertIn("github.triggering_actor == github.repository_owner", job["if"])
+            self.assertIn("github.repository_id == '1494090299'", job["if"])
+        self.assertNotIn("concurrency", workflow)
+        linux = workflow["jobs"]["desktop"]
+        win = workflow["jobs"]["windows-native"]
+        self.assertNotEqual(linux["concurrency"]["group"], win["concurrency"]["group"])
+        self.assertIn("inputs.run_linux_desktop == true", linux["if"])
+        self.assertEqual(
+            triggers["workflow_dispatch"]["inputs"]["run_linux_desktop"]["default"], True
+        )
+        self.assertIn("github.event_name == 'workflow_dispatch'", win["if"])
+        self.assertIn("inputs.run_windows_native == true", win["if"])
+        self.assertEqual(
+            triggers["workflow_dispatch"]["inputs"]["run_windows_native"]["default"], False
+        )
+        self.assertEqual(win["env"]["HOME"], r"C:\actions-runner\msys-home")
+        self.assertIn(
+            "-DBOF3_NATIVE_EMIT_CACHE=C:/actions-runner/msys-home/emit",
+            win["steps"][-1]["run"],
+        )
+        for step in win["steps"]:
+            self.assertNotIn("upload-artifact", step.get("uses", ""))
+            self.assertNotIn("gh release", step.get("run", ""))
