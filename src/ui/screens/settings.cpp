@@ -468,6 +468,7 @@ std::string SubViewTextId(ui::SubViewKind kind)
         "stick_tuning",
         "search",
         "mods",
+        "mod_store",
         "game_fixes",
         "qol",
         "party_editor",
@@ -1679,26 +1680,6 @@ void ToastParty(OverlayState& ov, std::string message)
         "and removes natural abilities above the new level while keeping master and enemy skills.");
 }
 
-[[nodiscard]] ui::Row PartyResetRow(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
-                                    int level, const std::string& char_name)
-{
-    return ui::Action(
-        "Reset to Level 1",
-        [&ov, pe, char_idx, char_name]
-        {
-            if (pe.set_character_level(char_idx, 1))
-            {
-                ToastParty(ov, std::format("{} reset to Lv.1", char_name));
-            }
-        },
-        [level] { return std::format("Lv.{} -> Lv.1", level); },
-        std::format("Reset {} to Level 1 with exact Lv.1 stats? Natural abilities above Lv.1 will "
-                    "be removed; items, master/enemy skills, and master will be kept.",
-                    char_name),
-        "Reset level, EXP, and base stats to Level 1; removes natural abilities above Lv.1 while "
-        "keeping items, master/enemy skills, and master.");
-}
-
 [[nodiscard]] ui::Row PartyResetDefaultsRow(OverlayState& ov, const machine::PartyEditor& pe,
                                             int char_idx, const std::string& char_name)
 {
@@ -1779,14 +1760,12 @@ void ToastParty(OverlayState& ov, std::string message)
 }
 
 void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
-                                const machine::CharacterSnapshot& cur, const std::string& char_name,
-                                std::vector<ui::Row>& rows)
+                                const std::string& char_name, std::vector<ui::Row>& rows)
 {
     rows.push_back(ui::Header("Level & Growth"));
     if (pe.set_character_level != nullptr)
     {
         rows.push_back(PartyLevelRow(ov, pe, char_idx));
-        rows.push_back(PartyResetRow(ov, pe, char_idx, cur.level, char_name));
     }
     constexpr int kMaxLevelLockChars = 8;
     if (ov.cfg.settings != nullptr && char_idx >= 0 && char_idx < kMaxLevelLockChars)
@@ -1980,26 +1959,6 @@ void AppendPartyEditorPartyRows(OverlayState& ov, const machine::PartyEditor& pe
                                 std::vector<ui::Row>& rows)
 {
     rows.push_back(ui::Header("Party"));
-    if (pe.reset_all_to_level_1 != nullptr)
-    {
-        rows.push_back(ui::Action(
-            "Reset All Characters to Level 1",
-            [&ov, pe]
-            {
-                const int count = pe.reset_all_to_level_1();
-                PushToast(ov,
-                          count > 0 ? std::format("Reset {} character(s) to Lv.1", count)
-                                    : std::string("No active characters to reset"),
-                          ActiveTheme(ov).accent);
-            },
-            {},
-            "Reset all playable characters (including unrecruited ones) to Level 1 with exact "
-            "Lv.1 stats? Natural abilities above Lv.1 will be removed; items, master/enemy "
-            "skills, and masters will be kept.",
-            "Reset every playable character to Level 1 with canonical Lv.1 base stats and EXP; "
-            "removes natural abilities above Lv.1 while keeping items, master/enemy skills, and "
-            "masters."));
-    }
     if (pe.reset_all_to_defaults != nullptr)
     {
         rows.push_back(PartyResetAllDefaultsRow(ov, pe));
@@ -2072,7 +2031,7 @@ void AppendPartyEditorCharacterRows(OverlayState& ov, const machine::PartyEditor
         std::format("Selected: {} | EXP {} | HP {}/{} | AP {}/{}", name, cur.exp, cur.hp,
                     cur.max_hp, cur.ap, cur.max_ap)));
 
-    AppendPartyEditorLevelRows(ov, pe, char_idx, cur, name, rows);
+    AppendPartyEditorLevelRows(ov, pe, char_idx, name, rows);
     AppendPartyEditorMasterRows(ov, pe, char_idx, cur, rows);
     AppendPartyEditorStatRows(pe, char_idx, cur, rows);
     AppendPartyEditorPartyRows(ov, pe, rows);
@@ -2124,6 +2083,34 @@ void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
         "Freeze EXP gains for all party members (per-character locks are in Party Editor).");
 }
 
+struct CheatGroupSpec
+{
+    const char* name;
+    const char* help;
+    std::array<std::string_view, 8> settings;
+};
+
+constexpr std::array<CheatGroupSpec, 4> kCheatGroups = {{
+    {"Rewards & Multipliers",
+     "EXP, Zenny, drop, item, fish multipliers, bench EXP share, Shared Training, and Level Lock.",
+     {"cheats.exp_multiplier", "cheats.zenny_multiplier", "cheats.drop_rate_multiplier",
+      "cheats.item_multiplier", "cheats.fish_multiplier", "cheats.bench_exp_percent",
+      "cheats.shared_training", ""}},
+    {"Battle & Combat",
+     "Post-battle recovery, Second Wind, AP costs, escape rates, and RNG mode.",
+     {"cheats.second_wind", "cheats.post_battle_recovery", "cheats.ap_cost_percent",
+      "cheats.dragon_ap_percent", "cheats.escape_rate_mode", "cheats.rng_mode", "", ""}},
+    {"Skills, Steal & Masters",
+     "Enemy skill learning, stealing, Master lessons and penalties, and Skill Notes.",
+     {"cheats.learn_rate_mode", "cheats.steal_rate_mode", "cheats.master_learn_all",
+      "cheats.master_penalty_mode", "cheats.master_level_mode", "cheats.free_skill_notes", "", ""}},
+    {"Exploration, Fishing & Shops",
+     "Random encounters, field regen, fishing line & lure, desert water, and shop prices.",
+     {"cheats.no_random_encounters", "cheats.encounter_rate", "cheats.field_step_regen",
+      "cheats.fishing_tension_mode", "cheats.keep_fishing_lure", "cheats.desert_water_mode",
+      "cheats.shop_buy_percent", "cheats.shop_sell_percent"}},
+}};
+
 void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
@@ -2133,35 +2120,36 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
          "Set party Zenny to the maximum value."},
     }};
     m.sub_title = "Cheats";
-    std::vector<ui::Row> toggles;
-    std::vector<ui::Row> multipliers;
-    std::vector<ui::Row> tuning;
-    for (const SettingSpec& spec : SettingsTable())
+    for (std::size_t i = 0; i < kCheatGroups.size(); ++i)
     {
-        if (spec.section != "cheats" || spec.menu_page == SettingPage::None ||
-            !HasRealChoice(spec, st))
+        const auto& group = kCheatGroups[i];
+        bool& open = ov.menu.cheat_groups.at(i);
+        m.sub_rows.push_back(ui::Expander(group.name, open, [&open] { open = !open; }, group.help));
+        if (open)
         {
-            continue;
+            for (const auto id : group.settings)
+            {
+                if (!id.empty())
+                {
+                    AppendSettingById(m.sub_rows, st, id, false);
+                }
+            }
+            if (i == 0U)
+            {
+                m.sub_rows.push_back(LevelLockAllRow(st));
+            }
         }
-        std::vector<ui::Row>* group = &tuning;
-        if (spec.type == SettingType::Bool)
-        {
-            group = &toggles;
-        }
-        else if (spec.key.ends_with("_multiplier"))
-        {
-            group = &multipliers;
-        }
-        group->push_back(RowForSetting(spec, st));
     }
-    toggles.push_back(LevelLockAllRow(st));
-    AppendRowGroup(m.sub_rows, "Convenience", toggles);
-    AppendRowGroup(m.sub_rows, "Multipliers", multipliers);
-    AppendRowGroup(m.sub_rows, "Rates & Prices", tuning);
-    m.sub_rows.push_back(ui::Header("Party Actions"));
-    for (const CmdRowSpec& c : kBoosterCmds)
+    bool& actions_open = ov.menu.cheat_groups.at(4);
+    m.sub_rows.push_back(ui::Expander(
+        "Party Actions", actions_open, [&actions_open] { actions_open = !actions_open; },
+        "One-shot party restore and currency actions."));
+    if (actions_open)
     {
-        m.sub_rows.push_back(MakeCommandRow(ov, c));
+        for (const CmdRowSpec& c : kBoosterCmds)
+        {
+            m.sub_rows.push_back(MakeCommandRow(ov, c));
+        }
     }
     if (HasPartyEditor(ov))
     {
@@ -2470,6 +2458,110 @@ void BuildModPage(OverlayState& ov, ui::Model& model)
     }
 }
 
+void RefreshModStoreCatalog(OverlayState& ov)
+{
+    if (!ov.cfg.mod_store_refresh)
+    {
+        return;
+    }
+    ov.mod_store_items.clear();
+    ov.mod_store_status = ov.cfg.mod_store_refresh(ov.mod_store_items);
+    ov.mod_store_loaded = true;
+    if (!ov.mod_store_status.empty())
+    {
+        PushToast(ov, ov.mod_store_status, ActiveTheme(ov).danger);
+    }
+    else
+    {
+        PushToast(ov, std::format("Loaded {} official pack(s)", ov.mod_store_items.size()),
+                  ActiveTheme(ov).accent);
+    }
+}
+
+void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
+{
+    m.sub_title = "Official Mods (GitHub)";
+    m.sub_rows.push_back(ui::Action(
+        "Refresh Catalog", [&ov] { RefreshModStoreCatalog(ov); }, {}, "",
+        "Fetch the official bof3-mods catalog from GitHub over HTTPS."));
+    if (!ov.mod_store_loaded)
+    {
+        ui::Row hint = ui::Header("Offline until requested");
+        hint.help = "Select Refresh Catalog to fetch official packs from GitHub.";
+        m.sub_rows.push_back(std::move(hint));
+        return;
+    }
+    if (!ov.mod_store_status.empty())
+    {
+        ui::Row err = ui::Header(ov.mod_store_status);
+        err.help = "Check your connection and try Refresh Catalog again.";
+        m.sub_rows.push_back(std::move(err));
+        return;
+    }
+    if (ov.mod_store_items.empty())
+    {
+        m.sub_rows.push_back(ui::Header("No official packs available"));
+        return;
+    }
+    m.sub_rows.push_back(ui::Header("Available Packs"));
+    for (const ModStoreItem& item : ov.mod_store_items)
+    {
+        const std::string id = item.id;
+        const std::string name = item.name;
+        const bool installed = item.installed;
+        const std::string help = item.description.empty()
+                                     ? std::string("Verified official PK4 pack.")
+                                     : item.description;
+        m.sub_rows.push_back(ui::Action(
+            name,
+            [&ov, id, name]
+            {
+                if (!ov.cfg.mod_store_install)
+                {
+                    return;
+                }
+                const auto [ok, msg] = ov.cfg.mod_store_install(id);
+                PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+                if (ok)
+                {
+                    for (ModStoreItem& entry : ov.mod_store_items)
+                    {
+                        if (entry.id == id)
+                        {
+                            entry.installed = true;
+                        }
+                    }
+                }
+            },
+            [installed] { return installed ? std::string("Update") : std::string("Install"); },
+            std::format("{} {} from GitHub? The download is verified against its SHA-256 digest.",
+                        installed ? "Update" : "Install", name),
+            help));
+        if (installed && ov.cfg.mod_store_remove)
+        {
+            m.sub_rows.push_back(ui::Action(
+                std::format("Remove {}", name),
+                [&ov, id]
+                {
+                    const auto [ok, msg] = ov.cfg.mod_store_remove(id);
+                    PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+                    if (ok)
+                    {
+                        for (ModStoreItem& entry : ov.mod_store_items)
+                        {
+                            if (entry.id == id)
+                            {
+                                entry.installed = false;
+                            }
+                        }
+                    }
+                },
+                {}, std::format("Remove {}.pk4 from the mods folder?", id),
+                "Delete the downloaded .pk4 file from the mods folder."));
+        }
+    }
+}
+
 void BuildModsSubView(OverlayState& ov, ui::Model& m)
 {
     if (!ov.menu.mod_pages.empty())
@@ -2478,6 +2570,20 @@ void BuildModsSubView(OverlayState& ov, ui::Model& m)
         return;
     }
     m.sub_title = "Mods";
+    if (ov.cfg.mod_store_refresh && ov.cfg.mod_store_install)
+    {
+        m.sub_rows.push_back(ui::SubViewRow(
+            "Browse Official Mods (GitHub)",
+            [&ov]
+            {
+                ov.menu.ShowSubView(ui::SubViewKind::ModStore, ui::SubViewKind::Mods);
+                if (!ov.mod_store_loaded)
+                {
+                    RefreshModStoreCatalog(ov);
+                }
+            },
+            {}, "Download and verify official packs from GitHub (connects only when opened)."));
+    }
     const std::size_t count = ov.cfg.mod_count();
     if (count == 0U)
     {
@@ -2521,6 +2627,9 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         break;
     case ui::SubViewKind::Mods:
         BuildModsSubView(ov, m);
+        break;
+    case ui::SubViewKind::ModStore:
+        BuildModStoreSubView(ov, m);
         break;
     case ui::SubViewKind::RadialSlots:
         m.sub_title = "Quick Wheel";
@@ -2652,7 +2761,9 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
 {
     static Settings s_fallback;
     Settings& st = ov.cfg.settings != nullptr ? *ov.cfg.settings : s_fallback;
-    if (ov.menu.sub_view == ui::SubViewKind::Mods && !CanManageMods(ov))
+    if ((ov.menu.sub_view == ui::SubViewKind::Mods ||
+         ov.menu.sub_view == ui::SubViewKind::ModStore) &&
+        !CanManageMods(ov))
     {
         ov.menu.ShowSubView(ui::SubViewKind::None);
     }
@@ -2881,7 +2992,8 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
         const bool changed_language =
             ov.cfg.language_index && ov.cfg.language_index() != previous_language;
         // Language selection handles its own persistence.
-        if (!changed_view && !changed_language && previous_view != ui::SubViewKind::Mods)
+        if (!changed_view && !changed_language && previous_view != ui::SubViewKind::Mods &&
+            previous_view != ui::SubViewKind::ModStore)
         {
             ApplyMenuChanges(ov);
         }

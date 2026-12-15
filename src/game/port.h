@@ -50,9 +50,11 @@ int Port_HookFuncCall(int id, int32_t* out_ret, ...);
 void Port_BeginFieldSprite(const void* actor);
 void Port_BeginFieldModel(const void* owner);
 void Port_EndFieldDraw(void);
+void Port_OnPanorama(void);
 #define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
 #define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)
 #define HOOK_END_FIELD_DRAW() Port_EndFieldDraw()
+#define HOOK_VIEWPORT_PANORAMA() Port_OnPanorama()
 #define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
 #define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
 #endif

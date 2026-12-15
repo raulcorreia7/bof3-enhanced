@@ -110,9 +110,9 @@ struct CheatFrame
     int desert_water_mode = 0;
     bool always_run = false;
     bool always_sort = false;
-    bool bounty = false;
     bool second_wind = false;
     bool shared_training = false;
+    bool keep_fishing_lure = false;
     bool master_learn_all = false;
     bool free_skill_notes = false;
     std::uint32_t level_lock = 0U;

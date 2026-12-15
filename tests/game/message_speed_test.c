@@ -166,18 +166,17 @@ static int TestRewards(void)
                               .zenny_multiplier = 1,
                               .drop_rate_multiplier = 1,
                               .item_multiplier = 1,
-                              .bounty = 1,
-                              .shared_training = 1};
+                              .shared_training = 1,
+                              .keep_fishing_lure = 1};
     Rewards_Configure(&options);
     g_SaveData.battle_count = 0;
     g_Battle.outcome.reward_exp = 30;
-    CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_BATTLE) == 60);
+    CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_BATTLE) == 30);
     CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_EVENT) == 10);
-    g_SaveData.battle_count = 40;
-    CHECK(Filter(HOOK_REWARD_ZENNY, 10, SOURCE_BATTLE) == 25);
-    g_SaveData.battle_count = 80;
-    CHECK(Filter(HOOK_REWARD_ZENNY, 10, SOURCE_BATTLE) == 30);
-    CHECK(Filter(HOOK_REWARD_ZENNY, 10, SOURCE_CHEST) == 10);
+    CHECK(Filter(HOOK_FISHING_LURE_KEEP, 0, 0) == 1);
+    options.keep_fishing_lure = 0;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_FISHING_LURE_KEEP, 0, 0) == 0);
 
     options = (RewardOptions){.exp_multiplier = 1,
                               .zenny_multiplier = 1,

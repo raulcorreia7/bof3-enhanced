@@ -1,17 +1,20 @@
 name: Android packages
 on:
+  push:
+    tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
       classic_decomp_ref:
         description: Gated Decomp main commit for Classic; Enhanced uses the third_party/bof3-decomp pin
-        required: true
+        required: false
+        default: main
 
 permissions:
   contents: read
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   arm64:
@@ -24,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: raulcorreia7/bof3-decomp
-          ref: ${{ inputs.classic_decomp_ref }}
+          ref: ${{ inputs.classic_decomp_ref || 'main' }}
           path: build/decomp-main
           persist-credentials: false
       - name: Fetch pinned dependencies

@@ -26,11 +26,6 @@ enum
     kEncounterDisableThreshold = 0x7FFFFFFF,
     kFishingNoSnapThreshold = 0x7FFFFFFF,
     kBattleVictory = 1,
-    kBountyLateBattle = 80,
-    kBountyMidBattle = 40,
-    kBountyLatePercent = 200,
-    kBountyMidPercent = 150,
-    kBountyEarlyPercent = 100,
     kPercent = 100,
     kHookExpGrant = 135,
     kCleanseStatusMask = STATUS_POISONED | STATUS_BLIND | STATUS_SLEEPING | STATUS_CONFUSED
@@ -285,28 +280,6 @@ static int64_t Multiply(int64_t value, int32_t multiplier, int64_t ceiling)
     return Cap(value * multiplier, ceiling);
 }
 
-static int64_t BountyPercent(void)
-{
-    if (g_SaveData.battle_count >= kBountyLateBattle)
-    {
-        return kBountyLatePercent;
-    }
-    if (g_SaveData.battle_count >= kBountyMidBattle)
-    {
-        return kBountyMidPercent;
-    }
-    return kBountyEarlyPercent;
-}
-
-static int64_t AddBounty(int64_t value)
-{
-    if (!s_options.bounty || value <= 0 || value >= kBattleRewardCeiling)
-    {
-        return value;
-    }
-    return Cap(value + value * BountyPercent() / kPercent, kBattleRewardCeiling);
-}
-
 static int64_t FilterExp(int64_t share, int source)
 {
     if (source == SOURCE_BATTLE)
@@ -316,7 +289,7 @@ static int64_t FilterExp(int64_t share, int source)
         {
             share = g_Battle.outcome.reward_exp;
         }
-        final_share = Multiply(AddBounty(share), s_options.exp_multiplier, kBattleRewardCeiling);
+        final_share = Multiply(share, s_options.exp_multiplier, kBattleRewardCeiling);
         s_last_battle_exp = final_share;
         return final_share;
     }
@@ -327,7 +300,7 @@ static int64_t FilterZenny(int64_t zenny, int source)
 {
     if (source == SOURCE_BATTLE)
     {
-        return Multiply(AddBounty(zenny), s_options.zenny_multiplier, kBattleRewardCeiling);
+        return Multiply(zenny, s_options.zenny_multiplier, kBattleRewardCeiling);
     }
     return Multiply(zenny, s_options.zenny_multiplier, kRewardCeiling);
 }
@@ -723,6 +696,12 @@ static int64_t HandleExpGrantHook(int64_t value, va_list context)
     return Rewards_LevelLocked(slot) ? 0 : value;
 }
 
+static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
+{
+    (void)context;
+    return s_options.keep_fishing_lure != 0U ? 1 : value;
+}
+
 static const ValueHookEntry kValueHooks[] = {
     {HOOK_REWARD_EXP, HandleExpHook},
     {HOOK_REWARD_ZENNY, HandleZennyHook},
@@ -741,6 +720,7 @@ static const ValueHookEntry kValueHooks[] = {
     {HOOK_PRICE_BUY, HandleShopBuyHook},
     {HOOK_PRICE_SELL, HandleShopSellHook},
     {HOOK_FISHING_TENSION, HandleFishingTensionHook},
+    {HOOK_FISHING_LURE_KEEP, HandleFishingLureKeepHook},
     {HOOK_DESERT_WATER, HandleDesertWaterHook},
     {HOOK_SORT_ORDER, HandleSortOrderHook},
     {kHookExpGrant, HandleExpGrantHook},

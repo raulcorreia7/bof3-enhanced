@@ -44,8 +44,8 @@ public:
     [[nodiscard]] PackEntry Find(std::string_view path) const;
     // Size of a file; nullopt for a directory, a missing file or an invalid path.
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;
-    // Inflates the file, verifying its length and CRC, and copies up to out.size() bytes from
-    // offset; short only at the end of the file.
+    [[nodiscard]] std::optional<std::vector<std::byte>> ReadAll(std::string_view path,
+                                                                std::size_t limit) const;
     [[nodiscard]] std::optional<std::size_t> Read(std::string_view path, std::uint64_t offset,
                                                   std::span<std::byte> out) const;
 
@@ -61,6 +61,8 @@ class PackSet
 public:
     void Add(std::unique_ptr<const PackArchive> pack);
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;
+    [[nodiscard]] std::optional<std::vector<std::byte>> ReadAll(std::string_view path,
+                                                                std::size_t limit) const;
     [[nodiscard]] std::optional<std::size_t> Read(std::string_view path, std::uint64_t offset,
                                                   std::span<std::byte> out) const;
 

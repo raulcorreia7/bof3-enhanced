@@ -778,6 +778,24 @@ GpuTextureHandle BuildCpuUpscaledTexture(SDL_GPUCommandBuffer* cmd, GpuContext& 
         static_cast<unsigned>(texel_rect.h * gpu.texture_scale), gpu.tex_scale_dst_scratch);
 }
 
+GpuTextureHandle ReplacementTexture(SDL_GPUCommandBuffer* cmd, GpuContext& gpu,
+                                    const SDL_Rect& rect, std::size_t dst_pixels)
+{
+    if (!gpu.textures || gpu.texture_scale != kScale4x)
+    {
+        return {};
+    }
+    gpu.tex_scale_dst_scratch.resize(dst_pixels);
+    if (!gpu.textures->Resolve(rect.w, rect.h, gpu.tex_scale_src_scratch,
+                               gpu.tex_scale_dst_scratch))
+    {
+        return {};
+    }
+    return CreateAndUploadUpscaledTexture(cmd, static_cast<unsigned>(rect.w * kScale4x),
+                                          static_cast<unsigned>(rect.h * kScale4x),
+                                          gpu.tex_scale_dst_scratch);
+}
+
 SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
                                    const GpuVertex& v, const SDL_Rect& texel_rect,
                                    const TexScaleKey& key, std::uint64_t pinned_clock)
@@ -804,9 +822,13 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
 
     const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(entry_bytes, pinned_clock);
-    GpuTextureHandle tex =
-        BuildGpuComputeUpscaledTexture(cmd, upscaler->ComputeKind(), twin_params, texel_rect.w,
-                                       texel_rect.h, gpu.texture_scale, gpu.tex_scale_src_scratch);
+    auto tex = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels);
+    if (!tex)
+    {
+        tex = BuildGpuComputeUpscaledTexture(cmd, upscaler->ComputeKind(), twin_params,
+                                             texel_rect.w, texel_rect.h, gpu.texture_scale,
+                                             gpu.tex_scale_src_scratch);
+    }
     if (!tex)
     {
         tex = BuildCpuUpscaledTexture(cmd, gpu, *upscaler, twin_params, texel_rect, dst_pixels);

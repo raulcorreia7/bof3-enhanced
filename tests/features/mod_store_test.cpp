@@ -1,0 +1,197 @@
+#include "features/mods/mod_store.h"
+#include "platform/net/http_client.h"
+
+#include <picosha2.h>
+#include <zip.h>
+
+#include <cstddef>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <ios>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+namespace
+{
+
+int g_failures = 0;
+
+void Check(bool cond, const char* expr, int line)
+{
+    if (!cond)
+    {
+        std::fprintf(stderr, "mod_store_test:%d: FAILED: %s\n", line, expr);
+        ++g_failures;
+    }
+}
+
+#define CHECK(expr) Check((expr), #expr, __LINE__)
+
+std::vector<std::byte> BuildTestPk4(std::string_view id)
+{
+    const std::filesystem::path tmp =
+        std::filesystem::temp_directory_path() / ("bof3_store_test_" + std::string(id) + ".pk4");
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+
+    int err = 0;
+    zip_t* z = zip_open(tmp.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &err);
+    CHECK(z != nullptr);
+    if (z != nullptr)
+    {
+        const std::string manifest =
+            "api_version = 1\napi = 1\nid = \"" + std::string(id) +
+            "\"\nname = \"Test Pack\"\ndescription = \"Offline test pack.\"\nversion = \"1.0.0\"\n"
+            "author = \"Test\"\n";
+        const std::string script = "mods.on(\"battle_start\", function() end)\n";
+        zip_source_t* s1 = zip_source_buffer(z, manifest.data(), manifest.size(), 0);
+        zip_source_t* s2 = zip_source_buffer(z, script.data(), script.size(), 0);
+        CHECK(s1 != nullptr && s2 != nullptr);
+        if (s1 != nullptr && s2 != nullptr)
+        {
+            CHECK(zip_file_add(z, "mod.toml", s1, ZIP_FL_ENC_UTF_8) >= 0);
+            CHECK(zip_file_add(z, "scripts/control.luau", s2, ZIP_FL_ENC_UTF_8) >= 0);
+        }
+        CHECK(zip_close(z) == 0);
+    }
+
+    std::ifstream in(tmp, std::ios::binary | std::ios::ate);
+    std::vector<std::byte> bytes;
+    if (in)
+    {
+        const auto sz = in.tellg();
+        in.seekg(0);
+        bytes.resize(static_cast<std::size_t>(sz));
+        in.read(reinterpret_cast<char*>(bytes.data()), sz);
+    }
+    std::filesystem::remove(tmp, ec);
+    return bytes;
+}
+
+void TestUrlAllowlist()
+{
+    CHECK(platform::net::IsAllowedModStoreUrl(engine::kDefaultModCatalogUrl));
+    CHECK(platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"));
+    CHECK(platform::net::IsAllowedModStoreUrl(
+        "https://objects.githubusercontent.com/github-production-release-asset-2e65be/test"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "http://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml"));
+    CHECK(!platform::net::IsAllowedModStoreUrl("https://evil.example/bof3-mods/catalog.toml"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/other/repo/releases/download/v1/bad.pk4"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/../secret"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://user@github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml\n"));
+}
+
+void TestPackIdValidation()
+{
+    CHECK(engine::IsValidStorePackId("second-wind"));
+    CHECK(engine::IsValidStorePackId("field-triage"));
+    CHECK(engine::IsValidStorePackId("a1"));
+    CHECK(!engine::IsValidStorePackId(""));
+    CHECK(!engine::IsValidStorePackId("../evil"));
+    CHECK(!engine::IsValidStorePackId("Upper"));
+    CHECK(!engine::IsValidStorePackId("-leading"));
+    CHECK(!engine::IsValidStorePackId("trailing-"));
+    CHECK(!engine::IsValidStorePackId("a/b"));
+}
+
+void TestCatalogParsing()
+{
+    constexpr std::string_view kGoodCatalog = R"(
+version = 1
+
+[[packs]]
+id = "second-wind"
+name = "Second Wind"
+description = "Comeback recovery."
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 1024
+
+[[packs]]
+id = "../bad"
+name = "Bad"
+url = "https://evil.example/bad.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 128
+)";
+    const auto parsed = engine::ParseModCatalog(kGoodCatalog);
+    CHECK(parsed.ok);
+    CHECK(parsed.entries.size() == 1U);
+    if (parsed.entries.size() == 1U)
+    {
+        CHECK(parsed.entries.front().id == "second-wind");
+        CHECK(parsed.entries.front().bytes == 1024U);
+    }
+
+    const auto bad_ver = engine::ParseModCatalog("version = 2\npacks = []\n");
+    CHECK(!bad_ver.ok);
+}
+
+void TestOfflineInstallAndRemove()
+{
+    const std::vector<std::byte> pk4 = BuildTestPk4("second-wind");
+    CHECK(!pk4.empty());
+    const auto* begin = reinterpret_cast<const unsigned char*>(pk4.data());
+    const std::string digest = picosha2::hash256_hex_string(begin, begin + pk4.size());
+
+    const std::filesystem::path mods_dir =
+        std::filesystem::temp_directory_path() / "bof3_mod_store_test_dir";
+    std::error_code ec;
+    std::filesystem::remove_all(mods_dir, ec);
+
+    engine::StorePackEntry entry{
+        .id = "second-wind",
+        .name = "Second Wind",
+        .description = "Test",
+        .url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4",
+        .sha256 = digest,
+        .bytes = pk4.size(),
+    };
+
+    engine::StorePackEntry wrong_size = entry;
+    wrong_size.bytes = pk4.size() + 1U;
+    CHECK(!engine::InstallModFromBytes(wrong_size, pk4, mods_dir).ok);
+
+    engine::StorePackEntry wrong_sha = entry;
+    wrong_sha.sha256 = std::string(64U, '0');
+    CHECK(!engine::InstallModFromBytes(wrong_sha, pk4, mods_dir).ok);
+
+    const std::vector<std::byte> garbage(32U, std::byte{0x41});
+    const auto* g_begin = reinterpret_cast<const unsigned char*>(garbage.data());
+    engine::StorePackEntry bad_zip = entry;
+    bad_zip.bytes = garbage.size();
+    bad_zip.sha256 = picosha2::hash256_hex_string(g_begin, g_begin + garbage.size());
+    CHECK(!engine::InstallModFromBytes(bad_zip, garbage, mods_dir).ok);
+
+    const auto installed = engine::InstallModFromBytes(entry, pk4, mods_dir);
+    CHECK(installed.ok);
+    CHECK(std::filesystem::exists(mods_dir / "second-wind.pk4"));
+    CHECK(!std::filesystem::exists(mods_dir / ".second-wind.pk4.tmp"));
+
+    const auto removed = engine::RemoveInstalledMod("second-wind", mods_dir);
+    CHECK(removed.ok);
+    CHECK(!std::filesystem::exists(mods_dir / "second-wind.pk4"));
+
+    std::filesystem::remove_all(mods_dir, ec);
+}
+
+}
+
+int main()
+{
+    TestUrlAllowlist();
+    TestPackIdValidation();
+    TestCatalogParsing();
+    TestOfflineInstallAndRemove();
+    return g_failures == 0 ? 0 : 1;
+}
