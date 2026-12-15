@@ -38,6 +38,7 @@ enum class SubViewKind : std::uint8_t
     StickSettings,
     SearchSettings,
     Mods,
+    ModStore,
     GameFixes,
     QualityOfLife,
     PartyEditor,
@@ -139,6 +140,7 @@ struct MenuState
     std::array<float, kMaxMenuTabs> scroll{};
     std::array<bool, kMaxMenuTabs> advanced_open{};
     std::array<bool, 4> scene_groups{true, true, false, false};
+    std::array<bool, 5> cheat_groups{true, false, false, false, false};
     SubViewKind sub_view = SubViewKind::None;
     SubViewKind parent_sub_view = SubViewKind::None;
 

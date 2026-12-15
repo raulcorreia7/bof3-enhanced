@@ -134,9 +134,8 @@ extern "C"
     __attribute__((format(printf, 5, 6)))
 #endif
     // NOLINTNEXTLINE(cert-dcl50-cpp)
-    void
-    PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
-                   const char* fmt, ...)
+    void PsxBackend_Log(unsigned int level, const char* file, unsigned int line, const char* func,
+                        const char* fmt, ...)
     {
         constexpr std::array<core::LogLevel, 4> kLevels = {
             core::LogLevel::Debug,

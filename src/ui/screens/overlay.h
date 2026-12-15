@@ -58,6 +58,14 @@ enum class BootPhase : std::uint8_t
     Fatal = 2,
 };
 
+struct ModStoreItem
+{
+    std::string id;
+    std::string name;
+    std::string description;
+    bool installed = false;
+};
+
 struct OverlayConfig
 {
     const machine::Game* game = nullptr;
@@ -92,6 +100,9 @@ struct OverlayConfig
     std::function<bool(std::size_t, std::size_t, int)> set_mod_setting = {};
     std::function<bool(std::size_t)> toggle_mod = {};
     std::function<std::string()> mod_manifest = {};
+    std::function<std::string(std::vector<ModStoreItem>&)> mod_store_refresh = {};
+    std::function<std::pair<bool, std::string>(std::string_view)> mod_store_install = {};
+    std::function<std::pair<bool, std::string>(std::string_view)> mod_store_remove = {};
     std::function<void()> on_settings_changed = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;

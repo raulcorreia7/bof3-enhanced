@@ -2056,6 +2056,7 @@ void TestGameFixes()
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) !=
           model.sub_rows.end());
     ov.menu.ShowSubView(ui::SubViewKind::Boosters);
+    ov.menu.cheat_groups[1] = true;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Cheats");
     CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
@@ -3738,11 +3739,8 @@ const ui::Row* FindSubRowByLabel(const ui::Model& model, std::string_view label)
 
 void CheckPartyLevelRows(const ui::Model& model)
 {
-    const ui::Row* reset_row = FindSubRowByLabel(model, "Reset to Level 1");
-    CHECK(reset_row != nullptr && !reset_row->confirm.empty());
-    reset_row->run();
-    CHECK(s_fake_party_roster.set_level_calls == 1 && s_fake_party_roster.last_set_level_idx == 0 &&
-          s_fake_party_roster.last_set_level_val == 1);
+    CHECK(FindSubRowByLabel(model, "Reset to Level 1") == nullptr);
+    CHECK(FindSubRowByLabel(model, "Reset All Characters to Level 1") == nullptr);
 
     const ui::Row* stash_row = FindSubRowByLabel(model, "Move Skills to Skill Note");
     CHECK(stash_row != nullptr && stash_row->detail() == "2 equipped");
@@ -3769,12 +3767,6 @@ void CheckPartyStatRows(const ui::Model& model)
     CHECK(power_row != nullptr && power_row->get() == 44);
     power_row->set(99);
     CHECK(s_fake_party_roster.chars[0].base_power == 99);
-
-    const ui::Row* reset_all_row = FindSubRowByLabel(model, "Reset All Characters to Level 1");
-    CHECK(reset_all_row != nullptr && !reset_all_row->confirm.empty());
-    reset_all_row->run();
-    CHECK(s_fake_party_roster.reset_all_calls == 1 && s_fake_party_roster.chars[0].level == 1 &&
-          s_fake_party_roster.chars[1].level == 1);
 
     const ui::Row* reset_all_def_row = FindSubRowByLabel(model, "Reset All Characters to Defaults");
     CHECK(reset_all_def_row != nullptr && !reset_all_def_row->confirm.empty());

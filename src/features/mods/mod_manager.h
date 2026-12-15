@@ -38,6 +38,8 @@ public:
 
     [[nodiscard]] bool CanInstall() const { return !m_directory.empty(); }
 
+    [[nodiscard]] const std::filesystem::path& Directory() const noexcept { return m_directory; }
+
     bool RefreshScripts(const std::function<bool(std::size_t)>& reload);
 
     auto TakeChanges() { return std::exchange(m_changes, {}); }

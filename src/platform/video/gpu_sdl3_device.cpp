@@ -792,6 +792,7 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
 void ShutdownGpuDevice()
 {
     ResetGpuBusy();
+    ActiveGpu().textures.reset();
     ActiveGpu().movie.reset();
     if (ActiveGpu().overlay_hooks != nullptr)
     {
@@ -1405,6 +1406,11 @@ void SetTextureFilter(int mode)
 void SetTexture3DFilter(int mode)
 {
     SetTextureFilter(mode);
+}
+
+void SetTextureSource(std::unique_ptr<ITextureSource> source)
+{
+    ActiveGpu().textures = std::move(source);
 }
 
 void SetMovieSource(std::unique_ptr<IMovieSource> source)

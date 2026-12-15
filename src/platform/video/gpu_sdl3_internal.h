@@ -536,6 +536,7 @@ using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
 struct GpuContext : psx::GpuRegisters
 {
     SDL_Window* window = nullptr;
+    std::unique_ptr<ITextureSource> textures;
     std::unique_ptr<IMovieSource> movie;
     std::optional<std::uint64_t> movie_start;
     std::optional<std::uint64_t> movie_tick;

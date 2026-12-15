@@ -162,6 +162,10 @@ struct PackArchive::State
         return it != files.end() && it->path == path ? &*it : nullptr;
     }
 
+    [[nodiscard]] std::optional<std::vector<std::byte>> Load(const File& file) const;
+
+    const File* partial_file = nullptr;
+    std::vector<std::byte> partial;
     zip_t* archive;
     std::vector<File> files;
     std::vector<std::string> directories;
@@ -316,6 +320,35 @@ std::optional<std::uint64_t> PackArchive::FileSize(std::string_view path) const
     return file ? std::optional(file->size) : std::nullopt;
 }
 
+std::optional<std::vector<std::byte>> PackArchive::State::Load(const File& file) const
+{
+    std::vector<std::byte> bytes(static_cast<std::size_t>(file.size));
+    const std::unique_ptr<zip_file_t, int (*)(zip_file_t*)> entry(
+        zip_fopen_index(archive, file.index, 0), zip_fclose);
+    std::byte extra{};
+    if (!entry ||
+        zip_fread(entry.get(), bytes.data(), bytes.size()) !=
+            static_cast<zip_int64_t>(bytes.size()) ||
+        zip_fread(entry.get(), &extra, 1) != 0)
+    {
+        return std::nullopt;
+    }
+    return bytes;
+}
+
+std::optional<std::vector<std::byte>> PackArchive::ReadAll(std::string_view path,
+                                                           std::size_t limit) const
+{
+    const auto key = Normalize(path);
+    const File* file = key ? state_->FindFile(*key) : nullptr;
+    if (!file || file->size > limit)
+    {
+        return std::nullopt;
+    }
+    const std::scoped_lock lock(state_->mutex);
+    return state_->Load(*file);
+}
+
 std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_t offset,
                                              std::span<std::byte> out) const
 {
@@ -325,24 +358,26 @@ std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_
     {
         return std::nullopt;
     }
-    std::vector<std::byte> bytes(static_cast<std::size_t>(file->size));
+    const std::scoped_lock lock(state_->mutex);
+    const auto count = std::min(out.size(), static_cast<std::size_t>(file->size - offset));
+    const auto pos = static_cast<std::ptrdiff_t>(offset);
+    if (state_->partial_file == file)
     {
-        const std::scoped_lock lock(state_->mutex);
-        const std::unique_ptr<zip_file_t, int (*)(zip_file_t*)> entry(
-            zip_fopen_index(state_->archive, file->index, 0), zip_fclose);
-        // Reading one byte past the promised size proves the length; libzip checks the CRC at the
-        // end.
-        std::byte extra{};
-        if (!entry ||
-            zip_fread(entry.get(), bytes.data(), bytes.size()) !=
-                static_cast<zip_int64_t>(bytes.size()) ||
-            zip_fread(entry.get(), &extra, 1) != 0)
-        {
-            return std::nullopt;
-        }
+        std::copy_n(state_->partial.begin() + pos, count, out.begin());
+        return count;
     }
-    const auto count = std::min(out.size(), bytes.size() - static_cast<std::size_t>(offset));
-    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset), count, out.begin());
+    auto bytes = state_->Load(*file);
+    if (!bytes)
+    {
+        return std::nullopt;
+    }
+    std::copy_n(bytes->begin() + pos, count, out.begin());
+    constexpr std::size_t kMaxPartialBytes = 1024UZ * 1024;
+    if (count < bytes->size() && bytes->size() <= kMaxPartialBytes)
+    {
+        state_->partial_file = file;
+        state_->partial = std::move(*bytes);
+    }
     return count;
 }
 
@@ -373,6 +408,13 @@ std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
 {
     const PackArchive* pack = Resolve(path);
     return pack ? pack->FileSize(path) : std::nullopt;
+}
+
+std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
+                                                       std::size_t limit) const
+{
+    const PackArchive* pack = Resolve(path);
+    return pack ? pack->ReadAll(path, limit) : std::nullopt;
 }
 
 std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t offset,

@@ -17,9 +17,9 @@ extern "C"
         int32_t drop_rate_multiplier;
         int32_t item_multiplier;
         int32_t fish_multiplier;
-        uint8_t bounty;
         uint8_t second_wind;
         uint8_t shared_training;
+        uint8_t keep_fishing_lure;
         uint8_t no_random_encounters;
         int32_t encounter_rate_percent;
         int32_t bench_exp_percent;

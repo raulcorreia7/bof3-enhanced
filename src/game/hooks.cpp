@@ -311,6 +311,14 @@ extern "C"
         return 0;
     }
 
+    void Port_OnPanorama(void)
+    {
+        if (s_field_camera_host.mark_widescreen_world != nullptr)
+        {
+            s_field_camera_host.mark_widescreen_world(psx::VSyncCount());
+        }
+    }
+
     void Port_ResetFieldCamera(void)
     {
         s_camera.Reset();

@@ -152,6 +152,9 @@ struct OverlayState
     bool ff_polled_this_tick = false;
     int previous_message_speed = 1;
     int party_editor_char = 0;
+    std::vector<ModStoreItem> mod_store_items;
+    std::string mod_store_status;
+    bool mod_store_loaded = false;
 
     int active_slot = 1;
     std::optional<PendingSlotOperation> slot_operation;

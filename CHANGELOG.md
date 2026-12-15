@@ -6,6 +6,31 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-15
+
+### Added
+
+- **For Gamers — Opt-in GitHub Mod Store**: Browse, install, update, and remove official
+  `bof3-mods` `.pk4` packs directly from **Gameplay → Mods → Browse Official Mods (GitHub)** with
+  zero network traffic on startup, strict HTTPS/host allowlist, and exact byte-size, SHA-256, and
+  PK4 manifest verification.
+- **For Gamers — Cheats, Party Editor & Widescreen**: Added **Never Lose Fishing Lure**
+  (`cheats.keep_fishing_lure`), organized **Cheats** into five collapsible categories (`Rewards &
+  Multipliers`, `Battle & Combat`, `Skills, Steal & Masters`, `Exploration, Fishing & Shops`, and
+  `Party Actions`), removed redundant Level 1 reset actions from **Party Editor** (keeping clean
+  **Reset to Defaults** / **Reset All Characters**), enabled widescreen presentation during the
+  title panorama (`HOOK_VIEWPORT_PANORAMA`), and enabled optional 4x RGBA texture-override `.pk4`
+  loading (`BOF3_TEXTURE_PACK=ON`) with bounded partial PK4 reads.
+
+### Removed
+
+- Removed built-in `cheats.bounty` (pruned alongside legacy script packs).
+
+### Fixed
+
+- Added missing `[0.2.0]` / `[0.2.1]` changelog link references for `kacl-cli verify` and upgraded
+  `.github/workflows/release.yml` to include Wayland SDL3 headers and clean online release builds.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -390,4 +415,6 @@ All user-visible changes to the port. The format follows
 [0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.3
 [0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0-rc.1...HEAD
+[0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
+[0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...HEAD

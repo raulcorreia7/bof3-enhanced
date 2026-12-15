@@ -95,9 +95,9 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .desert_water_mode = m_settings.desert_water_mode,
         .always_run = m_settings.always_run,
         .always_sort = m_settings.always_sort,
-        .bounty = m_settings.bounty,
         .second_wind = m_settings.second_wind,
         .shared_training = m_settings.shared_training,
+        .keep_fishing_lure = m_settings.keep_fishing_lure,
         .master_learn_all = m_settings.master_learn_all,
         .free_skill_notes = m_settings.free_skill_notes,
         .level_lock = static_cast<std::uint32_t>(m_settings.level_lock),
@@ -137,9 +137,9 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     m_settings.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
     m_settings.always_run = settings.always_run;
     m_settings.always_sort = settings.always_sort;
-    m_settings.bounty = settings.bounty;
     m_settings.second_wind = settings.second_wind;
     m_settings.shared_training = settings.shared_training;
+    m_settings.keep_fishing_lure = settings.keep_fishing_lure;
     m_settings.master_learn_all = settings.master_learn_all;
     m_settings.free_skill_notes = settings.free_skill_notes;
     m_settings.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);

@@ -18,6 +18,17 @@ struct SDL_Window;
 namespace frontend
 {
 
+class ITextureSource
+{
+public:
+    virtual ~ITextureSource() = default;
+    [[nodiscard]] virtual bool Resolve(int width, int height,
+                                       std::span<const std::uint32_t> original,
+                                       std::span<std::uint32_t> output) = 0;
+};
+
+void SetTextureSource(std::unique_ptr<ITextureSource> source);
+
 struct MovieFrame
 {
     unsigned width;

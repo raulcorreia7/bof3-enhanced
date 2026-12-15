@@ -56,6 +56,7 @@ struct Options
     std::shared_ptr<const PackSet> pack_files;
     std::optional<std::string> packed_config;
     std::filesystem::path asset_pack;
+    std::filesystem::path texture_dump;
     std::filesystem::path log_file;
     std::string log_level;
     std::string log_channels;

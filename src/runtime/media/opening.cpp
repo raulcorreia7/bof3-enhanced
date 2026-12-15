@@ -7,11 +7,9 @@
 #include "runtime/settings/options.h"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace engine::media
 {
@@ -42,14 +40,14 @@ bool TryOpening(const PackSet& packs, const Candidate& stream, std::uint64_t siz
     {
         return false;
     }
-    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-    if (packs.Read(stream.path, 0, bytes) != bytes.size())
+    auto bytes = packs.ReadAll(stream.path, kMaxBytes);
+    if (!bytes || bytes->size() != size)
     {
         return false;
     }
     const bool automatic = tier == OpeningTier::Auto;
     const auto exact = automatic ? stream.height : static_cast<int>(tier);
-    auto movie = frontend::media::OpenMovie(std::move(bytes), exact, automatic, limit, buffered);
+    auto movie = frontend::media::OpenMovie(std::move(*bytes), exact, automatic, limit, buffered);
     if (!movie)
     {
         return false;

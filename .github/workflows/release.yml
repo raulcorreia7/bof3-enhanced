@@ -12,8 +12,8 @@ on:
       flavor:
         description: Flavours to build
         type: choice
-        options: [all, enhanced, classic]
-        default: all
+        options: [enhanced, all, classic]
+        default: enhanced
       publish_draft:
         description: Stage the selected edition as a draft when running on a version tag
         type: boolean
@@ -126,9 +126,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libcurl4-openssl-dev \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols
       - name: Install baseline CPU smoke test
         if: matrix.target == 'linux-x64'
         run: sudo apt-get install -y --no-install-recommends qemu-user

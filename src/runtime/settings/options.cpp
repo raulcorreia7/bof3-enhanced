@@ -112,6 +112,11 @@ constexpr OptionSpec kOptionSpecs[] = {
      [](Options& o, std::span<const char* const> a) { o.mod_ids.emplace_back(a[0]); }},
 #endif
 #ifdef BOF3_PK4
+#ifdef BOF3_TEXTURE_PACK
+    {"--dump-textures", "", "--dump-textures DIR", "Developer",
+     "Capture decoded textures on 4x cache misses in a fresh directory", 1,
+     SetPath<&Options::texture_dump>},
+#endif
     {"--asset-pack", "", "--asset-pack PATH", "Play",
      "Apply verified local replacements from a PK4 or folder", 1, SetPath<&Options::asset_pack>},
     {"--opening-tier", "", "--opening-tier auto|native|720|1080|1440", "Play",
