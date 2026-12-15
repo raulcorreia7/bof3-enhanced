@@ -131,7 +131,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols

@@ -110,6 +110,7 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         return nullptr;
     }
 #endif
+    MountSessionVfs(app, ExecutableDir(), *app.game, disc);
     return disc;
 }
 

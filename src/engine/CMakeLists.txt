@@ -5,6 +5,7 @@ set(_engine_sources
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
     ../features/cheats/cheats.cpp
+    ../features/mods/v1/manifest.cpp
     ../features/registry.cpp
     input/input_script.cpp
     input/keybindings.cpp
@@ -96,11 +97,16 @@ target_link_libraries(
     PUBLIC bof3_machine bof3_psx bof3_core bof3_rewind
     PRIVATE bof3_toml bof3_warnings
 )
-if(TARGET PhysFS::PhysFS)
-    target_link_libraries(bof3_engine PRIVATE PhysFS::PhysFS)
-elseif(PHYSFS_LIBRARY)
-    target_link_libraries(bof3_engine PRIVATE "${PHYSFS_LIBRARY}")
-    target_include_directories(bof3_engine SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
+if(BOF3_PHYSFS_FOUND)
+    if(TARGET PhysFS::PhysFS-static)
+        target_link_libraries(bof3_engine PRIVATE PhysFS::PhysFS-static)
+    elseif(TARGET PhysFS::PhysFS)
+        target_link_libraries(bof3_engine PRIVATE PhysFS::PhysFS)
+    elseif(PHYSFS_LIBRARY)
+        target_link_libraries(bof3_engine PRIVATE "${PHYSFS_LIBRARY}")
+        target_include_directories(bof3_engine SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
+    endif()
+    target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_PHYSFS=1)
 endif()
 if(BOF3_STB_IMAGE_INCLUDE_DIR)
     add_library(bof3_stb_image STATIC media/stb_image_impl.c)
@@ -120,6 +126,7 @@ if(BOF3_STB_IMAGE_INCLUDE_DIR)
     target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_STB_IMAGE=1)
 endif()
 if(BOF3_ENABLE_WUFFS)
+    target_include_directories(bof3_engine SYSTEM PRIVATE "${BOF3_WUFFS_INCLUDE_DIR}")
     target_compile_definitions(bof3_engine PRIVATE BOF3_ENABLE_WUFFS=1)
 endif()
 target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
@@ -189,7 +196,6 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             ../features/mods/mod_catalog.cpp
             ../features/mods/mod_profile.cpp
             asset_mount.cpp
-            "${PROJECT_SOURCE_DIR}/src/features/mods/v1/manifest.cpp"
     )
     target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
     if(BOF3_HAS_SDL)

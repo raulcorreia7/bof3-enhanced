@@ -29,6 +29,7 @@
 // clang-format on
 #else
 #include <cerrno>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -402,34 +403,55 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     }
 }
 
-[[noreturn]] void ExecCurlChild(int write_fd, std::string_view url, std::size_t max_bytes)
+bool OpenPipeCloexec(std::array<int, 2>& pipefd) noexcept
+{
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+    return pipe2(pipefd.data(), O_CLOEXEC) == 0;
+#else
+    if (pipe(pipefd.data()) != 0)
+    {
+        return false;
+    }
+    if (fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) < 0 || fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0)
+    {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        pipefd = {-1, -1};
+        return false;
+    }
+    return true;
+#endif
+}
+
+// Strictly async-signal-safe: ZERO heap allocations after fork().
+[[noreturn]] void ExecCurlChild(int write_fd, char* const* argv, long max_fd) noexcept
 {
     constexpr int kExecFailedExit = 127;
     if (dup2(write_fd, STDOUT_FILENO) < 0)
     {
         _exit(kExecFailedExit);
     }
-    close(write_fd);
-    const std::string max_size_str = std::to_string(max_bytes);
-    const std::string url_str(url);
-    auto argv = std::to_array<const char*>({
-        "curl",
-        "--silent",
-        "--show-error",
-        "--include",
-        "--proto",
-        "=https",
-        "--connect-timeout",
-        "10",
-        "--max-time",
-        "30",
-        "--max-filesize",
-        max_size_str.c_str(),
-        "--",
-        url_str.c_str(),
-        nullptr,
-    });
-    execvp("curl", const_cast<char* const*>(argv.data()));
+    const int dev_null = open("/dev/null", O_WRONLY);
+    if (dev_null >= 0)
+    {
+        (void)dup2(dev_null, STDERR_FILENO);
+        if (dev_null > STDERR_FILENO)
+        {
+            close(dev_null);
+        }
+    }
+    if (write_fd > STDERR_FILENO)
+    {
+        close(write_fd);
+    }
+    constexpr long kFallbackMaxFd = 1024;
+    constexpr long kMaxCloseCap = 4096;
+    const long fd_limit = (max_fd > 0 && max_fd < kMaxCloseCap) ? max_fd : kFallbackMaxFd;
+    for (int fd = STDERR_FILENO + 1; fd < static_cast<int>(fd_limit); ++fd)
+    {
+        close(fd);
+    }
+    execvp("curl", argv);
     _exit(kExecFailedExit);
 }
 
@@ -466,11 +488,39 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     return result;
 }
 
+[[nodiscard]] auto MakeCurlArgv(const std::string& max_size_str,
+                                const std::string& url_str) noexcept
+{
+    return std::to_array<const char*>({
+        "curl",
+        "--silent",
+        "--show-error",
+        "--include",
+        "--proto",
+        "=https",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        "30",
+        "--max-filesize",
+        max_size_str.c_str(),
+        "--",
+        url_str.c_str(),
+        nullptr,
+    });
+}
+
 [[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
                                          std::string& redirect_out)
 {
+    // Pre-format all argv strings before fork() so the child performs zero heap allocations.
+    const std::string max_size_str = std::to_string(max_bytes);
+    const std::string url_str(url);
+    auto argv = MakeCurlArgv(max_size_str, url_str);
+    const long max_fd = sysconf(_SC_OPEN_MAX);
+
     std::array<int, 2> pipefd{-1, -1};
-    if (pipe(pipefd.data()) != 0)
+    if (!OpenPipeCloexec(pipefd))
     {
         return {.ok = false, .body = {}, .error = "Failed to open pipe for curl"};
     }
@@ -482,11 +532,10 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
         close(pipefd[1]);
         return {.ok = false, .body = {}, .error = "Failed to start curl process"};
     }
-
     if (pid == 0)
     {
         close(pipefd[0]);
-        ExecCurlChild(pipefd[1], url, max_bytes);
+        ExecCurlChild(pipefd[1], const_cast<char* const*>(argv.data()), max_fd);
     }
 
     close(pipefd[1]);

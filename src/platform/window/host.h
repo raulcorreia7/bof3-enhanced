@@ -32,7 +32,14 @@ struct HostHardwareInfo
     bool steam_deck = false;
 };
 
+struct AndroidPlatformContext
+{
+    void* jni_env = nullptr;
+    void* activity = nullptr;
+};
+
 [[nodiscard]] HostHardwareInfo ProbeHostHardware() noexcept;
+[[nodiscard]] AndroidPlatformContext GetAndroidPlatformContext() noexcept;
 [[nodiscard]] std::string ProbeGpuDrivers();
 [[nodiscard]] std::string ProbeAudioDevice();
 void PreferOffscreenVideo();

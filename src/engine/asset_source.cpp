@@ -2,6 +2,11 @@
 
 #include "console/cdrom/disc.h"
 
+#ifndef BOF3_HAS_PHYSFS
+#include "base/endian.h"
+#include "base/fs.h"
+#include "base/raii.h"
+#endif
 #include "base/os.h"
 #include "base/strings.h"
 #include "engine/asset_cache.h"
@@ -11,14 +16,27 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#ifndef BOF3_HAS_PHYSFS
+#include <cstdio>
+#endif
 #include <filesystem>
 #include <format>
+#ifndef BOF3_HAS_PHYSFS
+#include <functional>
+#endif
 #include <iterator>
 #include <limits>
+#ifndef BOF3_HAS_PHYSFS
+#include <map>
+#endif
 #include <memory>
 #include <mutex>
 #include <optional>
+#ifdef BOF3_HAS_PHYSFS
 #include <physfs.h>
+#elifdef BOF3_PK4
+#include <zip.h>
+#endif
 #include <set>
 #include <span>
 #include <string>
@@ -80,6 +98,7 @@ bool ValidComponent(std::string_view component) noexcept
            std::ranges::none_of(component, IsForbiddenChar);
 }
 
+#ifdef BOF3_HAS_PHYSFS
 std::string LastPhysFsError()
 {
     const PHYSFS_ErrorCode code = PHYSFS_getLastErrorCode();
@@ -92,6 +111,7 @@ struct PhysFsRuntime
     std::mutex mutex;
     bool initialized = false;
     std::uint64_t next_instance_id = 1U;
+    AndroidInitContext android_ctx{};
 
     bool EnsureInitializedLocked(std::string* error_out)
     {
@@ -99,7 +119,19 @@ struct PhysFsRuntime
         {
             return true;
         }
+#ifdef __ANDROID__
+        PHYSFS_AndroidInit android_init{};
+        const char* init_arg = nullptr;
+        if (android_ctx.jni_env != nullptr && android_ctx.activity != nullptr)
+        {
+            android_init.jnienv = android_ctx.jni_env;
+            android_init.context = android_ctx.activity;
+            init_arg = reinterpret_cast<const char*>(&android_init);
+        }
+        if (PHYSFS_isInit() == 0 && PHYSFS_init(init_arg) == 0)
+#else
         if (PHYSFS_isInit() == 0 && PHYSFS_init(nullptr) == 0)
+#endif
         {
             if (error_out != nullptr)
             {
@@ -144,6 +176,353 @@ struct PhysFsListCloser
 };
 
 using UniquePhysFsList = std::unique_ptr<char*, PhysFsListCloser>;
+#else
+struct FallbackEntry
+{
+    std::uint64_t size = 0U;
+    std::uint64_t data_offset = 0U;
+    std::uint64_t zip_index = 0U;
+};
+
+#ifdef BOF3_PK4
+struct LibzipCloser
+{
+    void operator()(zip_t* archive) const noexcept
+    {
+        if (archive != nullptr)
+        {
+            (void)zip_close(archive);
+        }
+    }
+};
+
+using UniqueZipArchive = std::unique_ptr<zip_t, LibzipCloser>;
+
+struct LibzipFileCloser
+{
+    void operator()(zip_file_t* file) const noexcept
+    {
+        if (file != nullptr)
+        {
+            (void)zip_fclose(file);
+        }
+    }
+};
+
+using UniqueZipFile = std::unique_ptr<zip_file_t, LibzipFileCloser>;
+#endif
+
+struct FallbackMount
+{
+    enum class Kind : std::uint8_t
+    {
+        Directory,
+        Zip,
+    };
+
+    Kind kind = Kind::Directory;
+    std::filesystem::path root;
+#ifdef BOF3_PK4
+    UniqueZipArchive zip_handle;
+#endif
+    std::map<std::string, FallbackEntry, std::less<>> entries;
+};
+
+constexpr std::uint32_t kZipLocalSig = 0x04034B50U;
+constexpr std::uint32_t kZipCentralSig = 0x02014B50U;
+constexpr std::uint32_t kZipEocdSig = 0x06054B50U;
+constexpr std::size_t kZipEocdMinSize = 22U;
+constexpr std::size_t kZipMaxTailRead = 65557U;
+constexpr std::size_t kZipCentralFixedSize = 46U;
+constexpr std::size_t kZipLocalFixedSize = 30U;
+
+std::optional<std::filesystem::path> ResolveNoSymlinkChild(const std::filesystem::path& root,
+                                                           std::string_view normalized)
+{
+    std::filesystem::path cur = root;
+    std::string_view rem = normalized;
+    std::error_code ec;
+    while (!rem.empty())
+    {
+        const std::size_t slash = rem.find('/');
+        const std::string_view part = slash == std::string_view::npos ? rem : rem.substr(0U, slash);
+        cur /= part;
+        const auto st = core::LinkStatus(cur, ec);
+        if (ec || std::filesystem::is_symlink(st))
+        {
+            return std::nullopt;
+        }
+        if (slash == std::string_view::npos)
+        {
+            break;
+        }
+        rem.remove_prefix(slash + 1U);
+    }
+    return cur;
+}
+
+struct ZipEocd
+{
+    std::uint16_t count = 0U;
+    std::uint32_t cd_size = 0U;
+    std::uint32_t cd_off = 0U;
+};
+
+std::optional<ZipEocd> ReadZipEocd(std::FILE* file, std::uint64_t file_size)
+{
+    const auto tail_len =
+        static_cast<std::size_t>(std::min<std::uint64_t>(file_size, kZipMaxTailRead));
+    if (!core::SeekFile(file, static_cast<std::int64_t>(file_size - tail_len)))
+    {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> tail(tail_len);
+    if (std::fread(tail.data(), 1U, tail_len, file) != tail_len)
+    {
+        return std::nullopt;
+    }
+    constexpr std::size_t kEocdCountOff = 10U;
+    constexpr std::size_t kEocdCdSizeOff = 12U;
+    constexpr std::size_t kEocdCdOff = 16U;
+    for (std::size_t pos = tail_len - kZipEocdMinSize + 1U; pos-- > 0U;)
+    {
+        if (core::ReadLe32(tail.data() + pos) == kZipEocdSig)
+        {
+            const ZipEocd eocd{
+                .count = core::ReadLe16(tail.data() + pos + kEocdCountOff),
+                .cd_size = core::ReadLe32(tail.data() + pos + kEocdCdSizeOff),
+                .cd_off = core::ReadLe32(tail.data() + pos + kEocdCdOff),
+            };
+            if (static_cast<std::uint64_t>(eocd.cd_off) + eocd.cd_size <= file_size)
+            {
+                return eocd;
+            }
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::uint64_t> ResolveLocalDataOffset(std::FILE* file, std::uint64_t file_size,
+                                                    std::uint32_t local_off,
+                                                    std::uint32_t uncomp_size)
+{
+    if (static_cast<std::uint64_t>(local_off) + kZipLocalFixedSize > file_size ||
+        !core::SeekFile(file, static_cast<std::int64_t>(local_off)))
+    {
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, kZipLocalFixedSize> lh{};
+    if (std::fread(lh.data(), 1U, lh.size(), file) != lh.size() ||
+        core::ReadLe32(lh.data()) != kZipLocalSig)
+    {
+        return std::nullopt;
+    }
+    constexpr std::size_t kLhNameOff = 26U;
+    constexpr std::size_t kLhExtraOff = 28U;
+    const std::uint64_t data_off = static_cast<std::uint64_t>(local_off) + kZipLocalFixedSize +
+                                   core::ReadLe16(lh.data() + kLhNameOff) +
+                                   core::ReadLe16(lh.data() + kLhExtraOff);
+    if (data_off + uncomp_size > file_size)
+    {
+        return std::nullopt;
+    }
+    return data_off;
+}
+
+bool ParseCentralRecord(std::FILE* file, std::uint64_t file_size, std::span<const std::uint8_t> cd,
+                        std::size_t& cur,
+                        std::map<std::string, FallbackEntry, std::less<>>& entries_out)
+{
+    if (cur + kZipCentralFixedSize > cd.size() || core::ReadLe32(cd.data() + cur) != kZipCentralSig)
+    {
+        return false;
+    }
+    constexpr std::size_t kMethodOff = 10U;
+    constexpr std::size_t kUncompOff = 24U;
+    constexpr std::size_t kNameLenOff = 28U;
+    constexpr std::size_t kExtraLenOff = 30U;
+    constexpr std::size_t kCommentLenOff = 32U;
+    constexpr std::size_t kLocalOff = 42U;
+    const std::uint16_t method = core::ReadLe16(cd.data() + cur + kMethodOff);
+    const std::uint32_t uncomp_size = core::ReadLe32(cd.data() + cur + kUncompOff);
+    const std::uint16_t name_len = core::ReadLe16(cd.data() + cur + kNameLenOff);
+    const std::uint16_t extra_len = core::ReadLe16(cd.data() + cur + kExtraLenOff);
+    const std::uint16_t comment_len = core::ReadLe16(cd.data() + cur + kCommentLenOff);
+    const std::uint32_t local_off = core::ReadLe32(cd.data() + cur + kLocalOff);
+    const std::size_t name_start = cur + kZipCentralFixedSize;
+    if (name_start + name_len + extra_len + comment_len > cd.size())
+    {
+        return false;
+    }
+    const std::string_view raw_name(reinterpret_cast<const char*>(cd.data() + name_start),
+                                    name_len);
+    cur = name_start + name_len + extra_len + comment_len;
+    if (method != 0U || raw_name.empty() || raw_name.back() == '/')
+    {
+        return true;
+    }
+    const auto norm = AssetSource::NormalizePath(raw_name);
+    if (!norm)
+    {
+        return true;
+    }
+    const auto data_off = ResolveLocalDataOffset(file, file_size, local_off, uncomp_size);
+    if (!data_off)
+    {
+        return false;
+    }
+    entries_out[*norm] = FallbackEntry{.size = uncomp_size, .data_offset = *data_off};
+    return true;
+}
+
+bool ParseStoredZipEntries(const std::filesystem::path& path,
+                           std::map<std::string, FallbackEntry, std::less<>>& entries_out)
+{
+    std::error_code ec;
+    const std::uint64_t file_size = std::filesystem::file_size(path, ec);
+    const core::UniqueFile file =
+        (!ec && file_size >= kZipEocdMinSize) ? core::OpenFile(path, "rb") : core::UniqueFile{};
+    const auto eocd = file ? ReadZipEocd(file.get(), file_size) : std::nullopt;
+    if (!eocd || !core::SeekFile(file.get(), static_cast<std::int64_t>(eocd->cd_off)))
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> cd(eocd->cd_size);
+    if (eocd->cd_size > 0U && std::fread(cd.data(), 1U, eocd->cd_size, file.get()) != eocd->cd_size)
+    {
+        return false;
+    }
+    std::size_t cur = 0U;
+    for (std::uint16_t i = 0U; i < eocd->count; ++i)
+    {
+        if (!ParseCentralRecord(file.get(), file_size, cd, cur, entries_out))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
+{
+    out.kind = FallbackMount::Kind::Zip;
+    out.root = path;
+#ifdef BOF3_PK4
+    int zip_err = 0;
+    UniqueZipArchive archive(zip_open(PathUtf8(path).c_str(), ZIP_RDONLY, &zip_err));
+    if (!archive)
+    {
+        return false;
+    }
+    const zip_int64_t num_entries = zip_get_num_entries(archive.get(), 0);
+    if (num_entries < 0)
+    {
+        return false;
+    }
+    for (zip_uint64_t i = 0U; i < static_cast<zip_uint64_t>(num_entries); ++i)
+    {
+        zip_stat_t st{};
+        if (zip_stat_index(archive.get(), i, ZIP_FL_ENC_RAW, &st) != 0 ||
+            (st.valid & (ZIP_STAT_NAME | ZIP_STAT_SIZE)) != (ZIP_STAT_NAME | ZIP_STAT_SIZE) ||
+            st.name == nullptr)
+        {
+            continue;
+        }
+        const std::string_view raw_name(st.name);
+        if (raw_name.empty() || raw_name.back() == '/')
+        {
+            continue;
+        }
+        if (const auto norm = AssetSource::NormalizePath(raw_name))
+        {
+            out.entries[*norm] = FallbackEntry{.size = st.size, .zip_index = i};
+        }
+    }
+    out.zip_handle = std::move(archive);
+    return true;
+#else
+    return ParseStoredZipEntries(path, out.entries);
+#endif
+}
+
+std::optional<std::vector<std::uint8_t>>
+ReadFallbackFileBounded(const std::filesystem::path& file_path, std::uint64_t effective_limit)
+{
+    std::error_code ec;
+    const std::uint64_t sz = std::filesystem::file_size(file_path, ec);
+    if (ec || sz > effective_limit)
+    {
+        return std::nullopt;
+    }
+    const core::UniqueFile file = core::OpenFile(file_path, "rb");
+    if (!file)
+    {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(sz));
+    if (sz > 0U && std::fread(out.data(), 1U, out.size(), file.get()) != out.size())
+    {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMount& mount,
+                                                              const FallbackEntry& entry,
+                                                              std::uint64_t effective_limit)
+{
+    if (entry.size > effective_limit)
+    {
+        return std::nullopt;
+    }
+#ifdef BOF3_PK4
+    if (!mount.zip_handle)
+    {
+        return std::nullopt;
+    }
+    const UniqueZipFile zf(zip_fopen_index(mount.zip_handle.get(), entry.zip_index, 0));
+    if (!zf)
+    {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> result;
+    result.reserve(static_cast<std::size_t>(entry.size));
+    std::array<std::uint8_t, kReadChunkBytes> chunk{};
+    for (;;)
+    {
+        const zip_int64_t got = zip_fread(zf.get(), chunk.data(), chunk.size());
+        if (got < 0)
+        {
+            return std::nullopt;
+        }
+        if (got == 0)
+        {
+            return result;
+        }
+        const auto count = static_cast<std::size_t>(got);
+        if (count > effective_limit - result.size())
+        {
+            return std::nullopt;
+        }
+        result.insert(result.end(), chunk.begin(),
+                      chunk.begin() + static_cast<std::ptrdiff_t>(count));
+    }
+#else
+    const core::UniqueFile file = core::OpenFile(mount.root, "rb");
+    if (!file || !core::SeekFile(file.get(), static_cast<std::int64_t>(entry.data_offset)))
+    {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(entry.size));
+    if (!out.empty() && std::fread(out.data(), 1U, out.size(), file.get()) != out.size())
+    {
+        return std::nullopt;
+    }
+    return out;
+#endif
+}
+#endif
 
 bool IsPk4File(const std::filesystem::path& path)
 {
@@ -341,15 +720,22 @@ private:
 struct AssetSource::State
 {
     AssetLimits limits;
+#ifdef BOF3_HAS_PHYSFS
     std::string mount_root;
     std::vector<std::string> mounted_paths;
+#else
+    mutable std::mutex mutex;
+    std::vector<FallbackMount> mounts;
+#endif
     std::shared_ptr<BoundedByteLruCache> cache;
 
     explicit State(AssetLimits lim) : limits(lim)
     {
+#ifdef BOF3_HAS_PHYSFS
         const std::scoped_lock lock(Runtime().mutex);
         const std::uint64_t id = Runtime().next_instance_id++;
         mount_root = std::format("/vfs_{}", id);
+#endif
     }
 
     ~State() { UnmountAll(); }
@@ -359,6 +745,7 @@ struct AssetSource::State
 
     void UnmountAll()
     {
+#ifdef BOF3_HAS_PHYSFS
         const std::scoped_lock lock(Runtime().mutex);
         if (!Runtime().initialized)
         {
@@ -370,12 +757,17 @@ struct AssetSource::State
             (void)PHYSFS_unmount(path.c_str());
         }
         mounted_paths.clear();
+#else
+        const std::scoped_lock lock(mutex);
+        mounts.clear();
+#endif
         if (cache)
         {
             cache->Clear();
         }
     }
 
+#ifdef BOF3_HAS_PHYSFS
     [[nodiscard]] std::string FullVfsPath(std::string_view normalized) const
     {
         if (normalized.empty())
@@ -384,7 +776,18 @@ struct AssetSource::State
         }
         return mount_root + "/" + std::string(normalized);
     }
+#endif
 };
+
+void AssetSource::SetAndroidInitContext(AndroidInitContext context) noexcept
+{
+#ifdef BOF3_HAS_PHYSFS
+    const std::scoped_lock lock(Runtime().mutex);
+    Runtime().android_ctx = context;
+#else
+    (void)context;
+#endif
+}
 
 AssetSource::AssetSource(AssetLimits limits) : m_state(std::make_unique<State>(limits)) {}
 
@@ -497,6 +900,7 @@ std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& 
     return locale_packs;
 }
 
+#ifdef BOF3_HAS_PHYSFS
 std::optional<std::vector<std::uint8_t>>
 ReadBoundedPhysFs(PHYSFS_File* handle, PHYSFS_sint64 hinted_size, std::uint64_t effective_limit)
 {
@@ -527,8 +931,106 @@ ReadBoundedPhysFs(PHYSFS_File* handle, PHYSFS_sint64 hinted_size, std::uint64_t 
                       chunk.begin() + static_cast<std::ptrdiff_t>(count));
     }
 }
+#endif
 } // namespace
 
+namespace
+{
+#ifndef BOF3_HAS_PHYSFS
+bool FallbackMountHasFile(const FallbackMount& mount, std::string_view normalized)
+{
+    if (mount.kind != FallbackMount::Kind::Directory)
+    {
+        return mount.entries.contains(normalized);
+    }
+    const auto full = ResolveNoSymlinkChild(mount.root, normalized);
+    std::error_code ec;
+    return full && std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) && !ec;
+}
+
+std::optional<std::uint64_t> FallbackMountFileSize(const FallbackMount& mount,
+                                                   std::string_view normalized)
+{
+    if (mount.kind != FallbackMount::Kind::Directory)
+    {
+        const auto it = mount.entries.find(normalized);
+        return it != mount.entries.end() ? std::optional<std::uint64_t>(it->second.size)
+                                         : std::nullopt;
+    }
+    const auto full = ResolveNoSymlinkChild(mount.root, normalized);
+    std::error_code ec;
+    if (!full || !std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) || ec)
+    {
+        return std::nullopt;
+    }
+    const std::uint64_t sz = std::filesystem::file_size(*full, ec);
+    return ec ? std::nullopt : std::optional<std::uint64_t>(sz);
+}
+
+std::optional<std::vector<std::uint8_t>> FallbackMountRead(const FallbackMount& mount,
+                                                           std::string_view normalized,
+                                                           std::uint64_t effective_limit,
+                                                           bool& found)
+{
+    if (mount.kind == FallbackMount::Kind::Directory)
+    {
+        const auto full = ResolveNoSymlinkChild(mount.root, normalized);
+        std::error_code ec;
+        if (full && std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) && !ec)
+        {
+            found = true;
+            return ReadFallbackFileBounded(*full, effective_limit);
+        }
+        return std::nullopt;
+    }
+    if (const auto it = mount.entries.find(normalized); it != mount.entries.end())
+    {
+        found = true;
+        return ReadFallbackZipEntry(mount, it->second, effective_limit);
+    }
+    return std::nullopt;
+}
+
+void EnumerateFallbackDir(const std::filesystem::path& root, std::string_view prefix,
+                          std::set<std::string>& names)
+{
+    const auto dir = prefix.empty() ? std::optional<std::filesystem::path>(root)
+                                    : ResolveNoSymlinkChild(root, prefix);
+    std::error_code ec;
+    if (!dir || !std::filesystem::is_directory(core::LinkStatus(*dir, ec)) || ec)
+    {
+        return;
+    }
+    for (std::filesystem::directory_iterator it(*dir, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const auto st = core::LinkStatus(it->path(), ec);
+        if (!ec && !std::filesystem::is_symlink(st))
+        {
+            names.insert(PathUtf8(it->path().filename()));
+        }
+    }
+}
+
+void EnumerateFallbackZip(const FallbackMount& mount, std::string_view prefix,
+                          std::set<std::string>& names)
+{
+    const std::string match_prefix = prefix.empty() ? std::string{} : (std::string(prefix) + "/");
+    for (const auto& [key, entry] : mount.entries)
+    {
+        (void)entry;
+        if (!match_prefix.empty() && !key.starts_with(match_prefix))
+        {
+            continue;
+        }
+        const std::string_view rest = std::string_view(key).substr(match_prefix.size());
+        const std::size_t slash = rest.find('/');
+        names.emplace(slash == std::string_view::npos ? rest : rest.substr(0U, slash));
+    }
+}
+#endif
+} // namespace
+
+#ifdef BOF3_HAS_PHYSFS
 bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priority,
                         std::string* error_out)
 {
@@ -561,6 +1063,60 @@ bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priorit
     }
     m_state->mounted_paths.push_back(*utf8);
     return true;
+}
+#else
+bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priority,
+                        std::string* error_out)
+{
+    if (!m_state || path.empty())
+    {
+        SetError(error_out, "mount path is empty");
+        return false;
+    }
+    const auto utf8 = ResolveMountUtf8(path, error_out);
+    std::error_code ec;
+    const std::filesystem::path canonical =
+        utf8 ? std::filesystem::canonical(path, ec) : std::filesystem::path{};
+    if (!utf8 || ec)
+    {
+        return false;
+    }
+    FallbackMount mount{};
+    if (std::filesystem::is_directory(canonical, ec) && !ec)
+    {
+        mount.kind = FallbackMount::Kind::Directory;
+        mount.root = canonical;
+    }
+    else if (!OpenFallbackZipMount(canonical, mount))
+    {
+        SetError(error_out, std::format(R"(failed to open archive "{}")", *utf8));
+        return false;
+    }
+    const std::scoped_lock lock(m_state->mutex);
+    if (m_state->mounts.size() >= m_state->limits.max_mounts)
+    {
+        SetError(error_out, "mount limit exceeded");
+        return false;
+    }
+    const auto pos =
+        priority == MountPriority::Append ? m_state->mounts.end() : m_state->mounts.begin();
+    m_state->mounts.insert(pos, std::move(mount));
+    return true;
+}
+#endif
+
+std::size_t AssetSource::MountEnabledPacks(std::span<const std::filesystem::path> enabled_packs,
+                                           std::string* error_out)
+{
+    std::size_t mounted = 0U;
+    for (const auto& pack : enabled_packs)
+    {
+        if (!pack.empty() && Mount(pack, MountPriority::Prepend, error_out))
+        {
+            ++mounted;
+        }
+    }
+    return mounted;
 }
 
 std::size_t AssetSource::MountModsDirectory(const std::filesystem::path& mods_dir,
@@ -643,16 +1199,22 @@ void AssetSource::UnmountAll()
 
 std::size_t AssetSource::MountCount() const noexcept
 {
-    return m_state ? m_state->mounted_paths.size() : 0U;
-}
-
-bool AssetSource::Exists(std::string_view path) const
-{
     if (!m_state)
     {
-        return false;
+        return 0U;
     }
-    const auto normalized = NormalizePath(path);
+#ifdef BOF3_HAS_PHYSFS
+    return m_state->mounted_paths.size();
+#else
+    const std::scoped_lock lock(m_state->mutex);
+    return m_state->mounts.size();
+#endif
+}
+
+#ifdef BOF3_HAS_PHYSFS
+bool AssetSource::Exists(std::string_view path) const
+{
+    const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
     if (!normalized)
     {
         return false;
@@ -669,11 +1231,7 @@ bool AssetSource::Exists(std::string_view path) const
 
 std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
 {
-    if (!m_state)
-    {
-        return std::nullopt;
-    }
-    const auto normalized = NormalizePath(path);
+    const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
     if (!normalized)
     {
         return std::nullopt;
@@ -692,9 +1250,41 @@ std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
     }
     return static_cast<std::uint64_t>(stat.filesize);
 }
+#else
+bool AssetSource::Exists(std::string_view path) const
+{
+    const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
+    if (!normalized)
+    {
+        return false;
+    }
+    const std::scoped_lock lock(m_state->mutex);
+    return std::ranges::any_of(m_state->mounts, [&](const FallbackMount& mount)
+                               { return FallbackMountHasFile(mount, *normalized); });
+}
+
+std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
+{
+    const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
+    if (!normalized)
+    {
+        return std::nullopt;
+    }
+    const std::scoped_lock lock(m_state->mutex);
+    for (const auto& mount : m_state->mounts)
+    {
+        if (const auto sz = FallbackMountFileSize(mount, *normalized))
+        {
+            return sz;
+        }
+    }
+    return std::nullopt;
+}
+#endif
 
 namespace
 {
+#ifdef BOF3_HAS_PHYSFS
 std::optional<std::vector<std::uint8_t>> ReadPhysFsEntry(const std::string& vfs_path,
                                                          std::uint64_t effective_limit)
 {
@@ -716,6 +1306,25 @@ std::optional<std::vector<std::uint8_t>> ReadPhysFsEntry(const std::string& vfs_
     }
     return ReadBoundedPhysFs(handle.get(), stat.filesize, effective_limit);
 }
+#else
+std::optional<std::vector<std::uint8_t>> ReadFallbackEntry(const std::vector<FallbackMount>& mounts,
+                                                           std::mutex& mutex,
+                                                           std::string_view normalized,
+                                                           std::uint64_t effective_limit)
+{
+    const std::scoped_lock lock(mutex);
+    for (const auto& mount : mounts)
+    {
+        bool found = false;
+        auto data = FallbackMountRead(mount, normalized, effective_limit, found);
+        if (found)
+        {
+            return data;
+        }
+    }
+    return std::nullopt;
+}
+#endif
 } // namespace
 
 std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view path,
@@ -743,7 +1352,11 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
         }
     }
 
+#ifdef BOF3_HAS_PHYSFS
     auto result = ReadPhysFsEntry(m_state->FullVfsPath(*normalized), effective_limit);
+#else
+    auto result = ReadFallbackEntry(m_state->mounts, m_state->mutex, *normalized, effective_limit);
+#endif
     if (result && use_cache)
     {
         (void)m_state->cache->Put(*normalized, *result);
@@ -764,27 +1377,22 @@ std::shared_ptr<BoundedByteLruCache> AssetSource::Cache() const noexcept
     return m_state ? m_state->cache : nullptr;
 }
 
+#ifdef BOF3_HAS_PHYSFS
 std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint64_t offset,
                                                std::span<std::uint8_t> out) const
 {
-    if (!m_state)
-    {
-        return std::nullopt;
-    }
-    const auto normalized = NormalizePath(path);
+    const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
     if (!normalized || offset > m_state->limits.max_file_size ||
         out.size() > m_state->limits.max_file_size)
     {
         return std::nullopt;
     }
-
     const std::string vfs_path = m_state->FullVfsPath(*normalized);
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return std::nullopt;
     }
-
     PHYSFS_Stat stat{};
     if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR ||
         stat.filesize < 0 || std::cmp_greater(stat.filesize, m_state->limits.max_file_size) ||
@@ -792,12 +1400,10 @@ std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint6
     {
         return std::nullopt;
     }
-
     if (out.empty())
     {
         return 0U;
     }
-
     const UniquePhysFsFile handle(PHYSFS_openRead(vfs_path.c_str()));
     if (!handle || PHYSFS_seek(handle.get(), offset) == 0)
     {
@@ -806,11 +1412,7 @@ std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint6
     const std::size_t to_read = std::min<std::size_t>(
         out.size(), static_cast<std::size_t>(static_cast<std::uint64_t>(stat.filesize) - offset));
     const PHYSFS_sint64 got = PHYSFS_readBytes(handle.get(), out.data(), to_read);
-    if (got < 0)
-    {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>(got);
+    return got < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(got));
 }
 
 std::vector<std::string> AssetSource::Enumerate(std::string_view directory) const
@@ -819,12 +1421,8 @@ std::vector<std::string> AssetSource::Enumerate(std::string_view directory) cons
     {
         return {};
     }
-    std::string dir_path;
-    if (directory.empty())
-    {
-        dir_path = m_state->mount_root;
-    }
-    else
+    std::string dir_path = m_state->mount_root;
+    if (!directory.empty())
     {
         const auto normalized = NormalizePath(directory);
         if (!normalized)
@@ -833,7 +1431,6 @@ std::vector<std::string> AssetSource::Enumerate(std::string_view directory) cons
         }
         dir_path = m_state->FullVfsPath(*normalized);
     }
-
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
@@ -852,6 +1449,63 @@ std::vector<std::string> AssetSource::Enumerate(std::string_view directory) cons
     std::ranges::sort(entries);
     return entries;
 }
+#else
+std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint64_t offset,
+                                               std::span<std::uint8_t> out) const
+{
+    const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
+    if (!normalized || offset > m_state->limits.max_file_size ||
+        out.size() > m_state->limits.max_file_size)
+    {
+        return std::nullopt;
+    }
+    const auto all = ReadAll(*normalized);
+    if (!all || offset > all->size())
+    {
+        return std::nullopt;
+    }
+    const std::size_t to_copy =
+        std::min<std::size_t>(out.size(), all->size() - static_cast<std::size_t>(offset));
+    if (to_copy > 0U)
+    {
+        std::ranges::copy_n(all->begin() + static_cast<std::ptrdiff_t>(offset),
+                            static_cast<std::ptrdiff_t>(to_copy), out.begin());
+    }
+    return to_copy;
+}
+
+std::vector<std::string> AssetSource::Enumerate(std::string_view directory) const
+{
+    if (!m_state)
+    {
+        return {};
+    }
+    std::string prefix;
+    if (!directory.empty())
+    {
+        const auto normalized = NormalizePath(directory);
+        if (!normalized)
+        {
+            return {};
+        }
+        prefix = *normalized;
+    }
+    std::set<std::string> names;
+    const std::scoped_lock lock(m_state->mutex);
+    for (const auto& mount : m_state->mounts)
+    {
+        if (mount.kind == FallbackMount::Kind::Directory)
+        {
+            EnumerateFallbackDir(mount.root, prefix, names);
+        }
+        else
+        {
+            EnumerateFallbackZip(mount, prefix, names);
+        }
+    }
+    return {names.begin(), names.end()};
+}
+#endif
 
 std::optional<std::vector<std::uint8_t>> AssetSource::FindEmiOverride(std::string_view archive,
                                                                       std::size_t entry,

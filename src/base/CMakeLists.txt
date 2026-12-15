@@ -33,9 +33,12 @@ target_sources(
 target_link_libraries(
     bof3_core
     PUBLIC bof3_platform
-    PRIVATE bof3_warnings spdlog::spdlog
+    PRIVATE bof3_warnings
 )
-target_compile_definitions(bof3_core PRIVATE BOF3_ENABLE_SPDLOG=1)
+if(BOF3_SPDLOG_TARGET)
+    target_link_libraries(bof3_core PRIVATE "${BOF3_SPDLOG_TARGET}")
+    target_compile_definitions(bof3_core PRIVATE BOF3_ENABLE_SPDLOG=1)
+endif()
 
 add_library(bof3_platform STATIC os.cpp os_symbolize.cpp)
 target_sources(

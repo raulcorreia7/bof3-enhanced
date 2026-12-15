@@ -27,6 +27,32 @@ struct AssetCacheConfig
 
     std::size_t max_bytes = kDefaultMaxBytes;
     std::size_t max_entries = kDefaultMaxEntries;
+
+    // Scales default LRU cache caps to host RAM (RPi3 <=2 GiB friendly).
+    [[nodiscard]] static constexpr AssetCacheConfig ForSystemRamMiB(int system_ram_mib) noexcept
+    {
+        constexpr int kLowRamMiB = 1024;
+        constexpr int kSmallRamMiB = 2048;
+        constexpr int kMidRamMiB = 4096;
+        constexpr std::size_t kMiB = 1024UZ * 1024UZ;
+        if (system_ram_mib <= 0)
+        {
+            return {};
+        }
+        if (system_ram_mib <= kLowRamMiB)
+        {
+            return {.max_bytes = 4UZ * kMiB, .max_entries = 64UZ};
+        }
+        if (system_ram_mib <= kSmallRamMiB)
+        {
+            return {.max_bytes = 8UZ * kMiB, .max_entries = 128UZ};
+        }
+        if (system_ram_mib <= kMidRamMiB)
+        {
+            return {.max_bytes = 16UZ * kMiB, .max_entries = 256UZ};
+        }
+        return {.max_bytes = 32UZ * kMiB, .max_entries = 512UZ};
+    }
 };
 
 struct AssetCacheStats

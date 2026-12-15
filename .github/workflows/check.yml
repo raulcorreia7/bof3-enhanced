@@ -106,7 +106,7 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
@@ -221,7 +221,7 @@ jobs:
       - name: Install toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev \
+          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
@@ -278,7 +278,7 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers

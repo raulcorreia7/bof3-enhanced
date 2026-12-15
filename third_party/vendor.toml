@@ -35,3 +35,30 @@ commit = "c871f2be022ece7ef4f64230b4fb8e1fb9eb6023"
 header_sha256 = "3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9"
 kept = "pl_mpeg.h and MIT text from the SPDX identifier and upstream attribution"
 tree_sha256 = "01954a77bd35a9d9861e4da84a97e3faade0c4eb2ae65d7915875158d15d26b6"
+
+[lz4]
+version = "1.11.1"
+url = "https://github.com/lz4/lz4"
+kept = "lz4.h, lz4.c and LICENSE"
+tree_sha256 = "5e18ebb2c5e963d91ef83aa5d2a42992ff9a6f4d12aabaac351f100d6cba3b38"
+
+[picosha2]
+version = "1.0.1"
+url = "https://github.com/okdshin/PicoSHA2"
+commit = "161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29"
+archive_sha256 = "9983136544234e573fe07cc1a22fdf978ad7979043e7be2e9082f6d4991ff8a8"
+kept = "picosha2.h, LICENSE and UPSTREAM"
+tree_sha256 = "3d599e0c305b4fc583543cbcf419532a01c17399929e26dde3c58361f607bc52"
+
+[sha1]
+version = "3f8a4aa032d144309d00dbfe972906a49b3631b9"
+url = "https://github.com/vog/sha1"
+commit = "3f8a4aa032d144309d00dbfe972906a49b3631b9"
+kept = "sha1.hpp"
+tree_sha256 = "866fc604334d78d25afa2370776a582d81895e2c25a71ff17b65d10266e58204"
+
+[stb]
+version = "stb_image 2.30, stb_rect_pack 1.02, stb_truetype 1.28"
+url = "https://github.com/nothings/stb"
+kept = "stb_image.h, stb_rect_pack.h, stb_truetype.h, stb_impl.c and LICENSE"
+tree_sha256 = "14b5dffd15539ecf62ce0d949f4689ed7ea92dc06a9c777bbd6e1cc2899bf62f"

@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 
@@ -35,6 +36,7 @@ using ShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_Release
 
 constexpr std::uint32_t kInitialVtxBytes = 65536U;
 constexpr std::uint32_t kInitialIdxBytes = 32768U;
+constexpr std::uint32_t kInitialTexTransferBytes = 65536U;
 constexpr std::uint32_t kRgbaBytesPerPixel = 4U;
 
 struct Ui2dUbo
@@ -182,9 +184,24 @@ struct Ui2dBatcher::Impl
     BufferHandle vbuf;
     BufferHandle ibuf;
     TransferHandle transfer;
+    TransferHandle tex_transfer;
     std::uint32_t vbuf_cap = 0U;
     std::uint32_t ibuf_cap = 0U;
     std::uint32_t transfer_cap = 0U;
+    std::uint32_t tex_transfer_cap = 0U;
+
+    bool EnsureTexTransferBuffer(std::uint32_t bytes)
+    {
+        if (bytes > tex_transfer_cap || !tex_transfer)
+        {
+            const std::uint32_t cap =
+                GrowCapacity(tex_transfer_cap, bytes, kInitialTexTransferBytes);
+            const SDL_GPUTransferBufferCreateInfo info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, cap, 0};
+            tex_transfer.Reset(device, SDL_CreateGPUTransferBuffer(device, &info));
+            tex_transfer_cap = tex_transfer ? cap : 0U;
+        }
+        return static_cast<bool>(tex_transfer);
+    }
 
     bool EnsureGpuBuffer(BufferHandle& buf, std::uint32_t& cap_ref, std::uint32_t bytes,
                          std::uint32_t initial, SDL_GPUBufferUsageFlags usage) const
@@ -342,21 +359,21 @@ void Ui2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     {
         return;
     }
-    const SDL_GPUTransferBufferCreateInfo tb_info{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-                                                  static_cast<Uint32>(byte_count), 0};
-    const Impl::TransferHandle tb(m_impl->device,
-                                  SDL_CreateGPUTransferBuffer(m_impl->device, &tb_info));
-    auto* mapped =
-        tb ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(m_impl->device, tb.Get(), false))
-           : nullptr;
+    if (byte_count > static_cast<std::size_t>(std::numeric_limits<Uint32>::max()) ||
+        !m_impl->EnsureTexTransferBuffer(static_cast<std::uint32_t>(byte_count)))
+    {
+        return;
+    }
+    auto* mapped = static_cast<std::uint8_t*>(
+        SDL_MapGPUTransferBuffer(m_impl->device, m_impl->tex_transfer.Get(), true));
     if (mapped == nullptr)
     {
         return;
     }
     CopyTextureSubRect(mapped, rgba, x, y, w, h, width, row_bytes, stride_bytes);
-    SDL_UnmapGPUTransferBuffer(m_impl->device, tb.Get());
+    SDL_UnmapGPUTransferBuffer(m_impl->device, m_impl->tex_transfer.Get());
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTextureTransferInfo src{tb.Get(), 0, static_cast<Uint32>(w),
+    const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0, static_cast<Uint32>(w),
                                          static_cast<Uint32>(h)};
     const SDL_GPUTextureRegion dst{tex,
                                    0,

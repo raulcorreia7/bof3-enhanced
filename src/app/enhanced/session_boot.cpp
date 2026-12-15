@@ -1067,26 +1067,33 @@ static bool MountSessionAssets(Session& app, std::unique_ptr<psx::IDiscSource>& 
 }
 #endif
 
-static void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir,
-                            const std::filesystem::path& settings_dir, const machine::Game& game,
-                            std::unique_ptr<psx::IDiscSource>& disc)
+void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const machine::Game& game,
+                     std::unique_ptr<psx::IDiscSource>& disc)
 {
     if (app.options.vanilla)
     {
         return;
     }
+    const auto android_ctx = frontend::GetAndroidPlatformContext();
+    AssetSource::SetAndroidInitContext(
+        {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
+
     auto vfs = std::make_shared<AssetSource>();
+#ifdef BOF3_MOD_MANAGER
+    std::vector<std::filesystem::path> enabled_packs;
+    enabled_packs.reserve(app.mods.Items().size());
+    for (const auto& item : app.mods.Items())
+    {
+        if (item.enabled && !item.pack.filename.empty())
+        {
+            enabled_packs.push_back(item.pack.filename);
+        }
+    }
+    (void)vfs->MountEnabledPacks(enabled_packs);
+#endif
     for (const auto& pack_path : app.options.packs)
     {
         (void)vfs->Mount(pack_path, MountPriority::Prepend);
-    }
-    const std::filesystem::path mods_dir =
-        !app.options.mods_dir.empty() ? app.options.mods_dir : (exe_dir / "mods");
-    (void)vfs->MountModsDirectory(mods_dir);
-    if (app.options.mods_dir.empty() && !settings_dir.empty() &&
-        (settings_dir / "mods") != mods_dir)
-    {
-        (void)vfs->MountModsDirectory(settings_dir / "mods");
     }
     (void)vfs->MountLanguages(exe_dir / "languages");
     if (vfs->MountCount() > 0U)
@@ -1094,7 +1101,9 @@ static void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir,
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
         if (perf.asset_cache)
         {
-            app.asset_cache = std::make_shared<BoundedByteLruCache>();
+            const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+            app.asset_cache = std::make_shared<BoundedByteLruCache>(
+                AssetCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
             vfs->SetCache(app.asset_cache);
         }
         app.asset_vfs = vfs;
@@ -1141,7 +1150,6 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         return nullptr;
     }
 #endif
-    MountSessionVfs(app, exe_dir, settings_dir, game, disc);
     app.achievements.Start(*disc, game.read_area);
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;

@@ -194,6 +194,8 @@ struct Session
 [[nodiscard]] bool LoadInputScript(Session& app);
 [[nodiscard]] std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app,
                                                          const std::filesystem::path& settings_dir);
+void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const machine::Game& game,
+                     std::unique_ptr<psx::IDiscSource>& disc);
 [[nodiscard]] bool PrepareFeatures(Session& app, const psx::IDiscSource& disc);
 [[nodiscard]] bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc,
                                         frontend::IHostVideo& video);

@@ -1,10 +1,8 @@
-#include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
 #include "base/bits.h"
 #include "base/fs.h"
-#include "base/math.h"
 #include "base/os.h"
 #include "base/profile.h"
 #include "gpu_sdl3_internal.h"
@@ -19,8 +17,6 @@
 #include <cstdio>
 #include <cstring>
 #include <format>
-#include <limits>
-#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
@@ -276,52 +272,50 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(gpu.batch.index_count), 1, 0, 0, 0);
 }
 
-bool RectsIntersectWrappedX(const SDL_Rect& rect, const SDL_Rect& area)
+void ComputeSampleRects(std::uint16_t tpage, std::uint16_t clut, SDL_Rect& page_out,
+                        SDL_Rect& pal_out, bool& has_pal_out) noexcept
 {
-    if (RectsIntersect(rect, area))
-    {
-        return true;
-    }
-    if (rect.x + rect.w > kVramWidth)
-    {
-        return RectsIntersect({0, rect.y, rect.x + rect.w - kVramWidth, rect.h}, area);
-    }
-    return false;
-}
-
-bool PrimSamplesRect(std::uint16_t tpage, std::uint16_t clut, const SDL_Rect& area)
-{
-    if (area.w <= 0 || area.h <= 0)
-    {
-        return false;
-    }
     constexpr int kPageUnitW = 64;
     constexpr int kPageH = 256;
     constexpr int kClutUnitX = 16;
     constexpr int kClutMaskX = 63;
     constexpr int kClutMaskY = 511;
     constexpr unsigned kBppShift = 7U;
+    constexpr unsigned kPageXMask = 0xFU;
     constexpr unsigned kPageYShift = 4U;
     constexpr unsigned kClutYShift = 6U;
     constexpr int kClut4Colors = 16;
     constexpr int kClut8Colors = 256;
 
-    const int bpp = std::min(static_cast<int>((tpage >> kBppShift) & 3U), 2);
-    const SDL_Rect page{static_cast<int>(tpage & 0xFU) * kPageUnitW,
-                        static_cast<int>((tpage >> kPageYShift) & 1U) * kPageH,
-                        kPageUnitW << static_cast<unsigned>(bpp), kPageH};
-    if (RectsIntersectWrappedX(page, area))
+    const int bpp = std::min(static_cast<int>((tpage >> kBppShift) & kTwoBitMask), 2);
+    page_out = {static_cast<int>(tpage & kPageXMask) * kPageUnitW,
+                static_cast<int>((tpage >> kPageYShift) & 1U) * kPageH,
+                kPageUnitW << static_cast<unsigned>(bpp), kPageH};
+    has_pal_out = bpp < 2;
+    if (has_pal_out)
+    {
+        pal_out = {static_cast<int>(clut & kClutMaskX) * kClutUnitX,
+                   static_cast<int>((clut >> kClutYShift) & kClutMaskY),
+                   bpp != 0 ? kClut8Colors : kClut4Colors, 1};
+    }
+}
+
+bool PrimSamplesPendingTiles(std::uint16_t tpage, std::uint16_t clut) noexcept
+{
+    const GpuContext& gpu = ActiveGpu();
+    if (gpu.batch.pending_box.w <= 0 || gpu.batch.pending_box.h <= 0)
+    {
+        return false;
+    }
+    SDL_Rect page{};
+    SDL_Rect pal{};
+    bool has_pal = false;
+    ComputeSampleRects(tpage, clut, page, pal, has_pal);
+    if (OverlapsTileBitsWrappedX(gpu.batch.pending_tiles, page))
     {
         return true;
     }
-    if (bpp < 2)
-    {
-        const SDL_Rect pal{static_cast<int>(clut & kClutMaskX) * kClutUnitX,
-                           static_cast<int>((clut >> kClutYShift) & kClutMaskY),
-                           bpp != 0 ? kClut8Colors : kClut4Colors, 1};
-        return RectsIntersectWrappedX(pal, area);
-    }
-    return false;
+    return has_pal && OverlapsTileBitsWrappedX(gpu.batch.pending_tiles, pal);
 }
 
 SDL_Rect VerticesBounds(const GpuVertex* verts, std::size_t count)
@@ -337,56 +331,6 @@ SDL_Rect WideVerticesBounds(const GpuVertex* verts, std::size_t count)
         return {0, 0, 0, 0};
     }
     return VerticesBoundsInClip(verts, count, extra, BatchWideClip(extra));
-}
-
-std::uint64_t PendingTileRowMask(int x0, int x1) noexcept
-{
-    const int t0 = core::Clamp(x0 >> kVramTileShift, 0, kVramTileCols - 1);
-    const int t1 = core::Clamp((x1 - 1) >> kVramTileShift, t0, kVramTileCols - 1);
-    const int count = t1 - t0 + 1;
-    if (count >= kVramTileCols)
-    {
-        return ~0ULL;
-    }
-    return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
-}
-
-void MarkPendingTiles(std::array<std::uint64_t, kShadowTileRows>& tiles,
-                      const SDL_Rect& area) noexcept
-{
-    const SDL_Rect c = ClampToVram(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return;
-    }
-    const std::uint64_t mask = PendingTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVramTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVramTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        tiles[static_cast<std::size_t>(row)] |= mask;
-    }
-}
-
-bool OverlapsPendingTiles(const std::array<std::uint64_t, kShadowTileRows>& tiles,
-                          const SDL_Rect& area) noexcept
-{
-    const SDL_Rect c = ClampToVram(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return false;
-    }
-    const std::uint64_t mask = PendingTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVramTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVramTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
-        {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool HwBlendDepthAllows(const SDL_Rect& box) noexcept
@@ -660,39 +604,15 @@ void SnapHwBlendTargets()
 
 void RecordSampledBounds(std::uint16_t tpage, std::uint16_t clut) noexcept
 {
-    constexpr int kPageUnitW = 64;
-    constexpr int kPageH = 256;
-    constexpr int kClutUnitX = 16;
-    constexpr int kClutMaskX = 63;
-    constexpr int kClutMaskY = 511;
-    constexpr unsigned kBppShift = 7U;
-    constexpr unsigned kPageYShift = 4U;
-    constexpr unsigned kClutYShift = 6U;
-    constexpr int kClut4Colors = 16;
-    constexpr int kClut8Colors = 256;
-
-    const auto add_wrapped = [](const SDL_Rect& rect) noexcept
+    SDL_Rect page{};
+    SDL_Rect pal{};
+    bool has_pal = false;
+    ComputeSampleRects(tpage, clut, page, pal, has_pal);
+    VramTileMask& sample_tiles = ActiveGpu().batch.batch_sample_tiles;
+    MarkTileBitsWrappedX(sample_tiles, page);
+    if (has_pal)
     {
-        ActiveGpu().batch.batch_sample_box =
-            UnionRect(ActiveGpu().batch.batch_sample_box, ClampToVram(rect));
-        if (rect.x + rect.w > kVramWidth)
-        {
-            ActiveGpu().batch.batch_sample_box =
-                UnionRect(ActiveGpu().batch.batch_sample_box,
-                          {0, rect.y, rect.x + rect.w - kVramWidth, rect.h});
-        }
-    };
-    const int bpp = std::min(static_cast<int>((tpage >> kBppShift) & kTwoBitMask), 2);
-    const SDL_Rect page{static_cast<int>(tpage & 0xFU) * kPageUnitW,
-                        static_cast<int>((tpage >> kPageYShift) & 1U) * kPageH,
-                        kPageUnitW << static_cast<unsigned>(bpp), kPageH};
-    add_wrapped(page);
-    if (bpp < 2)
-    {
-        const SDL_Rect pal{static_cast<int>(clut & kClutMaskX) * kClutUnitX,
-                           static_cast<int>((clut >> kClutYShift) & kClutMaskY),
-                           bpp != 0 ? kClut8Colors : kClut4Colors, 1};
-        add_wrapped(pal);
+        MarkTileBitsWrappedX(sample_tiles, pal);
     }
 }
 
@@ -907,11 +827,15 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GpuVertex& top_ref,
     wing[kV3].x = static_cast<std::int16_t>(x1);
     wing[kV3].y = static_cast<std::int16_t>(y1);
     const SDL_Rect wide_box = WideVerticesBounds(wing.data(), wing.size());
+    if (wide_box.w <= 0 || wide_box.h <= 0)
+    {
+        return;
+    }
     const PsxBlendMode blend =
         ResolveBlendMode(false, is_semi, ActiveGpu().cur_tpage, {0, 0, 0, 0});
     FlushForHazard(false, blend, ActiveGpu().cur_tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
                    kQuadIndices);
-    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 1, 3, 2};
+    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     AppendVertices(wing.data(), wing.size(), kIdx.data(), kIdx.size(), false, is_semi, blend,
                    {0, 0, 0, 0}, wide_box);
 }
@@ -1147,8 +1071,9 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
         return false;
     }
     GpuContext& gpu = ActiveGpu();
-    const bool sync_vram_tex = gpu.batch.batch_has_texture &&
-                               RectsIntersect(gpu.batch.vram_dirty, gpu.batch.batch_sample_box);
+    const bool sync_vram_tex =
+        gpu.batch.batch_has_texture &&
+        TilesOverlap(gpu.batch.vram_dirty_tiles, gpu.batch.batch_sample_tiles);
     const SDL_Rect dst_box = ClampToVram(gpu.batch.pending_box);
     SDL_Rect copy_1x = sync_vram_tex ? gpu.batch.vram_dirty : SDL_Rect{0, 0, 0, 0};
     if (needs_dst)
@@ -1169,6 +1094,7 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
     if (sync_vram_tex)
     {
         gpu.batch.vram_dirty = {0, 0, 0, 0};
+        gpu.batch.vram_dirty_tiles.fill(0ULL);
     }
     if (plan.nx_src != nullptr)
     {
@@ -1364,20 +1290,19 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::size_t need_verts,
                     std::size_t need_indices)
 {
-    const bool overflow = ActiveGpu().batch.vertex_count + need_verts > kMaxVertices ||
-                          ActiveGpu().batch.index_count + need_indices > kMaxIndices;
-    const bool tex_hazard =
-        is_textured && PrimSamplesRect(tpage, clut, ActiveGpu().batch.pending_box);
-    const bool blend_hazard =
-        blend == PsxBlendMode::Software &&
-        (OverlapsPendingTiles(ActiveGpu().batch.pending_tiles, box) ||
-         (psx::WidescreenHostExtraCols() > 0 &&
-          OverlapsPendingTiles(ActiveGpu().batch.wide_pending_tiles, wide_box)));
+    GpuContext& gpu = ActiveGpu();
+    const bool overflow = gpu.batch.vertex_count + need_verts > kMaxVertices ||
+                          gpu.batch.index_count + need_indices > kMaxIndices;
+    const bool tex_hazard = is_textured && PrimSamplesPendingTiles(tpage, clut);
+    const bool blend_hazard = blend == PsxBlendMode::Software &&
+                              (OverlapsTileBits(gpu.batch.pending_tiles, box) ||
+                               (psx::WidescreenHostExtraCols() > 0 &&
+                                OverlapsTileBits(gpu.batch.wide_pending_tiles, wide_box)));
     if (overflow || tex_hazard || blend_hazard)
     {
         if (tex_hazard || blend_hazard)
         {
-            ++ActiveGpu().present.frame_hazard_flushes;
+            ++gpu.present.frame_hazard_flushes;
         }
         Draw_FlushBuffer();
     }
@@ -1396,29 +1321,28 @@ void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint
     {
         LogGeometry({verts, n_verts});
     }
-    const auto base = static_cast<std::uint16_t>(ActiveGpu().batch.vertex_count);
-    const auto first_index = static_cast<std::uint32_t>(ActiveGpu().batch.index_count);
-    std::memcpy(&ActiveGpu().batch.vertices[ActiveGpu().batch.vertex_count], verts,
-                n_verts * sizeof(GpuVertex));
+    GpuContext& gpu = ActiveGpu();
+    const auto base = static_cast<std::uint16_t>(gpu.batch.vertex_count);
+    const auto first_index = static_cast<std::uint32_t>(gpu.batch.index_count);
+    std::memcpy(&gpu.batch.vertices[gpu.batch.vertex_count], verts, n_verts * sizeof(GpuVertex));
     PrepareLightVertices(n_verts, is_semi, box);
+    std::uint16_t* dst_idx = &gpu.batch.indices[gpu.batch.index_count];
     for (std::size_t i = 0; i < n_idx; ++i)
     {
-        ActiveGpu().batch.indices[ActiveGpu().batch.index_count + i] =
-            static_cast<std::uint16_t>(base + idx[i]);
+        dst_idx[i] = static_cast<std::uint16_t>(base + idx[i]);
     }
-    ActiveGpu().batch.vertex_count += n_verts;
-    ActiveGpu().batch.index_count += n_idx;
+    gpu.batch.vertex_count += n_verts;
+    gpu.batch.index_count += n_idx;
     AppendBatchRun(first_index, static_cast<std::uint32_t>(n_idx), blend);
-    ActiveGpu().batch.batch_has_texture = ActiveGpu().batch.batch_has_texture || is_textured;
-    ActiveGpu().batch.batch_has_semitrans = ActiveGpu().batch.batch_has_semitrans || is_semi;
-    ActiveGpu().batch.batch_needs_dst =
-        ActiveGpu().batch.batch_needs_dst || (blend == PsxBlendMode::Software);
-    ActiveGpu().batch.pending_box = UnionRect(ActiveGpu().batch.pending_box, box);
-    ActiveGpu().batch.wide_pending_box = UnionRect(ActiveGpu().batch.wide_pending_box, wide_box);
-    MarkPendingTiles(ActiveGpu().batch.pending_tiles, box);
+    gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
+    gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
+    gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
+    gpu.batch.pending_box = UnionRect(gpu.batch.pending_box, box);
+    gpu.batch.wide_pending_box = UnionRect(gpu.batch.wide_pending_box, wide_box);
+    MarkTileBits(gpu.batch.pending_tiles, box);
     if (wide_box.w > 0 && wide_box.h > 0)
     {
-        MarkPendingTiles(ActiveGpu().batch.wide_pending_tiles, wide_box);
+        MarkTileBits(gpu.batch.wide_pending_tiles, wide_box);
     }
 }
 
@@ -1428,13 +1352,17 @@ void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::
 {
     const auto* verts = vertices.data();
     const bool bypass_clip = BypassesViewportClip(verts, n_verts, textured);
+    const SDL_Rect box = VerticesBounds(verts, n_verts);
+    const SDL_Rect wide_box = WideVerticesBounds(verts, n_verts);
+    if (!bypass_clip && (box.w <= 0 || box.h <= 0) && (wide_box.w <= 0 || wide_box.h <= 0))
+    {
+        return;
+    }
     if (bypass_clip)
     {
         Draw_FlushBuffer();
         ActiveGpu().batch.clip_to_viewport = false;
     }
-    const SDL_Rect box = VerticesBounds(verts, n_verts);
-    const SDL_Rect wide_box = WideVerticesBounds(verts, n_verts);
     const bool overlap =
         textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(vertices);
     const auto blend =
@@ -1660,7 +1588,7 @@ extern "C"
         gpu.batch.batch_needs_dst = false;
         gpu.batch.pending_box = {0, 0, 0, 0};
         gpu.batch.wide_pending_box = {0, 0, 0, 0};
-        gpu.batch.batch_sample_box = {0, 0, 0, 0};
+        gpu.batch.batch_sample_tiles.fill(0ULL);
         gpu.batch.pending_tiles.fill(0ULL);
         gpu.batch.wide_pending_tiles.fill(0ULL);
     }

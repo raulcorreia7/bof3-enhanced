@@ -827,9 +827,13 @@ void ShutdownGpuDevice()
 
 void ResetGpuState()
 {
-    ActiveGpu().cur_tpage = 0;
-    ActiveGpu().present.internal_res = 1U;
-    ActiveGpu().present.pending_internal_res = 1U;
+    GpuContext& gpu = ActiveGpu();
+    gpu.cur_tpage = 0;
+    gpu.present.internal_res = 1U;
+    gpu.present.pending_internal_res = 1U;
+    gpu.batch.vram_dirty = {0, 0, 0, 0};
+    gpu.batch.vram_dirty_tiles.fill(0ULL);
+    gpu.batch.batch_sample_tiles.fill(0ULL);
     ClearUploadCache();
 }
 
