@@ -1,5 +1,6 @@
 local native = _bindings
 _bindings = nil
+local hostInput, hostAudio, hostUi = input, audio, ui
 local modules, loaded, loading = _modules, {}, {}
 _modules = nil
 function require(path)
@@ -170,13 +171,37 @@ game.timers = {
     cancel=cancel,
 }
 after, every = game.timers.after, game.timers.every
-local eventAliases = {["battle.turn"]="battle.turn_start", ["area.enter"]="field.area_enter", ["menu.open"]="menu.opened", learn="party.skill_learned"}
+local eventAliases = {
+    ["battle.turn"] = "battle.turn_start",
+    ["area.enter"] = "field.area_enter",
+    ["menu.open"] = "menu.opened",
+    learn = "party.skill_learned",
+    ["dragon.shift"] = "battle.form_change",
+    ["fishing.catch"] = "minigame.fishing_catch",
+    ["fishing.trade"] = "minigame.fishing_trade",
+    ["fairy.tick"] = "minigame.fairy_tick",
+    ["input.state"] = "input",
+}
+local filterAliases = {
+    ["dragon.form"] = "battle.dragon_form",
+    ["dragon.ap_cost"] = "battle.dragon_ap_cost",
+    ["dragon.gene_equipped"] = "battle.gene_equipped",
+    ["master.levels"] = "party.master_levels",
+    ["master.teach_again"] = "party.master_teach_again",
+    ["fishing.tension"] = "minigame.fishing_tension",
+    ["fishing.lure_keep"] = "minigame.fishing_lure_keep",
+    ["fairy.room_news"] = "minigame.fairy_room_news",
+}
 local function on(name, callback)
     mods.on(eventAliases[name] or name, callback)
 end
-game.events = {on=on, filter=mods.filter, func=mods.func}
+local function filter(name, callback)
+    mods.filter(filterAliases[name] or name, callback)
+end
+game.events = {on=on, filter=filter, func=mods.func}
 mod = table.clone(mods)
 mod.on = on
+mod.filter = filter
 if native.text then
     text = {
         get=function(key,fallback)
@@ -188,10 +213,12 @@ if native.text then
 end
 local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle"]=native.read, ["game.inventory"]=native.inventory,
     ["game.field"]=native.read, ["data.patch"]=native.patch, ["ui.menu"]=native.register,
-    ["mod.settings"]=native.setting, ["mem"]=native.memory, ["ui.hud"]=native.draw}
+    ["mod.settings"]=native.setting, ["mem"]=native.memory, ["ui.hud"]=native.draw,
+    ["input.rumble"]=hostInput and hostInput.rumble, ["audio.play_se"]=hostAudio and hostAudio.play_se,
+    ["ui.toast"]=hostUi and hostUi.toast, ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom}
 mod.api = table.freeze({
     revision=mods.api.revision,
-    has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or name) end,
+    has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or filterAliases[name] or name) end,
 })
 data.apply = function(rows)
     for _, row in ipairs(rows) do data.patch(row.table, row.id, row.fields) end
@@ -203,6 +230,9 @@ input = {
     held=function(mask) return if mask then bit32.btest(held,mask) else held end,
     pressed=function(mask) return if mask then bit32.btest(pressed,mask) else pressed end,
     released=function(mask) return if mask then bit32.btest(released,mask) else released end,
+    rumble=function(low,high,ms)
+        if hostInput and hostInput.rumble then hostInput.rumble(low,high,ms) end
+    end,
     bind=function(mask,callback)
         on("input",function(_,down) if bit32.btest(down,mask) then callback() end end)
     end,
@@ -226,7 +256,9 @@ end
 ui = {
     text=function(x,y,text,color,size) native.draw(x,y,0,size or 20,color or 0xffffff,tostring(text)) end,
     rect=function(x,y,w,h,color) native.draw(x,y,w,h,color,"") end,
-    toast=game.message,
+    toast=function(message,style)
+        if hostUi and hostUi.toast then hostUi.toast(message,style) else game.message(message) end
+    end,
 }
 ui.panel=ui.rect
 ui.bar=function(x,y,w,h,fraction,color)
@@ -236,6 +268,9 @@ end
 audio = {
     cue=game.cue,
     sfx=function(id) native.command("sfx",id) end,
+    play_se=function(id)
+        if hostAudio and hostAudio.play_se then hostAudio.play_se(id) else native.command("sfx",id) end
+    end,
     bgm=function() return game.field.get().bgm end,
 }
 if native.memory then

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,7 +26,40 @@ struct StorePackEntry
     std::string url;
     std::string sha256;
     std::uint64_t bytes = 0U;
+    std::string version{};
+    std::int64_t api_version = 1;
+    std::string min_engine_version{};
 };
+
+struct SemVer
+{
+    std::uint32_t major = 0U;
+    std::uint32_t minor = 0U;
+    std::uint32_t patch = 0U;
+    std::string prerelease{};
+};
+
+enum class ModUpdateState : std::uint8_t
+{
+    NotInstalled,
+    UpToDate,
+    UpdateAvailable,
+    Incompatible,
+};
+
+struct ModUpdateStatus
+{
+    ModUpdateState state = ModUpdateState::NotInstalled;
+    std::string badge{};
+    std::string reason{};
+};
+
+[[nodiscard]] std::optional<SemVer> ParseSemVer(std::string_view text);
+[[nodiscard]] int CompareSemVer(const SemVer& lhs, const SemVer& rhs) noexcept;
+[[nodiscard]] ModUpdateStatus
+CheckModUpdateStatus(const StorePackEntry& entry, std::string_view installed_version,
+                     bool installed, std::string_view installed_sha256,
+                     std::int64_t host_api_version, std::string_view engine_version);
 
 struct StoreCatalogResult
 {

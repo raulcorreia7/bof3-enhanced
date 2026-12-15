@@ -74,6 +74,8 @@ struct BootPromptState
     std::string path_input;
     bool accepted = false;
     bool dismissed = false;
+    bool crash_can_resume = false;
+    std::filesystem::path crash_folder;
 };
 
 struct TitleSettingsState

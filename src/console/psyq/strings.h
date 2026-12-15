@@ -8,11 +8,11 @@
 #include <string.h>
 
 #if defined(__has_include_next)
-#if __has_include_next(<strings.h>)
-#include_next <strings.h>
-#endif
+#  if __has_include_next(<strings.h>)
+#    include_next <strings.h>
+#  endif
 #elif !defined(_MSC_VER)
-#include_next <strings.h>
+#  include_next <strings.h>
 #endif
 
 #if defined(_MSC_VER)

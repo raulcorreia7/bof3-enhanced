@@ -17,19 +17,18 @@ Enhanced exposes optional features. [Building](building.md) covers the compiled 
 
 ## Edition and platform contract
 
-The product names are **bof3-classic**, **bof3-enhanced** and **bof3-reborn**. The matching
-`bof3-decomp` repository remains the independent preservation authority. Edition, platform, compiler
-and feature availability are independent build dimensions.
+The product names are **bof3-classic** and **bof3-enhanced**. The matching `bof3-decomp` repository
+remains the independent preservation authority. Edition, platform, compiler and feature availability
+are independent build dimensions.
 
-| Edition       | Game implementation                                    | PS1                                      | Native PC / other targets                                           |
-| ------------- | ------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------- |
-| bof3-classic  | Matching C89 source, faithful behavior                 | Existing matching build                  | Existing minimal host frontend                                      |
-| bof3-enhanced | Same baseline with explicit portable enhancements      | Planned adapted, non-matching MIPS build | Existing feature-selectable host application; more backends planned |
-| bof3-reborn   | Refactored native engine and open extension interfaces | Not required; only if feasible           | Planned native engine                                               |
+| Edition       | Game implementation                               | PS1                                      | Native PC / other targets                                           |
+| ------------- | ------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
+| bof3-classic  | Matching C89 source, faithful behavior            | Existing matching build                  | Existing minimal host frontend                                      |
+| bof3-enhanced | Same baseline with explicit portable enhancements | Planned adapted, non-matching MIPS build | Existing feature-selectable host application; more backends planned |
 
 Current CMake build entry points: `bof3-classic`, `bof3-enhanced`, and `bof3-classic-psx`. These are
 the actual executable targets and filenames; the PS1 entry point builds the verified original
-images. Reborn is not a buildable target yet.
+images.
 
 ### Enhanced on constrained consoles
 
@@ -59,13 +58,6 @@ and unsupported-feature configure tests; (3) separate Enhanced PS1 toolchain/bui
 enhancements off and boot validation; (4) enable a small portable feature and verify overlay size,
 memory, behavior and real hardware/emulator operation; (5) add other platforms individually. Do not
 advertise a platform as supported before its build and runtime gates pass.
-
-### Reborn
-
-**Design proposal.** Reborn is a separate game implementation with no buildable target in this
-repository. Reuse platform services, content tooling, semantic fixtures and suitable libraries.
-Remove fixed PS1 addresses and limits as gameplay systems are migrated. Keep original assets
-user-supplied and extension contracts versioned.
 
 ## Feature modules
 
@@ -103,8 +95,7 @@ implementation.
 
 Classic desktop uses its own frontend and host diagnostics. The `bof3-classic-headless` target
 provides a console-emulation runner with file output and no SDL providers. Classic PS1 runs the
-matching game. The Classic targets omit the Enhanced registry. Reborn has no shipped application or
-runtime capability set.
+matching game. The Classic targets omit the Enhanced registry.
 
 ## Compatibility rule
 

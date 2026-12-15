@@ -43,7 +43,26 @@ struct NativeModPolicy
     bool allow_native_mods = false;
     bool vanilla = false;
     bool from_untrusted_pack = false;
+    bool hardcore = false;
 };
+
+struct NativeExtractRequest
+{
+    std::filesystem::path archive_path{};
+    std::filesystem::path cache_root{};
+    std::string_view mod_id{};
+    std::string_view entry_path{};
+    std::string_view expected_sha256{};
+};
+
+[[nodiscard]] std::string_view CurrentNativePlatform() noexcept;
+[[nodiscard]] std::string_view CurrentNativeExtension() noexcept;
+[[nodiscard]] std::string
+DefaultPk4NativeEntryPath(std::string_view platform = CurrentNativePlatform());
+
+[[nodiscard]] std::optional<std::filesystem::path>
+ExtractNativeModFromPk4(const NativeExtractRequest& request, const NativeModPolicy& policy,
+                        std::string& error_out);
 
 class LoadedNativeMod
 {
@@ -68,6 +87,12 @@ public:
          const modding::v1::NativePluginSpec& spec, const NativeModPolicy& policy,
          const machine::SharedLibraryOps& ops, std::string& error_out,
          const machine::NativeHookSeamOps* hooks = nullptr);
+
+    [[nodiscard]] static std::optional<LoadedNativeMod>
+    LoadFromPk4(const std::filesystem::path& archive_path, const std::filesystem::path& cache_root,
+                std::string_view mod_id, const modding::v1::NativePluginSpec& spec,
+                const NativeModPolicy& policy, const machine::SharedLibraryOps& ops,
+                std::string& error_out, const machine::NativeHookSeamOps* hooks = nullptr);
 
     [[nodiscard]] const char* PluginName() const noexcept { return m_descriptor.plugin_name; }
 

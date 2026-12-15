@@ -1,6 +1,8 @@
 #include "game/field_camera.h"
 #include "game/hooks.h"
 
+#include "api/hooks/bof3_hook_abi.h"
+
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -108,6 +110,93 @@ void TestHookToggleIsolation()
     game::ClearModHookOverrides();
     Check(Port_HookFeature(0) == 0);
 }
+
+void TestGenericHookDomains()
+{
+    Check(Bof3HookDomainFromName(BOF3_HOOK_BATTLE_DAMAGE) == BOF3_HOOK_DOMAIN_BATTLE);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_FIELD_STEP) == BOF3_HOOK_DOMAIN_FIELD);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_SHOP_OPEN) == BOF3_HOOK_DOMAIN_SHOP);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_MENU_OPENED) == BOF3_HOOK_DOMAIN_MENU);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_DRAGON_FORM) == BOF3_HOOK_DOMAIN_DRAGON);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_MASTER_LEVELS) == BOF3_HOOK_DOMAIN_MASTER);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_FISHING_CATCH) == BOF3_HOOK_DOMAIN_FISHING);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_FAIRY_TICK) == BOF3_HOOK_DOMAIN_FAIRY);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_AUDIO_BGM_TRACK) == BOF3_HOOK_DOMAIN_AUDIO);
+    Check(Bof3HookDomainFromName(BOF3_HOOK_INPUT_STATE) == BOF3_HOOK_DOMAIN_INPUT);
+    const auto surface = Bof3HookMakeTableSurface("items", 16U, 64U, nullptr, 1U);
+    Check(surface.abi_version == BOF3_HOOK_ABI_VERSION && surface.read_only == 1U);
+}
+
+void TestGenericHookCancelAndReadOnly(const Bof3HookRegistryApi& api)
+{
+    const auto cancel_cb = +[](const Bof3HookEvent*, Bof3HookPayload*, void*) -> Bof3HookResult
+    { return BOF3_HOOK_CANCEL; };
+    const auto r_cancel = Bof3HookMakeRegistration(
+        BOF3_HOOK_FIELD_CHEST_OPEN, BOF3_HOOK_PRIORITY_BEHAVIOR_MOD, cancel_cb, nullptr);
+    const std::uint64_t h_cancel = api.register_hook(api.registry, &r_cancel);
+    Bof3HookEvent cev = Bof3HookMakeEvent(BOF3_HOOK_FIELD_CHEST_OPEN, 0U,
+                                          BOF3_HOOK_FLAG_INTERCEPTOR | BOF3_HOOK_FLAG_CANCELABLE);
+    Bof3HookPayload cpay = Bof3HookMakePayload(0, 0U);
+    Check(api.dispatch(api.registry, &cev, &cpay) == BOF3_HOOK_CANCEL);
+    Bof3HookEvent ro_ev = Bof3HookMakeEvent(BOF3_HOOK_FIELD_CHEST_OPEN, 0U, BOF3_HOOK_FLAG_EVENT);
+    Bof3HookPayload ro_pay = Bof3HookMakePayload(7, 0U);
+    Check(api.dispatch(api.registry, &ro_ev, &ro_pay) == BOF3_HOOK_CONTINUE && ro_pay.value == 7);
+    Check(api.unregister_hook(api.registry, h_cancel) == 1);
+}
+
+Bof3HookResult GenericFixCb(const Bof3HookEvent* /*event*/, Bof3HookPayload* p, void* u)
+{
+    *static_cast<int*>(u) = (*static_cast<int*>(u) * 10) + 1;
+    p->value += 5;
+    return BOF3_HOOK_MODIFY;
+}
+
+Bof3HookResult GenericQolCb(const Bof3HookEvent* /*event*/, Bof3HookPayload* p, void* u)
+{
+    *static_cast<int*>(u) = (*static_cast<int*>(u) * 10) + 2;
+    p->value *= 2;
+    return BOF3_HOOK_MODIFY;
+}
+
+Bof3HookResult GenericObsCb(const Bof3HookEvent* /*event*/, Bof3HookPayload* p, void* u)
+{
+    *static_cast<std::int64_t*>(u) = p->value;
+    p->value = 9999;
+    return BOF3_HOOK_MODIFY;
+}
+
+void TestGenericHookAbiAndDomains()
+{
+    TestGenericHookDomains();
+    game::ClearAllGenericHooks();
+    auto api = game::GenericHookRegistryApi();
+    int trace = 0;
+    std::int64_t observed_final = -1;
+    const auto r_obs = Bof3HookMakeRegistration(BOF3_HOOK_DRAGON_FORM, BOF3_HOOK_PRIORITY_OBSERVER,
+                                                &GenericObsCb, &observed_final);
+    const auto r_qol = Bof3HookMakeRegistration(
+        BOF3_HOOK_DRAGON_FORM, BOF3_HOOK_PRIORITY_PLAYER_QOL, &GenericQolCb, &trace);
+    const auto r_fix = Bof3HookMakeRegistration(
+        "battle.dragon_form", BOF3_HOOK_PRIORITY_VANILLA_FIX, &GenericFixCb, &trace);
+    const std::uint64_t h_obs = api.register_hook(api.registry, &r_obs);
+    const std::uint64_t h_qol = api.register_hook(api.registry, &r_qol);
+    const std::uint64_t h_fix = api.register_hook(api.registry, &r_fix);
+    Check(h_obs != BOF3_HOOK_INVALID_HANDLE && h_qol != BOF3_HOOK_INVALID_HANDLE &&
+          h_fix != BOF3_HOOK_INVALID_HANDLE);
+    Bof3HookEvent ev = Bof3HookMakeEvent(BOF3_HOOK_DRAGON_FORM, 0U, BOF3_HOOK_FLAG_INTERCEPTOR);
+    Bof3HookPayload payload = Bof3HookMakePayload(10, 0U);
+    Check(api.dispatch(api.registry, &ev, &payload) == BOF3_HOOK_MODIFY);
+    Check(trace == 12 && payload.value == 30 && observed_final == 30);
+    game::SetVanillaMode(true);
+    Bof3HookPayload vanilla_payload = Bof3HookMakePayload(10, 0U);
+    Check(api.dispatch(api.registry, &ev, &vanilla_payload) == BOF3_HOOK_CONTINUE &&
+          vanilla_payload.value == 10);
+    game::SetVanillaMode(false);
+    TestGenericHookCancelAndReadOnly(api);
+    Check(api.unregister_hook(api.registry, h_obs) == 1 &&
+          api.unregister_hook(api.registry, h_qol) == 1 &&
+          api.unregister_hook(api.registry, h_fix) == 1 && !game::HasGenericHooks());
+}
 }
 
 int main()
@@ -136,5 +225,6 @@ int main()
           s_observed == kExpectedWithoutMod);
     Check(Port_HookEvent(kHookIdBattleStart) == 0 && s_observer_event_seq == 2);
     TestHookToggleIsolation();
+    TestGenericHookAbiAndDomains();
     return 0;
 }

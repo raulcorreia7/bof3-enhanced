@@ -6,19 +6,19 @@
 #include "runtime/game_module.h"
 
 #ifdef BOF3_SHARED_GAME_MODULE
-#include "base/os.h"
-#include "platform/window/shared_library.h"
-#include "runtime/game_module_loader.h"
-#include "runtime/machine.h"
+#  include "base/os.h"
+#  include "platform/window/shared_library.h"
+#  include "runtime/game_module_loader.h"
+#  include "runtime/machine.h"
 
-#include <cstdio>
-#include <filesystem>
-#include <string>
-#include <string_view>
+#  include <cstdio>
+#  include <filesystem>
+#  include <string>
+#  include <string_view>
 #else
-#include "game/hooks.h"
-#include "game/text/text_export.h"
-#include "game/title/enhanced.h"
+#  include "game/hooks.h"
+#  include "game/text/text_export.h"
+#  include "game/title/enhanced.h"
 #endif
 
 namespace

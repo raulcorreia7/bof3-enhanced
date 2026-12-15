@@ -104,7 +104,7 @@ static int PopCount32(uint32_t v)
     return count;
 }
 
-static void DecodeBof3Name(const u8* src, size_t max_in, char* dst, size_t dst_cap)
+static void DecodeName(const u8* src, size_t max_in, char* dst, size_t dst_cap)
 {
     size_t i;
     size_t out_len = 0;
@@ -149,7 +149,7 @@ static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
         dst[0] = '\0';
         return;
     }
-    DecodeBof3Name(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
+    DecodeName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
 }
 
 int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
@@ -180,7 +180,7 @@ int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
         }
         row = &out->enemies[out->enemy_count++];
         row->alive = (enemy->hp > 0 && !(enemy->status & STATUS_KO)) ? 1 : 0;
-        DecodeBof3Name(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
+        DecodeName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
         row->hp = enemy->hp;
         row->max_hp = enemy->stats.max_hp;
         row->level = enemy->level;
@@ -323,7 +323,7 @@ int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out)
             }
             BIT_ARRAY_SET(s_master_alerted[index], ability);
             out->master[0] = 0;
-            DecodeBof3Name(chr->name, sizeof(chr->name), out->character, sizeof(out->character));
+            DecodeName(chr->name, sizeof(chr->name), out->character, sizeof(out->character));
             return 1;
         }
     }

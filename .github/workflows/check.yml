@@ -76,6 +76,7 @@ jobs:
         run: |
           make format CHECK=1
           make release-check
+          python3 tools/check_luau.py --allow-missing-tools
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
             ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/

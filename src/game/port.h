@@ -6,10 +6,10 @@
 #include <stdint.h>
 
 #ifndef OT_TYPE
-#define OT_TYPE psyq_ot_tag_t
+#  define OT_TYPE psyq_ot_tag_t
 #endif
 #ifndef O_TAG
-#define O_TAG psyq_ot_tag_t
+#  define O_TAG psyq_ot_tag_t
 #endif
 
 void* psx_host_ptr(uint32_t address);
@@ -53,22 +53,22 @@ int Port_HookScriptOpcode(void* ctx, int op);
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
-#include "field_camera.h"
-#define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                         \
-    Port_OnFieldCamera((Bof3FieldCamera){(tick), (id), (mode), (cam).x, (cam).y, (cam).height,     \
-                                         (cam).angle.vx, (cam).angle.vy, (cam).angle.vz, (dx),     \
-                                         (dy), (dz)})
-#define HOOK_FIELD_CAMERA_RESET() Port_ResetFieldCamera()
+#  include "field_camera.h"
+#  define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                       \
+      Port_OnFieldCamera((Bof3FieldCamera){(tick), (id), (mode), (cam).x, (cam).y, (cam).height,   \
+                                           (cam).angle.vx, (cam).angle.vy, (cam).angle.vz, (dx),   \
+                                           (dy), (dz)})
+#  define HOOK_FIELD_CAMERA_RESET() Port_ResetFieldCamera()
 void Port_BeginFieldSprite(const void* actor);
 void Port_BeginFieldModel(const void* owner);
 void Port_EndFieldDraw(void);
 void Port_OnPanorama(void);
-#define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
-#define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)
-#define HOOK_END_FIELD_DRAW() Port_EndFieldDraw()
-#define HOOK_VIEWPORT_PANORAMA() Port_OnPanorama()
-#define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
-#define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
+#  define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
+#  define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)
+#  define HOOK_END_FIELD_DRAW() Port_EndFieldDraw()
+#  define HOOK_VIEWPORT_PANORAMA() Port_OnPanorama()
+#  define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
+#  define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
 #endif
 
 #include <platform/mem.h>

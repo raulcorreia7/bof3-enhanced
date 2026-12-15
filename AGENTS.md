@@ -10,3 +10,6 @@
   `ctest --preset linux-x64 --output-on-failure`, and `make lint` before reporting done.
 - When touching rendering, overlays, input, or boot/gameplay paths, capture and visually inspect
   offscreen Vulkan screenshots (`--headless --shot ...`) against a real disc image.
+- Code comments and docstrings (C, C++, Luau, Python) must explain **what** a symbol or invariant
+  does in domain terms (and **why** where non-obvious), never narrating **how** the code works
+  step-by-step.

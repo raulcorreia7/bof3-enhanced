@@ -49,6 +49,59 @@ void HashText(std::uint64_t& hash, std::string_view text)
 
 }
 
+CModRuntime::CModRuntime(CModRuntime&& other) noexcept
+    : m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
+      m_merged_rows(std::move(other.m_merged_rows)), m_dispatch(std::move(other.m_dispatch)),
+      m_script_opcodes(std::move(other.m_script_opcodes)), m_emit_depth(other.m_emit_depth)
+{
+    RebindCustomEmitters();
+}
+
+CModRuntime& CModRuntime::operator=(CModRuntime&& other) noexcept
+{
+    if (this != &other)
+    {
+        m_mods = std::move(other.m_mods);
+        m_table_apis = std::move(other.m_table_apis);
+        m_merged_rows = std::move(other.m_merged_rows);
+        m_dispatch = std::move(other.m_dispatch);
+        m_script_opcodes = std::move(other.m_script_opcodes);
+        m_emit_depth = other.m_emit_depth;
+        RebindCustomEmitters();
+    }
+    return *this;
+}
+
+void CModRuntime::RebindCustomEmitters()
+{
+    for (LoadedMod& mod : m_mods)
+    {
+        if (mod.vm)
+        {
+            mod.vm->SetCustomEventCallback([this](std::string_view event, std::string_view payload)
+                                           { EmitCustom(event, payload); });
+        }
+    }
+}
+
+void CModRuntime::EmitCustom(std::string_view event, std::string_view payload)
+{
+    constexpr unsigned kMaxEmitDepth = 8U;
+    if (m_emit_depth >= kMaxEmitDepth || event.empty())
+    {
+        return;
+    }
+    ++m_emit_depth;
+    for (LoadedMod& mod : m_mods)
+    {
+        if (mod.vm && !mod.vm->Disabled())
+        {
+            mod.vm->DeliverCustom(event, payload);
+        }
+    }
+    --m_emit_depth;
+}
+
 void CModRuntime::RegisterTableSpecs(std::span<const HookSpec> specs)
 {
     for (const HookSpec& spec : specs)
@@ -83,6 +136,7 @@ std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
     }
     m_mods.push_back(LoadedMod{
         .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(*vm)});
+    RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
     return {};
@@ -101,6 +155,7 @@ std::expected<void, std::string> CModRuntime::ReloadMod(ModLoadRequest request)
         return loaded;
     }
     *it = std::move(next.m_mods.front());
+    RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
     return {};
@@ -379,30 +434,23 @@ void CModRuntime::RebuildDispatchTable()
 {
     m_dispatch.clear();
     m_script_opcodes.clear();
+    const auto add = [this](const std::vector<std::string_view>& apis,
+                            std::vector<Vm*> HookDispatchSlot::* slot, Vm* vm)
+    {
+        for (const std::string_view api : apis)
+        {
+            (m_dispatch[std::string(api)].*slot).push_back(vm);
+        }
+    };
     for (const LoadedMod& mod : m_mods)
     {
         Vm* vm = mod.vm.get();
         const RegisteredHookSummary hooks = vm->RegisteredHooks();
-        for (const std::string_view api : hooks.filters)
-        {
-            m_dispatch[std::string(api)].filters.push_back(vm);
-        }
-        for (const std::string_view api : hooks.events)
-        {
-            m_dispatch[std::string(api)].events.push_back(vm);
-        }
-        for (const std::string_view api : hooks.func_pre)
-        {
-            m_dispatch[std::string(api)].func_pre.push_back(vm);
-        }
-        for (const std::string_view api : hooks.func_replace)
-        {
-            m_dispatch[std::string(api)].func_replace.push_back(vm);
-        }
-        for (const std::string_view api : hooks.func_post)
-        {
-            m_dispatch[std::string(api)].func_post.push_back(vm);
-        }
+        add(hooks.filters, &HookDispatchSlot::filters, vm);
+        add(hooks.events, &HookDispatchSlot::events, vm);
+        add(hooks.func_pre, &HookDispatchSlot::func_pre, vm);
+        add(hooks.func_replace, &HookDispatchSlot::func_replace, vm);
+        add(hooks.func_post, &HookDispatchSlot::func_post, vm);
         for (const int op : hooks.script_opcodes)
         {
             m_script_opcodes[op].push_back(vm);

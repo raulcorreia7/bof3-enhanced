@@ -1,5 +1,6 @@
 #include "engine/saves/saves.h"
 
+#include "console/cdrom/disc.h"
 #include "console/gpu/video.h"
 #include "console/snapshot.h"
 
@@ -9,6 +10,7 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "engine/worker.h"
+#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -538,6 +540,300 @@ std::string FormatSlotTimestamp(std::int64_t timestamp_sec)
         return "Saved";
     }
     return {buf.data(), static_cast<std::size_t>(n)};
+}
+
+namespace
+{
+constexpr std::uint32_t kIsoPvdLba = 16U;
+constexpr std::uint32_t kDiscHashMaxSectors = 4U;
+constexpr std::size_t kMaxEnvelopeMods = 1024U;
+constexpr std::size_t kMaxEnvelopeBytes = 128UZ * 1024UZ;
+
+std::string StripLineBreaks(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (const char ch : text)
+    {
+        if (ch != '\n' && ch != '\r' && ch != '\0')
+        {
+            out.push_back(ch);
+        }
+    }
+    return out;
+}
+
+void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path,
+                      picosha2::hash256_one_by_one& hasher, std::size_t& hashed_items)
+{
+    const auto file = disc.Find(path);
+    if (!file)
+    {
+        return;
+    }
+    const std::uint32_t total = (file->size + psx::kSectorSize - 1U) / psx::kSectorSize;
+    const std::uint32_t count = std::min(total, kDiscHashMaxSectors);
+    std::array<std::uint8_t, psx::kRawSectorSize> sector{};
+    for (std::uint32_t i = 0U; i < count; ++i)
+    {
+        if (const auto view = disc.SectorView(file->lba + i, sector); !view.empty())
+        {
+            hasher.process(view.begin(), view.end());
+            ++hashed_items;
+        }
+    }
+}
+
+std::string EncodeEnvelope(const SaveStateEnvelope& envelope)
+{
+    std::string out = "version=1\n";
+    out += "disc=" + StripLineBreaks(envelope.disc_sha256) + "\n";
+    out += "toggles=" + StripLineBreaks(envelope.toggles_digest) + "\n";
+    std::vector<std::string> mods = envelope.enabled_mods;
+    for (std::string& entry : mods)
+    {
+        entry = StripLineBreaks(entry);
+    }
+    std::ranges::sort(mods);
+    for (const std::string& entry : mods)
+    {
+        if (!entry.empty())
+        {
+            out += "mod=" + entry + "\n";
+        }
+    }
+    return out;
+}
+
+bool ApplyEnvelopeLine(std::string_view line, SaveStateEnvelope& out, bool& saw_version)
+{
+    const std::size_t eq = line.find('=');
+    if (eq == std::string_view::npos)
+    {
+        return false;
+    }
+    const std::string_view key = line.substr(0U, eq);
+    const std::string_view val = line.substr(eq + 1U);
+    if (key == "version")
+    {
+        saw_version = val == "1";
+        return saw_version;
+    }
+    if (key == "disc")
+    {
+        out.disc_sha256 = std::string(val);
+    }
+    else if (key == "toggles")
+    {
+        out.toggles_digest = std::string(val);
+    }
+    else if (key == "mod" && out.enabled_mods.size() < kMaxEnvelopeMods)
+    {
+        out.enabled_mods.emplace_back(val);
+    }
+    return true;
+}
+
+bool ParseEnvelopeText(std::string_view text, SaveStateEnvelope& out)
+{
+    if (text.empty() || text.size() > kMaxEnvelopeBytes || text.contains('\0'))
+    {
+        return false;
+    }
+    out = {};
+    bool saw_version = false;
+    while (!text.empty())
+    {
+        const std::size_t nl = text.find('\n');
+        const std::string_view line = text.substr(0U, nl);
+        text.remove_prefix(std::min(line.size() + 1U, text.size()));
+        if (!line.empty() && !ApplyEnvelopeLine(line, out, saw_version))
+        {
+            return false;
+        }
+    }
+    std::ranges::sort(out.enabled_mods);
+    return saw_version;
+}
+} // namespace
+
+std::string ComputeDiscIdentitySha256(psx::IDiscSource& disc, std::string_view boot_exe)
+{
+    picosha2::hash256_one_by_one hasher;
+    std::size_t hashed_items = 0U;
+    if (const std::string_view serial = disc.DataSerial(); !serial.empty())
+    {
+        hasher.process(serial.begin(), serial.end());
+        ++hashed_items;
+    }
+    std::array<std::uint8_t, psx::kRawSectorSize> pvd{};
+    if (const auto view = disc.SectorView(kIsoPvdLba, pvd); !view.empty())
+    {
+        hasher.process(view.begin(), view.end());
+        ++hashed_items;
+    }
+    HashDiscFileHead(disc, "SYSTEM.CNF", hasher, hashed_items);
+    if (!boot_exe.empty())
+    {
+        HashDiscFileHead(disc, boot_exe, hasher, hashed_items);
+    }
+    if (hashed_items == 0U)
+    {
+        const std::uint32_t sectors = disc.TotalSectors();
+        if (sectors == 0U)
+        {
+            return {};
+        }
+        const auto* raw = reinterpret_cast<const std::uint8_t*>(&sectors);
+        hasher.process(raw, raw + sizeof(sectors));
+    }
+    hasher.finish();
+    return picosha2::get_hash_hex_string(hasher);
+}
+
+std::string ComputeTogglesDigest(std::string_view rules_text)
+{
+    return picosha2::hash256_hex_string(rules_text.begin(), rules_text.end());
+}
+
+psx::SnapshotError AttachSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,
+                                      const SaveStateEnvelope& envelope,
+                                      std::vector<std::uint8_t>& out_bytes)
+{
+    psx::SnapshotReader reader;
+    if (const psx::SnapshotError err = psx::SnapshotReader::Open(snapshot_bytes, reader);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    const std::string encoded = EncodeEnvelope(envelope);
+    const std::span<const std::uint8_t> payload(
+        reinterpret_cast<const std::uint8_t*>(encoded.data()), encoded.size());
+    psx::SnapshotWriter writer(reader.Header().vsync_count, reader.Header().flags);
+    for (const psx::SnapshotChunkView& chunk : reader.Chunks())
+    {
+        if (chunk.id == kChunkEnvelope)
+        {
+            continue;
+        }
+        if (const psx::SnapshotError err = writer.AddChunk(chunk.id, chunk.data, chunk.version);
+            err != psx::SnapshotError::Ok)
+        {
+            return err;
+        }
+    }
+    if (const psx::SnapshotError err = writer.AddChunk(kChunkEnvelope, payload);
+        err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    writer.FinishInto(out_bytes);
+    return psx::SnapshotError::Ok;
+}
+
+SaveEnvelopeStatus ReadSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,
+                                    SaveStateEnvelope& out)
+{
+    psx::SnapshotReader reader;
+    if (psx::SnapshotReader::Open(snapshot_bytes, reader) != psx::SnapshotError::Ok)
+    {
+        return SaveEnvelopeStatus::Invalid;
+    }
+    const auto chunk = reader.FindChunk(kChunkEnvelope);
+    if (!chunk)
+    {
+        return SaveEnvelopeStatus::Missing;
+    }
+    const std::string_view text(reinterpret_cast<const char*>(chunk->data.data()),
+                                chunk->data.size());
+    return ParseEnvelopeText(text, out) ? SaveEnvelopeStatus::Match : SaveEnvelopeStatus::Invalid;
+}
+
+SaveEnvelopeCheck CompareSaveEnvelope(const SaveStateEnvelope& saved,
+                                      const SaveStateEnvelope& current)
+{
+    SaveEnvelopeCheck out{.status = SaveEnvelopeStatus::Match};
+    std::vector<std::string> saved_mods = saved.enabled_mods;
+    std::vector<std::string> current_mods = current.enabled_mods;
+    std::ranges::sort(saved_mods);
+    std::ranges::sort(current_mods);
+    out.disc_differs = !saved.disc_sha256.empty() && !current.disc_sha256.empty() &&
+                       saved.disc_sha256 != current.disc_sha256;
+    out.toggles_differ = !saved.toggles_digest.empty() && !current.toggles_digest.empty() &&
+                         saved.toggles_digest != current.toggles_digest;
+    out.mods_differ = saved_mods != current_mods;
+    std::vector<std::string_view> parts;
+    if (out.disc_differs)
+    {
+        parts.emplace_back("disc image");
+    }
+    if (out.toggles_differ)
+    {
+        parts.emplace_back("gameplay toggles");
+    }
+    if (out.mods_differ)
+    {
+        parts.emplace_back("enabled mods");
+    }
+    if (!parts.empty())
+    {
+        out.status = SaveEnvelopeStatus::Mismatch;
+        out.warning = "Save-state mismatch: ";
+        for (std::size_t i = 0U; i < parts.size(); ++i)
+        {
+            if (i > 0U)
+            {
+                out.warning += ", ";
+            }
+            out.warning.append(parts[i]);
+        }
+        out.warning += " differ from this session";
+    }
+    return out;
+}
+
+bool WriteSaveSlotAtomic(const std::filesystem::path& path,
+                         std::span<const std::uint8_t> snapshot_bytes,
+                         const SaveStateEnvelope& envelope, std::string& error_out)
+{
+    error_out.clear();
+    std::vector<std::uint8_t> wrapped;
+    if (const psx::SnapshotError err = AttachSaveEnvelope(snapshot_bytes, envelope, wrapped);
+        err != psx::SnapshotError::Ok)
+    {
+        error_out = std::string(SnapshotErrorString(err));
+        return false;
+    }
+    return WriteSnapshotBytes(path, std::move(wrapped), nullptr, &error_out);
+}
+
+bool ReadSaveSlotWithEnvelope(const std::filesystem::path& path, const SaveStateEnvelope& current,
+                              std::vector<std::uint8_t>& bytes_out, SaveEnvelopeCheck& check_out,
+                              std::string& error_out)
+{
+    error_out.clear();
+    check_out = {};
+    auto loaded = core::ReadFileBytes(path, &error_out);
+    if (!loaded)
+    {
+        return false;
+    }
+    SaveStateEnvelope saved;
+    const SaveEnvelopeStatus read_status = ReadSaveEnvelope(*loaded, saved);
+    if (read_status == SaveEnvelopeStatus::Match)
+    {
+        check_out = CompareSaveEnvelope(saved, current);
+    }
+    else
+    {
+        check_out.status = read_status;
+        if (read_status == SaveEnvelopeStatus::Invalid)
+        {
+            check_out.warning = "Save-state metadata envelope is invalid";
+        }
+    }
+    bytes_out = std::move(*loaded);
+    return true;
 }
 
 }

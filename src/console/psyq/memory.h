@@ -8,9 +8,9 @@
 #include <string.h>
 
 #if defined(__has_include)
-#if __has_include(<strings.h>) && !defined(_MSC_VER)
-#include <strings.h>
-#endif
+#  if __has_include(<strings.h>) && !defined(_MSC_VER)
+#    include <strings.h>
+#  endif
 #endif
 
 #if defined(_MSC_VER)

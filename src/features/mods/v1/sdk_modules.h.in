@@ -1,0 +1,23 @@
+#pragma once
+
+#include <array>
+#include <string_view>
+
+namespace modding::v1
+{
+struct SdkModuleSource
+{
+    std::string_view name;
+    std::string_view source;
+};
+
+inline constexpr std::array<SdkModuleSource, 7U> kSdkModules{{
+    {"bof3/scaling", R"bof3sdk(@SDK_SCALING@)bof3sdk"},
+    {"bof3/rules", R"bof3sdk(@SDK_RULES@)bof3sdk"},
+    {"bof3/rng", R"bof3sdk(@SDK_RNG@)bof3sdk"},
+    {"bof3/haptics", R"bof3sdk(@SDK_HAPTICS@)bof3sdk"},
+    {"bof3/state", R"bof3sdk(@SDK_STATE@)bof3sdk"},
+    {"bof3/events", R"bof3sdk(@SDK_EVENTS@)bof3sdk"},
+    {"bof3/ui", R"bof3sdk(@SDK_UI@)bof3sdk"},
+}};
+}

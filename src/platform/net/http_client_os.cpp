@@ -1,6 +1,6 @@
 #ifndef _WIN32
 // Include the POSIX wait macros before the C library's optional aliases.
-#include <sys/wait.h>
+#  include <sys/wait.h>
 #endif
 
 #include "platform/net/http_client.h"
@@ -17,20 +17,20 @@
 #include <vector>
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
 // clang-format off
 #include <windows.h>
 #include <winhttp.h>
 // clang-format on
 #else
-#include <cerrno>
-#include <fcntl.h>
-#include <unistd.h>
+#  include <cerrno>
+#  include <fcntl.h>
+#  include <unistd.h>
 #endif
 
 namespace platform::net
@@ -405,9 +405,9 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
 
 bool OpenPipeCloexec(std::array<int, 2>& pipefd) noexcept
 {
-#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#  if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
     return pipe2(pipefd.data(), O_CLOEXEC) == 0;
-#else
+#  else
     if (pipe(pipefd.data()) != 0)
     {
         return false;
@@ -420,7 +420,7 @@ bool OpenPipeCloexec(std::array<int, 2>& pipefd) noexcept
         return false;
     }
     return true;
-#endif
+#  endif
 }
 
 // Strictly async-signal-safe: ZERO heap allocations after fork().

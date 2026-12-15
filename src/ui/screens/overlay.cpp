@@ -738,6 +738,21 @@ void DrawForcedPocketGuideCapture(OverlayState& ov, bool open_reader)
                         overlay_detail::ActiveTheme(ov));
 }
 
+void DrawForcedCrashRecoveryCapture(OverlayState& ov)
+{
+    const BootPhase prev_phase = ov.boot_phase;
+    const bool prev_resume = ov.boot.crash_can_resume;
+    ov.boot_phase = BootPhase::CrashRecovery;
+    ov.boot.crash_can_resume = true;
+    overlay_detail::DrawBootCardFrame(
+        ov, "Crash Detected", "Bundle saved: crash-20261215-210000.zip",
+        "The previous session ended unexpectedly.\nYou can resume from the last automatic "
+        "backup or open the crash folder to share the diagnostic bundle.",
+        false);
+    ov.boot_phase = prev_phase;
+    ov.boot.crash_can_resume = prev_resume;
+}
+
 bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
 {
     if (s == "boot")
@@ -749,6 +764,11 @@ bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
             "window, "
             "or enter a path.",
             false);
+        return true;
+    }
+    if (s == "crash-recovery")
+    {
+        DrawForcedCrashRecoveryCapture(ov);
         return true;
     }
     if (s == "radial" || s == "radial_speed")
@@ -1304,6 +1324,11 @@ void OverlayController::Close()
     ov.installed = false;
 }
 
+bool OverlayController::IsInstalled() const noexcept
+{
+    return m_state && m_state->installed;
+}
+
 bool OverlayController::IsPaused() const
 {
     return m_state && overlay_detail::OverlayIsPaused(*m_state);
@@ -1337,6 +1362,30 @@ void OverlayController::ShowMessage(std::string_view message)
     {
         overlay_detail::PushToast(*m_state, std::string(message));
     }
+}
+
+void OverlayController::ShowToast(std::string_view message, std::string_view style)
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    constexpr ui::Color4 kWarnColor{0.898F, 0.753F, 0.482F, 1.0F};
+    constexpr ui::Color4 kSuccessColor{0.596F, 0.765F, 0.475F, 1.0F};
+    ui::Color4 accent = overlay_detail::ActiveTheme(*m_state).accent;
+    if (style == "danger" || style == "error")
+    {
+        accent = overlay_detail::ActiveTheme(*m_state).danger;
+    }
+    else if (style == "warn" || style == "warning")
+    {
+        accent = kWarnColor;
+    }
+    else if (style == "success")
+    {
+        accent = kSuccessColor;
+    }
+    overlay_detail::PushToast(*m_state, std::string(message), accent);
 }
 
 void OverlayController::PlayCue(std::string_view cue)

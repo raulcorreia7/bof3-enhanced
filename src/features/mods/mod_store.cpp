@@ -11,10 +11,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -108,6 +110,42 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     return bundle != nullptr && bundle->id == expected_id && !ReadBundleFile(path).empty();
 }
 
+[[nodiscard]] bool ReadOptionalSemVer(const toml::table& tbl, std::string_view key,
+                                      std::string& out)
+{
+    if (!tbl.contains(key))
+    {
+        return true;
+    }
+    const auto ver = tbl[key].value<std::string_view>();
+    if (!ver || (!ver->empty() && !ParseSemVer(*ver)))
+    {
+        return false;
+    }
+    out = std::string(*ver);
+    return true;
+}
+
+[[nodiscard]] bool ReadOptionalEntryMetadata(const toml::table& tbl, StorePackEntry& out)
+{
+    if (!ReadOptionalSemVer(tbl, "version", out.version) ||
+        !ReadOptionalSemVer(tbl, "min_engine_version", out.min_engine_version))
+    {
+        return false;
+    }
+    if (!tbl.contains("api_version"))
+    {
+        return true;
+    }
+    const auto api = tbl["api_version"].value<std::int64_t>();
+    if (!api || *api < 1)
+    {
+        return false;
+    }
+    out.api_version = *api;
+    return true;
+}
+
 [[nodiscard]] bool ParseSingleEntry(const toml::table& tbl, StorePackEntry& out)
 {
     const auto id = tbl["id"].value<std::string_view>();
@@ -121,9 +159,11 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     }
     const std::string_view desc = tbl["description"].value<std::string_view>().value_or("");
     const std::string sha_lower = NormalizeLower(*sha);
-    if (!IsValidStorePackId(*id) || !ValidModLabel(*name) || !ValidStoreDescription(desc) ||
-        !platform::net::IsAllowedModStoreUrl(*url) || !IsLowerHex64(sha_lower) || *bytes <= 0 ||
-        std::cmp_greater(*bytes, kMaxModPackBytes))
+    const bool valid = IsValidStorePackId(*id) && ValidModLabel(*name) &&
+                       ValidStoreDescription(desc) && platform::net::IsAllowedModStoreUrl(*url) &&
+                       IsLowerHex64(sha_lower) && *bytes > 0 &&
+                       !std::cmp_greater(*bytes, kMaxModPackBytes);
+    if (!valid || !ReadOptionalEntryMetadata(tbl, out))
     {
         return false;
     }
@@ -151,6 +191,183 @@ std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs)
     }
     return entries;
 }
+
+bool ParseUintPart(std::string_view part, std::uint32_t& out) noexcept
+{
+    if (part.empty() || (part.size() > 1U && part.front() == '0'))
+    {
+        return false;
+    }
+    if (!std::ranges::all_of(part, [](char ch) noexcept { return ch >= '0' && ch <= '9'; }))
+    {
+        return false;
+    }
+    const auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), out);
+    return ec == std::errc{} && ptr == part.data() + part.size();
+}
+
+template <typename T> int CompareOrder(const T& lhs, const T& rhs) noexcept
+{
+    if (lhs < rhs)
+    {
+        return -1;
+    }
+    return lhs > rhs ? 1 : 0;
+}
+
+std::string_view TakeDotPart(std::string_view& rest) noexcept
+{
+    const std::size_t dot = rest.find('.');
+    const std::string_view part = rest.substr(0U, dot);
+    rest.remove_prefix(std::min(part.size() + 1U, rest.size()));
+    return part;
+}
+
+int ComparePrereleasePart(std::string_view lhs, std::string_view rhs) noexcept
+{
+    std::uint32_t ln = 0U;
+    std::uint32_t rn = 0U;
+    const bool l_num = ParseUintPart(lhs, ln);
+    const bool r_num = ParseUintPart(rhs, rn);
+    if (l_num && r_num)
+    {
+        return CompareOrder(ln, rn);
+    }
+    if (l_num != r_num)
+    {
+        return l_num ? -1 : 1;
+    }
+    return CompareOrder(lhs, rhs);
+}
+
+int ComparePrerelease(std::string_view lhs, std::string_view rhs) noexcept
+{
+    if (lhs.empty() || rhs.empty())
+    {
+        return CompareOrder(lhs.empty(), rhs.empty());
+    }
+    while (!lhs.empty() && !rhs.empty())
+    {
+        if (const int cmp = ComparePrereleasePart(TakeDotPart(lhs), TakeDotPart(rhs)); cmp != 0)
+        {
+            return cmp;
+        }
+    }
+    return CompareOrder(rhs.empty(), lhs.empty());
+}
+
+std::optional<ModUpdateStatus> CheckEntryCompatibility(const StorePackEntry& entry,
+                                                       std::int64_t host_api_version,
+                                                       std::string_view engine_version)
+{
+    if (entry.api_version != host_api_version)
+    {
+        return ModUpdateStatus{.state = ModUpdateState::Incompatible,
+                               .badge = "Incompatible",
+                               .reason = std::format("Requires mod API v{}", entry.api_version)};
+    }
+    if (entry.min_engine_version.empty())
+    {
+        return std::nullopt;
+    }
+    const auto min_v = ParseSemVer(entry.min_engine_version);
+    const auto eng_v = ParseSemVer(engine_version);
+    if (min_v && eng_v && CompareSemVer(*eng_v, *min_v) < 0)
+    {
+        return ModUpdateStatus{.state = ModUpdateState::Incompatible,
+                               .badge = "Incompatible",
+                               .reason =
+                                   std::format("Requires engine v{}", entry.min_engine_version)};
+    }
+    return std::nullopt;
+}
+}
+
+std::optional<SemVer> ParseSemVer(std::string_view text)
+{
+    if (text.starts_with('v'))
+    {
+        text.remove_prefix(1U);
+    }
+    if (const std::size_t plus = text.find('+'); plus != std::string_view::npos)
+    {
+        text = text.substr(0U, plus);
+    }
+    std::string prerelease;
+    if (const std::size_t dash = text.find('-'); dash != std::string_view::npos)
+    {
+        prerelease = std::string(text.substr(dash + 1U));
+        if (prerelease.empty())
+        {
+            return std::nullopt;
+        }
+        text = text.substr(0U, dash);
+    }
+    const std::size_t dot1 = text.find('.');
+    if (dot1 == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const std::size_t dot2 = text.find('.', dot1 + 1U);
+    const std::string_view maj = text.substr(0U, dot1);
+    const std::string_view min = dot2 == std::string_view::npos
+                                     ? text.substr(dot1 + 1U)
+                                     : text.substr(dot1 + 1U, dot2 - dot1 - 1U);
+    const std::string_view pat = dot2 == std::string_view::npos ? "0" : text.substr(dot2 + 1U);
+    SemVer out{.prerelease = std::move(prerelease)};
+    if (!ParseUintPart(maj, out.major) || !ParseUintPart(min, out.minor) ||
+        !ParseUintPart(pat, out.patch))
+    {
+        return std::nullopt;
+    }
+    return out;
+}
+
+int CompareSemVer(const SemVer& lhs, const SemVer& rhs) noexcept
+{
+    if (lhs.major != rhs.major)
+    {
+        return lhs.major < rhs.major ? -1 : 1;
+    }
+    if (lhs.minor != rhs.minor)
+    {
+        return lhs.minor < rhs.minor ? -1 : 1;
+    }
+    if (lhs.patch != rhs.patch)
+    {
+        return lhs.patch < rhs.patch ? -1 : 1;
+    }
+    return ComparePrerelease(lhs.prerelease, rhs.prerelease);
+}
+
+ModUpdateStatus CheckModUpdateStatus(const StorePackEntry& entry,
+                                     std::string_view installed_version, bool installed,
+                                     std::string_view installed_sha256,
+                                     std::int64_t host_api_version, std::string_view engine_version)
+{
+    if (auto incompat = CheckEntryCompatibility(entry, host_api_version, engine_version))
+    {
+        return *incompat;
+    }
+    if (!installed)
+    {
+        return {.state = ModUpdateState::NotInstalled};
+    }
+    const auto remote_v = entry.version.empty() ? std::nullopt : ParseSemVer(entry.version);
+    const auto local_v = installed_version.empty() ? std::nullopt : ParseSemVer(installed_version);
+    if (remote_v && local_v)
+    {
+        return CompareSemVer(*remote_v, *local_v) > 0
+                   ? ModUpdateStatus{.state = ModUpdateState::UpdateAvailable,
+                                     .badge = "Update Available"}
+                   : ModUpdateStatus{.state = ModUpdateState::UpToDate};
+    }
+    if (!installed_sha256.empty() && !entry.sha256.empty() &&
+        NormalizeLower(installed_sha256) != NormalizeLower(entry.sha256))
+    {
+        return {.state = ModUpdateState::UpdateAvailable, .badge = "Update Available"};
+    }
+    return {.state = ModUpdateState::UpToDate};
 }
 
 bool IsValidStorePackId(std::string_view id) noexcept

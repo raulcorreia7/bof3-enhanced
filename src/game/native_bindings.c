@@ -1072,7 +1072,7 @@ int Bof3OpenCardSave(void)
         return 0;
     }
     // Scene_RunInn's save-only shop request. The game owns card selection and writes.
-    D_8014865C = -2;
+    g_MenuFontParam = -2;
     D_80148698 = 1;
     D_80148699 = 0;
     g_MenuStep.step = 0;

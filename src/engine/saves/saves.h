@@ -11,6 +11,7 @@
 
 namespace psx
 {
+class IDiscSource;
 class IVideo;
 }
 
@@ -22,6 +23,31 @@ inline constexpr int kSaveStateSlotCount = 10;
 inline constexpr std::uint32_t kSaveThumbWidth = 160U;
 inline constexpr std::uint32_t kSaveThumbHeight = 120U;
 inline constexpr psx::ChunkId kChunkSlot = psx::MakeChunkId('S', 'L', 'O', 'T');
+inline constexpr psx::ChunkId kChunkEnvelope = psx::MakeChunkId('E', 'N', 'V', 'L');
+
+struct SaveStateEnvelope
+{
+    std::string disc_sha256{};
+    std::string toggles_digest{};
+    std::vector<std::string> enabled_mods{};
+};
+
+enum class SaveEnvelopeStatus : std::uint8_t
+{
+    Match,
+    Missing,
+    Mismatch,
+    Invalid,
+};
+
+struct SaveEnvelopeCheck
+{
+    SaveEnvelopeStatus status = SaveEnvelopeStatus::Missing;
+    bool disc_differs = false;
+    bool toggles_differ = false;
+    bool mods_differ = false;
+    std::string warning{};
+};
 
 struct SnapshotSlotMeta
 {
@@ -69,6 +95,24 @@ enum class SuspendStateStatus : std::uint8_t
 [[nodiscard]] psx::SnapshotError AttachSlotMeta(std::span<const std::uint8_t> snapshot_bytes,
                                                 const SnapshotSlotMeta& meta,
                                                 std::vector<std::uint8_t>& out_bytes);
+
+[[nodiscard]] std::string ComputeDiscIdentitySha256(psx::IDiscSource& disc,
+                                                    std::string_view boot_exe = {});
+[[nodiscard]] std::string ComputeTogglesDigest(std::string_view rules_text);
+[[nodiscard]] psx::SnapshotError AttachSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,
+                                                    const SaveStateEnvelope& envelope,
+                                                    std::vector<std::uint8_t>& out_bytes);
+[[nodiscard]] SaveEnvelopeStatus ReadSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,
+                                                  SaveStateEnvelope& out);
+[[nodiscard]] SaveEnvelopeCheck CompareSaveEnvelope(const SaveStateEnvelope& saved,
+                                                    const SaveStateEnvelope& current);
+[[nodiscard]] bool WriteSaveSlotAtomic(const std::filesystem::path& path,
+                                       std::span<const std::uint8_t> snapshot_bytes,
+                                       const SaveStateEnvelope& envelope, std::string& error_out);
+[[nodiscard]] bool ReadSaveSlotWithEnvelope(const std::filesystem::path& path,
+                                            const SaveStateEnvelope& current,
+                                            std::vector<std::uint8_t>& bytes_out,
+                                            SaveEnvelopeCheck& check_out, std::string& error_out);
 
 [[nodiscard]] bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes,
                                           psx::IVideo& video);

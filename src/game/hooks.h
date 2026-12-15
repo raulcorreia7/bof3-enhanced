@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hooks/bof3_hook_abi.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
@@ -76,6 +77,13 @@ void ClearHookEmiLoadEntryHandler() noexcept;
 
 void ClearAllUnblockHooks() noexcept;
 [[nodiscard]] const machine::NativeHookSeamOps& NativeHookBindings() noexcept;
+
+[[nodiscard]] std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noexcept;
+bool UnregisterGenericHook(std::uint64_t handle) noexcept;
+void ClearAllGenericHooks() noexcept;
+[[nodiscard]] bool HasGenericHooks() noexcept;
+Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& payload) noexcept;
+[[nodiscard]] Bof3HookRegistryApi GenericHookRegistryApi() noexcept;
 
 struct TextCell;
 

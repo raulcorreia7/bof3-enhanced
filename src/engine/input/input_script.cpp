@@ -3,6 +3,10 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/options.h"
+#include "engine/settings/settings_table.h"
+#include "features/cheats/cheats.h"
+#include "runtime/machine.h"
 
 #include <algorithm>
 #include <array>
@@ -605,6 +609,276 @@ std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
         }
     }
     return cursor.held;
+}
+
+namespace
+{
+std::optional<bool> ParseReplayBool(std::string_view value) noexcept
+{
+    if (value == "true" || value == "1")
+    {
+        return true;
+    }
+    if (value == "false" || value == "0")
+    {
+        return false;
+    }
+    return std::nullopt;
+}
+
+std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
+{
+    if (value == "original")
+    {
+        return static_cast<int>(machine::RngMode::Original);
+    }
+    if (value == "permuted")
+    {
+        return static_cast<int>(machine::RngMode::Permuted);
+    }
+    if (value == "xoshiro")
+    {
+        return static_cast<int>(machine::RngMode::XoshiroMix);
+    }
+    int parsed = 0;
+    return ParseExact(value, parsed, kDecimalBase) ? std::optional(parsed) : std::nullopt;
+}
+
+void ParseReplayModIds(std::string_view token, std::vector<std::string>& out)
+{
+    out.clear();
+    const std::size_t hash = token.find('#');
+    std::string_view list = hash == std::string_view::npos ? token : token.substr(0U, hash);
+    while (!list.empty())
+    {
+        const std::size_t comma = list.find(',');
+        const std::string_view item =
+            comma == std::string_view::npos ? list : list.substr(0U, comma);
+        list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1U);
+        const std::size_t at = item.find('@');
+        const std::string_view id = at == std::string_view::npos ? item : item.substr(0U, at);
+        if (!id.empty())
+        {
+            out.emplace_back(id);
+        }
+    }
+}
+
+constexpr std::size_t kSettingBoolCount = 3U;
+constexpr std::array<std::pair<std::string_view, bool Settings::*>, kSettingBoolCount>
+    kReplaySettingBools{{
+        {"skip_logo", &Settings::skip_logo},
+        {"rollback", &Settings::fix_item_rollback},
+        {"desert", &Settings::fix_desert_notes},
+    }};
+
+constexpr std::size_t kCheatBoolCount = 11U;
+constexpr std::array<std::pair<std::string_view, bool CheatSettings::*>, kCheatBoolCount>
+    kReplayCheatBools{{
+        {"no_encounters", &CheatSettings::no_random_encounters},
+        {"fast_run", &CheatSettings::fast_run},
+        {"second_wind", &CheatSettings::second_wind},
+        {"shared_training", &CheatSettings::shared_training},
+        {"keep_fishing_lure", &CheatSettings::keep_fishing_lure},
+        {"master_learn_all", &CheatSettings::master_learn_all},
+        {"always_run", &CheatSettings::always_run},
+        {"always_sort", &CheatSettings::always_sort},
+        {"uncapped_damage", &CheatSettings::uncapped_damage},
+        {"magic_int_boost", &CheatSettings::magic_int_boost},
+        {"desert_compass", &CheatSettings::desert_compass},
+    }};
+
+void ApplyReplayBoolField(std::string_view key, bool val, Options& options, Settings& settings)
+{
+    if (key == "vanilla")
+    {
+        options.vanilla = val;
+        if (val)
+        {
+            ApplyVanillaSettings(settings);
+        }
+        return;
+    }
+    if (key == "fast_cd")
+    {
+        options.fast_cd_load = val;
+        settings.fast_cd_load = val;
+        return;
+    }
+    for (const auto& [name, field] : kReplaySettingBools)
+    {
+        if (key == name)
+        {
+            settings.*field = val;
+            return;
+        }
+    }
+    for (const auto& [name, field] : kReplayCheatBools)
+    {
+        if (key == name)
+        {
+            settings.cheats.*field = val;
+            return;
+        }
+    }
+}
+
+void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
+{
+    CheatSettings& c = settings.cheats;
+    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 21> kCheatInts{{
+        {"exp", &CheatSettings::exp_multiplier},
+        {"zenny", &CheatSettings::zenny_multiplier},
+        {"drops", &CheatSettings::drop_rate_multiplier},
+        {"items", &CheatSettings::item_multiplier},
+        {"encounter_rate", &CheatSettings::encounter_rate},
+        {"bench_exp", &CheatSettings::bench_exp_percent},
+        {"learn", &CheatSettings::learn_rate_mode},
+        {"steal", &CheatSettings::steal_rate_mode},
+        {"escape", &CheatSettings::escape_rate_mode},
+        {"master_penalty", &CheatSettings::master_penalty_mode},
+        {"master_level", &CheatSettings::master_level_mode},
+        {"recovery", &CheatSettings::post_battle_recovery},
+        {"step_regen", &CheatSettings::field_step_regen},
+        {"ap_cost", &CheatSettings::ap_cost_percent},
+        {"dragon_ap", &CheatSettings::dragon_ap_percent},
+        {"shop_buy", &CheatSettings::shop_buy_percent},
+        {"shop_sell", &CheatSettings::shop_sell_percent},
+        {"fairy", &CheatSettings::fairy_speed},
+        {"fishing", &CheatSettings::fishing_tension_mode},
+        {"desert_water", &CheatSettings::desert_water_mode},
+        {"level_lock", &CheatSettings::level_lock},
+    }};
+    if (key == "text")
+    {
+        settings.message_speed = val;
+        return;
+    }
+    for (const auto& [name, field] : kCheatInts)
+    {
+        if (key == name)
+        {
+            c.*field = val;
+            return;
+        }
+    }
+}
+
+void RecordReplayHeaderField(std::string_view key, const std::string& val, ReplayHeader& out)
+{
+    if (key == "vanilla")
+    {
+        out.vanilla = ParseReplayBool(val);
+    }
+    else if (key == "fast_cd")
+    {
+        out.fast_cd = ParseReplayBool(val);
+    }
+    else if (key == "skip_logo")
+    {
+        out.skip_logo = ParseReplayBool(val);
+    }
+    else if (key == "seed")
+    {
+        std::uint32_t seed = 0U;
+        if (ParseExact(val, seed, kDecimalBase))
+        {
+            out.seed = seed;
+        }
+    }
+    else if (key == "rng")
+    {
+        out.rng_mode = ParseReplayRngMode(val);
+    }
+    else if (key == "assets")
+    {
+        out.assets = val;
+    }
+    else if (key == "mods")
+    {
+        out.mods_token = val;
+        ParseReplayModIds(val, out.mod_ids);
+    }
+}
+
+void ApplyReplayHeaderEntry(std::string_view key, std::string_view val, Options& options,
+                            Settings& settings)
+{
+    if (key == "seed" || key == "rng" || key == "assets" || key == "mods")
+    {
+        return;
+    }
+    if (const auto b = ParseReplayBool(val))
+    {
+        ApplyReplayBoolField(key, *b, options, settings);
+    }
+    int num = 0;
+    if (ParseExact(val, num, kDecimalBase))
+    {
+        ApplyReplayIntField(key, num, settings);
+    }
+}
+} // namespace
+
+bool ParseReplayHeader(std::string_view rules_line, ReplayHeader& out)
+{
+    out = {};
+    constexpr std::string_view kPrefix = "# bof3-replay-v1 ";
+    if (rules_line.starts_with(kPrefix))
+    {
+        rules_line.remove_prefix(kPrefix.size());
+    }
+    while (!rules_line.empty() && (rules_line.back() == '\r' || rules_line.back() == '\n'))
+    {
+        rules_line.remove_suffix(1U);
+    }
+    out.raw = std::string(rules_line);
+    std::istringstream stream(out.raw);
+    std::string token;
+    while (stream >> token)
+    {
+        const std::size_t eq = token.find('=');
+        if (eq == std::string::npos || eq == 0U)
+        {
+            continue;
+        }
+        const std::string key = token.substr(0U, eq);
+        const std::string val = token.substr(eq + 1U);
+        out.entries.emplace_back(key, val);
+        RecordReplayHeaderField(key, val, out);
+    }
+    return !out.entries.empty();
+}
+
+void ApplyReplayHeader(const ReplayHeader& header, Options& options, Settings& settings)
+{
+    if (header.vanilla.has_value())
+    {
+        settings.cheats = CheatSettings{};
+        options.vanilla = *header.vanilla;
+        if (*header.vanilla)
+        {
+            ApplyVanillaSettings(settings);
+        }
+    }
+    for (const auto& [key, val] : header.entries)
+    {
+        ApplyReplayHeaderEntry(key, val, options, settings);
+    }
+    if (header.seed)
+    {
+        options.victory_seed = *header.seed;
+    }
+    const int min_rng = static_cast<int>(machine::RngMode::Original);
+    const int max_rng = static_cast<int>(machine::RngMode::XoshiroMix);
+    if (header.rng_mode && *header.rng_mode >= min_rng && *header.rng_mode <= max_rng)
+    {
+        settings.rng_mode = static_cast<machine::RngMode>(*header.rng_mode);
+    }
+    if (!header.mod_ids.empty() && options.mod_ids.empty())
+    {
+        options.mod_ids = header.mod_ids;
+    }
 }
 
 }

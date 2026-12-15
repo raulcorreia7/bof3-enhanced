@@ -3,9 +3,11 @@
 #include "features/mods/v1/manifest.h"
 #include "features/mods/v1/records.h"
 #include "mod_library.h"
+#include "sdk_modules.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cmath>
 #include <cstddef>
@@ -15,7 +17,6 @@
 #include <expected>
 #include <format>
 #include <functional>
-#include <limits>
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
@@ -54,6 +55,22 @@ constexpr std::uint64_t kRngMask31 = 0x7FFFFFFFULL;
 constexpr unsigned kRngShiftA = 30U;
 constexpr unsigned kRngShiftB = 27U;
 constexpr unsigned kRngShiftC = 31U;
+constexpr unsigned kRngFloatShift = 11U;
+constexpr unsigned kRngU32Shift = 32U;
+constexpr double kRngFloatScale = 0x1p-53;
+constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
+constexpr std::uint64_t kFnvPrime = 0x100000001B3ULL;
+constexpr std::size_t kXoshiroWords = 4U;
+constexpr std::size_t kRngMethodCount = 4U;
+constexpr int kXoshiroRotA = 23;
+constexpr unsigned kXoshiroShiftB = 17U;
+constexpr int kXoshiroRotC = 45;
+constexpr int kMaxRumbleMs = 5000;
+constexpr int kMaxSeId = 65535;
+constexpr std::size_t kMaxCustomEventLen = 128U;
+constexpr std::size_t kMaxCustomPayloadBytes = 4096U;
+constexpr std::size_t kMaxCustomKeys = 32U;
+constexpr unsigned kMaxCustomDepth = 8U;
 constexpr int kArgThird = 3;
 constexpr int kMaxPercent = 100;
 constexpr int kMinArgIdx = 1;
@@ -164,6 +181,223 @@ std::string UnescapeToken(std::string_view input)
     return out;
 }
 
+struct Xoshiro256PlusPlus
+{
+    std::array<std::uint64_t, kXoshiroWords> state{};
+
+    static Xoshiro256PlusPlus Seed(std::uint64_t base_seed, std::string_view domain) noexcept
+    {
+        std::uint64_t hash = kFnvOffset ^ base_seed;
+        for (const char ch : domain)
+        {
+            hash ^= static_cast<std::uint8_t>(ch);
+            hash *= kFnvPrime;
+        }
+        Xoshiro256PlusPlus rng{};
+        for (std::uint64_t& word : rng.state)
+        {
+            word = NextRng(hash);
+        }
+        return rng;
+    }
+
+    std::uint64_t Next() noexcept
+    {
+        auto& [s0, s1, s2, s3] = state;
+        const std::uint64_t result = std::rotl(s0 + s3, kXoshiroRotA) + s0;
+        const std::uint64_t shifted = s1 << kXoshiroShiftB;
+        s2 ^= s0;
+        s3 ^= s1;
+        s1 ^= s2;
+        s0 ^= s3;
+        s2 ^= shifted;
+        s3 = std::rotl(s3, kXoshiroRotC);
+        return result;
+    }
+};
+
+bool IsValidCustomEvent(std::string_view name) noexcept
+{
+    if (name.empty() || name.size() > kMaxCustomEventLen)
+    {
+        return false;
+    }
+    return std::ranges::all_of(name,
+                               [](char ch)
+                               {
+                                   const bool lower = ch >= 'a' && ch <= 'z';
+                                   const bool digit = ch >= '0' && ch <= '9';
+                                   return lower || digit || ch == '_' || ch == '.' || ch == ':' ||
+                                          ch == '-';
+                               });
+}
+
+std::optional<std::string> EncodeScalar(lua_State* state, int index, std::size_t max_bytes)
+{
+    const int kind = lua_type(state, index);
+    if (kind == LUA_TNIL || kind == LUA_TNONE)
+    {
+        return std::string("z:");
+    }
+    if (kind == LUA_TBOOLEAN)
+    {
+        return lua_toboolean(state, index) != 0 ? "b:1" : "b:0";
+    }
+    if (kind == LUA_TNUMBER)
+    {
+        const double num = lua_tonumber(state, index);
+        if (!std::isfinite(num))
+        {
+            return std::nullopt;
+        }
+        return std::format("n:{:.17g}", num);
+    }
+    if (kind == LUA_TSTRING)
+    {
+        std::size_t len = 0;
+        const char* data = lua_tolstring(state, index, &len);
+        std::string encoded = "s:" + EscapeToken({data, len});
+        return encoded.size() <= max_bytes ? std::optional(std::move(encoded)) : std::nullopt;
+    }
+    return std::nullopt;
+}
+
+bool AppendCustomTableEntry(lua_State* state, std::vector<std::pair<std::string, std::string>>& out,
+                            std::size_t& bytes)
+{
+    if (out.size() >= kMaxCustomKeys || lua_type(state, -2) != LUA_TSTRING)
+    {
+        return false;
+    }
+    std::size_t key_len = 0;
+    const char* key_ptr = lua_tolstring(state, -2, &key_len);
+    std::string key = EscapeToken({key_ptr, key_len});
+    const auto val = EncodeScalar(state, -1, kMaxCustomPayloadBytes);
+    if (!val || key.size() + val->size() + 2U > kMaxCustomPayloadBytes - bytes)
+    {
+        return false;
+    }
+    bytes += key.size() + val->size() + 2U;
+    out.emplace_back(std::move(key), *val);
+    return true;
+}
+
+std::string EncodeCustomPayload(lua_State* state, int index)
+{
+    if (lua_type(state, index) != LUA_TTABLE)
+    {
+        if (auto scalar = EncodeScalar(state, index, kMaxCustomPayloadBytes))
+        {
+            return *scalar;
+        }
+        luaL_error(state, "custom event payload must be nil, bool, finite number, string or table");
+    }
+    std::vector<std::pair<std::string, std::string>> rows;
+    std::size_t bytes = 2U;
+    lua_pushnil(state);
+    while (lua_next(state, index) != 0)
+    {
+        if (!AppendCustomTableEntry(state, rows, bytes))
+        {
+            lua_pop(state, 2);
+            luaL_error(state, "custom event table payload must be flat scalars within limits");
+        }
+        lua_pop(state, 1);
+    }
+    std::ranges::sort(rows);
+    std::string out = "t:";
+    for (const auto& [k, v] : rows)
+    {
+        out.append(k);
+        out.push_back('=');
+        out.append(v);
+        out.push_back('\n');
+    }
+    return out;
+}
+
+bool PushDecodedScalar(lua_State* state, std::string_view token)
+{
+    if (token.empty() || token == "z:")
+    {
+        lua_pushnil(state);
+        return true;
+    }
+    if (token == "b:1" || token == "b:0")
+    {
+        lua_pushboolean(state, token.back() == '1' ? 1 : 0);
+        return true;
+    }
+    if (token.starts_with("s:"))
+    {
+        const std::string text = UnescapeToken(token.substr(2));
+        lua_pushlstring(state, text.data(), text.size());
+        return true;
+    }
+    if (!token.starts_with("n:") || token.size() <= 2U)
+    {
+        return false;
+    }
+    const std::string buf(token.substr(2));
+    char* end = nullptr;
+    errno = 0;
+    const double val = std::strtod(buf.c_str(), &end);
+    if (errno != 0 || end != buf.c_str() + buf.size() || !std::isfinite(val))
+    {
+        return false;
+    }
+    lua_pushnumber(state, val);
+    return true;
+}
+
+std::size_t FindUnescapedEquals(std::string_view line) noexcept
+{
+    std::size_t eq = 0U;
+    while (eq < line.size() && line[eq] != '=')
+    {
+        eq += line[eq] == '\\' ? 2U : 1U;
+    }
+    return eq;
+}
+
+void DecodeCustomTableLine(lua_State* state, std::string_view line, std::size_t& count)
+{
+    const std::size_t eq = FindUnescapedEquals(line);
+    if (eq >= line.size())
+    {
+        return;
+    }
+    const std::string key = UnescapeToken(line.substr(0, eq));
+    lua_pushlstring(state, key.data(), key.size());
+    if (!PushDecodedScalar(state, line.substr(eq + 1U)))
+    {
+        lua_pushnil(state);
+    }
+    lua_rawset(state, -kThirdArgIdx);
+    ++count;
+}
+
+void DecodeCustomPayload(lua_State* state, std::string_view payload)
+{
+    if (!payload.starts_with("t:"))
+    {
+        if (!PushDecodedScalar(state, payload))
+        {
+            lua_pushlstring(state, payload.data(), payload.size());
+        }
+        return;
+    }
+    lua_newtable(state);
+    std::string_view rest = payload.substr(2);
+    std::size_t count = 0U;
+    while (!rest.empty() && count < kMaxCustomKeys)
+    {
+        const std::string_view line = rest.substr(0, rest.find('\n'));
+        rest.remove_prefix(std::min(line.size() + 1U, rest.size()));
+        DecodeCustomTableLine(state, line, count);
+    }
+}
+
 }
 
 struct Vm::Impl
@@ -171,6 +405,7 @@ struct Vm::Impl
     explicit Impl(const VmConfig& config)
         : m_limits(config.limits), m_actions(config.actions),
           m_rng_state(config.rng_seed == 0U ? 1U : config.rng_seed),
+          m_rng_base_seed(config.rng_seed == 0U ? 1U : config.rng_seed),
           m_internals_consent(config.grants.internals_consent)
     {
         m_id = config.id;
@@ -609,10 +844,120 @@ struct Vm::Impl
         return 0;
     }
 
-    static int LuaModsRng(lua_State* state)
+    static Xoshiro256PlusPlus& DomainRng(lua_State* state)
     {
         auto& self = Self(state);
+        const char* domain = lua_tostring(state, lua_upvalueindex(1));
+        const std::string_view key = domain != nullptr ? std::string_view(domain) : "";
+        const auto it = self.m_domain_rngs.find(key);
+        if (it != self.m_domain_rngs.end())
+        {
+            return it->second;
+        }
+        if (self.m_domain_rngs.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "too many rng domains");
+        }
+        return self.m_domain_rngs
+            .emplace(std::string(key), Xoshiro256PlusPlus::Seed(self.m_rng_base_seed, key))
+            .first->second;
+    }
+
+    static int RngArgBase(lua_State* state) noexcept
+    {
+        return lua_type(state, kMinArgIdx) == LUA_TTABLE ? kSecondArgIdx : kMinArgIdx;
+    }
+
+    static int LuaDomainRngNext(lua_State* state)
+    {
+        const std::uint64_t raw = DomainRng(state).Next();
+        lua_pushnumber(state, static_cast<double>(raw >> kRngU32Shift));
+        return 1;
+    }
+
+    static int LuaDomainRngFloat(lua_State* state)
+    {
+        const std::uint64_t raw = DomainRng(state).Next();
+        lua_pushnumber(state, static_cast<double>(raw >> kRngFloatShift) * kRngFloatScale);
+        return 1;
+    }
+
+    static int LuaDomainRngInt(lua_State* state)
+    {
+        const int base = RngArgBase(state);
+        const int argc = lua_gettop(state) - base + 1;
+        if (argc <= 0)
+        {
+            luaL_error(state, "rng.int requires an upper bound");
+        }
+        const auto first = static_cast<std::int64_t>(Integer(state, base));
+        std::int64_t low = 1;
+        std::int64_t high = first;
+        if (argc >= 2)
+        {
+            low = first;
+            high = static_cast<std::int64_t>(Integer(state, base + 1));
+        }
+        if (low > high)
+        {
+            luaL_error(state, "rng range is empty");
+        }
+        const auto span = static_cast<std::uint64_t>(high - low) + 1U;
+        const std::uint64_t raw = DomainRng(state).Next();
+        lua_pushnumber(state, static_cast<double>(low + static_cast<std::int64_t>(raw % span)));
+        return 1;
+    }
+
+    static int LuaDomainRngChance(lua_State* state)
+    {
+        const double prob = luaL_checknumber(state, RngArgBase(state));
+        if (!std::isfinite(prob))
+        {
+            luaL_error(state, "rng.chance requires a finite probability");
+        }
+        const std::uint64_t raw = DomainRng(state).Next();
+        const double roll = static_cast<double>(raw >> kRngFloatShift) * kRngFloatScale;
+        lua_pushboolean(state, (prob >= 1.0 || (prob > 0.0 && roll < prob)) ? 1 : 0);
+        return 1;
+    }
+
+    static int PushDomainRng(lua_State* state, std::string_view domain)
+    {
+        auto& self = Self(state);
+        if (domain.empty())
+        {
+            luaL_error(state, "rng domain must not be empty");
+        }
+        if (!self.m_domain_rngs.contains(domain) &&
+            self.m_domain_rngs.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "too many rng domains");
+        }
+        constexpr std::array<std::pair<const char*, lua_CFunction>, kRngMethodCount> kMethods{{
+            {"next", LuaDomainRngNext},
+            {"int", LuaDomainRngInt},
+            {"float", LuaDomainRngFloat},
+            {"chance", LuaDomainRngChance},
+        }};
+        lua_createtable(state, 0, static_cast<int>(kMethods.size()));
+        for (const auto& [name, fn] : kMethods)
+        {
+            lua_pushlstring(state, domain.data(), domain.size());
+            lua_pushcclosure(state, fn, name, 1);
+            lua_setfield(state, -2, name);
+        }
+        lua_setreadonly(state, -1, 1);
+        return 1;
+    }
+
+    static int LuaModsRng(lua_State* state)
+    {
         const int argc = lua_gettop(state);
+        if (argc >= 1 && lua_type(state, kMinArgIdx) == LUA_TSTRING)
+        {
+            return PushDomainRng(state, Text(state, kMinArgIdx));
+        }
+        auto& self = Self(state);
         const std::uint64_t raw = NextRng(self.m_rng_state);
         if (argc == 0)
         {
@@ -678,6 +1023,163 @@ struct Vm::Impl
                 }
             });
         return 0;
+    }
+
+    static int LuaModsOnCustom(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (!self.m_in_load)
+        {
+            luaL_error(state, "mods.on_custom can only be called during script load");
+        }
+        const std::string_view event = Text(state, kMinArgIdx);
+        luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
+        if (!IsValidCustomEvent(event))
+        {
+            luaL_error(state, "invalid custom event name");
+        }
+        if (!self.m_custom_events.contains(event) &&
+            self.m_custom_events.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "custom event name limit reached");
+        }
+        auto& hooks = self.m_custom_events[std::string(event)];
+        if (hooks.size() >= kMaxHooksPerApi)
+        {
+            luaL_error(state, "too many custom event listeners");
+        }
+        lua_pushvalue(state, kSecondArgIdx);
+        const int ref = lua_ref(state, -1);
+        lua_pop(state, 1);
+        hooks.push_back(ref);
+        return 0;
+    }
+
+    static int LuaModsEmit(lua_State* state)
+    {
+        auto& self = Self(state);
+        const std::string_view event = Text(state, kMinArgIdx);
+        if (!IsValidCustomEvent(event))
+        {
+            luaL_error(state, "invalid custom event name");
+        }
+        std::string payload = EncodeCustomPayload(state, kSecondArgIdx);
+        self.Stage(
+            [&self, name = std::string(event), body = std::move(payload)]
+            {
+                if (self.m_actions != nullptr && self.m_actions->AssistsLocked())
+                {
+                    return;
+                }
+                if (self.m_custom_callback)
+                {
+                    self.m_custom_callback(name, body);
+                }
+                else
+                {
+                    self.DeliverCustomImpl(name, body);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaInputRumble(lua_State* state)
+    {
+        auto& self = Self(state);
+        const double low = luaL_checknumber(state, kMinArgIdx);
+        const double high = luaL_checknumber(state, kSecondArgIdx);
+        if (!std::isfinite(low) || !std::isfinite(high))
+        {
+            luaL_error(state, "input.rumble requires finite motor values");
+        }
+        const auto ms = static_cast<std::uint32_t>(Integer(state, kThirdArgIdx, 0, kMaxRumbleMs));
+        const float low_f = static_cast<float>(std::clamp(low, 0.0, 1.0));
+        const float high_f = static_cast<float>(std::clamp(high, 0.0, 1.0));
+        self.Stage(
+            [&self, low_f, high_f, ms]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->Rumble(low_f, high_f, ms);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaAudioPlaySe(lua_State* state)
+    {
+        auto& self = Self(state);
+        const int id = Integer(state, kMinArgIdx, 0, kMaxSeId);
+        self.Stage(
+            [&self, id]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->PlaySe(id);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaUiToast(lua_State* state)
+    {
+        auto& self = Self(state);
+        std::string text = Text(state, kMinArgIdx);
+        std::string style = lua_isnoneornil(state, kSecondArgIdx)
+                                ? std::string("info")
+                                : std::string(Text(state, kSecondArgIdx));
+        self.Stage(
+            [&self, msg = std::move(text), kind = std::move(style)]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->Toast(msg, kind);
+                }
+            });
+        return 0;
+    }
+
+    struct CustomCall
+    {
+        int ref = LUA_NOREF;
+        std::string_view payload;
+    };
+
+    static int InvokeCustom(lua_State* state)
+    {
+        const auto& call = *static_cast<const CustomCall*>(lua_touserdata(state, 1));
+        lua_getref(state, call.ref);
+        DecodeCustomPayload(state, call.payload);
+        lua_call(state, 1, 0);
+        return 0;
+    }
+
+    void DeliverCustomImpl(std::string_view event, std::string_view payload)
+    {
+        if (m_failures >= kMaxFailures || m_custom_depth >= kMaxCustomDepth)
+        {
+            return;
+        }
+        const auto it = m_custom_events.find(event);
+        if (it == m_custom_events.end() || it->second.empty())
+        {
+            return;
+        }
+        ++m_custom_depth;
+        for (const int ref : it->second)
+        {
+            if (m_failures >= kMaxFailures)
+            {
+                break;
+            }
+            CustomCall call{.ref = ref, .payload = payload};
+            if (!Transaction(InvokeCustom, &call, nullptr,
+                             [] { return std::expected<void, std::string>{}; }))
+            {
+                continue;
+            }
+        }
+        --m_custom_depth;
     }
 
     static int LuaDataHas(lua_State* state)
@@ -956,48 +1458,42 @@ struct Vm::Impl
         lua_setreadonly(state, -1, 1);
     }
 
+    static void RegisterGlobalTable(lua_State* state, const char* name, const luaL_Reg* funcs)
+    {
+        luaL_register(state, name, funcs);
+        lua_pop(state, 1);
+    }
+
     void RegisterHostTables(lua_State* state) const
     {
-        constexpr std::array kDataFuncs{
-            luaL_Reg{"has", LuaDataHas},
-            luaL_Reg{"override", LuaDataOverride},
-            luaL_Reg{nullptr, nullptr},
-        };
-        luaL_register(state, "data", kDataFuncs.data());
-        lua_pop(state, 1);
-
-        constexpr std::array kPartyFuncs{
-            luaL_Reg{"level_locked", LuaPartyLevelLocked},
-            luaL_Reg{"set_level_locked", LuaPartySetLevelLocked},
-            luaL_Reg{"restore", LuaPartyRestore},
-            luaL_Reg{nullptr, nullptr},
-        };
-        luaL_register(state, "party", kPartyFuncs.data());
-        lua_pop(state, 1);
-
-        constexpr std::array kInventoryFuncs{
-            luaL_Reg{"grant", LuaInventoryGrant},
-            luaL_Reg{nullptr, nullptr},
-        };
-        luaL_register(state, "inventory", kInventoryFuncs.data());
-        lua_pop(state, 1);
-
-        constexpr std::array kGameFuncs{
-            luaL_Reg{"message", LuaGameMessage},  luaL_Reg{"cue", LuaGameCue},
-            luaL_Reg{"set_flag", LuaGameSetFlag}, luaL_Reg{"victory", LuaGameVictory},
-            luaL_Reg{nullptr, nullptr},
-        };
-        luaL_register(state, "game", kGameFuncs.data());
-        lua_pop(state, 1);
-
+        constexpr std::array kData{luaL_Reg{"has", LuaDataHas},
+                                   luaL_Reg{"override", LuaDataOverride},
+                                   luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kParty{luaL_Reg{"level_locked", LuaPartyLevelLocked},
+                                    luaL_Reg{"set_level_locked", LuaPartySetLevelLocked},
+                                    luaL_Reg{"restore", LuaPartyRestore},
+                                    luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kInventory{luaL_Reg{"grant", LuaInventoryGrant},
+                                        luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGame{luaL_Reg{"message", LuaGameMessage}, luaL_Reg{"cue", LuaGameCue},
+                                   luaL_Reg{"set_flag", LuaGameSetFlag},
+                                   luaL_Reg{"victory", LuaGameVictory}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kInput{luaL_Reg{"rumble", LuaInputRumble}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kAudio{luaL_Reg{"play_se", LuaAudioPlaySe},
+                                    luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kUi{luaL_Reg{"toast", LuaUiToast}, luaL_Reg{nullptr, nullptr}};
+        RegisterGlobalTable(state, "data", kData.data());
+        RegisterGlobalTable(state, "party", kParty.data());
+        RegisterGlobalTable(state, "inventory", kInventory.data());
+        RegisterGlobalTable(state, "game", kGame.data());
+        RegisterGlobalTable(state, "input", kInput.data());
+        RegisterGlobalTable(state, "audio", kAudio.data());
+        RegisterGlobalTable(state, "ui", kUi.data());
         if (HasCapability(kInternalsCapability))
         {
-            constexpr std::array kInternalsFuncs{
-                luaL_Reg{"has", LuaInternalsHas},
-                luaL_Reg{nullptr, nullptr},
-            };
-            luaL_register(state, "internals", kInternalsFuncs.data());
-            lua_pop(state, 1);
+            constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},
+                                            luaL_Reg{nullptr, nullptr}};
+            RegisterGlobalTable(state, "internals", kInternals.data());
         }
     }
 
@@ -1028,6 +1524,7 @@ struct Vm::Impl
             luaL_Reg{"func", LuaModsFunc}, luaL_Reg{"toggle", LuaModsToggle},
             luaL_Reg{"cap", LuaModsCap},   luaL_Reg{"opcode", LuaModsOpcode},
             luaL_Reg{"rng", LuaModsRng},   luaL_Reg{"log", LuaModsLog},
+            luaL_Reg{"emit", LuaModsEmit}, luaL_Reg{"on_custom", LuaModsOnCustom},
             luaL_Reg{nullptr, nullptr},
         };
         luaL_register(thread, nullptr, kModFuncs.data());
@@ -1626,6 +2123,30 @@ struct Vm::Impl
         return 0;
     }
 
+    std::expected<void, std::string>
+    LoadHelperModules(const std::map<std::string, std::string>* scripts)
+    {
+        if (scripts == nullptr)
+        {
+            return {};
+        }
+        constexpr std::string_view kSuffix = ".luau";
+        for (const auto& [file, source] : *scripts)
+        {
+            if (file == "control.luau" || file == "data.luau" || !file.ends_with(kSuffix))
+            {
+                continue;
+            }
+            if (auto loaded =
+                    CompileAndRun(file.substr(0, file.size() - kSuffix.size()), source, true);
+                !loaded)
+            {
+                return loaded;
+            }
+        }
+        return {};
+    }
+
     std::expected<void, std::string> Extensions(const VmConfig& config)
     {
         m_records = config.records;
@@ -1633,22 +2154,16 @@ struct Vm::Impl
         {
             return setup;
         }
-        if (config.scripts)
+        for (const auto& [mod_name, mod_source] : kSdkModules)
         {
-            for (const auto& [file, source] : *config.scripts)
+            if (auto loaded = CompileAndRun(mod_name, mod_source, true); !loaded)
             {
-                constexpr std::string_view kSuffix = ".luau";
-                if (file == "control.luau" || file == "data.luau" || !file.ends_with(kSuffix))
-                {
-                    continue;
-                }
-                if (auto loaded =
-                        CompileAndRun(file.substr(0, file.size() - kSuffix.size()), source, true);
-                    !loaded)
-                {
-                    return loaded;
-                }
+                return loaded;
             }
+        }
+        if (auto helpers = LoadHelperModules(config.scripts); !helpers)
+        {
+            return helpers;
         }
         m_in_load = true;
         auto result = CompileAndRun("bof3", kApiLibrary);
@@ -1673,6 +2188,11 @@ struct Vm::Impl
     Limits m_limits;
     IModActions* m_actions = nullptr;
     std::uint64_t m_rng_state = 1U;
+    std::uint64_t m_rng_base_seed = 1U;
+    std::map<std::string, Xoshiro256PlusPlus, std::less<>> m_domain_rngs;
+    std::map<std::string, std::vector<int>, std::less<>> m_custom_events;
+    CustomEventCallback m_custom_callback;
+    unsigned m_custom_depth = 0U;
     bool m_internals_consent = false;
     bool m_in_data_stage = false;
     std::size_t m_heap_used = 0;
@@ -2250,6 +2770,16 @@ bool Vm::RestoreStorage(std::string_view encoded)
 const Vm::Catalog& Vm::Translations() const
 {
     return m_impl->m_text;
+}
+
+void Vm::SetCustomEventCallback(CustomEventCallback callback)
+{
+    m_impl->m_custom_callback = std::move(callback);
+}
+
+void Vm::DeliverCustom(std::string_view event, std::string_view payload)
+{
+    m_impl->DeliverCustomImpl(event, payload);
 }
 
 bool Vm::Disabled() const

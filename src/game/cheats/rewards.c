@@ -1094,7 +1094,7 @@ static void HandleFairyTickEvent(va_list context)
     (void)context;
     for (tick = 1; tick < s_options.fairy_speed; ++tick)
     {
-        func_801C2018();
+        Game_UpdatePostBattleProgress();
     }
 }
 

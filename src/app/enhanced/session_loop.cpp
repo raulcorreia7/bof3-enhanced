@@ -1,5 +1,5 @@
 #ifdef BOF3_MOD_MANAGER
-#include "features/mods/script_session.h"
+#  include "features/mods/script_session.h"
 #endif
 #include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
@@ -401,6 +401,28 @@ void PlayImpact(Session& app, machine::BattleHealth before)
     }
 }
 
+#ifdef BOF3_MOD_MANAGER
+ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
+{
+    return ScriptHostCallbacks{
+        .rumble =
+            [&app](std::uint16_t low, std::uint16_t high, std::uint32_t ms)
+        {
+            if (Windowed(app.options) && app.options.input_script.empty() &&
+                app.options.soak_seed == 0 && frontend::IsWindowFocused() &&
+                !SessionAssistsLocked(app))
+            {
+                (void)app.input.Rumble(low, high, ms);
+            }
+        },
+        .rumble_strength = [&app]() { return app.settings.vibration_strength; },
+        .assists_locked = [&app]() { return SessionAssistsLocked(app); },
+        .toast = [&app](std::string_view text, std::string_view style)
+        { app.overlay.ShowToast(text, style); },
+    };
+}
+#endif
+
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
 #ifdef BOF3_MOD_MANAGER
@@ -416,6 +438,7 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
             {
                 app.scripts =
                     std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
+                app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
             }
             app.scripts->Load(app.mods, app.options.victory_seed);
         }

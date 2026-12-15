@@ -10,17 +10,20 @@
 #include "engine/asset_cache.h"
 #include "engine/asset_mount.h"
 #include "engine/asset_source.h"
+#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
 #include "engine/perf_loading.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #ifdef BOF3_MOD_MANAGER
-#include "engine/media/opening.h"
-#include "features/mods/mod_store.h"
+#  include "engine/media/opening.h"
+#  include "features/mods/mod_manager.h"
+#  include "features/mods/mod_store.h"
+#  include "features/mods/v1/manifest.h"
 #endif
 #ifdef BOF3_TEXTURE_PACK
-#include "engine/media/textures.h"
+#  include "engine/media/textures.h"
 #endif
 #include "engine/diagnostics/metrics.h"
 #include "engine/saves/saves.h"
@@ -416,8 +419,39 @@ std::string SimulationRules(const Session& app)
 
 std::string RecordingRules(const Session& app)
 {
-    return std::format("{} rng={} skip_logo={}", SimulationRules(app),
-                       RngModeLogName(app.settings.rng_mode), app.settings.skip_logo);
+    std::string out = std::format("{} rng={} skip_logo={}", SimulationRules(app),
+                                  RngModeLogName(app.settings.rng_mode), app.settings.skip_logo);
+    if (app.options.victory_seed != 0U)
+    {
+        out += std::format(" seed={}", app.options.victory_seed);
+    }
+    return out;
+}
+
+SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app)
+{
+    SaveStateEnvelope env{
+        .disc_sha256 = app.disc_sha256,
+        .toggles_digest = ComputeTogglesDigest(SimulationRules(app)),
+    };
+#ifdef BOF3_MOD_MANAGER
+    const std::string manifest = app.mods.Manifest();
+    std::size_t pos = 0U;
+    while (pos < manifest.size())
+    {
+        const std::size_t nl = manifest.find('\n', pos);
+        const std::string_view line = nl == std::string_view::npos
+                                          ? std::string_view(manifest).substr(pos)
+                                          : std::string_view(manifest).substr(pos, nl - pos);
+        if (!line.empty())
+        {
+            env.enabled_mods.emplace_back(line);
+        }
+        pos = nl == std::string_view::npos ? manifest.size() : nl + 1U;
+    }
+    std::ranges::sort(env.enabled_mods);
+#endif
+    return env;
 }
 
 void ApplySessionRules(const Session& app)
@@ -506,32 +540,80 @@ void ConnectStoreInstall(OverlayConfig& config, Session& app, const StoreCatalog
     };
 }
 
+std::string FindInstalledModVersion(const ModManager& mods, std::string_view id)
+{
+    for (const InstalledMod& item : mods.Items())
+    {
+        if (item.pack.id == id && item.pack.mod && item.pack.mod->version)
+        {
+            return *item.pack.mod->version;
+        }
+    }
+    return {};
+}
+
+std::string ReadInstalledPackSha(const std::filesystem::path& pk4, bool exists)
+{
+    if (!exists)
+    {
+        return {};
+    }
+    const auto bytes = core::ReadFileBytes(pk4, nullptr);
+    if (!bytes)
+    {
+        return {};
+    }
+    const std::string_view view(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    return ComputeTogglesDigest(view);
+}
+
+ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
+                               const std::filesystem::path& dir, std::string_view engine_ver)
+{
+    const std::filesystem::path pk4 = dir / std::format("{}.pk4", entry.id);
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(pk4, ec) && !ec;
+    std::string installed_ver = FindInstalledModVersion(app.mods, entry.id);
+    const std::string installed_sha = ReadInstalledPackSha(pk4, exists);
+    const ModUpdateStatus status = CheckModUpdateStatus(entry, installed_ver, exists, installed_sha,
+                                                        modding::v1::kApiRevision, engine_ver);
+    return ModStoreItem{
+        .id = entry.id,
+        .name = entry.name,
+        .description = entry.description,
+        .version = entry.version,
+        .installed_version = std::move(installed_ver),
+        .badge = status.badge,
+        .incompatible_reason = status.reason,
+        .installed = exists,
+        .update_available = status.state == ModUpdateState::UpdateAvailable,
+        .incompatible = status.state == ModUpdateState::Incompatible,
+    };
+}
+
+std::string RefreshModStoreCatalog(const Session& app, std::vector<StorePackEntry>& catalog,
+                                   std::vector<ModStoreItem>& out)
+{
+    const StoreCatalogResult fetched = FetchModCatalog();
+    if (!fetched.ok)
+    {
+        return fetched.error;
+    }
+    catalog = fetched.entries;
+    const std::filesystem::path dir = app.mods.Directory();
+    const std::string_view engine_ver = GetBuildInfo().version;
+    for (const StorePackEntry& entry : catalog)
+    {
+        out.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
+    }
+    return {};
+}
+
 void ConnectModStore(OverlayConfig& config, Session& app)
 {
     auto catalog = std::make_shared<std::vector<StorePackEntry>>();
     config.mod_store_refresh = [&app, catalog](std::vector<ModStoreItem>& out) -> std::string
-    {
-        const StoreCatalogResult fetched = FetchModCatalog();
-        if (!fetched.ok)
-        {
-            return fetched.error;
-        }
-        *catalog = fetched.entries;
-        const std::filesystem::path dir = app.mods.Directory();
-        for (const StorePackEntry& entry : *catalog)
-        {
-            std::error_code ec;
-            const bool exists =
-                std::filesystem::exists(dir / std::format("{}.pk4", entry.id), ec) && !ec;
-            out.push_back(ModStoreItem{
-                .id = entry.id,
-                .name = entry.name,
-                .description = entry.description,
-                .installed = exists,
-            });
-        }
-        return {};
-    };
+    { return RefreshModStoreCatalog(app, *catalog, out); };
     ConnectStoreInstall(config, app, catalog);
     config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
     {
@@ -622,6 +704,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .open_card_save = [&app]() { return OpenCardSave(app); },
         .save_suspend = [&app]() { return SaveSuspendNow(app); },
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
+        .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
         .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
@@ -715,30 +798,103 @@ bool PromptResumeBeforeCrash()
         "Resume before crash", "Start fresh");
 }
 
+std::filesystem::path ResolveCrashRoot(const Session& app);
+
+bool CanPromptCrashRecovery(const Options& options) noexcept
+{
+    return options.load_snapshot.empty() && Windowed(options) && !options.offscreen &&
+           !frontend::IsHeadlessMode() && !frontend::IsWindowlessVideoDriver();
+}
+
+std::filesystem::path WriteCrashRecoveryZip(const Session& app,
+                                            const std::filesystem::path& crash_root,
+                                            const std::optional<PendingCrashInfo>& pending,
+                                            const std::filesystem::path& resume_path)
+{
+    CrashBundleInputs inputs{
+        .config_path = app.settings_file,
+        .log_path = core::Log::Path(),
+        .backup_state_path = resume_path,
+    };
+#ifdef BOF3_MOD_MANAGER
+    inputs.mods_enabled_path = app.mods.SelectionPath();
+#endif
+    std::filesystem::path resume_zip;
+    const std::filesystem::path bundle_dir =
+        pending ? pending->bundle_dir : std::filesystem::path{};
+    (void)BuildCrashResumeZip(crash_root, bundle_dir, inputs, &resume_zip);
+    return resume_zip;
+}
+
+bool AskCrashRecoveryChoice(Session& app, const std::optional<PendingCrashInfo>& pending,
+                            const std::filesystem::path& crash_root,
+                            const std::filesystem::path& resume_zip, bool can_resume)
+{
+    const std::string summary =
+        pending ? pending->summary
+                : std::string("The previous session ended unexpectedly. Resume from the last "
+                              "automatic backup?");
+    HoldHangWatch(app, true);
+    const bool resume =
+        app.overlay.IsInstalled()
+            ? (app.overlay.RunCrashRecovery(summary, crash_root, resume_zip, can_resume) ==
+               CrashRecoveryChoice::Resume)
+            : (can_resume && PromptResumeBeforeCrash());
+    HoldHangWatch(app, false);
+    return resume;
+}
+
+std::filesystem::path PickCrashResumePath(const std::optional<PendingCrashInfo>& pending,
+                                          const std::filesystem::path& backup_path)
+{
+    return pending ? pending->resume_state : backup_path;
+}
+
+bool HasExistingFile(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    return !path.empty() && std::filesystem::exists(path, ec);
+}
+
 void MaybePromptAndRestoreCrashBackup(Session& app)
 {
-    if (!app.crash_backup.HasPendingPrompt() || !app.machine)
+    const bool has_backup = app.crash_backup.HasPendingPrompt();
+    const std::filesystem::path backup_path =
+        has_backup ? app.crash_backup.BackupPath() : std::filesystem::path{};
+    const std::filesystem::path crash_root = ResolveCrashRoot(app);
+    const auto pending = (!app.options.vanilla && app.options.load_snapshot.empty())
+                             ? FindLatestPendingCrash(crash_root, backup_path)
+                             : std::nullopt;
+    if ((!has_backup && !pending) || !app.machine)
     {
         return;
     }
-    app.crash_backup.ClearPendingPrompt();
-    if (!app.options.load_snapshot.empty())
+    if (has_backup)
+    {
+        app.crash_backup.ClearPendingPrompt();
+    }
+    if (!CanPromptCrashRecovery(app.options))
     {
         app.crash_backup.ResolvePendingRecovery();
         return;
     }
-    HoldHangWatch(app, true);
-    const bool resume = PromptResumeBeforeCrash();
-    HoldHangWatch(app, false);
-    if (!resume)
+    const std::filesystem::path resume_path = PickCrashResumePath(pending, backup_path);
+    const bool can_resume = HasExistingFile(resume_path);
+    const std::filesystem::path resume_zip =
+        WriteCrashRecoveryZip(app, crash_root, pending, resume_path);
+    const bool resume = AskCrashRecoveryChoice(app, pending, crash_root, resume_zip, can_resume);
+    if (pending)
+    {
+        (void)DismissPendingCrash(pending->bundle_dir);
+    }
+    if (!resume || !can_resume)
     {
         app.crash_backup.ResolvePendingRecovery();
         return;
     }
-    app.options.load_snapshot = app.crash_backup.BackupPath();
+    app.options.load_snapshot = resume_path;
     app.crash_backup_restore = true;
-    core::Log::Info("state", "scheduled crash backup restore from \"{}\"",
-                    app.crash_backup.BackupPath().string());
+    core::Log::Info("state", "scheduled crash backup restore from \"{}\"", resume_path.string());
 }
 
 void BeginCrashBackupSession(Session& app)
@@ -1095,8 +1251,20 @@ static void LoadLaunchSettings(Session& app, const machine::Game& game,
     app.launch_overrides.file = app.settings;
     std::string override_err;
     const bool overrides_ok = ApplyCliSettingOverrides(app.options, app.settings, &override_err);
+    if (!app.script.replay_rules.empty())
+    {
+        ReplayHeader header;
+        if (ParseReplayHeader(app.script.replay_rules, header))
+        {
+            ApplyReplayHeader(header, app.options, app.settings);
+        }
+    }
     app.launch_overrides.launch = app.settings;
     ConfigureLogging(app, exe_dir, settings_dir);
+    if (!app.script.replay_rules.empty())
+    {
+        core::Log::Info("input", "applied self-contained replay header rules");
+    }
 
     if (!overrides_ok)
     {
@@ -1210,6 +1378,7 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         return nullptr;
     }
 #endif
+    app.disc_sha256 = ComputeDiscIdentitySha256(*disc, game.boot_exe);
     app.achievements.Start(*disc, game.read_area);
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;
@@ -1419,12 +1588,12 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
         return false;
     }
 #ifdef BOF3_MOD_MANAGER
-#ifdef BOF3_TEXTURE_PACK
+#  ifdef BOF3_TEXTURE_PACK
     if (!InstallTextures(app.options, &app.settings, &app.disk_worker))
     {
         return false;
     }
-#endif
+#  endif
     InstallOpeningIfAvailable(app);
 #endif
     return true;
@@ -1599,6 +1768,13 @@ void SyncSessionAssistPolicy(Session& app)
         return;
     }
     app.ra_hardcore_enforced = hardcore;
+#ifdef BOF3_MOD_MANAGER
+    app.mods.SetHardcore(hardcore);
+    if (hardcore)
+    {
+        app.scripts.reset();
+    }
+#endif
     OnOverlaySettingsChanged(app);
     if (hardcore)
     {

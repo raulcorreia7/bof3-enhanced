@@ -159,7 +159,7 @@ static int TestFairyMerchantProgress(void)
     g_SaveData.battle_count = 100;
     // The first merchant room has an 8-byte record with level and battle stamp.
     g_FairyRooms[0] = FAIRY_ROOM_MERCHANT;
-    *D_801457AA = 1;
+    g_FairyRoomStyles[0] = 1;
 
     Fairy_ProgressType5Rooms();
     CHECK(*D_801457AB == 1 && D_801457AC == 100 && g_FairyVillageUpdateCount == 0);
@@ -180,7 +180,7 @@ static int TestFairyMerchantProgress(void)
     g_SaveData.battle_count = 114;
     Fairy_ProgressType5Rooms();
     CHECK(*D_801457AB == 2 && D_801457AC == 114 && g_FairyVillageUpdateCount == 1);
-    CHECK(D_80145E60[0].type == 0 && D_80145E60[0].fairy == 0);
+    CHECK(g_FairyVillageUpdates[0].type == 0 && g_FairyVillageUpdates[0].fairy == 0);
 
     g_SaveData.battle_count = 200;
     Fairy_ProgressType5Rooms();
@@ -310,16 +310,15 @@ static int TestVitalItemCounts(void)
     CHECK(g_SaveData.vital_item_ids[1] == VITAL_ITEM_EGG);
     CHECK(CountVitalIds(VITAL_ITEM_WALLET) == 1);
 
-    // Adding it again must not duplicate the slot or disturb the others.
+    // Adding it again succeeds without duplicating or stacking the vital slot.
     CHECK(Item_Add(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 1, 0));
     CHECK(CountVitalIds(VITAL_ITEM_WALLET) == 1);
-    CHECK(Item_Count(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 0) != 0);
+    CHECK(Item_Count(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 0) == 1);
 
-    // The manor wallet removal (twice, matching the two adds), then the return
-    // through the scenario step itself.
-    CHECK(Item_Remove(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 1, 0));
-    CHECK(Item_Remove(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 1, 0));
+    // Vital items are presence-only: the first removal clears the slot and a second returns 0.
+    CHECK(Item_Remove(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 1, 0) == 1);
     CHECK(!Item_VitalHas(VITAL_ITEM_WALLET));
+    CHECK(Item_Remove(ITEM_CATEGORY_VITAL, VITAL_ITEM_WALLET, 1, 0) == 0);
     {
         static u32 scene_flags[8];
 

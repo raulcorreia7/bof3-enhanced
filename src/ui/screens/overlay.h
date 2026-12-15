@@ -51,6 +51,7 @@ class COverlayBridge;
 class DiskWorker;
 class IInput;
 struct OverlayState;
+struct SaveStateEnvelope;
 
 void SyncRestoredRng(machine::Machine& machine, Settings* settings, bool vanilla);
 
@@ -59,6 +60,13 @@ enum class BootPhase : std::uint8_t
     Running = 0,
     Picker = 1,
     Fatal = 2,
+    CrashRecovery = 3,
+};
+
+enum class CrashRecoveryChoice : std::uint8_t
+{
+    Dismiss = 0,
+    Resume = 1,
 };
 
 struct ModStoreItem
@@ -66,7 +74,13 @@ struct ModStoreItem
     std::string id;
     std::string name;
     std::string description;
+    std::string version;
+    std::string installed_version;
+    std::string badge;
+    std::string incompatible_reason;
     bool installed = false;
+    bool update_available = false;
+    bool incompatible = false;
 };
 
 struct OverlayConfig
@@ -104,6 +118,7 @@ struct OverlayConfig
     std::function<bool(std::size_t, std::size_t, int)> set_mod_setting = {};
     std::function<bool(std::size_t)> toggle_mod = {};
     std::function<std::string()> mod_manifest = {};
+    std::function<SaveStateEnvelope()> save_envelope = {};
     std::function<std::string(std::vector<ModStoreItem>&)> mod_store_refresh = {};
     std::function<std::pair<bool, std::string>(std::string_view)> mod_store_install = {};
     std::function<std::pair<bool, std::string>(std::string_view)> mod_store_remove = {};
@@ -136,12 +151,18 @@ public:
 
     void Install(const OverlayConfig& config);
     void Close();
+    [[nodiscard]] bool IsInstalled() const noexcept;
+    [[nodiscard]] CrashRecoveryChoice RunCrashRecovery(std::string_view summary,
+                                                       const std::filesystem::path& crash_folder,
+                                                       const std::filesystem::path& resume_zip,
+                                                       bool can_resume);
 
     [[nodiscard]] bool IsPaused() const;
     [[nodiscard]] unsigned FastForwardSteps() const;
     [[nodiscard]] bool IsUncappedFastForward() const;
 
     void ShowMessage(std::string_view message);
+    void ShowToast(std::string_view message, std::string_view style = "info");
     void PlayCue(std::string_view cue);
     void StepPaused();
     [[nodiscard]] bool ProcessPendingSaveState();

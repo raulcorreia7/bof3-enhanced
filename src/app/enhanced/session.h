@@ -11,8 +11,8 @@
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #ifdef BOF3_MOD_MANAGER
-#include "features/mods/mod_manager.h"
-#include "features/mods/script_session.h"
+#  include "features/mods/mod_manager.h"
+#  include "features/mods/script_session.h"
 #endif
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
@@ -175,6 +175,7 @@ struct Session
     std::shared_ptr<AssetSource> asset_vfs;
     std::shared_ptr<BoundedByteLruCache> asset_cache;
     std::string asset_fingerprint;
+    std::string disc_sha256;
     CSDLInput input;
     std::uint32_t soak_state = 0;
     int soak_hold = 0;

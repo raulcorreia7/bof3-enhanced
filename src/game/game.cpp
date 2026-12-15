@@ -9,7 +9,7 @@
 
 #include "mod/mod_api_v1.h"
 #ifdef PORT_TEXT_HOOKS
-#include "game/text/text_service.h"
+#  include "game/text/text_service.h"
 #endif
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
@@ -86,6 +86,26 @@ void RegisterBootCallbacks()
     psx::CdDrive::RegisterAllowedCallback(Bof3XaSyncCallback());
 }
 
+game::EmiLoaderBindings BuildEmiBindings() noexcept
+{
+    return game::EmiLoaderBindings{
+        .exe_image_name = "exe/slus_004_22",
+        .slot_lbas = g_EmiSlotLbas,
+        .slot_count = kDiscCatalog.size(),
+        .step = NativeEmiStepPtr(),
+#ifdef PORT_TEXT_HOOKS
+        .on_transfer =
+            [](std::uint32_t base, std::uint32_t size)
+        {
+            std::uint32_t file = 0;
+            std::uint32_t entry = 0;
+            NativeTextSource(&file, &entry);
+            TextTransfer(base, size, file, entry);
+        },
+#endif
+    };
+}
+
 bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     if (!psx::TryBindDefaultArenas(s_psx_arenas, s_psx_scratchpad) ||
@@ -121,23 +141,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     psx::SetPrimitiveOwner(&Bof3FieldOwner,
                            {&Bof3RaisedSurface, &Bof3CaptureOwners, &Bof3RestoreOwners});
     overlays.SetSlotHooks(NativeSlotHooks());
-    const game::EmiLoaderBindings bindings{
-        .exe_image_name = "exe/slus_004_22",
-        .slot_lbas = g_EmiSlotLbas,
-        .slot_count = kDiscCatalog.size(),
-        .step = NativeEmiStepPtr(),
-#ifdef PORT_TEXT_HOOKS
-        .on_transfer =
-            [](std::uint32_t base, std::uint32_t size)
-        {
-            std::uint32_t file = 0;
-            std::uint32_t entry = 0;
-            NativeTextSource(&file, &entry);
-            TextTransfer(base, size, file, entry);
-        },
-#endif
-    };
-    return game::InstallEmiLoader(overlays, disc, bindings);
+    return game::InstallEmiLoader(overlays, disc, BuildEmiBindings());
 }
 
 void RunMain()
@@ -157,7 +161,7 @@ machine::CardSaveReadiness ReadCardSaveReadiness()
     return static_cast<machine::CardSaveReadiness>(Bof3CardSaveReadiness());
 }
 
-bool OpenBof3CardSave()
+bool OpenCardSave()
 {
     const auto sites = psx::CurrentResumeSites();
     return sites && psx::IsGameLoopSites(*sites) && Bof3OpenCardSave() != 0;
@@ -188,7 +192,7 @@ const machine::Game& GameDescriptor()
         .on_boot = &OnBoot,
         .main = &RunMain,
         .resume_game_loop = &Bof3ResumeGameLoop,
-        .open_card_save = &OpenBof3CardSave,
+        .open_card_save = &OpenCardSave,
         .card_save_readiness = &ReadCardSaveReadiness,
 
 #ifdef BOF3_RETROACHIEVEMENTS

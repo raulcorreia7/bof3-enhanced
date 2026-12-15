@@ -32,7 +32,7 @@
 #include "runtime/overlay_registry.h"
 #include "ui/screens/overlay.h"
 #ifdef BOF3_WITH_SIM
-#include "runtime/sim_setup.h"
+#  include "runtime/sim_setup.h"
 #endif
 
 #include <algorithm>
@@ -59,13 +59,13 @@
 #include <vector>
 
 #ifndef _WIN32
-#include <csignal>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
+#  include <csignal>
+#  include <sys/types.h>
+#  include <sys/wait.h>
+#  include <unistd.h>
 #endif
 #if defined(__GLIBC__)
-#include <malloc.h>
+#  include <malloc.h>
 #endif
 
 // NOLINTNEXTLINE(readability-identifier-naming)

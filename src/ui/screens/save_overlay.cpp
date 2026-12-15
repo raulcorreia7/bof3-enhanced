@@ -179,7 +179,21 @@ psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& m
     {
         return err;
     }
-    return AttachSlotMeta(raw_snapshot, meta, out);
+    if (const auto err = AttachSlotMeta(raw_snapshot, meta, out); err != psx::SnapshotError::Ok)
+    {
+        return err;
+    }
+    if (ov.cfg.save_envelope)
+    {
+        std::vector<std::uint8_t> wrapped;
+        if (const auto err = AttachSaveEnvelope(out, ov.cfg.save_envelope(), wrapped);
+            err != psx::SnapshotError::Ok)
+        {
+            return err;
+        }
+        out = std::move(wrapped);
+    }
+    return psx::SnapshotError::Ok;
 }
 
 std::string_view SnapshotFailureReason(psx::SnapshotError error, std::string_view boundary_hint)
@@ -206,6 +220,29 @@ void UpdateSavedSlotCard(OverlayState& ov, int slot, const SnapshotSlotMeta& met
 void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& path,
                       std::span<const std::uint8_t> snapshot)
 {
+    if (ov.cfg.save_envelope)
+    {
+        SaveStateEnvelope saved;
+        const SaveEnvelopeStatus env_status = ReadSaveEnvelope(snapshot, saved);
+        if (env_status == SaveEnvelopeStatus::Invalid)
+        {
+            core::Log::Warn("state", "slot {} has invalid metadata envelope", slot);
+            PushToast(ov, std::format("Loaded Slot {} — save metadata invalid", slot),
+                      theme::kDanger);
+            return;
+        }
+        if (env_status == SaveEnvelopeStatus::Match)
+        {
+            const SaveEnvelopeCheck check = CompareSaveEnvelope(saved, ov.cfg.save_envelope());
+            if (check.status == SaveEnvelopeStatus::Mismatch)
+            {
+                core::Log::Warn("state", "slot {}: {}", slot, check.warning);
+                PushToast(ov, std::format("Loaded Slot {} — {}", slot, check.warning),
+                          theme::kDanger);
+                return;
+            }
+        }
+    }
     const auto manifest = ov.cfg.mod_manifest ? ov.cfg.mod_manifest() : std::string{};
     switch (CheckSaveSlotModManifest(path, snapshot, manifest))
     {

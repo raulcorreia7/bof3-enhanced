@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -88,6 +89,35 @@ struct CrashSharePaths
 [[nodiscard]] std::filesystem::path
 ShareLatestPendingCrashBundle(const std::filesystem::path& crash_root,
                               const CrashSharePaths& paths);
+
+struct CrashBundleInputs
+{
+    std::filesystem::path config_path{};
+    std::filesystem::path mods_enabled_path{};
+    std::filesystem::path log_path{};
+    std::filesystem::path backup_state_path{};
+    std::string timestamp_override{};
+};
+
+struct PendingCrashInfo
+{
+    std::filesystem::path bundle_dir{};
+    std::filesystem::path resume_state{};
+    std::filesystem::path resume_zip{};
+    std::string summary{};
+    bool has_resume_state = false;
+};
+
+[[nodiscard]] bool BuildCrashResumeZip(const std::filesystem::path& crash_root,
+                                       const std::filesystem::path& bundle_dir,
+                                       const CrashBundleInputs& inputs,
+                                       std::filesystem::path* out_zip = nullptr);
+
+[[nodiscard]] std::optional<PendingCrashInfo>
+FindLatestPendingCrash(const std::filesystem::path& crash_root,
+                       const std::filesystem::path& backup_state_path = {});
+
+[[nodiscard]] bool DismissPendingCrash(const std::filesystem::path& bundle_dir);
 
 class CCrashReporter
 {
