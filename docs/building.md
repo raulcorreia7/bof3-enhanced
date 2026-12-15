@@ -40,9 +40,7 @@ make setup                        # fetch the PsyZ, SDL3, and bof3-decomp submod
 make build                        # build build/linux-x64/bof3-enhanced (playable Debug, -Og -g3)
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x64 --output-on-failure
 make build PRESET=linux-x64-release  # build Release (-O2 -DNDEBUG + LTO)
-make package                      # package bof3-enhanced and bof3-classic under build/linux-x64-release/dist/
-make package FLAVOR=classic       # package one edition: classic or enhanced
-make package PRESET=classic-desktop FLAVOR=classic  # build only Classic
+make package                      # package bof3-enhanced under build/linux-x64-release/dist/
 ```
 
 For local development, run `make setup` once to fetch pinned submodules. Then configure with

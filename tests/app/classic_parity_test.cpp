@@ -1,4 +1,4 @@
-#include "app/classic/config.h"
+#include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
 #include "console/memcard.h"
 #include "console/pad_bits.h"
@@ -155,29 +155,9 @@ bool VerifyMemCardCompatibility(const std::filesystem::path& work_dir)
     {
         return false;
     }
-    const auto legacy_path = work_dir / "chocolate.cfg";
-    constexpr std::string_view kLegacyText = "card1 = legacy.mcr\n";
-    const std::span<const std::uint8_t> legacy_bytes(
-        reinterpret_cast<const std::uint8_t*>(kLegacyText.data()), kLegacyText.size());
-    if (!core::WriteFileAtomic(legacy_path, legacy_bytes) ||
-        classic::LoadConfig({}, work_dir).card1 != "legacy.mcr")
-    {
-        return false;
-    }
-    const std::string cfg_text = "card1 = \"" + (work_dir / "card1.mcr").generic_string() + "\"\n";
-    const std::span<const std::uint8_t> cfg_bytes(
-        reinterpret_cast<const std::uint8_t*>(cfg_text.data()), cfg_text.size());
-    if (!core::WriteFileAtomic(work_dir / "classic.cfg", cfg_bytes))
-    {
-        return false;
-    }
-    const classic::Config cfg = classic::LoadConfig(work_dir, work_dir);
-    if (cfg.card1 != work_dir / "card1.mcr")
-    {
-        return false;
-    }
+    const auto card_path = work_dir / "card1.mcr";
     psx::CDiskCardStore reader(work_dir);
-    reader.SetCardPath(0, cfg.card1);
+    reader.SetCardPath(0, card_path);
     std::vector<std::uint8_t> loaded(psx::kMemCardSize, 0U);
     return reader.Read(0, loaded) == psx::CardReadStatus::Ok && loaded == card &&
            psx::IsMemCardImage(loaded) && psx::IsMemCardSlotOccupied(loaded, 1);
@@ -252,10 +232,29 @@ std::filesystem::path ParseEnhancedBinArg(int argc, char** argv)
     return {};
 }
 
+void ApplyFaithfulDefaults()
+{
+    frontend::SetWindowTitle("Breath of Fire III (Vanilla Reference)");
+    frontend::SetInternalResolution(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::ConsolePar));
+    frontend::SetPresentLinearFilter(false);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+    frontend::SetChromaSmoothing(false);
+    frontend::SetAntiAliasMode(0);
+    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    frontend::SetTextureScaleAlgo(0);
+    frontend::SetTextureScale(0);
+    frontend::SetFlashReduction(false);
+    psx::SetFastCdLoad(false);
+}
+
 std::unique_ptr<machine::Machine> StartClassicMachine(psx::IDiscSource& disc,
                                                       const machine::Game& game)
 {
-    classic::ApplyFaithfulDefaults(false, "Breath of Fire III (Classic)");
+    ApplyFaithfulDefaults();
     frontend::SetHeadlessMode(true);
     frontend::SetVsyncMode(frontend::kVsyncLimitless);
     if (!frontend::InitHostPlatform())

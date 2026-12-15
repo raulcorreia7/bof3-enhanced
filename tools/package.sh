@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
 # Packages a configured and built CMake tree into release archives with CPack.
 #
-# Usage: tools/package.sh BUILD_DIR [all|enhanced|classic]
+# Usage: tools/package.sh BUILD_DIR [enhanced]
 #   enhanced    bof3-enhanced with the port's enhancements, README.md and NOTICE.
-#   classic     bof3-classic, the faithful PS1 frontend, with classic.md and NOTICE.
 # Archives land in BUILD_DIR/dist; their paths are printed one per line on stdout.
 set -euo pipefail
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "Usage: $0 BUILD_DIR [all|enhanced|classic]" >&2
+    echo "Usage: $0 BUILD_DIR [enhanced]" >&2
     exit 2
 fi
 
 build_dir="$(cd "$1" && pwd)"
-edition="${2:-all}"
+edition="${2:-enhanced}"
 enhanced_config="$build_dir/CPackConfig.cmake"
 dist="$build_dir/dist"
 
 case "$edition" in
-    all | enhanced | classic) ;;
+    all | enhanced) ;;
+    classic)
+        echo "Classic is packaged from the standalone bof3-classic repository" >&2
+        exit 2
+        ;;
     *)
-        echo "Unknown edition '$edition' (want all, enhanced or classic)" >&2
+        echo "Unknown edition '$edition' (want enhanced)" >&2
         exit 2
         ;;
 esac
@@ -71,9 +74,4 @@ package_edition() {
     printf '%s\n' "$archive"
 }
 
-if [ "$edition" = all ] || [ "$edition" = classic ]; then
-    package_edition classic "$build_dir/CPackClassicConfig.cmake"
-fi
-if [ "$edition" = all ] || [ "$edition" = enhanced ]; then
-    package_edition enhanced "$enhanced_config"
-fi
+package_edition enhanced "$enhanced_config"

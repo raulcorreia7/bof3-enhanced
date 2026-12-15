@@ -31,27 +31,10 @@ else
 fi
 
 PKG_BASENAME="$(basename "$PKG_PATH")"
-case "$PKG_BASENAME" in
-    bof3-classic-*) EDITION=classic ;;
-    bof3-enhanced-*) EDITION=enhanced ;;
-    *)
-        if [ -e "$ROOT_DIR/bof3-classic" ] || [ -e "$ROOT_DIR/bof3-classic.exe" ]; then
-            EDITION=classic
-        else
-            EDITION=enhanced
-        fi
-        ;;
-esac
-
-if [ "$EDITION" = classic ]; then
-    GUIDE=classic.md
-    OTHER_EDITION=enhanced
-    ATTRIBUTION=PsyZ
-else
-    GUIDE=README.md
-    OTHER_EDITION=classic
-    ATTRIBUTION=stb
-fi
+EDITION=enhanced
+GUIDE=README.md
+OTHER_EDITION=classic
+ATTRIBUTION=stb
 
 EXE=""
 if [ -e "$ROOT_DIR/bof3-$EDITION.exe" ]; then
@@ -187,55 +170,25 @@ mkdir -p "$WORK_DIR"
         exit 1
     fi
     run_binary --help >/dev/null
-    if [ "$EDITION" = enhanced ]; then
-        rc=0
-        run_binary --vanilla --headless --frames 1 --out no-disc || rc=$?
-        if [ "$rc" -ne 2 ] || ! grep -Fq '"bof3-enhanced DISC", put bof3-enhanced beside' no-disc/log.txt; then
-            echo "Expected exit 2 with the missing-disc hint for bof3-enhanced, got exit $rc" >&2
-            if [ -f no-disc/log.txt ]; then wc -c no-disc/log.txt >&2; fi
-            exit 1
-        fi
-        mv "$ROOT_DIR/$GAME_MOD_NAME" "$ROOT_DIR/$GAME_MOD_NAME.bak"
-        rc=0
-        missing_mod_out="$(run_binary --vanilla --headless --frames 1 --out no-mod 2>&1)" || rc=$?
-        mv "$ROOT_DIR/$GAME_MOD_NAME.bak" "$ROOT_DIR/$GAME_MOD_NAME"
-        if [ "$rc" -ne 2 ] || ! grep -Fq "failed to load game module" <<<"$missing_mod_out" || ! grep -Fq "$GAME_MOD_NAME" <<<"$missing_mod_out"; then
-            echo "Expected exit 2 with missing-module diagnostic for bof3-enhanced, got exit $rc" >&2
-            printf '%s\n' "$missing_mod_out" >&2
-            exit 1
-        fi
-    else
-        rc=0
-        with_mod_out="$(run_binary /tmp/no-such-disc.cue 2>&1)" || rc=$?
-        if [ "$rc" -ne 2 ] || ! grep -Fq "no valid Breath of Fire III" <<<"$with_mod_out" || grep -Fq "failed to load game module" <<<"$with_mod_out"; then
-            echo "Expected exit 2 with missing-disc diagnostic for bof3-classic, got exit $rc" >&2
-            printf '%s\n' "$with_mod_out" >&2
-            exit 1
-        fi
-        mv "$ROOT_DIR/$GAME_MOD_NAME" "$ROOT_DIR/$GAME_MOD_NAME.bak"
-        rc=0
-        missing_mod_out="$(run_binary /tmp/no-such-disc.cue 2>&1)" || rc=$?
-        mv "$ROOT_DIR/$GAME_MOD_NAME.bak" "$ROOT_DIR/$GAME_MOD_NAME"
-        if [ "$rc" -ne 2 ] || ! grep -Fq "failed to load game module" <<<"$missing_mod_out" || ! grep -Fq "$GAME_MOD_NAME" <<<"$missing_mod_out"; then
-            echo "Expected exit 2 with missing-module diagnostic for bof3-classic, got exit $rc" >&2
-            printf '%s\n' "$missing_mod_out" >&2
-            exit 1
-        fi
+    rc=0
+    run_binary --vanilla --headless --frames 1 --out no-disc || rc=$?
+    if [ "$rc" -ne 2 ] || ! grep -Fq '"bof3-enhanced DISC", put bof3-enhanced beside' no-disc/log.txt; then
+        echo "Expected exit 2 with the missing-disc hint for bof3-enhanced, got exit $rc" >&2
+        if [ -f no-disc/log.txt ]; then wc -c no-disc/log.txt >&2; fi
+        exit 1
+    fi
+    mv "$ROOT_DIR/$GAME_MOD_NAME" "$ROOT_DIR/$GAME_MOD_NAME.bak"
+    rc=0
+    missing_mod_out="$(run_binary --vanilla --headless --frames 1 --out no-mod 2>&1)" || rc=$?
+    mv "$ROOT_DIR/$GAME_MOD_NAME.bak" "$ROOT_DIR/$GAME_MOD_NAME"
+    if [ "$rc" -ne 2 ] || ! grep -Fq "failed to load game module" <<<"$missing_mod_out" || ! grep -Fq "$GAME_MOD_NAME" <<<"$missing_mod_out"; then
+        echo "Expected exit 2 with missing-module diagnostic for bof3-enhanced, got exit $rc" >&2
+        printf '%s\n' "$missing_mod_out" >&2
+        exit 1
     fi
     if [ -n "$DISC_PATH" ]; then
-        if [ "$EDITION" = classic ]; then
-            rc=0
-            SDL_VIDEO_DRIVER=offscreen \
-            SDL_AUDIO_DRIVER=dummy \
-            timeout 2s "${binary[@]}" "$DISC_PATH" >/dev/null 2>&1 || rc=$?
-            if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
-                echo "$BIN_NAME exited unexpectedly with status $rc" >&2
-                exit "$rc"
-            fi
-        else
-            SDL_VIDEO_DRIVER=offscreen \
-            SDL_AUDIO_DRIVER=dummy \
-            run_binary "$DISC_PATH" --headless --mute-audio --until image:emi/etc/game/01 --out out
-        fi
+        SDL_VIDEO_DRIVER=offscreen \
+        SDL_AUDIO_DRIVER=dummy \
+        run_binary "$DISC_PATH" --headless --mute-audio --until image:emi/etc/game/01 --out out
     fi
 )

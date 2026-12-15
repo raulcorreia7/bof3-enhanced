@@ -8,14 +8,11 @@ BUILD_DIR := build/$(PRESET)
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
-FLAVOR ?= all
 ANDROID_HOME ?= $(HOME)/Android/sdk
 ANDROID_NDK_VERSION := 30.0.16248370
 ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)
 ANDROID_ABI ?= arm64-v8a
-ANDROID_EDITION ?= all
-ANDROID_TARGETS := $(if $(filter all,$(ANDROID_EDITION)),bof3-classic bof3-enhanced,bof3-$(ANDROID_EDITION))
-ANDROID_BUILD_DIR ?= build/android-$(ANDROID_ABI)$(if $(filter all,$(ANDROID_EDITION)),,-$(ANDROID_EDITION))
+ANDROID_BUILD_DIR ?= build/android-$(ANDROID_ABI)
 ANDROID_TEST_DIR := build/android-tests
 ANDROID_PYTHON ?= $(shell command -v python3)
 
@@ -37,7 +34,7 @@ help: ## Show this list.
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-17s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
 	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR), JOBS=<n>, CHECK=1 (format: verify only),"
-	@echo "  CMAKE_ARGS=..., FLAVOR=$(FLAVOR) (package), ANDROID_EDITION, ANDROID_ABI, ANDROID_HOME and ANDROID_NDK_HOME (android), DISC=<.cue or folder> (run, pgo, sim, soak), SEED and FRAMES (soak), SINCE=<ref> (changelog), VERSION=X.Y.Z, TAG=vX.Y.Z (release)."
+	@echo "  CMAKE_ARGS=..., ANDROID_ABI, ANDROID_HOME and ANDROID_NDK_HOME (android), DISC=<.cue or folder> (run, pgo, sim, soak), SEED and FRAMES (soak), SINCE=<ref> (changelog), VERSION=X.Y.Z, TAG=vX.Y.Z (release)."
 
 presets: ## List all OS/arch CMake presets (default PRESET=linux-x64).
 	@cmake --list-presets
@@ -71,19 +68,19 @@ pgo: ## Train PGO on the suite routes and build the optimized Release binary.
 	cmake --build build/pgo-gen --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
 	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/train
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-use -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=USE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
-	cmake --build build/pgo-use --target bof3-enhanced bof3-classic $(if $(JOBS),-j $(JOBS))
+	cmake --build build/pgo-use --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
 
-package: ## Package release archives via CPack, FLAVOR=all|enhanced|classic.
+package: ## Package Enhanced release archive via CPack.
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
-	tools/package.sh $(PACKAGE_DIR) $(FLAVOR)
+	tools/package.sh $(PACKAGE_DIR)
 
-android: ## Build test-signed APKs: ANDROID_EDITION=all|classic|enhanced, ANDROID_ABI=arm64-v8a|x86_64.
+android: ## Build test-signed Enhanced APK: ANDROID_ABI=arm64-v8a|x86_64.
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset android-arm64 -B "$(ANDROID_BUILD_DIR)" \
 		-DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON \
 		-DBOF3_ANDROID_APP=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(ANDROID_PYTHON)" $(CMAKE_ARGS)
-	cmake --build "$(ANDROID_BUILD_DIR)" --target $(ANDROID_TARGETS) $(if $(JOBS),-j $(JOBS))
+	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" \
-		python3 android/build.py "$(ANDROID_BUILD_DIR)" --edition $(ANDROID_EDITION) --test-sign
+		python3 android/build.py "$(ANDROID_BUILD_DIR)" --test-sign
 
 android-test: ## Test the Android disc import on the host, without a device.
 	javac --release 11 -d $(ANDROID_TEST_DIR) android/Disc.java android/tests/DiscTest.java

@@ -23,19 +23,6 @@
             }
         },
         {
-            "name": "classic-desktop",
-            "displayName": "Standalone Classic desktop application",
-            "inherits": "base",
-            "cacheVariables": {
-                "BOF3_GAME": "ON",
-                "BOF3_ENHANCED": "OFF",
-                "BOF3_SIM": "OFF",
-                "BOF3_FEATURES": "none",
-                "BUILD_TESTING": "OFF",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
             "name": "linux-x64",
             "displayName": "Linux x86_64 (native 64-bit playable default + tests)",
             "inherits": "base",
@@ -278,11 +265,6 @@
         }
     ],
     "buildPresets": [
-        {
-            "name": "classic-desktop",
-            "configurePreset": "classic-desktop",
-            "targets": ["bof3-classic"]
-        },
         {
             "name": "linux-x64",
             "configurePreset": "linux-x64"

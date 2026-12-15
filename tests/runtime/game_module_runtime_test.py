@@ -1,4 +1,4 @@
-"""Verify Enhanced and Classic shared game module loading, edition checks, and link boundaries."""
+"""Verify Enhanced shared game module loading, ABI checks, and link boundaries."""
 
 from __future__ import annotations
 
@@ -80,8 +80,6 @@ def main() -> None:
     parser.add_argument("game_module", type=Path)
     parser.add_argument("bad_abi_module", type=Path)
     parser.add_argument("no_entry_module", type=Path)
-    parser.add_argument("--classic-bin", type=Path)
-    parser.add_argument("--classic-module", type=Path)
     parser.add_argument("--enhanced-map", type=Path)
     parser.add_argument("--nm", default="")
     args = parser.parse_args()
@@ -132,75 +130,6 @@ def main() -> None:
                 f"Expected missing entry error (rc=2), got rc={no_entry.returncode}, stderr={no_entry.stderr!r}"
             )
 
-        if args.classic_bin is not None and args.classic_module is not None:
-            if not args.classic_module.is_file():
-                raise RuntimeError(f"Expected Classic game module at {args.classic_module}")
-            if args.classic_module.resolve() == args.game_module.resolve():
-                raise RuntimeError("Classic and Enhanced game modules must not overwrite each other")
-
-            wrong_for_enhanced = run_bin(
-                args.enhanced_bin,
-                ["--version"],
-                env_override={
-                    "BOF3_GAME_MODULE": str(args.classic_module),
-                    # On Windows the Classic DLL imports its host by executable name.
-                    "PATH": os.pathsep.join((str(args.classic_bin.parent), os.environ["PATH"])),
-                },
-                cwd=cwd,
-            )
-            if wrong_for_enhanced.returncode != 2 or "rejected host ABI" not in wrong_for_enhanced.stderr:
-                raise RuntimeError(
-                    f"Expected wrong-edition rejection on Enhanced, got rc={wrong_for_enhanced.returncode}, "
-                    f"stderr={wrong_for_enhanced.stderr!r}"
-                )
-
-            wrong_for_classic = run_bin(
-                args.classic_bin,
-                [str(cwd / "missing.cue")],
-                env_override={"BOF3_GAME_MODULE": str(args.game_module)},
-                cwd=cwd,
-            )
-            if wrong_for_classic.returncode != 2 or (
-                "rejected host ABI" not in wrong_for_classic.stderr
-                and "failed to load game module" not in wrong_for_classic.stderr
-            ):
-                raise RuntimeError(
-                    f"Expected wrong-edition rejection on Classic, got rc={wrong_for_classic.returncode}, "
-                    f"stderr={wrong_for_classic.stderr!r}"
-                )
-
-            missing_classic = run_bin(
-                args.classic_bin,
-                [str(cwd / "missing.cue")],
-                env_override={
-                    "BOF3_GAME_MODULE": str(args.classic_bin.parent / "missing_classic_game.bin")
-                },
-                cwd=cwd,
-            )
-            if (
-                missing_classic.returncode != 2
-                or "failed to load game module" not in missing_classic.stderr
-            ):
-                raise RuntimeError(
-                    f"Expected missing module error on Classic, got rc={missing_classic.returncode}, "
-                    f"stderr={missing_classic.stderr!r}"
-                )
-
-            classic_from_other_cwd = run_bin(
-                args.classic_bin,
-                [str(cwd / "missing.cue")],
-                cwd=cwd,
-            )
-            if (
-                classic_from_other_cwd.returncode != 2
-                or "failed to load game module" in classic_from_other_cwd.stderr
-                or "rejected host ABI" in classic_from_other_cwd.stderr
-            ):
-                raise RuntimeError(
-                    f"Classic failed to load co-located module from another cwd: "
-                    f"rc={classic_from_other_cwd.returncode}, stderr={classic_from_other_cwd.stderr!r}"
-                )
-
     if args.enhanced_map is not None:
         check_engine_map(args.enhanced_map)
 
@@ -215,16 +144,6 @@ def main() -> None:
                 ("Bof3SaveSlotCodec", re.compile(r"\bBof3SaveSlotCodec\b")),
             ),
         )
-        if args.classic_bin is not None and args.classic_module is not None:
-            check_symbols(
-                args.nm,
-                args.classic_bin,
-                args.classic_module,
-                (
-                    ("SYS_Main", re.compile(r"\bSYS_Main\b")),
-                    ("GameDescriptor", re.compile(r"\bgame::GameDescriptor\b")),
-                ),
-            )
 
 
 if __name__ == "__main__":

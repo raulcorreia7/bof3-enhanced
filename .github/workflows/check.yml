@@ -128,7 +128,7 @@ jobs:
         run: |
           tar -czf lint-context.tar.gz \
             --exclude='*.o' --exclude='*.a' --exclude='*.gch' --exclude='*.pch' \
-            --exclude='dist' --exclude='bof3-enhanced' --exclude='bof3-classic' --exclude='*_test' --exclude='*_tests' \
+            --exclude='dist' --exclude='bof3-enhanced' --exclude='*_test' --exclude='*_tests' \
             --exclude='build/linux-x64/src/game/overlays' \
             build/linux-x64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -239,14 +239,14 @@ jobs:
           make build PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"
           packages="$(tools/package.sh build/linux-x64-release)"
           mapfile -t archives <<< "$packages"
-          test "${#archives[@]}" -eq 2
+          test "${#archives[@]}" -eq 1
           for archive in "${archives[@]}"; do tools/verify-release.sh "$archive"; done
       - name: Build and test Clang (linux-x64-clang)
         if: matrix.check == 'clang'
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
           cmake --build --preset linux-x64-clang
-          for test_name in classic_test classic_symbol_check; do
+          for test_name in core_test engine_test psx_test; do
             ctest --preset linux-x64-clang --output-on-failure --no-tests=error -R "^${test_name}$"
           done
       - if: github.ref == 'refs/heads/main'
