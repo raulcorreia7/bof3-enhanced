@@ -92,6 +92,7 @@ struct InputState
     Vec2 mouse_press_pos{-1.0F, -1.0F};
     float mouse_wheel = 0.0F;
     bool mouse_left_clicked = false;
+    bool mouse_left_down = false;
     bool mouse_right_clicked = false;
     std::array<bool, 4> arrow_down{};
 };

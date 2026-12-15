@@ -130,6 +130,7 @@ struct RewindBarViewData
     bool confirm = false;
     bool cancel = false;
     bool changed = false;
+    bool accept_input = true;
 };
 
 struct OsdToast

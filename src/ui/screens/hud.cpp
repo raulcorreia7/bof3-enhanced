@@ -56,7 +56,7 @@ constexpr float kBannerBgAlpha = 0.94F;
 constexpr float kRewindWidthFrac = 0.62F;
 constexpr float kRewindMinWidthPx = 420.0F;
 constexpr float kRewindMaxWidthPx = 860.0F;
-constexpr float kRewindHeightEm = 5.0F;
+constexpr float kRewindHeightEm = 5.5F;
 constexpr float kMetricsFontPx = 12.5F;
 constexpr float kHudMinFontPx = 11.0F;
 constexpr float kHudPadEm = 0.55F;
@@ -146,11 +146,35 @@ void DrawMetricsBackground(const ui::Canvas& c, const Hud& h, const Rect& r)
     c.Note(ui::ProbeKind::Region, "hud", r);
 }
 
+void AppendAudioAndStatusRows(std::vector<MetricRow>& rows, const HudScene& s)
+{
+    const RuntimeMetrics& m = *s.metrics;
+    const auto& audio = m.audio;
+    if (audio.total_latency_ms > 0.0F)
+    {
+        rows.push_back({"Audio delay", std::format("{:.0f} ms", audio.total_latency_ms)});
+    }
+    if (const auto glitches = audio.underruns + audio.overflows; glitches > 0U)
+    {
+        rows.push_back({"Audio glitches", std::to_string(glitches), true});
+    }
+    if (m.rewind_budget_mb > 0.0F)
+    {
+        rows.push_back({"Rewind",
+                        std::format("{:.1f}/{:.0f} MB ({:.0f}s)", m.rewind_used_mb,
+                                    m.rewind_budget_mb, m.rewind_seconds),
+                        m.warn_rewind});
+    }
+    if (s.fast_forward)
+    {
+        rows.push_back({"Speed", SpeedText(s.ff_speed)});
+    }
+}
+
 std::vector<MetricRow> BuildMetricRows(const HudScene& s)
 {
     const RuntimeMetrics& m = *s.metrics;
     const MetricsSummary& summary = m.summary;
-    const auto& audio = m.audio;
     std::vector<MetricRow> rows;
     rows.push_back({"Frame rate", std::format("{:.1f} fps", summary.display_fps)});
     rows.push_back({"Frame time", std::format("{:.1f} ms", summary.avg_ms), m.warn_frames});
@@ -183,18 +207,7 @@ std::vector<MetricRow> BuildMetricRows(const HudScene& s)
     {
         rows.push_back({"Video memory", std::format("~{:.0f} MB", m.vram_used_mb)});
     }
-    if (audio.total_latency_ms > 0.0F)
-    {
-        rows.push_back({"Audio delay", std::format("{:.0f} ms", audio.total_latency_ms)});
-    }
-    if (const auto glitches = audio.underruns + audio.overflows; glitches > 0U)
-    {
-        rows.push_back({"Audio glitches", std::to_string(glitches), true});
-    }
-    if (s.fast_forward)
-    {
-        rows.push_back({"Speed", SpeedText(s.ff_speed)});
-    }
+    AppendAudioAndStatusRows(rows, s);
     return rows;
 }
 
@@ -384,28 +397,59 @@ void DrawToastSection(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     }
 }
 
-void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& track, float f,
-                     const ui::InputState& in)
+std::size_t StepRewindCursorByWheel(std::size_t cursor, std::size_t max_idx, float wheel) noexcept
 {
-    const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
-    const float t =
-        max_idx > 0U ? static_cast<float>(d.cursor) / static_cast<float>(max_idx) : 1.0F;
-    const float tx = track.x0 + (track.W() * t);
-    c.Fill(track, ui::Color(theme::kBorder), track.H() * kHalf);
-    c.Fill({track.x0, track.y0, tx, track.y1}, ui::Color(theme::kAccent), track.H() * kHalf);
-    c.CircleFilled({tx, (track.y0 + track.y1) * kHalf}, track.H() * kRewindThumbScale,
-                   ui::Color(theme::kTextPrimary));
-    if (in.mouse_left_clicked &&
-        Rect{track.x0, track.y0 - f, track.x1, track.y1 + f}.Contains(in.mouse_pos) && max_idx > 0U)
+    if (wheel < 0.0F)
+    {
+        return cursor > 0U ? cursor - 1U : 0U;
+    }
+    return std::min(cursor + 1U, max_idx);
+}
+
+void HandleRewindTrackInput(RewindBarViewData& d, const Rect& track, float f,
+                            const ui::InputState& in, std::size_t clamped_cursor,
+                            std::size_t max_idx) noexcept
+{
+    if (!d.accept_input || max_idx == 0U)
+    {
+        return;
+    }
+    const Rect hit{track.x0, track.y0 - f, track.x1, track.y1 + f};
+    std::size_t next = clamped_cursor;
+    if ((in.mouse_left_clicked || in.mouse_left_down) && hit.Contains(in.mouse_pos) &&
+        track.W() > 0.0F)
     {
         const float u = core::Clamp((in.mouse_pos.x - track.x0) / track.W(), 0.0F, 1.0F);
-        d.cursor = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
+        next = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
+    }
+    else if (in.mouse_wheel != 0.0F)
+    {
+        next = StepRewindCursorByWheel(clamped_cursor, max_idx, in.mouse_wheel);
+    }
+    if (next != clamped_cursor)
+    {
+        d.cursor = next;
         d.changed = true;
     }
 }
 
+void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& track, float f,
+                     const ui::InputState& in, const theme::UiTheme& ui_theme)
+{
+    const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
+    const std::size_t clamped_cursor = std::min(d.cursor, max_idx);
+    const float t =
+        max_idx > 0U ? static_cast<float>(clamped_cursor) / static_cast<float>(max_idx) : 1.0F;
+    const float tx = track.x0 + (track.W() * t);
+    c.Fill(track, ui::Color(ui_theme.border), track.H() * kHalf);
+    c.Fill({track.x0, track.y0, tx, track.y1}, ui::Color(ui_theme.accent), track.H() * kHalf);
+    c.CircleFilled({tx, (track.y0 + track.y1) * kHalf}, track.H() * kRewindThumbScale,
+                   ui::Color(ui_theme.text_primary));
+    HandleRewindTrackInput(d, track, f, in, clamped_cursor, max_idx);
+}
+
 float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, float y0, float f,
-                        const ui::InputState& in)
+                        const ui::InputState& in, const theme::UiTheme& ui_theme)
 {
     static constexpr std::array<const char*, 2> kLabels = {"Resume here", "Cancel"};
     float bx = x0;
@@ -414,13 +458,14 @@ float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, flo
         const float bw = c.Measure(kLabels[i], f, true).x + (f * kRewindBtnPadXTotalEm);
         const Rect b{bx, y0, bx + bw, y0 + (f * kDouble)};
         const bool hot = b.Contains(in.mouse_pos);
-        c.Fill(b, ui::Color(hot ? theme::kCardActive : theme::kCard), f * kSmallRadiusEm);
-        c.Border(b, ui::Color(i == 0U ? theme::kAccent : theme::kBorder), 1.0F, f * kSmallRadiusEm);
+        c.Fill(b, ui::Color(hot ? ui_theme.card_active : ui_theme.card), f * kSmallRadiusEm);
+        c.Border(b, ui::Color(i == 0U ? ui_theme.accent : ui_theme.border), 1.0F,
+                 f * kSmallRadiusEm);
         const float px = f * kRewindBtnPadXEm;
         const float py = f * kHalf;
-        c.Text({b.x0 + px, b.y0 + py}, f, ui::Color(theme::kTextPrimary), kLabels[i], true);
+        c.Text({b.x0 + px, b.y0 + py}, f, ui::Color(ui_theme.text_primary), kLabels[i], true);
         c.Note(ui::ProbeKind::Label, kLabels[i], {b.x0 + px, b.y0 + py, b.x1 - px, b.y1 - py});
-        if (in.mouse_left_clicked && hot)
+        if (d.accept_input && in.mouse_left_clicked && hot)
         {
             (i == 0U ? d.confirm : d.cancel) = true;
         }
@@ -447,9 +492,9 @@ void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float 
     const float ty = r.y0 + pad + (f * kRewindTrackYEm);
     const Rect track{r.x0 + pad, ty, r.x1 - pad, ty + (f * kRewindTrackHEm)};
     const ui::InputState in = c.Input();
-    DrawRewindTrack(c, d, track, f, in);
+    DrawRewindTrack(c, d, track, f, in, ui_theme);
     const float by = track.y1 + f;
-    const float bx = DrawRewindButtons(c, d, r.x0 + pad, by, f, in);
+    const float bx = DrawRewindButtons(c, d, r.x0 + pad, by, f, in, ui_theme);
     ui::DrawHints(c, {bx + f, by, r.x1 - pad, by + (f * kDouble)}, f * kHintFontEm,
                   ui::kRewindHints, *s.bindings, s.device, true, &ui_theme);
 }

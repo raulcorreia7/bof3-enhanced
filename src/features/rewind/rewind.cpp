@@ -47,14 +47,15 @@ void RewindBuffer::SetAsyncCompress(bool enabled)
     {
         return;
     }
-    m_config.async_compress = enabled;
     if (enabled)
     {
+        m_config.async_compress = true;
         StartWorker();
     }
     else
     {
         StopWorker();
+        m_config.async_compress = false;
     }
 }
 
@@ -67,7 +68,7 @@ void RewindBuffer::StartWorker()
     }
     m_stop_requested = false;
     m_worker_running = true;
-    m_worker = std::thread([this]() { WorkerLoop(); });
+    m_worker = std::thread([this] { WorkerLoop(); });
 }
 
 void RewindBuffer::StopWorker()
@@ -83,6 +84,7 @@ void RewindBuffer::StopWorker()
         m_worker_running = false;
     }
     m_async_cv.notify_all();
+    m_space_cv.notify_all();
     if (m_worker.joinable())
     {
         m_worker.join();
@@ -98,7 +100,7 @@ void RewindBuffer::FlushAsync() const
     {
         return;
     }
-    m_idle_cv.wait(lock, [this]() { return m_pending.empty() && !m_in_flight; });
+    m_idle_cv.wait(lock, [this] { return m_pending.empty() && !m_in_flight; });
 }
 
 Arena& RewindBuffer::EnsureWorkerScratch(std::size_t raw_bytes)
@@ -119,7 +121,7 @@ void RewindBuffer::WorkerLoop()
     std::unique_lock lock(m_async_mutex);
     for (;;)
     {
-        m_async_cv.wait(lock, [this]() { return !m_pending.empty() || m_stop_requested; });
+        m_async_cv.wait(lock, [this] { return !m_pending.empty() || m_stop_requested; });
         if (m_pending.empty() && m_stop_requested)
         {
             break;
@@ -128,6 +130,7 @@ void RewindBuffer::WorkerLoop()
         m_pending.pop_front();
         m_in_flight = true;
         lock.unlock();
+        m_space_cv.notify_one();
 
         Arena& scratch = EnsureWorkerScratch(job.raw.size());
         (void)PushSync(job.vsync, job.raw, &scratch);
@@ -148,6 +151,10 @@ void RewindBuffer::WorkerLoop()
 void RewindBuffer::Clear()
 {
     FlushAsync();
+    {
+        const std::scoped_lock lock(m_async_mutex);
+        std::vector<std::vector<std::uint8_t>>().swap(m_free_staging);
+    }
     std::deque<Gop>().swap(m_gops);
     std::vector<std::uint8_t>().swap(m_active_keyframe);
     m_codec.ReleaseState();
@@ -161,6 +168,11 @@ void RewindBuffer::SetMemoryBudget(std::size_t bytes)
 {
     FlushAsync();
     m_config.max_memory_bytes = bytes;
+    if (bytes == 0U || m_frame_count == 0U)
+    {
+        Clear();
+        return;
+    }
     if (m_stored_bytes <= bytes)
     {
         return;
@@ -236,7 +248,7 @@ void RewindBuffer::EvictToBudget(std::uint64_t latest_vsync,
 bool RewindBuffer::PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
                             Arena* arena)
 {
-    if (raw_bytes.size() > m_config.max_memory_bytes)
+    if (m_config.max_memory_bytes == 0U || raw_bytes.size() > m_config.max_memory_bytes)
     {
         return false;
     }
@@ -274,7 +286,7 @@ bool RewindBuffer::PushSync(std::uint64_t vsync, std::span<const std::uint8_t> r
 
 bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
 {
-    if (raw_bytes.size() > m_config.max_memory_bytes)
+    if (m_config.max_memory_bytes == 0U || raw_bytes.size() > m_config.max_memory_bytes)
     {
         return false;
     }
@@ -283,9 +295,16 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
         return PushSync(vsync, raw_bytes, nullptr);
     }
     {
-        const std::scoped_lock lock(m_async_mutex);
-        if (!m_worker_running)
+        std::unique_lock lock(m_async_mutex);
+        m_space_cv.wait(lock,
+                        [this]
+                        {
+                            return m_pending.size() < kMaxPendingAsyncSnapshots ||
+                                   !m_worker_running || m_stop_requested;
+                        });
+        if (!m_worker_running || m_stop_requested)
         {
+            lock.unlock();
             return PushSync(vsync, raw_bytes, nullptr);
         }
         std::vector<std::uint8_t> staging;
@@ -293,11 +312,6 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
         {
             staging = std::move(m_free_staging.back());
             m_free_staging.pop_back();
-        }
-        else if (m_pending.size() >= kMaxPendingAsyncSnapshots)
-        {
-            staging = std::move(m_pending.front().raw);
-            m_pending.pop_front();
         }
         staging.assign(raw_bytes.begin(), raw_bytes.end());
         m_pending.push_back(PendingSnapshot{.vsync = vsync, .raw = std::move(staging)});

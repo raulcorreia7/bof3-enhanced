@@ -17,7 +17,7 @@
 namespace core
 {
 
-inline constexpr std::size_t kDefaultRewindBytes = 32U * 1024U * 1024U;
+inline constexpr std::size_t kDefaultRewindBytes = 32UZ * 1024UZ * 1024UZ;
 inline constexpr std::size_t kDefaultKeyframeInterval = 16U;
 
 struct RewindConfig
@@ -113,6 +113,7 @@ private:
 
     mutable std::mutex m_async_mutex;
     mutable std::condition_variable m_async_cv;
+    mutable std::condition_variable m_space_cv;
     mutable std::condition_variable m_idle_cv;
     std::deque<PendingSnapshot> m_pending;
     std::vector<std::vector<std::uint8_t>> m_free_staging;

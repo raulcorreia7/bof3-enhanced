@@ -35,8 +35,9 @@ ui::SubViewKind GameCategoryFor(const SettingSpec& spec)
     {
         return Kind::QualityOfLife;
     }
-    if (id.starts_with("gameplay.rewind_") || id == "gameplay.suspend_on_quit" ||
-        id == "gameplay.crash_backup_minutes" || id == "gameplay.auto_save_area")
+    if (id.starts_with("gameplay.rewind_") || id == "gameplay.async_rewind" ||
+        id == "gameplay.suspend_on_quit" || id == "gameplay.crash_backup_minutes" ||
+        id == "gameplay.auto_save_area")
     {
         return Kind::RecoverySettings;
     }

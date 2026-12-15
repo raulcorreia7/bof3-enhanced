@@ -515,7 +515,7 @@ void DrawScriptHud(OverlayState& ov, const ui::UiFrame& frame)
     }
 }
 
-void DrawGameOverlays(OverlayState& ov)
+void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false)
 {
     if (ov.active_backend == nullptr)
     {
@@ -537,6 +537,7 @@ void DrawGameOverlays(OverlayState& ov)
     if (ov.mode == OverlayMode::RewindBar)
     {
         rewind = overlay_detail::RewindView(ov);
+        rewind.accept_input = !suppress_rewind_input;
     }
     const bool in_rewind = ov.mode == OverlayMode::RewindBar;
     machine::InfoPanel panel;
@@ -561,7 +562,7 @@ void DrawGameOverlays(OverlayState& ov)
         .touch_pad = ActiveTouchPad(ov),
     };
     DrawHudScene(ui::Canvas(ov.active_backend, frame), scene);
-    if (in_rewind)
+    if (in_rewind && !suppress_rewind_input)
     {
         overlay_detail::ApplyRewindView(ov, rewind);
     }
@@ -792,6 +793,7 @@ void DrawActiveOverlayLayers(OverlayState& ov)
     {
         ov.text_layer->Render();
     }
+    const OverlayMode mode_before_menus = ov.mode;
     overlay_detail::DrawMainMenuShell(ov);
     if (ov.mode == OverlayMode::Radial)
     {
@@ -801,7 +803,7 @@ void DrawActiveOverlayLayers(OverlayState& ov)
     {
         overlay_detail::DrawConsoleMode(ov);
     }
-    DrawGameOverlays(ov);
+    DrawGameOverlays(ov, mode_before_menus != OverlayMode::RewindBar);
 }
 
 void OnOverlayFrame(OverlayState& ov)
@@ -1030,14 +1032,17 @@ void SaveCurrentKeybindings(OverlayState& ov)
     (void)SaveKeybindingsFile(ov.cfg.settings_file, ov.bindings);
 }
 
-void SetMode(OverlayState& ov, OverlayMode next)
+void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode next)
 {
-    const OverlayMode prev = ov.mode;
+    if (prev == OverlayMode::RewindBar && next != OverlayMode::RewindBar && ov.rewind_has_cancel)
+    {
+        DiscardRewindCancelPreview(ov);
+    }
     CancelWaitingSlotOperation(ov, next);
+    ov.mode = next;
     ov.title_settings.selected = false;
     ov.title_settings.hovered = false;
     ov.title_settings.clicked = false;
-    ov.mode = next;
     ov.radial.open = next == OverlayMode::Radial;
     if (next == OverlayMode::Radial)
     {
@@ -1052,6 +1057,13 @@ void SetMode(OverlayState& ov, OverlayMode next)
         ov.rebind.Cancel();
         ov.menu.ResetTransientOnClose();
     }
+}
+
+void SetMode(OverlayState& ov, OverlayMode next)
+{
+    const OverlayMode prev = ov.mode;
+    ResetModeTransientState(ov, prev, next);
+    ov.nav_fired = 0;
     ov.nav.Rearm(SampleHeldNav(ov));
     if (ov.cfg.input != nullptr)
     {
