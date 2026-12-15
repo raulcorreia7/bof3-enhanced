@@ -1,5 +1,6 @@
 #include "base/fs.h"
 #include "base/log.h"
+#include "base/strings.h"
 #include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
@@ -34,16 +35,17 @@ int FindPack(const std::vector<ModPack>& packs, std::string_view id)
 
 int MatchLocale(const std::vector<ModPack>& packs, const SDL_Locale& locale)
 {
-    std::string prefix = "locale-";
-    prefix += locale.language;
+    if (locale.language == nullptr)
+    {
+        return kAutomatic;
+    }
+    std::string prefix = "locale-" + core::LowerAscii(locale.language);
     if (prefix == "locale-en")
     {
         return kEnglish;
     }
     prefix += '-';
-    std::string region = locale.country ? locale.country : "";
-    std::ranges::transform(region, region.begin(),
-                           [](char c) { return static_cast<char>(SDL_tolower(c)); });
+    std::string region = locale.country ? core::LowerAscii(locale.country) : std::string{};
     if (prefix == "locale-zh-" && (region == "hk" || region == "mo"))
     {
         region = "tw";
@@ -133,7 +135,8 @@ bool ModManager::ApplyLanguage(int index)
                             ? std::filesystem::path{}
                             : m_language_file.parent_path() / "locales" /
                                   (selected == kEnglish ? "locale-en" : pack.id);
-    if (!ui::Localization::ApplyLanguage(pack.localization, pack.font_hex, tables))
+    if (m_localization != nullptr &&
+        !m_localization->ApplyLanguage(pack.localization, pack.font_hex, tables))
     {
         return false;
     }

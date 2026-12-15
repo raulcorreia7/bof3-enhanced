@@ -76,7 +76,7 @@ void BuildSearchSubView(OverlayState& ov, Settings& st, ui::Model& m)
     {
         if (spec.menu_page == SettingPage::None ||
             (spec.menu_page == SettingPage::Developer && !st.developer_mode) ||
-            (ov.cfg.vanilla && spec.vanilla_off) || !HasRealChoice(spec, st))
+            (ov.cfg.vanilla && spec.vanilla_off) || !HasRealChoice(spec, st, &ov.dynamic_choices))
         {
             continue;
         }
@@ -91,7 +91,7 @@ void BuildSearchSubView(OverlayState& ov, Settings& st, ui::Model& m)
         if (std::ranges::all_of(words, [&text](std::string_view word)
                                 { return ContainsAsciiCaseInsensitive(text, word); }))
         {
-            m.sub_rows.push_back(RowForSetting(spec, st));
+            m.sub_rows.push_back(RowForSetting(spec, st, &ov.dynamic_choices));
         }
     }
     if (m.sub_rows.size() == 2U)

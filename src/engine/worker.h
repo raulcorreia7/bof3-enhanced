@@ -17,7 +17,7 @@ namespace engine
 class DiskWorker final
 {
 public:
-    static constexpr std::size_t kMaxQueuedJobs = 32U;
+    static constexpr std::size_t kMaxQueuedJobs = 256U;
 
     DiskWorker() = default;
     ~DiskWorker();
@@ -66,7 +66,5 @@ private:
 
     std::thread m_thread;
 };
-
-[[nodiscard]] DiskWorker& SharedDiskWorker();
 
 } // namespace engine

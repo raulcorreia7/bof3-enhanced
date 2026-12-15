@@ -22,10 +22,10 @@ namespace modding::v1
 {
 namespace
 {
-constexpr std::size_t kMaxList = 32;
-constexpr std::size_t kMaxKey = 32;
-constexpr std::size_t kMaxText = 64;
-constexpr std::size_t kMaxHelp = 256;
+constexpr std::size_t kMaxList = 256;
+constexpr std::size_t kMaxKey = 64;
+constexpr std::size_t kMaxText = 256;
+constexpr std::size_t kMaxHelp = 1024;
 
 bool Text(std::string_view text, std::size_t limit)
 {
@@ -318,7 +318,7 @@ bool ReadKind(const toml::table& table, Setting& setting, std::size_t remaining)
 
 bool ReadSetting(const toml::table& table, std::vector<Setting>& rows)
 {
-    constexpr auto kMaxSettings = 128UZ;
+    constexpr auto kMaxSettings = 512UZ;
     Setting setting;
     setting.key = table["key"].value_or(std::string{});
     setting.label = table["label"].value_or(std::string{});

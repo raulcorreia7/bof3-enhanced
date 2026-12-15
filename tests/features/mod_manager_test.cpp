@@ -84,6 +84,7 @@ bool Localized()
     engine::ui::Localization text;
     {
         Harness h;
+        h.manager.SetLocalization(text.Layers());
         h.options.mods_dir = "locales/mods";
         if (!h.Open() || h.manager.Items().size() != 2U || text.HasTranslations() || !h.Toggle(0) ||
             text.Text(kKey, "Game") != "Juego" || !h.Toggle(1) ||

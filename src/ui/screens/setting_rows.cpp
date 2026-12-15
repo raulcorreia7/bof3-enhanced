@@ -54,9 +54,11 @@ std::string BadgeForApplyMode(ApplyMode mode)
     return mode == ApplyMode::OnQuit ? std::string("On quit") : std::string{};
 }
 
-std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st)
+std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st,
+                                                   const DynamicChoicesRegistry* registry)
 {
-    std::vector<DynamicChoice> choices = ResolveDynamicChoices(spec);
+    std::vector<DynamicChoice> choices =
+        registry != nullptr ? registry->Resolve(spec) : std::vector<DynamicChoice>{};
     if (choices.empty())
     {
         choices.push_back({"", "Default"});
@@ -70,9 +72,9 @@ std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, cons
     return choices;
 }
 
-ui::Row DynamicChoiceRow(const SettingSpec* p, Settings& st)
+ui::Row DynamicChoiceRow(const SettingSpec* p, Settings& st, const DynamicChoicesRegistry* registry)
 {
-    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(*p, st);
+    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(*p, st, registry);
     std::vector<std::string> labels;
     labels.reserve(choices.size());
     for (const DynamicChoice& c : choices)
@@ -192,7 +194,8 @@ ui::Row RangeRow(const SettingSpec* p, Settings& st, std::string badge)
         std::string(p->help), std::move(badge));
 }
 
-ui::Row BuildSettingRow(const SettingSpec& spec, Settings& st)
+ui::Row BuildSettingRow(const SettingSpec& spec, Settings& st,
+                        const DynamicChoicesRegistry* choices)
 {
     const SettingSpec* p = &spec;
     std::string badge = BadgeForApplyMode(spec.apply_mode);
@@ -206,7 +209,7 @@ ui::Row BuildSettingRow(const SettingSpec& spec, Settings& st)
     }
     if (spec.type == SettingType::String && spec.has_dynamic_choices)
     {
-        return DynamicChoiceRow(p, st);
+        return DynamicChoiceRow(p, st, choices);
     }
     if (spec.type == SettingType::IntRange || spec.type == SettingType::FloatRange)
     {
@@ -287,7 +290,8 @@ std::string SlotDetail(const OverlayState& ov, int slot)
                       : std::string(ov.localization.Text("value.empty", "empty"));
 }
 
-bool HasRealChoice(const SettingSpec& spec, const Settings& st)
+bool HasRealChoice(const SettingSpec& spec, const Settings& st,
+                   const DynamicChoicesRegistry* choices)
 {
     if (spec.type == SettingType::Choice)
     {
@@ -295,14 +299,14 @@ bool HasRealChoice(const SettingSpec& spec, const Settings& st)
     }
     if (spec.type == SettingType::String && spec.has_dynamic_choices)
     {
-        return EffectiveDynamicChoices(spec, st).size() > 1U;
+        return EffectiveDynamicChoices(spec, st, choices).size() > 1U;
     }
     return true;
 }
 
-ui::Row RowForSetting(const SettingSpec& spec, Settings& st)
+ui::Row RowForSetting(const SettingSpec& spec, Settings& st, const DynamicChoicesRegistry* choices)
 {
-    auto row = BuildSettingRow(spec, st);
+    auto row = BuildSettingRow(spec, st, choices);
     row.setting_id = spec.id;
     if (!spec.menu_help.empty())
     {
@@ -345,48 +349,51 @@ void LocalizeSettingRows(const ui::Localization& localization, std::span<ui::Row
 }
 
 void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage page, SettingTier tier,
-                       bool vanilla, bool skip_cheats)
+                       bool vanilla, bool skip_cheats, const DynamicChoicesRegistry* choices)
 {
     for (const SettingSpec& spec : SettingsTable())
     {
         if (spec.menu_page == page && spec.menu_tier == tier && !(vanilla && spec.vanilla_off) &&
-            !(skip_cheats && spec.section == "cheats") && HasRealChoice(spec, st))
+            !(skip_cheats && spec.section == "cheats") && HasRealChoice(spec, st, choices))
         {
-            rows.push_back(RowForSetting(spec, st));
+            rows.push_back(RowForSetting(spec, st, choices));
         }
     }
 }
 
 void AppendSectionRows(std::vector<ui::Row>& rows, Settings& st, std::string_view section,
-                       bool vanilla)
+                       bool vanilla, const DynamicChoicesRegistry* choices)
 {
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section == section && !(vanilla && spec.vanilla_off) && HasRealChoice(spec, st))
+        if (spec.section == section && !(vanilla && spec.vanilla_off) &&
+            HasRealChoice(spec, st, choices))
         {
-            rows.push_back(RowForSetting(spec, st));
+            rows.push_back(RowForSetting(spec, st, choices));
         }
     }
 }
 
-bool AppendSettingById(std::vector<ui::Row>& rows, Settings& st, std::string_view id, bool vanilla)
+bool AppendSettingById(std::vector<ui::Row>& rows, Settings& st, std::string_view id, bool vanilla,
+                       const DynamicChoicesRegistry* choices)
 {
     const SettingSpec* spec = FindSetting(id);
-    if (spec == nullptr || (vanilla && spec->vanilla_off) || !HasRealChoice(*spec, st))
+    if (spec == nullptr || (vanilla && spec->vanilla_off) || !HasRealChoice(*spec, st, choices))
     {
         return false;
     }
-    rows.push_back(RowForSetting(*spec, st));
+    rows.push_back(RowForSetting(*spec, st, choices));
     return true;
 }
 
 bool AppendSettingsById(std::vector<ui::Row>& rows, Settings& st,
-                        std::initializer_list<std::string_view> ids, bool vanilla)
+                        std::initializer_list<std::string_view> ids, bool vanilla,
+                        const DynamicChoicesRegistry* choices)
 {
     bool added = false;
     for (const std::string_view id : ids)
     {
-        added = AppendSettingById(rows, st, id, vanilla) || added;
+        added = AppendSettingById(rows, st, id, vanilla, choices) || added;
     }
     return added;
 }
@@ -453,9 +460,10 @@ ui::Row MakeSubRow(OverlayState& ov, const char* label, ui::SubViewKind kind,
         ui::SubViewRow(label, [&ov, kind] { ov.menu.ShowSubView(kind); }, std::move(detail), help));
 }
 
-ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings)
+ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings,
+                       const DynamicChoicesRegistry* choices)
 {
-    return RowForSetting(spec, settings);
+    return RowForSetting(spec, settings, choices);
 }
 
 }

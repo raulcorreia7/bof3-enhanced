@@ -16,10 +16,13 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #if CORE_PLATFORM_LINUX
 #include <chrono>
@@ -73,8 +76,9 @@
 
 #ifdef BOF3_MOD_STORE_HTTP
 #include "platform/net/http_client.h"
-#ifdef _WIN32
+
 #include <format>
+#ifdef _WIN32
 #include <winhttp.h>
 #else
 #include <cerrno>
@@ -929,6 +933,21 @@ namespace platform::net
 {
 namespace
 {
+constexpr int kMaxHttpRedirects = 5;
+constexpr int kHttpStatusOk = 200;
+constexpr int kHttpRedirectMoved = 301;
+constexpr int kHttpRedirectFound = 302;
+constexpr int kHttpRedirectSeeOther = 303;
+constexpr int kHttpRedirectTemp = 307;
+constexpr int kHttpRedirectPerm = 308;
+
+[[nodiscard]] bool IsRedirectStatus(int status) noexcept
+{
+    return status == kHttpRedirectMoved || status == kHttpRedirectFound ||
+           status == kHttpRedirectSeeOther || status == kHttpRedirectTemp ||
+           status == kHttpRedirectPerm;
+}
+
 #ifdef _WIN32
 struct WinHttpHandle
 {
@@ -969,7 +988,7 @@ struct WinHttpHandle
         {
             break;
         }
-        if (result.body.size() + static_cast<std::size_t>(available) > max_bytes)
+        if (static_cast<std::size_t>(available) > max_bytes - result.body.size())
         {
             result.error = "Download exceeded maximum allowed size";
             result.body.clear();
@@ -990,7 +1009,41 @@ struct WinHttpHandle
     return result;
 }
 
-[[nodiscard]] HttpResult HttpGetWindows(std::string_view url, std::size_t max_bytes)
+[[nodiscard]] std::string ReadWinHttpLocation(HINTERNET request)
+{
+    DWORD size_bytes = 0U;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                        WINHTTP_NO_OUTPUT_BUFFER, &size_bytes, WINHTTP_NO_HEADER_INDEX);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size_bytes < sizeof(wchar_t))
+    {
+        return {};
+    }
+    std::wstring wide(size_bytes / sizeof(wchar_t), L'\0');
+    if (WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                            wide.data(), &size_bytes, WINHTTP_NO_HEADER_INDEX) == FALSE)
+    {
+        return {};
+    }
+    while (!wide.empty() && wide.back() == L'\0')
+    {
+        wide.pop_back();
+    }
+    constexpr wchar_t kAsciiMax = 0x7F;
+    std::string ascii;
+    ascii.reserve(wide.size());
+    for (const wchar_t ch : wide)
+    {
+        if (ch <= 0 || ch > kAsciiMax)
+        {
+            return {};
+        }
+        ascii.push_back(static_cast<char>(ch));
+    }
+    return ascii;
+}
+
+[[nodiscard]] HttpResult HttpGetWindowsHop(std::string_view url, std::size_t max_bytes,
+                                           std::string& redirect_out)
 {
     HttpResult result{};
     const std::wstring wurl = ToWideAscii(url);
@@ -1035,6 +1088,9 @@ struct WinHttpHandle
         result.error = "Failed to create HTTPS request";
         return result;
     }
+    DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(req.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy,
+                     sizeof(redirect_policy));
     if (WinHttpSendRequest(req.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0U, WINHTTP_NO_REQUEST_DATA,
                            0U, 0U, 0U) == FALSE ||
         WinHttpReceiveResponse(req.handle, nullptr) == FALSE)
@@ -1045,18 +1101,52 @@ struct WinHttpHandle
 
     DWORD status = 0U;
     DWORD status_size = sizeof(status);
-    constexpr DWORD kHttpOk = 200U;
     if (WinHttpQueryHeaders(req.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
-                            WINHTTP_NO_HEADER_INDEX) == FALSE ||
-        status != kHttpOk)
+                            WINHTTP_NO_HEADER_INDEX) == FALSE)
+    {
+        result.error = "Failed to read HTTP status from GitHub";
+        return result;
+    }
+    if (IsRedirectStatus(static_cast<int>(status)))
+    {
+        redirect_out = ReadWinHttpLocation(req.handle);
+        if (redirect_out.empty())
+        {
+            result.error = "GitHub redirect missing Location header";
+        }
+        return result;
+    }
+    if (status != static_cast<DWORD>(kHttpStatusOk))
     {
         result.error = std::format("GitHub returned HTTP {}", status);
         return result;
     }
     return ReadWinHttpBody(req.handle, max_bytes);
 }
+
+[[nodiscard]] HttpResult HttpGetWindows(std::string_view url, std::size_t max_bytes)
+{
+    std::string current(url);
+    for (int hop = 0; hop <= kMaxHttpRedirects; ++hop)
+    {
+        if (!IsAllowedModStoreUrl(current))
+        {
+            return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
+        }
+        std::string next_url;
+        HttpResult res = HttpGetWindowsHop(current, max_bytes, next_url);
+        if (res.ok || next_url.empty())
+        {
+            return res;
+        }
+        current = std::move(next_url);
+    }
+    return HttpResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
+}
 #else
+constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
+
 [[nodiscard]] HttpResult ReadCurlPipe(int fd, std::size_t max_bytes)
 {
     HttpResult result{};
@@ -1080,7 +1170,7 @@ struct WinHttpHandle
             break;
         }
         const auto count = static_cast<std::size_t>(n);
-        if (result.body.size() + count > max_bytes)
+        if (count > max_bytes - result.body.size())
         {
             result.error = "Download exceeded maximum allowed size";
             result.body.clear();
@@ -1090,6 +1180,123 @@ struct WinHttpHandle
     }
     result.ok = true;
     return result;
+}
+
+[[nodiscard]] bool StartsWithCaseInsensitive(std::string_view text,
+                                             std::string_view prefix) noexcept
+{
+    if (text.size() < prefix.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < prefix.size(); ++i)
+    {
+        const auto lower = [](char c) noexcept -> char
+        { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; };
+        if (lower(text[i]) != lower(prefix[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] int ParseHttpStatusLine(std::string_view line) noexcept
+{
+    if (!line.starts_with("HTTP/"))
+    {
+        return 0;
+    }
+    const std::size_t sp = line.find(' ');
+    if (sp == std::string_view::npos || sp + 1U >= line.size())
+    {
+        return 0;
+    }
+    const std::string_view tail = line.substr(sp + 1U);
+    int code = 0;
+    const auto [ptr, ec] = std::from_chars(tail.data(), tail.data() + tail.size(), code);
+    return ec == std::errc{} ? code : 0;
+}
+
+[[nodiscard]] std::string_view TrimHttpWhitespace(std::string_view value) noexcept
+{
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
+    {
+        value.remove_prefix(1U);
+    }
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t'))
+    {
+        value.remove_suffix(1U);
+    }
+    return value;
+}
+
+[[nodiscard]] std::string ExtractLocationHeader(std::string_view headers)
+{
+    constexpr std::string_view kLocationPrefix = "location:";
+    std::size_t pos = 0U;
+    while (pos < headers.size())
+    {
+        const std::size_t end = headers.find('\n', pos);
+        const std::size_t line_end = end == std::string_view::npos ? headers.size() : end;
+        std::string_view line = headers.substr(pos, line_end - pos);
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.remove_suffix(1U);
+        }
+        if (StartsWithCaseInsensitive(line, kLocationPrefix))
+        {
+            line.remove_prefix(kLocationPrefix.size());
+            return std::string(TrimHttpWhitespace(line));
+        }
+        pos = end == std::string_view::npos ? headers.size() : end + 1U;
+    }
+    return {};
+}
+
+[[nodiscard]] bool IsInterimHttpHeader(int code, std::string_view first_line) noexcept
+{
+    constexpr int kHttpInterimMin = 100;
+    constexpr int kHttpInterimMax = 199;
+    const bool proxy_connect = code == kHttpStatusOk &&
+                               first_line.find("Connection established") != std::string_view::npos;
+    return (code >= kHttpInterimMin && code <= kHttpInterimMax) || proxy_connect;
+}
+
+[[nodiscard]] bool ParseCurlHttpResponse(std::vector<std::byte>& raw, std::size_t max_bytes,
+                                         int& status_out, std::string& location_out)
+{
+    constexpr std::string_view kHeaderSep = "\r\n\r\n";
+    const std::string_view view(reinterpret_cast<const char*>(raw.data()), raw.size());
+    std::size_t offset = 0U;
+    for (;;)
+    {
+        const std::size_t sep = view.find(kHeaderSep, offset);
+        if (sep == std::string_view::npos || sep - offset > kMaxHttpHeaderBytes)
+        {
+            return false;
+        }
+        const std::string_view block = view.substr(offset, sep - offset);
+        const std::string_view first_line = block.substr(0U, block.find('\n'));
+        const int code = ParseHttpStatusLine(first_line);
+        if (code == 0)
+        {
+            return false;
+        }
+        offset = sep + kHeaderSep.size();
+        if (IsInterimHttpHeader(code, first_line))
+        {
+            continue;
+        }
+        status_out = code;
+        location_out = ExtractLocationHeader(block);
+        if (raw.size() - offset > max_bytes)
+        {
+            return false;
+        }
+        raw.erase(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(offset));
+        return true;
+    }
 }
 
 [[noreturn]] void ExecCurlChild(int write_fd, std::string_view url, std::size_t max_bytes)
@@ -1104,13 +1311,10 @@ struct WinHttpHandle
     const std::string url_str(url);
     auto argv = std::to_array<const char*>({
         "curl",
-        "--fail",
         "--silent",
         "--show-error",
-        "--location",
+        "--include",
         "--proto",
-        "=https",
-        "--proto-redir",
         "=https",
         "--connect-timeout",
         "10",
@@ -1126,14 +1330,46 @@ struct WinHttpHandle
     _exit(kExecFailedExit);
 }
 
-[[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes)
+[[nodiscard]] HttpResult FinalizeCurlHop(HttpResult result, int status, std::size_t max_bytes,
+                                         std::string& redirect_out)
 {
-    HttpResult result{};
+    if (!result.ok)
+    {
+        return result;
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    {
+        return {.ok = false, .body = {}, .error = "curl failed to download from GitHub"};
+    }
+    int http_code = 0;
+    std::string location;
+    if (!ParseCurlHttpResponse(result.body, max_bytes, http_code, location))
+    {
+        return {
+            .ok = false, .body = {}, .error = "Malformed or oversized HTTP response from GitHub"};
+    }
+    if (IsRedirectStatus(http_code))
+    {
+        redirect_out = std::move(location);
+        return {.ok = false,
+                .body = {},
+                .error = redirect_out.empty() ? "GitHub redirect missing Location header" : ""};
+    }
+    if (http_code != kHttpStatusOk)
+    {
+        return {
+            .ok = false, .body = {}, .error = std::format("GitHub returned HTTP {}", http_code)};
+    }
+    return result;
+}
+
+[[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
+                                         std::string& redirect_out)
+{
     std::array<int, 2> pipefd{-1, -1};
     if (pipe(pipefd.data()) != 0)
     {
-        result.error = "Failed to open pipe for curl";
-        return result;
+        return {.ok = false, .body = {}, .error = "Failed to open pipe for curl"};
     }
 
     const pid_t pid = fork();
@@ -1141,8 +1377,7 @@ struct WinHttpHandle
     {
         close(pipefd[0]);
         close(pipefd[1]);
-        result.error = "Failed to start curl process";
-        return result;
+        return {.ok = false, .body = {}, .error = "Failed to start curl process"};
     }
 
     if (pid == 0)
@@ -1152,28 +1387,38 @@ struct WinHttpHandle
     }
 
     close(pipefd[1]);
-    result = ReadCurlPipe(pipefd[0], max_bytes);
+    const std::size_t pipe_cap =
+        max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
+            ? std::numeric_limits<std::size_t>::max()
+            : max_bytes + kMaxHttpHeaderBytes;
+    HttpResult result = ReadCurlPipe(pipefd[0], pipe_cap);
     close(pipefd[0]);
 
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0)
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
     {
-        if (errno != EINTR)
+    }
+    return FinalizeCurlHop(std::move(result), status, max_bytes, redirect_out);
+}
+
+[[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes)
+{
+    std::string current(url);
+    for (int hop = 0; hop <= kMaxHttpRedirects; ++hop)
+    {
+        if (!IsAllowedModStoreUrl(current))
         {
-            break;
+            return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
         }
+        std::string next_url;
+        HttpResult res = HttpGetPosixHop(current, max_bytes, next_url);
+        if (res.ok || next_url.empty())
+        {
+            return res;
+        }
+        current = std::move(next_url);
     }
-    if (!result.ok)
-    {
-        return result;
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-    {
-        result.ok = false;
-        result.body.clear();
-        result.error = "curl failed to download from GitHub";
-    }
-    return result;
+    return HttpResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
 }
 #endif
 }

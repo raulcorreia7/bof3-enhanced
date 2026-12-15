@@ -227,7 +227,7 @@ bool EnsureOverlayBackend(OverlayState& ov)
     {
         return false;
     }
-    ov.backend = std::make_unique<ui::Backend>(&ov.localization.Font());
+    ov.backend = std::make_unique<ui::Backend>(&ov.localization);
     ov.active_backend = ov.backend.get();
     if (ov.backend && ov.backend->InitGpu(ov.window, ov.device, ov.target_format))
     {
@@ -248,7 +248,7 @@ void RefreshText(OverlayState& ov)
     {
         return;
     }
-    const auto revision = ui::Localization::FontRevision();
+    const auto revision = ov.localization.FontRevision();
     if (ov.text_layer && ov.text_revision == revision)
     {
         return;
@@ -588,25 +588,25 @@ std::vector<DynamicChoice> RadialSlotChoices()
     return out;
 }
 
-void RegisterOverlayDynamicChoices()
+void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
 {
-    RegisterDynamicChoices("audio.device",
-                           []()
-                           {
-                               std::vector<DynamicChoice> out{{"", "Default"}};
-                               for (std::string& name : AudioOut::PlaybackDevices())
-                               {
-                                   out.push_back({name, name});
-                               }
-                               return out;
-                           });
+    registry.Register("audio.device",
+                      []()
+                      {
+                          std::vector<DynamicChoice> out{{"", "Default"}};
+                          for (std::string& name : AudioOut::PlaybackDevices())
+                          {
+                              out.push_back({name, name});
+                          }
+                          return out;
+                      });
     constexpr std::array<std::string_view, 6> kRadialIds = {
         "radial.slot_1", "radial.slot_2", "radial.slot_3",
         "radial.slot_4", "radial.slot_5", "radial.slot_6",
     };
     for (const std::string_view id : kRadialIds)
     {
-        RegisterDynamicChoices(id, &RadialSlotChoices);
+        registry.Register(id, &RadialSlotChoices);
     }
 }
 
@@ -737,7 +737,7 @@ ui::NavMask SampleHeldNav(const OverlayState& ov)
 void HandleOverlayHotkeys(OverlayState& ov, RouterOutput router)
 {
     // Escape also defaults to the menu toggle. Let navigation unwind one level.
-    constexpr auto kMenu = 1U << static_cast<std::size_t>(InputAction::Menu);
+    constexpr ActionMask kMenu = ActionBit(InputAction::Menu);
     if (ov.mode == OverlayMode::MainMenu && (router.shell_triggers & kMenu) != 0U &&
         SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE])
     {
@@ -1116,6 +1116,10 @@ void OverlayController::Install(const OverlayConfig& config)
     OverlayState& ov = *m_state;
     ov.cfg = config;
     ov.localization = {};
+    if (config.localization != nullptr)
+    {
+        ov.localization.BindLayers(config.localization->Layers());
+    }
     if (!config.vanilla && !config.settings_file.empty())
     {
         ov.localization.LoadFromDirectory(config.settings_file.parent_path());
@@ -1138,7 +1142,8 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
     ov.metrics.tracker = LiveMetricsTracker(ov);
 
-    RegisterOverlayDynamicChoices();
+    ov.dynamic_choices.Clear();
+    RegisterOverlayDynamicChoices(ov.dynamic_choices);
     m_bridge = std::make_unique<COverlayBridge>(ov);
     frontend::SetOverlayHooks(m_bridge.get());
     frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, m_bridge.get());

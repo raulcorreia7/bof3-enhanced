@@ -42,8 +42,9 @@ constexpr std::uint16_t kHexNibbleMask = 0xFU;
 constexpr std::string_view kHexDigits = "0123456789abcdef";
 constexpr std::size_t kSpanLineBufSize = 192U;
 constexpr std::size_t kDecBufSize = 32U;
-constexpr std::size_t kJoinPathBufSize = 640U;
-constexpr std::size_t kBacktraceHeaderBufSize = 2048U;
+constexpr std::size_t kJoinPathExtraBytes = 256U;
+constexpr std::size_t kJoinPathBufSize = CCrashReporter::kPathBufSize + kJoinPathExtraBytes;
+constexpr std::size_t kBacktraceHeaderBufSize = 8192U;
 
 std::atomic<CCrashReporter*> s_active_recorder{nullptr};
 
@@ -277,14 +278,9 @@ CCrashReporter::~CCrashReporter()
     Stop();
 }
 
-CCrashReporter* CCrashReporter::Active() noexcept
-{
-    return s_active_recorder.load(std::memory_order_acquire);
-}
-
 void CCrashReporter::HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack)
 {
-    if (CCrashReporter* active = Active())
+    if (CCrashReporter* active = s_active_recorder.load(std::memory_order_acquire))
     {
         (void)active->DumpFault(reason, stack);
     }

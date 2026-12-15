@@ -41,11 +41,14 @@ namespace engine
 namespace ui
 {
 class Canvas;
+class Localization;
 }
 
 using frontend::AudioOut;
 class CCheats;
+class CCrashReporter;
 class COverlayBridge;
+class DiskWorker;
 class IInput;
 struct OverlayState;
 
@@ -76,6 +79,9 @@ struct OverlayConfig
     std::function<MetricsTracker*()> metrics = {};
     IInput* input = nullptr;
     AudioOut* audio = nullptr;
+    DiskWorker* disk_worker = nullptr;
+    std::function<CCrashReporter*()> crash_reporter = {};
+    ui::Localization* localization = nullptr;
     std::function<machine::Machine*()> reset_machine = {};
     std::function<machine::Machine*()> reset_to_title = {};
     std::function<bool()> open_card_save = {};

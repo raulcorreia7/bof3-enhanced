@@ -78,6 +78,24 @@ struct DrawCommand
     std::string text;
 };
 
+enum class LogSeverity : std::uint8_t
+{
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+};
+
+struct RegisteredHookSummary
+{
+    std::vector<std::string_view> filters;
+    std::vector<std::string_view> events;
+    std::vector<std::string_view> func_pre;
+    std::vector<std::string_view> func_replace;
+    std::vector<std::string_view> func_post;
+};
+
 class IModActions
 {
 public:
@@ -93,7 +111,7 @@ public:
 
     virtual void Draw(const DrawCommand&) {}
 
-    virtual void Log(std::string_view message) = 0;
+    virtual void Log(LogSeverity severity, std::string_view message) = 0;
 };
 
 struct RowOverride
@@ -131,7 +149,7 @@ struct VmConfig
     std::string_view storage{};
     std::string_view id{};
     MenuBindings menu{};
-    std::string_view (*lookup)(std::string_view) = nullptr;
+    std::function<std::string_view(std::string_view)> lookup{};
     bool (*valid_text)(std::string_view, std::string_view) = nullptr;
 };
 
@@ -174,6 +192,7 @@ public:
     [[nodiscard]] bool HasFuncPre(std::string_view api) const;
     [[nodiscard]] bool HasFuncReplace(std::string_view api) const;
     [[nodiscard]] bool HasFuncPost(std::string_view api) const;
+    [[nodiscard]] RegisteredHookSummary RegisteredHooks() const;
     [[nodiscard]] std::optional<bool> Toggle(std::string_view api) const;
     [[nodiscard]] std::span<const RowOverride> DataOverrides(std::string_view table_api) const;
 

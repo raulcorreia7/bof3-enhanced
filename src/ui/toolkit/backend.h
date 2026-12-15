@@ -17,7 +17,7 @@ union SDL_Event;
 namespace engine::ui
 {
 
-class BitmapFont;
+class Localization;
 
 struct DrawVertex
 {
@@ -56,7 +56,7 @@ struct DrawFrameData
 class Backend final
 {
 public:
-    explicit Backend(const BitmapFont* bitmap_font = nullptr);
+    explicit Backend(const Localization* localization = nullptr);
     ~Backend();
 
     Backend(const Backend&) = delete;

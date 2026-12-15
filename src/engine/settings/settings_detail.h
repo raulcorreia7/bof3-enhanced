@@ -84,11 +84,6 @@ template <bool CheatSettings::* Field> void SetCheatBool(Settings& s, bool v)
     s.cheats.*Field = v;
 }
 
-[[nodiscard]] inline int NormalizePositive(std::int64_t raw)
-{
-    return raw > 0 ? static_cast<int>(raw) : 0;
-}
-
 [[nodiscard]] std::span<const SettingSpec> DisplaySettings() noexcept;
 [[nodiscard]] std::span<const SettingSpec> SceneSettings() noexcept;
 [[nodiscard]] std::span<const SettingSpec> AudioSettings() noexcept;

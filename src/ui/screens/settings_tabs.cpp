@@ -396,8 +396,8 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     const std::size_t out_hdr = t.rows.size();
     t.rows.push_back(ui::Header("Output"));
     const bool has_out = AppendSettingsById(
-        t.rows, st, {"audio.device", "audio.latency", "audio.low_pass", "audio.character"},
-        vanilla);
+        t.rows, st, {"audio.device", "audio.latency", "audio.low_pass", "audio.character"}, vanilla,
+        &ov.dynamic_choices);
     if (!has_out)
     {
         t.rows.resize(out_hdr);

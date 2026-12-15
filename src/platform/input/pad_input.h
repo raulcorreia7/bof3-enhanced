@@ -7,11 +7,11 @@
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 
 struct SDL_Gamepad;
 
@@ -26,7 +26,7 @@ void MergeGamepadState(SDL_Gamepad* pad, psx::PadDeviceState& out);
 class GamepadPool
 {
 public:
-    static constexpr std::size_t kMaxGamepads = 4U;
+    static constexpr std::size_t kMaxGamepads = 32U;
 
     GamepadPool() = default;
 
@@ -45,7 +45,7 @@ public:
                               std::uint32_t duration_ms) noexcept;
     void StopRumble() noexcept;
 
-    [[nodiscard]] std::size_t Size() const noexcept { return m_count; }
+    [[nodiscard]] std::size_t Size() const noexcept { return m_pads.size(); }
 
     [[nodiscard]] int ConnectedCount() const noexcept;
     [[nodiscard]] psx::PadKind ActiveKind() const noexcept;
@@ -65,8 +65,7 @@ private:
 
     [[nodiscard]] SDL_Gamepad* FindConnectedPad(std::uint32_t id) const noexcept;
 
-    std::array<Slot, kMaxGamepads> m_pads{};
-    std::size_t m_count = 0U;
+    std::vector<Slot> m_pads;
     std::uint32_t m_last_active_id = 0U;
     bool m_rumbling = false;
 };

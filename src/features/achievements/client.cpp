@@ -104,7 +104,8 @@ struct Client::State
     {
         if (event->type == RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED && event->achievement)
         {
-            Get(client).Emit(Event::AchievementUnlocked, event->achievement->title);
+            Get(client).Emit(Event::AchievementUnlocked,
+                             event->achievement->title ? event->achievement->title : "");
         }
         else if (event->type == RC_CLIENT_EVENT_SERVER_ERROR)
         {
@@ -131,7 +132,7 @@ struct Client::State
         const auto* game = rc_client_get_game_info(client);
         if (result == RC_OK && game && game->console_id == RC_CONSOLE_PLAYSTATION)
         {
-            Get(client).Emit(Event::GameLoaded, game->title);
+            Get(client).Emit(Event::GameLoaded, game->title ? game->title : "");
         }
         else if (result != RC_ABORTED)
         {

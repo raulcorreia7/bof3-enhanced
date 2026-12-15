@@ -242,9 +242,18 @@ void WriteScreenshotPng(const std::filesystem::path& path, int width, int height
     }
 }
 
-void MarkTimelineRestored() noexcept
+void FlushDiskWorker(const OverlayState& ov)
 {
-    if (CCrashReporter* reporter = CCrashReporter::Active(); reporter != nullptr)
+    if (ov.cfg.disk_worker != nullptr)
+    {
+        ov.cfg.disk_worker->Flush();
+    }
+}
+
+void MarkTimelineRestored(const OverlayState& ov) noexcept
+{
+    if (CCrashReporter* reporter = ov.cfg.crash_reporter ? ov.cfg.crash_reporter() : nullptr;
+        reporter != nullptr)
     {
         reporter->MarkRestoredTimeline();
     }
@@ -292,7 +301,7 @@ void ConfirmRewindBar(OverlayState& ov)
         return;
     }
     SyncRestoredRng(*ov.cfg.machine, ov.cfg.settings, ov.cfg.vanilla);
-    MarkTimelineRestored();
+    MarkTimelineRestored(ov);
     if (ov.cfg.settings != nullptr)
     {
         ApplyOverlayRuntimeSettings(ov);
@@ -363,7 +372,7 @@ void ReleaseSlotTextures(OverlayState& ov)
 
 void RefreshSlotSummaries(OverlayState& ov)
 {
-    SharedDiskWorker().Flush();
+    FlushDiskWorker(ov);
     const std::filesystem::path& dir = OverlayDataDir(ov);
     for (int i = 0; i < kSaveStateSlotCount; ++i)
     {
@@ -419,7 +428,7 @@ SlotResult SaveSlotNow(OverlayState& ov, int slot)
     std::string write_err;
     const auto manifest = ov.cfg.mod_manifest ? ov.cfg.mod_manifest() : std::string{};
     // A user-requested save must report the actual atomic write result, not queue acceptance.
-    SharedDiskWorker().Flush();
+    FlushDiskWorker(ov);
     const auto result =
         WriteSaveSlotWithModManifest(path, std::move(serialized), manifest, write_err);
     if (result == SaveSlotWriteStatus::SnapshotFailed)
@@ -448,7 +457,7 @@ std::optional<std::vector<std::uint8_t>> ReadSlotForLoad(OverlayState& ov,
     {
         return std::move(operation.snapshot->bytes);
     }
-    SharedDiskWorker().Flush();
+    FlushDiskWorker(ov);
     std::string err;
     auto file = core::ReadFileBytes(path, &err);
     if (!file)
@@ -467,7 +476,7 @@ void FinishSlotLoad(OverlayState& ov, int slot, const std::filesystem::path& pat
     auto& machine = *ov.cfg.machine;
     ov.active_slot = slot;
     SyncRestoredRng(machine, ov.cfg.settings, ov.cfg.vanilla);
-    MarkTimelineRestored();
+    MarkTimelineRestored(ov);
     if (ov.cfg.settings != nullptr)
     {
         ApplyOverlayRuntimeSettings(ov);
@@ -728,7 +737,7 @@ void DoDeleteSlot(OverlayState& ov, int slot)
     {
         ov.slot_operation.reset();
     }
-    SharedDiskWorker().Flush();
+    FlushDiskWorker(ov);
     const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     if (DeleteSaveSlotFile(path))
     {
@@ -771,8 +780,15 @@ void DoScreenshot(OverlayState& ov)
                         tm_val.tm_year + kTmYearBase, tm_val.tm_mon + 1, tm_val.tm_mday,
                         tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
     const std::filesystem::path path = dir / "screenshots" / name.data();
-    if (SharedDiskWorker().EnqueueTask([path, width, height, px = std::move(pixels)]() mutable
-                                       { WriteScreenshotPng(path, width, height, std::move(px)); }))
+    if (ov.cfg.disk_worker == nullptr)
+    {
+        WriteScreenshotPng(path, width, height, std::move(pixels));
+        PushToast(ov, std::format("Screenshot saved ({})", name.data()), theme::kAccent);
+        return;
+    }
+    if (ov.cfg.disk_worker->EnqueueTask(
+            [path, width, height, px = std::move(pixels)]() mutable
+            { WriteScreenshotPng(path, width, height, std::move(px)); }))
     {
         PushToast(ov, std::format("Screenshot saved ({})", name.data()), theme::kAccent);
     }

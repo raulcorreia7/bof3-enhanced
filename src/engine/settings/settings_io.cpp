@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -117,6 +119,19 @@ toml::node_view<const toml::node> FindSettingNode(const toml::table& table, cons
                                       : table[spec.alias_section][spec.alias_key];
 }
 
+float ReadClampedFloatFromToml(const toml::node_view<const toml::node>& node,
+                               const SettingSpec& spec)
+{
+    const double raw_d = node.value_or(static_cast<double>(spec.default_float));
+    if (!std::isfinite(raw_d))
+    {
+        return spec.default_float;
+    }
+    const auto raw = static_cast<float>(raw_d);
+    return std::isfinite(raw) ? core::Clamp(raw, spec.float_min, spec.float_max)
+                              : spec.default_float;
+}
+
 void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Settings& out)
 {
     const auto node = FindSettingNode(table, spec);
@@ -124,27 +139,37 @@ void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Sett
     {
         return;
     }
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    switch (spec.type)
     {
-        spec.set_bool(out, node.value_or(spec.default_bool));
-    }
-    else if (spec.type == SettingType::Choice && spec.set_int != nullptr)
-    {
-        spec.set_int(out, ParseChoiceFromSpec(node, spec));
-    }
-    else if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
-    {
-        spec.set_int(out, NormalizedIntValue(node.value_or<std::int64_t>(spec.default_int), spec));
-    }
-    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
-    {
-        const float raw =
-            static_cast<float>(node.value_or(static_cast<double>(spec.default_float)));
-        spec.set_float(out, core::Clamp(raw, spec.float_min, spec.float_max));
-    }
-    else if (spec.type == SettingType::String || spec.type == SettingType::Path)
-    {
+    case SettingType::Bool:
+        if (spec.set_bool != nullptr)
+        {
+            spec.set_bool(out, node.value_or(spec.default_bool));
+        }
+        break;
+    case SettingType::Choice:
+        if (spec.set_int != nullptr)
+        {
+            spec.set_int(out, ParseChoiceFromSpec(node, spec));
+        }
+        break;
+    case SettingType::IntRange:
+        if (spec.set_int != nullptr)
+        {
+            spec.set_int(out,
+                         NormalizedIntValue(node.value_or<std::int64_t>(spec.default_int), spec));
+        }
+        break;
+    case SettingType::FloatRange:
+        if (spec.set_float != nullptr)
+        {
+            spec.set_float(out, ReadClampedFloatFromToml(node, spec));
+        }
+        break;
+    case SettingType::String:
+    case SettingType::Path:
         ReadStringOrPathFromToml(node, spec, out);
+        break;
     }
 }
 
@@ -334,8 +359,10 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
     }
     const std::string copy(trimmed);
     char* end = nullptr;
+    errno = 0;
     const float val = std::strtof(copy.c_str(), &end);
-    if (copy.empty() || end != copy.c_str() + copy.size() || spec.set_float == nullptr)
+    if (copy.empty() || errno != 0 || end != copy.c_str() + copy.size() || !std::isfinite(val) ||
+        spec.set_float == nullptr)
     {
         return SetAssignmentError(
             error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));

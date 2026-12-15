@@ -558,6 +558,20 @@ void TestTruncatedWriteFailsAndShortReadSucceeds()
     CHECK(PsxBackend_Close(fd) == 0);
 }
 
+void TestCardNameNormalization()
+{
+    CHECK(CDiskCardStore::NormalizeCardName(0, "card1.mcr") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "my-save.mcr") == "my-save.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(1, ".") == "card2.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "..") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "../evil") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "a/b") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "a\\b") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "c:card") == "card1.mcr");
+    CHECK(CDiskCardStore::NormalizeCardName(0, "bad\x01name") == "card1.mcr");
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -579,6 +593,7 @@ int RunMemcardTest()
     TestDirtyFlushAndNewCardEvent();
     TestFailedPersistRollsBackWrite();
     TestTruncatedWriteFailsAndShortReadSucceeds();
+    TestCardNameNormalization();
     ConfigureMemCards({});
     return g_failures == 0 ? 0 : 1;
 }

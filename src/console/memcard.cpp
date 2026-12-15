@@ -379,9 +379,28 @@ struct DIRENTRY* FillDirEntry(bool found, const MemCardDirEntry& src, struct DIR
 
 std::string CDiskCardStore::NormalizeCardName(int port, std::string_view name)
 {
-    const std::filesystem::path leaf = std::filesystem::path(name).filename();
     const char* fallback = port == 0 ? "card1.mcr" : "card2.mcr";
-    return leaf.empty() ? std::string(fallback) : leaf.generic_string();
+    if (name.empty() || name == "." || name == "..")
+    {
+        return fallback;
+    }
+    constexpr unsigned char kMinPrintableAscii = 0x20U;
+    constexpr unsigned char kAsciiDel = 0x7FU;
+    for (const char ch : name)
+    {
+        const auto byte = static_cast<unsigned char>(ch);
+        if (ch == '/' || ch == '\\' || ch == ':' || byte < kMinPrintableAscii || byte == kAsciiDel)
+        {
+            return fallback;
+        }
+    }
+    const std::filesystem::path leaf = std::filesystem::path(name).filename();
+    std::string normalized = leaf.generic_string();
+    if (normalized.empty() || normalized == "." || normalized == "..")
+    {
+        return fallback;
+    }
+    return normalized;
 }
 
 const std::string& CDiskCardStore::CardName(int port) const noexcept
@@ -449,7 +468,7 @@ CardReadStatus CDiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
     {
         return CardReadStatus::Missing;
     }
-    const auto bytes = core::ReadFileBytes(target);
+    const auto bytes = core::ReadFileBytes(target, nullptr, kMemCardSize);
     if (!bytes)
     {
         core::Log::Warn("memcard", R"(cannot read "{}"; using a blank card)", target.string());

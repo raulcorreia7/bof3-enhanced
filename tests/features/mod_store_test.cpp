@@ -88,6 +88,14 @@ void TestUrlAllowlist()
         "https://user@github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml"));
     CHECK(!platform::net::IsAllowedModStoreUrl(
         "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml\n"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/%2e%2e/secret"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/%2fsecret"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/%5csecret"));
+    CHECK(!platform::net::IsAllowedModStoreUrl(
+        "https://github.com/raulcorreia7/bof3-mods/releases/%00secret"));
 }
 
 void TestPackIdValidation()
@@ -101,6 +109,7 @@ void TestPackIdValidation()
     CHECK(!engine::IsValidStorePackId("-leading"));
     CHECK(!engine::IsValidStorePackId("trailing-"));
     CHECK(!engine::IsValidStorePackId("a/b"));
+    CHECK(!engine::IsValidStorePackId("bad--id"));
 }
 
 void TestCatalogParsing()
@@ -134,6 +143,26 @@ bytes = 128
 
     const auto bad_ver = engine::ParseModCatalog("version = 2\npacks = []\n");
     CHECK(!bad_ver.ok);
+
+    constexpr std::string_view kDupCatalog = R"(
+version = 1
+
+[[packs]]
+id = "second-wind"
+name = "Second Wind"
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 1024
+
+[[packs]]
+id = "second-wind"
+name = "Duplicate"
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 2048
+)";
+    const auto dup = engine::ParseModCatalog(kDupCatalog);
+    CHECK(dup.ok && dup.entries.size() == 1U && dup.entries.front().bytes == 1024U);
 }
 
 void TestOfflineInstallAndRemove()

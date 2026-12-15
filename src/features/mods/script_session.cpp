@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -73,7 +74,9 @@ void Paint(const ui::Canvas& canvas, const DrawCommand& command)
 }
 }
 
-ScriptSession::ScriptSession(const ScriptBridge& bridge) : m_bridge(bridge), m_specs(bridge.specs())
+ScriptSession::ScriptSession(const ScriptBridge& bridge,
+                             std::shared_ptr<ui::LocalizationLayers> localization)
+    : m_bridge(bridge), m_localization(std::move(localization)), m_specs(bridge.specs())
 {
     for (const char* event :
          {"frame", "input", "shop.open", "damage", "steal", "settings.change", "menu.action"})
@@ -84,7 +87,10 @@ ScriptSession::ScriptSession(const ScriptBridge& bridge) : m_bridge(bridge), m_s
 
 ScriptSession::~ScriptSession()
 {
-    ui::Localization::SetScriptCatalog({});
+    if (m_localization != nullptr)
+    {
+        m_localization->SetScriptCatalog({});
+    }
     m_bridge.bind(nullptr);
 }
 
@@ -117,7 +123,8 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
         .storage = storage,
         .id = pack.id,
         .menu = BindMenu(manager, index),
-        .lookup = [](std::string_view key) { return ui::Localization{}.Text(key, ""); },
+        .lookup = [layers = m_localization](std::string_view key)
+        { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
         .valid_text = &ui::Localization::ValidEntry,
     };
     auto loaded = next.ReloadMod({pack.id, mod.version.value_or("0"), Source(pack, "control.luau"),
@@ -176,7 +183,10 @@ void ScriptSession::PublishText(const ModManager& manager) const
             }
         }
     }
-    ui::Localization::SetScriptCatalog(std::move(catalog));
+    if (m_localization != nullptr)
+    {
+        m_localization->SetScriptCatalog(std::move(catalog));
+    }
 }
 
 void ScriptSession::Changes(ModManager& manager)
@@ -258,9 +268,26 @@ void ScriptSession::Message(std::string_view text)
     m_toast_until = m_tick + kToastTicks;
 }
 
-void ScriptSession::Log(std::string_view message)
+void ScriptSession::Log(modding::v1::LogSeverity severity, std::string_view message)
 {
-    core::Log::Info("mods", "{}", message);
+    switch (severity)
+    {
+    case modding::v1::LogSeverity::Error:
+        core::Log::Error("mods", "{}", message);
+        break;
+    case modding::v1::LogSeverity::Warn:
+        core::Log::Warn("mods", "{}", message);
+        break;
+    case modding::v1::LogSeverity::Info:
+        core::Log::Info("mods", "{}", message);
+        break;
+    case modding::v1::LogSeverity::Debug:
+        core::Log::Debug("mods", "{}", message);
+        break;
+    case modding::v1::LogSeverity::Trace:
+        core::Log::Trace("mods", "{}", message);
+        break;
+    }
 }
 
 void ScriptSession::Cue(std::string_view id)

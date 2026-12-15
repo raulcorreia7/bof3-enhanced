@@ -102,9 +102,11 @@ public:
 private:
     void Track(IFeature& feature);
     void Stop(IFeature& feature);
+    void RebuildActiveOrdered();
 
     std::vector<IFeature*> m_features;
     std::vector<IFeature*> m_cleanup;
+    std::vector<IFeature*> m_active_ordered;
     bool m_start_failed = false;
 };
 

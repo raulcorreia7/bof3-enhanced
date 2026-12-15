@@ -91,18 +91,18 @@ std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path
 
 } // namespace
 
-bool ValidModId(std::string_view id)
+bool ValidModId(std::string_view id) noexcept
 {
     return !id.empty() && id.size() <= kNameLimit && !id.starts_with('-') && !id.ends_with('-') &&
            !id.contains("--") &&
            id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string_view::npos;
 }
 
-bool ValidModLabel(std::string_view name)
+bool ValidModLabel(std::string_view name) noexcept
 {
     constexpr auto kDelete = 0x7f;
     return name.size() <= kNameLimit && name.find_first_not_of(' ') != std::string_view::npos &&
-           std::ranges::none_of(name, [](char c)
+           std::ranges::none_of(name, [](char c) noexcept
                                 { return static_cast<unsigned char>(c) < ' ' || c == kDelete; });
 }
 
@@ -144,7 +144,7 @@ bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& mani
     {
         return false;
     }
-    mod.font_hex = ReadText(pack, kFont, ui::Localization::kMaxCatalogBytes);
+    mod.font_hex = ReadText(pack, kFont, ui::Localization::kMaxFontBytes);
     return !mod.localization.empty() && !mod.font_hex.empty();
 }
 
@@ -247,7 +247,7 @@ bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
         return true;
     }
     mod.font_hex =
-        ReadText(pack, "assets/localizations/" + code + ".hex", ui::Localization::kMaxCatalogBytes);
+        ReadText(pack, "assets/localizations/" + code + ".hex", ui::Localization::kMaxFontBytes);
     return !mod.font_hex.empty();
 }
 
@@ -426,11 +426,6 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         return {};
     }
     auto* single = std::get_if<modding::v1::PackManifest>(&*manifest);
-    constexpr std::size_t kAssetManifestLimit = 4096;
-    if (text.size() > kAssetManifestLimit && (!single || !single->script))
-    {
-        return {};
-    }
     if (single)
     {
         if (accept == CatalogFile::Bundle)

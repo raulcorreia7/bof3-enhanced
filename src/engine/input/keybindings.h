@@ -79,6 +79,13 @@ enum class InputAction : std::size_t
 };
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
+using ActionMask = std::uint64_t;
+static_assert(kInputActionCount <= 64U, "InputAction count exceeds ActionMask width");
+
+[[nodiscard]] constexpr ActionMask ActionBit(InputAction action) noexcept
+{
+    return ActionMask{1U} << static_cast<std::size_t>(action);
+}
 
 using psx::kPadTokenCount;
 using psx::PadDeviceState;
@@ -150,9 +157,9 @@ enum class InputLayer : std::uint8_t
 struct RouterOutput
 {
     std::uint16_t game_pad = 0;
-    std::uint32_t overlay_actions = 0;
-    std::uint32_t shell_active = 0;
-    std::uint32_t shell_triggers = 0;
+    ActionMask overlay_actions = 0;
+    ActionMask shell_active = 0;
+    ActionMask shell_triggers = 0;
     bool radial_held = false;
 };
 
@@ -220,11 +227,11 @@ public:
 
     void SetLayer(InputLayer layer);
 
-    void SuppressCurrentHeld(std::uint32_t keyboard_action_mask, const PadDeviceState& pad);
+    void SuppressCurrentHeld(ActionMask keyboard_action_mask, const PadDeviceState& pad);
 
     [[nodiscard]] InputLayer Layer() const { return m_layer; }
 
-    [[nodiscard]] RouterOutput Update(std::uint32_t keyboard_action_mask, const PadDeviceState& pad,
+    [[nodiscard]] RouterOutput Update(ActionMask keyboard_action_mask, const PadDeviceState& pad,
                                       std::uint64_t now_ms = 0U,
                                       const PadDeviceState* physical = nullptr);
 
@@ -234,7 +241,7 @@ private:
     InputLayer m_layer = InputLayer::Game;
     std::uint16_t m_last_raw_game_bits = 0;
     std::uint16_t m_suppressed_game_bits = 0;
-    std::uint32_t m_prev_shell = 0;
+    ActionMask m_prev_shell = 0;
     std::uint64_t m_recovery_since_ms = 0;
     bool m_recovery_timing = false;
     bool m_recovery_spent = false;

@@ -403,6 +403,10 @@ static int SaveView(ModRecord* out, const char* name, int index)
     {
         ActorView(out, &g_Actors[index]);
     }
+    if (out->count == 0)
+    {
+        out->capability = NULL;
+    }
     return out->count != 0;
 }
 
@@ -427,6 +431,7 @@ int Bof3ModView(const char* name, int index, ModRecord* out)
     }
     else if (g_GameMode != GAME_MODE_BATTLE)
     {
+        out->capability = NULL;
         return 0;
     }
     else if (strcmp(name, "slots") == 0 && index < BATTLE_PARTY_CHARACTERS_COUNT &&
@@ -442,6 +447,10 @@ int Bof3ModView(const char* name, int index, ModRecord* out)
     else if (strcmp(name, "order") == 0 && index < 11 && index < g_Battle.turn_count)
     {
         READ("slot", g_Battle.turn_order[index]);
+    }
+    if (out->count == 0)
+    {
+        out->capability = NULL;
     }
     return out->count != 0;
 }
@@ -585,91 +594,190 @@ static void Restore(int hp, int ap)
     }
 }
 
-int Bof3ModCommand(const char* action, int a, int b, int c, int d, int execute)
+typedef int (*ModCommandFn)(int a, int b, int c, int d, int execute);
+
+static int CmdMode(int a, int b, int c, int d, int execute)
 {
-    if (strcmp(action, "mode") == 0)
-    {
-        return g_GameMode;
-    }
-    if (strcmp(action, "lock") == 0 && a >= 0 && a < CHAR_INDEX_COUNT)
-    {
-        if (execute)
-        {
-            s_level_locks[a] = (u8)(b != 0);
-        }
-        return s_level_locks[a];
-    }
-    if (strcmp(action, "restore") == 0 && a >= 0 && a <= 100 && b >= 0 && b <= 100)
-    {
-        if (execute)
-        {
-            Restore(a, b);
-        }
-        return 1;
-    }
-    if (strcmp(action, "flag") == 0 && a >= 0 && a < (int)sizeof(g_SaveData.scene_event_flags) * 8)
-    {
-        if (execute)
-        {
-            u8* value = &g_SaveData.scene_event_flags[a / 8];
-            u8 mask = (u8)(1u << (a % 8));
-            *value = b ? *value | mask : *value & ~mask;
-        }
-        return 1;
-    }
-    if (strcmp(action, "recalculate") == 0 && a >= 0 && a < CHAR_INDEX_COUNT)
-    {
-        if (execute)
-        {
-            Char_RebuildStats(&g_SaveData.characters[a]);
-        }
-        return 1;
-    }
-    if (strcmp(action, "lineup") == 0)
-    {
-        return Lineup(a, b, c, execute);
-    }
-    if (strcmp(action, "sfx") == 0 && a >= 0 && a < 24)
-    {
-        if (execute)
-        {
-            SND_PlaySectionSE((u16)a);
-        }
-        return 1;
-    }
-    if (strcmp(action, "swap_turns") == 0 && g_GameMode == GAME_MODE_BATTLE && a >= 0 && a < 11 &&
-        b >= 0 && b < 11 && a < g_Battle.turn_count && b < g_Battle.turn_count)
-    {
-        if (execute)
-        {
-            u8 prior = g_Battle.turn_order[a];
-            g_Battle.turn_order[a] = g_Battle.turn_order[b];
-            g_Battle.turn_order[b] = prior;
-        }
-        return 1;
-    }
-    if (g_GameMode != GAME_MODE_FIELD || g_GameRequest != GAME_REQUEST_IDLE)
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)d;
+    (void)execute;
+    return g_GameMode;
+}
+
+static int CmdLock(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    if (a < 0 || a >= CHAR_INDEX_COUNT)
     {
         return 0;
     }
-    if (strcmp(action, "warp") == 0 && a >= 0 && a < AREA_COUNT && b >= 0 && b <= INT16_MAX &&
-        c >= 0 && c <= INT16_MAX && d >= 0 && d <= 7)
+    if (execute)
     {
-        if (execute)
-        {
-            Game_RequestAreaChange((u16)a, (u32)b << 16, (u32)c << 16, (u8)d);
-        }
-        return 1;
+        s_level_locks[a] = (u8)(b != 0);
     }
-    if (strcmp(action, "encounter") == 0 && a > 0 && a < BATTLE_ENC_COUNT)
+    return s_level_locks[a];
+}
+
+static int CmdRestore(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    if (a < 0 || a > 100 || b < 0 || b > 100)
     {
-        if (execute)
+        return 0;
+    }
+    if (execute)
+    {
+        Restore(a, b);
+    }
+    return 1;
+}
+
+static int CmdFlag(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    if (a < 0 || a >= (int)sizeof(g_SaveData.scene_event_flags) * 8)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        u8* value = &g_SaveData.scene_event_flags[a / 8];
+        u8 mask = (u8)(1u << (a % 8));
+        *value = b ? *value | mask : *value & ~mask;
+    }
+    return 1;
+}
+
+static int CmdRecalculate(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    if (a < 0 || a >= CHAR_INDEX_COUNT)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        Char_RebuildStats(&g_SaveData.characters[a]);
+    }
+    return 1;
+}
+
+static int CmdLineup(int a, int b, int c, int d, int execute)
+{
+    (void)d;
+    return Lineup(a, b, c, execute);
+}
+
+static int CmdSfx(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    if (a < 0 || a >= 24)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        SND_PlaySectionSE((u16)a);
+    }
+    return 1;
+}
+
+static int CmdSwapTurns(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    if (g_GameMode != GAME_MODE_BATTLE || a < 0 || a >= 11 || b < 0 || b >= 11 ||
+        a >= g_Battle.turn_count || b >= g_Battle.turn_count)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        u8 prior = g_Battle.turn_order[a];
+        g_Battle.turn_order[a] = g_Battle.turn_order[b];
+        g_Battle.turn_order[b] = prior;
+    }
+    return 1;
+}
+
+static int CmdWarp(int a, int b, int c, int d, int execute)
+{
+    if (a < 0 || a >= AREA_COUNT || b < 0 || b > INT16_MAX || c < 0 || c > INT16_MAX || d < 0 ||
+        d > 7)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        Game_RequestAreaChange((u16)a, (u32)b << 16, (u32)c << 16, (u8)d);
+    }
+    return 1;
+}
+
+static int CmdEncounter(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    if (a <= 0 || a >= BATTLE_ENC_COUNT)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        Game_BattleStartEncounter(g_Actors[ACTOR_COUNT].pos.x.fixed,
+                                  g_Actors[ACTOR_COUNT].pos.y.fixed, a);
+        Game_BattleStartScripted((u8)a);
+    }
+    return 1;
+}
+
+typedef struct ModCommandEntry
+{
+    const char* name;
+    int field_idle_only;
+    ModCommandFn handler;
+} ModCommandEntry;
+
+static const ModCommandEntry kModCommands[] = {
+    {"mode", 0, CmdMode},
+    {"lock", 0, CmdLock},
+    {"restore", 0, CmdRestore},
+    {"flag", 0, CmdFlag},
+    {"recalculate", 0, CmdRecalculate},
+    {"lineup", 0, CmdLineup},
+    {"sfx", 0, CmdSfx},
+    {"swap_turns", 0, CmdSwapTurns},
+    {"warp", 1, CmdWarp},
+    {"encounter", 1, CmdEncounter},
+};
+
+int Bof3ModCommand(const char* action, int a, int b, int c, int d, int execute)
+{
+    if (action == NULL)
+    {
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof(kModCommands) / sizeof(kModCommands[0]); ++i)
+    {
+        if (strcmp(action, kModCommands[i].name) == 0)
         {
-            Game_BattleStartEncounter(g_Actors[ACTOR_COUNT].pos.x.fixed,
-                                      g_Actors[ACTOR_COUNT].pos.y.fixed, a);
-            Game_BattleStartScripted((u8)a);
+            if (kModCommands[i].field_idle_only &&
+                (g_GameMode != GAME_MODE_FIELD || g_GameRequest != GAME_REQUEST_IDLE))
+            {
+                return 0;
+            }
+            return kModCommands[i].handler(a, b, c, d, execute);
         }
-        return 1;
     }
     return 0;
 }

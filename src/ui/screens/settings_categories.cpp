@@ -120,14 +120,14 @@ ui::SubViewKind CategoryFor(const SettingSpec& spec)
 }
 
 void AppendCategoryRows(std::vector<ui::Row>& rows, Settings& st, ui::SubViewKind kind,
-                        bool vanilla)
+                        bool vanilla, const DynamicChoicesRegistry* choices)
 {
     for (const SettingSpec& spec : SettingsTable())
     {
         if (spec.menu_tier == SettingTier::Advanced && CategoryFor(spec) == kind &&
-            !(vanilla && spec.vanilla_off) && HasRealChoice(spec, st))
+            !(vanilla && spec.vanilla_off) && HasRealChoice(spec, st, choices))
         {
-            rows.push_back(RowForSetting(spec, st));
+            rows.push_back(RowForSetting(spec, st, choices));
         }
     }
 }
@@ -271,7 +271,7 @@ void AddCategory(OverlayState& ov, Settings& st, ui::Tab& t, ui::SubViewKind kin
     for (const SettingSpec& spec : SettingsTable())
     {
         if (spec.menu_tier == SettingTier::Advanced && CategoryFor(spec) == kind &&
-            !(ov.cfg.vanilla && spec.vanilla_off) && HasRealChoice(spec, st))
+            !(ov.cfg.vanilla && spec.vanilla_off) && HasRealChoice(spec, st, &ov.dynamic_choices))
         {
             t.rows.push_back(MakeSubRow(ov, label, kind, {}, help));
             return;
@@ -365,7 +365,7 @@ void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
         if (entry.kind == ov.menu.sub_view)
         {
             m.sub_title = entry.title;
-            AppendCategoryRows(m.sub_rows, st, entry.kind, ov.cfg.vanilla);
+            AppendCategoryRows(m.sub_rows, st, entry.kind, ov.cfg.vanilla, &ov.dynamic_choices);
             return;
         }
     }

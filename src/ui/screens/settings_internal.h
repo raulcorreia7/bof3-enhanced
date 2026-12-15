@@ -35,17 +35,22 @@ void ResetBindings(OverlayState& ov);
 void ResetAllSettings(OverlayState& ov);
 void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toast);
 [[nodiscard]] std::string SlotDetail(const OverlayState& ov, int slot);
-[[nodiscard]] bool HasRealChoice(const SettingSpec& spec, const Settings& st);
-[[nodiscard]] ui::Row RowForSetting(const SettingSpec& spec, Settings& st);
+[[nodiscard]] bool HasRealChoice(const SettingSpec& spec, const Settings& st,
+                                 const DynamicChoicesRegistry* choices = nullptr);
+[[nodiscard]] ui::Row RowForSetting(const SettingSpec& spec, Settings& st,
+                                    const DynamicChoicesRegistry* choices = nullptr);
 [[nodiscard]] std::string SettingTextId(std::string_view setting_id);
 void LocalizeSettingRows(const ui::Localization& localization, std::span<ui::Row> rows);
 void AppendSettingRows(std::vector<ui::Row>& rows, Settings& st, SettingPage page, SettingTier tier,
-                       bool vanilla, bool skip_cheats = false);
+                       bool vanilla, bool skip_cheats = false,
+                       const DynamicChoicesRegistry* choices = nullptr);
 void AppendSectionRows(std::vector<ui::Row>& rows, Settings& st, std::string_view section,
-                       bool vanilla = false);
-bool AppendSettingById(std::vector<ui::Row>& rows, Settings& st, std::string_view id, bool vanilla);
+                       bool vanilla = false, const DynamicChoicesRegistry* choices = nullptr);
+bool AppendSettingById(std::vector<ui::Row>& rows, Settings& st, std::string_view id, bool vanilla,
+                       const DynamicChoicesRegistry* choices = nullptr);
 bool AppendSettingsById(std::vector<ui::Row>& rows, Settings& st,
-                        std::initializer_list<std::string_view> ids, bool vanilla);
+                        std::initializer_list<std::string_view> ids, bool vanilla,
+                        const DynamicChoicesRegistry* choices = nullptr);
 [[nodiscard]] ui::Row MakeCommandRow(OverlayState& ov, const CmdRowSpec& spec);
 [[nodiscard]] std::string SubViewTextId(ui::SubViewKind kind);
 [[nodiscard]] ui::Row LocalizeAction(const ui::Localization& localization, std::string_view id,

@@ -200,9 +200,9 @@ void TestDisconnectReleasesFastForward()
 {
     CSDLInput input;
     input.Install({});
-    constexpr auto kHold = 1U << static_cast<unsigned>(InputAction::FastForwardHold);
+    constexpr ActionMask kHold = ActionBit(InputAction::FastForwardHold);
     PollPads(input);
-    const std::uint32_t physical_hold = input.PollRouter().shell_active & kHold;
+    const ActionMask physical_hold = input.PollRouter().shell_active & kHold;
     const SDL_JoystickID id = AttachVirtualPad();
     CHECK(id != 0);
     PollPads(input);

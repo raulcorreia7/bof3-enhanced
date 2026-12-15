@@ -83,6 +83,7 @@ std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
     }
     m_mods.push_back(LoadedMod{
         .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(*vm)});
+    RebuildDispatchTable();
     RebuildTableCache();
     return {};
 }
@@ -100,6 +101,7 @@ std::expected<void, std::string> CModRuntime::ReloadMod(ModLoadRequest request)
         return loaded;
     }
     *it = std::move(next.m_mods.front());
+    RebuildDispatchTable();
     RebuildTableCache();
     return {};
 }
@@ -112,6 +114,7 @@ bool CModRuntime::RemoveMod(std::string_view id)
         return false;
     }
     m_mods.erase(it);
+    RebuildDispatchTable();
     RebuildTableCache();
     return true;
 }
@@ -120,21 +123,26 @@ void CModRuntime::Clear()
 {
     m_mods.clear();
     m_merged_rows.clear();
-    m_in_func.clear();
+    m_dispatch.clear();
 }
 
 std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
                                  std::span<const std::int64_t> args, std::int64_t min,
                                  std::int64_t max)
 {
-    std::int64_t current = value;
-    for (const LoadedMod& mod : m_mods)
+    const auto it = m_dispatch.find(api);
+    if (it == m_dispatch.end() || it->second.filters.empty())
     {
-        if (mod.vm->Disabled() || !mod.vm->HasFilter(api))
+        return value;
+    }
+    std::int64_t current = value;
+    for (Vm* vm : it->second.filters)
+    {
+        if (vm->Disabled())
         {
             continue;
         }
-        if (auto next = mod.vm->Filter(api, current, args, min, max); next)
+        if (auto next = vm->Filter(api, current, args, min, max); next)
         {
             current = *next;
         }
@@ -145,14 +153,19 @@ std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
 bool CModRuntime::Notify(std::string_view api, std::span<const std::int64_t> args,
                          bool allow_cancel)
 {
-    bool cancelled = false;
-    for (const LoadedMod& mod : m_mods)
+    const auto it = m_dispatch.find(api);
+    if (it == m_dispatch.end() || it->second.events.empty())
     {
-        if (mod.vm->Disabled() || !mod.vm->HasEvent(api))
+        return false;
+    }
+    bool cancelled = false;
+    for (Vm* vm : it->second.events)
+    {
+        if (vm->Disabled())
         {
             continue;
         }
-        if (auto res = mod.vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
+        if (auto res = vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
         {
             cancelled = true;
         }
@@ -160,15 +173,16 @@ bool CModRuntime::Notify(std::string_view api, std::span<const std::int64_t> arg
     return cancelled;
 }
 
-FuncCallResult CModRuntime::RunFuncPre(std::string_view api, std::span<const std::int64_t> args)
+FuncCallResult CModRuntime::RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
+                                       std::span<const std::int64_t> args)
 {
-    for (const LoadedMod& mod : m_mods)
+    for (Vm* vm : slot.func_pre)
     {
-        if (mod.vm->Disabled() || !mod.vm->HasFuncPre(api))
+        if (vm->Disabled())
         {
             continue;
         }
-        if (auto pre = mod.vm->CallFuncPre(api, args); pre && pre->handled)
+        if (auto pre = vm->CallFuncPre(api, args); pre && pre->handled)
         {
             return *pre;
         }
@@ -176,15 +190,16 @@ FuncCallResult CModRuntime::RunFuncPre(std::string_view api, std::span<const std
     return {};
 }
 
-FuncCallResult CModRuntime::RunFuncReplace(std::string_view api, std::span<const std::int64_t> args,
+FuncCallResult CModRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
+                                           std::span<const std::int64_t> args,
                                            const OriginalFunc& original)
 {
     Vm* replacer = nullptr;
-    for (const LoadedMod& mod : m_mods)
+    for (Vm* vm : slot.func_replace)
     {
-        if (!mod.vm->Disabled() && mod.vm->HasFuncReplace(api))
+        if (!vm->Disabled())
         {
-            replacer = mod.vm.get();
+            replacer = vm;
         }
     }
     if (replacer != nullptr)
@@ -202,17 +217,17 @@ FuncCallResult CModRuntime::RunFuncReplace(std::string_view api, std::span<const
     return {};
 }
 
-std::int32_t CModRuntime::RunFuncPost(std::string_view api, std::int32_t value,
-                                      std::span<const std::int64_t> args)
+std::int32_t CModRuntime::RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
+                                      std::int32_t value, std::span<const std::int64_t> args)
 {
     std::int32_t current = value;
-    for (const LoadedMod& mod : m_mods)
+    for (Vm* vm : slot.func_post)
     {
-        if (mod.vm->Disabled() || !mod.vm->HasFuncPost(api))
+        if (vm->Disabled())
         {
             continue;
         }
-        if (auto post = mod.vm->CallFuncPost(api, current, args); post)
+        if (auto post = vm->CallFuncPost(api, current, args); post)
         {
             current = *post;
         }
@@ -222,34 +237,42 @@ std::int32_t CModRuntime::RunFuncPost(std::string_view api, std::int32_t value,
 
 bool CModRuntime::HasFunc(std::string_view api) const
 {
-    return std::ranges::any_of(m_mods,
-                               [api](const LoadedMod& mod)
-                               {
-                                   return !mod.vm->Disabled() &&
-                                          (mod.vm->HasFuncPre(api) || mod.vm->HasFuncReplace(api) ||
-                                           mod.vm->HasFuncPost(api));
-                               });
+    const auto it = m_dispatch.find(api);
+    if (it == m_dispatch.end())
+    {
+        return false;
+    }
+    const HookDispatchSlot& slot = it->second;
+    const auto active = [](const std::vector<Vm*>& vms)
+    { return std::ranges::any_of(vms, [](const Vm* vm) { return !vm->Disabled(); }); };
+    return active(slot.func_pre) || active(slot.func_replace) || active(slot.func_post);
 }
 
 FuncCallResult CModRuntime::FuncCall(std::string_view api, std::span<const std::int64_t> args,
                                      const OriginalFunc& original)
 {
-    const std::string key(api);
-    if (m_in_func[key])
+    const auto it = m_dispatch.find(api);
+    if (it == m_dispatch.end())
+    {
+        return original ? FuncCallResult{.handled = true, .value = original(args)}
+                        : FuncCallResult{};
+    }
+    HookDispatchSlot& slot = it->second;
+    if (slot.in_func)
     {
         return {};
     }
-    m_in_func[key] = true;
-    FuncCallResult outcome = RunFuncPre(api, args);
+    slot.in_func = true;
+    FuncCallResult outcome = RunFuncPre(slot, api, args);
     if (!outcome.handled)
     {
-        outcome = RunFuncReplace(api, args, original);
+        outcome = RunFuncReplace(slot, api, args, original);
     }
     if (outcome.handled)
     {
-        outcome.value = RunFuncPost(api, outcome.value, args);
+        outcome.value = RunFuncPost(slot, api, outcome.value, args);
     }
-    m_in_func[key] = false;
+    slot.in_func = false;
     return outcome;
 }
 
@@ -311,6 +334,36 @@ Vm* CModRuntime::FindVm(std::string_view id) const
 {
     const auto it = std::ranges::find(m_mods, id, &LoadedMod::id);
     return it == m_mods.end() ? nullptr : it->vm.get();
+}
+
+void CModRuntime::RebuildDispatchTable()
+{
+    m_dispatch.clear();
+    for (const LoadedMod& mod : m_mods)
+    {
+        Vm* vm = mod.vm.get();
+        const RegisteredHookSummary hooks = vm->RegisteredHooks();
+        for (const std::string_view api : hooks.filters)
+        {
+            m_dispatch[std::string(api)].filters.push_back(vm);
+        }
+        for (const std::string_view api : hooks.events)
+        {
+            m_dispatch[std::string(api)].events.push_back(vm);
+        }
+        for (const std::string_view api : hooks.func_pre)
+        {
+            m_dispatch[std::string(api)].func_pre.push_back(vm);
+        }
+        for (const std::string_view api : hooks.func_replace)
+        {
+            m_dispatch[std::string(api)].func_replace.push_back(vm);
+        }
+        for (const std::string_view api : hooks.func_post)
+        {
+            m_dispatch[std::string(api)].func_post.push_back(vm);
+        }
+    }
 }
 
 void CModRuntime::RebuildTableCache()

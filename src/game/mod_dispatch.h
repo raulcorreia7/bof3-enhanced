@@ -18,5 +18,6 @@ std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context);
 int ModHookEvent(int id, std::va_list context);
 int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args);
 void ApplyModToggles() noexcept;
+void ReapplyModHost() noexcept;
 
 }

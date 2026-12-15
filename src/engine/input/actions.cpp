@@ -35,10 +35,10 @@ constexpr int kRumbleActivityThreshold = static_cast<int>(SDL_JOYSTICK_AXIS_MAX 
 
 using KeyChord = Chord<int>;
 
-constexpr std::uint32_t kMenuActionBit = 1U << static_cast<std::size_t>(InputAction::Menu);
+constexpr ActionMask kMenuActionBit = ActionBit(InputAction::Menu);
 constexpr std::size_t kOverlayBackToken = static_cast<std::size_t>(PadToken::East);
 
-void ApplyFixedBack(InputLayer layer, std::uint32_t& keys, PadDeviceState& pad)
+void ApplyFixedBack(InputLayer layer, ActionMask& keys, PadDeviceState& pad)
 {
     if (layer == InputLayer::Game)
     {
@@ -83,33 +83,26 @@ bool KeyChordPressed(const KeyChord& chord, const bool* state, int key_count)
                                { return ScancodeDown(code, state, key_count); });
 }
 
-void AppendHiddenTokens(const KeyChord& chord, int* codes, std::size_t cap, std::size_t& count)
+void AppendHiddenTokens(const KeyChord& chord, std::vector<int>& codes)
 {
-    for (const int token : chord.tokens)
-    {
-        if (count < cap)
-        {
-            codes[count++] = token;
-        }
-    }
+    codes.insert(codes.end(), chord.tokens.begin(), chord.tokens.end());
 }
 
-bool KeyChordBlocked(const KeyChord& chord, const int* hidden, std::size_t hidden_count)
+bool KeyChordBlocked(const KeyChord& chord, std::span<const int> hidden)
 {
-    const int* const end = hidden + hidden_count;
-    return std::ranges::any_of(chord.tokens, [hidden, end](int code)
-                               { return std::find(hidden, end, code) != end; });
+    return std::ranges::any_of(chord.tokens, [hidden](int code)
+                               { return std::ranges::find(hidden, code) != hidden.end(); });
 }
 
 bool MatchesShellKeyPass(const KeyChord& chord, const bool* state, int key_count, bool multi_key,
-                         const int* hidden, std::size_t hidden_count)
+                         std::span<const int> hidden)
 {
     const bool is_multi = chord.tokens.size() >= 2U;
     if (is_multi != multi_key || !KeyChordPressed(chord, state, key_count))
     {
         return false;
     }
-    return is_multi || !KeyChordBlocked(chord, hidden, hidden_count);
+    return is_multi || !KeyChordBlocked(chord, hidden);
 }
 
 } // namespace
@@ -202,12 +195,7 @@ void CSDLInput::LoadOrReload(bool log_reload)
 
 void CSDLInput::MaybeReloadFile()
 {
-    if (!m_watching_file)
-    {
-        return;
-    }
-    DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
-    if (!worker.ConsumeWatchedFileChanged())
+    if (!m_watching_file || m_worker == nullptr || !m_worker->ConsumeWatchedFileChanged())
     {
         return;
     }
@@ -216,29 +204,14 @@ void CSDLInput::MaybeReloadFile()
 
 bool CSDLInput::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
 {
-    return std::ranges::any_of(std::span(m_pending_hotplug.data(), m_pending_hotplug_count),
-                               [id, added](const PendingHotplug& p)
+    return std::ranges::any_of(m_pending_hotplug, [id, added](const PendingHotplug& p)
                                { return p.id == id && p.added == added; });
-}
-
-void CSDLInput::ErasePendingAt(std::size_t index) noexcept
-{
-    std::move(m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(index + 1U),
-              m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(m_pending_hotplug_count),
-              m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(index));
-    --m_pending_hotplug_count;
 }
 
 bool CSDLInput::CancelPendingAdd(std::uint32_t id) noexcept
 {
-    PendingHotplug* const end =
-        m_pending_hotplug.data() + static_cast<std::ptrdiff_t>(m_pending_hotplug_count);
-    PendingHotplug* const kept =
-        std::remove_if(m_pending_hotplug.data(), end,
-                       [id](const PendingHotplug& p) { return p.id == id && p.added; });
-    const bool cancelled = kept != end;
-    m_pending_hotplug_count = static_cast<std::size_t>(kept - m_pending_hotplug.data());
-    return cancelled;
+    return std::erase_if(m_pending_hotplug,
+                         [id](const PendingHotplug& p) { return p.id == id && p.added; }) > 0U;
 }
 
 void CSDLInput::EnqueueHotplug(std::uint32_t id, bool added)
@@ -255,19 +228,12 @@ void CSDLInput::EnqueueHotplug(std::uint32_t id, bool added)
     {
         return;
     }
-    if (m_pending_hotplug_count < m_pending_hotplug.size())
-    {
-        m_pending_hotplug[m_pending_hotplug_count++] = PendingHotplug{.id = id, .added = added};
-    }
-    else if (!added && !m_pending_hotplug.empty())
-    {
-        m_pending_hotplug.back() = PendingHotplug{.id = id, .added = false};
-    }
+    m_pending_hotplug.push_back(PendingHotplug{.id = id, .added = added});
 }
 
 void CSDLInput::DrainHotplug()
 {
-    for (std::size_t i = 0; i < m_pending_hotplug_count;)
+    for (std::size_t i = 0; i < m_pending_hotplug.size();)
     {
         if (m_pending_hotplug[i].added)
         {
@@ -275,14 +241,14 @@ void CSDLInput::DrainHotplug()
             continue;
         }
         const std::uint32_t id = m_pending_hotplug[i].id;
-        ErasePendingAt(i);
+        m_pending_hotplug.erase(m_pending_hotplug.begin() + static_cast<std::ptrdiff_t>(i));
         RemoveGamepad(id);
     }
     // A failed device probe can be just as slow as a successful open.
-    if (m_pending_hotplug_count > 0U)
+    if (!m_pending_hotplug.empty())
     {
-        const std::uint32_t id = m_pending_hotplug[0].id;
-        ErasePendingAt(0U);
+        const std::uint32_t id = m_pending_hotplug.front().id;
+        m_pending_hotplug.erase(m_pending_hotplug.begin());
         AddGamepad(id);
     }
 }
@@ -339,7 +305,7 @@ void CSDLInput::OnEvent(const SDL_Event& event)
     m_touch.Events().OnEvent(event);
 }
 
-void CSDLInput::MergeTouch(std::uint32_t& keys, PadDeviceState& pad)
+void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
 {
     frontend::TouchPadController& touch_pad = m_touch.Pad();
     touch_pad.SetGamepadConnected(m_connected_pad_count > 0);
@@ -356,22 +322,20 @@ void CSDLInput::MergeTouch(std::uint32_t& keys, PadDeviceState& pad)
     }
 }
 
-std::uint32_t CSDLInput::ReadShellKeyboardActions(const bool* state, int key_count,
-                                                  HiddenKeys& hidden) const
+ActionMask CSDLInput::ReadShellKeyboardActions(const bool* state, int key_count,
+                                               std::vector<int>& hidden) const
 {
-    std::uint32_t mask = 0;
+    ActionMask mask = 0U;
     for (const bool multi_key : {true, false})
     {
         for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
         {
             for (const KeyChord& chord : m_key_chords[i])
             {
-                if (MatchesShellKeyPass(chord, state, key_count, multi_key, hidden.codes.data(),
-                                        hidden.count))
+                if (MatchesShellKeyPass(chord, state, key_count, multi_key, hidden))
                 {
-                    mask |= (1U << i);
-                    AppendHiddenTokens(chord, hidden.codes.data(), hidden.codes.size(),
-                                       hidden.count);
+                    mask |= (ActionMask{1U} << i);
+                    AppendHiddenTokens(chord, hidden);
                 }
             }
         }
@@ -379,34 +343,34 @@ std::uint32_t CSDLInput::ReadShellKeyboardActions(const bool* state, int key_cou
     return mask;
 }
 
-std::uint32_t CSDLInput::ReadKeyboardActions() const
+ActionMask CSDLInput::ReadKeyboardActions() const
 {
     int key_count = 0;
     const bool* state = SDL_GetKeyboardState(&key_count);
     if (state == nullptr || key_count <= 0)
     {
-        return 0;
+        return 0U;
     }
-    HiddenKeys hidden{};
-    std::uint32_t mask = ReadShellKeyboardActions(state, key_count, hidden);
+    m_hidden_keys_scratch.clear();
+    ActionMask mask = ReadShellKeyboardActions(state, key_count, m_hidden_keys_scratch);
+    const std::span<const int> hidden(m_hidden_keys_scratch);
     for (std::size_t i = 0; i < kPadButtonCount; ++i)
     {
         const bool pressed = std::ranges::any_of(
             m_key_chords[i],
-            [state, key_count, &hidden](const KeyChord& chord)
+            [state, key_count, hidden](const KeyChord& chord)
             {
-                return KeyChordPressed(chord, state, key_count) &&
-                       !KeyChordBlocked(chord, hidden.codes.data(), hidden.count);
+                return KeyChordPressed(chord, state, key_count) && !KeyChordBlocked(chord, hidden);
             });
         if (pressed)
         {
-            mask |= (1U << i);
+            mask |= (ActionMask{1U} << i);
         }
     }
     if (m_escape_unbound && m_router.Layer() == InputLayer::Game &&
         ScancodeDown(m_escape_code, state, key_count))
     {
-        mask |= 1U << static_cast<std::size_t>(InputAction::Menu);
+        mask |= kMenuActionBit;
     }
     return mask;
 }
@@ -442,9 +406,11 @@ void CSDLInput::Install(std::filesystem::path file)
     if (!m_file.empty())
     {
         LoadOrReload(false);
-        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
-        worker.WatchFile(m_file);
-        m_watching_file = true;
+        if (m_worker != nullptr)
+        {
+            m_worker->WatchFile(m_file);
+            m_watching_file = true;
+        }
     }
 }
 
@@ -455,15 +421,14 @@ void CSDLInput::Close()
         frontend::RemoveHostEventListener(frontend::HostEventPriority::Input, this);
         m_registered_listener = false;
     }
-    if (m_watching_file)
+    if (m_watching_file && m_worker != nullptr)
     {
-        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
-        worker.WatchFile({});
+        m_worker->WatchFile({});
         m_watching_file = false;
     }
     m_pads.Close();
     m_connected_pad_count = 0;
-    m_pending_hotplug_count = 0U;
+    m_pending_hotplug.clear();
     m_last_pad_state = PadDeviceState{};
     m_last_pad_poll_us = 0.0F;
     m_touch.Release();
@@ -484,10 +449,9 @@ const Keybindings& CSDLInput::CurrentBindings() const noexcept
 void CSDLInput::ApplyBindings(const Keybindings& bindings)
 {
     CompileBindings(bindings);
-    if (m_watching_file)
+    if (m_watching_file && m_worker != nullptr)
     {
-        DiskWorker& worker = m_worker != nullptr ? *m_worker : SharedDiskWorker();
-        worker.SyncWatchedFile();
+        m_worker->SyncWatchedFile();
     }
 }
 
@@ -538,7 +502,7 @@ RouterOutput CSDLInput::PollRouter()
         return m_router.Update(0U, m_last_pad_state);
     }
     m_last_pad_state = ReadGamepadState();
-    std::uint32_t keys = ReadKeyboardActions();
+    ActionMask keys = ReadKeyboardActions();
     const PadDeviceState physical = m_last_pad_state;
     if (m_touch.Active())
     {

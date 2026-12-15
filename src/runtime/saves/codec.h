@@ -33,8 +33,11 @@ public:
     [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
                                 std::vector<std::uint8_t>& out_compressed);
 
-    [[nodiscard]] static bool Decompress(std::span<const std::uint8_t> compressed,
-                                         std::vector<std::uint8_t>& out_raw);
+    static constexpr std::size_t kDefaultMaxDecompressedBytes = 64UZ * 1024UZ * 1024UZ;
+
+    [[nodiscard]] static bool
+    Decompress(std::span<const std::uint8_t> compressed, std::vector<std::uint8_t>& out_raw,
+               std::size_t max_output_bytes = kDefaultMaxDecompressedBytes);
 
     [[nodiscard]] static bool ApplyInPlace(std::span<std::uint8_t> state,
                                            std::span<const std::uint8_t> delta);

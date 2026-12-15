@@ -131,51 +131,33 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
     },
 }};
 
-struct CombinedSettingsTable
+std::vector<SettingSpec> BuildCombinedSettingsTable()
 {
-    static constexpr std::size_t kCapacity = 256U;
-    std::array<SettingSpec, kCapacity> entries{};
-    std::size_t count = 0U;
-};
-
-CombinedSettingsTable BuildCombinedSettingsTable() noexcept
-{
-    CombinedSettingsTable combined{};
     const std::array<std::span<const SettingSpec>, 5> groups = {
         settings_detail::DisplaySettings(),  settings_detail::SceneSettings(),
         settings_detail::AudioSettings(),    settings_detail::CheatsSettings(),
         settings_detail::GameplaySettings(),
     };
+    std::size_t total = 0U;
     for (const auto group : groups)
     {
-        for (const auto& spec : group)
-        {
-            if (combined.count < CombinedSettingsTable::kCapacity)
-            {
-                combined.entries[combined.count] = spec;
-                ++combined.count;
-            }
-        }
+        total += group.size();
+    }
+    std::vector<SettingSpec> combined;
+    combined.reserve(total);
+    for (const auto group : groups)
+    {
+        combined.insert(combined.end(), group.begin(), group.end());
     }
     return combined;
 }
-
-struct DynamicProviderSlot
-{
-    std::string_view id;
-    DynamicChoicesProvider provider = nullptr;
-};
-
-constexpr std::size_t kMaxDynamicProviders = 16U;
-std::array<DynamicProviderSlot, kMaxDynamicProviders> s_dynamic_providers{};
-std::size_t s_dynamic_provider_count = 0U;
 
 }
 
 std::span<const SettingSpec> SettingsTable() noexcept
 {
-    static const CombinedSettingsTable s_combined = BuildCombinedSettingsTable();
-    return std::span<const SettingSpec>{s_combined.entries.data(), s_combined.count};
+    static const std::vector<SettingSpec> s_combined = BuildCombinedSettingsTable();
+    return s_combined;
 }
 
 namespace
@@ -457,29 +439,26 @@ std::string FormatSettingDefault(const SettingSpec& spec)
 }
 }
 
-void RegisterDynamicChoices(std::string_view setting_id, DynamicChoicesProvider provider) noexcept
+void DynamicChoicesRegistry::Register(std::string_view setting_id, DynamicChoicesProvider provider)
 {
-    for (std::size_t i = 0U; i < s_dynamic_provider_count; ++i)
+    for (Slot& slot : m_providers)
     {
-        if (s_dynamic_providers[i].id == setting_id)
+        if (slot.id == setting_id)
         {
-            s_dynamic_providers[i].provider = provider;
+            slot.provider = provider;
             return;
         }
     }
-    if (s_dynamic_provider_count < kMaxDynamicProviders)
-    {
-        s_dynamic_providers[s_dynamic_provider_count++] = {.id = setting_id, .provider = provider};
-    }
+    m_providers.push_back(Slot{.id = std::string(setting_id), .provider = provider});
 }
 
-std::vector<DynamicChoice> ResolveDynamicChoices(const SettingSpec& spec)
+std::vector<DynamicChoice> DynamicChoicesRegistry::Resolve(const SettingSpec& spec) const
 {
-    for (std::size_t i = 0U; i < s_dynamic_provider_count; ++i)
+    for (const Slot& slot : m_providers)
     {
-        if (s_dynamic_providers[i].id == spec.id && s_dynamic_providers[i].provider != nullptr)
+        if (slot.id == spec.id && slot.provider != nullptr)
         {
-            return s_dynamic_providers[i].provider();
+            return slot.provider();
         }
     }
     return {};

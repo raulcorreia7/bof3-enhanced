@@ -148,8 +148,8 @@ bool EnsureParentDir(const std::filesystem::path& file_path, std::string* error_
     return true;
 }
 
-std::optional<std::vector<std::uint8_t>> ReadFileBytes(const std::filesystem::path& file_path,
-                                                       std::string* error_out)
+std::optional<std::vector<std::uint8_t>>
+ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out, std::size_t max_bytes)
 {
     std::error_code ec;
     if (std::filesystem::is_directory(file_path, ec))
@@ -163,7 +163,8 @@ std::optional<std::vector<std::uint8_t>> ReadFileBytes(const std::filesystem::pa
         SetError(error_out, "cannot open \"" + file_path.string() + "\" for reading");
         return std::nullopt;
     }
-    if (raw_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+    if (raw_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) ||
+        (max_bytes > 0U && raw_size > static_cast<std::uint64_t>(max_bytes)))
     {
         SetError(error_out, "file \"" + file_path.string() + "\" is too large to read into memory");
         return std::nullopt;

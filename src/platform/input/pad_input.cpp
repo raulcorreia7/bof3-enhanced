@@ -29,7 +29,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -191,14 +190,12 @@ void GamepadPool::Close()
 {
     StopRumble();
     m_last_active_id = 0U;
-    m_pads = {};
-    m_count = 0U;
+    m_pads.clear();
 }
 
 bool GamepadPool::HasId(std::uint32_t id) const noexcept
 {
-    return std::ranges::any_of(std::span(m_pads.data(), m_count),
-                               [id](const Slot& s) { return s.id == id; });
+    return std::ranges::any_of(m_pads, [id](const Slot& s) { return s.id == id; });
 }
 
 SDL_Gamepad* GamepadPool::Add(std::uint32_t id, bool log_events)
@@ -207,7 +204,7 @@ SDL_Gamepad* GamepadPool::Add(std::uint32_t id, bool log_events)
     {
         return nullptr;
     }
-    if (m_count >= kMaxGamepads)
+    if (m_pads.size() >= kMaxGamepads)
     {
         if (log_events)
         {
@@ -229,13 +226,13 @@ SDL_Gamepad* GamepadPool::Add(std::uint32_t id, bool log_events)
     {
         core::Log::Info("input", "gamepad connected: \"{}\"", PadName(pad));
     }
-    m_pads[m_count++] = Slot{.id = id, .pad = core::UniqueHandle<SDL_Gamepad, Deleter>(pad)};
+    m_pads.push_back(Slot{.id = id, .pad = core::UniqueHandle<SDL_Gamepad, Deleter>(pad)});
     return pad;
 }
 
 bool GamepadPool::Remove(std::uint32_t id, bool log_events)
 {
-    for (std::size_t i = 0U; i < m_count; ++i)
+    for (std::size_t i = 0U; i < m_pads.size(); ++i)
     {
         if (m_pads[i].id != id)
         {
@@ -250,10 +247,7 @@ bool GamepadPool::Remove(std::uint32_t id, bool log_events)
         {
             core::Log::Info("input", "gamepad disconnected: \"{}\"", PadName(m_pads[i].pad.get()));
         }
-        std::move(m_pads.begin() + static_cast<std::ptrdiff_t>(i + 1U),
-                  m_pads.begin() + static_cast<std::ptrdiff_t>(m_count),
-                  m_pads.begin() + static_cast<std::ptrdiff_t>(i));
-        m_pads[--m_count] = Slot{};
+        m_pads.erase(m_pads.begin() + static_cast<std::ptrdiff_t>(i));
         return true;
     }
     return false;
@@ -261,9 +255,8 @@ bool GamepadPool::Remove(std::uint32_t id, bool log_events)
 
 SDL_Gamepad* GamepadPool::FindConnectedPad(std::uint32_t id) const noexcept
 {
-    const auto slots = std::span(m_pads.data(), m_count);
-    const auto slot = std::ranges::find(slots, id, &Slot::id);
-    if (slot == slots.end() || !slot->pad || !SDL_GamepadConnected(slot->pad.get()))
+    const auto slot = std::ranges::find(m_pads, id, &Slot::id);
+    if (slot == m_pads.end() || !slot->pad || !SDL_GamepadConnected(slot->pad.get()))
     {
         return nullptr;
     }
@@ -313,14 +306,13 @@ void GamepadPool::StopRumble() noexcept
 
 int GamepadPool::ConnectedCount() const noexcept
 {
-    return static_cast<int>(
-        std::ranges::count_if(std::span(m_pads.data(), m_count), [](const Slot& s)
-                              { return s.pad && SDL_GamepadConnected(s.pad.get()); }));
+    return static_cast<int>(std::ranges::count_if(
+        m_pads, [](const Slot& s) { return s.pad && SDL_GamepadConnected(s.pad.get()); }));
 }
 
 psx::PadKind GamepadPool::ActiveKind() const noexcept
 {
-    if (m_count == 0U || !m_pads[0].pad)
+    if (m_pads.empty() || !m_pads[0].pad)
     {
         return psx::PadKind::Other;
     }
@@ -346,12 +338,12 @@ psx::PadKind GamepadPool::ActiveKind() const noexcept
 int GamepadPool::Sample(psx::PadDeviceState& out) const
 {
     int connected = 0;
-    for (std::size_t i = 0U; i < m_count; ++i)
+    for (const Slot& slot : m_pads)
     {
-        if (m_pads[i].pad && SDL_GamepadConnected(m_pads[i].pad.get()))
+        if (slot.pad && SDL_GamepadConnected(slot.pad.get()))
         {
             ++connected;
-            MergeGamepadState(m_pads[i].pad.get(), out);
+            MergeGamepadState(slot.pad.get(), out);
         }
     }
     return connected;

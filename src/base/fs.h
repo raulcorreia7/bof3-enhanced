@@ -49,7 +49,8 @@ private:
 [[nodiscard]] bool EnsureParentDir(const std::filesystem::path& file_path,
                                    std::string* error_out = nullptr);
 [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = nullptr);
+ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = nullptr,
+              std::size_t max_bytes = 0U);
 [[nodiscard]] bool WriteFileAtomic(const std::filesystem::path& file_path,
                                    std::span<const std::uint8_t> data,
                                    std::string* error_out = nullptr);

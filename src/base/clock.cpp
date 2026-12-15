@@ -190,12 +190,23 @@ StepPlan FrameClock::Advance(std::int64_t host_dt_ns) noexcept
 bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
 {
     constexpr int kDecimalBase = 10;
+    constexpr std::string_view kImagePrefix = "image:";
+    constexpr std::string_view kDisplayPrefix = "display:";
     const std::string_view trimmed = TrimAscii(text);
-    const std::size_t plus = (trimmed.starts_with("image:") || trimmed.starts_with("display:"))
-                                 ? trimmed.rfind('+')
-                                 : 0U;
+    const bool has_prefix =
+        trimmed.starts_with(kImagePrefix) || trimmed.starts_with(kDisplayPrefix);
+    const std::size_t plus = has_prefix ? trimmed.rfind('+') : 0U;
     const std::size_t event_len = plus == std::string_view::npos ? trimmed.size() : plus;
     out = VBlankAnchor{.event = std::string(trimmed.substr(0, event_len)), .offset = 0};
+    if (has_prefix)
+    {
+        const std::size_t prefix_len =
+            trimmed.starts_with(kImagePrefix) ? kImagePrefix.size() : kDisplayPrefix.size();
+        if (event_len <= prefix_len)
+        {
+            return false;
+        }
+    }
     if (event_len == trimmed.size())
     {
         return event_len > 0U;
@@ -203,22 +214,34 @@ bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
     const std::string_view tail = trimmed.substr(event_len == 0U ? 0U : event_len + 1U);
     const auto [ptr, ec] =
         std::from_chars(tail.data(), tail.data() + tail.size(), out.offset, kDecimalBase);
-    return !tail.empty() && ec == std::errc{} && ptr == tail.data() + tail.size();
+    return !tail.empty() && ec == std::errc{} && ptr == tail.data() + tail.size() &&
+           out.offset >= 0;
 }
 
-std::vector<VBlankAnchor> ParseAnchorList(std::string_view list)
+std::optional<std::vector<VBlankAnchor>> ParseAnchorListStrict(std::string_view list)
 {
+    const std::vector<std::string_view> parts = SplitTrimmed(list, ',');
+    if (parts.empty())
+    {
+        return std::nullopt;
+    }
     std::vector<VBlankAnchor> anchors;
-    for (const std::string_view part : SplitTrimmed(list, ','))
+    anchors.reserve(parts.size());
+    for (const std::string_view part : parts)
     {
         VBlankAnchor anchor;
         if (!ParseVBlankAnchor(part, anchor))
         {
-            break;
+            return std::nullopt;
         }
         anchors.push_back(std::move(anchor));
     }
     return anchors;
+}
+
+std::vector<VBlankAnchor> ParseAnchorList(std::string_view list)
+{
+    return ParseAnchorListStrict(list).value_or(std::vector<VBlankAnchor>{});
 }
 
 std::string FormatAnchorPath(std::string_view pattern, const VBlankAnchor& anchor)

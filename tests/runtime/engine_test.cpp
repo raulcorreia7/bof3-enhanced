@@ -2833,14 +2833,54 @@ void CheckDynamicChoices()
     CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
     if (dev_spec != nullptr)
     {
-        RegisterDynamicChoices("audio.device", []() -> std::vector<DynamicChoice>
-                               { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
-        const auto resolved = ResolveDynamicChoices(*dev_spec);
+        DynamicChoicesRegistry registry;
+        constexpr int kManyProviders = 20;
+        for (int i = 0; i < kManyProviders; ++i)
+        {
+            registry.Register("dummy.provider." + std::to_string(i),
+                              []() -> std::vector<DynamicChoice> { return {{"a", "A"}}; });
+        }
+        registry.Register("audio.device", []() -> std::vector<DynamicChoice>
+                          { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
+        const auto resolved = registry.Resolve(*dev_spec);
         CHECK(resolved.size() == 2U);
         CHECK(resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output");
-        RegisterDynamicChoices("audio.device", nullptr);
-        CHECK(ResolveDynamicChoices(*dev_spec).empty());
+        registry.Register("audio.device", nullptr);
+        CHECK(registry.Resolve(*dev_spec).empty());
     }
+}
+
+void CheckHardenedCliValidation()
+{
+    CHECK(!Parse({"bof3", "--slot", "abc"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--slot", "16"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--turbo", "-1"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--frames", "-5"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--seed", "-1"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--hang-timeout", "abc"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--internal-res", "999"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--until", "bad_anchor"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--shot", "image:"}).parse_error.empty());
+}
+
+void CheckHardenedSettingsBounds()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path folder = fs::temp_directory_path() / ("bof3-harden-" + std::to_string(stamp));
+    fs::create_directories(folder);
+    const fs::path path = folder / "bounds.toml";
+    std::ofstream(path) << "[window]\nwidth = 999999\nheight = 999999\n"
+                        << "[cheats]\nexp_multiplier = 9223372036854775000\n"
+                        << "[audio]\nvolume = nan\n"
+                        << "[saves]\ncard1 = \"../escape\"\n";
+    const Settings loaded = ReadSettings(path);
+    constexpr unsigned kMaxWindowDim = 16384U;
+    CHECK(loaded.window_width == kMaxWindowDim && loaded.window_height == kMaxWindowDim);
+    CHECK(loaded.cheats.exp_multiplier == kMaxCheatMultiplier);
+    CHECK(std::isfinite(loaded.volume));
+    CHECK(loaded.memcard_slot1 == "card1.mcr");
+    CHECK(ActionBit(InputAction::QuickSave) != 0ULL);
+    fs::remove_all(folder);
 }
 
 void TestOptions()
@@ -2880,6 +2920,8 @@ void TestOptions()
     CheckTone<std::int16_t>(std::numeric_limits<std::int16_t>::max());
     CheckBattleRumble();
     CheckDynamicChoices();
+    CheckHardenedCliValidation();
+    CheckHardenedSettingsBounds();
 }
 
 int RunEngineTest()

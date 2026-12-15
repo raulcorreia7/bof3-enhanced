@@ -101,7 +101,7 @@ def invalid_packs(root: Path) -> None:
             MANIFEST + 'id = "other"\n',
             MANIFEST + "[options]\n",
             "[mod]\n" + MANIFEST,
-            MANIFEST + "#" * 4096,
+            MANIFEST + "#" * 65536,
             MANIFEST.replace('"theme.toml"', "5"),
             MANIFEST.replace('"zulu"', "7"),
             MANIFEST + "description = 3\n",
@@ -233,7 +233,7 @@ def main() -> None:
         for name in ("one", "two", "three"):
             write_pack(root / "conflict" / f"{name}.pk4", MANIFEST, **{THEME_FILE: THEME_SOURCE})
         (root / "limit").mkdir()
-        for i in reversed(range(40)):
+        for i in reversed(range(260)):
             key = chr(97 + i // 26) + chr(97 + i % 26)
             write_pack(
                 root / "limit" / f"{key}.pk4",

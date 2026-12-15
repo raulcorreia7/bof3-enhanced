@@ -29,7 +29,7 @@ namespace
 {
 constexpr float kMaxStickThreshold = 0.95F;
 constexpr float kMinTriggerThreshold = 0.05F;
-constexpr std::uint32_t kLow16Mask = 0xFFFFU;
+constexpr ActionMask kLow16Mask = 0xFFFFU;
 
 constexpr auto& kPad = psx::kDefaultPadBindings;
 
@@ -264,7 +264,7 @@ bool ReadStickFloat(const toml::table& table, const InputSettingSpec& spec, floa
         return false;
     }
     const auto value = static_cast<float>(*raw);
-    if (value < spec.min_value || value > spec.max_value)
+    if (!std::isfinite(value) || value < spec.min_value || value > spec.max_value)
     {
         error = "[input] " + std::string(spec.key) + " is out of range";
         return false;
@@ -405,8 +405,8 @@ bool ApplyShellChord(const PadChord& chord, const std::array<bool, kPadTokenCoun
 }
 
 void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionCount>& pad_chords,
-                           const std::array<bool, kPadTokenCount>& tokens,
-                           std::uint32_t& shell_active, std::array<bool, kPadTokenCount>& hidden)
+                           const std::array<bool, kPadTokenCount>& tokens, ActionMask& shell_active,
+                           std::array<bool, kPadTokenCount>& hidden)
 {
     for (const bool multi_token : {true, false})
     {
@@ -416,12 +416,12 @@ void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionC
             {
                 if (ApplyShellChord(chord, tokens, hidden, multi_token))
                 {
-                    shell_active |= (1U << i);
+                    shell_active |= (ActionMask{1U} << i);
                 }
             }
         }
     }
-    if ((shell_active & (1U << static_cast<std::size_t>(InputAction::Radial))) != 0U)
+    if ((shell_active & ActionBit(InputAction::Radial)) != 0U)
     {
         constexpr std::array<PadToken, 4> kRightStick = {
             PadToken::RightStickUp,
@@ -436,8 +436,7 @@ void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionC
 std::uint16_t
 EvalRawGameButtons(const std::array<std::vector<PadChord>, kInputActionCount>& pad_chords,
                    const std::array<bool, kPadTokenCount>& tokens,
-                   const std::array<bool, kPadTokenCount>& hidden,
-                   std::uint32_t keyboard_action_mask)
+                   const std::array<bool, kPadTokenCount>& hidden, ActionMask keyboard_action_mask)
 {
     auto raw_game = static_cast<std::uint16_t>(keyboard_action_mask & kLow16Mask);
     for (std::size_t i = 0; i < kPadButtonCount; ++i)
@@ -504,10 +503,10 @@ void InputRouter::SetLayer(InputLayer layer)
     m_layer = layer;
 }
 
-void InputRouter::SuppressCurrentHeld(std::uint32_t keyboard_action_mask, const PadDeviceState& pad)
+void InputRouter::SuppressCurrentHeld(ActionMask keyboard_action_mask, const PadDeviceState& pad)
 {
     const auto tokens = EvaluatePadTokens(pad, m_sticks);
-    std::uint32_t shell_active = keyboard_action_mask & ~((1U << kPadButtonCount) - 1U);
+    ActionMask shell_active = keyboard_action_mask & ~((ActionMask{1U} << kPadButtonCount) - 1U);
     std::array<bool, kPadTokenCount> hidden{};
     CollectShellAndHidden(m_pad_chords, tokens, shell_active, hidden);
     const std::uint16_t raw_game =
@@ -545,11 +544,11 @@ bool InputRouter::MenuRecoveryFired(const PadDeviceState& pad, bool consumed, st
     return true;
 }
 
-RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDeviceState& pad,
+RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDeviceState& pad,
                                  std::uint64_t now_ms, const PadDeviceState* physical)
 {
     const auto tokens = EvaluatePadTokens(pad, m_sticks);
-    std::uint32_t shell_active = keyboard_action_mask & ~((1U << kPadButtonCount) - 1U);
+    ActionMask shell_active = keyboard_action_mask & ~((ActionMask{1U} << kPadButtonCount) - 1U);
     std::array<bool, kPadTokenCount> hidden{};
     CollectShellAndHidden(m_pad_chords, tokens, shell_active, hidden);
 
@@ -557,20 +556,19 @@ RouterOutput InputRouter::Update(std::uint32_t keyboard_action_mask, const PadDe
     raw_game = CancelOpposites(raw_game);
     m_last_raw_game_bits = raw_game;
 
-    std::uint32_t shell_triggers = shell_active & ~m_prev_shell;
+    ActionMask shell_triggers = shell_active & ~m_prev_shell;
     m_prev_shell = shell_active;
     if (MenuRecoveryFired(physical != nullptr ? *physical : pad, shell_active != 0U, now_ms))
     {
-        shell_triggers |= 1U << static_cast<std::size_t>(InputAction::Menu);
+        shell_triggers |= ActionBit(InputAction::Menu);
     }
-    const bool radial_held =
-        (shell_active & (1U << static_cast<std::size_t>(InputAction::Radial))) != 0U;
+    const bool radial_held = (shell_active & ActionBit(InputAction::Radial)) != 0U;
 
     if (m_layer == InputLayer::Overlay)
     {
         return RouterOutput{
             .game_pad = 0,
-            .overlay_actions = static_cast<std::uint32_t>(raw_game) | shell_active,
+            .overlay_actions = static_cast<ActionMask>(raw_game) | shell_active,
             .shell_active = shell_active,
             .shell_triggers = shell_triggers,
             .radial_held = radial_held,

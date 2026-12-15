@@ -662,7 +662,11 @@ void AppendNativeListToCapture(
 
 struct Backend::Impl
 {
-    explicit Impl(const BitmapFont* bitmap_font) : m_atlas(bitmap_font) {}
+    explicit Impl(const Localization* localization)
+        : m_localization(localization), m_atlas(localization),
+          m_font_revision(localization != nullptr ? localization->FontRevision() : 0U)
+    {
+    }
 
     ~Impl() { Shutdown(); }
 
@@ -777,17 +781,14 @@ struct Backend::Impl
         }
     }
 
-    void BeginFrame(Vec2 display_size)
+    void UpdateFrameMetrics(Vec2 display_size)
     {
-        if (!m_ready)
-        {
-            return;
-        }
-        // Change atlases only between frames so draw commands retain valid UVs.
-        if (m_font_revision != Localization::FontRevision())
+        const std::uint64_t current_rev =
+            m_localization != nullptr ? m_localization->FontRevision() : 0U;
+        if (m_font_revision != current_rev)
         {
             m_atlas.Reset();
-            m_font_revision = Localization::FontRevision();
+            m_font_revision = current_rev;
         }
         if (m_gpu_mode && m_window != nullptr)
         {
@@ -806,6 +807,16 @@ struct Backend::Impl
             m_display_size = display_size;
             m_dpi = 1.0F;
         }
+    }
+
+    void BeginFrame(Vec2 display_size)
+    {
+        if (!m_ready)
+        {
+            return;
+        }
+        // Change atlases only between frames so draw commands retain valid UVs.
+        UpdateFrameMetrics(display_size);
         m_frame_wheel = m_pending_wheel;
         m_pending_wheel = 0.0F;
         m_frame_left_click = m_pending_left_click;
@@ -1249,8 +1260,9 @@ private:
         }
     }
 
+    const Localization* m_localization = nullptr;
     mutable FontAtlas m_atlas;
-    std::uint64_t m_font_revision = Localization::FontRevision();
+    std::uint64_t m_font_revision = 0U;
     frontend::Ui2dBatcher m_batcher;
     SDL_Window* m_window = nullptr;
     SDL_GPUTexture* m_atlas_tex = nullptr;
@@ -1291,7 +1303,7 @@ private:
     std::vector<frontend::Ui2dDrawCmd> m_gpu_cmds;
 };
 
-Backend::Backend(const BitmapFont* bitmap_font) : m_impl(std::make_unique<Impl>(bitmap_font)) {}
+Backend::Backend(const Localization* localization) : m_impl(std::make_unique<Impl>(localization)) {}
 
 Backend::~Backend() = default;
 

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,13 +25,10 @@ namespace engine
 namespace
 {
 
-int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
-                      const machine::ISaveSlotCodec& codec)
+constexpr std::size_t kMaxSaveTextBytes = 1024UZ * 1024UZ;
+
+int FindAutoExportSlot(std::span<const std::uint8_t> card, const machine::ISaveSlotCodec& codec)
 {
-    if (requested_slot >= 1 && std::cmp_less_equal(requested_slot, psx::kMemCardSlotCount))
-    {
-        return psx::IsMemCardSlotOccupied(card, requested_slot) ? requested_slot : 0;
-    }
     int first_occupied = 0;
     for (int s = 1; std::cmp_less_equal(s, psx::kMemCardSlotCount); ++s)
     {
@@ -50,9 +48,23 @@ int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
     return first_occupied;
 }
 
-machine::SaveFormat ResolveFormat(const Options& options)
+int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
+                      const machine::ISaveSlotCodec& codec)
 {
-    const std::string explicit_fmt = core::LowerAscii(options.save_format);
+    if (requested_slot == 0)
+    {
+        return FindAutoExportSlot(card, codec);
+    }
+    if (requested_slot < 1 || std::cmp_greater(requested_slot, psx::kMemCardSlotCount))
+    {
+        return 0;
+    }
+    return psx::IsMemCardSlotOccupied(card, requested_slot) ? requested_slot : 0;
+}
+
+std::optional<machine::SaveFormat> ResolveFormat(const Options& options)
+{
+    const std::string explicit_fmt = core::LowerAscii(core::TrimAscii(options.save_format));
     if (explicit_fmt == "json")
     {
         return machine::SaveFormat::Json;
@@ -60,6 +72,10 @@ machine::SaveFormat ResolveFormat(const Options& options)
     if (explicit_fmt == "toml")
     {
         return machine::SaveFormat::Toml;
+    }
+    if (!explicit_fmt.empty())
+    {
+        return std::nullopt;
     }
     const std::string ext = core::LowerAscii(options.save_io.extension().string());
     return ext == ".json" ? machine::SaveFormat::Json : machine::SaveFormat::Toml;
@@ -74,7 +90,7 @@ bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::ui
         psx::FormatBlankMemCard(card);
         return true;
     }
-    const auto existing = core::ReadFileBytes(mcr_path, &error_out);
+    const auto existing = core::ReadFileBytes(mcr_path, &error_out, psx::kMemCardSize);
     if (!existing || !psx::IsMemCardImage(*existing))
     {
         if (error_out.empty())
@@ -93,7 +109,12 @@ bool ExportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::
                    const std::filesystem::path& out_path, int slot, machine::SaveFormat format,
                    std::string& error_out)
 {
-    const auto card = core::ReadFileBytes(mcr_path, &error_out);
+    if (slot < 0 || std::cmp_greater(slot, psx::kMemCardSlotCount))
+    {
+        error_out = "save slot must be between 0 (auto) and 15";
+        return false;
+    }
+    const auto card = core::ReadFileBytes(mcr_path, &error_out, psx::kMemCardSize);
     if (!card || !psx::IsMemCardImage(*card))
     {
         if (error_out.empty())
@@ -121,7 +142,12 @@ bool ImportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::
                    const std::filesystem::path& in_path, int slot, machine::SaveFormat format,
                    std::string& error_out)
 {
-    const auto in_bytes = core::ReadFileBytes(in_path, &error_out);
+    if (slot < 0 || std::cmp_greater(slot, psx::kMemCardSlotCount))
+    {
+        error_out = "save slot must be between 0 (auto) and 15";
+        return false;
+    }
+    const auto in_bytes = core::ReadFileBytes(in_path, &error_out, kMaxSaveTextBytes);
     if (!in_bytes)
     {
         return false;
@@ -174,12 +200,18 @@ int RunSaveCli(const Options& options, const machine::ISaveSlotCodec* codec,
         std::fprintf(stderr, "save %s failed: no save slot codec registered\n", cmd.c_str());
         return 1;
     }
-    const machine::SaveFormat format = ResolveFormat(options);
+    const auto format = ResolveFormat(options);
+    if (!format)
+    {
+        std::fprintf(stderr, "save %s failed: unsupported format \"%s\" (expected toml or json)\n",
+                     cmd.c_str(), options.save_format.c_str());
+        return 2;
+    }
     std::string error;
     const bool ok = (cmd == "export") ? ExportMcrSlot(*codec, options.save_mcr, options.save_io,
-                                                      options.save_slot, format, error)
+                                                      options.save_slot, *format, error)
                                       : ImportMcrSlot(*codec, options.save_mcr, options.save_io,
-                                                      options.save_slot, format, error);
+                                                      options.save_slot, *format, error);
     if (!ok)
     {
         std::fprintf(stderr, "save %s failed: %s\n", cmd.c_str(), error.c_str());

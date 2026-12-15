@@ -12,7 +12,7 @@
 namespace engine::ui
 {
 
-class BitmapFont;
+class Localization;
 struct BitmapGlyph;
 
 enum class FontLayout : std::uint8_t
@@ -48,7 +48,7 @@ struct AtlasDirtyRect
 class FontAtlas
 {
 public:
-    explicit FontAtlas(const BitmapFont* bitmap_font = nullptr) : m_bitmap_font(bitmap_font) {}
+    explicit FontAtlas(const Localization* localization = nullptr) : m_localization(localization) {}
 
     [[nodiscard]] bool Init();
 
@@ -184,7 +184,7 @@ private:
     stbtt_fontinfo m_regular{};
     stbtt_fontinfo m_semibold{};
     stbtt_fontinfo m_icons{};
-    const BitmapFont* m_bitmap_font = nullptr;
+    const Localization* m_localization = nullptr;
 
     int m_width = 0;
     int m_height = 0;

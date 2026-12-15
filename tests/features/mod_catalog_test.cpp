@@ -45,9 +45,9 @@ bool BundledPacks()
 
 bool Limited()
 {
-    constexpr auto kMaxPacks = 32U;
     const auto mods = engine::DiscoverMods("limit");
-    return mods.size() == kMaxPacks && mods.front().id == "aa" && mods.back().id == "bf";
+    return mods.size() == engine::kMaxCatalogPacks && mods.front().id == "aa" &&
+           mods.back().id == "jv";
 }
 }
 

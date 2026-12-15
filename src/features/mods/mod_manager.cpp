@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -68,20 +69,34 @@ std::string SelectionKey(const ModPack& pack)
 }
 
 std::set<std::string> ReadSelection(const std::filesystem::path& file,
-                                    std::size_t max_lines = 2 * kMaxCatalogPacks)
+                                    std::size_t max_lines = 4U * kMaxCatalogPacks)
 {
+    constexpr std::size_t kMaxSelectionBytes = 4UZ * 1024UZ * 1024UZ;
     std::set<std::string> keys;
-    if (!file.empty())
+    if (file.empty())
     {
-        const auto input = core::OpenFile(file, "rb");
-        constexpr std::size_t kMaxLine = 256;
-        char line[kMaxLine]{};
-        while (input && keys.size() < max_lines &&
-               std::fgets(line, sizeof(line), input.get()) != nullptr)
+        return keys;
+    }
+    const auto bytes = core::ReadFileBytes(file, nullptr, kMaxSelectionBytes);
+    if (!bytes)
+    {
+        return keys;
+    }
+    std::string_view remaining(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    while (!remaining.empty() && keys.size() < max_lines)
+    {
+        const std::size_t nl = remaining.find('\n');
+        std::string_view line = nl == std::string_view::npos ? remaining : remaining.substr(0U, nl);
+        if (!line.empty() && line.back() == '\r')
         {
-            const std::string_view text(line);
-            keys.emplace(text.substr(0, text.find_first_of("\r\n")));
+            line.remove_suffix(1U);
         }
+        keys.emplace(line);
+        if (nl == std::string_view::npos)
+        {
+            break;
+        }
+        remaining.remove_prefix(nl + 1U);
     }
     return keys;
 }
@@ -114,21 +129,42 @@ bool SameSlot(const ModPack& lhs, const ModPack& rhs)
 
 ModManager::~ModManager()
 {
-    if (!m_languages.empty())
+    if (!m_languages.empty() && m_localization != nullptr)
     {
-        (void)ui::Localization::ApplyLanguage({}, {});
+        (void)m_localization->ApplyLanguage({}, {});
     }
     if (std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.theme.empty(); }))
     {
         (void)ApplyModTheme({});
     }
-    if (std::ranges::any_of(m_items, [](const auto& item)
+    if (m_localization != nullptr &&
+        std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.localization.empty(); }))
     {
-        (void)ui::Localization::ApplyModCatalog({});
+        (void)m_localization->ApplyModCatalog({});
     }
 }
+
+namespace
+{
+void LoadSavedValues(const std::filesystem::path& file, std::map<std::string, std::string>& out)
+{
+    constexpr std::size_t kMaxValues = 16384;
+    for (const auto& line : ReadSelection(file, kMaxValues))
+    {
+        const auto first = line.find(' ');
+        if (first == std::string::npos)
+        {
+            continue;
+        }
+        if (const auto split = line.find(' ', first + 1U); split != std::string::npos)
+        {
+            out[line.substr(0, split)] = line.substr(split + 1U);
+        }
+    }
+}
+} // namespace
 
 bool ModManager::Open(const Options& options, const std::filesystem::path& exe_dir,
                       const std::filesystem::path& settings_dir, Settings& settings,
@@ -149,18 +185,11 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
     }
     if (!settings_dir.empty())
     {
+        constexpr std::size_t kMaxConsent = 16384;
         m_consent_file = settings_dir / "mods.internals";
         m_values_file = settings_dir / "mods.settings";
-        constexpr std::size_t kMaxValues = 1024;
-        m_consent = ReadSelection(m_consent_file, kMaxValues);
-        for (const auto& line : ReadSelection(m_values_file, kMaxValues))
-        {
-            const auto split = line.find(' ', line.find(' ') + 1);
-            if (split != std::string::npos)
-            {
-                m_values[line.substr(0, split)] = line.substr(split + 1);
-            }
-        }
+        m_consent = ReadSelection(m_consent_file, kMaxConsent);
+        LoadSavedValues(m_values_file, m_values);
     }
     Discover(options.mods_dir, exe_dir, settings_dir);
     return Activate(options, settings, overrides);
@@ -490,8 +519,13 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     }
     if (!pack.localization.empty())
     {
-        return item.enabled ? ui::Localization::ApplyModCatalog({})
-                            : ui::Localization::ApplyModCatalog(pack.localization, pack.font_hex);
+        if (m_localization == nullptr)
+        {
+            return item.enabled ||
+                   ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex);
+        }
+        return item.enabled ? m_localization->ApplyModCatalog({})
+                            : m_localization->ApplyModCatalog(pack.localization, pack.font_hex);
     }
     if (!item.enabled)
     {

@@ -4,6 +4,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/saves/saves.h"
+#include "engine/settings/settings_table.h"
 #include "features/rewind/rewind.h"
 #include "platform/window/host.h"
 #include "runtime/machine.h"
@@ -124,6 +125,7 @@ struct OverlayState
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     ui::Localization localization;
+    DynamicChoicesRegistry dynamic_choices;
     std::unique_ptr<TextLayer> text_layer;
     std::uint64_t text_revision = 0;
     std::unique_ptr<ui::Backend> backend;
@@ -288,7 +290,8 @@ void DrawMainMenuShell(OverlayState& ov);
 void BuildMenuModel(OverlayState& ov, ui::Model& model);
 void ApplyMenuChanges(OverlayState& ov);
 [[nodiscard]] bool IsRadialSetting(const SettingSpec& spec) noexcept;
-[[nodiscard]] ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings);
+[[nodiscard]] ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings,
+                                     const DynamicChoicesRegistry* choices = nullptr);
 void ExecuteSoftReset(OverlayState& ov);
 void ExecuteReturnToTitle(OverlayState& ov);
 void OpenSoftResetDialog(OverlayState& ov);
