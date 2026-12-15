@@ -350,6 +350,13 @@ jobs:
           build/py/bin/python -m pip install --no-warn-script-location pyyaml
       - name: Configure, build and test (windows-x64-mingw, BOF3_GAME=ON)
         run: |
+          # Use the hosted Chrome installation for software Vulkan on Windows.
+          for icd in "/c/Program Files/Google/Chrome/Application/"*/vk_swiftshader_icd.json; do
+            if [ -f "$icd" ]; then
+              export VK_ICD_FILENAMES="$(cygpath -am "$icd")"
+              export SDL_VULKAN_LIBRARY="$(cygpath -am "$(dirname "$icd")/vulkan-1.dll")"
+            fi
+          done
           CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
           cmake --preset windows-x64-mingw \
             -DBOF3_GAME=ON \
@@ -399,7 +406,9 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install build tools
-        run: brew install ninja ccache
+        run: |
+          brew install ninja ccache molten-vk
+          echo "SDL_VULKAN_LIBRARY=$(brew --prefix molten-vk)/lib/libMoltenVK.dylib" >> "$GITHUB_ENV"
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
