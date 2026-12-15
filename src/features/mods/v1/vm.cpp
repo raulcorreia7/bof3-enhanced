@@ -668,7 +668,8 @@ struct Vm::Impl
         }
         if (spec != nullptr && spec->row_size > 0U && len != spec->row_size)
         {
-            luaL_error(state, "row size %zu does not match table size %zu", len, spec->row_size);
+            luaL_error(state, "row size %u does not match table size %u",
+                       static_cast<unsigned>(len), static_cast<unsigned>(spec->row_size));
         }
         self.StageRowOverride(std::string(table), static_cast<std::uint16_t>(idx), ptr, len);
         return 0;

@@ -31,8 +31,8 @@ namespace
 constexpr std::uint64_t kSampleNs = 500'000'000ULL;
 constexpr std::uint64_t kStaleNs = 4U * kSampleNs;
 constexpr float kFullPercent = 100.0F;
-constexpr std::size_t kFdinfoBytes = 4096U;
-constexpr std::size_t kNvmlNameBytes = 96U;
+[[maybe_unused]] constexpr std::size_t kFdinfoBytes = 4096U;
+[[maybe_unused]] constexpr std::size_t kNvmlNameBytes = 96U;
 
 std::string_view FdinfoValue(std::string_view text, std::string_view key) noexcept
 {
