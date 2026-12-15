@@ -2147,8 +2147,6 @@ public:
 
     [[nodiscard]] std::string_view Name() const noexcept override { return m_name; }
 
-    [[nodiscard]] bool NeedsRefactoredGame() const noexcept override { return requires_refactored; }
-
     bool Start() override
     {
         m_trace.emplace_back("start " + std::string(m_name));
@@ -2173,7 +2171,6 @@ public:
         Enable();
     }
 
-    bool requires_refactored = false;
     bool fail_start = false;
 
 private:
@@ -2192,16 +2189,12 @@ void CheckFeatureRegistryLifecycle()
         FeatureProbe alpha("alpha", trace);
         FeatureProbe beta("beta", trace);
         FeatureProbe duplicate("alpha", trace);
-        FeatureProbe unavailable("unavailable", trace);
-        unavailable.requires_refactored = true;
         CFeatureRegistry registry;
         CHECK(registry.Register(reverse_registration ? beta : alpha));
         CHECK(registry.Register(reverse_registration ? alpha : beta));
-        CHECK(registry.Register(unavailable));
         CHECK(!registry.Register(duplicate));
-        CHECK(registry.Size() == 3U && registry.Find("alpha") == &alpha);
+        CHECK(registry.Size() == 2U && registry.Find("alpha") == &alpha);
         CHECK(!registry.Start(duplicate));
-        CHECK(!registry.Start(unavailable));
         CHECK(registry.EnableAll(true));
         registry.OnSettingsAll({}, true);
         registry.OnVBlankAll({});
@@ -2351,8 +2344,7 @@ void CheckFeatureCatalogAndVanillaState(std::span<IFeature* const> all)
     {
         const auto it = std::ranges::find_if(catalog, [f](const FeatureModuleEntry& entry)
                                              { return entry.name == f->Name(); });
-        CHECK(it != catalog.end() && it->vanilla_off == f->VanillaDisabled() &&
-              it->needs_refactored_game == f->NeedsRefactoredGame());
+        CHECK(it != catalog.end() && it->vanilla_off == f->VanillaDisabled());
         if (f->VanillaDisabled())
         {
             CHECK(!f->IsEnabled() && f->HeapBytes() == 0U);

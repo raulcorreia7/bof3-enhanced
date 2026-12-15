@@ -48,8 +48,6 @@ public:
 
     [[nodiscard]] virtual bool VanillaDisabled() const noexcept { return true; }
 
-    [[nodiscard]] virtual bool NeedsRefactoredGame() const noexcept { return false; }
-
     [[nodiscard]] virtual bool IsEnabled() const noexcept { return false; }
 
     virtual void Enable() {}
@@ -87,15 +85,15 @@ class CFeatureRegistry
 public:
     [[nodiscard]] bool Register(IFeature& feature);
 
-    [[nodiscard]] bool Start(IFeature& feature, bool vanilla = false, bool refactored_game = false);
+    [[nodiscard]] bool Start(IFeature& feature, bool vanilla = false);
 
-    [[nodiscard]] bool EnableAll(bool vanilla, bool refactored_game = false);
+    [[nodiscard]] bool EnableAll(bool vanilla);
 
     void DisableAll();
 
     void OnVBlankAll(const FeatureVBlankContext& ctx);
 
-    void OnSettingsAll(const Settings& settings, bool vanilla, bool refactored_game = false);
+    void OnSettingsAll(const Settings& settings, bool vanilla);
 
     [[nodiscard]] IFeature* Find(std::string_view name) const noexcept;
 
@@ -604,7 +602,6 @@ struct FeatureModuleEntry
     std::string_view name;
     std::string_view cmake_option;
     bool vanilla_off = true;
-    bool needs_refactored_game = false;
 };
 
 [[nodiscard]] std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept;

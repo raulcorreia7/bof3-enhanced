@@ -51,10 +51,9 @@ namespace engine
 {
 namespace
 {
-bool FeatureAllowed(const IFeature& feature, bool vanilla, bool refactored_game)
+bool FeatureAllowed(const IFeature& feature, bool vanilla)
 {
-    return (!vanilla || !feature.VanillaDisabled()) &&
-           (refactored_game || !feature.NeedsRefactoredGame());
+    return !vanilla || !feature.VanillaDisabled();
 }
 
 std::string PadColumn(std::string_view text, std::size_t width)
@@ -69,57 +68,57 @@ std::string PadColumn(std::string_view text, std::size_t width)
 
 constexpr FeatureModuleEntry kCompiledFeatures[] = {
 #if BOF3_FEATURE_HUD
-    {"hud", "BOF3_FEATURE_HUD", false, false},
+    {"hud", "BOF3_FEATURE_HUD", false},
 #endif
 #if BOF3_FEATURE_INPUT_DISPLAY
-    {"input_display", "BOF3_FEATURE_INPUT_DISPLAY", true, false},
+    {"input_display", "BOF3_FEATURE_INPUT_DISPLAY", true},
 #endif
 #if BOF3_FEATURE_SCREENSHOT
-    {"screenshot", "BOF3_FEATURE_SCREENSHOT", false, false},
+    {"screenshot", "BOF3_FEATURE_SCREENSHOT", false},
 #endif
 #if BOF3_FEATURE_CRASH_RECORDER
-    {"crash_recorder", "BOF3_FEATURE_CRASH_RECORDER", false, false},
+    {"crash_recorder", "BOF3_FEATURE_CRASH_RECORDER", false},
 #endif
 #if BOF3_FEATURE_REWIND
-    {"rewind", "BOF3_FEATURE_REWIND", true, false},
+    {"rewind", "BOF3_FEATURE_REWIND", true},
 #endif
 #if BOF3_FEATURE_FAST_FORWARD
-    {"fast_forward", "BOF3_FEATURE_FAST_FORWARD", true, false},
+    {"fast_forward", "BOF3_FEATURE_FAST_FORWARD", true},
 #endif
 #if BOF3_FEATURE_BATTLE_FAST_FORWARD
-    {"battle_fast_forward", "BOF3_FEATURE_BATTLE_FAST_FORWARD", true, false},
+    {"battle_fast_forward", "BOF3_FEATURE_BATTLE_FAST_FORWARD", true},
 #endif
 #if BOF3_FEATURE_CRASH_BACKUP
-    {"crash_backup", "BOF3_FEATURE_CRASH_BACKUP", true, false},
+    {"crash_backup", "BOF3_FEATURE_CRASH_BACKUP", true},
 #endif
 #if BOF3_FEATURE_AUTO_SAVE_AREA
-    {"auto_save_area", "BOF3_FEATURE_AUTO_SAVE_AREA", true, false},
+    {"auto_save_area", "BOF3_FEATURE_AUTO_SAVE_AREA", true},
 #endif
 #if BOF3_FEATURE_WIDESCREEN
-    {"widescreen", "BOF3_FEATURE_WIDESCREEN", true, false},
+    {"widescreen", "BOF3_FEATURE_WIDESCREEN", true},
 #endif
 #if BOF3_FEATURE_VIDEO_FILTERS
-    {"video_filters", "BOF3_FEATURE_VIDEO_FILTERS", true, false},
+    {"video_filters", "BOF3_FEATURE_VIDEO_FILTERS", true},
 #endif
 #if BOF3_FEATURE_TEXTURE_SCALE
-    {"texture_scale", "BOF3_FEATURE_TEXTURE_SCALE", true, false},
+    {"texture_scale", "BOF3_FEATURE_TEXTURE_SCALE", true},
 #endif
 #if BOF3_FEATURE_AUDIO_FILTERS
-    {"audio_filters", "BOF3_FEATURE_AUDIO_FILTERS", true, false},
+    {"audio_filters", "BOF3_FEATURE_AUDIO_FILTERS", true},
 #endif
 #if BOF3_FEATURE_SKIP_LOGO
-    {"skip_logo", "BOF3_FEATURE_SKIP_LOGO", true, false},
+    {"skip_logo", "BOF3_FEATURE_SKIP_LOGO", true},
 #endif
 #if BOF3_FEATURE_FAST_CD_LOAD
-    {"fast_cd_load", "BOF3_FEATURE_FAST_CD_LOAD", true, false},
+    {"fast_cd_load", "BOF3_FEATURE_FAST_CD_LOAD", true},
 #endif
 #if BOF3_FEATURE_FAST_STORY
-    {"fast_story", "BOF3_FEATURE_FAST_STORY", true, false},
+    {"fast_story", "BOF3_FEATURE_FAST_STORY", true},
 #endif
 #if BOF3_FEATURE_CHEATS
-    {"cheats", "BOF3_FEATURE_CHEATS", true, false},
+    {"cheats", "BOF3_FEATURE_CHEATS", true},
 #endif
-    {"", "", false, false},
+    {"", "", false},
 };
 
 constexpr std::size_t kCompiledFeatureCount =
@@ -156,9 +155,9 @@ void CFeatureRegistry::Stop(IFeature& feature)
     }
 }
 
-bool CFeatureRegistry::Start(IFeature& feature, bool vanilla, bool refactored_game)
+bool CFeatureRegistry::Start(IFeature& feature, bool vanilla)
 {
-    if (Find(feature.Name()) != &feature || !FeatureAllowed(feature, vanilla, refactored_game))
+    if (Find(feature.Name()) != &feature || !FeatureAllowed(feature, vanilla))
     {
         return false;
     }
@@ -176,15 +175,15 @@ bool CFeatureRegistry::Start(IFeature& feature, bool vanilla, bool refactored_ga
     return false;
 }
 
-bool CFeatureRegistry::EnableAll(bool vanilla, bool refactored_game)
+bool CFeatureRegistry::EnableAll(bool vanilla)
 {
     m_start_failed = false;
     return std::ranges::all_of(m_features,
-                               [this, vanilla, refactored_game](IFeature* feature)
+                               [this, vanilla](IFeature* feature)
                                {
-                                   if (FeatureAllowed(*feature, vanilla, refactored_game))
+                                   if (FeatureAllowed(*feature, vanilla))
                                    {
-                                       return Start(*feature, vanilla, refactored_game);
+                                       return Start(*feature, vanilla);
                                    }
                                    Stop(*feature);
                                    return true;
@@ -216,7 +215,7 @@ void CFeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
     }
 }
 
-void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla, bool refactored_game)
+void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla)
 {
     if (m_start_failed)
     {
@@ -224,7 +223,7 @@ void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla, boo
     }
     for (IFeature* feature : m_features)
     {
-        if (!FeatureAllowed(*feature, vanilla, refactored_game))
+        if (!FeatureAllowed(*feature, vanilla))
         {
             Stop(*feature);
             continue;
