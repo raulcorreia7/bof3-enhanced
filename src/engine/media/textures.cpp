@@ -9,6 +9,7 @@
 #include "engine/perf_loading.h"
 #include "engine/settings/options.h"
 #include "platform/video/video.h"
+#include "platform/window/host.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +35,9 @@ public:
     {
         if (use_decode_cache)
         {
-            m_decode_cache = std::make_shared<media::TextureDecodeCache>();
+            const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+            m_decode_cache = std::make_shared<media::TextureDecodeCache>(
+                media::TextureDecodeCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
         }
     }
 

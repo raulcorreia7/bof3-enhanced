@@ -326,6 +326,34 @@ void TestAsyncRewindCompressionParityAndSafety()
     BOF3_TEST_CHECK(async_buf.Size() == 0U);
 }
 
+void TestSystemRamAwareLruCacheCaps()
+{
+    constexpr std::size_t kMiB = 1024UZ * 1024UZ;
+
+    const auto rpi_1g = engine::AssetCacheConfig::ForSystemRamMiB(1024);
+    const auto rpi_2g = engine::AssetCacheConfig::ForSystemRamMiB(2048);
+    const auto mid_4g = engine::AssetCacheConfig::ForSystemRamMiB(4096);
+    const auto desk_16g = engine::AssetCacheConfig::ForSystemRamMiB(16384);
+    const auto unknown_asset = engine::AssetCacheConfig::ForSystemRamMiB(0);
+    BOF3_TEST_CHECK(rpi_1g.max_bytes == 4UZ * kMiB && rpi_1g.max_entries == 64UZ);
+    BOF3_TEST_CHECK(rpi_2g.max_bytes == 8UZ * kMiB && rpi_2g.max_entries == 128UZ);
+    BOF3_TEST_CHECK(mid_4g.max_bytes == 16UZ * kMiB && mid_4g.max_entries == 256UZ);
+    BOF3_TEST_CHECK(desk_16g.max_bytes == 32UZ * kMiB && desk_16g.max_entries == 512UZ);
+    BOF3_TEST_CHECK(unknown_asset.max_bytes == engine::AssetCacheConfig::kDefaultMaxBytes);
+
+    const auto tex_1g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(1024);
+    const auto tex_2g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(2048);
+    const auto tex_4g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(4096);
+    const auto tex_16g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(16384);
+    const auto unknown_tex = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(-1);
+    BOF3_TEST_CHECK(tex_1g.max_bytes == 8UZ * kMiB && tex_1g.max_entries == 64UZ);
+    BOF3_TEST_CHECK(tex_2g.max_bytes == 16UZ * kMiB && tex_2g.max_entries == 128UZ);
+    BOF3_TEST_CHECK(tex_4g.max_bytes == 32UZ * kMiB && tex_4g.max_entries == 256UZ);
+    BOF3_TEST_CHECK(tex_16g.max_bytes == 64UZ * kMiB && tex_16g.max_entries == 512UZ);
+    BOF3_TEST_CHECK(unknown_tex.max_bytes ==
+                    engine::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
+}
+
 } // namespace
 
 int main()
@@ -337,6 +365,7 @@ int main()
     TestAssetSourceDiskWorkerPrefetch();
     TestTextureDecodeCacheAsyncAndBoundedLru();
     TestAsyncRewindCompressionParityAndSafety();
+    TestSystemRamAwareLruCacheCaps();
     if (g_failures != 0)
     {
         return 1;

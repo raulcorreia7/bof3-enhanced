@@ -657,50 +657,47 @@ struct TileSpec
     bool shade = false;
 };
 
+void FillQuadCorners(std::array<GpuVertex, kQuadVertices>& q, int x0, int x1, int y0, int y1,
+                     int u0, int u1, int v0, int v1) noexcept
+{
+    constexpr std::size_t kV3 = 3U;
+    q[0].x = q[2].x = static_cast<std::int16_t>(x0);
+    q[1].x = q[kV3].x = static_cast<std::int16_t>(x1);
+    q[0].y = q[1].y = static_cast<std::int16_t>(y0);
+    q[2].y = q[kV3].y = static_cast<std::int16_t>(y1);
+    q[0].u = q[2].u = static_cast<std::int16_t>(u0);
+    q[1].u = q[kV3].u = static_cast<std::int16_t>(u1);
+    q[0].v = q[1].v = static_cast<std::int16_t>(v0);
+    q[2].v = q[kV3].v = static_cast<std::int16_t>(v1);
+}
+
 void EmitTileQuad(const TileSpec& tile)
 {
-    const int u0 = ActiveGpu().tex_flip_x ? (tile.tu + 1) : tile.tu;
-    const int u1 = ActiveGpu().tex_flip_x ? (tile.tu + 1 - tile.w) : (tile.tu + tile.w);
-    const int v0 = ActiveGpu().tex_flip_y ? (tile.tv + 1) : tile.tv;
-    const int v1 = ActiveGpu().tex_flip_y ? (tile.tv + 1 - tile.h) : (tile.tv + tile.h);
-    const auto u_min =
-        static_cast<std::int16_t>(ActiveGpu().tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
-    const auto u_max =
-        static_cast<std::int16_t>(ActiveGpu().tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
-    const auto v_min =
-        static_cast<std::int16_t>(ActiveGpu().tex_flip_y ? (tile.tv - tile.h + 1) : tile.tv);
-    const auto v_max =
-        static_cast<std::int16_t>(ActiveGpu().tex_flip_y ? tile.tv : (tile.tv + tile.h - 1));
+    GpuContext& gpu = ActiveGpu();
+    const int u0 = gpu.tex_flip_x ? (tile.tu + 1) : tile.tu;
+    const int u1 = gpu.tex_flip_x ? (tile.tu + 1 - tile.w) : (tile.tu + tile.w);
+    const int v0 = gpu.tex_flip_y ? (tile.tv + 1) : tile.tv;
+    const int v1 = gpu.tex_flip_y ? (tile.tv + 1 - tile.h) : (tile.tv + tile.h);
 
-    const std::uint16_t tpage =
+    GpuVertex tmpl{};
+    tmpl.clut = tile.clut;
+    tmpl.tpage =
         tile.textured
-            ? static_cast<std::uint16_t>(ActiveGpu().cur_tpage & kTpageMask)
-            : static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit);
+            ? static_cast<std::uint16_t>(gpu.cur_tpage & kTpageMask)
+            : static_cast<std::uint16_t>((gpu.cur_tpage & kTpageMask) | kTpageNoTextureBit);
+    tmpl.twin = gpu.cur_twin;
+    tmpl.u_min = static_cast<std::int16_t>(gpu.tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
+    tmpl.u_max = static_cast<std::int16_t>(gpu.tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
+    tmpl.v_min = static_cast<std::int16_t>(gpu.tex_flip_y ? (tile.tv - tile.h + 1) : tile.tv);
+    tmpl.v_max = static_cast<std::int16_t>(gpu.tex_flip_y ? tile.tv : (tile.tv + tile.h - 1));
+    SetVertexColor(tmpl, tile.color_word, tile.shade, tile.semi);
 
-    std::array<GpuVertex, kQuadVertices> q{};
-    const std::array<int, kQuadVertices> vx = {tile.x, tile.x + tile.w, tile.x, tile.x + tile.w};
-    const std::array<int, kQuadVertices> vy = {tile.y, tile.y, tile.y + tile.h, tile.y + tile.h};
-    const std::array<int, kQuadVertices> vu = {u0, u1, u0, u1};
-    const std::array<int, kQuadVertices> vv = {v0, v0, v1, v1};
-    for (std::size_t i = 0; i < q.size(); ++i)
-    {
-        q[i].x = static_cast<std::int16_t>(vx[i]);
-        q[i].y = static_cast<std::int16_t>(vy[i]);
-        q[i].u = static_cast<std::int16_t>(vu[i]);
-        q[i].v = static_cast<std::int16_t>(vv[i]);
-        q[i].clut = tile.clut;
-        q[i].tpage = tpage;
-        q[i].twin = ActiveGpu().cur_twin;
-        q[i].u_min = u_min;
-        q[i].v_min = v_min;
-        q[i].u_max = u_max;
-        q[i].v_max = v_max;
-        SetVertexColor(q[i], tile.color_word, tile.shade, tile.semi);
-    }
+    std::array<GpuVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
+    FillQuadCorners(q, tile.x, tile.x + tile.w, tile.y, tile.y + tile.h, u0, u1, v0, v1);
 
-    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 1, 3, 2};
-    CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi,
-                    ActiveGpu().cur_tpage, tile.clut);
+    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
+    CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi, gpu.cur_tpage,
+                    tile.clut);
 }
 
 }
@@ -736,11 +733,11 @@ int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     }
     constexpr std::size_t kQuadV3 = 3U;
     constexpr std::uint16_t kQuadI3 = 3U;
-    if (flags.quad && ValidTriangleSpan(verts[1], verts[kQuadV3], verts[2]))
+    if (flags.quad && ValidTriangleSpan(verts[2], verts[1], verts[kQuadV3]))
     {
+        indices[n_idx++] = 2;
         indices[n_idx++] = 1;
         indices[n_idx++] = kQuadI3;
-        indices[n_idx++] = 2;
     }
     if (n_idx > 0U)
     {

@@ -389,6 +389,18 @@ HostHardwareInfo ProbeHostHardware() noexcept
     };
 }
 
+AndroidPlatformContext GetAndroidPlatformContext() noexcept
+{
+#ifdef __ANDROID__
+    return {
+        .jni_env = SDL_GetAndroidJNIEnv(),
+        .activity = SDL_GetAndroidActivity(),
+    };
+#else
+    return {};
+#endif
+}
+
 std::string ProbeGpuDrivers()
 {
     const int count = SDL_GetNumGPUDrivers();
@@ -927,9 +939,7 @@ bool SaveVramPpm(const std::filesystem::path& path, int* width_out, int* height_
 
 namespace
 {
-constexpr std::int64_t kSpinSliceNs = 200'000;
 constexpr int kBackgroundWaitMs = 50;
-constexpr int kLowCoreSpinCutoff = 2;
 
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
@@ -937,20 +947,8 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    const std::int64_t spin_ns =
-        (IsWindowFocused() && SDL_GetNumLogicalCPUCores() > kLowCoreSpinCutoff) ? kSpinSliceNs : 0;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(sleep_ns);
-    if (sleep_ns > spin_ns)
-    {
-        SDL_DelayNS(static_cast<Uint64>(sleep_ns - spin_ns));
-    }
-    if (spin_ns > 0)
-    {
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-            SDL_CPUPauseInstruction();
-        }
-    }
+    // Use pure OS sleep without a busy-wait tail; FrameClock carries sub-ms remainder across ticks.
+    SDL_DelayNS(static_cast<Uint64>(sleep_ns));
 }
 }
 

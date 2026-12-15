@@ -1,5 +1,4 @@
 #include "base/hash.h"
-#include "base/math.h"
 #include "gpu_sdl3_internal.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/tex_upscale.h"
@@ -31,7 +30,7 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
     std::memcpy(buf.data() + kOffTwin, &k.twin, sizeof(k.twin));
     std::memcpy(buf.data() + kOffW, &k.tex_w, sizeof(k.tex_w));
     std::memcpy(buf.data() + kOffH, &k.tex_h, sizeof(k.tex_h));
-    std::uint64_t h = core::Fnv1a64(buf);
+    std::uint64_t h = core::FastHash64(buf);
     constexpr unsigned kMixShift = 13U;
     constexpr unsigned kAlgoShift = 21U;
     h ^= (static_cast<std::uint64_t>(k.bpp) << 1U) ^
@@ -43,8 +42,6 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
 namespace
 {
 
-constexpr int kTileShift = 4;
-constexpr int kTileCols = kVramWidth >> kTileShift;
 constexpr int kPageUnitW = 64;
 constexpr int kPageH = 256;
 constexpr int kPageMask = 255;
@@ -60,18 +57,6 @@ constexpr int kClut4Count = 16;
 constexpr int kClut8Count = 256;
 constexpr std::uint64_t kFnvPrime = 0x00000100000001B3ULL;
 constexpr std::uint64_t kFnvBasis = 0xCBF29CE484222325ULL;
-
-std::uint64_t TileRowMask(int x0, int x1) noexcept
-{
-    const int t0 = core::Clamp(x0 >> kTileShift, 0, kTileCols - 1);
-    const int t1 = core::Clamp((x1 - 1) >> kTileShift, t0, kTileCols - 1);
-    const int count = t1 - t0 + 1;
-    if (count >= kTileCols)
-    {
-        return ~0ULL;
-    }
-    return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
-}
 
 bool RectContains(const SDL_Rect& outer, const SDL_Rect& inner) noexcept
 {
@@ -108,18 +93,22 @@ std::uint64_t MixRectIntoHash(std::uint64_t base_hash, int rx, int ry, int rw, i
 std::uint64_t HashShadowRect(const SDL_Rect& r) noexcept
 {
     const auto& shadow = ActiveGpu().targets.rgb24_shadow;
-    std::uint64_t h = kFnvBasis;
     const std::size_t row_bytes = static_cast<std::size_t>(r.w) * sizeof(std::uint16_t);
+    if (r.h == 1)
+    {
+        const auto* ptr = reinterpret_cast<const std::uint8_t*>(
+            shadow.data() + (static_cast<std::size_t>(r.y) * kVramWidth) +
+            static_cast<std::size_t>(r.x));
+        return core::FastHash64({ptr, row_bytes});
+    }
+    std::uint64_t h = kFnvBasis;
     for (int row = 0; row < r.h; ++row)
     {
         const auto* ptr = reinterpret_cast<const std::uint8_t*>(
             shadow.data() + (static_cast<std::size_t>(r.y + row) * kVramWidth) +
             static_cast<std::size_t>(r.x));
-        for (std::size_t i = 0; i < row_bytes; ++i)
-        {
-            h ^= ptr[i];
-            h *= kFnvPrime;
-        }
+        h ^= core::FastHash64({ptr, row_bytes});
+        h *= kFnvPrime;
     }
     return h;
 }
@@ -180,8 +169,8 @@ bool ComputeClutHash(int bpp, std::uint16_t clut, std::uint64_t& out_hash) noexc
     std::memcpy(words.data(), row + cx, static_cast<std::size_t>(first_w) * sizeof(std::uint16_t));
     std::memcpy(words.data() + first_w, row,
                 static_cast<std::size_t>(count - first_w) * sizeof(std::uint16_t));
-    out_hash = core::Fnv1a64({reinterpret_cast<const std::uint8_t*>(words.data()),
-                              static_cast<std::size_t>(count) * sizeof(std::uint16_t)});
+    out_hash = core::FastHash64({reinterpret_cast<const std::uint8_t*>(words.data()),
+                                 static_cast<std::size_t>(count) * sizeof(std::uint16_t)});
     return true;
 }
 
@@ -893,8 +882,6 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVerte
                       region_vram.h};
     if (isolated.w > 0)
     {
-        // Packed VRAM words can cover more texels than the sprite uses. Trim before
-        // scaling, since the pixel-art scaler samples a neighborhood around each texel.
         out_texel_rect = isolated;
         tex_hash =
             MixRectIntoHash(tex_hash, isolated.x % spec.texels_per_word, 0, isolated.w, isolated.h);
@@ -912,10 +899,10 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVerte
     if (const auto it = gpu.tex_cache.tex_scale_cache.find(key);
         it != gpu.tex_cache.tex_scale_cache.end())
     {
-        it->second.last_used = ++gpu.tex_cache.tex_scale_clock;
-        gpu.tex_cache.tex_scale_lru.splice(gpu.tex_cache.tex_scale_lru.end(),
-                                           gpu.tex_cache.tex_scale_lru, it->second.lru_it);
-        ++gpu.tex_cache.tex_scale_hits;
+        auto& tc = gpu.tex_cache;
+        it->second.last_used = ++tc.tex_scale_clock;
+        tc.tex_scale_lru.splice(tc.tex_scale_lru.end(), tc.tex_scale_lru, it->second.lru_it);
+        ++tc.tex_scale_hits;
         return it->second.texture.Get();
     }
     return BuildUpscaledEntry(cmd, spec, v, out_texel_rect, key, pinned_clock);
@@ -1033,13 +1020,7 @@ void MarkShadowTilesValid(const SDL_Rect& rect) noexcept
         return;
     }
     InvalidateShadowHashes(c);
-    const std::uint64_t mask = TileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kTileShift;
-    const int r1 = (c.y + c.h - 1) >> kTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        ActiveGpu().targets.shadow_valid_tiles[static_cast<std::size_t>(row)] |= mask;
-    }
+    MarkTileBits(ActiveGpu().targets.shadow_valid_tiles, c);
 }
 
 void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept
@@ -1054,33 +1035,12 @@ void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept
         return;
     }
     InvalidateShadowHashes(c);
-    const std::uint64_t mask = TileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kTileShift;
-    const int r1 = (c.y + c.h - 1) >> kTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        ActiveGpu().targets.shadow_valid_tiles[static_cast<std::size_t>(row)] &= ~mask;
-    }
+    ClearTileBits(ActiveGpu().targets.shadow_valid_tiles, c);
 }
 
 bool AreShadowTilesValid(const SDL_Rect& rect) noexcept
 {
-    const SDL_Rect c = ClampToVram(rect);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return false;
-    }
-    const std::uint64_t mask = TileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kTileShift;
-    const int r1 = (c.y + c.h - 1) >> kTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        if ((ActiveGpu().targets.shadow_valid_tiles[static_cast<std::size_t>(row)] & mask) != mask)
-        {
-            return false;
-        }
-    }
-    return true;
+    return AreTileBitsSet(ActiveGpu().targets.shadow_valid_tiles, rect);
 }
 
 void ResetTexScaleTransferCursor() noexcept

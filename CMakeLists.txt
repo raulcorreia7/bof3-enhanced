@@ -28,6 +28,8 @@ option(BOF3_ENHANCED "Build the Enhanced desktop application" ON)
 option(BOF3_RETROACHIEVEMENTS "Build the offline RetroAchievements probe" OFF)
 option(BOF3_SIM "Build optional simulation harness library (src/runtime)" ON)
 option(BOF3_PREFER_SYSTEM_LIBS "Prefer installed SDL3, toml++ and libzip for local builds" OFF)
+option(BOF3_USE_SPDLOG "Use installed spdlog for log sinks (falls back to built-in logger when absent)" ON)
+option(BOF3_USE_PHYSFS "Use installed PhysFS for AssetSource VFS (falls back to built-in VFS when absent)" ON)
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
 option(BOF3_ENABLE_WUFFS "Enable Wuffs-first image decoding when Wuffs is available" OFF)
 
@@ -58,14 +60,54 @@ include(cmake/GameModule.cmake)
 set(_bof3_saved_verify_headers "${CMAKE_VERIFY_INTERFACE_HEADER_SETS}")
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
 
-find_package(spdlog REQUIRED)
+set(BOF3_SPDLOG_TARGET "")
+if(BOF3_USE_SPDLOG)
+    find_package(spdlog CONFIG QUIET)
+    if(TARGET spdlog::spdlog_header_only)
+        set(BOF3_SPDLOG_TARGET spdlog::spdlog_header_only)
+    elseif(TARGET spdlog::spdlog)
+        set(BOF3_SPDLOG_TARGET spdlog::spdlog)
+    else()
+        message(STATUS "spdlog not found; using built-in zero-dependency logger")
+    endif()
+endif()
+
+set(BOF3_PHYSFS_FOUND FALSE)
 if(BOF3_ENHANCED OR BUILD_TESTING)
-    find_package(PhysFS REQUIRED)
-    find_path(
-        BOF3_STB_IMAGE_INCLUDE_DIR
-        NAMES stb_image.h
-        PATH_SUFFIXES stb
-    )
+    if(BOF3_USE_PHYSFS)
+        find_package(PhysFS CONFIG QUIET)
+        if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
+            find_package(PhysFS QUIET)
+        endif()
+        if(TARGET PhysFS::PhysFS OR TARGET PhysFS::PhysFS-static OR PHYSFS_LIBRARY)
+            set(BOF3_PHYSFS_FOUND TRUE)
+        else()
+            message(STATUS "PhysFS not found; using built-in AssetSource VFS fallback")
+        endif()
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/stb_image.h")
+        set(BOF3_STB_IMAGE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
+    else()
+        find_path(
+            BOF3_STB_IMAGE_INCLUDE_DIR
+            NAMES stb_image.h
+            PATH_SUFFIXES stb
+        )
+    endif()
+    if(BOF3_ENABLE_WUFFS)
+        find_path(
+            BOF3_WUFFS_INCLUDE_DIR
+            NAMES wuffs-v0.4.c
+            PATHS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wuffs"
+            PATH_SUFFIXES wuffs
+        )
+        if(NOT BOF3_WUFFS_INCLUDE_DIR)
+            message(
+                FATAL_ERROR
+                "BOF3_ENABLE_WUFFS=ON requires wuffs-v0.4.c (place in third_party/wuffs or pass -DBOF3_WUFFS_INCLUDE_DIR=...)"
+            )
+        endif()
+    endif()
 endif()
 
 # libzip 1.12.1 (BSD-3-Clause) reads PK4 packs. third_party/vendor.toml records the vendored sources.
@@ -156,7 +198,6 @@ elseif(BOF3_SDL AND _bof3_sdl_dir)
             SDL_SENSOR
             SDL_TRAY
             SDL_POWER
-            SDL_LOCALE
             SDL_HAPTIC
             SDL_OPENGL
             SDL_OPENGLES

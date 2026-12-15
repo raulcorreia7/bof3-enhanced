@@ -25,6 +25,12 @@ namespace engine
 
 class BoundedByteLruCache;
 
+struct AndroidInitContext
+{
+    void* jni_env = nullptr;
+    void* activity = nullptr;
+};
+
 struct AssetLimits
 {
     std::uint64_t max_file_size = 64ULL * 1024ULL * 1024ULL;
@@ -110,9 +116,17 @@ public:
     AssetSource(AssetSource&& other) noexcept;
     AssetSource& operator=(AssetSource&& other) noexcept;
 
+    // Registers Android JNIEnv/Activity handles used by PHYSFS_init() on Android.
+    static void SetAndroidInitContext(AndroidInitContext context) noexcept;
+
     [[nodiscard]] bool Mount(const std::filesystem::path& path,
                              MountPriority priority = MountPriority::Prepend,
                              std::string* error_out = nullptr);
+
+    // Mounts only the explicitly enabled pack paths in order (later packs override earlier ones).
+    [[nodiscard]] std::size_t
+    MountEnabledPacks(std::span<const std::filesystem::path> enabled_packs,
+                      std::string* error_out = nullptr);
 
     // Mounts .pk4 packs in deterministic sorted order and the loose directory at highest priority.
     [[nodiscard]] std::size_t MountModsDirectory(const std::filesystem::path& mods_dir,

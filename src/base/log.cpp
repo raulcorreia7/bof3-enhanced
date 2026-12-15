@@ -17,7 +17,9 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
+#ifdef BOF3_ENABLE_SPDLOG
 #include <memory>
+#endif
 #include <mutex>
 #include <optional>
 #include <span>

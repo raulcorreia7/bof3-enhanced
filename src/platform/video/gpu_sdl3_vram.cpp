@@ -500,6 +500,7 @@ void MarkVramDirty(const SDL_Rect& rect)
         ActiveGpu().targets.rgb24_dirty = true;
     }
     ActiveGpu().batch.vram_dirty = UnionRect(ActiveGpu().batch.vram_dirty, clamped);
+    MarkTileBits(ActiveGpu().batch.vram_dirty_tiles, clamped);
 }
 
 bool CreateBuffersAndTextures()
@@ -1720,6 +1721,37 @@ extern "C"
         return reinterpret_cast<const std::uint16_t*>(p);
     }
 
+    void MirrorLoadImageToDisplayTargets(const SDL_Rect& area)
+    {
+        auto& gpu = ActiveGpu();
+        if (gpu.display_rgb24)
+        {
+            return;
+        }
+        if (HasDisplayTarget())
+        {
+            const SDL_Rect scaled = ScaleRect(area, ActiveRenderScale());
+            BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.display_nx.Get(), scaled,
+                        false);
+            if (gpu.targets.msaa_target)
+            {
+                MarkMsaaDirtyRect(gpu.targets.msaa_dirty_rect, scaled);
+            }
+        }
+        if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) && EnsureWideTarget())
+        {
+            const SDL_Rect wide_dst{area.x + psx::WidescreenHostExtraCols(), area.y, area.w,
+                                    area.h};
+            const SDL_Rect scaled_wide = ScaleRect(wide_dst, gpu.targets.wide_target_scale);
+            BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.wide_target.Get(), scaled_wide,
+                        false);
+            if (gpu.targets.wide_msaa_target)
+            {
+                MarkMsaaDirtyRect(gpu.targets.wide_msaa_dirty_rect, scaled_wide);
+            }
+        }
+    }
+
     bool UploadLoadImageRegion(const psx::VideoRect& rect, const SDL_Rect& area,
                                const std::uint16_t* src_words, std::size_t pixels)
     {
@@ -1731,47 +1763,25 @@ extern "C"
             return false;
         }
         ConvertRgb5551ToRgba(src_words, mapped, pixels);
-        SDL_UnmapGPUTransferBuffer(ActiveGpu().res.device.get(),
-                                   ActiveGpu().res.upload_transfer.Get());
+        auto& gpu = ActiveGpu();
+        SDL_UnmapGPUTransferBuffer(gpu.res.device.get(), gpu.res.upload_transfer.Get());
 
         const auto offset =
             base_offset + static_cast<Uint32>((((area.y - rect.y) * rect.w) + (area.x - rect.x)) *
                                               kRgbaBytesPerPixel);
-        if (!UploadTransferToTexture(ActiveGpu().targets.vram_1x.Get(), offset,
-                                     static_cast<Uint32>(rect.w), area))
+        if (!UploadTransferToTexture(gpu.targets.vram_1x.Get(), offset, static_cast<Uint32>(rect.w),
+                                     area))
         {
             return false;
         }
-        if (ActiveGpu().targets.rgb24_shadow_valid)
+        if (gpu.targets.rgb24_shadow_valid)
         {
             UpdateRgb24ShadowLoad(rect, area, src_words);
             MarkShadowTilesValid(area);
         }
         MarkVramDirty(area);
         ResetHwBlendDepth(area);
-        if (HasDisplayTarget() && !ActiveGpu().display_rgb24)
-        {
-            const SDL_Rect scaled = ScaleRect(area, ActiveRenderScale());
-            BlitTexture(ActiveGpu().targets.vram_1x.Get(), area,
-                        ActiveGpu().targets.display_nx.Get(), scaled, false);
-            if (ActiveGpu().targets.msaa_target)
-            {
-                MarkMsaaDirtyRect(ActiveGpu().targets.msaa_dirty_rect, scaled);
-            }
-        }
-        if (psx::WidescreenHostExtraCols() > 0 && !ActiveGpu().display_rgb24 &&
-            IsMainDisplayScissor(area) && EnsureWideTarget())
-        {
-            const SDL_Rect wide_dst{area.x + psx::WidescreenHostExtraCols(), area.y, area.w,
-                                    area.h};
-            const SDL_Rect scaled_wide = ScaleRect(wide_dst, ActiveGpu().targets.wide_target_scale);
-            BlitTexture(ActiveGpu().targets.vram_1x.Get(), area,
-                        ActiveGpu().targets.wide_target.Get(), scaled_wide, false);
-            if (ActiveGpu().targets.wide_msaa_target)
-            {
-                MarkMsaaDirtyRect(ActiveGpu().targets.wide_msaa_dirty_rect, scaled_wide);
-            }
-        }
+        MirrorLoadImageToDisplayTargets(area);
         return true;
     }
 
@@ -1782,7 +1792,15 @@ extern "C"
         {
             return false;
         }
-        out_hash = core::Fnv1a64Le16(std::span<const std::uint16_t>(src_words, pixels));
+        if constexpr (std::endian::native == std::endian::little)
+        {
+            out_hash = core::FastHash64(
+                {reinterpret_cast<const std::uint8_t*>(src_words), pixels * sizeof(std::uint16_t)});
+        }
+        else
+        {
+            out_hash = core::Fnv1a64Le16(std::span<const std::uint16_t>(src_words, pixels));
+        }
         if (!LookupUploadCache(area, out_hash))
         {
             return false;
@@ -1810,7 +1828,7 @@ extern "C"
             return;
         }
         if (ActiveGpu().batch.vertex_count > 0 &&
-            RectsIntersect(area, ActiveGpu().batch.pending_box))
+            OverlapsTileBits(ActiveGpu().batch.pending_tiles, area))
         {
             Draw_FlushBuffer();
         }
@@ -1826,7 +1844,7 @@ extern "C"
             return;
         }
         if (ActiveGpu().batch.vertex_count > 0 && ActiveGpu().batch.batch_has_texture &&
-            RectsIntersect(area, ActiveGpu().batch.batch_sample_box))
+            OverlapsTileBits(ActiveGpu().batch.batch_sample_tiles, area))
         {
             Draw_FlushBuffer();
         }

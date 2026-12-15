@@ -39,9 +39,22 @@ void CheckImpl(bool cond, const char* expr, const char* file, int line) noexcept
         std::abort();
     }
 }
+
+template <typename T>
+const T& RequireOpt(const std::optional<T>& opt, const char* expr, const char* file,
+                    int line) noexcept
+{
+    if (!opt.has_value())
+    {
+        std::fprintf(stderr, "CHECK failed at %s:%d: %s\n", file, line, expr);
+        std::abort();
+    }
+    return *opt;
+}
 } // namespace
 
 #define CHECK(cond) CheckImpl((cond), #cond, __FILE__, __LINE__)
+#define REQUIRE_OPT(opt) RequireOpt((opt), #opt, __FILE__, __LINE__)
 
 namespace
 {
@@ -268,22 +281,53 @@ void TestAssetSourceLooseAndPk4Overrides()
     CHECK(vfs.MountLanguages(langs_dir));
 
     const auto cfg = vfs.ReadAll("data/config.txt");
-    CHECK(cfg.has_value());
-    CHECK(AsString(*cfg) == "from-loose-mods");
+    CHECK(AsString(REQUIRE_OPT(cfg)) == "from-loose-mods");
 
     const auto lang = vfs.ReadAll("assets/localizations/pt.toml");
-    CHECK(lang.has_value());
-    CHECK(AsString(*lang) == "locale = \"pt\"");
+    CHECK(AsString(REQUIRE_OPT(lang)) == "locale = \"pt\"");
 
     // Clean emi/<archive>/<entry> override lookup hook.
     const auto emi = vfs.FindEmiOverride("BIN/AREA001.EMI", 0U);
-    CHECK(emi.has_value());
-    CHECK(AsString(*emi) == "pk4-emi-entry");
+    CHECK(AsString(REQUIRE_OPT(emi)) == "pk4-emi-entry");
 
     // Bounded read (zip-bomb / size cap protection).
     WriteText(mods_dir / "data/oversize.bin", std::string(2048U, 'X'));
     CHECK(!vfs.ReadAll("data/oversize.bin").has_value());
     CHECK(!vfs.ReadAll("data/config.txt", 4U).has_value());
+}
+
+void TestDisabledModsNotMountedByEnabledPacks()
+{
+    const TempDir tmp("enabled-only");
+    const fs::path mods_dir = tmp.path / "mods";
+
+    const std::array<std::pair<std::string_view, std::string_view>, 2> enabled_files{{
+        {"data/active.txt", "enabled-value"},
+        {"emi/bin/area001.emi/0", "enabled-emi"},
+    }};
+    const fs::path enabled_pk4 = mods_dir / "enabled.pk4";
+    WriteStoredPk4(enabled_pk4, enabled_files);
+
+    const std::array<std::pair<std::string_view, std::string_view>, 2> disabled_files{{
+        {"data/disabled.txt", "disabled-secret"},
+        {"emi/bin/area001.emi/0", "disabled-override"},
+    }};
+    WriteStoredPk4(mods_dir / "disabled.pk4", disabled_files);
+
+    // Loose override file sitting in mods/ must NOT leak when mounting only enabled packs.
+    WriteText(mods_dir / "emi/bin/area001.emi/0", "loose-disabled-override");
+
+    engine::AssetSource vfs;
+    const std::array<fs::path, 1> enabled_list = {enabled_pk4};
+    CHECK(vfs.MountEnabledPacks(enabled_list) == 1U);
+
+    const auto active = vfs.ReadAll("data/active.txt");
+    CHECK(AsString(REQUIRE_OPT(active)) == "enabled-value");
+    CHECK(!vfs.Exists("data/disabled.txt"));
+    CHECK(!vfs.ReadAll("data/disabled.txt").has_value());
+
+    const auto emi = vfs.FindEmiOverride("BIN/AREA001.EMI", 0U);
+    CHECK(AsString(REQUIRE_OPT(emi)) == "enabled-emi");
 }
 
 void TestAssetSourcePathTraversalRejection()
@@ -354,14 +398,14 @@ void TestImageDecodeSeam()
 
     CHECK(engine::media::ActiveImageDecoderBackend() != engine::media::ImageDecoderBackend::None);
     const auto decoded = engine::media::DecodeRgba(png);
-    CHECK(decoded.has_value());
-    CHECK(decoded->width == 1);
-    CHECK(decoded->height == 1);
-    CHECK(decoded->rgba.size() == 4U);
-    CHECK(decoded->rgba[0] == 255U);
-    CHECK(decoded->rgba[1] == 0U);
-    CHECK(decoded->rgba[2] == 0U);
-    CHECK(decoded->rgba[3] == 255U);
+    const auto& img = REQUIRE_OPT(decoded);
+    CHECK(img.width == 1);
+    CHECK(img.height == 1);
+    CHECK(img.rgba.size() == 4U);
+    CHECK(img.rgba[0] == 255U);
+    CHECK(img.rgba[1] == 0U);
+    CHECK(img.rgba[2] == 0U);
+    CHECK(img.rgba[3] == 255U);
 
     // Reject corrupt payload and oversized limits.
     const std::array<std::uint8_t, 8> garbage = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -461,9 +505,9 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root,
             mod_root, "custom-hook", spec,
             {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
             error);
-        CHECK(loaded.has_value());
+        const auto& mod = REQUIRE_OPT(loaded);
         CHECK(s_mock_open_called);
-        CHECK(std::string_view(loaded->PluginName()) == "mock-native-plugin");
+        CHECK(std::string_view(mod.PluginName()) == "mock-native-plugin");
     }
     CHECK(s_mock_shutdown_called);
 
@@ -486,11 +530,10 @@ void TestAllowNativeModsTrustGate()
                                            "library = \"native/hook.so\"\n"
                                            "entry = \"EngineNativeModInit\"\n";
     const auto parsed = modding::v1::ParseCatalogManifest(manifest_toml);
-    CHECK(parsed.has_value());
-    const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed);
+    const auto* pack = std::get_if<modding::v1::PackManifest>(&REQUIRE_OPT(parsed));
     CHECK(pack != nullptr);
-    CHECK(pack->native.has_value());
-    CHECK(pack->native->library == "native/hook.so");
+    const auto& native_spec = REQUIRE_OPT(pack->native);
+    CHECK(native_spec.library == "native/hook.so");
 
     const std::string_view bad_manifest = "api_version = 1\n"
                                           "id = \"bad-hook\"\n"
@@ -516,8 +559,8 @@ void TestAllowNativeModsTrustGate()
         .close = [](void*) noexcept {},
     };
 
-    TestNativeModTrustGatePolicies(mod_root, *pack->native, mock_ops);
-    TestNativeModLoadSuccessAndCli(mod_root, *pack->native, mock_ops);
+    TestNativeModTrustGatePolicies(mod_root, native_spec, mock_ops);
+    TestNativeModLoadSuccessAndCli(mod_root, native_spec, mock_ops);
 }
 
 } // namespace
@@ -526,6 +569,7 @@ int main()
 {
     core::Log::SetStderr(false);
     TestAssetSourceLooseAndPk4Overrides();
+    TestDisabledModsNotMountedByEnabledPacks();
     TestAssetSourcePathTraversalRejection();
     TestVanillaDiscDeterminismBypass();
     TestImageDecodeSeam();
