@@ -470,11 +470,9 @@ void TestShareZipSanitizesAndWhitelists()
     std::filesystem::create_directories(latest);
 
     WriteTextFile(older / "backtrace.txt", "reason: SIGSEGV\nvsync: 1\n");
-    std::error_code ts_ec;
-    std::filesystem::last_write_time(
-        older / "backtrace.txt",
-        std::filesystem::file_time_type::clock::now() - std::chrono::seconds(10), ts_ec);
-    CHECK(!ts_ec);
+    std::filesystem::last_write_time(older / "backtrace.txt",
+                                     std::filesystem::file_time_type::clock::now() -
+                                         std::chrono::seconds(10));
 
     const std::string fake_home = (root / "home" / "canary-user-xyz").string();
     const std::string bt =
