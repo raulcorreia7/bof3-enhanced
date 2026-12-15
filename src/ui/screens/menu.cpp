@@ -307,23 +307,30 @@ void OpenDialog(MenuState& st, std::string text, std::function<void()> run,
     EmitSfx(sfx_out, machine::SkinSfxId::Open);
 }
 
-Result ActivateRow(Row& r, MenuState& st, machine::SkinSfxId* sfx_out)
+Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx_out)
 {
-    if (r.kind == Row::Kind::Value)
+    if (r.IsEditableValue())
     {
-        if (st.mod_edit >= 0)
+        if (st.IsEditingRow(row_index))
         {
-            st.mod_edit = -1;
+            st.ClearEdit();
+            EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
             return Result::Changed;
         }
-        if (r.slider || !r.get || !r.set)
-        {
-            return Result::None;
-        }
+        st.BeginEdit(row_index, r.get());
+        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        return Result::Changed;
+    }
+    if (r.IsToggle() && r.get && r.set)
+    {
         const int cur = r.get();
-        r.set(cur >= r.max ? r.min : core::Clamp(cur + r.step, r.min, r.max));
+        r.set(cur == 0 ? 1 : 0);
         EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
         return Result::Changed;
+    }
+    if (r.kind == Row::Kind::Value)
+    {
+        return Result::None;
     }
     if (!r.run)
     {
@@ -549,12 +556,21 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
     return HasNav(fired, NavKey::Confirm) ? RunSaveGridAction(model, st, sfx_out) : Result::None;
 }
 
-Result HandleBackAction(MenuState& st, machine::SkinSfxId* sfx_out) noexcept
+Result HandleBackAction(Model& model, MenuState& st, machine::SkinSfxId* sfx_out)
 {
     EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
-    if (st.mod_edit >= 0)
+    if (st.IsEditing())
     {
-        st.mod_edit = -1;
+        std::vector<Row>& rows = ActiveRows(model, st);
+        if (st.editing_row >= 0 && std::cmp_less(st.editing_row, rows.size()))
+        {
+            Row& edited = rows[static_cast<std::size_t>(st.editing_row)];
+            if (edited.set)
+            {
+                edited.set(st.edit_initial_value);
+            }
+        }
+        st.ClearEdit();
         return Result::Changed;
     }
     if (!st.mod_pages.empty())
@@ -591,31 +607,21 @@ void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
     }
     if (next != focus)
     {
-        st.mod_edit = -1;
+        st.ClearEdit();
         focus = next;
         EmitSfx(sfx_out, machine::SkinSfxId::Move);
     }
 }
 
-Result NavigateRowHorizontally(Row* row, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result NavigateRowHorizontally(Model& model, MenuState& st, NavMask fired,
+                               machine::SkinSfxId* sfx_out)
 {
     const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
-    if (row != nullptr)
-    {
-        if (h_dir != 0 && row->kind == Row::Kind::Value)
-        {
-            return AdjustRow(*row, h_dir, sfx_out);
-        }
-        if (h_dir > 0 && row->kind == Row::Kind::SubView)
-        {
-            return ActivateRow(*row, st, sfx_out);
-        }
-    }
     if (h_dir < 0)
     {
         if (st.sub_view != SubViewKind::None)
         {
-            return HandleBackAction(st, sfx_out);
+            return HandleBackAction(model, st, sfx_out);
         }
         st.in_tabs = true;
         EmitSfx(sfx_out, machine::SkinSfxId::Move);
@@ -623,18 +629,48 @@ Result NavigateRowHorizontally(Row* row, MenuState& st, NavMask fired, machine::
     return Result::None;
 }
 
+Result NavigateEditingRow(std::vector<Row>& rows, MenuState& st, NavMask fired,
+                          machine::SkinSfxId* sfx_out)
+{
+    if (st.editing_row < 0 || !std::cmp_less(st.editing_row, rows.size()) ||
+        !rows[static_cast<std::size_t>(st.editing_row)].IsEditableValue())
+    {
+        st.ClearEdit();
+        return Result::None;
+    }
+    Row& row = rows[static_cast<std::size_t>(st.editing_row)];
+    if (HasNav(fired, NavKey::Confirm))
+    {
+        st.ClearEdit();
+        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+        return Result::Changed;
+    }
+    if (const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right); h_dir != 0)
+    {
+        return AdjustRow(row, h_dir, sfx_out);
+    }
+    return Result::None;
+}
+
 Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
+    if (st.IsEditing())
+    {
+        return NavigateEditingRow(rows, st, fired, sfx_out);
+    }
     Row* row = nullptr;
+    int focus = 0;
     if (!rows.empty())
     {
         MoveRowFocus(rows, st, fired, sfx_out);
-        row = &rows[static_cast<std::size_t>(ActiveFocusRef(st))];
+        focus = ActiveFocusRef(st);
+        row = &rows[static_cast<std::size_t>(focus)];
     }
     if (HasNav(fired, NavKey::Confirm))
     {
-        return row != nullptr && row->Focusable() ? ActivateRow(*row, st, sfx_out) : Result::None;
+        return row != nullptr && row->Focusable() ? ActivateRow(*row, focus, st, sfx_out)
+                                                  : Result::None;
     }
     if (HasNav(fired, NavKey::Secondary) && row != nullptr && row->secondary_run)
     {
@@ -647,7 +683,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     {
         return Result::None;
     }
-    return NavigateRowHorizontally(row, st, fired, sfx_out);
+    return NavigateRowHorizontally(model, st, fired, sfx_out);
 }
 
 Result NavigateTabs(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
@@ -675,6 +711,10 @@ Result NavigateTabs(Model& model, MenuState& st, NavMask fired, machine::SkinSfx
 
 Result NavigateTopLevel(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
+    if (st.IsEditing())
+    {
+        return NavigateRowList(model, st, fired, sfx_out);
+    }
     if (HasNav(fired, NavKey::Search) && model.open_search)
     {
         model.open_search();
@@ -704,7 +744,7 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* 
     }
     if (HasNav(fired, NavKey::Back))
     {
-        return HandleBackAction(st, sfx_out);
+        return HandleBackAction(model, st, sfx_out);
     }
     if (st.sub_view == SubViewKind::SaveStates)
     {
@@ -719,10 +759,15 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* 
 
 Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::SkinSfxId* sfx_out)
 {
-    if (row.kind == Row::Kind::Value)
+    if (row.IsEditableValue())
     {
-        if (row.slider && row.get && row.set && !b.track.Empty() && pos.x >= b.track.x0 &&
-            pos.x <= b.track.x1)
+        if (!st.IsEditingRow(b.index))
+        {
+            st.BeginEdit(b.index, row.get());
+            EmitSfx(sfx_out, machine::SkinSfxId::Open);
+            return Result::Changed;
+        }
+        if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
         {
             const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
             const int steps = std::max(1, (row.max - row.min) / std::max(1, row.step));
@@ -740,8 +785,12 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::Ski
         {
             return AdjustRow(row, pos.x < (b.value.x0 + b.value.x1) * kHalf ? -1 : 1, sfx_out);
         }
+        st.ClearEdit();
+        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+        return Result::Changed;
     }
-    return ActivateRow(row, st, sfx_out);
+    st.ClearEdit();
+    return ActivateRow(row, b.index, st, sfx_out);
 }
 
 Result HandleSaveGridMouse(const Layout& lay, const Model& model, MenuState& st, const Mouse& m,
@@ -775,16 +824,26 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
     for (const RowBox& b : lay.rows)
     {
         const bool clicked = m.ClickedIn(b.row);
-        if ((!clicked && (!moved || !b.row.Contains(m.pos))) ||
+        if ((!clicked && (!moved || st.IsEditing() || !b.row.Contains(m.pos))) ||
             std::cmp_greater_equal(b.index, rows.size()) ||
             !rows[static_cast<std::size_t>(b.index)].Focusable())
         {
             continue;
         }
+        if (clicked && st.IsEditing() && !st.IsEditingRow(b.index))
+        {
+            st.ClearEdit();
+        }
         st.in_tabs = false;
         ActiveFocusRef(st) = b.index;
         return clicked ? ClickRow(rows[static_cast<std::size_t>(b.index)], b, st, m.pos, sfx_out)
                        : Result::None;
+    }
+    if (m.clicked && st.IsEditing())
+    {
+        st.ClearEdit();
+        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+        return Result::Changed;
     }
     return Result::None;
 }
@@ -830,6 +889,7 @@ bool TryClickTab(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
     {
         return false;
     }
+    st.ClearEdit();
     SwitchTab(st, model, i);
     st.in_tabs = false;
     EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
@@ -949,20 +1009,22 @@ void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st
     const float sub_header_h = has_sub_header ? f * kGameMetrics.header_h : 0.0F;
     const float rows_h = MenuRowsHeight(ActiveRows(model, st), f, true) + sub_header_h;
     const bool save_grid = st.sub_view == SubViewKind::SaveStates;
-    const float bar_h = f + (sf * kBarPadPx);
-    // Reserve room for help independently of the focused row.
+    const float bar_h = std::max(f + (sf * kBarPadPx), f + (inner * kDouble));
     const float help_h = lay.panel.H() >= f * kTwoLineHeight ? bar_h + f : bar_h;
     const float gap = std::max(sf * 5.0F, 6.0F);
     const float chrome_h = help_h + bar_h + (gap * kDouble);
-    const float body_h = std::max(0.0F, lay.panel.H() - chrome_h);
+    const float panel_h = lay.panel.H();
+    const float body_h = std::max(0.0F, panel_h - chrome_h);
     const float rail_h = std::min(body_h, tabs_h + (inner * kDouble));
     const float top = lay.panel.y0;
-    lay.panel.y1 = top + chrome_h + body_h;
-    lay.help_bar = {lay.panel.x0, top, lay.panel.x1, top + help_h};
-    lay.footer = {lay.panel.x0, lay.panel.y1 - bar_h, lay.panel.x1, lay.panel.y1};
+    const float bottom = lay.panel.y1;
+    lay.help_bar = {lay.panel.x0, top, lay.panel.x1, std::min(bottom, top + help_h)};
+    lay.footer = {lay.panel.x0, std::max(top, bottom - bar_h), lay.panel.x1, bottom};
     const float body_y = lay.help_bar.y1 + gap;
-    lay.rail = {lay.panel.x0, body_y, lay.panel.x0 + rail_w, body_y + rail_h};
-    lay.list_frame = {lay.rail.x1 + gap, body_y, lay.panel.x1, body_y + body_h};
+    const float body_bottom = std::max(body_y, lay.footer.y0 - gap);
+    lay.rail = {lay.panel.x0, body_y, lay.panel.x0 + rail_w,
+                std::min(body_bottom, body_y + rail_h)};
+    lay.list_frame = {lay.rail.x1 + gap, body_y, lay.panel.x1, body_bottom};
     lay.scrollbar = {lay.list_frame.x1 - inner - frame_inset, body_y + inner,
                      lay.list_frame.x1 - inner, lay.list_frame.y1 - inner};
     lay.list = {lay.list_frame.x0 + inner, body_y + inner, lay.list_frame.x1 - inner,
@@ -1315,7 +1377,8 @@ MenuFocus DescribeFocus(const Model& model, const MenuState& st)
         (row.secondary_run && !row.secondary_label.empty()) ? row.secondary_label.c_str() : nullptr;
     if (row.kind == Row::Kind::Value)
     {
-        return {row.help, row.slider ? nullptr : "Select", sec, true};
+        const bool editing = st.IsEditingRow(focus);
+        return {row.help, editing ? "Done" : "Select", sec, editing};
     }
     return {row.help, row.kind == Row::Kind::SubView ? "Open" : "Select", sec, false};
 }
@@ -1500,20 +1563,31 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     }
 }
 
-void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, bool focused)
+void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, bool focused,
+                  bool editing)
 {
     const bool gs = ctx.theme.HasGameStyle();
     const int v = r.get ? r.get() : r.min;
     const float mid = (b.arrow_l.x1 + b.arrow_r.x0) * kHalf;
+    if (editing)
+    {
+        const float pad = gs ? static_cast<float>(GamePixelScale(ctx.canvas)) * 2.0F : 2.0F;
+        const Rect pill{b.value.x0 - pad, b.row.y0 + pad, b.value.x1 + pad, b.row.y1 - pad};
+        ctx.canvas.Fill(pill, ctx.Col(ctx.theme.card_active), gs ? 0.0F : ctx.radius);
+        ctx.canvas.Stroke(pill, ctx.Col(ctx.theme.accent), gs ? 0.0F : ctx.radius, 1.5F);
+    }
     const std::string vt = FitUiText(ctx.canvas, r.ValueText(v), ctx.font,
                                      b.arrow_r.x0 - b.arrow_l.x1, ctx.theme, true);
     const float tw = MeasureUiText(ctx.canvas, vt, ctx.font, ctx.theme, true).x;
     DrawUiText(ctx.canvas, {mid - (tw * kHalf), ctx.CenterTextY(cy, vt)}, ctx.font,
-               (gs && focused) ? ctx.theme.accent : ctx.theme.text_primary, ctx.alpha, vt,
-               ctx.theme, true, gs && focused);
+               (editing || (gs && focused)) ? ctx.theme.accent : ctx.theme.text_primary, ctx.alpha,
+               vt, ctx.theme, true, editing || (gs && focused));
     ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
-    DrawChevron(ctx.canvas, b.arrow_l, -1.0F, v <= r.min, ctx.font, ctx.theme, ctx.alpha);
-    DrawChevron(ctx.canvas, b.arrow_r, 1.0F, v >= r.max, ctx.font, ctx.theme, ctx.alpha);
+    if (editing)
+    {
+        DrawChevron(ctx.canvas, b.arrow_l, -1.0F, v <= r.min, ctx.font, ctx.theme, ctx.alpha);
+        DrawChevron(ctx.canvas, b.arrow_r, 1.0F, v >= r.max, ctx.font, ctx.theme, ctx.alpha);
+    }
     if (r.slider && !b.track.Empty())
     {
         const float frac =
@@ -1523,7 +1597,8 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, b
         const float radius = std::min(b.track.H(), b.track.W() * kHalf);
         const float x = core::Clamp(b.track.x0 + (b.track.W() * frac), b.track.x0 + radius,
                                     b.track.x1 - radius);
-        ctx.canvas.CircleFilled({x, cy}, radius, ctx.Col(ctx.theme.rail));
+        ctx.canvas.CircleFilled({x, cy}, radius,
+                                ctx.Col(editing ? ctx.theme.accent : ctx.theme.rail));
         ctx.canvas.CircleFilled({x, cy}, radius * kThumbFillScale, ctx.Col(ctx.theme.text_primary));
     }
 }
@@ -1624,7 +1699,7 @@ void DrawRowBackground(const DrawCtx& ctx, const RowBox& b, float sf, bool focus
     }
 }
 
-void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focused)
+void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focused, bool editing)
 {
     const float cy = (b.row.y0 + b.row.y1) * kHalf;
     if (r.kind == Row::Kind::Header)
@@ -1659,7 +1734,7 @@ void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focus
     }
     if (r.kind == Row::Kind::Value)
     {
-        DrawValueRow(ctx, b, r, cy, focused);
+        DrawValueRow(ctx, b, r, cy, focused, editing);
     }
     else
     {
@@ -1690,8 +1765,9 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
         {
             ctx.canvas.PushClipRect(b.row, true);
         }
-        DrawSingleRow(ctx, b, rows[static_cast<std::size_t>(b.index)],
-                      (!st.in_tabs || is_sub) && b.index == focused_index);
+        const bool row_focused = (!st.in_tabs || is_sub) && b.index == focused_index;
+        DrawSingleRow(ctx, b, rows[static_cast<std::size_t>(b.index)], row_focused,
+                      row_focused && st.IsEditingRow(b.index));
         if (gs)
         {
             ctx.canvas.PopClipRect();
@@ -1919,6 +1995,13 @@ std::size_t SetModalFooterHints(std::array<HintSpec, kMaxFooterHints>& hints,
         std::ranges::copy(kSaveGridHints, hints.begin());
         hints.front().label = focus.confirm;
         return kSaveGridHints.size();
+    }
+    if (st.IsEditing())
+    {
+        const std::array edit_hints = {HintSpec{.label = "Done", .nav = select.nav}, change,
+                                       HintSpec{.label = "Cancel", .nav = back.nav}};
+        std::ranges::copy(edit_hints, hints.begin());
+        return edit_hints.size();
     }
     if (st.sub_view == SubViewKind::SearchSettings && st.search_typing)
     {
@@ -2151,9 +2234,11 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
 
 Row Toggle(std::string label, bool& value, std::string help)
 {
-    return Choice(
+    Row r = Choice(
         std::move(label), {"Off", "On"}, [&value] { return value ? 1 : 0; },
         [&value](int v) { value = v != 0; }, std::move(help));
+    r.toggle = true;
+    return r;
 }
 
 Row Choice(std::string label, std::vector<std::string> options, std::function<int()> get,
