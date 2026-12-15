@@ -7,7 +7,7 @@
 #include "runtime/game_module.h"
 
 #ifndef BOF3_VERSION
-#  define BOF3_VERSION "0.0.0"
+  #define BOF3_VERSION "0.0.0"
 #endif
 
 extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,

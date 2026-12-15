@@ -12,24 +12,24 @@
 #include <optional>
 
 #if defined(__SANITIZE_ADDRESS__)
-#  define PSX_KERNEL_ASAN 1
+  #define PSX_KERNEL_ASAN 1
 #elif defined(__has_feature)
-#  if __has_feature(address_sanitizer)
-#    define PSX_KERNEL_ASAN 1
-#  endif
+  #if __has_feature(address_sanitizer)
+    #define PSX_KERNEL_ASAN 1
+  #endif
 #endif
 
 #if defined(PSX_KERNEL_ASAN) && defined(__linux__)
-#  define PSX_KERNEL_USE_UCONTEXT 1
-#  include <memory>
-#  include <sanitizer/common_interface_defs.h>
-#  include <ucontext.h>
-#  include <vector>
+  #define PSX_KERNEL_USE_UCONTEXT 1
+  #include <memory>
+  #include <sanitizer/common_interface_defs.h>
+  #include <ucontext.h>
+  #include <vector>
 #else
-#  define PSX_KERNEL_USE_UCONTEXT 0
-#  define MINICORO_IMPL
-#  define MCO_NO_MULTITHREAD
-#  include <minicoro.h>
+  #define PSX_KERNEL_USE_UCONTEXT 0
+  #define MINICORO_IMPL
+  #define MCO_NO_MULTITHREAD
+  #include <minicoro.h>
 #endif
 
 namespace

@@ -18,20 +18,20 @@
 #include <vector>
 
 #if CORE_PLATFORM_LINUX
-#  include <cxxabi.h>
-#  include <elf.h>
-#  include <link.h>
-#  include <unistd.h>
+  #include <cxxabi.h>
+  #include <elf.h>
+  #include <link.h>
+  #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
-#  include <mach-o/dyld.h>
-#  include <mach-o/loader.h>
+  #include <mach-o/dyld.h>
+  #include <mach-o/loader.h>
 #elif CORE_PLATFORM_WINDOWS
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
 // clang-format off
 #include <windows.h>
 #include <psapi.h>
@@ -135,11 +135,11 @@ std::string ReadProcSelfExePath()
 
 constexpr unsigned char ElfSymbolType(unsigned char info) noexcept
 {
-#  if CORE_PTR32
+  #if CORE_PTR32
     return ELF32_ST_TYPE(info);
-#  else
+  #else
     return ELF64_ST_TYPE(info);
-#  endif
+  #endif
 }
 
 constexpr std::size_t AlignUp4(std::size_t n) noexcept

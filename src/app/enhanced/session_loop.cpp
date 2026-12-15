@@ -1,5 +1,5 @@
 #ifdef BOF3_MOD_MANAGER
-#  include "features/mods/script_session.h"
+  #include "features/mods/script_session.h"
 #endif
 #include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"

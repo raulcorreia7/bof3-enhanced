@@ -23,9 +23,9 @@
 #include <vector>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__SSE2__)
-#  include <immintrin.h>
+  #include <immintrin.h>
 #elif defined(__ARM_NEON)
-#  include <arm_neon.h>
+  #include <arm_neon.h>
 #endif
 
 namespace frontend
@@ -697,7 +697,7 @@ void ExpandRow15Sse2(Word* dst, const Pixel* src, int w) noexcept
     }
 }
 
-#  if defined(__GNUC__) || defined(__clang__)
+  #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("sse4.1"))) void ShadeFlatSpanSse41(Pixel* dst, const Pixel* texels,
                                                           int count, int r, int g, int b,
                                                           int set_mask) noexcept
@@ -877,7 +877,7 @@ __attribute__((target("avx512f,avx512bw"))) void ShadeFlatSpanAvx512(Pixel* dst,
         ShadeFlatSpanAvx2(dst + i, texels + i, count - i, r, g, b, set_mask);
     }
 }
-#  endif
+  #endif
 #elif defined(__ARM_NEON)
 void ShadeFlatSpanNeon(Pixel* dst, const Pixel* texels, int count, int r, int g, int b,
                        int set_mask) noexcept
@@ -943,7 +943,7 @@ void ExpandRow15Neon(Word* dst, const Pixel* src, int w) noexcept
 SimdKernels SelectSimdKernels() noexcept
 {
 #if defined(__SSE2__)
-#  if defined(__GNUC__) || defined(__clang__)
+  #if defined(__GNUC__) || defined(__clang__)
     if (SDL_HasAVX512F() && __builtin_cpu_supports("avx512bw"))
     {
         return {"avx512bw", &ShadeFlatSpanAvx512, &ExpandRow15Avx2};
@@ -956,7 +956,7 @@ SimdKernels SelectSimdKernels() noexcept
     {
         return {"sse4.1", &ShadeFlatSpanSse41, &ExpandRow15Sse2};
     }
-#  endif
+  #endif
     return {"sse2", &ShadeFlatSpanSse2, &ExpandRow15Sse2};
 #elif defined(__ARM_NEON)
     if (SDL_HasNEON())

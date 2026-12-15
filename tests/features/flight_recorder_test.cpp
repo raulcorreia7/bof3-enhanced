@@ -6,7 +6,7 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
 #ifdef BOF3_PK4
-#  include "engine/pack_archive.h"
+  #include "engine/pack_archive.h"
 #endif
 
 #include <array>
@@ -29,9 +29,9 @@
 #include <vector>
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-#  include <csignal>
-#  include <sys/wait.h>
-#  include <unistd.h>
+  #include <csignal>
+  #include <sys/wait.h>
+  #include <unistd.h>
 #endif
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -316,7 +316,7 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
     CHECK(raw_bt.find("fast_cd_load: true") != std::string::npos);
     CHECK(raw_bt.find("Symbols:") == std::string::npos);
 
-#  if CORE_PLATFORM_LINUX
+  #if CORE_PLATFORM_LINUX
     auto next_launch_owner = test_util::MakeOnHeap<CCrashReporter>();
     CCrashReporter& next_launch = *next_launch_owner;
     next_launch.Start(CrashReporterConfig{
@@ -344,10 +344,10 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
     std::string mismatch_status;
     CHECK(!SymbolizeCrashBundle(mismatch_file, {}, &mismatch_status));
     CHECK(mismatch_status.find("build-id mismatch") != std::string::npos);
-#  else
+  #else
     (void)dir;
     (void)bundle;
-#  endif
+  #endif
 }
 
 void TestSignalCrashDump()

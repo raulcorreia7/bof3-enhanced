@@ -2,14 +2,14 @@
 #include "game/emi.h"
 
 #ifdef PORT_HAS_EMI_CODEC
-#  include <content/retail/emi.hpp>
+  #include <content/retail/emi.hpp>
 
-#  include <exception>
+  #include <exception>
 #else
-#  include "base/endian.h"
+  #include "base/endian.h"
 
-#  include <cstddef>
-#  include <limits>
+  #include <cstddef>
+  #include <limits>
 #endif
 
 #include <algorithm>

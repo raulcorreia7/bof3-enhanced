@@ -3,9 +3,9 @@
 #include "console/cdrom/disc.h"
 
 #ifndef BOF3_HAS_PHYSFS
-#  include "base/endian.h"
-#  include "base/fs.h"
-#  include "base/raii.h"
+  #include "base/endian.h"
+  #include "base/fs.h"
+  #include "base/raii.h"
 #endif
 #include "base/os.h"
 #include "base/strings.h"
@@ -17,25 +17,25 @@
 #include <cstddef>
 #include <cstdint>
 #ifndef BOF3_HAS_PHYSFS
-#  include <cstdio>
+  #include <cstdio>
 #endif
 #include <filesystem>
 #include <format>
 #ifndef BOF3_HAS_PHYSFS
-#  include <functional>
+  #include <functional>
 #endif
 #include <iterator>
 #include <limits>
 #ifndef BOF3_HAS_PHYSFS
-#  include <map>
+  #include <map>
 #endif
 #include <memory>
 #include <mutex>
 #include <optional>
 #ifdef BOF3_HAS_PHYSFS
-#  include <physfs.h>
+  #include <physfs.h>
 #elifdef BOF3_PK4
-#  include <zip.h>
+  #include <zip.h>
 #endif
 #include <set>
 #include <span>
@@ -119,7 +119,7 @@ struct PhysFsRuntime
         {
             return true;
         }
-#  ifdef __ANDROID__
+  #ifdef __ANDROID__
         PHYSFS_AndroidInit android_init{};
         const char* init_arg = nullptr;
         if (android_ctx.jni_env != nullptr && android_ctx.activity != nullptr)
@@ -129,9 +129,9 @@ struct PhysFsRuntime
             init_arg = reinterpret_cast<const char*>(&android_init);
         }
         if (PHYSFS_isInit() == 0 && PHYSFS_init(init_arg) == 0)
-#  else
+  #else
         if (PHYSFS_isInit() == 0 && PHYSFS_init(nullptr) == 0)
-#  endif
+  #endif
         {
             if (error_out != nullptr)
             {
@@ -184,7 +184,7 @@ struct FallbackEntry
     std::uint64_t zip_index = 0U;
 };
 
-#  ifdef BOF3_PK4
+  #ifdef BOF3_PK4
 struct LibzipCloser
 {
     void operator()(zip_t* archive) const noexcept
@@ -210,7 +210,7 @@ struct LibzipFileCloser
 };
 
 using UniqueZipFile = std::unique_ptr<zip_file_t, LibzipFileCloser>;
-#  endif
+  #endif
 
 struct FallbackMount
 {
@@ -222,9 +222,9 @@ struct FallbackMount
 
     Kind kind = Kind::Directory;
     std::filesystem::path root;
-#  ifdef BOF3_PK4
+  #ifdef BOF3_PK4
     UniqueZipArchive zip_handle;
-#  endif
+  #endif
     std::map<std::string, FallbackEntry, std::less<>> entries;
 };
 
@@ -408,7 +408,7 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
 {
     out.kind = FallbackMount::Kind::Zip;
     out.root = path;
-#  ifdef BOF3_PK4
+  #ifdef BOF3_PK4
     int zip_err = 0;
     UniqueZipArchive archive(zip_open(PathUtf8(path).c_str(), ZIP_RDONLY, &zip_err));
     if (!archive)
@@ -441,9 +441,9 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
     }
     out.zip_handle = std::move(archive);
     return true;
-#  else
+  #else
     return ParseStoredZipEntries(path, out.entries);
-#  endif
+  #endif
 }
 
 std::optional<std::vector<std::uint8_t>>
@@ -476,7 +476,7 @@ std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMoun
     {
         return std::nullopt;
     }
-#  ifdef BOF3_PK4
+  #ifdef BOF3_PK4
     if (!mount.zip_handle)
     {
         return std::nullopt;
@@ -508,7 +508,7 @@ std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMoun
         result.insert(result.end(), chunk.begin(),
                       chunk.begin() + static_cast<std::ptrdiff_t>(count));
     }
-#  else
+  #else
     const core::UniqueFile file = core::OpenFile(mount.root, "rb");
     if (!file || !core::SeekFile(file.get(), static_cast<std::int64_t>(entry.data_offset)))
     {
@@ -520,7 +520,7 @@ std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMoun
         return std::nullopt;
     }
     return out;
-#  endif
+  #endif
 }
 #endif
 

@@ -3,9 +3,9 @@
 #include "base/fs.h"
 #include "base/log.h"
 #ifdef __ANDROID__
-#  include "base/raii.h"
-#  include <SDL3/SDL_iostream.h>
-#  include <SDL3/SDL_stdinc.h>
+  #include "base/raii.h"
+  #include <SDL3/SDL_iostream.h>
+  #include <SDL3/SDL_stdinc.h>
 #endif
 
 #include <cstddef>

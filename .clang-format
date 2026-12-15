@@ -2,7 +2,7 @@
 BasedOnStyle: LLVM
 BreakBeforeBraces: Allman
 IndentWidth: 4
-IndentPPDirectives: AfterHash
+IndentPPDirectives: BeforeHash
 PPIndentWidth: 2
 ColumnLimit: 100
 AccessModifierOffset: -4

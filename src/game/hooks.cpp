@@ -7,7 +7,7 @@
 #include "game/text/text_provider.h"
 
 #ifdef PORT_TEXT_HOOKS
-#  include <hooks/mods.h>
+  #include <hooks/mods.h>
 #endif
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"

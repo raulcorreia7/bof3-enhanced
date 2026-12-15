@@ -17,53 +17,53 @@
 #include <system_error>
 
 #if CORE_PLATFORM_LINUX
-#  include <chrono>
-#  include <csignal>
-#  include <execinfo.h>
-#  include <fcntl.h>
-#  include <linux/prctl.h>
-#  include <pthread.h>
-#  include <stdio.h> // NOLINT(modernize-deprecated-headers)
-#  include <sys/mman.h>
-#  include <sys/prctl.h>
-#  include <sys/stat.h>
-#  include <sys/types.h>
-#  include <sys/uio.h>
-#  include <thread>
-#  include <time.h> // NOLINT(modernize-deprecated-headers)
-#  include <ucontext.h> // IWYU pragma: keep
-#  include <unistd.h>
+  #include <chrono>
+  #include <csignal>
+  #include <execinfo.h>
+  #include <fcntl.h>
+  #include <linux/prctl.h>
+  #include <pthread.h>
+  #include <stdio.h> // NOLINT(modernize-deprecated-headers)
+  #include <sys/mman.h>
+  #include <sys/prctl.h>
+  #include <sys/stat.h>
+  #include <sys/types.h>
+  #include <sys/uio.h>
+  #include <thread>
+  #include <time.h> // NOLINT(modernize-deprecated-headers)
+  #include <ucontext.h> // IWYU pragma: keep
+  #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
-#  include <csignal>
-#  include <execinfo.h>
-#  include <fcntl.h>
-#  include <mach/mach.h>
-#  include <stdio.h> // NOLINT(modernize-deprecated-headers)
-#  include <sys/mman.h>
-#  include <sys/stat.h>
-#  include <sys/types.h>
-#  include <unistd.h>
+  #include <csignal>
+  #include <execinfo.h>
+  #include <fcntl.h>
+  #include <mach/mach.h>
+  #include <stdio.h> // NOLINT(modernize-deprecated-headers)
+  #include <sys/mman.h>
+  #include <sys/stat.h>
+  #include <sys/types.h>
+  #include <unistd.h>
 #elif CORE_PLATFORM_WINDOWS
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
 // clang-format off
 #include <windows.h>
 #include <psapi.h>
-// clang-format on
-#  include <direct.h>
-#  include <fcntl.h>
-#  include <io.h>
-#  include <sys/stat.h>
+  // clang-format on
+  #include <direct.h>
+  #include <fcntl.h>
+  #include <io.h>
+  #include <sys/stat.h>
 #else
-#  include <fcntl.h>
-#  include <stdio.h> // NOLINT(modernize-deprecated-headers)
-#  include <sys/mman.h>
-#  include <sys/stat.h>
-#  include <unistd.h>
+  #include <fcntl.h>
+  #include <stdio.h> // NOLINT(modernize-deprecated-headers)
+  #include <sys/mman.h>
+  #include <sys/stat.h>
+  #include <unistd.h>
 #endif
 
 #if CORE_PLATFORM_LINUX && (CORE_COMPILER_GCC || CORE_COMPILER_CLANG)
@@ -125,25 +125,25 @@ std::atomic<std::uintptr_t> s_hang_esp{0};
 
 void SampleStack([[maybe_unused]] int signal, [[maybe_unused]] siginfo_t* info, void* context)
 {
-#  if CORE_ARCH_X64
+  #if CORE_ARCH_X64
     const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
     s_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_RIP]);
     s_hang_esp = static_cast<std::uintptr_t>(regs[REG_RSP]);
     s_hang_depth = 1;
-#  elif CORE_ARCH_X86
+  #elif CORE_ARCH_X86
     const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
     s_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_EIP]);
     s_hang_esp = static_cast<std::uintptr_t>(regs[REG_ESP]);
     s_hang_depth = 1;
-#  elif CORE_ARCH_ARM64
+  #elif CORE_ARCH_ARM64
     const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext;
     s_hang_stack[0] = regs.pc;
     s_hang_esp = regs.sp;
     s_hang_depth = 1;
-#  else
+  #else
     (void)context;
     s_hang_depth = 0;
-#  endif
+  #endif
 }
 
 std::size_t ScanStackFromSp(std::uintptr_t pc, std::uintptr_t sp,
@@ -214,67 +214,67 @@ const char* SignalName(int sig) noexcept
 
 std::uintptr_t ContextPc(void* context) noexcept
 {
-#  if CORE_PLATFORM_LINUX && CORE_ARCH_X64
+  #if CORE_PLATFORM_LINUX && CORE_ARCH_X64
     if (context != nullptr)
     {
         const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
         return static_cast<std::uintptr_t>(regs[REG_RIP]);
     }
-#  elif CORE_PLATFORM_LINUX && CORE_ARCH_X86
+  #elif CORE_PLATFORM_LINUX && CORE_ARCH_X86
     if (context != nullptr)
     {
         const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
         return static_cast<std::uintptr_t>(regs[REG_EIP]);
     }
-#  elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
+  #elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
     if (context != nullptr)
     {
         return static_cast<ucontext_t*>(context)->uc_mcontext.pc;
     }
-#  else
+  #else
     (void)context;
-#  endif
+  #endif
     return 0U;
 }
 
-#  if CORE_PLATFORM_LINUX
+  #if CORE_PLATFORM_LINUX
 std::uintptr_t ContextSp([[maybe_unused]] void* context) noexcept
 {
-#    if CORE_ARCH_X64
+    #if CORE_ARCH_X64
     if (context != nullptr)
     {
         const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
         return static_cast<std::uintptr_t>(regs[REG_RSP]);
     }
-#    elif CORE_ARCH_X86
+    #elif CORE_ARCH_X86
     if (context != nullptr)
     {
         const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
         return static_cast<std::uintptr_t>(regs[REG_ESP]);
     }
-#    elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
+    #elif CORE_PLATFORM_LINUX && CORE_ARCH_ARM64
     if (context != nullptr)
     {
         return static_cast<ucontext_t*>(context)->uc_mcontext.sp;
     }
-#    endif
+    #endif
     return 0U;
 }
-#  endif
+  #endif
 
 void CrashSignalEntry(int sig, [[maybe_unused]] siginfo_t* info, void* context)
 {
     std::array<std::uintptr_t, kMaxStack> frames{};
-#  if CORE_PLATFORM_LINUX
+  #if CORE_PLATFORM_LINUX
     const std::size_t count = ScanStackFromSp(ContextPc(context), ContextSp(context), frames);
-#  else
+  #else
     std::size_t count = 0U;
     if (const std::uintptr_t pc = ContextPc(context); pc != 0U)
     {
         frames[count++] = pc;
     }
     count += CaptureCurrentStack(std::span<std::uintptr_t>(frames).subspan(count));
-#  endif
+  #endif
     if (CrashHandlerFn fn = s_crash_handler.load(std::memory_order_acquire))
     {
         fn(SignalName(sig), std::span<const std::uintptr_t>(frames.data(), count));
@@ -411,12 +411,12 @@ void InstallCrashHandlers(CrashHandlerFn handler)
     {
         sigaction(sig, &action, nullptr);
     }
-#  if CORE_PLATFORM_LINUX && (CORE_COMPILER_GCC || CORE_COMPILER_CLANG)
+  #if CORE_PLATFORM_LINUX && (CORE_COMPILER_GCC || CORE_COMPILER_CLANG)
     if (&__sanitizer_set_death_callback != nullptr)
     {
         __sanitizer_set_death_callback(OnSanitizerDeath);
     }
-#  endif
+  #endif
 #elif CORE_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(WindowsCrashFilter);
 #endif

@@ -2,12 +2,12 @@
 
 #include <cstdint>
 #ifdef BOF3_RETROACHIEVEMENTS
-#  include "features/achievements/client.h"
+  #include "features/achievements/client.h"
 
-#  include <memory>
-#  include <optional>
-#  include <span>
-#  include <string>
+  #include <memory>
+  #include <optional>
+  #include <span>
+  #include <string>
 #endif
 
 namespace psx
