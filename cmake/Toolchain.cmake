@@ -62,7 +62,7 @@ if(
     set(CMAKE_UNITY_BUILD ON)
 endif()
 
-if(BOF3_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
+if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _bof3_ipo_supported OUTPUT _bof3_ipo_error)
     if(_bof3_ipo_supported)
