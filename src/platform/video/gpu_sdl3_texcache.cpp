@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -373,8 +374,7 @@ bool EnsureTexScaleTransfer(Uint32 need_bytes)
     const Uint32 alloc_bytes = std::max(need_bytes, full_page);
     if (gpu.tex_scale_transfer)
     {
-        SubmitCmdAndWait();
-        SDL_WaitForGPUIdle(gpu.device.get());
+        WaitGpuIdle();
         gpu.tex_scale_transfer.Reset();
     }
     SDL_GPUDevice* dev = gpu.device.get();
@@ -386,37 +386,24 @@ bool EnsureTexScaleTransfer(Uint32 need_bytes)
     return static_cast<bool>(gpu.tex_scale_transfer);
 }
 
-using TexScaleMap = std::unordered_map<TexScaleKey, TexScaleEntry, TexScaleKeyHash>;
-
-TexScaleMap::iterator FindEvictionVictim(TexScaleMap& cache, std::uint64_t pinned_clock) noexcept
-{
-    auto victim = cache.end();
-    for (auto it = cache.begin(); it != cache.end(); ++it)
-    {
-        if (it->second.last_used > pinned_clock)
-        {
-            continue;
-        }
-        if (victim == cache.end() || it->second.last_used < victim->second.last_used)
-        {
-            victim = it;
-        }
-    }
-    return victim;
-}
-
 void EvictForBudget(std::uint64_t need_bytes, std::uint64_t pinned_clock)
 {
     auto& gpu = ActiveGpu();
     while (gpu.tex_scale_cache_bytes + need_bytes > gpu.tex_scale_budget_bytes &&
-           !gpu.tex_scale_cache.empty())
+           !gpu.tex_scale_lru.empty())
     {
-        const auto victim = FindEvictionVictim(gpu.tex_scale_cache, pinned_clock);
+        const auto victim = gpu.tex_scale_cache.find(gpu.tex_scale_lru.front());
         if (victim == gpu.tex_scale_cache.end())
+        {
+            gpu.tex_scale_lru.pop_front();
+            continue;
+        }
+        if (victim->second.last_used > pinned_clock)
         {
             break;
         }
         gpu.tex_scale_cache_bytes -= victim->second.bytes;
+        gpu.tex_scale_lru.pop_front();
         gpu.tex_scale_cache.erase(victim);
         ++gpu.tex_scale_evictions;
     }
@@ -796,6 +783,18 @@ GpuTextureHandle ReplacementTexture(SDL_GPUCommandBuffer* cmd, GpuContext& gpu,
                                           gpu.tex_scale_dst_scratch);
 }
 
+SDL_GPUTexture* InsertCacheEntry(GpuContext& gpu, const TexScaleKey& key, GpuTextureHandle tex,
+                                 std::uint64_t entry_bytes)
+{
+    SDL_GPUTexture* raw = tex.Get();
+    gpu.tex_scale_lru.push_back(key);
+    const auto lru_it = std::prev(gpu.tex_scale_lru.end());
+    gpu.tex_scale_cache.emplace(
+        key, TexScaleEntry{std::move(tex), entry_bytes, ++gpu.tex_scale_clock, lru_it});
+    gpu.tex_scale_cache_bytes += entry_bytes;
+    return raw;
+}
+
 SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
                                    const GpuVertex& v, const SDL_Rect& texel_rect,
                                    const TexScaleKey& key, std::uint64_t pinned_clock)
@@ -843,11 +842,7 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
     {
         return nullptr;
     }
-    SDL_GPUTexture* raw = tex.Get();
-    gpu.tex_scale_cache.emplace(key,
-                                TexScaleEntry{std::move(tex), entry_bytes, ++gpu.tex_scale_clock});
-    gpu.tex_scale_cache_bytes += entry_bytes;
-    return raw;
+    return InsertCacheEntry(gpu, key, std::move(tex), entry_bytes);
 }
 
 std::uint8_t TextureAlgorithm(int setting, bool isolated)
@@ -908,6 +903,7 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVerte
     if (const auto it = gpu.tex_scale_cache.find(key); it != gpu.tex_scale_cache.end())
     {
         it->second.last_used = ++gpu.tex_scale_clock;
+        gpu.tex_scale_lru.splice(gpu.tex_scale_lru.end(), gpu.tex_scale_lru, it->second.lru_it);
         ++gpu.tex_scale_hits;
         return it->second.texture.Get();
     }
@@ -1082,15 +1078,15 @@ void ResetTexScaleTransferCursor() noexcept
     ActiveGpu().tex_scale_transfer_cycle = true;
 }
 
-void ReleaseTexScaleCache()
+void ReleaseTexScaleCache(bool gpu_already_idle)
 {
     auto& gpu = ActiveGpu();
-    if (gpu.device && (!gpu.tex_scale_cache.empty() || gpu.tex_scale_transfer))
+    if (!gpu_already_idle && gpu.device && (!gpu.tex_scale_cache.empty() || gpu.tex_scale_transfer))
     {
-        SubmitCmdAndWait();
-        SDL_WaitForGPUIdle(gpu.device.get());
+        WaitGpuIdle();
     }
     decltype(gpu.tex_scale_cache){}.swap(gpu.tex_scale_cache);
+    gpu.tex_scale_lru.clear();
     gpu.tex_scale_cache_bytes = 0U;
     gpu.tex_scale_clock = 0U;
     gpu.tex_scale_compute_src.Reset();
