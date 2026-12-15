@@ -116,10 +116,13 @@ float sdSegment(vec2 p, vec2 a, vec2 b)
 }
 
 // World-space anchored regional ambient particles (dust, leaves, desert sand, camp embers).
-vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw)
+vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw, vec2 maskToSrc)
 {
     bool leaf = region == 2;
     bool camp = region == 4;
+    float outScale = max(maskToSrc.y, 1.0);
+    float aa = 1.0 / outScale;
+    float sizeScale = clamp(pow(outScale, -0.55), 0.22, 1.0);
     if (camp)
     {
         // Camp embers rise from world campfire pixels on screen.
@@ -131,17 +134,18 @@ vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw)
         float x = 0.5 + 0.28 * sin(seed * 41.0 + age * 5.0);
         vec2 center = (cell + vec2(x, 1.0 - age)) * size;
         float d = length(p - center);
-        if (d > 1.2)
+        float rad = 1.05 * sizeScale;
+        if (d > rad + aa)
             return vec3(0.0);
         vec2 origin = vec2(center.x, (cell.y + 1.0) * size + 8.0);
         vec4 source = surface(origin);
-        float ember = smoothstep(1.2, 0.2, d);
+        float ember = smoothstep(rad + aa, max(rad * 0.15, rad - aa), d);
         return vec3(0.48, 0.19, 0.04) * fade * ember * max(0.0, source.r - source.b);
     }
 
     float size = leaf ? 44.0 : 34.0;
     vec2 vel = region == 6 ? vec2(-32.0, 4.0) : (leaf ? vec2(8.0, 14.0) : vec2(2.5, 4.5));
-    vec2 camShift = (cam + vec2(yaw * 60.0, 0.0));
+    vec2 camShift = cam - vec2(yaw * 60.0, 0.0);
     vec2 wp = mod(p - camShift - vel * t, size * 64.0);
     vec2 cell = floor(wp / size);
     vec2 local = wp - cell * size;
@@ -155,10 +159,13 @@ vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw)
         float ang = t * 1.5 + rnd.y * kTwoPi;
         vec2 rot = vec2(diff.x * cos(ang) - diff.y * sin(ang),
                         diff.x * sin(ang) + diff.y * cos(ang));
-        float shape = smoothstep(1.35, 0.35, length(vec2(rot.x * 0.7, rot.y * 1.45)));
+        float rad = 1.15 * sizeScale;
+        float d = length(vec2(rot.x * 0.7, rot.y * 1.45));
+        float shape = smoothstep(rad + aa, max(rad * 0.15, rad - aa), d);
         return vec3(0.14, 0.12, 0.02) * shape * fade;
     }
-    float dotShape = smoothstep(1.1, 0.2, length(diff));
+    float rad = 0.90 * sizeScale;
+    float dotShape = smoothstep(rad + aa, max(rad * 0.15, rad - aa), length(diff));
     vec3 tint = region == 6 ? vec3(0.18, 0.15, 0.10) : vec3(0.13, 0.12, 0.09);
     return tint * dotShape * fade;
 }
@@ -187,23 +194,26 @@ vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
     return color;
 }
 
-// World-space anchored 3-layer parallax weather with independent wind/gravity velocity
-// and seamless modular frustum wraparound.
-vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw)
+// World-space anchored 3-layer parallax weather with independent wind/gravity velocity,
+// output-resolution-scaled crisp particles, and seamless modular frustum wraparound.
+vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw, vec2 maskToSrc)
 {
-    const float depths[3] = float[3](0.55, 1.00, 1.50);
+    const float depths[3] = float[3](0.70, 1.00, 1.30);
+    float outScale = max(maskToSrc.y, 1.0);
+    float aa = 1.0 / outScale;
+    float sizeScale = clamp(pow(outScale, -0.55), 0.22, 1.0);
     vec3 total = vec3(0.0);
 
     for (int layer = 0; layer < 3; ++layer)
     {
         float depth = depths[layer];
         float layerId = float(layer) * 37.17;
-        float yawPan = yaw * (depth - 0.35) * 95.0;
+        float yawPan = -yaw * (depth - 0.35) * 95.0;
         vec2 camShift = (cam + vec2(yawPan, 0.0)) * depth;
 
         if (mode == 3)
         {
-            // Christmas Snow: gentle diagonal wind + gravity + soft round multi-depth flakes.
+            // Christmas Snow: gentle diagonal wind + gravity + crisp output-scaled flakes.
             float cellSize = mix(42.0, 28.0, float(layer) * 0.5);
             vec2 vel = vec2(7.0 + 3.5 * float(layer), 14.0 + 9.0 * float(layer));
             vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
@@ -215,15 +225,15 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw)
             float flutter = sin(t * (1.3 + 0.6 * rnd.y) + rnd.x * kTwoPi);
             vec2 center = vec2(0.5 + 0.24 * flutter, 0.5 + 0.22 * (rnd.y - 0.5)) * cellSize;
             float dist = length(local - center);
-            float radius = mix(0.75, 1.75, float(layer) * 0.5) * (0.75 + 0.35 * rnd.x);
-            float flake = smoothstep(radius + 0.55, radius * 0.2, dist);
+            float radius = mix(0.65, 1.30, float(layer) * 0.5) * (0.75 + 0.35 * rnd.x) * sizeScale;
+            float flake = smoothstep(radius + aa, max(radius * 0.15, radius - aa), dist);
             float twinkle = 0.78 + 0.22 * sin(t * 2.4 + rnd.x * 43.0);
-            float alpha = mix(0.22, 0.52, float(layer) * 0.5) * twinkle;
+            float alpha = mix(0.24, 0.56, float(layer) * 0.5) * twinkle;
             total += vec3(0.86, 0.91, 0.98) * flake * alpha;
         }
         else if (mode == 2)
         {
-            // Rain: fast wind-slanted velocity-aligned anti-aliased raindrop streaks.
+            // Rain: fast wind-slanted velocity-aligned crisp anti-aliased raindrop streaks.
             float cellSize = mix(24.0, 16.0, float(layer) * 0.5);
             vec2 vel = vec2(-28.0, 138.0) * depth;
             vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
@@ -234,15 +244,16 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw)
                 continue;
             vec2 center = (vec2(0.28, 0.28) + 0.44 * rnd) * cellSize;
             vec2 dir = normalize(vel);
-            float halfLen = mix(2.2, 4.2, float(layer) * 0.5);
+            float halfLen = mix(2.0, 3.8, float(layer) * 0.5) * mix(1.0, sizeScale, 0.35);
             float d = sdSegment(local, center - dir * halfLen, center + dir * halfLen);
-            float streak = smoothstep(0.75, 0.15, d);
-            float alpha = mix(0.11, 0.22, float(layer) * 0.5);
+            float halfW = max(0.35 * sizeScale, aa * 0.45);
+            float streak = smoothstep(halfW + aa, max(0.0, halfW - aa * 0.5), d);
+            float alpha = mix(0.14, 0.26, float(layer) * 0.5);
             total += vec3(0.56, 0.70, 0.88) * streak * alpha;
         }
         else if (mode == 4)
         {
-            // Petals / Autumn Leaves: tumbling drifting ellipses with wind gust flutter.
+            // Petals / Autumn Leaves: crisp tumbling drifting ellipses with wind gust flutter.
             float cellSize = mix(46.0, 32.0, float(layer) * 0.5);
             vec2 vel = vec2(11.0 + 4.0 * float(layer), 15.0 + 6.0 * float(layer));
             vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
@@ -256,14 +267,15 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw)
             float ca = cos(ang);
             float sa = sin(ang);
             vec2 rot = vec2(diff.x * ca - diff.y * sa, diff.x * sa + diff.y * ca);
-            float scaleR = mix(0.85, 1.35, float(layer) * 0.5);
-            float petal = smoothstep(1.35 * scaleR, 0.35 * scaleR, length(vec2(rot.x * 0.65, rot.y * 1.4)));
+            float rad = 1.15 * mix(0.80, 1.25, float(layer) * 0.5) * sizeScale;
+            float d = length(vec2(rot.x * 0.65, rot.y * 1.4));
+            float petal = smoothstep(rad + aa, max(rad * 0.15, rad - aa), d);
             vec3 tint = mix(vec3(0.42, 0.28, 0.10), vec3(0.48, 0.34, 0.14), rnd.x);
-            total += tint * petal * mix(0.32, 0.62, float(layer) * 0.5);
+            total += tint * petal * mix(0.34, 0.64, float(layer) * 0.5);
         }
         else
         {
-            // Fireflies (mode 1): slow-wandering bioluminescent warm-gold motes with soft halo.
+            // Fireflies (mode 1): slow-wandering bioluminescent warm-gold motes with crisp core.
             float cellSize = mix(48.0, 34.0, float(layer) * 0.5);
             vec2 vel = vec2(2.4 + 1.1 * float(layer), -1.8 - 0.9 * float(layer));
             vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
@@ -275,27 +287,30 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw)
             vec2 center = (vec2(0.5) + 0.26 * wander) * cellSize;
             float dist = length(local - center);
             float pulse = smoothstep(0.05, 0.90, 0.5 + 0.5 * sin(t * (2.0 + rnd.x) + rnd.y * 62.83));
-            float core = smoothstep(1.1, 0.15, dist);
-            float halo = 0.28 * exp(-dist * 0.65);
-            float alpha = mix(0.30, 0.68, float(layer) * 0.5) * pulse;
+            float coreRad = 0.85 * sizeScale;
+            float core = smoothstep(coreRad + aa, max(coreRad * 0.1, coreRad - aa), dist);
+            float halo = 0.22 * exp(-dist / max(1.1 * sizeScale, 0.25));
+            float alpha = mix(0.32, 0.68, float(layer) * 0.5) * pulse;
             total += vec3(0.66, 0.78, 0.24) * (core + halo) * alpha;
         }
     }
     return min(total, vec3(0.65));
 }
 
-vec3 detail(vec2 p, vec3 base, vec2 maskToSrc)
+// Strictly ground-only (material.a > 0.98) high-res detail sharpening; never sharpens 2D sprites,
+// raised models, or UI boundaries.
+vec3 detail(vec2 pCell, ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec3 base)
 {
     const vec2 dirs[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+    const ivec2 idirs[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 4; ++i)
     {
-        vec2 q = p + dirs[i];
-        if (surface(q).a < 0.9)
+        if (surface(pCell + dirs[i]).a <= 0.98)
             return base;
-        sum += colorAt(q, maskToSrc);
+        sum += texelFetch(scene, clamp(fragPx + idirs[i], srcMin, srcMax), 0).rgb;
     }
-    return base + clamp((base - sum * 0.25) * 0.22, vec3(-0.032), vec3(0.032));
+    return base + clamp((base - sum * 0.25) * 0.22, vec3(-0.028), vec3(0.028));
 }
 
 // Perceptually uniform Oklab color grading (preserves blacks & skin tones cleanly).
@@ -381,7 +396,10 @@ void main()
 {
     vec2 p = vUv * maskRect.zw;
     vec2 pCell = floor(p) + 0.5;
-    result = texelFetch(scene, ivec2(srcRect.xy + gl_FragCoord.xy), 0);
+    ivec2 srcMin = ivec2(srcRect.xy);
+    ivec2 srcMax = max(ivec2(srcRect.xy + srcRect.zw) - ivec2(1), srcMin);
+    ivec2 fragPx = clamp(ivec2(srcRect.xy + gl_FragCoord.xy), srcMin, srcMax);
+    result = texelFetch(scene, fragPx, 0);
     vec4 tag = surface(pCell);
     if (tag.a < 0.1)
         return;
@@ -403,10 +421,11 @@ void main()
     int palette = (flags >> 11) & 7;
     float sunPhase = camera.w;
     bool actor = tag.a < 0.9;
+    bool ground = tag.a > 0.98;
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
 
-    if ((flags & 32768) != 0 && !actor)
-        base = detail(pCell, base, maskToSrc);
+    if ((flags & 32768) != 0 && ground)
+        base = detail(pCell, fragPx, srcMin, srcMax, base);
     if (palette != 0)
         base = grade(base, palette);
     if (sunPhase >= 0.0)
@@ -456,9 +475,9 @@ void main()
     if ((flags & 64) != 0)
         base = water(pCell, t, base, maskToSrc);
     if ((flags & 16) != 0 && !(mode == 4 && region == 2))
-        base += particles(p, t, region, cam, yaw);
+        base += particles(p, t, region, cam, yaw, maskToSrc);
     if (mode != 0)
-        base += weather(p, t, mode, cam, yaw);
+        base += weather(p, t, mode, cam, yaw, maskToSrc);
     if ((flags & 128) != 0)
     {
         float stepPhase = params.y / 10.0;

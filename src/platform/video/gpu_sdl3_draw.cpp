@@ -79,9 +79,11 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
     constexpr unsigned kDitherOffShift = 9U;
     constexpr unsigned kTexPolicyShift = 11U;
     constexpr std::uint32_t kHwBlendFlagBit = 1U << 13U;
+    constexpr std::uint32_t kOverlayLayerFlagBit = 1U << 15U;
     const std::uint32_t dither_off_x = static_cast<std::uint32_t>(offset_x_extra) & kTwoBitMask;
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGpu().present.texture_policy) & kTwoBitMask;
+    const bool is_overlay = ActiveGpu().present.scene_layer == psx::SceneLayer::Overlay;
     std::uint32_t tex_scale_shift = 0U;
     for (int s = tex_scale; s > 1; s >>= 1)
     {
@@ -95,7 +97,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
                 << 1U) |
                ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
                (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
-               (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift));
+               (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
+               (is_overlay ? kOverlayLayerFlagBit : 0U));
     const std::uint32_t shader_flags = base_flags | (hw_blend ? kHwBlendFlagBit : 0U);
     const FragUbo fubo{
         .set_mask = ActiveGpu().set_mask ? 1U : 0U,
@@ -751,6 +754,38 @@ void SetLightTag(std::span<GpuVertex> vertices, std::uint8_t tag)
     }
 }
 
+bool IsUiLightSprite(const GpuVertex& v) noexcept
+{
+    if ((v.tpage & kTpageNoTextureBit) != 0U)
+    {
+        return false;
+    }
+    constexpr std::uint16_t kPageIdxMask = 0x1FU;
+    constexpr std::uint16_t kFontPageIdx = 0x0FU;
+    constexpr std::uint16_t kBattlePanelPageIdx = 0x1EU;
+    constexpr std::uint16_t kBattlePanelClut = 0x7E81U;
+    const std::uint16_t page_idx = v.tpage & kPageIdxMask;
+    if (page_idx == kFontPageIdx)
+    {
+        return true;
+    }
+    const auto& gpu = ActiveGpu();
+    if (!IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        return false;
+    }
+    const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
+    const auto region = gpu.present.environment[page].region;
+    const bool battle = region == SceneBattle || region == SceneOutdoorBattle;
+    return battle && page_idx == kBattlePanelPageIdx && v.clut == kBattlePanelClut;
+}
+
+bool IsAdditiveWorldEmitter(const GpuVertex& v) noexcept
+{
+    constexpr unsigned kAbrShift = 5U;
+    return ((v.tpage >> kAbrShift) & kTwoBitMask) == 1U && !IsUiLightSprite(v);
+}
+
 void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& box)
 {
     constexpr int kMaxSourceSize = kWideBaseWidth / 2;
@@ -759,16 +794,14 @@ void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& 
     constexpr auto kLampAlpha = kRaisedAlpha - 1;
     constexpr int kMaxHeight = kLampAlpha - kActorAlpha - 1;
     const auto& owner = ActiveGpu().motion_state.motion.owner;
-    const bool broad = box.w > kMaxSourceSize || box.h > kMaxSourceSize;
-    if (semi && broad)
+    if (semi && (box.w > kMaxSourceSize || box.h > kMaxSourceSize))
     {
         SetLightTag(vertices, 0);
         return;
     }
     if (semi)
     {
-        constexpr unsigned kAbrShift = 5U;
-        if (((vertices.front().tpage >> kAbrShift) & kTwoBitMask) == 1U)
+        if (IsAdditiveWorldEmitter(vertices.front()))
         {
             RecordLightSource();
         }
@@ -962,7 +995,14 @@ void UpdateScissor()
         return;
     }
     Draw_FlushBuffer();
-    ActiveGpu().batch.scissor = next;
+    auto& gpu = ActiveGpu();
+    gpu.batch.scissor = next;
+    if (gpu.present.pending_world_layer && !gpu.display_rgb24 && IsMainDisplayScissor(next) &&
+        next.h <= (kWideBaseHeight / 2))
+    {
+        gpu.present.pending_world_layer = false;
+        ActivateWorldLightPage(gpu.present.pending_world_env);
+    }
 }
 
 void PrepareSingleDstMsaa(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
@@ -1424,7 +1464,8 @@ psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets)
 {
     const auto& gpu = ActiveGpu();
     const bool track = gpu.motion_state.motion.tracking || TraceGeometry() ||
-                       gpu.present.scene_layer == psx::SceneLayer::World;
+                       gpu.present.scene_layer == psx::SceneLayer::World ||
+                       gpu.motion_state.replay_world_layer;
     return track && packets ? psx::FindPrimitiveOwner(packets) : psx::PrimitiveOwner{};
 }
 }
@@ -1439,7 +1480,12 @@ extern "C"
         Draw_FlushBuffer();
         frontend::ResetFieldMotion();
         ActiveGpu().present.scene_layer = psx::SceneLayer::Inactive;
-        ActiveGpu().present.light_pages = {};
+        ClearLightPages();
+        ActiveGpu().present.scene_fade = 1.0F;
+        ActiveGpu().present.scene_fade_valid = false;
+        ActiveGpu().motion_state.replay_world_layer = false;
+        ActiveGpu().present.pending_world_layer = false;
+        ActiveGpu().motion_state.replay_dirty = false;
         ActiveGpu().cur_tpage = 0;
         ActiveGpu().cur_twin = kDefaultTwin;
         ActiveGpu().tex_flip_x = false;
@@ -1462,6 +1508,8 @@ extern "C"
     {
         ActiveGpu().motion_state.motion.tracking = false;
         ActiveGpu().motion_state.motion.rendering = false;
+        ActiveGpu().motion_state.replay_world_layer = false;
+        ActiveGpu().present.pending_world_layer = false;
         if (std::cmp_not_equal(ActiveGpu().disp_x, x) || std::cmp_not_equal(ActiveGpu().disp_y, y))
         {
             auto& gpu = ActiveGpu();
@@ -1580,6 +1628,7 @@ extern "C"
     {
         frontend::GpuContext& gpu = ActiveGpu();
         gpu.motion_state.motion.vertices.clear();
+        gpu.motion_state.motion.batch_deltas.clear();
         gpu.batch.batch_runs.clear();
         gpu.batch.vertex_count = 0;
         gpu.batch.index_count = 0;

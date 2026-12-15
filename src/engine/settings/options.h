@@ -146,7 +146,7 @@ struct Settings
     int tex_3d_filter = 0;
     int texture_scale = 0;
     int texture_scale_algo = 0;
-    int texture_policy = 0;
+    int texture_policy = 3;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
@@ -155,9 +155,9 @@ struct Settings
     int display_effect = 0;
     int radiance_cascades = 0;
     int soft_shadows = 0;
-    int light_intensity = 100;
-    int light_reach = 100;
-    int shadow_strength = 100;
+    int light_intensity = 65;
+    int light_reach = 80;
+    int shadow_strength = 80;
     bool ambient_occlusion = false;
     bool rim_lighting = false;
     bool light_shafts = false;
@@ -179,7 +179,7 @@ struct Settings
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
     bool precise_geometry = true;
-    bool motion_interpolation = false;
+    int motion_interpolation = 0;
 
     float volume = 1.0F;
     float music_volume = 1.0F;

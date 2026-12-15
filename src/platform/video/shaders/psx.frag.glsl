@@ -89,6 +89,12 @@ void main()
 {
     bool overlay = fragCtrl.z == 0u;
     uint pageKey = tpage & 0x1ffu;
+    uint pageIdx = pageKey & 0x1fu;
+    // Exclude UI font page (960, 0) and battle selection/speech panel page (896, 256, clut 0x7E81)
+    // from LightMask emission even when drawn on effect layers (reticles, popups, speech bubbles).
+    bool isUiSprite = textureMode != 0u &&
+                      (pageIdx == 0x0fu ||
+                       (texScaleRect.y != 0 && pageIdx == 0x1eu && clut == 0x7e81u));
     if (overlay)
     {
         if (texScaleRect.z == 0)
@@ -100,7 +106,8 @@ void main()
             discard;
     }
     vec3 color = vertexColor.rgb;
-    bool additive = ((tpage >> 5u) & 3u) == 1u && vertexColor.a > 0.25 && vertexColor.a < 0.75;
+    bool semi = vertexColor.a > 0.25 && vertexColor.a < 0.75;
+    bool additive = ((tpage >> 5u) & 3u) == 1u && semi;
     if (textureMode != 0u)
     {
         float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
@@ -110,7 +117,7 @@ void main()
         additive = additive && texel.a >= 0.5;
         color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
     }
-    if (overlay)
+    if (overlay || isUiSprite)
     {
         FragColor = vec4(0.0);
         return;
@@ -135,8 +142,13 @@ void main()
     {
         additive = true;
         float flicker = 0.92 + 0.08 * sin(float(fragCtrl.w) * 0.38);
-        color = vec3(1.0, 0.49, 0.105) * (clut == 0x78c7u ? flicker : 0.64);
+        color = vec3(1.0, 0.49, 0.105) * (clut == 0x78c7u ? flicker : 0.86);
     }
+    // Semi-transparent non-emitting or sub-threshold overlays (such as battle hit/selection flash
+    // clones drawn on top of every battler) must not overwrite actor height tags in LightMask.
+    float emitThreshold = texScaleRect.y != 0 ? 0.72 : 0.62;
+    if (semi && (!additive || max(color.r, max(color.g, color.b)) < emitThreshold))
+        discard;
     float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
@@ -224,6 +236,88 @@ vec2 ComputeFilterFrac(vec2 p, vec2 base, uint texFilter)
     return f;
 }
 
+vec3 applySmartCas(vec3 e, vec4 b, vec4 d, vec4 f, vec4 h)
+{
+    vec3 nb = rgb5551ToU16(b) != 0u ? b.rgb : e;
+    vec3 nd = rgb5551ToU16(d) != 0u ? d.rgb : e;
+    vec3 nf = rgb5551ToU16(f) != 0u ? f.rgb : e;
+    vec3 nh = rgb5551ToU16(h) != 0u ? h.rgb : e;
+    vec3 mn = min(min(min(nd, e), min(nf, nb)), nh);
+    vec3 mx = max(max(max(nd, e), max(nf, nb)), nh);
+    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+    const float peak = -1.0 / 6.5;
+    vec3 w = amp * peak;
+    return clamp(((nb + nd + nf + nh) * w + e) / (1.0 + 4.0 * w), vec3(0.0), vec3(1.0));
+}
+
+bool sampleVramBilinear(vec2 uv, ivec2 refCoord, out vec4 outColor, out float outCov)
+{
+    ivec2 baseUV = ivec2(floor(uv));
+    vec2 f = clamp(uv - vec2(baseUV), vec2(0.0), vec2(1.0));
+    vec4 c00 = fetchTexelAt(clampTapToPage(baseUV, refCoord));
+    vec4 c10 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 0), refCoord));
+    vec4 c01 = fetchTexelAt(clampTapToPage(baseUV + ivec2(0, 1), refCoord));
+    vec4 c11 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 1), refCoord));
+    float w00 = rgb5551ToU16(c00) != 0u ? (1.0 - f.x) * (1.0 - f.y) : 0.0;
+    float w10 = rgb5551ToU16(c10) != 0u ? f.x * (1.0 - f.y) : 0.0;
+    float w01 = rgb5551ToU16(c01) != 0u ? (1.0 - f.x) * f.y : 0.0;
+    float w11 = rgb5551ToU16(c11) != 0u ? f.x * f.y : 0.0;
+    outCov = w00 + w10 + w01 + w11;
+    if (outCov <= 1e-4)
+    {
+        outColor = vec4(0.0);
+        return false;
+    }
+    vec3 rgb = (c00.rgb * w00 + c10.rgb * w10 + c01.rgb * w01 + c11.rgb * w11) / outCov;
+    float stp = (c00.a * w00 + c10.a * w10 + c01.a * w01 + c11.a * w11) / outCov;
+    outColor = vec4(rgb, stp);
+    return true;
+}
+
+bool sampleUpscaledBilinear(vec2 upUv, ivec2 refUp, int upScale, int upShift, bool brightmap,
+                            out vec4 outColor, out vec3 outEmissive, out float outCov)
+{
+    ivec2 baseUp = ivec2(floor(upUv));
+    vec2 f = clamp(upUv - vec2(baseUp), vec2(0.0), vec2(1.0));
+    vec3 e00, e10, e01, e11;
+    vec4 c00 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp, refUp, upScale), upScale, upShift, brightmap, e00);
+    vec4 c10 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(1, 0), refUp, upScale), upScale, upShift, brightmap, e10);
+    vec4 c01 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(0, 1), refUp, upScale), upScale, upShift, brightmap, e01);
+    vec4 c11 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(1, 1), refUp, upScale), upScale, upShift, brightmap, e11);
+    float w00 = rgb5551ToU16(c00) != 0u ? (1.0 - f.x) * (1.0 - f.y) : 0.0;
+    float w10 = rgb5551ToU16(c10) != 0u ? f.x * (1.0 - f.y) : 0.0;
+    float w01 = rgb5551ToU16(c01) != 0u ? (1.0 - f.x) * f.y : 0.0;
+    float w11 = rgb5551ToU16(c11) != 0u ? f.x * f.y : 0.0;
+    outCov = w00 + w10 + w01 + w11;
+    if (outCov <= 1e-4)
+    {
+        outColor = vec4(0.0);
+        outEmissive = vec3(0.0);
+        return false;
+    }
+    vec3 rgb = (c00.rgb * w00 + c10.rgb * w10 + c01.rgb * w01 + c11.rgb * w11) / outCov;
+    float stp = (c00.a * w00 + c10.a * w10 + c01.a * w01 + c11.a * w11) / outCov;
+    outColor = vec4(rgb, stp);
+    outEmissive = brightmap ? ((e00 * w00 + e10 * w10 + e01 * w01 + e11 * w11) / outCov) : vec3(0.0);
+    return true;
+}
+
+void computeAnisoAxis(vec2 dx, vec2 dy, float maxFootprint, out vec2 major, out int taps)
+{
+    float lenX = length(dx);
+    float lenY = length(dy);
+    major = lenX >= lenY ? dx : dy;
+    float majorLen = max(lenX, lenY);
+    float minorLen = min(lenX, lenY);
+    if (majorLen > maxFootprint)
+    {
+        major *= maxFootprint / majorLen;
+        majorLen = maxFootprint;
+    }
+    float ratio = majorLen > 0.25 ? clamp(majorLen / max(minorLen, 0.25), 1.0, 16.0) : 1.0;
+    taps = clamp(int(ceil(ratio)), 1, 16);
+}
+
 void main()
 {
     bool color24 = (fragCtrl.z & 1u) != 0u;
@@ -234,6 +328,7 @@ void main()
     int ditherOffX = int((fragCtrl.z >> 9u) & 3u);
     uint texPolicy = (fragCtrl.z >> 11u) & 3u;
     bool hwBlend = (fragCtrl.z & 8192u) != 0u;
+    bool isOverlay = (fragCtrl.z & 32768u) != 0u;
     if ((fragCtrl.z & 16384u) != 0u)
     {
 #ifdef PSX_MSAA_DST
@@ -251,8 +346,15 @@ void main()
     if (textureMode != 0u)
     {
         bool isPoly = (tpage & 0x2000u) != 0u;
-        bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && isPoly) || (texPolicy == 2u && !isPoly);
-        bool useTexFilter = policyMatch && (texFilter != 0u);
+        bool isSpriteQuad = (tpage & 0x0400u) != 0u;
+        bool isFontPage = (tpage & 0x1fu) == 0x0fu;
+        bool isSmart = texPolicy == 3u;
+        bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isFontPage && !isOverlay;
+        bool isSmartSprite = isSmart && !isSmartTerrain;
+        uint effectiveFilter = isSmartSprite ? 3u : texFilter;
+        bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && isPoly) ||
+                           (texPolicy == 2u && !isPoly) || isSmart;
+        bool useTexFilter = policyMatch && (effectiveFilter != 0u);
         float rscale = float(max(fragCtrl.w, 1u));
         vec2 stableUV = rawUV + vec2(1.0 / 512.0);
         if (isPoly)
@@ -267,15 +369,62 @@ void main()
             vec2 upCenterUV = isPoly ? stableUV : (rawUV + vec2(0.5 / rscale + 1.0 / 512.0));
             ivec2 nearestUp = ivec2(floor(upCenterUV * float(upScale)));
             bool brightmap = brightmapKeys.x >= 0;
-            texColor = fetchUpscaledTexelAt(nearestUp, upScale, upShift, brightmap && !useTexFilter, emissive);
-            if (useTexFilter)
+            texColor = fetchUpscaledTexelAt(nearestUp, upScale, upShift,
+                                            brightmap && !useTexFilter && !isSmartTerrain, emissive);
+            ivec2 minUp = uvBounds.xy * upScale;
+            ivec2 maxUp = (uvBounds.zw + ivec2(1)) * upScale - ivec2(1);
+            ivec2 refUp = clamp(nearestUp, minUp, maxUp);
+            if (isSmartTerrain)
+            {
+                // Smart Hybrid 3D terrain: up to 16x analytical anisotropic filter + subtle CAS.
+                vec2 upUv = upCenterUV * float(upScale) - vec2(0.5);
+                vec2 major;
+                int taps;
+                computeAnisoAxis(dFdx(rawUV) * float(upScale), dFdy(rawUV) * float(upScale),
+                                 16.0 * float(upScale), major, taps);
+                vec3 accum = vec3(0.0);
+                vec3 emAccum = vec3(0.0);
+                float stpAccum = 0.0;
+                float covSum = 0.0;
+                for (int i = 0; i < taps; ++i)
+                {
+                    float frac = (float(i) + 0.5) / float(taps) - 0.5;
+                    vec4 tapCol;
+                    vec3 tapEm;
+                    float tapCov;
+                    if (sampleUpscaledBilinear(upUv + major * frac, refUp, upScale, upShift,
+                                               brightmap, tapCol, tapEm, tapCov))
+                    {
+                        accum += tapCol.rgb * tapCov;
+                        emAccum += tapEm * tapCov;
+                        stpAccum += tapCol.a * tapCov;
+                        covSum += tapCov;
+                    }
+                }
+                if (covSum < 0.5 * float(taps))
+                {
+                    discard;
+                }
+                vec3 filtered = accum / covSum;
+                float outAlpha = rgb5551ToU16(texColor) == 0u
+                                     ? (stpAccum / covSum >= 0.5 ? 1.0 : 0.0)
+                                     : texColor.a;
+                vec3 dummy;
+                vec4 b = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(0, -1), refUp, upScale), upScale, upShift, false, dummy);
+                vec4 d = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(-1, 0), refUp, upScale), upScale, upShift, false, dummy);
+                vec4 f = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(1, 0), refUp, upScale), upScale, upShift, false, dummy);
+                vec4 h = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(0, 1), refUp, upScale), upScale, upShift, false, dummy);
+                texColor = vec4(applySmartCas(filtered, b, d, f, h), outAlpha);
+                if (brightmap)
+                {
+                    emissive = emAccum / covSum;
+                }
+            }
+            else if (useTexFilter)
             {
                 vec2 upFilterUV = upCenterUV * float(upScale) - vec2(0.5);
                 ivec2 baseUp = ivec2(floor(upFilterUV));
-                vec2 f = ComputeFilterFrac(upFilterUV, vec2(baseUp), texFilter);
-                ivec2 minUp = uvBounds.xy * upScale;
-                ivec2 maxUp = (uvBounds.zw + ivec2(1)) * upScale - ivec2(1);
-                ivec2 refUp = clamp(nearestUp, minUp, maxUp);
+                vec2 f = ComputeFilterFrac(upFilterUV, vec2(baseUp), effectiveFilter);
                 vec3 e00, e10, e01, e11;
                 vec4 c00 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp, refUp, upScale), upScale, upShift, brightmap, e00);
                 vec4 c10 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(1, 0), refUp, upScale), upScale, upShift, brightmap, e10);
@@ -300,14 +449,50 @@ void main()
         {
             ivec2 nearestCoord = ivec2(floor(stableUV));
             texColor = fetchTexelAt(nearestCoord);
-            if (useTexFilter)
+            ivec2 refCoord = clamp(nearestCoord, uvBounds.xy, uvBounds.zw);
+            if (isSmartTerrain)
+            {
+                // Smart Hybrid 3D terrain (paletted/unscaled): up to 16x analytical AF + CAS.
+                vec2 filterUV = stableUV - vec2(0.5 + 1.0 / 4096.0);
+                vec2 major;
+                int taps;
+                computeAnisoAxis(dFdx(rawUV), dFdy(rawUV), 16.0, major, taps);
+                vec3 accum = vec3(0.0);
+                float stpAccum = 0.0;
+                float covSum = 0.0;
+                for (int i = 0; i < taps; ++i)
+                {
+                    float frac = (float(i) + 0.5) / float(taps) - 0.5;
+                    vec4 tapCol;
+                    float tapCov;
+                    if (sampleVramBilinear(filterUV + major * frac, refCoord, tapCol, tapCov))
+                    {
+                        accum += tapCol.rgb * tapCov;
+                        stpAccum += tapCol.a * tapCov;
+                        covSum += tapCov;
+                    }
+                }
+                if (covSum < 0.5 * float(taps))
+                {
+                    discard;
+                }
+                vec3 filtered = accum / covSum;
+                float outAlpha = rgb5551ToU16(texColor) == 0u
+                                     ? (stpAccum / covSum >= 0.5 ? 1.0 : 0.0)
+                                     : texColor.a;
+                vec4 b = fetchTexelAt(clampTapToPage(refCoord + ivec2(0, -1), refCoord));
+                vec4 d = fetchTexelAt(clampTapToPage(refCoord + ivec2(-1, 0), refCoord));
+                vec4 f = fetchTexelAt(clampTapToPage(refCoord + ivec2(1, 0), refCoord));
+                vec4 h = fetchTexelAt(clampTapToPage(refCoord + ivec2(0, 1), refCoord));
+                texColor = vec4(applySmartCas(filtered, b, d, f, h), outAlpha);
+            }
+            else if (useTexFilter)
             {
                 vec2 filterUV = isPoly
                     ? (stableUV - vec2(0.5 + 1.0 / 4096.0))
                     : (rawUV + vec2(0.5 / rscale - 0.5));
                 ivec2 baseUV = ivec2(floor(filterUV));
-                vec2 f = ComputeFilterFrac(filterUV, vec2(baseUV), texFilter);
-                ivec2 refCoord = clamp(nearestCoord, uvBounds.xy, uvBounds.zw);
+                vec2 f = ComputeFilterFrac(filterUV, vec2(baseUV), effectiveFilter);
                 vec4 c00 = fetchTexelAt(clampTapToPage(baseUV, refCoord));
                 vec4 c10 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 0), refCoord));
                 vec4 c01 = fetchTexelAt(clampTapToPage(baseUV + ivec2(0, 1), refCoord));

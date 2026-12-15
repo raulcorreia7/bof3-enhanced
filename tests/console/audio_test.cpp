@@ -500,7 +500,7 @@ void TestAudioRingResamplerTrimsOnSmallPulls()
     std::array<std::int16_t, 6144> input{};
     std::array<float, 256> output{};
     input.fill(12000);
-    r.Push(input.data(), 1024U);
+    r.Push(input.data(), 2048U);
     r.PullFloat(output.data(), 128U, false, 1.0F);
     float previous = output.back();
     CHECK(previous > 0.36F);
@@ -679,7 +679,7 @@ void TestAudioRingResamplerRequestedRefill()
     r.RequestRefill();
     r.Pull(output.data(), 512U, false, 1.0F);
     CHECK(r.FillFrames() == remaining && r.Stats().underruns == 0U);
-    r.Push(input.data(), 1024U);
+    r.Push(input.data(), 2048U);
     r.Pull(output.data(), 512U, false, 1.0F);
     CHECK(output[1023] == 12000 && r.Stats().underruns == 0U);
     r.Pull(output.data(), 4096U, false, 1.0F);
@@ -782,6 +782,51 @@ void TestAudioRingResamplerFlushDiscardsStaleAudio()
     }
     CHECK(!saw_stale && saw_fresh);
 }
+
+void TestAudioRingResamplerFloorHeadroomAndDrc()
+{
+    const auto pal_vblank = static_cast<std::uint32_t>(core::CeilDiv(
+        static_cast<std::uint64_t>(AudioRingResampler::kSourceRate) * kPalRateDen, kPalRateNum));
+    const auto expected_floor = [&](std::uint32_t period)
+    {
+        const auto p_src = core::CeilDiv(
+            static_cast<std::uint64_t>(period) * AudioRingResampler::kSourceRate, 48000U);
+        return static_cast<std::uint32_t>(
+            core::Clamp<std::uint64_t>((p_src * 2U) + pal_vblank, 1024U, 3072U));
+    };
+    AudioRingResampler r;
+    for (const std::uint32_t period : {256U, 512U, 1024U, 2048U})
+    {
+        r.Configure(48000U, period);
+        CHECK(r.TargetFillFrames() == expected_floor(period));
+        CHECK(r.HighWaterFrames() - r.TargetFillFrames() == 2940U);
+    }
+    r.Configure(48000U, 512U);
+    const std::uint32_t floor_512 = r.TargetFillFrames();
+    r.SetLatencyTargetMs(25);
+    CHECK(r.TargetFillFrames() == floor_512);
+    CHECK(AudioRingResampler::kHighWaterHeadroom == 2940U);
+
+    // Sustained elevated fill engages DRC smoothly above 0.5% up to 1.5%.
+    std::vector<std::int16_t> buf(std::size_t{4096U} * 2U, 4000);
+    std::vector<std::int16_t> out(std::size_t{512U} * 2U, 0);
+    r.Push(buf.data(), floor_512 + 1200U);
+    for (int i = 0; i < 600; ++i)
+    {
+        r.Pull(out.data(), 512U, false, 1.0F);
+        const std::uint32_t desired = floor_512 + 1800U;
+        if (r.FillFrames() < desired)
+        {
+            r.Push(buf.data(), desired - r.FillFrames());
+        }
+    }
+    const float high_ratio = r.Stats().drc_ratio;
+    CHECK(high_ratio > 1.005F && high_ratio <= 1.0151F);
+    CHECK(r.Stats().underruns == 0U);
+    r.RequestRefill();
+    r.Pull(out.data(), 512U, false, 1.0F);
+    CHECK(r.Stats().underruns == 0U);
+}
 } // namespace
 
 int RunAudioTest()
@@ -803,6 +848,7 @@ int RunAudioTest()
     TestAudioRingResamplerRequestedRefill();
     TestAudioRingResamplerCountsRejectedFrames();
     TestAudioRingResamplerFlushDiscardsStaleAudio();
+    TestAudioRingResamplerFloorHeadroomAndDrc();
     if (s_failures != 0)
     {
         return 1;

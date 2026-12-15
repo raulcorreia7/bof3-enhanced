@@ -81,21 +81,21 @@ struct ScenePreset
 
 constexpr std::array<ScenePreset, 8> kScenePresets = {{
     // 0: Vanilla — 100% original parity, all scene lighting & FX off.
-    {0, 100, 100, 100, 0, 0, 0, false, false, false, false, false, false, false, false, false},
+    {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
     // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
-    {1, 80, 85, 75, 0, 0, 0, false, false, true, false, false, false, true, false, true},
-    // 2: HD-2D Warm — balanced zero-bleed warm HD-2D look.
-    {2, 95, 100, 85, 0, 0, 1, false, true, true, true, true, true, true, true, true},
+    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, false, true, false, true},
+    // 2: HD-2D Warm — balanced zero-bleed warm HD-2D look (clean by default; particles opt-in).
+    {2, 65, 80, 80, 0, 0, 1, false, false, true, false, false, true, true, false, true},
     // 3: Cinematic GI — rich energy-conserving GI + 20-minute solar day/night cycle.
-    {2, 110, 115, 95, 6, 0, 3, false, true, true, true, true, true, true, true, true},
+    {2, 80, 95, 85, 6, 0, 3, false, false, true, false, false, true, true, false, true},
     // 4: Christmas — crisp winter light + world-anchored snow + subtle mist.
-    {2, 105, 105, 80, 2, 3, 2, true, true, true, true, true, true, true, true, true},
+    {2, 70, 85, 75, 2, 3, 2, true, false, true, false, false, true, true, false, true},
     // 5: Night — serene moonlit Oklab night + fireflies + soft mist.
-    {2, 110, 110, 85, 4, 1, 0, true, true, true, true, true, true, true, true, true},
+    {2, 75, 90, 80, 4, 1, 0, true, false, true, false, false, true, true, false, true},
     // 6: Golden Hour — warm Kelvin sunset + drifting petals & leaves.
-    {2, 105, 115, 95, 7, 4, 1, false, true, true, true, true, true, true, true, true},
+    {2, 75, 90, 85, 7, 4, 1, false, false, true, false, false, true, true, false, true},
     // 7: Rainy Evening — twilight rain streaks + cool tone + mist.
-    {2, 105, 105, 85, 3, 2, 2, true, true, true, true, true, true, true, true, true},
+    {2, 70, 85, 80, 3, 2, 2, true, false, true, false, false, true, true, false, true},
 }};
 
 void SetScenePreset(Settings& s, int value)
@@ -173,10 +173,18 @@ constexpr std::array<ChoiceOption, 9> kDisplayEffectChoices = {{
     {"cool_shadows", "Cool Shadows", 8},
 }};
 
-constexpr std::array<ChoiceOption, 3> kTexturePolicyChoices = {{
+constexpr std::array<ChoiceOption, 4> kTexturePolicyChoices = {{
     {"all", "All Textures", 0},
     {"polys_only", "Polygons Only", 1},
     {"sprites_only", "Sprites Only", 2},
+    {"smart", "Smart Hybrid", 3},
+}};
+
+constexpr std::array<ChoiceOption, 4> kMotionChoices = {{
+    {"off", "Off", 0},
+    {"standard", "Standard (60 fps)", 1},
+    {"smooth", "Smooth (Display Hz)", 2},
+    {"fluid", "Fluid (Display Hz)", 3},
 }};
 
 constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
@@ -341,7 +349,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Brightness of colored light and shafts",
-        .default_int = 100,
+        .default_int = 65,
         .int_min = 25,
         .int_max = 200,
         .int_step = 5,
@@ -360,7 +368,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Distance traveled by light from fires and spells",
-        .default_int = 100,
+        .default_int = 80,
         .int_min = 25,
         .int_max = 150,
         .int_step = 5,
@@ -379,7 +387,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Darkness of projected sprite shadows",
-        .default_int = 100,
+        .default_int = 80,
         .int_min = 25,
         .int_max = 175,
         .int_step = 5,
@@ -521,10 +529,10 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Texture Policy",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help =
-            "Which textures the 3D texture filter applies to (all, polys_only, or sprites_only)",
-        .menu_help = "Choose whether filtering affects models, sprites, or both.",
-        .default_int = 0,
+        .help = "Which textures filtering and scaling apply to (smart, all, polys_only, or "
+                "sprites_only)",
+        .menu_help = "Smart Hybrid keeps UI fonts and 2D sprites crisp while filtering 3D terrain.",
+        .default_int = 3,
         .choices = kTexturePolicyChoices,
         .get_int = &GetIntField<&Settings::texture_policy>,
         .set_int = &SetIntField<&Settings::texture_policy>,
@@ -592,7 +600,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "video.motion_interpolation",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "motion_interpolation",
         .menu_page = SettingPage::Display,
@@ -600,11 +608,12 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Experimental Motion Smoothing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Smooth compatible field geometry between frames. Use original poses at cuts and "
-                "keep game timing.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::motion_interpolation>,
-        .set_bool = &SetBoolField<&Settings::motion_interpolation>,
+        .help = "Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, "
+                "or fluid). Uses original poses at cuts and keeps game timing.",
+        .default_int = 0,
+        .choices = kMotionChoices,
+        .get_int = &GetIntField<&Settings::motion_interpolation>,
+        .set_int = &SetIntField<&Settings::motion_interpolation>,
     },
     {
         .id = "video.flash_reduction",

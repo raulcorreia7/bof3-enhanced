@@ -142,6 +142,15 @@ enum class TexturePolicy : int
     All = 0,
     PolysOnly = 1,
     SpritesOnly = 2,
+    Smart = 3,
+};
+
+enum class MotionInterpolationMode : int
+{
+    Off = 0,
+    Standard = 1,
+    Smooth = 2,
+    Fluid = 3,
 };
 
 enum class PostFilter : int
@@ -193,9 +202,9 @@ struct VideoConfigSnapshot
     int display_effect = 0;
     int radiance_cascades = 0;
     int soft_shadows = 0;
-    int light_intensity = 100;
-    int light_reach = 100;
-    int shadow_strength = 100;
+    int light_intensity = 65;
+    int light_reach = 80;
+    int shadow_strength = 80;
     bool ambient_occlusion = false;
     bool rim_lighting = false;
     bool light_shafts = false;
@@ -273,9 +282,9 @@ void SetDisplayEffect(int mode);
 
 struct LightControls
 {
-    int light_intensity = 100;
-    int light_reach = 100;
-    int shadow_strength = 100;
+    int light_intensity = 65;
+    int light_reach = 80;
+    int shadow_strength = 80;
     bool ambient_occlusion = false;
     bool rim_lighting = false;
     bool light_shafts = false;
@@ -333,7 +342,12 @@ void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
 [[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();
 void SetFlashReduction(bool enabled);
 void SetMotionInterpolation(bool enabled);
+void SetMotionInterpolationMode(int mode);
 [[nodiscard]] bool MotionInterpolationEnabled() noexcept;
+[[nodiscard]] int MotionInterpolationModeValue() noexcept;
+void SetMotionInterpolationAlpha(float vblank_alpha) noexcept;
+[[nodiscard]] double DisplayRefreshHz() noexcept;
+void SetGpuRebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous);
 void ResetFieldMotion();
 [[nodiscard]] float GetFlashDampAlpha();

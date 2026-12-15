@@ -1,3 +1,5 @@
+#include "console/gpu/video.h"
+
 #include "base/hash.h"
 #include "gpu_sdl3_internal.h"
 #include "platform/video/shaders/psx_spv.h"
@@ -399,6 +401,7 @@ void EvictForBudget(std::uint64_t need_bytes, std::uint64_t pinned_clock)
         gpu.tex_cache.tex_scale_lru.pop_front();
         gpu.tex_cache.tex_scale_cache.erase(victim);
         ++gpu.tex_cache.tex_scale_evictions;
+        ++gpu.tex_cache.tex_scale_generation;
     }
 }
 
@@ -1061,6 +1064,7 @@ void ReleaseTexScaleCache(bool gpu_already_idle)
     gpu.tex_cache.tex_scale_lru.clear();
     gpu.tex_cache.tex_scale_cache_bytes = 0U;
     gpu.tex_cache.tex_scale_clock = 0U;
+    ++gpu.tex_cache.tex_scale_generation;
     gpu.tex_cache.tex_scale_compute_src.Reset();
     gpu.tex_cache.tex_scale_compute_src_w = 0U;
     gpu.tex_cache.tex_scale_compute_src_h = 0U;
@@ -1135,8 +1139,18 @@ void AppendBatchTexRun(std::size_t index_start, SDL_GPUTexture* tex, const SDL_R
                                blend});
 }
 
-bool TexturePolicyApplies(TexturePolicy policy, bool is_poly)
+bool TexturePolicyApplies(TexturePolicy policy, const GpuVertex& v, bool overlay) noexcept
 {
+    const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
+    if (policy == TexturePolicy::Smart)
+    {
+        constexpr std::uint16_t kPageIdxMask = 0x1FU;
+        constexpr std::uint16_t kFontPageIdx = 0x0FU;
+        const bool is_sprite_quad = (v.tpage & kTpageSpriteQuadBit) != 0U;
+        const bool is_font_page = (v.tpage & kPageIdxMask) == kFontPageIdx;
+        // Only upscale 3D terrain polygons; keep UI/fonts and 2D sprites crisp (no MMPX squiggle).
+        return is_poly && !is_sprite_quad && !is_font_page && !overlay;
+    }
     return policy == TexturePolicy::All || (policy == TexturePolicy::PolysOnly && is_poly) ||
            (policy == TexturePolicy::SpritesOnly && !is_poly);
 }
@@ -1191,9 +1205,9 @@ void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
             const GpuVertex& v = gpu.batch.vertices[gpu.batch.indices[i]];
             SDL_GPUTexture* tex = nullptr;
             SDL_Rect rect{0, 0, 0, 0};
-            const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
+            const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
             if ((v.tpage & kTpageNoTextureBit) == 0U &&
-                TexturePolicyApplies(gpu.present.texture_policy, is_poly))
+                TexturePolicyApplies(gpu.present.texture_policy, v, overlay))
             {
                 tex = ResolveRunWithLru(cmd, v, pinned_clock, lru, next_slot, rect);
             }

@@ -1822,7 +1822,7 @@ void ConfigureTestMod(OverlayConfig& cfg, Settings& settings, bool& enabled, int
     cfg.toggle_mod = [&](std::size_t)
     {
         enabled = !enabled;
-        settings.motion_interpolation = enabled;
+        settings.motion_interpolation = enabled ? 1 : 0;
         return true;
     };
     cfg.on_settings_changed = [&] { ++applied; };
@@ -1908,9 +1908,9 @@ void TestExperimentalDisplay()
     CheckPresets(preset);
     preset.set(2);
     CHECK(settings.radiance_cascades == 2 && settings.soft_shadows == 2);
-    CHECK(settings.light_shafts && settings.rim_lighting && settings.ambient_occlusion);
-    CHECK(settings.ambient_particles && settings.environment_light && settings.water_effects &&
-          settings.footstep_particles);
+    CHECK(!settings.light_shafts && !settings.rim_lighting && settings.ambient_occlusion);
+    CHECK(!settings.ambient_particles && settings.environment_light && settings.water_effects &&
+          !settings.footstep_particles);
     slider->set(145);
     CHECK(preset.get() > preset.max);
     preset.set(0);

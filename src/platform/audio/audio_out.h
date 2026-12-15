@@ -74,6 +74,9 @@ public:
 
     [[nodiscard]] static std::vector<std::string> PlaybackDevices();
     void ArmSmoothRamp();
+
+    void RequestRefill() noexcept { m_resampler.RequestRefill(); }
+
     void Flush() override;
     void SetStepStats(float step_us, std::uint32_t active_voices);
     [[nodiscard]] psx::AudioStats Stats() const override;

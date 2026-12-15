@@ -51,7 +51,7 @@ void main()
     }
     rawUV = isPoly ? vec2(sampledUV) : (vec2(sampledUV) - halfPixel);
     clut = tc.x;
-    tpage = (texWord & 0x21FFu) | (useProjection ? 0x10000u : 0u);
+    tpage = (texWord & 0x25FFu) | (useProjection ? 0x10000u : 0u);
     dither = ((texWord & 0x4000u) != 0u ? 1u : 0u) | ((texWord & 0x1000u) != 0u ? 2u : 0u);
     subPixelMask = 0u;
     texelShift = 0u;
