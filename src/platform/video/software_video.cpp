@@ -454,6 +454,22 @@ inline void WriteSolidSpan(Pixel* row, int start, int end, Pixel solid, int chec
     }
 }
 
+template <bool Semi>
+inline void StoreRawTexel(Pixel& dest, Pixel texel, const RasterState& st, int mask_bits) noexcept
+{
+    if constexpr (Semi)
+    {
+        if ((texel & kMask) != 0)
+        {
+            dest = BlendRgb(st.blend_mode, dest, texel & kChannelMax,
+                            (texel >> kChannelBits) & kChannelMax,
+                            (texel >> (2 * kChannelBits)) & kChannelMax, mask_bits);
+            return;
+        }
+    }
+    dest = static_cast<Pixel>(texel | st.set_mask);
+}
+
 template <bool Raw, bool Semi, bool Dither>
 inline void ShadeAndStoreTexel(Pixel& dest, Pixel texel, int r, int g, int b, int dither,
                                const RasterState& st) noexcept
@@ -461,14 +477,7 @@ inline void ShadeAndStoreTexel(Pixel& dest, Pixel texel, int r, int g, int b, in
     const int mask_bits = st.set_mask | (texel & kMask);
     if constexpr (Raw)
     {
-        if (!Semi || (texel & kMask) == 0)
-        {
-            dest = static_cast<Pixel>(texel | st.set_mask);
-            return;
-        }
-        dest = BlendRgb(st.blend_mode, dest, texel & kChannelMax,
-                        (texel >> kChannelBits) & kChannelMax,
-                        (texel >> (2 * kChannelBits)) & kChannelMax, mask_bits);
+        StoreRawTexel<Semi>(dest, texel, st, mask_bits);
     }
     else
     {
@@ -478,10 +487,13 @@ inline void ShadeAndStoreTexel(Pixel& dest, Pixel texel, int r, int g, int b, in
             ClampTo5(((((texel >> kChannelBits) & kChannelMax) * g) >> kModulateShift) + d);
         const int b5 =
             ClampTo5(((((texel >> (2 * kChannelBits)) & kChannelMax) * b) >> kModulateShift) + d);
-        if (Semi && (texel & kMask) != 0)
+        if constexpr (Semi)
         {
-            dest = BlendRgb(st.blend_mode, dest, r5, g5, b5, mask_bits);
-            return;
+            if ((texel & kMask) != 0)
+            {
+                dest = BlendRgb(st.blend_mode, dest, r5, g5, b5, mask_bits);
+                return;
+            }
         }
         dest = PackRgb5(r5, g5, b5, mask_bits);
     }
@@ -501,11 +513,14 @@ ColorPlanes MakeColorPlanes(const Vertex& a, const Vertex& b, const Vertex& c, i
     {
         return {};
     }
-    return {
-        .r = AttributePlane(a, b, c, area, 0),
-        .g = AttributePlane(a, b, c, area, 1),
-        .b = AttributePlane(a, b, c, area, 2),
-    };
+    else
+    {
+        return {
+            .r = AttributePlane(a, b, c, area, 0),
+            .g = AttributePlane(a, b, c, area, 1),
+            .b = AttributePlane(a, b, c, area, 2),
+        };
+    }
 }
 
 template <bool Shaded>
@@ -522,14 +537,17 @@ SpanColor EvalSpanColor(const ColorPlanes& planes, const Vertex& a, int start, i
             .b_dx = 0,
         };
     }
-    return {
-        .r = planes.r.base + (planes.r.dx * start) + (planes.r.dy * y),
-        .r_dx = planes.r.dx,
-        .g = planes.g.base + (planes.g.dx * start) + (planes.g.dy * y),
-        .g_dx = planes.g.dx,
-        .b = planes.b.base + (planes.b.dx * start) + (planes.b.dy * y),
-        .b_dx = planes.b.dx,
-    };
+    else
+    {
+        return {
+            .r = planes.r.base + (planes.r.dx * start) + (planes.r.dy * y),
+            .r_dx = planes.r.dx,
+            .g = planes.g.base + (planes.g.dx * start) + (planes.g.dy * y),
+            .g_dx = planes.g.dx,
+            .b = planes.b.base + (planes.b.dx * start) + (planes.b.dy * y),
+            .b_dx = planes.b.dx,
+        };
+    }
 }
 
 template <bool Shaded> int ColorChannelAt(std::int64_t value) noexcept
@@ -538,7 +556,10 @@ template <bool Shaded> int ColorChannelAt(std::int64_t value) noexcept
     {
         return static_cast<int>(value >> kFracBits);
     }
-    return static_cast<int>(value);
+    else
+    {
+        return static_cast<int>(value);
+    }
 }
 
 template <bool Shaded> void StepSpanColor(SpanColor& color) noexcept
@@ -557,7 +578,10 @@ template <bool Dither> int DitherAt(const int* dither_row, int x) noexcept
     {
         return dither_row[x & kDitherMask];
     }
-    return 0;
+    else
+    {
+        return 0;
+    }
 }
 
 struct SimdKernels
@@ -1035,6 +1059,20 @@ void DrawTexturedSpan(Pixel* dst_row, int start, int end, const int* dither_row,
     }
 }
 
+template <bool Semi>
+inline void StoreUntexturedPixel(Pixel& dest, int r5, int g5, int b5,
+                                 const RasterState& st) noexcept
+{
+    if constexpr (Semi)
+    {
+        dest = BlendRgb(st.blend_mode, dest, r5, g5, b5, st.set_mask);
+    }
+    else
+    {
+        dest = PackRgb5(r5, g5, b5, st.set_mask);
+    }
+}
+
 template <bool Semi, bool Dither, bool Shaded>
 void DrawUntexturedSpan(Pixel* dst_row, int start, int end, const int* dither_row,
                         const RasterState& st, SpanColor color) noexcept
@@ -1045,22 +1083,23 @@ void DrawUntexturedSpan(Pixel* dst_row, int start, int end, const int* dither_ro
             PackRgb5(ClampTo5(static_cast<int>(color.r)), ClampTo5(static_cast<int>(color.g)),
                      ClampTo5(static_cast<int>(color.b)), st.set_mask);
         WriteSolidSpan(dst_row, start, end, solid, st.check_mask);
-        return;
     }
-    const int check = st.check_mask;
-    for (int x = start; x <= end; ++x)
+    else
     {
-        Pixel& dest = dst_row[x];
-        if (check == 0 || (dest & check) == 0)
+        const int check = st.check_mask;
+        for (int x = start; x <= end; ++x)
         {
-            const int d = DitherAt<Dither>(dither_row, x);
-            const int r5 = ClampTo5(ColorChannelAt<Shaded>(color.r) + d);
-            const int g5 = ClampTo5(ColorChannelAt<Shaded>(color.g) + d);
-            const int b5 = ClampTo5(ColorChannelAt<Shaded>(color.b) + d);
-            dest = Semi ? BlendRgb(st.blend_mode, dest, r5, g5, b5, st.set_mask)
-                        : PackRgb5(r5, g5, b5, st.set_mask);
+            Pixel& dest = dst_row[x];
+            if (check == 0 || (dest & check) == 0)
+            {
+                const int d = DitherAt<Dither>(dither_row, x);
+                const int r5 = ClampTo5(ColorChannelAt<Shaded>(color.r) + d);
+                const int g5 = ClampTo5(ColorChannelAt<Shaded>(color.g) + d);
+                const int b5 = ClampTo5(ColorChannelAt<Shaded>(color.b) + d);
+                StoreUntexturedPixel<Semi>(dest, r5, g5, b5, st);
+            }
+            StepSpanColor<Shaded>(color);
         }
-        StepSpanColor<Shaded>(color);
     }
 }
 
