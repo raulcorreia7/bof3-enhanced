@@ -328,6 +328,7 @@ fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
 mute_fast_forward = false  # Silence audio while fast-forwarding
 fairy_speed = 1  # Fairy ticks per frame (1 is retail)
 always_run = false  # Keep the game's auto-run option switched on
+always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([qol] fast_cd_load)
 message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)
 intro_fade = false  # Smoothly fade in the first frame on launch
@@ -367,9 +368,6 @@ rng_mode = "original"  # Choose original rolls, a PCG mix, or a Xoshiro256++ mix
 [fixes]
 fix_desert_notes = false  # Correct two wrong turns in the written desert route
 fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
-
-[qol]
-always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 
 [saves]
 card1 = "card1.mcr"  # Memory card image file name for Slot 1
