@@ -2,6 +2,9 @@
 
 namespace engine
 {
+class DiskWorker;
 struct Options;
-bool InstallTextures(const Options& options);
+struct Settings;
+bool InstallTextures(const Options& options, const Settings* settings = nullptr,
+                     DiskWorker* worker = nullptr);
 }

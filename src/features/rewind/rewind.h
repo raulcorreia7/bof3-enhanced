@@ -3,11 +3,15 @@
 #include "base/arena.h"
 #include "runtime/saves/codec.h"
 
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
+#include <thread>
 #include <vector>
 
 namespace core
@@ -20,16 +24,29 @@ struct RewindConfig
 {
     std::size_t max_memory_bytes = kDefaultRewindBytes;
     std::size_t keyframe_interval = kDefaultKeyframeInterval;
+    bool async_compress = false;
 };
 
 class RewindBuffer
 {
 public:
+    static constexpr std::size_t kMaxPendingAsyncSnapshots = 2U;
+
     explicit RewindBuffer(RewindConfig config = {});
+    ~RewindBuffer();
+
+    RewindBuffer(const RewindBuffer&) = delete;
+    RewindBuffer& operator=(const RewindBuffer&) = delete;
+
+    void SetAsyncCompress(bool enabled);
+
+    [[nodiscard]] bool AsyncCompressEnabled() const noexcept { return m_config.async_compress; }
+
+    void FlushAsync() const;
 
     bool Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
 
-    [[nodiscard]] bool CanRewind() const { return m_frame_count > 0; }
+    [[nodiscard]] bool CanRewind() const;
 
     [[nodiscard]] bool Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_bytes);
 
@@ -44,11 +61,11 @@ public:
 
     [[nodiscard]] std::size_t MemoryBudgetBytes() const { return m_config.max_memory_bytes; }
 
-    [[nodiscard]] std::size_t Size() const { return m_frame_count; }
+    [[nodiscard]] std::size_t Size() const;
 
-    [[nodiscard]] std::size_t MemoryBytes() const { return m_stored_bytes; }
+    [[nodiscard]] std::size_t MemoryBytes() const;
 
-    [[nodiscard]] std::size_t GopCount() const { return m_gops.size(); }
+    [[nodiscard]] std::size_t GopCount() const;
 
     void Clear();
 
@@ -69,9 +86,22 @@ private:
         std::size_t total_bytes = 0;
     };
 
-    void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
-    void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes);
+    struct PendingSnapshot
+    {
+        std::uint64_t vsync = 0;
+        std::vector<std::uint8_t> raw;
+    };
+
+    bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, Arena* arena);
+    void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, Arena* arena);
+    void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes,
+                       Arena* arena);
     [[nodiscard]] static bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes);
+
+    void StartWorker();
+    void StopWorker();
+    void WorkerLoop();
+    Arena& EnsureWorkerScratch(std::size_t raw_bytes);
 
     RewindConfig m_config{};
     CLZ4DeltaCodec m_codec;
@@ -80,6 +110,17 @@ private:
     ScratchLease m_scratch_lease;
     std::size_t m_frame_count = 0;
     std::size_t m_stored_bytes = 0;
+
+    mutable std::mutex m_async_mutex;
+    mutable std::condition_variable m_async_cv;
+    mutable std::condition_variable m_idle_cv;
+    std::deque<PendingSnapshot> m_pending;
+    std::vector<std::vector<std::uint8_t>> m_free_staging;
+    std::unique_ptr<HeapArena> m_worker_scratch;
+    std::thread m_worker;
+    bool m_worker_running = false;
+    bool m_stop_requested = false;
+    bool m_in_flight = false;
 };
 
 } // namespace core

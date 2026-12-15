@@ -245,15 +245,30 @@ void CRewindFeature::Disable()
     m_buffer.reset();
 }
 
+void CRewindFeature::SetAllowAsyncCompress(bool allowed) noexcept
+{
+    m_allow_async = allowed;
+    if (!m_allow_async)
+    {
+        m_config.async_compress = false;
+        if (m_buffer)
+        {
+            m_buffer->SetAsyncCompress(false);
+        }
+    }
+}
+
 void CRewindFeature::OnSettings(const Settings& settings)
 {
     constexpr std::size_t kBytesPerMiB = 1024UZ * 1024U;
     const auto mb = std::clamp(settings.rewind_memory_mb, kMinRewindMemoryMb, kMaxRewindMemoryMb);
     m_config.max_memory_bytes = static_cast<std::size_t>(mb) * kBytesPerMiB;
+    m_config.async_compress = m_allow_async && settings.async_rewind;
     SetEnabled(settings.rewind_enabled);
     if (m_buffer)
     {
         m_buffer->SetMemoryBudget(m_config.max_memory_bytes);
+        m_buffer->SetAsyncCompress(m_config.async_compress);
     }
 }
 

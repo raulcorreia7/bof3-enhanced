@@ -143,6 +143,8 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
+    void SetAllowAsyncCompress(bool allowed) noexcept;
+
     [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
     [[nodiscard]] core::RewindBuffer* Buffer() noexcept { return m_buffer.get(); }
@@ -151,6 +153,7 @@ public:
 
 private:
     core::RewindConfig m_config{};
+    bool m_allow_async = false;
     std::unique_ptr<core::RewindBuffer> m_buffer;
 };
 

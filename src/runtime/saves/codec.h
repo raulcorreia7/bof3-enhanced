@@ -8,6 +8,8 @@
 namespace core
 {
 
+class Arena;
+
 [[nodiscard]] bool XorRleEncode(std::span<const std::uint8_t> base,
                                 std::span<const std::uint8_t> target,
                                 std::vector<std::uint8_t>& out_delta);
@@ -30,8 +32,15 @@ public:
                               std::span<const std::uint8_t> target,
                               std::vector<std::uint8_t>& out_delta);
 
+    [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,
+                              std::span<const std::uint8_t> target,
+                              std::vector<std::uint8_t>& out_delta, Arena& scratch);
+
     [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
                                 std::vector<std::uint8_t>& out_compressed);
+
+    [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
+                                std::vector<std::uint8_t>& out_compressed, Arena& scratch);
 
     static constexpr std::size_t kDefaultMaxDecompressedBytes = 64UZ * 1024UZ * 1024UZ;
 

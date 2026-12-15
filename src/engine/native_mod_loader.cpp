@@ -42,8 +42,8 @@ std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesyste
     const auto root_canon = std::filesystem::canonical(mod_root, ec);
     if (ec || !std::filesystem::is_directory(root_canon, ec))
     {
-        error_out = std::format("native mod root \"{}\" is not a valid directory",
-                                PathUtf8(mod_root));
+        error_out =
+            std::format("native mod root \"{}\" is not a valid directory", PathUtf8(mod_root));
         return std::nullopt;
     }
     const std::filesystem::path joined = root_canon / *normalized;
@@ -98,6 +98,7 @@ bool ValidateDescriptor(const std::filesystem::path& path, const NativeModDescri
     }
     return true;
 }
+
 bool VerifyLibrarySha256(const std::filesystem::path& library_path,
                          const std::optional<std::string>& expected_sha256, std::string& error_out)
 {
@@ -109,8 +110,8 @@ bool VerifyLibrarySha256(const std::filesystem::path& library_path,
     const auto bytes = core::ReadFileBytes(library_path, &read_err, kMaxNativeBinaryBytes);
     if (!bytes)
     {
-        error_out = std::format(R"(cannot hash native library "{}": {})", PathUtf8(library_path),
-                                read_err);
+        error_out =
+            std::format(R"(cannot hash native library "{}": {})", PathUtf8(library_path), read_err);
         return false;
     }
     if (picosha2::hash256_hex_string(*bytes) != *expected_sha256)
@@ -216,12 +217,10 @@ bool LoadedNativeMod::IsAllowed(const NativeModPolicy& policy, std::string& reas
     return true;
 }
 
-std::optional<LoadedNativeMod> LoadedNativeMod::Load(const std::filesystem::path& mod_root,
-                                                     std::string_view mod_id,
-                                                     const modding::v1::NativePluginSpec& spec,
-                                                     const NativeModPolicy& policy,
-                                                     const machine::SharedLibraryOps& ops,
-                                                     std::string& error_out)
+std::optional<LoadedNativeMod>
+LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mod_id,
+                      const modding::v1::NativePluginSpec& spec, const NativeModPolicy& policy,
+                      const machine::SharedLibraryOps& ops, std::string& error_out)
 {
     error_out.clear();
     if (!IsAllowed(policy, error_out))

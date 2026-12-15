@@ -1,6 +1,7 @@
 #ifdef BOF3_MOD_MANAGER
 #include "features/mods/script_session.h"
 #endif
+#include "console/cdrom/cd.h"
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
@@ -12,6 +13,7 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
+#include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
@@ -33,6 +35,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -640,6 +643,8 @@ public:
         }
         app.input.StopRumble();
         SyncFastForwardVsync(app, false);
+        m_loading_controller.Reset();
+        m_loading_turbo = {};
         m_loop.ResetClock();
         m_latched_port1 = 0U;
         app.overlay.StepPaused();
@@ -655,10 +660,19 @@ public:
         {
             app.overlay.PollFastForward(m_router);
         }
-        m_uncapped_ff = IsUncappedPacedMode(app);
-        m_audio_factor = AudioDecimationFor(app, m_uncapped_ff);
+        const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+        const bool cd_loading =
+            psx::IsCdDataLoading() || (app.game != nullptr && app.game->loading_title != nullptr &&
+                                       app.game->loading_title());
+        m_loading_turbo =
+            m_loading_controller.Plan(perf.loading_turbo, cd_loading, false, input_done);
+        m_uncapped_ff = IsUncappedPacedMode(app) || m_loading_turbo.active;
+        const unsigned speed = m_loading_turbo.active
+                                   ? std::max(FastForwardSpeed(app), m_loading_turbo.batch_vblanks)
+                                   : FastForwardSpeed(app);
+        m_audio_factor = std::max(AudioDecimationFor(app, m_uncapped_ff), speed);
         SyncFastForwardVsync(app, true);
-        m_plan = m_loop.BeginTick(FastForwardSpeed(app), m_uncapped_ff,
+        m_plan = m_loop.BeginTick(speed, m_uncapped_ff,
                                   !app.options.vanilla && app.settings.motion_interpolation);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
@@ -683,6 +697,13 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const machine::VBlankStep& step) override
     {
+        if (m_loading_turbo.active && m_loading_turbo.skip_present)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const auto sim_ms = static_cast<float>(
+                std::chrono::duration<double, std::milli>(now - m_plan.sim_start).count());
+            return FrameSample{.total_ms = sim_ms, .sim_ms = sim_ms, .vblanks = vblanks};
+        }
         const FrameSample sample = PresentWithTiming(app, vblanks, m_uncapped_ff, step.presented);
         BOF3_FRAME_MARK();
         return sample;
@@ -706,7 +727,7 @@ public:
 private:
     void SyncFastForwardVsync(const Session& app, bool allow_override)
     {
-        const bool want = allow_override && IsFastForwardUncapped(app);
+        const bool want = allow_override && (IsFastForwardUncapped(app) || m_loading_turbo.active);
         if (want == m_ff_vsync_overridden)
         {
             return;
@@ -723,6 +744,8 @@ private:
         }
     }
 
+    LoadingTurboController m_loading_controller;
+    LoadingTurboPlan m_loading_turbo{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;

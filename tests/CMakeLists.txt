@@ -219,6 +219,7 @@ if(BOF3_HAS_SDL)
     bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link})
     bof3_add_test(

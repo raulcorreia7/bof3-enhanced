@@ -25,10 +25,10 @@
 #ifdef BOF3_HAS_STB_IMAGE
 extern "C"
 {
-int EngineStbiInfoFromMemory(const unsigned char* buffer, int len, int* x, int* y, int* comp);
-unsigned char* EngineStbiLoadFromMemory(const unsigned char* buffer, int len, int* x, int* y,
-                                        int* comp, int req_comp);
-void EngineStbiImageFree(void* retval_from_stbi_load);
+    int EngineStbiInfoFromMemory(const unsigned char* buffer, int len, int* x, int* y, int* comp);
+    unsigned char* EngineStbiLoadFromMemory(const unsigned char* buffer, int len, int* x, int* y,
+                                            int* comp, int req_comp);
+    void EngineStbiImageFree(void* retval_from_stbi_load);
 }
 #endif
 
@@ -60,14 +60,13 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
 {
     auto decoder = std::make_unique<wuffs_png__decoder>();
     if (!wuffs_base__status__is_ok(wuffs_png__decoder__initialize(
-            decoder.get(), sizeof(*decoder), WUFFS_VERSION,
-            WUFFS_INITIALIZE__DEFAULT_OPTIONS)))
+            decoder.get(), sizeof(*decoder), WUFFS_VERSION, WUFFS_INITIALIZE__DEFAULT_OPTIONS)))
     {
         return std::nullopt;
     }
 
-    wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader(
-        const_cast<std::uint8_t*>(encoded.data()), encoded.size(), true);
+    wuffs_base__io_buffer src =
+        wuffs_base__ptr_u8__reader(const_cast<std::uint8_t*>(encoded.data()), encoded.size(), true);
     wuffs_base__image_config imgcfg{};
     if (!wuffs_base__status__is_ok(
             wuffs_png__decoder__decode_image_config(decoder.get(), &imgcfg, &src)))
@@ -97,8 +96,7 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
         return std::nullopt;
     }
 
-    const std::uint64_t workbuf_len =
-        wuffs_png__decoder__workbuf_len(decoder.get()).max_incl;
+    const std::uint64_t workbuf_len = wuffs_png__decoder__workbuf_len(decoder.get()).max_incl;
     constexpr std::uint64_t kMaxWorkbuf = 64ULL * 1024ULL * 1024ULL;
     if (workbuf_len > kMaxWorkbuf)
     {

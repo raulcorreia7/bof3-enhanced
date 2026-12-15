@@ -88,6 +88,8 @@ public:
 
     [[nodiscard]] bool IsReading() const noexcept { return m_reading || m_read_remaining > 0; }
 
+    [[nodiscard]] bool IsDataLoading() const noexcept;
+
     [[nodiscard]] std::uint32_t HeadLba() const noexcept { return m_head_lba; }
 
     void SetHeadLba(std::uint32_t lba) noexcept { m_head_lba = lba; }
@@ -202,6 +204,8 @@ void DeliverCdSectors();
 void SetFastCdLoad(bool enabled);
 
 [[nodiscard]] bool IsFastCdLoadEnabled();
+
+[[nodiscard]] bool IsCdDataLoading() noexcept;
 
 [[nodiscard]] bool CaptureCdSnapshot(std::vector<std::uint8_t>& out);
 

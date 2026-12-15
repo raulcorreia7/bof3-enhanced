@@ -6,10 +6,12 @@
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/strings.h"
+#include "engine/asset_cache.h"
 #include "engine/asset_mount.h"
 #include "engine/asset_source.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
+#include "engine/perf_loading.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #ifdef BOF3_MOD_MANAGER
@@ -406,6 +408,12 @@ void ApplySessionRules(const Session& app)
 
 void OnOverlaySettingsChanged(Session& app)
 {
+    const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+    if (app.asset_cache)
+    {
+        app.asset_cache->SetEnabled(perf.asset_cache);
+    }
+    app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
     app.features.OnSettingsAll(app.settings, app.options.vanilla);
     ApplySessionRules(app);
     ApplyGameFixes(app);
@@ -582,9 +590,38 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
     return config;
 }
 
+void PrefetchHotVfsAssets(Session& app)
+{
+    if (!app.asset_cache || !app.asset_vfs ||
+        !PerfRuntimePolicy::Resolve(app.options, app.settings).asset_cache)
+    {
+        return;
+    }
+    constexpr std::size_t kMaxBootPrefetchEntries = 32U;
+    std::size_t queued = 0U;
+    for (const std::string& subdir : app.asset_vfs->Enumerate("emi"))
+    {
+        const std::string dir_path = "emi/" + subdir;
+        for (const std::string& entry : app.asset_vfs->Enumerate(dir_path))
+        {
+            if (queued >= kMaxBootPrefetchEntries)
+            {
+                return;
+            }
+            if (app.asset_cache->PrefetchAsset(std::format("{}/{}", dir_path, entry), app.asset_vfs,
+                                               app.disk_worker,
+                                               AssetSource::kDefaultMaxEmiEntryBytes))
+            {
+                ++queued;
+            }
+        }
+    }
+}
+
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
 {
     app.disk_worker.Start();
+    PrefetchHotVfsAssets(app);
     if (!app.save_dir.empty())
     {
         app.async_card_store.Configure(app.save_dir, &app.disk_worker);
@@ -734,6 +771,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
 void BindFeatureCallbacks(Session& app)
 {
     const bool enabled = !app.options.vanilla && app.game != nullptr;
+    app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
     app.cheats.BindApply(enabled ? app.game->gameplay.apply_cheats : nullptr);
     app.cheats.BindSortPersistence(enabled ? app.game->gameplay.load_sort_orders : nullptr,
                                    enabled ? app.game->gameplay.poll_sort_orders : nullptr,
@@ -1050,6 +1088,12 @@ static void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir,
     (void)vfs->MountLanguages(exe_dir / "languages");
     if (vfs->MountCount() > 0U)
     {
+        const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+        if (perf.asset_cache)
+        {
+            app.asset_cache = std::make_shared<BoundedByteLruCache>();
+            vfs->SetCache(app.asset_cache);
+        }
         app.asset_vfs = vfs;
         disc = WrapDiscWithEmiOverrides(std::move(disc), game, std::move(vfs), app.options.vanilla);
     }
@@ -1301,7 +1345,7 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
     }
 #ifdef BOF3_MOD_MANAGER
 #ifdef BOF3_TEXTURE_PACK
-    if (!InstallTextures(app.options))
+    if (!InstallTextures(app.options, &app.settings, &app.disk_worker))
     {
         return false;
     }
