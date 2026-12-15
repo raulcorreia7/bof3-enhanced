@@ -5,7 +5,9 @@
 #include "runtime/diagnostics/build_info.h"
 #include "runtime/diagnostics/crash.h"
 #include "runtime/input/keybindings.h"
+#ifdef BOF3_PK4
 #include "runtime/pack_archive.h"
+#endif
 
 #include <array>
 #include <atomic>
@@ -382,6 +384,7 @@ void TestSignalCrashDump()
 }
 #endif
 
+#ifdef BOF3_PK4
 std::string ReadZipEntry(const PackArchive& archive, std::string_view name)
 {
     const auto size = archive.FileSize(name);
@@ -398,6 +401,7 @@ std::string ReadZipEntry(const PackArchive& archive, std::string_view name)
     }
     return out;
 }
+#endif
 
 void WriteTextFile(const std::filesystem::path& path, std::string_view text)
 {
@@ -406,6 +410,7 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text)
     CHECK(core::WriteFileAtomic(path, bytes, nullptr));
 }
 
+#ifdef BOF3_PK4
 void VerifyShareZipContents(const std::filesystem::path& zip_path)
 {
     const auto archive = PackArchive::Open(zip_path);
@@ -440,6 +445,7 @@ void VerifyShareZipContents(const std::filesystem::path& zip_path)
     CHECK(z_toml.find("kind = \"mixed\"") != std::string::npos);
     CHECK(z_toml.find("image_id = \"0x1234abcd\"") != std::string::npos);
 }
+#endif
 
 void TestShareZipSanitizesAndWhitelists()
 {
@@ -478,10 +484,14 @@ void TestShareZipSanitizesAndWhitelists()
         .crash_root = root.string(),
     };
     const std::filesystem::path zip_path = ShareLatestPendingCrashBundle(root, paths);
+#ifdef BOF3_PK4
     CHECK(!zip_path.empty() && std::filesystem::exists(zip_path));
-    CHECK(!std::filesystem::exists(older.string() + ".share.zip"));
-
     VerifyShareZipContents(zip_path);
+#else
+    CHECK(zip_path.empty());
+    CHECK(!std::filesystem::exists(latest.string() + ".share.zip"));
+#endif
+    CHECK(!std::filesystem::exists(older.string() + ".share.zip"));
 
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
