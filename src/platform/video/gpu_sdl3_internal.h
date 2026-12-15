@@ -705,15 +705,10 @@ struct GpuContext : psx::GpuRegisters
     unsigned pending_internal_res = 1;
     int win_w = gpu_detail::kDefaultWindowWidth;
     int win_h = gpu_detail::kDefaultWindowHeight;
-    PsyzAspectMode aspect_mode = PSYZ_ASPECT_DISPLAY;
     PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
     PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
     bool vsync_dirty = false;
     int applied_present_mode = -1;
-    PsyzDitherMode dither_mode = PSYZ_DITHER_AUTO;
-    PsyzSize res_request{0, 0};
-    PsyzAnchor anchor = PSYZ_ANCHOR_CENTER;
-    PsyzSize simulated_display{0, 0};
     bool use_driver_vsync = false;
 
     double target_fps = gpu_detail::kNtscFps;
