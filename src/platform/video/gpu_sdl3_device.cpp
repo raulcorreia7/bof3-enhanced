@@ -1,4 +1,5 @@
 #include "console/backend.h"
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
 #include "base/log.h"
@@ -474,6 +475,15 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::DisplayPre)] = want_disp_post;
     want[static_cast<std::size_t>(PostSlot::DisplayMid)] = want_disp_mid;
     want[static_cast<std::size_t>(PostSlot::DisplayPost)] = want_disp_post;
+    want[static_cast<std::size_t>(PostSlot::LightMidpoint)] =
+        g.LightingEnabled() && g.motion_interpolation;
+    want[static_cast<std::size_t>(PostSlot::LightMask)] = g.LightingEnabled();
+    want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
+    want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.field_effects.Enabled();
+    for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
+    {
+        want[static_cast<std::size_t>(slot)] = g.radiance_cascades != 0;
+    }
     return want;
 }
 }
@@ -882,6 +892,161 @@ bool IsWidescreenScene() noexcept
            gpu.guest_draw_tick <= *gpu.widescreen_world_tick + kWorldFrameLifetime;
 }
 
+bool IsOutside(SceneEnvironment region)
+{
+    return region == SceneWoods || region == SceneRoad || region == SceneDesert ||
+           region == SceneOutdoor || region == SceneMap || region == SceneOutdoorBattle;
+}
+
+unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects)
+{
+    if (!IsOutside(field.region) && field.region != SceneWater)
+    {
+        return 0U;
+    }
+    constexpr unsigned kQuarter = 64U;
+    constexpr unsigned kCycle = kQuarter * 4U;
+    constexpr unsigned kFast = 30U * 60U * 5U;
+    constexpr unsigned kSlow = 4U * kFast;
+    constexpr int kFastMode = 5;
+    if (effects.day_night_cycle <= 0)
+    {
+        return 0U;
+    }
+    if (effects.day_night_cycle < kFastMode)
+    {
+        return 1U + (static_cast<unsigned>(effects.day_night_cycle - 1) * kQuarter);
+    }
+    const auto period = effects.day_night_cycle == kFastMode ? kFast : kSlow;
+    return std::min(kCycle - 1U, 1U + ((field.frame % period) * kCycle / period));
+}
+
+unsigned AtmosphereFlags(const FieldEnvironment& field, const FieldEffects& effects)
+{
+    constexpr unsigned kWeather = 8U;
+    constexpr unsigned kGrade = 11U;
+    constexpr unsigned kMist = 1U << 14U;
+    constexpr unsigned kDetail = 1U << 15U;
+    constexpr unsigned kClock = 16U;
+    unsigned flags = (static_cast<unsigned>(effects.color_grade) << kGrade) |
+                     (effects.scene_detail ? kDetail : 0U);
+    if (IsOutside(field.region) || field.region == SceneWater)
+    {
+        flags |= (static_cast<unsigned>(effects.weather) << kWeather) |
+                 (effects.mist ? kMist : 0U) | (DayPhase(field, effects) << kClock);
+    }
+    return flags;
+}
+
+unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects)
+{
+    constexpr unsigned kParticles = 1U << 4U;
+    constexpr unsigned kSunlight = 1U << 5U;
+    constexpr unsigned kWater = 1U << 6U;
+    constexpr unsigned kFootsteps = 1U << 7U;
+    const bool outside = IsOutside(field.region);
+    unsigned flags = AtmosphereFlags(field, effects);
+    if (effects.ambient_particles &&
+        ((outside && field.region != SceneMap && field.region != SceneOutdoorBattle) ||
+         field.region == SceneMine || field.region == SceneCamp))
+    {
+        flags |= kParticles;
+    }
+    if (effects.environment_light && outside)
+    {
+        flags |= kSunlight;
+    }
+    if (effects.water_effects && field.region == SceneWater)
+    {
+        flags |= kWater;
+    }
+    if (effects.footstep_particles && field.walking && (outside || field.region == SceneMine))
+    {
+        flags |= kFootsteps;
+    }
+    return flags == 0 ? 0 : flags | static_cast<unsigned>(field.region);
+}
+
+void PrepareLightPipeline(PostPassResource& slot)
+{
+    if (!slot.pipe)
+    {
+        const auto vs =
+            CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        const auto fs =
+            CreateSpvShader({kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+        if (!vs || !fs)
+        {
+            return;
+        }
+        slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
+    }
+}
+
+void BeginLightPage(FieldEnvironment environment)
+{
+    auto& gpu = ActiveGpu();
+    const auto width = static_cast<unsigned>(WideLogicalWidth());
+    auto& slot = PostPass(PostSlot::LightMask);
+    if (!slot.target || slot.target_w != width)
+    {
+        gpu.light_pages = {};
+    }
+    PrepareLightPipeline(slot);
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const int page = gpu.scissor.y / kPageHeight;
+    const auto index = static_cast<std::size_t>(page);
+    const SDL_Rect clear{0, page * kPageHeight, WideLogicalWidth(), kPageHeight};
+    gpu.light_pages[index] = false;
+    if (slot.pipe && EnsurePostTarget(slot, width, kWideBaseHeight))
+    {
+        FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
+        gpu.light_pages[index] = true;
+        gpu.light_sources[index] = environment.region == SceneCamp;
+        gpu.environment[index] = environment;
+        if (gpu.motion.rendering)
+        {
+            auto* midpoint =
+                EnsurePostTarget(PostPass(PostSlot::LightMidpoint), width, kWideBaseHeight);
+            if (midpoint)
+            {
+                FillTargetRect(midpoint, width, kWideBaseHeight, clear, 0, 0, 0);
+            }
+        }
+    }
+}
+
+void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
+{
+    auto& gpu = ActiveGpu();
+    if (!gpu.LightingEnabled() || !gpu.device)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    if (layer == psx::SceneLayer::Overlay)
+    {
+        if (gpu.scene_layer == psx::SceneLayer::World)
+        {
+            gpu.scene_layer = layer;
+        }
+        return;
+    }
+    gpu.scene_layer = psx::SceneLayer::Inactive;
+    if (layer != psx::SceneLayer::World || !IsMainDisplayScissor(gpu.scissor) || gpu.display_rgb24)
+    {
+        gpu.light_pages = {};
+        return;
+    }
+    if (!gpu.SceneEffectsEnabled() && !EnvironmentFlags(environment, gpu.field_effects))
+    {
+        gpu.light_pages[static_cast<std::size_t>(gpu.scissor.y / (kWideBaseHeight / 2))] = false;
+        return;
+    }
+    gpu.scene_layer = layer;
+    BeginLightPage(environment);
+}
+
 void SetViewportClipNow(bool enabled)
 {
     Draw_FlushBuffer();
@@ -1080,6 +1245,45 @@ void SetDisplayEffect(int mode)
         return;
     }
     ActiveGpu().display_effect = next;
+    ReleaseUnusedPostPasses();
+}
+
+void SetFieldEffects(FieldEffects effects)
+{
+    auto& gpu = ActiveGpu();
+    if (gpu.field_effects == effects)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    gpu.field_effects = effects;
+    if (!gpu.LightingEnabled())
+    {
+        gpu.scene_layer = psx::SceneLayer::Inactive;
+        gpu.light_pages = {};
+    }
+    ReleaseUnusedPostPasses();
+}
+
+void SetSceneLighting(int radiance, int shadows, LightControls controls)
+{
+    auto& gpu = ActiveGpu();
+    radiance = core::Clamp(radiance, 0, 2);
+    shadows = core::Clamp(shadows, 0, 2);
+    if (gpu.radiance_cascades == radiance && gpu.soft_shadows == shadows &&
+        gpu.light_controls == controls)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    gpu.radiance_cascades = radiance;
+    gpu.soft_shadows = shadows;
+    gpu.light_controls = controls;
+    if (!gpu.LightingEnabled())
+    {
+        gpu.scene_layer = psx::SceneLayer::Inactive;
+        gpu.light_pages = {};
+    }
     ReleaseUnusedPostPasses();
 }
 
@@ -1283,6 +1487,7 @@ void SetMotionInterpolation(bool enabled)
     {
         ResetFieldMotion();
         ActiveGpu().motion_interpolation = enabled;
+        ReleaseUnusedPostPasses();
     }
 }
 
@@ -1427,6 +1632,23 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .post_filter = static_cast<int>(g.post_filter),
         .post_aa_mode = static_cast<int>(g.post_aa_mode),
         .display_effect = static_cast<int>(g.display_effect),
+        .radiance_cascades = g.radiance_cascades,
+        .soft_shadows = g.soft_shadows,
+        .light_intensity = g.light_controls.light_intensity,
+        .light_reach = g.light_controls.light_reach,
+        .shadow_strength = g.light_controls.shadow_strength,
+        .ambient_occlusion = g.light_controls.ambient_occlusion,
+        .rim_lighting = g.light_controls.rim_lighting,
+        .light_shafts = g.light_controls.light_shafts,
+        .ambient_particles = g.field_effects.ambient_particles,
+        .environment_light = g.field_effects.environment_light,
+        .water_effects = g.field_effects.water_effects,
+        .footstep_particles = g.field_effects.footstep_particles,
+        .day_night_cycle = g.field_effects.day_night_cycle,
+        .weather = g.field_effects.weather,
+        .color_grade = g.field_effects.color_grade,
+        .mist = g.field_effects.mist,
+        .scene_detail = g.field_effects.scene_detail,
         .tex_3d_filter = g.tex_3d_filter,
         .texture_policy = static_cast<int>(g.texture_policy),
         .dither_mode = g.dither_setting,
@@ -1635,6 +1857,15 @@ void CSDL3Video::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsi
     Draw_SetTextureWindow(mask_x, mask_y, off_x, off_y);
 }
 
+void CSDL3Video::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment)
+{
+    if (ActiveGpu().LightingEnabled())
+    {
+        ActiveGpu().frame_replay.Record(SceneLayerCommand{layer, environment});
+        SetSceneLayerNow(layer, environment);
+    }
+}
+
 void CSDL3Video::SetViewportClip(bool enabled)
 {
     ActiveGpu().frame_replay.Record(ViewportClipCommand{enabled});
@@ -1700,11 +1931,14 @@ void CSDL3Video::MoveImage(const psx::VideoRect& rect, unsigned int dst_x, unsig
 int CSDL3Video::PushPrim(const std::uint32_t* packets, int max_len)
 {
     ActiveGpu().guest_draw_tick = CurrentVideoTick();
+    const auto owner = ResolvePrimitiveOwner(packets);
+    ActiveGpu().motion.owner = owner;
     const int consumed = Draw_PushPrim(packets, max_len);
     if (consumed > 0)
     {
         ActiveGpu().frame_replay.Record(
-            PrimCommand{},
+            PrimCommand{
+                .anchor_y = owner.anchor_y, .anchored = owner.anchored, .raised = owner.raised},
             std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));
     }
     return consumed;

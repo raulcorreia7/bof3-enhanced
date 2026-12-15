@@ -1,5 +1,6 @@
 #include "console/bus/address_space.h"
 #include "console/gpu/precision.h"
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/libetc.h"
@@ -139,7 +140,9 @@ DrawSyncCbFn s_draw_sync_cb = nullptr;
 psx::Gp0PacketObserverFn s_gp0_observer = nullptr;
 psx::IVideo* s_active_video = nullptr;
 psx::OrderingTableClipFn s_ordering_table_clip = nullptr;
+psx::OrderingTableWorldEndFn s_world_end = nullptr;
 psx::PrimitiveOwnerFn s_primitive_owner = nullptr;
+psx::SceneOwnerHooks s_owner_hooks{};
 
 psx::VideoRect ToVideoRect(const RECT& r) noexcept
 {
@@ -524,12 +527,30 @@ psx::VideoDisplayMode BuildDisplayMode(const DISPENV& env, int video_mode) noexc
     return mode;
 }
 
+const void* BeginScene(psx::IVideo* video, const void* root)
+{
+    if (!video)
+    {
+        return nullptr;
+    }
+    FieldEnvironment environment{};
+    const void* world_end = s_world_end ? s_world_end(root, &environment) : nullptr;
+    video->SetSceneLayer(world_end ? psx::SceneLayer::World : psx::SceneLayer::Inactive,
+                         environment);
+    return world_end;
+}
+
 void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, const void* end)
 {
+    const void* world_end = BeginScene(video, root);
     bool clipped = false;
     void* cur = root;
     for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
     {
+        if (cur == world_end)
+        {
+            video->SetSceneLayer(psx::SceneLayer::Overlay, {});
+        }
         if (cur == begin || cur == end)
         {
             clipped = cur == begin;
@@ -558,13 +579,37 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
 
 namespace psx
 {
+void SetOrderingTableWorldEnd(OrderingTableWorldEndFn query) noexcept
+{
+    s_world_end = query;
+}
+
 void SetOrderingTableClip(OrderingTableClipFn query) noexcept
 {
     s_ordering_table_clip = query;
 }
 
-void SetPrimitiveOwner(PrimitiveOwnerFn query) noexcept
+void AppendSceneOwners(std::vector<std::uint8_t>& data)
 {
+    if (s_owner_hooks.capture)
+    {
+        const auto start = data.size();
+        data.resize(start + s_owner_hooks.capture(nullptr));
+        s_owner_hooks.capture(data.data() + start);
+    }
+}
+
+void RestoreSceneOwners(std::span<const std::uint8_t> data)
+{
+    if (s_owner_hooks.restore && !data.empty())
+    {
+        s_owner_hooks.restore(data.data(), data.size());
+    }
+}
+
+void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks) noexcept
+{
+    s_owner_hooks = hooks;
     s_primitive_owner = query;
 }
 
@@ -580,6 +625,10 @@ PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
             owner.anchor_x = anchor[0];
             owner.anchor_y = anchor[1];
             owner.anchored = true;
+        }
+        else if (owner.name && s_owner_hooks.raised)
+        {
+            owner.raised = s_owner_hooks.raised(owner.name);
         }
     }
     return owner;

@@ -14,6 +14,7 @@
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 #include "console/gpu/precision.h"
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
 #include "console/psyq/precision.h"
@@ -34,9 +35,13 @@ extern "C"
     extern const std::uint32_t g_EmiSlotLbas[];
     void NativeTextSource(std::uint32_t* file, std::uint32_t* entry);
     void SYS_Main(void);
+    const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment);
     void Bof3ShopClip(const void* root, const void** begin, const void** end);
     void RecordSurface(const void*, const PreciseVertex*);
     const PreciseVertex* LookupSurface(const void*);
+    bool Bof3RaisedSurface(std::uint64_t name);
+    std::size_t Bof3CaptureOwners(std::uint8_t* out);
+    void Bof3RestoreOwners(const std::uint8_t* data, std::size_t bytes);
     std::uint64_t Bof3FieldOwner(const void* packet, const std::int16_t** anchor);
 #ifdef BOF3_RETROACHIEVEMENTS
     std::uint16_t Bof3ObservedArea(void);
@@ -106,8 +111,10 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
         }
     }
     psx::SetOrderingTableClip(&Bof3ShopClip);
+    psx::SetOrderingTableWorldEnd(&Bof3WorldEnd);
     psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
-    psx::SetPrimitiveOwner(&Bof3FieldOwner);
+    psx::SetPrimitiveOwner(&Bof3FieldOwner,
+                           {&Bof3RaisedSurface, &Bof3CaptureOwners, &Bof3RestoreOwners});
     overlays.SetSlotHooks(NativeSlotHooks());
     const game::EmiLoaderBindings bindings{
         .exe_image_name = "exe/slus_004_22",

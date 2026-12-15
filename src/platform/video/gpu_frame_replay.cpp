@@ -120,14 +120,18 @@ struct ReplayVisitor
 
     void operator()(const ViewportClipCommand& c) const { SetViewportClipNow(c.enabled); }
 
+    void operator()(const SceneLayerCommand& c) const { SetSceneLayerNow(c.layer, c.environment); }
+
     void operator()(const ClearCommand& c) const { Draw_ClearImage(&c.rect, c.r, c.g, c.b); }
 
     void operator()(const LoadCommand& c) const { Draw_LoadImage(&c.rect, words.data()); }
 
     void operator()(const MoveCommand& c) const { Draw_MoveImage(&c.rect, c.dst_x, c.dst_y); }
 
-    void operator()([[maybe_unused]] const PrimCommand& c) const
+    void operator()(const PrimCommand& c) const
     {
+        ActiveGpu().motion.owner = {
+            .anchor_y = c.anchor_y, .anchored = c.anchored, .raised = c.raised};
         (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()));
     }
 };
@@ -166,6 +170,8 @@ void ReplayRecordedFrames()
         return;
     }
     Draw_FlushBuffer();
+    gpu.scene_layer = psx::SceneLayer::Inactive;
+    gpu.light_pages = {};
     gpu.motion.tracking = false;
     gpu.motion.rendering = false;
     gpu.frame_replay.ForEachReplayCommand(ReplayCommandNow);

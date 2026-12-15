@@ -1,5 +1,6 @@
 #pragma once
 
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
 #include <array>
@@ -61,6 +62,12 @@ struct ViewportClipCommand
     bool enabled = false;
 };
 
+struct SceneLayerCommand
+{
+    psx::SceneLayer layer{};
+    FieldEnvironment environment{};
+};
+
 struct ClearCommand
 {
     psx::VideoRect rect{};
@@ -85,11 +92,15 @@ struct MoveCommand
 struct PrimCommand
 {
     ReplayWords words{};
+    std::int16_t anchor_y = 0;
+    bool anchored = false;
+    bool raised = false;
 };
 
-using ReplayCommand = std::variant<TexpageCommand, TextureWindowCommand, AreaStartCommand,
-                                   AreaEndCommand, OffsetCommand, MaskCommand, ViewportClipCommand,
-                                   ClearCommand, LoadCommand, MoveCommand, PrimCommand>;
+using ReplayCommand =
+    std::variant<TexpageCommand, TextureWindowCommand, AreaStartCommand, AreaEndCommand,
+                 OffsetCommand, MaskCommand, ViewportClipCommand, SceneLayerCommand, ClearCommand,
+                 LoadCommand, MoveCommand, PrimCommand>;
 
 inline constexpr std::size_t kDrawStateCommandCount = 7U;
 

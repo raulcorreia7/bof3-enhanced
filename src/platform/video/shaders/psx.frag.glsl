@@ -84,6 +84,63 @@ vec4 fetchTexelAt(ivec2 coord)
     return fetchResolvedTexel(ivec2(resolveTexelAt(coord)));
 }
 
+#ifdef PSX_LIGHT_MASK
+void main()
+{
+    bool overlay = fragCtrl.z == 0u;
+    if (overlay && texScaleRect.z != 0 && (tpage & 0x1ffu) == 0x3bu && clut == 0x78cbu &&
+        all(equal(uvBounds, ivec4(0, 160, 79, 239))))
+        discard;
+    if (overlay && texScaleRect.z == 0)
+    {
+        FragColor = vec4(0.0);
+        return;
+    }
+    vec3 color = vertexColor.rgb;
+    bool additive = ((tpage >> 5u) & 3u) == 1u && vertexColor.a > 0.25 && vertexColor.a < 0.75;
+    if (textureMode != 0u)
+    {
+        float bias = (tpage & 0x2000u) != 0u ? 0.5 + 1.0 / 4096.0 : 1.0 / 512.0;
+        vec4 texel = fetchTexelAt(ivec2(floor(rawUV + bias)));
+        if (rgb5551ToU16(texel) == 0u)
+            discard;
+        additive = additive && texel.a >= 0.5;
+        color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
+    }
+    if (overlay)
+    {
+        FragColor = vec4(0.0);
+        return;
+    }
+    bool steam = (tpage & 0x1ffu) == 0x3bu && clut == 0x78cau &&
+                 all(equal(uvBounds, ivec4(224, 48, 255, 79)));
+    if (additive && (texScaleRect.y == 0 || steam))
+    {
+        float peak = max(max(color.r, color.g), color.b);
+        float chroma = peak - min(min(color.r, color.g), color.b);
+        color *= smoothstep(0.06, 0.18, chroma);
+    }
+    // The camp lantern uses an averaged sprite, with the flame on a dedicated atlas cell.
+    if (texScaleRect.x != 0 && (tpage & 0x1ffu) == 0x9bu && clut == 0x7a40u &&
+        all(equal(uvBounds, ivec4(128, 216, 143, 255))) && color.r > 0.9 && color.g > 0.56)
+    {
+        additive = true;
+        float time = float(fragCtrl.w);
+        color = vec3(1.0, 0.52, 0.12) * (0.91 + 0.05 * sin(time * 0.33) + 0.04 * sin(time * 0.79));
+    }
+    float tag = vertexColor.a * 255.0;
+    if (tag > 252.5 && tag < 253.5 && color.r > 0.73 && color.g > 0.36 && color.r > color.b + 0.20)
+    {
+        additive = true;
+        float flicker = 0.92 + 0.08 * sin(float(fragCtrl.w) * 0.38);
+        color = vec3(1.0, 0.49, 0.105) * (clut == 0x78c7u ? flicker : 0.64);
+    }
+    float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
+    if (tag > 252.5 && tag < 254.5)
+        coverage = 0.94;
+    FragColor = vec4(additive ? color : vec3(0.0), coverage);
+}
+#else
 ivec2 clampUpTapToPage(ivec2 tap, ivec2 refUp, int scale)
 {
     ivec2 minUp = uvBounds.xy * scale;
@@ -371,3 +428,4 @@ void main()
     vec3 outRgb = color24 ? (vec3(rgb8) / 255.0) : (vec3(c5) / 31.0);
     FragColor = vec4(outRgb, outStp);
 }
+#endif

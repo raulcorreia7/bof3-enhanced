@@ -1723,6 +1723,67 @@ void TestModsRuntimeSettings()
     std::filesystem::remove_all(temp);
 }
 
+#if BOF3_FEATURE_VIDEO_FILTERS
+void CheckPresets(const ui::Row& preset)
+{
+    CHECK(preset.get() == 0);
+    for (int i = 1; i <= preset.max; ++i)
+    {
+        preset.set(i);
+        CHECK(preset.get() == i);
+    }
+}
+#endif
+
+void TestExperimentalDisplay()
+{
+#if BOF3_FEATURE_VIDEO_FILTERS
+    OverlayState ov;
+    Settings settings;
+    ov.cfg.settings = &settings;
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    const auto& rows = model[kTabDisplay].rows;
+    CHECK(std::ranges::find(rows, "Experimental", &ui::Row::label) != rows.end());
+    ov.menu.ShowSubView(ui::SubViewKind::DisplayExperimental);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(model.sub_title == "Experimental");
+    const auto slider = std::ranges::find(model.sub_rows, "Light Intensity", &ui::Row::label);
+    CHECK(slider != model.sub_rows.end());
+    if (slider == model.sub_rows.end() || model.sub_rows.size() < 2U)
+    {
+        return;
+    }
+    const auto& preset = model.sub_rows.front();
+    CheckPresets(preset);
+    preset.set(2);
+    CHECK(settings.radiance_cascades == 2 && settings.soft_shadows == 2);
+    CHECK(settings.light_shafts && settings.rim_lighting && settings.ambient_occlusion);
+    CHECK(settings.ambient_particles && settings.environment_light && settings.water_effects &&
+          settings.footstep_particles);
+    slider->set(145);
+    CHECK(preset.get() > preset.max);
+    preset.set(0);
+    CHECK(settings.radiance_cascades == 0 && settings.soft_shadows == 0);
+    CHECK(!settings.light_shafts && !settings.rim_lighting && !settings.ambient_occlusion);
+    CHECK(!settings.ambient_particles && !settings.environment_light && !settings.water_effects &&
+          !settings.footstep_particles);
+    CHECK(settings.light_intensity == 145);
+    const auto group = std::ranges::find(model.sub_rows, "Time & Weather", &ui::Row::label);
+    CHECK(group != model.sub_rows.end());
+    if (group != model.sub_rows.end())
+    {
+        group->run();
+        overlay_detail::BuildMenuModel(ov, model);
+        CHECK(std::ranges::find(model.sub_rows, "Day / Night Cycle", &ui::Row::label) !=
+              model.sub_rows.end());
+    }
+    ov.cfg.vanilla = true;
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(model.sub_rows.empty());
+#endif
+}
+
 void TestLocalizedSubmenus()
 {
     OverlayState ov;
@@ -3871,6 +3932,7 @@ void RunCoreOverlayTests()
     TestModsMenuAvailability();
     TestEmptyPaneNavigation();
     TestModsRuntimeSettings();
+    TestExperimentalDisplay();
     TestLocalizedSubmenus();
     TestLanguageRow();
     TestTitleLabel();

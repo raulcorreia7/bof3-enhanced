@@ -42,6 +42,7 @@ enum class SubViewKind : std::uint8_t
     QualityOfLife,
     PartyEditor,
     StartupSettings,
+    DisplayExperimental,
 };
 
 struct Row
@@ -129,6 +130,7 @@ struct MenuState
     std::array<int, kMaxMenuTabs> focus{};
     std::array<float, kMaxMenuTabs> scroll{};
     std::array<bool, kMaxMenuTabs> advanced_open{};
+    std::array<bool, 4> scene_groups{true, true, false, false};
     SubViewKind sub_view = SubViewKind::None;
     SubViewKind parent_sub_view = SubViewKind::None;
     int sub_focus = 0;

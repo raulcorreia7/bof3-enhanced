@@ -606,6 +606,42 @@ void BeginCrashBackupSession(Session& app)
 }
 #endif
 
+#if BOF3_FEATURE_VIDEO_FILTERS
+void ApplyVideoFilters(const VideoFilterState& state)
+{
+    frontend::SetTextureFilter(state.texture_filter);
+    frontend::SetTexturePolicy(state.texture_policy);
+    frontend::SetOutputFilter(state.output_filter);
+    frontend::SetPostAaMode(state.post_aa_mode);
+    frontend::SetDisplayEffect(state.display_effect);
+    frontend::SetSceneLighting(state.radiance_cascades, state.soft_shadows,
+                               {
+                                   .light_intensity = state.light_intensity,
+                                   .light_reach = state.light_reach,
+                                   .shadow_strength = state.shadow_strength,
+                                   .ambient_occlusion = state.ambient_occlusion,
+                                   .rim_lighting = state.rim_lighting,
+                                   .light_shafts = state.light_shafts,
+                               });
+    frontend::SetFieldEffects({
+        .ambient_particles = state.ambient_particles,
+        .environment_light = state.environment_light,
+        .water_effects = state.water_effects,
+        .footstep_particles = state.footstep_particles,
+        .day_night_cycle = state.day_night_cycle,
+        .weather = state.weather,
+        .color_grade = state.color_grade,
+        .mist = state.mist,
+        .scene_detail = state.scene_detail,
+    });
+    frontend::SetPresentLinearFilter(state.linear_filter);
+    frontend::SetAntiAliasMode(state.aa_mode);
+    frontend::SetDitherMode(state.dither_mode);
+    frontend::SetColor24Bit(state.color_24bit);
+    frontend::SetChromaSmoothing(state.chroma_smooth);
+}
+#endif
+
 void BindVideoAudioFeatureCallbacks(Session& app)
 {
 #if BOF3_FEATURE_WIDESCREEN
@@ -619,19 +655,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                              });
 #endif
 #if BOF3_FEATURE_VIDEO_FILTERS
-    app.video_filters.BindApply(+[](const VideoFilterState& state)
-                                {
-                                    frontend::SetTextureFilter(state.texture_filter);
-                                    frontend::SetTexturePolicy(state.texture_policy);
-                                    frontend::SetOutputFilter(state.output_filter);
-                                    frontend::SetPostAaMode(state.post_aa_mode);
-                                    frontend::SetDisplayEffect(state.display_effect);
-                                    frontend::SetPresentLinearFilter(state.linear_filter);
-                                    frontend::SetAntiAliasMode(state.aa_mode);
-                                    frontend::SetDitherMode(state.dither_mode);
-                                    frontend::SetColor24Bit(state.color_24bit);
-                                    frontend::SetChromaSmoothing(state.chroma_smooth);
-                                });
+    app.video_filters.BindApply(&ApplyVideoFilters);
 #endif
 #if BOF3_FEATURE_TEXTURE_SCALE
     app.texture_scale.BindApply(+[](int scale, int algo)

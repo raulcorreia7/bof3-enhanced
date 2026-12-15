@@ -541,6 +541,15 @@ psx::SnapshotError AppendAudioCdChunksTo(psx::SnapshotWriter& sink, psx::Console
                             scratch);
 }
 
+constexpr auto kSceneChunk = psx::MakeChunkId('L', 'I', 'T', 'E');
+
+psx::SnapshotError AppendScene(psx::SnapshotWriter& sink, psx::IVideo& video,
+                               std::vector<std::uint8_t>& scratch)
+{
+    video.CaptureScene(scratch);
+    return scratch.empty() ? psx::SnapshotError::Ok : sink.AddChunk(kSceneChunk, scratch);
+}
+
 psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Console& console,
                                           psx::IVideo& video, std::vector<std::uint8_t>& scratch,
                                           std::vector<std::uint8_t>& gpu_tmp)
@@ -609,6 +618,14 @@ bool RestoreChunk(const psx::SnapshotReader& reader, const psx::ChunkId& id, Res
 {
     const auto chunk = reader.FindChunk(id);
     return chunk && restore(chunk->data);
+}
+
+void RestoreSceneChunk(const psx::SnapshotReader& reader, psx::IVideo& video)
+{
+    if (const auto scene = reader.FindChunk(kSceneChunk); scene && scene->version == 1)
+    {
+        video.RestoreScene(scene->data);
+    }
 }
 
 bool RestoreVideo(const psx::SnapshotReader& reader, psx::IVideo& video)
@@ -1011,7 +1028,7 @@ psx::SnapshotError Machine::AddSnapshotChunks() const
     {
         err = AppendHardwareChunksTo(sink, m_console, m_video, scratch, m_gpu_chunk);
     }
-    return err;
+    return err == psx::SnapshotError::Ok ? AppendScene(sink, m_video, scratch) : err;
 }
 
 psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
@@ -1153,6 +1170,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     }
     m_vsync = reader.Header().vsync_count;
     m_frame = static_cast<std::int64_t>(plan.frame);
+    RestoreSceneChunk(reader, m_video);
     NotifyRestored(plan.events);
     return psx::SnapshotError::Ok;
 }

@@ -258,7 +258,8 @@ ui::Row ChoiceRow(const SettingSpec* p, Settings& st, std::string badge)
         std::string(p->help), std::move(badge));
     // Custom describes manual edits. Keep its label available without making
     // it a no-op step between the last preset and the first.
-    if (p->id == "video.look_preset")
+    constexpr std::array<std::string_view, 2> kPresets{"video.look_preset", "video.scene_preset"};
+    if (std::ranges::contains(kPresets, p->id))
     {
         --row.max;
     }
@@ -469,6 +470,7 @@ std::string SubViewTextId(ui::SubViewKind kind)
         "qol",
         "party_editor",
         "startup",
+        "display_experimental",
     });
     const auto index = static_cast<std::size_t>(kind);
     return std::string("submenu.").append(kIds.at(index));
@@ -531,6 +533,32 @@ ui::SubViewKind GameCategoryFor(const SettingSpec& spec)
     return Kind::GameplaySettings;
 }
 
+struct SceneGroup
+{
+    const char* name;
+    const char* help;
+    static constexpr std::size_t kMaxSettings = 5;
+    std::array<std::string_view, kMaxSettings> settings;
+};
+
+constexpr std::array<SceneGroup, 4> kSceneGroups = {{
+    {"Lighting",
+     "Control how far light travels and how it catches the edges of sprites.",
+     {"video.radiance_cascades", "video.light_intensity", "video.light_reach", "video.light_shafts",
+      "video.rim_lighting"}},
+    {"Shadows",
+     "Ground characters and soften the corners of the scene.",
+     {"video.soft_shadows", "video.shadow_strength", "video.ambient_occlusion"}},
+    {"Time & Weather",
+     "Choose a time of day, a moving sky and local weather outdoors.",
+     {"video.day_night_cycle", "video.environment_light", "video.weather", "video.mist",
+      "video.ambient_particles"}},
+    {"Color & Surfaces",
+     "Adjust the palette, texture detail, water and footstep effects.",
+     {"video.color_grade", "video.scene_detail", "video.water_effects",
+      "video.footstep_particles"}},
+}};
+
 ui::SubViewKind DisplayCategoryFor(std::string_view id)
 {
     using Kind = ui::SubViewKind;
@@ -543,6 +571,12 @@ ui::SubViewKind DisplayCategoryFor(std::string_view id)
         id == "gameplay.input_display" || id == "video.flash_reduction")
     {
         return Kind::DisplayHud;
+    }
+    if (id == "video.scene_preset" ||
+        std::ranges::any_of(kSceneGroups, [id](const auto& group)
+                            { return std::ranges::contains(group.settings, id); }))
+    {
+        return Kind::DisplayExperimental;
     }
     if (id == "video.present_shader" || id == "video.post_aa" || id == "video.display_effect")
     {
@@ -862,6 +896,8 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
                 "Geometry precision, motion smoothing, anti-aliasing and texture scaling.");
     AddCategory(ov, st, t, ui::SubViewKind::DisplayFilters, "Screen Filters",
                 "Output scaling filter, post anti-aliasing and display effects.");
+    AddCategory(ov, st, t, ui::SubViewKind::DisplayExperimental, "Experimental",
+                "Reactive lighting, sprite shadows, light shafts and atmosphere.");
     AddCategory(ov, st, t, ui::SubViewKind::DisplayColor, "Color & Sync",
                 "VSync, dithering, color depth and FMV chroma smoothing.");
     AddCategory(ov, st, t, ui::SubViewKind::DisplayHud, "HUD & Accessibility",
@@ -2047,6 +2083,31 @@ void BuildQualityOfLifeSubView(Settings& st, ui::Model& m, bool vanilla)
     AppendRowGroup(m.sub_rows, "Startup & Title", startup);
 }
 
+void BuildExperimental(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    m.sub_title = "Experimental";
+    if (ov.cfg.vanilla || !AppendSettingById(m.sub_rows, st, "video.scene_preset", false))
+    {
+        return;
+    }
+    for (std::size_t i = 0; i < kSceneGroups.size(); ++i)
+    {
+        const auto& group = kSceneGroups[i];
+        bool& open = ov.menu.scene_groups.at(i);
+        m.sub_rows.push_back(ui::Expander(group.name, open, [&open] { open = !open; }, group.help));
+        if (open)
+        {
+            for (const auto id : group.settings)
+            {
+                if (!id.empty())
+                {
+                    AppendSettingById(m.sub_rows, st, id, false);
+                }
+            }
+        }
+    }
+}
+
 void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     using Kind = ui::SubViewKind;
@@ -2060,6 +2121,12 @@ void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
     if (ov.menu.sub_view == Kind::QualityOfLife)
     {
         BuildQualityOfLifeSubView(st, m, ov.cfg.vanilla);
+        return;
+    }
+
+    if (ov.menu.sub_view == Kind::DisplayExperimental)
+    {
+        BuildExperimental(ov, st, m);
         return;
     }
 

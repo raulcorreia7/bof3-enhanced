@@ -1,6 +1,7 @@
 #pragma once
 
 #include "console/backend.h"
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
 #include "base/math.h"
@@ -281,7 +282,14 @@ enum class PostSlot : std::size_t
     DisplayPre = 9U,
     DisplayMid = 10U,
     DisplayPost = 11U,
-    Count = 12U,
+    LightMask,
+    LightMidpoint,
+    LightScene,
+    LightEven,
+    LightOdd,
+    LightComposite,
+    FieldEffects,
+    Count,
 };
 
 inline constexpr std::size_t kPostSlotCount = static_cast<std::size_t>(PostSlot::Count);
@@ -543,6 +551,25 @@ struct GpuContext : psx::GpuRegisters
     PostFilter post_filter = PostFilter::None;
     PostAaMode post_aa_mode = PostAaMode::None;
     DisplayEffect display_effect = DisplayEffect::None;
+    int radiance_cascades = 0;
+    int soft_shadows = 0;
+    LightControls light_controls;
+    FieldEffects field_effects;
+    std::array<FieldEnvironment, 2> environment{};
+    psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
+    std::array<bool, 2> light_pages{};
+    std::array<bool, 2> light_sources{};
+
+    [[nodiscard]] bool SceneEffectsEnabled() const noexcept
+    {
+        return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled();
+    }
+
+    [[nodiscard]] bool LightingEnabled() const noexcept
+    {
+        return SceneEffectsEnabled() || field_effects.Enabled();
+    }
+
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
     TexturePolicy texture_policy = TexturePolicy::All;
     AspectMode present_aspect_mode = AspectMode::FourThree;
@@ -738,6 +765,7 @@ struct GpuContext : psx::GpuRegisters
     frontend::IOverlayHooks* overlay_hooks = nullptr;
     gpu_detail::DecodePsxFn decode_psx_fn = nullptr;
     gpu_detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
+    void (*scene_filter_fn)(SDL_GPUCommandBuffer*, gpu_detail::PassSource&) = nullptr;
     gpu_detail::PostFilterFn post_filter_fn = nullptr;
 };
 
@@ -865,6 +893,10 @@ void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
 void ApplyPendingWidescreen();
+[[nodiscard]] unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects);
+[[nodiscard]] unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects);
+[[nodiscard]] psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets);
+void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
 void SetViewportClipNow(bool enabled);
 [[nodiscard]] bool IsWidescreenScene() noexcept;
 [[nodiscard]] PresentRect DrawableSafeArea(int width, int height) noexcept;

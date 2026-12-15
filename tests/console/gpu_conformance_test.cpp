@@ -91,6 +91,7 @@ int main()
 #else
 
 #include "console/gpu/precision.h"
+#include "console/gpu/scene.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/libgpu.h"
 #include "console/psyq/precision.h"
@@ -3496,6 +3497,279 @@ void TestTextureBrightmap()
     frontend::SetTextureScale(0);
 }
 
+FieldEnvironment s_field_environment{};
+const void* s_light_actor = nullptr;
+const void* s_light_model = nullptr;
+
+std::uint64_t LightActor(const void* packet, const std::int16_t** anchor)
+{
+    static constexpr std::array<std::int16_t, 2> kFeet{186, 114};
+    if (packet == s_light_actor)
+    {
+        *anchor = kFeet.data();
+        return 1U;
+    }
+    return packet == s_light_model ? 2U : 0U;
+}
+
+void DrawLightScene(bool emitter, int source_x = 100, int page = 0)
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, page, kSwapBufferWidth, kSwapBufferHeight);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    ShowBuffer(page);
+    std::array<OT_TYPE, 2> layers{};
+    ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+    const auto tile =
+        [](OT_TYPE* layer, SDL_Rect rect, std::array<unsigned char, 3> color, bool semi)
+    {
+        auto* t = AllocPrim<TILE>();
+        SetTile(t);
+        SetSemiTrans(t, semi ? 1 : 0);
+        setRGB0(t, color[0], color[1], color[2]);
+        setXY0(t, static_cast<std::int16_t>(rect.x), static_cast<std::int16_t>(rect.y));
+        setWH(t, static_cast<std::int16_t>(rect.w), static_cast<std::int16_t>(rect.h));
+        AddPrim(layer, t);
+        return &t->r0;
+    };
+    tile(layers.data(), {108, 108, 20, 12}, {32, 96, 128}, true);
+    tile(&layers[1], {128, 0, 8, 240}, {0, 0, 0}, false);
+    tile(&layers[1], {source_x, 100, 10, 10}, {192, 64, 0}, emitter);
+    s_light_actor = tile(&layers[1], {180, 90, 12, 24}, {240, 240, 240}, false);
+    s_light_model = tile(&layers[1], {230, 82, 30, 32}, {48, 96, 128}, false);
+    tile(&layers[1], {0, 0, 320, 240}, {48, 96, 128}, false);
+    auto* mode = AllocPrim<DR_MODE>();
+    SetDrawMode(mode, 0, 0, GetTPage(0, 1, 0, 0), nullptr);
+    AddPrim(&layers[1], mode);
+    psx::SetOrderingTableWorldEnd(
+        [](const void* root, FieldEnvironment* field) -> const void*
+        {
+            *field = s_field_environment;
+            return static_cast<const OT_TYPE*>(root) - 1;
+        });
+    psx::SetPrimitiveOwner(&LightActor, {.raised = [](std::uint64_t name) { return name == 2U; }});
+    DrawOTag(&layers[1]);
+    psx::SetPrimitiveOwner(nullptr);
+    s_light_actor = nullptr;
+    s_light_model = nullptr;
+    psx::SetOrderingTableWorldEnd(nullptr);
+    DrawSync(0);
+}
+
+void TestRadianceCascades()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    DrawLightScene(true);
+    const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto original = ReadVram(0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    const auto bytes = frontend::GetVideoStats().vram_used_bytes;
+    for (int quality : {1, 2})
+    {
+        frontend::SetSceneLighting(quality, 0);
+        DrawLightScene(true);
+        const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(ReadVram(0, 0, kSwapBufferWidth, kSwapBufferHeight) == original);
+        CHECK(frontend::GetVideoStats().vram_used_bytes > bytes);
+        const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
+        const auto blocked_pixel = GridIdx(137, 104, kSwapBufferWidth) * 3U;
+        CHECK(lit.at(near_pixel) > base.at(near_pixel));
+        CHECK(lit.at(near_pixel + 2U) == base.at(near_pixel + 2U));
+        CHECK(lit.at(blocked_pixel) == base.at(blocked_pixel));
+        for (int y = 108; y < 120; ++y)
+        {
+            const auto offset = GridIdx(108, y, kSwapBufferWidth) * 3U;
+            CHECK(std::memcmp(lit.data() + offset, base.data() + offset, std::size_t{20} * 3U) ==
+                  0);
+        }
+        DrawLightScene(false, 100, kSwapBufferHeight);
+        const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        ShowBuffer(0);
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
+        ShowBuffer(kSwapBufferHeight);
+        frontend::SetSceneLighting(0, 0);
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == unlit);
+        CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
+    }
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestSoftShadows()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    DrawLightScene(false);
+    const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto bytes = frontend::GetVideoStats().vram_used_bytes;
+    for (int quality : {1, 2})
+    {
+        frontend::SetSceneLighting(0, quality);
+        DrawLightScene(false);
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+        const auto actor = GridIdx(186, 112, kSwapBufferWidth) * 3U;
+        const auto model = GridIdx(240, 110, kSwapBufferWidth) * 3U;
+        const auto ground = GridIdx(240, 115, kSwapBufferWidth) * 3U;
+        CHECK(image.at(ground) < base.at(ground));
+        CHECK(image.at(model) == base.at(model));
+        CHECK(image.at(feet) < base.at(feet));
+        CHECK(image.at(actor) == base.at(actor));
+        frontend::SetSceneLighting(0, 0);
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == base);
+        CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
+    }
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestRestoredLighting()
+{
+    BeginCanvas(1U);
+    frontend::SetSceneLighting(2, 2);
+    DrawLightScene(true);
+    const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    std::vector<std::uint8_t> vram;
+    std::vector<std::uint8_t> gpu;
+    std::vector<std::uint8_t> scene;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram, gpu));
+    frontend::HostVideo().CaptureScene(scene);
+    CHECK(!scene.empty());
+    DrawLightScene(true, 220);
+    CHECK(frontend::RestoreVramAndGpuSnapshot(vram, gpu));
+    const auto plain = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(plain != lit);
+    frontend::HostVideo().RestoreScene(gpu);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == plain);
+    frontend::HostVideo().RestoreScene(scene);
+    std::vector<std::uint8_t> restored;
+    frontend::HostVideo().CaptureScene(restored);
+    CHECK(restored == scene);
+    const auto loaded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(std::ranges::equal(loaded, lit, [](int a, int b) { return std::abs(a - b) <= 1; }));
+    CHECK(frontend::RestoreVramAndGpuSnapshot(vram, gpu));
+    frontend::HostVideo().RestoreScene(restored);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == loaded);
+    frontend::SetSceneLighting(0, 0);
+    frontend::HostVideo().CaptureScene(scene);
+    CHECK(scene.empty());
+}
+
+void TestPausedShadows()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetSceneLighting(0, 2);
+    DrawLightScene(false, 100, kSwapBufferHeight);
+    DrawLightScene(false);
+    frontend::SetInternalResolution(2U);
+    frontend::PresentPausedFrame();
+    const auto resized = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    DrawLightScene(false);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == resized);
+    frontend::SetSceneLighting(0, 0);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) > resized.at(feet));
+    frontend::SetInternalResolution(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestLightControls()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    const auto render = [](int light, int shadows, frontend::LightControls controls)
+    {
+        frontend::SetSceneLighting(light, shadows, controls);
+        DrawLightScene(true);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto base = render(0, 0, {});
+    for (const auto& controls : {frontend::LightControls{.ambient_occlusion = true},
+                                 frontend::LightControls{.rim_lighting = true},
+                                 frontend::LightControls{.light_shafts = true}})
+    {
+        const auto image = render(0, 0, controls);
+        CHECK(image != base);
+        const auto overlay = GridIdx(110, 110, kSwapBufferWidth) * 3U;
+        CHECK(image.at(overlay) == base.at(overlay));
+    }
+    const auto near = GridIdx(96, 104, kSwapBufferWidth) * 3U;
+    const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(render(2, 0, {.light_intensity = 150}).at(near) >
+          render(2, 0, {.light_intensity = 50}).at(near));
+    CHECK(render(2, 0, {.light_reach = 150}) != render(2, 0, {.light_reach = 50}));
+    CHECK(render(0, 2, {.shadow_strength = 150}).at(feet) <
+          render(0, 2, {.shadow_strength = 50}).at(feet));
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestLightDirection()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    const auto shade = [](int source_x)
+    {
+        frontend::SetSceneLighting(2, 0);
+        DrawLightScene(true, source_x);
+        const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        frontend::SetSceneLighting(2, 2);
+        DrawLightScene(true, source_x);
+        const auto cast = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        int difference = 0;
+        for (int y = 115; y < 121; ++y)
+        {
+            for (int x = 172; x < 200; ++x)
+            {
+                const auto offset = GridIdx(x, y, kSwapBufferWidth) * 3U;
+                difference += (x < 186 ? -1 : 1) * (lit.at(offset) - cast.at(offset));
+            }
+        }
+        return difference;
+    };
+    CHECK(shade(162) > 0);
+    CHECK(shade(200) < 0);
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestFieldEffects()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    DrawLightScene(false);
+    const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto check = [&](frontend::FieldEffects effects, FieldEnvironment field, bool changed)
+    {
+        s_field_environment = field;
+        frontend::SetFieldEffects(effects);
+        DrawLightScene(false);
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK((image != base) == changed);
+        CHECK(image == CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
+    };
+    check({.ambient_particles = true}, {SceneMine, 64, 0, 0, 0}, true);
+    check({.environment_light = true}, {SceneWoods, 64, 0, 0, 0}, true);
+    check({.environment_light = true}, {SceneMine, 64, 0, 0, 0}, false);
+    check({.water_effects = true}, {SceneWater, 64, 0, 0, 0}, true);
+    check({.mist = true}, {SceneRoad, 64, 0, 0, 0}, true);
+    check({.mist = true}, {SceneMine, 64, 0, 0, 0}, false);
+    check({.weather = 2}, {SceneMine, 64, 0, 0, 0}, false);
+    for (int mode : {1, 2, 3, 4})
+    {
+        check({.weather = mode}, {SceneRoad, 64, 0, 0, 0}, true);
+        check({.color_grade = mode}, {SceneRoad, 64, 0, 0, 0}, true);
+    }
+    check({.scene_detail = true}, {SceneMine, 64, 0, 0, 0}, true);
+    check({.water_effects = true}, {SceneRoad, 64, 0, 0, 0}, false);
+    check({.footstep_particles = true}, {SceneRoad, 22, 160, 120, 1}, true);
+    check({.footstep_particles = true}, {SceneRoad, 22, 160, 120, 0}, false);
+    frontend::SetFieldEffects({});
+    s_field_environment = {};
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
 void TestSelectiveGlow()
 {
     BeginCanvas(1U);
@@ -4652,6 +4926,55 @@ void TestGpuBusyCounters()
     CHECK(!detail::DrmBusyPercent(before, {{"a", 600U}, {"b", 1U}}, 1000U));
 }
 
+void TestDaylight()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    const auto render = [](int mode, std::uint32_t frame, SceneEnvironment region)
+    {
+        s_field_environment = {region, frame, 0, 0, 0};
+        frontend::SetFieldEffects({.day_night_cycle = mode});
+        DrawLightScene(false);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto noon = render(2, 0, SceneRoad);
+    const auto night = render(4, 0, SceneRoad);
+    CHECK(noon != night);
+    CHECK(render(5, 2250, SceneRoad) == noon);
+    CHECK(render(4, 0, SceneMap) == night);
+    CHECK(render(4, 0, SceneOutdoorBattle) == night);
+    CHECK(render(4, 0, SceneBattle) != night);
+    CHECK(render(5, 6750, SceneRoad) == night);
+    CHECK(render(6, 27000, SceneRoad) == night);
+    CHECK(render(5, 0, SceneRoad) == render(5, 9000, SceneRoad));
+    CHECK(render(1, 0, SceneMine) == render(4, 0, SceneMine));
+    const auto ui_pixel = GridIdx(110, 110, kSwapBufferWidth) * 3U;
+    CHECK(noon.at(ui_pixel) == night.at(ui_pixel));
+    frontend::SetSceneLighting(0, 2);
+    const auto dawn = render(1, 0, SceneRoad);
+    const auto dusk = render(3, 0, SceneRoad);
+    const auto left = GridIdx(178, 118, kSwapBufferWidth) * 3U;
+    const auto right = GridIdx(193, 118, kSwapBufferWidth) * 3U;
+    CHECK(dawn.at(left) > dawn.at(right));
+    CHECK(dusk.at(left) < dusk.at(right));
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({});
+    s_field_environment = {};
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestSceneLighting()
+{
+    TestRadianceCascades();
+    TestSoftShadows();
+    TestPausedShadows();
+    TestRestoredLighting();
+    TestLightDirection();
+    TestLightControls();
+    TestFieldEffects();
+    TestDaylight();
+}
+
 void TestPresentationPipeline()
 {
     TestFieldMotion();
@@ -4678,6 +5001,7 @@ void TestPresentationPipeline()
     TestShadowHashInvalidation();
     TestExtendedTexScaleAlgorithms();
     TestExtendedOutputAndPostMethods();
+    TestSceneLighting();
     TestSelectiveGlow();
     TestGlowPalette();
     TestTextureBrightmap();

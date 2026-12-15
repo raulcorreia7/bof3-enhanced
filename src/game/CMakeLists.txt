@@ -419,6 +419,7 @@ set_target_properties(
         C_EXTENSIONS OFF
         UNITY_BUILD OFF
 )
+target_include_directories(bof3_native_bindings PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(bof3_native_bindings PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_native_bindings PRIVATE ${_port_game_c_args})
 
