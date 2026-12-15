@@ -317,8 +317,7 @@ bool EnsureSamplerTexture(GpuTextureHandle& tex, unsigned& tw, unsigned& th, uns
     }
     if (tex)
     {
-        SubmitCmdAndWait();
-        SDL_WaitForGPUIdle(ActiveGpu().device.get());
+        WaitGpuIdle();
         tex.Reset();
     }
     tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -843,8 +842,7 @@ void ResetTargetsBeforeWideAlloc()
     {
         return;
     }
-    SubmitCmdAndWait();
-    SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    WaitGpuIdle();
     ReleaseWideTargets();
     if (CanDropDisplayTargetsForWide())
     {
@@ -1047,8 +1045,7 @@ void ApplyPendingInternalRes()
     {
         ResolveAllActiveMsaaTargets(cmd);
     }
-    SubmitCmdAndWait();
-    SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    WaitGpuIdle();
     // The guest VRAM only contains the center 320 columns. Keep both display pages
     // until the new render target owns the frozen scene, including the margins.
     auto& gpu = ActiveGpu();

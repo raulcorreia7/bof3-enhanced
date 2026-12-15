@@ -264,7 +264,7 @@ void ReleasePostAndPresentTargets()
 
 void ReleaseGpuResources()
 {
-    SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    WaitGpuIdle();
     for (GpuFenceHandle& fence : ActiveGpu().frame_fences)
     {
         fence.Reset();
@@ -285,7 +285,7 @@ void ReleaseGpuResources()
     ActiveGpu().vram_1x.Reset();
     ActiveGpu().vram_sample.Reset();
     ReleaseScaledTargets();
-    ReleaseTexScaleCache();
+    ReleaseTexScaleCache(true);
     ActiveGpu().sampler.Reset();
     ActiveGpu().linear_sampler.Reset();
     ActiveGpu().vbuf.Reset();
@@ -396,6 +396,15 @@ void SubmitCmdAndWait()
     const GpuFenceHandle fence(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd));
     ResetSubmittedCmd();
     WaitFence(dev, fence);
+}
+
+void WaitGpuIdle()
+{
+    SubmitCmd();
+    if (ActiveGpu().device)
+    {
+        SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    }
 }
 
 void SubmitFrame()
@@ -684,8 +693,7 @@ void ReleaseUnusedPostPasses()
     bool any_drop = false;
     for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {
-        const PostPassResource& slot = ActiveGpu().post_passes[i];
-        if (!want[i] && (slot.pipe || slot.target))
+        if (!want[i] && ActiveGpu().post_passes[i].target)
         {
             any_drop = true;
             break;
@@ -703,7 +711,7 @@ void ReleaseUnusedPostPasses()
     {
         if (!want[i])
         {
-            ActiveGpu().post_passes[i].Reset();
+            ActiveGpu().post_passes[i].ResetTarget();
         }
     }
 }
@@ -839,8 +847,7 @@ void GpuPrepareForSurfaceChange()
         return;
     }
     Draw_FlushBuffer();
-    SubmitCmdAndWait();
-    SDL_WaitForGPUIdle(ActiveGpu().device.get());
+    WaitGpuIdle();
 }
 
 void ApplyPendingDisplaySettings()
@@ -1170,8 +1177,7 @@ void SetWidescreenExtraCols(int extra_cols)
     Draw_FlushBuffer();
     if (ActiveGpu().device && (ActiveGpu().wide_target || ActiveGpu().wide_dst))
     {
-        SubmitCmdAndWait();
-        SDL_WaitForGPUIdle(ActiveGpu().device.get());
+        WaitGpuIdle();
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(render_extra);

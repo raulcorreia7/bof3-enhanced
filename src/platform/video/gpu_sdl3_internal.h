@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <map>
 #include <optional>
 #include <span>
@@ -252,6 +253,7 @@ struct TexScaleEntry
     GpuTextureHandle texture;
     std::uint64_t bytes = 0U;
     std::uint64_t last_used = 0U;
+    std::list<TexScaleKey>::iterator lru_it;
 };
 
 struct BatchTexRun
@@ -299,14 +301,19 @@ struct PostPassResource
     unsigned target_w = 0;
     unsigned target_h = 0;
 
+    void ResetTarget() noexcept
+    {
+        target.Reset();
+        target_w = 0;
+        target_h = 0;
+    }
+
     void Reset() noexcept
     {
         pipe.Reset();
         pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
         pipe_spv = nullptr;
-        target.Reset();
-        target_w = 0;
-        target_h = 0;
+        ResetTarget();
     }
 };
 
@@ -735,6 +742,7 @@ struct GpuContext : psx::GpuRegisters
     std::unordered_map<gpu_detail::TexScaleKey, gpu_detail::TexScaleEntry,
                        gpu_detail::TexScaleKeyHash>
         tex_scale_cache;
+    std::list<gpu_detail::TexScaleKey> tex_scale_lru;
     std::uint64_t tex_scale_cache_bytes = 0U;
     std::uint64_t tex_scale_budget_bytes = gpu_detail::kDefaultTexScaleCacheBudgetBytes;
     std::uint64_t tex_scale_clock = 0U;
@@ -865,6 +873,7 @@ void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
 SDL_GPUCommandBuffer* AcquireCmd();
 void SubmitCmd();
 void SubmitCmdAndWait();
+void WaitGpuIdle();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
@@ -917,7 +926,7 @@ void ClearUploadCache();
 void MarkShadowTilesValid(const SDL_Rect& rect) noexcept;
 void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept;
 [[nodiscard]] bool AreShadowTilesValid(const SDL_Rect& rect) noexcept;
-void ReleaseTexScaleCache();
+void ReleaseTexScaleCache(bool gpu_already_idle = false);
 void ResetTexScaleTransferCursor() noexcept;
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
 [[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
