@@ -63,7 +63,6 @@ if(BOF3_SHARED_GAME_MODULE)
         ../../game/title/enhanced.cpp
         ../../game/module_entry.cpp
     )
-    bof3_configure_shared_game_module(bof3_game_module ENGINE bof3-enhanced)
     target_link_libraries(
         bof3_game_module
         PRIVATE
@@ -100,6 +99,7 @@ if(BOF3_SHARED_GAME_MODULE)
     if(TARGET content::retail)
         target_link_libraries(bof3_game_module PRIVATE content::retail)
     endif()
+    bof3_configure_shared_game_module(bof3_game_module ENGINE bof3-enhanced)
 elseif(BOF3_ANDROID_APP OR IOS)
     target_sources(bof3-enhanced PRIVATE ../../game/qol/desert_directions.cpp ../../game/title/enhanced.cpp)
     if(BOF3_SIM)

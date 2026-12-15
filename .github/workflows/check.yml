@@ -205,8 +205,15 @@ jobs:
   linux-release-clang:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
-    # Match the release toolchain's baseline x86-64 runtime.
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Keep the release runtime at baseline x86-64.
+          - {check: release, os: ubuntu-24.04}
+          # Clang 18 with libstdc++ 13 lacks std::expected.
+          - {check: clang, os: ubuntu-26.04}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -232,11 +239,12 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+          key: ccache-linux-${{ matrix.check }}-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
           restore-keys: |
-            ccache-linux-rel-clang-${{ steps.pin.outputs.rev }}-
-            ccache-linux-rel-clang-
+            ccache-linux-${{ matrix.check }}-${{ steps.pin.outputs.rev }}-
+            ccache-linux-${{ matrix.check }}-
       - name: Package & verify Release LTO (linux-x64-release)
+        if: matrix.check == 'release'
         run: |
           make build PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"
           packages="$(tools/package.sh build/linux-x64-release)"
@@ -244,6 +252,7 @@ jobs:
           test "${#archives[@]}" -eq 2
           for archive in "${archives[@]}"; do tools/verify-release.sh "$archive"; done
       - name: Build and test Clang (linux-x64-clang)
+        if: matrix.check == 'clang'
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
           cmake --build --preset linux-x64-clang
@@ -410,8 +419,13 @@ jobs:
         run: tools/bootstrap.sh
       - name: Install build tools
         run: |
-          brew install ninja ccache molten-vk
-          echo "SDL_VULKAN_LIBRARY=$(brew --prefix molten-vk)/lib/libMoltenVK.dylib" >> "$GITHUB_ENV"
+          brew install ninja ccache
+          # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
+          libs="/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/Current/Libraries"
+          test -f "$libs/vk_swiftshader_icd.json"
+          test -f "$libs/libvulkan.dylib"
+          echo "VK_ICD_FILENAMES=$libs/vk_swiftshader_icd.json" >> "$GITHUB_ENV"
+          echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

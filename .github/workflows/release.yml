@@ -136,8 +136,13 @@ jobs:
       - name: Install macOS build tools
         if: runner.os == 'macOS'
         run: |
-          brew install ninja molten-vk
-          echo "SDL_VULKAN_LIBRARY=$(brew --prefix molten-vk)/lib/libMoltenVK.dylib" >> "$GITHUB_ENV"
+          brew install ninja
+          # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
+          libs="/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/Current/Libraries"
+          test -f "$libs/vk_swiftshader_icd.json"
+          test -f "$libs/libvulkan.dylib"
+          echo "VK_ICD_FILENAMES=$libs/vk_swiftshader_icd.json" >> "$GITHUB_ENV"
+          echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
       - name: Read pinned bof3-decomp submodule revision
         id: pin
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
