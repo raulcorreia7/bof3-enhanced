@@ -1,6 +1,6 @@
 #include "../test_util.h"
 #include "base/fs.h"
-#include "base/worker.h"
+#include "engine/worker.h"
 
 #include <atomic>
 #include <chrono>

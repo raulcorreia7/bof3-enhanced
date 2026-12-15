@@ -5,10 +5,10 @@ message: UI modules must draw through ui::Canvas instead of calling Backend::Add
 files:
   - "src/ui/screens/**"
   - "src/ui/toolkit/**"
-  - "src/base/localization.cpp"
-  - "src/base/localization.h"
-  - "src/base/utf8.cpp"
-  - "src/base/utf8.h"
+  - "src/engine/localization.cpp"
+  - "src/engine/localization.h"
+  - "src/engine/utf8.cpp"
+  - "src/engine/utf8.h"
 ignores:
   - "src/ui/toolkit/canvas.h"
   - "src/ui/toolkit/canvas.cpp"

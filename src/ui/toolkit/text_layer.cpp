@@ -1,7 +1,7 @@
 #include "ui/toolkit/text_layer.h"
 
-#include "base/localization.h"
-#include "base/utf8.h"
+#include "engine/localization.h"
+#include "engine/utf8.h"
 #include "platform/video/video.h"
 #include "runtime/machine.h"
 #include "runtime/text_output.h"

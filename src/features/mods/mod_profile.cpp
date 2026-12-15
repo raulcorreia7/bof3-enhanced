@@ -1,7 +1,7 @@
 #include "features/mods/mod_profile.h"
 
-#include "runtime/settings/options.h"
-#include "runtime/settings/settings_table.h"
+#include "engine/settings/options.h"
+#include "engine/settings/settings_table.h"
 
 #include <algorithm>
 #include <cstddef>

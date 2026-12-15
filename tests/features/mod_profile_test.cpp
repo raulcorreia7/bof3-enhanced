@@ -1,6 +1,6 @@
 #include "../test_util.h"
+#include "engine/settings/options.h"
 #include "features/mods/mod_profile.h"
-#include "runtime/settings/options.h"
 
 #include <array>
 #include <cstdio>

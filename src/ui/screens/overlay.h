@@ -1,10 +1,10 @@
 #pragma once
 
+#include "engine/diagnostics/metrics.h"
+#include "engine/input/keybindings.h"
+#include "engine/settings/options.h"
 #include "features/mods/v1/manifest.h"
-#include "runtime/diagnostics/metrics.h"
 #include "runtime/game.h"
-#include "runtime/input/keybindings.h"
-#include "runtime/settings/options.h"
 
 #include <cstddef>
 #include <cstdint>

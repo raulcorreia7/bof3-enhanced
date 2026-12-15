@@ -1,5 +1,5 @@
-#include "base/localization.h"
-#include "base/utf8.h"
+#include "engine/localization.h"
+#include "engine/utf8.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"

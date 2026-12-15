@@ -6,6 +6,6 @@ valid:
   - '#include "runtime/game.h"'
 invalid:
   - '#include "features/cheats/cheats.h"'
-  - '#include "runtime/saves/save_cli.h"'
-  - '#include "runtime/settings/options.h"'
+  - '#include "engine/saves/save_cli.h"'
+  - '#include "engine/settings/options.h"'
   - '#include "runtime/sim_setup.h"'

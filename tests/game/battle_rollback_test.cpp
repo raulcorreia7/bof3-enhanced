@@ -3,10 +3,10 @@
 #include "game/descriptor.h"
 
 #include "base/os.h"
+#include "engine/diagnostics/observe.h"
+#include "engine/input/keybindings.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include "runtime/diagnostics/observe.h"
-#include "runtime/input/keybindings.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
 

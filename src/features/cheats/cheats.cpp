@@ -1,9 +1,9 @@
 #include "features/cheats/cheats.h"
 
 #include "base/math.h"
+#include "engine/settings/options.h"
 #include "features/registry.h"
 #include "runtime/gameplay.h"
-#include "runtime/settings/options.h"
 
 #include <array>
 #include <cstddef>
