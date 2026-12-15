@@ -1,8 +1,6 @@
 #include "features/mods/mod_store.h"
 #include "platform/net/http_client.h"
-
 #include <picosha2.h>
-#include <zip.h>
 
 #include <cstddef>
 #include <cstdio>
@@ -13,6 +11,7 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#include <zip.h>
 
 namespace
 {

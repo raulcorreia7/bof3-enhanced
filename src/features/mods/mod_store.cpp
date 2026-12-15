@@ -4,7 +4,6 @@
 #include "features/mods/v1/manifest.h"
 #include "platform/net/http_client.h"
 #include "runtime/pack_archive.h"
-
 #include <picosha2.h>
 #include <toml++/toml.hpp>
 
@@ -36,18 +35,14 @@ constexpr std::size_t kMaxManifestBytes = 256UZ * 1024UZ;
     {
         return false;
     }
-    return std::ranges::all_of(text,
-                               [](char ch) noexcept
-                               {
-                                   return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
-                               });
+    return std::ranges::all_of(text, [](char ch) noexcept
+                               { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); });
 }
 
 [[nodiscard]] std::string NormalizeLower(std::string_view text)
 {
     std::string out(text);
-    std::ranges::transform(out, out.begin(),
-                           [](unsigned char ch) noexcept
+    std::ranges::transform(out, out.begin(), [](unsigned char ch) noexcept
                            { return static_cast<char>(std::tolower(ch)); });
     return out;
 }
@@ -99,8 +94,7 @@ constexpr std::size_t kMaxManifestBytes = 256UZ * 1024UZ;
     }
     const std::string sha_lower = NormalizeLower(*sha);
     if (!IsValidStorePackId(*id) || name->empty() || !platform::net::IsAllowedModStoreUrl(*url) ||
-        !IsLowerHex64(sha_lower) || *bytes <= 0 ||
-        std::cmp_greater(*bytes, kMaxModPackBytes))
+        !IsLowerHex64(sha_lower) || *bytes <= 0 || std::cmp_greater(*bytes, kMaxModPackBytes))
     {
         return false;
     }
@@ -120,12 +114,9 @@ bool IsValidStorePackId(std::string_view id) noexcept
     {
         return false;
     }
-    return std::ranges::all_of(id,
-                               [](char ch) noexcept
-                               {
-                                   return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
-                                          ch == '-';
-                               });
+    return std::ranges::all_of(
+        id, [](char ch) noexcept
+        { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-'; });
 }
 
 StoreCatalogResult ParseModCatalog(std::string_view toml_text)
@@ -179,8 +170,7 @@ StoreCatalogResult FetchModCatalog(std::string_view url)
     return ParseModCatalog(text);
 }
 
-StoreActionResult InstallModFromBytes(const StorePackEntry& entry,
-                                      std::span<const std::byte> data,
+StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
                                       const std::filesystem::path& mods_dir)
 {
     if (!IsValidStorePackId(entry.id) || mods_dir.empty())

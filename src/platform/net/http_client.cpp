@@ -150,8 +150,7 @@ struct WinHttpHandle
     WinHttpSetTimeouts(session.handle, kConnectTimeoutMs, kConnectTimeoutMs, kTransferTimeoutMs,
                        kTransferTimeoutMs);
 
-    const WinHttpHandle conn{
-        WinHttpConnect(session.handle, host_buf.data(), comps.nPort, 0U)};
+    const WinHttpHandle conn{WinHttpConnect(session.handle, host_buf.data(), comps.nPort, 0U)};
     if (conn.handle == nullptr)
     {
         result.error = "Failed to connect to GitHub";
