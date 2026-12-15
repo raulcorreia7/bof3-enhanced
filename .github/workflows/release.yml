@@ -12,7 +12,7 @@ on:
       flavor:
         description: Flavours to build
         type: choice
-        options: [enhanced, all, classic]
+        options: [all, enhanced, classic]
         default: enhanced
       publish_draft:
         description: Stage the selected edition as a draft when running on a version tag
