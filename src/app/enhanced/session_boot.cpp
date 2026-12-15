@@ -16,7 +16,6 @@
 #include "features/registry.h"
 #ifdef BOF3_MOD_MANAGER
 #include "engine/media/opening.h"
-#include "engine/pack_archive.h"
 #include "features/mods/mod_store.h"
 #endif
 #ifdef BOF3_TEXTURE_PACK
@@ -1304,23 +1303,18 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
 #ifdef BOF3_MOD_MANAGER
 static void InstallOpeningFromMods(const Session& app, bool buffered)
 {
-    PackSet mod_packs;
-    bool added = false;
+    AssetSource mod_assets;
     for (const auto& item : app.mods.Items())
     {
         if (!item.enabled || item.pack.filename.empty())
         {
             continue;
         }
-        if (auto archive = PackArchive::Open(item.pack.filename))
-        {
-            mod_packs.Add(std::move(archive));
-            added = true;
-        }
+        (void)mod_assets.Mount(item.pack.filename, MountPriority::Prepend);
     }
-    if (added)
+    if (mod_assets.MountCount() > 0U)
     {
-        media::InstallOpening(mod_packs, app.options.opening_tier, buffered);
+        media::InstallOpening(mod_assets, app.options.opening_tier, buffered);
     }
 }
 
@@ -1332,9 +1326,17 @@ static void InstallOpeningIfAvailable(const Session& app)
     }
     const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
                           !frontend::IsWindowlessVideoDriver();
-    if (app.options.pack_files)
+    if (!app.options.packs.empty())
     {
-        media::InstallOpening(*app.options.pack_files, app.options.opening_tier, buffered);
+        AssetSource pack_assets;
+        for (const auto& pack_path : app.options.packs)
+        {
+            (void)pack_assets.Mount(pack_path, MountPriority::Prepend);
+        }
+        if (pack_assets.MountCount() > 0U)
+        {
+            media::InstallOpening(pack_assets, app.options.opening_tier, buffered);
+        }
         return;
     }
     InstallOpeningFromMods(app, buffered);

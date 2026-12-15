@@ -1,10 +1,12 @@
 #include "engine/pack_archive.h"
 
+#include "base/strings.h"
+#include "engine/asset_source.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -22,105 +24,16 @@ namespace engine
 {
 namespace
 {
-constexpr std::size_t kMaxPathBytes = 4096;
-constexpr std::size_t kMaxNameBytes = 255;
-
-bool IsSeparator(char c)
-{
-    return c == '/' || c == '\\';
-}
-
-bool IsForbidden(char c)
-{
-    constexpr auto kDelete = 0x7f;
-    const auto byte = static_cast<unsigned char>(c);
-    return byte < ' ' || byte == kDelete || c == ':' || c == ';';
-}
-
-// Drops an ISO 9660 version (";1") and the '.' it leaves on a name without an extension.
-std::string_view StripVersion(std::string_view name)
-{
-    const auto mark = name.rfind(';');
-    if (mark == std::string_view::npos || mark + 1 == name.size() ||
-        !std::ranges::all_of(name.substr(mark + 1), [](char c) { return c >= '0' && c <= '9'; }))
-    {
-        return name;
-    }
-    name = name.substr(0, mark);
-    if (name.size() > 1 && name.ends_with('.'))
-    {
-        name.remove_suffix(1);
-    }
-    return name;
-}
-
-// Path components without "." and empty ones; nullopt for any "..".
-std::optional<std::vector<std::string_view>> SplitNames(std::string_view path)
-{
-    std::vector<std::string_view> names;
-    while (!path.empty())
-    {
-        const auto end = std::ranges::find_if(path, IsSeparator) - path.begin();
-        const auto name = path.substr(0, static_cast<std::size_t>(end));
-        path.remove_prefix(std::min(path.size(), static_cast<std::size_t>(end) + 1));
-        if (name == "..")
-        {
-            return std::nullopt;
-        }
-        if (!name.empty() && name != ".")
-        {
-            names.push_back(name);
-        }
-    }
-    return names;
-}
-
-bool ValidName(std::string_view name)
-{
-    return !name.empty() && name != "." && name != ".." && name.size() <= kMaxNameBytes &&
-           std::ranges::none_of(name, IsForbidden);
-}
-
-// Appends one component to a canonical key; false when the name is not allowed.
-bool AppendName(std::string& key, std::string_view name)
-{
-    if (!ValidName(name))
-    {
-        return false;
-    }
-    if (!key.empty())
-    {
-        key += '/';
-    }
-    std::ranges::transform(name, std::back_inserter(key), [](char c)
-                           { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-    return true;
-}
-
 // The canonical key of a file: relative, '/' separated, ASCII lowercase, no empty, "." or ".."
-// components, and no version suffix.
+// components, and no version suffix. Delegates traversal and character checks to AssetSource.
 std::optional<std::string> Normalize(std::string_view path)
 {
-    if (path.empty() || path.size() > kMaxPathBytes || IsSeparator(path.front()) ||
-        IsSeparator(path.back()))
+    const auto normalized = AssetSource::NormalizePath(path);
+    if (!normalized)
     {
         return std::nullopt;
     }
-    auto names = SplitNames(path);
-    if (!names || names->empty())
-    {
-        return std::nullopt;
-    }
-    names->back() = StripVersion(names->back());
-    std::string result;
-    for (const auto name : *names)
-    {
-        if (!AppendName(result, name))
-        {
-            return std::nullopt;
-        }
-    }
-    return result;
+    return core::LowerAscii(*normalized);
 }
 
 // An entry's header is complete, readable and within the limits; `total` is what came before it.

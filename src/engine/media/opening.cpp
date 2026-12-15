@@ -1,15 +1,18 @@
 #include "engine/media/opening.h"
 
 #include "base/log.h"
-#include "engine/pack_archive.h"
+#include "engine/asset_source.h"
 #include "engine/settings/options.h"
 #include "platform/video/mpeg1.h"
 #include "platform/video/video.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace engine::media
 {
@@ -32,22 +35,24 @@ bool Eligible(int height, int limit, bool automatic)
     return height == 0 || (automatic ? height <= limit : height == limit);
 }
 
-bool TryOpening(const PackSet& packs, const Candidate& stream, std::uint64_t size, OpeningTier tier,
-                int limit, bool buffered)
+bool TryOpening(const IAssetSource& assets, const Candidate& stream, std::uint64_t size,
+                OpeningTier tier, int limit, bool buffered)
 {
-    constexpr auto kMaxBytes = PackLimits{}.max_file_size;
+    constexpr std::size_t kMaxBytes = 64UZ * 1024 * 1024;
     if (size == 0 || size > kMaxBytes)
     {
         return false;
     }
-    auto bytes = packs.ReadAll(stream.path, kMaxBytes);
-    if (!bytes || bytes->size() != size)
+    const auto raw = assets.ReadAll(stream.path, kMaxBytes);
+    if (!raw || raw->size() != size)
     {
         return false;
     }
+    std::vector<std::byte> bytes(raw->size());
+    std::memcpy(bytes.data(), raw->data(), raw->size());
     const bool automatic = tier == OpeningTier::Auto;
     const auto exact = automatic ? stream.height : static_cast<int>(tier);
-    auto movie = frontend::media::OpenMovie(std::move(*bytes), exact, automatic, limit, buffered);
+    auto movie = frontend::media::OpenMovie(std::move(bytes), exact, automatic, limit, buffered);
     if (!movie)
     {
         return false;
@@ -58,7 +63,7 @@ bool TryOpening(const PackSet& packs, const Candidate& stream, std::uint64_t siz
 }
 }
 
-void InstallOpening(const PackSet& packs, OpeningTier tier, bool buffered)
+void InstallOpening(const IAssetSource& assets, OpeningTier tier, bool buffered)
 {
     if (tier == OpeningTier::Native)
     {
@@ -69,7 +74,7 @@ void InstallOpening(const PackSet& packs, OpeningTier tier, bool buffered)
     bool found = false;
     for (const auto& stream : kStreams)
     {
-        const auto size = packs.FileSize(stream.path);
+        const auto size = assets.FileSize(stream.path);
         if (!size)
         {
             continue;
@@ -79,7 +84,7 @@ void InstallOpening(const PackSet& packs, OpeningTier tier, bool buffered)
         {
             continue;
         }
-        if (TryOpening(packs, stream, *size, tier, limit, buffered))
+        if (TryOpening(assets, stream, *size, tier, limit, buffered))
         {
             return;
         }

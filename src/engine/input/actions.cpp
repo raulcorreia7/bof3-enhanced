@@ -1,24 +1,18 @@
 #include "engine/input/actions.h"
 
 #include "base/log.h"
-#include "base/strings.h"
-#include "engine/input/input_sdl.h"
+#include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "engine/worker.h"
+#include "platform/input/input_sdl.h"
 #include "platform/input/pad_input.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_joystick.h>
-#include <SDL3/SDL_keyboard.h>
-#include <SDL3/SDL_scancode.h>
-#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -30,8 +24,7 @@ namespace engine
 {
 namespace
 {
-constexpr float kNsPerUs = static_cast<float>(SDL_NS_PER_US);
-constexpr int kRumbleActivityThreshold = static_cast<int>(SDL_JOYSTICK_AXIS_MAX * 0.3F);
+constexpr float kNsPerUs = 1000.0F;
 
 using KeyChord = Chord<int>;
 
@@ -50,37 +43,14 @@ void ApplyFixedBack(InputLayer layer, ActionMask& keys, PadDeviceState& pad)
     }
 }
 
-bool ScancodeDown(int raw_code, const bool* state, int key_count)
-{
-    const auto code = static_cast<SDL_Scancode>(raw_code);
-    const auto check = [state, key_count](SDL_Scancode sc)
-    {
-        const auto idx = static_cast<int>(sc);
-        return idx >= 0 && idx < key_count && state[idx];
-    };
-    static constexpr std::array<std::pair<SDL_Scancode, SDL_Scancode>, 3> kModPairs = {{
-        {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL},
-        {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT},
-        {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT},
-    }};
-    for (const auto& [left, right] : kModPairs)
-    {
-        if (code == left)
-        {
-            return check(left) || check(right);
-        }
-    }
-    return check(code);
-}
-
-bool KeyChordPressed(const KeyChord& chord, const bool* state, int key_count)
+bool KeyChordPressed(const KeyChord& chord, std::span<const bool> state)
 {
     if (chord.tokens.empty())
     {
         return false;
     }
-    return std::ranges::all_of(chord.tokens, [state, key_count](int code)
-                               { return ScancodeDown(code, state, key_count); });
+    return std::ranges::all_of(chord.tokens, [state](int code)
+                               { return frontend::IsKeyScancodeDown(code, state); });
 }
 
 void AppendHiddenTokens(const KeyChord& chord, std::vector<int>& codes)
@@ -94,11 +64,11 @@ bool KeyChordBlocked(const KeyChord& chord, std::span<const int> hidden)
                                { return std::ranges::find(hidden, code) != hidden.end(); });
 }
 
-bool MatchesShellKeyPass(const KeyChord& chord, const bool* state, int key_count, bool multi_key,
+bool MatchesShellKeyPass(const KeyChord& chord, std::span<const bool> state, bool multi_key,
                          std::span<const int> hidden)
 {
     const bool is_multi = chord.tokens.size() >= 2U;
-    if (is_multi != multi_key || !KeyChordPressed(chord, state, key_count))
+    if (is_multi != multi_key || !KeyChordPressed(chord, state))
     {
         return false;
     }
@@ -111,37 +81,12 @@ constexpr std::uint64_t kNsPerMs = 1'000'000U;
 
 int ResolveKeyName(std::string_view name)
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(name));
-    if (lower.empty() || lower == "none" || lower == "unbound")
-    {
-        return static_cast<int>(SDL_SCANCODE_UNKNOWN);
-    }
+    return frontend::ResolveKeyScancode(name);
+}
 
-    static constexpr struct
-    {
-        std::string_view alias;
-        SDL_Scancode code;
-    } kAliases[] = {
-        {"enter", SDL_SCANCODE_RETURN},   {"esc", SDL_SCANCODE_ESCAPE},
-        {"spacebar", SDL_SCANCODE_SPACE}, {"shift", SDL_SCANCODE_LSHIFT},
-        {"lshift", SDL_SCANCODE_LSHIFT},  {"rshift", SDL_SCANCODE_RSHIFT},
-        {"ctrl", SDL_SCANCODE_LCTRL},     {"lctrl", SDL_SCANCODE_LCTRL},
-        {"rctrl", SDL_SCANCODE_RCTRL},    {"alt", SDL_SCANCODE_LALT},
-        {"lalt", SDL_SCANCODE_LALT},      {"ralt", SDL_SCANCODE_RALT},
-        {"arrowup", SDL_SCANCODE_UP},     {"arrowdown", SDL_SCANCODE_DOWN},
-        {"arrowleft", SDL_SCANCODE_LEFT}, {"arrowright", SDL_SCANCODE_RIGHT},
-        {"back", SDL_SCANCODE_BACKSPACE}, {"del", SDL_SCANCODE_DELETE},
-    };
-
-    for (const auto& entry : kAliases)
-    {
-        if (entry.alias == lower)
-        {
-            return static_cast<int>(entry.code);
-        }
-    }
-    const std::string owned(core::TrimAscii(name));
-    return static_cast<int>(SDL_GetScancodeFromName(owned.c_str()));
+CSDLInput::CSDLInput(DiskWorker* worker)
+    : m_worker(worker), m_event_listener(frontend::CreateSdlInputEventListener(*this, m_touch))
+{
 }
 
 CSDLInput::~CSDLInput()
@@ -153,7 +98,7 @@ void CSDLInput::CompileBindings(const Keybindings& bindings)
 {
     m_current_bindings = bindings;
     CompileChords(
-        bindings.keys, static_cast<int>(SDL_SCANCODE_UNKNOWN), ResolveKeyName,
+        bindings.keys, 0, ResolveKeyName,
         [](const std::string& name)
         {
             core::Log::Warn(
@@ -255,10 +200,9 @@ void CSDLInput::DrainHotplug()
 
 void CSDLInput::AddGamepad(std::uint32_t id)
 {
-    if (SDL_Gamepad* pad = m_pads.Add(id, true))
+    PadDeviceState initial{};
+    if (frontend::AddGamepadAndMerge(m_pads, id, true, initial))
     {
-        PadDeviceState initial{};
-        frontend::MergeGamepadState(pad, initial);
         m_router.SuppressCurrentHeld(0U, initial);
         m_connected_pad_count = m_pads.ConnectedCount();
     }
@@ -272,37 +216,28 @@ void CSDLInput::RemoveGamepad(std::uint32_t id)
     }
 }
 
-void CSDLInput::OnEvent(const SDL_Event& event)
+void CSDLInput::OnGamepadHotplug(std::uint32_t id, bool added)
 {
-    if (!m_active)
+    if (m_active)
     {
-        return;
+        EnqueueHotplug(id, added);
     }
-    switch (event.type)
+}
+
+void CSDLInput::OnGamepadActivity(std::uint32_t id)
+{
+    if (m_active)
     {
-    case SDL_EVENT_GAMEPAD_ADDED:
-        EnqueueHotplug(static_cast<std::uint32_t>(event.gdevice.which), true);
-        break;
-    case SDL_EVENT_GAMEPAD_REMOVED:
-        EnqueueHotplug(static_cast<std::uint32_t>(event.gdevice.which), false);
-        break;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        m_pads.NoteActivity(static_cast<std::uint32_t>(event.gbutton.which));
-        break;
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (std::abs(static_cast<int>(event.gaxis.value)) > kRumbleActivityThreshold)
-        {
-            m_pads.NoteActivity(static_cast<std::uint32_t>(event.gaxis.which));
-        }
-        break;
-    case SDL_EVENT_WINDOW_FOCUS_LOST:
-    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        m_pads.NoteActivity(id);
+    }
+}
+
+void CSDLInput::OnInputFocusLost()
+{
+    if (m_active)
+    {
         StopRumble();
-        break;
-    default:
-        break;
     }
-    m_touch.Events().OnEvent(event);
 }
 
 void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
@@ -322,7 +257,7 @@ void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
     }
 }
 
-ActionMask CSDLInput::ReadShellKeyboardActions(const bool* state, int key_count,
+ActionMask CSDLInput::ReadShellKeyboardActions(std::span<const bool> state,
                                                std::vector<int>& hidden) const
 {
     ActionMask mask = 0U;
@@ -332,7 +267,7 @@ ActionMask CSDLInput::ReadShellKeyboardActions(const bool* state, int key_count,
         {
             for (const KeyChord& chord : m_key_chords[i])
             {
-                if (MatchesShellKeyPass(chord, state, key_count, multi_key, hidden))
+                if (MatchesShellKeyPass(chord, state, multi_key, hidden))
                 {
                     mask |= (ActionMask{1U} << i);
                     AppendHiddenTokens(chord, hidden);
@@ -345,30 +280,26 @@ ActionMask CSDLInput::ReadShellKeyboardActions(const bool* state, int key_count,
 
 ActionMask CSDLInput::ReadKeyboardActions() const
 {
-    int key_count = 0;
-    const bool* state = SDL_GetKeyboardState(&key_count);
-    if (state == nullptr || key_count <= 0)
+    const std::span<const bool> state = frontend::KeyboardState();
+    if (state.empty())
     {
         return 0U;
     }
     m_hidden_keys_scratch.clear();
-    ActionMask mask = ReadShellKeyboardActions(state, key_count, m_hidden_keys_scratch);
+    ActionMask mask = ReadShellKeyboardActions(state, m_hidden_keys_scratch);
     const std::span<const int> hidden(m_hidden_keys_scratch);
     for (std::size_t i = 0; i < kPadButtonCount; ++i)
     {
         const bool pressed = std::ranges::any_of(
-            m_key_chords[i],
-            [state, key_count, hidden](const KeyChord& chord)
-            {
-                return KeyChordPressed(chord, state, key_count) && !KeyChordBlocked(chord, hidden);
-            });
+            m_key_chords[i], [state, hidden](const KeyChord& chord)
+            { return KeyChordPressed(chord, state) && !KeyChordBlocked(chord, hidden); });
         if (pressed)
         {
             mask |= (ActionMask{1U} << i);
         }
     }
     if (m_escape_unbound && m_router.Layer() == InputLayer::Game &&
-        ScancodeDown(m_escape_code, state, key_count))
+        frontend::IsKeyScancodeDown(m_escape_code, state))
     {
         mask |= kMenuActionBit;
     }
@@ -377,10 +308,10 @@ ActionMask CSDLInput::ReadKeyboardActions() const
 
 PadDeviceState CSDLInput::ReadGamepadState()
 {
-    const std::uint64_t t0 = SDL_GetTicksNS();
+    const std::uint64_t t0 = frontend::InputTicksNs();
     PadDeviceState out{};
     m_connected_pad_count = m_pads.Sample(out);
-    const std::uint64_t t1 = SDL_GetTicksNS();
+    const std::uint64_t t1 = frontend::InputTicksNs();
     m_last_pad_poll_us = static_cast<float>(t1 - t0) / kNsPerUs;
     m_last_pad_poll_ns = t1;
     return out;
@@ -401,7 +332,7 @@ void CSDLInput::Install(std::filesystem::path file)
     m_connected_pad_count = m_pads.Sample(initial);
     m_router.SuppressCurrentHeld(0U, initial);
     m_registered_listener = true;
-    frontend::SetHostEventListener(frontend::HostEventPriority::Input, this);
+    frontend::SetHostEventListener(frontend::HostEventPriority::Input, m_event_listener.get());
 
     if (!m_file.empty())
     {
@@ -418,7 +349,8 @@ void CSDLInput::Close()
 {
     if (m_registered_listener)
     {
-        frontend::RemoveHostEventListener(frontend::HostEventPriority::Input, this);
+        frontend::RemoveHostEventListener(frontend::HostEventPriority::Input,
+                                          m_event_listener.get());
         m_registered_listener = false;
     }
     if (m_watching_file && m_worker != nullptr)

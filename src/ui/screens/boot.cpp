@@ -1,7 +1,7 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/raii.h"
-#include "engine/input/input_sdl.h"
+#include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "platform/video/video.h"

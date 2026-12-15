@@ -48,9 +48,9 @@ public:
 
     void Reset() noexcept;
 
-    [[nodiscard]] LoadingTurboPlan
-    Plan(bool policy_enabled, bool cd_or_emi_loading, bool overlay_blocking,
-         std::chrono::steady_clock::time_point now) noexcept;
+    [[nodiscard]] LoadingTurboPlan Plan(bool policy_enabled, bool cd_or_emi_loading,
+                                        bool overlay_blocking,
+                                        std::chrono::steady_clock::time_point now) noexcept;
 
     [[nodiscard]] LoadingTurboStats Stats() const noexcept { return m_stats; }
 

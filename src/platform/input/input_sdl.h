@@ -1,0 +1,41 @@
+#pragma once
+
+#include "console/pad_bits.h"
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string_view>
+
+namespace frontend
+{
+
+class GamepadPool;
+class IEventListener;
+class TouchInput;
+
+class IInputEventSink
+{
+public:
+    IInputEventSink() = default;
+    IInputEventSink(const IInputEventSink&) = delete;
+    IInputEventSink& operator=(const IInputEventSink&) = delete;
+    virtual ~IInputEventSink() = default;
+
+    virtual void OnGamepadHotplug(std::uint32_t id, bool added) = 0;
+    virtual void OnGamepadActivity(std::uint32_t id) = 0;
+    virtual void OnInputFocusLost() = 0;
+};
+
+[[nodiscard]] int ResolveKeyScancode(std::string_view name);
+[[nodiscard]] std::span<const bool> KeyboardState() noexcept;
+[[nodiscard]] bool IsKeyScancodeDown(int scancode, std::span<const bool> state) noexcept;
+[[nodiscard]] std::uint64_t InputTicksNs() noexcept;
+
+[[nodiscard]] bool AddGamepadAndMerge(GamepadPool& pool, std::uint32_t id, bool log_events,
+                                      psx::PadDeviceState& out);
+
+[[nodiscard]] std::unique_ptr<IEventListener> CreateSdlInputEventListener(IInputEventSink& sink,
+                                                                          TouchInput& touch);
+
+} // namespace frontend

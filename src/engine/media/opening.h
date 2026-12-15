@@ -4,11 +4,11 @@
 
 namespace engine
 {
-class PackSet;
+class IAssetSource;
 enum class OpeningTier : std::uint16_t;
 
 namespace media
 {
-void InstallOpening(const PackSet& packs, OpeningTier tier, bool buffered);
+void InstallOpening(const IAssetSource& assets, OpeningTier tier, bool buffered);
 }
 }
