@@ -21,7 +21,7 @@ rule:
         field: path
         any:
           - kind: string_literal
-            regex: '^"(app/enhanced/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|runtime/(input|media|settings)/|runtime/saves/(save_cli|saves)\.h|runtime/diagnostics/(audio_recorder|build_info|crash|metrics|observe|spu_log)\.h|base/(localization|utf8|worker)\.h|platform/|runtime/diagnostics/digest_log\.h)'
+            regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|platform/|runtime/diagnostics/digest_log\.h)'
           - kind: system_lib_string
             regex: '^<SDL3/'
     - kind: namespace_identifier

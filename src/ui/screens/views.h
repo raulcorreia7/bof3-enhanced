@@ -2,13 +2,13 @@
 
 #include "console/spu/audio.h"
 
+#include "engine/diagnostics/metrics.h"
+#include "engine/input/keybindings.h"
+#include "engine/saves/saves.h"
+#include "engine/settings/options.h"
 #include "features/cheats/cheats.h"
 #include "platform/video/video.h"
-#include "runtime/diagnostics/metrics.h"
 #include "runtime/gameplay.h"
-#include "runtime/input/keybindings.h"
-#include "runtime/saves/saves.h"
-#include "runtime/settings/options.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"

@@ -2,11 +2,11 @@
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"
-#include "runtime/diagnostics/build_info.h"
-#include "runtime/diagnostics/crash.h"
-#include "runtime/input/keybindings.h"
+#include "engine/diagnostics/build_info.h"
+#include "engine/diagnostics/crash.h"
+#include "engine/input/keybindings.h"
 #ifdef BOF3_PK4
-#include "runtime/pack_archive.h"
+#include "engine/pack_archive.h"
 #endif
 
 #include <array>

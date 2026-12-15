@@ -1,10 +1,10 @@
 #include "features/mods/mod_catalog.h"
 
 #include "base/fs.h"
-#include "base/localization.h"
 #include "base/os.h"
+#include "engine/localization.h"
+#include "engine/pack_archive.h"
 #include "features/mods/v1/manifest.h"
-#include "runtime/pack_archive.h"
 
 #include <algorithm>
 #include <cstddef>

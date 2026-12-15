@@ -1,6 +1,6 @@
-#include "base/localization.h"
+#include "engine/localization.h"
+#include "engine/settings/options.h"
 #include "features/mods/mod_manager.h"
-#include "runtime/settings/options.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstdio>

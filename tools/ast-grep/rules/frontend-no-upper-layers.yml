@@ -15,4 +15,4 @@ rule:
   has:
     field: path
     kind: string_literal
-    regex: '^"(app/enhanced/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/|runtime/(input|media|settings)/|runtime/saves/(save_cli|saves)\.h|runtime/diagnostics/(audio_recorder|build_info|crash|metrics|observe|spu_log)\.h|base/(localization|utf8|worker)\.h|game/|runtime/sim_setup\.h|runtime/[^/]+\.h)'
+    regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/|game/|runtime/sim_setup\.h|runtime/[^/]+\.h)'

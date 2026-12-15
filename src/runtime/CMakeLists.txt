@@ -51,10 +51,6 @@ if(BOF3_HAS_SDL)
     )
 endif()
 
-if(BOF3_ENHANCED OR BUILD_TESTING)
-    include(engine.cmake)
-endif()
-
 if(BOF3_SIM)
     add_library(bof3_sim STATIC sim_setup.cpp)
     target_link_libraries(

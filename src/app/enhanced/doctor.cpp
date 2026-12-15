@@ -4,11 +4,11 @@
 #include "console/memcard.h"
 
 #include "base/os.h"
+#include "engine/diagnostics/build_info.h"
+#include "engine/diagnostics/crash.h"
+#include "engine/settings/options.h"
 #include "platform/window/host.h"
-#include "runtime/diagnostics/build_info.h"
-#include "runtime/diagnostics/crash.h"
 #include "runtime/game.h"
-#include "runtime/settings/options.h"
 #include "ui/screens/overlay.h"
 
 #include <cstdio>

@@ -2,12 +2,12 @@
 
 #include "base/fs.h"
 #include "base/hash.h"
-#include "base/localization.h"
 #include "base/log.h"
 #include "base/os.h"
+#include "engine/localization.h"
+#include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/v1/manifest.h"
-#include "runtime/settings/options.h"
 #include "ui/screens/mod_theme.h"
 #include <picosha2.h>
 

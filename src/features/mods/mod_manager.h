@@ -1,8 +1,8 @@
 #pragma once
 
+#include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_profile.h"
-#include "runtime/settings/options.h"
 
 #include <cstddef>
 #include <cstdint>

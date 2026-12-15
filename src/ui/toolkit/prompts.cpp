@@ -1,8 +1,8 @@
 #include "ui/toolkit/prompts.h"
 
 #include "base/strings.h"
-#include "runtime/input/actions.h"
-#include "runtime/input/keybindings.h"
+#include "engine/input/actions.h"
+#include "engine/input/keybindings.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"

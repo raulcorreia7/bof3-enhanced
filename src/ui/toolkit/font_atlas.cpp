@@ -1,7 +1,7 @@
 #include "ui/toolkit/font_atlas.h"
 
-#include "base/localization.h"
-#include "base/utf8.h"
+#include "engine/localization.h"
+#include "engine/utf8.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/fonts.h"
 

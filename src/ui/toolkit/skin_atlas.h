@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/diagnostics/audio_recorder.h"
+#include "engine/diagnostics/audio_recorder.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 

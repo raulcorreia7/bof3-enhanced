@@ -1,6 +1,6 @@
 #include "base/fs.h"
-#include "base/localization.h"
 #include "base/log.h"
+#include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
 #include <SDL3/SDL_locale.h>

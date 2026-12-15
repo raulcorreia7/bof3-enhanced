@@ -1,8 +1,8 @@
 #include "features/mods/script_session.h"
 
 #include "base/hash.h"
-#include "base/localization.h"
 #include "base/log.h"
+#include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
 #include "features/mods/v1/manifest.h"

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/metrics.h"
 #include "features/rewind/rewind.h"
-#include "runtime/diagnostics/crash.h"
-#include "runtime/diagnostics/metrics.h"
 
 #include <cstddef>
 #include <cstdint>

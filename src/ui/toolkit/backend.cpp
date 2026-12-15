@@ -1,8 +1,8 @@
 #include "ui/toolkit/backend.h"
 
-#include "base/localization.h"
 #include "base/math.h"
-#include "base/utf8.h"
+#include "engine/localization.h"
+#include "engine/utf8.h"
 #include "platform/video/ui2d_sdl3.h"
 #include "platform/window/host_events.h"
 #include "ui/toolkit/draw_backend.h"

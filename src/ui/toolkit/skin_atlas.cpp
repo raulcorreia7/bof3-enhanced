@@ -4,7 +4,7 @@
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/math.h"
-#include "runtime/diagnostics/audio_recorder.h"
+#include "engine/diagnostics/audio_recorder.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"

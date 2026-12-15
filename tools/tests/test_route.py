@@ -29,7 +29,7 @@ class RouteTest(unittest.TestCase):
         self.assertIn("at 50 card_save", route.explain(text, [(10, "emi/a")]))
 
     def test_tap_length_matches_the_game(self) -> None:
-        source = (REPO_ROOT / "src/runtime/input/keybindings.h").read_text(encoding="utf-8")
+        source = (REPO_ROOT / "src/engine/input/keybindings.h").read_text(encoding="utf-8")
         self.assertIn(f"kTapVBlanks = {route.TAP_VBLANKS};", source)
 
     def test_bad_runner_statements_name_the_line(self) -> None:
