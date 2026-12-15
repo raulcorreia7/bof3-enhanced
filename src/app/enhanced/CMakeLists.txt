@@ -29,7 +29,7 @@ if(BOF3_ANDROID_APP)
     target_compile_definitions(bof3-enhanced PRIVATE BOF3_ANDROID_APP=1)
 else()
     add_executable(bof3-enhanced main.cpp)
-    add_executable(texture_upscale EXCLUDE_FROM_ALL texture_upscale.cpp ../../platform/video/texture_file.cpp)
+    add_executable(texture_upscale EXCLUDE_FROM_ALL texture_upscale.cpp ../../engine/media/texture_file.cpp)
 endif()
 
 if(
@@ -42,7 +42,7 @@ else()
 endif()
 
 if(TARGET texture_upscale)
-    target_link_libraries(texture_upscale PRIVATE bof3_tex_upscale ${_bof3_psx_link} SDL3::SDL3 bof3_warnings)
+    target_link_libraries(texture_upscale PRIVATE bof3_engine bof3_tex_upscale ${_bof3_psx_link} SDL3::SDL3 bof3_warnings)
 endif()
 
 if(BOF3_SHARED_GAME_MODULE)

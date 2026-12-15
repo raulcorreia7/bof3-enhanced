@@ -5,7 +5,7 @@
 #include "engine/asset_cache.h"
 #include "engine/asset_source.h"
 #include "engine/diagnostics/audio_recorder.h"
-#include "engine/input/input_sdl.h"
+#include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"

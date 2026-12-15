@@ -2,26 +2,26 @@
 
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
+#include "platform/input/input_sdl.h"
 #include "platform/input/pad_input.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <vector>
-
-union SDL_Event;
 
 namespace engine
 {
 class DiskWorker;
 
-class CSDLInput final : public IInput, public frontend::IEventListener
+class CSDLInput final : public IInput, private frontend::IInputEventSink
 {
 public:
-    explicit CSDLInput(DiskWorker* worker = nullptr) noexcept : m_worker(worker) {}
+    explicit CSDLInput(DiskWorker* worker = nullptr);
 
     ~CSDLInput() override;
 
@@ -50,7 +50,10 @@ public:
                               std::uint32_t duration_ms) noexcept;
     void StopRumble() noexcept;
 
-    void OnEvent(const SDL_Event& event) override;
+    [[nodiscard]] frontend::IEventListener* EventListener() noexcept
+    {
+        return m_event_listener.get();
+    }
 
 private:
     struct PendingHotplug
@@ -58,6 +61,10 @@ private:
         std::uint32_t id = 0;
         bool added = false;
     };
+
+    void OnGamepadHotplug(std::uint32_t id, bool added) override;
+    void OnGamepadActivity(std::uint32_t id) override;
+    void OnInputFocusLost() override;
 
     void CompileBindings(const Keybindings& bindings);
     void LoadOrReload(bool log_reload);
@@ -69,7 +76,7 @@ private:
     void AddGamepad(std::uint32_t id);
     void RemoveGamepad(std::uint32_t id);
 
-    ActionMask ReadShellKeyboardActions(const bool* state, int key_count,
+    ActionMask ReadShellKeyboardActions(std::span<const bool> state,
                                         std::vector<int>& hidden) const;
     ActionMask ReadKeyboardActions() const;
     PadDeviceState ReadGamepadState();
@@ -94,6 +101,7 @@ private:
     InputRouter m_router;
     InputLayer m_layer = InputLayer::Game;
     frontend::TouchInput m_touch{true};
+    std::unique_ptr<frontend::IEventListener> m_event_listener;
 };
 
 } // namespace engine

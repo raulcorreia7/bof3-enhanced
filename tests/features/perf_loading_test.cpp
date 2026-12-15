@@ -255,9 +255,8 @@ void TestTextureDecodeCacheAsyncAndBoundedLru()
     engine::DiskWorker worker;
     worker.Start();
     const bool queued = cache->RequestAsyncDecode(
-        "tex_red",
-        []() { return std::vector<std::uint8_t>(kRedPixelPng.begin(), kRedPixelPng.end()); },
-        worker);
+        "tex_red", []()
+        { return std::vector<std::uint8_t>(kRedPixelPng.begin(), kRedPixelPng.end()); }, worker);
     BOF3_TEST_CHECK(queued);
     worker.Flush();
     worker.Shutdown();
@@ -300,7 +299,8 @@ void TestAsyncRewindCompressionParityAndSafety()
     {
         for (std::size_t j = 0U; j < 256U; ++j)
         {
-            state[((i * 131U) + j) % kStateSize] = static_cast<std::uint8_t>(((i * 17U) + j) & 0xFFU);
+            state[((i * 131U) + j) % kStateSize] =
+                static_cast<std::uint8_t>(((i * 17U) + j) & 0xFFU);
         }
         const std::uint64_t vsync = 100U + (i * 30U);
         BOF3_TEST_CHECK(sync_buf.Push(vsync, state) && async_buf.Push(vsync, state));

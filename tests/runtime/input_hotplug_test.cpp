@@ -1,6 +1,6 @@
 #include "base/geometry.h"
 #include "engine/input/actions.h"
-#include "engine/input/input_sdl.h"
+#include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
@@ -518,11 +518,11 @@ void TestBackOpensMenuThenStepsBack()
     SDL_Event back{};
     back.type = SDL_EVENT_KEY_DOWN;
     back.key.key = SDLK_AC_BACK;
-    input.OnEvent(back);
+    input.EventListener()->OnEvent(back);
     CHECK((input.PollRouter().shell_triggers & kMenu) != 0U);
     input.SetLayer(InputLayer::Overlay);
     (void)input.PollRouter();
-    input.OnEvent(back);
+    input.EventListener()->OnEvent(back);
     CHECK((input.PollRouter().shell_triggers & kMenu) == 0U);
     CHECK(input.GamepadState().buttons[kEast]);
     (void)input.PollRouter();

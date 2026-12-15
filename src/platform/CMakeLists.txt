@@ -8,6 +8,7 @@ add_library(
     audio/audio_out.cpp
     window/bundled_packs.cpp
     window/host.cpp
+    input/input_sdl.cpp
     input/pad_input.cpp
     video/gpu_frame_replay.cpp
     video/gpu_busy.cpp
@@ -35,6 +36,7 @@ target_sources(
             window/bundled_packs.h
             window/host.h
             window/host_events.h
+            input/input_sdl.h
             input/null_input.h
             input/pad_input.h
             window/shared_library.h

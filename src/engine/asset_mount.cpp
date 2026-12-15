@@ -2,15 +2,13 @@
 
 #include "console/cdrom/disc.h"
 
-#include "base/fs.h"
-#include "engine/pack_archive.h"
+#include "engine/asset_source.h"
 #include "runtime/game.h"
 #include <picosha2.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -21,7 +19,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 #define TOML_EXCEPTIONS 0
@@ -37,13 +34,13 @@ constexpr std::size_t kMaxPayload = 512UZ * 1024;
 constexpr std::size_t kMaxBatchBytes = 128UZ * 1024 * 1024;
 constexpr std::string_view kManifest = "assets/entries.toml";
 
-struct AssetSource
+struct AssetManifestEntry
 {
     AssetReplacement target;
     std::string file;
 };
 
-std::vector<AssetSource> ParseSources(std::string_view text)
+std::vector<AssetManifestEntry> ParseSources(std::string_view text)
 {
     constexpr std::size_t kEntryFields = 4;
     const auto parsed = toml::parse(text);
@@ -56,7 +53,7 @@ std::vector<AssetSource> ParseSources(std::string_view text)
     {
         return {};
     }
-    std::vector<AssetSource> sources;
+    std::vector<AssetManifestEntry> sources;
     for (const auto& node : *rows)
     {
         const auto* row = node.as_table();
@@ -255,77 +252,23 @@ bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetRepla
     return true;
 }
 
-std::vector<std::uint8_t> ReadLoose(const std::filesystem::path& root, std::string_view name,
-                                    std::size_t limit)
-{
-    if (name.find_first_of("\\:") != std::string_view::npos || name.contains('\0'))
-    {
-        return {};
-    }
-    std::error_code ec;
-    const auto path = std::filesystem::canonical(root / name, ec);
-    if (ec || path.lexically_relative(root).generic_string() != name ||
-        !std::filesystem::is_regular_file(path, ec))
-    {
-        return {};
-    }
-    const auto size = std::filesystem::file_size(path, ec);
-    if (ec || size == 0 || size > limit)
-    {
-        return {};
-    }
-    const auto file = core::OpenFile(path, "rb");
-    std::vector<std::uint8_t> result(static_cast<std::size_t>(size));
-    if (!file || std::fread(result.data(), 1, result.size(), file.get()) != result.size())
-    {
-        return {};
-    }
-    return result;
-}
-
-std::vector<std::uint8_t> ReadPacked(const PackArchive& pack, std::string_view name,
-                                     std::size_t limit)
-{
-    const auto size = pack.FileSize(name).value_or(0);
-    if (size == 0 || size > limit)
-    {
-        return {};
-    }
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-    if (pack.Read(name, 0, std::as_writable_bytes(std::span(bytes))) != size)
-    {
-        return {};
-    }
-    return bytes;
-}
-
 }
 
 bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>& entries)
 {
     constexpr std::size_t kManifestLimit = 512UZ * 1024;
-    std::error_code ec;
-    const bool loose = std::filesystem::is_directory(path, ec);
-    const auto root = loose ? std::filesystem::canonical(path, ec) : path;
-    const auto pack =
-        loose ? nullptr
-              : PackArchive::Open(path, {.max_entries = kMaxEntries + 1,
-                                         .max_file_size = kMaxPayload,
-                                         .max_total_size = kMaxBatchBytes + kManifestLimit});
-    if (ec || (!loose && !pack))
+    AssetSource vfs(
+        AssetLimits{.max_file_size = std::max(kManifestLimit, kMaxPayload), .max_mounts = 1U});
+    if (!vfs.Mount(path, MountPriority::Prepend))
     {
         return false;
     }
-    const auto read = [&](std::string_view name, std::size_t limit) -> std::vector<std::uint8_t>
+    const auto manifest = vfs.ReadAll(kManifest, kManifestLimit);
+    if (!manifest || manifest->empty())
     {
-        if (loose)
-        {
-            return ReadLoose(root, name, limit);
-        }
-        return ReadPacked(*pack, name, limit);
-    };
-    const auto manifest = read(kManifest, kManifestLimit);
-    const std::string text(manifest.begin(), manifest.end());
+        return false;
+    }
+    const std::string text(manifest->begin(), manifest->end());
     auto sources = ParseSources(text);
     if (sources.empty())
     {
@@ -335,13 +278,14 @@ bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>
     std::size_t remaining = kMaxBatchBytes;
     for (auto& source : sources)
     {
-        auto& bytes = source.target.bytes;
-        bytes = read(source.file, std::min(kMaxPayload, remaining));
-        if (bytes.empty())
+        const std::size_t limit = std::min(kMaxPayload, remaining);
+        auto bytes = limit > 0 ? vfs.ReadAll(source.file, limit) : std::nullopt;
+        if (!bytes || bytes->empty())
         {
             return false;
         }
-        remaining -= bytes.size();
+        remaining -= bytes->size();
+        source.target.bytes = std::move(*bytes);
         result.push_back(std::move(source.target));
     }
     entries = std::move(result);
