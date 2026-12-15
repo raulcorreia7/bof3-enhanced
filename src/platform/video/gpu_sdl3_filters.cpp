@@ -168,23 +168,31 @@ struct LightView
     PresentUbo ubo;
     int spacing;
     int levels;
+    float reach;
 };
 
 constexpr float kPercent = 0.01F;
 
-float CompositeFlags(const GpuContext& gpu, bool sources)
+bool IsBattle(SceneEnvironment region)
+{
+    return region == SceneBattle || region == SceneOutdoorBattle;
+}
+
+float CompositeFlags(const GpuContext& gpu, bool sources, SceneEnvironment region)
 {
     constexpr unsigned kLongShadow = 1U;
     constexpr unsigned kOcclusion = 2U;
+    constexpr unsigned kBattle = 16U;
     constexpr unsigned kRim = 4U;
     constexpr unsigned kShafts = 8U;
     const auto& c = gpu.light_controls;
-    return static_cast<float>(
-        (gpu.soft_shadows == 2 ? kLongShadow : 0U) | (c.ambient_occlusion ? kOcclusion : 0U) |
-        (c.rim_lighting ? kRim : 0U) | (c.light_shafts && sources ? kShafts : 0U));
+    return static_cast<float>((gpu.soft_shadows == 2 ? kLongShadow : 0U) |
+                              (c.ambient_occlusion && region != SceneMap ? kOcclusion : 0U) |
+                              (IsBattle(region) ? kBattle : 0U) | (c.rim_lighting ? kRim : 0U) |
+                              (c.light_shafts && sources ? kShafts : 0U));
 }
 
-LightView MakeLightView(const PassSource& src, bool radiance, bool sources)
+LightView MakeLightView(const PassSource& src, bool radiance, bool sources, SceneEnvironment region)
 {
     const auto& gpu = ActiveGpu();
     const int scale =
@@ -205,16 +213,18 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources)
     ubo.disp_h =
         gpu.soft_shadows ? static_cast<float>(gpu.light_controls.shadow_strength) * kPercent : 0.0F;
     ubo.disp_w = static_cast<float>(gpu.light_controls.light_intensity) * kPercent;
-    ubo.pad = CompositeFlags(gpu, sources);
-    return {dst, ubo, spacing, gpu.radiance_cascades == 2 ? kHighLevels : kLowLevels};
+    ubo.pad = CompositeFlags(gpu, sources, region);
+    constexpr float kBattleReach = 0.65F;
+    const float reach = static_cast<float>(gpu.light_controls.light_reach) * kPercent;
+    return {dst, ubo, spacing, gpu.radiance_cascades == 2 ? kHighLevels : kLowLevels,
+            IsBattle(region) ? reach * kBattleReach : reach};
 }
 
 PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int tiles)
 {
     const int stride = 1 << level;
     constexpr float kIntervalScale = 2.0F;
-    const auto step = static_cast<float>(stride * view.spacing) *
-                      static_cast<float>(ActiveGpu().light_controls.light_reach) * kPercent;
+    const auto step = static_cast<float>(stride * view.spacing) * view.reach;
     return PresentUbo{.src_x = static_cast<float>(grid.w),
                       .src_y = static_cast<float>(grid.h),
                       .src_w = static_cast<float>(stride * view.spacing),
@@ -360,8 +370,8 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     }
     const auto page = static_cast<std::size_t>(page_y / (kWideBaseHeight / 2));
     const bool radiance = gpu.radiance_cascades && gpu.light_sources[page];
-    auto view = MakeLightView(src, radiance, gpu.light_sources[page]);
-    constexpr unsigned kClockShift = 4U;
+    auto view = MakeLightView(src, radiance, gpu.light_sources[page], gpu.environment[page].region);
+    constexpr unsigned kClockShift = 5U;
     const auto phase = DayPhase(gpu.environment[page], gpu.field_effects);
     view.ubo.pad += static_cast<float>(phase << kClockShift);
     auto* mask = slot.target.Get();

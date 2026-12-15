@@ -33,7 +33,7 @@ float energy(vec2 p)
 vec2 shadowSlope(vec2 p, out float strength)
 {
     vec2 slope = (int(params.w) & 1) != 0 ? vec2(0.65, 1.5) : vec2(0.42, 1.25);
-    int phase = int(params.w) >> 4;
+    int phase = int(params.w) >> 5;
     if (phase > 0)
     {
         float azimuth = float(phase - 1) * (6.28318530718 / 256.0);
@@ -73,9 +73,9 @@ float contact(vec2 p)
         float height = tag * 128.0 - 32.0;
         coverage += (1.0 - smoothstep(0.5, 2.5, abs(height - h))) * (1.0 - float(i) / float(taps));
     }
-    float density = (int(params.w) & 1) != 0 ? 0.42 : 0.25;
+    float density = (int(params.w) & 1) != 0 ? 0.30 : 0.20;
     float silhouette = smoothstep(0.0, 4.0, coverage);
-    return (density + 0.09 * strength) * max(silhouette, 0.57 * smoothstep(0.0, 4.0, relief));
+    return (density + 0.06 * strength) * max(silhouette, 0.57 * smoothstep(0.0, 4.0, relief));
 }
 
 vec3 bounce(vec2 p, bool actor)
@@ -107,17 +107,12 @@ float occlusion(vec2 p, vec3 base)
     float shade = 0.0;
     for (int i = 0; i < 4; ++i)
     {
-        vec2 q = p + taps[i] * 2.0;
-        vec2 r = p + taps[i] * 5.0;
-        float nearTag = surface(q).a;
-        float farTag = surface(r).a;
-        if (min(nearTag, farTag) < 0.1)
-            continue;
-        float nearDark = 1.0 - smoothstep(0.02, 0.16, dot(colorAt(q), vec3(0.25, 0.60, 0.15)));
-        float farDark = 1.0 - smoothstep(0.02, 0.16, dot(colorAt(r), vec3(0.25, 0.60, 0.15)));
-        shade += nearTag < 0.9 ? 0.16 : nearTag < 0.98 && surface(p).a > 0.98 ? 0.09 : 0.12 * nearDark * farDark;
+        // Only raised geometry casts contact shade. Dark texels are often sprite outlines.
+        float tag = surface(p + taps[i] * 2.0).a;
+        if (tag > 0.1 && tag < 0.98)
+            shade += 0.06;
     }
-    return min(shade, 0.26) * smoothstep(0.03, 0.3, max(base.r, max(base.g, base.b)));
+    return min(shade, 0.12) * smoothstep(0.03, 0.3, max(base.r, max(base.g, base.b)));
 }
 
 vec3 rim(vec2 p)
@@ -176,7 +171,7 @@ void main()
     float shadow = 0.0;
     if (params.y > 0.0 && material.a > 0.98)
         shadow = contact(p) * params.y;
-    if ((flags & 2) != 0 && !actor)
+    if ((flags & 2) != 0 && material.a > 0.98)
         shadow = max(shadow, occlusion(p, base));
     if (params.x > 0.0)
     {
@@ -193,5 +188,14 @@ void main()
         base += (1.0 - base) * rim(p) * smoothstep(0.01, 0.16, max(base.r, max(base.g, base.b)));
     if ((flags & 8) != 0)
         base += (1.0 - base) * shafts(p) * smoothstep(0.0, 0.08, max(base.r, max(base.g, base.b)));
+    if ((flags & 16) != 0)
+    {
+        // Limit the combined glow from overlapping spells, rims and shafts without shifting hue.
+        vec3 added = base - result.rgb;
+        float peak = max(added.r, max(added.g, added.b));
+        float highlight = max(result.r, max(result.g, result.b));
+        float gain = 1.0 - smoothstep(0.65, 1.0, highlight);
+        base = result.rgb + added * gain / (1.0 + 4.0 * peak);
+    }
     result.rgb = base * (1.0 - vec3(1.0, 0.96, 0.84) * shadow);
 }
