@@ -14,6 +14,7 @@
 #include <span>
 #include <stb_rect_pack.h>
 #include <stb_truetype.h>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -281,8 +282,9 @@ bool FontAtlas::Init()
                       static_cast<int>(m_pack_nodes.size()));
     m_faces.clear();
     m_generation = 1U;
+    ClearDirty();
     InitWhiteBlock();
-    m_dirty = true;
+    MarkDirtyRect(0, 0, m_width, m_height);
     m_ready = true;
     return true;
 }
@@ -299,8 +301,37 @@ void FontAtlas::Reset() noexcept
     m_height = 0;
     m_band_y = 0;
     m_generation = 0U;
-    m_dirty = false;
+    ClearDirty();
     m_ready = false;
+}
+
+void FontAtlas::MarkDirtyRect(int x, int y, int w, int h) noexcept
+{
+    if (w <= 0 || h <= 0)
+    {
+        return;
+    }
+    const int x0 = std::clamp(x, 0, m_width);
+    const int y0 = std::clamp(y, 0, m_height);
+    const int x1 = std::clamp(x + w, 0, m_width);
+    const int y1 = std::clamp(y + h, 0, m_height);
+    if (x1 <= x0 || y1 <= y0)
+    {
+        return;
+    }
+    if (!m_dirty)
+    {
+        m_dirty_x0 = x0;
+        m_dirty_y0 = y0;
+        m_dirty_x1 = x1;
+        m_dirty_y1 = y1;
+        m_dirty = true;
+        return;
+    }
+    m_dirty_x0 = std::min(m_dirty_x0, x0);
+    m_dirty_y0 = std::min(m_dirty_y0, y0);
+    m_dirty_x1 = std::max(m_dirty_x1, x1);
+    m_dirty_y1 = std::max(m_dirty_y1, y1);
 }
 
 void FontAtlas::InitWhiteBlock()
@@ -431,6 +462,17 @@ float FontAtlas::GlyphAdvance(const GlyphSource& source, const FaceMetrics& face
     return static_cast<float>(adv) * (source.icon ? face.icons.scale.x : face.base.scale.x);
 }
 
+float FontAtlas::CachedAdvance(BakedFace& face, char32_t cp, bool bold) const
+{
+    if (const auto it = face.advances.find(cp); it != face.advances.end())
+    {
+        return it->second;
+    }
+    const float adv = GlyphAdvance(ResolveGlyphSource(cp, bold), face.metrics);
+    face.advances.emplace(cp, adv);
+    return adv;
+}
+
 Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLayout layout) const
 {
     if (!m_ready || size <= 0.0F)
@@ -439,7 +481,7 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
     }
     const float baked_size = QuantizeSize(size);
     const float scale = size / baked_size;
-    const auto face = MakeFaceMetrics(baked_size, bold, layout);
+    BakedFace& face = GetOrCreateFace(baked_size, bold, layout);
     float line_w = 0.0F;
     float max_w = 0.0F;
     float total_h = size;
@@ -458,19 +500,66 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
             total_h += size;
             continue;
         }
-        line_w += GlyphAdvance(ResolveGlyphSource(cp, bold), face) * scale;
+        line_w += CachedAdvance(face, cp, bold) * scale;
     }
     return {std::max(max_w, line_w), total_h};
 }
 
-FontAtlas::BakedFace& FontAtlas::GetOrCreateFace(float baked_size, bool bold, FontLayout layout)
+std::string FontAtlas::FitText(std::string_view text, float size, float max_w, bool bold,
+                               FontLayout layout) const
+{
+    constexpr float kRoundingSlack = 0.5F;
+    constexpr std::string_view kEllipsis = "...";
+    if (!m_ready || size <= 0.0F)
+    {
+        return 0.0F <= max_w + kRoundingSlack ? std::string(text) : std::string(kEllipsis);
+    }
+    const float baked_size = QuantizeSize(size);
+    const float scale = size / baked_size;
+    BakedFace& face = GetOrCreateFace(baked_size, bold, layout);
+    const float dot_w = CachedAdvance(face, U'.', bold) * scale;
+    float line_w = 0.0F;
+    float prev_max_w = 0.0F;
+    std::size_t best_prefix = 0U;
+    std::size_t pos = 0U;
+    while (pos < text.size())
+    {
+        if (std::max(prev_max_w, ((line_w + dot_w) + dot_w) + dot_w) <= max_w)
+        {
+            best_prefix = pos;
+        }
+        const char32_t cp = NextUtf8Codepoint(text, pos);
+        if (cp == U'\n')
+        {
+            prev_max_w = std::max(prev_max_w, line_w);
+            line_w = 0.0F;
+        }
+        else if (cp != U'\r')
+        {
+            line_w += CachedAdvance(face, cp, bold) * scale;
+        }
+    }
+    if (std::max(prev_max_w, line_w) <= max_w + kRoundingSlack)
+    {
+        return std::string(text);
+    }
+    std::string out;
+    out.reserve(best_prefix + kEllipsis.size());
+    out.append(text.substr(0U, best_prefix));
+    out.append(kEllipsis);
+    return out;
+}
+
+FontAtlas::BakedFace& FontAtlas::GetOrCreateFace(float baked_size, bool bold,
+                                                 FontLayout layout) const
 {
     const FaceKey key{static_cast<int>(baked_size), bold, layout};
     if (const auto it = m_faces.find(key); it != m_faces.end())
     {
         return it->second;
     }
-    BakedFace face{.metrics = MakeFaceMetrics(baked_size, bold, layout), .glyphs = {}};
+    BakedFace face{
+        .metrics = MakeFaceMetrics(baked_size, bold, layout), .glyphs = {}, .advances = {}};
     return m_faces.emplace(key, std::move(face)).first->second;
 }
 
@@ -500,7 +589,7 @@ bool FontAtlas::GrowAtlasHeight()
     stbrp_init_target(&m_pack_ctx, m_width, m_height - m_band_y, m_pack_nodes.data(),
                       static_cast<int>(m_pack_nodes.size()));
     ++m_generation;
-    m_dirty = true;
+    MarkDirtyRect(0, 0, m_width, m_height);
     return true;
 }
 
@@ -509,12 +598,10 @@ bool FontAtlas::PackRect(int w, int h, int& out_x, int& out_y)
     stbrp_rect rect{};
     rect.w = w + kGlyphPadding;
     rect.h = h + kGlyphPadding;
-    if (stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0)
+    if (stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0 &&
+        (!GrowAtlasHeight() || stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0))
     {
-        if (!GrowAtlasHeight() || stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0)
-        {
-            return false;
-        }
+        return false;
     }
     out_x = rect.x;
     out_y = m_band_y + rect.y;
@@ -539,7 +626,7 @@ void FontAtlas::BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::
                       static_cast<std::size_t>(x)];
         }
     }
-    m_dirty = true;
+    MarkDirtyRect(dst_x, dst_y, w, h);
 }
 
 void FontAtlas::BakeGlyphBitmap(const stbtt_fontinfo* info, int glyph_idx, const FaceMetrics& face,
@@ -640,6 +727,7 @@ const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, 
     const GlyphSource source = ResolveGlyphSource(cp, bold);
     BakedGlyph g{};
     g.advance_x = GlyphAdvance(source, face.metrics);
+    face.advances.emplace(cp, g.advance_x);
     if (source.bitmap != nullptr)
     {
         BakeBitmapGlyph(*source.bitmap, baked_size, g);

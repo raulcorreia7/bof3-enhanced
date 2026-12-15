@@ -78,6 +78,8 @@ public:
     [[nodiscard]] TextInputEvent ConsumeTextInput();
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
     [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size, bool bold) const;
+    [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w,
+                                      bool bold) const;
     [[nodiscard]] DrawFrameData CaptureDrawData();
 
     enum class TexFilter : std::uint8_t

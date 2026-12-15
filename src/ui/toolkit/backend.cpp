@@ -21,6 +21,7 @@
 #include <memory>
 #include <numbers>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -223,7 +224,8 @@ bool IsEar(std::span<const Vec2> pts, std::span<const std::uint32_t> ring, std::
     return true;
 }
 
-void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>& tris)
+void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>& ring,
+                          std::vector<std::uint32_t>& tris)
 {
     tris.clear();
     const std::size_t n = pts.size();
@@ -231,7 +233,7 @@ void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>&
     {
         return;
     }
-    std::vector<std::uint32_t> ring(n);
+    ring.resize(n);
     for (std::size_t i = 0U; i < n; ++i)
     {
         ring[i] = static_cast<std::uint32_t>(i);
@@ -266,10 +268,11 @@ void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>&
     }
 }
 
-std::vector<Vec2> ComputePolylineMiters(std::span<const Vec2> pts, bool closed)
+void ComputePolylineMiters(std::span<const Vec2> pts, bool closed, std::vector<Vec2>& normals,
+                           std::vector<Vec2>& miters)
 {
     const std::size_t n = pts.size();
-    std::vector<Vec2> normals(n);
+    normals.resize(n);
     const std::size_t segs = closed ? n : n - 1U;
     for (std::size_t i = 0U; i < segs; ++i)
     {
@@ -279,13 +282,12 @@ std::vector<Vec2> ComputePolylineMiters(std::span<const Vec2> pts, bool closed)
     {
         normals[n - 1U] = normals[n - 2U];
     }
-    std::vector<Vec2> miters(n);
+    miters.resize(n);
     for (std::size_t i = 0U; i < n; ++i)
     {
         const bool is_end = !closed && (i == 0U || i == n - 1U);
         miters[i] = is_end ? normals[i] : MiterNormal(normals[(i + n - 1U) % n], normals[i]);
     }
-    return miters;
 }
 
 struct NativeCmd
@@ -314,6 +316,9 @@ struct NativeDrawList
     std::vector<std::uint32_t> indices;
     std::vector<NativeCmd> cmds;
     std::vector<Rect> clip_stack;
+    std::vector<Vec2> tmp_normals;
+    std::vector<Vec2> tmp_miters;
+    std::vector<std::uint8_t> tmp_seen;
     Vec2 white_uv{0.0F, 0.0F};
 
     void Reset(Vec2 display_size, Vec2 white)
@@ -490,14 +495,14 @@ struct NativeDrawList
         {
             return;
         }
-        const std::vector<Vec2> miters = ComputePolylineMiters(pts, closed);
+        ComputePolylineMiters(pts, closed, tmp_normals, tmp_miters);
         const float thick = std::max(thickness, 1.0F);
-        EmitPolylineGeometry(pts, miters, (thick - 1.0F) * kHalf, thick > 1.0F, col, closed);
+        EmitPolylineGeometry(pts, tmp_miters, (thick - 1.0F) * kHalf, thick > 1.0F, col, closed);
     }
 
     template <typename Pred, typename Fn> void ForEachCmdVertex(Pred&& skip, Fn&& fn)
     {
-        std::vector<bool> seen(vertices.size(), false);
+        tmp_seen.assign(vertices.size(), 0U);
         for (const NativeCmd& cmd : cmds)
         {
             if (skip(cmd))
@@ -507,9 +512,9 @@ struct NativeDrawList
             for (std::uint32_t i = 0U; i < cmd.elem_count; ++i)
             {
                 const auto vtx = indices[cmd.idx_offset + i];
-                if (!seen[vtx])
+                if (tmp_seen[vtx] == 0U)
                 {
-                    seen[vtx] = true;
+                    tmp_seen[vtx] = 1U;
                     fn(vertices[vtx]);
                 }
             }
@@ -908,6 +913,17 @@ struct Backend::Impl
         return m_atlas.MeasureText(text, size, bold, layout);
     }
 
+    [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w, bool bold,
+                                      FontLayout layout) const
+    {
+        if (text.empty() || size <= 0.0F || !EnsureAtlas())
+        {
+            constexpr float kRoundingSlack = 0.5F;
+            return 0.0F <= max_w + kRoundingSlack ? std::string(text) : std::string("...");
+        }
+        return m_atlas.FitText(text, size, max_w, bold, layout);
+    }
+
     [[nodiscard]] DrawFrameData CaptureDrawData()
     {
         DrawFrameData out;
@@ -1035,7 +1051,7 @@ struct Backend::Impl
         {
             std::ranges::reverse(m_tmp_path);
         }
-        TriangulateCwPolygon(m_tmp_path, m_tmp_tris);
+        TriangulateCwPolygon(m_tmp_path, m_tmp_ring, m_tmp_tris);
         ActiveList().AddFringePoly(m_tmp_path, m_tmp_tris, col);
     }
 
@@ -1185,18 +1201,29 @@ private:
         {
             return;
         }
-        if (m_atlas_tex == nullptr || m_atlas_tex_w != m_atlas.Width() ||
-            m_atlas_tex_h != m_atlas.Height())
+        const bool recreated = m_atlas_tex == nullptr || m_atlas_tex_w != m_atlas.Width() ||
+                               m_atlas_tex_h != m_atlas.Height();
+        if (recreated)
         {
             m_batcher.ReleaseTexture(m_atlas_tex);
             m_atlas_tex = m_batcher.CreateRgba8Texture(m_atlas.Width(), m_atlas.Height());
-            m_atlas_tex_w = m_atlas_tex != nullptr ? m_atlas.Width() : 0;
-            m_atlas_tex_h = m_atlas_tex != nullptr ? m_atlas.Height() : 0;
+            m_atlas_tex_w = 0;
+            m_atlas_tex_h = 0;
+            if (m_atlas_tex == nullptr)
+            {
+                return;
+            }
+            m_atlas_tex_w = m_atlas.Width();
+            m_atlas_tex_h = m_atlas.Height();
+            m_batcher.UploadTextureRgba8(cmd, m_atlas_tex, m_atlas_tex_w, m_atlas_tex_h,
+                                         m_atlas.Pixels());
+            m_atlas.ClearDirty();
+            return;
         }
-        if (m_atlas_tex != nullptr && m_atlas.Dirty())
+        if (const AtlasDirtyRect dirty = m_atlas.DirtyRect(); !dirty.Empty())
         {
             m_batcher.UploadTextureRgba8(cmd, m_atlas_tex, m_atlas.Width(), m_atlas.Height(),
-                                         m_atlas.Pixels());
+                                         m_atlas.Pixels(), {dirty.x, dirty.y, dirty.w, dirty.h});
             m_atlas.ClearDirty();
         }
     }
@@ -1257,6 +1284,7 @@ private:
     mutable NativeDrawList m_bg;
     mutable NativeDrawList m_fg;
     std::vector<Vec2> m_tmp_path;
+    std::vector<std::uint32_t> m_tmp_ring;
     std::vector<std::uint32_t> m_tmp_tris;
     std::vector<frontend::Ui2dVertex> m_gpu_verts;
     std::vector<std::uint32_t> m_gpu_indices;
@@ -1335,6 +1363,11 @@ Vec2 Backend::MeasureText(std::string_view text, float size, bool bold) const
 Vec2 Backend::MeasureGameTextFallback(std::string_view text, float size, bool bold) const
 {
     return m_impl->MeasureText(text, size, bold, FontLayout::Game);
+}
+
+std::string Backend::FitText(std::string_view text, float size, float max_w, bool bold) const
+{
+    return m_impl->FitText(text, size, max_w, bold, FontLayout::Default);
 }
 
 DrawFrameData Backend::CaptureDrawData()

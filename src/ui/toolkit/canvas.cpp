@@ -1,7 +1,6 @@
 #include "ui/toolkit/canvas.h"
 
 #include "base/math.h"
-#include "base/utf8.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
 #include <SDL3/SDL_events.h>
@@ -104,21 +103,7 @@ Vec2 Canvas::MeasureGameTextFallback(std::string_view text, float size, bool bol
 
 std::string Canvas::Fit(std::string_view text, float size, float max_w, bool bold) const
 {
-    constexpr float kRoundingSlack = 0.5F;
-    if (Measure(text, size, bold).x <= max_w + kRoundingSlack)
-    {
-        return std::string(text);
-    }
-    while (!text.empty())
-    {
-        RemoveLastUtf8Codepoint(text);
-        auto candidate = std::string(text) + "...";
-        if (Measure(candidate, size, bold).x <= max_w)
-        {
-            return candidate;
-        }
-    }
-    return "...";
+    return m_backend->FitText(text, size, max_w, bold);
 }
 
 void Canvas::Text(Vec2 pos, float size, Color32 col, std::string_view text, bool bold,
