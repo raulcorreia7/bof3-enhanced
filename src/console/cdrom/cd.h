@@ -50,9 +50,19 @@ public:
 
     [[nodiscard]] bool FastLoadEnabled() const noexcept { return m_fast_load; }
 
-    void SetSyncCallback(CallbackFn cb) noexcept { m_cbsync = cb; }
+    static void RegisterAllowedCallback(CallbackFn cb) noexcept;
 
-    void SetReadyCallback(CallbackFn cb) noexcept { m_cbready = cb; }
+    void SetSyncCallback(CallbackFn cb) noexcept
+    {
+        RegisterAllowedCallback(cb);
+        m_cbsync = cb;
+    }
+
+    void SetReadyCallback(CallbackFn cb) noexcept
+    {
+        RegisterAllowedCallback(cb);
+        m_cbready = cb;
+    }
 
     [[nodiscard]] CallbackFn SyncCallback() const noexcept { return m_cbsync; }
 

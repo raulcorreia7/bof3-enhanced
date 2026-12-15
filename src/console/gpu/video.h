@@ -171,6 +171,7 @@ void RestoreSceneOwners(std::span<const std::uint8_t> data);
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 void ResetGpuGlobals() noexcept;
 [[nodiscard]] bool HasPendingGpuStores() noexcept;
+void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept;
 [[nodiscard]] std::size_t GpuGlobalsSnapshotSize() noexcept;
 [[nodiscard]] bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out);
 [[nodiscard]] bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;

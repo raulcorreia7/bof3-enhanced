@@ -39,6 +39,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
 int main(int argc, char** argv)
 #endif
 {
+    Psx_SndRegisterEventCallbacks();
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
 #ifdef BOF3_SHARED_GAME_MODULE

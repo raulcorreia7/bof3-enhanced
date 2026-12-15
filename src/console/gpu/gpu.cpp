@@ -137,6 +137,13 @@ struct PendingStoreRange
 
 using DrawSyncCbFn = void (*)();
 DrawSyncCbFn s_draw_sync_cb = nullptr;
+
+psx::CallbackAllowlist<DrawSyncCbFn>& DrawSyncAllowlist() noexcept
+{
+    static psx::CallbackAllowlist<DrawSyncCbFn> s_allowlist;
+    return s_allowlist;
+}
+
 psx::Gp0PacketObserverFn s_gp0_observer = nullptr;
 psx::IVideo* s_active_video = nullptr;
 psx::OrderingTableClipFn s_ordering_table_clip = nullptr;
@@ -668,6 +675,11 @@ bool HasPendingGpuStores() noexcept
     return s_pending_store_count != 0U;
 }
 
+void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept
+{
+    DrawSyncAllowlist().Register(fn);
+}
+
 std::size_t GpuGlobalsSnapshotSize() noexcept
 {
     return sizeof(GpuGlobalsPod);
@@ -705,7 +717,8 @@ bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
     }
     GpuGlobalsPod pod{};
     std::memcpy(&pod, data.data(), sizeof(pod));
-    return pod.draw_sync_cb_guest == 0U || HostPointer(pod.draw_sync_cb_guest) != nullptr;
+    DrawSyncCbFn resolved = nullptr;
+    return DrawSyncAllowlist().Resolve(pod.draw_sync_cb_guest, resolved);
 }
 
 bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
@@ -719,10 +732,9 @@ bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
     std::memcpy(&pod, data.data(), sizeof(pod));
     s_draw_env = pod.draw_env;
     s_disp_env = pod.disp_env;
-    s_draw_sync_cb = pod.draw_sync_cb_guest != 0U
-                         ? reinterpret_cast<DrawSyncCbFn>(reinterpret_cast<std::uintptr_t>(
-                               HostPointer(pod.draw_sync_cb_guest)))
-                         : nullptr;
+    DrawSyncCbFn resolved = nullptr;
+    (void)DrawSyncAllowlist().Resolve(pod.draw_sync_cb_guest, resolved);
+    s_draw_sync_cb = resolved;
     s_graph_debug = pod.graph_debug;
     s_gpu_busy = pod.gpu_busy != 0U;
     s_pending_stores.fill({});
@@ -954,6 +966,7 @@ extern "C"
 
     std::uintptr_t DrawSyncCallback(void (*func)())
     {
+        psx::RegisterAllowedDrawSyncCallback(func);
         DrawSyncCbFn prev = s_draw_sync_cb;
         s_draw_sync_cb = func;
         return reinterpret_cast<std::uintptr_t>(prev);

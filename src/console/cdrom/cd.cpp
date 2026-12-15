@@ -173,11 +173,15 @@ constexpr std::uint8_t kCdFlagMotor = 0x10U;
 constexpr std::uint8_t kCdFlagLastSpeed2x = 0x20U;
 constexpr std::uint8_t kCdFlagPendingHasResult = 0x40U;
 
-CdDrive::CallbackFn UnpackCdCallback(std::uint32_t guest) noexcept
+CallbackAllowlist<CdDrive::CallbackFn>& CdCallbackAllowlist() noexcept
 {
-    return guest != 0U ? reinterpret_cast<CdDrive::CallbackFn>(
-                             reinterpret_cast<std::uintptr_t>(HostPointer(guest)))
-                       : nullptr;
+    static CallbackAllowlist<CdDrive::CallbackFn> s_allowlist;
+    return s_allowlist;
+}
+
+bool ResolveCdCallback(std::uint32_t guest, CdDrive::CallbackFn& out) noexcept
+{
+    return CdCallbackAllowlist().Resolve(guest, out);
 }
 
 bool ValidRead(const CdSnapshotPod& pod) noexcept
@@ -198,11 +202,12 @@ bool ValidRead(const CdSnapshotPod& pod) noexcept
 
 bool ValidCdState(const CdSnapshotPod& pod) noexcept
 {
+    CdDrive::CallbackFn sync_cb = nullptr;
+    CdDrive::CallbackFn ready_cb = nullptr;
     return pod.last_result_size <= CdDrive::kResultBytes &&
            pod.pending_result_size <= CdDrive::kResultBytes &&
-           (pod.sync_cb_guest == 0U || UnpackCdCallback(pod.sync_cb_guest) != nullptr) &&
-           (pod.ready_cb_guest == 0U || UnpackCdCallback(pod.ready_cb_guest) != nullptr) &&
-           ValidRead(pod);
+           ResolveCdCallback(pod.sync_cb_guest, sync_cb) &&
+           ResolveCdCallback(pod.ready_cb_guest, ready_cb) && ValidRead(pod);
 }
 
 bool DecodeCdState(std::span<const std::uint8_t> data, CdSnapshotPod& pod) noexcept
@@ -332,8 +337,15 @@ void CdDrive::AttachDisc(IDiscSource& source)
     SyncToPsyqGlobals();
 }
 
+void CdDrive::RegisterAllowedCallback(CallbackFn cb) noexcept
+{
+    CdCallbackAllowlist().Register(cb);
+}
+
 void CdDrive::SyncFromPsyqGlobals() noexcept
 {
+    RegisterAllowedCallback(CD_cbsync);
+    RegisterAllowedCallback(CD_cbready);
     m_cbsync = CD_cbsync;
     m_cbready = CD_cbready;
     m_status = CD_status;
@@ -1124,8 +1136,8 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
     m_motor = (pod.flags & kCdFlagMotor) != 0U;
     m_last_speed_2x = (pod.flags & kCdFlagLastSpeed2x) != 0U;
     m_pending_has_result = (pod.flags & kCdFlagPendingHasResult) != 0U;
-    m_cbsync = UnpackCdCallback(pod.sync_cb_guest);
-    m_cbready = UnpackCdCallback(pod.ready_cb_guest);
+    (void)ResolveCdCallback(pod.sync_cb_guest, m_cbsync);
+    (void)ResolveCdCallback(pod.ready_cb_guest, m_cbready);
     m_read_buffer = pod.read_buffer_guest != 0U
                         ? static_cast<std::uint8_t*>(HostPointer(pod.read_buffer_guest))
                         : nullptr;
