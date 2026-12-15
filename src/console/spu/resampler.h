@@ -115,6 +115,7 @@ private:
     double m_frac = 0.0;
     double m_ema_avail = 1024.0;
     double m_pi_integral = 0.0;
+    double m_smoothed_skew = 0.0;
     float m_cur_gain = 0.0F;
     Frame m_last_sample{};
     Frame m_fade_anchor{};

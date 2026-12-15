@@ -45,6 +45,11 @@ void UninstallModHost() noexcept
     {
         game::SetHookFuncHandler(func.id, nullptr);
     }
+    game::SetHookTableBaseHandler(nullptr);
+    game::SetHookCapHandler(nullptr);
+    game::SetHookOverlayDispatchHandler(nullptr);
+    game::SetHookScriptOpcodeHandler(nullptr);
+    game::SetHookEmiLoadEntryHandler(nullptr);
     game::ClearModHookOverrides();
     BOF3_LOG_DEBUG("hooks", "uninstalled ModHost");
 }
@@ -98,6 +103,12 @@ void ReapplyModHost() noexcept
     {
         SetHookFuncHandler(func.id, s_host->func_call != nullptr ? &ModHookFuncCall : nullptr);
     }
+    SetHookTableBaseHandler(s_host->table_base != nullptr ? &ModHookTableBase : nullptr);
+    SetHookCapHandler(s_host->cap != nullptr ? &ModHookCap : nullptr);
+    SetHookOverlayDispatchHandler(s_host->overlay_dispatch != nullptr ? &ModHookOverlayDispatch
+                                                                      : nullptr);
+    SetHookScriptOpcodeHandler(s_host->script_opcode != nullptr ? &ModHookScriptOpcode : nullptr);
+    SetHookEmiLoadEntryHandler(s_host->emi_load_entry != nullptr ? &ModHookEmiLoadEntry : nullptr);
     ApplyModToggles();
 }
 
@@ -212,6 +223,61 @@ int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)
         return 0;
     }
     return s_host->func_call(s_host->context, hook, out_ret, unpacked.data()) != 0 ? 1 : 0;
+}
+
+void* ModHookTableBase(const char* name, const volatile void* default_base)
+{
+    if (s_host == nullptr || s_host->table_base == nullptr || name == nullptr)
+    {
+        return const_cast<void*>(default_base);
+    }
+    if (void* redirected = s_host->table_base(s_host->context, name, default_base);
+        redirected != nullptr)
+    {
+        return redirected;
+    }
+    return const_cast<void*>(default_base);
+}
+
+std::int64_t ModHookCap(const char* name, std::int64_t default_val)
+{
+    if (s_host == nullptr || s_host->cap == nullptr || name == nullptr)
+    {
+        return default_val;
+    }
+    return s_host->cap(s_host->context, name, default_val);
+}
+
+ModOverlayFn ModHookOverlayDispatch(int overlay_id, ModOverlayFn fn)
+{
+    if (s_host == nullptr || s_host->overlay_dispatch == nullptr)
+    {
+        return fn;
+    }
+    if (ModOverlayFn next = s_host->overlay_dispatch(s_host->context, overlay_id, fn);
+        next != nullptr)
+    {
+        return next;
+    }
+    return fn;
+}
+
+int ModHookScriptOpcode(void* ctx, int op)
+{
+    if (s_host == nullptr || s_host->script_opcode == nullptr)
+    {
+        return 0;
+    }
+    return s_host->script_opcode(s_host->context, ctx, op) != 0 ? 1 : 0;
+}
+
+int ModHookEmiLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left)
+{
+    if (s_host == nullptr || s_host->emi_load_entry == nullptr)
+    {
+        return 0;
+    }
+    return s_host->emi_load_entry(s_host->context, load_arg, first_word, bytes_left) != 0 ? 1 : 0;
 }
 
 void ApplyModToggles() noexcept

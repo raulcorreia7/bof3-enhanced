@@ -58,7 +58,7 @@ id: os
 language: Cpp
 severity: info
 message: Check OS use outside its backend.
-ignores: ['src/base/os.cpp', 'src/base/os_symbolize.cpp', 'src/console/psyq/**']
+ignores: ['src/base/os.cpp', 'src/base/os_symbolize.cpp', 'src/platform/net/http_client_os.cpp', 'src/console/psyq/**']
 rule:
   any:
     - any:

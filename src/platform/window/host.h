@@ -87,8 +87,10 @@ void RequestQuit();
 void ShutdownPlatform();
 
 [[nodiscard]] std::filesystem::path ExecutableDir();
+[[nodiscard]] std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir);
 [[nodiscard]] std::filesystem::path ResolveConfigDir(std::string_view config_name,
                                                      std::string_view extra_marker = {});
+[[nodiscard]] bool OpenDirectoryUrl(const std::filesystem::path& dir);
 
 [[nodiscard]] bool SaveRgb24Png(const std::filesystem::path& path,
                                 std::span<const std::uint8_t> rgb, int stride_w, int x, int y,

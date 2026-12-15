@@ -66,8 +66,10 @@ void TestDataTableOverrideSurvivesResidentActivation()
     std::vector<std::uint8_t> changed = retail;
     changed.front() ^= std::numeric_limits<std::uint8_t>::max();
     OneRow one{{changed.data(), 0, table->size}, first.row};
-    const ModHost host{MOD_HOST_VERSION, sizeof(ModHost), &one,    nullptr, nullptr,
-                       nullptr,          &OneRowOf,       nullptr, nullptr, nullptr};
+    const ModHost host{
+        MOD_HOST_VERSION, sizeof(ModHost), &one,    nullptr, nullptr, nullptr, &OneRowOf, nullptr,
+        nullptr,          nullptr,         nullptr, nullptr, nullptr, nullptr, nullptr,
+    };
     Check(DataTables_Apply(&host, table) == 1);
 
     machine::OverlayRegistry overlays(game::NativeProgramImages());

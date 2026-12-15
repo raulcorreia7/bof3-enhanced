@@ -15,7 +15,6 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
-#include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
@@ -101,7 +100,7 @@ void OpenConfigFolder(OverlayState& ov)
 {
     const std::filesystem::path dir =
         !ov.cfg.settings_file.empty() ? ov.cfg.settings_file.parent_path() : ov.cfg.save_dir;
-    if (!dir.empty() && !SDL_OpenURL(("file://" + dir.string()).c_str()))
+    if (!dir.empty() && !frontend::OpenDirectoryUrl(dir))
     {
         PushToast(ov, "Could not open config folder", theme::kDanger);
     }

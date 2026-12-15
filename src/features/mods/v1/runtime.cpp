@@ -124,6 +124,7 @@ void CModRuntime::Clear()
     m_mods.clear();
     m_merged_rows.clear();
     m_dispatch.clear();
+    m_script_opcodes.clear();
 }
 
 std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
@@ -293,6 +294,44 @@ int CModRuntime::Toggle(std::string_view api) const
     return state;
 }
 
+std::int64_t CModRuntime::Cap(std::string_view name, std::int64_t default_val) const
+{
+    std::int64_t current = default_val;
+    for (const LoadedMod& mod : m_mods)
+    {
+        if (mod.vm->Disabled())
+        {
+            continue;
+        }
+        if (const std::optional<std::int64_t> value = mod.vm->Cap(name); value)
+        {
+            current = *value;
+        }
+    }
+    return current;
+}
+
+bool CModRuntime::ScriptOpcode(int op, std::uint32_t ctx_addr)
+{
+    const auto it = m_script_opcodes.find(op);
+    if (it == m_script_opcodes.end() || it->second.empty())
+    {
+        return false;
+    }
+    for (Vm* vm : it->second)
+    {
+        if (vm->Disabled())
+        {
+            continue;
+        }
+        if (auto res = vm->CallScriptOpcode(op, ctx_addr); res && *res)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::span<const RowOverride> CModRuntime::Rows(std::string_view table_api) const
 {
     const auto it = m_merged_rows.find(table_api);
@@ -339,6 +378,7 @@ Vm* CModRuntime::FindVm(std::string_view id) const
 void CModRuntime::RebuildDispatchTable()
 {
     m_dispatch.clear();
+    m_script_opcodes.clear();
     for (const LoadedMod& mod : m_mods)
     {
         Vm* vm = mod.vm.get();
@@ -362,6 +402,10 @@ void CModRuntime::RebuildDispatchTable()
         for (const std::string_view api : hooks.func_post)
         {
             m_dispatch[std::string(api)].func_post.push_back(vm);
+        }
+        for (const int op : hooks.script_opcodes)
+        {
+            m_script_opcodes[op].push_back(vm);
         }
     }
 }

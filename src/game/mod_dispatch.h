@@ -17,6 +17,11 @@ bool SetModHost(const ModHost* host) noexcept;
 std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context);
 int ModHookEvent(int id, std::va_list context);
 int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args);
+void* ModHookTableBase(const char* name, const volatile void* default_base);
+std::int64_t ModHookCap(const char* name, std::int64_t default_val);
+ModOverlayFn ModHookOverlayDispatch(int overlay_id, ModOverlayFn fn);
+int ModHookScriptOpcode(void* ctx, int op);
+int ModHookEmiLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
 void ApplyModToggles() noexcept;
 void ReapplyModHost() noexcept;
 

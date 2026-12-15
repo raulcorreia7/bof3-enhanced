@@ -845,6 +845,15 @@ std::filesystem::path ExecutableDir()
     return base != nullptr ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
+std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir)
+{
+#ifdef __ANDROID__
+    return exe_dir / "bundled-mods";
+#else
+    return exe_dir / "mods";
+#endif
+}
+
 std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string_view extra_marker)
 {
     std::error_code ec;
@@ -860,6 +869,16 @@ std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string
     const core::UniqueHandle<char, SdlDeleter<SDL_free>> pref(
         SDL_GetPrefPath("", pref_app.c_str()));
     return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
+}
+
+bool OpenDirectoryUrl(const std::filesystem::path& dir)
+{
+    if (dir.empty())
+    {
+        return false;
+    }
+    const std::string url = "file://" + dir.string();
+    return SDL_OpenURL(url.c_str());
 }
 
 bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite)

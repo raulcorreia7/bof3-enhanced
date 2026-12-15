@@ -96,6 +96,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     ClearAllHookFixes();
     ClearAllHookFeatures();
     ClearAllHookFuncs();
+    ClearAllUnblockHooks();
     game::ReapplyModHost();
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
@@ -207,6 +208,8 @@ const machine::Game& GameDescriptor()
             Bof3BattleHealth(&health.current, &health.maximum);
             return health;
         },
+        .set_vanilla_mode = &SetVanillaMode,
+        .native_hooks = &NativeHookBindings(),
     };
     return kGame;
 }

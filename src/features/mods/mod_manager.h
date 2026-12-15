@@ -43,6 +43,11 @@ public:
         m_localization = std::move(localization);
     }
 
+    void SetNativeHooks(const machine::NativeHookSeamOps* native_hooks) noexcept
+    {
+        m_native_hooks = native_hooks;
+    }
+
     bool Open(const Options& options, const std::filesystem::path& exe_dir,
               const std::filesystem::path& settings_dir, Settings& settings,
               LaunchOverrides& overrides);
@@ -113,6 +118,7 @@ private:
     ModProfile m_profile;
     std::set<std::pair<std::size_t, std::size_t>> m_changes;
     std::map<std::string, LoadedNativeMod> m_native_mods;
+    const machine::NativeHookSeamOps* m_native_hooks = nullptr;
     bool m_has_scripts = false;
     bool m_start_pending = false;
     bool m_allow_native_mods = false;

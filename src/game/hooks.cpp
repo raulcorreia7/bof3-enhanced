@@ -14,14 +14,19 @@
 
 #include "base/log.h"
 #include "base/os.h"
+#include "runtime/game.h"
 #include "runtime/game_module.h"
 #include "runtime/machine.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -101,16 +106,111 @@ struct ToggleMaskState
     }
 };
 
+struct OverlayReplacement
+{
+    int overlay_id = -1;
+    game::HookOverlayFn target = nullptr;
+    game::HookOverlayFn replacement = nullptr;
+};
+
+struct NamedTableOverride
+{
+    std::string name;
+    void* base = nullptr;
+};
+
+struct NamedCapOverride
+{
+    std::string name;
+    std::int64_t value = 0;
+};
+
+constexpr std::array<std::string_view, 12> kKnownTableNames{
+    "accessories",   "armors",  "enemies", "items",  "level_growth", "master_modifiers",
+    "master_skills", "masters", "shops",   "spells", "vital_items",  "weapons",
+};
+
+constexpr std::array<std::string_view, 9> kKnownCapNames{
+    "ap", "damage", "enemy_level", "exp", "hp", "level", "stack", "stat", "zenny",
+};
+
+[[nodiscard]] int FindKnownTableIndex(std::string_view name) noexcept
+{
+    for (std::size_t i = 0U; i < kKnownTableNames.size(); ++i)
+    {
+        if (kKnownTableNames[i] == name)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+[[nodiscard]] int FindKnownCapIndex(std::string_view name) noexcept
+{
+    for (std::size_t i = 0U; i < kKnownCapNames.size(); ++i)
+    {
+        if (kKnownCapNames[i] == name)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 struct HookRegistry
 {
+    game::HookTableBaseFn table_base_fn = nullptr;
+    game::HookCapFn cap_fn = nullptr;
+    game::HookOverlayDispatchFn overlay_dispatch_fn = nullptr;
+    game::HookScriptOpcodeFn script_opcode_fn = nullptr;
+    game::HookEmiLoadEntryFn emi_load_entry_fn = nullptr;
     ToggleMaskState fixes{};
     ToggleMaskState features{};
     std::array<ValueSlot, kHookSlotCount> values{};
     std::array<EventSlot, kHookSlotCount> events{};
+    std::vector<NamedTableOverride> custom_table_bases;
+    std::vector<NamedCapOverride> custom_caps;
+    std::vector<OverlayReplacement> overlay_replacements;
+    std::array<void*, kKnownTableNames.size()> known_table_bases{};
+    std::array<std::optional<std::int64_t>, kKnownCapNames.size()> known_caps{};
+    std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
+    std::array<game::HookScriptOpcodeFn, static_cast<std::size_t>(game::kMaxScriptOpcode)>
+        script_opcodes{};
+    std::array<bool, static_cast<std::size_t>(game::kMaxHookFuncId)> in_func{};
+    bool vanilla = false;
     std::uint8_t active_value_mask = 0U;
     std::uint8_t active_event_mask = 0U;
-    std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
-    std::array<bool, static_cast<std::size_t>(game::kMaxHookFuncId)> in_func{};
+    bool has_table_base_hooks = false;
+    bool has_cap_hooks = false;
+    bool has_overlay_hooks = false;
+    bool has_script_opcode_hooks = false;
+
+    void RefreshTableBaseFlag() noexcept
+    {
+        has_table_base_hooks =
+            table_base_fn != nullptr || !custom_table_bases.empty() ||
+            std::ranges::any_of(known_table_bases, [](void* p) { return p != nullptr; });
+    }
+
+    void RefreshCapFlag() noexcept
+    {
+        has_cap_hooks =
+            cap_fn != nullptr || !custom_caps.empty() ||
+            std::ranges::any_of(known_caps, [](const auto& v) { return v.has_value(); });
+    }
+
+    void RefreshOverlayFlag() noexcept
+    {
+        has_overlay_hooks = overlay_dispatch_fn != nullptr || !overlay_replacements.empty();
+    }
+
+    void RefreshScriptOpcodeFlag() noexcept
+    {
+        has_script_opcode_hooks =
+            script_opcode_fn != nullptr ||
+            std::ranges::any_of(script_opcodes, [](auto fn) { return fn != nullptr; });
+    }
 
     void SetSlot(game::HookSlot slot, game::HookValueFn value, game::HookEventFn event) noexcept
     {
@@ -228,6 +328,17 @@ bool IsTextEventHook(int id) noexcept
 namespace game
 {
 
+void SetVanillaMode(bool vanilla) noexcept
+{
+    s_hooks.vanilla = vanilla;
+    BOF3_LOG_DEBUG("hooks", "vanilla_mode={}", vanilla);
+}
+
+bool IsVanillaMode() noexcept
+{
+    return s_hooks.vanilla;
+}
+
 void SetTextPresentation(TextPresentation* presentation) noexcept
 {
     s_text = presentation;
@@ -297,6 +408,239 @@ void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
 void ClearAllHookFuncs() noexcept
 {
     s_hooks.ClearFuncs();
+}
+
+void SetHookTableBase(std::string_view name, void* base) noexcept
+{
+    if (name.empty())
+    {
+        return;
+    }
+    if (const int idx = FindKnownTableIndex(name); idx >= 0)
+    {
+        s_hooks.known_table_bases[static_cast<std::size_t>(idx)] = base;
+    }
+    else
+    {
+        const auto it =
+            std::ranges::find(s_hooks.custom_table_bases, name, &NamedTableOverride::name);
+        if (base == nullptr)
+        {
+            if (it != s_hooks.custom_table_bases.end())
+            {
+                s_hooks.custom_table_bases.erase(it);
+            }
+        }
+        else if (it != s_hooks.custom_table_bases.end())
+        {
+            it->base = base;
+        }
+        else
+        {
+            s_hooks.custom_table_bases.push_back({std::string(name), base});
+        }
+    }
+    s_hooks.RefreshTableBaseFlag();
+}
+
+void ClearHookTableBase(std::string_view name) noexcept
+{
+    SetHookTableBase(name, nullptr);
+}
+
+void ClearAllHookTableBases() noexcept
+{
+    s_hooks.known_table_bases.fill(nullptr);
+    s_hooks.custom_table_bases.clear();
+    s_hooks.table_base_fn = nullptr;
+    s_hooks.has_table_base_hooks = false;
+}
+
+void SetHookTableBaseHandler(HookTableBaseFn fn) noexcept
+{
+    s_hooks.table_base_fn = fn;
+    s_hooks.RefreshTableBaseFlag();
+}
+
+void SetHookCap(std::string_view name, std::int64_t value) noexcept
+{
+    if (name.empty())
+    {
+        return;
+    }
+    if (const int idx = FindKnownCapIndex(name); idx >= 0)
+    {
+        s_hooks.known_caps[static_cast<std::size_t>(idx)] = value;
+    }
+    else
+    {
+        const auto it = std::ranges::find(s_hooks.custom_caps, name, &NamedCapOverride::name);
+        if (it != s_hooks.custom_caps.end())
+        {
+            it->value = value;
+        }
+        else
+        {
+            s_hooks.custom_caps.push_back({std::string(name), value});
+        }
+    }
+    s_hooks.RefreshCapFlag();
+}
+
+void ClearHookCap(std::string_view name) noexcept
+{
+    if (name.empty())
+    {
+        return;
+    }
+    if (const int idx = FindKnownCapIndex(name); idx >= 0)
+    {
+        s_hooks.known_caps[static_cast<std::size_t>(idx)].reset();
+    }
+    else
+    {
+        std::erase_if(s_hooks.custom_caps,
+                      [name](const NamedCapOverride& entry) { return entry.name == name; });
+    }
+    s_hooks.RefreshCapFlag();
+}
+
+void ClearAllHookCaps() noexcept
+{
+    s_hooks.known_caps.fill(std::nullopt);
+    s_hooks.custom_caps.clear();
+    s_hooks.cap_fn = nullptr;
+    s_hooks.has_cap_hooks = false;
+}
+
+void SetHookCapHandler(HookCapFn fn) noexcept
+{
+    s_hooks.cap_fn = fn;
+    s_hooks.RefreshCapFlag();
+}
+
+void SetHookOverlayDispatchHandler(HookOverlayDispatchFn fn) noexcept
+{
+    s_hooks.overlay_dispatch_fn = fn;
+    s_hooks.RefreshOverlayFlag();
+}
+
+void RegisterOverlayReplacement(int overlay_id, HookOverlayFn target,
+                                HookOverlayFn replacement) noexcept
+{
+    const auto it = std::ranges::find_if(
+        s_hooks.overlay_replacements, [overlay_id, target](const OverlayReplacement& entry)
+        { return entry.overlay_id == overlay_id && entry.target == target; });
+    if (replacement == nullptr)
+    {
+        if (it != s_hooks.overlay_replacements.end())
+        {
+            s_hooks.overlay_replacements.erase(it);
+        }
+    }
+    else if (it != s_hooks.overlay_replacements.end())
+    {
+        it->replacement = replacement;
+    }
+    else
+    {
+        s_hooks.overlay_replacements.push_back({overlay_id, target, replacement});
+    }
+    s_hooks.RefreshOverlayFlag();
+}
+
+void ClearAllOverlayHooks() noexcept
+{
+    s_hooks.overlay_replacements.clear();
+    s_hooks.overlay_dispatch_fn = nullptr;
+    s_hooks.has_overlay_hooks = false;
+}
+
+void RegisterScriptOpcode(int op, HookScriptOpcodeFn fn) noexcept
+{
+    if (op < 0 || op >= kMaxScriptOpcode)
+    {
+        BOF3_LOG_WARN("hooks", "ignoring out-of-range script opcode={}", op);
+        return;
+    }
+    s_hooks.script_opcodes[static_cast<std::size_t>(op)] = fn;
+    s_hooks.RefreshScriptOpcodeFlag();
+}
+
+void SetHookScriptOpcodeHandler(HookScriptOpcodeFn fn) noexcept
+{
+    s_hooks.script_opcode_fn = fn;
+    s_hooks.RefreshScriptOpcodeFlag();
+}
+
+void ClearAllScriptOpcodeHooks() noexcept
+{
+    s_hooks.script_opcodes.fill(nullptr);
+    s_hooks.script_opcode_fn = nullptr;
+    s_hooks.has_script_opcode_hooks = false;
+}
+
+void SetHookEmiLoadEntryHandler(HookEmiLoadEntryFn fn) noexcept
+{
+    s_hooks.emi_load_entry_fn = fn;
+}
+
+void ClearHookEmiLoadEntryHandler() noexcept
+{
+    s_hooks.emi_load_entry_fn = nullptr;
+}
+
+void ClearAllUnblockHooks() noexcept
+{
+    ClearAllHookTableBases();
+    ClearAllHookCaps();
+    ClearAllOverlayHooks();
+    ClearAllScriptOpcodeHooks();
+    ClearHookEmiLoadEntryHandler();
+}
+
+const machine::NativeHookSeamOps& NativeHookBindings() noexcept
+{
+    static const machine::NativeHookSeamOps s_ops{
+        .set_table_base =
+            [](const char* name, void* base) noexcept
+        {
+            if (name != nullptr)
+            {
+                SetHookTableBase(name, base);
+            }
+        },
+        .clear_table_base =
+            [](const char* name) noexcept
+        {
+            if (name != nullptr)
+            {
+                ClearHookTableBase(name);
+            }
+        },
+        .set_cap =
+            [](const char* name, std::int64_t value) noexcept
+        {
+            if (name != nullptr)
+            {
+                SetHookCap(name, value);
+            }
+        },
+        .clear_cap =
+            [](const char* name) noexcept
+        {
+            if (name != nullptr)
+            {
+                ClearHookCap(name);
+            }
+        },
+        .set_overlay_dispatch = &SetHookOverlayDispatchHandler,
+        .register_overlay_replacement = &RegisterOverlayReplacement,
+        .register_script_opcode = &RegisterScriptOpcode,
+        .set_script_opcode_handler = &SetHookScriptOpcodeHandler,
+        .set_emi_load_entry = &SetHookEmiLoadEntryHandler,
+    };
+    return s_ops;
 }
 
 void SetFieldCameraHost(machine::FieldCameraHost host) noexcept
@@ -414,6 +758,125 @@ extern "C"
         return handled;
     }
 
+    void* Port_HookTableBase(const char* name, const volatile void* default_base)
+    {
+        auto* fallback = const_cast<void*>(default_base);
+        if (s_hooks.vanilla || !s_hooks.has_table_base_hooks || name == nullptr)
+        {
+            return fallback;
+        }
+        const std::string_view key(name);
+        if (const int idx = FindKnownTableIndex(key); idx >= 0)
+        {
+            if (void* override_ptr = s_hooks.known_table_bases[static_cast<std::size_t>(idx)];
+                override_ptr != nullptr)
+            {
+                return override_ptr;
+            }
+        }
+        else if (!s_hooks.custom_table_bases.empty())
+        {
+            const auto it =
+                std::ranges::find(s_hooks.custom_table_bases, key, &NamedTableOverride::name);
+            if (it != s_hooks.custom_table_bases.end() && it->base != nullptr)
+            {
+                return it->base;
+            }
+        }
+        if (s_hooks.table_base_fn != nullptr)
+        {
+            if (void* redirected = s_hooks.table_base_fn(name, default_base); redirected != nullptr)
+            {
+                return redirected;
+            }
+        }
+        return fallback;
+    }
+
+    std::int64_t Port_HookCap(const char* name, std::int64_t default_val)
+    {
+        if (s_hooks.vanilla || !s_hooks.has_cap_hooks || name == nullptr)
+        {
+            return default_val;
+        }
+        std::int64_t current = default_val;
+        const std::string_view key(name);
+        if (const int idx = FindKnownCapIndex(key); idx >= 0)
+        {
+            if (const auto& override_val = s_hooks.known_caps[static_cast<std::size_t>(idx)];
+                override_val.has_value())
+            {
+                current = *override_val;
+            }
+        }
+        else if (!s_hooks.custom_caps.empty())
+        {
+            const auto it = std::ranges::find(s_hooks.custom_caps, key, &NamedCapOverride::name);
+            if (it != s_hooks.custom_caps.end())
+            {
+                current = it->value;
+            }
+        }
+        if (s_hooks.cap_fn != nullptr)
+        {
+            current = s_hooks.cap_fn(name, current);
+        }
+        return current;
+    }
+
+    game::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, game::HookOverlayFn fn)
+    {
+        if (s_hooks.vanilla || !s_hooks.has_overlay_hooks)
+        {
+            return fn;
+        }
+        game::HookOverlayFn current = fn;
+        for (const OverlayReplacement& entry : s_hooks.overlay_replacements)
+        {
+            if ((entry.overlay_id < 0 || entry.overlay_id == overlay_id) &&
+                (entry.target == nullptr || entry.target == current) &&
+                entry.replacement != nullptr)
+            {
+                current = entry.replacement;
+                break;
+            }
+        }
+        if (s_hooks.overlay_dispatch_fn != nullptr)
+        {
+            if (game::HookOverlayFn next = s_hooks.overlay_dispatch_fn(overlay_id, current);
+                next != nullptr)
+            {
+                current = next;
+            }
+        }
+        return current;
+    }
+
+    int Port_HookScriptOpcode(void* ctx, int op)
+    {
+        if (s_hooks.vanilla || !s_hooks.has_script_opcode_hooks)
+        {
+            return 0;
+        }
+        if (op >= 0 && op < game::kMaxScriptOpcode)
+        {
+            if (const game::HookScriptOpcodeFn fn =
+                    s_hooks.script_opcodes[static_cast<std::size_t>(op)];
+                fn != nullptr)
+            {
+                if (const int handled = fn(ctx, op); handled != 0)
+                {
+                    return handled;
+                }
+            }
+        }
+        if (s_hooks.script_opcode_fn != nullptr)
+        {
+            return s_hooks.script_opcode_fn(ctx, op);
+        }
+        return 0;
+    }
+
     int Port_ViewportLeft(void)
     {
         return -psx::WidescreenHostExtraCols();
@@ -442,6 +905,14 @@ extern "C"
     int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
                              std::uint32_t bytes_left)
     {
+        if (!s_hooks.vanilla && s_hooks.emi_load_entry_fn != nullptr)
+        {
+            if (const int handled = s_hooks.emi_load_entry_fn(load_arg, first_word, bytes_left);
+                handled != 0)
+            {
+                return handled;
+            }
+        }
         if (game::EmiLoader* loader = game::EmiLoader::Active())
         {
             return loader->OnLoadEntry(load_arg, first_word, bytes_left);

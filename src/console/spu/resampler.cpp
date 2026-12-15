@@ -35,9 +35,16 @@ constexpr std::size_t kHistLast = 3U;
 constexpr double kMaxRateSkew = 0.005;
 constexpr double kRateDeadbandFrames = 96.0;
 constexpr double kAvailEmaAlpha = 0.05;
+constexpr double kDeadbandIntegralDecay = 1.0 - kAvailEmaAlpha;
+constexpr double kMaxSkewDeltaPerCallback = 0.0005;
 constexpr double kPiKp = 0.003;
 constexpr double kPiKi = 0.0001;
 constexpr double kMaxIntegral = 0.004;
+
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+              "audio callback requires lock-free uint32 atomics");
+static_assert(std::atomic<float>::is_always_lock_free,
+              "audio callback requires lock-free float atomics");
 
 constexpr float kGainStep = 1.0F / static_cast<float>(AudioRingResampler::kFadeFrames);
 constexpr float kMinSample16 = -32768.0F;
@@ -123,6 +130,9 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_seen_ramp_epoch = 0U;
     m_refill_epoch.store(0U, std::memory_order_relaxed);
     m_seen_refill_epoch = 0U;
+    m_flush_epoch.store(0U, std::memory_order_relaxed);
+    m_flush_target.store(0U, std::memory_order_relaxed);
+    m_seen_flush_epoch = 0U;
     m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
     m_underrun_count.store(0U, std::memory_order_relaxed);
     m_overflow_count.store(0U, std::memory_order_relaxed);
@@ -136,6 +146,7 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_frac = 0.0;
     m_ema_avail = static_cast<double>(target);
     m_pi_integral = 0.0;
+    m_smoothed_skew = 0.0;
     m_cur_gain = 0.0F;
     m_last_sample = {0.0F, 0.0F};
     m_fade_anchor = {0.0F, 0.0F};
@@ -210,6 +221,10 @@ std::uint32_t AudioRingResampler::FillFrames() const
 
 std::uint32_t AudioRingResampler::Push(const std::int16_t* src, std::uint32_t frames)
 {
+    if (src == nullptr || frames == 0U)
+    {
+        return 0U;
+    }
     const std::uint32_t w = m_write_pos.load(std::memory_order_relaxed);
     const std::uint32_t r = m_read_pos.load(std::memory_order_acquire);
     const std::uint32_t free_frames = kRingFrames - (w - r);
@@ -241,6 +256,10 @@ std::uint32_t AudioRingResampler::Push(const std::int16_t* src, std::uint32_t fr
 std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::uint32_t frames,
                                                 unsigned factor)
 {
+    if (src == nullptr || frames == 0U)
+    {
+        return 0U;
+    }
     if (factor <= 1U)
     {
         m_decim_factor = 0U;
@@ -305,25 +324,34 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active)
     {
         m_ema_avail = static_cast<double>(target_fill);
         m_pi_integral = 0.0;
+        m_smoothed_skew = 0.0;
         m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
         return m_base_step;
     }
     m_ema_avail += kAvailEmaAlpha * (static_cast<double>(avail) - m_ema_avail);
     const double diff = m_ema_avail - static_cast<double>(target_fill);
+    double raw_skew = 0.0;
     if (std::fabs(diff) <= kRateDeadbandFrames)
     {
-        m_pi_integral *= (1.0 - kAvailEmaAlpha);
-        const double skew = core::Clamp(m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
-        m_last_drc_ratio.store(static_cast<float>(1.0 + skew), std::memory_order_relaxed);
-        return m_base_step * (1.0 + skew);
+        // Preserve learned clock-drift offset inside the deadband with only gentle bleed.
+        m_pi_integral *= kDeadbandIntegralDecay;
+        raw_skew = core::Clamp(m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
     }
-    const double adjusted =
-        diff > 0.0 ? (diff - kRateDeadbandFrames) : (diff + kRateDeadbandFrames);
-    const double error = core::Clamp(adjusted / static_cast<double>(target_fill), -1.0, 1.0);
-    m_pi_integral = core::Clamp(m_pi_integral + (kPiKi * error), -kMaxIntegral, kMaxIntegral);
-    const double skew = core::Clamp((kPiKp * error) + m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
-    m_last_drc_ratio.store(static_cast<float>(1.0 + skew), std::memory_order_relaxed);
-    return m_base_step * (1.0 + skew);
+    else
+    {
+        const double adjusted =
+            diff > 0.0 ? (diff - kRateDeadbandFrames) : (diff + kRateDeadbandFrames);
+        const double error = core::Clamp(adjusted / static_cast<double>(target_fill), -1.0, 1.0);
+        m_pi_integral = core::Clamp(m_pi_integral + (kPiKi * error), -kMaxIntegral, kMaxIntegral);
+        raw_skew = core::Clamp((kPiKp * error) + m_pi_integral, -kMaxRateSkew, kMaxRateSkew);
+    }
+    constexpr double kRefCallbackFrames = 256.0;
+    const double period_scale =
+        std::max(1.0, static_cast<double>(m_dev_frames) / kRefCallbackFrames);
+    m_smoothed_skew =
+        core::MoveTowards(m_smoothed_skew, raw_skew, kMaxSkewDeltaPerCallback * period_scale);
+    m_last_drc_ratio.store(static_cast<float>(1.0 + m_smoothed_skew), std::memory_order_relaxed);
+    return m_base_step * (1.0 + m_smoothed_skew);
 }
 
 AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float right,
@@ -499,9 +527,12 @@ void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool p
     std::uint32_t r = m_read_pos.load(std::memory_order_relaxed);
     ApplyPendingRequests(w, r, flush_epoch);
     const double step = PrepareCallback(w, r, paused);
-    const std::uint32_t refill_threshold = std::max(
-        m_min_refill_frames.load(std::memory_order_relaxed),
-        (m_requested_target_fill.load(std::memory_order_relaxed) * kRefillNum) / kRefillDen);
+    const std::uint32_t target_fill = m_target_fill.load(std::memory_order_relaxed);
+    const std::uint32_t refill_threshold =
+        std::min(target_fill,
+                 std::max(m_min_refill_frames.load(std::memory_order_relaxed),
+                          (m_requested_target_fill.load(std::memory_order_relaxed) * kRefillNum) /
+                              kRefillDen));
     for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
     {
         WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],

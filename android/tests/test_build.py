@@ -70,6 +70,13 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn('android:enableOnBackInvokedCallback="true"', manifest)
         self.assertNotIn("EDITION", manifest)
 
+    def test_game_activity_is_minimal_sdl_bridge(self) -> None:
+        game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")
+        self.assertIn("extends SDLActivity", game_java)
+        self.assertNotIn("PackInstaller", game_java)
+        self.assertNotIn("AssetManager", game_java)
+        self.assertFalse((ANDROID_DIR / "PackInstaller.java").exists())
+
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(ANDROID_DIR / "build.py"), "--help"],

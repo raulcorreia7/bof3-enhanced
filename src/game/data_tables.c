@@ -4,15 +4,15 @@
 #include "game/character.h"
 #include "game/item.h"
 #include "game/records.h"
-#include "hooks/mods.h"
 
 #include "engine/game/00/game_00.h"
+#include "hooks/mods.h"
 
 #include <string.h>
 
 static const uint8_t s_category_counts[] = {
-    [ITEM_CATEGORY_ITEM] = ITEM_COUNT,           [ITEM_CATEGORY_WEAPON] = WEAPON_COUNT,
-    [ITEM_CATEGORY_ARMOR] = ARMOR_COUNT,         [ITEM_CATEGORY_ACCESSORY] = ACCESSORY_COUNT,
+    [ITEM_CATEGORY_ITEM] = ITEM_COUNT,        [ITEM_CATEGORY_WEAPON] = WEAPON_COUNT,
+    [ITEM_CATEGORY_ARMOR] = ARMOR_COUNT,      [ITEM_CATEGORY_ACCESSORY] = ACCESSORY_COUNT,
     [ITEM_CATEGORY_VITAL] = VITAL_ITEM_COUNT,
 };
 
@@ -36,6 +36,17 @@ static int ValidShop(const void* row)
     }
     return 1;
 }
+
+/* DataTables_Find intentionally exposes the retail backing arrays (not HOOK_TABLE_BASE redirects)
+ * so both in-place row patching and expanded-table copying read the original retail bytes. */
+#undef g_Items
+#undef g_Abilities
+#undef g_GameShopStock
+#undef g_LevelGrowth
+#undef g_Weapons
+#undef g_Armors
+#undef g_Accessories
+#undef g_VitalItems
 
 static const DataTable s_tables[] = {
     {(void*)g_Items, NULL, ITEM_COUNT, HOOK_ROW_ITEMS, sizeof(Item)},

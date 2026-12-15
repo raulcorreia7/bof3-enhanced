@@ -194,10 +194,17 @@ def package(
             out.write(zip_notice, "assets/libzip.txt")
             for license_name in ("LICENSE.txt", "lua_LICENSE.txt"):
                 out.write(ROOT / "third_party/luau" / license_name, f"assets/luau/{license_name}")
+        pack_entries: list[str] = []
         for locale in locales:
-            out.write(locale, f"assets/languages/{locale.name}")
+            asset = f"languages/{locale.name}"
+            out.write(locale, f"assets/{asset}")
+            pack_entries.append(asset)
         for mod in mods:
-            out.write(mod, f"assets/mods/{mod.name}")
+            asset = f"mods/{mod.name}"
+            out.write(mod, f"assets/{asset}")
+            pack_entries.append(asset)
+        if pack_entries:
+            out.writestr("assets/PACKS", "\n".join(pack_entries) + "\n")
         for lib in ("libSDL3.so", f"lib{stem}.so"):
             run(strip, "--strip-unneeded", "-o", work / lib, build / "lib" / lib)
             out.write(work / lib, f"lib/{abi}/{lib}")

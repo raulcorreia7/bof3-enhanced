@@ -94,6 +94,7 @@ struct RegisteredHookSummary
     std::vector<std::string_view> func_pre;
     std::vector<std::string_view> func_replace;
     std::vector<std::string_view> func_post;
+    std::vector<int> script_opcodes;
 };
 
 class IModActions
@@ -194,6 +195,8 @@ public:
     [[nodiscard]] bool HasFuncPost(std::string_view api) const;
     [[nodiscard]] RegisteredHookSummary RegisteredHooks() const;
     [[nodiscard]] std::optional<bool> Toggle(std::string_view api) const;
+    [[nodiscard]] std::optional<std::int64_t> Cap(std::string_view name) const;
+    std::expected<bool, std::string> CallScriptOpcode(int op, std::uint32_t ctx_addr);
     [[nodiscard]] std::span<const RowOverride> DataOverrides(std::string_view table_api) const;
 
     [[nodiscard]] std::uint64_t RngState() const;

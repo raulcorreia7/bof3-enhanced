@@ -1,6 +1,7 @@
 #pragma once
 
 #include "features/mods/v1/manifest.h"
+#include "runtime/game.h"
 #include "runtime/game_module_loader.h"
 
 #include <cstddef>
@@ -22,6 +23,7 @@ struct NativeModHost
     std::uint32_t abi_version = kNativeModAbiVersion;
     std::uint32_t struct_size = sizeof(NativeModHost);
     const char* mod_id = nullptr;
+    const machine::NativeHookSeamOps* hooks = nullptr;
 };
 
 struct NativeModDescriptor
@@ -64,7 +66,8 @@ public:
     [[nodiscard]] static std::optional<LoadedNativeMod>
     Load(const std::filesystem::path& mod_root, std::string_view mod_id,
          const modding::v1::NativePluginSpec& spec, const NativeModPolicy& policy,
-         const machine::SharedLibraryOps& ops, std::string& error_out);
+         const machine::SharedLibraryOps& ops, std::string& error_out,
+         const machine::NativeHookSeamOps* hooks = nullptr);
 
     [[nodiscard]] const char* PluginName() const noexcept { return m_descriptor.plugin_name; }
 

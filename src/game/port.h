@@ -35,11 +35,21 @@ int Port_HookEvent(int id, ...);
 int Port_HookFix(int id);
 int Port_HookFeature(int id);
 int Port_HookFuncCall(int id, int32_t* out_ret, ...);
+typedef void (*PortOverlayFn)(void);
+void* Port_HookTableBase(const char* name, const volatile void* default_base);
+int64_t Port_HookCap(const char* name, int64_t default_val);
+PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn);
+int Port_HookScriptOpcode(void* ctx, int op);
 #define HOOK_VALUE(id, value, ...) Port_HookValue((int)(id), (int64_t)(value), ##__VA_ARGS__)
 #define HOOK_EVENT(id, ...) Port_HookEvent((int)(id), ##__VA_ARGS__)
 #define HOOK_FIX(id) Port_HookFix((int)(id))
 #define HOOK_FEATURE(id) Port_HookFeature((int)(id))
 #define HOOK_FUNC_CALL(id, result, ...) Port_HookFuncCall((int)(id), (result), ##__VA_ARGS__)
+#define HOOK_TABLE_BASE(name, default_base) Port_HookTableBase(#name, (default_base))
+#define HOOK_CAP(name, default_val) Port_HookCap(#name, (int64_t)(default_val))
+#define HOOK_OVERLAY_DISPATCH(overlay_id, fn)                                                      \
+    Port_HookOverlayDispatch((int)(overlay_id), (PortOverlayFn)(fn))
+#define HOOK_SCRIPT_OPCODE(ctx, op) Port_HookScriptOpcode((void*)(ctx), (int)(op))
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN

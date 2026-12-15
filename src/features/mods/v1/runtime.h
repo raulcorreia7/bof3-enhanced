@@ -37,6 +37,9 @@ public:
     virtual FuncCallResult FuncCall(std::string_view api, std::span<const std::int64_t> args,
                                     const OriginalFunc& original = {}) = 0;
     [[nodiscard]] virtual int Toggle(std::string_view api) const = 0;
+    [[nodiscard]] virtual std::int64_t Cap(std::string_view name,
+                                           std::int64_t default_val) const = 0;
+    [[nodiscard]] virtual bool ScriptOpcode(int op, std::uint32_t ctx_addr) = 0;
     [[nodiscard]] virtual std::span<const RowOverride> Rows(std::string_view api) const = 0;
 };
 
@@ -65,6 +68,8 @@ public:
     [[nodiscard]] FuncCallResult FuncCall(std::string_view api, std::span<const std::int64_t> args,
                                           const OriginalFunc& original = {}) override;
     [[nodiscard]] int Toggle(std::string_view api) const override;
+    [[nodiscard]] std::int64_t Cap(std::string_view name, std::int64_t default_val) const override;
+    [[nodiscard]] bool ScriptOpcode(int op, std::uint32_t ctx_addr) override;
     [[nodiscard]] std::span<const RowOverride> Rows(std::string_view table_api) const override;
 
     [[nodiscard]] std::size_t ModCount() const { return m_mods.size(); }
@@ -105,6 +110,7 @@ private:
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
     std::map<std::string, HookDispatchSlot, std::less<>> m_dispatch;
+    std::map<int, std::vector<Vm*>> m_script_opcodes;
 };
 
 }

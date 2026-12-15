@@ -198,7 +198,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             PRIVATE ../features/mods/mod_manager.cpp ../features/mods/mod_store.cpp
                     ../features/mods/languages.cpp media/opening.cpp
         )
-        target_sources(bof3_platform PRIVATE ../platform/net/http_client.cpp)
+        target_sources(bof3_platform PRIVATE ../platform/net/http_client.cpp ../platform/net/http_client_os.cpp)
         target_compile_definitions(bof3_platform PRIVATE BOF3_MOD_STORE_HTTP=1)
         if(WIN32)
             target_link_libraries(bof3_platform PRIVATE winhttp)

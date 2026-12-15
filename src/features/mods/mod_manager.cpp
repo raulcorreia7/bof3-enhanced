@@ -9,6 +9,7 @@
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/v1/manifest.h"
+#include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
 #include "ui/screens/mod_theme.h"
@@ -210,11 +211,7 @@ void ModManager::Discover(const std::filesystem::path& override_dir,
                           const std::filesystem::path& exe_dir,
                           const std::filesystem::path& settings_dir)
 {
-#if defined(__ANDROID__)
-    const auto bundled = exe_dir / "bundled-mods";
-#else
-    const auto bundled = exe_dir / "mods";
-#endif
+    const auto bundled = frontend::BundledModsDir(exe_dir);
     const auto& user_root = settings_dir.empty() ? exe_dir : settings_dir;
     m_directory = override_dir.empty() ? user_root / "mods" : override_dir;
     std::set<std::string> ids;
@@ -541,8 +538,8 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
         .close = &frontend::CloseSharedLibrary,
     };
     std::string error;
-    auto loaded =
-        LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy, ops, error);
+    auto loaded = LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy, ops, error,
+                                        m_native_hooks);
     if (!loaded)
     {
         core::Log::Warn("mods", "native mod {} refused: {}", pack.id, error);
