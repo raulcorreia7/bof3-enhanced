@@ -1,32 +1,5 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-# doctest is never downloaded: use an installed 2.5.3 or point at a checkout of
-# 2d0a9359a60c51affe2a9bebb1be1dca47868151.
-option(BOF3_DOCTEST "Build doctest-based C++ unit tests" OFF)
-if(BOF3_DOCTEST)
-    if(FETCHCONTENT_SOURCE_DIR_DOCTEST)
-        add_subdirectory("${FETCHCONTENT_SOURCE_DIR_DOCTEST}" "${CMAKE_BINARY_DIR}/doctest" SYSTEM
-            EXCLUDE_FROM_ALL)
-    else()
-        find_package(doctest 2.5.3 CONFIG QUIET)
-    endif()
-    if(NOT TARGET doctest::doctest)
-        message(FATAL_ERROR "BOF3_DOCTEST needs doctest 2.5.3: install it or set "
-            "-DFETCHCONTENT_SOURCE_DIR_DOCTEST= to a checkout of its pinned commit.")
-    endif()
-    add_executable(core_doctest base/clock_doctest.cpp)
-    target_link_libraries(core_doctest PRIVATE bof3_core bof3_warnings)
-    if(TARGET doctest::doctest_with_main)
-        target_link_libraries(core_doctest PRIVATE doctest::doctest_with_main)
-    else()
-        # Installed header-only packages do not export the compiled runner.
-        target_link_libraries(core_doctest PRIVATE doctest::doctest)
-        target_sources(core_doctest PRIVATE base/doctest_main.cpp)
-    endif()
-    add_test(NAME core_doctest COMMAND core_doctest)
-    set_tests_properties(core_doctest PROPERTIES LABELS small)
-endif()
-
 function(bof3_add_test name)
     cmake_parse_arguments(ARG "" "LABEL" "SOURCES;LIBS" ${ARGN})
     if(NOT ARG_SOURCES)
@@ -242,7 +215,6 @@ if(BOF3_HAS_SDL)
         SOURCES runtime/engine_test.cpp runtime/input_hotplug_test.cpp
         LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
     )
-    set_tests_properties(engine_test PROPERTIES RUN_SERIAL TRUE)
     if(BOF3_SIM)
         target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
@@ -259,7 +231,12 @@ if(BOF3_HAS_SDL)
         LIBS bof3_post_filters bof3_tex_upscale ${_engine_psx_link} SDL3::SDL3
         LABEL medium
     )
-    set_tests_properties(gpu_conformance_test PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    set_tests_properties(
+        gpu_conformance_test
+        PROPERTIES
+            SKIP_RETURN_CODE 77
+            ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
+    )
 endif()
 
 # Game symbol & determinism integration tests

@@ -11,28 +11,9 @@ which binaries you compare.
 | PS1 hardware parity                 | Follow [lockstep](porting.md#lockstep-parity-and-divergence-workflow)                  | First differing VBlank and state domain          |
 | An archive or toolchain change      | Use the [release checks](releasing.md)                                                 | Package contents and binary compatibility checks |
 
-Use [doctest](https://github.com/doctest/doctest) for new C++ unit tests. CTest also runs the
-existing custom runners. Keep retail routes, GPU conformance, allocation measurements, emulator
-lockstep, and release checks independent of the unit-test assertion framework.
-
-Enable the initial suite:
-
-```sh
-cmake --preset linux-x64 -DBOF3_DOCTEST=ON
-cmake --build --preset linux-x64 --target core_doctest
-ctest --preset linux-x64 -R core_doctest --output-on-failure
-```
-
-The build never downloads doctest. It uses an installed 2.5.3 package, or a checkout of commit
-`2d0a9359a60c51affe2a9bebb1be1dca47868151` passed as `-DFETCHCONTENT_SOURCE_DIR_DOCTEST=`. The Linux
-CI build checks that commit out, enables this suite and runs `core_doctest` explicitly. Local builds
-can leave it off and still run the existing tests.
-
-Migration order: core pure functions, PSX codecs and memory mapping, snapshot fault injection,
-overlay interaction and layout, then game fixtures. Preserve existing integration coverage and
-report individual test cases. Keep tests and test-only dependencies out of shipped game binaries and
-original PS1 builds. For historical C89 or constrained console builds, keep small C ABI probes and
-hardware/emulator route tests rather than introducing a C++ test runtime.
+Keep tests and test-only dependencies out of shipped game binaries and original PS1 builds. Prefer
+concise, table-driven unit tests under `tests/` and keep retail routes, GPU conformance, allocation
+measurements, emulator lockstep, and release checks independent of external test frameworks.
 
 ## Gameplay checks
 

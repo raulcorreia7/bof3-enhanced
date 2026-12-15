@@ -1,5 +1,6 @@
 #include "base/arena.h"
 #include "base/bits.h"
+#include "base/clock.h"
 #include "base/endian.h"
 #include "base/fs.h"
 #include "base/hash.h"
@@ -461,6 +462,18 @@ void CheckSprintf()
     CHECK(out[0] == '\0');
 }
 
+void TestClockRatesAndPause()
+{
+    const auto ntsc = u::TickRateFor(u::VideoStandard::Ntsc);
+    const auto pal = u::TickRateFor(u::VideoStandard::Pal);
+    CHECK(ntsc.num == 29913 && ntsc.den == 500 && pal.num == 50 && pal.den == 1);
+    u::FrameClock clock(u::VideoStandard::Pal);
+    clock.SetPaused(true);
+    CHECK(clock.Advance(u::FrameClock::kNsPerSecond).vblanks == 0U);
+    clock.RequestSingleStep();
+    CHECK(clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U);
+}
+
 void TestMemory()
 {
     CheckAbs();
@@ -482,6 +495,7 @@ int main()
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
     core::test::TestFastHash();
+    core::test::TestClockRatesAndPause();
     core::test::TestMemory();
     return core::test::g_failures == 0 ? 0 : 1;
 }

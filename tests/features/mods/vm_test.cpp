@@ -401,6 +401,81 @@ void TestAccessorsStorageAndRngDeterminism()
     CHECK((*vm2)->SerializeStorage() == saved_storage && (*vm2)->RngState() == saved_rng);
 }
 
+void TestStorageEscapesAndOom()
+{
+    auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .rng_seed = kSeed});
+    CHECK(vm.has_value());
+    if (!vm)
+    {
+        return;
+    }
+    const std::string encoded = "a\\=b\\\\c\\nd\\0e=s:x\\=y\\\\z\\nw\\0v\n";
+    CHECK((*vm)->RestoreStorage(encoded));
+    CHECK((*vm)->SerializeStorage() == encoded);
+
+    auto tight = Vm::Create(VmConfig{
+        .limits = Limits{.heap_bytes = kSmallHeapBytes},
+        .specs = kDefaultSpecs,
+    });
+    CHECK(tight.has_value());
+    if (!tight)
+    {
+        return;
+    }
+    std::string huge_storage;
+    for (int i = 0; i < 6000; ++i)
+    {
+        huge_storage += "k" + std::to_string(i) + "=s:" + std::string(128U, 'z') + "\n";
+    }
+    CHECK(!(*tight)->RestoreStorage(huge_storage) && (*tight)->Disabled());
+    CHECK(!(*tight)->Filter("reward.exp", kSampleValue, {}, 0, kSampleValue * 2).has_value());
+}
+
+void TestTrampolineValidationAndReentrancy()
+{
+    CFakeActions actions;
+    auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions});
+    CHECK(vm.has_value());
+    if (!vm)
+    {
+        return;
+    }
+    CHECK((*vm)
+              ->Load("tramp", "mods.on('battle.end', function() game.cue('inner') end)\n"
+                              "mods.func('battle.calc_damage', { replace = function(orig, mode)\n"
+                              "  game.cue('outer')\n"
+                              "  return orig(mode) + 1\n"
+                              "end })")
+              .has_value());
+    const std::array<std::int64_t, 1> reenter_arg{10};
+    const auto nested =
+        (*vm)->CallFuncReplace("battle.calc_damage", reenter_arg,
+                               [&](std::span<const std::int64_t> args) -> std::int32_t
+                               {
+                                   CHECK((*vm)->Notify("battle.end", {}, false).has_value());
+                                   return static_cast<std::int32_t>(args[0] * 2);
+                               });
+    CHECK(nested.has_value() && nested->handled && nested->value == 21);
+    CHECK(actions.cues.size() == 2U && actions.cues[0] == "inner" && actions.cues[1] == "outer");
+
+    constexpr std::array<const char*, 4> kBadExprs{"0 / 0", "math.huge", "-math.huge", "1e30"};
+    for (const char* expr : kBadExprs)
+    {
+        auto guard_vm = Vm::Create(VmConfig{.specs = kDefaultSpecs});
+        const std::string src =
+            std::string("mods.func('battle.calc_damage', { replace = function(orig) return orig(") +
+            expr + ") end })";
+        CHECK(guard_vm.has_value() && (*guard_vm)->Load("bad", src).has_value());
+        if (guard_vm)
+        {
+            const auto res = (*guard_vm)->CallFuncReplace(
+                "battle.calc_damage", {},
+                [](std::span<const std::int64_t>) -> std::int32_t { return 0; });
+            CHECK(!res.has_value());
+        }
+    }
+}
+
 }
 
 int RunVmTest()
@@ -417,6 +492,8 @@ int RunVmTest()
     TestDataStageAndDeterminism();
     TestTogglesAndUnloadRestoresBaseline();
     TestAccessorsStorageAndRngDeterminism();
+    TestStorageEscapesAndOom();
+    TestTrampolineValidationAndReentrancy();
     if (g_failures != 0)
     {
         return 1;

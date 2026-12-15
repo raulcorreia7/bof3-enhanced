@@ -228,11 +228,13 @@ bool Rejections()
             return false;
         }
     }
+    const auto bomb = Parse({"game", "--pack", "bomb.pk4", "--config", "pack:profile.toml"});
     const auto bad = Parse(
         {"game", "--pack", "base.pk4", "--pack", "damaged.pk4", "--config", "pack:profile.toml"});
     const auto vanilla =
         Parse({"game", "--vanilla", "--pack", "missing.pk4", "--config", "pack:profile.toml"});
-    return !bad.parse_error.empty() && vanilla.parse_error.empty() && !vanilla.packed_config &&
+    return !bomb.parse_error.empty() && !bad.parse_error.empty() && vanilla.parse_error.empty() &&
+           !vanilla.packed_config &&
            !Parse({"game", "--config", "pack:profile.toml"}).parse_error.empty();
 }
 
