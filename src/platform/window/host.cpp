@@ -704,6 +704,54 @@ void ApplyPendingHostFullscreen()
     ApplyFullscreenState(s_host.pending_fullscreen);
 }
 
+namespace
+{
+void AppendDisplayModes(SDL_DisplayID disp, std::vector<std::pair<unsigned, unsigned>>& dims)
+{
+    constexpr int kMinModeW = 320;
+    constexpr int kMinModeH = 240;
+    if (disp == 0U)
+    {
+        return;
+    }
+    int mode_count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(disp, &mode_count);
+    if (modes == nullptr)
+    {
+        return;
+    }
+    for (int i = 0; i < mode_count; ++i)
+    {
+        if (modes[i] != nullptr && modes[i]->w >= kMinModeW && modes[i]->h >= kMinModeH)
+        {
+            dims.emplace_back(static_cast<unsigned>(modes[i]->w),
+                              static_cast<unsigned>(modes[i]->h));
+        }
+    }
+    SDL_free(static_cast<void*>(modes));
+}
+
+std::pair<unsigned, unsigned> DesktopBounds(SDL_DisplayID disp) noexcept
+{
+    const SDL_DisplayMode* mode = disp != 0U ? SDL_GetDesktopDisplayMode(disp) : nullptr;
+    if (mode == nullptr || mode->w <= 0 || mode->h <= 0)
+    {
+        return {0U, 0U};
+    }
+    return {static_cast<unsigned>(mode->w), static_cast<unsigned>(mode->h)};
+}
+
+}
+
+std::pair<unsigned, unsigned> AppendWindowModes(std::vector<std::pair<unsigned, unsigned>>& modes)
+{
+    auto* window = HostWindow();
+    const SDL_DisplayID display =
+        window != nullptr ? SDL_GetDisplayForWindow(window) : SDL_GetPrimaryDisplay();
+    AppendDisplayModes(display, modes);
+    return DesktopBounds(display);
+}
+
 void SetHostWindowSizeInPixels(int width, int height)
 {
     if (!s_host.window)

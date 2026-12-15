@@ -432,6 +432,65 @@ std::string SaveModSelection(const Session& app)
 #endif
 
 #ifdef BOF3_MOD_MANAGER
+using StoreCatalogPtr = std::shared_ptr<std::vector<StorePackEntry>>;
+
+void ConnectStoreInstall(OverlayConfig& config, Session& app, const StoreCatalogPtr& catalog)
+{
+    config.mod_store_install = [&app, catalog](std::string_view id) -> std::pair<bool, std::string>
+    {
+        const auto it = std::ranges::find(*catalog, id, &StorePackEntry::id);
+        if (it == catalog->end())
+        {
+            return {false, "Pack not found in catalog"};
+        }
+        const StoreActionResult res = DownloadAndInstallMod(*it, app.mods.Directory());
+        if (!res.ok)
+        {
+            return {false, res.message};
+        }
+        const auto dst = app.mods.Directory() / std::format("{}.pk4", it->id);
+        if (const auto bytes = core::ReadFileBytes(dst))
+        {
+            (void)app.mods.Install(it->id, *bytes);
+        }
+        return {true, res.message};
+    };
+}
+
+void ConnectModStore(OverlayConfig& config, Session& app)
+{
+    auto catalog = std::make_shared<std::vector<StorePackEntry>>();
+    config.mod_store_refresh = [&app, catalog](std::vector<ModStoreItem>& out) -> std::string
+    {
+        const StoreCatalogResult fetched = FetchModCatalog();
+        if (!fetched.ok)
+        {
+            return fetched.error;
+        }
+        *catalog = fetched.entries;
+        const std::filesystem::path dir = app.mods.Directory();
+        for (const StorePackEntry& entry : *catalog)
+        {
+            std::error_code ec;
+            const bool exists =
+                std::filesystem::exists(dir / std::format("{}.pk4", entry.id), ec) && !ec;
+            out.push_back(ModStoreItem{
+                .id = entry.id,
+                .name = entry.name,
+                .description = entry.description,
+                .installed = exists,
+            });
+        }
+        return {};
+    };
+    ConnectStoreInstall(config, app, catalog);
+    config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
+    {
+        const StoreActionResult res = RemoveInstalledMod(id, app.mods.Directory());
+        return {res.ok, res.message};
+    };
+}
+
 void ConnectMods(OverlayConfig& config, Session& app)
 {
     config.script_hud_visible = [&app] { return app.scripts && app.scripts->Visible(); };
@@ -472,55 +531,7 @@ void ConnectMods(OverlayConfig& config, Session& app)
     config.mod_manifest = [&app]() { return SaveModSelection(app); };
     if (app.mods.CanInstall())
     {
-        auto catalog = std::make_shared<std::vector<StorePackEntry>>();
-        config.mod_store_refresh = [&app, catalog](std::vector<ModStoreItem>& out) -> std::string
-        {
-            const StoreCatalogResult fetched = FetchModCatalog();
-            if (!fetched.ok)
-            {
-                return fetched.error;
-            }
-            *catalog = fetched.entries;
-            const std::filesystem::path dir = app.mods.Directory();
-            for (const StorePackEntry& entry : *catalog)
-            {
-                std::error_code ec;
-                const bool exists =
-                    std::filesystem::exists(dir / std::format("{}.pk4", entry.id), ec) && !ec;
-                out.push_back(ModStoreItem{
-                    .id = entry.id,
-                    .name = entry.name,
-                    .description = entry.description,
-                    .installed = exists,
-                });
-            }
-            return {};
-        };
-        config.mod_store_install = [&app,
-                                    catalog](std::string_view id) -> std::pair<bool, std::string>
-        {
-            const auto it = std::ranges::find(*catalog, id, &StorePackEntry::id);
-            if (it == catalog->end())
-            {
-                return {false, "Pack not found in catalog"};
-            }
-            const StoreActionResult res = DownloadAndInstallMod(*it, app.mods.Directory());
-            if (!res.ok)
-            {
-                return {false, res.message};
-            }
-            const auto dst = app.mods.Directory() / std::format("{}.pk4", it->id);
-            if (const auto bytes = core::ReadFileBytes(dst))
-            {
-                (void)app.mods.Install(it->id, *bytes);
-            }
-            return {true, res.message};
-        };
-        config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
-        {
-            const StoreActionResult res = RemoveInstalledMod(id, app.mods.Directory());
-            return {res.ok, res.message};
-        };
+        ConnectModStore(config, app);
     }
 }
 #endif

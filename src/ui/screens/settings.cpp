@@ -890,43 +890,7 @@ void AddGameplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
                                         "Restore all port settings and bindings to defaults.")));
 }
 
-void AppendDisplayModes(SDL_DisplayID disp, std::vector<std::pair<unsigned, unsigned>>& dims)
-{
-    constexpr int kMinModeW = 320;
-    constexpr int kMinModeH = 240;
-    if (disp == 0U)
-    {
-        return;
-    }
-    int mode_count = 0;
-    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(disp, &mode_count);
-    if (modes == nullptr)
-    {
-        return;
-    }
-    for (int i = 0; i < mode_count; ++i)
-    {
-        if (modes[i] != nullptr && modes[i]->w >= kMinModeW && modes[i]->h >= kMinModeH)
-        {
-            dims.emplace_back(static_cast<unsigned>(modes[i]->w),
-                              static_cast<unsigned>(modes[i]->h));
-        }
-    }
-    SDL_free(static_cast<void*>(modes));
-}
-
-std::pair<unsigned, unsigned> DesktopBounds(SDL_DisplayID disp) noexcept
-{
-    const SDL_DisplayMode* mode = disp != 0U ? SDL_GetDesktopDisplayMode(disp) : nullptr;
-    if (mode == nullptr || mode->w <= 0 || mode->h <= 0)
-    {
-        return {0U, 0U};
-    }
-    return {static_cast<unsigned>(mode->w), static_cast<unsigned>(mode->h)};
-}
-
-std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const OverlayState& ov,
-                                                                    const Settings& st)
+std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const Settings& st)
 {
     static constexpr std::array<std::pair<unsigned, unsigned>, 13> kStandardRes = {{
         {640U, 480U},
@@ -943,12 +907,8 @@ std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const Overla
         {3440U, 1440U},
         {3840U, 2160U},
     }};
-    const SDL_DisplayID disp =
-        ov.window != nullptr ? SDL_GetDisplayForWindow(ov.window) : SDL_GetPrimaryDisplay();
-    const auto [max_w, max_h] = DesktopBounds(disp);
-
     std::vector<std::pair<unsigned, unsigned>> dims;
-    AppendDisplayModes(disp, dims);
+    const auto [max_w, max_h] = frontend::AppendWindowModes(dims);
     for (const auto& [w, h] : kStandardRes)
     {
         if (max_w == 0U || (w <= max_w && h <= max_h))
@@ -982,7 +942,7 @@ ui::Row WindowResolutionRow(OverlayState& ov, Settings& st)
 {
     std::vector<std::pair<unsigned, unsigned>> available;
     std::vector<std::string> labels;
-    const auto dims = CollectWindowResolutions(ov, st);
+    const auto dims = CollectWindowResolutions(st);
     available.reserve(dims.size() + 1U);
     labels.reserve(dims.size() + 1U);
     available.emplace_back(0U, 0U);
@@ -1007,7 +967,7 @@ ui::Row WindowResolutionRow(OverlayState& ov, Settings& st)
             st.window_height = h;
             if (ov.window != nullptr && !st.fullscreen && w > 0U && h > 0U)
             {
-                SDL_SetWindowSize(ov.window, static_cast<int>(w), static_cast<int>(h));
+                frontend::SetHostWindowSizeInPixels(static_cast<int>(w), static_cast<int>(h));
             }
         },
         "Output window size. Auto (Monitor Native) adapts to the active display.");
@@ -2087,7 +2047,8 @@ struct CheatGroupSpec
 {
     const char* name;
     const char* help;
-    std::array<std::string_view, 8> settings;
+    static constexpr std::size_t kMaxSettings = 8;
+    std::array<std::string_view, kMaxSettings> settings;
 };
 
 constexpr std::array<CheatGroupSpec, 4> kCheatGroups = {{
@@ -2125,22 +2086,23 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
         const auto& group = kCheatGroups[i];
         bool& open = ov.menu.cheat_groups.at(i);
         m.sub_rows.push_back(ui::Expander(group.name, open, [&open] { open = !open; }, group.help));
-        if (open)
+        if (!open)
         {
-            for (const auto id : group.settings)
+            continue;
+        }
+        for (const auto id : group.settings)
+        {
+            if (!id.empty())
             {
-                if (!id.empty())
-                {
-                    AppendSettingById(m.sub_rows, st, id, false);
-                }
-            }
-            if (i == 0U)
-            {
-                m.sub_rows.push_back(LevelLockAllRow(st));
+                AppendSettingById(m.sub_rows, st, id, false);
             }
         }
+        if (i == 0U)
+        {
+            m.sub_rows.push_back(LevelLockAllRow(st));
+        }
     }
-    bool& actions_open = ov.menu.cheat_groups.at(4);
+    bool& actions_open = ov.menu.cheat_groups.at(kCheatGroups.size());
     m.sub_rows.push_back(ui::Expander(
         "Party Actions", actions_open, [&actions_open] { actions_open = !actions_open; },
         "One-shot party restore and currency actions."));
@@ -2478,6 +2440,28 @@ void RefreshModStoreCatalog(OverlayState& ov)
     }
 }
 
+void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
+{
+    const auto& action = install ? ov.cfg.mod_store_install : ov.cfg.mod_store_remove;
+    if (!action)
+    {
+        return;
+    }
+    const auto [ok, msg] = action(id);
+    PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+    if (!ok)
+    {
+        return;
+    }
+    for (ModStoreItem& entry : ov.mod_store_items)
+    {
+        if (entry.id == id)
+        {
+            entry.installed = install;
+        }
+    }
+}
+
 void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
 {
     m.sub_title = "Official Mods (GitHub)";
@@ -2513,26 +2497,7 @@ void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
                                      ? std::string("Verified official PK4 pack.")
                                      : item.description;
         m.sub_rows.push_back(ui::Action(
-            name,
-            [&ov, id, name]
-            {
-                if (!ov.cfg.mod_store_install)
-                {
-                    return;
-                }
-                const auto [ok, msg] = ov.cfg.mod_store_install(id);
-                PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
-                if (ok)
-                {
-                    for (ModStoreItem& entry : ov.mod_store_items)
-                    {
-                        if (entry.id == id)
-                        {
-                            entry.installed = true;
-                        }
-                    }
-                }
-            },
+            name, [&ov, id] { ApplyStoreAction(ov, id, true); },
             [installed] { return installed ? std::string("Update") : std::string("Install"); },
             std::format("{} {} from GitHub? The download is verified against its SHA-256 digest.",
                         installed ? "Update" : "Install", name),
@@ -2540,23 +2505,8 @@ void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
         if (installed && ov.cfg.mod_store_remove)
         {
             m.sub_rows.push_back(ui::Action(
-                std::format("Remove {}", name),
-                [&ov, id]
-                {
-                    const auto [ok, msg] = ov.cfg.mod_store_remove(id);
-                    PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
-                    if (ok)
-                    {
-                        for (ModStoreItem& entry : ov.mod_store_items)
-                        {
-                            if (entry.id == id)
-                            {
-                                entry.installed = false;
-                            }
-                        }
-                    }
-                },
-                {}, std::format("Remove {}.pk4 from the mods folder?", id),
+                std::format("Remove {}", name), [&ov, id] { ApplyStoreAction(ov, id, false); }, {},
+                std::format("Remove {}.pk4 from the mods folder?", id),
                 "Delete the downloaded .pk4 file from the mods folder."));
         }
     }

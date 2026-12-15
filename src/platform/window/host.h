@@ -8,6 +8,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 struct SDL_Window;
 
@@ -69,6 +71,9 @@ enum class TimingResetConsumer : int
 };
 [[nodiscard]] bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept;
 void ApplyPendingHostFullscreen();
+// Append supported resolutions and return the desktop bounds in pixels.
+[[nodiscard]] std::pair<unsigned, unsigned>
+AppendWindowModes(std::vector<std::pair<unsigned, unsigned>>& modes);
 void SetHostWindowSizeInPixels(int width, int height);
 
 void SetWindowTitle(const char* title);
