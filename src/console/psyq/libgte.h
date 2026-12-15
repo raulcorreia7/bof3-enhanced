@@ -215,7 +215,7 @@ int32_t rcos(int32_t a);
 /* libgte csqrt uses 12 fractional bits. Reserve the host name for complex math. */
 int32_t PsxBackend_Csqrt(int32_t a);
 #if !defined(__cplusplus)
-#  define csqrt PsxBackend_Csqrt
+  #define csqrt PsxBackend_Csqrt
 #endif
 psx_long_t ratan2(psx_long_t y, psx_long_t x);
 

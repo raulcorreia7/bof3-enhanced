@@ -11,8 +11,8 @@
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #ifdef BOF3_MOD_MANAGER
-#  include "features/mods/mod_manager.h"
-#  include "features/mods/script_session.h"
+  #include "features/mods/mod_manager.h"
+  #include "features/mods/script_session.h"
 #endif
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"

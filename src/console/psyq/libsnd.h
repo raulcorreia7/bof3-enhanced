@@ -9,9 +9,9 @@
 #include <stdint.h>
 
 #if UINTPTR_MAX > 0xFFFFFFFFu
-#  define SS_SEQ_TABSIZ 192
+  #define SS_SEQ_TABSIZ 192
 #else
-#  define SS_SEQ_TABSIZ 176
+  #define SS_SEQ_TABSIZ 176
 #endif
 
 #define SSPLAY_PAUSE 0

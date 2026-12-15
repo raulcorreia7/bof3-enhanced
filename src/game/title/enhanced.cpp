@@ -2,16 +2,16 @@
 
 #include "game/descriptor.h"
 #ifdef BOF3_SCRIPT_BRIDGE
-#  include "game/mod_host_adapter.h"
+  #include "game/mod_host_adapter.h"
 #endif
 #include "game/emi.h"
 #include "game/qol/desert_directions.h"
 #include "game/save_codec.h"
 #ifdef BOF3_WITH_SIM
-#  include "game/sim_setup.h"
+  #include "game/sim_setup.h"
 #endif
 #ifdef PORT_TEXT_HOOKS
-#  include "game/text/text_service.h"
+  #include "game/text/text_service.h"
 #endif
 #include "console/pad_bits.h"
 #include "game/title/title_menu.h"

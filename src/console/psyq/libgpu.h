@@ -625,10 +625,10 @@ PSYQ_ASSERT_SIZE(DR_MASK, DR_MASK, PSYQ_OT_SIZE(16));
 
 #define PSYQ_OT_TERM_ADDR 0x00ffffffffffffffULL
 #ifndef PSYQ_OT_ENCODE_ADDR
-#  define PSYQ_OT_ENCODE_ADDR(addr) ((uint64_t)(uintptr_t)(addr) & PSYQ_OT_TERM_ADDR)
+  #define PSYQ_OT_ENCODE_ADDR(addr) ((uint64_t)(uintptr_t)(addr) & PSYQ_OT_TERM_ADDR)
 #endif
 #ifndef PSYQ_OT_DECODE_ADDR
-#  define PSYQ_OT_DECODE_ADDR(addr) ((void*)(uintptr_t)(addr))
+  #define PSYQ_OT_DECODE_ADDR(addr) ((void*)(uintptr_t)(addr))
 #endif
 #define setlen(p, _len) (((P_TAG_HEAD*)(p))->len = (uint64_t)(_len) & 0xffULL)
 #define getlen(p) ((uint8_t)(((const P_TAG_HEAD*)(p))->len))

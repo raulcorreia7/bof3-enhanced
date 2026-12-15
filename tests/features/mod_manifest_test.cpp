@@ -6,7 +6,7 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #ifdef BOF3_MOD_MANAGER
-#  include "features/mods/script_session.h"
+  #include "features/mods/script_session.h"
 #endif
 
 #include <array>

@@ -18,7 +18,7 @@
 #include <filesystem>
 #include <format>
 #ifdef BOF3_ENABLE_SPDLOG
-#  include <memory>
+  #include <memory>
 #endif
 #include <mutex>
 #include <optional>
@@ -31,13 +31,13 @@
 #include <vector>
 
 #ifdef BOF3_ENABLE_SPDLOG
-#  ifndef SPDLOG_NO_EXCEPTIONS
-#    define SPDLOG_NO_EXCEPTIONS
-#  endif
-#  include <spdlog/common.h>
-#  include <spdlog/logger.h>
-#  include <spdlog/sinks/basic_file_sink.h>
-#  include <spdlog/sinks/stdout_color_sinks.h>
+  #ifndef SPDLOG_NO_EXCEPTIONS
+    #define SPDLOG_NO_EXCEPTIONS
+  #endif
+  #include <spdlog/common.h>
+  #include <spdlog/logger.h>
+  #include <spdlog/sinks/basic_file_sink.h>
+  #include <spdlog/sinks/stdout_color_sinks.h>
 #endif
 
 namespace core

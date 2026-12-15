@@ -1,13 +1,13 @@
 #if defined(BOF3_TEST_CPU_VIDEO)
 
-#  include "console/gpu/video.h"
+  #include "console/gpu/video.h"
 
-#  include "base/hash.h"
+  #include "base/hash.h"
 
-#  include <array>
-#  include <bit>
-#  include <cstdint>
-#  include <cstdio>
+  #include <array>
+  #include <bit>
+  #include <cstdint>
+  #include <cstdio>
 
 namespace
 {
@@ -90,31 +90,31 @@ int main()
 
 #else
 
-#  include "console/gpu/precision.h"
-#  include "console/gpu/scene.h"
-#  include "console/kernel/vsync.h"
-#  include "console/psyq/libgpu.h"
-#  include "console/psyq/precision.h"
+  #include "console/gpu/precision.h"
+  #include "console/gpu/scene.h"
+  #include "console/kernel/vsync.h"
+  #include "console/psyq/libgpu.h"
+  #include "console/psyq/precision.h"
 
-#  include "base/math.h"
-#  include "platform/video/gpu_sdl3_internal.h"
-#  include "platform/video/tex_upscale.h"
-#  include "platform/video/video.h"
-#  include "platform/window/host.h"
-#  include <SDL3/SDL_hints.h>
+  #include "base/math.h"
+  #include "platform/video/gpu_sdl3_internal.h"
+  #include "platform/video/tex_upscale.h"
+  #include "platform/video/video.h"
+  #include "platform/window/host.h"
+  #include <SDL3/SDL_hints.h>
 
-#  include <algorithm>
-#  include <array>
-#  include <cstddef>
-#  include <cstdint>
-#  include <cstdio>
-#  include <cstdlib>
-#  include <cstring>
-#  include <string_view>
-#  include <utility>
-#  include <vector>
+  #include <algorithm>
+  #include <array>
+  #include <cstddef>
+  #include <cstdint>
+  #include <cstdio>
+  #include <cstdlib>
+  #include <cstring>
+  #include <string_view>
+  #include <utility>
+  #include <vector>
 
-#  define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
+  #define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
 
 namespace psx::test
 {

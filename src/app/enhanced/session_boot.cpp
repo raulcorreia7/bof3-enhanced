@@ -17,13 +17,13 @@
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #ifdef BOF3_MOD_MANAGER
-#  include "engine/media/opening.h"
-#  include "features/mods/mod_manager.h"
-#  include "features/mods/mod_store.h"
-#  include "features/mods/v1/manifest.h"
+  #include "engine/media/opening.h"
+  #include "features/mods/mod_manager.h"
+  #include "features/mods/mod_store.h"
+  #include "features/mods/v1/manifest.h"
 #endif
 #ifdef BOF3_TEXTURE_PACK
-#  include "engine/media/textures.h"
+  #include "engine/media/textures.h"
 #endif
 #include "engine/diagnostics/metrics.h"
 #include "engine/saves/saves.h"
@@ -1588,12 +1588,12 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
         return false;
     }
 #ifdef BOF3_MOD_MANAGER
-#  ifdef BOF3_TEXTURE_PACK
+  #ifdef BOF3_TEXTURE_PACK
     if (!InstallTextures(app.options, &app.settings, &app.disk_worker))
     {
         return false;
     }
-#  endif
+  #endif
     InstallOpeningIfAvailable(app);
 #endif
     return true;

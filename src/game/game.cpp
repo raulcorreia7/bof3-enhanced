@@ -9,7 +9,7 @@
 
 #include "mod/mod_api_v1.h"
 #ifdef PORT_TEXT_HOOKS
-#  include "game/text/text_service.h"
+  #include "game/text/text_service.h"
 #endif
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
