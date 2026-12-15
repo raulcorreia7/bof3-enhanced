@@ -326,11 +326,17 @@ void ConfirmRewindBar(OverlayState& ov)
 
 void UpdateRewindScrubInput(OverlayState& ov)
 {
-    const std::size_t count = RewindFrameCount(ov);
-    if (ov.mode != OverlayMode::RewindBar || count == 0U)
+    if (ov.mode != OverlayMode::RewindBar)
     {
         return;
     }
+    const std::size_t count = RewindFrameCount(ov);
+    if (count == 0U)
+    {
+        CancelRewindBar(ov);
+        return;
+    }
+    ov.rewind_cursor = std::min(ov.rewind_cursor, count - 1U);
     const auto has = [&ov](ui::NavKey k) { return (ov.nav_fired & ui::Bit(k)) != 0U; };
     std::size_t cursor = ov.rewind_cursor;
     if (cursor > 0U && (has(ui::NavKey::Left) || has(ui::NavKey::TabPrev)))
@@ -800,6 +806,15 @@ void DoScreenshot(OverlayState& ov)
 
 void OpenRewindBar(OverlayState& ov)
 {
+    if (ov.mode == OverlayMode::RewindBar)
+    {
+        return;
+    }
+    if (ov.cfg.vanilla)
+    {
+        PushToast(ov, "Rewind is unavailable in vanilla mode", theme::kAccent);
+        return;
+    }
     if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
     {
         PushToast(ov, "Rewind is off (enable in Gameplay > Autosave & Rewind)", theme::kAccent);
@@ -827,18 +842,21 @@ void OpenRewindBar(OverlayState& ov)
     SetMode(ov, OverlayMode::RewindBar);
 }
 
-void CancelRewindBar(OverlayState& ov)
+void DiscardRewindCancelPreview(OverlayState& ov)
 {
-    if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
+    if (ov.cfg.machine != nullptr && ov.rewind_has_cancel &&
+        !PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo()))
     {
-        if (!PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo()))
-        {
-            PushToast(ov, "Failed to restore rewind preview", theme::kDanger);
-        }
+        PushToast(ov, "Failed to restore rewind preview", theme::kDanger);
     }
     ov.rewind_has_cancel = false;
     ov.rewind_cancel_vsync = 0;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
+}
+
+void CancelRewindBar(OverlayState& ov)
+{
+    DiscardRewindCancelPreview(ov);
     CloseAllMenus(ov);
 }
 
@@ -865,10 +883,16 @@ RewindBarViewData RewindView(OverlayState& ov)
         return bar;
     }
     const std::size_t n = rewind->Size();
+    if (n == 0U)
+    {
+        CancelRewindBar(ov);
+        return bar;
+    }
+    ov.rewind_cursor = std::min(ov.rewind_cursor, n - 1U);
     const auto cur_vsync = rewind->VSyncAt(ov.rewind_cursor).value_or(0U);
     const auto newest_vsync =
-        std::max(ov.rewind_cancel_vsync, n > 0U ? rewind->VSyncAt(n - 1U).value_or(cur_vsync) : 0U);
-    const auto oldest_vsync = n > 0U ? rewind->VSyncAt(0U).value_or(newest_vsync) : newest_vsync;
+        std::max(ov.rewind_cancel_vsync, rewind->VSyncAt(n - 1U).value_or(cur_vsync));
+    const auto oldest_vsync = rewind->VSyncAt(0U).value_or(newest_vsync);
     bar.frame_count = n;
     bar.cursor = ov.rewind_cursor;
     bar.buffered_seconds = VBlankSpanSeconds(oldest_vsync, newest_vsync);
@@ -913,19 +937,27 @@ float RewindBufferedSeconds(const OverlayState& ov) noexcept
 {
     const core::RewindBuffer* rewind = ActiveRewind(ov);
     const std::size_t n = rewind != nullptr ? rewind->Size() : 0U;
-    if (n < 2U)
+    if (n == 0U)
     {
         return 0.0F;
     }
     const auto oldest = rewind->VSyncAt(0U).value_or(0U);
+    if (n == 1U)
+    {
+        if (ov.cfg.machine == nullptr)
+        {
+            return 0.0F;
+        }
+        return VBlankSpanSeconds(oldest, std::max(oldest, ov.cfg.machine->VSync()));
+    }
     return VBlankSpanSeconds(oldest, rewind->VSyncAt(n - 1U).value_or(oldest));
 }
 
 void MaybeCaptureRewindSnapshot(OverlayState& ov)
 {
     core::RewindBuffer* rewind = ActiveRewind(ov);
-    if (ov.cfg.machine == nullptr || ov.cfg.settings == nullptr || rewind == nullptr ||
-        !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
+    if (ov.cfg.vanilla || ov.cfg.machine == nullptr || ov.cfg.settings == nullptr ||
+        rewind == nullptr || !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
     {
         return;
     }

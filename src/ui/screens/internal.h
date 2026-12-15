@@ -226,6 +226,7 @@ void DoDeleteSlot(OverlayState& ov, int slot);
 void DoScreenshot(OverlayState& ov);
 void OpenRewindBar(OverlayState& ov);
 void CancelRewindBar(OverlayState& ov);
+void DiscardRewindCancelPreview(OverlayState& ov);
 void ClearRewindHistory(OverlayState& ov, std::uint64_t current_vsync);
 [[nodiscard]] RewindBarViewData RewindView(OverlayState& ov);
 void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar);

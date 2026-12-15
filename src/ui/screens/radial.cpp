@@ -279,8 +279,11 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
     {{OverlayCommand::OpenRewind, "rewind", "Rewind", true, true},
      [](OverlayState& ov)
      {
-         CloseAllMenus(ov);
          OpenRewindBar(ov);
+         if (ov.mode != OverlayMode::RewindBar)
+         {
+             CloseAllMenus(ov);
+         }
      }},
     {{OverlayCommand::ToggleRewind, "toggle_rewind", "Rewind", true, false},
      [](OverlayState& ov)
@@ -567,8 +570,13 @@ std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
         {
             return "Off";
         }
+        if (RewindFrameCount(ov) == 0U)
+        {
+            return "Empty";
+        }
+        constexpr float kMinWholeSecondThreshold = 0.5F;
         const float sec = RewindBufferedSeconds(ov);
-        return sec > 0.0F ? std::format("{:.0f}s", sec) : "Empty";
+        return sec >= kMinWholeSecondThreshold ? std::format("{:.0f}s", sec) : "<1s";
     }
     case OverlayCommand::ToggleNoEncounters:
     case OverlayCommand::ToggleFastRun:
@@ -1222,8 +1230,15 @@ void HandleHotkeys(OverlayState& ov, const RouterOutput& router)
     {
         return;
     }
+    const bool in_rewind = ov.mode == OverlayMode::RewindBar;
     for (const HotkeyCommand& hk : kHotkeyCommands)
     {
+        if (in_rewind && hk.action != InputAction::Rewind && hk.action != InputAction::Menu &&
+            hk.action != InputAction::Fullscreen && hk.action != InputAction::Screenshot &&
+            hk.action != InputAction::MetricsHud)
+        {
+            continue;
+        }
         if (ActionHit(router.shell_triggers, hk.action))
         {
             DispatchCommand(ov, hk.cmd);

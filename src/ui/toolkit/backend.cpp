@@ -903,6 +903,7 @@ struct Backend::Impl
             .mouse_press_pos = m_frame_left_press_pos,
             .mouse_wheel = m_frame_wheel,
             .mouse_left_clicked = m_frame_left_click,
+            .mouse_left_down = m_left_pressed,
             .mouse_right_clicked = m_frame_right_click,
             .arrow_down = m_arrow_down,
         };

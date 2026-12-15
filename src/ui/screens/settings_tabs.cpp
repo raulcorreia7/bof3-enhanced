@@ -64,10 +64,16 @@ ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
         {
             return std::string(ov.localization.Text("value.off", "Off"));
         }
-        const float sec = RewindBufferedSeconds(ov);
-        if (RewindFrameCount(ov) == 0U || sec <= 0.0F)
+        const std::size_t frames = RewindFrameCount(ov);
+        if (frames == 0U)
         {
             return std::string(ov.localization.Text("value.empty", "Empty"));
+        }
+        constexpr float kMinWholeSecondThreshold = 0.5F;
+        const float sec = RewindBufferedSeconds(ov);
+        if (sec < kMinWholeSecondThreshold)
+        {
+            return "<1s";
         }
         return std::format("{:.0f}s", sec);
     };
