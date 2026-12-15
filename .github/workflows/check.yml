@@ -12,7 +12,15 @@ concurrency:
 jobs:
   changes:
     if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
@@ -62,7 +70,15 @@ jobs:
   linux-static:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,7 +105,15 @@ jobs:
   linux-build:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 25
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -105,6 +129,7 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install native 64-bit toolchain and libraries
+        if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
@@ -152,7 +177,15 @@ jobs:
   linux-lint:
     needs: [changes, linux-build]
     if: ${{ !cancelled() && needs.linux-build.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,7 +213,15 @@ jobs:
   linux:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, linux-static, linux-build, linux-lint]
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 5
     steps:
       - run: |
@@ -204,7 +245,15 @@ jobs:
           - {check: release, os: ubuntu-24.04}
           # Clang 18 with libstdc++ 13 lacks std::expected.
           - {check: clang, os: ubuntu-26.04}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || matrix.os
+      }}
     timeout-minutes: 30
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -220,6 +269,7 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install toolchain and libraries
+        if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev libphysfs-dev \
@@ -259,7 +309,15 @@ jobs:
   linux-asan:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 30
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -277,6 +335,7 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install native 64-bit toolchain and libraries
+        if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
@@ -316,7 +375,15 @@ jobs:
   windows-build:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: windows-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_WINDOWS_RUNNER != ''
+        && vars.SELF_HOSTED_WINDOWS_RUNNER
+        || 'windows-2025'
+      }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
@@ -326,7 +393,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+      - name: Configure pre-installed MSYS2 shell (self-hosted)
+        if: runner.environment == 'self-hosted'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: MINGW64
+          location: C:\msys64
+          update: false
+          cache: false
+      - if: runner.environment != 'self-hosted'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
           msystem: MINGW64
           cache: true
@@ -378,7 +454,15 @@ jobs:
   windows:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, windows-build]
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && github.event_name != 'pull_request_target'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 5
     steps:
       - run: |
