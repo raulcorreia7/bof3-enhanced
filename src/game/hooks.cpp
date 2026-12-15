@@ -32,10 +32,25 @@ constexpr std::array<std::size_t, kHookSlotCount> kDispatchOrder{
     static_cast<std::size_t>(game::HookSlot::Observer),
 };
 
+struct ValueSlot
+{
+    game::HookValueFn fn = nullptr;
+};
+
+struct EventSlot
+{
+    game::HookEventFn fn = nullptr;
+};
+
+struct FuncSlot
+{
+    game::HookFuncFn fn = nullptr;
+};
+
 std::uint64_t s_fix_mask = 0U;
-std::array<game::HookValueFn, kHookSlotCount> s_hook_values{};
-std::array<game::HookEventFn, kHookSlotCount> s_hook_events{};
-std::array<game::HookFuncFn, static_cast<std::size_t>(game::kMaxHookFuncId)> s_hook_funcs{};
+std::array<ValueSlot, kHookSlotCount> s_hook_values{};
+std::array<EventSlot, kHookSlotCount> s_hook_events{};
+std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> s_hook_funcs{};
 std::array<bool, static_cast<std::size_t>(game::kMaxHookFuncId)> s_in_hook_func{};
 game::TextPresentation* s_text = nullptr;
 bof3::CameraHistory s_camera;
@@ -154,8 +169,8 @@ void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
     {
         return;
     }
-    s_hook_values[index] = value;
-    s_hook_events[index] = event;
+    s_hook_values[index].fn = value;
+    s_hook_events[index].fn = event;
 }
 
 void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept
@@ -169,12 +184,12 @@ void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
     {
         return;
     }
-    s_hook_funcs[static_cast<std::size_t>(func_id)] = fn;
+    s_hook_funcs[static_cast<std::size_t>(func_id)].fn = fn;
 }
 
 void ClearAllHookFuncs() noexcept
 {
-    s_hook_funcs.fill(nullptr);
+    s_hook_funcs.fill(FuncSlot{});
     s_in_hook_func.fill(false);
 }
 
@@ -212,7 +227,7 @@ extern "C"
         std::int64_t current = value;
         for (const std::size_t slot : kDispatchOrder)
         {
-            const game::HookValueFn handler = s_hook_values[slot];
+            const game::HookValueFn handler = s_hook_values[slot].fn;
             if (handler == nullptr)
             {
                 continue;
@@ -241,7 +256,7 @@ extern "C"
         int combined = 0;
         for (const std::size_t slot : kDispatchOrder)
         {
-            const game::HookEventFn handler = s_hook_events[slot];
+            const game::HookEventFn handler = s_hook_events[slot].fn;
             if (handler == nullptr)
             {
                 continue;
@@ -262,7 +277,7 @@ extern "C"
             return 0;
         }
         const auto index = static_cast<std::size_t>(id);
-        const game::HookFuncFn handler = s_hook_funcs[index];
+        const game::HookFuncFn handler = s_hook_funcs[index].fn;
         if (handler == nullptr || s_in_hook_func[index])
         {
             return 0;
