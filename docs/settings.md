@@ -273,7 +273,7 @@ level = "info"  # Log error, warn, info or debug and above (default: info; [log]
 channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
 
 [video]
-look_preset = "faithful"  # Curated visual preset (faithful, vanilla_plus, recommended, steam_deck, performance, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)
+look_preset = "faithful"  # Curated visual preset (faithful, vanilla_plus, recommended, performance, steam_deck, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)
 internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
 aspect = "console"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
 widescreen = "off"  # Render more geometry or automatically match the current display

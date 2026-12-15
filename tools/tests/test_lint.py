@@ -82,8 +82,8 @@ class LintSelectionTests(unittest.TestCase):
 
     def test_full_lint_bounds_workers_and_resolves_once(self):
         for jobs, env, workers in (
-            (None, {}, 2),
-            (32, {}, 2),
+            (None, {}, lint.MAX_JOBS),
+            (32, {}, lint.MAX_JOBS),
             (1, {}, 1),
             (None, {"JOBS": "1"}, 1),
             (32, {"HEAVY_JOBS": "1", "JOBS": "32"}, 1),

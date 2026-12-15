@@ -54,7 +54,7 @@ void TestDrawOTagChain()
     Console& console = *console_owner;
     Console* prev = SetActiveConsole(&console);
 
-    std::array<OT_TYPE, 4> ot{};
+    std::array<uint64_t, 4> ot{};
     ClearOTagR(ot.data(), static_cast<int>(ot.size()));
     CHECK(isendprim(ot.data()));
 
@@ -108,7 +108,7 @@ void TestPortableMacros()
     setTile(&tile);
     setRGB0(&tile, 0xAAU, 0xBBU, 0xCCU);
 
-    std::array<OT_TYPE, 2> macro_ot{};
+    std::array<uint64_t, 2> macro_ot{};
     ClearOTagR(macro_ot.data(), static_cast<int>(macro_ot.size()));
     addPrim(macro_ot.data(), &quad);
     addPrim(&macro_ot[1], &tile);
