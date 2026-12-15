@@ -534,25 +534,33 @@ void Spu::FifoWrite(std::uint16_t word)
 
 void Spu::MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const
 {
-    const std::uint32_t start = offset & kRamMask;
-    const std::uint32_t head =
-        std::min<std::uint32_t>(size, static_cast<std::uint32_t>(kSpuRamSize) - start);
-    core::MemoryCopy(dst, &m_ram[start], head);
-    if (size > head)
+    auto* out = static_cast<std::uint8_t*>(dst);
+    std::uint32_t pos = offset & kRamMask;
+    std::uint32_t remaining = size;
+    while (remaining > 0U)
     {
-        core::MemoryCopy(static_cast<std::uint8_t*>(dst) + head, m_ram.data(), size - head);
+        const std::uint32_t chunk =
+            std::min<std::uint32_t>(remaining, static_cast<std::uint32_t>(kSpuRamSize) - pos);
+        core::MemoryCopy(out, &m_ram[pos], chunk);
+        out += chunk;
+        pos = (pos + chunk) & kRamMask;
+        remaining -= chunk;
     }
 }
 
 void Spu::MemWrite(std::uint32_t offset, const void* src, std::uint32_t size)
 {
-    const std::uint32_t start = offset & kRamMask;
-    const std::uint32_t head =
-        std::min<std::uint32_t>(size, static_cast<std::uint32_t>(kSpuRamSize) - start);
-    core::MemoryCopy(&m_ram[start], src, head);
-    if (size > head)
+    const auto* in = static_cast<const std::uint8_t*>(src);
+    std::uint32_t pos = offset & kRamMask;
+    std::uint32_t remaining = size;
+    while (remaining > 0U)
     {
-        core::MemoryCopy(m_ram.data(), static_cast<const std::uint8_t*>(src) + head, size - head);
+        const std::uint32_t chunk =
+            std::min<std::uint32_t>(remaining, static_cast<std::uint32_t>(kSpuRamSize) - pos);
+        core::MemoryCopy(&m_ram[pos], in, chunk);
+        in += chunk;
+        pos = (pos + chunk) & kRamMask;
+        remaining -= chunk;
     }
 }
 

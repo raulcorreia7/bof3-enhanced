@@ -182,10 +182,18 @@ private:
         constexpr std::size_t kBufferBytes = 64UZ * 1024;
         m_next = 0;
         m_sent = 0;
+        m_decoder.reset();
         m_buffer = plm_buffer_create_with_capacity(kBufferBytes);
+        if (m_buffer == nullptr)
+        {
+            return;
+        }
         Feed();
         m_decoder.reset(plm_video_create_with_buffer(m_buffer, 1));
-        plm_video_set_no_delay(m_decoder.get(), 1);
+        if (m_decoder != nullptr)
+        {
+            plm_video_set_no_delay(m_decoder.get(), 1);
+        }
     }
 
     void Feed()
@@ -218,8 +226,8 @@ private:
             {
                 start = Clock::now();
             }
-            if (i >= kAhead &&
-                Clock::now() - start > std::chrono::seconds(i) / static_cast<double>(kProbeRate))
+            if (i >= kAhead && Clock::now() - start > std::chrono::seconds(i - kAhead + 1) /
+                                                          static_cast<double>(kProbeRate))
             {
                 return false;
             }

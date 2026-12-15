@@ -702,6 +702,22 @@ void ReleaseUnusedPostPasses()
     }
 }
 
+double DetectDisplayRefreshHz()
+{
+    SDL_DisplayID display_id =
+        ActiveGpu().window != nullptr ? SDL_GetDisplayForWindow(ActiveGpu().window) : 0;
+    if (display_id == 0)
+    {
+        display_id = SDL_GetPrimaryDisplay();
+    }
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
+    if (mode != nullptr && mode->refresh_rate > 0.0F)
+    {
+        return mode->refresh_rate;
+    }
+    return kDefaultMonitorHz;
+}
+
 void ConfigureVSync(double target_fps)
 {
     if (ActiveGpu().vsync_mode == PSYZ_VSYNC_OFF || ActiveGpu().vsync_mode == PSYZ_VSYNC_LIMITLESS)
@@ -711,20 +727,22 @@ void ConfigureVSync(double target_fps)
         return;
     }
     ActiveGpu().use_driver_vsync = SetDriverVsync(true, false);
-    if (ActiveGpu().use_driver_vsync)
+    if (!ActiveGpu().use_driver_vsync)
     {
-        SDL_DisplayID display_id =
-            ActiveGpu().window != nullptr ? SDL_GetDisplayForWindow(ActiveGpu().window) : 0;
-        if (display_id == 0)
-        {
-            display_id = SDL_GetPrimaryDisplay();
-        }
-        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
-        const double detected =
-            (mode != nullptr && mode->refresh_rate > 0.0F) ? mode->refresh_rate : kDefaultMonitorHz;
-        core::Log::Info("psyz", "using native {:.2f} Hz driver VSync (sim target {:.2f} Hz)",
-                        detected, target_fps);
+        return;
     }
+    const double detected = DetectDisplayRefreshHz();
+    if (target_fps > 0.0 && std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
+    {
+        SetDriverVsync(false, false);
+        ActiveGpu().use_driver_vsync = false;
+        core::Log::Info(
+            "psyz", "display {:.2f} Hz differs from sim target {:.2f} Hz; using software pacing",
+            detected, target_fps);
+        return;
+    }
+    core::Log::Info("psyz", "using native {:.2f} Hz driver VSync (sim target {:.2f} Hz)", detected,
+                    target_fps);
 }
 
 void UpdateTargetFramerate(double fps)

@@ -2466,7 +2466,7 @@ void CheckWidescreenLayerClip(int extra)
     int ch = 0;
     // A sliding menu must not cover the blue scenery marker beyond x=320.
     // The following layer can still draw a red marker in that margin.
-    std::array<OT_TYPE, 2> layers{};
+    std::array<uint64_t, 2> layers{};
     ClearOTagR(layers.data(), static_cast<int>(layers.size()));
     TILE panel{};
     SetTile(&panel);
@@ -2566,7 +2566,7 @@ void ClipOrderingTableLayerOne(const void* root, const void** begin, const void*
 std::vector<unsigned char> RenderClippedClearAndSlide(int extra, int& cw, int& ch)
 {
     EmitWidescreenTestScene();
-    std::array<OT_TYPE, 2> layers{};
+    std::array<uint64_t, 2> layers{};
     ClearOTagR(layers.data(), static_cast<int>(layers.size()));
 
     TILE sliding_before{};
@@ -2628,7 +2628,7 @@ void CheckClippedLayerFullscreenFade(int extra, int cw)
     draw.g0 = 0;
     draw.b0 = 0;
     PutDrawEnv(&draw);
-    std::array<OT_TYPE, 2> fade_layers{};
+    std::array<uint64_t, 2> fade_layers{};
     ClearOTagR(fade_layers.data(), static_cast<int>(fade_layers.size()));
     POLY_F4 fade{};
     SetPolyF4(&fade);
@@ -2699,7 +2699,7 @@ void TestWidescreenClippedLayerFullViewportPrimitives()
     BeginCanvas(1U);
     frontend::SetWidescreenExtraCols(0);
     EmitWidescreenTestScene();
-    std::array<OT_TYPE, 2> ref_layers{};
+    std::array<uint64_t, 2> ref_layers{};
     ClearOTagR(ref_layers.data(), static_cast<int>(ref_layers.size()));
     TILE ref_clear{};
     SetTile(&ref_clear);

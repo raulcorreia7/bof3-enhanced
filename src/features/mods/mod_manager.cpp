@@ -8,6 +8,7 @@
 #include "features/mods/v1/manifest.h"
 #include "runtime/settings/options.h"
 #include "ui/screens/mod_theme.h"
+#include <picosha2.h>
 
 #include <algorithm>
 #include <charconv>
@@ -54,11 +55,14 @@ std::string SelectionKey(const ModPack& pack)
         kind = "localization";
         data = pack.localization;
     }
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(data.data());
-    auto hash = core::Fnv1a64({bytes, data.size()});
-    const auto* font = reinterpret_cast<const std::uint8_t*>(pack.font_hex.data());
-    hash = core::Fnv1a64Update(hash, {font, pack.font_hex.size()});
-    return std::format("{} {} {:016x}", pack.id, kind, hash);
+    std::string combined;
+    combined.reserve(data.size() + 1U + pack.font_hex.size());
+    combined.append(data);
+    combined.push_back('\0');
+    combined.append(pack.font_hex);
+    std::string digest;
+    picosha2::hash256_hex_string(combined, digest);
+    return std::format("{} {} {}", pack.id, kind, digest);
 }
 
 std::set<std::string> ReadSelection(const std::filesystem::path& file,

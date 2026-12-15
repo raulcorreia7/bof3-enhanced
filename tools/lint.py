@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_JOBS = 2
+MAX_JOBS = min(os.cpu_count() or 2, 8)
 
 
 def worker_count(jobs: int | None) -> int:

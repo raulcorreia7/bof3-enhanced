@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <zip.h>
@@ -162,9 +163,10 @@ struct PackArchive::State
     }
 
     zip_t* archive;
-    std::vector<File> files; // sorted by path
-    std::vector<std::string> directories; // sorted, implied by file paths
-    mutable std::mutex mutex; // a libzip archive handle is not thread safe
+    std::vector<File> files;
+    std::vector<std::string> directories;
+    std::unordered_set<std::string> directory_set;
+    mutable std::mutex mutex;
 };
 
 bool PackArchive::State::Index(const PackLimits& limits)
@@ -210,10 +212,19 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
     {
         return false;
     }
+    constexpr std::size_t kMaxDirectories = 65536;
     for (auto slash = path->find('/'); slash != std::string::npos;
          slash = path->find('/', slash + 1))
     {
-        directories.push_back(path->substr(0, slash));
+        auto dir = path->substr(0, slash);
+        if (directory_set.insert(dir).second)
+        {
+            if (directory_set.size() > kMaxDirectories)
+            {
+                return false;
+            }
+            directories.push_back(std::move(dir));
+        }
     }
     files.push_back({.path = std::move(*path), .index = index, .size = status.size});
     return true;
@@ -222,6 +233,7 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
 // No two files share a key and no file is also a directory.
 bool PackArchive::State::SortAndCheck()
 {
+    directory_set.clear();
     std::ranges::sort(files, {}, &File::path);
     std::ranges::sort(directories);
     const auto [first, last] = std::ranges::unique(directories);
