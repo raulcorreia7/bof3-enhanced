@@ -38,6 +38,39 @@ std::vector<std::byte> BlackOpening()
     std::memcpy(out, kStop.data(), kStop.size());
     return bytes;
 }
+
+int CheckMalformedOpenings(std::vector<std::byte>& input)
+{
+    input.front() = std::byte{1};
+    if (frontend::media::OpenMovie(input))
+    {
+        return 1;
+    }
+    input.front() = std::byte{0};
+    input.pop_back();
+    if (frontend::media::OpenMovie(input))
+    {
+        return 1;
+    }
+    constexpr std::array<std::byte, 4> kTruncatedHeader{std::byte{0}, std::byte{0}, std::byte{1},
+                                                        std::byte{0xb3}};
+    constexpr std::array<std::byte, 16> kGarbage{std::byte{0xde}, std::byte{0xad}, std::byte{0xbe},
+                                                 std::byte{0xef}};
+    const std::array<std::span<const std::byte>, 4> malformed{
+        std::span<const std::byte>{},
+        kTruncatedHeader,
+        kGarbage,
+        std::span<const std::byte>(input).first(64U),
+    };
+    for (const auto bytes : malformed)
+    {
+        if (frontend::media::OpenMovie(std::vector<std::byte>(bytes.begin(), bytes.end())))
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
 }
 
 int main()
@@ -72,33 +105,5 @@ int main()
     {
         return 1;
     }
-    input.front() = std::byte{1};
-    if (frontend::media::OpenMovie(input))
-    {
-        return 1;
-    }
-    input.front() = std::byte{0};
-    input.pop_back();
-    if (frontend::media::OpenMovie(input))
-    {
-        return 1;
-    }
-    constexpr std::array<std::byte, 4> kTruncatedHeader{std::byte{0}, std::byte{0}, std::byte{1},
-                                                        std::byte{0xb3}};
-    constexpr std::array<std::byte, 16> kGarbage{std::byte{0xde}, std::byte{0xad}, std::byte{0xbe},
-                                                 std::byte{0xef}};
-    const std::array<std::span<const std::byte>, 4> malformed{
-        std::span<const std::byte>{},
-        kTruncatedHeader,
-        kGarbage,
-        std::span<const std::byte>(input).first(64U),
-    };
-    for (const auto bytes : malformed)
-    {
-        if (frontend::media::OpenMovie(std::vector<std::byte>(bytes.begin(), bytes.end())))
-        {
-            return 1;
-        }
-    }
-    return 0;
+    return CheckMalformedOpenings(input);
 }
