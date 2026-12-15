@@ -13,9 +13,9 @@
 #include "console/kernel/kernel.h"
 #include "console/kernel/vsync.h"
 
+#include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
 #include "base/os.h"
-#include "hooks/bof3_hook_abi.h"
 #include "mod/mod_api_v1.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"

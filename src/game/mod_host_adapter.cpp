@@ -7,10 +7,10 @@
 #include "game/mod_hook_table.h"
 #include "game/mod_records.h"
 
+#include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
 #include "features/mods/v1/runtime.h"
 #include "features/mods/v1/vm.h"
-#include "hooks/bof3_hook_abi.h"
 #include "mod/mod_api_v1.h"
 
 #include <algorithm>

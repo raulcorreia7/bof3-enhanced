@@ -97,24 +97,32 @@ def _collect_kind(
 
 
 def descriptors(rows: list[dict]) -> list[dict]:
-    return _collect_kind(rows, HOOK_KINDS, skip_other={"row", "fix", "feature", "func"})
+    return _collect_kind(
+        rows, HOOK_KINDS, skip_other={"row", "base", "cap", "fix", "feature", "func"}
+    )
 
 
 def funcs(rows: list[dict]) -> list[dict]:
     return _collect_kind(
-        rows, {"func": "MOD_HOOK_FUNC"}, skip_other={"value", "event", "row", "fix", "feature"}
+        rows,
+        {"func": "MOD_HOOK_FUNC"},
+        skip_other={"value", "event", "row", "base", "cap", "fix", "feature"},
     )
 
 
 def fixes(rows: list[dict]) -> list[dict]:
     return _collect_kind(
-        rows, {"fix": "MOD_HOOK_FIX"}, skip_other={"value", "event", "row", "func", "feature"}
+        rows,
+        {"fix": "MOD_HOOK_FIX"},
+        skip_other={"value", "event", "row", "base", "cap", "func", "feature"},
     )
 
 
 def features(rows: list[dict]) -> list[dict]:
     return _collect_kind(
-        rows, {"feature": "MOD_HOOK_FEATURE"}, skip_other={"value", "event", "row", "func", "fix"}
+        rows,
+        {"feature": "MOD_HOOK_FEATURE"},
+        skip_other={"value", "event", "row", "base", "cap", "func", "fix"},
     )
 
 
