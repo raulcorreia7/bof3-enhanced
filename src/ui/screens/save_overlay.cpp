@@ -5,18 +5,14 @@
 #include "base/arena.h"
 #include "base/fs.h"
 #include "base/log.h"
-#include "base/raii.h"
-#if BOF3_FEATURE_REWIND
-#include "features/rewind/rewind.h"
-#endif
-#include "runtime/diagnostics/audio_recorder.h"
-#if BOF3_FEATURE_CRASH_RECORDER
-#include "runtime/diagnostics/crash.h"
-#endif
 #include "base/os.h"
+#include "base/raii.h"
 #include "base/worker.h"
+#include "features/rewind/rewind.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/diagnostics/audio_recorder.h"
+#include "runtime/diagnostics/crash.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "runtime/saves/saves.h"
@@ -25,14 +21,10 @@
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
-#if BOF3_FEATURE_REWIND
 #include "ui/toolkit/prompts.h"
-#endif
 #include "ui/toolkit/theme.h"
 
-#if BOF3_FEATURE_REWIND
 #include <algorithm>
-#endif
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -51,9 +43,7 @@ namespace engine::overlay_detail
 {
 namespace
 {
-#if BOF3_FEATURE_REWIND
 constexpr std::uint64_t kRewindCaptureIntervalVBlanks = 180U;
-#endif
 constexpr int kTmYearBase = 1900;
 constexpr std::size_t kShotNameBufSize = 48U;
 constexpr std::size_t kRgbBpp = 3U;
@@ -254,15 +244,12 @@ void WriteScreenshotPng(const std::filesystem::path& path, int width, int height
 
 void MarkTimelineRestored() noexcept
 {
-#if BOF3_FEATURE_CRASH_RECORDER
     if (CCrashReporter* reporter = CCrashReporter::Active(); reporter != nullptr)
     {
         reporter->MarkRestoredTimeline();
     }
-#endif
 }
 
-#if BOF3_FEATURE_REWIND
 bool PreviewRewindCursor(OverlayState& ov, std::size_t cursor)
 {
     const core::RewindBuffer* rewind = ActiveRewind(ov);
@@ -358,7 +345,6 @@ void UpdateRewindScrubInput(OverlayState& ov)
         CancelRewindBar(ov);
     }
 }
-#endif
 
 }
 
@@ -798,7 +784,6 @@ void DoScreenshot(OverlayState& ov)
 
 void OpenRewindBar(OverlayState& ov)
 {
-#if BOF3_FEATURE_REWIND
     if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
     {
         PushToast(ov, "Rewind is off (enable in Gameplay > Autosave & Rewind)", theme::kAccent);
@@ -824,14 +809,10 @@ void OpenRewindBar(OverlayState& ov)
         return;
     }
     SetMode(ov, OverlayMode::RewindBar);
-#else
-    (void)ov;
-#endif
 }
 
 void CancelRewindBar(OverlayState& ov)
 {
-#if BOF3_FEATURE_REWIND
     if (ov.cfg.machine != nullptr && ov.rewind_has_cancel)
     {
         if (!PreviewSnapshotVisuals(ov.rewind_cancel_snap, frontend::DefaultVideo()))
@@ -842,13 +823,11 @@ void CancelRewindBar(OverlayState& ov)
     ov.rewind_has_cancel = false;
     ov.rewind_cancel_vsync = 0;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
-#endif
     CloseAllMenus(ov);
 }
 
 void ClearRewindHistory(OverlayState& ov, std::uint64_t current_vsync)
 {
-#if BOF3_FEATURE_REWIND
     if (core::RewindBuffer* rewind = ActiveRewind(ov); rewind != nullptr)
     {
         rewind->Clear();
@@ -858,16 +837,11 @@ void ClearRewindHistory(OverlayState& ov, std::uint64_t current_vsync)
     ov.last_rewind_sites.reset();
     ov.rewind_has_cancel = false;
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
-#else
-    (void)ov;
-    (void)current_vsync;
-#endif
 }
 
 RewindBarViewData RewindView(OverlayState& ov)
 {
     RewindBarViewData bar;
-#if BOF3_FEATURE_REWIND
     UpdateRewindScrubInput(ov);
     const core::RewindBuffer* rewind = ActiveRewind(ov);
     if (ov.mode != OverlayMode::RewindBar || rewind == nullptr)
@@ -883,15 +857,11 @@ RewindBarViewData RewindView(OverlayState& ov)
     bar.cursor = ov.rewind_cursor;
     bar.buffered_seconds = VBlankSpanSeconds(oldest_vsync, newest_vsync);
     bar.offset_seconds = VBlankSpanSeconds(cur_vsync, newest_vsync);
-#else
-    (void)ov;
-#endif
     return bar;
 }
 
 void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar)
 {
-#if BOF3_FEATURE_REWIND
     if (bar.changed && !PreviewRewindCursor(ov, bar.cursor))
     {
         return;
@@ -904,10 +874,6 @@ void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar)
     {
         CancelRewindBar(ov);
     }
-#else
-    (void)ov;
-    (void)bar;
-#endif
 }
 
 float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept
@@ -918,28 +884,17 @@ float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept
 
 core::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept
 {
-#if BOF3_FEATURE_REWIND
     return ov.cfg.rewind_buffer ? ov.cfg.rewind_buffer() : nullptr;
-#else
-    (void)ov;
-    return nullptr;
-#endif
 }
 
 std::size_t RewindFrameCount(const OverlayState& ov) noexcept
 {
-#if BOF3_FEATURE_REWIND
     const core::RewindBuffer* rewind = ActiveRewind(ov);
     return rewind != nullptr ? rewind->Size() : 0U;
-#else
-    (void)ov;
-    return 0U;
-#endif
 }
 
 float RewindBufferedSeconds(const OverlayState& ov) noexcept
 {
-#if BOF3_FEATURE_REWIND
     const core::RewindBuffer* rewind = ActiveRewind(ov);
     const std::size_t n = rewind != nullptr ? rewind->Size() : 0U;
     if (n < 2U)
@@ -948,15 +903,10 @@ float RewindBufferedSeconds(const OverlayState& ov) noexcept
     }
     const auto oldest = rewind->VSyncAt(0U).value_or(0U);
     return VBlankSpanSeconds(oldest, rewind->VSyncAt(n - 1U).value_or(oldest));
-#else
-    (void)ov;
-    return 0.0F;
-#endif
 }
 
 void MaybeCaptureRewindSnapshot(OverlayState& ov)
 {
-#if BOF3_FEATURE_REWIND
     core::RewindBuffer* rewind = ActiveRewind(ov);
     if (ov.cfg.machine == nullptr || ov.cfg.settings == nullptr || rewind == nullptr ||
         !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
@@ -985,9 +935,6 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
         ov.last_rewind_vsync = vsync;
         ov.last_rewind_sites = cur_sites;
     }
-#else
-    (void)ov;
-#endif
 }
 
 }

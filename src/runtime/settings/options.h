@@ -219,11 +219,7 @@ struct Settings
     std::string memcard_slot1 = "card1.mcr";
     std::string memcard_slot2 = "card2.mcr";
     std::array<std::string, 6> radial_slots = {
-#if BOF3_FEATURE_REWIND
         "save", "load", "rewind", "fast_forward", "fast_story", "menu",
-#else
-        "save", "load", "screenshot", "fast_forward", "fast_story", "menu",
-#endif
     };
     CheatSettings cheats{};
     std::array<int, machine::kMaxSortLists> sort_orders = kDefaultSortOrders;

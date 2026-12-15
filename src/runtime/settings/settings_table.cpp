@@ -1,11 +1,7 @@
 #include "runtime/settings/settings_table.h"
 
-#if BOF3_FEATURE_CHEATS
-#include "features/cheats/cheats.h"
-#endif
-#if BOF3_FEATURE_VIDEO_FILTERS || BOF3_FEATURE_HUD
 #include "base/math.h"
-#endif
+#include "features/cheats/cheats.h"
 #include "runtime/machine.h"
 #include "runtime/settings/options.h"
 
@@ -19,9 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#if BOF3_FEATURE_FAST_FORWARD
 #include <utility>
-#endif
 #include <vector>
 
 namespace engine
@@ -122,7 +116,6 @@ void SetPathField(Settings& s, std::string_view v)
     s.*Field = std::filesystem::path(v);
 }
 
-#if BOF3_FEATURE_CHEATS
 template <bool CheatSettings::* Field> bool GetCheatBool(const Settings& s)
 {
     return s.cheats.*Field;
@@ -147,9 +140,7 @@ template <int CheatSettings::* Field> void SetCheatValue(Settings& s, int v)
 {
     s.cheats.*Field = v;
 }
-#endif
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 int GetLinearFilterInt(const Settings& s)
 {
     return s.linear_filter ? 1 : 0;
@@ -159,9 +150,7 @@ void SetLinearFilterInt(Settings& s, int v)
 {
     s.linear_filter = (v != 0);
 }
-#endif
 
-#if BOF3_FEATURE_FAST_FORWARD
 int GetFastForwardModeInt(const Settings& s)
 {
     return s.fast_forward_toggle ? 1 : 0;
@@ -171,22 +160,18 @@ void SetFastForwardModeInt(Settings& s, int v)
 {
     s.fast_forward_toggle = (v != 0);
 }
-#endif
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 int NormalizeInternalRes(std::int64_t raw)
 {
     return static_cast<int>(
         core::Clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
 }
-#endif
 
 int NormalizePositive(std::int64_t raw)
 {
     return raw > 0 ? static_cast<int>(raw) : 0;
 }
 
-#if BOF3_FEATURE_HUD
 int NormalizeHudMode(std::int64_t raw)
 {
     constexpr std::int64_t kMaxMetricsHudMode = 2;
@@ -198,9 +183,7 @@ int NormalizeHudOpacity(std::int64_t raw)
     constexpr std::int64_t kMaxHudOpacity = 100;
     return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
 }
-#endif
 
-#if BOF3_FEATURE_FAST_FORWARD
 int NormalizeFastForwardSpeedValue(std::int64_t value)
 {
     constexpr unsigned kSpeed2x = 2U;
@@ -237,16 +220,12 @@ int NormalizeFastForwardSpeedValue(std::int64_t value)
     }
     return static_cast<int>(kMaxFastForwardSpeed);
 }
-#endif
 
-#if BOF3_FEATURE_CHEATS
 int NormalizeCheatMult(std::int64_t raw)
 {
     return ClampCheatMultiplier(static_cast<int>(raw));
 }
-#endif
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
     {"0", "Auto (Native)", 0},
     {"1", "1x (240p)", 1},
@@ -258,9 +237,7 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
     {"7", "7x (1680p)", 7},
     {"8", "8x (1920p)", 8},
 }};
-#endif
 
-#if BOF3_FEATURE_WIDESCREEN
 constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
     {"console", "Original", 4},
     {"display", "Native", 0},
@@ -277,7 +254,6 @@ constexpr std::array<ChoiceOption, 6> kWidescreenChoices = {{
     {"18_9", "18:9", 5},
     {"21_9", "21:9", 3},
 }};
-#endif
 
 struct LookPresetSpec
 {
@@ -310,9 +286,7 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
         .internal_res = 1U,
         .aspect_mode = 0,
         .present_shader = 1,
-#if BOF3_FEATURE_WIDESCREEN
         .widescreen_mode = 0,
-#endif
         .precise_geometry = false,
         .motion_interpolation = false,
         .rewind_enabled = false,
@@ -379,17 +353,11 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
     {
         .preset = LookPreset::SteamDeck,
         .internal_res = 2U,
-#if BOF3_FEATURE_WIDESCREEN
         .aspect_mode = 0,
-#else
-        .aspect_mode = std::nullopt,
-#endif
         .present_shader = 0,
         .color_24bit = true,
         .chroma_smooth = true,
-#if BOF3_FEATURE_WIDESCREEN
         .widescreen_mode = 1,
-#endif
     },
     {
         .preset = LookPreset::VanillaPlus,
@@ -399,13 +367,11 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
     },
 }};
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
     {"nearest", "Nearest", 0},
     {"bilinear", "Bilinear", 1},
 }};
 
-#if BOF3_FEATURE_CHEATS
 constexpr std::array<ChoiceOption, 4> kLearnRateChoices = {{
     {"retail", "Retail", 0},
     {"smooth", "Smooth", 1},
@@ -457,7 +423,6 @@ constexpr std::array<ChoiceOption, 3> kDesertWaterChoices = {{
     {"half", "Half", 1},
     {"none", "None", 2},
 }};
-#endif
 
 constexpr std::array<ChoiceOption, 12> kLookPresetChoices = {{
     {"faithful", "Vanilla", static_cast<int>(LookPreset::Faithful)},
@@ -484,7 +449,6 @@ void SetLookPresetField(Settings& s, int v)
     ApplyLookPreset(s, v);
 }
 
-#if BOF3_FEATURE_FSR1
 constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", 0},
     {"nearest", "Nearest", 1},
@@ -495,17 +459,6 @@ constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
     {"cas", "Sharpen (CAS)", 6},
     {"fsr1", "AMD FSR 1", 7},
 }};
-#else
-constexpr std::array<ChoiceOption, 7> kOutputFilterChoices = {{
-    {"sharp_bilinear", "Sharp Bilinear", 0},
-    {"nearest", "Nearest", 1},
-    {"bilinear", "Bilinear", 2},
-    {"bicubic", "Bicubic", 3},
-    {"pixel_art_aa", "Pixel Art AA", 4},
-    {"lanczos", "Lanczos", 5},
-    {"cas", "Sharpen (CAS)", 6},
-}};
-#endif
 
 constexpr std::array<ChoiceOption, 4> kTexFilterChoices = {{
     {"nearest", "Nearest", 0},
@@ -513,9 +466,7 @@ constexpr std::array<ChoiceOption, 4> kTexFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", 2},
     {"pixel_art_aa", "Pixel Art AA", 3},
 }};
-#endif
 
-#if BOF3_FEATURE_TEXTURE_SCALE
 constexpr std::array<ChoiceOption, 5> kTexScaleChoices = {{
     {"off", "Off", 0},
     {"2x", "2x", 2},
@@ -532,9 +483,7 @@ constexpr std::array<ChoiceOption, 6> kTexScaleAlgoChoices = {{
     {"omniscale", "OmniScale", 4},
     {"adaptive", "Adaptive", 5},
 }};
-#endif
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
     {"off", "Off", 0},
     {"msaa_2x", "MSAA 2x", 1},
@@ -696,7 +645,6 @@ constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
     {"on", "On", 2},
     {"deband", "Deband", 3},
 }};
-#endif
 
 constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
     {"auto", "Auto", 0},
@@ -704,7 +652,6 @@ constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
     {"on", "On", 2},
 }};
 
-#if BOF3_FEATURE_HUD
 constexpr std::array<ChoiceOption, 3> kMetricsHudChoices = {{
     {"0", "Off", 0},
     {"1", "Simple", 1},
@@ -717,15 +664,12 @@ constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"bottom_left", "Bottom Left", 2},
     {"bottom_right", "Bottom Right", 3},
 }};
-#endif
 
-#if BOF3_FEATURE_AUDIO_FILTERS
 constexpr std::array<ChoiceOption, 3> kAudioCharacterChoices = {{
     {"off", "Off", 0},
     {"warm", "Warm", 1},
     {"clear", "Clear", 2},
 }};
-#endif
 
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
     {"low", "Low (25 ms)", 0},
@@ -733,7 +677,6 @@ constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
     {"safe", "Safe (50 ms)", 2},
 }};
 
-#if BOF3_FEATURE_FAST_FORWARD
 constexpr std::array<ChoiceOption, 7> kFastForwardSpeedChoices = {{
     {"2", "2x", 2},
     {"3", "3x", 3},
@@ -748,16 +691,13 @@ constexpr std::array<ChoiceOption, 2> kFastForwardModeChoices = {{
     {"hold", "Hold", 0},
     {"toggle", "Toggle", 1},
 }};
-#endif
 
-#if BOF3_FEATURE_FAST_STORY
 constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
     {"1", "1x", 1},
     {"2", "2x", 2},
     {"4", "4x", 4},
     {"instant", "Instant", kInstantMessageSpeed},
 }};
-#endif
 
 constexpr std::array<ChoiceOption, 3> kRngChoices = {{
     {"original", "Original", 0},
@@ -851,7 +791,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_string = &GetStrField<&Settings::log_channels>,
         .set_string = &SetStrField<&Settings::log_channels>,
     },
-#if BOF3_FEATURE_VIDEO_FILTERS
     {
         .id = "video.look_preset",
         .type = SettingType::Choice,
@@ -896,8 +835,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_int = &SetUIntField<&Settings::internal_res>,
         .normalize_int = &NormalizeInternalRes,
     },
-#endif
-#if BOF3_FEATURE_WIDESCREEN
     {
         .id = "video.aspect",
         .type = SettingType::Choice,
@@ -932,7 +869,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::widescreen_mode>,
         .set_int = &SetIntField<&Settings::widescreen_mode>,
     },
-#endif
     {
         .id = "video.fullscreen",
         .type = SettingType::Bool,
@@ -947,7 +883,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::fullscreen>,
         .set_bool = &SetBoolField<&Settings::fullscreen>,
     },
-#if BOF3_FEATURE_HUD
     {
         .id = "video.metrics_hud_mode",
         .type = SettingType::Choice,
@@ -968,8 +903,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::metrics_hud_mode>,
         .normalize_int = &NormalizeHudMode,
     },
-#endif
-#if BOF3_FEATURE_VIDEO_FILTERS
     {
         .id = "video.filter",
         .type = SettingType::Choice,
@@ -994,13 +927,8 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Output Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-#if BOF3_FEATURE_FSR1
         .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
                 "lanczos, cas, or fsr1)",
-#else
-        .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
-                "lanczos, or cas)",
-#endif
         .menu_help = "Choose how smooth or sharp the scaled image looks.",
         .default_int = 1,
         .choices = kOutputFilterChoices,
@@ -1027,8 +955,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
     },
-#endif
-#if BOF3_FEATURE_TEXTURE_SCALE
     {
         .id = "video.texture_scale",
         .type = SettingType::Choice,
@@ -1066,8 +992,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::texture_scale_algo>,
         .set_int = &SetIntField<&Settings::texture_scale_algo>,
     },
-#endif
-#if BOF3_FEATURE_VIDEO_FILTERS
     {
         .id = "video.aa_mode",
         .type = SettingType::Choice,
@@ -1511,7 +1435,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::motion_interpolation>,
         .set_bool = &SetBoolField<&Settings::motion_interpolation>,
     },
-#endif
     {
         .id = "video.flash_reduction",
         .type = SettingType::Bool,
@@ -1543,7 +1466,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::vsync_mode>,
         .set_int = &SetIntField<&Settings::vsync_mode>,
     },
-#if BOF3_FEATURE_HUD
     {
         .id = "video.hud_opacity",
         .type = SettingType::IntRange,
@@ -1578,8 +1500,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::hud_corner>,
         .set_int = &SetIntField<&Settings::hud_corner>,
     },
-#endif
-#if BOF3_FEATURE_INPUT_DISPLAY
     {
         .id = "gameplay.input_display",
         .type = SettingType::Bool,
@@ -1595,8 +1515,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::input_display>,
         .set_bool = &SetBoolField<&Settings::input_display>,
     },
-#endif
-#if BOF3_FEATURE_HUD
     {
         .id = "gameplay.info_panel",
         .type = SettingType::Bool,
@@ -1627,8 +1545,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::master_alert>,
         .set_bool = &SetBoolField<&Settings::master_alert>,
     },
-#endif
-#if BOF3_FEATURE_HUD
     {
         .id = "video.show_fps",
         .type = SettingType::Bool,
@@ -1641,7 +1557,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::show_fps>,
         .set_bool = &SetBoolField<&Settings::show_fps>,
     },
-#endif
     {
         .id = "video.debug_vram",
         .type = SettingType::Bool,
@@ -1739,7 +1654,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::audio_latency_mode>,
         .set_int = &SetIntField<&Settings::audio_latency_mode>,
     },
-#if BOF3_FEATURE_AUDIO_FILTERS
     {
         .id = "audio.low_pass",
         .type = SettingType::Bool,
@@ -1771,7 +1685,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::audio_character>,
         .set_int = &SetIntField<&Settings::audio_character>,
     },
-#endif
     {
         .id = "audio.device",
         .type = SettingType::String,
@@ -1832,7 +1745,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::pause_on_focus_loss>,
         .set_bool = &SetBoolField<&Settings::pause_on_focus_loss>,
     },
-#if BOF3_FEATURE_FAST_FORWARD
     {
         .id = "qol.fast_forward_speed",
         .type = SettingType::Choice,
@@ -1854,8 +1766,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .set_int = &SetUIntField<&Settings::fast_forward_speed>,
         .normalize_int = &NormalizeFastForwardSpeedValue,
     },
-#endif
-#if BOF3_FEATURE_CHEATS
     {
         .id = "cheats.no_random_encounters",
         .type = SettingType::Bool,
@@ -1889,8 +1799,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetCheatBool<&CheatSettings::fast_run>,
         .set_bool = &SetCheatBool<&CheatSettings::fast_run>,
     },
-#endif
-#if BOF3_FEATURE_FAST_FORWARD
     {
         .id = "qol.fast_forward_mode",
         .type = SettingType::Choice,
@@ -1928,8 +1836,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::mute_fast_forward>,
         .set_bool = &SetBoolField<&Settings::mute_fast_forward>,
     },
-#endif
-#if BOF3_FEATURE_REWIND
     {
         .id = "gameplay.rewind_enabled",
         .type = SettingType::Bool,
@@ -1965,8 +1871,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::rewind_memory_mb>,
         .set_int = &SetIntField<&Settings::rewind_memory_mb>,
     },
-#endif
-#if BOF3_FEATURE_CHEATS
     {
         .id = "cheats.exp_multiplier",
         .type = SettingType::IntRange,
@@ -2472,7 +2376,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetCheatBool<&CheatSettings::always_sort>,
         .set_bool = &SetCheatBool<&CheatSettings::always_sort>,
     },
-#endif
     {
         .id = "gameplay.suspend_on_quit",
         .type = SettingType::Bool,
@@ -2488,7 +2391,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::suspend_on_quit>,
         .set_bool = &SetBoolField<&Settings::suspend_on_quit>,
     },
-#if BOF3_FEATURE_CRASH_BACKUP
     {
         .id = "gameplay.crash_backup_minutes",
         .type = SettingType::IntRange,
@@ -2508,8 +2410,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::crash_backup_minutes>,
         .set_int = &SetIntField<&Settings::crash_backup_minutes>,
     },
-#endif
-#if BOF3_FEATURE_FAST_CD_LOAD
     {
         .id = "qol.fast_cd_load",
         .type = SettingType::Bool,
@@ -2532,8 +2432,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::fast_cd_load>,
         .set_bool = &SetBoolField<&Settings::fast_cd_load>,
     },
-#endif
-#if BOF3_FEATURE_FAST_STORY
     {
         .id = "qol.fast_story",
         .type = SettingType::Bool,
@@ -2568,7 +2466,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::message_speed>,
         .set_int = &SetIntField<&Settings::message_speed>,
     },
-#endif
     {
         .id = "qol.intro_fade",
         .type = SettingType::Bool,
@@ -2587,7 +2484,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::intro_fade>,
         .set_bool = &SetBoolField<&Settings::intro_fade>,
     },
-#if BOF3_FEATURE_BATTLE_FAST_FORWARD
     {
         .id = "qol.battle_fast_forward",
         .type = SettingType::Bool,
@@ -2606,8 +2502,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::battle_fast_forward>,
         .set_bool = &SetBoolField<&Settings::battle_fast_forward>,
     },
-#endif
-#if BOF3_FEATURE_SKIP_LOGO
     {
         .id = "qol.skip_logo",
         .type = SettingType::Bool,
@@ -2626,7 +2520,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::skip_logo>,
         .set_bool = &SetBoolField<&Settings::skip_logo>,
     },
-#endif
     {
         .id = "qol.quick_title",
         .type = SettingType::Bool,
@@ -2721,7 +2614,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::title_settings_shortcut>,
         .set_bool = &SetBoolField<&Settings::title_settings_shortcut>,
     },
-#if BOF3_FEATURE_AUTO_SAVE_AREA
     {
         .id = "gameplay.auto_save_area",
         .type = SettingType::Bool,
@@ -2737,7 +2629,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::auto_save_area>,
         .set_bool = &SetBoolField<&Settings::auto_save_area>,
     },
-#endif
     {
         .id = "gameplay.developer_mode",
         .type = SettingType::Bool,
@@ -2789,7 +2680,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_int = &GetIntField<&Settings::vibration_strength>,
         .set_int = &SetIntField<&Settings::vibration_strength>,
     },
-#if BOF3_FEATURE_CHEATS
     {
         .id = "gameplay.turbo_confirm",
         .type = SettingType::Bool,
@@ -2805,7 +2695,6 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .get_bool = &GetBoolField<&Settings::turbo_confirm>,
         .set_bool = &SetBoolField<&Settings::turbo_confirm>,
     },
-#endif
     {
         .id = "saves.card1",
         .type = SettingType::String,
@@ -2867,11 +2756,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .label = "Radial South-East (3)",
         .apply_mode = ApplyMode::Immediate,
         .help = "Command assigned to radial menu wedge 3 (South-East)",
-#if BOF3_FEATURE_REWIND
         .default_string = "rewind",
-#else
-        .default_string = "screenshot",
-#endif
         .has_dynamic_choices = true,
         .get_string = &GetRadialSlot<2>,
         .set_string = &SetRadialSlot<2>,

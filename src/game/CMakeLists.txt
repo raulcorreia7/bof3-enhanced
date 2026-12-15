@@ -105,7 +105,7 @@ set(BOF3_DECOMP_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_OPTIONS "${_native_game_opts}" CACHE STRING "" FORCE)
-set(BOF3_DECOMP_NATIVE_WIDESCREEN "${BOF3_FEATURE_WIDESCREEN}" CACHE BOOL "" FORCE)
+set(BOF3_DECOMP_NATIVE_WIDESCREEN ON CACHE BOOL "" FORCE)
 
 set(BOF3_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
 if(NOT BOF3_DECOMP_PYTHON)
@@ -288,15 +288,13 @@ set_target_properties(
         UNITY_BUILD OFF
 )
 
-if(BOF3_FEATURE_WIDESCREEN)
-    set_target_properties(
-        native_game_widescreen
-        PROPERTIES
-            INTERPROCEDURAL_OPTIMIZATION OFF
-            INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
-            UNITY_BUILD OFF
-    )
-endif()
+set_target_properties(
+    native_game_widescreen
+    PROPERTIES
+        INTERPROCEDURAL_OPTIMIZATION OFF
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+        UNITY_BUILD OFF
+)
 
 if(MSVC)
     set(_port_game_c_args
@@ -387,30 +385,24 @@ set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQU
 target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
 
-if(BOF3_HAS_SDL AND (BOF3_FEATURE_CHEATS OR BOF3_FEATURE_FAST_STORY))
+if(BOF3_HAS_SDL)
     add_library(bof3_gameplay STATIC cheats/gameplay.cpp)
     add_library(bof3_qol_hud OBJECT qol_hud.c)
     set_target_properties(bof3_qol_hud PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_qol_hud PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_qol_hud PRIVATE ${_port_game_c_args})
-    target_link_libraries(bof3_gameplay PRIVATE bof3_qol_hud)
-    if(BOF3_FEATURE_CHEATS)
-        add_library(bof3_auto_battle OBJECT qol/auto_battle.c)
-        set_target_properties(bof3_auto_battle PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
-        target_link_libraries(bof3_auto_battle PRIVATE bof3_psyq_compat)
-        target_compile_options(bof3_auto_battle PRIVATE ${_port_game_c_args})
-        target_link_libraries(bof3_gameplay PRIVATE bof3_auto_battle)
-        add_library(bof3_auto_sort OBJECT auto_sort.c)
-        set_target_properties(bof3_auto_sort PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
-        target_link_libraries(bof3_auto_sort PRIVATE bof3_psyq_compat)
-        target_compile_options(bof3_auto_sort PRIVATE ${_port_game_c_args})
-        target_link_libraries(bof3_gameplay PRIVATE bof3_auto_sort)
-        target_link_libraries(bof3_gameplay PRIVATE bof3_party_editor)
-    endif()
+    add_library(bof3_auto_battle OBJECT qol/auto_battle.c)
+    set_target_properties(bof3_auto_battle PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_link_libraries(bof3_auto_battle PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_auto_battle PRIVATE ${_port_game_c_args})
+    add_library(bof3_auto_sort OBJECT auto_sort.c)
+    set_target_properties(bof3_auto_sort PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_link_libraries(bof3_auto_sort PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_auto_sort PRIVATE ${_port_game_c_args})
     target_link_libraries(
         bof3_gameplay
         PUBLIC bof3_machine
-        PRIVATE bof3_game_cheats bof3_feature_flags bof3_warnings
+        PRIVATE bof3_qol_hud bof3_auto_battle bof3_auto_sort bof3_party_editor bof3_game_cheats bof3_warnings
     )
 endif()
 
@@ -477,16 +469,12 @@ target_sources(
 
 # Enhanced alone links the widescreen-enabled native game variant.
 add_library(bof3_code_enhanced INTERFACE)
-if(BOF3_FEATURE_WIDESCREEN)
-    target_sources(
-        bof3_code_enhanced
-        INTERFACE
-            $<TARGET_OBJECTS:bof3_native_bindings>
-            $<TARGET_OBJECTS:bof3_native_runtime>
-            $<TARGET_OBJECTS:bof3_data_tables>
-            $<TARGET_OBJECTS:native_game_widescreen>
-            $<TARGET_OBJECTS:native_slots>
-    )
-else()
-    target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
-endif()
+target_sources(
+    bof3_code_enhanced
+    INTERFACE
+        $<TARGET_OBJECTS:bof3_native_bindings>
+        $<TARGET_OBJECTS:bof3_native_runtime>
+        $<TARGET_OBJECTS:bof3_data_tables>
+        $<TARGET_OBJECTS:native_game_widescreen>
+        $<TARGET_OBJECTS:native_slots>
+)

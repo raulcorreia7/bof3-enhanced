@@ -5,14 +5,12 @@
 #include "base/clock.h"
 #include "base/fs.h"
 #include "base/log.h"
-#include "base/raii.h"
-#include "runtime/diagnostics/audio_recorder.h"
-#if BOF3_FEATURE_CRASH_RECORDER
-#include "runtime/diagnostics/crash.h"
-#endif
 #include "base/os.h"
+#include "base/raii.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/diagnostics/audio_recorder.h"
+#include "runtime/diagnostics/crash.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/diagnostics/metrics.h"
 #include "runtime/images.h"
@@ -99,7 +97,6 @@ toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
                        {"vblanks_per_tick", std::move(histogram)}};
 }
 
-#if BOF3_FEATURE_SCREENSHOT
 std::string FormatActiveImages(const machine::OverlayRegistry& registry)
 {
     std::string active;
@@ -117,7 +114,6 @@ std::string FormatActiveImages(const machine::OverlayRegistry& registry)
     }
     return active;
 }
-#endif
 
 } // namespace
 
@@ -299,12 +295,10 @@ void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
         }
         m_installed[i] = now;
     }
-#if BOF3_FEATURE_CRASH_RECORDER
     if (CCrashReporter* recorder = CCrashReporter::Active())
     {
         recorder->SetLoadedImages(FormatActiveImages(registry));
     }
-#endif
 }
 
 void SessionObserver::WriteReportJson(int status, const char* reason) const
@@ -389,12 +383,10 @@ void SessionObserver::Finish(int status, const char* reason)
             static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
             m_vblank.load());
     }
-#if BOF3_FEATURE_CRASH_RECORDER
     if (CCrashReporter* recorder = CCrashReporter::Active())
     {
         recorder->Stop();
     }
-#endif
     psx::ReportStubs();
     WriteReport(status, reason);
     if (m_audio_out != nullptr)

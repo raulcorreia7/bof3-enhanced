@@ -194,11 +194,7 @@ inline constexpr std::uint32_t kDefaultDisplayWidth = psx::GpuRegisters::kDefaul
 inline constexpr std::uint32_t kDefaultDisplayHeight = psx::GpuRegisters::kDefaultHeight;
 inline constexpr int kWideBaseWidth = 320;
 inline constexpr int kWideBaseHeight = 480;
-#if BOF3_FEATURE_FSR1
 inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Fsr1);
-#else
-inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Cas);
-#endif
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtAA);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);
 inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Smaa);

@@ -32,12 +32,11 @@ option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Toolchain)
-include(Features)
 include(Decomp)
 include(CTest)
 
 set(_desktop_mods OFF)
-if(BOF3_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL AND BOF3_FEATURE_CHEATS
+if(BOF3_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL
    AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$")
     set(_desktop_mods ON)
 endif()
@@ -187,9 +186,7 @@ if(BOF3_TRACY)
 endif()
 add_subdirectory(src/console)
 add_subdirectory(src/platform)
-if(BOF3_FEATURE_REWIND)
-    add_subdirectory(src/features/rewind)
-endif()
+add_subdirectory(src/features/rewind)
 add_subdirectory(src/runtime)
 if(BOF3_RETROACHIEVEMENTS)
     add_subdirectory(src/features/achievements)

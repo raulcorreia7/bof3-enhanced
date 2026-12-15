@@ -114,9 +114,7 @@ enum class OutputFilter : int
     PixelArtAA = 4,
     Lanczos = 5,
     Cas = 6,
-#if BOF3_FEATURE_FSR1
     Fsr1 = 7,
-#endif
 };
 
 enum class PostAaMode : int

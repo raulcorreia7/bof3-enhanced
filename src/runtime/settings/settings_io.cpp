@@ -32,13 +32,10 @@ namespace
 
 int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 {
-#if BOF3_FEATURE_VIDEO_FILTERS
     if (spec.id == "video.filter" && lower == "linear")
     {
         return 1;
     }
-#endif
-#if BOF3_FEATURE_WIDESCREEN
     if (spec.id == "video.aspect")
     {
         if (lower == "native")
@@ -50,13 +47,6 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
             return 2;
         }
     }
-#endif
-#if !BOF3_FEATURE_FSR1
-    if (spec.id == "video.present_shader" && lower == "fsr1")
-    {
-        return 0;
-    }
-#endif
     for (const ChoiceOption& opt : spec.choices)
     {
         if (opt.config_name == lower)
@@ -302,13 +292,6 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
         return AssignChoiceIntValue(spec, num, trimmed, settings, error_out);
     }
     const std::string lower = core::LowerAscii(trimmed);
-#if !BOF3_FEATURE_FSR1
-    if (spec.id == "video.present_shader" && lower == "fsr1")
-    {
-        spec.set_int(settings, 0);
-        return true;
-    }
-#endif
     for (const ChoiceOption& opt : spec.choices)
     {
         if (core::LowerAscii(opt.config_name) == lower || core::LowerAscii(opt.label) == lower)
@@ -427,7 +410,6 @@ void MigrateLegacyPostFilter(const toml::table& table, Settings& out)
     }
 }
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 void ReadGlowColors(const toml::table& table, Settings& out)
 {
     const auto* colors = table["glow"]["colors"].as_array();
@@ -448,7 +430,6 @@ void ReadGlowColors(const toml::table& table, Settings& out)
     }
     out.glow_colors = palette;
 }
-#endif
 
 void ReadSortOrders(const toml::table& table, Settings& out)
 {
@@ -518,17 +499,13 @@ Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& 
         ReadSettingFromToml(table, spec, out);
     }
     MigrateLegacyPostFilter(table, out);
-#if BOF3_FEATURE_VIDEO_FILTERS
     ReadGlowColors(table, out);
-#endif
     ReadSortOrders(table, out);
-#if BOF3_FEATURE_HUD
     if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())
     {
         out.metrics_hud_mode = out.show_fps ? 1 : 0;
     }
     out.show_fps = (out.metrics_hud_mode > 0);
-#endif
     return out;
 }
 

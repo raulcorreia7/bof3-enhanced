@@ -1,8 +1,6 @@
-#if BOF3_FEATURE_CHEATS
-#include "features/cheats/cheats.h"
-#endif
 #include "base/localization.h"
 #include "base/math.h"
+#include "features/cheats/cheats.h"
 #include "platform/window/host.h"
 #include "runtime/input/keybindings.h"
 #include "runtime/saves/saves.h"
@@ -60,25 +58,8 @@ constexpr float kRadialHintGapPx = 6.0F;
 constexpr float kRadialHalf = 0.5F;
 
 constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
-    OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,
-#if BOF3_FEATURE_REWIND
-    OverlayCommand::OpenRewind,
-#else
-    OverlayCommand::ToggleQuickPause,
-#endif
-#if BOF3_FEATURE_FAST_FORWARD
-    OverlayCommand::ToggleFastForward,
-#else
-    OverlayCommand::ToggleFullscreen,
-#endif
-#if BOF3_FEATURE_FAST_STORY
-    OverlayCommand::ToggleFastStory,
-#elif BOF3_FEATURE_SCREENSHOT
-    OverlayCommand::TakeScreenshot,
-#else
-    OverlayCommand::ToggleQuickPause,
-#endif
-    OverlayCommand::OpenMenu,
+    OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,  OverlayCommand::OpenRewind,
+    OverlayCommand::ToggleFastForward, OverlayCommand::ToggleFastStory, OverlayCommand::OpenMenu,
 };
 
 bool ActionHit(std::uint32_t mask, InputAction action) noexcept
@@ -86,7 +67,6 @@ bool ActionHit(std::uint32_t mask, InputAction action) noexcept
     return (mask & (1U << static_cast<std::size_t>(action))) != 0U;
 }
 
-#if BOF3_FEATURE_FAST_FORWARD
 std::string FormatFastForwardLabel(unsigned speed)
 {
     return speed == kUncappedFastForwardSpeed ? std::string("Fast-Forward Max")
@@ -116,9 +96,7 @@ void ToggleFastForward(OverlayState& ov)
                   : "Normal Speed",
               ActiveTheme(ov).accent);
 }
-#endif
 
-#if BOF3_FEATURE_FAST_STORY
 void ToggleFastStory(OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
@@ -138,7 +116,6 @@ void ToggleFastStory(OverlayState& ov)
     PushToast(ov, speed == kInstantMessageSpeed ? "Fast Story ON" : "Fast Story OFF",
               ActiveTheme(ov).accent);
 }
-#endif
 
 void ReleaseRadial(OverlayState& ov, const RouterOutput& router)
 {
@@ -184,7 +161,6 @@ void StepActiveSlot(OverlayState& ov, int delta)
     PushToast(ov, std::format("Quick Slot {}", ov.active_slot), ActiveTheme(ov).accent);
 }
 
-#if BOF3_FEATURE_FAST_FORWARD
 void CycleFastForwardSpeed(OverlayState& ov)
 {
     const SettingSpec* spec = FindSetting("qol.fast_forward_speed");
@@ -200,9 +176,7 @@ void CycleFastForwardSpeed(OverlayState& ov)
     SaveCurrentSettings(ov);
     PushToast(ov, FormatFastForwardLabel(next_val), ActiveTheme(ov).accent);
 }
-#endif
 
-#if BOF3_FEATURE_HUD
 void CycleMetricsHudMode(OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
@@ -218,9 +192,7 @@ void CycleMetricsHudMode(OverlayState& ov)
     PushToast(ov, kNames[static_cast<std::size_t>(ov.cfg.settings->metrics_hud_mode)],
               ActiveTheme(ov).accent);
 }
-#endif
 
-#if BOF3_FEATURE_CHEATS
 void ToggleCheatBool(OverlayState& ov, bool CheatSettings::* field)
 {
     if (ov.cfg.settings == nullptr)
@@ -258,7 +230,6 @@ void CycleCheatMult(OverlayState& ov, int CheatSettings::* field)
     }
     SaveCurrentSettings(ov);
 }
-#endif
 
 struct CommandSpec
 {
@@ -306,7 +277,6 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      [](OverlayState& ov) { StepActiveSlot(ov, -1); }},
     {{OverlayCommand::NextSlot, "next_slot", "Next Slot", true, false},
      [](OverlayState& ov) { StepActiveSlot(ov, 1); }},
-#if BOF3_FEATURE_REWIND
     {{OverlayCommand::OpenRewind, "rewind", "Rewind", true, true},
      [](OverlayState& ov)
      {
@@ -325,16 +295,11 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
              OpenRewindBar(ov);
          }
      }},
-#endif
-#if BOF3_FEATURE_FAST_FORWARD
     {{OverlayCommand::ToggleFastForward, "fast_forward", "Fast-Forward", true, true},
      ToggleFastForward},
     {{OverlayCommand::CycleFastForwardSpeed, "ff_speed", "FF Speed", true, false},
      CycleFastForwardSpeed},
-#endif
-#if BOF3_FEATURE_FAST_STORY
     {{OverlayCommand::ToggleFastStory, "fast_story", "Text Speed", true, true}, ToggleFastStory},
-#endif
     {{OverlayCommand::ToggleFullscreen, "fullscreen", "Fullscreen", false, true},
      [](OverlayState& ov)
      {
@@ -344,7 +309,6 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
              SaveCurrentSettings(ov);
          }
      }},
-#if BOF3_FEATURE_SCREENSHOT
     {{OverlayCommand::TakeScreenshot, "screenshot", "Screenshot", false, true},
      [](OverlayState& ov)
      {
@@ -354,11 +318,7 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
          }
          ov.pending_screenshot = true;
      }},
-#endif
-#if BOF3_FEATURE_HUD
     {{OverlayCommand::CycleMetricsHud, "hud_cycle", "Cycle HUD", false, true}, CycleMetricsHudMode},
-#endif
-#if BOF3_FEATURE_CHEATS
     {{OverlayCommand::ToggleNoEncounters, "no_encounters", "No Encounters", true, true},
      [](OverlayState& ov) { ToggleCheatBool(ov, &CheatSettings::no_random_encounters); }},
     {{OverlayCommand::ToggleFastRun, "fast_run", "Fast Run", true, true},
@@ -376,7 +336,6 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      [](OverlayState& ov) { CycleCheatMult(ov, &CheatSettings::drop_rate_multiplier); }},
     {{OverlayCommand::CycleItemMultiplier, "cycle_item_multiplier", "Item Mult", true, true},
      [](OverlayState& ov) { CycleCheatMult(ov, &CheatSettings::item_multiplier); }},
-#endif
     {{OverlayCommand::PromptSoftReset, "prompt_reset", "Soft Reset", false, true},
      OpenSoftResetDialog},
     {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
@@ -547,7 +506,6 @@ std::string FastForwardBadge(const OverlayState& ov)
                                               : std::format("{} {}x", state, speed);
 }
 
-#if BOF3_FEATURE_CHEATS
 std::string CheatMultiplierBadge(OverlayCommand cmd, const Settings* s)
 {
     if (s == nullptr)
@@ -568,7 +526,6 @@ std::string CheatMultiplierBadge(OverlayCommand cmd, const Settings* s)
     }
     return std::format("{}x", s->cheats.item_multiplier);
 }
-#endif
 
 std::string SettingBadgeText(const OverlayState& ov, const RadialSlot& slot)
 {
@@ -580,7 +537,6 @@ std::string SettingBadgeText(const OverlayState& ov, const RadialSlot& slot)
     return row.get != nullptr ? row.ValueText(row.get()) : std::string{};
 }
 
-#if BOF3_FEATURE_CHEATS
 std::string CheatBadgeText(const OverlayState& ov, OverlayCommand cmd)
 {
     const Settings* st = ov.cfg.settings;
@@ -594,7 +550,6 @@ std::string CheatBadgeText(const OverlayState& ov, OverlayCommand cmd)
         return CheatMultiplierBadge(cmd, st);
     }
 }
-#endif
 
 std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
 {
@@ -607,7 +562,6 @@ std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
                    : std::format("Slot {} - Empty", ov.active_slot);
     case OverlayCommand::ToggleFastForward:
         return FastForwardBadge(ov);
-#if BOF3_FEATURE_REWIND
     case OverlayCommand::OpenRewind:
     {
         if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
@@ -617,8 +571,6 @@ std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
         const float sec = RewindBufferedSeconds(ov);
         return sec > 0.0F ? std::format("{:.0f}s", sec) : "Empty";
     }
-#endif
-#if BOF3_FEATURE_CHEATS
     case OverlayCommand::ToggleNoEncounters:
     case OverlayCommand::ToggleFastRun:
     case OverlayCommand::CycleExpMultiplier:
@@ -626,7 +578,6 @@ std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
     case OverlayCommand::CycleDropRateMultiplier:
     case OverlayCommand::CycleItemMultiplier:
         return CheatBadgeText(ov, cmd);
-#endif
     default:
         return {};
     }
@@ -1287,7 +1238,6 @@ void HandleHotkeys(OverlayState& ov, const RouterOutput& router)
 
 void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
 {
-#if BOF3_FEATURE_FAST_FORWARD
     if (ov.cfg.settings == nullptr || ov.cfg.vanilla)
     {
         return;
@@ -1315,10 +1265,6 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
                       : "Normal Speed",
                   ActiveTheme(ov).accent);
     }
-#else
-    (void)ov;
-    (void)router;
-#endif
 }
 
 void UpdateRadial(OverlayState& ov, const RouterOutput& router)

@@ -1,14 +1,12 @@
 #include "runtime/gameplay.h"
 
+#include "console/cdrom/disc.h"
+#include "game/auto_sort.h"
+#include "game/cheats/rewards.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
 #include "game/hooks.h"
-#if BOF3_FEATURE_CHEATS
-#include "game/auto_sort.h"
 #include "game/party_editor.h"
-#endif
-#include "console/cdrom/disc.h"
-#include "game/cheats/rewards.h"
 #include "game/qol_hud.h"
 
 #include <algorithm>
@@ -25,16 +23,12 @@
 
 extern "C"
 {
-#if BOF3_FEATURE_CHEATS
     void Bof3CheatSetNoEncounters(int enabled);
     void Bof3CheatRestorePartyHpAp(void);
     void Bof3CheatGrantMaxZenny(void);
     // NOLINTNEXTLINE(readability-identifier-naming)
     void Char_ApplyLevelUps(std::int32_t char_id);
-#endif
-#if BOF3_FEATURE_FAST_STORY
     void Bof3ApplyMessageSpeed(int multiplier);
-#endif
     int Bof3ReadPartyPos(std::int32_t* x, std::int32_t* y);
     void Bof3SetFastRun(int enabled);
     void Bof3CheatsReset(void);
@@ -44,7 +38,6 @@ namespace game
 {
 namespace
 {
-#if BOF3_FEATURE_CHEATS
 void ApplyCheats(const machine::CheatFrame& frame)
 {
     Bof3CheatSetNoEncounters(frame.no_random_encounters ? 1 : 0);
@@ -127,8 +120,6 @@ bool PollSortOrders(std::span<int> out)
     return true;
 }
 
-#endif
-
 static_assert(kBof3QolPanelLines == machine::kInfoPanelLines &&
               kBof3QolPanelLineBytes == machine::kInfoPanelLineBytes);
 
@@ -150,7 +141,6 @@ bool PollNotice(machine::Notice& out)
     return true;
 }
 
-#if BOF3_FEATURE_CHEATS
 bool ReadCharacter(int index, machine::CharacterSnapshot& out)
 {
     Bof3PartyEditorSnapshot snap{};
@@ -211,7 +201,6 @@ std::string_view MentorName(int mentor_id)
     const char* name = Bof3PartyEditorMasterName(mentor_id);
     return name != nullptr ? std::string_view(name) : std::string_view{};
 }
-#endif
 
 bool AreaFromImage(std::string_view image, std::uint32_t& area)
 {
@@ -244,16 +233,11 @@ void ResetGameplay()
 machine::Gameplay GameplayServices() noexcept
 {
     return {
-#if BOF3_FEATURE_CHEATS
         .apply_cheats = &ApplyCheats,
-#endif
-#if BOF3_FEATURE_FAST_STORY
         .apply_message_speed = &Bof3ApplyMessageSpeed,
-#endif
         .read_party_pos = &ReadPartyPos,
         .reset = &ResetGameplay,
         .area_from_image = &AreaFromImage,
-#if BOF3_FEATURE_CHEATS
         .party_editor =
             {
                 .character_count = &Bof3PartyEditorCharacterCount,
@@ -269,13 +253,10 @@ machine::Gameplay GameplayServices() noexcept
                 .read_currency = &Bof3PartyEditorReadZenny,
                 .write_currency = &Bof3PartyEditorWriteZenny,
             },
-#endif
         .read_info_panel = &ReadInfoPanel,
         .poll_notice = &PollNotice,
-#if BOF3_FEATURE_CHEATS
         .load_sort_orders = &LoadSortOrders,
         .poll_sort_orders = &PollSortOrders,
-#endif
     };
 }
 

@@ -1,10 +1,8 @@
 #pragma once
 
-#include "base/raii.h"
-#if BOF3_FEATURE_REWIND
-#include "features/rewind/rewind.h"
-#endif
 #include "base/localization.h"
+#include "base/raii.h"
+#include "features/rewind/rewind.h"
 #include "platform/window/host.h"
 #include "runtime/input/keybindings.h"
 #include "runtime/machine.h"
@@ -172,14 +170,12 @@ struct OverlayState
     RuntimeMetrics metrics{};
     std::vector<OsdToast> toasts;
 
-#if BOF3_FEATURE_REWIND
     std::uint64_t last_rewind_vsync = 0;
     std::uint64_t rewind_cancel_vsync = 0;
     std::optional<psx::ResumeSites> last_rewind_sites;
     std::vector<std::uint8_t> rewind_cancel_snap;
     bool rewind_has_cancel = false;
     std::size_t rewind_cursor = 0;
-#endif
 
     std::uint64_t last_tick_ns = 0;
     bool last_input_gamepad = false;

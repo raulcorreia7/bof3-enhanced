@@ -100,13 +100,11 @@ void ConnectTitleMenu(machine::Game& game)
     AppendResidentState(game, {&region, 1U});
 }
 
-#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
 bool BootEnhanced(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     LoadMasterLessons(disc);
     return GameDescriptor().on_boot(disc, overlays);
 }
-#endif
 }
 
 machine::Game EnhancedGame()
@@ -127,10 +125,8 @@ machine::Game EnhancedGame()
 #ifdef BOF3_WITH_SIM
     game.sim_setup = SimSetupAdapter();
 #endif
-#if BOF3_FEATURE_CHEATS || BOF3_FEATURE_FAST_STORY
     game.gameplay = GameplayServices();
     game.on_boot = &BootEnhanced;
-#endif
     return game;
 }
 

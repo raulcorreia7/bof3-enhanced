@@ -2746,15 +2746,11 @@ void TestWidescreenOutputFilters()
     // A sky strip spanning both margins, with a different colour at each edge.
     EmitTile(-kExtra, 0, 280, 16, 240U, 0U, 0U);
     EmitTile(160, 0, 280, 16, 0U, 0U, 240U);
-    for (const auto filter : {frontend::OutputFilter::SharpBilinear,
-                              frontend::OutputFilter::Nearest, frontend::OutputFilter::Bilinear,
-                              frontend::OutputFilter::Bicubic, frontend::OutputFilter::PixelArtAA,
-                              frontend::OutputFilter::Lanczos, frontend::OutputFilter::Cas
-#if BOF3_FEATURE_FSR1
-                              ,
-                              frontend::OutputFilter::Fsr1
-#endif
-         })
+    for (const auto filter :
+         {frontend::OutputFilter::SharpBilinear, frontend::OutputFilter::Nearest,
+          frontend::OutputFilter::Bilinear, frontend::OutputFilter::Bicubic,
+          frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
+          frontend::OutputFilter::Cas, frontend::OutputFilter::Fsr1})
     {
         frontend::SetOutputFilter(static_cast<int>(filter));
         const auto rgb = CapturePresentVec(kWidth, kHeight);
@@ -3844,12 +3840,7 @@ void TestExtendedOutputAndPostMethods()
 
     for (const frontend::OutputFilter of :
          {frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
-          frontend::OutputFilter::Cas
-#if BOF3_FEATURE_FSR1
-          ,
-          frontend::OutputFilter::Fsr1
-#endif
-         })
+          frontend::OutputFilter::Cas, frontend::OutputFilter::Fsr1})
     {
         frontend::SetOutputFilter(static_cast<int>(of));
         CHECK(CapturePresentVec(kOutW, kOutH) != base);

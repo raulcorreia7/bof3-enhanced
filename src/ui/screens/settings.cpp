@@ -1,19 +1,17 @@
 #include "console/memcard.h"
 
 #include "base/fs.h"
-#include "base/log.h"
-#include "runtime/diagnostics/audio_recorder.h"
-#if BOF3_FEATURE_CHEATS
-#include "features/cheats/cheats.h"
-#endif
 #include "base/localization.h"
+#include "base/log.h"
 #include "base/math.h"
 #include "base/strings.h"
 #include "base/utf8.h"
 #include "base/worker.h"
+#include "features/cheats/cheats.h"
 #include "features/mods/v1/manifest.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/diagnostics/audio_recorder.h"
 #include "runtime/gameplay.h"
 #include "runtime/input/keybindings.h"
 #include "runtime/machine.h"
@@ -76,12 +74,10 @@ void ResetAllSettings(OverlayState& ov)
         const std::filesystem::path saved_disc = ov.cfg.settings->disc;
         *ov.cfg.settings = Settings{};
         ov.cfg.settings->disc = saved_disc;
-#if BOF3_FEATURE_CHEATS
         if (ov.cfg.cheats != nullptr)
         {
             ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
         }
-#endif
         SaveCurrentSettings(ov);
     }
     ResetBindings(ov);
@@ -122,12 +118,10 @@ void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toas
             CopySettingValue(spec, defaults, st);
         }
     }
-#if BOF3_FEATURE_CHEATS
     if (ov.cfg.cheats != nullptr)
     {
         ov.cfg.cheats->SetSettings(st.cheats);
     }
-#endif
     SaveCurrentSettings(ov);
     PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
 }
@@ -662,7 +656,6 @@ void AddLanguageRow(OverlayState& ov, std::vector<ui::Row>& rows)
         std::string(help)));
 }
 
-#if BOF3_FEATURE_REWIND
 ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
 {
     auto detail = [&ov, &st]() -> std::string
@@ -698,7 +691,6 @@ ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
             "Rewind Timeline", [&ov] { DispatchCommand(ov, OverlayCommand::OpenRewind); },
             std::move(detail), {}, "Scrub backward through recent gameplay frames."));
 }
-#endif
 
 void AppendQuickSlotRows(OverlayState& ov, std::vector<ui::Row>& rows)
 {
@@ -748,9 +740,7 @@ void AppendQuickActions(OverlayState& ov, [[maybe_unused]] Settings& st, std::ve
         rows.push_back(
             LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave)));
     }
-#if BOF3_FEATURE_REWIND
     rows.push_back(MakeRewindRow(ov, st));
-#endif
     rows.push_back(ui::Header("Extras"));
 }
 
@@ -774,12 +764,10 @@ void AddPlayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     {
         AppendQuickActions(ov, st, t.rows);
     }
-#if BOF3_FEATURE_SCREENSHOT
     static constexpr CmdRowSpec kShot{"Screenshot", OverlayCommand::TakeScreenshot, "",
                                       "Capture a clean screenshot of the game viewport."};
     t.rows.push_back(
         LocalizeAction(ov.localization, "action.screenshot", MakeCommandRow(ov, kShot)));
-#endif
     t.rows.push_back(ui::Header("Leave Game"));
     t.rows.push_back(
         LocalizeAction(ov.localization, "action.return_title", MakeCommandRow(ov, kReturnTitle)));
@@ -841,20 +829,13 @@ void AppendGameplayEnhancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
         ov, "Quality of Life", ui::SubViewKind::QualityOfLife,
         [&st] { return SectionModifiedSummary(st, "qol"); },
         "Fast-forward, text speed, loading, movement and startup options."));
-#if BOF3_FEATURE_CHEATS
     t.rows.push_back(MakeSubRow(
         ov, "Cheats", ui::SubViewKind::Boosters,
         [&st] { return SectionModifiedSummary(st, "cheats"); },
         "Rewards, encounters, recovery, RNG, shop prices and the Party Editor."));
-#endif
     t.rows.push_back(ui::Header("Saves & Content"));
-#if BOF3_FEATURE_REWIND
     AddCategory(ov, st, t, ui::SubViewKind::RecoverySettings, "Autosave & Rewind",
                 "Automatic saves, suspend and rewind history.");
-#else
-    AddCategory(ov, st, t, ui::SubViewKind::RecoverySettings, "Autosave",
-                "Automatic saves and suspend.");
-#endif
     t.rows.push_back(MakeSubRow(
         ov, "Memory Cards", ui::SubViewKind::MemoryCards,
         [&st] { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
@@ -1590,7 +1571,6 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     return submit && !cancel;
 }
 
-#if BOF3_FEATURE_CHEATS
 [[nodiscard]] bool HasPartyEditor(const OverlayState& ov) noexcept
 {
     return !ov.cfg.vanilla && ov.cfg.game != nullptr &&
@@ -2112,7 +2092,6 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
             {}, "Edit character levels, base stats, Masters, and move skills to the Skill Note."));
     }
 }
-#endif
 
 void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
                     std::vector<ui::Row>& group)
@@ -2224,11 +2203,7 @@ void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
 
     static constexpr std::array<CategoryTitle, 7> kTitles = {{
         {Kind::GameplaySettings, "Speed & Loading"},
-#if BOF3_FEATURE_REWIND
         {Kind::RecoverySettings, "Autosave & Rewind"},
-#else
-        {Kind::RecoverySettings, "Autosave"},
-#endif
         {Kind::StartupSettings, "Startup & Title"},
         {Kind::DisplayFilters, "Screen Filters"},
         {Kind::TextureSettings, "Rendering & Textures"},
@@ -2568,14 +2543,10 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         BuildSaveStatesSubView(ov, m);
         break;
     case ui::SubViewKind::Boosters:
-#if BOF3_FEATURE_CHEATS
         BuildBoostersSubView(ov, st, m);
-#endif
         break;
     case ui::SubViewKind::PartyEditor:
-#if BOF3_FEATURE_CHEATS
         BuildPartyEditorSubView(ov, m);
-#endif
         break;
     case ui::SubViewKind::GamepadBindings:
     case ui::SubViewKind::KeyboardBindings:
@@ -2754,12 +2725,10 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
 
 void ApplyMenuChanges(OverlayState& ov)
 {
-#if BOF3_FEATURE_CHEATS
     if (ov.cfg.cheats != nullptr && ov.cfg.settings != nullptr)
     {
         ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
     }
-#endif
     SaveCurrentSettings(ov);
     if (std::exchange(ov.bindings_dirty, false))
     {

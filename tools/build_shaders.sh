@@ -76,16 +76,10 @@ gen="$tmp/psx_spv.h"
             spirv-opt -Os --strip-debug "$tmp/${sym}.spv" -o "$tmp/${sym}.opt.spv"
             mv "$tmp/${sym}.opt.spv" "$tmp/${sym}.spv"
         fi
-        if [ "$sym" = "kPostFsrEasuFragSpv" ] || [ "$sym" = "kPostFsrRcasFragSpv" ]; then
-            echo "#if BOF3_FEATURE_FSR1"
-        fi
         echo "inline constexpr std::uint8_t ${sym}[] = {"
         xxd -i -c 32 < "$tmp/${sym}.spv"
         echo "};"
         echo "inline constexpr std::size_t ${sym}Len = sizeof(${sym});"
-        if [ "$sym" = "kPostFsrEasuFragSpv" ] || [ "$sym" = "kPostFsrRcasFragSpv" ]; then
-            echo "#endif"
-        fi
         echo ""
     done
     echo "}"
