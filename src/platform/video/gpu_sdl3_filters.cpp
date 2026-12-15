@@ -233,7 +233,7 @@ PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int 
 }
 
 SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
-                              SDL_GPUTexture* scene)
+                              SDL_GPUTexture* scene, SDL_GPUTextureFormat light_fmt)
 {
     constexpr int kBaseRays = 8;
     const int width = (view.rect.w + view.spacing - 1) / view.spacing;
@@ -246,8 +246,8 @@ SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
     {
         auto& slot = PostPass(level % 2 == 0 ? PostSlot::LightEven : PostSlot::LightOdd);
         const int rows = level % 2 == 0 ? height : (height + 1) / 2;
-        auto* target = EnsurePostTarget(slot, atlas_w, static_cast<unsigned>(rows));
-        auto* pipe = EnsurePostPipeline(slot, kLightCascadeSpv, kLightCascadeSpvLen, kPostFmt, 2U);
+        auto* target = EnsurePostTarget(slot, atlas_w, static_cast<unsigned>(rows), light_fmt);
+        auto* pipe = EnsurePostPipeline(slot, kLightCascadeSpv, kLightCascadeSpvLen, light_fmt, 2U);
         if (!pipe || !target)
         {
             return nullptr;
@@ -273,10 +273,11 @@ SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
     {
         return mask;
     }
+    const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
     auto& slot = PostPass(PostSlot::LightScene);
     auto* scene = EnsurePostTarget(slot, static_cast<unsigned>(view.rect.w),
-                                   static_cast<unsigned>(view.rect.h));
-    auto* pipe = EnsurePostPipeline(slot, kLightSceneSpv, kLightSceneSpvLen, kPostFmt, 2U);
+                                   static_cast<unsigned>(view.rect.h), light_fmt);
+    auto* pipe = EnsurePostPipeline(slot, kLightSceneSpv, kLightSceneSpvLen, light_fmt, 2U);
     if (!pipe || !scene)
     {
         return nullptr;
@@ -284,7 +285,7 @@ SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
     auto* sampler = ActiveGpu().res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {{{src, sampler}, {mask, sampler}}};
     DrawFullscreenPassBindings(cmd, pipe, scene, false, view.rect, inputs, view.ubo);
-    return TraceCascades(cmd, view, scene);
+    return TraceCascades(cmd, view, scene, light_fmt);
 }
 
 bool CanLightScene(const PostPassResource& mask, int page_y)
@@ -299,31 +300,59 @@ bool CanLightScene(const PostPassResource& mask, int page_y)
            static_cast<int>(mask.target_w) == WideLogicalWidth();
 }
 
+SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
+                               SDL_GPUTexture* src, SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               float sun_phase)
+{
+    auto& slot = PostPass(PostSlot::LightAo);
+    auto* target = EnsurePostTarget(slot, static_cast<unsigned>(view.rect.w),
+                                    static_cast<unsigned>(view.rect.h));
+    constexpr unsigned kAoSamplers = 3U;
+    auto* pipe = EnsurePostPipeline(slot, kLightAoSpv, kLightAoSpvLen, kPostFmt, kAoSamplers);
+    if (!pipe || !target)
+    {
+        return nullptr;
+    }
+    auto* sampler = ActiveGpu().res.sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
+        {{src, sampler}, {mask, sampler}, {light, ActiveGpu().res.linear_sampler.Get()}}};
+    const FieldUbo ubo{.base = view.ubo, .extra_x = sun_phase};
+    DrawFullscreenPassUbo(cmd, pipe, target, false, view.rect, inputs, &ubo,
+                          static_cast<Uint32>(sizeof(ubo)));
+    return target;
+}
+
 void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
-                       SDL_GPUTexture* mask)
+                       SDL_GPUTexture* mask, float sun_phase)
 {
     auto* light = GatherLighting(cmd, view, src.tex, mask);
+    if (!light)
+    {
+        return;
+    }
+    auto* gather = GatherAoShadow(cmd, view, src.tex, mask, light, sun_phase);
     auto& slot = PostPass(PostSlot::LightComposite);
     const auto w = static_cast<unsigned>(src.rect.w);
     const auto h = static_cast<unsigned>(src.rect.h);
     auto* target = EnsurePostTarget(slot, w, h);
-    constexpr unsigned kCompositeSamplers = 3U;
+    constexpr unsigned kCompositeSamplers = 4U;
     auto* pipe = EnsurePostPipeline(slot, kLightCompositeSpv, kLightCompositeSpvLen, kPostFmt,
                                     kCompositeSamplers);
-    if (!light || !pipe || !target)
+    if (!gather || !pipe || !target)
     {
         return;
     }
     auto* sampler = ActiveGpu().res.sampler.Get();
-    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
-        {{src.tex, sampler}, {mask, sampler}, {light, ActiveGpu().res.linear_sampler.Get()}}};
+    auto* linear = ActiveGpu().res.linear_sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 4> inputs = {
+        {{src.tex, sampler}, {mask, sampler}, {light, linear}, {gather, linear}}};
     const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
     DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, view.ubo);
     src = {target, dst, w, h};
 }
 
 void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
-                     SDL_GPUTexture* mask, const FieldEnvironment& field)
+                     SDL_GPUTexture* mask, const FieldEnvironment& field, float sun_phase)
 {
     const auto& gpu = ActiveGpu();
     const unsigned flags = EnvironmentFlags(field, gpu.present.field_effects);
@@ -347,11 +376,19 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     ubo.disp_w = static_cast<float>(field.foot_x + margin) - ubo.tex_w;
     ubo.pad = static_cast<float>(field.foot_y);
+    const FieldUbo field_ubo{
+        .base = ubo,
+        .extra_x = field.cam_x,
+        .extra_y = field.cam_y,
+        .extra_z = field.cam_yaw,
+        .extra_w = sun_phase,
+    };
     auto* sampler = gpu.res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
         {{src.tex, sampler}, {mask, sampler}}};
     const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
-    DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo);
+    DrawFullscreenPassUbo(cmd, pipe, target, false, dst, inputs, &field_ubo,
+                          static_cast<Uint32>(sizeof(field_ubo)));
     src = {target, dst, w, h};
 }
 
@@ -366,18 +403,16 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
         return;
     }
     const auto page = static_cast<std::size_t>(page_y / (kWideBaseHeight / 2));
+    const auto& field = gpu.present.environment[page];
     const bool radiance = gpu.present.radiance_cascades && gpu.present.light_sources[page];
-    auto view = MakeLightView(src, radiance, gpu.present.light_sources[page],
-                              gpu.present.environment[page].region);
-    constexpr unsigned kClockShift = 5U;
-    const auto phase = DayPhase(gpu.present.environment[page], gpu.present.field_effects);
-    view.ubo.pad += static_cast<float>(phase << kClockShift);
+    const auto view = MakeLightView(src, radiance, gpu.present.light_sources[page], field.region);
+    const float sun_phase = DayPhaseNorm(field, gpu.present.field_effects);
     auto* mask = slot.target.Get();
     if (radiance || gpu.present.soft_shadows || gpu.present.light_controls.Enabled())
     {
-        CompositeLighting(cmd, src, view, mask);
+        CompositeLighting(cmd, src, view, mask, sun_phase);
     }
-    RunFieldEffects(cmd, src, view.ubo, mask, gpu.present.environment[page]);
+    RunFieldEffects(cmd, src, view.ubo, mask, field, sun_phase);
 }
 
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMode post_aa)

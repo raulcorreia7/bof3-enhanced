@@ -10,19 +10,31 @@ layout(set = 3, binding = 0) uniform LightUbo
 };
 layout(location = 0) out vec4 light;
 
+vec3 srgbToLinear(vec3 c)
+{
+    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
+}
+
 void main()
 {
     vec4 material = texelFetch(mask, ivec2(maskRect.xy + gl_FragCoord.xy), 0);
+    // UI/overlay/empty pixels strictly block radiance and never emit light.
+    if (material.a < 0.1)
+    {
+        light = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     vec3 base = texelFetch(scene, ivec2(srcRect.xy + vUv * srcRect.zw), 0).rgb;
     float luma = dot(base, vec3(0.2126, 0.7152, 0.0722));
     float peak = max(material.r, max(material.g, material.b));
-    float emission = smoothstep(0.06, 0.50, peak);
+    // High emissive threshold so only genuine torches, campfires, lamps, and bright spells emit.
+    float emission = smoothstep(0.45, 0.85, peak);
     float opacity = 1.0 - smoothstep(0.012, params.x == 2.0 ? 0.095 : 0.16, luma);
-    if (material.a < 0.1)
-        opacity = 1.0;
-    else if (material.a < 0.9)
+    if (material.a < 0.9)
         opacity = max(opacity, 0.24);
     else if (material.a < 0.98)
         opacity = max(opacity, 0.34);
-    light = vec4(material.rgb * emission, max(opacity, emission));
+    // Convert emission strictly into linear light space before Radiance Cascades raymarching.
+    vec3 emitLinear = srgbToLinear(material.rgb) * emission;
+    light = vec4(emitLinear, max(opacity, emission));
 }

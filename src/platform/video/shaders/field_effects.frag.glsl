@@ -8,8 +8,11 @@ layout(set = 3, binding = 0) uniform FieldUbo
     vec4 srcRect;
     vec4 maskRect;
     vec4 params;
+    vec4 camera;
 };
 layout(location = 0) out vec4 result;
+
+const float kTwoPi = 6.28318530718;
 
 vec4 surface(vec2 p)
 {
@@ -18,47 +21,149 @@ vec4 surface(vec2 p)
     return texelFetch(mask, ivec2(maskRect.xy + p), 0);
 }
 
-vec3 colorAt(vec2 p)
+vec4 surfaceClamped(vec2 p)
 {
-    return texelFetch(scene, ivec2(srcRect.xy + p * srcRect.zw / maskRect.zw), 0).rgb;
+    vec2 c = clamp(p, vec2(0.0), maskRect.zw - vec2(1.0));
+    return texelFetch(mask, ivec2(maskRect.xy + c), 0);
 }
 
-float noise(vec2 cell)
+vec3 colorAt(vec2 p, vec2 maskToSrc)
 {
-    vec3 n = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
-    n += dot(n, n.yzx + 33.33);
-    return fract((n.x + n.y) * n.z);
+    return texelFetch(scene, ivec2(srcRect.xy + p * maskToSrc), 0).rgb;
 }
 
-vec3 particles(vec2 p, float t, int region)
+vec2 hash22(vec2 cell)
+{
+    vec3 p3 = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float hash12(vec2 cell)
+{
+    vec3 p3 = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 srgbToLinear(vec3 c)
+{
+    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
+}
+
+vec3 linearToSrgb(vec3 c)
+{
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+vec3 linearToOklab(vec3 c)
+{
+    float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
+    float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
+    float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
+    float l_ = pow(max(l, 0.0), 1.0 / 3.0);
+    float m_ = pow(max(m, 0.0), 1.0 / 3.0);
+    float s_ = pow(max(s, 0.0), 1.0 / 3.0);
+    return vec3(
+        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_);
+}
+
+vec3 oklabToLinear(vec3 lab)
+{
+    float l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+    float m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+    float s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+    float l = l_ * l_ * l_;
+    float m = m_ * m_ * m_;
+    float s = s_ * s_ * s_;
+    return vec3(
+        +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+}
+
+// Smooth Kelvin blackbody approximation (Tanner Helland curve normalized at 6500K).
+vec3 kelvinBalance(float kelvin)
+{
+    float t = clamp(kelvin, 2200.0, 12000.0) * 0.01;
+    vec3 rgb;
+    if (t <= 66.0)
+    {
+        rgb.r = 1.0;
+        rgb.g = clamp(0.3900815787 * log(max(t, 1.0)) - 0.6318414437, 0.0, 1.0);
+        rgb.b = t <= 19.0 ? 0.0 : clamp(0.5432067891 * log(t - 10.0) - 1.1962540891, 0.0, 1.0);
+    }
+    else
+    {
+        float x = t - 60.0;
+        rgb.r = clamp(1.2929361861 * pow(x, -0.1332047592), 0.0, 1.0);
+        rgb.g = clamp(1.1298908609 * pow(x, -0.0755148492), 0.0, 1.0);
+        rgb.b = 1.0;
+    }
+    vec3 lin = srgbToLinear(rgb);
+    float norm = max(dot(lin, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    return lin / norm;
+}
+
+float sdSegment(vec2 p, vec2 a, vec2 b)
+{
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+// World-space anchored regional ambient particles (dust, leaves, desert sand, camp embers).
+vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw)
 {
     bool leaf = region == 2;
     bool camp = region == 4;
-    if (region == 6)
-    {
-        p.x -= floor(t * 11.0);
-        p.y += floor(2.0 * sin(t + p.x * 0.06));
-    }
-    float size = leaf ? 48.0 : (camp ? 6.0 : 32.0);
-    vec2 cell = floor(p / size);
-    float seed = noise(cell);
-    float age = fract(t * (camp ? 0.45 : 0.16) + seed);
-    float fade = 4.0 * age * (1.0 - age);
-    float x = 0.5 + 0.3 * sin(seed * 41.0 + age * 5.0);
-    vec2 center = (cell + vec2(x, camp ? 1.0 - age : age)) * size;
-    vec2 d = abs(floor(p) - floor(center));
-    if (d.y > 0.0 || d.x > (leaf ? 1.0 : 0.0))
-        return vec3(0.0);
     if (camp)
     {
+        // Camp embers rise from world campfire pixels on screen.
+        const float size = 8.0;
+        vec2 cell = floor(p / size);
+        float seed = hash12(cell);
+        float age = fract(t * 0.42 + seed);
+        float fade = 4.0 * age * (1.0 - age);
+        float x = 0.5 + 0.28 * sin(seed * 41.0 + age * 5.0);
+        vec2 center = (cell + vec2(x, 1.0 - age)) * size;
+        float d = length(p - center);
+        if (d > 1.2)
+            return vec3(0.0);
         vec2 origin = vec2(center.x, (cell.y + 1.0) * size + 8.0);
         vec4 source = surface(origin);
-        return vec3(0.50, 0.20, 0.04) * fade * max(0.0, source.r - source.b);
+        float ember = smoothstep(1.2, 0.2, d);
+        return vec3(0.48, 0.19, 0.04) * fade * ember * max(0.0, source.r - source.b);
     }
-    return (leaf ? vec3(0.14, 0.12, -0.035) : vec3(0.16, 0.14, 0.11)) * fade;
+
+    float size = leaf ? 44.0 : 34.0;
+    vec2 vel = region == 6 ? vec2(-32.0, 4.0) : (leaf ? vec2(8.0, 14.0) : vec2(2.5, 4.5));
+    vec2 camShift = (cam + vec2(yaw * 60.0, 0.0));
+    vec2 wp = mod(p - camShift - vel * t, size * 64.0);
+    vec2 cell = floor(wp / size);
+    vec2 local = wp - cell * size;
+    vec2 rnd = hash22(cell + float(region) * 17.3);
+    float sway = sin(t * (leaf ? 1.8 : 0.9) + rnd.x * kTwoPi);
+    vec2 center = vec2(0.5 + 0.26 * sway, 0.5 + 0.24 * cos(t * 1.1 + rnd.y * kTwoPi)) * size;
+    vec2 diff = local - center;
+    float fade = 0.45 + 0.55 * sin(t * 1.3 + rnd.x * 31.4);
+    if (leaf)
+    {
+        float ang = t * 1.5 + rnd.y * kTwoPi;
+        vec2 rot = vec2(diff.x * cos(ang) - diff.y * sin(ang),
+                        diff.x * sin(ang) + diff.y * cos(ang));
+        float shape = smoothstep(1.35, 0.35, length(vec2(rot.x * 0.7, rot.y * 1.45)));
+        return vec3(0.14, 0.12, 0.02) * shape * fade;
+    }
+    float dotShape = smoothstep(1.1, 0.2, length(diff));
+    vec3 tint = region == 6 ? vec3(0.18, 0.15, 0.10) : vec3(0.13, 0.12, 0.09);
+    return tint * dotShape * fade;
 }
 
-vec3 water(vec2 p, float t, vec3 base)
+vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
 {
     if (min(base.g, base.b) - base.r < 0.075 || base.b < 0.23)
         return base;
@@ -66,150 +171,303 @@ vec3 water(vec2 p, float t, vec3 base)
     vec2 q = p + vec2(round(wave * 0.65), -1.0);
     if (surface(q).a < 0.9)
         return base;
-    vec3 refracted = colorAt(q);
+    vec3 refracted = colorAt(q, maskToSrc);
     if (min(refracted.g, refracted.b) - refracted.r < 0.075)
         return base;
     float caustic = smoothstep(1.56, 1.99, wave);
-    vec3 color = mix(base, refracted, 0.18) + vec3(0.10, 0.16, 0.18) * caustic;
+    vec3 color = mix(base, refracted, 0.18) + vec3(0.09, 0.15, 0.17) * caustic;
     for (int i = 1; i <= 12; ++i)
     {
         float h = float(i);
         vec2 samplePoint = vec2(q.x, p.y - h * 2.0);
         float height = surface(samplePoint).a * 128.0 - 32.0;
         if (abs(height - h) < 0.65)
-            return mix(color, colorAt(samplePoint), 0.18 * (1.0 - h / 13.0));
+            return mix(color, colorAt(samplePoint, maskToSrc), 0.18 * (1.0 - h / 13.0));
     }
     return color;
 }
 
-vec3 weather(vec2 p, float t, int mode)
+// World-space anchored 3-layer parallax weather with independent wind/gravity velocity
+// and seamless modular frustum wraparound.
+vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw)
 {
-    if (mode == 4)
-        return particles(p, t, 2);
-    bool rain = mode == 2;
-    bool snow = mode == 3;
-    float scale = rain ? 15.0 : (snow ? 24.0 : 40.0);
-    vec2 cell = floor(p / scale);
-    float seed = noise(cell);
-    float age = fract(t * (rain ? 4.0 : 0.34) + seed);
-    float fade = 4.0 * age * (1.0 - age);
-    float sideways = sin(27.0 * seed + age * 4.0);
-    vec2 center = cell + vec2(0.5 + 0.3 * sideways, age);
-    if (rain)
-        center.x = 0.3 + 0.6 * seed - 0.2 * age;
-    else if (!snow)
-        center.y = 0.5 + 0.31 * sin(t * 0.72 + seed * 23.0);
-    vec2 d = floor(p) - floor(center * scale);
-    if (rain)
+    const float depths[3] = float[3](0.55, 1.00, 1.50);
+    vec3 total = vec3(0.0);
+
+    for (int layer = 0; layer < 3; ++layer)
     {
-        float streak = step(abs(d.x + round(d.y * 0.25)), 0.1) * step(abs(d.y), 2.0);
-        return vec3(0.095, 0.135, 0.18) * streak * fade;
+        float depth = depths[layer];
+        float layerId = float(layer) * 37.17;
+        float yawPan = yaw * (depth - 0.35) * 95.0;
+        vec2 camShift = (cam + vec2(yawPan, 0.0)) * depth;
+
+        if (mode == 3)
+        {
+            // Christmas Snow: gentle diagonal wind + gravity + soft round multi-depth flakes.
+            float cellSize = mix(42.0, 28.0, float(layer) * 0.5);
+            vec2 vel = vec2(7.0 + 3.5 * float(layer), 14.0 + 9.0 * float(layer));
+            vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
+            vec2 cell = floor(wp / cellSize);
+            vec2 local = wp - cell * cellSize;
+            vec2 rnd = hash22(cell + layerId);
+            if (rnd.x > 0.78)
+                continue;
+            float flutter = sin(t * (1.3 + 0.6 * rnd.y) + rnd.x * kTwoPi);
+            vec2 center = vec2(0.5 + 0.24 * flutter, 0.5 + 0.22 * (rnd.y - 0.5)) * cellSize;
+            float dist = length(local - center);
+            float radius = mix(0.75, 1.75, float(layer) * 0.5) * (0.75 + 0.35 * rnd.x);
+            float flake = smoothstep(radius + 0.55, radius * 0.2, dist);
+            float twinkle = 0.78 + 0.22 * sin(t * 2.4 + rnd.x * 43.0);
+            float alpha = mix(0.22, 0.52, float(layer) * 0.5) * twinkle;
+            total += vec3(0.86, 0.91, 0.98) * flake * alpha;
+        }
+        else if (mode == 2)
+        {
+            // Rain: fast wind-slanted velocity-aligned anti-aliased raindrop streaks.
+            float cellSize = mix(24.0, 16.0, float(layer) * 0.5);
+            vec2 vel = vec2(-28.0, 138.0) * depth;
+            vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
+            vec2 cell = floor(wp / cellSize);
+            vec2 local = wp - cell * cellSize;
+            vec2 rnd = hash22(cell + layerId);
+            if (rnd.x > 0.72)
+                continue;
+            vec2 center = (vec2(0.28, 0.28) + 0.44 * rnd) * cellSize;
+            vec2 dir = normalize(vel);
+            float halfLen = mix(2.2, 4.2, float(layer) * 0.5);
+            float d = sdSegment(local, center - dir * halfLen, center + dir * halfLen);
+            float streak = smoothstep(0.75, 0.15, d);
+            float alpha = mix(0.11, 0.22, float(layer) * 0.5);
+            total += vec3(0.56, 0.70, 0.88) * streak * alpha;
+        }
+        else if (mode == 4)
+        {
+            // Petals / Autumn Leaves: tumbling drifting ellipses with wind gust flutter.
+            float cellSize = mix(46.0, 32.0, float(layer) * 0.5);
+            vec2 vel = vec2(11.0 + 4.0 * float(layer), 15.0 + 6.0 * float(layer));
+            vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
+            vec2 cell = floor(wp / cellSize);
+            vec2 local = wp - cell * cellSize;
+            vec2 rnd = hash22(cell + layerId);
+            float gust = sin(t * (1.6 + 0.5 * rnd.x) + rnd.y * kTwoPi);
+            vec2 center = vec2(0.5 + 0.25 * gust, 0.5 + 0.22 * cos(t * 1.1 + rnd.x * kTwoPi)) * cellSize;
+            vec2 diff = local - center;
+            float ang = t * (1.8 + rnd.x) + rnd.y * kTwoPi;
+            float ca = cos(ang);
+            float sa = sin(ang);
+            vec2 rot = vec2(diff.x * ca - diff.y * sa, diff.x * sa + diff.y * ca);
+            float scaleR = mix(0.85, 1.35, float(layer) * 0.5);
+            float petal = smoothstep(1.35 * scaleR, 0.35 * scaleR, length(vec2(rot.x * 0.65, rot.y * 1.4)));
+            vec3 tint = mix(vec3(0.42, 0.28, 0.10), vec3(0.48, 0.34, 0.14), rnd.x);
+            total += tint * petal * mix(0.32, 0.62, float(layer) * 0.5);
+        }
+        else
+        {
+            // Fireflies (mode 1): slow-wandering bioluminescent warm-gold motes with soft halo.
+            float cellSize = mix(48.0, 34.0, float(layer) * 0.5);
+            vec2 vel = vec2(2.4 + 1.1 * float(layer), -1.8 - 0.9 * float(layer));
+            vec2 wp = mod(p - camShift - vel * t, cellSize * 64.0);
+            vec2 cell = floor(wp / cellSize);
+            vec2 local = wp - cell * cellSize;
+            vec2 rnd = hash22(cell + layerId);
+            vec2 wander = vec2(sin(t * (0.7 + 0.4 * rnd.x) + rnd.y * kTwoPi),
+                               cos(t * (0.6 + 0.5 * rnd.y) + rnd.x * kTwoPi));
+            vec2 center = (vec2(0.5) + 0.26 * wander) * cellSize;
+            float dist = length(local - center);
+            float pulse = smoothstep(0.05, 0.90, 0.5 + 0.5 * sin(t * (2.0 + rnd.x) + rnd.y * 62.83));
+            float core = smoothstep(1.1, 0.15, dist);
+            float halo = 0.28 * exp(-dist * 0.65);
+            float alpha = mix(0.30, 0.68, float(layer) * 0.5) * pulse;
+            total += vec3(0.66, 0.78, 0.24) * (core + halo) * alpha;
+        }
     }
-    if (snow)
-        return vec3(0.45, 0.50, 0.56) * fade * step(length(d), seed > 0.8 ? 1.0 : 0.1);
-    float pulse = smoothstep(0.1, 0.85, sin(t * 2.3 + seed * 71.0));
-    return vec3(0.64, 0.78, 0.22) * pulse * (step(length(d), 0.1) + 0.25 * exp(-length(d) * 0.7));
+    return min(total, vec3(0.65));
 }
 
-vec3 detail(vec2 p, vec3 base)
+vec3 detail(vec2 p, vec3 base, vec2 maskToSrc)
 {
+    const vec2 dirs[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 4; ++i)
     {
-        vec2 q = p + vec2(i == 0 ? 1 : (i == 1 ? -1 : 0), i == 2 ? 1 : (i == 3 ? -1 : 0));
+        vec2 q = p + dirs[i];
         if (surface(q).a < 0.9)
             return base;
-        sum += colorAt(q);
+        sum += colorAt(q, maskToSrc);
     }
-    return base + clamp((base - sum * 0.25) * 0.24, vec3(-0.035), vec3(0.035));
+    return base + clamp((base - sum * 0.25) * 0.22, vec3(-0.032), vec3(0.032));
 }
 
+// Perceptually uniform Oklab color grading (preserves blacks & skin tones cleanly).
 vec3 grade(vec3 base, int mode)
 {
-    vec3 luma = vec3(dot(base, vec3(0.2126, 0.7152, 0.0722)));
+    vec3 lab = linearToOklab(srgbToLinear(base));
+    float lWeight = smoothstep(0.03, 0.35, lab.x);
     if (mode == 1)
-        return base * vec3(1.11, 1.01, 0.86) + vec3(0.035, 0.009, 0.0);
-    if (mode == 2)
-        return mix(luma, base, 0.87) * vec3(0.86, 0.97, 1.1) + vec3(0.0, 0.012, 0.035);
-    if (mode == 3)
-        return (mix(luma, base, 1.18) - 0.36) * 1.08 + 0.36;
-    return mix(luma, base, 0.82) * 0.94 + vec3(0.095, 0.078, 0.088);
+    {
+        // Warm / Amber (HD-2D Warm, Golden Hour): gentle golden warmth without clipping.
+        lab.yz += vec2(0.009, 0.022) * lWeight;
+        lab.x = clamp(lab.x * 1.01, 0.0, 1.0);
+    }
+    else if (mode == 2)
+    {
+        // Cool (Christmas, Rainy Evening): crisp winter/twilight blue shift.
+        lab.yz = lab.yz * 0.92 + vec2(-0.007, -0.022) * lWeight;
+    }
+    else if (mode == 3)
+    {
+        // Rich Color (Cinematic GI): gentle perceptual S-curve + clean chroma boost.
+        lab.x = clamp(mix(lab.x, smoothstep(0.0, 1.0, lab.x), 0.16), 0.0, 1.0);
+        lab.yz *= 1.12;
+    }
+    else
+    {
+        // Pastel: soft storybook palette while keeping blacks clean.
+        lab.yz *= 0.82;
+        lab.x = mix(lab.x, 0.06 + lab.x * 0.90, lWeight);
+    }
+    return linearToSrgb(oklabToLinear(lab));
 }
 
-vec3 daylight(vec3 base, int phase)
+// Smooth Oklab + Kelvin solar-elevation cycle: Dawn (0.0) -> Noon (0.25) -> Golden (0.41) ->
+// Dusk (0.50) -> Night (0.75).
+vec3 daylight(vec3 base, float phaseNorm)
 {
-    float angle = float(phase - 1) * (6.28318530718 / 256.0);
-    float altitude = sin(angle);
-    float day = smoothstep(-0.4, 0.6, altitude);
-    vec3 night = base * vec3(0.44, 0.52, 0.77) + vec3(0.016, 0.028, 0.085);
-    vec3 noon = base * vec3(1.07, 1.06, 1.01) + vec3(0.019, 0.018, 0.004);
-    vec3 dawn = base * vec3(0.98, 0.82, 0.88) + vec3(0.070, 0.027, 0.046);
-    vec3 dusk = base * vec3(1.14, 0.76, 0.59) + vec3(0.063, 0.016, 0.018);
-    vec3 horizon = mix(dusk, dawn, smoothstep(-0.9, 0.9, cos(angle)));
-    return mix(mix(night, noon, day), horizon, 1.0 - smoothstep(0.0, 0.55, abs(altitude)));
+    float angle = phaseNorm * kTwoPi;
+    float alt = sin(angle);
+    float cosA = cos(angle);
+
+    float dayW = smoothstep(-0.22, 0.58, alt);
+    float nightW = smoothstep(0.14, -0.62, alt);
+    float horizonW = exp(-(alt * alt) / 0.13);
+    float dawnW = horizonW * smoothstep(-0.25, 0.65, cosA);
+    float duskW = horizonW * smoothstep(-0.25, 0.65, -cosA);
+    float goldenDelta = phaseNorm - 0.41;
+    goldenDelta -= round(goldenDelta);
+    float goldenW = exp(-(goldenDelta * goldenDelta) / 0.0085);
+
+    // Compute smooth Kelvin color temperature across the solar arc.
+    float kelvin = mix(9400.0, 6350.0, dayW);
+    kelvin = mix(kelvin, 3850.0, goldenW * 0.78);
+    kelvin = mix(kelvin, 4200.0, dawnW * 0.72);
+    kelvin = mix(kelvin, 3150.0, duskW * 0.80);
+
+    vec3 lin = srgbToLinear(base);
+    vec3 balanced = lin * mix(vec3(1.0), kelvinBalance(kelvin), 0.48);
+    vec3 lab = linearToOklab(balanced);
+
+    // Smooth perceptual lightness & chroma adaptation (Purkinje shift at night, deep blacks).
+    float lScale = mix(0.58, 1.01, dayW);
+    lScale = mix(lScale, 0.94, dawnW * 0.55);
+    lScale = mix(lScale, 0.99, goldenW * 0.45);
+    lScale = mix(lScale, 0.85, duskW * 0.65);
+
+    float chromaScale = mix(0.74, 1.02, dayW);
+    chromaScale = mix(chromaScale, 1.08, goldenW * 0.5);
+
+    float midGate = smoothstep(0.035, 0.42, lab.x);
+    vec2 tint = vec2(0.0);
+    tint += vec2(-0.011, -0.042) * nightW;
+    tint += vec2(0.018, 0.010) * dawnW;
+    tint += vec2(0.014, 0.032) * goldenW;
+    tint += mix(vec2(0.006, -0.022), vec2(0.030, 0.024), lab.x) * duskW;
+
+    lab.x = clamp(lab.x * lScale, 0.0, 1.0);
+    lab.yz = lab.yz * chromaScale + tint * midGate;
+    return linearToSrgb(oklabToLinear(lab));
 }
 
 void main()
 {
-    vec2 p = floor(vUv * maskRect.zw) + 0.5;
+    vec2 p = vUv * maskRect.zw;
+    vec2 pCell = floor(p) + 0.5;
     result = texelFetch(scene, ivec2(srcRect.xy + gl_FragCoord.xy), 0);
-    vec4 tag = surface(p);
+    vec4 tag = surface(pCell);
     if (tag.a < 0.1)
         return;
+
+    // Strict UI/menu/cutscene border guard so weather/mist/daylight never bleed onto text.
+    if (surfaceClamped(pCell + vec2(1.0, 0.0)).a < 0.1 ||
+        surfaceClamped(pCell + vec2(-1.0, 0.0)).a < 0.1 ||
+        surfaceClamped(pCell + vec2(0.0, 1.0)).a < 0.1 ||
+        surfaceClamped(pCell + vec2(0.0, -1.0)).a < 0.1)
+    {
+        return;
+    }
+
     vec3 base = result.rgb;
-    float visibility = smoothstep(0.05, 0.22, max(base.r, max(base.g, base.b)));
+    float visibility = smoothstep(0.04, 0.20, max(base.r, max(base.g, base.b)));
     int flags = int(params.x);
     int region = flags & 15;
-    float t = floor(params.y * 0.5) / 15.0;
-    int phase = flags >> 16;
+    float t = params.y / 30.0;
     int palette = (flags >> 11) & 7;
+    float sunPhase = camera.w;
     bool actor = tag.a < 0.9;
+    vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
+
     if ((flags & 32768) != 0 && !actor)
-        base = detail(p, base);
+        base = detail(pCell, base, maskToSrc);
     if (palette != 0)
         base = grade(base, palette);
-    if (phase > 0 && max(tag.r, max(tag.g, tag.b)) < 0.1)
-        base = mix(base, daylight(base, phase), actor ? 0.50 : 1.0);
+    if (sunPhase >= 0.0)
+    {
+        float emitPeak = max(tag.r, max(tag.g, tag.b));
+        float emitProtect = 1.0 - smoothstep(0.04, 0.25, emitPeak);
+        base = mix(base, daylight(base, sunPhase), (actor ? 0.62 : 1.0) * emitProtect);
+    }
     if (actor)
     {
         result.rgb = mix(result.rgb, base, visibility);
         return;
     }
+
+    vec2 cam = camera.xy;
+    float yaw = camera.z;
     int mode = (flags >> 8) & 7;
+
     if ((flags & 16384) != 0)
     {
-        float bank = sin(p.y * 0.067 + sin(p.x * 0.023 + t * 0.22) + t * 0.14);
-        float mist = smoothstep(-0.6, 1.0, bank) * (0.13 - vUv.y * 0.08);
-        base = mix(base, vec3(0.67, 0.74, 0.82), mist);
+        vec2 mp = p - cam * 0.45;
+        float bank = sin(mp.y * 0.062 + sin(mp.x * 0.022 + t * 0.22) + t * 0.14);
+        float mist = smoothstep(-0.55, 1.0, bank) * (0.11 - vUv.y * 0.07);
+        vec3 mistColor = sunPhase >= 0.0
+            ? mix(vec3(0.28, 0.36, 0.52), vec3(0.72, 0.78, 0.85),
+                  smoothstep(-0.35, 0.45, sin(sunPhase * kTwoPi)))
+            : vec3(0.68, 0.75, 0.83);
+        base = mix(base, mistColor, mist);
     }
     if ((flags & 32) != 0)
     {
-        float altitude = phase == 0 ? 1.0 : sin(float(phase - 1) * (6.28318530718 / 256.0));
+        float altitude = sunPhase < 0.0 ? 1.0 : sin(sunPhase * kTwoPi);
         float daylightWeight = smoothstep(-0.45, 0.65, altitude);
-        float cloud = sin(p.x * 0.022 + t * 0.17) + cos(p.y * 0.036 + t * 0.11);
-        base *= 1.0 - vec3(0.18, 0.14, 0.075) * mix(0.35, 1.0, daylightWeight) * smoothstep(-0.2, 1.65, cloud);
+        vec2 cp = p - cam * 0.40;
+        float cloud = sin(cp.x * 0.022 + t * 0.17) + cos(cp.y * 0.036 + t * 0.11);
+        base *= 1.0 - vec3(0.16, 0.125, 0.068) * mix(0.32, 1.0, daylightWeight) *
+                smoothstep(-0.2, 1.65, cloud);
         if (region == 2)
         {
-            float canopy = sin(p.x * 0.27 + t) + sin(p.y * 0.29 + cloud) + sin(dot(p, vec2(0.19, 0.15)) - t * 0.5);
-            float shafts = sin(dot(p, vec2(0.063, 0.027)) + cloud * 0.45);
-            float sun = smoothstep(1.1, 2.9, canopy) + 0.52 * smoothstep(0.70, 1.0, shafts);
-            base += mix(vec3(0.018, 0.027, 0.052), vec3(0.14, 0.115, 0.055), daylightWeight) * sun;
+            float canopy = sin(cp.x * 0.27 + t) + sin(cp.y * 0.29 + cloud) +
+                           sin(dot(cp, vec2(0.19, 0.15)) - t * 0.5);
+            float shafts = sin(dot(cp, vec2(0.063, 0.027)) + cloud * 0.45);
+            float sun = smoothstep(1.1, 2.9, canopy) + 0.50 * smoothstep(0.70, 1.0, shafts);
+            base += mix(vec3(0.016, 0.024, 0.048), vec3(0.13, 0.105, 0.050), daylightWeight) * sun;
         }
     }
     if ((flags & 64) != 0)
-        base = water(p, t, base);
+        base = water(pCell, t, base, maskToSrc);
     if ((flags & 16) != 0 && !(mode == 4 && region == 2))
-        base += particles(p, t, region);
+        base += particles(p, t, region, cam, yaw);
     if (mode != 0)
-        base += weather(p, t, mode);
+        base += weather(p, t, mode, cam, yaw);
     if ((flags & 128) != 0)
     {
-        float phase = params.y / 10.0;
-        float age = fract(phase);
-        float side = mod(floor(phase), 2.0) * 2.0 - 1.0;
+        float stepPhase = params.y / 10.0;
+        float age = fract(stepPhase);
+        float side = mod(floor(stepPhase), 2.0) * 2.0 - 1.0;
         vec2 d = p - params.zw - vec2(side * (3.0 + age * 6.0), 2.0 - age * 4.0);
         float flecks = max(0.0, 1.0 - length(d) * 0.55) + max(0.0, 1.0 - length(d + vec2(3.0, 1.0)));
-        base += (region == 2 ? vec3(0.12, 0.18, 0.03) : vec3(0.24, 0.18, 0.12)) * flecks * (1.0 - age);
+        base += (region == 2 ? vec3(0.12, 0.18, 0.03) : vec3(0.22, 0.17, 0.11)) * flecks * (1.0 - age);
     }
-    result.rgb = mix(result.rgb, base, visibility);
+
+    result.rgb = mix(result.rgb, clamp(base, 0.0, 1.0), visibility);
 }

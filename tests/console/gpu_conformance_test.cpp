@@ -3716,6 +3716,10 @@ void TestSceneLightLimits()
     const auto field = render(SceneRoad, 0, true);
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     CHECK(field.at(feet) < base.at(feet));
+    // Upper body / head of 2D sprite (height ~18px above feet) must not cast dark halos onto
+    // ground.
+    const auto head_side = GridIdx(179, 96, kSwapBufferWidth) * 3U;
+    CHECK(field.at(head_side) == base.at(head_side));
     for (const int x : {126, 181, 231})
     {
         // Ground by a black stripe, sprite and raised model.
@@ -3765,6 +3769,43 @@ void TestLightDirection()
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
+FieldEnvironment MakeFieldEnv(SceneEnvironment region, std::uint32_t frame, std::int16_t foot_x = 0,
+                              std::int16_t foot_y = 0, int walking = 0, float cam_x = 0.0F,
+                              float cam_y = 0.0F, float cam_yaw = 0.0F)
+{
+    return FieldEnvironment{
+        .region = region,
+        .frame = frame,
+        .foot_x = foot_x,
+        .foot_y = foot_y,
+        .walking = walking,
+        .cam_x = cam_x,
+        .cam_y = cam_y,
+        .cam_yaw = cam_yaw,
+        .clock_tick = 0U,
+        .flags = 0U,
+    };
+}
+
+void TestWorldAnchoredWeather()
+{
+    for (int weather_mode : {2, 3})
+    {
+        frontend::SetFieldEffects({.weather = weather_mode});
+        s_field_environment = MakeFieldEnv(SceneRoad, 64U, 0, 0, 0, 0.0F, 0.0F, 0.0F);
+        DrawLightScene(false);
+        const auto w0 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        s_field_environment = MakeFieldEnv(SceneRoad, 64U, 0, 0, 0, 40.0F, 12.0F, 0.0F);
+        DrawLightScene(false);
+        const auto w_pan = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        s_field_environment = MakeFieldEnv(SceneRoad, 64U, 0, 0, 0, 0.0F, 0.0F, 0.5F);
+        DrawLightScene(false);
+        const auto w_yaw = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(w0 != w_pan);
+        CHECK(w0 != w_yaw);
+    }
+}
+
 void TestFieldEffects()
 {
     BeginCanvas(1U);
@@ -3780,22 +3821,23 @@ void TestFieldEffects()
         CHECK((image != base) == changed);
         CHECK(image == CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
     };
-    check({.ambient_particles = true}, {SceneMine, 64, 0, 0, 0}, true);
-    check({.environment_light = true}, {SceneWoods, 64, 0, 0, 0}, true);
-    check({.environment_light = true}, {SceneMine, 64, 0, 0, 0}, false);
-    check({.water_effects = true}, {SceneWater, 64, 0, 0, 0}, true);
-    check({.mist = true}, {SceneRoad, 64, 0, 0, 0}, true);
-    check({.mist = true}, {SceneMine, 64, 0, 0, 0}, false);
-    check({.weather = 2}, {SceneMine, 64, 0, 0, 0}, false);
+    check({.ambient_particles = true}, MakeFieldEnv(SceneMine, 64U), true);
+    check({.environment_light = true}, MakeFieldEnv(SceneWoods, 64U), true);
+    check({.environment_light = true}, MakeFieldEnv(SceneMine, 64U), false);
+    check({.water_effects = true}, MakeFieldEnv(SceneWater, 64U), true);
+    check({.mist = true}, MakeFieldEnv(SceneRoad, 64U), true);
+    check({.mist = true}, MakeFieldEnv(SceneMine, 64U), false);
+    check({.weather = 2}, MakeFieldEnv(SceneMine, 64U), false);
     for (int mode : {1, 2, 3, 4})
     {
-        check({.weather = mode}, {SceneRoad, 64, 0, 0, 0}, true);
-        check({.color_grade = mode}, {SceneRoad, 64, 0, 0, 0}, true);
+        check({.weather = mode}, MakeFieldEnv(SceneRoad, 64U), true);
+        check({.color_grade = mode}, MakeFieldEnv(SceneRoad, 64U), true);
     }
-    check({.scene_detail = true}, {SceneMine, 64, 0, 0, 0}, true);
-    check({.water_effects = true}, {SceneRoad, 64, 0, 0, 0}, false);
-    check({.footstep_particles = true}, {SceneRoad, 22, 160, 120, 1}, true);
-    check({.footstep_particles = true}, {SceneRoad, 22, 160, 120, 0}, false);
+    TestWorldAnchoredWeather();
+    check({.scene_detail = true}, MakeFieldEnv(SceneMine, 64U), true);
+    check({.water_effects = true}, MakeFieldEnv(SceneRoad, 64U), false);
+    check({.footstep_particles = true}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 1), true);
+    check({.footstep_particles = true}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 0), false);
     frontend::SetFieldEffects({});
     s_field_environment = {};
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
@@ -4956,17 +4998,32 @@ void TestDaylight()
 {
     BeginCanvas(1U);
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    const auto render = [](int mode, std::uint32_t frame, SceneEnvironment region)
+    const auto render = [](int mode, std::uint32_t frame, SceneEnvironment region,
+                           std::uint32_t clock_tick = 0U, std::uint8_t flags = 0U)
     {
-        s_field_environment = {region, frame, 0, 0, 0};
+        s_field_environment = {
+            .region = region,
+            .frame = frame,
+            .foot_x = 0,
+            .foot_y = 0,
+            .walking = 0,
+            .cam_x = 0.0F,
+            .cam_y = 0.0F,
+            .cam_yaw = 0.0F,
+            .clock_tick = clock_tick,
+            .flags = flags,
+        };
         frontend::SetFieldEffects({.day_night_cycle = mode});
         DrawLightScene(false);
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
     const auto noon = render(2, 0, SceneRoad);
     const auto night = render(4, 0, SceneRoad);
+    const auto golden = render(7, 0, SceneRoad);
     CHECK(noon != night);
+    CHECK(golden != noon && golden != night);
     CHECK(render(5, 2250, SceneRoad) == noon);
+    CHECK(render(5, 6750, SceneRoad, 2250U, SceneEnvFlagHasClock | SceneEnvFlagPaused) == noon);
     CHECK(render(4, 0, SceneMap) == night);
     CHECK(render(4, 0, SceneOutdoorBattle) == night);
     CHECK(render(4, 0, SceneBattle) != night);

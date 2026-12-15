@@ -1405,13 +1405,18 @@ using namespace gpu_detail;
 
 namespace
 {
-constexpr std::size_t kPageInfoBytes = 12;
+constexpr std::size_t kPageInfoBytes = 32;
 constexpr std::size_t kMaskSizeOffset = 2 * kPageInfoBytes;
 constexpr std::size_t kSceneHeader = kMaskSizeOffset + sizeof(std::uint32_t);
 constexpr std::size_t kWalkingOffset = 3;
 constexpr std::size_t kFrameOffset = 4;
 constexpr std::size_t kFootXOffset = 8;
 constexpr std::size_t kFootYOffset = 10;
+constexpr std::size_t kCamXOffset = 12;
+constexpr std::size_t kCamYOffset = 16;
+constexpr std::size_t kCamYawOffset = 20;
+constexpr std::size_t kClockTickOffset = 24;
+constexpr std::size_t kEnvFlagsOffset = 28;
 
 std::size_t MaskBytes()
 {
@@ -1422,6 +1427,7 @@ void SavePage(std::uint8_t* info, std::size_t page)
 {
     const auto& gpu = ActiveGpu();
     const auto& field = gpu.present.environment[page];
+    std::memset(info, 0, kPageInfoBytes);
     info[0] = gpu.present.light_pages[page];
     info[1] = gpu.present.light_sources[page];
     info[2] = static_cast<std::uint8_t>(field.region);
@@ -1429,6 +1435,11 @@ void SavePage(std::uint8_t* info, std::size_t page)
     core::WriteLe32(info + kFrameOffset, field.frame);
     core::WriteLe16(info + kFootXOffset, static_cast<std::uint16_t>(field.foot_x));
     core::WriteLe16(info + kFootYOffset, static_cast<std::uint16_t>(field.foot_y));
+    core::WriteLe32(info + kCamXOffset, std::bit_cast<std::uint32_t>(field.cam_x));
+    core::WriteLe32(info + kCamYOffset, std::bit_cast<std::uint32_t>(field.cam_y));
+    core::WriteLe32(info + kCamYawOffset, std::bit_cast<std::uint32_t>(field.cam_yaw));
+    core::WriteLe32(info + kClockTickOffset, field.clock_tick);
+    info[kEnvFlagsOffset] = field.flags;
 }
 
 void RestorePage(const std::uint8_t* info, std::size_t page)
@@ -1444,6 +1455,11 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
             .foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset)),
             .foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset)),
             .walking = info[kWalkingOffset] != 0,
+            .cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset)),
+            .cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset)),
+            .cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset)),
+            .clock_tick = core::ReadLe32(info + kClockTickOffset),
+            .flags = info[kEnvFlagsOffset],
         };
     }
 }

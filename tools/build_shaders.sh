@@ -41,6 +41,7 @@ gen="$tmp/psx_spv.h"
         "field_effects.frag:kFieldEffectsSpv" \
         "light_scene.frag:kLightSceneSpv" \
         "light_cascade.frag:kLightCascadeSpv" \
+        "light_ao.frag:kLightAoSpv" \
         "light_composite.frag:kLightCompositeSpv" \
         "psx.frag:kPsxMsaaBlendFragSpv:-DPSX_MSAA_DST=1" \
         "clear.vert:kClearVertSpv" \

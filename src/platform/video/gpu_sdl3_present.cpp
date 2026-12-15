@@ -150,11 +150,11 @@ int EffectiveDisplayWidth() noexcept
                                : ActiveGpu().disp_w;
 }
 
-void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
-                                SDL_GPUTexture* target_tex, bool clear_target,
-                                const SDL_Rect& viewport_rect,
-                                std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                                const PresentUbo& ubo)
+void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                           SDL_GPUTexture* target_tex, bool clear_target,
+                           const SDL_Rect& viewport_rect,
+                           std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
+                           Uint32 ubo_size)
 {
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target_tex;
@@ -173,9 +173,19 @@ void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeli
     };
     SDL_SetGPUViewport(pass, &viewport);
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
-    SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
+    SDL_PushGPUFragmentUniformData(cmd, 0, ubo, ubo_size);
     SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+}
+
+void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                                SDL_GPUTexture* target_tex, bool clear_target,
+                                const SDL_Rect& viewport_rect,
+                                std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                                const PresentUbo& ubo)
+{
+    DrawFullscreenPassUbo(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, &ubo,
+                          static_cast<Uint32>(sizeof(ubo)));
 }
 
 void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
@@ -321,13 +331,12 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
     if (PresentFieldMidpoint(gpu))
     {
         const auto& motion = gpu.motion_state.motion;
-        const int scale = static_cast<int>(motion.scale);
         out.tex = motion.target.Get();
         out.tex_w = motion.width * motion.scale;
         out.tex_h = kWideBaseHeight * motion.scale;
         out.disp_w = EffectiveDisplayWidth();
         out.aspect *= static_cast<float>(out.disp_w) / static_cast<float>(gpu.disp_w);
-        CropOverscan(out, motion.page, scale);
+        CropOverscan(out, motion.page, static_cast<int>(motion.scale));
         return out;
     }
     if (!gpu.present.debug_show_vram && WidePresentActive())

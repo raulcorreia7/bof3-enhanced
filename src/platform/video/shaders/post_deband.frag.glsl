@@ -13,43 +13,35 @@ layout(set = 3, binding = 0) uniform PostUbo
 
 layout(location = 0) out vec4 FragColor;
 
-vec3 SampleClamped(vec2 pos, vec2 minTexel, vec2 maxTexel)
-{
-    return texture(texSrc, clamp(pos, minTexel, maxTexel) / texSize.xy).rgb;
-}
-
 void main()
 {
+    vec2 invTexSize = 1.0 / texSize.xy;
     vec2 minTexel = srcRect.xy + 0.5;
     vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
     vec2 pos = srcRect.xy + vUv * srcRect.zw;
 
     vec2 stepPx = vec2(max(params.x, 1.0));
-    vec3 center = SampleClamped(pos, minTexel, maxTexel);
+    vec3 center = texture(texSrc, clamp(pos, minTexel, maxTexel) * invTexSize).rgb;
 
     const float threshold = 11.0 / 255.0;
+    const vec2 offsets[8] = vec2[8](
+        vec2(-1.0,  0.0), vec2( 1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
+        vec2(-1.0, -1.0), vec2( 1.0, -1.0), vec2(-1.0,  1.0), vec2( 1.0,  1.0));
+
     vec3 acc = center * 4.0;
     float wSum = 4.0;
 
-    for (int dy = -1; dy <= 1; ++dy)
+    for (int i = 0; i < 8; ++i)
     {
-        for (int dx = -1; dx <= 1; ++dx)
+        vec3 s = texture(texSrc, clamp(pos + offsets[i] * stepPx, minTexel, maxTexel) * invTexSize).rgb;
+        vec3 diff = abs(s - center);
+        if (max(diff.r, max(diff.g, diff.b)) <= threshold)
         {
-            if (dx == 0 && dy == 0)
-            {
-                continue;
-            }
-            vec3 s = SampleClamped(pos + vec2(float(dx), float(dy)) * stepPx, minTexel, maxTexel);
-            vec3 diff = abs(s - center);
-            float maxDiff = max(diff.r, max(diff.g, diff.b));
-            if (maxDiff <= threshold)
-            {
-                float w = (dx == 0 || dy == 0) ? 2.0 : 1.0;
-                acc += s * w;
-                wSum += w;
-            }
+            float w = i < 4 ? 2.0 : 1.0;
+            acc += s * w;
+            wSum += w;
         }
     }
 
-    FragColor = vec4(clamp(acc / max(wSum, 1e-4), 0.0, 1.0), 1.0);
+    FragColor = vec4(clamp(acc / wSum, 0.0, 1.0), 1.0);
 }

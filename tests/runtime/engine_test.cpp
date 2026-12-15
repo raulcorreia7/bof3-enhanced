@@ -1092,9 +1092,33 @@ void CheckPresentLayout()
     }
 }
 
-void CheckSceneLighting(const fs::path& folder)
+void CheckCuratedScenePresets()
 {
-    const auto file = folder / "lighting.toml";
+    constexpr std::array<std::string_view, 6> kCurated = {
+        "vanilla", "crisp_hd", "hd2d_warm", "cinematic_gi", "christmas", "night",
+    };
+    const auto* spec = FindSetting("video.scene_preset");
+    CHECK(spec != nullptr);
+    for (std::size_t i = 0; i < kCurated.size(); ++i)
+    {
+        Settings preset_s{};
+        CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kCurated[i])));
+        CHECK(spec->get_int(preset_s) == static_cast<int>(i));
+        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.shadow_strength <= 100);
+    }
+    Settings xmas{};
+    CHECK(ApplySettingAssignment(xmas, "video.scene_preset=christmas"));
+    CHECK(xmas.weather == 3);
+    CHECK(xmas.mist);
+    CHECK(xmas.radiance_cascades == 2);
+    Settings golden_clock{};
+    CHECK(ApplySettingAssignment(golden_clock, "video.day_night_cycle=golden"));
+    CHECK(golden_clock.day_night_cycle == 7);
+}
+
+void CheckSceneLightingRoundTrip(const fs::path& file)
+{
     std::ofstream(file) << R"([video]
 radiance_cascades = "high"
 soft_shadows = "low"
@@ -1110,18 +1134,27 @@ water_effects = true
 footstep_particles = true
 )";
     const auto loaded = ReadSettings(file);
-    CHECK(loaded.radiance_cascades == 2 && loaded.soft_shadows == 1);
-    CHECK(loaded.ambient_particles && loaded.environment_light && loaded.water_effects &&
-          loaded.footstep_particles);
+    CHECK(loaded.radiance_cascades == 2);
+    CHECK(loaded.soft_shadows == 1);
+    CHECK(loaded.ambient_particles && loaded.environment_light);
+    CHECK(loaded.water_effects && loaded.footstep_particles);
     CHECK(SaveSettings(file, loaded));
     auto saved = ReadSettings(file);
     CHECK(saved.radiance_cascades == 2 && saved.soft_shadows == 1);
-    CHECK(saved.light_intensity == 140 && saved.light_reach == 115 && saved.shadow_strength == 80);
-    CHECK(saved.rim_lighting && saved.light_shafts && saved.ambient_occlusion);
+    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
+    CHECK(saved.shadow_strength == 80 && saved.rim_lighting);
+    CHECK(saved.light_shafts && saved.ambient_occlusion);
     ApplyVanillaSettings(saved);
     CHECK(!saved.rim_lighting && !saved.light_shafts && !saved.ambient_occlusion);
-    CHECK(!saved.radiance_cascades && !saved.soft_shadows && !saved.ambient_particles &&
-          !saved.environment_light && !saved.water_effects && !saved.footstep_particles);
+    CHECK(!saved.radiance_cascades && !saved.soft_shadows);
+    CHECK(!saved.ambient_particles && !saved.environment_light);
+    CHECK(!saved.water_effects && !saved.footstep_particles);
+}
+
+void CheckSceneLighting(const fs::path& folder)
+{
+    const auto file = folder / "lighting.toml";
+    CheckSceneLightingRoundTrip(file);
     std::ofstream(file) << "[video]\nradiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
     CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
     std::ofstream(file) << "[video]\nscene_preset = \"moonlit\"\n";
@@ -1130,6 +1163,7 @@ footstep_particles = true
     CHECK(SaveSettings(file, moonlit));
     const auto restored = ReadSettings(file);
     CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist);
+    CheckCuratedScenePresets();
 }
 
 void CheckGlowPalette(const fs::path& folder)

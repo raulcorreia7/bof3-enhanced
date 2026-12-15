@@ -3,7 +3,6 @@
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -22,18 +21,18 @@ int NormalizeHudOpacity(std::int64_t raw)
 }
 
 constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
-    {"original", "Original", 0},
-    {"subtle", "Subtle", 1},
-    {"remastered", "Remastered", 2},
-    {"vivid", "Vivid", 3},
-    {"dusk", "Golden Hour", 4},
-    {"moonlit", "Moonlit", 5},
-    {"rainy", "Rainy Evening", 6},
-    {"seasons", "Winter", 7},
+    {"vanilla", "Vanilla", 0},
+    {"crisp_hd", "Crisp HD", 1},
+    {"hd2d_warm", "HD-2D Warm", 2},
+    {"cinematic_gi", "Cinematic GI", 3},
+    {"christmas", "Christmas", 4},
+    {"night", "Night", 5},
+    {"dusk", "Golden Hour", 6},
+    {"rainy", "Rainy Evening", 7},
     {"custom", "Custom", 8},
 }};
 
-constexpr std::array<ChoiceOption, 7> kClockChoices = {{
+constexpr std::array<ChoiceOption, 8> kClockChoices = {{
     {"off", "Off", 0},
     {"dawn", "Dawn", 1},
     {"day", "Noon", 2},
@@ -41,6 +40,7 @@ constexpr std::array<ChoiceOption, 7> kClockChoices = {{
     {"night", "Night", 4},
     {"fast", "5 min cycle", 5},
     {"slow", "20 min cycle", 6},
+    {"golden", "Golden Hour", 7},
 }};
 
 constexpr std::array<ChoiceOption, 5> kWeatherChoices = {{
@@ -48,12 +48,12 @@ constexpr std::array<ChoiceOption, 5> kWeatherChoices = {{
     {"fireflies", "Fireflies", 1},
     {"rain", "Rain", 2},
     {"snow", "Snow", 3},
-    {"leaves", "Leaves", 4},
+    {"leaves", "Petals & Leaves", 4},
 }};
 
 constexpr std::array<ChoiceOption, 5> kGradeChoices = {{
     {"off", "Original", 0},
-    {"gold", "Amber", 1},
+    {"gold", "Warm Amber", 1},
     {"cool", "Cool", 2},
     {"rich", "Rich Color", 3},
     {"pastel", "Pastel", 4},
@@ -69,17 +69,33 @@ struct ScenePreset
     int weather;
     int grade;
     bool mist;
+    bool ambient_particles;
+    bool ambient_occlusion;
+    bool rim_lighting;
+    bool light_shafts;
+    bool environment_light;
+    bool water_effects;
+    bool footstep_particles;
+    bool scene_detail;
 };
 
 constexpr std::array<ScenePreset, 8> kScenePresets = {{
-    {0, 100, 100, 100, 0, 0, 0, false},
-    {1, 100, 100, 80, 0, 0, 0, false},
-    {2, 100, 100, 100, 0, 0, 0, false},
-    {2, 150, 135, 120, 0, 0, 3, false},
-    {2, 110, 125, 115, 3, 4, 1, false},
-    {2, 120, 110, 90, 4, 1, 0, true},
-    {2, 115, 115, 90, 3, 2, 2, true},
-    {2, 100, 110, 85, 2, 3, 2, true},
+    // 0: Vanilla — 100% original parity, all scene lighting & FX off.
+    {0, 100, 100, 100, 0, 0, 0, false, false, false, false, false, false, false, false, false},
+    // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
+    {1, 80, 85, 75, 0, 0, 0, false, false, true, false, false, false, true, false, true},
+    // 2: HD-2D Warm — balanced zero-bleed warm HD-2D look.
+    {2, 95, 100, 85, 0, 0, 1, false, true, true, true, true, true, true, true, true},
+    // 3: Cinematic GI — rich energy-conserving GI + 20-minute solar day/night cycle.
+    {2, 110, 115, 95, 6, 0, 3, false, true, true, true, true, true, true, true, true},
+    // 4: Christmas — crisp winter light + world-anchored snow + subtle mist.
+    {2, 105, 105, 80, 2, 3, 2, true, true, true, true, true, true, true, true, true},
+    // 5: Night — serene moonlit Oklab night + fireflies + soft mist.
+    {2, 110, 110, 85, 4, 1, 0, true, true, true, true, true, true, true, true, true},
+    // 6: Golden Hour — warm Kelvin sunset + drifting petals & leaves.
+    {2, 105, 115, 95, 7, 4, 1, false, true, true, true, true, true, true, true, true},
+    // 7: Rainy Evening — twilight rain streaks + cool tone + mist.
+    {2, 105, 105, 85, 3, 2, 2, true, true, true, true, true, true, true, true, true},
 }};
 
 void SetScenePreset(Settings& s, int value)
@@ -101,37 +117,37 @@ void SetScenePreset(Settings& s, int value)
     s.weather = p.weather;
     s.color_grade = p.grade;
     s.mist = p.mist;
-    s.ambient_particles = p.quality != 0;
-    s.ambient_occlusion = p.quality == 2;
-    s.rim_lighting = p.quality == 2;
-    s.light_shafts = p.quality == 2;
-    s.environment_light = p.quality == 2;
-    s.water_effects = p.quality == 2;
-    s.footstep_particles = p.quality == 2;
-    s.scene_detail = p.quality == 2;
+    s.ambient_particles = p.ambient_particles;
+    s.ambient_occlusion = p.ambient_occlusion;
+    s.rim_lighting = p.rim_lighting;
+    s.light_shafts = p.light_shafts;
+    s.environment_light = p.environment_light;
+    s.water_effects = p.water_effects;
+    s.footstep_particles = p.footstep_particles;
+    s.scene_detail = p.scene_detail;
+}
+
+bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
+{
+    const bool same_levels =
+        !check_levels || (s.light_intensity == p.intensity && s.light_reach == p.reach &&
+                          s.shadow_strength == p.strength);
+    const bool same_fx =
+        s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
+        s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
+        s.environment_light == p.environment_light && s.water_effects == p.water_effects &&
+        s.footstep_particles == p.footstep_particles && s.scene_detail == p.scene_detail;
+    return same_levels && same_fx && s.radiance_cascades == p.quality &&
+           s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
+           s.color_grade == p.grade && s.mist == p.mist;
 }
 
 int GetScenePreset(const Settings& s)
 {
     constexpr auto kCustom = static_cast<int>(kScenePresets.size());
-    const bool full = s.radiance_cascades == 2;
-    const std::array toggles{s.ambient_occlusion, s.rim_lighting,  s.light_shafts,
-                             s.environment_light, s.water_effects, s.footstep_particles,
-                             s.scene_detail};
-    if (s.soft_shadows != s.radiance_cascades ||
-        s.ambient_particles != (s.radiance_cascades != 0) ||
-        !std::ranges::all_of(toggles, [full](bool enabled) { return full == enabled; }))
-    {
-        return kCustom;
-    }
     for (std::size_t i = 0; i < kScenePresets.size(); ++i)
     {
-        const auto& p = kScenePresets[i];
-        const bool same_levels =
-            i == 0 || (s.light_intensity == p.intensity && s.light_reach == p.reach &&
-                       s.shadow_strength == p.strength);
-        if (same_levels && s.radiance_cascades == p.quality && s.day_night_cycle == p.clock &&
-            s.weather == p.weather && s.color_grade == p.grade && s.mist == p.mist)
+        if (MatchesScenePreset(s, kScenePresets[i], i != 0U))
         {
             return static_cast<int>(i);
         }
@@ -195,8 +211,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Try Remastered for reactive light or choose a mood. Original switches every "
-                "effect off.",
+        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, "
+                "Cinematic GI, Christmas, Night). Vanilla switches every effect off.",
         .default_int = 0,
         .choices = kSceneChoices,
         .get_int = &GetScenePreset,

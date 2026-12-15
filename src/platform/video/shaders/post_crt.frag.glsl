@@ -27,12 +27,8 @@ void main()
     float scanWeight = exp(-(scanPhase * scanPhase) / (beamWidth * beamWidth));
     float scanFactor = mix(0.66, 1.08, scanWeight);
 
-    float px = floor(gl_FragCoord.x);
-    float triad = mod(px, 3.0);
-    vec3 grille = vec3(
-        triad < 1.0 ? 1.05 : 0.93,
-        (triad >= 1.0 && triad < 2.0) ? 1.05 : 0.93,
-        triad >= 2.0 ? 1.05 : 0.93);
+    int triad = int(gl_FragCoord.x) % 3;
+    vec3 grille = mix(vec3(0.93), vec3(1.05), vec3(equal(ivec3(triad), ivec3(0, 1, 2))));
 
     vec2 centered = vUv * 2.0 - 1.0;
     float vignette = clamp(1.0 - dot(centered, centered) * 0.14, 0.72, 1.0);

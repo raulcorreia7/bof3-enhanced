@@ -18,23 +18,24 @@ float Luma(vec3 rgb)
     return dot(rgb, vec3(0.299, 0.587, 0.114));
 }
 
-vec3 SampleClamped(vec2 texelPos, vec2 minTexel, vec2 maxTexel)
+vec3 SampleClamped(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
 {
-    return texture(texSrc, clamp(texelPos, minTexel, maxTexel) / texSize.xy).rgb;
+    return texture(texSrc, clamp(texelPos, minTexel, maxTexel) * invTexSize).rgb;
 }
 
 void main()
 {
+    vec2 invTexSize = 1.0 / texSize.xy;
     vec2 minTexel = srcRect.xy + 0.5;
     vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
     vec2 pos = srcRect.xy + vUv * srcRect.zw;
 
-    vec3 rgbM = SampleClamped(pos, minTexel, maxTexel);
+    vec3 rgbM = SampleClamped(pos, minTexel, maxTexel, invTexSize);
     float lumaM = Luma(rgbM);
-    float lumaN = Luma(SampleClamped(pos + vec2(0.0, -1.0), minTexel, maxTexel));
-    float lumaS = Luma(SampleClamped(pos + vec2(0.0, 1.0), minTexel, maxTexel));
-    float lumaW = Luma(SampleClamped(pos + vec2(-1.0, 0.0), minTexel, maxTexel));
-    float lumaE = Luma(SampleClamped(pos + vec2(1.0, 0.0), minTexel, maxTexel));
+    float lumaN = Luma(SampleClamped(pos + vec2(0.0, -1.0), minTexel, maxTexel, invTexSize));
+    float lumaS = Luma(SampleClamped(pos + vec2(0.0, 1.0), minTexel, maxTexel, invTexSize));
+    float lumaW = Luma(SampleClamped(pos + vec2(-1.0, 0.0), minTexel, maxTexel, invTexSize));
+    float lumaE = Luma(SampleClamped(pos + vec2(1.0, 0.0), minTexel, maxTexel, invTexSize));
 
     float lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW, lumaE)));
     float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW, lumaE)));
@@ -46,10 +47,10 @@ void main()
         return;
     }
 
-    float lumaNW = Luma(SampleClamped(pos + vec2(-1.0, -1.0), minTexel, maxTexel));
-    float lumaNE = Luma(SampleClamped(pos + vec2(1.0, -1.0), minTexel, maxTexel));
-    float lumaSW = Luma(SampleClamped(pos + vec2(-1.0, 1.0), minTexel, maxTexel));
-    float lumaSE = Luma(SampleClamped(pos + vec2(1.0, 1.0), minTexel, maxTexel));
+    float lumaNW = Luma(SampleClamped(pos + vec2(-1.0, -1.0), minTexel, maxTexel, invTexSize));
+    float lumaNE = Luma(SampleClamped(pos + vec2(1.0, -1.0), minTexel, maxTexel, invTexSize));
+    float lumaSW = Luma(SampleClamped(pos + vec2(-1.0, 1.0), minTexel, maxTexel, invTexSize));
+    float lumaSE = Luma(SampleClamped(pos + vec2(1.0, 1.0), minTexel, maxTexel, invTexSize));
 
     float edgeH = abs((lumaNW + lumaSW) - 2.0 * lumaW)
                 + abs((lumaN + lumaS) - 2.0 * lumaM) * 2.0
@@ -71,20 +72,16 @@ void main()
 
     vec2 curPos = pos;
     if (isHorizontal)
-    {
         curPos.y += stepLen * 0.5;
-    }
     else
-    {
         curPos.x += stepLen * 0.5;
-    }
 
     vec2 offset = isHorizontal ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
     vec2 pos1 = curPos - offset;
     vec2 pos2 = curPos + offset;
 
-    float end1 = Luma(SampleClamped(pos1, minTexel, maxTexel)) - lumaLocalAvg;
-    float end2 = Luma(SampleClamped(pos2, minTexel, maxTexel)) - lumaLocalAvg;
+    float end1 = Luma(SampleClamped(pos1, minTexel, maxTexel, invTexSize)) - lumaLocalAvg;
+    float end2 = Luma(SampleClamped(pos2, minTexel, maxTexel, invTexSize)) - lumaLocalAvg;
     bool reached1 = abs(end1) >= gradScaled;
     bool reached2 = abs(end2) >= gradScaled;
 
@@ -93,13 +90,13 @@ void main()
         if (!reached1)
         {
             pos1 -= offset;
-            end1 = Luma(SampleClamped(pos1, minTexel, maxTexel)) - lumaLocalAvg;
+            end1 = Luma(SampleClamped(pos1, minTexel, maxTexel, invTexSize)) - lumaLocalAvg;
             reached1 = abs(end1) >= gradScaled;
         }
         if (!reached2)
         {
             pos2 += offset;
-            end2 = Luma(SampleClamped(pos2, minTexel, maxTexel)) - lumaLocalAvg;
+            end2 = Luma(SampleClamped(pos2, minTexel, maxTexel, invTexSize)) - lumaLocalAvg;
             reached2 = abs(end2) >= gradScaled;
         }
     }
@@ -115,20 +112,15 @@ void main()
     bool correctVariation = ((isDir1 ? end1 : end2) < 0.0) != isLumaCenterSmaller;
     float finalOffset = correctVariation ? pixelOffset : 0.0;
 
-    float lumaAvg = (2.0 * (lumaN + lumaS + lumaW + lumaE) + (lumaNW + lumaNE + lumaSW + lumaSE)) / 12.0;
+    float lumaAvg = (2.0 * (lumaN + lumaS + lumaW + lumaE) + (lumaNW + lumaNE + lumaSW + lumaSE)) * (1.0 / 12.0);
     float subpixel1 = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0, 1.0);
     float subpixel2 = (-2.0 * subpixel1 + 3.0) * subpixel1 * subpixel1;
-    float subpixelOffset = subpixel2 * subpixel2 * 0.75;
-    finalOffset = max(finalOffset, subpixelOffset);
+    finalOffset = max(finalOffset, subpixel2 * subpixel2 * 0.75);
 
     vec2 finalPos = pos;
     if (isHorizontal)
-    {
         finalPos.y += finalOffset * stepLen;
-    }
     else
-    {
         finalPos.x += finalOffset * stepLen;
-    }
-    FragColor = vec4(SampleClamped(finalPos, minTexel, maxTexel), 1.0);
+    FragColor = vec4(SampleClamped(finalPos, minTexel, maxTexel, invTexSize), 1.0);
 }

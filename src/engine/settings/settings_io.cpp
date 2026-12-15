@@ -32,13 +32,40 @@ namespace engine
 namespace
 {
 
-int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
+int MatchScenePresetAlias(std::string_view lower) noexcept
 {
-    if (spec.id == "video.filter" && lower == "linear")
+    constexpr int kVanilla = 0;
+    constexpr int kCrispHd = 1;
+    constexpr int kHd2dWarm = 2;
+    constexpr int kCinematicGi = 3;
+    constexpr int kChristmas = 4;
+    constexpr int kNight = 5;
+    constexpr std::array<std::pair<std::string_view, int>, 7> kAliases = {{
+        {"original", kVanilla},
+        {"subtle", kCrispHd},
+        {"remastered", kHd2dWarm},
+        {"vivid", kCinematicGi},
+        {"seasons", kChristmas},
+        {"winter", kChristmas},
+        {"moonlit", kNight},
+    }};
+    for (const auto& [name, value] : kAliases)
+    {
+        if (lower == name)
+        {
+            return value;
+        }
+    }
+    return -1;
+}
+
+int MatchChoiceAlias(std::string_view id, std::string_view lower)
+{
+    if (id == "video.filter" && lower == "linear")
     {
         return 1;
     }
-    if (spec.id == "video.aspect")
+    if (id == "video.aspect")
     {
         if (lower == "native")
         {
@@ -48,6 +75,19 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
         {
             return 2;
         }
+    }
+    if (id == "video.scene_preset")
+    {
+        return MatchScenePresetAlias(lower);
+    }
+    return -1;
+}
+
+int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
+{
+    if (const int alias = MatchChoiceAlias(spec.id, lower); alias >= 0)
+    {
+        return alias;
     }
     for (const ChoiceOption& opt : spec.choices)
     {
@@ -317,6 +357,14 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
         return AssignChoiceIntValue(spec, num, trimmed, settings, error_out);
     }
     const std::string lower = core::LowerAscii(trimmed);
+    if (spec.id == "video.scene_preset")
+    {
+        if (const int alias = MatchScenePresetAlias(lower); alias >= 0)
+        {
+            spec.set_int(settings, alias);
+            return true;
+        }
+    }
     for (const ChoiceOption& opt : spec.choices)
     {
         if (core::LowerAscii(opt.config_name) == lower || core::LowerAscii(opt.label) == lower)
