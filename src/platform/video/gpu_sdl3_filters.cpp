@@ -116,7 +116,6 @@ bool HasNtscPrePass(DisplayEffect effect) noexcept
     return effect == DisplayEffect::NtscCrt || effect == DisplayEffect::NtscCrtHeavy;
 }
 
-#if BOF3_FEATURE_FSR1
 bool TryRunFsr1Pass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTexture* target_tex,
                     SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, bool clear_target)
 {
@@ -138,19 +137,16 @@ bool TryRunFsr1Pass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTex
                        MakePresentUbo(mid, dw, dh, dst_rect, 0.0F));
     return true;
 }
-#endif
 
 bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
                         SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                         const SDL_Rect& dst_rect, int output_filter, bool clear_target)
 {
-#if BOF3_FEATURE_FSR1
     if (output_filter == static_cast<int>(OutputFilter::Fsr1) &&
         TryRunFsr1Pass(cmd, src, target_tex, target_fmt, dst_rect, clear_target))
     {
         return true;
     }
-#endif
     SDL_GPUGraphicsPipeline* pipe = EnsurePresentPipeline(target_fmt);
     if (pipe == nullptr)
     {
@@ -473,7 +469,6 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
 {
     RunPreScalePostPasses(cmd, cur, post_aa);
 
-#if BOF3_FEATURE_FSR1
     if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
                              disp_effect))
     {
@@ -482,10 +477,6 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
 
     return output_filter == static_cast<int>(OutputFilter::Fsr1) &&
            TryRunFsr1Pass(cmd, cur, target_tex, target_fmt, dst_rect, true);
-#else
-    return RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
-                                disp_effect);
-#endif
 }
 
 }

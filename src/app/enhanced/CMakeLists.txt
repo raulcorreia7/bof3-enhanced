@@ -74,7 +74,6 @@ if(BOF3_SHARED_GAME_MODULE)
             $<TARGET_FILE:bof3_game_ui_skin>
             bof3_title_menu
             bof3_code_enhanced
-            bof3_feature_flags
             bof3_warnings
     )
     add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin)

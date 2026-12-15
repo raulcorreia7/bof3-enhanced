@@ -1,5 +1,8 @@
 set(_engine_sources
     diagnostics/build_info.cpp
+    diagnostics/crash.cpp
+    diagnostics/crash_symbolize.cpp
+    ../features/cheats/cheats.cpp
     ../features/registry.cpp
     input/input_script.cpp
     input/keybindings.cpp
@@ -10,13 +13,6 @@ set(_engine_sources
     settings/settings_io.cpp
     settings/settings_table.cpp
 )
-
-if(BOF3_FEATURE_CHEATS)
-    list(APPEND _engine_sources ../features/cheats/cheats.cpp)
-endif()
-if(BOF3_FEATURE_CRASH_RECORDER)
-    list(APPEND _engine_sources diagnostics/crash.cpp diagnostics/crash_symbolize.cpp)
-endif()
 
 set(_engine_headers ../app/enhanced/game_main.h)
 
@@ -64,12 +60,9 @@ target_sources(
 )
 target_link_libraries(
     bof3_engine
-    PUBLIC bof3_machine bof3_psx bof3_core bof3_base_extras bof3_feature_flags
+    PUBLIC bof3_machine bof3_psx bof3_core bof3_base_extras bof3_rewind
     PRIVATE bof3_toml bof3_warnings
 )
-if(TARGET bof3_rewind)
-    target_link_libraries(bof3_engine PUBLIC bof3_rewind)
-endif()
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
 find_package(Git QUIET)
 set(BOF3_GIT_COMMIT "unknown")
@@ -108,13 +101,11 @@ set_source_files_properties(
             "BOF3_VERSION=\"${BOF3_DISPLAY_VERSION}\";BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
 )
 if(BOF3_HAS_SDL)
-    target_link_libraries(bof3_engine PUBLIC bof3_frontend bof3_digest_log PRIVATE SDL3::SDL3 bof3_stb)
-    if(BOF3_FEATURE_VIDEO_FILTERS)
-        target_link_libraries(bof3_engine PRIVATE bof3_post_filters)
-    endif()
-    if(BOF3_FEATURE_TEXTURE_SCALE)
-        target_link_libraries(bof3_engine PRIVATE bof3_tex_upscale)
-    endif()
+    target_link_libraries(
+        bof3_engine
+        PUBLIC bof3_frontend bof3_digest_log
+        PRIVATE SDL3::SDL3 bof3_stb bof3_post_filters bof3_tex_upscale
+    )
 endif()
 if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     target_precompile_headers(

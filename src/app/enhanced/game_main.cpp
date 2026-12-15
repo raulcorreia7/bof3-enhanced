@@ -1,5 +1,6 @@
 #include "app/enhanced/game_main.h"
 
+#include "app/enhanced/doctor.h"
 #include "console/cdrom/disc.h"
 #include "console/kernel/psyq_ext.h"
 #include "console/memcard.h"
@@ -7,15 +8,11 @@
 
 #include "base/fs.h"
 #include "base/log.h"
-#include "runtime/diagnostics/build_info.h"
-#if BOF3_FEATURE_CRASH_RECORDER
-#include "runtime/diagnostics/crash.h"
-#endif
-#include "app/enhanced/doctor.h"
-
 #include "base/worker.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/diagnostics/build_info.h"
+#include "runtime/diagnostics/crash.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "runtime/saves/save_cli.h"
@@ -60,7 +57,6 @@ bool CaptureAndWriteSnapshot(const machine::Machine& machine, const std::filesys
     return WriteSnapshotBytes(path, std::move(bytes), nullptr, error_out);
 }
 
-#if BOF3_FEATURE_CRASH_RECORDER
 int RunDecodeCrashCli(const std::filesystem::path& path, const std::string& command)
 {
     std::string status;
@@ -79,7 +75,6 @@ int RunDecodeCrashCli(const std::filesystem::path& path, const std::string& comm
     }
     return 0;
 }
-#endif
 
 void ReportDiscFailure(Session& app)
 {
@@ -207,17 +202,13 @@ bool TryWriteSaveSnapshot(const Session& app, int status)
 void ShutdownSession(Session& app, int status, const char* why)
 {
     TryWriteSaveSnapshot(app, status);
-#if BOF3_FEATURE_CRASH_BACKUP
     if (status == 0)
     {
         app.crash_backup.EndSession();
     }
-#endif
     psx::ReportStubs();
     app.observer.WriteReport(status, why);
-#if BOF3_FEATURE_SKIP_LOGO
     app.logo_skip.BindMachine(nullptr);
-#endif
     app.observer.SetDigestLogger(nullptr);
     app.features.DisableAll();
     app.overlay.Close();
@@ -296,12 +287,10 @@ int GameMain(int argc, char** argv, const machine::Game& game, TextExporter expo
     {
         return RunSaveCli(app->options, game.save_codec, command);
     }
-#if BOF3_FEATURE_CRASH_RECORDER
     if (!app->options.decode_crash.empty())
     {
         return RunDecodeCrashCli(app->options.decode_crash, command);
     }
-#endif
     if (app->options.doctor)
     {
         return RunDoctor(app->options, game);

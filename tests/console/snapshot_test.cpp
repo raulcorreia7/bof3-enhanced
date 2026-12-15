@@ -5,11 +5,9 @@
 #include "console/kernel/vsync.h"
 #include "console/snapshot.h"
 
-#if BOF3_FEATURE_REWIND
 #include "base/arena.h"
 #include "features/rewind/rewind.h"
 #include "runtime/saves/codec.h"
-#endif
 
 #include <array>
 #include <cstddef>
@@ -24,13 +22,11 @@
 
 namespace psx::test
 {
-#if BOF3_FEATURE_REWIND
 using core::CLZ4DeltaCodec;
 using core::RewindBuffer;
 using core::RewindConfig;
 using core::XorRleDecode;
 using core::XorRleEncode;
-#endif
 
 namespace
 {
@@ -173,7 +169,6 @@ void TestChunksAndCorruption()
     TestCorruption(blob, r);
 }
 
-#if BOF3_FEATURE_REWIND
 void TestXorRle()
 {
     auto rt = [](std::span<const std::uint8_t> a, std::span<const std::uint8_t> b)
@@ -322,7 +317,6 @@ void TestLz4DeltaCodec()
     std::vector<std::uint8_t> raw_out;
     CHECK(!CLZ4DeltaCodec::Decompress(huge_lz4, raw_out));
 }
-#endif
 }
 
 void TestGameLoopSiteDetection()
@@ -340,7 +334,6 @@ void TestGameLoopSiteDetection()
     CHECK(!psx::IsGameLoopSites({kMainSite, 0U, 0U, 0U, 0U, 0U, 0U, 0U}));
 }
 
-#if BOF3_FEATURE_REWIND
 void TestRewindTruncateAcrossGopsAndSmallBudget()
 {
     RewindBuffer buf({.max_memory_bytes = 65536U, .keyframe_interval = 3U});
@@ -377,7 +370,6 @@ void TestRewindTruncateAcrossGopsAndSmallBudget()
     }
     CHECK(tight.Size() >= 2U && tight.MemoryBytes() <= 12000U);
 }
-#endif
 
 void AllowedVSyncHandler() {}
 
@@ -484,7 +476,6 @@ int RunSnapshotTest()
     TestChunksAndCorruption();
     TestEventKernelSnapshotGuards();
     TestCdCallbackAllowlists();
-#if BOF3_FEATURE_REWIND
     TestXorRle();
     TestLz4DeltaCodec();
     RunRewind(std::size_t{1024} * 1024U, 14U, false);
@@ -492,7 +483,6 @@ int RunSnapshotTest()
     TestRewindBudgetEvictsOldestGops();
     TestRewindBudgetRekeysLatest();
     TestRewindTruncateAcrossGopsAndSmallBudget();
-#endif
     return g_failures == 0 ? 0 : 1;
 }
 }

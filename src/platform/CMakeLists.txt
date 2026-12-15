@@ -39,7 +39,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_frontend
-    PUBLIC bof3_psx bof3_core bof3_feature_flags
+    PUBLIC bof3_psx bof3_core
     PRIVATE
         bof3_psx_backend_headers
         SDL3::SDL3

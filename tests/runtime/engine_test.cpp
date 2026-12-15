@@ -13,9 +13,7 @@
 #include "base/worker.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
-#if BOF3_FEATURE_REWIND
 #include "features/rewind/rewind.h"
-#endif
 #include "platform/audio/audio_out.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -465,12 +463,8 @@ void CheckBasicOptions()
           flags.dump_path == "out.ppm");
     CHECK(flags.internal_res == 1 && !flags.internal_res_given);
 
-#if BOF3_FEATURE_VIDEO_FILTERS
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
     CHECK(scaled.internal_res == 4 && scaled.internal_res_given);
-#else
-    CHECK(!Parse({"bof3", "--internal-res", "4"}).parse_error.empty());
-#endif
     CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
     const std::string temp_dir = fs::temp_directory_path().string();
@@ -498,17 +492,10 @@ void CheckObserveOptions()
     const Options observed =
         Parse({"bof3", "--headless", "--seed", "3", "--frames", "600", "--until",
                "image:emi/title/game/01", "--shot", "10,image:emi/title/game/01+20", "--vram-dump",
-#if BOF3_FEATURE_FAST_CD_LOAD
-               "--fast-cd-load",
-#endif
-               "--vanilla"});
+               "--fast-cd-load", "--vanilla"});
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
     CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump && observed.vanilla);
-#if BOF3_FEATURE_FAST_CD_LOAD
     CHECK(observed.fast_cd_load);
-#else
-    CHECK(!Parse({"bof3", "--fast-cd-load"}).parse_error.empty());
-#endif
     CHECK(observed.shots.size() == 2 && observed.shots[0].event.empty() &&
           observed.shots[0].offset == 10 && observed.shots[1].event == "image:emi/title/game/01" &&
           observed.shots[1].offset == 20 && observed.internal_res == 1);
@@ -526,11 +513,7 @@ void CheckObserveOptions()
 void CheckSwitchErrorsAndSaveFlags()
 {
     CHECK(Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version);
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(Parse({"bof3", "--internal-res=4"}).internal_res == 4);
-#else
-    CHECK(!Parse({"bof3", "--internal-res=4"}).parse_error.empty());
-#endif
     CHECK(Parse({"bof3", "--fullscreen"}).fullscreen_override == true);
     CHECK(Parse({"bof3", "--windowed"}).fullscreen_override == false);
 
@@ -557,13 +540,9 @@ void CheckExtendedSettingsAndRebinds(const fs::path& file, const Settings& base,
 {
     Settings fast_cd = base;
     fast_cd.fast_cd_load = true;
-#if BOF3_FEATURE_FAST_CD_LOAD
     CHECK(EffectiveFastCdLoad(Options{}, fast_cd));
     CHECK(!EffectiveFastCdLoad(Options{}, base));
     CHECK(EffectiveFastCdLoad(Parse({"bof3", "--fast-cd-load"}), base));
-#else
-    CHECK(!EffectiveFastCdLoad(Options{}, fast_cd));
-#endif
 
     kept.keys[static_cast<std::size_t>(InputAction::FastForward)] = {"LShift"};
     kept.pad[static_cast<std::size_t>(InputAction::QuickSave)] = {"guide+north"};
@@ -711,10 +690,7 @@ void CheckRuntimeVideoDefaults(const Settings& def)
 {
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
-    constexpr unsigned kDefaultRenderScale = BOF3_FEATURE_VIDEO_FILTERS ? 0U : 1U;
-    constexpr auto kDefaultAspect = BOF3_FEATURE_WIDESCREEN ? frontend::AspectMode::FourThree
-                                                            : frontend::AspectMode::ConsolePar;
-    CHECK(v.internal_res == kDefaultRenderScale && v.aspect_mode == kDefaultAspect &&
+    CHECK(v.internal_res == 0U && v.aspect_mode == frontend::AspectMode::FourThree &&
           v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
           v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
           v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
@@ -745,26 +721,10 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
                           << "[audio]\nvolume = 0.75\n";
     Settings loaded = ReadSettings(compat);
     CHECK(std::abs(loaded.volume - 0.75F) < 0.01F);
-#if !BOF3_FEATURE_VIDEO_FILTERS
-    CHECK(loaded.internal_res == def.internal_res);
-#endif
-#if !BOF3_FEATURE_TEXTURE_SCALE
-    CHECK(loaded.texture_scale == 0);
-#endif
-#if !BOF3_FEATURE_CHEATS
-    CHECK(loaded.cheats.exp_multiplier == 1);
-#endif
     loaded.volume = 0.5F;
     CHECK(SaveSettings(compat, loaded));
     const auto saved = ReadTestText(compat);
     CHECK(saved.find("flag = true") != std::string::npos);
-#if !BOF3_FEATURE_CHEATS
-    CHECK(saved.find("exp_multiplier = 4") != std::string::npos);
-#endif
-#if !BOF3_FEATURE_TEXTURE_SCALE
-    CHECK(saved.find("texture_scale = '2x'") != std::string::npos ||
-          saved.find("texture_scale = \"2x\"") != std::string::npos);
-#endif
 }
 
 void TestCardWriteReportsTheCommit(const fs::path& dir)
@@ -784,7 +744,6 @@ void TestCardWriteReportsTheCommit(const fs::path& dir)
     worker.Shutdown();
 }
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 void CheckRecommendedLookPreset(const fs::path& folder)
 {
     const int recommended = static_cast<int>(LookPreset::Recommended);
@@ -837,12 +796,10 @@ void CheckSteamDeckLookPreset()
           settings.post_aa_mode == 0 && settings.display_effect == 0);
     CHECK(settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
           settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear));
-#if BOF3_FEATURE_WIDESCREEN
     CHECK(settings.widescreen_mode == 1 &&
           settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree));
     settings.widescreen_mode = 0;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-#endif
     CHECK(settings.window_width == 1100U && settings.window_height == 700U &&
           settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation);
@@ -864,13 +821,6 @@ void CheckHdPresets(const fs::path& folder)
           settings.motion_interpolation && settings.precise_geometry && settings.vsync_mode == 1);
     CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear) &&
           settings.post_aa_mode == static_cast<int>(frontend::PostAaMode::Fxaa));
-#if !BOF3_FEATURE_FSR1
-    {
-        Settings legacy{};
-        CHECK(ApplySettingAssignment(legacy, "video.present_shader=fsr1"));
-        CHECK(legacy.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    }
-#endif
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
@@ -990,7 +940,6 @@ void CheckPerformancePresetAndHardwareProbe(const fs::path& folder)
                                         .steam_deck = true});
     CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::SteamDeck));
 }
-#endif
 
 void CheckSettingsTableRoundTrip(const fs::path& folder)
 {
@@ -1015,13 +964,11 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckVanillaSettingsReset(mutated);
     CheckFaithfulDefaultsAndPreservation(folder);
     TestCardWriteReportsTheCommit(folder);
-#if BOF3_FEATURE_VIDEO_FILTERS
     CheckRecommendedLookPreset(folder);
     CheckSteamDeckLookPreset();
     CheckQuickLookPresets();
     CheckHdPresets(folder);
     CheckPerformancePresetAndHardwareProbe(folder);
-#endif
 }
 
 [[maybe_unused]] void CheckGeneratedDocBlock(const fs::path& path, std::string_view begin_tag,
@@ -1039,41 +986,6 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     }
 }
 
-void CheckCompiledOutSettingsAndCli(const std::string& help_all)
-{
-    (void)help_all;
-#if !(BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_FAST_FORWARD &&               \
-      BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD && BOF3_FEATURE_INPUT_DISPLAY &&        \
-      BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER && BOF3_FEATURE_CRASH_BACKUP &&       \
-      BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO && BOF3_FEATURE_FAST_CD_LOAD &&        \
-      BOF3_FEATURE_WIDESCREEN && BOF3_FEATURE_VIDEO_FILTERS && BOF3_FEATURE_TEXTURE_SCALE &&       \
-      BOF3_FEATURE_AUDIO_FILTERS)
-    const std::string doc_out = FormatSettingsTomlMarkdown();
-#if !BOF3_FEATURE_CHEATS
-    CHECK(FindSetting("cheats.exp_multiplier") == nullptr &&
-          doc_out.find("exp_multiplier") == std::string::npos);
-#endif
-#if !BOF3_FEATURE_VIDEO_FILTERS
-    CHECK(FindSetting("video.internal_res") == nullptr &&
-          help_all.find("--internal-res") == std::string::npos &&
-          doc_out.find("internal_res") == std::string::npos);
-#endif
-#if !BOF3_FEATURE_FAST_STORY
-    CHECK(FindSetting("gameplay.fast_story") == nullptr &&
-          help_all.find("--fast-story") == std::string::npos);
-#endif
-#if !BOF3_FEATURE_CHEATS && !BOF3_FEATURE_FAST_STORY && !BOF3_FEATURE_REWIND &&                    \
-    !BOF3_FEATURE_FAST_FORWARD && !BOF3_FEATURE_BATTLE_FAST_FORWARD && !BOF3_FEATURE_HUD &&        \
-    !BOF3_FEATURE_INPUT_DISPLAY && !BOF3_FEATURE_SCREENSHOT && !BOF3_FEATURE_CRASH_RECORDER &&     \
-    !BOF3_FEATURE_CRASH_BACKUP && !BOF3_FEATURE_AUTO_SAVE_AREA && !BOF3_FEATURE_SKIP_LOGO &&       \
-    !BOF3_FEATURE_FAST_CD_LOAD && !BOF3_FEATURE_WIDESCREEN && !BOF3_FEATURE_VIDEO_FILTERS &&       \
-    !BOF3_FEATURE_TEXTURE_SCALE && !BOF3_FEATURE_AUDIO_FILTERS
-    CHECK(CompiledFeatureCatalog().empty());
-#endif
-#endif
-}
-
-#if BOF3_FEATURE_HUD
 void CheckHudOptions(std::string_view help_all)
 {
     CHECK(help_all.find("0=Off, 1=Simple, 2=Detailed") != std::string_view::npos);
@@ -1086,7 +998,6 @@ void CheckHudOptions(std::string_view help_all)
         Parse({"bof3", "--hud-mode", "2", "--set", "video.metrics_hud_mode=off"}), hud));
     CHECK(hud.metrics_hud_mode == 0 && !hud.show_fps);
 }
-#endif
 
 void CheckSettingLookupInvariants(const std::string& help_all)
 {
@@ -1117,26 +1028,8 @@ void CheckSettingsTableDocsAndCli()
         .config_name = "bof3",
     };
     const std::string help_all = HelpText(true, test_game);
-#if BOF3_FEATURE_HUD
     CheckHudOptions(help_all);
-#endif
-#if BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_FAST_FORWARD &&                 \
-    BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD && BOF3_FEATURE_INPUT_DISPLAY &&          \
-    BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER && BOF3_FEATURE_CRASH_BACKUP &&         \
-    BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO && BOF3_FEATURE_FAST_CD_LOAD &&          \
-    BOF3_FEATURE_WIDESCREEN && BOF3_FEATURE_VIDEO_FILTERS && BOF3_FEATURE_TEXTURE_SCALE &&         \
-    BOF3_FEATURE_AUDIO_FILTERS
-#if !BOF3_FEATURE_REWIND && !BOF3_FEATURE_FSR1
-    const fs::path docs_dir = fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs";
-    CheckGeneratedDocBlock(docs_dir / "settings.md", "<!-- BEGIN GENERATED:settings -->\n\n",
-                           "\n\n<!-- END GENERATED:settings -->", FormatSettingsTomlMarkdown());
-    CheckGeneratedDocBlock(docs_dir / "tiers.md", "<!-- BEGIN GENERATED:tiers -->\n\n",
-                           "\n<!-- END GENERATED:tiers -->", FormatFeaturesMarkdown());
-#endif
-#endif
-    CheckCompiledOutSettingsAndCli(help_all);
     CheckSettingLookupInvariants(help_all);
-#if BOF3_FEATURE_FAST_FORWARD
     if (const SettingSpec* ff = FindSetting("gameplay.fast_forward_speed");
         ff != nullptr && ff->normalize_int != nullptr)
     {
@@ -1149,7 +1042,6 @@ void CheckSettingsTableDocsAndCli()
         CHECK(ff->normalize_int(32) == 32);
         CHECK(ff->normalize_int(64) == 32);
     }
-#endif
 }
 
 void CheckPresentLayout()
@@ -1202,7 +1094,6 @@ void CheckPresentLayout()
 
 void CheckSceneLighting(const fs::path& folder)
 {
-#if BOF3_FEATURE_VIDEO_FILTERS
     const auto file = folder / "lighting.toml";
     std::ofstream(file) << R"([video]
 radiance_cascades = "high"
@@ -1239,14 +1130,10 @@ footstep_particles = true
     CHECK(SaveSettings(file, moonlit));
     const auto restored = ReadSettings(file);
     CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist);
-#else
-    (void)folder;
-#endif
 }
 
 void CheckGlowPalette(const fs::path& folder)
 {
-#if BOF3_FEATURE_VIDEO_FILTERS
     const auto file = folder / "glow.toml";
     std::ofstream(file) << "[video]\ndisplay_effect = \"cool_shadows\"\n";
     CHECK(ReadSettings(file).display_effect ==
@@ -1264,9 +1151,6 @@ void CheckGlowPalette(const fs::path& folder)
         std::ofstream(file) << "[glow]\ncolors = " << invalid << "\n";
         CHECK(ReadSettings(file).glow_colors == Settings{}.glow_colors);
     }
-#else
-    (void)folder;
-#endif
 }
 
 void CheckSettingAliases(const fs::path& folder)
@@ -1280,12 +1164,9 @@ void CheckSettingAliases(const fs::path& folder)
                               << "fast_run = true\n"
                               << "fairy_speed = 3\n";
     const Settings legacy = ReadSettings(alias_file);
-    constexpr bool kFastLoadAvailable = BOF3_FEATURE_FAST_CD_LOAD != 0;
-    CHECK(legacy.fix_desert_notes && legacy.fast_cd_load == kFastLoadAvailable &&
+    CHECK(legacy.fix_desert_notes && legacy.fast_cd_load &&
           legacy.rng_mode == machine::RngMode::Permuted);
-#if BOF3_FEATURE_CHEATS
     CHECK(legacy.cheats.fast_run && legacy.cheats.fairy_speed == 3);
-#endif
     std::ofstream(alias_file) << "[gameplay]\n"
                               << "fix_desert_notes = true\n"
                               << "[fixes]\n"
@@ -1293,28 +1174,21 @@ void CheckSettingAliases(const fs::path& folder)
     CHECK(!ReadSettings(alias_file).fix_desert_notes);
     CHECK(SaveSettings(alias_file, legacy));
     const Settings roundtrip = ReadSettings(alias_file);
-    CHECK(roundtrip.fix_desert_notes && roundtrip.fast_cd_load == kFastLoadAvailable &&
+    CHECK(roundtrip.fix_desert_notes && roundtrip.fast_cd_load &&
           roundtrip.rng_mode == machine::RngMode::Permuted);
-#if BOF3_FEATURE_CHEATS
     CHECK(roundtrip.cheats.fast_run && roundtrip.cheats.fairy_speed == 3);
-#endif
 }
 
 void CheckFastForwardAndMessageSpeed(const fs::path& folder)
 {
     (void)folder;
-#if BOF3_FEATURE_FAST_FORWARD || BOF3_FEATURE_FAST_STORY
     const fs::path speed_file = folder / "speed.toml";
-#endif
-#if BOF3_FEATURE_FAST_FORWARD
     for (const int speed : {0, 2, 3, 4, 8, 16, 32, 99})
     {
         CHECK(UpdateConfigSection(speed_file, "gameplay",
                                   std::format("fast_forward_speed = {}\n", speed)));
         CHECK(std::cmp_equal(ReadSettings(speed_file).fast_forward_speed, std::min(speed, 32)));
     }
-#endif
-#if BOF3_FEATURE_FAST_STORY
     CHECK(UpdateConfigSection(speed_file, "gameplay", "fast_story = true\n"));
     CHECK(ReadSettings(speed_file).message_speed == kInstantMessageSpeed);
     CHECK(
@@ -1325,7 +1199,6 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     Settings cli_settings;
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--fast-story"}), cli_settings));
     CHECK(cli_settings.message_speed == kInstantMessageSpeed);
-#endif
     CheckSettingAliases(folder);
 }
 
@@ -1397,9 +1270,7 @@ void CheckSettingsFile()
                                         << "[input.keys]\ncross = \"J\"\n";
     const Settings good = ReadSettings(folder / "good.toml");
     CHECK(good.disc == "/games/bof3");
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(good.internal_res == 2);
-#endif
     CHECK(good.window_width == 960 && good.window_height == 720 && good.log_level == "warn");
     CHECK(ReadSettings(folder / "absent.toml").disc.empty());
     CHECK(ReadSettings({}).disc.empty());
@@ -1420,9 +1291,7 @@ void CheckSettingsFile()
     const Settings updated = ReadSettings(folder / "good.toml");
     CHECK(updated.disc == "/discs/updated" && updated.window_width == 960 &&
           updated.window_height == 720);
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(updated.internal_res == 2);
-#endif
     Keybindings kept;
     std::string error;
     CHECK(LoadKeybindingsFile(folder / "good.toml", kept, error));
@@ -1444,21 +1313,16 @@ void CheckCliOverridesAndConfigPath()
     CHECK(ResolveConfigPath(resolved_cfg, folder, "bof3") == (folder / "bof3.toml"));
     Settings cli_applied;
     const Options override_opt =
-        Parse({"bof3", "--fullscreen",
-#if BOF3_FEATURE_WIDESCREEN
-               "--set", "video.aspect=crop_16_9",
-#endif
-               "--set", "audio.volume=0.5", "--set", "gameplay.title_settings_shortcut=false"});
+        Parse({"bof3", "--fullscreen", "--set", "video.aspect=crop_16_9", "--set",
+               "audio.volume=0.5", "--set", "gameplay.title_settings_shortcut=false"});
     std::string override_err;
     CHECK(cli_applied.title_settings_shortcut);
     CHECK(ApplyCliSettingOverrides(override_opt, cli_applied, &override_err));
     CHECK(!cli_applied.title_settings_shortcut);
     constexpr float kHalfVolume = 0.5F;
     CHECK(cli_applied.fullscreen && std::abs(cli_applied.volume - kHalfVolume) < 0.01F);
-#if BOF3_FEATURE_WIDESCREEN
     constexpr int kCropAspectMode = 3;
     CHECK(cli_applied.aspect_mode == kCropAspectMode);
-#endif
     CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
 
     fs::create_directories(folder);
@@ -1477,7 +1341,6 @@ void CheckCliOverridesAndConfigPath()
     fs::remove_all(folder);
 }
 
-#if BOF3_FEATURE_REWIND
 void CheckRewindScrub()
 {
     core::RewindBuffer rewind(
@@ -1495,7 +1358,6 @@ void CheckRewindScrub()
     rewind.TruncateTo(3U);
     CHECK(rewind.Size() == 3U && rewind.VSyncAt(2U) == 30U);
 }
-#endif
 
 void CheckRejectedSlotWrites(const fs::path& slot, const std::vector<std::uint8_t>& bytes)
 {
@@ -1596,9 +1458,7 @@ void CheckSaveStateSlotsAndRewind()
     CHECK(loaded.Header().vsync_count == 999U);
     CheckCorruptSaveSlot(slot1);
     fs::remove_all(folder);
-#if BOF3_FEATURE_REWIND
     CheckRewindScrub();
-#endif
 }
 
 std::vector<std::string> ReadLines(const fs::path& file, std::size_t mask)
@@ -1692,7 +1552,6 @@ void CheckSearchOrder()
     const std::vector<fs::path> want = {"/exe", "/cwd", "/configured"};
     CHECK(DiscCandidates(settings, "/exe", "/cwd") == want);
 
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(EffectiveInternalRes(options, settings) == 3);
 
     options.dump_at = {VBlankAnchor{.event = {}, .offset = 60}};
@@ -1700,12 +1559,6 @@ void CheckSearchOrder()
     options.internal_res = 4;
     options.internal_res_given = true;
     CHECK(EffectiveInternalRes(options, settings) == 4);
-#else
-    CHECK(EffectiveInternalRes(options, settings) == 1);
-    options.internal_res = 4;
-    options.internal_res_given = true;
-    CHECK(EffectiveInternalRes(options, settings) == 1);
-#endif
 }
 
 void CheckKeybindings()
@@ -2097,7 +1950,6 @@ void CheckDecoupledHostLoopMetrics()
     CHECK(std::fabs(s.sim_avg_ms - kSimCostMs) < 0.05F);
 }
 
-#if BOF3_FEATURE_CHEATS
 void CheckTurboConfirmAndClamp()
 {
     CHECK(ClampCheatMultiplier(-5) == kMinCheatMultiplier);
@@ -2135,7 +1987,6 @@ void CheckTurboConfirmAndClamp()
     CHECK(turbo.Apply(kCross | kUp, false, after_delay + 3, kCross) == (kCross | kUp));
     CHECK(turbo.held_frames == 0U);
 }
-#endif
 
 class FeatureProbe final : public CFlagFeature
 {
@@ -2276,11 +2127,6 @@ void CheckDigestLogStartFailure()
     CHECK(trace == expected);
 }
 
-#if BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_FAST_FORWARD &&                 \
-    BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD && BOF3_FEATURE_INPUT_DISPLAY &&          \
-    BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER && BOF3_FEATURE_CRASH_BACKUP &&         \
-    BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO && BOF3_FEATURE_WIDESCREEN &&            \
-    BOF3_FEATURE_VIDEO_FILTERS && BOF3_FEATURE_TEXTURE_SCALE && BOF3_FEATURE_AUDIO_FILTERS
 std::size_t CurrentHeapUsedBytes()
 {
 #if defined(__GLIBC__)
@@ -2355,9 +2201,7 @@ void CheckFeatureCatalogAndVanillaState(std::span<IFeature* const> all)
 void CheckVanillaFeaturesOff(const fs::path& tmp)
 {
     CCheats cheats;
-#if BOF3_FEATURE_REWIND
     CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
-#endif
     CFastForwardFeature ff;
     CInputDisplayFeature input_disp;
     CScreenshotFeature shot;
@@ -2377,13 +2221,10 @@ void CheckVanillaFeaturesOff(const fs::path& tmp)
     CAudioFiltersFeature audio_filters;
 
     const std::vector<IFeature*> all = {
-        &cheats,
-#if BOF3_FEATURE_REWIND
-        &rewind,
-#endif
-        &ff,         &input_disp, &shot,          &crash_rec,    &hud,
-        &backup,     &area_save,  &fast_story,    &battle_ff,    &logo_skip,
-        &widescreen, &tex_scale,  &video_filters, &audio_filters};
+        &cheats,       &rewind,    &ff,         &input_disp, &shot,
+        &crash_rec,    &hud,       &backup,     &area_save,  &fast_story,
+        &battle_ff,    &logo_skip, &widescreen, &tex_scale,  &video_filters,
+        &audio_filters};
     CFeatureRegistry reg;
     for (IFeature* f : all)
     {
@@ -2397,7 +2238,6 @@ void CheckVanillaFeaturesOff(const fs::path& tmp)
     reg.DisableAll();
 }
 
-#if BOF3_FEATURE_REWIND
 void CheckPayForUseRewind()
 {
     CRewindFeature rewind(core::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
@@ -2412,7 +2252,6 @@ void CheckPayForUseRewind()
                               }
                           });
 }
-#endif
 
 void CheckPayForUseFeatures()
 {
@@ -2420,9 +2259,7 @@ void CheckPayForUseFeatures()
     const fs::path tmp = fs::temp_directory_path() / ("bof3-pfu-" + std::to_string(stamp));
     fs::create_directories(tmp);
     CheckVanillaFeaturesOff(tmp);
-#if BOF3_FEATURE_REWIND
     CheckPayForUseRewind();
-#endif
     CCrashRecorderFeature crash_rec;
     crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
     CHudFeature hud;
@@ -2747,7 +2584,6 @@ void CheckFeatureBehaviors()
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
     CheckFaithfulLookPresetMatchesVanilla();
 }
-#endif
 
 void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
                      std::uint64_t want)
@@ -3032,21 +2868,13 @@ void TestOptions()
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();
-#if BOF3_FEATURE_CHEATS
     CheckTurboConfirmAndClamp();
-#endif
     CheckPresentLayout();
     CheckFeatureRegistryLifecycle();
     CheckFeatureRegistryRollback();
     CheckDigestLogStartFailure();
-#if BOF3_FEATURE_CHEATS && BOF3_FEATURE_FAST_STORY && BOF3_FEATURE_FAST_FORWARD &&                 \
-    BOF3_FEATURE_BATTLE_FAST_FORWARD && BOF3_FEATURE_HUD && BOF3_FEATURE_INPUT_DISPLAY &&          \
-    BOF3_FEATURE_SCREENSHOT && BOF3_FEATURE_CRASH_RECORDER && BOF3_FEATURE_CRASH_BACKUP &&         \
-    BOF3_FEATURE_AUTO_SAVE_AREA && BOF3_FEATURE_SKIP_LOGO && BOF3_FEATURE_WIDESCREEN &&            \
-    BOF3_FEATURE_VIDEO_FILTERS && BOF3_FEATURE_TEXTURE_SCALE && BOF3_FEATURE_AUDIO_FILTERS
     CheckPayForUseFeatures();
     CheckFeatureBehaviors();
-#endif
     CheckAudioLowPass();
     CheckTone<float>(1.0F);
     CheckTone<std::int16_t>(std::numeric_limits<std::int16_t>::max());

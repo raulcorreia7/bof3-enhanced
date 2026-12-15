@@ -5,22 +5,16 @@
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
 
-#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 #include "base/arena.h"
-#endif
 #include "base/clock.h"
 #include "base/log.h"
 #include "base/profile.h"
-#if BOF3_FEATURE_CHEATS
-#include "features/cheats/cheats.h"
-#endif
-#if BOF3_FEATURE_CRASH_RECORDER
-#include "runtime/diagnostics/crash.h"
-#endif
 #include "base/worker.h"
+#include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/diagnostics/crash.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/diagnostics/metrics.h"
 #include "runtime/game.h"
@@ -194,12 +188,10 @@ void NotifyStartSnapshotRestored(Session& app, machine::Machine& machine)
     app.live_audio.Flush();
     app.live_audio.ArmSmoothRamp();
     app.overlay.ResetRewindHistory(machine.VSync());
-#if BOF3_FEATURE_CRASH_RECORDER
     if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
     {
         reporter->MarkRestoredTimeline();
     }
-#endif
 }
 
 void ApplyStartSnapshot(Session& app, machine::Machine& machine,
@@ -223,9 +215,7 @@ void ApplyStartSnapshot(Session& app, machine::Machine& machine,
         app.crash_backup_restore = false;
         core::Log::Info("state", R"(resumed crash backup "{}")",
                         app.options.load_snapshot.string());
-#if BOF3_FEATURE_CRASH_BACKUP
         app.crash_backup.ResolvePendingRecovery();
-#endif
     }
     else if (result != psx::SnapshotError::Ok && app.crash_backup_restore)
     {
@@ -269,7 +259,6 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, machine::Machine& machine)
     }
 }
 
-#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 bool CaptureMachineSnapshot(const machine::Machine& machine, SnapshotFileWriter& writer,
                             const std::filesystem::path& path, DiskWorker* worker)
 {
@@ -288,7 +277,6 @@ bool CaptureMachineSnapshot(const machine::Machine& machine, SnapshotFileWriter&
     }
     return writer.Commit(path, worker, view);
 }
-#endif
 
 void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machine,
                                      const machine::VBlankStep& step)
@@ -297,7 +285,6 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     {
         return;
     }
-#if BOF3_FEATURE_CRASH_RECORDER
     if (CCrashReporter* reporter = app.flight.Reporter();
         reporter != nullptr && reporter->CapturesSnapshots() &&
         step.frame >= app.next_flight_snapshot_frame)
@@ -308,8 +295,6 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
             app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
         }
     }
-#endif
-#if BOF3_FEATURE_CRASH_BACKUP
     const std::size_t img_count = machine.Images().Installed().size();
     if (app.crash_backup.ShouldCapture(step.vsync, img_count) &&
         CaptureMachineSnapshot(machine, app.crash_backup.Writer(), app.crash_backup.BackupPath(),
@@ -317,15 +302,12 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     {
         app.crash_backup.RecordCapture(step.vsync, img_count);
     }
-#endif
-#if BOF3_FEATURE_AUTO_SAVE_AREA
     if (app.auto_save_area.ShouldCapture(step.vsync) &&
         CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
                                &SharedDiskWorker()))
     {
         app.auto_save_area.MarkCaptured();
     }
-#endif
     (void)app;
 }
 
@@ -374,16 +356,11 @@ void ObserveVBlank(Session& app, const machine::Machine& machine, const machine:
 
 unsigned TurboSpeed(const Session& app)
 {
-#if BOF3_FEATURE_FAST_FORWARD
     if (app.options.vanilla || app.options.turbo < kMinFastForwardSpeed)
     {
         return 0U;
     }
     return std::min(app.options.turbo, kMaxFastForwardSpeed);
-#else
-    (void)app;
-    return 0U;
-#endif
 }
 
 machine::BattleHealth BeforeFeedback(const Session& app)
@@ -480,13 +457,11 @@ machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
         std::_Exit(1);
     }
     UpdateFlightRuntimeSettings(app);
-#if BOF3_FEATURE_CRASH_RECORDER
     CCrashReporter* reporter = app.flight.Reporter();
     if (reporter != nullptr)
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
     }
-#endif
     constexpr float kNsPerUs = 1000.0F;
     const auto step_t0 = std::chrono::steady_clock::now();
     machine::VBlankStep step = RunGameStep(app, machine, pads);
@@ -501,12 +476,10 @@ machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
         app.audio_out.Write(pcm);
         UpdateSnapshotTimeline(app, machine, step);
     }
-#if BOF3_FEATURE_CRASH_RECORDER
     if (reporter != nullptr)
     {
         reporter->NoteFrame(step.frame);
     }
-#endif
     if (step.running)
     {
         ObserveVBlank(app, machine, step);
@@ -544,21 +517,13 @@ unsigned FastForwardSpeed(const Session& app)
     {
         return turbo;
     }
-#if BOF3_FEATURE_BATTLE_FAST_FORWARD
     return std::max(
         {TitleLoadSpeed(app), app.overlay.FastForwardSteps(), app.battle_ff.ActiveSteps()});
-#else
-    return std::max(TitleLoadSpeed(app), app.overlay.FastForwardSteps());
-#endif
 }
 
 bool IsFastForwardUncapped(const Session& app)
 {
-#if BOF3_FEATURE_BATTLE_FAST_FORWARD
     return app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped();
-#else
-    return app.overlay.IsUncappedFastForward();
-#endif
 }
 
 unsigned AudioDecimationFor(const Session& app, bool uncapped)
@@ -663,12 +628,10 @@ public:
     bool HandlePaused(Session& app) override
     {
         const bool paused = app.overlay.IsPaused();
-#if BOF3_FEATURE_CRASH_RECORDER
         if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
         {
             reporter->SetPaused(paused);
         }
-#endif
         m_loop.SetPaused(paused);
         if (!paused)
         {
@@ -830,9 +793,7 @@ public:
         }
         if (m_host.HandlePaused(m_app))
         {
-#if BOF3_FEATURE_CHEATS
             m_turbo_confirm.Reset();
-#endif
             return true;
         }
         if (!m_app.machine)
@@ -880,11 +841,9 @@ private:
             }
             step_pads.port1 = m_app.overlay.FilterTitleSettingsPad(step_pads.port1);
         }
-#if BOF3_FEATURE_CHEATS
         step_pads.port1 = m_turbo_confirm.Apply(
             step_pads.port1, live_input && Windowed(m_app.options) && m_app.settings.turbo_confirm,
             m_app.frame, psx::PadBit::kCross);
-#endif
         return step_pads;
     }
 
@@ -935,9 +894,7 @@ private:
 
     Session& m_app;
     IHost& m_host;
-#if BOF3_FEATURE_CHEATS
     TurboConfirm m_turbo_confirm{};
-#endif
 };
 
 } // namespace

@@ -136,10 +136,10 @@ jobs:
           name: linux-lint-context
           path: lint-context.tar.gz
           retention-days: 1
-      - name: Build and test minimal hosted targets (linux-x64)
+      - name: Build and test hosted targets without decomp (linux-x64)
         if: needs.changes.outputs.full_ci == 'true'
         run: |
-          cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF -DBOF3_FEATURES=none
+          cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF
           cmake --build build/host-none --target all all_verify_interface_header_sets
           ctest --test-dir build/host-none --no-tests=error --output-on-failure
       - if: github.ref == 'refs/heads/main'
@@ -303,7 +303,7 @@ jobs:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
-          cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF -DBOF3_FEATURES=all
+          cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF
           cmake --build build/host-asan --target all all_verify_interface_header_sets
           ctest --test-dir build/host-asan --no-tests=error --output-on-failure
       - if: github.ref == 'refs/heads/main'

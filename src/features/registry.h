@@ -1,14 +1,8 @@
 #pragma once
 
-#if BOF3_FEATURE_REWIND
 #include "features/rewind/rewind.h"
-#endif
-#if BOF3_FEATURE_CRASH_RECORDER
 #include "runtime/diagnostics/crash.h"
-#endif
-#if BOF3_FEATURE_HUD
 #include "runtime/diagnostics/metrics.h"
-#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -130,7 +124,6 @@ private:
     bool m_enabled = false;
 };
 
-#if BOF3_FEATURE_REWIND
 class CRewindFeature final : public IFeature
 {
 public:
@@ -158,9 +151,7 @@ private:
     core::RewindConfig m_config{};
     std::unique_ptr<core::RewindBuffer> m_buffer;
 };
-#endif
 
-#if BOF3_FEATURE_CRASH_RECORDER
 class CCrashRecorderFeature final : public IFeature
 {
 public:
@@ -186,9 +177,7 @@ private:
     CrashReporterConfig m_config{};
     std::unique_ptr<CCrashReporter> m_reporter;
 };
-#endif
 
-#if BOF3_FEATURE_HUD
 class CHudFeature final : public IFeature
 {
 public:
@@ -213,17 +202,13 @@ public:
 private:
     std::unique_ptr<MetricsTracker> m_metrics;
 };
-#endif
 
-#if BOF3_FEATURE_FAST_FORWARD
 class CFastForwardFeature final : public CFlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_forward"; }
 };
-#endif
 
-#if BOF3_FEATURE_INPUT_DISPLAY
 class CInputDisplayFeature final : public CFlagFeature
 {
 public:
@@ -231,9 +216,7 @@ public:
 
     void OnSettings(const Settings& settings) override;
 };
-#endif
 
-#if BOF3_FEATURE_SCREENSHOT
 class CScreenshotFeature final : public CFlagFeature
 {
 public:
@@ -241,9 +224,7 @@ public:
 
     [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
 };
-#endif
 
-#if BOF3_FEATURE_WIDESCREEN
 class CWidescreenFeature final : public IFeature
 {
 public:
@@ -279,9 +260,7 @@ private:
     int m_aspect_mode = kDefaultAspectMode;
     int m_widescreen_mode = 0;
 };
-#endif
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 struct VideoFilterState
 {
     int texture_filter = 0;
@@ -345,9 +324,7 @@ private:
     ApplyFn m_apply = nullptr;
     VideoFilterState m_state{};
 };
-#endif
 
-#if BOF3_FEATURE_TEXTURE_SCALE
 class CTextureScaleFeature final : public IFeature
 {
 public:
@@ -370,9 +347,7 @@ private:
     int m_scale = 0;
     int m_algo = 0;
 };
-#endif
 
-#if BOF3_FEATURE_AUDIO_FILTERS
 class CAudioFiltersFeature final : public IFeature
 {
 public:
@@ -402,9 +377,7 @@ private:
     int m_character = 0;
     std::string m_device;
 };
-#endif
 
-#if BOF3_FEATURE_CRASH_BACKUP || BOF3_FEATURE_AUTO_SAVE_AREA
 class SnapshotFileWriter
 {
 public:
@@ -418,9 +391,7 @@ public:
 private:
     std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
 };
-#endif
 
-#if BOF3_FEATURE_CRASH_BACKUP
 class CCrashBackupFeature final : public CFlagFeature
 {
 public:
@@ -490,9 +461,7 @@ private:
 
     void ClaimMarker();
 };
-#endif
 
-#if BOF3_FEATURE_FAST_STORY
 class CFastStoryFeature final : public CFlagFeature
 {
 public:
@@ -512,9 +481,7 @@ private:
     ApplyFn m_apply = nullptr;
     int m_message_speed = 1;
 };
-#endif
 
-#if BOF3_FEATURE_BATTLE_FAST_FORWARD
 class CBattleFastForwardFeature final : public CFlagFeature
 {
 public:
@@ -540,9 +507,7 @@ private:
     unsigned m_speed = 4U;
     bool m_in_battle = false;
 };
-#endif
 
-#if BOF3_FEATURE_SKIP_LOGO
 class CLogoSkipFeature final : public CFlagFeature
 {
 public:
@@ -559,9 +524,7 @@ public:
 private:
     machine::Machine* m_machine = nullptr;
 };
-#endif
 
-#if BOF3_FEATURE_AUTO_SAVE_AREA
 class CAutoSaveAreaFeature final : public CFlagFeature
 {
 public:
@@ -595,12 +558,10 @@ private:
     std::uint64_t m_settle_target_vsync = 0U;
     bool m_pending_capture = false;
 };
-#endif
 
 struct FeatureModuleEntry
 {
     std::string_view name;
-    std::string_view cmake_option;
     bool vanilla_off = true;
 };
 

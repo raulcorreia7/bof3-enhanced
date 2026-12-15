@@ -6,12 +6,10 @@
 #include "console/kernel/vsync.h"
 #include "console/spu/audio.h"
 
-#if BOF3_FEATURE_REWIND
-#include "features/rewind/rewind.h"
-#endif
 #include "base/math.h"
 #include "base/sys_stats.h"
 #include "features/registry.h"
+#include "features/rewind/rewind.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
@@ -147,7 +145,6 @@ void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
 
 void RefreshRewindMetrics(OverlayState& ov) noexcept
 {
-#if BOF3_FEATURE_REWIND
     const core::RewindBuffer* rewind = overlay_detail::ActiveRewind(ov);
     ov.metrics.rewind_budget_mb =
         rewind != nullptr ? static_cast<float>(rewind->MemoryBudgetBytes()) / kBytesPerMb : 0.0F;
@@ -155,9 +152,6 @@ void RefreshRewindMetrics(OverlayState& ov) noexcept
         rewind != nullptr ? static_cast<float>(rewind->MemoryBytes()) / kBytesPerMb : 0.0F;
     ov.metrics.rewind_frames = overlay_detail::RewindFrameCount(ov);
     ov.metrics.rewind_seconds = overlay_detail::RewindBufferedSeconds(ov);
-#else
-    (void)ov;
-#endif
 }
 
 void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
@@ -1000,7 +994,6 @@ void SaveCurrentSettings(OverlayState& ov)
         return;
     }
     ApplyOverlayRuntimeSettings(ov);
-#if BOF3_FEATURE_REWIND
     if (!ov.cfg.settings->rewind_enabled)
     {
         ov.rewind_has_cancel = false;
@@ -1008,7 +1001,6 @@ void SaveCurrentSettings(OverlayState& ov)
         ov.last_rewind_sites.reset();
         std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
-#endif
     ov.settings_save_dirty = true;
     ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
 }
@@ -1021,11 +1013,7 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov)
     }
     ApplyRuntimeSettings(*ov.cfg.settings, ov.cfg.audio);
     SyncEffectiveAudio(ov);
-#if BOF3_FEATURE_FAST_CD_LOAD
     psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load);
-#else
-    psx::SetFastCdLoad(false);
-#endif
     if (ov.cfg.on_settings_changed)
     {
         ov.cfg.on_settings_changed();
@@ -1177,12 +1165,10 @@ void OverlayController::Close()
     frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, nullptr);
     m_bridge.reset();
     ReleaseGpuResources(ov);
-#if BOF3_FEATURE_REWIND
     ov.rewind_has_cancel = false;
     ov.rewind_cancel_vsync = 0;
     ov.last_rewind_sites.reset();
     std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
-#endif
     ov.installed = false;
 }
 
@@ -1360,7 +1346,6 @@ namespace
 {
 void ApplyRuntimeVideoSettings(const Settings& settings)
 {
-#if BOF3_FEATURE_VIDEO_FILTERS
     frontend::SetInternalResolution(settings.internal_res);
     frontend::SetPresentLinearFilter(settings.linear_filter);
     frontend::SetOutputFilter(settings.present_shader);
@@ -1373,27 +1358,8 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
     frontend::SetTexturePolicy(settings.texture_policy);
     frontend::SetDitherMode(settings.dither_mode);
     frontend::SetColor24Bit(settings.color_24bit);
-#else
-    frontend::SetInternalResolution(1U);
-    frontend::SetPresentLinearFilter(false);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
-    frontend::SetTexturePolicy(0);
-    frontend::SetDitherMode(0);
-    frontend::SetColor24Bit(false);
-#endif
-#if BOF3_FEATURE_WIDESCREEN
     frontend::SetAspectMode(settings.aspect_mode);
-#else
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::ConsolePar));
-    frontend::SetWidescreenExtraCols(0);
-#endif
-#if BOF3_FEATURE_TEXTURE_SCALE
     frontend::SetTextureScale(settings.texture_scale);
-#else
-    frontend::SetTextureScale(0);
-#endif
     frontend::SetFullscreen(settings.fullscreen);
     frontend::SetFlashReduction(settings.flash_reduction);
     frontend::SetVsyncMode(settings.vsync_mode);
@@ -1406,11 +1372,7 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
     constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
     const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
     ApplyRuntimeVideoSettings(settings);
-#if BOF3_FEATURE_FAST_CD_LOAD
     psx::SetFastCdLoad(settings.fast_cd_load);
-#else
-    psx::SetFastCdLoad(false);
-#endif
     psx::SetAudioMusicVolume(settings.music_volume);
     psx::SetAudioSfxVolume(settings.sfx_volume);
     if (audio != nullptr)
@@ -1419,10 +1381,6 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
         audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
         audio->SetMuted(settings.muted);
         audio->SetOutputMuted(settings.mute_output);
-#if !BOF3_FEATURE_AUDIO_FILTERS
-        audio->SetLowPassEnabled(false);
-        audio->SetDeviceName(settings.audio_device);
-#endif
     }
 }
 

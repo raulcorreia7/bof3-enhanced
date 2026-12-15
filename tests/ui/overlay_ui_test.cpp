@@ -9,9 +9,7 @@
 #include "features/cheats/cheats.h"
 #include "features/mods/v1/manifest.h"
 #include "features/registry.h"
-#if BOF3_FEATURE_REWIND
 #include "features/rewind/rewind.h"
-#endif
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -1865,21 +1863,16 @@ void TestModsRuntimeSettings()
     CHECK(model.sub_rows.size() == 1U && model.sub_rows.front().help == "Changes video settings.");
     step(kOk);
     CHECK(enabled && applied == startup_applies + 1);
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(frontend::MotionInterpolationEnabled());
-#endif
     step(kOk);
     CHECK(!enabled && applied == startup_applies + 2 && !ov.settings_save_dirty);
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(!frontend::MotionInterpolationEnabled());
-#endif
     ov.active_backend = nullptr;
     controller.Close();
     CHECK(!std::filesystem::exists(cfg.settings_file));
     std::filesystem::remove_all(temp);
 }
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 void CheckPresets(const ui::Row& preset)
 {
     CHECK(preset.get() == 0);
@@ -1889,11 +1882,9 @@ void CheckPresets(const ui::Row& preset)
         CHECK(preset.get() == i);
     }
 }
-#endif
 
 void TestExperimentalDisplay()
 {
-#if BOF3_FEATURE_VIDEO_FILTERS
     OverlayState ov;
     Settings settings;
     ov.cfg.settings = &settings;
@@ -1937,7 +1928,6 @@ void TestExperimentalDisplay()
     ov.cfg.vanilla = true;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.sub_rows.empty());
-#endif
 }
 
 void TestLocalizedSubmenus()
@@ -2203,10 +2193,8 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Texture Filter"));
     CHECK(has_sub("Texture Policy"));
-#if BOF3_FEATURE_VIDEO_FILTERS
     CHECK(has_sub("Precise Geometry"));
     CHECK(has_sub("Experimental Motion Smoothing"));
-#endif
     StepMenuPad(canvas, ov, kBack);
     CheckSoundTabPad(canvas, ov, settings);
 }
@@ -2535,11 +2523,7 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(HasRowLabel(model[kTabPlay], "Soft Reset"));
     CHECK(HasRowLabel(model[kTabPlay], "Return to Title"));
     CHECK(!HasRowLabel(model[kTabPlay], "Reset All Settings"));
-#if BOF3_FEATURE_REWIND
     CHECK(HasRowLabel(model[kTabGameplay], "Autosave & Rewind"));
-#else
-    CHECK(HasRowLabel(model[kTabGameplay], "Autosave"));
-#endif
     CHECK(HasRowLabel(model[kTabGameplay], "Fast-Forward Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Message Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Reset All Settings"));
@@ -2838,7 +2822,6 @@ void CheckRadialConfirm(const Gui& gui, OverlayState& ov, Settings& settings)
     overlay_detail::UpdateRadial(ov, {});
 }
 
-#if BOF3_FEATURE_CHEATS
 void TestRadialCheatsWithoutToasts()
 {
     using overlay_detail::OverlayCommand;
@@ -2866,7 +2849,6 @@ void TestRadialCheatsWithoutToasts()
           s_applied.drop_rate_multiplier == 2 && s_applied.item_multiplier == 2);
     CHECK_MSG(ov.toasts.empty(), std::to_string(ov.toasts.size()) + " cheat toasts");
 }
-#endif
 
 void TestRadialSettingsAndBounds()
 {
@@ -3394,7 +3376,6 @@ void TestFrameTargetFollowsRegion()
     CHECK(metrics.VBlankHz() == 50.0F);
 }
 
-#if BOF3_FEATURE_REWIND
 void TestRewindSecondsReadLiveBuffer()
 {
     Settings settings;
@@ -3423,7 +3404,6 @@ void TestRewindSecondsReadLiveBuffer()
     controller.Close();
     buffer.reset();
 }
-#endif
 
 void CheckSaveAlwaysDeferredFlows(OverlayController& controller, OverlayState& ov,
                                   machine::CardSaveReadiness& readiness, int& open_calls,
@@ -3501,7 +3481,6 @@ void TestSaveAlwaysSettleQueueAndCancel()
 
 void TestRewindResetCancelAndLiveOffset()
 {
-#if BOF3_FEATURE_REWIND
     Settings settings;
     settings.rewind_enabled = true;
     auto buffer = std::make_unique<core::RewindBuffer>();
@@ -3532,10 +3511,8 @@ void TestRewindResetCancelAndLiveOffset()
     overlay_detail::CancelRewindBar(ov);
     CHECK(ov.mode == OverlayMode::Hidden && !ov.rewind_has_cancel && ov.rewind_cancel_snap.empty());
     controller.Close();
-#endif
 }
 
-#if BOF3_FEATURE_CHEATS
 struct FakePartyEditorRoster
 {
     std::array<machine::CharacterSnapshot, 2> chars{};
@@ -3838,7 +3815,6 @@ void TestPartyEditorSubView()
     CheckPartyStatRows(model);
     CheckPartyEditorBack(ov);
 }
-#endif
 
 void CheckSaveGridErgonomics(const ui::Canvas& canvas, OverlayState& ov)
 {
@@ -3922,7 +3898,6 @@ void TestGamerOverlayErgonomics()
     CheckSaveGridErgonomics(canvas, ov);
     CheckBindingsErgonomics(canvas, ov);
 
-#if BOF3_FEATURE_REWIND
     constexpr int kPlayTabIndex = static_cast<int>(OverlayTab::Play);
     settings.rewind_enabled = false;
     overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
@@ -3932,7 +3907,6 @@ void TestGamerOverlayErgonomics()
     StepMenuPad(canvas, ov, kR);
     StepMenuPad(canvas, ov, kOk);
     CHECK(settings.rewind_enabled && !ov.menu.dialog);
-#endif
 
     // 4. Radial-assignable Soft Reset & Return to Title open safe confirmation dialogs.
     overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::PromptReturnToTitle);
@@ -4087,9 +4061,7 @@ void RunCoreOverlayTests()
     TestSaveThumbnailBackendLifetime();
     TestSaveRequestsWaitForSnapshotBoundary();
     TestFrameTargetFollowsRegion();
-#if BOF3_FEATURE_REWIND
     TestRewindSecondsReadLiveBuffer();
-#endif
     TestRewindResetCancelAndLiveOffset();
     TestSaveAlwaysSettleQueueAndCancel();
     TestNavigation();
@@ -4133,10 +4105,8 @@ void RunInteractionAndThemeTests()
     TestSubviewBackRearmsHeldNavigation();
     TestPadOnlySimulation();
     TestRadialSettingsAndBounds();
-#if BOF3_FEATURE_CHEATS
     TestRadialCheatsWithoutToasts();
     TestPartyEditorSubView();
-#endif
     TestGamerOverlayErgonomics();
     TestStructuralThemes();
     TestRebindKeys();

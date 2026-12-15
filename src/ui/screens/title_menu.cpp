@@ -1,15 +1,13 @@
 #include "console/pad_bits.h"
 
+#include "platform/video/tex_upscale.h"
+#include "platform/video/video.h"
+#include "runtime/game.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
-#if BOF3_FEATURE_TEXTURE_SCALE
-#include "platform/video/tex_upscale.h"
-#endif
-#include "platform/video/video.h"
-#include "runtime/game.h"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +48,6 @@ bool UsesGameLettering(std::string_view label)
 
 int TitleArtScale(const Settings* settings)
 {
-#if BOF3_FEATURE_TEXTURE_SCALE
     if (settings != nullptr &&
         (settings->texture_scale == static_cast<int>(frontend::TextureScale::Scale2x) ||
          settings->texture_scale == static_cast<int>(frontend::TextureScale::Scale4x) ||
@@ -59,9 +56,6 @@ int TitleArtScale(const Settings* settings)
     {
         return settings->texture_scale;
     }
-#else
-    (void)settings;
-#endif
     return 1;
 }
 
@@ -91,7 +85,6 @@ ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std:
     int out_w = kArtW;
     int out_h = kArtH;
     const std::vector<std::uint32_t>* pixels = &src;
-#if BOF3_FEATURE_TEXTURE_SCALE
     std::vector<std::uint32_t> scaled;
     if (scale > 1)
     {
@@ -102,10 +95,6 @@ ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std:
                                      static_cast<frontend::TextureScaleAlgo>(algo));
         pixels = &scaled;
     }
-#else
-    (void)scale;
-    (void)algo;
-#endif
 
     constexpr std::size_t kRgbaBytes = 4U;
     std::vector<std::uint8_t> rgba_bytes(pixels->size() * kRgbaBytes);

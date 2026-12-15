@@ -133,7 +133,6 @@ bool ApplyScalars(std::string_view name, const toml::table& section, Settings& s
     return matched == section.size() && matched != 0;
 }
 
-#if BOF3_FEATURE_VIDEO_FILTERS
 bool ApplyGlow(const toml::table& glow, Settings& settings)
 {
     const auto* colors = glow["colors"].as_array();
@@ -156,7 +155,6 @@ bool ApplyGlow(const toml::table& glow, Settings& settings)
     settings.glow_colors = palette;
     return true;
 }
-#endif
 
 bool ApplyProfile(const toml::table& profile, Settings& settings)
 {
@@ -171,12 +169,10 @@ bool ApplyProfile(const toml::table& profile, Settings& settings)
         {
             continue;
         }
-#if BOF3_FEATURE_VIDEO_FILTERS
         if (key == "glow" && ApplyGlow(*section, settings))
         {
             continue;
         }
-#endif
         return false;
     }
     return !profile.empty();

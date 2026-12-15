@@ -456,11 +456,7 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     const bool want_disp_post = (g.display_effect != DisplayEffect::None);
     const bool want_disp_mid = (g.display_effect == DisplayEffect::NtscCrt ||
                                 g.display_effect == DisplayEffect::NtscCrtHeavy);
-#if BOF3_FEATURE_FSR1
     const bool want_fsr = (g.present_shader == static_cast<int>(OutputFilter::Fsr1));
-#else
-    const bool want_fsr = false;
-#endif
     std::array<bool, kPostSlotCount> want{};
     want[static_cast<std::size_t>(PostSlot::Downsample)] = (g.aa_mode == AntiAliasMode::Ssaa2x);
     want[static_cast<std::size_t>(PostSlot::Chroma)] = g.chroma_smooth;

@@ -64,10 +64,8 @@ set(_engine_host_test_sources
     platform/engine_host_test.cpp
     base/disk_worker_test.cpp
     runtime/save_cli_test.cpp
+    features/flight_recorder_test.cpp
 )
-if(BOF3_FEATURE_CRASH_RECORDER)
-    list(APPEND _engine_host_test_sources features/flight_recorder_test.cpp)
-endif()
 bof3_add_test(
     engine_host_test
     SOURCES ${_engine_host_test_sources}
@@ -88,10 +86,7 @@ set(_psx_test_sources
     console/audio_test.cpp
     console/disc_test.cpp
 )
-set(_psx_test_libs bof3_psx bof3_feature_flags)
-if(TARGET bof3_rewind)
-    list(APPEND _psx_test_libs bof3_rewind)
-endif()
+set(_psx_test_libs bof3_psx bof3_rewind)
 if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
     list(APPEND _psx_test_sources console/audio_cd_vsync_test.cpp console/memcard_test.cpp)
     list(APPEND _psx_test_libs bof3_psx_backend_headers)
@@ -218,11 +213,9 @@ if(BOF3_HAS_SDL)
         target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
     endif()
-    if(BOF3_FEATURES STREQUAL "all")
-        bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-        bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-        bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-    endif()
+    bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link})
     bof3_add_test(
         gpu_conformance_test
@@ -239,21 +232,6 @@ if(BOF3_HAS_SDL)
 endif()
 
 # Game symbol & determinism integration tests
-if(TARGET bof3-enhanced AND BOF3_FEATURES STREQUAL "none" AND NOT WIN32)
-    find_program(_bof3_nm nm)
-    if(_bof3_nm)
-        add_test(
-            NAME none_features_symbol_check
-            COMMAND
-                "${Python3_EXECUTABLE}"
-                "${PROJECT_SOURCE_DIR}/tools/check_classic_symbols.py"
-                --mode none
-                --binary "$<TARGET_FILE:bof3-enhanced>"
-                --nm "${_bof3_nm}"
-        )
-        set_tests_properties(none_features_symbol_check PROPERTIES LABELS medium)
-    endif()
-endif()
 
 if(BOF3_BUILD_GAME)
     bof3_add_test(
@@ -312,7 +290,7 @@ if(BOF3_BUILD_GAME)
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
     )
 
-    if(TARGET bof3_gameplay AND BOF3_FEATURE_CHEATS)
+    if(TARGET bof3_gameplay)
         add_library(master_lesson_fixture OBJECT game/master_lesson_fixture.c)
         target_include_directories(
             master_lesson_fixture SYSTEM PRIVATE "${_bof3_decomp_resolved}/include" "${_bof3_decomp_resolved}/src"
@@ -430,42 +408,40 @@ if(TARGET bof3-enhanced)
         PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;SDL_GPU_DRIVER=unavailable;BOF3_RENDERER=auto"
     )
 
-    if(BOF3_FEATURE_WIDESCREEN)
-        set(_geometry_ref_log "${CMAKE_CURRENT_BINARY_DIR}/geometry_route_ref.log")
+    set(_geometry_ref_log "${CMAKE_CURRENT_BINARY_DIR}/geometry_route_ref.log")
+    add_test(
+        NAME geometry_route_test_1x_raw
+        COMMAND
+            "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/check_geometry.py"
+            "$<TARGET_FILE:bof3-enhanced>" --case 1x-raw --write-ref "${_geometry_ref_log}"
+    )
+    set_tests_properties(
+        geometry_route_test_1x_raw
+        PROPERTIES
+            LABELS big
+            FIXTURES_SETUP geometry_route_ref
+            SKIP_RETURN_CODE 77
+            TIMEOUT 1200
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
+    foreach(_geom_case IN ITEMS 1x_smooth 4x_raw 4x_smooth)
+        string(REPLACE "_" "-" _geom_arg "${_geom_case}")
         add_test(
-            NAME geometry_route_test_1x_raw
+            NAME "geometry_route_test_${_geom_case}"
             COMMAND
                 "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/check_geometry.py"
-                "$<TARGET_FILE:bof3-enhanced>" --case 1x-raw --write-ref "${_geometry_ref_log}"
+                "$<TARGET_FILE:bof3-enhanced>" --case "${_geom_arg}" --ref "${_geometry_ref_log}"
         )
         set_tests_properties(
-            geometry_route_test_1x_raw
+            "geometry_route_test_${_geom_case}"
             PROPERTIES
                 LABELS big
-                FIXTURES_SETUP geometry_route_ref
+                FIXTURES_REQUIRED geometry_route_ref
                 SKIP_RETURN_CODE 77
                 TIMEOUT 1200
                 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
         )
-        foreach(_geom_case IN ITEMS 1x_smooth 4x_raw 4x_smooth)
-            string(REPLACE "_" "-" _geom_arg "${_geom_case}")
-            add_test(
-                NAME "geometry_route_test_${_geom_case}"
-                COMMAND
-                    "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/check_geometry.py"
-                    "$<TARGET_FILE:bof3-enhanced>" --case "${_geom_arg}" --ref "${_geometry_ref_log}"
-            )
-            set_tests_properties(
-                "geometry_route_test_${_geom_case}"
-                PROPERTIES
-                    LABELS big
-                    FIXTURES_REQUIRED geometry_route_ref
-                    SKIP_RETURN_CODE 77
-                    TIMEOUT 1200
-                    ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
-            )
-        endforeach()
-    endif()
+    endforeach()
 
     add_executable(classic_parity_test app/classic_parity_test.cpp)
     target_link_libraries(

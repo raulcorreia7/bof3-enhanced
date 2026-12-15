@@ -10,16 +10,10 @@ Enhanced exposes optional features. [Building](building.md) covers the compiled 
   crash backup, no intro fade, no cheats). State digests match `bof3-classic` bit-for-bit.
 - **Opt-in at run time:** Players enable enhancements individually from the overlay menu,
   `bof3.toml`, or CLI switches. `--vanilla` forces every non-baseline feature and setting off for
-  that run.
-- **Removable at build time:** Every feature module has a CMake option (`BOF3_FEATURE_<NAME>`,
-  default `ON`) plus `BOF3_FEATURES=all|none` to toggle all of them at once. Compiling a feature out
-  omits its registration, settings rows, menu rows, CLI help, generated docs, and backing libraries
-  (`bof3_game_cheats`, `bof3_post_filters`, `bof3_tex_upscale`, `crash`, and `rewind`/`lz4`).
-- **Minimal frontend (`bof3-classic`):** The standalone frontend in `src/app/classic/` links the
-  common game and machine. `classic_symbol_check` and `classic_parity_test` guard the boundary.
-- **Future refactored profile (reserved):** Features that will require a refactored game layer
-  beyond the byte-matching decomp are marked by `IFeature::NeedsRefactoredGame()` and
-  `SettingSpec::needs_refactored_game`. No feature uses this marker yet.
+  that run. Heavy optional dependencies keep explicit switches (such as `BOF3_PK4` and
+  `BOF3_RETROACHIEVEMENTS`).
+- **Standalone Classic (`bof3-classic`):** Classic is built and released separately from the
+  `bof3-classic` repository.
 
 ## Edition and platform contract
 
@@ -77,24 +71,25 @@ user-supplied and extension contracts versioned.
 
 <!-- BEGIN GENERATED:tiers -->
 
-| feature             | cmake option                       | default | vanilla    |
-| ------------------- | ---------------------------------- | ------- | ---------- |
-| hud                 | `BOF3_FEATURE_HUD`                 | Off     | Diagnostic |
-| input_display       | `BOF3_FEATURE_INPUT_DISPLAY`       | Off     | Disabled   |
-| screenshot          | `BOF3_FEATURE_SCREENSHOT`          | Off     | Diagnostic |
-| crash_recorder      | `BOF3_FEATURE_CRASH_RECORDER`      | Off     | Diagnostic |
-| fast_forward        | `BOF3_FEATURE_FAST_FORWARD`        | Off     | Disabled   |
-| battle_fast_forward | `BOF3_FEATURE_BATTLE_FAST_FORWARD` | Off     | Disabled   |
-| crash_backup        | `BOF3_FEATURE_CRASH_BACKUP`        | Off     | Disabled   |
-| auto_save_area      | `BOF3_FEATURE_AUTO_SAVE_AREA`      | Off     | Disabled   |
-| widescreen          | `BOF3_FEATURE_WIDESCREEN`          | Off     | Disabled   |
-| video_filters       | `BOF3_FEATURE_VIDEO_FILTERS`       | Off     | Disabled   |
-| texture_scale       | `BOF3_FEATURE_TEXTURE_SCALE`       | Off     | Disabled   |
-| audio_filters       | `BOF3_FEATURE_AUDIO_FILTERS`       | Off     | Disabled   |
-| skip_logo           | `BOF3_FEATURE_SKIP_LOGO`           | Off     | Disabled   |
-| fast_cd_load        | `BOF3_FEATURE_FAST_CD_LOAD`        | Off     | Disabled   |
-| fast_story          | `BOF3_FEATURE_FAST_STORY`          | Off     | Disabled   |
-| cheats              | `BOF3_FEATURE_CHEATS`              | Off     | Disabled   |
+| feature             | default | vanilla    |
+| ------------------- | ------- | ---------- |
+| hud                 | Off     | Diagnostic |
+| input_display       | Off     | Disabled   |
+| screenshot          | Off     | Diagnostic |
+| crash_recorder      | Off     | Diagnostic |
+| rewind              | Off     | Disabled   |
+| fast_forward        | Off     | Disabled   |
+| battle_fast_forward | Off     | Disabled   |
+| crash_backup        | Off     | Disabled   |
+| auto_save_area      | Off     | Disabled   |
+| widescreen          | Off     | Disabled   |
+| video_filters       | Off     | Disabled   |
+| texture_scale       | Off     | Disabled   |
+| audio_filters       | Off     | Disabled   |
+| skip_logo           | Off     | Disabled   |
+| fast_cd_load        | Off     | Disabled   |
+| fast_story          | Off     | Disabled   |
+| cheats              | Off     | Disabled   |
 
 <!-- END GENERATED:tiers -->
 

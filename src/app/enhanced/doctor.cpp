@@ -3,12 +3,10 @@
 #include "console/cdrom/disc.h"
 #include "console/memcard.h"
 
-#include "runtime/diagnostics/build_info.h"
-#if BOF3_FEATURE_CRASH_RECORDER
-#include "runtime/diagnostics/crash.h"
-#endif
 #include "base/os.h"
 #include "platform/window/host.h"
+#include "runtime/diagnostics/build_info.h"
+#include "runtime/diagnostics/crash.h"
 #include "runtime/game.h"
 #include "runtime/settings/options.h"
 #include "ui/screens/overlay.h"
@@ -77,7 +75,6 @@ bool PrintDiscStatus(const Options& options, const Settings& settings,
     return res.ok;
 }
 
-#if BOF3_FEATURE_CRASH_RECORDER
 std::filesystem::path ResolveDoctorCrashDir(const Options& options,
                                             const std::filesystem::path& settings_dir)
 {
@@ -91,7 +88,6 @@ std::filesystem::path ResolveDoctorCrashDir(const Options& options,
     }
     return {"crashes"};
 }
-#endif
 
 } // namespace
 
@@ -125,7 +121,6 @@ int RunDoctor(const Options& options, const machine::Game& game)
     std::printf("Save dir:      %s\n",
                 save_dir.empty() ? "(in-memory)" : save_dir.string().c_str());
     const bool disc_ok = PrintDiscStatus(options, settings, exe_dir, game);
-#if BOF3_FEATURE_CRASH_RECORDER
     const std::filesystem::path crash_dir = ResolveDoctorCrashDir(options, settings_dir);
     if (!bin_info.build_id.empty())
     {
@@ -137,7 +132,6 @@ int RunDoctor(const Options& options, const machine::Game& game)
                         crash_dir.string().c_str());
         }
     }
-#endif
     return options.disc.empty() || disc_ok ? 0 : 1;
 }
 

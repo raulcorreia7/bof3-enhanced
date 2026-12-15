@@ -80,11 +80,9 @@ struct OverlayConfig
     std::function<machine::Machine*()> reset_to_title = {};
     std::function<bool()> open_card_save = {};
     std::function<bool()> save_suspend = {};
-#if BOF3_FEATURE_REWIND
     /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.
     std::function<core::RewindBuffer*()> rewind_buffer = {};
-#endif
     std::function<bool()> script_hud_visible = {};
     std::function<void(const ui::Canvas&)> script_hud = {};
     std::function<std::size_t()> mod_count = {};
