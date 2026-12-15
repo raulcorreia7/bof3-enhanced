@@ -38,6 +38,8 @@ public:
     static constexpr std::size_t kDmaChCount = 7U;
     static constexpr std::size_t kPendingCap = 32U;
     static constexpr int kIrqCount = 11;
+    static constexpr std::uint32_t kValidIrqMask = (1U << static_cast<unsigned>(kIrqCount)) - 1U;
+    static constexpr std::uint32_t kValidDmaMask = (1U << kDmaChCount) - 1U;
     static constexpr std::size_t kPadPortCount = 2U;
 
     using EventHandlerFn = std::int32_t (*)();
@@ -120,6 +122,9 @@ public:
     [[nodiscard]] int CheckCallback() const noexcept { return m_in_interrupt ? 1 : 0; }
 
     [[nodiscard]] bool IsPal() const noexcept;
+
+    static void RegisterAllowedCallback(CallbackFn fn) noexcept;
+    static void RegisterAllowedEventHandler(EventHandlerFn fn) noexcept;
 
     [[nodiscard]] static bool
     ValidateVSyncSnapshot(std::span<const std::uint8_t> data,

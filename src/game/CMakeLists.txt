@@ -241,6 +241,34 @@ set_property(
         Area_SetWalkVelocity=Bof3RetailAreaSetWalkVelocity
 )
 
+# Expose the three static decomp callbacks to the snapshot allowlist without editing decomp.
+set(_boot_unit "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/exe+slus_004_22/engine+sys+boot+boot.c")
+set(_xa_unit "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/exe+slus_004_22/engine+sound+xa+xa.c")
+set(_boot_wrapper "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/exe+slus_004_22/port_boot_callbacks.c")
+set(_xa_wrapper "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/exe+slus_004_22/port_xa_callbacks.c")
+file(
+    CONFIGURE
+    OUTPUT "${_boot_wrapper}"
+    CONTENT
+        "#include \"engine+sys+boot+boot.c\"\nvoid (*Bof3BootDrawSyncCallback(void))(void) { return SYS_CaptureDrawTime; }\nint32_t (*Bof3BootExceptionHandler(void))(void) { return (int32_t (*)(void))(void (*)(void))SYS_ShowException; }\n"
+)
+file(
+    CONFIGURE
+    OUTPUT "${_xa_wrapper}"
+    CONTENT
+        "#include \"engine+sound+xa+xa.c\"\nvoid (*Bof3XaSyncCallback(void))(unsigned char, unsigned char*) { return (void (*)(unsigned char, unsigned char*))(void (*)(void))SND_XASetSyncResult; }\n"
+)
+foreach(_native_target IN ITEMS native_game native_game_widescreen)
+    if(TARGET ${_native_target})
+        set_property(
+            SOURCE "${_boot_unit}" "${_xa_unit}"
+            TARGET_DIRECTORY ${_native_target}
+            PROPERTY HEADER_FILE_ONLY TRUE
+        )
+        target_sources(${_native_target} PRIVATE "${_boot_wrapper}" "${_xa_wrapper}")
+    endif()
+endforeach()
+
 # Older checkouts silently select the standalone SDK when they ignore the port's settings.
 get_target_property(_native_links native_game LINK_LIBRARIES)
 if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)

@@ -160,6 +160,7 @@ static const unsigned short default_state[] = {
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000};
 
 void _SsInit(void) {
+    Psx_SndRegisterEventCallbacks();
     _svm_sreg = (SPU_RXX*)_spu_RXX;
     Psyz_SpuBindExternalRegs((unsigned short*)_spu_RXX);
     Psx_SpuSetMusicVoiceMask(0);
@@ -699,7 +700,29 @@ void _SsSndTempo(short access, short seq) {
     score->flags &= ~(SEQ_FLAG_ACCEL | SEQ_FLAG_RITARD);
 }
 
+#define MAX_ALLOWED_MARK_CBS 32
+static SndSsMarkCallbackProc s_allowed_mark_cbs[MAX_ALLOWED_MARK_CBS];
+static size_t s_allowed_mark_cb_count = 0;
+
+static void RegisterMarkCallback(SndSsMarkCallbackProc proc) {
+    if (proc == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < s_allowed_mark_cb_count; i++) {
+        if (s_allowed_mark_cbs[i] == proc) {
+            return;
+        }
+    }
+    if (s_allowed_mark_cb_count < MAX_ALLOWED_MARK_CBS) {
+        s_allowed_mark_cbs[s_allowed_mark_cb_count++] = proc;
+    }
+}
+
 void SsSetMarkCallback(short access, short seq, SsMarkCallbackProc proc) {
+    if (!ValidScoreIndex(access, seq)) {
+        return;
+    }
+    RegisterMarkCallback((SndSsMarkCallbackProc)proc);
     _SsMarkCallback[access][seq] = (SndSsMarkCallbackProc)proc;
 }
 
@@ -903,6 +926,111 @@ void SsSepStop(short sep_access_num, short seq_num) { _SsSndStop(sep_access_num,
 
 extern void* psx_host_ptr(uint32_t address);
 extern uint32_t psx_guest_addr(const void* host);
+extern int psx_fits_snapshot_region(uint32_t address, uint64_t size);
+extern void psx_register_event_callback(void (*fn)(void));
+extern int psx_resolve_event_callback(uint32_t guest, void (**out)(void));
+extern void SetAutoPan(short voice);
+extern void _SsTrapIntrVSync(void);
+extern void _SsSeqCalledTbyT_1per2(void);
+
+void Psx_SndRegisterEventCallbacks(void) {
+    psx_register_event_callback(SsSeqCalledTbyT);
+    psx_register_event_callback(_SsTrapIntrVSync);
+    psx_register_event_callback(_SsSeqCalledTbyT_1per2);
+}
+
+typedef void (*VoidFn)(void);
+typedef void (*VoiceFn)(short);
+
+static int ResolveSndTickCallback(uint32_t guest, VoidFn* out) {
+    static const VoidFn kAllowed[] = {
+        SsSeqCalledTbyT,
+        _SsTrapIntrVSync,
+        _SsSeqCalledTbyT_1per2,
+    };
+    if (guest == 0U) {
+        if (out != NULL) {
+            *out = NULL;
+        }
+        return 1;
+    }
+    for (size_t i = 0; i < sizeof(kAllowed) / sizeof(kAllowed[0]); i++) {
+        if (psx_guest_addr((const void*)(uintptr_t)kAllowed[i]) == guest) {
+            if (out != NULL) {
+                *out = kAllowed[i];
+            }
+            return 1;
+        }
+    }
+    return psx_resolve_event_callback(guest, out);
+}
+
+static int ResolveSndMarkCallback(uint32_t guest, SndSsMarkCallbackProc* out) {
+    if (guest == 0U) {
+        if (out != NULL) {
+            *out = NULL;
+        }
+        return 1;
+    }
+    for (size_t i = 0; i < s_allowed_mark_cb_count; i++) {
+        if (psx_guest_addr((const void*)(uintptr_t)s_allowed_mark_cbs[i]) == guest) {
+            if (out != NULL) {
+                *out = s_allowed_mark_cbs[i];
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ResolveSndFcall(uint32_t guest, sCb* out) {
+    const sCb allowed[] = {
+        (sCb)_SsNoteOn,
+        (sCb)_SsSetProgramChange,
+        (sCb)_SsGetMetaEvent,
+        (sCb)_SsSetPitchBend,
+        (sCb)_SsSetControlChange,
+        (sCb)_SsContMainVol,
+        (sCb)_SsContPanpot,
+        (sCb)_SsContDamper,
+        (sCb)_SsContNrpn1,
+        (sCb)_SsContNrpn2,
+        (sCb)_SsContRpn1,
+        (sCb)_SsContRpn2,
+        (sCb)_SsContDataEntry,
+    };
+    if (guest == 0U) {
+        if (out != NULL) {
+            *out = NULL;
+        }
+        return 1;
+    }
+    for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
+        if (psx_guest_addr((const void*)(uintptr_t)allowed[i]) == guest) {
+            if (out != NULL) {
+                *out = allowed[i];
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ResolveSndVoiceFn(uint32_t guest, VoiceFn allowed, VoiceFn* out) {
+    if (guest == 0U) {
+        if (out != NULL) {
+            *out = NULL;
+        }
+        return 1;
+    }
+    if (psx_guest_addr((const void*)(uintptr_t)allowed) == guest) {
+        if (out != NULL) {
+            *out = allowed;
+        }
+        return 1;
+    }
+    return 0;
+}
 
 typedef struct {
     int32_t snd_openflag;
@@ -973,8 +1101,11 @@ size_t Psx_SndSnapshotSize(void) { return sizeof(PsxSndSnapshotPod); }
 static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
 #define SYNC_VAL(f, v) do { if (restore) { (v) = (f); } else { (f) = (v); } } while (0)
 #define SYNC_MEM(f, v) do { if (restore) { CoreMemoryCopy((v), (f), sizeof(f)); } else { CoreMemoryCopy((f), (v), sizeof(f)); } } while (0)
-#define SYNC_PTR(f, v, T) do { if (restore) { (v) = (T)psx_host_ptr(f); } else { (f) = psx_guest_addr(v); } } while (0)
-#define SYNC_FN(f, v, T) do { if (restore) { (v) = (T)(uintptr_t)psx_host_ptr(f); } else { (f) = psx_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
+#define SYNC_PTR(f, v, T) do { if (restore) { (v) = (f) ? (T)psx_host_ptr(f) : NULL; } else { (f) = psx_guest_addr(v); } } while (0)
+#define SYNC_TICK_FN(f, v) do { if (restore) { VoidFn fn = NULL; ResolveSndTickCallback((f), &fn); (v) = fn; } else { (f) = psx_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
+#define SYNC_MARK_FN(f, v) do { if (restore) { SndSsMarkCallbackProc fn = NULL; ResolveSndMarkCallback((f), &fn); (v) = fn; } else { (f) = psx_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
+#define SYNC_FCALL(f, v) do { if (restore) { sCb fn = NULL; ResolveSndFcall((f), &fn); (v) = fn; } else { (f) = psx_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
+#define SYNC_VOICE_FN(f, v, a) do { if (restore) { VoiceFn fn = NULL; ResolveSndVoiceFn((f), (a), &fn); (v) = fn; } else { (f) = psx_guest_addr((const void*)(uintptr_t)(v)); } } while (0)
 
     SYNC_VAL(pod->snd_openflag, _snd_openflag);
     SYNC_VAL(pod->snd_ev_flag, _snd_ev_flag);
@@ -1012,8 +1143,8 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
     SYNC_VAL(pod->vm_max_voice, _SsVmMaxVoice);
     SYNC_VAL(pod->tick_mode, _snd_seq_tick_env.tick_mode);
     SYNC_VAL(pod->manual_tick, _snd_seq_tick_env.manual_tick);
-    SYNC_FN(pod->tick_cb, _snd_seq_tick_env.tick_cb, void (*)(void));
-    SYNC_FN(pod->vsync_cb, _snd_seq_tick_env.vsync_cb, void (*)());
+    SYNC_TICK_FN(pod->tick_cb, _snd_seq_tick_env.tick_cb);
+    SYNC_TICK_FN(pod->vsync_cb, _snd_seq_tick_env.vsync_cb);
     SYNC_VAL(pod->vsync_tick, _snd_seq_tick_env.vsync_tick);
     SYNC_VAL(pod->tick_unk11, _snd_seq_tick_env.unk11);
     SYNC_VAL(pod->alarm_tick, _snd_seq_tick_env.alarm_tick);
@@ -1029,22 +1160,22 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
     SYNC_MEM(pod->voice_damper_deferred, s_voice_damper_deferred);
     for (int j = 0; j < 32; j++) {
         for (int i = 0; i < 16; i++) {
-            SYNC_FN(pod->mark_cb[j][i], _SsMarkCallback[j][i], SndSsMarkCallbackProc);
+            SYNC_MARK_FN(pod->mark_cb[j][i], _SsMarkCallback[j][i]);
         }
     }
-    SYNC_FN(pod->fcall_noteon, SsFCALL.noteon, sCb);
-    SYNC_FN(pod->fcall_programchange, SsFCALL.programchange, sCb);
-    SYNC_FN(pod->fcall_pitchbend, SsFCALL.pitchbend, sCb);
-    SYNC_FN(pod->fcall_metaevent, SsFCALL.metaevent, sCb);
+    SYNC_FCALL(pod->fcall_noteon, SsFCALL.noteon);
+    SYNC_FCALL(pod->fcall_programchange, SsFCALL.programchange);
+    SYNC_FCALL(pod->fcall_pitchbend, SsFCALL.pitchbend);
+    SYNC_FCALL(pod->fcall_metaevent, SsFCALL.metaevent);
     for (int i = 0; i < 13; i++) {
-        SYNC_FN(pod->fcall_control[i], SsFCALL.control[i], sCb);
+        SYNC_FCALL(pod->fcall_control[i], SsFCALL.control[i]);
     }
     for (int i = 0; i < 20; i++) {
-        SYNC_FN(pod->fcall_ccentry[i], SsFCALL.ccentry[i], sCb);
+        SYNC_FCALL(pod->fcall_ccentry[i], SsFCALL.ccentry[i]);
     }
     SYNC_VAL(pod->svm_envx_ptr, _svm_envx_ptr);
-    SYNC_FN(pod->autovol_fn, _autovol, void (*)(short));
-    SYNC_FN(pod->autopan_fn, _autopan, void (*)(short));
+    SYNC_VOICE_FN(pod->autovol_fn, _autovol, SetAutoVol);
+    SYNC_VOICE_FN(pod->autopan_fn, _autopan, SetAutoPan);
     SYNC_VAL(pod->spu_is_called, _spu_isCalled);
     SYNC_VAL(pod->auto_kof_mode, _svm_auto_kof_mode);
     SYNC_MEM(pod->spu_vm_rec, _ss_spu_vm_rec);
@@ -1055,7 +1186,10 @@ static void SyncSndSnapshot(PsxSndSnapshotPod* pod, int restore) {
         _spu_memList = pod->alloc_blocks ? (SPU_MALLOC*)(_ss_spu_vm_rec + 8) : NULL;
     }
 
-#undef SYNC_FN
+#undef SYNC_VOICE_FN
+#undef SYNC_FCALL
+#undef SYNC_MARK_FN
+#undef SYNC_TICK_FN
 #undef SYNC_PTR
 #undef SYNC_MEM
 #undef SYNC_VAL
@@ -1085,12 +1219,74 @@ static int ValidBankTransfer(const PsxSndSnapshotPod* pod) {
     return (unsigned)pod->spu_tsa * 8U == start + total - (unsigned)remaining;
 }
 
+static int ValidSndPtr(uint32_t guest, uint64_t size) {
+    return guest == 0U || psx_fits_snapshot_region(guest, size);
+}
+
+static int ValidSndPointersAndBounds(const PsxSndSnapshotPod* pod) {
+    if (pod->snd_seq_s_max < 0 || pod->snd_seq_s_max > 32 ||
+        pod->snd_seq_t_max < 0 || pod->snd_seq_t_max > 16 ||
+        pod->vm_max_voice < 0 || pod->vm_max_voice > NUM_VOICES ||
+        pod->vab_count > NUM_VAB || pod->svm_envx_ptr >= 16U) {
+        return 0;
+    }
+    const uint64_t score_bytes =
+        (uint64_t)(pod->snd_seq_t_max > 0 ? pod->snd_seq_t_max : 1) * sizeof(struct SeqStruct);
+    for (int i = 0; i < 32; i++) {
+        if (!ValidSndPtr(pod->score_ptrs[i], score_bytes)) {
+            return 0;
+        }
+    }
+    for (int i = 0; i < NUM_VAB; i++) {
+        if (!ValidSndPtr(pod->vab_vh[i], sizeof(VabHdr)) ||
+            !ValidSndPtr(pod->vab_pg[i], sizeof(ProgAtr)) ||
+            !ValidSndPtr(pod->vab_tn[i], sizeof(VagAtr))) {
+            return 0;
+        }
+    }
+    return ValidSndPtr(pod->cur_vh, sizeof(VabHdr)) &&
+           ValidSndPtr(pod->cur_pg, sizeof(ProgAtr)) &&
+           ValidSndPtr(pod->cur_tn, sizeof(VagAtr)) &&
+           ValidSndPtr(pod->cur_vg, sizeof(u_long));
+}
+
+static int ValidSndCallbacks(const PsxSndSnapshotPod* pod) {
+    if (!ResolveSndTickCallback(pod->tick_cb, NULL) ||
+        !ResolveSndTickCallback(pod->vsync_cb, NULL) ||
+        !ResolveSndFcall(pod->fcall_noteon, NULL) ||
+        !ResolveSndFcall(pod->fcall_programchange, NULL) ||
+        !ResolveSndFcall(pod->fcall_pitchbend, NULL) ||
+        !ResolveSndFcall(pod->fcall_metaevent, NULL) ||
+        !ResolveSndVoiceFn(pod->autovol_fn, SetAutoVol, NULL) ||
+        !ResolveSndVoiceFn(pod->autopan_fn, SetAutoPan, NULL)) {
+        return 0;
+    }
+    for (int j = 0; j < 32; j++) {
+        for (int i = 0; i < 16; i++) {
+            if (!ResolveSndMarkCallback(pod->mark_cb[j][i], NULL)) {
+                return 0;
+            }
+        }
+    }
+    for (int i = 0; i < 13; i++) {
+        if (!ResolveSndFcall(pod->fcall_control[i], NULL)) {
+            return 0;
+        }
+    }
+    for (int i = 0; i < 20; i++) {
+        if (!ResolveSndFcall(pod->fcall_ccentry[i], NULL)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int ReadSndSnapshot(PsxSndSnapshotPod* pod, const void* src, size_t size) {
     if (src == NULL || size != sizeof(*pod)) {
         return 0;
     }
     CoreMemoryCopy(pod, src, sizeof(*pod));
-    return ValidBankTransfer(pod);
+    return ValidBankTransfer(pod) && ValidSndPointersAndBounds(pod) && ValidSndCallbacks(pod);
 }
 
 int Psx_SndValidateSnapshot(const void* src, size_t size) {

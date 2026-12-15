@@ -13,10 +13,12 @@
 #endif
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
+#include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
+#include "console/kernel/vsync.h"
 #include "console/psyq/precision.h"
 
 #include "runtime/game.h"
@@ -33,6 +35,11 @@
 extern "C"
 {
     extern const std::uint32_t g_EmiSlotLbas[];
+    void CD_OnReady(unsigned char status, unsigned char* result);
+    void CD_OnSync(int status, unsigned char* result);
+    void (*Bof3BootDrawSyncCallback())();
+    std::int32_t (*Bof3BootExceptionHandler())();
+    void (*Bof3XaSyncCallback())(unsigned char, unsigned char*);
     void NativeTextSource(std::uint32_t* file, std::uint32_t* entry);
     void SYS_Main(void);
     const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment);
@@ -97,6 +104,12 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
     psx::ClearResidentRegions();
+    psx::RegisterAllowedDrawSyncCallback(Bof3BootDrawSyncCallback());
+    psx::EventKernel::RegisterAllowedEventHandler(Bof3BootExceptionHandler());
+    psx::CdDrive::RegisterAllowedCallback(&CD_OnReady);
+    psx::CdDrive::RegisterAllowedCallback(
+        reinterpret_cast<psx::CdDrive::CallbackFn>(reinterpret_cast<void (*)()>(&CD_OnSync)));
+    psx::CdDrive::RegisterAllowedCallback(Bof3XaSyncCallback());
     for (const machine::StateRegion& region : NativeStateRegions())
     {
         psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),

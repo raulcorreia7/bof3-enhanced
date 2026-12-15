@@ -1,5 +1,8 @@
+#include "console/bus/address_space.h"
+#include "console/cdrom/cd.h"
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
+#include "console/kernel/vsync.h"
 #include "console/snapshot.h"
 
 #if BOF3_FEATURE_REWIND
@@ -14,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 #define CHECK(...) ::psx::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
@@ -375,6 +379,102 @@ void TestRewindTruncateAcrossGopsAndSmallBudget()
 }
 #endif
 
+void AllowedVSyncHandler() {}
+
+void UnregisteredVSyncHandler() {}
+
+std::int32_t AllowedEventHandler()
+{
+    return 0;
+}
+
+std::int32_t UnregisteredEventHandler()
+{
+    return 0;
+}
+
+void AllowedCdHandler([[maybe_unused]] unsigned char intr, [[maybe_unused]] unsigned char* res) {}
+
+void UnregisteredCdHandler([[maybe_unused]] unsigned char intr, [[maybe_unused]] unsigned char* res)
+{
+}
+
+template <typename T>
+void WritePodField(std::vector<std::uint8_t>& bytes, std::size_t offset, T value)
+{
+    std::memcpy(bytes.data() + offset, &value, sizeof(value));
+}
+
+void TestEventKernelSnapshotGuards()
+{
+    constexpr std::uint32_t kOobIrqBit = 1U << static_cast<unsigned>(EventKernel::kIrqCount);
+    constexpr auto kOobPending = static_cast<std::uint32_t>(EventKernel::kPendingCap + 1U);
+    EventKernel kernel;
+    kernel.VSyncCallback(&AllowedVSyncHandler);
+    CHECK(kernel.OpenEvent(0xF0000001U, 0x0002U, 0x1000, &AllowedEventHandler) != -1);
+    std::vector<std::uint8_t> base;
+    CHECK(kernel.CaptureVSyncSnapshot(base) && EventKernel::ValidateVSyncSnapshot(base));
+
+    const std::uint32_t bad_cb = PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&UnregisteredVSyncHandler)));
+    const std::uint32_t bad_ev = PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&UnregisteredEventHandler)));
+    const std::uint32_t ram_ptr = kRamBase + 0x100U;
+    CHECK(bad_cb != 0U && bad_ev != 0U);
+
+    const std::size_t irq0 =
+        base.size() -
+        ((static_cast<std::size_t>(EventKernel::kIrqCount) + EventKernel::kDmaChCount) *
+         sizeof(std::uint32_t));
+    const std::size_t dma0 = base.size() - (EventKernel::kDmaChCount * sizeof(std::uint32_t));
+    const std::array<std::pair<std::size_t, std::uint32_t>, 11> invalid_patches{{
+        {28U, kOobPending},
+        {32U, kOobIrqBit},
+        {32U, 0xFFFFFFFFU},
+        {36U, kOobIrqBit},
+        {40U, kOobIrqBit},
+        {44U, 1U << EventKernel::kDmaChCount},
+        {52U, bad_cb},
+        {52U, ram_ptr},
+        {76U, bad_ev},
+        {irq0, bad_cb},
+        {dma0, bad_cb},
+    }};
+    for (const auto& [offset, value] : invalid_patches)
+    {
+        auto bad = base;
+        WritePodField(bad, offset, value);
+        CHECK(!EventKernel::ValidateVSyncSnapshot(bad) && !kernel.RestoreVSyncSnapshot(bad));
+    }
+    CHECK(kernel.RestoreVSyncSnapshot(base));
+}
+
+void TestCdCallbackAllowlists()
+{
+    CdDrive drive;
+    drive.SetSyncCallback(&AllowedCdHandler);
+    drive.SetReadyCallback(&AllowedCdHandler);
+    std::vector<std::uint8_t> cd_snap;
+    CHECK(drive.CaptureSnapshot(cd_snap));
+    CHECK(CdDrive::ValidateSnapshot(cd_snap));
+
+    const std::uint32_t bad_cd_cb = PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&UnregisteredCdHandler)));
+    const std::uint32_t guest_ram_ptr = kRamBase + 0x200U;
+    CHECK(bad_cd_cb != 0U);
+    constexpr std::size_t kCdTailWords = 8U;
+    const std::size_t sync_off = cd_snap.size() - (kCdTailWords * sizeof(std::uint32_t));
+    const std::size_t ready_off = sync_off + sizeof(std::uint32_t);
+    for (const auto [off, val] : std::array<std::pair<std::size_t, std::uint32_t>, 3>{
+             {{sync_off, bad_cd_cb}, {ready_off, bad_cd_cb}, {sync_off, guest_ram_ptr}}})
+    {
+        auto bad = cd_snap;
+        WritePodField(bad, off, val);
+        CHECK(!CdDrive::ValidateSnapshot(bad));
+        CHECK(!drive.RestoreSnapshot(bad));
+    }
+}
+
 int RunSnapshotTest()
 {
     TestGameLoopSiteDetection();
@@ -382,6 +482,8 @@ int RunSnapshotTest()
 
     TestGpuRegisters();
     TestChunksAndCorruption();
+    TestEventKernelSnapshotGuards();
+    TestCdCallbackAllowlists();
 #if BOF3_FEATURE_REWIND
     TestXorRle();
     TestLz4DeltaCodec();

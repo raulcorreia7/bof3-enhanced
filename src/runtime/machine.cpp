@@ -323,6 +323,52 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
     }
 }
 
+bool ValidResidentPointerSlot(std::uintptr_t raw) noexcept
+{
+    if (raw == 0U || raw == std::numeric_limits<std::uintptr_t>::max())
+    {
+        return true;
+    }
+    if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
+    {
+        if (raw == kGpuTagTermMask)
+        {
+            return true;
+        }
+        if ((raw >> kRelocPtrShift) == kRelocPtrMagic)
+        {
+            const auto guest = static_cast<std::uint32_t>(raw & kRelocGuestMask);
+            return guest != 0U && psx::IsValidGuestAddress(guest);
+        }
+        return (static_cast<std::uint64_t>(raw) >> kGuestAddrShift) == 0U &&
+               psx::FitsSnapshotRegion(static_cast<std::uint32_t>(raw), 1U);
+    }
+    else
+    {
+        return psx::IsValidGuestAddress(static_cast<std::uint32_t>(raw));
+    }
+}
+
+bool ValidResidentPointers(const StatePointerSpan& span,
+                           std::span<const std::uint8_t> region) noexcept
+{
+    for (std::uint32_t k = 0; k < span.count; ++k)
+    {
+        const std::size_t offset = span.base_offset + (static_cast<std::size_t>(k) * span.stride);
+        std::uintptr_t raw = 0U;
+        if (offset > region.size() || region.size() - offset < sizeof(raw))
+        {
+            return false;
+        }
+        core::MemoryCopy(&raw, region.data() + offset, sizeof(raw));
+        if (!ValidResidentPointerSlot(raw))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool ValidResidentTags(const StatePointerSpan& span, std::span<const std::uint8_t> region)
 {
     for (std::uint32_t k = 0; k < span.count; ++k)
@@ -434,18 +480,15 @@ bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
         pointers,
         [&](const StatePointerSpan& span)
         {
-            if (!span.gpu_tag)
-            {
-                return true;
-            }
             if (span.region_index >= regions.size())
             {
                 return false;
             }
             const auto offset =
                 kResidentGuardBytes + ResidentStateTotalBytes(regions.first(span.region_index));
-            return ValidResidentTags(span,
-                                     in.subspan(offset, regions[span.region_index].ResolvedSize()));
+            const auto region = in.subspan(offset, regions[span.region_index].ResolvedSize());
+            return span.gpu_tag ? ValidResidentTags(span, region)
+                                : ValidResidentPointers(span, region);
         });
 }
 

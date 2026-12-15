@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <native_slots.h>
@@ -351,6 +352,13 @@ void VerifyPendingReadback(machine::Machine& machine, psx::IVideo& video,
     CHECK(after == before);
 }
 
+void RegisterDefaultSndHooks()
+{
+    Psx_SndRegisterEventCallbacks();
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+}
+
 void VerifyFailedCapture(machine::Machine& machine)
 {
     std::vector<std::uint8_t> rejected;
@@ -359,8 +367,7 @@ void VerifyFailedCapture(machine::Machine& machine)
         &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
     CHECK(machine.Snapshot(rejected) == psx::SnapshotError::InvalidPayload);
     CHECK(rejected.empty());
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
-                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+    RegisterDefaultSndHooks();
     CHECK(machine.CanSnapshot());
 }
 
@@ -387,6 +394,109 @@ void CheckRejectedChunk(machine::Machine& machine, const psx::SnapshotReader& re
     CHECK(machine.CanSnapshot());
     CHECK(machine.Snapshot(after) == psx::SnapshotError::Ok);
     CHECK(after == before);
+}
+
+void UnregisteredSndCallback() {}
+
+void VerifyNonGpuResidentPointers(psx::IDiscSource& disc, machine::Game game, psx::IVideo& video)
+{
+    constexpr std::uint32_t kInitialValue = 0x12345678U;
+    std::uint32_t target_value = kInitialValue;
+    std::array<void*, 2> ptrs{&target_value, nullptr};
+    std::vector regions(game.resident_state.begin(), game.resident_state.end());
+    std::vector spans(game.resident_pointers.begin(), game.resident_pointers.end());
+    regions.push_back({.ptr = &target_value, .size = sizeof(target_value)});
+    const auto ptr_region = static_cast<std::uint32_t>(regions.size());
+    spans.push_back({.region_index = ptr_region,
+                     .stride = sizeof(ptrs[0]),
+                     .count = static_cast<std::uint32_t>(ptrs.size()),
+                     .gpu_tag = false});
+    regions.push_back({.ptr = static_cast<void*>(ptrs.data()), .size = sizeof(ptrs)});
+    game.resident_state = regions;
+    game.resident_pointers = spans;
+
+    auto machine = machine::Machine::Create(disc, game, video);
+    if (!machine || !StepToSnapshotBoundary(*machine, kTotalVBlanks))
+    {
+        CHECK(machine && machine->CanSnapshot());
+        return;
+    }
+    psx::RegisterResidentRegion(reinterpret_cast<std::uint8_t*>(&target_value),
+                                sizeof(target_value));
+    psx::RegisterResidentRegion(reinterpret_cast<std::uint8_t*>(ptrs.data()), sizeof(ptrs));
+    std::vector<std::uint8_t> snapshot;
+    CHECK(machine->Snapshot(snapshot) == psx::SnapshotError::Ok);
+
+    psx::SnapshotReader reader;
+    CHECK(psx::SnapshotReader::Open(snapshot, reader) == psx::SnapshotError::Ok);
+    auto resident = reader.FindChunk(psx::kChunkResident);
+    if (!resident || resident->data.size() < sizeof(ptrs))
+    {
+        CHECK(false);
+        return;
+    }
+    constexpr std::array<std::uint64_t, 2> kForgedSlots{0x00007FFF12345678ULL,
+                                                        0xB0F30000DEADBEEFULL};
+    for (const std::uint64_t forged : kForgedSlots)
+    {
+        std::vector<std::uint8_t> corrupt(resident->data.begin(), resident->data.end());
+        const auto narrowed = static_cast<std::uintptr_t>(forged);
+        std::memcpy(corrupt.data() + corrupt.size() - sizeof(ptrs), &narrowed, sizeof(narrowed));
+        auto bad = *resident;
+        bad.data = corrupt;
+        CheckRejectedChunk(*machine, reader, psx::kChunkResident, &bad);
+    }
+    CHECK(ptrs[0] == &target_value && ptrs[1] == nullptr);
+}
+
+void VerifySndSnapshotGuards(machine::Machine& machine, const psx::SnapshotReader& reader)
+{
+    auto snd = reader.FindChunk(psx::kChunkSnd);
+    constexpr std::size_t kAutovolTailOffset = 296U;
+    if (!snd || snd->data.size() <= kAutovolTailOffset)
+    {
+        CHECK(false);
+        return;
+    }
+    const std::uint32_t bad_fn = psx::PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&UnregisteredSndCallback)));
+    CHECK(bad_fn != 0U);
+    constexpr std::size_t kPodBase = sizeof(std::uint64_t);
+    constexpr std::size_t kSeqSMaxOff = kPodBase + 8U;
+    constexpr std::size_t kScore0Off = kPodBase + 16U;
+    constexpr std::uint32_t kBadScorePtr = 0xDEADBEEFU;
+    constexpr std::int16_t kOobSeqMax = 33;
+
+    auto bad_seq = std::vector<std::uint8_t>(snd->data.begin(), snd->data.end());
+    std::memcpy(bad_seq.data() + kSeqSMaxOff, &kOobSeqMax, sizeof(kOobSeqMax));
+    auto chunk = *snd;
+    chunk.data = bad_seq;
+    CheckRejectedChunk(machine, reader, psx::kChunkSnd, &chunk);
+
+    auto bad_ptr = std::vector<std::uint8_t>(snd->data.begin(), snd->data.end());
+    std::memcpy(bad_ptr.data() + kScore0Off, &kBadScorePtr, sizeof(kBadScorePtr));
+    chunk.data = bad_ptr;
+    CheckRejectedChunk(machine, reader, psx::kChunkSnd, &chunk);
+
+    const std::size_t autovol_off = snd->data.size() - kAutovolTailOffset;
+    auto bad_cb = std::vector<std::uint8_t>(snd->data.begin(), snd->data.end());
+    std::memcpy(bad_cb.data() + autovol_off, &bad_fn, sizeof(bad_fn));
+    chunk.data = bad_cb;
+    CheckRejectedChunk(machine, reader, psx::kChunkSnd, &chunk);
+
+    if (auto gext = reader.FindChunk(psx::kChunkGpuExt); gext && gext->data.size() >= 12U)
+    {
+        constexpr std::size_t kGpuCbTailOffset = 12U;
+        for (const std::uint32_t forged : {bad_fn, psx::kRamBase + 0x100U})
+        {
+            auto bad_gext = std::vector<std::uint8_t>(gext->data.begin(), gext->data.end());
+            std::memcpy(bad_gext.data() + bad_gext.size() - kGpuCbTailOffset, &forged,
+                        sizeof(forged));
+            auto gchunk = *gext;
+            gchunk.data = bad_gext;
+            CheckRejectedChunk(machine, reader, psx::kChunkGpuExt, &gchunk);
+        }
+    }
 }
 
 void VerifyResidentGpuTags(psx::IDiscSource& disc, machine::Game game, psx::IVideo& video)
@@ -507,6 +617,7 @@ void VerifyFailedRestore(machine::Machine& machine, const psx::SnapshotReader& r
         &Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot, &Psx_SndValidateSnapshot,
         +[](const void*, std::size_t) -> int { return 0; });
     CHECK(machine.Restore(snapshot) == psx::SnapshotError::InvalidPayload);
+    Psx_SndRegisterEventCallbacks();
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
     CHECK(!machine.CanSnapshot());
@@ -542,6 +653,7 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const machine::Game& game,
     VerifyPendingReadback(*machine, video, ref.mid_snapshot);
     VerifyFailedCapture(*machine);
     VerifyInvalidChunks(*machine, reader);
+    VerifySndSnapshotGuards(*machine, reader);
     CHECK(machine->Restore(ref.mid_snapshot) == psx::SnapshotError::Ok);
     CHECK(machine->VSync() == ref.snapshot_vsync);
 
@@ -627,6 +739,7 @@ void VerifyVideoExchange(psx::IVideo& cpu, psx::IVideo& display)
 bool CheckBoundary(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video)
 {
     VerifyResidentGpuTags(disc, game, video);
+    VerifyNonGpuResidentPointers(disc, game, video);
     const auto cpu = psx::MakeHeadlessVideo();
     VerifyVideoExchange(*cpu, video);
     CHECK(machine::test::CheckContinuation(disc, game, *cpu));
@@ -886,8 +999,7 @@ int RunMachineBoundaryTest(std::string_view mode)
         return kSkipExitCode;
     }
 
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
-                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+    RegisterDefaultSndHooks();
     frontend::SetHeadlessMode(true);
     psx::SetFastCdLoad(mode != "--emi");
 

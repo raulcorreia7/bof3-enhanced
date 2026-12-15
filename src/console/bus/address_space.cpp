@@ -214,7 +214,12 @@ bool FitsSnapshotRegion(std::uint32_t address, std::uint64_t size) noexcept
                                { return fits(arena.ps1_base, arena.size); });
 }
 
-std::uint8_t* HostPointer(std::uint32_t address)
+bool IsValidGuestAddress(std::uint32_t address) noexcept
+{
+    return HostPointer(address) != nullptr;
+}
+
+std::uint8_t* HostPointer(std::uint32_t address) noexcept
 {
     if (address - kResidentWindowBase < s_resident_next_offset)
     {
@@ -236,7 +241,7 @@ std::uint8_t* HostPointer(std::uint32_t address)
     return nullptr;
 }
 
-std::uint32_t GuestAddress(const void* host)
+std::uint32_t GuestAddress(const void* host) noexcept
 {
     if (const std::uint32_t arena_addr = ActiveArenas()->GuestAddress(host); arena_addr != 0U)
     {
@@ -251,7 +256,7 @@ std::uint32_t GuestAddress(const void* host)
     return 0U;
 }
 
-std::uint32_t PackableGuestAddress(const void* host)
+std::uint32_t PackableGuestAddress(const void* host) noexcept
 {
     if (host == nullptr)
     {
@@ -375,6 +380,11 @@ extern "C"
     std::uint32_t psx_guest_addr(const void* host)
     {
         return psx::PackableGuestAddress(host);
+    }
+
+    int psx_fits_snapshot_region(std::uint32_t address, std::uint64_t size)
+    {
+        return psx::FitsSnapshotRegion(address, size) ? 1 : 0;
     }
 
     std::uint64_t psx_ot_encode_addr(std::uintptr_t addr)

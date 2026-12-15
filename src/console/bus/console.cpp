@@ -269,6 +269,10 @@ void EventKernel::DispatchDmaCallbacks()
 
 void EventKernel::ServiceLine(int line)
 {
+    if (line < 0 || line >= kIrqCount)
+    {
+        return;
+    }
     m_irq_latched &= ~(1U << static_cast<unsigned>(line));
     if (line == kIrqVBlank)
     {
@@ -301,7 +305,7 @@ void EventKernel::ServicePending()
     m_in_interrupt = true;
     for (;;)
     {
-        if (const unsigned ready = m_irq_latched & m_irq_mask; ready != 0U)
+        if (const unsigned ready = m_irq_latched & m_irq_mask & kValidIrqMask; ready != 0U)
         {
             int line = 0;
             while ((ready & (1U << static_cast<unsigned>(line))) == 0U)
@@ -418,6 +422,7 @@ void* EventKernel::DmaCallback(int channel, CallbackFn callback)
         return nullptr;
     }
     const auto idx = static_cast<std::size_t>(channel);
+    RegisterAllowedCallback(callback);
     const CallbackFn prev = m_dma_callbacks[idx];
     m_dma_callbacks[idx] = callback;
     if (callback == nullptr)
@@ -485,6 +490,7 @@ std::int32_t EventKernel::OpenEvent(std::uint32_t desc, std::uint32_t spec, std:
             ev.desc = desc;
             ev.spec = spec;
             ev.mode = mode;
+            RegisterAllowedEventHandler(func);
             ev.handler = func;
             ev.status = EvStWAIT;
             return static_cast<std::int32_t>(DescEv | static_cast<std::uint32_t>(i));
@@ -619,6 +625,7 @@ std::int32_t EventKernel::ResetRCnt(std::int32_t spec)
 
 std::intptr_t EventKernel::VSyncCallback(CallbackFn f)
 {
+    RegisterAllowedCallback(f);
     return reinterpret_cast<std::intptr_t>(std::exchange(m_vsync_callback, f));
 }
 
@@ -628,6 +635,7 @@ void* EventKernel::InterruptCallback(int irq, CallbackFn cb)
     {
         return nullptr;
     }
+    RegisterAllowedCallback(cb);
     const auto idx = static_cast<std::size_t>(irq);
     const CallbackFn prev = std::exchange(m_irq_callbacks[idx], cb);
     if (irq == kIrqVBlank)
@@ -744,6 +752,72 @@ constexpr std::uint32_t kEventFlagPermutedRng = 1U << 6U;
 // Snapshots before the xoshiro mix have this bit clear and never select it.
 constexpr std::uint32_t kEventFlagXoshiroRng = 1U << 7U;
 
+namespace
+{
+CallbackAllowlist<EventKernel::CallbackFn>& EventCallbacks() noexcept
+{
+    static CallbackAllowlist<EventKernel::CallbackFn> s_callbacks;
+    return s_callbacks;
+}
+
+CallbackAllowlist<EventKernel::EventHandlerFn>& EventHandlers() noexcept
+{
+    static CallbackAllowlist<EventKernel::EventHandlerFn> s_handlers;
+    return s_handlers;
+}
+
+bool ValidEventKernelMasks(const EventKernelSnapshotPod& pod) noexcept
+{
+    return pod.pending_len <= EventKernel::kPendingCap &&
+           (pod.irq_mask & ~EventKernel::kValidIrqMask) == 0U &&
+           (pod.irq_latched & ~EventKernel::kValidIrqMask) == 0U &&
+           (pod.irq_saved_mask & ~EventKernel::kValidIrqMask) == 0U &&
+           (pod.dma_pending & ~EventKernel::kValidDmaMask) == 0U;
+}
+
+bool ValidEventKernelCallbacks(const EventKernelSnapshotPod& pod) noexcept
+{
+    EventKernel::CallbackFn cb = nullptr;
+    if (!EventCallbacks().Resolve(pod.vsync_callback, cb))
+    {
+        return false;
+    }
+    for (const EventSlotSnapshotPod& slot : pod.events)
+    {
+        EventKernel::EventHandlerFn handler = nullptr;
+        if (!EventHandlers().Resolve(slot.handler_guest, handler))
+        {
+            return false;
+        }
+    }
+    for (const std::uint32_t guest : pod.irq_callbacks)
+    {
+        if (!EventCallbacks().Resolve(guest, cb))
+        {
+            return false;
+        }
+    }
+    for (const std::uint32_t guest : pod.dma_callbacks)
+    {
+        if (!EventCallbacks().Resolve(guest, cb))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+void EventKernel::RegisterAllowedCallback(CallbackFn fn) noexcept
+{
+    EventCallbacks().Register(fn);
+}
+
+void EventKernel::RegisterAllowedEventHandler(EventHandlerFn fn) noexcept
+{
+    EventHandlers().Register(fn);
+}
+
 bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
                                         std::optional<std::uint64_t> expected) noexcept
 {
@@ -753,7 +827,8 @@ bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
     }
     EventKernelSnapshotPod pod{};
     core::MemoryCopy(&pod, data.data(), sizeof(pod));
-    return pod.pending_len <= kPendingCap && (!expected || pod.count == *expected);
+    return ValidEventKernelMasks(pod) && (!expected || pod.count == *expected) &&
+           ValidEventKernelCallbacks(pod);
 }
 
 namespace
@@ -791,13 +866,6 @@ template <typename FnPtr> std::uint32_t PackCallbackPtr(FnPtr fn) noexcept
         reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(fn)));
 }
 
-template <typename FnPtr> FnPtr UnpackCallbackPtr(std::uint32_t guest) noexcept
-{
-    return guest != 0U
-               ? reinterpret_cast<FnPtr>(reinterpret_cast<std::uintptr_t>(HostPointer(guest)))
-               : nullptr;
-}
-
 template <typename FnPtr, std::size_t N>
 void PackCallbackArray(const std::array<FnPtr, N>& src, std::array<std::uint32_t, N>& dst) noexcept
 {
@@ -807,13 +875,15 @@ void PackCallbackArray(const std::array<FnPtr, N>& src, std::array<std::uint32_t
     }
 }
 
-template <typename FnPtr, std::size_t N>
-void UnpackCallbackArray(const std::array<std::uint32_t, N>& src,
-                         std::array<FnPtr, N>& dst) noexcept
+template <std::size_t N>
+void ResolveCallbackArray(const std::array<std::uint32_t, N>& src,
+                          std::array<EventKernel::CallbackFn, N>& dst) noexcept
 {
     for (std::size_t i = 0; i < N; ++i)
     {
-        dst[i] = UnpackCallbackPtr<FnPtr>(src[i]);
+        EventKernel::CallbackFn cb = nullptr;
+        (void)EventCallbacks().Resolve(src[i], cb);
+        dst[i] = cb;
     }
 }
 }
@@ -887,12 +957,13 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     m_any_timer_active = (pod.flags & kEventFlagAnyTimerActive) != 0U;
     m_rand_seed = pod.rand_seed;
     SetRngBackend(RngBackendFromFlags(pod.flags));
-    m_vsync_callback = UnpackCallbackPtr<CallbackFn>(pod.vsync_callback);
+    (void)EventCallbacks().Resolve(pod.vsync_callback, m_vsync_callback);
     for (std::size_t i = 0; i < kEventCount; ++i)
     {
         const auto& e = pod.events[i];
-        m_events[i] = {e.status, e.desc, e.spec, e.mode,
-                       UnpackCallbackPtr<EventHandlerFn>(e.handler_guest)};
+        EventHandlerFn handler = nullptr;
+        (void)EventHandlers().Resolve(e.handler_guest, handler);
+        m_events[i] = {e.status, e.desc, e.spec, e.mode, handler};
     }
     for (std::size_t i = 0; i < kCounterCount; ++i)
     {
@@ -904,8 +975,8 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     {
         m_pending[i] = {pod.pending[i].desc, pod.pending[i].spec};
     }
-    UnpackCallbackArray(pod.irq_callbacks, m_irq_callbacks);
-    UnpackCallbackArray(pod.dma_callbacks, m_dma_callbacks);
+    ResolveCallbackArray(pod.irq_callbacks, m_irq_callbacks);
+    ResolveCallbackArray(pod.dma_callbacks, m_dma_callbacks);
     return true;
 }
 
@@ -975,3 +1046,25 @@ Console* SetActiveConsole(Console* console) noexcept
 }
 
 }
+
+// NOLINTBEGIN(readability-identifier-naming)
+extern "C" void psx_register_event_callback(void (*fn)())
+{
+    psx::EventKernel::RegisterAllowedCallback(fn);
+}
+
+extern "C" int psx_resolve_event_callback(std::uint32_t guest, void (**out)())
+{
+    psx::EventKernel::CallbackFn resolved = nullptr;
+    if (!psx::EventCallbacks().Resolve(guest, resolved))
+    {
+        return 0;
+    }
+    if (out != nullptr)
+    {
+        *out = resolved;
+    }
+    return 1;
+}
+
+// NOLINTEND(readability-identifier-naming)
