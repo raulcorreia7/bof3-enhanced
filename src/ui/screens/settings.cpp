@@ -2072,6 +2072,17 @@ constexpr std::array<CheatGroupSpec, 4> kCheatGroups = {{
       "cheats.shop_buy_percent", "cheats.shop_sell_percent"}},
 }};
 
+void AppendCheatSettings(const CheatGroupSpec& group, Settings& st, ui::Model& m)
+{
+    for (const auto id : group.settings)
+    {
+        if (!id.empty())
+        {
+            AppendSettingById(m.sub_rows, st, id, false);
+        }
+    }
+}
+
 void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
@@ -2090,13 +2101,7 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
         {
             continue;
         }
-        for (const auto id : group.settings)
-        {
-            if (!id.empty())
-            {
-                AppendSettingById(m.sub_rows, st, id, false);
-            }
-        }
+        AppendCheatSettings(group, st, m);
         if (i == 0U)
         {
             m.sub_rows.push_back(LevelLockAllRow(st));
@@ -2462,6 +2467,28 @@ void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
     }
 }
 
+void AppendStoreItem(OverlayState& ov, ui::Model& m, const ModStoreItem& item)
+{
+    const std::string id = item.id;
+    const std::string name = item.name;
+    const bool installed = item.installed;
+    const std::string help =
+        item.description.empty() ? std::string("Verified official PK4 pack.") : item.description;
+    m.sub_rows.push_back(ui::Action(
+        name, [&ov, id] { ApplyStoreAction(ov, id, true); },
+        [installed] { return installed ? std::string("Update") : std::string("Install"); },
+        std::format("{} {} from GitHub? The download is verified against its SHA-256 digest.",
+                    installed ? "Update" : "Install", name),
+        help));
+    if (installed && ov.cfg.mod_store_remove)
+    {
+        m.sub_rows.push_back(ui::Action(
+            std::format("Remove {}", name), [&ov, id] { ApplyStoreAction(ov, id, false); }, {},
+            std::format("Remove {}.pk4 from the mods folder?", id),
+            "Delete the downloaded .pk4 file from the mods folder."));
+    }
+}
+
 void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
 {
     m.sub_title = "Official Mods (GitHub)";
@@ -2490,25 +2517,7 @@ void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
     m.sub_rows.push_back(ui::Header("Available Packs"));
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        const std::string id = item.id;
-        const std::string name = item.name;
-        const bool installed = item.installed;
-        const std::string help = item.description.empty()
-                                     ? std::string("Verified official PK4 pack.")
-                                     : item.description;
-        m.sub_rows.push_back(ui::Action(
-            name, [&ov, id] { ApplyStoreAction(ov, id, true); },
-            [installed] { return installed ? std::string("Update") : std::string("Install"); },
-            std::format("{} {} from GitHub? The download is verified against its SHA-256 digest.",
-                        installed ? "Update" : "Install", name),
-            help));
-        if (installed && ov.cfg.mod_store_remove)
-        {
-            m.sub_rows.push_back(ui::Action(
-                std::format("Remove {}", name), [&ov, id] { ApplyStoreAction(ov, id, false); }, {},
-                std::format("Remove {}.pk4 from the mods folder?", id),
-                "Delete the downloaded .pk4 file from the mods folder."));
-        }
+        AppendStoreItem(ov, m, item);
     }
 }
 
