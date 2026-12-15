@@ -23,7 +23,7 @@ class Signing(NamedTuple):
     suffix: str
 
 
-SDL = ROOT / "third_party/psyz/external/SDL/android-project/app/src/main/java"
+SDL = ROOT / "third_party/SDL/android-project/app/src/main/java"
 
 
 def run(*args):
