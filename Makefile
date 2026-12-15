@@ -82,9 +82,11 @@ android: ## Build test-signed Enhanced APK: ANDROID_ABI=arm64-v8a|x86_64.
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" \
 		python3 android/build.py "$(ANDROID_BUILD_DIR)" --test-sign
 
-android-test: ## Test the Android disc import on the host, without a device.
-	javac --release 11 -d $(ANDROID_TEST_DIR) android/Disc.java android/tests/DiscTest.java
+android-test: ## Test Android disc import, pack stamp extraction, and SDK discovery on host.
+	javac --release 11 -d $(ANDROID_TEST_DIR) android/Disc.java android/PackInstaller.java android/tests/DiscTest.java android/tests/PackInstallerTest.java
 	java -cp $(ANDROID_TEST_DIR) org.bof3.port.DiscTest
+	java -cp $(ANDROID_TEST_DIR) org.bof3.port.PackInstallerTest
+	python3 -m unittest discover -s android/tests
 
 bof3-classic-psx: ## Build the byte-matching PS1 binary in the decomp (428-image check).
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check

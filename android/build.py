@@ -1,8 +1,9 @@
-"""Package the two SDL activities using only the installed Android SDK and NDK."""
+"""Package the Enhanced SDL3 Android activity using only the installed Android SDK and NDK."""
 
 import argparse
 import json
 import os
+import re
 import subprocess
 import tempfile
 import tomllib
@@ -12,7 +13,7 @@ from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-EDITIONS = ("classic", "enhanced")
+EDITION = "enhanced"
 KEYSTORE_PASSWORD_ENV = "BOF3_ANDROID_KEYSTORE_PASS"
 TEST_PASSWORD = "android"
 
@@ -28,6 +29,69 @@ SDL = ROOT / "third_party/SDL/android-project/app/src/main/java"
 
 def run(*args):
     subprocess.run(args, check=True)
+
+
+def _version_key(name: str) -> tuple[int, ...]:
+    parts = [int(token) for token in re.findall(r"\d+", name)]
+    return tuple(parts) if parts else (0,)
+
+
+def find_ndk_strip(ndk: Path) -> Path:
+    prebuilt_root = ndk / "toolchains/llvm/prebuilt"
+    if not prebuilt_root.is_dir():
+        raise FileNotFoundError(f"NDK prebuilt directory not found: {prebuilt_root}")
+    for host_dir in sorted(prebuilt_root.iterdir()):
+        if not host_dir.is_dir():
+            continue
+        for binary in ("llvm-strip", "llvm-strip.exe"):
+            candidate = host_dir / "bin" / binary
+            if candidate.is_file():
+                return candidate
+    raise FileNotFoundError(f"No llvm-strip found under {prebuilt_root}")
+
+
+def find_build_tools(sdk: Path) -> Path:
+    root = sdk / "build-tools"
+    if not root.is_dir():
+        raise FileNotFoundError(f"Android build-tools directory not found: {root}")
+    candidates = [
+        entry
+        for entry in root.iterdir()
+        if entry.is_dir() and ((entry / "aapt2").is_file() or (entry / "aapt2.exe").is_file())
+    ]
+    if not candidates:
+        raise FileNotFoundError(f"No usable build-tools version found under {root}")
+    return max(candidates, key=lambda entry: (_version_key(entry.name), entry.name))
+
+
+def find_platform_jar(sdk: Path) -> tuple[Path, int]:
+    root = sdk / "platforms"
+    if not root.is_dir():
+        raise FileNotFoundError(f"Android platforms directory not found: {root}")
+    candidates: list[tuple[int, Path]] = []
+    for entry in root.iterdir():
+        match = re.fullmatch(r"android-(\d+)", entry.name)
+        jar = entry / "android.jar"
+        if match and jar.is_file():
+            candidates.append((int(match.group(1)), jar))
+    if not candidates:
+        raise FileNotFoundError(f"No android.jar found under {root}")
+    api_level, jar_path = max(candidates, key=lambda item: item[0])
+    return jar_path, api_level
+
+
+def collect_locale_packs(locales_dir: Path) -> list[Path]:
+    return sorted(path for path in locales_dir.glob("languages.pk4") if path.is_file())
+
+
+def collect_mod_packs(mods_dir: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in mods_dir.glob("*.pk4")
+        if path.is_file()
+        and path.name != "languages.pk4"
+        and not path.name.startswith("bof3-locale-")
+    )
 
 
 def commit(repo):
@@ -85,11 +149,11 @@ def dex(work, tools, platform, api):
 
 
 def package(
-    edition,
     build,
     work,
     tools,
     platform,
+    target_api,
     api,
     abi,
     signing,
@@ -100,14 +164,10 @@ def package(
     locales=(),
     mods=(),
 ):
-    stem = f"bof3-{edition}"
+    stem = f"bof3-{EDITION}"
     manifest = work / "AndroidManifest.xml"
     template = (HERE / manifest.name).read_text()
-    manifest.write_text(
-        template.replace("EDITION", edition)
-        .replace("TITLE", edition.title())
-        .replace("PACKAGE_VERSION", version)
-    )
+    manifest.write_text(template.replace("PACKAGE_VERSION", version))
     apk = work / f"{stem}.apk"
     run(
         tools / "aapt2",
@@ -119,30 +179,25 @@ def package(
         "--min-sdk-version",
         api,
         "--target-sdk-version",
-        "35",
+        str(target_api),
         "-o",
         apk,
     )
-    ndk = Path(os.environ["ANDROID_NDK_HOME"])
-    strip = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+    strip = find_ndk_strip(Path(os.environ["ANDROID_NDK_HOME"]))
     with zipfile.ZipFile(apk, "a", compression=zipfile.ZIP_DEFLATED) as out:
         out.write(work / "classes.dex", "classes.dex")
-        # The game module is linked into the edition library, so both notices apply.
+        # The game module is linked into the Enhanced library, so both notices apply.
         for notice in ("NOTICE", "NOTICE-game"):
             out.write(build / notice, f"assets/{notice}")
-        out.writestr("assets/SOURCE", f"edition={edition}\nversion={version}\n{source}")
-        if edition == "enhanced":
-            # libzip and Luau are only linked with BOF3_PK4.
-            if zip_notice:
-                out.write(zip_notice, "assets/libzip.txt")
-                for license_name in ("LICENSE.txt", "lua_LICENSE.txt"):
-                    out.write(
-                        ROOT / "third_party/luau" / license_name, f"assets/luau/{license_name}"
-                    )
-            for locale in locales:
-                out.write(locale, f"assets/languages/{locale.name}")
-            for mod in mods:
-                out.write(mod, f"assets/mods/{mod.name}")
+        out.writestr("assets/SOURCE", f"edition={EDITION}\nversion={version}\n{source}")
+        if zip_notice:
+            out.write(zip_notice, "assets/libzip.txt")
+            for license_name in ("LICENSE.txt", "lua_LICENSE.txt"):
+                out.write(ROOT / "third_party/luau" / license_name, f"assets/luau/{license_name}")
+        for locale in locales:
+            out.write(locale, f"assets/languages/{locale.name}")
+        for mod in mods:
+            out.write(mod, f"assets/mods/{mod.name}")
         for lib in ("libSDL3.so", f"lib{stem}.so"):
             run(strip, "--strip-unneeded", "-o", work / lib, build / "lib" / lib)
             out.write(work / lib, f"lib/{abi}/{lib}")
@@ -172,12 +227,6 @@ def package(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="Android CMake build directory")
-    parser.add_argument(
-        "--edition",
-        choices=(*EDITIONS, "all"),
-        default="all",
-        help="Edition to package; release builds package each from its own build directory",
-    )
     sign = parser.add_mutually_exclusive_group()
     sign.add_argument(
         "--test-sign", action="store_true", help="Sign test APKs with a disposable key"
@@ -205,26 +254,19 @@ def main():
         if "=" in line and not line.startswith(("#", "//"))
     )
     if cache.get("BOF3_ANDROID_APP") != "ON":
-        parser.error("Configure -DBOF3_ANDROID_APP=ON and build the edition first.")
-    editions = EDITIONS if args.edition == "all" else (args.edition,)
-    locales = ()
+        parser.error("Configure -DBOF3_ANDROID_APP=ON and build Enhanced first.")
+    locales: list[Path] = []
     if args.locales_dir is not None:
         if cache.get("BOF3_PK4") != "ON":
             parser.error("Configure -DBOF3_PK4=ON to bundle language packs.")
-        locales = sorted(path for path in args.locales_dir.glob("languages.pk4") if path.is_file())
+        locales = collect_locale_packs(args.locales_dir)
         if not locales:
             parser.error(f"No languages.pk4 in {args.locales_dir}.")
-    mods = ()
+    mods: list[Path] = []
     if args.mods_dir is not None:
         if cache.get("BOF3_PK4") != "ON":
             parser.error("Configure -DBOF3_PK4=ON to bundle optional packs.")
-        mods = sorted(
-            path
-            for path in args.mods_dir.glob("*.pk4")
-            if path.is_file()
-            and path.name != "languages.pk4"
-            and not path.name.startswith("bof3-locale-")
-        )
+        mods = collect_mod_packs(args.mods_dir)
         if not mods:
             parser.error(f"No optional non-language *.pk4 packs in {args.mods_dir}.")
     api = cache["ANDROID_PLATFORM"].removeprefix("android-")
@@ -232,8 +274,8 @@ def main():
     if abi not in ("arm64-v8a", "x86_64") or int(api) < 24:
         parser.error("Use arm64-v8a or x86_64 and API 24 or newer.")
     sdk = Path(os.environ["ANDROID_HOME"])
-    tools = sdk / "build-tools/35.0.0"
-    platform = sdk / "platforms/android-35/android.jar"
+    tools = find_build_tools(sdk)
+    platform, target_api = find_platform_jar(sdk)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         dex(work, tools, platform, api)
@@ -270,22 +312,21 @@ def main():
         version = cache.get("BOF3_PACKAGE_VERSION") or cache["CMAKE_PROJECT_VERSION"] + "-dev"
         decomp = cache.get("BOF3_DECOMP_DIR") or ROOT / "third_party/bof3-decomp"
         source = f"port={commit(ROOT)}\ndecomp={commit(decomp)}\n"
-        for edition in editions:
-            package(
-                edition,
-                build,
-                work,
-                tools,
-                platform,
-                api,
-                abi,
-                signing,
-                zip_notice,
-                version,
-                source,
-                locales=locales,
-                mods=mods,
-            )
+        package(
+            build,
+            work,
+            tools,
+            platform,
+            target_api,
+            api,
+            abi,
+            signing,
+            zip_notice,
+            version,
+            source,
+            locales=locales,
+            mods=mods,
+        )
 
 
 if __name__ == "__main__":
