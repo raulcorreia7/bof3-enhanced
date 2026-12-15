@@ -10,7 +10,12 @@ set(_engine_sources
     settings/options.cpp
     saves/save_cli.cpp
     saves/saves.cpp
+    settings/settings_audio.cpp
+    settings/settings_cheats.cpp
+    settings/settings_display.cpp
+    settings/settings_gameplay.cpp
     settings/settings_io.cpp
+    settings/settings_scene.cpp
     settings/settings_table.cpp
     worker.cpp
 )
@@ -36,6 +41,7 @@ if(BOF3_HAS_SDL)
         ../app/enhanced/session_loop.cpp
         diagnostics/spu_log.cpp
         ../ui/toolkit/backend.cpp
+        ../ui/screens/bindings_view.cpp
         ../ui/screens/boot.cpp
         ../ui/toolkit/canvas.cpp
         ../ui/screens/console.cpp
@@ -43,13 +49,20 @@ if(BOF3_HAS_SDL)
         ../ui/toolkit/fonts.cpp
         ../ui/toolkit/fonts_data.cpp
         ../ui/screens/hud.cpp
+        ../ui/screens/memcard_view.cpp
         ../ui/screens/menu.cpp
         ../ui/screens/mod_theme.cpp
+        ../ui/screens/mods_view.cpp
         ../ui/screens/overlay.cpp
+        ../ui/screens/party_editor_view.cpp
         ../ui/toolkit/prompts.cpp
         ../ui/screens/radial.cpp
         ../ui/screens/save_overlay.cpp
+        ../ui/screens/search_view.cpp
+        ../ui/screens/setting_rows.cpp
         ../ui/screens/settings.cpp
+        ../ui/screens/settings_categories.cpp
+        ../ui/screens/settings_tabs.cpp
         ../ui/toolkit/skin_atlas.cpp
         ../ui/toolkit/text_layer.cpp
         ../ui/screens/title_menu.cpp
