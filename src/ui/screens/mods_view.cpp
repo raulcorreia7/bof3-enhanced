@@ -1,0 +1,339 @@
+#include "features/mods/v1/manifest.h"
+#include "ui/screens/internal.h"
+#include "ui/screens/menu.h"
+#include "ui/screens/overlay.h"
+#include "ui/screens/settings_internal.h"
+#include "ui/toolkit/theme.h"
+
+#include <cstddef>
+#include <format>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace engine::overlay_detail
+{
+namespace
+{
+
+void SetModEnabled(OverlayState& ov, std::size_t index, bool enabled)
+{
+    if (!CanManageMods(ov) || index >= ov.cfg.mod_count() || ov.cfg.mod_enabled(index) == enabled)
+    {
+        return;
+    }
+    const std::string name = ov.cfg.mod_name(index);
+    if (!ov.cfg.toggle_mod(index))
+    {
+        PushToast(ov, std::format("Could not {} {}", enabled ? "enable" : "disable", name),
+                  theme::kDanger);
+        return;
+    }
+    ApplyOverlayRuntimeSettings(ov);
+}
+
+ui::Row ModSettingRow(OverlayState& ov, std::size_t index, std::size_t setting,
+                      const modding::v1::Setting& spec)
+{
+    auto get = [&ov, index, setting] { return ov.cfg.mod_setting(index, setting); };
+    auto set = [&ov, index, setting](int value)
+    { (void)ov.cfg.set_mod_setting(index, setting, value); };
+    std::string label = spec.label;
+    if (spec.type == modding::v1::SettingType::Int)
+    {
+        return ui::Slider(std::move(label), spec.min, spec.max, spec.step, spec.unit, get, set,
+                          spec.help);
+    }
+    auto options = std::vector<std::string>{"Off", "On"};
+    const bool is_choice = spec.type == modding::v1::SettingType::Choice;
+    if (is_choice)
+    {
+        options = spec.labels.empty() ? spec.choices : spec.labels;
+    }
+    ui::Row row = ui::Choice(std::move(label), std::move(options), get, set, spec.help);
+    row.toggle = !is_choice;
+    return row;
+}
+
+ui::Row ModConsentRow(OverlayState& ov, std::size_t i, std::string help, const std::string& badge)
+{
+    return ui::Action(
+        ov.cfg.mod_name(i),
+        [&ov, i]
+        {
+            if (ov.cfg.consent_mod(i))
+            {
+                SetModEnabled(ov, i, true);
+            }
+        },
+        [] { return std::string("Disabled"); },
+        std::format("{} uses Game internals: it reads and changes the game's internal data and "
+                    "functions. This access is unstable, may break when the game updates, and can "
+                    "break the game or your save. Enable only mods you trust.",
+                    ov.cfg.mod_name(i)),
+        std::move(help), badge);
+}
+
+void EnterModPage(ui::MenuState& menu, std::size_t index, const std::string& key)
+{
+    menu.mod_pages.push_back({index, key, menu.sub_focus, menu.sub_scroll});
+    menu.sub_focus = 0;
+    menu.sub_scroll = 0;
+    menu.ClearEdit();
+}
+
+void AddModToggle(OverlayState& ov, std::size_t i, std::vector<ui::Row>& rows,
+                  const modding::v1::Manifest* info)
+{
+    std::string help =
+        ov.cfg.mod_help ? ov.cfg.mod_help(i) : std::string("Changes take effect immediately.");
+    const std::string badge = info && !info->internals.empty() ? "Game internals" : "";
+    const bool consent = ov.cfg.mod_needs_consent && ov.cfg.mod_needs_consent(i);
+    if (!ov.cfg.mod_enabled(i) && consent)
+    {
+        rows.push_back(ModConsentRow(ov, i, std::move(help), badge));
+        return;
+    }
+    rows.push_back(ui::Action(
+        ov.cfg.mod_name(i), [&ov, i] { SetModEnabled(ov, i, !ov.cfg.mod_enabled(i)); }, [&ov, i]
+        { return ov.cfg.mod_enabled(i) ? "Enabled" : "Disabled"; }, {}, std::move(help), badge));
+}
+
+void AddModRows(OverlayState& ov, std::size_t i, std::vector<ui::Row>& rows)
+{
+    const auto* info = ov.cfg.mod_info ? ov.cfg.mod_info(i) : nullptr;
+    if (info && !info->settings.empty() && ov.menu.mod_pages.empty())
+    {
+        rows.push_back(ui::SubViewRow(
+            ov.cfg.mod_name(i), [&ov, i] { EnterModPage(ov.menu, i, {}); },
+            [&ov, i] { return ov.cfg.mod_enabled(i) ? "Enabled" : "Disabled"; },
+            ov.cfg.mod_help ? ov.cfg.mod_help(i) : ""));
+        return;
+    }
+    AddModToggle(ov, i, rows, info);
+}
+
+void AddWidget(OverlayState& ov, ui::Model& model, std::size_t i, std::size_t s,
+               const modding::v1::Setting& spec)
+{
+    using Type = modding::v1::SettingType;
+    const auto test = [&](const auto& condition)
+    { return !condition || ov.cfg.mod_setting(i, condition->index) == condition->value; };
+    if (!test(spec.visible_when))
+    {
+        return;
+    }
+    auto& rows = model.sub_rows;
+    if (!test(spec.enabled_when))
+    {
+        rows.push_back(ui::Header(spec.label + " (disabled)"));
+    }
+    else if (spec.type == Type::Section)
+    {
+        rows.push_back(ui::Header(spec.label));
+    }
+    else if (spec.type == Type::Page)
+    {
+        rows.push_back(ui::SubViewRow(
+            spec.label, [&ov, i, key = spec.key] { EnterModPage(ov.menu, i, key); }, {},
+            spec.help));
+    }
+    else if (spec.type == Type::Action)
+    {
+        rows.push_back(ui::Action(
+            spec.label,
+            [&ov, i, s]
+            {
+                if (ov.cfg.mod_action)
+                {
+                    ov.cfg.mod_action(i, s);
+                }
+            },
+            {}, {}, spec.help));
+    }
+    else
+    {
+        rows.push_back(ModSettingRow(ov, i, s, spec));
+    }
+}
+
+void BuildModPage(OverlayState& ov, ui::Model& model)
+{
+    const auto& page = ov.menu.mod_pages.back();
+    const auto i = page.pack;
+    if (i >= ov.cfg.mod_count() || !ov.cfg.mod_info)
+    {
+        return;
+    }
+    const auto* info = ov.cfg.mod_info(i);
+    model.sub_title = ov.cfg.mod_name(i);
+    if (page.key.empty())
+    {
+        AddModRows(ov, i, model.sub_rows);
+    }
+    if (!info || !ov.cfg.mod_enabled(i))
+    {
+        return;
+    }
+    for (std::size_t s = 0; s < info->settings.size(); ++s)
+    {
+        const auto& spec = info->settings[s];
+        if (spec.key == page.key)
+        {
+            model.sub_title = spec.label;
+        }
+        if (spec.parent == page.key)
+        {
+            AddWidget(ov, model, i, s, spec);
+        }
+    }
+    if (page.key.empty() && ov.cfg.reset_mod_settings)
+    {
+        model.sub_rows.push_back(ui::Action(
+            "Reset to defaults", [&ov, i] { ov.cfg.reset_mod_settings(i); }, {},
+            "Reset all settings for " + ov.cfg.mod_name(i) + "?"));
+    }
+}
+
+void RefreshModStoreCatalog(OverlayState& ov)
+{
+    if (!ov.cfg.mod_store_refresh)
+    {
+        return;
+    }
+    ov.mod_store_items.clear();
+    ov.mod_store_status = ov.cfg.mod_store_refresh(ov.mod_store_items);
+    ov.mod_store_loaded = true;
+    if (!ov.mod_store_status.empty())
+    {
+        PushToast(ov, ov.mod_store_status, ActiveTheme(ov).danger);
+    }
+    else
+    {
+        PushToast(ov, std::format("Loaded {} official pack(s)", ov.mod_store_items.size()),
+                  ActiveTheme(ov).accent);
+    }
+}
+
+void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
+{
+    const auto& action = install ? ov.cfg.mod_store_install : ov.cfg.mod_store_remove;
+    if (!action)
+    {
+        return;
+    }
+    const auto [ok, msg] = action(id);
+    PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+    if (!ok)
+    {
+        return;
+    }
+    for (ModStoreItem& entry : ov.mod_store_items)
+    {
+        if (entry.id == id)
+        {
+            entry.installed = install;
+        }
+    }
+}
+
+void AppendStoreItem(OverlayState& ov, ui::Model& m, const ModStoreItem& item)
+{
+    const std::string id = item.id;
+    const std::string name = item.name;
+    const bool installed = item.installed;
+    const std::string help =
+        item.description.empty() ? std::string("Verified official PK4 pack.") : item.description;
+    m.sub_rows.push_back(ui::Action(
+        name, [&ov, id] { ApplyStoreAction(ov, id, true); },
+        [installed] { return installed ? std::string("Update") : std::string("Install"); },
+        std::format("{} {} from GitHub? The download is verified against its SHA-256 digest.",
+                    installed ? "Update" : "Install", name),
+        help));
+    if (installed && ov.cfg.mod_store_remove)
+    {
+        m.sub_rows.push_back(ui::Action(
+            std::format("Remove {}", name), [&ov, id] { ApplyStoreAction(ov, id, false); }, {},
+            std::format("Remove {}.pk4 from the mods folder?", id),
+            "Delete the downloaded .pk4 file from the mods folder."));
+    }
+}
+
+}
+
+bool CanManageMods(const OverlayState& ov) noexcept
+{
+    return !ov.cfg.vanilla && ov.cfg.mod_count && ov.cfg.mod_name && ov.cfg.mod_enabled &&
+           ov.cfg.toggle_mod;
+}
+
+void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
+{
+    m.sub_title = "Official Mods (GitHub)";
+    m.sub_rows.push_back(ui::Action(
+        "Refresh Catalog", [&ov] { RefreshModStoreCatalog(ov); }, {}, "",
+        "Fetch the official bof3-mods catalog from GitHub over HTTPS."));
+    if (!ov.mod_store_loaded)
+    {
+        ui::Row hint = ui::Header("Offline until requested");
+        hint.help = "Select Refresh Catalog to fetch official packs from GitHub.";
+        m.sub_rows.push_back(std::move(hint));
+        return;
+    }
+    if (!ov.mod_store_status.empty())
+    {
+        ui::Row err = ui::Header(ov.mod_store_status);
+        err.help = "Check your connection and try Refresh Catalog again.";
+        m.sub_rows.push_back(std::move(err));
+        return;
+    }
+    if (ov.mod_store_items.empty())
+    {
+        m.sub_rows.push_back(ui::Header("No official packs available"));
+        return;
+    }
+    m.sub_rows.push_back(ui::Header("Available Packs"));
+    for (const ModStoreItem& item : ov.mod_store_items)
+    {
+        AppendStoreItem(ov, m, item);
+    }
+}
+
+void BuildModsSubView(OverlayState& ov, ui::Model& m)
+{
+    if (!ov.menu.mod_pages.empty())
+    {
+        BuildModPage(ov, m);
+        return;
+    }
+    m.sub_title = "Mods";
+    if (ov.cfg.mod_store_refresh && ov.cfg.mod_store_install)
+    {
+        m.sub_rows.push_back(ui::SubViewRow(
+            "Browse Official Mods (GitHub)",
+            [&ov]
+            {
+                ov.menu.ShowSubView(ui::SubViewKind::ModStore, ui::SubViewKind::Mods);
+                if (!ov.mod_store_loaded)
+                {
+                    RefreshModStoreCatalog(ov);
+                }
+            },
+            {}, "Download and verify official packs from GitHub (connects only when opened)."));
+    }
+    const std::size_t count = ov.cfg.mod_count();
+    if (count == 0U)
+    {
+        ui::Row empty = ui::Header("No mods installed");
+        empty.help = "Place .pk4 files in the mods folder next to the executable, then restart.";
+        m.sub_rows.push_back(std::move(empty));
+        return;
+    }
+
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        AddModRows(ov, i, m.sub_rows);
+    }
+}
+
+}

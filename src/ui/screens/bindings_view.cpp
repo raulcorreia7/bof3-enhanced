@@ -1,0 +1,139 @@
+#include "engine/input/keybindings.h"
+#include "ui/screens/internal.h"
+#include "ui/screens/menu.h"
+#include "ui/screens/settings_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstddef>
+#include <format>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine::overlay_detail
+{
+namespace
+{
+
+constexpr auto kBindingLabels = std::to_array<std::pair<InputAction, std::string_view>>({
+    {InputAction::Up, "D-Pad Up"},
+    {InputAction::Down, "D-Pad Down"},
+    {InputAction::Left, "D-Pad Left"},
+    {InputAction::Right, "D-Pad Right"},
+    {InputAction::Cross, "Cross (Confirm)"},
+    {InputAction::Circle, "Circle (Cancel)"},
+    {InputAction::Square, "Square"},
+    {InputAction::Triangle, "Triangle (Menu)"},
+    {InputAction::L1, "L1 (Camera Left)"},
+    {InputAction::R1, "R1 (Camera Right)"},
+    {InputAction::L2, "L2"},
+    {InputAction::R2, "R2"},
+    {InputAction::L3, "L3"},
+    {InputAction::R3, "R3"},
+    {InputAction::Start, "Start"},
+    {InputAction::Select, "Select"},
+    {InputAction::Menu, "Pause Menu"},
+    {InputAction::Help, "Controls Shortcut"},
+    {InputAction::Radial, "Radial Quick Menu"},
+    {InputAction::FastForward, "Fast-Forward"},
+    {InputAction::FastForwardHold, "Fast-Forward (Hold)"},
+    {InputAction::FastForwardCycle, "Cycle Fast-Forward Speed"},
+    {InputAction::QuickSave, "Quick Save"},
+    {InputAction::QuickLoad, "Quick Load"},
+    {InputAction::PrevSlot, "Previous Save Slot"},
+    {InputAction::NextSlot, "Next Save Slot"},
+    {InputAction::Rewind, "Rewind Timeline"},
+    {InputAction::Fullscreen, "Toggle Fullscreen"},
+    {InputAction::Screenshot, "Screenshot"},
+    {InputAction::Pause, "Quick Pause"},
+    {InputAction::SoftReset, "Soft Reset"},
+    {InputAction::MetricsHud, "Cycle Performance HUD"},
+});
+
+std::string BindingDisplayName(const ActionSpec& spec)
+{
+    const std::span labels(kBindingLabels);
+    const auto it =
+        std::ranges::find(labels, spec.action, &std::pair<InputAction, std::string_view>::first);
+    if (it != labels.end())
+    {
+        return std::string(it->second);
+    }
+    std::string label(spec.name);
+    std::ranges::replace(label, '_', ' ');
+    if (!label.empty())
+    {
+        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+    }
+    return label;
+}
+
+std::string FormatBindings(const OverlayState& ov, InputAction action, bool pad)
+{
+    if (ov.rebind.active && ov.rebind.action == action)
+    {
+        return "Press a button...";
+    }
+    const auto i = static_cast<std::size_t>(action);
+    const std::vector<std::string>& list = pad ? ov.bindings.pad[i] : ov.bindings.keys[i];
+    std::string out;
+    for (const std::string& s : list)
+    {
+        if (!out.empty())
+        {
+            out += ", ";
+        }
+        out += s;
+    }
+    return out.empty() ? std::string("Unbound") : out;
+}
+
+void AppendBindingGroup(OverlayState& ov, bool pad, bool ps1_buttons, ui::Model& m)
+{
+    for (const ActionSpec& spec : ActionRegistry())
+    {
+        if (spec.is_pad_button != ps1_buttons)
+        {
+            continue;
+        }
+        std::string label = BindingDisplayName(spec);
+        std::string help = ps1_buttons || spec.source.empty()
+                               ? std::string("Confirm to bind, or use Unbind to clear.")
+                               : std::format("{} · Confirm to bind, Unbind to clear.", spec.source);
+
+        ui::Row row = ui::Action(
+            label, [&ov, spec, pad] { ov.rebind.Begin(spec.action, pad); },
+            [&ov, action = spec.action, pad] { return FormatBindings(ov, action, pad); }, {},
+            std::move(help));
+        row.secondary_label = "Unbind";
+        row.secondary_run = [&ov, action = spec.action, pad, label]
+        {
+            const auto idx = static_cast<std::size_t>(action);
+            auto& list = pad ? ov.bindings.pad[idx] : ov.bindings.keys[idx];
+            if (!list.empty())
+            {
+                list.clear();
+                SaveCurrentKeybindings(ov);
+                PushToast(ov, std::format("Unbound {}", label), ActiveTheme(ov).accent);
+            }
+        };
+        m.sub_rows.push_back(std::move(row));
+    }
+}
+
+}
+
+void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
+{
+    m.sub_title = pad ? "Controller" : "Keyboard";
+    m.sub_rows.push_back(ui::Header("PS1 Controller"));
+    AppendBindingGroup(ov, pad, true, m);
+    m.sub_rows.push_back(ui::Header("Overlay & Shortcuts"));
+    AppendBindingGroup(ov, pad, false, m);
+}
+
+}

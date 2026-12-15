@@ -1,0 +1,277 @@
+#include "console/memcard.h"
+
+#include "base/fs.h"
+#include "base/math.h"
+#include "engine/saves/saves.h"
+#include "engine/settings/options.h"
+#include "engine/worker.h"
+#include "ui/screens/internal.h"
+#include "ui/screens/menu.h"
+#include "ui/screens/settings_internal.h"
+#include "ui/screens/views.h"
+#include "ui/toolkit/theme.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace engine::overlay_detail
+{
+namespace
+{
+
+struct MemCardEntry
+{
+    std::string name;
+    int used_blocks = 0;
+    bool exists = false;
+};
+
+int CountUsedCardBlocks(const std::filesystem::path& path)
+{
+    const auto bytes = core::ReadFileBytes(path);
+    if (!bytes || !psx::IsMemCardImage(*bytes))
+    {
+        return 0;
+    }
+    int used = 0;
+    for (int slot = 1; std::cmp_less_equal(slot, psx::kMemCardSlotCount); ++slot)
+    {
+        used += psx::IsMemCardSlotOccupied(*bytes, slot) ? 1 : 0;
+    }
+    return used;
+}
+
+void AddUniqueName(std::vector<std::string>& names, std::string n)
+{
+    if (!n.empty() && std::ranges::find(names, n) == names.end())
+    {
+        names.push_back(std::move(n));
+    }
+}
+
+std::vector<std::string> CollectCardNames(const std::filesystem::path& dir, const Settings& st)
+{
+    std::vector<std::string> names;
+    AddUniqueName(names, st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
+    AddUniqueName(names, st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
+    std::error_code ec;
+    if (!dir.empty() && std::filesystem::is_directory(dir, ec))
+    {
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+        {
+            if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
+            {
+                AddUniqueName(names, entry.path().filename().generic_string());
+            }
+        }
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+std::vector<MemCardEntry> ListMemoryCardImages(const std::filesystem::path& dir, const Settings& st)
+{
+    std::vector<std::string> names = CollectCardNames(dir, st);
+    std::vector<MemCardEntry> out;
+    out.reserve(names.size());
+    std::error_code ec;
+    for (std::string& name : names)
+    {
+        const std::filesystem::path full = dir.empty() ? std::filesystem::path{} : (dir / name);
+        const bool exists = !full.empty() && std::filesystem::exists(full, ec);
+        out.push_back({std::move(name), exists ? CountUsedCardBlocks(full) : 0, exists});
+    }
+    return out;
+}
+
+std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view stem,
+                             std::string_view slot1 = {}, std::string_view slot2 = {})
+{
+    std::error_code ec;
+    constexpr int kMaxCards = 99;
+    for (int i = 1; i <= kMaxCards; ++i)
+    {
+        const std::string cand = std::format("{}{}.mcr", stem, i);
+        if (cand != slot1 && cand != slot2 &&
+            (dir.empty() || !std::filesystem::exists(dir / cand, ec)))
+        {
+            return cand;
+        }
+    }
+    return std::format("{}_new.mcr", stem);
+}
+
+void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const std::string& name,
+                    std::span<const std::uint8_t> data, const std::string& ok_msg,
+                    const std::string& fail_msg)
+{
+    const bool ok = core::WriteFileAtomic(dir / name, data);
+    PushToast(ov, ok ? ok_msg : fail_msg, ok ? ActiveTheme(ov).accent : theme::kDanger);
+}
+
+void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const Settings& st,
+                      const std::string& src_name)
+{
+    if (dir.empty())
+    {
+        PushToast(ov, "Memory card directory unavailable", theme::kDanger);
+        return;
+    }
+    SharedDiskWorker().Flush();
+    std::vector<std::uint8_t> data;
+    std::string dst_name;
+    if (src_name.empty())
+    {
+        dst_name = NextFreeCardName(dir, "card", st.memcard_slot1, st.memcard_slot2);
+        psx::FormatBlankMemCard(data);
+        WriteCardImage(ov, dir, dst_name, data, std::format("Created {}", dst_name),
+                       std::format("Failed to create {}", dst_name));
+        return;
+    }
+    dst_name =
+        NextFreeCardName(dir, std::filesystem::path(src_name).stem().generic_string() + "_copy");
+    if (const auto bytes = core::ReadFileBytes(dir / src_name))
+    {
+        if (!psx::IsMemCardImage(*bytes))
+        {
+            PushToast(ov, std::format("Invalid memory card image {}", src_name), theme::kDanger);
+            return;
+        }
+        data = *bytes;
+    }
+    else
+    {
+        psx::FormatBlankMemCard(data);
+    }
+    WriteCardImage(ov, dir, dst_name, data, std::format("Copied {} -> {}", src_name, dst_name),
+                   std::format("Failed to copy {}", src_name));
+}
+
+void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Settings& st,
+                     const std::string& name)
+{
+    SharedDiskWorker().Flush();
+    std::error_code ec;
+    if (dir.empty() || !std::filesystem::remove(dir / name, ec))
+    {
+        if (!dir.empty())
+        {
+            PushToast(ov, std::format("Could not delete {}", name), theme::kDanger);
+        }
+        return;
+    }
+    st.memcard_slot1 = st.memcard_slot1 == name ? "card1.mcr" : st.memcard_slot1;
+    st.memcard_slot2 = st.memcard_slot2 == name ? "card2.mcr" : st.memcard_slot2;
+    SaveCurrentSettings(ov);
+    PushToast(ov, std::format("Deleted {}", name), ActiveTheme(ov).accent);
+}
+
+ui::Row CardSlotPickerRow(std::string label, std::string& slot_field,
+                          const std::vector<MemCardEntry>& cards, std::string help)
+{
+    std::vector<std::string> labels;
+    std::vector<std::string> names;
+    labels.reserve(cards.size());
+    names.reserve(cards.size());
+    for (const MemCardEntry& card : cards)
+    {
+        labels.push_back(std::format("{} ({}/15)", card.name, card.used_blocks));
+        names.push_back(card.name);
+    }
+    return ui::Choice(
+        std::move(label), std::move(labels),
+        [&slot_field, names]()
+        {
+            const auto it = std::ranges::find(names, slot_field);
+            return it == names.end() ? 0 : static_cast<int>(it - names.begin());
+        },
+        [&slot_field, names](int idx)
+        {
+            if (idx >= 0 && std::cmp_less(idx, names.size()))
+            {
+                slot_field = names[static_cast<std::size_t>(idx)];
+            }
+        },
+        std::move(help));
+}
+
+}
+
+void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    m.sub_title = "Memory Cards";
+    if (!ov.cfg.vanilla && ov.cfg.open_card_save)
+    {
+        m.sub_rows.push_back(MakeCommandRow(ov, kCardSave));
+    }
+    const std::filesystem::path dir =
+        !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir(ov);
+    const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
+    m.sub_rows.push_back(CardSlotPickerRow("Slot 1 Card", st.memcard_slot1, cards,
+                                           "Active PS1 memory card image in Slot 1."));
+    m.sub_rows.push_back(CardSlotPickerRow("Slot 2 Card", st.memcard_slot2, cards,
+                                           "Active PS1 memory card image in Slot 2."));
+    m.sub_rows.push_back(ui::Action(
+        "Create New Card", [&ov, dir, &st] { CreateOrCopyCard(ov, dir, st, {}); }, {}, {},
+        "Create a new formatted 128 KB PS1 memory card image."));
+    const std::array<std::pair<const char*, std::string>, 2> copy_slots = {{
+        {"Copy Slot 1 Card", st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1},
+        {"Copy Slot 2 Card", st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2},
+    }};
+    for (const auto& [label, slot] : copy_slots)
+    {
+        m.sub_rows.push_back(ui::Action(
+            label, [&ov, dir, &st, slot] { CreateOrCopyCard(ov, dir, st, slot); },
+            [slot] { return slot; }, std::format("Create a backup copy of {}?", slot),
+            "Duplicate this memory card image."));
+    }
+    m.sub_rows.push_back(ui::Header("Card Images"));
+    for (const MemCardEntry& card : cards)
+    {
+        if (!card.exists)
+        {
+            continue;
+        }
+        m.sub_rows.push_back(ui::Action(
+            std::format("Delete {}", card.name),
+            [&ov, dir, &st, name = card.name] { DeleteCardImage(ov, dir, st, name); },
+            [blocks = card.used_blocks] { return std::format("{}/15 blocks", blocks); },
+            std::format("Delete memory card '{}'? All saves on it will be lost.", card.name),
+            "Remove this memory card file from disk."));
+    }
+}
+
+void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
+{
+    m.sub_title = "Save States";
+    for (std::size_t i = 0U; i < ui::kSaveGridSlots; ++i)
+    {
+        const SaveSlotCard& card = ov.slots[i];
+        const int slot = static_cast<int>(i) + 1;
+        m.save_grid[i] = {slot,
+                          card.summary.occupied,
+                          card.summary.corrupted,
+                          slot == ov.active_slot,
+                          SlotDetail(ov, slot),
+                          card.texture};
+    }
+    m.save_grid_run = [&ov](int slot, int action)
+    {
+        static constexpr std::array<void (*)(OverlayState&, int), 3> kOps = {DoLoadSlot, DoSaveSlot,
+                                                                             DoDeleteSlot};
+        ov.active_slot = slot;
+        kOps[static_cast<std::size_t>(core::Clamp(action, 0, 2))](ov, slot);
+    };
+}
+
+}
