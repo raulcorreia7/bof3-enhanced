@@ -85,7 +85,8 @@ jobs:
         with:
           submodules: false
           fetch-depth: 2
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: runner.environment != 'self-hosted'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Format, changelog, Python, and architecture checks
@@ -136,7 +137,14 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+      - name: Reuse persistent runner ccache when present
+        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+        run: |
+          if [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          fi
       - id: ccache
+        if: runner.environment != 'self-hosted' || runner.os != 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -168,7 +176,7 @@ jobs:
           cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF
           cmake --build build/host-none --target all all_verify_interface_header_sets
           ctest --test-dir build/host-none --no-tests=error --output-on-failure
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && (runner.environment != 'self-hosted' || runner.os != 'Linux')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -199,7 +207,8 @@ jobs:
           name: linux-lint-context
       - name: Extract configure context from linux-build
         run: tar -xzf lint-context.tar.gz
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: runner.environment != 'self-hosted'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
@@ -276,7 +285,14 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+      - name: Reuse persistent runner ccache when present
+        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+        run: |
+          if [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          fi
       - id: ccache
+        if: runner.environment != 'self-hosted' || runner.os != 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -300,7 +316,7 @@ jobs:
           for test_name in core_test engine_test psx_test; do
             ctest --preset linux-x64-clang --output-on-failure --no-tests=error -R "^${test_name}$"
           done
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && (runner.environment != 'self-hosted' || runner.os != 'Linux')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -342,7 +358,14 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+      - name: Reuse persistent runner ccache when present
+        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+        run: |
+          if [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          fi
       - id: ccache
+        if: runner.environment != 'self-hosted' || runner.os != 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -366,7 +389,7 @@ jobs:
           cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF
           cmake --build build/host-asan --target all all_verify_interface_header_sets
           ctest --test-dir build/host-asan --no-tests=error --output-on-failure
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && (runner.environment != 'self-hosted' || runner.os != 'Linux')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -415,7 +438,14 @@ jobs:
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
+      - name: Reuse persistent runner ccache when present
+        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+        run: |
+          if [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          fi
       - id: ccache
+        if: runner.environment != 'self-hosted' || runner.os != 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -445,7 +475,7 @@ jobs:
           cmake --build --preset windows-x64-mingw
           cmake --build --preset windows-x64-mingw --target all_verify_interface_header_sets
           ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && (runner.environment != 'self-hosted' || runner.os != 'Linux')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -501,7 +531,14 @@ jobs:
           test -f "$libs/libvulkan.dylib"
           echo "VK_ICD_FILENAMES=$libs/vk_swiftshader_icd.json" >> "$GITHUB_ENV"
           echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
+      - name: Reuse persistent runner ccache when present
+        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
+        run: |
+          if [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          fi
       - id: ccache
+        if: runner.environment != 'self-hosted' || runner.os != 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -521,7 +558,7 @@ jobs:
           cmake --build --preset macos-arm64
           cmake --build --preset macos-arm64 --target all_verify_interface_header_sets
           ctest --preset macos-arm64 --output-on-failure
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && (runner.environment != 'self-hosted' || runner.os != 'Linux')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
