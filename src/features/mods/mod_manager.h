@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/native_mod_loader.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_profile.h"
@@ -98,6 +99,7 @@ private:
     [[nodiscard]] bool
     ReportUnresolved(std::span<const std::pair<std::size_t, bool>> pending) const;
     bool ConflictsWithActive(const ModPack& pack) const;
+    bool ApplyNativePlugin(const InstalledMod& item);
     bool ApplyPayload(const InstalledMod& item, Settings& settings, LaunchOverrides& overrides);
     bool Change(std::size_t index, Settings& settings, LaunchOverrides& overrides);
     bool SaveSelection() const;
@@ -110,7 +112,10 @@ private:
     std::map<std::string, std::string> m_values;
     ModProfile m_profile;
     std::set<std::pair<std::size_t, std::size_t>> m_changes;
+    std::map<std::string, LoadedNativeMod> m_native_mods;
     bool m_has_scripts = false;
     bool m_start_pending = false;
+    bool m_allow_native_mods = false;
+    bool m_vanilla = false;
 };
 } // namespace engine

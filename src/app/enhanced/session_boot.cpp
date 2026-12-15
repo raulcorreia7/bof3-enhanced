@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "base/strings.h"
 #include "engine/asset_mount.h"
+#include "engine/asset_source.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
 #include "features/cheats/cheats.h"
@@ -1025,6 +1026,35 @@ static bool MountSessionAssets(Session& app, std::unique_ptr<psx::IDiscSource>& 
 }
 #endif
 
+static void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir,
+                            const std::filesystem::path& settings_dir, const machine::Game& game,
+                            std::unique_ptr<psx::IDiscSource>& disc)
+{
+    if (app.options.vanilla)
+    {
+        return;
+    }
+    auto vfs = std::make_shared<AssetSource>();
+    for (const auto& pack_path : app.options.packs)
+    {
+        (void)vfs->Mount(pack_path, MountPriority::Prepend);
+    }
+    const std::filesystem::path mods_dir =
+        !app.options.mods_dir.empty() ? app.options.mods_dir : (exe_dir / "mods");
+    (void)vfs->MountModsDirectory(mods_dir);
+    if (app.options.mods_dir.empty() && !settings_dir.empty() &&
+        (settings_dir / "mods") != mods_dir)
+    {
+        (void)vfs->MountModsDirectory(settings_dir / "mods");
+    }
+    (void)vfs->MountLanguages(exe_dir / "languages");
+    if (vfs->MountCount() > 0U)
+    {
+        app.asset_vfs = vfs;
+        disc = WrapDiscWithEmiOverrides(std::move(disc), game, std::move(vfs), app.options.vanilla);
+    }
+}
+
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     const machine::Game& game = *app.game;
@@ -1064,6 +1094,7 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         return nullptr;
     }
 #endif
+    MountSessionVfs(app, exe_dir, settings_dir, game, disc);
     app.achievements.Start(*disc, game.read_area);
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;

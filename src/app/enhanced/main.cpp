@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #else
 #include "game/hooks.h"
 #include "game/text/text_export.h"
@@ -31,6 +32,56 @@ machine::FieldCameraHost MakeFieldCameraHost() noexcept
         .queue_field_motion = &frontend::QueueFieldMotion,
     };
 }
+
+#ifdef BOF3_SHARED_GAME_MODULE
+bool ConsumeGameModuleValue(std::string_view value, std::filesystem::path& out_path,
+                            std::string& error_out)
+{
+    if (value.empty())
+    {
+        error_out = "--game-module requires a non-empty path";
+        return false;
+    }
+    out_path = std::filesystem::path(value);
+    return true;
+}
+
+bool ProcessGameModuleToken(int& idx, int argc, char** argv, std::filesystem::path& out_path,
+                            std::string& error_out)
+{
+    constexpr std::string_view kFlag = "--game-module";
+    constexpr std::string_view kPrefix = "--game-module=";
+    const std::string_view arg = argv[idx] != nullptr ? std::string_view(argv[idx]) : "";
+    if (arg == kFlag)
+    {
+        const std::string_view next =
+            (idx + 1 < argc && argv[idx + 1] != nullptr) ? std::string_view(argv[++idx]) : "";
+        return ConsumeGameModuleValue(next, out_path, error_out);
+    }
+    if (arg.starts_with(kPrefix))
+    {
+        return ConsumeGameModuleValue(arg.substr(kPrefix.size()), out_path, error_out);
+    }
+    return true;
+}
+
+bool ExtractGameModuleArg(int argc, char** argv, std::filesystem::path& out_path,
+                          std::string& error_out)
+{
+    if (argv == nullptr)
+    {
+        return true;
+    }
+    for (int i = 1; i < argc; ++i)
+    {
+        if (!ProcessGameModuleToken(i, argc, argv, out_path, error_out))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
 }
 
 #ifdef BOF3_ANDROID_APP
@@ -48,7 +99,15 @@ int main(int argc, char** argv)
     {
         executable = std::filesystem::path(argv[0]);
     }
-    const std::filesystem::path module_path = machine::LoadedGameModule::ResolvePath(executable);
+    std::filesystem::path cli_game_module;
+    std::string cli_error;
+    if (!ExtractGameModuleArg(argc, argv, cli_game_module, cli_error))
+    {
+        std::fprintf(stderr, "bof3-enhanced: %s\n", cli_error.c_str());
+        return 2;
+    }
+    const std::filesystem::path module_path =
+        machine::LoadedGameModule::ResolvePath(executable, cli_game_module);
     const machine::GameModuleHost host{
         .edition = machine::GameModuleEdition::kEnhanced,
         .field_camera = MakeFieldCameraHost(),

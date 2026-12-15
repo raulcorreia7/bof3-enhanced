@@ -2,6 +2,7 @@
 
 #include "console/memcard.h"
 
+#include "engine/asset_source.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/input/input_sdl.h"
 #include "engine/input/keybindings.h"
@@ -170,6 +171,7 @@ struct Session
     CCrashRecorderFeature flight;
     SessionObserver observer;
     Options options;
+    std::shared_ptr<AssetSource> asset_vfs;
     std::string asset_fingerprint;
     CSDLInput input;
     std::uint32_t soak_state = 0;

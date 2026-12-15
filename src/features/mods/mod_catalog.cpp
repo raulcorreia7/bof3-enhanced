@@ -351,29 +351,52 @@ std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
 {
     ModPack mod;
     mod.filename = path.filename();
+    mod.source_path = path;
+    mod.from_archive = false;
     mod.manifest_text = ReadLoose(path / "mod.toml", kManifestLimit);
     auto manifest = modding::v1::ParseCatalogManifest(mod.manifest_text);
     auto* entry = manifest ? std::get_if<modding::v1::PackManifest>(&*manifest) : nullptr;
-    if (!entry || !entry->script || !ReadIdentity(*entry, mod) ||
-        !ReadLooseScripts(path / "scripts", mod))
+    if (!entry || !ReadIdentity(*entry, mod))
     {
         return std::nullopt;
     }
-    mod.mod = std::move(entry->script);
-    return mod;
+    if (entry->script)
+    {
+        if (!ReadLooseScripts(path / "scripts", mod))
+        {
+            return std::nullopt;
+        }
+        mod.mod = std::move(entry->script);
+        mod.native = std::move(entry->native);
+        return mod;
+    }
+    if (entry->native)
+    {
+        mod.native = std::move(entry->native);
+        return mod;
+    }
+    return std::nullopt;
 }
 
 std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackManifest& manifest,
-                                  std::string text, const std::filesystem::path& filename)
+                                  std::string text, const std::filesystem::path& full_path)
 {
     ModPack mod;
-    mod.filename = filename;
+    mod.filename = full_path.filename();
+    mod.source_path = full_path;
+    mod.from_archive = true;
     if (!ReadIdentity(manifest, mod))
     {
         return std::nullopt;
     }
+    mod.native = std::move(manifest.native);
     if (!manifest.script)
     {
+        if (mod.native)
+        {
+            mod.manifest_text = std::move(text);
+            return mod;
+        }
         return ReadPayload(pack, manifest, mod) ? std::optional{std::move(mod)} : std::nullopt;
     }
     mod.mod = std::move(manifest.script);
@@ -432,7 +455,7 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         {
             return {};
         }
-        auto mod = ReadSingle(*pack, *single, std::move(text), path.filename());
+        auto mod = ReadSingle(*pack, *single, std::move(text), path);
         std::vector<ModPack> mods;
         if (mod)
         {

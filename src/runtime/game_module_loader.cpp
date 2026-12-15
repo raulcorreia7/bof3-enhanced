@@ -100,6 +100,16 @@ LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
 
 std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path& executable_path)
 {
+    return ResolvePath(executable_path, {});
+}
+
+std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path& executable_path,
+                                                    const std::filesystem::path& cli_override)
+{
+    if (!cli_override.empty())
+    {
+        return cli_override;
+    }
     const char* override_path = core::GetEnv("BOF3_GAME_MODULE");
     if (override_path != nullptr && override_path[0] != '\0')
     {

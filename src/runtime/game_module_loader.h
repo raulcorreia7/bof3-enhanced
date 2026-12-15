@@ -34,6 +34,10 @@ public:
     [[nodiscard]] static std::filesystem::path
     ResolvePath(const std::filesystem::path& executable_path);
 
+    [[nodiscard]] static std::filesystem::path
+    ResolvePath(const std::filesystem::path& executable_path,
+                const std::filesystem::path& cli_override);
+
     [[nodiscard]] static std::optional<LoadedGameModule>
     Load(const std::filesystem::path& module_path, const GameModuleHost& host,
          const SharedLibraryOps& ops, std::string& error_out);

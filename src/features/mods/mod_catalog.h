@@ -23,6 +23,9 @@ struct ModPack
     std::string localization;
     std::string font_hex;
     std::optional<modding::v1::Manifest> mod;
+    std::optional<modding::v1::NativePluginSpec> native;
+    std::filesystem::path source_path;
+    bool from_archive = false;
     std::map<std::string, std::string> scripts;
     std::string manifest_text;
 };

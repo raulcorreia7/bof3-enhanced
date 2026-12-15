@@ -197,6 +197,21 @@ constexpr OptionSpec kOptionSpecs[] = {
      "intro fade and suspend states, and keep memory cards in memory unless BOF3_SAVE_DIR names a "
      "folder. Switches after it still apply",
      0, SetFlag<&Options::vanilla>},
+    {"--game-module", "", "--game-module PATH", "Developer",
+     "Load a custom GameModule shared library (.so/.dll) instead of default game.so", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         const std::string_view path = a[0];
+         if (path.empty())
+         {
+             o.parse_error = "--game-module requires a non-empty path";
+             return;
+         }
+         o.game_module = path;
+     }},
+    {"--allow-native-mods", "", "--allow-native-mods", "Developer",
+     "Allow loading native binary plugins declared in mod.toml [native] (UNTRUSTED CODE)", 0,
+     SetFlag<&Options::allow_native_mods>},
     {"--headless", "", "--headless", "Developer",
      "Run without a window or sound, at 1x (default: off)", 0, SetFlag<&Options::headless>},
     {"--offscreen", "", "--offscreen", "Developer",

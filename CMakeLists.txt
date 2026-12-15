@@ -29,6 +29,7 @@ option(BOF3_RETROACHIEVEMENTS "Build the offline RetroAchievements probe" OFF)
 option(BOF3_SIM "Build optional simulation harness library (src/runtime)" ON)
 option(BOF3_PREFER_SYSTEM_LIBS "Prefer installed SDL3, toml++ and libzip for local builds" OFF)
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
+option(BOF3_ENABLE_WUFFS "Enable Wuffs-first image decoding when Wuffs is available" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Toolchain)
@@ -56,6 +57,16 @@ include(cmake/GameModule.cmake)
 # ==============================================================================
 set(_bof3_saved_verify_headers "${CMAKE_VERIFY_INTERFACE_HEADER_SETS}")
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
+
+find_package(spdlog REQUIRED)
+if(BOF3_ENHANCED OR BUILD_TESTING)
+    find_package(PhysFS REQUIRED)
+    find_path(
+        BOF3_STB_IMAGE_INCLUDE_DIR
+        NAMES stb_image.h
+        PATH_SUFFIXES stb
+    )
+endif()
 
 # libzip 1.12.1 (BSD-3-Clause) reads PK4 packs. third_party/vendor.toml records the vendored sources.
 if(BOF3_PK4 AND BOF3_ENHANCED)
