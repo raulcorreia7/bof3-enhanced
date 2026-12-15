@@ -155,9 +155,13 @@ machine::TitleSettingsRow CurrentTitleRow(const OverlayState& ov)
     {
         return machine::TitleSettingsRow::Hidden;
     }
-    return ov.title_settings.selected || ov.title_settings.hovered || ov.title_settings.opened
-               ? machine::TitleSettingsRow::Lit
-               : machine::TitleSettingsRow::Idle;
+    const bool lit =
+        ov.title_settings.selected || ov.title_settings.hovered || ov.title_settings.opened;
+    if (UsesGameLettering(TitleLabel(ov)))
+    {
+        return lit ? machine::TitleSettingsRow::Lit : machine::TitleSettingsRow::Idle;
+    }
+    return lit ? machine::TitleSettingsRow::LitLocalized : machine::TitleSettingsRow::IdleLocalized;
 }
 
 void ShowTitleRow(const OverlayState& ov)
@@ -193,14 +197,30 @@ void ApplyTitleAction(const OverlayState& ov, machine::TitleMenuAction action)
 void UpdateTitleFocus(OverlayState& ov, const machine::TitleMenu& menu, std::uint16_t pressed)
 {
     TitleSettingsState& input = ov.title_settings;
-    if (input.selected && (pressed & (psx::PadBit::kUp | menu.cancel_buttons)) != 0U)
+    if (input.selected)
     {
-        input.selected = false;
-        ApplyTitleAction(ov, (pressed & menu.cancel_buttons) != 0U
-                                 ? machine::TitleMenuAction::Cancel
-                                 : machine::TitleMenuAction::Move);
+        if ((pressed & menu.cancel_buttons) != 0U)
+        {
+            input.selected = false;
+            ApplyTitleAction(ov, machine::TitleMenuAction::Cancel);
+        }
+        else if ((pressed & psx::PadBit::kUp) != 0U)
+        {
+            input.selected = false;
+            ApplyTitleAction(ov, machine::TitleMenuAction::SelectLast);
+        }
+        else if ((pressed & psx::PadBit::kDown) != 0U)
+        {
+            input.selected = false;
+            ApplyTitleAction(ov, machine::TitleMenuAction::SelectFirst);
+        }
     }
-    else if (!input.selected && menu.last_choice_selected && (pressed & psx::PadBit::kDown) != 0U)
+    else if (menu.last_choice_selected && (pressed & psx::PadBit::kDown) != 0U)
+    {
+        input.selected = true;
+        ApplyTitleAction(ov, machine::TitleMenuAction::Move);
+    }
+    else if (menu.first_choice_selected && (pressed & psx::PadBit::kUp) != 0U)
     {
         input.selected = true;
         ApplyTitleAction(ov, machine::TitleMenuAction::Move);
@@ -297,6 +317,12 @@ void DrawTitleSettings(OverlayState& ov, const ui::UiFrame& frame)
     ov.title_settings.hovered = menu.ready && row.Contains(input.mouse_pos);
     ov.title_settings.clicked |= ov.title_settings.hovered && input.mouse_left_clicked;
 
+    if (menu.native_sprite_active)
+    {
+        ReleaseTitleSettingsTexture(ov);
+        return;
+    }
+
     if (UsesGameLettering(label) &&
         TryDrawTitleSettingsArt(ov, canvas, menu, center, scale_x, scale_y))
     {
@@ -334,6 +360,7 @@ bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous)
         if (ReadTitleMenu(ov).ready)
         {
             ov.title_settings.selected = true;
+            ShowTitleRow(ov);
             ApplyTitleAction(ov, machine::TitleMenuAction::Cancel);
             return true;
         }
@@ -371,7 +398,6 @@ std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
                           (input.selected && (pressed & menu.confirm_buttons) != 0U);
     if (input.selected || was_selected || activate)
     {
-        // The game can sample this hold again in the same tick, even after the overlay opens.
         input.consumed_pad |= static_cast<std::uint16_t>(pad & controls);
     }
     if (activate)
