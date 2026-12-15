@@ -305,7 +305,7 @@ void ResetGpuBusy()
 
 std::optional<GpuBusy> SampleGpuBusy()
 {
-    SDL_GPUDevice* device = gpu_detail::ActiveGpu().device.get();
+    SDL_GPUDevice* device = gpu_detail::ActiveGpu().res.device.get();
     if (device == nullptr)
     {
         return std::nullopt;

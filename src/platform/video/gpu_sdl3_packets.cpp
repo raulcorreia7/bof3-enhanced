@@ -1,0 +1,837 @@
+#include "console/gpu/precision.h"
+#include "console/gpu/video.h"
+
+#include "base/bits.h"
+#include "base/math.h"
+#include "gpu_sdl3_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace frontend::gpu_detail
+{
+namespace
+{
+
+void SetVertexColor(GpuVertex& v, std::uint32_t word, bool shade_tex, bool is_semi)
+{
+    constexpr unsigned kShiftG = 8U;
+    constexpr unsigned kShiftB = 16U;
+    if (shade_tex)
+    {
+        v.r = static_cast<std::uint8_t>(word);
+        v.g = static_cast<std::uint8_t>(word >> kShiftG);
+        v.b = static_cast<std::uint8_t>(word >> kShiftB);
+    }
+    else
+    {
+        v.r = v.g = v.b = kNeutralTint;
+    }
+    v.a = is_semi ? kSemiAlpha : kOpaqueAlpha;
+}
+
+struct PolygonFlags
+{
+    bool textured = false;
+    bool gouraud = false;
+    bool semi = false;
+    bool quad = false;
+    bool shade = false;
+};
+
+void DecodeVertexUv(GpuVertex& v, std::uint32_t uv, std::size_t index, std::uint16_t& clut,
+                    std::uint16_t& tpage)
+{
+    v.u = static_cast<std::int16_t>(uv & kByteMask);
+    v.v = static_cast<std::int16_t>((uv >> kByteShift) & kByteMask);
+    if (index == 0)
+    {
+        clut = static_cast<std::uint16_t>(uv >> kHalfWordShift);
+    }
+    else if (index == 1)
+    {
+        tpage = static_cast<std::uint16_t>(uv >> kHalfWordShift);
+    }
+}
+
+int ParsePolygonVertices(const GpuPacketWord* packets, int max_len, const PolygonFlags& flags,
+                         std::size_t n_verts, std::array<GpuVertex, kQuadVertices>& verts,
+                         std::uint16_t& clut, std::uint16_t& tpage)
+{
+    auto color_word = static_cast<std::uint32_t>(packets[0]);
+    int at = 1;
+    for (std::size_t i = 0; i < n_verts && at < max_len; ++i)
+    {
+        SetVertexColor(verts[i], color_word, flags.shade, flags.semi);
+        const auto xy = static_cast<std::uint32_t>(packets[at++]);
+        verts[i].x = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
+        verts[i].y = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
+        if (flags.textured && at < max_len)
+        {
+            DecodeVertexUv(verts[i], static_cast<std::uint32_t>(packets[at++]), i, clut, tpage);
+        }
+        if (flags.gouraud && i + 1 < n_verts && at < max_len)
+        {
+            color_word = static_cast<std::uint32_t>(packets[at++]);
+        }
+    }
+    return at;
+}
+
+void UnwrapAxisUv(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_verts,
+                  std::int16_t GpuVertex::* uv_member, std::int16_t GpuVertex::* pos_member,
+                  std::int16_t& uv_min, std::int16_t& uv_max)
+{
+    constexpr std::int16_t kUvWrapPeriod = 256;
+    constexpr std::int16_t kUvWrapHalf = 128;
+    if (uv_max - uv_min <= kUvWrapHalf)
+    {
+        return;
+    }
+    std::int16_t pos_min = verts[0].*pos_member;
+    std::int16_t pos_max = verts[0].*pos_member;
+    std::int16_t wrap_min = kUvWrapPeriod * 2;
+    std::int16_t wrap_max = 0;
+    for (std::size_t i = 0; i < n_verts; ++i)
+    {
+        pos_min = std::min(pos_min, verts[i].*pos_member);
+        pos_max = std::max(pos_max, verts[i].*pos_member);
+        const std::int16_t raw = verts[i].*uv_member;
+        const auto unwrapped =
+            static_cast<std::int16_t>(raw < kUvWrapHalf ? raw + kUvWrapPeriod : raw);
+        wrap_min = std::min(wrap_min, unwrapped);
+        wrap_max = std::max(wrap_max, unwrapped);
+    }
+    const int raw_span = uv_max - uv_min;
+    const int wrap_span = wrap_max - wrap_min;
+    const int pos_span = pos_max - pos_min;
+    if (wrap_span == 1 && pos_span > 2)
+    {
+        return;
+    }
+    const bool accept_wrap =
+        wrap_span < raw_span && (wrap_span <= kUvWrapHalf ||
+                                 std::abs(wrap_span - pos_span) < std::abs(raw_span - pos_span));
+    if (!accept_wrap)
+    {
+        return;
+    }
+    for (std::size_t i = 0; i < n_verts; ++i)
+    {
+        if (verts[i].*uv_member < kUvWrapHalf)
+        {
+            verts[i].*uv_member = static_cast<std::int16_t>(verts[i].*uv_member + kUvWrapPeriod);
+        }
+    }
+    uv_min = wrap_min;
+    uv_max = wrap_max;
+}
+
+std::uint16_t PackPolygonTpage(const PolygonFlags& flags, std::uint16_t tpage) noexcept
+{
+    auto packed = static_cast<std::uint16_t>(
+        flags.textured
+            ? ((tpage & kTpageMask) | kTpagePolygonBit)
+            : ((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit | kTpagePolygonBit));
+    if (flags.shade && (flags.gouraud || flags.textured))
+    {
+        packed = static_cast<std::uint16_t>(packed | kTpageCanDitherBit);
+        if (ActiveGpu().dither_flag)
+        {
+            packed = static_cast<std::uint16_t>(packed | kTpageDitherBit);
+        }
+    }
+    return packed;
+}
+
+bool ProjectedCellAxis(int pixels, int texels) noexcept
+{
+    // Area_DrawObjectSprite uses 8, 16, 24 or 32 texels per cell axis. Beyond
+    // 1.875x it clips the last UV, so the trailing coordinate is no longer exclusive.
+    constexpr int kCellUnit = 8;
+    constexpr int kMaxCellSize = 32;
+    constexpr int kMaxProjectedUnit = 15;
+    return texels > 0 && texels <= kMaxCellSize && texels % kCellUnit == 0 &&
+           pixels * kCellUnit <= texels * kMaxProjectedUnit;
+}
+
+std::uint16_t SpriteQuadFlags(const std::array<GpuVertex, kQuadVertices>& verts,
+                              std::uint16_t tpage) noexcept
+{
+    const auto& [tl, tr, bl, br] = verts;
+    const int dx = tr.x - tl.x;
+    const int dy = bl.y - tl.y;
+    const int du = tr.u - tl.u;
+    const int dv = bl.v - tl.v;
+    if (tl.x != bl.x || tr.x != br.x || tl.y != tr.y || bl.y != br.y || tl.u != bl.u ||
+        tr.u != br.u || tl.v != tr.v || bl.v != br.v || dx == 0 || dy <= 0)
+    {
+        return 0;
+    }
+    // Projected paletted cells keep their atlas bounds as the camera moves.
+    constexpr std::uint16_t kDirectColor = 0x100U;
+    const bool one_to_one = std::abs(dx) == std::abs(du) && dy == dv;
+    if (!one_to_one &&
+        ((tpage & kDirectColor) != 0U || !ProjectedCellAxis(std::abs(dx), std::abs(du)) ||
+         !ProjectedCellAxis(dy, dv)))
+    {
+        return 0;
+    }
+    return static_cast<std::uint16_t>(kTpageSpriteQuadBit |
+                                      ((dx > 0) != (du > 0) ? kTpageSpriteQuadFlipUBit : 0U));
+}
+
+void FinalizePolygonAttributes(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_verts,
+                               const PolygonFlags& flags, std::uint16_t clut, std::uint16_t tpage)
+{
+    std::int16_t u_min = verts[0].u;
+    std::int16_t u_max = verts[0].u;
+    std::int16_t v_min = verts[0].v;
+    std::int16_t v_max = verts[0].v;
+    for (std::size_t i = 1; i < n_verts; ++i)
+    {
+        u_min = std::min(u_min, verts[i].u);
+        u_max = std::max(u_max, verts[i].u);
+        v_min = std::min(v_min, verts[i].v);
+        v_max = std::max(v_max, verts[i].v);
+    }
+    if (flags.textured)
+    {
+        if ((ActiveGpu().cur_twin & kByteMask) == kByteMask)
+        {
+            UnwrapAxisUv(verts, n_verts, &GpuVertex::u, &GpuVertex::x, u_min, u_max);
+        }
+        if (((ActiveGpu().cur_twin >> kByteShift) & kByteMask) == kByteMask)
+        {
+            UnwrapAxisUv(verts, n_verts, &GpuVertex::v, &GpuVertex::y, v_min, v_max);
+        }
+    }
+    const bool sprite_candidate =
+        flags.textured && flags.quad && ActiveGpu().cur_twin == kDefaultTwin;
+    const auto sprite_flags = sprite_candidate ? SpriteQuadFlags(verts, tpage) : 0U;
+    const auto packed_tpage =
+        static_cast<std::uint16_t>(PackPolygonTpage(flags, tpage) | sprite_flags);
+    for (std::size_t i = 0; i < n_verts; ++i)
+    {
+        verts[i].clut = clut;
+        verts[i].tpage = packed_tpage;
+        verts[i].twin = ActiveGpu().cur_twin;
+        verts[i].u_min = u_min;
+        verts[i].v_min = v_min;
+        verts[i].u_max = u_max;
+        verts[i].v_max = v_max;
+    }
+}
+
+void PackTileSeamUv(std::array<GpuVertex, kQuadVertices>& verts) noexcept
+{
+    constexpr int kMaxUv = static_cast<int>(kByteMask);
+    const auto& [top_l, top_r, bottom_l, bottom_r] = verts;
+    if (top_l.x != top_r.x || top_l.y != top_r.y || top_l.u != bottom_l.u ||
+        top_r.u != bottom_r.u || top_l.v != top_r.v || bottom_l.v != bottom_r.v ||
+        top_l.u == top_r.u || top_l.v == bottom_l.v || top_l.twin != kDefaultTwin ||
+        top_l.u_max > kMaxUv || top_l.v_max > kMaxUv)
+    {
+        return;
+    }
+
+    const int dx_l = bottom_l.x - top_l.x;
+    const int dy_l = bottom_l.y - top_l.y;
+    const int dx_r = bottom_r.x - top_r.x;
+    const int dy_r = bottom_r.y - top_r.y;
+    const int len_l = (dx_l * dx_l) + (dy_l * dy_l);
+    const int len_r = (dx_r * dx_r) + (dy_r * dy_r);
+    const int dot = (dx_l * dx_r) + (dy_l * dy_r);
+    const auto cross = static_cast<std::int64_t>((dx_l * dy_r) - (dx_r * dy_l));
+    // Keep the edge UV even when the wedge closes completely. A nonzero
+    // triangle can still be visible on the way to this endpoint.
+    if (dot <= 0 || cross * cross > std::max(len_l, len_r))
+    {
+        return;
+    }
+
+    // Field tiles fill projection gaps with a collapsed FT4. Its remaining triangle is at most
+    // one native pixel wide. Continue the shorter wall edge's UVs across the wedge so high-res
+    // samples follow the wall planks instead of squeezing the entire tile across the gap.
+    const bool left_is_shorter = len_l <= len_r;
+    const int edge_u = left_is_shorter ? bottom_l.u : bottom_r.u;
+    const auto edge_fraction = static_cast<double>(dot) / std::min(len_l, len_r);
+    const auto long_v = std::lround(top_l.v + ((bottom_l.v - top_l.v) * edge_fraction));
+    if (long_v < 0 || long_v > kMaxUv)
+    {
+        return;
+    }
+    const auto end_v = static_cast<int>(long_v);
+    const std::array<int, kQuadVertices> seam_v = {top_l.v, top_r.v,
+                                                   left_is_shorter ? bottom_l.v : end_v,
+                                                   left_is_shorter ? end_v : bottom_r.v};
+    for (std::size_t i = 0; i < verts.size(); ++i)
+    {
+        // Keep the original UV bytes for canonical VRAM and reuse the same vertex buffer.
+        verts[i].tpage |= kTpageTileSeamBit;
+        verts[i].u = static_cast<std::int16_t>(verts[i].u | (edge_u << kByteShift));
+        verts[i].v = static_cast<std::int16_t>(verts[i].v | (seam_v[i] << kByteShift));
+    }
+}
+
+bool ValidTriangleSpan(const GpuVertex& a, const GpuVertex& b, const GpuVertex& c)
+{
+    const int dx = std::max({a.x, b.x, c.x}) - std::min({a.x, b.x, c.x});
+    const int dy = std::max({a.y, b.y, c.y}) - std::min({a.y, b.y, c.y});
+    return dx < kVramWidth && dy < kVramHeight;
+}
+
+void ApplyProjection(const GpuPacketWord* packets, std::span<GpuVertex> vertices)
+{
+    const auto* points = psx::FindProjection(packets);
+    if (!points)
+    {
+        return;
+    }
+    constexpr float kTolerance = 1.5F;
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+    {
+        const auto& v = vertices[i];
+        const auto& point = points[i];
+        const auto packed =
+            static_cast<std::uint16_t>(v.x) | (static_cast<std::uint32_t>(v.y) << kHalfWordShift);
+        const bool valid = point.depth > 0 &&
+                           std::abs(point.x - static_cast<float>(v.x)) < kTolerance &&
+                           std::abs(point.y - static_cast<float>(v.y)) < kTolerance;
+        if (point.packed != packed || !valid)
+        {
+            return;
+        }
+    }
+    for (std::size_t i = 0; i < vertices.size(); ++i)
+    {
+        if (psx::PrecisionEnabled())
+        {
+            vertices[i].projected = {points[i].x, points[i].y, points[i].depth};
+        }
+        ActiveGpu().motion_state.motion.sources[i] = points[i].source;
+    }
+}
+
+SDL_Rect ActiveLineClipRect() noexcept
+{
+    const int extra = psx::WidescreenHostExtraCols();
+    if (extra > 0 && IsFullWidthMainDisplayScissor(ActiveGpu().batch.scissor))
+    {
+        return {-extra, ActiveGpu().batch.scissor.y, WideLogicalWidth(),
+                ActiveGpu().batch.scissor.h};
+    }
+    return ActiveGpu().batch.scissor;
+}
+
+SDL_Rect ClipAxisAlignedBox(int x0, int y0, int x1, int y1, const SDL_Rect& clip) noexcept
+{
+    const int cx0 = std::max(x0, clip.x);
+    const int cy0 = std::max(y0, clip.y);
+    const int cx1 = std::min(x1 + 1, clip.x + clip.w);
+    const int cy1 = std::min(y1 + 1, clip.y + clip.h);
+    return (cx1 > cx0 && cy1 > cy0) ? SDL_Rect{cx0, cy0, cx1 - cx0, cy1 - cy0}
+                                    : SDL_Rect{0, 0, 0, 0};
+}
+
+struct LineEmitContext
+{
+    std::uint16_t lt = 0;
+    bool is_semi = false;
+    PsxBlendMode blend = PsxBlendMode::Opaque;
+    int off_x = 0;
+    int off_y = 0;
+    int wide_extra = 0;
+    SDL_Rect wide_clip{0, 0, 0, 0};
+};
+
+void EmitLineQuad(int x0, int y0, int x1, int y1, std::uint32_t color, const LineEmitContext& ctx)
+{
+    const SDL_Rect box = ClipAxisAlignedBox(x0 + ctx.off_x, y0 + ctx.off_y, x1 + ctx.off_x,
+                                            y1 + ctx.off_y, ActiveGpu().batch.scissor);
+    const SDL_Rect wide_box =
+        ctx.wide_extra > 0
+            ? ClipAxisAlignedBox(x0 + ctx.off_x + ctx.wide_extra, y0 + ctx.off_y,
+                                 x1 + ctx.off_x + ctx.wide_extra, y1 + ctx.off_y, ctx.wide_clip)
+            : SDL_Rect{0, 0, 0, 0};
+    if (box.w <= 0 && wide_box.w <= 0)
+    {
+        return;
+    }
+    if (ActiveGpu().batch.vertex_count + kQuadVertices > kMaxVertices ||
+        ActiveGpu().batch.index_count + kQuadIndices > kMaxIndices)
+    {
+        Draw_FlushBuffer();
+    }
+    std::array<GpuVertex, kQuadVertices> q{};
+    constexpr std::size_t kV3 = 3U;
+    q[0].x = static_cast<std::int16_t>(x0);
+    q[0].y = static_cast<std::int16_t>(y0);
+    q[1].x = static_cast<std::int16_t>(x1);
+    q[1].y = static_cast<std::int16_t>(y0);
+    q[2].x = static_cast<std::int16_t>(x1);
+    q[2].y = static_cast<std::int16_t>(y1);
+    q[kV3].x = static_cast<std::int16_t>(x0);
+    q[kV3].y = static_cast<std::int16_t>(y1);
+    for (GpuVertex& v : q)
+    {
+        SetVertexColor(v, color, true, ctx.is_semi);
+        v.tpage = ctx.lt;
+        v.twin = ActiveGpu().cur_twin;
+    }
+    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 0, 2, 3};
+    AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), false, ctx.is_semi, ctx.blend, box,
+                   wide_box);
+}
+
+void EmitFlatLineDda(int x0, int y0, int dx, int dy, int steps, std::uint32_t color,
+                     const LineEmitContext& ctx)
+{
+    constexpr unsigned kDdaShift = 32U;
+    constexpr std::int64_t kDdaOne = std::int64_t{1} << kDdaShift;
+    constexpr std::int64_t kDdaHalf = kDdaOne / 2;
+    const bool horiz = std::abs(dx) >= std::abs(dy);
+    const std::int64_t step_x = (static_cast<std::int64_t>(dx) * kDdaOne) / steps;
+    const std::int64_t step_y = (static_cast<std::int64_t>(dy) * kDdaOne) / steps;
+    std::int64_t cx = (static_cast<std::int64_t>(x0) * kDdaOne) + kDdaHalf - (dx < 0 ? 1 : 0);
+    std::int64_t cy = (static_cast<std::int64_t>(y0) * kDdaOne) + kDdaHalf - (dy < 0 ? 1 : 0);
+
+    int run_x0 = static_cast<int>(cx >> kDdaShift);
+    int run_y0 = static_cast<int>(cy >> kDdaShift);
+    int run_x1 = run_x0;
+    int run_y1 = run_y0;
+    for (int i = 1; i <= steps; ++i)
+    {
+        cx += step_x;
+        cy += step_y;
+        const int px = static_cast<int>(cx >> kDdaShift);
+        const int py = static_cast<int>(cy >> kDdaShift);
+        if (horiz ? (py == run_y0) : (px == run_x0))
+        {
+            run_x1 = px;
+            run_y1 = py;
+            continue;
+        }
+        EmitLineQuad(std::min(run_x0, run_x1), std::min(run_y0, run_y1),
+                     std::max(run_x0, run_x1) + 1, std::max(run_y0, run_y1) + 1, color, ctx);
+        run_x0 = run_x1 = px;
+        run_y0 = run_y1 = py;
+    }
+    EmitLineQuad(std::min(run_x0, run_x1), std::min(run_y0, run_y1), std::max(run_x0, run_x1) + 1,
+                 std::max(run_y0, run_y1) + 1, color, ctx);
+}
+
+std::uint32_t PackDdaColor(std::int64_t vr, std::int64_t vg, std::int64_t vb) noexcept
+{
+    constexpr unsigned kShiftG = 8U;
+    constexpr unsigned kShiftB = 16U;
+    constexpr unsigned kDdaShift = 32U;
+    const auto r =
+        static_cast<std::uint32_t>(core::Clamp<std::int64_t>(vr >> kDdaShift, 0, kChannel8Max));
+    const auto g =
+        static_cast<std::uint32_t>(core::Clamp<std::int64_t>(vg >> kDdaShift, 0, kChannel8Max));
+    const auto b =
+        static_cast<std::uint32_t>(core::Clamp<std::int64_t>(vb >> kDdaShift, 0, kChannel8Max));
+    return r | (g << kShiftG) | (b << kShiftB);
+}
+
+struct GouraudColorStepper
+{
+    std::int64_t vr = 0;
+    std::int64_t vg = 0;
+    std::int64_t vb = 0;
+    std::int64_t inc_r = 0;
+    std::int64_t inc_g = 0;
+    std::int64_t inc_b = 0;
+
+    static GouraudColorStepper Make(std::uint32_t c0, std::uint32_t c1, int steps) noexcept
+    {
+        constexpr unsigned kShiftG = 8U;
+        constexpr unsigned kShiftB = 16U;
+        constexpr unsigned kDdaShift = 32U;
+        constexpr std::int64_t kDdaOne = std::int64_t{1} << kDdaShift;
+        constexpr std::int64_t kDdaHalf = kDdaOne / 2;
+        const auto ch = [](std::uint32_t c, unsigned shift) noexcept -> std::int64_t
+        { return static_cast<std::int64_t>((c >> shift) & kByteMask); };
+        return {
+            .vr = (ch(c0, 0U) * kDdaOne) + kDdaHalf,
+            .vg = (ch(c0, kShiftG) * kDdaOne) + kDdaHalf,
+            .vb = (ch(c0, kShiftB) * kDdaOne) + kDdaHalf,
+            .inc_r = ((ch(c1, 0U) - ch(c0, 0U)) * kDdaOne) / steps,
+            .inc_g = ((ch(c1, kShiftG) - ch(c0, kShiftG)) * kDdaOne) / steps,
+            .inc_b = ((ch(c1, kShiftB) - ch(c0, kShiftB)) * kDdaOne) / steps,
+        };
+    }
+
+    void Advance() noexcept
+    {
+        vr += inc_r;
+        vg += inc_g;
+        vb += inc_b;
+    }
+
+    [[nodiscard]] std::uint32_t Pack() const noexcept { return PackDdaColor(vr, vg, vb); }
+};
+
+void EmitGouraudLineDda(int x0, int y0, int dx, int dy, int steps, std::uint32_t c0,
+                        std::uint32_t c1, const LineEmitContext& ctx)
+{
+    constexpr unsigned kDdaShift = 32U;
+    constexpr std::int64_t kDdaOne = std::int64_t{1} << kDdaShift;
+    constexpr std::int64_t kDdaHalf = kDdaOne / 2;
+    const bool horiz = std::abs(dx) >= std::abs(dy);
+    const std::int64_t step_x = (static_cast<std::int64_t>(dx) * kDdaOne) / steps;
+    const std::int64_t step_y = (static_cast<std::int64_t>(dy) * kDdaOne) / steps;
+    std::int64_t cx = (static_cast<std::int64_t>(x0) * kDdaOne) + kDdaHalf - (dx < 0 ? 1 : 0);
+    std::int64_t cy = (static_cast<std::int64_t>(y0) * kDdaOne) + kDdaHalf - (dy < 0 ? 1 : 0);
+    GouraudColorStepper color = GouraudColorStepper::Make(c0, c1, steps);
+
+    int run_x0 = static_cast<int>(cx >> kDdaShift);
+    int run_y0 = static_cast<int>(cy >> kDdaShift);
+    int run_x1 = run_x0;
+    int run_y1 = run_y0;
+    std::uint32_t run_col = color.Pack();
+    for (int i = 1; i <= steps; ++i)
+    {
+        cx += step_x;
+        cy += step_y;
+        color.Advance();
+        const int px = static_cast<int>(cx >> kDdaShift);
+        const int py = static_cast<int>(cy >> kDdaShift);
+        const std::uint32_t col = color.Pack();
+        if (col == run_col && (horiz ? (py == run_y0) : (px == run_x0)))
+        {
+            run_x1 = px;
+            run_y1 = py;
+            continue;
+        }
+        EmitLineQuad(std::min(run_x0, run_x1), std::min(run_y0, run_y1),
+                     std::max(run_x0, run_x1) + 1, std::max(run_y0, run_y1) + 1, run_col, ctx);
+        run_x0 = run_x1 = px;
+        run_y0 = run_y1 = py;
+        run_col = col;
+    }
+    EmitLineQuad(std::min(run_x0, run_x1), std::min(run_y0, run_y1), std::max(run_x0, run_x1) + 1,
+                 std::max(run_y0, run_y1) + 1, run_col, ctx);
+}
+
+SDL_Rect ClipLineBoxToWide(const SDL_Rect& raw) noexcept
+{
+    const int extra = psx::WidescreenHostExtraCols();
+    if (extra <= 0 || !IsMainDisplayScissor(ActiveGpu().batch.scissor))
+    {
+        return {0, 0, 0, 0};
+    }
+    const SDL_Rect raw_wide{raw.x + extra, raw.y, raw.w, raw.h};
+    const SDL_Rect wide_sc = BatchWideClip(extra);
+    SDL_Rect clipped{};
+    return SDL_GetRectIntersection(&raw_wide, &wide_sc, &clipped) ? clipped : SDL_Rect{0, 0, 0, 0};
+}
+
+LineEmitContext MakeLineEmitContext(bool is_semi, PsxBlendMode blend) noexcept
+{
+    auto lt = static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit |
+                                         kTpageCanDitherBit);
+    if (ActiveGpu().dither_flag)
+    {
+        lt = static_cast<std::uint16_t>(lt | kTpageDitherBit);
+    }
+    const int extra =
+        IsMainDisplayScissor(ActiveGpu().batch.scissor) ? psx::WidescreenHostExtraCols() : 0;
+    return {
+        .lt = lt,
+        .is_semi = is_semi,
+        .blend = blend,
+        .off_x = ActiveGpu().draw_offset_x,
+        .off_y = ActiveGpu().draw_offset_y,
+        .wide_extra = extra,
+        .wide_clip = extra > 0 ? BatchWideClip(extra) : SDL_Rect{0, 0, 0, 0},
+    };
+}
+
+void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1,
+                     std::uint32_t c0, std::uint32_t c1, bool is_semi)
+{
+    const int dx = static_cast<int>(x1) - static_cast<int>(x0);
+    const int dy = static_cast<int>(y1) - static_cast<int>(y0);
+    if (std::abs(dx) >= kVramWidth || std::abs(dy) >= kVramHeight)
+    {
+        return;
+    }
+    const int min_x = std::min(static_cast<int>(x0), static_cast<int>(x1));
+    const int min_y = std::min(static_cast<int>(y0), static_cast<int>(y1));
+    const int max_x = std::max(static_cast<int>(x0), static_cast<int>(x1));
+    const int max_y = std::max(static_cast<int>(y0), static_cast<int>(y1));
+    const SDL_Rect raw{min_x + ActiveGpu().draw_offset_x, min_y + ActiveGpu().draw_offset_y,
+                       max_x - min_x + 1, max_y - min_y + 1};
+    const SDL_Rect line_clip = ActiveLineClipRect();
+    SDL_Rect seg_clip{};
+    if (!SDL_GetRectIntersection(&raw, &line_clip, &seg_clip))
+    {
+        return;
+    }
+    SDL_Rect seg_box{0, 0, 0, 0};
+    (void)SDL_GetRectIntersection(&raw, &ActiveGpu().batch.scissor, &seg_box);
+    const SDL_Rect seg_wide_box = ClipLineBoxToWide(raw);
+    const PsxBlendMode blend = ResolveBlendMode(false, is_semi, ActiveGpu().cur_tpage, seg_box);
+    FlushForHazard(false, blend, ActiveGpu().cur_tpage, 0, seg_box, seg_wide_box, kQuadVertices,
+                   kQuadIndices);
+    if (IsHwBlendMode(blend))
+    {
+        RecordHwBlendDepth(seg_box, seg_wide_box);
+    }
+    const LineEmitContext ctx = MakeLineEmitContext(is_semi, blend);
+    const int steps = std::max(std::abs(dx), std::abs(dy));
+    if (steps == 0)
+    {
+        EmitLineQuad(x0, y0, x0 + 1, y0 + 1, c0, ctx);
+        return;
+    }
+    constexpr std::uint32_t kRgbMask = 0x00FFFFFFU;
+    if ((c0 & kRgbMask) == (c1 & kRgbMask))
+    {
+        EmitFlatLineDda(x0, y0, dx, dy, steps, c0, ctx);
+        return;
+    }
+    EmitGouraudLineDda(x0, y0, dx, dy, steps, c0, c1, ctx);
+}
+
+int DecodeTileSize(std::uint8_t code, const GpuPacketWord* packets, int& at, int max_len, int& w,
+                   int& h)
+{
+    constexpr std::uint8_t kTileVar = 0x60U;
+    constexpr std::uint8_t kSprtVar = 0x64U;
+    constexpr std::uint8_t kTile1 = 0x68U;
+    constexpr std::uint8_t kSprt1 = 0x6CU;
+    constexpr std::uint8_t kTile8 = 0x70U;
+    constexpr std::uint8_t kSprt8 = 0x74U;
+    constexpr int kSize8 = 8;
+    constexpr int kSize16 = 16;
+
+    switch (static_cast<unsigned>(code) & ~kTwoBitMask)
+    {
+    case kTileVar:
+    case kSprtVar:
+    {
+        if (at >= max_len)
+        {
+            w = 0;
+            h = 0;
+            return 0;
+        }
+        const auto wh = static_cast<std::uint32_t>(packets[at++]);
+        w = static_cast<int>(wh & kTileWidthMask);
+        h = static_cast<int>((wh >> kHalfWordShift) & kTileHeightMask);
+        return 0;
+    }
+    case kTile1:
+    case kSprt1:
+        w = h = 1;
+        return 0;
+    case kTile8:
+    case kSprt8:
+        w = h = kSize8;
+        return 0;
+    default:
+        w = h = kSize16;
+        return 0;
+    }
+}
+
+struct TileSpec
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    int tu = 0;
+    int tv = 0;
+    std::uint16_t clut = 0;
+    std::uint32_t color_word = 0;
+    bool textured = false;
+    bool semi = false;
+    bool shade = false;
+};
+
+void EmitTileQuad(const TileSpec& tile)
+{
+    const int u0 = ActiveGpu().tex_flip_x ? (tile.tu + 1) : tile.tu;
+    const int u1 = ActiveGpu().tex_flip_x ? (tile.tu + 1 - tile.w) : (tile.tu + tile.w);
+    const int v0 = ActiveGpu().tex_flip_y ? (tile.tv + 1) : tile.tv;
+    const int v1 = ActiveGpu().tex_flip_y ? (tile.tv + 1 - tile.h) : (tile.tv + tile.h);
+    const auto u_min =
+        static_cast<std::int16_t>(ActiveGpu().tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
+    const auto u_max =
+        static_cast<std::int16_t>(ActiveGpu().tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
+    const auto v_min =
+        static_cast<std::int16_t>(ActiveGpu().tex_flip_y ? (tile.tv - tile.h + 1) : tile.tv);
+    const auto v_max =
+        static_cast<std::int16_t>(ActiveGpu().tex_flip_y ? tile.tv : (tile.tv + tile.h - 1));
+
+    const std::uint16_t tpage =
+        tile.textured
+            ? static_cast<std::uint16_t>(ActiveGpu().cur_tpage & kTpageMask)
+            : static_cast<std::uint16_t>((ActiveGpu().cur_tpage & kTpageMask) | kTpageNoTextureBit);
+
+    std::array<GpuVertex, kQuadVertices> q{};
+    const std::array<int, kQuadVertices> vx = {tile.x, tile.x + tile.w, tile.x, tile.x + tile.w};
+    const std::array<int, kQuadVertices> vy = {tile.y, tile.y, tile.y + tile.h, tile.y + tile.h};
+    const std::array<int, kQuadVertices> vu = {u0, u1, u0, u1};
+    const std::array<int, kQuadVertices> vv = {v0, v0, v1, v1};
+    for (std::size_t i = 0; i < q.size(); ++i)
+    {
+        q[i].x = static_cast<std::int16_t>(vx[i]);
+        q[i].y = static_cast<std::int16_t>(vy[i]);
+        q[i].u = static_cast<std::int16_t>(vu[i]);
+        q[i].v = static_cast<std::int16_t>(vv[i]);
+        q[i].clut = tile.clut;
+        q[i].tpage = tpage;
+        q[i].twin = ActiveGpu().cur_twin;
+        q[i].u_min = u_min;
+        q[i].v_min = v_min;
+        q[i].u_max = u_max;
+        q[i].v_max = v_max;
+        SetVertexColor(q[i], tile.color_word, tile.shade, tile.semi);
+    }
+
+    constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 1, 3, 2};
+    CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi,
+                    ActiveGpu().cur_tpage, tile.clut);
+}
+
+}
+
+int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
+{
+    const PolygonFlags flags{
+        .textured = (code & kPrimTextured) != 0,
+        .gouraud = (code & kPrimGouraud) != 0,
+        .semi = (code & kPrimSemiTrans) != 0,
+        .quad = (code & kPrimExtraVertex) != 0,
+        .shade = (code & 1U) == 0 || (code & kPrimTextured) == 0,
+    };
+    const std::size_t n_verts = flags.quad ? kQuadVertices : kTriVertices;
+    std::array<GpuVertex, kQuadVertices> verts{};
+    std::uint16_t clut = 0;
+    std::uint16_t tpage = ActiveGpu().cur_tpage;
+    const int at = ParsePolygonVertices(packets, max_len, flags, n_verts, verts, clut, tpage);
+    FinalizePolygonAttributes(verts, n_verts, flags, clut, tpage);
+    ApplyProjection(packets, std::span{verts}.first(n_verts));
+    if (flags.textured && flags.quad && !flags.gouraud &&
+        (!flags.semi || ActiveGpu().motion_state.motion.sources.front() != 0))
+    {
+        PackTileSeamUv(verts);
+    }
+    std::array<std::uint16_t, kQuadIndices> indices{};
+    std::size_t n_idx = 0;
+    if (ValidTriangleSpan(verts[0], verts[1], verts[2]))
+    {
+        indices[n_idx++] = 0;
+        indices[n_idx++] = 1;
+        indices[n_idx++] = 2;
+    }
+    constexpr std::size_t kQuadV3 = 3U;
+    constexpr std::uint16_t kQuadI3 = 3U;
+    if (flags.quad && ValidTriangleSpan(verts[1], verts[kQuadV3], verts[2]))
+    {
+        indices[n_idx++] = 1;
+        indices[n_idx++] = kQuadI3;
+        indices[n_idx++] = 2;
+    }
+    if (n_idx > 0U)
+    {
+        CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi, tpage,
+                        clut);
+    }
+    return at;
+}
+
+SDL_Rect ClipAxisAlignedBox(int x0, int y0, int x1, int y1, const SDL_Rect& clip) noexcept
+{
+    const int cx0 = std::max(x0, clip.x);
+    const int cy0 = std::max(y0, clip.y);
+    const int cx1 = std::min(x1 + 1, clip.x + clip.w);
+    const int cy1 = std::min(y1 + 1, clip.y + clip.h);
+    return (cx1 > cx0 && cy1 > cy0) ? SDL_Rect{cx0, cy0, cx1 - cx0, cy1 - cy0}
+                                    : SDL_Rect{0, 0, 0, 0};
+}
+
+int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code)
+{
+    const bool is_gouraud = (code & kPrimGouraud) != 0;
+    const bool is_semi = (code & kPrimSemiTrans) != 0;
+    int points = static_cast<int>((static_cast<unsigned>(code) >> 2U) & kTwoBitMask) + 1;
+    const bool has_pad = points != 1;
+    if (points == 1)
+    {
+        points = 2;
+    }
+    std::array<std::int16_t, kQuadVertices> px{};
+    std::array<std::int16_t, kQuadVertices> py{};
+    std::array<std::uint32_t, kQuadVertices> colors{};
+    colors.fill(static_cast<std::uint32_t>(packets[0]));
+    int at = 1;
+    int parsed = 0;
+    for (int i = 0; i < points && at < max_len; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const auto xy = static_cast<std::uint32_t>(packets[at++]);
+        px[idx] = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
+        py[idx] = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
+        parsed = i + 1;
+        if (is_gouraud && i + 1 < points && at < max_len)
+        {
+            colors[idx + 1U] = static_cast<std::uint32_t>(packets[at++]);
+        }
+    }
+    if (has_pad && at < max_len)
+    {
+        ++at;
+    }
+    for (int s = 0; s + 1 < parsed; ++s)
+    {
+        const auto idx = static_cast<std::size_t>(s);
+        EmitLineSegment(px[idx], py[idx], px[idx + 1], py[idx + 1], colors[idx], colors[idx + 1],
+                        is_semi);
+    }
+    return at;
+}
+
+int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code)
+{
+    TileSpec tile{};
+    tile.textured = (code & kPrimTextured) != 0;
+    tile.semi = (code & kPrimSemiTrans) != 0;
+    tile.shade = (code & 1U) == 0 || !tile.textured;
+    tile.color_word = static_cast<std::uint32_t>(packets[0]);
+    int at = 1;
+    if (at >= max_len)
+    {
+        return at;
+    }
+    const auto xy = static_cast<std::uint32_t>(packets[at++]);
+    tile.x = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
+    tile.y = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
+    if (tile.textured && at < max_len)
+    {
+        const auto uv = static_cast<std::uint32_t>(packets[at++]);
+        tile.tu = static_cast<int>(uv & kByteMask);
+        tile.tv = static_cast<int>((uv >> kByteShift) & kByteMask);
+        tile.clut = static_cast<std::uint16_t>(uv >> kHalfWordShift);
+    }
+    if (at <= max_len)
+    {
+        DecodeTileSize(code, packets, at, max_len, tile.w, tile.h);
+    }
+    if (tile.w > 0 && tile.h > 0)
+    {
+        EmitTileQuad(tile);
+    }
+    return at;
+}
+
+}

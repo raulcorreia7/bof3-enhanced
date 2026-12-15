@@ -12,6 +12,8 @@ add_library(
     video/gpu_busy.cpp
     video/gpu_sdl3_device.cpp
     video/gpu_sdl3_draw.cpp
+    video/gpu_sdl3_motion.cpp
+    video/gpu_sdl3_packets.cpp
     video/gpu_sdl3_present.cpp
     video/gpu_sdl3_texcache.cpp
     video/gpu_sdl3_vram.cpp
