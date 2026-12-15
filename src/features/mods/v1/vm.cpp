@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1981,11 +1981,16 @@ bool ParseStorageLine(std::string_view line, StorageLine& out)
         return false;
     }
     const auto number = typed.substr(2);
-    double value = 0;
-    const auto* end = number.data() + number.size();
-    const auto parsed = std::from_chars(number.data(), number.data() + number.size(), value);
+    if (number.empty())
+    {
+        return false;
+    }
+    const std::string buf(number);
+    char* end = nullptr;
+    errno = 0;
+    const double value = std::strtod(buf.c_str(), &end);
     out.value = value;
-    return parsed.ec == std::errc{} && parsed.ptr == end;
+    return errno == 0 && end == buf.c_str() + buf.size() && std::isfinite(value);
 }
 }
 
