@@ -15,7 +15,9 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+#ifdef BOF3_PK4
 #include <zip.h>
+#endif
 
 namespace engine
 {
@@ -294,6 +296,7 @@ std::size_t SymbolizePendingCrashBundles(const std::filesystem::path& crash_root
 
 namespace
 {
+#ifdef BOF3_PK4
 constexpr std::array<std::string_view, 3> kShareTextWhitelist = {
     "backtrace.txt",
     "input.txt",
@@ -579,6 +582,7 @@ bool AddZipTextEntry(zip_t* archive, const char* name, std::string text,
     }
     return true;
 }
+#endif
 
 bool IsRegularNonSymlink(const std::filesystem::path& path) noexcept
 {
@@ -587,6 +591,7 @@ bool IsRegularNonSymlink(const std::filesystem::path& path) noexcept
     return !ec && std::filesystem::is_regular_file(st);
 }
 
+#ifdef BOF3_PK4
 bool PopulateShareZipEntries(zip_t* archive, const std::filesystem::path& bundle_dir,
                              const CrashSharePaths& resolved, std::vector<std::string>& storage)
 {
@@ -621,6 +626,7 @@ bool PopulateShareZipEntries(zip_t* archive, const std::filesystem::path& bundle
     return ok &&
            AddZipTextEntry(archive, "README.txt", BuildShareReadme(raw_bt, replayable), storage);
 }
+#endif
 
 bool IsPendingCrashBundle(const std::filesystem::path& bundle_path) noexcept
 {
@@ -643,6 +649,12 @@ bool IsPendingCrashBundle(const std::filesystem::path& bundle_path) noexcept
 bool BuildCrashShareZip(const std::filesystem::path& bundle_dir, const CrashSharePaths& paths,
                         std::filesystem::path* out_zip)
 {
+#ifndef BOF3_PK4
+    (void)bundle_dir;
+    (void)paths;
+    (void)out_zip;
+    return false;
+#else
     std::error_code ec;
     if (bundle_dir.empty() || !std::filesystem::is_directory(bundle_dir, ec) ||
         std::filesystem::is_symlink(bundle_dir, ec))
@@ -678,6 +690,7 @@ bool BuildCrashShareZip(const std::filesystem::path& bundle_dir, const CrashShar
         *out_zip = target;
     }
     return true;
+#endif
 }
 
 std::filesystem::path ShareLatestPendingCrashBundle(const std::filesystem::path& crash_root,
