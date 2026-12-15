@@ -31,6 +31,12 @@ void* psx_host_ptr(uint32_t address)
     return address == PSX_ARENA_ENCOUNTER + 0x48u ? s_encounterEnemies : NULL;
 }
 
+void* Port_HookTableBase(const char* name, const volatile void* default_base)
+{
+    (void)name;
+    return (void*)(uintptr_t)default_base;
+}
+
 MenuPanelTask g_UIPanelTasks[MENU_PANEL_COUNT];
 PadState g_PadStates[2];
 

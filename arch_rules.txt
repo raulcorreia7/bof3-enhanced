@@ -13,7 +13,7 @@
 
 layer achievements = src/features/achievements/
 layer modding     = src/features/mods/v1/
-layer platform    = src/base/os.cpp src/base/os.h src/base/os_symbolize.cpp
+layer platform    = src/base/os.cpp src/base/os.h src/base/os_symbolize.cpp src/platform/net/
 layer core        = src/base/arena.cpp src/base/arena.h src/base/bits.h src/base/clock.cpp src/base/clock.h src/base/endian.h src/base/fs.cpp src/base/fs.h src/base/geometry.h src/base/hash.h src/base/log.cpp src/base/log.h src/base/math.h src/base/memory.cpp src/base/memory.h src/base/profile.h src/base/raii.h src/base/strings.cpp src/base/strings.h src/base/sys_stats.cpp src/base/sys_stats.h src/features/rewind/ src/runtime/saves/codec.cpp src/runtime/saves/codec.h
 layer psyq        = src/console/psyq/
 layer psx         = src/console/backend.h src/console/bus/ src/console/cdrom/ src/console/gpu/ src/console/kernel/ src/console/memcard.cpp src/console/memcard.h src/console/pad_bits.h src/console/snapshot.cpp src/console/snapshot.h src/console/spu/ src/formats/

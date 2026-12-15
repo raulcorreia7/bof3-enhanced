@@ -42,6 +42,9 @@ constexpr float kLowPassMixStep = 1.0F / 64.0F;
 constexpr float kMinS16Float = -32768.0F;
 constexpr float kMaxS16Float = 32767.0F;
 
+static_assert(std::atomic<bool>::is_always_lock_free,
+              "audio callback requires lock-free bool atomics");
+
 template <typename Sample> Sample LowPassSample(float blended) noexcept
 {
     if constexpr (std::is_same_v<Sample, std::int16_t>)

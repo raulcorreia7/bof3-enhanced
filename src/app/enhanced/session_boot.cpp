@@ -400,6 +400,10 @@ void ApplySessionRules(const Session& app)
                                                                   : std::string{});
         core::Log::Info("game", "random rolls: {}", RngModeLogName(mode));
     }
+    if (app.game && app.game->set_vanilla_mode)
+    {
+        app.game->set_vanilla_mode(app.options.vanilla);
+    }
     if (app.game && app.game->set_item_rollback_fix)
     {
         app.game->set_item_rollback_fix(!app.options.vanilla && app.settings.fix_item_rollback);

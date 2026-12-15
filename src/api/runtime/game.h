@@ -93,6 +93,26 @@ enum class CardSaveReadiness : std::uint8_t
     Unavailable = 9,
 };
 
+struct NativeHookSeamOps
+{
+    using OverlayFn = void (*)();
+    using OverlayDispatchFn = OverlayFn (*)(int overlay_id, OverlayFn fn);
+    using ScriptOpcodeFn = int (*)(void* ctx, int op);
+    using EmiLoadEntryFn = int (*)(std::uint32_t load_arg, std::uint32_t first_word,
+                                   std::uint32_t bytes_left);
+
+    void (*set_table_base)(const char* name, void* base) noexcept = nullptr;
+    void (*clear_table_base)(const char* name) noexcept = nullptr;
+    void (*set_cap)(const char* name, std::int64_t value) noexcept = nullptr;
+    void (*clear_cap)(const char* name) noexcept = nullptr;
+    void (*set_overlay_dispatch)(OverlayDispatchFn fn) noexcept = nullptr;
+    void (*register_overlay_replacement)(int overlay_id, OverlayFn target,
+                                         OverlayFn replacement) noexcept = nullptr;
+    void (*register_script_opcode)(int op, ScriptOpcodeFn fn) noexcept = nullptr;
+    void (*set_script_opcode_handler)(ScriptOpcodeFn fn) noexcept = nullptr;
+    void (*set_emi_load_entry)(EmiLoadEntryFn fn) noexcept = nullptr;
+};
+
 struct Game
 {
     std::string_view title{};
@@ -140,6 +160,8 @@ struct Game
                           std::span<const std::uint8_t> archive, std::uint32_t& offset,
                           std::uint32_t& size) = nullptr;
     const modding::v1::ScriptBridge* scripts = nullptr;
+    void (*set_vanilla_mode)(bool vanilla) noexcept = nullptr;
+    const NativeHookSeamOps* native_hooks = nullptr;
 };
 
 } // namespace machine

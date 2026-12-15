@@ -15,10 +15,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace game
@@ -37,6 +40,11 @@ CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) : m_runtime(
         .reject_rows = &OnRejectRows,
         .func_call = &OnFuncCall,
         .toggle = &OnToggle,
+        .table_base = &OnTableBase,
+        .cap = &OnCap,
+        .overlay_dispatch = &OnOverlayDispatch,
+        .script_opcode = &OnScriptOpcode,
+        .emi_load_entry = &OnEmiLoadEntry,
     };
     m_filter_roles.assign(kModHookIndex.size(), FilterRole::None);
     for (const ModHook& hook : kModHooks)
@@ -130,6 +138,16 @@ std::vector<modding::v1::HookSpec> CModHostAdapter::BuildSpecs()
             .row_count = dt != nullptr ? dt->count : 0U,
         });
     }
+    specs.push_back(modding::v1::HookSpec{
+        .api = "overlay.dispatch",
+        .kind = modding::v1::HookKind::Event,
+        .cancel = false,
+    });
+    specs.push_back(modding::v1::HookSpec{
+        .api = "emi.load_entry",
+        .kind = modding::v1::HookKind::Event,
+        .cancel = true,
+    });
     return specs;
 }
 
@@ -284,6 +302,152 @@ int CModHostAdapter::OnToggle(void* context, const ModHook* hook)
 {
     const auto& self = *static_cast<const CModHostAdapter*>(context);
     return self.m_runtime.Toggle(hook->api);
+}
+
+namespace
+{
+std::string_view TableApiForHookBaseName(std::string_view name) noexcept
+{
+    if (name == "items")
+    {
+        return "data.items";
+    }
+    if (name == "vital_items")
+    {
+        return "data.vital_items";
+    }
+    if (name == "weapons")
+    {
+        return "data.weapons";
+    }
+    if (name == "armors")
+    {
+        return "data.armors";
+    }
+    if (name == "accessories")
+    {
+        return "data.accessories";
+    }
+    if (name == "spells")
+    {
+        return "data.abilities";
+    }
+    if (name == "shops")
+    {
+        return "data.shop_stocks";
+    }
+    if (name == "level_growth")
+    {
+        return "data.level_growths";
+    }
+    if (name == "master_modifiers")
+    {
+        return "data.master_modifiers";
+    }
+    return {};
+}
+
+const DataTable* FindDataTableByApi(std::string_view table_api) noexcept
+{
+    for (const ModTable& table : kModTables)
+    {
+        if (table.api == table_api)
+        {
+            return DataTables_Find(table.row);
+        }
+    }
+    return nullptr;
+}
+
+std::vector<std::uint8_t> BuildExpandedTable(const DataTable& dt,
+                                             std::span<const modding::v1::RowOverride> rows)
+{
+    std::size_t max_count = dt.count;
+    for (const modding::v1::RowOverride& entry : rows)
+    {
+        if (entry.bytes.size() == dt.size && entry.index >= dt.count)
+        {
+            max_count =
+                std::max<std::size_t>(max_count, static_cast<std::size_t>(entry.index) + 1U);
+        }
+    }
+    if (max_count <= dt.count)
+    {
+        return {};
+    }
+    std::vector<std::uint8_t> expanded(max_count * dt.size, 0U);
+    std::memcpy(expanded.data(), dt.base, static_cast<std::size_t>(dt.count) * dt.size);
+    for (const modding::v1::RowOverride& entry : rows)
+    {
+        if (entry.bytes.size() == dt.size && entry.index < max_count)
+        {
+            std::memcpy(expanded.data() + (static_cast<std::size_t>(entry.index) * dt.size),
+                        entry.bytes.data(), dt.size);
+        }
+    }
+    return expanded;
+}
+} // namespace
+
+void* CModHostAdapter::OnTableBase(void* context, const char* name,
+                                   const volatile void* default_base)
+{
+    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto* fallback = const_cast<void*>(default_base);
+    if (name == nullptr)
+    {
+        return fallback;
+    }
+    const std::string_view key(name);
+    if (const auto cached = self.m_expanded_tables.find(key);
+        cached != self.m_expanded_tables.end())
+    {
+        return cached->second.empty() ? fallback : cached->second.data();
+    }
+    const std::string_view table_api = TableApiForHookBaseName(key);
+    const auto rows = table_api.empty() ? std::span<const modding::v1::RowOverride>{}
+                                        : self.m_runtime.Rows(table_api);
+    const DataTable* dt = rows.empty() ? nullptr : FindDataTableByApi(table_api);
+    if (dt == nullptr || dt->size == 0U || dt->base == nullptr)
+    {
+        return fallback;
+    }
+    std::vector<std::uint8_t> expanded = BuildExpandedTable(*dt, rows);
+    if (expanded.empty())
+    {
+        return fallback;
+    }
+    auto [it, inserted] = self.m_expanded_tables.emplace(std::string(key), std::move(expanded));
+    return it->second.data();
+}
+
+std::int64_t CModHostAdapter::OnCap(void* context, const char* name, std::int64_t default_val)
+{
+    const auto& self = *static_cast<const CModHostAdapter*>(context);
+    return name != nullptr ? self.m_runtime.Cap(name, default_val) : default_val;
+}
+
+ModOverlayFn CModHostAdapter::OnOverlayDispatch(void* context, int overlay_id, ModOverlayFn fn)
+{
+    auto& self = *static_cast<CModHostAdapter*>(context);
+    const std::array<std::int64_t, 1> args{overlay_id};
+    (void)self.m_runtime.Notify("overlay.dispatch", args, false);
+    return fn;
+}
+
+int CModHostAdapter::OnScriptOpcode(void* context, void* ctx, int op)
+{
+    auto& self = *static_cast<CModHostAdapter*>(context);
+    const std::uint32_t addr = ctx != nullptr ? psx::PackableGuestAddress(ctx) : 0U;
+    return self.m_runtime.ScriptOpcode(op, addr) ? 1 : 0;
+}
+
+int CModHostAdapter::OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::uint32_t first_word,
+                                    std::uint32_t bytes_left)
+{
+    auto& self = *static_cast<CModHostAdapter*>(context);
+    const std::array<std::int64_t, 3> args{load_arg, first_word, bytes_left};
+    return self.m_runtime.Notify("emi.load_entry", args, true) ? 1 : 0;
 }
 
 namespace

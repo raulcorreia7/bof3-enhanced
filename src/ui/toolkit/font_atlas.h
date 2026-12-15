@@ -3,8 +3,8 @@
 #include "ui/toolkit/backend.h"
 
 #include <cstdint>
-#include <stb_rect_pack.h>
-#include <stb_truetype.h>
+#include <memory>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -48,7 +48,13 @@ struct AtlasDirtyRect
 class FontAtlas
 {
 public:
-    explicit FontAtlas(const Localization* localization = nullptr) : m_localization(localization) {}
+    explicit FontAtlas(const Localization* localization = nullptr);
+    ~FontAtlas();
+
+    FontAtlas(const FontAtlas&) = delete;
+    FontAtlas& operator=(const FontAtlas&) = delete;
+    FontAtlas(FontAtlas&&) noexcept;
+    FontAtlas& operator=(FontAtlas&&) noexcept;
 
     [[nodiscard]] bool Init();
 
@@ -105,9 +111,11 @@ public:
     [[nodiscard]] static float QuantizeSize(float size) noexcept;
 
 private:
+    struct StbState;
+
     struct GlyphSource
     {
-        const stbtt_fontinfo* font = nullptr;
+        const void* font = nullptr;
         const BitmapGlyph* bitmap = nullptr;
         int index = 0;
         bool icon = false;
@@ -151,15 +159,8 @@ private:
         std::unordered_map<char32_t, float> advances;
     };
 
-    [[nodiscard]] const stbtt_fontinfo& BaseFont(bool bold) const noexcept
-    {
-        return bold ? m_semibold : m_regular;
-    }
-
     [[nodiscard]] GlyphSource PickGlyphSource(char32_t cp, bool bold) const noexcept;
     [[nodiscard]] GlyphSource ResolveGlyphSource(char32_t cp, bool bold) const noexcept;
-    [[nodiscard]] static OutlineMetrics DefaultOutlineMetrics(const stbtt_fontinfo& font,
-                                                              float size) noexcept;
     [[nodiscard]] OutlineMetrics BaseOutlineMetrics(float size, bool bold,
                                                     FontLayout layout) const noexcept;
     [[nodiscard]] FaceMetrics MakeFaceMetrics(float size, bool bold,
@@ -172,8 +173,8 @@ private:
     bool PackRect(int w, int h, int& out_x, int& out_y);
     bool GrowAtlasHeight();
     void BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::uint8_t* alpha);
-    void BakeGlyphBitmap(const stbtt_fontinfo* info, int glyph_idx, const FaceMetrics& face,
-                         bool is_icon, BakedGlyph& g);
+    void BakeGlyphBitmap(const void* info, int glyph_idx, const FaceMetrics& face, bool is_icon,
+                         BakedGlyph& g);
     void BakeBitmapGlyph(const BitmapGlyph& bitmap, float size, BakedGlyph& g);
     void SetGlyphUvs(int x, int y, int width, int height, BakedGlyph& g) const noexcept;
     void InitWhiteBlock();
@@ -181,17 +182,13 @@ private:
     std::vector<std::uint8_t> m_regular_ttf;
     std::vector<std::uint8_t> m_semibold_ttf;
     std::vector<std::uint8_t> m_icons_ttf;
-    stbtt_fontinfo m_regular{};
-    stbtt_fontinfo m_semibold{};
-    stbtt_fontinfo m_icons{};
+    std::unique_ptr<StbState> m_stb;
     const Localization* m_localization = nullptr;
 
     int m_width = 0;
     int m_height = 0;
     int m_band_y = 0;
     std::vector<std::uint8_t> m_pixels;
-    std::vector<stbrp_node> m_pack_nodes;
-    stbrp_context m_pack_ctx{};
     mutable std::unordered_map<FaceKey, BakedFace, FaceKeyHash> m_faces;
     std::uint32_t m_generation = 0U;
     int m_dirty_x0 = 0;

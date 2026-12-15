@@ -1,10 +1,9 @@
-#include "../../src/game/data_tables.h"
-
 #include "game/item.h"
 #include "game/records.h"
-#include "hooks/mods.h"
 
+#include "../../src/game/data_tables.h"
 #include "engine/game/00/game_00.h"
+#include "hooks/mods.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,8 +47,21 @@ static void RejectRows(void* context, uint16_t row)
 
 static int Apply(FakeHost* fake)
 {
-    const ModHost host = {MOD_HOST_VERSION, sizeof(ModHost), fake, NULL, NULL, NULL, Rows,
-                          RejectRows,       NULL,            NULL};
+    const ModHost host = {MOD_HOST_VERSION,
+                          sizeof(ModHost),
+                          fake,
+                          NULL,
+                          NULL,
+                          NULL,
+                          Rows,
+                          RejectRows,
+                          NULL,
+                          NULL,
+                          NULL,
+                          NULL,
+                          NULL,
+                          NULL,
+                          NULL};
     return DataTables_Apply(&host, DataTables_Find(fake->row));
 }
 

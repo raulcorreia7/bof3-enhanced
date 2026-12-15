@@ -72,6 +72,16 @@ void ClearModHookOverrides() noexcept
     s_mod_fixes.fill(false);
     s_mod_features.fill(false);
 }
+
+void SetHookTableBaseHandler([[maybe_unused]] HookTableBaseFn fn) noexcept {}
+
+void SetHookCapHandler([[maybe_unused]] HookCapFn fn) noexcept {}
+
+void SetHookOverlayDispatchHandler([[maybe_unused]] HookOverlayDispatchFn fn) noexcept {}
+
+void SetHookScriptOpcodeHandler([[maybe_unused]] HookScriptOpcodeFn fn) noexcept {}
+
+void SetHookEmiLoadEntryHandler([[maybe_unused]] HookEmiLoadEntryFn fn) noexcept {}
 }
 
 namespace
@@ -268,8 +278,10 @@ int main()
 {
     Recorder recorder;
     recorder.toggle_answer = 1;
-    const ModHost host{MOD_HOST_VERSION, sizeof(ModHost), &recorder, &Filter,   &Notify,
-                       &Reject,          nullptr,         nullptr,   &FuncCall, &Toggle};
+    const ModHost host{
+        MOD_HOST_VERSION, sizeof(ModHost), &recorder, &Filter, &Notify, &Reject, nullptr, nullptr,
+        &FuncCall,        &Toggle,         nullptr,   nullptr, nullptr, nullptr, nullptr,
+    };
     Check(game::SetModHost(&host));
     Check(s_mod_value == &game::ModHookValue && s_mod_event == &game::ModHookEvent);
     Check(game::FindModHook(10) != nullptr && game::FindModHook(0) == nullptr);

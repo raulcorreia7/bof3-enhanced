@@ -6,6 +6,7 @@ add_library(
     bof3_frontend
     STATIC
     audio/audio_out.cpp
+    window/bundled_packs.cpp
     window/host.cpp
     input/pad_input.cpp
     video/gpu_frame_replay.cpp
@@ -30,10 +31,14 @@ target_sources(
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             audio/audio_out.h
+            audio/null_audio.h
+            window/bundled_packs.h
             window/host.h
             window/host_events.h
+            input/null_input.h
             input/pad_input.h
             window/shared_library.h
+            video/null_video.h
             video/touch_overlay.h
             input/touch_pad.h
             video/ui2d_sdl3.h

@@ -50,12 +50,19 @@ private:
     static int OnFuncCall(void* context, const ModHook* hook, std::int32_t* out_ret,
                           const std::int64_t* args);
     static int OnToggle(void* context, const ModHook* hook);
+    static void* OnTableBase(void* context, const char* name, const volatile void* default_base);
+    static std::int64_t OnCap(void* context, const char* name, std::int64_t default_val);
+    static ModOverlayFn OnOverlayDispatch(void* context, int overlay_id, ModOverlayFn fn);
+    static int OnScriptOpcode(void* context, void* ctx, int op);
+    static int OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::uint32_t first_word,
+                              std::uint32_t bytes_left);
 
     modding::v1::IModRuntime& m_runtime;
     ModHost m_host{};
     std::vector<FilterRole> m_filter_roles;
     std::vector<const ModTable*> m_tables_by_row;
     std::map<std::uint16_t, std::vector<ModRowOverride>> m_row_views;
+    std::map<std::string, std::vector<std::uint8_t>, std::less<>> m_expanded_tables;
     bool m_installed = false;
 };
 

@@ -4,6 +4,7 @@
 #include "console/spu/resampler.h"
 
 #include "base/raii.h"
+#include "platform/audio/null_audio.h"
 
 #include <array>
 #include <atomic>
@@ -39,27 +40,28 @@ private:
     float m_mix = 0.0F;
 };
 
-class AudioOut
+class AudioOut final : public IAudioOutput
 {
 public:
     AudioOut() = default;
-    ~AudioOut();
+    ~AudioOut() override;
 
     AudioOut(const AudioOut&) = delete;
     AudioOut& operator=(const AudioOut&) = delete;
 
-    bool Open();
-    void Close();
+    bool Open() override;
+    void Close() override;
 
-    void PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned ff_substeps = 1U);
+    void PushVBlank(std::span<const std::int16_t> stereo_samples,
+                    unsigned ff_substeps = 1U) override;
     void PlayUiSfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain);
 
-    void SetVolume(float volume);
+    void SetVolume(float volume) override;
     void SetLatencyTargetMs(int target_ms);
-    void SetMuted(bool muted);
+    void SetMuted(bool muted) override;
     void SetOutputMuted(bool muted);
     [[nodiscard]] bool IsOutputMuted() const;
-    void SetPaused(bool paused);
+    void SetPaused(bool paused) override;
     [[nodiscard]] bool IsPaused() const;
     void SetLowPassEnabled(bool enabled);
 
@@ -72,9 +74,9 @@ public:
 
     [[nodiscard]] static std::vector<std::string> PlaybackDevices();
     void ArmSmoothRamp();
-    void Flush();
+    void Flush() override;
     void SetStepStats(float step_us, std::uint32_t active_voices);
-    [[nodiscard]] psx::AudioStats Stats() const;
+    [[nodiscard]] psx::AudioStats Stats() const override;
 
     static bool OnAppEventWatch(void* userdata, void* event_ptr);
 

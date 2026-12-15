@@ -4,6 +4,7 @@
 #include "base/os.h"
 #include "engine/asset_source.h"
 #include "features/mods/v1/manifest.h"
+#include "runtime/game.h"
 #include "runtime/game_module_loader.h"
 #include <picosha2.h>
 
@@ -55,7 +56,7 @@ std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesyste
                                 PathUtf8(joined));
         return std::nullopt;
     }
-    const auto resolved = std::filesystem::canonical(joined, ec);
+    auto resolved = std::filesystem::canonical(joined, ec);
     if (ec)
     {
         error_out = std::format("cannot resolve native library \"{}\"", PathUtf8(joined));
@@ -125,6 +126,7 @@ bool VerifyLibrarySha256(const std::filesystem::path& library_path,
 bool InitializeNativePlugin(const std::filesystem::path& library_path, std::string_view mod_id,
                             std::string_view entry_symbol, void* handle,
                             const machine::SharedLibraryOps& ops,
+                            const machine::NativeHookSeamOps* hooks,
                             NativeModDescriptor& descriptor_out, std::string& error_out)
 {
     std::string loader_error;
@@ -141,6 +143,7 @@ bool InitializeNativePlugin(const std::filesystem::path& library_path, std::stri
     const std::string mod_id_str(mod_id);
     const NativeModHost host{
         .mod_id = mod_id_str.c_str(),
+        .hooks = hooks,
     };
     const auto init_fn = reinterpret_cast<NativeModInitFn>(raw_symbol);
     if (!init_fn(&host, &descriptor_out))
@@ -220,7 +223,8 @@ bool LoadedNativeMod::IsAllowed(const NativeModPolicy& policy, std::string& reas
 std::optional<LoadedNativeMod>
 LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mod_id,
                       const modding::v1::NativePluginSpec& spec, const NativeModPolicy& policy,
-                      const machine::SharedLibraryOps& ops, std::string& error_out)
+                      const machine::SharedLibraryOps& ops, std::string& error_out,
+                      const machine::NativeHookSeamOps* hooks)
 {
     error_out.clear();
     if (!IsAllowed(policy, error_out))
@@ -249,7 +253,7 @@ LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mo
     }
 
     NativeModDescriptor descriptor{};
-    if (!InitializeNativePlugin(*library_path, mod_id, spec.entry, handle, ops, descriptor,
+    if (!InitializeNativePlugin(*library_path, mod_id, spec.entry, handle, ops, hooks, descriptor,
                                 error_out))
     {
         ops.close(handle);

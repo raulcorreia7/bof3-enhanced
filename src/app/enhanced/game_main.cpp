@@ -15,6 +15,7 @@
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "platform/video/video.h"
+#include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
@@ -95,7 +96,12 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         return nullptr;
     }
 #ifdef BOF3_MOD_MANAGER
+    if (!app.options.vanilla)
+    {
+        frontend::SyncAndroidBundledPacks(ExecutableDir());
+    }
     app.mods.SetLocalization(app.localization.Layers());
+    app.mods.SetNativeHooks(app.game != nullptr ? app.game->native_hooks : nullptr);
     if (!app.mods.Open(app.options, ExecutableDir(), settings_dir, app.settings,
                        app.launch_overrides))
     {

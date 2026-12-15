@@ -3,6 +3,7 @@
 #include "console/pad_bits.h"
 
 #include "base/raii.h"
+#include "platform/input/null_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
@@ -23,14 +24,14 @@ void ConfigureGamepadHints();
 void MergeGamepadState(SDL_Gamepad* pad, psx::PadDeviceState& out);
 [[nodiscard]] std::uint16_t PadStateToDigital(const psx::PadDeviceState& state) noexcept;
 
-class GamepadPool
+class GamepadPool final : public IPadInputSource
 {
 public:
     static constexpr std::size_t kMaxGamepads = 32U;
 
     GamepadPool() = default;
 
-    ~GamepadPool() { Close(); }
+    ~GamepadPool() override { Close(); }
 
     GamepadPool(const GamepadPool&) = delete;
     GamepadPool& operator=(const GamepadPool&) = delete;
@@ -42,14 +43,14 @@ public:
     bool Remove(std::uint32_t id, bool log_events = false);
     void NoteActivity(std::uint32_t id) noexcept;
     [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
-                              std::uint32_t duration_ms) noexcept;
-    void StopRumble() noexcept;
+                              std::uint32_t duration_ms) noexcept override;
+    void StopRumble() noexcept override;
 
     [[nodiscard]] std::size_t Size() const noexcept { return m_pads.size(); }
 
-    [[nodiscard]] int ConnectedCount() const noexcept;
+    [[nodiscard]] int ConnectedCount() const noexcept override;
     [[nodiscard]] psx::PadKind ActiveKind() const noexcept;
-    int Sample(psx::PadDeviceState& out) const;
+    int Sample(psx::PadDeviceState& out) const override;
 
 private:
     struct Deleter

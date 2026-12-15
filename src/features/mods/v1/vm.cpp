@@ -571,6 +571,44 @@ struct Vm::Impl
         return 0;
     }
 
+    static int LuaModsCap(lua_State* state)
+    {
+        auto& self = Self(state);
+        const char* name = Text(state, kMinArgIdx);
+        const double raw = luaL_checknumber(state, kSecondArgIdx);
+        if (!self.m_in_load || self.m_caps.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "cap must be declared at load within budget");
+        }
+        if (name[0] == '\0' || !std::isfinite(raw))
+        {
+            luaL_error(state, "invalid cap declaration");
+        }
+        self.m_caps[std::string(name)] = static_cast<std::int64_t>(raw);
+        return 0;
+    }
+
+    static int LuaModsOpcode(lua_State* state)
+    {
+        auto& self = Self(state);
+        const int op = Integer(state, kMinArgIdx);
+        luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
+        constexpr int kMaxOpcode = 256;
+        if (!self.m_in_load || self.m_script_opcodes.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "opcode must be declared at load within budget");
+        }
+        if (op < 0 || op >= kMaxOpcode)
+        {
+            luaL_error(state, "script opcode %d out of range [0, 255]", op);
+        }
+        lua_pushvalue(state, kSecondArgIdx);
+        const int ref = lua_ref(state, -1);
+        lua_pop(state, 1);
+        self.m_script_opcodes[op].push_back(ref);
+        return 0;
+    }
+
     static int LuaModsRng(lua_State* state)
     {
         auto& self = Self(state);
@@ -689,14 +727,10 @@ struct Vm::Impl
         {
             luaL_error(state, "unknown data table: %s", table);
         }
-        if (len > kMaxTransfer || idx < 0 ||
-            std::cmp_greater(idx, std::numeric_limits<std::uint16_t>::max()))
+        constexpr int kMaxExpandedRows = 4096;
+        if (len > kMaxTransfer || idx < 0 || idx >= kMaxExpandedRows)
         {
             luaL_error(state, "row index out of range");
-        }
-        if (spec != nullptr && spec->row_count > 0U && std::cmp_greater_equal(idx, spec->row_count))
-        {
-            luaL_error(state, "row index %d exceeds table count", idx);
         }
         if (spec != nullptr && spec->row_size > 0U && len != spec->row_size)
         {
@@ -992,6 +1026,7 @@ struct Vm::Impl
         constexpr std::array kModFuncs{
             luaL_Reg{"on", LuaModsOn},     luaL_Reg{"filter", LuaModsFilter},
             luaL_Reg{"func", LuaModsFunc}, luaL_Reg{"toggle", LuaModsToggle},
+            luaL_Reg{"cap", LuaModsCap},   luaL_Reg{"opcode", LuaModsOpcode},
             luaL_Reg{"rng", LuaModsRng},   luaL_Reg{"log", LuaModsLog},
             luaL_Reg{nullptr, nullptr},
         };
@@ -1655,6 +1690,8 @@ struct Vm::Impl
     std::map<std::string, std::vector<int>, std::less<>> m_filters;
     std::map<std::string, FuncRefs, std::less<>> m_funcs;
     std::map<std::string, bool, std::less<>> m_toggles;
+    std::map<std::string, std::int64_t, std::less<>> m_caps;
+    std::map<int, std::vector<int>> m_script_opcodes;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_data_overrides;
     std::vector<std::function<void()>> m_staged;
     lua_State* m_state = nullptr;
@@ -1950,6 +1987,13 @@ RegisteredHookSummary Vm::RegisteredHooks() const
             summary.func_post.emplace_back(api);
         }
     }
+    for (const auto& [op, refs] : m_impl->m_script_opcodes)
+    {
+        if (!refs.empty())
+        {
+            summary.script_opcodes.push_back(op);
+        }
+    }
     return summary;
 }
 
@@ -1957,6 +2001,43 @@ std::optional<bool> Vm::Toggle(std::string_view api) const
 {
     const auto it = m_impl->m_toggles.find(api);
     return it == m_impl->m_toggles.end() ? std::nullopt : std::optional<bool>(it->second);
+}
+
+std::optional<std::int64_t> Vm::Cap(std::string_view name) const
+{
+    const auto it = m_impl->m_caps.find(name);
+    return it == m_impl->m_caps.end() ? std::nullopt : std::optional<std::int64_t>(it->second);
+}
+
+std::expected<bool, std::string> Vm::CallScriptOpcode(int op, std::uint32_t ctx_addr)
+{
+    if (m_impl->m_failures >= kMaxFailures)
+    {
+        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+    }
+    const auto it = m_impl->m_script_opcodes.find(op);
+    if (it == m_impl->m_script_opcodes.end() || it->second.empty())
+    {
+        return false;
+    }
+    const std::array<std::int64_t, 2> args{op, static_cast<std::int64_t>(ctx_addr)};
+    for (const int ref : it->second)
+    {
+        Impl::Call call{.ref = ref, .args = args};
+        if (auto run = m_impl->Transaction(Impl::Invoke, &call, nullptr,
+                                           [] { return std::expected<void, std::string>{}; });
+            !run)
+        {
+            return std::unexpected(std::move(run.error()));
+        }
+        const bool handled =
+            (call.type == LUA_TBOOLEAN && call.flag) || (call.result && *call.result != 0);
+        if (handled)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::span<const RowOverride> Vm::DataOverrides(std::string_view table_api) const

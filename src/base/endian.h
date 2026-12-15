@@ -17,6 +17,16 @@ namespace core
 template <std::unsigned_integral T, bool BigEndian>
 [[nodiscard]] constexpr T ReadInt(const std::uint8_t* bytes) noexcept
 {
+    if !consteval
+    {
+        T value = 0;
+        std::memcpy(&value, bytes, sizeof(T));
+        if constexpr ((std::endian::native == std::endian::little) == BigEndian)
+        {
+            value = std::byteswap(value);
+        }
+        return value;
+    }
     constexpr unsigned kBitsPerByte = 8U;
     T value = 0;
     for (std::size_t i = 0; i < sizeof(T); ++i)
@@ -31,6 +41,15 @@ template <std::unsigned_integral T, bool BigEndian>
 template <std::unsigned_integral T, bool BigEndian>
 constexpr void WriteInt(std::uint8_t* out, T value) noexcept
 {
+    if !consteval
+    {
+        if constexpr ((std::endian::native == std::endian::little) == BigEndian)
+        {
+            value = std::byteswap(value);
+        }
+        std::memcpy(out, &value, sizeof(T));
+        return;
+    }
     constexpr unsigned kBitsPerByte = 8U;
     constexpr T kByteMask = 0xFFU;
     for (std::size_t i = 0; i < sizeof(T); ++i)

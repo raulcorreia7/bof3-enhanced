@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <stb_rect_pack.h>
 #include <stb_truetype.h>
@@ -259,6 +260,38 @@ bool InitTtf(const char* b85, std::vector<std::uint8_t>& buf, stbtt_fontinfo& in
 
 } // namespace
 
+struct FontAtlas::StbState
+{
+    stbtt_fontinfo regular{};
+    stbtt_fontinfo semibold{};
+    stbtt_fontinfo icons{};
+    std::vector<stbrp_node> pack_nodes;
+    stbrp_context pack_ctx{};
+
+    [[nodiscard]] const stbtt_fontinfo& BaseFont(bool bold) const noexcept
+    {
+        return bold ? semibold : regular;
+    }
+
+    [[nodiscard]] static FontAtlas::OutlineMetrics DefaultOutlineMetrics(const stbtt_fontinfo& font,
+                                                                         float size) noexcept
+    {
+        const float scale = stbtt_ScaleForPixelHeight(&font, size);
+        int ascent = 0;
+        stbtt_GetFontVMetrics(&font, &ascent, nullptr, nullptr);
+        return {{scale, scale}, std::ceil(static_cast<float>(ascent) * scale)};
+    }
+};
+
+FontAtlas::FontAtlas(const Localization* localization)
+    : m_stb(std::make_unique<StbState>()), m_localization(localization)
+{
+}
+
+FontAtlas::~FontAtlas() = default;
+FontAtlas::FontAtlas(FontAtlas&&) noexcept = default;
+FontAtlas& FontAtlas::operator=(FontAtlas&&) noexcept = default;
+
 float FontAtlas::QuantizeSize(float size) noexcept
 {
     return std::max(1.0F, std::round(size));
@@ -266,9 +299,13 @@ float FontAtlas::QuantizeSize(float size) noexcept
 
 bool FontAtlas::Init()
 {
-    if (!InitTtf(FontInterRegularBase85(), m_regular_ttf, m_regular) ||
-        !InitTtf(FontInterSemiBoldBase85(), m_semibold_ttf, m_semibold) ||
-        !InitTtf(FontPromptIconsBase85(), m_icons_ttf, m_icons))
+    if (!m_stb)
+    {
+        m_stb = std::make_unique<StbState>();
+    }
+    if (!InitTtf(FontInterRegularBase85(), m_regular_ttf, m_stb->regular) ||
+        !InitTtf(FontInterSemiBoldBase85(), m_semibold_ttf, m_stb->semibold) ||
+        !InitTtf(FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
     {
         return false;
     }
@@ -277,9 +314,9 @@ bool FontAtlas::Init()
     m_band_y = 0;
     m_pixels.assign(
         static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * kRgbaStride, 0U);
-    m_pack_nodes.resize(static_cast<std::size_t>(m_width));
-    stbrp_init_target(&m_pack_ctx, m_width, m_height, m_pack_nodes.data(),
-                      static_cast<int>(m_pack_nodes.size()));
+    m_stb->pack_nodes.resize(static_cast<std::size_t>(m_width));
+    stbrp_init_target(&m_stb->pack_ctx, m_width, m_height, m_stb->pack_nodes.data(),
+                      static_cast<int>(m_stb->pack_nodes.size()));
     m_faces.clear();
     m_generation = 1U;
     ClearDirty();
@@ -295,7 +332,10 @@ void FontAtlas::Reset() noexcept
     std::vector<std::uint8_t>().swap(m_semibold_ttf);
     std::vector<std::uint8_t>().swap(m_icons_ttf);
     std::vector<std::uint8_t>().swap(m_pixels);
-    std::vector<stbrp_node>().swap(m_pack_nodes);
+    if (m_stb)
+    {
+        std::vector<stbrp_node>().swap(m_stb->pack_nodes);
+    }
     m_faces.clear();
     m_width = 0;
     m_height = 0;
@@ -360,20 +400,22 @@ void FontAtlas::InitWhiteBlock()
 
 FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const noexcept
 {
+    if (!m_stb)
+    {
+        return {};
+    }
     if (cp >= glyphs::kPromptRangeStart && cp <= glyphs::kPromptRangeEnd)
     {
-        const int index = stbtt_FindGlyphIndex(&m_icons, static_cast<int>(cp));
-        if (index != 0)
+        if (const int index = stbtt_FindGlyphIndex(&m_stb->icons, static_cast<int>(cp)); index != 0)
         {
-            return {.font = &m_icons, .index = index, .icon = true};
+            return {.font = &m_stb->icons, .index = index, .icon = true};
         }
     }
     constexpr auto kFirstNonAscii = 0x80U;
     if (cp >= kFirstNonAscii && m_localization != nullptr)
     {
-        const std::array fonts = {&m_localization->ModFont(), &m_localization->Font(),
-                                  &m_localization->LanguageFont()};
-        for (const auto* font : fonts)
+        for (const auto* font :
+             {&m_localization->ModFont(), &m_localization->Font(), &m_localization->LanguageFont()})
         {
             if (const auto* glyph = font->Find(cp))
             {
@@ -381,7 +423,7 @@ FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const 
             }
         }
     }
-    const stbtt_fontinfo& base = BaseFont(bold);
+    const stbtt_fontinfo& base = m_stb->BaseFont(bold);
     const int index = stbtt_FindGlyphIndex(&base, static_cast<int>(cp));
     return index == 0 ? GlyphSource{} : GlyphSource{.font = &base, .index = index};
 }
@@ -400,19 +442,10 @@ FontAtlas::GlyphSource FontAtlas::ResolveGlyphSource(char32_t cp, bool bold) con
     return source;
 }
 
-FontAtlas::OutlineMetrics FontAtlas::DefaultOutlineMetrics(const stbtt_fontinfo& font,
-                                                           float size) noexcept
-{
-    const float scale = stbtt_ScaleForPixelHeight(&font, size);
-    int ascent = 0;
-    stbtt_GetFontVMetrics(&font, &ascent, nullptr, nullptr);
-    return {{scale, scale}, std::ceil(static_cast<float>(ascent) * scale)};
-}
-
 FontAtlas::OutlineMetrics FontAtlas::BaseOutlineMetrics(float size, bool bold,
                                                         FontLayout layout) const noexcept
 {
-    const auto& base = BaseFont(bold);
+    const auto& base = m_stb->BaseFont(bold);
     if (layout == FontLayout::Game)
     {
         int x_height = 0;
@@ -431,17 +464,17 @@ FontAtlas::OutlineMetrics FontAtlas::BaseOutlineMetrics(float size, bool bold,
                     size};
         }
     }
-    return DefaultOutlineMetrics(base, size);
+    return StbState::DefaultOutlineMetrics(base, size);
 }
 
 FontAtlas::FaceMetrics FontAtlas::MakeFaceMetrics(float size, bool bold,
                                                   FontLayout layout) const noexcept
 {
     const auto base = BaseOutlineMetrics(size, bold, layout);
-    auto icons = DefaultOutlineMetrics(m_icons, size);
+    auto icons = StbState::DefaultOutlineMetrics(m_stb->icons, size);
     icons.baseline = layout == FontLayout::Default
                          ? base.baseline
-                         : DefaultOutlineMetrics(BaseFont(bold), size).baseline;
+                         : StbState::DefaultOutlineMetrics(m_stb->BaseFont(bold), size).baseline;
     return {.size_px = size, .base = base, .icons = icons};
 }
 
@@ -458,7 +491,8 @@ float FontAtlas::GlyphAdvance(const GlyphSource& source, const FaceMetrics& face
     }
     int adv = 0;
     int lsb = 0;
-    stbtt_GetGlyphHMetrics(source.font, source.index, &adv, &lsb);
+    stbtt_GetGlyphHMetrics(static_cast<const stbtt_fontinfo*>(source.font), source.index, &adv,
+                           &lsb);
     return static_cast<float>(adv) * (source.icon ? face.icons.scale.x : face.base.scale.x);
 }
 
@@ -585,9 +619,9 @@ bool FontAtlas::GrowAtlasHeight()
         }
     }
     m_band_y = old_h;
-    m_pack_nodes.assign(static_cast<std::size_t>(m_width), stbrp_node{});
-    stbrp_init_target(&m_pack_ctx, m_width, m_height - m_band_y, m_pack_nodes.data(),
-                      static_cast<int>(m_pack_nodes.size()));
+    m_stb->pack_nodes.assign(static_cast<std::size_t>(m_width), stbrp_node{});
+    stbrp_init_target(&m_stb->pack_ctx, m_width, m_height - m_band_y, m_stb->pack_nodes.data(),
+                      static_cast<int>(m_stb->pack_nodes.size()));
     ++m_generation;
     MarkDirtyRect(0, 0, m_width, m_height);
     return true;
@@ -598,8 +632,8 @@ bool FontAtlas::PackRect(int w, int h, int& out_x, int& out_y)
     stbrp_rect rect{};
     rect.w = w + kGlyphPadding;
     rect.h = h + kGlyphPadding;
-    if (stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0 &&
-        (!GrowAtlasHeight() || stbrp_pack_rects(&m_pack_ctx, &rect, 1) == 0))
+    if (stbrp_pack_rects(&m_stb->pack_ctx, &rect, 1) == 0 &&
+        (!GrowAtlasHeight() || stbrp_pack_rects(&m_stb->pack_ctx, &rect, 1) == 0))
     {
         return false;
     }
@@ -629,9 +663,10 @@ void FontAtlas::BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::
     MarkDirtyRect(dst_x, dst_y, w, h);
 }
 
-void FontAtlas::BakeGlyphBitmap(const stbtt_fontinfo* info, int glyph_idx, const FaceMetrics& face,
+void FontAtlas::BakeGlyphBitmap(const void* raw_info, int glyph_idx, const FaceMetrics& face,
                                 bool is_icon, BakedGlyph& g)
 {
+    const auto* info = static_cast<const stbtt_fontinfo*>(raw_info);
     const auto& metrics = is_icon ? face.icons : face.base;
     const int oversample_h = face.size_px <= kOversampleMaxPx ? 2 : 1;
     const float raster_scale_x = metrics.scale.x * static_cast<float>(oversample_h);
