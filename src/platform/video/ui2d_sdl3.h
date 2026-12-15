@@ -43,6 +43,14 @@ struct Ui2dDrawCmd
     UiTexFilter filter = UiTexFilter::Linear;
 };
 
+struct Ui2dSubRect
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+
 class Ui2dBatcher
 {
 public:
@@ -60,7 +68,7 @@ public:
     [[nodiscard]] SDL_GPUTexture* CreateRgba8Texture(int width, int height);
     void ReleaseTexture(SDL_GPUTexture* tex);
     void UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width, int height,
-                            std::span<const std::uint8_t> rgba);
+                            std::span<const std::uint8_t> rgba, Ui2dSubRect region = {});
 
     void Prepare(SDL_GPUCommandBuffer* cmd, std::span<const Ui2dVertex> vertices,
                  std::span<const std::uint32_t> indices);

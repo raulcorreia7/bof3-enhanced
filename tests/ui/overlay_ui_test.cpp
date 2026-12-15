@@ -31,6 +31,7 @@
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/font_atlas.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
@@ -4193,9 +4194,73 @@ void TestTouchControlsDrawMatchesHitTest()
     gui.End();
 }
 
+void TestFontAtlasCacheFitAndDirtyRect()
+{
+    ui::FontAtlas atlas;
+    CHECK(atlas.Init());
+    const ui::AtlasDirtyRect init_dirty = atlas.DirtyRect();
+    CHECK(atlas.Dirty() && init_dirty.x == 0 && init_dirty.y == 0 &&
+          init_dirty.w == atlas.Width() && init_dirty.h == atlas.Height());
+    atlas.ClearDirty();
+    CHECK(!atlas.Dirty() && atlas.DirtyRect().Empty());
+
+    CHECK(atlas.GetGlyph(U'M', 16.0F, false, ui::FontLayout::Default) != nullptr);
+    const ui::AtlasDirtyRect single_dirty = atlas.DirtyRect();
+    CHECK(atlas.Dirty() && !single_dirty.Empty() && single_dirty.w < atlas.Width() &&
+          single_dirty.h < atlas.Height());
+
+    const auto ref_fit = [&](std::string_view text, float size, float max_w, bool bold)
+    {
+        constexpr float kSlack = 0.5F;
+        if (atlas.MeasureText(text, size, bold, ui::FontLayout::Default).x <= max_w + kSlack)
+        {
+            return std::string(text);
+        }
+        while (!text.empty())
+        {
+            std::size_t cut = text.size() - 1U;
+            while (cut > 0U && (static_cast<unsigned char>(text[cut]) & 0xC0U) == 0x80U)
+            {
+                --cut;
+            }
+            text = text.substr(0U, cut);
+            std::string cand = std::string(text) + "...";
+            if (atlas.MeasureText(cand, size, bold, ui::FontLayout::Default).x <= max_w)
+            {
+                return cand;
+            }
+        }
+        return std::string("...");
+    };
+
+    constexpr std::array<std::string_view, 5> kSamples = {
+        "Breath of Fire III Enhanced",
+        "Café résumé naïve — 日本語",
+        "\xEE\x80\x80 Confirm  \xEE\x80\x81 Cancel",
+        "First line\nSecond much longer line",
+        "",
+    };
+    constexpr std::array<float, 6> kWidths = {0.0F, 12.0F, 36.0F, 72.0F, 140.0F, 600.0F};
+    for (const std::string_view sample : kSamples)
+    {
+        for (const float w : kWidths)
+        {
+            for (const bool bold : {false, true})
+            {
+                const std::string got =
+                    atlas.FitText(sample, 16.0F, w, bold, ui::FontLayout::Default);
+                const std::string exp = ref_fit(sample, 16.0F, w, bold);
+                CHECK_MSG(got == exp, "FitText mismatch for sample='" + std::string(sample) +
+                                          "' got='" + got + "' exp='" + exp + "'");
+            }
+        }
+    }
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
+    TestFontAtlasCacheFitAndDirtyRect();
 }
 
 }

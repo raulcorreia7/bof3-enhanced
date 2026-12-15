@@ -35,6 +35,16 @@ struct BakedGlyph
     bool visible = false;
 };
 
+struct AtlasDirtyRect
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+
+    [[nodiscard]] bool Empty() const noexcept { return w <= 0 || h <= 0; }
+};
+
 class FontAtlas
 {
 public:
@@ -48,6 +58,8 @@ public:
 
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold,
                                    FontLayout layout) const;
+    [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w, bool bold,
+                                      FontLayout layout) const;
     [[nodiscard]] const BakedGlyph* GetGlyph(char32_t cp, float baked_size, bool bold,
                                              FontLayout layout);
 
@@ -59,7 +71,23 @@ public:
 
     [[nodiscard]] bool Dirty() const noexcept { return m_dirty; }
 
-    void ClearDirty() noexcept { m_dirty = false; }
+    [[nodiscard]] AtlasDirtyRect DirtyRect() const noexcept
+    {
+        if (!m_dirty || m_dirty_x1 <= m_dirty_x0 || m_dirty_y1 <= m_dirty_y0)
+        {
+            return {};
+        }
+        return {m_dirty_x0, m_dirty_y0, m_dirty_x1 - m_dirty_x0, m_dirty_y1 - m_dirty_y0};
+    }
+
+    void ClearDirty() noexcept
+    {
+        m_dirty = false;
+        m_dirty_x0 = 0;
+        m_dirty_y0 = 0;
+        m_dirty_x1 = 0;
+        m_dirty_y1 = 0;
+    }
 
     [[nodiscard]] Vec2 WhiteUv() const noexcept
     {
@@ -120,6 +148,7 @@ private:
     {
         FaceMetrics metrics{};
         std::unordered_map<char32_t, BakedGlyph> glyphs;
+        std::unordered_map<char32_t, float> advances;
     };
 
     [[nodiscard]] const stbtt_fontinfo& BaseFont(bool bold) const noexcept
@@ -137,7 +166,9 @@ private:
                                               FontLayout layout) const noexcept;
     [[nodiscard]] static float GlyphAdvance(const GlyphSource& source,
                                             const FaceMetrics& face) noexcept;
-    BakedFace& GetOrCreateFace(float baked_size, bool bold, FontLayout layout);
+    [[nodiscard]] float CachedAdvance(BakedFace& face, char32_t cp, bool bold) const;
+    BakedFace& GetOrCreateFace(float baked_size, bool bold, FontLayout layout) const;
+    void MarkDirtyRect(int x, int y, int w, int h) noexcept;
     bool PackRect(int w, int h, int& out_x, int& out_y);
     bool GrowAtlasHeight();
     void BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::uint8_t* alpha);
@@ -161,8 +192,12 @@ private:
     std::vector<std::uint8_t> m_pixels;
     std::vector<stbrp_node> m_pack_nodes;
     stbrp_context m_pack_ctx{};
-    std::unordered_map<FaceKey, BakedFace, FaceKeyHash> m_faces;
+    mutable std::unordered_map<FaceKey, BakedFace, FaceKeyHash> m_faces;
     std::uint32_t m_generation = 0U;
+    int m_dirty_x0 = 0;
+    int m_dirty_y0 = 0;
+    int m_dirty_x1 = 0;
+    int m_dirty_y1 = 0;
     bool m_dirty = false;
     bool m_ready = false;
 };
