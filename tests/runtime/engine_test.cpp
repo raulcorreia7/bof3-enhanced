@@ -1177,6 +1177,50 @@ void CheckPresentLayout()
     }
 }
 
+void CheckSceneLighting(const fs::path& folder)
+{
+#if BOF3_FEATURE_VIDEO_FILTERS
+    const auto file = folder / "lighting.toml";
+    std::ofstream(file) << R"([video]
+radiance_cascades = "high"
+soft_shadows = "low"
+light_intensity = 140
+light_reach = 115
+shadow_strength = 80
+rim_lighting = true
+light_shafts = true
+ambient_occlusion = true
+ambient_particles = true
+environment_light = true
+water_effects = true
+footstep_particles = true
+)";
+    const auto loaded = ReadSettings(file);
+    CHECK(loaded.radiance_cascades == 2 && loaded.soft_shadows == 1);
+    CHECK(loaded.ambient_particles && loaded.environment_light && loaded.water_effects &&
+          loaded.footstep_particles);
+    CHECK(SaveSettings(file, loaded));
+    auto saved = ReadSettings(file);
+    CHECK(saved.radiance_cascades == 2 && saved.soft_shadows == 1);
+    CHECK(saved.light_intensity == 140 && saved.light_reach == 115 && saved.shadow_strength == 80);
+    CHECK(saved.rim_lighting && saved.light_shafts && saved.ambient_occlusion);
+    ApplyVanillaSettings(saved);
+    CHECK(!saved.rim_lighting && !saved.light_shafts && !saved.ambient_occlusion);
+    CHECK(!saved.radiance_cascades && !saved.soft_shadows && !saved.ambient_particles &&
+          !saved.environment_light && !saved.water_effects && !saved.footstep_particles);
+    std::ofstream(file) << "[video]\nradiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
+    CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
+    std::ofstream(file) << "[video]\nscene_preset = \"moonlit\"\n";
+    const auto moonlit = ReadSettings(file);
+    CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist);
+    CHECK(SaveSettings(file, moonlit));
+    const auto restored = ReadSettings(file);
+    CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist);
+#else
+    (void)folder;
+#endif
+}
+
 void CheckGlowPalette(const fs::path& folder)
 {
 #if BOF3_FEATURE_VIDEO_FILTERS
@@ -1310,6 +1354,12 @@ void CheckVibrationSettings(const fs::path& folder)
     CHECK(settings.vibration_strength == 0);
 }
 
+void CheckVideoSettings(const fs::path& folder)
+{
+    CheckSceneLighting(folder);
+    CheckGlowPalette(folder);
+}
+
 void CheckSettingsFile()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -1358,7 +1408,7 @@ void CheckSettingsFile()
     CheckVibrationSettings(folder);
     CheckSettingsTableRoundTrip(folder);
     CheckSettingsTableDocsAndCli();
-    CheckGlowPalette(folder);
+    CheckVideoSettings(folder);
     CheckFastForwardAndMessageSpeed(folder);
     fs::remove_all(folder);
 }

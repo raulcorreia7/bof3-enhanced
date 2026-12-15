@@ -1,9 +1,9 @@
+#include "console/gpu/scene.h"
 #include "game/game.h"
 #include "game/state.h"
 
 #include "area/area.h"
 #include "area/map.h"
-#include "qol/auto_battle.h"
 #include "battle/records.h"
 #include "engine/area/map/map.h"
 #include "engine/state/mode/mode.h"
@@ -12,6 +12,7 @@
 #include "menu/gameui.h"
 #include "menu/save_data.h"
 #include "precision.h"
+#include "qol/auto_battle.h"
 #include "slus/data.h"
 #include "slus/exports.h"
 #include "sys/cd.h"
@@ -53,6 +54,146 @@ int Bof3SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset)
     }
     *offset -= size;
     return 0;
+}
+
+static SceneEnvironment FieldRegion(void)
+{
+    switch (g_GameArea.area_id)
+    {
+    case AREA_ID_YRAAL_WORLD_MAP:
+    case AREA_ID_YRAAL_WORLD_MAP_BEFORE_NUE:
+    case AREA_ID_WYNDIA_WORLD_MAP:
+    case AREA_ID_MOMO_TOWER_WORLD_MAP:
+    case AREA_ID_RHAPALA_WORLD_MAP:
+    case AREA_ID_URKAN_TAPA_WORLD_MAP:
+    case AREA_ID_DAUNA_WORLD_MAP:
+    case AREA_ID_KOMBINAT_WORLD_MAP:
+    case AREA_ID_DRAGNIER_WORLD_MAP:
+        return SceneMap;
+    case AREA_ID_DAUNA_MINE_ADULT:
+    case AREA_ID_DAUNA_MINE_WORKER:
+    case AREA_ID_DAUNA_MINE_INTRO:
+    case AREA_ID_DAUNA_MINE_WHELP:
+    case AREA_ID_DAUNA_MINE_GARR:
+    case AREA_ID_DAUNA_MINE_BAIS:
+    case AREA_ID_DAUNA_MINE_ZOMBIE_DRAGON:
+    case AREA_ID_DAUNA_MINE_NO_TEXT:
+        return SceneMine;
+    case AREA_ID_CEDAR_WOODS_BUNYAN:
+    case AREA_ID_CEDAR_WOODS_RYU_FOUND:
+    case AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE:
+    case AREA_ID_CEDAR_WOODS_BEFORE_NUE:
+    case AREA_ID_SCRAMASAX_WOODS:
+        return SceneWoods;
+    case AREA_ID_YRAAL_ROAD:
+    case AREA_ID_YRAAL_ROAD_BEFORE_NUE:
+    case AREA_ID_OGRE_ROAD:
+    case AREA_ID_EYGNOCK_ROAD:
+        return SceneRoad;
+    case AREA_ID_CAMP_BEFORE_ANGEL_TOWER:
+    case AREA_ID_CAMP_ANGEL_TOWER:
+    case AREA_ID_CAMP_MORE:
+    case AREA_ID_CAMP_EVEN_MORE:
+    case AREA_ID_ADULT_CAMP:
+        return SceneCamp;
+    case AREA_ID_FISHING_YRAAL:
+    case AREA_ID_FISHING_RHAPALA:
+    case AREA_ID_FISHING_DAUNA:
+        return SceneWater;
+    case AREA_ID_FARM:
+    case AREA_ID_FARM_BEFORE_NUE:
+    case AREA_ID_YRAAL_BATTLEFIELD:
+    case AREA_ID_MOUNT_GLAUS:
+    case AREA_ID_MCNEIL_MANOR_COURTYARD:
+    case AREA_ID_MCNEIL_MANOR_ROOF:
+    case AREA_ID_YRAAL_BATTLEFIELD_BEFORE_NUE:
+    case AREA_ID_MOMO_TOWER_OUTSIDE:
+    case AREA_ID_MIKBA_CHECKPOINT:
+    case AREA_ID_RHAPALA_CHECKPOINT:
+    case AREA_ID_WYNDIA_HONEY_BALCONY:
+    case AREA_ID_MOUNT_MYRNEG:
+    case AREA_ID_ROCKET_LANDING:
+    case AREA_ID_CHECKPOINT_BRIDGE:
+    case AREA_ID_WYNDIA_CENTRAL_BATTLEFIELD:
+    case AREA_ID_WYNDIA_EASTERN_BATTLEFIELD:
+    case AREA_ID_MAEKYSS_GORGE:
+    case AREA_ID_MOUNT_LEVETT:
+    case AREA_ID_MOUNT_BOUMORE_SECOND:
+    case AREA_ID_RHAPALA_BATTLEFIELD:
+    case AREA_ID_URKAN_BATTLEFIELD:
+    case AREA_ID_STEEL_BEACH:
+    case AREA_ID_LIGHTHOUSE_OUTSIDE:
+    case AREA_ID_ANGEL_TOWER_OUTSIDE:
+    case AREA_ID_RHAPALA_DOCK:
+    case AREA_ID_BEFORE_MOUNT_GLAUS:
+    case AREA_ID_BEFORE_MOUNT_GLAUS_BEFORE_NUE:
+    case AREA_ID_MOUNT_BOUMORE_FIRST:
+    case AREA_ID_TIDAL_CAVES_OUTSIDE:
+    case AREA_ID_DAUNA_HILLS_BATTLEFIELD:
+    case AREA_ID_CLIFF_GAIST:
+    case AREA_ID_STEEL_BEACH_MAP:
+    case AREA_ID_LOST_SHORE_BATTLEFIELD:
+    case AREA_ID_MACHINE_GUILD_DOCK:
+    case AREA_ID_FACTORY_OUTSIDE:
+    case AREA_ID_FACTORY_OUTSIDE_SECOND:
+    case AREA_ID_DRAGNIER_SURFACE:
+    case AREA_ID_COLONY_OUTSIDE:
+    case AREA_ID_CONTAINER_YARD:
+    case AREA_ID_OASIS:
+        return SceneOutdoor;
+    case AREA_ID_DESERT_BATTLEFIELD:
+    case AREA_ID_DESERT_MANMO:
+    case AREA_ID_DESERT_OF_DEATH_MAP:
+        return SceneDesert;
+    default:
+        return SceneDefault;
+    }
+}
+
+const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
+{
+    if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
+        root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
+    {
+        return NULL;
+    }
+    if (g_GameMode == GAME_MODE_FISHING)
+    {
+        environment->region = SceneWater;
+        environment->frame = g_FrameCount;
+        return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
+    }
+    if (g_GameMode == GAME_MODE_FIELD)
+    {
+        const PartyMember* leader = &g_Game.members[0];
+        environment->region =
+            (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) ? SceneMap : FieldRegion();
+        environment->frame = g_FrameCount;
+        if (environment->region == SceneMap)
+        {
+            return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
+        }
+        environment->foot_x = leader->screen_x.signed_value;
+        environment->foot_y = leader->screen_y.signed_value;
+        environment->walking = leader->header.mode == 1 && leader->header.step == 2 &&
+                               leader->u.field.mode.unsigned_value == 1 &&
+                               !(g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE));
+    }
+    else if (g_GameMode == GAME_MODE_BATTLE)
+    {
+        const SceneEnvironment region = FieldRegion();
+        environment->frame = g_FrameCount;
+        environment->region = region == SceneWoods || region == SceneRoad ||
+                                      region == SceneDesert || region == SceneOutdoor ||
+                                      region == SceneWater
+                                  ? SceneOutdoorBattle
+                                  : SceneBattle;
+    }
+    else
+    {
+        return NULL;
+    }
+    return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
 }
 
 // Shop lists slide to x=320, where the original draw area hides them. Only
@@ -105,6 +246,72 @@ static FieldOwner s_field_owners[kFieldOwnerCapacity];
 static unsigned s_field_owner_count;
 static u32 s_field_owners_frame;
 static u8 s_field_owner_open;
+
+enum
+{
+    kPrimPageBytes = 9 << 12,
+    kOwnerWords = 5,
+    kOwnerBytes = kOwnerWords * sizeof(u32)
+};
+
+size_t Bof3CaptureOwners(u8* out)
+{
+    const size_t bytes = sizeof(u32) + s_field_owner_count * kOwnerBytes;
+    if (out)
+    {
+        const uintptr_t base = (uintptr_t)MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+        memcpy(out, &s_field_owners_frame, sizeof(u32));
+        for (unsigned i = 0; i < s_field_owner_count; ++i)
+        {
+            const FieldOwner* owner = &s_field_owners[i];
+            const u32 words[kOwnerWords] = {
+                (u32)((uintptr_t)owner->begin - base),
+                (u32)((uintptr_t)owner->end - base),
+                owner->address,
+                (u16)owner->anchor[0] | ((u32)(u16)owner->anchor[1] << 16),
+                owner->anchored,
+            };
+            memcpy(out + sizeof(u32) + i * kOwnerBytes, words, sizeof(words));
+        }
+    }
+    return bytes;
+}
+
+void Bof3RestoreOwners(const u8* data, size_t bytes)
+{
+    if (bytes < sizeof(u32) || (bytes - sizeof(u32)) % kOwnerBytes != 0)
+    {
+        return;
+    }
+    const size_t count = (bytes - sizeof(u32)) / kOwnerBytes;
+    if (count > kFieldOwnerCapacity)
+    {
+        return;
+    }
+    const u8* base = MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+    s_field_owner_count = 0;
+    u32 previous = 0;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        u32 words[kOwnerWords];
+        memcpy(words, data + sizeof(u32) + i * kOwnerBytes, sizeof(words));
+        if (words[0] < previous || words[0] >= words[1] || words[1] > 2 * kPrimPageBytes)
+        {
+            return;
+        }
+        previous = words[1];
+        s_field_owners[i] = (FieldOwner){
+            .begin = base + words[0],
+            .end = base + words[1],
+            .address = words[2],
+            .anchor = {(s16)words[3], (s16)(words[3] >> 16)},
+            .anchored = words[4] != 0,
+            .buffer = (u8)(words[0] / kPrimPageBytes),
+        };
+    }
+    memcpy(&s_field_owners_frame, data, sizeof(u32));
+    s_field_owner_count = (unsigned)count;
+}
 
 static void NameFieldSurface(unsigned slot, const AreaCell* cell, u32 role)
 {
@@ -388,6 +595,13 @@ const PreciseVertex* LookupSurface(const void* packet)
         return NULL;
     }
     return ProjectionAt(offset)->corners;
+}
+
+bool Bof3RaisedSurface(uint64_t name)
+{
+    const unsigned role = name & ((1U << kFieldSurfaceRoleBits) - 1U);
+    return (name >> kFieldOwnerNameShift) != 0 || role == kFieldSurfaceEastWall ||
+           role == kFieldSurfaceSouthWall;
 }
 
 uint64_t Bof3FieldOwner(const void* packet, const int16_t** anchor)

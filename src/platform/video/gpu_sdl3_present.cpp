@@ -226,6 +226,10 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
     const int output_filter = dbg_vram ? 1 : ActiveGpu().present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
 
+    if (!dbg_vram && ActiveGpu().scene_filter_fn)
+    {
+        ActiveGpu().scene_filter_fn(cmd, cur);
+    }
     if (!dbg_vram && ActiveGpu().post_filter_fn != nullptr &&
         ActiveGpu().post_filter_fn(cmd, cur, target_tex, target_fmt, dst_rect, post_aa, disp_effect,
                                    output_filter))
@@ -783,6 +787,23 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     int cap_w = 0;
     int cap_h = 0;
     SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    const auto& gpu = ActiveGpu();
+    if (gpu.device && gpu.headless_mode && gpu.LightingEnabled() && gpu.scene_filter_fn &&
+        !gpu.display_rgb24 && !gpu.debug_show_vram && !gpu.overlay_hooks)
+    {
+        Draw_FlushBuffer();
+        if (auto* cmd = AcquireCmd())
+        {
+            ResolveAllActiveMsaaTargets(cmd);
+            const auto view = ResolvePresentSource(nullptr);
+            const auto& rect = view.full_src;
+            PassSource src{view.tex, {rect.x, rect.y, rect.w, rect.h}, view.tex_w, view.tex_h};
+            gpu.scene_filter_fn(cmd, src);
+            width = src.rect.w;
+            height = src.rect.h;
+            return AllocRgb888Region(src.tex, src.rect.x, src.rect.y, width, height);
+        }
+    }
     if (!ActiveGpu().device || ActiveGpu().overlay_hooks == nullptr ||
         !ResolveCompositeTargetParams(cap_w, cap_h, fmt))
     {

@@ -168,6 +168,52 @@ manual settings. For one run, use `--set video.look_preset=modern_hd`.
 Original and Classic builds retain retail game rendering. Console and mobile support depends on the
 available platform backend. Use `--vanilla` for the separate console-fidelity launch mode.
 
+## Experimental lighting and atmosphere
+
+Open **Display → Experimental → Scene Preset** on Vulkan. Try **Remastered** at a campfire or in
+battle, then switch to **Original** on the same scene. Original disables the experimental effects
+and keeps the three slider positions. All effects start off. Software rendering and `--vanilla` skip
+them.
+
+**Subtle** adds low lighting and shadows with sparse particles. **Remastered** adds stronger local
+light, contact shadows, edge lighting, surface detail and environmental effects while keeping the
+original palette and time of day. **Vivid** increases contrast, color and light reach. **Golden
+Hour**, **Moonlit**, **Rainy Evening** and **Winter** combine fixed outdoor lighting with weather
+and color choices. Changing a control shows **Custom** when the result differs from the presets.
+Your profile saves the individual controls independently of the existing display look preset.
+
+Expand a group to fine-tune the scene.
+
+- **Lighting** spreads color from local light sources such as the campfire, lamps, crystals and
+  battle effects. High samples more directions. Adjust Light Intensity and Light Reach, or turn on
+  Light Shafts and Rim Lighting to catch bright edges on sprites.
+- **Shadows** projects soft shadows from anchored sprites, walls and models. Nearby lights and the
+  outdoor clock can change the direction. Adjust Shadow Strength and use Ambient Occlusion for
+  contact shading.
+- **Time & Weather** offers Dawn, Noon, Dusk, Night and continuous cycles of about 5 or 20 minutes
+  at normal speed. The clock follows game frames. It leaves story time and saves alone. Choose
+  fireflies, rain, snow or drifting leaves. Add mist, moving clouds, dappled sun or ambient
+  particles. Outdoor effects apply to recognized exteriors, world maps and outdoor battles.
+  Interiors and scripted camp lighting keep their own time of day.
+- **Color & Surfaces** offers Amber, Cool, Rich Color and Pastel grades, gentle sharpening of
+  scenery, walking particles and water effects. Fishing areas can show ripples, highlights and short
+  sprite reflections on blue-green surfaces.
+
+For a moving sky with the Remastered settings, apply the preset first and then the clock override.
+
+```sh
+bof3-enhanced --set video.scene_preset=remastered --set video.day_night_cycle=slow
+```
+
+Lighting uses visible pixels, draw order and the game's actor and surface tags. A painted light
+needs an identifiable source. Thin walls, screen edges, translucent effects and surfaces without
+tags can produce incomplete shadows. Water detection can pick up other blue-green surfaces. Map
+labels and UI draws mask the effects, which can leave a narrow unshaded margin around text.
+
+Save states captured with effects active include the current light masks and pending actor tags.
+Older snapshots and different viewport widths rebuild them as the game redraws each page. Memory
+card saves and the original game clock are unchanged.
+
 ## Selective Glow palette
 
 Enhanced can restrict Selective Glow to colors you choose. This example selects lavender and gold.
@@ -282,6 +328,24 @@ texture_scale = "off"  # Upscale sprites and textures using the selected scaler 
 texture_scale_algo = "xbrz"  # Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, hqx, omniscale, or adaptive)
 aa_mode = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
 post_aa = "off"  # Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the display effect
+scene_preset = "original"  # Try Remastered for reactive light or choose a mood. Original switches every effect off.
+day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
+weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
+color_grade = "off"  # Change the world palette while preserving the original interface.
+mist = false  # Add thin bands of moving mist outdoors.
+scene_detail = false  # Bring out fine texture on terrain and architecture.
+radiance_cascades = "off"  # Local lighting from field and battle effects on Vulkan (off, low, high)
+soft_shadows = "off"  # Soft shadows from actors, walls and models on Vulkan (off, low, high)
+light_intensity = 100  # Brightness of colored light and shafts
+light_reach = 100  # Distance traveled by light from fires and spells
+shadow_strength = 100  # Darkness of projected sprite shadows
+ambient_occlusion = false  # Shade creases and ground near sprites using screen-space coverage
+rim_lighting = false  # Catch light on exposed edges of nearby sprites
+light_shafts = false  # Draw short rays through gaps around bright light sources
+ambient_particles = false  # Add drifting dust, leaves and sparks in selected areas
+environment_light = false  # Animate cloud shadows and dappled light outdoors
+water_effects = false  # Add ripples, reflections and caustics in fishing areas
+footstep_particles = false  # Kick up leaves or dust while walking in selected areas
 display_effect = "off"  # Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, ntsc_crt, ntsc_crt_heavy, selective_glow, or cool_shadows)
 texture_policy = "all"  # Which textures the 3D texture filter applies to (all, polys_only, or sprites_only)
 dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)

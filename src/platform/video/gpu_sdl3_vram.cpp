@@ -1,4 +1,5 @@
 #include "console/bus/address_space.h"
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
 #include "base/endian.h"
@@ -1387,6 +1388,49 @@ using namespace gpu_detail;
 
 namespace
 {
+constexpr std::size_t kPageInfoBytes = 12;
+constexpr std::size_t kMaskSizeOffset = 2 * kPageInfoBytes;
+constexpr std::size_t kSceneHeader = kMaskSizeOffset + sizeof(std::uint32_t);
+constexpr std::size_t kWalkingOffset = 3;
+constexpr std::size_t kFrameOffset = 4;
+constexpr std::size_t kFootXOffset = 8;
+constexpr std::size_t kFootYOffset = 10;
+
+std::size_t MaskBytes()
+{
+    return static_cast<std::size_t>(WideLogicalWidth()) * kWideBaseHeight * kRgbaBytesPerPixel;
+}
+
+void SavePage(std::uint8_t* info, std::size_t page)
+{
+    const auto& gpu = ActiveGpu();
+    const auto& field = gpu.environment[page];
+    info[0] = gpu.light_pages[page];
+    info[1] = gpu.light_sources[page];
+    info[2] = static_cast<std::uint8_t>(field.region);
+    info[kWalkingOffset] = field.walking != 0;
+    core::WriteLe32(info + kFrameOffset, field.frame);
+    core::WriteLe16(info + kFootXOffset, static_cast<std::uint16_t>(field.foot_x));
+    core::WriteLe16(info + kFootYOffset, static_cast<std::uint16_t>(field.foot_y));
+}
+
+void RestorePage(const std::uint8_t* info, std::size_t page)
+{
+    auto& gpu = ActiveGpu();
+    gpu.light_pages[page] = info[0] != 0 && info[2] <= SceneOutdoorBattle;
+    gpu.light_sources[page] = info[1] != 0;
+    if (gpu.light_pages[page])
+    {
+        gpu.environment[page] = {
+            .region = static_cast<SceneEnvironment>(info[2]),
+            .frame = core::ReadLe32(info + kFrameOffset),
+            .foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset)),
+            .foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset)),
+            .walking = info[kWalkingOffset] != 0,
+        };
+    }
+}
+
 void ApplyGpuRegisters(const psx::GpuRegisters& registers)
 {
     ActiveGpu().widescreen_world_tick.reset();
@@ -1401,6 +1445,68 @@ void ApplyGpuRegisters(const psx::GpuRegisters& registers)
             : ClampToVram({ActiveGpu().area_start_x, ActiveGpu().area_start_y, sw, sh});
 }
 
+}
+
+void CSDL3Video::CaptureScene(std::vector<std::uint8_t>& out)
+{
+    out.clear();
+    const auto& gpu = ActiveGpu();
+    const auto& mask = PostPass(PostSlot::LightMask);
+    if (!gpu.LightingEnabled() || !mask.target ||
+        !std::cmp_equal(mask.target_w, WideLogicalWidth()) ||
+        (!gpu.light_pages[0] && !gpu.light_pages[1]))
+    {
+        return;
+    }
+    const auto bytes = MaskBytes();
+    out.resize(kSceneHeader + bytes);
+    core::WriteLe32(out.data() + kMaskSizeOffset, static_cast<std::uint32_t>(bytes));
+    auto* pixels = out.data() + kSceneHeader;
+    if (!DownloadTextureRegion(mask.target.Get(), 0, 0, WideLogicalWidth(), kWideBaseHeight,
+                               pixels))
+    {
+        out.clear();
+        return;
+    }
+    for (std::size_t page = 0; page < gpu.light_pages.size(); ++page)
+    {
+        SavePage(out.data() + (page * kPageInfoBytes), page);
+        if (!gpu.light_pages[page])
+        {
+            std::memset(pixels + (page * (bytes / 2)), 0, bytes / 2);
+        }
+    }
+    psx::AppendSceneOwners(out);
+}
+
+void CSDL3Video::RestoreScene(std::span<const std::uint8_t> data)
+{
+    const auto bytes = MaskBytes();
+    if (!ActiveGpu().LightingEnabled() || data.size() < kSceneHeader + bytes ||
+        core::ReadLe32(data.data() + kMaskSizeOffset) != bytes)
+    {
+        return;
+    }
+    const auto width = static_cast<unsigned>(WideLogicalWidth());
+    auto* target = EnsurePostTarget(PostPass(PostSlot::LightMask), width, kWideBaseHeight);
+    if (!target)
+    {
+        return;
+    }
+    Uint32 offset = 0;
+    auto* mapped = MapUploadTransfer(static_cast<Uint32>(bytes), offset);
+    if (!mapped)
+    {
+        return;
+    }
+    std::memcpy(mapped, data.data() + kSceneHeader, bytes);
+    SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
+    if (UploadTransferToTexture(target, offset, width, {0, 0, WideLogicalWidth(), kWideBaseHeight}))
+    {
+        RestorePage(data.data(), 0);
+        RestorePage(data.data() + kPageInfoBytes, 1);
+        psx::RestoreSceneOwners(data.subspan(kSceneHeader + bytes));
+    }
 }
 
 bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out)
@@ -1488,6 +1594,10 @@ bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
     }
     const bool want_shadow = RestoreShadowForSnapshot(vram_in, registers->display_rgb24);
     ApplyGpuRegisters(*registers);
+    ActiveGpu().scene_layer = psx::SceneLayer::Inactive;
+    ActiveGpu().light_pages = {};
+    ActiveGpu().light_sources = {};
+    ActiveGpu().environment = {};
     MarkVramDirty(full);
     if (want_shadow)
     {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
 #include <array>
@@ -181,6 +182,23 @@ struct VideoConfigSnapshot
     int post_filter = 0;
     int post_aa_mode = 0;
     int display_effect = 0;
+    int radiance_cascades = 0;
+    int soft_shadows = 0;
+    int light_intensity = 100;
+    int light_reach = 100;
+    int shadow_strength = 100;
+    bool ambient_occlusion = false;
+    bool rim_lighting = false;
+    bool light_shafts = false;
+    bool ambient_particles = false;
+    bool environment_light = false;
+    bool water_effects = false;
+    bool footstep_particles = false;
+    int day_night_cycle = 0;
+    int weather = 0;
+    int color_grade = 0;
+    bool mist = false;
+    bool scene_detail = false;
     int tex_3d_filter = 0;
     int texture_policy = 0;
     int dither_mode = 0;
@@ -243,6 +261,48 @@ void SetOutputFilter(int mode);
 void SetPostFilter(int mode);
 void SetPostAaMode(int mode);
 void SetDisplayEffect(int mode);
+
+struct LightControls
+{
+    int light_intensity = 100;
+    int light_reach = 100;
+    int shadow_strength = 100;
+    bool ambient_occlusion = false;
+    bool rim_lighting = false;
+    bool light_shafts = false;
+
+    [[nodiscard]] bool Enabled() const noexcept
+    {
+        return ambient_occlusion || rim_lighting || light_shafts;
+    }
+
+    bool operator==(const LightControls&) const = default;
+};
+
+void SetSceneLighting(int radiance, int shadows, LightControls controls = {});
+
+struct FieldEffects
+{
+    bool ambient_particles = false;
+    bool environment_light = false;
+    bool water_effects = false;
+    bool footstep_particles = false;
+    int day_night_cycle = 0;
+    int weather = 0;
+    int color_grade = 0;
+    bool mist = false;
+    bool scene_detail = false;
+
+    [[nodiscard]] bool Enabled() const noexcept
+    {
+        return ambient_particles || environment_light || water_effects || footstep_particles ||
+               day_night_cycle || weather || color_grade || mist || scene_detail;
+    }
+
+    bool operator==(const FieldEffects&) const = default;
+};
+
+void SetFieldEffects(FieldEffects effects);
 void SetTexturePolicy(int mode);
 void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);
@@ -334,6 +394,9 @@ public:
     void SetTexpageMode(const psx::VideoTexpageMode& mode) override;
     void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                           unsigned int off_y) override;
+    void SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment) override;
+    void CaptureScene(std::vector<std::uint8_t>& out) override;
+    void RestoreScene(std::span<const std::uint8_t> data) override;
     void SetViewportClip(bool enabled) override;
     void SetAreaStart(int x, int y) override;
     void SetAreaEnd(int x, int y) override;

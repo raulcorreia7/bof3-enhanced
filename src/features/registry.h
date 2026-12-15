@@ -291,6 +291,23 @@ struct VideoFilterState
     int output_filter = 1;
     int post_aa_mode = 0;
     int display_effect = 0;
+    int radiance_cascades = 0;
+    int soft_shadows = 0;
+    int light_intensity = 100;
+    int light_reach = 100;
+    int shadow_strength = 100;
+    bool ambient_occlusion = false;
+    bool rim_lighting = false;
+    bool light_shafts = false;
+    bool ambient_particles = false;
+    bool environment_light = false;
+    bool water_effects = false;
+    bool footstep_particles = false;
+    int day_night_cycle = 0;
+    int weather = 0;
+    int color_grade = 0;
+    bool mist = false;
+    bool scene_detail = false;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
@@ -313,8 +330,13 @@ public:
     {
         return m_state.texture_filter != 0 || m_state.texture_policy != 0 ||
                m_state.output_filter != kDefaultOutputFilter || m_state.post_aa_mode != 0 ||
-               m_state.display_effect != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
-               m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
+               m_state.display_effect != 0 || m_state.radiance_cascades != 0 ||
+               m_state.soft_shadows != 0 || m_state.ambient_occlusion || m_state.rim_lighting ||
+               m_state.light_shafts || m_state.ambient_particles || m_state.environment_light ||
+               m_state.water_effects || m_state.footstep_particles || m_state.day_night_cycle ||
+               m_state.weather || m_state.color_grade || m_state.mist || m_state.scene_detail ||
+               m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
+               m_state.chroma_smooth || m_state.linear_filter;
     }
 
     void Disable() override;

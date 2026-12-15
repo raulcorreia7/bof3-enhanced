@@ -1,3 +1,5 @@
+#include "console/gpu/scene.h"
+
 #include "gpu_sdl3_internal.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
@@ -160,6 +162,216 @@ bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
     return true;
 }
 
+struct LightView
+{
+    SDL_Rect rect;
+    PresentUbo ubo;
+    int spacing;
+    int levels;
+};
+
+constexpr float kPercent = 0.01F;
+
+float CompositeFlags(const GpuContext& gpu, bool sources)
+{
+    constexpr unsigned kLongShadow = 1U;
+    constexpr unsigned kOcclusion = 2U;
+    constexpr unsigned kRim = 4U;
+    constexpr unsigned kShafts = 8U;
+    const auto& c = gpu.light_controls;
+    return static_cast<float>(
+        (gpu.soft_shadows == 2 ? kLongShadow : 0U) | (c.ambient_occlusion ? kOcclusion : 0U) |
+        (c.rim_lighting ? kRim : 0U) | (c.light_shafts && sources ? kShafts : 0U));
+}
+
+LightView MakeLightView(const PassSource& src, bool radiance, bool sources)
+{
+    const auto& gpu = ActiveGpu();
+    const int scale =
+        static_cast<int>(WidePresentActive() ? gpu.wide_target_scale : ActiveRenderScale());
+    const int margin = (WidePresentActive() || src.tex == gpu.motion.target.Get())
+                           ? 0
+                           : (WideLogicalWidth() - kWideBaseWidth) / 2;
+    const int spacing = gpu.radiance_cascades == 2 ? 2 : 4;
+    constexpr int kLowLevels = 4;
+    constexpr int kHighLevels = 5;
+    const SDL_Rect dst{0, 0, src.rect.w / scale, src.rect.h / scale};
+    auto ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst,
+                              radiance ? static_cast<float>(spacing) : 0.0F);
+    const int origin_x = (src.rect.x / scale) + margin;
+    const int origin_y = src.rect.y / scale;
+    ubo.tex_w = static_cast<float>(origin_x);
+    ubo.tex_h = static_cast<float>(origin_y);
+    ubo.disp_h =
+        gpu.soft_shadows ? static_cast<float>(gpu.light_controls.shadow_strength) * kPercent : 0.0F;
+    ubo.disp_w = static_cast<float>(gpu.light_controls.light_intensity) * kPercent;
+    ubo.pad = CompositeFlags(gpu, sources);
+    return {dst, ubo, spacing, gpu.radiance_cascades == 2 ? kHighLevels : kLowLevels};
+}
+
+PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int tiles)
+{
+    const int stride = 1 << level;
+    constexpr float kIntervalScale = 2.0F;
+    const auto step = static_cast<float>(stride * view.spacing) *
+                      static_cast<float>(ActiveGpu().light_controls.light_reach) * kPercent;
+    return PresentUbo{.src_x = static_cast<float>(grid.w),
+                      .src_y = static_cast<float>(grid.h),
+                      .src_w = static_cast<float>(stride * view.spacing),
+                      .src_h = static_cast<float>(tiles),
+                      .preset = level == 0 ? 0.0F : step,
+                      .disp_h = kIntervalScale * step,
+                      .disp_w = level + 1 == view.levels ? 0.0F : 1.0F,
+                      .pad = ActiveGpu().radiance_cascades == 2 ? 1.0F : 0.0F};
+}
+
+SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
+                              SDL_GPUTexture* scene)
+{
+    constexpr int kBaseRays = 8;
+    const int width = (view.rect.w + view.spacing - 1) / view.spacing;
+    const int height = (view.rect.h + view.spacing - 1) / view.spacing;
+    const int align = 1 << (view.levels - 1);
+    const auto atlas_w =
+        static_cast<unsigned>(((width + align - 1) / align) * align * (kBaseRays / 2));
+    SDL_GPUTexture* farther = scene;
+    for (int level = view.levels - 1; level >= 0; --level)
+    {
+        auto& slot = PostPass(level % 2 == 0 ? PostSlot::LightEven : PostSlot::LightOdd);
+        const int rows = level % 2 == 0 ? height : (height + 1) / 2;
+        auto* target = EnsurePostTarget(slot, atlas_w, static_cast<unsigned>(rows));
+        auto* pipe = EnsurePostPipeline(slot, kLightCascadeSpv, kLightCascadeSpvLen, kPostFmt, 2U);
+        if (!pipe || !target)
+        {
+            return nullptr;
+        }
+        const int stride = 1 << level;
+        const int tiles = level == 0 ? 1 : (kBaseRays / 2) * stride;
+        const SDL_Rect grid{0, 0, (width + stride - 1) / stride, (height + stride - 1) / stride};
+        const SDL_Rect dst{0, 0, grid.w * tiles, grid.h};
+        const auto ubo = CascadeUniforms(view, grid, level, tiles);
+        auto* sampler = ActiveGpu().linear_sampler.Get();
+        const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
+            {{scene, sampler}, {farther, sampler}}};
+        DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo);
+        farther = target;
+    }
+    return farther;
+}
+
+SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
+                               SDL_GPUTexture* src, SDL_GPUTexture* mask)
+{
+    if (view.ubo.preset == 0.0F)
+    {
+        return mask;
+    }
+    auto& slot = PostPass(PostSlot::LightScene);
+    auto* scene = EnsurePostTarget(slot, static_cast<unsigned>(view.rect.w),
+                                   static_cast<unsigned>(view.rect.h));
+    auto* pipe = EnsurePostPipeline(slot, kLightSceneSpv, kLightSceneSpvLen, kPostFmt, 2U);
+    if (!pipe || !scene)
+    {
+        return nullptr;
+    }
+    auto* sampler = ActiveGpu().sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {{{src, sampler}, {mask, sampler}}};
+    DrawFullscreenPassBindings(cmd, pipe, scene, false, view.rect, inputs, view.ubo);
+    return TraceCascades(cmd, view, scene);
+}
+
+bool CanLightScene(const PostPassResource& mask, int page_y)
+{
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const auto& gpu = ActiveGpu();
+
+    return gpu.LightingEnabled() && !gpu.display_rgb24 && gpu.disp_x == 0 &&
+           gpu.disp_w == kWideBaseWidth && gpu.disp_h == kPageHeight &&
+           (page_y == 0 || page_y == kPageHeight) &&
+           gpu.light_pages[static_cast<std::size_t>(page_y / kPageHeight)] && mask.target &&
+           static_cast<int>(mask.target_w) == WideLogicalWidth();
+}
+
+void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
+                       SDL_GPUTexture* mask)
+{
+    auto* light = GatherLighting(cmd, view, src.tex, mask);
+    auto& slot = PostPass(PostSlot::LightComposite);
+    const auto w = static_cast<unsigned>(src.rect.w);
+    const auto h = static_cast<unsigned>(src.rect.h);
+    auto* target = EnsurePostTarget(slot, w, h);
+    constexpr unsigned kCompositeSamplers = 3U;
+    auto* pipe = EnsurePostPipeline(slot, kLightCompositeSpv, kLightCompositeSpvLen, kPostFmt,
+                                    kCompositeSamplers);
+    if (!light || !pipe || !target)
+    {
+        return;
+    }
+    auto* sampler = ActiveGpu().sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
+        {{src.tex, sampler}, {mask, sampler}, {light, ActiveGpu().linear_sampler.Get()}}};
+    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+    DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, view.ubo);
+    src = {target, dst, w, h};
+}
+
+void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
+                     SDL_GPUTexture* mask, const FieldEnvironment& field)
+{
+    const auto& gpu = ActiveGpu();
+    const unsigned flags = EnvironmentFlags(field, gpu.field_effects);
+    if (!flags)
+    {
+        return;
+    }
+    auto& slot = PostPass(PostSlot::FieldEffects);
+    const auto w = static_cast<unsigned>(src.rect.w);
+    const auto h = static_cast<unsigned>(src.rect.h);
+    auto* target = EnsurePostTarget(slot, w, h);
+    auto* pipe = EnsurePostPipeline(slot, kFieldEffectsSpv, kFieldEffectsSpvLen, kPostFmt, 2U);
+    if (!target || !pipe)
+    {
+        return;
+    }
+    ubo.src_x = static_cast<float>(src.rect.x);
+    ubo.src_y = static_cast<float>(src.rect.y);
+    ubo.preset = static_cast<float>(flags);
+    ubo.disp_h = static_cast<float>(field.frame);
+    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
+    ubo.disp_w = static_cast<float>(field.foot_x + margin) - ubo.tex_w;
+    ubo.pad = static_cast<float>(field.foot_y);
+    auto* sampler = gpu.sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
+        {{src.tex, sampler}, {mask, sampler}}};
+    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+    DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo);
+    src = {target, dst, w, h};
+}
+
+void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
+{
+    const auto& gpu = ActiveGpu();
+    const bool midpoint = src.tex == gpu.motion.target.Get();
+    const int page_y = midpoint ? gpu.motion.page : gpu.disp_y;
+    const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
+    if (!CanLightScene(slot, page_y))
+    {
+        return;
+    }
+    const auto page = static_cast<std::size_t>(page_y / (kWideBaseHeight / 2));
+    const bool radiance = gpu.radiance_cascades && gpu.light_sources[page];
+    auto view = MakeLightView(src, radiance, gpu.light_sources[page]);
+    constexpr unsigned kClockShift = 4U;
+    const auto phase = DayPhase(gpu.environment[page], gpu.field_effects);
+    view.ubo.pad += static_cast<float>(phase << kClockShift);
+    auto* mask = slot.target.Get();
+    if (radiance || gpu.soft_shadows || gpu.light_controls.Enabled())
+    {
+        CompositeLighting(cmd, src, view, mask);
+    }
+    RunFieldEffects(cmd, src, view.ubo, mask, gpu.environment[page]);
+}
+
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMode post_aa)
 {
     const GpuContext& g = ActiveGpu();
@@ -276,6 +488,7 @@ void SetGlowColors(const GlowColors& colors) noexcept
 
 void RegisterPostFilters() noexcept
 {
+    gpu_detail::ActiveGpu().scene_filter_fn = &gpu_detail::RunSceneLighting;
     gpu_detail::ActiveGpu().post_filter_fn = &gpu_detail::ApplyPostFilters;
 }
 

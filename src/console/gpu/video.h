@@ -1,5 +1,7 @@
 #pragma once
 
+#include "console/gpu/scene.h"
+
 #include "base/math.h"
 
 #include <algorithm>
@@ -133,16 +135,38 @@ using Gp0PacketObserverFn = void (*)(std::span<const std::uint32_t> words);
 using OrderingTableClipFn = void (*)(const void* root, const void** begin, const void** end);
 void SetOrderingTableClip(OrderingTableClipFn query) noexcept;
 
+using OrderingTableWorldEndFn = const void* (*)(const void* root, FieldEnvironment* environment);
+void SetOrderingTableWorldEnd(OrderingTableWorldEndFn query) noexcept;
+
+enum class SceneLayer : std::uint8_t
+{
+    Inactive,
+    World,
+    Overlay,
+};
+
 struct PrimitiveOwner
 {
     std::uint64_t name = 0;
     std::int16_t anchor_x = 0;
     std::int16_t anchor_y = 0;
     bool anchored = false;
+    bool raised = false;
 };
 
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);
-void SetPrimitiveOwner(PrimitiveOwnerFn query) noexcept;
+using RaisedSurfaceFn = bool (*)(std::uint64_t name);
+
+struct SceneOwnerHooks
+{
+    RaisedSurfaceFn raised = nullptr;
+    std::size_t (*capture)(std::uint8_t*) = nullptr;
+    void (*restore)(const std::uint8_t*, std::size_t) = nullptr;
+};
+
+void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks = {}) noexcept;
+void AppendSceneOwners(std::vector<std::uint8_t>& data);
+void RestoreSceneOwners(std::span<const std::uint8_t> data);
 [[nodiscard]] PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept;
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 void ResetGpuGlobals() noexcept;
@@ -167,6 +191,12 @@ public:
     virtual void SetTexpageMode(const VideoTexpageMode& mode) = 0;
     virtual void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                                   unsigned int off_y) = 0;
+
+    virtual void SetSceneLayer(SceneLayer, FieldEnvironment) {}
+
+    virtual void CaptureScene(std::vector<std::uint8_t>& out) { out.clear(); }
+
+    virtual void RestoreScene(std::span<const std::uint8_t>) {}
 
     virtual void SetViewportClip(bool /*enabled*/) {}
 

@@ -41,6 +41,7 @@ set(_psx_headers
     pad_bits.h
     snapshot.h
     spu/spu.h
+    gpu/scene.h
     gpu/video.h
     kernel/vsync.h
 )
