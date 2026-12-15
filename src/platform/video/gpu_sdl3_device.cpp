@@ -1104,7 +1104,6 @@ void ApplyDisplayPendingChanges()
 
 namespace
 {
-constexpr int kDitherOffMode = 1;
 constexpr int kDitherOnMode = 2;
 constexpr int kVsyncOffMode = 1;
 constexpr int kVsyncOnMode = 2;
@@ -1137,7 +1136,6 @@ void SetAspectMode(int mode)
     constexpr int kMaxAspectMode = static_cast<int>(AspectMode::ConsolePar);
     const int clamped = core::Clamp(mode, 0, kMaxAspectMode);
     ActiveGpu().present_aspect_mode = static_cast<AspectMode>(clamped);
-    ActiveGpu().aspect_mode = PSYZ_ASPECT_DISPLAY;
 }
 
 int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept
@@ -1333,19 +1331,13 @@ void SetDitherMode(int mode)
 {
     const int clamped = core::Clamp(mode, 0, kDitherModeMax);
     const bool next_force = (clamped == kDitherOnMode);
-    const PsyzDitherMode next_mode =
-        (clamped == kDitherOffMode || clamped == static_cast<int>(DitherMode::Deband))
-            ? PSYZ_DITHER_OFF
-            : PSYZ_DITHER_AUTO;
-    if (clamped == ActiveGpu().dither_setting && next_force == ActiveGpu().dither_force_on &&
-        next_mode == ActiveGpu().dither_mode)
+    if (clamped == ActiveGpu().dither_setting && next_force == ActiveGpu().dither_force_on)
     {
         return;
     }
     Draw_FlushBuffer();
     ActiveGpu().dither_setting = clamped;
     ActiveGpu().dither_force_on = next_force;
-    ActiveGpu().dither_mode = next_mode;
     ActiveGpu().display_target_dirty = true;
     ReleaseUnusedPostPasses();
     ApplyPendingInternalRes();
@@ -2007,71 +1999,6 @@ extern "C"
         return 0;
     }
 
-    int PsxBackend_VideoSetAspectMode(PsyzAspectMode mode)
-    {
-        if (mode != PSYZ_ASPECT_DISPLAY && mode != PSYZ_ASPECT_SQUARE)
-        {
-            return -1;
-        }
-        ActiveGpu().aspect_mode = mode;
-        return 0;
-    }
-
-    PsyzAspectMode PsxBackend_VideoGetAspectMode(void)
-    {
-        return ActiveGpu().aspect_mode;
-    }
-
-    PsyzSize PsxBackend_VideoGetDisplaySize(void)
-    {
-        if (!ActiveGpu().device)
-        {
-            InitPlatform();
-        }
-        if (ActiveGpu().simulated_display.w > 0 && ActiveGpu().simulated_display.h > 0)
-        {
-            return ActiveGpu().simulated_display;
-        }
-        PsyzSize out{0, 0};
-        if (ActiveGpu().window != nullptr)
-        {
-            SDL_GetWindowSizeInPixels(ActiveGpu().window, &out.w, &out.h);
-        }
-        return out;
-    }
-
-    int PsxBackend_VideoSimulateDisplay(PsyzSize size)
-    {
-        if (size.w < 0 || size.h < 0 || (size.w == 0) != (size.h == 0))
-        {
-            return -1;
-        }
-        ActiveGpu().simulated_display = size;
-        return 0;
-    }
-
-    int PsxBackend_VideoSetResolution(PsyzSize size)
-    {
-        ActiveGpu().res_request = size;
-        return 0;
-    }
-
-    int PsxBackend_VideoSetAnchor(PsyzAnchor anchor)
-    {
-        ActiveGpu().anchor = anchor;
-        return 0;
-    }
-
-    PsyzAnchor PsxBackend_VideoGetAnchor(void)
-    {
-        return ActiveGpu().anchor;
-    }
-
-    PsyzRect PsxBackend_VideoGetDrawArea(void)
-    {
-        return {0, 0, ActiveGpu().disp_w, ActiveGpu().disp_h};
-    }
-
     int PsxBackend_VideoSetVsyncMode(PsyzVsyncMode mode)
     {
         if (mode == ActiveGpu().pending_vsync_mode && !ActiveGpu().vsync_dirty)
@@ -2086,35 +2013,6 @@ extern "C"
     PsyzVsyncMode PsxBackend_VideoGetVsyncMode(void)
     {
         return ActiveGpu().pending_vsync_mode;
-    }
-
-    int PsxBackend_VideoSetDitheringMode(PsyzDitherMode mode)
-    {
-        if (mode != PSYZ_DITHER_AUTO && mode != PSYZ_DITHER_OFF)
-        {
-            return -1;
-        }
-        if (ActiveGpu().dither_mode != mode)
-        {
-            Draw_FlushBuffer();
-            ActiveGpu().dither_mode = mode;
-        }
-        return 0;
-    }
-
-    PsyzDitherMode PsxBackend_VideoGetDitheringMode(void)
-    {
-        return ActiveGpu().dither_mode;
-    }
-
-    int PsxBackend_VideoStats(PsyzVideoStats* stats)
-    {
-        if (stats == nullptr || !ActiveGpu().init_ok)
-        {
-            return -1;
-        }
-        *stats = ActiveGpu().stats;
-        return 0;
     }
 }
 // NOLINTEND(readability-identifier-naming)
