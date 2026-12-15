@@ -37,6 +37,15 @@ static int ValidShop(const void* row)
     return 1;
 }
 
+/* Rejects raw byte overrides for pointer-bearing or const-storage tables (e.g. g_AreaLoads,
+ * g_WorldMapRegions) so DataTables_Find stays descriptive without allowing raw pointer writes or
+ * exposing raw host pointers to ScriptMemory(). */
+static int RejectPointerRow(const void* row)
+{
+    (void)row;
+    return 0;
+}
+
 /* DataTables_Find intentionally exposes the retail backing arrays (not HOOK_TABLE_BASE redirects)
  * so both in-place row patching and expanded-table copying read the original retail bytes. */
 #undef g_Items
@@ -47,6 +56,9 @@ static int ValidShop(const void* row)
 #undef g_Armors
 #undef g_Accessories
 #undef g_VitalItems
+#undef g_AreaLoads
+#undef g_WorldMapRegions
+#undef D_801CD24C
 
 static const DataTable s_tables[] = {
     {(void*)g_Items, NULL, ITEM_COUNT, HOOK_ROW_ITEMS, sizeof(Item)},
@@ -58,6 +70,12 @@ static const DataTable s_tables[] = {
     {(void*)g_Armors, NULL, ARMOR_COUNT, HOOK_ROW_ARMORS, sizeof(Armor)},
     {(void*)g_Accessories, NULL, ACCESSORY_COUNT, HOOK_ROW_ACCESSORIES, sizeof(Accessory)},
     {(void*)g_VitalItems, NULL, VITAL_ITEM_COUNT, HOOK_ROW_VITAL_ITEMS, sizeof(VitalItem)},
+    {(void*)(uintptr_t)g_AreaLoads, RejectPointerRow, AREA_COUNT, HOOK_ROW_AREA_LOADS,
+     sizeof(AreaLoad*)},
+    {(void*)g_WorldMapRegions, RejectPointerRow, WORLD_MAP_REGION_COUNT, HOOK_ROW_WORLD_MAP_REGIONS,
+     sizeof(WorldMapRegion)},
+    {(void*)D_801CD24C, NULL, WORLD_MAP_DESTINATION_COUNT, HOOK_ROW_WORLD_MAP_DESTINATIONS,
+     sizeof(WorldMapDestination)},
 };
 
 const DataTable* DataTables_Find(uint16_t row)

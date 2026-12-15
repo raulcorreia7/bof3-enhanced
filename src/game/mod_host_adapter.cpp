@@ -424,10 +424,17 @@ std::vector<std::uint8_t> BuildExpandedTable(const DataTable& dt,
     std::size_t max_count = dt.count;
     for (const modding::v1::RowOverride& entry : rows)
     {
-        if (entry.bytes.size() == dt.size && entry.index >= dt.count)
+        if (entry.bytes.size() == dt.size)
         {
-            max_count =
-                std::max<std::size_t>(max_count, static_cast<std::size_t>(entry.index) + 1U);
+            if (dt.valid != nullptr && dt.valid(entry.bytes.data()) == 0)
+            {
+                return {};
+            }
+            if (entry.index >= dt.count)
+            {
+                max_count =
+                    std::max<std::size_t>(max_count, static_cast<std::size_t>(entry.index) + 1U);
+            }
         }
     }
     if (max_count <= dt.count)
