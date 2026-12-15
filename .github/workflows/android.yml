@@ -34,7 +34,8 @@ jobs:
         run: |
           tools/bootstrap.sh
           ndk=$(sed -n 's/^ANDROID_NDK_VERSION := //p' Makefile)
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;$ndk"
+          sdkmgr="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmgr" "platforms;android-35" "build-tools;35.0.0" "ndk;$ndk" >/dev/null
           python3 -m venv build/py
           build/py/bin/pip install pyyaml
       - name: Test disc import
