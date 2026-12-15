@@ -44,6 +44,13 @@ enum class SubViewKind : std::uint8_t
     PartyEditor,
     StartupSettings,
     DisplayExperimental,
+    CheatsRewards,
+    CheatsBattle,
+    CheatsSkills,
+    CheatsExploration,
+    CheatsMinigames,
+    CheatsLevelLock,
+    CheatsPartyActions,
 };
 
 struct Row
@@ -95,6 +102,8 @@ inline constexpr std::size_t kMaxMenuTabs = 6U;
 inline constexpr std::size_t kSaveGridCols = 5U;
 inline constexpr std::size_t kSaveGridRows = 2U;
 inline constexpr std::size_t kSaveGridSlots = kSaveGridCols * kSaveGridRows;
+inline constexpr std::size_t kSceneGroupCount = 4U;
+inline constexpr std::size_t kCheatGroupCount = 6U;
 
 struct SaveGridSlot
 {
@@ -120,6 +129,7 @@ struct Model
     bool vanilla = false;
     const Localization* localization = nullptr;
     std::string sub_title;
+    std::string sub_breadcrumb;
     std::vector<Row> sub_rows;
     std::array<SaveGridSlot, kSaveGridSlots> save_grid{};
     std::function<void(int slot, int action)> save_grid_run;
@@ -139,10 +149,19 @@ struct MenuState
     std::array<int, kMaxMenuTabs> focus{};
     std::array<float, kMaxMenuTabs> scroll{};
     std::array<bool, kMaxMenuTabs> advanced_open{};
-    std::array<bool, 4> scene_groups{true, true, false, false};
-    std::array<bool, 5> cheat_groups{true, false, false, false, false};
+    std::array<bool, kSceneGroupCount> scene_groups{true, true, false, false};
+    std::array<bool, kCheatGroupCount> cheat_groups{true, false, false, false, false, false};
     SubViewKind sub_view = SubViewKind::None;
     SubViewKind parent_sub_view = SubViewKind::None;
+
+    struct SubViewFrame
+    {
+        SubViewKind kind = SubViewKind::None;
+        int focus = 0;
+        float scroll = 0.0F;
+    };
+
+    std::vector<SubViewFrame> sub_stack;
 
     struct ModPage
     {
@@ -155,6 +174,7 @@ struct MenuState
     std::vector<ModPage> mod_pages;
     int editing_row = -1;
     int edit_initial_value = 0;
+    int step_multiplier = 1;
     int sub_focus = 0;
     float sub_scroll = 0.0F;
     int parent_sub_focus = 0;
@@ -182,34 +202,72 @@ struct MenuState
         edit_initial_value = 0;
     }
 
-    void ShowSubView(SubViewKind kind, SubViewKind parent = SubViewKind::None) noexcept
+    void SyncParentFromStack() noexcept
+    {
+        if (sub_stack.empty())
+        {
+            parent_sub_view = SubViewKind::None;
+            parent_sub_focus = 0;
+            parent_sub_scroll = 0.0F;
+            return;
+        }
+        parent_sub_view = sub_stack.back().kind;
+        parent_sub_focus = sub_stack.back().focus;
+        parent_sub_scroll = sub_stack.back().scroll;
+    }
+
+    void ShowSubView(SubViewKind kind, SubViewKind parent = SubViewKind::None)
     {
         mod_pages.clear();
         ClearEdit();
         in_tabs = false;
         search_typing = false;
-        if (kind != SubViewKind::None && parent != SubViewKind::None && parent == sub_view)
+        if (kind == SubViewKind::None)
         {
-            parent_sub_focus = sub_focus;
-            parent_sub_scroll = sub_scroll;
+            sub_stack.clear();
+            sub_view = SubViewKind::None;
+            sub_focus = 0;
+            sub_scroll = 0.0F;
+            SyncParentFromStack();
+            return;
         }
-        const bool restoring_parent = kind != SubViewKind::None && kind == parent_sub_view;
+        if (!sub_stack.empty() && kind == sub_stack.back().kind)
+        {
+            const SubViewFrame prev = sub_stack.back();
+            sub_stack.pop_back();
+            sub_view = prev.kind;
+            sub_focus = prev.focus;
+            sub_scroll = prev.scroll;
+            SyncParentFromStack();
+            return;
+        }
+        if (parent != SubViewKind::None && parent == sub_view)
+        {
+            sub_stack.push_back({sub_view, sub_focus, sub_scroll});
+        }
+        else
+        {
+            sub_stack.clear();
+            if (parent != SubViewKind::None)
+            {
+                sub_stack.push_back({parent, 0, 0.0F});
+            }
+        }
         sub_view = kind;
-        parent_sub_view = kind == SubViewKind::None ? SubViewKind::None : parent;
-        sub_focus = restoring_parent ? parent_sub_focus : 0;
-        sub_scroll = restoring_parent ? parent_sub_scroll : 0.0F;
-        if (!restoring_parent && kind == SubViewKind::None)
-        {
-            parent_sub_focus = 0;
-            parent_sub_scroll = 0.0F;
-        }
+        sub_focus = 0;
+        sub_scroll = 0.0F;
+        SyncParentFromStack();
+    }
+
+    void PopSubView()
+    {
+        ShowSubView(sub_stack.empty() ? SubViewKind::None : sub_stack.back().kind);
     }
 
     void ResetTransientOnClose()
     {
         ShowSubView(SubViewKind::None);
-        parent_sub_focus = 0;
-        parent_sub_scroll = 0.0F;
+        step_multiplier = 1;
         search_query.clear();
         advanced_open.fill(false);
         save_action = 0;

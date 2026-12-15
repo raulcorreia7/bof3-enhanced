@@ -115,6 +115,10 @@ struct OverlayConfig
     bool force_fast_cd_load = false;
     bool offscreen = false;
     bool vanilla = false;
+    bool ra_hardcore = false;
+    std::function<bool()> is_hardcore = {};
+    std::filesystem::path guides_dir = {};
+    std::filesystem::path guide_bookmarks_file = {};
     std::string initial_surface;
     std::vector<std::string> languages = {};
     std::function<int()> language_index = {};

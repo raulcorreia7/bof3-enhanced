@@ -52,6 +52,7 @@ constexpr auto kBindingLabels = std::to_array<std::pair<InputAction, std::string
     {InputAction::Pause, "Quick Pause"},
     {InputAction::SoftReset, "Soft Reset"},
     {InputAction::MetricsHud, "Cycle Performance HUD"},
+    {InputAction::PocketGuide, "Pocket Guide"},
 });
 
 std::string BindingDisplayName(const ActionSpec& spec)

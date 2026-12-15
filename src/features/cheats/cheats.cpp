@@ -20,8 +20,8 @@ namespace
 {
 constexpr int kPercentFull = 100;
 constexpr int kMaxEncounterRatePercent = 200;
-constexpr int kMinShopBuyPercent = 25;
-constexpr int kMaxShopSellPercent = 200;
+constexpr int kMinShopPricePercent = 25;
+constexpr int kMaxShopPricePercent = 300;
 constexpr int kMaxFairySpeed = 5;
 constexpr int kMaxLearnRateMode = 3;
 constexpr int kMaxStealRateMode = 4;
@@ -100,49 +100,57 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .keep_fishing_lure = m_settings.keep_fishing_lure,
         .master_learn_all = m_settings.master_learn_all,
         .free_skill_notes = m_settings.free_skill_notes,
+        .uncapped_damage = m_settings.uncapped_damage,
+        .magic_int_boost = m_settings.magic_int_boost,
+        .desert_compass = m_settings.desert_compass,
         .level_lock = static_cast<std::uint32_t>(m_settings.level_lock),
     };
 }
 
+namespace
+{
+CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
+{
+    CheatSettings out = settings;
+    out.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
+    out.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
+    out.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);
+    out.item_multiplier = ClampCheatMultiplier(settings.item_multiplier);
+    out.fish_multiplier =
+        core::Clamp(settings.fish_multiplier, kMinCheatMultiplier, kMaxFishMultiplier);
+    out.encounter_rate = core::Clamp(settings.encounter_rate, 0, kMaxEncounterRatePercent);
+    out.bench_exp_percent = core::Clamp(settings.bench_exp_percent, 0, kPercentFull);
+    out.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
+    out.steal_rate_mode = core::Clamp(settings.steal_rate_mode, 0, kMaxStealRateMode);
+    out.escape_rate_mode = core::Clamp(settings.escape_rate_mode, 0, kMaxEscapeRateMode);
+    out.master_penalty_mode = core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
+    out.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
+    out.post_battle_recovery =
+        core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
+    out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
+    out.ap_cost_percent = core::Clamp(settings.ap_cost_percent, 0, kPercentFull);
+    out.dragon_ap_percent = core::Clamp(settings.dragon_ap_percent, 0, kPercentFull);
+    out.shop_buy_percent =
+        core::Clamp(settings.shop_buy_percent, kMinShopPricePercent, kMaxShopPricePercent);
+    out.shop_sell_percent =
+        core::Clamp(settings.shop_sell_percent, kMinShopPricePercent, kMaxShopPricePercent);
+    out.fairy_speed = core::Clamp(settings.fairy_speed, 1, kMaxFairySpeed);
+    out.fishing_tension_mode =
+        core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
+    out.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
+    out.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);
+    return out;
+}
+} // namespace
+
 void CCheats::SetSettings(const CheatSettings& settings) noexcept
 {
-    m_settings.no_random_encounters = settings.no_random_encounters;
-    m_settings.fast_run = settings.fast_run;
-    m_settings.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
-    m_settings.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
-    m_settings.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);
-    m_settings.item_multiplier = ClampCheatMultiplier(settings.item_multiplier);
-    m_settings.fish_multiplier =
-        core::Clamp(settings.fish_multiplier, kMinCheatMultiplier, kMaxFishMultiplier);
-    m_settings.encounter_rate = core::Clamp(settings.encounter_rate, 0, kMaxEncounterRatePercent);
-    m_settings.bench_exp_percent = core::Clamp(settings.bench_exp_percent, 0, kPercentFull);
-    m_settings.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
-    m_settings.steal_rate_mode = core::Clamp(settings.steal_rate_mode, 0, kMaxStealRateMode);
-    m_settings.escape_rate_mode = core::Clamp(settings.escape_rate_mode, 0, kMaxEscapeRateMode);
-    m_settings.master_penalty_mode =
-        core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
-    m_settings.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
-    m_settings.post_battle_recovery =
-        core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
-    m_settings.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
-    m_settings.ap_cost_percent = core::Clamp(settings.ap_cost_percent, 0, kPercentFull);
-    m_settings.dragon_ap_percent = core::Clamp(settings.dragon_ap_percent, 0, kPercentFull);
-    m_settings.shop_buy_percent =
-        core::Clamp(settings.shop_buy_percent, kMinShopBuyPercent, kPercentFull);
-    m_settings.shop_sell_percent =
-        core::Clamp(settings.shop_sell_percent, kPercentFull, kMaxShopSellPercent);
-    m_settings.fairy_speed = core::Clamp(settings.fairy_speed, 1, kMaxFairySpeed);
-    m_settings.fishing_tension_mode =
-        core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
-    m_settings.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
-    m_settings.always_run = settings.always_run;
-    m_settings.always_sort = settings.always_sort;
-    m_settings.second_wind = settings.second_wind;
-    m_settings.shared_training = settings.shared_training;
-    m_settings.keep_fishing_lure = settings.keep_fishing_lure;
-    m_settings.master_learn_all = settings.master_learn_all;
-    m_settings.free_skill_notes = settings.free_skill_notes;
-    m_settings.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);
+    m_settings = ClampCheatSettings(settings);
+    if (m_hardcore_locked)
+    {
+        Disable();
+        return;
+    }
     if (m_apply != nullptr)
     {
         m_apply(Frame());
@@ -166,6 +174,11 @@ void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn pol
 
 void CCheats::BeforeFrame()
 {
+    if (m_hardcore_locked)
+    {
+        Disable();
+        return;
+    }
     machine::CheatFrame frame = Frame();
     frame.restore_party = std::exchange(m_restore_party_pending, false);
     frame.max_currency = std::exchange(m_max_zenny_pending, false);

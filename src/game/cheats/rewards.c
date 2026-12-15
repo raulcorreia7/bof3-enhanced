@@ -27,7 +27,9 @@ enum
     kFishingNoSnapThreshold = 0x7FFFFFFF,
     kBattleVictory = 1,
     kPercent = 100,
-    kHookExpGrant = 135,
+    kDamageCapUncapped = 32767,
+    kMagicIntDivisor = 200,
+    kMagicIntMaxBonusPct = 400,
     kCleanseStatusMask = STATUS_POISONED | STATUS_BLIND | STATUS_SLEEPING | STATUS_CONFUSED
 };
 
@@ -47,6 +49,11 @@ static RewardOptions s_options = {
 static RewardsLevelUpFn s_level_up_fn = 0;
 static RewardsLevelUpFn s_level_up_note_fn = 0;
 static RewardsAutoSortFn s_auto_sort_fn = 0;
+static RewardsNextLevelExpFn s_next_level_exp_fn = 0;
+static RewardsAbilityMagicFn s_ability_magic_fn = 0;
+static int s_current_exp_slot = -1;
+static int s_active_ability_attacker = -1;
+static int s_active_ability_id = 0;
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static int s_last_steal_slot = -1;
 static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
@@ -188,7 +195,17 @@ void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
     s_level_up_note_fn = fn;
 }
 
-void Rewards_ResetRuntime(void)
+void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn)
+{
+    s_next_level_exp_fn = fn;
+}
+
+void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
+{
+    s_ability_magic_fn = fn;
+}
+
+static void ResetStealState(void)
 {
     unsigned i;
     for (i = 0; i < kStealEnemySlots; ++i)
@@ -196,6 +213,12 @@ void Rewards_ResetRuntime(void)
         s_steal_misses[i] = 0;
     }
     s_last_steal_slot = -1;
+}
+
+void Rewards_ResetRuntime(void)
+{
+    unsigned i;
+    ResetStealState();
     for (i = 0; i < kLearnAbilitySlots; ++i)
     {
         s_learn_attempts[i] = 0;
@@ -204,6 +227,9 @@ void Rewards_ResetRuntime(void)
     s_step_regen_counter = 0;
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
+    s_current_exp_slot = -1;
+    s_active_ability_attacker = -1;
+    s_active_ability_id = 0;
 }
 
 static int CharacterSlotFromId(int char_id)
@@ -266,6 +292,36 @@ void Rewards_SetLevelLocked(int char_index, bool locked)
     }
 }
 
+uint32_t Rewards_LevelLockExpCap(int char_index)
+{
+    if (char_index < 0 || char_index >= CHAR_INDEX_COUNT || !Rewards_LevelLocked(char_index))
+    {
+        return (uint32_t)kRewardCeiling;
+    }
+    if (s_next_level_exp_fn != 0)
+    {
+        const uint32_t next_exp = s_next_level_exp_fn(char_index);
+        return next_exp > 0U ? next_exp - 1U : 0U;
+    }
+    return g_SaveData.characters[char_index].exp;
+}
+
+int Rewards_CharApplyLevelUpsFuncId(void)
+{
+    return HOOK_FUNC_CHAR_APPLY_LEVEL_UPS;
+}
+
+int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args)
+{
+    const int char_index = va_arg(args, int);
+    (void)out_ret;
+    if (id != HOOK_FUNC_CHAR_APPLY_LEVEL_UPS)
+    {
+        return 0;
+    }
+    return Rewards_LevelLocked(char_index) ? 1 : 0;
+}
+
 static int64_t Cap(int64_t value, int64_t ceiling)
 {
     return value > ceiling ? ceiling : value;
@@ -308,13 +364,15 @@ static int64_t FilterZenny(int64_t zenny, int source)
 static int64_t HeldItemCount(int category, int item_id)
 {
     const u8 key = (u8)(item_id & 0xFF);
-    const u8* keys = g_SaveData.inventory_ids[category];
-    const u8* vals = g_SaveData.inventory_counts[category];
+    const u8* keys;
+    const u8* vals;
     unsigned i;
-    if (key == 0)
+    if (key == 0 || category < ITEM_CATEGORY_ITEM || category >= ITEM_CATEGORY_VITAL)
     {
         return 0;
     }
+    keys = g_SaveData.inventory_ids[category];
+    vals = g_SaveData.inventory_counts[category];
     for (i = 0; i < INV_SLOTS_PER_CATEGORY; ++i)
     {
         if (keys[i] == key)
@@ -325,22 +383,27 @@ static int64_t HeldItemCount(int category, int item_id)
     return 0;
 }
 
+static int64_t ClampScaledItemCount(int64_t count, int64_t scaled, int category, int item_id)
+{
+    const int64_t held = HeldItemCount(category, item_id);
+    if (held < kItemStackCeiling && held + scaled > kItemStackCeiling)
+    {
+        const int64_t room = kItemStackCeiling - held;
+        return (room < count && held + count <= kItemStackCeiling) ? count : room;
+    }
+    return scaled;
+}
+
 static int64_t FilterItemCount(int64_t count, int category, int item_id)
 {
     int64_t scaled;
-    int64_t held;
     if (count <= 0 || s_options.item_multiplier <= 1 || category < ITEM_CATEGORY_ITEM ||
         category >= ITEM_CATEGORY_VITAL)
     {
         return count;
     }
     scaled = Multiply(count, s_options.item_multiplier, kItemStackCeiling);
-    held = HeldItemCount(category, item_id);
-    if (held > 0 && held + count <= kItemStackCeiling && held + scaled > kItemStackCeiling)
-    {
-        return kItemStackCeiling - held;
-    }
-    return scaled;
+    return ClampScaledItemCount(count, scaled, category, item_id);
 }
 
 static int64_t FilterEncounter(int64_t threshold)
@@ -392,11 +455,18 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
     }
 }
 
+static int IsStealSlotEmpty(int enemy_slot)
+{
+    return enemy_slot >= 0 && enemy_slot < kStealEnemySlots &&
+           g_BattleEnemyBattlers[enemy_slot].drops[0].rate != 0 &&
+           g_BattleEnemyBattlers[enemy_slot].drops[0].item == 0;
+}
+
 static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
 {
-    if (threshold <= 0)
+    if (threshold <= 0 || IsStealSlotEmpty(enemy_slot))
     {
-        return threshold;
+        return 0;
     }
     switch (s_options.steal_rate_mode)
     {
@@ -505,7 +575,7 @@ static int64_t FilterShopBuy(int64_t price)
     }
     {
         const int64_t scaled = (price * s_options.shop_buy_percent) / kPercent;
-        return scaled < 1 ? 1 : scaled;
+        return scaled < 1 ? 1 : Cap(scaled, kRewardCeiling);
     }
 }
 
@@ -515,7 +585,10 @@ static int64_t FilterShopSell(int64_t price)
     {
         return price;
     }
-    return Cap((price * s_options.shop_sell_percent) / kPercent, kRewardCeiling);
+    {
+        const int64_t scaled = (price * s_options.shop_sell_percent) / kPercent;
+        return scaled < 1 ? 1 : Cap(scaled, kRewardCeiling);
+    }
 }
 
 static int64_t FilterFishingTension(int64_t threshold)
@@ -571,7 +644,8 @@ static int64_t HandleItemCountHook(int64_t value, va_list context)
     }
     if (source == SOURCE_FISHING && s_options.fish_multiplier > 1)
     {
-        return Multiply(value, s_options.fish_multiplier, kItemStackCeiling);
+        const int64_t scaled = Multiply(value, s_options.fish_multiplier, kItemStackCeiling);
+        return ClampScaledItemCount(value, scaled, category, item_id);
     }
     return FilterItemCount(value, category, item_id);
 }
@@ -682,10 +756,74 @@ static int64_t HandleSortOrderHook(int64_t value, va_list context)
     return s_sort_orders[list] >= 0 ? (int64_t)s_sort_orders[list] : value;
 }
 
-static int64_t HandleExpGrantHook(int64_t value, va_list context)
+static int BattleSlotCharacterIndex(int battler_index)
 {
-    const int slot = CharacterSlotFromId(va_arg(context, int));
-    return Rewards_LevelLocked(slot) ? 0 : value;
+    int slot;
+    if (battler_index < 0 || battler_index >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return -1;
+    }
+    slot = CharacterSlotFromId(g_Game.members[battler_index].chr.character_id);
+    if (slot >= 0)
+    {
+        return slot;
+    }
+    if (g_Game.members[battler_index].character_index < CHAR_INDEX_COUNT)
+    {
+        return (int)g_Game.members[battler_index].character_index;
+    }
+    return -1;
+}
+
+static int64_t HandleExpRecipientHook(int64_t value, va_list context)
+{
+    const int battler_index = va_arg(context, int);
+    const int char_index = BattleSlotCharacterIndex(battler_index);
+    s_current_exp_slot = char_index;
+    if (char_index >= 0 && Rewards_LevelLocked(char_index))
+    {
+        return 0;
+    }
+    return value;
+}
+
+static int64_t HandleLimitExpHook(int64_t value, va_list context)
+{
+    (void)context;
+    if (s_current_exp_slot >= 0 && Rewards_LevelLocked(s_current_exp_slot))
+    {
+        const int64_t cap = (int64_t)Rewards_LevelLockExpCap(s_current_exp_slot);
+        return cap < value ? cap : value;
+    }
+    return value;
+}
+
+static int64_t HandleHitHpHook(int64_t value, va_list context)
+{
+    const int target = va_arg(context, int);
+    const int attacker = s_active_ability_attacker;
+    const int ability_id = s_active_ability_id;
+    s_active_ability_attacker = -1;
+    s_active_ability_id = 0;
+    if (s_options.magic_int_boost == 0U || value <= 0 || attacker < 0 ||
+        attacker >= BATTLE_PARTY_CHARACTERS_COUNT || target < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return value;
+    }
+    if (s_ability_magic_fn != 0 && s_ability_magic_fn(ability_id) == 0)
+    {
+        return value;
+    }
+    {
+        const int64_t caster_int = g_Game.members[attacker].chr.stats.intelligence;
+        const int64_t extra_pct =
+            Cap((caster_int * caster_int) / kMagicIntDivisor, kMagicIntMaxBonusPct);
+        if (extra_pct <= 0)
+        {
+            return value;
+        }
+        return Cap((value * (kPercent + extra_pct)) / kPercent, kDamageCapUncapped);
+    }
 }
 
 static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
@@ -700,6 +838,8 @@ static const ValueHookHandler kValueHookTable[] = {
     [HOOK_REWARD_EXP] = HandleExpHook,
     [HOOK_REWARD_ZENNY] = HandleZennyHook,
     [HOOK_REWARD_ITEM_COUNT] = HandleItemCountHook,
+    [HOOK_LIMIT_EXP] = HandleLimitExpHook,
+    [HOOK_HIT_HP] = HandleHitHpHook,
     [HOOK_DROP_CHANCE] = HandleDropChanceHook,
     [HOOK_ENCOUNTER] = HandleEncounterHook,
     [HOOK_LEARN_CHANCE] = HandleLearnChanceHook,
@@ -716,8 +856,8 @@ static const ValueHookHandler kValueHookTable[] = {
     [HOOK_FISHING_TENSION] = HandleFishingTensionHook,
     [HOOK_FISHING_LURE_KEEP] = HandleFishingLureKeepHook,
     [HOOK_DESERT_WATER] = HandleDesertWaterHook,
+    [HOOK_EXP_RECIPIENT] = HandleExpRecipientHook,
     [HOOK_SORT_ORDER] = HandleSortOrderHook,
-    [kHookExpGrant] = HandleExpGrantHook,
 };
 
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
@@ -924,7 +1064,28 @@ static void ApplyFieldStepRegen(void)
 static void HandleBattleStartEvent(va_list context)
 {
     (void)context;
+    ResetStealState();
     s_last_battle_exp = 0;
+    s_current_exp_slot = -1;
+    s_active_ability_attacker = -1;
+    s_active_ability_id = 0;
+}
+
+static void HandleAbilityUseEvent(va_list context)
+{
+    const int attacker = va_arg(context, int);
+    (void)va_arg(context, int);
+    const int ability_id = va_arg(context, int);
+    if (attacker >= 0 && attacker < BATTLE_PARTY_CHARACTERS_COUNT && ability_id > 0)
+    {
+        s_active_ability_attacker = attacker;
+        s_active_ability_id = ability_id;
+    }
+    else
+    {
+        s_active_ability_attacker = -1;
+        s_active_ability_id = 0;
+    }
 }
 
 static void HandleFairyTickEvent(va_list context)
@@ -951,7 +1112,11 @@ static void HandleBattleEndEvent(va_list context)
         ApplyPostBattleRecovery();
     }
     DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
+    ResetStealState();
     s_last_battle_exp = 0;
+    s_current_exp_slot = -1;
+    s_active_ability_attacker = -1;
+    s_active_ability_id = 0;
 }
 
 static void HandleFieldStepEvent(va_list context)
@@ -1011,17 +1176,12 @@ static void HandleSortSelectedEvent(va_list context)
 typedef void (*EventHookHandler)(va_list context);
 
 static const EventHookHandler kEventHookTable[] = {
-    [HOOK_BATTLE_START] = HandleBattleStartEvent,
-    [HOOK_FAIRY_TICK] = HandleFairyTickEvent,
-    [HOOK_ENEMY_SPAWN] = HandleEnemySpawnEvent,
-    [HOOK_BATTLE_END] = HandleBattleEndEvent,
-    [HOOK_FIELD_STEP] = HandleFieldStepEvent,
-    [HOOK_ITEM_GAINED] = HandleItemChangedEvent,
-    [HOOK_ITEM_REMOVED] = HandleItemChangedEvent,
-    [HOOK_SKILL_LEARNED] = HandleSkillLearnedEvent,
-    [HOOK_MENU_OPEN] = HandleAutoSortAllEvent,
-    [HOOK_GAME_LOADED] = HandleAutoSortAllEvent,
-    [HOOK_SORT_SELECTED] = HandleSortSelectedEvent,
+    [HOOK_BATTLE_START] = HandleBattleStartEvent,   [HOOK_FAIRY_TICK] = HandleFairyTickEvent,
+    [HOOK_ABILITY_USE] = HandleAbilityUseEvent,     [HOOK_ENEMY_SPAWN] = HandleEnemySpawnEvent,
+    [HOOK_BATTLE_END] = HandleBattleEndEvent,       [HOOK_FIELD_STEP] = HandleFieldStepEvent,
+    [HOOK_ITEM_GAINED] = HandleItemChangedEvent,    [HOOK_ITEM_REMOVED] = HandleItemChangedEvent,
+    [HOOK_SKILL_LEARNED] = HandleSkillLearnedEvent, [HOOK_MENU_OPEN] = HandleAutoSortAllEvent,
+    [HOOK_GAME_LOADED] = HandleAutoSortAllEvent,    [HOOK_SORT_SELECTED] = HandleSortSelectedEvent,
 };
 
 int Rewards_OnEvent(int id, va_list context)

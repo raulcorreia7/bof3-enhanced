@@ -167,11 +167,11 @@ void TestXoshiroMixBackend()
     CHECK(xoshiro.GetRngBackend() == RngBackend::XoshiroMix && xoshiro.RandSeed() == 0U);
     constexpr int kXoshiroFirstFromZero = 18122;
     CHECK(xoshiro.NextRand() == kXoshiroFirstFromZero);
-    // The draw position is shared: the next permuted and original rolls are
-    // the second values of their from-zero sequences.
+    // The draw position is shared: the next permuted (now xoshiro256++) and original rolls are
+    // the second and third values of their from-zero sequences.
     xoshiro.SetRngBackend(RngBackend::Permuted);
-    constexpr int kPermutedSecondFromZero = 16945;
-    CHECK(xoshiro.NextRand() == kPermutedSecondFromZero);
+    constexpr int kXoshiroSecondFromZero = 1677;
+    CHECK(xoshiro.NextRand() == kXoshiroSecondFromZero);
     xoshiro.SetRngBackend(RngBackend::Original);
     constexpr int kOriginalThirdFromZero = 9988;
     CHECK(xoshiro.NextRand() == kOriginalThirdFromZero);
@@ -187,9 +187,9 @@ void TestRandBackends()
         CHECK(original.NextRand() == expected);
     }
 
-    // Independent vectors from the original LCG and O'Neill's PCG output permutation.
+    // Independent vectors from SplitMix64-seeded xoshiro256++ (replaces legacy PCG mix).
     constexpr std::uint32_t kSeed = 0xFFFFFFFFU;
-    constexpr std::array<int, 4> kPermuted = {17451, 2359, 16372, 29255};
+    constexpr std::array<int, 4> kPermuted = {11449, 10231, 28029, 273};
     EventKernel permuted;
     permuted.SetRngBackend(RngBackend::Permuted);
     permuted.SetRandSeed(kSeed);
@@ -204,7 +204,7 @@ void TestRandBackends()
     permuted.SetRngBackend(RngBackend::Permuted);
     permuted.Reset();
     CHECK(permuted.GetRngBackend() == RngBackend::Permuted && permuted.RandSeed() == 0U);
-    constexpr int kPermutedFirstFromZero = 16577;
+    constexpr int kPermutedFirstFromZero = 18122;
     CHECK(permuted.NextRand() == kPermutedFirstFromZero);
     TestXoshiroMixBackend();
 }
@@ -215,8 +215,8 @@ void TestRandSnapshots()
     EventKernel kernel;
     kernel.SetRngBackend(RngBackend::Permuted);
     kernel.SetRandSeed(kSeed);
-    constexpr int kPermutedFirst = 18515;
-    constexpr int kPermutedSecond = 30917;
+    constexpr int kPermutedFirst = 817;
+    constexpr int kPermutedSecond = 14859;
     CHECK(kernel.NextRand() == kPermutedFirst);
     std::vector<std::uint8_t> snapshot;
     CHECK(kernel.CaptureVSyncSnapshot(snapshot));

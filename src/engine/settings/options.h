@@ -222,6 +222,7 @@ struct Settings
     bool fix_item_rollback = false;
     bool intro_fade = false;
     bool developer_mode = false;
+    bool allow_native_mods = false;
     std::string memcard_slot1 = "card1.mcr";
     std::string memcard_slot2 = "card2.mcr";
     std::array<std::string, 6> radial_slots = {

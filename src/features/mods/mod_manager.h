@@ -48,6 +48,10 @@ public:
         m_native_hooks = native_hooks;
     }
 
+    void SetAllowNativeMods(bool allow) noexcept { m_allow_native_mods = allow && !m_vanilla; }
+
+    [[nodiscard]] bool AllowNativeMods() const noexcept { return m_allow_native_mods; }
+
     bool Open(const Options& options, const std::filesystem::path& exe_dir,
               const std::filesystem::path& settings_dir, Settings& settings,
               LaunchOverrides& overrides);

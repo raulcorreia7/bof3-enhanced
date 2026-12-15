@@ -181,6 +181,7 @@ struct Session
     std::uint16_t soak_buttons = 0;
     bool sim_setup_pending = false;
     bool dump_failed = false;
+    bool ra_hardcore_enforced = false;
 
     [[nodiscard]] std::string CommandName() const { return executable.stem().string(); }
 
@@ -205,6 +206,8 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list);
 [[nodiscard]] std::string SetupFailureMessage(std::string_view command);
 void FatalSessionError(const Session& app, std::string_view sentence);
 void ApplyGameFixes(const Session& app);
+[[nodiscard]] bool SessionAssistsLocked(const Session& app) noexcept;
+void SyncSessionAssistPolicy(Session& app);
 bool OpenCardSave(Session& app);
 void UpdateFlightRuntimeSettings(Session& app) noexcept;
 void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_required);

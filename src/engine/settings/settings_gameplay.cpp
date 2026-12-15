@@ -64,8 +64,8 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
 
 constexpr std::array<ChoiceOption, 3> kRngChoices = {{
     {"original", "Original", 0},
-    {"permuted", "PCG Mix", 1},
-    {"xoshiro", "Xoshiro Mix", 2},
+    {"permuted", "Lively", 1},
+    {"xoshiro", "Chaotic", 2},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -278,10 +278,10 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .key = "loading_turbo",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Loading-Frame Turbo",
+        .label = "Fast Loading Turbo",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Uncap pacing and skip redundant presents during active CD-ROM/EMI loads",
+        .help = "Speed up area and battle loading screens automatically",
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::loading_turbo>,
         .set_bool = &SetBoolField<&Settings::loading_turbo>,
@@ -344,10 +344,11 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .cli_group = "Settings",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Random Rolls",
+        .label = "Lively / Chaotic RNG",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose original rolls, a PCG mix, or a Xoshiro256++ mix of each roll",
+        .help = "Choose original PS1 rolls or SplitMix64-seeded xoshiro256++ (disabled in "
+                "Vanilla and Hardcore)",
         .default_int = 0,
         .choices = kRngChoices,
         .get_int = &GetRngModeField,
@@ -438,6 +439,20 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::developer_mode>,
         .set_bool = &SetBoolField<&Settings::developer_mode>,
+    },
+    {
+        .id = "mods.allow_native_mods",
+        .type = SettingType::Bool,
+        .section = "mods",
+        .key = "allow_native_mods",
+        .menu_page = SettingPage::None,
+        .label = "Allow Native Code Mods",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Allow unsandboxed native code (.so/.dll) mod plugins to load",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::allow_native_mods>,
+        .set_bool = &SetBoolField<&Settings::allow_native_mods>,
     },
     {
         .id = "gameplay.glyph_style",

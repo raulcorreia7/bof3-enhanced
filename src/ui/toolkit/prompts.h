@@ -29,6 +29,8 @@ enum class NavKey : std::uint8_t
     Last,
     Secondary,
     Search,
+    CoarsePrev,
+    CoarseNext,
     Count,
 };
 
@@ -61,6 +63,8 @@ inline constexpr std::array<NavBinding, kNavKeyCount> kNavBindings = {{
     {PadToken::None, "End", {}},
     {PadToken::West, "Delete", {}},
     {PadToken::North, "/", {}},
+    {PadToken::LeftTrigger, {}, {}},
+    {PadToken::RightTrigger, {}, {}},
 }};
 
 inline constexpr NavMask kNavDirections =
@@ -72,15 +76,18 @@ inline constexpr NavMask kNavDirections =
 class NavInput
 {
 public:
+    static constexpr std::size_t kRepeatKeyCount = 6U;
+
     [[nodiscard]] NavMask Update(NavMask held, float dt);
+    [[nodiscard]] int StepMultiplier(NavMask fired) const noexcept;
     void Rearm(NavMask held);
     void Rearm();
 
 private:
     NavMask m_prev = 0;
     NavMask m_blocked = 0;
-    std::array<float, 4> m_timer{};
-    std::array<int, 4> m_repeats{};
+    std::array<float, kRepeatKeyCount> m_timer{};
+    std::array<int, kRepeatKeyCount> m_repeats{};
 };
 
 enum class Device : std::uint8_t

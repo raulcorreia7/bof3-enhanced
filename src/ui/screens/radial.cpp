@@ -348,6 +348,18 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      OpenReturnToTitleDialog},
     {{OverlayCommand::ReturnToTitle, "return_to_title", "Return to Title", false, false},
      ExecuteReturnToTitle},
+    {{OverlayCommand::TogglePocketGuide, "pocket_guide", "Pocket Guide", false, true},
+     [](OverlayState& ov)
+     {
+         if (ov.mode == OverlayMode::PocketGuide)
+         {
+             CloseAllMenus(ov);
+         }
+         else
+         {
+             OpenPocketGuide(ov);
+         }
+     }},
 });
 
 constexpr auto kCommandInfos = []()
@@ -379,9 +391,10 @@ struct HotkeyCommand
     bool exclusive;
 };
 
-constexpr std::array<HotkeyCommand, 13> kHotkeyCommands = {{
+constexpr std::array<HotkeyCommand, 14> kHotkeyCommands = {{
     {InputAction::Menu, OverlayCommand::ToggleMenu, true},
     {InputAction::Help, OverlayCommand::ToggleHelp, true},
+    {InputAction::PocketGuide, OverlayCommand::TogglePocketGuide, true},
     {InputAction::Fullscreen, OverlayCommand::ToggleFullscreen, false},
     {InputAction::Screenshot, OverlayCommand::TakeScreenshot, false},
     {InputAction::PrevSlot, OverlayCommand::PrevSlot, false},
@@ -448,12 +461,13 @@ bool UsesSaveSlot(const RadialSlot& slot)
 
 bool RadialSlotDisabled(const OverlayState& ov, const RadialSlot& slot) noexcept
 {
+    const bool locked = AssistsLocked(ov);
     if (slot.setting != nullptr)
     {
-        return ov.cfg.vanilla && slot.setting->vanilla_off;
+        return locked && slot.setting->vanilla_off;
     }
     return slot.command == OverlayCommand::Count ||
-           (ov.cfg.vanilla && CommandDisabledInVanilla(slot.command));
+           (locked && CommandDisabledInVanilla(slot.command));
 }
 
 void ExecuteRadialSelection(OverlayState& ov, int index)
@@ -1217,7 +1231,7 @@ void DispatchCommand(OverlayState& ov, OverlayCommand cmd)
     {
         return;
     }
-    if (ov.cfg.vanilla && spec->info.vanilla_disabled)
+    if (AssistsLocked(ov) && spec->info.vanilla_disabled)
     {
         return;
     }
@@ -1252,8 +1266,10 @@ void HandleHotkeys(OverlayState& ov, const RouterOutput& router)
 
 void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
 {
-    if (ov.cfg.settings == nullptr || ov.cfg.vanilla)
+    if (ov.cfg.settings == nullptr || AssistsLocked(ov))
     {
+        ov.fast_forward_toggled = false;
+        ov.fast_forward_active = false;
         return;
     }
     const bool ff_trig = ov.mode == OverlayMode::Hidden &&

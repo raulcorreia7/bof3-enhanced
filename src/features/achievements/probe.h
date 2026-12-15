@@ -28,6 +28,7 @@ class Probe
 public:
     void Start(psx::IDiscSource& disc, AreaReader read);
     void Frame();
+    [[nodiscard]] bool Hardcore() const noexcept;
 
 private:
     AreaReader m_read = nullptr;
@@ -37,9 +38,12 @@ private:
 #else
 struct Probe
 {
-    void Start(psx::IDiscSource&, AreaReader) const {}
+    void Start(psx::IDiscSource& /*disc*/, AreaReader /*read*/) const {}
 
     void Frame() const {}
+
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
+    [[nodiscard]] bool Hardcore() const noexcept { return false; }
 };
 #endif
 }

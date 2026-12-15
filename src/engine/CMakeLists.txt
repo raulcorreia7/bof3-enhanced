@@ -57,6 +57,7 @@ if(BOF3_HAS_SDL)
         ../ui/screens/bindings_view.cpp
         ../ui/screens/boot.cpp
         ../ui/toolkit/canvas.cpp
+        ../ui/toolkit/components.cpp
         ../ui/screens/console.cpp
         ../ui/toolkit/font_atlas.cpp
         ../ui/toolkit/fonts.cpp
@@ -68,6 +69,7 @@ if(BOF3_HAS_SDL)
         ../ui/screens/mods_view.cpp
         ../ui/screens/overlay.cpp
         ../ui/screens/party_editor_view.cpp
+        ../ui/screens/pocket_guide.cpp
         ../ui/toolkit/prompts.cpp
         ../ui/screens/radial.cpp
         ../ui/screens/save_overlay.cpp

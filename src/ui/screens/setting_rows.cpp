@@ -432,6 +432,13 @@ std::string SubViewTextId(ui::SubViewKind kind)
         "party_editor",
         "startup",
         "display_experimental",
+        "cheats_rewards",
+        "cheats_battle",
+        "cheats_skills",
+        "cheats_exploration",
+        "cheats_minigames",
+        "cheats_level_lock",
+        "cheats_party_actions",
     });
     const auto index = static_cast<std::size_t>(kind);
     return std::string("submenu.").append(kIds.at(index));

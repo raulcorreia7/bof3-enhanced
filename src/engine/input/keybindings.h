@@ -75,7 +75,8 @@ enum class InputAction : std::size_t
     FastForwardCycle = 29,
     MetricsHud = 30,
     FastForwardHold = 31,
-    Count = 32,
+    PocketGuide = 32,
+    Count = 33,
 };
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);

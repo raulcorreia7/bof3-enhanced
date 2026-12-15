@@ -38,19 +38,12 @@ namespace game
 {
 namespace
 {
-void ApplyCheats(const machine::CheatFrame& frame)
+constexpr std::int64_t kUncappedDamageLimit = 32767;
+bool s_damage_cap_managed = false;
+
+RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
 {
-    Bof3CheatSetNoEncounters(frame.no_random_encounters ? 1 : 0);
-    Bof3SetFastRun(frame.fast_run ? 1 : 0);
-    if (frame.restore_party)
-    {
-        Bof3CheatRestorePartyHpAp();
-    }
-    if (frame.max_currency)
-    {
-        Bof3CheatGrantMaxZenny();
-    }
-    const RewardOptions options{
+    return RewardOptions{
         .exp_multiplier = frame.experience_multiplier,
         .zenny_multiplier = frame.currency_multiplier,
         .drop_rate_multiplier = frame.drop_rate_multiplier,
@@ -80,13 +73,53 @@ void ApplyCheats(const machine::CheatFrame& frame)
         .master_learn_all = static_cast<std::uint8_t>(frame.master_learn_all),
         .free_skill_notes = static_cast<std::uint8_t>(frame.free_skill_notes),
         .always_sort = static_cast<std::uint8_t>(frame.always_sort),
+        .uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage),
+        .magic_int_boost = static_cast<std::uint8_t>(frame.magic_int_boost),
+        .desert_compass = static_cast<std::uint8_t>(frame.desert_compass),
         .level_lock = frame.level_lock,
     };
+}
+
+void ApplyDamageCap(bool uncapped)
+{
+    if (uncapped)
+    {
+        SetHookCap("damage", kUncappedDamageLimit);
+        s_damage_cap_managed = true;
+    }
+    else if (s_damage_cap_managed)
+    {
+        ClearHookCap("damage");
+        s_damage_cap_managed = false;
+    }
+}
+
+void ApplyCheats(const machine::CheatFrame& raw_frame)
+{
+    const machine::CheatFrame frame = IsVanillaMode() ? machine::CheatFrame{} : raw_frame;
+    Bof3CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1
+                                                                                               : 0);
+    Bof3SetFastRun(frame.fast_run ? 1 : 0);
+    if (frame.restore_party)
+    {
+        Bof3CheatRestorePartyHpAp();
+    }
+    if (frame.max_currency)
+    {
+        Bof3CheatGrantMaxZenny();
+    }
+    ApplyDamageCap(frame.uncapped_damage);
+    Bof3QolSetDesertCompass(frame.desert_compass ? 1 : 0);
+    const RewardOptions options = BuildRewardOptions(frame);
     Rewards_SetLevelUpFn(&Char_ApplyLevelUps);
     Rewards_SetLevelUpNoteFn(&Bof3PartyEditorNoteLevelUp);
     Rewards_SetAutoSortFn(&Bof3AutoSortApply);
+    Rewards_SetNextLevelExpFn(&Bof3PartyEditorNextLevelExp);
+    Rewards_SetAbilityMagicFn(&Bof3AbilityIsOffensiveMagic);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
+    SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(),
+                       frame.level_lock != 0U ? &Rewards_HandleLevelUpFunc : nullptr);
     Bof3PartyEditorDropRegrantedAbilities();
 }
 
@@ -222,6 +255,12 @@ bool ReadPartyPos(std::int32_t& x, std::int32_t& y)
 
 void ResetGameplay()
 {
+    if (s_damage_cap_managed)
+    {
+        ClearHookCap("damage");
+        s_damage_cap_managed = false;
+    }
+    SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     Bof3SetFastRun(0);
     Bof3CheatsReset();
     Bof3PartyEditorReset();

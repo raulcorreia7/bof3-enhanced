@@ -181,7 +181,8 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
                       LaunchOverrides& overrides)
 {
     m_vanilla = options.vanilla;
-    m_allow_native_mods = options.allow_native_mods && !options.vanilla;
+    m_allow_native_mods =
+        (options.allow_native_mods || settings.allow_native_mods) && !options.vanilla;
     if (options.vanilla || (options.headless && options.mod_ids.empty()))
     {
         return true;

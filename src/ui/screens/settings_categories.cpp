@@ -135,42 +135,136 @@ void AppendCategoryRows(std::vector<ui::Row>& rows, Settings& st, ui::SubViewKin
 
 [[nodiscard]] ui::Row LevelLockAllRow(Settings& st)
 {
-    constexpr int kAllLevelLockMask = 0xFF;
+    constexpr unsigned kAllLevelLockMask = 0xFFU;
     return ui::Choice(
         "Level Lock (All)", {"Off", "On"},
-        [&st] { return (st.cheats.level_lock & kAllLevelLockMask) == kAllLevelLockMask ? 1 : 0; },
-        [&st](int locked) { st.cheats.level_lock = locked != 0 ? kAllLevelLockMask : 0; },
-        "Freeze EXP gains for all party members (per-character locks are in Party Editor).");
+        [&st]
+        {
+            return (static_cast<unsigned>(st.cheats.level_lock) & kAllLevelLockMask) ==
+                           kAllLevelLockMask
+                       ? 1
+                       : 0;
+        },
+        [&st](int locked)
+        { st.cheats.level_lock = locked != 0 ? static_cast<int>(kAllLevelLockMask) : 0; },
+        "Hold EXP at next level - 1 for all party members until Masters are unlocked.");
+}
+
+constexpr std::array<std::string_view, 7> kLevelLockCharNames = {
+    "Ryu", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco",
+};
+
+void AppendPerCharacterLevelLockRows(Settings& st, ui::Model& m)
+{
+    for (std::size_t idx = 0U; idx < kLevelLockCharNames.size(); ++idx)
+    {
+        const unsigned bit = 1U << static_cast<unsigned>(idx);
+        const std::string_view name = kLevelLockCharNames[idx];
+        m.sub_rows.push_back(ui::Choice(
+            "Level Lock: " + std::string(name), {"Off", "On"}, [&st, bit]
+            { return (static_cast<unsigned>(st.cheats.level_lock) & bit) != 0U ? 1 : 0; },
+            [&st, bit](int locked)
+            {
+                const auto cur = static_cast<unsigned>(st.cheats.level_lock);
+                st.cheats.level_lock = static_cast<int>(locked != 0 ? (cur | bit) : (cur & ~bit));
+            },
+            "Hold " + std::string(name) +
+                "'s EXP at next level - 1 until unlocked so you can wait for Masters."));
+    }
 }
 
 struct CheatGroupSpec
 {
+    ui::SubViewKind kind;
     const char* name;
     const char* help;
     static constexpr std::size_t kMaxSettings = 8;
     std::array<std::string_view, kMaxSettings> settings;
 };
 
-constexpr std::array<CheatGroupSpec, 4> kCheatGroups = {{
-    {"Rewards & Multipliers",
-     "EXP, Zenny, drop, item, fish multipliers, bench EXP share, Shared Training, and Level Lock.",
+constexpr std::array<CheatGroupSpec, 5> kCheatGroups = {{
+    {ui::SubViewKind::CheatsRewards,
+     "Rewards & EXP",
+     "EXP, Zenny, drop, and item multipliers, plus bench party EXP share.",
      {"cheats.exp_multiplier", "cheats.zenny_multiplier", "cheats.drop_rate_multiplier",
-      "cheats.item_multiplier", "cheats.fish_multiplier", "cheats.bench_exp_percent",
-      "cheats.shared_training", ""}},
-    {"Battle & Combat",
-     "Post-battle recovery, Second Wind, AP costs, escape rates, and RNG mode.",
-     {"cheats.second_wind", "cheats.post_battle_recovery", "cheats.ap_cost_percent",
-      "cheats.dragon_ap_percent", "cheats.escape_rate_mode", "cheats.rng_mode", "", ""}},
-    {"Skills, Steal & Masters",
+      "cheats.item_multiplier", "cheats.bench_exp_percent", "", "", ""}},
+    {ui::SubViewKind::CheatsBattle,
+     "Combat & Survival",
+     "Post-battle recovery, AP costs, damage cap, magic INT scaling, escape, and RNG.",
+     {"cheats.post_battle_recovery", "cheats.ap_cost_percent", "cheats.dragon_ap_percent",
+      "cheats.uncapped_damage", "cheats.magic_int_boost", "cheats.escape_rate_mode",
+      "cheats.rng_mode", ""}},
+    {ui::SubViewKind::CheatsSkills,
+     "Skills & Masters",
      "Enemy skill learning, stealing, Master lessons and penalties, and Skill Notes.",
      {"cheats.learn_rate_mode", "cheats.steal_rate_mode", "cheats.master_learn_all",
       "cheats.master_penalty_mode", "cheats.master_level_mode", "cheats.free_skill_notes", "", ""}},
-    {"Exploration, Fishing & Shops",
-     "Random encounters, field regen, fishing line & lure, desert water, and shop prices.",
+    {ui::SubViewKind::CheatsExploration,
+     "Field & Shops",
+     "Random encounters, field step regen, desert water drain, and shop buy/sell prices.",
      {"cheats.no_random_encounters", "cheats.encounter_rate", "cheats.field_step_regen",
-      "cheats.fishing_tension_mode", "cheats.keep_fishing_lure", "cheats.desert_water_mode",
-      "cheats.shop_buy_percent", "cheats.shop_sell_percent"}},
+      "cheats.desert_water_mode", "cheats.shop_buy_percent", "cheats.shop_sell_percent", "", ""}},
+    {ui::SubViewKind::CheatsMinigames,
+     "Minigames",
+     "Fishing catch multiplier, line tension forgiveness, and keeping lures on line snap.",
+     {"cheats.fish_multiplier", "cheats.fishing_tension_mode", "cheats.keep_fishing_lure", "", "",
+      "", "", ""}},
 }};
+
+bool IsCheatSettingNonDefault(std::string_view id, const Settings& st)
+{
+    const SettingSpec* spec = FindSetting(id);
+    if (spec == nullptr)
+    {
+        return false;
+    }
+    if (spec->type == SettingType::Bool && spec->get_bool != nullptr)
+    {
+        return spec->get_bool(st) != spec->default_bool;
+    }
+    if ((spec->type == SettingType::Choice || spec->type == SettingType::IntRange) &&
+        spec->get_int != nullptr)
+    {
+        return spec->get_int(st) != spec->default_int;
+    }
+    return false;
+}
+
+std::string CheatGroupSummary(const CheatGroupSpec& group, const Settings& st)
+{
+    int active = 0;
+    for (const auto id : group.settings)
+    {
+        if (!id.empty() && IsCheatSettingNonDefault(id, st))
+        {
+            ++active;
+        }
+    }
+    return active > 0 ? (std::to_string(active) + " active") : std::string();
+}
+
+std::string LevelLockSummary(const Settings& st)
+{
+    constexpr unsigned kAllPlayableMask = 0x7FU;
+    const auto mask = static_cast<unsigned>(st.cheats.level_lock) & kAllPlayableMask;
+    if (mask == 0U)
+    {
+        return {};
+    }
+    if (mask == kAllPlayableMask)
+    {
+        return "All locked";
+    }
+    int count = 0;
+    for (std::size_t idx = 0U; idx < kLevelLockCharNames.size(); ++idx)
+    {
+        if ((mask & (1U << static_cast<unsigned>(idx))) != 0U)
+        {
+            ++count;
+        }
+    }
+    return std::to_string(count) + " locked";
+}
 
 void AppendCheatSettings(const CheatGroupSpec& group, Settings& st, ui::Model& m)
 {
@@ -181,6 +275,58 @@ void AppendCheatSettings(const CheatGroupSpec& group, Settings& st, ui::Model& m
             AppendSettingById(m.sub_rows, st, id, false);
         }
     }
+}
+
+void BuildCheatsPartyActionsSubView(OverlayState& ov, ui::Model& m)
+{
+    static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
+        {"Restore Party HP / AP", OverlayCommand::RestoreParty, "",
+         "Refill active party members' HP and AP immediately."},
+        {"Grant Max Zenny", OverlayCommand::GrantMaxZenny, "",
+         "Set party Zenny to the maximum value."},
+    }};
+    m.sub_title = "Party Actions";
+    if (AssistsLocked(ov))
+    {
+        return;
+    }
+    for (const CmdRowSpec& c : kBoosterCmds)
+    {
+        m.sub_rows.push_back(MakeCommandRow(ov, c));
+    }
+}
+
+bool TryBuildCheatSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    using Kind = ui::SubViewKind;
+    for (const CheatGroupSpec& group : kCheatGroups)
+    {
+        if (ov.menu.sub_view == group.kind)
+        {
+            m.sub_title = group.name;
+            if (!AssistsLocked(ov))
+            {
+                AppendCheatSettings(group, st, m);
+            }
+            return true;
+        }
+    }
+    if (ov.menu.sub_view == Kind::CheatsLevelLock)
+    {
+        m.sub_title = "Per-Character Level Lock";
+        if (!AssistsLocked(ov))
+        {
+            m.sub_rows.push_back(LevelLockAllRow(st));
+            AppendPerCharacterLevelLockRows(st, m);
+        }
+        return true;
+    }
+    if (ov.menu.sub_view == Kind::CheatsPartyActions)
+    {
+        BuildCheatsPartyActionsSubView(ov, m);
+        return true;
+    }
+    return false;
 }
 
 void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
@@ -197,6 +343,27 @@ void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
     }
 }
 
+bool IsQualityOfLifeRow(const SettingSpec& spec, const Settings& st, bool vanilla)
+{
+    static constexpr std::array<std::string_view, 3> kTopLevelElsewhere = {
+        "message_speed",
+        "fast_forward_speed",
+        "mute_fast_forward",
+    };
+    const bool is_loading_perf =
+        spec.section == "gameplay" && (spec.key == "loading_turbo" || spec.key == "asset_cache" ||
+                                       spec.key == "async_texture_decode");
+    if ((spec.section != "qol" && !is_loading_perf) || spec.menu_page == SettingPage::None)
+    {
+        return false;
+    }
+    if (spec.section == "qol" && std::ranges::contains(kTopLevelElsewhere, spec.key))
+    {
+        return false;
+    }
+    return !(vanilla && spec.vanilla_off) && HasRealChoice(spec, st);
+}
+
 void BuildQualityOfLifeSubView(Settings& st, ui::Model& m, bool vanilla)
 {
     static constexpr std::array<std::string_view, 4> kStartupKeys = {
@@ -206,8 +373,8 @@ void BuildQualityOfLifeSubView(Settings& st, ui::Model& m, bool vanilla)
         "title_settings_shortcut",
     };
     static constexpr std::array<std::string_view, 6> kSpeedKeys = {
-        "fast_forward_speed", "fast_forward_mode", "battle_fast_forward",
-        "mute_fast_forward",  "message_speed",     "fast_cd_load",
+        "fast_forward_mode", "battle_fast_forward", "fast_cd_load",
+        "loading_turbo",     "asset_cache",         "async_texture_decode",
     };
     m.sub_title = "Quality of Life";
     std::vector<ui::Row> speed;
@@ -215,16 +382,15 @@ void BuildQualityOfLifeSubView(Settings& st, ui::Model& m, bool vanilla)
     std::vector<ui::Row> startup;
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.section != "qol" || spec.menu_page == SettingPage::None ||
-            (vanilla && spec.vanilla_off) || !HasRealChoice(spec, st))
+        if (!IsQualityOfLifeRow(spec, st, vanilla))
         {
             continue;
         }
-        if (std::ranges::find(kStartupKeys, spec.key) != kStartupKeys.end())
+        if (std::ranges::contains(kStartupKeys, spec.key))
         {
             startup.push_back(RowForSetting(spec, st));
         }
-        else if (std::ranges::find(kSpeedKeys, spec.key) != kSpeedKeys.end())
+        else if (std::ranges::contains(kSpeedKeys, spec.key))
         {
             speed.push_back(RowForSetting(spec, st));
         }
@@ -280,93 +446,133 @@ void AddCategory(OverlayState& ov, Settings& st, ui::Tab& t, ui::SubViewKind kin
     }
 }
 
-void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
+std::string ActiveModsBannerText(const OverlayState& ov)
 {
-    static constexpr std::array<CmdRowSpec, 2> kBoosterCmds = {{
-        {"Restore Party HP / AP", OverlayCommand::RestoreParty, "",
-         "Refill active party members' HP and AP immediately."},
-        {"Grant Max Zenny", OverlayCommand::GrantMaxZenny, "",
-         "Set party Zenny to the maximum value."},
-    }};
-    m.sub_title = "Cheats";
-    for (std::size_t i = 0; i < kCheatGroups.size(); ++i)
+    if (!ov.cfg.mod_count || !ov.cfg.mod_enabled || !ov.cfg.mod_name)
     {
-        const auto& group = kCheatGroups[i];
-        bool& open = ov.menu.cheat_groups.at(i);
-        m.sub_rows.push_back(ui::Expander(group.name, open, [&open] { open = !open; }, group.help));
-        if (!open)
+        return {};
+    }
+    const std::size_t total = ov.cfg.mod_count();
+    std::string names;
+    std::size_t active = 0U;
+    constexpr std::size_t kMaxListedMods = 2U;
+    for (std::size_t i = 0U; i < total; ++i)
+    {
+        if (!ov.cfg.mod_enabled(i))
         {
             continue;
         }
-        AppendCheatSettings(group, st, m);
-        if (i == 0U)
+        ++active;
+        if (active <= kMaxListedMods)
         {
-            m.sub_rows.push_back(LevelLockAllRow(st));
+            if (!names.empty())
+            {
+                names += ", ";
+            }
+            names += ov.cfg.mod_name(i);
         }
     }
-    bool& actions_open = ov.menu.cheat_groups.at(kCheatGroups.size());
-    m.sub_rows.push_back(ui::Expander(
-        "Party Actions", actions_open, [&actions_open] { actions_open = !actions_open; },
-        "One-shot party restore and currency actions."));
-    if (actions_open)
+    if (active == 0U)
     {
-        for (const CmdRowSpec& c : kBoosterCmds)
-        {
-            m.sub_rows.push_back(MakeCommandRow(ov, c));
-        }
+        return {};
     }
-    if (HasPartyEditor(ov))
+    if (active > kMaxListedMods)
+    {
+        names += " +" + std::to_string(active - kMaxListedMods) + " more";
+    }
+    return "Active Mods (" + std::to_string(active) + "): " + names +
+           " (may override combat/EXP cheats)";
+}
+
+void AppendBoosterTailGroups(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    m.sub_rows.push_back(ui::SubViewRow(
+        "Per-Character Level Lock",
+        [&ov] { ov.menu.ShowSubView(ui::SubViewKind::CheatsLevelLock, ui::SubViewKind::Boosters); },
+        [&st] { return LevelLockSummary(st); },
+        "Hold EXP at next level - 1 for individual characters until Masters are unlocked."));
+    m.sub_rows.push_back(ui::SubViewRow(
+        "Party Actions", [&ov]
+        { ov.menu.ShowSubView(ui::SubViewKind::CheatsPartyActions, ui::SubViewKind::Boosters); },
+        {}, "One-shot party restore and currency actions."));
+}
+
+void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
+{
+    m.sub_title = "Cheats";
+    if (AssistsLocked(ov))
+    {
+        return;
+    }
+    if (std::string notice = ActiveModsBannerText(ov); !notice.empty())
+    {
+        ui::Row banner = ui::Header(std::move(notice));
+        banner.help = "External .pk4 mods are enabled in Play > Mods and may override built-in "
+                      "combat, recovery, or EXP rules.";
+        m.sub_rows.push_back(std::move(banner));
+    }
+    for (const CheatGroupSpec& group : kCheatGroups)
     {
         m.sub_rows.push_back(ui::SubViewRow(
-            "Party Editor",
-            [&ov] { ov.menu.ShowSubView(ui::SubViewKind::PartyEditor, ui::SubViewKind::Boosters); },
-            {}, "Edit character levels, base stats, Masters, and move skills to the Skill Note."));
+            group.name,
+            [&ov, kind = group.kind] { ov.menu.ShowSubView(kind, ui::SubViewKind::Boosters); },
+            [&st, &group] { return CheatGroupSummary(group, st); }, group.help));
     }
+    AppendBoosterTailGroups(ov, st, m);
 }
+
+namespace
+{
+struct CategoryTitle
+{
+    ui::SubViewKind kind;
+    const char* title;
+    bool gameplay_assist;
+};
+
+constexpr std::array<CategoryTitle, 7> kCategoryTitles = {{
+    {ui::SubViewKind::GameplaySettings, "Speed & Loading", true},
+    {ui::SubViewKind::RecoverySettings, "Autosave & Rewind", true},
+    {ui::SubViewKind::StartupSettings, "Startup & Title", true},
+    {ui::SubViewKind::DisplayFilters, "Screen Filters", false},
+    {ui::SubViewKind::TextureSettings, "Rendering & Textures", false},
+    {ui::SubViewKind::DisplayColor, "Color & Sync", false},
+    {ui::SubViewKind::DisplayHud, "HUD & Accessibility", false},
+}};
+} // namespace
 
 void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     using Kind = ui::SubViewKind;
-
+    const bool locked = AssistsLocked(ov);
+    if (TryBuildCheatSubView(ov, st, m))
+    {
+        return;
+    }
     if (ov.menu.sub_view == Kind::GameFixes)
     {
         m.sub_title = "Game Fixes";
-        AppendSectionRows(m.sub_rows, st, "fixes", ov.cfg.vanilla);
+        AppendSectionRows(m.sub_rows, st, "fixes", locked);
         return;
     }
     if (ov.menu.sub_view == Kind::QualityOfLife)
     {
-        BuildQualityOfLifeSubView(st, m, ov.cfg.vanilla);
+        BuildQualityOfLifeSubView(st, m, locked);
         return;
     }
-
     if (ov.menu.sub_view == Kind::DisplayExperimental)
     {
         BuildExperimental(ov, st, m);
         return;
     }
-
-    struct CategoryTitle
-    {
-        Kind kind;
-        const char* title;
-    };
-
-    static constexpr std::array<CategoryTitle, 7> kTitles = {{
-        {Kind::GameplaySettings, "Speed & Loading"},
-        {Kind::RecoverySettings, "Autosave & Rewind"},
-        {Kind::StartupSettings, "Startup & Title"},
-        {Kind::DisplayFilters, "Screen Filters"},
-        {Kind::TextureSettings, "Rendering & Textures"},
-        {Kind::DisplayColor, "Color & Sync"},
-        {Kind::DisplayHud, "HUD & Accessibility"},
-    }};
-    for (const auto& entry : kTitles)
+    for (const auto& entry : kCategoryTitles)
     {
         if (entry.kind == ov.menu.sub_view)
         {
             m.sub_title = entry.title;
-            AppendCategoryRows(m.sub_rows, st, entry.kind, ov.cfg.vanilla, &ov.dynamic_choices);
+            AppendCategoryRows(m.sub_rows, st, entry.kind,
+                               entry.gameplay_assist ? locked : ov.cfg.vanilla,
+                               &ov.dynamic_choices);
             return;
         }
     }

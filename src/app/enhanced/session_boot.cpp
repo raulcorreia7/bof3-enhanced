@@ -297,6 +297,29 @@ const char* RngModeLogName(machine::RngMode mode)
 
 // Only inputs to the simulation belong here. The kernel saves the RNG stream
 // and backend in snapshots, while a recording also needs its initial mode.
+void AppendQolFlags(std::string& rules, const CheatSettings& c)
+{
+    const std::pair<std::string_view, bool CheatSettings::*> flags[] = {
+        {"master_learn_all", &CheatSettings::master_learn_all},
+        {"always_run", &CheatSettings::always_run},
+        {"always_sort", &CheatSettings::always_sort},
+        {"uncapped_damage", &CheatSettings::uncapped_damage},
+        {"magic_int_boost", &CheatSettings::magic_int_boost},
+        {"desert_compass", &CheatSettings::desert_compass},
+    };
+    for (const auto& [name, field] : flags)
+    {
+        if (c.*field)
+        {
+            rules += std::format(" {}=true", name);
+        }
+    }
+    if (c.level_lock != 0)
+    {
+        rules += std::format(" level_lock={}", c.level_lock);
+    }
+}
+
 void AppendQolRules(std::string& rules, const CheatSettings& c)
 {
     const CheatSettings retail{};
@@ -325,18 +348,7 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
             rules += std::format(" {}={}", name, c.*field);
         }
     }
-    if (c.master_learn_all)
-    {
-        rules += " master_learn_all=true";
-    }
-    if (c.always_run)
-    {
-        rules += " always_run=true";
-    }
-    if (c.always_sort)
-    {
-        rules += " always_sort=true";
-    }
+    AppendQolFlags(rules, c);
 }
 
 std::string SimulationRules(const Session& app)
@@ -384,10 +396,10 @@ std::string RecordingRules(const Session& app)
 
 void ApplySessionRules(const Session& app)
 {
+    const bool locked = SessionAssistsLocked(app);
     if (app.machine)
     {
-        const machine::RngMode mode =
-            app.options.vanilla ? machine::RngMode::Original : app.settings.rng_mode;
+        const machine::RngMode mode = locked ? machine::RngMode::Original : app.settings.rng_mode;
         app.machine->SetRngMode(mode);
         const bool strict_replay =
             !app.options.input_script.empty() || !app.options.record_input.empty();
@@ -401,23 +413,29 @@ void ApplySessionRules(const Session& app)
     }
     if (app.game && app.game->set_vanilla_mode)
     {
-        app.game->set_vanilla_mode(app.options.vanilla);
+        app.game->set_vanilla_mode(locked);
     }
     if (app.game && app.game->set_item_rollback_fix)
     {
-        app.game->set_item_rollback_fix(!app.options.vanilla && app.settings.fix_item_rollback);
+        app.game->set_item_rollback_fix(!locked && app.settings.fix_item_rollback);
     }
 }
 
 void OnOverlaySettingsChanged(Session& app)
 {
+    const bool locked = SessionAssistsLocked(app);
     const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
     if (app.asset_cache)
     {
         app.asset_cache->SetEnabled(perf.asset_cache);
     }
     app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
-    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    app.cheats.SetHardcoreLocked(locked);
+#ifdef BOF3_MOD_MANAGER
+    app.mods.SetAllowNativeMods((app.options.allow_native_mods || app.settings.allow_native_mods) &&
+                                !locked);
+#endif
+    app.features.OnSettingsAll(app.settings, locked);
     ApplySessionRules(app);
     ApplyGameFixes(app);
     SyncMemCardSelection(app);
@@ -585,6 +603,9 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .force_fast_cd_load = app.options.fast_cd_load,
         .offscreen = app.options.offscreen,
         .vanilla = app.options.vanilla,
+        .is_hardcore = [&app]() { return app.achievements.Hardcore(); },
+        .guides_dir = app.data_dir / "guides",
+        .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
     };
 #ifdef BOF3_MOD_MANAGER
@@ -824,8 +845,11 @@ bool RegisterDisplayAndToolFeatures(Session& app)
 
 bool EnableRunFeatures(Session& app)
 {
+    const bool locked = SessionAssistsLocked(app);
+    app.ra_hardcore_enforced = app.achievements.Hardcore();
     BindFeatureCallbacks(app);
-    if (!app.options.vanilla && !app.features.Start(app.fast_forward))
+    app.cheats.SetHardcoreLocked(locked);
+    if (!locked && !app.features.Start(app.fast_forward))
     {
         return false;
     }
@@ -834,7 +858,7 @@ bool EnableRunFeatures(Session& app)
     {
         return false;
     }
-    app.features.OnSettingsAll(app.settings, app.options.vanilla);
+    app.features.OnSettingsAll(app.settings, locked);
     bool need_disk_worker = false;
     need_disk_worker = need_disk_worker || app.crash_backup.IsEnabled();
     need_disk_worker = need_disk_worker || app.auto_save_area.IsEnabled();
@@ -1457,7 +1481,7 @@ void FatalSessionError(const Session& app, std::string_view sentence)
 
 bool OpenCardSave(Session& app)
 {
-    if (app.options.vanilla || !app.machine || !app.machine->CanSnapshot() ||
+    if (SessionAssistsLocked(app) || !app.machine || !app.machine->CanSnapshot() ||
         !app.game->open_card_save || !app.game->open_card_save())
     {
         return false;
@@ -1521,6 +1545,30 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
         .cheat_item_mult = cheats.item_multiplier,
         .rng_mode = static_cast<int>(rng_mode),
     });
+}
+
+bool SessionAssistsLocked(const Session& app) noexcept
+{
+    return app.options.vanilla || app.achievements.Hardcore();
+}
+
+void SyncSessionAssistPolicy(Session& app)
+{
+    const bool hardcore = app.achievements.Hardcore();
+    if (hardcore == app.ra_hardcore_enforced)
+    {
+        return;
+    }
+    app.ra_hardcore_enforced = hardcore;
+    OnOverlaySettingsChanged(app);
+    if (hardcore)
+    {
+        app.cheats.Disable();
+        app.rewind.Disable();
+        app.fast_forward.Disable();
+        app.battle_ff.Disable();
+        app.fast_story.Disable();
+    }
 }
 
 } // namespace engine

@@ -112,12 +112,13 @@ void ToastParty(OverlayState& ov, std::string message)
 
 [[nodiscard]] ui::Row PartyLevelLockRow(OverlayState& ov, int char_idx)
 {
-    const int bit = 1 << char_idx;
+    const unsigned bit = 1U << static_cast<unsigned>(char_idx);
     return ui::Choice(
         "Lock Level (0 EXP)", {"Off", "On"},
         [&ov, bit]
         {
-            return ov.cfg.settings != nullptr && (ov.cfg.settings->cheats.level_lock & bit) != 0
+            return ov.cfg.settings != nullptr &&
+                           (static_cast<unsigned>(ov.cfg.settings->cheats.level_lock) & bit) != 0U
                        ? 1
                        : 0;
         },
@@ -127,16 +128,12 @@ void ToastParty(OverlayState& ov, std::string message)
             {
                 return;
             }
-            if (locked != 0)
-            {
-                ov.cfg.settings->cheats.level_lock |= bit;
-            }
-            else
-            {
-                ov.cfg.settings->cheats.level_lock &= ~bit;
-            }
+            const auto cur = static_cast<unsigned>(ov.cfg.settings->cheats.level_lock);
+            ov.cfg.settings->cheats.level_lock =
+                static_cast<int>(locked != 0 ? (cur | bit) : (cur & ~bit));
         },
-        "Freeze EXP gains for this character from battles and Bench EXP.");
+        "Hold EXP at next level - 1 for this character until unlocked (safe for waiting on "
+        "Masters).");
 }
 
 void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
@@ -421,7 +418,7 @@ void AppendPartyEditorCharacterRows(OverlayState& ov, const machine::PartyEditor
 
 [[nodiscard]] bool HasPartyEditor(const OverlayState& ov) noexcept
 {
-    return !ov.cfg.vanilla && ov.cfg.game != nullptr &&
+    return !AssistsLocked(ov) && ov.cfg.game != nullptr &&
            ov.cfg.game->gameplay.party_editor.character_count != nullptr &&
            ov.cfg.game->gameplay.party_editor.read_character != nullptr;
 }

@@ -26,6 +26,7 @@
 #include "ui/screens/console.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
+#include "ui/screens/pocket_guide.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
@@ -213,8 +214,9 @@ bool NeedsOverlayUi(const OverlayState& ov) noexcept
         return true;
     }
     const Settings* st = ov.cfg.settings;
-    return st != nullptr &&
-           (st->metrics_hud_mode > 0 || st->input_display || st->info_panel || st->flash_reduction);
+    return st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
+                             (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass) ||
+                             st->flash_reduction);
 }
 
 bool EnsureOverlayBackend(OverlayState& ov)
@@ -474,26 +476,53 @@ const frontend::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexc
 bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
 {
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
-                         ov.mode == OverlayMode::Console;
+                         ov.mode == OverlayMode::Console || ov.mode == OverlayMode::PocketGuide;
     const bool has_hud =
-        (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel)) ||
+        (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
+                           (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass))) ||
         ov.mode == OverlayMode::QuickPause || ov.mode == OverlayMode::RewindBar ||
         !ov.card_save.status_label.empty() || !ov.toasts.empty() || ActiveTouchPad(ov) != nullptr;
     return !covered && has_hud;
 }
 
+bool FilterDesertCompassLines(machine::InfoPanel& out) noexcept
+{
+    std::size_t kept = 0U;
+    for (std::size_t i = 0U; i < out.line_count && i < machine::kInfoPanelLines; ++i)
+    {
+        const std::string_view line(out.lines[i]);
+        if (line.starts_with("Water ") || line.starts_with("Compass:") ||
+            line.starts_with("Route:"))
+        {
+            if (kept != i)
+            {
+                std::ranges::copy(out.lines[i], out.lines[kept]);
+            }
+            ++kept;
+        }
+    }
+    out.line_count = kept;
+    return kept > 0U;
+}
+
 bool ReadInfoPanel(const OverlayState& ov, const Settings* st, machine::InfoPanel& out)
 {
     const auto* game = ov.cfg.game;
-    return st != nullptr && st->info_panel && !ov.cfg.vanilla && game != nullptr &&
-           game->gameplay.read_info_panel != nullptr && game->gameplay.read_info_panel(out);
+    const bool want_panel = st != nullptr && (st->info_panel || st->cheats.desert_compass) &&
+                            !overlay_detail::AssistsLocked(ov) && game != nullptr &&
+                            game->gameplay.read_info_panel != nullptr;
+    if (!want_panel || !game->gameplay.read_info_panel(out))
+    {
+        return false;
+    }
+    return st->info_panel ? true : FilterDesertCompassLines(out);
 }
 
 void PollGameNotices(OverlayState& ov)
 {
     const auto* game = ov.cfg.game;
     const Settings* st = ov.cfg.settings;
-    if (st == nullptr || !st->master_alert || ov.cfg.vanilla ||
+    if (st == nullptr || !st->master_alert || overlay_detail::AssistsLocked(ov) ||
         ov.boot_phase != BootPhase::Running || game == nullptr ||
         game->gameplay.poll_notice == nullptr)
     {
@@ -580,7 +609,14 @@ std::vector<DynamicChoice> RadialSlotChoices()
     }
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (overlay_detail::IsRadialSetting(spec))
+        if (!overlay_detail::IsRadialSetting(spec))
+        {
+            continue;
+        }
+        // Avoid duplicating settings that already have a dedicated radial command.
+        const bool dup_cmd = std::ranges::any_of(out, [&spec](const DynamicChoice& c)
+                                                 { return c.label == spec.label; });
+        if (!dup_cmd)
         {
             out.push_back(
                 {std::string("setting:") + std::string(spec.id), std::string(spec.label)});
@@ -611,6 +647,17 @@ void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
     }
 }
 
+void ShowForcedCaptureSubView(OverlayState& ov, ui::SubViewKind sub)
+{
+    if (sub == ui::SubViewKind::CheatsBattle || sub == ui::SubViewKind::CheatsLevelLock)
+    {
+        ov.menu.ShowSubView(ui::SubViewKind::Boosters);
+        ov.menu.ShowSubView(sub, ui::SubViewKind::Boosters);
+        return;
+    }
+    ov.menu.ShowSubView(sub);
+}
+
 void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
 {
     struct CaptureRoute
@@ -621,7 +668,7 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
         bool adv;
     };
 
-    static constexpr std::array<CaptureRoute, 15> kRoutes = {{
+    static constexpr std::array<CaptureRoute, 17> kRoutes = {{
         {"gameplay", OverlayTab::Gameplay, ui::SubViewKind::None, false},
         {"display", OverlayTab::Display, ui::SubViewKind::None, false},
         {"experimental", OverlayTab::Display, ui::SubViewKind::DisplayExperimental, false},
@@ -632,10 +679,12 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
         {"developer", OverlayTab::Developer, ui::SubViewKind::None, false},
         {"saves", OverlayTab::Play, ui::SubViewKind::SaveStates, false},
         {"boosters", OverlayTab::Gameplay, ui::SubViewKind::Boosters, false},
+        {"cheats_battle", OverlayTab::Gameplay, ui::SubViewKind::CheatsBattle, false},
+        {"cheats_level_lock", OverlayTab::Gameplay, ui::SubViewKind::CheatsLevelLock, false},
         {"qol", OverlayTab::Gameplay, ui::SubViewKind::QualityOfLife, false},
         {"party_editor", OverlayTab::Gameplay, ui::SubViewKind::PartyEditor, false},
         {"memcards", OverlayTab::Gameplay, ui::SubViewKind::MemoryCards, false},
-        {"mods", OverlayTab::Gameplay, ui::SubViewKind::Mods, false},
+        {"mods", OverlayTab::Play, ui::SubViewKind::Mods, false},
         {"radial_slots", OverlayTab::Controls, ui::SubViewKind::RadialSlots, false},
     }};
     ov.menu_alpha = 1.0F;
@@ -649,7 +698,7 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
         if (s == r.name)
         {
             ov.menu.tab = static_cast<int>(r.tab);
-            ov.menu.ShowSubView(r.sub);
+            ShowForcedCaptureSubView(ov, r.sub);
             ov.menu.advanced_open[static_cast<std::size_t>(r.tab)] = r.adv;
             return;
         }
@@ -668,16 +717,29 @@ void DrawForcedConsoleCapture(OverlayState& ov)
                     overlay_detail::ActiveTheme(ov));
 }
 
-void DrawForcedCaptureSurface(OverlayState& ov)
+void DrawForcedPocketGuideCapture(OverlayState& ov, bool open_reader)
 {
-    std::string_view s = ov.cfg.initial_surface;
-    constexpr std::string_view kPadSuffix = "_pad";
-    if (s.ends_with(kPadSuffix))
+    overlay_detail::EnsureSkinAtlasLoaded(ov);
+    if (!ov.pocket_guide.initialized)
     {
-        ov.last_input_gamepad = true;
-        ov.pad_device = ui::Device::PlayStation;
-        s.remove_suffix(kPadSuffix.size());
+        std::vector<std::filesystem::path> dirs;
+        if (!ov.cfg.guides_dir.empty())
+        {
+            dirs.push_back(ov.cfg.guides_dir);
+        }
+        ov.pocket_guide.Open(std::move(dirs), {});
     }
+    if (open_reader && !ov.pocket_guide.in_reader)
+    {
+        ov.pocket_guide.OpenReader();
+    }
+    const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
+    ui::DrawPocketGuide(c, ov.pocket_guide, overlay_detail::ActiveDevice(ov), ov.bindings,
+                        overlay_detail::ActiveTheme(ov));
+}
+
+bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
+{
     if (s == "boot")
     {
         overlay_detail::DrawBootCardFrame(
@@ -687,19 +749,24 @@ void DrawForcedCaptureSurface(OverlayState& ov)
             "window, "
             "or enter a path.",
             false);
-        return;
+        return true;
     }
     if (s == "radial" || s == "radial_speed")
     {
         constexpr int kBottomWedge = 3;
         ov.radial.hovered = s == "radial_speed" ? kBottomWedge : 0;
         overlay_detail::DrawRadialMode(ov);
-        return;
+        return true;
     }
     if (s == "console")
     {
         DrawForcedConsoleCapture(ov);
-        return;
+        return true;
+    }
+    if (s == "pocket_guide" || s == "pocket_guide_reader")
+    {
+        DrawForcedPocketGuideCapture(ov, s == "pocket_guide_reader");
+        return true;
     }
     if (s == "toast")
     {
@@ -711,6 +778,23 @@ void DrawForcedCaptureSurface(OverlayState& ov)
             ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * kToastMidLifeFrac;
         }
         DrawGameOverlays(ov);
+        return true;
+    }
+    return false;
+}
+
+void DrawForcedCaptureSurface(OverlayState& ov)
+{
+    std::string_view s = ov.cfg.initial_surface;
+    constexpr std::string_view kPadSuffix = "_pad";
+    if (s.ends_with(kPadSuffix))
+    {
+        ov.last_input_gamepad = true;
+        ov.pad_device = ui::Device::PlayStation;
+        s.remove_suffix(kPadSuffix.size());
+    }
+    if (TryDrawForcedSpecialSurface(ov, s))
+    {
         return;
     }
     ConfigureForcedMenuCapture(ov, s);
@@ -725,12 +809,29 @@ ui::NavMask SampleHeldNav(const OverlayState& ov)
     ui::NavMask held = ui::SampleNav(
         overlay_detail::ActivePadState(ov), keys, count,
         core::Clamp(ov.bindings.sticks.left_deadzone, kNavDeadzoneMin, kNavDeadzoneMax));
-    if (ov.mode == OverlayMode::MainMenu && keys != nullptr && count > SDL_SCANCODE_TAB &&
-        keys[SDL_SCANCODE_TAB])
+    const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0U;
+    const bool tab_nav_mode =
+        ov.mode == OverlayMode::MainMenu ||
+        (ov.mode == OverlayMode::PocketGuide && !ov.pocket_guide.search_active);
+    if (tab_nav_mode && keys != nullptr && count > SDL_SCANCODE_TAB && keys[SDL_SCANCODE_TAB])
     {
-        const auto direction =
-            (SDL_GetModState() & SDL_KMOD_SHIFT) != 0U ? ui::NavKey::TabPrev : ui::NavKey::TabNext;
+        const auto direction = shift ? ui::NavKey::TabPrev : ui::NavKey::TabNext;
         held |= ui::Bit(direction);
+    }
+    if (ov.mode == OverlayMode::MainMenu && ov.menu.IsEditing() && shift)
+    {
+        auto mask = static_cast<unsigned>(held);
+        const auto left_bit = static_cast<unsigned>(ui::Bit(ui::NavKey::Left));
+        const auto right_bit = static_cast<unsigned>(ui::Bit(ui::NavKey::Right));
+        if ((mask & left_bit) != 0U)
+        {
+            mask = (mask & ~left_bit) | static_cast<unsigned>(ui::Bit(ui::NavKey::CoarsePrev));
+        }
+        if ((mask & right_bit) != 0U)
+        {
+            mask = (mask & ~right_bit) | static_cast<unsigned>(ui::Bit(ui::NavKey::CoarseNext));
+        }
+        held = static_cast<ui::NavMask>(mask);
     }
     return held;
 }
@@ -739,8 +840,8 @@ void HandleOverlayHotkeys(OverlayState& ov, RouterOutput router)
 {
     // Escape also defaults to the menu toggle. Let navigation unwind one level.
     constexpr ActionMask kMenu = ActionBit(InputAction::Menu);
-    if (ov.mode == OverlayMode::MainMenu && (router.shell_triggers & kMenu) != 0U &&
-        SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE])
+    if ((ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::PocketGuide) &&
+        (router.shell_triggers & kMenu) != 0U && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE])
     {
         router.shell_triggers &= ~kMenu;
     }
@@ -759,6 +860,7 @@ ui::Device PadDeviceForKind(PadKind k) noexcept
 void UpdateNav(OverlayState& ov, float dt)
 {
     ov.nav_fired = 0;
+    ov.menu.step_multiplier = 1;
     if (ov.cfg.input != nullptr)
     {
         ov.pad_device = PadDeviceForKind(ov.cfg.input->ActivePadKind());
@@ -774,6 +876,7 @@ void UpdateNav(OverlayState& ov, float dt)
         return;
     }
     ov.nav_fired = ov.nav.Update(held, dt);
+    ov.menu.step_multiplier = ov.nav.StepMultiplier(ov.nav_fired);
 }
 
 void DrawActiveOverlayLayers(OverlayState& ov)
@@ -802,6 +905,10 @@ void DrawActiveOverlayLayers(OverlayState& ov)
     if (ov.mode == OverlayMode::Console)
     {
         overlay_detail::DrawConsoleMode(ov);
+    }
+    if (ov.mode == OverlayMode::PocketGuide)
+    {
+        overlay_detail::DrawPocketGuideMode(ov);
     }
     DrawGameOverlays(ov, mode_before_menus != OverlayMode::RewindBar);
 }
@@ -937,7 +1044,8 @@ bool OverlayIsPaused(const OverlayState& ov) noexcept
 bool IsInteractiveMode(OverlayMode mode) noexcept
 {
     return mode == OverlayMode::MainMenu || mode == OverlayMode::RewindBar ||
-           mode == OverlayMode::Radial || mode == OverlayMode::Console;
+           mode == OverlayMode::Radial || mode == OverlayMode::Console ||
+           mode == OverlayMode::PocketGuide;
 }
 
 const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept
@@ -1048,7 +1156,13 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
     {
         ov.radial = RadialMenuState{.open = true};
     }
-    if (next != OverlayMode::Console && ov.active_backend != nullptr)
+    if (prev == OverlayMode::PocketGuide && next != OverlayMode::PocketGuide)
+    {
+        ov.pocket_guide.FlushBookmarks();
+        ov.pocket_guide.search_active = false;
+    }
+    if (next != OverlayMode::Console && next != OverlayMode::PocketGuide &&
+        ov.active_backend != nullptr)
     {
         ov.active_backend->SetTextInputActive(false);
     }
@@ -1177,6 +1291,7 @@ void OverlayController::Close()
     ov.text_revision = 0;
     ov.slot_operation.reset();
     ov.card_save = {};
+    ov.pocket_guide.FlushBookmarks();
     FlushPendingSettingsSave(ov, true, 0U);
     frontend::SetOverlayHooks(nullptr);
     frontend::SetHostEventListener(frontend::HostEventPriority::Overlay, nullptr);

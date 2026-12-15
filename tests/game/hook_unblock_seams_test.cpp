@@ -162,6 +162,18 @@ void TestCapAndVanillaBypass()
     game::SetVanillaMode(false);
     game::ClearHookCap("hp");
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
+
+    // Uncapped 32767 damage cap toggle via HOOK_CAP("damage", 9999) + --vanilla bypass
+    constexpr std::int64_t kUncappedDamage = 32767;
+    game::ClearAllUnblockHooks();
+    Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
+    game::SetHookCap("damage", kUncappedDamage);
+    Check(Port_HookCap("damage", kRetailDamage) == kUncappedDamage);
+    game::SetVanillaMode(true);
+    Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
+    game::SetVanillaMode(false);
+    game::ClearHookCap("damage");
+    Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
     game::ClearAllUnblockHooks();
 }
 

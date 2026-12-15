@@ -62,6 +62,9 @@ struct CheatSettings
     bool keep_fishing_lure = false;
     bool master_learn_all = false;
     bool free_skill_notes = false;
+    bool uncapped_damage = false;
+    bool magic_int_boost = false;
+    bool desert_compass = false;
     int level_lock = 0;
 
     [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;
@@ -82,7 +85,13 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
 
-    void Enable() override { m_enabled = true; }
+    void Enable() override
+    {
+        if (!m_hardcore_locked)
+        {
+            m_enabled = true;
+        }
+    }
 
     void Disable() override
     {
@@ -94,6 +103,17 @@ public:
         m_restore_party_pending = false;
         m_max_zenny_pending = false;
     }
+
+    void SetHardcoreLocked(bool locked) noexcept
+    {
+        m_hardcore_locked = locked;
+        if (m_hardcore_locked)
+        {
+            Disable();
+        }
+    }
+
+    [[nodiscard]] bool IsHardcoreLocked() const noexcept { return m_hardcore_locked; }
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
@@ -107,12 +127,20 @@ public:
 
     void RequestRestoreParty() noexcept
     {
+        if (m_hardcore_locked)
+        {
+            return;
+        }
         m_restore_party_pending = true;
         m_enabled = true;
     }
 
     void RequestMaxZenny() noexcept
     {
+        if (m_hardcore_locked)
+        {
+            return;
+        }
         m_max_zenny_pending = true;
         m_enabled = true;
     }
@@ -133,6 +161,7 @@ private:
     engine::Settings* m_target_settings = nullptr;
     CheatSettings m_settings{};
     bool m_enabled = false;
+    bool m_hardcore_locked = false;
     bool m_restore_party_pending = false;
     bool m_max_zenny_pending = false;
 };

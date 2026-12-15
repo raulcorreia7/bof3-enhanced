@@ -11,6 +11,7 @@
 #include "ui/screens/console.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
+#include "ui/screens/pocket_guide.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/skin_atlas.h"
@@ -56,6 +57,7 @@ enum class OverlayMode : std::uint8_t
     Radial,
     QuickPause,
     Console,
+    PocketGuide,
 };
 
 struct BootPromptState
@@ -132,6 +134,7 @@ struct OverlayState
     ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
     ui::ConsoleState console;
+    ui::PocketGuideState pocket_guide;
 
     OverlayMode mode = OverlayMode::Hidden;
     TitleSettingsState title_settings;
@@ -194,6 +197,12 @@ inline constexpr float kHalf = 0.5F;
 
 [[nodiscard]] bool OverlayIsPaused(const OverlayState& ov) noexcept;
 [[nodiscard]] bool IsInteractiveMode(OverlayMode mode) noexcept;
+
+[[nodiscard]] inline bool AssistsLocked(const OverlayState& ov) noexcept
+{
+    return ov.cfg.vanilla || ov.cfg.ra_hardcore || (ov.cfg.is_hardcore && ov.cfg.is_hardcore());
+}
+
 [[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;
 [[nodiscard]] PadDeviceState ActivePadState(const OverlayState& ov);
 
@@ -270,6 +279,7 @@ enum class OverlayCommand : std::uint8_t
     PromptReturnToTitle,
     ReturnToTitle,
     CardSave,
+    TogglePocketGuide,
     Count,
 };
 
@@ -300,6 +310,8 @@ void OpenReturnToTitleDialog(OverlayState& ov);
 
 void OpenConsole(OverlayState& ov);
 void DrawConsoleMode(OverlayState& ov);
+void OpenPocketGuide(OverlayState& ov);
+void DrawPocketGuideMode(OverlayState& ov);
 void EnsureSkinAtlasLoaded(OverlayState& ov);
 void TickSkinIdleEviction(OverlayState& ov, float dt_sec);
 void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id);

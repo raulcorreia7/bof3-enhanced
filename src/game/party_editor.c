@@ -626,3 +626,37 @@ void Bof3PartyEditorWriteZenny(uint32_t amount)
 {
     g_SaveData.zenny = amount > kMaxZenny ? kMaxZenny : amount;
 }
+
+uint32_t Bof3PartyEditorNextLevelExp(int index)
+{
+    if (index < 0 || index >= LEVEL_GROWTH_CHARACTER_COUNT)
+    {
+        return 0U;
+    }
+    const unsigned level = g_SaveData.characters[index].level;
+    if (level == 0U || level >= LEVEL_GROWTH_LEVEL_COUNT)
+    {
+        return 0U;
+    }
+    uint32_t total = 0U;
+    for (unsigned lvl = 1U; lvl <= level && lvl < LEVEL_GROWTH_LEVEL_COUNT; ++lvl)
+    {
+        total += g_LevelGrowth[index][lvl].exp;
+    }
+    return total;
+}
+
+int Bof3AbilityIsOffensiveMagic(int ability_id)
+{
+    if (ability_id <= 0 || ability_id >= ABILITY_COUNT)
+    {
+        return 0;
+    }
+    const Ability* ab = &g_Abilities[ability_id];
+    const u8 kind = ab->type & 0x3U;
+    if ((ab->ability_flags & ABILITY_PHYSICAL) != 0U)
+    {
+        return 0;
+    }
+    return (kind == ABILITY_TYPE_ATTACK || kind == ABILITY_TYPE_SKILL) ? 1 : 0;
+}
