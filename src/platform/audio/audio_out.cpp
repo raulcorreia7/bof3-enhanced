@@ -411,7 +411,10 @@ void AudioOut::Close()
         SDL_RemoveEventWatch(WatchAudioAppEvent, this);
         m_event_watch_installed = false;
     }
-    m_stream.reset();
+    {
+        const std::scoped_lock lock(m_stream_mutex);
+        m_stream.reset();
+    }
     m_use_float = false;
     m_paused.store(false, std::memory_order_release);
     m_in_background.store(false, std::memory_order_release);
@@ -468,7 +471,12 @@ bool AudioOut::IsOutputMuted() const
 void AudioOut::SetPaused(bool paused)
 {
     const bool prev = m_paused.exchange(paused, std::memory_order_acq_rel);
-    if (prev == paused || !m_stream)
+    if (prev == paused)
+    {
+        return;
+    }
+    const std::scoped_lock lock(m_stream_mutex);
+    if (!m_stream)
     {
         return;
     }
@@ -477,7 +485,6 @@ void AudioOut::SetPaused(bool paused)
         (void)SDL_PauseAudioStreamDevice(m_stream.get());
         return;
     }
-    // A suspended device never observed the pause in its callback.
     m_resampler.RequestRefill();
     (void)SDL_ResumeAudioStreamDevice(m_stream.get());
 }
@@ -499,6 +506,7 @@ bool AudioOut::IsLowPassEnabled() const noexcept
 
 void AudioOut::SetDeviceName(std::string_view name)
 {
+    const std::scoped_lock lock(m_stream_mutex);
     if (m_device_name == name)
     {
         return;
@@ -620,6 +628,7 @@ void AudioOut::ArmSmoothRamp()
 void AudioOut::Flush()
 {
     m_resampler.Flush();
+    const std::scoped_lock lock(m_stream_mutex);
     if (m_stream)
     {
         (void)SDL_ClearAudioStream(m_stream.get());

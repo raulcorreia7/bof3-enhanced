@@ -46,7 +46,7 @@ def validate(path: Path) -> None:
             or not isinstance(pack_id, str)
             or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", pack_id)
             or pack_id.startswith("locale-")
-            or path.name != f"bof3-{pack_id}.pk4"
+            or path.name not in {f"{pack_id}.pk4", f"bof3-{pack_id}.pk4"}
             or len(kind) != 1
         ):
             raise ValueError("expected a v1 selectable mod whose ID matches the archive name")

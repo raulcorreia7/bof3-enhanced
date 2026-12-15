@@ -99,6 +99,7 @@ private:
         bool active = false;
     };
 
+    std::mutex m_stream_mutex;
     UniqueAudioStream m_stream;
     std::string m_device_name;
     std::array<float, 2> m_lp_state{0.0F, 0.0F};

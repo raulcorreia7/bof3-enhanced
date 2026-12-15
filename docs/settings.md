@@ -82,10 +82,6 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 - On **Save State** and **Load State**, the same controls change the quick slot. All other actions
   leave the slot alone.
 
-**Gameplay → Autosave & Rewind → Rewind Memory** limits the compressed history to 8–256 MiB. It
-starts at 32 MiB. Increasing it preserves recorded history. Lowering it removes the oldest snapshots
-first. The number of seconds depends on the scene.
-
 <!-- BEGIN GENERATED:controls -->
 
 | action             | keyboard        | gamepad                           |

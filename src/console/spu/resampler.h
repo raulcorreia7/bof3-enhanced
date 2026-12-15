@@ -72,7 +72,7 @@ private:
                                            float target_gain, double step,
                                            std::uint32_t refill_threshold);
     void ResetBufferState(std::uint32_t target);
-    void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r);
+    void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r, std::uint32_t flush_epoch);
     [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused);
     void EnterUnderrun(bool paused);
     void StartCrossfade();

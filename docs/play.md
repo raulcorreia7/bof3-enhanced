@@ -68,10 +68,9 @@ again to cancel. Use **Continue** to load memory cards across builds.
 
 For a save state, start the build that created it and choose **Play → Save States**. States saved at
 the main gameplay loop can load directly from the title screen. Enable **Gameplay → Saving &
-Recovery → Rewind History** to scrub back with **F4**, and **Crash Backup** to recover after an
-unexpected exit. After a crash or hang, the next launch writes a sanitized offline
-`<bundle>.share.zip` (without saves, snapshots, or private paths) in your crashes folder.
-[Saves and the overlay](docs/settings.md#saves-and-the-overlay)
+Recovery → Crash Backup** to recover after an unexpected exit. After a crash or hang, the next
+launch writes a sanitized offline `<bundle>.share.zip` (without saves, snapshots, or private paths)
+in your crashes folder. [Saves and the overlay](settings.md#saves-and-the-overlay)
 
 ## Troubleshooting
 

@@ -195,7 +195,7 @@ def main():
     parser.add_argument(
         "--mods-dir",
         type=Path,
-        help="Directory of optional non-language bof3-*.pk4 packs to bundle in Enhanced",
+        help="Directory of optional non-language *.pk4 packs to bundle in Enhanced",
     )
     args = parser.parse_args()
     build = args.build.resolve()
@@ -218,9 +218,15 @@ def main():
     if args.mods_dir is not None:
         if cache.get("BOF3_PK4") != "ON":
             parser.error("Configure -DBOF3_PK4=ON to bundle optional packs.")
-        mods = sorted(path for path in args.mods_dir.glob("bof3-*.pk4") if path.is_file())
+        mods = sorted(
+            path
+            for path in args.mods_dir.glob("*.pk4")
+            if path.is_file()
+            and path.name != "languages.pk4"
+            and not path.name.startswith("bof3-locale-")
+        )
         if not mods:
-            parser.error(f"No optional non-language bof3-*.pk4 packs in {args.mods_dir}.")
+            parser.error(f"No optional non-language *.pk4 packs in {args.mods_dir}.")
     api = cache["ANDROID_PLATFORM"].removeprefix("android-")
     abi = cache["ANDROID_ABI"]
     if abi not in ("arm64-v8a", "x86_64") or int(api) < 24:
