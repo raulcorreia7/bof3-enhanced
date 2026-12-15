@@ -21,8 +21,8 @@ import java.util.concurrent.Executors;
 
 public final class Launcher extends Activity {
     private static final int PICK_FOLDER = 1;
-    private static final ExecutorService IMPORTS = Executors.newSingleThreadExecutor();
 
+    private ExecutorService imports;
     private TextView status;
     private Button select;
 
@@ -32,6 +32,7 @@ public final class Launcher extends Activity {
             play();
             return;
         }
+        imports = Executors.newSingleThreadExecutor();
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -73,7 +74,7 @@ public final class Launcher extends Activity {
         Uri tree = data.getData();
         select.setEnabled(false);
         status.setText("Copying and verifying the disc…");
-        IMPORTS.execute(() -> {
+        imports.execute(() -> {
             try {
                 if (!Disc.cue(getFilesDir()).isFile()) importFolder(tree);
                 runOnUiThread(() -> {
@@ -86,6 +87,14 @@ public final class Launcher extends Activity {
                 });
             }
         });
+    }
+
+    @Override protected void onDestroy() {
+        if (imports != null) {
+            imports.shutdownNow();
+            imports = null;
+        }
+        super.onDestroy();
     }
 
     private void importFolder(Uri tree) throws IOException {

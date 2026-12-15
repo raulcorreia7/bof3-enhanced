@@ -31,13 +31,13 @@ jobs:
         run: make android-test
       - name: Build Enhanced Android arm64 APK
         run: |
-          make android ANDROID_EDITION=enhanced JOBS=3 \
+          make android JOBS=3 \
             ANDROID_PYTHON="$PWD/build/py/bin/python" \
             ANDROID_NDK_HOME='$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)'
       - name: Checksums
         run: |
           mkdir -p build/android-dist
-          cp build/android-arm64-v8a-enhanced/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
+          cp build/android-arm64-v8a/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
           cd build/android-dist
           sha256sum bof3-*.apk > SHA256SUMS-android.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
