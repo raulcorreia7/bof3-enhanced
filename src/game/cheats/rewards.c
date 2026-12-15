@@ -16,7 +16,7 @@ enum
     kBattleRewardCeiling = (UINT16_MAX + 1U) * kVictoryPayoutSteps - 1U,
     kChanceCeiling = 255,
     kStealCeiling = 256,
-    kStealPityStep = 51,
+    kStealPitySteps = 4,
     kStealEnemySlots = 8,
     kLearnAbilitySlots = 256,
     kLearnPityMaxShift = 7,
@@ -53,6 +53,7 @@ static RewardsLevelUpFn s_level_up_fn = 0;
 static RewardsLevelUpFn s_level_up_note_fn = 0;
 static RewardsAutoSortFn s_auto_sort_fn = 0;
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
+static int s_last_steal_slot = -1;
 static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
 static uint32_t s_step_regen_counter = 0;
@@ -149,6 +150,10 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     {
         out.item_multiplier = 1;
     }
+    if (out.fish_multiplier <= 0)
+    {
+        out.fish_multiplier = 1;
+    }
     if (out.encounter_rate_percent == 0 && !out.no_random_encounters &&
         in->encounter_rate_percent == 0 && in->ap_cost_percent == 0 && in->shop_buy_percent == 0 &&
         in->shop_sell_percent == 0 && in->fairy_speed == 0)
@@ -194,6 +199,7 @@ void Rewards_ResetRuntime(void)
     {
         s_steal_misses[i] = 0;
     }
+    s_last_steal_slot = -1;
     for (i = 0; i < kLearnAbilitySlots; ++i)
     {
         s_learn_attempts[i] = 0;
@@ -420,16 +426,21 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
     }
     switch (s_options.steal_rate_mode)
     {
-    case 1: /* pity: +20% per failed steal attempt on this enemy slot */
+    case 1:
     {
+        static const int64_t kStealPityBonus[kStealPitySteps] = {0, 64, 144, 256};
         int64_t bonus = 0;
         if (enemy_slot >= 0 && enemy_slot < kStealEnemySlots)
         {
-            bonus = (int64_t)s_steal_misses[enemy_slot] * kStealPityStep;
-            if (s_steal_misses[enemy_slot] < 5)
+            const uint8_t misses = s_steal_misses[enemy_slot];
+            const unsigned idx =
+                misses < (uint8_t)kStealPitySteps ? (unsigned)misses : (unsigned)(kStealPitySteps - 1);
+            bonus = kStealPityBonus[idx];
+            if (s_steal_misses[enemy_slot] < (uint8_t)(kStealPitySteps - 1))
             {
                 s_steal_misses[enemy_slot]++;
             }
+            s_last_steal_slot = enemy_slot;
         }
         return Cap(threshold + bonus, kStealCeiling);
     }
@@ -577,13 +588,14 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         const int source = va_arg(context, int);
         const int category = va_arg(context, int);
         const int item_id = va_arg(context, int);
-        if (source == SOURCE_STEAL)
+        if (source == SOURCE_STEAL && s_last_steal_slot >= 0 &&
+            s_last_steal_slot < kStealEnemySlots)
         {
-            unsigned i;
-            for (i = 0; i < kStealEnemySlots; ++i)
-            {
-                s_steal_misses[i] = 0;
-            }
+            s_steal_misses[s_last_steal_slot] = 0;
+        }
+        if (source == SOURCE_FISHING && s_options.fish_multiplier > 1)
+        {
+            return Multiply(value, s_options.fish_multiplier, kItemStackCeiling);
         }
         return FilterItemCount(value, category, item_id);
     }
@@ -619,6 +631,8 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         return Rewards_MasterLevels(value);
     case HOOK_MASTER_TEACH_AGAIN:
         return s_options.master_learn_all != 0U ? 1 : value;
+    case HOOK_SKILL_INK_FREE:
+        return s_options.free_skill_notes != 0U ? 1 : value;
     case HOOK_AP_COST:
         return FilterApCost(value, s_options.ap_cost_percent);
     case HOOK_DRAGON_AP_COST:
@@ -848,11 +862,6 @@ int Rewards_OnEvent(int id, va_list context)
     {
     case HOOK_BATTLE_START:
     {
-        unsigned i;
-        for (i = 0; i < kStealEnemySlots; ++i)
-        {
-            s_steal_misses[i] = 0;
-        }
         s_last_battle_exp = 0;
         break;
     }
@@ -867,21 +876,12 @@ int Rewards_OnEvent(int id, va_list context)
     }
     case HOOK_ENEMY_SPAWN:
     {
-        const int slot = va_arg(context, int);
-        if (slot >= 0 && slot < kStealEnemySlots)
-        {
-            s_steal_misses[slot] = 0;
-        }
+        (void)va_arg(context, int);
         break;
     }
     case HOOK_BATTLE_END:
     {
         const int result = va_arg(context, int);
-        unsigned i;
-        for (i = 0; i < kStealEnemySlots; ++i)
-        {
-            s_steal_misses[i] = 0;
-        }
         if (result == kBattleVictory)
         {
             ApplyBenchExpShare();

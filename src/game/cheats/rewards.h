@@ -16,6 +16,7 @@ extern "C"
         int32_t zenny_multiplier;
         int32_t drop_rate_multiplier;
         int32_t item_multiplier;
+        int32_t fish_multiplier;
         uint8_t bounty;
         uint8_t second_wind;
         uint8_t shared_training;
@@ -38,6 +39,7 @@ extern "C"
         int32_t desert_water_mode;
         uint8_t always_run;
         uint8_t master_learn_all;
+        uint8_t free_skill_notes;
         uint8_t always_sort;
         uint32_t level_lock;
     } RewardOptions;

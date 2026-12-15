@@ -76,6 +76,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .currency_multiplier = m_settings.zenny_multiplier,
         .drop_rate_multiplier = m_settings.drop_rate_multiplier,
         .item_multiplier = m_settings.item_multiplier,
+        .fish_multiplier = m_settings.fish_multiplier,
         .encounter_rate_percent = m_settings.encounter_rate,
         .bench_exp_percent = m_settings.bench_exp_percent,
         .learn_rate_mode = m_settings.learn_rate_mode,
@@ -98,6 +99,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .second_wind = m_settings.second_wind,
         .shared_training = m_settings.shared_training,
         .master_learn_all = m_settings.master_learn_all,
+        .free_skill_notes = m_settings.free_skill_notes,
         .level_lock = static_cast<std::uint32_t>(m_settings.level_lock),
     };
 }
@@ -110,6 +112,8 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     m_settings.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
     m_settings.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);
     m_settings.item_multiplier = ClampCheatMultiplier(settings.item_multiplier);
+    m_settings.fish_multiplier =
+        core::Clamp(settings.fish_multiplier, kMinCheatMultiplier, kMaxFishMultiplier);
     m_settings.encounter_rate = core::Clamp(settings.encounter_rate, 0, kMaxEncounterRatePercent);
     m_settings.bench_exp_percent = core::Clamp(settings.bench_exp_percent, 0, kPercentFull);
     m_settings.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
@@ -137,6 +141,7 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     m_settings.second_wind = settings.second_wind;
     m_settings.shared_training = settings.shared_training;
     m_settings.master_learn_all = settings.master_learn_all;
+    m_settings.free_skill_notes = settings.free_skill_notes;
     m_settings.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);
     if (m_apply != nullptr)
     {

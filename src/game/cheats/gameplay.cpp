@@ -62,6 +62,7 @@ void ApplyCheats(const machine::CheatFrame& frame)
         .zenny_multiplier = frame.currency_multiplier,
         .drop_rate_multiplier = frame.drop_rate_multiplier,
         .item_multiplier = frame.item_multiplier,
+        .fish_multiplier = frame.fish_multiplier,
         .bounty = static_cast<std::uint8_t>(frame.bounty),
         .second_wind = static_cast<std::uint8_t>(frame.second_wind),
         .shared_training = static_cast<std::uint8_t>(frame.shared_training),
@@ -84,6 +85,7 @@ void ApplyCheats(const machine::CheatFrame& frame)
         .desert_water_mode = frame.desert_water_mode,
         .always_run = static_cast<std::uint8_t>(frame.always_run),
         .master_learn_all = static_cast<std::uint8_t>(frame.master_learn_all),
+        .free_skill_notes = static_cast<std::uint8_t>(frame.free_skill_notes),
         .always_sort = static_cast<std::uint8_t>(frame.always_sort),
         .level_lock = frame.level_lock,
     };

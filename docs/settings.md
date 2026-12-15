@@ -343,10 +343,12 @@ exp_multiplier = 1  # Battle experience point multiplier
 zenny_multiplier = 1  # Battle zenny reward multiplier
 drop_rate_multiplier = 1  # Battle item drop rate multiplier
 item_multiplier = 1  # Multiplier applied to received item quantities
+fish_multiplier = 1  # Multiplier applied to caught fish quantities (1x-10x)
 bounty = false  # Victories pay extra EXP and zenny: double early, more from battle 40 and 80
 second_wind = false  # Survivors recover full HP and AP the moment a battle is won
 shared_training = false  # Every surviving ally earns the full battle EXP instead of a split share
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
+free_skill_notes = false  # Allow transferring skills in camp without spending Skill Ink
 encounter_rate = 100  # Random battle frequency in percent of retail
 bench_exp_percent = 0  # Share of battle EXP that benched party members earn
 level_lock = 0  # Per-character EXP lock bitmask (0 = none, 255 = all characters)
