@@ -128,6 +128,7 @@ int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
     s_sort_orders_dirty = 0U;
     return 1;
 }
+
 static uint32_t s_runtime_level_lock_override = 0U;
 static uint32_t s_runtime_level_lock_value = 0U;
 
@@ -433,8 +434,9 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
         if (enemy_slot >= 0 && enemy_slot < kStealEnemySlots)
         {
             const uint8_t misses = s_steal_misses[enemy_slot];
-            const unsigned idx =
-                misses < (uint8_t)kStealPitySteps ? (unsigned)misses : (unsigned)(kStealPitySteps - 1);
+            const unsigned idx = misses < (uint8_t)kStealPitySteps
+                                     ? (unsigned)misses
+                                     : (unsigned)(kStealPitySteps - 1);
             bonus = kStealPityBonus[idx];
             if (s_steal_misses[enemy_slot] < (uint8_t)(kStealPitySteps - 1))
             {
@@ -575,94 +577,186 @@ static int64_t FilterDesertWater(int64_t drain)
     }
 }
 
-int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+typedef int64_t (*ValueHookHandler)(int64_t value, va_list context);
+
+typedef struct ValueHookEntry
 {
-    switch (id)
+    int id;
+    ValueHookHandler handler;
+} ValueHookEntry;
+
+static int64_t HandleExpHook(int64_t value, va_list context)
+{
+    return FilterExp(value, va_arg(context, int));
+}
+
+static int64_t HandleZennyHook(int64_t value, va_list context)
+{
+    return FilterZenny(value, va_arg(context, int));
+}
+
+static int64_t HandleItemCountHook(int64_t value, va_list context)
+{
+    const int source = va_arg(context, int);
+    const int category = va_arg(context, int);
+    const int item_id = va_arg(context, int);
+    if (source == SOURCE_STEAL && s_last_steal_slot >= 0 && s_last_steal_slot < kStealEnemySlots)
     {
-    case HOOK_REWARD_EXP:
-        return FilterExp(value, va_arg(context, int));
-    case HOOK_REWARD_ZENNY:
-        return FilterZenny(value, va_arg(context, int));
-    case HOOK_REWARD_ITEM_COUNT:
-    {
-        const int source = va_arg(context, int);
-        const int category = va_arg(context, int);
-        const int item_id = va_arg(context, int);
-        if (source == SOURCE_STEAL && s_last_steal_slot >= 0 &&
-            s_last_steal_slot < kStealEnemySlots)
-        {
-            s_steal_misses[s_last_steal_slot] = 0;
-        }
-        if (source == SOURCE_FISHING && s_options.fish_multiplier > 1)
-        {
-            return Multiply(value, s_options.fish_multiplier, kItemStackCeiling);
-        }
-        return FilterItemCount(value, category, item_id);
+        s_steal_misses[s_last_steal_slot] = 0;
     }
-    case HOOK_DROP_CHANCE:
-        return Multiply(value, s_options.drop_rate_multiplier, kChanceCeiling);
-    case HOOK_ENCOUNTER:
-        return FilterEncounter(value);
-    case HOOK_LEARN_CHANCE:
+    if (source == SOURCE_FISHING && s_options.fish_multiplier > 1)
     {
-        (void)va_arg(context, int);
-        const int ability = va_arg(context, int);
-        return FilterLearnChance(value, ability);
+        return Multiply(value, s_options.fish_multiplier, kItemStackCeiling);
     }
-    case HOOK_STEAL_CHANCE:
+    return FilterItemCount(value, category, item_id);
+}
+
+static int64_t HandleDropChanceHook(int64_t value, va_list context)
+{
+    (void)context;
+    return Multiply(value, s_options.drop_rate_multiplier, kChanceCeiling);
+}
+
+static int64_t HandleEncounterHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterEncounter(value);
+}
+
+static int64_t HandleLearnChanceHook(int64_t value, va_list context)
+{
+    (void)va_arg(context, int);
+    return FilterLearnChance(value, va_arg(context, int));
+}
+
+static int64_t HandleStealChanceHook(int64_t value, va_list context)
+{
+    return FilterStealChance(value, va_arg(context, int));
+}
+
+static int64_t HandleEscapeChanceHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterEscapeChance(value);
+}
+
+static int64_t HandleLevelUpHook(int64_t value, va_list context)
+{
+    const int char_id = va_arg(context, int);
+    (void)va_arg(context, int);
+    const int stat = va_arg(context, int);
+    if (s_level_up_note_fn != 0)
     {
-        const int enemy_slot = va_arg(context, int);
-        return FilterStealChance(value, enemy_slot);
+        s_level_up_note_fn(char_id);
     }
-    case HOOK_ESCAPE_CHANCE:
-        return FilterEscapeChance(value);
-    case HOOK_LEVEL_UP:
+    return FilterLevelUp(value, char_id, stat);
+}
+
+static int64_t HandleMasterLevelsHook(int64_t value, va_list context)
+{
+    (void)context;
+    return Rewards_MasterLevels(value);
+}
+
+static int64_t HandleMasterTeachAgainHook(int64_t value, va_list context)
+{
+    (void)context;
+    return s_options.master_learn_all != 0U ? 1 : value;
+}
+
+static int64_t HandleSkillInkFreeHook(int64_t value, va_list context)
+{
+    (void)context;
+    return s_options.free_skill_notes != 0U ? 1 : value;
+}
+
+static int64_t HandleApCostHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterApCost(value, s_options.ap_cost_percent);
+}
+
+static int64_t HandleDragonApCostHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterApCost(value, s_options.dragon_ap_percent);
+}
+
+static int64_t HandleShopBuyHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterShopBuy(value);
+}
+
+static int64_t HandleShopSellHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterShopSell(value);
+}
+
+static int64_t HandleFishingTensionHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterFishingTension(value);
+}
+
+static int64_t HandleDesertWaterHook(int64_t value, va_list context)
+{
+    (void)context;
+    return FilterDesertWater(value);
+}
+
+static int64_t HandleSortOrderHook(int64_t value, va_list context)
+{
+    const int list = va_arg(context, int);
+    EnsureSortOrdersInit();
+    if (s_options.always_sort == 0U || list < 0 || list >= HOOK_SORT_LIST_COUNT)
     {
-        const int char_id = va_arg(context, int);
-        (void)va_arg(context, int); /* level */
-        const int stat = va_arg(context, int);
-        if (s_level_up_note_fn != 0)
-        {
-            s_level_up_note_fn(char_id);
-        }
-        return FilterLevelUp(value, char_id, stat);
-    }
-    case HOOK_MASTER_LEVELS:
-        return Rewards_MasterLevels(value);
-    case HOOK_MASTER_TEACH_AGAIN:
-        return s_options.master_learn_all != 0U ? 1 : value;
-    case HOOK_SKILL_INK_FREE:
-        return s_options.free_skill_notes != 0U ? 1 : value;
-    case HOOK_AP_COST:
-        return FilterApCost(value, s_options.ap_cost_percent);
-    case HOOK_DRAGON_AP_COST:
-        return FilterApCost(value, s_options.dragon_ap_percent);
-    case HOOK_PRICE_BUY:
-        return FilterShopBuy(value);
-    case HOOK_PRICE_SELL:
-        return FilterShopSell(value);
-    case HOOK_FISHING_TENSION:
-        return FilterFishingTension(value);
-    case HOOK_DESERT_WATER:
-        return FilterDesertWater(value);
-    case HOOK_SORT_ORDER:
-    {
-        const int list = va_arg(context, int);
-        EnsureSortOrdersInit();
-        if (s_options.always_sort == 0U || list < 0 || list >= HOOK_SORT_LIST_COUNT)
-        {
-            return value;
-        }
-        return s_sort_orders[list] >= 0 ? (int64_t)s_sort_orders[list] : value;
-    }
-    case kHookExpGrant:
-    {
-        const int slot = CharacterSlotFromId(va_arg(context, int));
-        return Rewards_LevelLocked(slot) ? 0 : value;
-    }
-    default:
         return value;
     }
+    return s_sort_orders[list] >= 0 ? (int64_t)s_sort_orders[list] : value;
+}
+
+static int64_t HandleExpGrantHook(int64_t value, va_list context)
+{
+    const int slot = CharacterSlotFromId(va_arg(context, int));
+    return Rewards_LevelLocked(slot) ? 0 : value;
+}
+
+static const ValueHookEntry kValueHooks[] = {
+    {HOOK_REWARD_EXP, HandleExpHook},
+    {HOOK_REWARD_ZENNY, HandleZennyHook},
+    {HOOK_REWARD_ITEM_COUNT, HandleItemCountHook},
+    {HOOK_DROP_CHANCE, HandleDropChanceHook},
+    {HOOK_ENCOUNTER, HandleEncounterHook},
+    {HOOK_LEARN_CHANCE, HandleLearnChanceHook},
+    {HOOK_STEAL_CHANCE, HandleStealChanceHook},
+    {HOOK_ESCAPE_CHANCE, HandleEscapeChanceHook},
+    {HOOK_LEVEL_UP, HandleLevelUpHook},
+    {HOOK_MASTER_LEVELS, HandleMasterLevelsHook},
+    {HOOK_MASTER_TEACH_AGAIN, HandleMasterTeachAgainHook},
+    {HOOK_SKILL_INK_FREE, HandleSkillInkFreeHook},
+    {HOOK_AP_COST, HandleApCostHook},
+    {HOOK_DRAGON_AP_COST, HandleDragonApCostHook},
+    {HOOK_PRICE_BUY, HandleShopBuyHook},
+    {HOOK_PRICE_SELL, HandleShopSellHook},
+    {HOOK_FISHING_TENSION, HandleFishingTensionHook},
+    {HOOK_DESERT_WATER, HandleDesertWaterHook},
+    {HOOK_SORT_ORDER, HandleSortOrderHook},
+    {kHookExpGrant, HandleExpGrantHook},
+};
+
+int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+{
+    size_t i;
+    for (i = 0; i < sizeof(kValueHooks) / sizeof(kValueHooks[0]); ++i)
+    {
+        if (kValueHooks[i].id == id)
+        {
+            return kValueHooks[i].handler(value, context);
+        }
+    }
+    return value;
 }
 
 static Character* FindSavedCharacter(u8 character_id)
@@ -856,93 +950,120 @@ static void ApplyFieldStepRegen(void)
     }
 }
 
+typedef void (*EventHookHandler)(va_list context);
+
+typedef struct EventHookEntry
+{
+    int id;
+    EventHookHandler handler;
+} EventHookEntry;
+
+static void HandleBattleStartEvent(va_list context)
+{
+    (void)context;
+    s_last_battle_exp = 0;
+}
+
+static void HandleFairyTickEvent(va_list context)
+{
+    int tick;
+    (void)context;
+    for (tick = 1; tick < s_options.fairy_speed; ++tick)
+    {
+        func_801C2018();
+    }
+}
+
+static void HandleEnemySpawnEvent(va_list context)
+{
+    (void)va_arg(context, int);
+}
+
+static void HandleBattleEndEvent(va_list context)
+{
+    const int result = va_arg(context, int);
+    if (result == kBattleVictory)
+    {
+        ApplyBenchExpShare();
+        ApplyPostBattleRecovery();
+    }
+    DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
+    s_last_battle_exp = 0;
+}
+
+static void HandleFieldStepEvent(va_list context)
+{
+    (void)context;
+    ApplyFieldStepRegen();
+}
+
+static void HandleItemChangedEvent(va_list context)
+{
+    const int category = va_arg(context, int);
+    if (category >= ITEM_CATEGORY_ITEM && category <= ITEM_CATEGORY_ACCESSORY)
+    {
+        DispatchAutoSort(category, -1, 0);
+    }
+}
+
+static void HandleSkillLearnedEvent(va_list context)
+{
+    const int character = va_arg(context, int);
+    const int ability = va_arg(context, int);
+    if (ability >= 0 && ability < kLearnAbilitySlots)
+    {
+        s_learn_attempts[ability] = 0;
+    }
+    if (character >= 0 && character < CHAR_INDEX_COUNT)
+    {
+        DispatchAutoSort(-1, character, ability);
+    }
+}
+
+static void HandleAutoSortAllEvent(va_list context)
+{
+    (void)context;
+    DispatchAutoSort(-1, -1, 0);
+}
+
+static void HandleSortSelectedEvent(va_list context)
+{
+    const int list = va_arg(context, int);
+    const int order = va_arg(context, int);
+    EnsureSortOrdersInit();
+    if (s_options.always_sort != 0U && list >= 0 && list < HOOK_SORT_LIST_COUNT)
+    {
+        const int32_t stored = (order > HOOK_SORT_ORDER_MANUAL && order <= HOOK_SORT_ORDER_TYPE)
+                                   ? (int32_t)order
+                                   : HOOK_SORT_ORDER_NONE;
+        if (s_sort_orders[list] != stored)
+        {
+            s_sort_orders[list] = stored;
+            s_sort_orders_dirty = 1U;
+        }
+        DispatchAutoSort(list, -1, 0);
+    }
+}
+
+static const EventHookEntry kEventHooks[] = {
+    {HOOK_BATTLE_START, HandleBattleStartEvent},   {HOOK_FAIRY_TICK, HandleFairyTickEvent},
+    {HOOK_ENEMY_SPAWN, HandleEnemySpawnEvent},     {HOOK_BATTLE_END, HandleBattleEndEvent},
+    {HOOK_FIELD_STEP, HandleFieldStepEvent},       {HOOK_ITEM_GAINED, HandleItemChangedEvent},
+    {HOOK_ITEM_REMOVED, HandleItemChangedEvent},   {HOOK_SKILL_LEARNED, HandleSkillLearnedEvent},
+    {HOOK_MENU_OPEN, HandleAutoSortAllEvent},      {HOOK_GAME_LOADED, HandleAutoSortAllEvent},
+    {HOOK_SORT_SELECTED, HandleSortSelectedEvent},
+};
+
 int Rewards_OnEvent(int id, va_list context)
 {
-    switch (id)
+    size_t i;
+    for (i = 0; i < sizeof(kEventHooks) / sizeof(kEventHooks[0]); ++i)
     {
-    case HOOK_BATTLE_START:
-    {
-        s_last_battle_exp = 0;
-        break;
-    }
-    case HOOK_FAIRY_TICK:
-    {
-        int tick;
-        for (tick = 1; tick < s_options.fairy_speed; ++tick)
+        if (kEventHooks[i].id == id)
         {
-            func_801C2018();
+            kEventHooks[i].handler(context);
+            break;
         }
-        break;
-    }
-    case HOOK_ENEMY_SPAWN:
-    {
-        (void)va_arg(context, int);
-        break;
-    }
-    case HOOK_BATTLE_END:
-    {
-        const int result = va_arg(context, int);
-        if (result == kBattleVictory)
-        {
-            ApplyBenchExpShare();
-            ApplyPostBattleRecovery();
-        }
-        DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
-        s_last_battle_exp = 0;
-        break;
-    }
-    case HOOK_FIELD_STEP:
-        ApplyFieldStepRegen();
-        break;
-    case HOOK_ITEM_GAINED:
-    case HOOK_ITEM_REMOVED:
-    {
-        const int category = va_arg(context, int);
-        if (category >= ITEM_CATEGORY_ITEM && category <= ITEM_CATEGORY_ACCESSORY)
-        {
-            DispatchAutoSort(category, -1, 0);
-        }
-        break;
-    }
-    case HOOK_SKILL_LEARNED:
-    {
-        const int character = va_arg(context, int);
-        const int ability = va_arg(context, int);
-        if (ability >= 0 && ability < kLearnAbilitySlots)
-        {
-            s_learn_attempts[ability] = 0;
-        }
-        if (character >= 0 && character < CHAR_INDEX_COUNT)
-        {
-            DispatchAutoSort(-1, character, ability);
-        }
-        break;
-    }
-    case HOOK_MENU_OPEN:
-    case HOOK_GAME_LOADED:
-        DispatchAutoSort(-1, -1, 0);
-        break;
-    case HOOK_SORT_SELECTED:
-    {
-        const int list = va_arg(context, int);
-        const int order = va_arg(context, int);
-        EnsureSortOrdersInit();
-        if (s_options.always_sort != 0U && list >= 0 && list < HOOK_SORT_LIST_COUNT)
-        {
-            const int32_t stored = (order > HOOK_SORT_ORDER_MANUAL && order <= HOOK_SORT_ORDER_TYPE)
-                                       ? (int32_t)order
-                                       : HOOK_SORT_ORDER_NONE;
-            if (s_sort_orders[list] != stored)
-            {
-                s_sort_orders[list] = stored;
-                s_sort_orders_dirty = 1U;
-            }
-            DispatchAutoSort(list, -1, 0);
-        }
-        break;
-    }
-    default:
-        break;
     }
     return 0;
 }

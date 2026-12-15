@@ -49,7 +49,7 @@ enum class OpeningTier : std::uint16_t
 
 struct Options
 {
-    OpeningTier opening_tier = OpeningTier::Hd;
+    OpeningTier opening_tier = OpeningTier::Auto;
     std::filesystem::path disc;
     std::filesystem::path config;
     std::vector<std::filesystem::path> packs;
@@ -124,12 +124,12 @@ Options ParseOptions(int argc, char** argv);
 void LoadPacks(Options& options);
 #endif
 
-inline constexpr int kDefaultAspectMode = 4;
+inline constexpr int kDefaultAspectMode = 0;
 
 struct Settings
 {
     std::filesystem::path disc;
-    unsigned internal_res = 1U;
+    unsigned internal_res = 0U;
     unsigned window_width = 0;
     unsigned window_height = 0;
     std::string log_level = {};
@@ -137,7 +137,7 @@ struct Settings
 
     bool fullscreen = false;
     int aspect_mode = kDefaultAspectMode;
-    int widescreen_mode = 0;
+    int widescreen_mode = 4;
     bool linear_filter = false;
     int present_shader = 1;
     int tex_3d_filter = 0;
