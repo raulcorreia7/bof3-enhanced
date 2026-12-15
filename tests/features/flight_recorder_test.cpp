@@ -26,7 +26,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <vector>
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS

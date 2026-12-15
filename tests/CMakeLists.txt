@@ -209,6 +209,8 @@ if(BOF3_HAS_SDL)
         SOURCES runtime/engine_test.cpp runtime/input_hotplug_test.cpp
         LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
     )
+    # The hotplug test measures an 8 ms wall-clock budget per frame.
+    set_tests_properties(engine_test PROPERTIES RUN_SERIAL TRUE)
     if(BOF3_SIM)
         target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
