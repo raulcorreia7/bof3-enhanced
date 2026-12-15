@@ -1,3 +1,8 @@
+#if defined(BOF3_MOD_STORE_HTTP) && !defined(_WIN32)
+// Include the POSIX wait macros before the C library's optional aliases.
+#include <sys/wait.h>
+#endif
+
 #include "base/os.h"
 
 #include <algorithm>
@@ -73,7 +78,6 @@
 #include <winhttp.h>
 #else
 #include <cerrno>
-#include <sys/wait.h>
 #endif
 #endif
 
