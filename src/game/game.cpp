@@ -91,6 +91,16 @@ void RebindModHostOnBoot() noexcept
     }
 }
 
+void RegisterBootCallbacks()
+{
+    psx::RegisterAllowedDrawSyncCallback(Bof3BootDrawSyncCallback());
+    psx::EventKernel::RegisterAllowedEventHandler(Bof3BootExceptionHandler());
+    psx::CdDrive::RegisterAllowedCallback(&CD_OnReady);
+    psx::CdDrive::RegisterAllowedCallback(
+        reinterpret_cast<psx::CdDrive::CallbackFn>(reinterpret_cast<void (*)()>(&CD_OnSync)));
+    psx::CdDrive::RegisterAllowedCallback(Bof3XaSyncCallback());
+}
+
 bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     if (!psx::TryBindDefaultArenas(s_psx_arenas, s_psx_scratchpad) ||
@@ -104,12 +114,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
     psx::ClearResidentRegions();
-    psx::RegisterAllowedDrawSyncCallback(Bof3BootDrawSyncCallback());
-    psx::EventKernel::RegisterAllowedEventHandler(Bof3BootExceptionHandler());
-    psx::CdDrive::RegisterAllowedCallback(&CD_OnReady);
-    psx::CdDrive::RegisterAllowedCallback(
-        reinterpret_cast<psx::CdDrive::CallbackFn>(reinterpret_cast<void (*)()>(&CD_OnSync)));
-    psx::CdDrive::RegisterAllowedCallback(Bof3XaSyncCallback());
+    RegisterBootCallbacks();
     for (const machine::StateRegion& region : NativeStateRegions())
     {
         psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),
