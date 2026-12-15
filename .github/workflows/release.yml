@@ -126,7 +126,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 ninja-build ccache cmake python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols
@@ -135,7 +135,9 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends qemu-user
       - name: Install macOS build tools
         if: runner.os == 'macOS'
-        run: command -v ninja || brew install ninja
+        run: |
+          brew install ninja molten-vk
+          echo "SDL_VULKAN_LIBRARY=$(brew --prefix molten-vk)/lib/libMoltenVK.dylib" >> "$GITHUB_ENV"
       - name: Read pinned bof3-decomp submodule revision
         id: pin
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
@@ -157,7 +159,19 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           args=()
+          # Homebrew's zip.h can precede the vendored libzip headers on Intel runners.
+          if [ "$TARGET" = macos-x64 ]; then
+            unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
+            if brew list --versions libzip >/dev/null; then brew unlink libzip; fi
+          fi
           if [ "$RUNNER_OS" = Windows ]; then
+            # Use the hosted Chrome installation for software Vulkan on Windows.
+            for icd in "/c/Program Files/Google/Chrome/Application/"*/vk_swiftshader_icd.json; do
+              if [ -f "$icd" ]; then
+                export VK_ICD_FILENAMES="$(cygpath -am "$icd")"
+                export SDL_VULKAN_LIBRARY="$(cygpath -am "$(dirname "$icd")/vulkan-1.dll")"
+              fi
+            done
             CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
             args+=("-DCMAKE_C_COMPILER_LAUNCHER=$CCACHE_BIN" "-DCMAKE_CXX_COMPILER_LAUNCHER=$CCACHE_BIN")
           fi
