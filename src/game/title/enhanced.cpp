@@ -32,6 +32,12 @@ void ApplyTitleMenuAction(machine::TitleMenuAction action)
     case machine::TitleMenuAction::Move:
         Bof3ApplyTitleMenuAction(BOF3_TITLE_MOVE);
         break;
+    case machine::TitleMenuAction::SelectFirst:
+        Bof3ApplyTitleMenuAction(BOF3_TITLE_SELECT_FIRST);
+        break;
+    case machine::TitleMenuAction::SelectLast:
+        Bof3ApplyTitleMenuAction(BOF3_TITLE_SELECT_LAST);
+        break;
     case machine::TitleMenuAction::Confirm:
         Bof3ApplyTitleMenuAction(BOF3_TITLE_CONFIRM);
         break;
@@ -54,6 +60,12 @@ void ShowTitleSettingsRow(machine::TitleSettingsRow row)
     case machine::TitleSettingsRow::Lit:
         Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_LIT);
         break;
+    case machine::TitleSettingsRow::IdleLocalized:
+        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_IDLE_LOCALIZED);
+        break;
+    case machine::TitleSettingsRow::LitLocalized:
+        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_LIT_LOCALIZED);
+        break;
     }
 }
 
@@ -64,7 +76,9 @@ void ConnectTitleMenu(machine::Game& game)
         const Bof3TitleMenu menu = Bof3ReadTitleMenu();
         return machine::TitleMenu{
             .ready = menu.ready,
+            .first_choice_selected = menu.first_choice_selected,
             .last_choice_selected = menu.last_choice_selected,
+            .native_sprite_active = menu.native_sprite_active,
             .confirm_buttons = psx::PadBit::FromPsyqMask(menu.confirm_buttons),
             .cancel_buttons = psx::PadBit::FromPsyqMask(menu.cancel_buttons),
             .next_choice_y = menu.next_choice_y,

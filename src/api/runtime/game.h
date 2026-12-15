@@ -30,10 +30,12 @@ inline constexpr int kTitleSettingsArtH = 16;
 struct TitleMenu
 {
     bool ready = false;
+    bool first_choice_selected = false;
     bool last_choice_selected = false;
+    bool native_sprite_active = false;
     std::uint16_t confirm_buttons = 0;
     std::uint16_t cancel_buttons = 0;
-    float next_choice_y = 0.0F; // Center as a fraction of the displayed game height.
+    float next_choice_y = 0.0F;
     float opacity = 0.0F;
     float brightness = 1.0F;
 };
@@ -41,6 +43,8 @@ struct TitleMenu
 enum class TitleMenuAction : std::uint8_t
 {
     Move,
+    SelectFirst,
+    SelectLast,
     Confirm,
     Cancel,
 };
@@ -50,6 +54,8 @@ enum class TitleSettingsRow : std::uint8_t
     Hidden,
     Idle,
     Lit,
+    IdleLocalized,
+    LitLocalized,
 };
 
 class ISimSetup

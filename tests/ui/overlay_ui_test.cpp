@@ -1104,6 +1104,81 @@ void TestTitleSettingsArtSprite()
     controller.Close();
 }
 
+void TestTitleSettingsNativeSpriteAndWrap()
+{
+    Gui gui;
+    Settings settings;
+    machine::Game game;
+    static machine::TitleMenu s_menu;
+    static std::vector<machine::TitleMenuAction> s_actions;
+    static machine::TitleSettingsRow s_last_row;
+    s_menu = machine::TitleMenu{
+        .ready = true,
+        .first_choice_selected = true,
+        .last_choice_selected = false,
+        .native_sprite_active = true,
+        .confirm_buttons = psx::PadBit::kCross,
+        .cancel_buttons = psx::PadBit::kCircle,
+        .next_choice_y = 0.633F,
+        .opacity = 1.0F,
+        .brightness = 0.5F,
+    };
+    s_actions.clear();
+    s_last_row = machine::TitleSettingsRow::Hidden;
+    game.read_title_menu = [] { return s_menu; };
+    game.title_menu_action = [](machine::TitleMenuAction action) { s_actions.push_back(action); };
+    game.show_title_settings = [](machine::TitleSettingsRow row) { s_last_row = row; };
+
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.game = &game;
+    controller.Install(config);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    ov.boot_phase = BootPhase::Running;
+
+    const ui::Vec2 size{640.0F, 480.0F};
+    const auto frame = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, size.x, size.y});
+    gui.backend->BeginFrame(size);
+    overlay_detail::DrawTitleSettings(ov, frame);
+    gui.backend->EndFrame();
+    CHECK(gui.backend->CaptureDrawData().vertices.empty());
+
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+    CHECK(s_last_row == machine::TitleSettingsRow::Idle);
+
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U);
+    CHECK(ov.title_settings.selected);
+    CHECK(s_last_row == machine::TitleSettingsRow::Lit);
+    CHECK(s_actions.size() == 1U && s_actions.back() == machine::TitleMenuAction::Move);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kDown) == 0U);
+    CHECK(!ov.title_settings.selected);
+    CHECK(s_actions.size() == 2U && s_actions.back() == machine::TitleMenuAction::SelectFirst);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+
+    s_menu.first_choice_selected = false;
+    s_menu.last_choice_selected = true;
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kDown) == 0U);
+    CHECK(ov.title_settings.selected);
+    CHECK(s_actions.size() == 3U && s_actions.back() == machine::TitleMenuAction::Move);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U);
+    CHECK(!ov.title_settings.selected);
+    CHECK(s_actions.size() == 4U && s_actions.back() == machine::TitleMenuAction::SelectLast);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+
+    CHECK(ov.localization.LoadCatalog("version = 1\n[strings]\n'title.settings' = 'Ajustes'\n"));
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+    CHECK(s_last_row == machine::TitleSettingsRow::IdleLocalized);
+
+    ov.active_backend = nullptr;
+    controller.Close();
+}
+
 void TakeScreenshots(const std::string& dir)
 {
     constexpr std::array<Size, 3> kSizes = {
@@ -3937,6 +4012,7 @@ void RunCoreOverlayTests()
     TestLanguageRow();
     TestTitleLabel();
     TestTitleSettingsArtSprite();
+    TestTitleSettingsNativeSpriteAndWrap();
     TestGameFixes();
     TestVibrationControl();
     TestMixedMenuInput();
