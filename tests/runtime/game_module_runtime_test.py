@@ -51,8 +51,8 @@ def check_symbols(
 
     mod_defined = subprocess.check_output([nm, "--defined-only", "-C", str(game_module)], text=True)
     for name, pattern in (
-        ("EngineGameModuleInit", re.compile(r"\bEngineGameModuleInit\b")),
-        ("SYS_Main", re.compile(r"\bSYS_Main\b")),
+        ("EngineGameModuleInit", re.compile(r"\b_?EngineGameModuleInit\b")),
+        ("SYS_Main", re.compile(r"\b_?SYS_Main\b")),
     ):
         if not pattern.search(mod_defined):
             raise RuntimeError(f"game module {game_module} must define {name}")

@@ -5246,8 +5246,12 @@ int RunGpuConformanceTest()
     frontend::RegisterPostFilters();
     frontend::RegisterTextureUpscaler();
     frontend::SetHeadlessMode(true);
-    if (!InitPlatform())
+    if (!InitPlatform() || frontend::SoftwareRendering())
     {
+        if (frontend::SoftwareRendering())
+        {
+            frontend::ShutdownPlatform();
+        }
         std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
         return 0;
     }
