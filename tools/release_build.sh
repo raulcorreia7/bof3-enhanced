@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds, tests, packages and verifies the release archives for one target.
 #
-# Usage: tools/release_build.sh TARGET [all|enhanced|classic] [CMAKE_ARGS...]
+# Usage: tools/release_build.sh TARGET [enhanced] [CMAKE_ARGS...]
 #   TARGET  linux-x64, linux-arm64, windows-x64, macos-x64 or macos-arm64.
 #           windows-x64 cross-compiles with MinGW-w64 on Linux (no tests; Wine checks the archives).
 # BOF3_PACKAGE_VERSION overrides the CMake version.
@@ -9,12 +9,12 @@
 set -euo pipefail
 
 if [ "$#" -lt 1 ]; then
-    echo "Usage: $0 TARGET [all|enhanced|classic] [CMAKE_ARGS...]" >&2
+    echo "Usage: $0 TARGET [enhanced] [CMAKE_ARGS...]" >&2
     exit 2
 fi
 cd "$(dirname "$0")/.."
 target="$1"
-flavor="${2:-all}"
+flavor="${2:-enhanced}"
 
 args=(-DBOF3_GAME=ON -DBOF3_PK4=ON -DCMAKE_BUILD_TYPE=Release
       "-DBOF3_LTO_JOBS=${BOF3_LTO_JOBS:-2}" "-DBOF3_LINK_JOBS=${BOF3_LINK_JOBS:-1}"
@@ -60,7 +60,7 @@ if [ "$cross" = 1 ]; then
         -DCMAKE_FIND_ROOT_PATH="/usr/$triple" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
         -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
         -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY "${args[@]}"
-    cmake --build "$build" --target bof3-classic bof3_classic_game_module bof3-enhanced bof3_game_module
+    cmake --build "$build" --target bof3-enhanced bof3_game_module
 else
     cmake --preset "$preset" "${args[@]}"
     cmake --build --preset "$preset"
@@ -71,12 +71,7 @@ fi
 version="${BOF3_PACKAGE_VERSION:-$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$build/CMakeCache.txt")}"
 extension=tar.gz
 if [ "$target" = windows-x64 ]; then extension=zip; fi
-archives=()
-for edition in classic enhanced; do
-    if [ "$flavor" = all ] || [ "$flavor" = "$edition" ]; then
-        archives+=("$PWD/$build/dist/bof3-$edition-$version-$target.$extension")
-    fi
-done
+archives=("$PWD/$build/dist/bof3-enhanced-$version-$target.$extension")
 
 mkdir -p out
 printf '%s\n' "${archives[@]}" > "$build/expected.txt"

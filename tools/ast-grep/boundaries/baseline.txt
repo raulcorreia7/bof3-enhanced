@@ -1,4 +1,3 @@
-src/app/classic/main.cpp sdl SDL_main
 src/app/enhanced/main.cpp sdl SDL_main
 src/base/utf8.cpp sdl <SDL3/SDL_stdinc.h> SDL_StepBackUTF8 SDL_StepUTF8
 src/console/kernel/kernel.cpp os <ucontext.h> getcontext makecontext setcontext swapcontext*2 ucontext_t*2

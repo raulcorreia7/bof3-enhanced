@@ -14,7 +14,7 @@ rule:
       not:
         inside:
           kind: namespace_definition
-      regex: '^(app|classic|core|engine|frontend|game|machine|platform|psx|sim)$'
+      regex: '^(app|core|engine|frontend|game|machine|platform|psx|sim)$'
 ---
 id: sdl
 language: Cpp

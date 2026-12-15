@@ -154,7 +154,6 @@ endif()
 
 # SDL-backed unit & conformance tests
 if(BOF3_HAS_SDL)
-    bof3_add_test(classic_test app/classic_test.cpp LIBS bof3_classic_config ${_engine_psx_link})
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game bof3_game_ui_skin)
     if(TARGET bof3_symbol_db)
         add_library(symbol_db_test_fixture OBJECT game/symbol_db_test.c)
@@ -240,52 +239,19 @@ if(BOF3_HAS_SDL)
 endif()
 
 # Game symbol & determinism integration tests
-if(TARGET bof3-classic AND NOT WIN32)
-    set(_classic_module_args "")
-    if(TARGET bof3_classic_game_module)
-        list(APPEND _classic_module_args --game-module "$<TARGET_FILE:bof3_classic_game_module>")
-    endif()
-    if(DEFINED _classic_map)
-        find_program(_bof3_nm nm REQUIRED)
-        set(_game_objects "${CMAKE_CURRENT_BINARY_DIR}/native-game-$<CONFIG>.rsp")
-        file(
-            GENERATE OUTPUT "${_game_objects}"
-            CONTENT "\"$<JOIN:$<TARGET_OBJECTS:native_game>,\"\n\">\"\n"
-        )
-        set(_classic_map_args --link-map "${_classic_map}" --game-objects "${_game_objects}")
-        if(TARGET bof3_classic_game_module AND DEFINED _classic_engine_map)
-            list(APPEND _classic_map_args --engine-map "${_classic_engine_map}")
-        endif()
-    else()
-        find_program(_bof3_nm nm)
-    endif()
+if(TARGET bof3-enhanced AND BOF3_FEATURES STREQUAL "none" AND NOT WIN32)
+    find_program(_bof3_nm nm)
     if(_bof3_nm)
         add_test(
-            NAME classic_symbol_check
+            NAME none_features_symbol_check
             COMMAND
                 "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tools/check_classic_symbols.py"
-                --binary "$<TARGET_FILE:bof3-classic>"
-                ${_classic_module_args}
-                ${_classic_map_args}
+                --mode none
+                --binary "$<TARGET_FILE:bof3-enhanced>"
                 --nm "${_bof3_nm}"
-                --source-dir "${PROJECT_SOURCE_DIR}/src/app/classic"
-                --max-lines 500
         )
-        set_tests_properties(classic_symbol_check PROPERTIES LABELS medium)
-
-        if(TARGET bof3-enhanced AND BOF3_FEATURES STREQUAL "none")
-            add_test(
-                NAME none_features_symbol_check
-                COMMAND
-                    "${Python3_EXECUTABLE}"
-                    "${PROJECT_SOURCE_DIR}/tools/check_classic_symbols.py"
-                    --mode none
-                    --binary "$<TARGET_FILE:bof3-enhanced>"
-                    --nm "${_bof3_nm}"
-            )
-            set_tests_properties(none_features_symbol_check PROPERTIES LABELS medium)
-        endif()
+        set_tests_properties(none_features_symbol_check PROPERTIES LABELS medium)
     endif()
 endif()
 
@@ -408,13 +374,6 @@ if(TARGET bof3-enhanced)
             endif()
         endif()
         set(_game_module_extra_args "")
-        if(TARGET bof3-classic AND TARGET bof3_classic_game_module)
-            list(
-                APPEND _game_module_extra_args
-                --classic-bin "$<TARGET_FILE:bof3-classic>"
-                --classic-module "$<TARGET_FILE:bof3_classic_game_module>"
-            )
-        endif()
         if(DEFINED _enhanced_engine_map)
             list(APPEND _game_module_extra_args --enhanced-map "${_enhanced_engine_map}")
         endif()
@@ -511,7 +470,7 @@ if(TARGET bof3-enhanced)
     add_executable(classic_parity_test app/classic_parity_test.cpp)
     target_link_libraries(
         classic_parity_test
-        PRIVATE bof3_classic_config bof3_digest_log bof3_game bof3_code bof3_machine ${_engine_psx_link}
+        PRIVATE bof3_digest_log bof3_game bof3_code bof3_machine ${_engine_psx_link}
                 SDL3::SDL3 bof3_warnings
     )
     add_test(

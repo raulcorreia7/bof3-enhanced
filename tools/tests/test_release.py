@@ -233,19 +233,16 @@ class ReleasePackagingTest(unittest.TestCase):
                 with tarfile.open(archive, "r:gz") as tf:
                     names = tf.getnames()
             base = archive.name.removesuffix(".zip").removesuffix(".tar.gz")
-            self.assertRegex(base, r"^bof3-(classic|enhanced)-[0-9].*-(linux|windows|macos)-[^-]+$")
+            self.assertRegex(base, r"^bof3-enhanced-[0-9].*-(linux|windows|macos)-[^-]+$")
             self.assertEqual({name.split("/", 1)[0] for name in names}, {base})
             self.assertEqual(
                 notices.find_forbidden_disc_entries(names), [], f"{archive} contains disc files"
             )
             leaves = {Path(name).name for name in names}
-            is_classic = base.startswith("bof3-classic-")
-            edition, other = ("classic", "enhanced") if is_classic else ("enhanced", "classic")
-            guide = "classic.md" if is_classic else "README.md"
             exe = ".exe" if archive.suffix == ".zip" else ""
-            expected = {f"bof3-{edition}{exe}", guide, "NOTICE"}
+            expected = {f"bof3-enhanced{exe}", "README.md", "NOTICE"}
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
-            self.assertNotIn(f"bof3-{other}{exe}", leaves)
+            self.assertNotIn(f"bof3-classic{exe}", leaves)
 
     def test_workflows_valid_and_release_is_draft_only(self) -> None:
         wf_dir = REPO_ROOT / ".github/workflows"
@@ -269,10 +266,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertNotIn("pull_request", triggers)
             self.assertIn("workflow_dispatch", triggers)
             self.assertFalse(triggers["workflow_dispatch"]["inputs"]["publish_draft"]["default"])
-            self.assertEqual(
-                triggers["workflow_dispatch"]["inputs"]["flavor"]["options"],
-                ["all", "enhanced", "classic"],
-            )
+            self.assertNotIn("flavor", triggers["workflow_dispatch"]["inputs"])
             chk = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
             self.assertIn("concurrency", chk)
             self.assertIn("linux-static", chk["jobs"])

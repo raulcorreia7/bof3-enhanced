@@ -20,7 +20,8 @@ changes directly to the owned repositories outside the Decomp review flow.
 | Edition  | Binary          | Archive                                 | What it is                                                                       |
 | -------- | --------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
 | Enhanced | `bof3-enhanced` | `bof3-enhanced-X.Y.Z-<os>-<arch>.<ext>` | The port with optional additions. `--vanilla` runs it without them.              |
-| Classic  | `bof3-classic`  | `bof3-classic-X.Y.Z-<os>-<arch>.<ext>`  | The faithful PS1 frontend with no optional behaviour ([classic.md](classic.md)). |
+
+Classic (`bof3-classic`) is built and released separately from the `bof3-classic` repository.
 
 Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows. None contains game data;
 `tools/verify-release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.
@@ -38,7 +39,7 @@ The release targets wrap two pinned tools that `uvx` fetches on first use:
 | `make release-check [TAG=vX.Y.Z]`  | Validates `CHANGELOG.md`; with `TAG`, also the CMake version and the section.     |
 | `make release-prepare [VERSION=…]` | Moves `[Unreleased]` under `[X.Y.Z] - date`, fixes links, sets the CMake version. |
 | `make release-notes [VERSION=…]`   | Prints the changelog section for a version (default `unreleased`).                |
-| `make package [FLAVOR=…]`          | Builds and packages `all`, `enhanced` or `classic` locally (CPack).               |
+| `make package`                     | Builds and packages `bof3-enhanced` locally (CPack).                              |
 
 Without `VERSION`, `release-prepare` takes git-cliff's suggestion: `feat` bumps the minor version,
 `fix` the patch, and before 1.0 a breaking change also bumps the minor.
