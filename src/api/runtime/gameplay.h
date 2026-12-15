@@ -91,6 +91,7 @@ struct CheatFrame
     int currency_multiplier = 1;
     int drop_rate_multiplier = 1;
     int item_multiplier = 1;
+    int fish_multiplier = 1;
     int encounter_rate_percent = 100;
     int bench_exp_percent = 0;
     int learn_rate_mode = 0;
@@ -113,6 +114,7 @@ struct CheatFrame
     bool second_wind = false;
     bool shared_training = false;
     bool master_learn_all = false;
+    bool free_skill_notes = false;
     std::uint32_t level_lock = 0U;
 };
 

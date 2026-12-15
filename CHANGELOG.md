@@ -6,37 +6,47 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
-## [0.2.0-rc.1] - 2026-12-14
+## [0.2.0] - 2026-12-15
 
 ### Added
 
+- **For Gamers — Performance & Platforms**: Startup-dispatched SIMD software rendering
+  (AVX-512BW/AVX2/SSE4.1/SSE2/NEON/Scalar), specialized rasterizer loops, and a **Performance**
+  preset with hardware auto-detection deliver up to 3.46x–4.32x faster low-end performance (plus 144
+  Hz / mismatched-refresh VSync pacing and Gamescope/SteamOS modal safety). Added 32-bit Windows x86
+  MSVC support alongside Linux x64 and Windows x64, plus on-screen touch controls from
+  `TouchPadController`.
+- **For Gamers — Gameplay & Quality of Life**: Per-ability escalating Examine learn pity, 4-attempt
+  escalating Steal pity persisting across battles with per-slot reset, persistent **Always Sort**
+  (`qol.always_sort`), per-character **Level Lock** (`cheats.level_lock`), **Free Skill Notes**
+  (`cheats.free_skill_notes`), **Fish Multiplier** (`cheats.fish_multiplier`), Master Learn All and
+  Master Ready alerts, Party Editor **Reset to Defaults** (preserving Skill Notes capacity and
+  returning gear to the bag), Gameplay menu grouped into **Game Fixes**, **Quality of Life**, and
+  **Cheats**, hold **L3** to fast-forward independently of **Tab**, 100x reward multiplier cap,
+  fast-run toggle, and QoL info panel.
 - **For Gamers — Save & Recovery**: **Play → Save to Card** (and its radial action) settles walking,
   transitions, and open field menus automatically, and during battles, cutscenes, shops, or on the
   world map writes an immediate suspend backup and queues the card save for the next safe field
   frame. Automatic crash backups recover cleanly after unexpected exits, and next-launch sanitized
   `<bundle>.share.zip` crash bundles exclude saves, memory cards, snapshots, and private paths.
-- **For Gamers — Gameplay & Quality of Life**: Master Learn All and Master Ready alerts, Party
-  Editor **Reset to Defaults** (preserving Skill Notes capacity and returning gear to the bag),
-  Gameplay menu grouped into **Game Fixes**, **Quality of Life**, and **Cheats**, hold **L3** to
-  fast-forward independently of **Tab**, 100x reward multiplier cap, fast-run toggle, and QoL info
-  panel.
-- **For Gamers — Visuals, Audio & Platforms**: Automatic software rendering fallback when Vulkan is
+- **For Gamers — Visuals & Audio**: Automatic software rendering fallback when Vulkan is
   unavailable, GPU upscalers (OmniScale, 8x/16x texture scaling) with subpixel geometry precision
   (`video.precise_geometry`), sane VSync-on visual presets (**Modern HD** using Sharp Bilinear +
-  FXAA, **HD Light**, **Glow HD**, **Steam Deck**, **Vanilla+**), bundled MIT `pl_mpeg` 60 fps
-  MPEG-1 opening video playback for private local packs, verified Linux x64 (glibc 2.31 baseline)
-  and Windows x64 (MSVC static runtime) builds, and Android controls & navigation fixes.
-- **For Modders — Mod API v1 & Asset Overrides**: Sandboxed Luau 0.750 mod runtime with typed
-  `mod.toml`, stable named hook bindings across all hook kinds (value, event, fix, feature, row,
-  func), boot-time data-table overrides, verified local texture/sound/text replacement packs
-  (`--asset-pack`, extracted disc folder precedence over verified disc image), and 7 gameplay script
-  packs ported to Mod API v1 in `bof3-mods`.
-- **For Developers — Architecture & Tooling**: Retail game code loads as a separate shared module
-  (`game.so`, `game.dylib`, or `game.dll`) built from pinned `bof3-decomp` `enhanced`
-  (`2ada6421b0`). Reorganized the entire source tree into Option B (`src/base`, `src/console`,
-  `src/platform`, `src/runtime`, `src/api`, `src/game`, `src/features`, `src/ui`, `src/app`) with
-  134/134 Classic/Enhanced parity, modern CMake presets (`CMakePresets.json`), and strict `ast-grep`
-  \+ `ripwire arch` boundary gates.
+  FXAA, **HD Light**, **Glow HD**, **Steam Deck**, **Performance**, **Vanilla+**), and bundled MIT
+  `pl_mpeg` 60 fps MPEG-1 opening video playback for private local packs.
+- **For Modders — Mod API v1 & Asset Overrides**: Sandboxed Luau 0.750 mod runtime (hardened with
+  load-stage hook registration, callback snapshotting, and SHA-256 consent keys) with typed
+  `mod.toml`, stable named hook bindings across all hook kinds, boot-time data-table overrides,
+  verified local texture/sound/text replacement packs (`--asset-pack`, extracted disc folder
+  precedence over verified disc image), unified `*.pk4` discovery, and 7 gameplay script packs
+  ported to Mod API v1 in `bof3-mods`.
+- **For Developers — Architecture & Dependencies**: Retail game code loads as a separate shared
+  module (`game.so`, `game.dylib`, or `game.dll`) built from pinned `bof3-decomp` `enhanced`
+  (`96da8fd7cc`, including 11 native battle magic/effect crash fixes and the 64-bit Cyclone softlock
+  fix). Aligned SDL3 to a direct `third_party/SDL` submodule (`release-3.4.22`), updated `lz4`
+  (`v1.11.1`) and `tomlplusplus`, reorganized the source tree (`src/base`, `src/console`,
+  `src/platform`, `src/runtime`, `src/api`, `src/game`, `src/features`, `src/ui`, `src/app`), and
+  added `menu_help_test` & `always_sort_test` regressions.
 
 ### Changed
 
@@ -375,5 +385,4 @@ All user-visible changes to the port. The format follows
 [0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.3
 [0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
-[0.2.0-rc.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0-rc.1
 [unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0-rc.1...HEAD

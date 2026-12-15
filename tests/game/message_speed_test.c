@@ -338,9 +338,51 @@ static int TestLevelLock(void)
     return 0;
 }
 
+static int TestStealPityFishAndSkillNotes(void)
+{
+    RewardOptions options = {
+        .exp_multiplier = 1,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .fish_multiplier = 4,
+        .encounter_rate_percent = 100,
+        .steal_rate_mode = 1,
+        .ap_cost_percent = 100,
+        .dragon_ap_percent = 100,
+        .shop_buy_percent = 100,
+        .shop_sell_percent = 100,
+        .fairy_speed = 1,
+        .free_skill_notes = 1U,
+    };
+    Rewards_ResetRuntime();
+    Rewards_Configure(&options);
+
+    CHECK(Filter(HOOK_STEAL_CHANCE, 0, 0) == 0);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 80);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 16);
+    CHECK(Event(HOOK_BATTLE_END, 0) == 0);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 160);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 256);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 1) == 1);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 80);
+
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 1) == 4);
+    CHECK(Filter(HOOK_SKILL_INK_FREE, 0) == 1);
+    options.free_skill_notes = 0U;
+    options.fish_multiplier = 1;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_SKILL_INK_FREE, 0) == 0);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 1) == 1);
+    return 0;
+}
+
 int main(void)
 {
-    if (TestRewards() != 0 || TestLevelLock() != 0)
+    if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0)
     {
         return 1;
     }

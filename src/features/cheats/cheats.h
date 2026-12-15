@@ -12,6 +12,7 @@ namespace engine
 
 inline constexpr int kMinCheatMultiplier = 1;
 inline constexpr int kMaxCheatMultiplier = 100;
+inline constexpr int kMaxFishMultiplier = 10;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct TurboConfirm
@@ -37,6 +38,7 @@ struct CheatSettings
     int zenny_multiplier = 1;
     int drop_rate_multiplier = 1;
     int item_multiplier = 1;
+    int fish_multiplier = 1;
     int encounter_rate = 100;
     int bench_exp_percent = 0;
     int learn_rate_mode = 0;
@@ -59,6 +61,7 @@ struct CheatSettings
     bool second_wind = false;
     bool shared_training = false;
     bool master_learn_all = false;
+    bool free_skill_notes = false;
     int level_lock = 0;
 
     [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;
