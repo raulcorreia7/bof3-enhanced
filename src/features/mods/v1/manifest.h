@@ -97,6 +97,13 @@ struct Manifest
 
 bool AppendSetting(Manifest& manifest, std::string_view text);
 
+struct NativePluginSpec
+{
+    std::string library;
+    std::string entry = "EngineNativeModInit";
+    std::optional<std::string> sha256;
+};
+
 struct PackManifest
 {
     std::string id;
@@ -108,6 +115,7 @@ struct PackManifest
     std::optional<std::string> emblem;
     std::optional<std::string> font;
     std::optional<Manifest> script;
+    std::optional<NativePluginSpec> native;
 };
 
 enum class BundleKind : std::uint8_t

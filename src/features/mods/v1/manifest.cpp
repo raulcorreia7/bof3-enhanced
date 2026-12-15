@@ -387,12 +387,94 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 13> kKeys{
+    constexpr std::array<std::string_view, 14> kKeys{
         "api_version", "id",      "name",         "description", "api",
         "internals",   "version", "dependencies", "settings",    "capabilities",
-        "author",      "heap_mb", "interrupts"};
+        "author",      "heap_mb", "interrupts",   "native"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
+}
+
+bool ValidRelativeLibraryPath(std::string_view path)
+{
+    constexpr auto kDelete = 0x7F;
+    if (path.empty() || path.size() > kMaxText || path.front() == '/' || path.back() == '/' ||
+        path.contains('\\') || path.contains(':') || path.contains(".."))
+    {
+        return false;
+    }
+    return std::ranges::none_of(path, [](char c)
+                                { return static_cast<unsigned char>(c) < ' ' || c == kDelete; });
+}
+
+bool ValidSymbolName(std::string_view sym)
+{
+    if (sym.empty() || sym.size() > kMaxKey)
+    {
+        return false;
+    }
+    const char first = sym.front();
+    const bool first_ok =
+        (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_';
+    if (!first_ok)
+    {
+        return false;
+    }
+    return std::ranges::all_of(sym,
+                               [](char c)
+                               {
+                                   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                                          (c >= '0' && c <= '9') || c == '_';
+                               });
+}
+
+bool ValidSha256Hex(std::string_view hex)
+{
+    constexpr std::size_t kSha256HexLen = 64U;
+    return hex.size() == kSha256HexLen &&
+           std::ranges::all_of(hex, [](char c)
+                               { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+std::optional<NativePluginSpec> ReadNative(const toml::table& root)
+{
+    const auto* table = root["native"].as_table();
+    if (table == nullptr)
+    {
+        return std::nullopt;
+    }
+    constexpr std::array<std::string_view, 3> kNativeKeys{"library", "entry", "sha256"};
+    if (!std::ranges::all_of(*table, [&](const auto& entry)
+                             { return std::ranges::contains(kNativeKeys, entry.first.str()); }))
+    {
+        return std::nullopt;
+    }
+    auto library = (*table)["library"].value_exact<std::string>();
+    if (!library || !ValidRelativeLibraryPath(*library))
+    {
+        return std::nullopt;
+    }
+    NativePluginSpec spec;
+    spec.library = std::move(*library);
+    if (table->contains("entry"))
+    {
+        auto entry = (*table)["entry"].value_exact<std::string>();
+        if (!entry || !ValidSymbolName(*entry))
+        {
+            return std::nullopt;
+        }
+        spec.entry = std::move(*entry);
+    }
+    if (table->contains("sha256"))
+    {
+        auto sha256 = (*table)["sha256"].value_exact<std::string>();
+        if (!sha256 || !ValidSha256Hex(*sha256))
+        {
+            return std::nullopt;
+        }
+        spec.sha256 = std::move(*sha256);
+    }
+    return spec;
 }
 
 std::optional<Manifest> ReadScript(const toml::table& root)
@@ -532,6 +614,20 @@ std::size_t NextReady(std::span<const Node> mods, std::span<const std::vector<st
     return next;
 }
 
+bool ReadPackPayload(const toml::table& root, PackManifest& pack)
+{
+    if (pack.native)
+    {
+        const std::size_t expected = 4UZ + static_cast<std::size_t>(root.contains("description"));
+        return root.size() == expected;
+    }
+    const bool payload =
+        OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
+        OptionalText(root, "localization", pack.localization) &&
+        OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
+    return payload && PackShape(root);
+}
+
 std::optional<PackManifest> ReadPack(const toml::table& root)
 {
     PackManifest pack;
@@ -539,16 +635,20 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
     {
         return std::nullopt;
     }
+    if (root.contains("native"))
+    {
+        pack.native = ReadNative(root);
+        if (!pack.native)
+        {
+            return std::nullopt;
+        }
+    }
     if (root.contains("api"))
     {
         pack.script = ReadScript(root);
         return pack.script ? std::optional{std::move(pack)} : std::nullopt;
     }
-    const bool payload =
-        OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
-        OptionalText(root, "localization", pack.localization) &&
-        OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
-    return payload && PackShape(root) ? std::optional{std::move(pack)} : std::nullopt;
+    return ReadPackPayload(root, pack) ? std::optional{std::move(pack)} : std::nullopt;
 }
 
 std::optional<BundleManifest> ReadBundle(const toml::table& root)

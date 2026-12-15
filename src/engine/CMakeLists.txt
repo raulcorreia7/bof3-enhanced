@@ -1,4 +1,5 @@
 set(_engine_sources
+    asset_source.cpp
     diagnostics/build_info.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
@@ -6,6 +7,8 @@ set(_engine_sources
     ../features/registry.cpp
     input/input_script.cpp
     input/keybindings.cpp
+    media/image_decode.cpp
+    native_mod_loader.cpp
     diagnostics/metrics.cpp
     settings/options.cpp
     saves/save_cli.cpp
@@ -21,8 +24,11 @@ set(_engine_sources
 )
 
 set(_engine_headers
+    asset_source.h
     ../app/enhanced/game_main.h
     localization.h
+    media/image_decode.h
+    native_mod_loader.h
     utf8.h
     worker.h
 )
@@ -84,6 +90,33 @@ target_link_libraries(
     PUBLIC bof3_machine bof3_psx bof3_core bof3_rewind
     PRIVATE bof3_toml bof3_warnings
 )
+if(TARGET PhysFS::PhysFS)
+    target_link_libraries(bof3_engine PRIVATE PhysFS::PhysFS)
+elseif(PHYSFS_LIBRARY)
+    target_link_libraries(bof3_engine PRIVATE "${PHYSFS_LIBRARY}")
+    target_include_directories(bof3_engine SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
+endif()
+if(BOF3_STB_IMAGE_INCLUDE_DIR)
+    add_library(bof3_stb_image STATIC media/stb_image_impl.c)
+    set_target_properties(
+        bof3_stb_image
+        PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+    )
+    if(MSVC)
+        target_compile_options(bof3_stb_image PRIVATE /W0)
+    else()
+        target_compile_options(bof3_stb_image PRIVATE -w)
+    endif()
+    target_include_directories(bof3_stb_image SYSTEM PRIVATE "${BOF3_STB_IMAGE_INCLUDE_DIR}")
+    target_link_libraries(bof3_engine PRIVATE bof3_stb_image)
+    target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_STB_IMAGE=1)
+endif()
+if(BOF3_ENABLE_WUFFS)
+    target_compile_definitions(bof3_engine PRIVATE BOF3_ENABLE_WUFFS=1)
+endif()
+target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
 find_package(Git QUIET)
 set(BOF3_GIT_COMMIT "unknown")

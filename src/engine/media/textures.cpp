@@ -3,6 +3,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "engine/media/image_decode.h"
 #include "engine/pack_archive.h"
 #include "engine/settings/options.h"
 #include "platform/video/video.h"
@@ -43,18 +44,36 @@ public:
             return false;
         }
         const auto path = std::format("media/render/{}.rgba", id);
-        const auto size = m_files->FileSize(path);
-        if (!size)
+        if (m_files->FileSize(path))
         {
-            return false;
+            const auto bytes = m_files->ReadAll(path, output.size_bytes());
+            if (!bytes || bytes->size() != output.size_bytes())
+            {
+                core::Log::Error("disc", "Invalid texture {}, using native scaler", id);
+                return false;
+            }
+            std::memcpy(output.data(), bytes->data(), bytes->size());
         }
-        const auto bytes = m_files->ReadAll(path, output.size_bytes());
-        if (!bytes || bytes->size() != output.size_bytes())
+        else
         {
-            core::Log::Error("disc", "Invalid texture {}, using native scaler", id);
-            return false;
+            const auto png_path = std::format("media/render/{}.png", id);
+            constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
+            const auto encoded = m_files->ReadAll(png_path, kMaxEncodedPngBytes);
+            if (!encoded)
+            {
+                return false;
+            }
+            const std::span<const std::uint8_t> raw(
+                reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
+            const auto decoded = media::DecodeRgba(raw);
+            if (!decoded || decoded->width != width * kScale ||
+                decoded->height != height * kScale || decoded->rgba.size() != output.size_bytes())
+            {
+                core::Log::Error("disc", "Invalid PNG texture {}, using native scaler", id);
+                return false;
+            }
+            std::memcpy(output.data(), decoded->rgba.data(), decoded->rgba.size());
         }
-        std::memcpy(output.data(), bytes->data(), bytes->size());
         RestoreCoverage(static_cast<std::size_t>(width), original, output);
         if (!m_reported)
         {

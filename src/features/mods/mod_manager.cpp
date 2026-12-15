@@ -5,9 +5,12 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "engine/localization.h"
+#include "engine/native_mod_loader.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/v1/manifest.h"
+#include "platform/window/shared_library.h"
+#include "runtime/game_module_loader.h"
 #include "ui/screens/mod_theme.h"
 #include <picosha2.h>
 
@@ -57,6 +60,11 @@ std::string SelectionKey(const ModPack& pack)
     {
         kind = "localization";
         data = pack.localization;
+    }
+    else if (pack.native)
+    {
+        kind = "native";
+        data = pack.manifest_text;
     }
     std::string combined;
     combined.reserve(data.size() + 1U + pack.font_hex.size());
@@ -129,6 +137,7 @@ bool SameSlot(const ModPack& lhs, const ModPack& rhs)
 
 ModManager::~ModManager()
 {
+    m_native_mods.clear();
     if (!m_languages.empty() && m_localization != nullptr)
     {
         (void)m_localization->ApplyLanguage({}, {});
@@ -170,6 +179,8 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
                       const std::filesystem::path& settings_dir, Settings& settings,
                       LaunchOverrides& overrides)
 {
+    m_vanilla = options.vanilla;
+    m_allow_native_mods = options.allow_native_mods && !options.vanilla;
     if (options.vanilla || (options.headless && options.mod_ids.empty()))
     {
         return true;
@@ -274,7 +285,9 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
     }
     const auto temp = stage / file.filename();
     auto pack = core::WriteFileAtomic(temp, bytes) ? ReadModFile(temp) : std::nullopt;
-    const bool valid = pack && pack->id == id && ValidDisplayPayload(*pack);
+    // Untrusted Mod Store .pk4 packs must never install or auto-load native binaries.
+    const bool valid =
+        pack && pack->id == id && !pack->native.has_value() && ValidDisplayPayload(*pack);
     // A previous installation may still be selected on disk. Never reactivate it silently.
     const bool ready =
         valid && (!ReadSelection(m_selection).contains(SelectionKey(*pack)) || SaveSelection());
@@ -505,13 +518,48 @@ void ModManager::ResetSettings(std::size_t index)
     }
 }
 
+bool ModManager::ApplyNativePlugin(const InstalledMod& item)
+{
+    const auto& pack = item.pack;
+    if (!pack.native)
+    {
+        return true;
+    }
+    if (item.enabled)
+    {
+        m_native_mods.erase(pack.id);
+        return true;
+    }
+    const NativeModPolicy policy{
+        .allow_native_mods = m_allow_native_mods,
+        .vanilla = m_vanilla,
+        .from_untrusted_pack = pack.from_archive,
+    };
+    const machine::SharedLibraryOps ops{
+        .open = &frontend::OpenSharedLibrary,
+        .find_function = &frontend::FindSharedLibraryFunction,
+        .close = &frontend::CloseSharedLibrary,
+    };
+    std::string error;
+    auto loaded =
+        LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy, ops, error);
+    if (!loaded)
+    {
+        core::Log::Warn("mods", "native mod {} refused: {}", pack.id, error);
+        return false;
+    }
+    core::Log::Info("mods", "loaded native mod {} ({})", pack.id, loaded->PluginName());
+    m_native_mods.insert_or_assign(pack.id, std::move(*loaded));
+    return true;
+}
+
 bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
 {
     const auto& pack = item.pack;
-    if (pack.mod)
+    if (pack.native || pack.mod)
     {
-        return true;
+        return ApplyNativePlugin(item);
     }
     if (!pack.theme.empty())
     {
