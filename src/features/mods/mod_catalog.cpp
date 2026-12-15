@@ -1,5 +1,6 @@
 #include "features/mods/mod_catalog.h"
 
+#include "base/fs.h"
 #include "base/localization.h"
 #include "features/mods/v1/manifest.h"
 #include "runtime/pack_archive.h"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <iterator>
 #include <memory>
@@ -24,12 +26,13 @@ namespace engine
 {
 namespace
 {
-constexpr std::size_t kManifestLimit = 4096;
+constexpr std::size_t kManifestLimit = 64UZ * 1024;
 constexpr std::size_t kDocumentLimit = 64UZ * 1024;
 constexpr std::size_t kNameLimit = 128;
 constexpr std::string_view kLocalizationAsset = "assets/localization.toml";
 
-std::set<std::filesystem::path> Candidates(const std::filesystem::path& directory)
+std::set<std::filesystem::path> Candidates(const std::filesystem::path& directory,
+                                           bool development = false)
 {
     std::error_code ec;
     if (!std::filesystem::is_directory(std::filesystem::symlink_status(directory, ec)))
@@ -41,8 +44,10 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
     std::set<std::filesystem::path> paths;
     for (std::filesystem::directory_iterator it(directory, ec), end; it != end; it.increment(ec))
     {
-        if (it->path().extension() != ".pk4" ||
-            !std::filesystem::is_regular_file(it->symlink_status(ec)))
+        const auto status = it->symlink_status(ec);
+        const bool archive =
+            it->path().extension() == ".pk4" && std::filesystem::is_regular_file(status);
+        if (!archive && !(development && std::filesystem::is_directory(status)))
         {
             continue;
         }
@@ -160,23 +165,41 @@ bool ReadPayload(const PackArchive& pack, const modding::v1::PackManifest& manif
     return false;
 }
 
+constexpr std::size_t kMaxScripts = 128;
+constexpr std::size_t kMaxSource = 256UZ * 1024;
+constexpr std::size_t kMaxPackSource = 2UZ * 1024 * 1024;
+
+bool AddSource(ModPack& mod, std::string_view name, std::string source, std::size_t& total)
+{
+    total += source.size();
+    if (source.empty() || source.contains('\0') || total > kMaxPackSource ||
+        mod.scripts.size() >= kMaxScripts || name.size() > kNameLimit || name.contains("..") ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-/.") !=
+            std::string_view::npos)
+    {
+        return false;
+    }
+    return mod.scripts.emplace(name, std::move(source)).second;
+}
+
+bool HasEntry(const ModPack& mod)
+{
+    return mod.scripts.contains("control.luau") || mod.scripts.contains("data.luau");
+}
+
 bool ReadScripts(const PackArchive& pack, ModPack& mod)
 {
-    for (const std::string_view name : {"control.luau", "data.luau"})
+    std::size_t total = 0;
+    constexpr std::string_view kPrefix = "scripts/";
+    for (const auto path : pack.Files())
     {
-        const std::string path = "scripts/" + std::string(name);
-        if (pack.Find(path) != PackEntry::file)
-        {
-            continue;
-        }
-        auto source = ReadText(pack, path, kDocumentLimit);
-        if (source.empty())
+        if (path.starts_with(kPrefix) && path.ends_with(".luau") &&
+            !AddSource(mod, path.substr(kPrefix.size()), ReadText(pack, path, kMaxSource), total))
         {
             return false;
         }
-        mod.scripts.emplace(name, std::move(source));
     }
-    return !mod.scripts.empty();
+    return HasEntry(mod);
 }
 
 bool ReadThemeEntry(const PackArchive& pack, bool flagged, ModPack& mod)
@@ -273,6 +296,71 @@ bool ReadIdentity(const modding::v1::PackManifest& manifest, ModPack& mod)
            ValidModLabel(mod.name);
 }
 
+std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)))
+    {
+        return {};
+    }
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size > limit)
+    {
+        return {};
+    }
+    auto input = core::OpenFile(path, "rb");
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    if (!input || std::fread(bytes.data(), 1, bytes.size(), input.get()) != bytes.size())
+    {
+        return {};
+    }
+    return bytes;
+}
+
+bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_directory(std::filesystem::symlink_status(dir, ec)))
+    {
+        return false;
+    }
+    std::size_t total = 0;
+    std::size_t entries = 0;
+    constexpr std::size_t kEntryLimit = 1024;
+    for (std::filesystem::recursive_directory_iterator it(dir, ec), end; !ec && it != end;
+         it.increment(ec))
+    {
+        if (++entries > kEntryLimit || std::filesystem::is_symlink(it->symlink_status(ec)))
+        {
+            return false;
+        }
+        const auto& path = it->path();
+        if (path.extension() == ".luau" &&
+            !AddSource(mod, path.lexically_relative(dir).generic_string(),
+                       ReadLoose(path, kMaxSource), total))
+        {
+            return false;
+        }
+    }
+    return !ec && HasEntry(mod);
+}
+
+std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
+{
+    ModPack mod;
+    mod.filename = path.filename();
+    mod.manifest_text = ReadLoose(path / "mod.toml", kManifestLimit);
+    auto manifest = modding::v1::ParseCatalogManifest(mod.manifest_text);
+    auto* entry = manifest ? std::get_if<modding::v1::PackManifest>(&*manifest) : nullptr;
+    if (!entry || !entry->script || !ReadIdentity(*entry, mod) ||
+        !ReadLooseScripts(path / "scripts", mod))
+    {
+        return std::nullopt;
+    }
+    mod.mod = std::move(entry->script);
+    return mod;
+}
+
 std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackManifest& manifest,
                                   std::string text, const std::filesystem::path& filename)
 {
@@ -335,7 +423,13 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
     {
         return {};
     }
-    if (auto* single = std::get_if<modding::v1::PackManifest>(&*manifest))
+    auto* single = std::get_if<modding::v1::PackManifest>(&*manifest);
+    constexpr std::size_t kAssetManifestLimit = 4096;
+    if (text.size() > kAssetManifestLimit && (!single || !single->script))
+    {
+        return {};
+    }
+    if (single)
     {
         if (accept == CatalogFile::Bundle)
         {
@@ -380,13 +474,22 @@ bool CanAddMod(const std::filesystem::path& directory, std::string_view id)
                                                   });
 }
 
-std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory)
+std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool development)
 {
     std::vector<ModPack> mods;
     std::set<std::string> ids;
     std::set<std::string> duplicates;
-    for (const auto& path : Candidates(directory))
+    for (const auto& path : Candidates(directory, development))
     {
+        std::error_code ec;
+        if (development && std::filesystem::is_directory(std::filesystem::symlink_status(path, ec)))
+        {
+            if (auto mod = ReadDevelopmentPack(path))
+            {
+                AppendPack(mods, ids, duplicates, std::move(*mod));
+            }
+            continue;
+        }
         for (auto& mod : ReadCatalogFile(path, CatalogFile::Any))
         {
             AppendPack(mods, ids, duplicates, std::move(mod));

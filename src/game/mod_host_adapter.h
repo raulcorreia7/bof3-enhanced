@@ -11,10 +11,12 @@
 namespace game
 {
 
+const modding::v1::ScriptBridge& ScriptServices();
+
 class CModHostAdapter final
 {
 public:
-    explicit CModHostAdapter(modding::v1::CModRuntime& runtime) noexcept;
+    explicit CModHostAdapter(modding::v1::IModRuntime& runtime) noexcept;
     ~CModHostAdapter();
 
     CModHostAdapter(const CModHostAdapter&) = delete;
@@ -38,7 +40,7 @@ private:
                           const std::int64_t* args);
     static int OnToggle(void* context, const ModHook* hook);
 
-    modding::v1::CModRuntime& m_runtime;
+    modding::v1::IModRuntime& m_runtime;
     ModHost m_host{};
     std::map<std::uint16_t, std::vector<ModRowOverride>> m_row_views;
     bool m_installed = false;

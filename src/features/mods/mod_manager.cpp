@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <optional>
 #include <set>
 #include <span>
@@ -178,7 +179,7 @@ void ModManager::Discover(const std::filesystem::path& override_dir,
     std::set<std::string> ids;
     const auto discover = [&](const std::filesystem::path& directory)
     {
-        for (auto& pack : DiscoverMods(directory))
+        for (auto& pack : DiscoverMods(directory, !override_dir.empty()))
         {
             if (ValidDisplayPayload(pack) && ids.insert(pack.id).second)
             {
@@ -192,6 +193,37 @@ void ModManager::Discover(const std::filesystem::path& override_dir,
         discover(bundled);
     }
     std::ranges::stable_sort(m_items, {}, [](const auto& item) { return item.pack.filename; });
+}
+
+bool ModManager::RefreshScripts(const std::function<bool(std::size_t)>& reload)
+{
+    bool changed = false;
+    for (auto& pack : DiscoverMods(m_directory, true))
+    {
+        auto item =
+            std::ranges::find(m_items, pack.id, [](const auto& entry) { return entry.pack.id; });
+        if (item == m_items.end() || !item->enabled || !item->pack.mod || !pack.mod ||
+            pack.manifest_text != item->pack.manifest_text || pack.scripts == item->pack.scripts)
+        {
+            continue;
+        }
+        if (!pack.mod->internals.empty() && !m_consent.contains(SelectionKey(pack)))
+        {
+            core::Log::Warn("mods", "{} reload skipped, changed internals require consent",
+                            pack.id);
+            continue;
+        }
+        std::swap(item->pack, pack);
+        if (reload(static_cast<std::size_t>(item - m_items.begin())))
+        {
+            changed = true;
+        }
+        else
+        {
+            std::swap(item->pack, pack);
+        }
+    }
+    return changed;
 }
 
 bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> bytes)
@@ -403,9 +435,17 @@ bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
         return false;
     }
     const auto& spec = pack.mod->settings[setting];
-    if (value < spec.min || value > spec.max)
+    if (!spec.IsValue() || value < spec.min || value > spec.max)
     {
         return false;
+    }
+    if (SettingValue(index, setting) == value)
+    {
+        return true;
+    }
+    if (m_items[index].enabled)
+    {
+        m_changes.emplace(index, setting);
     }
     m_values[ValueKey(pack, spec)] = spec.type == modding::v1::SettingType::Choice
                                          ? spec.choices[static_cast<std::size_t>(value)]
@@ -420,6 +460,19 @@ bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
         core::Log::Warn("mods", "Could not save mod settings. Changes apply to this run only.");
     }
     return true;
+}
+
+void ModManager::ResetSettings(std::size_t index)
+{
+    const auto& info = m_items.at(index).pack.mod;
+    if (!info)
+    {
+        return;
+    }
+    for (std::size_t s = 0; s < info->settings.size(); ++s)
+    {
+        (void)SetSetting(index, s, info->settings[s].initial);
+    }
 }
 
 bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
@@ -467,7 +520,7 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     }
     item.enabled = !item.enabled;
     item.started = false;
-    m_start_pending = m_start_pending || (item.enabled && !pack.scripts.empty());
+    m_start_pending = m_start_pending || !pack.scripts.empty();
     m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
                                         { return mod.enabled && !mod.pack.scripts.empty(); });
     core::Log::Info("mods", "{} {}", pack.id, item.enabled ? "enabled" : "disabled");

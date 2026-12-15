@@ -12,6 +12,7 @@
 #include "runtime/input/keybindings.h"
 #ifdef BOF3_MOD_MANAGER
 #include "features/mods/mod_manager.h"
+#include "features/mods/script_session.h"
 #endif
 #include "base/worker.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -173,6 +174,7 @@ struct Session
 #endif
 #ifdef BOF3_MOD_MANAGER
     ModManager mods;
+    std::unique_ptr<ScriptSession> scripts;
 #endif
 #if BOF3_FEATURE_FAST_STORY
     CFastStoryFeature fast_story;

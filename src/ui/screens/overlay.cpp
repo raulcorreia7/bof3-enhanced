@@ -207,6 +207,10 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
 
 bool NeedsOverlayUi(const OverlayState& ov) noexcept
 {
+    if (ov.cfg.script_hud_visible && ov.cfg.script_hud_visible())
+    {
+        return true;
+    }
     if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
         !ov.cfg.initial_surface.empty() || !ov.toasts.empty() || ov.intro_fade_active ||
         ov.fast_forward_active || !ov.card_save.status_label.empty() ||
@@ -508,6 +512,15 @@ void PollGameNotices(OverlayState& ov)
     }
 }
 
+void DrawScriptHud(OverlayState& ov, const ui::UiFrame& frame)
+{
+    if (ov.mode == OverlayMode::Hidden && ov.cfg.script_hud && ov.cfg.script_hud_visible &&
+        ov.cfg.script_hud_visible())
+    {
+        ov.cfg.script_hud(ui::Canvas(ov.active_backend, frame));
+    }
+}
+
 void DrawGameOverlays(OverlayState& ov)
 {
     if (ov.active_backend == nullptr)
@@ -519,6 +532,7 @@ void DrawGameOverlays(OverlayState& ov)
     DrawFlashDamp(ov, frame, st);
     DrawIntroFade(ov);
     overlay_detail::DrawTitleSettings(ov, frame);
+    DrawScriptHud(ov, frame);
     if (!HasActiveHud(ov, st))
     {
         return;

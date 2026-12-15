@@ -12,6 +12,11 @@
 #include <string>
 #include <string_view>
 
+namespace modding::v1
+{
+struct ScriptBridge;
+}
+
 namespace machine
 {
 class IUiSkinProvider;
@@ -134,6 +139,7 @@ struct Game
     bool (*resolve_asset)(std::string_view path, std::size_t entry,
                           std::span<const std::uint8_t> archive, std::uint32_t& offset,
                           std::uint32_t& size) = nullptr;
+    const modding::v1::ScriptBridge* scripts = nullptr;
 };
 
 } // namespace machine

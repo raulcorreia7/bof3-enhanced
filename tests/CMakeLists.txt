@@ -101,6 +101,7 @@ bof3_add_test(
     LIBS bof3_engine bof3_game_save
 )
 if(TARGET modding)
+    bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding)
     target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
     target_link_libraries(engine_host_test PRIVATE modding)
     target_compile_definitions(engine_host_test PRIVATE MODDING_ENABLED=1)

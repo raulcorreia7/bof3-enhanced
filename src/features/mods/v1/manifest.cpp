@@ -114,12 +114,15 @@ bool ReadInternals(const toml::table& root, Manifest& manifest)
 
 bool ReadCapabilities(const toml::table& root, Manifest& manifest)
 {
-    constexpr std::array<std::pair<std::string_view, Capability>, 5> kNames{{
+    constexpr std::array<std::pair<std::string_view, Capability>, 8> kNames{{
         {"party.write", Capability::PartyWrite},
         {"battle.write", Capability::BattleWrite},
         {"wallet.write", Capability::WalletWrite},
         {"inventory.write", Capability::InventoryWrite},
         {"text.read", Capability::TextRead},
+        {"text.write", Capability::TextWrite},
+        {"data.write", Capability::DataWrite},
+        {"internals", Capability::Internals},
     }};
     const auto names = Strings(root, "capabilities");
     if (!names)
@@ -135,6 +138,11 @@ bool ReadCapabilities(const toml::table& root, Manifest& manifest)
         {
             return false;
         }
+        if (found->second == Capability::Internals && manifest.internals.empty())
+        {
+            return false;
+        }
+        manifest.grants.push_back(name);
         manifest.capabilities |= static_cast<std::uint8_t>(found->second);
     }
     return true;
@@ -168,6 +176,11 @@ bool ReadInt(const toml::table& table, Setting& setting)
     {
         return false;
     }
+    constexpr int kSafeLimit = std::numeric_limits<int>::max() / 2;
+    if (*min < -kSafeLimit || *max > kSafeLimit || *step > kSafeLimit)
+    {
+        return false;
+    }
     setting.initial = *initial;
     setting.min = *min;
     setting.max = *max;
@@ -177,7 +190,7 @@ bool ReadInt(const toml::table& table, Setting& setting)
 
 bool ReadChoice(const toml::table& table, Setting& setting)
 {
-    auto choices = Strings(table, "choices");
+    auto choices = Strings(table, table.contains("options") ? "options" : "choices");
     const auto initial = table["default"].value_exact<std::string>();
     if (!choices || choices->empty() || !initial ||
         !std::ranges::all_of(*choices, [](const auto& c) { return Text(c, kMaxText); }))
@@ -195,32 +208,148 @@ bool ReadChoice(const toml::table& table, Setting& setting)
     return true;
 }
 
-bool ReadSetting(const toml::table& table, Setting& setting)
+bool ReadCondition(const toml::table& table, std::string_view key, const std::vector<Setting>& rows,
+                   std::optional<Setting::Condition>& out)
 {
-    setting.key = table["key"].value_or(std::string{});
-    setting.label = table["label"].value_or(std::string{});
-    setting.help = table["help"].value_or(std::string{});
-    if (!Name(setting.key, "_", kMaxKey) || !Text(setting.label, kMaxText) ||
-        (table.contains("help") && !Text(setting.help, kMaxHelp)))
+    if (!table.contains(key))
+    {
+        return true;
+    }
+    const auto* test = table[key].as_table();
+    if (!test || test->size() != 1)
     {
         return false;
     }
-    const auto common = 3U + static_cast<std::size_t>(table.contains("help")) +
-                        static_cast<std::size_t>(table.contains("default"));
-    const auto type = table["type"].value_or(std::string_view{});
-    if (type == "bool")
+    const auto entry = test->begin();
+    const auto& [name, node] = *entry;
+    const auto it = std::ranges::find(rows, name.str(), &Setting::key);
+    if (it == rows.end() || !it->IsValue())
     {
-        setting.type = SettingType::Bool;
-        return table.size() == common && ReadBool(table, setting);
+        return false;
     }
-    if (type == "int")
+    std::optional<int> value;
+    if (it->type == SettingType::Choice)
+    {
+        const auto choice = std::ranges::find(it->choices, node.value_or(std::string{}));
+        if (choice != it->choices.end())
+        {
+            value = static_cast<int>(choice - it->choices.begin());
+        }
+    }
+    else if (it->type == SettingType::Bool)
+    {
+        value = node.value_exact<bool>();
+    }
+    else
+    {
+        value = Integer(*test, name.str());
+    }
+    if (!value || *value < it->min || *value > it->max)
+    {
+        return false;
+    }
+    out = Setting::Condition{static_cast<std::size_t>(it - rows.begin()), *value};
+    return true;
+}
+
+bool ReadOptions(const toml::table& table, Setting& setting, std::size_t remaining)
+{
+    setting.type = SettingType::Choice;
+    const auto labels = Strings(table, "labels");
+    if (!labels || !ReadChoice(table, setting))
+    {
+        return false;
+    }
+    setting.labels = *labels;
+    return remaining == 2U + static_cast<std::size_t>(table.contains("labels")) &&
+           (!table.contains("labels") ||
+            (labels->size() == setting.choices.size() &&
+             std::ranges::all_of(*labels, [](const auto& text) { return Text(text, kMaxText); })));
+}
+
+bool ReadWidget(const toml::table& table, Setting& setting, std::size_t remaining)
+{
+    const auto type = table["type"].value_or(std::string_view{});
+    if (type == "bool" || type == "toggle")
+    {
+        return remaining == 1 && ReadBool(table, setting);
+    }
+    if (type == "int" || type == "slider")
     {
         setting.type = SettingType::Int;
-        const auto range = 2U + static_cast<std::size_t>(table.contains("step"));
-        return table.size() == common + range && ReadInt(table, setting);
+        setting.unit = table["unit"].value_or(std::string{});
+        const auto range = 3UZ + static_cast<std::size_t>(table.contains("step")) +
+                           static_cast<std::size_t>(table.contains("unit"));
+        return remaining == range && (!table.contains("unit") || Text(setting.unit, kMaxKey)) &&
+               ReadInt(table, setting);
     }
-    setting.type = SettingType::Choice;
-    return type == "choice" && table.size() == common + 1U && ReadChoice(table, setting);
+    if (type == "choice" || type == "enum")
+    {
+        return ReadOptions(table, setting, remaining);
+    }
+    return false;
+}
+
+bool ReadKind(const toml::table& table, Setting& setting, std::size_t remaining)
+{
+    if (remaining != 0)
+    {
+        return ReadWidget(table, setting, remaining);
+    }
+    const auto type = table["type"].value_or(std::string_view{});
+    if (type == "button" || type == "action")
+    {
+        setting.type = SettingType::Action;
+    }
+    else if (type == "section")
+    {
+        setting.type = SettingType::Section;
+    }
+    else if (type == "page" || type == "group" || type == "submenu")
+    {
+        setting.type = SettingType::Page;
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
+bool ReadSetting(const toml::table& table, std::vector<Setting>& rows)
+{
+    constexpr auto kMaxSettings = 128UZ;
+    Setting setting;
+    setting.key = table["key"].value_or(std::string{});
+    setting.label = table["label"].value_or(std::string{});
+    setting.help = table["help"].value_or(std::string{});
+    setting.parent = table["parent"].value_or(std::string{});
+    if (rows.size() >= kMaxSettings || !Name(setting.key, "_", kMaxKey) ||
+        !Text(setting.label, kMaxText) ||
+        (table.contains("help") && !Text(setting.help, kMaxHelp)) ||
+        std::ranges::find(rows, setting.key, &Setting::key) != rows.end())
+    {
+        return false;
+    }
+    if (table.contains("parent"))
+    {
+        const auto it = std::ranges::find(rows, setting.parent, &Setting::key);
+        if (it == rows.end() || it->type != SettingType::Page)
+        {
+            return false;
+        }
+    }
+    constexpr std::array kExtra{"help", "parent", "visible_when", "enabled_when"};
+    const auto common = 3UZ + static_cast<std::size_t>(std::ranges::count_if(
+                                  kExtra, [&](const auto* key) { return table.contains(key); }));
+    if (!ReadCondition(table, "visible_when", rows, setting.visible_when) ||
+        !ReadCondition(table, "enabled_when", rows, setting.enabled_when) ||
+        !ReadKind(table, setting, table.size() - common))
+    {
+        return false;
+    }
+    rows.push_back(std::move(setting));
+    return true;
 }
 
 bool ReadSettings(const toml::table& root, Manifest& manifest)
@@ -230,22 +359,19 @@ bool ReadSettings(const toml::table& root, Manifest& manifest)
         return true;
     }
     const auto* array = root["settings"].as_array();
-    if (array == nullptr || array->size() > kMaxList)
+    if (!array)
     {
         return false;
     }
     for (const auto& node : *array)
     {
         const auto* table = node.as_table();
-        Setting setting;
-        if (table == nullptr || !ReadSetting(*table, setting) ||
-            std::ranges::find(manifest.settings, setting.key, &Setting::key) !=
-                manifest.settings.end())
+        if (!table || !ReadSetting(*table, manifest.settings))
         {
             return false;
         }
-        manifest.settings.push_back(std::move(setting));
     }
+    manifest.declared = manifest.settings.size();
     return true;
 }
 
@@ -261,9 +387,10 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 11> kKeys{
-        "api_version", "id",           "name",     "description",  "api",   "internals",
-        "version",     "dependencies", "settings", "capabilities", "author"};
+    constexpr std::array<std::string_view, 13> kKeys{
+        "api_version", "id",      "name",         "description", "api",
+        "internals",   "version", "dependencies", "settings",    "capabilities",
+        "author",      "heap_mb", "interrupts"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
 }
@@ -280,6 +407,22 @@ std::optional<Manifest> ReadScript(const toml::table& root)
         !OptionalText(root, "version", manifest.version) ||
         !OptionalText(root, "author", manifest.author) || !ReadDependencies(root, manifest) ||
         !ReadCapabilities(root, manifest) || !ReadSettings(root, manifest))
+    {
+        return std::nullopt;
+    }
+    constexpr int kMaxHeap = 64;
+    constexpr int kMinHeap = 1;
+    constexpr int kMaxInterrupts = 1000000;
+    if (root.contains("heap_mb"))
+    {
+        manifest.heap_mb = Integer(root, "heap_mb").value_or(0);
+    }
+    if (root.contains("interrupts"))
+    {
+        manifest.interrupts = Integer(root, "interrupts").value_or(0);
+    }
+    if (manifest.heap_mb < kMinHeap || manifest.heap_mb > kMaxHeap || manifest.interrupts <= 0 ||
+        manifest.interrupts > kMaxInterrupts)
     {
         return std::nullopt;
     }
@@ -436,6 +579,12 @@ std::optional<BundleManifest> ReadBundle(const toml::table& root)
 }
 
 } // namespace
+
+bool AppendSetting(Manifest& manifest, std::string_view text)
+{
+    const auto parsed = toml::parse(text);
+    return parsed && ReadSetting(parsed.table(), manifest.settings);
+}
 
 std::optional<std::variant<PackManifest, BundleManifest>>
 ParseCatalogManifest(std::string_view text)

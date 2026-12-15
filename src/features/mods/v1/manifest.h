@@ -21,6 +21,9 @@ enum class Capability : std::uint8_t
     WalletWrite = 1U << 2U,
     InventoryWrite = 1U << 3U,
     TextRead = 1U << 4U,
+    DataWrite = 1U << 5U,
+    Internals = 1U << 6U,
+    TextWrite = 1U << 7U,
 };
 
 enum class DependencyKind : std::uint8_t
@@ -42,6 +45,9 @@ enum class SettingType : std::uint8_t
     Bool,
     Int,
     Choice,
+    Action,
+    Section,
+    Page,
 };
 
 struct Setting
@@ -55,6 +61,23 @@ struct Setting
     int max = 1;
     int step = 1;
     std::vector<std::string> choices;
+    std::vector<std::string> labels;
+    std::string unit;
+    std::string parent;
+
+    struct Condition
+    {
+        std::size_t index;
+        int value;
+    };
+
+    std::optional<Condition> visible_when;
+    std::optional<Condition> enabled_when;
+
+    [[nodiscard]] bool IsValue() const
+    {
+        return type == SettingType::Bool || type == SettingType::Choice || type == SettingType::Int;
+    }
 };
 
 struct Manifest
@@ -64,9 +87,15 @@ struct Manifest
     std::optional<std::string> version;
     std::optional<std::string> author;
     std::uint8_t capabilities = 0;
+    std::vector<std::string> grants;
+    int heap_mb = 16;
+    int interrupts = 100000;
     std::vector<Dependency> dependencies;
     std::vector<Setting> settings;
+    std::size_t declared = 0;
 };
+
+bool AppendSetting(Manifest& manifest, std::string_view text);
 
 struct PackManifest
 {

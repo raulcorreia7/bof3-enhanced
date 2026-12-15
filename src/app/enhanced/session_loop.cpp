@@ -1,3 +1,6 @@
+#ifdef BOF3_MOD_MANAGER
+#include "features/mods/script_session.h"
+#endif
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
@@ -34,6 +37,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -409,6 +413,29 @@ void PlayImpact(Session& app, machine::BattleHealth before)
 
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
+#ifdef BOF3_MOD_MANAGER
+    if (app.mods.TakeStartPending()) [[unlikely]]
+    {
+        if (!app.mods.HasScripts())
+        {
+            app.scripts.reset();
+        }
+        else if (app.game->scripts)
+        {
+            if (!app.scripts)
+            {
+                app.scripts = std::make_unique<ScriptSession>(*app.game->scripts);
+            }
+            app.scripts->Load(app.mods, app.options.victory_seed);
+        }
+    }
+    if (app.scripts) [[unlikely]]
+    {
+        app.scripts->Step(app.mods, pads.port1,
+                          app.options.watch_mods && !app.options.mods_dir.empty(),
+                          app.options.victory_seed);
+    }
+#endif
     ApplyGameFixes(app);
     const auto before = BeforeFeedback(app);
     const auto step = machine.RunVBlank(pads);

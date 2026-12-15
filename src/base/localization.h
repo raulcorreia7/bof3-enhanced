@@ -37,6 +37,10 @@ public:
     [[nodiscard]] bool LoadCatalog(std::string_view data);
     void LoadFromDirectory(const std::filesystem::path& directory);
 
+    using Catalog = std::map<std::string, std::string, std::less<>>;
+    [[nodiscard]] static bool ValidEntry(std::string_view id, std::string_view value);
+    static void SetScriptCatalog(Catalog catalog);
+
     [[nodiscard]] static bool ValidateModCatalog(std::string_view data, std::string_view font = {});
     // An empty payload clears the active mod and restores the local catalog.
     [[nodiscard]] static bool ApplyModCatalog(std::string_view data, std::string_view font = {});
@@ -60,7 +64,7 @@ public:
 private:
     bool LoadTables(const std::filesystem::path& directory);
     bool MergeTableFile(const std::filesystem::path& path, std::size_t& remaining);
-    using Catalog = std::map<std::string, std::string, std::less<>>;
+    static Catalog s_script_strings;
     static Catalog s_language_strings;
     static BitmapFont s_language_font;
     static Catalog s_mod_strings;

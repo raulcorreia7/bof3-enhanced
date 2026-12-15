@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <set>
 #include <span>
@@ -37,6 +38,11 @@ public:
 
     [[nodiscard]] bool CanInstall() const { return !m_directory.empty(); }
 
+    bool RefreshScripts(const std::function<bool(std::size_t)>& reload);
+
+    auto TakeChanges() { return std::exchange(m_changes, {}); }
+
+    void ResetSettings(std::size_t index);
     bool Install(std::string_view id, std::span<const std::uint8_t> bytes);
     bool Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides);
 
@@ -50,7 +56,7 @@ public:
 
     [[nodiscard]] bool SelectLanguage(int index);
 
-    bool TakeStartPending() { return std::exchange(m_start_pending, false); }
+    bool TakeStartPending() { return m_start_pending && std::exchange(m_start_pending, false); }
 
     [[nodiscard]] bool HasScripts() const { return m_has_scripts; }
 
@@ -88,6 +94,7 @@ private:
     std::set<std::string> m_consent;
     std::map<std::string, std::string> m_values;
     ModProfile m_profile;
+    std::set<std::pair<std::size_t, std::size_t>> m_changes;
     bool m_has_scripts = false;
     bool m_start_pending = false;
 };

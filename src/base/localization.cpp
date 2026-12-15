@@ -149,6 +149,7 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
 Localization::Catalog Localization::s_language_strings;
 BitmapFont Localization::s_language_font;
 Localization::Catalog Localization::s_mod_strings;
+Localization::Catalog Localization::s_script_strings;
 BitmapFont Localization::s_mod_font;
 std::uint64_t Localization::s_revision = 0;
 
@@ -210,8 +211,7 @@ bool Localization::LoadCatalog(std::string_view data)
     for (const auto& [key, value] : *entries)
     {
         const auto* translated = value.as_string();
-        if (translated == nullptr || !ValidIdentifier(key.str()) ||
-            !ValidTranslation(translated->get()))
+        if (translated == nullptr || !ValidEntry(key.str(), translated->get()))
         {
             return false;
         }
@@ -330,8 +330,23 @@ bool Localization::ApplyLanguage(std::string_view data, std::string_view font,
     return true;
 }
 
+bool Localization::ValidEntry(std::string_view id, std::string_view value)
+{
+    return ValidIdentifier(id) && ValidTranslation(value);
+}
+
+void Localization::SetScriptCatalog(Catalog catalog)
+{
+    s_script_strings = std::move(catalog);
+    ++s_revision;
+}
+
 std::string_view Localization::Text(std::string_view id, std::string_view fallback) const
 {
+    if (const auto script = s_script_strings.find(id); script != s_script_strings.end())
+    {
+        return script->second;
+    }
     if (const auto mod = s_mod_strings.find(id); mod != s_mod_strings.end())
     {
         return mod->second;
@@ -352,12 +367,14 @@ bool Localization::ContainsPrefix(std::string_view prefix) const
         const auto first = strings.lower_bound(prefix);
         return first != strings.end() && first->first.starts_with(prefix);
     };
-    return contains(m_strings) || contains(s_language_strings) || contains(s_mod_strings);
+    return contains(s_script_strings) || contains(m_strings) || contains(s_language_strings) ||
+           contains(s_mod_strings);
 }
 
 bool Localization::HasTranslations() const noexcept
 {
-    return !s_mod_strings.empty() || !m_strings.empty() || !s_language_strings.empty();
+    return !s_script_strings.empty() || !s_mod_strings.empty() || !m_strings.empty() ||
+           !s_language_strings.empty();
 }
 
 } // namespace engine::ui

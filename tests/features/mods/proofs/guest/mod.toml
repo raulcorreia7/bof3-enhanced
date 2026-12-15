@@ -1,0 +1,6 @@
+api_version = 1
+api = 1
+id = "guest"
+name = "Guest memory round trip"
+capabilities = ["internals"]
+internals = ["memory"]

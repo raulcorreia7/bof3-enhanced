@@ -1,6 +1,9 @@
 #include "game/title/enhanced.h"
 
 #include "game/descriptor.h"
+#ifdef BOF3_SCRIPT_BRIDGE
+#include "game/mod_host_adapter.h"
+#endif
 #include "game/emi.h"
 #include "game/qol/desert_directions.h"
 #include "game/save_codec.h"
@@ -109,6 +112,9 @@ bool BootEnhanced(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 machine::Game EnhancedGame()
 {
     machine::Game game = GameDescriptor();
+#ifdef BOF3_SCRIPT_BRIDGE
+    game.scripts = &ScriptServices();
+#endif
     game.resolve_asset = &ResolveEmiAsset;
     game.save_codec = &Bof3SaveSlotCodec();
 #ifdef PORT_TEXT_HOOKS

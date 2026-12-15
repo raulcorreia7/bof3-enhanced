@@ -76,23 +76,30 @@ std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
         return std::unexpected(std::move(vm.error()));
     }
     RegisterTableSpecs(request.config.specs);
-    if (!request.data_source.empty())
+    if (auto loaded = (*vm)->LoadPack(request.id, request.data_source, request.control_source);
+        !loaded)
     {
-        if (auto loaded = (*vm)->LoadData(request.id + "/data.luau", request.data_source); !loaded)
-        {
-            return std::unexpected(std::move(loaded.error()));
-        }
-    }
-    if (!request.control_source.empty())
-    {
-        if (auto loaded = (*vm)->Load(request.id + "/control.luau", request.control_source);
-            !loaded)
-        {
-            return std::unexpected(std::move(loaded.error()));
-        }
+        return loaded;
     }
     m_mods.push_back(LoadedMod{
         .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(*vm)});
+    RebuildTableCache();
+    return {};
+}
+
+std::expected<void, std::string> CModRuntime::ReloadMod(ModLoadRequest request)
+{
+    const auto it = std::ranges::find(m_mods, request.id, &LoadedMod::id);
+    if (it == m_mods.end())
+    {
+        return AddMod(std::move(request));
+    }
+    CModRuntime next;
+    if (auto loaded = next.AddMod(std::move(request)); !loaded)
+    {
+        return loaded;
+    }
+    *it = std::move(next.m_mods.front());
     RebuildTableCache();
     return {};
 }
@@ -211,6 +218,17 @@ std::int32_t CModRuntime::RunFuncPost(std::string_view api, std::int32_t value,
         }
     }
     return current;
+}
+
+bool CModRuntime::HasFunc(std::string_view api) const
+{
+    return std::ranges::any_of(m_mods,
+                               [api](const LoadedMod& mod)
+                               {
+                                   return !mod.vm->Disabled() &&
+                                          (mod.vm->HasFuncPre(api) || mod.vm->HasFuncReplace(api) ||
+                                           mod.vm->HasFuncPost(api));
+                               });
 }
 
 FuncCallResult CModRuntime::FuncCall(std::string_view api, std::span<const std::int64_t> args,

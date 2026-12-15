@@ -1,11 +1,17 @@
 #include "features/mods/v1/vm.h"
 
+#include "features/mods/v1/manifest.h"
+#include "features/mods/v1/records.h"
+#include "mod_library.h"
+
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <expected>
 #include <format>
 #include <functional>
@@ -19,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -106,7 +113,7 @@ std::optional<std::int64_t> CheckExactInt(lua_State* state, int index, std::int6
     }
     const double raw = lua_tonumber(state, index);
     const bool fits = raw >= -kInt64Limit && raw < kInt64Limit;
-    if (!fits || std::trunc(raw) != raw)
+    if (!std::isfinite(raw) || !fits || std::trunc(raw) != raw)
     {
         return std::nullopt;
     }
@@ -165,6 +172,10 @@ struct Vm::Impl
           m_rng_state(config.rng_seed == 0U ? 1U : config.rng_seed),
           m_internals_consent(config.grants.internals_consent)
     {
+        m_id = config.id;
+        m_menu = config.menu;
+        m_lookup = config.lookup;
+        m_valid_text = config.valid_text;
         for (const std::string_view cap : config.grants.capabilities)
         {
             m_capabilities.emplace_back(cap);
@@ -263,40 +274,147 @@ struct Vm::Impl
         luaL_error(state, "interrupt budget of %u exceeded", self.m_limits.interrupts);
     }
 
-    void Stage(std::function<void()> commit) { m_staged.push_back(std::move(commit)); }
-
-    void Commit()
+    void Stage(std::function<void()> commit)
     {
-        auto staged = std::exchange(m_staged, {});
-        for (auto& commit : staged)
+        constexpr std::size_t kMaxActions = 1024;
+        if (m_staged.size() >= kMaxActions)
         {
-            commit();
+            m_overflow = true;
+            return;
         }
+        m_staged.push_back(std::move(commit));
     }
 
-    std::expected<void, std::string> Run(int args, int results)
+    struct Call
     {
-        m_staged.clear();
-        m_interrupts_left = m_limits.interrupts;
-        const int status = lua_pcall(m_thread, args, results, 0);
+        int ref = LUA_NOREF;
+        const char* global = nullptr;
+        std::span<const std::int64_t> args;
+        std::optional<std::int64_t> value = std::nullopt;
+        const OriginalFunc* original = nullptr;
+        int type = LUA_TNIL;
+        std::optional<std::int64_t> result = std::nullopt;
+        bool flag = false;
+    };
+
+    static int Invoke(lua_State* state)
+    {
+        auto& call = *static_cast<Call*>(lua_touserdata(state, 1));
+        if (call.global != nullptr)
+        {
+            lua_getglobal(state, call.global);
+        }
+        else
+        {
+            lua_getref(state, call.ref);
+        }
+        if (call.original != nullptr)
+        {
+            lua_pushcfunction(state, LuaOriginalTrampoline, "original");
+        }
+        if (call.value)
+        {
+            lua_pushnumber(state, static_cast<double>(*call.value));
+        }
+        for (const auto arg : call.args)
+        {
+            lua_pushnumber(state, static_cast<double>(arg));
+        }
+        lua_call(state, lua_gettop(state) - 2, 1);
+        call.type = lua_type(state, -1);
+        call.result = CheckExactInt(state, -1, INT64_MIN, INT64_MAX);
+        call.flag = lua_toboolean(state, -1) != 0;
+        return 0;
+    }
+
+    std::expected<void, std::string> Protected(lua_CFunction function, void* context)
+    {
+        const int base = lua_gettop(m_thread);
+        const int status = lua_cpcall(m_thread, function, context);
         if (status == LUA_OK)
         {
             return {};
         }
-        m_staged.clear();
-        std::string message =
-            status == LUA_ERRMEM
-                ? std::format("memory limit of {} bytes exceeded", m_limits.heap_bytes)
-                : std::string(lua_isstring(m_thread, -1) ? lua_tostring(m_thread, -1)
-                                                         : "error object is not a string");
-        lua_settop(m_thread, 0);
+        std::string message = "error object is not a string";
+        if (status == LUA_ERRMEM)
+        {
+            m_failures = kMaxFailures;
+            message = std::format("memory limit of {} bytes exceeded", m_limits.heap_bytes);
+        }
+        else if (lua_type(m_thread, -1) == LUA_TSTRING)
+        {
+            message = lua_tostring(m_thread, -1);
+        }
+        lua_settop(m_thread, base);
         return std::unexpected(std::move(message));
+    }
+
+    void ReportError(std::string_view message)
+    {
+        m_failures = std::min(kMaxFailures, m_failures + 1);
+        if (m_actions && !m_id.empty())
+        {
+            m_actions->Log(std::format("pack={} failures={} status={} error={}", m_id, m_failures,
+                                       m_failures >= kMaxFailures ? "disabled" : "rejected",
+                                       message));
+        }
+    }
+
+    template <class F>
+    std::expected<void, std::string> Transaction(lua_CFunction function, void* context,
+                                                 const OriginalFunc* original, F validate)
+    {
+        constexpr unsigned kDepthLimit = 8;
+        if (m_depth >= kDepthLimit || m_failures >= kMaxFailures)
+        {
+            return std::unexpected(m_depth >= kDepthLimit ? "nested callback limit exceeded"
+                                                          : "disabled after 3 failures");
+        }
+        ++m_depth;
+        auto outer = std::exchange(m_staged, std::exchange(m_load_actions, {}));
+        auto writes = std::exchange(m_pending, std::exchange(m_load_writes, {}));
+        const bool overflow = std::exchange(m_overflow, false);
+        const auto* previous = std::exchange(m_active_original, original);
+        const auto remaining = std::exchange(m_interrupts_left, m_limits.interrupts);
+        auto result = Protected(function, context);
+        m_active_original = previous;
+        m_interrupts_left = remaining;
+        if (result)
+        {
+            result = validate();
+        }
+        if (m_overflow)
+        {
+            result = std::unexpected("action budget exceeded");
+        }
+        auto staged = std::exchange(m_staged, std::move(outer));
+        m_overflow = overflow;
+        std::swap(writes, m_pending);
+        if (result && m_defer)
+        {
+            m_load_actions = std::move(staged);
+            m_load_writes = std::move(writes);
+        }
+        else if (result)
+        {
+            Commit(writes);
+            for (auto& action : staged)
+            {
+                action();
+            }
+        }
+        else
+        {
+            ReportError(result.error());
+        }
+        --m_depth;
+        return result;
     }
 
     static int LuaApiHas(lua_State* state)
     {
         const auto& self = Self(state);
-        const char* name = luaL_checkstring(state, kMinArgIdx);
+        const char* name = Text(state, kMinArgIdx);
         lua_pushboolean(state, self.FindSpec(name) != nullptr ? 1 : 0);
         return 1;
     }
@@ -327,7 +445,11 @@ struct Vm::Impl
         {
             luaL_error(state, "mods.on can only be called during script load");
         }
-        const char* api = luaL_checkstring(state, kMinArgIdx);
+        if (self.m_events.size() + self.m_filters.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "hook name limit reached");
+        }
+        const char* api = Text(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
         if (!self.SpecMatches(api, HookKind::Event))
         {
@@ -352,7 +474,11 @@ struct Vm::Impl
         {
             luaL_error(state, "mods.filter can only be called during script load");
         }
-        const char* api = luaL_checkstring(state, kMinArgIdx);
+        if (self.m_events.size() + self.m_filters.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "hook name limit reached");
+        }
+        const char* api = Text(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
         if (!self.SpecMatches(api, HookKind::Value))
         {
@@ -370,22 +496,18 @@ struct Vm::Impl
         return 0;
     }
 
-    static int RefOptionalFunc(lua_State* state, int table_idx, const char* field)
+    static void PushOptionalFunc(lua_State* state, const char* field)
     {
-        lua_getfield(state, table_idx, field);
-        if (lua_isnil(state, -1))
+        lua_rawgetfield(state, kSecondArgIdx, field);
+        if (!lua_isnil(state, -1) && !lua_isfunction(state, -1))
         {
-            lua_pop(state, 1);
-            return LUA_NOREF;
-        }
-        if (!lua_isfunction(state, -1))
-        {
-            lua_pop(state, 1);
             luaL_error(state, "func hook field %s must be a function", field);
         }
-        const int ref = lua_ref(state, -1);
-        lua_pop(state, 1);
-        return ref;
+    }
+
+    static int RefFunction(lua_State* state, int index)
+    {
+        return lua_isfunction(state, index) ? lua_ref(state, index) : LUA_NOREF;
     }
 
     static int LuaModsFunc(lua_State* state)
@@ -395,22 +517,22 @@ struct Vm::Impl
         {
             luaL_error(state, "mods.func can only be called during script load");
         }
-        const char* api = luaL_checkstring(state, kMinArgIdx);
+        const char* api = Text(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TTABLE);
         if (!self.SpecMatches(api, HookKind::Func))
         {
             luaL_error(state, "unknown func hook: %s", api);
         }
-        const std::string key(api);
-        const auto existing = self.m_funcs.find(key);
+        const auto existing = self.m_funcs.find(api);
         if (existing == self.m_funcs.end() && self.m_funcs.size() >= kMaxRegisteredFuncs)
         {
             luaL_error(state, "too many func hooks registered");
         }
-        FuncRefs refs;
-        refs.pre = RefOptionalFunc(state, kSecondArgIdx, "pre");
-        refs.replace = RefOptionalFunc(state, kSecondArgIdx, "replace");
-        refs.post = RefOptionalFunc(state, kSecondArgIdx, "post");
+        PushOptionalFunc(state, "pre");
+        PushOptionalFunc(state, "replace");
+        PushOptionalFunc(state, "post");
+        FuncRefs refs{RefFunction(state, -kThirdArgIdx), RefFunction(state, -2),
+                      RefFunction(state, -1)};
         if (refs.pre == LUA_NOREF && refs.replace == LUA_NOREF && refs.post == LUA_NOREF)
         {
             luaL_error(state, "func hook %s needs pre, replace or post", api);
@@ -421,15 +543,19 @@ struct Vm::Impl
             existing->second = refs;
             return 0;
         }
-        self.m_funcs.emplace(key, refs);
+        self.m_funcs.emplace(api, refs);
         return 0;
     }
 
     static int LuaModsToggle(lua_State* state)
     {
         auto& self = Self(state);
-        const char* api = luaL_checkstring(state, kMinArgIdx);
+        const char* api = Text(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TBOOLEAN);
+        if (!self.m_in_load || self.m_toggles.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "toggle must be declared at load within budget");
+        }
         const bool ok =
             self.SpecMatches(api, HookKind::Fix) || self.SpecMatches(api, HookKind::Feature);
         if (!ok)
@@ -451,13 +577,13 @@ struct Vm::Impl
             lua_pushnumber(state, static_cast<double>(raw & kRngMask31));
             return 1;
         }
-        const auto first = static_cast<std::int64_t>(luaL_checkinteger(state, kMinArgIdx));
+        const auto first = static_cast<std::int64_t>(Integer(state, kMinArgIdx));
         std::int64_t low = 1;
         std::int64_t high = first;
         if (argc >= kSecondArgIdx)
         {
             low = first;
-            high = static_cast<std::int64_t>(luaL_checkinteger(state, kSecondArgIdx));
+            high = static_cast<std::int64_t>(Integer(state, kSecondArgIdx));
         }
         if (low > high)
         {
@@ -471,13 +597,14 @@ struct Vm::Impl
     static int LuaModsLog(lua_State* state)
     {
         auto& self = Self(state);
-        std::string text = luaL_checkstring(state, kMinArgIdx);
+        std::string text = Text(state, kMinArgIdx);
         self.Stage(
             [&self, msg = std::move(text)]
             {
                 if (self.m_actions != nullptr)
                 {
-                    self.m_actions->Log(msg);
+                    self.m_actions->Log(
+                        self.m_id.empty() ? msg : std::format("pack={} {}", self.m_id, msg));
                 }
             });
         return 0;
@@ -486,7 +613,7 @@ struct Vm::Impl
     static int LuaDataHas(lua_State* state)
     {
         const auto& self = Self(state);
-        const char* table = luaL_checkstring(state, kMinArgIdx);
+        const char* table = Text(state, kMinArgIdx);
         const SpecCopy* spec = self.FindSpec(table);
         lua_pushboolean(state, spec != nullptr && spec->kind == HookKind::Table ? 1 : 0);
         return 1;
@@ -521,8 +648,8 @@ struct Vm::Impl
         {
             luaL_error(state, "data.override is only allowed during scripts/data.luau");
         }
-        const char* table = luaL_checkstring(state, kMinArgIdx);
-        const int idx = luaL_checkinteger(state, kSecondArgIdx);
+        const char* table = Text(state, kMinArgIdx);
+        const int idx = Integer(state, kSecondArgIdx);
         std::size_t len = 0;
         const char* ptr = luaL_checklstring(state, kThirdArgIdx, &len);
         const SpecCopy* spec = self.FindSpec(table);
@@ -530,7 +657,8 @@ struct Vm::Impl
         {
             luaL_error(state, "unknown data table: %s", table);
         }
-        if (idx < 0 || std::cmp_greater(idx, std::numeric_limits<std::uint16_t>::max()))
+        if (len > kMaxTransfer || idx < 0 ||
+            std::cmp_greater(idx, std::numeric_limits<std::uint16_t>::max()))
         {
             luaL_error(state, "row index out of range");
         }
@@ -549,7 +677,7 @@ struct Vm::Impl
     static int LuaPartyLevelLocked(lua_State* state)
     {
         const auto& self = Self(state);
-        const int character = luaL_checkinteger(state, kMinArgIdx);
+        const int character = Integer(state, kMinArgIdx);
         const bool locked = self.m_actions != nullptr && self.m_actions->LevelLocked(character);
         lua_pushboolean(state, locked ? 1 : 0);
         return 1;
@@ -562,7 +690,7 @@ struct Vm::Impl
         {
             luaL_error(state, "party.set_level_locked requires party.write capability");
         }
-        const int character = luaL_checkinteger(state, kMinArgIdx);
+        const int character = Integer(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TBOOLEAN);
         const bool locked = lua_toboolean(state, kSecondArgIdx) != 0;
         self.Stage(
@@ -583,8 +711,8 @@ struct Vm::Impl
         {
             luaL_error(state, "party.restore requires party.write capability");
         }
-        const int hp_pct = std::clamp(luaL_checkinteger(state, kMinArgIdx), 0, kMaxPercent);
-        const int ap_pct = std::clamp(luaL_checkinteger(state, kSecondArgIdx), 0, kMaxPercent);
+        const int hp_pct = std::clamp(Integer(state, kMinArgIdx), 0, kMaxPercent);
+        const int ap_pct = std::clamp(Integer(state, kSecondArgIdx), 0, kMaxPercent);
         self.Stage(
             [&self, hp_pct, ap_pct]
             {
@@ -603,9 +731,9 @@ struct Vm::Impl
         {
             luaL_error(state, "inventory.grant requires inventory.write capability");
         }
-        const int category = luaL_checkinteger(state, kMinArgIdx);
-        const int item = luaL_checkinteger(state, kSecondArgIdx);
-        const int count = luaL_checkinteger(state, kArgThird);
+        const int category = Integer(state, kMinArgIdx);
+        const int item = Integer(state, kSecondArgIdx);
+        const int count = Integer(state, kArgThird);
         self.Stage(
             [&self, category, item, count]
             {
@@ -620,7 +748,7 @@ struct Vm::Impl
     static int LuaGameMessage(lua_State* state)
     {
         auto& self = Self(state);
-        std::string text = luaL_checkstring(state, kMinArgIdx);
+        std::string text = Text(state, kMinArgIdx);
         self.Stage(
             [&self, msg = std::move(text)]
             {
@@ -635,7 +763,7 @@ struct Vm::Impl
     static int LuaGameCue(lua_State* state)
     {
         auto& self = Self(state);
-        std::string id = luaL_checkstring(state, kMinArgIdx);
+        std::string id = Text(state, kMinArgIdx);
         self.Stage(
             [&self, cue = std::move(id)]
             {
@@ -654,7 +782,7 @@ struct Vm::Impl
         {
             luaL_error(state, "game.set_flag requires party.write capability");
         }
-        const int flag = luaL_checkinteger(state, kMinArgIdx);
+        const int flag = Integer(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TBOOLEAN);
         const bool value = lua_toboolean(state, kSecondArgIdx) != 0;
         self.Stage(
@@ -692,7 +820,7 @@ struct Vm::Impl
     static int LuaInternalsHas(lua_State* state)
     {
         const auto& self = Self(state);
-        const char* path = luaL_checkstring(state, kMinArgIdx);
+        const char* path = Text(state, kMinArgIdx);
         lua_pushboolean(state, std::ranges::contains(self.m_internals, path) ? 1 : 0);
         return 1;
     }
@@ -705,13 +833,22 @@ struct Vm::Impl
             luaL_error(state, "original function is unavailable");
         }
         const int argc = lua_gettop(state);
-        std::vector<std::int64_t> args;
-        args.reserve(static_cast<std::size_t>(argc));
+        std::array<std::int64_t, kMaxArgs> args{};
+        if (std::cmp_greater(argc, args.size()))
+        {
+            luaL_error(state, "too many original arguments");
+        }
         for (int i = 1; i <= argc; ++i)
         {
-            args.push_back(static_cast<std::int64_t>(luaL_checknumber(state, i)));
+            const auto arg = CheckExactInt(state, i, INT64_MIN, INT64_MAX);
+            if (!arg)
+            {
+                luaL_error(state, "original requires finite integer arguments");
+            }
+            args[static_cast<std::size_t>(i - 1)] = *arg;
         }
-        const std::int32_t ret = (*self.m_active_original)(args);
+        const std::int32_t ret =
+            (*self.m_active_original)(std::span(args).first(static_cast<std::size_t>(argc)));
         lua_pushinteger(state, ret);
         return 1;
     }
@@ -719,11 +856,24 @@ struct Vm::Impl
     void PushSettingsTable(lua_State* state) const
     {
         lua_newtable(state);
+        if (m_menu.rows)
+        {
+            std::size_t i = 0;
+            for (const auto& row : m_menu.rows())
+            {
+                if (row.IsValue())
+                {
+                    PushSetting(state, row, m_menu.get(i));
+                    lua_setfield(state, -2, row.key.c_str());
+                }
+                ++i;
+            }
+        }
         for (const auto& [key, val] : m_settings)
         {
             if (std::holds_alternative<bool>(val))
             {
-                lua_pushboolean(state, std::get<bool>(val) ? 1 : 0);
+                lua_pushboolean(state, std::get<bool>(val));
             }
             else if (std::holds_alternative<std::int64_t>(val))
             {
@@ -797,6 +947,7 @@ struct Vm::Impl
         lua_setfield(thread, -2, "api");
 
         PushSettingsTable(thread);
+        m_settings_ref = lua_ref(thread, -1);
         lua_setfield(thread, -2, "settings");
 
         lua_newtable(thread);
@@ -830,90 +981,603 @@ struct Vm::Impl
         self.m_thread = lua_newthread(state);
         lua_ref(state, -1);
         lua_pop(state, 1);
-        luaL_sandboxthread(self.m_thread);
-        self.RegisterModsOnThread(self.m_thread);
         return 0;
     }
 
-    std::expected<void, std::string> CompileAndRun(std::string_view chunk, std::string_view source)
+    static int OpenThread(lua_State* state)
     {
+        luaL_sandboxthread(state);
+        Self(state).RegisterModsOnThread(state);
+        return 0;
+    }
+
+    struct Chunk
+    {
+        const char* name;
+        const char* code;
+        std::size_t length;
+    };
+
+    static int RunChunk(lua_State* state)
+    {
+        const auto& chunk = *static_cast<Chunk*>(lua_touserdata(state, 1));
+        if (luau_load(state, chunk.name, chunk.code, chunk.length, 0) != LUA_OK)
+        {
+            lua_error(state);
+        }
+        lua_call(state, 0, 0);
+        return 0;
+    }
+
+    std::expected<void, std::string> CompileAndRun(std::string_view chunk, std::string_view source,
+                                                   bool module = false)
+    {
+        constexpr std::array<const char*, kThirdArgIdx> kMutable{"mod", "mods", nullptr};
+        lua_CompileOptions options{};
+        options.optimizationLevel = 1;
+        options.debugLevel = 1;
+        options.mutableGlobals = kMutable.data();
         std::size_t length = 0;
         const std::unique_ptr<char, decltype(&std::free)> bytecode(
-            luau_compile(source.data(), source.size(), nullptr, &length), &std::free);
+            luau_compile(source.data(), source.size(), &options, &length), &std::free);
         if (bytecode == nullptr)
         {
             return std::unexpected("out of memory compiling " + std::string(chunk));
         }
         const std::string name = "=" + std::string(chunk);
-        if (luau_load(m_thread, name.c_str(), bytecode.get(), length, 0) != LUA_OK)
+        Chunk program{name.c_str(), bytecode.get(), length};
+        return Transaction(module ? LoadModule : RunChunk, &program, nullptr,
+                           [] { return std::expected<void, std::string>{}; });
+    }
+
+    static constexpr std::size_t kMaxArgs = 8;
+
+    std::expected<void, std::string> Dispatch(Call& call, std::string_view api,
+                                              std::int64_t low = INT32_MIN,
+                                              std::int64_t high = INT32_MAX, bool pre = false,
+                                              bool post = false)
+    {
+        if (call.args.size() > kMaxArgs)
         {
-            std::string message = lua_tostring(m_thread, -1);
-            lua_settop(m_thread, 0);
-            return std::unexpected(std::move(message));
+            return std::unexpected("too many arguments");
         }
-        auto result = Run(0, 0);
-        if (result)
+        return Transaction(Invoke, &call, call.original,
+                           [&]() -> std::expected<void, std::string>
+                           {
+                               if (call.result && *call.result >= low && *call.result <= high)
+                               {
+                                   return {};
+                               }
+                               if ((!call.value || post) &&
+                                   (call.type == LUA_TNIL || (pre && call.type == LUA_TBOOLEAN)))
+                               {
+                                   return {};
+                               }
+                               return std::unexpected(std::format(
+                                   "{} must return an integer in [{}, {}]", api, low, high));
+                           });
+    }
+
+    static constexpr int kFourth = 4;
+    static constexpr int kFifth = 5;
+    static constexpr int kSixth = 6;
+    static constexpr int kMaxTransfer = 4096;
+    static constexpr std::size_t kMaxWrites = 1024;
+
+    struct Write
+    {
+        void* address;
+        std::string bytes;
+    };
+
+    struct Pending
+    {
+        std::vector<Write> writes;
+        std::map<std::pair<int, int>, int> counts;
+        std::map<std::size_t, int> settings;
+    };
+
+    static int Integer(lua_State* state, int index, int low = INT32_MIN, int high = INT32_MAX)
+    {
+        const auto value = CheckExactInt(state, index, low, high);
+        if (!value)
         {
-            Commit();
+            luaL_error(state, "argument %d must be an integer in [%d, %d]", index, low, high);
         }
+        return static_cast<int>(*value);
+    }
+
+    static const char* Text(lua_State* state, int index)
+    {
+        constexpr std::size_t kTextLimit = 512;
+        std::size_t size = 0;
+        const char* text = luaL_checklstring(state, index, &size);
+        if (size > kTextLimit || std::string_view(text, size).contains('\0'))
+        {
+            luaL_error(state, "expected at most 512 bytes without NUL");
+        }
+        return text;
+    }
+
+    void Read(void* dst, const void* source, std::size_t size) const
+    {
+        std::memcpy(dst, source, size);
+        const auto begin = reinterpret_cast<std::uintptr_t>(source);
+        for (const auto& write : m_pending.writes)
+        {
+            const auto start = reinterpret_cast<std::uintptr_t>(write.address);
+            const auto first = std::max(begin, start);
+            const auto last = std::min(begin + size, start + write.bytes.size());
+            if (first < last)
+            {
+                std::memcpy(static_cast<char*>(dst) + (first - begin),
+                            write.bytes.data() + (first - start), last - first);
+            }
+        }
+    }
+
+    void Queue(lua_State* state, void* address, const void* bytes, std::size_t size)
+    {
+        if (m_pending.writes.size() >= kMaxWrites)
+        {
+            luaL_error(state, "write budget exceeded");
+        }
+        m_pending.writes.push_back({address, std::string(static_cast<const char*>(bytes), size)});
+    }
+
+    void Commit(const Pending& pending) const
+    {
+        for (const auto& [key, value] : pending.settings)
+        {
+            m_menu.set(key, value);
+        }
+        for (const auto& entry : pending.writes)
+        {
+            std::memcpy(entry.address, entry.bytes.data(), entry.bytes.size());
+        }
+        for (const auto& [key, count] : pending.counts)
+        {
+            m_records->inventory(key.first, key.second, count);
+        }
+    }
+
+    static ModRecord& View(lua_State* state)
+    {
+        auto& self = Self(state);
+        const char* name = Text(state, 1);
+        const int id = Integer(state, 2, 0);
+        self.m_view = {};
+        if (!self.m_records || !self.m_records->view(name, id, &self.m_view) ||
+            self.m_view.count > MOD_MAX_FIELDS || self.m_view.size > kMaxTransfer)
+        {
+            luaL_error(state, "unknown or unavailable record %s[%d]", name, id);
+        }
+        return self.m_view;
+    }
+
+    static int LuaRead(lua_State* state)
+    {
+        const auto& view = View(state);
+        lua_createtable(state, 0, static_cast<int>(view.count));
+        for (const auto& field : std::span(view.fields, view.count))
+        {
+            std::uint32_t value = 0;
+            Self(state).Read(&value, field.address, field.width);
+            const double number =
+                field.minimum < 0 ? static_cast<std::int16_t>(value) : static_cast<double>(value);
+            lua_pushnumber(state, number);
+            lua_setfield(state, -2, field.name);
+        }
+        return 1;
+    }
+
+    struct Change
+    {
+        const ModField* field;
+        std::uint32_t bits;
+    };
+
+    static Change PatchField(lua_State* state, const ModRecord& view)
+    {
+        luaL_checktype(state, -2, LUA_TSTRING);
+        const char* key = Text(state, -2);
+        const auto fields = std::span(view.fields, view.count);
+        const auto found = std::ranges::find(fields, std::string_view(key), &ModField::name);
+        if (found == fields.end() || found->minimum > found->maximum)
+        {
+            luaL_error(state, "unknown or read-only field %s", key);
+        }
+        const auto value = CheckExactInt(state, -1, found->minimum, found->maximum);
+        if (!value)
+        {
+            luaL_error(state, "integer outside range for %s", key);
+        }
+        return {&*found, static_cast<std::uint32_t>(*value)};
+    }
+
+    static int LuaPatch(lua_State* state)
+    {
+        auto& self = Self(state);
+        const auto& view = View(state);
+        const char* cap = view.capability ? view.capability : "data.write";
+        if (!self.HasCapability(cap) && (view.capability != nullptr || !self.m_in_data_stage))
+        {
+            luaL_error(state, "patch requires %s", cap);
+        }
+        luaL_checktype(state, kThirdArgIdx, LUA_TTABLE);
+        const auto start = self.m_pending.writes.size();
+        std::array<Change, MOD_MAX_FIELDS> changes{};
+        std::size_t count = 0;
+        lua_pushnil(state);
+        while (lua_next(state, kThirdArgIdx) != 0)
+        {
+            if (count >= changes.size() || start + count >= kMaxWrites)
+            {
+                luaL_error(state, "write budget exceeded");
+            }
+            changes[count++] = PatchField(state, view);
+            lua_pop(state, 1);
+        }
+        for (const auto& [field, bits] : std::span(changes).first(count))
+        {
+            self.Queue(state, field->address, &bits, field->width);
+        }
+        if (view.valid != nullptr)
+        {
+            std::array<std::uint8_t, kMaxTransfer> bytes{};
+            self.Read(bytes.data(), view.row, view.size);
+            if (!view.valid(bytes.data()))
+            {
+                self.m_pending.writes.resize(start);
+                luaL_error(state, "invalid row contents");
+            }
+        }
+        return 0;
+    }
+
+    static int LuaInventory(lua_State* state)
+    {
+        auto& self = Self(state);
+        const int category = Integer(state, 1);
+        const int item = Integer(state, 2);
+        const auto key = std::pair{category, item};
+        const int current = self.m_records->inventory(category, item, -1);
+        if (current < 0)
+        {
+            luaL_error(state, "invalid inventory category or item");
+        }
+        if (lua_gettop(state) == 2)
+        {
+            const auto it = self.m_pending.counts.find(key);
+            lua_pushinteger(state, it == self.m_pending.counts.end() ? current : it->second);
+            return 1;
+        }
+        if (!self.HasCapability("inventory.write"))
+        {
+            luaL_error(state, "inventory change requires inventory.write");
+        }
+        constexpr int kStack = 99;
+        constexpr int kKeyItems = 4;
+        self.m_pending.counts[key] =
+            Integer(state, kThirdArgIdx, 0, category == kKeyItems ? 1 : kStack);
+        return 0;
+    }
+
+    static int LuaCommand(lua_State* state)
+    {
+        auto& self = Self(state);
+        const char* action = Text(state, 1);
+        const std::string_view name = action;
+        const auto* cap =
+            name == "encounter" || name == "swap_turns" ? "battle.write" : "party.write";
+        if (name != "sfx" && !self.HasCapability(cap))
+        {
+            luaL_error(state, "%s requires %s", action, cap);
+        }
+        const auto arg = [&](int i) { return lua_isnoneornil(state, i) ? 0 : Integer(state, i); };
+        const int a = arg(2);
+        const int b = arg(kThirdArgIdx);
+        const int c = arg(kFourth);
+        const int d = arg(kFifth);
+        const auto command = self.m_records->command;
+        if (!command(action, a, b, c, d, 0))
+        {
+            luaL_error(state, "invalid or unavailable command %s", action);
+        }
+        self.Stage([=, key = std::string(name)] { command(key.c_str(), a, b, c, d, 1); });
+        return 0;
+    }
+
+    static int LuaDraw(lua_State* state)
+    {
+        constexpr int kMaxCoordinate = 1920;
+        constexpr int kRgb = 0xffffff;
+        auto& self = Self(state);
+        const int x = Integer(state, 1, 0, kMaxCoordinate);
+        const int y = Integer(state, 2, 0, kMaxCoordinate);
+        const int w = Integer(state, kThirdArgIdx, 0, kMaxCoordinate);
+        const int h = Integer(state, kFourth, 1, kMaxCoordinate);
+        const auto color = static_cast<std::uint32_t>(Integer(state, kFifth, 0, kRgb));
+        const auto* label = Text(state, kSixth);
+        self.Stage(
+            [&self, command = DrawCommand{x, y, w, h, color, label}]
+            {
+                if (self.m_actions)
+                {
+                    self.m_actions->Draw(command);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaSymbol(lua_State* state)
+    {
+        const auto addr = Self(state).m_records->symbol(Text(state, 1));
+        if (addr == 0)
+        {
+            luaL_error(state, "unavailable data symbol");
+        }
+        lua_pushnumber(state, addr);
+        return 1;
+    }
+
+    static int LuaMemory(lua_State* state)
+    {
+        auto& self = Self(state);
+        const auto address = CheckExactInt(state, 1, 0, UINT32_MAX);
+        const auto size = static_cast<std::uint32_t>(Integer(state, 2, 1, kMaxTransfer));
+        auto* ptr =
+            address ? self.m_records->memory(static_cast<std::uint32_t>(*address), size) : nullptr;
+        if (!ptr)
+        {
+            luaL_error(state, "outside permitted guest data");
+        }
+        if (lua_gettop(state) == 2)
+        {
+            std::array<char, kMaxTransfer> bytes{};
+            self.Read(bytes.data(), ptr, size);
+            lua_pushlstring(state, bytes.data(), size);
+            return 1;
+        }
+        std::size_t len = 0;
+        const char* data = luaL_checklstring(state, kThirdArgIdx, &len);
+        if (len != size)
+        {
+            luaL_error(state, "byte length mismatch");
+        }
+        self.Queue(state, ptr, data, size);
+        return 0;
+    }
+
+    static int LuaMenuRegister(lua_State* state)
+    {
+        auto& self = Self(state);
+        std::size_t length = 0;
+        const char* text = luaL_checklstring(state, 1, &length);
+        if (!self.m_in_load || !self.m_menu.append || length > kMaxTransfer ||
+            !self.m_menu.append({text, length}))
+        {
+            luaL_error(state, "invalid, duplicate or late menu registration");
+        }
+        return 0;
+    }
+
+    static int SettingInput(lua_State* state, const Setting& spec)
+    {
+        if (spec.type == SettingType::Bool)
+        {
+            luaL_checktype(state, 2, LUA_TBOOLEAN);
+            return lua_toboolean(state, 2);
+        }
+        if (spec.type == SettingType::Choice)
+        {
+            luaL_checktype(state, 2, LUA_TSTRING);
+            const auto option = std::ranges::find(spec.choices, Text(state, 2));
+            if (option == spec.choices.end())
+            {
+                luaL_error(state, "unknown option");
+            }
+            return static_cast<int>(option - spec.choices.begin());
+        }
+        const int value = Integer(state, 2, spec.min, spec.max);
+        if ((static_cast<std::int64_t>(value) - spec.min) % spec.step != 0 && value != spec.initial)
+        {
+            luaL_error(state, "value is off step");
+        }
+        return value;
+    }
+
+    static void PushSetting(lua_State* state, const Setting& spec, int value)
+    {
+        if (spec.type == SettingType::Bool)
+        {
+            lua_pushboolean(state, value);
+        }
+        else if (spec.type == SettingType::Choice)
+        {
+            lua_pushstring(state, spec.choices[static_cast<std::size_t>(value)].c_str());
+        }
+        else
+        {
+            lua_pushinteger(state, value);
+        }
+    }
+
+    static int SyncSetting(lua_State* state)
+    {
+        auto& self = Self(state);
+        const auto i = *static_cast<std::size_t*>(lua_touserdata(state, 1));
+        const auto rows = self.m_menu.rows();
+        if (i < rows.size() && rows[i].IsValue())
+        {
+            lua_getref(state, self.m_settings_ref);
+            lua_rawgetfield(state, -1, rows[i].key.c_str());
+            if (lua_isnil(state, -1))
+            {
+                return 0;
+            }
+            lua_pop(state, 1);
+            lua_pushstring(state, rows[i].key.c_str());
+            PushSetting(state, rows[i], self.m_menu.get(i));
+            lua_setreadonly(state, -kThirdArgIdx, 0);
+            lua_rawset(state, -kThirdArgIdx);
+            lua_setreadonly(state, -1, 1);
+        }
+        return 0;
+    }
+
+    static int LuaSetting(lua_State* state)
+    {
+        auto& self = Self(state);
+        const auto rows = self.m_menu.rows();
+        const auto it = std::ranges::find(rows, Text(state, 1), &Setting::key);
+        if (it == rows.end())
+        {
+            luaL_error(state, "unknown menu key");
+        }
+        const auto index = static_cast<std::size_t>(it - rows.begin());
+        if (lua_gettop(state) > 1)
+        {
+            if (!it->IsValue())
+            {
+                luaL_error(state, "expected editable setting");
+            }
+            const int value = SettingInput(state, *it);
+            self.m_pending.settings[index] = value;
+        }
+        const auto change = self.m_pending.settings.find(index);
+        PushSetting(state, *it,
+                    change == self.m_pending.settings.end() ? self.m_menu.get(index)
+                                                            : change->second);
+        lua_pushinteger(state, static_cast<int>(index));
+        lua_pushboolean(state, it->type == SettingType::Action);
+        return kThirdArgIdx;
+    }
+
+    static int LuaText(lua_State* state)
+    {
+        auto& self = Self(state);
+        const char* key = Text(state, 1);
+        if (lua_gettop(state) == 1)
+        {
+            if (!self.HasCapability("text.read"))
+            {
+                luaL_error(state, "text.get requires text.read");
+            }
+            const auto it = self.m_text.find(key);
+            const auto value =
+                it == self.m_text.end() ? self.m_lookup(key) : std::string_view(it->second);
+            lua_pushlstring(state, value.data(), value.size());
+            return 1;
+        }
+        const char* value = Text(state, 2);
+        if (!self.HasCapability("text.write") || (!self.m_in_load && !self.m_in_data_stage))
+        {
+            luaL_error(state, "text.patch requires text.write during load");
+        }
+        if (!self.m_valid_text(key, value) || self.m_text.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "invalid translation or catalog limit reached");
+        }
+        self.m_text[key] = value;
+        return 0;
+    }
+
+    static int RegisterExtensions(lua_State* state)
+    {
+        auto& self = Self(state);
+        lua_newtable(state);
+        if (self.m_lookup && self.m_valid_text)
+        {
+            lua_pushcfunction(state, LuaText, "text");
+            lua_setfield(state, -2, "text");
+        }
+        if (self.m_menu.rows)
+        {
+            lua_pushcfunction(state, LuaSetting, "setting");
+            lua_setfield(state, -2, "setting");
+            lua_pushcfunction(state, LuaMenuRegister, "register");
+            lua_setfield(state, -2, "register");
+        }
+        if (self.m_records)
+        {
+            constexpr std::array kFunctions{
+                luaL_Reg{"read", LuaRead},           luaL_Reg{"patch", LuaPatch},
+                luaL_Reg{"inventory", LuaInventory}, luaL_Reg{"command", LuaCommand},
+                luaL_Reg{"draw", LuaDraw},           luaL_Reg{nullptr, nullptr}};
+            luaL_register(state, nullptr, kFunctions.data());
+            if (self.HasCapability(kInternalsCapability) &&
+                std::ranges::contains(self.m_internals, "memory"))
+            {
+                lua_pushcfunction(state, LuaMemory, "memory");
+                lua_setfield(state, -2, "memory");
+                lua_pushcfunction(state, LuaSymbol, "symbol");
+                lua_setfield(state, -2, "symbol");
+            }
+        }
+        lua_setreadonly(state, -1, 1);
+        lua_setglobal(state, "_bindings");
+        lua_newtable(state);
+        lua_setglobal(state, "_modules");
+        return 0;
+    }
+
+    static int LoadModule(lua_State* state)
+    {
+        const auto& chunk = *static_cast<Chunk*>(lua_touserdata(state, 1));
+        lua_getglobal(state, "_modules");
+        if (luau_load(state, chunk.name, chunk.code, chunk.length, 0) != LUA_OK)
+        {
+            lua_error(state);
+        }
+        lua_setfield(state, -2, chunk.name + 1);
+        return 0;
+    }
+
+    std::expected<void, std::string> Extensions(const VmConfig& config)
+    {
+        m_records = config.records;
+        if (auto setup = Protected(RegisterExtensions, nullptr); !setup)
+        {
+            return setup;
+        }
+        if (config.scripts)
+        {
+            for (const auto& [file, source] : *config.scripts)
+            {
+                constexpr std::string_view kSuffix = ".luau";
+                if (file == "control.luau" || file == "data.luau" || !file.ends_with(kSuffix))
+                {
+                    continue;
+                }
+                if (auto loaded =
+                        CompileAndRun(file.substr(0, file.size() - kSuffix.size()), source, true);
+                    !loaded)
+                {
+                    return loaded;
+                }
+            }
+        }
+        m_in_load = true;
+        auto result = CompileAndRun("bof3", kApiLibrary);
+        m_in_load = false;
         return result;
     }
 
-    std::expected<std::int64_t, std::string> InvokeFilterRef(int ref, std::int64_t value,
-                                                             std::span<const std::int64_t> args,
-                                                             std::int64_t low, std::int64_t high,
-                                                             std::string_view label)
-    {
-        lua_getref(m_thread, ref);
-        lua_pushnumber(m_thread, static_cast<double>(value));
-        for (const std::int64_t arg : args)
-        {
-            lua_pushnumber(m_thread, static_cast<double>(arg));
-        }
-        if (auto run = Run(1 + static_cast<int>(args.size()), 1); !run)
-        {
-            return std::unexpected(std::move(run.error()));
-        }
-        const auto checked = CheckExactInt(m_thread, -1, low, high);
-        lua_settop(m_thread, 0);
-        if (!checked)
-        {
-            m_staged.clear();
-            return std::unexpected(
-                std::format("{} must return an integer in [{}, {}]", label, low, high));
-        }
-        Commit();
-        return *checked;
-    }
+    const ModRecords* m_records = nullptr;
+    ModRecord m_view{};
+    Pending m_pending;
+    Pending m_load_writes;
+    std::vector<std::function<void()>> m_load_actions;
+    bool m_defer = false;
 
-    std::expected<std::int64_t, std::string> InvokeGlobalFilter(std::string_view function,
-                                                                std::int64_t value,
-                                                                std::int64_t low, std::int64_t high)
-    {
-        const std::string name(function);
-        lua_getglobal(m_thread, name.c_str());
-        if (!lua_isfunction(m_thread, -1))
-        {
-            lua_settop(m_thread, 0);
-            return std::unexpected(name + " is not a function");
-        }
-        lua_pushnumber(m_thread, static_cast<double>(value));
-        if (auto run = Run(1, 1); !run)
-        {
-            return std::unexpected(std::move(run.error()));
-        }
-        const auto checked = CheckExactInt(m_thread, -1, low, high);
-        lua_settop(m_thread, 0);
-        if (!checked)
-        {
-            m_staged.clear();
-            return std::unexpected(
-                std::format("{} must return an integer in [{}, {}]", name, low, high));
-        }
-        Commit();
-        return *checked;
-    }
-
+    unsigned m_depth = 0;
+    bool m_overflow = false;
+    MenuBindings m_menu;
+    Catalog m_text;
+    std::string_view (*m_lookup)(std::string_view) = nullptr;
+    bool (*m_valid_text)(std::string_view, std::string_view) = nullptr;
+    std::string m_id;
     Limits m_limits;
     IModActions* m_actions = nullptr;
     std::uint64_t m_rng_state = 1U;
@@ -923,6 +1587,7 @@ struct Vm::Impl
     std::uint32_t m_interrupts_left = 0;
     int m_failures = 0;
     int m_storage_ref = LUA_NOREF;
+    int m_settings_ref = LUA_NOREF;
     const OriginalFunc* m_active_original = nullptr;
     std::vector<std::string> m_capabilities;
     std::vector<std::string> m_internals;
@@ -956,12 +1621,24 @@ std::expected<std::unique_ptr<Vm>, std::string> Vm::Create(const VmConfig& confi
     lua_callbacks(impl->m_state)->interrupt = Impl::Interrupt;
     impl->m_interrupts_left = config.limits.interrupts;
     const int status = lua_cpcall(impl->m_state, Impl::Open, impl.get());
-    if (status != LUA_OK)
+    if (status != LUA_OK || lua_cpcall(impl->m_thread, Impl::OpenThread, impl.get()) != LUA_OK)
     {
         return std::unexpected(
             std::format("memory limit of {} bytes exceeded", config.limits.heap_bytes));
     }
-    return std::unique_ptr<Vm>(new Vm(std::move(impl)));
+    if (config.scripts || config.records || config.menu.rows)
+    {
+        if (auto ready = impl->Extensions(config); !ready)
+        {
+            return std::unexpected(std::move(ready.error()));
+        }
+    }
+    auto vm = std::unique_ptr<Vm>(new Vm(std::move(impl)));
+    if (!config.storage.empty() && !vm->RestoreStorage(config.storage))
+    {
+        return std::unexpected("could not restore script storage");
+    }
+    return vm;
 }
 
 std::expected<void, std::string> Vm::Load(std::string_view chunk, std::string_view source)
@@ -970,6 +1647,26 @@ std::expected<void, std::string> Vm::Load(std::string_view chunk, std::string_vi
     auto result = m_impl->CompileAndRun(chunk, source);
     m_impl->m_in_load = false;
     return result;
+}
+
+std::expected<void, std::string> Vm::LoadPack(const std::string& id, std::string_view data,
+                                              std::string_view control)
+{
+    if (!data.empty())
+    {
+        m_impl->m_defer = !control.empty();
+        auto loaded = LoadData(id + "/data.luau", data);
+        m_impl->m_defer = false;
+        if (!loaded)
+        {
+            return loaded;
+        }
+    }
+    if (!control.empty())
+    {
+        return Load(id + "/control.luau", control);
+    }
+    return {};
 }
 
 std::expected<void, std::string> Vm::LoadData(std::string_view chunk, std::string_view source)
@@ -997,13 +1694,12 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view api, std::i
     std::int64_t current = value;
     for (const int ref : refs)
     {
-        auto next = m_impl->InvokeFilterRef(ref, current, args, min, max, api);
-        if (!next)
+        Impl::Call call{.ref = ref, .args = args, .value = current};
+        if (auto run = m_impl->Dispatch(call, api, min, max); !run)
         {
-            ++m_impl->m_failures;
-            return std::unexpected(std::move(next.error()));
+            return std::unexpected(std::move(run.error()));
         }
-        current = *next;
+        current = call.result.value_or(current);
     }
     return current;
 }
@@ -1019,12 +1715,13 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view function, s
     {
         return Filter(function, value, {}, min, max);
     }
-    auto result = m_impl->InvokeGlobalFilter(function, value, min, max);
-    if (!result)
+    const std::string name(function);
+    Impl::Call call{.global = name.c_str(), .args = {}, .value = value};
+    if (auto run = m_impl->Dispatch(call, function, min, max); !run)
     {
-        ++m_impl->m_failures;
+        return std::unexpected(std::move(run.error()));
     }
-    return result;
+    return call.result.value_or(value);
 }
 
 std::expected<bool, std::string> Vm::Notify(std::string_view api,
@@ -1033,6 +1730,18 @@ std::expected<bool, std::string> Vm::Notify(std::string_view api,
     if (m_impl->m_failures >= kMaxFailures)
     {
         return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+    }
+    if (api == "settings.change" && m_impl->m_menu.rows && args.size() == 1)
+    {
+        auto index = static_cast<std::size_t>(args.front());
+        if (auto synced = m_impl->Protected(Impl::SyncSetting, &index); !synced)
+        {
+            return std::unexpected(std::move(synced.error()));
+        }
+    }
+    if (args.size() > Impl::kMaxArgs)
+    {
+        return std::unexpected("too many arguments");
     }
     const auto it = m_impl->m_events.find(api);
     if (it == m_impl->m_events.end())
@@ -1043,26 +1752,17 @@ std::expected<bool, std::string> Vm::Notify(std::string_view api,
     bool cancelled = false;
     for (const int ref : refs)
     {
-        lua_getref(m_impl->m_thread, ref);
-        for (const std::int64_t arg : args)
+        Impl::Call call{.ref = ref, .args = args};
+        if (auto run = m_impl->Transaction(Impl::Invoke, &call, nullptr,
+                                           [] { return std::expected<void, std::string>{}; });
+            !run)
         {
-            lua_pushnumber(m_impl->m_thread, static_cast<double>(arg));
-        }
-        if (auto run = m_impl->Run(static_cast<int>(args.size()), 1); !run)
-        {
-            ++m_impl->m_failures;
             return std::unexpected(std::move(run.error()));
         }
-        const bool ret_false = lua_type(m_impl->m_thread, -1) == LUA_TBOOLEAN &&
-                               lua_toboolean(m_impl->m_thread, -1) == 0;
-        lua_settop(m_impl->m_thread, 0);
-        m_impl->Commit();
-        if (allow_cancel && ret_false)
-        {
-            cancelled = true;
-        }
+        const bool ret_false = call.type == LUA_TBOOLEAN && !call.flag;
+        cancelled |= ret_false;
     }
-    return cancelled;
+    return allow_cancel && cancelled;
 }
 
 std::expected<FuncCallResult, std::string> Vm::CallFuncPre(std::string_view api,
@@ -1077,41 +1777,14 @@ std::expected<FuncCallResult, std::string> Vm::CallFuncPre(std::string_view api,
     {
         return FuncCallResult{};
     }
-    lua_getref(m_impl->m_thread, it->second.pre);
-    for (const std::int64_t arg : args)
+    Impl::Call call{.ref = it->second.pre, .args = args};
+    if (auto run = m_impl->Dispatch(call, api, INT32_MIN, INT32_MAX, true); !run)
     {
-        lua_pushnumber(m_impl->m_thread, static_cast<double>(arg));
-    }
-    if (auto run = m_impl->Run(static_cast<int>(args.size()), 1); !run)
-    {
-        ++m_impl->m_failures;
         return std::unexpected(std::move(run.error()));
     }
-    if (lua_isnil(m_impl->m_thread, -1))
-    {
-        lua_settop(m_impl->m_thread, 0);
-        m_impl->Commit();
-        return FuncCallResult{};
-    }
-    if (lua_type(m_impl->m_thread, -1) == LUA_TBOOLEAN)
-    {
-        const bool skip = lua_toboolean(m_impl->m_thread, -1) != 0;
-        lua_settop(m_impl->m_thread, 0);
-        m_impl->Commit();
-        return FuncCallResult{.handled = skip, .value = skip ? 1 : 0};
-    }
-    const auto checked =
-        CheckExactInt(m_impl->m_thread, -1, std::numeric_limits<std::int32_t>::min(),
-                      std::numeric_limits<std::int32_t>::max());
-    lua_settop(m_impl->m_thread, 0);
-    if (!checked)
-    {
-        m_impl->m_staged.clear();
-        ++m_impl->m_failures;
-        return std::unexpected(std::format("{} pre must return nil, bool or int32", api));
-    }
-    m_impl->Commit();
-    return FuncCallResult{.handled = true, .value = static_cast<std::int32_t>(*checked)};
+    return FuncCallResult{.handled = call.result.has_value() || call.flag,
+                          .value =
+                              static_cast<std::int32_t>(call.result.value_or(call.flag ? 1 : 0))};
 }
 
 std::expected<FuncCallResult, std::string> Vm::CallFuncReplace(std::string_view api,
@@ -1127,38 +1800,13 @@ std::expected<FuncCallResult, std::string> Vm::CallFuncReplace(std::string_view 
     {
         return FuncCallResult{};
     }
-    const OriginalFunc* previous = std::exchange(m_impl->m_active_original, &original);
-    lua_getref(m_impl->m_thread, it->second.replace);
-    lua_pushcfunction(m_impl->m_thread, Impl::LuaOriginalTrampoline, "original");
-    for (const std::int64_t arg : args)
+    Impl::Call call{.ref = it->second.replace, .args = args, .original = &original};
+    if (auto run = m_impl->Dispatch(call, api); !run)
     {
-        lua_pushnumber(m_impl->m_thread, static_cast<double>(arg));
-    }
-    auto run = m_impl->Run(1 + static_cast<int>(args.size()), 1);
-    m_impl->m_active_original = previous;
-    if (!run)
-    {
-        ++m_impl->m_failures;
         return std::unexpected(std::move(run.error()));
     }
-    if (lua_isnil(m_impl->m_thread, -1))
-    {
-        lua_settop(m_impl->m_thread, 0);
-        m_impl->Commit();
-        return FuncCallResult{.handled = true, .value = 0};
-    }
-    const auto checked =
-        CheckExactInt(m_impl->m_thread, -1, std::numeric_limits<std::int32_t>::min(),
-                      std::numeric_limits<std::int32_t>::max());
-    lua_settop(m_impl->m_thread, 0);
-    if (!checked)
-    {
-        m_impl->m_staged.clear();
-        ++m_impl->m_failures;
-        return std::unexpected(std::format("{} replace must return nil or int32", api));
-    }
-    m_impl->Commit();
-    return FuncCallResult{.handled = true, .value = static_cast<std::int32_t>(*checked)};
+    return FuncCallResult{.handled = true,
+                          .value = static_cast<std::int32_t>(call.result.value_or(0))};
 }
 
 std::expected<std::int32_t, std::string> Vm::CallFuncPost(std::string_view api, std::int32_t result,
@@ -1173,35 +1821,12 @@ std::expected<std::int32_t, std::string> Vm::CallFuncPost(std::string_view api, 
     {
         return result;
     }
-    lua_getref(m_impl->m_thread, it->second.post);
-    lua_pushinteger(m_impl->m_thread, result);
-    for (const std::int64_t arg : args)
+    Impl::Call call{.ref = it->second.post, .args = args, .value = result};
+    if (auto run = m_impl->Dispatch(call, api, INT32_MIN, INT32_MAX, false, true); !run)
     {
-        lua_pushnumber(m_impl->m_thread, static_cast<double>(arg));
-    }
-    if (auto run = m_impl->Run(1 + static_cast<int>(args.size()), 1); !run)
-    {
-        ++m_impl->m_failures;
         return std::unexpected(std::move(run.error()));
     }
-    if (lua_isnil(m_impl->m_thread, -1))
-    {
-        lua_settop(m_impl->m_thread, 0);
-        m_impl->Commit();
-        return result;
-    }
-    const auto checked =
-        CheckExactInt(m_impl->m_thread, -1, std::numeric_limits<std::int32_t>::min(),
-                      std::numeric_limits<std::int32_t>::max());
-    lua_settop(m_impl->m_thread, 0);
-    if (!checked)
-    {
-        m_impl->m_staged.clear();
-        ++m_impl->m_failures;
-        return std::unexpected(std::format("{} post must return nil or int32", api));
-    }
-    m_impl->Commit();
-    return static_cast<std::int32_t>(*checked);
+    return static_cast<std::int32_t>(call.result.value_or(result));
 }
 
 bool Vm::HasFilter(std::string_view api) const
@@ -1283,6 +1908,9 @@ std::optional<std::string> EncodeStorageValue(lua_State* state)
 
 std::string Vm::SerializeStorage() const
 {
+    constexpr std::size_t kMaxEntries = 16384;
+    constexpr std::size_t kMaxStorage = 2UZ * 1024 * 1024;
+    std::size_t remaining = kMaxStorage;
     lua_getref(m_impl->m_thread, m_impl->m_storage_ref);
     std::vector<std::pair<std::string, std::string>> entries;
     lua_pushnil(m_impl->m_thread);
@@ -1290,9 +1918,18 @@ std::string Vm::SerializeStorage() const
     {
         if (lua_type(m_impl->m_thread, -2) == LUA_TSTRING)
         {
+            const auto size = lua_objlen(m_impl->m_thread, -2) + lua_objlen(m_impl->m_thread, -1);
+            if (entries.size() >= kMaxEntries || std::cmp_greater(size, remaining))
+            {
+                lua_pop(m_impl->m_thread, kThirdArgIdx);
+                return {};
+            }
+            remaining -= size;
             if (auto encoded = EncodeStorageValue(m_impl->m_thread); encoded)
             {
-                entries.emplace_back(lua_tostring(m_impl->m_thread, -2), std::move(*encoded));
+                std::size_t len = 0;
+                const char* key = lua_tolstring(m_impl->m_thread, -2, &len);
+                entries.emplace_back(std::string(key, len), std::move(*encoded));
             }
         }
         lua_pop(m_impl->m_thread, 1);
@@ -1309,74 +1946,92 @@ std::string Vm::SerializeStorage() const
 
 namespace
 {
-bool PushStorageValue(lua_State* state, std::string_view typed)
+struct StorageLine
 {
+    std::string key;
+    std::variant<bool, double, std::string> value;
+};
+
+bool ParseStorageLine(std::string_view line, StorageLine& out)
+{
+    std::size_t eq = 0;
+    while (eq < line.size() && line[eq] != '=')
+    {
+        eq += line[eq] == '\\' ? 2U : 1U;
+    }
+    if (eq >= line.size())
+    {
+        return false;
+    }
+    out.key = UnescapeToken(line.substr(0, eq));
+    const auto typed = line.substr(eq + 1);
     if (typed == "b:1" || typed == "b:0")
     {
-        lua_pushboolean(state, typed.back() == '1' ? 1 : 0);
-        return true;
-    }
-    if (typed.starts_with("n:"))
-    {
-        const std::string num_str(typed.substr(kSecondArgIdx));
-        char* tail = nullptr;
-        const double num = std::strtod(num_str.c_str(), &tail);
-        if (tail == num_str.c_str() || *tail != '\0')
-        {
-            return false;
-        }
-        lua_pushnumber(state, num);
+        out.value = typed.back() == '1';
         return true;
     }
     if (typed.starts_with("s:"))
     {
-        const std::string val = UnescapeToken(typed.substr(kSecondArgIdx));
-        lua_pushlstring(state, val.data(), val.size());
+        out.value = UnescapeToken(typed.substr(2));
         return true;
     }
-    return false;
-}
-
-bool ApplyStorageLine(lua_State* state, std::string_view line)
-{
-    if (line.empty())
-    {
-        return true;
-    }
-    const std::size_t eq = line.find('=');
-    if (eq == std::string_view::npos || eq + kSecondArgIdx >= line.size())
+    if (!typed.starts_with("n:"))
     {
         return false;
     }
-    const std::string key = UnescapeToken(line.substr(0, eq));
-    if (!PushStorageValue(state, line.substr(eq + 1)))
-    {
-        return false;
-    }
-    lua_setfield(state, -2, key.c_str());
-    return true;
+    const auto number = typed.substr(2);
+    double value = 0;
+    const auto* end = number.data() + number.size();
+    const auto parsed = std::from_chars(number.data(), number.data() + number.size(), value);
+    out.value = value;
+    return parsed.ec == std::errc{} && parsed.ptr == end;
 }
 }
 
 bool Vm::RestoreStorage(std::string_view encoded)
 {
-    lua_getref(m_impl->m_thread, m_impl->m_storage_ref);
-    lua_cleartable(m_impl->m_thread, -1);
-    std::size_t pos = 0;
-    while (pos < encoded.size())
+    constexpr std::size_t kMaxEntries = 16384;
+    std::vector<StorageLine> entries;
+    while (!encoded.empty())
     {
-        const std::size_t end = encoded.find('\n', pos);
-        const std::string_view line =
-            encoded.substr(pos, end == std::string_view::npos ? encoded.size() - pos : end - pos);
-        pos = end == std::string_view::npos ? encoded.size() : end + 1;
-        if (!ApplyStorageLine(m_impl->m_thread, line))
+        const auto line = encoded.substr(0, encoded.find('\n'));
+        if (!line.empty() &&
+            (entries.size() >= kMaxEntries || !ParseStorageLine(line, entries.emplace_back())))
         {
-            lua_pop(m_impl->m_thread, 1);
             return false;
         }
+        encoded.remove_prefix(std::min(line.size() + 1, encoded.size()));
     }
-    lua_pop(m_impl->m_thread, 1);
-    return true;
+    const auto restore = [](lua_State* state)
+    {
+        const auto& rows = *static_cast<std::vector<StorageLine>*>(lua_touserdata(state, 1));
+        lua_getref(state, Impl::Self(state).m_storage_ref);
+        lua_cleartable(state, -1);
+        for (const auto& [key, value] : rows)
+        {
+            lua_pushlstring(state, key.data(), key.size());
+            if (const auto* str = std::get_if<std::string>(&value))
+            {
+                lua_pushlstring(state, str->data(), str->size());
+            }
+            else if (const auto* num = std::get_if<double>(&value))
+            {
+                lua_pushnumber(state, *num);
+            }
+            else
+            {
+                lua_pushboolean(state, std::get<bool>(value));
+            }
+            lua_rawset(state, -kThirdArgIdx);
+        }
+        return 0;
+    };
+    return m_impl->Protected(restore, &entries).has_value();
+}
+
+const Vm::Catalog& Vm::Translations() const
+{
+    return m_impl->m_text;
 }
 
 bool Vm::Disabled() const

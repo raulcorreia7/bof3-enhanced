@@ -133,6 +133,17 @@ struct MenuState
     std::array<bool, 4> scene_groups{true, true, false, false};
     SubViewKind sub_view = SubViewKind::None;
     SubViewKind parent_sub_view = SubViewKind::None;
+
+    struct ModPage
+    {
+        std::size_t pack;
+        std::string key;
+        int focus;
+        float scroll;
+    };
+
+    std::vector<ModPage> mod_pages;
+    int mod_edit = -1;
     int sub_focus = 0;
     float sub_scroll = 0.0F;
     int parent_sub_focus = 0;
@@ -146,6 +157,8 @@ struct MenuState
 
     void ShowSubView(SubViewKind kind, SubViewKind parent = SubViewKind::None) noexcept
     {
+        mod_pages.clear();
+        mod_edit = -1;
         in_tabs = false;
         search_typing = false;
         if (kind != SubViewKind::None && parent != SubViewKind::None && parent == sub_view)
