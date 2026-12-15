@@ -18,6 +18,10 @@ on:
         description: Stage the selected edition as a draft when running on a version tag
         type: boolean
         default: false
+      version:
+        description: Optional release version override for manual builds (e.g. 0.2.2)
+        type: string
+        default: ""
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -48,6 +52,7 @@ jobs:
         env:
           FLAVOR: ${{ inputs.flavor || 'enhanced' }}
           PUBLISH_DRAFT: ${{ inputs.publish_draft || 'false' }}
+          VERSION_OVERRIDE: ${{ inputs.version || '' }}
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
@@ -55,6 +60,14 @@ jobs:
             version="${tag#v}"
             stage_draft="$PUBLISH_DRAFT"
             if [ "$GITHUB_EVENT_NAME" = push ]; then stage_draft=true; fi
+          elif [ -n "$VERSION_OVERRIDE" ]; then
+            make release-check TAG="v$VERSION_OVERRIDE"
+            tag=""
+            version="$VERSION_OVERRIDE"
+            stage_draft=false
+            if [ "$PUBLISH_DRAFT" = true ]; then
+              echo "Manual dispatch without tag runs as build+verify dry run only."
+            fi
           else
             make release-check
             tag=""
@@ -136,7 +149,7 @@ jobs:
       - name: Install macOS build tools
         if: runner.os == 'macOS'
         run: |
-          brew install ninja
+          command -v ninja || brew install ninja
           # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
           libs="/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/Current/Libraries"
           test -f "$libs/vk_swiftshader_icd.json"
