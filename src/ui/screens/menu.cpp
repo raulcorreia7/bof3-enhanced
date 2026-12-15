@@ -311,6 +311,11 @@ Result ActivateRow(Row& r, MenuState& st, machine::SkinSfxId* sfx_out)
 {
     if (r.kind == Row::Kind::Value)
     {
+        if (st.mod_edit >= 0)
+        {
+            st.mod_edit = -1;
+            return Result::Changed;
+        }
         if (r.slider || !r.get || !r.set)
         {
             return Result::None;
@@ -547,6 +552,18 @@ Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
 Result HandleBackAction(MenuState& st, machine::SkinSfxId* sfx_out) noexcept
 {
     EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+    if (st.mod_edit >= 0)
+    {
+        st.mod_edit = -1;
+        return Result::Changed;
+    }
+    if (!st.mod_pages.empty())
+    {
+        st.sub_focus = st.mod_pages.back().focus;
+        st.sub_scroll = st.mod_pages.back().scroll;
+        st.mod_pages.pop_back();
+        return Result::Changed;
+    }
     if (st.sub_view != SubViewKind::None)
     {
         st.ShowSubView(st.parent_sub_view);
@@ -574,6 +591,7 @@ void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
     }
     if (next != focus)
     {
+        st.mod_edit = -1;
         focus = next;
         EmitSfx(sfx_out, machine::SkinSfxId::Move);
     }

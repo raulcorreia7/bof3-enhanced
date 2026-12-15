@@ -1,0 +1,42 @@
+api_version = 1
+api = 1
+id = "workshop"
+name = "Field workshop"
+capabilities = ["party.write", "wallet.write", "inventory.write", "battle.write", "data.write", "text.read", "text.write"]
+
+[[settings]]
+key = "show"
+label = "Show field panel"
+type = "toggle"
+default = true
+
+[[settings]]
+key = "rules"
+label = "Rules"
+type = "submenu"
+
+[[settings]]
+key = "boost"
+parent = "rules"
+label = "Damage bonus"
+type = "slider"
+default = 1
+min = 0
+max = 10
+step = 1
+unit = " HP"
+enabled_when = { show = true }
+
+[[settings]]
+key = "tone"
+label = "Accent"
+type = "choice"
+options = ["gold", "ice"]
+labels = ["Amber", "Blue"]
+default = "gold"
+visible_when = { show = true }
+
+[[settings]]
+key = "heal"
+type = "action"
+label = "Heal party"

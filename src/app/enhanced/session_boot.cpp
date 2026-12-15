@@ -429,6 +429,8 @@ std::string SaveModSelection(const Session& app)
 #ifdef BOF3_MOD_MANAGER
 void ConnectMods(OverlayConfig& config, Session& app)
 {
+    config.script_hud_visible = [&app] { return app.scripts && app.scripts->Visible(); };
+    config.script_hud = [&app](const auto& canvas) { app.scripts->Render(canvas); };
     config.languages = app.mods.Languages();
     config.language_index = [&app]() { return app.mods.LanguageIndex(); };
     config.select_language = [&app](int i) { return app.mods.SelectLanguage(i); };
@@ -449,6 +451,15 @@ void ConnectMods(OverlayConfig& config, Session& app)
     config.consent_mod = [&app](std::size_t i) { return app.mods.Consent(i); };
     config.mod_setting = [&app](std::size_t i, std::size_t s)
     { return app.mods.SettingValue(i, s); };
+    config.reset_mod_settings = [&app](std::size_t i) { app.mods.ResetSettings(i); };
+    config.mod_action = [&app](std::size_t i, std::size_t s)
+    {
+        const auto& item = app.mods.Items()[i];
+        if (app.scripts && item.started && item.enabled)
+        {
+            app.scripts->Action(item.pack.id, s);
+        }
+    };
     config.set_mod_setting = [&app](std::size_t i, std::size_t s, int value)
     { return app.mods.SetSetting(i, s, value); };
     config.toggle_mod = [&app](std::size_t i)

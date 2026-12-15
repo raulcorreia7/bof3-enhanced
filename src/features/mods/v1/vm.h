@@ -1,9 +1,13 @@
 #pragma once
 
+#include "features/mods/v1/manifest.h"
+#include "features/mods/v1/records.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -21,7 +25,7 @@ inline constexpr int kApiVersion = 1;
 
 struct Limits
 {
-    std::size_t heap_bytes = 4UZ * 1024 * 1024;
+    std::size_t heap_bytes = 16UZ * 1024 * 1024;
     std::uint32_t interrupts = 10000;
 };
 
@@ -64,6 +68,16 @@ struct VictoryFacts
 using SettingValue = std::variant<bool, std::int64_t, std::string>;
 using SettingEntry = std::pair<std::string_view, SettingValue>;
 
+struct DrawCommand
+{
+    int x;
+    int y;
+    int width;
+    int height;
+    std::uint32_t color;
+    std::string text;
+};
+
 class IModActions
 {
 public:
@@ -76,6 +90,9 @@ public:
     virtual void Cue(std::string_view id) = 0;
     virtual void SetFlag(int flag, bool value) = 0;
     [[nodiscard]] virtual VictoryFacts Victory() const = 0;
+
+    virtual void Draw(const DrawCommand&) {}
+
     virtual void Log(std::string_view message) = 0;
 };
 
@@ -93,6 +110,14 @@ struct FuncCallResult
 
 using OriginalFunc = std::function<std::int32_t(std::span<const std::int64_t>)>;
 
+struct MenuBindings
+{
+    std::function<std::span<const Setting>()> rows;
+    std::function<int(std::size_t)> get;
+    std::function<void(std::size_t, int)> set;
+    std::function<bool(std::string_view)> append;
+};
+
 struct VmConfig
 {
     Limits limits{};
@@ -101,6 +126,13 @@ struct VmConfig
     IModActions* actions = nullptr;
     std::uint64_t rng_seed = 1U;
     std::span<const SettingEntry> settings{};
+    const ModRecords* records = nullptr;
+    const std::map<std::string, std::string>* scripts = nullptr;
+    std::string_view storage{};
+    std::string_view id{};
+    MenuBindings menu{};
+    std::string_view (*lookup)(std::string_view) = nullptr;
+    bool (*valid_text)(std::string_view, std::string_view) = nullptr;
 };
 
 class Vm final
@@ -116,6 +148,8 @@ public:
     Vm& operator=(const Vm&) = delete;
 
     std::expected<void, std::string> Load(std::string_view chunk, std::string_view source);
+    std::expected<void, std::string> LoadPack(const std::string& id, std::string_view data,
+                                              std::string_view control);
     std::expected<void, std::string> LoadData(std::string_view chunk, std::string_view source);
 
     std::expected<std::int64_t, std::string> Filter(std::string_view api, std::int64_t value,
@@ -148,6 +182,8 @@ public:
     [[nodiscard]] std::string SerializeStorage() const;
     bool RestoreStorage(std::string_view encoded);
 
+    using Catalog = std::map<std::string, std::string, std::less<>>;
+    [[nodiscard]] const Catalog& Translations() const;
     [[nodiscard]] bool Disabled() const;
     [[nodiscard]] int Failures() const;
 

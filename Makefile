@@ -29,7 +29,7 @@ KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup sync decomp-bump release build pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run test format lint check-boundaries check slice sim soak doctor clean distclean
+.PHONY: help presets setup sync decomp-bump release build pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run test format format-check lint check-boundaries check slice sim soak doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
@@ -135,6 +135,9 @@ soak: build ## Run random input headless (DISC, SEED=1, FRAMES=6000).
 	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 
 ##@ Check
+format-check:
+	$(MAKE) format CHECK=1
+
 format: ## Format C++, Python and Markdown; CHECK=1 only verifies.
 ifeq ($(CHECK),1)
 	python3 tools/format_cpp.py $(CLANG_FORMAT) --dry-run --Werror

@@ -1617,6 +1617,65 @@ void TestModsMenuNavigation()
     gui.End();
 }
 
+#ifdef BOF3_MOD_MANAGER
+void InnSettings(modding::v1::Manifest& info)
+{
+    CHECK(AppendSetting(info, R"(key="rules"
+type="page"
+label="Rules")"));
+    CHECK(AppendSetting(info, R"(key="free"
+parent="rules"
+type="toggle"
+label="Free rest"
+default=false)"));
+    CHECK(AppendSetting(info, R"(key="rest"
+parent="rules"
+type="action"
+label="Rest"
+visible_when={free=true})"));
+}
+
+void TestModSettingsPage()
+{
+    modding::v1::Manifest info;
+    InnSettings(info);
+    int value = 0;
+    bool rest = false;
+    OverlayState ov;
+    ov.cfg.mod_count = [] { return std::size_t{1}; };
+    ov.cfg.mod_name = [](std::size_t) { return std::string("Inn"); };
+    ov.cfg.mod_info = [&](std::size_t) { return &info; };
+    ov.cfg.mod_enabled = [](std::size_t) { return true; };
+    ov.cfg.toggle_mod = [](std::size_t) { return false; };
+    ov.cfg.mod_setting = [&](std::size_t, std::size_t) { return value; };
+    ov.cfg.set_mod_setting = [&](std::size_t, std::size_t, int v)
+    {
+        value = v;
+        return true;
+    };
+    ov.cfg.mod_action = [&](std::size_t, std::size_t s) { rest = s == 2; };
+    Gui gui;
+    const ui::Vec2 size{640.0F, 360.0F};
+    gui.Begin(size);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Gameplay);
+    ov.menu.ShowSubView(ui::SubViewKind::Mods);
+    StepMenuPad(canvas, ov, kOk);
+    FocusSubRowByPad(canvas, ov, "Rules");
+    StepMenuPad(canvas, ov, kOk);
+    StepMenuPad(canvas, ov, kR);
+    CHECK(value == 0);
+    StepMenuPad(canvas, ov, kOk);
+    StepMenuPad(canvas, ov, kR);
+    CHECK(value == 1);
+    StepMenuPad(canvas, ov, kBack);
+    FocusSubRowByPad(canvas, ov, "Rest");
+    StepMenuPad(canvas, ov, kOk);
+    CHECK(rest);
+    gui.End();
+}
+#endif
+
 void TestInternalsModDisclosure()
 {
     bool enabled = false;
@@ -4003,6 +4062,9 @@ void RunCoreOverlayTests()
     TestSaveAlwaysSettleQueueAndCancel();
     TestNavigation();
     TestModsMenuNavigation();
+#ifdef BOF3_MOD_MANAGER
+    TestModSettingsPage();
+#endif
     TestInternalsModDisclosure();
     TestModsMenuAvailability();
     TestEmptyPaneNavigation();

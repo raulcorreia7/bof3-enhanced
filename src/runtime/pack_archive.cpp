@@ -273,6 +273,17 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
     return std::unique_ptr<const PackArchive>(new PackArchive(std::move(state)));
 }
 
+std::vector<std::string_view> PackArchive::Files() const
+{
+    std::vector<std::string_view> files;
+    files.reserve(state_->files.size());
+    for (const auto& file : state_->files)
+    {
+        files.push_back(file.path);
+    }
+    return files;
+}
+
 PackEntry PackArchive::Find(std::string_view path) const
 {
     const auto key = Normalize(path);

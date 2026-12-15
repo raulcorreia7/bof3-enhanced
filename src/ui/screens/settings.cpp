@@ -2178,14 +2178,17 @@ ui::Row ModSettingRow(OverlayState& ov, std::size_t index, std::size_t setting,
     auto get = [&ov, index, setting] { return ov.cfg.mod_setting(index, setting); };
     auto set = [&ov, index, setting](int value)
     { (void)ov.cfg.set_mod_setting(index, setting, value); };
-    std::string label = std::format("{}: {}", ov.cfg.mod_name(index), spec.label);
+    std::string label = spec.label;
     if (spec.type == modding::v1::SettingType::Int)
     {
-        return ui::Slider(std::move(label), spec.min, spec.max, spec.step, {}, get, set, spec.help);
+        return ui::Slider(std::move(label), spec.min, spec.max, spec.step, spec.unit, get, set,
+                          spec.help);
     }
-    auto options = spec.type == modding::v1::SettingType::Choice
-                       ? spec.choices
-                       : std::vector<std::string>{"Off", "On"};
+    auto options = std::vector<std::string>{"Off", "On"};
+    if (spec.type == modding::v1::SettingType::Choice)
+    {
+        options = spec.labels.empty() ? spec.choices : spec.labels;
+    }
     return ui::Choice(std::move(label), std::move(options), get, set, spec.help);
 }
 
@@ -2208,33 +2211,147 @@ ui::Row ModConsentRow(OverlayState& ov, std::size_t i, std::string help, const s
         std::move(help), badge);
 }
 
-void AddModRows(OverlayState& ov, std::size_t i, std::vector<ui::Row>& rows)
+void EnterModPage(ui::MenuState& menu, std::size_t index, const std::string& key)
 {
-    const modding::v1::Manifest* info = ov.cfg.mod_info ? ov.cfg.mod_info(i) : nullptr;
+    menu.mod_pages.push_back({index, key, menu.sub_focus, menu.sub_scroll});
+    menu.sub_focus = 0;
+    menu.sub_scroll = 0;
+    menu.mod_edit = -1;
+}
+
+ui::Row SelectToEdit(ui::MenuState& menu, ui::Row value, int index)
+{
+    if (menu.mod_edit == index && menu.sub_focus == index)
+    {
+        value.badge = "Editing";
+        return value;
+    }
+    return ui::Action(
+        value.label, [&menu, index] { menu.mod_edit = index; },
+        [value] { return value.ValueText(value.get()); }, {}, value.help, value.badge);
+}
+
+void AddModToggle(OverlayState& ov, std::size_t i, std::vector<ui::Row>& rows,
+                  const modding::v1::Manifest* info)
+{
     std::string help =
         ov.cfg.mod_help ? ov.cfg.mod_help(i) : std::string("Changes take effect immediately.");
-    const std::string badge = info != nullptr && !info->internals.empty() ? "Game internals" : "";
-    if (!ov.cfg.mod_enabled(i) && ov.cfg.mod_needs_consent && ov.cfg.mod_needs_consent(i))
+    const std::string badge = info && !info->internals.empty() ? "Game internals" : "";
+    const bool consent = ov.cfg.mod_needs_consent && ov.cfg.mod_needs_consent(i);
+    if (!ov.cfg.mod_enabled(i) && consent)
     {
         rows.push_back(ModConsentRow(ov, i, std::move(help), badge));
         return;
     }
-    rows.push_back(ui::Choice(
-        ov.cfg.mod_name(i), {"Disabled", "Enabled"},
-        [&ov, i] { return ov.cfg.mod_enabled(i) ? 1 : 0; },
-        [&ov, i](int enabled) { SetModEnabled(ov, i, enabled != 0); }, std::move(help), badge));
-    if (info == nullptr || !ov.cfg.mod_enabled(i))
+    rows.push_back(ui::Action(
+        ov.cfg.mod_name(i), [&ov, i] { SetModEnabled(ov, i, !ov.cfg.mod_enabled(i)); }, [&ov, i]
+        { return ov.cfg.mod_enabled(i) ? "Enabled" : "Disabled"; }, {}, std::move(help), badge));
+}
+
+void AddModRows(OverlayState& ov, std::size_t i, std::vector<ui::Row>& rows)
+{
+    const auto* info = ov.cfg.mod_info ? ov.cfg.mod_info(i) : nullptr;
+    if (info && !info->settings.empty() && ov.menu.mod_pages.empty())
+    {
+        rows.push_back(ui::SubViewRow(
+            ov.cfg.mod_name(i), [&ov, i] { EnterModPage(ov.menu, i, {}); },
+            [&ov, i] { return ov.cfg.mod_enabled(i) ? "Enabled" : "Disabled"; },
+            ov.cfg.mod_help ? ov.cfg.mod_help(i) : ""));
+        return;
+    }
+    AddModToggle(ov, i, rows, info);
+}
+
+void AddWidget(OverlayState& ov, ui::Model& model, std::size_t i, std::size_t s,
+               const modding::v1::Setting& spec)
+{
+    using Type = modding::v1::SettingType;
+    const auto test = [&](const auto& condition)
+    { return !condition || ov.cfg.mod_setting(i, condition->index) == condition->value; };
+    if (!test(spec.visible_when))
     {
         return;
     }
-    for (std::size_t s = 0U; s < info->settings.size(); ++s)
+    auto& rows = model.sub_rows;
+    if (!test(spec.enabled_when))
     {
-        rows.push_back(ModSettingRow(ov, i, s, info->settings[s]));
+        rows.push_back(ui::Header(spec.label + " (disabled)"));
+    }
+    else if (spec.type == Type::Section)
+    {
+        rows.push_back(ui::Header(spec.label));
+    }
+    else if (spec.type == Type::Page)
+    {
+        rows.push_back(ui::SubViewRow(
+            spec.label, [&ov, i, key = spec.key] { EnterModPage(ov.menu, i, key); }, {},
+            spec.help));
+    }
+    else if (spec.type == Type::Action)
+    {
+        rows.push_back(ui::Action(
+            spec.label,
+            [&ov, i, s]
+            {
+                if (ov.cfg.mod_action)
+                {
+                    ov.cfg.mod_action(i, s);
+                }
+            },
+            {}, {}, spec.help));
+    }
+    else
+    {
+        rows.push_back(
+            SelectToEdit(ov.menu, ModSettingRow(ov, i, s, spec), static_cast<int>(rows.size())));
+    }
+}
+
+void BuildModPage(OverlayState& ov, ui::Model& model)
+{
+    const auto& page = ov.menu.mod_pages.back();
+    const auto i = page.pack;
+    if (i >= ov.cfg.mod_count() || !ov.cfg.mod_info)
+    {
+        return;
+    }
+    const auto* info = ov.cfg.mod_info(i);
+    model.sub_title = ov.cfg.mod_name(i);
+    if (page.key.empty())
+    {
+        AddModRows(ov, i, model.sub_rows);
+    }
+    if (!info || !ov.cfg.mod_enabled(i))
+    {
+        return;
+    }
+    for (std::size_t s = 0; s < info->settings.size(); ++s)
+    {
+        const auto& spec = info->settings[s];
+        if (spec.key == page.key)
+        {
+            model.sub_title = spec.label;
+        }
+        if (spec.parent == page.key)
+        {
+            AddWidget(ov, model, i, s, spec);
+        }
+    }
+    if (page.key.empty() && ov.cfg.reset_mod_settings)
+    {
+        model.sub_rows.push_back(ui::Action(
+            "Reset to defaults", [&ov, i] { ov.cfg.reset_mod_settings(i); }, {},
+            "Reset all settings for " + ov.cfg.mod_name(i) + "?"));
     }
 }
 
 void BuildModsSubView(OverlayState& ov, ui::Model& m)
 {
+    if (!ov.menu.mod_pages.empty())
+    {
+        BuildModPage(ov, m);
+        return;
+    }
     m.sub_title = "Mods";
     const std::size_t count = ov.cfg.mod_count();
     if (count == 0U)

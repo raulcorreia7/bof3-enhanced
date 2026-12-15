@@ -102,6 +102,8 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Format for --save-export / --save-import (toml or json)", 1,
      [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},
 #ifdef BOF3_MOD_MANAGER
+    {"--watch-mods", "", "--watch-mods", "Developer",
+     "Reload script edits under --mods-dir every 60 VBlanks", 0, SetFlag<&Options::watch_mods>},
     {"--mods-dir", "", "--mods-dir DIR", "Play",
      "Find selectable PK4 mods here for this run (default: mods beside the executable)", 1,
      SetPath<&Options::mods_dir>},

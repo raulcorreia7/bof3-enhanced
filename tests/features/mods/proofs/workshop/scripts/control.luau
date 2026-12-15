@@ -1,0 +1,93 @@
+local palette = require("lib/palette")
+text.patch("workshop.title",palette.title)
+assert(text.get("workshop.title")==palette.title)
+assert(require("lib/palette") == palette and not mem and not os and not io)
+assert(not pcall(require, "../outside"))
+mod.storage.loads = (mod.storage.loads or 0) + 1
+mod.log("workshop.load=" .. mod.storage.loads)
+ui.hud(function(frame)
+    if not mod.settings.get("show") then return end
+    ui.panel(36,36,350,112,palette.panel)
+    ui.text(54,48,text.get("workshop.title"),if mod.settings.get("tone")=="gold" then palette.accent else 0x66ccff,26)
+    ui.text(54,82,"Area " .. game.field.get().area .. "   |   " .. game.party.zenny() .. " Z")
+    ui.bar(54,118,310,8,frame%180/180,palette.accent)
+end)
+after(5,function()
+    assert(game.time.frame()==5)
+    assert(data.get("items",3).price==1)
+    game.party.patch(0,{max_hp=111,hp=100})
+    game.party.set_zenny(4321)
+    game.inventory.set(0,3,7)
+    game.inventory.remove(0,3,2)
+    game.flags.set(15,true)
+    game.genes.unlock(2)
+    assert(game.party.get(0).hp==100 and game.party.zenny()==4321)
+    assert(game.inventory.count(0,3)==5 and game.flags.get(15) and game.genes.unlocked(2))
+    assert(not pcall(game.party.get,8))
+    assert(not pcall(data.patch,"shops",0,{count=12}))
+    mod.log("workshop.state=passed")
+end)
+local seen = false
+mod.on("input",function(_,down)
+    if down~=0 and not seen then
+        seen=true
+        assert(input.pressed()==down)
+        mod.log("workshop.input=passed")
+    end
+end)
+mod.on("area.enter",function(area)
+    mod.log("workshop.area="..area)
+    local hp=data.get("enemies",0).hp
+    data.patch("enemies",0,{hp=hp,exp=222})
+    data.patch("formations",0,{weight=1})
+    assert(data.get("enemies",0).exp==222)
+end)
+mod.on("battle.start",function()
+    mod.log("workshop.battle=start")
+end)
+mod.on("battle.turn",function(slot)
+    local row=game.battle.get(slot)
+    game.battle.patch(slot,{hp=row.hp})
+    mod.log("workshop.turn="..slot)
+end)
+mod.filter("battle.damage",function(value)
+    mod.log("workshop.damage="..value)
+    return math.min(value+mod.settings.get("boost"),9999)
+end)
+
+ui.menu.action("heal",game.party.heal)
+ui.menu.page({key="testing",label="Test room",parent="rules"})
+ui.menu.toggle({key="free",label="Free rest",parent="testing",default=false})
+ui.menu.button({key="rest",label="Rest",parent="testing",enabled_when={free=true}},game.party.heal)
+mod.settings.on_change("free",function(value)
+    assert(value==mod.settings.get("free"))
+    mod.log("workshop.setting="..tostring(value))
+end)
+after(6,function()
+    assert(mod.settings.get("tone")=="gold")
+    assert(not pcall(mod.settings.set,"boost",99))
+    mod.settings.set("free",not mod.settings.get("free"))
+end)
+mod.func("battle.calc_damage",{replace=function(original,...)
+    local result=original(...)
+    assert(original(...)==result)
+    mod.log("workshop.wrap="..result)
+    return result
+end})
+local pending,warped=false,false
+mod.on("area.enter",function(area)
+    if warped then
+        assert(area==2)
+        mod.log("workshop.warp=passed")
+    end
+    pending=area==2 and not warped
+end)
+every(30,function()
+    if not pending then return end
+    local field=game.field.get()
+    if field.mode==2 and field.request==0 and field.x<32768 and field.y<32768 then
+        game.field.warp(2,field.x,field.y,field.facing%8)
+        pending,warped=false,true
+        mod.log("workshop.warp=requested")
+    end
+end)

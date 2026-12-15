@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 ARCHIVE_LIMIT = 64 * 1024 * 1024
-PAYLOAD_LIMITS = {"script": 12 * 1024, "theme": 64 * 1024, "profile": 64 * 1024}
+PAYLOAD_LIMITS = {"theme": 64 * 1024, "profile": 64 * 1024}
 
 
 def validate(path: Path) -> None:
@@ -32,41 +32,82 @@ def validate(path: Path) -> None:
                 raise ValueError(f"unsupported archive entry {entry.filename!r}")
             names.add(name)
 
-        manifest = tomllib.loads(read_text(archive, "mod.toml", 4096))
+        document = read_text(archive, "mod.toml", 64 * 1024)
+        manifest = tomllib.loads(document)
+        if "api" not in manifest and len(document.encode()) > 4096:
+            raise ValueError("oversized asset manifest")
         if "themes" in manifest:
             validate_theme_bundle(archive, manifest, path)
             if bad_entry := archive.testzip():
                 raise ValueError(f"corrupt archive entry {bad_entry!r}")
             return
-        pack_id = manifest.get("id")
-        kind = manifest.keys() & PAYLOAD_LIMITS.keys()
-        if (
-            type(manifest.get("api_version")) is not int
-            or manifest["api_version"] != 1
-            or not isinstance(pack_id, str)
-            or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", pack_id)
-            or pack_id.startswith("locale-")
-            or path.name not in {f"{pack_id}.pk4", f"bof3-{pack_id}.pk4"}
-            or len(kind) != 1
-        ):
-            raise ValueError("expected a v1 selectable mod whose ID matches the archive name")
-        payload = kind.pop()
-        allowed = {"api_version", "id", "name", "description", payload}
-        if payload == "theme":
-            allowed.add("emblem")
-        if manifest.keys() - allowed:
-            raise ValueError("unsupported selectable mod manifest field")
-        for key in ("id", "name", "description"):
-            value = manifest.get(key, "" if key != "description" else None)
-            if value is not None and (
-                not isinstance(value, str) or not 1 <= len(value.encode()) <= 128
-            ):
-                raise ValueError(f"invalid {key} in mod.toml")
-        read_text(archive, manifest[payload], PAYLOAD_LIMITS[payload])
-        if "emblem" in manifest:
-            read_text(archive, manifest["emblem"], 256)
+        validate_payload(archive, manifest, path)
         if bad_entry := archive.testzip():
             raise ValueError(f"corrupt archive entry {bad_entry!r}")
+
+
+def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> None:
+    pack_id = manifest.get("id")
+    kind = manifest.keys() & (PAYLOAD_LIMITS.keys() | {"api"})
+    if (
+        type(manifest.get("api_version")) is not int
+        or manifest["api_version"] != 1
+        or not isinstance(pack_id, str)
+        or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", pack_id)
+        or pack_id.startswith("locale-")
+        or path.name not in {f"{pack_id}.pk4", f"bof3-{pack_id}.pk4"}
+        or len(kind) != 1
+    ):
+        raise ValueError("expected a v1 selectable mod whose ID matches the archive name")
+    payload = kind.pop()
+    allowed = {"api_version", "id", "name", "description", payload}
+    if payload == "api":
+        allowed.update(
+            {
+                "author",
+                "version",
+                "dependencies",
+                "settings",
+                "capabilities",
+                "internals",
+                "heap_mb",
+                "interrupts",
+            }
+        )
+        validate_scripts(archive, manifest)
+    if payload == "theme":
+        allowed.add("emblem")
+    if manifest.keys() - allowed:
+        raise ValueError("unsupported selectable mod manifest field")
+    for key in ("id", "name", "description"):
+        value = manifest.get(key, "" if key != "description" else None)
+        if value is not None and (
+            not isinstance(value, str) or not 1 <= len(value.encode()) <= 128
+        ):
+            raise ValueError(f"invalid {key} in mod.toml")
+    if payload != "api":
+        read_text(archive, manifest[payload], PAYLOAD_LIMITS[payload])
+    if "emblem" in manifest:
+        read_text(archive, manifest["emblem"], 256)
+
+
+def validate_scripts(archive: zipfile.ZipFile, manifest: dict) -> None:
+    if type(manifest["api"]) is not int or manifest["api"] != 1:
+        raise ValueError("expected api = 1")
+    files = [
+        entry
+        for entry in archive.infolist()
+        if entry.filename.startswith("scripts/") and entry.filename.endswith(".luau")
+    ]
+    if not any(entry.filename in {"scripts/control.luau", "scripts/data.luau"} for entry in files):
+        raise ValueError("missing script entry point")
+    if len(files) > 128 or sum(entry.file_size for entry in files) > 2 * 1024 * 1024:
+        raise ValueError("too many scripts or too much source")
+    for entry in files:
+        name = entry.filename.removeprefix("scripts/")
+        if ".." in name or not re.fullmatch(r"[a-z0-9_./-]{1,128}", name):
+            raise ValueError(f"invalid script path {name!r}")
+        read_text(archive, entry.filename, 256 * 1024)
 
 
 def validate_theme_bundle(archive: zipfile.ZipFile, manifest: dict, path: Path) -> None:

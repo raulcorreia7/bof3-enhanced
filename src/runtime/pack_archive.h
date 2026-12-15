@@ -40,6 +40,7 @@ public:
     [[nodiscard]] static std::unique_ptr<const PackArchive> Open(const std::filesystem::path& path,
                                                                  const PackLimits& limits = {});
 
+    [[nodiscard]] std::vector<std::string_view> Files() const;
     [[nodiscard]] PackEntry Find(std::string_view path) const;
     // Size of a file; nullopt for a directory, a missing file or an invalid path.
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;

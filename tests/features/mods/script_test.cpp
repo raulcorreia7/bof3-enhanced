@@ -1,0 +1,147 @@
+#include "features/mods/v1/manifest.h"
+#include "features/mods/v1/runtime.h"
+#include "features/mods/v1/vm.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace
+{
+using namespace modding::v1;
+
+constexpr std::string_view kCallbacks = R"(
+        ui.menu.toggle({key="visible",label="Visible",default=false})
+        ui.menu.button({key="test",label="Test",enabled_when={visible=true}},function()
+            mod.storage.clicked=mod.settings.get("visible")
+        end)
+        assert(not pcall(ui.menu.page,{key="loop",label="loop",parent="loop"}))
+        local function late()
+            assert(not pcall(mod.on,"inner",late))
+            assert(not pcall(mod.filter,"adjust",late))
+            assert(not pcall(mod.func,"wrap",{pre=late}))
+        end
+        mod.on("inner", late)
+        mod.filter("adjust",function(x) late() return x+1 end)
+        for i=1,2000 do
+            mod.func("wrap",{pre=function() return i end})
+        end
+        mod.func("wrap",{replace=function(original)
+            late()
+            mod.settings.set("visible",true)
+            for _,x in {0/0, math.huge,-math.huge,2^63,1.5} do
+                assert(not pcall(original,x))
+            end
+            return original(2)+1
+        end})
+    )";
+
+bool NestedCalls()
+{
+    std::array<int, 2> values{};
+    Manifest menu;
+    const VmConfig config{.menu = {[&]() -> std::span<const Setting> { return menu.settings; },
+                                   [&](std::size_t key) { return values.at(key); },
+                                   [&](std::size_t key, int value) { values.at(key) = value; },
+                                   [&](std::string_view text)
+                                   { return AppendSetting(menu, text); }}};
+    auto vm = Vm::Create(config);
+    if (!vm)
+    {
+        return false;
+    }
+    auto loaded = (*vm)->Load("callback", kCallbacks);
+    if (!loaded)
+    {
+        std::fprintf(stderr, "%s\n", loaded.error().c_str());
+        return false;
+    }
+    int calls = 0;
+    const auto result = (*vm)->CallFuncReplace(
+        "wrap", {},
+        [&](auto args)
+        {
+            ++calls;
+            if (!(*vm)->Notify("inner", {}, false) || values[0] != 0)
+            {
+                return -1;
+            }
+            return static_cast<int>((*vm)->Filter("adjust", args[0], 0, 10).value_or(-1));
+        });
+    return result && result->value == 4 && calls == 1 && values[0] == 1 &&
+           (*vm)->Notify("menu.action", std::array<std::int64_t, 1>{1}, false) &&
+           (*vm)->SerializeStorage() == "clicked=b:1\n";
+}
+
+bool Storage()
+{
+    auto vm = Vm::Create({});
+    if (!vm || !(*vm)->Load("keys", R"(mods.storage["a\\=b\0c"]="x\ny"; mods.storage.loads=1)"))
+    {
+        return false;
+    }
+    const auto encoded = (*vm)->SerializeStorage();
+    return (*vm)->RestoreStorage(encoded) && (*vm)
+                                                 ->Load("roundtrip", R"(
+            assert(mods.storage["a\\=b\0c"]=="x\ny")
+            mods.storage.loads += 1
+            assert(mods.storage.loads==2)
+        )")
+                                                 .has_value();
+}
+
+bool AllocationLimits()
+{
+    constexpr auto kQuota = 512UZ * 1024;
+    const VmConfig config{.limits = {kQuota, 10000}};
+    const std::string large(kQuota * 2, 'A');
+    auto global = Vm::Create(config);
+    auto restore = Vm::Create(config);
+    auto replace = Vm::Create(config);
+    return global && restore && replace && !(*global)->Filter(large, 1, 0, 10) &&
+           (*global)->Disabled() && !(*restore)->RestoreStorage("key=s:" + large) &&
+           (*restore)->Disabled() && (*replace)->Load("quota", R"(
+            for i=1,64 do mods.on("x",function() end) end
+            assert(not pcall(mods.on,"x",function() end))
+            mods.func("oom",{replace=function() return #string.rep("x",1048576) end})
+        )") &&
+           !(*replace)->CallFuncReplace("oom", {}, {}) && (*replace)->Disabled();
+}
+
+bool Reload()
+{
+    const std::map<std::string, std::string> modules{{"a.luau", "return require('a')"}};
+    CModRuntime runtime;
+    ModLoadRequest request{.id = "test",
+                           .control_source = R"(
+        assert(not pcall(require,"a"))
+        mod.filter("scale",function(value) return value*2 end)
+    )",
+                           .config = {.scripts = &modules}};
+    if (!runtime.AddMod(request))
+    {
+        return false;
+    }
+    request.control_source = "error('invalid edit')";
+    return !runtime.ReloadMod(request) && runtime.Filter("scale", 2, {}, 0, 10) == 4;
+}
+}
+
+int main()
+{
+    const std::array tests{NestedCalls, Storage, AllocationLimits, Reload};
+    for (std::size_t i = 0; i < tests.size(); ++i)
+    {
+        if (!tests[i]())
+        {
+            std::fprintf(stderr, "script test %zu failed\n", i);
+            return 1;
+        }
+    }
+    return 0;
+}

@@ -77,6 +77,7 @@ struct Options
     bool internal_res_given = false;
     std::uint32_t soak_seed = 0;
     std::filesystem::path mods_dir;
+    bool watch_mods = false;
     std::vector<std::string> mod_ids;
     bool plugin = false;
     std::uint32_t victory_seed = 0;

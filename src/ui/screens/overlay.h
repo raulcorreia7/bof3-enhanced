@@ -38,6 +38,11 @@ class Machine;
 
 namespace engine
 {
+namespace ui
+{
+class Canvas;
+}
+
 using frontend::AudioOut;
 class CCheats;
 class COverlayBridge;
@@ -72,6 +77,8 @@ struct OverlayConfig
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.
     std::function<core::RewindBuffer*()> rewind_buffer = {};
 #endif
+    std::function<bool()> script_hud_visible = {};
+    std::function<void(const ui::Canvas&)> script_hud = {};
     std::function<std::size_t()> mod_count = {};
     std::function<std::string(std::size_t)> mod_name = {};
     std::function<std::string(std::size_t)> mod_help = {};
@@ -80,6 +87,8 @@ struct OverlayConfig
     std::function<bool(std::size_t)> mod_needs_consent = {};
     std::function<bool(std::size_t)> consent_mod = {};
     std::function<int(std::size_t, std::size_t)> mod_setting = {};
+    std::function<void(std::size_t, std::size_t)> mod_action = {};
+    std::function<void(std::size_t)> reset_mod_settings = {};
     std::function<bool(std::size_t, std::size_t, int)> set_mod_setting = {};
     std::function<bool(std::size_t)> toggle_mod = {};
     std::function<std::string()> mod_manifest = {};
