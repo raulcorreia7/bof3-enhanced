@@ -71,6 +71,23 @@ Copy it to `mods/`, launch Enhanced and enable **First Look** under **Gameplay �
 returns. Once the profile works, add other immediate `[video]` keys from the
 [settings reference](settings.md).
 
+### Develop a script pack
+
+Open **Gameplay → Mods → your pack** to edit its options. Press Confirm on a value, change it with
+Left or Right, then press Confirm or Back to leave edit mode. Buttons run immediately. Reset asks
+for confirmation. Changes persist in `mods.settings` beside the game settings.
+
+For a working example, run the [workshop](../tests/features/mods/proofs/workshop) from a checkout.
+
+```sh
+build/linux-x64/bof3-enhanced "/path/to/game.cue" --offscreen --frames 180 \
+  --mods-dir tests/features/mods/proofs --mod workshop --shot 120 --out build/workshop
+```
+
+Omit `--offscreen`, `--frames`, `--shot` and `--out` for interactive play. Add `--watch-mods` during
+development. The [v1 reference](mod-api.md) covers permissions, settings, callbacks, records and
+reload. Point your Luau language server at [the declarations](bof3-mod-api.d.luau).
+
 ### Package format
 
 A PK4 is a ZIP archive using Store or Deflate compression. Put `mod.toml` at the archive root and
@@ -100,9 +117,10 @@ accent, primary text and danger colors. For an emblem in its own file, omit the 
 resolves inside its own pack.
 
 Selectable packs allow up to 1,024 entries, a 64 MiB archive and 64 MiB total uncompressed. The
-manifest allows 4 KiB, profiles and themes 64 KiB and scripts 12 KiB. Payload text must be nonempty
-and contain no NUL bytes. A language bundle allows up to 32 catalogs, each at most 256 KiB, with at
-most 256 KiB of bitmap glyphs per catalog.
+manifest allows 4 KiB for assets and 64 KiB for scripts. Profiles and themes allow 64 KiB. A script
+pack allows 128 files under `scripts/`, 256 KiB per source and 2 MiB combined. Payload text must be
+nonempty and contain no NUL bytes. A language bundle allows up to 32 catalogs, each at most 256 KiB,
+with at most 256 KiB of bitmap glyphs per catalog.
 
 ## Distribute a pack
 
@@ -189,15 +207,14 @@ Enhanced reads entries in place. The original game continues to load assets from
 
 You can mount up to 32 packs. Each supports up to 65,536 entries, 64 MiB per file, 1 GiB total
 uncompressed and a maximum compression ratio of 1,000. The loader checks text sizes before reading
-entries. Packed settings allow 1 MiB and callbacks 12 KiB.
+entries. Packed settings allow 1 MiB.
 
 ## Build and test
 
-Desktop Enhanced enables `BOF3_PK4` by default. Selectable mods also need SDL and
-`BOF3_FEATURE_CHEATS`. zlib, libzip 1.12.1, and Luau 0.750 are vendored in `third_party/`; the build
-downloads none of them. `-DFETCHCONTENT_SOURCE_DIR_LIBZIP=` and `-DFETCHCONTENT_SOURCE_DIR_LUAU=`
-build from another source tree. With `-DBOF3_PREFER_SYSTEM_LIBS=ON`, the build can use a compatible
-installed libzip.
+Desktop Enhanced enables `BOF3_PK4` by default. Selectable mods also need SDL. zlib, libzip 1.12.1,
+and Luau 0.750 are vendored in `third_party/`; the build downloads none of them.
+`-DFETCHCONTENT_SOURCE_DIR_LIBZIP=` and `-DFETCHCONTENT_SOURCE_DIR_LUAU=` build from another source
+tree. With `-DBOF3_PREFER_SYSTEM_LIBS=ON`, the build can use a compatible installed libzip.
 
 The archive tests generate temporary packs with Python and run without a disc or graphics device.
 For example, configure an archive-only test build as follows.
