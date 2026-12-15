@@ -138,6 +138,7 @@ CORE_NOINLINE void TestStringsAndFs()
     {
         (void)std::fwrite("RIFF", 1U, 4U, out.get());
     }
+    CHECK(!u::OpenFile(out_path, "wbx"));
     CHECK(u::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
           !u::OpenFile(dir, "wb"));
     fs::remove_all(dir, ec);

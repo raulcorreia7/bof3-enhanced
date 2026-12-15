@@ -141,7 +141,11 @@ def main() -> None:
             wrong_for_enhanced = run_bin(
                 args.enhanced_bin,
                 ["--version"],
-                env_override={"BOF3_GAME_MODULE": str(args.classic_module)},
+                env_override={
+                    "BOF3_GAME_MODULE": str(args.classic_module),
+                    # On Windows the Classic DLL imports its host by executable name.
+                    "PATH": os.pathsep.join((str(args.classic_bin.parent), os.environ["PATH"])),
+                },
                 cwd=cwd,
             )
             if wrong_for_enhanced.returncode != 2 or "rejected host ABI" not in wrong_for_enhanced.stderr:

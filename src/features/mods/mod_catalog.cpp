@@ -2,6 +2,7 @@
 
 #include "base/fs.h"
 #include "base/localization.h"
+#include "base/os.h"
 #include "features/mods/v1/manifest.h"
 #include "runtime/pack_archive.h"
 
@@ -35,7 +36,7 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
                                            bool development = false)
 {
     std::error_code ec;
-    if (!std::filesystem::is_directory(std::filesystem::symlink_status(directory, ec)))
+    if (!std::filesystem::is_directory(core::LinkStatus(directory, ec)))
     {
         return {};
     }
@@ -44,7 +45,7 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
     std::set<std::filesystem::path> paths;
     for (std::filesystem::directory_iterator it(directory, ec), end; it != end; it.increment(ec))
     {
-        const auto status = it->symlink_status(ec);
+        const auto status = core::LinkStatus(it->path(), ec);
         const bool archive =
             it->path().extension() == ".pk4" && std::filesystem::is_regular_file(status);
         if (!archive && !(development && std::filesystem::is_directory(status)))
@@ -79,7 +80,7 @@ std::string ReadText(const PackArchive& pack, std::string_view path, std::size_t
 std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path)
 {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) ||
+    if (!std::filesystem::is_regular_file(core::LinkStatus(path, ec)) ||
         std::filesystem::file_size(path, ec) > kArchiveLimit)
     {
         return nullptr;
@@ -299,7 +300,7 @@ bool ReadIdentity(const modding::v1::PackManifest& manifest, ModPack& mod)
 std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
 {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)))
+    if (!std::filesystem::is_regular_file(core::LinkStatus(path, ec)))
     {
         return {};
     }
@@ -320,7 +321,7 @@ std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
 bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
 {
     std::error_code ec;
-    if (!std::filesystem::is_directory(std::filesystem::symlink_status(dir, ec)))
+    if (!std::filesystem::is_directory(core::LinkStatus(dir, ec)))
     {
         return false;
     }
@@ -330,7 +331,8 @@ bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
     for (std::filesystem::recursive_directory_iterator it(dir, ec), end; !ec && it != end;
          it.increment(ec))
     {
-        if (++entries > kEntryLimit || std::filesystem::is_symlink(it->symlink_status(ec)))
+        if (++entries > kEntryLimit ||
+            std::filesystem::is_symlink(core::LinkStatus(it->path(), ec)))
         {
             return false;
         }
@@ -482,7 +484,7 @@ std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool d
     for (const auto& path : Candidates(directory, development))
     {
         std::error_code ec;
-        if (development && std::filesystem::is_directory(std::filesystem::symlink_status(path, ec)))
+        if (development && std::filesystem::is_directory(core::LinkStatus(path, ec)))
         {
             if (auto mod = ReadDevelopmentPack(path))
             {
