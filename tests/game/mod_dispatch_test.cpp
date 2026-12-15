@@ -15,7 +15,14 @@ namespace
 {
 game::HookValueFn s_mod_value = nullptr;
 game::HookEventFn s_mod_event = nullptr;
-std::array<game::HookFuncFn, static_cast<std::size_t>(game::kMaxHookFuncId)> s_mod_funcs{};
+
+// Keep MinGW's va_list calling convention on the member, as in game/hooks.cpp.
+struct FunctionHandler
+{
+    game::HookFuncFn callback;
+};
+
+std::array<FunctionHandler, static_cast<std::size_t>(game::kMaxHookFuncId)> s_mod_funcs{};
 std::array<bool, static_cast<std::size_t>(game::kMaxHookFixId)> s_mod_fixes{};
 }
 
@@ -34,7 +41,7 @@ void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
 {
     if (func_id >= 0 && func_id < kMaxHookFuncId)
     {
-        s_mod_funcs[static_cast<std::size_t>(func_id)] = fn;
+        s_mod_funcs[static_cast<std::size_t>(func_id)].callback = fn;
     }
 }
 
@@ -200,7 +207,7 @@ void TestFuncAndToggleDispatch(Recorder& r)
     r = {};
     r.answer = 777;
     std::int32_t ret = 0;
-    Check(s_mod_funcs[0] == &game::ModHookFuncCall);
+    Check(s_mod_funcs[0].callback == &game::ModHookFuncCall);
     Check(Func(0, &ret, 1, 4, 2) == 1 && ret == 777);
     Check(r.calls == 1 && r.args[0] == 1 && r.args[1] == 4 && r.args[2] == 2);
     r.answer = 0;
@@ -230,7 +237,7 @@ void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)
     truncated.size = sizeof(ModHost) - 1U;
     Check(!game::SetModHost(&truncated));
     Check(game::SetModHost(nullptr));
-    Check(s_mod_value == nullptr && s_mod_event == nullptr && s_mod_funcs[0] == nullptr);
+    Check(s_mod_value == nullptr && s_mod_event == nullptr && s_mod_funcs[0].callback == nullptr);
     r = {};
     r.answer = 5;
     Check(Value(10, 100, 3, 7, 2) == 100 && r.calls == 0);

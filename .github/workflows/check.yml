@@ -205,7 +205,8 @@ jobs:
   linux-release-clang:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-latest
+    # Match the release toolchain's baseline x86-64 runtime.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
