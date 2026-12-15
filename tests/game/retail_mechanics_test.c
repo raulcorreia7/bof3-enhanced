@@ -427,7 +427,7 @@ static int TestOverlayTableBounds(void)
 {
     CHECK(sizeof(g_FairyCellFrames) == COMMU_CELL_FRAME_TOTAL * sizeof(CommuCellFrame));
     CHECK(sizeof(g_FishingDrawModes) == FISHING_DRAW_MODE_COUNT * sizeof(FishingDrawMode));
-    CHECK(g_FairyCellFrames[11].points[2][0] == 290 && g_FairyCellFrames[11].points[2][1] == 210);
+    CHECK(g_FairyCellFrames[11].points[2].x == 290 && g_FairyCellFrames[11].points[2].y == 210);
     return 0;
 }
 

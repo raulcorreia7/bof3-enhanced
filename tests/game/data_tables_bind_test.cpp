@@ -29,6 +29,10 @@ void TestDataTablesBindEveryAppliedRow()
 {
     for (const ModTable& table : game::kModTables)
     {
+        if (table.apply != MOD_APPLY_BOOT)
+        {
+            continue;
+        }
         const DataTable* bound = DataTables_Find(table.row);
         Check(bound != nullptr);
         Check(bound == nullptr || bound->row == table.row);

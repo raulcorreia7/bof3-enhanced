@@ -1,8 +1,8 @@
 #pragma once
 
+#include "api/hooks/bof3_hook_abi.h"
 #include "features/mods/v1/runtime.h"
 #include "features/mods/v1/vm.h"
-#include "hooks/bof3_hook_abi.h"
 #include "mod/mod_api_v1.h"
 
 #include <cstdint>

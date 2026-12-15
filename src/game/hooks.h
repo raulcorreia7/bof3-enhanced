@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hooks/bof3_hook_abi.h"
+#include "api/hooks/bof3_hook_abi.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
