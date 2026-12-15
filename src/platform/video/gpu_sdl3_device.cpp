@@ -486,6 +486,7 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::LightMidpoint)] =
         g.LightingEnabled() && g.motion_state.motion_interpolation;
     want[static_cast<std::size_t>(PostSlot::LightMask)] = g.LightingEnabled();
+    want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.present.field_effects.Enabled();
     for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
@@ -674,20 +675,35 @@ void ReleaseMsaaPipelines()
     ActiveGpu().res.msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
 }
 
-SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h)
+SDL_GPUTextureFormat LinearLightFormat() noexcept
+{
+    SDL_GPUDevice* dev = ActiveGpu().res.device.get();
+    constexpr SDL_GPUTextureFormat kHdrFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    if (dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
+                                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER))
+    {
+        return kHdrFmt;
+    }
+    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
+SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
+                                 SDL_GPUTextureFormat format)
 {
     if (!ActiveGpu().res.device || w == 0U || h == 0U)
     {
         return nullptr;
     }
-    if (slot.target && slot.target_w == w && slot.target_h == h)
+    if (slot.target && slot.target_w == w && slot.target_h == h && slot.target_format == format)
     {
         return slot.target.Get();
     }
     SDL_GPUDevice* dev = ActiveGpu().res.device.get();
     slot.target.Reset(
-        dev, CreateTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        dev, CreateTexture2D(dev, w, h, format,
                              SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    slot.target_format = slot.target ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
     slot.target_w = slot.target ? w : 0U;
     slot.target_h = slot.target ? h : 0U;
     return slot.target.Get();
@@ -914,27 +930,46 @@ bool IsOutside(SceneEnvironment region)
            region == SceneOutdoor || region == SceneMap || region == SceneOutdoorBattle;
 }
 
-unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects)
+float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects)
 {
     if (!IsOutside(field.region) && field.region != SceneWater)
     {
-        return 0U;
+        return -1.0F;
     }
-    constexpr unsigned kQuarter = 64U;
-    constexpr unsigned kCycle = kQuarter * 4U;
-    constexpr unsigned kFast = 30U * 60U * 5U;
-    constexpr unsigned kSlow = 4U * kFast;
     constexpr int kFastMode = 5;
+    constexpr int kSlowMode = 6;
+    constexpr int kGoldenMode = 7;
+    constexpr float kQuarterTurn = 0.25F;
+    constexpr float kGoldenPhase = 0.41F;
+    constexpr std::uint32_t kFastPeriod = 30U * 60U * 5U;
+    constexpr std::uint32_t kSlowPeriod = 4U * kFastPeriod;
     if (effects.day_night_cycle <= 0)
     {
-        return 0U;
+        return -1.0F;
+    }
+    if (effects.day_night_cycle == kGoldenMode)
+    {
+        return kGoldenPhase;
     }
     if (effects.day_night_cycle < kFastMode)
     {
-        return 1U + (static_cast<unsigned>(effects.day_night_cycle - 1) * kQuarter);
+        return static_cast<float>(effects.day_night_cycle - 1) * kQuarterTurn;
     }
-    const auto period = effects.day_night_cycle == kFastMode ? kFast : kSlow;
-    return std::min(kCycle - 1U, 1U + ((field.frame % period) * kCycle / period));
+    const std::uint32_t tick =
+        (field.flags & SceneEnvFlagHasClock) != 0U ? field.clock_tick : field.frame;
+    const std::uint32_t period = effects.day_night_cycle == kSlowMode ? kSlowPeriod : kFastPeriod;
+    return static_cast<float>(tick % period) / static_cast<float>(period);
+}
+
+unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects)
+{
+    const float norm = DayPhaseNorm(field, effects);
+    if (norm < 0.0F)
+    {
+        return 0U;
+    }
+    constexpr unsigned kCycle = 256U;
+    return std::min(kCycle - 1U, 1U + static_cast<unsigned>(norm * static_cast<float>(kCycle)));
 }
 
 unsigned AtmosphereFlags(const FieldEnvironment& field, const FieldEffects& effects)
@@ -943,13 +978,14 @@ unsigned AtmosphereFlags(const FieldEnvironment& field, const FieldEffects& effe
     constexpr unsigned kGrade = 11U;
     constexpr unsigned kMist = 1U << 14U;
     constexpr unsigned kDetail = 1U << 15U;
-    constexpr unsigned kClock = 16U;
+    constexpr unsigned kDaylight = 1U << 16U;
     unsigned flags = (static_cast<unsigned>(effects.color_grade) << kGrade) |
                      (effects.scene_detail ? kDetail : 0U);
     if (IsOutside(field.region) || field.region == SceneWater)
     {
         flags |= (static_cast<unsigned>(effects.weather) << kWeather) |
-                 (effects.mist ? kMist : 0U) | (DayPhase(field, effects) << kClock);
+                 (effects.mist ? kMist : 0U) |
+                 (DayPhaseNorm(field, effects) >= 0.0F ? kDaylight : 0U);
     }
     return flags;
 }
@@ -1720,7 +1756,9 @@ std::uint64_t ComputeGpuMemoryBytes() noexcept
                      gpu.targets.composite_tex_h);
     for (const PostPassResource& slot : gpu.res.post_passes)
     {
-        bytes += add_tex(slot.target, slot.target_w, slot.target_h);
+        const unsigned fmt_mult =
+            slot.target_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT ? 2U : 1U;
+        bytes += add_tex(slot.target, slot.target_w, slot.target_h, fmt_mult);
     }
     if (gpu.res.vbuf)
     {

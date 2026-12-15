@@ -33,15 +33,12 @@ uint sampleSrc(int x, int y)
     }
     sx = clamp(sx, 0, srcW - 1);
     sy = clamp(sy, 0, srcH - 1);
-    uvec4 c = uvec4(round(texelFetch(srcTex, ivec2(sx, sy), 0) * 255.0));
-    return c.r | (c.g << 8u) | (c.b << 16u) | (c.a << 24u);
+    return packUnorm4x8(texelFetch(srcTex, ivec2(sx, sy), 0));
 }
 
 vec4 unpackPx(uint p)
 {
-    return vec4(float(p & 255u), float((p >> 8u) & 255u), float((p >> 16u) & 255u),
-                float((p >> 24u) & 255u)) /
-           255.0;
+    return unpackUnorm4x8(p);
 }
 
 int colorDist(uint p1, uint p2)

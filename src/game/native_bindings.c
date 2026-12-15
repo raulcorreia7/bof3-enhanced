@@ -150,6 +150,126 @@ static SceneEnvironment FieldRegion(void)
     }
 }
 
+typedef struct FieldWeatherState
+{
+    uint32_t last_frame;
+    uint32_t clock_tick;
+    u16 last_area;
+    u8 last_mode;
+    u8 valid;
+    s32 cam_x;
+    u32 cam_y;
+    s32 cam_height;
+    s16 off_x;
+    s16 off_y;
+    s16 yaw;
+    s16 pitch;
+    double accum_x;
+    double accum_y;
+    double accum_yaw;
+} FieldWeatherState;
+
+static FieldWeatherState s_weather_state;
+
+static int RegionIsOutdoor(SceneEnvironment region)
+{
+    return region == SceneWoods || region == SceneRoad || region == SceneDesert ||
+           region == SceneOutdoor || region == SceneMap || region == SceneOutdoorBattle ||
+           region == SceneWater;
+}
+
+static double WrapRange(double v, double period)
+{
+    while (v >= period)
+    {
+        v -= period;
+    }
+    while (v < 0.0)
+    {
+        v += period;
+    }
+    return v;
+}
+
+static void UpdateWeatherAndClock(FieldEnvironment* env, int paused, int has_camera)
+{
+    const double kPi2 = 6.283185307179586;
+    const double kWrapPeriod = 4096.0;
+    const double kFocal = 1000.0;
+    const double kDefaultDepth = 4500.0;
+    const double kFixedScale = 1.0 / 4096.0;
+    const uint32_t frame = g_FrameCount;
+    const uint32_t dt = s_weather_state.valid && frame >= s_weather_state.last_frame
+                            ? (frame - s_weather_state.last_frame)
+                            : 0U;
+
+    if (dt > 0U && dt <= 8U)
+    {
+        if (RegionIsOutdoor(env->region) && !paused)
+        {
+            s_weather_state.clock_tick += dt;
+        }
+        if (has_camera && s_weather_state.last_area == g_GameArea.area_id &&
+            s_weather_state.last_mode == g_GameMode)
+        {
+            const double dx_w = (double)(g_AreaCamera.x - s_weather_state.cam_x) * 0.5;
+            const double dy_w = (double)(s32)(g_AreaCamera.y - s_weather_state.cam_y) * 0.5;
+            const double dz_w = (double)(g_AreaCamera.height - s_weather_state.cam_height) * 0.5;
+            if (dx_w >= -512.0 && dx_w <= 512.0 && dy_w >= -512.0 && dy_w <= 512.0 &&
+                dz_w >= -512.0 && dz_w <= 512.0)
+            {
+                const double m00 = (double)g_AreaCamera.matrix.m[0][0] * kFixedScale;
+                const double m01 = (double)g_AreaCamera.matrix.m[0][1] * kFixedScale;
+                const double m02 = (double)g_AreaCamera.matrix.m[0][2] * kFixedScale;
+                const double m10 = (double)g_AreaCamera.matrix.m[1][0] * kFixedScale;
+                const double m11 = (double)g_AreaCamera.matrix.m[1][1] * kFixedScale;
+                const double m12 = (double)g_AreaCamera.matrix.m[1][2] * kFixedScale;
+                const double dcam_x = m00 * dx_w + m01 * dy_w + m02 * dz_w +
+                                      (double)(g_AreaCameraOffsetX - s_weather_state.off_x);
+                const double dcam_y = m10 * dx_w + m11 * dy_w + m12 * dz_w +
+                                      (double)(g_AreaCameraOffsetY - s_weather_state.off_y);
+                const double z = g_AreaCamera.matrix.t[2] > 1000 ? (double)g_AreaCamera.matrix.t[2]
+                                                                 : kDefaultDepth;
+                const double proj = kFocal / z;
+                const int dyaw_u =
+                    ((g_AreaCamera.angle.vz - s_weather_state.yaw + 2048) & 4095) - 2048;
+                const int dpitch_u =
+                    ((g_AreaCamera.angle.vx - s_weather_state.pitch + 2048) & 4095) - 2048;
+                const double dyaw = (double)dyaw_u * (kPi2 * kFixedScale);
+                const double dpitch = (double)dpitch_u * (kPi2 * kFixedScale);
+                s_weather_state.accum_x =
+                    WrapRange(s_weather_state.accum_x + dcam_x * proj, kWrapPeriod);
+                s_weather_state.accum_y = WrapRange(
+                    s_weather_state.accum_y + dcam_y * proj + dpitch * 180.0, kWrapPeriod);
+                s_weather_state.accum_yaw += dyaw;
+                if (s_weather_state.accum_yaw > kPi2 * 64.0 ||
+                    s_weather_state.accum_yaw < -kPi2 * 64.0)
+                {
+                    s_weather_state.accum_yaw = 0.0;
+                }
+            }
+        }
+    }
+
+    s_weather_state.last_frame = frame;
+    s_weather_state.last_area = g_GameArea.area_id;
+    s_weather_state.last_mode = g_GameMode;
+    s_weather_state.cam_x = g_AreaCamera.x;
+    s_weather_state.cam_y = g_AreaCamera.y;
+    s_weather_state.cam_height = g_AreaCamera.height;
+    s_weather_state.off_x = g_AreaCameraOffsetX;
+    s_weather_state.off_y = g_AreaCameraOffsetY;
+    s_weather_state.yaw = g_AreaCamera.angle.vz;
+    s_weather_state.pitch = g_AreaCamera.angle.vx;
+    s_weather_state.valid = 1;
+
+    env->cam_x = (float)s_weather_state.accum_x;
+    env->cam_y = (float)s_weather_state.accum_y;
+    env->cam_yaw = (float)s_weather_state.accum_yaw;
+    env->clock_tick = s_weather_state.clock_tick;
+    env->flags = (uint8_t)(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0));
+}
+
 const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
 {
     if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
@@ -161,14 +281,20 @@ const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
     {
         environment->region = SceneWater;
         environment->frame = g_FrameCount;
+        UpdateWeatherAndClock(environment, 0, 0);
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
     }
     if (g_GameMode == GAME_MODE_FIELD)
     {
         const PartyMember* leader = &g_Game.members[0];
+        const int paused =
+            ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
+            ((g_Game.walk_flags &
+              (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
         environment->region =
             (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) ? SceneMap : FieldRegion();
         environment->frame = g_FrameCount;
+        UpdateWeatherAndClock(environment, paused, environment->region != SceneMap);
         if (environment->region == SceneMap)
         {
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
@@ -176,8 +302,7 @@ const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
         environment->walking = leader->header.mode == 1 && leader->header.step == 2 &&
-                               leader->u.field.mode.unsigned_value == 1 &&
-                               !(g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE));
+                               leader->u.field.mode.unsigned_value == 1 && !paused;
     }
     else if (g_GameMode == GAME_MODE_BATTLE)
     {
@@ -188,6 +313,7 @@ const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
                                       region == SceneWater
                                   ? SceneOutdoorBattle
                                   : SceneBattle;
+        UpdateWeatherAndClock(environment, 0, 0);
     }
     else
     {

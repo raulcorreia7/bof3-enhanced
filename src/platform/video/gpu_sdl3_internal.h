@@ -287,6 +287,7 @@ enum class PostSlot : std::size_t
     LightScene,
     LightEven,
     LightOdd,
+    LightAo,
     LightComposite,
     FieldEffects,
     Count,
@@ -300,12 +301,14 @@ struct PostPassResource
     SDL_GPUTextureFormat pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     const std::uint8_t* pipe_spv = nullptr;
     GpuTextureHandle target;
+    SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     unsigned target_w = 0;
     unsigned target_h = 0;
 
     void ResetTarget() noexcept
     {
         target.Reset();
+        target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
         target_w = 0;
         target_h = 0;
     }
@@ -505,6 +508,15 @@ struct PresentUbo
     float disp_h = 0.0F;
     float disp_w = 0.0F;
     float pad = 0.0F;
+};
+
+struct FieldUbo
+{
+    PresentUbo base{};
+    float extra_x = 0.0F;
+    float extra_y = 0.0F;
+    float extra_z = 0.0F;
+    float extra_w = 0.0F;
 };
 
 struct ReadbackEntry
@@ -1039,7 +1051,10 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
                                             std::uint32_t samplers = 1U);
-SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h);
+SDL_GPUTexture*
+EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
+                 SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+[[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
 PostPassResource& PostPass(PostSlot slot) noexcept;
 void ReleaseUnusedPostPasses();
 bool EnsureMsaaPipelines(SDL_GPUSampleCount samples);
@@ -1059,6 +1074,7 @@ void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
 void ApplyPendingWidescreen();
+[[nodiscard]] float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets);
@@ -1151,6 +1167,11 @@ void HandleRgb24ModeTransition(bool prev_rgb24);
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);
 
 unsigned char* AllocRgb24Region(int x, int y, int w, int h);
+void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                           SDL_GPUTexture* target_tex, bool clear_target,
+                           const SDL_Rect& viewport_rect,
+                           std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
+                           Uint32 ubo_size);
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,

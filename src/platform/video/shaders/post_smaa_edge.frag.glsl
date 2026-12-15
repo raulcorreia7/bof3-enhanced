@@ -18,13 +18,14 @@ float Luma(vec3 c)
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-vec3 SampleClamped(vec2 pos, vec2 minTexel, vec2 maxTexel)
+vec3 SampleClamped(vec2 pos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
 {
-    return texture(texSrc, clamp(pos, minTexel, maxTexel) / texSize.xy).rgb;
+    return texture(texSrc, clamp(pos, minTexel, maxTexel) * invTexSize).rgb;
 }
 
 void main()
 {
+    vec2 invTexSize = 1.0 / texSize.xy;
     vec2 minTexel = srcRect.xy + 0.5;
     vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
     vec2 pos = srcRect.xy + vUv * srcRect.zw;
@@ -32,30 +33,26 @@ void main()
     const float threshold = 0.08;
     const float localContrastFactor = 2.0;
 
-    float lC = Luma(SampleClamped(pos, minTexel, maxTexel));
-    float lL = Luma(SampleClamped(pos + vec2(-1.0,  0.0), minTexel, maxTexel));
-    float lT = Luma(SampleClamped(pos + vec2( 0.0, -1.0), minTexel, maxTexel));
+    float lC = Luma(SampleClamped(pos, minTexel, maxTexel, invTexSize));
+    float lL = Luma(SampleClamped(pos + vec2(-1.0,  0.0), minTexel, maxTexel, invTexSize));
+    float lT = Luma(SampleClamped(pos + vec2( 0.0, -1.0), minTexel, maxTexel, invTexSize));
 
     float dL = abs(lC - lL);
     float dT = abs(lC - lT);
     vec2 edges = step(vec2(threshold), vec2(dL, dT));
-    if (dot(edges, vec2(1.0)) == 0.0)
+    if (edges.x + edges.y == 0.0)
     {
         FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
 
-    float lR = Luma(SampleClamped(pos + vec2( 1.0,  0.0), minTexel, maxTexel));
-    float lB = Luma(SampleClamped(pos + vec2( 0.0,  1.0), minTexel, maxTexel));
-    float lLL = Luma(SampleClamped(pos + vec2(-2.0,  0.0), minTexel, maxTexel));
-    float lTT = Luma(SampleClamped(pos + vec2( 0.0, -2.0), minTexel, maxTexel));
+    float lR  = Luma(SampleClamped(pos + vec2( 1.0,  0.0), minTexel, maxTexel, invTexSize));
+    float lB  = Luma(SampleClamped(pos + vec2( 0.0,  1.0), minTexel, maxTexel, invTexSize));
+    float lLL = Luma(SampleClamped(pos + vec2(-2.0,  0.0), minTexel, maxTexel, invTexSize));
+    float lTT = Luma(SampleClamped(pos + vec2( 0.0, -2.0), minTexel, maxTexel, invTexSize));
 
-    float dR = abs(lC - lR);
-    float dB = abs(lC - lB);
-    float maxDelta = max(max(dL, dT), max(dR, dB));
-    float dLL = abs(lL - lLL);
-    float dTT = abs(lT - lTT);
-    maxDelta = max(maxDelta, max(dLL, dTT));
+    float maxDelta = max(max(dL, dT), max(abs(lC - lR), abs(lC - lB)));
+    maxDelta = max(maxDelta, max(abs(lL - lLL), abs(lT - lTT)));
 
     edges *= step(vec2(maxDelta), localContrastFactor * vec2(dL, dT));
     FragColor = vec4(edges, 0.0, 1.0);

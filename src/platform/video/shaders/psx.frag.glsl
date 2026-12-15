@@ -88,19 +88,22 @@ vec4 fetchTexelAt(ivec2 coord)
 void main()
 {
     bool overlay = fragCtrl.z == 0u;
-    if (overlay && texScaleRect.z != 0 && (tpage & 0x1ffu) == 0x3bu && clut == 0x78cbu &&
-        all(equal(uvBounds, ivec4(0, 160, 79, 239))))
-        discard;
-    if (overlay && texScaleRect.z == 0)
+    uint pageKey = tpage & 0x1ffu;
+    if (overlay)
     {
-        FragColor = vec4(0.0);
-        return;
+        if (texScaleRect.z == 0)
+        {
+            FragColor = vec4(0.0);
+            return;
+        }
+        if (pageKey == 0x3bu && clut == 0x78cbu && all(equal(uvBounds, ivec4(0, 160, 79, 239))))
+            discard;
     }
     vec3 color = vertexColor.rgb;
     bool additive = ((tpage >> 5u) & 3u) == 1u && vertexColor.a > 0.25 && vertexColor.a < 0.75;
     if (textureMode != 0u)
     {
-        float bias = (tpage & 0x2000u) != 0u ? 0.5 + 1.0 / 4096.0 : 1.0 / 512.0;
+        float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
         vec4 texel = fetchTexelAt(ivec2(floor(rawUV + bias)));
         if (rgb5551ToU16(texel) == 0u)
             discard;
@@ -112,16 +115,15 @@ void main()
         FragColor = vec4(0.0);
         return;
     }
-    bool steam = (tpage & 0x1ffu) == 0x3bu && clut == 0x78cau &&
-                 all(equal(uvBounds, ivec4(224, 48, 255, 79)));
+    bool steam = pageKey == 0x3bu && clut == 0x78cau && all(equal(uvBounds, ivec4(224, 48, 255, 79)));
     if (additive && (texScaleRect.y == 0 || steam))
     {
-        float peak = max(max(color.r, color.g), color.b);
-        float chroma = peak - min(min(color.r, color.g), color.b);
+        float peak = max(color.r, max(color.g, color.b));
+        float chroma = peak - min(color.r, min(color.g, color.b));
         color *= smoothstep(0.06, 0.18, chroma);
     }
     // The camp lantern uses an averaged sprite, with the flame on a dedicated atlas cell.
-    if (texScaleRect.x != 0 && (tpage & 0x1ffu) == 0x9bu && clut == 0x7a40u &&
+    if (texScaleRect.x != 0 && pageKey == 0x9bu && clut == 0x7a40u &&
         all(equal(uvBounds, ivec4(128, 216, 143, 255))) && color.r > 0.9 && color.g > 0.56)
     {
         additive = true;

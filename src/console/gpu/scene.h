@@ -17,6 +17,12 @@ typedef enum
     SceneOutdoorBattle
 } SceneEnvironment;
 
+enum
+{
+    SceneEnvFlagPaused = 1 << 0,
+    SceneEnvFlagHasClock = 1 << 1
+};
+
 typedef struct
 {
     SceneEnvironment region;
@@ -24,4 +30,9 @@ typedef struct
     int16_t foot_x;
     int16_t foot_y;
     int walking;
+    float cam_x;
+    float cam_y;
+    float cam_yaw;
+    uint32_t clock_tick;
+    uint8_t flags;
 } FieldEnvironment;
