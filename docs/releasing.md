@@ -17,9 +17,9 @@ changes directly to the owned repositories outside the Decomp review flow.
 
 ## Editions
 
-| Edition  | Binary          | Archive                                 | What it is                                                                       |
-| -------- | --------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
-| Enhanced | `bof3-enhanced` | `bof3-enhanced-X.Y.Z-<os>-<arch>.<ext>` | The port with optional additions. `--vanilla` runs it without them.              |
+| Edition  | Binary          | Archive                                 | What it is                                                          |
+| -------- | --------------- | --------------------------------------- | ------------------------------------------------------------------- |
+| Enhanced | `bof3-enhanced` | `bof3-enhanced-X.Y.Z-<os>-<arch>.<ext>` | The port with optional additions. `--vanilla` runs it without them. |
 
 Classic (`bof3-classic`) is built and released separately from the `bof3-classic` repository.
 

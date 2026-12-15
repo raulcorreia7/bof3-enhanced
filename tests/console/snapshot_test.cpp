@@ -457,7 +457,7 @@ void TestCdCallbackAllowlists()
     constexpr std::size_t kCdTailWords = 8U;
     const std::size_t sync_off = cd_snap.size() - (kCdTailWords * sizeof(std::uint32_t));
     const std::size_t ready_off = sync_off + sizeof(std::uint32_t);
-    for (const auto [off, val] : std::array<std::pair<std::size_t, std::uint32_t>, 3>{
+    for (const auto& [off, val] : std::array<std::pair<std::size_t, std::uint32_t>, 3>{
              {{sync_off, bad_cd_cb}, {ready_off, bad_cd_cb}, {sync_off, guest_ram_ptr}}})
     {
         auto bad = cd_snap;
