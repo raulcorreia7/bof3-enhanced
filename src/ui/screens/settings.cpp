@@ -889,6 +889,41 @@ void AddGameplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
                                         "Restore all port settings and bindings to defaults.")));
 }
 
+void AppendDisplayModes(SDL_DisplayID disp, std::vector<std::pair<unsigned, unsigned>>& dims)
+{
+    constexpr int kMinModeW = 320;
+    constexpr int kMinModeH = 240;
+    if (disp == 0U)
+    {
+        return;
+    }
+    int mode_count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(disp, &mode_count);
+    if (modes == nullptr)
+    {
+        return;
+    }
+    for (int i = 0; i < mode_count; ++i)
+    {
+        if (modes[i] != nullptr && modes[i]->w >= kMinModeW && modes[i]->h >= kMinModeH)
+        {
+            dims.emplace_back(static_cast<unsigned>(modes[i]->w),
+                              static_cast<unsigned>(modes[i]->h));
+        }
+    }
+    SDL_free(static_cast<void*>(modes));
+}
+
+std::pair<unsigned, unsigned> DesktopBounds(SDL_DisplayID disp) noexcept
+{
+    const SDL_DisplayMode* mode = disp != 0U ? SDL_GetDesktopDisplayMode(disp) : nullptr;
+    if (mode == nullptr || mode->w <= 0 || mode->h <= 0)
+    {
+        return {0U, 0U};
+    }
+    return {static_cast<unsigned>(mode->w), static_cast<unsigned>(mode->h)};
+}
+
 std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const OverlayState& ov,
                                                                     const Settings& st)
 {
@@ -907,35 +942,12 @@ std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const Overla
         {3440U, 1440U},
         {3840U, 2160U},
     }};
-    unsigned max_w = 0U;
-    unsigned max_h = 0U;
     const SDL_DisplayID disp =
         ov.window != nullptr ? SDL_GetDisplayForWindow(ov.window) : SDL_GetPrimaryDisplay();
-    if (const SDL_DisplayMode* mode = disp != 0U ? SDL_GetDesktopDisplayMode(disp) : nullptr;
-        mode != nullptr && mode->w > 0 && mode->h > 0)
-    {
-        max_w = static_cast<unsigned>(mode->w);
-        max_h = static_cast<unsigned>(mode->h);
-    }
+    const auto [max_w, max_h] = DesktopBounds(disp);
 
     std::vector<std::pair<unsigned, unsigned>> dims;
-    if (disp != 0U)
-    {
-        int mode_count = 0;
-        if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(disp, &mode_count);
-            modes != nullptr)
-        {
-            for (int i = 0; i < mode_count; ++i)
-            {
-                if (modes[i] != nullptr && modes[i]->w >= 320 && modes[i]->h >= 240)
-                {
-                    dims.emplace_back(static_cast<unsigned>(modes[i]->w),
-                                      static_cast<unsigned>(modes[i]->h));
-                }
-            }
-            SDL_free(modes);
-        }
-    }
+    AppendDisplayModes(disp, dims);
     for (const auto& [w, h] : kStandardRes)
     {
         if (max_w == 0U || (w <= max_w && h <= max_h))
@@ -950,6 +962,19 @@ std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const Overla
     std::ranges::sort(dims);
     dims.erase(std::ranges::unique(dims).begin(), dims.end());
     return dims;
+}
+
+int FindResolutionIndex(const std::vector<std::pair<unsigned, unsigned>>& available,
+                        const Settings& st) noexcept
+{
+    for (std::size_t i = 0; i < available.size(); ++i)
+    {
+        if (available[i].first == st.window_width && available[i].second == st.window_height)
+        {
+            return static_cast<int>(i);
+        }
+    }
+    return 0;
 }
 
 ui::Row WindowResolutionRow(OverlayState& ov, Settings& st)
@@ -969,18 +994,7 @@ ui::Row WindowResolutionRow(OverlayState& ov, Settings& st)
 
     return ui::Choice(
         "Window Resolution", std::move(labels),
-        [&st, available]
-        {
-            for (std::size_t i = 0; i < available.size(); ++i)
-            {
-                if (available[i].first == st.window_width &&
-                    available[i].second == st.window_height)
-                {
-                    return static_cast<int>(i);
-                }
-            }
-            return 0;
-        },
+        [&st, available] { return FindResolutionIndex(available, st); },
         [&ov, &st, available](int idx)
         {
             if (idx < 0 || !std::cmp_less(idx, available.size()))

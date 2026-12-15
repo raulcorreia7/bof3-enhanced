@@ -215,12 +215,8 @@ void UpdateTitleFocus(OverlayState& ov, const machine::TitleMenu& menu, std::uin
             ApplyTitleAction(ov, machine::TitleMenuAction::SelectFirst);
         }
     }
-    else if (menu.last_choice_selected && (pressed & psx::PadBit::kDown) != 0U)
-    {
-        input.selected = true;
-        ApplyTitleAction(ov, machine::TitleMenuAction::Move);
-    }
-    else if (menu.first_choice_selected && (pressed & psx::PadBit::kUp) != 0U)
+    else if ((menu.last_choice_selected && (pressed & psx::PadBit::kDown) != 0U) ||
+             (menu.first_choice_selected && (pressed & psx::PadBit::kUp) != 0U))
     {
         input.selected = true;
         ApplyTitleAction(ov, machine::TitleMenuAction::Move);
@@ -249,6 +245,23 @@ void DrawLocalizedTitle(const ui::Canvas& canvas, ui::Vec2 pos, ui::Vec2 label_s
             label, true);
         canvas.PopClipRect();
     }
+}
+
+void DrawLocalizedTitleRow(const ui::Canvas& canvas, const machine::TitleMenu& menu,
+                           std::string_view label, ui::Vec2 center, float scale_x, float scale_y)
+{
+    constexpr float kLocalizedFont = 19.0F;
+    float font = kLocalizedFont * scale_y;
+    ui::Vec2 label_size = canvas.Measure(label, font, true);
+    const float max_width = kMaxLabelWidth * scale_x;
+    if (label_size.x > max_width)
+    {
+        font *= max_width / label_size.x;
+        label_size = canvas.Measure(label, font, true);
+    }
+    const ui::Vec2 top_left(center.x - (label_size.x * kHalf), center.y - (label_size.y * kHalf));
+    DrawLocalizedTitle(canvas, top_left, label_size, font, label, menu.brightness, menu.opacity,
+                       scale_y);
 }
 } // namespace
 
@@ -329,18 +342,7 @@ void DrawTitleSettings(OverlayState& ov, const ui::UiFrame& frame)
         return;
     }
 
-    constexpr float kLocalizedFont = 19.0F;
-    float font = kLocalizedFont * scale_y;
-    ui::Vec2 label_size = canvas.Measure(label, font, true);
-    const float max_width = kMaxLabelWidth * scale_x;
-    if (label_size.x > max_width)
-    {
-        font *= max_width / label_size.x;
-        label_size = canvas.Measure(label, font, true);
-    }
-    const ui::Vec2 top_left(center.x - (label_size.x * kHalf), center.y - (label_size.y * kHalf));
-    DrawLocalizedTitle(canvas, top_left, label_size, font, label, menu.brightness, menu.opacity,
-                       scale_y);
+    DrawLocalizedTitleRow(canvas, menu, label, center, scale_x, scale_y);
 }
 
 bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous)

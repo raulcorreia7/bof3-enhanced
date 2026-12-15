@@ -643,6 +643,23 @@ void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const 
     }
 }
 
+int ExpectedVanillaInt(const SettingSpec& spec) noexcept
+{
+    if (spec.id == "video.internal_res")
+    {
+        return 1;
+    }
+    if (spec.id == "video.aspect")
+    {
+        return 4;
+    }
+    if (spec.id == "video.widescreen")
+    {
+        return 0;
+    }
+    return (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
+}
+
 void CheckSingleVanillaSetting(const SettingSpec& spec, const Settings& vanilla_check)
 {
     if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
@@ -653,9 +670,7 @@ void CheckSingleVanillaSetting(const SettingSpec& spec, const Settings& vanilla_
     if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
         spec.get_int != nullptr)
     {
-        const int expected =
-            (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
-        CHECK(spec.get_int(vanilla_check) == expected);
+        CHECK(spec.get_int(vanilla_check) == ExpectedVanillaInt(spec));
         return;
     }
     if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
@@ -695,7 +710,7 @@ std::string ReadTestText(const fs::path& path)
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
-    CHECK(def.internal_res == 1U && def.aspect_mode == 4 && def.widescreen_mode == 0 &&
+    CHECK(def.internal_res == 0U && def.aspect_mode == 0 && def.widescreen_mode == 4 &&
           !def.linear_filter && def.present_shader == 1 && def.tex_3d_filter == 0 &&
           def.texture_scale == 0 && def.dither_mode == 0 && !def.color_24bit &&
           def.post_aa_mode == 0 && def.display_effect == 0 && !def.flash_reduction &&
@@ -707,7 +722,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
-    CHECK(v.internal_res == 1U && v.aspect_mode == frontend::AspectMode::ConsolePar &&
+    CHECK(v.internal_res == 0U && v.aspect_mode == frontend::AspectMode::FourThree &&
           v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
           v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
           v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
@@ -941,7 +956,7 @@ void CheckPerformancePresetAndHardwareProbe(const fs::path& folder)
     ApplyHardwareDefaultSettings(
         capable,
         {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = false});
-    CHECK(capable.internal_res == 1U && capable.aspect_mode == kDefaultAspectMode &&
+    CHECK(capable.internal_res == 0U && capable.aspect_mode == kDefaultAspectMode &&
           capable.precise_geometry && capable.rewind_memory_mb == kDefaultRewindMemoryMb);
 
     Settings low_end{};

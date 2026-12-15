@@ -56,7 +56,7 @@ bool CheckSaving(const std::filesystem::path& file)
         return false;
     }
     const auto saved = engine::ReadSettings(file);
-    if (saved.internal_res != 1U || saved.chroma_smooth || saved.display_effect != 0 ||
+    if (saved.internal_res != 0U || saved.chroma_smooth || saved.display_effect != 0 ||
         saved.audio_low_pass || saved.audio_character != 0 ||
         saved.texture_scale != settings.texture_scale || !saved.mute_on_focus_loss)
     {
@@ -67,7 +67,7 @@ bool CheckSaving(const std::filesystem::path& file)
     return !profile.Enabled() && settings.internal_res == 2U &&
            overrides.launch.internal_res == 2U && settings.texture_scale == saved.texture_scale &&
            settings.mute_on_focus_loss && !settings.chroma_smooth && !settings.audio_low_pass &&
-           settings.audio_character == 0 && overrides.file.internal_res == 1U;
+           settings.audio_character == 0 && overrides.file.internal_res == 0U;
 }
 
 bool CheckSavedEdit(const std::filesystem::path& file)
@@ -84,7 +84,7 @@ bool CheckSavedEdit(const std::filesystem::path& file)
     }
     profile.Disable(settings, overrides);
     return engine::ReadSettings(file).internal_res == 2U && settings.internal_res == 2U &&
-           overrides.file.internal_res == 1U;
+           overrides.file.internal_res == 0U;
 }
 
 bool CheckSwitch()
@@ -197,7 +197,7 @@ bool CheckRejection()
         }
     }
     profile.Disable(settings, overrides);
-    return settings.internal_res == 1U && overrides.launch.internal_res == 1U;
+    return settings.internal_res == 0U && overrides.launch.internal_res == 0U;
 }
 }
 

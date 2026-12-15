@@ -17,6 +17,7 @@
 #include "runtime/input/keybindings.h"
 #ifdef BOF3_MOD_MANAGER
 #include "runtime/media/opening.h"
+#include "runtime/pack_archive.h"
 #endif
 #include "base/worker.h"
 #include "platform/video/video.h"
@@ -1265,6 +1266,46 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     return true;
 }
 
+#ifdef BOF3_MOD_MANAGER
+static void InstallOpeningFromMods(const Session& app, bool buffered)
+{
+    PackSet mod_packs;
+    bool added = false;
+    for (const auto& item : app.mods.Items())
+    {
+        if (!item.enabled || item.pack.filename.empty())
+        {
+            continue;
+        }
+        if (auto archive = PackArchive::Open(item.pack.filename))
+        {
+            mod_packs.Add(std::move(archive));
+            added = true;
+        }
+    }
+    if (added)
+    {
+        media::InstallOpening(mod_packs, app.options.opening_tier, buffered);
+    }
+}
+
+static void InstallOpeningIfAvailable(const Session& app)
+{
+    if (app.options.vanilla || app.settings.skip_logo)
+    {
+        return;
+    }
+    const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
+                          !frontend::IsWindowlessVideoDriver();
+    if (app.options.pack_files)
+    {
+        media::InstallOpening(*app.options.pack_files, app.options.opening_tier, buffered);
+        return;
+    }
+    InstallOpeningFromMods(app, buffered);
+}
+#endif
+
 static bool PrepareHost(Session& app, psx::IDiscSource& disc)
 {
     if (!frontend::InitHostPlatform() || !AdoptHostRenderer(app, disc))
@@ -1272,31 +1313,7 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
         return false;
     }
 #ifdef BOF3_MOD_MANAGER
-    if (!app.options.vanilla && !app.settings.skip_logo)
-    {
-        const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
-                              !frontend::IsWindowlessVideoDriver();
-        if (app.options.pack_files)
-        {
-            media::InstallOpening(*app.options.pack_files, app.options.opening_tier, buffered);
-        }
-        else
-        {
-            PackSet mod_packs;
-            for (const auto& item : app.mods.Items())
-            {
-                if (item.enabled && !item.pack.path.empty())
-                {
-                    std::string err;
-                    (void)mod_packs.AddArchive(item.pack.path, err);
-                }
-            }
-            if (!mod_packs.Empty())
-            {
-                media::InstallOpening(mod_packs, app.options.opening_tier, buffered);
-            }
-        }
-    }
+    InstallOpeningIfAvailable(app);
 #endif
     return true;
 }

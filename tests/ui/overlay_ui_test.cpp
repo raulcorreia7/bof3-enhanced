@@ -290,11 +290,36 @@ void CheckSlideOffCancelsClick(const ui::Canvas& canvas, MenuFixture& fx, ui::Me
     CHECK_MSG(fx.slider == 60, "sliding off a value row before release cancels the click");
 }
 
-void TestSelectBeforeChangeAndFooterLayout()
+void CheckSelectToEditKeyboard(const ui::Canvas& canvas, MenuFixture& fx, ui::MenuState& st)
 {
     constexpr int kFlagRow = 2;
     constexpr int kLevelRow = 3;
     constexpr int kModeRow = 5;
+    const auto press = [&](int row, ui::NavKey key)
+    {
+        st.focus[kTabPlay] = row;
+        return ui::Update(canvas, fx.model, st, ui::Bit(key), ui::Mouse{});
+    };
+    CHECK(press(kFlagRow, ui::NavKey::Right) == ui::Result::None && !fx.flag);
+    CHECK(press(kLevelRow, ui::NavKey::Right) == ui::Result::None && fx.slider == 50);
+    CHECK(press(kModeRow, ui::NavKey::Right) == ui::Result::None && fx.choice == 0);
+    CHECK(press(kFlagRow, ui::NavKey::Confirm) == ui::Result::Changed && fx.flag);
+    CHECK(!st.IsEditing());
+    CHECK(press(kLevelRow, ui::NavKey::Confirm) == ui::Result::None && st.IsEditingRow(kLevelRow));
+    CHECK(press(kLevelRow, ui::NavKey::Down) == ui::Result::None &&
+          st.focus[kTabPlay] == kLevelRow);
+    CHECK(press(kLevelRow, ui::NavKey::Right) == ui::Result::Changed && fx.slider == 60);
+    CHECK(press(kLevelRow, ui::NavKey::Back) == ui::Result::Changed && fx.slider == 50);
+    CHECK(!st.IsEditing());
+    CHECK(press(kModeRow, ui::NavKey::Confirm) == ui::Result::None && st.IsEditingRow(kModeRow));
+    CHECK(press(kModeRow, ui::NavKey::Right) == ui::Result::Changed && fx.choice == 1);
+    CHECK(press(kModeRow, ui::NavKey::Confirm) == ui::Result::None && fx.choice == 1);
+    CHECK(!st.IsEditing());
+}
+
+void TestSelectBeforeChangeAndFooterLayout()
+{
+    constexpr int kLevelRow = 3;
     Gui gui;
     gui.Begin(ui::Vec2(1280.0F, 720.0F));
     const auto frame = ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {});
@@ -302,50 +327,12 @@ void TestSelectBeforeChangeAndFooterLayout()
     MenuFixture fx;
     ui::MenuState st;
     st.focus.fill(0);
-    const auto press = [&](int row, ui::NavKey key)
-    {
-        if (!st.IsEditing())
-        {
-            st.focus[kTabPlay] = row;
-        }
-        return ui::Update(canvas, fx.model, st, ui::Bit(key), ui::Mouse{});
-    };
-    CHECK_MSG(press(kFlagRow, ui::NavKey::Right) == ui::Result::None && !fx.flag,
-              "browse Right never mutates a toggle");
-    CHECK_MSG(press(kLevelRow, ui::NavKey::Right) == ui::Result::None && fx.slider == 50,
-              "browse Right never mutates a slider");
-    CHECK_MSG(press(kModeRow, ui::NavKey::Right) == ui::Result::None && fx.choice == 0,
-              "browse Right never mutates a choice");
-    CHECK_MSG(press(kFlagRow, ui::NavKey::Confirm) == ui::Result::Changed && fx.flag &&
-                  !st.IsEditing(),
-              "Confirm on a toggle flips it directly");
-
-    CHECK_MSG(press(kLevelRow, ui::NavKey::Confirm) == ui::Result::Changed &&
-                  st.IsEditingRow(kLevelRow) && fx.slider == 50,
-              "Confirm on a slider enters edit mode without changing the value");
-    CHECK_MSG(press(kLevelRow, ui::NavKey::Down) == ui::Result::None &&
-                  st.focus[kTabPlay] == kLevelRow,
-              "Up/Down is locked while editing");
-    CHECK_MSG(press(kLevelRow, ui::NavKey::Right) == ui::Result::Changed && fx.slider == 60,
-              "Right adjusts slider in edit mode");
-    CHECK_MSG(press(kLevelRow, ui::NavKey::Back) == ui::Result::Changed && !st.IsEditing() &&
-                  fx.slider == 50,
-              "Back reverts edited value and exits edit mode");
-
-    CHECK_MSG(press(kModeRow, ui::NavKey::Confirm) == ui::Result::Changed &&
-                  st.IsEditingRow(kModeRow),
-              "Confirm on a choice enters edit mode");
-    CHECK_MSG(press(kModeRow, ui::NavKey::Right) == ui::Result::Changed && fx.choice == 1,
-              "Right adjusts choice in edit mode");
-    CHECK_MSG(press(kModeRow, ui::NavKey::Confirm) == ui::Result::Changed && !st.IsEditing() &&
-                  fx.choice == 1,
-              "Confirm commits edited value and exits edit mode");
+    CheckSelectToEditKeyboard(canvas, fx, st);
 
     const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
     const ui::Rect safe = frame.Safe();
-    CHECK_MSG(lay.panel.y1 <= safe.y1 + 0.5F && lay.footer.y1 <= safe.y1 + 0.5F &&
-                  lay.footer.y0 >= lay.panel.y0,
-              "footer stays strictly inside safe area");
+    CHECK(lay.panel.y1 <= safe.y1 + 0.5F && lay.footer.y1 <= safe.y1 + 0.5F &&
+          lay.footer.y0 >= lay.panel.y0);
 
     const auto click = [&](int row, float frac)
     {
@@ -360,10 +347,9 @@ void TestSelectBeforeChangeAndFooterLayout()
         }
     };
     click(kLevelRow, 0.75F);
-    CHECK_MSG(st.IsEditingRow(kLevelRow) && fx.slider == 50,
-              "first click on an editable value enters edit mode without mutating");
+    CHECK(st.IsEditingRow(kLevelRow) && fx.slider == 50);
     click(kLevelRow, 0.75F);
-    CHECK_MSG(fx.slider == 60, "second click adjusts the edited value");
+    CHECK(fx.slider == 60);
     CheckSlideOffCancelsClick(canvas, fx, st, lay, kLevelRow);
     gui.End();
 }
@@ -393,7 +379,10 @@ void TestMixedMenuInput()
     CHECK(st.tab == 0);
     const auto& slider = layout.rows.at(3);
     step(0, {{slider.track.x1 - 1, slider.row.y0 + 1}, true});
+    CHECK(st.IsEditingRow(3) && fx.slider == 50);
+    step(0, {{slider.track.x1 - 1, slider.row.y0 + 1}, true});
     CHECK(fx.slider == 100);
+    st.ClearEdit();
     st.dialog = true;
     st.dialog_run = [&] { ++fx.ran; };
     layout = ui::ComputeLayout(c, fx.model, st);
@@ -403,7 +392,8 @@ void TestMixedMenuInput()
     CHECK(!st.dialog && !st.dialog_run && fx.ran == 1);
     fx.model[kTabPlay].rows[3] =
         ui::SubViewRow("Open", [&] { st.sub_view = ui::SubViewKind::DisplayFilters; });
-    CHECK(step(kR) == ui::Result::Changed);
+    CHECK(step(kR) == ui::Result::None && st.sub_view == ui::SubViewKind::None);
+    CHECK(step(kOk) == ui::Result::Changed);
     CHECK(st.sub_view == ui::SubViewKind::DisplayFilters);
     layout = ui::ComputeLayout(c, fx.model, st);
     CHECK(!layout.back.Empty());
@@ -483,15 +473,15 @@ void TestNavigation()
         {kD, 1, 0, 2, false, 50, 0, false, Res::None},
         {kOk, 1, 0, 2, false, 50, 0, true, Res::Changed},
         {kD, 1, 0, 3, false, 50, 0, true, Res::None},
-        {kOk, 1, 0, 3, false, 50, 0, true, Res::Changed},
+        {kOk, 1, 0, 3, false, 50, 0, true, Res::None},
         {kR, 1, 0, 3, false, 60, 0, true, Res::Changed},
         {kL, 2, 0, 3, false, 40, 0, true, Res::Changed},
-        {kOk, 1, 0, 3, false, 40, 0, true, Res::Changed},
+        {kOk, 1, 0, 3, false, 40, 0, true, Res::None},
         {kD, 1, 0, 5, false, 40, 0, true, Res::None},
-        {kOk, 1, 0, 5, false, 40, 0, true, Res::Changed},
+        {kOk, 1, 0, 5, false, 40, 0, true, Res::None},
         {kR, 1, 0, 5, false, 40, 1, true, Res::Changed},
         {kR, 2, 0, 5, false, 40, 2, true, Res::None},
-        {kOk, 1, 0, 5, false, 40, 2, true, Res::Changed},
+        {kOk, 1, 0, 5, false, 40, 2, true, Res::None},
         {kD, 1, 0, 6, false, 40, 2, true, Res::None},
         {kR, 1, 0, 6, false, 40, 2, true, Res::None},
         {kL, 1, 0, 6, true, 40, 2, true, Res::None},
@@ -1134,6 +1124,34 @@ void TestTitleSettingsArtSprite()
     controller.Close();
 }
 
+void CheckTitleSettingsWrapTransitions(OverlayController& controller, OverlayState& ov,
+                                       machine::TitleMenu& menu,
+                                       std::vector<machine::TitleMenuAction>& actions,
+                                       machine::TitleSettingsRow& last_row)
+{
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U &&
+          last_row == machine::TitleSettingsRow::Idle);
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U && ov.title_settings.selected &&
+          last_row == machine::TitleSettingsRow::Lit && actions.size() == 1U &&
+          actions.back() == machine::TitleMenuAction::Move);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kDown) == 0U &&
+          !ov.title_settings.selected && actions.size() == 2U &&
+          actions.back() == machine::TitleMenuAction::SelectFirst);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+
+    menu.first_choice_selected = false;
+    menu.last_choice_selected = true;
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kDown) == 0U &&
+          ov.title_settings.selected && actions.size() == 3U &&
+          actions.back() == machine::TitleMenuAction::Move);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U &&
+          !ov.title_settings.selected && actions.size() == 4U &&
+          actions.back() == machine::TitleMenuAction::SelectLast);
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
+}
+
 void TestTitleSettingsNativeSpriteAndWrap()
 {
     Gui gui;
@@ -1174,37 +1192,10 @@ void TestTitleSettingsNativeSpriteAndWrap()
     overlay_detail::DrawTitleSettings(ov, frame);
     gui.backend->EndFrame();
     CHECK(gui.backend->CaptureDrawData().vertices.empty());
-
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-    CHECK(s_last_row == machine::TitleSettingsRow::Idle);
-
-    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U);
-    CHECK(ov.title_settings.selected);
-    CHECK(s_last_row == machine::TitleSettingsRow::Lit);
-    CHECK(s_actions.size() == 1U && s_actions.back() == machine::TitleMenuAction::Move);
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-
-    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kDown) == 0U);
-    CHECK(!ov.title_settings.selected);
-    CHECK(s_actions.size() == 2U && s_actions.back() == machine::TitleMenuAction::SelectFirst);
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-
-    s_menu.first_choice_selected = false;
-    s_menu.last_choice_selected = true;
-    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kDown) == 0U);
-    CHECK(ov.title_settings.selected);
-    CHECK(s_actions.size() == 3U && s_actions.back() == machine::TitleMenuAction::Move);
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-
-    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U);
-    CHECK(!ov.title_settings.selected);
-    CHECK(s_actions.size() == 4U && s_actions.back() == machine::TitleMenuAction::SelectLast);
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-
+    CheckTitleSettingsWrapTransitions(controller, ov, s_menu, s_actions, s_last_row);
     CHECK(ov.localization.LoadCatalog("version = 1\n[strings]\n'title.settings' = 'Ajustes'\n"));
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-    CHECK(s_last_row == machine::TitleSettingsRow::IdleLocalized);
-
+    CHECK(controller.FilterTitleSettingsPad(0U) == 0U &&
+          s_last_row == machine::TitleSettingsRow::IdleLocalized);
     ov.active_backend = nullptr;
     controller.Close();
 }
@@ -1423,22 +1414,24 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     StepMenuPad(canvas, ov, kBack);
     CHECK(ov.menu.sub_view == ui::SubViewKind::None);
 
-    // Gameplay tab: Direct Right adjusts Fast-Forward Speed without extra Confirm.
     StepMenuPad(canvas, ov, kTabNext);
     CHECK(ov.menu.tab == kTabGameplay);
     FocusRowByPad(canvas, ov, kTabGameplay, "Fast-Forward Speed");
     const unsigned ff_before = settings.fast_forward_speed;
+    StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kR);
+    StepMenuPad(canvas, ov, kOk);
     CHECK(settings.fast_forward_speed != ff_before);
     CHECK(!ov.menu.in_tabs);
 
-    // Display -> Sound: Direct Left adjusts Master Volume, Confirm toggles Mute.
     StepMenuPad(canvas, ov, kTabNext);
     CHECK(ov.menu.tab == kTabDisplay);
     StepMenuPad(canvas, ov, kTabNext);
     CHECK(ov.menu.tab == kTabSound);
     const float vol_before = settings.volume;
+    StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kL);
+    StepMenuPad(canvas, ov, kOk);
     CHECK(settings.volume < vol_before);
     StepMenuPad(canvas, ov, kD);
     StepMenuPad(canvas, ov, kOk);
@@ -1696,9 +1689,7 @@ void TestModSettingsPage()
     StepMenuPad(canvas, ov, kR);
     CHECK(value == 0);
     StepMenuPad(canvas, ov, kOk);
-    StepMenuPad(canvas, ov, kR);
     CHECK(value == 1);
-    StepMenuPad(canvas, ov, kBack);
     FocusSubRowByPad(canvas, ov, "Rest");
     StepMenuPad(canvas, ov, kOk);
     CHECK(rest);
@@ -1982,6 +1973,15 @@ void TestLocalizedSubmenus()
     CHECK(model.sub_rows.front().label == "Screen Filters");
 }
 
+void StepEditMenuShell(OverlayState& ov, ui::NavMask dir)
+{
+    for (const ui::NavMask k : {kOk, dir, kOk})
+    {
+        ov.nav_fired = k;
+        overlay_detail::DrawMainMenuShell(ov);
+    }
+}
+
 void TestLanguageRow()
 {
     Gui gui;
@@ -2009,20 +2009,16 @@ void TestLanguageRow()
     ov.menu_alpha = 1.0F;
     FocusRowByPad(canvas, ov, kTabGameplay, "Language");
     const int focus = ov.menu.focus[kTabGameplay];
-    ov.nav_fired = kR;
-    overlay_detail::DrawMainMenuShell(ov);
+    StepEditMenuShell(ov, kR);
     CHECK(language == 2 && ov.menu.focus[kTabGameplay] == focus && !ov.settings_save_dirty);
-
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(model[kTabGameplay].name == "Jogo");
     const auto row =
         std::ranges::find(model[kTabGameplay].rows, "Language / Idioma", &ui::Row::label);
-    CHECK(row != model[kTabGameplay].rows.end() && row->help == "Mude o idioma dos menus." &&
+    CHECK(model[kTabGameplay].name == "Jogo" && row != model[kTabGameplay].rows.end() &&
+          row->help == "Mude o idioma dos menus." &&
           row->ValueText(row->get()) == "Português (Brasil)");
-
-    ov.nav_fired = kL;
-    overlay_detail::DrawMainMenuShell(ov);
+    StepEditMenuShell(ov, kL);
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(language == 1 && model[kTabGameplay].name == "Gameplay" &&
           HasRowLabel(model[kTabGameplay], "Language"));
@@ -2163,14 +2159,18 @@ void CheckSoundTabPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(HasRowLabel(model[kTabSound], "Output Device"));
     FocusRowByPad(canvas, ov, kTabSound, "Output Device");
+    StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kR);
+    StepMenuPad(canvas, ov, kOk);
     CHECK(settings.audio_device == "Headphones");
     settings.audio_device = "Old USB DAC";
     overlay_detail::BuildMenuModel(ov, model);
     const auto dev = std::ranges::find_if(model[kTabSound].rows, [](const ui::Row& r)
                                           { return r.label == "Output Device"; });
     CHECK(dev != model[kTabSound].rows.end() && dev->options.size() == 4U);
+    StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kL);
+    StepMenuPad(canvas, ov, kOk);
     CHECK(settings.audio_device == "Speakers");
 }
 
@@ -2225,7 +2225,9 @@ void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     CHECK(std::filesystem::exists(mc_dir / "card3.mcr"));
 
     FocusSubRowByPad(canvas, ov, "Slot 1 Card");
+    StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kR);
+    StepMenuPad(canvas, ov, kOk);
     CHECK(settings.memcard_slot1 == "card2.mcr");
 
     FocusSubRowByPad(canvas, ov, "Copy Slot 1");
@@ -2257,6 +2259,7 @@ void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     StepMenuPad(canvas, ov, kOk);
     CHECK(ov.menu.sub_view == ui::SubViewKind::RadialSlots);
     const std::string slot0_before = settings.radial_slots[0];
+    StepMenuPad(canvas, ov, kOk);
     while (settings.radial_slots[0] != "no_encounters")
     {
         const std::string prev = settings.radial_slots[0];
@@ -2266,6 +2269,7 @@ void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
             break;
         }
     }
+    StepMenuPad(canvas, ov, kOk);
     CHECK(settings.radial_slots[0] == "no_encounters");
     StepMenuPad(canvas, ov, kBack);
     CHECK(ov.menu.sub_view == ui::SubViewKind::None);
