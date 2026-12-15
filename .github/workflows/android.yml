@@ -3,11 +3,6 @@ on:
   push:
     tags: ["v[0-9]*"]
   workflow_dispatch:
-    inputs:
-      classic_decomp_ref:
-        description: Gated Decomp main commit for Classic; Enhanced uses the third_party/bof3-decomp pin
-        required: false
-        default: main
 
 permissions:
   contents: read
@@ -24,12 +19,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: raulcorreia7/bof3-decomp
-          ref: ${{ inputs.classic_decomp_ref || 'main' }}
-          path: build/decomp-main
-          persist-credentials: false
       - name: Fetch pinned dependencies
         run: |
           tools/bootstrap.sh
@@ -40,13 +29,7 @@ jobs:
           build/py/bin/pip install pyyaml
       - name: Test disc import
         run: make android-test
-      # The runner's preset ANDROID_NDK_HOME is not the pinned NDK.
-      - name: Build Classic from Decomp main
-        run: |
-          make android ANDROID_EDITION=classic BOF3_DECOMP_DIR="$PWD/build/decomp-main" JOBS=3 \
-            ANDROID_PYTHON="$PWD/build/py/bin/python" \
-            ANDROID_NDK_HOME='$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)'
-      - name: Build Enhanced from the pinned Decomp
+      - name: Build Enhanced Android arm64 APK
         run: |
           make android ANDROID_EDITION=enhanced JOBS=3 \
             ANDROID_PYTHON="$PWD/build/py/bin/python" \
@@ -54,13 +37,12 @@ jobs:
       - name: Checksums
         run: |
           mkdir -p build/android-dist
-          cp build/android-arm64-v8a-classic/bof3-classic-arm64-v8a-*.apk \
-            build/android-arm64-v8a-enhanced/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
+          cp build/android-arm64-v8a-enhanced/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
           cd build/android-dist
-          sha256sum bof3-*.apk > SHA256SUMS.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          sha256sum bof3-*.apk > SHA256SUMS-android.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-arm64
           path: build/android-dist/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
