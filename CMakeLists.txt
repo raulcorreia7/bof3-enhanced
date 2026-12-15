@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-port VERSION 0.2.2 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.2.3 LANGUAGES C CXX ASM)
 
 set(BOF3_PACKAGE_VERSION "" CACHE STRING "Optional release version for binaries and package names, including prerelease suffixes")
 set(BOF3_DISPLAY_VERSION "${PROJECT_VERSION}")
