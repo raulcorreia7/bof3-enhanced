@@ -5253,7 +5253,8 @@ int RunGpuConformanceTest()
             frontend::ShutdownPlatform();
         }
         std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
-        return 0;
+        constexpr int kSkipReturnCode = 77;
+        return kSkipReturnCode;
     }
 
     ResetGraph(0);

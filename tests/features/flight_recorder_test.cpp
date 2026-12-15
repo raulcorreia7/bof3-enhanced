@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -19,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <mutex>
 #include <span>
 #include <sstream>
 #include <string>
@@ -242,11 +244,17 @@ void TestDumpBundleAndIdempotency()
 }
 
 std::atomic<bool> s_hang_called{false};
+std::mutex s_hang_mutex;
+std::condition_variable s_hang_cv;
 
 void OnTestHangExit([[maybe_unused]] int status, [[maybe_unused]] const char* reason,
                     [[maybe_unused]] void* user)
 {
-    s_hang_called.store(true, std::memory_order_release);
+    {
+        const std::scoped_lock lock(s_hang_mutex);
+        s_hang_called.store(true, std::memory_order_release);
+    }
+    s_hang_cv.notify_all();
 }
 
 void TestHangWatchdog()
@@ -255,26 +263,33 @@ void TestHangWatchdog()
     s_hang_called.store(false, std::memory_order_relaxed);
     auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
     CCrashReporter& recorder = *recorder_owner;
+    constexpr int kFastPollMs = 10;
+    constexpr int kPausedWaitMs = 60;
+    constexpr int kHangWaitMs = 2000;
     recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "bof3",
         .disc = "game.cue",
         .hang_timeout_seconds = 1,
+        .hang_poll_ms = kFastPollMs,
         .install_handlers = false,
         .on_hang_exit = &OnTestHangExit,
     });
     recorder.RecordVBlank(0U, 0x0008U);
     recorder.NoteFrame(5);
     recorder.SetPaused(true);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
-    CHECK(!s_hang_called.load(std::memory_order_acquire));
+    {
+        std::unique_lock lock(s_hang_mutex);
+        CHECK(!s_hang_cv.wait_for(lock, std::chrono::milliseconds(kPausedWaitMs),
+                                  [] { return s_hang_called.load(std::memory_order_acquire); }));
+    }
 
     recorder.SetPaused(false);
-    for (int i = 0; i < 30 && !s_hang_called.load(std::memory_order_acquire); ++i)
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::unique_lock lock(s_hang_mutex);
+        CHECK(s_hang_cv.wait_for(lock, std::chrono::milliseconds(kHangWaitMs),
+                                 [] { return s_hang_called.load(std::memory_order_acquire); }));
     }
-    CHECK(s_hang_called.load(std::memory_order_acquire));
     const std::filesystem::path bundle(recorder.LastBundleDir());
     CHECK(std::filesystem::exists(bundle / "input.txt"));
     CHECK(std::filesystem::exists(bundle / "backtrace.txt"));
@@ -456,7 +471,9 @@ void TestShareZipSanitizesAndWhitelists()
     std::filesystem::create_directories(latest);
 
     WriteTextFile(older / "backtrace.txt", "reason: SIGSEGV\nvsync: 1\n");
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::error_code ts_ec;
+    std::filesystem::last_write_time(
+        older, std::filesystem::file_time_type::clock::now() - std::chrono::seconds(10), ts_ec);
 
     const std::string fake_home = (root / "home" / "canary-user-xyz").string();
     const std::string bt =

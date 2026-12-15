@@ -396,6 +396,7 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     m_replay_header =
         config.replay_rules.empty() ? "" : "# bof3-replay-v1 " + config.replay_rules + "\n";
     m_hang_timeout_seconds = config.hang_timeout_seconds;
+    m_hang_poll_ms = config.hang_poll_ms > 0 ? config.hang_poll_ms : kWatchdogPollMs;
     m_capture_snapshots = config.capture_snapshots;
     m_on_hang_exit = config.on_hang_exit;
     m_on_hang_exit_user = config.on_hang_exit_user;
@@ -417,7 +418,11 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
 
 void CCrashReporter::Stop()
 {
-    m_stop_watchdog.store(true, std::memory_order_release);
+    {
+        const std::scoped_lock lock(m_watchdog_mutex);
+        m_stop_watchdog.store(true, std::memory_order_release);
+    }
+    m_watchdog_cv.notify_all();
     if (m_watchdog.joinable())
     {
         if (m_watchdog.get_id() == std::this_thread::get_id())
@@ -636,17 +641,20 @@ void CCrashReporter::WatchdogLoop()
     std::uint64_t seen = m_last_vsync.load(std::memory_order_acquire);
     int still_polls = 0;
     const int limit_polls = m_hang_timeout_seconds * kPollsPerSecond;
+    std::unique_lock lock(m_watchdog_mutex);
     while (!m_stop_watchdog.load(std::memory_order_acquire))
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(kWatchdogPollMs));
-        if (m_stop_watchdog.load(std::memory_order_acquire))
+        if (m_watchdog_cv.wait_for(lock, std::chrono::milliseconds(m_hang_poll_ms), [this]
+                                   { return m_stop_watchdog.load(std::memory_order_acquire); }))
         {
             return;
         }
+        lock.unlock();
         if (m_paused.load(std::memory_order_acquire))
         {
             still_polls = 0;
             seen = m_last_vsync.load(std::memory_order_acquire);
+            lock.lock();
             continue;
         }
         const std::uint64_t now = m_last_vsync.load(std::memory_order_acquire);
@@ -663,6 +671,7 @@ void CCrashReporter::WatchdogLoop()
             }
             std::_Exit(kHangExitStatus);
         }
+        lock.lock();
     }
 }
 

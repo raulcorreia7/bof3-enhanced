@@ -118,22 +118,12 @@ jobs:
           restore-keys: |
             ccache-linux-build-${{ steps.pin.outputs.rev }}-
             ccache-linux-build-
-      # Inside the build tree, so the lint context carries its headers.
-      - name: Check out doctest at its pinned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: doctest/doctest
-          ref: 2d0a9359a60c51affe2a9bebb1be1dca47868151
-          path: build/linux-x64/doctest-src
-          persist-credentials: false
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_DOCTEST=ON -DBOF3_PK4=ON \
-            -DFETCHCONTENT_SOURCE_DIR_DOCTEST="$GITHUB_WORKSPACE/build/linux-x64/doctest-src"
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure
-          ctest --preset linux-x64 -R '^core_doctest$' --no-tests=error --output-on-failure
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \

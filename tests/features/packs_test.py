@@ -31,6 +31,8 @@ def main() -> None:
             archive.writestr("DATA\\X", "second")
         with zipfile.ZipFile(root / "escape.pk4", "w") as archive:
             archive.writestr("data/../x", "bad")
+        with zipfile.ZipFile(root / "bomb.pk4", "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("profile.toml", b"\x00" * (4 * 1024 * 1024))
         (root / "disc/BIN").mkdir(parents=True)
         (root / "disc/BIN/PAGE").write_bytes(bytes(2048) + b"abc!")
         with zipfile.ZipFile(root / "assets.pk4", "w") as archive:

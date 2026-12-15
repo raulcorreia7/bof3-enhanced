@@ -5,9 +5,11 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -53,6 +55,7 @@ struct CrashReporterConfig
     std::string source_kind{};
     std::string asset_fingerprint{};
     int hang_timeout_seconds = kDefaultHangTimeoutSeconds;
+    int hang_poll_ms = 0;
     bool install_handlers = true;
     bool capture_snapshots = true;
     void (*on_hang_exit)(int status, const char* reason, void* user) = nullptr;
@@ -206,10 +209,13 @@ private:
     std::atomic<bool> m_stop_watchdog{false};
 
     int m_hang_timeout_seconds = 0;
+    int m_hang_poll_ms = 0;
     bool m_handlers_installed = false;
     bool m_capture_snapshots = false;
     void (*m_on_hang_exit)(int status, const char* reason, void* user) = nullptr;
     void* m_on_hang_exit_user = nullptr;
+    std::mutex m_watchdog_mutex;
+    std::condition_variable m_watchdog_cv;
     std::thread m_watchdog;
 };
 

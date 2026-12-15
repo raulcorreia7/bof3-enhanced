@@ -130,10 +130,10 @@ std::string EscapeToken(std::string_view input)
     out.reserve(input.size());
     for (const char ch : input)
     {
-        if (ch == '\\' || ch == '\n' || ch == '=')
+        if (ch == '\\' || ch == '\n' || ch == '=' || ch == '\0')
         {
             out.push_back('\\');
-            out.push_back(ch == '\n' ? 'n' : ch);
+            out.push_back(ch == '\n' ? 'n' : (ch == '\0' ? '0' : ch));
         }
         else
         {
@@ -152,7 +152,7 @@ std::string UnescapeToken(std::string_view input)
         if (input[i] == '\\' && i + 1 < input.size())
         {
             const char next = input[++i];
-            out.push_back(next == 'n' ? '\n' : next);
+            out.push_back(next == 'n' ? '\n' : (next == '0' ? '\0' : next));
         }
         else
         {
@@ -309,7 +309,7 @@ struct Vm::Impl
         }
         if (call.original != nullptr)
         {
-            lua_pushcfunction(state, LuaOriginalTrampoline, "original");
+            lua_getref(state, Self(state).m_original_ref);
         }
         if (call.value)
         {
@@ -965,6 +965,10 @@ struct Vm::Impl
         luaL_register(thread, nullptr, kModFuncs.data());
         lua_setreadonly(thread, -1, 1);
         lua_setglobal(thread, "mods");
+
+        lua_pushcfunction(thread, LuaOriginalTrampoline, "original");
+        m_original_ref = lua_ref(thread, -1);
+        lua_pop(thread, 1);
     }
 
     static int Open(lua_State* state)
@@ -1588,6 +1592,7 @@ struct Vm::Impl
     int m_failures = 0;
     int m_storage_ref = LUA_NOREF;
     int m_settings_ref = LUA_NOREF;
+    int m_original_ref = LUA_NOREF;
     const OriginalFunc* m_active_original = nullptr;
     std::vector<std::string> m_capabilities;
     std::vector<std::string> m_internals;
