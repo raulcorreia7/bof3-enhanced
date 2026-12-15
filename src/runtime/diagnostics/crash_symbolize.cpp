@@ -709,7 +709,7 @@ std::filesystem::path ShareLatestPendingCrashBundle(const std::filesystem::path&
         {
             continue;
         }
-        const auto mtime = std::filesystem::last_write_time(entry.path(), ec);
+        const auto mtime = std::filesystem::last_write_time(entry.path() / "backtrace.txt", ec);
         if (!ec && (latest_bundle.empty() || mtime > latest_time))
         {
             latest_bundle = entry.path();

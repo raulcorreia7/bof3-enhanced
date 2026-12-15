@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -163,6 +164,11 @@ class ReleasePackagingTest(unittest.TestCase):
             cpack.chmod(cpack.stat().st_mode | stat.S_IXUSR)
             env = dict(os.environ, PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
+            # Resolve the shell from PATH before Windows searches System32 for WSL.
+            bash = shutil.which("bash")
+            self.assertIsNotNone(bash)
+            command = [bash, package_sh.as_posix(), build_dir.as_posix(), "enhanced"]
+
             engine_notice = notices.render_notices(
                 REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="engine"
             )
@@ -172,15 +178,17 @@ class ReleasePackagingTest(unittest.TestCase):
             (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
             (build_dir / "NOTICE-game").write_text(game_notice, encoding="utf-8")
             ok = subprocess.run(
-                ["bash", package_sh.as_posix(), build_dir.as_posix(), "enhanced"],
+                command,
                 env=env,
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             archive = ok.stdout.strip()
             if os.name == "nt":
-                archive = subprocess.check_output(["cygpath", "-w", archive], text=True).strip()
+                archive = subprocess.check_output(
+                    [bash, "-c", 'cygpath -w "$1"', "bash", archive], text=True
+                ).strip()
             self.assertEqual(Path(archive), build_dir / "dist/bof3-enhanced-0.0.0-test.tar.gz")
 
             combined_notice = notices.render_notices(
@@ -188,7 +196,7 @@ class ReleasePackagingTest(unittest.TestCase):
             )
             (build_dir / "NOTICE").write_text(combined_notice, encoding="utf-8")
             bad_engine = subprocess.run(
-                ["bash", package_sh.as_posix(), build_dir.as_posix(), "enhanced"],
+                command,
                 env=env,
                 capture_output=True,
                 text=True,
@@ -198,7 +206,7 @@ class ReleasePackagingTest(unittest.TestCase):
             (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
             (build_dir / "NOTICE-game").write_text("stale\n", encoding="utf-8")
             bad_game = subprocess.run(
-                ["bash", package_sh.as_posix(), build_dir.as_posix(), "enhanced"],
+                command,
                 env=env,
                 capture_output=True,
                 text=True,
