@@ -1920,12 +1920,12 @@ std::string Vm::SerializeStorage() const
         if (lua_type(m_impl->m_thread, -2) == LUA_TSTRING)
         {
             const auto size = lua_objlen(m_impl->m_thread, -2) + lua_objlen(m_impl->m_thread, -1);
-            if (entries.size() >= kMaxEntries || std::cmp_greater(size, remaining))
+            if (size < 0 || entries.size() >= kMaxEntries || std::cmp_greater(size, remaining))
             {
                 lua_pop(m_impl->m_thread, kThirdArgIdx);
                 return {};
             }
-            remaining -= size;
+            remaining -= static_cast<std::size_t>(size);
             if (auto encoded = EncodeStorageValue(m_impl->m_thread); encoded)
             {
                 std::size_t len = 0;
