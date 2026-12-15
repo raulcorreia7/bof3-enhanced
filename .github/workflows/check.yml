@@ -106,9 +106,10 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libcurl4-openssl-dev \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
+            libwayland-dev libxkbcommon-dev
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

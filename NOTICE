@@ -576,8 +576,8 @@ PsyZ platform (third_party/psyz/psyz/src/platform) [MPL-2.0]
 ------------------------------------------------------------
 Same text as third_party/psyz/psyz/src/psyz above.
 
-SDL3 (third_party/psyz/external/SDL) [zlib]
--------------------------------------------
+SDL3 (third_party/SDL) [zlib]
+-----------------------------
 Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
 This software is provided 'as-is', without any express or implied
@@ -596,8 +596,8 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
-SDL3 HIDAPI (third_party/psyz/external/SDL/src/hidapi) [Upstream alternatives]
-------------------------------------------------------------------------------
+SDL3 HIDAPI (third_party/SDL/src/hidapi) [Upstream alternatives]
+----------------------------------------------------------------
 HIDAPI can be used under one of three licenses.
 
 1. The GNU General Public License, version 3.0, in LICENSE-gpl3.txt
@@ -611,7 +611,7 @@ GPL.
 2. An author of commercial closed-source software would likely use HIDAPI
 under the terms of the BSD-style license or the original HIDAPI license.
 
-third_party/psyz/external/SDL/src/hidapi/LICENSE-gpl3.txt
+third_party/SDL/src/hidapi/LICENSE-gpl3.txt
 
 GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
@@ -1288,7 +1288,7 @@ the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <http://www.gnu.org/philosophy/why-not-lgpl.html>.
 
-third_party/psyz/external/SDL/src/hidapi/LICENSE-bsd.txt
+third_party/SDL/src/hidapi/LICENSE-bsd.txt
 
 Copyright (c) 2010, Alan Ott, Signal 11 Software
 All rights reserved.
@@ -1317,7 +1317,7 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
-third_party/psyz/external/SDL/src/hidapi/LICENSE-orig.txt
+third_party/SDL/src/hidapi/LICENSE-orig.txt
 
 HIDAPI - Multi-Platform library for
  communication with HID devices.
@@ -1329,8 +1329,8 @@ HIDAPI - Multi-Platform library for
  long as the copyright notice in the source files
  remains intact.
 
-SDL3 yuv2rgb (third_party/psyz/external/SDL/src/video/yuv2rgb) [BSD-3-Clause]
------------------------------------------------------------------------------
+SDL3 yuv2rgb (third_party/SDL/src/video/yuv2rgb) [BSD-3-Clause]
+---------------------------------------------------------------
 Copyright (c) 2016, Adrien Descamps
 All rights reserved.
 

@@ -120,10 +120,17 @@ target_include_directories(
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
 
+set(_bof3_sdl_dir "")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL/CMakeLists.txt")
+    set(_bof3_sdl_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.txt")
+    set(_bof3_sdl_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL")
+endif()
+
 set(BOF3_HAS_SDL FALSE)
 if(BOF3_SDL AND BOF3_PREFER_SYSTEM_LIBS AND TARGET SDL3::SDL3)
     set(BOF3_HAS_SDL TRUE)
-elseif(BOF3_SDL AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.txt")
+elseif(BOF3_SDL AND _bof3_sdl_dir)
     set(BOF3_HAS_SDL TRUE)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     foreach(
@@ -156,7 +163,7 @@ elseif(BOF3_SDL AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/externa
         set(SDL_SHARED ON CACHE BOOL "" FORCE)
         set(SDL_STATIC OFF CACHE BOOL "" FORCE)
     endif()
-    add_subdirectory(third_party/psyz/external/SDL SYSTEM EXCLUDE_FROM_ALL)
+    add_subdirectory("${_bof3_sdl_dir}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" SYSTEM EXCLUDE_FROM_ALL)
 endif()
 add_subdirectory(third_party)
 
@@ -166,7 +173,7 @@ if(BOF3_BUILD_GAME AND NOT TARGET bof3_psx_backend)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run tools/bootstrap.sh")
 endif()
 if(BOF3_BUILD_GAME AND BOF3_SDL AND NOT BOF3_HAS_SDL)
-    message(FATAL_ERROR "Desktop game build requires third_party/psyz/external/SDL; run tools/bootstrap.sh or use BOF3_SDL=OFF")
+    message(FATAL_ERROR "Desktop game build requires third_party/SDL; run tools/bootstrap.sh or use BOF3_SDL=OFF")
 endif()
 
 # ==============================================================================

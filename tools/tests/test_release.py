@@ -32,7 +32,7 @@ sys.modules["notices"] = notices
 SPEC.loader.exec_module(notices)
 SDK_ABSENT = (
     os.getenv("BOF3_TEST_WITHOUT_SDL_SDK") == "1"
-    and not (REPO_ROOT / "third_party/psyz/external/SDL/LICENSE.txt").is_file()
+    and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
 )
 
 
@@ -308,7 +308,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertIn("github.ref == 'refs/heads/main'", job["if"])
             self.assertIn("github.actor == github.repository_owner", job["if"])
             self.assertIn("github.triggering_actor == github.repository_owner", job["if"])
-            self.assertIn("github.repository_id == '1494090299'", job["if"])
+            self.assertIn("github.repository_id == '1497039262'", job["if"])
         self.assertNotIn("concurrency", workflow)
         linux = workflow["jobs"]["desktop"]
         win = workflow["jobs"]["windows-native"]
