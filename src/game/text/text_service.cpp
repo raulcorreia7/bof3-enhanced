@@ -2,23 +2,17 @@
 
 #include "console/bus/address_space.h"
 #include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
 #include "game/emi.h"
 #include "game/hooks.h"
 #include "game/text/text_inventory.h"
-#include "game/text/text_provider.h"
 #include "game/text/text_runtime.h"
-#include "game/text/text_table.h"
 
 #include "runtime/game.h"
 #include "runtime/text_output.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
-#include <hooks/mods.h>
 #include <memory>
-#include <string_view>
 #include <vector>
 
 namespace game
@@ -33,39 +27,12 @@ struct Resident
     std::size_t entry;
 };
 
-class Service final : public TextRuntime::Output
+class Service final
 {
 public:
     Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, machine::TextOutput& output)
-        : m_disc(disc), m_catalog(catalog), m_output(output), m_runtime(*this)
+        : m_disc(disc), m_catalog(catalog), m_output(output), m_runtime(output)
     {
-    }
-
-    [[nodiscard]] std::string_view Lookup(TextKey key) const override
-    {
-        return m_output.Lookup(std::format("{}.{}", key.table, key.slot));
-    }
-
-    [[nodiscard]] TextCluster MeasureNext(std::string_view text) const override
-    {
-        const auto cluster = m_output.MeasureNext(text);
-        return {cluster.bytes, cluster.advance, cluster.break_before};
-    }
-
-    [[nodiscard]] int Right(int /*y*/, int /*style*/) const override
-    {
-        return psx::kRetailViewportWidth;
-    }
-
-    bool Submit(const TextCell& cell, TextPosition position) override
-    {
-        constexpr int kSmallGlyphHeight = 8;
-        constexpr int kNormalGlyphHeight = 12;
-        const bool small = position.style == HOOK_TEXT_SMALL ||
-                           position.style == HOOK_TEXT_SMALL_ALT ||
-                           position.style == HOOK_TEXT_GLYPH;
-        return m_output.Draw(cell.text, position.x, position.y, cell.advance,
-                             small ? kSmallGlyphHeight : kNormalGlyphHeight);
     }
 
     void Load(const Resident& item)

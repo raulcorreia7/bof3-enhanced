@@ -53,11 +53,11 @@ struct DrawFrameData
     std::vector<DrawCommand> cmds;
 };
 
-class Backend final : public IDrawBackend
+class Backend final
 {
 public:
     explicit Backend(const BitmapFont* bitmap_font = nullptr);
-    ~Backend() override;
+    ~Backend();
 
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
@@ -72,13 +72,12 @@ public:
     void PrepareGpu(SDL_GPUCommandBuffer* cmd);
     void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 
-    void SetLayer(Layer layer) override;
-    [[nodiscard]] InputState Input() const override;
+    void SetLayer(Layer layer);
+    [[nodiscard]] InputState Input() const;
     void SetTextInputActive(bool active);
     [[nodiscard]] TextInputEvent ConsumeTextInput();
-    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const override;
-    [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size,
-                                               bool bold) const override;
+    [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
+    [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size, bool bold) const;
     [[nodiscard]] DrawFrameData CaptureDrawData();
 
     enum class TexFilter : std::uint8_t
@@ -93,23 +92,20 @@ public:
                                                    TexFilter filter = TexFilter::Linear);
     void DestroyTexture(TextureHandle handle);
 
-    void AddRectFilled(const Rect& r, Color32 col, float rounding) override;
-    void AddRect(const Rect& r, Color32 col, float thickness, float rounding) override;
-    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
-                                 Color32 bl) override;
-    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness) override;
-    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) override;
-    void AddCircleFilled(Vec2 center, float radius, Color32 col) override;
-    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col) override;
-    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed) override;
-    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold) override;
-    void AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text,
-                             bool bold) override;
+    void AddRectFilled(const Rect& r, Color32 col, float rounding);
+    void AddRect(const Rect& r, Color32 col, float thickness, float rounding);
+    void AddRectFilledMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl);
+    void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness);
+    void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col);
+    void AddCircleFilled(Vec2 center, float radius, Color32 col);
+    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col);
+    void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed);
+    void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
+    void AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
     void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
-    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1,
-                        Color32 tint) override;
-    void PushClipRect(const Rect& r, bool intersect) override;
-    void PopClipRect() override;
+    void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
+    void PushClipRect(const Rect& r, bool intersect);
+    void PopClipRect();
 
 private:
     struct Impl;

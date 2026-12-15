@@ -7,6 +7,8 @@
 #include "game/text/text_inventory.h"
 #include "game/text/text_provider.h"
 
+#include "runtime/text_output.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -68,7 +70,8 @@ void TextRuntime::Forget(std::uint32_t address, std::size_t size)
 namespace
 {
 void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
-                    std::span<const std::uint8_t> archive, const TextLocale& output, auto& messages)
+                    std::span<const std::uint8_t> archive, const machine::TextOutput& output,
+                    auto& messages)
 {
     for (std::size_t slot = 0; slot < table.slots.size(); ++slot)
     {
@@ -168,13 +171,18 @@ const TextCell* TextRuntime::Find(const std::uint8_t* source, int style) const
     return message.selected->At(offset);
 }
 
-int TextRuntime::Right(int y, int style) const
+int TextRuntime::Right(int /*y*/, int /*style*/) const
 {
-    return m_output.Right(y, style);
+    return m_right;
 }
 
 bool TextRuntime::Draw(const TextCell& cell, TextPosition position)
 {
-    return m_output.Submit(cell, position);
+    constexpr int kSmallGlyphHeight = 8;
+    constexpr int kNormalGlyphHeight = 12;
+    const bool small = position.style == HOOK_TEXT_SMALL || position.style == HOOK_TEXT_SMALL_ALT ||
+                       position.style == HOOK_TEXT_GLYPH;
+    return m_output.Draw(cell.text, position.x, position.y, cell.advance,
+                         small ? kSmallGlyphHeight : kNormalGlyphHeight);
 }
 }

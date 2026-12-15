@@ -3,6 +3,8 @@
 #include "game/text/text_provider.h"
 #include "game/text/text_table.h"
 
+#include "runtime/text_output.h"
+
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -22,19 +24,21 @@ void Check(bool ok, std::source_location where = std::source_location::current()
     }
 }
 
-class Locale final : public game::TextLocale
+class Locale final : public machine::TextOutput
 {
 public:
     std::string_view first;
     std::string_view alias;
 
-    [[nodiscard]] std::string_view Lookup(game::TextKey key) const override
+    [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
+
+    [[nodiscard]] std::string_view Lookup(std::string_view key) const override
     {
-        Check(key.table == "sample");
-        return key.slot == 0 ? first : alias;
+        Check(key.starts_with("sample."));
+        return key == "sample.0" ? first : alias;
     }
 
-    [[nodiscard]] game::TextCluster MeasureNext(std::string_view text) const override
+    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view text) const override
     {
         if (text.starts_with("界"))
         {
@@ -45,6 +49,12 @@ public:
             return {};
         }
         return {1, 6, false};
+    }
+
+    bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/,
+              int /*height*/) override
+    {
+        return false;
     }
 };
 

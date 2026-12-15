@@ -49,7 +49,7 @@ struct Probe
 class Canvas
 {
 public:
-    Canvas(IDrawBackend* backend, const UiFrame& frame, Probe* probe = nullptr,
+    Canvas(Backend* backend, const UiFrame& frame, Probe* probe = nullptr,
            Layer layer = Layer::Foreground)
         : m_backend(backend), m_frame(frame), m_probe(probe), m_layer(layer)
     {
@@ -91,7 +91,7 @@ public:
     void Note(ProbeKind kind, std::string_view name, const Rect& r) const;
 
 private:
-    IDrawBackend* m_backend;
+    Backend* m_backend;
     UiFrame m_frame;
     Probe* m_probe;
     Layer m_layer;

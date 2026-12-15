@@ -44,25 +44,25 @@ void Check(bool ok, std::source_location where = std::source_location::current()
 
 constexpr std::array<std::uint8_t, 3> kMessage{'X', 0xff, 0};
 
-class Output final : public game::TextRuntime::Output
+class Output final : public machine::TextOutput
 {
 public:
-    [[nodiscard]] std::string_view Lookup(game::TextKey key) const override
+    [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
+
+    [[nodiscard]] std::string_view Lookup(std::string_view key) const override
     {
-        Check(key.table == "slus-00422.bin.temp.emi.0.dialogue");
-        return key.slot == 0 ? "PQ{END}" : "Z{END}";
+        Check(key.starts_with("slus-00422.bin.temp.emi.0.dialogue."));
+        return key == "slus-00422.bin.temp.emi.0.dialogue.0" ? "PQ{END}" : "Z{END}";
     }
 
-    [[nodiscard]] game::TextCluster MeasureNext(std::string_view /*text*/) const override
+    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view /*text*/) const override
     {
         return {1, 6, false};
     }
 
-    [[nodiscard]] int Right(int /*y*/, int /*style*/) const override { return 64; }
-
-    bool Submit(const game::TextCell& cell, game::TextPosition /*position*/) override
+    bool Draw(std::string_view text, int /*x*/, int /*y*/, int /*width*/, int /*height*/) override
     {
-        Check(cell.text == "Z");
+        Check(text == "Z");
         return true;
     }
 };
@@ -158,7 +158,7 @@ void TestArchive()
     const auto* source = ram + 4;
     TestSelection(disc, source);
     Output output;
-    game::TextRuntime runtime(output);
+    game::TextRuntime runtime(output, 64);
     runtime.Load("BIN/TEMP.EMI", bytes, 0);
     game::SetTextPresentation(&runtime);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);

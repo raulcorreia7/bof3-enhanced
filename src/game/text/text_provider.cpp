@@ -4,9 +4,12 @@
 #include "game/text/text_inventory.h"
 #include "game/text/text_table.h"
 
+#include "runtime/text_output.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <optional>
 #include <span>
@@ -18,13 +21,13 @@ namespace game
 namespace
 {
 bool SetCells(std::span<std::optional<TextCell>> cells, std::string_view text,
-              const TextLocale& locale)
+              const machine::TextOutput& output)
 {
-    std::vector<TextCluster> clusters;
+    std::vector<machine::TextCluster> clusters;
     int width = 0;
     for (auto rest = text; !rest.empty();)
     {
-        const auto cluster = locale.MeasureNext(rest);
+        const auto cluster = output.MeasureNext(rest);
         if (cluster.bytes == 0 || cluster.bytes > rest.size() || cluster.advance < 0 ||
             cluster.advance > std::numeric_limits<int>::max() - width)
         {
@@ -75,10 +78,11 @@ bool TextCell::Wrap(int x, int left, int right) const noexcept
 std::optional<TextReplacement> TextReplacement::Prepare(const DiscTextTable& table,
                                                         std::size_t slot,
                                                         std::span<const std::uint8_t> archive,
-                                                        const TextLocale& locale)
+                                                        const machine::TextOutput& output)
 {
-    const auto translation = ResolveText(table.slots, {table.id, slot},
-                                         [&locale](TextKey key) { return locale.Lookup(key); });
+    const auto translation =
+        ResolveText(table.slots, {table.id, slot}, [&output](TextKey key)
+                    { return output.Lookup(std::format("{}.{}", key.table, key.slot)); });
     if (translation.empty())
     {
         return std::nullopt;
@@ -98,7 +102,7 @@ std::optional<TextReplacement> TextReplacement::Prepare(const DiscTextTable& tab
     result.m_cells.resize(source.length);
     for (const auto& run : *runs)
     {
-        if (!SetCells(std::span{result.m_cells}.subspan(run.offset, run.length), run.text, locale))
+        if (!SetCells(std::span{result.m_cells}.subspan(run.offset, run.length), run.text, output))
         {
             return std::nullopt;
         }
