@@ -6,6 +6,16 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Enhanced now runs v1 Luau packs with named game records, multi-file scripts, live settings, custom
+  menu buttons, HUD drawing and development reload. See the [mod API](docs/mod-api.md).
+
+### Fixed
+
+- Protect script calls against memory exhaustion, preserve nested callbacks and restore saved script
+  keys containing equals signs and NUL bytes.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

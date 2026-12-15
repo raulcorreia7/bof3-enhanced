@@ -1,57 +1,253 @@
-# Mod API
+# BOF3 mod API v1
 
-Enhanced has one mod API, v1. A mod is a PK4 with a `mod.toml`. Every hook, table and toggle comes
-from one table in the decomp, `config/hooks.toml`. The build generates the descriptors, the C header
-and the checks from it, so adding a hook takes one row plus its call site.
+A script pack needs a `mod.toml` at its root and at least one of `scripts/control.luau` and
+`scripts/data.luau`. Both run in one private Luau VM per pack. Build and install it like any
+[selectable pack](packs.md). The [workshop](../tests/features/mods/proofs/workshop) is runnable
+source. [Editor declarations](bof3-mod-api.d.luau) cover the public tables.
 
-## Primitives
+## A configurable rule
 
-| Primitive           | What a mod does                                                                                 | Hook kind        |
-| ------------------- | ----------------------------------------------------------------------------------------------- | ---------------- |
-| Events              | Runs at a point. A row with `cancel = true` can stop the action (pre); the rest observe (post). | `event`          |
-| Filters             | Changes a value, clamped to the row's range.                                                    | `value`          |
-| Function hooks      | Runs before, after or instead of a hooked game function.                                        | `func`           |
-| Data                | Overrides table rows once at load.                                                              | `row`            |
-| Toggles             | Turns game fixes and features on or off.                                                        | `fix`, `feature` |
-| State and lifecycle | Reads typed state, calls actions, keeps storage, uses seeded random numbers, reads settings.    | —                |
-
-Handlers from several mods run in load order, each seeing the previous result. Enhanced's own
-gameplay code runs after mods, then observers. Rows marked `tier = "internal"` stay out of the API
-and say why in `internal_reason`.
-
-## Manifest
+Save this as `mod.toml`.
 
 ```toml
 api_version = 1
 api = 1
-id = "steady-steps"
-name = "Steady steps"
-dependencies = ["? other-mod"]
+id = "training"
+name = "Training"
 capabilities = ["party.write"]
 
 [[settings]]
-key = "rate"
-label = "Encounter rate"
-type = "int"
-default = 100
+key = "training"
+type = "toggle"
+label = "Enable training"
+default = true
+
+[[settings]]
+key = "rules"
+type = "page"
+label = "Battle rules"
+visible_when = { training = true }
+
+[[settings]]
+parent = "rules"
+key = "bonus"
+label = "Extra damage"
+type = "slider"
+default = 10
 min = 0
-max = 200
-step = 10
+max = 100
+step = 5
+unit = " HP"
+
+[[settings]]
+key = "rest"
+label = "Restore HP and AP"
+type = "button"
+enabled_when = { training = true }
 ```
 
-`dependencies` entries take `?` (optional), `!` (incompatible) or `~` (no ordering) before the id.
-Capabilities are `party.write`, `battle.write`, `wallet.write`, `inventory.write` and `text.read`.
-`internals = ["party.gold"]` lists the Game internals paths the mod needs: Decomp-named data and
-functions with no stability promise, enabled only after the player consents. `version` and `author`
-are shown in the mod manager. Settings are `bool`, `int` or `choice`.
+Save the following as `scripts/control.luau`. The menu reads all labels, defaults and conditions
+from the manifest. The filter changes damage for both sides.
 
-Scripts are `scripts/control.luau` (runs during play) and `scripts/data.luau` (runs once at load and
-edits table rows). Data packs instead name `theme`, `profile`, `localization`, `emblem` or `font`.
+```luau
+local settings = mod.settings
+ui.menu.action("rest", game.party.heal)
+settings.on_change("bonus", function(value)
+    ui.toast("Extra damage " .. value)
+end)
 
-## Game module ABI
+mod.filter("battle.damage", function(amount)
+    if not settings.get("training") then return amount end
+    return math.min(9999, amount + settings.get("bonus"))
+end)
+```
 
-`src/api/mod/mod_api_v1.h` is the only C boundary. Each table starts with `version` and `size`, and
-fields are only ever appended. `ModHost` is the table the host gives the game module: filter,
-notify, reject, rows and reject_rows. The module refuses a table with a different `version`, or with
-a `size` smaller than the fields it reads. `ModApiV1` is the table for native mods. Hook descriptors
-(`kModHooks`) and data tables (`kModTables`) are generated into `game/mod_hook_table.h`.
+Use `api = 1` on both Enhanced and future hosts. The portable surface consists of these Luau names,
+IDs, value types, units and callback conventions. Use `mod.api.revision` for the contract and
+`mod.api.has("battle.damage")` or `mod.api.has("ui.menu")` before using an optional feature. A
+hook's presence does not grant write access. OpenBOF support requires its own provider and
+conformance tests. Guest addresses, native layouts and experimental function hooks are
+host-specific.
+
+## Settings and buttons
+
+Use up to 128 rows per pack, counting rows added in Luau. Each needs a unique `key` of 1–32
+lowercase letters, digits or underscores and a `label` of 1–64 bytes. Optional `help` takes up to
+256 bytes. Declare parents and condition inputs before their children. `parent` names a page.
+`visible_when` and `enabled_when` each compare one earlier setting with a typed literal, for example
+`enabled_when = { mode = "custom" }`. Hidden rows disappear. Disabled rows stay visible.
+
+| Type                         | Additional fields                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `bool` or `toggle`           | `default` as a Boolean                                                                                  |
+| `int` or `slider`            | Integer `default`, `min`, `max`, optional positive `step` and display `unit`                            |
+| `choice` or `enum`           | `options` or `choices` as up to 32 unique strings, `default` as a string and optional parallel `labels` |
+| `action` or `button`         | Bind the key with `ui.menu.action(key, callback)`                                                       |
+| `section`                    | Heading                                                                                                 |
+| `page`, `group` or `submenu` | Nested page                                                                                             |
+
+Read and change values with `mod.settings.get(key)` and `mod.settings.set(key, value)`. Choices use
+option IDs even if labels change. Reads see changes in the same callback. The host persists
+successful writes and delivers `on_change(key, function(value, key) ... end)` on the next step,
+coalescing edits to the same setting. Set one listener per key. Existing `mods.settings.key` reads
+still work for declared settings. A menu edit preserves timers and VM state.
+
+Declare extra controls during control load with the same fields. The short forms supply `type`. A
+button callback runs on selection. A value callback runs on change. Use
+`ui.menu.register(row, callback)` for a row that already contains its type.
+
+```luau
+ui.menu.page({key="tools", label="Tools"})
+ui.menu.toggle({key="debug", label="Show area", parent="tools", default=false})
+ui.menu.button({key="inspect", label="Print area", parent="tools",
+    enabled_when={debug=true}}, function()
+    mod.log("area=" .. game.field.get().area)
+end)
+```
+
+## Loading, permissions and reload
+
+The loader resolves `dependencies` in order. A bare ID is required, `"? other"` is optional,
+`"! other"` is incompatible and `"~ other"` adds no ordering constraint. `author` and `version` are
+optional strings. `--vanilla` skips the manager entirely.
+
+1. `scripts/data.luau` edits rows once. Named table patches and legacy `data.override` work here.
+1. `scripts/control.luau` registers hooks, menus and timers. It sees pending data changes. Failed
+   initialization discards staged writes. Register hooks here, outside callbacks.
+1. Events run in load order. Filters receive the previous result as their first argument. A
+   successful callback commits its writes. An error rejects its staged actions. Script-local
+   mutations and calls already made to the original game function cannot be undone.
+
+Use `require("lib/palette")` to evaluate `scripts/lib/palette.luau` once per pack. Return one
+non-nil value. Use lowercase paths with letters, digits, underscores, hyphens, slashes or dots.
+Cycles and missing modules raise an error. There is no host file, shell, network or package loader.
+
+With `--mods-dir DIR`, the loader also accepts `DIR/id/mod.toml` and a sibling `scripts/` directory.
+Add `--watch-mods` to check every 60 VBlanks. Only the changed pack reloads. A failed edit leaves
+the previous VM running. Manifest changes require a restart. Reload preserves the per-pack RNG and
+flat `mod.storage` string keys with string, number or Boolean values. Keep storage below 16,384
+entries and 2 MiB of keys and values. Timers, module caches and callbacks start fresh. Already
+applied gameplay changes survive. Use absolute patches on reload. Restart to return to stock data.
+
+| Capability        | Grants                                                                       |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `party.write`     | Characters, lineup, skills, time, flags, field, warp, genes and save records |
+| `wallet.write`    | Zenny                                                                        |
+| `inventory.write` | Inventory counts, grants and ability stock                                   |
+| `battle.write`    | Live battlers, encounter requests and turn swaps                             |
+| `data.write`      | Named data patches outside the data stage                                    |
+| `text.read`       | `text.get(key, fallback)` for Enhanced localization strings                  |
+| `text.write`      | `text.patch(key, value)` at load, up to 256 valid catalog entries            |
+| `internals`       | Only declared paths after consent to this exact pack                         |
+
+Use `mod.log`, `mod.warn` and `mod.error` with `--log-level info --log-file mod.log`. Errors include
+pack and failure count. Three failed calls disable that VM. Exhausting its heap disables it
+immediately. `heap_mb` defaults to 16 (1–64), `interrupts` to 100000 (1–1000000) per call.
+Interrupts are Luau safepoints. Per invocation the host allows 1024 staged actions and 1024 writes.
+A hook accepts 64 handlers. Text arguments are limited to 512 bytes without NUL.
+
+## Data tables
+
+`data.get(name, id)` returns a copy. `data.patch(name, id, fields)` validates the entire change
+before staging it. Unknown, read-only and out-of-range fields raise errors. Use `pcall` when probing
+optional records. IDs are zero-based. Named fields use integers. Full-row byte overrides remain
+available through `data.has("data.items")` and `data.override("data.items", id, bytes)` during data
+load. Avoid mixing them with named patches on the same row.
+
+```luau
+data.apply({
+    {table="items", id=3, fields={price=1}},
+    {table="spells", id=2, fields={power=80, cost=1}},
+    {table="shops", id=0, fields={count=1, category1=0, item1=3}},
+})
+```
+
+| Table                             | Fields and lifetime                                                                                                                       |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `items`                           | `price`, `flags`, read-only `description`                                                                                                 |
+| `weapons`, `armor`, `accessories` | `price`, `weight`, `equipability`, `flags`. Weapons and armor have `power`, weapons also have `element`                                   |
+| `spells`                          | `cost`, `power`, `element`, `targeting`, `flags` and read-only `description`                                                              |
+| `shops`                           | `count` and pairs `category1`, `item1` through `category11`, `item11`. The host validates active stock                                    |
+| `growth`                          | `exp`, `hp`, `ap`, packed `power_defense` and `agility_intelligence`, `ability`, `extra_ability`                                          |
+| `vital_items`                     | Read-only `description`                                                                                                                   |
+| `masters`                         | Override required levels `lesson1` through `lesson6`. Zero inherits the game rule                                                         |
+| `genes`                           | `cost`                                                                                                                                    |
+| `enemies`                         | Area-local templates with `hp`, `ap`, `power`, `defense`, `agility`, `intelligence`, `exp`, `zenny`, `level`, `status` and read-only `id` |
+| `formations`                      | Eight area-local rows with `weight` and read-only enemy indices                                                                           |
+| `encounters`                      | `options`, read-only `group` and `boss`                                                                                                   |
+
+Reapply area-local patches on `area.enter` when new area data loads. Edit a spawned battler with
+`game.battle.patch`. This API edits existing slots. It does not allocate new disc resources or
+rewrite native scripts. Text patches target the Enhanced localization catalog. Disc event text uses
+separate encoded message archives.
+
+## Game state
+
+`game.party.get(id)` and `game.party.patch(id, fields)` work on saved characters. See
+[Character and Stats](bof3-mod-api.d.luau) for equipment, HP, AP, status, experience, master,
+fatigue, base stats and resistances. Use `party.recalculate(id)` after equipment or base edits.
+`party.lineup()` returns the active IDs as a Luau array. Use one-based positions for `swap`,
+character IDs for `add` and `remove`, or `set_lineup({0, 1})`. Membership flags are distinct from
+active order. Use `party.level_locked`, `party.set_level_locked`, `party.heal()`, `party.zenny()`
+and `party.set_zenny`. `game.time.get()` reads the play clock.
+
+- `game.inventory.count(category, item)`, `set`, `add` and `remove` cover items (0), weapons (1),
+  armor (2), accessories (3) and vital items (4). A stack holds up to 99. Vital items use 0 or 1.
+  `inventory.notes` holds ability stock. `party.skills` addresses a character's flattened slots.
+- `game.battle.state()` reports active mode, round, encounter and slots. Use `get`, `patch`,
+  `damage`, `heal` and `status` on live copies. Allies start at slot 0 and enemies at 3. Read
+  `order(index)` or `swap_turns(a, b)` within the live order. `start(encounter)` requires an idle
+  field.
+- `game.field` and `game.world` expose area, scenario, request, position, facing, BGM and encounter
+  steps. `actors.get(id)` and `actors.patch(id, fields)` require field mode. Wait for `mode == 2`
+  and `request == 0` before `warp(area, x, y, facing)`. Use valid destinations for that map.
+- `game.flags.get(bit)` and `set(bit, enabled)` address event flags. The `story` and `chests`
+  subtables use the same methods. `game.genes.unlock(id, enabled)` changes the discovery mask.
+  `game.masters.flags` reads or patches saved met and apprenticed bytes. `game.fishing` exposes
+  catch records. `game.fairy` exposes culture, progress and read-only count.
+
+A record can be unavailable in the current mode. Game logic can overwrite direct state edits. Use a
+separate save when developing. Check the
+[workshop control script](../tests/features/mods/proofs/workshop/scripts/control.luau) for timing
+and validation examples.
+
+## Hooks, HUD and input
+
+- `mod.on(name, callback)` receives positional event arguments. Return `false` to cancel only
+  cancellable events. Aliases include `area.enter`, `battle.turn`, `menu.open` and `learn`. `damage`
+  and `steal` observe filtered damage and steal chance. `shop.open` follows shop mode.
+- `mod.filter(name, function(value, ...) return value end)` must return a finite integer within the
+  hook's range. `mod.func(name, {pre=fn, replace=fn, post=fn})` targets a function hook. A
+  replacement receives `original` first. Enhanced reuses the incoming native arguments and caches
+  the first result for `battle.calc_damage`, `field.encounter_can_run`, `inventory.item_add` and
+  `party.apply_level_ups`. Other original calls raise an error. Use filters to change values.
+- `after(frames, fn)` and `every(frames, fn)` return IDs for `game.timers.cancel(id)`. Timers use
+  elapsed VBlanks since script load, with 128 timers per pack. `mod.rng(min, max)` includes both
+  endpoints. `mod.rng(max)` starts at 1. `mod.rng()` returns a nonnegative 31-bit value.
+- `frame` receives session VBlank, held, pressed and released masks. `input` receives the three
+  masks on changes. `input.bind(mask, fn)` reacts to presses. `input.held`, `pressed` and `released`
+  return the mask, or a Boolean when passed a mask.
+- `ui.hud(fn)` registers a frame callback. Draw `ui.text`, `ui.rect`, `ui.panel` and `ui.bar` in a
+  centered 1280 × 720 safe frame using RGB integers. The queue holds 256 draws per frame across
+  packs. Use `ui.toast` for a short message. Use `--offscreen --shot 120 --out build/hud` to capture
+  the overlay. Headless screenshots show the game layer.
+- `audio.sfx(id)` plays section sounds 0–23. `audio.cue("cancel")` and `audio.cue("confirm")` play
+  menu cues. `audio.bgm()` reads the saved track ID.
+
+The original `mods` table, `game.victory()`, `game.message`, `game.cue`, `game.set_flag`,
+`inventory.grant` and `party.restore` remain available. Native event, filter, function, toggle and
+row descriptors come from `config/hooks.toml` in the game source. Check the generated
+`game/mod_hook_table.h` for argument names, cancellation, stability and ranges.
+
+## Guest memory
+
+Add `capabilities = ["internals"]` and `internals = ["memory"]` only when named records cannot
+express the change. The player must approve the exact manifest and script payload in the menu.
+Changing a module invalidates that approval. Consent cannot be granted by a script.
+
+`mem.sym("g_Items")` resolves an allowed data table. `mem.read_bytes(address, size)` and
+`mem.write_bytes(address, bytes)` transfer 1–4096 bytes within one validated span. Integer helpers
+use `u8`, `u16`, `u32`, `i16` and `i32` suffixes in little-endian order. Only the low 64 KiB of
+guest RAM and selected pointer-free resident tables are exposed. The host rejects unmapped,
+crossing, native and shop-stock addresses. The player remains responsible for the meaning of bytes
+changed within those spans. Prefer `data.patch` for validated edits.
