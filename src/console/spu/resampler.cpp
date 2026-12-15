@@ -20,7 +20,7 @@ namespace
 {
 constexpr std::uint32_t kDefaultDevFrames = 512U;
 constexpr std::uint32_t kMinTargetFill = 1024U;
-constexpr std::uint32_t kMaxTargetFill = 1536U;
+constexpr std::uint32_t kMaxTargetFill = 3072U;
 constexpr std::uint32_t kMaxSafeTargetFill =
     AudioRingResampler::kRingFrames - AudioRingResampler::kHighWaterHeadroom - 1U;
 constexpr auto kPalVBlankFrames = static_cast<std::uint32_t>(core::CeilDiv(
@@ -32,14 +32,14 @@ constexpr std::size_t kDecimateBatchFrames = 256U;
 constexpr std::size_t kHermiteTaps = 4U;
 constexpr std::size_t kHistLast = 3U;
 
-constexpr double kMaxRateSkew = 0.005;
+constexpr double kMaxRateSkew = 0.015;
 constexpr double kRateDeadbandFrames = 96.0;
 constexpr double kAvailEmaAlpha = 0.05;
 constexpr double kDeadbandIntegralDecay = 1.0 - kAvailEmaAlpha;
-constexpr double kMaxSkewDeltaPerCallback = 0.0005;
-constexpr double kPiKp = 0.003;
-constexpr double kPiKi = 0.0001;
-constexpr double kMaxIntegral = 0.004;
+constexpr double kMaxSkewDeltaPerCallback = 0.0004;
+constexpr double kPiKp = 0.006;
+constexpr double kPiKi = 0.00025;
+constexpr double kMaxIntegral = 0.012;
 
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
               "audio callback requires lock-free uint32 atomics");
@@ -105,11 +105,11 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     m_min_refill_frames.store(static_cast<std::uint32_t>(
                                   std::min(refill, static_cast<std::uint64_t>(kMaxSafeTargetFill))),
                               std::memory_order_relaxed);
-    m_min_target_fill.store(0U, std::memory_order_relaxed);
-    const auto default_target = static_cast<std::uint32_t>(
-        core::Clamp<std::uint64_t>(period_at_source_rate * 2U, kMinTargetFill, kMaxTargetFill));
-    m_requested_target_fill.store(default_target, std::memory_order_relaxed);
-    m_target_fill.store(default_target, std::memory_order_relaxed);
+    const auto floor_target = static_cast<std::uint32_t>(core::Clamp<std::uint64_t>(
+        (period_at_source_rate * 2U) + kPalVBlankFrames, kMinTargetFill, kMaxTargetFill));
+    m_min_target_fill.store(floor_target, std::memory_order_relaxed);
+    m_requested_target_fill.store(floor_target, std::memory_order_relaxed);
+    m_target_fill.store(floor_target, std::memory_order_relaxed);
     ReserveCallbackFrames(m_dev_frames);
     const auto target = m_target_fill.load(std::memory_order_relaxed);
     m_base_step = static_cast<double>(kSourceRate) / static_cast<double>(m_dev_freq);
@@ -189,7 +189,7 @@ void AudioRingResampler::Flush()
     m_flush_epoch.fetch_add(1U, std::memory_order_release);
 }
 
-void AudioRingResampler::RequestRefill()
+void AudioRingResampler::RequestRefill() noexcept
 {
     m_refill_epoch.fetch_add(1U, std::memory_order_release);
 }
@@ -260,55 +260,50 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
     {
         return 0U;
     }
-    if (factor <= 1U)
-    {
-        m_decim_factor = 0U;
-        m_decim_count = 0U;
-        return Push(src, frames);
-    }
-    if (FillFrames() >= m_target_fill.load(std::memory_order_relaxed) + kFastForwardCapHeadroom)
+    const auto clear_accum = [this]() noexcept
     {
         m_decim_count = 0U;
         m_decim_sum_l = 0;
         m_decim_sum_r = 0;
+    };
+    if (factor <= 1U)
+    {
+        m_decim_factor = 0U;
+        clear_accum();
+        return Push(src, frames);
+    }
+    if (FillFrames() >= m_target_fill.load(std::memory_order_relaxed) + kFastForwardCapHeadroom)
+    {
+        clear_accum();
         return 0U;
     }
     if (factor != m_decim_factor)
     {
         m_decim_factor = factor;
-        m_decim_count = 0U;
-        m_decim_sum_l = 0;
-        m_decim_sum_r = 0;
+        clear_accum();
     }
     std::array<std::int16_t, kDecimateBatchFrames * kChannels> tmp{};
     std::uint32_t pushed = 0U;
     std::size_t batch = 0U;
+    const auto div = static_cast<std::int32_t>(factor);
     for (std::uint32_t i = 0U; i < frames; ++i)
     {
-        const std::size_t pos = static_cast<std::size_t>(i) * kChannels;
-        m_decim_sum_l += src[pos];
-        m_decim_sum_r += src[pos + 1U];
+        m_decim_sum_l += src[static_cast<std::size_t>(i) * kChannels];
+        m_decim_sum_r += src[(static_cast<std::size_t>(i) * kChannels) + 1U];
         if (++m_decim_count < factor)
         {
             continue;
         }
-        const auto div = static_cast<std::int32_t>(factor);
         tmp[batch * kChannels] = static_cast<std::int16_t>(m_decim_sum_l / div);
         tmp[(batch * kChannels) + 1U] = static_cast<std::int16_t>(m_decim_sum_r / div);
-        m_decim_count = 0U;
-        m_decim_sum_l = 0;
-        m_decim_sum_r = 0;
+        clear_accum();
         if (++batch == kDecimateBatchFrames)
         {
             pushed += Push(tmp.data(), static_cast<std::uint32_t>(batch));
             batch = 0U;
         }
     }
-    if (batch > 0U)
-    {
-        pushed += Push(tmp.data(), static_cast<std::uint32_t>(batch));
-    }
-    return pushed;
+    return pushed + (batch > 0U ? Push(tmp.data(), static_cast<std::uint32_t>(batch)) : 0U);
 }
 
 AudioRingResampler::Frame AudioRingResampler::ReadRingFrame(std::uint32_t idx) const

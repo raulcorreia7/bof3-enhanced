@@ -123,6 +123,7 @@ struct PacedPlan
     unsigned vblanks = 0U;
     bool slept = false;
     core::StepPlan clock_plan{};
+    std::int64_t present_interval_ns = 0;
     std::chrono::steady_clock::time_point sim_start{};
     std::chrono::steady_clock::time_point input_done{};
     bool input_polled = false;
@@ -147,6 +148,7 @@ private:
     bool m_first_frame = true;
     std::chrono::steady_clock::time_point m_prev_clock_tp{};
     std::chrono::steady_clock::time_point m_prev_frame_tp{};
+    std::chrono::steady_clock::time_point m_next_present_tp{};
 };
 
 } // namespace frontend

@@ -27,14 +27,14 @@ public:
     static constexpr std::uint32_t kChannels = 2U;
     static constexpr std::uint32_t kFadeFrames = 64U;
     static constexpr std::uint32_t kSourceRate = 44100U;
-    static constexpr std::uint32_t kHighWaterHeadroom = 1470U;
+    static constexpr std::uint32_t kHighWaterHeadroom = 2940U;
     static constexpr std::size_t kCacheLine = 64U;
 
     void Configure(std::uint32_t dev_freq, std::uint32_t dev_frames);
     void SetLatencyTargetMs(int target_ms);
     void ArmSmoothRamp();
     void Flush();
-    void RequestRefill();
+    void RequestRefill() noexcept;
     // The consumer reserves the entire callback before splitting it into smaller pulls.
     void ReserveCallbackFrames(std::uint32_t frames);
 

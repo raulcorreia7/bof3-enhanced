@@ -1,6 +1,12 @@
 #pragma once
 
 #include "console/backend.h"
+// psyz/system.h redirects POSIX read()/write() macros, which breaks libstdc++16 <ostream>.
+#undef open
+#undef close
+#undef lseek
+#undef read
+#undef write
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
@@ -201,7 +207,8 @@ inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelAr
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);
 inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Smaa);
 inline constexpr int kDisplayEffectMax = static_cast<int>(DisplayEffect::CoolShadows);
-inline constexpr int kTexturePolicyMax = static_cast<int>(TexturePolicy::SpritesOnly);
+inline constexpr int kTexturePolicyMax = static_cast<int>(TexturePolicy::Smart);
+inline constexpr int kMotionInterpolationModeMax = static_cast<int>(MotionInterpolationMode::Fluid);
 inline constexpr int kTextureScaleAlgoMax = static_cast<int>(TextureScaleAlgo::Adaptive);
 inline constexpr std::size_t kUpscaleComputePipeCount = 3U;
 inline constexpr int kAntiAliasModeMax = static_cast<int>(AntiAliasMode::Ssaa2x);
@@ -424,6 +431,52 @@ struct FieldMotion
         }
     };
 
+    struct MotionDelta
+    {
+        float from_x = 0.0F;
+        float from_y = 0.0F;
+        float from_depth = 0.0F;
+        float to_x = 0.0F;
+        float to_y = 0.0F;
+        float to_depth = 0.0F;
+        bool matched = false;
+    };
+
+    struct MotionBatch
+    {
+        std::size_t first_vertex = 0;
+        std::size_t vertex_count = 0;
+        std::size_t first_index = 0;
+        std::size_t index_count = 0;
+        std::vector<BatchDrawRun> runs;
+        std::vector<BatchTexRun> tex_runs;
+        SDL_Rect scissor{0, 0, kVramWidth, kVramHeight};
+        int draw_offset_x = 0;
+        int draw_offset_y = 0;
+        psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
+        bool needs_dst = false;
+        bool use_upscaled = false;
+        bool clip_to_viewport = false;
+        bool set_mask = false;
+        bool check_mask = false;
+    };
+
+    struct FractionalFrame
+    {
+        bool valid = false;
+        bool has_light_mask = false;
+        std::uint8_t clear_r = 0;
+        std::uint8_t clear_g = 0;
+        std::uint8_t clear_b = 0;
+        int extra_cols = 0;
+        std::uint64_t tex_cache_gen = 0;
+        std::vector<GpuVertex> vertices;
+        std::vector<MotionDelta> deltas;
+        std::vector<std::uint16_t> indices;
+        std::vector<MotionBatch> batches;
+        std::vector<GpuVertex> scratch_vertices;
+    };
+
     // Each camera update prepares packets for the next page flip.
     std::uint64_t draw_tick = 0;
     std::uint64_t queued_tick = 0;
@@ -442,6 +495,14 @@ struct FieldMotion
     std::size_t matched = 0;
     std::size_t moved = 0;
     std::vector<GpuVertex> vertices;
+    std::vector<MotionDelta> batch_deltas;
+    FractionalFrame fractional;
+    float pending_alpha = 0.0F;
+    float rendered_alpha = -1.0F;
+    std::uint64_t smooth_vel_tick = 0;
+    float smooth_dx = 0.0F;
+    float smooth_dy = 0.0F;
+    bool has_smooth_vel = false;
     GpuTextureHandle target;
     GpuTextureHandle dst;
     GpuTextureHandle msaa_target;
@@ -691,6 +752,7 @@ struct GpuTexScaleCache
     std::uint64_t tex_scale_hits = 0U;
     std::uint64_t tex_scale_misses = 0U;
     std::uint64_t tex_scale_evictions = 0U;
+    std::uint64_t tex_scale_generation = 0U;
     double tex_scale_upload_us = 0.0;
     std::array<gpu_detail::GpuComputePipelineHandle, gpu_detail::kUpscaleComputePipeCount>
         upscale_compute_pipes{};
@@ -725,6 +787,13 @@ struct GpuPresentConfig
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     std::array<bool, 2> light_pages{};
     std::array<bool, 2> light_sources{};
+    std::array<std::optional<std::uint64_t>, 2> light_page_tick{};
+    bool pending_world_layer = false;
+    FieldEnvironment pending_world_env{};
+    float scene_fade = 1.0F;
+    std::uint64_t scene_fade_tick = 0U;
+    bool scene_fade_valid = false;
+    SceneEnvironment scene_fade_region = SceneDefault;
 
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
@@ -795,7 +864,9 @@ struct GpuPresentConfig
 
 struct GpuMotionState
 {
-    bool motion_interpolation = false;
+    int motion_interpolation_mode = 0;
+    bool replay_world_layer = false;
+    bool replay_dirty = false;
     gpu_detail::FieldMotion motion;
     gpu_detail::CFrameReplayLog frame_replay;
 };
@@ -826,6 +897,8 @@ struct GpuContext : psx::GpuRegisters
     gpu_detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, gpu_detail::PassSource&) = nullptr;
     gpu_detail::PostFilterFn post_filter_fn = nullptr;
+    void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
+    void* gpu_rebuild_user = nullptr;
 };
 
 namespace gpu_detail
@@ -1070,6 +1143,9 @@ CreateMsaaTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureFo
                     SDL_GPUSampleCount samples,
                     SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
 void ConfigureVSync(double target_fps);
+[[nodiscard]] double DetectDisplayRefreshHz();
+void NotifyGpuRebuild() noexcept;
+[[nodiscard]] bool IsOutside(SceneEnvironment region);
 void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
@@ -1078,6 +1154,8 @@ void ApplyPendingWidescreen();
 [[nodiscard]] unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets);
+void ClearLightPages() noexcept;
+void ActivateWorldLightPage(FieldEnvironment environment);
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
 void SetViewportClipNow(bool enabled);
 [[nodiscard]] bool IsWidescreenScene() noexcept;
@@ -1141,6 +1219,9 @@ struct RasterSettings
     int texture_scale_algo = 0;
     int dither_setting = 0;
     bool color_24bit = false;
+    bool lighting_enabled = false;
+    bool scene_effects_enabled = false;
+    FieldEffects field_effects{};
 
     [[nodiscard]] bool operator==(const RasterSettings&) const noexcept = default;
 };
@@ -1233,6 +1314,8 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
 
 void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured);
 void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled);
+[[nodiscard]] bool CanPresentFieldMotion(const GpuContext& gpu, float& out_alpha) noexcept;
+void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd);
 
 int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code);

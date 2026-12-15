@@ -1483,8 +1483,8 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
     frontend::SetOutputFilter(settings.present_shader);
     frontend::SetPostAaMode(settings.post_aa_mode);
     frontend::SetDisplayEffect(settings.display_effect);
-    psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation);
-    frontend::SetMotionInterpolation(settings.motion_interpolation);
+    psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation > 0);
+    frontend::SetMotionInterpolationMode(settings.motion_interpolation);
     frontend::SetGlowColors(settings.glow_colors);
     frontend::SetTextureFilter(settings.tex_3d_filter);
     frontend::SetTexturePolicy(settings.texture_policy);

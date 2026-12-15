@@ -547,22 +547,30 @@ const void* BeginScene(psx::IVideo* video, const void* root)
     return world_end;
 }
 
+void AdvanceOrderingNode(psx::IVideo* video, void* cur, const void* world_end, const void* begin,
+                         const void* end, bool& clipped, bool& saw_overlay)
+{
+    if (cur == world_end)
+    {
+        saw_overlay = true;
+        video->SetSceneLayer(psx::SceneLayer::Overlay, {});
+    }
+    if (cur == begin || cur == end)
+    {
+        clipped = cur == begin;
+        video->SetViewportClip(clipped);
+    }
+}
+
 void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, const void* end)
 {
     const void* world_end = BeginScene(video, root);
     bool clipped = false;
+    bool saw_overlay = false;
     void* cur = root;
     for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
     {
-        if (cur == world_end)
-        {
-            video->SetSceneLayer(psx::SceneLayer::Overlay, {});
-        }
-        if (cur == begin || cur == end)
-        {
-            clipped = cur == begin;
-            video->SetViewportClip(clipped);
-        }
+        AdvanceOrderingNode(video, cur, world_end, begin, end, clipped, saw_overlay);
         const std::uint64_t tag = GpuLoadTag(cur);
         const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
         if (len > 0U)
@@ -575,6 +583,10 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
             break;
         }
         cur = GpuDecodePtr(next);
+    }
+    if (world_end != nullptr && !saw_overlay)
+    {
+        video->SetSceneLayer(psx::SceneLayer::Overlay, {});
     }
     if (clipped)
     {

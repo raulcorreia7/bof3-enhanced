@@ -275,9 +275,9 @@ struct VideoFilterState
     int display_effect = 0;
     int radiance_cascades = 0;
     int soft_shadows = 0;
-    int light_intensity = 100;
-    int light_reach = 100;
-    int shadow_strength = 100;
+    int light_intensity = 65;
+    int light_reach = 80;
+    int shadow_strength = 80;
     bool ambient_occlusion = false;
     bool rim_lighting = false;
     bool light_shafts = false;

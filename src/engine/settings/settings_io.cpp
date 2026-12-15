@@ -59,6 +59,15 @@ int MatchScenePresetAlias(std::string_view lower) noexcept
     return -1;
 }
 
+int MatchAspectAlias(std::string_view lower) noexcept
+{
+    if (lower == "native")
+    {
+        return 1;
+    }
+    return lower == "stretch" ? 2 : -1;
+}
+
 int MatchChoiceAlias(std::string_view id, std::string_view lower)
 {
     if (id == "video.filter" && lower == "linear")
@@ -67,18 +76,20 @@ int MatchChoiceAlias(std::string_view id, std::string_view lower)
     }
     if (id == "video.aspect")
     {
-        if (lower == "native")
-        {
-            return 1;
-        }
-        if (lower == "stretch")
-        {
-            return 2;
-        }
+        return MatchAspectAlias(lower);
     }
     if (id == "video.scene_preset")
     {
         return MatchScenePresetAlias(lower);
+    }
+    if (id == "video.motion_interpolation")
+    {
+        const auto flag = ParseBoolText(lower);
+        if (!flag)
+        {
+            return -1;
+        }
+        return *flag ? 1 : 0;
     }
     return -1;
 }
@@ -124,6 +135,13 @@ int ParseChoiceFromSpec(toml::node_view<const toml::node> node, const SettingSpe
     if (const auto raw = node.value<std::int64_t>())
     {
         return MatchChoiceInt(*raw, spec);
+    }
+    if (spec.id == "video.motion_interpolation")
+    {
+        if (const auto flag = node.value<bool>())
+        {
+            return *flag ? 1 : 0;
+        }
     }
     return spec.default_int;
 }
@@ -357,13 +375,10 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
         return AssignChoiceIntValue(spec, num, trimmed, settings, error_out);
     }
     const std::string lower = core::LowerAscii(trimmed);
-    if (spec.id == "video.scene_preset")
+    if (const int alias = MatchChoiceAlias(spec.id, lower); alias >= 0)
     {
-        if (const int alias = MatchScenePresetAlias(lower); alias >= 0)
-        {
-            spec.set_int(settings, alias);
-            return true;
-        }
+        spec.set_int(settings, alias);
+        return true;
     }
     for (const ChoiceOption& opt : spec.choices)
     {

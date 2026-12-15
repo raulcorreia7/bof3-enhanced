@@ -81,6 +81,41 @@ bool IsFieldPageClear(const GpuContext& gpu, const SDL_Rect& area) noexcept
            gpu.motion_state.motion.queued_tick == CurrentVideoTick();
 }
 
+void ResetMotionFrameState(FieldMotion& motion)
+{
+    motion.draw_tick = motion.queued_tick;
+    motion.queued_tick = 0;
+    motion.tracking = true;
+    motion.tracked = 0;
+    motion.matched = 0;
+    motion.moved = 0;
+    std::swap(motion.previous, motion.current);
+    motion.current.Begin();
+    motion.vertices.reserve(kMaxVertices);
+    motion.batch_deltas.clear();
+    motion.fractional.valid = false;
+    motion.fractional.has_light_mask = false;
+    motion.fractional.vertices.clear();
+    motion.fractional.deltas.clear();
+    motion.fractional.indices.clear();
+    motion.fractional.batches.clear();
+    motion.rendered_alpha = -1.0F;
+}
+
+void ResetMotionTargets(FieldMotion& motion, unsigned width, unsigned scale,
+                        SDL_GPUSampleCount samples) noexcept
+{
+    motion.msaa_target.Reset();
+    motion.msaa_dst.Reset();
+    motion.msaa_dirty_rect = {0, 0, 0, 0};
+    motion.msaa_needs_resolve = false;
+    motion.target.Reset();
+    motion.dst.Reset();
+    motion.samples = samples;
+    motion.width = width;
+    motion.scale = scale;
+}
+
 void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
     auto& gpu = ActiveGpu();
@@ -89,7 +124,6 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
     {
         return;
     }
-
     const auto width = static_cast<unsigned>(WideLogicalWidth());
     const unsigned scale =
         WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale();
@@ -100,32 +134,28 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         motion.width == width && motion.scale == scale && motion.samples == samples;
     motion.rendering = same_size && motion.queued_continuous && motion.page == gpu.disp_y &&
                        motion.draw_tick + 2U == motion.queued_tick;
-    motion.draw_tick = motion.queued_tick;
-    motion.queued_tick = 0;
+    ResetMotionFrameState(motion);
     motion.page = area.y;
-    motion.tracking = true;
-    motion.tracked = 0;
-    motion.matched = 0;
-    motion.moved = 0;
-    std::swap(motion.previous, motion.current);
-    motion.current.Begin();
-    motion.vertices.reserve(kMaxVertices);
     if (!same_size)
     {
-        motion.msaa_target.Reset();
-        motion.msaa_dst.Reset();
-        motion.msaa_dirty_rect = {0, 0, 0, 0};
-        motion.msaa_needs_resolve = false;
-        motion.target.Reset();
-        motion.dst.Reset();
-        motion.samples = samples;
-        motion.width = width;
-        motion.scale = scale;
+        ResetMotionTargets(motion, width, scale, samples);
     }
     if (!motion.rendering || !EnsureMotionTargets(motion))
     {
         motion.rendering = false;
         return;
+    }
+    constexpr float kMidpointAlpha = 0.5F;
+    motion.rendered_alpha = kMidpointAlpha;
+    if (gpu.motion_state.motion_interpolation_mode >=
+        static_cast<int>(MotionInterpolationMode::Smooth))
+    {
+        motion.fractional.valid = true;
+        motion.fractional.clear_r = r;
+        motion.fractional.clear_g = g;
+        motion.fractional.clear_b = b;
+        motion.fractional.extra_cols = psx::WidescreenHostExtraCols();
+        motion.fractional.tex_cache_gen = gpu.tex_cache.tex_scale_generation;
     }
     const SDL_Rect clear_rect =
         ScaleRect(WideScissorRect(area, psx::WidescreenHostExtraCols()), scale);
@@ -858,6 +888,7 @@ void ResetTargetsBeforeWideAlloc()
     {
         return;
     }
+    NotifyGpuRebuild();
     WaitGpuIdle();
     ReleaseWideTargets();
     if (CanDropDisplayTargetsForWide())
@@ -1002,19 +1033,26 @@ bool AllocateScaledDisplayTarget(unsigned next_render, SDL_GPUSampleCount next_s
 bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
                            SDL_GPUSampleCount next_samples, bool wide_only) noexcept
 {
-    if (ActiveGpu().present.display_target_dirty ||
-        next_logical != ActiveGpu().present.internal_res)
+    const auto& targets = ActiveGpu().targets;
+    if (next_logical != ActiveGpu().present.internal_res)
     {
         return false;
     }
     if (wide_only)
     {
-        const bool wide_scale_ok = !ActiveGpu().targets.wide_target ||
-                                   ActiveGpu().targets.wide_target_scale == next_render;
-        return wide_scale_ok && !HasDisplayTarget();
+        const bool wide_ok =
+            !targets.wide_target || (targets.wide_target_scale == next_render &&
+                                     targets.wide_requested_samples == next_samples);
+        return wide_ok && !HasDisplayTarget();
     }
-    return next_render == ActiveGpu().targets.requested_nx_scale &&
-           next_samples == ActiveGpu().targets.requested_samples;
+    const bool want_display = next_render > 0U;
+    if (want_display != HasDisplayTarget())
+    {
+        // Avoid spin-retrying a previously failed allocation of identical scale and samples.
+        return want_display && targets.requested_nx_scale == next_render &&
+               targets.requested_samples == next_samples;
+    }
+    return next_render == targets.requested_nx_scale && next_samples == targets.requested_samples;
 }
 
 void RestoreWideTarget(GpuTextureHandle& previous, const SDL_Rect& previous_area)
@@ -1055,16 +1093,17 @@ void ApplyPendingInternalRes()
         want_display ? ResolveMsaaSampleCount() : SDL_GPU_SAMPLECOUNT_1;
     const bool wide_only =
         want_display && psx::WidescreenHostExtraCols() > 0 && CanDropDisplayTargetsForWide();
+    ActiveGpu().present.display_target_dirty = false;
     if (IsInternalResUpToDate(next_logical, next_render, next_samples, wide_only))
     {
         return;
     }
-    ActiveGpu().present.display_target_dirty = false;
     Draw_FlushBuffer();
     if (SDL_GPUCommandBuffer* cmd = AcquireCmd())
     {
         ResolveAllActiveMsaaTargets(cmd);
     }
+    NotifyGpuRebuild();
     WaitGpuIdle();
     // The guest VRAM only contains the center 320 columns. Keep both display pages
     // until the new render target owns the frozen scene, including the margins.
@@ -1447,6 +1486,8 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     auto& gpu = ActiveGpu();
     gpu.present.light_pages[page] = info[0] != 0 && info[2] <= SceneOutdoorBattle;
     gpu.present.light_sources[page] = info[1] != 0;
+    gpu.present.light_page_tick[page].reset();
+    gpu.present.pending_world_layer = false;
     if (gpu.present.light_pages[page])
     {
         gpu.present.environment[page] = {
@@ -1538,6 +1579,8 @@ void CSDL3Video::RestoreScene(std::span<const std::uint8_t> data)
     {
         RestorePage(data.data(), 0);
         RestorePage(data.data() + kPageInfoBytes, 1);
+        ActiveGpu().present.scene_fade = 1.0F;
+        ActiveGpu().present.scene_fade_valid = false;
         psx::RestoreSceneOwners(data.subspan(kSceneHeader + bytes));
     }
 }
@@ -1600,6 +1643,18 @@ bool CSDL3Video::ValidateSnapshot(std::span<const std::uint8_t> vram_in,
     return psx::GpuRegisters::Decode(vram_in, gpu_in).has_value();
 }
 
+void ResetRestoredSceneState(GpuContext& gpu) noexcept
+{
+    gpu.present.scene_layer = psx::SceneLayer::Inactive;
+    ClearLightPages();
+    gpu.present.light_sources = {};
+    gpu.present.environment = {};
+    gpu.present.scene_fade = 1.0F;
+    gpu.present.scene_fade_valid = false;
+    gpu.motion_state.replay_world_layer = false;
+    gpu.motion_state.replay_dirty = false;
+}
+
 bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
                                std::span<const std::uint8_t> gpu_in)
 {
@@ -1629,10 +1684,7 @@ bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
     }
     const bool want_shadow = RestoreShadowForSnapshot(vram_in, registers->display_rgb24);
     ApplyGpuRegisters(*registers);
-    ActiveGpu().present.scene_layer = psx::SceneLayer::Inactive;
-    ActiveGpu().present.light_pages = {};
-    ActiveGpu().present.light_sources = {};
-    ActiveGpu().present.environment = {};
+    ResetRestoredSceneState(ActiveGpu());
     MarkVramDirty(full);
     if (want_shadow)
     {

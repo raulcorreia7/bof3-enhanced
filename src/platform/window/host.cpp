@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -947,8 +948,92 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    // Use pure OS sleep without a busy-wait tail; FrameClock carries sub-ms remainder across ticks.
-    SDL_DelayNS(static_cast<Uint64>(sleep_ns));
+    // Use SDL_DelayPrecise so OS timer coalescing does not starve the audio ring or jitter pacing.
+    SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
+}
+
+std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool driver_vsync,
+                                            std::int64_t vblank_duration_ns) noexcept
+{
+    if (!allow_idle_present || driver_vsync ||
+        MotionInterpolationModeValue() < static_cast<int>(MotionInterpolationMode::Smooth))
+    {
+        return 0;
+    }
+    constexpr double kHighHzMargin = 1.05;
+    const auto ns_per_sec = static_cast<double>(core::FrameClock::kNsPerSecond);
+    const auto vblank_ns = static_cast<double>(vblank_duration_ns);
+    const double target_hz = vblank_ns > 0.0 ? (ns_per_sec / vblank_ns) : 0.0;
+    const double display_hz = DisplayRefreshHz();
+    if (target_hz <= 0.0 || display_hz <= target_hz * kHighHzMargin)
+    {
+        return 0;
+    }
+    return std::max<std::int64_t>(1, std::llround(ns_per_sec / display_hz));
+}
+
+using SteadyTp = std::chrono::steady_clock::time_point;
+
+std::int64_t NsBetween(SteadyTp from, SteadyTp to) noexcept
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
+}
+
+std::int64_t ClampWaitToPresentNs(std::int64_t wait_ns, std::int64_t present_interval_ns,
+                                  SteadyTp next_present, SteadyTp now, bool clamp_zero) noexcept
+{
+    if (present_interval_ns <= 0)
+    {
+        return wait_ns;
+    }
+    const std::int64_t to_present = NsBetween(now, next_present);
+    return std::min(wait_ns, clamp_zero ? std::max<std::int64_t>(0, to_present) : to_present);
+}
+
+SteadyTp AdvanceNextPresentTime(SteadyTp current, SteadyTp present_start,
+                                std::int64_t interval_ns) noexcept
+{
+    if (interval_ns <= 0)
+    {
+        return {};
+    }
+    const auto interval = std::chrono::nanoseconds(interval_ns);
+    if (current == SteadyTp{} || present_start >= current + interval || present_start < current)
+    {
+        return present_start + interval;
+    }
+    return current + interval;
+}
+
+void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp next_present,
+                        std::int64_t vblank_ns) noexcept
+{
+    const std::int64_t wait_ns = ClampWaitToPresentNs(
+        plan.clock_plan.time_to_next_tick_ns - NsBetween(plan.sim_start, present_end),
+        plan.present_interval_ns, next_present, present_end, false);
+    const auto sleep_ns = core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns);
+    if (sleep_ns > 0)
+    {
+        SleepPacedNs(sleep_ns);
+    }
+}
+
+bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool allow_idle_present, bool driver_vsync,
+                           SteadyTp next_present, std::int64_t vblank_ns) noexcept
+{
+    const bool idle_present_due = plan.present_interval_ns > 0 &&
+                                  (next_present == SteadyTp{} || plan.sim_start >= next_present);
+    const bool idle_vsync = allow_idle_present && driver_vsync;
+    if (plan.vblanks != 0U || idle_vsync || idle_present_due ||
+        plan.clock_plan.time_to_next_tick_ns <= 0)
+    {
+        return false;
+    }
+    const std::int64_t wait_ns =
+        ClampWaitToPresentNs(plan.clock_plan.time_to_next_tick_ns, plan.present_interval_ns,
+                             next_present, plan.sim_start, true);
+    SleepPacedNs(core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns));
+    return true;
 }
 }
 
@@ -962,6 +1047,7 @@ void PacedLoop::ResetClock() noexcept
 {
     m_clock.Reset();
     m_prev_clock_tp = m_prev_frame_tp = std::chrono::steady_clock::now();
+    m_next_present_tp = {};
 }
 
 PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_present)
@@ -999,33 +1085,27 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_clock.SetSpeedRatio(1, 1);
     out.clock_plan = m_clock.Advance(dt_ns);
     out.vblanks = std::min(out.clock_plan.vblanks * mult, kMaxBatchVBlanks);
-    const bool idle_vsync = allow_idle_present && GetVideoStats().driver_vsync;
-    if (out.vblanks == 0U && !idle_vsync && out.clock_plan.time_to_next_tick_ns > 0)
-    {
-        SleepPacedNs(core::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0,
-                                               m_clock.VBlankDurationNs()));
-        out.slept = true;
-    }
+    const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
+    const bool driver_vsync = GetVideoStats().driver_vsync;
+    out.present_interval_ns =
+        ComputeHighHzPresentIntervalNs(allow_idle_present, driver_vsync, vblank_ns);
+    out.slept =
+        SleepIfIdleBeforeTick(out, allow_idle_present, driver_vsync, m_next_present_tp, vblank_ns);
     return out;
 }
 
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
+    SetMotionInterpolationAlpha(uncapped ? 0.0F : static_cast<float>(plan.clock_plan.alpha));
     const auto present_start = std::chrono::steady_clock::now();
     video.Present(flush);
     const auto present_end = std::chrono::steady_clock::now();
+    m_next_present_tp =
+        AdvanceNextPresentTime(m_next_present_tp, present_start, plan.present_interval_ns);
     if (!uncapped && !GetVideoStats().driver_vsync)
     {
-        const auto spent_ns =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(present_end - plan.sim_start)
-                .count();
-        const auto sleep_ns = core::Clamp<std::int64_t>(
-            plan.clock_plan.time_to_next_tick_ns - spent_ns, 0, m_clock.VBlankDurationNs());
-        if (sleep_ns > 0)
-        {
-            SleepPacedNs(sleep_ns);
-        }
+        SleepUntilNextWork(plan, present_end, m_next_present_tp, m_clock.VBlankDurationNs());
     }
     const auto after_tp = std::chrono::steady_clock::now();
     const auto ms = [](auto a, auto b)

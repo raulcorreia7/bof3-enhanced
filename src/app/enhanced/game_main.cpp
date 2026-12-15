@@ -219,6 +219,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.logo_skip.BindMachine(nullptr);
     app.observer.SetDigestLogger(nullptr);
     app.observer.SetCrashReporter({});
+    frontend::SetGpuRebuildCallback(nullptr, nullptr);
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();

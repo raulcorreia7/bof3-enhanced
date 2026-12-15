@@ -1,5 +1,6 @@
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
+#include "console/gpu/precision.h"
 #include "console/memcard.h"
 #include "console/snapshot.h"
 
@@ -59,6 +60,22 @@ namespace engine
 {
 namespace
 {
+struct LoggedRngState
+{
+    const machine::Machine* machine = nullptr;
+    machine::RngMode mode = machine::RngMode::Original;
+};
+
+LoggedRngState s_logged_rng{};
+
+void SyncEffectiveMotion(const Session& app) noexcept
+{
+    const bool blocked = app.options.vanilla || app.achievements.Hardcore();
+    const int mode = blocked ? 0 : app.settings.motion_interpolation;
+    psx::SetPrecision(app.settings.precise_geometry, mode > 0);
+    frontend::SetMotionInterpolationMode(mode);
+}
+
 std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const machine::Game& game)
 {
     const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
@@ -295,6 +312,15 @@ const char* RngModeLogName(machine::RngMode mode)
     return "original";
 }
 
+void LogRngModeIfChanged(const machine::Machine* machine, machine::RngMode mode)
+{
+    if (s_logged_rng.machine != machine || s_logged_rng.mode != mode)
+    {
+        s_logged_rng = {machine, mode};
+        core::Log::Info("game", "random rolls: {}", RngModeLogName(mode));
+    }
+}
+
 // Only inputs to the simulation belong here. The kernel saves the RNG stream
 // and backend in snapshots, while a recording also needs its initial mode.
 void AppendQolFlags(std::string& rules, const CheatSettings& c)
@@ -409,7 +435,7 @@ void ApplySessionRules(const Session& app)
 #endif
         app.machine->SetSnapshotRules((strict_replay || has_mods) ? SimulationRules(app)
                                                                   : std::string{});
-        core::Log::Info("game", "random rolls: {}", RngModeLogName(mode));
+        LogRngModeIfChanged(app.machine.get(), mode);
     }
     if (app.game && app.game->set_vanilla_mode)
     {
@@ -438,6 +464,7 @@ void OnOverlaySettingsChanged(Session& app)
     app.features.OnSettingsAll(app.settings, locked);
     ApplySessionRules(app);
     ApplyGameFixes(app);
+    SyncEffectiveMotion(app);
     SyncMemCardSelection(app);
 }
 
@@ -786,6 +813,15 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                 audio->SetLowPassEnabled(low_pass);
                 audio->SetCharacter(character);
                 audio->SetDeviceName(device);
+            }
+        },
+        &app.live_audio);
+    frontend::SetGpuRebuildCallback(
+        +[](void* user) noexcept
+        {
+            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
+            {
+                audio->RequestRefill();
             }
         },
         &app.live_audio);
@@ -1247,6 +1283,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostV
 {
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
+    s_logged_rng = {};
     if (app.game->gameplay.reset != nullptr)
     {
         app.game->gameplay.reset();
@@ -1404,6 +1441,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     }
     frontend::SetHeadlessMode(!Windowed(app.options));
     ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
+    SyncEffectiveMotion(app);
     app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
                                   app.settings.mute_output);
     frontend::SetWindowTitle(std::string(app.game->title).c_str());
@@ -1418,6 +1456,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, disc, frontend::HostVideo());
+        SyncEffectiveMotion(app);
     }
     if (!OpenTelemetryOutputs(app))
     {

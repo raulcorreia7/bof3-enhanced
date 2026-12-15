@@ -159,6 +159,9 @@ RasterSettings CurrentRasterSettings() noexcept
         .texture_scale_algo = gpu.present.texture_scale_algo,
         .dither_setting = gpu.present.dither_setting,
         .color_24bit = gpu.present.color_24bit,
+        .lighting_enabled = gpu.LightingEnabled(),
+        .scene_effects_enabled = gpu.SceneEffectsEnabled(),
+        .field_effects = gpu.present.field_effects,
     };
 }
 
@@ -171,7 +174,10 @@ void ReplayRecordedFrames()
     }
     Draw_FlushBuffer();
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
-    gpu.present.light_pages = {};
+    ClearLightPages();
+    gpu.present.scene_fade = 1.0F;
+    gpu.present.scene_fade_valid = false;
+    gpu.motion_state.replay_dirty = false;
     gpu.motion_state.motion.tracking = false;
     gpu.motion_state.motion.rendering = false;
     gpu.motion_state.frame_replay.ForEachReplayCommand(ReplayCommandNow);

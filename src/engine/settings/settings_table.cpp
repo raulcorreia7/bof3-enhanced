@@ -38,7 +38,7 @@ struct LookPresetSpec
     std::optional<int> widescreen_mode = std::nullopt;
     int texture_policy = 0;
     std::optional<bool> precise_geometry = std::nullopt;
-    std::optional<bool> motion_interpolation = std::nullopt;
+    std::optional<int> motion_interpolation = std::nullopt;
     std::optional<int> vsync_mode = std::nullopt;
     std::optional<bool> rewind_enabled = std::nullopt;
 };
@@ -52,11 +52,11 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
         .present_shader = 1,
         .widescreen_mode = 0,
         .precise_geometry = false,
-        .motion_interpolation = false,
+        .motion_interpolation = 0,
         .rewind_enabled = false,
     },
-    {LookPreset::Crisp, 4U, 0, 1, 0, 0, 3, 4, 0, 0, 1, true, true, false},
-    {LookPreset::Smooth, 4U, 0, 0, 2, 2, 2, 5, 2, 0, 3, true, true, true},
+    {LookPreset::Crisp, 4U, 0, 1, 0, 0, 3, 4, 0, 0, 1, true, true, false, std::nullopt, 3},
+    {LookPreset::Smooth, 4U, 0, 0, 2, 2, 2, 5, 2, 0, 3, true, true, true, std::nullopt, 3},
     {LookPreset::Crt, 2U, 0, 0, 0, 0, 0, 0, 0, 2, 0, false, true, true},
     {
         .preset = LookPreset::HdLight,
@@ -70,7 +70,7 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
         .chroma_smooth = true,
         .widescreen_mode = 4,
         .texture_policy = 1,
-        .motion_interpolation = false,
+        .motion_interpolation = 0,
         .vsync_mode = 1,
     },
     {
@@ -86,7 +86,8 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = 4,
-        .motion_interpolation = true,
+        .texture_policy = 3,
+        .motion_interpolation = 1,
         .vsync_mode = 1,
     },
     {
@@ -102,7 +103,8 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = 4,
-        .motion_interpolation = true,
+        .texture_policy = 3,
+        .motion_interpolation = 1,
         .vsync_mode = 1,
     },
     {
@@ -113,6 +115,7 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
         .present_shader = 0,
         .color_24bit = true,
         .chroma_smooth = true,
+        .texture_policy = 3,
     },
     {
         .preset = LookPreset::SteamDeck,
@@ -385,6 +388,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.internal_res = 1U;
     settings.aspect_mode = kVanillaAspectConsolePar;
     settings.widescreen_mode = 0;
+    settings.texture_policy = 0;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept

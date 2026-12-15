@@ -3508,7 +3508,8 @@ std::uint64_t LightActor(const void* packet, const std::int16_t** anchor)
     return packet == s_light_model ? 2U : 0U;
 }
 
-void DrawLightScene(bool emitter, int source_x = 100, int page = 0)
+void DrawLightScene(bool emitter, int source_x = 100, int page = 0,
+                    std::array<unsigned char, 3> actor_color = {240, 240, 240})
 {
     DRAWENV draw{};
     SetDefDrawEnv(&draw, 0, page, kSwapBufferWidth, kSwapBufferHeight);
@@ -3532,7 +3533,7 @@ void DrawLightScene(bool emitter, int source_x = 100, int page = 0)
     tile(layers.data(), {108, 108, 20, 12}, {32, 96, 128}, true);
     tile(&layers[1], {128, 0, 8, 240}, {0, 0, 0}, false);
     tile(&layers[1], {source_x, 100, 10, 10}, {192, 64, 0}, emitter);
-    s_light_actor = tile(&layers[1], {180, 90, 12, 24}, {240, 240, 240}, false);
+    s_light_actor = tile(&layers[1], {180, 90, 12, 24}, actor_color, false);
     s_light_model = tile(&layers[1], {230, 82, 30, 32}, {48, 96, 128}, false);
     tile(&layers[1], {0, 0, 320, 240}, {48, 96, 128}, false);
     auto* mode = AllocPrim<DR_MODE>();
@@ -3674,21 +3675,27 @@ void TestLightControls()
 {
     BeginCanvas(1U);
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    const auto render = [](int light, int shadows, frontend::LightControls controls)
+    const auto render = [](int light, int shadows, frontend::LightControls controls,
+                           std::array<unsigned char, 3> actor_color = {240, 240, 240})
     {
         frontend::SetSceneLighting(light, shadows, controls);
-        DrawLightScene(true);
+        DrawLightScene(true, 100, 0, actor_color);
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
     const auto base = render(0, 0, {});
+    const auto base_mid = render(0, 0, {}, {144, 144, 144});
     for (const auto& controls : {frontend::LightControls{.ambient_occlusion = true},
                                  frontend::LightControls{.rim_lighting = true},
                                  frontend::LightControls{.light_shafts = true}})
     {
-        const auto image = render(0, 0, controls);
-        CHECK(image != base);
+        const std::array<unsigned char, 3> color =
+            controls.rim_lighting ? std::array<unsigned char, 3>{144, 144, 144}
+                                  : std::array<unsigned char, 3>{240, 240, 240};
+        const auto& ref = controls.rim_lighting ? base_mid : base;
+        const auto image = render(0, 0, controls, color);
+        CHECK(image != ref);
         const auto overlay = GridIdx(110, 110, kSwapBufferWidth) * 3U;
-        CHECK(image.at(overlay) == base.at(overlay));
+        CHECK(image.at(overlay) == ref.at(overlay));
     }
     const auto near = GridIdx(96, 104, kSwapBufferWidth) * 3U;
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
@@ -5046,11 +5053,241 @@ void TestDaylight()
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
+void TestPausedLightAndSecondaryOt()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetSceneLighting(0, 0);
+    s_field_environment = MakeFieldEnv(SceneCamp, 1U);
+    DrawLightScene(false, 100, 0);
+    const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    // Toggle shadows ON while paused and confirm live replay updates the displayed frame.
+    frontend::SetSceneLighting(0, 2);
+    frontend::PresentPausedFrame();
+    const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
+
+    // A secondary Inactive DrawOTag on the same tick must not wipe the just-rendered light page.
+    DrawLightScene(false, 100, 0);
+    const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    std::array<std::uint64_t, 1> secondary{};
+    ClearOTagR(secondary.data(), 1);
+    DrawOTag(secondary.data());
+    DrawSync(0);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
+
+    // An Inactive DrawOTag on page 1 on a new tick must not wipe displayed page 0.
+    ConsumeOneVBlank();
+    DRAWENV draw1{};
+    SetDefDrawEnv(&draw1, 0, kSwapBufferHeight, kSwapBufferWidth, kSwapBufferHeight);
+    PutDrawEnv(&draw1);
+    ClearOTagR(secondary.data(), 1);
+    DrawOTag(secondary.data());
+    DrawSync(0);
+    ShowBuffer(0);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
+    frontend::SetSceneLighting(0, 0);
+    s_field_environment = {};
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void DrawDeferredActorOt()
+{
+    DRAWENV offscreen{};
+    SetDefDrawEnv(&offscreen, 640, 0, 128, 128);
+    PutDrawEnv(&offscreen);
+    std::array<std::uint64_t, 2> deferred{};
+    ClearOTagR(deferred.data(), 2);
+    auto* actor = AllocPrim<TILE>();
+    SetTile(actor);
+    setRGB0(actor, 200, 200, 200);
+    setXY0(actor, 180, 90);
+    setWH(actor, 12, 24);
+    s_light_actor = &actor->r0;
+    AddPrim(&deferred[1], actor);
+    auto* bg = AllocPrim<TILE>();
+    SetTile(bg);
+    setRGB0(bg, 48, 96, 128);
+    setXY0(bg, 0, 0);
+    setWH(bg, 320, 240);
+    AddPrim(&deferred[1], bg);
+    auto* env = AllocPrim<DR_ENV>();
+    DRAWENV main_env{};
+    SetDefDrawEnv(&main_env, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    main_env.isbg = 1;
+    SetDrawEnv(env, &main_env);
+    AddPrim(&deferred[1], env);
+    psx::SetOrderingTableWorldEnd(
+        [](const void* root, FieldEnvironment* field) -> const void*
+        {
+            *field = s_field_environment;
+            return static_cast<const OT_TYPE*>(root) - 1;
+        });
+    psx::SetPrimitiveOwner(&LightActor);
+    DrawOTag(&deferred[1]);
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    s_light_actor = nullptr;
+    DrawSync(0);
+}
+
+void TestDeferredLightAndWidescreenRetention()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetSceneLighting(0, 0);
+    s_field_environment = MakeFieldEnv(SceneCamp, 1U);
+    DrawLightScene(false, 100, 0);
+    const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    frontend::SetSceneLighting(0, 2);
+    // Deferred BeginLightPage: OT starts while scissor is offscreen, then DR_AREA binds page 0.
+    DrawDeferredActorOt();
+    ShowBuffer(0);
+    const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
+
+    // SetSceneLayer(World) refreshes widescreen across >4 VBlanks without Port_OnFieldCamera.
+    constexpr int kExtra = 54;
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenExtraCols(kExtra);
+    frontend::MarkWidescreenWorld(VSyncCount());
+    for (int i = 0; i < 6; ++i)
+    {
+        ConsumeOneVBlank();
+        DrawLightScene(false, 100, 0);
+    }
+    int w = 0;
+    int h = 0;
+    (void)CaptureFrameVec(w, h);
+    CHECK(w == 320 + (2 * kExtra));
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+    frontend::SetSceneLighting(0, 0);
+    s_field_environment = {};
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestFractionalMotionModes()
+{
+    for (const int mode : {static_cast<int>(frontend::MotionInterpolationMode::Smooth),
+                           static_cast<int>(frontend::MotionInterpolationMode::Fluid)})
+    {
+        BeginCanvas(4U);
+        UploadTexPage16(std::vector<std::uint16_t>(
+            static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+        frontend::SetMotionInterpolationMode(mode);
+        CHECK(frontend::MotionInterpolationModeValue() == mode);
+        frontend::SetMotionInterpolationAlpha(0.0F);
+        DrawScrollingPage(0, 10, false, 24, 0, true);
+        DrawScrollingPage(240, 18, true, 24, 0, true);
+        int w = 0;
+        int h = 0;
+        ConsumeOneVBlank();
+        const auto a0 = CaptureFrameVec(w, h);
+        frontend::SetMotionInterpolationAlpha(0.5F);
+        const auto a25 = CaptureFrameVec(w, h);
+        ConsumeOneVBlank();
+        frontend::SetMotionInterpolationAlpha(0.0F);
+        const auto a50 = CaptureFrameVec(w, h);
+        frontend::SetMotionInterpolationAlpha(0.5F);
+        const auto a75 = CaptureFrameVec(w, h);
+        CHECK(!a0.empty() && !a25.empty() && !a50.empty() && !a75.empty());
+        CHECK(a25 != a0 && a25 != a50 && a75 != a50 && a75 != a25);
+        frontend::SetMotionInterpolationMode(0);
+        frontend::SetMotionInterpolationAlpha(0.0F);
+    }
+    frontend::SetInternalResolution(1U);
+}
+
+void TestInternalResNoOpDoesNotRebuild()
+{
+    BeginCanvas(2U);
+    int rebuilds = 0;
+    frontend::SetGpuRebuildCallback(
+        +[](void* user) noexcept { ++(*static_cast<int*>(user)); }, &rebuilds);
+    frontend::PresentDisplay(false);
+    const int baseline = rebuilds;
+    frontend::SetDitherMode(1);
+    frontend::SetColor24Bit(true);
+    frontend::SetTextureFilter(1);
+    frontend::SetSceneLighting(1, 1);
+    frontend::SetFieldEffects({.color_grade = 1});
+    frontend::PresentDisplay(false);
+    CHECK(rebuilds == baseline);
+    frontend::SetGpuRebuildCallback(nullptr, nullptr);
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({});
+    frontend::SetDitherMode(0);
+    frontend::SetColor24Bit(false);
+    frontend::SetTextureFilter(0);
+    frontend::SetInternalResolution(1U);
+}
+
+TILE* AddTestTile(OT_TYPE* ot, int x, int y, int w, int h, std::uint8_t r, std::uint8_t g,
+                  std::uint8_t b, bool semi = false)
+{
+    auto* tile = AllocPrim<TILE>();
+    SetTile(tile);
+    if (semi)
+    {
+        SetSemiTrans(tile, 1);
+    }
+    setRGB0(tile, r, g, b);
+    setXY0(tile, static_cast<std::int16_t>(x), static_cast<std::int16_t>(y));
+    setWH(tile, static_cast<std::int16_t>(w), static_cast<std::int16_t>(h));
+    AddPrim(ot, tile);
+    return tile;
+}
+
+void DrawWorldOt(OT_TYPE* root, const std::uint8_t* actor_rgb)
+{
+    s_light_actor = actor_rgb;
+    psx::SetOrderingTableWorldEnd(
+        [](const void* r, FieldEnvironment* field) -> const void*
+        {
+            *field = s_field_environment;
+            return static_cast<const OT_TYPE*>(r) - 1;
+        });
+    psx::SetPrimitiveOwner(&LightActor);
+    DrawOTag(root);
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    s_light_actor = nullptr;
+    DrawSync(0);
+}
+
+void TestSemiTransOverlayPreservesActorShadow()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    s_field_environment = MakeFieldEnv(SceneOutdoorBattle, 1U);
+    frontend::SetSceneLighting(0, 0);
+    DrawLightScene(false, 100, 0);
+    const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    frontend::SetSceneLighting(0, 2);
+    std::array<std::uint64_t, 2> ot{};
+    ClearOTagR(ot.data(), 2);
+    // Battle flash/afterimage companion sprite drawn semi-transparently over the opaque actor.
+    (void)AddTestTile(&ot[1], 180, 90, 12, 24, 0, 0, 0, true);
+    const auto* actor = AddTestTile(&ot[1], 180, 90, 12, 24, 200, 200, 200);
+    (void)AddTestTile(&ot[1], 0, 0, 320, 240, 48, 96, 128);
+    DrawWorldOt(&ot[1], &actor->r0);
+    ShowBuffer(0);
+    const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
+    frontend::SetSceneLighting(0, 0);
+    s_field_environment = {};
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
 void TestSceneLighting()
 {
     TestRadianceCascades();
     TestSoftShadows();
     TestPausedShadows();
+    TestPausedLightAndSecondaryOt();
+    TestDeferredLightAndWidescreenRetention();
+    TestSemiTransOverlayPreservesActorShadow();
     TestRestoredLighting();
     TestLightDirection();
     TestLightControls();
@@ -5059,9 +5296,16 @@ void TestSceneLighting()
     TestDaylight();
 }
 
-void TestPresentationPipeline()
+void TestFieldMotionAndResNoOp()
 {
     TestFieldMotion();
+    TestFractionalMotionModes();
+    TestInternalResNoOpDoesNotRebuild();
+}
+
+void TestPresentationPipeline()
+{
+    TestFieldMotionAndResNoOp();
     TestDiagonalFieldMotion();
     TestRepeatedTerrainMotion();
     TestNamedTerrainMotion();

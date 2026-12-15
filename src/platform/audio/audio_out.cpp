@@ -478,6 +478,7 @@ void AudioOut::SetPaused(bool paused)
     {
         return;
     }
+    m_resampler.RequestRefill();
     const std::scoped_lock lock(m_stream_mutex);
     if (!m_stream)
     {
@@ -488,7 +489,6 @@ void AudioOut::SetPaused(bool paused)
         (void)SDL_PauseAudioStreamDevice(m_stream.get());
         return;
     }
-    m_resampler.RequestRefill();
     (void)SDL_ResumeAudioStreamDevice(m_stream.get());
 }
 

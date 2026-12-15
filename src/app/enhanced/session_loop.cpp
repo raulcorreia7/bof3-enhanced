@@ -2,6 +2,7 @@
 #include "features/mods/script_session.h"
 #endif
 #include "console/cdrom/cd.h"
+#include "console/gpu/precision.h"
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
@@ -47,6 +48,15 @@ namespace engine
 namespace
 {
 constexpr unsigned kUncappedAudioDecimation = 4U;
+
+int EffectiveMotionMode(const Session& app) noexcept
+{
+    if (app.options.vanilla || app.achievements.Hardcore())
+    {
+        return 0;
+    }
+    return app.settings.motion_interpolation;
+}
 
 bool DumpVram(const Session& app, const VBlankAnchor& at)
 {
@@ -646,8 +656,18 @@ public:
         m_loop.SetPaused(paused);
         if (!paused)
         {
+            if (m_was_paused)
+            {
+                m_was_paused = false;
+                m_loop.ResetClock();
+                const int motion_mode = EffectiveMotionMode(app);
+                frontend::SetMotionInterpolationAlpha(0.0F);
+                psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
+                frontend::SetMotionInterpolationMode(motion_mode);
+            }
             return false;
         }
+        m_was_paused = true;
         app.input.StopRumble();
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
@@ -679,8 +699,10 @@ public:
                                    : FastForwardSpeed(app);
         m_audio_factor = std::max(AudioDecimationFor(app, m_uncapped_ff), speed);
         SyncFastForwardVsync(app, true);
-        m_plan = m_loop.BeginTick(speed, m_uncapped_ff,
-                                  !app.options.vanilla && app.settings.motion_interpolation);
+        const int motion_mode = EffectiveMotionMode(app);
+        psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
+        frontend::SetMotionInterpolationMode(motion_mode);
+        m_plan = m_loop.BeginTick(speed, m_uncapped_ff, motion_mode > 0);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;
@@ -757,6 +779,7 @@ private:
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;
     bool m_uncapped_ff = false;
+    bool m_was_paused = false;
     unsigned m_audio_factor = 1U;
     int m_saved_vsync_mode = frontend::kVsyncOff;
 };

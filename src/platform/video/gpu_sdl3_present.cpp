@@ -18,7 +18,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace frontend
@@ -296,17 +295,8 @@ void PopulateWidePresentSource(const GpuContext& gpu, PresentSourceSpec& out) no
 
 bool PresentFieldMidpoint(const GpuContext& gpu) noexcept
 {
-    // Reject weak matches, stationary screens, and large changes in visible geometry.
-    constexpr std::size_t kMatchesPerMiss = 3U;
-    const unsigned scale =
-        WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale();
-    const auto& motion = gpu.motion_state.motion;
-    return motion.rendering && motion.moved != 0U &&
-           motion.matched >= (motion.tracked - motion.matched) * kMatchesPerMiss &&
-           motion.matched >= motion.previous.remaining * kMatchesPerMiss && motion.scale == scale &&
-           std::cmp_equal(motion.width, WideLogicalWidth()) && !gpu.present.debug_show_vram &&
-           !gpu.display_rgb24 && gpu.disp_on && IsWidescreenScene() &&
-           motion.draw_tick + 2U == CurrentVideoTick();
+    float alpha = 0.0F;
+    return CanPresentFieldMotion(gpu, alpha);
 }
 
 PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
@@ -413,6 +403,10 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
     }
     else
     {
+        if (rgb24 == nullptr)
+        {
+            PrepareFractionalMotionForPresent(cmd);
+        }
         ResolveAllActiveMsaaTargets(cmd);
         BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, rgb24);
     }
@@ -443,7 +437,7 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
         {
             (void)EnsureWideTarget();
         }
-        if (CurrentRasterSettings() != applied)
+        if (CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty)
         {
             ReplayRecordedFrames();
         }
@@ -810,6 +804,7 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
         Draw_FlushBuffer();
         if (auto* cmd = AcquireCmd())
         {
+            PrepareFractionalMotionForPresent(cmd);
             ResolveAllActiveMsaaTargets(cmd);
             const auto view = ResolvePresentSource(nullptr);
             const auto& rect = view.full_src;
@@ -863,6 +858,10 @@ extern "C"
         Draw_FlushBuffer();
         if (SDL_GPUCommandBuffer* cmd = AcquireCmd())
         {
+            if (!ActiveGpu().display_rgb24)
+            {
+                PrepareFractionalMotionForPresent(cmd);
+            }
             ResolveAllActiveMsaaTargets(cmd);
         }
         if (ActiveGpu().display_rgb24)

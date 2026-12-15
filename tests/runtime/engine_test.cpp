@@ -632,7 +632,7 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return 4;
     }
-    if (spec.id == "video.widescreen")
+    if (spec.id == "video.widescreen" || spec.id == "video.texture_policy")
     {
         return 0;
     }
@@ -802,9 +802,10 @@ void CheckSteamDeckLookPreset()
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK(settings.window_width == 1100U && settings.window_height == 700U &&
           settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation);
+          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1);
     ApplyVanillaSettings(settings);
-    CHECK(!settings.motion_interpolation && !settings.precise_geometry);
+    CHECK(settings.motion_interpolation == 0 && !settings.precise_geometry &&
+          settings.texture_policy == 0);
 }
 
 void CheckHdPresets(const fs::path& folder)
@@ -817,8 +818,9 @@ void CheckHdPresets(const fs::path& folder)
     CHECK(settings.internal_res == 2U && settings.texture_scale == 2 &&
           settings.texture_scale_algo == static_cast<int>(frontend::TextureScaleAlgo::OmniScale) &&
           settings.aa_mode == static_cast<int>(frontend::AntiAliasMode::Off));
-    CHECK(settings.texture_policy == 0 && settings.widescreen_mode == 4 &&
-          settings.motion_interpolation && settings.precise_geometry && settings.vsync_mode == 1);
+    CHECK(settings.texture_policy == 3 && settings.widescreen_mode == 4 &&
+          settings.motion_interpolation == 1 && settings.precise_geometry &&
+          settings.vsync_mode == 1);
     CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear) &&
           settings.post_aa_mode == static_cast<int>(frontend::PostAaMode::Fxaa));
     const auto file = folder / "modern-hd.toml";
@@ -832,10 +834,11 @@ void CheckHdPresets(const fs::path& folder)
     CHECK(ApplySettingAssignment(settings, "video.look_preset=glow_hd"));
     CHECK(settings.display_effect == static_cast<int>(frontend::DisplayEffect::SelectiveGlow) &&
           settings.texture_scale_algo == static_cast<int>(frontend::TextureScaleAlgo::Xbrz));
-    CHECK(settings.texture_scale == 2 && settings.texture_policy == 0);
+    CHECK(settings.texture_scale == 2 && settings.texture_policy == 3);
     CHECK(ApplySettingAssignment(settings, "video.look_preset=hd_light"));
-    CHECK(settings.internal_res == 2U && settings.aa_mode == 0 && !settings.motion_interpolation &&
-          settings.display_effect == 0 && settings.texture_policy == 1);
+    CHECK(settings.internal_res == 2U && settings.aa_mode == 0 &&
+          settings.motion_interpolation == 0 && settings.display_effect == 0 &&
+          settings.texture_policy == 1);
     CHECK(settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr");
 }
 
@@ -1151,8 +1154,53 @@ footstep_particles = true
     CHECK(!saved.water_effects && !saved.footstep_particles);
 }
 
+void CheckSmartPolicyAndMotionModes(const fs::path& folder)
+{
+    const Settings defaults{};
+    CHECK(defaults.texture_policy == static_cast<int>(frontend::TexturePolicy::Smart));
+    CHECK(defaults.motion_interpolation == 0);
+    CHECK(defaults.light_intensity == 65 && defaults.light_reach == 80 &&
+          defaults.shadow_strength == 80);
+
+    const auto file = folder / "motion-compat.toml";
+    std::ofstream(file) << "[video]\nmotion_interpolation = true\ntexture_policy = \"smart\"\n";
+    auto loaded = ReadSettings(file);
+    CHECK(loaded.motion_interpolation == 1);
+    CHECK(loaded.texture_policy == static_cast<int>(frontend::TexturePolicy::Smart));
+
+    std::ofstream(file) << "[video]\nmotion_interpolation = false\n";
+    CHECK(ReadSettings(file).motion_interpolation == 0);
+
+    constexpr std::array<std::pair<std::string_view, int>, 4> kModes = {
+        {{"off", 0}, {"standard", 1}, {"smooth", 2}, {"fluid", 3}}};
+    for (const auto& [name, value] : kModes)
+    {
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, std::format("video.motion_interpolation={}", name)));
+        CHECK(s.motion_interpolation == value);
+        CHECK(SaveSettings(file, s));
+        CHECK(ReadSettings(file).motion_interpolation == value);
+        Settings by_num{};
+        CHECK(ApplySettingAssignment(by_num, std::format("video.motion_interpolation={}", value)));
+        CHECK(by_num.motion_interpolation == value);
+    }
+    CHECK(ApplySettingAssignment(loaded, "video.motion_interpolation=true"));
+    CHECK(loaded.motion_interpolation == 1);
+    CHECK(ApplySettingAssignment(loaded, "video.motion_interpolation=false"));
+    CHECK(loaded.motion_interpolation == 0);
+
+    for (const std::string_view preset : {"crisp_hd", "hd2d_warm", "remastered", "cinematic_gi"})
+    {
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
+        CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
+              s.weather == 0);
+    }
+}
+
 void CheckSceneLighting(const fs::path& folder)
 {
+    CheckSmartPolicyAndMotionModes(folder);
     const auto file = folder / "lighting.toml";
     CheckSceneLightingRoundTrip(file);
     std::ofstream(file) << "[video]\nradiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";

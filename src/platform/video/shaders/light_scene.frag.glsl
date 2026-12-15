@@ -27,14 +27,16 @@ void main()
     vec3 base = texelFetch(scene, ivec2(srcRect.xy + vUv * srcRect.zw), 0).rgb;
     float luma = dot(base, vec3(0.2126, 0.7152, 0.0722));
     float peak = max(material.r, max(material.g, material.b));
+    bool battle = (int(params.w) & 16) != 0;
     // High emissive threshold so only genuine torches, campfires, lamps, and bright spells emit.
-    float emission = smoothstep(0.45, 0.85, peak);
+    float emission = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
     float opacity = 1.0 - smoothstep(0.012, params.x == 2.0 ? 0.095 : 0.16, luma);
     if (material.a < 0.9)
         opacity = max(opacity, 0.24);
     else if (material.a < 0.98)
         opacity = max(opacity, 0.34);
-    // Convert emission strictly into linear light space before Radiance Cascades raymarching.
-    vec3 emitLinear = srgbToLinear(material.rgb) * emission;
+    // Convert emission strictly into linear light space and attenuate battle spell radiance.
+    float battleAtten = battle ? 0.25 : 1.0;
+    vec3 emitLinear = srgbToLinear(material.rgb) * emission * battleAtten;
     light = vec4(emitLinear, max(opacity, emission));
 }

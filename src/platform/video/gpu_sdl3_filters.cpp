@@ -3,6 +3,7 @@
 #include "gpu_sdl3_internal.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
+#include "platform/window/host.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
 
@@ -188,7 +189,8 @@ float CompositeFlags(const GpuContext& gpu, bool sources, SceneEnvironment regio
                               (c.light_shafts && sources ? kShafts : 0U));
 }
 
-LightView MakeLightView(const PassSource& src, bool radiance, bool sources, SceneEnvironment region)
+LightView MakeLightView(const PassSource& src, bool radiance, bool sources, SceneEnvironment region,
+                        float fade)
 {
     const auto& gpu = ActiveGpu();
     const int scale =
@@ -206,10 +208,11 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
     const int origin_y = src.rect.y / scale;
     ubo.tex_w = static_cast<float>(origin_x);
     ubo.tex_h = static_cast<float>(origin_y);
-    ubo.disp_h = gpu.present.soft_shadows
-                     ? static_cast<float>(gpu.present.light_controls.shadow_strength) * kPercent
-                     : 0.0F;
-    ubo.disp_w = static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent;
+    ubo.disp_h =
+        gpu.present.soft_shadows
+            ? static_cast<float>(gpu.present.light_controls.shadow_strength) * kPercent * fade
+            : 0.0F;
+    ubo.disp_w = static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade;
     ubo.pad = CompositeFlags(gpu, sources, region);
     constexpr float kBattleReach = 0.65F;
     const float reach = static_cast<float>(gpu.present.light_controls.light_reach) * kPercent;
@@ -302,7 +305,7 @@ bool CanLightScene(const PostPassResource& mask, int page_y)
 
 SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
                                SDL_GPUTexture* src, SDL_GPUTexture* mask, SDL_GPUTexture* light,
-                               float sun_phase)
+                               float sun_phase, float cam_yaw, std::uint32_t frame, float fade)
 {
     auto& slot = PostPass(PostSlot::LightAo);
     auto* target = EnsurePostTarget(slot, static_cast<unsigned>(view.rect.w),
@@ -316,21 +319,28 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
     auto* sampler = ActiveGpu().res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
         {{src, sampler}, {mask, sampler}, {light, ActiveGpu().res.linear_sampler.Get()}}};
-    const FieldUbo ubo{.base = view.ubo, .extra_x = sun_phase};
+    const FieldUbo ubo{
+        .base = view.ubo,
+        .extra_x = sun_phase,
+        .extra_y = cam_yaw,
+        .extra_z = static_cast<float>(frame),
+        .extra_w = fade,
+    };
     DrawFullscreenPassUbo(cmd, pipe, target, false, view.rect, inputs, &ubo,
                           static_cast<Uint32>(sizeof(ubo)));
     return target;
 }
 
 void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
-                       SDL_GPUTexture* mask, float sun_phase)
+                       SDL_GPUTexture* mask, float sun_phase, float cam_yaw, std::uint32_t frame,
+                       float fade)
 {
     auto* light = GatherLighting(cmd, view, src.tex, mask);
     if (!light)
     {
         return;
     }
-    auto* gather = GatherAoShadow(cmd, view, src.tex, mask, light, sun_phase);
+    auto* gather = GatherAoShadow(cmd, view, src.tex, mask, light, sun_phase, cam_yaw, frame, fade);
     auto& slot = PostPass(PostSlot::LightComposite);
     const auto w = static_cast<unsigned>(src.rect.w);
     const auto h = static_cast<unsigned>(src.rect.h);
@@ -392,25 +402,70 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     src = {target, dst, w, h};
 }
 
+float UpdateSceneFade(GpuContext& gpu, SceneEnvironment region) noexcept
+{
+    const std::uint64_t tick = CurrentVideoTick();
+    constexpr std::uint64_t kMaxFadeGap = 60U;
+    constexpr float kFadePerTick = 0.125F;
+    constexpr float kTransitionFadeFloor = 0.25F;
+    if (!gpu.present.scene_fade_valid)
+    {
+        gpu.present.scene_fade = 1.0F;
+        gpu.present.scene_fade_region = region;
+        gpu.present.scene_fade_tick = tick;
+        gpu.present.scene_fade_valid = true;
+        return 1.0F;
+    }
+    const bool prev_out =
+        IsOutside(gpu.present.scene_fade_region) || gpu.present.scene_fade_region == SceneWater;
+    const bool cur_out = IsOutside(region) || region == SceneWater;
+    if (tick > gpu.present.scene_fade_tick)
+    {
+        const std::uint64_t dt = tick - gpu.present.scene_fade_tick;
+        if (prev_out != cur_out && dt <= kMaxFadeGap)
+        {
+            gpu.present.scene_fade = std::min(gpu.present.scene_fade, kTransitionFadeFloor);
+        }
+        else
+        {
+            gpu.present.scene_fade =
+                std::min(1.0F, gpu.present.scene_fade + (static_cast<float>(dt) * kFadePerTick));
+        }
+        gpu.present.scene_fade_tick = tick;
+        gpu.present.scene_fade_region = region;
+    }
+    else if (tick < gpu.present.scene_fade_tick)
+    {
+        gpu.present.scene_fade = 1.0F;
+        gpu.present.scene_fade_tick = tick;
+        gpu.present.scene_fade_region = region;
+    }
+    return gpu.present.scene_fade;
+}
+
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
-    const auto& gpu = ActiveGpu();
+    auto& gpu = ActiveGpu();
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
     const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
+        gpu.present.scene_fade_valid = false;
+        gpu.present.scene_fade = 1.0F;
         return;
     }
     const auto page = static_cast<std::size_t>(page_y / (kWideBaseHeight / 2));
     const auto& field = gpu.present.environment[page];
+    const float fade = UpdateSceneFade(gpu, field.region);
     const bool radiance = gpu.present.radiance_cascades && gpu.present.light_sources[page];
-    const auto view = MakeLightView(src, radiance, gpu.present.light_sources[page], field.region);
+    const auto view =
+        MakeLightView(src, radiance, gpu.present.light_sources[page], field.region, fade);
     const float sun_phase = DayPhaseNorm(field, gpu.present.field_effects);
     auto* mask = slot.target.Get();
     if (radiance || gpu.present.soft_shadows || gpu.present.light_controls.Enabled())
     {
-        CompositeLighting(cmd, src, view, mask, sun_phase);
+        CompositeLighting(cmd, src, view, mask, sun_phase, field.cam_yaw, field.frame, fade);
     }
     RunFieldEffects(cmd, src, view.ubo, mask, field, sun_phase);
 }

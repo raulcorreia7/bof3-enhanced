@@ -13,6 +13,12 @@ layout(set = 3, binding = 0) uniform LightAoUbo
 layout(location = 0) out vec4 result;
 
 const float kTwoPi = 6.28318530718;
+const float kDefaultSunAzimuth = 0.95;
+
+float interleavedGradientNoise(vec2 p)
+{
+    return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715))));
+}
 
 vec3 srgbToLinear(vec3 c)
 {
@@ -43,61 +49,114 @@ float energy(vec2 p, vec2 radMax, vec2 invRadSize)
     return max(incoming.r, max(incoming.g, incoming.b));
 }
 
-vec2 shadowSlope(vec2 p, int flags, vec2 radMax, vec2 invRadSize, out float strength)
+vec2 shadowDirection(vec2 p, int flags, vec2 radMax, vec2 invRadSize, out float strength,
+                     out float shadowLen)
 {
-    vec2 slope = (flags & 1) != 0 ? vec2(0.60, 1.45) : vec2(0.40, 1.25);
+    bool longShadow = (flags & 1) != 0;
+    float yaw = extra.y;
+    shadowLen = longShadow ? 1.05 : 0.72;
+    vec2 worldDir;
     if (extra.x >= 0.0)
     {
-        float azimuth = extra.x * kTwoPi;
-        float lateral = cos(azimuth);
-        slope.x = (0.12 + lateral * 0.82) * (slope.y > 1.3 ? 1.0 : 0.6);
-        slope.y = 1.0 + (slope.y - 1.0) * (0.65 + 0.60 * abs(lateral));
+        float sunAz = extra.x * kTwoPi;
+        float sunAlt = sin(sunAz);
+        // Tilted ecliptic in world XZ so dawn casts ESE, noon short south, and dusk WSW.
+        worldDir = vec2(cos(sunAz) * 0.92, 0.56 + 0.28 * sunAlt);
+        shadowLen *= mix(1.08, 0.58, smoothstep(-0.25, 0.85, sunAlt));
     }
+    else
+    {
+        // Chosen so BoF3's default 45-degree camera yaw projects a classic diagonal shadow.
+        worldDir = vec2(0.92, 0.10);
+    }
+    // Rotate world-space shadow vector by camera yaw, then foreshorten Y for isometric pitch.
+    float cy = cos(yaw);
+    float sy = sin(yaw);
+    vec2 dir = vec2(worldDir.x * cy - worldDir.y * sy,
+                    (worldDir.x * sy + worldDir.y * cy) * 0.64);
     strength = 0.0;
     if (params.x > 0.0)
     {
-        vec2 dx = vec2(14.0, 0.0);
-        vec2 dy = vec2(0.0, 12.0);
-        vec2 gradient = vec2(energy(p - dx, radMax, invRadSize) - energy(p + dx, radMax, invRadSize),
-                             energy(p - dy, radMax, invRadSize) - energy(p + dy, radMax, invRadSize));
+        vec2 dxNear = vec2(6.0, 0.0);
+        vec2 dyNear = vec2(0.0, 6.0);
+        vec2 dxFar = vec2(14.0, 0.0);
+        vec2 dyFar = vec2(0.0, 12.0);
+        vec2 gNear = vec2(energy(p - dxNear, radMax, invRadSize) -
+                              energy(p + dxNear, radMax, invRadSize),
+                          energy(p - dyNear, radMax, invRadSize) -
+                              energy(p + dyNear, radMax, invRadSize));
+        vec2 gFar = vec2(energy(p - dxFar, radMax, invRadSize) -
+                             energy(p + dxFar, radMax, invRadSize),
+                         energy(p - dyFar, radMax, invRadSize) -
+                             energy(p + dyFar, radMax, invRadSize));
+        vec2 gradient = gNear * 0.60 + gFar * 0.40;
         float contrast = length(gradient);
-        strength = smoothstep(0.008, 0.075, contrast);
-        vec2 direction = gradient / max(contrast, 0.001);
-        slope = mix(slope, vec2(0.80 * direction.x, slope.y + 0.18 * direction.y), strength);
+        strength = smoothstep(0.0015, 0.025, contrast);
+        vec2 localDir = gradient / max(contrast, 1e-4);
+        localDir.y *= 0.55;
+        dir = mix(dir, localDir, strength * 0.92);
     }
-    return slope;
+    return dir;
 }
 
 float contact(vec2 p, int flags, vec2 radMax, vec2 invRadSize)
 {
+    bool longShadow = (flags & 1) != 0;
     float strength;
-    vec2 slope = shadowSlope(p, flags, radMax, invRadSize, strength);
-    int taps = (flags & 1) != 0 ? 28 : 14;
+    float shadowLen;
+    vec2 baseDir = shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen);
+    float ign = interleavedGradientNoise(p);
+    int rays = longShadow ? 3 : 2;
+    int taps = longShadow ? 22 : 12;
     float invTaps = 1.0 / float(taps);
+    float stepStride = longShadow ? 1.35 : 1.05;
     float coverage = 0.0;
     float relief = 0.0;
 
-    for (int i = 1; i <= taps; ++i)
+    for (int r = 0; r < rays; ++r)
     {
-        float h = float(i + max(i - 14, 0));
-        float tag = surface(p - slope * h).a;
-        if (tag < 0.1)
-            break;
-        float falloff = 1.0 - float(i) * invTaps;
-        if (tag > 0.9 && tag < 0.98)
+        float rayFrac = (float(r) + 0.5) / float(rays) - 0.5;
+        float rayAngle = rayFrac + (ign - 0.5) * (0.65 / float(rays));
+        float rayCov = 0.0;
+        float rayRel = 0.0;
+
+        for (int i = 1; i <= taps; ++i)
         {
-            relief += max(0.0, 1.0 - h * 2.0 * invTaps);
+            float fracH = float(i) * invTaps;
+            float h = max(0.35, (float(i) - 0.75 + 0.5 * ign) * stepStride);
+            // PCSS-style penumbra: tight at the feet, spreading smoothly with caster height.
+            float spread = rayAngle * (0.14 + 0.36 * fracH);
+            float cs = cos(spread);
+            float sn = sin(spread);
+            vec2 rdir = vec2(baseDir.x * cs - baseDir.y * sn, baseDir.x * sn + baseDir.y * cs);
+            vec2 slope = vec2(rdir.x * shadowLen, max(0.32, 1.0 + rdir.y * shadowLen));
+            float tag = surface(p - slope * h).a;
+            if (tag < 0.1)
+                break;
+            float falloff = 1.0 - fracH;
+            if (tag > 0.9 && tag < 0.98)
+            {
+                rayRel += max(0.0, 1.0 - fracH * 1.15);
+            }
+            else if (tag <= 0.9)
+            {
+                float height = tag * 128.0 - 32.0;
+                float bandLo = 0.55 + 1.0 * fracH;
+                float bandHi = 2.4 + 2.4 * fracH;
+                rayCov += (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff;
+            }
         }
-        else if (tag <= 0.9)
-        {
-            float height = tag * 128.0 - 32.0;
-            coverage += (1.0 - smoothstep(0.4, 2.6, abs(height - h))) * falloff;
-        }
+        coverage += rayCov;
+        relief += rayRel;
     }
-    // Restrained soft shadow density so retail PS1 ground shadows never double-darken.
-    float density = (flags & 1) != 0 ? 0.24 : 0.17;
-    float silhouette = smoothstep(0.0, 3.8, coverage);
-    return (density + 0.04 * strength) * max(silhouette, 0.52 * smoothstep(0.0, 4.0, relief));
+
+    float invRays = 1.0 / float(rays);
+    coverage *= invRays;
+    relief *= invRays;
+    // Smooth soft shadow density so shadows read clearly without double-darkening black ovals.
+    float density = longShadow ? 0.42 : 0.30;
+    float silhouette = smoothstep(0.0, 2.8, coverage);
+    return (density + 0.08 * strength) * max(silhouette, 0.55 * smoothstep(0.0, 3.2, relief));
 }
 
 // Height-gated, edge-aware ground ambient occlusion with anti-double-darkening.
@@ -110,7 +169,7 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
         vec2( 0.7071, -0.7071), vec2(-0.7071, -0.7071),
         vec2( 0.7071,  0.7071), vec2(-0.7071,  0.7071));
     float baseLuma = dot(base, vec3(0.2126, 0.7152, 0.0722));
-    float darkGate = smoothstep(0.08, 0.35, baseLuma);
+    float darkGate = smoothstep(0.05, 0.22, baseLuma);
     if (darkGate <= 0.001)
         return 0.0;
 
@@ -147,16 +206,14 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
     return min(shade, 0.18) * darkGate;
 }
 
-vec3 shafts(vec2 p, vec2 maskToSrc)
+vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
 {
-    vec2 dir = vec2(1.0, -2.0);
-    if (extra.x >= 0.0)
-    {
-        float lateral = cos(extra.x * kTwoPi);
-        dir.x = clamp(0.2 + lateral * 1.1, -1.2, 1.2);
-    }
+    bool battle = (flags & 16) != 0;
+    float azimuth = (extra.x >= 0.0 ? extra.x * kTwoPi : kDefaultSunAzimuth) + extra.y;
+    vec2 dir = vec2(clamp(cos(azimuth) * 1.15, -1.2, 1.2), -2.0);
     vec3 scatter = vec3(0.0);
     float visibility = 1.0;
+    float battleAtten = battle ? 0.25 : 1.0;
     for (int i = 1; i <= 10; ++i)
     {
         vec2 q = p + dir * float(i);
@@ -164,14 +221,14 @@ vec3 shafts(vec2 p, vec2 maskToSrc)
         if (tap.a < 0.1)
             break;
         float peak = max(tap.r, max(tap.g, tap.b));
-        float emitGate = smoothstep(0.45, 0.85, peak);
-        scatter += visibility * srgbToLinear(tap.rgb) * emitGate;
+        float emitGate = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
+        scatter += visibility * srgbToLinear(tap.rgb) * emitGate * battleAtten;
         float luma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
         visibility *= smoothstep(0.02, 0.14, luma) * (tap.a < 0.9 ? 0.52 : 0.90);
         if (visibility < 0.04)
             break;
     }
-    return min(scatter * 0.036 * params.z, vec3(0.14));
+    return min(scatter * 0.022 * params.z, vec3(0.08));
 }
 
 void main()
@@ -185,11 +242,12 @@ void main()
     }
 
     int flags = int(params.w);
+    float fade = clamp(extra.w, 0.0, 1.0);
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
     float shadow = 0.0;
     bool ground = material.a > 0.98;
 
-    if (ground)
+    if (ground && fade > 0.0)
     {
         vec3 base = colorAt(p, maskToSrc);
         if (params.y > 0.0)
@@ -197,15 +255,16 @@ void main()
             vec2 radMax = params.x > 0.0 ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
             vec2 invRadSize = params.x > 0.0 ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
             float baseLuma = dot(base, vec3(0.2126, 0.7152, 0.0722));
-            float darkGate = smoothstep(0.06, 0.30, baseLuma);
-            shadow = min(contact(p, flags, radMax, invRadSize) * params.y * darkGate, 0.42);
+            float darkGate = smoothstep(0.04, 0.20, baseLuma);
+            shadow = min(contact(p, flags, radMax, invRadSize) * params.y * darkGate, 0.50);
         }
         if ((flags & 2) != 0)
         {
             shadow = max(shadow, occlusion(p, base, maskToSrc));
         }
+        shadow *= fade;
     }
 
-    vec3 shaftLight = (flags & 8) != 0 ? shafts(p, maskToSrc) : vec3(0.0);
+    vec3 shaftLight = (flags & 8) != 0 && fade > 0.0 ? shafts(p, flags, maskToSrc) : vec3(0.0);
     result = vec4(shaftLight, shadow);
 }
