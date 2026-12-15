@@ -200,7 +200,8 @@ private:
     {
         constexpr std::size_t kLookAhead = 8;
         const auto next = m_next + 1;
-        const auto end = next < kFrames ? m_offsets[next] + kLookAhead : m_bytes.size();
+        const auto end = next < kFrames ? m_offsets[static_cast<std::size_t>(next)] + kLookAhead
+                                        : m_bytes.size();
         auto* raw = reinterpret_cast<std::uint8_t*>(m_bytes.data());
         plm_buffer_write(m_buffer, raw + m_sent, end - m_sent);
         m_sent = end;
