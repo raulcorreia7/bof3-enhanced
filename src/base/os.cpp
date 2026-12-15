@@ -546,6 +546,20 @@ void SetHighResolutionTimerSlack() noexcept
 #endif
 }
 
+std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::error_code& ec)
+{
+#if CORE_PLATFORM_WINDOWS
+    // MinGW can report a directory link as its target. Reject junctions as well.
+    const auto attributes = GetFileAttributesW(path.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        ec.clear();
+        return std::filesystem::file_status(std::filesystem::file_type::symlink);
+    }
+#endif
+    return std::filesystem::symlink_status(path, ec);
+}
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     if (mode == nullptr)
@@ -553,6 +567,22 @@ std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* 
         return nullptr;
     }
 #if CORE_PLATFORM_WINDOWS
+    // The legacy MinGW CRT does not implement fopen's exclusive-create flag.
+    if (std::string_view(mode) == "wbx")
+    {
+        const int fd = _wopen(file_path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
+                              _S_IREAD | _S_IWRITE);
+        if (fd < 0)
+        {
+            return nullptr;
+        }
+        auto* file = _fdopen(fd, "wb");
+        if (file == nullptr)
+        {
+            _close(fd);
+        }
+        return file;
+    }
     std::wstring wmode;
     for (const char* p = mode; *p != '\0'; ++p)
     {

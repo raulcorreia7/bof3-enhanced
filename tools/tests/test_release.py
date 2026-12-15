@@ -137,12 +137,13 @@ class ReleasePackagingTest(unittest.TestCase):
             if DECOMP is not None:
                 cache_lines.append(f"BOF3_DECOMP_DIR:PATH={DECOMP}")
             (build_dir / "CMakeCache.txt").write_text(
-                "\n".join(cache_lines) + "\n", encoding="utf-8"
+                "\n".join(cache_lines) + "\n", encoding="utf-8", newline="\n"
             )
             (build_dir / "CPackConfig.cmake").write_text(
                 'set(CPACK_GENERATOR "TGZ")\n'
                 'set(CPACK_PACKAGE_FILE_NAME "bof3-enhanced-0.0.0-test")\n',
                 encoding="utf-8",
+                newline="\n",
             )
             fake_bin = tmp_path / "bin"
             fake_bin.mkdir()
@@ -157,9 +158,10 @@ class ReleasePackagingTest(unittest.TestCase):
                 'mkdir -p "$dist"\n'
                 ': > "$dist/bof3-enhanced-0.0.0-test.tar.gz"\n',
                 encoding="utf-8",
+                newline="\n",
             )
             cpack.chmod(cpack.stat().st_mode | stat.S_IXUSR)
-            env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}")
+            env = dict(os.environ, PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
             engine_notice = notices.render_notices(
                 REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="engine"
@@ -170,23 +172,23 @@ class ReleasePackagingTest(unittest.TestCase):
             (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
             (build_dir / "NOTICE-game").write_text(game_notice, encoding="utf-8")
             ok = subprocess.run(
-                ["bash", str(package_sh), str(build_dir), "enhanced"],
+                ["bash", package_sh.as_posix(), build_dir.as_posix(), "enhanced"],
                 env=env,
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(ok.returncode, 0, ok.stderr)
-            self.assertEqual(
-                ok.stdout.strip(),
-                str(build_dir / "dist/bof3-enhanced-0.0.0-test.tar.gz"),
-            )
+            archive = ok.stdout.strip()
+            if os.name == "nt":
+                archive = subprocess.check_output(["cygpath", "-w", archive], text=True).strip()
+            self.assertEqual(Path(archive), build_dir / "dist/bof3-enhanced-0.0.0-test.tar.gz")
 
             combined_notice = notices.render_notices(
                 REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="all"
             )
             (build_dir / "NOTICE").write_text(combined_notice, encoding="utf-8")
             bad_engine = subprocess.run(
-                ["bash", str(package_sh), str(build_dir), "enhanced"],
+                ["bash", package_sh.as_posix(), build_dir.as_posix(), "enhanced"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -196,7 +198,7 @@ class ReleasePackagingTest(unittest.TestCase):
             (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
             (build_dir / "NOTICE-game").write_text("stale\n", encoding="utf-8")
             bad_game = subprocess.run(
-                ["bash", str(package_sh), str(build_dir), "enhanced"],
+                ["bash", package_sh.as_posix(), build_dir.as_posix(), "enhanced"],
                 env=env,
                 capture_output=True,
                 text=True,

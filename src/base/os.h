@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #if defined(_WIN32)
@@ -138,6 +139,9 @@ void CloseFileRaw(int fd) noexcept;
 void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
 
 void SetHighResolutionTimerSlack() noexcept;
+
+[[nodiscard]] std::filesystem::file_status LinkStatus(const std::filesystem::path& path,
+                                                      std::error_code& ec);
 
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode);
 

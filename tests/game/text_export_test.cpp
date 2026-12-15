@@ -95,7 +95,12 @@ void Export()
     constexpr std::array<psx::DiscCatalogEntry, 1> kFiles{{{"BIN/TEMP.EMI", 0, 4096, "", false}}};
     const psx::DiscCatalog catalog{"SLUS-00422", kFiles};
     std::string report;
-    Check(game::ExportText(disc, catalog, root / "out", report));
+    const bool exported = game::ExportText(disc, catalog, root / "out", report);
+    if (!exported)
+    {
+        std::fprintf(stderr, "%s\n", report.c_str());
+    }
+    Check(exported);
     const auto data = core::ReadFileBytes(root / "out/slus-00422.bin.temp.emi.0.dialogue.toml");
     if (!data)
     {

@@ -4,6 +4,7 @@
 #include "base/hash.h"
 #include "base/localization.h"
 #include "base/log.h"
+#include "base/os.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/v1/manifest.h"
 #include "runtime/settings/options.h"
@@ -237,7 +238,7 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
     const auto stage = m_directory / std::format(".bof3-{}.install", id);
     std::error_code ec;
     if (!core::EnsureParentDir(file) ||
-        !std::filesystem::is_directory(std::filesystem::symlink_status(m_directory, ec)) ||
+        !std::filesystem::is_directory(core::LinkStatus(m_directory, ec)) ||
         !CanAddMod(m_directory, id) || !std::filesystem::create_directory(stage, ec))
     {
         return false;
