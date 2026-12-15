@@ -16,11 +16,11 @@ kept = "include and src of Common, Ast, Bytecode, Compiler and VM, the licences,
 tree_sha256 = "013d6e22745c9e2810b6bfa46dc3990d1ac732099442c13aade79638a92a18ac"
 
 [tomlplusplus]
-version = "f01322e6168e5f64474dd2168ba52837d28726b4"
+version = "9df962aa58ccb34fbb605bc0f008d56a9257e1bc"
 url = "https://github.com/marzer/tomlplusplus"
-commit = "f01322e6168e5f64474dd2168ba52837d28726b4"
+commit = "9df962aa58ccb34fbb605bc0f008d56a9257e1bc"
 kept = "include and LICENSE"
-tree_sha256 = "2c704241b011512c9b07d824c738415696c74f65ffaf13376f72d4c8927c1130"
+tree_sha256 = "3afda53535973eab965b5a9d20675bf494d37de8442b4ca9d0daa97638a2bf5a"
 
 [minicoro]
 version = "02dad0f8b7cbb12fe6e216ae7a76db15ca55cd7b"
