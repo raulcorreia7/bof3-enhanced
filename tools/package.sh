@@ -38,12 +38,12 @@ decomp_dir="$(sed -n 's/^BOF3_DECOMP_DIR:[^=]*=//p' "$build_dir/CMakeCache.txt" 
 if [ -n "$decomp_dir" ]; then
     decomp_args+=(--decomp "$decomp_dir")
 fi
-engine_notice_args=(--scope engine "${decomp_args[@]}")
+engine_notice_args=(--scope engine ${decomp_args[@]+"${decomp_args[@]}"})
 if grep -q '^BOF3_SDL:BOOL=OFF$' "$build_dir/CMakeCache.txt" 2>/dev/null; then
     engine_notice_args+=(--no-sdl)
 fi
 python3 "$(dirname "$0")/notices.py" "${engine_notice_args[@]}" --check "$build_dir/NOTICE" >&2
-python3 "$(dirname "$0")/notices.py" --scope game "${decomp_args[@]}" --check "$build_dir/NOTICE-game" >&2
+python3 "$(dirname "$0")/notices.py" --scope game ${decomp_args[@]+"${decomp_args[@]}"} --check "$build_dir/NOTICE-game" >&2
 
 case "$(sed -n 's/^set(CPACK_GENERATOR "\(.*\)")$/\1/p' "$enhanced_config")" in
     ZIP) extension=zip ;;
