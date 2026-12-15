@@ -137,6 +137,27 @@ static void TestInvalidRowsAreRejected(void)
     CHECK(Apply(&fake));
     CHECK(fake.rejected == 0);
     g_GameShopStock[0] = retail_shop;
+
+    {
+        const DataTable* area_loads = DataTables_Find(HOOK_ROW_AREA_LOADS);
+        const DataTable* regions = DataTables_Find(HOOK_ROW_WORLD_MAP_REGIONS);
+        const DataTable* destinations = DataTables_Find(HOOK_ROW_WORLD_MAP_DESTINATIONS);
+        uint8_t zero[128] = {0};
+
+        CHECK(area_loads != NULL && area_loads->size <= sizeof(zero));
+        CHECK(regions != NULL && regions->size <= sizeof(zero));
+        CHECK(destinations != NULL && destinations->valid == NULL);
+
+        row = (ModRowOverride){zero, 0, area_loads->size};
+        fake = (FakeHost){&row, 1, HOOK_ROW_AREA_LOADS, 0};
+        CHECK(!Apply(&fake));
+        CHECK(fake.rejected == HOOK_ROW_AREA_LOADS);
+
+        row = (ModRowOverride){zero, 0, regions->size};
+        fake = (FakeHost){&row, 1, HOOK_ROW_WORLD_MAP_REGIONS, 0};
+        CHECK(!Apply(&fake));
+        CHECK(fake.rejected == HOOK_ROW_WORLD_MAP_REGIONS);
+    }
 }
 
 int main(void)
