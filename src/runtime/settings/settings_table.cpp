@@ -3150,6 +3150,7 @@ int DetectLookPreset(const Settings& settings) noexcept
 
 void ApplyVanillaSettings(Settings& settings) noexcept
 {
+    constexpr int kVanillaAspectConsolePar = 4;
     for (const SettingSpec& spec : kSettingsTable)
     {
         if (spec.vanilla_off)
@@ -3158,7 +3159,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
         }
     }
     settings.internal_res = 1U;
-    settings.aspect_mode = 4;
+    settings.aspect_mode = kVanillaAspectConsolePar;
     settings.widescreen_mode = 0;
 }
 

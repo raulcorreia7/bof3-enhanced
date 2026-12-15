@@ -3519,7 +3519,7 @@ void DrawLightScene(bool emitter, int source_x = 100, int page = 0)
     draw.isbg = 1;
     PutDrawEnv(&draw);
     ShowBuffer(page);
-    std::array<OT_TYPE, 2> layers{};
+    std::array<std::uint64_t, 2> layers{};
     ClearOTagR(layers.data(), static_cast<int>(layers.size()));
     const auto tile =
         [](OT_TYPE* layer, SDL_Rect rect, std::array<unsigned char, 3> color, bool semi)

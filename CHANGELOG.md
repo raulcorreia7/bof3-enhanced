@@ -6,16 +6,6 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- Enhanced now runs v1 Luau packs with named game records, multi-file scripts, live settings, custom
-  menu buttons, HUD drawing and development reload. See the [mod API](docs/mod-api.md).
-
-### Fixed
-
-- Protect script calls against memory exhaustion, preserve nested callbacks and restore saved script
-  keys containing equals signs and NUL bytes.
-
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -26,6 +16,19 @@ All user-visible changes to the port. The format follows
   Hz / mismatched-refresh VSync pacing and Gamescope/SteamOS modal safety). Added 32-bit Windows x86
   MSVC support alongside Linux x64 and Windows x64, plus on-screen touch controls from
   `TouchPadController`.
+- **For Gamers — Visuals, Lighting & Resolution**: Monitor-native **Auto** defaults for Rendering
+  Resolution, Window Resolution (enumerating monitor modes and standard aspect ratios), Aspect
+  Ratio, Widescreen, and optional HD Opening playback (keeping `--vanilla` strictly 1x / 4:3). Added
+  opt-in **Radiance Cascades GI**, soft shadows, and outdoor lighting (OFF by default on Original),
+  compiled-in **Rewind** (runtime OFF by default) and **AMD FSR 1**, GPU upscalers (OmniScale,
+  8x/16x texture scaling) with subpixel geometry precision (`video.precise_geometry`), automatic
+  software fallback when Vulkan is unavailable, and auto-mounted local `pl_mpeg` 60 fps MPEG-1
+  opening packs from `mods/`.
+- **For Gamers — UI & Title Parity**: Native PSX two-pass `GFX_LAYER_UI` **Settings** title choice
+  matching New Game and Continue across fade-in, focus, circular wrap-around, SFX, and fade-out.
+  Unified explicit **Select-to-Edit** navigation across all tabs, subviews, Party Editor, and mod
+  settings (Confirm enters edit mode, Back reverts, browse Left/Right never mutates values), with
+  unclipped footer layout.
 - **For Gamers — Gameplay & Quality of Life**: Per-ability escalating Examine learn pity, 4-attempt
   escalating Steal pity persisting across battles with per-slot reset, persistent **Always Sort**
   (`qol.always_sort`), per-character **Level Lock** (`cheats.level_lock`), **Free Skill Notes**
@@ -39,30 +42,22 @@ All user-visible changes to the port. The format follows
   world map writes an immediate suspend backup and queues the card save for the next safe field
   frame. Automatic crash backups recover cleanly after unexpected exits, and next-launch sanitized
   `<bundle>.share.zip` crash bundles exclude saves, memory cards, snapshots, and private paths.
-- **For Gamers — Visuals & Audio**: Automatic software rendering fallback when Vulkan is
-  unavailable, GPU upscalers (OmniScale, 8x/16x texture scaling) with subpixel geometry precision
-  (`video.precise_geometry`), sane VSync-on visual presets (**Modern HD** using Sharp Bilinear +
-  FXAA, **HD Light**, **Glow HD**, **Steam Deck**, **Performance**, **Vanilla+**), and bundled MIT
-  `pl_mpeg` 60 fps MPEG-1 opening video playback for private local packs.
-- **For Modders — Mod API v1 & Asset Overrides**: Sandboxed Luau 0.750 mod runtime (hardened with
-  load-stage hook registration, callback snapshotting, and SHA-256 consent keys) with typed
-  `mod.toml`, stable named hook bindings across all hook kinds, boot-time data-table overrides,
-  verified local texture/sound/text replacement packs (`--asset-pack`, extracted disc folder
-  precedence over verified disc image), unified `*.pk4` discovery, and 7 gameplay script packs
-  ported to Mod API v1 in `bof3-mods`.
+- **For Modders — Mod API v1 & Luau Scripting**: Isolated Luau 0.750 v1 packs with named game
+  records, multi-file scripts, live settings, custom menu buttons, HUD drawing, development reload,
+  load-stage hook registration, callback snapshotting, SHA-256 consent keys, verified local
+  texture/sound/text replacement packs (`--asset-pack`), unified `*.pk4` discovery, and 7 gameplay
+  script packs ported to Mod API v1 in `bof3-mods`. See the [mod API](docs/mod-api.md).
 - **For Developers — Architecture & Dependencies**: Retail game code loads as a separate shared
   module (`game.so`, `game.dylib`, or `game.dll`) built from pinned `bof3-decomp` `enhanced`
-  (`96da8fd7cc`, including 11 native battle magic/effect crash fixes and the 64-bit Cyclone softlock
-  fix). Aligned SDL3 to a direct `third_party/SDL` submodule (`release-3.4.22`), updated `lz4`
-  (`v1.11.1`) and `tomlplusplus`, reorganized the source tree (`src/base`, `src/console`,
-  `src/platform`, `src/runtime`, `src/api`, `src/game`, `src/features`, `src/ui`, `src/app`), and
-  added `menu_help_test` & `always_sort_test` regressions.
+  (`42d3b76d36`, including PR #3810 battle-effect/Cyclone fixes and PR #3811 60-file playability and
+  overlay table fixes). Aligned SDL3 to a direct `third_party/SDL` submodule (`release-3.4.22`),
+  updated `lz4` (`v1.11.1`) and `tomlplusplus`, refactored cheats into table-driven handlers,
+  reorganized `src/`, and added `menu_help_test`, `always_sort_test`, and `mod_script_test`.
 
 ### Changed
 
-- Rewind (`BOF3_FEATURE_REWIND`) and AMD FSR 1 (`BOF3_FEATURE_FSR1`) are compiled out by default in
-  0.2.0 while being reworked; legacy `"fsr1"` configs fall back cleanly to Sharp Bilinear, and the
-  default radial wedge 3 uses Screenshot.
+- Rewind (`BOF3_FEATURE_REWIND`) and AMD FSR 1 (`BOF3_FEATURE_FSR1`) are compiled in by default;
+  runtime Rewind stays disabled by default (`rewind_enabled = false`) for zero idle overhead.
 - All visual presets now keep VSync enabled (`vsync_mode = 1`) by default; `--vanilla` stays 100%
   1x/4:3/nearest.
 

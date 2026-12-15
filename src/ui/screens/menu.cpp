@@ -315,11 +315,11 @@ Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx
         {
             st.ClearEdit();
             EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
-            return Result::Changed;
+            return Result::None;
         }
         st.BeginEdit(row_index, r.get());
         EmitSfx(sfx_out, machine::SkinSfxId::Open);
-        return Result::Changed;
+        return Result::None;
     }
     if (r.IsToggle() && r.get && r.set)
     {
@@ -643,7 +643,7 @@ Result NavigateEditingRow(std::vector<Row>& rows, MenuState& st, NavMask fired,
     {
         st.ClearEdit();
         EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
-        return Result::Changed;
+        return Result::None;
     }
     if (const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right); h_dir != 0)
     {
@@ -757,37 +757,43 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* 
     return NavigateRowList(model, st, fired, sfx_out);
 }
 
+Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
+                             machine::SkinSfxId* sfx_out)
+{
+    if (!st.IsEditingRow(b.index))
+    {
+        st.BeginEdit(b.index, row.get());
+        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        return Result::None;
+    }
+    if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
+    {
+        const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
+        const int steps = std::max(1, (row.max - row.min) / std::max(1, row.step));
+        const int v =
+            row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
+        if (v == row.get())
+        {
+            return Result::None;
+        }
+        row.set(v);
+        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+        return Result::Changed;
+    }
+    if (b.value.Contains(pos))
+    {
+        return AdjustRow(row, pos.x < (b.value.x0 + b.value.x1) * kHalf ? -1 : 1, sfx_out);
+    }
+    st.ClearEdit();
+    EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+    return Result::None;
+}
+
 Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::SkinSfxId* sfx_out)
 {
     if (row.IsEditableValue())
     {
-        if (!st.IsEditingRow(b.index))
-        {
-            st.BeginEdit(b.index, row.get());
-            EmitSfx(sfx_out, machine::SkinSfxId::Open);
-            return Result::Changed;
-        }
-        if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
-        {
-            const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
-            const int steps = std::max(1, (row.max - row.min) / std::max(1, row.step));
-            const int v =
-                row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
-            if (v == row.get())
-            {
-                return Result::None;
-            }
-            row.set(v);
-            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
-            return Result::Changed;
-        }
-        if (b.value.Contains(pos))
-        {
-            return AdjustRow(row, pos.x < (b.value.x0 + b.value.x1) * kHalf ? -1 : 1, sfx_out);
-        }
-        st.ClearEdit();
-        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
-        return Result::Changed;
+        return ClickEditableValueRow(row, b, st, pos, sfx_out);
     }
     st.ClearEdit();
     return ActivateRow(row, b.index, st, sfx_out);
@@ -817,6 +823,14 @@ Result HandleSaveGridMouse(const Layout& lay, const Model& model, MenuState& st,
     return Result::None;
 }
 
+bool IsMouseRowTarget(const RowBox& b, std::span<const Row> rows, const MenuState& st,
+                      const Mouse& m, bool moved, bool clicked) noexcept
+{
+    const bool hovered = moved && !st.IsEditing() && b.row.Contains(m.pos);
+    return (clicked || hovered) && std::cmp_less(b.index, rows.size()) &&
+           rows[static_cast<std::size_t>(b.index)].Focusable();
+}
+
 Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m, bool moved,
                        machine::SkinSfxId* sfx_out)
 {
@@ -824,9 +838,7 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
     for (const RowBox& b : lay.rows)
     {
         const bool clicked = m.ClickedIn(b.row);
-        if ((!clicked && (!moved || st.IsEditing() || !b.row.Contains(m.pos))) ||
-            std::cmp_greater_equal(b.index, rows.size()) ||
-            !rows[static_cast<std::size_t>(b.index)].Focusable())
+        if (!IsMouseRowTarget(b, rows, st, m, moved, clicked))
         {
             continue;
         }
@@ -843,7 +855,7 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
     {
         st.ClearEdit();
         EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
-        return Result::Changed;
+        return Result::None;
     }
     return Result::None;
 }
@@ -1009,9 +1021,16 @@ void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st
     const float sub_header_h = has_sub_header ? f * kGameMetrics.header_h : 0.0F;
     const float rows_h = MenuRowsHeight(ActiveRows(model, st), f, true) + sub_header_h;
     const bool save_grid = st.sub_view == SubViewKind::SaveStates;
-    const float bar_h = std::max(f + (sf * kBarPadPx), f + (inner * kDouble));
-    const float help_h = lay.panel.H() >= f * kTwoLineHeight ? bar_h + f : bar_h;
+    const float min_bar_h = f + (sf * kBarPadPx);
+    const float full_bar_h = std::max(min_bar_h, f + (frame_inset * kDouble));
     const float gap = std::max(sf * 5.0F, 6.0F);
+    const float min_body_h =
+        (static_cast<float>(std::min(model.tab_count, static_cast<int>(kMaxMenuTabs)) + 1) * f) +
+        (inner * kDouble);
+    const float max_bar_h =
+        std::max(min_bar_h, (lay.panel.H() - min_body_h - (gap * kDouble)) * kHalf);
+    const float bar_h = std::min(full_bar_h, max_bar_h);
+    const float help_h = lay.panel.H() >= f * kTwoLineHeight ? bar_h + f : bar_h;
     const float chrome_h = help_h + bar_h + (gap * kDouble);
     const float panel_h = lay.panel.H();
     const float body_h = std::max(0.0F, panel_h - chrome_h);
@@ -1093,7 +1112,6 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
         return;
     }
 
-    // Tighten the stack to fit the rail, keeping a full line for each label.
     const Rect rail = lay.rail.Inset(gs ? (frame_inset + (sf * kDouble)) : 0.0F);
     const float min_unit = f / std::min(sm.title_h, sm.tab_h);
     const float unit = core::Clamp((rail.y1 - rail.y0) / units, min_unit, f);
@@ -1563,6 +1581,31 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     }
 }
 
+void DrawValueEditPill(const DrawCtx& ctx, const RowBox& b, bool gs)
+{
+    constexpr float kEditPadPx = 2.0F;
+    constexpr float kEditBorderPx = 1.5F;
+    const float pad = gs ? static_cast<float>(GamePixelScale(ctx.canvas)) * kEditPadPx : kEditPadPx;
+    const Rect pill{b.value.x0 - pad, b.row.y0 + pad, b.value.x1 + pad, b.row.y1 - pad};
+    const float radius = gs ? 0.0F : ctx.radius;
+    ctx.canvas.Fill(pill, ctx.Col(ctx.theme.card_active), radius);
+    ctx.canvas.Border(pill, ctx.Col(ctx.theme.accent), kEditBorderPx, radius);
+}
+
+void DrawValueSlider(const DrawCtx& ctx, const RowBox& b, const Row& r, int v, float cy,
+                     bool editing)
+{
+    constexpr float kThumbFillScale = 0.75F;
+    const float frac =
+        static_cast<float>(v - r.min) / static_cast<float>(std::max(1, r.max - r.min));
+    DrawSliderTrack(ctx.canvas, b.track, frac, ctx.theme, ctx.alpha);
+    const float radius = std::min(b.track.H(), b.track.W() * kHalf);
+    const float x =
+        core::Clamp(b.track.x0 + (b.track.W() * frac), b.track.x0 + radius, b.track.x1 - radius);
+    ctx.canvas.CircleFilled({x, cy}, radius, ctx.Col(editing ? ctx.theme.accent : ctx.theme.rail));
+    ctx.canvas.CircleFilled({x, cy}, radius * kThumbFillScale, ctx.Col(ctx.theme.text_primary));
+}
+
 void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, bool focused,
                   bool editing)
 {
@@ -1571,17 +1614,15 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, b
     const float mid = (b.arrow_l.x1 + b.arrow_r.x0) * kHalf;
     if (editing)
     {
-        const float pad = gs ? static_cast<float>(GamePixelScale(ctx.canvas)) * 2.0F : 2.0F;
-        const Rect pill{b.value.x0 - pad, b.row.y0 + pad, b.value.x1 + pad, b.row.y1 - pad};
-        ctx.canvas.Fill(pill, ctx.Col(ctx.theme.card_active), gs ? 0.0F : ctx.radius);
-        ctx.canvas.Stroke(pill, ctx.Col(ctx.theme.accent), gs ? 0.0F : ctx.radius, 1.5F);
+        DrawValueEditPill(ctx, b, gs);
     }
     const std::string vt = FitUiText(ctx.canvas, r.ValueText(v), ctx.font,
                                      b.arrow_r.x0 - b.arrow_l.x1, ctx.theme, true);
     const float tw = MeasureUiText(ctx.canvas, vt, ctx.font, ctx.theme, true).x;
+    const bool highlight = editing || (gs && focused);
     DrawUiText(ctx.canvas, {mid - (tw * kHalf), ctx.CenterTextY(cy, vt)}, ctx.font,
-               (editing || (gs && focused)) ? ctx.theme.accent : ctx.theme.text_primary, ctx.alpha,
-               vt, ctx.theme, true, editing || (gs && focused));
+               highlight ? ctx.theme.accent : ctx.theme.text_primary, ctx.alpha, vt, ctx.theme,
+               true, highlight);
     ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
     if (editing)
     {
@@ -1590,16 +1631,7 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, b
     }
     if (r.slider && !b.track.Empty())
     {
-        const float frac =
-            static_cast<float>(v - r.min) / static_cast<float>(std::max(1, r.max - r.min));
-        DrawSliderTrack(ctx.canvas, b.track, frac, ctx.theme, ctx.alpha);
-        constexpr float kThumbFillScale = 0.75F;
-        const float radius = std::min(b.track.H(), b.track.W() * kHalf);
-        const float x = core::Clamp(b.track.x0 + (b.track.W() * frac), b.track.x0 + radius,
-                                    b.track.x1 - radius);
-        ctx.canvas.CircleFilled({x, cy}, radius,
-                                ctx.Col(editing ? ctx.theme.accent : ctx.theme.rail));
-        ctx.canvas.CircleFilled({x, cy}, radius * kThumbFillScale, ctx.Col(ctx.theme.text_primary));
+        DrawValueSlider(ctx, b, r, v, cy, editing);
     }
 }
 
@@ -1742,6 +1774,31 @@ void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focus
     }
 }
 
+void DrawSubViewTitle(const DrawCtx& ctx, const Layout& lay, std::string_view title, bool gs)
+{
+    const float hdr_f = ctx.font * MetricsFor(gs).header_font_scale;
+    const float pad = ctx.font * kRowInnerPadFrac;
+    const std::string label =
+        FitUiText(ctx.canvas, title, hdr_f, lay.list.W() - (pad * kDouble), ctx.theme, true);
+    const float y = (lay.list.y0 + lay.row_area.y0) * kHalf;
+    DrawUiText(ctx.canvas, {lay.list.x0 + pad, ctx.CenterTextY(y, label, hdr_f)}, hdr_f,
+               ctx.theme.accent, ctx.alpha, label, ctx.theme, true);
+}
+
+void DrawClippedRow(const DrawCtx& ctx, const RowBox& b, const Row& row, bool focused, bool editing,
+                    bool gs)
+{
+    if (gs)
+    {
+        ctx.canvas.PushClipRect(b.row, true);
+    }
+    DrawSingleRow(ctx, b, row, focused, editing);
+    if (gs)
+    {
+        ctx.canvas.PopClipRect();
+    }
+}
+
 void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st)
 {
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -1749,29 +1806,16 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     const bool gs = ctx.theme.HasGameStyle();
     if (is_sub && !model.sub_title.empty())
     {
-        const float hdr_f = ctx.font * MetricsFor(gs).header_font_scale;
-        const float pad = ctx.font * kRowInnerPadFrac;
-        const std::string label = FitUiText(ctx.canvas, model.sub_title, hdr_f,
-                                            lay.list.W() - (pad * kDouble), ctx.theme, true);
-        const float y = (lay.list.y0 + lay.row_area.y0) * kHalf;
-        DrawUiText(ctx.canvas, {lay.list.x0 + pad, ctx.CenterTextY(y, label, hdr_f)}, hdr_f,
-                   ctx.theme.accent, ctx.alpha, label, ctx.theme, true);
+        DrawSubViewTitle(ctx, lay, model.sub_title, gs);
     }
     ctx.canvas.PushClipRect(lay.row_area, true);
     const int focused_index = ActiveFocusIndex(model, st);
+    const bool list_focused = !st.in_tabs || is_sub;
     for (const RowBox& b : lay.rows)
     {
-        if (gs)
-        {
-            ctx.canvas.PushClipRect(b.row, true);
-        }
-        const bool row_focused = (!st.in_tabs || is_sub) && b.index == focused_index;
-        DrawSingleRow(ctx, b, rows[static_cast<std::size_t>(b.index)], row_focused,
-                      row_focused && st.IsEditingRow(b.index));
-        if (gs)
-        {
-            ctx.canvas.PopClipRect();
-        }
+        const bool row_focused = list_focused && b.index == focused_index;
+        DrawClippedRow(ctx, b, rows[static_cast<std::size_t>(b.index)], row_focused,
+                       row_focused && st.IsEditingRow(b.index), gs);
     }
     ctx.canvas.PopClipRect();
     if (gs && !lay.scrollbar.Empty())
