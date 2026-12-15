@@ -248,15 +248,15 @@ int NormalizeCheatMult(std::int64_t raw)
 
 #if BOF3_FEATURE_VIDEO_FILTERS
 constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
-    {"0", "Auto", 0},
-    {"1", "1x", 1},
-    {"2", "2x", 2},
-    {"3", "3x", 3},
-    {"4", "4x", 4},
-    {"5", "5x", 5},
-    {"6", "6x", 6},
-    {"7", "7x", 7},
-    {"8", "8x", 8},
+    {"0", "Auto (Native)", 0},
+    {"1", "1x (240p)", 1},
+    {"2", "2x (480p)", 2},
+    {"3", "3x (720p)", 3},
+    {"4", "4x (960p)", 4},
+    {"5", "5x (1200p)", 5},
+    {"6", "6x (1440p)", 6},
+    {"7", "7x (1680p)", 7},
+    {"8", "8x (1920p)", 8},
 }};
 #endif
 
@@ -882,15 +882,16 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .cli_group = "Settings",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Basic,
-        .label = "Internal Resolution",
+        .label = "Rendering Resolution",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Draw at N times the PS1 resolution (default: 1; 0 picks for the window)",
-        .menu_help = "Higher resolution sharpens the image. Auto follows the window size.",
-        .default_int = 1,
+        .help = "Draw at N times the PS1 resolution (default: 0 Auto matches the window)",
+        .menu_help = "Higher resolution sharpens the image. Auto (Native) follows the monitor and "
+                     "window size.",
+        .default_int = 0,
         .choices = kInternalResChoices,
-        .menu_choice_count = 5,
+        .menu_choice_count = 9,
         .get_int = &GetUIntField<&Settings::internal_res>,
         .set_int = &SetUIntField<&Settings::internal_res>,
         .normalize_int = &NormalizeInternalRes,
@@ -910,7 +911,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .help = "Picture shape. Original matches the console on a TV, Native uses square pixels, "
                 "Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop "
                 "trims the top and bottom.",
-        .default_int = 4,
+        .default_int = 0,
         .choices = kAspectChoices,
         .get_int = &GetIntField<&Settings::aspect_mode>,
         .set_int = &SetIntField<&Settings::aspect_mode>,
@@ -926,7 +927,7 @@ constexpr auto kSettingsTable = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Render more geometry or automatically match the current display",
-        .default_int = 0,
+        .default_int = 4,
         .choices = kWidescreenChoices,
         .get_int = &GetIntField<&Settings::widescreen_mode>,
         .set_int = &SetIntField<&Settings::widescreen_mode>,
@@ -3156,6 +3157,9 @@ void ApplyVanillaSettings(Settings& settings) noexcept
             ResetVanillaSetting(spec, settings);
         }
     }
+    settings.internal_res = 1U;
+    settings.aspect_mode = 4;
+    settings.widescreen_mode = 0;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept

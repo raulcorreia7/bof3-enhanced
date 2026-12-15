@@ -889,12 +889,122 @@ void AddGameplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
                                         "Restore all port settings and bindings to defaults.")));
 }
 
+std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const OverlayState& ov,
+                                                                    const Settings& st)
+{
+    static constexpr std::array<std::pair<unsigned, unsigned>, 13> kStandardRes = {{
+        {640U, 480U},
+        {960U, 720U},
+        {1280U, 720U},
+        {1280U, 800U},
+        {1280U, 960U},
+        {1440U, 1080U},
+        {1600U, 900U},
+        {1920U, 1080U},
+        {1920U, 1200U},
+        {2560U, 1080U},
+        {2560U, 1440U},
+        {3440U, 1440U},
+        {3840U, 2160U},
+    }};
+    unsigned max_w = 0U;
+    unsigned max_h = 0U;
+    const SDL_DisplayID disp =
+        ov.window != nullptr ? SDL_GetDisplayForWindow(ov.window) : SDL_GetPrimaryDisplay();
+    if (const SDL_DisplayMode* mode = disp != 0U ? SDL_GetDesktopDisplayMode(disp) : nullptr;
+        mode != nullptr && mode->w > 0 && mode->h > 0)
+    {
+        max_w = static_cast<unsigned>(mode->w);
+        max_h = static_cast<unsigned>(mode->h);
+    }
+
+    std::vector<std::pair<unsigned, unsigned>> dims;
+    if (disp != 0U)
+    {
+        int mode_count = 0;
+        if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(disp, &mode_count);
+            modes != nullptr)
+        {
+            for (int i = 0; i < mode_count; ++i)
+            {
+                if (modes[i] != nullptr && modes[i]->w >= 320 && modes[i]->h >= 240)
+                {
+                    dims.emplace_back(static_cast<unsigned>(modes[i]->w),
+                                      static_cast<unsigned>(modes[i]->h));
+                }
+            }
+            SDL_free(modes);
+        }
+    }
+    for (const auto& [w, h] : kStandardRes)
+    {
+        if (max_w == 0U || (w <= max_w && h <= max_h))
+        {
+            dims.emplace_back(w, h);
+        }
+    }
+    if (st.window_width > 0U && st.window_height > 0U)
+    {
+        dims.emplace_back(st.window_width, st.window_height);
+    }
+    std::ranges::sort(dims);
+    dims.erase(std::ranges::unique(dims).begin(), dims.end());
+    return dims;
+}
+
+ui::Row WindowResolutionRow(OverlayState& ov, Settings& st)
+{
+    std::vector<std::pair<unsigned, unsigned>> available;
+    std::vector<std::string> labels;
+    const auto dims = CollectWindowResolutions(ov, st);
+    available.reserve(dims.size() + 1U);
+    labels.reserve(dims.size() + 1U);
+    available.emplace_back(0U, 0U);
+    labels.emplace_back("Auto (Monitor Native)");
+    for (const auto& [w, h] : dims)
+    {
+        available.emplace_back(w, h);
+        labels.push_back(std::format("{}x{}", w, h));
+    }
+
+    return ui::Choice(
+        "Window Resolution", std::move(labels),
+        [&st, available]
+        {
+            for (std::size_t i = 0; i < available.size(); ++i)
+            {
+                if (available[i].first == st.window_width &&
+                    available[i].second == st.window_height)
+                {
+                    return static_cast<int>(i);
+                }
+            }
+            return 0;
+        },
+        [&ov, &st, available](int idx)
+        {
+            if (idx < 0 || !std::cmp_less(idx, available.size()))
+            {
+                return;
+            }
+            const auto [w, h] = available[static_cast<std::size_t>(idx)];
+            st.window_width = w;
+            st.window_height = h;
+            if (ov.window != nullptr && !st.fullscreen && w > 0U && h > 0U)
+            {
+                SDL_SetWindowSize(ov.window, static_cast<int>(w), static_cast<int>(h));
+            }
+        },
+        "Output window size. Auto (Monitor Native) adapts to the active display.");
+}
+
 void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
     const bool vanilla = ov.cfg.vanilla;
     t.rows.push_back(ui::Header("Screen"));
     AppendSettingById(t.rows, st, "video.look_preset", vanilla);
     AppendSettingById(t.rows, st, "video.fullscreen", vanilla);
+    t.rows.push_back(WindowResolutionRow(ov, st));
     AppendSettingById(t.rows, st, "video.internal_res", vanilla);
     AppendSettingById(t.rows, st, "video.aspect", vanilla);
     AppendSettingById(t.rows, st, "video.widescreen", vanilla);

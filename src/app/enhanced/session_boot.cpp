@@ -1272,11 +1272,30 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
         return false;
     }
 #ifdef BOF3_MOD_MANAGER
-    if (!app.options.vanilla && !app.settings.skip_logo && app.options.pack_files)
+    if (!app.options.vanilla && !app.settings.skip_logo)
     {
-        media::InstallOpening(*app.options.pack_files, app.options.opening_tier,
-                              !app.options.unthrottled && !frontend::IsHeadlessMode() &&
-                                  !frontend::IsWindowlessVideoDriver());
+        const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
+                              !frontend::IsWindowlessVideoDriver();
+        if (app.options.pack_files)
+        {
+            media::InstallOpening(*app.options.pack_files, app.options.opening_tier, buffered);
+        }
+        else
+        {
+            PackSet mod_packs;
+            for (const auto& item : app.mods.Items())
+            {
+                if (item.enabled && !item.pack.path.empty())
+                {
+                    std::string err;
+                    (void)mod_packs.AddArchive(item.pack.path, err);
+                }
+            }
+            if (!mod_packs.Empty())
+            {
+                media::InstallOpening(mod_packs, app.options.opening_tier, buffered);
+            }
+        }
     }
 #endif
     return true;
