@@ -1,4 +1,5 @@
 set(_engine_sources
+    asset_cache.cpp
     asset_source.cpp
     diagnostics/build_info.cpp
     diagnostics/crash.cpp
@@ -8,8 +9,10 @@ set(_engine_sources
     input/input_script.cpp
     input/keybindings.cpp
     media/image_decode.cpp
+    media/texture_decode_cache.cpp
     native_mod_loader.cpp
     diagnostics/metrics.cpp
+    perf_loading.cpp
     settings/options.cpp
     saves/save_cli.cpp
     saves/saves.cpp
@@ -24,11 +27,14 @@ set(_engine_sources
 )
 
 set(_engine_headers
+    asset_cache.h
     asset_source.h
     ../app/enhanced/game_main.h
     localization.h
     media/image_decode.h
+    media/texture_decode_cache.h
     native_mod_loader.h
+    perf_loading.h
     utf8.h
     worker.h
 )

@@ -211,6 +211,10 @@ struct Settings
     bool title_settings_shortcut = true;
     int crash_backup_minutes = 0;
     bool fast_cd_load = false;
+    bool loading_turbo = true;
+    bool asset_cache = true;
+    bool async_texture_decode = true;
+    bool async_rewind = true;
     int message_speed = 1;
     bool quick_title = true;
     bool fix_desert_notes = false;

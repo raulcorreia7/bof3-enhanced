@@ -56,7 +56,8 @@ public:
     LoadedNativeMod& operator=(LoadedNativeMod&& other) noexcept;
 
     // Strict trust gate: untrusted/default Mod Store .pk4 packs NEVER auto-load native binaries,
-    // and native plugins require explicit --allow-native-mods (and are always blocked in --vanilla).
+    // and native plugins require explicit --allow-native-mods (and are always blocked in
+    // --vanilla).
     [[nodiscard]] static bool IsAllowed(const NativeModPolicy& policy,
                                         std::string& reason_out) noexcept;
 
@@ -66,7 +67,9 @@ public:
          const machine::SharedLibraryOps& ops, std::string& error_out);
 
     [[nodiscard]] const char* PluginName() const noexcept { return m_descriptor.plugin_name; }
+
     [[nodiscard]] const char* PluginVersion() const noexcept { return m_descriptor.plugin_version; }
+
     [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
 
 private:

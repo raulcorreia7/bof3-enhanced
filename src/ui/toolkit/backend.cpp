@@ -1,5 +1,6 @@
 #include "ui/toolkit/backend.h"
 
+#include "base/arena.h"
 #include "base/math.h"
 #include "engine/localization.h"
 #include "engine/utf8.h"
@@ -312,6 +313,8 @@ struct ManagedNativeTexture
 
 struct NativeDrawList
 {
+    static constexpr std::size_t kFrameScratchBytes = 64UZ * 1024UZ;
+
     std::vector<DrawVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<NativeCmd> cmds;
@@ -319,6 +322,7 @@ struct NativeDrawList
     std::vector<Vec2> tmp_normals;
     std::vector<Vec2> tmp_miters;
     std::vector<std::uint8_t> tmp_seen;
+    core::HeapArena frame_scratch{kFrameScratchBytes};
     Vec2 white_uv{0.0F, 0.0F};
 
     void Reset(Vec2 display_size, Vec2 white)
@@ -328,6 +332,7 @@ struct NativeDrawList
         cmds.clear();
         clip_stack.clear();
         clip_stack.push_back(Rect{0.0F, 0.0F, display_size.x, display_size.y});
+        frame_scratch.Reset();
         white_uv = white;
     }
 
@@ -385,7 +390,14 @@ struct NativeDrawList
         {
             return;
         }
-        std::vector<Vec2> normals(n);
+        const core::ArenaScope scratch_scope(frame_scratch.Get());
+        std::vector<Vec2> normals_fallback;
+        std::span<Vec2> normals = frame_scratch.Get().AllocSpan<Vec2>(n);
+        if (normals.empty())
+        {
+            normals_fallback.resize(n);
+            normals = normals_fallback;
+        }
         for (std::size_t i = 0U; i < n; ++i)
         {
             normals[i] = EdgeOutwardNormal(cw_pts[i], cw_pts[(i + 1U) % n]);
@@ -427,13 +439,21 @@ struct NativeDrawList
         {
             return;
         }
-        std::vector<std::uint32_t> tris;
-        tris.reserve((n - 2U) * kTriVerts);
+        const core::ArenaScope scratch_scope(frame_scratch.Get());
+        const std::size_t tri_count = (n - 2U) * kTriVerts;
+        std::vector<std::uint32_t> tris_fallback;
+        std::span<std::uint32_t> tris = frame_scratch.Get().AllocSpan<std::uint32_t>(tri_count);
+        if (tris.empty())
+        {
+            tris_fallback.resize(tri_count);
+            tris = tris_fallback;
+        }
+        std::size_t out_idx = 0U;
         for (std::size_t i = 2U; i < n; ++i)
         {
-            tris.push_back(0U);
-            tris.push_back(static_cast<std::uint32_t>(i - 1U));
-            tris.push_back(static_cast<std::uint32_t>(i));
+            tris[out_idx++] = 0U;
+            tris[out_idx++] = static_cast<std::uint32_t>(i - 1U);
+            tris[out_idx++] = static_cast<std::uint32_t>(i);
         }
         AddFringePoly(cw_pts, tris, col);
     }

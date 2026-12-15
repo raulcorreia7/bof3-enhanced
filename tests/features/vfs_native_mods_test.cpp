@@ -1,6 +1,7 @@
+#include "console/cdrom/disc.h"
+
 #include "base/fs.h"
 #include "base/log.h"
-#include "console/cdrom/disc.h"
 #include "engine/asset_source.h"
 #include "engine/media/image_decode.h"
 #include "engine/native_mod_loader.h"
@@ -478,13 +479,12 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root,
 
 void TestAllowNativeModsTrustGate()
 {
-    const std::string_view manifest_toml =
-        "api_version = 1\n"
-        "id = \"custom-hook\"\n"
-        "name = \"Custom Hook\"\n"
-        "[native]\n"
-        "library = \"native/hook.so\"\n"
-        "entry = \"EngineNativeModInit\"\n";
+    const std::string_view manifest_toml = "api_version = 1\n"
+                                           "id = \"custom-hook\"\n"
+                                           "name = \"Custom Hook\"\n"
+                                           "[native]\n"
+                                           "library = \"native/hook.so\"\n"
+                                           "entry = \"EngineNativeModInit\"\n";
     const auto parsed = modding::v1::ParseCatalogManifest(manifest_toml);
     CHECK(parsed.has_value());
     const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed);
@@ -492,12 +492,11 @@ void TestAllowNativeModsTrustGate()
     CHECK(pack->native.has_value());
     CHECK(pack->native->library == "native/hook.so");
 
-    const std::string_view bad_manifest =
-        "api_version = 1\n"
-        "id = \"bad-hook\"\n"
-        "name = \"Bad Hook\"\n"
-        "[native]\n"
-        "library = \"../evil.so\"\n";
+    const std::string_view bad_manifest = "api_version = 1\n"
+                                          "id = \"bad-hook\"\n"
+                                          "name = \"Bad Hook\"\n"
+                                          "[native]\n"
+                                          "library = \"../evil.so\"\n";
     CHECK(!modding::v1::ParseCatalogManifest(bad_manifest).has_value());
 
     const TempDir tmp("native-mod");

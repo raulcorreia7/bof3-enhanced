@@ -2,6 +2,7 @@
 
 #include "console/memcard.h"
 
+#include "engine/asset_cache.h"
 #include "engine/asset_source.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/input/input_sdl.h"
@@ -172,6 +173,7 @@ struct Session
     SessionObserver observer;
     Options options;
     std::shared_ptr<AssetSource> asset_vfs;
+    std::shared_ptr<BoundedByteLruCache> asset_cache;
     std::string asset_fingerprint;
     CSDLInput input;
     std::uint32_t soak_state = 0;

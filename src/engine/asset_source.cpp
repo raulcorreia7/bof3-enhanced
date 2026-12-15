@@ -1,11 +1,11 @@
 #include "engine/asset_source.h"
 
+#include "console/cdrom/disc.h"
+
 #include "base/os.h"
 #include "base/strings.h"
-#include "console/cdrom/disc.h"
+#include "engine/asset_cache.h"
 #include "runtime/game.h"
-
-#include <physfs.h>
 
 #include <algorithm>
 #include <array>
@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <physfs.h>
 #include <set>
 #include <span>
 #include <string>
@@ -243,13 +244,14 @@ private:
             return std::nullopt;
         }
         std::size_t entry_idx = 0U;
+        constexpr std::size_t kDecimalBase = 10U;
         for (const char c : name)
         {
             if (c < '0' || c > '9')
             {
                 return std::nullopt;
             }
-            entry_idx = (entry_idx * 10U) + static_cast<std::size_t>(c - '0');
+            entry_idx = (entry_idx * kDecimalBase) + static_cast<std::size_t>(c - '0');
         }
         return entry_idx;
     }
@@ -312,8 +314,7 @@ private:
         {
             return {};
         }
-        const auto next =
-            std::ranges::upper_bound(m_ranges, lba, {}, &OverrideRange::first_sector);
+        const auto next = std::ranges::upper_bound(m_ranges, lba, {}, &OverrideRange::first_sector);
         if (next == m_ranges.begin())
         {
             return {};
@@ -342,6 +343,7 @@ struct AssetSource::State
     AssetLimits limits;
     std::string mount_root;
     std::vector<std::string> mounted_paths;
+    std::shared_ptr<BoundedByteLruCache> cache;
 
     explicit State(AssetLimits lim) : limits(lim)
     {
@@ -368,6 +370,10 @@ struct AssetSource::State
             (void)PHYSFS_unmount(path.c_str());
         }
         mounted_paths.clear();
+        if (cache)
+        {
+            cache->Clear();
+        }
     }
 
     [[nodiscard]] std::string FullVfsPath(std::string_view normalized) const
@@ -432,8 +438,7 @@ std::optional<std::string> AssetSource::NormalizePath(std::string_view path)
     return out;
 }
 
-std::optional<std::string> AssetSource::EmiOverridePath(std::string_view archive,
-                                                        std::size_t entry)
+std::optional<std::string> AssetSource::EmiOverridePath(std::string_view archive, std::size_t entry)
 {
     const auto normalized = NormalizePath(archive);
     if (!normalized)
@@ -492,9 +497,8 @@ std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& 
     return locale_packs;
 }
 
-std::optional<std::vector<std::uint8_t>> ReadBoundedPhysFs(PHYSFS_File* handle,
-                                                           PHYSFS_sint64 hinted_size,
-                                                           std::uint64_t effective_limit)
+std::optional<std::vector<std::uint8_t>>
+ReadBoundedPhysFs(PHYSFS_File* handle, PHYSFS_sint64 hinted_size, std::uint64_t effective_limit)
 {
     std::vector<std::uint8_t> result;
     if (hinted_size > 0)
@@ -689,6 +693,31 @@ std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
     return static_cast<std::uint64_t>(stat.filesize);
 }
 
+namespace
+{
+std::optional<std::vector<std::uint8_t>> ReadPhysFsEntry(const std::string& vfs_path,
+                                                         std::uint64_t effective_limit)
+{
+    const std::scoped_lock lock(Runtime().mutex);
+    if (!Runtime().initialized)
+    {
+        return std::nullopt;
+    }
+    PHYSFS_Stat stat{};
+    if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR ||
+        std::cmp_greater(stat.filesize, effective_limit))
+    {
+        return std::nullopt;
+    }
+    const UniquePhysFsFile handle(PHYSFS_openRead(vfs_path.c_str()));
+    if (!handle)
+    {
+        return std::nullopt;
+    }
+    return ReadBoundedPhysFs(handle.get(), stat.filesize, effective_limit);
+}
+} // namespace
+
 std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view path,
                                                               std::size_t max_bytes) const
 {
@@ -704,26 +733,35 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
     {
         return std::nullopt;
     }
-
-    const std::string vfs_path = m_state->FullVfsPath(*normalized);
-    const std::scoped_lock lock(Runtime().mutex);
-    if (!Runtime().initialized)
+    const bool use_cache = m_state->cache && m_state->cache->IsEnabled();
+    if (use_cache)
     {
-        return std::nullopt;
+        if (const auto cached = m_state->cache->Get(*normalized);
+            cached && cached->size() <= effective_limit)
+        {
+            return *cached;
+        }
     }
 
-    PHYSFS_Stat stat{};
-    if (PHYSFS_stat(vfs_path.c_str(), &stat) == 0 || stat.filetype != PHYSFS_FILETYPE_REGULAR ||
-        std::cmp_greater(stat.filesize, effective_limit))
+    auto result = ReadPhysFsEntry(m_state->FullVfsPath(*normalized), effective_limit);
+    if (result && use_cache)
     {
-        return std::nullopt;
+        (void)m_state->cache->Put(*normalized, *result);
     }
-    const UniquePhysFsFile handle(PHYSFS_openRead(vfs_path.c_str()));
-    if (!handle)
+    return result;
+}
+
+void AssetSource::SetCache(std::shared_ptr<BoundedByteLruCache> cache)
+{
+    if (m_state)
     {
-        return std::nullopt;
+        m_state->cache = std::move(cache);
     }
-    return ReadBoundedPhysFs(handle.get(), stat.filesize, effective_limit);
+}
+
+std::shared_ptr<BoundedByteLruCache> AssetSource::Cache() const noexcept
+{
+    return m_state ? m_state->cache : nullptr;
 }
 
 std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint64_t offset,
@@ -765,8 +803,8 @@ std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint6
     {
         return std::nullopt;
     }
-    const std::size_t to_read =
-        std::min<std::size_t>(out.size(), static_cast<std::size_t>(static_cast<std::uint64_t>(stat.filesize) - offset));
+    const std::size_t to_read = std::min<std::size_t>(
+        out.size(), static_cast<std::size_t>(static_cast<std::uint64_t>(stat.filesize) - offset));
     const PHYSFS_sint64 got = PHYSFS_readBytes(handle.get(), out.data(), to_read);
     if (got < 0)
     {
@@ -815,9 +853,9 @@ std::vector<std::string> AssetSource::Enumerate(std::string_view directory) cons
     return entries;
 }
 
-std::optional<std::vector<std::uint8_t>>
-AssetSource::FindEmiOverride(std::string_view archive, std::size_t entry,
-                             std::size_t max_bytes) const
+std::optional<std::vector<std::uint8_t>> AssetSource::FindEmiOverride(std::string_view archive,
+                                                                      std::size_t entry,
+                                                                      std::size_t max_bytes) const
 {
     const auto key = EmiOverridePath(archive, entry);
     if (!key)

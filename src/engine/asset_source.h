@@ -23,6 +23,8 @@ struct Game;
 namespace engine
 {
 
+class BoundedByteLruCache;
+
 struct AssetLimits
 {
     std::uint64_t max_file_size = 64ULL * 1024ULL * 1024ULL;
@@ -65,6 +67,9 @@ public:
 
     void UnmountAll();
     [[nodiscard]] std::size_t MountCount() const noexcept;
+
+    void SetCache(std::shared_ptr<BoundedByteLruCache> cache);
+    [[nodiscard]] std::shared_ptr<BoundedByteLruCache> Cache() const noexcept;
 
     // Normalizes and validates a relative VFS path; rejects traversal (".."), absolute paths,
     // drive letters, control characters, and overlong paths.

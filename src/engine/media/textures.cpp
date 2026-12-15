@@ -4,7 +4,9 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "engine/media/image_decode.h"
+#include "engine/media/texture_decode_cache.h"
 #include "engine/pack_archive.h"
+#include "engine/perf_loading.h"
 #include "engine/settings/options.h"
 #include "platform/video/video.h"
 
@@ -27,9 +29,13 @@ namespace
 class TexturePack final : public frontend::ITextureSource
 {
 public:
-    explicit TexturePack(const Options& options)
+    TexturePack(const Options& options, bool use_decode_cache)
         : m_files(options.pack_files), m_dump(options.texture_dump)
     {
+        if (use_decode_cache)
+        {
+            m_decode_cache = std::make_shared<media::TextureDecodeCache>();
+        }
     }
 
     bool Resolve(int width, int height, std::span<const std::uint32_t> original,
@@ -46,33 +52,14 @@ public:
         const auto path = std::format("media/render/{}.rgba", id);
         if (m_files->FileSize(path))
         {
-            const auto bytes = m_files->ReadAll(path, output.size_bytes());
-            if (!bytes || bytes->size() != output.size_bytes())
+            if (!ResolveRawRgba(path, id, output))
             {
-                core::Log::Error("disc", "Invalid texture {}, using native scaler", id);
                 return false;
             }
-            std::memcpy(output.data(), bytes->data(), bytes->size());
         }
-        else
+        else if (!ResolvePng(width, height, id, output))
         {
-            const auto png_path = std::format("media/render/{}.png", id);
-            constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
-            const auto encoded = m_files->ReadAll(png_path, kMaxEncodedPngBytes);
-            if (!encoded)
-            {
-                return false;
-            }
-            const std::span<const std::uint8_t> raw(
-                reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
-            const auto decoded = media::DecodeRgba(raw);
-            if (!decoded || decoded->width != width * kScale ||
-                decoded->height != height * kScale || decoded->rgba.size() != output.size_bytes())
-            {
-                core::Log::Error("disc", "Invalid PNG texture {}, using native scaler", id);
-                return false;
-            }
-            std::memcpy(output.data(), decoded->rgba.data(), decoded->rgba.size());
+            return false;
         }
         RestoreCoverage(static_cast<std::size_t>(width), original, output);
         if (!m_reported)
@@ -85,6 +72,60 @@ public:
 
 private:
     static constexpr int kScale = 4;
+    static constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
+
+    [[nodiscard]] bool ResolveRawRgba(std::string_view path, std::string_view id,
+                                      std::span<std::uint32_t> output) const
+    {
+        const auto bytes = m_files->ReadAll(path, output.size_bytes());
+        if (!bytes || bytes->size() != output.size_bytes())
+        {
+            core::Log::Error("disc", "Invalid texture {}, using native scaler", id);
+            return false;
+        }
+        std::memcpy(output.data(), bytes->data(), bytes->size());
+        return true;
+    }
+
+    [[nodiscard]] bool ResolvePng(int width, int height, std::string_view id,
+                                  std::span<std::uint32_t> output) const
+    {
+        const auto png_path = std::format("media/render/{}.png", id);
+        if (m_decode_cache)
+        {
+            if (const auto cached = m_decode_cache->TryGet(png_path))
+            {
+                return CopyDecoded(width, height, id, *cached, output);
+            }
+        }
+        const auto encoded = m_files->ReadAll(png_path, kMaxEncodedPngBytes);
+        if (!encoded)
+        {
+            return false;
+        }
+        const std::span<const std::uint8_t> raw(
+            reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
+        if (m_decode_cache)
+        {
+            const auto decoded = m_decode_cache->DecodeOrGet(png_path, raw);
+            return decoded != nullptr && CopyDecoded(width, height, id, *decoded, output);
+        }
+        const auto decoded = media::DecodeRgba(raw);
+        return decoded && CopyDecoded(width, height, id, *decoded, output);
+    }
+
+    static bool CopyDecoded(int width, int height, std::string_view id,
+                            const media::DecodedImage& decoded, std::span<std::uint32_t> output)
+    {
+        if (decoded.width != width * kScale || decoded.height != height * kScale ||
+            decoded.rgba.size() != output.size_bytes())
+        {
+            core::Log::Error("disc", "Invalid PNG texture {}, using native scaler", id);
+            return false;
+        }
+        std::memcpy(output.data(), decoded.rgba.data(), decoded.rgba.size());
+        return true;
+    }
 
     static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
                                 std::span<std::uint32_t> output)
@@ -120,6 +161,7 @@ private:
     }
 
     std::shared_ptr<const PackSet> m_files;
+    std::shared_ptr<media::TextureDecodeCache> m_decode_cache;
     std::filesystem::path m_dump;
     static constexpr std::size_t kCaptureBudget = 256UZ * 1024 * 1024;
     std::size_t m_remaining = kCaptureBudget;
@@ -127,7 +169,7 @@ private:
 };
 }
 
-bool InstallTextures(const Options& options)
+bool InstallTextures(const Options& options, const Settings* settings, DiskWorker* worker)
 {
     if (options.vanilla)
     {
@@ -142,7 +184,10 @@ bool InstallTextures(const Options& options)
     }
     if (options.pack_files || !options.texture_dump.empty())
     {
-        frontend::SetTextureSource(std::make_unique<TexturePack>(options));
+        (void)worker;
+        const bool use_cache = settings != nullptr &&
+                               PerfRuntimePolicy::Resolve(options, *settings).async_texture_decode;
+        frontend::SetTextureSource(std::make_unique<TexturePack>(options, use_cache));
     }
     return true;
 }
