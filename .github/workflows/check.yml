@@ -263,6 +263,8 @@ jobs:
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       SDL_VIDEO_DRIVER: offscreen
+      # Keep driver symbols and globals available to LeakSanitizer at process exit.
+      VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING: "1"
       SDL_AUDIO_DRIVER: dummy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

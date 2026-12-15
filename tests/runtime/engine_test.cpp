@@ -707,6 +707,22 @@ std::string ReadTestText(const fs::path& path)
     return text.str();
 }
 
+void CheckRuntimeVideoDefaults(const Settings& def)
+{
+    ApplyRuntimeSettings(def);
+    const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
+    constexpr unsigned kDefaultRenderScale = BOF3_FEATURE_VIDEO_FILTERS ? 0U : 1U;
+    constexpr auto kDefaultAspect = BOF3_FEATURE_WIDESCREEN ? frontend::AspectMode::FourThree
+                                                            : frontend::AspectMode::ConsolePar;
+    CHECK(v.internal_res == kDefaultRenderScale && v.aspect_mode == kDefaultAspect &&
+          v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
+          v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
+          v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
+          frontend::GetTextureScale() == 0 && v.dither_mode == 0 && !v.color_24bit &&
+          !v.present_linear && !v.flash_reduction && v.vsync_mode == frontend::kVsyncOff &&
+          !psx::IsFastCdLoadEnabled());
+}
+
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
@@ -720,15 +736,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.intro_fade && !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area &&
           !def.turbo_confirm && def.cheats == CheatSettings{});
 
-    ApplyRuntimeSettings(def);
-    const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
-    CHECK(v.internal_res == 0U && v.aspect_mode == frontend::AspectMode::FourThree &&
-          v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
-          v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
-          v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
-          frontend::GetTextureScale() == 0 && v.dither_mode == 0 && !v.color_24bit &&
-          !v.present_linear && !v.flash_reduction && v.vsync_mode == frontend::kVsyncOff &&
-          !psx::IsFastCdLoadEnabled());
+    CheckRuntimeVideoDefaults(def);
 
     const fs::path compat = folder / "compat_preserve.toml";
     std::ofstream(compat) << "[video]\ninternal_res = 4\ntexture_scale = \"2x\"\n"
@@ -738,7 +746,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
     Settings loaded = ReadSettings(compat);
     CHECK(std::abs(loaded.volume - 0.75F) < 0.01F);
 #if !BOF3_FEATURE_VIDEO_FILTERS
-    CHECK(loaded.internal_res == 1U);
+    CHECK(loaded.internal_res == def.internal_res);
 #endif
 #if !BOF3_FEATURE_TEXTURE_SCALE
     CHECK(loaded.texture_scale == 0);
@@ -1272,7 +1280,8 @@ void CheckSettingAliases(const fs::path& folder)
                               << "fast_run = true\n"
                               << "fairy_speed = 3\n";
     const Settings legacy = ReadSettings(alias_file);
-    CHECK(legacy.fix_desert_notes && legacy.fast_cd_load &&
+    constexpr bool kFastLoadAvailable = BOF3_FEATURE_FAST_CD_LOAD != 0;
+    CHECK(legacy.fix_desert_notes && legacy.fast_cd_load == kFastLoadAvailable &&
           legacy.rng_mode == machine::RngMode::Permuted);
 #if BOF3_FEATURE_CHEATS
     CHECK(legacy.cheats.fast_run && legacy.cheats.fairy_speed == 3);
@@ -1284,7 +1293,7 @@ void CheckSettingAliases(const fs::path& folder)
     CHECK(!ReadSettings(alias_file).fix_desert_notes);
     CHECK(SaveSettings(alias_file, legacy));
     const Settings roundtrip = ReadSettings(alias_file);
-    CHECK(roundtrip.fix_desert_notes && roundtrip.fast_cd_load &&
+    CHECK(roundtrip.fix_desert_notes && roundtrip.fast_cd_load == kFastLoadAvailable &&
           roundtrip.rng_mode == machine::RngMode::Permuted);
 #if BOF3_FEATURE_CHEATS
     CHECK(roundtrip.cheats.fast_run && roundtrip.cheats.fairy_speed == 3);

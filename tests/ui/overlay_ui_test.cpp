@@ -1,4 +1,5 @@
 #include "console/cdrom/disc.h"
+#include "console/gpu/video.h"
 #include "console/pad_bits.h"
 #include "console/psyq/libetc.h"
 
