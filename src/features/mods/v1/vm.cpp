@@ -133,7 +133,8 @@ std::string EscapeToken(std::string_view input)
         if (ch == '\\' || ch == '\n' || ch == '=' || ch == '\0')
         {
             out.push_back('\\');
-            out.push_back(ch == '\n' ? 'n' : (ch == '\0' ? '0' : ch));
+            const char token = ch == '\0' ? '0' : ch;
+            out.push_back(ch == '\n' ? 'n' : token);
         }
         else
         {
@@ -152,7 +153,8 @@ std::string UnescapeToken(std::string_view input)
         if (input[i] == '\\' && i + 1 < input.size())
         {
             const char next = input[++i];
-            out.push_back(next == 'n' ? '\n' : (next == '0' ? '\0' : next));
+            const char token = next == '0' ? '\0' : next;
+            out.push_back(next == 'n' ? '\n' : token);
         }
         else
         {
