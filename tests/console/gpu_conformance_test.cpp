@@ -1709,13 +1709,13 @@ void TestScaledTargetRetry()
     namespace detail = frontend::gpu_detail;
     BeginCanvas(2U);
     auto& gpu = detail::ActiveGpu();
-    const unsigned scale = gpu.requested_nx_scale;
-    const SDL_GPUSampleCount samples = gpu.requested_samples;
-    gpu.requested_samples = SDL_GPU_SAMPLECOUNT_2;
-    CHECK(gpu.msaa_samples == SDL_GPU_SAMPLECOUNT_1);
+    const unsigned scale = gpu.targets.requested_nx_scale;
+    const SDL_GPUSampleCount samples = gpu.targets.requested_samples;
+    gpu.targets.requested_samples = SDL_GPU_SAMPLECOUNT_2;
+    CHECK(gpu.targets.msaa_samples == SDL_GPU_SAMPLECOUNT_1);
     CHECK(detail::IsInternalResUpToDate(2U, scale, SDL_GPU_SAMPLECOUNT_2, false));
     CHECK(!detail::IsInternalResUpToDate(2U, scale, SDL_GPU_SAMPLECOUNT_4, false));
-    gpu.requested_samples = samples;
+    gpu.targets.requested_samples = samples;
     static_assert(detail::AutoInternalResCap(2048) == 2U);
     static_assert(detail::AutoInternalResCap(detail::kLowMemoryMiB) == 2U);
     static_assert(detail::AutoInternalResCap(8192) == detail::kAutoInternalResMax);
@@ -2508,7 +2508,7 @@ void TestLeavingWideSceneAllocatesScaledTarget()
     PutDispEnv(&disp);
     frontend::PresentDisplay(true);
     const auto& gpu = frontend::gpu_detail::ActiveGpu();
-    CHECK(gpu.display_nx && gpu.display_nx_scale == 2U);
+    CHECK(gpu.targets.display_nx && gpu.targets.display_nx_scale == 2U);
     frontend::SetWidescreenExtraCols(0);
     frontend::SetInternalResolution(1U);
 }

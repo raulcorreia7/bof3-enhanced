@@ -130,7 +130,7 @@ struct ReplayVisitor
 
     void operator()(const PrimCommand& c) const
     {
-        ActiveGpu().motion.owner = {
+        ActiveGpu().motion_state.motion.owner = {
             .anchor_y = c.anchor_y, .anchored = c.anchored, .raised = c.raised};
         (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()));
     }
@@ -147,34 +147,34 @@ RasterSettings CurrentRasterSettings() noexcept
 {
     const GpuContext& gpu = ActiveGpu();
     return RasterSettings{
-        .internal_res = gpu.internal_res,
-        .display_scale = gpu.display_nx_scale,
-        .msaa_samples = gpu.msaa_samples,
-        .wide_scale = gpu.wide_target ? gpu.wide_target_scale : 0U,
+        .internal_res = gpu.present.internal_res,
+        .display_scale = gpu.targets.display_nx_scale,
+        .msaa_samples = gpu.targets.msaa_samples,
+        .wide_scale = gpu.targets.wide_target ? gpu.targets.wide_target_scale : 0U,
         .extra_cols = psx::WidescreenHostExtraCols(),
-        .aa_mode = gpu.aa_mode,
-        .tex_3d_filter = gpu.tex_3d_filter,
-        .texture_policy = gpu.texture_policy,
-        .texture_scale = gpu.texture_scale,
-        .texture_scale_algo = gpu.texture_scale_algo,
-        .dither_setting = gpu.dither_setting,
-        .color_24bit = gpu.color_24bit,
+        .aa_mode = gpu.present.aa_mode,
+        .tex_3d_filter = gpu.present.tex_3d_filter,
+        .texture_policy = gpu.present.texture_policy,
+        .texture_scale = gpu.present.texture_scale,
+        .texture_scale_algo = gpu.present.texture_scale_algo,
+        .dither_setting = gpu.present.dither_setting,
+        .color_24bit = gpu.present.color_24bit,
     };
 }
 
 void ReplayRecordedFrames()
 {
     GpuContext& gpu = ActiveGpu();
-    if (!gpu.frame_replay.CanReplay() || !gpu.device || !gpu.init_ok)
+    if (!gpu.motion_state.frame_replay.CanReplay() || !gpu.res.device || !gpu.res.init_ok)
     {
         return;
     }
     Draw_FlushBuffer();
-    gpu.scene_layer = psx::SceneLayer::Inactive;
-    gpu.light_pages = {};
-    gpu.motion.tracking = false;
-    gpu.motion.rendering = false;
-    gpu.frame_replay.ForEachReplayCommand(ReplayCommandNow);
+    gpu.present.scene_layer = psx::SceneLayer::Inactive;
+    gpu.present.light_pages = {};
+    gpu.motion_state.motion.tracking = false;
+    gpu.motion_state.motion.rendering = false;
+    gpu.motion_state.frame_replay.ForEachReplayCommand(ReplayCommandNow);
     Draw_FlushBuffer();
 }
 

@@ -73,8 +73,8 @@ void RunSmaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     DrawFullscreenPass(cmd, weight_pipe, weight_tex, false, dst, edge_tex,
                        MakePresentUbo(dst, w, h, dst, 0.0F));
     const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {{
-        {src.tex, ActiveGpu().linear_sampler.Get()},
-        {weight_tex, ActiveGpu().linear_sampler.Get()},
+        {src.tex, ActiveGpu().res.linear_sampler.Get()},
+        {weight_tex, ActiveGpu().res.linear_sampler.Get()},
     }};
     // The weight pass finished reading the edges. Reuse that target for the final blend.
     DrawFullscreenPassBindings(cmd, blend_pipe, edge_tex, false, dst, bindings,
@@ -181,8 +181,8 @@ float CompositeFlags(const GpuContext& gpu, bool sources, SceneEnvironment regio
     constexpr unsigned kBattle = 16U;
     constexpr unsigned kRim = 4U;
     constexpr unsigned kShafts = 8U;
-    const auto& c = gpu.light_controls;
-    return static_cast<float>((gpu.soft_shadows == 2 ? kLongShadow : 0U) |
+    const auto& c = gpu.present.light_controls;
+    return static_cast<float>((gpu.present.soft_shadows == 2 ? kLongShadow : 0U) |
                               (c.ambient_occlusion && region != SceneMap ? kOcclusion : 0U) |
                               (IsBattle(region) ? kBattle : 0U) | (c.rim_lighting ? kRim : 0U) |
                               (c.light_shafts && sources ? kShafts : 0U));
@@ -192,11 +192,11 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
 {
     const auto& gpu = ActiveGpu();
     const int scale =
-        static_cast<int>(WidePresentActive() ? gpu.wide_target_scale : ActiveRenderScale());
-    const int margin = (WidePresentActive() || src.tex == gpu.motion.target.Get())
+        static_cast<int>(WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale());
+    const int margin = (WidePresentActive() || src.tex == gpu.motion_state.motion.target.Get())
                            ? 0
                            : (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const int spacing = gpu.radiance_cascades == 2 ? 2 : 4;
+    const int spacing = gpu.present.radiance_cascades == 2 ? 2 : 4;
     constexpr int kLowLevels = 4;
     constexpr int kHighLevels = 5;
     const SDL_Rect dst{0, 0, src.rect.w / scale, src.rect.h / scale};
@@ -206,13 +206,14 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
     const int origin_y = src.rect.y / scale;
     ubo.tex_w = static_cast<float>(origin_x);
     ubo.tex_h = static_cast<float>(origin_y);
-    ubo.disp_h =
-        gpu.soft_shadows ? static_cast<float>(gpu.light_controls.shadow_strength) * kPercent : 0.0F;
-    ubo.disp_w = static_cast<float>(gpu.light_controls.light_intensity) * kPercent;
+    ubo.disp_h = gpu.present.soft_shadows
+                     ? static_cast<float>(gpu.present.light_controls.shadow_strength) * kPercent
+                     : 0.0F;
+    ubo.disp_w = static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent;
     ubo.pad = CompositeFlags(gpu, sources, region);
     constexpr float kBattleReach = 0.65F;
-    const float reach = static_cast<float>(gpu.light_controls.light_reach) * kPercent;
-    return {dst, ubo, spacing, gpu.radiance_cascades == 2 ? kHighLevels : kLowLevels,
+    const float reach = static_cast<float>(gpu.present.light_controls.light_reach) * kPercent;
+    return {dst, ubo, spacing, gpu.present.radiance_cascades == 2 ? kHighLevels : kLowLevels,
             IsBattle(region) ? reach * kBattleReach : reach};
 }
 
@@ -228,7 +229,7 @@ PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int 
                       .preset = level == 0 ? 0.0F : step,
                       .disp_h = kIntervalScale * step,
                       .disp_w = level + 1 == view.levels ? 0.0F : 1.0F,
-                      .pad = ActiveGpu().radiance_cascades == 2 ? 1.0F : 0.0F};
+                      .pad = ActiveGpu().present.radiance_cascades == 2 ? 1.0F : 0.0F};
 }
 
 SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
@@ -256,7 +257,7 @@ SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
         const SDL_Rect grid{0, 0, (width + stride - 1) / stride, (height + stride - 1) / stride};
         const SDL_Rect dst{0, 0, grid.w * tiles, grid.h};
         const auto ubo = CascadeUniforms(view, grid, level, tiles);
-        auto* sampler = ActiveGpu().linear_sampler.Get();
+        auto* sampler = ActiveGpu().res.linear_sampler.Get();
         const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
             {{scene, sampler}, {farther, sampler}}};
         DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo);
@@ -280,7 +281,7 @@ SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
     {
         return nullptr;
     }
-    auto* sampler = ActiveGpu().sampler.Get();
+    auto* sampler = ActiveGpu().res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {{{src, sampler}, {mask, sampler}}};
     DrawFullscreenPassBindings(cmd, pipe, scene, false, view.rect, inputs, view.ubo);
     return TraceCascades(cmd, view, scene);
@@ -294,7 +295,7 @@ bool CanLightScene(const PostPassResource& mask, int page_y)
     return gpu.LightingEnabled() && !gpu.display_rgb24 && gpu.disp_x == 0 &&
            gpu.disp_w == kWideBaseWidth && gpu.disp_h == kPageHeight &&
            (page_y == 0 || page_y == kPageHeight) &&
-           gpu.light_pages[static_cast<std::size_t>(page_y / kPageHeight)] && mask.target &&
+           gpu.present.light_pages[static_cast<std::size_t>(page_y / kPageHeight)] && mask.target &&
            static_cast<int>(mask.target_w) == WideLogicalWidth();
 }
 
@@ -313,9 +314,9 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
     {
         return;
     }
-    auto* sampler = ActiveGpu().sampler.Get();
+    auto* sampler = ActiveGpu().res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
-        {{src.tex, sampler}, {mask, sampler}, {light, ActiveGpu().linear_sampler.Get()}}};
+        {{src.tex, sampler}, {mask, sampler}, {light, ActiveGpu().res.linear_sampler.Get()}}};
     const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
     DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, view.ubo);
     src = {target, dst, w, h};
@@ -325,7 +326,7 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
                      SDL_GPUTexture* mask, const FieldEnvironment& field)
 {
     const auto& gpu = ActiveGpu();
-    const unsigned flags = EnvironmentFlags(field, gpu.field_effects);
+    const unsigned flags = EnvironmentFlags(field, gpu.present.field_effects);
     if (!flags)
     {
         return;
@@ -346,7 +347,7 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     ubo.disp_w = static_cast<float>(field.foot_x + margin) - ubo.tex_w;
     ubo.pad = static_cast<float>(field.foot_y);
-    auto* sampler = gpu.sampler.Get();
+    auto* sampler = gpu.res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
         {{src.tex, sampler}, {mask, sampler}}};
     const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
@@ -357,33 +358,35 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
     const auto& gpu = ActiveGpu();
-    const bool midpoint = src.tex == gpu.motion.target.Get();
-    const int page_y = midpoint ? gpu.motion.page : gpu.disp_y;
+    const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
+    const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
         return;
     }
     const auto page = static_cast<std::size_t>(page_y / (kWideBaseHeight / 2));
-    const bool radiance = gpu.radiance_cascades && gpu.light_sources[page];
-    auto view = MakeLightView(src, radiance, gpu.light_sources[page], gpu.environment[page].region);
+    const bool radiance = gpu.present.radiance_cascades && gpu.present.light_sources[page];
+    auto view = MakeLightView(src, radiance, gpu.present.light_sources[page],
+                              gpu.present.environment[page].region);
     constexpr unsigned kClockShift = 5U;
-    const auto phase = DayPhase(gpu.environment[page], gpu.field_effects);
+    const auto phase = DayPhase(gpu.present.environment[page], gpu.present.field_effects);
     view.ubo.pad += static_cast<float>(phase << kClockShift);
     auto* mask = slot.target.Get();
-    if (radiance || gpu.soft_shadows || gpu.light_controls.Enabled())
+    if (radiance || gpu.present.soft_shadows || gpu.present.light_controls.Enabled())
     {
         CompositeLighting(cmd, src, view, mask);
     }
-    RunFieldEffects(cmd, src, view.ubo, mask, gpu.environment[page]);
+    RunFieldEffects(cmd, src, view.ubo, mask, gpu.present.environment[page]);
 }
 
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMode post_aa)
 {
     const GpuContext& g = ActiveGpu();
     unsigned pres_scale =
-        WidePresentActive() ? std::max(1U, g.wide_target_scale) : ActiveRenderScale();
-    if (!g.display_rgb24 && g.aa_mode == AntiAliasMode::Ssaa2x && pres_scale > g.internal_res)
+        WidePresentActive() ? std::max(1U, g.targets.wide_target_scale) : ActiveRenderScale();
+    if (!g.display_rgb24 && g.present.aa_mode == AntiAliasMode::Ssaa2x &&
+        pres_scale > g.present.internal_res)
     {
         const int half_w = std::max(1, cur.rect.w / 2);
         const int half_h = std::max(1, cur.rect.h / 2);
@@ -394,12 +397,12 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMod
             pres_scale /= 2U;
         }
     }
-    if (g.display_rgb24 && g.chroma_smooth)
+    if (g.display_rgb24 && g.present.chroma_smooth)
     {
         RunSinglePostPass(cmd, PostSlot::Chroma, {kPostChromaFragSpv, kPostChromaFragSpvLen}, cur,
                           cur.rect.w, cur.rect.h);
     }
-    if (!g.display_rgb24 && g.dither_setting == static_cast<int>(DitherMode::Deband))
+    if (!g.display_rgb24 && g.present.dither_setting == static_cast<int>(DitherMode::Deband))
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
                           cur.rect.w, cur.rect.h, static_cast<float>(pres_scale));
@@ -453,7 +456,7 @@ bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, const PassSource& cur,
     if (effect == DisplayEffect::SelectiveGlow)
     {
         // The last vec4 holds four RGB24 integers, each exactly representable in float.
-        const auto& colors = ActiveGpu().glow_colors;
+        const auto& colors = ActiveGpu().present.glow_colors;
         ubo.preset = static_cast<float>(colors[0]);
         ubo.disp_h = static_cast<float>(colors[1]);
         ubo.disp_w = static_cast<float>(colors[2]);
@@ -484,7 +487,7 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
 
 void SetGlowColors(const GlowColors& colors) noexcept
 {
-    gpu_detail::ActiveGpu().glow_colors = colors;
+    gpu_detail::ActiveGpu().present.glow_colors = colors;
 }
 
 void RegisterPostFilters() noexcept
