@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   desktop:
-    if: github.repository_id == '1494090299' && github.event_name == 'workflow_dispatch' && inputs.run_linux_desktop == true && vars.DESKTOP_LINUX_RUNNER != '' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.repository_id == '1497039262' && github.event_name == 'workflow_dispatch' && inputs.run_linux_desktop == true && vars.DESKTOP_LINUX_RUNNER != '' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ${{ vars.DESKTOP_LINUX_RUNNER }}
     concurrency:
       group: desktop-linux
@@ -43,7 +43,7 @@ jobs:
         run: tools/release_build.sh windows-x64 all
 
   windows-native:
-    if: github.repository_id == '1494090299' && github.event_name == 'workflow_dispatch' && inputs.run_windows_native == true && vars.DESKTOP_WINDOWS_RUNNER != '' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.repository_id == '1497039262' && github.event_name == 'workflow_dispatch' && inputs.run_windows_native == true && vars.DESKTOP_WINDOWS_RUNNER != '' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ${{ vars.DESKTOP_WINDOWS_RUNNER }}
     concurrency:
       group: desktop-windows

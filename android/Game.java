@@ -62,7 +62,7 @@ public final class Game extends SDLActivity {
     }
 
     private static boolean isModPack(String name) {
-        return name.startsWith("bof3-") && name.endsWith(".pk4") && !isLanguagePack(name);
+        return name.endsWith(".pk4") && !isLanguagePack(name);
     }
 
     private void installBundledPacks(String assetDirectory, String localDirectory,

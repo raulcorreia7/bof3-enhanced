@@ -286,11 +286,17 @@ jobs:
             ccache-linux-asan-${{ steps.pin.outputs.rev }}-
             ccache-linux-asan-
       - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
+        env:
+          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
           cmake --preset linux-x64-asan -DBOF3_GAME=ON
           cmake --build --preset linux-x64-asan
           ctest --preset linux-x64-asan -L "small|medium" --output-on-failure
       - name: Build and test hosted targets with all features (linux-x64-asan)
+        env:
+          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
           cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF -DBOF3_FEATURES=all
           cmake --build build/host-asan --target all all_verify_interface_header_sets

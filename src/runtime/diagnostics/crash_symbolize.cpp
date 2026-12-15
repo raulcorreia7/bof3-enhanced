@@ -349,8 +349,9 @@ void RedactUnrestrictedPaths(std::string& text)
             ++end;
         }
         const std::string_view tok(text.data() + i, end - i);
-        if (tok.size() > 1U && tok.find('/') != std::string_view::npos &&
-            tok.find('<') == std::string_view::npos)
+        const bool has_sep =
+            tok.find('/') != std::string_view::npos || tok.find('\\') != std::string_view::npos;
+        if (tok.size() > 1U && has_sep && tok.find('<') == std::string_view::npos)
         {
             constexpr std::string_view kRedacted = "<PATH>";
             text.replace(i, end - i, kRedacted);
@@ -403,9 +404,10 @@ std::string SanitizeShareText(std::string text, const CrashSharePaths& paths, bo
             const std::size_t nl = text.find('\n', pos);
             const std::size_t end = nl == std::string::npos ? text.size() : nl + 1U;
             const std::string_view line(text.data() + pos, end - pos);
-            const bool is_mod = line.find("  mod ") != std::string_view::npos ||
-                                line.find("  luau ") != std::string_view::npos ||
-                                line.find("  script ") != std::string_view::npos;
+            const bool is_mod = line.find(" mod ") != std::string_view::npos ||
+                                line.find(" mods ") != std::string_view::npos ||
+                                line.find(" luau ") != std::string_view::npos ||
+                                line.find(" script ") != std::string_view::npos;
             if (!is_mod)
             {
                 filtered.append(line);
@@ -467,35 +469,59 @@ std::string ComputeReplayableValue(std::string_view history, std::string_view st
     return "unknown";
 }
 
+std::string EscapeTomlString(std::string_view raw)
+{
+    std::string out;
+    out.reserve(raw.size());
+    for (const char ch : raw)
+    {
+        if (ch == '\\' || ch == '"')
+        {
+            out.push_back('\\');
+            out.push_back(ch);
+        }
+        else if (ch != '\r' && ch != '\n')
+        {
+            out.push_back(ch);
+        }
+    }
+    return out;
+}
+
 std::string BuildReportToml(std::string_view bt, std::string_view replayable)
 {
-    return std::format(
-        "[build]\n"
-        "commit = \"{}\"\n"
-        "build_id = \"{}\"\n"
-        "build_type = \"{}\"\n"
-        "compiler = \"{}\"\n"
-        "image_id = \"{}\"\n\n"
-        "[source]\n"
-        "kind = \"{}\"\n"
-        "asset_fingerprint = \"{}\"\n\n"
-        "[session]\n"
-        "vsync = \"{}\"\n"
-        "vanilla = \"{}\"\n"
-        "fast_cd_load = \"{}\"\n"
-        "rng_mode = \"{}\"\n"
-        "history = \"{}\"\n"
-        "start = \"{}\"\n"
-        "replayable = {}\n",
-        ExtractHeaderField(bt, "commit: "), ExtractHeaderField(bt, "build_id: "),
-        ExtractHeaderField(bt, "build_type: "), ExtractHeaderField(bt, "compiler: "),
-        ExtractHeaderField(bt, "image_id: ", "0"), ExtractHeaderField(bt, "source_kind: "),
-        ExtractHeaderField(bt, "asset_fingerprint: "), ExtractHeaderField(bt, "vsync: ", "0"),
-        ExtractHeaderField(bt, "vanilla: ", "false"),
-        ExtractHeaderField(bt, "fast_cd_load: ", "false"),
-        ExtractHeaderField(bt, "rng_mode: ", "original"), ExtractHeaderField(bt, "history: "),
-        ExtractHeaderField(bt, "start: "),
-        replayable == "unknown" ? std::string("\"unknown\"") : std::string(replayable));
+    return std::format("[build]\n"
+                       "commit = \"{}\"\n"
+                       "build_id = \"{}\"\n"
+                       "build_type = \"{}\"\n"
+                       "compiler = \"{}\"\n"
+                       "image_id = \"{}\"\n\n"
+                       "[source]\n"
+                       "kind = \"{}\"\n"
+                       "asset_fingerprint = \"{}\"\n\n"
+                       "[session]\n"
+                       "vsync = \"{}\"\n"
+                       "vanilla = \"{}\"\n"
+                       "fast_cd_load = \"{}\"\n"
+                       "rng_mode = \"{}\"\n"
+                       "history = \"{}\"\n"
+                       "start = \"{}\"\n"
+                       "replayable = {}\n",
+                       EscapeTomlString(ExtractHeaderField(bt, "commit: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "build_id: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "build_type: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "compiler: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "image_id: ", "0")),
+                       EscapeTomlString(ExtractHeaderField(bt, "source_kind: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "asset_fingerprint: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "vsync: ", "0")),
+                       EscapeTomlString(ExtractHeaderField(bt, "vanilla: ", "false")),
+                       EscapeTomlString(ExtractHeaderField(bt, "fast_cd_load: ", "false")),
+                       EscapeTomlString(ExtractHeaderField(bt, "rng_mode: ", "original")),
+                       EscapeTomlString(ExtractHeaderField(bt, "history: ")),
+                       EscapeTomlString(ExtractHeaderField(bt, "start: ")),
+                       replayable == "unknown" ? std::string("\"unknown\"")
+                                               : std::string(replayable));
 }
 
 std::string BuildShareReadme(std::string_view bt, std::string_view replayable)
@@ -638,10 +664,7 @@ bool BuildCrashShareZip(const std::filesystem::path& bundle_dir, const CrashShar
     const bool ok = PopulateShareZipEntries(archive, bundle_dir, ResolveSharePaths(paths), storage);
     if (!ok || zip_close(archive) != 0)
     {
-        if (!ok)
-        {
-            zip_discard(archive);
-        }
+        zip_discard(archive);
         std::filesystem::remove(tmp, ec);
         return false;
     }

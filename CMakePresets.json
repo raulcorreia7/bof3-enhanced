@@ -382,7 +382,11 @@
         {
             "name": "linux-x64-asan",
             "inherits": "test-base",
-            "configurePreset": "linux-x64-asan"
+            "configurePreset": "linux-x64-asan",
+            "environment": {
+                "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1",
+                "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+            }
         },
         {
             "name": "linux-x64-clang",

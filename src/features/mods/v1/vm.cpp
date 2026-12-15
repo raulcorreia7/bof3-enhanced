@@ -301,35 +301,72 @@ struct Vm::Impl
         return 1;
     }
 
+    static constexpr std::size_t kMaxHooksPerApi = 64U;
+    static constexpr std::size_t kMaxRegisteredFuncs = 256U;
+
+    static void UnrefFuncRefs(lua_State* state, const FuncRefs& refs) noexcept
+    {
+        if (refs.pre != LUA_NOREF)
+        {
+            lua_unref(state, refs.pre);
+        }
+        if (refs.replace != LUA_NOREF)
+        {
+            lua_unref(state, refs.replace);
+        }
+        if (refs.post != LUA_NOREF)
+        {
+            lua_unref(state, refs.post);
+        }
+    }
+
     static int LuaModsOn(lua_State* state)
     {
         auto& self = Self(state);
+        if (!self.m_in_load)
+        {
+            luaL_error(state, "mods.on can only be called during script load");
+        }
         const char* api = luaL_checkstring(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
         if (!self.SpecMatches(api, HookKind::Event))
         {
             luaL_error(state, "unknown event hook: %s", api);
         }
+        auto& hooks = self.m_events[std::string(api)];
+        if (hooks.size() >= kMaxHooksPerApi)
+        {
+            luaL_error(state, "too many event hooks for %s", api);
+        }
         lua_pushvalue(state, kSecondArgIdx);
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
-        self.m_events[std::string(api)].push_back(ref);
+        hooks.push_back(ref);
         return 0;
     }
 
     static int LuaModsFilter(lua_State* state)
     {
         auto& self = Self(state);
+        if (!self.m_in_load)
+        {
+            luaL_error(state, "mods.filter can only be called during script load");
+        }
         const char* api = luaL_checkstring(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
         if (!self.SpecMatches(api, HookKind::Value))
         {
             luaL_error(state, "unknown filter hook: %s", api);
         }
+        auto& hooks = self.m_filters[std::string(api)];
+        if (hooks.size() >= kMaxHooksPerApi)
+        {
+            luaL_error(state, "too many filter hooks for %s", api);
+        }
         lua_pushvalue(state, kSecondArgIdx);
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
-        self.m_filters[std::string(api)].push_back(ref);
+        hooks.push_back(ref);
         return 0;
     }
 
@@ -354,11 +391,21 @@ struct Vm::Impl
     static int LuaModsFunc(lua_State* state)
     {
         auto& self = Self(state);
+        if (!self.m_in_load)
+        {
+            luaL_error(state, "mods.func can only be called during script load");
+        }
         const char* api = luaL_checkstring(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TTABLE);
         if (!self.SpecMatches(api, HookKind::Func))
         {
             luaL_error(state, "unknown func hook: %s", api);
+        }
+        const std::string key(api);
+        const auto existing = self.m_funcs.find(key);
+        if (existing == self.m_funcs.end() && self.m_funcs.size() >= kMaxRegisteredFuncs)
+        {
+            luaL_error(state, "too many func hooks registered");
         }
         FuncRefs refs;
         refs.pre = RefOptionalFunc(state, kSecondArgIdx, "pre");
@@ -368,7 +415,13 @@ struct Vm::Impl
         {
             luaL_error(state, "func hook %s needs pre, replace or post", api);
         }
-        self.m_funcs[std::string(api)] = refs;
+        if (existing != self.m_funcs.end())
+        {
+            UnrefFuncRefs(state, existing->second);
+            existing->second = refs;
+            return 0;
+        }
+        self.m_funcs.emplace(key, refs);
         return 0;
     }
 
@@ -883,6 +936,7 @@ struct Vm::Impl
     std::vector<std::function<void()>> m_staged;
     lua_State* m_state = nullptr;
     lua_State* m_thread = nullptr;
+    bool m_in_load = false;
 };
 
 Vm::Vm(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
@@ -912,7 +966,10 @@ std::expected<std::unique_ptr<Vm>, std::string> Vm::Create(const VmConfig& confi
 
 std::expected<void, std::string> Vm::Load(std::string_view chunk, std::string_view source)
 {
-    return m_impl->CompileAndRun(chunk, source);
+    m_impl->m_in_load = true;
+    auto result = m_impl->CompileAndRun(chunk, source);
+    m_impl->m_in_load = false;
+    return result;
 }
 
 std::expected<void, std::string> Vm::LoadData(std::string_view chunk, std::string_view source)
@@ -936,8 +993,9 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view api, std::i
     {
         return value;
     }
+    const std::vector<int> refs = it->second;
     std::int64_t current = value;
-    for (const int ref : it->second)
+    for (const int ref : refs)
     {
         auto next = m_impl->InvokeFilterRef(ref, current, args, min, max, api);
         if (!next)
@@ -981,8 +1039,9 @@ std::expected<bool, std::string> Vm::Notify(std::string_view api,
     {
         return false;
     }
+    const std::vector<int> refs = it->second;
     bool cancelled = false;
-    for (const int ref : it->second)
+    for (const int ref : refs)
     {
         lua_getref(m_impl->m_thread, ref);
         for (const std::int64_t arg : args)

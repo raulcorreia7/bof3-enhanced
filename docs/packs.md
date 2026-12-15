@@ -2,18 +2,13 @@
 
 | I want to…                     | Start here                                          |
 | ------------------------------ | --------------------------------------------------- |
-| Download and play with a mod   | [Install and toggle mods](#install-and-toggle-mods) |
+| Install and play with a mod    | [Install and toggle mods](#install-and-toggle-mods) |
 | Make a first mod               | [Build a display profile](#make-your-first-mod)     |
 | Find the right pack type       | [Package format](#package-format)                   |
-| Host a store or publish a pack | [Distribute a pack](#distribute-a-pack)             |
+| Publish a pack                 | [Distribute a pack](#distribute-a-pack)             |
 | Load an exact file for one run | [Direct file access](#direct-file-access)           |
 
 ## Install and toggle mods
-
-In the running game, pause and open **Gameplay → Mod Store**. Select **Refresh Catalog**, choose a
-pack, then confirm the download. Opening the pane by itself makes no request. Once the store reports
-**Installed. Enable in Mods.**, go back and enable the pack in **Gameplay → Mods**. Install starts
-it in the Disabled state. The store leaves existing packs in place.
 
 Bundled desktop packs appear in **Gameplay → Mods** and start disabled. For a manual install, copy a
 trusted `.pk4` into `mods/` beside your settings file or beside the Enhanced executable and launch
@@ -43,37 +38,6 @@ BOF3_SAVE_DIR="$PWD/mod-test-saves" ./bof3-enhanced "/path/to/game.cue" \
 Repeat `--mod` to select more packs. Explicit choices take precedence over `mods.enabled` beside
 `bof3.toml`. Choose at most one theme or profile on the command line. Classic and Enhanced with
 `--vanilla` skip these packs.
-
-### Desktop store requirements
-
-Enhanced uses libcurl for HTTPS and PicoSHA2 to verify the catalog's SHA-256 digest for each pack.
-Linux and macOS use the system libcurl. Windows includes libcurl and uses the system certificate
-store. Android supports manual installation only.
-
-The `mods/` directory beside your settings must be writable and its filesystem must support hard
-links. If **Refresh Catalog** fails, check your store URL and HTTPS access. Only use stores you
-trust. A digest checks that the download matches the catalog. It cannot establish who published the
-catalog.
-
-## Configure store sources
-
-Enhanced uses the
-[official catalog](https://github.com/raulcorreia7/bof3-mods/blob/main/catalog.toml) by default. To
-choose stores, create `mod-stores.toml` beside your settings file, normally `bof3.toml`. It replaces
-the built-in list. Define up to four HTTPS sources in priority order. When sources list the same
-pack ID, the first source wins. Select **Refresh Catalog** to apply the file.
-
-```toml
-version = 1
-
-[[stores]]
-name = "Official BOF3 mods"
-url = "https://raw.githubusercontent.com/raulcorreia7/bof3-mods/main/catalog.toml"
-```
-
-To opt out of catalog requests, use `version = 1` and `stores = []`. The Mod Store accepts HTTPS
-URLs up to 2,048 characters and checks the downloaded pack's size, SHA-256, archive format and
-matching manifest ID. The hash verifies the listed bytes. Choose stores and publishers you trust.
 
 ## Make your first mod
 
@@ -229,11 +193,11 @@ entries. Packed settings allow 1 MiB and callbacks 12 KiB.
 
 ## Build and test
 
-Desktop Enhanced enables `BOF3_PK4` by default. Install zlib and libcurl development headers.
-Selectable mods also need SDL and `BOF3_FEATURE_CHEATS`. libzip 1.12.1 and Luau 0.750 are vendored
-in `third_party/`; the build downloads neither. `-DFETCHCONTENT_SOURCE_DIR_LIBZIP=` and
-`-DFETCHCONTENT_SOURCE_DIR_LUAU=` build from another source tree. With
-`-DBOF3_PREFER_SYSTEM_LIBS=ON`, the build can use a compatible installed libzip.
+Desktop Enhanced enables `BOF3_PK4` by default. Selectable mods also need SDL and
+`BOF3_FEATURE_CHEATS`. zlib, libzip 1.12.1, and Luau 0.750 are vendored in `third_party/`; the build
+downloads none of them. `-DFETCHCONTENT_SOURCE_DIR_LIBZIP=` and `-DFETCHCONTENT_SOURCE_DIR_LUAU=`
+build from another source tree. With `-DBOF3_PREFER_SYSTEM_LIBS=ON`, the build can use a compatible
+installed libzip.
 
 The archive tests generate temporary packs with Python and run without a disc or graphics device.
 For example, configure an archive-only test build as follows.

@@ -423,9 +423,9 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
     return NextGainScaled(left, right, target_gain);
 }
 
-void AudioRingResampler::ApplyPendingRequests(std::uint32_t w, std::uint32_t& r)
+void AudioRingResampler::ApplyPendingRequests(std::uint32_t w, std::uint32_t& r,
+                                              std::uint32_t flush_epoch)
 {
-    const auto flush_epoch = m_flush_epoch.load(std::memory_order_acquire);
     if (flush_epoch != m_seen_flush_epoch)
     {
         m_seen_flush_epoch = flush_epoch;
@@ -494,9 +494,10 @@ void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool p
     {
         ReserveCallbackFrames(out_frames);
     }
+    const std::uint32_t flush_epoch = m_flush_epoch.load(std::memory_order_acquire);
     const std::uint32_t w = m_write_pos.load(std::memory_order_acquire);
     std::uint32_t r = m_read_pos.load(std::memory_order_relaxed);
-    ApplyPendingRequests(w, r);
+    ApplyPendingRequests(w, r, flush_epoch);
     const double step = PrepareCallback(w, r, paused);
     const std::uint32_t refill_threshold = std::max(
         m_min_refill_frames.load(std::memory_order_relaxed),
