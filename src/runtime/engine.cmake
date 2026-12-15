@@ -145,10 +145,12 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         target_sources(
             bof3_engine
             PRIVATE ../features/mods/mod_manager.cpp ../features/mods/mod_store.cpp
-                    ../features/mods/languages.cpp ../platform/net/http_client.cpp media/opening.cpp
+                    ../features/mods/languages.cpp media/opening.cpp
         )
+        target_sources(bof3_platform PRIVATE ../platform/net/http_client.cpp)
+        target_compile_definitions(bof3_platform PRIVATE BOF3_MOD_STORE_HTTP=1)
         if(WIN32)
-            target_link_libraries(bof3_engine PRIVATE winhttp)
+            target_link_libraries(bof3_platform PRIVATE winhttp)
         endif()
         option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
         if(BOF3_TEXTURE_PACK)
