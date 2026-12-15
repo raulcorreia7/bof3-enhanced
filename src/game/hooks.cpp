@@ -47,11 +47,109 @@ struct FuncSlot
     game::HookFuncFn fn = nullptr;
 };
 
-std::uint64_t s_fix_mask = 0U;
-std::array<ValueSlot, kHookSlotCount> s_hook_values{};
-std::array<EventSlot, kHookSlotCount> s_hook_events{};
-std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> s_hook_funcs{};
-std::array<bool, static_cast<std::size_t>(game::kMaxHookFuncId)> s_in_hook_func{};
+struct ToggleMaskState
+{
+    std::uint64_t user_mask = 0U;
+    std::uint64_t mod_set_mask = 0U;
+    std::uint64_t mod_val_mask = 0U;
+
+    void SetUser(int id, int max_id, bool enabled) noexcept
+    {
+        if (id < 0 || id >= max_id)
+        {
+            BOF3_LOG_WARN("hooks", "ignoring out-of-range user toggle id={}", id);
+            return;
+        }
+        const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
+        user_mask = enabled ? (user_mask | bit) : (user_mask & ~bit);
+    }
+
+    void SetMod(int id, int max_id, bool enabled) noexcept
+    {
+        if (id < 0 || id >= max_id)
+        {
+            BOF3_LOG_WARN("hooks", "ignoring out-of-range mod toggle id={}", id);
+            return;
+        }
+        const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
+        mod_set_mask |= bit;
+        mod_val_mask = enabled ? (mod_val_mask | bit) : (mod_val_mask & ~bit);
+    }
+
+    void ClearAll() noexcept
+    {
+        user_mask = 0U;
+        mod_set_mask = 0U;
+        mod_val_mask = 0U;
+    }
+
+    void ClearMod() noexcept
+    {
+        mod_set_mask = 0U;
+        mod_val_mask = 0U;
+    }
+
+    [[nodiscard]] bool Test(int id, int max_id) const noexcept
+    {
+        if (id < 0 || id >= max_id)
+        {
+            return false;
+        }
+        const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
+        const std::uint64_t effective = (user_mask & ~mod_set_mask) | (mod_val_mask & mod_set_mask);
+        return (effective & bit) != 0U;
+    }
+};
+
+struct HookRegistry
+{
+    ToggleMaskState fixes{};
+    ToggleMaskState features{};
+    std::array<ValueSlot, kHookSlotCount> values{};
+    std::array<EventSlot, kHookSlotCount> events{};
+    std::uint8_t active_value_mask = 0U;
+    std::uint8_t active_event_mask = 0U;
+    std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
+    std::array<bool, static_cast<std::size_t>(game::kMaxHookFuncId)> in_func{};
+
+    void SetSlot(game::HookSlot slot, game::HookValueFn value, game::HookEventFn event) noexcept
+    {
+        const auto index = static_cast<std::size_t>(slot);
+        if (index >= kHookSlotCount)
+        {
+            BOF3_LOG_WARN("hooks", "ignoring out-of-range hook slot={}", index);
+            return;
+        }
+        const auto bit = static_cast<std::uint8_t>(1U << index);
+        values[index].fn = value;
+        events[index].fn = event;
+        active_value_mask = value != nullptr ? static_cast<std::uint8_t>(active_value_mask | bit)
+                                             : static_cast<std::uint8_t>(active_value_mask & ~bit);
+        active_event_mask = event != nullptr ? static_cast<std::uint8_t>(active_event_mask | bit)
+                                             : static_cast<std::uint8_t>(active_event_mask & ~bit);
+        BOF3_LOG_DEBUG("hooks", "slot={} value={} event={}", index, value != nullptr,
+                       event != nullptr);
+    }
+
+    void SetFunc(int func_id, game::HookFuncFn fn) noexcept
+    {
+        if (func_id < 0 || func_id >= game::kMaxHookFuncId)
+        {
+            BOF3_LOG_WARN("hooks", "ignoring out-of-range func hook id={}", func_id);
+            return;
+        }
+        funcs[static_cast<std::size_t>(func_id)].fn = fn;
+        BOF3_LOG_DEBUG("hooks", "func_id={} bound={}", func_id, fn != nullptr);
+    }
+
+    void ClearFuncs() noexcept
+    {
+        funcs.fill(FuncSlot{});
+        in_func.fill(false);
+    }
+};
+
+HookRegistry s_hooks{};
 game::TextPresentation* s_text = nullptr;
 bof3::CameraHistory s_camera;
 machine::FieldCameraHost s_field_camera_host{};
@@ -137,24 +235,43 @@ void SetTextPresentation(TextPresentation* presentation) noexcept
 
 void SetHookFix(int fix_id, bool enabled) noexcept
 {
-    if (fix_id < 0 || fix_id >= kMaxHookFixId)
-    {
-        return;
-    }
-    const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(fix_id);
-    if (enabled)
-    {
-        s_fix_mask |= bit;
-    }
-    else
-    {
-        s_fix_mask &= ~bit;
-    }
+    s_hooks.fixes.SetUser(fix_id, kMaxHookFixId, enabled);
+    BOF3_LOG_DEBUG("hooks", "fix id={} user_enabled={}", fix_id, enabled);
+}
+
+void SetModHookFix(int fix_id, bool enabled) noexcept
+{
+    s_hooks.fixes.SetMod(fix_id, kMaxHookFixId, enabled);
+    BOF3_LOG_DEBUG("hooks", "fix id={} mod_enabled={}", fix_id, enabled);
 }
 
 void ClearAllHookFixes() noexcept
 {
-    s_fix_mask = 0U;
+    s_hooks.fixes.ClearAll();
+}
+
+void SetHookFeature(int feature_id, bool enabled) noexcept
+{
+    s_hooks.features.SetUser(feature_id, kMaxHookFeatureId, enabled);
+    BOF3_LOG_DEBUG("hooks", "feature id={} user_enabled={}", feature_id, enabled);
+}
+
+void SetModHookFeature(int feature_id, bool enabled) noexcept
+{
+    s_hooks.features.SetMod(feature_id, kMaxHookFeatureId, enabled);
+    BOF3_LOG_DEBUG("hooks", "feature id={} mod_enabled={}", feature_id, enabled);
+}
+
+void ClearAllHookFeatures() noexcept
+{
+    s_hooks.features.ClearAll();
+}
+
+void ClearModHookOverrides() noexcept
+{
+    s_hooks.fixes.ClearMod();
+    s_hooks.features.ClearMod();
+    BOF3_LOG_DEBUG("hooks", "cleared mod fix/feature overrides");
 }
 
 void SetItemRollbackFix(bool enabled) noexcept
@@ -164,13 +281,7 @@ void SetItemRollbackFix(bool enabled) noexcept
 
 void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
-    const auto index = static_cast<std::size_t>(slot);
-    if (index >= kHookSlotCount)
-    {
-        return;
-    }
-    s_hook_values[index].fn = value;
-    s_hook_events[index].fn = event;
+    s_hooks.SetSlot(slot, value, event);
 }
 
 void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept
@@ -180,17 +291,12 @@ void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept
 
 void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
 {
-    if (func_id < 0 || func_id >= kMaxHookFuncId)
-    {
-        return;
-    }
-    s_hook_funcs[static_cast<std::size_t>(func_id)].fn = fn;
+    s_hooks.SetFunc(func_id, fn);
 }
 
 void ClearAllHookFuncs() noexcept
 {
-    s_hook_funcs.fill(FuncSlot{});
-    s_in_hook_func.fill(false);
+    s_hooks.ClearFuncs();
 }
 
 void SetFieldCameraHost(machine::FieldCameraHost host) noexcept
@@ -205,29 +311,36 @@ extern "C"
 {
     int Port_HookFix(int id)
     {
-        if (id < 0 || id >= game::kMaxHookFixId)
-        {
-            return 0;
-        }
-        return (s_fix_mask & (std::uint64_t{1U} << static_cast<unsigned>(id))) != 0U ? 1 : 0;
+        return s_hooks.fixes.Test(id, game::kMaxHookFixId) ? 1 : 0;
+    }
+
+    int Port_HookFeature(int id)
+    {
+        return s_hooks.features.Test(id, game::kMaxHookFeatureId) ? 1 : 0;
     }
 
     std::int64_t Port_HookValue(int id, std::int64_t value, ...)
     {
-        std::va_list context;
-        va_start(context, value);
 #ifdef PORT_TEXT_HOOKS
         if (IsTextValueHook(id))
         {
+            std::va_list context;
+            va_start(context, value);
             const std::int64_t result = TextValue(id, value, context);
             va_end(context);
             return result;
         }
 #endif
+        if (s_hooks.active_value_mask == 0U)
+        {
+            return value;
+        }
+        std::va_list context;
+        va_start(context, value);
         std::int64_t current = value;
         for (const std::size_t slot : kDispatchOrder)
         {
-            const game::HookValueFn handler = s_hook_values[slot].fn;
+            const game::HookValueFn handler = s_hooks.values[slot].fn;
             if (handler == nullptr)
             {
                 continue;
@@ -238,25 +351,32 @@ extern "C"
             va_end(copy);
         }
         va_end(context);
+        BOF3_LOG_TRACE("hooks", "value id={} in={} out={}", id, value, current);
         return current;
     }
 
     int Port_HookEvent(int id, ...)
     {
-        std::va_list context;
-        va_start(context, id);
 #ifdef PORT_TEXT_HOOKS
         if (IsTextEventHook(id))
         {
+            std::va_list context;
+            va_start(context, id);
             const int result = TextEvent(id, context);
             va_end(context);
             return result;
         }
 #endif
+        if (s_hooks.active_event_mask == 0U)
+        {
+            return 0;
+        }
+        std::va_list context;
+        va_start(context, id);
         int combined = 0;
         for (const std::size_t slot : kDispatchOrder)
         {
-            const game::HookEventFn handler = s_hook_events[slot].fn;
+            const game::HookEventFn handler = s_hooks.events[slot].fn;
             if (handler == nullptr)
             {
                 continue;
@@ -267,6 +387,7 @@ extern "C"
             va_end(copy);
         }
         va_end(context);
+        BOF3_LOG_TRACE("hooks", "event id={} result={}", id, combined);
         return combined;
     }
 
@@ -277,17 +398,19 @@ extern "C"
             return 0;
         }
         const auto index = static_cast<std::size_t>(id);
-        const game::HookFuncFn handler = s_hook_funcs[index].fn;
-        if (handler == nullptr || s_in_hook_func[index])
+        const game::HookFuncFn handler = s_hooks.funcs[index].fn;
+        if (handler == nullptr || s_hooks.in_func[index])
         {
             return 0;
         }
-        s_in_hook_func[index] = true;
+        s_hooks.in_func[index] = true;
         std::va_list args;
         va_start(args, out_ret);
         const int handled = handler(id, out_ret, args);
         va_end(args);
-        s_in_hook_func[index] = false;
+        s_hooks.in_func[index] = false;
+        BOF3_LOG_TRACE("hooks", "func id={} handled={} ret={}", id, handled,
+                       out_ret != nullptr ? *out_ret : 0);
         return handled;
     }
 
@@ -354,10 +477,11 @@ extern "C"
         {
             s_field_camera_host.mark_widescreen_world(tick);
         }
-        static const bool s_enabled = TraceCamera();
+        static const bool s_env_trace = TraceCamera();
+        const bool log_trace = s_env_trace || core::Log::ShouldLog(core::LogLevel::Trace, "camera");
         const bool motion_enabled = s_field_camera_host.motion_interpolation_enabled != nullptr &&
                                     s_field_camera_host.motion_interpolation_enabled();
-        if (!s_enabled && !motion_enabled)
+        if (!log_trace && !motion_enabled)
         {
             return;
         }
@@ -366,18 +490,19 @@ extern "C"
         {
             s_field_camera_host.queue_field_motion(tick, s_camera.HasPair());
         }
-        if (!s_enabled)
+        if (!log_trace)
         {
             return;
         }
         const auto preview = s_camera.At(tick == 0U ? 0U : tick - 1U).value_or(pose);
-        core::Log::Info("camera",
-                        "vblank={} frame={} area={} scene={} position={},{},{} angle={},{},{} "
-                        "offset={},{},{} pair={} previous_tick={},{},{},{}",
-                        tick, pose.frame, pose.area, pose.scene, pose.x, pose.y, pose.height,
-                        pose.pitch, pose.roll, pose.yaw, pose.offset_x, pose.offset_y,
-                        pose.offset_z, s_camera.HasPair(), preview.x, preview.y, preview.height,
-                        preview.yaw);
+        const core::LogLevel level = s_env_trace ? core::LogLevel::Info : core::LogLevel::Trace;
+        core::Log::Print(level, "camera",
+                         "vblank={} frame={} area={} scene={} position={},{},{} angle={},{},{} "
+                         "offset={},{},{} pair={} previous_tick={},{},{},{}",
+                         tick, pose.frame, pose.area, pose.scene, pose.x, pose.y, pose.height,
+                         pose.pitch, pose.roll, pose.yaw, pose.offset_x, pose.offset_y,
+                         pose.offset_z, s_camera.HasPair(), preview.x, preview.y, preview.height,
+                         preview.yaw);
     }
 }
 // NOLINTEND(readability-identifier-naming)

@@ -298,13 +298,13 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     const std::size_t img_count = machine.Images().Installed().size();
     if (app.crash_backup.ShouldCapture(step.vsync, img_count) &&
         CaptureMachineSnapshot(machine, app.crash_backup.Writer(), app.crash_backup.BackupPath(),
-                               &SharedDiskWorker()))
+                               &app.disk_worker))
     {
         app.crash_backup.RecordCapture(step.vsync, img_count);
     }
     if (app.auto_save_area.ShouldCapture(step.vsync) &&
         CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
-                               &SharedDiskWorker()))
+                               &app.disk_worker))
     {
         app.auto_save_area.MarkCaptured();
     }
@@ -401,7 +401,8 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
         {
             if (!app.scripts)
             {
-                app.scripts = std::make_unique<ScriptSession>(*app.game->scripts);
+                app.scripts =
+                    std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
             }
             app.scripts->Load(app.mods, app.options.victory_seed);
         }

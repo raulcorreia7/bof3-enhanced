@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 #include <string>
@@ -18,6 +19,11 @@
 
 namespace engine
 {
+namespace ui
+{
+class LocalizationLayers;
+}
+
 struct InstalledMod
 {
     ModPack pack;
@@ -30,6 +36,12 @@ class ModManager
 {
 public:
     ~ModManager();
+
+    void SetLocalization(std::shared_ptr<ui::LocalizationLayers> localization) noexcept
+    {
+        m_localization = std::move(localization);
+    }
+
     bool Open(const Options& options, const std::filesystem::path& exe_dir,
               const std::filesystem::path& settings_dir, Settings& settings,
               LaunchOverrides& overrides);
@@ -75,6 +87,7 @@ private:
                   const std::filesystem::path& settings_dir);
     void OpenLanguages(const std::filesystem::path& directory, const std::filesystem::path& config);
     bool ApplyLanguage(int index);
+    std::shared_ptr<ui::LocalizationLayers> m_localization;
     std::vector<ModPack> m_languages;
     std::filesystem::path m_language_file;
     int m_language_index = 0;

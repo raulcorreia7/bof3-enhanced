@@ -177,7 +177,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .int_max = 16384,
         .get_int = &GetUIntField<&Settings::window_width>,
         .set_int = &SetUIntField<&Settings::window_width>,
-        .normalize_int = &NormalizePositive,
     },
     {
         .id = "window.height",
@@ -193,7 +192,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .int_max = 16384,
         .get_int = &GetUIntField<&Settings::window_height>,
         .set_int = &SetUIntField<&Settings::window_height>,
-        .normalize_int = &NormalizePositive,
     },
     {
         .id = "log.level",

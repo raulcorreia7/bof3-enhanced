@@ -24,6 +24,7 @@ struct FunctionHandler
 
 std::array<FunctionHandler, static_cast<std::size_t>(game::kMaxHookFuncId)> s_mod_funcs{};
 std::array<bool, static_cast<std::size_t>(game::kMaxHookFixId)> s_mod_fixes{};
+std::array<bool, static_cast<std::size_t>(game::kMaxHookFeatureId)> s_mod_features{};
 }
 
 namespace game
@@ -51,6 +52,25 @@ void SetHookFix(int fix_id, bool enabled) noexcept
     {
         s_mod_fixes[static_cast<std::size_t>(fix_id)] = enabled;
     }
+}
+
+void SetModHookFix(int fix_id, bool enabled) noexcept
+{
+    SetHookFix(fix_id, enabled);
+}
+
+void SetModHookFeature(int feature_id, bool enabled) noexcept
+{
+    if (feature_id >= 0 && feature_id < kMaxHookFeatureId)
+    {
+        s_mod_features[static_cast<std::size_t>(feature_id)] = enabled;
+    }
+}
+
+void ClearModHookOverrides() noexcept
+{
+    s_mod_fixes.fill(false);
+    s_mod_features.fill(false);
 }
 }
 

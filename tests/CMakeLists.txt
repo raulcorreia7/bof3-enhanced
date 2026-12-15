@@ -54,6 +54,7 @@ bof3_add_test(
     game/mod_dispatch_test.cpp
     "${PROJECT_SOURCE_DIR}/src/game/mod_dispatch.cpp"
     "${_mod_hook_fixture}"
+    LIBS bof3_core
 )
 target_include_directories(
     mod_dispatch_test

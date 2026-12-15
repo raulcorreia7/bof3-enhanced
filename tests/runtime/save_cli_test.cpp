@@ -5,7 +5,9 @@
 #include "base/endian.h"
 #include "base/fs.h"
 #include "engine/saves/save_cli.h"
+#include "engine/settings/options.h"
 #include "runtime/save_codec.h"
+#include "runtime/saves/codec.h"
 
 #include <algorithm>
 #include <array>
@@ -223,12 +225,56 @@ void TestCodecAndMultiBlockHardening()
     fs::remove_all(dir);
 }
 
+void TestSaveCodecBoundsAndLz4()
+{
+    const auto& codec = game::Bof3SaveSlotCodec();
+    std::vector<std::uint8_t> short_block(16U, 0U);
+    int slot = 1;
+    std::string filename;
+    std::string err;
+    CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\n", machine::SaveFormat::Toml,
+                             short_block, slot, filename, err));
+
+    std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
+    CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\nlevel = 300\n",
+                             machine::SaveFormat::Toml, block, slot, filename, err));
+    CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\nzenny = -1\n",
+                             machine::SaveFormat::Toml, block, slot, filename, err));
+
+    Options bad_slot_opts;
+    bad_slot_opts.save_mcr = "card1.mcr";
+    bad_slot_opts.save_io = "out.toml";
+    bad_slot_opts.save_slot = -1;
+    CHECK(RunSaveCli(bad_slot_opts, &codec, "export-save") != 0);
+
+    Options bad_fmt_opts = bad_slot_opts;
+    bad_fmt_opts.save_slot = 1;
+    bad_fmt_opts.save_format = "yaml";
+    CHECK(RunSaveCli(bad_fmt_opts, &codec, "export-save") != 0);
+
+    core::CLZ4DeltaCodec lz4;
+    std::vector<std::uint8_t> compressed;
+    std::vector<std::uint8_t> restored;
+    CHECK(lz4.Compress({}, compressed));
+    CHECK(core::CLZ4DeltaCodec::Decompress(compressed, restored));
+    CHECK(restored.empty());
+
+    constexpr std::size_t kPayloadSize = 1024U;
+    constexpr std::size_t kTinyCap = 64U;
+    std::vector<std::uint8_t> payload(kPayloadSize, 0x5AU);
+    CHECK(lz4.Compress(payload, compressed));
+    CHECK(!core::CLZ4DeltaCodec::Decompress(compressed, restored, kTinyCap));
+    CHECK(core::CLZ4DeltaCodec::Decompress(compressed, restored, kPayloadSize));
+    CHECK(restored == payload);
+}
+
 } // namespace
 
 int RunSaveCliTest()
 {
     TestSaveCliRoundTrips();
     TestCodecAndMultiBlockHardening();
+    TestSaveCodecBoundsAndLz4();
     return g_failures == 0 ? 0 : 1;
 }
 

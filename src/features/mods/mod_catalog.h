@@ -27,10 +27,10 @@ struct ModPack
     std::string manifest_text;
 };
 
-inline constexpr std::size_t kMaxCatalogPacks = 32;
+inline constexpr std::size_t kMaxCatalogPacks = 256;
 inline constexpr std::size_t kArchiveLimit = 64UZ * 1024 * 1024;
-[[nodiscard]] bool ValidModId(std::string_view id);
-[[nodiscard]] bool ValidModLabel(std::string_view name);
+[[nodiscard]] bool ValidModId(std::string_view id) noexcept;
+[[nodiscard]] bool ValidModLabel(std::string_view name) noexcept;
 [[nodiscard]] std::optional<ModPack> ReadModFile(const std::filesystem::path& path);
 
 // Reads a bundle archive whose manifest carries a [[languages]] or [[themes]]

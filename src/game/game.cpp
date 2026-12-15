@@ -76,21 +76,6 @@ constexpr std::size_t kScratchpadBackingBytes = psx::kArenaScratchpadBytes + kSc
 alignas(psx::kArenaAlign) std::array<std::uint8_t, psx::kArenaTotalBytes> s_psx_arenas{};
 alignas(psx::kArenaAlign) std::array<std::uint8_t, kScratchpadBackingBytes> s_psx_scratchpad{};
 
-void RebindModHostOnBoot() noexcept
-{
-    if (const ModHost* mod_host = game::InstalledModHost(); mod_host != nullptr)
-    {
-        for (const ModHook& func : game::kModFuncs)
-        {
-            if (mod_host->func_call != nullptr)
-            {
-                SetHookFuncHandler(func.id, &game::ModHookFuncCall);
-            }
-        }
-        game::ApplyModToggles();
-    }
-}
-
 void RegisterBootCallbacks()
 {
     psx::RegisterAllowedDrawSyncCallback(Bof3BootDrawSyncCallback());
@@ -109,8 +94,9 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
         return false;
     }
     ClearAllHookFixes();
+    ClearAllHookFeatures();
     ClearAllHookFuncs();
-    RebindModHostOnBoot();
+    game::ReapplyModHost();
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
     psx::ClearResidentRegions();

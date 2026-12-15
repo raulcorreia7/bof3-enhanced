@@ -1,6 +1,7 @@
 #include "features/registry.h"
 
 #include "base/fs.h"
+#include "base/log.h"
 #include "base/math.h"
 #include "base/os.h"
 #include "engine/diagnostics/crash.h"
@@ -76,10 +77,25 @@ bool CFeatureRegistry::Register(IFeature& feature)
     const auto position = std::ranges::lower_bound(m_features, name, {}, &IFeature::Name);
     if (position != m_features.end() && (*position)->Name() == name)
     {
+        BOF3_LOG_WARN("feature", "duplicate feature registration ignored: {}", name);
         return false;
     }
     m_features.insert(position, &feature);
+    BOF3_LOG_DEBUG("feature", "registered {}", name);
     return true;
+}
+
+void CFeatureRegistry::RebuildActiveOrdered()
+{
+    m_active_ordered.clear();
+    m_active_ordered.reserve(m_cleanup.size());
+    for (IFeature* feature : m_features)
+    {
+        if (std::ranges::find(m_cleanup, feature) != m_cleanup.end())
+        {
+            m_active_ordered.push_back(feature);
+        }
+    }
 }
 
 void CFeatureRegistry::Track(IFeature& feature)
@@ -87,6 +103,7 @@ void CFeatureRegistry::Track(IFeature& feature)
     if (std::ranges::find(m_cleanup, &feature) == m_cleanup.end())
     {
         m_cleanup.push_back(&feature);
+        RebuildActiveOrdered();
     }
 }
 
@@ -96,6 +113,8 @@ void CFeatureRegistry::Stop(IFeature& feature)
     if (position != m_cleanup.end())
     {
         m_cleanup.erase(position);
+        RebuildActiveOrdered();
+        BOF3_LOG_DEBUG("feature", "stopping {}", feature.Name());
         feature.Disable();
     }
 }
@@ -110,11 +129,15 @@ bool CFeatureRegistry::Start(IFeature& feature, bool vanilla)
     m_start_failed = false;
     std::erase(m_cleanup, &feature);
     m_cleanup.push_back(&feature);
+    RebuildActiveOrdered();
     if (feature.Start())
     {
+        BOF3_LOG_DEBUG("feature", "started {} (vanilla={})", feature.Name(), vanilla);
         return true;
     }
 
+    BOF3_LOG_ERROR("feature", "start failed for {}; rolling back {} active features",
+                   feature.Name(), m_cleanup.size());
     m_start_failed = true;
     DisableAll();
     return false;
@@ -141,19 +164,21 @@ void CFeatureRegistry::DisableAll()
     {
         IFeature* feature = m_cleanup.back();
         m_cleanup.pop_back();
+        BOF3_LOG_DEBUG("feature", "disabled {}", feature->Name());
         feature->Disable();
     }
+    m_active_ordered.clear();
 }
 
 void CFeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
 {
-    if (m_cleanup.empty() || m_start_failed)
+    if (m_active_ordered.empty() || m_start_failed)
     {
         return;
     }
-    for (IFeature* feature : m_features)
+    for (IFeature* feature : m_active_ordered)
     {
-        if (feature->IsEnabled() && std::ranges::find(m_cleanup, feature) != m_cleanup.end())
+        if (feature->IsEnabled())
         {
             feature->OnVBlank(ctx);
         }
@@ -180,14 +205,8 @@ void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla)
 
 IFeature* CFeatureRegistry::Find(std::string_view name) const noexcept
 {
-    for (IFeature* feature : m_features)
-    {
-        if (feature->Name() == name)
-        {
-            return feature;
-        }
-    }
-    return nullptr;
+    const auto position = std::ranges::lower_bound(m_features, name, {}, &IFeature::Name);
+    return position != m_features.end() && (*position)->Name() == name ? *position : nullptr;
 }
 
 std::size_t CFeatureRegistry::EnabledCount() const noexcept

@@ -236,10 +236,4 @@ void DiskWorker::WorkerLoop()
     }
 }
 
-DiskWorker& SharedDiskWorker()
-{
-    static DiskWorker s_worker;
-    return s_worker;
-}
-
 } // namespace engine

@@ -28,6 +28,8 @@ public:
     CSDLInput(const CSDLInput&) = delete;
     CSDLInput& operator=(const CSDLInput&) = delete;
 
+    void SetWorker(DiskWorker* worker) noexcept { m_worker = worker; }
+
     void Install(std::filesystem::path file) override;
     void Close() override;
 
@@ -57,31 +59,21 @@ private:
         bool added = false;
     };
 
-    static constexpr std::size_t kMaxHiddenKeys = 32U;
-    static constexpr std::size_t kPendingHotplugCap = 32U;
-
-    struct HiddenKeys
-    {
-        std::array<int, kMaxHiddenKeys> codes{};
-        std::size_t count = 0U;
-    };
-
     void CompileBindings(const Keybindings& bindings);
     void LoadOrReload(bool log_reload);
     void MaybeReloadFile();
     void EnqueueHotplug(std::uint32_t id, bool added);
-    void ErasePendingAt(std::size_t index) noexcept;
     [[nodiscard]] bool CancelPendingAdd(std::uint32_t id) noexcept;
     [[nodiscard]] bool HasPendingHotplug(std::uint32_t id, bool added) const noexcept;
     void DrainHotplug();
     void AddGamepad(std::uint32_t id);
     void RemoveGamepad(std::uint32_t id);
 
-    std::uint32_t ReadShellKeyboardActions(const bool* state, int key_count,
-                                           HiddenKeys& hidden) const;
-    std::uint32_t ReadKeyboardActions() const;
+    ActionMask ReadShellKeyboardActions(const bool* state, int key_count,
+                                        std::vector<int>& hidden) const;
+    ActionMask ReadKeyboardActions() const;
     PadDeviceState ReadGamepadState();
-    void MergeTouch(std::uint32_t& keys, PadDeviceState& pad);
+    void MergeTouch(ActionMask& keys, PadDeviceState& pad);
 
     DiskWorker* m_worker = nullptr;
     std::filesystem::path m_file;
@@ -95,8 +87,8 @@ private:
     std::uint64_t m_last_pad_poll_ns = 0U;
     frontend::GamepadPool m_pads;
     int m_connected_pad_count = 0;
-    std::array<PendingHotplug, kPendingHotplugCap> m_pending_hotplug{};
-    std::size_t m_pending_hotplug_count = 0U;
+    std::vector<PendingHotplug> m_pending_hotplug;
+    mutable std::vector<int> m_hidden_keys_scratch;
     PadDeviceState m_last_pad_state{};
     float m_last_pad_poll_us = 0.0F;
     InputRouter m_router;

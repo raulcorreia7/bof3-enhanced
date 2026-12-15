@@ -8,12 +8,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
@@ -88,12 +90,19 @@ bool HexDecode(std::string_view hex, std::span<std::uint8_t> out)
     return true;
 }
 
+constexpr std::size_t kMinSaveBlockSize = kBof3PayloadOffset + kBof3PayloadLength;
+
 SaveSlotFields ExtractFields(std::span<const std::uint8_t> block, int slot,
                              std::string_view filename)
 {
     SaveSlotFields f{};
     f.slot = slot;
     f.filename = std::string(filename);
+    f.raw_hex = core::HexEncode(block);
+    if (block.size() < kMinSaveBlockSize)
+    {
+        return f;
+    }
     f.checksum = core::ReadLe16(block.data() + kBof3ChecksumOffset);
     f.checksum_valid = VerifyBof3SaveChecksum(block);
     f.area = block[kAreaOffset];
@@ -103,7 +112,6 @@ SaveSlotFields ExtractFields(std::span<const std::uint8_t> block, int slot,
     f.play_time_hours = block[kTimeHourOffset];
     f.play_time_minutes = block[kTimeMinOffset];
     f.play_time_seconds = block[kTimeSecOffset];
-    f.raw_hex = core::HexEncode(block);
     return f;
 }
 
@@ -196,13 +204,22 @@ std::string SerializeJson(const SaveSlotFields& f)
                        f.play_time_seconds.value_or(0U), EscapeJsonString(f.raw_hex));
 }
 
-std::optional<std::uint32_t> ReadTomlU32(toml::node_view<const toml::node> node)
+bool ReadTomlBounded(toml::node_view<const toml::node> node, std::string_view field_name,
+                     std::uint32_t max_val, std::optional<std::uint32_t>& out,
+                     std::string& error_out)
 {
-    if (const auto v = node.value<std::int64_t>(); v && *v >= 0)
+    if (!node)
     {
-        return static_cast<std::uint32_t>(*v);
+        return true;
     }
-    return std::nullopt;
+    const auto v = node.value<std::int64_t>();
+    if (!v || *v < 0 || !std::in_range<std::uint32_t>(*v) || std::cmp_greater(*v, max_val))
+    {
+        error_out = std::format("invalid value for \"{}\" (expected 0..{})", field_name, max_val);
+        return false;
+    }
+    out = static_cast<std::uint32_t>(*v);
+    return true;
 }
 
 bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& error_out)
@@ -214,22 +231,71 @@ bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& er
         return false;
     }
     const toml::table& tbl = parsed.table();
-    out.slot = static_cast<int>(tbl["slot"].value_or<std::int64_t>(0));
+    if (const auto slot_node = tbl["slot"])
+    {
+        const auto raw_slot = slot_node.value<std::int64_t>();
+        if (!raw_slot || !std::in_range<int>(*raw_slot) || *raw_slot < 0)
+        {
+            error_out = "invalid \"slot\" value in TOML save";
+            return false;
+        }
+        out.slot = static_cast<int>(*raw_slot);
+    }
+    else
+    {
+        out.slot = 0;
+    }
     out.filename = tbl["filename"].value_or(std::string{});
-    out.area = ReadTomlU32(tbl["area"]);
-    out.zenny = ReadTomlU32(tbl["zenny"]);
-    out.level = ReadTomlU32(tbl["level"]);
-    out.exp = ReadTomlU32(tbl["exp"]);
-    out.play_time_hours = ReadTomlU32(tbl["play_time_hours"]);
-    out.play_time_minutes = ReadTomlU32(tbl["play_time_minutes"]);
-    out.play_time_seconds = ReadTomlU32(tbl["play_time_seconds"]);
+    constexpr auto kMaxU32 = std::numeric_limits<std::uint32_t>::max();
+    if (!ReadTomlBounded(tbl["area"], "area", kByteMask, out.area, error_out) ||
+        !ReadTomlBounded(tbl["zenny"], "zenny", kMaxU32, out.zenny, error_out) ||
+        !ReadTomlBounded(tbl["level"], "level", kByteMask, out.level, error_out) ||
+        !ReadTomlBounded(tbl["exp"], "exp", kMaxU32, out.exp, error_out) ||
+        !ReadTomlBounded(tbl["play_time_hours"], "play_time_hours", kByteMask, out.play_time_hours,
+                         error_out) ||
+        !ReadTomlBounded(tbl["play_time_minutes"], "play_time_minutes", kByteMask,
+                         out.play_time_minutes, error_out) ||
+        !ReadTomlBounded(tbl["play_time_seconds"], "play_time_seconds", kByteMask,
+                         out.play_time_seconds, error_out))
+    {
+        return false;
+    }
     out.raw_hex = tbl["raw_hex"].value_or(std::string{});
     return true;
+}
+
+void AppendUtf8Codepoint(std::uint32_t cp, std::string& out)
+{
+    constexpr std::uint32_t kAsciiMax = 0x7FU;
+    constexpr std::uint32_t kTwoByteMax = 0x7FFU;
+    constexpr std::uint32_t kMask6 = 0x3FU;
+    constexpr std::uint32_t kUtf8ContPrefix = 0x80U;
+    constexpr std::uint32_t kUtf8TwoBytePrefix = 0xC0U;
+    constexpr std::uint32_t kUtf8ThreeBytePrefix = 0xE0U;
+    constexpr unsigned kShift6 = 6U;
+    constexpr unsigned kShift12 = 12U;
+    if (cp <= kAsciiMax)
+    {
+        out.push_back(static_cast<char>(cp));
+    }
+    else if (cp <= kTwoByteMax)
+    {
+        out.push_back(static_cast<char>(kUtf8TwoBytePrefix | (cp >> kShift6)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | (cp & kMask6)));
+    }
+    else
+    {
+        out.push_back(static_cast<char>(kUtf8ThreeBytePrefix | (cp >> kShift12)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | ((cp >> kShift6) & kMask6)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | (cp & kMask6)));
+    }
 }
 
 bool DecodeJsonUnicodeEscape(std::string_view text, std::size_t& pos, std::string& out)
 {
     constexpr std::size_t kUnicodeDigits = 4U;
+    constexpr std::uint32_t kSurrogateMin = 0xD800U;
+    constexpr std::uint32_t kSurrogateMax = 0xDFFFU;
     if (pos + kUnicodeDigits > text.size())
     {
         return false;
@@ -244,7 +310,11 @@ bool DecodeJsonUnicodeEscape(std::string_view text, std::size_t& pos, std::strin
         }
         cp = (cp << kNibbleShift) | static_cast<std::uint32_t>(nib);
     }
-    out.push_back(static_cast<char>(cp & kByteMask));
+    if (cp >= kSurrogateMin && cp <= kSurrogateMax)
+    {
+        return false;
+    }
+    AppendUtf8Codepoint(cp, out);
     return true;
 }
 
@@ -428,17 +498,23 @@ std::optional<std::string> FindJsonValue(std::string_view text, std::string_view
     return std::nullopt;
 }
 
-std::optional<std::uint32_t> ReadJsonU32(std::string_view text, std::string_view key)
+bool ReadJsonBounded(std::string_view text, std::string_view key, std::uint32_t max_val,
+                     std::optional<std::uint32_t>& out, std::string& error_out)
 {
     const auto val = FindJsonValue(text, key);
     if (!val)
     {
-        return std::nullopt;
+        return true;
     }
     std::uint32_t parsed = 0U;
     const auto [ptr, ec] = std::from_chars(val->data(), val->data() + val->size(), parsed);
-    return (ec == std::errc{} && ptr == val->data() + val->size()) ? std::optional(parsed)
-                                                                   : std::nullopt;
+    if (ec != std::errc{} || ptr != val->data() + val->size() || parsed > max_val)
+    {
+        error_out = std::format("invalid value for \"{}\" (expected 0..{})", key, max_val);
+        return false;
+    }
+    out = parsed;
+    return true;
 }
 
 bool ParseJsonFields(std::string_view text, SaveSlotFields& out, std::string& error_out)
@@ -448,21 +524,28 @@ bool ParseJsonFields(std::string_view text, SaveSlotFields& out, std::string& er
         error_out = "invalid JSON save file";
         return false;
     }
-    if (const auto slot = ReadJsonU32(text, "slot"))
+    std::optional<std::uint32_t> slot_val;
+    if (!ReadJsonBounded(text, "slot", static_cast<std::uint32_t>(std::numeric_limits<int>::max()),
+                         slot_val, error_out))
     {
-        out.slot = static_cast<int>(*slot);
+        return false;
     }
+    out.slot = slot_val ? static_cast<int>(*slot_val) : 0;
     if (const auto name = FindJsonValue(text, "filename"))
     {
         out.filename = std::string(*name);
     }
-    out.area = ReadJsonU32(text, "area");
-    out.zenny = ReadJsonU32(text, "zenny");
-    out.level = ReadJsonU32(text, "level");
-    out.exp = ReadJsonU32(text, "exp");
-    out.play_time_hours = ReadJsonU32(text, "play_time_hours");
-    out.play_time_minutes = ReadJsonU32(text, "play_time_minutes");
-    out.play_time_seconds = ReadJsonU32(text, "play_time_seconds");
+    constexpr auto kMaxU32 = std::numeric_limits<std::uint32_t>::max();
+    if (!ReadJsonBounded(text, "area", kByteMask, out.area, error_out) ||
+        !ReadJsonBounded(text, "zenny", kMaxU32, out.zenny, error_out) ||
+        !ReadJsonBounded(text, "level", kByteMask, out.level, error_out) ||
+        !ReadJsonBounded(text, "exp", kMaxU32, out.exp, error_out) ||
+        !ReadJsonBounded(text, "play_time_hours", kByteMask, out.play_time_hours, error_out) ||
+        !ReadJsonBounded(text, "play_time_minutes", kByteMask, out.play_time_minutes, error_out) ||
+        !ReadJsonBounded(text, "play_time_seconds", kByteMask, out.play_time_seconds, error_out))
+    {
+        return false;
+    }
     if (const auto hex = FindJsonValue(text, "raw_hex"))
     {
         out.raw_hex = std::string(*hex);
@@ -470,11 +553,17 @@ bool ParseJsonFields(std::string_view text, SaveSlotFields& out, std::string& er
     return true;
 }
 
-void ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block)
+bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
+                         std::string& error_out)
 {
+    if (block.size() < kMinSaveBlockSize)
+    {
+        error_out = "save block buffer is smaller than 8192 bytes";
+        return false;
+    }
     if (f.area)
     {
-        block[kAreaOffset] = static_cast<std::uint8_t>(*f.area & kByteMask);
+        block[kAreaOffset] = static_cast<std::uint8_t>(*f.area);
     }
     if (f.zenny)
     {
@@ -482,7 +571,7 @@ void ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block)
     }
     if (f.level)
     {
-        block[kLevelOffset] = static_cast<std::uint8_t>(*f.level & kByteMask);
+        block[kLevelOffset] = static_cast<std::uint8_t>(*f.level);
     }
     if (f.exp)
     {
@@ -490,16 +579,17 @@ void ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block)
     }
     if (f.play_time_hours)
     {
-        block[kTimeHourOffset] = static_cast<std::uint8_t>(*f.play_time_hours & kByteMask);
+        block[kTimeHourOffset] = static_cast<std::uint8_t>(*f.play_time_hours);
     }
     if (f.play_time_minutes)
     {
-        block[kTimeMinOffset] = static_cast<std::uint8_t>(*f.play_time_minutes & kByteMask);
+        block[kTimeMinOffset] = static_cast<std::uint8_t>(*f.play_time_minutes);
     }
     if (f.play_time_seconds)
     {
-        block[kTimeSecOffset] = static_cast<std::uint8_t>(*f.play_time_seconds & kByteMask);
+        block[kTimeSecOffset] = static_cast<std::uint8_t>(*f.play_time_seconds);
     }
+    return true;
 }
 
 class CBof3SaveSlotCodec final : public machine::ISaveSlotCodec
@@ -535,7 +625,12 @@ public:
         {
             return false;
         }
-        if (io_slot <= 0)
+        if (io_slot < 0)
+        {
+            error_out = "save slot cannot be negative";
+            return false;
+        }
+        if (io_slot == 0)
         {
             io_slot = fields.slot > 0 ? fields.slot : 1;
         }
@@ -545,7 +640,10 @@ public:
             error_out = "raw_hex must be exactly 16384 hex characters (8192 bytes)";
             return false;
         }
-        ApplyFieldOverrides(fields, block);
+        if (!ApplyFieldOverrides(fields, block, error_out))
+        {
+            return false;
+        }
         UpdateBof3SaveChecksum(block);
         return true;
     }

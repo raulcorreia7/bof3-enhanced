@@ -80,18 +80,31 @@ private:
         std::unique_ptr<Vm> vm;
     };
 
-    FuncCallResult RunFuncPre(std::string_view api, std::span<const std::int64_t> args);
-    FuncCallResult RunFuncReplace(std::string_view api, std::span<const std::int64_t> args,
-                                  const OriginalFunc& original);
-    std::int32_t RunFuncPost(std::string_view api, std::int32_t value,
-                             std::span<const std::int64_t> args);
+    struct HookDispatchSlot
+    {
+        std::vector<Vm*> filters;
+        std::vector<Vm*> events;
+        std::vector<Vm*> func_pre;
+        std::vector<Vm*> func_replace;
+        std::vector<Vm*> func_post;
+        bool in_func = false;
+    };
+
+    static FuncCallResult RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
+                                     std::span<const std::int64_t> args);
+    static FuncCallResult RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
+                                         std::span<const std::int64_t> args,
+                                         const OriginalFunc& original);
+    static std::int32_t RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
+                                    std::int32_t value, std::span<const std::int64_t> args);
     void RegisterTableSpecs(std::span<const HookSpec> specs);
+    void RebuildDispatchTable();
     void RebuildTableCache();
 
     std::vector<LoadedMod> m_mods;
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
-    std::map<std::string, bool, std::less<>> m_in_func;
+    std::map<std::string, HookDispatchSlot, std::less<>> m_dispatch;
 };
 
 }

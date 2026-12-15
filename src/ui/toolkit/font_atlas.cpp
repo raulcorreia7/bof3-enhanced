@@ -369,13 +369,13 @@ FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const 
         }
     }
     constexpr auto kFirstNonAscii = 0x80U;
-    if (cp >= kFirstNonAscii)
+    if (cp >= kFirstNonAscii && m_localization != nullptr)
     {
-        const std::array fonts = {&Localization::ModFont(), m_bitmap_font,
-                                  &Localization::LanguageFont()};
+        const std::array fonts = {&m_localization->ModFont(), &m_localization->Font(),
+                                  &m_localization->LanguageFont()};
         for (const auto* font : fonts)
         {
-            if (const auto* glyph = font != nullptr ? font->Find(cp) : nullptr)
+            if (const auto* glyph = font->Find(cp))
             {
                 return {.bitmap = glyph};
             }

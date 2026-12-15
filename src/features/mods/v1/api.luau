@@ -196,8 +196,8 @@ mod.api = table.freeze({
 data.apply = function(rows)
     for _, row in ipairs(rows) do data.patch(row.table, row.id, row.fields) end
 end
-mod.warn = function(message) mods.log("WARN " .. tostring(message)) end
-mod.error = function(message) mods.log("ERROR " .. tostring(message)) end
+mod.warn = function(message) mods.log("WARN " .. tostring(message), "warn") end
+mod.error = function(message) mods.log("ERROR " .. tostring(message), "error") end
 mod.after, mod.every = after, every
 input = {
     held=function(mask) return if mask then bit32.btest(held,mask) else held end,

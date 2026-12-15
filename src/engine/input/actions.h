@@ -22,7 +22,7 @@ using psx::PadKind;
 class IInput
 {
 public:
-    static constexpr std::size_t kMaxGamepads = 4U;
+    static constexpr std::size_t kMaxGamepads = 32U;
 
     IInput() = default;
     IInput(const IInput&) = delete;

@@ -4,9 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace engine::ui
 {
@@ -28,31 +31,87 @@ private:
     std::map<char32_t, BitmapGlyph> m_glyphs;
 };
 
+class LocalizationLayers final
+{
+public:
+    using Catalog = std::map<std::string, std::string, std::less<>>;
+
+    void SetScriptCatalog(Catalog catalog);
+    // An empty payload clears the active mod and restores the local catalog.
+    [[nodiscard]] bool ApplyModCatalog(std::string_view data, std::string_view font = {});
+    [[nodiscard]] bool ApplyLanguage(std::string_view data, std::string_view font,
+                                     const std::filesystem::path& directory = {});
+    [[nodiscard]] std::string_view Text(std::string_view id, std::string_view fallback) const;
+    [[nodiscard]] std::string_view TextWithLocal(std::string_view id, const Catalog& local,
+                                                 std::string_view fallback) const;
+    [[nodiscard]] bool ContainsPrefix(std::string_view prefix) const;
+    [[nodiscard]] bool HasTranslations() const noexcept;
+
+    [[nodiscard]] const BitmapFont& ModFont() const noexcept { return m_mod_font; }
+
+    [[nodiscard]] const BitmapFont& LanguageFont() const noexcept { return m_language_font; }
+
+    [[nodiscard]] std::uint64_t FontRevision() const noexcept { return m_revision; }
+
+private:
+    Catalog m_script_strings;
+    Catalog m_language_strings;
+    BitmapFont m_language_font;
+    Catalog m_mod_strings;
+    BitmapFont m_mod_font;
+    std::uint64_t m_revision = 0U;
+};
+
 class Localization
 {
 public:
     static constexpr int kVersion = 1;
     static constexpr std::size_t kMaxCatalogBytes = 256U * 1024U;
+    static constexpr std::size_t kMaxFontBytes = 8U * 1024U * 1024U;
+
+    using Catalog = LocalizationLayers::Catalog;
+
+    Localization() : m_layers(std::make_shared<LocalizationLayers>()) {}
+
+    explicit Localization(std::shared_ptr<LocalizationLayers> layers)
+        : m_layers(layers ? std::move(layers) : std::make_shared<LocalizationLayers>())
+    {
+    }
+
+    [[nodiscard]] std::shared_ptr<LocalizationLayers> Layers() const noexcept { return m_layers; }
+
+    void BindLayers(std::shared_ptr<LocalizationLayers> layers)
+    {
+        m_layers = layers ? std::move(layers) : std::make_shared<LocalizationLayers>();
+    }
 
     [[nodiscard]] bool LoadCatalog(std::string_view data);
     void LoadFromDirectory(const std::filesystem::path& directory);
 
-    using Catalog = std::map<std::string, std::string, std::less<>>;
     [[nodiscard]] static bool ValidEntry(std::string_view id, std::string_view value);
-    static void SetScriptCatalog(Catalog catalog);
-
     [[nodiscard]] static bool ValidateModCatalog(std::string_view data, std::string_view font = {});
-    // An empty payload clears the active mod and restores the local catalog.
-    [[nodiscard]] static bool ApplyModCatalog(std::string_view data, std::string_view font = {});
 
-    [[nodiscard]] static bool ApplyLanguage(std::string_view data, std::string_view font,
-                                            const std::filesystem::path& directory = {});
+    void SetScriptCatalog(Catalog catalog) { m_layers->SetScriptCatalog(std::move(catalog)); }
 
-    [[nodiscard]] static const BitmapFont& ModFont() noexcept { return s_mod_font; }
+    [[nodiscard]] bool ApplyModCatalog(std::string_view data, std::string_view font = {})
+    {
+        return m_layers->ApplyModCatalog(data, font);
+    }
 
-    [[nodiscard]] static const BitmapFont& LanguageFont() noexcept { return s_language_font; }
+    [[nodiscard]] bool ApplyLanguage(std::string_view data, std::string_view font,
+                                     const std::filesystem::path& directory = {})
+    {
+        return m_layers->ApplyLanguage(data, font, directory);
+    }
 
-    [[nodiscard]] static std::uint64_t FontRevision() noexcept { return s_revision; }
+    [[nodiscard]] const BitmapFont& ModFont() const noexcept { return m_layers->ModFont(); }
+
+    [[nodiscard]] const BitmapFont& LanguageFont() const noexcept
+    {
+        return m_layers->LanguageFont();
+    }
+
+    [[nodiscard]] std::uint64_t FontRevision() const noexcept { return m_layers->FontRevision(); }
 
     [[nodiscard]] std::string_view Text(std::string_view id, std::string_view fallback) const;
 
@@ -62,14 +121,10 @@ public:
     [[nodiscard]] const BitmapFont& Font() const noexcept { return m_font; }
 
 private:
+    friend class LocalizationLayers;
     bool LoadTables(const std::filesystem::path& directory);
     bool MergeTableFile(const std::filesystem::path& path, std::size_t& remaining);
-    static Catalog s_script_strings;
-    static Catalog s_language_strings;
-    static BitmapFont s_language_font;
-    static Catalog s_mod_strings;
-    static BitmapFont s_mod_font;
-    static std::uint64_t s_revision;
+    std::shared_ptr<LocalizationLayers> m_layers;
     Catalog m_strings;
     BitmapFont m_font;
 };

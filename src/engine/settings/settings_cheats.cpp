@@ -1,3 +1,4 @@
+#include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
@@ -77,7 +78,8 @@ int NormalizeFastForwardSpeedValue(std::int64_t value)
 
 int NormalizeCheatMult(std::int64_t raw)
 {
-    return ClampCheatMultiplier(static_cast<int>(raw));
+    return static_cast<int>(
+        core::Clamp<std::int64_t>(raw, kMinCheatMultiplier, kMaxCheatMultiplier));
 }
 
 constexpr std::array<ChoiceOption, 4> kLearnRateChoices = {{

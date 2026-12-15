@@ -38,7 +38,7 @@ struct MemCardEntry
 
 int CountUsedCardBlocks(const std::filesystem::path& path)
 {
-    const auto bytes = core::ReadFileBytes(path);
+    const auto bytes = core::ReadFileBytes(path, nullptr, psx::kMemCardSize);
     if (!bytes || !psx::IsMemCardImage(*bytes))
     {
         return 0;
@@ -62,8 +62,8 @@ void AddUniqueName(std::vector<std::string>& names, std::string n)
 std::vector<std::string> CollectCardNames(const std::filesystem::path& dir, const Settings& st)
 {
     std::vector<std::string> names;
-    AddUniqueName(names, st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1);
-    AddUniqueName(names, st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2);
+    AddUniqueName(names, psx::CDiskCardStore::NormalizeCardName(0, st.memcard_slot1));
+    AddUniqueName(names, psx::CDiskCardStore::NormalizeCardName(1, st.memcard_slot2));
     std::error_code ec;
     if (!dir.empty() && std::filesystem::is_directory(dir, ec))
     {
@@ -127,7 +127,10 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
         PushToast(ov, "Memory card directory unavailable", theme::kDanger);
         return;
     }
-    SharedDiskWorker().Flush();
+    if (ov.cfg.disk_worker != nullptr)
+    {
+        ov.cfg.disk_worker->Flush();
+    }
     std::vector<std::uint8_t> data;
     std::string dst_name;
     if (src_name.empty())
@@ -138,13 +141,14 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
                        std::format("Failed to create {}", dst_name));
         return;
     }
+    const std::string safe_src = psx::CDiskCardStore::NormalizeCardName(0, src_name);
     dst_name =
-        NextFreeCardName(dir, std::filesystem::path(src_name).stem().generic_string() + "_copy");
-    if (const auto bytes = core::ReadFileBytes(dir / src_name))
+        NextFreeCardName(dir, std::filesystem::path(safe_src).stem().generic_string() + "_copy");
+    if (const auto bytes = core::ReadFileBytes(dir / safe_src, nullptr, psx::kMemCardSize))
     {
         if (!psx::IsMemCardImage(*bytes))
         {
-            PushToast(ov, std::format("Invalid memory card image {}", src_name), theme::kDanger);
+            PushToast(ov, std::format("Invalid memory card image {}", safe_src), theme::kDanger);
             return;
         }
         data = *bytes;
@@ -153,16 +157,20 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
     {
         psx::FormatBlankMemCard(data);
     }
-    WriteCardImage(ov, dir, dst_name, data, std::format("Copied {} -> {}", src_name, dst_name),
-                   std::format("Failed to copy {}", src_name));
+    WriteCardImage(ov, dir, dst_name, data, std::format("Copied {} -> {}", safe_src, dst_name),
+                   std::format("Failed to copy {}", safe_src));
 }
 
 void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Settings& st,
                      const std::string& name)
 {
-    SharedDiskWorker().Flush();
+    if (ov.cfg.disk_worker != nullptr)
+    {
+        ov.cfg.disk_worker->Flush();
+    }
+    const std::string safe_name = psx::CDiskCardStore::NormalizeCardName(0, name);
     std::error_code ec;
-    if (dir.empty() || !std::filesystem::remove(dir / name, ec))
+    if (dir.empty() || safe_name != name || !std::filesystem::remove(dir / safe_name, ec))
     {
         if (!dir.empty())
         {

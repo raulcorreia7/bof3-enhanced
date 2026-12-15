@@ -9,13 +9,14 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,38 @@ namespace
 {
 constexpr std::string_view kUntilImage = "image:";
 constexpr int kDecimalBase = 10;
+constexpr int kMaxSaveSlot = 15;
+
+template <typename T>
+bool ParseStrictInt(std::string_view text, T min_val, T max_val, T& out) noexcept
+{
+    const std::string_view trimmed = core::TrimAscii(text);
+    if (trimmed.empty())
+    {
+        return false;
+    }
+    T parsed{};
+    const auto [ptr, ec] =
+        std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), parsed, kDecimalBase);
+    if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size() || parsed < min_val ||
+        parsed > max_val)
+    {
+        return false;
+    }
+    out = parsed;
+    return true;
+}
+
+template <typename T>
+void ParseOptionInt(Options& o, std::string_view flag, std::string_view raw, T min_val, T max_val,
+                    T& out)
+{
+    if (!ParseStrictInt(raw, min_val, max_val, out))
+    {
+        o.parse_error = std::format(R"(invalid value "{}" for {} (expected {}..{}))", raw, flag,
+                                    min_val, max_val);
+    }
+}
 
 template <bool Options::* Field>
 void SetFlag(Options& options, [[maybe_unused]] std::span<const char* const> args)
@@ -97,7 +130,7 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--slot", "", "--slot N", "Play",
      "Memory card slot for --save-export / --save-import (default: 0 auto-picks)", 1,
      [](Options& o, std::span<const char* const> a)
-     { o.save_slot = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
+     { ParseOptionInt(o, "--slot", a[0], 0, kMaxSaveSlot, o.save_slot); }},
     {"--format", "", "--format FMT", "Play",
      "Format for --save-export / --save-import (toml or json)", 1,
      [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},
@@ -178,35 +211,59 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla", 1,
      [](Options& o, std::span<const char* const> a)
-     { o.turbo = static_cast<unsigned>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
+     { ParseOptionInt(o, "--turbo", a[0], 0U, kMaxFastForwardSpeed, o.turbo); }},
     {"--frames", "", "--frames N", "Developer", "Stop after N VBlanks (default: run until closed)",
-     1, [](Options& o, std::span<const char* const> a)
-     { o.frames = std::strtol(a[0], nullptr, kDecimalBase); }},
+     1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         ParseOptionInt<std::int64_t>(o, "--frames", a[0], 0,
+                                      std::numeric_limits<std::int64_t>::max(), o.frames);
+     }},
     {"--until", "", "--until image:NAME", "Developer", "Stop when that program image loads", 1,
      [](Options& o, std::span<const char* const> a)
      {
          const std::string_view sv = a[0];
-         if (sv.starts_with(kUntilImage))
+         if (!sv.starts_with(kUntilImage) || sv.size() <= kUntilImage.size())
          {
-             o.until_image = sv.substr(kUntilImage.size());
+             o.parse_error = "--until expects image:NAME";
+             return;
          }
+         o.until_image = sv.substr(kUntilImage.size());
      }},
     {"--seed", "", "--seed SEED", "Developer", "Press random buttons from this seed", 1,
      [](Options& o, std::span<const char* const> a)
-     { o.soak_seed = static_cast<std::uint32_t>(std::strtoul(a[0], nullptr, kDecimalBase)); }},
+     {
+         ParseOptionInt<std::uint32_t>(o, "--seed", a[0], 0U,
+                                       std::numeric_limits<std::uint32_t>::max(), o.soak_seed);
+     }},
     {"--input", "", "--input FILE", "Developer",
      "Play the route FILE (press, hold, wait statements; see docs/routes.md)", 1,
      SetPath<&Options::input_script>},
     {"--shot", "", "--shot V[,V...]", "Developer",
      "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N", 1,
-     [](Options& o, std::span<const char* const> a) { o.shots = core::ParseAnchorList(a[0]); }},
+     [](Options& o, std::span<const char* const> a)
+     {
+         auto anchors = core::ParseAnchorListStrict(a[0]);
+         if (!anchors)
+         {
+             o.parse_error = std::format(R"(invalid anchor list "{}" for --shot)", a[0]);
+             return;
+         }
+         o.shots = std::move(*anchors);
+     }},
     {"--vram-dump", "", "--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end", 0,
      SetFlag<&Options::vram_dump>},
     {"--dump-vram", "", "--dump-vram V[,V...] FILE", "Developer",
      "Write the VRAM at these VBlanks (as --shot; {} in FILE becomes each V), then exit", 2,
      [](Options& o, std::span<const char* const> a)
      {
-         o.dump_at = core::ParseAnchorList(a[0]);
+         auto anchors = core::ParseAnchorListStrict(a[0]);
+         if (!anchors)
+         {
+             o.parse_error = std::format(R"(invalid anchor list "{}" for --dump-vram)", a[0]);
+             return;
+         }
+         o.dump_at = std::move(*anchors);
          o.dump_path = a[1];
      }},
     {"--out", "", "--out DIR", "Developer", "Folder for screenshots and the report", 1,
@@ -243,7 +300,10 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--hang-timeout", "", "--hang-timeout N", "Developer",
      "Seconds without a VBlank before dumping a hang bundle (default: 20, 0 disables)", 1,
      [](Options& o, std::span<const char* const> a)
-     { o.hang_timeout = static_cast<int>(std::strtol(a[0], nullptr, kDecimalBase)); }},
+     {
+         ParseOptionInt<int>(o, "--hang-timeout", a[0], 0, std::numeric_limits<int>::max(),
+                             o.hang_timeout);
+     }},
     {"--list-missing", "", "--list-missing", "Developer",
      "List game functions with no native code, then exit", 0, SetFlag<&Options::list_missing>},
     {"--load-only", "", "--load-only", "Developer", "Stop after loading the executable", 0,
@@ -344,7 +404,13 @@ constexpr SettingOptionBinding kSettingOptionBindings[] = {
      [](Options& o, std::string_view sv)
      {
          unsigned res = 0U;
-         (void)std::from_chars(sv.data(), sv.data() + sv.size(), res);
+         if (!ParseStrictInt(sv, 0U, kMaxInternalResSetting, res))
+         {
+             o.parse_error =
+                 std::format(R"(invalid value "{}" for --internal-res (expected 0..{}))", sv,
+                             kMaxInternalResSetting);
+             return;
+         }
          o.internal_res = res;
          o.internal_res_given = true;
      }},
@@ -461,7 +527,7 @@ bool ApplyOptionSpecSwitch(const OptionSpec& spec, std::string_view flag,
         }
         const char* val_ptr = inline_val->c_str();
         spec.apply(options, std::span<const char* const>(&val_ptr, 1U));
-        return true;
+        return options.parse_error.empty();
     }
     if (idx + spec.arity >= argc)
     {
@@ -474,7 +540,7 @@ bool ApplyOptionSpecSwitch(const OptionSpec& spec, std::string_view flag,
                                                          static_cast<std::size_t>(spec.arity)));
     }
     idx += spec.arity;
-    return true;
+    return options.parse_error.empty();
 }
 
 bool ApplySettingCliSwitch(const SettingSpec& spec, std::string_view flag,
@@ -490,12 +556,12 @@ bool ApplySettingCliSwitch(const SettingSpec& spec, std::string_view flag,
             return false;
         }
         SyncSettingOptionFields(options, spec, raw);
-        return true;
+        return options.parse_error.empty();
     }
     if (inline_val.has_value())
     {
         SyncSettingOptionFields(options, spec, inline_val->c_str());
-        return true;
+        return options.parse_error.empty();
     }
     if (idx + 1 >= argc)
     {
@@ -503,7 +569,7 @@ bool ApplySettingCliSwitch(const SettingSpec& spec, std::string_view flag,
         return false;
     }
     SyncSettingOptionFields(options, spec, argv[++idx]);
-    return true;
+    return options.parse_error.empty();
 }
 
 bool ParseSingleArg(int& idx, int argc, char** argv, Options& options)

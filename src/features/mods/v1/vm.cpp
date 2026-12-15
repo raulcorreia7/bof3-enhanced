@@ -355,7 +355,10 @@ struct Vm::Impl
         m_failures = std::min(kMaxFailures, m_failures + 1);
         if (m_actions && !m_id.empty())
         {
-            m_actions->Log(std::format("pack={} failures={} status={} error={}", m_id, m_failures,
+            const LogSeverity severity =
+                m_failures >= kMaxFailures ? LogSeverity::Error : LogSeverity::Warn;
+            m_actions->Log(severity,
+                           std::format("pack={} failures={} status={} error={}", m_id, m_failures,
                                        m_failures >= kMaxFailures ? "disabled" : "rejected",
                                        message));
         }
@@ -595,17 +598,45 @@ struct Vm::Impl
         return 1;
     }
 
+    static LogSeverity ParseLogSeverity(lua_State* state, int index) noexcept
+    {
+        if (lua_gettop(state) < index || lua_type(state, index) != LUA_TSTRING)
+        {
+            return LogSeverity::Info;
+        }
+        const std::string_view level = lua_tostring(state, index);
+        if (level == "error")
+        {
+            return LogSeverity::Error;
+        }
+        if (level == "warn")
+        {
+            return LogSeverity::Warn;
+        }
+        if (level == "debug")
+        {
+            return LogSeverity::Debug;
+        }
+        if (level == "trace")
+        {
+            return LogSeverity::Trace;
+        }
+        return LogSeverity::Info;
+    }
+
     static int LuaModsLog(lua_State* state)
     {
         auto& self = Self(state);
         std::string text = Text(state, kMinArgIdx);
+        const LogSeverity severity = ParseLogSeverity(state, kSecondArgIdx);
         self.Stage(
-            [&self, msg = std::move(text)]
+            [&self, severity, msg = std::move(text)]
             {
                 if (self.m_actions != nullptr)
                 {
-                    self.m_actions->Log(
-                        self.m_id.empty() ? msg : std::format("pack={} {}", self.m_id, msg));
+                    self.m_actions->Log(severity, self.m_id.empty()
+                                                      ? msg
+                                                      : std::format("pack={} {}", self.m_id, msg));
                 }
             });
         return 0;
@@ -1095,12 +1126,12 @@ struct Vm::Impl
 
     static const char* Text(lua_State* state, int index)
     {
-        constexpr std::size_t kTextLimit = 512;
+        constexpr std::size_t kTextLimit = 1024;
         std::size_t size = 0;
         const char* text = luaL_checklstring(state, index, &size);
         if (size > kTextLimit || std::string_view(text, size).contains('\0'))
         {
-            luaL_error(state, "expected at most 512 bytes without NUL");
+            luaL_error(state, "expected at most 1024 bytes without NUL");
         }
         return text;
     }
@@ -1161,17 +1192,36 @@ struct Vm::Impl
         return self.m_view;
     }
 
+    static double DecodeFieldNumber(const ModField& field, std::uint32_t value) noexcept
+    {
+        if (field.minimum >= 0)
+        {
+            return static_cast<double>(value);
+        }
+        if (field.width == 1U)
+        {
+            return static_cast<double>(static_cast<std::int8_t>(value));
+        }
+        if (field.width == 2U)
+        {
+            return static_cast<double>(static_cast<std::int16_t>(value));
+        }
+        return static_cast<double>(static_cast<std::int32_t>(value));
+    }
+
     static int LuaRead(lua_State* state)
     {
         const auto& view = View(state);
         lua_createtable(state, 0, static_cast<int>(view.count));
         for (const auto& field : std::span(view.fields, view.count))
         {
+            if (field.width != 1U && field.width != 2U && field.width != sizeof(std::uint32_t))
+            {
+                luaL_error(state, "invalid field width for %s", field.name);
+            }
             std::uint32_t value = 0;
             Self(state).Read(&value, field.address, field.width);
-            const double number =
-                field.minimum < 0 ? static_cast<std::int16_t>(value) : static_cast<double>(value);
-            lua_pushnumber(state, number);
+            lua_pushnumber(state, DecodeFieldNumber(field, value));
             lua_setfield(state, -2, field.name);
         }
         return 1;
@@ -1481,7 +1531,8 @@ struct Vm::Impl
         {
             luaL_error(state, "text.patch requires text.write during load");
         }
-        if (!self.m_valid_text(key, value) || self.m_text.size() >= kMaxRegisteredFuncs)
+        constexpr std::size_t kMaxScriptTextEntries = 8192U;
+        if (!self.m_valid_text(key, value) || self.m_text.size() >= kMaxScriptTextEntries)
         {
             luaL_error(state, "invalid translation or catalog limit reached");
         }
@@ -1581,7 +1632,7 @@ struct Vm::Impl
     bool m_overflow = false;
     MenuBindings m_menu;
     Catalog m_text;
-    std::string_view (*m_lookup)(std::string_view) = nullptr;
+    std::function<std::string_view(std::string_view)> m_lookup;
     bool (*m_valid_text)(std::string_view, std::string_view) = nullptr;
     std::string m_id;
     Limits m_limits;
@@ -1697,7 +1748,7 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view api, std::i
     {
         return value;
     }
-    const std::vector<int> refs = it->second;
+    const std::span<const int> refs(it->second);
     std::int64_t current = value;
     for (const int ref : refs)
     {
@@ -1755,7 +1806,7 @@ std::expected<bool, std::string> Vm::Notify(std::string_view api,
     {
         return false;
     }
-    const std::vector<int> refs = it->second;
+    const std::span<const int> refs(it->second);
     bool cancelled = false;
     for (const int ref : refs)
     {
@@ -1864,6 +1915,44 @@ bool Vm::HasFuncPost(std::string_view api) const
     return it != m_impl->m_funcs.end() && it->second.post != LUA_NOREF;
 }
 
+namespace
+{
+template <typename Map> void CollectNonEmptyKeys(const Map& map, std::vector<std::string_view>& out)
+{
+    out.reserve(map.size());
+    for (const auto& [api, refs] : map)
+    {
+        if (!refs.empty())
+        {
+            out.emplace_back(api);
+        }
+    }
+}
+} // namespace
+
+RegisteredHookSummary Vm::RegisteredHooks() const
+{
+    RegisteredHookSummary summary;
+    CollectNonEmptyKeys(m_impl->m_filters, summary.filters);
+    CollectNonEmptyKeys(m_impl->m_events, summary.events);
+    for (const auto& [api, entry] : m_impl->m_funcs)
+    {
+        if (entry.pre != LUA_NOREF)
+        {
+            summary.func_pre.emplace_back(api);
+        }
+        if (entry.replace != LUA_NOREF)
+        {
+            summary.func_replace.emplace_back(api);
+        }
+        if (entry.post != LUA_NOREF)
+        {
+            summary.func_post.emplace_back(api);
+        }
+    }
+    return summary;
+}
+
 std::optional<bool> Vm::Toggle(std::string_view api) const
 {
     const auto it = m_impl->m_toggles.find(api);
@@ -1911,6 +2000,34 @@ std::optional<std::string> EncodeStorageValue(lua_State* state)
     }
     return std::nullopt;
 }
+
+bool AppendStorageEntry(lua_State* thread, std::size_t max_entries, std::size_t& remaining,
+                        std::vector<std::pair<std::string, std::string>>& entries)
+{
+    if (lua_type(thread, -2) != LUA_TSTRING)
+    {
+        return true;
+    }
+    const int key_len = lua_objlen(thread, -2);
+    const int val_len = lua_objlen(thread, -1);
+    if (key_len < 0 || val_len < 0)
+    {
+        return false;
+    }
+    const auto size = static_cast<std::size_t>(key_len) + static_cast<std::size_t>(val_len);
+    if (entries.size() >= max_entries || size > remaining)
+    {
+        return false;
+    }
+    remaining -= size;
+    if (auto encoded = EncodeStorageValue(thread); encoded)
+    {
+        std::size_t len = 0;
+        const char* key = lua_tolstring(thread, -2, &len);
+        entries.emplace_back(std::string(key, len), std::move(*encoded));
+    }
+    return true;
+}
 }
 
 std::string Vm::SerializeStorage() const
@@ -1923,21 +2040,10 @@ std::string Vm::SerializeStorage() const
     lua_pushnil(m_impl->m_thread);
     while (lua_next(m_impl->m_thread, -2) != 0)
     {
-        if (lua_type(m_impl->m_thread, -2) == LUA_TSTRING)
+        if (!AppendStorageEntry(m_impl->m_thread, kMaxEntries, remaining, entries))
         {
-            const auto size = lua_objlen(m_impl->m_thread, -2) + lua_objlen(m_impl->m_thread, -1);
-            if (size < 0 || entries.size() >= kMaxEntries || std::cmp_greater(size, remaining))
-            {
-                lua_pop(m_impl->m_thread, kThirdArgIdx);
-                return {};
-            }
-            remaining -= static_cast<std::size_t>(size);
-            if (auto encoded = EncodeStorageValue(m_impl->m_thread); encoded)
-            {
-                std::size_t len = 0;
-                const char* key = lua_tolstring(m_impl->m_thread, -2, &len);
-                entries.emplace_back(std::string(key, len), std::move(*encoded));
-            }
+            lua_pop(m_impl->m_thread, kThirdArgIdx);
+            return {};
         }
         lua_pop(m_impl->m_thread, 1);
     }
@@ -1998,12 +2104,31 @@ bool ParseStorageLine(std::string_view line, StorageLine& out)
     out.value = value;
     return errno == 0 && end == buf.c_str() + buf.size() && std::isfinite(value);
 }
+
+void PushStorageValue(lua_State* state, const std::variant<bool, double, std::string>& value)
+{
+    if (const auto* str = std::get_if<std::string>(&value))
+    {
+        lua_pushlstring(state, str->data(), str->size());
+    }
+    else if (const auto* num = std::get_if<double>(&value))
+    {
+        lua_pushnumber(state, *num);
+    }
+    else
+    {
+        lua_pushboolean(state, std::get<bool>(value));
+    }
 }
 
-bool Vm::RestoreStorage(std::string_view encoded)
+bool ParseStorageBlob(std::string_view encoded, std::vector<StorageLine>& entries)
 {
     constexpr std::size_t kMaxEntries = 16384;
-    std::vector<StorageLine> entries;
+    constexpr std::size_t kMaxStorage = 2UZ * 1024 * 1024;
+    if (encoded.size() > kMaxStorage)
+    {
+        return false;
+    }
     while (!encoded.empty())
     {
         const auto line = encoded.substr(0, encoded.find('\n'));
@@ -2014,6 +2139,17 @@ bool Vm::RestoreStorage(std::string_view encoded)
         }
         encoded.remove_prefix(std::min(line.size() + 1, encoded.size()));
     }
+    return true;
+}
+}
+
+bool Vm::RestoreStorage(std::string_view encoded)
+{
+    std::vector<StorageLine> entries;
+    if (!ParseStorageBlob(encoded, entries))
+    {
+        return false;
+    }
     const auto restore = [](lua_State* state)
     {
         const auto& rows = *static_cast<std::vector<StorageLine>*>(lua_touserdata(state, 1));
@@ -2022,18 +2158,7 @@ bool Vm::RestoreStorage(std::string_view encoded)
         for (const auto& [key, value] : rows)
         {
             lua_pushlstring(state, key.data(), key.size());
-            if (const auto* str = std::get_if<std::string>(&value))
-            {
-                lua_pushlstring(state, str->data(), str->size());
-            }
-            else if (const auto* num = std::get_if<double>(&value))
-            {
-                lua_pushnumber(state, *num);
-            }
-            else
-            {
-                lua_pushboolean(state, std::get<bool>(value));
-            }
+            PushStorageValue(state, value);
             lua_rawset(state, -kThirdArgIdx);
         }
         return 0;

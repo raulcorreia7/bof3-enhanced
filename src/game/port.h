@@ -33,10 +33,12 @@ int Port_ViewportRight(void);
 int64_t Port_HookValue(int id, int64_t value, ...);
 int Port_HookEvent(int id, ...);
 int Port_HookFix(int id);
+int Port_HookFeature(int id);
 int Port_HookFuncCall(int id, int32_t* out_ret, ...);
 #define HOOK_VALUE(id, value, ...) Port_HookValue((int)(id), (int64_t)(value), ##__VA_ARGS__)
 #define HOOK_EVENT(id, ...) Port_HookEvent((int)(id), ##__VA_ARGS__)
 #define HOOK_FIX(id) Port_HookFix((int)(id))
+#define HOOK_FEATURE(id) Port_HookFeature((int)(id))
 #define HOOK_FUNC_CALL(id, result, ...) Port_HookFuncCall((int)(id), (result), ##__VA_ARGS__)
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))

@@ -24,7 +24,7 @@
 namespace game
 {
 
-CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) noexcept : m_runtime(runtime)
+CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) : m_runtime(runtime)
 {
     m_host = ModHost{
         .version = MOD_HOST_VERSION,
@@ -38,6 +38,46 @@ CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) noexcept : m
         .func_call = &OnFuncCall,
         .toggle = &OnToggle,
     };
+    m_filter_roles.assign(kModHookIndex.size(), FilterRole::None);
+    for (const ModHook& hook : kModHooks)
+    {
+        if (hook.id >= m_filter_roles.size())
+        {
+            continue;
+        }
+        const std::string_view api = hook.api;
+        if (api == "party.exp_recipient")
+        {
+            m_filter_roles[hook.id] = FilterRole::ExpRecipient;
+        }
+        else if (api == "party.master_levels")
+        {
+            m_filter_roles[hook.id] = FilterRole::MasterLevels;
+        }
+        else if (api == "battle.damage")
+        {
+            m_filter_roles[hook.id] = FilterRole::Damage;
+        }
+        else if (api == "battle.steal_chance")
+        {
+            m_filter_roles[hook.id] = FilterRole::StealChance;
+        }
+    }
+    std::size_t max_row = 0U;
+    for (const ModTable& table : kModTables)
+    {
+        max_row = std::max<std::size_t>(max_row, static_cast<std::size_t>(table.row) + 1U);
+    }
+    m_tables_by_row.assign(max_row, nullptr);
+    for (const ModTable& table : kModTables)
+    {
+        m_tables_by_row[table.row] = &table;
+    }
+}
+
+CModHostAdapter::FilterRole CModHostAdapter::RoleForHook(std::uint16_t id) const noexcept
+{
+    return id < m_filter_roles.size() ? m_filter_roles[id] : FilterRole::None;
 }
 
 CModHostAdapter::~CModHostAdapter()
@@ -118,12 +158,12 @@ std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::
 {
     auto& self = *static_cast<CModHostAdapter*>(context);
     const std::span<const std::int64_t> arg_span(args, hook->argc);
-    const std::string_view api = hook->api;
-    if (api == "party.exp_recipient" && Bof3ModLocked(static_cast<int>(args[0])) != 0)
+    const FilterRole role = self.RoleForHook(hook->id);
+    if (role == FilterRole::ExpRecipient && Bof3ModLocked(static_cast<int>(args[0])) != 0)
     {
         return 0;
     }
-    if (api == "party.master_levels")
+    if (role == FilterRole::MasterLevels)
     {
         const int levels = Bof3ModLesson(static_cast<int>(args[0]), static_cast<int>(args[1]));
         if (levels != 0)
@@ -131,12 +171,12 @@ std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::
             value = levels;
         }
     }
-    const auto result = self.m_runtime.Filter(api, value, arg_span, low, high);
-    if (api == "battle.damage" || api == "battle.steal_chance")
+    const auto result = self.m_runtime.Filter(hook->api, value, arg_span, low, high);
+    if (role == FilterRole::Damage || role == FilterRole::StealChance)
     {
         std::array<std::int64_t, MOD_HOOK_MAX_ARGS + 1> event{result};
         std::ranges::copy(arg_span, event.begin() + 1);
-        (void)self.m_runtime.Notify(api == "battle.damage" ? "damage" : "steal",
+        (void)self.m_runtime.Notify(role == FilterRole::Damage ? "damage" : "steal",
                                     std::span(event).first(arg_span.size() + 1), false);
     }
     return result;
@@ -159,20 +199,11 @@ void CModHostAdapter::OnReject([[maybe_unused]] void* context, const ModHook* ho
 std::uint32_t CModHostAdapter::OnRows(void* context, std::uint16_t row, const ModRowOverride** out)
 {
     auto& self = *static_cast<CModHostAdapter*>(context);
-    const ModTable* found = nullptr;
-    for (const ModTable& table : kModTables)
-    {
-        if (table.row == row)
-        {
-            found = &table;
-            break;
-        }
-    }
-    if (found == nullptr)
+    if (row >= self.m_tables_by_row.size() || self.m_tables_by_row[row] == nullptr)
     {
         return 0;
     }
-    const auto rows = self.m_runtime.Rows(found->api);
+    const auto rows = self.m_runtime.Rows(self.m_tables_by_row[row]->api);
     if (rows.empty())
     {
         return 0;
@@ -198,32 +229,45 @@ void CModHostAdapter::OnRejectRows([[maybe_unused]] void* context, std::uint16_t
                     row);
 }
 
+namespace
+{
+std::int32_t InvokeOriginalWithArgs(const ModHook& hook, const std::int64_t* base_args,
+                                    std::span<const std::int64_t> call_args)
+{
+    std::array<std::int64_t, MOD_HOOK_MAX_ARGS> forwarded{};
+    const std::size_t count = std::min<std::size_t>(hook.argc, MOD_HOOK_MAX_ARGS);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        forwarded[i] = i < call_args.size() ? call_args[i] : base_args[i];
+    }
+    return Bof3ModOriginal(hook.id, forwarded.data());
+}
+} // namespace
+
 int CModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t* out_ret,
                                 const std::int64_t* args)
 {
     auto& self = *static_cast<CModHostAdapter*>(context);
-    const std::span<const std::int64_t> arg_span(args, hook->argc);
     if (!self.m_runtime.HasFunc(hook->api))
     {
         return 0;
     }
     modding::v1::OriginalFunc original;
     std::optional<std::int32_t> called;
-    if (Bof3ModOriginal(hook->id, nullptr))
+    if (Bof3ModOriginal(hook->id, nullptr) != 0)
     {
-        original = [&](auto)
+        original = [&](std::span<const std::int64_t> call_args)
         {
-            if (!called)
-            {
-                called = Bof3ModOriginal(hook->id, args);
-            }
-            return called.value();
+            const std::int32_t value = InvokeOriginalWithArgs(*hook, args, call_args);
+            called = value;
+            return value;
         };
     }
-    auto result = self.m_runtime.FuncCall(hook->api, arg_span, original);
+    auto result = self.m_runtime.FuncCall(
+        hook->api, std::span<const std::int64_t>(args, hook->argc), original);
     if (!result.handled && called)
     {
-        result = {true, called.value()};
+        result = {true, *called};
     }
     if (!result.handled)
     {
@@ -263,6 +307,7 @@ bool BindScripts(modding::v1::IModRuntime* runtime)
     {
         DataTables_Apply(s_adapter->Host(), DataTables_Find(table.row));
     }
+    BOF3_LOG_DEBUG("mods", "bound script host adapter (tables={})", kModTables.size());
     return true;
 }
 

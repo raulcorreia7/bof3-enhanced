@@ -14,6 +14,7 @@
 #endif
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
+#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -156,6 +157,8 @@ struct Session
 #endif
     CFastStoryFeature fast_story;
     CDigestLogFeature digest_log;
+    DiskWorker disk_worker;
+    ui::Localization localization;
     CAsyncCardStore async_card_store;
     InputScript script;
     CCrashBackupFeature crash_backup;

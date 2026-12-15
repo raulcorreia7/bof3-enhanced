@@ -105,7 +105,8 @@ bool ValidTranslation(std::string_view text)
         const char32_t cp = NextUtf8Codepoint(text, pos);
         constexpr auto kDelete = 0x7FU;
         constexpr auto kLastControl = 0x9FU;
-        if (cp < U' ' || (cp >= kDelete && cp <= kLastControl) ||
+        if (!IsScalar(static_cast<std::uint32_t>(cp)) || cp < U' ' ||
+            (cp >= kDelete && cp <= kLastControl) ||
             (cp == kReplacementCodepoint && pos - start == 1U))
         {
             return false;
@@ -145,13 +146,6 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
     return data;
 }
 } // namespace
-
-Localization::Catalog Localization::s_language_strings;
-BitmapFont Localization::s_language_font;
-Localization::Catalog Localization::s_mod_strings;
-Localization::Catalog Localization::s_script_strings;
-BitmapFont Localization::s_mod_font;
-std::uint64_t Localization::s_revision = 0;
 
 bool BitmapFont::LoadHex(std::string_view data)
 {
@@ -223,7 +217,8 @@ bool Localization::LoadCatalog(std::string_view data)
 
 void Localization::LoadFromDirectory(const std::filesystem::path& directory)
 {
-    *this = {};
+    m_strings.clear();
+    m_font = {};
     const auto catalog_path = directory / "localization.toml";
     if (const auto catalog = ReadBoundedFile(catalog_path, kMaxCatalogBytes);
         catalog && !LoadCatalog(*catalog))
@@ -244,7 +239,7 @@ bool Localization::ValidateModCatalog(std::string_view data, std::string_view fo
            candidate.m_font.LoadHex(font);
 }
 
-bool Localization::ApplyModCatalog(std::string_view data, std::string_view font)
+bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view font)
 {
     Localization candidate;
     if (!data.empty() && (!candidate.LoadCatalog(data) || candidate.m_strings.empty()))
@@ -255,9 +250,9 @@ bool Localization::ApplyModCatalog(std::string_view data, std::string_view font)
     {
         return false;
     }
-    s_mod_strings = std::move(candidate.m_strings);
-    s_mod_font = std::move(candidate.m_font);
-    ++s_revision;
+    m_mod_strings = std::move(candidate.m_strings);
+    m_mod_font = std::move(candidate.m_font);
+    ++m_revision;
     return true;
 }
 
@@ -310,8 +305,8 @@ bool Localization::LoadTables(const std::filesystem::path& directory)
     return !error;
 }
 
-bool Localization::ApplyLanguage(std::string_view data, std::string_view font,
-                                 const std::filesystem::path& directory)
+bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view font,
+                                       const std::filesystem::path& directory)
 {
     Localization candidate;
     if ((!data.empty() && !candidate.LoadCatalog(data)) || !candidate.m_font.LoadHex(font))
@@ -324,9 +319,9 @@ bool Localization::ApplyLanguage(std::string_view data, std::string_view font,
                         directory.string());
         return false;
     }
-    s_language_strings = std::move(candidate.m_strings);
-    s_language_font = std::move(candidate.m_font);
-    ++s_revision;
+    m_language_strings = std::move(candidate.m_strings);
+    m_language_font = std::move(candidate.m_font);
+    ++m_revision;
     return true;
 }
 
@@ -335,46 +330,75 @@ bool Localization::ValidEntry(std::string_view id, std::string_view value)
     return ValidIdentifier(id) && ValidTranslation(value);
 }
 
-void Localization::SetScriptCatalog(Catalog catalog)
+void LocalizationLayers::SetScriptCatalog(Catalog catalog)
 {
-    s_script_strings = std::move(catalog);
-    ++s_revision;
+    m_script_strings = std::move(catalog);
+    ++m_revision;
 }
 
-std::string_view Localization::Text(std::string_view id, std::string_view fallback) const
+std::string_view LocalizationLayers::Text(std::string_view id, std::string_view fallback) const
 {
-    if (const auto script = s_script_strings.find(id); script != s_script_strings.end())
+    if (const auto script = m_script_strings.find(id); script != m_script_strings.end())
     {
         return script->second;
     }
-    if (const auto mod = s_mod_strings.find(id); mod != s_mod_strings.end())
+    if (const auto mod = m_mod_strings.find(id); mod != m_mod_strings.end())
     {
         return mod->second;
     }
-    const auto found = m_strings.find(id);
-    if (found != m_strings.end())
+    const auto language = m_language_strings.find(id);
+    return language == m_language_strings.end() ? fallback : language->second;
+}
+
+std::string_view LocalizationLayers::TextWithLocal(std::string_view id, const Catalog& local,
+                                                   std::string_view fallback) const
+{
+    if (const auto script = m_script_strings.find(id); script != m_script_strings.end())
+    {
+        return script->second;
+    }
+    if (const auto mod = m_mod_strings.find(id); mod != m_mod_strings.end())
+    {
+        return mod->second;
+    }
+    if (const auto found = local.find(id); found != local.end())
     {
         return found->second;
     }
-    const auto language = s_language_strings.find(id);
-    return language == s_language_strings.end() ? fallback : language->second;
+    const auto language = m_language_strings.find(id);
+    return language == m_language_strings.end() ? fallback : language->second;
 }
 
-bool Localization::ContainsPrefix(std::string_view prefix) const
+bool LocalizationLayers::ContainsPrefix(std::string_view prefix) const
 {
     const auto contains = [prefix](const Catalog& strings)
     {
         const auto first = strings.lower_bound(prefix);
         return first != strings.end() && first->first.starts_with(prefix);
     };
-    return contains(s_script_strings) || contains(m_strings) || contains(s_language_strings) ||
-           contains(s_mod_strings);
+    return contains(m_script_strings) || contains(m_language_strings) || contains(m_mod_strings);
+}
+
+bool LocalizationLayers::HasTranslations() const noexcept
+{
+    return !m_script_strings.empty() || !m_mod_strings.empty() || !m_language_strings.empty();
+}
+
+std::string_view Localization::Text(std::string_view id, std::string_view fallback) const
+{
+    return m_layers->TextWithLocal(id, m_strings, fallback);
+}
+
+bool Localization::ContainsPrefix(std::string_view prefix) const
+{
+    const auto first = m_strings.lower_bound(prefix);
+    const bool local_match = first != m_strings.end() && first->first.starts_with(prefix);
+    return local_match || m_layers->ContainsPrefix(prefix);
 }
 
 bool Localization::HasTranslations() const noexcept
 {
-    return !s_script_strings.empty() || !s_mod_strings.empty() || !m_strings.empty() ||
-           !s_language_strings.empty();
+    return !m_strings.empty() || m_layers->HasTranslations();
 }
 
 } // namespace engine::ui

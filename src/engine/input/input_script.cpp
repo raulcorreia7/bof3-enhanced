@@ -28,7 +28,21 @@ namespace
 {
 
 constexpr int kDecimalBase = 10;
+constexpr std::int64_t kMaxRouteVBlanks = 1'000'000'000;
 constexpr std::uint16_t kAllButtons = std::numeric_limits<std::uint16_t>::max();
+
+[[nodiscard]] std::int64_t SaturatingAdd(std::int64_t a, std::int64_t b) noexcept
+{
+    if (b > 0 && a > std::numeric_limits<std::int64_t>::max() - b)
+    {
+        return std::numeric_limits<std::int64_t>::max();
+    }
+    if (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b)
+    {
+        return std::numeric_limits<std::int64_t>::min();
+    }
+    return a + b;
+}
 
 bool ParseExact(std::string_view text, auto& value, int base)
 {
@@ -86,7 +100,8 @@ struct RouteParser
 
     bool Number(Words& words, std::int64_t& value)
     {
-        if (words.empty() || !ParseExact(words.front(), value, kDecimalBase) || value < 0)
+        if (words.empty() || !ParseExact(words.front(), value, kDecimalBase) || value < 0 ||
+            value > kMaxRouteVBlanks)
         {
             return Fail("expected a number");
         }
@@ -280,18 +295,19 @@ std::uint16_t WithMask(const RouteCursor& cursor, const RouteStatement& s)
 
 void StepHold(RouteCursor& cursor, const RouteStatement& s, std::int64_t vblank)
 {
-    if (vblank < cursor.now + s.amount)
+    const std::int64_t end = SaturatingAdd(cursor.now, s.amount);
+    if (vblank < end)
     {
         cursor.result = WithMask(cursor, s);
         return;
     }
-    cursor.now += s.amount;
+    cursor.now = end;
 }
 
 void StepWaitEvent(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
                    std::int64_t vblank, std::optional<std::int64_t> at)
 {
-    const std::int64_t limit = cursor.now + s.timeout;
+    const std::int64_t limit = SaturatingAdd(cursor.now, s.timeout);
     const bool expired = s.timeout > 0 && vblank > limit;
     if (!at && !expired)
     {
@@ -311,19 +327,27 @@ void StepEveryFor(RouteCursor& cursor, const RouteStatement& s, std::int64_t vbl
 {
     const std::int64_t taps =
         s.amount < kTapVBlanks ? 0 : ((s.amount - kTapVBlanks) / s.period) + 1;
-    const std::int64_t k = std::min(taps - 1, (vblank - cursor.now) / s.period);
-    if (k >= 0 && vblank < cursor.now + k * s.period + kTapVBlanks)
+    const std::int64_t elapsed = vblank >= cursor.now ? (vblank - cursor.now) : -1;
+    const std::int64_t k = elapsed < 0 ? -1 : std::min(taps - 1, elapsed / s.period);
+    if (k >= 0)
     {
-        cursor.result = WithMask(cursor, s);
-        return;
+        const std::int64_t offset =
+            k > (std::numeric_limits<std::int64_t>::max() - kTapVBlanks) / s.period
+                ? std::numeric_limits<std::int64_t>::max()
+                : (k * s.period) + kTapVBlanks;
+        if (vblank < SaturatingAdd(cursor.now, offset))
+        {
+            cursor.result = WithMask(cursor, s);
+            return;
+        }
     }
-    cursor.now += s.amount;
+    cursor.now = SaturatingAdd(cursor.now, s.amount);
 }
 
 void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
                     std::int64_t vblank, std::optional<std::int64_t> at)
 {
-    for (std::int64_t tick = cursor.now; tick <= vblank; tick += s.period)
+    for (std::int64_t tick = cursor.now; tick <= vblank;)
     {
         if (at && *at <= tick)
         {
@@ -336,11 +360,17 @@ void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteS
                       std::format("the event did not happen within {} VBlanks", s.timeout));
             break;
         }
-        if (vblank < tick + kTapVBlanks)
+        if (vblank < SaturatingAdd(tick, kTapVBlanks))
         {
             cursor.result = WithMask(cursor, s);
             return;
         }
+        const std::int64_t next = SaturatingAdd(tick, s.period);
+        if (next <= tick)
+        {
+            break;
+        }
+        tick = next;
     }
     cursor.result = cursor.held;
 }
@@ -417,13 +447,14 @@ void StepWalk(const InputScript& script, RouteCursor& cursor, const RouteStateme
 {
     if (s.event == 0)
     {
-        if (vblank < cursor.now + s.amount)
+        const std::int64_t end = SaturatingAdd(cursor.now, s.amount);
+        if (vblank < end)
         {
             cursor.result = static_cast<std::uint16_t>(
                 cursor.held | ResolveWalkMask(script, s, vblank, party_pos));
             return;
         }
-        cursor.now += s.amount;
+        cursor.now = end;
         return;
     }
     if (at && *at <= vblank)
@@ -462,7 +493,7 @@ void Step(const InputScript& script, RouteCursor& cursor, const RouteStatement& 
         StepHold(cursor, s, vblank);
         break;
     case RouteOp::WaitVBlanks:
-        cursor.now += s.amount;
+        cursor.now = SaturatingAdd(cursor.now, s.amount);
         break;
     case RouteOp::WaitAt:
         cursor.now = s.amount;

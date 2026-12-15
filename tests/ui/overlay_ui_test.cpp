@@ -2141,14 +2141,14 @@ void CheckSoundTabPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     ui::Model model;
     // Sound tab (tab 3) is flat: Output Device, Latency Target, and Low-Pass Filter live directly
     // on it.
-    RegisterDynamicChoices("audio.device", &MockDefaultAudioDeviceOnly);
+    ov.dynamic_choices.Register("audio.device", &MockDefaultAudioDeviceOnly);
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(!HasRowLabel(model[kTabSound], "Output Device"));
     CHECK(HasRowLabel(model[kTabSound], "Low-Pass Filter"));
     CHECK(HasRowLabel(model[kTabSound], "Sound Character"));
     CHECK(!HasRowLabel(model[kTabSound], "Pause When Unfocused"));
     CHECK(HasRowLabel(model[kTabGameplay], "Pause When Unfocused"));
-    RegisterDynamicChoices("audio.device", &MockAudioDevices);
+    ov.dynamic_choices.Register("audio.device", &MockAudioDevices);
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(HasRowLabel(model[kTabSound], "Output Device"));
     FocusRowByPad(canvas, ov, kTabSound, "Output Device");
@@ -2873,7 +2873,7 @@ void TestRadialSettingsAndBounds()
     CHECK(slot_spec != nullptr);
     if (slot_spec != nullptr)
     {
-        const auto choices = ResolveDynamicChoices(*slot_spec);
+        const auto choices = ov.dynamic_choices.Resolve(*slot_spec);
         CHECK(std::ranges::any_of(choices, [](const DynamicChoice& c)
                                   { return c.config_name == "setting:qol.message_speed"; }));
         CHECK(std::ranges::any_of(choices,
@@ -4194,6 +4194,32 @@ void TestTouchControlsDrawMatchesHitTest()
     gui.End();
 }
 
+std::string ReferenceFitText(ui::FontAtlas& atlas, std::string_view text, float size, float max_w,
+                             bool bold)
+{
+    constexpr float kSlack = 0.5F;
+    if (atlas.MeasureText(text, size, bold, ui::FontLayout::Default).x <= max_w + kSlack)
+    {
+        return std::string(text);
+    }
+    while (!text.empty())
+    {
+        std::size_t cut = text.size() - 1U;
+        while (cut > 0U && (static_cast<unsigned char>(text[cut]) & 0xC0U) == 0x80U)
+        {
+            --cut;
+        }
+        text = text.substr(0U, cut);
+        std::string cand(text);
+        cand += "...";
+        if (atlas.MeasureText(cand, size, bold, ui::FontLayout::Default).x <= max_w)
+        {
+            return cand;
+        }
+    }
+    return "...";
+}
+
 void TestFontAtlasCacheFitAndDirtyRect()
 {
     ui::FontAtlas atlas;
@@ -4208,30 +4234,6 @@ void TestFontAtlasCacheFitAndDirtyRect()
     const ui::AtlasDirtyRect single_dirty = atlas.DirtyRect();
     CHECK(atlas.Dirty() && !single_dirty.Empty() && single_dirty.w < atlas.Width() &&
           single_dirty.h < atlas.Height());
-
-    const auto ref_fit = [&](std::string_view text, float size, float max_w, bool bold)
-    {
-        constexpr float kSlack = 0.5F;
-        if (atlas.MeasureText(text, size, bold, ui::FontLayout::Default).x <= max_w + kSlack)
-        {
-            return std::string(text);
-        }
-        while (!text.empty())
-        {
-            std::size_t cut = text.size() - 1U;
-            while (cut > 0U && (static_cast<unsigned char>(text[cut]) & 0xC0U) == 0x80U)
-            {
-                --cut;
-            }
-            text = text.substr(0U, cut);
-            std::string cand = std::string(text) + "...";
-            if (atlas.MeasureText(cand, size, bold, ui::FontLayout::Default).x <= max_w)
-            {
-                return cand;
-            }
-        }
-        return std::string("...");
-    };
 
     constexpr std::array<std::string_view, 5> kSamples = {
         "Breath of Fire III Enhanced",
@@ -4249,9 +4251,15 @@ void TestFontAtlasCacheFitAndDirtyRect()
             {
                 const std::string got =
                     atlas.FitText(sample, 16.0F, w, bold, ui::FontLayout::Default);
-                const std::string exp = ref_fit(sample, 16.0F, w, bold);
-                CHECK_MSG(got == exp, "FitText mismatch for sample='" + std::string(sample) +
-                                          "' got='" + got + "' exp='" + exp + "'");
+                const std::string exp = ReferenceFitText(atlas, sample, 16.0F, w, bold);
+                std::string msg = "FitText mismatch for sample='";
+                msg.append(sample);
+                msg.append("' got='");
+                msg.append(got);
+                msg.append("' exp='");
+                msg.append(exp);
+                msg.push_back('\'');
+                CHECK_MSG(got == exp, msg);
             }
         }
     }

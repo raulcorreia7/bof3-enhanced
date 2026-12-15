@@ -295,7 +295,7 @@ void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
         }
         m_installed[i] = now;
     }
-    if (CCrashReporter* recorder = CCrashReporter::Active())
+    if (CCrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
     {
         recorder->SetLoadedImages(FormatActiveImages(registry));
     }
@@ -383,7 +383,7 @@ void SessionObserver::Finish(int status, const char* reason)
             static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
             m_vblank.load());
     }
-    if (CCrashReporter* recorder = CCrashReporter::Active())
+    if (CCrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
     {
         recorder->Stop();
     }

@@ -40,6 +40,7 @@ bool CheckCatalog()
            !locale.LoadCatalog("version = 1\n[strings]\nentry = 3\n") &&
            !locale.LoadCatalog("version = 1\n[strings]\nentry = \"\\u0000\"\n") &&
            !locale.LoadCatalog("version = 1\n[strings]\nentry = \"\xC0\xAF\"\n") &&
+           !locale.LoadCatalog("version = 1\n[strings]\nentry = \"\xF4\x90\x80\x80\"\n") &&
            locale.Text("title.settings", "Settings") == "設定";
 }
 
@@ -49,37 +50,38 @@ bool CheckModCatalog()
         "version = 1\n[strings]\n\"tab.game.label\" = \"Jogo\"\n";
     constexpr std::string_view kEmptyCatalog = "version = 1\n[strings]\n";
     Localization local;
-    Localization defaults;
+    Localization defaults(local.Layers());
     if (!local.LoadCatalog(kCatalog) || defaults.HasTranslations() ||
         !Localization::ValidateModCatalog(kModCatalog) ||
         Localization::ValidateModCatalog(kEmptyCatalog) || defaults.HasTranslations() ||
-        !Localization::ApplyModCatalog(kModCatalog))
+        !local.ApplyModCatalog(kModCatalog))
     {
         return false;
     }
 
-    const bool layered = defaults.HasTranslations() &&
-                         !Localization::ApplyModCatalog(kEmptyCatalog) &&
+    const bool layered = defaults.HasTranslations() && !local.ApplyModCatalog(kEmptyCatalog) &&
                          local.Text("tab.game.label", "Game") == "Jogo" &&
                          local.Text("title.settings", "Settings") == "設定" &&
                          local.Text("missing", "Fallback") == "Fallback";
-    return Localization::ApplyModCatalog({}) && layered && !defaults.HasTranslations() &&
+    const Localization isolated;
+    return local.ApplyModCatalog({}) && layered && !isolated.HasTranslations() &&
+           isolated.Text("tab.game.label", "Game") == "Game" && !defaults.HasTranslations() &&
            local.Text("tab.game.label", "Game") == "遊戲";
 }
 
 bool CheckPackFont()
 {
-    const auto before = Localization::FontRevision();
-    if (!Localization::ApplyModCatalog(kCatalog, kFont))
+    Localization local;
+    const auto before = local.FontRevision();
+    if (!local.ApplyModCatalog(kCatalog, kFont))
     {
         return false;
     }
-    const auto loaded = Localization::FontRevision();
-    const bool preserved = !Localization::ApplyModCatalog(kCatalog, "broken") &&
-                           Localization::FontRevision() == loaded &&
-                           Localization::ModFont().Find(U'遊') != nullptr;
-    return Localization::ApplyModCatalog({}) && preserved && loaded != before &&
-           Localization::FontRevision() != loaded && Localization::ModFont().Find(U'遊') == nullptr;
+    const auto loaded = local.FontRevision();
+    const bool preserved = !local.ApplyModCatalog(kCatalog, "broken") &&
+                           local.FontRevision() == loaded && local.ModFont().Find(U'遊') != nullptr;
+    return local.ApplyModCatalog({}) && preserved && loaded != before &&
+           local.FontRevision() != loaded && local.ModFont().Find(U'遊') == nullptr;
 }
 
 bool CheckDecoder()
@@ -108,7 +110,12 @@ bool CheckFont()
     {
         return false;
     }
-    Backend backend(&font);
+    Localization locale;
+    if (!locale.ApplyModCatalog(kCatalog, kFont))
+    {
+        return false;
+    }
+    Backend backend(&locale);
     if (!backend.InitHeadless())
     {
         return false;
@@ -139,12 +146,12 @@ bool CheckFont()
 
 bool CheckGameFallbackMetrics()
 {
-    BitmapFont font;
-    if (!font.LoadHex(kFont))
+    Localization locale;
+    if (!locale.ApplyModCatalog(kCatalog, kFont))
     {
         return false;
     }
-    Backend backend(&font);
+    Backend backend(&locale);
     if (!backend.InitHeadless())
     {
         return false;

@@ -90,7 +90,11 @@ public:
 
     [[nodiscard]] VictoryFacts Victory() const override { return victory; }
 
-    void Log(std::string_view message) override { logs.emplace_back(message); }
+    void Log(LogSeverity severity, std::string_view message) override
+    {
+        log_severities.push_back(severity);
+        logs.emplace_back(message);
+    }
 
     std::array<bool, kPartySlots> m_locked{};
     int last_hp = 0;
@@ -108,6 +112,7 @@ public:
     std::vector<std::string> messages;
     std::vector<std::string> cues;
     std::vector<std::string> logs;
+    std::vector<LogSeverity> log_severities;
 };
 
 constexpr std::array kDefaultSpecs{
@@ -434,7 +439,7 @@ void TestStorageEscapesAndOom()
 void TestTrampolineValidationAndReentrancy()
 {
     CFakeActions actions;
-    auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions});
+    auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions, .id = "logtest"});
     CHECK(vm.has_value());
     if (!vm)
     {
@@ -476,6 +481,39 @@ void TestTrampolineValidationAndReentrancy()
     }
 }
 
+void TestStorageCapAndLogSeverity()
+{
+    CFakeActions actions;
+    auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions, .id = "logtest"});
+    CHECK(vm.has_value());
+    if (!vm)
+    {
+        return;
+    }
+    constexpr std::size_t kOversizedStorage = (2UZ * 1024UZ * 1024UZ) + 16UZ;
+    const std::string huge_blob(kOversizedStorage, 'a');
+    CHECK(!(*vm)->RestoreStorage(huge_blob));
+
+    CHECK((*vm)
+              ->Load("logtest", "mods.on('field.interact', function()\n"
+                                "  mods.log('hi')\n"
+                                "  mods.log('careful', 'warn')\n"
+                                "  mods.log('broken', 'error')\n"
+                                "end)\n"
+                                "mods.on('battle.end', function() error('boom') end)\n")
+              .has_value());
+    CHECK((*vm)->Notify("field.interact", {}, false).has_value());
+    CHECK(!(*vm)->Notify("battle.end", {}, false).has_value());
+    CHECK(actions.log_severities.size() == 4U);
+    if (actions.log_severities.size() == 4U)
+    {
+        CHECK(actions.log_severities[0] == LogSeverity::Info);
+        CHECK(actions.log_severities[1] == LogSeverity::Warn);
+        CHECK(actions.log_severities[2] == LogSeverity::Error);
+        CHECK(actions.log_severities[3] == LogSeverity::Warn);
+    }
+}
+
 }
 
 int RunVmTest()
@@ -494,6 +532,7 @@ int RunVmTest()
     TestAccessorsStorageAndRngDeterminism();
     TestStorageEscapesAndOom();
     TestTrampolineValidationAndReentrancy();
+    TestStorageCapAndLogSeverity();
     if (g_failures != 0)
     {
         return 1;

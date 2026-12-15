@@ -17,11 +17,17 @@ enum class HookSlot : std::uint8_t
 };
 
 inline constexpr int kMaxHookFixId = 64;
+inline constexpr int kMaxHookFeatureId = 64;
 inline constexpr int kMaxHookFuncId = 32;
 
 void SetItemRollbackFix(bool enabled) noexcept;
 void SetHookFix(int fix_id, bool enabled) noexcept;
+void SetModHookFix(int fix_id, bool enabled) noexcept;
 void ClearAllHookFixes() noexcept;
+void SetHookFeature(int feature_id, bool enabled) noexcept;
+void SetModHookFeature(int feature_id, bool enabled) noexcept;
+void ClearAllHookFeatures() noexcept;
+void ClearModHookOverrides() noexcept;
 
 using HookValueFn = std::int64_t (*)(int id, std::int64_t value, std::va_list context);
 using HookEventFn = int (*)(int id, std::va_list context);

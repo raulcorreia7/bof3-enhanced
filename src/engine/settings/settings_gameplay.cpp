@@ -1,3 +1,5 @@
+#include "console/memcard.h"
+
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
@@ -35,6 +37,12 @@ void SetRngModeField(Settings& s, int v)
         s.rng_mode = machine::RngMode::Original;
         break;
     }
+}
+
+template <int Port, std::string Settings::* Field>
+void SetCardNameField(Settings& s, std::string_view v)
+{
+    s.*Field = psx::CDiskCardStore::NormalizeCardName(Port, v);
 }
 
 template <std::size_t Slot> std::string GetRadialSlot(const Settings& s)
@@ -430,7 +438,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .help = "Memory card image file name for Slot 1",
         .default_string = "card1.mcr",
         .get_string = &GetStrField<&Settings::memcard_slot1>,
-        .set_string = &SetStrField<&Settings::memcard_slot1>,
+        .set_string = &SetCardNameField<0, &Settings::memcard_slot1>,
     },
     {
         .id = "saves.card2",
@@ -442,7 +450,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .help = "Memory card image file name for Slot 2",
         .default_string = "card2.mcr",
         .get_string = &GetStrField<&Settings::memcard_slot2>,
-        .set_string = &SetStrField<&Settings::memcard_slot2>,
+        .set_string = &SetCardNameField<1, &Settings::memcard_slot2>,
     },
     {
         .id = "radial.slot_1",

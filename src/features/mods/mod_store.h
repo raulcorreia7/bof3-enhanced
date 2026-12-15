@@ -14,7 +14,8 @@ namespace engine
 inline constexpr std::string_view kDefaultModCatalogUrl =
     "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml";
 inline constexpr std::size_t kMaxModCatalogBytes = 256UZ * 1024UZ;
-inline constexpr std::size_t kMaxModPackBytes = 16UZ * 1024UZ * 1024UZ;
+inline constexpr std::size_t kMaxModPackBytes = 64UZ * 1024UZ * 1024UZ;
+inline constexpr std::size_t kMaxStoreCatalogEntries = 512UZ;
 
 struct StorePackEntry
 {

@@ -256,7 +256,7 @@ void SyncMemCardSelection(Session& app)
         {
             continue;
         }
-        SharedDiskWorker().Flush();
+        app.disk_worker.Flush();
         app.async_card_store.SetCardName(port, raw);
         psx::SetMemCardName(port, raw);
     }
@@ -540,7 +540,7 @@ bool SaveSuspendNow(Session& app)
     {
         return false;
     }
-    SharedDiskWorker().Flush();
+    app.disk_worker.Flush();
     return WriteSnapshotBytes(path, std::move(bytes));
 }
 
@@ -555,6 +555,9 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
         .input = &app.input,
         .audio = &app.live_audio,
+        .disk_worker = &app.disk_worker,
+        .crash_reporter = [&app]() -> CCrashReporter* { return app.flight.Reporter(); },
+        .localization = &app.localization,
         .reset_machine = [&app, &disc, &video]() -> machine::Machine*
         { return ResetMachineForOverlay(app, disc, video); },
         .reset_to_title = [&app, &disc, &video]() -> machine::Machine*
@@ -580,14 +583,15 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
 
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
 {
-    SharedDiskWorker().Start();
+    app.disk_worker.Start();
     if (!app.save_dir.empty())
     {
-        app.async_card_store.Configure(app.save_dir, &SharedDiskWorker());
+        app.async_card_store.Configure(app.save_dir, &app.disk_worker);
         app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
         app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);
     }
+    app.input.SetWorker(&app.disk_worker);
     app.input.Install(app.settings_file);
     if (app.options.vanilla)
     {
@@ -794,7 +798,7 @@ bool EnableRunFeatures(Session& app)
     need_disk_worker = need_disk_worker || app.auto_save_area.IsEnabled();
     if (need_disk_worker)
     {
-        SharedDiskWorker().Start();
+        app.disk_worker.Start();
     }
     return true;
 }
@@ -1148,7 +1152,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostV
     app.logo_skip.BindMachine(app.machine.get());
     if (app.async_card_store.Active())
     {
-        SharedDiskWorker().Flush();
+        app.disk_worker.Flush();
         app.async_card_store.SetCardName(0, app.settings.memcard_slot1);
         app.async_card_store.SetCardName(1, app.settings.memcard_slot2);
         psx::SetMemCardStore(&app.async_card_store);

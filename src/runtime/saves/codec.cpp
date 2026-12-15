@@ -481,6 +481,11 @@ bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
                               std::vector<std::uint8_t>& out_compressed)
 {
     out_compressed.clear();
+    if (raw.empty())
+    {
+        out_compressed.resize(kHeaderBytes, 0U);
+        return true;
+    }
     if (raw.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
     {
         return false;
@@ -493,7 +498,7 @@ bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
 }
 
 bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
-                                std::vector<std::uint8_t>& out_raw)
+                                std::vector<std::uint8_t>& out_raw, std::size_t max_output_bytes)
 {
     out_raw.clear();
     if (compressed.size() < kHeaderBytes)
@@ -505,7 +510,9 @@ bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
     {
         return compressed.size() == kHeaderBytes;
     }
-    if (expected > static_cast<std::uint32_t>(LZ4_MAX_INPUT_SIZE) ||
+    const std::size_t cap =
+        std::min(max_output_bytes, static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE));
+    if (static_cast<std::size_t>(expected) > cap ||
         compressed.size() - kHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
     {
         return false;

@@ -61,7 +61,7 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
         break;
     case ui::SubViewKind::RadialSlots:
         m.sub_title = "Quick Wheel";
-        AppendSectionRows(m.sub_rows, st, "radial");
+        AppendSectionRows(m.sub_rows, st, "radial", false, &ov.dynamic_choices);
         break;
     case ui::SubViewKind::SearchSettings:
         BuildSearchSubView(ov, st, m);

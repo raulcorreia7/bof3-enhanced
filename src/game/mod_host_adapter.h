@@ -16,7 +16,7 @@ const modding::v1::ScriptBridge& ScriptServices();
 class CModHostAdapter final
 {
 public:
-    explicit CModHostAdapter(modding::v1::IModRuntime& runtime) noexcept;
+    explicit CModHostAdapter(modding::v1::IModRuntime& runtime);
     ~CModHostAdapter();
 
     CModHostAdapter(const CModHostAdapter&) = delete;
@@ -30,6 +30,17 @@ public:
     void Uninstall() noexcept;
 
 private:
+    enum class FilterRole : std::uint8_t
+    {
+        None = 0,
+        ExpRecipient,
+        MasterLevels,
+        Damage,
+        StealChance,
+    };
+
+    [[nodiscard]] FilterRole RoleForHook(std::uint16_t id) const noexcept;
+
     static std::int64_t OnFilter(void* context, const ModHook* hook, std::int64_t value,
                                  const std::int64_t* args, std::int64_t low, std::int64_t high);
     static int OnNotify(void* context, const ModHook* hook, const std::int64_t* args);
@@ -42,6 +53,8 @@ private:
 
     modding::v1::IModRuntime& m_runtime;
     ModHost m_host{};
+    std::vector<FilterRole> m_filter_roles;
+    std::vector<const ModTable*> m_tables_by_row;
     std::map<std::uint16_t, std::vector<ModRowOverride>> m_row_views;
     bool m_installed = false;
 };

@@ -12,6 +12,8 @@ extern "C"
 {
     std::int64_t Port_HookValue(int id, std::int64_t value, ...);
     int Port_HookEvent(int id, ...);
+    int Port_HookFix(int fix_id);
+    int Port_HookFeature(int feature_id);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -87,6 +89,25 @@ int OnObserverEvent([[maybe_unused]] int id, [[maybe_unused]] std::va_list conte
     s_observer_event_seq = ++s_event_order;
     return 0;
 }
+
+void TestHookToggleIsolation()
+{
+    game::SetHookFix(0, true);
+    Check(Port_HookFix(0) == 1);
+    game::SetModHookFix(0, false);
+    Check(Port_HookFix(0) == 0);
+    game::ClearModHookOverrides();
+    Check(Port_HookFix(0) == 1);
+    game::SetHookFix(0, false);
+    Check(Port_HookFix(0) == 0);
+
+    game::SetHookFeature(0, false);
+    Check(Port_HookFeature(0) == 0);
+    game::SetModHookFeature(0, true);
+    Check(Port_HookFeature(0) == 1);
+    game::ClearModHookOverrides();
+    Check(Port_HookFeature(0) == 0);
+}
 }
 
 int main()
@@ -114,5 +135,6 @@ int main()
     Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod &&
           s_observed == kExpectedWithoutMod);
     Check(Port_HookEvent(kHookIdBattleStart) == 0 && s_observer_event_seq == 2);
+    TestHookToggleIsolation();
     return 0;
 }

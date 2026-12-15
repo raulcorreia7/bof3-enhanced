@@ -550,14 +550,6 @@ static int64_t FilterDesertWater(int64_t drain)
     }
 }
 
-typedef int64_t (*ValueHookHandler)(int64_t value, va_list context);
-
-typedef struct ValueHookEntry
-{
-    int id;
-    ValueHookHandler handler;
-} ValueHookEntry;
-
 static int64_t HandleExpHook(int64_t value, va_list context)
 {
     return FilterExp(value, va_arg(context, int));
@@ -702,39 +694,38 @@ static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
     return s_options.keep_fishing_lure != 0U ? 1 : value;
 }
 
-static const ValueHookEntry kValueHooks[] = {
-    {HOOK_REWARD_EXP, HandleExpHook},
-    {HOOK_REWARD_ZENNY, HandleZennyHook},
-    {HOOK_REWARD_ITEM_COUNT, HandleItemCountHook},
-    {HOOK_DROP_CHANCE, HandleDropChanceHook},
-    {HOOK_ENCOUNTER, HandleEncounterHook},
-    {HOOK_LEARN_CHANCE, HandleLearnChanceHook},
-    {HOOK_STEAL_CHANCE, HandleStealChanceHook},
-    {HOOK_ESCAPE_CHANCE, HandleEscapeChanceHook},
-    {HOOK_LEVEL_UP, HandleLevelUpHook},
-    {HOOK_MASTER_LEVELS, HandleMasterLevelsHook},
-    {HOOK_MASTER_TEACH_AGAIN, HandleMasterTeachAgainHook},
-    {HOOK_SKILL_INK_FREE, HandleSkillInkFreeHook},
-    {HOOK_AP_COST, HandleApCostHook},
-    {HOOK_DRAGON_AP_COST, HandleDragonApCostHook},
-    {HOOK_PRICE_BUY, HandleShopBuyHook},
-    {HOOK_PRICE_SELL, HandleShopSellHook},
-    {HOOK_FISHING_TENSION, HandleFishingTensionHook},
-    {HOOK_FISHING_LURE_KEEP, HandleFishingLureKeepHook},
-    {HOOK_DESERT_WATER, HandleDesertWaterHook},
-    {HOOK_SORT_ORDER, HandleSortOrderHook},
-    {kHookExpGrant, HandleExpGrantHook},
+typedef int64_t (*ValueHookHandler)(int64_t value, va_list context);
+
+static const ValueHookHandler kValueHookTable[] = {
+    [HOOK_REWARD_EXP] = HandleExpHook,
+    [HOOK_REWARD_ZENNY] = HandleZennyHook,
+    [HOOK_REWARD_ITEM_COUNT] = HandleItemCountHook,
+    [HOOK_DROP_CHANCE] = HandleDropChanceHook,
+    [HOOK_ENCOUNTER] = HandleEncounterHook,
+    [HOOK_LEARN_CHANCE] = HandleLearnChanceHook,
+    [HOOK_STEAL_CHANCE] = HandleStealChanceHook,
+    [HOOK_ESCAPE_CHANCE] = HandleEscapeChanceHook,
+    [HOOK_LEVEL_UP] = HandleLevelUpHook,
+    [HOOK_MASTER_LEVELS] = HandleMasterLevelsHook,
+    [HOOK_MASTER_TEACH_AGAIN] = HandleMasterTeachAgainHook,
+    [HOOK_SKILL_INK_FREE] = HandleSkillInkFreeHook,
+    [HOOK_AP_COST] = HandleApCostHook,
+    [HOOK_DRAGON_AP_COST] = HandleDragonApCostHook,
+    [HOOK_PRICE_BUY] = HandleShopBuyHook,
+    [HOOK_PRICE_SELL] = HandleShopSellHook,
+    [HOOK_FISHING_TENSION] = HandleFishingTensionHook,
+    [HOOK_FISHING_LURE_KEEP] = HandleFishingLureKeepHook,
+    [HOOK_DESERT_WATER] = HandleDesertWaterHook,
+    [HOOK_SORT_ORDER] = HandleSortOrderHook,
+    [kHookExpGrant] = HandleExpGrantHook,
 };
 
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
-    size_t i;
-    for (i = 0; i < sizeof(kValueHooks) / sizeof(kValueHooks[0]); ++i)
+    const size_t count = sizeof(kValueHookTable) / sizeof(kValueHookTable[0]);
+    if (id >= 0 && (size_t)id < count && kValueHookTable[id] != NULL)
     {
-        if (kValueHooks[i].id == id)
-        {
-            return kValueHooks[i].handler(value, context);
-        }
+        return kValueHookTable[id](value, context);
     }
     return value;
 }
@@ -930,14 +921,6 @@ static void ApplyFieldStepRegen(void)
     }
 }
 
-typedef void (*EventHookHandler)(va_list context);
-
-typedef struct EventHookEntry
-{
-    int id;
-    EventHookHandler handler;
-} EventHookEntry;
-
 static void HandleBattleStartEvent(va_list context)
 {
     (void)context;
@@ -1025,25 +1008,28 @@ static void HandleSortSelectedEvent(va_list context)
     }
 }
 
-static const EventHookEntry kEventHooks[] = {
-    {HOOK_BATTLE_START, HandleBattleStartEvent},   {HOOK_FAIRY_TICK, HandleFairyTickEvent},
-    {HOOK_ENEMY_SPAWN, HandleEnemySpawnEvent},     {HOOK_BATTLE_END, HandleBattleEndEvent},
-    {HOOK_FIELD_STEP, HandleFieldStepEvent},       {HOOK_ITEM_GAINED, HandleItemChangedEvent},
-    {HOOK_ITEM_REMOVED, HandleItemChangedEvent},   {HOOK_SKILL_LEARNED, HandleSkillLearnedEvent},
-    {HOOK_MENU_OPEN, HandleAutoSortAllEvent},      {HOOK_GAME_LOADED, HandleAutoSortAllEvent},
-    {HOOK_SORT_SELECTED, HandleSortSelectedEvent},
+typedef void (*EventHookHandler)(va_list context);
+
+static const EventHookHandler kEventHookTable[] = {
+    [HOOK_BATTLE_START] = HandleBattleStartEvent,
+    [HOOK_FAIRY_TICK] = HandleFairyTickEvent,
+    [HOOK_ENEMY_SPAWN] = HandleEnemySpawnEvent,
+    [HOOK_BATTLE_END] = HandleBattleEndEvent,
+    [HOOK_FIELD_STEP] = HandleFieldStepEvent,
+    [HOOK_ITEM_GAINED] = HandleItemChangedEvent,
+    [HOOK_ITEM_REMOVED] = HandleItemChangedEvent,
+    [HOOK_SKILL_LEARNED] = HandleSkillLearnedEvent,
+    [HOOK_MENU_OPEN] = HandleAutoSortAllEvent,
+    [HOOK_GAME_LOADED] = HandleAutoSortAllEvent,
+    [HOOK_SORT_SELECTED] = HandleSortSelectedEvent,
 };
 
 int Rewards_OnEvent(int id, va_list context)
 {
-    size_t i;
-    for (i = 0; i < sizeof(kEventHooks) / sizeof(kEventHooks[0]); ++i)
+    const size_t count = sizeof(kEventHookTable) / sizeof(kEventHookTable[0]);
+    if (id >= 0 && (size_t)id < count && kEventHookTable[id] != NULL)
     {
-        if (kEventHooks[i].id == id)
-        {
-            kEventHooks[i].handler(context);
-            break;
-        }
+        kEventHookTable[id](context);
     }
     return 0;
 }

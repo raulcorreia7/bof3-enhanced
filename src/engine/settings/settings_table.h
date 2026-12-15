@@ -162,9 +162,23 @@ void ApplyVanillaSettings(Settings& settings) noexcept;
 
 [[nodiscard]] std::string_view ChoiceConfigName(const SettingSpec& spec, int value) noexcept;
 
-void RegisterDynamicChoices(std::string_view setting_id, DynamicChoicesProvider provider) noexcept;
+class DynamicChoicesRegistry
+{
+public:
+    void Register(std::string_view setting_id, DynamicChoicesProvider provider);
+    [[nodiscard]] std::vector<DynamicChoice> Resolve(const SettingSpec& spec) const;
 
-[[nodiscard]] std::vector<DynamicChoice> ResolveDynamicChoices(const SettingSpec& spec);
+    void Clear() noexcept { m_providers.clear(); }
+
+private:
+    struct Slot
+    {
+        std::string id;
+        DynamicChoicesProvider provider = nullptr;
+    };
+
+    std::vector<Slot> m_providers;
+};
 
 [[nodiscard]] std::string FormatSettingsTomlMarkdown();
 

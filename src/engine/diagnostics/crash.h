@@ -92,11 +92,11 @@ ShareLatestPendingCrashBundle(const std::filesystem::path& crash_root,
 class CCrashReporter
 {
 public:
-    static constexpr std::size_t kPathBufSize = 512U;
+    static constexpr std::size_t kPathBufSize = 4096U;
     static constexpr std::size_t kBuildIdBufSize = 128U;
-    static constexpr std::size_t kImagesBufSize = 2048U;
+    static constexpr std::size_t kImagesBufSize = 8192U;
     static constexpr std::size_t kLogBufSize = std::size_t{64U} * 1024U;
-    static constexpr std::size_t kReplayBufSize = 1536U;
+    static constexpr std::size_t kReplayBufSize = 16384U;
     static constexpr std::size_t kSpanRingCapacity = 16384U;
 
     CCrashReporter() = default;
@@ -128,8 +128,6 @@ public:
 
     [[nodiscard]] std::string_view LastBundleDir() const noexcept;
     [[nodiscard]] std::size_t RecordedSpanCount() const noexcept;
-
-    static CCrashReporter* Active() noexcept;
 
 private:
     static void HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack);

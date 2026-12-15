@@ -21,7 +21,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <format>
 #include <numbers>
 #include <span>
@@ -62,9 +61,9 @@ constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
     OverlayCommand::ToggleFastForward, OverlayCommand::ToggleFastStory, OverlayCommand::OpenMenu,
 };
 
-bool ActionHit(std::uint32_t mask, InputAction action) noexcept
+bool ActionHit(ActionMask mask, InputAction action) noexcept
 {
-    return (mask & (1U << static_cast<std::size_t>(action))) != 0U;
+    return (mask & ActionBit(action)) != 0U;
 }
 
 std::string FormatFastForwardLabel(unsigned speed)
@@ -533,7 +532,7 @@ std::string SettingBadgeText(const OverlayState& ov, const RadialSlot& slot)
     {
         return {};
     }
-    const ui::Row row = MakeSettingRow(*slot.setting, *ov.cfg.settings);
+    const ui::Row row = MakeSettingRow(*slot.setting, *ov.cfg.settings, &ov.dynamic_choices);
     return row.get != nullptr ? row.ValueText(row.get()) : std::string{};
 }
 
@@ -779,7 +778,7 @@ void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int directio
     {
         return;
     }
-    ui::Row row = MakeSettingRow(spec, *ov.cfg.settings);
+    ui::Row row = MakeSettingRow(spec, *ov.cfg.settings, &ov.dynamic_choices);
     if (row.get == nullptr || row.set == nullptr)
     {
         return;

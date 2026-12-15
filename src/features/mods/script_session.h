@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,12 +17,14 @@ class ModManager;
 namespace ui
 {
 class Canvas;
+class LocalizationLayers;
 }
 
 class ScriptSession final : public modding::v1::IModActions
 {
 public:
-    explicit ScriptSession(const modding::v1::ScriptBridge& bridge);
+    explicit ScriptSession(const modding::v1::ScriptBridge& bridge,
+                           std::shared_ptr<ui::LocalizationLayers> localization = nullptr);
     ~ScriptSession() override;
     ScriptSession(const ScriptSession&) = delete;
     ScriptSession& operator=(const ScriptSession&) = delete;
@@ -40,7 +43,7 @@ private:
     void SetFlag(int flag, bool value) override;
     [[nodiscard]] modding::v1::VictoryFacts Victory() const override;
     void Message(std::string_view text) override;
-    void Log(std::string_view message) override;
+    void Log(modding::v1::LogSeverity severity, std::string_view message) override;
     void Cue(std::string_view id) override;
     void Draw(const modding::v1::DrawCommand& command) override;
     void PublishText(const ModManager& manager) const;
@@ -48,6 +51,7 @@ private:
     bool Add(modding::v1::CModRuntime& next, ModManager& manager, std::size_t index,
              std::uint32_t seed);
     const modding::v1::ScriptBridge& m_bridge;
+    std::shared_ptr<ui::LocalizationLayers> m_localization;
     std::vector<modding::v1::HookSpec> m_specs;
     modding::v1::CModRuntime m_runtime;
     std::vector<modding::v1::DrawCommand> m_draw;

@@ -3,6 +3,7 @@
 #include "game/hooks.h"
 #include "game/mod_hook_table.h"
 
+#include "base/log.h"
 #include "mod/mod_api_v1.h"
 
 #include <algorithm>
@@ -11,6 +12,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -33,6 +36,34 @@ bool Unpack(const ModHook& hook, std::va_list context, ArgBuffer& args)
 }
 }
 
+namespace
+{
+void UninstallModHost() noexcept
+{
+    game::SetHookSlot(game::HookSlot::Mod, nullptr, nullptr);
+    for (const ModHook& func : game::kModFuncs)
+    {
+        game::SetHookFuncHandler(func.id, nullptr);
+    }
+    game::ClearModHookOverrides();
+    BOF3_LOG_DEBUG("hooks", "uninstalled ModHost");
+}
+
+void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
+                     void (*setter)(int, bool) noexcept, std::string_view kind) noexcept
+{
+    for (const ModHook& hook : hooks)
+    {
+        const int state = host.toggle(host.context, &hook);
+        if (state >= 0)
+        {
+            setter(hook.id, state != 0);
+            BOF3_LOG_DEBUG("hooks", "mod toggle {}={} enabled={}", kind, hook.api, state != 0);
+        }
+    }
+}
+} // namespace
+
 namespace game
 {
 
@@ -40,27 +71,34 @@ bool SetModHost(const ModHost* host) noexcept
 {
     if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
     {
+        BOF3_LOG_WARN("hooks", "rejected ModHost version={} size={} (expected version={} size>={})",
+                      host->version, host->size, MOD_HOST_VERSION, sizeof(ModHost));
         return false;
     }
     s_host = host;
     if (host == nullptr)
     {
-        SetHookSlot(HookSlot::Mod, nullptr, nullptr);
-        for (const ModHook& func : kModFuncs)
-        {
-            SetHookFuncHandler(func.id, nullptr);
-        }
+        UninstallModHost();
+        return true;
     }
-    else
-    {
-        SetHookSlot(HookSlot::Mod, &ModHookValue, &ModHookEvent);
-        for (const ModHook& func : kModFuncs)
-        {
-            SetHookFuncHandler(func.id, host->func_call != nullptr ? &ModHookFuncCall : nullptr);
-        }
-        ApplyModToggles();
-    }
+    ReapplyModHost();
+    BOF3_LOG_DEBUG("hooks", "installed ModHost (hooks={} funcs={} fixes={} features={})",
+                   kModHooks.size(), kModFuncs.size(), kModFixes.size(), kModFeatures.size());
     return true;
+}
+
+void ReapplyModHost() noexcept
+{
+    if (s_host == nullptr)
+    {
+        return;
+    }
+    SetHookSlot(HookSlot::Mod, &ModHookValue, &ModHookEvent);
+    for (const ModHook& func : kModFuncs)
+    {
+        SetHookFuncHandler(func.id, s_host->func_call != nullptr ? &ModHookFuncCall : nullptr);
+    }
+    ApplyModToggles();
 }
 
 const ModHost* InstalledModHost() noexcept
@@ -178,18 +216,13 @@ int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)
 
 void ApplyModToggles() noexcept
 {
+    ClearModHookOverrides();
     if (s_host == nullptr || s_host->toggle == nullptr)
     {
         return;
     }
-    for (const ModHook& fix : kModFixes)
-    {
-        const int state = s_host->toggle(s_host->context, &fix);
-        if (state >= 0)
-        {
-            SetHookFix(fix.id, state != 0);
-        }
-    }
+    ApplyToggleList(*s_host, kModFixes, &SetModHookFix, "fix");
+    ApplyToggleList(*s_host, kModFeatures, &SetModHookFeature, "feature");
 }
 
 }

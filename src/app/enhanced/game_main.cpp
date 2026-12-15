@@ -95,6 +95,7 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         return nullptr;
     }
 #ifdef BOF3_MOD_MANAGER
+    app.mods.SetLocalization(app.localization.Layers());
     if (!app.mods.Open(app.options, ExecutableDir(), settings_dir, app.settings,
                        app.launch_overrides))
     {
@@ -210,12 +211,13 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.observer.WriteReport(status, why);
     app.logo_skip.BindMachine(nullptr);
     app.observer.SetDigestLogger(nullptr);
+    app.observer.SetCrashReporter({});
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();
     app.input.Close();
     psx::SetMemCardStore(nullptr);
-    SharedDiskWorker().Shutdown();
+    app.disk_worker.Shutdown();
     app.live_audio.Close();
     app.audio_out.Close();
     app.spu_log.Close();
@@ -260,8 +262,9 @@ int GameMain(int argc, char** argv, const machine::Game& game, TextExporter expo
     const auto started = std::chrono::steady_clock::now();
     auto app = std::make_unique<Session>();
     app->game = &game;
-    app->executable =
-        argc > 0 ? std::filesystem::path(argv[0]) : std::filesystem::path(kEnhancedCommand);
+    app->executable = (argc > 0 && argv != nullptr && argv[0] != nullptr)
+                          ? std::filesystem::path(argv[0])
+                          : std::filesystem::path(kEnhancedCommand);
     const std::string command = app->CommandName();
     app->options = ParseOptions(argc, argv);
     if (!app->options.parse_error.empty())
@@ -302,6 +305,8 @@ int GameMain(int argc, char** argv, const machine::Game& game, TextExporter expo
     }
     frontend::InstallHostLog();
     app->observer.Start(app->options, game.overlays, &app->audio_out, nullptr);
+    app->observer.SetCrashReporter([ptr = app.get()]() -> CCrashReporter*
+                                   { return ptr->flight.Reporter(); });
     return RunSession(*app, started);
 }
 

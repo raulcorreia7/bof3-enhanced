@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -25,6 +26,7 @@ class DigestLogger;
 namespace engine
 {
 class AudioRecorder;
+class CCrashReporter;
 
 inline constexpr int kObserveReached = 0;
 inline constexpr int kObserveTimeout = 2;
@@ -42,6 +44,11 @@ public:
                AudioRecorder* audio_out = nullptr, frontend::DigestLogger* digest_log = nullptr);
 
     void SetDigestLogger(frontend::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
+
+    void SetCrashReporter(std::function<CCrashReporter*()> provider)
+    {
+        m_crash_reporter = std::move(provider);
+    }
 
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
@@ -73,6 +80,7 @@ private:
     const machine::OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
     frontend::DigestLogger* m_digest_log = nullptr;
+    std::function<CCrashReporter*()> m_crash_reporter;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<std::int64_t> m_vblank{0};
