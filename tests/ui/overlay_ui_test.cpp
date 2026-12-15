@@ -290,32 +290,63 @@ void CheckSlideOffCancelsClick(const ui::Canvas& canvas, MenuFixture& fx, ui::Me
     CHECK_MSG(fx.slider == 60, "sliding off a value row before release cancels the click");
 }
 
-void TestValueRowsChangeDirectly()
+void TestSelectBeforeChangeAndFooterLayout()
 {
     constexpr int kFlagRow = 2;
     constexpr int kLevelRow = 3;
     constexpr int kModeRow = 5;
     Gui gui;
     gui.Begin(ui::Vec2(1280.0F, 720.0F));
-    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}));
+    const auto frame = ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {});
+    const ui::Canvas canvas(gui.backend.get(), frame);
     MenuFixture fx;
     ui::MenuState st;
     st.focus.fill(0);
     const auto press = [&](int row, ui::NavKey key)
     {
-        st.focus[kTabPlay] = row;
+        if (!st.IsEditing())
+        {
+            st.focus[kTabPlay] = row;
+        }
         return ui::Update(canvas, fx.model, st, ui::Bit(key), ui::Mouse{});
     };
-    (void)press(kFlagRow, ui::NavKey::Right);
-    (void)press(kLevelRow, ui::NavKey::Right);
-    (void)press(kModeRow, ui::NavKey::Right);
-    CHECK_MSG(fx.flag && fx.slider == 60 && fx.choice == 1,
-              "Right changes toggle, slider and choice on the highlighted row");
-    CHECK_MSG(press(kLevelRow, ui::NavKey::Confirm) == ui::Result::None && fx.slider == 60 &&
-                  press(kLevelRow, ui::NavKey::Left) == ui::Result::Changed && fx.slider == 50,
-              "Confirm on a slider changes nothing and Left still adjusts it");
-    st.focus[kTabPlay] = 1;
+    CHECK_MSG(press(kFlagRow, ui::NavKey::Right) == ui::Result::None && !fx.flag,
+              "browse Right never mutates a toggle");
+    CHECK_MSG(press(kLevelRow, ui::NavKey::Right) == ui::Result::None && fx.slider == 50,
+              "browse Right never mutates a slider");
+    CHECK_MSG(press(kModeRow, ui::NavKey::Right) == ui::Result::None && fx.choice == 0,
+              "browse Right never mutates a choice");
+    CHECK_MSG(press(kFlagRow, ui::NavKey::Confirm) == ui::Result::Changed && fx.flag &&
+                  !st.IsEditing(),
+              "Confirm on a toggle flips it directly");
+
+    CHECK_MSG(press(kLevelRow, ui::NavKey::Confirm) == ui::Result::Changed &&
+                  st.IsEditingRow(kLevelRow) && fx.slider == 50,
+              "Confirm on a slider enters edit mode without changing the value");
+    CHECK_MSG(press(kLevelRow, ui::NavKey::Down) == ui::Result::None &&
+                  st.focus[kTabPlay] == kLevelRow,
+              "Up/Down is locked while editing");
+    CHECK_MSG(press(kLevelRow, ui::NavKey::Right) == ui::Result::Changed && fx.slider == 60,
+              "Right adjusts slider in edit mode");
+    CHECK_MSG(press(kLevelRow, ui::NavKey::Back) == ui::Result::Changed && !st.IsEditing() &&
+                  fx.slider == 50,
+              "Back reverts edited value and exits edit mode");
+
+    CHECK_MSG(press(kModeRow, ui::NavKey::Confirm) == ui::Result::Changed &&
+                  st.IsEditingRow(kModeRow),
+              "Confirm on a choice enters edit mode");
+    CHECK_MSG(press(kModeRow, ui::NavKey::Right) == ui::Result::Changed && fx.choice == 1,
+              "Right adjusts choice in edit mode");
+    CHECK_MSG(press(kModeRow, ui::NavKey::Confirm) == ui::Result::Changed && !st.IsEditing() &&
+                  fx.choice == 1,
+              "Confirm commits edited value and exits edit mode");
+
     const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
+    const ui::Rect safe = frame.Safe();
+    CHECK_MSG(lay.panel.y1 <= safe.y1 + 0.5F && lay.footer.y1 <= safe.y1 + 0.5F &&
+                  lay.footer.y0 >= lay.panel.y0,
+              "footer stays strictly inside safe area");
+
     const auto click = [&](int row, float frac)
     {
         for (const ui::RowBox& b : lay.rows)
@@ -328,14 +359,11 @@ void TestValueRowsChangeDirectly()
             }
         }
     };
-    st.focus[kTabPlay] = 1;
-    click(kFlagRow, 0.25F);
-    st.focus[kTabPlay] = 1;
     click(kLevelRow, 0.75F);
-    st.focus[kTabPlay] = 1;
-    click(kModeRow, 0.25F);
-    CHECK_MSG(!fx.flag && fx.slider == 60 && fx.choice == 0,
-              "a click on either half of an unfocused value steps it down or up");
+    CHECK_MSG(st.IsEditingRow(kLevelRow) && fx.slider == 50,
+              "first click on an editable value enters edit mode without mutating");
+    click(kLevelRow, 0.75F);
+    CHECK_MSG(fx.slider == 60, "second click adjusts the edited value");
     CheckSlideOffCancelsClick(canvas, fx, st, lay, kLevelRow);
     gui.End();
 }
@@ -451,17 +479,19 @@ void TestNavigation()
     ui::MenuState st;
     st.focus.fill(0);
     using Res = ui::Result;
-    // Direct Left/Right edits sliders and choices immediately without requiring Confirm first.
-    const std::array<NavStep, 21> script = {{
+    const std::array<NavStep, 24> script = {{
         {kD, 1, 0, 2, false, 50, 0, false, Res::None},
         {kOk, 1, 0, 2, false, 50, 0, true, Res::Changed},
         {kD, 1, 0, 3, false, 50, 0, true, Res::None},
+        {kOk, 1, 0, 3, false, 50, 0, true, Res::Changed},
         {kR, 1, 0, 3, false, 60, 0, true, Res::Changed},
         {kL, 2, 0, 3, false, 40, 0, true, Res::Changed},
-        {kOk, 1, 0, 3, false, 40, 0, true, Res::None},
+        {kOk, 1, 0, 3, false, 40, 0, true, Res::Changed},
         {kD, 1, 0, 5, false, 40, 0, true, Res::None},
+        {kOk, 1, 0, 5, false, 40, 0, true, Res::Changed},
         {kR, 1, 0, 5, false, 40, 1, true, Res::Changed},
         {kR, 2, 0, 5, false, 40, 2, true, Res::None},
+        {kOk, 1, 0, 5, false, 40, 2, true, Res::Changed},
         {kD, 1, 0, 6, false, 40, 2, true, Res::None},
         {kR, 1, 0, 6, false, 40, 2, true, Res::None},
         {kL, 1, 0, 6, true, 40, 2, true, Res::None},
@@ -2499,7 +2529,11 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(HasRowLabel(model[kTabPlay], "Soft Reset"));
     CHECK(HasRowLabel(model[kTabPlay], "Return to Title"));
     CHECK(!HasRowLabel(model[kTabPlay], "Reset All Settings"));
+#if BOF3_FEATURE_REWIND
     CHECK(HasRowLabel(model[kTabGameplay], "Autosave & Rewind"));
+#else
+    CHECK(HasRowLabel(model[kTabGameplay], "Autosave"));
+#endif
     CHECK(HasRowLabel(model[kTabGameplay], "Fast-Forward Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Message Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Reset All Settings"));
@@ -4089,7 +4123,7 @@ void RunInteractionAndThemeTests()
     TestRasterBlendsSharedEdgesOnce();
     TestAtlasGrowthKeepsEarlierGlyphs();
     TestMouseHover();
-    TestValueRowsChangeDirectly();
+    TestSelectBeforeChangeAndFooterLayout();
     TestLayoutMatrix();
     TestHintsAndGlyphs();
     TestHeldFastForward();

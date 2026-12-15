@@ -64,6 +64,7 @@ struct Row
     int max = 1;
     int step = 1;
     bool slider = false;
+    bool toggle = false;
     bool expanded = false;
     std::function<int()> get;
     std::function<void(int)> set;
@@ -77,6 +78,13 @@ struct Row
     std::string_view setting_id;
 
     [[nodiscard]] bool Focusable() const { return kind != Kind::Header; }
+
+    [[nodiscard]] bool IsToggle() const noexcept { return kind == Kind::Value && toggle; }
+
+    [[nodiscard]] bool IsEditableValue() const noexcept
+    {
+        return kind == Kind::Value && !toggle && static_cast<bool>(get) && static_cast<bool>(set);
+    }
 
     [[nodiscard]] std::string ValueText(int v) const;
 };
@@ -143,22 +151,39 @@ struct MenuState
     };
 
     std::vector<ModPage> mod_pages;
-    int mod_edit = -1;
+    int editing_row = -1;
+    int edit_initial_value = 0;
     int sub_focus = 0;
     float sub_scroll = 0.0F;
     int parent_sub_focus = 0;
     float parent_sub_scroll = 0.0F;
-    int save_action = 0; // 0=Load, 1=Save, 2=Delete
+    int save_action = 0;
     bool dialog = false;
     int dialog_btn = 0;
     std::string dialog_text;
     std::function<void()> dialog_run;
     Vec2 last_mouse{-1.0F, -1.0F};
 
+    [[nodiscard]] bool IsEditing() const noexcept { return editing_row >= 0; }
+
+    [[nodiscard]] bool IsEditingRow(int index) const noexcept { return editing_row == index; }
+
+    void BeginEdit(int index, int initial_value) noexcept
+    {
+        editing_row = index;
+        edit_initial_value = initial_value;
+    }
+
+    void ClearEdit() noexcept
+    {
+        editing_row = -1;
+        edit_initial_value = 0;
+    }
+
     void ShowSubView(SubViewKind kind, SubViewKind parent = SubViewKind::None) noexcept
     {
         mod_pages.clear();
-        mod_edit = -1;
+        ClearEdit();
         in_tabs = false;
         search_typing = false;
         if (kind != SubViewKind::None && parent != SubViewKind::None && parent == sub_view)

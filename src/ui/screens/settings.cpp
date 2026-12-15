@@ -211,7 +211,7 @@ bool HasRealChoice(const SettingSpec& spec, const Settings& st)
 
 ui::Row BoolRow(const SettingSpec* p, Settings& st, std::string badge)
 {
-    return ui::Choice(
+    ui::Row row = ui::Choice(
         std::string(p->label), {"Off", "On"},
         [&st, p] { return (p->get_bool != nullptr && p->get_bool(st)) ? 1 : 0; },
         [&st, p](int v)
@@ -222,6 +222,8 @@ ui::Row BoolRow(const SettingSpec* p, Settings& st, std::string badge)
             }
         },
         std::string(p->help), std::move(badge));
+    row.toggle = true;
+    return row;
 }
 
 ui::Row ChoiceRow(const SettingSpec* p, Settings& st, std::string badge)
@@ -845,8 +847,13 @@ void AppendGameplayEnhancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
         "Rewards, encounters, recovery, RNG, shop prices and the Party Editor."));
 #endif
     t.rows.push_back(ui::Header("Saves & Content"));
+#if BOF3_FEATURE_REWIND
     AddCategory(ov, st, t, ui::SubViewKind::RecoverySettings, "Autosave & Rewind",
                 "Automatic saves, suspend and rewind history.");
+#else
+    AddCategory(ov, st, t, ui::SubViewKind::RecoverySettings, "Autosave",
+                "Automatic saves and suspend.");
+#endif
     t.rows.push_back(MakeSubRow(
         ov, "Memory Cards", ui::SubViewKind::MemoryCards,
         [&st] { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
@@ -2138,7 +2145,11 @@ void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& m)
 
     static constexpr std::array<CategoryTitle, 7> kTitles = {{
         {Kind::GameplaySettings, "Speed & Loading"},
+#if BOF3_FEATURE_REWIND
         {Kind::RecoverySettings, "Autosave & Rewind"},
+#else
+        {Kind::RecoverySettings, "Autosave"},
+#endif
         {Kind::StartupSettings, "Startup & Title"},
         {Kind::DisplayFilters, "Screen Filters"},
         {Kind::TextureSettings, "Rendering & Textures"},
@@ -2185,11 +2196,14 @@ ui::Row ModSettingRow(OverlayState& ov, std::size_t index, std::size_t setting,
                           spec.help);
     }
     auto options = std::vector<std::string>{"Off", "On"};
-    if (spec.type == modding::v1::SettingType::Choice)
+    const bool is_choice = spec.type == modding::v1::SettingType::Choice;
+    if (is_choice)
     {
         options = spec.labels.empty() ? spec.choices : spec.labels;
     }
-    return ui::Choice(std::move(label), std::move(options), get, set, spec.help);
+    ui::Row row = ui::Choice(std::move(label), std::move(options), get, set, spec.help);
+    row.toggle = !is_choice;
+    return row;
 }
 
 ui::Row ModConsentRow(OverlayState& ov, std::size_t i, std::string help, const std::string& badge)
@@ -2216,19 +2230,7 @@ void EnterModPage(ui::MenuState& menu, std::size_t index, const std::string& key
     menu.mod_pages.push_back({index, key, menu.sub_focus, menu.sub_scroll});
     menu.sub_focus = 0;
     menu.sub_scroll = 0;
-    menu.mod_edit = -1;
-}
-
-ui::Row SelectToEdit(ui::MenuState& menu, ui::Row value, int index)
-{
-    if (menu.mod_edit == index && menu.sub_focus == index)
-    {
-        value.badge = "Editing";
-        return value;
-    }
-    return ui::Action(
-        value.label, [&menu, index] { menu.mod_edit = index; },
-        [value] { return value.ValueText(value.get()); }, {}, value.help, value.badge);
+    menu.ClearEdit();
 }
 
 void AddModToggle(OverlayState& ov, std::size_t i, std::vector<ui::Row>& rows,
@@ -2302,8 +2304,7 @@ void AddWidget(OverlayState& ov, ui::Model& model, std::size_t i, std::size_t s,
     }
     else
     {
-        rows.push_back(
-            SelectToEdit(ov.menu, ModSettingRow(ov, i, s, spec), static_cast<int>(rows.size())));
+        rows.push_back(ModSettingRow(ov, i, s, spec));
     }
 }
 
