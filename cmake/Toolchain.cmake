@@ -110,7 +110,7 @@ else()
             $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -Wnon-virtual-dtor -Woverloaded-virtual>
     )
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion>)
+        target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion -Wno-nullability-extension>)
     endif()
     set(_bof3_port_rel_flags
         -fno-omit-frame-pointer

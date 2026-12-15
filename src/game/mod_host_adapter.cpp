@@ -15,7 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -245,14 +245,15 @@ namespace
 {
 bool BindScripts(modding::v1::IModRuntime* runtime)
 {
-    static std::optional<CModHostAdapter> s_adapter;
+    static std::unique_ptr<CModHostAdapter> s_adapter;
     s_adapter.reset();
     if (runtime == nullptr)
     {
         Bof3ModReset();
         return true;
     }
-    if (!s_adapter.emplace(*runtime).Install())
+    s_adapter = std::make_unique<CModHostAdapter>(*runtime);
+    if (!s_adapter->Install())
     {
         s_adapter.reset();
         return false;

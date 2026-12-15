@@ -2897,7 +2897,7 @@ template <typename Sample> void CheckTone(Sample peak)
     for (std::size_t i = 0; i < kSamples; i += kPeriod)
     {
         stereo[i] = level;
-        stereo[i + 2U] = -level;
+        stereo[i + 2U] = static_cast<Sample>(-level);
     }
     const auto dry = stereo;
     const auto apply = [&](int mode)
