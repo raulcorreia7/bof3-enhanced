@@ -2019,20 +2019,6 @@ void BuildPartyEditorSubView(OverlayState& ov, ui::Model& m)
     AppendPartyEditorCharacterRows(ov, pe, std::move(roster), m.sub_rows);
 }
 
-void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
-                    std::vector<ui::Row>& group)
-{
-    if (group.empty())
-    {
-        return;
-    }
-    rows.push_back(ui::Header(std::string(header)));
-    for (ui::Row& row : group)
-    {
-        rows.push_back(std::move(row));
-    }
-}
-
 [[nodiscard]] ui::Row LevelLockAllRow(Settings& st)
 {
     constexpr int kAllLevelLockMask = 0xFF;
@@ -2127,6 +2113,20 @@ void BuildBoostersSubView(OverlayState& ov, Settings& st, ui::Model& m)
     }
 }
 #endif
+
+void AppendRowGroup(std::vector<ui::Row>& rows, std::string_view header,
+                    std::vector<ui::Row>& group)
+{
+    if (group.empty())
+    {
+        return;
+    }
+    rows.push_back(ui::Header(std::string(header)));
+    for (ui::Row& row : group)
+    {
+        rows.push_back(std::move(row));
+    }
+}
 
 void BuildQualityOfLifeSubView(Settings& st, ui::Model& m, bool vanilla)
 {

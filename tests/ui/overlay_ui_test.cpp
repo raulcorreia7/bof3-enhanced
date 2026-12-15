@@ -3371,7 +3371,8 @@ void TestSaveRequestsWaitForSnapshotBoundary()
             (void)VSync(2);
         }
     };
-    const auto machine = machine::Machine::Create(disc, game, frontend::DefaultVideo());
+    const auto machine = machine::Machine::Create(
+        disc, game, psx::ActiveVideo() != nullptr ? *psx::ActiveVideo() : frontend::DefaultVideo());
     CHECK(machine != nullptr);
     if (!machine)
     {

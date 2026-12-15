@@ -103,6 +103,7 @@ ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std:
         pixels = &scaled;
     }
 #else
+    (void)scale;
     (void)algo;
 #endif
 
