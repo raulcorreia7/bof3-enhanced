@@ -1,9 +1,10 @@
-#include "base/os.h"
 #include "console/cdrom/disc.h"
 #include "game/descriptor.h"
 #include "game/text/text_codec.h"
 #include "game/text/text_inventory.h"
 #include "game/text/text_table.h"
+
+#include "base/os.h"
 #include "menu_help_fixture.h"
 
 #include <array>
