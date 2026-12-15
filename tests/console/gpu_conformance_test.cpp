@@ -3705,6 +3705,41 @@ void TestLightControls()
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
+void TestSceneLightLimits()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    const auto render = [](SceneEnvironment region, int quality, bool occlusion)
+    {
+        s_field_environment.region = region;
+        frontend::SetSceneLighting(quality, 0, {.ambient_occlusion = occlusion});
+        DrawLightScene(true);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto base = render(SceneRoad, 0, false);
+    const auto field = render(SceneRoad, 0, true);
+    const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(field.at(feet) < base.at(feet));
+    for (const int x : {126, 181, 231})
+    {
+        // Ground by a black stripe, sprite and raised model.
+        const auto offset = GridIdx(x, 104, kSwapBufferWidth) * 3U;
+        CHECK(field.at(offset) == base.at(offset));
+    }
+    CHECK(render(SceneMap, 0, true) == render(SceneMap, 0, false));
+    const auto near = GridIdx(96, 104, kSwapBufferWidth) * 3U;
+    const auto lit = render(SceneRoad, 2, false);
+    for (const auto region : {SceneBattle, SceneOutdoorBattle})
+    {
+        const auto battle = render(region, 2, false);
+        CHECK(battle.at(near) > base.at(near));
+        CHECK(battle.at(near) < lit.at(near));
+    }
+    s_field_environment = {};
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
 void TestLightDirection()
 {
     BeginCanvas(1U);
@@ -4971,6 +5006,7 @@ void TestSceneLighting()
     TestRestoredLighting();
     TestLightDirection();
     TestLightControls();
+    TestSceneLightLimits();
     TestFieldEffects();
     TestDaylight();
 }
