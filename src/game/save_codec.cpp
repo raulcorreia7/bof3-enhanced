@@ -592,7 +592,7 @@ bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
     return true;
 }
 
-class CBof3SaveSlotCodec final : public machine::ISaveSlotCodec
+class CSaveSlotCodec final : public machine::ISaveSlotCodec
 {
 public:
     [[nodiscard]] std::string_view DefaultSlotFilename() const noexcept override
@@ -691,7 +691,7 @@ void UpdateBof3SaveChecksum(std::span<std::uint8_t> block)
 
 const machine::ISaveSlotCodec& Bof3SaveSlotCodec() noexcept
 {
-    static const CBof3SaveSlotCodec s_codec{};
+    static const CSaveSlotCodec s_codec{};
     return s_codec;
 }
 

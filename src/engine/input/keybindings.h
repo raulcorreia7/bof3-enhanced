@@ -18,6 +18,9 @@
 
 namespace engine
 {
+struct Options;
+struct Settings;
+
 enum class PadButton : std::size_t
 {
     L2 = 0,
@@ -339,6 +342,23 @@ bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, st
 bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& bindings);
 
 bool ParseInputScript(std::string_view text, InputScript& out, std::string& error);
+
+struct ReplayHeader
+{
+    std::string raw{};
+    std::optional<bool> vanilla;
+    std::optional<bool> fast_cd;
+    std::optional<std::uint32_t> seed;
+    std::optional<int> rng_mode;
+    std::optional<bool> skip_logo;
+    std::string assets{};
+    std::string mods_token{};
+    std::vector<std::string> mod_ids{};
+    std::vector<std::pair<std::string, std::string>> entries{};
+};
+
+[[nodiscard]] bool ParseReplayHeader(std::string_view rules_line, ReplayHeader& out);
+void ApplyReplayHeader(const ReplayHeader& header, Options& options, Settings& settings);
 
 [[nodiscard]] std::uint16_t SampleInputScript(const InputScript& script, std::int64_t vblank,
                                               EventVBlankFn event_vblank,

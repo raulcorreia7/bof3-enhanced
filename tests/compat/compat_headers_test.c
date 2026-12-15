@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "../../src/api/hooks/bof3_hook_abi.h"
 #include <abs.h>
 #include <inline_c.h>
 #include <kernel.h>

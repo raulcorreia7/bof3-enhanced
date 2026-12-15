@@ -41,15 +41,15 @@
 #include <vector>
 
 #if defined(_WIN32) || defined(__SANITIZE_ADDRESS__)
-#define BOF3_COUNT_FRAME_ALLOCS 0
+#  define BOF3_COUNT_FRAME_ALLOCS 0
 #elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define BOF3_COUNT_FRAME_ALLOCS 0
+#  if __has_feature(address_sanitizer)
+#    define BOF3_COUNT_FRAME_ALLOCS 0
+#  else
+#    define BOF3_COUNT_FRAME_ALLOCS 1
+#  endif
 #else
-#define BOF3_COUNT_FRAME_ALLOCS 1
-#endif
-#else
-#define BOF3_COUNT_FRAME_ALLOCS 1
+#  define BOF3_COUNT_FRAME_ALLOCS 1
 #endif
 
 namespace

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -72,6 +73,50 @@ void Paint(const ui::Canvas& canvas, const DrawCommand& command)
         canvas.Text({x, y}, std::min(height, kMaxFont) * scale, color, command.text, false, true);
     }
 }
+
+std::uint32_t FallbackToastColor(std::string_view style) noexcept
+{
+    constexpr std::uint32_t kDangerRgb = 0xE06C75U;
+    constexpr std::uint32_t kWarnRgb = 0xE5C07BU;
+    constexpr std::uint32_t kSuccessRgb = 0x98C379U;
+    if (style == "danger" || style == "error")
+    {
+        return kDangerRgb;
+    }
+    if (style == "warn" || style == "warning")
+    {
+        return kWarnRgb;
+    }
+    if (style == "success")
+    {
+        return kSuccessRgb;
+    }
+    return ui::kWhite;
+}
+}
+
+RumbleOutput ScaleRumbleIntensity(float low, float high, std::uint32_t ms, int strength_percent,
+                                  bool blocked) noexcept
+{
+    constexpr int kMaxStrength = 100;
+    constexpr std::uint32_t kMaxDurationMs = 5000U;
+    constexpr float kFullMotor = 65535.0F;
+    if (blocked || strength_percent <= 0 || ms == 0U || !std::isfinite(low) || !std::isfinite(high))
+    {
+        return {};
+    }
+    const float scale = static_cast<float>(std::min(strength_percent, kMaxStrength)) /
+                        static_cast<float>(kMaxStrength);
+    const float clamped_low = std::clamp(low, 0.0F, 1.0F) * scale;
+    const float clamped_high = std::clamp(high, 0.0F, 1.0F) * scale;
+    const auto out_low = static_cast<std::uint16_t>(std::lround(clamped_low * kFullMotor));
+    const auto out_high = static_cast<std::uint16_t>(std::lround(clamped_high * kFullMotor));
+    return {out_low, out_high, std::min(ms, kMaxDurationMs)};
+}
+
+void ScriptSession::SetHostCallbacks(ScriptHostCallbacks callbacks)
+{
+    m_callbacks = std::move(callbacks);
 }
 
 ScriptSession::ScriptSession(const ScriptBridge& bridge,
@@ -145,6 +190,11 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
 void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
 {
     m_bridge.bind(nullptr);
+    if (AssistsLocked())
+    {
+        m_runtime.Clear();
+        return;
+    }
     CModRuntime next;
     for (const auto index : manager.LoadOrder())
     {
@@ -208,6 +258,10 @@ void ScriptSession::Step(ModManager& manager, std::uint16_t buttons, bool watch,
     constexpr int kCheckInterval = 60;
     constexpr int kShop = 7;
     m_draw.clear();
+    if (AssistsLocked())
+    {
+        return;
+    }
     if (watch && m_tick % kCheckInterval == 0 &&
         manager.RefreshScripts([&](std::size_t index)
                                { return Add(m_runtime, manager, index, seed); }))
@@ -256,7 +310,7 @@ void ScriptSession::Render(const ui::Canvas& canvas) const
         constexpr int kX = 40;
         constexpr int kY = 630;
         constexpr int kSize = 22;
-        Paint(canvas, {kX, kY, 0, kSize, ui::kWhite, m_toast});
+        Paint(canvas, {kX, kY, 0, kSize, m_toast_color, m_toast});
     }
     canvas.PopClipRect();
 }
@@ -265,7 +319,49 @@ void ScriptSession::Message(std::string_view text)
 {
     constexpr int kToastTicks = 180;
     m_toast = text;
+    m_toast_color = ui::kWhite;
     m_toast_until = m_tick + kToastTicks;
+}
+
+void ScriptSession::Rumble(float low, float high, std::uint32_t ms)
+{
+    const int strength = m_callbacks.rumble_strength ? m_callbacks.rumble_strength() : 0;
+    const RumbleOutput out = ScaleRumbleIntensity(low, high, ms, strength, AssistsLocked());
+    if (m_callbacks.rumble && out.ms > 0U && (out.low > 0U || out.high > 0U))
+    {
+        m_callbacks.rumble(out.low, out.high, out.ms);
+    }
+}
+
+void ScriptSession::PlaySe(int id)
+{
+    constexpr int kMaxSeId = 65535;
+    if (!AssistsLocked() && id >= 0 && id <= kMaxSeId)
+    {
+        m_bridge.records.command("sfx", id, 0, 0, 0, 1);
+    }
+}
+
+void ScriptSession::Toast(std::string_view text, std::string_view style)
+{
+    if (AssistsLocked())
+    {
+        return;
+    }
+    if (m_callbacks.toast)
+    {
+        m_callbacks.toast(text, style);
+        return;
+    }
+    constexpr int kToastTicks = 180;
+    m_toast = text;
+    m_toast_color = FallbackToastColor(style);
+    m_toast_until = m_tick + kToastTicks;
+}
+
+bool ScriptSession::AssistsLocked() const
+{
+    return m_callbacks.assists_locked && m_callbacks.assists_locked();
 }
 
 void ScriptSession::Log(modding::v1::LogSeverity severity, std::string_view message)

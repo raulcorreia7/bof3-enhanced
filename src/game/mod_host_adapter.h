@@ -2,6 +2,7 @@
 
 #include "features/mods/v1/runtime.h"
 #include "features/mods/v1/vm.h"
+#include "hooks/bof3_hook_abi.h"
 #include "mod/mod_api_v1.h"
 
 #include <cstdint>
@@ -28,6 +29,11 @@ public:
 
     bool Install() noexcept;
     void Uninstall() noexcept;
+
+    Bof3HookResult DispatchGeneric(const Bof3HookEvent& event, Bof3HookPayload& payload);
+    static Bof3HookResult OnGenericDispatch(void* registry, const Bof3HookEvent* event,
+                                            Bof3HookPayload* payload);
+    [[nodiscard]] Bof3HookRegistryApi GenericApi() noexcept;
 
 private:
     enum class FilterRole : std::uint8_t

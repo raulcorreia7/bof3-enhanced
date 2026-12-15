@@ -2,7 +2,7 @@
 
 #include "platform/window/host_events.h"
 #ifdef __ANDROID__
-#include <SDL3/SDL_system.h>
+#  include <SDL3/SDL_system.h>
 #endif
 
 #include "console/backend.h"

@@ -1,10 +1,10 @@
 # What the VBlank log can measure
 
-Run `python3 tools/timing.py digests.tsv` on an existing seven-column `--digest-log` or
-`tools/reference` digest. [Observing runs](observe.md) shows how to capture the log.
-[Routes](routes.md) shows how to reproduce the same scene. The JSON summary counts adjacent VBlank
-pairs with equal or changed whole-VRAM hashes while the display is enabled. For example, four
-consecutive samples with hashes A, A, A, B give two equal intervals, a longest equal run of two
+A seven-column `--digest-log` or `tools/reference` digest records display-enable state and a
+whole-VRAM hash on every VBlank. [Observing runs](observe.md) shows how to capture the log.
+[Routes](routes.md) shows how to reproduce the same scene. Counting adjacent VBlank pairs with equal
+or changed whole-VRAM hashes while the display is enabled summarizes display cadence. For example,
+four consecutive samples with hashes A, A, A, B give two equal intervals, a longest equal run of two
 intervals and one changed interval.
 
 **Use uninterrupted traces only.** The session loop logs the last step before an initial restore,
@@ -19,8 +19,9 @@ Only discontinuities visible in the VBlank numbers can identify gaps or resets.
 **A repeated display and a new submission can occur together.** Submitting identical drawing
 commands can leave the same hash. Selecting a different VRAM page can change the picture without
 changing that hash. Updating an offscreen texture can change the hash while the picture stays still.
-The tool returns `null` for every count that the log cannot establish. Zero would claim that the
-event never happened.
+The standalone `tools/timing.py` helper was removed when unreferenced; any cadence summary script
+should emit `null` for counts that the log cannot establish rather than claiming the event never
+happened.
 
 ## Measure captured RGB cadence
 
@@ -35,16 +36,15 @@ shots=$(python3 -c 'print(",".join(map(str, range(2441, 2501))))')
 build/linux-x64/bof3-enhanced --disc "$BOF3_DISC" --headless --fast-cd-load \
   --input "$out/route.txt" --frames 2500 --set video.aspect=display --set video.widescreen=21_9 \
   --out "$out" --shot "$shots" --digest-log "$out/trace.tsv"
-python3 tools/timing.py "$out/trace.tsv" --shots "$out"
 ```
 
-The analyzer reads `shot-N.png` for the actual VBlanks recorded in `report.json`. It compares
-decoded RGB values. An uncaptured VBlank, disabled display or resolution change starts a new window.
-Each window lists its first and last VBlank and counts of changed and repeated pairs. The histogram
-counts only complete intervals between two observed changes. For example, A B B C has one interval
-of two VBlanks. The two VRAM comparison counts exclude unavailable VRAM hashes. The analyzer rejects
-a discontinuous trace, a missing enabled capture or mismatched end ticks. It cannot distinguish two
-runs with identical VBlank numbers. Use only files from the same run.
+When comparing `shot-N.png` for the actual VBlanks recorded in `report.json`, compare decoded RGB
+values and start a new window on any uncaptured VBlank, disabled display or resolution change.
+Record each window's first and last VBlank and counts of changed and repeated pairs, counting only
+complete intervals between two observed changes (for example, A B B C has one interval of two
+VBlanks). Exclude unavailable VRAM hashes from VRAM comparison counts, and reject discontinuous
+traces, missing enabled captures or mismatched end ticks. Use only files from the same run, because
+timestamps alone cannot distinguish two runs with identical VBlank numbers.
 
 For a control, repeat the same command with a separate output directory and omit `--shot`. Compare
 both digest logs with `cmp`. Headless shots record the game image. Windowed captures can include the

@@ -142,10 +142,10 @@ void DeliverEvent(uint32_t ev1, int32_t ev2);
 void PS1_EnterCriticalSection(void);
 void PS1_ExitCriticalSection(void);
 #ifndef __cplusplus
-#undef EnterCriticalSection
-#undef ExitCriticalSection
-#define EnterCriticalSection PS1_EnterCriticalSection
-#define ExitCriticalSection PS1_ExitCriticalSection
+#  undef EnterCriticalSection
+#  undef ExitCriticalSection
+#  define EnterCriticalSection PS1_EnterCriticalSection
+#  define ExitCriticalSection PS1_ExitCriticalSection
 #endif
 void Exception(void);
 
@@ -188,16 +188,16 @@ int PsxBackend_Write(int fd, char* buf, int n);
 int PsxBackend_Close(int fd);
 psx_ulong_t PsxBackend_Lseek(int fd, unsigned int offset, int flag);
 #ifndef __cplusplus
-#undef open
-#undef close
-#undef read
-#undef write
-#undef lseek
-#define open PsxBackend_Open
-#define close PsxBackend_Close
-#define read PsxBackend_Read
-#define write PsxBackend_Write
-#define lseek PsxBackend_Lseek
+#  undef open
+#  undef close
+#  undef read
+#  undef write
+#  undef lseek
+#  define open PsxBackend_Open
+#  define close PsxBackend_Close
+#  define read PsxBackend_Read
+#  define write PsxBackend_Write
+#  define lseek PsxBackend_Lseek
 #endif
 psx_long_t format(char* fs);
 psx_long_t erase(char* name);

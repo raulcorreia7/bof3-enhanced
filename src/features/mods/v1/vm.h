@@ -112,6 +112,14 @@ public:
 
     virtual void Draw(const DrawCommand&) {}
 
+    virtual void Rumble(float /*low*/, float /*high*/, std::uint32_t /*ms*/) {}
+
+    virtual void PlaySe(int /*id*/) {}
+
+    virtual void Toast(std::string_view text, std::string_view /*style*/) { Message(text); }
+
+    [[nodiscard]] virtual bool AssistsLocked() const { return false; }
+
     virtual void Log(LogSeverity severity, std::string_view message) = 0;
 };
 
@@ -203,6 +211,10 @@ public:
     void SetRngState(std::uint64_t state);
     [[nodiscard]] std::string SerializeStorage() const;
     bool RestoreStorage(std::string_view encoded);
+
+    using CustomEventCallback = std::function<void(std::string_view, std::string_view)>;
+    void SetCustomEventCallback(CustomEventCallback callback);
+    void DeliverCustom(std::string_view event, std::string_view payload);
 
     using Catalog = std::map<std::string, std::string, std::less<>>;
     [[nodiscard]] const Catalog& Translations() const;

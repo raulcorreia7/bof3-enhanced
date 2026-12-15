@@ -1,6 +1,13 @@
+#include "console/snapshot.h"
+
 #include "../test_util.h"
 #include "base/fs.h"
+#include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
+#include "engine/settings/options.h"
+#ifdef BOF3_MOD_MANAGER
+#  include "features/mods/script_session.h"
+#endif
 
 #include <array>
 #include <cstdint>
@@ -151,6 +158,68 @@ void TestSnapshotWriteFailure(const fs::path& dir)
     CHECK(!error.empty());
     CHECK(core::ReadFileBytes(sidecar) == original_manifest);
 }
+
+void TestReplayHeaderAndRumbleScaling()
+{
+    ReplayHeader hdr;
+    CHECK(ParseReplayHeader(
+        "# bof3-replay-v1 vanilla=false fast_cd=true text=3 rollback=true desert=true "
+        "no_encounters=false exp=2 zenny=1 drops=1 rng=xoshiro skip_logo=true seed=777 "
+        "mods=battle-chain@1.0.0,second-wind@1.0.0#deadbeef01234567",
+        hdr));
+    CHECK(hdr.seed && *hdr.seed == 777U && hdr.mod_ids.size() == 2U);
+    Options opts;
+    Settings st;
+    st.cheats.fast_run = true;
+    ApplyReplayHeader(hdr, opts, st);
+    CHECK(!opts.vanilla && opts.fast_cd_load && st.fast_cd_load && st.message_speed == 3);
+    CHECK(st.cheats.exp_multiplier == 2 && !st.cheats.fast_run && st.skip_logo);
+    CHECK(opts.victory_seed == 777U && opts.mod_ids.size() == 2U &&
+          opts.mod_ids[0] == "battle-chain");
+
+#ifdef BOF3_MOD_MANAGER
+    const RumbleOutput off = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 0, false);
+    CHECK(off.low == 0U && off.high == 0U && off.ms == 0U);
+    const RumbleOutput blocked = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 100, true);
+    CHECK(blocked.low == 0U && blocked.high == 0U && blocked.ms == 0U);
+    const RumbleOutput half = ScaleRumbleIntensity(1.0F, 0.5F, 250U, 50, false);
+    CHECK(half.low > 32000U && half.low < 33000U && half.high > 16000U && half.ms == 250U);
+#endif
+}
+
+void TestSaveEnvelopeAndReplayHeader(const fs::path& dir)
+{
+    psx::SnapshotWriter writer(123U, 0U);
+    const std::array<std::uint8_t, 3> body{9U, 8U, 7U};
+    CHECK(writer.AddChunk(psx::kChunkMeta, body) == psx::SnapshotError::Ok);
+    std::vector<std::uint8_t> raw;
+    writer.FinishInto(raw);
+
+    const SaveStateEnvelope env{
+        .disc_sha256 = std::string(64U, 'a'),
+        .toggles_digest = ComputeTogglesDigest("vanilla=false exp=2"),
+        .enabled_mods = {"second-wind script 2222", "battle-chain script 1111"},
+    };
+    const fs::path slot = dir / "slot_env.b3s";
+    std::string err;
+    CHECK(WriteSaveSlotAtomic(slot, raw, env, err));
+
+    SaveStateEnvelope reordered = env;
+    reordered.enabled_mods = {"battle-chain script 1111", "second-wind script 2222"};
+    std::vector<std::uint8_t> loaded;
+    SaveEnvelopeCheck check;
+    CHECK(ReadSaveSlotWithEnvelope(slot, reordered, loaded, check, err));
+    CHECK(check.status == SaveEnvelopeStatus::Match && check.warning.empty());
+
+    SaveStateEnvelope diff = env;
+    diff.disc_sha256 = std::string(64U, 'b');
+    diff.toggles_digest = ComputeTogglesDigest("vanilla=false exp=4");
+    diff.enabled_mods.clear();
+    CHECK(ReadSaveSlotWithEnvelope(slot, diff, loaded, check, err));
+    CHECK(check.status == SaveEnvelopeStatus::Mismatch && check.disc_differs &&
+          check.toggles_differ && check.mods_differ && !check.warning.empty());
+    TestReplayHeaderAndRumbleScaling();
+}
 } // namespace
 
 int main()
@@ -162,6 +231,7 @@ int main()
     TestInterruptedManifestUpdate(dir);
     TestLegacyManifest(dir);
     TestSnapshotWriteFailure(dir);
+    TestSaveEnvelopeAndReplayHeader(dir);
     fs::remove_all(dir);
     return g_failures == 0 ? 0 : 1;
 }

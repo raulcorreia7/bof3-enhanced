@@ -436,6 +436,71 @@ bool ValidSha256Hex(std::string_view hex)
                                { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
+bool ReadNativePlatforms(const toml::table& table, NativePluginSpec& spec)
+{
+    if (!table.contains("platforms"))
+    {
+        return true;
+    }
+    const auto* plat = table["platforms"].as_table();
+    constexpr std::size_t kMaxPlatformKey = 32U;
+    if (plat == nullptr)
+    {
+        return false;
+    }
+    for (const auto& [k, v] : *plat)
+    {
+        const std::string_view key = k.str();
+        const bool key_ok = !key.empty() && key.size() <= kMaxPlatformKey &&
+                            std::ranges::all_of(key,
+                                                [](char c)
+                                                {
+                                                    return (c >= 'a' && c <= 'z') ||
+                                                           (c >= '0' && c <= '9') || c == '-' ||
+                                                           c == '_';
+                                                });
+        auto digest = v.value_exact<std::string>();
+        if (!key_ok || !digest || !ValidSha256Hex(*digest))
+        {
+            return false;
+        }
+        spec.platforms.emplace(std::string(key), std::move(*digest));
+    }
+    return !spec.platforms.empty();
+}
+
+template <typename Validator>
+bool ReadOptionalValidatedText(const toml::table& table, std::string_view key, Validator valid,
+                               std::string& out)
+{
+    if (!table.contains(key))
+    {
+        return true;
+    }
+    auto value = table[key].value_exact<std::string>();
+    if (!value || !valid(*value))
+    {
+        return false;
+    }
+    out = std::move(*value);
+    return true;
+}
+
+bool ReadOptionalNativeSha(const toml::table& table, std::optional<std::string>& out)
+{
+    std::string sha256;
+    if (!table.contains("sha256"))
+    {
+        return true;
+    }
+    if (!ReadOptionalValidatedText(table, "sha256", ValidSha256Hex, sha256))
+    {
+        return false;
+    }
+    out = std::move(sha256);
+    return true;
+}
+
 std::optional<NativePluginSpec> ReadNative(const toml::table& root)
 {
     const auto* table = root["native"].as_table();
@@ -443,36 +508,24 @@ std::optional<NativePluginSpec> ReadNative(const toml::table& root)
     {
         return std::nullopt;
     }
-    constexpr std::array<std::string_view, 3> kNativeKeys{"library", "entry", "sha256"};
+    constexpr std::size_t kNativeKeyCount = 4U;
+    constexpr std::array<std::string_view, kNativeKeyCount> kNativeKeys{"library", "entry",
+                                                                        "sha256", "platforms"};
     if (!std::ranges::all_of(*table, [&](const auto& entry)
                              { return std::ranges::contains(kNativeKeys, entry.first.str()); }))
     {
         return std::nullopt;
     }
-    auto library = (*table)["library"].value_exact<std::string>();
-    if (!library || !ValidRelativeLibraryPath(*library))
+    NativePluginSpec spec;
+    if (!ReadOptionalValidatedText(*table, "library", ValidRelativeLibraryPath, spec.library) ||
+        !ReadOptionalValidatedText(*table, "entry", ValidSymbolName, spec.entry) ||
+        !ReadOptionalNativeSha(*table, spec.sha256) || !ReadNativePlatforms(*table, spec))
     {
         return std::nullopt;
     }
-    NativePluginSpec spec;
-    spec.library = std::move(*library);
-    if (table->contains("entry"))
+    if (spec.library.empty() && !spec.sha256 && spec.platforms.empty())
     {
-        auto entry = (*table)["entry"].value_exact<std::string>();
-        if (!entry || !ValidSymbolName(*entry))
-        {
-            return std::nullopt;
-        }
-        spec.entry = std::move(*entry);
-    }
-    if (table->contains("sha256"))
-    {
-        auto sha256 = (*table)["sha256"].value_exact<std::string>();
-        if (!sha256 || !ValidSha256Hex(*sha256))
-        {
-            return std::nullopt;
-        }
-        spec.sha256 = std::move(*sha256);
+        return std::nullopt;
     }
     return spec;
 }

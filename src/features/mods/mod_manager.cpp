@@ -201,6 +201,10 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
         constexpr std::size_t kMaxConsent = 16384;
         m_consent_file = settings_dir / "mods.internals";
         m_values_file = settings_dir / "mods.settings";
+        if (m_native_cache_dir.empty())
+        {
+            m_native_cache_dir = settings_dir / "cache" / "native-mods";
+        }
         m_consent = ReadSelection(m_consent_file, kMaxConsent);
         LoadSavedValues(m_values_file, m_values);
     }
@@ -516,6 +520,11 @@ void ModManager::ResetSettings(std::size_t index)
     }
 }
 
+void ModManager::UnloadNativeMods() noexcept
+{
+    m_native_mods.clear();
+}
+
 bool ModManager::ApplyNativePlugin(const InstalledMod& item)
 {
     const auto& pack = item.pack;
@@ -528,10 +537,13 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
         m_native_mods.erase(pack.id);
         return true;
     }
+    const bool has_pinned_sha = pack.native->sha256.has_value() || !pack.native->platforms.empty();
+    const bool use_pk4 = pack.from_archive && has_pinned_sha && !m_native_cache_dir.empty();
     const NativeModPolicy policy{
         .allow_native_mods = m_allow_native_mods,
         .vanilla = m_vanilla,
-        .from_untrusted_pack = pack.from_archive,
+        .from_untrusted_pack = pack.from_archive && !has_pinned_sha,
+        .hardcore = m_hardcore,
     };
     const machine::SharedLibraryOps ops{
         .open = &frontend::OpenSharedLibrary,
@@ -539,7 +551,10 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
         .close = &frontend::CloseSharedLibrary,
     };
     std::string error;
-    auto loaded = LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy, ops, error,
+    auto loaded =
+        use_pk4 ? LoadedNativeMod::LoadFromPk4(pack.source_path, m_native_cache_dir, pack.id,
+                                               *pack.native, policy, ops, error, m_native_hooks)
+                : LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy, ops, error,
                                         m_native_hooks);
     if (!loaded)
     {

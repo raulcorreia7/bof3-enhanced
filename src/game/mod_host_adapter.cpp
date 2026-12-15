@@ -2,6 +2,7 @@
 
 #include "console/bus/address_space.h"
 #include "game/data_tables.h"
+#include "game/hooks.h"
 #include "game/mod_dispatch.h"
 #include "game/mod_hook_table.h"
 #include "game/mod_records.h"
@@ -9,6 +10,7 @@
 #include "base/log.h"
 #include "features/mods/v1/runtime.h"
 #include "features/mods/v1/vm.h"
+#include "hooks/bof3_hook_abi.h"
 #include "mod/mod_api_v1.h"
 
 #include <algorithm>
@@ -16,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -26,6 +29,63 @@
 
 namespace game
 {
+
+namespace
+{
+template <typename Range>
+void AppendHookKindSpecs(std::vector<modding::v1::HookSpec>& specs, const Range& items,
+                         modding::v1::HookKind kind)
+{
+    for (const ModHook& item : items)
+    {
+        specs.push_back(modding::v1::HookSpec{.api = item.api, .kind = kind});
+    }
+}
+
+void AppendTableSpecs(std::vector<modding::v1::HookSpec>& specs)
+{
+    for (const ModTable& table : kModTables)
+    {
+        const DataTable* dt = DataTables_Find(table.row);
+        specs.push_back(modding::v1::HookSpec{
+            .api = table.api,
+            .kind = modding::v1::HookKind::Table,
+            .row_size = dt != nullptr ? dt->size : 0U,
+            .row_count = dt != nullptr ? dt->count : 0U,
+        });
+    }
+}
+
+void PopulateTablesByRow(std::vector<const ModTable*>& tables_by_row)
+{
+    std::size_t max_row = 0U;
+    for (const ModTable& table : kModTables)
+    {
+        max_row = std::max<std::size_t>(max_row, static_cast<std::size_t>(table.row) + 1U);
+    }
+    tables_by_row.assign(max_row, nullptr);
+    for (const ModTable& table : kModTables)
+    {
+        tables_by_row[table.row] = &table;
+    }
+}
+
+Bof3HookResult DispatchGenericFilter(modding::v1::IModRuntime& runtime, std::string_view api,
+                                     std::span<const std::int64_t> args, Bof3HookPayload& payload)
+{
+    const std::int64_t low =
+        payload.has_range != 0U ? payload.min_value : std::numeric_limits<std::int64_t>::min();
+    const std::int64_t high =
+        payload.has_range != 0U ? payload.max_value : std::numeric_limits<std::int64_t>::max();
+    const std::int64_t next = runtime.Filter(api, payload.value, args, low, high);
+    if (next == payload.value)
+    {
+        return BOF3_HOOK_CONTINUE;
+    }
+    payload.value = next;
+    return BOF3_HOOK_MODIFY;
+}
+} // namespace
 
 CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) : m_runtime(runtime)
 {
@@ -47,40 +107,24 @@ CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) : m_runtime(
         .emi_load_entry = &OnEmiLoadEntry,
     };
     m_filter_roles.assign(kModHookIndex.size(), FilterRole::None);
+    constexpr std::size_t kFilterRoleCount = 4U;
+    constexpr std::array<std::pair<std::string_view, FilterRole>, kFilterRoleCount> kRoles{{
+        {"party.exp_recipient", FilterRole::ExpRecipient},
+        {"party.master_levels", FilterRole::MasterLevels},
+        {"battle.damage", FilterRole::Damage},
+        {"battle.steal_chance", FilterRole::StealChance},
+    }};
     for (const ModHook& hook : kModHooks)
     {
-        if (hook.id >= m_filter_roles.size())
+        if (const auto* const it =
+                std::ranges::find(kRoles, std::string_view(hook.api),
+                                  &std::pair<std::string_view, FilterRole>::first);
+            hook.id < m_filter_roles.size() && it != kRoles.end())
         {
-            continue;
-        }
-        const std::string_view api = hook.api;
-        if (api == "party.exp_recipient")
-        {
-            m_filter_roles[hook.id] = FilterRole::ExpRecipient;
-        }
-        else if (api == "party.master_levels")
-        {
-            m_filter_roles[hook.id] = FilterRole::MasterLevels;
-        }
-        else if (api == "battle.damage")
-        {
-            m_filter_roles[hook.id] = FilterRole::Damage;
-        }
-        else if (api == "battle.steal_chance")
-        {
-            m_filter_roles[hook.id] = FilterRole::StealChance;
+            m_filter_roles[hook.id] = it->second;
         }
     }
-    std::size_t max_row = 0U;
-    for (const ModTable& table : kModTables)
-    {
-        max_row = std::max<std::size_t>(max_row, static_cast<std::size_t>(table.row) + 1U);
-    }
-    m_tables_by_row.assign(max_row, nullptr);
-    for (const ModTable& table : kModTables)
-    {
-        m_tables_by_row[table.row] = &table;
-    }
+    PopulateTablesByRow(m_tables_by_row);
 }
 
 CModHostAdapter::FilterRole CModHostAdapter::RoleForHook(std::uint16_t id) const noexcept
@@ -107,47 +151,13 @@ std::vector<modding::v1::HookSpec> CModHostAdapter::BuildSpecs()
             .cancel = hook.cancel != 0U,
         });
     }
-    for (const ModHook& func : kModFuncs)
-    {
-        specs.push_back(modding::v1::HookSpec{
-            .api = func.api,
-            .kind = modding::v1::HookKind::Func,
-        });
-    }
-    for (const ModHook& fix : kModFixes)
-    {
-        specs.push_back(modding::v1::HookSpec{
-            .api = fix.api,
-            .kind = modding::v1::HookKind::Fix,
-        });
-    }
-    for (const ModHook& feature : kModFeatures)
-    {
-        specs.push_back(modding::v1::HookSpec{
-            .api = feature.api,
-            .kind = modding::v1::HookKind::Feature,
-        });
-    }
-    for (const ModTable& table : kModTables)
-    {
-        const DataTable* dt = DataTables_Find(table.row);
-        specs.push_back(modding::v1::HookSpec{
-            .api = table.api,
-            .kind = modding::v1::HookKind::Table,
-            .row_size = dt != nullptr ? dt->size : 0U,
-            .row_count = dt != nullptr ? dt->count : 0U,
-        });
-    }
-    specs.push_back(modding::v1::HookSpec{
-        .api = "overlay.dispatch",
-        .kind = modding::v1::HookKind::Event,
-        .cancel = false,
-    });
-    specs.push_back(modding::v1::HookSpec{
-        .api = "emi.load_entry",
-        .kind = modding::v1::HookKind::Event,
-        .cancel = true,
-    });
+    AppendHookKindSpecs(specs, kModFuncs, modding::v1::HookKind::Func);
+    AppendHookKindSpecs(specs, kModFixes, modding::v1::HookKind::Fix);
+    AppendHookKindSpecs(specs, kModFeatures, modding::v1::HookKind::Feature);
+    AppendTableSpecs(specs);
+    specs.push_back({.api = "overlay.dispatch", .kind = modding::v1::HookKind::Event});
+    specs.push_back(
+        {.api = "emi.load_entry", .kind = modding::v1::HookKind::Event, .cancel = true});
     return specs;
 }
 
@@ -168,6 +178,55 @@ void CModHostAdapter::Uninstall() noexcept
         SetModHost(nullptr);
     }
     m_installed = false;
+}
+
+Bof3HookResult CModHostAdapter::DispatchGeneric(const Bof3HookEvent& event,
+                                                Bof3HookPayload& payload)
+{
+    if (IsVanillaMode() || event.abi_version != BOF3_HOOK_ABI_VERSION || event.name == nullptr)
+    {
+        return BOF3_HOOK_CONTINUE;
+    }
+    const char* canonical = Bof3HookToRuntimeName(event.name);
+    const std::string_view api = canonical != nullptr ? canonical : event.name;
+    if ((event.flags & BOF3_HOOK_FLAG_CUSTOM) != 0U)
+    {
+        const auto* ptr = static_cast<const char*>(payload.user_data);
+        m_runtime.EmitCustom(api, ptr != nullptr ? std::string_view(ptr, payload.user_size)
+                                                 : std::string_view{});
+        return BOF3_HOOK_CONTINUE;
+    }
+    const std::span<const std::int64_t> args(
+        payload.args, std::min<std::size_t>(payload.argc, BOF3_HOOK_MAX_ARGS));
+    const bool cancelable = (event.flags & BOF3_HOOK_FLAG_CANCELABLE) != 0U;
+    if ((event.flags & BOF3_HOOK_FLAG_INTERCEPTOR) != 0U && !cancelable)
+    {
+        return DispatchGenericFilter(m_runtime, api, args, payload);
+    }
+    if ((event.flags & (BOF3_HOOK_FLAG_EVENT | BOF3_HOOK_FLAG_CANCELABLE)) != 0U &&
+        m_runtime.Notify(api, args, cancelable))
+    {
+        return BOF3_HOOK_CANCEL;
+    }
+    return BOF3_HOOK_CONTINUE;
+}
+
+Bof3HookResult CModHostAdapter::OnGenericDispatch(void* registry, const Bof3HookEvent* event,
+                                                  Bof3HookPayload* payload)
+{
+    if (registry == nullptr || event == nullptr || payload == nullptr)
+    {
+        return BOF3_HOOK_ERROR;
+    }
+    return static_cast<CModHostAdapter*>(registry)->DispatchGeneric(*event, *payload);
+}
+
+Bof3HookRegistryApi CModHostAdapter::GenericApi() noexcept
+{
+    Bof3HookRegistryApi api = GenericHookRegistryApi();
+    api.registry = this;
+    api.dispatch = &OnGenericDispatch;
+    return api;
 }
 
 std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::int64_t value,

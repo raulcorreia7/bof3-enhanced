@@ -102,6 +102,12 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
     }
     app.mods.SetLocalization(app.localization.Layers());
     app.mods.SetNativeHooks(app.game != nullptr ? app.game->native_hooks : nullptr);
+    app.mods.SetHardcore(app.achievements.Hardcore());
+    const auto& cache_base = app.data_dir.empty() ? settings_dir : app.data_dir;
+    if (!cache_base.empty())
+    {
+        app.mods.SetNativeCacheDir(cache_base / "cache" / "native-mods");
+    }
     if (!app.mods.Open(app.options, ExecutableDir(), settings_dir, app.settings,
                        app.launch_overrides))
     {

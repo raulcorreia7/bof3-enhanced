@@ -1,0 +1,7 @@
+std = "luau+bof3"
+
+[lints]
+shadowing = "deny"
+unused_variable = "deny"
+undefined_variable = "deny"
+global_usage = "allow"

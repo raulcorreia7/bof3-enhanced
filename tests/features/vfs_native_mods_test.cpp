@@ -5,6 +5,7 @@
 #include "engine/asset_source.h"
 #include "engine/media/image_decode.h"
 #include "engine/native_mod_loader.h"
+#include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "features/mods/v1/manifest.h"
 #include "runtime/game.h"
@@ -563,6 +564,101 @@ void TestAllowNativeModsTrustGate()
     TestNativeModLoadSuccessAndCli(mod_root, native_spec, mock_ops);
 }
 
+#ifdef BOF3_PK4
+void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
+                                   const modding::v1::NativePluginSpec& native_spec,
+                                   const engine::NativeModPolicy& ok_policy, std::string_view sha)
+{
+    std::string error;
+    const auto extracted = engine::ExtractNativeModFromPk4(req, ok_policy, error);
+    const fs::path& path = REQUIRE_OPT(extracted);
+    CHECK(fs::exists(path));
+    CHECK(path.parent_path().filename() == sha);
+    std::error_code ec;
+    const auto perms = fs::status(path.parent_path(), ec).permissions() & fs::perms::mask;
+    CHECK(!ec && perms == fs::perms::owner_all);
+    const auto cached = engine::ExtractNativeModFromPk4(req, ok_policy, error);
+    CHECK(cached && *cached == path);
+
+    const machine::SharedLibraryOps mock_ops{
+        .open = [](const fs::path&, std::string&) -> void*
+        {
+            static int s_tok = 9;
+            return &s_tok;
+        },
+        .find_function = [](void*, const char*,
+                            std::string&) -> machine::SharedLibraryOps::FunctionPtr
+        { return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(&MockNativeModInit); },
+        .close = [](void*) noexcept {},
+    };
+    const auto loaded = engine::LoadedNativeMod::LoadFromPk4(
+        req.archive_path, req.cache_root, "pk4-hook", native_spec, ok_policy, mock_ops, error);
+    CHECK(loaded.has_value());
+}
+#endif
+
+void CheckPk4NativePolicyRejections(const engine::NativeExtractRequest& req)
+{
+    std::string error;
+    const std::array<engine::NativeModPolicy, 4> blocked{{
+        {.allow_native_mods = false, .vanilla = false, .hardcore = false},
+        {.allow_native_mods = true, .vanilla = true, .hardcore = false},
+        {.allow_native_mods = true, .vanilla = false, .hardcore = true},
+        {.allow_native_mods = true,
+         .vanilla = false,
+         .from_untrusted_pack = true,
+         .hardcore = false},
+    }};
+    for (const auto& policy : blocked)
+    {
+        CHECK(!engine::ExtractNativeModFromPk4(req, policy, error).has_value());
+    }
+}
+
+void TestPk4NativeExtractionAndHardcoreGate()
+{
+    const TempDir tmp("pk4-native");
+    const std::string entry = engine::DefaultPk4NativeEntryPath();
+    const std::string_view payload = "fake-native-pk4-binary-payload";
+    const std::string sha = engine::ComputeTogglesDigest(payload);
+    const std::string manifest =
+        std::string("api_version = 1\nid = \"pk4-hook\"\nname = \"PK4 Hook\"\n[native]\n"
+                    "entry = \"EngineNativeModInit\"\n[native.platforms]\n\"") +
+        std::string(engine::CurrentNativePlatform()) + "\" = \"" + sha + "\"\n";
+    const auto parsed = modding::v1::ParseCatalogManifest(manifest);
+    const auto* pack = std::get_if<modding::v1::PackManifest>(&REQUIRE_OPT(parsed));
+    CHECK(pack != nullptr);
+    const auto& native_spec = REQUIRE_OPT(pack->native);
+
+    const fs::path pk4 = tmp.path / "pk4-hook.pk4";
+    const std::array<std::pair<std::string_view, std::string_view>, 2> files{{
+        {"mod.toml", manifest},
+        {entry, payload},
+    }};
+    WriteStoredPk4(pk4, files);
+    const engine::NativeExtractRequest req{
+        .archive_path = pk4,
+        .cache_root = tmp.path / "cache",
+        .mod_id = "pk4-hook",
+        .entry_path = entry,
+        .expected_sha256 = sha,
+    };
+    CheckPk4NativePolicyRejections(req);
+    engine::NativeExtractRequest bad_sha = req;
+    bad_sha.expected_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    const engine::NativeModPolicy ok_policy{.allow_native_mods = true,
+                                            .vanilla = false,
+                                            .from_untrusted_pack = false,
+                                            .hardcore = false};
+    std::string error;
+    CHECK(!engine::ExtractNativeModFromPk4(bad_sha, ok_policy, error).has_value());
+#ifdef BOF3_PK4
+    VerifyPk4NativeExtractAndLoad(req, native_spec, ok_policy, sha);
+#else
+    (void)native_spec;
+#endif
+}
+
 } // namespace
 
 int main()
@@ -575,6 +671,7 @@ int main()
     TestImageDecodeSeam();
     TestGameModuleCliValidation();
     TestAllowNativeModsTrustGate();
+    TestPk4NativeExtractionAndHardcoreGate();
     core::Log::SetStderr(true);
     return 0;
 }

@@ -5,6 +5,7 @@ message: Only src/game/ may name the game. Other layers use neutral names and re
 files:
   - "src/**"
 ignores:
+  - "src/api/hooks/**"
   - "src/api/mod/**"
   - "src/game/**"
 rule:

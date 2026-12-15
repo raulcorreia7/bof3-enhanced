@@ -1,0 +1,35 @@
+---
+base: luau
+name: bof3
+globals:
+  require:
+    args:
+      - type: string
+  mods:
+    any: true
+  mod:
+    any: true
+  after:
+    any: true
+  every:
+    any: true
+  party:
+    any: true
+  inventory:
+    any: true
+  game:
+    any: true
+  data:
+    any: true
+  text:
+    any: true
+  ui:
+    any: true
+  input:
+    any: true
+  audio:
+    any: true
+  internals:
+    any: true
+  mem:
+    any: true

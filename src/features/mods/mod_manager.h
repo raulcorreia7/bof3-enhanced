@@ -48,9 +48,34 @@ public:
         m_native_hooks = native_hooks;
     }
 
-    void SetAllowNativeMods(bool allow) noexcept { m_allow_native_mods = allow && !m_vanilla; }
+    void SetAllowNativeMods(bool allow) noexcept
+    {
+        m_allow_native_mods = allow && !m_vanilla && !m_hardcore;
+    }
 
     [[nodiscard]] bool AllowNativeMods() const noexcept { return m_allow_native_mods; }
+
+    void SetHardcore(bool hardcore) noexcept
+    {
+        m_hardcore = hardcore;
+        if (m_hardcore)
+        {
+            m_allow_native_mods = false;
+            UnloadNativeMods();
+        }
+    }
+
+    void SetNativeCacheDir(std::filesystem::path dir) noexcept
+    {
+        m_native_cache_dir = std::move(dir);
+    }
+
+    void UnloadNativeMods() noexcept;
+
+    [[nodiscard]] const std::filesystem::path& SelectionPath() const noexcept
+    {
+        return m_selection;
+    }
 
     bool Open(const Options& options, const std::filesystem::path& exe_dir,
               const std::filesystem::path& settings_dir, Settings& settings,
@@ -122,10 +147,12 @@ private:
     ModProfile m_profile;
     std::set<std::pair<std::size_t, std::size_t>> m_changes;
     std::map<std::string, LoadedNativeMod> m_native_mods;
+    std::filesystem::path m_native_cache_dir;
     const machine::NativeHookSeamOps* m_native_hooks = nullptr;
     bool m_has_scripts = false;
     bool m_start_pending = false;
     bool m_allow_native_mods = false;
     bool m_vanilla = false;
+    bool m_hardcore = false;
 };
 } // namespace engine

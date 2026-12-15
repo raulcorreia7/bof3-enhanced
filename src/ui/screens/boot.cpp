@@ -126,6 +126,23 @@ struct BootButton
 
 std::vector<BootButton> BootButtons(const OverlayState& ov, bool is_fatal)
 {
+    if (ov.boot_phase == BootPhase::CrashRecovery)
+    {
+        std::vector<BootButton> out;
+        if (ov.boot.crash_can_resume)
+        {
+            out.push_back({"Resume Before Crash", [](OverlayState& s) { s.boot.accepted = true; }});
+        }
+        out.push_back({"Open Crash Folder", [](OverlayState& s)
+                       {
+                           if (!s.boot.crash_folder.empty())
+                           {
+                               (void)frontend::OpenDirectoryUrl(s.boot.crash_folder);
+                           }
+                       }});
+        out.push_back({"Dismiss", Dismiss});
+        return out;
+    }
     if (!is_fatal)
     {
         return {
@@ -499,9 +516,16 @@ void HandleBootKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
     {
         Dismiss(ov);
     }
-    else if (ov.boot_phase == BootPhase::Picker && key.key == SDLK_F)
+    else if (key.key == SDLK_F)
     {
-        PickFolder(ov);
+        if (ov.boot_phase == BootPhase::Picker)
+        {
+            PickFolder(ov);
+        }
+        else if (ov.boot_phase == BootPhase::CrashRecovery && !ov.boot.crash_folder.empty())
+        {
+            (void)frontend::OpenDirectoryUrl(ov.boot.crash_folder);
+        }
     }
 }
 
@@ -585,8 +609,9 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
     if (!ui_theme.HasSkin())
     {
+        const bool warn_bar = is_fatal || ov.boot_phase == BootPhase::CrashRecovery;
         c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(kAccentBarPx)},
-               ui::Color(is_fatal ? theme::kDanger : ui_theme.accent));
+               ui::Color(warn_bar ? theme::kDanger : ui_theme.accent));
     }
     c.Note(ui::ProbeKind::Region, "boot", card);
     const float body_end = DrawBootCardText(c, card, pad, inner, f, heading, subtitle, lines);
@@ -621,6 +646,48 @@ void RunBootFatal(const machine::Game& game, std::string_view sentence,
 {
     (void)RunBootModal(game, BootPhase::Fatal, std::format("{} cannot start", game.title),
                        std::string(sentence), log_path.string(), nullptr);
+}
+
+CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary,
+                                                        const std::filesystem::path& crash_folder,
+                                                        const std::filesystem::path& resume_zip,
+                                                        bool can_resume)
+{
+    if (!m_state || !m_state->installed)
+    {
+        return CrashRecoveryChoice::Dismiss;
+    }
+    OverlayState& ov = *m_state;
+    auto reset_phase = core::MakeScopeExit([&ov] { ov.boot_phase = BootPhase::Running; });
+    ov.boot_phase = BootPhase::CrashRecovery;
+    ov.boot.title = "Crash Detected";
+    ov.boot.subtitle = resume_zip.empty()
+                           ? "Previous session ended unexpectedly"
+                           : std::format("Bundle saved: {}", resume_zip.filename().string());
+    ov.boot.message = summary.empty()
+                          ? "The previous session ended unexpectedly. You can resume from the last "
+                            "backup or open the crash folder to share the bundle."
+                          : std::string(summary);
+    ov.boot.log_path.clear();
+    ov.boot.check = nullptr;
+    ov.boot.focused_btn = 0;
+    ov.boot.editing_path = false;
+    ov.boot.path_input.clear();
+    ov.boot.accepted = false;
+    ov.boot.dismissed = false;
+    ov.boot.crash_can_resume = can_resume;
+    ov.boot.crash_folder = crash_folder;
+    while (!ov.boot.accepted && !ov.boot.dismissed && !frontend::QuitRequested())
+    {
+        frontend::PollHostEvents();
+        if (ov.cfg.input != nullptr)
+        {
+            (void)ov.cfg.input->PollRouter();
+        }
+        StepBootLoopNav(ov, overlay_detail::ActivePadState(ov));
+        frontend::PresentPausedFrame();
+    }
+    return ov.boot.accepted ? CrashRecoveryChoice::Resume : CrashRecoveryChoice::Dismiss;
 }
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,

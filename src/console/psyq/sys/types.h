@@ -4,9 +4,9 @@
 
 #if defined(__ANDROID__)
 // Bionic stdio needs its native file and size types. Keep PsyQ u_long 32-bit.
-#define u_long psyq_bionic_u_long
-#include_next <sys/types.h>
-#undef u_long
+#  define u_long psyq_bionic_u_long
+#  include_next <sys/types.h>
+#  undef u_long
 #endif
 
 #include "../_abi.h"
@@ -15,22 +15,22 @@
 #include <stdint.h>
 
 #ifndef _UCHAR_T
-#define _UCHAR_T
+#  define _UCHAR_T
 typedef uint8_t u_char;
 #endif
 
 #ifndef _USHORT_T
-#define _USHORT_T
+#  define _USHORT_T
 typedef uint16_t u_short;
 #endif
 
 #ifndef _UINT_T
-#define _UINT_T
+#  define _UINT_T
 typedef uint32_t u_int;
 #endif
 
 #ifndef _ULONG_T
-#define _ULONG_T
+#  define _ULONG_T
 typedef uint32_t u_long;
 #endif
 

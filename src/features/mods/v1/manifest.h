@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -102,6 +104,7 @@ struct NativePluginSpec
     std::string library;
     std::string entry = "EngineNativeModInit";
     std::optional<std::string> sha256;
+    std::map<std::string, std::string, std::less<>> platforms{};
 };
 
 struct PackManifest

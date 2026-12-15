@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -95,6 +96,32 @@ public:
         log_severities.push_back(severity);
         logs.emplace_back(message);
     }
+
+    void Rumble(float low, float high, std::uint32_t ms) override
+    {
+        rumbles.push_back({low, high, ms});
+    }
+
+    void PlaySe(int id) override { played_se.push_back(id); }
+
+    void Toast(std::string_view text, std::string_view style) override
+    {
+        toasts.emplace_back(std::string(text), std::string(style));
+    }
+
+    [[nodiscard]] bool AssistsLocked() const override { return assists_locked; }
+
+    struct RumbleCall
+    {
+        float low = 0.0F;
+        float high = 0.0F;
+        std::uint32_t ms = 0U;
+    };
+
+    std::vector<RumbleCall> rumbles;
+    std::vector<int> played_se;
+    std::vector<std::pair<std::string, std::string>> toasts;
+    bool assists_locked = false;
 
     std::array<bool, kPartySlots> m_locked{};
     int last_hp = 0;
@@ -514,6 +541,112 @@ void TestStorageCapAndLogSeverity()
     }
 }
 
+constexpr std::string_view kSdkAndHostApiSource = R"luau(
+local Scaling = require("bof3/scaling")
+local Rules = require("bof3/rules")
+local Rng = require("bof3/rng")
+local Haptics = require("bof3/haptics")
+local State = require("bof3/state")
+local Events = require("bof3/events")
+local Ui = require("bof3/ui")
+
+assert(Scaling.percent(200, 125) == 250)
+assert(Scaling.clamp_stat(999, 100) == 100)
+assert(Rules.get_bool("missing", true) == true)
+assert(State.increment("hits", 2) == 2)
+assert(Events.has("input.rumble") == true)
+assert(Events.has("audio.play_se") == true)
+assert(Events.has("ui.toast") == true)
+assert(Events.has("mod.emit") == true)
+
+local s1 = Rng.stream("loot")
+local s2 = Rng.stream("crit")
+mods.storage.r_loot = s1:int(1, 1000000)
+mods.storage.r_crit = s2:int(1, 1000000)
+assert(s1:chance(0) == false and s1:chance(1) == true)
+
+mods.on("battle.end", function()
+    input.rumble(0.5, 2.0, 200)
+    Haptics.play("crit", 0.5)
+    audio.play_se(42)
+    Ui.warn("Watch out")
+    mods.emit("demo:ping", { score = 99, tag = "ok", flag = true })
+end)
+)luau";
+
+void TestCustomEventsAcrossMovedRuntime(CFakeActions& actions)
+{
+    CModRuntime rt;
+    CHECK(
+        rt.AddMod(ModLoadRequest{
+                      .id = "sender",
+                      .version = "1.0.0",
+                      .control_source = "mods.on('field.interact', function() "
+                                        "mods.emit('bus:hello', { count = 7, label = 'hi' }) end)",
+                      .config = {.specs = kDefaultSpecs, .actions = &actions, .id = "sender"},
+                  })
+            .has_value());
+    CHECK(rt.AddMod(ModLoadRequest{
+                        .id = "receiver",
+                        .version = "1.0.0",
+                        .control_source = "mods.on_custom('bus:hello', function(p) "
+                                          "if p and p.count == 7 and p.label == 'hi' then "
+                                          "ui.toast('got-it', 'success') end end)",
+                        .config = {.specs = kDefaultSpecs, .actions = &actions, .id = "receiver"},
+                    })
+              .has_value());
+    CModRuntime moved(std::move(rt));
+    CHECK(!moved.Notify("field.interact", {}, false));
+    CHECK(actions.toasts.size() == 2U && actions.toasts[1].first == "got-it" &&
+          actions.toasts[1].second == "success");
+}
+
+void TestHostApisRngCustomAndSdk()
+{
+    CFakeActions actions;
+    const std::map<std::string, std::string> empty_scripts;
+    const VmConfig cfg{
+        .specs = kDefaultSpecs,
+        .actions = &actions,
+        .rng_seed = kSeed,
+        .scripts = &empty_scripts,
+        .id = "sdk_a",
+    };
+    auto vm_a = Vm::Create(cfg);
+    CHECK(vm_a.has_value());
+    if (!vm_a)
+    {
+        return;
+    }
+    CHECK((*vm_a)->Load("sdk_a", kSdkAndHostApiSource).has_value());
+    CHECK((*vm_a)->Notify("battle.end", {}, false).has_value());
+    CHECK(actions.rumbles.size() == 2U);
+    if (!actions.rumbles.empty())
+    {
+        CHECK(actions.rumbles[0].high <= 1.0F && actions.rumbles[0].ms == 200U);
+    }
+    CHECK(actions.played_se.size() == 1U && actions.played_se[0] == 42);
+    CHECK(actions.toasts.size() == 1U && actions.toasts[0].first == "Watch out" &&
+          actions.toasts[0].second == "warn");
+
+    actions.assists_locked = true;
+    CHECK((*vm_a)->Notify("battle.end", {}, false).has_value());
+    CHECK(actions.rumbles.size() == 2U && actions.played_se.size() == 1U &&
+          actions.toasts.size() == 1U);
+    actions.assists_locked = false;
+
+    auto vm_b = Vm::Create(cfg);
+    CHECK(vm_b.has_value() && (*vm_b)->Load("sdk_b", kSdkAndHostApiSource).has_value());
+    if (vm_b)
+    {
+        CHECK((*vm_a)->SerializeStorage() == (*vm_b)->SerializeStorage());
+    }
+    const auto storage = (*vm_a)->SerializeStorage();
+    CHECK(storage.find("r_loot=") != std::string::npos &&
+          storage.find("r_crit=") != std::string::npos);
+    TestCustomEventsAcrossMovedRuntime(actions);
+}
+
 }
 
 int RunVmTest()
@@ -533,6 +666,7 @@ int RunVmTest()
     TestStorageEscapesAndOom();
     TestTrampolineValidationAndReentrancy();
     TestStorageCapAndLogSeverity();
+    TestHostApisRngCustomAndSdk();
     if (g_failures != 0)
     {
         return 1;

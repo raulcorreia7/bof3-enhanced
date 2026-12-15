@@ -652,7 +652,7 @@ int Bof3AbilityIsOffensiveMagic(int ability_id)
     {
         return 0;
     }
-    const Ability* ab = &g_Abilities[ability_id];
+    const volatile Ability* ab = &g_Abilities[ability_id];
     const u8 kind = ab->type & 0x3U;
     if ((ab->ability_flags & ABILITY_PHYSICAL) != 0U)
     {

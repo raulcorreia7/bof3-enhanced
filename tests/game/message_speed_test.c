@@ -59,7 +59,7 @@ void UI_MessageRunScript(void)
 
 static int s_fairy_ticks;
 
-void func_801C2018(void)
+void Game_UpdatePostBattleProgress(void)
 {
     ++s_fairy_ticks;
 }

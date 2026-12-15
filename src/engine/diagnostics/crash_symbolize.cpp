@@ -6,6 +6,8 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -16,7 +18,7 @@
 #include <utility>
 #include <vector>
 #ifdef BOF3_PK4
-#include <zip.h>
+#  include <zip.h>
 #endif
 
 namespace engine
@@ -722,6 +724,276 @@ std::filesystem::path ShareLatestPendingCrashBundle(const std::filesystem::path&
         return written;
     }
     return {};
+}
+
+namespace
+{
+constexpr std::string_view kDismissedMarker = ".dismissed";
+constexpr std::size_t kCrashLogTailBytes = 64UZ * 1024UZ;
+constexpr std::size_t kCrashTimestampBuf = 32UZ;
+constexpr int kCrashTmYearBase = 1900;
+
+std::string ResolveCrashTimestamp(const std::filesystem::path& bundle_dir,
+                                  const CrashBundleInputs& inputs)
+{
+    if (!inputs.timestamp_override.empty())
+    {
+        return inputs.timestamp_override;
+    }
+    if (!bundle_dir.empty())
+    {
+        const std::string name = bundle_dir.filename().string();
+        if (name.starts_with("crash-") && name.size() > std::string_view("crash-").size())
+        {
+            return name.substr(std::string_view("crash-").size());
+        }
+    }
+    std::tm tm_val{};
+    const auto now = static_cast<std::time_t>(core::WallClockSecondsPlatform());
+    if (!core::LocalTimePlatform(now, tm_val))
+    {
+        return "unknown";
+    }
+    std::array<char, kCrashTimestampBuf> buf{};
+    const int n = std::snprintf(buf.data(), buf.size(), "%04d%02d%02d-%02d%02d%02d",
+                                tm_val.tm_year + kCrashTmYearBase, tm_val.tm_mon + 1,
+                                tm_val.tm_mday, tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
+    return n > 0 ? std::string(buf.data(), static_cast<std::size_t>(n)) : std::string("unknown");
+}
+
+std::optional<std::string> ReadRegularText(const std::filesystem::path& path,
+                                           std::size_t tail_limit = 0U)
+{
+    if (path.empty() || !IsRegularNonSymlink(path))
+    {
+        return std::nullopt;
+    }
+    const auto bytes = core::ReadFileBytes(path, nullptr);
+    if (!bytes)
+    {
+        return std::nullopt;
+    }
+    const std::size_t start =
+        (tail_limit > 0U && bytes->size() > tail_limit) ? (bytes->size() - tail_limit) : 0U;
+    return std::string(reinterpret_cast<const char*>(bytes->data() + start), bytes->size() - start);
+}
+
+std::string BuildCrashInfoText(const std::filesystem::path& bundle_dir)
+{
+    std::string info;
+    if (!bundle_dir.empty())
+    {
+        if (const auto bt = ReadRegularText(bundle_dir / "backtrace.txt"))
+        {
+            info += *bt;
+        }
+        if (const auto replay = ReadRegularText(bundle_dir / "replay.txt"))
+        {
+            if (!info.empty() && info.back() != '\n')
+            {
+                info.push_back('\n');
+            }
+            info += "\n--- replay.txt ---\n";
+            info += *replay;
+        }
+    }
+    return info.empty() ? std::string("Previous session ended unexpectedly before shutdown.\n")
+                        : info;
+}
+
+std::string_view TakeTrimmedLine(std::string_view& rest) noexcept
+{
+    const std::size_t nl = rest.find('\n');
+    const std::string_view line = nl == std::string_view::npos ? rest : rest.substr(0U, nl);
+    rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1U);
+    return TrimLineEnd(line);
+}
+
+std::string SummarizeCrashBundle(const std::filesystem::path& bundle_dir)
+{
+    const auto bt = ReadRegularText(bundle_dir / "backtrace.txt");
+    if (!bt || bt->empty())
+    {
+        return "The previous session ended unexpectedly.";
+    }
+    std::string out;
+    std::string_view rest(*bt);
+    std::size_t lines = 0U;
+    while (!rest.empty() && lines < 2U)
+    {
+        const std::string_view line = TakeTrimmedLine(rest);
+        if (line.empty())
+        {
+            continue;
+        }
+        if (!out.empty())
+        {
+            out.push_back('\n');
+        }
+        out.append(line);
+        ++lines;
+    }
+    return out.empty() ? std::string("The previous session ended unexpectedly.") : out;
+}
+
+std::filesystem::path PickResumeState(const std::filesystem::path& bundle_dir,
+                                      const std::filesystem::path& backup_state_path)
+{
+    if (!backup_state_path.empty() && IsRegularNonSymlink(backup_state_path))
+    {
+        return backup_state_path;
+    }
+    const std::filesystem::path snap =
+        bundle_dir.empty() ? std::filesystem::path{} : (bundle_dir / "snapshot.bin");
+    return IsRegularNonSymlink(snap) ? snap : std::filesystem::path{};
+}
+
+#ifdef BOF3_PK4
+bool AddOptionalZipFile(zip_t* archive, const char* entry_name, const std::filesystem::path& path,
+                        std::size_t tail_limit, std::vector<std::string>& storage)
+{
+    if (auto data = ReadRegularText(path, tail_limit))
+    {
+        return AddZipTextEntry(archive, entry_name, std::move(*data), storage);
+    }
+    return true;
+}
+
+bool PopulateResumeZipEntries(zip_t* archive, const std::filesystem::path& bundle_dir,
+                              const CrashBundleInputs& inputs, std::vector<std::string>& storage)
+{
+    bool ok = AddOptionalZipFile(archive, "bof3.toml", inputs.config_path, 0U, storage);
+    ok = ok && AddOptionalZipFile(archive, "mods.enabled", inputs.mods_enabled_path, 0U, storage);
+    const std::filesystem::path fallback_log =
+        bundle_dir.empty() ? std::filesystem::path{} : (bundle_dir / "log.txt");
+    const std::filesystem::path log_src =
+        (!inputs.log_path.empty() && IsRegularNonSymlink(inputs.log_path)) ? inputs.log_path
+                                                                           : fallback_log;
+    ok = ok && AddOptionalZipFile(archive, "bof3.log", log_src, kCrashLogTailBytes, storage);
+    ok = ok && AddZipTextEntry(archive, "crash-info.txt", BuildCrashInfoText(bundle_dir), storage);
+    const std::filesystem::path snap =
+        (!bundle_dir.empty() && IsRegularNonSymlink(bundle_dir / "snapshot.bin"))
+            ? (bundle_dir / "snapshot.bin")
+            : inputs.backup_state_path;
+    ok = ok && AddOptionalZipFile(archive, "pre-crash.b3s", snap, 0U, storage);
+    if (!bundle_dir.empty())
+    {
+        ok = ok && AddOptionalZipFile(archive, "input.txt", bundle_dir / "input.txt", 0U, storage);
+    }
+    return ok;
+}
+#endif
+} // namespace
+
+bool BuildCrashResumeZip(const std::filesystem::path& crash_root,
+                         const std::filesystem::path& bundle_dir, const CrashBundleInputs& inputs,
+                         std::filesystem::path* out_zip)
+{
+#ifndef BOF3_PK4
+    (void)crash_root;
+    (void)bundle_dir;
+    (void)inputs;
+    (void)out_zip;
+    return false;
+#else
+    if (crash_root.empty())
+    {
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(crash_root, ec);
+    if (ec)
+    {
+        return false;
+    }
+    const std::string ts = ResolveCrashTimestamp(bundle_dir, inputs);
+    const std::filesystem::path target = crash_root / std::format("crash-{}.zip", ts);
+    const std::filesystem::path tmp = target.string() + ".tmp";
+    std::filesystem::remove(tmp, ec);
+
+    int zip_err = 0;
+    zip_t* archive = zip_open(tmp.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
+    if (archive == nullptr)
+    {
+        return false;
+    }
+    constexpr std::size_t kResumeZipEntries = 6U;
+    std::vector<std::string> storage;
+    storage.reserve(kResumeZipEntries);
+    const bool ok = PopulateResumeZipEntries(archive, bundle_dir, inputs, storage);
+    if (!ok || zip_close(archive) != 0)
+    {
+        zip_discard(archive);
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    if (!core::ReplaceFileAtomicPlatform(tmp, target, nullptr))
+    {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    if (out_zip != nullptr)
+    {
+        *out_zip = target;
+    }
+    return true;
+#endif
+}
+
+std::optional<PendingCrashInfo> FindLatestPendingCrash(const std::filesystem::path& crash_root,
+                                                       const std::filesystem::path& backup_state)
+{
+    if (crash_root.empty())
+    {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    std::filesystem::path latest;
+    std::filesystem::file_time_type latest_time{};
+    for (const auto& entry : std::filesystem::directory_iterator(crash_root, ec))
+    {
+        const std::filesystem::path& dir = entry.path();
+        if (!dir.filename().string().starts_with("crash-") ||
+            !std::filesystem::is_directory(std::filesystem::symlink_status(dir, ec)) || ec ||
+            std::filesystem::exists(dir / kDismissedMarker, ec) ||
+            !IsRegularNonSymlink(dir / "backtrace.txt"))
+        {
+            continue;
+        }
+        const auto mtime = std::filesystem::last_write_time(dir / "backtrace.txt", ec);
+        if (!ec && (latest.empty() || mtime > latest_time))
+        {
+            latest = dir;
+            latest_time = mtime;
+        }
+    }
+    if (latest.empty())
+    {
+        return std::nullopt;
+    }
+    const std::filesystem::path resume = PickResumeState(latest, backup_state);
+    return PendingCrashInfo{
+        .bundle_dir = latest,
+        .resume_state = resume,
+        .summary = SummarizeCrashBundle(latest),
+        .has_resume_state = !resume.empty(),
+    };
+}
+
+bool DismissPendingCrash(const std::filesystem::path& bundle_dir)
+{
+    if (bundle_dir.empty())
+    {
+        return false;
+    }
+    std::error_code ec;
+    const auto st = std::filesystem::symlink_status(bundle_dir, ec);
+    if (ec || !std::filesystem::is_directory(st))
+    {
+        return false;
+    }
+    const std::uint8_t byte = '\n';
+    return core::WriteFileAtomic(bundle_dir / kDismissedMarker, std::span(&byte, 1U));
 }
 
 }

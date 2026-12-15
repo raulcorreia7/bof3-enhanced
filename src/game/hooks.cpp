@@ -3,10 +3,11 @@
 #include "game/camera_history.h"
 #include "game/emi.h"
 #include "game/field_camera.h"
+#include "game/mod_dispatch.h"
 #include "game/text/text_provider.h"
 
 #ifdef PORT_TEXT_HOOKS
-#include <hooks/mods.h>
+#  include <hooks/mods.h>
 #endif
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
@@ -14,6 +15,8 @@
 
 #include "base/log.h"
 #include "base/os.h"
+#include "hooks/bof3_hook_abi.h"
+#include "mod/mod_api_v1.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 #include "runtime/machine.h"
@@ -125,6 +128,17 @@ struct NamedCapOverride
     std::int64_t value = 0;
 };
 
+struct GenericHookEntry
+{
+    std::uint64_t handle = BOF3_HOOK_INVALID_HANDLE;
+    std::string runtime_name;
+    std::uint32_t primitive = BOF3_HOOK_PRIMITIVE_ANY;
+    std::uint32_t domain = BOF3_HOOK_DOMAIN_GENERIC;
+    std::int32_t priority = BOF3_HOOK_PRIORITY_BEHAVIOR_MOD;
+    Bof3HookCallbackFn callback = nullptr;
+    void* userdata = nullptr;
+};
+
 constexpr std::array<std::string_view, 12> kKnownTableNames{
     "accessories",   "armors",  "enemies", "items",  "level_growth", "master_modifiers",
     "master_skills", "masters", "shops",   "spells", "vital_items",  "weapons",
@@ -172,6 +186,8 @@ struct HookRegistry
     std::vector<NamedTableOverride> custom_table_bases;
     std::vector<NamedCapOverride> custom_caps;
     std::vector<OverlayReplacement> overlay_replacements;
+    std::vector<GenericHookEntry> generic_hooks;
+    std::uint64_t next_generic_handle = 1U;
     std::array<void*, kKnownTableNames.size()> known_table_bases{};
     std::array<std::optional<std::int64_t>, kKnownCapNames.size()> known_caps{};
     std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
@@ -185,6 +201,7 @@ struct HookRegistry
     bool has_cap_hooks = false;
     bool has_overlay_hooks = false;
     bool has_script_opcode_hooks = false;
+    bool has_generic_hooks = false;
 
     void RefreshTableBaseFlag() noexcept
     {
@@ -323,6 +340,119 @@ bool IsTextEventHook(int id) noexcept
     return id == HOOK_TEXT_GET || id == HOOK_TEXT_DRAW;
 }
 #endif
+
+[[nodiscard]] bool GenericEntryMatches(const GenericHookEntry& entry, const Bof3HookEvent& event,
+                                       std::string_view canonical_name) noexcept
+{
+    if (entry.callback == nullptr)
+    {
+        return false;
+    }
+    if (entry.primitive != BOF3_HOOK_PRIMITIVE_ANY && event.primitive != BOF3_HOOK_PRIMITIVE_ANY &&
+        entry.primitive != event.primitive)
+    {
+        return false;
+    }
+    if (entry.domain != BOF3_HOOK_DOMAIN_GENERIC && entry.domain != event.domain)
+    {
+        return false;
+    }
+    return entry.runtime_name.empty() || entry.runtime_name == canonical_name;
+}
+
+[[nodiscard]] bool UnpackGenericArgs(const ModHook& hook, std::va_list args,
+                                     Bof3HookPayload& payload) noexcept
+{
+    const auto count = std::min<std::size_t>(hook.argc, BOF3_HOOK_MAX_ARGS);
+    payload.argc = static_cast<std::uint8_t>(count);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        if (hook.arg_types[i] == MOD_ARG_FLAGS)
+        {
+            return false;
+        }
+        payload.args[i] = va_arg(args, int);
+    }
+    return true;
+}
+
+[[nodiscard]] std::int64_t DispatchGenericValue(int id, std::int64_t value,
+                                                std::va_list args) noexcept
+{
+    const ModHook* hook = game::FindModHook(id);
+    if (hook == nullptr || hook->kind != MOD_HOOK_VALUE || hook->api == nullptr)
+    {
+        return value;
+    }
+    Bof3HookPayload payload = Bof3HookMakePayload(value, hook->argc);
+    if (!UnpackGenericArgs(*hook, args, payload))
+    {
+        return value;
+    }
+    if (hook->has_range != 0U)
+    {
+        payload.has_range = 1U;
+        payload.min_value = hook->range_min;
+        payload.max_value = hook->range_max_arg == MOD_HOOK_NO_ARG
+                                ? hook->range_max
+                                : std::min(hook->range_max, payload.args[hook->range_max_arg]);
+    }
+    const Bof3HookEvent event =
+        Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), BOF3_HOOK_FLAG_INTERCEPTOR);
+    const Bof3HookResult res = game::DispatchGenericHook(event, payload);
+    if (res != BOF3_HOOK_MODIFY)
+    {
+        return value;
+    }
+    if (payload.has_range != 0U &&
+        (payload.value < payload.min_value || payload.value > payload.max_value))
+    {
+        return value;
+    }
+    return payload.value;
+}
+
+[[nodiscard]] int DispatchGenericEvent(int id, std::va_list args) noexcept
+{
+    const ModHook* hook = game::FindModHook(id);
+    if (hook == nullptr || hook->kind != MOD_HOOK_EVENT || hook->api == nullptr)
+    {
+        return 0;
+    }
+    Bof3HookPayload payload = Bof3HookMakePayload(0, hook->argc);
+    if (!UnpackGenericArgs(*hook, args, payload))
+    {
+        return 0;
+    }
+    const std::uint32_t flags = hook->cancel != 0U
+                                    ? (BOF3_HOOK_FLAG_INTERCEPTOR | BOF3_HOOK_FLAG_CANCELABLE)
+                                    : BOF3_HOOK_FLAG_EVENT;
+    const Bof3HookEvent event = Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), flags);
+    const Bof3HookResult res = game::DispatchGenericHook(event, payload);
+    return (hook->cancel != 0U && res == BOF3_HOOK_CANCEL) ? 1 : 0;
+}
+
+std::uint64_t GenericRegisterThunk(void* /*registry*/,
+                                   const Bof3HookRegistration* registration) noexcept
+{
+    return registration != nullptr ? game::RegisterGenericHook(*registration)
+                                   : BOF3_HOOK_INVALID_HANDLE;
+}
+
+int GenericUnregisterThunk(void* /*registry*/, std::uint64_t handle) noexcept
+{
+    return game::UnregisterGenericHook(handle) ? 1 : 0;
+}
+
+Bof3HookResult GenericDispatchThunk(void* /*registry*/, const Bof3HookEvent* event,
+                                    Bof3HookPayload* payload) noexcept
+{
+    if (event == nullptr || payload == nullptr)
+    {
+        return BOF3_HOOK_ERROR;
+    }
+    return game::DispatchGenericHook(*event, *payload);
+}
 }
 
 namespace game
@@ -597,6 +727,119 @@ void ClearAllUnblockHooks() noexcept
     ClearAllOverlayHooks();
     ClearAllScriptOpcodeHooks();
     ClearHookEmiLoadEntryHandler();
+    ClearAllGenericHooks();
+}
+
+std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noexcept
+{
+    if (registration.abi_version != BOF3_HOOK_ABI_VERSION ||
+        registration.struct_size < sizeof(Bof3HookRegistration) || registration.callback == nullptr)
+    {
+        return BOF3_HOOK_INVALID_HANDLE;
+    }
+    const char* raw_name = registration.event_name != nullptr ? registration.event_name : "";
+    const char* canonical = Bof3HookToRuntimeName(raw_name);
+    const std::uint64_t handle = s_hooks.next_generic_handle++;
+    const std::uint32_t domain = registration.domain != BOF3_HOOK_DOMAIN_GENERIC
+                                     ? registration.domain
+                                     : Bof3HookDomainFromName(raw_name);
+    s_hooks.generic_hooks.push_back(GenericHookEntry{
+        .handle = handle,
+        .runtime_name = canonical != nullptr ? std::string(canonical) : std::string{},
+        .primitive = registration.primitive,
+        .domain = domain,
+        .priority = registration.priority,
+        .callback = registration.callback,
+        .userdata = registration.userdata,
+    });
+    std::ranges::stable_sort(s_hooks.generic_hooks,
+                             [](const GenericHookEntry& lhs, const GenericHookEntry& rhs) noexcept
+                             {
+                                 return lhs.priority != rhs.priority ? lhs.priority < rhs.priority
+                                                                     : lhs.handle < rhs.handle;
+                             });
+    s_hooks.has_generic_hooks = true;
+    return handle;
+}
+
+bool UnregisterGenericHook(std::uint64_t handle) noexcept
+{
+    if (handle == BOF3_HOOK_INVALID_HANDLE)
+    {
+        return false;
+    }
+    const std::size_t removed =
+        std::erase_if(s_hooks.generic_hooks,
+                      [handle](const GenericHookEntry& entry) { return entry.handle == handle; });
+    s_hooks.has_generic_hooks = !s_hooks.generic_hooks.empty();
+    return removed > 0U;
+}
+
+void ClearAllGenericHooks() noexcept
+{
+    s_hooks.generic_hooks.clear();
+    s_hooks.has_generic_hooks = false;
+}
+
+bool HasGenericHooks() noexcept
+{
+    return s_hooks.has_generic_hooks;
+}
+
+static Bof3HookResult InvokeGenericEntry(const GenericHookEntry& entry, const Bof3HookEvent& event,
+                                         Bof3HookPayload& payload, bool event_read_only) noexcept
+{
+    if (event_read_only || Bof3HookIsObserver(entry.priority) != 0)
+    {
+        Bof3HookPayload copy = payload;
+        (void)entry.callback(&event, &copy, entry.userdata);
+        return BOF3_HOOK_CONTINUE;
+    }
+    return entry.callback(&event, &payload, entry.userdata);
+}
+
+Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& payload) noexcept
+{
+    if (s_hooks.vanilla || !s_hooks.has_generic_hooks ||
+        event.abi_version != BOF3_HOOK_ABI_VERSION || event.name == nullptr)
+    {
+        return BOF3_HOOK_CONTINUE;
+    }
+    const char* canonical_ptr = Bof3HookToRuntimeName(event.name);
+    const std::string_view canonical = canonical_ptr != nullptr ? canonical_ptr : event.name;
+    const std::vector<GenericHookEntry> snapshot = s_hooks.generic_hooks;
+    const bool event_read_only = event.primitive == BOF3_HOOK_PRIMITIVE_EVENT;
+    const bool cancelable = (event.flags & BOF3_HOOK_FLAG_CANCELABLE) != 0U;
+    Bof3HookResult outcome = BOF3_HOOK_CONTINUE;
+    for (const GenericHookEntry& entry : snapshot)
+    {
+        if (!GenericEntryMatches(entry, event, canonical))
+        {
+            continue;
+        }
+        const Bof3HookResult res = InvokeGenericEntry(entry, event, payload, event_read_only);
+        if (res == BOF3_HOOK_CANCEL && cancelable)
+        {
+            return BOF3_HOOK_CANCEL;
+        }
+        if (res == BOF3_HOOK_MODIFY)
+        {
+            outcome = BOF3_HOOK_MODIFY;
+        }
+    }
+    return outcome;
+}
+
+Bof3HookRegistryApi GenericHookRegistryApi() noexcept
+{
+    return Bof3HookRegistryApi{
+        .abi_version = BOF3_HOOK_ABI_VERSION,
+        .struct_size = static_cast<std::uint32_t>(sizeof(Bof3HookRegistryApi)),
+        .registry = nullptr,
+        .register_hook = &GenericRegisterThunk,
+        .unregister_hook = &GenericUnregisterThunk,
+        .dispatch = &GenericDispatchThunk,
+    };
 }
 
 const machine::NativeHookSeamOps& NativeHookBindings() noexcept
@@ -675,7 +918,8 @@ extern "C"
             return result;
         }
 #endif
-        if (s_hooks.active_value_mask == 0U)
+        const bool run_generic = !s_hooks.vanilla && s_hooks.has_generic_hooks;
+        if (s_hooks.active_value_mask == 0U && !run_generic)
         {
             return value;
         }
@@ -692,6 +936,13 @@ extern "C"
             std::va_list copy;
             va_copy(copy, context);
             current = handler(id, current, copy);
+            va_end(copy);
+        }
+        if (run_generic)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            current = DispatchGenericValue(id, current, copy);
             va_end(copy);
         }
         va_end(context);
@@ -711,7 +962,8 @@ extern "C"
             return result;
         }
 #endif
-        if (s_hooks.active_event_mask == 0U)
+        const bool run_generic = !s_hooks.vanilla && s_hooks.has_generic_hooks;
+        if (s_hooks.active_event_mask == 0U && !run_generic)
         {
             return 0;
         }
@@ -728,6 +980,13 @@ extern "C"
             std::va_list copy;
             va_copy(copy, context);
             combined |= handler(id, copy);
+            va_end(copy);
+        }
+        if (run_generic)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            combined |= DispatchGenericEvent(id, copy);
             va_end(copy);
         }
         va_end(context);

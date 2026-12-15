@@ -6,7 +6,7 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
 #ifdef BOF3_PK4
-#include "engine/pack_archive.h"
+#  include "engine/pack_archive.h"
 #endif
 
 #include <array>
@@ -29,9 +29,9 @@
 #include <vector>
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-#include <csignal>
-#include <sys/wait.h>
-#include <unistd.h>
+#  include <csignal>
+#  include <sys/wait.h>
+#  include <unistd.h>
 #endif
 
 #define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
@@ -316,7 +316,7 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
     CHECK(raw_bt.find("fast_cd_load: true") != std::string::npos);
     CHECK(raw_bt.find("Symbols:") == std::string::npos);
 
-#if CORE_PLATFORM_LINUX
+#  if CORE_PLATFORM_LINUX
     auto next_launch_owner = test_util::MakeOnHeap<CCrashReporter>();
     CCrashReporter& next_launch = *next_launch_owner;
     next_launch.Start(CrashReporterConfig{
@@ -344,10 +344,10 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
     std::string mismatch_status;
     CHECK(!SymbolizeCrashBundle(mismatch_file, {}, &mismatch_status));
     CHECK(mismatch_status.find("build-id mismatch") != std::string::npos);
-#else
+#  else
     (void)dir;
     (void)bundle;
-#endif
+#  endif
 }
 
 void TestSignalCrashDump()
@@ -513,6 +513,67 @@ void TestShareZipSanitizesAndWhitelists()
     std::filesystem::remove_all(root, ec);
 }
 
+#ifdef BOF3_PK4
+void CheckCrashResumeZipContents(const std::filesystem::path& zip_out)
+{
+    const auto archive = PackArchive::Open(zip_out);
+    CHECK(archive != nullptr);
+    if (archive == nullptr)
+    {
+        return;
+    }
+    CHECK(archive->Find("bof3.toml") == PackEntry::file);
+    CHECK(archive->Find("mods.enabled") == PackEntry::file);
+    CHECK(archive->Find("bof3.log") == PackEntry::file);
+    CHECK(archive->Find("crash-info.txt") == PackEntry::file);
+    CHECK(archive->Find("pre-crash.b3s") == PackEntry::file);
+    const std::string log_entry = ReadZipEntry(*archive, "bof3.log");
+    CHECK(log_entry.size() == 64UZ * 1024UZ);
+    CHECK(log_entry.find("TAIL-MARKER") != std::string::npos);
+    CHECK(ReadZipEntry(*archive, "pre-crash.b3s") == "PRE-CRASH-SNAP");
+}
+#endif
+
+void TestCrashResumeZipAndDismiss()
+{
+    const std::filesystem::path root = MakeTempDir("resume-bundle");
+    const std::filesystem::path bundle = root / "crash-20261215-210000";
+    std::filesystem::create_directories(bundle);
+    WriteTextFile(bundle / "backtrace.txt", "reason: SIGABRT\nvsync: 123\n");
+    WriteTextFile(bundle / "replay.txt", "bof3-enhanced --disc x.cue\n");
+    WriteTextFile(bundle / "snapshot.bin", "PRE-CRASH-SNAP");
+    WriteTextFile(root / "bof3.toml", "[video]\nscale = 2\n");
+    WriteTextFile(root / "mods.enabled", "battle-chain script deadbeef\n");
+    WriteTextFile(root / "bof3.log", std::string(80UZ * 1024UZ, 'A') + "TAIL-MARKER\n");
+
+    const auto found = FindLatestPendingCrash(root);
+    CHECK(found.has_value());
+    if (found)
+    {
+        CHECK(found->has_resume_state && found->resume_state == bundle / "snapshot.bin");
+        CHECK(found->summary.find("SIGABRT") != std::string::npos);
+    }
+
+    std::filesystem::path zip_out;
+    const CrashBundleInputs inputs{
+        .config_path = root / "bof3.toml",
+        .mods_enabled_path = root / "mods.enabled",
+        .log_path = root / "bof3.log",
+        .backup_state_path = bundle / "snapshot.bin",
+    };
+#ifdef BOF3_PK4
+    CHECK(BuildCrashResumeZip(root, bundle, inputs, &zip_out));
+    CHECK(zip_out == root / "crash-20261215-210000.zip");
+    CheckCrashResumeZipContents(zip_out);
+#else
+    CHECK(!BuildCrashResumeZip(root, bundle, inputs, &zip_out));
+#endif
+    CHECK(DismissPendingCrash(bundle));
+    CHECK(!FindLatestPendingCrash(root).has_value());
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}
+
 } // namespace
 
 int RunFlightRecorderTest()
@@ -522,6 +583,7 @@ int RunFlightRecorderTest()
     TestDumpBundleAndIdempotency();
     TestHangWatchdog();
     TestShareZipSanitizesAndWhitelists();
+    TestCrashResumeZipAndDismiss();
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
     TestSignalCrashDump();
 #endif

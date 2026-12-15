@@ -213,6 +213,56 @@ void TestOfflineInstallAndRemove()
     std::filesystem::remove_all(mods_dir, ec);
 }
 
+void TestSemVerAndUpdateStatus()
+{
+    const auto a = engine::ParseSemVer("1.0.0-alpha");
+    const auto a1 = engine::ParseSemVer("1.0.0-alpha.1");
+    const auto b = engine::ParseSemVer("1.0.0-beta");
+    const auto rel = engine::ParseSemVer("v1.0.0+build.5");
+    const auto next = engine::ParseSemVer("1.1.0");
+    CHECK(a && a1 && b && rel && next);
+    if (a && a1 && b && rel && next)
+    {
+        CHECK(engine::CompareSemVer(*a, *a1) < 0);
+        CHECK(engine::CompareSemVer(*a1, *b) < 0);
+        CHECK(engine::CompareSemVer(*b, *rel) < 0);
+        CHECK(engine::CompareSemVer(*rel, *next) < 0);
+    }
+    CHECK(!engine::ParseSemVer("01.0.0").has_value());
+    CHECK(!engine::ParseSemVer("1.0.0-").has_value());
+    CHECK(!engine::ParseSemVer("invalid").has_value());
+
+    constexpr std::string_view kSemVerCatalog = R"(
+version = 1
+[[packs]]
+id = "haptic-feedback"
+name = "Haptic Feedback"
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v1.1.0/haptic-feedback.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 512
+version = "1.1.0"
+api_version = 1
+min_engine_version = "0.2.0"
+)";
+    const auto parsed = engine::ParseModCatalog(kSemVerCatalog);
+    CHECK(parsed.ok && parsed.entries.size() == 1U);
+    if (parsed.entries.size() == 1U)
+    {
+        const auto& entry = parsed.entries.front();
+        const auto upd = engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.5.0");
+        CHECK(upd.state == engine::ModUpdateState::UpdateAvailable &&
+              upd.badge == "Update Available");
+        CHECK(engine::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
+              engine::ModUpdateState::UpToDate);
+        CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
+              engine::ModUpdateState::Incompatible);
+        CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.1.9").state ==
+              engine::ModUpdateState::Incompatible);
+        CHECK(engine::CheckModUpdateStatus(entry, "", false, "", 1, "0.5.0").state ==
+              engine::ModUpdateState::NotInstalled);
+    }
+}
+
 }
 
 int main()
@@ -221,5 +271,6 @@ int main()
     TestPackIdValidation();
     TestCatalogParsing();
     TestOfflineInstallAndRemove();
+    TestSemVerAndUpdateStatus();
     return g_failures == 0 ? 0 : 1;
 }

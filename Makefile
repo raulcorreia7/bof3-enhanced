@@ -26,7 +26,7 @@ KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup sync decomp-bump release build pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run test format format-check lint check-boundaries check slice sim soak doctor clean distclean
+.PHONY: help presets setup sync decomp-bump release build pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run test format format-check check-luau lint check-boundaries check slice sim soak doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
@@ -155,7 +155,10 @@ check-boundaries: ## Compare layer includes and foreign names with the reviewed 
 		python3 tools/ast-grep/check_boundaries.py $(BOUNDARY_BASE); \
 	fi
 
-lint: $(BUILD_DIR)/build.ninja check-boundaries ## Run clang-tidy, cppcheck, architecture rules and ast-grep.
+check-luau: ## Verify strict named-type Luau SDK, types, and formatting.
+	python3 tools/check_luau.py
+
+lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run clang-tidy, cppcheck, architecture rules and ast-grep.
 	@if command -v glslangValidator >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then \
 		bash tools/build_shaders.sh --check; \
 	fi

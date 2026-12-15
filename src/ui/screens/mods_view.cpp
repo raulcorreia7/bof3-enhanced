@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -216,6 +217,24 @@ void RefreshModStoreCatalog(OverlayState& ov)
     }
 }
 
+void MarkStoreItemState(OverlayState& ov, std::string_view id, bool install)
+{
+    for (ModStoreItem& entry : ov.mod_store_items)
+    {
+        if (entry.id != id)
+        {
+            continue;
+        }
+        entry.installed = install;
+        entry.installed_version = install ? entry.version : std::string{};
+        entry.update_available = false;
+        if (install || !entry.incompatible)
+        {
+            entry.badge.clear();
+        }
+    }
+}
+
 void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
 {
     const auto& action = install ? ov.cfg.mod_store_install : ov.cfg.mod_store_remove;
@@ -225,17 +244,58 @@ void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
     }
     const auto [ok, msg] = action(id);
     PushToast(ov, msg, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
-    if (!ok)
+    if (ok)
     {
-        return;
+        MarkStoreItemState(ov, id, install);
     }
-    for (ModStoreItem& entry : ov.mod_store_items)
+}
+
+void UpdateAllStoreItems(OverlayState& ov)
+{
+    std::vector<std::string> ids;
+    for (const ModStoreItem& entry : ov.mod_store_items)
     {
-        if (entry.id == id)
+        if (entry.update_available && !entry.incompatible)
         {
-            entry.installed = install;
+            ids.push_back(entry.id);
         }
     }
+    std::size_t updated = 0U;
+    std::size_t failed = 0U;
+    for (const std::string& id : ids)
+    {
+        if (ov.cfg.mod_store_install(id).first)
+        {
+            ++updated;
+            MarkStoreItemState(ov, id, true);
+        }
+        else
+        {
+            ++failed;
+        }
+    }
+    const std::string summary = failed == 0U
+                                    ? std::format("Updated {} pack(s)", updated)
+                                    : std::format("Updated {} pack(s), {} failed", updated, failed);
+    PushToast(ov, summary, failed == 0U ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+}
+
+std::string FormatStoreHelp(const ModStoreItem& item)
+{
+    std::string help =
+        item.description.empty() ? std::string("Verified official PK4 pack.") : item.description;
+    if (!item.version.empty())
+    {
+        help += item.installed && !item.installed_version.empty() &&
+                        item.installed_version != item.version
+                    ? std::format(" (v{} -> v{})", item.installed_version, item.version)
+                    : std::format(" (v{})", item.version);
+    }
+    if (item.incompatible && !item.incompatible_reason.empty())
+    {
+        help += " — " + item.incompatible_reason;
+    }
+    return help;
 }
 
 void AppendStoreItem(OverlayState& ov, ui::Model& m, const ModStoreItem& item)
@@ -243,14 +303,26 @@ void AppendStoreItem(OverlayState& ov, ui::Model& m, const ModStoreItem& item)
     const std::string id = item.id;
     const std::string name = item.name;
     const bool installed = item.installed;
-    const std::string help =
-        item.description.empty() ? std::string("Verified official PK4 pack.") : item.description;
+    const bool update = item.update_available;
+    const std::string help = FormatStoreHelp(item);
+    if (item.incompatible)
+    {
+        const std::string reason = item.incompatible_reason.empty()
+                                       ? std::string("Incompatible pack")
+                                       : item.incompatible_reason;
+        m.sub_rows.push_back(ui::Action(
+            name, [&ov, reason] { PushToast(ov, reason, ActiveTheme(ov).danger); },
+            [] { return std::string("Unavailable"); }, {}, help,
+            item.badge.empty() ? std::string("Incompatible") : item.badge));
+        return;
+    }
+    const std::string_view verb_label = installed ? "Reinstall" : "Install";
+    std::string verb(update ? "Update" : verb_label);
+    const std::string confirm = std::format(
+        "{} {} from GitHub? The download is verified against its SHA-256 digest.", verb, name);
     m.sub_rows.push_back(ui::Action(
         name, [&ov, id] { ApplyStoreAction(ov, id, true); },
-        [installed] { return installed ? std::string("Update") : std::string("Install"); },
-        std::format("{} {} from GitHub? The download is verified against its SHA-256 digest.",
-                    installed ? "Update" : "Install", name),
-        help));
+        [label = std::move(verb)] { return label; }, confirm, help, item.badge));
     if (installed && ov.cfg.mod_store_remove)
     {
         m.sub_rows.push_back(ui::Action(
@@ -329,6 +401,21 @@ void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
     {
         m.sub_rows.push_back(ui::Header("No official packs available"));
         return;
+    }
+    std::size_t update_count = 0U;
+    for (const ModStoreItem& item : ov.mod_store_items)
+    {
+        if (item.update_available && !item.incompatible)
+        {
+            ++update_count;
+        }
+    }
+    if (update_count > 0U && ov.cfg.mod_store_install)
+    {
+        m.sub_rows.push_back(ui::Action(
+            std::format("Update All ({})", update_count), [&ov] { UpdateAllStoreItems(ov); }, {},
+            std::format("Download and verify {} pack update(s) from GitHub?", update_count),
+            "Install every compatible pack update in one step.", "Update Available"));
     }
     m.sub_rows.push_back(ui::Header("Available Packs"));
     for (const ModStoreItem& item : ov.mod_store_items)
