@@ -41,25 +41,37 @@ extern "C"
         uint8_t master_learn_all;
         uint8_t free_skill_notes;
         uint8_t always_sort;
+        uint8_t uncapped_damage;
+        uint8_t magic_int_boost;
+        uint8_t desert_compass;
         uint32_t level_lock;
     } RewardOptions;
 
     typedef void (*RewardsLevelUpFn)(int char_id);
     typedef void (*RewardsAutoSortFn)(int list_id, int character_index, int ability_id,
                                       const int32_t* orders, size_t count);
+    typedef uint32_t (*RewardsNextLevelExpFn)(int char_index);
+    typedef int (*RewardsAbilityMagicFn)(int ability_id);
 
+    // NOLINTBEGIN(readability-identifier-naming)
     void Rewards_Configure(const RewardOptions* options);
     void Rewards_SetLevelUpFn(RewardsLevelUpFn fn);
     void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn);
     void Rewards_SetAutoSortFn(RewardsAutoSortFn fn);
+    void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn);
+    void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn);
     void Rewards_ResetRuntime(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);
     int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out);
     bool Rewards_LevelLocked(int char_index);
     void Rewards_SetLevelLocked(int char_index, bool locked);
+    uint32_t Rewards_LevelLockExpCap(int char_index);
+    int Rewards_CharApplyLevelUpsFuncId(void);
+    int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args);
     int64_t Rewards_FilterValue(int id, int64_t value, va_list context);
     int Rewards_OnEvent(int id, va_list context);
+    // NOLINTEND(readability-identifier-naming)
 
 #ifdef __cplusplus
 }

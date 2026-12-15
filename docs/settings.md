@@ -118,6 +118,7 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 | fast_forward_cycle | Shift+Tab       | (none)                            |
 | metrics_hud        | F8              | (none)                            |
 | fast_forward_hold  | (none)          | left_stick                        |
+| pocket_guide       | F6              | back+north                        |
 
 <!-- END GENERATED:controls -->
 

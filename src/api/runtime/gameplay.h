@@ -115,6 +115,9 @@ struct CheatFrame
     bool keep_fishing_lure = false;
     bool master_learn_all = false;
     bool free_skill_notes = false;
+    bool uncapped_damage = false;
+    bool magic_int_boost = false;
+    bool desert_compass = false;
     std::uint32_t level_lock = 0U;
 };
 

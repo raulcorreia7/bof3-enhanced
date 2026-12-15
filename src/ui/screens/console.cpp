@@ -9,6 +9,7 @@
 #include "runtime/ui_skin.h"
 #include "ui/screens/internal.h"
 #include "ui/toolkit/canvas.h"
+#include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
@@ -179,6 +180,11 @@ void HandleGetSet(ConsoleState& st, const Args& args, OverlayState& ov)
     {
         PushOutput(st,
                    std::format("{} = {}", spec->id, FormatSettingValue(*spec, *ov.cfg.settings)));
+        return;
+    }
+    if (overlay_detail::AssistsLocked(ov) && spec->vanilla_off)
+    {
+        PushOutput(st, "disabled in vanilla/hardcore mode: " + std::string(spec->id));
         return;
     }
     constexpr std::size_t kSetMinArgs = 3U;
@@ -473,9 +479,9 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
     if (const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(cmd);
         info != nullptr)
     {
-        if (ov.cfg.vanilla && info->vanilla_disabled)
+        if (overlay_detail::AssistsLocked(ov) && info->vanilla_disabled)
         {
-            PushOutput(st, "disabled in vanilla mode: " + cmd);
+            PushOutput(st, "disabled in vanilla/hardcore mode: " + cmd);
         }
         else
         {
@@ -519,10 +525,22 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
     return false;
 }
 
+void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& input_box, float f,
+                         float radius, const theme::UiTheme& ui_theme)
+{
+    DrawUiBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
+    const std::string fit_p = FitUiText(c, "> " + st.input + "_", f, input_box.W() - f, ui_theme);
+    DrawUiText(c,
+               {input_box.x0 + (f * kHalf),
+                input_box.y0 + ((input_box.H() - MeasureUiText(c, fit_p, f, ui_theme).y) * kHalf)},
+               f, ui_theme.text_primary, 1.0F, fit_p, ui_theme);
+}
+
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                  const Keybindings& bindings, const theme::UiTheme& ui_theme)
 {
     constexpr float kMinConsoleEm = 14.0F;
+    constexpr float kGameTitleInsetPx = 16.0F;
     const UiFrame& fr = c.Frame();
     const bool gs = ui_theme.HasGameStyle();
     const auto sf = static_cast<float>(GamePixelScale(c));
@@ -537,12 +555,12 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
     DrawThemedPanel(c, panel, ui_theme, kPanelAlpha, radius);
     c.Note(ProbeKind::Region, "console", panel);
 
-    constexpr float kGameTitleInsetPx = 16.0F;
     const float header_h = f * (gs ? 1.4F : kHeaderHeightFrac);
-    DrawUiText(c, {panel.x0 + (gs ? (sf * kGameTitleInsetPx) : pad), panel.y0 + pad}, f,
-               ui_theme.accent, 1.0F, "Developer Console", ui_theme, true);
-    c.Line({panel.x0 + pad, panel.y0 + pad + header_h}, {panel.x1 - pad, panel.y0 + pad + header_h},
-           Color(ui_theme.border));
+    const Rect header_rect{panel.x0 + pad, panel.y0 + pad, panel.x1 - pad,
+                           panel.y0 + pad + header_h};
+    DrawSectionHeader(c, header_rect, "Developer Console", f,
+                      gs ? std::max(0.0F, (sf * kGameTitleInsetPx) - pad) : 0.0F, 1.0F, ui_theme,
+                      true, false);
 
     const Rect footer{panel.x0 + pad, panel.y1 - pad - (f * kFooterHeightFrac), panel.x1 - pad,
                       panel.y1 - pad};
@@ -554,14 +572,20 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                        input_box.y0 - (pad * kHalf)};
 
     DrawConsoleLog(c, st, log_box, f, ui_theme);
-    DrawUiBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
-    const std::string fit_p = FitUiText(c, "> " + st.input + "_", f, input_box.W() - f, ui_theme);
-    DrawUiText(c,
-               {input_box.x0 + (f * kHalf),
-                input_box.y0 + ((input_box.H() - MeasureUiText(c, fit_p, f, ui_theme).y) * kHalf)},
-               f, ui_theme.text_primary, 1.0F, fit_p, ui_theme);
+    DrawConsoleInputBox(c, st, input_box, f, radius, ui_theme);
     DrawQuickCmdBar(c, st, quick_bar, f, ui_theme);
-    DrawHints(c, footer, f, kConsoleHints, bindings, device, true, &ui_theme);
+    DrawFooterHintBar(c,
+                      FooterHintBarSpec{.area = footer,
+                                        .font = f,
+                                        .hint_font = f,
+                                        .status_font = f,
+                                        .alpha = 1.0F,
+                                        .pad = 0.0F,
+                                        .hints = kConsoleHints,
+                                        .status = {},
+                                        .probe_name = {},
+                                        .draw_box = false},
+                      device, bindings, ui_theme);
 }
 
 }

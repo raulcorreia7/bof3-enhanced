@@ -558,6 +558,23 @@ void WriteSortOrdersToTable(toml::table& table, std::span<const int> orders)
     qol.insert_or_assign("sort_orders", std::move(encoded));
 }
 
+void MigrateLegacyCheats(const toml::table& table, Settings& out) noexcept
+{
+    constexpr int kFullHealRecovery = 3;
+    constexpr int kDefaultMigratedBenchExp = 50;
+    if (table["cheats"]["second_wind"].value_or(false))
+    {
+        out.cheats.post_battle_recovery =
+            std::max(out.cheats.post_battle_recovery, kFullHealRecovery);
+    }
+    if (table["cheats"]["shared_training"].value_or(false) && out.cheats.bench_exp_percent == 0)
+    {
+        out.cheats.bench_exp_percent = kDefaultMigratedBenchExp;
+    }
+    out.cheats.second_wind = false;
+    out.cheats.shared_training = false;
+}
+
 Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& file)
 {
     if (!parsed)
@@ -574,6 +591,7 @@ Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& 
         ReadSettingFromToml(table, spec, out);
     }
     MigrateLegacyPostFilter(table, out);
+    MigrateLegacyCheats(table, out);
     ReadGlowColors(table, out);
     ReadSortOrders(table, out);
     if (!table["video"]["metrics_hud_mode"].value<std::int64_t>().has_value())

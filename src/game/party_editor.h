@@ -60,6 +60,8 @@ extern "C"
     const char* Bof3PartyEditorMasterName(int master_id);
     uint32_t Bof3PartyEditorReadZenny(void);
     void Bof3PartyEditorWriteZenny(uint32_t amount);
+    uint32_t Bof3PartyEditorNextLevelExp(int index);
+    int Bof3AbilityIsOffensiveMagic(int ability_id);
 
 #ifdef __cplusplus
 }

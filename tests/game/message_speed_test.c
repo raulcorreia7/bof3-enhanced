@@ -27,6 +27,7 @@ void Bof3ApplyMessageSpeed(int multiplier);
 void Bof3CheatsReset(void);
 
 BattleState g_Battle;
+EnemyBattler g_BattleEnemyBattlers[8];
 u8 g_BattleDropChances[8];
 s16 g_EncounterSteps;
 GameState g_Game;
@@ -271,7 +272,6 @@ static int TestRewards(void)
 
 static int TestLevelLock(void)
 {
-    const int kHookExpGrant = 135;
     RewardOptions options = {
         .exp_multiplier = 1,
         .zenny_multiplier = 1,
@@ -292,18 +292,26 @@ static int TestLevelLock(void)
     CHECK(!Rewards_LevelLocked(CHAR_INDEX_NINA));
     CHECK(Rewards_LevelLocked(CHAR_INDEX_WHELP));
     CHECK(!Rewards_LevelLocked(-1) && !Rewards_LevelLocked(CHAR_INDEX_COUNT));
-    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_RYU_YOUNG) == 0);
-    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_RYU_ADULT) == 0);
-    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_WHELP) == 0);
-    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_NINA_ADULT) == 250);
+
+    memset(&g_Game, 0, sizeof(g_Game));
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_YOUNG;
+    g_Game.members[1].chr.character_id = CHAR_ID_NINA_ADULT;
+    g_Game.members[2].chr.character_id = CHAR_ID_WHELP;
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 0);
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 1) == 1);
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 2) == 0);
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 0);
 
     Rewards_SetLevelLocked(CHAR_INDEX_NINA, true);
     Rewards_SetLevelLocked(CHAR_INDEX_RYU, false);
     Rewards_Configure(&options);
     CHECK(Rewards_LevelLocked(CHAR_INDEX_NINA));
     CHECK(!Rewards_LevelLocked(CHAR_INDEX_RYU));
-    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_NINA_YOUNG) == 0);
-    CHECK(Filter(kHookExpGrant, 250, CHAR_ID_RYU_YOUNG) == 250);
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_YOUNG;
+    g_Game.members[1].chr.character_id = CHAR_ID_NINA_YOUNG;
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 1);
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 1) == 0);
 
     memset(&g_SaveData, 0, sizeof(g_SaveData));
     memset(&g_Game, 0, sizeof(g_Game));
@@ -343,7 +351,7 @@ static int TestStealPityFishAndSkillNotes(void)
         .exp_multiplier = 1,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
-        .item_multiplier = 1,
+        .item_multiplier = 5,
         .fish_multiplier = 4,
         .encounter_rate_percent = 100,
         .steal_rate_mode = 1,
@@ -354,34 +362,360 @@ static int TestStealPityFishAndSkillNotes(void)
         .fairy_speed = 1,
         .free_skill_notes = 1U,
     };
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
     Rewards_ResetRuntime();
     Rewards_Configure(&options);
 
+    // Zero rate or empty steal item must never advance pity
     CHECK(Filter(HOOK_STEAL_CHANCE, 0, 0) == 0);
+    g_BattleEnemyBattlers[2].drops[0].rate = 3;
+    g_BattleEnemyBattlers[2].drops[0].item = 0;
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 2) == 0);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 2) == 0);
+
+    // Out-of-bounds enemy_slot safely returns base threshold
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, -1) == 16);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 8) == 16);
+
+    // Pity ramp within one battle, reset on steal success
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 80);
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 16);
-    CHECK(Event(HOOK_BATTLE_END, 0) == 0);
-    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 160);
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 256);
-    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 1) == 1);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 1) == 5);
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 80);
 
+    // Battle end & battle start reset steal pity cleanly across encounters
+    CHECK(Event(HOOK_BATTLE_END, 0) == 0);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 16);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 80);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 1) == 16);
+
+    // Stealing with item_multiplier=5 near 99 stack cap clamps so Item_Add succeeds up to 99
+    g_SaveData.inventory_ids[ITEM_CATEGORY_ITEM][0] = 7;
+    g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 95;
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 7) == 4);
+    g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 96;
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 7) == 3);
+    g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 98;
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 7) == 1);
+    g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 99;
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_STEAL, ITEM_CATEGORY_ITEM, 7) == 5);
+
+    // Fishing multiplier clamps near 99 too
+    g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 97;
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 7) == 2);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 1) == 4);
     CHECK(Filter(HOOK_SKILL_INK_FREE, 0) == 1);
     options.free_skill_notes = 0U;
     options.fish_multiplier = 1;
+    options.item_multiplier = 1;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_SKILL_INK_FREE, 0) == 0);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 1) == 1);
     return 0;
 }
 
+static uint32_t TestNextLevelExp(int char_index)
+{
+    if (char_index < 0 || char_index >= CHAR_INDEX_COUNT)
+    {
+        return 0U;
+    }
+    return (uint32_t)(1000 + (char_index * 100));
+}
+
+static int TestAbilityIsMagic(int ability_id)
+{
+    return ability_id == 42 ? 1 : 0;
+}
+
+static int CallLevelUpFunc(int id, ...)
+{
+    int32_t out_ret = 0;
+    va_list args;
+    va_start(args, id);
+    const int intercepted = Rewards_HandleLevelUpFunc(id, &out_ret, args);
+    va_end(args);
+    return intercepted;
+}
+
+static int TestPerCharLevelLockAndQolHooks(void)
+{
+    RewardOptions options = {
+        .exp_multiplier = 1,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .encounter_rate_percent = 100,
+        .bench_exp_percent = 50,
+        .ap_cost_percent = 100,
+        .dragon_ap_percent = 100,
+        .shop_buy_percent = 100,
+        .shop_sell_percent = 100,
+        .fairy_speed = 1,
+    };
+    Rewards_ResetRuntime();
+    Rewards_SetNextLevelExpFn(&TestNextLevelExp);
+    Rewards_SetAbilityMagicFn(&TestAbilityIsMagic);
+
+    // Per-character Level-Up Lock holds EXP at next_level - 1 across Ryu..Peco (indices 0..6)
+    const int kPlayableIds[7] = {
+        CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT, CHAR_ID_GARR, CHAR_ID_TEEPO,
+        CHAR_ID_REI,       CHAR_ID_MOMO,       CHAR_ID_PECO,
+    };
+    const int kLevelUpFuncId = Rewards_CharApplyLevelUpsFuncId();
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    for (int i = 0; i < 7; ++i)
+    {
+        g_SaveData.characters[i].character_id = (u8)kPlayableIds[i];
+        g_SaveData.characters[i].level = 5;
+        g_SaveData.characters[i].exp = 500;
+        g_SaveData.characters[i].stats.max_hp = 80;
+        g_SaveData.characters[i].name[0] = (u8)('A' + i);
+    }
+    for (int i = 0; i < 7; ++i)
+    {
+        options.level_lock = (uint32_t)(1U << (unsigned)i);
+        Rewards_Configure(&options);
+        CHECK(Rewards_LevelLocked(i));
+        CHECK(Rewards_LevelLockExpCap(i) == TestNextLevelExp(i) - 1U);
+        g_Game.members[0].chr.character_id = (u8)kPlayableIds[i];
+        CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 0);
+        CHECK(Filter(HOOK_LIMIT_EXP, 9999999) == (int64_t)(TestNextLevelExp(i) - 1U));
+        CHECK(CallLevelUpFunc(kLevelUpFuncId, i) == 1);
+        const int unlocked = (i + 1) % 7;
+        g_Game.members[0].chr.character_id = (u8)kPlayableIds[unlocked];
+        CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 1);
+        CHECK(Filter(HOOK_LIMIT_EXP, 9999999) == 9999999);
+        CHECK(CallLevelUpFunc(kLevelUpFuncId, unlocked) == 0);
+    }
+
+    // Bench EXP gives 0 EXP to locked bench character while unlocked gains full bench EXP
+    options.level_lock = (1U << CHAR_INDEX_NINA);
+    options.bench_exp_percent = 100;
+    Rewards_Configure(&options);
+    g_Battle.party_count = 1;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_SaveData.characters[CHAR_INDEX_NINA].exp = 900;
+    g_SaveData.characters[CHAR_INDEX_GARR].exp = 900;
+    CHECK(Filter(HOOK_REWARD_EXP, 500, SOURCE_BATTLE) == 500);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_SaveData.characters[CHAR_INDEX_NINA].exp == 900U);
+    CHECK(g_SaveData.characters[CHAR_INDEX_GARR].exp == 1400U);
+
+    // Encounter rate multiplier: 0x / 0.5x / 1x / 2x (filters step threshold inversely)
+    options.level_lock = 0U;
+    options.bench_exp_percent = 0;
+    options.encounter_rate_percent = 0;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENCOUNTER, 40) == 0x7FFFFFFF);
+    options.encounter_rate_percent = 50;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENCOUNTER, 40) == 80);
+    options.encounter_rate_percent = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENCOUNTER, 40) == 40);
+    options.encounter_rate_percent = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENCOUNTER, 40) == 20);
+    options.encounter_rate_percent = 100;
+
+    // Late-game magic INT scaling boost
+    memset(&g_Game, 0, sizeof(g_Game));
+    g_Game.members[0].chr.stats.intelligence = 200;
+    options.magic_int_boost = 0U;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 1000);
+
+    options.magic_int_boost = 1U;
+    Rewards_Configure(&options);
+    // Player offensive magic on enemy: extra_pct = (200*200)/200 = 200% -> 3x damage
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 3000);
+    // Physical ability ignored
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 1000);
+    // Enemy caster ignored
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 42) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 1000, 0) == 1000);
+    // Healing (negative hp_change) ignored
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    CHECK(Filter(HOOK_HIT_HP, -500, 3) == -500);
+    // Clamped at 32767
+    g_Game.members[0].chr.stats.intelligence = 500;
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 9000, 3) == 32767);
+
+    // Fairy Village speed 5x -> 4 additional ticks per battle
+    s_fairy_ticks = 0;
+    options.magic_int_boost = 0U;
+    options.fairy_speed = 5;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_FAIRY_TICK) == 0 && s_fairy_ticks == 4);
+
+    // Shop Buy & Sell price percentages: 25%..300% (cheaper or pricier, min 1)
+    options.fairy_speed = 1;
+    options.shop_buy_percent = 25;
+    options.shop_sell_percent = 25;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_PRICE_BUY, 200) == 50);
+    CHECK(Filter(HOOK_PRICE_BUY, 1) == 1);
+    CHECK(Filter(HOOK_PRICE_SELL, 200) == 50);
+    CHECK(Filter(HOOK_PRICE_SELL, 1) == 1);
+
+    options.shop_buy_percent = 100;
+    options.shop_sell_percent = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_PRICE_BUY, 200) == 200);
+    CHECK(Filter(HOOK_PRICE_SELL, 200) == 200);
+
+    options.shop_buy_percent = 300;
+    options.shop_sell_percent = 300;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_PRICE_BUY, 200) == 600);
+    CHECK(Filter(HOOK_PRICE_SELL, 200) == 600);
+
+    options.shop_buy_percent = 100;
+    options.shop_sell_percent = 100;
+    Rewards_Configure(&options);
+    Rewards_SetNextLevelExpFn(NULL);
+    Rewards_SetAbilityMagicFn(NULL);
+    return 0;
+}
+
+static int s_auto_sort_calls;
+
+static void TestAutoSortCallback(int list_id, int character_index, int ability_id,
+                                 const int32_t* orders, size_t count)
+{
+    (void)list_id;
+    (void)character_index;
+    (void)ability_id;
+    (void)orders;
+    (void)count;
+    ++s_auto_sort_calls;
+}
+
+static int TestAllRemainingHooks(void)
+{
+    RewardOptions options = {
+        .exp_multiplier = 1,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .encounter_rate_percent = 100,
+        .ap_cost_percent = 50,
+        .dragon_ap_percent = 25,
+        .shop_buy_percent = 100,
+        .shop_sell_percent = 100,
+        .fairy_speed = 1,
+        .escape_rate_mode = 1,
+        .master_penalty_mode = 1,
+        .master_level_mode = 1,
+        .master_learn_all = 1U,
+        .fishing_tension_mode = 1,
+        .post_battle_recovery = 2,
+        .field_step_regen = 3,
+        .always_run = 1U,
+        .always_sort = 1U,
+    };
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    Rewards_ResetRuntime();
+    Rewards_Configure(&options);
+
+    // Escape chance: 2x & guaranteed
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16) == 32);
+    options.escape_rate_mode = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16) == 64);
+
+    // Master penalties (half / none) & master lessons (half / 1) & teach again
+    g_SaveData.characters[CHAR_INDEX_RYU].level_up_modifiers[0] = -4;
+    CHECK(Filter(HOOK_LEVEL_UP, 10, CHAR_INDEX_RYU, 5, 0) == 12);
+    options.master_penalty_mode = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEVEL_UP, 10, CHAR_INDEX_RYU, 5, 0) == 14);
+    CHECK(Filter(HOOK_MASTER_LEVELS, 5) == 3);
+    options.master_level_mode = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_MASTER_LEVELS, 5) == 1);
+    CHECK(Filter(HOOK_MASTER_TEACH_AGAIN, 0) == 1);
+
+    // AP & Dragon AP cost scaling
+    CHECK(Filter(HOOK_AP_COST, 20) == 10);
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 20) == 5);
+
+    // Fishing tension modes: forgiving / relaxed / no snap
+    CHECK(Filter(HOOK_FISHING_TENSION, 100) == 150);
+    options.fishing_tension_mode = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_FISHING_TENSION, 100) == 200);
+    options.fishing_tension_mode = 3;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_FISHING_TENSION, 100) == 0x7FFFFFFF);
+
+    // Post-battle recovery mode 2 (Cleanse + Revive at 1 HP)
+    g_Battle.party_count = 1;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 100;
+    g_Game.members[0].chr.hp = 0;
+    g_Game.members[0].chr.status = STATUS_KO | STATUS_POISONED;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_Game.members[0].chr.hp == 1 && g_Game.members[0].chr.status == 0);
+
+    // Field step regen & always_run
+    g_Game.party_size = 1;
+    g_Game.members[0].chr.stats.max_ap = 40;
+    g_Game.members[0].chr.hp = 10;
+    g_Game.members[0].chr.ap = 5;
+    for (int step = 0; step < 5; ++step)
+    {
+        CHECK(Event(HOOK_FIELD_STEP) == 0);
+    }
+    CHECK(g_SaveData.auto_run == 1 && g_Game.members[0].chr.hp == 15 &&
+          g_Game.members[0].chr.ap == 7);
+
+    // Sort order, item/menu/load/enemy events
+    s_auto_sort_calls = 0;
+    Rewards_SetAutoSortFn(TestAutoSortCallback);
+    CHECK(Event(HOOK_SORT_SELECTED, 0, HOOK_SORT_ORDER_TYPE) == 0);
+    CHECK(Filter(HOOK_SORT_ORDER, HOOK_SORT_ORDER_NONE, 0) == HOOK_SORT_ORDER_TYPE);
+    CHECK(Event(HOOK_ITEM_GAINED, ITEM_CATEGORY_ITEM) == 0);
+    CHECK(Event(HOOK_ITEM_REMOVED, ITEM_CATEGORY_ITEM) == 0);
+    CHECK(Event(HOOK_MENU_OPEN) == 0);
+    CHECK(Event(HOOK_GAME_LOADED) == 0);
+    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+    CHECK(s_auto_sort_calls >= 5);
+    Rewards_SetAutoSortFn(NULL);
+
+    options = (RewardOptions){.exp_multiplier = 1,
+                              .zenny_multiplier = 1,
+                              .drop_rate_multiplier = 1,
+                              .item_multiplier = 1,
+                              .encounter_rate_percent = 100,
+                              .ap_cost_percent = 100,
+                              .dragon_ap_percent = 100,
+                              .shop_buy_percent = 100,
+                              .shop_sell_percent = 100,
+                              .fairy_speed = 1};
+    Rewards_Configure(&options);
+    return 0;
+}
+
 int main(void)
 {
-    if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0)
+    if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
+        TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0)
     {
         return 1;
     }

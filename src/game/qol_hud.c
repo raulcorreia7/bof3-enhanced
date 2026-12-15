@@ -7,11 +7,11 @@
 #include "game/state.h"
 
 #include "battle/records.h"
+#include "cheats/rewards.h"
 #include "common/util.h"
 #include "engine/party/item/item.h"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
-#include "cheats/rewards.h"
 #include "slus/data.h"
 #include "sys/sched.h"
 
@@ -24,10 +24,74 @@ enum
     kDesertAreaId = 189,
     kDesertWaterMax = 0xF0,
     kDesertDuskClock = 0x1E0,
+    kDesertCompassCount = 16,
+    kDesertOasisTargetX = 22,
+    kDesertOasisTargetY = 16,
+    kDesertReturnOasisX = 23,
+    kDesertReturnOasisY = 14,
     kBestiaryTotal = 256,
     kGeneTotal = 18,
     kItemNameBytes = 12
 };
+
+static int s_desert_compass_enabled = 0;
+
+static const char* const kDesertCompassNames[kDesertCompassCount] = {
+    "NW", "NNW", "N", "NNE", "NE", "ENE", "E", "ESE",
+    "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW",
+};
+
+void Bof3QolSetDesertCompass(int enabled)
+{
+    s_desert_compass_enabled = enabled != 0 ? 1 : 0;
+}
+
+int Bof3QolDesertCompassEnabled(void)
+{
+    return s_desert_compass_enabled;
+}
+
+const char* Bof3QolCompassName(int dir_idx)
+{
+    return kDesertCompassNames[dir_idx & 0xF];
+}
+
+const char* Bof3QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared)
+{
+    const int target_x = oasis_cleared ? kDesertReturnOasisX : kDesertOasisTargetX;
+    const int target_y = oasis_cleared ? kDesertReturnOasisY : kDesertOasisTargetY;
+    const int dx = target_x - tile_x;
+    const int dy = target_y - tile_y;
+    if (dx == 0 && dy == 0)
+    {
+        return "HERE (Oasis)";
+    }
+    if (dy < 0)
+    {
+        if (dx > 1)
+        {
+            return "NE";
+        }
+        if (dx < -1)
+        {
+            return "NW";
+        }
+        return "N";
+    }
+    if (dy > 0)
+    {
+        if (dx > 1)
+        {
+            return "SE";
+        }
+        if (dx < -1)
+        {
+            return "SW";
+        }
+        return "S";
+    }
+    return dx > 0 ? "E" : "W";
+}
 
 static int PopCount32(uint32_t v)
 {
@@ -157,6 +221,12 @@ int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
     out->desert_clock = g_SaveData.desert.clock;
     out->desert_days = g_SaveData.desert.days;
     out->desert_night = g_SaveData.desert.clock >= kDesertDuskClock ? 1 : 0;
+    out->desert_heading_idx =
+        (0x12 - ((((int)(u16)g_AreaCamera.angle.vz + 0x80) >> 8) & 0xF)) & 0xF;
+    out->desert_tile_x = (int)(g_AreaCamera.scroll_x.fixed >> 24);
+    out->desert_tile_y = (int)(g_AreaCamera.scroll_y.fixed >> 24);
+    out->desert_oasis_cleared =
+        (g_SaveData.scene_flag_rows[SCENARIO_DESERT_OF_DEATH][0] & (1U << 4U)) != 0U ? 1 : 0;
     out->chests_opened = (int)g_SaveData.chests_opened;
     out->search_spots_found = (int)g_SaveData.search_spots_found;
     return 1;
@@ -263,6 +333,7 @@ int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out)
 void Bof3QolResetTelemetry(void)
 {
     memset(s_master_alerted, 0, sizeof(s_master_alerted));
+    s_desert_compass_enabled = 0;
 }
 
 /* The info panel: each enemy's HP, steal and drop in battle; encounter danger and desert water on
@@ -294,6 +365,16 @@ int Bof3QolFormatPanel(char lines[kBof3QolPanelLines][kBof3QolPanelLineBytes])
         snprintf(lines[count++], kBof3QolPanelLineBytes, "Water %d/%d  Day %d %s",
                  field.desert_water, field.desert_water_max, field.desert_days + 1,
                  field.desert_night ? "night" : "day");
+        if (s_desert_compass_enabled && count + 1 < kBof3QolPanelLines)
+        {
+            snprintf(lines[count++], kBof3QolPanelLineBytes, "Compass: %s  Go %s  (%d,%d)",
+                     Bof3QolCompassName(field.desert_heading_idx),
+                     Bof3QolDesertTargetHint(field.desert_tile_x, field.desert_tile_y,
+                                             field.desert_oasis_cleared),
+                     field.desert_tile_x, field.desert_tile_y);
+            snprintf(lines[count++], kBof3QolPanelLineBytes,
+                     "Route: N (red star gone) -> E 2 nights -> N (Oasis)");
+        }
     }
     return count;
 }

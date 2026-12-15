@@ -82,6 +82,36 @@ int NormalizeCheatMult(std::int64_t raw)
         core::Clamp<std::int64_t>(raw, kMinCheatMultiplier, kMaxCheatMultiplier));
 }
 
+int NormalizeEncounterRateValue(std::int64_t value)
+{
+    constexpr std::int64_t kHalfRateMax = 75;
+    constexpr std::int64_t kNormalRateMax = 150;
+    constexpr int kRateOff = 0;
+    constexpr int kRateHalf = 50;
+    constexpr int kRateNormal = 100;
+    constexpr int kRateDouble = 200;
+    if (value <= 0)
+    {
+        return kRateOff;
+    }
+    if (value <= kHalfRateMax)
+    {
+        return kRateHalf;
+    }
+    if (value <= kNormalRateMax)
+    {
+        return kRateNormal;
+    }
+    return kRateDouble;
+}
+
+constexpr std::array<ChoiceOption, 4> kEncounterRateChoices = {{
+    {"0", "0x (Off)", 0},
+    {"50", "0.5x", 50},
+    {"100", "1x", 100},
+    {"200", "2x", 200},
+}};
+
 constexpr std::array<ChoiceOption, 4> kLearnRateChoices = {{
     {"retail", "Retail", 0},
     {"smooth", "Smooth", 1},
@@ -113,8 +143,8 @@ constexpr std::array<ChoiceOption, 3> kMasterLevelChoices = {{
 constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
     {"off", "Off", 0},
     {"cleanse", "Cleanse", 1},
-    {"revive", "Cleanse + Revive", 2},
-    {"full", "Full HP/AP", 3},
+    {"revive", "Revive 1 HP", 2},
+    {"full", "Full Heal", 3},
 }};
 constexpr std::array<ChoiceOption, 4> kStepRegenChoices = {{
     {"off", "Off", 0},
@@ -391,36 +421,6 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .set_bool = &SetCheatBool<&CheatSettings::keep_fishing_lure>,
     },
     {
-        .id = "cheats.second_wind",
-        .type = SettingType::Bool,
-        .section = "cheats",
-        .key = "second_wind",
-        .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Basic,
-        .label = "Second Wind",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Survivors recover full HP and AP the moment a battle is won",
-        .default_bool = false,
-        .get_bool = &GetCheatBool<&CheatSettings::second_wind>,
-        .set_bool = &SetCheatBool<&CheatSettings::second_wind>,
-    },
-    {
-        .id = "cheats.shared_training",
-        .type = SettingType::Bool,
-        .section = "cheats",
-        .key = "shared_training",
-        .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Basic,
-        .label = "Shared Training",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Every surviving ally earns the full battle EXP instead of a split share",
-        .default_bool = false,
-        .get_bool = &GetCheatBool<&CheatSettings::shared_training>,
-        .set_bool = &SetCheatBool<&CheatSettings::shared_training>,
-    },
-    {
         .id = "cheats.master_learn_all",
         .type = SettingType::Bool,
         .section = "cheats",
@@ -452,7 +452,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "cheats.encounter_rate",
-        .type = SettingType::IntRange,
+        .type = SettingType::Choice,
         .section = "cheats",
         .key = "encounter_rate",
         .menu_page = SettingPage::Game,
@@ -460,14 +460,61 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Encounter Rate",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Random battle frequency in percent of retail",
+        .config_as_int = true,
+        .help = "Random battle frequency multiplier (0x off, 0.5x, 1x retail, 2x)",
         .default_int = 100,
-        .int_min = 25,
-        .int_max = 200,
-        .int_step = 25,
-        .unit = "%",
+        .choices = kEncounterRateChoices,
         .get_int = &GetCheatInt<&CheatSettings::encounter_rate>,
         .set_int = &SetCheatValue<&CheatSettings::encounter_rate>,
+        .normalize_int = &NormalizeEncounterRateValue,
+    },
+    {
+        .id = "cheats.uncapped_damage",
+        .type = SettingType::Bool,
+        .section = "cheats",
+        .key = "uncapped_damage",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Uncapped Damage (32767)",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Raise the 9999 battle damage limit to 32767 (via HOOK_CAP)",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::uncapped_damage>,
+        .set_bool = &SetCheatBool<&CheatSettings::uncapped_damage>,
+    },
+    {
+        .id = "cheats.magic_int_boost",
+        .type = SettingType::Bool,
+        .section = "cheats",
+        .key = "magic_int_boost",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Magic INT Scaling Boost",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Scale player offensive magic damage more strongly with high Intelligence",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::magic_int_boost>,
+        .set_bool = &SetCheatBool<&CheatSettings::magic_int_boost>,
+    },
+    {
+        .id = "qol.desert_compass",
+        .type = SettingType::Bool,
+        .section = "qol",
+        .key = "desert_compass",
+        .alias_id = "cheats.desert_compass",
+        .alias_section = "cheats",
+        .alias_key = "desert_compass",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Desert of Death Compass",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Show live compass heading, Oasis direction, and route hint in the Desert of Death",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::desert_compass>,
+        .set_bool = &SetCheatBool<&CheatSettings::desert_compass>,
     },
     {
         .id = "cheats.bench_exp_percent",
@@ -663,14 +710,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .key = "shop_buy_percent",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Shop Prices",
+        .label = "Shop Buy Price",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shop buying price in percent of retail",
+        .help = "Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)",
         .default_int = 100,
         .int_min = 25,
-        .int_max = 100,
-        .int_step = 25,
+        .int_max = 300,
+        .int_step = 5,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_buy_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_buy_percent>,
@@ -682,14 +729,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .key = "shop_sell_percent",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Sell Prices",
+        .label = "Shop Sell Price",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shop selling price in percent of retail",
+        .help = "Shop selling price multiplier (25%-300%, default 100%; lower or higher)",
         .default_int = 100,
-        .int_min = 100,
-        .int_max = 200,
-        .int_step = 25,
+        .int_min = 25,
+        .int_max = 300,
+        .int_step = 5,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_sell_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_sell_percent>,
@@ -704,10 +751,10 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .alias_key = "fairy_speed",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Fairy Speed",
+        .label = "Fairy Village Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fairy ticks per frame (1 is retail)",
+        .help = "Fairy Village progression ticks per battle (1x is retail, up to 5x)",
         .default_int = 1,
         .int_min = 1,
         .int_max = 5,

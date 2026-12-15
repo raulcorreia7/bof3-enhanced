@@ -9,6 +9,7 @@
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
+#include "ui/screens/pocket_guide.h"
 #include "ui/screens/settings_internal.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
@@ -23,16 +24,67 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace engine::overlay_detail
 {
 namespace
 {
 
+std::string_view SubViewDisplayName(ui::SubViewKind kind) noexcept
+{
+    switch (kind)
+    {
+    case ui::SubViewKind::Boosters:
+        return "Cheats";
+    case ui::SubViewKind::Mods:
+        return "Mods";
+    case ui::SubViewKind::QualityOfLife:
+        return "Quality of Life";
+    case ui::SubViewKind::GameFixes:
+        return "Game Fixes";
+    default:
+        return {};
+    }
+}
+
+std::string BuildSubBreadcrumb(const OverlayState& ov, const ui::Model& m)
+{
+    if (ov.menu.sub_view == ui::SubViewKind::None ||
+        ov.menu.sub_view == ui::SubViewKind::SearchSettings)
+    {
+        return {};
+    }
+    std::string trail;
+    const int tab_idx = core::Clamp(ov.menu.tab, 0, std::max(0, m.tab_count - 1));
+    if (tab_idx >= 0 && tab_idx < m.tab_count && !m[static_cast<std::size_t>(tab_idx)].name.empty())
+    {
+        trail = m[static_cast<std::size_t>(tab_idx)].name;
+    }
+    for (const ui::MenuState::SubViewFrame& frame : ov.menu.sub_stack)
+    {
+        const std::string_view fallback = SubViewDisplayName(frame.kind);
+        if (fallback.empty())
+        {
+            continue;
+        }
+        const std::string_view label =
+            ov.localization.Text(SubViewTextId(frame.kind) + ".label", fallback);
+        if (!trail.empty())
+        {
+            trail += " > ";
+        }
+        trail.append(label);
+    }
+    return trail;
+}
+
 void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
 {
     m.sub_title.clear();
+    m.sub_breadcrumb.clear();
     m.sub_rows.clear();
     switch (ov.menu.sub_view)
     {
@@ -75,6 +127,7 @@ void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
     }
     m.sub_title =
         std::string(ov.localization.Text(SubViewTextId(ov.menu.sub_view) + ".label", m.sub_title));
+    m.sub_breadcrumb = BuildSubBreadcrumb(ov, m);
 }
 
 void LocalizeSubView(const OverlayState& ov, ui::Model& model)
@@ -229,7 +282,14 @@ void ApplyMenuChanges(OverlayState& ov)
 {
     if (ov.cfg.cheats != nullptr && ov.cfg.settings != nullptr)
     {
-        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+        if (AssistsLocked(ov))
+        {
+            ov.cfg.cheats->SetHardcoreLocked(true);
+        }
+        else
+        {
+            ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+        }
     }
     SaveCurrentSettings(ov);
     if (std::exchange(ov.bindings_dirty, false))
@@ -375,6 +435,13 @@ void DrawConsoleMode(OverlayState& ov)
         return;
     }
     EnsureSkinAtlasLoaded(ov);
+    const float wheel = ov.active_backend->Input().mouse_wheel;
+    if (wheel != 0.0F)
+    {
+        constexpr int kConsoleWheelLines = 3;
+        const int delta = wheel > 0.0F ? kConsoleWheelLines : -kConsoleWheelLines;
+        ov.console.scroll = std::max(0, ov.console.scroll + delta);
+    }
     if (ui::UpdateConsole(ov.console, ov.active_backend->ConsumeTextInput(), ov.nav_fired, ov))
     {
         CloseAllMenus(ov);
@@ -382,6 +449,76 @@ void DrawConsoleMode(OverlayState& ov)
     }
     ui::DrawConsole(ui::Canvas(ov.active_backend, CurrentFrame(ov)), ov.console, ActiveDevice(ov),
                     ov.bindings, ActiveTheme(ov));
+}
+
+void OpenPocketGuide(OverlayState& ov)
+{
+    EnsureSkinAtlasLoaded(ov);
+    std::vector<std::filesystem::path> dirs;
+    if (!ov.cfg.guides_dir.empty())
+    {
+        dirs.push_back(ov.cfg.guides_dir);
+    }
+    const std::filesystem::path& data_dir = OverlayDataDir(ov);
+    if (!data_dir.empty())
+    {
+        dirs.push_back(data_dir / "guides");
+    }
+    if (!ov.cfg.settings_file.empty())
+    {
+        const std::filesystem::path cfg_dir = ov.cfg.settings_file.parent_path();
+        if (!cfg_dir.empty())
+        {
+            dirs.push_back(cfg_dir / "guides");
+        }
+    }
+    std::error_code ec;
+    const std::filesystem::path cwd = std::filesystem::current_path(ec);
+    if (!ec && !cwd.empty())
+    {
+        dirs.push_back(cwd / "guides");
+    }
+    std::filesystem::path bookmarks = ov.cfg.guide_bookmarks_file;
+    if (bookmarks.empty() && !data_dir.empty())
+    {
+        bookmarks = data_dir / "guide_bookmarks.toml";
+    }
+    ov.pocket_guide.Open(std::move(dirs), std::move(bookmarks));
+    SetMode(ov, OverlayMode::PocketGuide);
+    if (ov.active_backend != nullptr)
+    {
+        ov.pocket_guide.last_mouse = ov.active_backend->Input().mouse_pos;
+        ov.active_backend->SetTextInputActive(ov.pocket_guide.search_active);
+    }
+}
+
+void DrawPocketGuideMode(OverlayState& ov)
+{
+    if (ov.mode != OverlayMode::PocketGuide || ov.active_backend == nullptr)
+    {
+        return;
+    }
+    EnsureSkinAtlasLoaded(ov);
+    const theme::UiTheme ui_theme = ActiveTheme(ov);
+    const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
+    const ui::InputState in = canvas.Input();
+    const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
+                          in.mouse_wheel, in.mouse_press_pos};
+    machine::SkinSfxId sfx = machine::SkinSfxId::Count;
+    const bool close =
+        ui::UpdatePocketGuide(canvas, ov.pocket_guide, ov.active_backend->ConsumeTextInput(),
+                              ov.nav_fired, mouse, ui_theme, &sfx);
+    if (sfx != machine::SkinSfxId::Count)
+    {
+        PlayUiSfx(ov, sfx);
+    }
+    if (close)
+    {
+        CloseAllMenus(ov);
+        return;
+    }
+    ov.active_backend->SetTextInputActive(ov.pocket_guide.search_active);
+    ui::DrawPocketGuide(canvas, ov.pocket_guide, ActiveDevice(ov), ov.bindings, ui_theme);
 }
 
 static void PlayMenuResultSfx(OverlayState& ov, machine::SkinSfxId sfx, ui::Result result,

@@ -2,6 +2,7 @@
 
 #include "game/ability.h"
 #include "game/character.h"
+#include "game/cheats/rewards.h"
 #include "game/game.h"
 #include "game/gene.h"
 #include "game/item.h"
@@ -98,10 +99,10 @@ static void EnemyView(ModRecord* out, EnemyBattler* enemy)
     WORD("exp", enemy->exp);
     WORD("zenny", enemy->zenny);
     READ("ai", enemy->choice_ai);
-    READ("drop", enemy->drops[0].item);
-    READ("steal", enemy->drops[1].item);
-    FIELD("drop_rate", enemy->drops[0].rate, 0, 7);
-    FIELD("steal_rate", enemy->drops[1].rate, 0, 7);
+    READ("steal", enemy->drops[0].item);
+    READ("drop", enemy->drops[1].item);
+    FIELD("steal_rate", enemy->drops[0].rate, 0, 7);
+    FIELD("drop_rate", enemy->drops[1].rate, 0, 7);
     StatsView(out, &enemy->stats);
 }
 
@@ -562,7 +563,8 @@ int Bof3ModLocked(int slot)
         return 0;
     }
     int index = g_Game.members[slot].character_index;
-    return index < CHAR_INDEX_COUNT && s_level_locks[index];
+    return index >= 0 && index < CHAR_INDEX_COUNT &&
+           (s_level_locks[index] != 0 || Rewards_LevelLocked(index));
 }
 
 void Bof3ModVictory(int* values)
@@ -617,8 +619,9 @@ static int CmdLock(int a, int b, int c, int d, int execute)
     if (execute)
     {
         s_level_locks[a] = (u8)(b != 0);
+        Rewards_SetLevelLocked(a, b != 0);
     }
-    return s_level_locks[a];
+    return s_level_locks[a] != 0 || Rewards_LevelLocked(a);
 }
 
 static int CmdRestore(int a, int b, int c, int d, int execute)

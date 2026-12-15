@@ -1,3 +1,4 @@
+#include "engine/settings/options.h"
 #include "features/mods/v1/manifest.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -259,11 +260,48 @@ void AppendStoreItem(OverlayState& ov, ui::Model& m, const ModStoreItem& item)
     }
 }
 
+void AppendNativeModsPermissionRow(OverlayState& ov, ui::Model& m)
+{
+    if (ov.cfg.settings == nullptr || AssistsLocked(ov))
+    {
+        return;
+    }
+    Settings& st = *ov.cfg.settings;
+    m.sub_rows.push_back(ui::Header("Mod Security"));
+    if (!st.allow_native_mods)
+    {
+        m.sub_rows.push_back(ui::Action(
+            "Allow Native Code Mods",
+            [&ov, &st]
+            {
+                st.allow_native_mods = true;
+                SaveCurrentSettings(ov);
+                PushToast(ov, "Native code mods allowed", ActiveTheme(ov).accent);
+            },
+            [] { return std::string("Disabled"); },
+            "Allow mods containing native code (.so/.dll) to run? Native code mods run with full "
+            "system access and are not sandboxed. Enable only if you trust every installed mod.",
+            "Allow native C/C++ mod plugins to load without passing a command-line flag.",
+            "Caution"));
+        return;
+    }
+    m.sub_rows.push_back(ui::Action(
+        "Allow Native Code Mods",
+        [&ov, &st]
+        {
+            st.allow_native_mods = false;
+            SaveCurrentSettings(ov);
+            PushToast(ov, "Native code mods disabled", ActiveTheme(ov).accent);
+        },
+        [] { return std::string("Enabled"); }, {},
+        "Disable loading of unsandboxed native code (.so/.dll) mod plugins.", "Caution"));
+}
+
 }
 
 bool CanManageMods(const OverlayState& ov) noexcept
 {
-    return !ov.cfg.vanilla && ov.cfg.mod_count && ov.cfg.mod_name && ov.cfg.mod_enabled &&
+    return !AssistsLocked(ov) && ov.cfg.mod_count && ov.cfg.mod_name && ov.cfg.mod_enabled &&
            ov.cfg.toggle_mod;
 }
 
@@ -327,6 +365,7 @@ void BuildModsSubView(OverlayState& ov, ui::Model& m)
         ui::Row empty = ui::Header("No mods installed");
         empty.help = "Place .pk4 files in the mods folder next to the executable, then restart.";
         m.sub_rows.push_back(std::move(empty));
+        AppendNativeModsPermissionRow(ov, m);
         return;
     }
 
@@ -334,6 +373,7 @@ void BuildModsSubView(OverlayState& ov, ui::Model& m)
     {
         AddModRows(ov, i, m.sub_rows);
     }
+    AppendNativeModsPermissionRow(ov, m);
 }
 
 }

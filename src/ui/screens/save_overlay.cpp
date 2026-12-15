@@ -540,11 +540,27 @@ void QueueSlotOperation(OverlayState& ov, int slot, bool load)
 
 void DoSaveSlot(OverlayState& ov, int slot)
 {
+    if (AssistsLocked(ov))
+    {
+        PushToast(ov,
+                  ov.cfg.vanilla ? "Save states are unavailable in vanilla mode"
+                                 : "Save states are disabled in Hardcore mode",
+                  theme::kAccent);
+        return;
+    }
     QueueSlotOperation(ov, slot, false);
 }
 
 void DoLoadSlot(OverlayState& ov, int slot)
 {
+    if (AssistsLocked(ov))
+    {
+        PushToast(ov,
+                  ov.cfg.vanilla ? "Save states are unavailable in vanilla mode"
+                                 : "Save states are disabled in Hardcore mode",
+                  theme::kAccent);
+        return;
+    }
     QueueSlotOperation(ov, slot, true);
 }
 
@@ -612,9 +628,10 @@ void CancelPendingCardSave(OverlayState& ov)
 
 void RequestCardSave(OverlayState& ov)
 {
-    if (ov.cfg.vanilla || !ov.cfg.open_card_save)
+    if (AssistsLocked(ov) || !ov.cfg.open_card_save)
     {
-        PushToast(ov, "Save to Card is unavailable in vanilla mode.");
+        PushToast(ov, ov.cfg.vanilla ? "Save to Card is unavailable in vanilla mode."
+                                     : "Save to Card is disabled in Hardcore mode.");
         return;
     }
     if (ov.card_save.phase != CardSavePhase::Idle)
@@ -810,9 +827,12 @@ void OpenRewindBar(OverlayState& ov)
     {
         return;
     }
-    if (ov.cfg.vanilla)
+    if (AssistsLocked(ov))
     {
-        PushToast(ov, "Rewind is unavailable in vanilla mode", theme::kAccent);
+        PushToast(ov,
+                  ov.cfg.vanilla ? "Rewind is unavailable in vanilla mode"
+                                 : "Rewind is disabled in Hardcore mode",
+                  theme::kAccent);
         return;
     }
     if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
@@ -956,7 +976,7 @@ float RewindBufferedSeconds(const OverlayState& ov) noexcept
 void MaybeCaptureRewindSnapshot(OverlayState& ov)
 {
     core::RewindBuffer* rewind = ActiveRewind(ov);
-    if (ov.cfg.vanilla || ov.cfg.machine == nullptr || ov.cfg.settings == nullptr ||
+    if (AssistsLocked(ov) || ov.cfg.machine == nullptr || ov.cfg.settings == nullptr ||
         rewind == nullptr || !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
     {
         return;

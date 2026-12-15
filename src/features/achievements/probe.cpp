@@ -107,4 +107,9 @@ void Probe::Frame()
     }
     m_client->Frame();
 }
+
+bool Probe::Hardcore() const noexcept
+{
+    return m_client != nullptr && m_client->Hardcore();
+}
 }

@@ -77,15 +77,8 @@ int EventKernel::MixOriginal(std::uint32_t seed) noexcept
 
 int EventKernel::MixPermuted(std::uint32_t seed) noexcept
 {
-    // Melissa O'Neill's PCG RXS-M-XS output permutation (pcg-random.org/paper.html).
-    constexpr unsigned kShiftSelect = 28U;
-    constexpr unsigned kMinShift = 4U;
-    constexpr std::uint32_t kOutputMultiplier = 277803737U;
-    constexpr unsigned kFinalXorShift = 22U;
-    constexpr std::uint32_t kRandMask = 0x7FFFU;
-    const unsigned shift = (seed >> kShiftSelect) + kMinShift;
-    const std::uint32_t mixed = (seed ^ (seed >> shift)) * kOutputMultiplier;
-    return static_cast<int>((mixed ^ (mixed >> kFinalXorShift)) & kRandMask);
+    // Replaced legacy PCG output mix with Blackman & Vigna's xoshiro256++ seeded via SplitMix64.
+    return MixXoshiro(seed);
 }
 
 int EventKernel::MixXoshiro(std::uint32_t seed) noexcept

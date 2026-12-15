@@ -417,6 +417,7 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
                           app.options.victory_seed);
     }
 #endif
+    SyncSessionAssistPolicy(app);
     ApplyGameFixes(app);
     const auto before = BeforeFeedback(app);
     const auto step = machine.RunVBlank(pads);
@@ -424,6 +425,7 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
     {
         PlayImpact(app, before);
         app.achievements.Frame();
+        SyncSessionAssistPolicy(app);
     }
     return step;
 }
@@ -516,6 +518,10 @@ unsigned TitleLoadSpeed(const Session& app)
 
 unsigned FastForwardSpeed(const Session& app)
 {
+    if (SessionAssistsLocked(app))
+    {
+        return 1U;
+    }
     const unsigned turbo = TurboSpeed(app);
     if (turbo != 0U)
     {
@@ -527,7 +533,8 @@ unsigned FastForwardSpeed(const Session& app)
 
 bool IsFastForwardUncapped(const Session& app)
 {
-    return app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped();
+    return !SessionAssistsLocked(app) &&
+           (app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped());
 }
 
 unsigned AudioDecimationFor(const Session& app, bool uncapped)
@@ -656,7 +663,7 @@ public:
         frontend::PollHostEvents();
         m_router = app.input.PollRouter();
         const auto input_done = std::chrono::steady_clock::now();
-        if (!app.options.vanilla)
+        if (!SessionAssistsLocked(app))
         {
             app.overlay.PollFastForward(m_router);
         }
@@ -865,9 +872,11 @@ private:
             }
             step_pads.port1 = m_app.overlay.FilterTitleSettingsPad(step_pads.port1);
         }
-        step_pads.port1 = m_turbo_confirm.Apply(
-            step_pads.port1, live_input && Windowed(m_app.options) && m_app.settings.turbo_confirm,
-            m_app.frame, psx::PadBit::kCross);
+        step_pads.port1 =
+            m_turbo_confirm.Apply(step_pads.port1,
+                                  !SessionAssistsLocked(m_app) && live_input &&
+                                      Windowed(m_app.options) && m_app.settings.turbo_confirm,
+                                  m_app.frame, psx::PadBit::kCross);
         return step_pads;
     }
 
@@ -925,7 +934,7 @@ private:
 
 void ApplyGameFixes(const Session& app)
 {
-    if (app.game->apply_text_fixes && !app.options.vanilla)
+    if (app.game->apply_text_fixes && !SessionAssistsLocked(app))
     {
         app.game->apply_text_fixes(app.settings.fix_desert_notes);
     }

@@ -50,6 +50,10 @@ extern "C"
         int desert_clock;
         int desert_days;
         int desert_night;
+        int desert_heading_idx;
+        int desert_tile_x;
+        int desert_tile_y;
+        int desert_oasis_cleared;
         int chests_opened;
         int search_spots_found;
     } Bof3QolFieldTelemetry;
@@ -82,6 +86,10 @@ extern "C"
     int Bof3QolSetMasterLessons(const uint8_t* rows, size_t size);
     int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out);
     void Bof3QolResetTelemetry(void);
+    void Bof3QolSetDesertCompass(int enabled);
+    int Bof3QolDesertCompassEnabled(void);
+    const char* Bof3QolCompassName(int dir_idx);
+    const char* Bof3QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared);
     int Bof3QolFormatPanel(char lines[kBof3QolPanelLines][kBof3QolPanelLineBytes]);
 
 #ifdef __cplusplus

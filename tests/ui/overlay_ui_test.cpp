@@ -27,6 +27,7 @@
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
+#include "ui/screens/pocket_guide.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
@@ -47,6 +48,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -1612,10 +1614,10 @@ void TestModsMenuNavigation()
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
-    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Gameplay);
-    FocusRowByPad(canvas, ov, kTabGameplay, "Mods");
-    const int parent_focus = ov.menu.focus[kTabGameplay];
-    const float parent_scroll = ov.menu.scroll[1];
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
+    FocusRowByPad(canvas, ov, kTabPlay, "Mods");
+    const int parent_focus = ov.menu.focus[kTabPlay];
+    const float parent_scroll = ov.menu.scroll[kTabPlay];
     StepMenuPad(canvas, ov, kOk);
     CHECK(ov.menu.sub_view == ui::SubViewKind::Mods && ov.menu.sub_focus == 0);
 
@@ -1632,8 +1634,8 @@ void TestModsMenuNavigation()
     CHECK(!enabled.back());
     CHECK(!ov.toasts.empty() && ov.toasts.back().text == "Could not enable Test Mod 24");
     StepMenuPad(canvas, ov, kBack);
-    CHECK(ov.menu.sub_view == ui::SubViewKind::None && ov.menu.focus[kTabGameplay] == parent_focus);
-    CHECK(ov.menu.scroll[1] == parent_scroll);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None && ov.menu.focus[kTabPlay] == parent_focus);
+    CHECK(ov.menu.scroll[kTabPlay] == parent_scroll);
     StepMenuPad(canvas, ov, kOk);
     CHECK(ov.menu.sub_view == ui::SubViewKind::Mods && ov.menu.sub_focus == 0 &&
           ov.menu.sub_scroll == 0.0F);
@@ -1716,8 +1718,8 @@ void TestInternalsModDisclosure()
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
-    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Gameplay);
-    FocusRowByPad(canvas, ov, 1, "Mods");
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
+    FocusRowByPad(canvas, ov, kTabPlay, "Mods");
     StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kOk);
     CHECK(ov.menu.dialog && !accepted && !enabled);
@@ -1736,7 +1738,7 @@ void TestModsMenuAvailability()
     OverlayState ov;
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(!HasRowLabel(model[kTabGameplay], "Mods"));
+    CHECK(!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods"));
 
     ov.cfg.mod_count = [] { return std::size_t{0}; };
     ov.cfg.mod_name = [](std::size_t /*index*/) { return std::string{}; };
@@ -1746,8 +1748,8 @@ void TestModsMenuAvailability()
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
-    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Gameplay);
-    FocusRowByPad(canvas, ov, kTabGameplay, "Mods");
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
+    FocusRowByPad(canvas, ov, kTabPlay, "Mods");
     StepMenuPad(canvas, ov, kOk);
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Mods" && model.sub_rows.size() == 1U);
@@ -1760,7 +1762,7 @@ void TestModsMenuAvailability()
 
     ov.cfg.vanilla = true;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(!HasRowLabel(model[kTabGameplay], "Mods"));
+    CHECK(!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods"));
     CHECK(ov.menu.sub_view == ui::SubViewKind::None && model.sub_rows.empty());
     gui.End();
 }
@@ -1843,11 +1845,11 @@ void TestModsRuntimeSettings()
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
     ov.menu_alpha = 1.0F;
-    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Gameplay);
+    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
 
     constexpr ui::Vec2 kSize{640.0F, 360.0F};
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(kSize, 1.0F, {}));
-    FocusRowByPad(canvas, ov, kTabGameplay, "Mods");
+    FocusRowByPad(canvas, ov, kTabPlay, "Mods");
     const auto step = [&](ui::NavMask nav)
     {
         gui.Begin(kSize);
@@ -1861,7 +1863,7 @@ void TestModsRuntimeSettings()
     CHECK(ov.menu.sub_view == ui::SubViewKind::Mods && applied == startup_applies);
     ui::Model model;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_rows.size() == 1U && model.sub_rows.front().help == "Changes video settings.");
+    CHECK(!model.sub_rows.empty() && model.sub_rows.front().help == "Changes video settings.");
     step(kOk);
     CHECK(enabled && applied == startup_applies + 1);
     CHECK(frontend::MotionInterpolationEnabled());
@@ -2047,10 +2049,22 @@ void TestGameFixes()
           model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) !=
           model.sub_rows.end());
+    ov.menu.tab = kTabGameplay;
     ov.menu.ShowSubView(ui::SubViewKind::Boosters);
-    ov.menu.cheat_groups[1] = true;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Cheats");
+    const auto battle_sub = std::ranges::find(model.sub_rows, "Combat & Survival", &ui::Row::label);
+    CHECK(battle_sub != model.sub_rows.end() && battle_sub->kind == ui::Row::Kind::SubView);
+    if (battle_sub != model.sub_rows.end())
+    {
+        battle_sub->run();
+    }
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::CheatsBattle);
+    CHECK(model.sub_title == "Combat & Survival");
+    CHECK(model.sub_breadcrumb == "Gameplay > Cheats");
+    CHECK(std::ranges::find(model.sub_rows, "Rewards & EXP", &ui::Row::label) ==
+          model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
           model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) ==
@@ -3975,20 +3989,52 @@ void CheckPartyEditorBack(OverlayState& ov)
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
-    ov.menu.ShowSubView(ui::SubViewKind::Boosters);
+    ov.menu.tab = kTabGameplay;
+    ov.menu.ShowSubView(ui::SubViewKind::None);
     overlay_detail::BuildMenuModel(ov, model);
-    const auto pe_it = std::ranges::find(model.sub_rows, "Party Editor", &ui::Row::label);
-    const int pe_idx = static_cast<int>(pe_it - model.sub_rows.begin());
-    ov.menu.sub_focus = pe_idx;
+    const auto pe_it = std::ranges::find(model[kTabGameplay].rows, "Party Editor", &ui::Row::label);
+    CHECK(pe_it != model[kTabGameplay].rows.end());
+    const int pe_idx = static_cast<int>(pe_it - model[kTabGameplay].rows.begin());
+    ov.menu.focus[kTabGameplay] = pe_idx;
     pe_it->run();
     CHECK(ov.menu.sub_view == ui::SubViewKind::PartyEditor && ov.menu.sub_focus == 0);
     overlay_detail::BuildMenuModel(ov, model);
     ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Back), ui::Mouse{});
-    CHECK(ov.menu.sub_view == ui::SubViewKind::Boosters && ov.menu.sub_focus == pe_idx);
-    overlay_detail::BuildMenuModel(ov, model);
-    ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Back), ui::Mouse{});
-    CHECK(ov.menu.sub_view == ui::SubViewKind::None);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::None && ov.menu.focus[kTabGameplay] == pe_idx);
     gui.End();
+}
+
+void CheckPartyEditorLayoutNoTruncate(const ui::Model& model, const ui::MenuState& menu)
+{
+    Gui gui;
+    const ui::Vec2 size{1024.0F, 768.0F};
+    gui.Begin(size);
+    const auto frame = ui::MakeFrame(size, 1.0F, {});
+    const ui::Canvas canvas(gui.backend.get(), frame);
+    const ui::Layout lay = ui::ComputeLayout(canvas, model, menu);
+    CHECK(!lay.rows.empty() && lay.footer.y1 <= frame.Safe().y1);
+    const ui::RowBox& char_box = lay.rows.front();
+    const float inner_w = char_box.arrow_r.x0 - char_box.arrow_l.x1;
+    CHECK(ui::FitUiText(canvas, "Garr (Lv.13)", lay.font, inner_w, theme::MakeNeutralTheme(),
+                        true) == "Garr (Lv.13)");
+    gui.End();
+}
+
+void CheckLevelLockAllSubView(OverlayState& ov, Settings& settings, ui::Model& model)
+{
+    const ui::Row* lock_sub = FindSubRowByLabel(model, "Per-Character Level Lock");
+    CHECK(lock_sub != nullptr && lock_sub->kind == ui::Row::Kind::SubView);
+    lock_sub->run();
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::CheatsLevelLock);
+    const ui::Row* lock_all_row = FindSubRowByLabel(model, "Level Lock (All)");
+    CHECK(lock_all_row != nullptr && lock_all_row->get() == 0);
+    lock_all_row->set(1);
+    CHECK(settings.cheats.level_lock == 0xFF);
+    lock_all_row->set(0);
+    CHECK(settings.cheats.level_lock == 0);
+    ov.menu.PopSubView();
+    overlay_detail::BuildMenuModel(ov, model);
 }
 
 void TestPartyEditorSubView()
@@ -4004,18 +4050,16 @@ void TestPartyEditorSubView()
 
     ui::Model model{};
     overlay_detail::BuildMenuModel(ov, model);
-    const ui::Row* pe_row = FindSubRowByLabel(model, "Party Editor");
-    CHECK(pe_row != nullptr && pe_row->kind == ui::Row::Kind::SubView);
-    const ui::Row* lock_all_row = FindSubRowByLabel(model, "Level Lock (All)");
-    CHECK(lock_all_row != nullptr && lock_all_row->get() == 0);
-    lock_all_row->set(1);
-    CHECK(settings.cheats.level_lock == 0xFF);
-    lock_all_row->set(0);
-    CHECK(settings.cheats.level_lock == 0);
-
-    pe_row->run();
+    CheckLevelLockAllSubView(ov, settings, model);
+    CHECK(FindSubRowByLabel(model, "Party Editor") == nullptr);
+    ov.menu.ShowSubView(ui::SubViewKind::None);
+    ov.menu.tab = kTabGameplay;
+    overlay_detail::BuildMenuModel(ov, model);
+    const auto pe_it = std::ranges::find(model[kTabGameplay].rows, "Party Editor", &ui::Row::label);
+    CHECK(pe_it != model[kTabGameplay].rows.end() && pe_it->kind == ui::Row::Kind::SubView);
+    pe_it->run();
     CHECK(ov.menu.sub_view == ui::SubViewKind::PartyEditor);
-    CHECK(ov.menu.parent_sub_view == ui::SubViewKind::Boosters);
+    CHECK(ov.menu.parent_sub_view == ui::SubViewKind::None);
 
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Party Editor");
@@ -4028,6 +4072,7 @@ void TestPartyEditorSubView()
 
     CheckPartyLevelRows(model);
     CheckPartyStatRows(model);
+    CheckPartyEditorLayoutNoTruncate(model, ov.menu);
     CheckPartyEditorBack(ov);
 }
 
@@ -4480,10 +4525,602 @@ void TestFontAtlasCacheFitAndDirtyRect()
     }
 }
 
+void CheckShopPriceSliders(const ui::Model& model, Settings& settings)
+{
+    const auto buy =
+        std::ranges::find(model.sub_rows, "cheats.shop_buy_percent", &ui::Row::setting_id);
+    const auto sell =
+        std::ranges::find(model.sub_rows, "cheats.shop_sell_percent", &ui::Row::setting_id);
+    CHECK(buy != model.sub_rows.end() && sell != model.sub_rows.end());
+    CHECK(buy->min == 25 && buy->max == 300 && buy->get() == 100);
+    CHECK(sell->min == 25 && sell->max == 300 && sell->get() == 100);
+    buy->set(25);
+    sell->set(25);
+    CHECK(settings.cheats.shop_buy_percent == 25 && settings.cheats.shop_sell_percent == 25);
+    buy->set(300);
+    sell->set(300);
+    CHECK(settings.cheats.shop_buy_percent == 300 && settings.cheats.shop_sell_percent == 300);
+    buy->set(100);
+    sell->set(100);
+}
+
+void CheckCheatAndQolRows(OverlayState& ov, Settings& settings)
+{
+    ui::Model model{};
+    ov.menu.tab = kTabGameplay;
+    ov.menu.ShowSubView(ui::SubViewKind::QualityOfLife);
+    overlay_detail::BuildMenuModel(ov, model);
+    for (const std::string_view id :
+         {"gameplay.loading_turbo", "qol.fast_cd_load", "qol.desert_compass", "qol.fairy_speed"})
+    {
+        CHECK(std::ranges::find(model.sub_rows, id, &ui::Row::setting_id) != model.sub_rows.end());
+    }
+
+    ov.menu.ShowSubView(ui::SubViewKind::Boosters);
+    ov.menu.ShowSubView(ui::SubViewKind::CheatsBattle, ui::SubViewKind::Boosters);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(model.sub_breadcrumb == "Gameplay > Cheats" && model.sub_title == "Combat & Survival");
+    CHECK(FindSubRowByLabel(model, "Per-Character Level Lock") == nullptr);
+    CHECK(std::ranges::find(model.sub_rows, "cheats.second_wind", &ui::Row::setting_id) ==
+          model.sub_rows.end());
+    const auto rng_it = std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id);
+    CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Lively / Chaotic RNG");
+    rng_it->set(2);
+    CHECK(settings.rng_mode == machine::RngMode::XoshiroMix);
+    rng_it->set(0);
+    CHECK(settings.rng_mode == machine::RngMode::Original);
+    const auto dmg =
+        std::ranges::find(model.sub_rows, "cheats.uncapped_damage", &ui::Row::setting_id);
+    const auto magic =
+        std::ranges::find(model.sub_rows, "cheats.magic_int_boost", &ui::Row::setting_id);
+    CHECK(dmg != model.sub_rows.end() && magic != model.sub_rows.end());
+    dmg->set(1);
+    magic->set(1);
+    CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_boost);
+
+    ov.menu.ShowSubView(ui::SubViewKind::CheatsExploration, ui::SubViewKind::Boosters);
+    overlay_detail::BuildMenuModel(ov, model);
+    const auto enc =
+        std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
+    CHECK(enc != model.sub_rows.end() && enc->options.size() == 4U);
+    constexpr std::array<int, 4> kRates{0, 50, 100, 200};
+    for (std::size_t i = 0U; i < kRates.size(); ++i)
+    {
+        enc->set(static_cast<int>(i));
+        CHECK(settings.cheats.encounter_rate == kRates[i]);
+    }
+    CheckShopPriceSliders(model, settings);
+}
+
+void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
+{
+    ui::Model model{};
+    ov.menu.tab = kTabGameplay;
+    ov.menu.ShowSubView(ui::SubViewKind::Boosters);
+    overlay_detail::BuildMenuModel(ov, model);
+    const auto lock_it =
+        std::ranges::find(model.sub_rows, "Per-Character Level Lock", &ui::Row::label);
+    CHECK(lock_it != model.sub_rows.end());
+    const int lock_idx = static_cast<int>(lock_it - model.sub_rows.begin());
+    ov.menu.sub_focus = lock_idx;
+    lock_it->run();
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(ov.menu.sub_view == ui::SubViewKind::CheatsLevelLock &&
+          model.sub_breadcrumb == "Gameplay > Cheats" &&
+          FindSubRowByLabel(model, "Combat & Survival") == nullptr);
+    constexpr std::array<std::string_view, 7> kChars = {
+        "Level Lock: Ryu", "Level Lock: Nina", "Level Lock: Garr", "Level Lock: Teepo",
+        "Level Lock: Rei", "Level Lock: Momo", "Level Lock: Peco",
+    };
+    settings.cheats.level_lock = 0;
+    for (std::size_t i = 0U; i < kChars.size(); ++i)
+    {
+        const ui::Row* row = FindSubRowByLabel(model, kChars[i]);
+        CHECK(row != nullptr && row->get() == 0);
+        row->set(1);
+        const unsigned bit = 1U << static_cast<unsigned>(i);
+        CHECK((static_cast<unsigned>(settings.cheats.level_lock) & bit) != 0U && row->get() == 1);
+    }
+    CHECK(settings.cheats.level_lock == 0x7F);
+    for (const std::string_view label : kChars)
+    {
+        FindSubRowByLabel(model, label)->set(0);
+    }
+    CHECK(settings.cheats.level_lock == 0);
+    ov.menu.PopSubView();
+    CHECK(ov.menu.sub_view == ui::SubViewKind::Boosters && ov.menu.sub_focus == lock_idx);
+
+    ov.menu.ShowSubView(ui::SubViewKind::Mods);
+    overlay_detail::BuildMenuModel(ov, model);
+    const ui::Row* native_row = FindSubRowByLabel(model, "Allow Native Code Mods");
+    CHECK(native_row != nullptr && !native_row->confirm.empty() && !settings.allow_native_mods);
+    native_row->run();
+    CHECK(settings.allow_native_mods);
+    overlay_detail::BuildMenuModel(ov, model);
+    native_row = FindSubRowByLabel(model, "Allow Native Code Mods");
+    CHECK(native_row != nullptr && native_row->confirm.empty());
+    native_row->run();
+    CHECK(!settings.allow_native_mods);
+}
+
+void CheckActiveModsBannerAndLegacyMigration()
+{
+    Settings settings{};
+    OverlayState ov{};
+    ov.cfg.settings = &settings;
+    bool mod_on = true;
+    ov.cfg.mod_count = [] { return std::size_t{1}; };
+    ov.cfg.mod_name = [](std::size_t) { return std::string("Second Wind"); };
+    ov.cfg.mod_enabled = [&mod_on](std::size_t) { return mod_on; };
+    ov.cfg.toggle_mod = [&mod_on](std::size_t) { return (mod_on = !mod_on, true); };
+
+    ui::Model model{};
+    ov.menu.ShowSubView(ui::SubViewKind::Boosters);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(!model.sub_rows.empty() && model.sub_rows.front().kind == ui::Row::Kind::Header &&
+          model.sub_rows.front().label.contains("Active Mods (1): Second Wind"));
+
+    mod_on = false;
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(!model.sub_rows.empty() && model.sub_rows.front().kind != ui::Row::Kind::Header);
+
+    ov.menu.ShowSubView(ui::SubViewKind::CheatsRewards, ui::SubViewKind::Boosters);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(std::ranges::find(model.sub_rows, "cheats.shared_training", &ui::Row::setting_id) ==
+          model.sub_rows.end());
+
+    const auto temp = test_util::MakeTempDir("bof3-legacy-cheats");
+    const auto cfg_path = temp / "bof3.toml";
+    {
+        std::ofstream out(cfg_path);
+        out << "[cheats]\nsecond_wind = true\nshared_training = true\n";
+    }
+    const Settings migrated = ReadSettings(cfg_path);
+    CHECK(migrated.cheats.post_battle_recovery == 3 && !migrated.cheats.second_wind);
+    CHECK(migrated.cheats.bench_exp_percent == 50 && !migrated.cheats.shared_training);
+    std::filesystem::remove_all(temp);
+}
+
+void TestPerCharLevelLockAndQolToggles()
+{
+    Settings settings{};
+    OverlayState ov{};
+    ov.cfg.settings = &settings;
+    ov.cfg.mod_count = [] { return std::size_t{0}; };
+    ov.cfg.mod_name = [](std::size_t) { return std::string{}; };
+    ov.cfg.mod_enabled = [](std::size_t) { return false; };
+    ov.cfg.toggle_mod = [](std::size_t) { return false; };
+    CheckCheatAndQolRows(ov, settings);
+    CheckPerCharLevelLockAndNativeMods(ov, settings);
+    CheckActiveModsBannerAndLegacyMigration();
+}
+
+void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)
+{
+    static machine::CheatFrame s_last_cheat_frame{};
+    cheats.BindApply([](const machine::CheatFrame& f) { s_last_cheat_frame = f; });
+    cheats.SetSettings(settings.cheats);
+    cheats.Enable();
+    CHECK(cheats.IsEnabled());
+    cheats.BeforeFrame();
+    CHECK(s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_boost &&
+          s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0x7FU);
+
+    cheats.SetHardcoreLocked(true);
+    CHECK(cheats.IsHardcoreLocked() && !cheats.IsEnabled());
+    cheats.Enable();
+    CHECK(!cheats.IsEnabled());
+    cheats.RequestRestoreParty();
+    cheats.RequestMaxZenny();
+    cheats.BeforeFrame();
+    CHECK(!s_last_cheat_frame.uncapped_damage && !s_last_cheat_frame.magic_int_boost &&
+          !s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0U &&
+          s_last_cheat_frame.encounter_rate_percent == 100 &&
+          s_last_cheat_frame.shop_buy_percent == 100 &&
+          s_last_cheat_frame.shop_sell_percent == 100 && !s_last_cheat_frame.restore_party &&
+          !s_last_cheat_frame.max_currency);
+}
+
+void CheckHardcoreOverlayLockout(Settings& settings, CCheats& cheats)
+{
+    OverlayState ov{};
+    ov.cfg.settings = &settings;
+    ov.cfg.cheats = &cheats;
+    ov.cfg.ra_hardcore = true;
+    ov.cfg.mod_count = [] { return std::size_t{1}; };
+    ov.cfg.mod_name = [](std::size_t) { return std::string("Mod"); };
+    ov.cfg.mod_enabled = [](std::size_t) { return false; };
+    ov.cfg.toggle_mod = [](std::size_t) { return true; };
+
+    ui::Model model{};
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(overlay_detail::AssistsLocked(ov));
+    CHECK(!HasRowLabel(model[kTabPlay], "Save States") &&
+          !HasRowLabel(model[kTabPlay], "Rewind Timeline") &&
+          !HasRowLabel(model[kTabPlay], "Mods") && HasRowLabel(model[kTabPlay], "Pocket Guide"));
+    CHECK(!HasRowLabel(model[kTabGameplay], "Cheats") &&
+          !HasRowLabel(model[kTabGameplay], "Quality of Life") &&
+          !HasRowLabel(model[kTabGameplay], "Mods"));
+
+    overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::ToggleFastForward);
+    overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::OpenRewind);
+    CHECK(!ov.fast_forward_active && ov.mode == OverlayMode::Hidden);
+    overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::TogglePocketGuide);
+    CHECK(ov.mode == OverlayMode::PocketGuide);
+    overlay_detail::CloseAllMenus(ov);
+
+    ui::ConsoleState con{};
+    ui::ExecuteConsoleCommand(con, "heal_party", ov);
+    CHECK(!con.output.empty() && con.output.back().contains("disabled"));
+    settings.cheats.uncapped_damage = false;
+    ui::ExecuteConsoleCommand(con, "set cheats.uncapped_damage true", ov);
+    CHECK(!settings.cheats.uncapped_damage);
+
+    ov.cfg.ra_hardcore = false;
+    bool live_hc = false;
+    ov.cfg.is_hardcore = [&live_hc] { return live_hc; };
+    CHECK(!overlay_detail::AssistsLocked(ov));
+    live_hc = true;
+    CHECK(overlay_detail::AssistsLocked(ov));
+}
+
+void TestHardcoreAndVanillaLockout()
+{
+    Settings settings{};
+    settings.cheats.uncapped_damage = true;
+    settings.cheats.magic_int_boost = true;
+    settings.cheats.desert_compass = true;
+    settings.cheats.level_lock = 0x7F;
+    settings.cheats.encounter_rate = 0;
+    settings.cheats.fairy_speed = 5;
+    settings.cheats.learn_rate_mode = 3;
+    settings.cheats.shop_buy_percent = 300;
+    settings.cheats.shop_sell_percent = 25;
+    settings.rng_mode = machine::RngMode::XoshiroMix;
+    settings.allow_native_mods = true;
+    settings.rewind_enabled = true;
+
+    CCheats cheats;
+    CheckHardcoreCheatsFeature(settings, cheats);
+    CheckHardcoreOverlayLockout(settings, cheats);
+}
+
+bool SectionHasToken(const ui::CodexSection& sec, std::string_view token)
+{
+    return std::ranges::any_of(sec.lines,
+                               [token](std::string_view line) { return line.contains(token); });
+}
+
+void CheckBuiltInCodexAndWrap()
+{
+    const auto sections = ui::BuiltInCodexSections();
+    CHECK(sections.size() == 6U);
+    bool found_east = false;
+    bool found_infinity = false;
+    bool found_bunyan = false;
+    for (const ui::CodexSection& sec : sections)
+    {
+        CHECK(!sec.id.empty() && !sec.title.empty() && !sec.lines.empty());
+        found_east = found_east || (sec.id == "desert" && SectionHasToken(sec, "EAST"));
+        found_infinity = found_infinity || (sec.id == "genes" && SectionHasToken(sec, "Infinity"));
+        found_bunyan = found_bunyan || (sec.id == "masters" && SectionHasToken(sec, "Bunyan"));
+    }
+    CHECK(found_east && found_infinity && found_bunyan);
+
+    const std::vector<std::string> raw = {
+        "Short line",
+        "One two three four five six seven eight nine ten eleven twelve",
+        "SupercalifragilisticexpialidociousTokenWithoutSpaces",
+    };
+    const auto wrapped = ui::WrapMonospaceLines(raw, 24U);
+    CHECK(wrapped.size() >= 5U);
+    CHECK(std::ranges::all_of(wrapped, [](const ui::WrappedGuideLine& wl)
+                              { return wl.text.size() <= 24U; }));
+}
+
+std::filesystem::path CreateTestGuidesDir(const std::filesystem::path& temp)
+{
+    const auto guides_dir = temp / "guides";
+    std::filesystem::create_directories(guides_dir);
+    std::ofstream wt(guides_dir / "walkthrough.txt");
+    for (int i = 1; i <= 40; ++i)
+    {
+        wt << "Step " << i << ": Explore Wyndia and check Manillo fishing spots.\n";
+    }
+    wt << "Secret Boss Tip: Bring Kaiser Dragon with Radiance and Trance!\n";
+    std::ofstream md(guides_dir / "masters.md");
+    md << "# Masters Notes\nBunyan gives +2 PWR and +2 HP.\nMeryleep gives +2 AGL.\n";
+    std::ofstream png(guides_dir / "ignored.png");
+    png << "not a text guide";
+    return guides_dir;
+}
+
+int CheckPocketGuideSession(const ui::Canvas& canvas, const Keybindings& bindings,
+                            const std::filesystem::path& guides_dir,
+                            const std::filesystem::path& bookmarks_file)
+{
+    const theme::UiTheme ui_theme = theme::MakeNeutralTheme();
+    auto guide = std::make_unique<ui::PocketGuideState>();
+    guide->Open({guides_dir}, bookmarks_file);
+    CHECK(guide->tab == ui::PocketGuideTab::Codex && !guide->in_reader &&
+          guide->files.size() == 2U);
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Down), {}, ui_theme) &&
+          guide->codex_section == 1 && !guide->in_reader);
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Confirm), {}, ui_theme) &&
+          guide->in_reader);
+    ui::DrawPocketGuide(canvas, *guide, ui::Device::Keyboard, bindings, ui_theme);
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
+          !guide->in_reader && guide->codex_section == 1);
+
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabNext), {}, ui_theme) &&
+          guide->tab == ui::PocketGuideTab::LocalGuides);
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabNext), {}, ui_theme) &&
+          guide->tab == ui::PocketGuideTab::Codex);
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabPrev), {}, ui_theme) &&
+          guide->tab == ui::PocketGuideTab::LocalGuides);
+
+    guide->SelectFile(1);
+    guide->OpenReader();
+    guide->SetSearchQuery("Kaiser", true);
+    CHECK(guide->search_matches.size() == 1U);
+    guide->SetSearchQuery("", false);
+    const ui::PocketGuideLayout lay = ui::ComputePocketGuideLayout(canvas, *guide, ui_theme);
+    const ui::Vec2 mid{(lay.content.x0 + lay.content.x1) * 0.5F,
+                       (lay.content.y0 + lay.content.y1) * 0.5F};
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, 0U, {mid, false, false, -3.0F}, ui_theme));
+    const int saved_scroll = guide->CurrentScroll();
+    CHECK(saved_scroll > 0);
+    ui::DrawPocketGuide(canvas, *guide, ui::Device::Keyboard, bindings, ui_theme);
+
+    guide->search_active = true;
+    ui::TextInputEvent esc_ev{};
+    esc_ev.escape = true;
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, esc_ev, 0U, {}, ui_theme) &&
+          !guide->search_active);
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
+          !guide->in_reader && guide->file_index == 1);
+    CHECK(ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme));
+    guide->FlushBookmarks();
+    CHECK(std::filesystem::exists(bookmarks_file));
+    return saved_scroll;
+}
+
+void CheckPocketGuideInteraction(const std::filesystem::path& guides_dir,
+                                 const std::filesystem::path& bookmarks_file)
+{
+    Gui gui;
+    const ui::Vec2 size{1024.0F, 640.0F};
+    gui.Begin(size);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
+    const Keybindings bindings = DefaultKeybindings();
+    const int saved_scroll = CheckPocketGuideSession(canvas, bindings, guides_dir, bookmarks_file);
+
+    auto reopened = std::make_unique<ui::PocketGuideState>();
+    reopened->Open({guides_dir}, bookmarks_file);
+    CHECK(reopened->tab == ui::PocketGuideTab::LocalGuides && reopened->file_index == 1 &&
+          reopened->CurrentScroll() == saved_scroll);
+    gui.End();
+}
+
+void TestPocketGuideCodexAndLocalReader()
+{
+    CheckBuiltInCodexAndWrap();
+    const auto temp = test_util::MakeTempDir("bof3-pocket-guide");
+    const auto guides_dir = CreateTestGuidesDir(temp);
+    const std::array<std::filesystem::path, 1> dirs{guides_dir};
+    const auto scanned = ui::ScanLocalGuides(dirs);
+    CHECK(scanned.size() == 2U && scanned[0].name == "masters.md" &&
+          scanned[1].name == "walkthrough.txt");
+    CheckPocketGuideInteraction(guides_dir, temp / "guide_bookmarks.toml");
+    std::filesystem::remove_all(temp);
+}
+
+void CheckNavRepeatCadence()
+{
+    ui::NavInput nav;
+    const ui::NavMask down = ui::Bit(ui::NavKey::Down);
+    CHECK(nav.Update(down, 0.016F) == down);
+    for (int i = 0; i < 10; ++i)
+    {
+        CHECK(nav.Update(down, 0.016F) == 0U);
+    }
+    int repeats = 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        repeats += (nav.Update(down, 0.016F) & down) != 0U ? 1 : 0;
+    }
+    CHECK(repeats == 1);
+    int fast_repeats = 0;
+    for (int i = 0; i < 50; ++i)
+    {
+        fast_repeats += (nav.Update(down, 0.010F) & down) != 0U ? 1 : 0;
+    }
+    CHECK(fast_repeats >= 6);
+    CHECK(nav.Update(0U, 0.016F) == 0U && nav.Update(down, 0.016F) == down);
+    for (int i = 0; i < 10; ++i)
+    {
+        CHECK(nav.Update(down, 0.016F) == 0U);
+    }
+}
+
+void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
+{
+    ui::NavInput nav;
+    const ui::NavMask right = ui::Bit(ui::NavKey::Right);
+    CHECK(nav.Update(right, 0.016F) == right && nav.StepMultiplier(right) == 1);
+    bool hit_mid = false;
+    bool hit_fast = false;
+    for (int i = 0; i < 120; ++i)
+    {
+        if (const ui::NavMask f = nav.Update(right, 0.016F); f != 0U)
+        {
+            const int m = nav.StepMultiplier(f);
+            hit_mid = hit_mid || (m == 5);
+            hit_fast = hit_fast || (m == 10);
+        }
+    }
+    CHECK(hit_mid && hit_fast);
+    CHECK(nav.Update(0U, 0.016F) == 0U);
+    CHECK(nav.Update(right, 0.016F) == right && nav.StepMultiplier(right) == 1);
+
+    ui::Model model;
+    int price = 100;
+    model[kTabPlay].rows.push_back(ui::Slider(
+        "Shop Buy Price", 25, 300, 5, "%", [&price] { return price; },
+        [&price](int v) { price = v; }));
+    ui::MenuState st{};
+    st.BeginEdit(0, 100);
+    st.step_multiplier = 1;
+    (void)ui::Update(canvas, model, st, ui::Bit(ui::NavKey::CoarseNext), {});
+    CHECK(price == 125);
+    st.step_multiplier = 10;
+    (void)ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Right), {});
+    CHECK(price == 175);
+    st.step_multiplier = 1;
+    (void)ui::Update(canvas, model, st, ui::Bit(ui::NavKey::CoarsePrev), {});
+    CHECK(price == 150);
+}
+
+void TestNavigationRepeatAndCyclicTabs()
+{
+    CheckNavRepeatCadence();
+    Gui gui;
+    const ui::Vec2 size{640.0F, 360.0F};
+    gui.Begin(size);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
+    CheckSliderHoldRampAndCoarseStep(canvas);
+    MenuFixture fx;
+    ui::MenuState st{};
+    st.tab = 0;
+    (void)ui::Update(canvas, fx.model, st, ui::Bit(ui::NavKey::TabPrev), {});
+    CHECK(st.tab == fx.model.tab_count - 1);
+    (void)ui::Update(canvas, fx.model, st, ui::Bit(ui::NavKey::TabNext), {});
+    CHECK(st.tab == 0);
+
+    st.ShowSubView(ui::SubViewKind::SaveStates);
+    st.save_action = 0;
+    (void)ui::Update(canvas, fx.model, st, ui::Bit(ui::NavKey::TabPrev), {});
+    CHECK(st.save_action == 2);
+    (void)ui::Update(canvas, fx.model, st, ui::Bit(ui::NavKey::TabNext), {});
+    CHECK(st.save_action == 0);
+
+    st.ShowSubView(ui::SubViewKind::None);
+    ui::Model tall;
+    tall[kTabPlay].rows.assign(30U, ui::Action("Item", [] {}));
+    int slider_val = 50;
+    tall[kTabPlay].rows[0] = ui::Slider(
+        "Volume", 0, 100, 10, "%", [&slider_val] { return slider_val; },
+        [&slider_val](int v) { slider_val = v; });
+    st.focus[kTabPlay] = 0;
+    st.BeginEdit(0, 50);
+    CHECK(st.IsEditing());
+    const ui::Layout lay = ui::ComputeLayout(canvas, tall, st);
+    const ui::Vec2 list_mid{(lay.list_frame.x0 + lay.list_frame.x1) * 0.5F,
+                            (lay.list_frame.y0 + lay.list_frame.y1) * 0.5F};
+    (void)ui::Update(canvas, tall, st, 0U, {list_mid, false, false, -2.0F});
+    CHECK(!st.IsEditing());
+    gui.End();
+}
+
+void CheckRowsUnique(std::span<const ui::Row> rows, std::string_view where,
+                     std::set<std::string>& seen_setting_ids)
+{
+    std::set<std::string> local_labels;
+    for (const ui::Row& r : rows)
+    {
+        if (r.kind == ui::Row::Kind::Header)
+        {
+            continue;
+        }
+        CHECK_MSG(local_labels.insert(r.label).second,
+                  "Duplicate row label '" + r.label + "' in " + std::string(where));
+        if (!r.setting_id.empty())
+        {
+            CHECK_MSG(seen_setting_ids.insert(std::string(r.setting_id)).second,
+                      "Duplicate setting_id '" + std::string(r.setting_id) + "' in " +
+                          std::string(where));
+        }
+    }
+}
+
+void CheckRadialSlotChoicesUnique(const OverlayState& ov)
+{
+    const SettingSpec* slot_spec = FindSetting("radial.slot_1");
+    CHECK(slot_spec != nullptr);
+    if (slot_spec == nullptr)
+    {
+        return;
+    }
+    std::set<std::string> radial_names;
+    std::set<std::string> radial_labels;
+    for (const DynamicChoice& c : ov.dynamic_choices.Resolve(*slot_spec))
+    {
+        CHECK_MSG(radial_names.insert(c.config_name).second,
+                  "Duplicate radial config_name: " + c.config_name);
+        CHECK_MSG(radial_labels.insert(c.label).second, "Duplicate radial label: " + c.label);
+    }
+}
+
+void CheckAllSettingsSubViewsUnique(OverlayState& ov, std::set<std::string>& seen_setting_ids)
+{
+    constexpr std::array<ui::SubViewKind, 18> kSettingsSubViews = {
+        ui::SubViewKind::GameFixes,         ui::SubViewKind::QualityOfLife,
+        ui::SubViewKind::Boosters,          ui::SubViewKind::CheatsRewards,
+        ui::SubViewKind::CheatsBattle,      ui::SubViewKind::CheatsSkills,
+        ui::SubViewKind::CheatsExploration, ui::SubViewKind::CheatsMinigames,
+        ui::SubViewKind::CheatsLevelLock,   ui::SubViewKind::CheatsPartyActions,
+        ui::SubViewKind::RecoverySettings,  ui::SubViewKind::DisplayFilters,
+        ui::SubViewKind::TextureSettings,   ui::SubViewKind::DisplayColor,
+        ui::SubViewKind::DisplayHud,        ui::SubViewKind::DisplayExperimental,
+        ui::SubViewKind::StickSettings,     ui::SubViewKind::Mods,
+    };
+    ui::Model model{};
+    for (const ui::SubViewKind kind : kSettingsSubViews)
+    {
+        ov.menu.ShowSubView(kind);
+        overlay_detail::BuildMenuModel(ov, model);
+        CheckRowsUnique(model.sub_rows, "subview:" + model.sub_title, seen_setting_ids);
+    }
+}
+
+void TestZeroDuplicateOverlayEntries()
+{
+    Settings settings{};
+    settings.developer_mode = true;
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    cfg.mod_count = [] { return std::size_t{0}; };
+    cfg.mod_name = [](std::size_t) { return std::string{}; };
+    cfg.mod_enabled = [](std::size_t) { return false; };
+    cfg.toggle_mod = [](std::size_t) { return false; };
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.menu.scene_groups.fill(true);
+
+    std::set<std::string> seen_setting_ids;
+    ui::Model model{};
+    overlay_detail::BuildMenuModel(ov, model);
+    for (int t = 0; t < model.tab_count; ++t)
+    {
+        CheckRowsUnique(model[static_cast<std::size_t>(t)].rows,
+                        "tab:" + model[static_cast<std::size_t>(t)].name, seen_setting_ids);
+    }
+    CheckAllSettingsSubViewsUnique(ov, seen_setting_ids);
+    CheckRadialSlotChoicesUnique(ov);
+    controller.Close();
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
     TestFontAtlasCacheFitAndDirtyRect();
+    TestPerCharLevelLockAndQolToggles();
+    TestHardcoreAndVanillaLockout();
+    TestPocketGuideCodexAndLocalReader();
+    TestNavigationRepeatAndCyclicTabs();
+    TestZeroDuplicateOverlayEntries();
 }
 
 }

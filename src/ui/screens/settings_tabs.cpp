@@ -206,26 +206,20 @@ void AppendGameplayEnhancedRows(OverlayState& ov, Settings& st, ui::Tab& t)
     t.rows.push_back(MakeSubRow(
         ov, "Cheats", ui::SubViewKind::Boosters,
         [&st] { return SectionModifiedSummary(st, "cheats"); },
-        "Rewards, encounters, recovery, RNG, shop prices and the Party Editor."));
-    t.rows.push_back(ui::Header("Saves & Content"));
+        "Rewards, combat & survival, skills, field & shops, minigames and level locks."));
+    if (HasPartyEditor(ov))
+    {
+        t.rows.push_back(MakeSubRow(
+            ov, "Party Editor", ui::SubViewKind::PartyEditor, {},
+            "Edit character levels, base stats, Masters, and move skills to the Skill Note."));
+    }
+    t.rows.push_back(ui::Header("Saves"));
     AddCategory(ov, st, t, ui::SubViewKind::RecoverySettings, "Autosave & Rewind",
                 "Automatic saves, suspend and rewind history.");
     t.rows.push_back(MakeSubRow(
         ov, "Memory Cards", ui::SubViewKind::MemoryCards,
         [&st] { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; },
         "Manage PS1 memory card images."));
-    if (CanManageMods(ov))
-    {
-        t.rows.push_back(MakeSubRow(
-            ov, "Mods", ui::SubViewKind::Mods,
-            [&ov]
-            {
-                return ov.localization.HasTranslations()
-                           ? std::to_string(ov.cfg.mod_count())
-                           : std::format("{} installed", ov.cfg.mod_count());
-            },
-            "Enable or disable installed mods."));
-    }
 }
 
 std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const Settings& st)
@@ -327,11 +321,31 @@ void AddPlayTab(OverlayState& ov, Settings& st, ui::Tab& t)
         "Restart the emulated console from boot."};
     static constexpr CmdRowSpec kExit{"Exit Game", OverlayCommand::ExitGame, "Exit the game?",
                                       "Close the port and return to the desktop."};
-    const bool vanilla = ov.cfg.vanilla;
+    const bool locked = AssistsLocked(ov);
     t.rows.push_back(LocalizeAction(ov.localization, "action.resume", MakeCommandRow(ov, kResume)));
-    if (!vanilla)
+    if (!locked)
     {
         AppendQuickActions(ov, st, t.rows);
+    }
+    if (!ov.cfg.vanilla)
+    {
+        static constexpr CmdRowSpec kGuide{
+            "Pocket Guide", OverlayCommand::TogglePocketGuide, "",
+            "Open the built-in BOF3 Pocket Codex and local guides reader."};
+        t.rows.push_back(
+            LocalizeAction(ov.localization, "action.pocket_guide", MakeCommandRow(ov, kGuide)));
+    }
+    if (CanManageMods(ov))
+    {
+        t.rows.push_back(MakeSubRow(
+            ov, "Mods", ui::SubViewKind::Mods,
+            [&ov]
+            {
+                return ov.localization.HasTranslations()
+                           ? std::to_string(ov.cfg.mod_count())
+                           : std::format("{} installed", ov.cfg.mod_count());
+            },
+            "Enable or disable external .pk4 mod packs."));
     }
     static constexpr CmdRowSpec kShot{"Screenshot", OverlayCommand::TakeScreenshot, "",
                                       "Capture a clean screenshot of the game viewport."};
@@ -347,14 +361,14 @@ void AddPlayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 
 void AddGameplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
 {
-    const bool vanilla = ov.cfg.vanilla;
-    if (!vanilla)
+    const bool locked = AssistsLocked(ov);
+    if (!locked)
     {
         AppendGameplayEnhancedRows(ov, st, t);
     }
     t.rows.push_back(ui::Header("More Options"));
-    AppendSettingById(t.rows, st, "audio.pause_on_focus_loss", vanilla);
-    AppendSettingById(t.rows, st, "gameplay.developer_mode", vanilla);
+    AppendSettingById(t.rows, st, "audio.pause_on_focus_loss", locked);
+    AppendSettingById(t.rows, st, "gameplay.developer_mode", locked);
     t.rows.push_back(LocalizeAction(ov.localization, "action.reset_all",
                                     ui::Action(
                                         "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
