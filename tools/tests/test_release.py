@@ -83,7 +83,7 @@ class ReleasePackagingTest(unittest.TestCase):
                 notices.render_notices(root, include_sdl=False)
 
     @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
-    def test_notices_cover_bundled_deps_and_toggle_imgui(self) -> None:
+    def test_notices_cover_bundled_deps(self) -> None:
         with_default = notices.render_notices(REPO_ROOT, decomp=DECOMP)
         for dep in (
             "Breath of Fire III Decompilation",
@@ -103,9 +103,7 @@ class ReleasePackagingTest(unittest.TestCase):
             "Thanks to Kerok.",
         ):
             self.assertIn(dep, with_default)
-        without_imgui = notices.render_notices(REPO_ROOT, decomp=DECOMP, include_imgui=False)
-        self.assertNotIn("Dear ImGui", without_imgui)
-        self.assertIn("stb", without_imgui)
+        self.assertNotIn("Dear ImGui", with_default)
 
     @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
     def test_repo_notice_matches_generator(self) -> None:

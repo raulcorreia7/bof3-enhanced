@@ -95,9 +95,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(release["jobs"]["ci"]["uses"], "./.github/workflows/check.yml")
         steps = changes_job["steps"]
         checkout = next(step for step in steps if "actions/checkout@" in step.get("uses", ""))
-        self.assertEqual(
-            checkout["if"], "github.event_name == 'pull_request' || github.event_name == 'push'"
-        )
+        self.assertEqual(checkout["if"], "github.event_name == 'pull_request'")
         self.assertEqual(checkout["with"]["fetch-depth"], "2")
         script = next(step["run"] for step in steps if step.get("id") == "filter")
         for event in ("workflow_dispatch", "workflow_call"):
@@ -144,32 +142,3 @@ class WorkflowTest(unittest.TestCase):
                 subprocess.run(["bash", "-ec", script], cwd=work, env=env, check=True)
                 self.assertCountEqual(output.read_text().splitlines(), expected)
                 output.unlink()
-
-    def test_main_prose_push_skips_expensive_platform_ci(self) -> None:
-        workflow = yaml.load(
-            (ROOT / ".github/workflows/check.yml").read_text(), Loader=yaml.BaseLoader
-        )
-        script = next(
-            step["run"]
-            for step in workflow["jobs"]["changes"]["steps"]
-            if step.get("id") == "filter"
-        )
-        with tempfile.TemporaryDirectory() as work:
-            module = Path(work) / "tools/ci_changes.py"
-            module.parent.mkdir()
-            module.write_text(
-                "import os\ndef docs_only(base, head, **kwargs): return os.environ['TEST_DOCS_ONLY'] == 'true'\n"
-            )
-            output = Path(work) / "output"
-            env = dict(
-                os.environ,
-                EVENT_NAME="push",
-                GITHUB_OUTPUT=str(output),
-                BEFORE_SHA=BASE,
-                PUSH_SHA=HEAD,
-                TEST_DOCS_ONLY="true",
-            )
-            subprocess.run(["bash", "-ec", script], cwd=work, env=env, check=True)
-            self.assertCountEqual(
-                output.read_text().splitlines(), ["docs_only=true", "full_ci=false"]
-            )

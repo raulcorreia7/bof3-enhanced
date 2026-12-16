@@ -15,7 +15,6 @@ class NoticeComponent:
     license_name: str
     license_file: str | None = None
     inline_notice: str | None = None
-    optional: bool = False
     sdl_only: bool = False
     game_only: bool = False
     related_files: tuple[str, ...] = ()
@@ -161,13 +160,6 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         license_file="third_party/stb/LICENSE",
     ),
     NoticeComponent(
-        name="Dear ImGui",
-        location="third_party/imgui",
-        license_name="MIT",
-        license_file="third_party/imgui/LICENSE.txt",
-        optional=True,
-    ),
-    NoticeComponent(
         name="Inter Font Family",
         location="embedded in src/ui/toolkit/fonts_data.cpp",
         license_name="OFL-1.1",
@@ -295,7 +287,6 @@ def source_path(repo_root: Path, filename: str, decomp: Path | None) -> Path:
 
 def active_components(
     repo_root: Path,
-    include_imgui: bool | None = None,
     *,
     include_sdl: bool = True,
     scope: str = "all",
@@ -311,13 +302,9 @@ def active_components(
             continue
         if not include_sdl and comp.sdl_only:
             continue
-        if comp.name == "Dear ImGui" and include_imgui is False:
-            continue
         if comp.license_file is not None:
             lic_path = source_path(repo_root, comp.license_file, decomp)
             if not lic_path.is_file():
-                if comp.optional:
-                    continue
                 raise FileNotFoundError(f"Missing required license file: {lic_path}")
         selected.append(comp)
     return selected
@@ -325,7 +312,6 @@ def active_components(
 
 def render_notices(
     repo_root: Path,
-    include_imgui: bool | None = None,
     *,
     include_sdl: bool = True,
     scope: str = "all",
@@ -364,9 +350,7 @@ def render_notices(
             )
         )
     sources: dict[str, str] = {}
-    for comp in active_components(
-        repo_root, include_imgui=include_imgui, include_sdl=include_sdl, scope=scope, decomp=decomp
-    ):
+    for comp in active_components(repo_root, include_sdl=include_sdl, scope=scope, decomp=decomp):
         heading = f"{comp.name} ({comp.location}) [{comp.license_name}]"
         sections.append(heading)
         sections.append("-" * len(heading))
@@ -407,7 +391,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--output", type=Path, help="Output file path")
     parser.add_argument("--check", type=Path, help="Verify file matches generated output")
-    parser.add_argument("--no-imgui", action="store_true", help="Omit optional Dear ImGui notice")
     parser.add_argument("--no-sdl", action="store_true", help="Omit SDL3 and MoltenVK notices")
     parser.add_argument(
         "--scope",
@@ -419,7 +402,6 @@ def main(argv: list[str] | None = None) -> int:
 
     text = render_notices(
         args.repo.resolve(),
-        include_imgui=False if args.no_imgui else None,
         include_sdl=not args.no_sdl,
         scope=args.scope,
         decomp=args.decomp.resolve() if args.decomp is not None else None,
