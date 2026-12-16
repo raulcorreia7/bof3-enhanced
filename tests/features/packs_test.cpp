@@ -10,9 +10,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -238,11 +240,86 @@ bool Rejections()
            !Parse({"game", "--config", "pack:profile.toml"}).parse_error.empty();
 }
 
+bool BuildTestVirtualArchive(std::span<const std::uint8_t> base,
+                             std::span<const machine::ArchiveEntryOverride> overrides,
+                             std::vector<std::uint8_t>& out, std::string& /*error*/)
+{
+    if (overrides.size() != 1U || overrides[0].entry != 1U)
+    {
+        return false;
+    }
+    out.assign(psx::kSectorSize, 0U);
+    std::ranges::copy(base.first(std::min<std::size_t>(base.size(), psx::kSectorSize)),
+                      out.begin());
+    out.insert(out.end(), overrides[0].bytes.begin(), overrides[0].bytes.end());
+    return true;
+}
+
+std::uint32_t s_vemi_mapped_slot = 0U;
+std::uint32_t s_vemi_mapped_lba = 0U;
+
+const machine::NativeHookSeamOps& TestVemiHookOps() noexcept
+{
+    static const machine::NativeHookSeamOps s_ops{
+        .set_emi_slot_lba =
+            [](std::uint32_t emi_id, std::uint32_t lba) noexcept
+        {
+            s_vemi_mapped_slot = emi_id;
+            s_vemi_mapped_lba = lba;
+        },
+        .clear_emi_slot_lbas =
+            []() noexcept
+        {
+            s_vemi_mapped_slot = 0U;
+            s_vemi_mapped_lba = 0U;
+        },
+    };
+    return s_ops;
+}
+
+bool VariableSizeVirtualEmiMount()
+{
+    s_vemi_mapped_slot = 0U;
+    s_vemi_mapped_lba = 0U;
+    const auto options = Parse({"game", "--asset-pack", "assets.pk4"});
+    auto disc = psx::OpenExtractedTree("disc", "BOOT");
+    const auto orig_file = disc ? disc->Find("BIN/PAGE") : std::nullopt;
+    std::vector<engine::AssetReplacement> entries;
+    if (!orig_file || !engine::ReadAssets(options.asset_pack, entries) || entries.empty())
+    {
+        return false;
+    }
+    constexpr std::size_t kGrownSize = std::size_t{psx::kSectorSize} * 2UZ;
+    entries.front().bytes.assign(kGrownSize, std::uint8_t{0xABU});
+
+    machine::Game game = AssetGame();
+    game.build_virtual_archive = &BuildTestVirtualArchive;
+    game.native_hooks = &TestVemiHookOps();
+
+    std::string hash;
+    std::string error;
+    if (!engine::MountAssets(game, disc, std::move(entries), hash, error) || hash.empty())
+    {
+        return false;
+    }
+    const auto vfile = disc->Find("BIN/PAGE");
+    if (!vfile || vfile->lba == orig_file->lba || vfile->size != psx::kSectorSize + kGrownSize)
+    {
+        return false;
+    }
+    const std::array<std::uint32_t, 3> slots{10U, orig_file->lba, 30U};
+    disc->BindSlotLbas(slots);
+    const auto rebuilt = disc->ReadFile("BIN/PAGE");
+    return s_vemi_mapped_slot == 1U && s_vemi_mapped_lba == vfile->lba && rebuilt.has_value() &&
+           rebuilt->size() == vfile->size && (*rebuilt)[psx::kSectorSize] == 0xABU &&
+           rebuilt->back() == 0xABU;
+}
+
 }
 
 int main()
 {
-    if (!Profiles() || !Rejections() || !Assets())
+    if (!Profiles() || !Rejections() || !Assets() || !VariableSizeVirtualEmiMount())
     {
         std::fputs("PK4 settings or validation failed\n", stderr);
         return 1;

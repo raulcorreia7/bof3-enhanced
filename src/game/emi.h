@@ -14,6 +14,7 @@ class IDiscSource;
 
 namespace machine
 {
+struct ArchiveEntryOverride;
 class OverlayRegistry;
 struct ProgramImage;
 }
@@ -38,6 +39,8 @@ public:
     bool Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
                  const EmiLoaderBindings& bindings);
     void ResetPending();
+    void OnNextEntry(std::int32_t emi_slot, std::int32_t entry_slot, std::uint32_t type,
+                     std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t size) noexcept;
     int OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
 
     static EmiLoader* Active() noexcept;
@@ -51,6 +54,8 @@ private:
     machine::OverlayRegistry* m_registry = nullptr;
     EmiLoaderBindings m_bindings{};
     const machine::ProgramImage* m_entry_image = nullptr;
+    std::int32_t m_pending_emi_slot = -1;
+    std::int32_t m_pending_emi_entry = -1;
 };
 
 bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
@@ -85,5 +90,8 @@ struct EmiEntryReplacement
 [[nodiscard]] bool BuildVirtualEmi(std::span<const std::uint8_t> base_archive,
                                    std::span<const EmiEntryReplacement> overrides,
                                    std::vector<std::uint8_t>& out_archive, std::string& error);
+[[nodiscard]] bool BuildVirtualArchive(std::span<const std::uint8_t> base_archive,
+                                       std::span<const machine::ArchiveEntryOverride> overrides,
+                                       std::vector<std::uint8_t>& out_archive, std::string& error);
 
 } // namespace game

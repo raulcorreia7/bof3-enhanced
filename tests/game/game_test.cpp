@@ -408,11 +408,37 @@ void TestAppendedResidentState()
     }
 }
 
+void TestOverlayEmiProvenanceAndHooks()
+{
+    const std::array<machine::ProgramImage, 2> imgs{{
+        {.name = "ov0",
+         .destination = 0x801F0000U,
+         .first_word = 0x1111U,
+         .code_begin = 0x801F0000U,
+         .code_end = 0x801F1000U,
+         .emi_slot = 77,
+         .emi_entry = 1},
+        {.name = "ov1",
+         .destination = 0x801F0000U,
+         .first_word = 0x2222U,
+         .code_begin = 0x801F0000U,
+         .code_end = 0x801F1000U,
+         .emi_slot = 77,
+         .emi_entry = 2},
+    }};
+    const machine::OverlayRegistry reg(imgs);
+    CHECK(reg.FindByEmi(77, 1) != nullptr && std::string_view(reg.FindByEmi(77, 1)->name) == "ov0");
+    CHECK(reg.FindByEmi(77, 2) != nullptr && std::string_view(reg.FindByEmi(77, 2)->name) == "ov1");
+    CHECK(reg.FindByEmi(77, 3) == nullptr);
+    CHECK(reg.FindByEmi(-1, 1) == nullptr);
+}
+
 } // namespace bof3::test
 
 int main()
 {
     bof3::test::TestAppendedResidentState();
+    bof3::test::TestOverlayEmiProvenanceAndHooks();
     bof3::test::TestFieldCameraSampling();
     bof3::test::TestFieldCameraCuts();
     bof3::test::TestFontCorners();

@@ -72,8 +72,16 @@ void RegisterScriptOpcode(int op, HookScriptOpcodeFn fn) noexcept;
 void SetHookScriptOpcodeHandler(HookScriptOpcodeFn fn) noexcept;
 void ClearAllScriptOpcodeHooks() noexcept;
 
+using HookSymbolRegisterFn = int (*)(std::uint32_t guest_addr, HookOverlayFn fn) noexcept;
+using HookSymbolUnregisterFn = void (*)(std::uint32_t guest_addr) noexcept;
+using HookSymbolClearFn = void (*)() noexcept;
+
 void SetHookEmiLoadEntryHandler(HookEmiLoadEntryFn fn) noexcept;
 void ClearHookEmiLoadEntryHandler() noexcept;
+void SetHookEmiSlotLba(std::uint32_t emi_id, std::uint32_t lba) noexcept;
+void ClearHookEmiSlotLbas() noexcept;
+void SetSymbolOverrideHandlers(HookSymbolRegisterFn reg, HookSymbolUnregisterFn unreg,
+                               HookSymbolClearFn clear) noexcept;
 
 void ClearAllUnblockHooks() noexcept;
 [[nodiscard]] const machine::NativeHookSeamOps& NativeHookBindings() noexcept;

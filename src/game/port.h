@@ -25,6 +25,9 @@ int Port_PlayLogoMovie(void);
 void Port_OnFrameBoundary(void);
 void Port_SetResumeSite(uint8_t site);
 int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
+void Port_OnEmiNextEntry(int emi_slot, int entry_slot, uint32_t type, uint32_t load_arg,
+                         uint32_t first_word, uint32_t size);
+uint32_t Port_HookEmiSlotLba(uint32_t emi_id, uint32_t default_lba);
 int Port_ViewportLeft(void);
 int Port_ViewportRight(void);
 #define HOOK_LOGO_MOVIE() Port_PlayLogoMovie()
@@ -52,6 +55,11 @@ int Port_HookScriptOpcode(void* ctx, int op);
 #define HOOK_SCRIPT_OPCODE(ctx, op) Port_HookScriptOpcode((void*)(ctx), (int)(op))
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
+#define HOOK_EMI_NEXT_ENTRY(emi_slot, entry_slot, type, load_arg, first_word, size)                \
+    Port_OnEmiNextEntry((int)(emi_slot), (int)(entry_slot), (uint32_t)(type),                      \
+                        (uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(size))
+#define HOOK_EMI_SLOT_LBA(emi_id, default_lba)                                                     \
+    Port_HookEmiSlotLba((uint32_t)(emi_id), (uint32_t)(default_lba))
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
   #include "field_camera.h"
   #define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                       \
