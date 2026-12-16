@@ -23,7 +23,6 @@ const uint8_t kMasterFixtureAbilities[kMasterFixtureSkills] = {ABILITY_HEAL, ABI
                                                                ABILITY_CURE};
 
 static MasterSkill (*s_skills)[MASTER_SKILL_COUNT];
-static Callback* s_steps;
 static s16* s_messages;
 static u8* s_step;
 static u8* s_sub_step;
@@ -61,12 +60,11 @@ int MasterFixtureSkillEvent(void)
 void MasterFixtureReset(int due)
 {
     s_skills = FindRegion("s_MenuMasterSkills");
-    s_steps = FindRegion("g_MasterMenuStepHandlers");
     s_messages = FindRegion("s_MenuMasterMessageIds");
     s_step = FindRegion("g_MenuMasterStep");
     s_sub_step = FindRegion("g_MenuMasterSubStep");
     s_cursor = FindRegion("g_MenuMasterCursor");
-    CHECK(s_skills && s_steps && s_messages && s_step && s_sub_step && s_cursor);
+    CHECK(s_skills && s_messages && s_step && s_sub_step && s_cursor);
     memset(&g_SaveData, 0, sizeof(g_SaveData));
     memset(&g_Game, 0, sizeof(g_Game));
     memset(s_skills, UINT8_MAX, sizeof(MasterSkill) * MASTER_COUNT * MASTER_SKILL_COUNT);
@@ -89,7 +87,7 @@ void MasterFixtureReset(int due)
 static void Tick(void)
 {
     CHECK(*s_step == MASTER_STEP_LESSON || *s_step == MASTER_STEP_OFFER);
-    s_steps[*s_step]();
+    g_MasterMenuStepHandlers[*s_step]();
 }
 
 static void ExpectMessage(int offset)

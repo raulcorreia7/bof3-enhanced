@@ -19,6 +19,7 @@ extern "C"
     int Port_HookScriptOpcode(void* ctx, int op);
     int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
                              std::uint32_t bytes_left);
+    std::uint32_t Port_HookEmiSlotLba(std::uint32_t emi_id, std::uint32_t default_lba);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -257,6 +258,14 @@ void TestEmiLoadEntryAndVanillaBypass()
     Check(Port_ActivateOverlay(kInterceptAddr, 0U, 2048U) == 0);
     const auto& ops = game::NativeHookBindings();
     Check(ops.set_emi_load_entry != nullptr);
+    Check(ops.set_emi_slot_lba != nullptr && ops.clear_emi_slot_lbas != nullptr);
+    Check(ops.register_symbol_override != nullptr && ops.unregister_symbol_override != nullptr &&
+          ops.clear_symbol_overrides != nullptr);
+    ops.set_emi_slot_lba(77U, 0x100020U);
+    Check(Port_HookEmiSlotLba(77U, 0x1234U) == 0x100020U);
+    Check(Port_HookEmiSlotLba(78U, 0x1234U) == 0x1234U);
+    ops.clear_emi_slot_lbas();
+    Check(Port_HookEmiSlotLba(77U, 0x1234U) == 0x1234U);
     ops.set_emi_load_entry(&CustomEmiHandler);
 
     Check(Port_ActivateOverlay(kInterceptAddr, 0U, 2048U) == 1);

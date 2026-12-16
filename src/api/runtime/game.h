@@ -6,11 +6,13 @@
 #include "runtime/images.h"
 #include "runtime/save_codec.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace modding::v1
 {
@@ -93,6 +95,12 @@ enum class CardSaveReadiness : std::uint8_t
     Unavailable = 9,
 };
 
+struct ArchiveEntryOverride
+{
+    std::size_t entry = 0U;
+    std::span<const std::uint8_t> bytes{};
+};
+
 struct NativeHookSeamOps
 {
     using OverlayFn = void (*)();
@@ -111,6 +119,11 @@ struct NativeHookSeamOps
     void (*register_script_opcode)(int op, ScriptOpcodeFn fn) noexcept = nullptr;
     void (*set_script_opcode_handler)(ScriptOpcodeFn fn) noexcept = nullptr;
     void (*set_emi_load_entry)(EmiLoadEntryFn fn) noexcept = nullptr;
+    void (*set_emi_slot_lba)(std::uint32_t emi_id, std::uint32_t lba) noexcept = nullptr;
+    void (*clear_emi_slot_lbas)() noexcept = nullptr;
+    int (*register_symbol_override)(std::uint32_t guest_addr, OverlayFn fn) noexcept = nullptr;
+    void (*unregister_symbol_override)(std::uint32_t guest_addr) noexcept = nullptr;
+    void (*clear_symbol_overrides)() noexcept = nullptr;
 };
 
 struct Game
@@ -159,6 +172,10 @@ struct Game
     bool (*resolve_asset)(std::string_view path, std::size_t entry,
                           std::span<const std::uint8_t> archive, std::uint32_t& offset,
                           std::uint32_t& size) = nullptr;
+    bool (*build_virtual_archive)(std::span<const std::uint8_t> base_archive,
+                                  std::span<const ArchiveEntryOverride> overrides,
+                                  std::vector<std::uint8_t>& out_archive,
+                                  std::string& error) = nullptr;
     const modding::v1::ScriptBridge* scripts = nullptr;
     void (*set_vanilla_mode)(bool vanilla) noexcept = nullptr;
     const NativeHookSeamOps* native_hooks = nullptr;

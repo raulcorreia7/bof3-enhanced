@@ -29,6 +29,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -179,6 +180,9 @@ struct HookRegistry
     game::HookOverlayDispatchFn overlay_dispatch_fn = nullptr;
     game::HookScriptOpcodeFn script_opcode_fn = nullptr;
     game::HookEmiLoadEntryFn emi_load_entry_fn = nullptr;
+    game::HookSymbolRegisterFn symbol_register_fn = nullptr;
+    game::HookSymbolUnregisterFn symbol_unregister_fn = nullptr;
+    game::HookSymbolClearFn symbol_clear_fn = nullptr;
     ToggleMaskState fixes{};
     ToggleMaskState features{};
     std::array<ValueSlot, kHookSlotCount> values{};
@@ -186,6 +190,7 @@ struct HookRegistry
     std::vector<NamedTableOverride> custom_table_bases;
     std::vector<NamedCapOverride> custom_caps;
     std::vector<OverlayReplacement> overlay_replacements;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> emi_slot_lbas;
     std::vector<GenericHookEntry> generic_hooks;
     std::uint64_t next_generic_handle = 1U;
     std::array<void*, kKnownTableNames.size()> known_table_bases{};
@@ -720,6 +725,32 @@ void ClearHookEmiLoadEntryHandler() noexcept
     s_hooks.emi_load_entry_fn = nullptr;
 }
 
+void SetHookEmiSlotLba(std::uint32_t emi_id, std::uint32_t lba) noexcept
+{
+    for (auto& [slot, mapped_lba] : s_hooks.emi_slot_lbas)
+    {
+        if (slot == emi_id)
+        {
+            mapped_lba = lba;
+            return;
+        }
+    }
+    s_hooks.emi_slot_lbas.emplace_back(emi_id, lba);
+}
+
+void ClearHookEmiSlotLbas() noexcept
+{
+    s_hooks.emi_slot_lbas.clear();
+}
+
+void SetSymbolOverrideHandlers(HookSymbolRegisterFn reg, HookSymbolUnregisterFn unreg,
+                               HookSymbolClearFn clear) noexcept
+{
+    s_hooks.symbol_register_fn = reg;
+    s_hooks.symbol_unregister_fn = unreg;
+    s_hooks.symbol_clear_fn = clear;
+}
+
 void ClearAllUnblockHooks() noexcept
 {
     ClearAllHookTableBases();
@@ -727,6 +758,11 @@ void ClearAllUnblockHooks() noexcept
     ClearAllOverlayHooks();
     ClearAllScriptOpcodeHooks();
     ClearHookEmiLoadEntryHandler();
+    ClearHookEmiSlotLbas();
+    if (s_hooks.symbol_clear_fn != nullptr)
+    {
+        s_hooks.symbol_clear_fn();
+    }
     ClearAllGenericHooks();
 }
 
@@ -842,6 +878,31 @@ Bof3HookRegistryApi GenericHookRegistryApi() noexcept
     };
 }
 
+namespace
+{
+int RegisterSymbolOverrideThunk(std::uint32_t guest_addr,
+                                machine::NativeHookSeamOps::OverlayFn fn) noexcept
+{
+    return s_hooks.symbol_register_fn != nullptr ? s_hooks.symbol_register_fn(guest_addr, fn) : -1;
+}
+
+void UnregisterSymbolOverrideThunk(std::uint32_t guest_addr) noexcept
+{
+    if (s_hooks.symbol_unregister_fn != nullptr)
+    {
+        s_hooks.symbol_unregister_fn(guest_addr);
+    }
+}
+
+void ClearSymbolOverridesThunk() noexcept
+{
+    if (s_hooks.symbol_clear_fn != nullptr)
+    {
+        s_hooks.symbol_clear_fn();
+    }
+}
+} // namespace
+
 const machine::NativeHookSeamOps& NativeHookBindings() noexcept
 {
     static const machine::NativeHookSeamOps s_ops{
@@ -882,6 +943,11 @@ const machine::NativeHookSeamOps& NativeHookBindings() noexcept
         .register_script_opcode = &RegisterScriptOpcode,
         .set_script_opcode_handler = &SetHookScriptOpcodeHandler,
         .set_emi_load_entry = &SetHookEmiLoadEntryHandler,
+        .set_emi_slot_lba = &SetHookEmiSlotLba,
+        .clear_emi_slot_lbas = &ClearHookEmiSlotLbas,
+        .register_symbol_override = &RegisterSymbolOverrideThunk,
+        .unregister_symbol_override = &UnregisterSymbolOverrideThunk,
+        .clear_symbol_overrides = &ClearSymbolOverridesThunk,
     };
     return s_ops;
 }
@@ -1159,6 +1225,30 @@ extern "C"
     void Port_SetResumeSite(std::uint8_t site)
     {
         psx::SetResumeSite(site);
+    }
+
+    void Port_OnEmiNextEntry(int emi_slot, int entry_slot, std::uint32_t type,
+                             std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t size)
+    {
+        if (game::EmiLoader* loader = game::EmiLoader::Active())
+        {
+            loader->OnNextEntry(emi_slot, entry_slot, type, load_arg, first_word, size);
+        }
+    }
+
+    std::uint32_t Port_HookEmiSlotLba(std::uint32_t emi_id, std::uint32_t default_lba)
+    {
+        if (!s_hooks.vanilla)
+        {
+            for (const auto& [slot, lba] : s_hooks.emi_slot_lbas)
+            {
+                if (slot == emi_id)
+                {
+                    return lba;
+                }
+            }
+        }
+        return default_lba;
     }
 
     int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,

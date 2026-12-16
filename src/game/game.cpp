@@ -215,6 +215,8 @@ const machine::Game& GameDescriptor()
         .set_vanilla_mode = &SetVanillaMode,
         .native_hooks = &NativeHookBindings(),
     };
+    SetSymbolOverrideHandlers(&NativeRegisterSymbolOverride, &NativeUnregisterSymbolOverride,
+                              &NativeClearSymbolOverrides);
     return kGame;
 }
 
