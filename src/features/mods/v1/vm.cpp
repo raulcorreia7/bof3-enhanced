@@ -2,13 +2,12 @@
 
 #include "features/mods/v1/manifest.h"
 #include "features/mods/v1/records.h"
+#include "features/mods/v1/vm_codec.h"
 #include "mod_library.h"
 #include "sdk_modules.h"
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -48,28 +47,13 @@ constexpr std::array kBaseLibraries{
 };
 
 constexpr double kInt64Limit = 0x1p63;
-constexpr std::uint64_t kRngStep = 0x9E3779B97F4A7C15ULL;
-constexpr std::uint64_t kRngMulA = 0xBF58476D1CE4E5B9ULL;
-constexpr std::uint64_t kRngMulB = 0x94D049BB133111EBULL;
 constexpr std::uint64_t kRngMask31 = 0x7FFFFFFFULL;
-constexpr unsigned kRngShiftA = 30U;
-constexpr unsigned kRngShiftB = 27U;
-constexpr unsigned kRngShiftC = 31U;
 constexpr unsigned kRngFloatShift = 11U;
 constexpr unsigned kRngU32Shift = 32U;
 constexpr double kRngFloatScale = 0x1p-53;
-constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
-constexpr std::uint64_t kFnvPrime = 0x100000001B3ULL;
-constexpr std::size_t kXoshiroWords = 4U;
 constexpr std::size_t kRngMethodCount = 4U;
-constexpr int kXoshiroRotA = 23;
-constexpr unsigned kXoshiroShiftB = 17U;
-constexpr int kXoshiroRotC = 45;
 constexpr int kMaxRumbleMs = 5000;
 constexpr int kMaxSeId = 65535;
-constexpr std::size_t kMaxCustomEventLen = 128U;
-constexpr std::size_t kMaxCustomPayloadBytes = 4096U;
-constexpr std::size_t kMaxCustomKeys = 32U;
 constexpr unsigned kMaxCustomDepth = 8U;
 constexpr int kArgThird = 3;
 constexpr int kMaxPercent = 100;
@@ -111,15 +95,6 @@ void RemoveUnseededRandom(lua_State* state)
     lua_pop(state, 1);
 }
 
-std::uint64_t NextRng(std::uint64_t& state)
-{
-    state += kRngStep;
-    std::uint64_t z = state;
-    z = (z ^ (z >> kRngShiftA)) * kRngMulA;
-    z = (z ^ (z >> kRngShiftB)) * kRngMulB;
-    return z ^ (z >> kRngShiftC);
-}
-
 std::optional<std::int64_t> CheckExactInt(lua_State* state, int index, std::int64_t low,
                                           std::int64_t high)
 {
@@ -139,263 +114,6 @@ std::optional<std::int64_t> CheckExactInt(lua_State* state, int index, std::int6
         return std::nullopt;
     }
     return integer;
-}
-
-std::string EscapeToken(std::string_view input)
-{
-    std::string out;
-    out.reserve(input.size());
-    for (const char ch : input)
-    {
-        if (ch == '\\' || ch == '\n' || ch == '=' || ch == '\0')
-        {
-            out.push_back('\\');
-            const char token = ch == '\0' ? '0' : ch;
-            out.push_back(ch == '\n' ? 'n' : token);
-        }
-        else
-        {
-            out.push_back(ch);
-        }
-    }
-    return out;
-}
-
-std::string UnescapeToken(std::string_view input)
-{
-    std::string out;
-    out.reserve(input.size());
-    for (std::size_t i = 0; i < input.size(); ++i)
-    {
-        if (input[i] == '\\' && i + 1 < input.size())
-        {
-            const char next = input[++i];
-            const char token = next == '0' ? '\0' : next;
-            out.push_back(next == 'n' ? '\n' : token);
-        }
-        else
-        {
-            out.push_back(input[i]);
-        }
-    }
-    return out;
-}
-
-struct Xoshiro256PlusPlus
-{
-    std::array<std::uint64_t, kXoshiroWords> state{};
-
-    static Xoshiro256PlusPlus Seed(std::uint64_t base_seed, std::string_view domain) noexcept
-    {
-        std::uint64_t hash = kFnvOffset ^ base_seed;
-        for (const char ch : domain)
-        {
-            hash ^= static_cast<std::uint8_t>(ch);
-            hash *= kFnvPrime;
-        }
-        Xoshiro256PlusPlus rng{};
-        for (std::uint64_t& word : rng.state)
-        {
-            word = NextRng(hash);
-        }
-        return rng;
-    }
-
-    std::uint64_t Next() noexcept
-    {
-        auto& [s0, s1, s2, s3] = state;
-        const std::uint64_t result = std::rotl(s0 + s3, kXoshiroRotA) + s0;
-        const std::uint64_t shifted = s1 << kXoshiroShiftB;
-        s2 ^= s0;
-        s3 ^= s1;
-        s1 ^= s2;
-        s0 ^= s3;
-        s2 ^= shifted;
-        s3 = std::rotl(s3, kXoshiroRotC);
-        return result;
-    }
-};
-
-bool IsValidCustomEvent(std::string_view name) noexcept
-{
-    if (name.empty() || name.size() > kMaxCustomEventLen)
-    {
-        return false;
-    }
-    return std::ranges::all_of(name,
-                               [](char ch)
-                               {
-                                   const bool lower = ch >= 'a' && ch <= 'z';
-                                   const bool digit = ch >= '0' && ch <= '9';
-                                   return lower || digit || ch == '_' || ch == '.' || ch == ':' ||
-                                          ch == '-';
-                               });
-}
-
-std::optional<std::string> EncodeScalar(lua_State* state, int index, std::size_t max_bytes)
-{
-    const int kind = lua_type(state, index);
-    if (kind == LUA_TNIL || kind == LUA_TNONE)
-    {
-        return std::string("z:");
-    }
-    if (kind == LUA_TBOOLEAN)
-    {
-        return lua_toboolean(state, index) != 0 ? "b:1" : "b:0";
-    }
-    if (kind == LUA_TNUMBER)
-    {
-        const double num = lua_tonumber(state, index);
-        if (!std::isfinite(num))
-        {
-            return std::nullopt;
-        }
-        return std::format("n:{:.17g}", num);
-    }
-    if (kind == LUA_TSTRING)
-    {
-        std::size_t len = 0;
-        const char* data = lua_tolstring(state, index, &len);
-        std::string encoded = "s:" + EscapeToken({data, len});
-        return encoded.size() <= max_bytes ? std::optional(std::move(encoded)) : std::nullopt;
-    }
-    return std::nullopt;
-}
-
-bool AppendCustomTableEntry(lua_State* state, std::vector<std::pair<std::string, std::string>>& out,
-                            std::size_t& bytes)
-{
-    if (out.size() >= kMaxCustomKeys || lua_type(state, -2) != LUA_TSTRING)
-    {
-        return false;
-    }
-    std::size_t key_len = 0;
-    const char* key_ptr = lua_tolstring(state, -2, &key_len);
-    std::string key = EscapeToken({key_ptr, key_len});
-    const auto val = EncodeScalar(state, -1, kMaxCustomPayloadBytes);
-    if (!val || key.size() + val->size() + 2U > kMaxCustomPayloadBytes - bytes)
-    {
-        return false;
-    }
-    bytes += key.size() + val->size() + 2U;
-    out.emplace_back(std::move(key), *val);
-    return true;
-}
-
-std::string EncodeCustomPayload(lua_State* state, int index)
-{
-    if (lua_type(state, index) != LUA_TTABLE)
-    {
-        if (auto scalar = EncodeScalar(state, index, kMaxCustomPayloadBytes))
-        {
-            return *scalar;
-        }
-        luaL_error(state, "custom event payload must be nil, bool, finite number, string or table");
-    }
-    std::vector<std::pair<std::string, std::string>> rows;
-    std::size_t bytes = 2U;
-    lua_pushnil(state);
-    while (lua_next(state, index) != 0)
-    {
-        if (!AppendCustomTableEntry(state, rows, bytes))
-        {
-            lua_pop(state, 2);
-            luaL_error(state, "custom event table payload must be flat scalars within limits");
-        }
-        lua_pop(state, 1);
-    }
-    std::ranges::sort(rows);
-    std::string out = "t:";
-    for (const auto& [k, v] : rows)
-    {
-        out.append(k);
-        out.push_back('=');
-        out.append(v);
-        out.push_back('\n');
-    }
-    return out;
-}
-
-bool PushDecodedScalar(lua_State* state, std::string_view token)
-{
-    if (token.empty() || token == "z:")
-    {
-        lua_pushnil(state);
-        return true;
-    }
-    if (token == "b:1" || token == "b:0")
-    {
-        lua_pushboolean(state, token.back() == '1' ? 1 : 0);
-        return true;
-    }
-    if (token.starts_with("s:"))
-    {
-        const std::string text = UnescapeToken(token.substr(2));
-        lua_pushlstring(state, text.data(), text.size());
-        return true;
-    }
-    if (!token.starts_with("n:") || token.size() <= 2U)
-    {
-        return false;
-    }
-    const std::string buf(token.substr(2));
-    char* end = nullptr;
-    errno = 0;
-    const double val = std::strtod(buf.c_str(), &end);
-    if (errno != 0 || end != buf.c_str() + buf.size() || !std::isfinite(val))
-    {
-        return false;
-    }
-    lua_pushnumber(state, val);
-    return true;
-}
-
-std::size_t FindUnescapedEquals(std::string_view line) noexcept
-{
-    std::size_t eq = 0U;
-    while (eq < line.size() && line[eq] != '=')
-    {
-        eq += line[eq] == '\\' ? 2U : 1U;
-    }
-    return eq;
-}
-
-void DecodeCustomTableLine(lua_State* state, std::string_view line, std::size_t& count)
-{
-    const std::size_t eq = FindUnescapedEquals(line);
-    if (eq >= line.size())
-    {
-        return;
-    }
-    const std::string key = UnescapeToken(line.substr(0, eq));
-    lua_pushlstring(state, key.data(), key.size());
-    if (!PushDecodedScalar(state, line.substr(eq + 1U)))
-    {
-        lua_pushnil(state);
-    }
-    lua_rawset(state, -kThirdArgIdx);
-    ++count;
-}
-
-void DecodeCustomPayload(lua_State* state, std::string_view payload)
-{
-    if (!payload.starts_with("t:"))
-    {
-        if (!PushDecodedScalar(state, payload))
-        {
-            lua_pushlstring(state, payload.data(), payload.size());
-        }
-        return;
-    }
-    lua_newtable(state);
-    std::string_view rest = payload.substr(2);
-    std::size_t count = 0U;
-    while (!rest.empty() && count < kMaxCustomKeys)
-    {
-        const std::string_view line = rest.substr(0, rest.find('\n'));
-        rest.remove_prefix(std::min(line.size() + 1U, rest.size()));
-        DecodeCustomTableLine(state, line, count);
-    }
 }
 
 }
@@ -2580,168 +2298,9 @@ void Vm::SetRngState(std::uint64_t state)
     m_impl->m_rng_state = state;
 }
 
-namespace
-{
-std::optional<std::string> EncodeStorageValue(lua_State* state)
-{
-    const int value_type = lua_type(state, -1);
-    if (value_type == LUA_TBOOLEAN)
-    {
-        return lua_toboolean(state, -1) != 0 ? "b:1" : "b:0";
-    }
-    if (value_type == LUA_TNUMBER)
-    {
-        return std::format("n:{:.17g}", lua_tonumber(state, -1));
-    }
-    if (value_type == LUA_TSTRING)
-    {
-        std::size_t len = 0;
-        const char* data = lua_tolstring(state, -1, &len);
-        return "s:" + EscapeToken({data, len});
-    }
-    return std::nullopt;
-}
-
-bool AppendStorageEntry(lua_State* thread, std::size_t max_entries, std::size_t& remaining,
-                        std::vector<std::pair<std::string, std::string>>& entries)
-{
-    if (lua_type(thread, -2) != LUA_TSTRING)
-    {
-        return true;
-    }
-    const int key_len = lua_objlen(thread, -2);
-    const int val_len = lua_objlen(thread, -1);
-    if (key_len < 0 || val_len < 0)
-    {
-        return false;
-    }
-    const auto size = static_cast<std::size_t>(key_len) + static_cast<std::size_t>(val_len);
-    if (entries.size() >= max_entries || size > remaining)
-    {
-        return false;
-    }
-    remaining -= size;
-    if (auto encoded = EncodeStorageValue(thread); encoded)
-    {
-        std::size_t len = 0;
-        const char* key = lua_tolstring(thread, -2, &len);
-        entries.emplace_back(std::string(key, len), std::move(*encoded));
-    }
-    return true;
-}
-}
-
 std::string Vm::SerializeStorage() const
 {
-    constexpr std::size_t kMaxEntries = 16384;
-    constexpr std::size_t kMaxStorage = 2UZ * 1024 * 1024;
-    std::size_t remaining = kMaxStorage;
-    lua_getref(m_impl->m_thread, m_impl->m_storage_ref);
-    std::vector<std::pair<std::string, std::string>> entries;
-    lua_pushnil(m_impl->m_thread);
-    while (lua_next(m_impl->m_thread, -2) != 0)
-    {
-        if (!AppendStorageEntry(m_impl->m_thread, kMaxEntries, remaining, entries))
-        {
-            lua_pop(m_impl->m_thread, kThirdArgIdx);
-            return {};
-        }
-        lua_pop(m_impl->m_thread, 1);
-    }
-    lua_pop(m_impl->m_thread, 1);
-    std::ranges::sort(entries);
-    std::string out;
-    for (const auto& [key, val] : entries)
-    {
-        out += EscapeToken(key) + "=" + val + "\n";
-    }
-    return out;
-}
-
-namespace
-{
-struct StorageLine
-{
-    std::string key;
-    std::variant<bool, double, std::string> value;
-};
-
-bool ParseStorageLine(std::string_view line, StorageLine& out)
-{
-    std::size_t eq = 0;
-    while (eq < line.size() && line[eq] != '=')
-    {
-        eq += line[eq] == '\\' ? 2U : 1U;
-    }
-    if (eq >= line.size())
-    {
-        return false;
-    }
-    out.key = UnescapeToken(line.substr(0, eq));
-    const auto typed = line.substr(eq + 1);
-    if (typed == "b:1" || typed == "b:0")
-    {
-        out.value = typed.back() == '1';
-        return true;
-    }
-    if (typed.starts_with("s:"))
-    {
-        out.value = UnescapeToken(typed.substr(2));
-        return true;
-    }
-    if (!typed.starts_with("n:"))
-    {
-        return false;
-    }
-    const auto number = typed.substr(2);
-    if (number.empty())
-    {
-        return false;
-    }
-    const std::string buf(number);
-    char* end = nullptr;
-    errno = 0;
-    const double value = std::strtod(buf.c_str(), &end);
-    out.value = value;
-    return errno == 0 && end == buf.c_str() + buf.size() && std::isfinite(value);
-}
-
-void PushStorageValue(lua_State* state, const std::variant<bool, double, std::string>& value)
-{
-    if (const auto* str = std::get_if<std::string>(&value))
-    {
-        lua_pushlstring(state, str->data(), str->size());
-    }
-    else if (const auto* num = std::get_if<double>(&value))
-    {
-        lua_pushnumber(state, *num);
-    }
-    else
-    {
-        lua_pushboolean(state, std::get<bool>(value));
-    }
-}
-
-bool ParseStorageBlob(std::string_view encoded, std::vector<StorageLine>& entries)
-{
-    constexpr std::size_t kMaxEntries = 16384;
-    constexpr std::size_t kMaxStorage = 2UZ * 1024 * 1024;
-    if (encoded.size() > kMaxStorage)
-    {
-        return false;
-    }
-    while (!encoded.empty())
-    {
-        const auto line = encoded.substr(0, encoded.find('\n'));
-        if (!line.empty() &&
-            (entries.size() >= kMaxEntries || !ParseStorageLine(line, entries.emplace_back())))
-        {
-            return false;
-        }
-        encoded.remove_prefix(std::min(line.size() + 1, encoded.size()));
-    }
-    return true;
-}
+    return SerializeStorageTable(m_impl->m_thread, m_impl->m_storage_ref);
 }
 
 bool Vm::RestoreStorage(std::string_view encoded)

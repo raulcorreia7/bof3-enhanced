@@ -12,7 +12,7 @@ block()
     add_subdirectory("${luau_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/luau" SYSTEM EXCLUDE_FROM_ALL)
 endblock()
 
-add_library(modding STATIC v1/vm.cpp v1/runtime.cpp)
+add_library(modding STATIC v1/vm.cpp v1/vm_codec.cpp v1/runtime.cpp)
 target_include_directories(modding PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(modding PRIVATE Luau.VM Luau.Compiler bof3_warnings)
 
