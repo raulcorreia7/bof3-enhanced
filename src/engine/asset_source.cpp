@@ -228,6 +228,7 @@ struct FallbackMount
     std::map<std::string, FallbackEntry, std::less<>> entries;
 };
 
+  #ifndef BOF3_PK4
 constexpr std::uint32_t kZipLocalSig = 0x04034B50U;
 constexpr std::uint32_t kZipCentralSig = 0x02014B50U;
 constexpr std::uint32_t kZipEocdSig = 0x06054B50U;
@@ -235,6 +236,7 @@ constexpr std::size_t kZipEocdMinSize = 22U;
 constexpr std::size_t kZipMaxTailRead = 65557U;
 constexpr std::size_t kZipCentralFixedSize = 46U;
 constexpr std::size_t kZipLocalFixedSize = 30U;
+  #endif
 
 std::optional<std::filesystem::path> ResolveNoSymlinkChild(const std::filesystem::path& root,
                                                            std::string_view normalized)
@@ -261,6 +263,7 @@ std::optional<std::filesystem::path> ResolveNoSymlinkChild(const std::filesystem
     return cur;
 }
 
+  #ifndef BOF3_PK4
 struct ZipEocd
 {
     std::uint16_t count = 0U;
@@ -403,6 +406,7 @@ bool ParseStoredZipEntries(const std::filesystem::path& path,
     }
     return true;
 }
+  #endif
 
 bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
 {

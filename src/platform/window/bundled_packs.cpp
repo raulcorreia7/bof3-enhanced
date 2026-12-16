@@ -25,7 +25,6 @@ namespace frontend
 namespace
 {
 constexpr std::size_t kMaxStampBytes = 4096UZ;
-constexpr std::size_t kMaxPackAssetBytes = 128UZ * 1024UZ * 1024UZ;
 
 std::string_view TrimAscii(std::string_view text) noexcept
 {
@@ -148,6 +147,13 @@ void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view 
 }
 
 #ifdef __ANDROID__
+constexpr std::size_t kMaxPackAssetBytes = 128UZ * 1024UZ * 1024UZ;
+
+struct SDLFreeDeleter
+{
+    void operator()(void* ptr) const noexcept { SDL_free(ptr); }
+};
+
 std::optional<std::vector<std::uint8_t>> ReadSdlAsset(std::string_view asset_path,
                                                       std::size_t max_bytes)
 {
@@ -158,7 +164,7 @@ std::optional<std::vector<std::uint8_t>> ReadSdlAsset(std::string_view asset_pat
     {
         return std::nullopt;
     }
-    const core::UniqueHandle<void, [](void* p) noexcept { SDL_free(p); }> guard(raw);
+    const core::UniqueHandle<void, SDLFreeDeleter> guard(raw);
     if (size > max_bytes)
     {
         return std::nullopt;
