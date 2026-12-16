@@ -68,6 +68,11 @@ void TestDataTableOverrideSurvivesResidentActivation()
     auto* base = static_cast<std::uint8_t*>(table->base);
     const std::vector<std::uint8_t> retail(base, base + table->size);
     std::vector<std::uint8_t> changed = retail;
+    Check(changed.data() != nullptr && !changed.empty());
+    if (changed.data() == nullptr || changed.empty())
+    {
+        return;
+    }
     changed.front() ^= std::numeric_limits<std::uint8_t>::max();
     OneRow one{{changed.data(), 0, table->size}, first.row};
     const ModHost host{
