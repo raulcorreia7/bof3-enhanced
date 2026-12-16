@@ -55,8 +55,8 @@ static void PrepareFishing(FishingWork* work, u8 result_mode)
     g_FishingNewRecord = 0;
     g_SpawnedActors[FISHING_RESULT_ACTOR].header.mode = result_mode;
     g_Actors[HOOKED_FISH_SLOT].vars[3] = TROUT_RECORD;
-    g_SndSEReaders[SND_BANK_COMMON] = (uptr)ReadSilentSoundRecord;
-    g_SndSEReaders[SND_BANK_AREA] = (uptr)ReadSilentSoundRecord;
+    g_SndSEReaders[SND_BANK_COMMON] = ReadSilentSoundRecord;
+    g_SndSEReaders[SND_BANK_AREA] = ReadSilentSoundRecord;
 }
 
 static int TestFishingRecords(void)
