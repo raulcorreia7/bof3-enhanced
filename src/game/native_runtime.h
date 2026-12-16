@@ -15,8 +15,5 @@ namespace game
 [[nodiscard]] machine::OverlayRegistry::SlotHooks NativeSlotHooks();
 [[nodiscard]] std::uint32_t* NativeEmiStepPtr();
 void NativeResetAll();
-int NativeRegisterSymbolOverride(std::uint32_t guest_addr, void (*fn)()) noexcept;
-void NativeUnregisterSymbolOverride(std::uint32_t guest_addr) noexcept;
-void NativeClearSymbolOverrides() noexcept;
 
 } // namespace game

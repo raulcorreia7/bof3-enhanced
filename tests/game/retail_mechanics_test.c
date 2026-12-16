@@ -166,11 +166,11 @@ static int TestFairyMerchantProgress(void)
     g_FairyRoomStyles[0] = 1;
 
     Fairy_ProgressType5Rooms();
-    CHECK(g_FairyRoomLevels[0] == 1 && g_FairyRoomTimers == 100 && g_FairyVillageUpdateCount == 0);
+    CHECK(*D_801457AB == 1 && D_801457AC == 100 && g_FairyVillageUpdateCount == 0);
 
     g_SaveData.battle_count = 125;
     Fairy_ProgressType5Rooms();
-    CHECK(g_FairyRoomLevels[0] == 1 && g_FairyRoomTimers == 100 && g_FairyVillageUpdateCount == 0);
+    CHECK(*D_801457AB == 1 && D_801457AC == 100 && g_FairyVillageUpdateCount == 0);
 
     // The first two roster rows have merchant power 2 each. At subtype 1, this room
     // takes 14 battles per level. A stronger fairy assigned to room 2 does not contribute.
@@ -179,20 +179,20 @@ static int TestFairyMerchantProgress(void)
     g_SaveData.fairy_jobs[3] = (FairyJob){.active = 1, .type = 2};
     g_SaveData.battle_count = 113;
     Fairy_ProgressType5Rooms();
-    CHECK(g_FairyRoomLevels[0] == 1 && g_FairyRoomTimers == 100 && g_FairyVillageUpdateCount == 0);
+    CHECK(*D_801457AB == 1 && D_801457AC == 100 && g_FairyVillageUpdateCount == 0);
 
     g_SaveData.battle_count = 114;
     Fairy_ProgressType5Rooms();
-    CHECK(g_FairyRoomLevels[0] == 2 && g_FairyRoomTimers == 114 && g_FairyVillageUpdateCount == 1);
+    CHECK(*D_801457AB == 2 && D_801457AC == 114 && g_FairyVillageUpdateCount == 1);
     CHECK(g_FairyVillageUpdates[0].type == 0 && g_FairyVillageUpdates[0].fairy == 0);
 
     g_SaveData.battle_count = 200;
     Fairy_ProgressType5Rooms();
-    CHECK(g_FairyRoomLevels[0] == 5 && g_FairyRoomTimers == 200 && g_FairyVillageUpdateCount == 2);
+    CHECK(*D_801457AB == 5 && D_801457AC == 200 && g_FairyVillageUpdateCount == 2);
 
     g_SaveData.battle_count = 300;
     Fairy_ProgressType5Rooms();
-    CHECK(g_FairyRoomLevels[0] == 5 && g_FairyRoomTimers == 200 && g_FairyVillageUpdateCount == 2);
+    CHECK(*D_801457AB == 5 && D_801457AC == 200 && g_FairyVillageUpdateCount == 2);
     return 0;
 }
 
