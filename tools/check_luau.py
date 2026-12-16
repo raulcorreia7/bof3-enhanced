@@ -227,13 +227,6 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     errors: list[str] = []
-    docs_defs = root / "docs" / "bof3-mod-api.d.luau"
-    if (
-        sdk_defs.is_file()
-        and docs_defs.is_file()
-        and docs_defs.read_bytes() != sdk_defs.read_bytes()
-    ):
-        errors.append("docs/bof3-mod-api.d.luau is out of sync with sdk/luau/bof3.d.luau")
 
     files: list[Path] = []
     for item in args.paths:

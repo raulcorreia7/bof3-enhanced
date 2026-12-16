@@ -54,23 +54,37 @@ unbound. Position reads and reset remain available when linked.
 
 ## Directory layout (Classic + Enhanced)
 
-Classic and Enhanced share the exact same `src/` skeleton (`134/134` Classic `src/` files sit at
-identical paths in Enhanced); Enhanced adds only upper-layer features, UI, and game-module
-extensions:
+Classic and Enhanced share the same `src/` skeleton (`130/134` Classic `src/` files sit at identical
+paths here; `src/app/classic/` lives only in `bof3-classic`); Enhanced adds upper-layer engine
+services, features, UI, and game-module extensions:
 
-| Directory                                               | Layer       | Owns                                                                            |
-| ------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------- |
-| `src/api/{runtime,mod}/`                                | Public ABI  | Versioned host-to-game and mod-v1 contracts                                     |
-| `src/base/`                                             | Base / OS   | Allocators, files, logging, math, geometry, OS wrappers, UTF-8, worker          |
-| `src/formats/`                                          | Formats     | Standalone media/archive codecs (`xa_decoder`)                                  |
-| `src/console/{bus,cdrom,gpu,kernel,psyq,spu}/`          | PS1 Console | PS1 hardware devices, PsyQ compat headers, headless video sink                  |
-| `src/platform/{audio,input,video,window}/`              | Platform    | SDL3 GPU/audio/input/touch/MPEG-1/window & shared-library backends              |
-| `src/runtime/{diagnostics,input,media,saves,settings}/` | Runtime     | Machine, overlay registry, game module loader, saves, settings, diagnostics     |
-| `src/features/{achievements,cheats,mods,rewind}/`       | Features    | Optional Enhanced host services (default-off; dormant under `--vanilla`)        |
-| `src/ui/{toolkit,screens}/`                             | UI          | 2D UI toolkit, fonts, HUD, overlay screens                                      |
-| `src/game/{cheats,qol,text,title}/`                     | Game Module | All game-specific native code (`game.so` / `game.dll`) and Decomp glue          |
-| `src/app/{classic,enhanced}/`                           | Apps        | Thin edition entrypoints (`bof3-classic`, `bof3-enhanced`, `headless.cpp`)      |
-| `tests/<layer>/`                                        | Tests       | Mirrored unit, conformance, ABI, and route tests (`src/` stays production-only) |
+| Directory                                              | Layer       | Owns                                                                                       |
+| ------------------------------------------------------ | ----------- | ------------------------------------------------------------------------------------------ |
+| `src/api/{hooks,mod,runtime}/`                         | Public ABI  | Versioned host-to-game, hook, and mod-v1 contracts                                         |
+| `src/base/`                                            | Base / OS   | Allocators, files, logging, math, geometry, and OS wrappers                                |
+| `src/formats/`                                         | Formats     | Standalone media/archive codecs (`xa_decoder`)                                             |
+| `src/console/{bus,cdrom,gpu,kernel,psyq,spu}/`         | PS1 Console | PS1 hardware devices, PsyQ compat headers, headless video sink                             |
+| `src/platform/{audio,input,net,video,window}/`         | Platform    | SDL3 GPU/audio/input/touch/MPEG-1/window, networking, and shared-library loader            |
+| `src/runtime/{diagnostics,saves}/`                     | Runtime     | Machine, overlay registry, game module loader, saves, and diagnostics                      |
+| `src/engine/{diagnostics,input,media,saves,settings}/` | Engine      | UTF-8, `DiskWorker`, asset mount/cache/loading turbo, localization, media, input, settings |
+| `src/features/{achievements,cheats,mods,rewind}/`      | Features    | Optional Enhanced host services (dormant under `--vanilla`)                                |
+| `src/ui/{toolkit,screens}/`                            | UI          | 2D UI toolkit, fonts, HUD, overlay screens                                                 |
+| `src/game/{cheats,qol,text,title}/`                    | Game Module | All game-specific native code (`game.so` / `game.dll`) and Decomp glue                     |
+| `src/app/enhanced/`                                    | Apps        | `bof3-enhanced` and `bof3-classic-headless` (`../headless.cpp`)                            |
+| `tests/<layer>/`                                       | Tests       | Mirrored unit, conformance, ABI, and route tests (`src/` stays production-only)            |
+
+## Loading, caching, and async scratch
+
+`src/engine/` accelerates non-realtime loading without altering VBlank, CD callback, or RNG order:
+`LoadingTurboController` (`perf_loading.h`) batches up to 16 VBlanks/tick during data-only reads
+(`CdlModeRT` clear), `BoundedByteLruCache` (`asset_cache.h`, 16 MiB / 256 entries) caches EMI/LZ77
+payloads with background `DiskWorker` prefetch, `TextureDecodeCache`
+(`media/texture_decode_cache.h`, 32 MiB) decodes mod PNGs off-thread, `ui::Backend` uses a per-frame
+64 KiB `HeapArena`, and `RewindBuffer` supports bounded async LZ4 compression (2-slot drop-oldest
+queue, thread-private `HeapArena`, flushed before any read/pop/clear). `PerfRuntimePolicy::Resolve`
+forces all four settings (`gameplay.loading_turbo`, `gameplay.asset_cache`,
+`gameplay.async_texture_decode`, `gameplay.async_rewind`, each `true` by default) to `false` under
+`--vanilla`, scripted input, soak, digest, screenshot, or headless runs.
 
 ## Five journeys
 

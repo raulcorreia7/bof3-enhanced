@@ -5,7 +5,7 @@
 Use your own copy of the USA release of *Breath of Fire III* (`SLUS-00422`). The Enhanced archive
 contains the native port and its documentation.
 
-[First launch](#quick-start) · [Controls](#open-settings) · [Mods](#install-and-enable-mods) ·
+[First launch](#quick-start) · [Controls](#open-settings) · [Packs](#install-and-enable-packs) ·
 [Files and saves](#files-and-saves) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
@@ -49,7 +49,7 @@ keep the `languages/` folder beside it. In-game dialogue stays in its original l
 
 Copy a trusted `.pk4` theme or profile pack into `mods/` next to the executable, restart, and enable
 it in **Gameplay → Mods**. You can combine one theme, one display profile, and one language pack.
-[PK4 packs](docs/packs.md)
+[PK4 packs](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/packs.md)
 
 ## Files and saves
 
@@ -70,7 +70,7 @@ For a save state, start the build that created it and choose **Play → Save Sta
 the main gameplay loop can load directly from the title screen. Enable **Gameplay → Saving &
 Recovery → Crash Backup** to recover after an unexpected exit. After a crash or hang, the next
 launch writes a sanitized offline `<bundle>.share.zip` (without saves, snapshots, or private paths)
-in your crashes folder. [Saves and the overlay](settings.md#saves-and-the-overlay)
+in your crashes folder. [Saves and the overlay](docs/settings.md#saves-and-the-overlay)
 
 ## Troubleshooting
 
@@ -96,4 +96,5 @@ Run these examples from a shell that can find `bof3-enhanced`. Use the executabl
 | `bof3-enhanced --vanilla`                      | Play with console-fidelity settings and without cheats, fast-forward, rewind, or autosaves. |
 
 [Memory card import and export](docs/settings.md#command-line) ·
-[Localization](docs/localization.md) · [Third-party notices](NOTICE)
+[Localization](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/localization.md) ·
+[Third-party notices](NOTICE)

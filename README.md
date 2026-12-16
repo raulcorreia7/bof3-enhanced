@@ -41,12 +41,12 @@ Optional content is distributed through [mod releases](https://github.com/raulco
 
 ## Developers
 
-| If you want to…                                                            | Read                                                                                            |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Build from source and run the test suites                                  | [Building](docs/building.md) and [testing](docs/testing.md)                                     |
-| Find engine interfaces, understand the port, or inspect a run              | [Architecture](docs/architecture.md), [mod API](docs/mod-api.md) and [observe](docs/observe.md) |
-| Check the design decisions behind quality-of-life features or achievements | [Quality-of-life design](docs/qol.md) and [RetroAchievements probe](docs/retroachievements.md)  |
-| Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                  |
+| If you want to…                                                            | Read                                                                                                                          |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Build from source and run the test suites                                  | [Building](docs/building.md) and [testing](docs/testing.md)                                                                   |
+| Find engine interfaces, understand the port, or inspect a run              | [Architecture](docs/architecture.md), [hook ABI](docs/hook-abi.md), [mod API](docs/mod-api.md) and [observe](docs/observe.md) |
+| Check the design decisions behind quality-of-life features or achievements | [Quality-of-life design](docs/qol.md) and [RetroAchievements probe](docs/retroachievements.md)                                |
+| Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                                                |
 
 Start from a clean clone:
 
@@ -84,10 +84,10 @@ The tables above route each reader. These pages cover the rest of the port:
 ## Branches
 
 This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream. The
-Classic desktop product builds from that source tree. Classic targets here support cross-edition
-tests and Android integration. Keep the two development histories separate, bring reviewed Classic
-fixes into a topic branch here, and publish only tested artifacts to the
-[downloads repository](https://github.com/raulcorreia7/bof3-downloads).
+Classic desktop product builds from that source tree. Only the `bof3-classic-headless` runner stays
+here for cross-edition tests (Android packages are Enhanced-only). Keep the two development
+histories separate, bring reviewed Classic fixes into a topic branch here, and publish only tested
+artifacts to the [downloads repository](https://github.com/raulcorreia7/bof3-downloads).
 
 ## License
 

@@ -1,13 +1,16 @@
 # Profiles & Feature Modules
 
-`bof3-port` builds two editions from the same game sources. Classic keeps the original gameplay.
-Enhanced exposes optional features. [Building](building.md) covers the compiled targets and
-[Architecture](architecture.md) shows which libraries each target links.
+`bof3-enhanced` builds the Enhanced edition (plus `bof3-classic-headless` for parity tests); the
+standalone `bof3-classic` desktop edition builds from the `bof3-classic` repository.
+[Building](building.md) covers the compiled targets and [Architecture](architecture.md) shows which
+libraries each target links.
 
-- **Faithful by default (`bof3-enhanced`):** With no config file and no flags, every optional
-  feature and enhancement is off (1x VRAM, nearest scaling, Console PAR `128/105`, 15-bit RGB555
-  with hardware dither, `59.826 Hz` NTSC pacing, modelled 1x/2x CD timing, no HUD, no rewind, no
-  crash backup, no intro fade, no cheats). State digests match `bof3-classic` bit-for-bit.
+- **Faithful baseline (`bof3-enhanced`):** With `--vanilla` (or all enhancements disabled), the port
+  runs at 1x VRAM, nearest scaling, Console PAR `128/105`, 15-bit RGB555 with hardware dither,
+  `59.826 Hz` NTSC pacing, modelled 1x/2x CD timing, no HUD, no rewind, no crash backup, no intro
+  fade, and no cheats, matching `bof3-classic` state digests bit-for-bit. (Default Enhanced keeps
+  `video.precise_geometry = true` plus the loading/caching toggles in
+  [Architecture](architecture.md#loading-caching-and-async-scratch), all turned off by `--vanilla`.)
 - **Opt-in at run time:** Players enable enhancements individually from the overlay menu,
   `bof3.toml`, or CLI switches. `--vanilla` forces every non-baseline feature and setting off for
   that run. Heavy optional dependencies keep explicit switches (such as `BOF3_PK4` and
@@ -26,9 +29,8 @@ are independent build dimensions.
 | bof3-classic  | Matching C89 source, faithful behavior            | Existing matching build                  | Existing minimal host frontend                                      |
 | bof3-enhanced | Same baseline with explicit portable enhancements | Planned adapted, non-matching MIPS build | Existing feature-selectable host application; more backends planned |
 
-Current CMake build entry points: `bof3-classic`, `bof3-enhanced`, and `bof3-classic-psx`. These are
-the actual executable targets and filenames; the PS1 entry point builds the verified original
-images.
+Current CMake build entry points in this repository: `bof3-enhanced`, `bof3-classic-headless`, and
+`bof3-classic-psx`. The desktop `bof3-classic` binary lives in `bof3-classic`.
 
 ### Enhanced on constrained consoles
 
@@ -99,7 +101,7 @@ matching game. The Classic targets omit the Enhanced registry.
 
 ## Compatibility rule
 
-All builds (`bof3-enhanced`, `bof3-enhanced` with `BOF3_FEATURES=none`, and `bof3-classic`) share
-standard 128 KB `.mcr` memory cards and produce identical parity digests (`ram`, `scratchpad`,
-`vram`, `spu_ram`, `audio_pcm`, `display_on`) with additions off. Config files written with all
-features load cleanly in stripped builds with compiled-out keys ignored and preserved on save.
+All builds (`bof3-enhanced`, `bof3-classic-headless`, and `bof3-classic`) share standard 128 KB
+`.mcr` memory cards and produce identical parity digests (`ram`, `scratchpad`, `vram`, `spu_ram`,
+`audio_pcm`, `display_on`) with additions off. Config files written with all features load cleanly
+in stripped builds with compiled-out keys ignored and preserved on save.

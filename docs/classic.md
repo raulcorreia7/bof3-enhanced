@@ -33,11 +33,9 @@ starts at tick 37 and ends at 478. Classic starts at 40 and ends at 477. The wav
 - **Native (`bof3-classic`):** The same decompiled game code runs over the shared PSX machine and a
   thin host layer.
 
-Build Classic alone with `cmake --preset classic-desktop` and
-`cmake --build --preset classic-desktop`. Install with
-`cmake --install build/classic-desktop --prefix build/classic-install`. This preset disables
-Enhanced (`BOF3_ENHANCED=OFF`), simulation and tests. The shared `linux-x64` preset runs
-`classic_symbol_check` on the executable and its link map (`bof3-classic.map`).
+Build the desktop `bof3-classic` binary from the standalone `bof3-classic` repository. This
+repository retains `bof3-classic-headless` (verified by `classic_headless_symbol_check`) for
+cross-edition parity tests.
 
 ## Strict media verification for speedruns
 
@@ -73,19 +71,19 @@ settings or leaderboard eligibility. Use original hardware or a permitted emulat
 
 Every default is fixed at hardware behaviour and guarded by an automated test or boundary check:
 
-| Area                  | Hardware behaviour                                                                                       | Source                                   | Guard                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------- |
-| Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                         | PSX-SPX GPU                              | `classic_test`                         |
-| Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                               | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_test`                         |
-| Colour & dithering    | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                     | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test` |
-| Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)               | PSX-SPX GPU Video Timings                | `classic_test`, `engine_test`          |
-| HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)           | PSX-SPX GPU Timings                      | `classic_test`, `audio_cd_vsync_test`  |
-| Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass             | PSX-SPX SPU                              | `classic_test`, `audio_test`           |
-| CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                            | PSX-SPX CD-ROM                           | `classic_test`, `audio_cd_vsync_test`  |
-| Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                    | PSX-SPX Memory Card                      | `classic_test`, `memcard_test`         |
-| Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                    | PSX-SPX Controllers                      | `classic_test`                         |
-| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`        | Scope contract                           | `classic_test`                         |
-| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend; `src/app/classic` \<= 440 LOC | `arch_rules.txt`                         | `classic_symbol_check`, `make lint`    |
+| Area                  | Hardware behaviour                                                                                                    | Source                                   | Guard                                        |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
+| Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                                      | PSX-SPX GPU                              | `classic_test`                               |
+| Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                                            | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_test`                               |
+| Colour & dithering    | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                  | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test`       |
+| Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)                            | PSX-SPX GPU Video Timings                | `classic_test`, `engine_test`                |
+| HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)                        | PSX-SPX GPU Timings                      | `classic_test`, `audio_cd_vsync_test`        |
+| Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass                          | PSX-SPX SPU                              | `classic_test`, `audio_test`                 |
+| CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                                         | PSX-SPX CD-ROM                           | `classic_test`, `audio_cd_vsync_test`        |
+| Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                                 | PSX-SPX Memory Card                      | `classic_test`, `memcard_test`               |
+| Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                                 | PSX-SPX Controllers                      | `classic_test`                               |
+| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`                     | Scope contract                           | `classic_test`                               |
+| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (`src/app/classic` lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint` |
 
 ## Host policies (where host hardware differs)
 
@@ -139,9 +137,9 @@ These commands use this checkout after [setup](building.md#quick-build). For the
 build, follow its own source README.
 
 ```sh
-# Native (Linux/Windows/macOS/Android presets in CMakePresets.json)
-cmake --preset linux-x64 -DBOF3_GAME=ON && cmake --build --preset linux-x64 --target bof3-classic -j
-./build/linux-x64/bof3-classic /path/to/"Breath of Fire III (USA).cue"
+# Headless Classic parity runner in this repository
+cmake --preset linux-x64 -DBOF3_GAME=ON && cmake --build --preset linux-x64 --target bof3-classic-headless -j
+./build/linux-x64/bof3-classic-headless /path/to/"Breath of Fire III (USA).cue"
 
 # Authentic PlayStation 1 binary (requires MIPS toolchain + disc in third_party/bof3-decomp)
 make bof3-classic-psx

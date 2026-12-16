@@ -228,7 +228,7 @@ if(BOF3_BUILD_GAME AND BOF3_SDL AND NOT BOF3_HAS_SDL)
 endif()
 
 # ==============================================================================
-# Targets (platform -> core -> psx -> machine -> [frontend] -> engine -> [sim] -> game -> bof3)
+# Targets (api -> base -> formats -> console -> platform -> runtime -> engine -> features -> ui -> game -> app)
 # ==============================================================================
 add_subdirectory(src/base)
 if(BOF3_TRACY)
