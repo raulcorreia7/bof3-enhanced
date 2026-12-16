@@ -576,7 +576,11 @@ void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
     CHECK(path.parent_path().filename() == sha);
     std::error_code ec;
     const auto perms = fs::status(path.parent_path(), ec).permissions() & fs::perms::mask;
+  #ifndef _WIN32
     CHECK(!ec && perms == fs::perms::owner_all);
+  #else
+    CHECK(!ec && (perms & fs::perms::owner_all) == fs::perms::owner_all);
+  #endif
     const auto cached = engine::ExtractNativeModFromPk4(req, ok_policy, error);
     CHECK(cached && *cached == path);
 

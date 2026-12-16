@@ -186,6 +186,10 @@ jobs:
           name: linux-lint-context
       - name: Extract configure context from linux-build
         run: tar -xzf lint-context.tar.gz
+      - name: Install system headers needed by clang-tidy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libphysfs-dev
       - if: runner.environment != 'self-hosted'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
