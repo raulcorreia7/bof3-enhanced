@@ -31,22 +31,20 @@ enum
     TROUT_RECORD = ITEM_TROUT - ITEM_JELLYFISH,
 };
 
+// Zeroed PS1 RAM address for SE reader lookups when no disc sound bank is loaded.
+static const s32 kSilentVabHeaderAddr = (s32)0x80010000u;
+
 typedef union FishingWork
 {
     FishingState fishing;
     Actor actor;
 } FishingWork;
 
-static void ReadSilentSoundRecord(void)
-{
-    // No disc sound bank is loaded. A negative layer count leaves all voices unkeyed.
-    g_SndSELayers = -1;
-}
-
 static void PrepareFishing(FishingWork* work, u8 result_mode)
 {
     memset(&g_SaveData, 0, sizeof(g_SaveData));
     memset(work, 0, sizeof(*work));
+    memset(g_SndBankSE, 0, sizeof(g_SndBankSE));
     work->actor.anim_delay = 2;
     // AREA030 already has the failure script selected in this fixture.
     work->actor.script_record = FISHING_FAILURE_SCRIPT;
@@ -55,8 +53,14 @@ static void PrepareFishing(FishingWork* work, u8 result_mode)
     g_FishingNewRecord = 0;
     g_SpawnedActors[FISHING_RESULT_ACTOR].header.mode = result_mode;
     g_Actors[HOOKED_FISH_SLOT].vars[3] = TROUT_RECORD;
-    g_SndSEReaders[SND_BANK_COMMON] = ReadSilentSoundRecord;
-    g_SndSEReaders[SND_BANK_AREA] = ReadSilentSoundRecord;
+    // Point common/area SE headers at zeroed RAM and mark voice 0 busy so SND_SEPlay
+    // exits at queue_array_guard without keying voices (g_SndSEReaders is const on native).
+    g_SndBankHeaders[SND_BANK_COMMON] = kSilentVabHeaderAddr;
+    g_SndBankHeaders[SND_BANK_AREA] = kSilentVabHeaderAddr;
+    g_SndSEFirstPlayFlag = -1;
+    g_SndSELastVoice = 0;
+    g_SndSELastRetrigger = 1;
+    g_SndVoiceStatus[0] = 1;
 }
 
 static int TestFishingRecords(void)

@@ -24,7 +24,8 @@ int SymbolDbTest(void)
     const SymbolDbEntry* exp = SymbolDb_Find("Battle_GivePartyExp", "emi/battle/battle/03");
     failures += exp == NULL || exp->kind != SYMBOL_DB_FUNC || exp->guest_addr != 0x801DD59Cu ||
                 exp->sig_class != SYMBOL_DB_SIG_SUPPORTED || strcmp(exp->signature, "s32(s32)") != 0;
-    const SymbolDbEntry* unprototyped = SymbolDb_Find("Scene_ParticlesDrawAll", NULL);
+    // PsyQ SDK routines are omitted from decomp headers, so they stay unprototyped.
+    const SymbolDbEntry* unprototyped = SymbolDb_Find("ApplyMatrix", "exe/slus_004_22");
     failures += unprototyped == NULL || unprototyped->sig_class != SYMBOL_DB_SIG_NO_PROTOTYPE ||
                 unprototyped->signature[0] != '\0';
     failures += SymbolDb_Field(layout, "no_such_field") != NULL || SymbolDb_Find("no_such_symbol", NULL) != NULL;
