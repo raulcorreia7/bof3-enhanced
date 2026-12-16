@@ -48,7 +48,7 @@ int MenuHelpItemsTabCount(void)
 
 uint16_t MenuHelpItemsTabMessageId(int tab)
 {
-    return D_801EC440[tab];
+    return g_StartEquipCommandMessages[tab];
 }
 
 int MenuHelpEquipTabCount(void)
@@ -58,5 +58,5 @@ int MenuHelpEquipTabCount(void)
 
 uint16_t MenuHelpEquipTabMessageId(int tab)
 {
-    return D_801EC440[MENU_ITEMS_TAB_COUNT + tab];
+    return g_StartEquipTargetMessages[tab];
 }
