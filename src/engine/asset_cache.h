@@ -35,23 +35,31 @@ struct AssetCacheConfig
         constexpr int kSmallRamMiB = 2048;
         constexpr int kMidRamMiB = 4096;
         constexpr std::size_t kMiB = 1024UZ * 1024UZ;
+        constexpr std::size_t kLowBytes = 4UZ * kMiB;
+        constexpr std::size_t kLowEntries = 64UZ;
+        constexpr std::size_t kSmallBytes = 8UZ * kMiB;
+        constexpr std::size_t kSmallEntries = 128UZ;
+        constexpr std::size_t kMidBytes = 16UZ * kMiB;
+        constexpr std::size_t kMidEntries = 256UZ;
+        constexpr std::size_t kHighBytes = 32UZ * kMiB;
+        constexpr std::size_t kHighEntries = 512UZ;
         if (system_ram_mib <= 0)
         {
             return {};
         }
         if (system_ram_mib <= kLowRamMiB)
         {
-            return {.max_bytes = 4UZ * kMiB, .max_entries = 64UZ};
+            return {.max_bytes = kLowBytes, .max_entries = kLowEntries};
         }
         if (system_ram_mib <= kSmallRamMiB)
         {
-            return {.max_bytes = 8UZ * kMiB, .max_entries = 128UZ};
+            return {.max_bytes = kSmallBytes, .max_entries = kSmallEntries};
         }
         if (system_ram_mib <= kMidRamMiB)
         {
-            return {.max_bytes = 16UZ * kMiB, .max_entries = 256UZ};
+            return {.max_bytes = kMidBytes, .max_entries = kMidEntries};
         }
-        return {.max_bytes = 32UZ * kMiB, .max_entries = 512UZ};
+        return {.max_bytes = kHighBytes, .max_entries = kHighEntries};
     }
 };
 

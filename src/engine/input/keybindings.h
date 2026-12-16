@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,7 +22,7 @@ namespace engine
 struct Options;
 struct Settings;
 
-enum class PadButton : std::size_t
+enum class PadButton : std::uint8_t
 {
     L2 = 0,
     R2 = 1,
@@ -44,7 +45,7 @@ enum class PadButton : std::size_t
 
 constexpr std::size_t kPadButtonCount = static_cast<std::size_t>(PadButton::Count);
 
-enum class InputAction : std::size_t
+enum class InputAction : std::uint8_t
 {
     L2 = 0,
     R2 = 1,
@@ -84,7 +85,8 @@ enum class InputAction : std::size_t
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
 using ActionMask = std::uint64_t;
-static_assert(kInputActionCount <= 64U, "InputAction count exceeds ActionMask width");
+static_assert(kInputActionCount <= std::numeric_limits<ActionMask>::digits,
+              "InputAction count exceeds ActionMask width");
 
 [[nodiscard]] constexpr ActionMask ActionBit(InputAction action) noexcept
 {

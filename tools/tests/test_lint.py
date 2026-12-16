@@ -195,15 +195,31 @@ class LintSelectionTests(unittest.TestCase):
             )
             resolve.assert_not_called()
 
-    def test_cpp_compile_database_filters_out_c_units(self):
+    def test_cpp_compile_database_filters_out_c_and_cmake_generated_units(self):
         commands = json.loads((self.build / "compile_commands.json").read_text())
-        commands.append({"directory": str(self.root), "file": "src/generated.c", "command": "cc"})
+        commands.extend(
+            [
+                {"directory": str(self.root), "file": "src/generated.c", "command": "cc"},
+                {
+                    "directory": str(self.build),
+                    "file": "src/engine/CMakeFiles/bof3_engine.dir/cmake_pch.hxx.cxx",
+                    "command": "c++",
+                },
+                {
+                    "directory": str(self.build),
+                    "file": "src/engine/bof3_engine_verify_interface_header_sets/asset_cache.h.cxx",
+                    "command": "c++",
+                },
+            ]
+        )
         (self.build / "compile_commands.json").write_text(json.dumps(commands))
+        self.assertEqual(len(lint.source_files(self.build)), 4)
         with lint.cpp_compile_database(self.build) as db_dir:
             self.assertNotEqual(db_dir, self.build)
             filtered = json.loads((db_dir / "compile_commands.json").read_text())
             self.assertEqual(len(filtered), 4)
             self.assertTrue(all(not e["file"].endswith(".c") for e in filtered))
+            self.assertTrue(all("CMakeFiles" not in e["file"] for e in filtered))
         self.assertFalse(db_dir.exists())
 
 

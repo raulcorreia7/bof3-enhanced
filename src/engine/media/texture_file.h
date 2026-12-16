@@ -2,7 +2,7 @@
 
 #include <filesystem>
 
-namespace frontend
+namespace engine::media
 {
 struct CellSize
 {

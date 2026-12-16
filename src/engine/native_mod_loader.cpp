@@ -299,13 +299,7 @@ std::string_view CurrentNativePlatform() noexcept
 
 std::string_view CurrentNativeExtension() noexcept
 {
-#if CORE_PLATFORM_WINDOWS
-    return "dll";
-#elif CORE_PLATFORM_MACOS
-    return "dylib";
-#else
-    return "so";
-#endif
+    return core::SharedLibraryExtension();
 }
 
 std::string DefaultPk4NativeEntryPath(std::string_view platform)

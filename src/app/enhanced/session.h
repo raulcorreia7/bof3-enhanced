@@ -19,6 +19,7 @@
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
+#include "platform/audio/audio_out.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
@@ -124,7 +125,7 @@ private:
 struct Session
 {
     achievements::Probe achievements;
-    AudioOut live_audio;
+    frontend::AudioOut live_audio;
     const machine::Game* game = nullptr;
     std::unique_ptr<machine::Machine> machine;
     std::int64_t frame = 0;

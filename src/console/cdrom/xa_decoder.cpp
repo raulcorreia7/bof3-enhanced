@@ -1,4 +1,4 @@
-#include "formats/xa_decoder.h"
+#include "console/cdrom/xa_decoder.h"
 
 #include "base/bits.h"
 

@@ -3,7 +3,6 @@
 #include "engine/input/keybindings.h"
 
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <string_view>
 
@@ -53,7 +52,7 @@ public:
 class CFakeInput final : public IInput
 {
 public:
-    void Install(std::filesystem::path) override
+    void Install(std::filesystem::path /*file*/) override
     {
         m_bindings = DefaultKeybindings();
         m_router.Configure(m_bindings);

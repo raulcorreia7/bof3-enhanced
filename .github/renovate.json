@@ -8,7 +8,7 @@
   "packageRules": [
     {
       "matchManagers": ["git-submodules"],
-      "matchDepNames": ["**/bof3-*"],
+      "matchSourceUrls": ["https://github.com/raulcorreia7/**"],
       "schedule": ["at any time"],
       "automerge": true
     },

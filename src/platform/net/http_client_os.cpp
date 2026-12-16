@@ -1,8 +1,3 @@
-#ifndef _WIN32
-  // Include the POSIX wait macros before the C library's optional aliases.
-  #include <sys/wait.h>
-#endif
-
 #include "platform/net/http_client.h"
 
 #include <array>
@@ -28,9 +23,9 @@
 #include <winhttp.h>
 // clang-format on
 #else
-  #include <cerrno>
-  #include <fcntl.h>
-  #include <unistd.h>
+  #include <SDL3/SDL_iostream.h>
+  #include <SDL3/SDL_process.h>
+  #include <SDL3/SDL_properties.h>
 #endif
 
 namespace platform::net
@@ -251,36 +246,38 @@ struct WinHttpHandle
 #else
 constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
 
-[[nodiscard]] HttpResult ReadCurlPipe(int fd, std::size_t max_bytes)
+[[nodiscard]] HttpResult ReadCurlStream(SDL_IOStream* stream, std::size_t max_bytes)
 {
     HttpResult result{};
+    if (stream == nullptr)
+    {
+        result.error = "Failed to open curl output stream";
+        return result;
+    }
     constexpr std::size_t kChunkSize = 16384UZ;
     std::array<std::byte, kChunkSize> buf{};
     for (;;)
     {
-        const ssize_t n = read(fd, buf.data(), buf.size());
-        if (n < 0)
+        const std::size_t count = SDL_ReadIO(stream, buf.data(), buf.size());
+        if (count == 0U)
         {
-            if (errno == EINTR)
+            const SDL_IOStatus status = SDL_GetIOStatus(stream);
+            if (status == SDL_IO_STATUS_EOF)
             {
-                continue;
+                break;
             }
             result.error = "Failed while reading curl output";
             result.body.clear();
             return result;
         }
-        if (n == 0)
-        {
-            break;
-        }
-        const auto count = static_cast<std::size_t>(n);
         if (count > max_bytes - result.body.size())
         {
             result.error = "Download exceeded maximum allowed size";
             result.body.clear();
             return result;
         }
-        result.body.insert(result.body.end(), buf.begin(), buf.begin() + n);
+        result.body.insert(result.body.end(), buf.begin(),
+                           buf.begin() + static_cast<std::ptrdiff_t>(count));
     }
     result.ok = true;
     return result;
@@ -403,66 +400,14 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     }
 }
 
-bool OpenPipeCloexec(std::array<int, 2>& pipefd) noexcept
-{
-  #if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
-    return pipe2(pipefd.data(), O_CLOEXEC) == 0;
-  #else
-    if (pipe(pipefd.data()) != 0)
-    {
-        return false;
-    }
-    if (fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) < 0 || fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0)
-    {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        pipefd = {-1, -1};
-        return false;
-    }
-    return true;
-  #endif
-}
-
-// Strictly async-signal-safe: ZERO heap allocations after fork().
-[[noreturn]] void ExecCurlChild(int write_fd, char* const* argv, long max_fd) noexcept
-{
-    constexpr int kExecFailedExit = 127;
-    if (dup2(write_fd, STDOUT_FILENO) < 0)
-    {
-        _exit(kExecFailedExit);
-    }
-    const int dev_null = open("/dev/null", O_WRONLY);
-    if (dev_null >= 0)
-    {
-        (void)dup2(dev_null, STDERR_FILENO);
-        if (dev_null > STDERR_FILENO)
-        {
-            close(dev_null);
-        }
-    }
-    if (write_fd > STDERR_FILENO)
-    {
-        close(write_fd);
-    }
-    constexpr long kFallbackMaxFd = 1024;
-    constexpr long kMaxCloseCap = 4096;
-    const long fd_limit = (max_fd > 0 && max_fd < kMaxCloseCap) ? max_fd : kFallbackMaxFd;
-    for (int fd = STDERR_FILENO + 1; fd < static_cast<int>(fd_limit); ++fd)
-    {
-        close(fd);
-    }
-    execvp("curl", argv);
-    _exit(kExecFailedExit);
-}
-
-[[nodiscard]] HttpResult FinalizeCurlHop(HttpResult result, int status, std::size_t max_bytes,
-                                         std::string& redirect_out)
+[[nodiscard]] HttpResult FinalizeCurlHop(HttpResult result, bool exited, int exit_code,
+                                         std::size_t max_bytes, std::string& redirect_out)
 {
     if (!result.ok)
     {
         return result;
     }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    if (!exited || exit_code != 0)
     {
         return {.ok = false, .body = {}, .error = "curl failed to download from GitHub"};
     }
@@ -513,44 +458,40 @@ bool OpenPipeCloexec(std::array<int, 2>& pipefd) noexcept
 [[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
                                          std::string& redirect_out)
 {
-    // Pre-format all argv strings before fork() so the child performs zero heap allocations.
     const std::string max_size_str = std::to_string(max_bytes);
     const std::string url_str(url);
     auto argv = MakeCurlArgv(max_size_str, url_str);
-    const long max_fd = sysconf(_SC_OPEN_MAX);
 
-    std::array<int, 2> pipefd{-1, -1};
-    if (!OpenPipeCloexec(pipefd))
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0U)
     {
-        return {.ok = false, .body = {}, .error = "Failed to open pipe for curl"};
+        return {.ok = false, .body = {}, .error = "Failed to configure curl process"};
     }
-
-    const pid_t pid = fork();
-    if (pid < 0)
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
+                           const_cast<void*>(static_cast<const void*>(argv.data())));
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+    SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (proc == nullptr)
     {
-        close(pipefd[0]);
-        close(pipefd[1]);
         return {.ok = false, .body = {}, .error = "Failed to start curl process"};
     }
-    if (pid == 0)
-    {
-        close(pipefd[0]);
-        ExecCurlChild(pipefd[1], const_cast<char* const*>(argv.data()), max_fd);
-    }
 
-    close(pipefd[1]);
     const std::size_t pipe_cap =
         max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
             ? std::numeric_limits<std::size_t>::max()
             : max_bytes + kMaxHttpHeaderBytes;
-    HttpResult result = ReadCurlPipe(pipefd[0], pipe_cap);
-    close(pipefd[0]);
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+    HttpResult result = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
+    if (!result.ok)
     {
+        (void)SDL_KillProcess(proc, true);
     }
-    return FinalizeCurlHop(std::move(result), status, max_bytes, redirect_out);
+    int exit_code = -1;
+    const bool exited = SDL_WaitProcess(proc, true, &exit_code);
+    SDL_DestroyProcess(proc);
+    return FinalizeCurlHop(std::move(result), exited, exit_code, max_bytes, redirect_out);
 }
 
 [[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes)

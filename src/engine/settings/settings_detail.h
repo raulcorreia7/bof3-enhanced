@@ -4,7 +4,6 @@
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheats.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>

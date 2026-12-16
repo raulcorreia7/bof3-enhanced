@@ -47,6 +47,18 @@ def clang_tidy() -> str:
     ).rstrip("\r\n")
 
 
+def is_project_cpp_source(source: Path, build_resolved: Path, roots: tuple[Path, ...]) -> bool:
+    if source.suffix not in (".cpp", ".cc", ".cxx"):
+        return False
+    if "CMakeFiles" in source.parts or any(
+        part.endswith("_verify_interface_header_sets") for part in source.parts
+    ):
+        return False
+    if build_resolved != ROOT and source.is_relative_to(build_resolved):
+        return False
+    return any(source.is_relative_to(root) for root in roots)
+
+
 def source_files(build: Path) -> list[str]:
     resolved = build.resolve()
     commands: list[dict[str, Any]] = json.loads((resolved / "compile_commands.json").read_text())
@@ -55,9 +67,8 @@ def source_files(build: Path) -> list[str]:
         {
             str(source)
             for entry in commands
-            if not entry["file"].endswith(".c")
             for source in [(Path(entry["directory"]) / entry["file"]).resolve()]
-            if any(source.is_relative_to(root) for root in roots)
+            if is_project_cpp_source(source, resolved, roots)
         }
     )
 
@@ -121,13 +132,21 @@ def parse_shard(spec: str) -> tuple[int, int]:
 
 @contextlib.contextmanager
 def cpp_compile_database(build: Path) -> Iterator[Path]:
-    """Yield a build dir whose compile_commands.json omits generated C units when present."""
-    commands: list[dict[str, Any]] = json.loads((build / "compile_commands.json").read_text())
-    cpp_only = [entry for entry in commands if not entry["file"].endswith(".c")]
+    """Yield a build dir whose compile_commands.json omits generated C and CMake helper units."""
+    resolved = build.resolve()
+    roots = tuple((ROOT / folder).resolve() for folder in ("src", "tests"))
+    commands: list[dict[str, Any]] = json.loads((resolved / "compile_commands.json").read_text())
+    cpp_only = [
+        entry
+        for entry in commands
+        if is_project_cpp_source(
+            (Path(entry["directory"]) / entry["file"]).resolve(), resolved, roots
+        )
+    ]
     if len(cpp_only) == len(commands):
-        yield build
+        yield resolved
         return
-    with tempfile.TemporaryDirectory(dir=build, prefix=".lint-db-") as tmp:
+    with tempfile.TemporaryDirectory(dir=resolved, prefix=".lint-db-") as tmp:
         db_dir = Path(tmp)
         (db_dir / "compile_commands.json").write_text(json.dumps(cpp_only))
         yield db_dir

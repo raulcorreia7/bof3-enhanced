@@ -433,14 +433,14 @@ void VerifyShareZipContents(const std::filesystem::path& zip_path)
     {
         return;
     }
-    CHECK(archive->Find("backtrace.txt") == PackEntry::file);
-    CHECK(archive->Find("input.txt") == PackEntry::file);
-    CHECK(archive->Find("log.txt") == PackEntry::file);
-    CHECK(archive->Find("README.txt") == PackEntry::file);
-    CHECK(archive->Find("report.toml") == PackEntry::file);
-    CHECK(archive->Find("snapshot.bin") == PackEntry::missing);
-    CHECK(archive->Find("card1.mcr") == PackEntry::missing);
-    CHECK(archive->Find("replay.txt") == PackEntry::missing);
+    CHECK(archive->Find("backtrace.txt") == PackEntry::File);
+    CHECK(archive->Find("input.txt") == PackEntry::File);
+    CHECK(archive->Find("log.txt") == PackEntry::File);
+    CHECK(archive->Find("README.txt") == PackEntry::File);
+    CHECK(archive->Find("report.toml") == PackEntry::File);
+    CHECK(archive->Find("snapshot.bin") == PackEntry::Missing);
+    CHECK(archive->Find("card1.mcr") == PackEntry::Missing);
+    CHECK(archive->Find("replay.txt") == PackEntry::Missing);
 
     const std::string z_bt = ReadZipEntry(*archive, "backtrace.txt");
     const std::string z_log = ReadZipEntry(*archive, "log.txt");
@@ -522,11 +522,11 @@ void CheckCrashResumeZipContents(const std::filesystem::path& zip_out)
     {
         return;
     }
-    CHECK(archive->Find("bof3.toml") == PackEntry::file);
-    CHECK(archive->Find("mods.enabled") == PackEntry::file);
-    CHECK(archive->Find("bof3.log") == PackEntry::file);
-    CHECK(archive->Find("crash-info.txt") == PackEntry::file);
-    CHECK(archive->Find("pre-crash.b3s") == PackEntry::file);
+    CHECK(archive->Find("bof3.toml") == PackEntry::File);
+    CHECK(archive->Find("mods.enabled") == PackEntry::File);
+    CHECK(archive->Find("bof3.log") == PackEntry::File);
+    CHECK(archive->Find("crash-info.txt") == PackEntry::File);
+    CHECK(archive->Find("pre-crash.b3s") == PackEntry::File);
     const std::string log_entry = ReadZipEntry(*archive, "bof3.log");
     CHECK(log_entry.size() == 64UZ * 1024UZ);
     CHECK(log_entry.find("TAIL-MARKER") != std::string::npos);

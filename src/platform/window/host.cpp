@@ -59,6 +59,11 @@ std::uint64_t CurrentVideoTick() noexcept
     return psx::VSyncCount();
 }
 
+const char* HostPlatformName() noexcept
+{
+    return SDL_GetPlatform();
+}
+
 namespace
 {
 constexpr std::string_view kPsyzMarkers = "DIWE";
@@ -468,7 +473,6 @@ bool InitHostVideo(bool headless)
         s_host.last_init_error = std::format("Video subsystem failed to start ({}).", err);
         return false;
     }
-    core::SetHighResolutionTimerSlack();
     if (headless)
     {
         s_host.window.reset();

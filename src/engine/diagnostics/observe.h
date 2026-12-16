@@ -1,7 +1,6 @@
 #pragma once
 
 #include "base/clock.h"
-#include "base/os.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/settings/options.h"
 #include "runtime/images.h"
@@ -16,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace frontend

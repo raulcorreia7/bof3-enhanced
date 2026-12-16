@@ -18,9 +18,13 @@ struct DecodedImage
 
 struct ImageDecodeLimits
 {
-    int max_width = 8192;
-    int max_height = 8192;
-    std::size_t max_pixels = 16UZ * 1024UZ * 1024UZ;
+    static constexpr int kDefaultMaxImageDim = 8192;
+    static constexpr std::size_t kMiB = 1024UZ * 1024UZ;
+    static constexpr std::size_t kDefaultMaxImagePixels = 16UZ * kMiB;
+
+    int max_width = kDefaultMaxImageDim;
+    int max_height = kDefaultMaxImageDim;
+    std::size_t max_pixels = kDefaultMaxImagePixels;
 };
 
 enum class ImageDecoderBackend : std::uint8_t

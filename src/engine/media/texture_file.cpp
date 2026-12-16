@@ -1,4 +1,4 @@
-#include "platform/video/texture_file.h"
+#include "engine/media/texture_file.h"
 
 #include "base/endian.h"
 #include "base/fs.h"
@@ -15,14 +15,14 @@
 #include <span>
 #include <vector>
 
-namespace frontend
+namespace engine::media
 {
 namespace
 {
 constexpr std::size_t kBytesPerPixel = sizeof(std::uint32_t);
 constexpr int kScale = 2;
 
-std::optional<engine::media::DecodedImage> ReadPng(const std::filesystem::path& input)
+std::optional<DecodedImage> ReadPng(const std::filesystem::path& input)
 {
     constexpr std::size_t kMaxBytes = 32UZ * 1024 * 1024;
     // The largest complete animation grid is 3040 by 8060. Bound the 2x RGBA
@@ -83,12 +83,13 @@ void WriteCellPixels(std::span<const std::uint32_t> dst, int x, int y, int scale
 void ScaleCells(const engine::media::DecodedImage& image, CellSize cell,
                 std::vector<std::uint8_t>& rgba, std::size_t dst_pitch)
 {
-    constexpr auto kAlgorithm = TextureScaleAlgo::Mmpx;
+    constexpr auto kAlgorithm = frontend::TextureScaleAlgo::Mmpx;
     const auto [w, h] = cell;
     const std::size_t src_pitch = static_cast<std::size_t>(image.width) * kBytesPerPixel;
     std::vector<std::uint32_t> src(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
     std::vector<std::uint32_t> dst(src.size() * kScale * kScale);
-    std::vector<std::uint32_t> scratch(TextureUpscalerScratchPixels(kAlgorithm, w, h, kScale));
+    std::vector<std::uint32_t> scratch(
+        frontend::TextureUpscalerScratchPixels(kAlgorithm, w, h, kScale));
     // Clamp the filter footprint to each animation cell, including tightly packed poses.
     for (int y = 0; y < image.height; y += h)
     {
@@ -97,7 +98,8 @@ void ScaleCells(const engine::media::DecodedImage& image, CellSize cell,
             const int tile_width = std::min(w, image.width - x);
             const int tile_height = std::min(h, image.height - y);
             ReadCellPixels(image, x, y, tile_width, tile_height, src_pitch, src);
-            UpscaleTextureRgba(src, tile_width, tile_height, kScale, {}, dst, kAlgorithm, scratch);
+            frontend::UpscaleTextureRgba(src, tile_width, tile_height, kScale, {}, dst, kAlgorithm,
+                                         scratch);
             WriteCellPixels(dst, x, y, tile_width * kScale, tile_height * kScale, dst_pitch, rgba);
         }
     }
@@ -130,6 +132,6 @@ bool UpscalePng(const std::filesystem::path& input, const std::filesystem::path&
     std::vector<std::uint8_t> rgba(pitch * static_cast<std::size_t>(height));
     ScaleCells(*image, cell, rgba, pitch);
     image.reset();
-    return SaveRgba32Png(output, rgba, width, height);
+    return frontend::SaveRgba32Png(output, rgba, width, height);
 }
-} // namespace frontend
+} // namespace engine::media

@@ -58,7 +58,7 @@ private:
     unsigned m_batch_vblanks = kDefaultBatchVBlanks;
     bool m_was_loading = false;
     bool m_has_present_time = false;
-    std::chrono::steady_clock::time_point m_last_present{};
+    std::chrono::steady_clock::time_point m_last_present;
     LoadingTurboStats m_stats{};
 };
 

@@ -26,7 +26,9 @@ template <std::size_t N> struct StackString
     [[nodiscard]] std::string_view View() const noexcept { return {buf.data(), length}; }
 };
 
-template <std::size_t N = 96U, typename... Args>
+inline constexpr std::size_t kDefaultStackStringSize = 96U;
+
+template <std::size_t N = kDefaultStackStringSize, typename... Args>
 [[nodiscard]] StackString<N> FormatStack(std::format_string<Args...> fmt, Args&&... args)
 {
     StackString<N> out{};

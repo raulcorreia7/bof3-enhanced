@@ -29,13 +29,32 @@ set(_engine_sources
 
 set(_engine_headers
     asset_cache.h
+    asset_mount.h
     asset_source.h
+    diagnostics/audio_recorder.h
+    diagnostics/build_info.h
+    diagnostics/crash.h
+    diagnostics/metrics.h
+    diagnostics/observe.h
+    diagnostics/spu_log.h
     ../app/enhanced/game_main.h
+    input/actions.h
+    input/host_input.h
+    input/keybindings.h
     localization.h
     media/image_decode.h
+    media/opening.h
     media/texture_decode_cache.h
+    media/texture_file.h
+    media/textures.h
     native_mod_loader.h
+    pack_archive.h
     perf_loading.h
+    saves/save_cli.h
+    saves/saves.h
+    settings/options.h
+    settings/settings_detail.h
+    settings/settings_table.h
     utf8.h
     worker.h
 )
@@ -110,20 +129,7 @@ if(BOF3_PHYSFS_FOUND)
     endif()
     target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_PHYSFS=1)
 endif()
-if(BOF3_STB_IMAGE_INCLUDE_DIR)
-    add_library(bof3_stb_image STATIC media/stb_image_impl.c)
-    set_target_properties(
-        bof3_stb_image
-        PROPERTIES
-            C_STANDARD 11
-            C_STANDARD_REQUIRED ON
-    )
-    if(MSVC)
-        target_compile_options(bof3_stb_image PRIVATE /W0)
-    else()
-        target_compile_options(bof3_stb_image PRIVATE -w)
-    endif()
-    target_include_directories(bof3_stb_image SYSTEM PRIVATE "${BOF3_STB_IMAGE_INCLUDE_DIR}")
+if(TARGET bof3_stb_image)
     target_link_libraries(bof3_engine PRIVATE bof3_stb_image)
     target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_STB_IMAGE=1)
 endif()
@@ -206,11 +212,6 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             PRIVATE ../features/mods/mod_manager.cpp ../features/mods/mod_store.cpp
                     ../features/mods/languages.cpp media/opening.cpp
         )
-        target_sources(bof3_platform PRIVATE ../platform/net/http_client.cpp ../platform/net/http_client_os.cpp)
-        target_compile_definitions(bof3_platform PRIVATE BOF3_MOD_STORE_HTTP=1)
-        if(WIN32)
-            target_link_libraries(bof3_platform PRIVATE winhttp)
-        endif()
         option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
         if(BOF3_TEXTURE_PACK)
             target_sources(bof3_engine PRIVATE media/textures.cpp)

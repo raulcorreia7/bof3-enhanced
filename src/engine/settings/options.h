@@ -40,8 +40,8 @@ inline constexpr std::array<int, machine::kMaxSortLists> kDefaultSortOrders = []
 
 enum class OpeningTier : std::uint16_t
 {
-    Auto,
-    Native,
+    Auto = 0,
+    Native = 1,
     Small = 720,
     Hd = 1080,
     Qhd = 1440,
@@ -58,8 +58,8 @@ struct Options
     std::filesystem::path asset_pack;
     std::filesystem::path texture_dump;
     std::filesystem::path log_file;
-    std::string log_level;
-    std::string log_channels;
+    std::string log_level{};
+    std::string log_channels{};
     int verbosity = 0;
     bool help = false;
     bool help_all = false;
@@ -128,6 +128,13 @@ void LoadPacks(Options& options);
 #endif
 
 inline constexpr int kDefaultAspectMode = 0;
+inline constexpr int kDefaultWidescreenMode = 4;
+inline constexpr int kDefaultTexturePolicy = 3;
+inline constexpr int kDefaultLightIntensity = 65;
+inline constexpr int kDefaultLightReach = 80;
+inline constexpr int kDefaultShadowStrength = 80;
+inline constexpr std::size_t kGlowColorCount = 4UZ;
+inline constexpr std::size_t kRadialSlotCount = 6UZ;
 
 struct Settings
 {
@@ -135,18 +142,18 @@ struct Settings
     unsigned internal_res = 0U;
     unsigned window_width = 0;
     unsigned window_height = 0;
-    std::string log_level = {};
-    std::string log_channels = {};
+    std::string log_level{};
+    std::string log_channels{};
 
     bool fullscreen = false;
     int aspect_mode = kDefaultAspectMode;
-    int widescreen_mode = 4;
+    int widescreen_mode = kDefaultWidescreenMode;
     bool linear_filter = false;
     int present_shader = 1;
     int tex_3d_filter = 0;
     int texture_scale = 0;
     int texture_scale_algo = 0;
-    int texture_policy = 3;
+    int texture_policy = kDefaultTexturePolicy;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
@@ -155,9 +162,9 @@ struct Settings
     int display_effect = 0;
     int radiance_cascades = 0;
     int soft_shadows = 0;
-    int light_intensity = 65;
-    int light_reach = 80;
-    int shadow_strength = 80;
+    int light_intensity = kDefaultLightIntensity;
+    int light_reach = kDefaultLightReach;
+    int shadow_strength = kDefaultShadowStrength;
     bool ambient_occlusion = false;
     bool rim_lighting = false;
     bool light_shafts = false;
@@ -170,7 +177,7 @@ struct Settings
     int color_grade = 0;
     bool mist = false;
     bool scene_detail = false;
-    std::array<int, 4> glow_colors = {-1, -1, -1, -1};
+    std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
     bool flash_reduction = false;
     int vsync_mode = 1;
     int metrics_hud_mode = 0;
@@ -191,7 +198,7 @@ struct Settings
     bool mute_output = false;
     bool mute_on_focus_loss = false;
     bool pause_on_focus_loss = false;
-    std::string audio_device = {};
+    std::string audio_device{};
 
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
@@ -225,7 +232,7 @@ struct Settings
     bool allow_native_mods = false;
     std::string memcard_slot1 = "card1.mcr";
     std::string memcard_slot2 = "card2.mcr";
-    std::array<std::string, 6> radial_slots = {
+    std::array<std::string, kRadialSlotCount> radial_slots = {
         "save", "load", "rewind", "fast_forward", "fast_story", "menu",
     };
     CheatSettings cheats{};

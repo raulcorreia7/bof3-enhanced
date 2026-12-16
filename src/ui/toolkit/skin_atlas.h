@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/diagnostics/audio_recorder.h"
+#include "platform/audio/audio_out.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 
@@ -31,7 +31,7 @@ public:
                       const std::filesystem::path& cache_dir);
     bool LoadFromBaked(Backend* backend, const machine::BakedUiSkin& baked);
     void Release(Backend* backend);
-    void PlaySfx(AudioOut* audio, machine::SkinSfxId id, float gain) const;
+    void PlaySfx(frontend::AudioOut* audio, machine::SkinSfxId id, float gain) const;
 
     [[nodiscard]] bool Loaded() const noexcept { return m_texture != kInvalidTexture; }
 

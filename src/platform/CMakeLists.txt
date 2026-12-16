@@ -56,7 +56,11 @@ target_link_libraries(
 )
 target_include_directories(bof3_frontend PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(BOF3_PK4 AND BOF3_ENHANCED)
-    target_sources(bof3_frontend PRIVATE video/mpeg1.cpp)
+    target_sources(bof3_frontend PRIVATE video/mpeg1.cpp net/http_client.cpp net/http_client_os.cpp)
+    target_compile_definitions(bof3_frontend PUBLIC BOF3_MOD_STORE_HTTP=1)
+    if(WIN32)
+        target_link_libraries(bof3_frontend PRIVATE winhttp)
+    endif()
     target_include_directories(bof3_frontend SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg")
     install(
         FILES "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg/LICENSE"

@@ -161,7 +161,7 @@ bool PackArchive::State::SortAndCheck()
                                 { return std::ranges::binary_search(directories, file.path); });
 }
 
-PackArchive::PackArchive(std::unique_ptr<State> state) : state_(std::move(state)) {}
+PackArchive::PackArchive(std::unique_ptr<State> state) : m_state(std::move(state)) {}
 
 PackArchive::~PackArchive() = default;
 
@@ -193,8 +193,8 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
 std::vector<std::string_view> PackArchive::Files() const
 {
     std::vector<std::string_view> files;
-    files.reserve(state_->files.size());
-    for (const auto& file : state_->files)
+    files.reserve(m_state->files.size());
+    for (const auto& file : m_state->files)
     {
         files.push_back(file.path);
     }
@@ -206,30 +206,30 @@ PackEntry PackArchive::Find(std::string_view path) const
     const auto key = Normalize(path);
     if (!key)
     {
-        return PackEntry::missing;
+        return PackEntry::Missing;
     }
-    if (state_->FindFile(*key))
+    if (m_state->FindFile(*key))
     {
-        return PackEntry::file;
+        return PackEntry::File;
     }
-    if (std::ranges::binary_search(state_->directories, *key))
+    if (std::ranges::binary_search(m_state->directories, *key))
     {
-        return PackEntry::directory;
+        return PackEntry::Directory;
     }
     for (auto slash = key->find('/'); slash != std::string::npos; slash = key->find('/', slash + 1))
     {
-        if (state_->FindFile(std::string_view(*key).substr(0, slash)))
+        if (m_state->FindFile(std::string_view(*key).substr(0, slash)))
         {
-            return PackEntry::hidden;
+            return PackEntry::Hidden;
         }
     }
-    return PackEntry::missing;
+    return PackEntry::Missing;
 }
 
 std::optional<std::uint64_t> PackArchive::FileSize(std::string_view path) const
 {
     const auto key = Normalize(path);
-    const File* file = key ? state_->FindFile(*key) : nullptr;
+    const File* file = key ? m_state->FindFile(*key) : nullptr;
     return file ? std::optional(file->size) : std::nullopt;
 }
 
@@ -253,33 +253,33 @@ std::optional<std::vector<std::byte>> PackArchive::ReadAll(std::string_view path
                                                            std::size_t limit) const
 {
     const auto key = Normalize(path);
-    const File* file = key ? state_->FindFile(*key) : nullptr;
+    const File* file = key ? m_state->FindFile(*key) : nullptr;
     if (!file || file->size > limit)
     {
         return std::nullopt;
     }
-    const std::scoped_lock lock(state_->mutex);
-    return state_->Load(*file);
+    const std::scoped_lock lock(m_state->mutex);
+    return m_state->Load(*file);
 }
 
 std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_t offset,
                                              std::span<std::byte> out) const
 {
     const auto key = Normalize(path);
-    const File* file = key ? state_->FindFile(*key) : nullptr;
+    const File* file = key ? m_state->FindFile(*key) : nullptr;
     if (!file || offset > file->size)
     {
         return std::nullopt;
     }
-    const std::scoped_lock lock(state_->mutex);
+    const std::scoped_lock lock(m_state->mutex);
     const auto count = std::min(out.size(), static_cast<std::size_t>(file->size - offset));
     const auto pos = static_cast<std::ptrdiff_t>(offset);
-    if (state_->partial_file == file)
+    if (m_state->partial_file == file)
     {
-        std::copy_n(state_->partial.begin() + pos, count, out.begin());
+        std::copy_n(m_state->partial.begin() + pos, count, out.begin());
         return count;
     }
-    auto bytes = state_->Load(*file);
+    auto bytes = m_state->Load(*file);
     if (!bytes)
     {
         return std::nullopt;
@@ -288,29 +288,29 @@ std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_
     constexpr std::size_t kMaxPartialBytes = 1024UZ * 1024;
     if (count < bytes->size() && bytes->size() <= kMaxPartialBytes)
     {
-        state_->partial_file = file;
-        state_->partial = std::move(*bytes);
+        m_state->partial_file = file;
+        m_state->partial = std::move(*bytes);
     }
     return count;
 }
 
 void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 {
-    packs_.push_back(std::move(pack));
+    m_packs.push_back(std::move(pack));
 }
 
 const PackArchive* PackSet::Resolve(std::string_view path) const
 {
-    for (const auto& pack : packs_ | std::views::reverse)
+    for (const auto& pack : m_packs | std::views::reverse)
     {
         switch (pack->Find(path))
         {
-        case PackEntry::file:
+        case PackEntry::File:
             return pack.get();
-        case PackEntry::directory:
-        case PackEntry::hidden:
+        case PackEntry::Directory:
+        case PackEntry::Hidden:
             return nullptr;
-        case PackEntry::missing:
+        case PackEntry::Missing:
             break;
         }
     }

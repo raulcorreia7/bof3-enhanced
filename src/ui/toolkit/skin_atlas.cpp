@@ -4,7 +4,7 @@
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/math.h"
-#include "engine/diagnostics/audio_recorder.h"
+#include "platform/audio/audio_out.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
@@ -421,7 +421,7 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     return LoadFromBaked(backend, baked);
 }
 
-void SkinAtlas::PlaySfx(AudioOut* audio, machine::SkinSfxId id, float gain) const
+void SkinAtlas::PlaySfx(frontend::AudioOut* audio, machine::SkinSfxId id, float gain) const
 {
     const auto idx = static_cast<std::size_t>(id);
     if (audio == nullptr || idx >= m_sfx.size() || !m_sfx[idx].Valid() || gain <= 0.0F)

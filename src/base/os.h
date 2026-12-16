@@ -138,8 +138,6 @@ void CloseFileRaw(int fd) noexcept;
 
 void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
 
-void SetHighResolutionTimerSlack() noexcept;
-
 [[nodiscard]] std::filesystem::file_status LinkStatus(const std::filesystem::path& path,
                                                       std::error_code& ec);
 
@@ -216,6 +214,7 @@ struct MappedFileView
 
 void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
 
+[[nodiscard]] std::string_view SharedLibraryExtension() noexcept;
 [[nodiscard]] std::string SharedLibraryFilename(std::string_view stem);
 
 [[nodiscard]] const char* GetEnv(const char* name) noexcept;

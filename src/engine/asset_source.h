@@ -33,8 +33,12 @@ struct AndroidInitContext
 
 struct AssetLimits
 {
-    std::uint64_t max_file_size = 64ULL * 1024ULL * 1024ULL;
-    std::size_t max_mounts = 256U;
+    static constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+    static constexpr std::uint64_t kDefaultMaxFileSize = 64ULL * kMiB;
+    static constexpr std::size_t kDefaultMaxMounts = 256UZ;
+
+    std::uint64_t max_file_size = kDefaultMaxFileSize;
+    std::size_t max_mounts = kDefaultMaxMounts;
 };
 
 enum class MountPriority : std::uint8_t
