@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -105,12 +108,48 @@ def changed_paths() -> list[str] | None:
         return None
 
 
-def run_lint(build: Path, jobs: int | None = None, changed: list[str] | None = None) -> int:
-    sources, filtered = select_sources(build, changed)
-    if not sources:
+def parse_shard(spec: str) -> tuple[int, int]:
+    """Parse a 1-based ``INDEX/TOTAL`` shard selector."""
+    head, sep, tail = spec.partition("/")
+    if not sep or "/" in tail:
+        raise ValueError(f"expected INDEX/TOTAL, got {spec!r}")
+    index, total = int(head), int(tail)
+    if total < 1 or not 1 <= index <= total:
+        raise ValueError(f"shard {index}/{total} out of range")
+    return index, total
+
+
+@contextlib.contextmanager
+def cpp_compile_database(build: Path) -> Iterator[Path]:
+    """Yield a build dir whose compile_commands.json omits generated C units when present."""
+    commands: list[dict[str, Any]] = json.loads((build / "compile_commands.json").read_text())
+    cpp_only = [entry for entry in commands if not entry["file"].endswith(".c")]
+    if len(cpp_only) == len(commands):
+        yield build
+        return
+    with tempfile.TemporaryDirectory(dir=build, prefix=".lint-db-") as tmp:
+        db_dir = Path(tmp)
+        (db_dir / "compile_commands.json").write_text(json.dumps(cpp_only))
+        yield db_dir
+
+
+def run_lint(
+    build: Path,
+    jobs: int | None = None,
+    changed: list[str] | None = None,
+    shard: tuple[int, int] | None = None,
+) -> int:
+    all_sources, filtered = select_sources(build, changed)
+    if not all_sources:
         print(f"lint: no C++ sources in {build}/compile_commands.json", file=sys.stderr)
         return 1
+    sources = all_sources[shard[0] - 1 :: shard[1]] if shard else all_sources
     resolved = build.resolve()
+    shard_label = f" (shard {shard[0]}/{shard[1]})" if shard else ""
+    if not sources:
+        scope = "changed files" if filtered else "files"
+        print(f"lint: 0 {scope}{shard_label}, 0 with findings")
+        return 0
 
     try:
         workers = worker_count(jobs)
@@ -128,21 +167,23 @@ def run_lint(build: Path, jobs: int | None = None, changed: list[str] | None = N
         print("lint: clang-tidy missing from tool environment", file=sys.stderr)
         return 1
 
-    def tidy(source: str) -> tuple[int, str]:
-        res = subprocess.run(
-            [executable, "-p", str(resolved), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
-            capture_output=True,
-            text=True,
-        )
-        return res.returncode, res.stdout + res.stderr
+    with cpp_compile_database(resolved) as db_dir:
 
-    with ThreadPoolExecutor(workers) as pool:
-        results = list(pool.map(tidy, sources))
+        def tidy(source: str) -> tuple[int, str]:
+            res = subprocess.run(
+                [executable, "-p", str(db_dir), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
+                capture_output=True,
+                text=True,
+            )
+            return res.returncode, res.stdout + res.stderr
+
+        with ThreadPoolExecutor(workers) as pool:
+            results = list(pool.map(tidy, sources))
     failed = [out for rc, out in results if rc != 0]
     for out in failed:
         sys.stdout.write(out)
     scope = "changed files" if filtered else "files"
-    print(f"lint: {len(sources)} {scope}, {len(failed)} with findings")
+    print(f"lint: {len(sources)} {scope}{shard_label}, {len(failed)} with findings")
     return 1 if failed else 0
 
 
@@ -151,11 +192,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--build", type=Path, default=Path("build/linux-x64"))
     ap.add_argument("--jobs", type=int, default=None)
     ap.add_argument(
+        "--shard",
+        type=str,
+        default=None,
+        help="run only 1-based shard INDEX/TOTAL of selected translation units",
+    )
+    ap.add_argument(
         "--changed", action="store_true", help="lint changed standalone C++ translation units"
     )
     args = ap.parse_args(argv)
+    try:
+        shard = parse_shard(args.shard) if args.shard else None
+    except ValueError as error:
+        print(f"lint: invalid shard ({error})", file=sys.stderr)
+        return 2
     changed = changed_paths() if args.changed else None
-    return run_lint(args.build, args.jobs, changed)
+    return run_lint(args.build, args.jobs, changed, shard)
 
 
 if __name__ == "__main__":

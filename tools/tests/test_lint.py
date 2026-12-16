@@ -169,6 +169,43 @@ class LintSelectionTests(unittest.TestCase):
         finally:
             os.chdir(current)
 
+    def test_shards_partition_sources_and_allow_empty_shard(self):
+        self.assertEqual(lint.parse_shard("2/4"), (2, 4))
+        for bad in ("0/4", "5/4", "1/0", "1", "a/b"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                lint.parse_shard(bad)
+
+        seen: list[str] = []
+        with (
+            patch.object(lint, "clang_tidy", return_value="/tools/tidy"),
+            patch.object(
+                lint.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+            ) as run,
+        ):
+            for idx in (1, 2, 3):
+                self.assertEqual(lint.run_lint(self.build, jobs=1, shard=(idx, 3)), 0)
+            seen = [call.args[0][-1] for call in run.call_args_list]
+        self.assertEqual(sorted(seen), lint.source_files(self.build))
+
+        with patch.object(lint, "clang_tidy") as resolve:
+            self.assertEqual(
+                lint.run_lint(self.build, jobs=1, changed=["src/a.cpp"], shard=(2, 2)), 0
+            )
+            resolve.assert_not_called()
+
+    def test_cpp_compile_database_filters_out_c_units(self):
+        commands = json.loads((self.build / "compile_commands.json").read_text())
+        commands.append({"directory": str(self.root), "file": "src/generated.c", "command": "cc"})
+        (self.build / "compile_commands.json").write_text(json.dumps(commands))
+        with lint.cpp_compile_database(self.build) as db_dir:
+            self.assertNotEqual(db_dir, self.build)
+            filtered = json.loads((db_dir / "compile_commands.json").read_text())
+            self.assertEqual(len(filtered), 4)
+            self.assertTrue(all(not e["file"].endswith(".c") for e in filtered))
+        self.assertFalse(db_dir.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
