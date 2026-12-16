@@ -87,12 +87,6 @@ if(BOF3_ENHANCED OR BUILD_TESTING)
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/stb_image.h")
         set(BOF3_STB_IMAGE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
-    else()
-        find_path(
-            BOF3_STB_IMAGE_INCLUDE_DIR
-            NAMES stb_image.h
-            PATH_SUFFIXES stb
-        )
     endif()
     if(BOF3_ENABLE_WUFFS)
         find_path(
@@ -175,8 +169,6 @@ target_include_directories(
 set(_bof3_sdl_dir "")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL/CMakeLists.txt")
     set(_bof3_sdl_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL")
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL/CMakeLists.txt")
-    set(_bof3_sdl_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/external/SDL")
 endif()
 
 set(BOF3_HAS_SDL FALSE)

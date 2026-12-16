@@ -66,8 +66,8 @@ class Localization
 {
 public:
     static constexpr int kVersion = 1;
-    static constexpr std::size_t kMaxCatalogBytes = 256U * 1024U;
-    static constexpr std::size_t kMaxFontBytes = 8U * 1024U * 1024U;
+    static constexpr std::size_t kMaxCatalogBytes = 256UZ * 1024UZ;
+    static constexpr std::size_t kMaxFontBytes = 8UZ * 1024UZ * 1024UZ;
 
     using Catalog = LocalizationLayers::Catalog;
 

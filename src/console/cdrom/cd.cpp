@@ -5,6 +5,7 @@
 #include "console/bus/event_sink.h"
 #include "console/cdrom/bcd.h"
 #include "console/cdrom/disc.h"
+#include "console/cdrom/xa_decoder.h"
 #include "console/kernel/kernel.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/_backend.h"
@@ -12,7 +13,6 @@
 #include "console/psyq/libcd.h"
 
 #include "base/memory.h"
-#include "formats/xa_decoder.h"
 
 #include <algorithm>
 #include <array>

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "base/raii.h"
-#include "platform/audio/audio_out.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -9,13 +8,6 @@
 
 namespace engine
 {
-
-using frontend::ApplyAudioLowPassFloat;
-using frontend::ApplyAudioLowPassS16;
-using frontend::AudioOut;
-using frontend::AudioStreamDeleter;
-using frontend::LowPassAlphaForRate;
-using frontend::UniqueAudioStream;
 
 class AudioRecorder
 {

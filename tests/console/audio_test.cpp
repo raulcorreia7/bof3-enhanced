@@ -1,10 +1,10 @@
+#include "console/cdrom/xa_decoder.h"
 #include "console/kernel/vsync.h"
 #include "console/spu/resampler.h"
 #include "console/spu/spu.h"
 
 #include "../test_util.h"
 #include "base/math.h"
-#include "formats/xa_decoder.h"
 
 #include <algorithm>
 #include <array>

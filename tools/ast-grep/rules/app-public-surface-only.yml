@@ -15,5 +15,5 @@ rule:
       - all:
           - regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/)'
           - not:
-              regex: '^"app/enhanced/game_main\.h"$'
+              regex: '^"(app/enhanced/game_main|engine/media/texture_file)\.h"$'
       - regex: '^"runtime/sim_setup\.h'

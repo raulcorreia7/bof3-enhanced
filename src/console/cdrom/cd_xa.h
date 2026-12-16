@@ -1,6 +1,6 @@
 #pragma once
 
-#include "formats/xa_decoder.h"
+#include "console/cdrom/xa_decoder.h"
 
 #include <cstddef>
 #include <cstdint>

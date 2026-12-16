@@ -45,6 +45,7 @@ struct AndroidPlatformContext
 void PreferOffscreenVideo();
 void ForceOffscreenVideo();
 [[nodiscard]] bool IsWindowlessVideoDriver() noexcept;
+[[nodiscard]] const char* HostPlatformName() noexcept;
 [[nodiscard]] bool ShowHostConfirmation(const char* title, const char* message, const char* confirm,
                                         const char* cancel);
 

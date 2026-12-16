@@ -42,11 +42,11 @@ presets: ## List all OS/arch CMake presets (default PRESET=linux-x64).
 	@echo "Default PRESET=$(PRESET)."
 
 setup: ## Fetch the PsyZ, SDL3 and bof3-decomp submodules.
-	git submodule update --init --recursive
+	./tools/bootstrap.sh
 
 sync: ## Align the initialized submodules with their recorded commits.
-	git submodule sync --recursive
-	git submodule update --checkout --recursive
+	git submodule sync -- third_party/psyz third_party/SDL third_party/bof3-decomp
+	git submodule update --checkout -- third_party/psyz third_party/SDL third_party/bof3-decomp
 
 decomp-bump: ## Advance third_party/bof3-decomp to the latest upstream branch.
 	git submodule sync -- third_party/bof3-decomp
@@ -138,12 +138,14 @@ format-check:
 
 format: ## Format C++, Python and Markdown; CHECK=1 only verifies.
 ifeq ($(CHECK),1)
-	python3 tools/format_cpp.py $(CLANG_FORMAT) --dry-run --Werror
+	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
+		xargs -0 -r $(CLANG_FORMAT) --dry-run --Werror
 	$(RUFF) format --check $(PY_SOURCES)
 	$(RUFF) check $(PY_SOURCES)
 	$(MDFORMAT) --check --wrap 100 $(MD_SOURCES)
 else
-	python3 tools/format_cpp.py $(CLANG_FORMAT) -i
+	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
+		xargs -0 -r $(CLANG_FORMAT) -i
 	$(RUFF) format $(PY_SOURCES)
 	$(RUFF) check --fix $(PY_SOURCES)
 	$(MDFORMAT) --wrap 100 $(MD_SOURCES)

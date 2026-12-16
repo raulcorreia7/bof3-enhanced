@@ -176,17 +176,7 @@ int32_t _card_status(int32_t drv);
 int32_t _card_wait(int32_t drv);
 void _new_card(void);
 
-#ifdef _WIN32
-int PsxBackend_Open(const char* devname, int flag, ...);
-int PsxBackend_Read(int fd, void* buf, unsigned int n);
-int PsxBackend_Write(int fd, const void* buf, unsigned int n);
-#else
-int PsxBackend_Open(const char* devname, int flag);
-psx_long_t PsxBackend_Read(psx_long_t fd, void* buf, psx_long_t n);
-int PsxBackend_Write(int fd, char* buf, int n);
-#endif
-int PsxBackend_Close(int fd);
-psx_ulong_t PsxBackend_Lseek(int fd, unsigned int offset, int flag);
+PSYQ_DECLARE_FILE_IO_FUNCS();
 #ifndef __cplusplus
   #undef open
   #undef close

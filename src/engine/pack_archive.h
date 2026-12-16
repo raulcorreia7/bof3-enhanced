@@ -13,18 +13,24 @@ namespace engine
 {
 struct PackLimits
 {
-    std::size_t max_entries = 65536;
-    std::uint64_t max_file_size = 64ULL * 1024 * 1024; // uncompressed, per entry
-    std::uint64_t max_total_size = 1024ULL * 1024 * 1024; // uncompressed, whole archive
-    std::uint64_t max_ratio = 1000; // uncompressed / compressed, per entry
+    static constexpr std::size_t kDefaultMaxEntries = 65536UZ;
+    static constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
+    static constexpr std::uint64_t kDefaultMaxFileBytes = 64ULL * kMiB;
+    static constexpr std::uint64_t kDefaultMaxTotalBytes = 1024ULL * kMiB;
+    static constexpr std::uint64_t kDefaultMaxRatio = 1000ULL;
+
+    std::size_t max_entries = kDefaultMaxEntries;
+    std::uint64_t max_file_size = kDefaultMaxFileBytes; // uncompressed, per entry
+    std::uint64_t max_total_size = kDefaultMaxTotalBytes; // uncompressed, whole archive
+    std::uint64_t max_ratio = kDefaultMaxRatio; // uncompressed / compressed, per entry
 };
 
 enum class PackEntry : std::uint8_t
 {
-    missing,
-    file,
-    directory,
-    hidden, // a file at an ancestor path hides everything below it
+    Missing,
+    File,
+    Directory,
+    Hidden, // a file at an ancestor path hides everything below it
 };
 
 // Read-only PK4 (zip) archive. Open checks the central directory once: a malformed archive, an
@@ -52,7 +58,7 @@ public:
 private:
     struct State;
     explicit PackArchive(std::unique_ptr<State> state);
-    std::unique_ptr<State> state_;
+    std::unique_ptr<State> m_state;
 };
 
 // Ordered packs; the last added that claims a path decides it.
@@ -68,6 +74,6 @@ public:
 
 private:
     [[nodiscard]] const PackArchive* Resolve(std::string_view path) const;
-    std::vector<std::unique_ptr<const PackArchive>> packs_;
+    std::vector<std::unique_ptr<const PackArchive>> m_packs;
 };
 } // namespace engine

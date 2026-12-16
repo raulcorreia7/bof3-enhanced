@@ -1,9 +1,8 @@
 #include "console/cdrom/cd_xa.h"
 
 #include "console/bus/console.h"
+#include "console/cdrom/xa_decoder.h"
 #include "console/psyq/_backend.h"
-
-#include "formats/xa_decoder.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -25,15 +25,7 @@ namespace
 
 const char* PlatformName()
 {
-#if CORE_PLATFORM_WINDOWS
-    return "Windows";
-#elif CORE_PLATFORM_MACOS
-    return "macOS";
-#elif CORE_PLATFORM_LINUX
-    return "Linux";
-#else
-    return "Unknown OS";
-#endif
+    return frontend::HostPlatformName();
 }
 
 const char* ArchName()

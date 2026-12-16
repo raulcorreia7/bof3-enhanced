@@ -60,7 +60,7 @@ private:
     std::atomic<bool> m_stop_requested{false};
 
     std::filesystem::path m_watch_path;
-    std::filesystem::file_time_type m_watch_mtime{};
+    std::filesystem::file_time_type m_watch_mtime;
     bool m_watch_has_mtime = false;
     std::atomic<bool> m_watch_changed{false};
 

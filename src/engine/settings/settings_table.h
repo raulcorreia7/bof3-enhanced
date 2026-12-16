@@ -60,6 +60,8 @@ struct DynamicChoice
 
 using DynamicChoicesProvider = std::vector<DynamicChoice> (*)();
 
+inline constexpr float kDefaultFloatStep = 0.05F;
+
 struct SettingSpec
 {
     std::string_view id{};
@@ -92,7 +94,7 @@ struct SettingSpec
     int int_step = 1;
     float float_min = 0.0F;
     float float_max = 1.0F;
-    float float_step = 0.05F;
+    float float_step = kDefaultFloatStep;
     std::string_view unit{};
     std::span<const ChoiceOption> choices{};
     // The full table remains valid for config files, existing profiles and developer mode.
@@ -118,7 +120,7 @@ struct SettingSpec
 
 [[nodiscard]] const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept;
 
-enum class LookPreset : int
+enum class LookPreset : std::uint8_t
 {
     Faithful = 0,
     Crisp = 1,

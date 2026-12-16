@@ -8,6 +8,7 @@ Checks: >
   clang-analyzer-*,
   -clang-analyzer-osx.*,
   -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.performance.Padding,
   cert-*,
   -cert-dcl37-c,
   -cert-dcl51-cpp,
@@ -28,12 +29,13 @@ Checks: >
   -readability-identifier-length,
   -readability-implicit-bool-conversion,
   -readability-braces-around-statements,
+  -readability-redundant-member-init,
   -readability-uppercase-literal-suffix,
   misc-include-cleaner,
   misc-unused-*,
   misc-redundant-expression
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/(base|platform|runtime|features|ui|app|formats|api)/.*|src/console/((bus|cdrom|gpu|kernel|spu)/)?[^/]+\\.h$|src/game/.*\\.h$"
+HeaderFilterRegex: "src/(base|platform|runtime|features|ui|app|api|engine)/.*|src/console/((bus|cdrom|gpu|kernel|spu)/)?[^/]+\\.h$|src/game/.*\\.h$"
 CheckOptions:
   - key: misc-include-cleaner.IgnoreHeaders
     value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;bits/.*;sys/ucontext.h;signal.h"

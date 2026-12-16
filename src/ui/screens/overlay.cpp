@@ -8,7 +8,6 @@
 
 #include "base/math.h"
 #include "base/sys_stats.h"
-#include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"

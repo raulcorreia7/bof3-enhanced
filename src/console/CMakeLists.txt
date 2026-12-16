@@ -12,7 +12,7 @@ set(_psx_sources
     spu/resampler.cpp
     cdrom/cd.cpp
     cdrom/cd_xa.cpp
-    ../formats/xa_decoder.cpp
+    cdrom/xa_decoder.cpp
     bus/console.cpp
     cdrom/disc.cpp
     cdrom/disc_cue.cpp
@@ -33,7 +33,7 @@ set(_psx_headers
     spu/resampler.h
     cdrom/cd.h
     cdrom/cd_xa.h
-    ../formats/xa_decoder.h
+    cdrom/xa_decoder.h
     bus/console.h
     cdrom/disc.h
     kernel/kernel.h

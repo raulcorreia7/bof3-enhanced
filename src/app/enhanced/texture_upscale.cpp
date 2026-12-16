@@ -1,4 +1,4 @@
-#include "platform/video/texture_file.h"
+#include "engine/media/texture_file.h"
 
 #include <charconv>
 #include <cstdio>
@@ -22,7 +22,7 @@ int main(int argc, char** argv)
     constexpr int kCellWidth = kPaths;
     constexpr int kCellHeight = kCellWidth + 1;
     constexpr int kGrid = kCellHeight + 1;
-    frontend::CellSize cell{};
+    engine::media::CellSize cell{};
     if (argc != kPaths && (argc != kGrid || !Dimension(argv[kCellWidth], cell.width) ||
                            !Dimension(argv[kCellHeight], cell.height)))
     {
@@ -32,7 +32,7 @@ int main(int argc, char** argv)
     }
     std::error_code error;
     if (std::filesystem::exists(argv[2], error) || error ||
-        !frontend::UpscalePng(argv[1], argv[2], cell))
+        !engine::media::UpscalePng(argv[1], argv[2], cell))
     {
         std::fputs("Expected a readable PNG, valid cell dimensions and a new output file.\n",
                    stderr);

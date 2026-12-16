@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -1388,41 +1389,36 @@ extern "C"
         return psx::ActiveConsole()->memcards.Format(fs);
     }
 
-#ifdef _WIN32
-    int PsxBackend_Open(const char* devname, int flag, ...)
+    int PsxBackend_Open(const char* devname, int flag PSYQ_OPEN_EXTRA_ARGS)
     {
         return psx::ActiveConsole()->memcards.Open(devname, flag);
     }
 
-    int PsxBackend_Read(int fd, void* buf, unsigned int n)
+    psx_io_read_ret_t PsxBackend_Read(psx_io_read_fd_t fd, void* buf, psx_io_read_count_t n)
     {
-        return static_cast<int>(psx::ActiveConsole()->memcards.Read(fd, buf, n));
+        if constexpr (std::is_signed_v<psx_io_read_count_t>)
+        {
+            if (n < 0)
+            {
+                return -1;
+            }
+        }
+        return static_cast<psx_io_read_ret_t>(psx::ActiveConsole()->memcards.Read(
+            static_cast<int>(fd), buf, static_cast<std::size_t>(n)));
     }
 
-    int PsxBackend_Write(int fd, const void* buf, unsigned int n)
+    int PsxBackend_Write(int fd, psx_io_write_buf_t buf, psx_io_write_count_t n)
     {
-        return static_cast<int>(psx::ActiveConsole()->memcards.Write(fd, buf, n));
+        if constexpr (std::is_signed_v<psx_io_write_count_t>)
+        {
+            if (n < 0)
+            {
+                return -1;
+            }
+        }
+        return static_cast<int>(
+            psx::ActiveConsole()->memcards.Write(fd, buf, static_cast<std::size_t>(n)));
     }
-#else
-    int PsxBackend_Open(const char* devname, int flag)
-    {
-        return psx::ActiveConsole()->memcards.Open(devname, flag);
-    }
-
-    long PsxBackend_Read(long fd, void* buf, long n)
-    {
-        return n < 0 ? -1
-                     : psx::ActiveConsole()->memcards.Read(static_cast<int>(fd), buf,
-                                                           static_cast<std::size_t>(n));
-    }
-
-    int PsxBackend_Write(int fd, char* buf, int n)
-    {
-        return n < 0 ? -1
-                     : static_cast<int>(psx::ActiveConsole()->memcards.Write(
-                           fd, buf, static_cast<std::size_t>(n)));
-    }
-#endif
 
     int PsxBackend_Close(int fd)
     {

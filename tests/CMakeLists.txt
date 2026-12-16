@@ -28,7 +28,7 @@ set_tests_properties(tools_test PROPERTIES LABELS small)
 set_tests_properties(
     tools_test PROPERTIES ENVIRONMENT_MODIFICATION "BOF3_DECOMP_DIR=set:${_bof3_decomp_resolved}"
 )
-if(NOT BOF3_HAS_SDL AND NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/psyz/external/SDL/LICENSE.txt")
+if(NOT BOF3_HAS_SDL AND NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/SDL/LICENSE.txt")
     set_tests_properties(tools_test PROPERTIES ENVIRONMENT "BOF3_TEST_WITHOUT_SDL_SDK=1")
 endif()
 

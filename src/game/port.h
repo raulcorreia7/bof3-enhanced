@@ -83,17 +83,7 @@ void PS1_ExitCriticalSection(void);
 #define EnterCriticalSection PS1_EnterCriticalSection
 #define ExitCriticalSection PS1_ExitCriticalSection
 
-#ifdef _WIN32
-int PsxBackend_Open(const char* devname, int flag, ...);
-int PsxBackend_Read(int fd, void* buf, unsigned int n);
-int PsxBackend_Write(int fd, const void* buf, unsigned int n);
-#else
-int PsxBackend_Open(const char* devname, int flag);
-long PsxBackend_Read(long fd, void* buf, long n);
-int PsxBackend_Write(int fd, char* buf, int n);
-#endif
-int PsxBackend_Close(int fd);
-unsigned long PsxBackend_Lseek(int fd, unsigned int offset, int flag);
+PSYQ_DECLARE_FILE_IO_FUNCS();
 #undef open
 #undef close
 #undef read

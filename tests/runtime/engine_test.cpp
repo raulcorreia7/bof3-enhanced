@@ -10,7 +10,6 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
-#include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
@@ -2861,7 +2860,7 @@ void CheckAudioLowPass()
             in_power += sample * sample;
         }
         std::array<float, 2> state{};
-        ApplyAudioLowPassFloat(stereo, LowPassAlphaForRate(rate), state);
+        frontend::ApplyAudioLowPassFloat(stereo, frontend::LowPassAlphaForRate(rate), state);
         float out_power = 0.0F;
         for (std::size_t frame = 0; frame < kFrames; ++frame)
         {
@@ -2872,7 +2871,7 @@ void CheckAudioLowPass()
         CHECK(std::abs((out_power / in_power) - 0.5F) < 0.01F);
     }
 
-    const float alpha = LowPassAlphaForRate(44100U);
+    const float alpha = frontend::LowPassAlphaForRate(44100U);
     CHECK(alpha > 0.1F && alpha < 0.9F);
     std::array<float, 32> nyquist{};
     for (std::size_t i = 0; i < nyquist.size(); i += 2U)
@@ -2882,13 +2881,13 @@ void CheckAudioLowPass()
         nyquist[i + 1U] = v;
     }
     std::array<float, 2> state{0.0F, 0.0F};
-    ApplyAudioLowPassFloat(nyquist, alpha, state);
+    frontend::ApplyAudioLowPassFloat(nyquist, alpha, state);
     CHECK(std::abs(nyquist[30]) < 0.7F);
 
     std::array<std::int16_t, 32> dc{};
     dc.fill(10000);
     state = {0.0F, 0.0F};
-    ApplyAudioLowPassS16(dc, alpha, state);
+    frontend::ApplyAudioLowPassS16(dc, alpha, state);
     CHECK(dc[30] > 9900);
 }
 }

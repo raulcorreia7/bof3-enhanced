@@ -221,3 +221,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c")
     endif()
     target_include_directories(bof3_stb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/stb")
 endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_image.h")
+    add_library(bof3_stb_image STATIC "${CMAKE_CURRENT_SOURCE_DIR}/stb_image_impl.c")
+    set_target_properties(
+        bof3_stb_image
+        PROPERTIES
+            C_STANDARD 11
+            C_STANDARD_REQUIRED ON
+    )
+    if(MSVC)
+        target_compile_options(bof3_stb_image PRIVATE /W0)
+    else()
+        target_compile_options(bof3_stb_image PRIVATE -w)
+    endif()
+    target_include_directories(bof3_stb_image SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/stb")
+endif()

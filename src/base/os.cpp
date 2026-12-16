@@ -21,11 +21,9 @@
   #include <csignal>
   #include <execinfo.h>
   #include <fcntl.h>
-  #include <linux/prctl.h>
   #include <pthread.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
-  #include <sys/prctl.h>
   #include <sys/stat.h>
   #include <sys/types.h>
   #include <sys/uio.h>
@@ -524,13 +522,6 @@ void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept
     }
 }
 
-void SetHighResolutionTimerSlack() noexcept
-{
-#if CORE_PLATFORM_LINUX
-    (void)prctl(PR_SET_TIMERSLACK, 1);
-#endif
-}
-
 std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::error_code& ec)
 {
 #if CORE_PLATFORM_WINDOWS
@@ -552,22 +543,6 @@ std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* 
         return nullptr;
     }
 #if CORE_PLATFORM_WINDOWS
-    // The legacy MinGW CRT does not implement fopen's exclusive-create flag.
-    if (std::string_view(mode) == "wbx")
-    {
-        const int fd = _wopen(file_path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
-                              _S_IREAD | _S_IWRITE);
-        if (fd < 0)
-        {
-            return nullptr;
-        }
-        auto* file = _fdopen(fd, "wb");
-        if (file == nullptr)
-        {
-            _close(fd);
-        }
-        return file;
-    }
     std::wstring wmode;
     for (const char* p = mode; *p != '\0'; ++p)
     {
@@ -886,19 +861,25 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
     view = {};
 }
 
-std::string SharedLibraryFilename(std::string_view stem)
+std::string_view SharedLibraryExtension() noexcept
 {
 #if CORE_PLATFORM_WINDOWS
-    constexpr std::string_view kSuffix = ".dll";
+    return "dll";
 #elif CORE_PLATFORM_MACOS
-    constexpr std::string_view kSuffix = ".dylib";
+    return "dylib";
 #else
-    constexpr std::string_view kSuffix = ".so";
+    return "so";
 #endif
+}
+
+std::string SharedLibraryFilename(std::string_view stem)
+{
+    const std::string_view ext = SharedLibraryExtension();
     std::string name;
-    name.reserve(stem.size() + kSuffix.size());
+    name.reserve(stem.size() + 1U + ext.size());
     name.append(stem);
-    name.append(kSuffix);
+    name.push_back('.');
+    name.append(ext);
     return name;
 }
 
