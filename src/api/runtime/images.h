@@ -85,8 +85,6 @@ struct ProgramImage
     std::uint32_t first_word = 0;
     std::uint32_t code_begin = 0;
     std::uint32_t code_end = 0;
-    std::int32_t emi_slot = -1;
-    std::int32_t emi_entry = -1;
     bool is_resident = false;
 
     [[nodiscard]] bool HasCodeRange() const { return code_end > code_begin; }

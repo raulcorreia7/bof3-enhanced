@@ -2,7 +2,6 @@
 #include "game/emi.h"
 
 #include "base/endian.h"
-#include "runtime/game.h"
 
 #ifdef PORT_HAS_EMI_CODEC
   #include <content/retail/emi.hpp>
@@ -259,19 +258,6 @@ bool BuildVirtualEmi(std::span<const std::uint8_t> base_archive,
         return false;
     }
     return PackVirtualEmi(toc, payloads, out_archive, error);
-}
-
-bool BuildVirtualArchive(std::span<const std::uint8_t> base_archive,
-                         std::span<const machine::ArchiveEntryOverride> overrides,
-                         std::vector<std::uint8_t>& out_archive, std::string& error)
-{
-    std::vector<EmiEntryReplacement> mapped;
-    mapped.reserve(overrides.size());
-    for (const auto& item : overrides)
-    {
-        mapped.push_back(EmiEntryReplacement{.entry = item.entry, .bytes = item.bytes});
-    }
-    return BuildVirtualEmi(base_archive, mapped, out_archive, error);
 }
 
 }
