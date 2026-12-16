@@ -58,7 +58,7 @@ static int RejectPointerRow(const void* row)
 #undef g_VitalItems
 #undef g_AreaLoads
 #undef g_WorldMapRegions
-#undef D_801CD24C
+#undef g_WorldMapDestinations
 
 static const DataTable s_tables[] = {
     {(void*)g_Items, NULL, ITEM_COUNT, HOOK_ROW_ITEMS, sizeof(Item)},
@@ -74,8 +74,8 @@ static const DataTable s_tables[] = {
      sizeof(AreaLoad*)},
     {(void*)g_WorldMapRegions, RejectPointerRow, WORLD_MAP_REGION_COUNT, HOOK_ROW_WORLD_MAP_REGIONS,
      sizeof(WorldMapRegion)},
-    {(void*)D_801CD24C, NULL, WORLD_MAP_DESTINATION_COUNT, HOOK_ROW_WORLD_MAP_DESTINATIONS,
-     sizeof(WorldMapDestination)},
+    {(void*)g_WorldMapDestinations, NULL, WORLD_MAP_DESTINATION_COUNT,
+     HOOK_ROW_WORLD_MAP_DESTINATIONS, sizeof(WorldMapDestination)},
 };
 
 const DataTable* DataTables_Find(uint16_t row)
