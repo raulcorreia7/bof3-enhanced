@@ -21,7 +21,13 @@ function(bof3_configure_shared_engine target)
     if(NOT MSVC AND NOT APPLE)
         list(APPEND _link_args -static-libstdc++ -static-libgcc)
         if(MINGW)
-            list(APPEND _link_args -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic -Wl,--export-all-symbols)
+            # Keep winpthread static regardless of link order and omit GCC runtime archives from the import lib.
+            list(
+                APPEND _link_args
+                -Wl,--exclude-libs,libwinpthread.a:libpthread.a:libstdc++.a:libgcc.a:libgcc_eh.a
+                "SHELL:-Wl,--push-state,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,--pop-state"
+                -Wl,--export-all-symbols
+            )
         endif()
     endif()
     target_link_options(${target} PRIVATE ${_link_args})
@@ -78,7 +84,11 @@ function(bof3_configure_shared_game_module target)
     if(NOT MSVC AND NOT APPLE)
         list(APPEND _link_args -static-libstdc++ -static-libgcc)
         if(MINGW)
-            list(APPEND _link_args -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
+            list(
+                APPEND _link_args
+                -Wl,--exclude-libs,libwinpthread.a:libpthread.a:libstdc++.a:libgcc.a:libgcc_eh.a
+                "SHELL:-Wl,--push-state,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,--pop-state"
+            )
         endif()
     endif()
     target_link_options(${target} PRIVATE ${_link_args})
