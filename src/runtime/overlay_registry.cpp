@@ -424,26 +424,6 @@ void OverlayRegistry::Forget(const ProgramImage& image)
     std::erase(m_installed, &image);
 }
 
-void ApplyImageBindings(const ProgramImage& image)
-{
-    for (const ImageFunction& f : image.functions)
-    {
-        if (f.import_slot != nullptr)
-        {
-            *f.import_slot = f.ResolvedNative();
-        }
-    }
-    for (const OverlayDataBinding& binding : image.data_bindings)
-    {
-        const void* src = binding.ResolvedSrc();
-        const std::size_t size = binding.ResolvedSize();
-        if (binding.dest != nullptr && src != nullptr && size > 0U)
-        {
-            core::MemoryCopy(binding.dest, src, size);
-        }
-    }
-}
-
 } // namespace machine
 
 // NOLINTBEGIN(readability-identifier-naming)

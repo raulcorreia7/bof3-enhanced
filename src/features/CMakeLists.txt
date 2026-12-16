@@ -1,0 +1,30 @@
+if(NOT TARGET bof3_engine)
+    return()
+endif()
+
+target_sources(
+    bof3_engine
+    PRIVATE
+        cheats/cheats.cpp
+        mods/v1/manifest.cpp
+        registry.cpp
+)
+
+if(BOF3_PK4 AND BOF3_ENHANCED)
+    target_sources(
+        bof3_engine
+        PRIVATE
+            mods/packs.cpp
+            mods/mod_catalog.cpp
+            mods/mod_profile.cpp
+    )
+    if(BOF3_HAS_SDL)
+        target_sources(
+            bof3_engine
+            PRIVATE
+                mods/mod_manager.cpp
+                mods/mod_store.cpp
+                mods/languages.cpp
+        )
+    endif()
+endif()
