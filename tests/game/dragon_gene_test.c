@@ -35,7 +35,7 @@ static int CheckAccession(const struct GeneCase* test)
     g_Battle.gene_ap_cost = 0xff;
     g_BattleMessageSlot = &g_Game.members[0];
     g_BattleTargetCursorCol = 0;
-    D_801485CA = 0;
+    g_BattleGeneRowBase = 0;
     g_BattleTargetRows[0] = test->selected;
 
     // Apply the saved selection through the original Accession history handler.
