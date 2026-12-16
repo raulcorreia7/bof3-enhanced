@@ -460,6 +460,49 @@ bool MockNativeModInit(const engine::NativeModHost* host, engine::NativeModDescr
     return true;
 }
 
+bool MockNativeModInvalidDescriptorInit(const engine::NativeModHost* host,
+                                        engine::NativeModDescriptor* out)
+{
+    if (host == nullptr || out == nullptr)
+    {
+        return false;
+    }
+    // init succeeds and acquires state, but the descriptor fails validation afterwards.
+    out->on_shutdown = []() noexcept { s_mock_shutdown_called = true; };
+    return true;
+}
+
+void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
+                                                const modding::v1::NativePluginSpec& spec)
+{
+    const machine::SharedLibraryOps mock_ops{
+        .open = [](const fs::path&, std::string&) -> void*
+        {
+            s_mock_open_called = true;
+            static int s_token = 7;
+            return &s_token;
+        },
+        .find_function = [](void*, const char*,
+                            std::string&) -> machine::SharedLibraryOps::FunctionPtr
+        {
+            return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(
+                &MockNativeModInvalidDescriptorInit);
+        },
+        .close = [](void*) noexcept {},
+    };
+    s_mock_open_called = false;
+    s_mock_shutdown_called = false;
+    std::string error;
+    const auto loaded = engine::LoadedNativeMod::Load(
+        mod_root, "custom-hook", spec,
+        {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
+        error);
+    CHECK(!loaded.has_value());
+    CHECK(s_mock_open_called);
+    CHECK(s_mock_shutdown_called);
+    CHECK(error.contains("magic mismatch"));
+}
+
 void TestNativeModTrustGatePolicies(const fs::path& mod_root,
                                     const modding::v1::NativePluginSpec& spec,
                                     const machine::SharedLibraryOps& mock_ops)
@@ -562,6 +605,7 @@ void TestAllowNativeModsTrustGate()
 
     TestNativeModTrustGatePolicies(mod_root, native_spec, mock_ops);
     TestNativeModLoadSuccessAndCli(mod_root, native_spec, mock_ops);
+    TestNativeModInvalidDescriptorRunsShutdown(mod_root, native_spec);
 }
 
 #ifdef BOF3_PK4

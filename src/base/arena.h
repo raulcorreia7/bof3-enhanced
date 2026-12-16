@@ -156,8 +156,23 @@ public:
 
     HeapArena(const HeapArena&) = delete;
     HeapArena& operator=(const HeapArena&) = delete;
-    HeapArena(HeapArena&&) noexcept = default;
-    HeapArena& operator=(HeapArena&&) noexcept = default;
+
+    HeapArena(HeapArena&& other) noexcept
+        : m_storage(std::move(other.m_storage)), m_arena(m_storage.get(), other.m_arena.Capacity())
+    {
+        other.m_arena = Arena{};
+    }
+
+    HeapArena& operator=(HeapArena&& other) noexcept
+    {
+        if (this != &other)
+        {
+            m_storage = std::move(other.m_storage);
+            m_arena = Arena{m_storage.get(), other.m_arena.Capacity()};
+            other.m_arena = Arena{};
+        }
+        return *this;
+    }
 
     [[nodiscard]] Arena& Get() noexcept { return m_arena; }
 

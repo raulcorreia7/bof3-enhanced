@@ -392,7 +392,9 @@ bool AudioOut::Open()
         m_initialized = true;
         return true;
     }
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
+    const bool initialized_here =
+        SDL_WasInit(SDL_INIT_AUDIO) == 0U && SDL_InitSubSystem(SDL_INIT_AUDIO);
+    if (SDL_WasInit(SDL_INIT_AUDIO) == 0U)
     {
         core::Log::Error("audio", "failed to init SDL audio: {}", SDL_GetError());
         return false;
@@ -400,6 +402,10 @@ bool AudioOut::Open()
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
     if (!OpenStream())
     {
+        if (initialized_here)
+        {
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        }
         return false;
     }
     m_event_watch_installed = SDL_AddEventWatch(WatchAudioAppEvent, this);
@@ -525,7 +531,9 @@ void AudioOut::SetDeviceName(std::string_view name)
 std::vector<std::string> AudioOut::PlaybackDevices()
 {
     std::vector<std::string> out;
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
+    const bool initialized_here =
+        SDL_WasInit(SDL_INIT_AUDIO) == 0U && SDL_InitSubSystem(SDL_INIT_AUDIO);
+    if (SDL_WasInit(SDL_INIT_AUDIO) == 0U)
     {
         return out;
     }
@@ -533,6 +541,10 @@ std::vector<std::string> AudioOut::PlaybackDevices()
     SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&count);
     if (devices == nullptr)
     {
+        if (initialized_here)
+        {
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        }
         return out;
     }
     out.reserve(static_cast<std::size_t>(std::max(0, count)));
@@ -544,6 +556,10 @@ std::vector<std::string> AudioOut::PlaybackDevices()
         }
     }
     SDL_free(devices);
+    if (initialized_here)
+    {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    }
     return out;
 }
 

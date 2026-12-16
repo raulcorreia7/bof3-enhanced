@@ -1398,7 +1398,8 @@ extern "C"
     {
         if constexpr (std::is_signed_v<psx_io_read_count_t>)
         {
-            if (n < 0)
+            // cmp_less keeps MinGW GCC from warning that an unsigned n is never below zero.
+            if (std::cmp_less(n, 0))
             {
                 return -1;
             }
@@ -1411,7 +1412,7 @@ extern "C"
     {
         if constexpr (std::is_signed_v<psx_io_write_count_t>)
         {
-            if (n < 0)
+            if (std::cmp_less(n, 0))
             {
                 return -1;
             }
