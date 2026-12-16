@@ -51,8 +51,6 @@ public:
     void SetIdentity(std::size_t index, std::uint32_t destination, std::uint32_t first_word);
     [[nodiscard]] const ProgramImage* Find(std::uint32_t destination,
                                            std::uint32_t first_word) const;
-    [[nodiscard]] const ProgramImage* FindByEmi(std::int32_t emi_slot,
-                                                std::int32_t emi_entry) const;
     [[nodiscard]] const ProgramImage* FindProgram(std::uint32_t first_word,
                                                   std::uint32_t entry) const;
     [[nodiscard]] const ProgramImage* Named(const char* name) const;

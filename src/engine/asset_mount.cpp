@@ -82,14 +82,6 @@ struct PayloadRange
     std::uint64_t first_sector;
 };
 
-struct VirtualArchive
-{
-    std::string path;
-    std::uint32_t orig_lba = 0U;
-    std::uint32_t virtual_lba = 0U;
-    std::vector<std::uint8_t> bytes;
-};
-
 bool BindRanges(psx::IDiscSource& source, std::span<const AssetReplacement> entries,
                 std::vector<PayloadRange>& ranges)
 {
@@ -126,43 +118,13 @@ class ArchiveView final : public psx::IDiscSource
 {
 public:
     ArchiveView(std::unique_ptr<psx::IDiscSource> source, std::vector<AssetReplacement> entries,
-                std::vector<PayloadRange> ranges, std::vector<VirtualArchive> virtual_archives,
-                const machine::NativeHookSeamOps* native_hooks)
-        : m_source(std::move(source)), m_entries(std::move(entries)), m_ranges(std::move(ranges)),
-          m_virtual(std::move(virtual_archives)), m_native_hooks(native_hooks)
+                std::vector<PayloadRange> ranges)
+        : m_source(std::move(source)), m_entries(std::move(entries)), m_ranges(std::move(ranges))
     {
-        for (const auto& va : m_virtual)
-        {
-            const auto sectors = static_cast<std::uint32_t>(va.bytes.size() / psx::kSectorSize);
-            m_virtual_end_lba = std::max(m_virtual_end_lba, va.virtual_lba + sectors);
-        }
-    }
-
-    ~ArchiveView() override
-    {
-        if (m_slot_lbas_bound && m_native_hooks != nullptr &&
-            m_native_hooks->clear_emi_slot_lbas != nullptr)
-        {
-            m_native_hooks->clear_emi_slot_lbas();
-        }
     }
 
     std::optional<psx::DiscFile> Find(std::string_view path) override
     {
-        if (!m_virtual.empty())
-        {
-            const std::string canonical = psx::NormalizeDiscPath(path);
-            for (const auto& va : m_virtual)
-            {
-                if (va.path == canonical)
-                {
-                    return psx::DiscFile{
-                        .lba = va.virtual_lba,
-                        .size = static_cast<std::uint32_t>(va.bytes.size()),
-                    };
-                }
-            }
-        }
         return m_source->Find(path);
     }
 
@@ -175,10 +137,7 @@ public:
 
     [[nodiscard]] std::filesystem::path Cue() const override { return m_source->Cue(); }
 
-    [[nodiscard]] std::uint32_t TotalSectors() const override
-    {
-        return std::max(m_source->TotalSectors(), m_virtual_end_lba);
-    }
+    [[nodiscard]] std::uint32_t TotalSectors() const override { return m_source->TotalSectors(); }
 
     [[nodiscard]] psx::DiscCacheStats CacheStats() const override { return m_source->CacheStats(); }
 
@@ -186,19 +145,7 @@ public:
 
     void BindSlotLbas(std::span<const std::uint32_t> slots) override
     {
-        if (m_virtual.empty())
-        {
-            m_source->BindSlotLbas(slots);
-            m_valid = BindRanges(*m_source, m_entries, m_ranges);
-            return;
-        }
-        std::vector<std::uint32_t> patched(slots.begin(), slots.end());
-        ClearBoundSlotLbas();
-        for (std::size_t i = 0U; i < patched.size(); ++i)
-        {
-            RemapSlot(static_cast<std::uint32_t>(i), patched[i]);
-        }
-        m_source->BindSlotLbas(patched);
+        m_source->BindSlotLbas(slots);
         m_valid = BindRanges(*m_source, m_entries, m_ranges);
     }
 
@@ -208,11 +155,6 @@ public:
         if (!m_valid)
         {
             return {};
-        }
-        if (const auto v_payload = VirtualSectorPayload(lba); !v_payload.empty())
-        {
-            psx::ComposeSector(lba, v_payload, scratch.data());
-            return scratch;
         }
         const auto data = m_source->SectorView(lba, scratch);
         const auto payload = Replacement(lba);
@@ -234,16 +176,7 @@ public:
 
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
-        if (!m_valid || raw == nullptr)
-        {
-            return false;
-        }
-        if (const auto v_payload = VirtualSectorPayload(lba); !v_payload.empty())
-        {
-            psx::ComposeSector(lba, v_payload, raw);
-            return true;
-        }
-        if (!m_source->ReadSector(lba, raw))
+        if (!m_valid || raw == nullptr || !m_source->ReadSector(lba, raw))
         {
             return false;
         }
@@ -252,47 +185,6 @@ public:
     }
 
 private:
-    void ClearBoundSlotLbas() const noexcept
-    {
-        if (m_native_hooks != nullptr && m_native_hooks->clear_emi_slot_lbas != nullptr)
-        {
-            m_native_hooks->clear_emi_slot_lbas();
-        }
-    }
-
-    void RemapSlot(std::uint32_t slot, std::uint32_t& lba) noexcept
-    {
-        for (const auto& va : m_virtual)
-        {
-            if (lba != va.orig_lba)
-            {
-                continue;
-            }
-            lba = va.virtual_lba;
-            if (m_native_hooks != nullptr && m_native_hooks->set_emi_slot_lba != nullptr)
-            {
-                m_native_hooks->set_emi_slot_lba(slot, va.virtual_lba);
-                m_slot_lbas_bound = true;
-            }
-            return;
-        }
-    }
-
-    [[nodiscard]] std::span<const std::uint8_t> VirtualSectorPayload(std::uint32_t lba) const
-    {
-        for (const auto& va : m_virtual)
-        {
-            const auto sectors = static_cast<std::uint32_t>(va.bytes.size() / psx::kSectorSize);
-            if (lba >= va.virtual_lba && lba - va.virtual_lba < sectors)
-            {
-                const auto offset =
-                    static_cast<std::size_t>(lba - va.virtual_lba) * psx::kSectorSize;
-                return std::span(va.bytes).subspan(offset, psx::kSectorSize);
-            }
-        }
-        return {};
-    }
-
     [[nodiscard]] std::span<const std::uint8_t> Replacement(std::uint32_t lba) const
     {
         const auto next = std::ranges::upper_bound(m_ranges, lba, {}, &PayloadRange::first_sector);
@@ -314,22 +206,17 @@ private:
     std::unique_ptr<psx::IDiscSource> m_source;
     const std::vector<AssetReplacement> m_entries;
     std::vector<PayloadRange> m_ranges;
-    std::vector<VirtualArchive> m_virtual;
-    const machine::NativeHookSeamOps* m_native_hooks = nullptr;
-    std::uint32_t m_virtual_end_lba = 0U;
-    bool m_slot_lbas_bound = false;
     bool m_valid = true;
 };
 
 struct Archive
 {
     std::string_view path;
-    std::uint32_t lba = 0U;
     std::optional<std::vector<std::uint8_t>> data;
 };
 
 bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
-             Archive& archive, std::uint32_t& offset, std::uint32_t& orig_size, std::string& error)
+             Archive& archive, std::uint32_t& offset, std::string& error)
 {
     if (entry.archive.empty() || entry.archive != psx::NormalizeDiscPath(entry.archive))
     {
@@ -346,20 +233,18 @@ bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetRepla
     if (archive.path != entry.archive)
     {
         archive.path = entry.archive;
-        archive.lba = file->lba;
         archive.data = disc.ReadFile(entry.archive);
     }
     const auto& data = archive.data;
-    orig_size = 0U;
-    const bool allow_resize = game.build_virtual_archive != nullptr;
-    if (!data || !game.resolve_asset(entry.archive, entry.entry, *data, offset, orig_size) ||
-        offset % psx::kSectorSize != 0 || offset > data->size() ||
-        orig_size > data->size() - offset || (!allow_resize && orig_size != entry.bytes.size()))
+    std::uint32_t size = 0;
+    if (!data || !game.resolve_asset(entry.archive, entry.entry, *data, offset, size) ||
+        offset % psx::kSectorSize != 0 || offset > data->size() || size > data->size() - offset ||
+        size != entry.bytes.size())
     {
         error = "invalid entry, type or size";
         return false;
     }
-    if (picosha2::hash256_hex_string(std::span(*data).subspan(offset, orig_size)) != entry.sha256)
+    if (picosha2::hash256_hex_string(std::span(*data).subspan(offset, size)) != entry.sha256)
     {
         error = "original entry SHA-256 mismatch";
         return false;
@@ -411,9 +296,8 @@ bool ValidateAssetReplacement(const machine::Game& game, psx::IDiscSource& disc,
                               const AssetReplacement& entry, std::string& error)
 {
     std::uint32_t offset = 0;
-    std::uint32_t orig_size = 0;
     Archive archive;
-    return Resolve(game, disc, entry, archive, offset, orig_size, error);
+    return Resolve(game, disc, entry, archive, offset, error);
 }
 
 namespace
@@ -451,91 +335,6 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
                        fingerprint, error);
 }
 
-struct ArchiveBatch
-{
-    std::uint32_t orig_lba = 0U;
-    std::vector<std::uint8_t> base_bytes;
-    std::vector<PayloadRange> in_place;
-    std::vector<machine::ArchiveEntryOverride> overrides;
-    bool needs_virtual = false;
-};
-
-bool CollectArchiveBatches(
-    const machine::Game& game, psx::IDiscSource& disc, std::span<const AssetReplacement> entries,
-    const std::map<std::pair<std::string_view, std::size_t>, std::size_t>& ordered,
-    std::map<std::string_view, ArchiveBatch>& batches, std::string& identity, std::string& error)
-{
-    Archive archive;
-    for (const auto& [key, index] : ordered)
-    {
-        const auto& entry = entries[index];
-        std::uint32_t offset = 0U;
-        std::uint32_t orig_size = 0U;
-        if (!Resolve(game, disc, entry, archive, offset, orig_size, error))
-        {
-            error = std::format("{} entry {}: {}", key.first, key.second, error);
-            return false;
-        }
-        auto& batch = batches[key.first];
-        if (batch.base_bytes.empty() && archive.data)
-        {
-            batch.orig_lba = archive.lba;
-            batch.base_bytes = *archive.data;
-        }
-        batch.in_place.push_back({index, offset, 0U});
-        batch.overrides.push_back({.entry = entry.entry, .bytes = entry.bytes});
-        batch.needs_virtual = batch.needs_virtual || (entry.bytes.size() != orig_size);
-        identity += std::format("{}:{}:{}\n", key.first, key.second,
-                                picosha2::hash256_hex_string(entry.bytes));
-    }
-    return true;
-}
-
-bool SynthesizeArchiveMounts(const machine::Game& game, std::uint32_t total_sectors,
-                             std::map<std::string_view, ArchiveBatch>& batches,
-                             std::vector<PayloadRange>& ranges,
-                             std::vector<VirtualArchive>& virtual_archives, std::string& error)
-{
-    constexpr std::uint32_t kMinVirtualLba = 0x100000U;
-    std::uint32_t next_virtual_lba = std::max(total_sectors, kMinVirtualLba);
-    for (auto& [path, batch] : batches)
-    {
-        if (!batch.needs_virtual)
-        {
-            ranges.insert(ranges.end(), batch.in_place.begin(), batch.in_place.end());
-            continue;
-        }
-        std::vector<std::uint8_t> vemi_bytes;
-        if (game.build_virtual_archive == nullptr ||
-            !game.build_virtual_archive(batch.base_bytes, batch.overrides, vemi_bytes, error))
-        {
-            error = std::format("{}: {}", path, error.empty() ? "VEMI build failed" : error);
-            return false;
-        }
-        const auto sectors = static_cast<std::uint32_t>(vemi_bytes.size() / psx::kSectorSize);
-        virtual_archives.push_back(VirtualArchive{
-            .path = std::string(path),
-            .orig_lba = batch.orig_lba,
-            .virtual_lba = next_virtual_lba,
-            .bytes = std::move(vemi_bytes),
-        });
-        next_virtual_lba += sectors;
-    }
-    return true;
-}
-
-bool BuildArchiveMounts(
-    const machine::Game& game, psx::IDiscSource& disc, std::span<const AssetReplacement> entries,
-    const std::map<std::pair<std::string_view, std::size_t>, std::size_t>& ordered,
-    std::vector<PayloadRange>& ranges, std::vector<VirtualArchive>& virtual_archives,
-    std::string& identity, std::string& error)
-{
-    std::map<std::string_view, ArchiveBatch> batches;
-    return CollectArchiveBatches(game, disc, entries, ordered, batches, identity, error) &&
-           SynthesizeArchiveMounts(game, disc.TotalSectors(), batches, ranges, virtual_archives,
-                                   error);
-}
-
 bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
                  std::vector<AssetReplacement>&& entries, std::string& fingerprint,
                  std::string& error)
@@ -556,13 +355,21 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
             return false;
         }
     }
+    Archive archive;
     std::vector<PayloadRange> ranges;
-    std::vector<VirtualArchive> virtual_archives;
     std::string identity;
-    if (!BuildArchiveMounts(game, *disc, entries, ordered, ranges, virtual_archives, identity,
-                            error))
+    for (const auto& [key, index] : ordered)
     {
-        return false;
+        const auto& entry = entries[index];
+        std::uint32_t offset = 0;
+        if (!Resolve(game, *disc, entry, archive, offset, error))
+        {
+            error = std::format("{} entry {}: {}", key.first, key.second, error);
+            return false;
+        }
+        ranges.push_back({index, offset, 0});
+        identity += std::format("{}:{}:{}\n", key.first, key.second,
+                                picosha2::hash256_hex_string(entry.bytes));
     }
     if (!BindRanges(*disc, entries, ranges))
     {
@@ -570,8 +377,7 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
         return false;
     }
     fingerprint = picosha2::hash256_hex_string(identity);
-    disc = std::make_unique<ArchiveView>(std::move(disc), std::move(entries), std::move(ranges),
-                                         std::move(virtual_archives), game.native_hooks);
+    disc = std::make_unique<ArchiveView>(std::move(disc), std::move(entries), std::move(ranges));
     return true;
 }
 }
