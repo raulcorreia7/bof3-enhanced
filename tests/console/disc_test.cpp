@@ -374,8 +374,10 @@ void CheckMixedFolder()
     WriteFile(bin, IsoTrack());
     std::ofstream(cue) << "FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n";
     WriteFile(exe, Bytes("abc"));
+    constexpr auto kCnfSlot = kCnfLba - 1U;
     const std::array entries = {
-        DiscCatalogEntry{"SYSTEM.CNF", kCnfLba, static_cast<std::uint32_t>(kCnf.size()), "", false},
+        DiscCatalogEntry{"SYSTEM.CNF", kCnfSlot, static_cast<std::uint32_t>(kCnf.size()), "",
+                         false},
         DiscCatalogEntry{"SLUS_004.22", kExeLba, 3U, "a9993e364706816aba3e25717850c26c9cd0d89d",
                          false}};
     const DiscCatalog catalog{"SLUS-00422", entries};
@@ -390,7 +392,7 @@ void CheckMixedFolder()
             CHECK(disc->ReadFile("/system.cnf;1") == Bytes(kCnf));
             CHECK(!disc->Find("BIN/MISSING.EMI"));
             std::array<std::uint8_t, kRawSectorSize> raw{};
-            CHECK(disc->ReadSector(kCnfLba, raw.data()) && raw[kSectorDataOffset] == 'B');
+            CHECK(disc->ReadSector(kCnfSlot, raw.data()) && raw[kSectorDataOffset] == 'B');
             const auto view = disc->SectorView(kExeLba, raw);
             CHECK(view.size() == raw.size() && view[kSectorDataOffset + 2U] == 'c' &&
                   view[kSectorDataOffset + 3U] == 0U);
@@ -750,6 +752,28 @@ std::unique_ptr<CMemoryDiscFiles> SplitEntrySector()
     return files;
 }
 
+void CheckRelocatedArchive()
+{
+    const std::array entries = {
+        DiscCatalogEntry{"BIN/ETC/START.EMI", 10U, kSectorSize, "", false},
+        DiscCatalogEntry{"SYSTEM.CNF", 11U, static_cast<std::uint32_t>(kCnf.size()), "", false},
+        DiscCatalogEntry{"SLUS_004.22", 12U, kSectorSize + 100U, "", false},
+    };
+    const DiscCatalog catalog{"SLUS-00422", entries};
+    auto disc = OpenFileDisc(SplitEntrySector(), "SLUS_004.22", catalog);
+    CHECK(disc != nullptr);
+    if (!disc)
+    {
+        return;
+    }
+
+    CHECK(disc->ResolveFileLba(catalog, 0U, 55U) == 14U);
+    CHECK(disc->ResolveFileLba(catalog, 1U, 55U) == 11U);
+    CHECK(disc->ResolveFileLba(catalog, 3U, 55U) == 55U);
+    CHECK(disc->TotalSectors() == 14U + kArchiveBytes / kSectorSize);
+    CHECK(disc->ReadFile(entries[0].path) == SplitEntrySector()->data.at(kArchivePath));
+}
+
 void CheckPhysicalArchive()
 {
     auto files = SplitEntrySector();
@@ -879,6 +903,7 @@ void TestDiscSources()
     CheckReadFileBounds();
     CheckVirtualFileDisc();
     CheckPhysicalArchive();
+    CheckRelocatedArchive();
     CheckLargeBootFiles();
     CheckVirtualFileBounds();
     CheckTree(true);

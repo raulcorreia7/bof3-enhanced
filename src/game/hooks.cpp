@@ -1227,12 +1227,14 @@ extern "C"
         psx::SetResumeSite(site);
     }
 
-    void Port_OnEmiNextEntry(int emi_slot, int entry_slot, std::uint32_t type,
-                             std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t size)
+    void Port_OnEmiNextEntry(int emi_slot, int toc_slot, [[maybe_unused]] std::uint32_t type,
+                             [[maybe_unused]] std::uint32_t load_arg,
+                             [[maybe_unused]] std::uint32_t first_word,
+                             [[maybe_unused]] std::uint32_t size)
     {
         if (game::EmiLoader* loader = game::EmiLoader::Active())
         {
-            loader->OnNextEntry(emi_slot, entry_slot, type, load_arg, first_word, size);
+            loader->OnNextEntry(emi_slot, toc_slot);
         }
     }
 
@@ -1247,6 +1249,10 @@ extern "C"
                     return lba;
                 }
             }
+        }
+        if (game::EmiLoader* loader = game::EmiLoader::Active())
+        {
+            return loader->ArchiveLba(emi_id, default_lba);
         }
         return default_lba;
     }

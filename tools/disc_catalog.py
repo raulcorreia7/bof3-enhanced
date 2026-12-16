@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate native or browser NTSC-U file catalogs from the decomp's disc.toml alone."""
+"""Generate native or browser file catalogs from a game's disc.toml."""
 
 import argparse
 import json
@@ -11,7 +11,6 @@ from pathlib import Path
 XA_BYTES = 2336
 DATA_BYTES = 2048
 SECTOR_BYTES = 2352
-SLOT_COUNT = 887
 
 
 @dataclass(frozen=True)
@@ -49,12 +48,9 @@ def parse_entry(file: dict) -> Entry:
 
 def catalog(manifest: dict) -> list[Entry]:
     disc = manifest.get("disc")
-    if (
-        not isinstance(disc, dict)
-        or disc.get("region") != "NTSC-U"
-        or disc.get("serial") != "SLUS-00422"
-    ):
-        raise ValueError("expected NTSC-U SLUS-00422")
+    if not isinstance(disc, dict):
+        raise ValueError("expected a disc profile")
+    serial, _ = identity(disc)
     match disc.get("tracks"):
         case [{"number": 1, "type": "MODE2/2352", "size": int(size)}, *_]:
             sectors, remainder = divmod(size, SECTOR_BYTES)
@@ -65,13 +61,13 @@ def catalog(manifest: dict) -> list[Entry]:
 
     iso = manifest.get("iso")
     files = iso.get("files") if isinstance(iso, dict) else None
-    if not isinstance(files, list) or len(files) != SLOT_COUNT:
-        raise ValueError(f"expected {SLOT_COUNT} ISO files")
+    if not isinstance(files, list) or not files:
+        raise ValueError(f"{serial}: expected ISO files")
 
-    entries = sorted(map(parse_entry, files), key=lambda entry: entry.lba)
+    entries = list(map(parse_entry, files))
     paths = set()
     end = 0
-    for entry in entries:
+    for entry in sorted(entries, key=lambda entry: entry.lba):
         if entry.path in paths:
             raise ValueError(f"duplicate ISO path {entry.path}")
         paths.add(entry.path)
@@ -84,7 +80,14 @@ def catalog(manifest: dict) -> list[Entry]:
     return entries
 
 
-def render(entries: list[Entry]) -> str:
+def identity(disc: dict) -> tuple[str, str]:
+    serial = disc.get("serial")
+    if not isinstance(serial, str) or not re.fullmatch(r"[A-Z]{4}-[0-9]{5}", serial):
+        raise ValueError("expected a PlayStation disc serial")
+    return serial, f"{serial[:4]}_{serial[5:8]}.{serial[8:]}"
+
+
+def render(entries: list[Entry], serial: str, boot: str) -> str:
     rows = "\n".join(
         f'    {{"{e.path}", {e.lba}U, {e.size}U, "{e.sha1}", {str(e.raw_xa).lower()}}},'
         for e in entries
@@ -95,9 +98,13 @@ def render(entries: list[Entry]) -> str:
 #include "console/cdrom/disc.h"
 
 #include <array>
+#include <string_view>
 
 namespace game
 {{
+inline constexpr std::string_view kDiscSerial = "{serial}";
+inline constexpr std::string_view kDiscBootExe = "{boot}";
+inline constexpr char kDiscNativeBootImage[] = "exe/{boot.lower().replace(".", "_")}";
 // Indexed by EMI slot. The audio track boundary is not a file.
 inline constexpr std::array<psx::DiscCatalogEntry, {len(entries)}> kDiscCatalog = {{{{
 {rows}
@@ -116,15 +123,18 @@ def main() -> None:
         with args.manifest.open("rb") as stream:
             manifest = tomllib.load(stream)
         entries = catalog(manifest)
+        serial, boot = identity(manifest["disc"])
+        if not {"SYSTEM.CNF", boot} <= {entry.path for entry in entries}:
+            raise ValueError("disc profile is missing the boot files")
         if args.web:
             profile = {
-                "serial": manifest["disc"]["serial"],
-                "boot": "SLUS_004.22",
+                "serial": serial,
+                "boot": boot,
                 "catalog": [asdict(entry) for entry in entries],
             }
             output = json.dumps(profile, separators=(",", ":")) + "\n"
         else:
-            output = render(entries)
+            output = render(entries, serial, boot)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(output, encoding="ascii", newline="\n")
     except (OSError, ValueError) as error:

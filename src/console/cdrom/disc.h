@@ -23,6 +23,8 @@ inline constexpr std::uint32_t kRawSectorSize = 2352;
 inline constexpr std::uint32_t kSectorSize = 2048;
 inline constexpr std::uint32_t kSectorDataOffset = 24; // Mode 2 sync, header and subheader
 inline constexpr std::uint32_t kXaSectorSize = 2336;
+// Guest CD positions have two BCD minute digits and a 150-sector lead-in.
+inline constexpr std::uint32_t kCdLbaLimit = (100U * 60U * 75U) - 150U;
 
 inline constexpr std::array<std::uint8_t, 12> kSectorSync = {0,    0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
                                                              0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0};
@@ -122,6 +124,7 @@ public:
     [[nodiscard]] virtual std::string Describe() const = 0;
 
     std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path);
+    std::uint32_t ResolveFileLba(DiscCatalog catalog, std::uint32_t slot, std::uint32_t fallback);
 };
 
 std::unique_ptr<IDiscSource> OpenSectorImage(std::unique_ptr<IDiscSource> source);

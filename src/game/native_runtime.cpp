@@ -309,6 +309,11 @@ machine::OverlayRegistry::SlotHooks NativeSlotHooks()
     };
 }
 
+int NativeEmiImageIndex(int slot, int entry)
+{
+    return native_find_image_by_emi(slot, entry);
+}
+
 std::uint32_t* NativeEmiStepPtr()
 {
     return Bof3NativeEmiStepPtr();

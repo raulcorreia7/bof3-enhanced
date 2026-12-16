@@ -289,6 +289,7 @@ bool VariableSizeVirtualEmiMount()
     {
         return false;
     }
+    const auto orig_end = disc->TotalSectors();
     constexpr std::size_t kGrownSize = std::size_t{psx::kSectorSize} * 2UZ;
     entries.front().bytes.assign(kGrownSize, std::uint8_t{0xABU});
 
@@ -303,7 +304,7 @@ bool VariableSizeVirtualEmiMount()
         return false;
     }
     const auto vfile = disc->Find("BIN/PAGE");
-    if (!vfile || vfile->lba == orig_file->lba || vfile->size != psx::kSectorSize + kGrownSize)
+    if (!vfile || vfile->lba != orig_end || vfile->size != psx::kSectorSize + kGrownSize)
     {
         return false;
     }

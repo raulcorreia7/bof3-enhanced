@@ -389,8 +389,7 @@ public:
         const auto next = std::ranges::upper_bound(m_files, lba, {}, &TreeFile::lba);
         if (next == m_files.begin() || lba >= EndLba(*std::prev(next)))
         {
-            return m_fallback ? m_fallback->SectorView(lba, scratch)
-                              : std::span<const std::uint8_t>{};
+            return FallbackSector(lba, scratch);
         }
 
         const TreeFile& file = *std::prev(next);
@@ -435,11 +434,11 @@ public:
 
     [[nodiscard]] std::uint32_t TotalSectors() const override
     {
-        if (m_fallback)
-        {
-            return m_fallback->TotalSectors();
-        }
-        return m_files.empty() ? 0U : static_cast<std::uint32_t>(EndLba(m_files.back()));
+        const auto local_end =
+            m_files.empty() ? 0U : static_cast<std::uint32_t>(EndLba(m_files.back()));
+        const auto mapped_end = m_fallback_extents.empty() ? 0U : m_fallback_extents.back().end;
+        return m_fallback ? std::max({local_end, mapped_end, m_fallback->TotalSectors()})
+                          : local_end;
     }
 
     [[nodiscard]] std::filesystem::path Cue() const override { return m_mixed_root; }
@@ -456,6 +455,39 @@ public:
     }
 
 private:
+    struct FallbackExtent
+    {
+        std::uint32_t begin;
+        std::uint32_t end;
+        std::uint32_t source_lba;
+    };
+
+    std::span<const std::uint8_t> FallbackSector(std::uint32_t lba,
+                                                 std::span<std::uint8_t, kRawSectorSize> scratch)
+    {
+        if (!m_fallback)
+        {
+            return {};
+        }
+        const auto next =
+            std::ranges::upper_bound(m_fallback_extents, lba, {}, &FallbackExtent::begin);
+        if (next == m_fallback_extents.begin() || lba >= std::prev(next)->end)
+        {
+            return m_fallback->SectorView(lba, scratch);
+        }
+
+        const FallbackExtent& extent = *std::prev(next);
+        std::array<std::uint8_t, kRawSectorSize> source_sector{};
+        const auto raw =
+            m_fallback->SectorView(extent.source_lba + (lba - extent.begin), source_sector);
+        if (raw.size() != kRawSectorSize)
+        {
+            return {};
+        }
+        ComposeSector(lba, raw.last(kXaSectorSize), scratch.data());
+        return scratch;
+    }
+
     bool Matches(const DiscCatalogEntry& file, std::uint32_t size)
     {
         if (size != file.size)
@@ -495,6 +527,7 @@ private:
             core::Log::Warn("disc", "ignoring invalid fallback image {}", cue.string());
             return;
         }
+        std::vector<FallbackExtent> displaced;
         for (const auto& file : catalog.files)
         {
             if (!missing(file))
@@ -503,13 +536,19 @@ private:
             }
             const auto extent = image->Find(file.path);
             const TreeFile data{std::string(file.path), file.lba, file.size};
-            if (!extent || extent->lba != file.lba || extent->size != LogicalSize(data) ||
-                IsXa(data) != file.raw_xa)
+            if (!extent || extent->size != LogicalSize(data) || IsXa(data) != file.raw_xa)
             {
                 core::Log::Warn("disc", "ignoring fallback with wrong extent for {}", file.path);
                 return;
             }
+            if (extent->lba != file.lba)
+            {
+                displaced.push_back(
+                    {file.lba, static_cast<std::uint32_t>(EndLba(data)), extent->lba});
+            }
         }
+        std::ranges::sort(displaced, {}, &FallbackExtent::begin);
+        m_fallback_extents = std::move(displaced);
         m_mixed_root = cue.parent_path();
         m_fallback = std::move(image);
     }
@@ -526,7 +565,8 @@ private:
         return true;
     }
 
-    bool BindFile(const DiscCatalogEntry& file, bool reduced, std::string_view serial)
+    bool BindFile(const DiscCatalogEntry& file, bool reduced, std::string_view serial,
+                  std::uint64_t& next_archive_lba)
     {
         const auto found = m_index.find(std::string(file.path));
         if (found == m_index.end())
@@ -534,31 +574,49 @@ private:
             return BindMissing(file);
         }
         const auto& [path, size] = *found;
-        // Full imports can replace data within the original allocation. A
-        // raw stream still needs complete XA sectors, including subheaders.
         TreeFile data{.path = path, .lba = file.lba, .size = size};
         const auto allocation_end = EndLba({path, file.lba, file.size});
+        const bool verify_original = reduced && (!m_fallback || !path.ends_with(".EMI"));
         if ((m_fallback && size == 0) || IsXa(data) != file.raw_xa ||
-            EndLba(data) > allocation_end || (reduced && !Matches(file, size)))
+            (verify_original && !Matches(file, size)))
         {
             core::Log::Error("disc", "content mismatch for {} in {}", path, serial);
             return false;
         }
-        // A shortened extraction still owns every sector of its original allocation.
-        data.allocation_end = allocation_end;
+        if (EndLba(data) > allocation_end)
+        {
+            const auto sectors = EndLba(data) - data.lba;
+            if (!path.ends_with(".EMI") || next_archive_lba + sectors > kCdLbaLimit)
+            {
+                core::Log::Error("disc", "no CD extent available for {}", path);
+                return false;
+            }
+            data.lba = static_cast<std::uint32_t>(next_archive_lba);
+            next_archive_lba += sectors;
+        }
+        else
+        {
+            // A shortened extraction still owns its original allocation.
+            data.allocation_end = allocation_end;
+        }
         m_files.push_back(std::move(data));
         return true;
     }
 
     bool BindCatalog(DiscCatalog catalog)
     {
-        // A complete tree retains the usual serial check and may contain local edits.
-        // Without boot metadata, only accept the complete, verified gameplay profile.
+        // A reduced tree relies on the verified disc or on its original file hashes.
         const bool reduced = !m_index.contains("SYSTEM.CNF") || !m_index.contains(m_boot_exe);
         m_files.reserve(catalog.files.size());
+        std::uint64_t next_archive_lba = m_fallback ? m_fallback->TotalSectors() : 0U;
         for (const auto& file : catalog.files)
         {
-            if (!BindFile(file, reduced, catalog.serial))
+            next_archive_lba =
+                std::max(next_archive_lba, EndLba({std::string(file.path), file.lba, file.size}));
+        }
+        for (const auto& file : catalog.files)
+        {
+            if (!BindFile(file, reduced, catalog.serial, next_archive_lba))
             {
                 return false;
             }
@@ -570,6 +628,7 @@ private:
         }
         m_data_serial = reduced && !m_fallback ? catalog.serial : std::string_view{};
         m_catalog_bound = true;
+        std::ranges::sort(m_files, {}, &TreeFile::lba);
         RebuildPathIndex();
         return true;
     }
@@ -598,6 +657,7 @@ private:
 
     std::unique_ptr<IDiscFileSystem> m_source;
     std::unique_ptr<IDiscSource> m_fallback;
+    std::vector<FallbackExtent> m_fallback_extents;
     std::filesystem::path m_mixed_root;
     std::string m_boot_exe;
     std::string m_data_serial;

@@ -14,6 +14,7 @@
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 #include "console/cdrom/cd.h"
+#include "console/cdrom/disc.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
@@ -29,7 +30,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string_view>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -67,7 +67,7 @@ namespace game
 {
 namespace
 {
-constexpr std::string_view kSerial = "SLUS-00422";
+constexpr psx::DiscCatalog kCatalog{.serial = kDiscSerial, .files = kDiscCatalog};
 constexpr std::uint32_t kLogoMovieSectors = 1155;
 // ScratchPad grows to 0x408 bytes on 64-bit hosts; keep 64 bytes of slack past the 1 KiB PS1 size.
 constexpr std::size_t kScratchpadHostSlack = 64U;
@@ -89,10 +89,12 @@ void RegisterBootCallbacks()
 game::EmiLoaderBindings BuildEmiBindings() noexcept
 {
     return game::EmiLoaderBindings{
-        .exe_image_name = "exe/slus_004_22",
+        .exe_image_name = kDiscNativeBootImage,
         .slot_lbas = g_EmiSlotLbas,
         .slot_count = kDiscCatalog.size(),
+        .catalog = kCatalog,
         .step = NativeEmiStepPtr(),
+        .find_emi_image = &NativeEmiImageIndex,
 #ifdef PORT_TEXT_HOOKS
         .on_transfer =
             [](std::uint32_t base, std::uint32_t size)
@@ -173,10 +175,10 @@ const machine::Game& GameDescriptor()
     static const machine::Game kGame{
         .title = "Breath of Fire III",
         .short_name = "BOF III",
-        .serial = kSerial,
+        .serial = kCatalog.serial,
         .region = "USA",
-        .boot_exe = "SLUS_004.22",
-        .catalog = {kSerial, kDiscCatalog},
+        .boot_exe = kDiscBootExe,
+        .catalog = kCatalog,
         .config_name = "bof3",
         .is_pal = false,
         .has_resume_sites = Bof3NativeHasResumeSites() != 0,

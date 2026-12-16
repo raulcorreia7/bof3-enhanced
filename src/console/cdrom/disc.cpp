@@ -184,6 +184,19 @@ std::optional<std::vector<std::uint8_t>> IDiscSource::ReadFile(std::string_view 
     return data;
 }
 
+std::uint32_t IDiscSource::ResolveFileLba(DiscCatalog catalog, std::uint32_t slot,
+                                          std::uint32_t fallback)
+{
+    if (slot < catalog.files.size())
+    {
+        if (const auto file = Find(catalog.files[slot].path))
+        {
+            return file->lba;
+        }
+    }
+    return fallback;
+}
+
 std::unique_ptr<IDiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
                                         std::string_view boot_exe, DiscCatalog catalog)
 {

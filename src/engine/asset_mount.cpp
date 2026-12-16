@@ -496,8 +496,7 @@ bool SynthesizeArchiveMounts(const machine::Game& game, std::uint32_t total_sect
                              std::vector<PayloadRange>& ranges,
                              std::vector<VirtualArchive>& virtual_archives, std::string& error)
 {
-    constexpr std::uint32_t kMinVirtualLba = 0x100000U;
-    std::uint32_t next_virtual_lba = std::max(total_sectors, kMinVirtualLba);
+    std::uint32_t next_virtual_lba = total_sectors;
     for (auto& [path, batch] : batches)
     {
         if (!batch.needs_virtual)
@@ -513,6 +512,12 @@ bool SynthesizeArchiveMounts(const machine::Game& game, std::uint32_t total_sect
             return false;
         }
         const auto sectors = static_cast<std::uint32_t>(vemi_bytes.size() / psx::kSectorSize);
+        if (next_virtual_lba == 0U || next_virtual_lba >= psx::kCdLbaLimit ||
+            sectors > psx::kCdLbaLimit - next_virtual_lba)
+        {
+            error = std::format("{}: VEMI archive exceeds the CD seek address range", path);
+            return false;
+        }
         virtual_archives.push_back(VirtualArchive{
             .path = std::string(path),
             .orig_lba = batch.orig_lba,

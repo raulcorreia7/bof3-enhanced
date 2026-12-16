@@ -13,6 +13,7 @@
 #ifdef PORT_TEXT_HOOKS
   #include "game/text/text_service.h"
 #endif
+#include "console/cdrom/disc.h"
 #include "console/pad_bits.h"
 #include "game/title/title_menu.h"
 #include "game/ui_skin.h"

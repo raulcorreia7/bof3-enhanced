@@ -6,6 +6,12 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a crash when opening the camp menu from the title screen.
+- Disc images and extracted folders resolve overlays by archive path, including resized virtual
+  archives and archives moved to a different sector.
+
 ## [0.2.2] - 2026-12-15
 
 ### Changed

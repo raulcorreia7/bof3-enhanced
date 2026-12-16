@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -66,6 +67,11 @@ std::uint32_t* NativeEmiStepPtr()
 {
     static std::uint32_t s_step = 0U;
     return &s_step;
+}
+
+int NativeEmiImageIndex(int, int)
+{
+    return -1;
 }
 
 void NativeResetAll() {}
@@ -199,8 +205,11 @@ void TestEmiAssets()
     core::WriteInt<std::uint32_t, false>(emi.data() + kHeader + kBank, 0U);
     core::WriteInt<std::uint32_t, false>(emi.data() + kBody + kBank, 0U);
     CHECK(resolve(3) && size == 512U);
+}
 
-    // Variable-sized VEMI synthesis: grow entry 0 past one sector and replace a non-VRAM entry.
+void TestVirtualEmi()
+{
+    const auto emi = MakeSyntheticFirstEmi();
     const std::vector<std::uint8_t> grown_entry0(psx::kSectorSize + 128U, 0x5AU);
     const std::vector<std::uint8_t> patched_entry2(64U, 0xA5U);
     const std::array<game::EmiEntryReplacement, 2> overrides = {
@@ -211,11 +220,24 @@ void TestEmiAssets()
     };
     std::vector<std::uint8_t> vemi;
     std::string vemi_error;
+    const game::EMI retail(emi);
+    game::VEMI virtual_archive;
+    CHECK(virtual_archive.Build(retail, overrides, vemi_error));
+    const game::IEMI& archive = virtual_archive;
+    CHECK(std::ranges::equal(archive.Payload(0), grown_entry0));
+    CHECK(std::ranges::equal(archive.Payload(1), retail.Payload(1)));
+    CHECK(archive.Payload(4).empty());
+    CHECK(archive.Toc().size() == 4U && archive.Toc()[1].data_offset == 3U * psx::kSectorSize);
     CHECK(game::BuildVirtualEmi(emi, overrides, vemi, vemi_error));
+    CHECK(std::ranges::equal(archive.Bytes(), vemi));
     CHECK(vemi_error.empty());
     std::vector<game::EmiTocEntry> vemi_toc;
     CHECK(game::ParseEmiToc(vemi, vemi_toc));
     CHECK(vemi_toc.size() == 4U);
+    if (vemi_toc.size() != 4U)
+    {
+        return;
+    }
     CHECK(vemi_toc[0].size == grown_entry0.size());
     CHECK(vemi_toc[0].data_offset == psx::kSectorSize);
     CHECK(vemi_toc[1].data_offset == 3U * psx::kSectorSize);
@@ -410,27 +432,58 @@ void TestAppendedResidentState()
 
 void TestOverlayEmiProvenanceAndHooks()
 {
-    const std::array<machine::ProgramImage, 2> imgs{{
+    class Disc final : public psx::IDiscSource
+    {
+    public:
+        std::optional<psx::DiscFile> Find(std::string_view /*path*/) override
+        {
+            return std::nullopt;
+        }
+
+        bool ReadSector(std::uint32_t /*lba*/, std::uint8_t* /*raw*/) override { return false; }
+
+        [[nodiscard]] std::string Describe() const override { return "EMI fixture"; }
+    };
+
+    const std::array<machine::ProgramImage, 3> imgs{{
+        {.name = "exe"},
         {.name = "ov0",
          .destination = 0x801F0000U,
          .first_word = 0x1111U,
          .code_begin = 0x801F0000U,
          .code_end = 0x801F1000U,
          .emi_slot = 77,
-         .emi_entry = 1},
+         .emi_entry = 0},
         {.name = "ov1",
          .destination = 0x801F0000U,
          .first_word = 0x2222U,
          .code_begin = 0x801F0000U,
          .code_end = 0x801F1000U,
          .emi_slot = 77,
-         .emi_entry = 2},
+         .emi_entry = 1},
     }};
-    const machine::OverlayRegistry reg(imgs);
-    CHECK(reg.FindByEmi(77, 1) != nullptr && std::string_view(reg.FindByEmi(77, 1)->name) == "ov0");
-    CHECK(reg.FindByEmi(77, 2) != nullptr && std::string_view(reg.FindByEmi(77, 2)->name) == "ov1");
-    CHECK(reg.FindByEmi(77, 3) == nullptr);
-    CHECK(reg.FindByEmi(-1, 1) == nullptr);
+    machine::OverlayRegistry reg(imgs);
+
+    Disc disc;
+    std::uint32_t step = 0;
+    game::EmiLoader loader;
+    game::EmiLoader* previous = game::EmiLoader::Active();
+    const game::EmiLoaderBindings bindings{
+        .exe_image_name = "exe",
+        .step = &step,
+        .find_emi_image = [](int slot, int entry) { return slot == 77 && entry == 3 ? 1 : -1; },
+    };
+    CHECK(loader.Install(reg, disc, bindings));
+    loader.OnNextEntry(77, 3);
+    loader.OnLoadEntry(0x801F0000U, 0x1111U, 0x800U);
+    CHECK(!reg.IsInstalled(*reg.Named("ov0")));
+    loader.OnNextEntry(77, 4);
+    loader.OnLoadEntry(0x801F0000U, 0x1111U, 0x1000U);
+    step = 1;
+    loader.OnLoadEntry(0x801F0800U, 0x1111U, 0x800U);
+    CHECK(std::ranges::find(reg.Installed(), reg.Named("ov0")) != reg.Installed().end());
+    CHECK(std::ranges::find(reg.Installed(), reg.Named("ov1")) == reg.Installed().end());
+    game::EmiLoader::SetActive(previous);
 }
 
 } // namespace bof3::test
@@ -439,6 +492,7 @@ int main()
 {
     bof3::test::TestAppendedResidentState();
     bof3::test::TestOverlayEmiProvenanceAndHooks();
+    bof3::test::TestVirtualEmi();
     bof3::test::TestFieldCameraSampling();
     bof3::test::TestFieldCameraCuts();
     bof3::test::TestFontCorners();

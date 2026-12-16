@@ -1,4 +1,4 @@
-"""Synthetic metadata for the NTSC-U catalog. No disc tree is needed."""
+"""Synthetic metadata for native game disc profiles."""
 
 import sys
 import unittest
@@ -14,8 +14,7 @@ SHA1 = "abcd" * 10
 class DiscCatalogTest(unittest.TestCase):
     def setUp(self) -> None:
         self.files = [
-            {"path": f"BIN/F{i}.EMI", "lba": 100 + i, "size": 2048, "sha1": SHA1}
-            for i in range(disc_catalog.SLOT_COUNT)
+            {"path": f"BIN/F{i}.EMI", "lba": 100 + i, "size": 2048, "sha1": SHA1} for i in range(10)
         ]
         track = {"number": 1, "type": "MODE2/2352", "size": (100 + len(self.files)) * 2352}
         self.manifest = {
@@ -30,21 +29,24 @@ class DiscCatalogTest(unittest.TestCase):
         self.files[2].update(path="SMALL.CNF", lba=84, size=70)
         self.files.reverse()
         entries = disc_catalog.catalog(self.manifest)
-        self.assertEqual(entries[0], disc_catalog.Entry("BIN/Z.STR", 10, 2336, SHA1, True))
-        self.assertEqual(entries[1], disc_catalog.Entry("A.EMI", 11, 149504, SHA1, False))
-        self.assertEqual(entries[2].size, 70)
-        header = disc_catalog.render(entries)
+        self.assertEqual(entries[-1], disc_catalog.Entry("BIN/Z.STR", 10, 2336, SHA1, True))
+        self.assertEqual(entries[-2], disc_catalog.Entry("A.EMI", 11, 149504, SHA1, False))
+        self.assertEqual(entries[-3].size, 70)
+        serial, boot = disc_catalog.identity(self.manifest["disc"])
+        header = disc_catalog.render(entries, serial, boot)
         self.assertIn(f'{{"BIN/Z.STR", 10U, 2336U, "{SHA1}", true}}', header)
         self.assertIn(f'{{"A.EMI", 11U, 149504U, "{SHA1}", false}}', header)
-        self.files.reverse()
-        self.assertEqual(header, disc_catalog.render(disc_catalog.catalog(self.manifest)))
+        self.assertEqual(
+            header, disc_catalog.render(disc_catalog.catalog(self.manifest), serial, boot)
+        )
 
-    def test_wrong_disc_or_missing_slot(self) -> None:
-        for field in ("region", "serial"):
-            disc = self.manifest["disc"] | {field: "other"}
-            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "NTSC-U"):
-                disc_catalog.catalog(self.manifest | {"disc": disc})
-        self.files.pop()
+    def test_disc_identity_is_profile_specific(self) -> None:
+        disc = self.manifest["disc"] | {"region": "PAL", "serial": "SLES-01304"}
+        self.assertEqual(disc_catalog.identity(disc), ("SLES-01304", "SLES_013.04"))
+        self.assertEqual(len(disc_catalog.catalog(self.manifest | {"disc": disc})), 10)
+        with self.assertRaisesRegex(ValueError, "serial"):
+            disc_catalog.catalog(self.manifest | {"disc": disc | {"serial": "other"}})
+        self.files.clear()
         with self.assertRaisesRegex(ValueError, "ISO files"):
             disc_catalog.catalog(self.manifest)
 

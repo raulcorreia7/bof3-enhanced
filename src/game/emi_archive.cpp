@@ -23,6 +23,18 @@
 
 namespace game
 {
+namespace
+{
+constexpr std::uint32_t kEmiSectorRoundMask = psx::kSectorSize - 1U;
+constexpr std::size_t kEmiTagOffset = 8U;
+constexpr std::size_t kEmiTocEntryBytes = 16U;
+constexpr std::size_t kEmiOffLoadArg = 4U;
+constexpr std::size_t kEmiOffFirstWord = 8U;
+constexpr std::size_t kEmiOffType = 12U;
+constexpr std::size_t kMaxEmiEntries = (psx::kSectorSize / kEmiTocEntryBytes) - 1U;
+constexpr std::string_view kEmiTag = "MATH_TBL";
+}
+
 #ifdef PORT_HAS_EMI_CODEC
 static_assert(content::retail::emi_sector_size == psx::kSectorSize);
 
@@ -50,17 +62,6 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
     }
 }
 #else
-namespace
-{
-constexpr std::uint32_t kEmiSectorRoundMask = psx::kSectorSize - 1U;
-constexpr std::size_t kEmiTagOffset = 8U;
-constexpr std::size_t kEmiTocEntryBytes = 16U;
-constexpr std::size_t kEmiOffLoadArg = 4U;
-constexpr std::size_t kEmiOffFirstWord = 8U;
-constexpr std::size_t kEmiOffType = 12U;
-constexpr std::string_view kEmiTag = "MATH_TBL";
-}
-
 bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>& out_entries)
 {
     out_entries.clear();
@@ -75,8 +76,7 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
         return false;
     }
     const std::uint32_t count = core::ReadLe32(archive.data());
-    constexpr std::uint32_t kMaxEntries = (psx::kSectorSize / kEmiTocEntryBytes) - 1U;
-    if (count == 0U || count > kMaxEntries)
+    if (count == 0U || count > kMaxEmiEntries)
     {
         return false;
     }
@@ -108,9 +108,30 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
 }
 #endif
 
-bool ResolveEmiAsset(std::string_view path, std::size_t entry,
-                     std::span<const std::uint8_t> archive, std::uint32_t& offset,
-                     std::uint32_t& size)
+std::span<const std::uint8_t> IEMI::Payload(std::size_t entry) const noexcept
+{
+    const auto toc = Toc();
+    const auto bytes = Bytes();
+    if (entry >= toc.size() || toc[entry].data_offset > bytes.size() ||
+        toc[entry].size > bytes.size() - toc[entry].data_offset)
+    {
+        return {};
+    }
+    return bytes.subspan(toc[entry].data_offset, toc[entry].size);
+}
+
+EMI::EMI(std::span<const std::uint8_t> bytes) : m_bytes(bytes)
+{
+    if (!ParseEmiToc(bytes, m_toc))
+    {
+        m_bytes = {};
+    }
+}
+
+namespace
+{
+bool ResolveAsset(const IEMI& archive, std::size_t entry, std::uint32_t& offset,
+                  std::uint32_t& size)
 {
     enum class EntryType : std::uint8_t
     {
@@ -119,9 +140,8 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
         VabBody = 7,
     };
 
-    std::vector<EmiTocEntry> toc;
-    if (!path.starts_with("BIN/") || !path.ends_with(".EMI") || !ParseEmiToc(archive, toc) ||
-        entry >= toc.size())
+    const auto toc = archive.Toc();
+    if (entry >= toc.size())
     {
         return false;
     }
@@ -132,7 +152,8 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
     {
         return header.type == std::to_underlying(EntryType::VabHeader) &&
                header.load_arg == row.load_arg && header.size >= kVabMagic.size() &&
-               std::ranges::equal(archive.subspan(header.data_offset, kVabMagic.size()), kVabMagic);
+               std::ranges::equal(archive.Bytes().subspan(header.data_offset, kVabMagic.size()),
+                                  kVabMagic);
     };
     switch (row.type)
     {
@@ -156,8 +177,6 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
     return size != 0;
 }
 
-namespace
-{
 bool ApplyVemiOverrides(std::vector<EmiTocEntry>& toc,
                         std::span<const EmiEntryReplacement> overrides,
                         std::vector<std::span<const std::uint8_t>>& payloads, std::string& error)
@@ -187,78 +206,103 @@ bool ApplyVemiOverrides(std::vector<EmiTocEntry>& toc,
     return true;
 }
 
-bool PackVirtualEmi(std::span<const EmiTocEntry> toc,
+bool PackVirtualEmi(std::span<EmiTocEntry> toc,
                     std::span<const std::span<const std::uint8_t>> payloads,
                     std::vector<std::uint8_t>& out_archive, std::string& error)
 {
-    constexpr std::size_t kTocEntryBytes = 16U;
-    constexpr std::size_t kOffLoadArg = 4U;
-    constexpr std::size_t kOffFirstWord = 8U;
-    constexpr std::size_t kOffType = 12U;
-    constexpr std::uint32_t kSectorMask = psx::kSectorSize - 1U;
-    constexpr std::string_view kHeaderTag = "MATH_TBL";
-
-    std::size_t total_bytes = psx::kSectorSize;
-    for (const auto& payload : payloads)
+    std::uint64_t total_bytes = psx::kSectorSize;
+    for (EmiTocEntry& entry : toc)
     {
-        const std::size_t padded = (payload.size() + kSectorMask) & ~std::size_t{kSectorMask};
+        const auto padded =
+            (std::uint64_t{entry.size} + kEmiSectorRoundMask) & ~std::uint64_t{kEmiSectorRoundMask};
         if (padded > std::numeric_limits<std::uint32_t>::max() - total_bytes)
         {
             error = "synthesized VEMI archive exceeds 32-bit size limit";
             return false;
         }
+        entry.data_offset = static_cast<std::uint32_t>(total_bytes);
         total_bytes += padded;
     }
 
-    out_archive.assign(total_bytes, 0U);
+    out_archive.assign(static_cast<std::size_t>(total_bytes), 0U);
     core::WriteInt<std::uint32_t, false>(out_archive.data(),
                                          static_cast<std::uint32_t>(toc.size()));
-    std::ranges::copy(kHeaderTag, reinterpret_cast<char*>(out_archive.data() + kOffFirstWord));
+    std::ranges::copy(kEmiTag, reinterpret_cast<char*>(out_archive.data() + kEmiTagOffset));
 
-    std::size_t write_offset = psx::kSectorSize;
     for (std::size_t i = 0U; i < toc.size(); ++i)
     {
-        std::uint8_t* const row = out_archive.data() + ((i + 1U) * kTocEntryBytes);
-        core::WriteInt<std::uint32_t, false>(row, toc[i].size);
-        core::WriteInt<std::uint32_t, false>(row + kOffLoadArg, toc[i].load_arg);
-        core::WriteInt<std::uint32_t, false>(row + kOffFirstWord, toc[i].first_word);
-        core::WriteInt<std::uint16_t, false>(row + kOffType, toc[i].type);
+        const EmiTocEntry& entry = toc[i];
+        std::uint8_t* const row = out_archive.data() + ((i + 1U) * kEmiTocEntryBytes);
+        core::WriteInt<std::uint32_t, false>(row, entry.size);
+        core::WriteInt<std::uint32_t, false>(row + kEmiOffLoadArg, entry.load_arg);
+        core::WriteInt<std::uint32_t, false>(row + kEmiOffFirstWord, entry.first_word);
+        core::WriteInt<std::uint16_t, false>(row + kEmiOffType, entry.type);
 
-        if (!payloads[i].empty())
-        {
-            std::ranges::copy(payloads[i],
-                              out_archive.begin() + static_cast<std::ptrdiff_t>(write_offset));
-        }
-        write_offset += (payloads[i].size() + kSectorMask) & ~std::size_t{kSectorMask};
+        std::ranges::copy(payloads[i], out_archive.data() + entry.data_offset);
     }
     return true;
 }
 } // namespace
 
-bool BuildVirtualEmi(std::span<const std::uint8_t> base_archive,
-                     std::span<const EmiEntryReplacement> overrides,
-                     std::vector<std::uint8_t>& out_archive, std::string& error)
+bool ResolveEmiAsset(std::string_view path, std::size_t entry,
+                     std::span<const std::uint8_t> archive, std::uint32_t& offset,
+                     std::uint32_t& size)
 {
-    out_archive.clear();
-    error.clear();
+    return path.starts_with("BIN/") && path.ends_with(".EMI") &&
+           ResolveAsset(EMI(archive), entry, offset, size);
+}
 
-    std::vector<EmiTocEntry> toc;
-    if (!ParseEmiToc(base_archive, toc) || toc.empty())
+bool VEMI::Build(const IEMI& base, std::span<const EmiEntryReplacement> overrides,
+                 std::string& error)
+{
+    error.clear();
+    const auto base_toc = base.Toc();
+    if (base_toc.empty() || base_toc.size() > kMaxEmiEntries)
     {
         error = "invalid base EMI archive";
         return false;
     }
 
+    std::vector<EmiTocEntry> toc(base_toc.begin(), base_toc.end());
     std::vector<std::span<const std::uint8_t>> payloads(toc.size());
     for (std::size_t i = 0U; i < toc.size(); ++i)
     {
-        payloads[i] = base_archive.subspan(toc[i].data_offset, toc[i].size);
+        payloads[i] = base.Payload(i);
+        if (payloads[i].size() != toc[i].size)
+        {
+            error = std::format("invalid base EMI payload for entry {}", i);
+            return false;
+        }
     }
-    if (!ApplyVemiOverrides(toc, overrides, payloads, error))
+    std::vector<std::uint8_t> bytes;
+    if (!ApplyVemiOverrides(toc, overrides, payloads, error) ||
+        !PackVirtualEmi(toc, payloads, bytes, error))
     {
         return false;
     }
-    return PackVirtualEmi(toc, payloads, out_archive, error);
+    m_bytes = std::move(bytes);
+    m_toc = std::move(toc);
+    return true;
+}
+
+std::vector<std::uint8_t> VEMI::TakeBytes() &&
+{
+    m_toc.clear();
+    return std::exchange(m_bytes, {});
+}
+
+bool BuildVirtualEmi(std::span<const std::uint8_t> base_archive,
+                     std::span<const EmiEntryReplacement> overrides,
+                     std::vector<std::uint8_t>& out_archive, std::string& error)
+{
+    VEMI archive;
+    if (!archive.Build(EMI(base_archive), overrides, error))
+    {
+        out_archive.clear();
+        return false;
+    }
+    out_archive = std::move(archive).TakeBytes();
+    return true;
 }
 
 bool BuildVirtualArchive(std::span<const std::uint8_t> base_archive,

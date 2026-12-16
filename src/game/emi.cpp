@@ -103,14 +103,32 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
     return 0;
 }
 
-void EmiLoader::OnNextEntry(std::int32_t emi_slot, std::int32_t entry_slot,
-                            [[maybe_unused]] std::uint32_t type,
-                            [[maybe_unused]] std::uint32_t load_arg,
-                            [[maybe_unused]] std::uint32_t first_word,
-                            [[maybe_unused]] std::uint32_t size) noexcept
+std::uint32_t EmiLoader::ArchiveLba(std::uint32_t slot, std::uint32_t fallback) const
+{
+    return slot < m_archive_lbas.size() ? m_archive_lbas[slot] : fallback;
+}
+
+void EmiLoader::OnNextEntry(std::int32_t emi_slot, std::int32_t toc_slot) noexcept
 {
     m_pending_emi_slot = emi_slot;
-    m_pending_emi_entry = entry_slot;
+    // The loader reserves slot zero for the archive header. Overlay IDs start at payload zero.
+    m_pending_emi_entry = toc_slot > 0 ? toc_slot - 1 : -1;
+}
+
+const machine::ProgramImage* EmiLoader::FindEmiImage(int slot, int entry) const
+{
+    if (!m_bindings.find_emi_image)
+    {
+        return m_registry->FindByEmi(slot, entry);
+    }
+    const int index = m_bindings.find_emi_image(slot, entry);
+    const auto images = m_registry->All();
+    if (index < 0 || static_cast<std::size_t>(index) >= images.size())
+    {
+        return nullptr;
+    }
+    const auto& image = images[static_cast<std::size_t>(index)];
+    return image.IsActivatable() ? &image : nullptr;
 }
 
 void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
@@ -120,11 +138,9 @@ void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first
     const std::int32_t emi_entry = m_pending_emi_entry;
     m_pending_emi_slot = -1;
     m_pending_emi_entry = -1;
-    const machine::ProgramImage* candidate = m_registry->FindByEmi(emi_slot, emi_entry);
-    if (candidate == nullptr)
-    {
-        candidate = m_registry->Find(load_arg, first_word);
-    }
+    const auto* candidate = emi_slot >= 0 && emi_entry >= 0
+                                ? FindEmiImage(emi_slot, emi_entry)
+                                : m_registry->Find(load_arg, first_word);
     if (candidate == nullptr)
     {
         return;
@@ -156,6 +172,13 @@ bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& di
                          "the image table has no \"{}\"; this is not the supported disc version",
                          bindings.exe_image_name);
         return false;
+    }
+
+    m_archive_lbas.resize(bindings.slot_count);
+    for (std::size_t slot = 0; slot < bindings.slot_count; ++slot)
+    {
+        m_archive_lbas[slot] = disc.ResolveFileLba(
+            bindings.catalog, static_cast<std::uint32_t>(slot), bindings.slot_lbas[slot]);
     }
 
     m_entry_image = nullptr;
