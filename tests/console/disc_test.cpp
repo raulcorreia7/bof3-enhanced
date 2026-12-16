@@ -478,6 +478,17 @@ void CheckMixedStreams()
     fs::remove_all(root);
 }
 
+void WriteAt(std::vector<std::uint8_t>& image, std::size_t offset,
+             std::span<const std::uint8_t> bytes)
+{
+    const bool in_bounds = image.data() != nullptr && image.size() >= offset + bytes.size();
+    CHECK(in_bounds);
+    if (in_bounds)
+    {
+        std::ranges::copy(bytes, image.begin() + static_cast<std::ptrdiff_t>(offset));
+    }
+}
+
 void CheckSectorImages()
 {
     const auto root = TempFolder("sector-images");
@@ -515,8 +526,7 @@ void CheckSectorImages()
     wrapped.reset();
     auto umd = track;
     const auto record = Record("UMD_DATA.BIN;1", kCnfLba, 1U);
-    auto* directory = umd.data() + kDirectoryOffset;
-    std::ranges::copy(record, directory);
+    WriteAt(umd, kDirectoryOffset, record);
     WriteFile(bin, umd);
     auto psp = LocateDisc(bin, {}, "SLUS_004.22");
     CHECK(psp && VerifyDisc(*psp, "SLUS-00422", "SLUS_004.22").reason.contains("PSP UMD"));
