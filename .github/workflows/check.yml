@@ -379,12 +379,20 @@ jobs:
           submodules: false
       - name: Configure pre-installed MSYS2 shell (self-hosted)
         if: runner.environment == 'self-hosted'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        with:
-          msystem: MINGW64
-          release: false
-          update: false
-          cache: false
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'msys2-shim'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          @(
+            '@echo off'
+            'setlocal'
+            'set MSYSTEM=MINGW64'
+            'set CHERE_INVOKING=1'
+            'set MSYS2_PATH_TYPE=inherit'
+            'C:\msys64\usr\bin\bash.exe -leo pipefail "%~1"'
+          ) | Set-Content -Path (Join-Path $dir 'msys2.cmd') -Encoding Ascii
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
+          Add-Content -Path $env:GITHUB_ENV -Value 'MSYSTEM=MINGW64'
       - if: runner.environment != 'self-hosted'
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:

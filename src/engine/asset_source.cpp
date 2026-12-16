@@ -51,7 +51,9 @@ namespace
 {
 constexpr std::size_t kMaxPathBytes = 4096U;
 constexpr std::size_t kMaxComponentBytes = 255U;
+#if defined(BOF3_HAS_PHYSFS) || defined(BOF3_PK4)
 constexpr std::size_t kReadChunkBytes = 16UZ * 1024UZ;
+#endif
 
 std::string PathUtf8(const std::filesystem::path& path)
 {

@@ -22,7 +22,6 @@ namespace engine::ui
 namespace
 {
 constexpr float kHalf = 0.5F;
-constexpr float kDouble = 2.0F;
 constexpr float kEditPadPx = 2.0F;
 constexpr float kEditBorderPx = 1.5F;
 constexpr float kThumbFillScale = 0.75F;

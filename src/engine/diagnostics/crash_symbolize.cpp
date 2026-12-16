@@ -729,6 +729,7 @@ std::filesystem::path ShareLatestPendingCrashBundle(const std::filesystem::path&
 namespace
 {
 constexpr std::string_view kDismissedMarker = ".dismissed";
+#ifdef BOF3_PK4
 constexpr std::size_t kCrashLogTailBytes = 64UZ * 1024UZ;
 constexpr std::size_t kCrashTimestampBuf = 32UZ;
 constexpr int kCrashTmYearBase = 1900;
@@ -760,6 +761,7 @@ std::string ResolveCrashTimestamp(const std::filesystem::path& bundle_dir,
                                 tm_val.tm_mday, tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
     return n > 0 ? std::string(buf.data(), static_cast<std::size_t>(n)) : std::string("unknown");
 }
+#endif
 
 std::optional<std::string> ReadRegularText(const std::filesystem::path& path,
                                            std::size_t tail_limit = 0U)
@@ -778,6 +780,7 @@ std::optional<std::string> ReadRegularText(const std::filesystem::path& path,
     return std::string(reinterpret_cast<const char*>(bytes->data() + start), bytes->size() - start);
 }
 
+#ifdef BOF3_PK4
 std::string BuildCrashInfoText(const std::filesystem::path& bundle_dir)
 {
     std::string info;
@@ -800,6 +803,7 @@ std::string BuildCrashInfoText(const std::filesystem::path& bundle_dir)
     return info.empty() ? std::string("Previous session ended unexpectedly before shutdown.\n")
                         : info;
 }
+#endif
 
 std::string_view TakeTrimmedLine(std::string_view& rest) noexcept
 {
