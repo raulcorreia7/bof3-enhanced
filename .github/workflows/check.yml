@@ -148,7 +148,8 @@ jobs:
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \
-            --exclude='*.o' --exclude='*.a' --exclude='*.gch' --exclude='*.pch' \
+            --exclude='*.o' --exclude='*.a' --exclude='*.so' --exclude='*.map' \
+            --exclude='*.gch' --exclude='*.pch' --exclude='build.ninja' --exclude='.ninja_*' \
             --exclude='dist' --exclude='bof3-enhanced' --exclude='*_test' --exclude='*_tests' \
             --exclude='build/linux-x64/src/game/overlays' \
             build/linux-x64
@@ -173,7 +174,11 @@ jobs:
     needs: [changes, linux-build]
     if: ${{ !cancelled() && needs.linux-build.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,9 +202,9 @@ jobs:
       - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64
+            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/4"
           else
-            python3 tools/lint.py --build build/linux-x64 --changed
+            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/4"
           fi
 
   linux:
