@@ -725,7 +725,7 @@ public:
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         frontend::SetMotionInterpolationMode(motion_mode);
-        m_plan = m_loop.BeginTick(speed, m_uncapped_ff, motion_mode > 0);
+        m_plan = m_loop.BeginTick(speed, m_uncapped_ff, true);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;

@@ -670,7 +670,10 @@ void PresentPausedFrame()
     PresentWithTiming(false, PresentMode::Paused);
     if (!ActiveGpu().present.use_driver_vsync)
     {
-        SDL_DelayPrecise(kPausedFallbackNs);
+        const double hz = DisplayRefreshHz();
+        SDL_DelayPrecise(hz > 0.0 ? static_cast<Uint64>(
+                                        std::llround(static_cast<double>(SDL_NS_PER_SECOND) / hz))
+                                  : kPausedFallbackNs);
     }
 }
 

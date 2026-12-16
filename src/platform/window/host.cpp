@@ -959,8 +959,7 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
 std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool driver_vsync,
                                             std::int64_t vblank_duration_ns) noexcept
 {
-    if (!allow_idle_present || driver_vsync ||
-        MotionInterpolationModeValue() < static_cast<int>(MotionInterpolationMode::Smooth))
+    if (!allow_idle_present || driver_vsync)
     {
         return 0;
     }

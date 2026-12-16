@@ -195,7 +195,7 @@ constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
-    {"auto", "Auto", 0},
+    {"auto", "Adaptive", 0},
     {"off", "Off", 1},
     {"on", "On", 2},
 }};
@@ -639,7 +639,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "VSync",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Vertical sync mode",
+        .help = "Vertical sync mode (adaptive, off, or on)",
         .default_int = 1,
         .choices = kVsyncChoices,
         .get_int = &GetIntField<&Settings::vsync_mode>,
