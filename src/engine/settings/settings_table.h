@@ -97,8 +97,6 @@ struct SettingSpec
     float float_step = kDefaultFloatStep;
     std::string_view unit{};
     std::span<const ChoiceOption> choices{};
-    // The full table remains valid for config files, existing profiles and developer mode.
-    std::size_t menu_choice_count = 0;
 
     bool (*get_bool)(const Settings&) = nullptr;
     void (*set_bool)(Settings&, bool) = nullptr;

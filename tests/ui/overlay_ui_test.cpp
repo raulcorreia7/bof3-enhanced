@@ -2130,23 +2130,23 @@ void CheckFilterChoices()
         profile.internal_res = 7U;
         CHECK(row.ValueText(row.get()) == "Custom");
     }
-    // The short list and an existing profile must both map to the original config IDs.
+    // Every option is reachable and maps to the original config IDs.
     const auto* post = FindSetting("video.post_aa");
     CHECK(post != nullptr);
     if (post != nullptr)
     {
         Settings profile;
         const auto simple = overlay_detail::MakeSettingRow(*post, profile);
-        CHECK(simple.options.size() == 2U && simple.options.back() == "SMAA");
+        CHECK(simple.options.size() == 3U && simple.options[1] == "FXAA" &&
+              simple.options.back() == "SMAA");
         simple.set(1);
-        CHECK(profile.post_aa_mode == 2);
+        CHECK(profile.post_aa_mode == 1);
         profile.post_aa_mode = 1;
         const auto legacy = overlay_detail::MakeSettingRow(*post, profile);
         CHECK(legacy.ValueText(legacy.get()) == "FXAA");
-        profile.post_aa_mode = 0;
-        profile.developer_mode = true;
-        CHECK(overlay_detail::MakeSettingRow(*post, profile).options.size() ==
-              post->choices.size());
+        profile.post_aa_mode = 2;
+        const auto smaa = overlay_detail::MakeSettingRow(*post, profile);
+        CHECK(smaa.ValueText(smaa.get()) == "SMAA");
     }
 }
 
@@ -2188,6 +2188,7 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[kTabDisplay], "Look Preset"));
     CHECK(HasRowLabel(model[kTabDisplay], "Aspect Ratio"));
     CHECK(HasRowLabel(model[kTabDisplay], "Widescreen"));
+    CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
     CHECK(HasRowLabel(model[kTabDisplay], "Screen Filters"));
     CHECK(HasRowLabel(model[kTabDisplay], "Rendering & Textures"));
     CHECK(HasRowLabel(model[kTabDisplay], "HUD & Accessibility"));
@@ -2209,6 +2210,11 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(has_sub("Texture Filter"));
     CHECK(has_sub("Texture Policy"));
     CHECK(has_sub("Precise Geometry"));
+    CHECK(!has_sub("Experimental Motion Smoothing"));
+    StepMenuPad(canvas, ov, kBack);
+    FocusRowByPad(canvas, ov, kTabDisplay, "Experimental");
+    StepMenuPad(canvas, ov, kOk);
+    overlay_detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Experimental Motion Smoothing"));
     StepMenuPad(canvas, ov, kBack);
     CheckSoundTabPad(canvas, ov, settings);

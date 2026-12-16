@@ -77,8 +77,11 @@ constexpr std::array<SceneGroup, 4> kSceneGroups = {{
 ui::SubViewKind DisplayCategoryFor(std::string_view id)
 {
     using Kind = ui::SubViewKind;
-    if (id.starts_with("video.tex") || id == "video.aa_mode" || id == "video.precise_geometry" ||
-        id == "video.motion_interpolation")
+    if (id == "video.vsync")
+    {
+        return Kind::None;
+    }
+    if (id.starts_with("video.tex") || id == "video.aa_mode" || id == "video.precise_geometry")
     {
         return Kind::TextureSettings;
     }
@@ -87,7 +90,7 @@ ui::SubViewKind DisplayCategoryFor(std::string_view id)
     {
         return Kind::DisplayHud;
     }
-    if (id == "video.scene_preset" ||
+    if (id == "video.scene_preset" || id == "video.motion_interpolation" ||
         std::ranges::any_of(kSceneGroups, [id](const auto& group)
                             { return std::ranges::contains(group.settings, id); }))
     {
@@ -407,10 +410,11 @@ void BuildQualityOfLifeSubView(Settings& st, ui::Model& m, bool vanilla)
 void BuildExperimental(OverlayState& ov, Settings& st, ui::Model& m)
 {
     m.sub_title = "Experimental";
-    if (ov.cfg.vanilla || !AppendSettingById(m.sub_rows, st, "video.scene_preset", false))
+    if (ov.cfg.vanilla)
     {
         return;
     }
+    AppendSettingById(m.sub_rows, st, "video.scene_preset", false);
     for (std::size_t i = 0; i < kSceneGroups.size(); ++i)
     {
         const auto& group = kSceneGroups[i];
@@ -427,6 +431,7 @@ void BuildExperimental(OverlayState& ov, Settings& st, ui::Model& m)
             }
         }
     }
+    AppendSettingById(m.sub_rows, st, "video.motion_interpolation", false);
 }
 
 }

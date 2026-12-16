@@ -515,7 +515,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .menu_help = "Apply a screen effect, such as CRT, to the final image.",
         .default_int = 0,
         .choices = kDisplayEffectChoices,
-        .menu_choice_count = 3,
         .get_int = &GetIntField<&Settings::display_effect>,
         .set_int = &SetIntField<&Settings::display_effect>,
     },
