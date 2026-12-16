@@ -1,17 +1,15 @@
 #pragma once
 
+#include "engine/lru_cache.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <list>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace engine
@@ -112,42 +110,17 @@ public:
     [[nodiscard]] AssetCacheStats Stats() const;
 
 private:
-    struct TransparentStringHash
+    struct ByteSize
     {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
+        [[nodiscard]] std::size_t operator()(const std::vector<std::uint8_t>& v) const noexcept
         {
-            return std::hash<std::string_view>{}(sv);
+            return v.size();
         }
     };
 
-    struct Entry
-    {
-        std::string key;
-        BytesPtr payload;
-        std::size_t bytes = 0U;
-    };
-
-    using LruList = std::list<Entry>;
-    using IndexMap =
-        std::unordered_map<std::string, LruList::iterator, TransparentStringHash, std::equal_to<>>;
-
-    void EvictToBudgetLocked();
     void CompletePrefetch(const std::string& key, std::optional<std::vector<std::uint8_t>> loaded);
 
-    AssetCacheConfig m_config{};
-    mutable std::mutex m_mutex;
-    bool m_enabled = true;
-    LruList m_lru;
-    IndexMap m_index;
-    std::unordered_set<std::string> m_in_flight;
-    std::size_t m_bytes_used = 0U;
-    std::uint64_t m_hits = 0U;
-    std::uint64_t m_misses = 0U;
-    std::uint64_t m_evictions = 0U;
-    std::uint64_t m_prefetch_enqueued = 0U;
-    std::uint64_t m_prefetch_completed = 0U;
+    BoundedLruCache<std::vector<std::uint8_t>, ByteSize> m_cache;
 };
 
 } // namespace engine

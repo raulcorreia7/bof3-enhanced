@@ -1,19 +1,16 @@
 #pragma once
 
+#include "engine/lru_cache.h"
 #include "engine/media/image_decode.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <list>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace engine
@@ -110,42 +107,17 @@ public:
     [[nodiscard]] TextureDecodeCacheStats Stats() const;
 
 private:
-    struct TransparentStringHash
+    struct ImageSize
     {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
+        [[nodiscard]] std::size_t operator()(const DecodedImage& image) const noexcept
         {
-            return std::hash<std::string_view>{}(sv);
+            return image.rgba.size();
         }
     };
 
-    struct Entry
-    {
-        std::string key;
-        ImagePtr image;
-        std::size_t bytes = 0U;
-    };
-
-    using LruList = std::list<Entry>;
-    using IndexMap =
-        std::unordered_map<std::string, LruList::iterator, TransparentStringHash, std::equal_to<>>;
-
-    void EvictToBudgetLocked();
     void CompleteAsyncDecode(const std::string& key, std::optional<DecodedImage> decoded);
 
-    TextureDecodeCacheConfig m_config{};
-    mutable std::mutex m_mutex;
-    bool m_enabled = true;
-    LruList m_lru;
-    IndexMap m_index;
-    std::unordered_set<std::string> m_in_flight;
-    std::size_t m_bytes_used = 0U;
-    std::uint64_t m_hits = 0U;
-    std::uint64_t m_misses = 0U;
-    std::uint64_t m_evictions = 0U;
-    std::uint64_t m_async_enqueued = 0U;
-    std::uint64_t m_async_completed = 0U;
+    BoundedLruCache<DecodedImage, ImageSize> m_cache;
 };
 
 } // namespace engine::media

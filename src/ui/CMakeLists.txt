@@ -1,0 +1,38 @@
+if(NOT BOF3_HAS_SDL OR NOT TARGET bof3_engine)
+    return()
+endif()
+
+target_sources(
+    bof3_engine
+    PRIVATE
+        toolkit/backend.cpp
+        toolkit/canvas.cpp
+        toolkit/components.cpp
+        toolkit/font_atlas.cpp
+        toolkit/fonts.cpp
+        toolkit/fonts_data.cpp
+        toolkit/prompts.cpp
+        toolkit/skin_atlas.cpp
+        toolkit/text_layer.cpp
+        toolkit/widgets.cpp
+        screens/bindings_view.cpp
+        screens/boot.cpp
+        screens/console.cpp
+        screens/hud.cpp
+        screens/memcard_view.cpp
+        screens/menu.cpp
+        screens/mod_theme.cpp
+        screens/mods_view.cpp
+        screens/overlay.cpp
+        screens/party_editor_view.cpp
+        screens/pocket_guide.cpp
+        screens/radial.cpp
+        screens/save_overlay.cpp
+        screens/search_view.cpp
+        screens/setting_rows.cpp
+        screens/settings.cpp
+        screens/settings_categories.cpp
+        screens/settings_tabs.cpp
+        screens/title_menu.cpp
+        screens/views.cpp
+)

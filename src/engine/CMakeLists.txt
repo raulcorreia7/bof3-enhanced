@@ -4,9 +4,6 @@ set(_engine_sources
     diagnostics/build_info.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
-    ../features/cheats/cheats.cpp
-    ../features/mods/v1/manifest.cpp
-    ../features/registry.cpp
     input/input_script.cpp
     input/keybindings.cpp
     media/image_decode.cpp
@@ -37,11 +34,11 @@ set(_engine_headers
     diagnostics/metrics.h
     diagnostics/observe.h
     diagnostics/spu_log.h
-    ../app/enhanced/game_main.h
     input/actions.h
     input/host_input.h
     input/keybindings.h
     localization.h
+    lru_cache.h
     media/image_decode.h
     media/opening.h
     media/texture_decode_cache.h
@@ -65,43 +62,9 @@ if(BOF3_HAS_SDL)
         localization.cpp
         utf8.cpp
         diagnostics/audio_recorder.cpp
-        ../app/enhanced/doctor.cpp
-        ../app/enhanced/game_main.cpp
         input/actions.cpp
         diagnostics/observe.cpp
-        ../app/enhanced/session_boot.cpp
-        ../app/enhanced/session_loop.cpp
         diagnostics/spu_log.cpp
-        ../ui/toolkit/backend.cpp
-        ../ui/screens/bindings_view.cpp
-        ../ui/screens/boot.cpp
-        ../ui/toolkit/canvas.cpp
-        ../ui/toolkit/components.cpp
-        ../ui/screens/console.cpp
-        ../ui/toolkit/font_atlas.cpp
-        ../ui/toolkit/fonts.cpp
-        ../ui/toolkit/fonts_data.cpp
-        ../ui/screens/hud.cpp
-        ../ui/screens/memcard_view.cpp
-        ../ui/screens/menu.cpp
-        ../ui/screens/mod_theme.cpp
-        ../ui/screens/mods_view.cpp
-        ../ui/screens/overlay.cpp
-        ../ui/screens/party_editor_view.cpp
-        ../ui/screens/pocket_guide.cpp
-        ../ui/toolkit/prompts.cpp
-        ../ui/screens/radial.cpp
-        ../ui/screens/save_overlay.cpp
-        ../ui/screens/search_view.cpp
-        ../ui/screens/setting_rows.cpp
-        ../ui/screens/settings.cpp
-        ../ui/screens/settings_categories.cpp
-        ../ui/screens/settings_tabs.cpp
-        ../ui/toolkit/skin_atlas.cpp
-        ../ui/toolkit/text_layer.cpp
-        ../ui/screens/title_menu.cpp
-        ../ui/screens/views.cpp
-        ../ui/toolkit/widgets.cpp
     )
 endif()
 
@@ -200,17 +163,13 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         bof3_engine
         PRIVATE
             pack_archive.cpp
-            ../features/mods/packs.cpp
-            ../features/mods/mod_catalog.cpp
-            ../features/mods/mod_profile.cpp
             asset_mount.cpp
     )
     target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
     if(BOF3_HAS_SDL)
         target_sources(
             bof3_engine
-            PRIVATE ../features/mods/mod_manager.cpp ../features/mods/mod_store.cpp
-                    ../features/mods/languages.cpp media/opening.cpp
+            PRIVATE media/opening.cpp
         )
         option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
         if(BOF3_TEXTURE_PACK)

@@ -1,20 +1,21 @@
 #include "console/cdrom/disc.h"
 #include "game/emi.h"
 
+#include "base/endian.h"
+
 #ifdef PORT_HAS_EMI_CODEC
   #include <content/retail/emi.hpp>
 
   #include <exception>
-#else
-  #include "base/endian.h"
-
-  #include <cstddef>
-  #include <limits>
 #endif
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <format>
+#include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -153,4 +154,110 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
     size = row.size;
     return size != 0;
 }
+
+namespace
+{
+bool ApplyVemiOverrides(std::vector<EmiTocEntry>& toc,
+                        std::span<const EmiEntryReplacement> overrides,
+                        std::vector<std::span<const std::uint8_t>>& payloads, std::string& error)
+{
+    std::vector<bool> seen(toc.size(), false);
+    for (const EmiEntryReplacement& patch : overrides)
+    {
+        if (patch.entry >= toc.size())
+        {
+            error = std::format("EMI entry {} out of range (count={})", patch.entry, toc.size());
+            return false;
+        }
+        if (seen[patch.entry])
+        {
+            error = std::format("duplicate VEMI override for entry {}", patch.entry);
+            return false;
+        }
+        if (!std::in_range<std::uint32_t>(patch.bytes.size()))
+        {
+            error = std::format("VEMI entry {} exceeds 32-bit EMI size limit", patch.entry);
+            return false;
+        }
+        seen[patch.entry] = true;
+        payloads[patch.entry] = patch.bytes;
+        toc[patch.entry].size = static_cast<std::uint32_t>(patch.bytes.size());
+    }
+    return true;
+}
+
+bool PackVirtualEmi(std::span<const EmiTocEntry> toc,
+                    std::span<const std::span<const std::uint8_t>> payloads,
+                    std::vector<std::uint8_t>& out_archive, std::string& error)
+{
+    constexpr std::size_t kTocEntryBytes = 16U;
+    constexpr std::size_t kOffLoadArg = 4U;
+    constexpr std::size_t kOffFirstWord = 8U;
+    constexpr std::size_t kOffType = 12U;
+    constexpr std::uint32_t kSectorMask = psx::kSectorSize - 1U;
+    constexpr std::string_view kHeaderTag = "MATH_TBL";
+
+    std::size_t total_bytes = psx::kSectorSize;
+    for (const auto& payload : payloads)
+    {
+        const std::size_t padded = (payload.size() + kSectorMask) & ~std::size_t{kSectorMask};
+        if (padded > std::numeric_limits<std::uint32_t>::max() - total_bytes)
+        {
+            error = "synthesized VEMI archive exceeds 32-bit size limit";
+            return false;
+        }
+        total_bytes += padded;
+    }
+
+    out_archive.assign(total_bytes, 0U);
+    core::WriteInt<std::uint32_t, false>(out_archive.data(),
+                                         static_cast<std::uint32_t>(toc.size()));
+    std::ranges::copy(kHeaderTag, reinterpret_cast<char*>(out_archive.data() + kOffFirstWord));
+
+    std::size_t write_offset = psx::kSectorSize;
+    for (std::size_t i = 0U; i < toc.size(); ++i)
+    {
+        std::uint8_t* const row = out_archive.data() + ((i + 1U) * kTocEntryBytes);
+        core::WriteInt<std::uint32_t, false>(row, toc[i].size);
+        core::WriteInt<std::uint32_t, false>(row + kOffLoadArg, toc[i].load_arg);
+        core::WriteInt<std::uint32_t, false>(row + kOffFirstWord, toc[i].first_word);
+        core::WriteInt<std::uint16_t, false>(row + kOffType, toc[i].type);
+
+        if (!payloads[i].empty())
+        {
+            std::ranges::copy(payloads[i],
+                              out_archive.begin() + static_cast<std::ptrdiff_t>(write_offset));
+        }
+        write_offset += (payloads[i].size() + kSectorMask) & ~std::size_t{kSectorMask};
+    }
+    return true;
+}
+} // namespace
+
+bool BuildVirtualEmi(std::span<const std::uint8_t> base_archive,
+                     std::span<const EmiEntryReplacement> overrides,
+                     std::vector<std::uint8_t>& out_archive, std::string& error)
+{
+    out_archive.clear();
+    error.clear();
+
+    std::vector<EmiTocEntry> toc;
+    if (!ParseEmiToc(base_archive, toc) || toc.empty())
+    {
+        error = "invalid base EMI archive";
+        return false;
+    }
+
+    std::vector<std::span<const std::uint8_t>> payloads(toc.size());
+    for (std::size_t i = 0U; i < toc.size(); ++i)
+    {
+        payloads[i] = base_archive.subspan(toc[i].data_offset, toc[i].size);
+    }
+    if (!ApplyVemiOverrides(toc, overrides, payloads, error))
+    {
+        return false;
+    }
+    return PackVirtualEmi(toc, payloads, out_archive, error);
+}
+
 }

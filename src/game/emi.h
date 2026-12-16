@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -72,5 +73,17 @@ struct EmiTocEntry
 [[nodiscard]] bool ResolveEmiAsset(std::string_view path, std::size_t entry,
                                    std::span<const std::uint8_t> archive, std::uint32_t& offset,
                                    std::uint32_t& size);
+
+struct EmiEntryReplacement
+{
+    std::size_t entry = 0U;
+    std::span<const std::uint8_t> bytes{};
+};
+
+// Synthesizes a valid virtual EMI container (MATH_TBL TOC + 2048-byte sector-aligned payloads)
+// from a retail archive and any number of variable-sized entry replacements across all EMI types.
+[[nodiscard]] bool BuildVirtualEmi(std::span<const std::uint8_t> base_archive,
+                                   std::span<const EmiEntryReplacement> overrides,
+                                   std::vector<std::uint8_t>& out_archive, std::string& error);
 
 } // namespace game

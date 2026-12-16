@@ -1,3 +1,23 @@
+if(TARGET bof3_engine)
+    target_sources(
+        bof3_engine
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES game_main.h
+    )
+    if(BOF3_HAS_SDL)
+        target_sources(
+            bof3_engine
+            PRIVATE
+                doctor.cpp
+                game_main.cpp
+                session_boot.cpp
+                session_loop.cpp
+        )
+    endif()
+endif()
+
 if(NOT BOF3_BUILD_GAME)
     return()
 endif()

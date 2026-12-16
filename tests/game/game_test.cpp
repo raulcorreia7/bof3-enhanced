@@ -21,6 +21,7 @@
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -198,6 +199,29 @@ void TestEmiAssets()
     core::WriteInt<std::uint32_t, false>(emi.data() + kHeader + kBank, 0U);
     core::WriteInt<std::uint32_t, false>(emi.data() + kBody + kBank, 0U);
     CHECK(resolve(3) && size == 512U);
+
+    // Variable-sized VEMI synthesis: grow entry 0 past one sector and replace a non-VRAM entry.
+    const std::vector<std::uint8_t> grown_entry0(psx::kSectorSize + 128U, 0x5AU);
+    const std::vector<std::uint8_t> patched_entry2(64U, 0xA5U);
+    const std::array<game::EmiEntryReplacement, 2> overrides = {
+        {
+            {.entry = 0U, .bytes = grown_entry0},
+            {.entry = 2U, .bytes = patched_entry2},
+        },
+    };
+    std::vector<std::uint8_t> vemi;
+    std::string vemi_error;
+    CHECK(game::BuildVirtualEmi(emi, overrides, vemi, vemi_error));
+    CHECK(vemi_error.empty());
+    std::vector<game::EmiTocEntry> vemi_toc;
+    CHECK(game::ParseEmiToc(vemi, vemi_toc));
+    CHECK(vemi_toc.size() == 4U);
+    CHECK(vemi_toc[0].size == grown_entry0.size());
+    CHECK(vemi_toc[0].data_offset == psx::kSectorSize);
+    CHECK(vemi_toc[1].data_offset == 3U * psx::kSectorSize);
+    CHECK(vemi_toc[2].size == patched_entry2.size());
+    CHECK(vemi[vemi_toc[0].data_offset] == 0x5AU);
+    CHECK(vemi[vemi_toc[2].data_offset] == 0xA5U);
 }
 
 void TestEmiRanges()
