@@ -201,9 +201,12 @@ bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
         }
         if (m_watch_path.empty())
         {
-            m_cv.wait(
-                lock, [this]()
-                { return !m_queue.empty() || m_stop_requested.load(std::memory_order_acquire); });
+            m_cv.wait(lock,
+                      [this]()
+                      {
+                          return !m_queue.empty() || !m_watch_path.empty() ||
+                                 m_stop_requested.load(std::memory_order_acquire);
+                      });
             continue;
         }
         (void)m_cv.wait_for(
