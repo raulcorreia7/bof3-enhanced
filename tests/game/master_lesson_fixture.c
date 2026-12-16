@@ -23,7 +23,7 @@ const uint8_t kMasterFixtureAbilities[kMasterFixtureSkills] = {ABILITY_HEAL, ABI
                                                                ABILITY_CURE};
 
 static MasterSkill (*s_skills)[MASTER_SKILL_COUNT];
-static Callback* s_steps;
+static const Callback* s_steps;
 static s16* s_messages;
 static u8* s_step;
 static u8* s_sub_step;
@@ -61,7 +61,7 @@ int MasterFixtureSkillEvent(void)
 void MasterFixtureReset(int due)
 {
     s_skills = FindRegion("s_MenuMasterSkills");
-    s_steps = FindRegion("g_MasterMenuStepHandlers");
+    s_steps = g_MasterMenuStepHandlers;
     s_messages = FindRegion("s_MenuMasterMessageIds");
     s_step = FindRegion("g_MenuMasterStep");
     s_sub_step = FindRegion("g_MenuMasterSubStep");

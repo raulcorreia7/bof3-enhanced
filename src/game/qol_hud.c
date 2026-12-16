@@ -214,7 +214,7 @@ int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
     out->in_field = 1;
     out->area_id = g_GameArea.area_id;
     out->encounter_steps = g_EncounterSteps > 0 ? g_EncounterSteps : 0;
-    out->encounter_threshold = D_80145FB8;
+    out->encounter_threshold = g_EncounterStepThreshold;
     out->in_desert = g_GameArea.area_id == kDesertAreaId ? 1 : 0;
     out->desert_water = g_SaveData.desert.reserve;
     out->desert_water_max = kDesertWaterMax;
