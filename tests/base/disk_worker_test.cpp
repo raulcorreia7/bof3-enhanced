@@ -61,6 +61,10 @@ void TestWatchedFileChange(const fs::path& dir)
 
     DiskWorker worker;
     worker.Start();
+    // Wait until the worker is parked idle with no watch path so WatchFile must wake it.
+    CHECK(worker.EnqueueTask([]() {}));
+    worker.Flush();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     worker.WatchFile(cfg);
     CHECK(!worker.ConsumeWatchedFileChanged());
 
