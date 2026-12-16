@@ -197,9 +197,9 @@ jobs:
       - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64 --jobs 2
+            python3 tools/lint.py --build build/linux-x64
           else
-            python3 tools/lint.py --build build/linux-x64 --jobs 2 --changed
+            python3 tools/lint.py --build build/linux-x64 --changed
           fi
 
   linux:
