@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   changes:
@@ -18,7 +18,7 @@ jobs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
       full_ci: ${{ steps.filter.outputs.full_ci }}
     steps:
-      - if: github.event_name == 'pull_request' || github.event_name == 'push'
+      - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
@@ -30,16 +30,13 @@ jobs:
           LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          PUSH_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
           import json, os
 
           only_docs = False
           full_ci = True
-          event = os.environ["EVENT_NAME"]
-          if event == "pull_request":
+          if os.environ["EVENT_NAME"] == "pull_request":
               labels = json.loads(os.environ["LABELS_JSON"] or "[]") or []
               full_ci = "full-ci" in labels
               from tools.ci_changes import docs_only
@@ -47,11 +44,6 @@ jobs:
               only_docs = not full_ci and docs_only(
                   os.environ["BASE_SHA"], os.environ["HEAD_SHA"], pull_request=True
               )
-          elif event == "push":
-              from tools.ci_changes import docs_only
-
-              only_docs = docs_only(os.environ["BEFORE_SHA"], os.environ["PUSH_SHA"])
-              full_ci = not only_docs
 
           print(f"docs_only={only_docs} full_ci={full_ci}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -114,24 +106,13 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install native 64-bit toolchain and libraries
-        if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
-      - name: Reuse persistent runner ccache when present
-        if: runner.environment == 'self-hosted'
-        run: |
-          if [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
-            mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
-            echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
-          fi
       - id: ccache
-        if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -164,7 +145,7 @@ jobs:
           cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF
           cmake --build build/host-none --target all all_verify_interface_header_sets
           ctest --test-dir build/host-none --no-tests=error --output-on-failure
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
+      - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -195,11 +176,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libphysfs-dev
-      - if: runner.environment != 'self-hosted'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - name: Run clang-tidy (changed files on PR, full tree on push/nightly/full-ci)
+      - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
         run: |
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
             python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/4"
@@ -250,24 +230,13 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install toolchain and libraries
-        if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
-      - name: Reuse persistent runner ccache when present
-        if: runner.environment == 'self-hosted'
-        run: |
-          if [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
-            mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
-            echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
-          fi
       - id: ccache
-        if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -291,7 +260,7 @@ jobs:
           for test_name in core_test engine_test psx_test; do
             ctest --preset linux-x64-clang --output-on-failure --no-tests=error -R "^${test_name}$"
           done
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
+      - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -318,24 +287,13 @@ jobs:
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Install native 64-bit toolchain and libraries
-        if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
-      - name: Reuse persistent runner ccache when present
-        if: runner.environment == 'self-hosted'
-        run: |
-          if [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
-            mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
-            echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
-          fi
       - id: ccache
-        if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -359,7 +317,7 @@ jobs:
           cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF
           cmake --build build/host-asan --target all all_verify_interface_header_sets
           ctest --test-dir build/host-asan --no-tests=error --output-on-failure
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
+      - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -475,7 +433,7 @@ jobs:
             exit 0
           fi
           if [ "${{ needs.changes.outputs.full_ci }}" != "true" ]; then
-            echo "Fast PR gate: Windows runs on main, nightly, or PRs labeled full-ci."
+            echo "Fast PR gate: Windows runs on release, manual dispatch, or PRs labeled full-ci."
             exit 0
           fi
           test "${{ needs.windows-build.result }}" = success
@@ -504,17 +462,7 @@ jobs:
           test -f "$libs/libvulkan.dylib"
           echo "VK_ICD_FILENAMES=$libs/vk_swiftshader_icd.json" >> "$GITHUB_ENV"
           echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
-      - name: Reuse persistent runner ccache when present
-        if: runner.environment == 'self-hosted'
-        run: |
-          if [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
-            mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
-            echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
-          fi
       - id: ccache
-        if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
@@ -534,7 +482,7 @@ jobs:
           cmake --build --preset macos-arm64
           cmake --build --preset macos-arm64 --target all_verify_interface_header_sets
           ctest --preset macos-arm64 --output-on-failure
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
+      - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
