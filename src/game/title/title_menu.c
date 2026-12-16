@@ -153,7 +153,7 @@ static bool InChoiceMenu(void)
 
 static bool HasContinue(void)
 {
-    return D_801ED86C != 0;
+    return g_TitleHasSaveFile != 0;
 }
 
 static int LastChoiceY(void)
@@ -185,8 +185,8 @@ Bof3TitleMenu Bof3ReadTitleMenu(void)
 
     return (Bof3TitleMenu){
         .ready = ready,
-        .first_choice_selected = !HasContinue() || D_801ED7EC != 0,
-        .last_choice_selected = !HasContinue() || D_801ED7EC == 0,
+        .first_choice_selected = !HasContinue() || g_TitleChoiceCursor != 0,
+        .last_choice_selected = !HasContinue() || g_TitleChoiceCursor == 0,
         .native_sprite_active = IsNativeRow(s_settings_row) && s_vram_uploaded,
         .confirm_buttons = (uint16_t)(g_InputMasks[MENU_INPUT_CONFIRM] | PADstart),
         .cancel_buttons = g_InputMasks[MENU_INPUT_CANCEL],
@@ -382,14 +382,14 @@ void Bof3ApplyTitleMenuAction(Bof3TitleMenuAction action)
     case BOF3_TITLE_SELECT_FIRST:
         if (HasContinue())
         {
-            D_801ED7EC = 1;
+            g_TitleChoiceCursor = 1;
         }
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
         break;
     case BOF3_TITLE_SELECT_LAST:
         if (HasContinue())
         {
-            D_801ED7EC = 0;
+            g_TitleChoiceCursor = 0;
         }
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
         break;
@@ -467,7 +467,8 @@ void Bof3DrawTitleSettings(void)
         const bool lit = cur_step == kPickCampChoice && IsLitRow(s_settings_row);
         if (lit)
         {
-            u8* game_choice = D_801ED7EC != 0 ? &D_801ED864 : &D_801ED868;
+            u8* game_choice = g_TitleChoiceCursor != 0 ? &g_TitleChoiceTopBrightness
+                                                       : &g_TitleChoiceBottomBrightness;
             *game_choice = (u8)MAX(*game_choice - 2 * kShadeStep, kUnfocusedShade);
         }
         draw_shade = s_draw.shade;

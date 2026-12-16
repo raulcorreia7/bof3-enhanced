@@ -415,10 +415,10 @@ static int TestSkillsTabHelpIds(void)
         memset(&g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION], 0,
                sizeof(g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION]));
         g_GfxPrimCursor = prim_scratch;
-        D_801ED648 = (s8)tab;
+        g_StartSkillsCommandCursor = (s8)tab;
         Menu_SkillsChooseCommand();
         CHECK(g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION].u.message.id == expected[tab]);
-        CHECK(D_801EC488[tab] == expected[tab]);
+        CHECK(g_StartSkillCommandMessages[tab] == expected[tab]);
     }
     return 0;
 }
