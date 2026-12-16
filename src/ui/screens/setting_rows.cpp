@@ -119,19 +119,9 @@ ui::Row BoolRow(const SettingSpec* p, Settings& st, std::string badge)
 
 ui::Row ChoiceRow(const SettingSpec* p, Settings& st, std::string badge)
 {
-    auto choices = p->choices;
-    if (!st.developer_mode && p->menu_choice_count > 0 && p->menu_choice_count < choices.size())
-    {
-        const int value = p->get_int != nullptr ? p->get_int(st) : p->default_int;
-        // Never relabel a choice already selected by an older profile or a pack.
-        if (std::cmp_less(ChoiceIndexForValue(*p, value), p->menu_choice_count))
-        {
-            choices = choices.first(p->menu_choice_count);
-        }
-    }
     std::vector<std::string> opts;
-    opts.reserve(choices.size());
-    for (const ChoiceOption& c : choices)
+    opts.reserve(p->choices.size());
+    for (const ChoiceOption& c : p->choices)
     {
         opts.emplace_back(c.label);
     }

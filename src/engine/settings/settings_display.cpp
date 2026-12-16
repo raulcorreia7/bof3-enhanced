@@ -137,8 +137,8 @@ constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
 
 constexpr std::array<ChoiceOption, 3> kPostAaChoices = {{
     {"off", "Off", 0},
-    {"smaa", "SMAA", 2},
     {"fxaa", "FXAA", 1},
+    {"smaa", "SMAA", 2},
 }};
 
 constexpr std::array<ChoiceOption, 3> kMetricsHudChoices = {{
@@ -263,7 +263,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
                      "window size.",
         .default_int = 0,
         .choices = kInternalResChoices,
-        .menu_choice_count = 9,
         .get_int = &GetUIntField<&Settings::internal_res>,
         .set_int = &SetUIntField<&Settings::internal_res>,
         .normalize_int = &NormalizeInternalRes,
@@ -365,7 +364,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_help = "Choose how smooth or sharp the scaled image looks.",
         .default_int = 1,
         .choices = kOutputFilterChoices,
-        .menu_choice_count = 2,
         .get_int = &GetIntField<&Settings::present_shader>,
         .set_int = &SetIntField<&Settings::present_shader>,
     },
@@ -384,7 +382,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_help = "Blend texture pixels for a smoother look or keep them sharp.",
         .default_int = 0,
         .choices = kTexFilterChoices,
-        .menu_choice_count = 2,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
     },
@@ -402,7 +399,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_help = "Enlarge sprites and textures to smooth their edges.",
         .default_int = 0,
         .choices = kTexScaleChoices,
-        .menu_choice_count = 2,
         .get_int = &GetIntField<&Settings::texture_scale>,
         .set_int = &SetIntField<&Settings::texture_scale>,
     },
@@ -421,7 +417,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_help = "Change how texture scaling handles edges and details.",
         .default_int = 0,
         .choices = kTexScaleAlgoChoices,
-        .menu_choice_count = 2,
         .get_int = &GetIntField<&Settings::texture_scale_algo>,
         .set_int = &SetIntField<&Settings::texture_scale_algo>,
     },
@@ -439,7 +434,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_help = "Smooth jagged edges in the game scene.",
         .default_int = 0,
         .choices = kAaModeChoices,
-        .menu_choice_count = 2,
         .get_int = &GetIntField<&Settings::aa_mode>,
         .set_int = &SetIntField<&Settings::aa_mode>,
     },
@@ -458,7 +452,6 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_help = "Smooth edges in the finished image. Text may look softer.",
         .default_int = 0,
         .choices = kPostAaChoices,
-        .menu_choice_count = 2,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,
     },

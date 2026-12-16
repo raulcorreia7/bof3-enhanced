@@ -386,6 +386,7 @@ void AddDisplayTab(OverlayState& ov, Settings& st, ui::Tab& t)
     AppendSettingById(t.rows, st, "video.internal_res", vanilla);
     AppendSettingById(t.rows, st, "video.aspect", vanilla);
     AppendSettingById(t.rows, st, "video.widescreen", vanilla);
+    AppendSettingById(t.rows, st, "video.vsync", vanilla);
     t.rows.push_back(ui::Header("Fine-Tuning"));
     AddCategory(ov, st, t, ui::SubViewKind::TextureSettings, "Rendering & Textures",
                 "Geometry precision, motion smoothing, anti-aliasing and texture scaling.");
