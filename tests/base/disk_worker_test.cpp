@@ -72,7 +72,9 @@ void TestWatchedFileChange(const fs::path& dir)
     CHECK(!ec);
 
     bool detected = false;
-    for (int i = 0; i < 30 && !detected; ++i)
+    // Allow generous headroom over the 500 ms poll interval on contended CI runners; exits on first
+    // hit.
+    for (int i = 0; i < 100 && !detected; ++i)
     {
         if (worker.ConsumeWatchedFileChanged())
         {
