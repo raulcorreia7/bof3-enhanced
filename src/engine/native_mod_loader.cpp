@@ -156,7 +156,18 @@ bool InitializeNativePlugin(const std::filesystem::path& library_path, std::stri
         error_out = std::format(R"(native mod "{}" rejected host ABI)", PathUtf8(library_path));
         return false;
     }
-    return ValidateDescriptor(library_path, descriptor_out, error_out);
+    if (!ValidateDescriptor(library_path, descriptor_out, error_out))
+    {
+        // init_fn succeeded, so the plugin may already hold hooks and heap state that only
+        // on_shutdown releases; the caller closes the library right after this returns.
+        if (descriptor_out.on_shutdown != nullptr)
+        {
+            descriptor_out.on_shutdown();
+            descriptor_out.on_shutdown = nullptr;
+        }
+        return false;
+    }
+    return true;
 }
 } // namespace
 

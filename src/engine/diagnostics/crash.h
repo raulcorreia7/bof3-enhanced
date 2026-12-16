@@ -196,6 +196,7 @@ private:
     std::filesystem::path m_record_input_out;
     std::string m_replay_header;
     std::vector<RoutePress> m_recording;
+    bool m_recording_truncated = false;
     std::atomic<std::uintptr_t> m_module_base{0U};
 
     std::atomic<std::uint32_t> m_internal_res{1U};

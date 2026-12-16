@@ -272,6 +272,18 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
     return m_display.Resolve(event);
 }
 
+void SessionObserver::RecordLoadedImage(const machine::ProgramImage& image)
+{
+    // One record per image: reloads must not grow the history without bound,
+    // and anchors resolve against the first install.
+    const bool known = std::ranges::any_of(m_loaded, [&](const LoadedImage& x)
+                                           { return std::string_view(x.image) == image.name; });
+    if (!known)
+    {
+        m_loaded.push_back({m_vblank.load() + 1, image.name});
+    }
+}
+
 void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
 {
     m_registry = &registry;
@@ -286,7 +298,7 @@ void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
         const bool now = registry.IsInstalled(image);
         if (now && !m_installed[i])
         {
-            m_loaded.push_back({m_vblank.load() + 1, image.name});
+            RecordLoadedImage(image);
             if (m_options != nullptr && m_options->until_image == image.name)
             {
                 m_installed[i] = now;

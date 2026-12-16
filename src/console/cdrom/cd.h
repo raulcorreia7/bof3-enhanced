@@ -46,6 +46,8 @@ public:
 
     [[nodiscard]] IDiscSource* AttachedDisc() const noexcept { return m_source; }
 
+    void DetachDisc() noexcept { m_source = nullptr; }
+
     void SetFastLoad(bool enabled) noexcept { m_fast_load = enabled; }
 
     [[nodiscard]] bool FastLoadEnabled() const noexcept { return m_fast_load; }
@@ -196,6 +198,8 @@ private:
 };
 
 bool AttachDisc(IDiscSource& source);
+
+void DetachDisc();
 
 IDiscSource* AttachedDisc();
 

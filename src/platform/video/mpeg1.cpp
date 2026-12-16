@@ -190,10 +190,14 @@ private:
         }
         Feed();
         m_decoder.reset(plm_video_create_with_buffer(m_buffer, 1));
-        if (m_decoder != nullptr)
+        if (m_decoder == nullptr)
         {
-            plm_video_set_no_delay(m_decoder.get(), 1);
+            // The decoder adopts the buffer only when creation succeeds.
+            plm_buffer_destroy(m_buffer);
+            m_buffer = nullptr;
+            return;
         }
+        plm_video_set_no_delay(m_decoder.get(), 1);
     }
 
     void Feed()

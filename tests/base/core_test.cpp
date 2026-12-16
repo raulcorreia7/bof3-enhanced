@@ -321,6 +321,17 @@ void TestArenaAndMappedFile()
     auto span = heap_arena.Get().AllocSpan<std::uint64_t>(8U);
     CHECK(span.size() == 8U);
 
+    u::HeapArena moved(std::move(heap_arena));
+    CHECK(moved.Get().Capacity() == 128U);
+    // HeapArena's move leaves the source empty and safe to use.
+    CHECK(heap_arena.Get().Capacity() == 0U); // NOLINT(bugprone-use-after-move)
+    CHECK(heap_arena.Get().Alloc<std::uint32_t>() == nullptr); // NOLINT(bugprone-use-after-move)
+    CHECK(moved.Get().AllocSpan<std::uint64_t>(8U).size() == 8U);
+    u::HeapArena assigned(64U);
+    assigned = std::move(moved);
+    CHECK(assigned.Get().Capacity() == 128U);
+    CHECK(moved.Get().Capacity() == 0U); // NOLINT(bugprone-use-after-move)
+
     const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
     const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
     CHECK(u::WriteFileAtomic(map_file, payload));

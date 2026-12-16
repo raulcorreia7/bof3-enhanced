@@ -41,6 +41,8 @@ constexpr unsigned kHexShiftBits = 4U;
 constexpr std::uint16_t kHexNibbleMask = 0xFU;
 constexpr std::string_view kHexDigits = "0123456789abcdef";
 constexpr std::size_t kSpanLineBufSize = 192U;
+// A script prefix stays replayable when recording stops, unlike dropping the oldest spans.
+constexpr std::size_t kMaxRecordedSpans = 1U << 20;
 constexpr std::size_t kDecBufSize = 32U;
 constexpr std::size_t kJoinPathExtraBytes = 256U;
 constexpr std::size_t kJoinPathBufSize = CCrashReporter::kPathBufSize + kJoinPathExtraBytes;
@@ -390,6 +392,7 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     InitShareIdentity(m_image_id_hex, m_source_kind, m_asset_fingerprint, config);
     m_record_input_out = config.record_input_out;
     m_recording.clear();
+    m_recording_truncated = false;
     m_replay_header =
         config.replay_rules.empty() ? "" : "# bof3-replay-v1 " + config.replay_rules + "\n";
     m_hang_timeout_seconds = config.hang_timeout_seconds;
@@ -456,7 +459,17 @@ void CCrashReporter::PushSpan(const RoutePress& span)
 {
     if (!m_record_input_out.empty())
     {
-        m_recording.push_back(span);
+        if (m_recording.size() < kMaxRecordedSpans)
+        {
+            m_recording.push_back(span);
+        }
+        else if (!m_recording_truncated)
+        {
+            m_recording_truncated = true;
+            core::Log::Warn("crash",
+                            "input recording reached {} spans; further input is not recorded",
+                            kMaxRecordedSpans);
+        }
     }
     const std::size_t write_idx = m_span_write_index.load(std::memory_order_relaxed);
     m_spans[write_idx % kSpanRingCapacity] = span;

@@ -71,6 +71,7 @@ private:
         std::string path;
     };
 
+    void RecordLoadedImage(const machine::ProgramImage& image);
     void WriteShot(const VBlankAnchor& anchor, std::int64_t vblank);
     [[nodiscard]] std::vector<std::string> LogTail() const;
     void WriteReportJson(int status, const char* reason) const;

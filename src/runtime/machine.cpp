@@ -861,6 +861,9 @@ Machine::~Machine()
     psx::ShutdownKernel();
     psx::SetProgramRunner(nullptr);
     m_console.Shutdown();
+    // The disc outlives the machine; drop the console's pointer so AttachedDisc()
+    // never outlives its owner.
+    psx::DetachDisc();
     if (s_active_machine == this)
     {
         s_active_machine = nullptr;

@@ -422,8 +422,8 @@ bool ParseStorageBlob(std::string_view encoded, std::vector<StorageLine>& entrie
     while (!encoded.empty())
     {
         const auto line = encoded.substr(0, encoded.find('\n'));
-        if (!line.empty() &&
-            (entries.size() >= kMaxStorageEntries || !ParseStorageLine(line, entries.emplace_back())))
+        if (!line.empty() && (entries.size() >= kMaxStorageEntries ||
+                              !ParseStorageLine(line, entries.emplace_back())))
         {
             return false;
         }
