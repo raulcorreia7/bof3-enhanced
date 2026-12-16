@@ -37,7 +37,7 @@ From a clean clone, fetch the pinned sources, build, and run a test before choos
 
 ```sh
 make setup                        # fetch the PsyZ, SDL3, and bof3-decomp submodules
-make build                        # build build/linux-x64/bof3-enhanced (playable Debug, -Og -g3)
+make build                        # build build/linux-x64/bof3-enhanced (playable Debug, -Og -g)
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x64 --output-on-failure
 make build PRESET=linux-x64-release  # build Release (-O2 -DNDEBUG + LTO)
 make package                      # package bof3-enhanced under build/linux-x64-release/dist/
@@ -93,26 +93,23 @@ APIs omit current-thread backtraces. SDL uses OpenSL ES when AAudio is unavailab
 
 On Linux x64, install the Android NDK (tested with r30), Android SDK Platform 35, SDK Build Tools
 35.0.0 and a JDK with Java 11 support. Run `make setup` first. `make android` configures, builds and
-packages both editions with test signatures.
+packages `bof3-enhanced` with test signatures (Android builds are Enhanced-only).
 
 ```sh
 make android ANDROID_HOME=~/Android/sdk ANDROID_NDK_HOME=/path/to/ndk
-make android ANDROID_EDITION=classic ANDROID_ABI=x86_64
+make android ANDROID_ABI=x86_64
 ```
 
-`ANDROID_EDITION` is `all`, `classic` or `enhanced`, and `ANDROID_ABI` is `arm64-v8a` or `x86_64`
-(for an emulator). Each combination uses its own `build/android-<abi>[-<edition>]` directory.
-Release builds package each edition from its own directory: Classic against the gated Decomp main
-commit (`BOF3_DECOMP_DIR=/path/to/decomp`) and Enhanced against `third_party/bof3-decomp`. Each APK
-records its edition, version and both source commits in `assets/SOURCE`.
+`ANDROID_ABI` is `arm64-v8a` or `x86_64` (for an emulator). Each ABI uses its own
+`build/android-<abi>` directory and builds against `third_party/bof3-decomp`. Each APK records its
+edition, version and both source commits in `assets/SOURCE`.
 
-The packager writes unsigned APKs for each edition. Test builds also create installable `*-test.apk`
-files with a new disposable key per invocation. To sign a release, call
-`python3 android/build.py <build-dir> --edition <edition> --keystore /path/to/key.p12` with the
-password in `BOF3_ANDROID_KEYSTORE_PASS`. It writes `*-release.apk`. Keep using one key for
-upgrades: uninstalling to switch keys deletes private saves and imported data. Verify launch, touch
-controls, Vulkan, sound, suspension and save recovery on a device before distributing an Android
-build.
+The packager writes unsigned APKs. Test builds also create installable `*-test.apk` files with a new
+disposable key per invocation. To sign a release, call
+`python3 android/build.py <build-dir> --keystore /path/to/key.p12` with the password in
+`BOF3_ANDROID_KEYSTORE_PASS`. It writes `*-release.apk`. Keep using one key for upgrades:
+uninstalling to switch keys deletes private saves and imported data. Verify launch, touch controls,
+Vulkan, sound, suspension and save recovery on a device before distributing an Android build.
 
 Select a local folder containing the exact US Redump CUE and two BIN tracks listed in
 `third_party/bof3-decomp/config/disc.toml`. Each edition verifies and copies about 480 MB once, then
@@ -135,9 +132,9 @@ Test the importer without game data with `make android-test`.
 | `make check`                                         | Format check, build, lint, tests, and `slice` when `BOF3_DISC` is set                |
 | `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | Boot to the title screen on your disc and compare ([reference renderer](porting.md)) |
 
-Clang-tidy checks at most two files at a time. Use `make lint JOBS=1` or
-`python3 tools/lint.py --jobs 1` for one worker. The smallest of `JOBS`, `HEAVY_JOBS` and `--jobs`
-sets the limit within that cap.
+Clang-tidy defaults to `min(cpu_count, 8)` workers (pass `--shard INDEX/TOTAL` to split a run across
+hosts). Use `make lint JOBS=1` or `python3 tools/lint.py --jobs 1` for one worker. The smallest of
+`JOBS`, `HEAVY_JOBS` and `--jobs` sets the limit within that cap.
 
 Use [Test architecture](testing.md) to choose a test level, [Routes](routes.md) to exercise a
 retail-disc scenario, and [Releasing](releasing.md) for archive verification. `make help` lists the
@@ -159,8 +156,7 @@ disabled. This builds the normal game and machine code. It does not need the SDL
 or an audio device.
 
 ```sh
-cmake --preset linux-x64 -B build/headless -DBOF3_SDL=OFF -DBOF3_GAME=ON \
-    -DBOF3_FEATURES=none -DBOF3_SIM=OFF
+cmake --preset linux-x64 -B build/headless -DBOF3_SDL=OFF -DBOF3_GAME=ON -DBOF3_SIM=OFF
 cmake --build build/headless
 BOF3_DISC="/path/to/disc.cue" ctest --test-dir build/headless --output-on-failure
 ```

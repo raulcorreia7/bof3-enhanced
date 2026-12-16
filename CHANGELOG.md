@@ -257,7 +257,7 @@ All user-visible changes to the port. The format follows
 - [Android test APKs](docs/building.md#android-arm64-cross-build) support Classic and Enhanced on
   64-bit Vulkan devices from Android 7. The launcher verifies local disc files and includes touch
   controls. Enhanced includes Luau victory scripts.
-- Enhanced accepts a [Luau plugin](docs/plugin-luau.md) for session start, area changes and victory.
+- Enhanced accepts a [Luau plugin](docs/mod-api.md) for session start, area changes and victory.
   Plugins can inspect enabled features, display messages and adjust rewards at victory.
 - Enhanced offers a bounded Luau victory callback and versioned C++ interfaces for gameplay, save
   data and UI assets. Game rules and content packs ship separately.

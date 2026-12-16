@@ -27,7 +27,7 @@ IncludeIsMainRegex: "(_posix|_windows)?$"
 IncludeCategories:
   - Regex: '^"(console|game|app)/'
     Priority: 2
-  - Regex: '^<(SDL3|psyz|toml\+\+|minicoro|imgui)'
+  - Regex: '^<(SDL3|psyz|toml\+\+|minicoro)'
     Priority: 3
   - Regex: '^<[a-z_/]+(\.h)?>$'
     Priority: 4

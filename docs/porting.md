@@ -17,8 +17,8 @@ configuration:
 1. **SDL3 and shaders (`src/platform/`).** Confirm SDL3 GPU (Vulkan, Direct3D 12, or Metal) and SDL3
    audio initialize on the target. Run `BOF3_DISC=GAME.cue make slice PRESET=<name>` on the target
    to verify boot to the title.
-1. **Packaging.** Verify `make package PRESET=<name>` produces separate archives for `bof3-classic`
-   and `bof3-enhanced`.
+1. **Packaging.** Verify `make package PRESET=<name>` produces the verified `bof3-enhanced` archive
+   (`bof3-classic` is packaged from its standalone repository).
 
 ## Lockstep parity and divergence workflow
 

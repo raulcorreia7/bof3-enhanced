@@ -52,12 +52,11 @@ Without `VERSION`, `release-prepare` takes git-cliff's suggestion: `feat` bumps 
 1. Run `make release-prepare VERSION=X.Y.Z` (omit `VERSION` to take the suggested one) and
    `make check`. Commit as `chore(release): vX.Y.Z` and push the verified commit to `main`.
 
-1. Tag the verified commit and push the tag to the Enhanced remote (`private` in a workspace
-   checkout):
+1. Tag the verified commit and push the tag to `origin`:
 
    ```sh
    git tag -a vX.Y.Z -m "bof3 X.Y.Z"
-   git push private vX.Y.Z
+   git push origin vX.Y.Z
    ```
 
 1. Watch the `release` workflow. Its `publish` job runs in the `release` environment, so add
@@ -78,9 +77,9 @@ The Linux job builds and verifies the Linux archives, then cross-compiles Window
 MinGW-w64 and checks them under Wine. It needs static Windows zlib and unzip. Select the optional
 Windows job to test a native build. Neither job uploads or publishes archives.
 
-Both desktop jobs and the release workflow use
-`tools/release_build.sh TARGET [all|enhanced|classic]`. To test a local archive with a disc, set
-`BOF3_DISC` to the absolute path of the US cue.
+Both desktop jobs and the release workflow use `tools/release_build.sh TARGET [enhanced]`. Classic
+desktop archives are packaged from the standalone `bof3-classic` repository. To test a local archive
+with a disc, set `BOF3_DISC` to the absolute path of the US cue.
 
 ## Dry runs
 

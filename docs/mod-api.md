@@ -3,7 +3,8 @@
 A script pack needs a `mod.toml` at its root and at least one of `scripts/control.luau` and
 `scripts/data.luau`. Both run in one private Luau VM per pack. Build and install it like any
 [selectable pack](packs.md). The [workshop](../tests/features/mods/proofs/workshop) is runnable
-source. [Editor declarations](bof3-mod-api.d.luau) cover the public tables.
+source. [Editor declarations](../sdk/luau/bof3.d.luau) cover the public tables; see
+[Hook ABI](hook-abi.md) for the native C hook seam.
 
 ## A configurable rule
 
@@ -184,7 +185,7 @@ separate encoded message archives.
 ## Game state
 
 `game.party.get(id)` and `game.party.patch(id, fields)` work on saved characters. See
-[Character and Stats](bof3-mod-api.d.luau) for equipment, HP, AP, status, experience, master,
+[Character and Stats](../sdk/luau/bof3.d.luau) for equipment, HP, AP, status, experience, master,
 fatigue, base stats and resistances. Use `party.recalculate(id)` after equipment or base edits.
 `party.lineup()` returns the active IDs as a Luau array. Use one-based positions for `swap`,
 character IDs for `add` and `remove`, or `set_lineup({0, 1})`. Membership flags are distinct from

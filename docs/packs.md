@@ -86,7 +86,7 @@ build/linux-x64/bof3-enhanced "/path/to/game.cue" --offscreen --frames 180 \
 
 Omit `--offscreen`, `--frames`, `--shot` and `--out` for interactive play. Add `--watch-mods` during
 development. The [v1 reference](mod-api.md) covers permissions, settings, callbacks, records and
-reload. Point your Luau language server at [the declarations](bof3-mod-api.d.luau).
+reload. Point your Luau language server at [the declarations](../sdk/luau/bof3.d.luau).
 
 ### Package format
 

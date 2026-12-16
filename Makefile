@@ -158,7 +158,7 @@ check-boundaries: ## Compare layer includes and foreign names with the reviewed 
 check-luau: ## Verify strict named-type Luau SDK, types, and formatting.
 	python3 tools/check_luau.py
 
-lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run clang-tidy, cppcheck, architecture rules and ast-grep.
+lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run clang-tidy, ruff, architecture rules and ast-grep.
 	@if command -v glslangValidator >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then \
 		bash tools/build_shaders.sh --check; \
 	fi
