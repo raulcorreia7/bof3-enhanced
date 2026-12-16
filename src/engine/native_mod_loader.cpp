@@ -315,6 +315,7 @@ std::string DefaultPk4NativeEntryPath(std::string_view platform)
 
 namespace
 {
+#ifdef BOF3_PK4
 constexpr std::size_t kNativeSha256HexLen = 64U;
 
 bool IsValidNativeSha256(std::string_view sha) noexcept
@@ -354,6 +355,7 @@ bool ApplyOwnerOnlyPerms(const std::filesystem::path& path, std::string& error_o
     }
     return true;
 }
+#endif
 
 std::optional<std::string> ResolvePlatformSha(const modding::v1::NativePluginSpec& spec)
 {
