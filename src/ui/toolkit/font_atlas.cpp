@@ -398,6 +398,27 @@ void FontAtlas::InitWhiteBlock()
     }
 }
 
+namespace
+{
+const auto* FindLocalizedGlyph(const Localization* localization, char32_t cp) noexcept
+{
+    constexpr auto kFirstNonAscii = 0x80U;
+    if (cp < kFirstNonAscii || localization == nullptr)
+    {
+        return static_cast<decltype(localization->Font().Find(cp))>(nullptr);
+    }
+    for (const auto* font :
+         {&localization->ModFont(), &localization->Font(), &localization->LanguageFont()})
+    {
+        if (const auto* glyph = font->Find(cp))
+        {
+            return glyph;
+        }
+    }
+    return static_cast<decltype(localization->Font().Find(cp))>(nullptr);
+}
+} // namespace
+
 FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const noexcept
 {
     if (!m_stb)
@@ -411,17 +432,9 @@ FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const 
             return {.font = &m_stb->icons, .index = index, .icon = true};
         }
     }
-    constexpr auto kFirstNonAscii = 0x80U;
-    if (cp >= kFirstNonAscii && m_localization != nullptr)
+    if (const auto* glyph = FindLocalizedGlyph(m_localization, cp))
     {
-        for (const auto* font :
-             {&m_localization->ModFont(), &m_localization->Font(), &m_localization->LanguageFont()})
-        {
-            if (const auto* glyph = font->Find(cp))
-            {
-                return {.bitmap = glyph};
-            }
-        }
+        return {.bitmap = glyph};
     }
     const stbtt_fontinfo& base = m_stb->BaseFont(bold);
     const int index = stbtt_FindGlyphIndex(&base, static_cast<int>(cp));

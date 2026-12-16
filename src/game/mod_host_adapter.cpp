@@ -418,26 +418,29 @@ const DataTable* FindDataTableByApi(std::string_view table_api) noexcept
     return nullptr;
 }
 
-std::vector<std::uint8_t> BuildExpandedTable(const DataTable& dt,
-                                             std::span<const modding::v1::RowOverride> rows)
+std::size_t ExpandedRowCount(const DataTable& dt, std::span<const modding::v1::RowOverride> rows)
 {
     std::size_t max_count = dt.count;
     for (const modding::v1::RowOverride& entry : rows)
     {
-        if (entry.bytes.size() == dt.size)
+        if (entry.bytes.size() != dt.size)
         {
-            if (dt.valid != nullptr && dt.valid(entry.bytes.data()) == 0)
-            {
-                return {};
-            }
-            if (entry.index >= dt.count)
-            {
-                max_count =
-                    std::max<std::size_t>(max_count, static_cast<std::size_t>(entry.index) + 1U);
-            }
+            continue;
         }
+        if (dt.valid != nullptr && dt.valid(entry.bytes.data()) == 0)
+        {
+            return 0U;
+        }
+        max_count = std::max<std::size_t>(max_count, static_cast<std::size_t>(entry.index) + 1U);
     }
-    if (max_count <= dt.count)
+    return max_count > dt.count ? max_count : 0U;
+}
+
+std::vector<std::uint8_t> BuildExpandedTable(const DataTable& dt,
+                                             std::span<const modding::v1::RowOverride> rows)
+{
+    const std::size_t max_count = ExpandedRowCount(dt, rows);
+    if (max_count == 0U)
     {
         return {};
     }

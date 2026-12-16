@@ -3528,21 +3528,9 @@ void TestRewindResetCancelAndLiveOffset()
     controller.Close();
 }
 
-void TestRewindUiScrubHudAndRouting()
+void CheckRewindMenuEntries(OverlayState& ov)
 {
-    Settings settings;
-    settings.rewind_enabled = true;
-    auto buffer = std::make_unique<core::RewindBuffer>();
-    OverlayController controller;
-    OverlayConfig config;
-    config.settings = &settings;
-    config.rewind_buffer = [&buffer]() { return buffer.get(); };
-    controller.Install(config);
-    OverlayState& ov = controller.State();
-
     // 1. Single-frame buffer reports "<1s" instead of "Empty" in Play menu.
-    const std::vector<std::uint8_t> snap(4096U, 0x3CU);
-    CHECK(buffer->Push(180U, snap));
     {
         ui::Model model;
         overlay_detail::BuildMenuModel(ov, model);
@@ -3559,35 +3547,28 @@ void TestRewindUiScrubHudAndRouting()
     }
 
     // 2. gameplay.async_rewind is grouped in Autosave & Rewind (RecoverySettings).
+    ov.menu.sub_view = ui::SubViewKind::RecoverySettings;
+    ui::Model model;
+    overlay_detail::BuildMenuModel(ov, model);
+    bool has_enabled = false;
+    bool has_mem = false;
+    bool has_async = false;
+    for (const ui::Row& row : model.sub_rows)
     {
-        ov.menu.sub_view = ui::SubViewKind::RecoverySettings;
-        ui::Model model;
-        overlay_detail::BuildMenuModel(ov, model);
-        bool has_enabled = false;
-        bool has_mem = false;
-        bool has_async = false;
-        for (const ui::Row& row : model.sub_rows)
-        {
-            if (row.label == "Rewind History")
-            {
-                has_enabled = true;
-            }
-            else if (row.label == "Rewind Memory")
-            {
-                has_mem = true;
-            }
-            else if (row.label == "Async Rewind Compression")
-            {
-                has_async = true;
-            }
-        }
-        CHECK(has_enabled && has_mem && has_async);
-        ov.menu.sub_view = ui::SubViewKind::None;
+        has_enabled = has_enabled || row.label == "Rewind History";
+        has_mem = has_mem || row.label == "Rewind Memory";
+        has_async = has_async || row.label == "Async Rewind Compression";
     }
+    CHECK(has_enabled && has_mem && has_async);
+    ov.menu.sub_view = ui::SubViewKind::None;
+}
 
+void CheckRewindBarRouting(OverlayState& ov, core::RewindBuffer& buffer,
+                           std::span<const std::uint8_t> snap)
+{
     // 3. SetMode(RewindBar) clears stale nav_fired Confirm so opening from Menu/Radial
     // does not immediately confirm and close the rewind bar on the same frame.
-    CHECK(buffer->Push(360U, snap));
+    CHECK(buffer.Push(360U, snap));
     ov.nav_fired = ui::Bit(ui::NavKey::Confirm);
     overlay_detail::SetMode(ov, OverlayMode::RewindBar);
     CHECK(ov.nav_fired == 0U && ov.mode == OverlayMode::RewindBar);
@@ -3611,15 +3592,13 @@ void TestRewindUiScrubHudAndRouting()
 
     // 6. Empty buffer auto-cancels RewindBar in RewindView.
     overlay_detail::SetMode(ov, OverlayMode::RewindBar);
-    buffer->Clear();
+    buffer.Clear();
     (void)overlay_detail::RewindView(ov);
     CHECK(ov.mode == OverlayMode::Hidden);
+}
 
-    // 7. DrawRewindBar: accept_input=false suppresses clicks, mouse drag scrubs track,
-    // mouse wheel steps cursor, and Detailed Metrics HUD displays Rewind row.
-    Gui gui;
-    const ui::UiFrame frame = ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {});
-    const Keybindings bindings = DefaultKeybindings();
+ui::Rect ProbeRewindHudRect(Gui& gui, const ui::UiFrame& frame, const Keybindings& bindings)
+{
     RuntimeMetrics metrics;
     metrics.summary.display_fps = 60.0F;
     metrics.summary.avg_ms = 16.6F;
@@ -3628,117 +3607,118 @@ void TestRewindUiScrubHudAndRouting()
     metrics.rewind_seconds = 18.0F;
     metrics.rewind_frames = 6U;
 
-    // First pass: capture rewind panel rect and verify Detailed HUD Rewind row.
     ui::Rect rewind_rect{};
     bool found_hud_rewind = false;
+    gui.Begin({1280.0F, 720.0F});
+    ui::Probe probe;
+    const ui::Canvas canvas(gui.backend.get(), frame, &probe);
+    RewindBarViewData rewind;
+    rewind.frame_count = 20U;
+    rewind.cursor = 10U;
+    rewind.buffered_seconds = 20.0F;
+    rewind.offset_seconds = 10.0F;
+    HudScene scene;
+    scene.metrics = &metrics;
+    scene.level = 2;
+    scene.rewind = &rewind;
+    scene.bindings = &bindings;
+    DrawHudScene(canvas, scene);
+    for (const ui::ProbeItem& item : probe.items)
     {
-        gui.Begin({1280.0F, 720.0F});
-        ui::Probe probe;
-        const ui::Canvas canvas(gui.backend.get(), frame, &probe);
-        RewindBarViewData rewind;
-        rewind.frame_count = 20U;
-        rewind.cursor = 10U;
-        rewind.buffered_seconds = 20.0F;
-        rewind.offset_seconds = 10.0F;
-        HudScene scene;
-        scene.metrics = &metrics;
-        scene.level = 2;
-        scene.rewind = &rewind;
-        scene.bindings = &bindings;
-        DrawHudScene(canvas, scene);
-        for (const ui::ProbeItem& item : probe.items)
+        if (item.kind == ui::ProbeKind::Region && item.name == "rewind")
         {
-            if (item.kind == ui::ProbeKind::Region && item.name == "rewind")
-            {
-                rewind_rect = item.rect;
-            }
-            if (item.kind == ui::ProbeKind::Label && item.name == "Rewind")
-            {
-                found_hud_rewind = true;
-            }
+            rewind_rect = item.rect;
         }
-        gui.End();
+        found_hud_rewind =
+            found_hud_rewind || (item.kind == ui::ProbeKind::Label && item.name == "Rewind");
     }
+    gui.End();
     CHECK(!rewind_rect.Empty() && found_hud_rewind);
+    return rewind_rect;
+}
+
+RewindBarViewData DrawRewindPass(Gui& gui, const ui::UiFrame& frame, const Keybindings& bindings,
+                                 bool accept_input)
+{
+    gui.Begin({1280.0F, 720.0F});
+    RewindBarViewData data;
+    data.frame_count = 20U;
+    data.cursor = 10U;
+    data.accept_input = accept_input;
+    HudScene scene;
+    scene.rewind = &data;
+    scene.bindings = &bindings;
+    DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
+    gui.End();
+    return data;
+}
+
+void CheckRewindBarPointerInput()
+{
+    // 7. DrawRewindBar: accept_input=false suppresses clicks, mouse drag scrubs track,
+    // mouse wheel steps cursor, and Detailed Metrics HUD displays Rewind row.
+    Gui gui;
+    const ui::UiFrame frame = ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {});
+    const Keybindings bindings = DefaultKeybindings();
+    const ui::Rect rewind_rect = ProbeRewindHudRect(gui, frame, bindings);
 
     // Track is near y0 + pad + 1.8*f; test left-side drag with mouse_left_down (no UP yet).
     const float track_y = rewind_rect.y0 + 10.5F + (15.0F * 2.15F);
     const float track_left_x = rewind_rect.x0 + 30.0F;
-    {
-        SDL_Event down{};
-        down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-        down.button.button = SDL_BUTTON_LEFT;
-        down.button.x = track_left_x;
-        down.button.y = track_y;
-        gui.backend->ProcessEvent(down);
+    SDL_Event down{};
+    down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    down.button.button = SDL_BUTTON_LEFT;
+    down.button.x = track_left_x;
+    down.button.y = track_y;
+    gui.backend->ProcessEvent(down);
 
-        // Suppressed on opening frame (accept_input = false)
-        gui.Begin({1280.0F, 720.0F});
-        RewindBarViewData suppressed;
-        suppressed.frame_count = 20U;
-        suppressed.cursor = 10U;
-        suppressed.accept_input = false;
-        HudScene scene;
-        scene.rewind = &suppressed;
-        scene.bindings = &bindings;
-        DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
-        gui.End();
-        CHECK(!suppressed.changed && suppressed.cursor == 10U);
+    const RewindBarViewData suppressed = DrawRewindPass(gui, frame, bindings, false);
+    CHECK(!suppressed.changed && suppressed.cursor == 10U);
+    const RewindBarViewData dragged = DrawRewindPass(gui, frame, bindings, true);
+    CHECK(dragged.changed && dragged.cursor < 5U);
 
-        // Active drag (accept_input = true, mouse_left_down = true)
-        gui.Begin({1280.0F, 720.0F});
-        RewindBarViewData dragged;
-        dragged.frame_count = 20U;
-        dragged.cursor = 10U;
-        dragged.accept_input = true;
-        scene.rewind = &dragged;
-        DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
-        gui.End();
-        CHECK(dragged.changed && dragged.cursor < 5U);
-
-        SDL_Event up{};
-        up.type = SDL_EVENT_MOUSE_BUTTON_UP;
-        up.button.button = SDL_BUTTON_LEFT;
-        up.button.x = track_left_x;
-        up.button.y = track_y;
-        gui.backend->ProcessEvent(up);
-        gui.Begin({1280.0F, 720.0F});
-        gui.End();
-    }
+    SDL_Event up{};
+    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    up.button.button = SDL_BUTTON_LEFT;
+    up.button.x = track_left_x;
+    up.button.y = track_y;
+    gui.backend->ProcessEvent(up);
+    gui.Begin({1280.0F, 720.0F});
+    gui.End();
 
     // Mouse wheel steps cursor backward (wheel.y < 0) and forward (wheel.y > 0).
-    {
-        SDL_Event wheel{};
-        wheel.type = SDL_EVENT_MOUSE_WHEEL;
-        wheel.wheel.mouse_x = rewind_rect.x0 + 40.0F;
-        wheel.wheel.mouse_y = rewind_rect.y0 + 10.0F;
-        wheel.wheel.y = -1.0F;
-        gui.backend->ProcessEvent(wheel);
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.mouse_x = rewind_rect.x0 + 40.0F;
+    wheel.wheel.mouse_y = rewind_rect.y0 + 10.0F;
+    wheel.wheel.y = -1.0F;
+    gui.backend->ProcessEvent(wheel);
+    const RewindBarViewData back = DrawRewindPass(gui, frame, bindings, true);
+    CHECK(back.changed && back.cursor == 9U);
 
-        gui.Begin({1280.0F, 720.0F});
-        RewindBarViewData wheeled;
-        wheeled.frame_count = 20U;
-        wheeled.cursor = 10U;
-        wheeled.accept_input = true;
-        HudScene scene;
-        scene.rewind = &wheeled;
-        scene.bindings = &bindings;
-        DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
-        gui.End();
-        CHECK(wheeled.changed && wheeled.cursor == 9U);
+    wheel.wheel.y = 1.0F;
+    gui.backend->ProcessEvent(wheel);
+    const RewindBarViewData fwd = DrawRewindPass(gui, frame, bindings, true);
+    CHECK(fwd.changed && fwd.cursor == 11U);
+}
 
-        wheel.wheel.y = 1.0F;
-        gui.backend->ProcessEvent(wheel);
-        gui.Begin({1280.0F, 720.0F});
-        wheeled = {};
-        wheeled.frame_count = 20U;
-        wheeled.cursor = 10U;
-        wheeled.accept_input = true;
-        DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
-        gui.End();
-        CHECK(wheeled.changed && wheeled.cursor == 11U);
-    }
+void TestRewindUiScrubHudAndRouting()
+{
+    Settings settings;
+    settings.rewind_enabled = true;
+    auto buffer = std::make_unique<core::RewindBuffer>();
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.rewind_buffer = [&buffer]() { return buffer.get(); };
+    controller.Install(config);
+    OverlayState& ov = controller.State();
 
+    const std::vector<std::uint8_t> snap(4096U, 0x3CU);
+    CHECK(buffer->Push(180U, snap));
+    CheckRewindMenuEntries(ov);
+    CheckRewindBarRouting(ov, *buffer, snap);
+    CheckRewindBarPointerInput();
     controller.Close();
 }
 
