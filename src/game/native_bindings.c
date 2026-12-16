@@ -1074,7 +1074,7 @@ int Bof3OpenCardSave(void)
     // Scene_RunInn's save-only shop request. The game owns card selection and writes.
     g_MenuFontParam = -2;
     D_80148698 = 1;
-    D_80148699 = 0;
+    g_ShopStockParam = 0;
     g_MenuStep.step = 0;
     g_GameEntrySubstate = 0;
     g_GameMode = GAME_MODE_SHOP;

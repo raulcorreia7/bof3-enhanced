@@ -37,8 +37,8 @@
 extern "C"
 {
     extern ShopStock g_GameShopStock[SHOP_COUNT];
-    extern std::uint8_t* D_8018E7CC;
-    extern std::uint8_t D_80148699;
+    extern std::uint8_t* g_ShopActiveStock;
+    extern std::uint8_t g_ShopStockParam;
     extern std::int8_t g_ShopStockIndex;
     extern std::uint8_t g_ShopItemCategory;
     extern std::uint8_t g_ShopItemId;
@@ -151,9 +151,10 @@ std::optional<std::int64_t> Event(std::string_view event, const void* user)
 bool CheckBuyMenu(const ShopTable& definitions)
 {
     const auto& first = definitions.rows()[kShop].slots.front();
-    std::printf("shop %u, slot %d, category %u, item %u\n", D_80148699, g_ShopStockIndex,
+    std::printf("shop %u, slot %d, category %u, item %u\n", g_ShopStockParam, g_ShopStockIndex,
                 g_ShopItemCategory, g_ShopItemId);
-    return D_80148699 == kShop && D_8018E7CC == static_cast<void*>(&g_GameShopStock[kShop]) &&
+    return g_ShopStockParam == kShop &&
+           g_ShopActiveStock == static_cast<void*>(&g_GameShopStock[kShop]) &&
            MatchesStock(definitions) && g_ShopStockIndex == 0 &&
            g_ShopItemCategory == static_cast<std::uint8_t>(first.category) &&
            g_ShopItemId == first.index;

@@ -26,7 +26,7 @@ uint16_t MenuHelpSkillsTabMessageId(int tab)
     memset(&g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION], 0,
            sizeof(g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION]));
     g_GfxPrimCursor = s_prim_scratch;
-    D_801ED648 = (s8)tab;
+    g_StartSkillsCommandCursor = (s8)tab;
     Menu_SkillsChooseCommand();
     return (uint16_t)g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION].u.message.id;
 }
