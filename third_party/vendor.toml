@@ -62,3 +62,10 @@ version = "stb_image 2.30, stb_rect_pack 1.02, stb_truetype 1.28"
 url = "https://github.com/nothings/stb"
 kept = "stb_image.h, stb_rect_pack.h, stb_truetype.h, stb_impl.c and LICENSE"
 tree_sha256 = "14b5dffd15539ecf62ce0d949f4689ed7ea92dc06a9c777bbd6e1cc2899bf62f"
+
+[physfs]
+version = "3.2.0"
+url = "https://github.com/icculus/physfs/archive/refs/tags/release-3.2.0.tar.gz"
+archive_sha256 = "1991500eaeb8d5325e3a8361847ff3bf8e03ec89252b7915e1f25b3f8ab5d560"
+kept = "src and LICENSE.txt, README.txt, and our CMakeLists.txt"
+tree_sha256 = "3db0f71788b56972104a0f4c43788488942ae1a5e6f0593da95c67e601505208"

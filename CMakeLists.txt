@@ -75,9 +75,19 @@ endif()
 set(BOF3_PHYSFS_FOUND FALSE)
 if(BOF3_ENHANCED OR BUILD_TESTING)
     if(BOF3_USE_PHYSFS)
-        find_package(PhysFS CONFIG QUIET)
-        if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
-            find_package(PhysFS QUIET)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs/CMakeLists.txt")
+            # Static vendored build so the released binary needs no system libphysfs.
+            add_subdirectory(
+                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs"
+                "${CMAKE_CURRENT_BINARY_DIR}/physfs"
+                SYSTEM
+                EXCLUDE_FROM_ALL
+            )
+        else()
+            find_package(PhysFS CONFIG QUIET)
+            if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
+                find_package(PhysFS QUIET)
+            endif()
         endif()
         if(TARGET PhysFS::PhysFS OR TARGET PhysFS::PhysFS-static OR PHYSFS_LIBRARY)
             set(BOF3_PHYSFS_FOUND TRUE)
