@@ -543,6 +543,22 @@ std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* 
         return nullptr;
     }
 #if CORE_PLATFORM_WINDOWS
+    // The legacy MinGW CRT does not implement fopen's exclusive-create flag.
+    if (std::string_view(mode) == "wbx")
+    {
+        const int fd = _wopen(file_path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
+                              _S_IREAD | _S_IWRITE);
+        if (fd < 0)
+        {
+            return nullptr;
+        }
+        auto* file = _fdopen(fd, "wb");
+        if (file == nullptr)
+        {
+            _close(fd);
+        }
+        return file;
+    }
     std::wstring wmode;
     for (const char* p = mode; *p != '\0'; ++p)
     {
