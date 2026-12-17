@@ -6,6 +6,35 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- **For Gamers — Video & GPU**: present at the display's rate and offer Adaptive VSync; coalesce GPU idle waits, keep post pipelines warm and use O(1) LRU texcache eviction; cache FontAtlas advances, upload dirty sub-rects, O(L) FitText and reuse backend scratch.
+- **For Gamers — Visuals & Lighting**: redesigned linear-space GI/AO, world-anchored weather, Oklab day/night and curated presets; polish GI/shadows, hybrid textures, weather, motion and pacing.
+- **For Gamers — Quality of life & Pocket Guide**: QoL suite, Pocket Guide, level-lock/steal fixes and overlay-UX polish.
+- **For Developers — PhysFS VFS & logging**: PhysFS AssetSource VFS, image decode seam, spdlog backend, `--game-module` and `--allow-native-mods`.
+- **For Developers — IoC/mod API**: IoC hook ABI, strict Luau SDK and resilience hardening; hardened Luau storage/trampoline paths; callback allowlists, IRQ masks and resident pointer validation.
+- **For Developers — Loading, cache & rewind**: loading turbo-step, bounded LRU caches, UI scratch arena and async LZ4 rewind; hardened async rewind ring buffer, fixed rewind UI/HUD/routing and added fuzz tests.
+- **For Developers — Android & platforms**: decomp unblock seams, platform/null backend isolation, slim Android Java and Classic audio/endian sync.
+
+### Changed
+
+- Release owned resources on every path and bound diagnostics growth.
+- Wake the idle DiskWorker when `WatchFile` sets a path.
+- Sync bof3-decomp `b052e6127e` and adopt renamed symbols across `game,tests`; mark bof3-decomp include dirs as system for port C units.
+
+### Fixed
+
+- Exclusive file creation on the legacy MinGW CRT; Windows exclusive creation and mod links; MinGW test paths and module linking; static whole-archive winpthread and exclude runtime archives from exports.
+- macOS/Android/Windows build errors and parallelized Linux CI checks; GCC 16 test guards; `package.sh` Bash 3.2 empty-array expansion; guard unused PK4/PHYSFS helpers.
+- Rewind UI/HUD/routing and the async rewind ring buffer.
+- Release build warnings and the hotplug frame budget test; fixture timestamp failures; crash report ordering and the package-test Bash selection.
+
+### Removed
+
+- Revert the bof3-decomp `1ae7ad6509` sync (#2).
+
 ## [0.2.2] - 2026-12-15
 
 ### Changed
@@ -431,4 +460,5 @@ All user-visible changes to the port. The format follows
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...HEAD
+[0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...HEAD
