@@ -13,8 +13,21 @@ files. The download contains the port and its documentation.
 ## Quick start
 
 1. Get the **Enhanced** archive for your operating system and CPU from the
-   [downloads repository](https://github.com/raulcorreia7/bof3-downloads/releases).
+   [downloads repository](https://github.com/raulcorreia7/bof3-downloads/releases), or install and
+   update it in one line (re-run the same line to update the binaries):
+
+   ```sh
+   # Linux x64/arm64, macOS x64/arm64
+   curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
+   ```
+
+   ```powershell
+   # Windows x64
+   irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
+   ```
+
 1. Extract the archive and launch `bof3-enhanced` (`bof3-enhanced.exe` on Windows).
+
 1. Drop your USA `.cue`, raw `.bin` track, or extracted disc folder onto the disc prompt. The port
    remembers the accepted path in `bof3.toml`. You can also pass the path on the command line.
 

@@ -1,52 +1,109 @@
 #!/usr/bin/env bash
-# Install the latest Breath of Fire III Enhanced release for desktop Linux / Steam Deck.
+# Install or update Breath of Fire III Enhanced for desktop Linux / macOS / Steam Deck.
 #
-#   bash install.sh            # install the newest published release
+#   bash install.sh            # install or update to the newest published release
 #   bash install.sh v0.3.0     # install a specific tag
 #   INSTALL_DIR=~/games/bof3 bash install.sh
+#   curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
 #
-# Downloads the linux-x64 tarball from the bof3-enhanced releases, unpacks it, and wires up a
-# .desktop launcher plus the game icon. No game data is downloaded; bring your own US disc.
+# Picks the release archive for this OS and CPU, unpacks it into INSTALL_DIR and overwrites the
+# existing files, so re-running always updates the binaries in place. On Linux it also installs the
+# icon and a .desktop launcher when it can reach the repository assets. No game data is downloaded;
+# bring your own US disc.
 set -euo pipefail
 
 REPO="${BOF3_REPO:-raulcorreia7/bof3-enhanced}"
 TAG="${1:-}"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/share/bof3-enhanced}"
-ARCH="$(uname -m)"
+RAW_BASE="${BOF3_RAW_BASE:-https://raw.githubusercontent.com/$REPO/main/steam}"
 
-command -v gh >/dev/null 2>&1 || { echo "install.sh: need the GitHub CLI (gh)" >&2; exit 1; }
+case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=macos ;;
+    *)
+        echo "install.sh: unsupported OS '$(uname -s)'; on Windows use steam/install.ps1" >&2
+        exit 1
+        ;;
+esac
+case "$(uname -m)" in
+    x86_64 | amd64) arch=x64 ;;
+    arm64 | aarch64) arch=arm64 ;;
+    *)
+        echo "install.sh: unsupported CPU '$(uname -m)'" >&2
+        exit 1
+        ;;
+esac
+target="$os-$arch"
+
+for tool in curl tar; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "install.sh: need $tool" >&2; exit 1; }
+done
 
 if [ -z "$TAG" ]; then
-    TAG="$(gh release view --json tagName --jq .tagName -R "$REPO")"
+    api="https://api.github.com/repos/$REPO/releases/latest"
+else
+    api="https://api.github.com/repos/$REPO/releases/tags/$TAG"
 fi
-echo "Installing $REPO $TAG into $INSTALL_DIR"
+release="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api")"
+
+if command -v jq >/dev/null 2>&1; then
+    url="$(printf '%s' "$release" | jq -r --arg t "-$target.tar.gz" \
+        '.assets[].browser_download_url | select(endswith($t))' | head -1)"
+else
+    url="$(printf '%s' "$release" \
+        | grep -o '"browser_download_url": *"[^"]*"' \
+        | sed 's/.*"\(https[^"]*\)"/\1/' \
+        | grep -- "-$target.tar.gz\$" \
+        | head -1 || true)"
+fi
+if [ -z "$url" ]; then
+    echo "install.sh: no $target archive in the $REPO release ${TAG:-latest}" >&2
+    exit 1
+fi
+echo "Installing $REPO $target into $INSTALL_DIR"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-asset="bof3-enhanced-${TAG#v}-linux-x64.tar.gz"
-gh release download "$TAG" -R "$REPO" -p "$asset" -D "$tmp" --clobber || {
-    # Fall back to any linux-x64 asset if the name differs.
-    gh release download "$TAG" -R "$REPO" -p "*linux-x64*.tar.gz" -D "$tmp" --clobber
-    asset="$(ls "$tmp" | head -1)"
-}
-
-mkdir -p "$INSTALL_DIR"
-tar -xzf "$tmp/$asset" -C "$tmp"
+curl -fL "$url" -o "$tmp/package.tar.gz"
+tar -xzf "$tmp/package.tar.gz" -C "$tmp"
 inner="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
-[ -n "$inner" ] && inner="$inner/"
-cp -a "$inner". "$INSTALL_DIR/"
+if [ -z "$inner" ]; then
+    echo "install.sh: unexpected archive layout" >&2
+    exit 1
+fi
+mkdir -p "$INSTALL_DIR"
+# Merge over the old install: every shipped file, binaries included, is replaced by the new one.
+cp -a "$inner/." "$INSTALL_DIR/"
 chmod +x "$INSTALL_DIR/bof3-enhanced" 2>/dev/null || true
 
-# Icon + desktop entry.
-icon_dir="$HOME/.local/share/icons/hicolor"
-for size in 16 32 48 64 128 256 512; do
-    mkdir -p "$icon_dir/${size}x${size}/apps"
-    cp "$(dirname "$0")/icon-${size}.png" "$icon_dir/${size}x${size}/apps/bof3-enhanced.png"
-done
-mkdir -p "$HOME/.local/share/applications"
-sed "s|^Exec=.*|Exec=$INSTALL_DIR/bof3-enhanced|" \
-    "$(dirname "$0")/bof3-enhanced.desktop" > "$HOME/.local/share/applications/bof3-enhanced.desktop"
-update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+if [ "$os" = linux ]; then
+    icon_dir="$HOME/.local/share/icons/hicolor"
+    got_icon=0
+    for size in 16 32 48 64 128 256 512; do
+        dest="$icon_dir/${size}x${size}/apps"
+        if mkdir -p "$dest" && curl -fsSL "$RAW_BASE/icon-$size.png" -o "$dest/bof3-enhanced.png"; then
+            got_icon=1
+        else
+            rm -f "$dest/bof3-enhanced.png"
+        fi
+    done
+    apps="$HOME/.local/share/applications"
+    mkdir -p "$apps"
+    if curl -fsSL "$RAW_BASE/bof3-enhanced.desktop" -o "$apps/bof3-enhanced.desktop"; then
+        sed -i.bak "s|^Exec=.*|Exec=$INSTALL_DIR/bof3-enhanced|" "$apps/bof3-enhanced.desktop"
+        rm -f "$apps/bof3-enhanced.desktop.bak"
+    else
+        printf '[Desktop Entry]\nType=Application\nName=Breath of Fire III Enhanced\nExec=%s/bof3-enhanced\nIcon=bof3-enhanced\nTerminal=false\nCategories=Game;\n' \
+            "$INSTALL_DIR" > "$apps/bof3-enhanced.desktop"
+    fi
+    if [ "$got_icon" = 0 ]; then
+        echo "install.sh: could not fetch icons; the menu entry uses the generic icon" >&2
+    fi
+    update-desktop-database "$apps" 2>/dev/null || true
+fi
 
-echo "Installed. Launch with the 'Breath of Fire III Enhanced' menu entry or:"
+echo "Installed $target. Launch with:"
+if [ "$os" = linux ]; then
+    echo "  the 'Breath of Fire III Enhanced' menu entry, or"
+fi
 echo "  $INSTALL_DIR/bof3-enhanced /path/to/Breath.of.Fire.III.(USA).cue"
