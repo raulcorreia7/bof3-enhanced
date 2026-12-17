@@ -4,6 +4,7 @@ third_party/luau/** -text
 third_party/lz4/** -text
 third_party/minicoro/** -text
 third_party/picosha2/** -text
+third_party/physfs/** -text
 third_party/pl_mpeg/** -text
 third_party/sha1/** -text
 third_party/stb/** -text
