@@ -108,7 +108,7 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
@@ -173,9 +173,7 @@ jobs:
       - name: Extract configure context from linux-build
         run: tar -xzf lint-context.tar.gz
       - name: Install system headers needed by clang-tidy
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libphysfs-dev
+        run: sudo apt-get update
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
@@ -232,7 +230,7 @@ jobs:
       - name: Install toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev libphysfs-dev \
+          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
@@ -289,7 +287,7 @@ jobs:
       - name: Install native 64-bit toolchain and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev libphysfs-dev \
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers

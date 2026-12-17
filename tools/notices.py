@@ -120,6 +120,12 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         license_file="third_party/libzip/LICENSE",
     ),
     NoticeComponent(
+        name="PhysFS",
+        location="third_party/physfs, statically linked into Enhanced builds with BOF3_USE_PHYSFS",
+        license_name="BSD-2-Clause",
+        license_file="third_party/physfs/LICENSE.txt",
+    ),
+    NoticeComponent(
         name="zlib",
         location="statically linked with libzip into the Windows build",
         license_name="zlib",
