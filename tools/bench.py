@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import resource
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+try:
+    import resource
+except ImportError:
+    resource = None
 
 DEFAULT_BINARY = Path("build/linux-x64/bin/bof3-enhanced")
 DEFAULT_OUT = Path("build/linux-x64/bench")
@@ -72,6 +76,13 @@ def _read_report(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _child_usage() -> tuple[float, float, float]:
+    if resource is None:
+        return 0.0, 0.0, 0.0
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime, usage.ru_stime, float(usage.ru_maxrss)
+
+
 def _run_one(
     binary: Path,
     scenario: Scenario,
@@ -85,14 +96,14 @@ def _run_one(
     report_path = out_dir / f"{scenario.name}.report.json"
     log_path = out_dir / f"{scenario.name}.log"
     cmd = build_command(binary.resolve(), scenario, disc, frames, report_path, extra_args)
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    before_user, before_sys, _ = _child_usage()
     started = time.monotonic()
     with log_path.open("wb") as log:
         completed = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
     wall_s = time.monotonic() - started
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    user_s = after.ru_utime - before.ru_utime
-    sys_s = after.ru_stime - before.ru_stime
+    after_user, after_sys, max_rss_kb = _child_usage()
+    user_s = after_user - before_user
+    sys_s = after_sys - before_sys
     cpu_percent = (user_s + sys_s) / wall_s * 100.0 if wall_s > 0.0 else 0.0
     result = {
         "schema": 1,
@@ -104,7 +115,7 @@ def _run_one(
         "user_s": round(user_s, 3),
         "sys_s": round(sys_s, 3),
         "cpu_percent": round(cpu_percent, 1),
-        "max_rss_mb": round(after.ru_maxrss / 1024.0, 1),
+        "max_rss_mb": round(max_rss_kb / 1024.0, 1),
         "report_path": str(report_path),
         "log_path": str(log_path),
         "report": _read_report(report_path),
