@@ -80,11 +80,15 @@ bool WriteVramPng(const std::filesystem::path& path)
 
 toml::table PercentileTable(const FrametimeRing& samples)
 {
-    return toml::table{{"p50", samples.Percentile(kP50)}, {"p99", samples.Percentile(kP99)}};
+    return toml::table{{"p50", samples.Percentile(kP50)},
+                       {"p99", samples.Percentile(kP99)},
+                       {"max", samples.Max()}};
 }
 
 toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
                            const FrametimeRing& sim_ms_per_vblank,
+                           const FrametimeRing& host_present_interval_ms,
+                           std::uint64_t host_presents, double host_wall_ms,
                            const std::map<unsigned, std::int64_t>& vblanks_per_tick)
 {
     toml::table histogram;
@@ -92,8 +96,14 @@ toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
     {
         histogram.insert(std::to_string(vblanks), ticks);
     }
+    const double host_wall_s = host_wall_ms / 1000.0;
+    const double presents_per_second =
+        host_wall_s > 0.0 ? static_cast<double>(host_presents) / host_wall_s : 0.0;
     return toml::table{{"wall_ms_per_presented_frame", PercentileTable(wall_ms_per_frame)},
                        {"sim_ms_per_vblank", PercentileTable(sim_ms_per_vblank)},
+                       {"host_present_interval_ms", PercentileTable(host_present_interval_ms)},
+                       {"host_presents", static_cast<std::int64_t>(host_presents)},
+                       {"host_presents_per_second", presents_per_second},
                        {"vblanks_per_tick", std::move(histogram)}};
 }
 
@@ -122,8 +132,47 @@ struct SessionObserver::FrametimeHistory
     double wall_since_present_ms = 0.0;
     FrametimeRing wall_ms_per_frame;
     FrametimeRing sim_ms_per_vblank;
+    // Wall time of every VBlank-carrying tick; each such tick is one host present.
+    FrametimeRing host_present_interval_ms;
+    std::uint64_t host_presents = 0U;
+    double host_wall_ms = 0.0;
     std::map<unsigned, std::int64_t> vblanks_per_tick;
+    float audio_fill_min_ms = -1.0F;
+    float audio_fill_max_ms = 0.0F;
+    float audio_target_min_ms = -1.0F;
+    float audio_target_max_ms = 0.0F;
+    float audio_drc_min = 1.0F;
+    float audio_drc_max = 1.0F;
+    std::uint32_t audio_underruns = 0U;
+    std::uint32_t audio_overflows = 0U;
+    std::uint32_t device_sample_rate = 0U;
+    std::map<unsigned, std::int64_t> audio_factors_per_tick;
+    std::int64_t audio_silent_ticks = 0;
+
+    [[nodiscard]] toml::table AudioReport() const;
 };
+
+toml::table SessionObserver::FrametimeHistory::AudioReport() const
+{
+    toml::table factors;
+    for (const auto& [factor, ticks] : audio_factors_per_tick)
+    {
+        factors.insert(std::to_string(factor), ticks);
+    }
+    return toml::table{
+        {"fill_ms_min", audio_fill_min_ms < 0.0F ? 0.0 : audio_fill_min_ms},
+        {"fill_ms_max", audio_fill_max_ms},
+        {"target_ms_min", audio_target_min_ms < 0.0F ? 0.0 : audio_target_min_ms},
+        {"target_ms_max", audio_target_max_ms},
+        {"drc_ratio_min", audio_drc_min},
+        {"drc_ratio_max", audio_drc_max},
+        {"underruns", static_cast<std::int64_t>(audio_underruns)},
+        {"overflows", static_cast<std::int64_t>(audio_overflows)},
+        {"device_sample_rate", static_cast<std::int64_t>(device_sample_rate)},
+        {"silent_ticks", audio_silent_ticks},
+        {"factors_per_tick", std::move(factors)},
+    };
+}
 
 namespace
 {
@@ -253,6 +302,39 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
     ++m_frametime->vblanks_per_tick[sample.vblanks];
     m_frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
     m_frametime->wall_since_present_ms += sample.total_ms;
+    m_frametime->host_present_interval_ms.Push(sample.total_ms);
+    ++m_frametime->host_presents;
+    m_frametime->host_wall_ms += sample.total_ms;
+    auto& audio = *m_frametime;
+    if (audio.audio_fill_min_ms < 0.0F || sample.audio_fill_ms < audio.audio_fill_min_ms)
+    {
+        audio.audio_fill_min_ms = sample.audio_fill_ms;
+    }
+    audio.audio_fill_max_ms = std::max(audio.audio_fill_max_ms, sample.audio_fill_ms);
+    if (sample.audio_target_ms > 0.0F)
+    {
+        if (audio.audio_target_min_ms < 0.0F || sample.audio_target_ms < audio.audio_target_min_ms)
+        {
+            audio.audio_target_min_ms = sample.audio_target_ms;
+        }
+        audio.audio_target_max_ms = std::max(audio.audio_target_max_ms, sample.audio_target_ms);
+    }
+    audio.audio_drc_min = std::min(audio.audio_drc_min, sample.audio_drc_ratio);
+    audio.audio_drc_max = std::max(audio.audio_drc_max, sample.audio_drc_ratio);
+    audio.audio_underruns = std::max(audio.audio_underruns, sample.audio_underruns);
+    audio.audio_overflows = std::max(audio.audio_overflows, sample.audio_overflows);
+    if (sample.device_sample_rate != 0U)
+    {
+        audio.device_sample_rate = sample.device_sample_rate;
+    }
+    if (sample.audio_factor == 0U)
+    {
+        ++audio.audio_silent_ticks;
+    }
+    else
+    {
+        ++audio.audio_factors_per_tick[sample.audio_factor];
+    }
     if (presented)
     {
         m_frametime->wall_ms_per_frame.Push(m_frametime->wall_since_present_ms);
@@ -320,6 +402,7 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
     const std::int64_t low_read_sites = 0;
     toml::array low_reads{};
     const auto id = [](const std::string& s) { return s; };
+    toml::table audio_table = m_frametime != nullptr ? m_frametime->AudioReport() : toml::table{};
     const toml::table report{
         {"schema", 1},
         {"status", status},
@@ -340,10 +423,13 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
                                          {"name", s.name},
                                          {"calls", static_cast<std::int64_t>(s.calls)}};
                                  })},
-        {"frametime", m_frametime != nullptr ? FrametimeTable(m_frametime->wall_ms_per_frame,
-                                                              m_frametime->sim_ms_per_vblank,
-                                                              m_frametime->vblanks_per_tick)
-                                             : toml::table{}},
+        {"frametime",
+         m_frametime != nullptr
+             ? FrametimeTable(m_frametime->wall_ms_per_frame, m_frametime->sim_ms_per_vblank,
+                              m_frametime->host_present_interval_ms, m_frametime->host_presents,
+                              m_frametime->host_wall_ms, m_frametime->vblanks_per_tick)
+             : toml::table{}},
+        {"audio", std::move(audio_table)},
         {"stack", toml::array{}},
         {"log_tail", MapToTomlArray(LogTail(), id)},
         {"artifacts",

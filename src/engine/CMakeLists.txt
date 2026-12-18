@@ -30,6 +30,7 @@ set(_engine_headers
     asset_source.h
     diagnostics/audio_recorder.h
     diagnostics/build_info.h
+    feature_flags.h
     diagnostics/crash.h
     diagnostics/metrics.h
     diagnostics/observe.h
@@ -52,9 +53,14 @@ set(_engine_headers
     settings/options.h
     settings/settings_detail.h
     settings/settings_table.h
+    update.h
     utf8.h
     worker.h
 )
+
+if(BOF3_PK4 AND BOF3_ENHANCED AND BOF3_HAS_SDL)
+    list(APPEND _engine_sources update.cpp)
+endif()
 
 if(BOF3_HAS_SDL)
     list(
@@ -102,41 +108,11 @@ if(BOF3_ENABLE_WUFFS)
 endif()
 target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
-find_package(Git QUIET)
-set(BOF3_GIT_COMMIT "unknown")
-if(GIT_FOUND)
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" --git-dir=.git rev-parse --path-format=relative --git-dir --git-common-dir --short HEAD
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        OUTPUT_VARIABLE _bof3_git_info
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET
-        RESULT_VARIABLE _bof3_git_rc
-    )
-    if(_bof3_git_rc EQUAL 0 AND NOT _bof3_git_info STREQUAL "")
-        string(REPLACE "\n" ";" _bof3_git_info "${_bof3_git_info}")
-        list(POP_FRONT _bof3_git_info _git_dir _git_common BOF3_GIT_COMMIT)
-
-        # MSYS Git and native Windows CMake use different absolute path formats.
-        cmake_path(ABSOLUTE_PATH _git_dir BASE_DIRECTORY "${PROJECT_SOURCE_DIR}" NORMALIZE)
-        # A linked worktree owns HEAD but shares branch refs with the main checkout.
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_git_dir}/HEAD")
-        file(STRINGS "${_git_dir}/HEAD" _head LIMIT_COUNT 1)
-        if(_head MATCHES "^ref: (.+)")
-            cmake_path(ABSOLUTE_PATH _git_common BASE_DIRECTORY "${PROJECT_SOURCE_DIR}" NORMALIZE)
-            # A commit can create a loose ref for a previously packed branch.
-            file(GLOB _refs CONFIGURE_DEPENDS "${_git_common}/${CMAKE_MATCH_1}" "${_git_common}/packed-refs")
-            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_refs})
-        endif()
-    endif()
-endif()
-set(BOF3_BUILD_TYPE_EXPR "$<IF:$<BOOL:${CMAKE_BUILD_TYPE}>,${CMAKE_BUILD_TYPE},$<CONFIG>>")
-set(BOF3_COMPILER_STRING "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 set_source_files_properties(
     diagnostics/build_info.cpp
     PROPERTIES
         COMPILE_DEFINITIONS
-            "BOF3_VERSION=\"${BOF3_DISPLAY_VERSION}\";BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\""
+            "BOF3_VERSION=\"${BOF3_DISPLAY_VERSION}\";BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_GIT_COMMIT_FULL=\"${BOF3_GIT_COMMIT_FULL}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\";BOF3_BUILD_TARGET=\"${BOF3_BUILD_TARGET}\""
 )
 if(BOF3_HAS_SDL)
     target_link_libraries(

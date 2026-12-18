@@ -29,6 +29,7 @@ target_sources(
             raii.h
             strings.h
             sys_stats.h
+            trace.h
 )
 target_link_libraries(
     bof3_core

@@ -199,6 +199,22 @@ void BuildModPage(OverlayState& ov, ui::Model& model)
 
 void RefreshModStoreCatalog(OverlayState& ov)
 {
+    if (ov.cfg.mod_store_refresh_async)
+    {
+        if (ov.cfg.mod_store_busy && ov.cfg.mod_store_busy())
+        {
+            PushToast(ov, "Mod store is busy; wait for the current job", ActiveTheme(ov).accent);
+            return;
+        }
+        if (!ov.cfg.mod_store_refresh_async())
+        {
+            PushToast(ov, "Could not start catalog refresh", ActiveTheme(ov).danger);
+            return;
+        }
+        ov.mod_store_status.clear();
+        PushToast(ov, "Refreshing mod catalogs in background...", ActiveTheme(ov).accent);
+        return;
+    }
     if (!ov.cfg.mod_store_refresh)
     {
         return;
@@ -212,7 +228,7 @@ void RefreshModStoreCatalog(OverlayState& ov)
     }
     else
     {
-        PushToast(ov, std::format("Loaded {} official pack(s)", ov.mod_store_items.size()),
+        PushToast(ov, std::format("Loaded {} pack(s)", ov.mod_store_items.size()),
                   ActiveTheme(ov).accent);
     }
 }
@@ -237,6 +253,17 @@ void MarkStoreItemState(OverlayState& ov, std::string_view id, bool install)
 
 void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
 {
+    if (install && ov.cfg.mod_store_install_async)
+    {
+        if (!ov.cfg.mod_store_install_async(id))
+        {
+            PushToast(ov, std::format("{} is not in the loaded catalog", id),
+                      ActiveTheme(ov).danger);
+            return;
+        }
+        PushToast(ov, std::format("Downloading {} in background...", id), ActiveTheme(ov).accent);
+        return;
+    }
     const auto& action = install ? ov.cfg.mod_store_install : ov.cfg.mod_store_remove;
     if (!action)
     {
@@ -250,7 +277,7 @@ void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
     }
 }
 
-void UpdateAllStoreItems(OverlayState& ov)
+std::vector<std::string> UpdatableStoreIds(const OverlayState& ov)
 {
     std::vector<std::string> ids;
     for (const ModStoreItem& entry : ov.mod_store_items)
@@ -260,6 +287,25 @@ void UpdateAllStoreItems(OverlayState& ov)
             ids.push_back(entry.id);
         }
     }
+    return ids;
+}
+
+void QueueStoreUpdates(OverlayState& ov, const std::vector<std::string>& ids)
+{
+    std::size_t queued = 0U;
+    for (const std::string& id : ids)
+    {
+        if (ov.cfg.mod_store_install_async(id))
+        {
+            ++queued;
+        }
+    }
+    const std::string summary = std::format("Queued {} pack update(s) in background", queued);
+    PushToast(ov, summary, queued == ids.size() ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+}
+
+void InstallStoreUpdatesSync(OverlayState& ov, const std::vector<std::string>& ids)
+{
     std::size_t updated = 0U;
     std::size_t failed = 0U;
     for (const std::string& id : ids)
@@ -278,6 +324,17 @@ void UpdateAllStoreItems(OverlayState& ov)
                                     ? std::format("Updated {} pack(s)", updated)
                                     : std::format("Updated {} pack(s), {} failed", updated, failed);
     PushToast(ov, summary, failed == 0U ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+}
+
+void UpdateAllStoreItems(OverlayState& ov)
+{
+    const std::vector<std::string> ids = UpdatableStoreIds(ov);
+    if (ov.cfg.mod_store_install_async)
+    {
+        QueueStoreUpdates(ov, ids);
+        return;
+    }
+    InstallStoreUpdatesSync(ov, ids);
 }
 
 std::string FormatStoreHelp(const ModStoreItem& item)
@@ -369,6 +426,56 @@ void AppendNativeModsPermissionRow(OverlayState& ov, ui::Model& m)
         "Disable loading of unsandboxed native code (.so/.dll) mod plugins.", "Caution"));
 }
 
+void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
+{
+    ov.mod_store_loaded = true;
+    if (!update.ok)
+    {
+        ov.mod_store_status =
+            update.message.empty() ? "Catalog refresh failed" : std::move(update.message);
+        PushToast(ov, ov.mod_store_status, ActiveTheme(ov).danger);
+        return;
+    }
+    ov.mod_store_items = std::move(update.items);
+    ov.mod_store_status.clear();
+    if (!update.message.empty())
+    {
+        PushToast(ov, update.message, ActiveTheme(ov).danger);
+    }
+    else
+    {
+        PushToast(ov, std::format("Loaded {} pack(s)", ov.mod_store_items.size()),
+                  ActiveTheme(ov).accent);
+    }
+}
+
+void ApplyInstallUpdate(OverlayState& ov, ModStoreUpdate& update)
+{
+    PushToast(ov, update.message, update.ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+    if (update.ok)
+    {
+        MarkStoreItemState(ov, update.id, true);
+    }
+}
+}
+
+void PollModStore(OverlayState& ov)
+{
+    if (!ov.cfg.mod_store_poll)
+    {
+        return;
+    }
+    for (ModStoreUpdate& update : ov.cfg.mod_store_poll())
+    {
+        if (update.kind == ModStoreUpdateKind::Catalog)
+        {
+            ApplyCatalogUpdate(ov, update);
+        }
+        else
+        {
+            ApplyInstallUpdate(ov, update);
+        }
+    }
 }
 
 bool CanManageMods(const OverlayState& ov) noexcept
@@ -377,29 +484,45 @@ bool CanManageMods(const OverlayState& ov) noexcept
            ov.cfg.toggle_mod;
 }
 
-void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
+bool AppendModStoreStatus(OverlayState& ov, ui::Model& m)
 {
-    m.sub_title = "Official Mods (GitHub)";
+    m.sub_title = "Mods (GitHub and custom sources)";
     m.sub_rows.push_back(ui::Action(
         "Refresh Catalog", [&ov] { RefreshModStoreCatalog(ov); }, {}, "",
-        "Fetch the official bof3-mods catalog from GitHub over HTTPS."));
+        "Fetch the official bof3-mods catalog and any configured custom HTTPS catalogs."));
+    const bool busy = ov.cfg.mod_store_busy && ov.cfg.mod_store_busy();
+    if (busy)
+    {
+        ui::Row working = ui::Header("Working in background...");
+        working.help = "Downloads continue while you use the game; results appear when ready.";
+        m.sub_rows.push_back(std::move(working));
+    }
     if (!ov.mod_store_loaded)
     {
-        ui::Row hint = ui::Header("Offline until requested");
-        hint.help = "Select Refresh Catalog to fetch official packs from GitHub.";
+        ui::Row hint = ui::Header(busy ? "Fetching catalog..." : "Offline until requested");
+        hint.help = "Select Refresh Catalog to fetch official and custom packs.";
         m.sub_rows.push_back(std::move(hint));
-        return;
+        return true;
     }
     if (!ov.mod_store_status.empty())
     {
         ui::Row err = ui::Header(ov.mod_store_status);
         err.help = "Check your connection and try Refresh Catalog again.";
         m.sub_rows.push_back(std::move(err));
-        return;
+        return true;
     }
     if (ov.mod_store_items.empty())
     {
-        m.sub_rows.push_back(ui::Header("No official packs available"));
+        m.sub_rows.push_back(ui::Header("No packs available"));
+        return true;
+    }
+    return false;
+}
+
+void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
+{
+    if (AppendModStoreStatus(ov, m))
+    {
         return;
     }
     std::size_t update_count = 0U;
@@ -410,11 +533,11 @@ void BuildModStoreSubView(OverlayState& ov, ui::Model& m)
             ++update_count;
         }
     }
-    if (update_count > 0U && ov.cfg.mod_store_install)
+    if (update_count > 0U && (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async))
     {
         m.sub_rows.push_back(ui::Action(
             std::format("Update All ({})", update_count), [&ov] { UpdateAllStoreItems(ov); }, {},
-            std::format("Download and verify {} pack update(s) from GitHub?", update_count),
+            std::format("Download and verify {} pack update(s)?", update_count),
             "Install every compatible pack update in one step.", "Update Available"));
     }
     m.sub_rows.push_back(ui::Header("Available Packs"));
@@ -432,10 +555,11 @@ void BuildModsSubView(OverlayState& ov, ui::Model& m)
         return;
     }
     m.sub_title = "Mods";
-    if (ov.cfg.mod_store_refresh && ov.cfg.mod_store_install)
+    if ((ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
+        (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async))
     {
         m.sub_rows.push_back(ui::SubViewRow(
-            "Browse Official Mods (GitHub)",
+            "Browse Mods (GitHub and custom sources)",
             [&ov]
             {
                 ov.menu.ShowSubView(ui::SubViewKind::ModStore, ui::SubViewKind::Mods);

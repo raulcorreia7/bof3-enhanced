@@ -82,7 +82,7 @@ Every default is fixed at hardware behaviour and guarded by an automated test or
 | CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                                         | PSX-SPX CD-ROM                           | `classic_test`, `audio_cd_vsync_test`        |
 | Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                                 | PSX-SPX Memory Card                      | `classic_test`, `memcard_test`               |
 | Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                                 | PSX-SPX Controllers                      | `classic_test`                               |
-| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`                     | Scope contract                           | `classic_test`                               |
+| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--build-info`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`     | Scope contract                           | `classic_test`                               |
 | Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (`src/app/classic` lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint` |
 
 ## Host policies (where host hardware differs)
@@ -139,7 +139,7 @@ build, follow its own source README.
 ```sh
 # Headless Classic parity runner in this repository
 cmake --preset linux-x64 -DBOF3_GAME=ON && cmake --build --preset linux-x64 --target bof3-classic-headless -j
-./build/linux-x64/bof3-classic-headless /path/to/"Breath of Fire III (USA).cue"
+./build/linux-x64/bin/bof3-classic-headless /path/to/"Breath of Fire III (USA).cue"
 
 # Authentic PlayStation 1 binary (requires MIPS toolchain + disc in third_party/bof3-decomp)
 make bof3-classic-psx

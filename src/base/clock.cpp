@@ -101,6 +101,11 @@ void FrameClock::SetMaxFrameDtNs(std::int64_t max_frame_dt_ns) noexcept
     m_max_frame_dt_ns = std::max<std::int64_t>(0, max_frame_dt_ns);
 }
 
+void FrameClock::SetMaxCatchupTicks(std::uint32_t ticks) noexcept
+{
+    m_max_catchup_ticks = std::max<std::uint32_t>(1U, ticks);
+}
+
 void FrameClock::Reset() noexcept
 {
     m_accum = 0;

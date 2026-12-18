@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace psx
 {
@@ -14,6 +15,7 @@ struct ResamplerStats
     float ring_fill_pct = 0.0F;
     float hardware_period_ms = 0.0F;
     float total_latency_ms = 0.0F;
+    float target_fill_ms = 0.0F;
     float drc_ratio = 1.0F;
     std::uint32_t underruns = 0U;
     std::uint32_t overflows = 0U;
@@ -27,19 +29,27 @@ public:
     static constexpr std::uint32_t kChannels = 2U;
     static constexpr std::uint32_t kFadeFrames = 64U;
     static constexpr std::uint32_t kSourceRate = 44100U;
-    static constexpr std::uint32_t kHighWaterHeadroom = 2940U;
+    static constexpr std::uint32_t kHighWaterHeadroom = 2048U;
     static constexpr std::size_t kCacheLine = 64U;
+    static constexpr std::size_t kResampleTaps = 48U;
+    static constexpr std::uint32_t kResamplePhaseCount = 256U;
+    static constexpr std::uint32_t kMaxDecimFactor = 32U;
+    static constexpr std::uint32_t kStretchWindow = 1024U;
+    static constexpr std::uint32_t kStretchHop = 512U;
+    static constexpr std::int32_t kStretchSearch = 128;
+    static constexpr std::size_t kStretchRingFrames = 4096U;
 
     void Configure(std::uint32_t dev_freq, std::uint32_t dev_frames);
     void SetLatencyTargetMs(int target_ms);
     void ArmSmoothRamp();
     void Flush();
-    void RequestRefill() noexcept;
+    void RequestRefill();
     // The consumer reserves the entire callback before splitting it into smaller pulls.
     void ReserveCallbackFrames(std::uint32_t frames);
 
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);
     std::uint32_t PushDecimated(const std::int16_t* src, std::uint32_t frames, unsigned factor);
+    std::uint32_t PushTimeStretched(const std::int16_t* src, std::uint32_t frames, unsigned factor);
     void Pull(std::int16_t* dst, std::uint32_t out_frames, bool paused, float target_gain);
     void PullFloat(float* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
@@ -63,19 +73,46 @@ public:
 
 private:
     using Frame = std::array<float, kChannels>;
+    using IntFrame = std::array<std::int16_t, kChannels>;
+    enum class InputMode : std::uint8_t
+    {
+        None = 0,
+        Pcm = 1,
+        PitchShift = 2,
+        TimeStretch = 3,
+    };
+    static constexpr std::size_t kResampleHalf = kResampleTaps / 2U;
+    static constexpr std::size_t kResampleHistory = 64U;
+    static constexpr std::size_t kResampleHistoryMask = kResampleHistory - 1U;
+    static constexpr std::size_t kDecimHalfPerFactor = 16U;
+    static constexpr std::size_t kDecimMaxHalf = kDecimHalfPerFactor * kMaxDecimFactor;
+    static constexpr std::size_t kDecimTaps = (2U * kDecimMaxHalf) + 1U;
+    static constexpr std::size_t kDecimHistory = 2048U;
+    static constexpr std::size_t kDecimHistoryMask = kDecimHistory - 1U;
+    static constexpr std::size_t kDiscontinuityQueue = 16U;
 
-    [[nodiscard]] Frame ReadRingFrame(std::uint32_t idx) const;
-    [[nodiscard]] double UpdateRateStep(std::uint32_t avail, bool active);
-    [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
-    [[nodiscard]] Frame NextUnderrunFrame(float target_gain);
-    [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
-                                           float target_gain, double step,
-                                           std::uint32_t refill_threshold);
+    void BuildResampleFilter(double cutoff) noexcept;
+    void BuildDecimFilter(std::uint32_t factor) noexcept;
     void ResetBufferState(std::uint32_t target);
-    void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r, std::uint32_t flush_epoch);
-    [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused);
+    void StartCalibration() noexcept;
+    void ResetDecimator() noexcept;
+    void ResetStretchState() noexcept;
+    void MarkInputMode(InputMode mode, std::uint32_t factor);
+    void MarkDiscontinuity(std::uint32_t position) noexcept;
+    void LoadDiscontinuities() noexcept;
+    std::uint32_t WriteRing(const std::int16_t* src, std::uint32_t frames);
+    void PrimeFilter(std::uint32_t w, std::uint32_t& r) noexcept;
+    [[nodiscard]] Frame ComputeResampled(std::uint32_t pos, double frac) const noexcept;
+    [[nodiscard]] float BoundaryGain(std::uint32_t pos, double frac, double step) noexcept;
+    [[nodiscard]] Frame NextUnderrunFrame(float target_gain);
+    [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
+    [[nodiscard]] double UpdateRateStep(std::uint32_t avail, bool active) noexcept;
+    [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused) noexcept;
+    void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r);
+    void StartCrossfade() noexcept;
     void EnterUnderrun(bool paused);
-    void StartCrossfade();
+    [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
+                                           float target_gain, double step);
     template <typename SampleT>
     void PullImpl(SampleT* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
@@ -86,10 +123,12 @@ private:
 
     std::uint32_t m_dev_freq = kSourceRate;
     std::uint32_t m_dev_frames = 512U;
-    std::atomic<std::uint32_t> m_min_refill_frames{1024U};
-    std::atomic<std::uint32_t> m_min_target_fill{1024U};
-    std::atomic<std::uint32_t> m_requested_target_fill{1024U};
+    std::uint32_t m_min_safe_fill = 1024U;
+    double m_callback_seconds = 512.0 / 48000.0;
+    double m_ema_alpha = 0.01;
+    int m_requested_latency_ms = 35;
     std::atomic<std::uint32_t> m_target_fill{1024U};
+    std::atomic<std::uint32_t> m_target_epoch{0U};
     double m_base_step = 1.0;
     std::uint32_t m_callback_frames_remaining = 0U;
     double m_callback_step = 1.0;
@@ -103,28 +142,64 @@ private:
     std::atomic<float> m_last_drc_ratio{1.0F};
     std::atomic<std::uint32_t> m_underrun_count{0U};
     std::atomic<std::uint32_t> m_overflow_count{0U};
+    std::uint32_t m_seen_target_epoch = 0U;
+    std::uint32_t m_seen_ramp_epoch = 0U;
+    std::uint32_t m_seen_refill_epoch = 0U;
+    std::uint32_t m_seen_flush_epoch = 0U;
 
-    std::array<std::int16_t, static_cast<std::size_t>(kRingFrames) * kChannels> m_ring{};
+    std::vector<std::int16_t> m_ring =
+        std::vector<std::int16_t>(static_cast<std::size_t>(kRingFrames) * kChannels, 0);
 
-    std::array<Frame, 4> m_hist{};
-    bool m_hist_primed = false;
-    unsigned m_decim_factor = 0U;
-    unsigned m_decim_count = 0U;
-    std::int32_t m_decim_sum_l = 0;
-    std::int32_t m_decim_sum_r = 0;
+    // Consumer-side windowed-sinc interpolator state.
+    std::vector<float> m_coeff = std::vector<float>(
+        (static_cast<std::size_t>(kResamplePhaseCount) + 1U) * kResampleTaps, 0.0F);
+    std::array<Frame, kResampleHistory> m_hist{};
+    bool m_primed = false;
+    bool m_has_played = false;
+    bool m_in_underrun = true;
+    std::uint32_t m_pos = 0U;
     double m_frac = 0.0;
     double m_ema_avail = 1024.0;
-    double m_pi_integral = 0.0;
+    double m_center_fill = 0.0;
+    double m_cal_ema = 0.0;
+    bool m_center_valid = false;
+    bool m_cal_ema_valid = false;
+    std::uint32_t m_calibration_remaining = 0U;
     double m_smoothed_skew = 0.0;
     float m_cur_gain = 0.0F;
     Frame m_last_sample{};
     Frame m_fade_anchor{};
     std::uint32_t m_fade_out_rem = 0U;
     std::uint32_t m_fade_in_rem = 0U;
-    std::uint32_t m_seen_ramp_epoch = 0U;
-    std::uint32_t m_seen_refill_epoch = 0U;
-    std::uint32_t m_seen_flush_epoch = 0U;
-    bool m_in_underrun = true;
+
+    // Discontinuity fade markers queued by the producer at speed changes.
+    std::array<std::atomic<std::uint32_t>, kDiscontinuityQueue> m_disc_pos{};
+    std::atomic<std::uint32_t> m_disc_write{0U};
+    std::atomic<std::uint32_t> m_disc_read{0U};
+    std::array<std::uint32_t, kDiscontinuityQueue> m_pending_disc{};
+    std::size_t m_pending_disc_head = 0U;
+    std::size_t m_pending_disc_count = 0U;
+    bool m_boundary_active = false;
+    std::uint32_t m_boundary_pos = 0U;
+    std::uint32_t m_boundary_fade_in_rem = 0U;
+
+    // Producer-side anti-aliased continuous decimator used for fast-forward.
+    InputMode m_input_mode = InputMode::None;
+    std::uint32_t m_input_factor = 0U;
+    std::uint32_t m_decim_half = 0U;
+    std::uint64_t m_decim_received = 0U;
+    std::uint64_t m_decim_center = 0U;
+    std::array<float, kDecimTaps> m_decim_coeff{};
+    std::vector<IntFrame> m_decim_hist = std::vector<IntFrame>(kDecimHistory, IntFrame{});
+
+    // Producer-side WSOLA time stretcher for pitch-preserving fast-forward.
+    std::array<float, kStretchWindow> m_stretch_hann{};
+    std::vector<IntFrame> m_stretch_ring = std::vector<IntFrame>(kStretchRingFrames, IntFrame{});
+    std::array<Frame, kStretchHop> m_stretch_tail{};
+    std::array<IntFrame, kStretchHop> m_stretch_match{};
+    std::uint64_t m_stretch_received = 0U;
+    std::uint64_t m_stretch_center = kStretchWindow;
+    bool m_stretch_have_match = false;
 };
 
-}
+} // namespace psx

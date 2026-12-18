@@ -332,6 +332,7 @@ void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event);
 void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal);
 
+void PollModStore(OverlayState& ov);
 }
 
 }

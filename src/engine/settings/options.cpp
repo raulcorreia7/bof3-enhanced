@@ -116,8 +116,18 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--help", "-h", "-h, --help", "Play", "Show this help", 0, SetFlag<&Options::help>},
     {"--help-all", "", "--help-all", "Play", "Show this help with the Developer options", 0,
      SetFlag<&Options::help_all>},
-    {"--version", "-V", "-V, --version", "Play", "Print version and build info, then exit", 0,
-     SetFlag<&Options::version>},
+    {"--version", "-V", "-V, --version", "Play",
+     "Print version, short commit and build type, then exit", 0, SetFlag<&Options::version>},
+    {"--build-info", "", "--build-info", "Play",
+     "Print version, full commit, build type, compiler and target, then exit", 0,
+     SetFlag<&Options::build_info>},
+#ifdef BOF3_MOD_STORE_HTTP
+    {"--check-update", "", "--check-update", "Play",
+     "Check GitHub for a newer Enhanced release, then exit", 0, SetFlag<&Options::check_update>},
+    {"--download-update", "", "--download-update", "Play",
+     "Download and verify the latest Enhanced release archive into --out (or the current folder)",
+     0, SetFlag<&Options::download_update>},
+#endif
     {"--doctor", "", "--doctor", "Play",
      "Print a plain-English environment and disc diagnostic report, then exit", 0,
      SetFlag<&Options::doctor>},
@@ -143,6 +153,9 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--mod", "", "--mod ID", "Play",
      "Enable a trusted mod by ID for this run (repeatable, replaces the saved selection)", 1,
      [](Options& o, std::span<const char* const> a) { o.mod_ids.emplace_back(a[0]); }},
+    {"--mod-source", "", "--mod-source URL", "Play",
+     "Also read a mod catalog from this HTTPS URL (repeatable; verified packs only)", 1,
+     [](Options& o, std::span<const char* const> a) { o.mod_sources.emplace_back(a[0]); }},
 #endif
 #ifdef BOF3_PK4
   #ifdef BOF3_TEXTURE_PACK

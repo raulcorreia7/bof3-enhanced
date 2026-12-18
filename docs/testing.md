@@ -45,7 +45,7 @@ python3 tools/checkpoints.py list
 root=$(mktemp -d)
 for action in generate verify; do
     python3 tools/checkpoints.py "$action" dauna-mine --root "$root" \
-        --binary build/linux-x64/bof3-enhanced --disc "$BOF3_DISC" || exit 1
+        --binary build/linux-x64/bin/bof3-enhanced --disc "$BOF3_DISC" || exit 1
 done
 ```
 

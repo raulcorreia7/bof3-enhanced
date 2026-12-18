@@ -10,6 +10,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
@@ -33,6 +34,8 @@
 #ifdef BOF3_WITH_SIM
   #include "runtime/sim_setup.h"
 #endif
+
+#include "engine/feature_flags.h"
 
 #include <algorithm>
 #include <array>
@@ -443,10 +446,22 @@ void CheckOptionHelp()
     const std::string plain = HelpText(false, test_game);
     CHECK(plain.starts_with("Usage: bof3 [options] [DISC]") &&
           plain.find("--headless") == std::string::npos);
+    CHECK(plain.find("--build-info") != std::string::npos);
     const std::string full = HelpText(true, test_game, "bof3-enhanced");
     CHECK(full.find("--headless") != std::string::npos);
     CHECK(full.find("bof3-enhanced ~/games/bof3-files") != std::string::npos);
     CHECK(Parse({"bof3", "-h"}).help && Parse({"bof3", "--help-all"}).help_all);
+
+    const BuildInfo& build = GetBuildInfo();
+    const std::string version = VersionText("bof3-enhanced");
+    CHECK(version.starts_with(std::format("bof3-enhanced {} (", build.version)));
+    CHECK(version.find(build.git_commit) != std::string::npos);
+    CHECK(version.find(build.build_type) != std::string::npos);
+    const std::string info = BuildInfoText("bof3-enhanced");
+    CHECK(info.find(build.git_commit_full) != std::string::npos);
+    CHECK(info.find(build.build_type) != std::string::npos);
+    CHECK(info.find(build.compiler) != std::string::npos);
+    CHECK(info.find(build.target) != std::string::npos);
 }
 
 void CheckBasicOptions()
@@ -512,6 +527,7 @@ void CheckObserveOptions()
 void CheckSwitchErrorsAndSaveFlags()
 {
     CHECK(Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version);
+    CHECK(Parse({"bof3", "--build-info"}).build_info);
     CHECK(Parse({"bof3", "--internal-res=4"}).internal_res == 4);
     CHECK(Parse({"bof3", "--fullscreen"}).fullscreen_override == true);
     CHECK(Parse({"bof3", "--windowed"}).fullscreen_override == false);
@@ -599,6 +615,10 @@ void MutateSettingToNonDefault(const SettingSpec& spec, Settings& mutated)
     {
         spec.set_string(mutated, "test-device");
     }
+    else if (spec.type == SettingType::StringList && spec.set_string_list != nullptr)
+    {
+        spec.set_string_list(mutated, {"https://example.org/catalog.toml"});
+    }
 }
 
 void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const Settings& expected)
@@ -618,6 +638,10 @@ void CheckSettingMatches(const SettingSpec& spec, const Settings& actual, const 
     else if (spec.type == SettingType::String && spec.get_string != nullptr)
     {
         CHECK(spec.get_string(actual) == spec.get_string(expected));
+    }
+    else if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
+    {
+        CHECK(spec.get_string_list(actual) == spec.get_string_list(expected));
     }
 }
 
@@ -659,6 +683,10 @@ void CheckSingleVanillaSetting(const SettingSpec& spec, const Settings& vanilla_
     if (spec.type == SettingType::String && spec.get_string != nullptr)
     {
         CHECK(spec.get_string(vanilla_check) == spec.default_string);
+    }
+    if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
+    {
+        CHECK(spec.get_string_list(vanilla_check).empty());
     }
 }
 
@@ -1280,6 +1308,17 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     Settings cli_settings;
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--fast-story"}), cli_settings));
     CHECK(cli_settings.message_speed == kInstantMessageSpeed);
+    constexpr std::array<std::pair<std::string_view, int>, 3> kFastForwardAudioCases{{
+        {"time_stretch", 0},
+        {"pitch_shift", 1},
+        {"mute", 2},
+    }};
+    for (const auto& [name, value] : kFastForwardAudioCases)
+    {
+        CHECK(UpdateConfigSection(speed_file, "qol",
+                                  std::format("fast_forward_audio = \"{}\"\n", name)));
+        CHECK(ReadSettings(speed_file).fast_forward_audio == value);
+    }
     CheckSettingAliases(folder);
 }
 
@@ -2545,6 +2584,10 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
 
 void CheckAreaAutoSaveAndBackup()
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return;
+    }
     const std::array<machine::ProgramImage, 2> imgs = {{
         MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
         MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
@@ -2718,6 +2761,20 @@ void CheckFrameClockCadenceAndPause()
     clock.SetMaxFrameDtNs(0);
     const core::StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
     CHECK(overflow.clamped && overflow.vblanks == core::FrameClock::kDefaultMaxCatchupTicks);
+
+    // A PAL tick is 20 ms, so 200 ms is ten ticks of catch-up debt; the configured
+    // cap bounds what one Advance repays instead of letting the debt snowball.
+    constexpr std::int64_t kTenTickStallNs = 200 * kMs;
+    core::FrameClock capped(core::VideoStandard::Pal);
+    capped.SetMaxCatchupTicks(1U);
+    const core::StepPlan catchup_one = capped.Advance(kTenTickStallNs);
+    CHECK(catchup_one.clamped && catchup_one.vblanks == 1U);
+    capped.SetMaxCatchupTicks(2U);
+    const core::StepPlan catchup_two = capped.Advance(kTenTickStallNs);
+    CHECK(catchup_two.clamped && catchup_two.vblanks == 2U);
+    capped.SetMaxCatchupTicks(0U);
+    const core::StepPlan catchup_floor = capped.Advance(kTenTickStallNs);
+    CHECK(catchup_floor.clamped && catchup_floor.vblanks == 1U);
 }
 
 void CheckMetricsRingAndFormatStack()

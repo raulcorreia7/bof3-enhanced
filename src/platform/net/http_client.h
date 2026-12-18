@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,8 +18,20 @@ struct HttpResult
     std::string error;
 };
 
+enum class UrlPolicy : std::uint8_t
+{
+    /// Release assets, API metadata and catalogs from the project's GitHub repositories.
+    ReleaseOnly,
+    /// HTTPS URLs explicitly supplied by the user (for example their own mod catalogs).
+    UserConfigured,
+};
+
+[[nodiscard]] bool IsAllowedUrl(std::string_view url, UrlPolicy policy) noexcept;
+[[nodiscard]] bool IsAllowedReleaseUrl(std::string_view url) noexcept;
 [[nodiscard]] bool IsAllowedModStoreUrl(std::string_view url) noexcept;
+[[nodiscard]] bool IsAllowedUserSourceUrl(std::string_view url) noexcept;
 [[nodiscard]] HttpResult HttpGet(std::string_view url,
-                                 std::size_t max_bytes = kDefaultMaxDownloadBytes);
+                                 std::size_t max_bytes = kDefaultMaxDownloadBytes,
+                                 UrlPolicy policy = UrlPolicy::ReleaseOnly);
 
 }

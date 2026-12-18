@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -23,6 +24,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
@@ -167,6 +169,58 @@ void ReadStringOrPathFromToml(toml::node_view<const toml::node> node, const Sett
     }
 }
 
+std::vector<std::string> SplitStringList(std::string_view text)
+{
+    std::vector<std::string> out;
+    std::size_t pos = 0U;
+    while (pos < text.size())
+    {
+        while (pos < text.size() &&
+               (std::isspace(static_cast<unsigned char>(text[pos])) != 0 || text[pos] == ','))
+        {
+            ++pos;
+        }
+        const std::size_t start = pos;
+        while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) == 0 &&
+               text[pos] != ',')
+        {
+            ++pos;
+        }
+        if (pos > start)
+        {
+            out.emplace_back(text.substr(start, pos - start));
+        }
+    }
+    return out;
+}
+
+void ReadStringListFromToml(toml::node_view<const toml::node> node, const SettingSpec& spec,
+                            Settings& out)
+{
+    if (spec.set_string_list == nullptr)
+    {
+        return;
+    }
+    if (const auto* array = node.as_array())
+    {
+        std::vector<std::string> items;
+        for (const toml::node& item : *array)
+        {
+            if (const auto value = item.value<std::string>())
+            {
+                items.push_back(*value);
+            }
+        }
+        spec.set_string_list(out, std::move(items));
+        return;
+    }
+    if (const auto text = node.value<std::string>())
+    {
+        // Accept the old comma/space-separated spelling as a migration path.
+        spec.set_string_list(out, SplitStringList(*text));
+    }
+}
+
 toml::node_view<const toml::node> FindSettingNode(const toml::table& table, const SettingSpec& spec)
 {
     if (auto node = table[spec.section][spec.key])
@@ -228,6 +282,9 @@ void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Sett
     case SettingType::Path:
         ReadStringOrPathFromToml(node, spec, out);
         break;
+    case SettingType::StringList:
+        ReadStringListFromToml(node, spec, out);
+        break;
     }
 }
 
@@ -270,31 +327,65 @@ void EraseLegacyAlias(toml::table& table, const SettingSpec& spec)
     }
 }
 
+void WriteScalarSettingToToml(toml::table& section, const SettingSpec& spec,
+                              const Settings& settings)
+{
+    switch (spec.type)
+    {
+    case SettingType::Bool:
+        if (spec.get_bool != nullptr)
+        {
+            section.insert_or_assign(spec.key, spec.get_bool(settings));
+        }
+        break;
+    case SettingType::Choice:
+        if (spec.get_int != nullptr)
+        {
+            WriteChoiceToToml(section, spec, settings);
+        }
+        break;
+    case SettingType::IntRange:
+        if (spec.get_int != nullptr)
+        {
+            const int value = NormalizedIntValue(spec.get_int(settings), spec);
+            section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
+        }
+        break;
+    case SettingType::FloatRange:
+        if (spec.get_float != nullptr)
+        {
+            const float value =
+                core::Clamp(spec.get_float(settings), spec.float_min, spec.float_max);
+            section.insert_or_assign(spec.key, static_cast<double>(value));
+        }
+        break;
+    case SettingType::String:
+    case SettingType::Path:
+        if (spec.get_string != nullptr)
+        {
+            section.insert_or_assign(spec.key, spec.get_string(settings));
+        }
+        break;
+    case SettingType::StringList:
+        break;
+    }
+}
+
 void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Settings& settings)
 {
     toml::table& section = SubTable(table, spec.section);
-    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
+    if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
     {
-        section.insert_or_assign(spec.key, spec.get_bool(settings));
+        toml::array values;
+        for (const std::string& item : spec.get_string_list(settings))
+        {
+            values.push_back(item);
+        }
+        section.insert_or_assign(spec.key, std::move(values));
     }
-    else if (spec.type == SettingType::Choice && spec.get_int != nullptr)
+    else
     {
-        WriteChoiceToToml(section, spec, settings);
-    }
-    else if (spec.type == SettingType::IntRange && spec.get_int != nullptr)
-    {
-        const int value = NormalizedIntValue(spec.get_int(settings), spec);
-        section.insert_or_assign(spec.key, static_cast<std::int64_t>(value));
-    }
-    else if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
-    {
-        const float value = core::Clamp(spec.get_float(settings), spec.float_min, spec.float_max);
-        section.insert_or_assign(spec.key, static_cast<double>(value));
-    }
-    else if ((spec.type == SettingType::String || spec.type == SettingType::Path) &&
-             spec.get_string != nullptr)
-    {
-        section.insert_or_assign(spec.key, spec.get_string(settings));
+        WriteScalarSettingToToml(section, spec, settings);
     }
     EraseLegacyAlias(table, spec);
 }
@@ -737,6 +828,11 @@ bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std
         spec->set_string != nullptr)
     {
         spec->set_string(settings, std::string(raw_val));
+        return true;
+    }
+    if (spec->type == SettingType::StringList && spec->set_string_list != nullptr)
+    {
+        spec->set_string_list(settings, SplitStringList(raw_val));
         return true;
     }
     return AssignScalarValue(*spec, trimmed, settings, error_out);

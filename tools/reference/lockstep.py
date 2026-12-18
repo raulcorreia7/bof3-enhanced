@@ -562,7 +562,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--port-bin",
         type=Path,
-        default=REPO_ROOT / "build" / "linux-x64" / "bof3-enhanced",
+        default=REPO_ROOT / "build" / "linux-x64" / "bin" / "bof3-enhanced",
         help="Path to the bof3-enhanced executable",
     )
     parser.add_argument(

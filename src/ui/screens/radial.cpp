@@ -1,4 +1,5 @@
 #include "base/math.h"
+#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/saves/saves.h"
@@ -27,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace engine::overlay_detail
 {
@@ -56,10 +58,18 @@ constexpr float kRadialHubWidthRatio = 1.6F;
 constexpr float kRadialHintGapPx = 6.0F;
 constexpr float kRadialHalf = 0.5F;
 
+#if defined(BOF3_SAVE_STATES) && BOF3_SAVE_STATES
 constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
     OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,  OverlayCommand::OpenRewind,
     OverlayCommand::ToggleFastForward, OverlayCommand::ToggleFastStory, OverlayCommand::OpenMenu,
 };
+#else
+constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
+    OverlayCommand::CardSave,         OverlayCommand::TakeScreenshot,
+    OverlayCommand::ToggleQuickPause, OverlayCommand::ToggleFastForward,
+    OverlayCommand::ToggleFastStory,  OverlayCommand::OpenMenu,
+};
+#endif
 
 bool ActionHit(ActionMask mask, InputAction action) noexcept
 {
@@ -362,6 +372,25 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      }},
 });
 
+constexpr bool SaveStateCommand(OverlayCommand cmd) noexcept
+{
+    return cmd == OverlayCommand::SaveActiveSlot || cmd == OverlayCommand::LoadActiveSlot ||
+           cmd == OverlayCommand::PrevSlot || cmd == OverlayCommand::NextSlot ||
+           cmd == OverlayCommand::OpenRewind || cmd == OverlayCommand::ToggleRewind;
+}
+
+bool CommandAvailable(OverlayCommand cmd) noexcept
+{
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        if (SaveStateCommand(cmd))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 constexpr auto kCommandInfos = []()
 {
     std::array<OverlayCommandInfo, kCommandTable.size()> out{};
@@ -374,6 +403,10 @@ constexpr auto kCommandInfos = []()
 
 const CommandSpec* FindCommandSpec(OverlayCommand cmd) noexcept
 {
+    if (!CommandAvailable(cmd))
+    {
+        return nullptr;
+    }
     for (const CommandSpec& spec : kCommandTable)
     {
         if (spec.info.id == cmd)
@@ -1196,6 +1229,7 @@ bool IsRadialSetting(const SettingSpec& spec) noexcept
                spec.float_max > spec.float_min;
     case SettingType::String:
     case SettingType::Path:
+    case SettingType::StringList:
         return false;
     }
     return false;
@@ -1203,12 +1237,29 @@ bool IsRadialSetting(const SettingSpec& spec) noexcept
 
 std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept
 {
-    return kCommandInfos;
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        return kCommandInfos;
+    }
+    static const std::vector<OverlayCommandInfo> s_filtered = []()
+    {
+        std::vector<OverlayCommandInfo> out;
+        out.reserve(kCommandInfos.size());
+        for (const OverlayCommandInfo& info : kCommandInfos)
+        {
+            if (CommandAvailable(info.id))
+            {
+                out.push_back(info);
+            }
+        }
+        return out;
+    }();
+    return s_filtered;
 }
 
 const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept
 {
-    for (const OverlayCommandInfo& info : kCommandInfos)
+    for (const OverlayCommandInfo& info : OverlayCommandCatalog())
     {
         if (info.name == name)
         {

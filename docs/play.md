@@ -5,6 +5,9 @@
 Use your own copy of the USA release of *Breath of Fire III* (`SLUS-00422`). The Enhanced archive
 contains the native port and its documentation.
 
+Save states, rewind, suspend and crash backup are disabled in this build; use memory cards to keep
+progress between sessions.
+
 [First launch](#quick-start) · [Controls](#open-settings) · [Packs](#install-and-enable-packs) ·
 [Files and saves](#files-and-saves) · [Troubleshooting](#troubleshooting)
 
@@ -81,6 +84,19 @@ in your crashes folder. [Saves and the overlay](docs/settings.md#saves-and-the-o
 | A "Software rendering" warning | Vulkan is unavailable. Install or update the graphics driver. `BOF3_RENDERER=vulkan` fails instead.     |
 | An old save state cannot load  | Open it in the executable that created it. Use a memory card save to transfer progress between builds.  |
 
+## Pocket Guide
+
+Press `F6` (or the bound **Pocket Guide** shortcut) to open the in-overlay reader. **BOF3 Codex**
+contains built-in reference sections for start/controls, story route, party roles, Dragon Genes and
+forms, masters, skills, Examine skills, equipment, items, towns and shops, battles, fishing and
+Manillo, Fairy Village, the Desert of Death, secrets/missables and Enhanced options. Use
+`Tab`/`Shift+Tab` to switch between **BOF3 Codex** and **Local Guides**.
+
+In the reader, move with the directional pad or arrow keys, `Confirm`/page for a page step,
+`First`/`Last` for top/bottom, and open search with the Search key. Put your own `.txt` or `.md`
+walkthroughs in a `guides/` folder beside the executable, your working directory or the data folder;
+they appear under **Local Guides** and keep per-file reading positions.
+
 ## Common commands
 
 Run these examples from a shell that can find `bof3-enhanced`. Use the executable's path if needed.
@@ -89,7 +105,10 @@ Run these examples from a shell that can find `bof3-enhanced`. Use the executabl
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `bof3-enhanced --help`                         | See player options.                                                                         |
 | `bof3-enhanced --help-all`                     | See all options, including developer tools.                                                 |
-| `bof3-enhanced --version`                      | Print version and build info.                                                               |
+| `bof3-enhanced --version`                      | Print version, short commit and build type.                                                 |
+| `bof3-enhanced --build-info`                   | Print full commit hash, build type, compiler and target.                                    |
+| `bof3-enhanced --check-update`                 | Ask GitHub whether a newer release exists.                                                  |
+| `bof3-enhanced --download-update --out DIR`    | Download and SHA-256-verify the latest release archive for this platform.                   |
 | `bof3-enhanced --fullscreen`                   | Start fullscreen. Use `--windowed` for a window.                                            |
 | `bof3-enhanced --set gameplay.skip_logo=true`  | Skip the logo for this run.                                                                 |
 | `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                               |

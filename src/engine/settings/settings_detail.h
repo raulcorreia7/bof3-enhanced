@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace engine::settings_detail
 {
@@ -60,6 +61,18 @@ template <std::string Settings::* Field> std::string GetStrField(const Settings&
 template <std::string Settings::* Field> void SetStrField(Settings& s, std::string_view v)
 {
     s.*Field = std::string(v);
+}
+
+template <std::vector<std::string> Settings::* Field>
+std::vector<std::string> GetStringListField(const Settings& s)
+{
+    return s.*Field;
+}
+
+template <std::vector<std::string> Settings::* Field>
+void SetStringListField(Settings& s, std::vector<std::string> value)
+{
+    s.*Field = std::move(value);
 }
 
 template <std::filesystem::path Settings::* Field> std::string GetPathField(const Settings& s)

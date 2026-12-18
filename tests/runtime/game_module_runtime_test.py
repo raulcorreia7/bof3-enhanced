@@ -45,11 +45,14 @@ def check_symbols(
     if game_module.name not in ("game.so", "game.dylib", "game.dll"):
         raise RuntimeError(f"unexpected game module filename: {game_module.name}")
     exe_out = subprocess.check_output([nm, "--defined-only", "-C", str(engine_bin)], text=True)
+    mod_defined = subprocess.check_output([nm, "--defined-only", "-C", str(game_module)], text=True)
+    if not exe_out.strip() and not mod_defined.strip():
+        # Stripped Release builds have no symbol table; runtime loading is still checked below.
+        return
     for name, pattern in forbidden_engine:
         if pattern.search(exe_out):
             raise RuntimeError(f"{engine_bin.name} must not define game symbol {name}")
 
-    mod_defined = subprocess.check_output([nm, "--defined-only", "-C", str(game_module)], text=True)
     for name, pattern in (
         ("EngineGameModuleInit", re.compile(r"\b_?EngineGameModuleInit\b")),
         ("SYS_Main", re.compile(r"\b_?SYS_Main\b")),
@@ -93,6 +96,17 @@ def main() -> None:
         if ok.returncode != 0:
             raise RuntimeError(
                 f"Co-located launch from another cwd failed ({ok.returncode}): {ok.stderr}"
+            )
+
+        build = run_bin(args.enhanced_bin, ["--build-info"], cwd=cwd)
+        if (
+            build.returncode != 0
+            or not build.stdout.startswith("bof3-enhanced ")
+            or "Commit: " not in build.stdout
+            or "Build type: " not in build.stdout
+        ):
+            raise RuntimeError(
+                f"Build info failed ({build.returncode}): {build.stdout}{build.stderr}"
             )
 
         missing = run_bin(

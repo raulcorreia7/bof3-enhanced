@@ -80,7 +80,7 @@ for confirmation. Changes persist in `mods.settings` beside the game settings.
 For a working example, run the [workshop](../tests/features/mods/proofs/workshop) from a checkout.
 
 ```sh
-build/linux-x64/bof3-enhanced "/path/to/game.cue" --offscreen --frames 180 \
+build/linux-x64/bin/bof3-enhanced "/path/to/game.cue" --offscreen --frames 180 \
   --mods-dir tests/features/mods/proofs --mod workshop --shot 120 --out build/workshop
 ```
 

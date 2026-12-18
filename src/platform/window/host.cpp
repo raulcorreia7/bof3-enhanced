@@ -15,7 +15,9 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/os.h"
+#include "base/profile.h"
 #include "base/raii.h"
+#include "base/trace.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL.h>
@@ -952,14 +954,32 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    // Use SDL_DelayPrecise so OS timer coalescing does not starve the audio ring or jitter pacing.
+    // Long paced waits sleep coarsely first so the CPU can rest between wakeups,
+    // then SDL_DelayPrecise lands the final milliseconds against the entry deadline
+    // so OS timer coalescing does not starve the audio ring or jitter pacing.
+    constexpr std::int64_t kPreciseTailNs = 1'500'000;
+    constexpr std::int64_t kHybridSleepThresholdNs = 2'000'000;
+    if (sleep_ns > kHybridSleepThresholdNs)
+    {
+        const std::uint64_t deadline_ns = SDL_GetTicksNS() + static_cast<std::uint64_t>(sleep_ns);
+        SDL_DelayNS(static_cast<Uint64>(sleep_ns - kPreciseTailNs));
+        const std::uint64_t now_ns = SDL_GetTicksNS();
+        if (now_ns < deadline_ns)
+        {
+            SDL_DelayPrecise(deadline_ns - now_ns);
+        }
+        return;
+    }
     SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
 }
 
 std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool driver_vsync,
-                                            std::int64_t vblank_duration_ns) noexcept
+                                            std::int64_t vblank_duration_ns,
+                                            double display_hz) noexcept
 {
-    if (!allow_idle_present || driver_vsync)
+    // Idle presents only feed the motion-interpolated post chain; without
+    // interpolation they would re-run the whole chain at display Hz for nothing.
+    if (!allow_idle_present || driver_vsync || MotionInterpolationModeValue() <= 0)
     {
         return 0;
     }
@@ -967,7 +987,6 @@ std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool driver
     const auto ns_per_sec = static_cast<double>(core::FrameClock::kNsPerSecond);
     const auto vblank_ns = static_cast<double>(vblank_duration_ns);
     const double target_hz = vblank_ns > 0.0 ? (ns_per_sec / vblank_ns) : 0.0;
-    const double display_hz = DisplayRefreshHz();
     if (target_hz <= 0.0 || display_hz <= target_hz * kHighHzMargin)
     {
         return 0;
@@ -1038,6 +1057,30 @@ bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool allow_idle_present, bool 
     SleepPacedNs(core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns));
     return true;
 }
+
+void TracePlan(unsigned speed, bool uncapped, unsigned vblanks, bool slept, unsigned clock_vblanks,
+               std::int64_t dt_ns, bool driver_vsync)
+{
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    core::Trace::Get().Event(
+        "plan",
+        "speed={} uncapped={} vblanks={} slept={} clock_vblanks={} dt_ns={} driver_vsync={}", speed,
+        uncapped, vblanks, slept, clock_vblanks, dt_ns, driver_vsync);
+}
+
+void TraceTickEnd(const PacedTickTiming& timing)
+{
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    core::Trace::Get().Event(
+        "tick_end", "vblanks={} total_ms={:.3f} sim_ms={:.3f} present_ms={:.3f} pace_ms={:.3f}",
+        timing.vblanks, timing.total_ms, timing.sim_ms, timing.present_wall_ms, timing.pace_ms);
+}
 }
 
 PacedLoop::PacedLoop(bool is_pal) noexcept
@@ -1051,6 +1094,16 @@ void PacedLoop::ResetClock() noexcept
     m_clock.Reset();
     m_prev_clock_tp = m_prev_frame_tp = std::chrono::steady_clock::now();
     m_next_present_tp = {};
+}
+
+void PacedLoop::RefreshDisplayHzCache(SteadyTp now) noexcept
+{
+    if (m_display_hz_tp == SteadyTp{} ||
+        NsBetween(m_display_hz_tp, now) >= core::FrameClock::kNsPerSecond)
+    {
+        m_display_hz = DisplayRefreshHz();
+        m_display_hz_tp = now;
+    }
 }
 
 PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_present)
@@ -1078,35 +1131,55 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_prev_clock_tp = out.sim_start;
     m_first_frame = false;
 
+    BOF3_ZONE_SCOPED_N("PacedLoop::BeginTick");
     const unsigned mult = std::max(1U, speed);
     if (uncapped)
     {
         m_clock.Reset();
         out.vblanks = mult;
+        TracePlan(speed, true, out.vblanks, false, 0U, 0, false);
         return out;
     }
+    return PlanCappedTick(out, speed, mult, dt_ns, allow_idle_present);
+}
+
+PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult,
+                                    std::int64_t dt_ns, bool allow_idle_present)
+{
     m_clock.SetSpeedRatio(1, 1);
+    // A late host tick runs at most one tick-group; catch-up bursts would
+    // overload a single frame and deliver a multi-VBlank burst into the audio ring.
+    m_clock.SetMaxCatchupTicks(1U);
     out.clock_plan = m_clock.Advance(dt_ns);
-    out.vblanks = std::min(out.clock_plan.vblanks * mult, kMaxBatchVBlanks);
+    out.vblanks = out.clock_plan.vblanks > 0U ? std::min(mult, kMaxBatchVBlanks) : 0U;
     const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
-    const bool driver_vsync = GetVideoStats().driver_vsync;
+    const frontend::VideoStats video_stats = GetVideoStats();
+    const bool driver_vsync = video_stats.driver_vsync;
+    out.driver_vsync = driver_vsync;
+    RefreshDisplayHzCache(out.sim_start);
     out.present_interval_ns =
-        ComputeHighHzPresentIntervalNs(allow_idle_present, driver_vsync, vblank_ns);
+        ComputeHighHzPresentIntervalNs(allow_idle_present, driver_vsync, vblank_ns, m_display_hz);
     out.slept =
         SleepIfIdleBeforeTick(out, allow_idle_present, driver_vsync, m_next_present_tp, vblank_ns);
+    TracePlan(speed, false, out.vblanks, out.slept, out.clock_plan.vblanks, dt_ns,
+              out.driver_vsync);
     return out;
 }
 
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
+    BOF3_ZONE_SCOPED_N("PacedLoop::EndTick");
     SetMotionInterpolationAlpha(uncapped ? 0.0F : static_cast<float>(plan.clock_plan.alpha));
     const auto present_start = std::chrono::steady_clock::now();
-    video.Present(flush);
+    {
+        BOF3_ZONE_SCOPED_N("Host::Present");
+        video.Present(flush);
+    }
     const auto present_end = std::chrono::steady_clock::now();
     m_next_present_tp =
         AdvanceNextPresentTime(m_next_present_tp, present_start, plan.present_interval_ns);
-    if (!uncapped && !GetVideoStats().driver_vsync)
+    if (!uncapped && !plan.driver_vsync)
     {
         SleepUntilNextWork(plan, present_end, m_next_present_tp, m_clock.VBlankDurationNs());
     }
@@ -1125,6 +1198,7 @@ PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, boo
         .vblanks = plan.vblanks,
     };
     m_prev_frame_tp = after_tp;
+    TraceTickEnd(timing);
     return timing;
 }
 

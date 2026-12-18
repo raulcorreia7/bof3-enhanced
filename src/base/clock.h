@@ -70,6 +70,8 @@ public:
     void SetPaused(bool paused) noexcept;
     void RequestSingleStep() noexcept;
     void SetMaxFrameDtNs(std::int64_t max_frame_dt_ns) noexcept;
+    // Upper bound on VBlanks one Advance may repay after a stall; values below 1 act as 1.
+    void SetMaxCatchupTicks(std::uint32_t ticks) noexcept;
     void Reset() noexcept;
 
     [[nodiscard]] StepPlan Advance(std::int64_t host_dt_ns) noexcept;

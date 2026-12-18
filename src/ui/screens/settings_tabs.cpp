@@ -1,5 +1,6 @@
 #include "base/log.h"
 #include "base/math.h"
+#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
@@ -56,7 +57,7 @@ void AddLanguageRow(OverlayState& ov, std::vector<ui::Row>& rows)
         std::string(help)));
 }
 
-ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
+[[maybe_unused]] ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
 {
     auto detail = [&ov, &st]() -> std::string
     {
@@ -98,7 +99,7 @@ ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
             std::move(detail), {}, "Scrub backward through recent gameplay frames."));
 }
 
-void AppendQuickSlotRows(OverlayState& ov, std::vector<ui::Row>& rows)
+[[maybe_unused]] void AppendQuickSlotRows(OverlayState& ov, std::vector<ui::Row>& rows)
 {
     rows.push_back(LocalizeAction(ov.localization, "action.quick_save",
                                   ui::Action(
@@ -137,16 +138,25 @@ void AppendQuickSlotRows(OverlayState& ov, std::vector<ui::Row>& rows)
 
 void AppendQuickActions(OverlayState& ov, [[maybe_unused]] Settings& st, std::vector<ui::Row>& rows)
 {
-    rows.push_back(ui::Header("Save & Rewind"));
-    AppendQuickSlotRows(ov, rows);
-    rows.push_back(MakeSubRow(ov, "Save States", ui::SubViewKind::SaveStates, {},
-                              "Open the 2x5 save-state grid to load, save, or delete slots."));
-    if (ov.cfg.open_card_save)
+    if constexpr (engine::kSaveStatesEnabled)
     {
+        rows.push_back(ui::Header("Save & Rewind"));
+        AppendQuickSlotRows(ov, rows);
+        rows.push_back(MakeSubRow(ov, "Save States", ui::SubViewKind::SaveStates, {},
+                                  "Open the 2x5 save-state grid to load, save, or delete slots."));
+        if (ov.cfg.open_card_save)
+        {
+            rows.push_back(
+                LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave)));
+        }
+        rows.push_back(MakeRewindRow(ov, st));
+    }
+    else if (ov.cfg.open_card_save)
+    {
+        rows.push_back(ui::Header("Save"));
         rows.push_back(
             LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave)));
     }
-    rows.push_back(MakeRewindRow(ov, st));
     rows.push_back(ui::Header("Extras"));
 }
 
@@ -164,6 +174,10 @@ bool IsSettingModified(const SettingSpec& spec, const Settings& st)
     if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
     {
         return std::fabs(spec.get_float(st) - spec.default_float) > kMinVisibleAlpha;
+    }
+    if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
+    {
+        return !spec.get_string_list(st).empty();
     }
     return false;
 }
@@ -426,7 +440,7 @@ void AddSoundTab(OverlayState& ov, Settings& st, ui::Tab& t)
     const std::size_t beh_hdr = t.rows.size();
     t.rows.push_back(ui::Header("Behavior"));
     const bool has_beh = AppendSettingsById(
-        t.rows, st, {"qol.mute_fast_forward", "audio.mute_on_focus_loss"}, vanilla);
+        t.rows, st, {"qol.fast_forward_audio", "audio.mute_on_focus_loss"}, vanilla);
     if (!has_beh)
     {
         t.rows.resize(beh_hdr);

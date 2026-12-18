@@ -246,7 +246,7 @@ class ReleasePackagingTest(unittest.TestCase):
             )
             leaves = {Path(name).name for name in names}
             exe = ".exe" if archive.suffix == ".zip" else ""
-            expected = {f"bof3-enhanced{exe}", "README.md", "NOTICE"}
+            expected = {f"bof3-enhanced{exe}", "README.md", "NOTICE", "CHANGELOG.md"}
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
             self.assertNotIn(f"bof3-classic{exe}", leaves)
 

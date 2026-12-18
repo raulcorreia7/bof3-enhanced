@@ -83,6 +83,21 @@ struct ModStoreItem
     bool incompatible = false;
 };
 
+enum class ModStoreUpdateKind : std::uint8_t
+{
+    Catalog,
+    Install,
+};
+
+struct ModStoreUpdate
+{
+    ModStoreUpdateKind kind = ModStoreUpdateKind::Catalog;
+    bool ok = false;
+    std::string id;
+    std::string message;
+    std::vector<ModStoreItem> items;
+};
+
 struct OverlayConfig
 {
     const machine::Game* game = nullptr;
@@ -122,6 +137,11 @@ struct OverlayConfig
     std::function<std::string(std::vector<ModStoreItem>&)> mod_store_refresh = {};
     std::function<std::pair<bool, std::string>(std::string_view)> mod_store_install = {};
     std::function<std::pair<bool, std::string>(std::string_view)> mod_store_remove = {};
+    /// Background mod store operations: start a job, poll completed updates, and query busy state.
+    std::function<bool()> mod_store_refresh_async = {};
+    std::function<bool(std::string_view)> mod_store_install_async = {};
+    std::function<std::vector<ModStoreUpdate>()> mod_store_poll = {};
+    std::function<bool()> mod_store_busy = {};
     std::function<void()> on_settings_changed = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;
