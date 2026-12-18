@@ -41,10 +41,22 @@ struct LocalGuideEntry
     std::size_t byte_size = 0U;
 };
 
+enum class GuideLineKind : std::uint8_t
+{
+    Body = 0,
+    Heading,
+    Subheading,
+    Bullet,
+    TableHeader,
+    TableRule,
+    Rule,
+};
+
 struct WrappedGuideLine
 {
     std::size_t source_line = 0U;
     std::string text;
+    GuideLineKind kind = GuideLineKind::Body;
 };
 
 struct GuideBookmarks
