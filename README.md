@@ -41,6 +41,7 @@ bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
 | ------------------------------------------------------------------- | ----------------------------------------- |
 | Start playing, install mods, or solve startup problems              | [Player guide](docs/play.md)              |
 | Find the default controls, change the picture, or locate your saves | [Settings and controls](docs/settings.md) |
+| Verify a download's checksum, provenance and SBOM                   | [Verifying downloads](docs/verifying.md)  |
 | See what changed between releases                                   | [Changelog](CHANGELOG.md)                 |
 
 ## Modders

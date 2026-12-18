@@ -2,8 +2,9 @@
 
 Tag a tested revision to have the [release workflow](../.github/workflows/release.yml) build and
 verify Linux and macOS x64 and arm64 archives and Windows x64 archives. The workflow attaches
-checksums and build provenance, then stages a draft in the repository where it runs. The public
-download repository is the player-facing source for approved binaries.
+checksums, build provenance and an attested SPDX SBOM, then stages a draft in the repository where
+it runs; published releases are immutable. The public download repository is the player-facing
+source for approved binaries.
 
 | Repository                                                  | What belongs there                                                                                              |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |

@@ -17,8 +17,9 @@ North-American *Breath of Fire III* title art; the key-art capsule uses the Japa
 
 ## One-line install and update
 
-Re-run the same line to update: the installers pick the newest published release, overwrite the
-existing files (binaries included) and keep the install directory.
+Re-run the same line to update: the installers pick the newest published release, verify the
+archive against `SHA256SUMS.txt` (and run `gh attestation verify` when the GitHub CLI is signed in),
+overwrite the existing files (binaries included) and keep the install directory.
 
 ```sh
 # Linux x64/arm64, macOS x64/arm64
