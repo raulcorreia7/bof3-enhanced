@@ -6,6 +6,7 @@
 #include "base/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/feature_flags.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
@@ -260,6 +261,11 @@ void CRewindFeature::SetAllowAsyncCompress(bool allowed) noexcept
 
 void CRewindFeature::OnSettings(const Settings& settings)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        SetEnabled(false);
+        return;
+    }
     constexpr std::size_t kBytesPerMiB = 1024UZ * 1024U;
     const auto mb = std::clamp(settings.rewind_memory_mb, kMinRewindMemoryMb, kMaxRewindMemoryMb);
     m_config.max_memory_bytes = static_cast<std::size_t>(mb) * kBytesPerMiB;
@@ -533,6 +539,11 @@ void CCrashBackupFeature::Disable()
 
 void CCrashBackupFeature::OnSettings(const Settings& settings)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        SetEnabled(false);
+        return;
+    }
     m_interval_minutes = std::max(0, settings.crash_backup_minutes);
     SetEnabled(m_interval_minutes > 0);
     if (IsEnabled() && m_eligible_session && !m_owns_session && !m_recovery_open)
@@ -799,6 +810,11 @@ void CAutoSaveAreaFeature::Disable()
 
 void CAutoSaveAreaFeature::OnSettings(const Settings& settings)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        SetEnabled(false);
+        return;
+    }
     SetEnabled(settings.auto_save_area);
 }
 

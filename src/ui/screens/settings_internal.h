@@ -82,5 +82,6 @@ void BuildCategorySubView(OverlayState& ov, Settings& st, ui::Model& model);
 [[nodiscard]] bool CanManageMods(const OverlayState& ov) noexcept;
 void BuildModsSubView(OverlayState& ov, ui::Model& model);
 void BuildModStoreSubView(OverlayState& ov, ui::Model& model);
+void PollModStore(OverlayState& ov);
 
 }

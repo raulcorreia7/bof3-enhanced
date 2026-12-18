@@ -19,6 +19,7 @@ enum class SettingType : std::uint8_t
     IntRange,
     FloatRange,
     String,
+    StringList,
     Path,
 };
 
@@ -106,6 +107,8 @@ struct SettingSpec
     void (*set_float)(Settings&, float) = nullptr;
     std::string (*get_string)(const Settings&) = nullptr;
     void (*set_string)(Settings&, std::string_view) = nullptr;
+    std::vector<std::string> (*get_string_list)(const Settings&) = nullptr;
+    void (*set_string_list)(Settings&, std::vector<std::string>) = nullptr;
     int (*normalize_int)(std::int64_t) = nullptr;
 };
 

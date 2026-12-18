@@ -351,7 +351,7 @@ bool IsQualityOfLifeRow(const SettingSpec& spec, const Settings& st, bool vanill
     static constexpr std::array<std::string_view, 3> kTopLevelElsewhere = {
         "message_speed",
         "fast_forward_speed",
-        "mute_fast_forward",
+        "fast_forward_audio",
     };
     const bool is_loading_perf =
         spec.section == "gameplay" && (spec.key == "loading_turbo" || spec.key == "asset_cache" ||

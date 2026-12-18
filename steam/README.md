@@ -36,8 +36,10 @@ checkout you can also run `bash steam/install.sh`. Set `INSTALL_DIR` to change t
 defaults are `~/.local/share/bof3-enhanced` on Linux/macOS and `%LOCALAPPDATA%\bof3-enhanced` on
 Windows.
 
-On Linux the installer also writes the icon and a `bof3-enhanced.desktop` launcher when it can reach
-the repository assets.
+The installer saves the previous install to `bof3-enhanced.previous` before updating; restore it
+with `bash install.sh --rollback` (or `powershell -File install.ps1 -Rollback`). On Linux the
+installer also writes the icon and a `bof3-enhanced.desktop` launcher when it can reach the
+repository assets.
 
 ## Steam Deck
 

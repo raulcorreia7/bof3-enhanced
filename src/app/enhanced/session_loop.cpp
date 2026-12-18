@@ -11,6 +11,7 @@
 #include "base/clock.h"
 #include "base/log.h"
 #include "base/profile.h"
+#include "base/trace.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
@@ -47,8 +48,6 @@ namespace engine
 {
 namespace
 {
-constexpr unsigned kUncappedAudioDecimation = 4U;
-
 int EffectiveMotionMode(const Session& app) noexcept
 {
     if (app.options.vanilla || app.achievements.Hardcore())
@@ -425,6 +424,7 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
+    BOF3_ZONE_SCOPED_N("Session::RunGameStep");
 #ifdef BOF3_MOD_MANAGER
     if (app.mods.TakeStartPending()) [[unlikely]]
     {
@@ -484,6 +484,45 @@ void UpdateSnapshotTimeline(Session& app, machine::Machine& machine, machine::VB
     }
 }
 
+void TraceVBlankEvent(const Session& app, const machine::VBlankStep& step, unsigned audio_factor,
+                      std::int64_t step_ns)
+{
+    constexpr double kNsPerMicrosecond = 1000.0;
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    const psx::AudioStats as = app.live_audio.Stats();
+    core::Trace::Get().Event(
+        "vblank",
+        "vblank={} frame={} sim_us={:.1f} factor={} fill_ms={:.2f} target_ms={:.2f} drc={:.5f} "
+        "under={} over={} rate={} spu_us={:.1f}",
+        step.vsync, step.frame, static_cast<double>(step_ns) / kNsPerMicrosecond, audio_factor,
+        as.ring_fill_ms, as.target_fill_ms, as.drc_ratio, as.underruns, as.overflows,
+        as.device_sample_rate, as.spu_pull_us);
+}
+
+void TracePlanEvent(unsigned speed, bool uncapped, bool loading_turbo, unsigned audio_factor,
+                    unsigned vblanks, bool should_sleep, bool cd_loading)
+{
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    core::Trace::Get().Event(
+        "plan", "speed={} uncapped={} loading_turbo={} factor={} vblanks={} sleep={} loading={}",
+        speed, uncapped, loading_turbo, audio_factor, vblanks, should_sleep, cd_loading);
+}
+
+void TraceTickBegin(unsigned vblanks, unsigned audio_factor)
+{
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    core::Trace::Get().Event("tick_begin", "vblanks={} factor={}", vblanks, audio_factor);
+}
+
 machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
                                   const machine::Pads& pads, unsigned audio_factor)
 {
@@ -524,6 +563,7 @@ machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
         ObserveVBlank(app, machine, step);
         MaybeCaptureBackgroundSnapshots(app, machine, step);
     }
+    TraceVBlankEvent(app, step, audio_factor, step_ns);
     return step;
 }
 
@@ -570,14 +610,8 @@ bool IsFastForwardUncapped(const Session& app)
            (app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped());
 }
 
-unsigned AudioDecimationFor(const Session& app, bool uncapped)
-{
-    const unsigned speed = FastForwardSpeed(app);
-    return (uncapped && speed < kUncappedAudioDecimation) ? kUncappedAudioDecimation : speed;
-}
-
 FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTiming& timing,
-                               unsigned vblanks)
+                               unsigned vblanks, unsigned audio_factor)
 {
     const frontend::VideoStats vs = frontend::GetVideoStats();
     const psx::AudioStats as = app.live_audio.Stats();
@@ -595,6 +629,12 @@ FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTimi
         .gpu_batches = vs.gpu_batches,
         .gpu_tris = vs.gpu_triangles,
         .gpu_hazards = vs.gpu_hazard_flushes,
+        .audio_target_ms = as.target_fill_ms,
+        .audio_drc_ratio = as.drc_ratio,
+        .audio_underruns = as.underruns,
+        .audio_overflows = as.overflows,
+        .device_sample_rate = as.device_sample_rate,
+        .audio_factor = audio_factor,
     };
 }
 
@@ -634,7 +674,7 @@ protected:
     {
         const frontend::PacedTickTiming timing =
             m_loop.EndTick(m_video, m_plan, uncapped, presented);
-        return CaptureFrameSample(app, timing, vblanks);
+        return CaptureFrameSample(app, timing, vblanks, AudioDecimation());
     }
 
     void LogReadyIfFirst(bool presented) { LogFirstFrame(m_first_frame, presented, m_started); }
@@ -720,7 +760,10 @@ public:
         const unsigned speed = m_loading_turbo.active
                                    ? std::max(FastForwardSpeed(app), m_loading_turbo.batch_vblanks)
                                    : FastForwardSpeed(app);
-        m_audio_factor = std::max(AudioDecimationFor(app, m_uncapped_ff), speed);
+        // Uncapped runs are not tied to wall time; their audio is faded out and
+        // discarded until realtime pacing resumes. Capped acceleration decimates
+        // by exactly the per-tick VBlank multiplier.
+        m_audio_factor = m_uncapped_ff ? 0U : speed;
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
@@ -729,6 +772,8 @@ public:
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;
+        TracePlanEvent(speed, m_uncapped_ff, m_loading_turbo.active, m_audio_factor, m_plan.vblanks,
+                       should_sleep, cd_loading);
         return m_plan.vblanks;
     }
 
@@ -754,7 +799,17 @@ public:
             const auto now = std::chrono::steady_clock::now();
             const auto sim_ms = static_cast<float>(
                 std::chrono::duration<double, std::milli>(now - m_plan.sim_start).count());
-            return FrameSample{.total_ms = sim_ms, .sim_ms = sim_ms, .vblanks = vblanks};
+            const psx::AudioStats as = app.live_audio.Stats();
+            return FrameSample{.total_ms = sim_ms,
+                               .sim_ms = sim_ms,
+                               .audio_fill_ms = as.ring_fill_ms,
+                               .vblanks = vblanks,
+                               .audio_target_ms = as.target_fill_ms,
+                               .audio_drc_ratio = as.drc_ratio,
+                               .audio_underruns = as.underruns,
+                               .audio_overflows = as.overflows,
+                               .device_sample_rate = as.device_sample_rate,
+                               .audio_factor = m_audio_factor};
         }
         const FrameSample sample = PresentWithTiming(app, vblanks, m_uncapped_ff, step.presented);
         BOF3_FRAME_MARK();
@@ -823,7 +878,7 @@ public:
         return m_turbo;
     }
 
-    [[nodiscard]] unsigned AudioDecimation() const override { return m_turbo; }
+    [[nodiscard]] unsigned AudioDecimation() const override { return 0U; }
 
     machine::Pads PollInput(Session& app) override { return ResolveScriptOrSoakPads(app, m_pads); }
 
@@ -928,8 +983,10 @@ private:
 
     bool StepVBlanks(unsigned vblanks, machine::VBlankStep& step)
     {
+        BOF3_ZONE_SCOPED_N("Session::StepVBlanks");
         bool any_presented = false;
         const unsigned audio_factor = m_host.AudioDecimation();
+        TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
             const auto step_pads = PollStepInput();

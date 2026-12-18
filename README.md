@@ -42,6 +42,7 @@ bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
 | Start playing, install mods, or solve startup problems              | [Player guide](docs/play.md)              |
 | Find the default controls, change the picture, or locate your saves | [Settings and controls](docs/settings.md) |
 | Verify a download's checksum, provenance and SBOM                   | [Verifying downloads](docs/verifying.md)  |
+| Check for game updates, download releases or install mods           | [Updates and mods](docs/updates.md)       |
 | See what changed between releases                                   | [Changelog](CHANGELOG.md)                 |
 
 ## Modders
@@ -60,13 +61,14 @@ Optional content is distributed through [mod releases](https://github.com/raulco
 | Build from source and run the test suites                                  | [Building](docs/building.md) and [testing](docs/testing.md)                                                                   |
 | Find engine interfaces, understand the port, or inspect a run              | [Architecture](docs/architecture.md), [hook ABI](docs/hook-abi.md), [mod API](docs/mod-api.md) and [observe](docs/observe.md) |
 | Check the design decisions behind quality-of-life features or achievements | [Quality-of-life design](docs/qol.md) and [RetroAchievements probe](docs/retroachievements.md)                                |
+| Measure frame pacing, CPU and memory locally                               | [Benchmarking](docs/benchmarking.md)                                                                                          |
 | Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                                                |
 
 Start from a clean clone:
 
 ```sh
 make setup                                              # fetch the pinned submodules
-make build                                              # build build/linux-x64/bof3-enhanced (dev preset)
+make build                                              # build build/linux-x64/bin/bof3-enhanced (dev preset)
 make run DISC="/path/to/Breath of Fire III (USA).cue"   # run the dev preset binary
 make test                                               # run the unit tests that need no game data
 make check                                              # the full gate: format, build, lint and tests

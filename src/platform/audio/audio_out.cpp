@@ -5,6 +5,7 @@
 
 #include "base/log.h"
 #include "base/math.h"
+#include "base/trace.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
@@ -144,21 +145,23 @@ void AudioOut::PullIntoStream(SDL_AudioStream* stream, int additional_amount)
         return;
     }
     const bool paused = m_paused.load(std::memory_order_acquire);
+    const bool speed_muted = m_speed_muted.load(std::memory_order_acquire);
     const bool muted =
         m_muted.load(std::memory_order_acquire) || m_output_muted.load(std::memory_order_acquire);
-    const float target_gain = (paused || muted) ? 0.0F : m_volume.load(std::memory_order_acquire);
+    const bool frozen = paused || speed_muted;
+    const float target_gain = (frozen || muted) ? 0.0F : m_volume.load(std::memory_order_acquire);
     const bool low_pass = m_low_pass.load(std::memory_order_relaxed);
     if (m_use_float)
     {
         PullTypedIntoStream<float>(
             stream, additional_amount, kBytesPerF32Frame,
-            [&](float* p, std::uint32_t n) { m_resampler.PullFloat(p, n, paused, target_gain); },
+            [&](float* p, std::uint32_t n) { m_resampler.PullFloat(p, n, frozen, target_gain); },
             [&](std::span<float> s) { MixUiSfxFloat(s, muted); }, low_pass);
         return;
     }
     PullTypedIntoStream<std::int16_t>(
         stream, additional_amount, kBytesPerS16Frame,
-        [&](std::int16_t* p, std::uint32_t n) { m_resampler.Pull(p, n, paused, target_gain); },
+        [&](std::int16_t* p, std::uint32_t n) { m_resampler.Pull(p, n, frozen, target_gain); },
         [&](std::span<std::int16_t> s) { MixUiSfxS16(s, muted); }, low_pass);
 }
 
@@ -426,11 +429,33 @@ void AudioOut::Close()
     }
     m_use_float = false;
     m_paused.store(false, std::memory_order_release);
+    m_speed_muted.store(false, std::memory_order_release);
     m_in_background.store(false, std::memory_order_release);
     m_resume_after_background.store(false, std::memory_order_release);
     m_last_step_us.store(0.0F, std::memory_order_release);
     m_active_voices.store(0U, std::memory_order_release);
     m_initialized = false;
+}
+
+bool AudioOut::PrepareSpeedMode(unsigned ff_substeps, int mode)
+{
+    const bool silence = ff_substeps == 0U || (ff_substeps > 1U && mode == 2);
+    if (silence)
+    {
+        // Uncapped/loading turbo cannot follow real time, and Mute is the explicit
+        // fast-forward policy: fade out and discard stale pre-speed audio.
+        if (!m_speed_muted.exchange(true, std::memory_order_acq_rel))
+        {
+            BOF3_TRACE_EVENT("audio_silence", "factor={} mode={}", ff_substeps, mode);
+        }
+        return false;
+    }
+    if (m_speed_muted.exchange(false, std::memory_order_acq_rel))
+    {
+        m_resampler.Flush();
+        BOF3_TRACE_EVENT("audio_resume", "factor={} mode={}", ff_substeps, mode);
+    }
+    return true;
 }
 
 void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned ff_substeps)
@@ -440,36 +465,66 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned
         return;
     }
     const auto frames = static_cast<std::uint32_t>(stereo_samples.size() / kChannels);
-    if (frames == 0U)
+    const int mode = m_ff_audio_mode.load(std::memory_order_relaxed);
+    if (frames == 0U || !PrepareSpeedMode(ff_substeps, mode))
     {
         return;
     }
-    const bool muted = m_muted.load(std::memory_order_acquire);
-    if (ff_substeps > 1U || !muted || m_resampler.FillFrames() < m_resampler.TargetFillFrames())
+    if (ff_substeps > 1U)
     {
-        m_resampler.PushDecimated(stereo_samples.data(), frames, ff_substeps);
+        if (mode == 0)
+        {
+            (void)m_resampler.PushTimeStretched(stereo_samples.data(), frames, ff_substeps);
+        }
+        else
+        {
+            (void)m_resampler.PushDecimated(stereo_samples.data(), frames, ff_substeps);
+        }
+        return;
+    }
+    m_resampler.Push(stereo_samples.data(), frames);
+}
+
+void AudioOut::SetFastForwardAudio(int mode) noexcept
+{
+    const int clamped = core::Clamp(mode, 0, 2);
+    if (m_ff_audio_mode.exchange(clamped, std::memory_order_acq_rel) != clamped)
+    {
+        BOF3_TRACE_EVENT("audio_param", "fast_forward_audio={}", clamped);
     }
 }
 
 void AudioOut::SetVolume(float volume)
 {
-    m_volume.store(core::Clamp(volume, 0.0F, 1.0F), std::memory_order_release);
+    const float clamped = core::Clamp(volume, 0.0F, 1.0F);
+    if (m_volume.exchange(clamped, std::memory_order_acq_rel) != clamped)
+    {
+        BOF3_TRACE_EVENT("audio_param", "volume={:.3f}", clamped);
+    }
 }
 
 void AudioOut::SetLatencyTargetMs(int target_ms)
 {
     m_latency_target_ms = target_ms;
     m_resampler.SetLatencyTargetMs(target_ms);
+    BOF3_TRACE_EVENT("audio_param", "latency_ms={} target_fill_ms={:.2f}", target_ms,
+                     m_resampler.Stats().target_fill_ms);
 }
 
 void AudioOut::SetMuted(bool muted)
 {
-    m_muted.store(muted, std::memory_order_release);
+    if (m_muted.exchange(muted, std::memory_order_acq_rel) != muted)
+    {
+        BOF3_TRACE_EVENT("audio_param", "muted={}", muted ? 1 : 0);
+    }
 }
 
 void AudioOut::SetOutputMuted(bool muted)
 {
-    m_output_muted.store(muted, std::memory_order_release);
+    if (m_output_muted.exchange(muted, std::memory_order_acq_rel) != muted)
+    {
+        BOF3_TRACE_EVENT("audio_param", "output_muted={}", muted ? 1 : 0);
+    }
 }
 
 bool AudioOut::IsOutputMuted() const
@@ -484,6 +539,7 @@ void AudioOut::SetPaused(bool paused)
     {
         return;
     }
+    BOF3_TRACE_EVENT("audio_param", "paused={}", paused ? 1 : 0);
     m_resampler.RequestRefill();
     const std::scoped_lock lock(m_stream_mutex);
     if (!m_stream)
@@ -521,6 +577,7 @@ void AudioOut::SetDeviceName(std::string_view name)
         return;
     }
     m_device_name.assign(name);
+    BOF3_TRACE_EVENT("audio_param", "device={}", name);
     if (m_initialized && !m_output_muted.load(std::memory_order_acquire))
     {
         m_stream.reset();
@@ -668,6 +725,7 @@ psx::AudioStats AudioOut::Stats() const
         .ring_fill_pct = rs.ring_fill_pct,
         .hardware_period_ms = rs.hardware_period_ms,
         .total_latency_ms = rs.total_latency_ms,
+        .target_fill_ms = rs.target_fill_ms,
         .drc_ratio = rs.drc_ratio,
         .spu_pull_us = m_last_step_us.load(std::memory_order_acquire),
         .device_sample_rate = m_resampler.DeviceFreq(),

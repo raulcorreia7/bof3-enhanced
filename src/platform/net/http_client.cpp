@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace platform::net
@@ -11,10 +12,18 @@ namespace
 {
 constexpr std::string_view kHttpsPrefix = "https://";
 constexpr std::string_view kGithubHost = "github.com";
-constexpr std::string_view kGithubReleasePath = "/raulcorreia7/bof3-mods/releases/";
-constexpr std::array<std::string_view, 2> kRedirectHosts = {
+constexpr std::string_view kGithubApiHost = "api.github.com";
+constexpr std::string_view kGithubOwnerPrefix = "/raulcorreia7/";
+constexpr std::array<std::string_view, 4> kReleaseRepos = {
+    "bof3-mods",
+    "bof3-enhanced",
+    "bof3-classic",
+    "bof3-downloads",
+};
+constexpr std::array<std::string_view, 3> kRedirectHosts = {
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
 };
 
 [[nodiscard]] bool HasForbiddenChars(std::string_view text) noexcept
@@ -50,11 +59,48 @@ constexpr std::array<std::string_view, 2> kRedirectHosts = {
     return false;
 }
 
+[[nodiscard]] bool IsAllowedRepoPath(std::string_view path, std::string_view suffix,
+                                     bool require_end) noexcept
+{
+    if (!path.starts_with(kGithubOwnerPrefix))
+    {
+        return false;
+    }
+    const std::string_view owner_path = path.substr(kGithubOwnerPrefix.size());
+    const std::size_t slash = owner_path.find('/');
+    if (slash == std::string_view::npos)
+    {
+        return false;
+    }
+    const std::string_view repo = owner_path.substr(0U, slash);
+    const std::string_view rest = owner_path.substr(slash);
+    const bool known_repo =
+        std::ranges::any_of(kReleaseRepos, [repo](std::string_view name) { return name == repo; });
+    if (!known_repo)
+    {
+        return false;
+    }
+    if (!rest.starts_with(suffix))
+    {
+        return false;
+    }
+    return !require_end || rest.size() == suffix.size();
+}
+
 [[nodiscard]] bool IsAllowedHostAndPath(std::string_view host, std::string_view path) noexcept
 {
     if (host == kGithubHost)
     {
-        return path.starts_with(kGithubReleasePath);
+        return IsAllowedRepoPath(path, "/releases/", false);
+    }
+    if (host == kGithubApiHost)
+    {
+        constexpr std::string_view kReposPrefix = "/repos";
+        if (!path.starts_with(kReposPrefix))
+        {
+            return false;
+        }
+        return IsAllowedRepoPath(path.substr(kReposPrefix.size()), "/releases/latest", true);
     }
     if (std::ranges::find(kRedirectHosts, host) != kRedirectHosts.end())
     {
@@ -65,26 +111,60 @@ constexpr std::array<std::string_view, 2> kRedirectHosts = {
 
 }
 
-bool IsAllowedModStoreUrl(std::string_view url) noexcept
+namespace
+{
+struct ParsedHttpsUrl
+{
+    std::string_view authority;
+    std::string_view path;
+};
+
+[[nodiscard]] std::optional<ParsedHttpsUrl> ParseHttpsUrl(std::string_view url) noexcept
 {
     if (!url.starts_with(kHttpsPrefix) || HasForbiddenChars(url))
     {
-        return false;
+        return std::nullopt;
     }
     const std::string_view rest = url.substr(kHttpsPrefix.size());
     const std::size_t slash = rest.find('/');
     if (slash == std::string_view::npos || slash == 0U)
     {
-        return false;
+        return std::nullopt;
     }
     const std::string_view authority = rest.substr(0, slash);
-    const std::string_view path = rest.substr(slash);
-    if (authority.contains('@') || authority.contains(':') || path.contains("..") ||
-        path.contains('#') || HasEncodedTraversal(path))
+    const std::string_view raw_path = rest.substr(slash);
+    const std::size_t query = raw_path.find('?');
+    const std::string_view path_only = raw_path.substr(0U, query);
+    if (authority.contains('@') || authority.contains(':') || path_only.contains("..") ||
+        raw_path.contains('#') || HasEncodedTraversal(path_only))
     {
-        return false;
+        return std::nullopt;
     }
-    return IsAllowedHostAndPath(authority, path);
+    return ParsedHttpsUrl{.authority = authority, .path = path_only};
+}
+}
+
+bool IsAllowedReleaseUrl(std::string_view url) noexcept
+{
+    const auto parsed = ParseHttpsUrl(url);
+    return parsed && IsAllowedHostAndPath(parsed->authority, parsed->path);
+}
+
+bool IsAllowedUserSourceUrl(std::string_view url) noexcept
+{
+    const auto parsed = ParseHttpsUrl(url);
+    return parsed && parsed->path.starts_with('/');
+}
+
+bool IsAllowedUrl(std::string_view url, UrlPolicy policy) noexcept
+{
+    return policy == UrlPolicy::UserConfigured ? IsAllowedUserSourceUrl(url)
+                                               : IsAllowedReleaseUrl(url);
+}
+
+bool IsAllowedModStoreUrl(std::string_view url) noexcept
+{
+    return IsAllowedReleaseUrl(url);
 }
 
 }

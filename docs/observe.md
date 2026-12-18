@@ -39,21 +39,35 @@ frame for 20 seconds), `3` for a call without a native body, and `4` for a memor
 
 ## report.json (schema 1)
 
-| key          | value                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------ |
-| `schema`     | 1                                                                                                |
-| `status`     | the exit status                                                                                  |
-| `reason`     | one line: `frames reached`, `hang: no frame for 20 s`, the fault or unserved call                |
-| `vblanks`    | VBlanks run                                                                                      |
-| `seed`       | the input seed, 0 for none                                                                       |
-| `images`     | `{vblank, image}` for each program image installed, in order                                     |
-| `display_on` | VBlanks where the display turned on after two VBlanks off (`display:K` anchors)                  |
-| `counts`     | `no_native`, `low_read_sites`                                                                    |
-| `low_reads`  | `{function, host_pc, address, hits}` per instruction that read kernel RAM through a null pointer |
-| `stubs`      | `{name, calls}` for each SDK stub hit                                                            |
-| `frametime`  | `wall_ms_per_presented_frame`, `sim_ms_per_vblank` (`p50`, `p99`), `vblanks_per_tick` histogram  |
-| `stack`      | on a hang: the game thread's pc, then code addresses found on its stack                          |
-| `log_tail`   | the last 20 lines of the log                                                                     |
-| `artifacts`  | `log`, `vram`: paths; `shots`: `{at, vblank, path}`                                              |
+| key          | value                                                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`     | 1                                                                                                                                                                                                     |
+| `status`     | the exit status                                                                                                                                                                                       |
+| `reason`     | one line: `frames reached`, `hang: no frame for 20 s`, the fault or unserved call                                                                                                                     |
+| `vblanks`    | VBlanks run                                                                                                                                                                                           |
+| `seed`       | the input seed, 0 for none                                                                                                                                                                            |
+| `images`     | `{vblank, image}` for each program image installed, in order                                                                                                                                          |
+| `display_on` | VBlanks where the display turned on after two VBlanks off (`display:K` anchors)                                                                                                                       |
+| `counts`     | `no_native`, `low_read_sites`                                                                                                                                                                         |
+| `low_reads`  | `{function, host_pc, address, hits}` per instruction that read kernel RAM through a null pointer                                                                                                      |
+| `stubs`      | `{name, calls}` for each SDK stub hit                                                                                                                                                                 |
+| `frametime`  | `wall_ms_per_presented_frame`, `sim_ms_per_vblank` (`p50`, `p99`, `max`), `host_present_interval_ms` (`p50`, `p99`, `max`), `host_presents`, `host_presents_per_second`, `vblanks_per_tick` histogram |
+| `audio`      | ring fill/target min and max (ms), output rate, DRC ratio min and max, cumulative underruns/overflows, audio factor per tick, and `silent_ticks` for uncapped/loading runs                            |
+| `stack`      | on a hang: the game thread's pc, then code addresses found on its stack                                                                                                                               |
+| `log_tail`   | the last 20 lines of the log                                                                                                                                                                          |
+| `artifacts`  | `log`, `vram`: paths; `shots`: `{at, vblank, path}`                                                                                                                                                   |
 
-`addr2line -f -i -e build/linux-x64/bof3-enhanced ADDR…` names the `stack` addresses.
+`addr2line -f -i -e build/linux-x64/bin/bof3-enhanced ADDR…` names the `stack` addresses.
+
+## Runtime tracing and profiling
+
+Set `BOF3_TRACE=/path/to/trace.tsv` to write a TSV event stream for both Classic and Enhanced:
+monotonic nanoseconds, event kind, and detail. Events cover tick planning (speed, VBlank count,
+catch-up and sleep decisions), each VBlank step (simulation time, audio factor, ring fill, target
+latency, DRC ratio, underruns/overruns, device rate), tick timings, mode silence/resume, and applied
+audio/settings parameters. Tracing is off unless the variable is set and writes only from the main
+thread.
+
+Enhanced builds can also enable the Tracy profiler with `-DBOF3_TRACY=ON`; the same frame stages
+have `BOF3_ZONE_SCOPED_N` zones for deep capture. The `--report` JSON `audio` and `frametime`
+sections remain useful for unattended benchmark comparisons through `tools/bench.py`.

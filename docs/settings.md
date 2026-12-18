@@ -1,5 +1,8 @@
 # Settings and controls
 
+Save states, rewind, suspend and crash backup are disabled in this build; the settings below that
+mention them apply only to developer builds configured with `-DBOF3_SAVE_STATES=ON`.
+
 [Open Settings](#open-settings) · [Controls](#controls) · [Display](#display-and-widescreen) ·
 [Saves](#saves-and-the-overlay) · [Config files](#configuration-files) ·
 [TOML keys](#toml-reference)
@@ -390,7 +393,7 @@ pause_on_focus_loss = false  # Pause simulation when the window loses focus
 fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
 fast_run = false  # Double running speed on the field and world map
 fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
-mute_fast_forward = false  # Silence audio while fast-forwarding
+fast_forward_audio = "time_stretch"  # Audio while fast-forwarding: time_stretch (keep pitch), pitch_shift, or mute
 fairy_speed = 1  # Fairy ticks per frame (1 is retail)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order

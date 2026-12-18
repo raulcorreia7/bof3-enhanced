@@ -123,6 +123,8 @@ struct PacedPlan
 {
     unsigned vblanks = 0U;
     bool slept = false;
+    // Whether the driver owns presentation timing for the tick this plan produced.
+    bool driver_vsync = false;
     core::StepPlan clock_plan{};
     std::int64_t present_interval_ns = 0;
     std::chrono::steady_clock::time_point sim_start{};
@@ -145,11 +147,18 @@ public:
     PacedTickTiming EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped, bool flush);
 
 private:
+    void RefreshDisplayHzCache(std::chrono::steady_clock::time_point now) noexcept;
+    PacedPlan PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult, std::int64_t dt_ns,
+                             bool allow_idle_present);
+
     core::FrameClock m_clock;
     bool m_first_frame = true;
     std::chrono::steady_clock::time_point m_prev_clock_tp{};
     std::chrono::steady_clock::time_point m_prev_frame_tp{};
     std::chrono::steady_clock::time_point m_next_present_tp{};
+    // Display refresh cached at most once per second; SDL queries are too costly per tick.
+    double m_display_hz = 0.0;
+    std::chrono::steady_clock::time_point m_display_hz_tp{};
 };
 
 } // namespace frontend

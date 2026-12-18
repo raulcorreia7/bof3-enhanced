@@ -3,6 +3,7 @@
 #
 #   bash install.sh            # install or update to the newest published release
 #   bash install.sh v0.3.0     # install a specific tag
+#   bash install.sh --rollback # restore the install saved by the last update
 #   INSTALL_DIR=~/games/bof3 bash install.sh
 #   curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
 #
@@ -13,8 +14,15 @@
 set -euo pipefail
 
 REPO="${BOF3_REPO:-raulcorreia7/bof3-enhanced}"
+ROLLBACK=0
 TAG="${1:-}"
+if [ "$TAG" = "--rollback" ]; then
+    ROLLBACK=1
+    TAG="${2:-}"
+fi
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/share/bof3-enhanced}"
+INSTALL_DIR="${INSTALL_DIR%/}"
+BACKUP_DIR="${INSTALL_DIR}.previous"
 RAW_BASE="${BOF3_RAW_BASE:-https://raw.githubusercontent.com/$REPO/main/steam}"
 
 case "$(uname -s)" in
@@ -34,6 +42,21 @@ case "$(uname -m)" in
         ;;
 esac
 target="$os-$arch"
+
+if [ "$ROLLBACK" = 1 ]; then
+    if [ ! -d "$BACKUP_DIR" ]; then
+        echo "install.sh: no previous install to restore at $BACKUP_DIR" >&2
+        exit 1
+    fi
+    rm -rf "${INSTALL_DIR}.rollback-tmp"
+    if [ -d "$INSTALL_DIR" ]; then
+        mv "$INSTALL_DIR" "${INSTALL_DIR}.rollback-tmp"
+    fi
+    mv "$BACKUP_DIR" "$INSTALL_DIR"
+    rm -rf "${INSTALL_DIR}.rollback-tmp"
+    echo "Restored the previous install in $INSTALL_DIR"
+    exit 0
+fi
 
 for tool in curl tar; do
     command -v "$tool" >/dev/null 2>&1 || { echo "install.sh: need $tool" >&2; exit 1; }
@@ -104,6 +127,11 @@ if [ -z "$inner" ]; then
     exit 1
 fi
 mkdir -p "$INSTALL_DIR"
+if [ -f "$INSTALL_DIR/bof3-enhanced" ]; then
+    # Keep the install that was working before this update so --rollback can restore it.
+    rm -rf "$BACKUP_DIR"
+    cp -a "$INSTALL_DIR" "$BACKUP_DIR"
+fi
 # Merge over the old install: every shipped file, binaries included, is replaced by the new one.
 cp -a "$inner/." "$INSTALL_DIR/"
 chmod +x "$INSTALL_DIR/bof3-enhanced" 2>/dev/null || true
@@ -134,7 +162,7 @@ if [ "$os" = linux ]; then
     update-desktop-database "$apps" 2>/dev/null || true
 fi
 
-echo "Installed $target. Launch with:"
+echo "Installed $target (previous install saved at $BACKUP_DIR). Launch with:"
 if [ "$os" = linux ]; then
     echo "  the 'Breath of Fire III Enhanced' menu entry, or"
 fi

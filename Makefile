@@ -5,6 +5,7 @@ PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(R
 PACKAGE_DIR := build/$(PACKAGE_PRESET)
 PACKAGE_DIST_DIR := $(PACKAGE_DIR)/dist
 BUILD_DIR := build/$(PRESET)
+GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
@@ -26,14 +27,14 @@ KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup sync decomp-bump release build pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run test format format-check check-luau lint check-boundaries check slice sim soak doctor clean distclean
+.PHONY: help presets setup sync decomp-bump debug build release tests test pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
 	@echo "bof3-port: the native PC port (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-17s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), BOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR), JOBS=<n>, CHECK=1 (format: verify only),"
+	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), JOBS=<n>, CHECK=1 (format: verify only),"
 	@echo "  CMAKE_ARGS=..., ANDROID_ABI, ANDROID_HOME and ANDROID_NDK_HOME (android), DISC=<.cue or folder> (run, pgo, sim, soak), SEED and FRAMES (soak), SINCE=<ref> (changelog), VERSION=X.Y.Z, TAG=vX.Y.Z (release)."
 
 presets: ## List all OS/arch CMake presets (default PRESET=linux-x64).
@@ -56,17 +57,25 @@ decomp-bump: ## Advance third_party/bof3-decomp to the latest upstream branch.
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 
-build: $(BUILD_DIR)/build.ninja ## Build PRESET (Debug) into build/<preset> and verify headers.
-	cmake --build --preset $(PRESET) --target all all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
+build: $(BUILD_DIR)/build.ninja ## Build the game binary and module for PRESET into build/<preset>/bin.
+	cmake --build --preset $(PRESET) --target bof3-enhanced $(if $(filter android-%,$(PRESET)),,bof3_game_module) $(if $(JOBS),-j $(JOBS))
 
-release: ## Build RELEASE_PRESET (optimized) into build/<release preset>.
+debug: build ## Alias for build (debug preset).
+
+release: ## Build the optimized game binary for RELEASE_PRESET into build/<release preset>/bin.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
+
+headers: $(BUILD_DIR)/build.ninja ## Verify interface header sets for PRESET.
+	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
+
+tests: $(BUILD_DIR)/build.ninja ## Build all test binaries for PRESET into build/<preset>/tests.
+	cmake --build --preset $(PRESET) $(if $(JOBS),-j $(JOBS))
 
 pgo: ## Train PGO on the suite routes and build the optimized Release binary.
 	rm -rf build/pgo-gen build/pgo-use
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-gen -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=GENERATE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
 	cmake --build build/pgo-gen --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
-	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/train
+	python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/observe/train
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-use -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=USE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
 	cmake --build build/pgo-use --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
 
@@ -118,19 +127,22 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and set the CMake versio
 
 ##@ Run and test
 run: build ## Run the game: DISC=<.cue or extracted folder>.
-	$(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
+	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 
-test: build ## Run the unit tests that need no game data.
+test: tests ## Build and run the unit tests that need no game data.
 	ctest --preset $(PRESET) --output-on-failure $(if $(JOBS),-j $(JOBS))
 
-slice: build ## Boot to the title screen on your disc (BOF3_DISC=.cue, BOF3_TREE=folder).
-	python3 tools/simulate.py --suite slice --binary $(BUILD_DIR)/bof3-enhanced --out $(BUILD_DIR)/observe/slice
+slice: build ## Boot to the title screen on your disc (DISC=.cue, BOF3_TREE=folder).
+	python3 tools/simulate.py --suite slice --binary $(GAME_BIN) --out $(BUILD_DIR)/observe/slice
 
 sim: build ## Run the quick simulation cases (tools/simulate.py --list shows all).
-	python3 tools/simulate.py --suite all --tier quick --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
+	python3 tools/simulate.py --suite all --tier quick --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
 
 soak: build ## Run random input headless (DISC, SEED=1, FRAMES=6000).
-	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(BUILD_DIR)/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
+	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
+
+bench: build ## Run local gameplay benchmarks (DISC=..., BENCH_ARGS=...).
+	python3 tools/bench.py --binary $(GAME_BIN) --out $(BUILD_DIR)/bench $(if $(DISC),--disc "$(DISC)") $(BENCH_ARGS)
 
 ##@ Check
 format-check:
@@ -172,12 +184,13 @@ lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run clang-tidy, ru
 	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi
 	python3 tools/lint.py --build $(BUILD_DIR) $(if $(JOBS),--jobs $(JOBS))
 
-check: ## The full gate: format check, build, lint, tests, and slice when BOF3_DISC is set.
+check: ## The full gate: format check, build, lint, tests, and slice when DISC is set.
 	$(MAKE) format CHECK=1
 	$(MAKE) build
+	$(MAKE) headers
 	$(MAKE) lint
 	$(MAKE) test
-	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3-enhanced ]; then $(MAKE) slice; fi
+	@if [ -n "$(DISC)" ] && [ -x $(GAME_BIN) ]; then $(MAKE) slice DISC="$(DISC)"; fi
 
 ##@ Housekeeping
 doctor: ## Report host tools, submodules, decomp and disc status.

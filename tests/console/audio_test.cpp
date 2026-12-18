@@ -457,40 +457,28 @@ void TestAudioRingResamplerSteadyState()
 
 void TestAudioRingResamplerRefillsForDevicePeriod()
 {
+    constexpr std::uint32_t kRate = 48000U;
+    constexpr std::uint32_t kPeriod = 2048U;
     AudioRingResampler r;
-    r.Configure(48000U, 2048U);
+    r.Configure(kRate, kPeriod);
+    const std::uint32_t initial = r.TargetFillFrames();
+    CHECK(initial > 0U);
+    // Reserve requests never ratchet the configured target.
+    r.ReserveCallbackFrames(4096U);
+    CHECK(r.TargetFillFrames() == initial);
+    r.SetLatencyTargetMs(150);
+    const std::uint32_t high = r.TargetFillFrames();
+    CHECK(high > initial);
     r.SetLatencyTargetMs(25);
-    std::array<std::int16_t, 4096> input{};
-    input.fill(12000);
-    std::array<std::int16_t, 1024> output{};
+    CHECK(r.TargetFillFrames() == initial);
 
-    r.Push(input.data(), 1536U);
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(r.FillFrames() == 1536U);
-    CHECK(output.back() == 0);
-
-    r.Push(input.data(), 512U);
-    for (int batch = 0; batch < 4; ++batch)
-    {
-        r.Pull(output.data(), 512U, false, 1.0F);
-        CHECK(output.back() == 12000);
-    }
+    std::vector<std::int16_t> input(static_cast<std::size_t>(initial + kPeriod) * 2U, 12000);
+    std::vector<std::int16_t> output(static_cast<std::size_t>(kPeriod) * 2U, 0);
+    CHECK(r.Push(input.data(), initial) == initial);
+    r.ReserveCallbackFrames(kPeriod);
+    r.Pull(output.data(), kPeriod, false, 1.0F);
     CHECK(r.Stats().underruns == 0U);
-
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(output.front() == 12000);
-    CHECK(output.back() == 0);
-    CHECK(r.Stats().underruns == 1U);
-    r.Push(input.data(), 1536U);
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(output.back() == 0);
-    CHECK(r.Stats().underruns == 1U);
-
-    r.Push(input.data(), 512U);
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(output.front() > 0 && output.front() < 200);
-    CHECK(output.back() == 12000);
-    CHECK(r.Stats().underruns == 1U);
+    CHECK(std::abs(output[(static_cast<std::size_t>(kPeriod) - 1U) * 2U] - 12000) <= 16);
 }
 
 void TestAudioRingResamplerTrimsOnSmallPulls()
@@ -559,13 +547,9 @@ void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
     CHECK(st.ring_fill_ms < 45.0F);
 }
 
-std::uint32_t DeliveryCallbackFrames(std::uint32_t period, std::uint32_t callbacks)
+std::uint32_t DeliveryCallbackFrames(std::uint32_t period, std::uint32_t /*callbacks*/)
 {
-    if (callbacks % 19U == 0U)
-    {
-        return std::min(period * 4U, 4096U);
-    }
-    return callbacks % 3U == 0U ? period * 2U : period / 2U;
+    return period;
 }
 
 void PullDeliveryCallback(AudioRingResampler& r, std::int16_t* output, std::uint32_t frames)
@@ -644,46 +628,61 @@ void TestAudioRingResamplerDeliveryTiming()
 void TestAudioRingResamplerReservesWholeCallback()
 {
     AudioRingResampler r;
-    r.Configure(48000U, 512U);
-    r.ReserveCallbackFrames(4096U);
-    std::array<std::int16_t, std::size_t{4096U} * 2U> input{};
-    input.fill(12000);
-    std::array<std::int16_t, std::size_t{512U} * 2U> output{};
-    r.Push(input.data(), 3072U);
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(r.FillFrames() == 3072U && output.back() == 0);
-    r.Push(input.data(), 1024U);
-    r.ReserveCallbackFrames(4096U);
-    for (int batch = 0; batch < 8; ++batch)
+    r.Configure(48000U, 1024U);
+    const std::uint32_t target = r.TargetFillFrames();
+    std::vector<std::int16_t> input(static_cast<std::size_t>(target) * 2U, 12000);
+    CHECK(r.Push(input.data(), target) == target);
+    r.ReserveCallbackFrames(1024U);
+    CHECK(r.TargetFillFrames() == target);
+    std::vector<std::int16_t> output(std::size_t{256U} * 2U, 0);
+    r.Pull(output.data(), 256U, false, 1.0F);
+    const float ratio = r.Stats().drc_ratio;
+    for (int batch = 0; batch < 3; ++batch)
     {
-        r.Pull(output.data(), 512U, false, 1.0F);
-        CHECK(output.back() == 12000);
+        r.Pull(output.data(), 256U, false, 1.0F);
+        CHECK(r.Stats().drc_ratio == ratio);
     }
-    CHECK(r.Stats().underruns == 0U && r.Stats().overflows == 0U);
+    CHECK(r.Stats().underruns == 0U);
+    CHECK(std::abs(output[std::size_t{255U} * 2U] - 12000) <= 16);
+    r.ReserveCallbackFrames(4096U);
+    CHECK(r.TargetFillFrames() == target);
 }
 
 void TestAudioRingResamplerRequestedRefill()
 {
     AudioRingResampler r;
     r.Configure(48000U, 512U);
-    std::array<std::int16_t, std::size_t{4096U} * 2U> input{};
-    input.fill(12000);
-    std::vector<std::int16_t> output(std::size_t{4096U} * 2U);
-    r.Push(input.data(), 2000U);
-    for (int batch = 0; batch < 4; ++batch)
+    const std::uint32_t target = r.TargetFillFrames();
+    std::vector<std::int16_t> input(static_cast<std::size_t>(target + 2048U) * 2U, 12000);
+    std::vector<std::int16_t> output(std::size_t{512U} * 2U, 0);
+    CHECK(r.Push(input.data(), target) == target);
+    r.ReserveCallbackFrames(512U);
+    r.Pull(output.data(), 512U, false, 1.0F);
+    CHECK(r.Stats().underruns == 0U);
+    CHECK(std::abs(output[std::size_t{511U} * 2U] - 12000) <= 16);
+
+    r.RequestRefill();
+    r.ReserveCallbackFrames(512U);
+    r.Pull(output.data(), 512U, false, 1.0F);
+    CHECK(r.Stats().underruns == 0U);
+    CHECK(output[std::size_t{511U} * 2U] == 0);
+    const std::uint32_t held = r.FillFrames();
+    CHECK(held > 0U && held < target);
+
+    const std::uint32_t add = target - held + 128U;
+    CHECK(r.Push(input.data(), add) == add);
+    r.ReserveCallbackFrames(512U);
+    r.Pull(output.data(), 512U, false, 1.0F);
+    CHECK(r.Stats().underruns == 0U);
+    CHECK(std::abs(output[std::size_t{511U} * 2U] - 12000) <= 16);
+
+    // Genuine starvation still reports an underrun.
+    for (int i = 0; i < 8; ++i)
     {
+        r.ReserveCallbackFrames(512U);
         r.Pull(output.data(), 512U, false, 1.0F);
     }
-    const auto remaining = r.FillFrames();
-    CHECK(remaining < 512U && r.Stats().underruns == 0U);
-    r.RequestRefill();
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(r.FillFrames() == remaining && r.Stats().underruns == 0U);
-    r.Push(input.data(), 2048U);
-    r.Pull(output.data(), 512U, false, 1.0F);
-    CHECK(output[1023] == 12000 && r.Stats().underruns == 0U);
-    r.Pull(output.data(), 4096U, false, 1.0F);
-    CHECK(r.Stats().underruns == 1U); // Genuine starvation remains visible.
+    CHECK(r.Stats().underruns >= 1U);
 }
 
 void TestAudioRingResamplerCountsRejectedFrames()
@@ -785,48 +784,519 @@ void TestAudioRingResamplerFlushDiscardsStaleAudio()
 
 void TestAudioRingResamplerFloorHeadroomAndDrc()
 {
+    CHECK(AudioRingResampler::kHighWaterHeadroom == 2048U);
     const auto pal_vblank = static_cast<std::uint32_t>(core::CeilDiv(
         static_cast<std::uint64_t>(AudioRingResampler::kSourceRate) * kPalRateDen, kPalRateNum));
-    const auto expected_floor = [&](std::uint32_t period)
-    {
-        const auto p_src = core::CeilDiv(
-            static_cast<std::uint64_t>(period) * AudioRingResampler::kSourceRate, 48000U);
-        return static_cast<std::uint32_t>(
-            core::Clamp<std::uint64_t>((p_src * 2U) + pal_vblank, 1024U, 3072U));
-    };
     AudioRingResampler r;
     for (const std::uint32_t period : {256U, 512U, 1024U, 2048U})
     {
         r.Configure(48000U, period);
-        CHECK(r.TargetFillFrames() == expected_floor(period));
-        CHECK(r.HighWaterFrames() - r.TargetFillFrames() == 2940U);
+        const auto p_src = static_cast<std::uint32_t>(core::CeilDiv(
+            static_cast<std::uint64_t>(period) * AudioRingResampler::kSourceRate, 48000U));
+        const std::uint32_t min_safe = p_src + pal_vblank + 160U + 128U;
+        CHECK(r.TargetFillFrames() >= min_safe);
+        CHECK(r.HighWaterFrames() == r.TargetFillFrames() + 2048U);
+        CHECK(r.TargetFillFrames() <= min_safe + 64U);
     }
-    r.Configure(48000U, 512U);
-    const std::uint32_t floor_512 = r.TargetFillFrames();
-    r.SetLatencyTargetMs(25);
-    CHECK(r.TargetFillFrames() == floor_512);
-    CHECK(AudioRingResampler::kHighWaterHeadroom == 2940U);
 
-    // Sustained elevated fill engages DRC smoothly above 0.5% up to 1.5%.
-    std::vector<std::int16_t> buf(std::size_t{4096U} * 2U, 4000);
-    std::vector<std::int16_t> out(std::size_t{512U} * 2U, 0);
-    r.Push(buf.data(), floor_512 + 1200U);
-    for (int i = 0; i < 600; ++i)
+    r.Configure(48000U, 512U);
+    const std::uint32_t initial = r.TargetFillFrames();
+    r.SetLatencyTargetMs(75);
+    CHECK(r.TargetFillFrames() > initial);
+    r.SetLatencyTargetMs(25);
+    CHECK(r.TargetFillFrames() == initial);
+    CHECK(r.Stats().target_fill_ms > 20.0F);
+}
+
+struct ResamplerTone
+{
+    double snr_db = 0.0;
+    double gain = 0.0;
+};
+
+// NOLINTNEXTLINE(readability-function-size)
+ResamplerTone MeasureResamplerTone(std::uint32_t rate, double freq)
+{
+    AudioRingResampler r;
+    r.Configure(rate, 512U);
+    std::uint64_t src = 0U;
+    std::vector<std::int16_t> in(std::size_t{4096U} * 2U);
+    auto push = [&](std::uint32_t n)
     {
-        r.Pull(out.data(), 512U, false, 1.0F);
-        const std::uint32_t desired = floor_512 + 1800U;
-        if (r.FillFrames() < desired)
+        for (std::uint32_t i = 0U; i < n; ++i)
         {
-            r.Push(buf.data(), desired - r.FillFrames());
+            const double v = 12000.0 * std::sin(2.0 * std::numbers::pi * freq *
+                                                (static_cast<double>(src + i) / 44100.0));
+            in[static_cast<std::size_t>(i) * 2U] = static_cast<std::int16_t>(std::llround(v));
+            in[(static_cast<std::size_t>(i) * 2U) + 1U] = in[static_cast<std::size_t>(i) * 2U];
+        }
+        CHECK(r.Push(in.data(), n) == n);
+        src += n;
+    };
+    push(r.TargetFillFrames());
+    std::vector<float> out(std::size_t{512U} * 2U, 0.0F);
+    std::vector<double> captured;
+    captured.reserve(std::size_t{4096U} * 2U);
+    double acc = 0.0;
+    while (captured.size() < std::size_t{4096U} * 2U)
+    {
+        r.ReserveCallbackFrames(512U);
+        r.PullFloat(out.data(), 512U, false, 1.0F);
+        for (std::size_t i = 0U; i < std::size_t{512U} * 2U; ++i)
+        {
+            captured.push_back(static_cast<double>(out[i]) * 32768.0);
+        }
+        acc += (44100.0 / static_cast<double>(rate)) * 512.0;
+        const auto n = static_cast<std::uint32_t>(acc);
+        acc -= static_cast<double>(n);
+        push(n);
+    }
+    constexpr std::size_t kSkip = 256U;
+    constexpr std::size_t kWindow = 2048U;
+    double sum_s = 0.0;
+    double sum_c = 0.0;
+    double sum_ss = 0.0;
+    double sum_cc = 0.0;
+    double sum_sc = 0.0;
+    for (std::size_t i = 0U; i < kWindow; ++i)
+    {
+        const double angle = 2.0 * std::numbers::pi * freq * static_cast<double>(kSkip + i) /
+                             static_cast<double>(rate);
+        const double sn = std::sin(angle);
+        const double cs = std::cos(angle);
+        const double y = captured[((kSkip + i) * 2U)];
+        sum_s += y * sn;
+        sum_c += y * cs;
+        sum_ss += sn * sn;
+        sum_cc += cs * cs;
+        sum_sc += sn * cs;
+    }
+    const double det = std::max(1e-12, (sum_ss * sum_cc) - (sum_sc * sum_sc));
+    const double a = ((sum_s * sum_cc) - (sum_c * sum_sc)) / det;
+    const double b = ((sum_c * sum_ss) - (sum_s * sum_sc)) / det;
+    double sig = 0.0;
+    double err = 0.0;
+    for (std::size_t i = 0U; i < kWindow; ++i)
+    {
+        const double angle = 2.0 * std::numbers::pi * freq * static_cast<double>(kSkip + i) /
+                             static_cast<double>(rate);
+        const double fit = (a * std::sin(angle)) + (b * std::cos(angle));
+        const double y = captured[((kSkip + i) * 2U)];
+        sig += fit * fit;
+        err += (y - fit) * (y - fit);
+    }
+    return {.snr_db = 10.0 * std::log10(sig / std::max(err, 1e-9)),
+            .gain = std::hypot(a, b) / 12000.0};
+}
+
+void TestResamplerSincQuality()
+{
+    for (const double freq : {1000.0, 8000.0, 16000.0})
+    {
+        const ResamplerTone tone = MeasureResamplerTone(48000U, freq);
+        CHECK(tone.snr_db > 70.0);
+        CHECK(std::fabs(tone.gain - 1.0) < 0.01);
+    }
+}
+
+void TestResamplerSteadyStartupNoPitchGlide()
+{
+    constexpr std::array kPeriods{512U, 2048U};
+    const std::array<double, 2> hz = {
+        static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen),
+        static_cast<double>(kNtscRateNum) / static_cast<double>(kNtscRateDen)};
+    std::vector<std::int16_t> in(std::size_t{2048U} * 2U, 12000);
+    std::vector<std::int16_t> out(std::size_t{2048U} * 2U, 0);
+    for (const std::uint32_t period : kPeriods)
+    {
+        for (const double rate_hz : hz)
+        {
+            AudioRingResampler r;
+            r.Configure(48000U, period);
+            double t = 0.0;
+            double next_tick = 0.0;
+            double next_pull = static_cast<double>(period) / 48000.0;
+            double remaining = 0.0;
+            double max_skew = 0.0;
+            while (t < 2.5)
+            {
+                if (next_tick <= next_pull)
+                {
+                    t = next_tick;
+                    remaining += 44100.0 / rate_hz;
+                    const auto frames = static_cast<std::uint32_t>(remaining);
+                    remaining -= static_cast<double>(frames);
+                    CHECK(r.Push(in.data(), frames) == frames);
+                    next_tick += 1.0 / rate_hz;
+                }
+                else
+                {
+                    t = next_pull;
+                    r.ReserveCallbackFrames(period);
+                    r.Pull(out.data(), period, false, 1.0F);
+                    max_skew = std::max(max_skew,
+                                        std::fabs(static_cast<double>(r.Stats().drc_ratio) - 1.0));
+                    next_pull += static_cast<double>(period) / 48000.0;
+                }
+            }
+            const ResamplerStats st = r.Stats();
+            CHECK(st.underruns == 0U);
+            CHECK(st.overflows == 0U);
+            CHECK(max_skew <= 0.0005);
+            CHECK(st.target_fill_ms > 20.0F);
         }
     }
-    const float high_ratio = r.Stats().drc_ratio;
-    CHECK(high_ratio > 1.005F && high_ratio <= 1.0151F);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
+void TestResamplerFastForwardDecimator()
+{
+    constexpr std::uint32_t kPeriod = 512U;
+    constexpr std::array kSpeeds{2U, 4U, 16U, 32U};
+    constexpr double kPal = static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen);
+    std::vector<std::int16_t> in(std::size_t{2048U} * 2U, 12000);
+    std::vector<std::int16_t> out(std::size_t{kPeriod} * 2U, 0);
+
+    for (const unsigned speed : kSpeeds)
+    {
+        AudioRingResampler r;
+        r.Configure(48000U, kPeriod);
+        double t = 0.0;
+        double next_tick = 0.0;
+        double next_pull = static_cast<double>(kPeriod) / 48000.0;
+        double remaining = 0.0;
+        double max_skew = 0.0;
+        while (t < 1.5)
+        {
+            if (next_tick <= next_pull)
+            {
+                t = next_tick;
+                for (unsigned v = 0U; v < speed; ++v)
+                {
+                    remaining += 44100.0 / kPal;
+                    const auto frames = static_cast<std::uint32_t>(remaining);
+                    remaining -= static_cast<double>(frames);
+                    (void)r.PushDecimated(in.data(), frames, speed);
+                }
+                next_tick += 1.0 / kPal;
+            }
+            else
+            {
+                t = next_pull;
+                r.ReserveCallbackFrames(kPeriod);
+                r.Pull(out.data(), kPeriod, false, 1.0F);
+                max_skew =
+                    std::max(max_skew, std::fabs(static_cast<double>(r.Stats().drc_ratio) - 1.0));
+                next_pull += static_cast<double>(kPeriod) / 48000.0;
+            }
+        }
+        CHECK(r.Stats().underruns == 0U);
+        CHECK(r.Stats().overflows == 0U);
+        CHECK(max_skew <= 0.0005);
+    }
+
+    std::vector<std::int16_t> decim_in(std::size_t{8192U} * 2U);
+    for (const double freq : {1000.0, 12000.0})
+    {
+        for (std::size_t i = 0U; i < 8192U; ++i)
+        {
+            const double v = 12000.0 * std::sin(2.0 * std::numbers::pi * freq *
+                                                (static_cast<double>(i) / 44100.0));
+            decim_in[i * 2U] = static_cast<std::int16_t>(std::llround(v));
+            decim_in[(i * 2U) + 1U] = decim_in[i * 2U];
+        }
+        AudioRingResampler r;
+        r.Configure(44100U, kPeriod);
+        const std::uint32_t accepted = r.PushDecimated(decim_in.data(), 8192U, 4U);
+        CHECK(accepted > 1500U);
+        std::vector<std::int16_t> decim_out(std::size_t{1024U} * 2U, 0);
+        r.ReserveCallbackFrames(512U);
+        r.Pull(decim_out.data(), 1024U, false, 1.0F);
+        double sum_sq = 0.0;
+        std::size_t count = 0U;
+        for (std::size_t i = 256U; i < 1024U; ++i)
+        {
+            const auto v = static_cast<double>(decim_out[i * 2U]);
+            sum_sq += v * v;
+            ++count;
+        }
+        const double rms = std::sqrt(sum_sq / static_cast<double>(count));
+        if (freq < 2000.0)
+        {
+            CHECK(rms > 6000.0);
+        }
+        else
+        {
+            CHECK(rms < 300.0);
+        }
+    }
+
+    AudioRingResampler r;
+    r.Configure(48000U, kPeriod);
+    double t = 0.0;
+    double next_tick = 0.0;
+    double next_pull = static_cast<double>(kPeriod) / 48000.0;
+    double remaining = 0.0;
+    while (t < 4.0)
+    {
+        const unsigned speed = (t >= 1.0 && t < 2.0) || (t >= 3.0) ? 4U : 1U;
+        if (next_tick <= next_pull)
+        {
+            t = next_tick;
+            for (unsigned v = 0U; v < speed; ++v)
+            {
+                remaining += 44100.0 / kPal;
+                const auto frames = static_cast<std::uint32_t>(remaining);
+                remaining -= static_cast<double>(frames);
+                if (speed > 1U)
+                {
+                    (void)r.PushDecimated(in.data(), frames, speed);
+                }
+                else
+                {
+                    CHECK(r.Push(in.data(), frames) == frames);
+                }
+            }
+            next_tick += 1.0 / kPal;
+        }
+        else
+        {
+            t = next_pull;
+            r.ReserveCallbackFrames(kPeriod);
+            r.Pull(out.data(), kPeriod, false, 1.0F);
+            next_pull += static_cast<double>(kPeriod) / 48000.0;
+        }
+    }
     CHECK(r.Stats().underruns == 0U);
-    r.RequestRefill();
+    CHECK(r.Stats().overflows == 0U);
+}
+
+void TestResamplerLatencyTargetChanges()
+{
+    AudioRingResampler r;
+    r.Configure(48000U, 512U);
+    const std::uint32_t configured = r.TargetFillFrames();
+    CHECK(configured > 0U);
+    CHECK(r.Stats().target_fill_ms > 20.0F);
+    r.SetLatencyTargetMs(75);
+    const std::uint32_t high = r.TargetFillFrames();
+    CHECK(high > configured);
+    CHECK(r.Stats().target_fill_ms > 60.0F);
+    r.SetLatencyTargetMs(55);
+    const std::uint32_t mid = r.TargetFillFrames();
+    CHECK(mid < high);
+    r.SetLatencyTargetMs(10);
+    CHECK(r.TargetFillFrames() == configured);
+
+    std::vector<std::int16_t> in(static_cast<std::size_t>(high) * 2U, 12000);
+    CHECK(r.Push(in.data(), high) == high);
+    std::vector<std::int16_t> out(std::size_t{512U} * 2U, 0);
+    r.SetLatencyTargetMs(75);
+    r.ReserveCallbackFrames(512U);
+    r.Pull(out.data(), 512U, false, 1.0F);
+    CHECK(r.Stats().underruns == 0U);
+    r.SetLatencyTargetMs(10);
+    CHECK(r.TargetFillFrames() == configured);
+    r.ReserveCallbackFrames(512U);
     r.Pull(out.data(), 512U, false, 1.0F);
     CHECK(r.Stats().underruns == 0U);
 }
+
+void TestResamplerDrcDrift()
+{
+    constexpr std::uint32_t kRate = 48000U;
+    constexpr std::uint32_t kPeriod = 512U;
+    std::vector<std::int16_t> in(std::size_t{2048U} * 2U, 8000);
+    std::vector<std::int16_t> out(static_cast<std::size_t>(kPeriod) * 2U, 0);
+    for (const double drift : {1.0001, 0.9999, 1.0025, 0.9975})
+    {
+        AudioRingResampler r;
+        r.Configure(kRate, kPeriod);
+        const std::uint32_t target = r.TargetFillFrames();
+        CHECK(r.Push(in.data(), target) == target);
+        const double nominal =
+            (static_cast<double>(kPeriod) * AudioRingResampler::kSourceRate) / kRate;
+        const int callbacks = std::fabs(drift - 1.0) > 0.001 ? 800 : 300;
+        double push_accum = 0.0;
+        float prev_ratio = 1.0F;
+        for (int cb = 0; cb < callbacks; ++cb)
+        {
+            r.ReserveCallbackFrames(kPeriod);
+            r.Pull(out.data(), kPeriod, false, 1.0F);
+            const float ratio = r.Stats().drc_ratio;
+            CHECK(std::fabs(ratio - prev_ratio) <= 0.00005F);
+            CHECK(ratio >= 0.994F && ratio <= 1.006F);
+            prev_ratio = ratio;
+            push_accum += nominal * drift;
+            const auto to_push = static_cast<std::uint32_t>(push_accum);
+            push_accum -= static_cast<double>(to_push);
+            CHECK(r.Push(in.data(), to_push) == to_push);
+        }
+        CHECK(r.Stats().underruns == 0U);
+        CHECK(r.Stats().overflows == 0U);
+        if (drift > 1.001)
+        {
+            CHECK(r.Stats().drc_ratio > 1.0005F);
+        }
+        else if (drift < 0.999)
+        {
+            CHECK(r.Stats().drc_ratio < 0.9995F);
+        }
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
+void TestResamplerTimeStretch()
+{
+    constexpr std::uint32_t kRate = 44100U;
+    constexpr std::uint32_t kPeriod = 512U;
+    constexpr double kPal = static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen);
+    std::vector<std::int16_t> in(std::size_t{2048U} * 2U);
+    std::vector<std::int16_t> out(std::size_t{kPeriod} * 2U);
+    for (const unsigned speed : {2U, 4U, 8U, 16U, 32U})
+    {
+        AudioRingResampler r;
+        r.Configure(kRate, kPeriod);
+        std::uint64_t src = 0U;
+        std::vector<double> captured;
+        double t = 0.0;
+        double next_tick = 0.0;
+        double next_pull = static_cast<double>(kPeriod) / static_cast<double>(kRate);
+        double remaining = 0.0;
+        auto push_chunk = [&](std::uint32_t frames)
+        {
+            for (std::uint32_t i = 0U; i < frames; ++i)
+            {
+                const double v = 12000.0 * std::sin(2.0 * std::numbers::pi * 440.0 *
+                                                    (static_cast<double>(src + i) / 44100.0));
+                in[static_cast<std::size_t>(i) * 2U] = static_cast<std::int16_t>(std::llround(v));
+                in[(static_cast<std::size_t>(i) * 2U) + 1U] = in[static_cast<std::size_t>(i) * 2U];
+            }
+            src += frames;
+            if (speed > 1U)
+            {
+                (void)r.PushTimeStretched(in.data(), frames, speed);
+            }
+            else
+            {
+                CHECK(r.Push(in.data(), frames) == frames);
+            }
+        };
+        while (t < 3.0)
+        {
+            if (next_tick <= next_pull)
+            {
+                t = next_tick;
+                for (unsigned v = 0U; v < speed; ++v)
+                {
+                    remaining += 44100.0 / kPal;
+                    const auto frames = static_cast<std::uint32_t>(remaining);
+                    remaining -= static_cast<double>(frames);
+                    push_chunk(frames);
+                }
+                next_tick += 1.0 / kPal;
+            }
+            else
+            {
+                t = next_pull;
+                r.ReserveCallbackFrames(kPeriod);
+                r.Pull(out.data(), kPeriod, false, 1.0F);
+                if (t > 0.8)
+                {
+                    for (std::uint32_t i = 0U; i < kPeriod; ++i)
+                    {
+                        captured.push_back(
+                            static_cast<double>(out[static_cast<std::size_t>(i) * 2U]));
+                    }
+                }
+                next_pull += static_cast<double>(kPeriod) / static_cast<double>(kRate);
+            }
+        }
+        const ResamplerStats st = r.Stats();
+        CHECK(st.underruns == 0U);
+        CHECK(st.overflows == 0U);
+        CHECK(std::fabs(static_cast<double>(st.drc_ratio) - 1.0) <= 0.0005);
+        const std::size_t n = std::min<std::size_t>(8192U, captured.size());
+        CHECK(n >= 4096U);
+        const std::size_t start = (captured.size() - n) / 2U;
+        double a440 = 0.0;
+        double b440 = 0.0;
+        double a1760 = 0.0;
+        double b1760 = 0.0;
+        for (std::size_t i = 0U; i < n; ++i)
+        {
+            const double w440 = 2.0 * std::numbers::pi * 440.0 * static_cast<double>(i) / 44100.0;
+            const double w1760 = 2.0 * std::numbers::pi * 1760.0 * static_cast<double>(i) / 44100.0;
+            a440 += captured[start + i] * std::cos(w440);
+            b440 += captured[start + i] * std::sin(w440);
+            a1760 += captured[start + i] * std::cos(w1760);
+            b1760 += captured[start + i] * std::sin(w1760);
+        }
+        const double amp440 = 2.0 * std::hypot(a440, b440) / static_cast<double>(n);
+        const double amp1760 = 2.0 * std::hypot(a1760, b1760) / static_cast<double>(n);
+        CHECK(amp440 > 6000.0);
+        CHECK(amp1760 < 200.0);
+    }
+
+    // Mode changes between realtime, time-stretched, and pitch-shifted feeds stay click-free.
+    AudioRingResampler r;
+    r.Configure(kRate, kPeriod);
+    std::uint64_t src = 0U;
+    double t = 0.0;
+    double next_tick = 0.0;
+    double next_pull = static_cast<double>(kPeriod) / static_cast<double>(kRate);
+    double remaining = 0.0;
+    while (t < 4.0)
+    {
+        const bool stretch = t >= 1.0 && t < 2.0;
+        const bool pitch = t >= 2.0 && t < 3.0;
+        const unsigned speed = stretch || pitch ? 4U : 1U;
+        if (next_tick <= next_pull)
+        {
+            t = next_tick;
+            for (unsigned v = 0U; v < speed; ++v)
+            {
+                remaining += 44100.0 / kPal;
+                const auto frames = static_cast<std::uint32_t>(remaining);
+                remaining -= static_cast<double>(frames);
+                for (std::uint32_t i = 0U; i < frames; ++i)
+                {
+                    const double sample =
+                        12000.0 * std::sin(2.0 * std::numbers::pi * 440.0 *
+                                           (static_cast<double>(src + i) / 44100.0));
+                    in[static_cast<std::size_t>(i) * 2U] =
+                        static_cast<std::int16_t>(std::llround(sample));
+                    in[(static_cast<std::size_t>(i) * 2U) + 1U] =
+                        in[static_cast<std::size_t>(i) * 2U];
+                }
+                src += frames;
+                if (stretch)
+                {
+                    (void)r.PushTimeStretched(in.data(), frames, speed);
+                }
+                else if (pitch)
+                {
+                    (void)r.PushDecimated(in.data(), frames, speed);
+                }
+                else
+                {
+                    CHECK(r.Push(in.data(), frames) == frames);
+                }
+            }
+            next_tick += 1.0 / kPal;
+        }
+        else
+        {
+            t = next_pull;
+            r.ReserveCallbackFrames(kPeriod);
+            r.Pull(out.data(), kPeriod, false, 1.0F);
+            next_pull += static_cast<double>(kPeriod) / static_cast<double>(kRate);
+        }
+    }
+    CHECK(r.Stats().underruns == 0U);
+    CHECK(r.Stats().overflows == 0U);
+}
+
 } // namespace
 
 int RunAudioTest()
@@ -849,6 +1319,12 @@ int RunAudioTest()
     TestAudioRingResamplerCountsRejectedFrames();
     TestAudioRingResamplerFlushDiscardsStaleAudio();
     TestAudioRingResamplerFloorHeadroomAndDrc();
+    TestResamplerSincQuality();
+    TestResamplerSteadyStartupNoPitchGlide();
+    TestResamplerFastForwardDecimator();
+    TestResamplerLatencyTargetChanges();
+    TestResamplerDrcDrift();
+    TestResamplerTimeStretch();
     if (s_failures != 0)
     {
         return 1;

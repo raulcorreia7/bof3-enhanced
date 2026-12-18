@@ -1,5 +1,6 @@
 #include "engine/settings/settings_table.h"
 
+#include "engine/feature_flags.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 
@@ -152,6 +153,19 @@ std::vector<SettingSpec> BuildCombinedSettingsTable()
     {
         combined.insert(combined.end(), group.begin(), group.end());
     }
+    if constexpr (!kSaveStatesEnabled)
+    {
+        std::erase_if(combined,
+                      [](const SettingSpec& spec)
+                      {
+                          return spec.id == "gameplay.rewind_enabled" ||
+                                 spec.id == "gameplay.rewind_memory_mb" ||
+                                 spec.id == "gameplay.suspend_on_quit" ||
+                                 spec.id == "gameplay.crash_backup_minutes" ||
+                                 spec.id == "gameplay.async_rewind" ||
+                                 spec.id == "gameplay.auto_save_area";
+                      });
+    }
     return combined;
 }
 
@@ -205,24 +219,31 @@ namespace
 {
 void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
 {
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    if (spec.type == SettingType::Bool)
     {
         spec.set_bool(settings, false);
+        return;
     }
-    else if ((spec.type == SettingType::IntRange || spec.type == SettingType::Choice) &&
-             spec.set_int != nullptr)
+    if (spec.type == SettingType::IntRange || spec.type == SettingType::Choice)
     {
         const int off_val =
             (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
         spec.set_int(settings, off_val);
+        return;
     }
-    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    if (spec.type == SettingType::FloatRange)
     {
         spec.set_float(settings, spec.default_float);
+        return;
     }
-    else if (spec.type == SettingType::String && spec.set_string != nullptr)
+    if (spec.type == SettingType::String)
     {
         spec.set_string(settings, spec.default_string);
+        return;
+    }
+    if (spec.type == SettingType::StringList)
+    {
+        spec.set_string_list(settings, {});
     }
 }
 }
@@ -438,6 +459,8 @@ std::string FormatSettingDefault(const SettingSpec& spec)
     case SettingType::String:
     case SettingType::Path:
         return std::format("\"{}\"", spec.default_string);
+    case SettingType::StringList:
+        return "[]";
     }
     return {};
 }

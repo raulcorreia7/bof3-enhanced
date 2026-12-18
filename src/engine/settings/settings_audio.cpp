@@ -17,9 +17,9 @@ constexpr std::array<ChoiceOption, 3> kAudioCharacterChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
-    {"low", "Low (25 ms)", 0},
-    {"balanced", "Balanced (35 ms)", 1},
-    {"safe", "Safe (50 ms)", 2},
+    {"low", "Low (45 ms)", 0},
+    {"balanced", "Balanced (55 ms)", 1},
+    {"safe", "Safe (75 ms)", 2},
 }};
 
 constexpr auto kAudioSettings = std::to_array<SettingSpec>({
@@ -100,7 +100,7 @@ constexpr auto kAudioSettings = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Advanced,
         .label = "Latency Target",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Audio output buffer latency target",
+        .help = "Audio output latency target (clamped to a safe minimum for the device)",
         .default_int = 1,
         .choices = kAudioLatencyChoices,
         .get_int = &GetIntField<&Settings::audio_latency_mode>,

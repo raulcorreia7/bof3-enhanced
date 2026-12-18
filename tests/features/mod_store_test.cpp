@@ -70,13 +70,58 @@ std::vector<std::byte> BuildTestPk4(std::string_view id)
     return bytes;
 }
 
+void TestCustomCatalogSources()
+{
+    CHECK(platform::net::IsAllowedUserSourceUrl("https://example.org/mods/catalog.toml"));
+    CHECK(!platform::net::IsAllowedUserSourceUrl("http://example.org/catalog.toml"));
+    CHECK(!platform::net::IsAllowedUserSourceUrl("https://user@example.org/catalog.toml"));
+    CHECK(!platform::net::IsAllowedUserSourceUrl("https://example.org/../catalog.toml"));
+
+    constexpr std::string_view kCustomCatalog = R"(
+version = 1
+
+[[packs]]
+id = "custom-pack"
+name = "Custom Pack"
+description = "Hosted by a user-added source."
+url = "https://example.org/mods/custom-pack.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 512
+)";
+    const auto strict = engine::ParseModCatalog(kCustomCatalog);
+    CHECK(strict.ok && strict.entries.empty());
+    const auto custom = engine::ParseModCatalog(kCustomCatalog, true);
+    CHECK(custom.ok && custom.entries.size() == 1U);
+    if (custom.entries.size() == 1U)
+    {
+        CHECK(custom.entries[0].custom_source);
+    }
+}
+
 void TestUrlAllowlist()
 {
     CHECK(platform::net::IsAllowedModStoreUrl(engine::kDefaultModCatalogUrl));
+    CHECK(platform::net::IsAllowedReleaseUrl(engine::kDefaultModCatalogUrl));
     CHECK(platform::net::IsAllowedModStoreUrl(
         "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"));
-    CHECK(platform::net::IsAllowedModStoreUrl(
+    CHECK(platform::net::IsAllowedReleaseUrl(
+        "https://github.com/raulcorreia7/bof3-enhanced/releases/latest/download/SHA256SUMS.txt"));
+    CHECK(platform::net::IsAllowedReleaseUrl(
+        "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest"));
+    CHECK(platform::net::IsAllowedReleaseUrl(
         "https://objects.githubusercontent.com/github-production-release-asset-2e65be/test"));
+    CHECK(platform::net::IsAllowedReleaseUrl(
+        "https://release-assets.githubusercontent.com/github-production-release-asset/test"));
+    CHECK(platform::net::IsAllowedReleaseUrl(
+        "https://github-releases.githubusercontent.com/github-production-release-asset/test"));
+    CHECK(!platform::net::IsAllowedReleaseUrl(
+        "https://api.github.com/repos/other/bof3-enhanced/releases/latest"));
+    CHECK(!platform::net::IsAllowedReleaseUrl(
+        "https://api.github.com/repos/raulcorreia7/bof3-enhanced/issues"));
+    CHECK(!platform::net::IsAllowedReleaseUrl(
+        "https://github.com/raulcorreia7/bof3-enhanced/issues"));
+    CHECK(!platform::net::IsAllowedReleaseUrl(
+        "https://github.com/raulcorreia7/other/releases/download/v1/file.pk4"));
     CHECK(!platform::net::IsAllowedModStoreUrl(
         "http://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml"));
     CHECK(!platform::net::IsAllowedModStoreUrl("https://evil.example/bof3-mods/catalog.toml"));
@@ -265,9 +310,26 @@ min_engine_version = "0.2.0"
 
 }
 
+void TestAsyncWorkerLifecycle()
+{
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "bof3_mod_worker_test_dir";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    {
+        engine::ModStoreWorker worker(dir, {});
+        CHECK(!worker.Busy());
+        CHECK(!worker.RequestInstall("missing-pack"));
+        CHECK(worker.Poll().empty());
+    }
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main()
 {
     TestUrlAllowlist();
+    TestAsyncWorkerLifecycle();
+    TestCustomCatalogSources();
     TestPackIdValidation();
     TestCatalogParsing();
     TestOfflineInstallAndRemove();

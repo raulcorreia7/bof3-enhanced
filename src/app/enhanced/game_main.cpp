@@ -10,9 +10,15 @@
 #include "base/log.h"
 #include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/feature_flags.h"
 #include "engine/saves/save_cli.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+
+#include <optional>
+#ifdef BOF3_MOD_STORE_HTTP
+  #include "engine/update.h"
+#endif
 #include "engine/worker.h"
 #include "platform/video/video.h"
 #include "platform/window/bundled_packs.h"
@@ -157,9 +163,12 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         ShutdownSession(app, 1, "game ended before snapshot restore");
         return 1;
     }
-    if (app.machine && !app.start_snapshot)
+    if constexpr (engine::kSaveStatesEnabled)
     {
-        TrySaveSuspendState(app, *app.machine);
+        if (app.machine && !app.start_snapshot)
+        {
+            TrySaveSuspendState(app, *app.machine);
+        }
     }
     ShutdownSession(app, 0, "the game returned");
     return 0;
@@ -169,6 +178,10 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 
 void TrySaveSuspendState(const Session& app, const machine::Machine& machine)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return;
+    }
     if (!Windowed(app.options) || !app.settings.suspend_on_quit || app.suspend_restore_failed)
     {
         return;
@@ -216,9 +229,12 @@ bool TryWriteSaveSnapshot(const Session& app, int status)
 void ShutdownSession(Session& app, int status, const char* why)
 {
     TryWriteSaveSnapshot(app, status);
-    if (status == 0)
+    if constexpr (engine::kSaveStatesEnabled)
     {
-        app.crash_backup.EndSession();
+        if (status == 0)
+        {
+            app.crash_backup.EndSession();
+        }
     }
     psx::ReportStubs();
     app.observer.WriteReport(status, why);
@@ -263,11 +279,113 @@ int RunTextExport(const Options& options, const machine::Game& game, TextExporte
 
 int PrintVersion(const std::string& command)
 {
-    const BuildInfo& build = GetBuildInfo();
-    const std::string ver =
-        std::format("{} {} ({} {})\n", command, build.version, build.git_commit, build.build_type);
-    std::fputs(ver.c_str(), stdout);
+    const std::string text = VersionText(command);
+    std::fputs(text.c_str(), stdout);
     return 0;
+}
+
+int PrintBuildInfo(const std::string& command)
+{
+    const std::string text = BuildInfoText(command);
+    std::fputs(text.c_str(), stdout);
+    return 0;
+}
+
+#ifdef BOF3_MOD_STORE_HTTP
+const char* UpdateStatusText(const UpdateCheck& check)
+{
+    if (check.update_available)
+    {
+        return "update available";
+    }
+    if (CompareVersions(check.latest_version, check.current_version) < 0)
+    {
+        return "ahead of latest release";
+    }
+    return "up to date";
+}
+
+int RunUpdateCli(const Options& options, std::string_view command)
+{
+    const UpdateCheck check = CheckForUpdate();
+    if (!check.ok)
+    {
+        std::fprintf(stderr, "%.*s: update check failed: %s\n", static_cast<int>(command.size()),
+                     command.data(), check.error.c_str());
+        return 1;
+    }
+    if (!options.download_update)
+    {
+        std::printf("%.*s %s (latest %s): %s\n", static_cast<int>(command.size()), command.data(),
+                    check.current_version.c_str(), check.latest_version.c_str(),
+                    UpdateStatusText(check));
+        if (check.update_available)
+        {
+            std::printf("asset: %s\n%s\n", check.asset_name.c_str(), check.asset_url.c_str());
+        }
+        return 0;
+    }
+    const std::filesystem::path dir =
+        options.out_dir.empty() ? std::filesystem::current_path() : options.out_dir;
+    const UpdateDownload download = DownloadUpdate(check, dir, true);
+    if (!download.ok)
+    {
+        if (!check.update_available)
+        {
+            std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                        download.message.c_str());
+            return 0;
+        }
+        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                     download.message.c_str());
+        return 1;
+    }
+    std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                download.message.c_str());
+    std::printf("saved: %s\n", download.path.string().c_str());
+    return 0;
+}
+#endif
+
+std::optional<int> RunInformationalCli(Session& app, const std::string& command,
+                                       const machine::Game& game, TextExporter export_text)
+{
+    if (app.options.version)
+    {
+        return PrintVersion(command);
+    }
+    if (app.options.build_info)
+    {
+        return PrintBuildInfo(command);
+    }
+#ifdef BOF3_MOD_STORE_HTTP
+    if (app.options.check_update || app.options.download_update)
+    {
+        return RunUpdateCli(app.options, command);
+    }
+#endif
+    if (app.options.help || app.options.help_all)
+    {
+        std::fputs(HelpText(app.options.help_all, game, command).c_str(), stdout);
+        return 0;
+    }
+    if (!app.options.export_text.empty())
+    {
+        return RunTextExport(app.options, game, export_text);
+    }
+    if (!app.options.save_cmd.empty())
+    {
+        return RunSaveCli(app.options, game.save_codec, command);
+    }
+    if (!app.options.decode_crash.empty())
+    {
+        return RunDecodeCrashCli(app.options.decode_crash, command);
+    }
+    if (app.options.doctor)
+    {
+        return RunDoctor(app.options, game);
+    }
+    return std::nullopt;
 }
 }
 
@@ -287,30 +405,9 @@ int GameMain(int argc, char** argv, const machine::Game& game, TextExporter expo
         std::fputs(msg.c_str(), stderr);
         return kUsageExitCode;
     }
-    if (app->options.version)
+    if (const auto early = RunInformationalCli(*app, command, game, export_text))
     {
-        return PrintVersion(command);
-    }
-    if (app->options.help || app->options.help_all)
-    {
-        std::fputs(HelpText(app->options.help_all, game, command).c_str(), stdout);
-        return 0;
-    }
-    if (!app->options.export_text.empty())
-    {
-        return RunTextExport(app->options, game, export_text);
-    }
-    if (!app->options.save_cmd.empty())
-    {
-        return RunSaveCli(app->options, game.save_codec, command);
-    }
-    if (!app->options.decode_crash.empty())
-    {
-        return RunDecodeCrashCli(app->options.decode_crash, command);
-    }
-    if (app->options.doctor)
-    {
-        return RunDoctor(app->options, game);
+        return *early;
     }
     app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
     if (!LoadInputScript(*app))

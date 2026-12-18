@@ -19,6 +19,7 @@ struct AudioStats
     float ring_fill_pct = 0.0F;
     float hardware_period_ms = 0.0F;
     float total_latency_ms = 0.0F;
+    float target_fill_ms = 0.0F;
     float drc_ratio = 1.0F;
     float spu_pull_us = 0.0F;
     std::uint32_t device_sample_rate = 0;

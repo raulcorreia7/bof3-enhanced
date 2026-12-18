@@ -26,6 +26,7 @@
   #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
   #include <SDL3/SDL_properties.h>
+  #include <SDL3/SDL_timer.h>
 #endif
 
 namespace platform::net
@@ -187,6 +188,15 @@ struct WinHttpHandle
         result.error = "Failed to create HTTPS request";
         return result;
     }
+    // GitHub's API requires a User-Agent and returns JSON for the release endpoint.
+    constexpr wchar_t kRequestHeaders[] =
+        L"User-Agent: bof3-enhanced\r\nAccept: application/vnd.github+json\r\n";
+    if (WinHttpAddRequestHeaders(req.handle, kRequestHeaders, static_cast<DWORD>(-1L),
+                                 WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE) == FALSE)
+    {
+        result.error = "Failed to set HTTPS request headers";
+        return result;
+    }
     DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(req.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy,
                      sizeof(redirect_policy));
@@ -224,17 +234,18 @@ struct WinHttpHandle
     return ReadWinHttpBody(req.handle, max_bytes);
 }
 
-[[nodiscard]] HttpResult HttpGetWindows(std::string_view url, std::size_t max_bytes)
+[[nodiscard]] HttpResult HttpGetWindows(std::string_view url, std::size_t max_bytes,
+                                        UrlPolicy policy)
 {
     std::string current(url);
     for (int hop = 0; hop <= kMaxHttpRedirects; ++hop)
     {
-        if (!IsAllowedModStoreUrl(current))
+        if (!IsAllowedUrl(current, policy))
         {
             return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
         }
         std::string next_url;
-        HttpResult res = HttpGetWindowsHop(current, max_bytes, next_url);
+        HttpResult res = HttpGetWindowsHop(current, max_bytes, policy, next_url);
         if (res.ok || next_url.empty())
         {
             return res;
@@ -265,6 +276,12 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
             if (status == SDL_IO_STATUS_EOF)
             {
                 break;
+            }
+            if (status == SDL_IO_STATUS_NOT_READY)
+            {
+                // SDL process pipes are non-blocking; wait for curl to produce the next chunk.
+                SDL_Delay(1);
+                continue;
             }
             result.error = "Failed while reading curl output";
             result.body.clear();
@@ -321,11 +338,12 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
 
 [[nodiscard]] std::string_view TrimHttpWhitespace(std::string_view value) noexcept
 {
-    while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
+    while (!value.empty() &&
+           (value.front() == ' ' || value.front() == '\t' || value.front() == '\r'))
     {
         value.remove_prefix(1U);
     }
-    while (!value.empty() && (value.back() == ' ' || value.back() == '\t'))
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r'))
     {
         value.remove_suffix(1U);
     }
@@ -409,31 +427,30 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     }
     if (!exited || exit_code != 0)
     {
-        return {.ok = false, .body = {}, .error = "curl failed to download from GitHub"};
+        return {.ok = false, .body = {}, .error = "curl failed to download the file"};
     }
     int http_code = 0;
     std::string location;
     if (!ParseCurlHttpResponse(result.body, max_bytes, http_code, location))
     {
-        return {
-            .ok = false, .body = {}, .error = "Malformed or oversized HTTP response from GitHub"};
+        return {.ok = false, .body = {}, .error = "Malformed or oversized HTTP response"};
     }
     if (IsRedirectStatus(http_code))
     {
         redirect_out = std::move(location);
         return {.ok = false,
                 .body = {},
-                .error = redirect_out.empty() ? "GitHub redirect missing Location header" : ""};
+                .error = redirect_out.empty() ? "HTTP redirect missing Location header" : ""};
     }
     if (http_code != kHttpStatusOk)
     {
         return {
-            .ok = false, .body = {}, .error = std::format("GitHub returned HTTP {}", http_code)};
+            .ok = false, .body = {}, .error = std::format("Server returned HTTP {}", http_code)};
     }
     return result;
 }
 
-[[nodiscard]] auto MakeCurlArgv(const std::string& max_size_str,
+[[nodiscard]] auto MakeCurlArgv(const std::string& max_size_str, const std::string& max_time_str,
                                 const std::string& url_str) noexcept
 {
     return std::to_array<const char*>({
@@ -446,7 +463,7 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
         "--connect-timeout",
         "10",
         "--max-time",
-        "30",
+        max_time_str.c_str(),
         "--max-filesize",
         max_size_str.c_str(),
         "--",
@@ -458,9 +475,11 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
 [[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
                                          std::string& redirect_out)
 {
+    constexpr std::size_t kLargeDownloadBytes = 16UZ * 1024UZ * 1024UZ;
     const std::string max_size_str = std::to_string(max_bytes);
+    const std::string max_time_str = max_bytes > kLargeDownloadBytes ? "300" : "30";
     const std::string url_str(url);
-    auto argv = MakeCurlArgv(max_size_str, url_str);
+    auto argv = MakeCurlArgv(max_size_str, max_time_str, url_str);
 
     const SDL_PropertiesID props = SDL_CreateProperties();
     if (props == 0U)
@@ -494,12 +513,12 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     return FinalizeCurlHop(std::move(result), exited, exit_code, max_bytes, redirect_out);
 }
 
-[[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes)
+[[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes, UrlPolicy policy)
 {
     std::string current(url);
     for (int hop = 0; hop <= kMaxHttpRedirects; ++hop)
     {
-        if (!IsAllowedModStoreUrl(current))
+        if (!IsAllowedUrl(current, policy))
         {
             return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
         }
@@ -516,20 +535,24 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
 #endif
 }
 
-HttpResult HttpGet(std::string_view url, std::size_t max_bytes)
+HttpResult HttpGet(std::string_view url, std::size_t max_bytes, UrlPolicy policy)
 {
-    if (!IsAllowedModStoreUrl(url))
+    if (!IsAllowedUrl(url, policy))
     {
-        return HttpResult{.ok = false, .body = {}, .error = "URL is not in the GitHub allowlist"};
+        return HttpResult{.ok = false,
+                          .body = {},
+                          .error = policy == UrlPolicy::UserConfigured
+                                       ? "URL is not a valid HTTPS source"
+                                       : "URL is not in the GitHub allowlist"};
     }
     if (max_bytes == 0U)
     {
         return HttpResult{.ok = false, .body = {}, .error = "Invalid download size limit"};
     }
 #ifdef _WIN32
-    return HttpGetWindows(url, max_bytes);
+    return HttpGetWindows(url, max_bytes, policy);
 #else
-    return HttpGetPosix(url, max_bytes);
+    return HttpGetPosix(url, max_bytes, policy);
 #endif
 }
 

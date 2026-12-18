@@ -54,6 +54,8 @@ public:
 
     void PushVBlank(std::span<const std::int16_t> stereo_samples,
                     unsigned ff_substeps = 1U) override;
+    // 0 = pitch-preserving time stretch, 1 = pitch-shifted decimation, 2 = mute.
+    void SetFastForwardAudio(int mode) noexcept;
     void PlayUiSfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain);
 
     void SetVolume(float volume) override;
@@ -85,6 +87,7 @@ public:
 
 private:
     bool OpenStream();
+    bool PrepareSpeedMode(unsigned ff_substeps, int mode);
     void PullIntoStream(SDL_AudioStream* stream, int additional_amount);
     template <typename Sample, typename PullFn, typename MixFn>
     void PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
@@ -123,6 +126,8 @@ private:
     std::atomic<bool> m_muted{false};
     std::atomic<bool> m_output_muted{false};
     std::atomic<bool> m_paused{false};
+    std::atomic<bool> m_speed_muted{false};
+    std::atomic<int> m_ff_audio_mode{0};
     std::atomic<bool> m_low_pass{false};
     std::atomic<int> m_character{0};
     ToneFilter m_tone;

@@ -179,6 +179,12 @@ constexpr std::array<ChoiceOption, 2> kFastForwardModeChoices = {{
     {"toggle", "Toggle", 1},
 }};
 
+constexpr std::array<ChoiceOption, 3> kFastForwardAudioChoices = {{
+    {"time_stretch", "Time Stretch", 0},
+    {"pitch_shift", "Pitch Shift", 1},
+    {"mute", "Mute", 2},
+}};
+
 constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
     {
         .id = "qol.fast_forward_speed",
@@ -254,22 +260,21 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .set_int = &SetFastForwardModeInt,
     },
     {
-        .id = "qol.mute_fast_forward",
-        .type = SettingType::Bool,
+        .id = "qol.fast_forward_audio",
+        .type = SettingType::Choice,
         .section = "qol",
-        .key = "mute_fast_forward",
-        .alias_id = "gameplay.mute_fast_forward",
-        .alias_section = "gameplay",
-        .alias_key = "mute_fast_forward",
+        .key = "fast_forward_audio",
         .menu_page = SettingPage::Sound,
         .menu_tier = SettingTier::Advanced,
-        .label = "Mute on Fast-Forward",
+        .label = "Fast-Forward Audio",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Silence audio while fast-forwarding",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::mute_fast_forward>,
-        .set_bool = &SetBoolField<&Settings::mute_fast_forward>,
+        .help = "Audio while fast-forwarding: time stretch keeps pitch, pitch shift follows "
+                "speed, mute fades to silence",
+        .default_int = 0,
+        .choices = kFastForwardAudioChoices,
+        .get_int = &GetIntField<&Settings::fast_forward_audio>,
+        .set_int = &SetIntField<&Settings::fast_forward_audio>,
     },
     {
         .id = "gameplay.rewind_enabled",

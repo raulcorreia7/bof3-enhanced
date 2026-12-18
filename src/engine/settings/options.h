@@ -64,7 +64,10 @@ struct Options
     bool help = false;
     bool help_all = false;
     bool version = false;
+    bool build_info = false;
     bool doctor = false;
+    bool check_update = false;
+    bool download_update = false;
     bool load_only = false;
     bool list_missing = false;
     std::string save_cmd;
@@ -82,6 +85,7 @@ struct Options
     bool allow_native_mods = false;
     std::filesystem::path game_module;
     std::vector<std::string> mod_ids;
+    std::vector<std::string> mod_sources;
     bool plugin = false;
     std::uint32_t victory_seed = 0;
     std::filesystem::path input_script;
@@ -203,7 +207,7 @@ struct Settings
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
     bool battle_fast_forward = false;
-    bool mute_fast_forward = false;
+    int fast_forward_audio = 0;
     bool rewind_enabled = false;
     int rewind_memory_mb = kDefaultRewindMemoryMb;
     int glyph_style = 0;
@@ -230,11 +234,18 @@ struct Settings
     bool intro_fade = false;
     bool developer_mode = false;
     bool allow_native_mods = false;
+    std::vector<std::string> mod_catalog_urls{};
     std::string memcard_slot1 = "card1.mcr";
     std::string memcard_slot2 = "card2.mcr";
+#if defined(BOF3_SAVE_STATES) && BOF3_SAVE_STATES
     std::array<std::string, kRadialSlotCount> radial_slots = {
         "save", "load", "rewind", "fast_forward", "fast_story", "menu",
     };
+#else
+    std::array<std::string, kRadialSlotCount> radial_slots = {
+        "card_save", "screenshot", "pause", "fast_forward", "fast_story", "menu",
+    };
+#endif
     CheatSettings cheats{};
     std::array<int, machine::kMaxSortLists> sort_orders = kDefaultSortOrders;
 };

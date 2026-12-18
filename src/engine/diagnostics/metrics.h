@@ -53,6 +53,12 @@ struct FrameSample
     std::uint32_t gpu_batches = 0U;
     std::uint32_t gpu_tris = 0U;
     std::uint32_t gpu_hazards = 0U;
+    float audio_target_ms = 0.0F;
+    float audio_drc_ratio = 1.0F;
+    std::uint32_t audio_underruns = 0U;
+    std::uint32_t audio_overflows = 0U;
+    std::uint32_t device_sample_rate = 0U;
+    std::uint32_t audio_factor = 1U;
 };
 
 struct MetricsSummary
@@ -123,6 +129,7 @@ public:
 
     [[nodiscard]] double SampleAt(std::size_t chronological_index) const noexcept;
     [[nodiscard]] double Percentile(double fraction) const noexcept;
+    [[nodiscard]] double Max() const noexcept;
 
 private:
     std::array<double, kCapacity> m_ring{};

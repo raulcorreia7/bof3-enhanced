@@ -76,6 +76,17 @@ if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 endif()
 
+function(bof3_strip_release target)
+    if(
+        CMAKE_BUILD_TYPE STREQUAL "Release"
+        AND NOT MSVC
+        AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
+    )
+        # Shipped executables and modules drop their symbol table; test binaries keep symbols.
+        target_link_options(${target} PRIVATE $<$<CONFIG:Release>:-s>)
+    endif()
+endfunction()
+
 if(
     CMAKE_BUILD_TYPE STREQUAL "Release"
     AND CMAKE_GENERATOR MATCHES "Ninja"

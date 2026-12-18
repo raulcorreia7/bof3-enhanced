@@ -6,6 +6,7 @@
 #include "../test_util.h"
 #include "base/raii.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/feature_flags.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
@@ -1405,16 +1406,19 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     constexpr int kSaveGridRow1Col1 = 6;
     constexpr int kSaveActionSave = 1;
     // Play tab: Open Save States sub-view, navigate 2x5 grid, cycle action, Back.
-    FocusRowByPad(canvas, ov, kTabPlay, "Save States");
-    StepMenuPad(canvas, ov, kOk);
-    CHECK(ov.menu.sub_view == ui::SubViewKind::SaveStates);
-    StepMenuPad(canvas, ov, kR);
-    StepMenuPad(canvas, ov, kD);
-    CHECK(ov.menu.sub_focus == kSaveGridRow1Col1);
-    StepMenuPad(canvas, ov, kTabNext);
-    CHECK(ov.menu.save_action == kSaveActionSave);
-    StepMenuPad(canvas, ov, kBack);
-    CHECK(ov.menu.sub_view == ui::SubViewKind::None);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        FocusRowByPad(canvas, ov, kTabPlay, "Save States");
+        StepMenuPad(canvas, ov, kOk);
+        CHECK(ov.menu.sub_view == ui::SubViewKind::SaveStates);
+        StepMenuPad(canvas, ov, kR);
+        StepMenuPad(canvas, ov, kD);
+        CHECK(ov.menu.sub_focus == kSaveGridRow1Col1);
+        StepMenuPad(canvas, ov, kTabNext);
+        CHECK(ov.menu.save_action == kSaveActionSave);
+        StepMenuPad(canvas, ov, kBack);
+        CHECK(ov.menu.sub_view == ui::SubViewKind::None);
+    }
 
     StepMenuPad(canvas, ov, kTabNext);
     CHECK(ov.menu.tab == kTabGameplay);
@@ -1484,7 +1488,10 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
     CHECK(ov.mode == OverlayMode::Radial);
     ov.nav_fired = ui::Bit(ui::NavKey::TabNext) | ui::Bit(ui::NavKey::Right);
     overlay_detail::DrawRadialMode(ov);
-    CHECK(ov.active_slot == 2);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        CHECK(ov.active_slot == 2);
+    }
     CHECK(ov.radial.hovered == 0);
     ov.nav_fired = ui::Bit(ui::NavKey::Right);
     overlay_detail::DrawRadialMode(ov);
@@ -2539,12 +2546,18 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(overlay_detail::FindOverlayCommand("return_to_title") != nullptr);
     CHECK(overlay_detail::FindOverlayCommand("prompt_reset")->radial_assignable);
     CHECK(overlay_detail::FindOverlayCommand("prompt_title")->radial_assignable);
-    CHECK(HasRowLabel(model[kTabPlay], "Quick Save"));
-    CHECK(HasRowLabel(model[kTabPlay], "Quick Load"));
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        CHECK(HasRowLabel(model[kTabPlay], "Quick Save"));
+        CHECK(HasRowLabel(model[kTabPlay], "Quick Load"));
+    }
     CHECK(HasRowLabel(model[kTabPlay], "Soft Reset"));
     CHECK(HasRowLabel(model[kTabPlay], "Return to Title"));
     CHECK(!HasRowLabel(model[kTabPlay], "Reset All Settings"));
-    CHECK(HasRowLabel(model[kTabGameplay], "Autosave & Rewind"));
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        CHECK(HasRowLabel(model[kTabGameplay], "Autosave & Rewind"));
+    }
     CHECK(HasRowLabel(model[kTabGameplay], "Fast-Forward Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Message Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Reset All Settings"));
@@ -2896,8 +2909,9 @@ void TestRadialSettingsAndBounds()
         const auto choices = ov.dynamic_choices.Resolve(*slot_spec);
         CHECK(std::ranges::any_of(choices, [](const DynamicChoice& c)
                                   { return c.config_name == "setting:qol.message_speed"; }));
-        CHECK(std::ranges::any_of(choices,
-                                  [](const DynamicChoice& c) { return c.config_name == "save"; }));
+        const bool has_save = std::ranges::any_of(choices, [](const DynamicChoice& c)
+                                                  { return c.config_name == "save"; });
+        CHECK(has_save == engine::kSaveStatesEnabled);
     }
     ov.active_backend = gui.backend.get();
     ov.last_input_gamepad = true;
@@ -3536,6 +3550,10 @@ void TestRewindResetCancelAndLiveOffset()
 
 void CheckRewindMenuEntries(OverlayState& ov)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return;
+    }
     // 1. Single-frame buffer reports "<1s" instead of "Empty" in Play menu.
     {
         ui::Model model;
@@ -3572,6 +3590,10 @@ void CheckRewindMenuEntries(OverlayState& ov)
 void CheckRewindBarRouting(OverlayState& ov, core::RewindBuffer& buffer,
                            std::span<const std::uint8_t> snap)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return;
+    }
     // 3. SetMode(RewindBar) clears stale nav_fired Confirm so opening from Menu/Radial
     // does not immediately confirm and close the rewind bar on the same frame.
     CHECK(buffer.Push(360U, snap));
@@ -4141,18 +4163,24 @@ void TestGamerOverlayErgonomics()
     ov.active_backend = gui.backend.get();
     ov.menu_alpha = 1.0F;
 
-    CheckSaveGridErgonomics(canvas, ov);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        CheckSaveGridErgonomics(canvas, ov);
+    }
     CheckBindingsErgonomics(canvas, ov);
 
-    constexpr int kPlayTabIndex = static_cast<int>(OverlayTab::Play);
-    settings.rewind_enabled = false;
-    overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
-    FocusRowByPad(canvas, ov, kPlayTabIndex, "Rewind Timeline");
-    StepMenuPad(canvas, ov, kOk);
-    CHECK(ov.mode == OverlayMode::MainMenu && ov.menu.dialog);
-    StepMenuPad(canvas, ov, kR);
-    StepMenuPad(canvas, ov, kOk);
-    CHECK(settings.rewind_enabled && !ov.menu.dialog);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        constexpr int kPlayTabIndex = static_cast<int>(OverlayTab::Play);
+        settings.rewind_enabled = false;
+        overlay_detail::OpenMenuOnTab(ov, OverlayTab::Play);
+        FocusRowByPad(canvas, ov, kPlayTabIndex, "Rewind Timeline");
+        StepMenuPad(canvas, ov, kOk);
+        CHECK(ov.mode == OverlayMode::MainMenu && ov.menu.dialog);
+        StepMenuPad(canvas, ov, kR);
+        StepMenuPad(canvas, ov, kOk);
+        CHECK(settings.rewind_enabled && !ov.menu.dialog);
+    }
 
     // 4. Radial-assignable Soft Reset & Return to Title open safe confirmation dialogs.
     overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::PromptReturnToTitle);

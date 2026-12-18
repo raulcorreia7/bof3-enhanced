@@ -8,7 +8,9 @@
 
 #include "base/math.h"
 #include "base/sys_stats.h"
+#include "base/trace.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/feature_flags.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
@@ -657,8 +659,18 @@ void ShowForcedCaptureSubView(OverlayState& ov, ui::SubViewKind sub)
     ov.menu.ShowSubView(sub);
 }
 
+bool SaveStatesRouteBlocked(std::string_view route) noexcept
+{
+    return !engine::kSaveStatesEnabled && route == "saves";
+}
+
 void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
 {
+    if (SaveStatesRouteBlocked(s))
+    {
+        return;
+    }
+
     struct CaptureRoute
     {
         std::string_view name;
@@ -1098,9 +1110,9 @@ void SyncEffectiveAudio(const OverlayState& ov)
         return;
     }
     const Settings& st = *ov.cfg.settings;
-    const bool muted = st.muted || (ov.fast_forward_active && st.mute_fast_forward) ||
-                       (!ov.window_focused && st.mute_on_focus_loss);
+    const bool muted = st.muted || (!ov.window_focused && st.mute_on_focus_loss);
     ov.cfg.audio->SetVolume(st.volume);
+    ov.cfg.audio->SetFastForwardAudio(st.fast_forward_audio);
     ov.cfg.audio->SetMuted(muted);
     ov.cfg.audio->SetPaused(OverlayIsPaused(ov));
 }
@@ -1434,6 +1446,7 @@ void OverlayController::StepPaused()
         return;
     }
     OverlayState& ov = *m_state;
+    overlay_detail::PollModStore(ov);
     ov.ff_polled_this_tick = false;
     const RouterOutput router =
         ov.cfg.input != nullptr ? ov.cfg.input->PollRouter() : RouterOutput{};
@@ -1489,6 +1502,7 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
     }
     OverlayState& ov = *m_state;
     ov.last_game_pad = router.game_pad;
+    overlay_detail::PollModStore(ov);
     HandleOverlayHotkeys(ov, router);
     if (ov.ff_polled_this_tick)
     {
@@ -1547,9 +1561,28 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
 }
 }
 
+namespace
+{
+void TraceRuntimeSettings(const Settings& settings)
+{
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    core::Trace::Get().Event(
+        "settings",
+        "volume={:.2f} music={:.2f} sfx={:.2f} latency_mode={} muted={} low_pass={} character={} "
+        "vsync={} motion={} fast_cd={} ff_audio={}",
+        static_cast<double>(settings.volume), static_cast<double>(settings.music_volume),
+        static_cast<double>(settings.sfx_volume), settings.audio_latency_mode, settings.muted,
+        settings.audio_low_pass, settings.audio_character, settings.vsync_mode,
+        settings.motion_interpolation, settings.fast_cd_load, settings.fast_forward_audio);
+}
+} // namespace
+
 void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
 {
-    constexpr std::array<int, 3> kLatencyTargetsMs = {25, 35, 50};
+    constexpr std::array<int, 3> kLatencyTargetsMs = {45, 55, 75};
     const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
     ApplyRuntimeVideoSettings(settings);
     psx::SetFastCdLoad(settings.fast_cd_load);
@@ -1559,9 +1592,11 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
     {
         audio->SetVolume(settings.volume);
         audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
+        audio->SetFastForwardAudio(settings.fast_forward_audio);
         audio->SetMuted(settings.muted);
         audio->SetOutputMuted(settings.mute_output);
     }
+    TraceRuntimeSettings(settings);
 }
 
 }

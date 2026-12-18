@@ -250,4 +250,18 @@ double FrametimeRing::Percentile(double fraction) const noexcept
     return scratch[at];
 }
 
+double FrametimeRing::Max() const noexcept
+{
+    if (m_count == 0U)
+    {
+        return 0.0;
+    }
+    double out = SampleAt(0U);
+    for (std::size_t i = 1U; i < m_count; ++i)
+    {
+        out = std::max(out, SampleAt(i));
+    }
+    return out;
+}
+
 }

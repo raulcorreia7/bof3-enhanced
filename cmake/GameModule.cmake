@@ -63,7 +63,7 @@ function(bof3_configure_shared_game_module target)
         set(_version "${PROJECT_VERSION}")
     endif()
     target_compile_definitions(${target} PRIVATE BOF3_VERSION="${_version}")
-    set(_out_dir "${CMAKE_BINARY_DIR}")
+    set(_out_dir "${CMAKE_BINARY_DIR}/bin")
     if(ARG_OUTPUT_DIR)
         set(_out_dir "${ARG_OUTPUT_DIR}")
     endif()
@@ -74,7 +74,7 @@ function(bof3_configure_shared_game_module target)
             PREFIX ""
             RUNTIME_OUTPUT_DIRECTORY "${_out_dir}"
             LIBRARY_OUTPUT_DIRECTORY "${_out_dir}"
-            ARCHIVE_OUTPUT_DIRECTORY "${_out_dir}/lib"
+            ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
     )
     if(APPLE)
         target_link_options(${target} PRIVATE -Wl,-undefined,dynamic_lookup)

@@ -37,9 +37,9 @@ From a clean clone, fetch the pinned sources, build, and run a test before choos
 
 ```sh
 make setup                        # fetch the PsyZ, SDL3, and bof3-decomp submodules
-make build                        # build build/linux-x64/bof3-enhanced (playable Debug, -Og -g)
-SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x64 --output-on-failure
-make build PRESET=linux-x64-release  # build Release (-O2 -DNDEBUG + LTO)
+make build                        # build build/linux-x64/bin/bof3-enhanced (playable Debug, -Og -g)
+make test                         # build build/linux-x64/tests/* and run ctest
+make release                      # build Release (-O2 -DNDEBUG + LTO) into build/linux-x64-release/bin/
 make package                      # package bof3-enhanced under build/linux-x64-release/dist/
 ```
 
@@ -55,10 +55,18 @@ Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for install
 
 Release builds use `linux-x64-release`, `linux-arm64-release`, `windows-x64-mingw`, `macos-x64` and
 `macos-arm64` on native runners with `CMAKE_BUILD_TYPE=Release`. Each
-`bof3-<edition>-<version>-<os>-<arch>` archive includes the executable, `NOTICE` and either
-`classic.md` or `README.md`. Windows uses ZIP. Linux and macOS use tar.gz. Packaging identical
-inputs with the same CPack version uses a fixed UTC timestamp (1980-01-01 by default, or set
-`SOURCE_DATE_EPOCH` in seconds).
+`bof3-<edition>-<version>-<os>-<arch>` archive includes the executable, game module, `NOTICE`,
+`CHANGELOG.md` and either `classic.md` or `README.md`. Release binaries are linked without a symbol
+table (`-s` on Linux/MinGW); `tools/recompress_archive.py` rewrites `.tar.gz` and `.zip` packages at
+the strongest level for each format (gzip 9 / Deflate 9) reproducibly, independent of the CPack
+version. Windows uses ZIP. Linux and macOS use tar.gz. Packaging identical inputs with the same
+CPack version uses a fixed UTC timestamp (1980-01-01 by default, or set `SOURCE_DATE_EPOCH` in
+seconds).
+
+`bof3-enhanced --version` prints the version, short Git commit and build type; `--build-info` adds
+the full commit hash, compiler and build target. The commit is read from Git at configure time and
+refreshed after new commits. When building without Git metadata, pass
+`-DBOF3_BUILD_COMMIT=<full commit SHA>` to stamp the commit; otherwise it is shown as `unknown`.
 
 For Linux x64 distribution, build on Ubuntu 24.04 with baseline system libraries. The release
 workflow passes `-march=x86-64 -mtune=generic` for C and C++. Compiler flags cannot lower the
@@ -71,6 +79,30 @@ Run the game with your disc ([README](../README.md#quick-start)):
 ```sh
 make run DISC="Breath of Fire III (USA).cue"
 ```
+
+## Build layout and presets
+
+Each preset has its own directory under `build/<preset>/`:
+
+| Path                    | Contents                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `bin/`                  | Runnable game artifacts only: `bof3-enhanced` and `game.so` (or `bof3-classic`). |
+| `tests/`                | Test executables and `tests/modules/` fixtures.                                  |
+| `lib/`                  | Link-time static/shared libraries.                                               |
+| `dist/`                 | CPack archives.                                                                  |
+| `observe/`              | Captures and run reports.                                                        |
+| `bench/`                | Local benchmark output from `make bench`.                                        |
+| `compile_commands.json` | Compilation database for clang-tidy and tooling.                                 |
+
+`make build` builds only the game binary and game module; `make test` builds the test targets and
+runs CTest. `PRESET=linux-x64` is the Debug development preset with tests; `make release` uses
+`RELEASE_PRESET=linux-x64-release`. The same target names and layout are used by Classic.
+
+Save states, rewind, suspend and crash backup are compiled out by default
+(`-DBOF3_SAVE_STATES=OFF`); configure with `-DBOF3_SAVE_STATES=ON` in a developer build to test
+them. Memory-card saves and the `--save-snapshot`/`--load-snapshot` developer tools stay available.
+No environment variables are needed: presets select build directories and flags, `DISC=` supplies a
+disc for run/slice/bench targets, and `--offscreen`/`--headless` select windowless drivers.
 
 ## CMake presets
 
@@ -124,13 +156,13 @@ Test the importer without game data with `make android-test`.
 
 ## Checks and tests
 
-| Command                                              | What it runs                                                                         |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `make test`                                          | Unit tests that need no game data                                                    |
-| `make format CHECK=1`                                | Verify `clang-format`, `ruff`, and `mdformat` formatting                             |
-| `make lint`                                          | `clang-tidy`, `ruff`, `ripwire --arch=arch_rules.txt`, and `ast-grep`                |
-| `make check`                                         | Format check, build, lint, tests, and `slice` when `BOF3_DISC` is set                |
-| `BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice` | Boot to the title screen on your disc and compare ([reference renderer](porting.md)) |
+| Command                    | What it runs                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `make test`                | Unit tests that need no game data                                                    |
+| `make format CHECK=1`      | Verify `clang-format`, `ruff`, and `mdformat` formatting                             |
+| `make lint`                | `clang-tidy`, `ruff`, `ripwire --arch=arch_rules.txt`, and `ast-grep`                |
+| `make check`               | Format check, build, lint, tests, and `slice` when `DISC` is set                     |
+| `make slice DISC=game.cue` | Boot to the title screen on your disc and compare ([reference renderer](porting.md)) |
 
 Clang-tidy defaults to `min(cpu_count, 8)` workers (pass `--shard INDEX/TOTAL` to split a run across
 hosts). Use `make lint JOBS=1` or `python3 tools/lint.py --jobs 1` for one worker. The smallest of

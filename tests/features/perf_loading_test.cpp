@@ -4,6 +4,7 @@
 #include "../test_util.h"
 #include "engine/asset_cache.h"
 #include "engine/asset_source.h"
+#include "engine/feature_flags.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
 #include "engine/perf_loading.h"
@@ -80,6 +81,24 @@ void AssertAllPerfTogglesOff(const engine::Options& opt, const engine::Settings&
     BOF3_TEST_CHECK(!pol.async_rewind);
 }
 
+void CheckRewindFeaturePolicy(engine::Settings settings)
+{
+    engine::CRewindFeature rewind_feature;
+    rewind_feature.SetAllowAsyncCompress(false);
+    settings.rewind_enabled = true;
+    settings.async_rewind = true;
+    rewind_feature.OnSettings(settings);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        BOF3_TEST_CHECK(rewind_feature.Buffer() != nullptr);
+        BOF3_TEST_CHECK(!rewind_feature.Buffer()->AsyncCompressEnabled());
+    }
+    else
+    {
+        BOF3_TEST_CHECK(rewind_feature.Buffer() == nullptr);
+    }
+}
+
 void TestPerfRuntimePolicyVanillaAndReplayBypass()
 {
     const engine::Options options{};
@@ -88,14 +107,20 @@ void TestPerfRuntimePolicyVanillaAndReplayBypass()
     BOF3_TEST_CHECK(enhanced.loading_turbo);
     BOF3_TEST_CHECK(enhanced.asset_cache);
     BOF3_TEST_CHECK(enhanced.async_texture_decode);
-    BOF3_TEST_CHECK(enhanced.async_rewind);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        BOF3_TEST_CHECK(enhanced.async_rewind);
+    }
 
     engine::Settings vanilla_settings = settings;
     engine::ApplyVanillaSettings(vanilla_settings);
     BOF3_TEST_CHECK(!vanilla_settings.loading_turbo);
     BOF3_TEST_CHECK(!vanilla_settings.asset_cache);
     BOF3_TEST_CHECK(!vanilla_settings.async_texture_decode);
-    BOF3_TEST_CHECK(!vanilla_settings.async_rewind);
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        BOF3_TEST_CHECK(!vanilla_settings.async_rewind);
+    }
 
     engine::Options opt{};
     opt.vanilla = true;
@@ -116,13 +141,7 @@ void TestPerfRuntimePolicyVanillaAndReplayBypass()
     opt.headless = true;
     AssertAllPerfTogglesOff(opt, settings);
 
-    engine::CRewindFeature rewind_feature;
-    rewind_feature.SetAllowAsyncCompress(false);
-    settings.rewind_enabled = true;
-    settings.async_rewind = true;
-    rewind_feature.OnSettings(settings);
-    BOF3_TEST_CHECK(rewind_feature.Buffer() != nullptr);
-    BOF3_TEST_CHECK(!rewind_feature.Buffer()->AsyncCompressEnabled());
+    CheckRewindFeaturePolicy(settings);
 }
 
 void TestLoadingTurboControllerSpeedupAndBypass()

@@ -12,6 +12,7 @@
 #include "engine/asset_source.h"
 #include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/perf_loading.h"
 #include "features/cheats/cheats.h"
@@ -515,31 +516,6 @@ std::string SaveModSelection(const Session& app)
 #endif
 
 #ifdef BOF3_MOD_MANAGER
-using StoreCatalogPtr = std::shared_ptr<std::vector<StorePackEntry>>;
-
-void ConnectStoreInstall(OverlayConfig& config, Session& app, const StoreCatalogPtr& catalog)
-{
-    config.mod_store_install = [&app, catalog](std::string_view id) -> std::pair<bool, std::string>
-    {
-        const auto it = std::ranges::find(*catalog, id, &StorePackEntry::id);
-        if (it == catalog->end())
-        {
-            return {false, "Pack not found in catalog"};
-        }
-        const StoreActionResult res = DownloadAndInstallMod(*it, app.mods.Directory());
-        if (!res.ok)
-        {
-            return {false, res.message};
-        }
-        const auto dst = app.mods.Directory() / std::format("{}.pk4", it->id);
-        if (const auto bytes = core::ReadFileBytes(dst))
-        {
-            (void)app.mods.Install(it->id, *bytes);
-        }
-        return {true, res.message};
-    };
-}
-
 std::string FindInstalledModVersion(const ModManager& mods, std::string_view id)
 {
     for (const InstalledMod& item : mods.Items())
@@ -591,35 +567,84 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     };
 }
 
-std::string RefreshModStoreCatalog(const Session& app, std::vector<StorePackEntry>& catalog,
-                                   std::vector<ModStoreItem>& out)
+ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
 {
-    const StoreCatalogResult fetched = FetchModCatalog();
-    if (!fetched.ok)
+    ModStoreUpdate update{
+        .kind = ModStoreUpdateKind::Catalog,
+        .ok = result.ok,
+        .id = {},
+        .message = result.message,
+        .items = {},
+    };
+    if (!result.ok)
     {
-        return fetched.error;
+        return update;
     }
-    catalog = fetched.entries;
     const std::filesystem::path dir = app.mods.Directory();
     const std::string_view engine_ver = GetBuildInfo().version;
-    for (const StorePackEntry& entry : catalog)
+    for (const StorePackEntry& entry : result.catalog)
     {
-        out.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
+        update.items.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
     }
-    return {};
+    return update;
+}
+
+ModStoreUpdate MakeInstallUpdate(Session& app, const ModStoreResult& result)
+{
+    ModStoreUpdate update{
+        .kind = ModStoreUpdateKind::Install,
+        .ok = result.ok,
+        .id = result.id,
+        .message = result.message,
+        .items = {},
+    };
+    if (!result.ok)
+    {
+        return update;
+    }
+    const std::filesystem::path pk4 = app.mods.Directory() / std::format("{}.pk4", result.id);
+    const auto bytes = core::ReadFileBytes(pk4);
+    if (!bytes || !app.mods.Install(result.id, *bytes))
+    {
+        update.ok = false;
+        update.message = "Downloaded pack could not be loaded";
+    }
+    return update;
+}
+
+std::vector<ModStoreUpdate> PollModStoreUpdates(Session& app, ModStoreWorker& worker)
+{
+    std::vector<ModStoreUpdate> updates;
+    for (const ModStoreResult& result : worker.Poll())
+    {
+        updates.push_back(result.task == ModStoreTask::RefreshCatalog
+                              ? MakeCatalogUpdate(app, result)
+                              : MakeInstallUpdate(app, result));
+    }
+    return updates;
 }
 
 void ConnectModStore(OverlayConfig& config, Session& app)
 {
-    auto catalog = std::make_shared<std::vector<StorePackEntry>>();
-    config.mod_store_refresh = [&app, catalog](std::vector<ModStoreItem>& out) -> std::string
-    { return RefreshModStoreCatalog(app, *catalog, out); };
-    ConnectStoreInstall(config, app, catalog);
+    std::vector<std::string> sources = app.options.mod_sources;
+    for (const std::string& url : app.settings.mod_catalog_urls)
+    {
+        if (std::ranges::find(sources, url) == sources.end())
+        {
+            sources.push_back(url);
+        }
+    }
+    auto worker = std::make_shared<ModStoreWorker>(app.mods.Directory(), std::move(sources));
+    config.mod_store_refresh_async = [worker] { return worker->RequestRefresh(); };
+    config.mod_store_install_async = [worker](std::string_view id)
+    { return worker->RequestInstall(id); };
+    config.mod_store_busy = [worker] { return worker->Busy(); };
     config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
     {
         const StoreActionResult res = RemoveInstalledMod(id, app.mods.Directory());
         return {res.ok, res.message};
     };
+    config.mod_store_poll = [&app, worker] { return PollModStoreUpdates(app, *worker); };
 }
 
 void ConnectMods(OverlayConfig& config, Session& app)
@@ -669,6 +694,10 @@ void ConnectMods(OverlayConfig& config, Session& app)
 
 bool SaveSuspendNow(Session& app)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return false;
+    }
     if (app.options.vanilla || !app.machine || !app.machine->CanSnapshot() || app.data_dir.empty())
     {
         return false;
@@ -858,6 +887,10 @@ bool HasExistingFile(const std::filesystem::path& path) noexcept
 
 void MaybePromptAndRestoreCrashBackup(Session& app)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return;
+    }
     const bool has_backup = app.crash_backup.HasPendingPrompt();
     const std::filesystem::path backup_path =
         has_backup ? app.crash_backup.BackupPath() : std::filesystem::path{};
@@ -899,6 +932,10 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
 
 void BeginCrashBackupSession(Session& app)
 {
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return;
+    }
     app.crash_backup.BeginSession(Windowed(app.options), app.options.vanilla);
     if (app.crash_backup.MarkerUnwritable())
     {
@@ -997,7 +1034,10 @@ void BindFeatureCallbacks(Session& app)
     if (app.game != nullptr)
     {
         app.battle_ff.ConfigurePrefixes(app.game->battle_image_prefix, app.game->boss_image_prefix);
-        app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
+        if constexpr (engine::kSaveStatesEnabled)
+        {
+            app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
+        }
     }
 }
 
@@ -1099,9 +1139,22 @@ std::filesystem::path ResolveBackupDir(const Session& app)
     return !app.data_dir.empty() ? app.data_dir : exe_dir;
 }
 
+bool InitialSnapshotRequested(const Options& options) noexcept
+{
+    if constexpr (!engine::kSaveStatesEnabled)
+    {
+        return !options.load_snapshot.empty();
+    }
+    return true;
+}
+
 bool PrepareInitialSnapshot(Session& app)
 {
-    const bool suspend = app.options.load_snapshot.empty();
+    if (!InitialSnapshotRequested(app.options))
+    {
+        return true;
+    }
+    const bool suspend = engine::kSaveStatesEnabled && app.options.load_snapshot.empty();
     if (suspend && (!Windowed(app.options) || !app.settings.suspend_on_quit))
     {
         return true;

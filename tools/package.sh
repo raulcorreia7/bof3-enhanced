@@ -71,6 +71,9 @@ package_edition() {
         echo "CPack did not create $archive" >&2
         return 1
     fi
+    if [ -s "$archive" ]; then
+        python3 "$(dirname "$0")/recompress_archive.py" "$archive" >&2
+    fi
     printf '%s\n' "$archive"
 }
 

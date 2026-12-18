@@ -6,6 +6,25 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+### Added
+
+- In-game update checks and verified downloads (`--check-update`, `--download-update`), one-line
+  installers with rollback, and Mod Store catalog browsing, installs, updates and removals.
+- Selectable fast-forward audio: pitch-preserving time stretch (default), pitch-shifted resampling,
+  or mute (`Fast-Forward Audio`).
+- Local gameplay benchmarking and opt-in timing/audio tracing (`BOF3_TRACE`).
+- `--build-info` prints the full Git commit hash, compiler and build target; builds without Git
+  metadata can stamp the commit with `-DBOF3_BUILD_COMMIT`.
+
+### Fixed
+
+- Audio distortion during normal play and across speed changes: band-limited windowed-sinc device
+  resampling, slow calibrated clock-drift correction, anti-aliased fast-forward audio, click-free
+  mode transitions and steadier frame pacing after stalls.
+- Clang builds of the audio resampler and stripped Release shared-module tests.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
@@ -476,4 +495,5 @@ All user-visible changes to the port. The format follows
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
 [0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.4.0
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.4.0...HEAD

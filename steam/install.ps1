@@ -2,18 +2,31 @@
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 #   powershell -ExecutionPolicy Bypass -File install.ps1 v0.3.0
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Rollback
 #   irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
 #
 # Downloads the windows-x64 release archive, unpacks it into INSTALL_DIR and overwrites the
 # existing files, so re-running always updates the binaries in place. No game data is downloaded;
 # bring your own US disc.
-param([string]$Tag = "")
+param([string]$Tag = "", [switch]$Rollback)
 
 $ErrorActionPreference = "Stop"
 
 $Repo = if ($env:BOF3_REPO) { $env:BOF3_REPO } else { "raulcorreia7/bof3-enhanced" }
 $InstallDir = if ($env:INSTALL_DIR) { $env:INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "bof3-enhanced" }
+$BackupDir = "$InstallDir.previous"
 $Target = "windows-x64"
+
+if ($Rollback) {
+    if (-not (Test-Path $BackupDir)) { throw "No previous install to restore at $BackupDir" }
+    $TempDir = "$InstallDir.rollback-tmp"
+    if (Test-Path $TempDir) { Remove-Item -Path $TempDir -Recurse -Force }
+    if (Test-Path $InstallDir) { Move-Item -Path $InstallDir -Destination $TempDir }
+    Move-Item -Path $BackupDir -Destination $InstallDir
+    Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "Restored the previous install in $InstallDir"
+    exit 0
+}
 
 $Api = if ($Tag) {
     "https://api.github.com/repos/$Repo/releases/tags/$Tag"
@@ -67,6 +80,10 @@ try {
     Expand-Archive -Path $Zip -DestinationPath (Join-Path $Work "src") -Force
     $Inner = Get-ChildItem -Path (Join-Path $Work "src") -Directory | Select-Object -First 1
     if (-not $Inner) { throw "Unexpected archive layout" }
+    if (Test-Path (Join-Path $InstallDir "bof3-enhanced.exe")) {
+        if (Test-Path $BackupDir) { Remove-Item -Path $BackupDir -Recurse -Force }
+        Copy-Item -Path $InstallDir -Destination $BackupDir -Recurse -Force
+    }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     # Merge over the old install: every shipped file, binaries included, is replaced by the new one.
     Copy-Item -Path (Join-Path $Inner.FullName "*") -Destination $InstallDir -Recurse -Force
@@ -74,5 +91,5 @@ try {
     Remove-Item -Path $Work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "Installed $Target. Launch with:"
+Write-Host "Installed $Target (previous install saved at $BackupDir). Launch with:"
 Write-Host "  $InstallDir\bof3-enhanced.exe `"C:\path\to\Breath of Fire III (USA).cue`""
