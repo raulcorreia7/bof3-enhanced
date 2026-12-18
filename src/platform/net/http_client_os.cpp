@@ -245,7 +245,7 @@ struct WinHttpHandle
             return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
         }
         std::string next_url;
-        HttpResult res = HttpGetWindowsHop(current, max_bytes, policy, next_url);
+        HttpResult res = HttpGetWindowsHop(current, max_bytes, next_url);
         if (res.ok || next_url.empty())
         {
             return res;

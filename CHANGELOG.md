@@ -6,6 +6,18 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-18
+
+### Added
+
+- Expanded the built-in Pocket Guide codex to 17 sections and added markdown-aware headings, lists,
+  tables and rules for built-in and local guides, with a scrollable section sidebar.
+
+### Fixed
+
+- Windows WinHTTP builds after the configurable download URL-policy change.
+- Benchmark tool tests now import on Python 3.12.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
@@ -496,4 +508,5 @@ All user-visible changes to the port. The format follows
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
 [0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
 [0.4.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.4.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.4.0...HEAD
+[0.4.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.4.0...v0.4.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.4.1...HEAD
