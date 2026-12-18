@@ -48,24 +48,56 @@ release="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api")"
 
 if command -v jq >/dev/null 2>&1; then
     url="$(printf '%s' "$release" | jq -r --arg t "-$target.tar.gz" \
-        '.assets[].browser_download_url | select(endswith($t))' | head -1)"
+        '.assets[] | select(.name | endswith($t)) | .browser_download_url' | head -1)"
+    sums_url="$(printf '%s' "$release" | jq -r \
+        '.assets[] | select(.name | test("^SHA256SUMS(\\.txt)?$")) | .browser_download_url' | head -1)"
 else
-    url="$(printf '%s' "$release" \
+    urls="$(printf '%s' "$release" \
         | grep -o '"browser_download_url": *"[^"]*"' \
-        | sed 's/.*"\(https[^"]*\)"/\1/' \
-        | grep -- "-$target.tar.gz\$" \
-        | head -1 || true)"
+        | sed 's/.*"\(https[^"]*\)"/\1/')"
+    url="$(printf '%s\n' "$urls" | grep -- "-$target.tar.gz\$" | head -1 || true)"
+    sums_url="$(printf '%s\n' "$urls" | grep -E '/SHA256SUMS(\.txt)?$' | head -1 || true)"
 fi
 if [ -z "$url" ]; then
     echo "install.sh: no $target archive in the $REPO release ${TAG:-latest}" >&2
     exit 1
 fi
+if [ -z "$sums_url" ]; then
+    echo "install.sh: no SHA256SUMS asset in the $REPO release ${TAG:-latest}" >&2
+    exit 1
+fi
+asset="${url##*/}"
 echo "Installing $REPO $target into $INSTALL_DIR"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-curl -fL "$url" -o "$tmp/package.tar.gz"
-tar -xzf "$tmp/package.tar.gz" -C "$tmp"
+archive="$tmp/$asset"
+curl -fL "$url" -o "$archive"
+curl -fsSL "$sums_url" -o "$tmp/SHA256SUMS.txt"
+expected="$(awk -v f="$asset" '$2 == f || $2 == ("*" f) {print $1; exit}' "$tmp/SHA256SUMS.txt")"
+if [ -z "$expected" ]; then
+    echo "install.sh: SHA256SUMS has no entry for $asset" >&2
+    exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$archive" | awk '{print $1}')"
+else
+    actual="$(shasum -a 256 "$archive" | awk '{print $1}')"
+fi
+if [ "$actual" != "$expected" ]; then
+    echo "install.sh: checksum mismatch for $asset" >&2
+    exit 1
+fi
+echo "Checksum OK ($expected)"
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    gh attestation verify "$archive" -R "$REPO" \
+        --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null || {
+        echo "install.sh: release attestation verification failed" >&2
+        exit 1
+    }
+    echo "Provenance OK (gh attestation verify)"
+fi
+tar -xzf "$archive" -C "$tmp"
 inner="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
 if [ -z "$inner" ]; then
     echo "install.sh: unexpected archive layout" >&2

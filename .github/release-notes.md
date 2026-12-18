@@ -20,4 +20,5 @@ the disc as its argument, or start it and drop the disc on its window. macOS bui
 loader (MoltenVK, for example from the Vulkan SDK) until it ships inside the app.
 
 Verify a download with `sha256sum --check --ignore-missing SHA256SUMS.txt` and
-`gh attestation verify <archive> --repo {repo}`.
+`gh attestation verify <archive> --repo {repo}`. Releases also carry an attested SPDX SBOM
+(`sbom.spdx.json`); see [Verifying downloads](docs/verifying.md) for details.
