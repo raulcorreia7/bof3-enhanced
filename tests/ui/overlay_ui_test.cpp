@@ -4805,22 +4805,35 @@ bool SectionHasToken(const ui::CodexSection& sec, std::string_view token)
                                [token](std::string_view line) { return line.contains(token); });
 }
 
-void CheckBuiltInCodexAndWrap()
+void CheckBuiltInCodexContent()
 {
     const auto sections = ui::BuiltInCodexSections();
-    CHECK(sections.size() == 6U);
+    CHECK(sections.size() == 17U);
     bool found_east = false;
     bool found_infinity = false;
     bool found_bunyan = false;
+    bool found_formats = false;
     for (const ui::CodexSection& sec : sections)
     {
         CHECK(!sec.id.empty() && !sec.title.empty() && !sec.lines.empty());
+        CHECK(std::ranges::all_of(sec.lines,
+                                  [](std::string_view line) { return line.size() <= 80U; }));
         found_east = found_east || (sec.id == "desert" && SectionHasToken(sec, "EAST"));
         found_infinity = found_infinity || (sec.id == "genes" && SectionHasToken(sec, "Infinity"));
         found_bunyan = found_bunyan || (sec.id == "masters" && SectionHasToken(sec, "Bunyan"));
+        found_formats = found_formats || (sec.id == "start" && sec.lines.front().starts_with("# "));
     }
-    CHECK(found_east && found_infinity && found_bunyan);
+    CHECK(found_east && found_infinity && found_bunyan && found_formats);
+    for (const std::string_view id :
+         {"start", "walkthrough", "characters", "forms", "skills", "equipment", "items", "shops",
+          "enemies", "secrets", "enhanced"})
+    {
+        CHECK(std::ranges::any_of(sections, [id](const auto& s) { return s.id == id; }));
+    }
+}
 
+void CheckGuideWrapping()
+{
     const std::vector<std::string> raw = {
         "Short line",
         "One two three four five six seven eight nine ten eleven twelve",
@@ -4830,6 +4843,24 @@ void CheckBuiltInCodexAndWrap()
     CHECK(wrapped.size() >= 5U);
     CHECK(std::ranges::all_of(wrapped, [](const ui::WrappedGuideLine& wl)
                               { return wl.text.size() <= 24U; }));
+
+    const std::vector<std::string> styled = {
+        "# Heading", "- bullet item", "Header", "------  ------", "Body text", "-----",
+    };
+    const auto marked = ui::WrapMonospaceLines(styled, 72U);
+    CHECK(marked.size() == styled.size());
+    CHECK(marked[0].kind == ui::GuideLineKind::Heading && marked[0].text == "Heading");
+    CHECK(marked[1].kind == ui::GuideLineKind::Bullet && marked[1].text == "- bullet item");
+    CHECK(marked[2].kind == ui::GuideLineKind::TableHeader);
+    CHECK(marked[3].kind == ui::GuideLineKind::TableRule);
+    CHECK(marked[4].kind == ui::GuideLineKind::Body);
+    CHECK(marked[5].kind == ui::GuideLineKind::Rule);
+}
+
+void CheckBuiltInCodexAndWrap()
+{
+    CheckBuiltInCodexContent();
+    CheckGuideWrapping();
 }
 
 std::filesystem::path CreateTestGuidesDir(const std::filesystem::path& temp)

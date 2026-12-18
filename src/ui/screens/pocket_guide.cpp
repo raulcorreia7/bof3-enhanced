@@ -69,199 +69,411 @@ constexpr float kScrollbarTrackAlpha = 0.35F;
 constexpr float kScrollbarThumbAlpha = 0.85F;
 constexpr float kScrollbarRadiusPx = 4.0F;
 constexpr float kFooterHintFontScale = 0.88F;
+constexpr std::size_t kMinRuleChars = 3U;
+constexpr float kRuleThicknessPx = 1.5F;
+constexpr float kRuleAlpha = 0.35F;
+constexpr float kTableRuleThicknessPx = 1.0F;
+constexpr float kTableRuleAlpha = 0.55F;
+constexpr float kRuleOffsetFrac = 0.45F;
+constexpr float kTableRuleOffsetFrac = 0.42F;
+constexpr float kHeadingFillAlpha = 0.12F;
+constexpr float kHeadingFillRadiusPx = 2.0F;
 
-// Verified from third_party/bof3-decomp/src/overlays/area/area189/13/area189_13.c
 constexpr auto kCodexDesert = std::to_array<std::string_view>({
-    "=== DESERT OF DEATH: VERIFIED CROSSING GUIDE ===",
+    "# Desert of Death",
     "",
-    "IMPORTANT: The US PS1 script has a famous translation bug in Horis's",
-    "notebook that says 'west' instead of 'east' twice. Enable Game Fixes >",
-    "Desert Directions or follow the verified route below.",
+    "Travel at night: daytime drains 3 water per step, night only 1.",
+    "The US PS1 notebook translates east as west twice. Enable Game",
+    "Fixes > Desert Directions or follow this verified route.",
     "",
-    "STEP-BY-STEP CROSSING (TRAVEL AT NIGHT ONLY!):",
-    "  1. Wait in camp until NIGHT (day drains 3 water/step; night drains 1).",
-    "  2. Walk NORTH keeping the FALSE (red) star straight ahead.",
-    "  3. Keep heading NORTH until the red star disappears below the horizon.",
-    "     (Usually takes ~1 night; camp immediately if dawn arrives.)",
-    "  4. Turn EAST (3 taps right from North, 90 deg clockwise).",
-    "  5. Walk EAST for 2 full NIGHTS (camp during each day to save water).",
-    "  6. Turn NORTH (3 taps left, facing the true blue North Star).",
-    "  7. Walk NORTH until the Oasis cutscene triggers (Boss: Manmo).",
+    "## Verified Route",
+    "1. Camp until NIGHT, then face NORTH toward the false red star.",
+    "2. Walk NORTH until the red star drops below the horizon",
+    "   (usually one night; camp at dawn if needed).",
+    "3. Turn EAST (90 degrees clockwise from north).",
+    "4. Walk EAST for two full nights, camping through each day.",
+    "5. Turn NORTH toward the true blue star.",
+    "6. Walk NORTH until the oasis scene and Manmo appear.",
     "",
-    "MECHANICS (VERIFIED FROM AREA 189 CODE):",
-    "  Water Reserve : 240 max (0xF0). Refill with Water items in camp.",
-    "  Day Clock     : 0..479 = Day (3 water/step); 480..959 = Night (1/step).",
-    "  Dusk / Dawn   : +8 bonus water at transitions if reserve > 0.",
-    "  Oasis Trigger : Grid X = 22..23, Y < 17 (Base Camp is Y >= 24).",
-    "  16-Pt Compass : N=0  NE=3072  E=3072..0xC00  S=0x800  W=0x400.",
+    "## Mechanics",
+    "Water reserve: 240 max. Refill with Water items while camping.",
+    "Day clock: 0-479 day (3 water/step); 480-959 night (1/step).",
+    "Dusk and dawn add 8 water when the reserve is above zero.",
+    "Oasis triggers at grid X 22-23, Y below 17; Base Camp is Y 24+.",
+    "Compass: N 0, NE 3072, E 3072-0xC00, S 0x800, W 0x400.",
     "",
-    "DESERT TIPS:",
-    "  - Turn on Gameplay > QoL > Desert of Death Compass for live bearing.",
-    "  - Royal Armor & Life Armor can be found in the desert (optional detours).",
+    "## Tips",
+    "- Enable QoL > Desert of Death Compass for a live bearing.",
+    "- Royal Armor and Life Armor can be found on optional detours.",
+    "- Camp early and often; never enter a new day without water.",
 });
 
-// Verified from third_party/bof3-decomp/include/game/gene.h (all 18 genes in ROM order)
 constexpr auto kCodexGenes = std::to_array<std::string_view>({
-    "=== 18 DRAGON GENES MATRIX (ROM ORDER 1..18) ===",
+    "# 18 Dragon Genes",
     "",
-    " #  Gene      Location                     Role / Primary Affinity",
-    "--  --------  ---------------------------  --------------------------------",
-    " 1  Flame     Dauna Mine (Story)           Fire element & breath",
-    " 2  Frost     Angel Tower (Story)          Ice element & breath",
-    " 3  Thunder   Mt. Zublo (Story)            Bolt element & breath",
-    " 4  Shadow    Urkan Tapa (Story)           Dark/Shadow breath & speed",
-    " 5  Radiance  Container Yard (Adult)       Holy element & healing aura",
-    " 6  Force     Mt. Myrneg (Story)           Warrior/Kaiser core physical",
-    " 7  Defender  Plant / Eyeball Chest        High DEF/HP; Behemoth/Knight",
-    " 8  Eldritch  Wyndia Catacombs             Magic power; Mage/Whelp forms",
-    " 9  Miracle   Steel Beach                  High-tier forms; Behemoth/Trygon",
-    "10  Gross     Mt. Levett (Tidal)           Mammoth/Behemoth raw HP/PWR",
-    "11  Thorn     Tidal Caves                  Status/counter hybrid forms",
-    "12  Reverse   Ogre Road                    Inverts element/role combos",
-    "13  Mutant    Dragnier / Desert            Wild hybrid mutations",
-    "14  Unknown?  Colony / Secret Spot         Tiamat / hidden combinations",
-    "15  Trance    Caer Xhan                    Myrmidon / high-crit berserk",
-    "16  Failure   Myria Station                Pygmy / controlled low-AP forms",
-    "17  Fusion    Dragnier (Story)             Merges active party into dragon",
-    "18  Infinity  Dragnier (Story)             Kaiser Dragon (true / berserk)",
+    " #  Gene      Location                  Primary role",
+    " 1  Flame     Dauna Mine (Story)        Fire breath",
+    " 2  Frost     Angel Tower (Story)       Ice breath",
+    " 3  Thunder   Mt. Zublo (Story)         Thunder breath",
+    " 4  Shadow    Urkan Tapa (Story)        Dark breath and speed",
+    " 5  Radiance  Container Yard (Adult)    Holy aura and healing",
+    " 6  Force     Mt. Myrneg (Story)        Physical core",
+    " 7  Defender  Plant / Eyeball Chest     DEF and HP",
+    " 8  Eldritch  Wyndia Catacombs          Magic power forms",
+    " 9  Miracle   Steel Beach               High-tier forms",
+    "10  Gross     Mt. Levett (Tidal)        Mammoth HP and PWR",
+    "11  Thorn     Tidal Caves               Status and counters",
+    "12  Reverse   Ogre Road                 Elemental role swaps",
+    "13  Mutant    Dragnier / Desert         Wild hybrid forms",
+    "14  Unknown   Colony / Secret Spot      Hidden combinations",
+    "15  Trance    Caer Xhan                 High critical forms",
+    "16  Failure   Myria Station             Low-AP control forms",
+    "17  Fusion    Dragnier (Story)          Merges the active party",
+    "18  Infinity  Dragnier (Story)          Kaiser Dragon core",
     "",
-    "HIGH-IMPACT DRAGON COMBINATIONS:",
-    "  True Kaiser   : Infinity + Trance + Radiance (full control, top stats!)",
-    "  Warrior       : Force (+ optional element: Flame/Frost/Thunder)",
-    "  Myrmidon      : Force + Trance (massive PWR + Shadowwalk/Aura)",
-    "  Behemoth      : Force + Gross + Miracle (huge HP, Mammoth Charge)",
-    "  Trygon        : Flame + Frost + Thunder (tri-element breath)",
-    "  Tiamat        : Shadow + Unknown? (dark power, high resists)",
-    "  Pygmy         : Failure + any (high evasion, low AP upkeep)",
-    "  Hybrid (Rei)  : Fusion + Shadow/Force (Weretiger-style speed/PWR)",
-    "  Hybrid (Nina) : Fusion + Radiance/Eldritch (magic/holy flight)",
+    "## High-Impact Combinations",
+    "True Kaiser : Infinity + Trance + Radiance (top all-round form)",
+    "Warrior     : Force plus an element (Flame/Frost/Thunder)",
+    "Myrmidon    : Force + Trance (PWR and speed)",
+    "Behemoth    : Force + Gross + Miracle (huge HP tank)",
+    "Trygon      : Flame + Frost + Thunder (tri-element breath)",
+    "Tiamat      : Shadow + Unknown (dark power and resists)",
+    "Pygmy       : Failure plus any (evasion, low AP cost)",
+    "Hybrid Rei  : Fusion + Shadow/Force (speed and PWR)",
+    "Hybrid Nina : Fusion + Radiance/Eldritch (magic and holy)",
 });
 
-// Verified from third_party/bof3-decomp/src/overlays/menu/sisyou/00/master.c
+constexpr auto kCodexForms = std::to_array<std::string_view>({
+    "# Dragon Forms & Roles",
+    "",
+    "Form       Core genes              Best use",
+    "---------  ----------------------  -------------------------------",
+    "Kaiser     Infinity+Trance+Radiance Endgame burst; top stats",
+    "Myrmidon   Force+Trance             Physical boss finisher",
+    "Warrior    Force (+ element)        Balanced physical attacker",
+    "Behemoth   Force+Gross+Miracle      Huge HP tank and heavy hits",
+    "Trygon     Flame+Frost+Thunder      Tri-element breath damage",
+    "Tiamat     Shadow+Unknown           Dark damage and resistances",
+    "Pygmy      Failure+any              Evasion and low AP upkeep",
+    "Hybrid     Fusion+partner gene     Rei speed; Nina magic",
+    "",
+    "## Form Tips",
+    "- Dragon form changes your stats and skills; check the active gene",
+    "  set before a boss and keep a human healer available.",
+    "- Breaths target all enemies; use them to clear groups quickly.",
+    "- Watch AP: return to human form when AP gets low or before healing.",
+    "- Gene combinations unlock over the story; revisit earlier caves",
+    "  and optional areas after major events.",
+});
+
 constexpr auto kCodexMasters = std::to_array<std::string_view>({
-    "=== MASTERS: STAT GROWTHS & LESSON LEVELS (VERIFIED) ===",
+    "# Masters & Lessons",
     "",
-    "Master     HP  AP PWR DEF AGL INT | Lessons (Levels Needed)",
-    "---------  --  -- --- --- --- --- | ----------------------------------------",
-    "Bunyan     +2  -2  +2  +1   0  -3 | RiskyBlow(2) Focus(5) SuperCombo(8)",
-    "                                  | Disembowel(10)",
-    "Mygas       0  +1  -1  -1   0  +2 | Frost(1) Meditation(4) MagicBall(6)",
-    "                                  | Typhoon(8)",
-    "Yggdrasil  -1  +1  -2  +1   0  +2 | Sanctuary(2) Recall(5) Shield(8)",
-    "D'lonzo    -1  -2  +1   0  +1   0 | Monopolize(2) Intimidate(3) Steal(4)",
-    "Fahl       +4   0  +1  +3  -3  -3 | Charge(2) Counter(4) Resist(6)",
-    "Durandal    0   0   0   0   0   0 | Unmotivate(1) FeignSwing(2) Backhand(3)",
-    "Giotto     +4  +3  -1  -1  -1  -1 | Trump(2) Berserk(5) SuddenDeath(8)",
-    "Hondara     0  +1  -2   0   0  +1 | Purify(2) Kyrie(5) Benediction(8)",
-    "Emitai      0  +4  -2  -2   0  +4 | Barrier(2) MindSword(4) Enlighten(6)",
-    "Deis       -3  +3  +1  -3  +1  +3 | Inferno(2) Blizzard(5) Myollnir(8)",
-    "                                  | Sirocco(11) Celerity(15)",
-    "Hachio     +2  -2  +2  +1  -1  -1 | MightyChop(2) Demonbane(4)",
-    "Bais        0   0  +1   0   0   0 | (Stat-only Master; no lessons)",
-    "Lang        0   0   0  +1   0   0 | (Stat-only Master; no lessons)",
-    "Lee         0   0   0   0   0  +1 | (Stat-only Master; no lessons)",
-    "Wynn       +1   0   0   0   0   0 | (Stat-only Master; no lessons)",
-    "Ladon      -6  -6  +2  +2  +1  +2 | Mind'sEye(3) HolyStrike(5)",
-    "                                  | WardOfLight(7) Aura(9)",
-    "Meryleep   -1   0  -1  -1  +2   0 | Charm(2) Shadowwalk(5) WarShout(8)",
+    "Master     HP AP PWR DEF AGL INT | Lessons (apprentice level)",
+    "---------  -- -- --- --- --- ---  -----------------------------",
+    "Bunyan     +2 -2  +2  +1   0  -3 | RiskyBlow 2, Focus 5, SuperCombo 8,",
+    "                                  | Disembowel 10",
+    "Mygas       0 +1  -1  -1   0  +2 | Frost 1, Meditation 4, MagicBall 6,",
+    "                                  | Typhoon 8",
+    "Yggdrasil  -1 +1  -2  +1   0  +2 | Sanctuary 2, Recall 5, Shield 8",
+    "D'lonzo    -1 -2  +1   0  +1   0 | Monopolize 2, Intimidate 3, Steal 4",
+    "Fahl       +4  0  +1  +3  -3  -3 | Charge 2, Counter 4, Resist 6",
+    "Durandal    0  0   0   0   0   0 | Unmotivate 1, FeignSwing 2,",
+    "                                  | Backhand 3",
+    "Giotto     +4 +3  -1  -1  -1  -1 | Trump 2, Berserk 5, SuddenDeath 8",
+    "Hondara     0 +1  -2   0   0  +1 | Purify 2, Kyrie 5, Benediction 8",
+    "Emitai      0 +4  -2  -2   0  +4 | Barrier 2, MindSword 4, Enlighten 6",
+    "Deis       -3 +3  +1  -3  +1  +3 | Inferno 2, Blizzard 5, Myollnir 8,",
+    "                                  | Sirocco 11, Celerity 15",
+    "Hachio     +2 -2  +2  +1  -1  -1 | MightyChop 2, Demonbane 4",
+    "Bais        0  0  +1   0   0   0 | Stat-only master",
+    "Lang        0  0   0  +1   0   0 | Stat-only master",
+    "Lee         0  0   0   0   0  +1 | Stat-only master",
+    "Wynn       +1  0   0   0   0   0 | Stat-only master",
+    "Ladon      -6 -6  +2  +2  +1  +2 | Mind'sEye 3, HolyStrike 5,",
+    "                                  | WardOfLight 7, Aura 9",
+    "Meryleep   -1  0  -1  -1  +2   0 | Charm 2, Shadowwalk 5, WarShout 8",
     "",
-    "LEVEL-LOCK TIP:",
-    "  Use Cheats > Per-Character Level Lock to hold EXP at next_level - 1",
-    "  until you apprentice under Bunyan, Mygas, Fahl, Emitai, Deis, Ladon,",
-    "  or Meryleep -- then unlock and gain instant optimized level-ups!",
+    "## Level-Lock Tip",
+    "Use Cheats > Per-Character Level Lock to hold EXP at the next",
+    "level minus one, apprentice under the right master, then unlock.",
+});
+
+constexpr auto kCodexStart = std::to_array<std::string_view>({
+    "# Start Here & Controls",
+    "Welcome to the Pocket Guide: an offline GameFAQs-style reference",
+    "for Breath of Fire III (USA).",
+    "",
+    "- Tabs: Tab/Shift+Tab or click BOF3 Codex / Local Guides.",
+    "- Pick a section on the left, then Confirm or Right to open it.",
+    "- Reader: Up/Down scrolls one line, Confirm pages down, and",
+    "  First/Last jumps to the top or bottom.",
+    "- Search opens with the Search key; Enter goes to the next match.",
+    "- Back closes the reader; right-click and mouse wheel also work.",
+    "- Open or close the Pocket Guide with F6 or your bound shortcut.",
+    "",
+    "Local .txt and .md guides placed in a guides/ folder are listed",
+    "under Local Guides. Progress, bosses, gear, secrets and Enhanced",
+    "options each have their own section; use Search for names or items.",
+});
+
+constexpr auto kCodexWalkthrough = std::to_array<std::string_view>({
+    "# Story Journey",
+    "A spoiler-light route checklist; explore towns and optional areas.",
+    "",
+    "## Early: Cedar Woods and McNeil",
+    "- Learn the basics in Cedar Woods; rest at the McNeil inn.",
+    "- Buy basic gear, then climb Mt. Glaus with Rei and Teepo.",
+    "- Keep healing herbs and use Examine on new enemies.",
+    "",
+    "## Yraall and Wyndia",
+    "- Cross Yraall Region; visit villages for inns and shops.",
+    "- Recruit companions as the story opens; rotate party members.",
+    "- Explore Angel Tower and Mt. Myrneg when they become available.",
+    "",
+    "## Eastern Regions and Mines",
+    "- Explore Dauna Mine, Mt. Levett and the Urkan region.",
+    "- Revisit shops after major events; stock upgrades often.",
+    "- Collect treasure in optional dead ends before leaving areas.",
+    "",
+    "## Late Game",
+    "- Unlock more Dragon Genes and master lessons before the end.",
+    "- Prepare status cures, strong armor and a backup healer.",
+    "- The Desert of Death has unique gear and an optional boss.",
+    "- Finish side quests before the final dungeon; save often.",
+});
+
+constexpr auto kCodexCharacters = std::to_array<std::string_view>({
+    "# Party & Roles",
+    "",
+    "- Ryu: balanced hero; dragons scale with genes and party role.",
+    "- Nina: fast caster; strong healing and elemental magic.",
+    "- Rei: fast physical attacker; good for steal and hit-and-run.",
+    "- Teepo: early physical support; helps in the opening.",
+    "- Garr: tank; high HP and DEF; good for guarding and heavy hits.",
+    "- Momo: gunner and mage; use INT growth and elemental gear.",
+    "- Peco: growth specialist; master choices shape his stats.",
+    "",
+    "## Party Tips",
+    "- Keep one healer and one physical damage dealer in reserve.",
+    "- Apprentice everyone to masters suited to their role.",
+    "- Check equipment before boss fights; armor matters as much as PWR.",
+    "- Rotate benched members in easier fights to share EXP.",
+});
+
+constexpr auto kCodexSkills = std::to_array<std::string_view>({
+    "# Skills & Magic",
+    "",
+    "## Core Roles",
+    "- Healing: Heal, Purify, Kyrie, Benediction and Sanctuary keep",
+    "  the party alive; give the healer enough AP.",
+    "- Buffs: Barrier, Shield, Charge, Focus, WarShout and Resist",
+    "  improve damage or survival before a boss turn.",
+    "- Debuffs: Blind, Distract, Charm, Unmotivate and Snap weaken",
+    "  enemies or bypass their defenses.",
+    "- Burst: SuperCombo, Shadowwalk, MindSword, Aura, Inferno,",
+    "  Blizzard, Myollnir and Sirocco end fights quickly.",
+    "- Utility: Pilfer/Steal for items, Recall and Transfer for",
+    "  resource support, and Examine to learn enemy skills.",
+    "",
+    "## Learning Skills",
+    "- Apprentice under masters and reach their lesson levels.",
+    "- Peco learns enemy skills through Examine more easily than",
+    "  other characters; use him to fill gaps in your skill list.",
+    "- Cheats > Skill Learn Rate > Smooth adds a pity curve if a",
+    "  rare skill is taking too long to learn.",
 });
 
 constexpr auto kCodexExamine = std::to_array<std::string_view>({
-    "=== EXAMINE: TOP LEARNABLE ENEMY SKILLS ===",
+    "# Examine Skills",
     "",
-    "NOTE: Peco has boosted learn odds on hard skills. Choose Cheats >",
-    "Skill Learn Rate > Smooth for a pity curve that guarantees progress.",
+    "## Learnable Enemy Skills",
+    "Skill          Early/mid source          Notes",
+    "-------------  ------------------------  ----------------------",
+    "Blind          Goblin / Eye Goo           Accuracy debuff",
+    "Burn           Mage Goo / Pyro            Cheap Fire hit",
+    "Frost          Ice Toad / Tar Man         Early Ice offense",
+    "Jolt           Bolt Archer / Gonghead     Lightning offense",
+    "Double Blow    Goblin / Hyper Bot         2x physical hits",
+    "Jump           Lizard Man / Hopper        Random 0.5x-2x hit",
+    "Pilfer         Nut Troop / Bandit         Steal without D'lonzo",
+    "Distract       Eye Goo / Assassin         Lowers enemy guard",
+    "Charm          Tar Man / Nut Archer       Better drops and steals",
+    "Focus          Bunyan (Lv+5) / Orc        +50% physical PWR",
+    "Transfer       Mage / Ghost               Pass 10 AP to an ally",
+    "Aura           Ladon (Lv+9) / Berserker   Holy melee strike",
+    "Shadowwalk     Meryleep (Lv+5) / Berserker Guaranteed crit strike",
+    "Super Combo    Bunyan (Lv+8)              Multi-hit burst",
+    "Blitz          Mist Man / Lava Man        HP-cost heavy strike",
+    "War Shout      Meryleep (Lv+8) / Orc King Party PWR buff",
+    "Mind Sword     Emitai (Lv+4)              INT-scaling nuke",
+    "Resist         Fahl (Lv+6) / Gargoyle     Status and death defense",
+    "Snap           Scorpion / Crab            Pierces high defense",
+});
+
+constexpr auto kCodexEquipment = std::to_array<std::string_view>({
+    "# Equipment & Gear",
     "",
-    "Skill          Best Early/Mid Source         Notes",
-    "-------------  ----------------------------  -------------------------------",
-    "Blind          Goblin / Eye Goo (Cedar)      Great early accuracy debuff",
-    "Burn           Mage Goo / Pyro (Mt. Glaus)   Cheap Fire AoE / elemental hit",
-    "Frost          Ice Toad / Tar Man            Early Ice offense",
-    "Jolt           Bolt Archer / Gonghead        Lightning offense",
-    "Double Blow    Goblin / Hyper Bot            2x physical hits (combo staple)",
-    "Jump           Lizard Man / Hopper           Random 0.5x-2x physical burst",
-    "Pilfer         Nut Troop / Bandit            Steal without D'lonzo",
-    "Distract       Eye Goo / Assassin            Lowers enemy accuracy/guard",
-    "Charm          Tar Man / Nut Archer          Raises enemy drop & steal rate!",
-    "Focus          Bunyan (Lv+5) / Orc           Stacks +50% physical PWR/turn",
-    "Transfer       Mage / Ghost                  Pass 10 AP to ally",
-    "Aura           Ladon (Lv+9) / Berserker      Holy melee strike (huge vs boss)",
-    "Shadowwalk     Meryleep (Lv+5) / Berserker   Guaranteed crit physical strike!",
-    "Super Combo    Bunyan (Lv+8)                 Multi-hit burst with high AGL",
-    "Blitz          Mist Man / Lava Man           High-damage HP-cost strike",
-    "War Shout      Meryleep (Lv+8) / Orc King    Party-wide PWR buff",
-    "Mind Sword     Emitai (Lv+4)                 INT-scaling non-elemental nuke",
-    "Resist         Fahl (Lv+6) / Gargoyle        Protects against status/death",
-    "Snap           Scorpion / Crab               Pierces high defense",
+    "- Weapon and armor shops upgrade after major story events.",
+    "- Keep physical attackers in current weapons; casters can use",
+    "  rods and staves with useful bonuses.",
+    "- Armor reduces damage on everyone, especially tanks and healers.",
+    "- Accessories: prefer elemental resist, status protection and",
+    "  INT/AP bonuses for casters.",
+    "- Ivory Charm, Spirit Ring, Wisdom Ring and Aura Ring are strong",
+    "  mid/late-game accessories.",
+    "- Royal Armor and Life Armor are rare desert/fairy finds.",
+    "- Sell outdated gear only after checking every party member.",
+});
+
+constexpr auto kCodexItems = std::to_array<std::string_view>({
+    "# Items & Consumables",
+    "",
+    "- Healing items: keep a stack on the healer and one backup member.",
+    "- Status cures: bring antidotes and restoratives into dungeons.",
+    "- Attack items: useful early or when a caster runs out of AP.",
+    "- AP recovery: carry Magic Shards and AP restoratives.",
+    "- Stat boosters: read the description before using Wisdom Fruit",
+    "  and similar items; permanent boosts cannot be reused.",
+    "- Keys and quest items: keep one of each and check shops after",
+    "  new story events.",
+    "- Check your inventory before selling; some items are rare trade",
+    "  goods or quest requirements.",
+});
+
+constexpr auto kCodexShops = std::to_array<std::string_view>({
+    "# Towns & Shops",
+    "",
+    "- Inns restore HP and AP for a small fee; rest before dungeons.",
+    "- Item, weapon and armor shops restock as the story advances.",
+    "- Compare new weapons with current equipment before selling.",
+    "- Manillo shops (fishing) trade fish for rare items and gear.",
+    "- Fairy Village shops use fairy progress instead of gold.",
+    "- Save to your memory card regularly and keep a backup save",
+    "  before long dungeons or boss fights.",
+    "- Revisit earlier towns: new dialogue, items and upgrades appear.",
+});
+
+constexpr auto kCodexEnemies = std::to_array<std::string_view>({
+    "# Battle & Enemy Tips",
+    "",
+    "- Examine new enemies to learn their skills and weaknesses.",
+    "- Test elements: Fire, Ice and Thunder exploit different foes;",
+    "  watch damage numbers and adjust spells.",
+    "- Guard halves incoming damage; use it when a boss charges up.",
+    "- Focus fire: remove healers and casters before bulky enemies.",
+    "- Steal/Pilfer valuable foes for gear and rare items.",
+    "- Statuses matter: Blind, Burn, Frost, Jolt, Charm, Distract",
+    "  and Resist swing hard fights.",
+    "- Keep the healer protected and buff before boss turns.",
+    "- Win fights to fund gear, items and master training.",
 });
 
 constexpr auto kCodexFishing = std::to_array<std::string_view>({
-    "=== FISHING & MANILLO SHOP QUICK TABLE ===",
+    "# Fishing & Manillo",
     "",
-    "FISHING BASICS & RANKS:",
-    "  - Lure Types : Popper/Top (surface), Minnow/Spinner (mid), Frog/Worm (deep).",
-    "  - Tech Level : Move lure in rhythm matching fish depth; watch red tension!",
-    "  - Giotto     : Requires 4,000+ Fishing Points (Master Rod unlocks top spots).",
-    "  - Coin Shop  : Equip Coin lure at any fishing spot to summon Manillo.",
+    "## Fishing Basics",
+    "- Lure types: Popper/Top for surface, Minnow/Spinner for mid,",
+    "  Frog/Worm for deep water.",
+    "- Match lure depth to the fish; watch the red tension line.",
+    "- Giotto joins after enough fishing points; Master Rod opens",
+    "  top-end spots.",
+    "- Equip a Coin lure at any fishing spot to summon Manillo.",
     "",
-    "KEY MANILLO SHOP TRADES (HIGH-VALUE GEAR):",
-    "  Fish Caught          Location / Region         Notable Manillo Trade",
-    "  -------------------  ------------------------  ---------------------------",
-    "  Piranha / Bass       Early River Spots         Wisdom Fruit, Vitamin",
-    "  Rainbow Trout        Rhapala / Wyndia          Belladonna, Ammonia",
-    "  Martiansquid         Ogre Road / Sea Spots     Spirit Ring / Wisdom Ring",
-    "  Spearfish            Coastal / Tide Spots      Ivory Charm / High Weapons",
-    "  Shisu                Ocean / High-Rank Spots   Life Shard / Rare Armor",
-    "  Whale                Outer Sea (Master Rod)    Aura Ring / Top Endgame Gear",
-    "  Barandy              Secret Lake Spot          Ultimate accessories & stats",
-    "  Angler / Man-o'-War  Deep Sea Spots            Elemental rings & boosts",
+    "## Manillo Trades",
+    "Fish                Region                  Notable trades",
+    "------------------  ----------------------  ---------------------",
+    "Piranha / Bass      Early river spots       Wisdom Fruit, Vitamin",
+    "Rainbow Trout       Rhapala / Wyndia        Belladonna, Ammonia",
+    "Martiansquid        Ogre Road / sea         Spirit Ring, Wisdom Ring",
+    "Spearfish           Coastal / tide spots    Ivory Charm, weapons",
+    "Shisu               Ocean / high rank       Life Shard, rare armor",
+    "Whale               Outer sea (Master Rod)  Aura Ring, endgame gear",
+    "Barandy             Secret lake             Ultimate accessories",
+    "Angler / Man-o-War  Deep sea                Elemental rings, boosts",
     "",
-    "FISHING QOL OPTIONS (OPT-IN):",
-    "  - Cheats > Fishing Line : Forgiving (1.5x) / Relaxed (2x) / No Snap",
-    "  - Cheats > Never Lose Fishing Lure : Keep rare lures on line snap",
-    "  - Cheats > Fish Multiplier : 1x..10x fish per catch for Manillo trades",
+    "## Fishing QoL",
+    "- Cheats > Fishing Line: Forgiving, Relaxed or No Snap.",
+    "- Cheats > Never Lose Fishing Lure keeps rare lures safe.",
+    "- Cheats > Fish Multiplier gives 1x-10x fish per catch.",
 });
 
 constexpr auto kCodexFairy = std::to_array<std::string_view>({
-    "=== FAIRY VILLAGE QUICK REFERENCE ===",
+    "# Fairy Village",
     "",
-    "CORE LOOP:",
-    "  - Village progresses by 1 tick after every battle (func_801C2018).",
-    "  - Keep Food stocked (assign 2-3 fairies to Hunt) so fairies never starve.",
-    "  - Assign Clear (expand land) -> Build (construct rooms) -> Jobs.",
-    "  - Tip: QoL > Fairy Village Speed (1x-5x) speeds up battle tick progress!",
+    "## Core Loop",
+    "- The village advances one tick after every battle.",
+    "- Keep Food stocked with 2-3 fairies assigned to Hunt.",
+    "- Assign Clear to expand land, then Build rooms and jobs.",
+    "- QoL > Fairy Village Speed (1x-5x) speeds up battle progress.",
     "",
-    "KEY ROOMS & BENEFITS:",
-    "  Room          Purpose & Why It Matters",
-    "  ------------  -----------------------------------------------------------",
-    "  Inn           Free full party rest inside Fairy Village",
-    "  Item Shop     Stocks rare consumables (Magic Shard, Ammonia, Wisdom Fruit)",
-    "  Weapon/Armor  High-tier endgame gear (quality scales with fairy stats)",
-    "  Antique Shop  Sells rare/missable gear & accessories",
-    "  Gift Shop     Produces free consumables & stat boosters over time",
-    "  Copy Shop     DUPLICATES items! (Best for Ivory Charm, Spirit Ring, etc.)",
-    "  Explorer      Sends fairies on expeditions for exclusive items/equipment",
-    "  Casino        Mini-games & prize exchange",
-    "  Music / Art   Sound test & unlockable gallery",
+    "## Key Rooms",
+    "Room          Benefit",
+    "------------  ---------------------------------------------------",
+    "Inn           Free full party rest inside Fairy Village",
+    "Item Shop     Rare consumables (Magic Shard, Ammonia, Wisdom Fruit)",
+    "Weapon/Armor  High-tier gear scaling with fairy stats",
+    "Antique Shop  Rare and missable gear plus accessories",
+    "Gift Shop     Free consumables and stat boosters over time",
+    "Copy Shop     Duplicates items (Ivory Charm, Spirit Ring, etc.)",
+    "Explorer      Expeditions for exclusive items and equipment",
+    "Casino        Mini-games and prize exchange",
+    "Music / Art   Sound test and unlockable gallery",
     "",
-    "FAIRY STATS & COPY SHOP:",
-    "  - High-level/high-rank fairies dramatically improve Copy Shop success",
-    "    and Expedition rare loot. Save before risking unique gear in Copy Shop!",
-    "  - Scholar fairies boost Village Culture to unlock all room types.",
+    "## Tips",
+    "- High-level and high-rank fairies improve Copy Shop results",
+    "  and rare expedition loot. Save before risking unique gear.",
+    "- Scholar fairies raise Village Culture to unlock more rooms.",
 });
 
-constexpr std::array<CodexSection, 6> kCodexSections = {{
-    {"desert", "Desert of Death", "Compass bearings, steps & water math", kCodexDesert},
-    {"genes", "18 Dragon Genes", "Complete 18-gene matrix & top forms", kCodexGenes},
-    {"masters", "Masters & Growths", "All 17 Masters: stats & lesson levels", kCodexMasters},
-    {"examine", "Examine Skills", "Learnable enemy skills & sources", kCodexExamine},
-    {"fishing", "Fishing & Manillo", "Spots, ranks & key Manillo trades", kCodexFishing},
-    {"fairy", "Fairy Village", "Jobs, rooms, Copy Shop & ticks", kCodexFairy},
+constexpr auto kCodexSecrets = std::to_array<std::string_view>({
+    "# Secrets & Missables",
+    "",
+    "- Search every area for hidden treasure before a story event",
+    "  permanently changes the area.",
+    "- Optional masters and late-game gear can be missed; check towns.",
+    "- Kaiser Dragon: Infinity + Trance + Radiance; keep all three.",
+    "- Hybrid dragons: Fusion + Shadow/Force for Rei, Fusion +",
+    "  Radiance/Eldritch for Nina.",
+    "- Desert of Death: Royal Armor and Life Armor are optional finds.",
+    "- Manillo trades and the Fairy Village Copy Shop yield rare gear.",
+    "- Save before risky Copy Shop attempts and before the final",
+    "  dungeon so side quests remain open.",
+});
+
+constexpr auto kCodexEnhanced = std::to_array<std::string_view>({
+    "# Enhanced Tips",
+    "",
+    "- Game Fixes: enable Desert Directions and item-rollback fixes.",
+    "- QoL: fast forward, message speed, fast run, quick title and",
+    "  fast CD loads reduce waiting without changing battle balance.",
+    "- Cheats: encounter rate, rewards, level lock, shop prices,",
+    "  fishing aid and RNG modes are optional; disable for vanilla.",
+    "- Fishing: keep-lure and forgiving line modes make rare trades",
+    "  easier without changing the rest of the game.",
+    "- Add your own .txt and .md guides in a guides/ folder and use",
+    "  the Local Guides tab for a full walkthrough or notes.",
+});
+
+constexpr std::array<CodexSection, 17> kCodexSections = {{
+    {"desert", "Desert of Death", "Compass bearings, steps and water math", kCodexDesert},
+    {"genes", "18 Dragon Genes", "Complete gene matrix and top forms", kCodexGenes},
+    {"forms", "Dragon Forms & Roles", "What each dragon form is good at", kCodexForms},
+    {"masters", "Masters & Growths", "All 17 masters: stat changes and lesson levels",
+     kCodexMasters},
+    {"start", "Start Here & Controls", "How to read and search this guide", kCodexStart},
+    {"walkthrough", "Story Journey", "Spoiler-light progression checklist", kCodexWalkthrough},
+    {"characters", "Party & Roles", "Who does what and who to train", kCodexCharacters},
+    {"skills", "Skills & Magic", "Healing, buffs, debuffs, burst and utility", kCodexSkills},
+    {"examine", "Examine Skills", "Learnable enemy skills and sources", kCodexExamine},
+    {"equipment", "Equipment & Gear", "Weapons, armor and accessory priorities", kCodexEquipment},
+    {"items", "Items & Consumables", "What to stock and what to save", kCodexItems},
+    {"shops", "Towns & Shops", "Inns, stores, trades and services", kCodexShops},
+    {"enemies", "Enemies & Battles", "Target priority, elements and status", kCodexEnemies},
+    {"fishing", "Fishing & Manillo", "Spots, ranks and key Manillo trades", kCodexFishing},
+    {"fairy", "Fairy Village", "Jobs, rooms, Copy Shop and ticks", kCodexFairy},
+    {"secrets", "Secrets & Missables", "Optional gear, dragons and side quests", kCodexSecrets},
+    {"enhanced", "Enhanced Tips", "Port options, fixes and local guides", kCodexEnhanced},
 }};
 
 constexpr std::array<HintSpec, 4> kGuideIndexHints = {{
@@ -538,6 +750,112 @@ void ScanGuideDirectory(const std::filesystem::path& dir, std::set<std::filesyst
     }
 }
 
+std::size_t LeadingSpaces(std::string_view text) noexcept
+{
+    std::size_t count = 0U;
+    while (count < text.size() && text[count] == ' ')
+    {
+        ++count;
+    }
+    return count;
+}
+
+std::string_view TrimSpaces(std::string_view text)
+{
+    while (!text.empty() && text.front() == ' ')
+    {
+        text.remove_prefix(1U);
+    }
+    while (!text.empty() && text.back() == ' ')
+    {
+        text.remove_suffix(1U);
+    }
+    return text;
+}
+
+bool IsRepeatedRule(std::string_view text) noexcept
+{
+    text = TrimSpaces(text);
+    if (text.size() < kMinRuleChars)
+    {
+        return false;
+    }
+    return std::ranges::all_of(text, [c = text.front()](char ch) { return ch == c; }) &&
+           (text.front() == '-' || text.front() == '=' || text.front() == '_');
+}
+
+bool IsTableRule(std::string_view text) noexcept
+{
+    if (text.find('-') == std::string_view::npos ||
+        !std::ranges::all_of(
+            text,
+            [](char ch) { return ch == ' ' || ch == '-' || ch == '|' || ch == '+' || ch == ':'; }))
+    {
+        return false;
+    }
+    std::size_t groups = 0U;
+    bool in_group = false;
+    for (const char ch : text)
+    {
+        if (ch == '-')
+        {
+            if (!in_group)
+            {
+                ++groups;
+                in_group = true;
+            }
+        }
+        else if (ch != '|')
+        {
+            in_group = false;
+        }
+    }
+    return groups >= 2U;
+}
+
+struct RawGuideLine
+{
+    std::string text;
+    GuideLineKind kind = GuideLineKind::Body;
+};
+
+RawGuideLine ParseRawGuideLine(std::string_view normalized, bool next_is_table_rule)
+{
+    const std::string_view trimmed = TrimSpaces(normalized);
+    if (trimmed.empty())
+    {
+        return {};
+    }
+    if (trimmed.starts_with("## ") || trimmed.starts_with("### "))
+    {
+        const std::size_t prefix = trimmed.starts_with("## ") ? 3U : 4U;
+        return {std::string(TrimSpaces(trimmed.substr(prefix))), GuideLineKind::Subheading};
+    }
+    if (trimmed.starts_with("# "))
+    {
+        return {std::string(TrimSpaces(trimmed.substr(2U))), GuideLineKind::Heading};
+    }
+    if (IsRepeatedRule(trimmed))
+    {
+        return {"", GuideLineKind::Rule};
+    }
+    if (IsTableRule(normalized))
+    {
+        return {"", GuideLineKind::TableRule};
+    }
+    if (trimmed.starts_with("- ") || trimmed.starts_with("* "))
+    {
+        const std::size_t indent = LeadingSpaces(normalized);
+        return {std::string(indent, ' ') + "- " + std::string(TrimSpaces(trimmed.substr(2U))),
+                GuideLineKind::Bullet};
+    }
+    if (next_is_table_rule)
+    {
+        return {std::string(normalized), GuideLineKind::TableHeader};
+    }
+    return {std::string(normalized), GuideLineKind::Body};
+}
+
 std::size_t MeasureWrapIndent(const std::string& normalized, std::size_t cols) noexcept
 {
     std::size_t indent = 0U;
@@ -549,7 +867,7 @@ std::size_t MeasureWrapIndent(const std::string& normalized, std::size_t cols) n
     return indent;
 }
 
-std::size_t FindWrapCut(const std::string& normalized, std::size_t pos, std::size_t avail) noexcept
+std::size_t FindWrapCut(std::string_view normalized, std::size_t pos, std::size_t avail) noexcept
 {
     const std::size_t cut = pos + avail;
     const std::size_t space = normalized.rfind(' ', cut);
@@ -560,34 +878,63 @@ std::size_t FindWrapCut(const std::string& normalized, std::size_t pos, std::siz
     return cut;
 }
 
-void WrapSingleLine(std::size_t idx, const std::string& normalized, std::size_t cols,
-                    std::vector<WrappedGuideLine>& out)
+std::size_t SkipSpaces(std::string_view text, std::size_t pos) noexcept
 {
-    if (normalized.size() <= cols)
+    while (pos < text.size() && text[pos] == ' ')
     {
-        out.push_back({idx, normalized});
-        return;
+        ++pos;
     }
-    const std::size_t indent = MeasureWrapIndent(normalized, cols);
-    std::size_t pos = 0U;
-    for (bool first = true; pos < normalized.size(); first = false)
-    {
-        const std::size_t prefix = first ? 0U : indent;
-        const std::size_t avail = cols > prefix ? cols - prefix : cols;
-        const std::size_t rem = normalized.size() - pos;
-        const std::size_t cut =
-            rem <= avail ? normalized.size() : FindWrapCut(normalized, pos, avail);
-        std::string chunk(prefix, ' ');
-        chunk.append(normalized.data() + pos, cut - pos);
-        out.push_back({idx, std::move(chunk)});
-        pos = cut;
-        while (pos < normalized.size() && normalized[pos] == ' ')
-        {
-            ++pos;
-        }
-    }
+    return pos;
 }
 
+WrappedGuideLine MakeWrappedChunk(std::size_t idx, std::string_view line, std::size_t pos,
+                                  std::size_t prefix, std::size_t cut, GuideLineKind kind)
+{
+    std::string chunk(prefix, ' ');
+    chunk.append(line.data() + pos, cut - pos);
+    return {idx, std::move(chunk), kind};
+}
+
+std::size_t NextWrapCut(std::string_view line, std::size_t pos, std::size_t available) noexcept
+{
+    if (line.size() - pos <= available)
+    {
+        return line.size();
+    }
+    return FindWrapCut(line, pos, available);
+}
+
+void WrapSingleLine(std::size_t idx, const RawGuideLine& raw, std::size_t cols,
+                    std::vector<WrappedGuideLine>& out)
+{
+    if (raw.kind == GuideLineKind::TableRule || raw.kind == GuideLineKind::Rule ||
+        raw.text.empty() || raw.text.size() <= cols)
+    {
+        out.push_back(raw.kind == GuideLineKind::TableRule || raw.kind == GuideLineKind::Rule ||
+                              raw.text.empty()
+                          ? WrappedGuideLine{idx, {}, raw.kind}
+                          : WrappedGuideLine{idx, raw.text, raw.kind});
+        return;
+    }
+    const std::string& line = raw.text;
+    const std::size_t indent = raw.kind == GuideLineKind::Bullet ? LeadingSpaces(line) + 2U
+                                                                 : MeasureWrapIndent(line, cols);
+    const std::size_t first_cut = FindWrapCut(line, 0U, cols);
+    out.push_back(MakeWrappedChunk(idx, line, 0U, 0U, first_cut, raw.kind));
+    std::size_t pos = first_cut;
+    while (true)
+    {
+        pos = SkipSpaces(line, pos);
+        if (pos >= line.size())
+        {
+            return;
+        }
+        const std::size_t available = indent < cols ? cols - indent : cols;
+        const std::size_t cut = NextWrapCut(line, pos, available);
+        out.push_back(MakeWrappedChunk(idx, line, pos, indent, cut, raw.kind));
+        pos = cut;
+    }
+}
 } // namespace
 
 std::span<const CodexSection> BuiltInCodexSections() noexcept
@@ -617,15 +964,21 @@ std::vector<WrappedGuideLine> WrapMonospaceLines(std::span<const std::string> ra
                                                  std::size_t max_cols)
 {
     const std::size_t cols = std::max(max_cols, kMinWrapCols);
-    std::vector<WrappedGuideLine> out;
-    out.reserve(raw_lines.size());
-    for (std::size_t idx = 0U; idx < raw_lines.size(); ++idx)
+    std::vector<std::string> normalized;
+    normalized.reserve(raw_lines.size());
+    for (const std::string& line : raw_lines)
     {
-        WrapSingleLine(idx, NormalizeRawLine(raw_lines[idx]), cols, out);
+        normalized.push_back(NormalizeRawLine(line));
+    }
+    std::vector<WrappedGuideLine> out;
+    for (std::size_t idx = 0U; idx < normalized.size(); ++idx)
+    {
+        const bool next_rule = idx + 1U < normalized.size() && IsTableRule(normalized[idx + 1U]);
+        WrapSingleLine(idx, ParseRawGuideLine(normalized[idx], next_rule), cols, out);
     }
     if (out.empty())
     {
-        out.push_back({0U, ""});
+        out.push_back({0U, "", GuideLineKind::Body});
     }
     return out;
 }
@@ -1373,20 +1726,59 @@ void DrawGuideScrollbar(const Canvas& c, const PocketGuideLayout& lay, int scrol
            Color(ui_theme.accent, kScrollbarThumbAlpha), kScrollbarRadiusPx);
 }
 
-void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay, const std::string& line,
-                          float y, float pad, bool is_active, const std::string& lower_q,
-                          const theme::UiTheme& ui_theme)
+void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
+                          const WrappedGuideLine& wrapped, float y, float pad, bool is_active,
+                          const std::string& lower_q, const theme::UiTheme& ui_theme)
 {
-    if (is_active || (!lower_q.empty() && LineMatchesQuery(line, lower_q)))
+    const std::string& line = wrapped.text;
+    const float x0 = lay.content.x0 + pad;
+    const float x1 = lay.content.x1 - pad;
+    if (wrapped.kind == GuideLineKind::Rule)
+    {
+        const float rule_y = y + (lay.line_h * kRuleOffsetFrac);
+        c.Fill({x0, rule_y, x1, rule_y + kRuleThicknessPx}, Color(ui_theme.accent, kRuleAlpha),
+               1.0F);
+        return;
+    }
+    if (wrapped.kind == GuideLineKind::TableRule)
+    {
+        const float rule_y = y + (lay.line_h * kTableRuleOffsetFrac);
+        c.Fill({x0, rule_y, x1, rule_y + kTableRuleThicknessPx},
+               Color(ui_theme.border, kTableRuleAlpha), 1.0F);
+        return;
+    }
+    const bool matched = !lower_q.empty() && LineMatchesQuery(line, lower_q);
+    if (is_active || matched)
     {
         const float alpha = is_active ? kMatchActiveAlpha : kMatchPassiveAlpha;
         c.Fill({lay.content.x0 + kMatchPadPx, y - 1.0F, lay.content.x1 - kMatchPadPx,
                 y + lay.line_h - 1.0F},
                Color(ui_theme.accent, alpha), kMatchRadiusPx);
     }
-    const bool is_heading = line.starts_with("===") || line.starts_with("# ");
-    c.Text({lay.content.x0 + pad, y}, lay.mono_font,
-           Color(is_heading ? ui_theme.accent : ui_theme.text_primary), line, is_heading);
+    if (wrapped.kind == GuideLineKind::Heading)
+    {
+        const float inset = pad * kHalf;
+        c.Fill({lay.content.x0 + inset, y, lay.content.x1 - inset, y + lay.line_h},
+               Color(ui_theme.accent, kHeadingFillAlpha), kHeadingFillRadiusPx);
+        c.Text({x0, y}, lay.mono_font, Color(ui_theme.accent), line, true);
+        return;
+    }
+    if (wrapped.kind == GuideLineKind::Subheading)
+    {
+        c.Text({x0, y}, lay.mono_font, Color(ui_theme.accent), line, true);
+        return;
+    }
+    if (wrapped.kind == GuideLineKind::TableHeader)
+    {
+        c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_secondary), line, true);
+        return;
+    }
+    if (wrapped.kind == GuideLineKind::Bullet)
+    {
+        c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_primary), line, false);
+        return;
+    }
+    c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_primary), line, false);
 }
 
 void DrawPocketGuideContent(const Canvas& c, const PocketGuideState& st,
@@ -1404,7 +1796,7 @@ void DrawPocketGuideContent(const Canvas& c, const PocketGuideState& st,
     float y = lay.content.y0 + pad;
     for (int i = scroll; i < total && y + lay.line_h <= lay.content.y1 - (pad * kHalf); ++i)
     {
-        DrawGuideContentLine(c, lay, st.wrapped_lines[static_cast<std::size_t>(i)].text, y, pad,
+        DrawGuideContentLine(c, lay, st.wrapped_lines[static_cast<std::size_t>(i)], y, pad,
                              i == active_match_line, lower_q, ui_theme);
         y += lay.line_h;
     }
