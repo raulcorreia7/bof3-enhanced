@@ -23,19 +23,22 @@ class BenchTests(unittest.TestCase):
 
     def test_build_command_uses_flags_and_report(self) -> None:
         scenario = bench.scenario_by_name("offscreen-turbo4")
+        binary = Path("game") / "bof3-enhanced"
+        disc = Path("disc") / "game.cue"
+        report = Path("out") / "run.json"
         cmd = bench.build_command(
-            Path("/game/bof3-enhanced"),
+            binary,
             scenario,
-            Path("/disc/game.cue"),
+            disc,
             1200,
-            Path("/out/run.json"),
+            report,
             ["--set", "video.vsync=off"],
         )
-        self.assertEqual(cmd[0], "/game/bof3-enhanced")
-        self.assertIn("--disc", cmd)
+        self.assertEqual(cmd[0], str(binary))
+        self.assertEqual(cmd[cmd.index("--disc") + 1], str(disc))
+        self.assertEqual(cmd[cmd.index("--report") + 1], str(report))
         self.assertIn("--frames", cmd)
         self.assertIn("1200", cmd)
-        self.assertIn("--report", cmd)
         self.assertIn("--offscreen", cmd)
         self.assertIn("--turbo", cmd)
         self.assertEqual(cmd[-2:], ["--set", "video.vsync=off"])
@@ -63,9 +66,9 @@ class BenchTests(unittest.TestCase):
         ):
             out = Path(tmp) / "out"
             result = bench._run_one(
-                Path("/game/bof3-enhanced"),
+                Path("game") / "bof3-enhanced",
                 bench.scenario_by_name("offscreen-1x"),
-                Path("/disc/game.cue"),
+                Path("disc") / "game.cue",
                 100,
                 out,
             )

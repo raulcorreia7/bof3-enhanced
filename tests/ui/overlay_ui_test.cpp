@@ -4084,7 +4084,7 @@ void TestPartyEditorSubView()
     CheckPartyEditorBack(ov);
 }
 
-void CheckSaveGridErgonomics(const ui::Canvas& canvas, OverlayState& ov)
+[[maybe_unused]] void CheckSaveGridErgonomics(const ui::Canvas& canvas, OverlayState& ov)
 {
     constexpr int kActiveSlot = 2;
     constexpr int kFirstSlot = 1;

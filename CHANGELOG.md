@@ -16,6 +16,8 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - Windows WinHTTP builds after the configurable download URL-policy change.
+- Clang builds of the overlay UI tests when save states are compiled out.
+- Windows benchmark tooling: optional POSIX resource accounting and portable path assertions.
 - Benchmark tool tests now import on Python 3.12.
 
 ## [0.4.0] - 2026-12-18
