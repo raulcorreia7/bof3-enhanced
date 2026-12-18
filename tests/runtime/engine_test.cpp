@@ -92,7 +92,6 @@ void Check(bool ok, const char* what, const char* file, int line)
 }
 } // namespace
 
-void TestPsxExe();
 void TestProgramImages();
 void TestOptions();
 int RunInputHotplugTest();
@@ -999,21 +998,6 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckQuickLookPresets();
     CheckHdPresets(folder);
     CheckPerformancePresetAndHardwareProbe(folder);
-}
-
-[[maybe_unused]] void CheckGeneratedDocBlock(const fs::path& path, std::string_view begin_tag,
-                                             std::string_view end_tag, const std::string& expected)
-{
-    const auto text = ReadTestText(path);
-    const auto start = text.find(begin_tag);
-    const auto stop = text.find(end_tag);
-    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
-    if (start != std::string::npos && stop != std::string::npos && stop > start)
-    {
-        const std::string_view actual = std::string_view(text).substr(
-            start + begin_tag.size(), stop - (start + begin_tag.size()));
-        CHECK(actual == expected);
-    }
 }
 
 void CheckHudOptions(std::string_view help_all)

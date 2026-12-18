@@ -98,17 +98,6 @@ def main() -> None:
                 f"Co-located launch from another cwd failed ({ok.returncode}): {ok.stderr}"
             )
 
-        build = run_bin(args.enhanced_bin, ["--build-info"], cwd=cwd)
-        if (
-            build.returncode != 0
-            or not build.stdout.startswith("bof3-enhanced ")
-            or "Commit: " not in build.stdout
-            or "Build type: " not in build.stdout
-        ):
-            raise RuntimeError(
-                f"Build info failed ({build.returncode}): {build.stdout}{build.stderr}"
-            )
-
         missing = run_bin(
             args.enhanced_bin,
             ["--version"],

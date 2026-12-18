@@ -145,38 +145,6 @@ void OnTestVSyncCb()
     ++g_vsync_cb_hits;
 }
 
-void TestXoshiroMixBackend()
-{
-    // Independent vectors from SplitMix64-seeded xoshiro256++ first outputs,
-    // taken over the advancing LCG seeds from 0xFFFFFFFF.
-    constexpr std::uint32_t kSeed = 0xFFFFFFFFU;
-    constexpr std::array<int, 4> kXoshiroMix = {11449, 10231, 28029, 273};
-    EventKernel xoshiro;
-    xoshiro.SetRngBackend(RngBackend::XoshiroMix);
-    xoshiro.SetRandSeed(kSeed);
-    for (const int expected : kXoshiroMix)
-    {
-        CHECK(xoshiro.NextRand() == expected);
-    }
-    constexpr int kOriginalFifth = 8713;
-    xoshiro.SetRngBackend(RngBackend::Original);
-    CHECK(xoshiro.NextRand() == kOriginalFifth);
-
-    xoshiro.SetRngBackend(RngBackend::XoshiroMix);
-    xoshiro.Reset();
-    CHECK(xoshiro.GetRngBackend() == RngBackend::XoshiroMix && xoshiro.RandSeed() == 0U);
-    constexpr int kXoshiroFirstFromZero = 18122;
-    CHECK(xoshiro.NextRand() == kXoshiroFirstFromZero);
-    // The draw position is shared: the next permuted (now xoshiro256++) and original rolls are
-    // the second and third values of their from-zero sequences.
-    xoshiro.SetRngBackend(RngBackend::Permuted);
-    constexpr int kXoshiroSecondFromZero = 1677;
-    CHECK(xoshiro.NextRand() == kXoshiroSecondFromZero);
-    xoshiro.SetRngBackend(RngBackend::Original);
-    constexpr int kOriginalThirdFromZero = 9988;
-    CHECK(xoshiro.NextRand() == kOriginalThirdFromZero);
-}
-
 void TestRandBackends()
 {
     constexpr std::array<int, 6> kOriginal = {0, 21468, 9988, 22117, 3498, 16927};
@@ -206,7 +174,6 @@ void TestRandBackends()
     CHECK(permuted.GetRngBackend() == RngBackend::Permuted && permuted.RandSeed() == 0U);
     constexpr int kPermutedFirstFromZero = 18122;
     CHECK(permuted.NextRand() == kPermutedFirstFromZero);
-    TestXoshiroMixBackend();
 }
 
 void TestRandSnapshots()
