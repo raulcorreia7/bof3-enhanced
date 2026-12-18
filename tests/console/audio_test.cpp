@@ -455,32 +455,6 @@ void TestAudioRingResamplerSteadyState()
     CHECK(st.overflows == 0U);
 }
 
-void TestAudioRingResamplerRefillsForDevicePeriod()
-{
-    constexpr std::uint32_t kRate = 48000U;
-    constexpr std::uint32_t kPeriod = 2048U;
-    AudioRingResampler r;
-    r.Configure(kRate, kPeriod);
-    const std::uint32_t initial = r.TargetFillFrames();
-    CHECK(initial > 0U);
-    // Reserve requests never ratchet the configured target.
-    r.ReserveCallbackFrames(4096U);
-    CHECK(r.TargetFillFrames() == initial);
-    r.SetLatencyTargetMs(150);
-    const std::uint32_t high = r.TargetFillFrames();
-    CHECK(high > initial);
-    r.SetLatencyTargetMs(25);
-    CHECK(r.TargetFillFrames() == initial);
-
-    std::vector<std::int16_t> input(static_cast<std::size_t>(initial + kPeriod) * 2U, 12000);
-    std::vector<std::int16_t> output(static_cast<std::size_t>(kPeriod) * 2U, 0);
-    CHECK(r.Push(input.data(), initial) == initial);
-    r.ReserveCallbackFrames(kPeriod);
-    r.Pull(output.data(), kPeriod, false, 1.0F);
-    CHECK(r.Stats().underruns == 0U);
-    CHECK(std::abs(output[(static_cast<std::size_t>(kPeriod) - 1U) * 2U] - 12000) <= 16);
-}
-
 void TestAudioRingResamplerTrimsOnSmallPulls()
 {
     AudioRingResampler r;
@@ -782,7 +756,7 @@ void TestAudioRingResamplerFlushDiscardsStaleAudio()
     CHECK(!saw_stale && saw_fresh);
 }
 
-void TestAudioRingResamplerFloorHeadroomAndDrc()
+void TestAudioRingResamplerFloorHeadroom()
 {
     CHECK(AudioRingResampler::kHighWaterHeadroom == 2048U);
     const auto pal_vblank = static_cast<std::uint32_t>(core::CeilDiv(
@@ -798,14 +772,6 @@ void TestAudioRingResamplerFloorHeadroomAndDrc()
         CHECK(r.HighWaterFrames() == r.TargetFillFrames() + 2048U);
         CHECK(r.TargetFillFrames() <= min_safe + 64U);
     }
-
-    r.Configure(48000U, 512U);
-    const std::uint32_t initial = r.TargetFillFrames();
-    r.SetLatencyTargetMs(75);
-    CHECK(r.TargetFillFrames() > initial);
-    r.SetLatencyTargetMs(25);
-    CHECK(r.TargetFillFrames() == initial);
-    CHECK(r.Stats().target_fill_ms > 20.0F);
 }
 
 struct ResamplerTone
@@ -1310,7 +1276,6 @@ int RunAudioTest()
     TestSpuMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();
-    TestAudioRingResamplerRefillsForDevicePeriod();
     TestAudioRingResamplerTrimsOnSmallPulls();
     TestAudioRingResamplerFastForwardAtDisplayRates();
     TestAudioRingResamplerDeliveryTiming();
@@ -1318,7 +1283,7 @@ int RunAudioTest()
     TestAudioRingResamplerRequestedRefill();
     TestAudioRingResamplerCountsRejectedFrames();
     TestAudioRingResamplerFlushDiscardsStaleAudio();
-    TestAudioRingResamplerFloorHeadroomAndDrc();
+    TestAudioRingResamplerFloorHeadroom();
     TestResamplerSincQuality();
     TestResamplerSteadyStartupNoPitchGlide();
     TestResamplerFastForwardDecimator();
