@@ -112,6 +112,44 @@ ShaderBlob DisplayPostShader(DisplayEffect effect) noexcept
     return {};
 }
 
+PostSlot DisplayEffectSlot(DisplayEffect effect) noexcept
+{
+    switch (effect)
+    {
+    case DisplayEffect::Crt:
+    case DisplayEffect::NtscCrt:
+        return PostSlot::DisplayCrt;
+    case DisplayEffect::CrtHeavy:
+    case DisplayEffect::NtscCrtHeavy:
+        return PostSlot::DisplayCrtHeavy;
+    case DisplayEffect::Ntsc:
+        return PostSlot::DisplayNtsc;
+    case DisplayEffect::Lcd:
+        return PostSlot::DisplayLcd;
+    case DisplayEffect::SelectiveGlow:
+        return PostSlot::DisplaySelectiveGlow;
+    case DisplayEffect::CoolShadows:
+        return PostSlot::DisplayCoolShadows;
+    default:
+        return PostSlot::DisplayCrt;
+    }
+}
+
+SDL_GPUTextureFormat ScreenTargetFormat() noexcept
+{
+    const auto& gpu = ActiveGpu();
+    if (gpu.res.window_claim && gpu.res.window != nullptr)
+    {
+        const SDL_GPUTextureFormat format =
+            SDL_GetGPUSwapchainTextureFormat(gpu.res.device.get(), gpu.res.window);
+        if (format != SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            return format;
+        }
+    }
+    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
 bool HasNtscPrePass(DisplayEffect effect) noexcept
 {
     return effect == DisplayEffect::NtscCrt || effect == DisplayEffect::NtscCrtHeavy;
@@ -125,8 +163,9 @@ bool TryRunFsr1Pass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTex
     SDL_GPUTexture* easu_tex = EnsurePostTarget(PostPass(PostSlot::FsrEasu), dw, dh);
     SDL_GPUGraphicsPipeline* easu_pipe = EnsurePostPipeline(
         PostPass(PostSlot::FsrEasu), kPostFsrEasuFragSpv, kPostFsrEasuFragSpvLen, kPostFmt);
+    const PostSlot rcas_slot = target_fmt == kPostFmt ? PostSlot::FsrRcas : PostSlot::FsrRcasScreen;
     SDL_GPUGraphicsPipeline* rcas_pipe = EnsurePostPipeline(
-        PostPass(PostSlot::FsrRcas), kPostFsrRcasFragSpv, kPostFsrRcasFragSpvLen, target_fmt);
+        PostPass(rcas_slot), kPostFsrRcasFragSpv, kPostFsrRcasFragSpvLen, target_fmt);
     if (easu_tex == nullptr || easu_pipe == nullptr || rcas_pipe == nullptr)
     {
         return false;
@@ -521,7 +560,7 @@ bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, const PassSource& cur,
     const auto dh = static_cast<unsigned>(dst_rect.h);
     SDL_GPUTexture* pre_tex = EnsurePostTarget(PostPass(PostSlot::DisplayPre), dw, dh);
     SDL_GPUGraphicsPipeline* post_pipe = EnsurePostPipeline(
-        PostPass(PostSlot::DisplayPost), disp_post.spv, disp_post.len, target_fmt);
+        PostPass(DisplayEffectSlot(effect)), disp_post.spv, disp_post.len, target_fmt);
     const SDL_Rect scaled_rect{0, 0, dst_rect.w, dst_rect.h};
     if (pre_tex == nullptr || post_pipe == nullptr ||
         !RunOutputScalePass(cmd, cur, pre_tex, kPostFmt, scaled_rect, output_filter, false))
@@ -572,7 +611,72 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
            TryRunFsr1Pass(cmd, cur, target_tex, target_fmt, dst_rect, true);
 }
 
+void WarmFixedPostPipelines(SDL_GPUTextureFormat format)
+{
+    constexpr std::uint32_t kOneSampler = 1U;
+    constexpr std::uint32_t kTwoSamplers = 2U;
+
+    struct FixedPass
+    {
+        PostSlot slot;
+        const std::uint8_t* spv;
+        std::size_t len;
+        std::uint32_t samplers;
+    };
+
+    const std::array<FixedPass, 9U> fixed_passes = {{
+        {PostSlot::Downsample, kPostDownsampleFragSpv, kPostDownsampleFragSpvLen, kOneSampler},
+        {PostSlot::Chroma, kPostChromaFragSpv, kPostChromaFragSpvLen, kOneSampler},
+        {PostSlot::Deband, kPostDebandFragSpv, kPostDebandFragSpvLen, kOneSampler},
+        {PostSlot::Fxaa, kPostFxaaFragSpv, kPostFxaaFragSpvLen, kOneSampler},
+        {PostSlot::SmaaEdge, kPostSmaaEdgeFragSpv, kPostSmaaEdgeFragSpvLen, kOneSampler},
+        {PostSlot::SmaaWeight, kPostSmaaWeightFragSpv, kPostSmaaWeightFragSpvLen, kOneSampler},
+        {PostSlot::SmaaBlend, kPostSmaaBlendFragSpv, kPostSmaaBlendFragSpvLen, kTwoSamplers},
+        {PostSlot::FsrEasu, kPostFsrEasuFragSpv, kPostFsrEasuFragSpvLen, kOneSampler},
+        {PostSlot::DisplayMid, kPostNtscFragSpv, kPostNtscFragSpvLen, kOneSampler},
+    }};
+    for (const FixedPass& pass : fixed_passes)
+    {
+        (void)EnsurePostPipeline(PostPass(pass.slot), pass.spv, pass.len, format, pass.samplers);
+    }
 }
+
+}
+
+void WarmPostFilterPipelines()
+{
+    if (!ActiveGpu().res.device)
+    {
+        return;
+    }
+    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    constexpr std::uint32_t kOneSampler = 1U;
+    WarmFixedPostPipelines(kPostFmt);
+
+    const SDL_GPUTextureFormat screen = ScreenTargetFormat();
+    (void)EnsurePostPipeline(PostPass(PostSlot::FsrRcas), kPostFsrRcasFragSpv,
+                             kPostFsrRcasFragSpvLen, kPostFmt, kOneSampler);
+    (void)EnsurePostPipeline(PostPass(PostSlot::FsrRcasScreen), kPostFsrRcasFragSpv,
+                             kPostFsrRcasFragSpvLen, screen, kOneSampler);
+    for (const DisplayEffect effect :
+         {DisplayEffect::Crt, DisplayEffect::CrtHeavy, DisplayEffect::Ntsc, DisplayEffect::Lcd,
+          DisplayEffect::NtscCrt, DisplayEffect::NtscCrtHeavy, DisplayEffect::SelectiveGlow,
+          DisplayEffect::CoolShadows})
+    {
+        const ShaderBlob blob = DisplayPostShader(effect);
+        if (blob.spv != nullptr)
+        {
+            (void)EnsurePostPipeline(PostPass(DisplayEffectSlot(effect)), blob.spv, blob.len,
+                                     screen, kOneSampler);
+        }
+    }
+    (void)EnsurePresentPipeline(kPostFmt);
+    if (screen != kPostFmt)
+    {
+        (void)EnsurePresentPipeline(screen);
+    }
+}
+
 }
 
 void SetGlowColors(const GlowColors& colors) noexcept
@@ -584,6 +688,7 @@ void RegisterPostFilters() noexcept
 {
     gpu_detail::ActiveGpu().scene_filter_fn = &gpu_detail::RunSceneLighting;
     gpu_detail::ActiveGpu().post_filter_fn = &gpu_detail::ApplyPostFilters;
+    gpu_detail::ActiveGpu().post_warm_fn = &gpu_detail::WarmPostFilterPipelines;
 }
 
 }

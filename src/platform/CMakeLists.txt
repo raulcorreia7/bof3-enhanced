@@ -77,16 +77,22 @@ if(BOF3_GLSLANG_VALIDATOR AND BOF3_XXD)
     file(GLOB BOF3_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
     set(BOF3_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
     set(BOF3_GENERATED_SPV_HEADER "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
+    set(BOF3_GENERATED_SPV_SOURCE "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.cpp")
+    set(BOF3_GENERATED_SPV_STAMP "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.stamp")
     add_custom_command(
-        OUTPUT "${BOF3_GENERATED_SPV_HEADER}"
+        OUTPUT "${BOF3_GENERATED_SPV_HEADER}" "${BOF3_GENERATED_SPV_SOURCE}"
+               "${BOF3_GENERATED_SPV_STAMP}"
         COMMAND
             bash "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" --out "${BOF3_GENERATED_SPV_HEADER}"
+            --stamp "${BOF3_GENERATED_SPV_STAMP}"
         DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" ${BOF3_SHADER_GLSL_SOURCES}
-        COMMENT "Compiling GLSL shaders to SPIR-V header"
+        COMMENT "Compiling GLSL shaders to SPIR-V data"
         VERBATIM
     )
-    target_sources(bof3_frontend PRIVATE "${BOF3_GENERATED_SPV_HEADER}")
+    target_sources(bof3_frontend PRIVATE "${BOF3_GENERATED_SPV_HEADER}" "${BOF3_GENERATED_SPV_SOURCE}")
     target_include_directories(bof3_frontend BEFORE PRIVATE "${BOF3_GENERATED_SPV_DIR}")
+else()
+    target_sources(bof3_frontend PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/psx_spv.cpp")
 endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_frontend PRIVATE -Wno-array-bounds)
