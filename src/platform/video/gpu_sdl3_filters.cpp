@@ -509,7 +509,13 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     RunFieldEffects(cmd, src, view.ubo, mask, field, sun_phase);
 }
 
-void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMode post_aa)
+int CappedPostDim(int src_dim, int dst_dim) noexcept
+{
+    return dst_dim > 0 ? std::min(src_dim, dst_dim) : src_dim;
+}
+
+void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL_Rect& dst_rect,
+                           PostAaMode post_aa)
 {
     const GpuContext& g = ActiveGpu();
     unsigned pres_scale =
@@ -531,15 +537,19 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, PostAaMod
         RunSinglePostPass(cmd, PostSlot::Chroma, {kPostChromaFragSpv, kPostChromaFragSpvLen}, cur,
                           cur.rect.w, cur.rect.h);
     }
+    // Cap Deband/FXAA to the output rect when supersampling (e.g. 4x on 720p/800p) so we do not
+    // shade and write 2.3x extra pixels that the final present pass immediately downscales away.
+    const int post_w = CappedPostDim(cur.rect.w, dst_rect.w);
+    const int post_h = CappedPostDim(cur.rect.h, dst_rect.h);
     if (!g.display_rgb24 && g.present.dither_setting == static_cast<int>(DitherMode::Deband))
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
-                          cur.rect.w, cur.rect.h, static_cast<float>(pres_scale));
+                          post_w, post_h, static_cast<float>(pres_scale));
     }
     if (post_aa == PostAaMode::Fxaa)
     {
-        RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur,
-                          cur.rect.w, cur.rect.h);
+        RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur, post_w,
+                          post_h);
     }
     else if (post_aa == PostAaMode::Smaa)
     {
@@ -599,7 +609,7 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
                       SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, PostAaMode post_aa,
                       DisplayEffect disp_effect, int output_filter)
 {
-    RunPreScalePostPasses(cmd, cur, post_aa);
+    RunPreScalePostPasses(cmd, cur, dst_rect, post_aa);
 
     if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
                              disp_effect))

@@ -1728,7 +1728,9 @@ bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
         .asset_fingerprint = source_kind == "mixed" ? "unknown" : "",
         .hang_timeout_seconds = app.options.hang_timeout,
         .install_handlers = true,
-        .capture_snapshots = !app.options.vanilla,
+        // Periodic flight snapshots call SubmitCmdAndWait + 1 MB VRAM readback on the main
+        // thread every 5s; gate them on developer mode so normal gameplay stays hitch-free.
+        .capture_snapshots = !app.options.vanilla && app.settings.developer_mode,
         .on_hang_exit = &FinishOnHang,
         .on_hang_exit_user = &app.observer,
     });
