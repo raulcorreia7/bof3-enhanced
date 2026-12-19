@@ -8,8 +8,9 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-HERE = Path("tools/ast-grep/boundaries")
-ARCH = Path("arch_rules.txt").read_text()
+ROOT = Path(__file__).resolve().parents[2]
+HERE = ROOT / "tools/ast-grep/boundaries"
+ARCH = (ROOT / "arch_rules.txt").read_text()
 LAYERS = [(n, p) for n, ps in re.findall(r"^layer +(\w+) += (.+)$", ARCH, re.M) for p in ps.split()]
 DENIED = set(re.findall(r"^deny (\w+) -> (\w+)$", ARCH, re.M))
 PATHS = re.findall(r"^deny path (\S+) -> (\S+)$", ARCH, re.M)
@@ -49,6 +50,83 @@ def second_mod_api() -> list[str]:
 
 def layer(path: str) -> str:
     return next((name for name, prefix in LAYERS if path.startswith(prefix)), "")
+
+
+SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"}
+RULE_DIR = Path("tools/ast-grep/rules")
+
+
+def unassigned_sources(paths: list[str], layers: list[tuple[str, str]] = LAYERS) -> list[str]:
+    return [
+        path
+        for path in paths
+        if Path(path).suffix in SOURCE_SUFFIXES
+        and not next((name for name, prefix in layers if path.startswith(prefix)), "")
+    ]
+
+
+def current_source_paths(root: Path = ROOT) -> list[str]:
+    output = subprocess.check_output(
+        [
+            "git",
+            "-C",
+            str(root),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "src",
+        ],
+        text=True,
+    )
+    return [path for path in output.splitlines() if (root / path).is_file()]
+
+
+def _glob_directory(pattern: str) -> str:
+    parts = pattern.split("/")
+    static: list[str] = []
+    for part in parts:
+        if any(token in part for token in "*?[{"):
+            break
+        static.append(part)
+    if len(static) == len(parts):
+        return "/".join(parts)
+    return "/".join(static) or "."
+
+
+def _rule_patterns(rule_file: Path) -> list[tuple[int, str, str]]:
+    patterns: list[tuple[int, str, str]] = []
+    section = ""
+    for number, line in enumerate(rule_file.read_text(encoding="utf-8").splitlines(), 1):
+        if re.match(r"^(files|ignores):\s*$", line):
+            section = line.split(":", 1)[0]
+            continue
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_-]*:", line):
+            section = ""
+            continue
+        if section and (match := re.match(r"^\s+-\s+[\"']([^\"']+)[\"']\s*$", line)):
+            patterns.append((number, section, match.group(1)))
+    return patterns
+
+
+def missing_rule_globs(root: Path = ROOT) -> list[str]:
+    missing: list[str] = []
+    for rule_file in sorted((root / RULE_DIR).glob("*.yml")):
+        for number, section, pattern in _rule_patterns(rule_file):
+            directory = _glob_directory(pattern)
+            if not (root / directory).exists():
+                missing.append(f"{rule_file.relative_to(root)}:{number} {section}: {pattern}")
+    return missing
+
+
+def structure_errors(root: Path = ROOT) -> list[str]:
+    errors = [
+        f"{path}: unassigned source (add it to arch_rules.txt)"
+        for path in unassigned_sources(current_source_paths(root))
+    ]
+    errors.extend(f"{item}: rule path does not exist" for item in missing_rule_globs(root))
+    return errors
 
 
 def forbidden(source: str, name: str) -> bool:
@@ -128,22 +206,50 @@ def references(lines: list[str], paths: dict[str, str]) -> Counter:
     return result
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    layers = "--layers" in args
+    rules = "--rules" in args
+    structure = "--structure" in args
+    if structure or layers or rules:
+        if structure:
+            errors = structure_errors()
+        else:
+            errors = []
+            if layers:
+                errors.extend(
+                    f"{path}: unassigned source (add it to arch_rules.txt)"
+                    for path in unassigned_sources(current_source_paths())
+                )
+            if rules:
+                errors.extend(f"{item}: rule path does not exist" for item in missing_rule_globs())
+        if errors:
+            sys.stderr.write("\n".join(errors) + "\n")
+            return 1
+        if not any(arg not in ("--structure", "--layers", "--rules") for arg in args):
+            return 0
+    positional = [arg for arg in args if arg not in ("--structure", "--layers", "--rules")]
     if old := second_mod_api():
         sys.stderr.write("\n".join(old) + "\n")
-        sys.exit("Keep one mod API (modding::v1, mod_api_v1.h); remove the older surface.")
+        return 1
     baseline = HERE / "baseline.txt"
     expected = baseline.read_text().splitlines(keepends=True)
     actual = current()
     if expected != actual:
         sys.stderr.writelines(difflib.unified_diff(expected, actual, str(baseline), "src"))
-        sys.exit("Remove new boundary violations and drop resolved entries from the baseline.")
+        return 1
 
     # Compare against the committed list locally and the first parent of the merge in PR builds.
-    revision = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
+    revision = positional[0] if positional else "HEAD"
     if subprocess.check_output(["git", "ls-tree", revision, "--", baseline]):
         previous = subprocess.check_output(["git", "show", f"{revision}:{baseline}"], text=True)
         if added := references(actual, {}) - references(
             previous.splitlines(), renamed_paths(revision)
         ):
-            sys.exit(f"Boundary baseline grew since {revision}: {dict(added)}")
+            sys.stderr.write(f"Boundary baseline grew since {revision}: {dict(added)}\n")
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
