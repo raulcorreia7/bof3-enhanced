@@ -22,7 +22,6 @@ ignores:
   - "src/base/os_symbolize.cpp"
   # Base metrics/trace seam reads env directly; platform seam cleanup is tracked separately.
   - "src/base/metrics.*"
-  - "src/base/telemetry.*"
   - "src/base/trace.h"
   - "src/features/achievements/client.cpp"
   - "src/features/achievements/client.h"

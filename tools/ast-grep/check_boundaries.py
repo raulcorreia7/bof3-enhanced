@@ -233,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write("\n".join(old) + "\n")
         return 1
     baseline = HERE / "baseline.txt"
+    baseline_rel = baseline.relative_to(ROOT)
     expected = baseline.read_text().splitlines(keepends=True)
     actual = current()
     if expected != actual:
@@ -241,8 +242,10 @@ def main(argv: list[str] | None = None) -> int:
 
     # Compare against the committed list locally and the first parent of the merge in PR builds.
     revision = positional[0] if positional else "HEAD"
-    if subprocess.check_output(["git", "ls-tree", revision, "--", baseline]):
-        previous = subprocess.check_output(["git", "show", f"{revision}:{baseline}"], text=True)
+    if subprocess.check_output(["git", "ls-tree", revision, "--", baseline_rel]):
+        previous = subprocess.check_output(
+            ["git", "show", f"{revision}:{baseline_rel.as_posix()}"], text=True
+        )
         if added := references(actual, {}) - references(
             previous.splitlines(), renamed_paths(revision)
         ):

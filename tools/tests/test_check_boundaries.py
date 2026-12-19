@@ -20,8 +20,6 @@ class BoundaryStructureTests(unittest.TestCase):
         for path in (
             "src/base/metrics.cpp",
             "src/base/metrics.h",
-            "src/base/telemetry.cpp",
-            "src/base/telemetry.h",
             "src/base/task_pool.cpp",
             "src/base/task_pool.h",
             "src/base/trace.h",
