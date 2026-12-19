@@ -3,8 +3,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/modules")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+include("${CMAKE_CURRENT_LIST_DIR}/doctest.cmake")
+
 function(bof3_add_test name)
-    cmake_parse_arguments(ARG "" "LABEL" "SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "DOCTEST" "LABEL" "SOURCES;LIBS" ${ARGN})
     if(NOT ARG_SOURCES)
         set(ARG_SOURCES ${ARG_UNPARSED_ARGUMENTS})
     endif()
@@ -13,6 +15,9 @@ function(bof3_add_test name)
     endif()
     add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
+    if(ARG_DOCTEST)
+        target_link_libraries(${name} PRIVATE bof3_doctest_main)
+    endif()
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(
         ${name}
@@ -242,7 +247,7 @@ if(ENHANCED_HAS_SDL)
     bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link})
     bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link})
+    bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link} DOCTEST)
     bof3_add_test(
         gpu_conformance_test
         console/gpu_conformance_test.cpp
