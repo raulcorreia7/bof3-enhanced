@@ -839,7 +839,7 @@ struct Vm::Impl
         return 0;
     }
 
-    static int LuaUiToast(lua_State* state)
+    static int LuaUIToast(lua_State* state)
     {
         auto& self = Self(state);
         std::string text = Text(state, kMinArgIdx);
@@ -1199,14 +1199,14 @@ struct Vm::Impl
         constexpr std::array kInput{luaL_Reg{"rumble", LuaInputRumble}, luaL_Reg{nullptr, nullptr}};
         constexpr std::array kAudio{luaL_Reg{"play_se", LuaAudioPlaySe},
                                     luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kUi{luaL_Reg{"toast", LuaUiToast}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kUI{luaL_Reg{"toast", LuaUIToast}, luaL_Reg{nullptr, nullptr}};
         RegisterGlobalTable(state, "data", kData.data());
         RegisterGlobalTable(state, "party", kParty.data());
         RegisterGlobalTable(state, "inventory", kInventory.data());
         RegisterGlobalTable(state, "game", kGame.data());
         RegisterGlobalTable(state, "input", kInput.data());
         RegisterGlobalTable(state, "audio", kAudio.data());
-        RegisterGlobalTable(state, "ui", kUi.data());
+        RegisterGlobalTable(state, "ui", kUI.data());
         if (HasCapability(kInternalsCapability))
         {
             constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},

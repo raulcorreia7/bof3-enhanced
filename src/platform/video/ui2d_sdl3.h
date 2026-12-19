@@ -12,7 +12,7 @@ struct SDL_GPUTexture;
 namespace frontend
 {
 
-struct Ui2dVertex
+struct UI2dVertex
 {
     float x = 0.0F;
     float y = 0.0F;
@@ -21,14 +21,14 @@ struct Ui2dVertex
     std::uint32_t col = 0U;
 };
 
-enum class UiTexFilter : std::uint8_t
+enum class UITexFilter : std::uint8_t
 {
     Linear = 0,
     Nearest = 1,
     PixelArtAA = 2,
 };
 
-struct Ui2dDrawCmd
+struct UI2dDrawCmd
 {
     float clip_x0 = 0.0F;
     float clip_y0 = 0.0F;
@@ -40,10 +40,10 @@ struct Ui2dDrawCmd
     SDL_GPUTexture* texture = nullptr;
     float tex_w = 0.0F;
     float tex_h = 0.0F;
-    UiTexFilter filter = UiTexFilter::Linear;
+    UITexFilter filter = UITexFilter::Linear;
 };
 
-struct Ui2dSubRect
+struct UI2dSubRect
 {
     int x = 0;
     int y = 0;
@@ -51,14 +51,14 @@ struct Ui2dSubRect
     int height = 0;
 };
 
-class Ui2dBatcher
+class UI2dBatcher
 {
 public:
-    Ui2dBatcher();
-    ~Ui2dBatcher();
+    UI2dBatcher();
+    ~UI2dBatcher();
 
-    Ui2dBatcher(const Ui2dBatcher&) = delete;
-    Ui2dBatcher& operator=(const Ui2dBatcher&) = delete;
+    UI2dBatcher(const UI2dBatcher&) = delete;
+    UI2dBatcher& operator=(const UI2dBatcher&) = delete;
 
     // color_format is an SDL_GPUTextureFormat value; kept integer here so this
     // public frontend header stays free of SDL3 header includes.
@@ -68,12 +68,12 @@ public:
     [[nodiscard]] SDL_GPUTexture* CreateRgba8Texture(int width, int height);
     void ReleaseTexture(SDL_GPUTexture* tex);
     void UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width, int height,
-                            std::span<const std::uint8_t> rgba, Ui2dSubRect region = {});
+                            std::span<const std::uint8_t> rgba, UI2dSubRect region = {});
 
-    void Prepare(SDL_GPUCommandBuffer* cmd, std::span<const Ui2dVertex> vertices,
+    void Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex> vertices,
                  std::span<const std::uint32_t> indices);
     void Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, float display_w,
-                float display_h, float fb_w, float fb_h, std::span<const Ui2dDrawCmd> cmds);
+                float display_h, float fb_w, float fb_h, std::span<const UI2dDrawCmd> cmds);
 
 private:
     struct Impl;

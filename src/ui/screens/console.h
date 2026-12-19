@@ -30,6 +30,6 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
 bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,
                    OverlayState& ov);
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
-                 const Keybindings& bindings, const theme::UiTheme& ui_theme);
+                 const Keybindings& bindings, const theme::UITheme& ui_theme);
 
 } // namespace engine::ui

@@ -1,0 +1,245 @@
+#pragma once
+
+#include "engine/localization.h"
+#include "engine/settings/options.h"
+#include "engine/settings/settings_meta.h"
+#include "engine/settings/settings_table.h"
+#include "ui/screens/menu.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <initializer_list>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace engine
+{
+struct OverlayState;
+}
+
+namespace engine::ui
+{
+
+class PageBuilder;
+class PageRegistry;
+
+class IMenuHost
+{
+public:
+    virtual ~IMenuHost() = default;
+
+    virtual void Navigate(std::string_view page_id, std::string_view focus_row = {}) = 0;
+    virtual void Back() = 0;
+    virtual void Close() = 0;
+    virtual void Toast(std::string_view message, bool error = false) = 0;
+    virtual void Confirm(std::string_view text, std::function<void()> on_confirm) = 0;
+    virtual void ApplySetting(std::string_view setting_id) = 0;
+    virtual void MarkModified(std::string_view setting_id, bool modified) = 0;
+    virtual void ShowRestartNotice(std::string_view setting_id) = 0;
+    virtual void Search(std::string_view query) = 0;
+};
+
+struct MenuContext
+{
+    Settings* settings = nullptr;
+    const Localization* localization = nullptr;
+    DynamicChoicesRegistry* choices = nullptr;
+    IMenuHost* host = nullptr;
+    OverlayState* overlay = nullptr;
+    SettingConditionContext conditions{};
+    std::string page_id{};
+    std::string search_query{};
+    bool modified_only = false;
+    bool collapse_advanced = true;
+    bool advanced_open = false;
+    std::function<void(bool)> set_modified_only{};
+    std::function<void()> toggle_advanced{};
+    std::function<bool(std::string_view, bool)> expander_open{};
+    std::function<void(std::string_view, bool)> expander_toggle{};
+    std::function<void(std::string_view, std::string_view)> navigate_page{};
+};
+
+class IMenuContributor
+{
+public:
+    virtual ~IMenuContributor() = default;
+
+    [[nodiscard]] virtual std::string_view Id() const noexcept = 0;
+    virtual void Contribute(MenuContext& context, PageRegistry& registry) = 0;
+};
+
+struct TabSpec
+{
+    std::string id{};
+    std::string label_key{};
+    std::string title{};
+    std::string help_key{};
+    std::string help{};
+    std::string root_page{};
+    std::size_t icon_id = 0;
+    int order = 0;
+    std::function<bool(const MenuContext&)> visible{};
+};
+
+struct PageSpec
+{
+    std::string id{};
+    std::string tab_id{};
+    std::string parent_id{};
+    std::string label_key{};
+    std::string title{};
+    std::string help_key{};
+    std::string help{};
+    std::string keywords{};
+    PageLayoutKind layout = PageLayoutKind::List;
+    int order = 0;
+    bool apply_changes_on_action = true;
+    bool advanced_disclosure = false;
+    std::function<bool(const MenuContext&)> visible{};
+    std::function<void(PageBuilder&, MenuContext&)> build{};
+};
+
+struct Contribution
+{
+    std::string id{};
+    std::string page_id{};
+    std::string section_id{};
+    std::string title{};
+    std::string title_key{};
+    std::string help{};
+    std::string help_key{};
+    std::string terms{};
+    std::string owner{};
+    int order = 0;
+    std::uint64_t sequence = 0;
+    std::function<bool(const MenuContext&)> visible{};
+    std::function<void(PageBuilder&, MenuContext&)> build{};
+};
+
+struct BuiltPage
+{
+    const PageSpec* spec = nullptr;
+    std::vector<Row> rows{};
+    GridModel grid{};
+    PageLayoutKind layout = PageLayoutKind::List;
+    bool apply_changes_on_action = true;
+};
+
+struct SearchHit
+{
+    std::string page_id{};
+    std::string tab_id{};
+    std::string row_id{};
+    std::string title{};
+    std::string path{};
+    std::string help{};
+    int score = 0;
+};
+
+class PageBuilder
+{
+public:
+    PageBuilder(MenuContext& context, PageLayoutKind layout, bool collapse_advanced = false,
+                const PageRegistry* registry = nullptr);
+
+    [[nodiscard]] std::vector<Row>& Rows() noexcept { return m_rows; }
+
+    [[nodiscard]] const std::vector<Row>& Rows() const noexcept { return m_rows; }
+
+    [[nodiscard]] GridModel& Grid() noexcept { return m_grid; }
+
+    [[nodiscard]] const GridModel& Grid() const noexcept { return m_grid; }
+
+    [[nodiscard]] PageLayoutKind Layout() const noexcept { return m_layout; }
+
+    void SetLayout(PageLayoutKind layout) noexcept { m_layout = layout; }
+
+    void Add(Row row);
+    void Header(std::string label, std::string id = {});
+    void Group(std::string title, std::string id = {});
+    void EndGroup();
+    bool Setting(std::string_view setting_id);
+    void Settings(std::initializer_list<std::string_view> ids);
+    void Link(std::string label, std::string page_id, std::function<std::string()> detail = {},
+              std::string help = {}, std::string badge = {});
+    void LinkPage(std::string_view page_id, std::string label = {},
+                  std::function<std::string()> detail = {}, std::string badge = {});
+    void Action(std::string label, std::function<void()> run,
+                std::function<std::string()> detail = {}, std::string confirm = {},
+                std::string help = {}, std::string badge = {});
+    void Expander(std::string label, std::string key, bool default_open, std::string help = {});
+    void Empty(std::string title, std::string help = {});
+    void ModifiedFilter();
+    void FlushAdvanced();
+
+    [[nodiscard]] MenuContext& Context() noexcept { return m_context; }
+
+    [[nodiscard]] const PageRegistry* Registry() const noexcept { return m_registry; }
+
+private:
+    void FlushGroup();
+    [[nodiscard]] std::string Localize(std::string_view key, std::string_view fallback) const;
+
+    MenuContext& m_context;
+    PageLayoutKind m_layout = PageLayoutKind::List;
+    bool m_collapse_advanced = false;
+    const PageRegistry* m_registry = nullptr;
+    std::vector<Row> m_rows;
+    std::vector<Row> m_advanced_rows;
+    GridModel m_grid;
+    std::string m_pending_group_title;
+    std::string m_pending_group_id;
+};
+
+class PageRegistry
+{
+public:
+    void AddTab(TabSpec spec);
+    void AddPage(PageSpec spec);
+    void Contribute(Contribution contribution);
+
+    [[nodiscard]] const TabSpec* FindTab(std::string_view id) const noexcept;
+    [[nodiscard]] const PageSpec* FindPage(std::string_view id) const noexcept;
+    [[nodiscard]] const Contribution* FindContribution(std::string_view id) const noexcept;
+
+    [[nodiscard]] std::vector<const TabSpec*> Tabs(const MenuContext& context) const;
+    [[nodiscard]] std::vector<const PageSpec*> Pages(const MenuContext& context) const;
+    [[nodiscard]] std::vector<const Contribution*>
+    ContributionsFor(std::string_view page_id, const MenuContext& context) const;
+
+    [[nodiscard]] bool IsPageVisible(const PageSpec& page, const MenuContext& context) const;
+    [[nodiscard]] std::vector<std::string> ParentChain(std::string_view page_id) const;
+    [[nodiscard]] static std::string LocalizedTitle(const PageSpec& page,
+                                                    const MenuContext& context);
+    [[nodiscard]] static std::string LocalizedHelp(const PageSpec& page,
+                                                   const MenuContext& context);
+    [[nodiscard]] static std::string LocalizedTabTitle(const TabSpec& tab,
+                                                       const MenuContext& context);
+    [[nodiscard]] static std::string LocalizedTabHelp(const TabSpec& tab,
+                                                      const MenuContext& context);
+    [[nodiscard]] std::string Breadcrumb(std::string_view page_id, const MenuContext& context,
+                                         bool include_self) const;
+    [[nodiscard]] BuiltPage BuildPage(std::string_view page_id, MenuContext& context) const;
+    [[nodiscard]] std::vector<SearchHit> Search(std::string_view query,
+                                                const MenuContext& context) const;
+
+    [[nodiscard]] std::size_t TabCount() const noexcept { return m_tabs.size(); }
+
+    [[nodiscard]] std::size_t PageCount() const noexcept { return m_pages.size(); }
+
+    [[nodiscard]] std::size_t ContributionCount() const noexcept { return m_contributions.size(); }
+
+private:
+    [[nodiscard]] bool AncestorsVisible(std::string_view parent_id,
+                                        const MenuContext& context) const;
+
+    std::vector<TabSpec> m_tabs;
+    std::vector<PageSpec> m_pages;
+    std::vector<Contribution> m_contributions;
+    std::uint64_t m_next_sequence = 0U;
+};
+
+} // namespace engine::ui

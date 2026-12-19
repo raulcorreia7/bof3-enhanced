@@ -1,4 +1,5 @@
 #include "runtime/gameplay.h"
+#include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
@@ -423,26 +424,27 @@ void AppendPartyEditorCharacterRows(OverlayState& ov, const machine::PartyEditor
            ov.cfg.game->gameplay.party_editor.read_character != nullptr;
 }
 
-void BuildPartyEditorSubView(OverlayState& ov, ui::Model& m)
+void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
-    m.sub_title = "Party Editor";
+    if (context.overlay == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
     if (!HasPartyEditor(ov))
     {
-        ui::Row unavailable = ui::Header("Party editor unavailable");
-        unavailable.help = "Party editing is disabled in this mode.";
-        m.sub_rows.push_back(std::move(unavailable));
+        builder.Empty("Party editor unavailable", "Party editing is disabled in this mode.");
         return;
     }
     const machine::PartyEditor& pe = ov.cfg.game->gameplay.party_editor;
     PartyRoster roster = ReadPartyRoster(pe);
     if (roster.indices.empty())
     {
-        ui::Row empty = ui::Header("Load or start a game first");
-        empty.help = "Party member stats become editable once a game is active.";
-        m.sub_rows.push_back(std::move(empty));
+        builder.Empty("Load or start a game first",
+                      "Party member stats become editable once a game is active.");
         return;
     }
-    AppendPartyEditorCharacterRows(ov, pe, std::move(roster), m.sub_rows);
+    AppendPartyEditorCharacterRows(ov, pe, std::move(roster), builder.Rows());
 }
 
 }

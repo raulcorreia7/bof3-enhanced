@@ -4,12 +4,13 @@
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace engine::ui
@@ -17,40 +18,17 @@ namespace engine::ui
 
 class Localization;
 
-enum class SubViewKind : std::uint8_t
+inline constexpr std::size_t kMaxMenuTabs = 6U;
+inline constexpr std::size_t kDefaultGridColumns = 5U;
+
+enum class PageLayoutKind : std::uint8_t
 {
-    None = 0,
-    SaveStates = 1,
-    Boosters = 2,
-    GamepadBindings = 3,
-    KeyboardBindings = 4,
-    MemoryCards = 5,
-    RadialSlots = 6,
-    GameplaySettings,
-    RecoverySettings,
-    SessionActions,
-    DisplayFilters,
-    TextureSettings,
-    DisplayColor,
-    DisplayHud,
-    SoundOutput,
-    SoundBehavior,
-    StickSettings,
-    SearchSettings,
-    Mods,
-    ModStore,
-    GameFixes,
-    QualityOfLife,
-    PartyEditor,
-    StartupSettings,
-    DisplayExperimental,
-    CheatsRewards,
-    CheatsBattle,
-    CheatsSkills,
-    CheatsExploration,
-    CheatsMinigames,
-    CheatsLevelLock,
-    CheatsPartyActions,
+    List = 0,
+    Grid,
+    Search,
+    Reader,
+    Setup,
+    Custom,
 };
 
 struct Row
@@ -60,20 +38,24 @@ struct Row
         Value,
         Action,
         Expander,
-        SubView,
+        Link,
         Header,
     };
 
     Kind kind = Kind::Action;
+    std::string id;
     std::string label;
     std::string help;
-    std::string badge;
+    std::vector<std::string> badges;
     int min = 0;
     int max = 1;
     int step = 1;
     bool slider = false;
     bool toggle = false;
     bool expanded = false;
+    bool visible = true;
+    bool enabled = true;
+    bool advanced = false;
     std::function<int()> get;
     std::function<void(int)> set;
     std::vector<std::string> options;
@@ -84,8 +66,9 @@ struct Row
     std::string secondary_label;
     std::string confirm;
     std::string_view setting_id;
+    std::string link_page;
 
-    [[nodiscard]] bool Focusable() const { return kind != Kind::Header; }
+    [[nodiscard]] bool Focusable() const noexcept { return visible && kind != Kind::Header; }
 
     [[nodiscard]] bool IsToggle() const noexcept { return kind == Kind::Value && toggle; }
 
@@ -94,29 +77,59 @@ struct Row
         return kind == Kind::Value && !toggle && static_cast<bool>(get) && static_cast<bool>(set);
     }
 
+    [[nodiscard]] bool IsLink() const noexcept { return kind == Kind::Link || !link_page.empty(); }
+
+    [[nodiscard]] std::string_view StableId() const noexcept
+    {
+        if (!id.empty())
+        {
+            return id;
+        }
+        if (!setting_id.empty())
+        {
+            return setting_id;
+        }
+        return label;
+    }
+
     [[nodiscard]] std::string ValueText(int v) const;
 };
 
-inline constexpr std::size_t kDefaultMenuTabs = 5U;
-inline constexpr std::size_t kMaxMenuTabs = 6U;
-inline constexpr std::size_t kSaveGridCols = 5U;
-inline constexpr std::size_t kSaveGridRows = 2U;
-inline constexpr std::size_t kSaveGridSlots = kSaveGridCols * kSaveGridRows;
-inline constexpr std::size_t kSceneGroupCount = 4U;
-inline constexpr std::size_t kCheatGroupCount = 6U;
-
-struct SaveGridSlot
+struct GridCard
 {
-    int slot = 1;
+    std::string id{};
+    std::string title{};
+    std::string subtitle{};
     bool occupied = false;
     bool corrupted = false;
     bool active = false;
-    std::string timestamp;
+    bool enabled = true;
     TextureHandle thumbnail = kInvalidTexture;
+};
+
+struct GridAction
+{
+    std::string id{};
+    std::string label{};
+    std::string help{};
+    std::function<bool(const GridCard&)> enabled{};
+    std::function<std::string(const GridCard&, int card_index)> confirm{};
+};
+
+struct GridModel
+{
+    std::vector<GridCard> cards{};
+    std::vector<GridAction> actions{};
+    int columns = static_cast<int>(kDefaultGridColumns);
+    int alternate_action = 1;
+    int destructive_action = 2;
+    std::function<void(int card, int action)> run{};
 };
 
 struct Tab
 {
+    std::string id;
+    std::string root_page;
     std::string name;
     std::string help;
     std::vector<Row> rows;
@@ -124,67 +137,70 @@ struct Tab
 
 struct Model
 {
-    std::array<Tab, kMaxMenuTabs> tabs{};
-    int tab_count = static_cast<int>(kDefaultMenuTabs);
+    std::vector<Tab> tabs;
+    int tab_count = 0;
     bool vanilla = false;
     const Localization* localization = nullptr;
+    std::string tab_id;
+    std::string page_id;
+    bool in_subpage = false;
+    PageLayoutKind page_layout = PageLayoutKind::List;
     std::string sub_title;
     std::string sub_breadcrumb;
     std::vector<Row> sub_rows;
-    std::array<SaveGridSlot, kSaveGridSlots> save_grid{};
-    std::function<void(int slot, int action)> save_grid_run;
+    GridModel grid;
     std::function<void()> open_search;
+    bool apply_changes_on_action = true;
 
     [[nodiscard]] Tab& operator[](std::size_t idx) { return tabs[idx]; }
 
     [[nodiscard]] const Tab& operator[](std::size_t idx) const { return tabs[idx]; }
+
+    [[nodiscard]] int TabIndex(std::string_view id) const noexcept
+    {
+        for (int i = 0; i < tab_count; ++i)
+        {
+            if (tabs[static_cast<std::size_t>(i)].id == id)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+};
+
+struct PageFrame
+{
+    std::string page_id{};
+    std::string focus_key{};
+    float scroll = 0.0F;
+    std::string search_query{};
+    int focus_index = 0;
+};
+
+struct TabFrames
+{
+    std::string tab_id;
+    std::vector<PageFrame> frames;
 };
 
 struct MenuState
 {
-    int tab = 0;
+    std::string tab_id = "play";
+    std::vector<TabFrames> histories;
     bool in_tabs = false;
     bool search_typing = false;
-    std::string search_query;
-    std::array<int, kMaxMenuTabs> focus{};
-    std::array<float, kMaxMenuTabs> scroll{};
-    std::array<bool, kMaxMenuTabs> advanced_open{};
-    std::array<bool, kSceneGroupCount> scene_groups{true, true, false, false};
-    std::array<bool, kCheatGroupCount> cheat_groups{true, false, false, false, false, false};
-    SubViewKind sub_view = SubViewKind::None;
-    SubViewKind parent_sub_view = SubViewKind::None;
-
-    struct SubViewFrame
-    {
-        SubViewKind kind = SubViewKind::None;
-        int focus = 0;
-        float scroll = 0.0F;
-    };
-
-    std::vector<SubViewFrame> sub_stack;
-
-    struct ModPage
-    {
-        std::size_t pack;
-        std::string key;
-        int focus;
-        float scroll;
-    };
-
-    std::vector<ModPage> mod_pages;
     int editing_row = -1;
     int edit_initial_value = 0;
     int step_multiplier = 1;
-    int sub_focus = 0;
-    float sub_scroll = 0.0F;
-    int parent_sub_focus = 0;
-    float parent_sub_scroll = 0.0F;
-    int save_action = 0;
+    int grid_action = 0;
+    bool modified_only = false;
     bool dialog = false;
     int dialog_btn = 0;
     std::string dialog_text;
     std::function<void()> dialog_run;
     Vec2 last_mouse{-1.0F, -1.0F};
+    std::map<std::string, bool, std::less<>> expanders;
 
     [[nodiscard]] bool IsEditing() const noexcept { return editing_row >= 0; }
 
@@ -202,77 +218,158 @@ struct MenuState
         edit_initial_value = 0;
     }
 
-    void SyncParentFromStack() noexcept
+    [[nodiscard]] std::vector<PageFrame>& FramesFor(std::string_view id)
     {
-        if (sub_stack.empty())
+        for (TabFrames& history : histories)
         {
-            parent_sub_view = SubViewKind::None;
-            parent_sub_focus = 0;
-            parent_sub_scroll = 0.0F;
-            return;
-        }
-        parent_sub_view = sub_stack.back().kind;
-        parent_sub_focus = sub_stack.back().focus;
-        parent_sub_scroll = sub_stack.back().scroll;
-    }
-
-    void ShowSubView(SubViewKind kind, SubViewKind parent = SubViewKind::None)
-    {
-        mod_pages.clear();
-        ClearEdit();
-        in_tabs = false;
-        search_typing = false;
-        if (kind == SubViewKind::None)
-        {
-            sub_stack.clear();
-            sub_view = SubViewKind::None;
-            sub_focus = 0;
-            sub_scroll = 0.0F;
-            SyncParentFromStack();
-            return;
-        }
-        if (!sub_stack.empty() && kind == sub_stack.back().kind)
-        {
-            const SubViewFrame prev = sub_stack.back();
-            sub_stack.pop_back();
-            sub_view = prev.kind;
-            sub_focus = prev.focus;
-            sub_scroll = prev.scroll;
-            SyncParentFromStack();
-            return;
-        }
-        if (parent != SubViewKind::None && parent == sub_view)
-        {
-            sub_stack.push_back({sub_view, sub_focus, sub_scroll});
-        }
-        else
-        {
-            sub_stack.clear();
-            if (parent != SubViewKind::None)
+            if (history.tab_id == id)
             {
-                sub_stack.push_back({parent, 0, 0.0F});
+                return history.frames;
             }
         }
-        sub_view = kind;
-        sub_focus = 0;
-        sub_scroll = 0.0F;
-        SyncParentFromStack();
+        histories.push_back(TabFrames{.tab_id = std::string(id), .frames = {}});
+        return histories.back().frames;
     }
 
-    void PopSubView()
+    [[nodiscard]] const std::vector<PageFrame>& FramesFor(std::string_view id) const
     {
-        ShowSubView(sub_stack.empty() ? SubViewKind::None : sub_stack.back().kind);
+        static const std::vector<PageFrame> s_empty;
+        for (const TabFrames& history : histories)
+        {
+            if (history.tab_id == id)
+            {
+                return history.frames;
+            }
+        }
+        return s_empty;
+    }
+
+    [[nodiscard]] PageFrame& CurrentFrame()
+    {
+        std::vector<PageFrame>& frames = FramesFor(tab_id);
+        if (frames.empty())
+        {
+            frames.push_back(PageFrame{});
+        }
+        return frames.back();
+    }
+
+    [[nodiscard]] const PageFrame& CurrentFrame() const
+    {
+        const std::vector<PageFrame>& frames = FramesFor(tab_id);
+        static const PageFrame s_empty;
+        return frames.empty() ? s_empty : frames.back();
+    }
+
+    [[nodiscard]] std::string_view CurrentPageId() const noexcept
+    {
+        const std::vector<PageFrame>& frames = FramesFor(tab_id);
+        return frames.empty() ? std::string_view{} : std::string_view(frames.back().page_id);
+    }
+
+    [[nodiscard]] bool HasSubPage() const noexcept
+    {
+        const std::vector<PageFrame>& frames = FramesFor(tab_id);
+        return frames.size() > 1U;
+    }
+
+    [[nodiscard]] int& FocusIndex() noexcept { return CurrentFrame().focus_index; }
+
+    [[nodiscard]] float& Scroll() noexcept { return CurrentFrame().scroll; }
+
+    [[nodiscard]] std::string& SearchQuery() noexcept { return CurrentFrame().search_query; }
+
+    [[nodiscard]] const std::string& SearchQuery() const noexcept
+    {
+        return CurrentFrame().search_query;
+    }
+
+    void PushPage(std::string_view page_id)
+    {
+        std::vector<PageFrame>& frames = FramesFor(tab_id);
+        if (frames.empty())
+        {
+            frames.push_back(PageFrame{});
+        }
+        frames.push_back(PageFrame{.page_id = std::string(page_id),
+                                   .focus_key = {},
+                                   .scroll = 0.0F,
+                                   .search_query = {},
+                                   .focus_index = 0});
+    }
+
+    void ShowPage(std::string_view page_id)
+    {
+        std::vector<PageFrame>& frames = FramesFor(tab_id);
+        const std::string root = frames.empty() ? std::string{} : frames.front().page_id;
+        frames.clear();
+        frames.push_back(PageFrame{.page_id = std::string(page_id),
+                                   .focus_key = {},
+                                   .scroll = 0.0F,
+                                   .search_query = {},
+                                   .focus_index = 0});
+        (void)root;
+    }
+
+    bool PopPage()
+    {
+        std::vector<PageFrame>& frames = FramesFor(tab_id);
+        if (frames.size() <= 1U)
+        {
+            return false;
+        }
+        frames.pop_back();
+        return true;
+    }
+
+    void SetTab(std::string_view id, std::string_view root_page)
+    {
+        tab_id = std::string(id);
+        std::vector<PageFrame>& frames = FramesFor(tab_id);
+        frames.clear();
+        frames.push_back(PageFrame{.page_id = std::string(root_page),
+                                   .focus_key = {},
+                                   .scroll = 0.0F,
+                                   .search_query = {},
+                                   .focus_index = 0});
+        ClearEdit();
+    }
+
+    [[nodiscard]] bool IsExpanderOpen(std::string_view key, bool default_open = false) const
+    {
+        const auto it = expanders.find(key);
+        return it == expanders.end() ? default_open : it->second;
+    }
+
+    void ToggleExpander(std::string_view key, bool default_open = false)
+    {
+        const bool current = IsExpanderOpen(key, default_open);
+        expanders[std::string(key)] = !current;
     }
 
     void ResetTransientOnClose()
     {
-        ShowSubView(SubViewKind::None);
+        std::vector<PageFrame>& frames = FramesFor(tab_id);
+        if (frames.size() > 1U)
+        {
+            frames.resize(1U);
+        }
+        if (frames.empty())
+        {
+            frames.push_back(PageFrame{});
+        }
+        in_tabs = false;
+        search_typing = false;
+        CurrentFrame().search_query.clear();
+        ClearEdit();
         step_multiplier = 1;
-        search_query.clear();
-        advanced_open.fill(false);
-        save_action = 0;
+        grid_action = 0;
+        modified_only = false;
         dialog = false;
+        dialog_btn = 0;
+        dialog_text.clear();
         dialog_run = {};
+        expanders.clear();
     }
 };
 
@@ -315,8 +412,8 @@ struct Layout
     Rect back;
     std::array<Rect, kMaxMenuTabs> tabs{};
     std::vector<RowBox> rows;
-    std::array<Rect, kSaveGridSlots> save_cards{};
-    std::array<Rect, 3> save_action_btns{};
+    std::vector<Rect> grid_cards;
+    std::vector<Rect> grid_action_btns;
     Rect focused_rect{};
     float font = 16.0F;
     float content_h = 0.0F;
@@ -335,13 +432,13 @@ enum class Result : std::uint8_t
 };
 
 [[nodiscard]] Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
-                                   const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());
+                                   const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
-              const theme::UiTheme& ui_theme = theme::MakeNeutralTheme(),
+              const theme::UITheme& ui_theme = theme::MakeNeutralTheme(),
               machine::SkinSfxId* sfx_out = nullptr);
 void Draw(const Canvas& c, const Model& model, const MenuState& st, Device device,
           const Keybindings& bindings, float alpha, std::string_view title,
-          const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());
+          const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
 
 [[nodiscard]] Row Toggle(std::string label, bool& value, std::string help = {});
 [[nodiscard]] Row Choice(std::string label, std::vector<std::string> options,
@@ -350,13 +447,17 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
 [[nodiscard]] Row Slider(std::string label, int min, int max, int step, std::string unit,
                          std::function<int()> get, std::function<void(int)> set,
                          std::string help = {}, std::string badge = {});
+[[nodiscard]] Row Number(std::string label, int min, int max, int step, std::string unit,
+                         std::function<int()> get, std::function<void(int)> set,
+                         std::string help = {}, std::string badge = {});
 [[nodiscard]] Row Action(std::string label, std::function<void()> run,
                          std::function<std::string()> detail = {}, std::string confirm = {},
                          std::string help = {}, std::string badge = {});
 [[nodiscard]] Row Expander(std::string label, bool expanded, std::function<void()> toggle,
                            std::string help = {});
-[[nodiscard]] Row SubViewRow(std::string label, std::function<void()> open,
-                             std::function<std::string()> detail = {}, std::string help = {});
+[[nodiscard]] Row LinkRow(std::string label, std::string page_id,
+                          std::function<std::string()> detail = {}, std::string help = {},
+                          std::string badge = {});
 [[nodiscard]] Row Header(std::string label);
 
 } // namespace engine::ui

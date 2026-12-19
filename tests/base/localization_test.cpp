@@ -122,7 +122,7 @@ bool CheckFont()
     }
     backend.BeginFrame({640.0F, 480.0F});
     const Canvas canvas(&backend, MakeFrame({640.0F, 480.0F}, 1.0F, {}));
-    engine::theme::UiTheme theme;
+    engine::theme::UITheme theme;
     constexpr std::array<std::uint8_t, 4U> kWhitePixel{255U, 255U, 255U, 255U};
     theme.skin_tex = backend.CreateTextureRgba8(1, 1, kWhitePixel);
     theme.game_skin = true;
@@ -133,9 +133,9 @@ bool CheckFont()
         .advance = 6U};
     constexpr float kSize = 12.0F;
     constexpr std::string_view kText = "Aé遊𠀀";
-    const auto size = MeasureUiText(canvas, kText, kSize, theme);
-    const bool fitted = FitUiText(canvas, kText, kSize, size.x - kSize, theme).starts_with("Aé");
-    DrawUiText(canvas, {0.0F, 0.0F}, kSize, {1.0F, 1.0F, 1.0F, 1.0F}, 1.0F, kText, theme);
+    const auto size = MeasureUIText(canvas, kText, kSize, theme);
+    const bool fitted = FitUIText(canvas, kText, kSize, size.x - kSize, theme).starts_with("Aé");
+    DrawUIText(canvas, {0.0F, 0.0F}, kSize, {1.0F, 1.0F, 1.0F, 1.0F}, 1.0F, kText, theme);
     backend.EndFrame();
     const auto rendered = backend.CaptureDrawData();
     constexpr float kWidth = 36.0F;

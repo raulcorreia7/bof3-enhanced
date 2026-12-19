@@ -10,7 +10,7 @@
 namespace engine::ui
 {
 
-struct UiFrame
+struct UIFrame
 {
     Vec2 size{kDefaultDisplayW, kDefaultDisplayH};
     float dpi = 1.0F;
@@ -25,7 +25,7 @@ struct UiFrame
     [[nodiscard]] float Px(float v) const { return v * scale; }
 };
 
-[[nodiscard]] UiFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe = {});
+[[nodiscard]] UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe = {});
 
 enum class ProbeKind : unsigned char
 {
@@ -49,13 +49,13 @@ struct Probe
 class Canvas
 {
 public:
-    Canvas(Backend* backend, const UiFrame& frame, Probe* probe = nullptr,
+    Canvas(Backend* backend, const UIFrame& frame, Probe* probe = nullptr,
            Layer layer = Layer::Foreground)
         : m_backend(backend), m_frame(frame), m_probe(probe), m_layer(layer)
     {
     }
 
-    [[nodiscard]] const UiFrame& Frame() const { return m_frame; }
+    [[nodiscard]] const UIFrame& Frame() const { return m_frame; }
 
     [[nodiscard]] float Px(float v) const { return m_frame.Px(v); }
 
@@ -92,7 +92,7 @@ public:
 
 private:
     Backend* m_backend;
-    UiFrame m_frame;
+    UIFrame m_frame;
     Probe* m_probe;
     Layer m_layer;
 };

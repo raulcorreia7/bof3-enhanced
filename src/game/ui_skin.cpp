@@ -229,7 +229,7 @@ machine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
 
 void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
                          const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                         machine::BakedUiSkin& out)
+                         machine::BakedUISkin& out)
 {
     constexpr int kFramePal = 11;
     constexpr int kSrcX = 0;
@@ -262,7 +262,7 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
 
 void BakeWindowFramePieces(const VramPage4bpp& win_page,
                            const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                           machine::BakedUiSkin& out)
+                           machine::BakedUISkin& out)
 {
     constexpr int kFramePal = 11;
     constexpr int kCornerDim = 16;
@@ -404,7 +404,7 @@ machine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int
 
 void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
                              const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                             machine::BakedUiSkin& out)
+                             machine::BakedUISkin& out)
 {
     constexpr int kMsgCols = 31;
     constexpr int kGlyphW = 8;
@@ -489,7 +489,7 @@ void ScaleLetter(std::vector<std::uint8_t>& atlas, int dx, int dy)
 
 void BakeFontGlyphs(const VramPage4bpp& font_page,
                     const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                    machine::BakedUiSkin& out)
+                    machine::BakedUISkin& out)
 {
     BakePsButtonsAndSymbols(font_page, clut480, out);
     constexpr int kMsgCols = 31;
@@ -529,7 +529,7 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
 
 void BakeIcons8(const VramPage4bpp& font_page,
                 const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                machine::BakedUiSkin& out)
+                machine::BakedUISkin& out)
 {
     constexpr int kIcon8Dim = 8;
     constexpr int kIcon8SrcBaseX = 56;
@@ -555,7 +555,7 @@ void BakeIcons8(const VramPage4bpp& font_page,
 
 void BakeSingleIcon16(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
                       const std::array<std::uint16_t, kClutColorsPerRow>& clut480, int slot,
-                      int pal, machine::BakedUiSkin& out)
+                      int pal, machine::BakedUISkin& out)
 {
     constexpr int kIcon16Dim = 16;
     constexpr int kIcon16DstY = 144;
@@ -595,7 +595,7 @@ void BakeSingleIcon16(const VramPage4bpp& font_page, const VramPage4bpp& frame_p
 
 void BakeIcons(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
                const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-               machine::BakedUiSkin& out)
+               machine::BakedUISkin& out)
 {
     BakeIcons8(font_page, clut480, out);
     constexpr std::array<int, machine::kSkinIcon16Count> kIcon16Pals = {
@@ -647,7 +647,7 @@ void BoostAtlasRegion(std::vector<std::uint8_t>& rgba, int dst_x, int dst_y, int
 void BakeFontAndSprites(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                        machine::BakedUiSkin& out)
+                        machine::BakedUISkin& out)
 {
     constexpr int kTileSrcY = 240;
     constexpr int kTileDim = 16;
@@ -895,7 +895,7 @@ void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, machine::Skin
 }
 
 void BakeCommonMenuSfx(std::span<const std::uint8_t> first_emi,
-                       std::span<const game::EmiTocEntry> entries, machine::BakedUiSkin& out)
+                       std::span<const game::EmiTocEntry> entries, machine::BakedUISkin& out)
 {
     VabBankView bank;
     if (!LoadCommonVabBank(first_emi, entries, bank))
@@ -924,7 +924,7 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
                          (first_hash >> kMixShiftRight));
 }
 
-class CUiSkinProvider final : public machine::IUiSkinProvider
+class CUISkinProvider final : public machine::IUISkinProvider
 {
 public:
     [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const override
@@ -940,7 +940,7 @@ public:
         return CombineSkinHashes(core::Fnv1a64(*first), start_span);
     }
 
-    [[nodiscard]] bool Bake(psx::IDiscSource& disc, machine::BakedUiSkin& out) const override
+    [[nodiscard]] bool Bake(psx::IDiscSource& disc, machine::BakedUISkin& out) const override
     {
         const auto first = disc.ReadFile(kFirstEmiPath);
         if (!first || first->empty())
@@ -950,7 +950,7 @@ public:
         const auto start = disc.ReadFile(kStartEmiPath);
         const std::span<const std::uint8_t> start_span =
             start ? std::span<const std::uint8_t>(*start) : std::span<const std::uint8_t>{};
-        return game::BakeBof3UiSkin(*first, start_span, out);
+        return game::BakeBof3UISkin(*first, start_span, out);
     }
 };
 
@@ -972,8 +972,8 @@ const game::EmiTocEntry* FindTocEntry(std::span<const game::EmiTocEntry> entries
     return nullptr;
 }
 
-bool BakeBof3UiSkin(std::span<const std::uint8_t> first_emi,
-                    std::span<const std::uint8_t> start_emi, machine::BakedUiSkin& out)
+bool BakeBof3UISkin(std::span<const std::uint8_t> first_emi,
+                    std::span<const std::uint8_t> start_emi, machine::BakedUISkin& out)
 {
     std::vector<game::EmiTocEntry> entries;
     if (!game::ParseEmiToc(first_emi, entries))
@@ -1023,14 +1023,14 @@ bool BakeBof3UiSkin(std::span<const std::uint8_t> first_emi,
     return out.Valid();
 }
 
-bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, machine::BakedUiSkin& out)
+bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, machine::BakedUISkin& out)
 {
-    return BakeBof3UiSkin(first_emi, {}, out);
+    return BakeBof3UISkin(first_emi, {}, out);
 }
 
-const machine::IUiSkinProvider& Bof3UiSkinProvider()
+const machine::IUISkinProvider& Bof3UISkinProvider()
 {
-    static const CUiSkinProvider s_provider;
+    static const CUISkinProvider s_provider;
     return s_provider;
 }
 

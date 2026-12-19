@@ -56,14 +56,14 @@ const Rect* LastOverlap(const Rect& cand, std::span<const Rect> boxes) noexcept
 }
 } // namespace
 
-UiFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe)
+UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe)
 {
     constexpr float kRefHeight = 720.0F;
     constexpr float kMinScale = 0.6F;
     constexpr float kMaxScale = 3.0F;
     constexpr float kFitHeight = 300.0F;
     constexpr float kFitWidth = 480.0F;
-    UiFrame f;
+    UIFrame f;
     f.size = Vec2(std::max(1.0F, size.x), std::max(1.0F, size.y));
     f.dpi = dpi > 0.0F ? dpi : 1.0F;
     f.game = game;

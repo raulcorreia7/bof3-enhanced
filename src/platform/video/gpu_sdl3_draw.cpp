@@ -754,7 +754,7 @@ void SetLightTag(std::span<GpuVertex> vertices, std::uint8_t tag)
     }
 }
 
-bool IsUiLightSprite(const GpuVertex& v) noexcept
+bool IsUILightSprite(const GpuVertex& v) noexcept
 {
     if ((v.tpage & kTpageNoTextureBit) != 0U)
     {
@@ -783,7 +783,7 @@ bool IsUiLightSprite(const GpuVertex& v) noexcept
 bool IsAdditiveWorldEmitter(const GpuVertex& v) noexcept
 {
     constexpr unsigned kAbrShift = 5U;
-    return ((v.tpage >> kAbrShift) & kTwoBitMask) == 1U && !IsUiLightSprite(v);
+    return ((v.tpage >> kAbrShift) & kTwoBitMask) == 1U && !IsUILightSprite(v);
 }
 
 void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& box)

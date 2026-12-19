@@ -1,6 +1,6 @@
 local native = _bindings
 _bindings = nil
-local hostInput, hostAudio, hostUi = input, audio, ui
+local hostInput, hostAudio, hostUI = input, audio, ui
 local modules, loaded, loading = _modules, {}, {}
 _modules = nil
 function require(path)
@@ -215,7 +215,7 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["game.field"]=native.read, ["data.patch"]=native.patch, ["ui.menu"]=native.register,
     ["mod.settings"]=native.setting, ["mem"]=native.memory, ["ui.hud"]=native.draw,
     ["input.rumble"]=hostInput and hostInput.rumble, ["audio.play_se"]=hostAudio and hostAudio.play_se,
-    ["ui.toast"]=hostUi and hostUi.toast, ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom}
+    ["ui.toast"]=hostUI and hostUI.toast, ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom}
 mod.api = table.freeze({
     revision=mods.api.revision,
     has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or filterAliases[name] or name) end,
@@ -257,7 +257,7 @@ ui = {
     text=function(x,y,text,color,size) native.draw(x,y,0,size or 20,color or 0xffffff,tostring(text)) end,
     rect=function(x,y,w,h,color) native.draw(x,y,w,h,color,"") end,
     toast=function(message,style)
-        if hostUi and hostUi.toast then hostUi.toast(message,style) else game.message(message) end
+        if hostUI and hostUI.toast then hostUI.toast(message,style) else game.message(message) end
     end,
 }
 ui.panel=ui.rect

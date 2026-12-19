@@ -85,6 +85,20 @@ struct SettingSpec
     std::string_view help{};
     std::string_view menu_help{};
 
+    std::string_view menu_group{};
+    std::string_view menu_section{};
+    int menu_order = 0;
+    std::string_view visible_when{};
+    std::string_view enabled_when{};
+    bool advanced = false;
+    bool restart_required = false;
+    bool accessibility = false;
+    bool cheat = false;
+    bool hardcore_locked = false;
+    bool experimental = false;
+    std::string_view search_synonyms{};
+    std::string_view preset_tags{};
+
     bool default_bool = false;
     int default_int = 0;
     float default_float = 0.0F;

@@ -1,0 +1,459 @@
+#include "engine/settings/settings_meta.h"
+
+#include "engine/settings/settings_table.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+namespace engine
+{
+namespace
+{
+
+constexpr SettingMetadata kMeta[] = {
+    // Play
+    {"disc.path", "play", "Session", 900, "never", "", "iso cue bin disc image", "", false, false,
+     false, true},
+    {"saves.card1", "play.memory_cards", "Cards", 900, "never", "", "memory card slot 1", "", false,
+     false, false, false},
+    {"saves.card2", "play.memory_cards", "Cards", 901, "never", "", "memory card slot 2", "", false,
+     false, false, false},
+
+    // Gameplay root and pages
+    {"qol.message_speed", "gameplay", "General", 10, "", "", "text speed dialogue fast instant", "",
+     false, true, false, false},
+    {"qol.fast_forward_speed", "gameplay", "General", 20, "", "", "ff turbo speed multiplier", "",
+     false, false, false, false},
+    {"gameplay.master_alert", "gameplay", "Options", 30, "", "", "master lesson notification", "",
+     false, false, false, false},
+    {"audio.pause_on_focus_loss", "gameplay", "Options", 40, "", "", "unfocused pause background",
+     "", false, false, false, false},
+    {"qol.fast_story", "gameplay.speed", "Fast-Forward", 900, "never", "", "", "", false, false,
+     false, false},
+    {"qol.fast_forward_mode", "gameplay.speed", "Fast-Forward", 10, "", "", "hold toggle ff", "",
+     false, false, false, false},
+    {"qol.battle_fast_forward", "gameplay.speed", "Fast-Forward", 20, "", "", "battle speed", "",
+     false, false, false, false},
+    {"qol.fast_cd_load", "gameplay.speed", "Loading", 30, "", "", "disc load fast cd", "", false,
+     false, false, false},
+    {"gameplay.loading_turbo", "gameplay.speed", "Loading", 40, "", "", "fast load turbo", "", true,
+     false, false, false},
+    {"gameplay.asset_cache", "gameplay.speed", "Loading", 50, "", "", "emi lru cache prefetch", "",
+     true, false, false, false},
+    {"gameplay.async_texture_decode", "gameplay.speed", "Loading", 60, "", "", "texture decode", "",
+     true, false, false, false},
+    {"qol.fast_run", "gameplay.qol", "Movement & World", 10, "", "", "run speed sprint", "", false,
+     false, false, false},
+    {"qol.always_run", "gameplay.qol", "Movement & World", 20, "", "", "auto run", "", false, false,
+     false, false},
+    {"qol.always_sort", "gameplay.qol", "Movement & World", 30, "", "", "inventory sort", "", false,
+     false, false, false},
+    {"qol.desert_compass", "gameplay.qol", "Movement & World", 40, "", "", "desert directions", "",
+     false, false, false, false},
+    {"qol.fairy_speed", "gameplay.qol", "Movement & World", 50, "", "", "fairy village", "", false,
+     false, false, false},
+    {"qol.skip_logo", "gameplay.qol", "Startup & Title", 60, "", "", "logo movie intro", "", false,
+     false, false, false},
+    {"qol.quick_title", "gameplay.qol", "Startup & Title", 70, "", "", "title load fast", "", false,
+     false, false, false},
+    {"qol.intro_fade", "gameplay.qol", "Startup & Title", 80, "", "", "fade boot", "", false, false,
+     false, true},
+    {"qol.title_settings_shortcut", "gameplay.qol", "Startup & Title", 90, "", "", "title shortcut",
+     "", false, false, false, false},
+    {"fixes.fix_desert_notes", "gameplay.fixes", "Fixes", 10, "", "", "desert directions typo", "",
+     false, false, false, false},
+    {"fixes.fix_item_rollback", "gameplay.fixes", "Fixes", 20, "", "", "unequipped gear rollback",
+     "", false, false, false, false},
+    {"gameplay.rewind_enabled", "gameplay.recovery", "Rewind", 10, "", "", "save state rewind", "",
+     false, false, false, false},
+    {"gameplay.rewind_memory_mb", "gameplay.recovery", "Rewind", 20, "", "", "rewind buffer size",
+     "", false, false, false, false},
+    {"gameplay.async_rewind", "gameplay.recovery", "Rewind", 30, "", "", "rewind compression", "",
+     true, false, false, false},
+    {"gameplay.suspend_on_quit", "gameplay.recovery", "Saves", 40, "", "", "suspend resume", "",
+     false, false, false, false},
+    {"gameplay.crash_backup_minutes", "gameplay.recovery", "Recovery", 50, "", "", "crash backup",
+     "", false, false, false, false},
+    {"gameplay.auto_save_area", "gameplay.recovery", "Recovery", 60, "", "", "autosave area", "",
+     false, false, false, false},
+
+    // Gameplay cheats and assists
+    {"cheats.exp_multiplier", "cheats.rewards", "", 10, "", "", "exp experience multiplier", "",
+     false, false, false, false},
+    {"cheats.zenny_multiplier", "cheats.rewards", "", 20, "", "", "zenny money gold multiplier", "",
+     false, false, false, false},
+    {"cheats.drop_rate_multiplier", "cheats.rewards", "", 30, "", "", "item drop rate", "", false,
+     false, false, false},
+    {"cheats.item_multiplier", "cheats.rewards", "", 40, "", "", "item quantity", "", false, false,
+     false, false},
+    {"cheats.bench_exp_percent", "cheats.rewards", "", 50, "", "", "bench party exp share", "",
+     false, false, false, false},
+    {"cheats.post_battle_recovery", "cheats.battle", "", 10, "", "", "heal hp ap survive", "",
+     false, false, false, false},
+    {"cheats.ap_cost_percent", "cheats.battle", "", 20, "", "", "ability ap cost", "", false, false,
+     false, false},
+    {"cheats.dragon_ap_percent", "cheats.battle", "", 30, "", "", "dragon transform ap", "", false,
+     false, false, false},
+    {"cheats.uncapped_damage", "cheats.battle", "", 40, "", "", "damage limit 9999 32767", "",
+     false, false, false, false},
+    {"cheats.magic_int_boost", "cheats.battle", "", 50, "", "", "magic intelligence damage", "",
+     false, false, false, false},
+    {"cheats.escape_rate_mode", "cheats.battle", "", 60, "", "", "flee escape", "", false, false,
+     false, false},
+    {"cheats.rng_mode", "cheats.battle", "", 70, "", "", "random lively chaotic luck", "", false,
+     false, false, false},
+    {"cheats.learn_rate_mode", "cheats.skills", "", 10, "", "", "skill learn enemy", "", false,
+     false, false, false},
+    {"cheats.steal_rate_mode", "cheats.skills", "", 20, "", "", "steal item chance", "", false,
+     false, false, false},
+    {"cheats.master_learn_all", "cheats.skills", "", 30, "", "", "master skills learn", "", false,
+     false, false, false},
+    {"cheats.master_penalty_mode", "cheats.skills", "", 40, "", "", "master penalty", "", false,
+     false, false, false},
+    {"cheats.master_level_mode", "cheats.skills", "", 50, "", "", "master lessons levels", "",
+     false, false, false, false},
+    {"cheats.free_skill_notes", "cheats.skills", "", 60, "", "", "skill ink notes", "", false,
+     false, false, false},
+    {"cheats.no_random_encounters", "cheats.exploration", "", 10, "", "", "encounters battles off",
+     "", false, false, false, false},
+    {"cheats.encounter_rate", "cheats.exploration", "", 20, "", "", "encounter battles rate", "",
+     false, false, false, false},
+    {"cheats.field_step_regen", "cheats.exploration", "", 30, "", "", "field healing regen", "",
+     false, false, false, false},
+    {"cheats.desert_water_mode", "cheats.exploration", "", 40, "", "", "desert water thirst", "",
+     false, false, false, false},
+    {"cheats.shop_buy_percent", "cheats.exploration", "", 50, "", "", "shop buy price", "", false,
+     false, false, false},
+    {"cheats.shop_sell_percent", "cheats.exploration", "", 60, "", "", "shop sell price", "", false,
+     false, false, false},
+    {"cheats.fish_multiplier", "cheats.minigames", "", 10, "", "", "fishing fish catch", "", false,
+     false, false, false},
+    {"cheats.fishing_tension_mode", "cheats.minigames", "", 20, "", "", "fishing line tension", "",
+     false, false, false, false},
+    {"cheats.keep_fishing_lure", "cheats.minigames", "", 30, "", "", "fishing lure snap", "", false,
+     false, false, false},
+    {"cheats.level_lock", "cheats.level_lock", "", 10, "never", "", "level lock exp", "", false,
+     false, false, false},
+
+    // Display
+    {"video.look_preset", "display", "Look", 10, "", "", "graphics visual preset quality", "look",
+     false, false, false, false},
+    {"video.fullscreen", "display", "Window", 20, "", "", "borderless window full screen", "",
+     false, false, false, false},
+    {"video.internal_res", "display", "Resolution", 30, "", "", "render resolution upscale", "",
+     false, false, false, false},
+    {"video.aspect", "display", "Resolution", 40, "", "", "aspect ratio stretch integer", "", false,
+     false, false, false},
+    {"video.widescreen", "display", "Resolution", 50, "", "", "wide 16:9 21:9", "", false, false,
+     false, false},
+    {"video.tex_3d_filter", "display.rendering", "", 10, "", "", "texture filter sampling", "",
+     false, false, false, false},
+    {"video.texture_scale", "display.rendering", "", 20, "", "", "upscale sprites textures", "",
+     false, false, false, false},
+    {"video.texture_scale_algo", "display.rendering", "", 30, "", "", "xbrz mmpx scalefx hqx", "",
+     true, false, false, false},
+    {"video.texture_policy", "display.rendering", "", 40, "", "", "texture smart hybrid", "", false,
+     false, false, false},
+    {"video.aa_mode", "display.rendering", "", 50, "", "", "anti aliasing msaa ssaa", "", true,
+     false, false, false},
+    {"video.precise_geometry", "display.rendering", "", 60, "", "", "precision vertices", "", false,
+     false, false, false},
+    {"video.present_shader", "display.filters", "", 10, "", "", "output filter scaling shader", "",
+     false, false, false, false},
+    {"video.post_aa", "display.filters", "", 20, "", "", "anti aliasing fxaa smaa", "", false,
+     false, false, false},
+    {"video.display_effect", "display.filters", "", 30, "", "", "crt ntsc lcd glow screen", "",
+     false, false, false, false},
+    {"video.vsync", "display.color", "Sync", 10, "", "", "tearing vertical sync", "", false, false,
+     false, false},
+    {"video.dither", "display.color", "Color", 20, "", "", "dithering banding", "", false, false,
+     false, false},
+    {"video.color_24bit", "display.color", "Color", 30, "", "", "color depth 24 bit rgb555", "",
+     false, false, false, false},
+    {"video.chroma_smooth", "display.color", "Color", 40, "", "", "fmv video smoothing", "", false,
+     false, false, false},
+    {"video.metrics_hud_mode", "display.hud", "Performance HUD", 10, "", "",
+     "fps performance overlay", "", false, false, false, false},
+    {"video.hud_opacity", "display.hud", "Performance HUD", 20, "", "", "hud transparency",
+     "vision", false, true, false, false},
+    {"video.hud_corner", "display.hud", "Performance HUD", 30, "", "", "hud position corner", "",
+     false, false, false, false},
+    {"gameplay.input_display", "display.hud", "Overlays", 40, "", "", "controller input overlay",
+     "", false, false, false, false},
+    {"gameplay.info_panel", "display.hud", "Overlays", 50, "", "", "enemy hp info panel", "", false,
+     false, false, false},
+    {"video.flash_reduction", "display.hud", "Accessibility", 60, "", "",
+     "photosensitivity flashes", "vision", false, true, false, false},
+    {"video.scene_preset", "display.experimental", "Scene", 5, "!vanilla", "",
+     "lighting atmosphere", "", false, false, true, false},
+    {"video.radiance_cascades", "display.experimental", "Lighting", 10, "!vanilla", "",
+     "global illumination light", "", false, false, true, false},
+    {"video.light_intensity", "display.experimental", "Lighting", 20, "!vanilla", "",
+     "light bright", "", false, false, true, false},
+    {"video.light_reach", "display.experimental", "Lighting", 30, "!vanilla", "", "light distance",
+     "", false, false, true, false},
+    {"video.rim_lighting", "display.experimental", "Lighting", 40, "!vanilla", "", "rim edge glow",
+     "", false, false, true, false},
+    {"video.light_shafts", "display.experimental", "Lighting", 50, "!vanilla", "",
+     "god rays shafts", "", false, false, true, false},
+    {"video.soft_shadows", "display.experimental", "Shadows", 60, "!vanilla", "", "soft shadow", "",
+     false, false, true, false},
+    {"video.shadow_strength", "display.experimental", "Shadows", 70, "!vanilla", "", "shadow dark",
+     "", false, false, true, false},
+    {"video.ambient_occlusion", "display.experimental", "Shadows", 80, "!vanilla", "",
+     "ao occlusion", "", false, false, true, false},
+    {"video.day_night_cycle", "display.experimental", "Time & Weather", 90, "!vanilla", "",
+     "clock time of day", "", false, false, true, false},
+    {"video.environment_light", "display.experimental", "Time & Weather", 100, "!vanilla", "",
+     "cloud dappled light", "", false, false, true, false},
+    {"video.weather", "display.experimental", "Time & Weather", 110, "!vanilla", "",
+     "rain snow fog", "", false, false, true, false},
+    {"video.mist", "display.experimental", "Time & Weather", 120, "!vanilla", "", "fog mist", "",
+     false, false, true, false},
+    {"video.ambient_particles", "display.experimental", "Time & Weather", 130, "!vanilla", "",
+     "leaves dust particles", "", false, false, true, false},
+    {"video.color_grade", "display.experimental", "Color & Surfaces", 140, "!vanilla", "",
+     "palette", "", false, false, true, false},
+    {"video.scene_detail", "display.experimental", "Color & Surfaces", 150, "!vanilla", "",
+     "surface detail texture", "", false, false, true, false},
+    {"video.water_effects", "display.experimental", "Color & Surfaces", 160, "!vanilla", "",
+     "water ripples reflections", "", false, false, true, false},
+    {"video.footstep_particles", "display.experimental", "Color & Surfaces", 170, "!vanilla", "",
+     "footstep dust", "", false, false, true, false},
+    {"video.motion_interpolation", "display.experimental", "Motion", 200, "!vanilla", "",
+     "frame interpolation smoothing", "", true, false, true, false},
+    {"window.width", "display", "Window", 900, "never", "", "", "", false, false, false, true},
+    {"window.height", "display", "Window", 901, "never", "", "", "", false, false, false, true},
+    {"video.filter", "display.filters", "", 900, "never", "", "", "", false, false, false, false},
+    {"video.show_fps", "display.hud", "Performance HUD", 900, "never", "", "", "", false, false,
+     false, false},
+
+    // Audio
+    {"audio.volume", "audio", "Volume", 10, "", "", "loudness master sound", "", false, true, false,
+     false},
+    {"audio.muted", "audio", "Volume", 20, "", "", "silence mute sound", "hearing", false, true,
+     false, false},
+    {"audio.music_volume", "audio", "Volume", 30, "", "", "bgm soundtrack music", "hearing", false,
+     true, false, false},
+    {"audio.sfx_volume", "audio", "Volume", 40, "", "", "effects sfx sound", "hearing", false, true,
+     false, false},
+    {"audio.device", "audio", "Output", 50, "", "", "speaker headphones output device", "", false,
+     false, false, false},
+    {"audio.latency", "audio", "Output", 60, "", "", "audio delay lag buffer", "", true, false,
+     false, false},
+    {"audio.low_pass", "audio", "Output", 70, "", "", "filter muffled", "", false, false, false,
+     false},
+    {"audio.character", "audio", "Output", 80, "", "", "sound character warm clear", "", false,
+     false, false, false},
+    {"qol.fast_forward_audio", "audio", "Behavior", 90, "", "", "fast forward audio pitch stretch",
+     "", false, false, false, false},
+    {"audio.mute_on_focus_loss", "audio", "Behavior", 100, "", "", "unfocused silence mute", "",
+     false, false, false, false},
+
+    // Controls
+    {"gameplay.vibration_strength", "controls", "Options", 10, "", "",
+     "rumble vibration controller", "motor", false, false, false, false},
+    {"gameplay.turbo_confirm", "controls", "Options", 20, "", "", "repeat confirm button", "motor",
+     false, false, false, false},
+    {"gameplay.glyph_style", "controls.prompts", "", 10, "", "",
+     "button icons prompts playstation xbox switch", "", false, false, false, false},
+    {"radial.slot_1", "controls.radial", "", 10, "!vanilla", "", "quick wheel radial north", "",
+     false, false, false, false},
+    {"radial.slot_2", "controls.radial", "", 20, "!vanilla", "", "quick wheel radial north east",
+     "", false, false, false, false},
+    {"radial.slot_3", "controls.radial", "", 30, "!vanilla", "", "quick wheel radial south east",
+     "", false, false, false, false},
+    {"radial.slot_4", "controls.radial", "", 40, "!vanilla", "", "quick wheel radial south", "",
+     false, false, false, false},
+    {"radial.slot_5", "controls.radial", "", 50, "!vanilla", "", "quick wheel radial south west",
+     "", false, false, false, false},
+    {"radial.slot_6", "controls.radial", "", 60, "!vanilla", "", "quick wheel radial north west",
+     "", false, false, false, false},
+
+    // System
+    {"gameplay.developer_mode", "system.diagnostics", "Developer", 10, "", "", "dev mode console",
+     "", false, false, false, false},
+    {"video.debug_vram", "system.developer", "Debug", 10, "developer", "", "vram memory viewer", "",
+     false, false, false, false},
+    {"audio.mute_output", "system.developer", "Audio", 20, "developer", "", "mute system audio", "",
+     false, false, false, false},
+    {"log.level", "system.diagnostics", "Logging", 900, "never", "", "", "", false, false, false,
+     false},
+    {"log.channels", "system.diagnostics", "Logging", 901, "never", "", "", "", false, false, false,
+     false},
+    {"mods.allow_native_mods", "system.mods", "Security", 900, "never", "", "native plugins", "",
+     false, false, false, false},
+    {"mods.catalog_urls", "system.mods", "Security", 901, "never", "", "mod catalog sources", "",
+     false, false, false, false},
+};
+
+std::string_view Trim(std::string_view text) noexcept
+{
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0)
+    {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0)
+    {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+struct ConditionField
+{
+    std::string_view name;
+    bool SettingConditionContext::* field = nullptr;
+};
+
+constexpr std::array<ConditionField, 10> kConditionFields = {{
+    {"vanilla", &SettingConditionContext::vanilla},
+    {"locked", &SettingConditionContext::assists_locked},
+    {"hardcore", &SettingConditionContext::assists_locked},
+    {"assists_locked", &SettingConditionContext::assists_locked},
+    {"developer", &SettingConditionContext::developer},
+    {"dev", &SettingConditionContext::developer},
+    {"save_states", &SettingConditionContext::save_states},
+    {"mods", &SettingConditionContext::mods_manageable},
+    {"mod_store", &SettingConditionContext::mod_store},
+    {"party_editor", &SettingConditionContext::party_editor},
+}};
+
+constexpr std::array<ConditionField, 2> kLanguageFields = {{
+    {"language", &SettingConditionContext::language},
+    {"open_card_save", &SettingConditionContext::open_card_save},
+}};
+
+bool EvaluateTerm(std::string_view term, const SettingConditionContext& context) noexcept
+{
+    term = Trim(term);
+    if (term.empty())
+    {
+        return true;
+    }
+    const bool negate = term.front() == '!';
+    if (negate)
+    {
+        term = Trim(term.substr(1U));
+    }
+    bool value = false;
+    if (term == "always")
+    {
+        value = true;
+    }
+    else if (const auto* it = std::ranges::find(kConditionFields, term, &ConditionField::name);
+             it != kConditionFields.end())
+    {
+        value = context.*(it->field);
+    }
+    else if (const auto* lang_it = std::ranges::find(kLanguageFields, term, &ConditionField::name);
+             lang_it != kLanguageFields.end())
+    {
+        value = context.*(lang_it->field);
+    }
+    return negate ? !value : value;
+}
+
+constexpr SettingPresetOverride kVisionOverrides[] = {
+    {"video.flash_reduction", 1},
+    {"video.hud_opacity", 80},
+};
+
+constexpr SettingPresetOverride kHearingOverrides[] = {
+    {"audio.muted", 0},
+    {"audio.music_volume", 40},
+    {"audio.sfx_volume", 100},
+};
+
+constexpr SettingPresetOverride kMotorOverrides[] = {
+    {"gameplay.turbo_confirm", 1},
+    {"gameplay.vibration_strength", 0},
+};
+
+constexpr SettingPreset kAccessibilityPresets[] = {
+    {"vision", "Vision Preset", "Reduce flashes and raise HUD contrast for light sensitivity.",
+     "vision", kVisionOverrides},
+    {"hearing", "Hearing Preset",
+     "Keep effects loud and lower music so dialogue and cues stay clear.", "hearing",
+     kHearingOverrides},
+    {"motor", "Motor Preset", "Enable repeated-confirm input and turn off controller vibration.",
+     "motor", kMotorOverrides},
+};
+
+} // namespace
+
+bool EvaluateSettingCondition(std::string_view expression,
+                              const SettingConditionContext& context) noexcept
+{
+    expression = Trim(expression);
+    if (expression.empty())
+    {
+        return true;
+    }
+    while (!expression.empty())
+    {
+        const std::size_t split = expression.find_first_of(",&");
+        const std::string_view term =
+            split == std::string_view::npos ? expression : expression.substr(0, split);
+        if (!EvaluateTerm(term, context))
+        {
+            return false;
+        }
+        if (split == std::string_view::npos)
+        {
+            break;
+        }
+        expression.remove_prefix(split + 1U);
+    }
+    return true;
+}
+
+const SettingMetadata* FindSettingMetadata(std::string_view id) noexcept
+{
+    const auto* const it = std::ranges::find(kMeta, id, &SettingMetadata::id);
+    return it == std::end(kMeta) ? nullptr : it;
+}
+
+void ApplySettingMetadata(std::span<SettingSpec> specs) noexcept
+{
+    constexpr int kFallbackOrder = 1000;
+    for (SettingSpec& spec : specs)
+    {
+        const SettingMetadata* meta = FindSettingMetadata(spec.id);
+        if (meta == nullptr)
+        {
+            spec.menu_group = "system";
+            spec.menu_section = "Other";
+            spec.menu_order = kFallbackOrder;
+            spec.cheat = spec.section == "cheats";
+            spec.hardcore_locked = spec.cheat;
+            spec.restart_required = spec.apply_mode == ApplyMode::Restart;
+            spec.advanced = spec.menu_tier == SettingTier::Advanced;
+            continue;
+        }
+        spec.menu_group = meta->group;
+        spec.menu_section = meta->section;
+        spec.menu_order = meta->order;
+        spec.visible_when = meta->visible_when;
+        spec.enabled_when = meta->enabled_when;
+        spec.search_synonyms = meta->synonyms;
+        spec.preset_tags = meta->preset_tags;
+        spec.advanced = meta->advanced;
+        spec.restart_required = meta->restart_required || spec.apply_mode == ApplyMode::Restart;
+        spec.accessibility = meta->accessibility;
+        spec.experimental = meta->experimental;
+        spec.cheat = spec.section == "cheats";
+        spec.hardcore_locked = spec.cheat;
+    }
+}
+
+std::span<const SettingPreset> AccessibilityPresets() noexcept
+{
+    return kAccessibilityPresets;
+}
+
+} // namespace engine

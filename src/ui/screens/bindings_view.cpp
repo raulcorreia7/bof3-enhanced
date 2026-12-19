@@ -1,4 +1,5 @@
 #include "engine/input/keybindings.h"
+#include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
@@ -93,48 +94,57 @@ std::string FormatBindings(const OverlayState& ov, InputAction action, bool pad)
     return out.empty() ? std::string("Unbound") : out;
 }
 
-void AppendBindingGroup(OverlayState& ov, bool pad, bool ps1_buttons, ui::Model& m)
+ui::Row MakeBindingRow(OverlayState& ov, bool pad, const ActionSpec& spec, bool ps1_buttons)
+{
+    const std::string label = BindingDisplayName(spec);
+    const std::string help =
+        ps1_buttons || spec.source.empty()
+            ? std::string("Confirm to bind, or use Unbind to clear.")
+            : std::format("{} · Confirm to bind, Unbind to clear.", spec.source);
+    ui::Row row = ui::Action(
+        label, [&ov, spec, pad] { ov.rebind.Begin(spec.action, pad); },
+        [&ov, action = spec.action, pad] { return FormatBindings(ov, action, pad); }, {}, help);
+    row.id = std::format("binding:{}:{}", pad ? "pad" : "key", spec.name);
+    row.secondary_label = "Unbind";
+    row.secondary_run = [&ov, action = spec.action, pad, label]
+    {
+        const auto idx = static_cast<std::size_t>(action);
+        auto& list = pad ? ov.bindings.pad[idx] : ov.bindings.keys[idx];
+        if (list.empty())
+        {
+            return;
+        }
+        list.clear();
+        SaveCurrentKeybindings(ov);
+        PushToast(ov, std::format("Unbound {}", label), ActiveTheme(ov).accent);
+    };
+    return row;
+}
+
+void AppendBindingGroup(OverlayState& ov, bool pad, bool ps1_buttons, ui::PageBuilder& builder)
 {
     for (const ActionSpec& spec : ActionRegistry())
     {
-        if (spec.is_pad_button != ps1_buttons)
+        if (spec.is_pad_button == ps1_buttons)
         {
-            continue;
+            builder.Add(MakeBindingRow(ov, pad, spec, ps1_buttons));
         }
-        std::string label = BindingDisplayName(spec);
-        std::string help = ps1_buttons || spec.source.empty()
-                               ? std::string("Confirm to bind, or use Unbind to clear.")
-                               : std::format("{} · Confirm to bind, Unbind to clear.", spec.source);
-
-        ui::Row row = ui::Action(
-            label, [&ov, spec, pad] { ov.rebind.Begin(spec.action, pad); },
-            [&ov, action = spec.action, pad] { return FormatBindings(ov, action, pad); }, {},
-            std::move(help));
-        row.secondary_label = "Unbind";
-        row.secondary_run = [&ov, action = spec.action, pad, label]
-        {
-            const auto idx = static_cast<std::size_t>(action);
-            auto& list = pad ? ov.bindings.pad[idx] : ov.bindings.keys[idx];
-            if (!list.empty())
-            {
-                list.clear();
-                SaveCurrentKeybindings(ov);
-                PushToast(ov, std::format("Unbound {}", label), ActiveTheme(ov).accent);
-            }
-        };
-        m.sub_rows.push_back(std::move(row));
     }
 }
 
-}
+} // namespace
 
-void BuildBindingsSubView(OverlayState& ov, bool pad, ui::Model& m)
+void BuildBindingsPage(ui::PageBuilder& builder, ui::MenuContext& context, bool pad)
 {
-    m.sub_title = pad ? "Controller" : "Keyboard";
-    m.sub_rows.push_back(ui::Header("PS1 Controller"));
-    AppendBindingGroup(ov, pad, true, m);
-    m.sub_rows.push_back(ui::Header("Overlay & Shortcuts"));
-    AppendBindingGroup(ov, pad, false, m);
+    if (context.overlay == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
+    builder.Header("PS1 Controller", "group:ps1_controller");
+    AppendBindingGroup(ov, pad, true, builder);
+    builder.Header("Overlay & Shortcuts", "group:overlay_shortcuts");
+    AppendBindingGroup(ov, pad, false, builder);
 }
 
-}
+} // namespace engine::overlay_detail

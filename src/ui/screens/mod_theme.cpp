@@ -19,25 +19,25 @@ namespace engine
 namespace
 {
 std::mutex s_theme_mutex;
-std::shared_ptr<const theme::UiTheme> s_mod_theme;
+std::shared_ptr<const theme::UITheme> s_mod_theme;
 
 struct PaletteField
 {
     std::string_view key;
-    ui::Color4 theme::UiTheme::* color;
+    ui::Color4 theme::UITheme::* color;
 };
 
 constexpr std::array kFields{
-    PaletteField{"backdrop", &theme::UiTheme::backdrop},
-    PaletteField{"rail", &theme::UiTheme::rail},
-    PaletteField{"card", &theme::UiTheme::card},
-    PaletteField{"card_active", &theme::UiTheme::card_active},
-    PaletteField{"border", &theme::UiTheme::border},
-    PaletteField{"accent", &theme::UiTheme::accent},
-    PaletteField{"text_primary", &theme::UiTheme::text_primary},
-    PaletteField{"text_secondary", &theme::UiTheme::text_secondary},
-    PaletteField{"text_muted", &theme::UiTheme::text_muted},
-    PaletteField{"danger", &theme::UiTheme::danger},
+    PaletteField{"backdrop", &theme::UITheme::backdrop},
+    PaletteField{"rail", &theme::UITheme::rail},
+    PaletteField{"card", &theme::UITheme::card},
+    PaletteField{"card_active", &theme::UITheme::card_active},
+    PaletteField{"border", &theme::UITheme::border},
+    PaletteField{"accent", &theme::UITheme::accent},
+    PaletteField{"text_primary", &theme::UITheme::text_primary},
+    PaletteField{"text_secondary", &theme::UITheme::text_secondary},
+    PaletteField{"text_muted", &theme::UITheme::text_muted},
+    PaletteField{"danger", &theme::UITheme::danger},
 };
 
 ui::Color4 FromRgb(std::uint32_t rgb, float alpha)
@@ -51,7 +51,7 @@ ui::Color4 FromRgb(std::uint32_t rgb, float alpha)
             static_cast<float>(rgb & kByte) / kScale, alpha};
 }
 
-bool ParsePalette(std::string_view text, theme::UiTheme& out)
+bool ParsePalette(std::string_view text, theme::UITheme& out)
 {
     const auto parsed = toml::parse(text);
     if (!parsed || parsed.table().size() != 1U)
@@ -94,16 +94,16 @@ bool ParsePalette(std::string_view text, theme::UiTheme& out)
 
 bool ValidateModTheme(std::string_view toml)
 {
-    theme::UiTheme candidate;
+    theme::UITheme candidate;
     return ParsePalette(toml, candidate);
 }
 
 bool ApplyModTheme(std::string_view toml)
 {
-    std::shared_ptr<const theme::UiTheme> next;
+    std::shared_ptr<const theme::UITheme> next;
     if (!toml.empty())
     {
-        auto candidate = std::make_shared<theme::UiTheme>();
+        auto candidate = std::make_shared<theme::UITheme>();
         if (!ParsePalette(toml, *candidate))
         {
             return false;
@@ -115,7 +115,7 @@ bool ApplyModTheme(std::string_view toml)
     return true;
 }
 
-std::shared_ptr<const theme::UiTheme> theme::ActiveModTheme()
+std::shared_ptr<const theme::UITheme> theme::ActiveModTheme()
 {
     const std::scoped_lock lock(s_theme_mutex);
     return s_mod_theme;

@@ -213,7 +213,7 @@ std::filesystem::path SkinCachePath(const std::filesystem::path& cache_dir,
     return cache_dir / std::format("ui-atlas-{:016x}.raw", source_hash);
 }
 
-bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUiSkin& skin)
+bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUISkin& skin)
 {
     if (!skin.Valid())
     {
@@ -279,7 +279,7 @@ bool ReadUvArray(Reader& rd, std::array<machine::SkinUvRect, N>& arr) noexcept
     return true;
 }
 
-bool ReadSkinMetadata(Reader& rd, machine::BakedUiSkin& tmp)
+bool ReadSkinMetadata(Reader& rd, machine::BakedUISkin& tmp)
 {
     if (!rd.ReadUvRect(tmp.panel_tile) || !ReadUvArray(rd, tmp.panel_tiles))
     {
@@ -310,7 +310,7 @@ bool ReadSkinMetadata(Reader& rd, machine::BakedUiSkin& tmp)
 }
 
 bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_hash,
-                   machine::BakedUiSkin& out)
+                   machine::BakedUISkin& out)
 {
     const auto bytes = core::ReadFileBytes(path);
     if (!bytes)
@@ -330,7 +330,7 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     {
         return false;
     }
-    machine::BakedUiSkin tmp;
+    machine::BakedUISkin tmp;
     tmp.width = static_cast<int>(w);
     tmp.height = static_cast<int>(h);
     tmp.source_hash = hash;
@@ -349,7 +349,7 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     return true;
 }
 
-bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUiSkin& baked)
+bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUISkin& baked)
 {
     Release(backend);
     m_attempted = true;
@@ -383,7 +383,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUiSkin& bake
 }
 
 bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
-                             const machine::IUiSkinProvider* provider,
+                             const machine::IUISkinProvider* provider,
                              const std::filesystem::path& cache_dir)
 {
     if (m_texture != kInvalidTexture)
@@ -400,7 +400,7 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     {
         return false;
     }
-    machine::BakedUiSkin baked;
+    machine::BakedUISkin baked;
     const std::filesystem::path cache_file =
         !cache_dir.empty() ? SkinCachePath(cache_dir, *hash) : std::filesystem::path{};
     if (!cache_file.empty() && LoadSkinCache(cache_file, *hash, baked))
@@ -429,7 +429,7 @@ void SkinAtlas::PlaySfx(frontend::AudioOut* audio, machine::SkinSfxId id, float 
         return;
     }
     const machine::SkinSfxClip& clip = m_sfx[idx];
-    audio->PlayUiSfx(clip.pcm, static_cast<int>(clip.sample_rate), core::Clamp(gain, 0.0F, 1.0F));
+    audio->PlayUISfx(clip.pcm, static_cast<int>(clip.sample_rate), core::Clamp(gain, 0.0F, 1.0F));
 }
 
 void SkinAtlas::Release(Backend* backend)
@@ -468,13 +468,13 @@ void SkinAtlas::Release(Backend* backend)
 namespace engine::theme
 {
 
-UiTheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_time_sec) noexcept
+UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_time_sec) noexcept
 {
     if (skin == nullptr || !skin->Loaded())
     {
         return MakeNeutralTheme();
     }
-    UiTheme t;
+    UITheme t;
     t.game_skin = true;
     t.game_style = game_style;
     t.anim_time_sec = anim_time_sec;

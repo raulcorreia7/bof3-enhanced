@@ -51,6 +51,8 @@ constexpr float kDialogBtnGapFrac = 3.0F;
 constexpr float kDialogBtnOffsetFrac = 3.4F;
 constexpr float kDialogBtnHeightFrac = 2.4F;
 constexpr float kRadiusFrac = 0.45F;
+constexpr float kGridBarHeightFrac = 2.1F;
+constexpr float kGridGapFrac = 0.6F;
 constexpr float kTitleOffsetXFrac = 0.4F;
 constexpr float kTitleOffsetYFrac = 0.3F;
 constexpr float kTabTextOffsetXFrac = 0.8F;
@@ -62,13 +64,6 @@ constexpr float kHeaderFontScale = 0.85F;
 constexpr float kBadgeFontScale = 0.72F;
 constexpr float kHelpFontScale = 0.86F;
 constexpr float kFooterFontScale = 0.88F;
-constexpr float kSaveBarHeightFrac = 2.1F;
-constexpr float kSaveGridGapFrac = 0.6F;
-constexpr std::size_t kSaveActionCount = 3U;
-constexpr int kSaveActionLoad = 0;
-constexpr int kSaveActionSave = 1;
-constexpr int kSaveActionDelete = 2;
-constexpr int kUseCurrentSaveAction = -1;
 constexpr std::size_t kSearchTypingHintCount = 2U;
 
 struct StyleMetrics
@@ -81,7 +76,7 @@ struct StyleMetrics
     float cursor_inset;
     float slider_frac;
     float scrim_alpha;
-    float save_thumb_ratio;
+    float card_thumb_ratio;
     float rail_pad_frac;
     float rail_max_frac;
     float help_font_scale;
@@ -111,12 +106,6 @@ const StyleMetrics& MetricsFor(bool game_style) noexcept
     return game_style ? kGameMetrics : kModernMetrics;
 }
 
-constexpr std::array<const char*, kSaveActionCount> kSaveActionNames = {"Load", "Save", "Delete"};
-constexpr std::array<const char*, kSaveActionCount> kSaveActionHelps = {
-    "Load the selected save state slot.",
-    "Overwrite the selected save state slot with the current game.",
-    "Delete the selected save state slot (asks for confirmation).",
-};
 constexpr std::size_t kTabIconPlay = 6U;
 constexpr std::size_t kTabIconGameplay = 9U;
 constexpr std::size_t kTabIconDisplay = 10U;
@@ -136,6 +125,10 @@ Rect ClipRect(const Rect& r, const Rect& to) noexcept
 
 float RowHeight(const Row& r, float f, bool game_style) noexcept
 {
+    if (!r.visible)
+    {
+        return 0.0F;
+    }
     const StyleMetrics& sm = MetricsFor(game_style);
     const float h = (r.kind == Row::Kind::Header ? sm.header_h : sm.row_h) * f;
     return game_style ? std::ceil(h) : h;
@@ -171,61 +164,69 @@ int StepFocusable(std::span<const Row> rows, int from, int dir)
     return from;
 }
 
+int ActiveTabIndex(const Model& model, const MenuState& st) noexcept
+{
+    int index = model.TabIndex(st.tab_id);
+    if (index < 0)
+    {
+        index = model.TabIndex(model.tab_id);
+    }
+    if (index < 0 && model.tab_count > 0)
+    {
+        index = 0;
+    }
+    return std::max(0, std::min(index, std::max(0, model.tab_count - 1)));
+}
+
 template <typename ModelT> auto& ActiveRows(ModelT& model, const MenuState& st)
 {
-    if (st.sub_view != SubViewKind::None && st.sub_view != SubViewKind::SaveStates)
+    if (model.in_subpage)
     {
         return model.sub_rows;
     }
-    const int tab = core::Clamp(st.tab, 0, std::max(1, model.tab_count) - 1);
+    const int tab = ActiveTabIndex(model, st);
     return model[static_cast<std::size_t>(tab)].rows;
 }
 
 int& ActiveFocusRef(MenuState& st) noexcept
 {
-    return st.sub_view != SubViewKind::None ? st.sub_focus
-                                            : st.focus[static_cast<std::size_t>(st.tab)];
+    return st.CurrentFrame().focus_index;
 }
 
 float& ActiveScrollRef(MenuState& st) noexcept
 {
-    return st.sub_view != SubViewKind::None ? st.sub_scroll
-                                            : st.scroll[static_cast<std::size_t>(st.tab)];
+    return st.CurrentFrame().scroll;
 }
 
-int ActiveFocusIndex(const Model& model, const MenuState& st) noexcept
+int ActiveFocusIndex(const Model& model, const MenuState& st)
 {
-    const int raw = st.sub_view != SubViewKind::None ? st.sub_focus
-                                                     : st.focus[static_cast<std::size_t>(st.tab)];
-    if (st.sub_view == SubViewKind::SaveStates)
+    const PageFrame& frame = st.CurrentFrame();
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        return core::Clamp(raw, 0, static_cast<int>(kSaveGridSlots) - 1);
+        const int count = static_cast<int>(model.grid.cards.size());
+        return count <= 0 ? 0 : core::Clamp(frame.focus_index, 0, count - 1);
     }
     const std::span<const Row> rows = ActiveRows(model, st);
     if (rows.empty())
     {
         return 0;
     }
-    const int clamped = core::Clamp(raw, 0, static_cast<int>(rows.size()) - 1);
+    const int clamped = core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1);
     return rows[static_cast<std::size_t>(clamped)].Focusable() ? clamped : FirstFocusable(rows);
 }
 
 float ActiveMenuScroll(const Model& model, const MenuState& st) noexcept
 {
-    if (st.sub_view != SubViewKind::None)
-    {
-        return st.sub_scroll;
-    }
-    return st
-        .scroll[static_cast<std::size_t>(core::Clamp(st.tab, 0, std::max(1, model.tab_count) - 1))];
+    (void)model;
+    return st.CurrentFrame().scroll;
 }
 
-float ValueTextWidth(const Canvas& c, const Row& r, float f, const theme::UiTheme& ui_theme)
+float ValueTextWidth(const Canvas& c, const Row& r, float f, const theme::UITheme& ui_theme)
 {
-    if (r.kind == Row::Kind::Action || r.kind == Row::Kind::SubView)
+    if (r.kind == Row::Kind::Action || r.kind == Row::Kind::Link)
     {
-        const float dw = r.detail ? MeasureUiText(c, r.detail(), f, ui_theme).x : 0.0F;
-        return r.kind == Row::Kind::SubView ? dw + (f * kArrowW) : dw;
+        const float dw = r.detail ? MeasureUIText(c, r.detail(), f, ui_theme).x : 0.0F;
+        return r.kind == Row::Kind::Link ? dw + (f * kArrowW) : dw;
     }
     if (r.kind == Row::Kind::Expander)
     {
@@ -236,19 +237,19 @@ float ValueTextWidth(const Canvas& c, const Row& r, float f, const theme::UiThem
     {
         for (const int v : {r.min, r.max})
         {
-            w = std::max(w, MeasureUiText(c, r.ValueText(v), f, ui_theme, true).x);
+            w = std::max(w, MeasureUIText(c, r.ValueText(v), f, ui_theme, true).x);
         }
         return w;
     }
     for (const std::string& o : r.options)
     {
-        w = std::max(w, MeasureUiText(c, o, f, ui_theme, true).x);
+        w = std::max(w, MeasureUIText(c, o, f, ui_theme, true).x);
     }
     return w;
 }
 
 std::vector<std::string> WrapText(const Canvas& c, const std::string& text, float f, float max_w,
-                                  const theme::UiTheme& ui_theme)
+                                  const theme::UITheme& ui_theme)
 {
     std::vector<std::string> lines;
     std::istringstream words(text);
@@ -262,7 +263,7 @@ std::vector<std::string> WrapText(const Canvas& c, const std::string& text, floa
             next += ' ';
         }
         next += word;
-        if (!line.empty() && MeasureUiText(c, next, f, ui_theme).x > max_w)
+        if (!line.empty() && MeasureUIText(c, next, f, ui_theme).x > max_w)
         {
             lines.push_back(std::move(line));
             line = std::move(word);
@@ -309,6 +310,11 @@ void OpenDialog(MenuState& st, std::string text, std::function<void()> run,
 
 Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx_out)
 {
+    if (!r.enabled)
+    {
+        EmitSfx(sfx_out, machine::SkinSfxId::Error);
+        return Result::None;
+    }
     if (r.IsEditableValue())
     {
         if (st.IsEditingRow(row_index))
@@ -343,13 +349,13 @@ Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx
     }
     r.run();
     EmitSfx(sfx_out,
-            r.kind == Row::Kind::SubView ? machine::SkinSfxId::Open : machine::SkinSfxId::Confirm);
+            r.kind == Row::Kind::Link ? machine::SkinSfxId::Open : machine::SkinSfxId::Confirm);
     return Result::Changed;
 }
 
 Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out, int mult = 1)
 {
-    if (r.kind != Row::Kind::Value || !r.get || !r.set)
+    if (!r.enabled || r.kind != Row::Kind::Value || !r.get || !r.set)
     {
         return Result::None;
     }
@@ -369,12 +375,21 @@ Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out, int mult = 1)
 
 void ClampFocus(MenuState& st, const Model& model)
 {
-    const int max_tab = core::Clamp(model.tab_count, 1, static_cast<int>(kMaxMenuTabs)) - 1;
-    st.tab = core::Clamp(st.tab, 0, max_tab);
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.tab_count <= 0)
     {
-        st.sub_focus = core::Clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1);
-        st.save_action = core::Clamp(st.save_action, 0, static_cast<int>(kSaveActionCount) - 1);
+        return;
+    }
+    if (model.TabIndex(st.tab_id) < 0)
+    {
+        st.tab_id = model[static_cast<std::size_t>(ActiveTabIndex(model, st))].id;
+    }
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    {
+        const int cards = static_cast<int>(model.grid.cards.size());
+        PageFrame& frame = st.CurrentFrame();
+        frame.focus_index = cards <= 0 ? 0 : core::Clamp(frame.focus_index, 0, cards - 1);
+        const int actions = static_cast<int>(model.grid.actions.size());
+        st.grid_action = actions <= 0 ? 0 : core::Clamp(st.grid_action, 0, actions - 1);
         return;
     }
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -391,17 +406,51 @@ void ClampFocus(MenuState& st, const Model& model)
     }
 }
 
+void SyncFocusKey(const Model& model, MenuState& st)
+{
+    PageFrame& frame = st.CurrentFrame();
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    {
+        if (!model.grid.cards.empty())
+        {
+            const auto index = static_cast<std::size_t>(
+                core::Clamp(frame.focus_index, 0, static_cast<int>(model.grid.cards.size()) - 1));
+            frame.focus_key = model.grid.cards[index].id;
+        }
+        return;
+    }
+    const std::span<const Row> rows = ActiveRows(model, st);
+    if (rows.empty())
+    {
+        frame.focus_key.clear();
+        return;
+    }
+    const auto index = static_cast<std::size_t>(
+        core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1));
+    if (rows[index].Focusable())
+    {
+        frame.focus_key = std::string(rows[index].StableId());
+    }
+    else
+    {
+        frame.focus_key.clear();
+    }
+}
+
 bool SwitchTab(MenuState& st, const Model& model, int to)
 {
-    const int prev = st.tab;
-    const int max_tab = core::Clamp(model.tab_count, 1, static_cast<int>(kMaxMenuTabs)) - 1;
-    st.tab = core::Clamp(to, 0, max_tab);
-    if (st.tab == prev)
+    if (model.tab_count <= 0)
     {
         return false;
     }
-    st.focus[static_cast<std::size_t>(st.tab)] = 0;
-    st.scroll[static_cast<std::size_t>(st.tab)] = 0.0F;
+    const int max_tab = model.tab_count - 1;
+    const int next = core::Clamp(to, 0, max_tab);
+    const Tab& tab = model[static_cast<std::size_t>(next)];
+    if (tab.id == st.tab_id)
+    {
+        return false;
+    }
+    st.SetTab(tab.id, tab.root_page);
     ClampFocus(st, model);
     return true;
 }
@@ -419,7 +468,7 @@ float ScrollToFitRow(std::span<const Row> rows, int index, float bottom, const L
 
 void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st, bool game_style)
 {
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
         return;
     }
@@ -482,80 +531,114 @@ Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
     return Result::None;
 }
 
-Result RunSaveGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_out,
-                         int action_override = kUseCurrentSaveAction)
+int ResolveGridActionIndex(const GridModel& grid, const MenuState& st, int action_override) noexcept
 {
-    if (!model.save_grid_run)
+    const int max_action = static_cast<int>(grid.actions.size()) - 1;
+    return action_override >= 0 ? core::Clamp(action_override, 0, max_action)
+                                : core::Clamp(st.grid_action, 0, max_action);
+}
+
+bool TryOpenGridConfirm(const GridModel& grid, MenuState& st, const GridCard& card, int card_index,
+                        int action_index, machine::SkinSfxId* sfx_out)
+{
+    const GridAction& action = grid.actions[static_cast<std::size_t>(action_index)];
+    if (!action.confirm)
     {
-        return Result::None;
+        return false;
     }
-    const int action = action_override != kUseCurrentSaveAction ? action_override : st.save_action;
-    const int slot = st.sub_focus + 1;
-    const SaveGridSlot& card = model.save_grid[static_cast<std::size_t>(
-        core::Clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1))];
-    if (action == kSaveActionDelete)
+    std::string prompt = action.confirm(card, card_index + 1);
+    if (prompt.empty())
     {
-        if (!card.occupied && !card.corrupted)
+        return false;
+    }
+    OpenDialog(
+        st, std::move(prompt),
+        [fn = grid.run, card_index, action_index]()
         {
-            EmitSfx(sfx_out, machine::SkinSfxId::Error);
-            return Result::None;
-        }
-        OpenDialog(
-            st, "Delete Save State Slot " + std::to_string(slot) + "?",
-            [fn = model.save_grid_run, slot]() { fn(slot, kSaveActionDelete); }, sfx_out);
-        return Result::None;
-    }
-    if (action == kSaveActionSave && card.occupied)
+            if (fn)
+            {
+                fn(card_index, action_index);
+            }
+        },
+        sfx_out);
+    return true;
+}
+
+Result RunGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_out,
+                     int action_override = -1)
+{
+    const GridModel& grid = model.grid;
+    if (grid.actions.empty() || grid.cards.empty())
     {
-        OpenDialog(
-            st, "Overwrite Save State Slot " + std::to_string(slot) + "?",
-            [fn = model.save_grid_run, slot]() { fn(slot, kSaveActionSave); }, sfx_out);
         return Result::None;
     }
-    if (action == kSaveActionLoad && !card.occupied)
+    const int action_index = ResolveGridActionIndex(grid, st, action_override);
+    const int card_index =
+        core::Clamp(st.CurrentFrame().focus_index, 0, static_cast<int>(grid.cards.size()) - 1);
+    const GridCard& card = grid.cards[static_cast<std::size_t>(card_index)];
+    const GridAction& action = grid.actions[static_cast<std::size_t>(action_index)];
+    if (action.enabled && !action.enabled(card))
     {
         EmitSfx(sfx_out, machine::SkinSfxId::Error);
         return Result::None;
     }
-    model.save_grid_run(slot, action);
+    if (TryOpenGridConfirm(grid, st, card, card_index, action_index, sfx_out))
+    {
+        return Result::None;
+    }
+    if (grid.run)
+    {
+        grid.run(card_index, action_index);
+    }
     EmitSfx(sfx_out, machine::SkinSfxId::Decide);
     return Result::Changed;
 }
 
-Result NavigateSaveGrid(const Model& model, MenuState& st, NavMask fired,
-                        machine::SkinSfxId* sfx_out)
+Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
-    const int prev = st.sub_focus;
-    const int cols = static_cast<int>(kSaveGridCols);
-    const int next_col = core::Clamp(
-        (st.sub_focus % cols) + NavDelta(fired, NavKey::Left, NavKey::Right), 0, cols - 1);
+    const GridModel& grid = model.grid;
+    const int count = static_cast<int>(grid.cards.size());
+    if (count <= 0)
+    {
+        return Result::None;
+    }
+    const int cols = std::max(1, grid.columns);
+    const int rows = std::max(1, (count + cols - 1) / cols);
+    const int prev = st.CurrentFrame().focus_index;
+    const int prev_col = prev % cols;
+    const int prev_row = prev / cols;
+    const int next_col =
+        core::Clamp(prev_col + NavDelta(fired, NavKey::Left, NavKey::Right), 0, cols - 1);
     const int next_row =
-        core::Clamp((st.sub_focus / cols) + NavDelta(fired, NavKey::Up, NavKey::Down), 0,
-                    static_cast<int>(kSaveGridRows) - 1);
-    st.sub_focus = (next_row * cols) + next_col;
-    if (st.sub_focus != prev)
+        core::Clamp(prev_row + NavDelta(fired, NavKey::Up, NavKey::Down), 0, rows - 1);
+    const int candidate = (next_row * cols) + next_col;
+    st.CurrentFrame().focus_index = core::Clamp(candidate, 0, count - 1);
+    if (st.CurrentFrame().focus_index != prev)
     {
         EmitSfx(sfx_out, machine::SkinSfxId::Move);
     }
     if (const int act_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); act_dir != 0)
     {
-        const int next_act =
-            core::PosMod(st.save_action + act_dir, static_cast<int>(kSaveActionCount));
-        if (next_act != st.save_action)
+        const int actions = static_cast<int>(grid.actions.size());
+        if (actions > 0)
         {
-            st.save_action = next_act;
-            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+            const int next_act = core::PosMod(st.grid_action + act_dir, actions);
+            if (next_act != st.grid_action)
+            {
+                st.grid_action = next_act;
+                EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+            }
         }
     }
     if (HasNav(fired, NavKey::Secondary))
     {
-        return RunSaveGridAction(model, st, sfx_out, kSaveActionDelete);
+        return RunGridAction(model, st, sfx_out, grid.destructive_action);
     }
     if (HasNav(fired, NavKey::Search))
     {
-        return RunSaveGridAction(model, st, sfx_out, kSaveActionSave);
+        return RunGridAction(model, st, sfx_out, grid.alternate_action);
     }
-    return HasNav(fired, NavKey::Confirm) ? RunSaveGridAction(model, st, sfx_out) : Result::None;
+    return HasNav(fired, NavKey::Confirm) ? RunGridAction(model, st, sfx_out) : Result::None;
 }
 
 Result HandleBackAction(Model& model, MenuState& st, machine::SkinSfxId* sfx_out)
@@ -575,16 +658,9 @@ Result HandleBackAction(Model& model, MenuState& st, machine::SkinSfxId* sfx_out
         st.ClearEdit();
         return Result::Changed;
     }
-    if (!st.mod_pages.empty())
+    if (model.in_subpage)
     {
-        st.sub_focus = st.mod_pages.back().focus;
-        st.sub_scroll = st.mod_pages.back().scroll;
-        st.mod_pages.pop_back();
-        return Result::Changed;
-    }
-    if (st.sub_view != SubViewKind::None)
-    {
-        st.PopSubView();
+        st.PopPage();
         return Result::None;
     }
     return Result::Close;
@@ -621,7 +697,7 @@ Result NavigateRowHorizontally(Model& model, MenuState& st, NavMask fired,
     const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
     if (h_dir < 0)
     {
-        if (st.sub_view != SubViewKind::None)
+        if (model.in_subpage)
         {
             return HandleBackAction(model, st, sfx_out);
         }
@@ -695,16 +771,17 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
 
 Result NavigateTabs(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
-    int to = st.tab + NavDelta(fired, NavKey::Up, NavKey::Down);
+    const int current = ActiveTabIndex(model, st);
+    int to = current + NavDelta(fired, NavKey::Up, NavKey::Down);
     if (HasNav(fired, NavKey::First))
     {
         to = 0;
     }
     else if (HasNav(fired, NavKey::Last))
     {
-        to = model.tab_count - 1;
+        to = std::max(0, model.tab_count - 1);
     }
-    if (to != st.tab && SwitchTab(st, model, to))
+    if (to != current && SwitchTab(st, model, to))
     {
         EmitSfx(sfx_out, machine::SkinSfxId::Move);
     }
@@ -730,8 +807,8 @@ Result NavigateTopLevel(Model& model, MenuState& st, NavMask fired, machine::Ski
     }
     if (const int tab_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
     {
-        const int tab_count = core::Clamp(model.tab_count, 1, static_cast<int>(kMaxMenuTabs));
-        const int next_tab = core::PosMod(st.tab + tab_dir, tab_count);
+        const int tab_count = std::max(1, model.tab_count);
+        const int next_tab = core::PosMod(ActiveTabIndex(model, st) + tab_dir, tab_count);
         if (SwitchTab(st, model, next_tab))
         {
             EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
@@ -755,11 +832,11 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* 
     {
         return HandleBackAction(model, st, sfx_out);
     }
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        return NavigateSaveGrid(model, st, fired, sfx_out);
+        return NavigateGrid(model, st, fired, sfx_out);
     }
-    if (st.sub_view == SubViewKind::None)
+    if (!model.in_subpage)
     {
         return NavigateTopLevel(model, st, fired, sfx_out);
     }
@@ -808,21 +885,26 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::Ski
     return ActivateRow(row, b.index, st, sfx_out);
 }
 
-bool TrySaveGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
-                            machine::SkinSfxId* sfx_out)
+bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
+                        machine::SkinSfxId* sfx_out)
 {
+    const std::size_t action_count = lay.grid_action_btns.size();
+    if (action_count == 0U)
+    {
+        return false;
+    }
     if (!m.clicked && m.wheel != 0.0F && lay.panel.Contains(m.pos))
     {
         const int step = m.wheel > 0.0F ? -1 : 1;
-        st.save_action = core::PosMod(st.save_action + step, static_cast<int>(kSaveActionCount));
+        st.grid_action = core::PosMod(st.grid_action + step, static_cast<int>(action_count));
         EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
         return true;
     }
-    for (std::size_t i = 0U; i < kSaveActionCount; ++i)
+    for (std::size_t i = 0U; i < action_count; ++i)
     {
-        if (m.ClickedIn(lay.save_action_btns[i]))
+        if (m.ClickedIn(lay.grid_action_btns[i]))
         {
-            st.save_action = static_cast<int>(i);
+            st.grid_action = static_cast<int>(i);
             EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
             return true;
         }
@@ -830,20 +912,20 @@ bool TrySaveGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
     return false;
 }
 
-Result HandleSaveGridMouse(const Layout& lay, const Model& model, MenuState& st, const Mouse& m,
-                           bool moved, machine::SkinSfxId* sfx_out)
+Result HandleGridMouse(const Layout& lay, const Model& model, MenuState& st, const Mouse& m,
+                       bool moved, machine::SkinSfxId* sfx_out)
 {
-    if (TrySaveGridActionMouse(lay, st, m, sfx_out))
+    if (TryGridActionMouse(lay, st, m, sfx_out))
     {
         return Result::None;
     }
-    for (std::size_t i = 0U; i < kSaveGridSlots; ++i)
+    for (std::size_t i = 0U; i < lay.grid_cards.size(); ++i)
     {
-        const bool clicked = m.ClickedIn(lay.save_cards[i]);
-        if (clicked || (moved && lay.save_cards[i].Contains(m.pos)))
+        const bool clicked = m.ClickedIn(lay.grid_cards[i]);
+        if (clicked || (moved && lay.grid_cards[i].Contains(m.pos)))
         {
-            st.sub_focus = static_cast<int>(i);
-            return clicked ? RunSaveGridAction(model, st, sfx_out) : Result::None;
+            st.CurrentFrame().focus_index = static_cast<int>(i);
+            return clicked ? RunGridAction(model, st, sfx_out) : Result::None;
         }
     }
     return Result::None;
@@ -904,7 +986,8 @@ Result HandleDialogMouse(const Layout& lay, MenuState& st, const Mouse& m, bool 
 
 int TabAt(const Layout& lay, const Model& model, const MenuState& st, Vec2 pos)
 {
-    if (st.sub_view != SubViewKind::None)
+    (void)st;
+    if (model.in_subpage)
     {
         return -1;
     }
@@ -935,7 +1018,7 @@ bool TryClickTab(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
 }
 
 void ScrollRowsByWheel(const Canvas& c, const Layout& lay, const Model& model, MenuState& st,
-                       float wheel, const theme::UiTheme& ui_theme)
+                       float wheel, const theme::UITheme& ui_theme)
 {
     st.ClearEdit();
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -986,16 +1069,16 @@ bool MouseRequestsBack(const Layout& lay, const Mouse& m)
 }
 
 Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& st, const Mouse& m,
-                   const theme::UiTheme& ui_theme, machine::SkinSfxId* sfx_out)
+                   const theme::UITheme& ui_theme, machine::SkinSfxId* sfx_out)
 {
     const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
     if (st.dialog)
     {
         return HandleDialogMouse(lay, st, m, moved, sfx_out);
     }
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        return HandleSaveGridMouse(lay, model, st, m, moved, sfx_out);
+        return HandleGridMouse(lay, model, st, m, moved, sfx_out);
     }
     if (m.clicked && TryClickTab(lay, model, st, m, sfx_out))
     {
@@ -1009,12 +1092,12 @@ Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& 
     return HandleRowsMouse(lay, model, st, m, moved, sfx_out);
 }
 
-float GameCursorWidth(const theme::UiTheme& ui_theme)
+float GameCursorWidth(const theme::UITheme& ui_theme)
 {
     return static_cast<float>(std::max(ui_theme.cursor.width, ui_theme.cursor_alt.width));
 }
 
-float GameCursorGutter(const theme::UiTheme& ui_theme, float scale)
+float GameCursorGutter(const theme::UITheme& ui_theme, float scale)
 {
     return scale * (std::max(GameCursorWidth(ui_theme), kGameIconSizePx) + kGameCursorClearancePx);
 }
@@ -1030,7 +1113,7 @@ float MenuRowsHeight(std::span<const Row> rows, float f, bool gs)
 }
 
 void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st,
-                            const theme::UiTheme& ui_theme, float sf, float label_w,
+                            const theme::UITheme& ui_theme, float sf, float label_w,
                             float frame_inset, float tab_units)
 {
     constexpr float kBarPadPx = 10.0F;
@@ -1045,10 +1128,10 @@ void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st
     const float rail_w = std::min(label_w + rail_pad, lay.panel.W() * kGameMetrics.rail_max_frac);
     const float emblem_h = ui_theme.emblem.front() == 0 ? 0.0F : f * kEmblemHeight;
     const float tabs_h = (tab_units * f) + emblem_h;
-    const bool has_sub_header = st.sub_view != SubViewKind::None && !model.sub_title.empty();
+    const bool has_sub_header = model.in_subpage && !model.sub_title.empty();
     const float sub_header_h = has_sub_header ? f * kGameMetrics.header_h : 0.0F;
     const float rows_h = MenuRowsHeight(ActiveRows(model, st), f, true) + sub_header_h;
-    const bool save_grid = st.sub_view == SubViewKind::SaveStates;
+    const bool grid_layout = model.in_subpage && model.page_layout == PageLayoutKind::Grid;
     const float min_bar_h = f + (sf * kBarPadPx);
     const float full_bar_h = std::max({min_bar_h, f * kFullBarEm, f + (frame_inset * kDouble)});
     const float gap = std::max(sf * 5.0F, 6.0F);
@@ -1076,7 +1159,7 @@ void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st
                      lay.list_frame.x1 - inner, lay.list_frame.y1 - inner};
     lay.list = {lay.list_frame.x0 + inner, body_y + inner, lay.list_frame.x1 - inner,
                 lay.list_frame.y1 - inner};
-    if (!save_grid && rows_h > lay.list.H() + kRowBoundaryEpsilon)
+    if (!grid_layout && rows_h > lay.list.H() + kRowBoundaryEpsilon)
     {
         lay.list.x1 = lay.scrollbar.x0 - (sf * kGameScrollGapPx);
     }
@@ -1112,7 +1195,7 @@ Rect PanelRect(const Canvas& c, bool gs)
 }
 
 void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layout& lay,
-                  const theme::UiTheme& ui_theme)
+                  const theme::UITheme& ui_theme)
 {
     constexpr float kFrameInsetPx = 8.0F;
     const bool gs = ui_theme.HasGameStyle();
@@ -1122,13 +1205,13 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
     lay.font = f;
     lay.panel = PanelRect(c, gs);
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
-    const bool is_sub = st.sub_view != SubViewKind::None;
+    const bool is_sub = model.in_subpage;
     const int visible_tabs = gs && is_sub ? 1 : count;
     float rail_w = 0.0F;
     for (int i = 0; i < count; ++i)
     {
         rail_w = std::max(
-            rail_w, MeasureUiText(c, model[static_cast<std::size_t>(i)].name, f, ui_theme, true).x);
+            rail_w, MeasureUIText(c, model[static_cast<std::size_t>(i)].name, f, ui_theme, true).x);
     }
     const float frame_inset = gs ? (sf * kFrameInsetPx) : 0.0F;
     const float units =
@@ -1176,8 +1259,7 @@ Rect SliderTrackRect(const Layout& lay, const Rect& value, const Rect& full)
 
 float RowBadgeWidth(const Canvas& c, const Row& r, float font)
 {
-    return r.badge.empty() ? 0.0F
-                           : MeasurePillBadge(c, r.badge, font * kBadgeFontScale) + (font * kHalf);
+    return MeasureBadgeList(c, r.badges, font * kBadgeFontScale);
 }
 
 Rect LayoutRowValue(RowBox& box, const Layout& lay, const Row& row, const Rect& full, float text_w,
@@ -1220,7 +1302,7 @@ float DynamicRowValueWidth(const Layout& lay, const Row& r, float full_x1, float
 }
 
 RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, const Rect& full,
-                   const theme::UiTheme& ui_theme)
+                   const theme::UITheme& ui_theme)
 {
     const float f = lay.font;
     const bool gs = ui_theme.HasGameStyle();
@@ -1236,7 +1318,7 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, 
         return b;
     }
     const float badge_w = RowBadgeWidth(c, r, f);
-    const float own_label_w = MeasureUiText(c, r.label, f, ui_theme).x + badge_w;
+    const float own_label_w = MeasureUIText(c, r.label, f, ui_theme).x + badge_w;
     const float text_w = ValueTextWidth(c, r, f, ui_theme);
     const float row_vw = DynamicRowValueWidth(lay, r, full.x1, left_x, own_label_w, text_w, gs);
     const Rect value = LayoutRowValue(b, lay, r, full, text_w, row_vw);
@@ -1252,42 +1334,54 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, 
     const float lim = std::max(left_x, label_end - badge_w);
     b.value = ClipRect(value, lay.list);
     b.label = ClipRect({left_x, full.y0,
-                        core::Clamp(left_x + MeasureUiText(c, r.label, f, ui_theme).x, left_x, lim),
+                        core::Clamp(left_x + MeasureUIText(c, r.label, f, ui_theme).x, left_x, lim),
                         full.y1},
                        lay.list);
     return b;
 }
 
-void LayoutSaveGrid(Layout& lay)
+void LayoutGrid(Layout& lay, const GridModel& grid)
 {
     const float f = lay.font;
-    const float gap = f * kSaveGridGapFrac;
-    const float bar_h = f * kSaveBarHeightFrac;
-    const float btn_w = (lay.list.W() - (gap * static_cast<float>(kSaveActionCount - 1U))) /
-                        static_cast<float>(kSaveActionCount);
-    for (std::size_t i = 0U; i < kSaveActionCount; ++i)
+    const float gap = f * kGridGapFrac;
+    const float bar_h = f * kGridBarHeightFrac;
+    const std::size_t action_count = grid.actions.size();
+    lay.grid_action_btns.clear();
+    if (action_count > 0U)
     {
-        const float x = lay.list.x0 + (static_cast<float>(i) * (btn_w + gap));
-        lay.save_action_btns[i] = {x, lay.list.y0, x + btn_w, lay.list.y0 + bar_h};
+        const float btn_w = (lay.list.W() - (gap * static_cast<float>(action_count - 1U))) /
+                            static_cast<float>(action_count);
+        lay.grid_action_btns.reserve(action_count);
+        for (std::size_t i = 0U; i < action_count; ++i)
+        {
+            const float x = lay.list.x0 + (static_cast<float>(i) * (btn_w + gap));
+            lay.grid_action_btns.push_back({x, lay.list.y0, x + btn_w, lay.list.y0 + bar_h});
+        }
     }
-    const float grid_y0 = lay.list.y0 + bar_h + gap;
-    const float cell_w = (lay.list.W() - (gap * static_cast<float>(kSaveGridCols - 1U))) /
-                         static_cast<float>(kSaveGridCols);
+    const float grid_y0 = lay.list.y0 + (action_count > 0U ? (bar_h + gap) : 0.0F);
+    const int columns = std::max(1, grid.columns);
+    const std::size_t card_count = grid.cards.size();
+    const int row_count =
+        card_count == 0U ? 1 : (static_cast<int>(card_count) + columns - 1) / columns;
+    const float cell_w =
+        (lay.list.W() - (gap * static_cast<float>(columns - 1))) / static_cast<float>(columns);
     const float cell_h =
-        (std::max(1.0F, lay.list.y1 - grid_y0) - (gap * static_cast<float>(kSaveGridRows - 1U))) /
-        static_cast<float>(kSaveGridRows);
-    for (std::size_t idx = 0U; idx < kSaveGridSlots; ++idx)
+        (std::max(1.0F, lay.list.y1 - grid_y0) - (gap * static_cast<float>(row_count - 1))) /
+        static_cast<float>(std::max(1, row_count));
+    lay.grid_cards.clear();
+    lay.grid_cards.reserve(card_count);
+    for (std::size_t idx = 0U; idx < card_count; ++idx)
     {
-        const std::size_t col = idx % kSaveGridCols;
-        const std::size_t row = idx / kSaveGridCols;
+        const int col = static_cast<int>(idx) % columns;
+        const int row = static_cast<int>(idx) / columns;
         const float x = lay.list.x0 + (static_cast<float>(col) * (cell_w + gap));
         const float y = grid_y0 + (static_cast<float>(row) * (cell_h + gap));
-        lay.save_cards[idx] = {x, y, x + cell_w, y + cell_h};
+        lay.grid_cards.push_back({x, y, x + cell_w, y + cell_h});
     }
 }
 
 float ModernSliderTrackWidth(const Canvas& c, std::span<const Row> rows, const Layout& lay,
-                             const theme::UiTheme& ui_theme)
+                             const theme::UITheme& ui_theme)
 {
     constexpr float kMinTrackEm = 3.0F;
     const float f = lay.font;
@@ -1299,13 +1393,13 @@ float ModernSliderTrackWidth(const Canvas& c, std::span<const Row> rows, const L
     {
         if (r.kind == Row::Kind::Value && r.slider)
         {
-            tw = std::min(tw, track_x1 - (label_x + MeasureUiText(c, r.label, f, ui_theme).x + f));
+            tw = std::min(tw, track_x1 - (label_x + MeasureUIText(c, r.label, f, ui_theme).x + f));
         }
     }
     return tw < f * kMinTrackEm ? 0.0F : tw;
 }
 
-void FitGameValueColumns(const Canvas& c, Layout& lay, const theme::UiTheme& ui_theme,
+void FitGameValueColumns(const Canvas& c, Layout& lay, const theme::UITheme& ui_theme,
                          float label_w, bool has_slider)
 {
     constexpr float kMinValueTextEm = 3.0F;
@@ -1328,44 +1422,56 @@ void FitGameValueColumns(const Canvas& c, Layout& lay, const theme::UiTheme& ui_
     }
 }
 
-void MeasureValueColumns(const Canvas& c, std::span<const Row> rows, Layout& lay,
-                         const theme::UiTheme& ui_theme)
+struct ValueColumnMetrics
 {
-    constexpr float kMaxValueColFrac = 0.52F;
-    const float f = lay.font;
-    const bool gs = ui_theme.HasGameStyle();
     float value_w = 0.0F;
     float label_w = 0.0F;
     bool has_slider = false;
+};
+
+ValueColumnMetrics MeasureColumnMetrics(const Canvas& c, std::span<const Row> rows, float font,
+                                        bool game_style, const theme::UITheme& ui_theme)
+{
+    ValueColumnMetrics metrics;
     for (const Row& r : rows)
     {
-        if (r.kind == Row::Kind::Header)
+        if (!r.visible || r.kind == Row::Kind::Header)
         {
             continue;
         }
-        const float tw = ValueTextWidth(c, r, f, ui_theme);
-        value_w = std::max(value_w, r.kind == Row::Kind::Value ? tw + (kDouble * f * kArrowW) : tw);
-        if (gs && (r.kind != Row::Kind::Action || tw > 0.0F))
+        const float tw = ValueTextWidth(c, r, font, ui_theme);
+        metrics.value_w = std::max(
+            metrics.value_w, r.kind == Row::Kind::Value ? tw + (kDouble * font * kArrowW) : tw);
+        if (game_style && (r.kind != Row::Kind::Action || tw > 0.0F))
         {
-            label_w = std::max(label_w,
-                               MeasureUiText(c, r.label, f, ui_theme).x + RowBadgeWidth(c, r, f));
+            metrics.label_w =
+                std::max(metrics.label_w,
+                         MeasureUIText(c, r.label, font, ui_theme).x + RowBadgeWidth(c, r, font));
         }
-        has_slider |= r.kind == Row::Kind::Value && r.slider;
+        metrics.has_slider |= r.kind == Row::Kind::Value && r.slider;
     }
+    return metrics;
+}
 
-    lay.value_col_w = std::min(value_w, lay.list.W() * kMaxValueColFrac);
+void MeasureValueColumns(const Canvas& c, std::span<const Row> rows, Layout& lay,
+                         const theme::UITheme& ui_theme)
+{
+    constexpr float kMaxValueColFrac = 0.52F;
+    const bool gs = ui_theme.HasGameStyle();
+    const ValueColumnMetrics metrics = MeasureColumnMetrics(c, rows, lay.font, gs, ui_theme);
+    lay.value_col_w = std::min(metrics.value_w, lay.list.W() * kMaxValueColFrac);
     if (gs)
     {
-        FitGameValueColumns(c, lay, ui_theme, label_w, has_slider);
+        FitGameValueColumns(c, lay, ui_theme, metrics.label_w, metrics.has_slider);
     }
-    else if (has_slider)
+    else if (metrics.has_slider)
     {
         lay.slider_track_w = ModernSliderTrackWidth(c, rows, lay, ui_theme);
     }
 }
 
 void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout& lay,
-                bool has_sub_header, const theme::UiTheme& ui_theme)
+                bool has_sub_header, const theme::UITheme& ui_theme)
 {
     const bool gs = ui_theme.HasGameStyle();
     const float header_off = has_sub_header ? (lay.font * MetricsFor(gs).header_h) : 0.0F;
@@ -1393,6 +1499,10 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     MeasureValueColumns(c, rows, lay, ui_theme);
     for (std::size_t i = 0U; i < rows.size(); ++i)
     {
+        if (!rows[i].visible)
+        {
+            continue;
+        }
         const float h = RowHeight(rows[i], lay.font, gs);
         const Rect full{area.x0, y, area.x1, y + h};
         y += h;
@@ -1403,7 +1513,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     }
 }
 
-void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const theme::UiTheme& ui_theme)
+void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const theme::UITheme& ui_theme)
 {
     const float f = lay.font;
     const float dw = std::min(lay.panel.W() * kDialogMaxWidthFrac, f * kDialogWidthFontMult);
@@ -1428,17 +1538,20 @@ struct MenuFocus
     bool adjustable = false;
 };
 
-MenuFocus DescribeFocus(const Model& model, const MenuState& st)
+MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
 {
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.grid.actions.empty())
     {
-        const auto action = static_cast<std::size_t>(st.save_action);
-        return {kSaveActionHelps[action], kSaveActionNames[action]};
+        return {};
     }
-    if (st.in_tabs && st.sub_view == SubViewKind::None)
-    {
-        return {model[static_cast<std::size_t>(st.tab)].help, "Open"};
-    }
+    const auto action = static_cast<std::size_t>(
+        core::Clamp(st.grid_action, 0, static_cast<int>(model.grid.actions.size()) - 1));
+    const GridAction& entry = model.grid.actions[action];
+    return {entry.help, entry.label.empty() ? nullptr : entry.label.c_str()};
+}
+
+MenuFocus DescribeRowFocus(const Model& model, const MenuState& st)
+{
     const auto& rows = ActiveRows(model, st);
     const int focus = ActiveFocusIndex(model, st);
     if (focus < 0 || !std::cmp_less(focus, rows.size()))
@@ -1457,13 +1570,27 @@ MenuFocus DescribeFocus(const Model& model, const MenuState& st)
         const bool editing = st.IsEditingRow(focus);
         return {row.help, editing ? "Done" : "Select", sec, editing};
     }
-    return {row.help, row.kind == Row::Kind::SubView ? "Open" : "Select", sec, false};
+    return {row.help, row.IsLink() ? "Open" : "Select", sec, false};
+}
+
+MenuFocus DescribeFocus(const Model& model, const MenuState& st)
+{
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    {
+        return DescribeGridFocus(model, st);
+    }
+    if (st.in_tabs && !model.in_subpage)
+    {
+        const int tab_index = ActiveTabIndex(model, st);
+        return {model[static_cast<std::size_t>(tab_index)].help, "Open"};
+    }
+    return DescribeRowFocus(model, st);
 }
 
 struct DrawCtx
 {
     const Canvas& canvas;
-    const theme::UiTheme& theme;
+    const theme::UITheme& theme;
     float font;
     float radius;
     float alpha;
@@ -1479,7 +1606,7 @@ struct DrawCtx
 
     [[nodiscard]] float CenterTextY(float cy, std::string_view s, float sz = 0.0F) const
     {
-        return cy - (MeasureUiText(canvas, s, sz > 0.0F ? sz : font, theme).y * kHalf);
+        return cy - (MeasureUIText(canvas, s, sz > 0.0F ? sz : font, theme).y * kHalf);
     }
 };
 
@@ -1516,7 +1643,7 @@ void DrawTabBackground(const DrawCtx& ctx, const Rect& r, float sf, bool active,
     }
     else if (active || hovered)
     {
-        DrawUiBox(ctx.canvas, r, ctx.theme, ctx.alpha, ctx.radius, focused || hovered);
+        DrawUIBox(ctx.canvas, r, ctx.theme, ctx.alpha, ctx.radius, focused || hovered);
     }
 }
 
@@ -1531,11 +1658,11 @@ void DrawSingleTab(const DrawCtx& ctx, const Rect& r, const std::string& name, i
     const float tx =
         gs ? DrawTabIcon(ctx, r, idx, px, focused) : r.x0 + (ctx.font * kTabTextOffsetXFrac);
     const float max_w = std::max(1.0F, r.x1 - tx - (gs ? sf * kGameTabPadPx : 0.0F));
-    const std::string fit = FitUiText(ctx.canvas, name, ctx.font, max_w, ctx.theme, true);
-    const Vec2 t = MeasureUiText(ctx.canvas, fit, ctx.font, ctx.theme, true);
+    const std::string fit = FitUIText(ctx.canvas, name, ctx.font, max_w, ctx.theme, true);
+    const Vec2 t = MeasureUIText(ctx.canvas, fit, ctx.font, ctx.theme, true);
     const Color4 inactive_col = gs ? ctx.theme.text_primary : ctx.theme.text_secondary;
     const Color4 active_col = gs ? ctx.theme.accent : ctx.theme.text_primary;
-    DrawUiText(ctx.canvas, {tx, r.y0 + ((r.H() - t.y) * kHalf)}, ctx.font,
+    DrawUIText(ctx.canvas, {tx, r.y0 + ((r.H() - t.y) * kHalf)}, ctx.font,
                active ? active_col : inactive_col, ctx.alpha, fit, ctx.theme, true, gs && active);
     ctx.canvas.Note(ProbeKind::Label, "tab", {tx, r.y0, tx + t.x, r.y1});
 }
@@ -1546,7 +1673,7 @@ void DrawEmblem(const DrawCtx& ctx, Rect rail, float top)
     {
         return;
     }
-    constexpr auto kSide = theme::UiTheme::kEmblemSize;
+    constexpr auto kSide = theme::UITheme::kEmblemSize;
     const float step =
         std::floor(std::min({rail.W(), rail.y1 - top, ctx.font * 4.0F}) / (kSide + 2U));
     if (step < 1.0F)
@@ -1574,16 +1701,59 @@ void DrawEmblem(const DrawCtx& ctx, Rect rail, float top)
 void DrawTabBack(const DrawCtx& ctx, const Rect& back, const MenuState& st, Vec2 mouse)
 {
     const bool hovered = !st.dialog && back.Contains(mouse);
-    DrawUiBox(ctx.canvas, back, ctx.theme, ctx.alpha, ctx.radius, hovered);
+    DrawUIBox(ctx.canvas, back, ctx.theme, ctx.alpha, ctx.radius, hovered);
     const std::string_view text = st.search_typing ? ctx.Text("menu.hint.cancel", "Cancel")
                                                    : ctx.Text("menu.hint.back", "Back");
     const std::string label =
-        FitUiText(ctx.canvas, text, ctx.font, back.W() - ctx.font, ctx.theme, true);
-    const float width = MeasureUiText(ctx.canvas, label, ctx.font, ctx.theme, true).x;
+        FitUIText(ctx.canvas, text, ctx.font, back.W() - ctx.font, ctx.theme, true);
+    const float width = MeasureUIText(ctx.canvas, label, ctx.font, ctx.theme, true).x;
     const float y = (back.y0 + back.y1) * kHalf;
-    DrawUiText(ctx.canvas, {back.x0 + ((back.W() - width) * kHalf), ctx.CenterTextY(y, label)},
+    DrawUIText(ctx.canvas, {back.x0 + ((back.W() - width) * kHalf), ctx.CenterTextY(y, label)},
                ctx.font, ctx.theme.text_primary, ctx.alpha, label, ctx.theme, true);
     ctx.canvas.Note(ProbeKind::Label, "menu-back", back);
+}
+
+float DrawRailTitle(const DrawCtx& ctx, const Layout& lay, std::string_view title, bool gs)
+{
+    const Rect& first = lay.tabs.front();
+    const float inset = gs ? first.x0 - lay.rail.x0 : ctx.font * kTitleOffsetXFrac;
+    const float width = std::max(1.0F, lay.rail.W() - (inset * kDouble));
+    const auto label = FitUIText(ctx.canvas, title, ctx.font, width, ctx.theme, true);
+    float tx = lay.rail.x0 + inset;
+    float ty = lay.rail.y0 + (ctx.font * kTitleOffsetYFrac);
+    if (gs)
+    {
+        const float text_w = MeasureUIText(ctx.canvas, label, ctx.font, ctx.theme, true).x;
+        tx += (width - text_w) * kHalf;
+        ty = ctx.CenterTextY((lay.rail.y0 + inset + first.y0) * kHalf, label);
+    }
+    DrawUIText(ctx.canvas, {tx, ty}, ctx.font, ctx.theme.accent, ctx.alpha, label, ctx.theme, true);
+    return ty;
+}
+
+void DrawRootTabRail(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st,
+                     int active_tab, float title_y, bool gs)
+{
+    const Vec2 mouse = ctx.canvas.Input().mouse_pos;
+    if (!gs && model.vanilla)
+    {
+        const float bf = ctx.font * kBadgeFontScale;
+        const float bw = MeasurePillBadge(ctx.canvas, "Vanilla", bf);
+        DrawPillBadge(ctx.canvas, {lay.rail.x1 - bw, title_y}, "Vanilla", bf, ctx.theme.card_active,
+                      ctx.theme.accent, ctx.alpha);
+    }
+    const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
+    for (int i = 0; i < count; ++i)
+    {
+        const auto index = static_cast<std::size_t>(i);
+        const Rect& tab = lay.tabs[index];
+        DrawSingleTab(ctx, tab, model[index].name, i, i == active_tab, st.in_tabs,
+                      !st.dialog && tab.Contains(mouse));
+    }
+    if (count > 0)
+    {
+        DrawEmblem(ctx, lay.rail, lay.tabs[static_cast<std::size_t>(count - 1)].y1);
+    }
 }
 
 void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st,
@@ -1594,50 +1764,21 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     {
         DrawGameWindow(ctx.canvas, lay.rail, ctx.theme, ctx.alpha, 0);
     }
-    const bool is_sub = st.sub_view != SubViewKind::None;
+    const bool is_sub = model.in_subpage;
+    const int active_tab = ActiveTabIndex(model, st);
     if (is_sub)
     {
-        title = model[static_cast<std::size_t>(st.tab)].name;
+        title = model[static_cast<std::size_t>(active_tab)].name;
     }
-    const Rect& first = lay.tabs.front();
-    const float inset = gs ? first.x0 - lay.rail.x0 : ctx.font * kTitleOffsetXFrac;
-    const float width = std::max(1.0F, lay.rail.W() - (inset * kDouble));
-    const auto label = FitUiText(ctx.canvas, title, ctx.font, width, ctx.theme, true);
-    float tx = lay.rail.x0 + inset;
-    float ty = lay.rail.y0 + (ctx.font * kTitleOffsetYFrac);
-    if (gs)
-    {
-        const float text_w = MeasureUiText(ctx.canvas, label, ctx.font, ctx.theme, true).x;
-        tx += (width - text_w) * kHalf;
-        ty = ctx.CenterTextY((lay.rail.y0 + inset + first.y0) * kHalf, label);
-    }
-    DrawUiText(ctx.canvas, {tx, ty}, ctx.font, ctx.theme.accent, ctx.alpha, label, ctx.theme, true);
-    const Vec2 mouse = ctx.canvas.Input().mouse_pos;
+    const float title_y = DrawRailTitle(ctx, lay, title, gs);
     if (is_sub)
     {
+        const Vec2 mouse = ctx.canvas.Input().mouse_pos;
         DrawTabBack(ctx, lay.back, st, mouse);
         DrawEmblem(ctx, lay.rail, lay.back.y1);
         return;
     }
-    if (!gs && model.vanilla)
-    {
-        const float bf = ctx.font * kBadgeFontScale;
-        const float bw = MeasurePillBadge(ctx.canvas, "Vanilla", bf);
-        DrawPillBadge(ctx.canvas, {lay.rail.x1 - bw, ty}, "Vanilla", bf, ctx.theme.card_active,
-                      ctx.theme.accent, ctx.alpha);
-    }
-    const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
-    for (int i = 0; i < count; ++i)
-    {
-        const auto index = static_cast<std::size_t>(i);
-        const Rect& tab = lay.tabs[index];
-        DrawSingleTab(ctx, tab, model[index].name, i, i == st.tab, st.in_tabs,
-                      !st.dialog && tab.Contains(mouse));
-    }
-    if (count > 0)
-    {
-        DrawEmblem(ctx, lay.rail, lay.tabs[static_cast<std::size_t>(count - 1)].y1);
-    }
+    DrawRootTabRail(ctx, lay, model, st, active_tab, title_y, gs);
 }
 
 void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focused, bool hovered,
@@ -1692,8 +1833,8 @@ void DrawExpanderIndicator(const DrawCtx& ctx, const RowBox& b, const Row& r, fl
         return;
     }
     const char* glyph = r.expanded ? "v" : ">";
-    const Vec2 gt = MeasureUiText(ctx.canvas, glyph, ctx.font, ctx.theme, true);
-    DrawUiText(ctx.canvas, {b.value.x1 - gt.x, ctx.CenterTextY(cy, glyph)}, ctx.font,
+    const Vec2 gt = MeasureUIText(ctx.canvas, glyph, ctx.font, ctx.theme, true);
+    DrawUIText(ctx.canvas, {b.value.x1 - gt.x, ctx.CenterTextY(cy, glyph)}, ctx.font,
                ctx.theme.accent, ctx.alpha, glyph, ctx.theme, true, gs && focused);
 }
 
@@ -1708,16 +1849,16 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
     if (r.detail)
     {
         const Color4 col = lift ? ctx.theme.accent : ctx.theme.text_secondary;
-        const float arrow_w = r.kind == Row::Kind::SubView ? ctx.font * kArrowW : 0.0F;
+        const float arrow_w = r.kind == Row::Kind::Link ? ctx.font * kArrowW : 0.0F;
         const std::string d =
-            FitUiText(ctx.canvas, r.detail(), ctx.font, b.value.W() - arrow_w, ctx.theme);
-        const float dw = MeasureUiText(ctx.canvas, d, ctx.font, ctx.theme).x;
+            FitUIText(ctx.canvas, r.detail(), ctx.font, b.value.W() - arrow_w, ctx.theme);
+        const float dw = MeasureUIText(ctx.canvas, d, ctx.font, ctx.theme).x;
         const float dx = std::max(b.value.x0, ((b.value.x0 + b.value.x1 - arrow_w) - dw) * kHalf);
-        DrawUiText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d, ctx.theme,
+        DrawUIText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d, ctx.theme,
                    false, lift);
         ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
     }
-    if (r.kind == Row::Kind::SubView)
+    if (r.kind == Row::Kind::Link)
     {
         DrawChevron(ctx.canvas, {b.value.x1 - (ctx.font * kArrowW), b.row.y0, b.value.x1, b.row.y1},
                     1.0F, false, ctx.font, ctx.theme, ctx.alpha);
@@ -1777,21 +1918,26 @@ void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focus
         DrawCursorSprite(ctx.canvas, {b.label.x0 - (gs ? kDouble * sf : 0.0F), cy}, ctx.font,
                          ctx.theme, ctx.alpha);
     }
-    const std::string label = FitUiText(ctx.canvas, r.label, ctx.font, b.label.W(), ctx.theme);
-    DrawUiText(ctx.canvas, {b.label.x0, ctx.CenterTextY(cy, label)}, ctx.font,
-               lift ? ctx.theme.accent : ctx.theme.text_primary, ctx.alpha, label, ctx.theme, false,
-               lift);
+    const std::string label = FitUIText(ctx.canvas, r.label, ctx.font, b.label.W(), ctx.theme);
+    Color4 label_col = lift ? ctx.theme.accent : ctx.theme.text_primary;
+    if (!r.enabled)
+    {
+        label_col = ctx.theme.text_muted;
+    }
+    DrawUIText(ctx.canvas, {b.label.x0, ctx.CenterTextY(cy, label)}, ctx.font, label_col, ctx.alpha,
+               label, ctx.theme, false, lift);
     ctx.canvas.Note(ProbeKind::Label, r.label, b.label);
-    if (!r.badge.empty())
+    if (!r.badges.empty())
     {
         constexpr float kBadgePadYFrac = 0.18F;
         const float bf = ctx.font * kBadgeFontScale;
-        const float bx = b.label.x0 + MeasureUiText(ctx.canvas, label, ctx.font, ctx.theme).x +
+        const float bx = b.label.x0 + MeasureUIText(ctx.canvas, label, ctx.font, ctx.theme).x +
                          (ctx.font * kHalf);
         const float by =
-            cy - (ctx.canvas.Measure(r.badge, bf, true).y * kHalf) - (bf * kBadgePadYFrac);
-        DrawPillBadge(ctx.canvas, {bx, by}, r.badge, bf, ctx.theme.card_active, ctx.theme.accent,
-                      ctx.alpha);
+            cy - (ctx.canvas.Measure(r.badges.front(), bf, true).y * kHalf) - (bf * kBadgePadYFrac);
+        DrawBadgeList(ctx.canvas,
+                      {.pos = {bx, by}, .labels = r.badges, .font = bf, .alpha = ctx.alpha},
+                      ctx.theme);
     }
     if (r.kind == Row::Kind::Value)
     {
@@ -1828,7 +1974,7 @@ void DrawClippedRow(const DrawCtx& ctx, const RowBox& b, const Row& row, bool fo
 void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st)
 {
     const std::span<const Row> rows = ActiveRows(model, st);
-    const bool is_sub = st.sub_view != SubViewKind::None && st.sub_view != SubViewKind::SaveStates;
+    const bool is_sub = model.in_subpage && model.page_layout != PageLayoutKind::Grid;
     const bool gs = ctx.theme.HasGameStyle();
     if (is_sub && !model.sub_title.empty())
     {
@@ -1856,85 +2002,48 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     }
 }
 
-std::string SaveSlotSubLabel(const SaveGridSlot& s)
-{
-    if (s.corrupted)
-    {
-        return "Unreadable";
-    }
-    return s.occupied ? s.timestamp : std::string("Empty");
-}
-
-float SaveSubtitleSize(const DrawCtx& ctx, const std::string& sub, float sub_f, float sub_w)
-{
-    return ctx.theme.HasGameStyle() && MeasureUiText(ctx.canvas, sub, sub_f, ctx.theme).x > sub_w
-               ? std::max(kGameGlyphBaseH, sub_f - kGameGlyphBaseH)
-               : sub_f;
-}
-
-void DrawSaveCard(const DrawCtx& ctx, const Rect& card, const SaveGridSlot& s, bool focused)
-{
-    constexpr float kSaveCursorGapPx = 2.0F;
-    constexpr float kSaveTextIndentPx = 24.0F;
-    constexpr float kSaveCardPadPx = 4.0F;
-    const float f = ctx.font;
-    const bool gs = ctx.theme.HasGameStyle();
-    const bool lift = gs && focused;
-    const auto sf = static_cast<float>(GamePixelScale(ctx.canvas));
-    const float pad = gs ? (sf * kSaveCardPadPx) : (f * kHalf);
-    const Rect thumb{card.x0 + pad, card.y0 + pad, card.x1 - pad,
-                     card.y0 + (card.H() * MetricsFor(gs).save_thumb_ratio)};
-    DrawUiBox(ctx.canvas, card, ctx.theme, ctx.alpha, ctx.radius, focused);
-    if (s.thumbnail != kInvalidTexture && s.occupied)
-    {
-        ctx.canvas.Image(s.thumbnail, thumb);
-    }
-    else
-    {
-        ctx.canvas.Fill(thumb, ctx.Col(ctx.theme.rail), gs ? 0.0F : (ctx.radius * kHalf));
-    }
-    const std::string title =
-        s.active ? ("Slot " + std::to_string(s.slot) + " *") : ("Slot " + std::to_string(s.slot));
-    const float title_f = f * MetricsFor(gs).help_font_scale;
-    const std::string sub = SaveSlotSubLabel(s);
-    const float sub_f = gs ? f : f * kBadgeFontScale;
-    const float ty = thumb.y1 + (pad * kHalf);
-    const float text_x = card.x0 + pad + (gs ? (kSaveTextIndentPx * sf) : 0.0F);
-    const float title_h = MeasureUiText(ctx.canvas, title, title_f, ctx.theme, true).y;
-    DrawUiText(ctx.canvas, {text_x, ty}, title_f, lift ? ctx.theme.accent : ctx.theme.text_primary,
-               ctx.alpha, title, ctx.theme, true, lift);
-    const float sub_w = std::max(1.0F, thumb.W());
-    const float size = SaveSubtitleSize(ctx, sub, sub_f, sub_w);
-    const std::string fit_sub = FitUiText(ctx.canvas, sub, size, sub_w, ctx.theme);
-    const float sub_x =
-        std::min(text_x, thumb.x1 - MeasureUiText(ctx.canvas, fit_sub, size, ctx.theme).x);
-    DrawUiText(ctx.canvas, {sub_x, ty + title_h}, size, ctx.theme.text_secondary, ctx.alpha,
-               fit_sub, ctx.theme);
-    if (lift)
-    {
-        DrawCursorSprite(ctx.canvas, {text_x - (kSaveCursorGapPx * sf), ty + (title_h * kHalf)}, f,
-                         ctx.theme, ctx.alpha);
-    }
-    ctx.canvas.Note(ProbeKind::Label, title, card);
-}
-
-void DrawSaveGrid(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st)
+void DrawGridCard(const DrawCtx& ctx, const Rect& card, const GridCard& item, bool focused)
 {
     const bool gs = ctx.theme.HasGameStyle();
-    for (std::size_t i = 0U; i < kSaveActionCount; ++i)
+    DrawGridCardComponent(ctx.canvas,
+                          GridCardSpec{
+                              .card = card,
+                              .title = item.title,
+                              .subtitle = item.subtitle,
+                              .thumbnail = item.thumbnail,
+                              .font = ctx.font,
+                              .radius = ctx.radius,
+                              .alpha = ctx.alpha,
+                              .thumb_ratio = MetricsFor(gs).card_thumb_ratio,
+                              .occupied = item.occupied,
+                              .corrupted = item.corrupted,
+                              .active = item.active,
+                              .focused = focused,
+                              .enabled = item.enabled,
+                              .note_probe = true,
+                          },
+                          ctx.theme);
+}
+
+void DrawGrid(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st)
+{
+    const bool gs = ctx.theme.HasGameStyle();
+    for (std::size_t i = 0U; i < lay.grid_action_btns.size() && i < model.grid.actions.size(); ++i)
     {
-        const Rect& br = lay.save_action_btns[i];
-        const bool sel = std::cmp_equal(i, st.save_action);
-        DrawUiBox(ctx.canvas, br, ctx.theme, ctx.alpha, ctx.radius, sel);
-        const Vec2 ts = MeasureUiText(ctx.canvas, kSaveActionNames[i], ctx.font, ctx.theme, true);
-        DrawUiText(ctx.canvas,
+        const Rect& br = lay.grid_action_btns[i];
+        const GridAction& action = model.grid.actions[i];
+        const bool sel = std::cmp_equal(i, st.grid_action);
+        DrawUIBox(ctx.canvas, br, ctx.theme, ctx.alpha, ctx.radius, sel);
+        const Vec2 ts = MeasureUIText(ctx.canvas, action.label, ctx.font, ctx.theme, true);
+        DrawUIText(ctx.canvas,
                    {br.x0 + ((br.W() - ts.x) * kHalf), br.y0 + ((br.H() - ts.y) * kHalf)}, ctx.font,
-                   sel ? ctx.theme.accent : ctx.theme.text_secondary, ctx.alpha,
-                   kSaveActionNames[i], ctx.theme, true, gs && sel);
+                   sel ? ctx.theme.accent : ctx.theme.text_secondary, ctx.alpha, action.label,
+                   ctx.theme, true, gs && sel);
     }
-    for (std::size_t i = 0U; i < kSaveGridSlots; ++i)
+    for (std::size_t i = 0U; i < lay.grid_cards.size() && i < model.grid.cards.size(); ++i)
     {
-        DrawSaveCard(ctx, lay.save_cards[i], model.save_grid[i], std::cmp_equal(i, st.sub_focus));
+        DrawGridCard(ctx, lay.grid_cards[i], model.grid.cards[i],
+                     std::cmp_equal(i, st.CurrentFrame().focus_index));
     }
 }
 
@@ -1959,24 +2068,24 @@ void DrawHelpBar(const DrawCtx& ctx, const Layout& lay)
     std::string_view text = ctx.focus.help;
     float y = lay.help_bar.y0 + ((lay.help_bar.H() - hf) * kHalf);
     if (lay.help_bar.H() >= hf * kDouble &&
-        MeasureUiText(ctx.canvas, text, hf, ctx.theme).x > width)
+        MeasureUIText(ctx.canvas, text, hf, ctx.theme).x > width)
     {
         auto split = text.rfind(' ');
         while (split != std::string_view::npos && split > 0U &&
-               MeasureUiText(ctx.canvas, text.substr(0, split), hf, ctx.theme).x > width)
+               MeasureUIText(ctx.canvas, text.substr(0, split), hf, ctx.theme).x > width)
         {
             split = text.rfind(' ', split - 1U);
         }
         if (split != std::string_view::npos && split > 0U)
         {
-            DrawUiText(ctx.canvas, {lay.help_bar.x0 + pad_x, y - (hf * kHalf)}, hf, color,
+            DrawUIText(ctx.canvas, {lay.help_bar.x0 + pad_x, y - (hf * kHalf)}, hf, color,
                        ctx.alpha, text.substr(0, split), ctx.theme);
             text.remove_prefix(split + 1U);
             y += hf * kHalf;
         }
     }
-    DrawUiText(ctx.canvas, {lay.help_bar.x0 + pad_x, y}, hf, color, ctx.alpha,
-               FitUiText(ctx.canvas, text, hf, width, ctx.theme), ctx.theme);
+    DrawUIText(ctx.canvas, {lay.help_bar.x0 + pad_x, y}, hf, color, ctx.alpha,
+               FitUIText(ctx.canvas, text, hf, width, ctx.theme), ctx.theme);
     ctx.canvas.Note(ProbeKind::Region, "help-bar", lay.help_bar);
 }
 
@@ -2004,15 +2113,19 @@ Rect ResolveFocusedRect(const Layout& lay, const Model& model, const MenuState& 
     {
         return lay.dialog_btn[static_cast<std::size_t>(core::Clamp(st.dialog_btn, 0, 1))];
     }
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        return lay.save_cards[static_cast<std::size_t>(
-            core::Clamp(st.sub_focus, 0, static_cast<int>(kSaveGridSlots) - 1))];
+        if (lay.grid_cards.empty())
+        {
+            return {};
+        }
+        return lay.grid_cards[static_cast<std::size_t>(core::Clamp(
+            st.CurrentFrame().focus_index, 0, static_cast<int>(lay.grid_cards.size()) - 1))];
     }
-    if (st.in_tabs && st.sub_view == SubViewKind::None)
+    if (st.in_tabs && !model.in_subpage)
     {
         return lay.tabs[static_cast<std::size_t>(
-            core::Clamp(st.tab, 0, static_cast<int>(kMaxMenuTabs) - 1))];
+            core::Clamp(ActiveTabIndex(model, st), 0, static_cast<int>(kMaxMenuTabs) - 1))];
     }
     const int target = ActiveFocusIndex(model, st);
     const auto& rows = ActiveRows(model, st);
@@ -2055,11 +2168,11 @@ std::size_t SetModalFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, co
         std::ranges::copy(dialog_hints, hints.begin());
         return dialog_hints.size();
     }
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        std::ranges::copy(kSaveGridHints, hints.begin());
+        std::ranges::copy(kGridHints, hints.begin());
         hints.front().label = focus.confirm;
-        return kSaveGridHints.size();
+        return kGridHints.size();
     }
     if (st.IsEditing())
     {
@@ -2076,7 +2189,7 @@ std::size_t SetModalFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, co
         hints[count++] = {.label = "Cancel", .nav = back.nav};
         return count;
     }
-    if (st.sub_view == SubViewKind::SearchSettings && st.search_typing)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Search && st.search_typing)
     {
         hints[0] = {.label = "Browse", .nav = select.nav};
         hints[1] = {.label = "Cancel", .nav = back.nav};
@@ -2111,7 +2224,7 @@ std::size_t SetMenuFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, con
     {
         hints[count++] = move;
     }
-    if (st.sub_view != SubViewKind::None)
+    if (model.in_subpage)
     {
         return count;
     }
@@ -2198,21 +2311,21 @@ std::string Row::ValueText(int v) const
 }
 
 Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
-                     const theme::UiTheme& ui_theme)
+                     const theme::UITheme& ui_theme)
 {
     Layout lay;
     LayoutPanels(c, model, st, lay, ui_theme);
-    if (st.sub_view != SubViewKind::None)
+    if (model.in_subpage)
     {
         lay.back = lay.tabs.front();
     }
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        LayoutSaveGrid(lay);
+        LayoutGrid(lay, model.grid);
     }
     else
     {
-        const bool has_sub_hdr = st.sub_view != SubViewKind::None && !model.sub_title.empty();
+        const bool has_sub_hdr = model.in_subpage && !model.sub_title.empty();
         LayoutRows(c, ActiveRows(model, st), ActiveMenuScroll(model, st), lay, has_sub_hdr,
                    ui_theme);
     }
@@ -2225,7 +2338,7 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
 }
 
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
-              const theme::UiTheme& ui_theme, machine::SkinSfxId* sfx_out)
+              const theme::UITheme& ui_theme, machine::SkinSfxId* sfx_out)
 {
     ClampFocus(st, model);
     const Layout lay = ComputeLayout(c, model, st, ui_theme);
@@ -2239,28 +2352,28 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
     {
         fired = 0U;
     }
-    const SubViewKind shown = st.sub_view;
+    const std::string shown_page(st.CurrentPageId());
     const Result res = fired != 0U ? Navigate(model, st, fired, sfx_out)
                                    : HandleMouse(c, lay, model, st, mouse, ui_theme, sfx_out);
     st.last_mouse = mouse.pos;
-    // A new subview's rows arrive with the next model, so clamp only against the view these rows
-    // are for.
-    if (st.sub_view != shown)
+    // A newly opened page arrives with the next model; clamp against the rows this model owns.
+    if (st.CurrentPageId() != shown_page)
     {
         return res;
     }
     ClampFocus(st, model);
     // Recompute after tab navigation. Keep the focused row fully visible.
-    if (st.sub_view != SubViewKind::SaveStates)
+    if (!model.in_subpage || model.page_layout != PageLayoutKind::Grid)
     {
         KeepFocusVisible(ComputeLayout(c, model, st, ui_theme), model, st, ui_theme.HasGameStyle());
     }
+    SyncFocusKey(model, st);
     return res;
 }
 
 void Draw(const Canvas& c, const Model& model, const MenuState& st, Device device,
           const Keybindings& bindings, float alpha, std::string_view title,
-          const theme::UiTheme& ui_theme)
+          const theme::UITheme& ui_theme)
 {
     constexpr float kGameOpenCutoff = 0.85F;
     const Layout lay = ComputeLayout(c, model, st, ui_theme);
@@ -2292,9 +2405,9 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
         c.Note(ProbeKind::Region, "focus", lay.focused_rect);
     }
     DrawTabs(ctx, lay, model, st, title);
-    if (st.sub_view == SubViewKind::SaveStates)
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        DrawSaveGrid(ctx, lay, model, st);
+        DrawGrid(ctx, lay, model, st);
     }
     else
     {
@@ -2324,11 +2437,24 @@ Row Choice(std::string label, std::vector<std::string> options, std::function<in
     r.kind = Row::Kind::Value;
     r.label = std::move(label);
     r.help = std::move(help);
-    r.badge = std::move(badge);
+    if (!badge.empty())
+    {
+        r.badges.push_back(std::move(badge));
+    }
     r.max = static_cast<int>(options.size()) - 1;
     r.options = std::move(options);
     r.get = std::move(get);
     r.set = std::move(set);
+    return r;
+}
+
+Row Number(std::string label, int min, int max, int step, std::string unit,
+           std::function<int()> get, std::function<void(int)> set, std::string help,
+           std::string badge)
+{
+    Row r = Slider(std::move(label), min, max, step, std::move(unit), std::move(get),
+                   std::move(set), std::move(help), std::move(badge));
+    r.slider = false;
     return r;
 }
 
@@ -2340,7 +2466,10 @@ Row Slider(std::string label, int min, int max, int step, std::string unit,
     r.kind = Row::Kind::Value;
     r.label = std::move(label);
     r.help = std::move(help);
-    r.badge = std::move(badge);
+    if (!badge.empty())
+    {
+        r.badges.push_back(std::move(badge));
+    }
     r.min = min;
     r.max = max;
     r.step = step;
@@ -2357,7 +2486,10 @@ Row Action(std::string label, std::function<void()> run, std::function<std::stri
     Row r;
     r.label = std::move(label);
     r.help = std::move(help);
-    r.badge = std::move(badge);
+    if (!badge.empty())
+    {
+        r.badges.push_back(std::move(badge));
+    }
     r.run = std::move(run);
     r.detail = std::move(detail);
     r.confirm = std::move(confirm);
@@ -2372,11 +2504,12 @@ Row Expander(std::string label, bool expanded, std::function<void()> toggle, std
     return r;
 }
 
-Row SubViewRow(std::string label, std::function<void()> open, std::function<std::string()> detail,
-               std::string help)
+Row LinkRow(std::string label, std::string page_id, std::function<std::string()> detail,
+            std::string help, std::string badge)
 {
-    Row r = Action(std::move(label), std::move(open), std::move(detail), {}, std::move(help));
-    r.kind = Row::Kind::SubView;
+    Row r = Action(std::move(label), {}, std::move(detail), {}, std::move(help), std::move(badge));
+    r.kind = Row::Kind::Link;
+    r.link_page = std::move(page_id);
     return r;
 }
 
@@ -2387,5 +2520,4 @@ Row Header(std::string label)
     r.label = std::move(label);
     return r;
 }
-
 }

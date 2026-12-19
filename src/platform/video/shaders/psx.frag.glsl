@@ -92,7 +92,7 @@ void main()
     uint pageIdx = pageKey & 0x1fu;
     // Exclude UI font page (960, 0) and battle selection/speech panel page (896, 256, clut 0x7E81)
     // from LightMask emission even when drawn on effect layers (reticles, popups, speech bubbles).
-    bool isUiSprite = textureMode != 0u &&
+    bool isUISprite = textureMode != 0u &&
                       (pageIdx == 0x0fu ||
                        (texScaleRect.y != 0 && pageIdx == 0x1eu && clut == 0x7e81u));
     if (overlay)
@@ -117,7 +117,7 @@ void main()
         additive = additive && texel.a >= 0.5;
         color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
     }
-    if (overlay || isUiSprite)
+    if (overlay || isUISprite)
     {
         FragColor = vec4(0.0);
         return;

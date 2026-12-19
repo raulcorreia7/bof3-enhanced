@@ -4,7 +4,7 @@ layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 layout(location = 2) in vec4 aCol;
 
-layout(set = 1, binding = 0) uniform Ui2dUbo
+layout(set = 1, binding = 0) uniform UI2dUbo
 {
     vec2 scale;
     vec2 translate;

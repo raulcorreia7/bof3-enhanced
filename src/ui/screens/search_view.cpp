@@ -1,8 +1,6 @@
-#include "base/strings.h"
 #include "engine/localization.h"
-#include "engine/settings/options.h"
-#include "engine/settings/settings_table.h"
 #include "engine/utf8.h"
+#include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
@@ -10,122 +8,134 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/prompts.h"
 
-#include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace engine::overlay_detail
 {
 namespace
 {
 
-[[nodiscard]] bool ContainsAsciiCaseInsensitive(std::string_view haystack, std::string_view needle)
+std::string LocalizedText(const ui::MenuContext& context, std::string_view id,
+                          std::string_view fallback)
 {
-    if (needle.empty())
+    if (context.localization != nullptr)
     {
-        return true;
+        return std::string(context.localization->Text(id, fallback));
     }
-    const auto match = std::ranges::search(haystack, needle,
-                                           [](char a, char b)
-                                           {
-                                               return std::tolower(static_cast<unsigned char>(a)) ==
-                                                      std::tolower(static_cast<unsigned char>(b));
-                                           });
-    return !match.empty();
+    return std::string(fallback);
 }
 
-void BuildSearchControls(OverlayState& ov, ui::Model& m)
+} // namespace
+
+void AppendSearchControlRows(ui::PageBuilder& builder, ui::MenuContext& context, OverlayState& ov)
 {
-    const auto& text = ov.localization;
-    m.sub_title = text.Text("search.title", "Search Settings");
-    if (ov.menu.search_typing)
-    {
-        m.sub_title = ov.last_input_gamepad
-                          ? text.Text("search.browse_gamepad", "Confirm to browse results")
-                          : text.Text("search.browse_keyboard", "Enter to browse results");
-    }
-    m.sub_rows.push_back(ui::Action(
-        std::string(text.Text("search.edit", "Edit Search")),
+    ui::Row edit = ui::Action(
+        LocalizedText(context, "search.edit", "Edit Search"),
         [&ov] { ov.menu.search_typing = true; },
         [&ov]
         {
-            return ov.menu.search_query.empty()
+            return ov.menu.SearchQuery().empty()
                        ? std::string(ov.localization.Text("search.all", "All"))
-                       : ov.menu.search_query;
+                       : ov.menu.SearchQuery();
         },
         {},
-        std::string(text.Text("search.edit_help",
-                              "Find settings by name, description or configuration key."))));
-    m.sub_rows.push_back(ui::Action(std::string(text.Text("search.clear", "Clear Search")),
-                                    [&ov]
-                                    {
-                                        ov.menu.search_query.clear();
-                                        ov.menu.ShowSubView(ui::SubViewKind::SearchSettings);
-                                    }));
+        LocalizedText(context, "search.edit_help",
+                      "Find settings by name, description or configuration key."));
+    edit.id = "search.edit";
+    builder.Add(std::move(edit));
+    ui::Row clear = ui::Action(LocalizedText(context, "search.clear", "Clear Search"),
+                               [&ov]
+                               {
+                                   ov.menu.SearchQuery().clear();
+                                   ov.menu.search_typing = false;
+                               });
+    clear.id = "search.clear";
+    builder.Add(std::move(clear));
 }
 
-}
-
-void BuildSearchSubView(OverlayState& ov, Settings& st, ui::Model& m)
+ui::Row MakeSearchResultRow(const ui::MenuContext& context, const ui::SearchHit& hit)
 {
-    BuildSearchControls(ov, m);
-    const auto words = core::SplitTrimmed(ov.menu.search_query, ' ');
-    for (const SettingSpec& spec : SettingsTable())
+    ui::Row row =
+        ui::LinkRow(hit.title, hit.page_id, [path = hit.path]() { return path; }, hit.help);
+    row.id = "search.result:" + hit.page_id + ":" + hit.row_id;
+    ui::IMenuHost* host = context.host;
+    const auto navigate = context.navigate_page;
+    const std::string target_page = hit.page_id;
+    const std::string target_row = hit.row_id;
+    row.run = [host, navigate, target_page, target_row]()
     {
-        if (spec.menu_page == SettingPage::None ||
-            (spec.menu_page == SettingPage::Developer && !st.developer_mode) ||
-            (ov.cfg.vanilla && spec.vanilla_off) || !HasRealChoice(spec, st, &ov.dynamic_choices))
+        if (navigate)
         {
-            continue;
+            navigate(target_page, target_row);
         }
-        auto text =
-            std::string(spec.label) + " " + std::string(spec.help) + " " + std::string(spec.id);
-        if (ov.localization.HasTranslations())
+        else if (host != nullptr)
         {
-            const auto key = SettingTextId(spec.id);
-            text.append(" ").append(ov.localization.Text(key + ".label", {}));
-            text.append(" ").append(ov.localization.Text(key + ".help", {}));
+            host->Navigate(target_page, target_row);
         }
-        if (std::ranges::all_of(words, [&text](std::string_view word)
-                                { return ContainsAsciiCaseInsensitive(text, word); }))
-        {
-            m.sub_rows.push_back(RowForSetting(spec, st, &ov.dynamic_choices));
-        }
-    }
-    if (m.sub_rows.size() == 2U)
+    };
+    return row;
+}
+
+void AppendSearchResultRows(ui::PageBuilder& builder, ui::MenuContext& context,
+                            std::string_view query)
+{
+    std::vector<ui::SearchHit> hits;
+    if (const ui::PageRegistry* registry = builder.Registry(); registry != nullptr)
     {
-        m.sub_rows.push_back(
-            ui::Header(std::string(ov.localization.Text("search.empty", "No matching settings"))));
+        hits = registry->Search(query, context);
     }
+    for (const ui::SearchHit& hit : hits)
+    {
+        builder.Add(MakeSearchResultRow(context, hit));
+    }
+    if (hits.empty())
+    {
+        builder.Empty(LocalizedText(context, "search.empty", "No matching settings"));
+    }
+}
+
+void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context)
+{
+    if (context.overlay == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
+    const std::string query = ov.menu.SearchQuery();
+    AppendSearchControlRows(builder, context, ov);
+    AppendSearchResultRows(builder, context, query);
 }
 
 bool EditingSearch(const OverlayState& ov) noexcept
 {
-    return ov.menu.sub_view == ui::SubViewKind::SearchSettings && ov.menu.search_typing;
+    return ov.menu.CurrentPageId() == kSearchPageId && ov.menu.search_typing;
 }
 
 bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
 {
     const ui::TextInputEvent input = ov.active_backend->ConsumeTextInput();
     constexpr std::size_t kMaxSearchBytes = 80U;
+    std::string& query = ov.menu.SearchQuery();
     std::size_t pos = 0U;
     while (pos < input.text.size())
     {
         const auto start = pos;
         const auto cp = ui::NextUtf8Codepoint(input.text, pos);
         if (cp >= U' ' && cp != ui::kReplacementCodepoint &&
-            ov.menu.search_query.size() + pos - start <= kMaxSearchBytes)
+            query.size() + pos - start <= kMaxSearchBytes)
         {
-            ov.menu.search_query.append(input.text, start, pos - start);
+            query.append(input.text, start, pos - start);
         }
     }
-    if (input.backspace && !ov.menu.search_query.empty())
+    if (input.backspace && !query.empty())
     {
-        std::string_view text = ov.menu.search_query;
+        std::string_view text = query;
         ui::RemoveLastUtf8Codepoint(text);
-        ov.menu.search_query.resize(text.size());
+        query.resize(text.size());
     }
     const auto pad = ov.last_input_gamepad ? ov.nav_fired : 0U;
     const bool cancel = input.escape || clicked_cancel ||
@@ -136,4 +146,4 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     return submit && !cancel;
 }
 
-}
+} // namespace engine::overlay_detail

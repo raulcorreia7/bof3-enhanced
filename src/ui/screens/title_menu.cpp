@@ -292,7 +292,7 @@ bool TryDrawTitleSettingsArt(OverlayState& ov, const ui::Canvas& canvas,
     return true;
 }
 
-void DrawTitleSettings(OverlayState& ov, const ui::UiFrame& frame)
+void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame)
 {
     const machine::TitleMenu menu = ReadTitleMenu(ov);
     if (menu.opacity <= 0.0F || frame.game.Empty())
@@ -397,7 +397,7 @@ std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
         input.opened = true;
         input.confirm_sound_vblanks = overlay_detail::kConfirmSoundVBlanks;
         overlay_detail::ApplyTitleAction(ov, machine::TitleMenuAction::Confirm);
-        overlay_detail::OpenMenuOnTab(ov, OverlayTab::Gameplay);
+        overlay_detail::OpenMenuOnTab(ov, "gameplay");
     }
     overlay_detail::ShowTitleRow(ov);
     return static_cast<std::uint16_t>(pad & ~input.consumed_pad);

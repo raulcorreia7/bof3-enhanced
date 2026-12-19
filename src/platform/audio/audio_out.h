@@ -56,7 +56,7 @@ public:
                     unsigned ff_substeps = 1U) override;
     // 0 = pitch-preserving time stretch, 1 = pitch-shifted decimation, 2 = mute.
     void SetFastForwardAudio(int mode) noexcept;
-    void PlayUiSfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain);
+    void PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain);
 
     void SetVolume(float volume) override;
     void SetLatencyTargetMs(int target_ms);
@@ -92,13 +92,13 @@ private:
     template <typename Sample, typename PullFn, typename MixFn>
     void PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
                              PullFn pull, MixFn mix_sfx_fn, bool low_pass);
-    void MixUiSfxFloat(std::span<float> stereo, bool muted) noexcept;
-    void MixUiSfxS16(std::span<std::int16_t> stereo, bool muted) noexcept;
+    void MixUISfxFloat(std::span<float> stereo, bool muted) noexcept;
+    void MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept;
     bool HandleAppEvent(std::uint32_t event_type);
     static void OnPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
                                int total_amount);
 
-    struct UiSfxState
+    struct UISfxState
     {
         std::vector<std::int16_t> pcm;
         double pos = 0.0;
@@ -120,7 +120,7 @@ private:
     bool m_initialized = false;
 
     std::mutex m_ui_sfx_mutex;
-    UiSfxState m_ui_sfx;
+    UISfxState m_ui_sfx;
 
     std::atomic<float> m_volume{1.0F};
     std::atomic<bool> m_muted{false};

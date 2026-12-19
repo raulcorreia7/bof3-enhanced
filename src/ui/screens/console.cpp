@@ -218,7 +218,7 @@ void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
         overlay_detail::SaveCurrentSettings(ov);
     }
     PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
-    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Confirm);
+    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
 }
 
 void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
@@ -230,7 +230,7 @@ void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayS
     ov.cfg.settings->debug_vram = !ov.cfg.settings->debug_vram;
     overlay_detail::SaveCurrentSettings(ov);
     PushOutput(st, std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
-    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Confirm);
+    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
 }
 
 void HandleStatusCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
@@ -345,7 +345,7 @@ void StepQuickFocus(ConsoleState& st, NavMask nav_fired, OverlayState& ov)
     if (next != st.quick_focus)
     {
         st.quick_focus = next;
-        overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Move);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
     }
 }
 
@@ -368,7 +368,7 @@ void HandleConsoleNav(ConsoleState& st, const TextInputEvent& text_ev, NavMask n
 }
 
 void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box, float f,
-                    const theme::UiTheme& ui_theme)
+                    const theme::UITheme& ui_theme)
 {
     const std::vector<std::string> lines = CollectLines(st);
     const bool gs = ui_theme.HasGameStyle();
@@ -384,18 +384,18 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
     for (int i = std::max(0, end_idx - vis); i < end_idx; ++i)
     {
         const std::string fit =
-            FitUiText(c, lines[static_cast<std::size_t>(i)], line_f, log_box.W(), ui_theme);
-        DrawUiText(c, {log_box.x0, y}, line_f, ui_theme.text_primary, 1.0F, fit, ui_theme);
+            FitUIText(c, lines[static_cast<std::size_t>(i)], line_f, log_box.W(), ui_theme);
+        DrawUIText(c, {log_box.x0, y}, line_f, ui_theme.text_primary, 1.0F, fit, ui_theme);
         y += step;
     }
     c.PopClipRect();
 }
 
 float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, float sf,
-                           const char* label, bool sel, const theme::UiTheme& ui_theme)
+                           const char* label, bool sel, const theme::UITheme& ui_theme)
 {
     const float cf = kGameGlyphBaseH * sf;
-    const Vec2 sz = MeasureUiText(c, label, cf, ui_theme, true);
+    const Vec2 sz = MeasureUIText(c, label, cf, ui_theme, true);
     const float pad_x = sf * kGameQuickPadPx;
     const Rect box{qx, quick_bar.y0, qx + sz.x + (pad_x * kDouble), quick_bar.y1};
     if (box.x1 > quick_bar.x1)
@@ -403,7 +403,7 @@ float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, flo
         return quick_bar.x1 + 1.0F;
     }
     DrawGameSubBox(c, box, ui_theme, kPanelAlpha, sel, false);
-    DrawUiText(c, {box.x0 + pad_x, box.y0 + ((box.H() - sz.y) * kHalf)}, cf,
+    DrawUIText(c, {box.x0 + pad_x, box.y0 + ((box.H() - sz.y) * kHalf)}, cf,
                sel ? ui_theme.accent : ui_theme.text_secondary, 1.0F, label, ui_theme, true, sel);
     if (sel)
     {
@@ -413,7 +413,7 @@ float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, flo
 }
 
 void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_bar, float f,
-                     const theme::UiTheme& ui_theme)
+                     const theme::UITheme& ui_theme)
 {
     constexpr float kQuickBorderPx = 1.5F;
     constexpr float kQuickRadiusFrac = 0.35F;
@@ -488,11 +488,11 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
             overlay_detail::DispatchCommand(ov, info->id);
             PushOutput(st, "ran: " + std::string(info->label));
         }
-        overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Decide);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Decide);
         return;
     }
     PushOutput(st, "unknown command: " + cmd + " (try 'help')");
-    overlay_detail::PlayUiSfx(ov, machine::SkinSfxId::Error);
+    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
 }
 
 bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,
@@ -526,22 +526,22 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
 }
 
 void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& input_box, float f,
-                         float radius, const theme::UiTheme& ui_theme)
+                         float radius, const theme::UITheme& ui_theme)
 {
-    DrawUiBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
-    const std::string fit_p = FitUiText(c, "> " + st.input + "_", f, input_box.W() - f, ui_theme);
-    DrawUiText(c,
+    DrawUIBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
+    const std::string fit_p = FitUIText(c, "> " + st.input + "_", f, input_box.W() - f, ui_theme);
+    DrawUIText(c,
                {input_box.x0 + (f * kHalf),
-                input_box.y0 + ((input_box.H() - MeasureUiText(c, fit_p, f, ui_theme).y) * kHalf)},
+                input_box.y0 + ((input_box.H() - MeasureUIText(c, fit_p, f, ui_theme).y) * kHalf)},
                f, ui_theme.text_primary, 1.0F, fit_p, ui_theme);
 }
 
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
-                 const Keybindings& bindings, const theme::UiTheme& ui_theme)
+                 const Keybindings& bindings, const theme::UITheme& ui_theme)
 {
     constexpr float kMinConsoleEm = 14.0F;
     constexpr float kGameTitleInsetPx = 16.0F;
-    const UiFrame& fr = c.Frame();
+    const UIFrame& fr = c.Frame();
     const bool gs = ui_theme.HasGameStyle();
     const auto sf = static_cast<float>(GamePixelScale(c));
     const float f = gs ? (kGameGlyphBaseH * sf) : c.Px(kFontPx);

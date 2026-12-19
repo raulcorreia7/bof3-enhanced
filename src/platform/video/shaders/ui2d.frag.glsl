@@ -5,7 +5,7 @@ layout(location = 1) in vec4 vCol;
 
 layout(set = 2, binding = 0) uniform sampler2D texSrc;
 
-layout(set = 3, binding = 0) uniform Ui2dFragUbo
+layout(set = 3, binding = 0) uniform UI2dFragUbo
 {
     vec4 texInfo;
 };

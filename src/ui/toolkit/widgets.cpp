@@ -108,7 +108,7 @@ void DrawSkinIcon(const Canvas& c, Vec2 pos, const machine::SkinUvRect& uv, int 
         {uv.u0, uv.v0}, {uv.u1, uv.v1}, Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
 }
 
-void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiTheme& theme,
+void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UITheme& theme,
                            float scale, Color32 tint)
 {
     const machine::SkinWindowFrame& wf = theme.window_frame;
@@ -143,7 +143,7 @@ void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UiThe
     }
 }
 
-const machine::SkinGlyph* GameTextGlyph(char32_t cp, const theme::UiTheme& theme)
+const machine::SkinGlyph* GameTextGlyph(char32_t cp, const theme::UITheme& theme)
 {
     const auto code = static_cast<std::size_t>(cp);
     if (code < machine::kSkinAsciiStart ||
@@ -161,7 +161,7 @@ struct GameTextPaint
     Color32 color;
 };
 
-float LayoutSkinGlyph(const Canvas& c, const theme::UiTheme& theme, const machine::SkinGlyph& glyph,
+float LayoutSkinGlyph(const Canvas& c, const theme::UITheme& theme, const machine::SkinGlyph& glyph,
                       char32_t cp, Vec2 position, float scale, const GameTextPaint* paint)
 {
     if (paint != nullptr && cp != U' ')
@@ -175,7 +175,7 @@ float LayoutSkinGlyph(const Canvas& c, const theme::UiTheme& theme, const machin
                               : kDefaultGlyphAdv * scale;
 }
 
-std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const theme::UiTheme& theme)
+std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const theme::UITheme& theme)
 {
     while (pos < text.size())
     {
@@ -190,7 +190,7 @@ std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const th
     return pos;
 }
 
-Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const theme::UiTheme& theme,
+Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const theme::UITheme& theme,
                     bool bold, const GameTextPaint* paint = nullptr)
 {
     const auto sf = static_cast<float>(scale);
@@ -265,7 +265,7 @@ float GamePulseWave(float anim_time_sec) noexcept
     return kPulseMinFrac + (kPulseSpanFrac * (static_cast<float>(step) / kMaxStep));
 }
 
-Vec2 MeasureUiText(const Canvas& c, std::string_view text, float size, const theme::UiTheme& theme,
+Vec2 MeasureUIText(const Canvas& c, std::string_view text, float size, const theme::UITheme& theme,
                    bool bold)
 {
     if (!theme.HasGameFont())
@@ -275,19 +275,19 @@ Vec2 MeasureUiText(const Canvas& c, std::string_view text, float size, const the
     return LayoutGameText(c, GameFontScale(c, size), text, theme, bold);
 }
 
-std::string FitUiText(const Canvas& c, std::string_view text, float size, float max_w,
-                      const theme::UiTheme& theme, bool bold)
+std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,
+                      const theme::UITheme& theme, bool bold)
 {
     if (!theme.HasGameFont())
     {
         return c.Fit(text, size, max_w, bold);
     }
     constexpr float kSlack = 0.5F;
-    if (MeasureUiText(c, text, size, theme, bold).x <= max_w + kSlack)
+    if (MeasureUIText(c, text, size, theme, bold).x <= max_w + kSlack)
     {
         return std::string(text);
     }
-    if (MeasureUiText(c, "...", size, theme, bold).x > max_w)
+    if (MeasureUIText(c, "...", size, theme, bold).x > max_w)
     {
         return {};
     }
@@ -295,7 +295,7 @@ std::string FitUiText(const Canvas& c, std::string_view text, float size, float 
     {
         RemoveLastUtf8Codepoint(text);
         auto candidate = std::string(text) + "...";
-        if (MeasureUiText(c, candidate, size, theme, bold).x <= max_w)
+        if (MeasureUIText(c, candidate, size, theme, bold).x <= max_w)
         {
             return candidate;
         }
@@ -303,8 +303,8 @@ std::string FitUiText(const Canvas& c, std::string_view text, float size, float 
     return "...";
 }
 
-void DrawUiText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,
-                std::string_view text, const theme::UiTheme& theme, bool bold, bool lifted)
+void DrawUIText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,
+                std::string_view text, const theme::UITheme& theme, bool bold, bool lifted)
 {
     if (text.empty())
     {
@@ -327,7 +327,7 @@ void DrawUiText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,
     (void)LayoutGameText(c, scale, text, theme, bold, &paint);
 }
 
-void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UITheme& theme, float alpha,
                     int style_idx, bool open_anim)
 {
     if (rect.Empty())
@@ -372,7 +372,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const theme::UiTheme& the
     }
 }
 
-void DrawGameSubBox(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+void DrawGameSubBox(const Canvas& c, const Rect& rect, const theme::UITheme& theme, float alpha,
                     bool focused, bool double_border)
 {
     if (rect.Empty())
@@ -417,7 +417,7 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const theme::UiTheme& the
     }
 }
 
-void DrawUiBox(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+void DrawUIBox(const Canvas& c, const Rect& rect, const theme::UITheme& theme, float alpha,
                float radius, bool focused, bool double_border)
 {
     if (rect.Empty())
@@ -435,7 +435,7 @@ void DrawUiBox(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, f
 }
 
 void DrawGameIcon8(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
-                   const theme::UiTheme& theme, float alpha)
+                   const theme::UITheme& theme, float alpha)
 {
     if (theme.HasSkin() && icon_id < theme.icons8.size())
     {
@@ -444,7 +444,7 @@ void DrawGameIcon8(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
 }
 
 void DrawGameIcon16(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale,
-                    const theme::UiTheme& theme, float alpha)
+                    const theme::UITheme& theme, float alpha)
 {
     if (theme.HasSkin() && icon_id < theme.icons16.size())
     {
@@ -453,7 +453,7 @@ void DrawGameIcon16(const Canvas& c, Vec2 pos, std::size_t icon_id, int px_scale
 }
 
 void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float visible_h,
-                       float content_h, const theme::UiTheme& theme, float alpha)
+                       float content_h, const theme::UITheme& theme, float alpha)
 {
     if (track.Empty() || content_h <= visible_h + 1.0F)
     {
@@ -480,7 +480,7 @@ void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float v
     }
 }
 
-void DrawThemedPanel(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+void DrawThemedPanel(const Canvas& c, const Rect& rect, const theme::UITheme& theme, float alpha,
                      float radius)
 {
     if (rect.Empty())
@@ -508,7 +508,7 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const theme::UiTheme& th
     c.Border(rect, Color(theme.border, alpha), 1.0F, radius);
 }
 
-void DrawFocusFrame(const Canvas& c, const Rect& rect, const theme::UiTheme& theme, float alpha,
+void DrawFocusFrame(const Canvas& c, const Rect& rect, const theme::UITheme& theme, float alpha,
                     float radius, bool focused)
 {
     if (!focused || rect.Empty())
@@ -526,7 +526,7 @@ void DrawFocusFrame(const Canvas& c, const Rect& rect, const theme::UiTheme& the
 }
 
 void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font,
-                      const theme::UiTheme& theme, float alpha)
+                      const theme::UITheme& theme, float alpha)
 {
     if (!theme.HasSkin() || !theme.cursor.Valid())
     {
@@ -559,7 +559,7 @@ void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font,
 }
 
 void DrawChevron(const Canvas& c, const Rect& area, float dir, bool at_edge, float font,
-                 const theme::UiTheme& theme, float alpha)
+                 const theme::UITheme& theme, float alpha)
 {
     if (theme.HasGameStyle())
     {
@@ -593,7 +593,7 @@ void DrawChevron(const Canvas& c, const Rect& area, float dir, bool at_edge, flo
 }
 
 void DrawSliderTrack(const Canvas& c, const Rect& track, float fraction,
-                     const theme::UiTheme& theme, float alpha)
+                     const theme::UITheme& theme, float alpha)
 {
     if (track.Empty())
     {

@@ -150,8 +150,8 @@ void CheckRealDiscSkin(const char* disc_env)
         return;
     }
     CheckRetailArchive(*disc);
-    machine::BakedUiSkin real_skin;
-    CHECK(game::Bof3UiSkinProvider().Bake(*disc, real_skin));
+    machine::BakedUISkin real_skin;
+    CHECK(game::Bof3UISkinProvider().Bake(*disc, real_skin));
     CHECK(real_skin.Valid());
     CHECK(real_skin.window_frame.Valid());
     CHECK(real_skin.scrollbar_thumb.Valid());
@@ -317,7 +317,7 @@ void TestFontCorners()
     core::WriteLe16(emi.data() + kPalette, 0U);
     emi[kFirstDigit] = 0x01;
     emi[kFirstDigit + 64U] = 0x10;
-    machine::BakedUiSkin skin;
+    machine::BakedUISkin skin;
     if (!game::BakeFirstEmiSkin(emi, skin))
     {
         CHECK(false);
@@ -348,7 +348,7 @@ void TestEmiSkinBaker()
     std::vector<game::EmiTocEntry> entries;
     CHECK(game::ParseEmiToc(emi, entries));
     CHECK(entries.size() == 4U);
-    machine::BakedUiSkin skin;
+    machine::BakedUISkin skin;
     CHECK(game::BakeFirstEmiSkin(emi, skin));
     CHECK(skin.Valid());
     CHECK(skin.panel_tile.Valid());
@@ -373,10 +373,10 @@ void TestEmiSkinBaker()
     if (bad.size() > 8U)
     {
         bad[8] = 'X';
-        machine::BakedUiSkin bad_skin;
+        machine::BakedUISkin bad_skin;
         CHECK(!game::BakeFirstEmiSkin(bad, bad_skin));
-        machine::BakedUiSkin fallback;
-        CHECK(game::BakeBof3UiSkin(emi, bad, fallback));
+        machine::BakedUISkin fallback;
+        CHECK(game::BakeBof3UISkin(emi, bad, fallback));
         CHECK(fallback.rgba == skin.rgba);
         CHECK(!fallback.window_frame.Valid());
     }

@@ -147,17 +147,17 @@ bool SaveGuideBookmarks(const std::filesystem::path& file, const GuideBookmarks&
 
 [[nodiscard]] PocketGuideLayout
 ComputePocketGuideLayout(const Canvas& c, const PocketGuideState& st,
-                         const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());
+                         const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
 
 // Returns true when the user requests closing the Pocket Guide.
 [[nodiscard]] bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st,
                                      const TextInputEvent& text_ev, NavMask nav_fired,
                                      const Mouse& mouse,
-                                     const theme::UiTheme& ui_theme = theme::MakeNeutralTheme(),
+                                     const theme::UITheme& ui_theme = theme::MakeNeutralTheme(),
                                      machine::SkinSfxId* sfx_out = nullptr);
 
 void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
                      const Keybindings& bindings,
-                     const theme::UiTheme& ui_theme = theme::MakeNeutralTheme());
+                     const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
 
 } // namespace engine::ui

@@ -415,7 +415,7 @@ export type MenuApi = {
     section: (widget: Widget) -> (),
 }
 
-export type UiApi = {
+export type UIApi = {
     hud: (callback: HudCallback) -> (),
     text: (x: number, y: number, value: string, color: number?, size: number?) -> (),
     rect: Rect,
@@ -491,7 +491,7 @@ declare inventory: Inventory
 declare game: GameApi
 declare data: DataApi
 declare text: TextApi
-declare ui: UiApi
+declare ui: UIApi
 declare input: InputApi
 declare audio: AudioApi
 declare internals: InternalsApi?

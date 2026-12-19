@@ -156,13 +156,13 @@ void AudioOut::PullIntoStream(SDL_AudioStream* stream, int additional_amount)
         PullTypedIntoStream<float>(
             stream, additional_amount, kBytesPerF32Frame,
             [&](float* p, std::uint32_t n) { m_resampler.PullFloat(p, n, frozen, target_gain); },
-            [&](std::span<float> s) { MixUiSfxFloat(s, muted); }, low_pass);
+            [&](std::span<float> s) { MixUISfxFloat(s, muted); }, low_pass);
         return;
     }
     PullTypedIntoStream<std::int16_t>(
         stream, additional_amount, kBytesPerS16Frame,
         [&](std::int16_t* p, std::uint32_t n) { m_resampler.Pull(p, n, frozen, target_gain); },
-        [&](std::span<std::int16_t> s) { MixUiSfxS16(s, muted); }, low_pass);
+        [&](std::span<std::int16_t> s) { MixUISfxS16(s, muted); }, low_pass);
 }
 
 template <typename Sample, typename PullFn, typename MixFn>
@@ -187,7 +187,7 @@ void AudioOut::PullTypedIntoStream(SDL_AudioStream* stream, int additional_amoun
     }
 }
 
-void AudioOut::PlayUiSfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain)
+void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain)
 {
     if (stereo_pcm.size() < kChannels || sample_rate <= 0 || gain <= 0.0F)
     {
@@ -208,7 +208,7 @@ void AudioOut::PlayUiSfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     }
 }
 
-void AudioOut::MixUiSfxFloat(std::span<float> stereo, bool muted) noexcept
+void AudioOut::MixUISfxFloat(std::span<float> stereo, bool muted) noexcept
 {
     constexpr float kInvS16Scale = 1.0F / 32768.0F;
     const std::unique_lock lock(m_ui_sfx_mutex, std::try_to_lock);
@@ -249,7 +249,7 @@ void AudioOut::MixUiSfxFloat(std::span<float> stereo, bool muted) noexcept
     }
 }
 
-void AudioOut::MixUiSfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
+void AudioOut::MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
 {
     constexpr float kMinS16 = -32768.0F;
     constexpr float kMaxS16 = 32767.0F;

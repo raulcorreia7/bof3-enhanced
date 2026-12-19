@@ -145,7 +145,7 @@ inline constexpr std::array<HintSpec, 3> kRadialHints = {{
     {"Slot", {NavKey::TabPrev, NavKey::TabNext}},
     {"Step", {NavKey::Left, NavKey::Right}},
 }};
-inline constexpr std::array<HintSpec, 6> kSaveGridHints = {{
+inline constexpr std::array<HintSpec, 6> kGridHints = {{
     {"Load/Save", {NavKey::Confirm, NavKey::Count}},
     {"Back", {NavKey::Back, NavKey::Count}},
     {"Save", {NavKey::Search, NavKey::Count}},
@@ -168,12 +168,12 @@ inline constexpr std::array<HintSpec, 2> kFatalHints = {{
                                           Device device);
 
 [[nodiscard]] float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
-                               const theme::UiTheme* ui_theme = nullptr);
+                               const theme::UITheme* ui_theme = nullptr);
 float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
-                const theme::UiTheme* ui_theme = nullptr);
+                const theme::UITheme* ui_theme = nullptr);
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
                const Keybindings& bindings, Device device, bool draw = true,
-               const theme::UiTheme* ui_theme = nullptr);
+               const theme::UITheme* ui_theme = nullptr);
 
 }
