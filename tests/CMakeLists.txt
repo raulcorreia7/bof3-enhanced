@@ -227,6 +227,15 @@ if(BOF3_HAS_SDL)
     bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     if(BOF3_PK4 AND BOF3_ENHANCED)
         bof3_add_test(update_test runtime/update_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+        bof3_add_test(
+            update_pipeline_test
+            runtime/update_pipeline_test.cpp
+            LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
+        )
+        target_include_directories(
+            update_pipeline_test
+            SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
+        )
     endif()
     bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)

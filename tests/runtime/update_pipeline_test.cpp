@@ -1,0 +1,583 @@
+#include "base/fs.h"
+#include "base/os.h"
+#include "engine/update.h"
+#include "engine/update_worker.h"
+#include <picosha2.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <iterator>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <thread>
+#include <vector>
+#include <zconf.h>
+#include <zip.h>
+#include <zlib.h>
+
+namespace
+{
+int g_failures = 0;
+
+void Check(bool cond, const char* expr, int line)
+{
+    if (!cond)
+    {
+        std::fprintf(stderr, "update_pipeline_test:%d: FAILED: %s\n", line, expr);
+        ++g_failures;
+    }
+}
+
+#define CHECK(expr) Check((expr), #expr, __LINE__)
+
+constexpr std::size_t kTarBlock = 512UZ;
+constexpr std::size_t kTarNameMax = 100UZ;
+constexpr std::size_t kTarModeOffset = 100UZ;
+constexpr std::size_t kTarSizeOffset = 124UZ;
+constexpr std::size_t kTarTypeOffset = 156UZ;
+constexpr std::size_t kTarChecksumOffset = 148UZ;
+constexpr std::size_t kTarMagicOffset = 257UZ;
+constexpr std::size_t kTarChecksumLength = 8UZ;
+constexpr std::size_t kOctalSizeWidth = 11UZ;
+constexpr int kModeFile = 0644;
+constexpr int kModeExec = 0755;
+constexpr int kModeDir = 0755;
+constexpr int kOctalFieldWidth = 7;
+constexpr int kChecksumFieldWidth = 6;
+
+std::filesystem::path MakeTempDir(std::string_view name)
+{
+    static std::atomic<unsigned> s_counter{0U};
+    const unsigned id = s_counter.fetch_add(1U, std::memory_order_relaxed);
+    const auto root =
+        std::filesystem::temp_directory_path() / std::format("bof3_update_test_{}_{}", name, id);
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    std::filesystem::create_directories(root);
+    return root;
+}
+
+std::vector<std::byte> Bytes(std::string_view text)
+{
+    std::vector<std::byte> out(text.size());
+    std::ranges::transform(text, out.begin(), [](char c)
+                           { return static_cast<std::byte>(static_cast<unsigned char>(c)); });
+    return out;
+}
+
+std::string Text(std::span<const std::byte> bytes)
+{
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+std::string TextU8(const std::vector<std::uint8_t>& bytes)
+{
+    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+std::string Sha256Bytes(std::span<const std::byte> bytes)
+{
+    const auto* begin = reinterpret_cast<const unsigned char*>(bytes.data());
+    return picosha2::hash256_hex_string(begin, begin + bytes.size());
+}
+
+void WriteOctal(char* field, std::size_t width, std::uint64_t value)
+{
+    const std::string digits = std::format("{:0{}o}", value, width - 1U);
+    std::ranges::copy(digits, field);
+    field[width - 1U] = '\0';
+}
+
+void WriteTarHeader(std::vector<std::byte>& tar, std::string_view name, std::uint64_t size,
+                    char type, int mode)
+{
+    std::vector<std::byte> header(kTarBlock, std::byte{0});
+    auto* bytes = reinterpret_cast<char*>(header.data());
+    const std::size_t name_len = std::min(name.size(), kTarNameMax - 1U);
+    std::ranges::copy(name.substr(0U, name_len), bytes);
+    WriteOctal(bytes + kTarModeOffset, kOctalFieldWidth, static_cast<std::uint64_t>(mode));
+    WriteOctal(bytes + kTarSizeOffset, kOctalSizeWidth + 1U, size);
+    bytes[kTarTypeOffset] = type;
+    std::ranges::copy(std::string_view("ustar"), bytes + kTarMagicOffset);
+    std::ranges::fill_n(bytes + kTarChecksumOffset, kTarChecksumLength, ' ');
+    unsigned sum = 0U;
+    for (const std::byte b : header)
+    {
+        sum += static_cast<unsigned char>(b);
+    }
+    std::string csum = std::format("{:0{}o}", sum, kChecksumFieldWidth);
+    std::ranges::copy(csum, bytes + kTarChecksumOffset);
+    tar.insert(tar.end(), header.begin(), header.end());
+}
+
+void AppendTarEntry(std::vector<std::byte>& tar, std::string_view name, char type, int mode,
+                    std::string_view data)
+{
+    WriteTarHeader(tar, name, data.size(), type, mode);
+    const auto bytes = Bytes(data);
+    tar.insert(tar.end(), bytes.begin(), bytes.end());
+    const std::size_t pad = (kTarBlock - (data.size() % kTarBlock)) % kTarBlock;
+    tar.insert(tar.end(), pad, std::byte{0});
+}
+
+std::vector<std::byte> GzipCompress(std::span<const std::byte> input)
+{
+    z_stream stream{};
+    if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) !=
+        Z_OK)
+    {
+        return {};
+    }
+    std::vector<std::byte> out;
+    std::array<std::byte, 4096U> chunk{};
+    stream.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(input.data()));
+    stream.avail_in = static_cast<uInt>(input.size());
+    int rc = Z_OK;
+    while (rc == Z_OK)
+    {
+        stream.next_out = reinterpret_cast<Bytef*>(chunk.data());
+        stream.avail_out = static_cast<uInt>(chunk.size());
+        rc = deflate(&stream, Z_FINISH);
+        const std::size_t produced = chunk.size() - stream.avail_out;
+        out.insert(out.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(produced));
+    }
+    deflateEnd(&stream);
+    if (rc != Z_STREAM_END)
+    {
+        return {};
+    }
+    return out;
+}
+
+struct FixtureArchive
+{
+    std::string payload;
+    std::vector<std::byte> bytes;
+    std::string sha;
+};
+
+FixtureArchive MakeTarFixture()
+{
+    std::vector<std::byte> tar;
+    const std::string root = "bof3-enhanced-0.5.0";
+    AppendTarEntry(tar, root + "/", '5', kModeDir, {});
+    AppendTarEntry(tar, root + "/bof3-enhanced", '0', kModeExec, "new-binary");
+    AppendTarEntry(tar, root + "/README.md", '0', kModeFile, "release notes");
+    FixtureArchive out;
+    out.payload = Text(tar);
+    out.bytes = GzipCompress(tar);
+    out.sha = Sha256Bytes(out.bytes);
+    return out;
+}
+
+std::string MakeCheckSums(std::string_view name, std::string_view sha)
+{
+    return std::format("{}  {}\n", sha, name);
+}
+
+engine::UpdateCheck MakeFakeCheck(const std::string& asset, std::size_t size)
+{
+    engine::UpdateCheck check;
+    check.ok = true;
+    check.update_available = true;
+    check.current_version = "0.4.1";
+    check.latest_version = "0.5.0";
+    check.tag = "v0.5.0";
+    check.asset_name = asset;
+    check.asset_url = std::format("{}v0.5.0/{}", engine::kUpdateReleaseDownloadBase, asset);
+    check.checksum_url = std::format("{}v0.5.0/SHA256SUMS.txt", engine::kUpdateReleaseDownloadBase);
+    check.release_title = "Enhanced 0.5.0";
+    check.release_notes = "Update notes";
+    check.asset_size = size;
+    return check;
+}
+
+void TestReleaseCheckParsing()
+{
+    const std::string json =
+        R"({"tag_name":"v0.5.0","name":"Enhanced 0.5.0","body":"Line 1\nLine \"2\"","assets":[{"name":")" +
+        engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple()) + R"(","size":1234}]})";
+    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    {
+        CHECK(url == engine::kUpdateReleaseApiUrl);
+        return engine::UpdateFetchResult{.ok = true, .body = Bytes(json), .error = {}};
+    };
+    const engine::UpdateCheck check = engine::CheckForUpdateWithFetcher(fetch, "0.4.1");
+    CHECK(check.ok && check.update_available);
+    CHECK(check.latest_version == "0.5.0");
+    CHECK(check.release_title == "Enhanced 0.5.0");
+    CHECK(check.release_notes.find("Line \"2\"") != std::string::npos);
+    CHECK(check.asset_size == 1234U);
+
+    const engine::UpdateFetchFn fail = [](std::string_view, std::size_t)
+    { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; };
+    CHECK(!engine::CheckForUpdateWithFetcher(fail, "0.4.1").ok);
+    const engine::UpdateFetchFn bad_tag = [](std::string_view, std::size_t)
+    {
+        return engine::UpdateFetchResult{
+            .ok = true, .body = Bytes(R"({"tag_name":"../bad"})"), .error = {}};
+    };
+    CHECK(!engine::CheckForUpdateWithFetcher(bad_tag, "0.4.1").ok);
+}
+
+void TestDownloadVerificationAndAllowlist()
+{
+    const FixtureArchive fixture = MakeTarFixture();
+    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
+    const engine::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
+    const auto sums = Bytes(MakeCheckSums(asset, fixture.sha));
+    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == check.checksum_url)
+        {
+            return engine::UpdateFetchResult{.ok = true, .body = sums, .error = {}};
+        }
+        if (url == check.asset_url)
+        {
+            return engine::UpdateFetchResult{.ok = true, .body = fixture.bytes, .error = {}};
+        }
+        return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "unexpected URL"};
+    };
+    const std::filesystem::path work = MakeTempDir("download");
+    const engine::UpdateDownload ok = engine::DownloadUpdateWithFetcher(check, work, true, fetch);
+    CHECK(ok.ok && std::filesystem::exists(ok.path));
+
+    engine::UpdateFetchFn bad_hash_fetch = fetch;
+    bad_hash_fetch = [&](std::string_view url, std::size_t limit)
+    {
+        if (url == check.checksum_url)
+        {
+            return engine::UpdateFetchResult{.ok = true,
+                                             .body =
+                                                 Bytes(MakeCheckSums(asset, std::string(64U, 'a'))),
+                                             .error = {}};
+        }
+        return fetch(url, limit);
+    };
+    CHECK(!engine::DownloadUpdateWithFetcher(check, work, true, bad_hash_fetch).ok);
+
+    engine::UpdateCheck bad_url = check;
+    bad_url.asset_url = "https://evil.example/update.tar.gz";
+    const engine::UpdateFetchFn should_not_run = [](std::string_view, std::size_t)
+    {
+        CHECK(false);
+        return engine::UpdateFetchResult{};
+    };
+    CHECK(!engine::DownloadUpdateWithFetcher(bad_url, work, true, should_not_run).ok);
+    engine::UpdateCheck bad_size = check;
+    bad_size.asset_size = fixture.bytes.size() + 1U;
+    CHECK(!engine::DownloadUpdateWithFetcher(bad_size, work, true, fetch).ok);
+    CHECK(engine::VerifySha256(fixture.bytes, fixture.sha));
+    CHECK(!engine::VerifySha256(fixture.bytes, std::string(64U, 'b')));
+    std::filesystem::remove_all(work);
+}
+
+void TestTarExtractionAndSafety()
+{
+    const FixtureArchive fixture = MakeTarFixture();
+    const std::filesystem::path work = MakeTempDir("tar");
+    const auto archive = work / "update.tar.gz";
+    CHECK(core::WriteFileAtomic(
+        archive,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fixture.bytes.data()),
+                                      fixture.bytes.size())));
+    const engine::UpdateExtractResult extracted =
+        engine::ExtractUpdateArchive(archive, work / "out");
+    CHECK(extracted.ok);
+    CHECK(std::filesystem::exists(extracted.payload_dir / "bof3-enhanced"));
+    const auto readme = core::ReadFileBytes(extracted.payload_dir / "README.md");
+    CHECK(readme && TextU8(*readme) == "release notes");
+
+    std::vector<std::byte> evil_tar;
+    AppendTarEntry(evil_tar, "../escape.txt", '0', kModeFile, "bad");
+    AppendTarEntry(evil_tar, "bof3-enhanced", '0', kModeExec, "bin");
+    const std::vector<std::byte> evil_bytes = GzipCompress(evil_tar);
+    const auto evil_archive = work / "evil.tar.gz";
+    CHECK(core::WriteFileAtomic(
+        evil_archive,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(evil_bytes.data()),
+                                      evil_bytes.size())));
+    CHECK(!engine::ExtractUpdateArchive(evil_archive, work / "evil_out").ok);
+    CHECK(!std::filesystem::exists(work / "evil_out"));
+
+    std::vector<std::byte> symlink_tar;
+    AppendTarEntry(symlink_tar, "bof3-enhanced", '2', kModeExec, "target");
+    const std::vector<std::byte> symlink_bytes = GzipCompress(symlink_tar);
+    const auto symlink_archive = work / "symlink.tar.gz";
+    CHECK(core::WriteFileAtomic(
+        symlink_archive,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(symlink_bytes.data()),
+                                      symlink_bytes.size())));
+    CHECK(!engine::ExtractUpdateArchive(symlink_archive, work / "symlink_out").ok);
+    std::filesystem::remove_all(work);
+}
+
+void TestZipExtraction()
+{
+    const std::filesystem::path work = MakeTempDir("zip");
+    const auto archive_path = work / "update.zip";
+    const std::string name = std::string(engine::ReleaseExecutableName());
+    const std::string content = "zip-binary";
+    int zip_err = 0;
+    zip_t* archive = zip_open(archive_path.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
+    CHECK(archive != nullptr);
+    if (archive != nullptr)
+    {
+        zip_source_t* source = zip_source_buffer(archive, content.data(), content.size(), 0);
+        CHECK(source != nullptr && zip_file_add(archive, name.c_str(), source, 0) >= 0);
+        CHECK(zip_close(archive) == 0);
+    }
+    const engine::UpdateExtractResult extracted =
+        engine::ExtractUpdateArchive(archive_path, work / "out");
+    CHECK(extracted.ok && extracted.payload_dir == work / "out");
+    const auto binary = core::ReadFileBytes(work / "out" / name);
+    CHECK(binary && TextU8(*binary) == content);
+
+    zip_t* evil =
+        zip_open((work / "evil.zip").string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
+    CHECK(evil != nullptr);
+    if (evil != nullptr)
+    {
+        zip_source_t* source = zip_source_buffer(evil, "bad", 3U, 0);
+        CHECK(source != nullptr && zip_file_add(evil, "../evil.txt", source, 0) >= 0);
+        CHECK(zip_close(evil) == 0);
+    }
+    CHECK(!engine::ExtractUpdateArchive(work / "evil.zip", work / "evil_out").ok);
+    std::filesystem::remove_all(work);
+}
+
+void TestStageUpdate()
+{
+    const FixtureArchive fixture = MakeTarFixture();
+    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
+    const engine::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
+    const auto sums = Bytes(MakeCheckSums(asset, fixture.sha));
+    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == check.checksum_url)
+        {
+            return engine::UpdateFetchResult{.ok = true, .body = sums, .error = {}};
+        }
+        return engine::UpdateFetchResult{.ok = true, .body = fixture.bytes, .error = {}};
+    };
+    const std::filesystem::path work = MakeTempDir("stage");
+    std::vector<engine::UpdatePhase> phases;
+    const engine::UpdateStaged staged =
+        engine::StageUpdate(check, work / "updates", fetch,
+                            [&](engine::UpdatePhase phase) { phases.push_back(phase); });
+    CHECK(staged.ok);
+    CHECK(std::filesystem::exists(staged.payload_dir / engine::ReleaseExecutableName()));
+    CHECK(std::filesystem::exists(staged.archive_path));
+    CHECK(std::ranges::find(phases, engine::UpdatePhase::Downloading) != phases.end());
+    CHECK(std::ranges::find(phases, engine::UpdatePhase::Verifying) != phases.end());
+    CHECK(std::ranges::find(phases, engine::UpdatePhase::Extracting) != phases.end());
+    CHECK(phases.back() == engine::UpdatePhase::Ready);
+    const engine::UpdateStaged failed = engine::StageUpdate(
+        check, work / "failed", [](std::string_view, std::size_t)
+        { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; });
+    CHECK(!failed.ok && !failed.message.empty());
+    std::filesystem::remove_all(work);
+}
+
+void WriteFile(const std::filesystem::path& path, std::string_view text)
+{
+    const auto bytes = Bytes(text);
+    CHECK(core::WriteFileAtomic(
+        path, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                                            bytes.size())));
+}
+
+std::string ReadText(const std::filesystem::path& path)
+{
+    const auto bytes = core::ReadFileBytes(path);
+    return bytes ? TextU8(*bytes) : std::string{};
+}
+
+void WriteApplyFixture(const std::filesystem::path& install, const std::filesystem::path& payload,
+                       const std::string& exe)
+{
+    WriteFile(install / exe, "old-binary");
+    WriteFile(install / "game.so", "old-module");
+    WriteFile(install / "saves/slot.sav", "keep-save");
+    WriteFile(install / "mods/custom.pk4", "keep-mod");
+    WriteFile(install / "guides/local.md", "keep-guide");
+    WriteFile(install / "languages/custom.pk4", "keep-language");
+    WriteFile(install / "languages/languages.pk4", "old-bundled");
+    WriteFile(install / "bof3.toml", "keep=config");
+    WriteFile(payload / exe, "new-binary");
+    WriteFile(payload / "game.so", "new-module");
+    WriteFile(payload / "README.md", "new-readme");
+    WriteFile(payload / "saves/slot.sav", "overwrite-attempt");
+    WriteFile(payload / "bof3.toml", "overwrite-config");
+    WriteFile(payload / "languages/languages.pk4", "new-bundled");
+}
+
+void CheckAppliedInstall(const std::filesystem::path& install, const std::filesystem::path& backup,
+                         const std::string& exe)
+{
+    CHECK(ReadText(install / exe) == "new-binary");
+    CHECK(ReadText(install / "game.so") == "new-module");
+    CHECK(ReadText(install / "README.md") == "new-readme");
+    CHECK(ReadText(install / "saves/slot.sav") == "keep-save");
+    CHECK(ReadText(install / "mods/custom.pk4") == "keep-mod");
+    CHECK(ReadText(install / "guides/local.md") == "keep-guide");
+    CHECK(ReadText(install / "languages/custom.pk4") == "keep-language");
+    CHECK(ReadText(install / "languages/languages.pk4") == "new-bundled");
+    CHECK(ReadText(install / "bof3.toml") == "keep=config");
+    CHECK(ReadText(backup / exe) == "old-binary");
+    if (!CORE_PLATFORM_WINDOWS)
+    {
+        const auto perms = std::filesystem::status(install / exe).permissions();
+        CHECK((perms & std::filesystem::perms::owner_exec) != std::filesystem::perms::none);
+    }
+}
+
+void CheckRollbackAndBadPayload(const std::filesystem::path& install,
+                                const std::filesystem::path& backup, const std::string& exe)
+{
+    const auto rolled = engine::RollbackUpdate(install, backup);
+    CHECK(rolled.ok);
+    CHECK(ReadText(install / exe) == "old-binary");
+    CHECK(ReadText(install / "bof3.toml") == "keep=config");
+    const std::filesystem::path bad_payload = MakeTempDir("bad_payload");
+    WriteFile(bad_payload / "README.md", "no exe");
+    CHECK(!engine::PrepareStagedUpdate(install, bad_payload, install.string() + ".bad-new", backup)
+               .ok);
+    CHECK(ReadText(install / exe) == "old-binary");
+    std::filesystem::remove_all(bad_payload);
+}
+
+void TestApplyPreserveRollback()
+{
+    const std::filesystem::path install = MakeTempDir("install");
+    const std::filesystem::path payload = MakeTempDir("payload");
+    const std::string exe = std::string(engine::ReleaseExecutableName());
+    WriteApplyFixture(install, payload, exe);
+    CHECK(std::filesystem::is_directory(install));
+    const auto applied = engine::ApplyStagedUpdate(install, payload);
+    CHECK(applied.ok && applied.applied && applied.needs_restart);
+    const auto backup = std::filesystem::path(install.string() + ".previous");
+    CheckAppliedInstall(install, backup, exe);
+    CheckRollbackAndBadPayload(install, backup, exe);
+    std::filesystem::remove_all(install);
+    std::filesystem::remove_all(payload);
+}
+
+bool WaitForWorkerResult(engine::UpdateWorker& worker,
+                         std::vector<engine::UpdateWorkerResult>& results)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (results.empty() && std::chrono::steady_clock::now() < deadline)
+    {
+        auto got = worker.Poll();
+        results.insert(results.end(), std::make_move_iterator(got.begin()),
+                       std::make_move_iterator(got.end()));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return !results.empty();
+}
+
+void TestWorkerCheckAndDownload()
+{
+    const FixtureArchive fixture = MakeTarFixture();
+    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
+    const std::filesystem::path work = MakeTempDir("worker");
+    std::atomic<int> stages{0};
+    std::atomic<int> applies{0};
+    const engine::UpdateWorker::CheckFn check_fn = [&](std::string_view current)
+    {
+        CHECK(current == "0.4.1");
+        return MakeFakeCheck(asset, fixture.bytes.size());
+    };
+    const engine::UpdateWorker::StageFn stage_fn = [&](const engine::UpdateCheck&,
+                                                       const std::filesystem::path&,
+                                                       const engine::UpdateProgressFn&)
+    {
+        stages.fetch_add(1);
+        return engine::UpdateStaged{.ok = true,
+                                    .version = "0.5.0",
+                                    .archive_path = {},
+                                    .payload_dir = work,
+                                    .message = "staged"};
+    };
+    const engine::UpdateWorker::ApplyFn apply_fn = [&](const engine::UpdateStaged&)
+    {
+        applies.fetch_add(1);
+        return engine::UpdateApplyResult{.ok = true,
+                                         .prepared = true,
+                                         .applied = true,
+                                         .needs_restart = true,
+                                         .new_dir = {},
+                                         .backup_dir = {},
+                                         .message = "applied"};
+    };
+    engine::UpdateWorker worker(check_fn, stage_fn, apply_fn, work / "updates");
+    CHECK(!worker.RequestDownload());
+    CHECK(worker.RequestCheck("0.4.1"));
+    std::vector<engine::UpdateWorkerResult> results;
+    CHECK(WaitForWorkerResult(worker, results));
+    CHECK(results.front().kind == engine::UpdateTaskKind::Check && results.front().ok);
+    CHECK(worker.RequestDownload());
+    results.clear();
+    CHECK(WaitForWorkerResult(worker, results));
+    CHECK(results.front().kind == engine::UpdateTaskKind::Download && results.front().ok &&
+          results.front().applied.applied);
+    CHECK(worker.Phase() == engine::UpdatePhase::Ready);
+    CHECK(stages.load() == 1 && applies.load() == 1);
+    worker.Shutdown();
+    CHECK(!worker.RequestCheck("0.4.1"));
+    CHECK(!worker.Busy());
+    std::filesystem::remove_all(work);
+}
+
+void TestWorkerShutdownUnblocks()
+{
+    const std::filesystem::path work = MakeTempDir("worker_stop");
+    std::atomic<bool> blocked{true};
+    engine::UpdateWorker worker(
+        [&](std::string_view)
+        {
+            while (blocked.load())
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return MakeFakeCheck("asset", 0U);
+        },
+        {}, {}, work);
+    CHECK(worker.RequestCheck("0.4.1"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    blocked.store(false);
+    worker.Shutdown();
+    CHECK(!worker.Busy());
+    std::filesystem::remove_all(work);
+}
+
+void TestWorkerFlowAndShutdown()
+{
+    TestWorkerCheckAndDownload();
+    TestWorkerShutdownUnblocks();
+}
+
+} // namespace
+
+int main()
+{
+    TestReleaseCheckParsing();
+    TestDownloadVerificationAndAllowlist();
+    TestTarExtractionAndSafety();
+    TestZipExtraction();
+    TestStageUpdate();
+    TestApplyPreserveRollback();
+    TestWorkerFlowAndShutdown();
+    return g_failures == 0 ? 0 : 1;
+}

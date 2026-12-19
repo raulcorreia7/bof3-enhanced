@@ -31,6 +31,10 @@ constexpr std::size_t kMaxUpdateArchiveBytes = 128UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kSha256HexLength = 64UZ;
 constexpr std::size_t kVersionParts = 4UZ;
 constexpr std::size_t kMaxTagChars = 64UZ;
+constexpr std::size_t kHexEscapeDigits = 4U;
+constexpr std::size_t kMaxAssetNameChars = 160U;
+constexpr std::uint32_t kAsciiCodePointMax = 0x80U;
+constexpr unsigned kHexBase = 16U;
 
 struct ParsedVersion
 {
@@ -91,22 +95,25 @@ struct ParsedVersion
     return out;
 }
 
+[[nodiscard]] bool IsHexChar(char c) noexcept
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
 [[nodiscard]] bool IsLowerHex64(std::string_view text) noexcept
 {
-    return text.size() == kSha256HexLength &&
-           std::ranges::all_of(text,
-                               [](char c) noexcept
-                               {
-                                   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-                                          (c >= 'A' && c <= 'F');
-                               });
+    return text.size() == kSha256HexLength && std::ranges::all_of(text, IsHexChar);
+}
+
+[[nodiscard]] char LowerChar(char c) noexcept
+{
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
 [[nodiscard]] std::string Lower(std::string_view text)
 {
     std::string out(text);
-    std::ranges::transform(out, out.begin(), [](unsigned char c) noexcept
-                           { return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c); });
+    std::ranges::transform(out, out.begin(), LowerChar);
     return out;
 }
 
@@ -114,6 +121,15 @@ struct ParsedVersion
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
     return picosha2::hash256_hex_string(begin, begin + data.size());
+}
+
+[[nodiscard]] bool SafeAssetFileName(std::string_view name) noexcept
+{
+    return !name.empty() && name.size() <= kMaxAssetNameChars &&
+           name.find('/') == std::string_view::npos && name.find('\\') == std::string_view::npos &&
+           name.find(':') == std::string_view::npos && name.find("..") == std::string_view::npos &&
+           std::ranges::none_of(name, [](char c) noexcept
+                                { return c == '\0' || c == '\n' || c == '\r'; });
 }
 
 [[nodiscard]] bool ValidTag(std::string_view tag) noexcept
@@ -135,6 +151,273 @@ struct ParsedVersion
 {
     return std::format("{}{}/{}", kUpdateReleaseDownloadBase, tag, file);
 }
+
+void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
+{
+    while (pos < json.size() &&
+           (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\n' || json[pos] == '\r'))
+    {
+        ++pos;
+    }
+}
+
+[[nodiscard]] bool AppendSimpleJsonEscape(char esc, std::string& out) noexcept
+{
+    constexpr std::array<std::pair<char, char>, 7> kEscapes = {{
+        {'"', '"'},
+        {'\\', '\\'},
+        {'/', '/'},
+        {'b', '\b'},
+        {'f', '\f'},
+        {'n', '\n'},
+        {'r', '\r'},
+    }};
+    if (esc == 't')
+    {
+        out.push_back('\t');
+        return true;
+    }
+    for (const auto& [key, value] : kEscapes)
+    {
+        if (esc == key)
+        {
+            out.push_back(value);
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool AppendJsonEscape(std::string_view json, std::size_t& pos, std::string& out)
+{
+    if (pos >= json.size())
+    {
+        return false;
+    }
+    const char esc = json[pos++];
+    if (esc != 'u')
+    {
+        return AppendSimpleJsonEscape(esc, out);
+    }
+    if (pos + kHexEscapeDigits > json.size())
+    {
+        return false;
+    }
+    std::uint32_t code = 0U;
+    const auto [ptr, ec] =
+        std::from_chars(json.data() + pos, json.data() + pos + kHexEscapeDigits, code, kHexBase);
+    if (ec != std::errc{} || ptr != json.data() + pos + kHexEscapeDigits)
+    {
+        return false;
+    }
+    pos += kHexEscapeDigits;
+    out.push_back(code < kAsciiCodePointMax ? static_cast<char>(code) : '?');
+    return true;
+}
+
+[[nodiscard]] std::optional<std::string> ParseJsonStringAt(std::string_view json, std::size_t pos)
+{
+    if (pos >= json.size() || json[pos] != '"')
+    {
+        return std::nullopt;
+    }
+    ++pos;
+    std::string out;
+    while (pos < json.size())
+    {
+        const char ch = json[pos++];
+        if (ch == '"')
+        {
+            return out;
+        }
+        if (ch == '\\')
+        {
+            if (!AppendJsonEscape(json, pos, out))
+            {
+                return std::nullopt;
+            }
+            continue;
+        }
+        out.push_back(ch);
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] std::size_t FindJsonValuePos(std::string_view json, std::string_view key,
+                                           std::size_t start = 0U) noexcept
+{
+    const std::string needle = std::format("\"{}\"", key);
+    std::size_t pos = json.find(needle, start);
+    while (pos != std::string_view::npos)
+    {
+        std::size_t cursor = pos + needle.size();
+        SkipJsonWhitespace(json, cursor);
+        if (cursor < json.size() && json[cursor] == ':')
+        {
+            ++cursor;
+            SkipJsonWhitespace(json, cursor);
+            return cursor;
+        }
+        pos = json.find(needle, pos + needle.size());
+    }
+    return std::string_view::npos;
+}
+
+[[nodiscard]] std::optional<std::string> JsonStringField(std::string_view json,
+                                                         std::string_view key)
+{
+    const std::size_t pos = FindJsonValuePos(json, key);
+    if (pos == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    return ParseJsonStringAt(json, pos);
+}
+
+[[nodiscard]] bool SkipJsonString(std::string_view json, std::size_t& pos) noexcept
+{
+    if (pos >= json.size() || json[pos] != '"')
+    {
+        return false;
+    }
+    ++pos;
+    while (pos < json.size())
+    {
+        if (json[pos] == '\\')
+        {
+            pos += 2U;
+            continue;
+        }
+        if (json[pos] == '"')
+        {
+            ++pos;
+            return true;
+        }
+        ++pos;
+    }
+    return false;
+}
+
+[[nodiscard]] std::size_t FindJsonObjectEnd(std::string_view json, std::size_t open_pos) noexcept
+{
+    if (open_pos >= json.size() || json[open_pos] != '{')
+    {
+        return std::string_view::npos;
+    }
+    std::size_t depth = 0U;
+    std::size_t i = open_pos;
+    while (i < json.size())
+    {
+        if (json[i] == '"')
+        {
+            if (!SkipJsonString(json, i))
+            {
+                return std::string_view::npos;
+            }
+            continue;
+        }
+        if (json[i] == '{')
+        {
+            ++depth;
+        }
+        else if (json[i] == '}' && --depth == 0U)
+        {
+            return i;
+        }
+        ++i;
+    }
+    return std::string_view::npos;
+}
+
+[[nodiscard]] std::optional<std::size_t> ParseAssetSize(std::string_view object,
+                                                        std::string_view asset)
+{
+    const auto name = JsonStringField(object, "name");
+    if (!name || *name != asset)
+    {
+        return std::nullopt;
+    }
+    const std::size_t size_pos = FindJsonValuePos(object, "size");
+    if (size_pos == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    std::uint64_t value = 0U;
+    const auto [ptr, ec] =
+        std::from_chars(object.data() + size_pos, object.data() + object.size(), value);
+    if (ec != std::errc{} || ptr == object.data() + size_pos)
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(value);
+}
+
+void ParseAssetMetadata(std::string_view json, UpdateCheck& out)
+{
+    const std::size_t assets_pos = FindJsonValuePos(json, "assets");
+    if (assets_pos == std::string_view::npos || assets_pos >= json.size() ||
+        json[assets_pos] != '[')
+    {
+        return;
+    }
+    std::size_t pos = assets_pos + 1U;
+    while (pos < json.size())
+    {
+        SkipJsonWhitespace(json, pos);
+        if (pos >= json.size() || json[pos] == ']')
+        {
+            return;
+        }
+        if (json[pos] == ',')
+        {
+            ++pos;
+            continue;
+        }
+        const std::size_t object_end = FindJsonObjectEnd(json, pos);
+        if (object_end == std::string_view::npos)
+        {
+            return;
+        }
+        if (const auto size =
+                ParseAssetSize(json.substr(pos, object_end - pos + 1U), out.asset_name))
+        {
+            out.asset_size = *size;
+            return;
+        }
+        pos = object_end + 1U;
+    }
+}
+
+void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
+{
+    if (const auto title = JsonStringField(json, "name"))
+    {
+        out.release_title = *title;
+    }
+    if (const auto notes = JsonStringField(json, "body"))
+    {
+        out.release_notes = *notes;
+    }
+    ParseAssetMetadata(json, out);
+}
+
+[[nodiscard]] UpdateFetchResult DefaultUpdateFetch(std::string_view url, std::size_t max_bytes)
+{
+    platform::net::HttpResult response =
+        platform::net::HttpGet(url, max_bytes, platform::net::UrlPolicy::ReleaseOnly);
+    return {
+        .ok = response.ok, .body = std::move(response.body), .error = std::move(response.error)};
+}
+
+} // namespace
+
+bool VerifySha256(std::span<const std::byte> data, std::string_view expected_hex) noexcept
+{
+    if (!IsLowerHex64(expected_hex))
+    {
+        return false;
+    }
+    return Sha256Hex(data) == Lower(expected_hex);
 }
 
 int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
@@ -164,49 +447,19 @@ int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
     return left->prerelease < right->prerelease ? -1 : 1;
 }
 
-std::size_t SkipWhitespace(std::string_view text, std::size_t pos) noexcept
-{
-    while (pos < text.size() &&
-           (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\n' || text[pos] == '\r'))
-    {
-        ++pos;
-    }
-    return pos;
-}
-
 bool ParseLatestReleaseTag(std::string_view json, std::string& tag_out)
 {
-    constexpr std::string_view kKey = "\"tag_name\"";
-    const std::size_t key = json.find(kKey);
-    if (key == std::string_view::npos)
+    const auto tag = JsonStringField(json, "tag_name");
+    if (!tag || !ValidTag(*tag))
     {
         return false;
     }
-    const std::size_t colon = SkipWhitespace(json, key + kKey.size());
-    if (colon >= json.size() || json[colon] != ':')
-    {
-        return false;
-    }
-    const std::size_t quote = SkipWhitespace(json, colon + 1U);
-    if (quote >= json.size() || json[quote] != '"')
-    {
-        return false;
-    }
-    const std::size_t start = quote + 1U;
-    const std::size_t end = json.find('"', start);
-    if (end == std::string_view::npos)
-    {
-        return false;
-    }
-    const std::string_view tag = json.substr(start, end - start);
-    if (!ValidTag(tag))
-    {
-        return false;
-    }
-    tag_out = std::string(tag);
+    tag_out = *tag;
     return true;
 }
 
+namespace
+{
 bool ParseChecksumLine(std::string_view line, std::string_view asset, std::string& hash_out)
 {
     const std::size_t first = line.find_first_not_of(" \t\r");
@@ -236,6 +489,7 @@ bool ParseChecksumLine(std::string_view line, std::string_view asset, std::strin
     hash_out = Lower(hash);
     return true;
 }
+} // namespace
 
 bool ParseChecksumForAsset(std::string_view sums, std::string_view asset, std::string& hash_out)
 {
@@ -278,13 +532,26 @@ std::string ReleaseAssetName(std::string_view version, std::string_view target)
     return std::format("bof3-enhanced-{}-{}{}", version, target, extension);
 }
 
-UpdateCheck CheckForUpdate(std::string_view current_version)
+std::string_view ReleaseExecutableName() noexcept
+{
+#if CORE_PLATFORM_WINDOWS
+    return "bof3-enhanced.exe";
+#else
+    return "bof3-enhanced";
+#endif
+}
+
+UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch, std::string_view current_version)
 {
     UpdateCheck out{};
     out.current_version = current_version.empty() ? std::string(GetBuildInfo().version)
                                                   : std::string(current_version);
-    const platform::net::HttpResult response =
-        platform::net::HttpGet(kUpdateReleaseApiUrl, kMaxReleaseMetadataBytes);
+    if (!fetch)
+    {
+        out.error = "update check has no transport";
+        return out;
+    }
+    const UpdateFetchResult response = fetch(kUpdateReleaseApiUrl, kMaxReleaseMetadataBytes);
     if (!response.ok)
     {
         out.error = response.error.empty() ? "release check failed" : response.error;
@@ -307,9 +574,21 @@ UpdateCheck CheckForUpdate(std::string_view current_version)
     out.asset_name = ReleaseAssetName(out.latest_version, target);
     out.asset_url = ReleaseTagUrl(out.tag, out.asset_name);
     out.checksum_url = ReleaseTagUrl(out.tag, "SHA256SUMS.txt");
+    if (!platform::net::IsAllowedReleaseUrl(out.asset_url) ||
+        !platform::net::IsAllowedReleaseUrl(out.checksum_url))
+    {
+        out.error = "release asset URL is outside the HTTPS allowlist";
+        return out;
+    }
+    ParseReleaseMetadata(body, out);
     out.update_available = CompareVersions(out.latest_version, out.current_version) > 0;
     out.ok = true;
     return out;
+}
+
+UpdateCheck CheckForUpdate(std::string_view current_version)
+{
+    return CheckForUpdateWithFetcher(&DefaultUpdateFetch, current_version);
 }
 
 namespace
@@ -318,14 +597,16 @@ UpdateDownload UpdateFailure(std::string message)
 {
     return UpdateDownload{.ok = false, .path = {}, .message = std::move(message)};
 }
-}
 
-namespace
+std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
+                                                 const UpdateFetchFn& fetch, std::string& error)
 {
-std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check, std::string& error)
-{
-    const platform::net::HttpResult sums =
-        platform::net::HttpGet(check.checksum_url, kMaxChecksumBytes);
+    if (!platform::net::IsAllowedReleaseUrl(check.checksum_url))
+    {
+        error = "checksum URL is outside the HTTPS allowlist";
+        return std::nullopt;
+    }
+    const UpdateFetchResult sums = fetch(check.checksum_url, kMaxChecksumBytes);
     if (!sums.ok)
     {
         error = std::format("checksum download failed: {}", sums.error);
@@ -340,6 +621,33 @@ std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check, std::
         return std::nullopt;
     }
     return expected_sha;
+}
+
+std::optional<UpdateFetchResult> FetchArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
+                                              std::string& error, const UpdateProgressFn& progress)
+{
+    if (!platform::net::IsAllowedReleaseUrl(check.asset_url))
+    {
+        error = "archive URL is outside the HTTPS allowlist";
+        return std::nullopt;
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Downloading);
+    }
+    UpdateFetchResult archive = fetch(check.asset_url, kMaxUpdateArchiveBytes);
+    if (!archive.ok)
+    {
+        error = std::format("archive download failed: {}", archive.error);
+        return std::nullopt;
+    }
+    if (check.asset_size > 0U && archive.body.size() != check.asset_size)
+    {
+        error = std::format("archive size mismatch (expected {} bytes, got {})", check.asset_size,
+                            archive.body.size());
+        return std::nullopt;
+    }
+    return archive;
 }
 
 std::optional<std::filesystem::path> StageArchive(const UpdateCheck& check,
@@ -367,46 +675,88 @@ std::optional<std::filesystem::path> StageArchive(const UpdateCheck& check,
     }
     return target;
 }
-}
 
-UpdateDownload DownloadUpdate(const UpdateCheck& check, const std::filesystem::path& directory,
-                              bool redownload_if_current)
+std::optional<std::string> DownloadRequestError(const UpdateCheck& check,
+                                                const std::filesystem::path& directory,
+                                                bool redownload_if_current)
 {
     if (!check.ok)
     {
-        return UpdateFailure(check.error.empty() ? "update check failed" : check.error);
+        return check.error.empty() ? std::string("update check failed") : check.error;
     }
     const int comparison = CompareVersions(check.latest_version, check.current_version);
     if (comparison < 0)
     {
-        return UpdateFailure(std::format("this build ({}) is newer than the latest release ({})",
-                                         check.current_version, check.latest_version));
+        return std::format("this build ({}) is newer than the latest release ({})",
+                           check.current_version, check.latest_version);
     }
     if (comparison == 0 && !redownload_if_current)
     {
-        return UpdateFailure(std::format("already up to date ({})", check.current_version));
+        return std::format("already up to date ({})", check.current_version);
     }
     if (directory.empty())
     {
-        return UpdateFailure("no update download directory");
+        return "no update download directory";
+    }
+    if (!SafeAssetFileName(check.asset_name) ||
+        !platform::net::IsAllowedReleaseUrl(check.asset_url) ||
+        !platform::net::IsAllowedReleaseUrl(check.checksum_url))
+    {
+        return "update URL or asset name is outside the HTTPS allowlist";
+    }
+    return std::nullopt;
+}
+
+std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& check,
+                                                           const UpdateFetchFn& fetch,
+                                                           const UpdateProgressFn& progress,
+                                                           std::string& error)
+{
+    if (progress)
+    {
+        progress(UpdatePhase::Verifying);
+    }
+    const auto expected_sha = FetchExpectedChecksum(check, fetch, error);
+    if (!expected_sha)
+    {
+        return std::nullopt;
+    }
+    auto archive = FetchArchive(check, fetch, error, progress);
+    if (!archive)
+    {
+        return std::nullopt;
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Verifying);
+    }
+    if (Lower(Sha256Hex(archive->body)) != *expected_sha)
+    {
+        error = "downloaded archive failed SHA-256 verification";
+        return std::nullopt;
+    }
+    return std::move(archive->body);
+}
+
+UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesystem::path& directory,
+                                  bool redownload_if_current, const UpdateFetchFn& fetch,
+                                  const UpdateProgressFn& progress)
+{
+    if (!fetch)
+    {
+        return UpdateFailure("update download has no transport");
+    }
+    if (const auto request_error = DownloadRequestError(check, directory, redownload_if_current))
+    {
+        return UpdateFailure(*request_error);
     }
     std::string error;
-    const auto expected_sha = FetchExpectedChecksum(check, error);
-    if (!expected_sha)
+    auto body = FetchVerifiedArchive(check, fetch, progress, error);
+    if (!body)
     {
         return UpdateFailure(std::move(error));
     }
-    const platform::net::HttpResult archive =
-        platform::net::HttpGet(check.asset_url, kMaxUpdateArchiveBytes);
-    if (!archive.ok)
-    {
-        return UpdateFailure(std::format("archive download failed: {}", archive.error));
-    }
-    if (Lower(Sha256Hex(archive.body)) != *expected_sha)
-    {
-        return UpdateFailure("downloaded archive failed SHA-256 verification");
-    }
-    auto target = StageArchive(check, archive.body, directory, error);
+    auto target = StageArchive(check, *body, directory, error);
     if (!target)
     {
         return UpdateFailure(std::move(error));
@@ -415,4 +765,70 @@ UpdateDownload DownloadUpdate(const UpdateCheck& check, const std::filesystem::p
             .path = std::move(*target),
             .message = std::format("Downloaded {}", check.asset_name)};
 }
+} // namespace
+
+UpdateDownload DownloadUpdateWithFetcher(const UpdateCheck& check,
+                                         const std::filesystem::path& directory,
+                                         bool redownload_if_current, const UpdateFetchFn& fetch)
+{
+    return DownloadUpdateImpl(check, directory, redownload_if_current, fetch, {});
+}
+
+UpdateDownload DownloadUpdate(const UpdateCheck& check, const std::filesystem::path& directory,
+                              bool redownload_if_current)
+{
+    return DownloadUpdateWithFetcher(check, directory, redownload_if_current, &DefaultUpdateFetch);
+}
+
+UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& work_dir,
+                         const UpdateFetchFn& fetch, const UpdateProgressFn& progress)
+{
+    const UpdateFetchFn active_fetch = fetch ? fetch : UpdateFetchFn(&DefaultUpdateFetch);
+    auto fail = [&](std::string message)
+    {
+        if (progress)
+        {
+            progress(UpdatePhase::Failed);
+        }
+        return UpdateStaged{.ok = false,
+                            .version = check.latest_version,
+                            .archive_path = {},
+                            .payload_dir = {},
+                            .message = std::move(message)};
+    };
+    if (!check.update_available)
+    {
+        return fail(check.ok ? "already up to date" : "update check did not succeed");
+    }
+    if (work_dir.empty())
+    {
+        return fail("no update staging directory");
+    }
+    const UpdateDownload download =
+        DownloadUpdateImpl(check, work_dir, true, active_fetch, progress);
+    if (!download.ok)
+    {
+        return fail(download.message);
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Extracting);
+    }
+    const std::filesystem::path extract_dir = work_dir / "extracted";
+    UpdateExtractResult extracted = ExtractUpdateArchive(download.path, extract_dir);
+    if (!extracted.ok)
+    {
+        return fail(extracted.message);
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Ready);
+    }
+    return UpdateStaged{.ok = true,
+                        .version = check.latest_version,
+                        .archive_path = download.path,
+                        .payload_dir = extracted.payload_dir,
+                        .message = std::format("Update {} staged", check.latest_version)};
+}
+
 } // namespace engine

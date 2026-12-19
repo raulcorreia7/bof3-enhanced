@@ -1054,6 +1054,7 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     builder.Group("Automatic Updates", "group:automatic_updates");
+    (void)builder.Setting("updates.check_automatically");
     ui::Row placeholder = ui::Header("Automatic update checks are not available in this build.");
     placeholder.id = "updates.placeholder";
     placeholder.help = "Background update checks and self-update arrive in a follow-up update.";

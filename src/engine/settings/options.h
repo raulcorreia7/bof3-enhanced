@@ -233,6 +233,8 @@ struct Settings
     bool fix_item_rollback = false;
     bool intro_fade = false;
     bool developer_mode = false;
+    bool update_check_automatically = true;
+    std::string update_skip_version{};
     bool allow_native_mods = false;
     std::vector<std::string> mod_catalog_urls{};
     std::string memcard_slot1 = "card1.mcr";

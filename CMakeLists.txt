@@ -120,6 +120,7 @@ endif()
 
 # libzip 1.12.1 (BSD-3-Clause) reads PK4 packs. third_party/vendor.toml records the vendored sources.
 if(BOF3_PK4 AND BOF3_ENHANCED)
+    find_package(ZLIB REQUIRED)
     if(BOF3_PREFER_SYSTEM_LIBS)
         find_package(libzip 1.12.1 CONFIG QUIET)
     endif()

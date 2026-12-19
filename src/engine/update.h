@@ -1,8 +1,13 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace engine
 {
@@ -11,6 +16,29 @@ inline constexpr std::string_view kUpdateReleaseApiUrl =
     "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest";
 inline constexpr std::string_view kUpdateReleaseDownloadBase =
     "https://github.com/raulcorreia7/bof3-enhanced/releases/download/";
+
+struct UpdateFetchResult
+{
+    bool ok = false;
+    std::vector<std::byte> body;
+    std::string error;
+};
+
+using UpdateFetchFn = std::function<UpdateFetchResult(std::string_view url, std::size_t max_bytes)>;
+
+enum class UpdatePhase : std::uint8_t
+{
+    Idle = 0,
+    Checking,
+    Downloading,
+    Verifying,
+    Extracting,
+    Applying,
+    Ready,
+    Failed,
+};
+
+using UpdateProgressFn = std::function<void(UpdatePhase)>;
 
 struct UpdateCheck
 {
@@ -22,6 +50,9 @@ struct UpdateCheck
     std::string asset_name;
     std::string asset_url;
     std::string checksum_url;
+    std::string release_title;
+    std::string release_notes;
+    std::size_t asset_size = 0U;
     std::string error;
 };
 
@@ -29,6 +60,33 @@ struct UpdateDownload
 {
     bool ok = false;
     std::filesystem::path path;
+    std::string message;
+};
+
+struct UpdateStaged
+{
+    bool ok = false;
+    std::string version;
+    std::filesystem::path archive_path;
+    std::filesystem::path payload_dir;
+    std::string message;
+};
+
+struct UpdateExtractResult
+{
+    bool ok = false;
+    std::filesystem::path payload_dir;
+    std::string message;
+};
+
+struct UpdateApplyResult
+{
+    bool ok = false;
+    bool prepared = false;
+    bool applied = false;
+    bool needs_restart = false;
+    std::filesystem::path new_dir;
+    std::filesystem::path backup_dir;
     std::string message;
 };
 
@@ -43,19 +101,62 @@ struct UpdateDownload
 [[nodiscard]] bool ParseChecksumForAsset(std::string_view sums, std::string_view asset,
                                          std::string& hash_out);
 
+/// Compare a SHA-256 hex digest against bytes (case-insensitive hex).
+[[nodiscard]] bool VerifySha256(std::span<const std::byte> data,
+                                std::string_view expected_hex) noexcept;
+
 /// The release target triple for the running platform (linux-x64, macos-arm64, windows-x64).
 [[nodiscard]] std::string UpdateTargetTriple();
 
 /// Release archive name for a version (without leading v) and target triple.
 [[nodiscard]] std::string ReleaseAssetName(std::string_view version, std::string_view target);
 
+/// The executable name shipped at the root of a release archive for this platform.
+[[nodiscard]] std::string_view ReleaseExecutableName() noexcept;
+
 /// Fetch the latest release tag and compare it with the running build version.
 [[nodiscard]] UpdateCheck CheckForUpdate(std::string_view current_version = {});
+[[nodiscard]] UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch,
+                                                    std::string_view current_version = {});
 
 /// Download the release archive's SHA256SUMS and archive, verify the digest, and stage the
 /// verified archive in `directory`.
 [[nodiscard]] UpdateDownload DownloadUpdate(const UpdateCheck& check,
                                             const std::filesystem::path& directory,
                                             bool redownload_if_current = false);
+[[nodiscard]] UpdateDownload DownloadUpdateWithFetcher(const UpdateCheck& check,
+                                                       const std::filesystem::path& directory,
+                                                       bool redownload_if_current,
+                                                       const UpdateFetchFn& fetch);
+
+/// Safely extract a verified release archive into a fresh directory, rejecting traversal,
+/// links and oversized payloads, and return the root containing the game executable.
+[[nodiscard]] UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_path,
+                                                       const std::filesystem::path& dest_dir);
+
+/// Download, verify and extract an update for `check` under `work_dir`.
+[[nodiscard]] UpdateStaged StageUpdate(const UpdateCheck& check,
+                                       const std::filesystem::path& work_dir,
+                                       const UpdateFetchFn& fetch = {},
+                                       const UpdateProgressFn& progress = {});
+
+/// Prepare a merged new install tree next to `install_dir` (preserving user data), commit it
+/// atomically with a backup, and restore the backup on failure. On Windows only preparation is
+/// performed here so a post-exit helper can swap the directory.
+[[nodiscard]] UpdateApplyResult ApplyStagedUpdate(const std::filesystem::path& install_dir,
+                                                  const std::filesystem::path& payload_dir,
+                                                  const std::filesystem::path& backup_dir = {});
+
+[[nodiscard]] UpdateApplyResult PrepareStagedUpdate(const std::filesystem::path& install_dir,
+                                                    const std::filesystem::path& payload_dir,
+                                                    const std::filesystem::path& new_dir,
+                                                    const std::filesystem::path& backup_dir);
+
+[[nodiscard]] UpdateApplyResult CommitPreparedUpdate(const std::filesystem::path& install_dir,
+                                                     const std::filesystem::path& new_dir,
+                                                     const std::filesystem::path& backup_dir);
+
+[[nodiscard]] UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
+                                               const std::filesystem::path& backup_dir);
 
 } // namespace engine
