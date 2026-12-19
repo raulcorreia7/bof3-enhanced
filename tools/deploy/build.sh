@@ -55,6 +55,9 @@ build_in_container() {
             local flags
             flags=$(generic_arch_flags)
             [[ $variant == release ]] && configure+=("-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags")
+            if [[ ${BOF3_DEPLOY_NO_LTO:-0} == 1 ]]; then
+                configure+=(-DBOF3_LTO=OFF)
+            fi
             ;;
         linux-arm64)
             printf 'Building %s Linux arm64 (aarch64 cross) in %s...\n' "$variant" "$CONTAINER"
@@ -116,7 +119,9 @@ build_in_container() {
     esac
     build_cmd=(cmake --build "$rel" --target bof3-enhanced bof3_game_module -j "$JOBS")
     script+="mkdir -p build/.ccache"$'\n'
-    script+="if [[ ! -f $(printf '%q' "$rel/build.ninja") ]]; then"$'\n'
+    local want_lto=ON
+    [[ ${BOF3_DEPLOY_NO_LTO:-0} == 1 ]] && want_lto=OFF
+    script+="if [[ ! -f $(printf '%q' "$rel/build.ninja") ]] || ! grep -qxF 'BOF3_LTO:BOOL=${want_lto}' $(printf '%q' "$rel/CMakeCache.txt") 2>/dev/null; then"$'\n'
     script+="  $(quote_command "${configure[@]}")"$'\n'
     script+="fi"$'\n'
     script+="$(quote_command "${build_cmd[@]}")"

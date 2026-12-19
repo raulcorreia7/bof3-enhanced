@@ -702,8 +702,14 @@ void AudioRingResampler::PrimeFilter(std::uint32_t w, std::uint32_t& r) noexcept
     {
         const std::uint32_t idx = r + static_cast<std::uint32_t>(i);
         const std::size_t ring_base = static_cast<std::size_t>(idx & kRingMask) * kChannels;
-        m_hist[idx & kResampleHistoryMask] = {static_cast<float>(m_ring[ring_base]),
-                                              static_cast<float>(m_ring[ring_base + 1U])};
+        const Frame sample{static_cast<float>(m_ring[ring_base]),
+                           static_cast<float>(m_ring[ring_base + 1U])};
+        const std::size_t slot = idx & kResampleHistoryMask;
+        m_hist[slot] = sample;
+        if (slot < kResampleTaps)
+        {
+            m_hist[slot + kResampleHistory] = sample;
+        }
     }
     r += static_cast<std::uint32_t>(kResampleTaps);
     m_pos = r - static_cast<std::uint32_t>(kResampleHalf + 1U);
@@ -719,15 +725,16 @@ AudioRingResampler::Frame AudioRingResampler::ComputeResampled(std::uint32_t pos
     const auto a = static_cast<float>(phase - static_cast<double>(q));
     const float* c0 = &m_coeff[static_cast<std::size_t>(q) * kResampleTaps];
     const float* c1 = c0 + kResampleTaps;
-    const std::uint32_t base = pos - static_cast<std::uint32_t>(kResampleHalf - 1U);
+    const std::uint32_t base =
+        (pos - static_cast<std::uint32_t>(kResampleHalf - 1U)) & kResampleHistoryMask;
+    const Frame* samples = &m_hist[base];
     float left = 0.0F;
     float right = 0.0F;
     for (std::size_t j = 0U; j < kResampleTaps; ++j)
     {
-        const Frame& sample = m_hist[(base + static_cast<std::uint32_t>(j)) & kResampleHistoryMask];
         const float c = c0[j] + ((c1[j] - c0[j]) * a);
-        left += sample[0] * c;
-        right += sample[1] * c;
+        left += samples[j][0] * c;
+        right += samples[j][1] * c;
     }
     return {left, right};
 }
@@ -1054,8 +1061,14 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
             return NextUnderrunFrame(target_gain);
         }
         const std::size_t ring_base = static_cast<std::size_t>(r & kRingMask) * kChannels;
-        m_hist[r & kResampleHistoryMask] = {static_cast<float>(m_ring[ring_base]),
-                                            static_cast<float>(m_ring[ring_base + 1U])};
+        const Frame sample{static_cast<float>(m_ring[ring_base]),
+                           static_cast<float>(m_ring[ring_base + 1U])};
+        const std::size_t slot = r & kResampleHistoryMask;
+        m_hist[slot] = sample;
+        if (slot < kResampleTaps)
+        {
+            m_hist[slot + kResampleHistory] = sample;
+        }
         ++r;
     }
     Frame raw;

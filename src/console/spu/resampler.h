@@ -166,7 +166,9 @@ private:
     // Consumer-side windowed-sinc interpolator state.
     std::vector<float> m_coeff = std::vector<float>(
         (static_cast<std::size_t>(kResamplePhaseCount) + 1U) * kResampleTaps, 0.0F);
-    std::array<Frame, kResampleHistory> m_hist{};
+    // Mirror the first kResampleTaps frames past the end so ComputeResampled reads contiguously
+    // without per-tap ring masking, enabling SIMD auto-vectorization.
+    std::array<Frame, kResampleHistory + kResampleTaps> m_hist{};
     bool m_primed = false;
     bool m_has_played = false;
     bool m_in_underrun = true;
