@@ -1,6 +1,8 @@
 #ifndef BOF3_GAME_PARTY_EDITOR_H
 #define BOF3_GAME_PARTY_EDITOR_H
 
+#include "formulas/calc_rules.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -62,6 +64,12 @@ extern "C"
     void Bof3PartyEditorWriteZenny(uint32_t amount);
     uint32_t Bof3PartyEditorNextLevelExp(int index);
     int Bof3AbilityIsOffensiveMagic(int ability_id);
+
+    /* Active formula rules used by SetLevel/Write/NextLevelExp. Passing NULL resets to Retail.
+     * Invalid rules are rejected and leave the active rules unchanged. */
+    int PartyEditorSetCalcRules(const CalcRules* rules);
+    int PartyEditorGetCalcRules(CalcRules* out);
+    int PartyEditorLevelCap(void);
 
 #ifdef __cplusplus
 }
