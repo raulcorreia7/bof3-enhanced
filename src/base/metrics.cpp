@@ -1,4 +1,4 @@
-#include "base/telemetry.h"
+#include "base/metrics.h"
 
 #include "base/log.h"
 
@@ -192,7 +192,7 @@ const char* SubsystemName(Subsystem subsystem) noexcept
     return index < kSubsystemCount ? kSubsystemNames[index] : "unknown";
 }
 
-Telemetry::Telemetry() noexcept
+Metrics::Metrics() noexcept
 {
     m_budget_us.store(
         ClampUs(ReadEnvU64("CORE_FRAME_BUDGET_US", "BOF3_FRAME_BUDGET_US", kDefaultBudgetUs)),
@@ -200,34 +200,34 @@ Telemetry::Telemetry() noexcept
     m_guard_enabled.store(EnvFlagOn("CORE_HOTPATH_GUARD", "BOF3_HOTPATH_GUARD"),
                           std::memory_order_relaxed);
     m_guard_threshold_ns = ReadEnvU64("CORE_HOTPATH_GUARD_US", "BOF3_HOTPATH_GUARD_US",
-                                      Telemetry::kDefaultGuardThresholdUs) *
+                                      Metrics::kDefaultGuardThresholdUs) *
                            kNsPerUs;
 }
 
-Telemetry& Telemetry::Instance() noexcept
+Metrics& Metrics::Instance() noexcept
 {
-    static Telemetry s_instance;
+    static Metrics s_instance;
     return s_instance;
 }
 
-std::uint64_t Telemetry::NowNs() noexcept
+std::uint64_t Metrics::NowNs() noexcept
 {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                           std::chrono::steady_clock::now().time_since_epoch())
                                           .count());
 }
 
-std::uint32_t Telemetry::ToUs(std::uint64_t ns) noexcept
+std::uint32_t Metrics::ToUs(std::uint64_t ns) noexcept
 {
     return ToUsValue(ns);
 }
 
-std::uint32_t Telemetry::FrameDelta(std::uint64_t later, std::uint64_t earlier) noexcept
+std::uint32_t Metrics::FrameDelta(std::uint64_t later, std::uint64_t earlier) noexcept
 {
     return ClampUs(ElapsedNs(later, earlier));
 }
 
-void Telemetry::BeginFrame() noexcept
+void Metrics::BeginFrame() noexcept
 {
     if (m_frame_started)
     {
@@ -245,7 +245,7 @@ void Telemetry::BeginFrame() noexcept
     m_bytes.fill(0);
 }
 
-void Telemetry::EndFrame() noexcept
+void Metrics::EndFrame() noexcept
 {
     if (!m_frame_started)
     {
@@ -292,7 +292,7 @@ void Telemetry::EndFrame() noexcept
     g_is_frame_thread = false;
 }
 
-void Telemetry::ResetStoredRecords() noexcept
+void Metrics::ResetStoredRecords() noexcept
 {
     for (auto& record : m_records)
     {
@@ -317,7 +317,7 @@ void Telemetry::ResetStoredRecords() noexcept
     m_interactions = {};
 }
 
-void Telemetry::ResetCounters() noexcept
+void Metrics::ResetCounters() noexcept
 {
     m_interaction_total.store(0ULL, std::memory_order_relaxed);
     m_interaction_dropped.store(0ULL, std::memory_order_relaxed);
@@ -342,7 +342,7 @@ void Telemetry::ResetCounters() noexcept
     }
 }
 
-void Telemetry::Reset() noexcept
+void Metrics::Reset() noexcept
 {
     ResetStoredRecords();
     ResetCounters();
@@ -357,7 +357,7 @@ void Telemetry::Reset() noexcept
     m_frame_started = false;
 }
 
-void Telemetry::Pause() noexcept
+void Metrics::Pause() noexcept
 {
     if (!m_frame_started)
     {
@@ -370,7 +370,7 @@ void Telemetry::Pause() noexcept
     ++m_pause_depth;
 }
 
-void Telemetry::Resume() noexcept
+void Metrics::Resume() noexcept
 {
     if (!m_frame_started || m_pause_depth == 0U)
     {
@@ -387,12 +387,12 @@ void Telemetry::Resume() noexcept
     }
 }
 
-bool Telemetry::IsFrameThread() const noexcept
+bool Metrics::IsFrameThread() const noexcept
 {
     return g_is_frame_thread && m_frame_started;
 }
 
-std::uint64_t Telemetry::CurrentFrameActiveNs() const noexcept
+std::uint64_t Metrics::CurrentFrameActiveNs() const noexcept
 {
     if (!g_is_frame_thread || !m_frame_started)
     {
@@ -408,7 +408,7 @@ std::uint64_t Telemetry::CurrentFrameActiveNs() const noexcept
     return wall > paused ? wall - paused : 0U;
 }
 
-std::uint64_t Telemetry::CurrentPausedNs() const noexcept
+std::uint64_t Metrics::CurrentPausedNs() const noexcept
 {
     if (!g_is_frame_thread || !m_frame_started)
     {
@@ -426,20 +426,20 @@ std::uint64_t Telemetry::CurrentPausedNs() const noexcept
     return paused;
 }
 
-std::uint64_t Telemetry::RemainingBudgetNs() const noexcept
+std::uint64_t Metrics::RemainingBudgetNs() const noexcept
 {
     const std::uint64_t budget_ns = static_cast<std::uint64_t>(BudgetUs()) * kNsPerUs;
     const std::uint64_t active_ns = CurrentFrameActiveNs();
     return active_ns < budget_ns ? budget_ns - active_ns : 0U;
 }
 
-bool Telemetry::OverBudget() const noexcept
+bool Metrics::OverBudget() const noexcept
 {
     return IsFrameThread() &&
            CurrentFrameActiveNs() > static_cast<std::uint64_t>(BudgetUs()) * kNsPerUs;
 }
 
-void Telemetry::AddActiveNs(Subsystem subsystem, std::uint64_t ns) noexcept
+void Metrics::AddActiveNs(Subsystem subsystem, std::uint64_t ns) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
     if (index >= kSubsystemCount)
@@ -457,7 +457,7 @@ void Telemetry::AddActiveNs(Subsystem subsystem, std::uint64_t ns) noexcept
     m_async_pending_ns[index].fetch_add(ns, std::memory_order_relaxed);
 }
 
-void Telemetry::AddAsyncNs(Subsystem subsystem, std::uint64_t ns) noexcept
+void Metrics::AddAsyncNs(Subsystem subsystem, std::uint64_t ns) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
     if (index >= kSubsystemCount)
@@ -467,7 +467,7 @@ void Telemetry::AddAsyncNs(Subsystem subsystem, std::uint64_t ns) noexcept
     m_async_pending_ns[index].fetch_add(ns, std::memory_order_relaxed);
 }
 
-void Telemetry::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* label) noexcept
+void Metrics::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* label) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
     if (!g_is_frame_thread || !m_frame_started || index >= kSubsystemCount)
@@ -484,13 +484,13 @@ void Telemetry::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char*
                                                  last, now, std::memory_order_relaxed))
         {
             const char* what = label != nullptr ? label : "wait";
-            Log::Warn("telemetry", "hot-path block subsystem={} label={} us={}",
+            Log::Warn("metrics", "hot-path block subsystem={} label={} us={}",
                       SubsystemName(subsystem), what, ToUs(ns));
         }
     }
 }
 
-void Telemetry::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
+void Metrics::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
     if (index >= kSubsystemCount)
@@ -504,7 +504,7 @@ void Telemetry::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
     }
 }
 
-void Telemetry::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
+void Metrics::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
     if (index >= kSubsystemCount)
@@ -518,7 +518,7 @@ void Telemetry::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
     }
 }
 
-InteractionToken Telemetry::BeginInteraction(std::uint64_t source_timestamp_ns) noexcept
+InteractionToken Metrics::BeginInteraction(std::uint64_t source_timestamp_ns) noexcept
 {
     const std::uint64_t now = NowNs();
     std::uint64_t source = source_timestamp_ns;
@@ -567,7 +567,7 @@ InteractionToken Telemetry::BeginInteraction(std::uint64_t source_timestamp_ns) 
     return slot.token;
 }
 
-Telemetry::ActiveInteraction* Telemetry::FindInteraction(InteractionToken token) noexcept
+Metrics::ActiveInteraction* Metrics::FindInteraction(InteractionToken token) noexcept
 {
     const std::uint64_t encoded = token & kSlotMask;
     if (token == 0U || encoded == 0U)
@@ -583,7 +583,7 @@ Telemetry::ActiveInteraction* Telemetry::FindInteraction(InteractionToken token)
     return slot.active && slot.token == token ? &slot : nullptr;
 }
 
-bool Telemetry::MarkInteractionMapped(InteractionToken token) noexcept
+bool Metrics::MarkInteractionMapped(InteractionToken token) noexcept
 {
     ActiveInteraction* slot = FindInteraction(token);
     if (slot == nullptr || slot->mapped_ns != 0U)
@@ -596,7 +596,7 @@ bool Telemetry::MarkInteractionMapped(InteractionToken token) noexcept
     return true;
 }
 
-bool Telemetry::MarkInteractionConsumed(InteractionToken token) noexcept
+bool Metrics::MarkInteractionConsumed(InteractionToken token) noexcept
 {
     ActiveInteraction* slot = FindInteraction(token);
     if (slot == nullptr || slot->consumed_ns != 0U)
@@ -614,7 +614,7 @@ bool Telemetry::MarkInteractionConsumed(InteractionToken token) noexcept
     return true;
 }
 
-bool Telemetry::MarkInteractionSimulated(InteractionToken token) noexcept
+bool Metrics::MarkInteractionSimulated(InteractionToken token) noexcept
 {
     ActiveInteraction* slot = FindInteraction(token);
     if (slot == nullptr || slot->simulated_ns != 0U)
@@ -637,7 +637,7 @@ bool Telemetry::MarkInteractionSimulated(InteractionToken token) noexcept
     return true;
 }
 
-bool Telemetry::MarkInteractionPresented(InteractionToken token) noexcept
+bool Metrics::MarkInteractionPresented(InteractionToken token) noexcept
 {
     ActiveInteraction* slot = FindInteraction(token);
     if (slot == nullptr)
@@ -668,8 +668,8 @@ bool Telemetry::MarkInteractionPresented(InteractionToken token) noexcept
     return true;
 }
 
-void Telemetry::StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
-                                 std::uint64_t sequence) noexcept
+void Metrics::StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
+                               std::uint64_t sequence) noexcept
 {
     StoredInteraction& slot =
         m_interaction_records[static_cast<std::size_t>(sequence % kInteractionCapacity)];
@@ -692,8 +692,8 @@ void Telemetry::StoreInteraction(const ActiveInteraction& interaction, std::uint
     slot.seq.store(seq + 2U, std::memory_order_release);
 }
 
-bool Telemetry::ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t sequence,
-                                   InteractionRecord& out) noexcept
+bool Metrics::ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t sequence,
+                                 InteractionRecord& out) noexcept
 {
     for (int attempt = 0; attempt < kMaxSeqlockAttempts; ++attempt)
     {
@@ -734,7 +734,7 @@ bool Telemetry::ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t 
     return false;
 }
 
-bool Telemetry::LoadInteraction(std::uint64_t sequence, InteractionRecord& out) const noexcept
+bool Metrics::LoadInteraction(std::uint64_t sequence, InteractionRecord& out) const noexcept
 {
     const StoredInteraction& slot =
         m_interaction_records[static_cast<std::size_t>(sequence % kInteractionCapacity)];
@@ -748,7 +748,7 @@ bool Telemetry::LoadInteraction(std::uint64_t sequence, InteractionRecord& out) 
     return true;
 }
 
-InteractionRecord Telemetry::LastInteraction() const noexcept
+InteractionRecord Metrics::LastInteraction() const noexcept
 {
     InteractionRecord out{};
     const std::uint64_t total = m_interaction_total.load(std::memory_order_acquire);
@@ -763,17 +763,17 @@ InteractionRecord Telemetry::LastInteraction() const noexcept
     return out;
 }
 
-InteractionSummary Telemetry::ComputeInteractionSummary() const noexcept
+InteractionSummary Metrics::ComputeInteractionSummary() const noexcept
 {
     return ComputeInteractionSummaryImpl(0U);
 }
 
-InteractionSummary Telemetry::ComputeInteractionSummary(std::size_t max_records) const noexcept
+InteractionSummary Metrics::ComputeInteractionSummary(std::size_t max_records) const noexcept
 {
     return ComputeInteractionSummaryImpl(max_records);
 }
 
-InteractionSummary Telemetry::ComputeInteractionSummaryImpl(std::size_t max_records) const noexcept
+InteractionSummary Metrics::ComputeInteractionSummaryImpl(std::size_t max_records) const noexcept
 {
     InteractionSummary summary{};
     const std::uint64_t total = m_interaction_total.load(std::memory_order_acquire);
@@ -807,7 +807,7 @@ InteractionSummary Telemetry::ComputeInteractionSummaryImpl(std::size_t max_reco
     return summary;
 }
 
-void Telemetry::StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept
+void Metrics::StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept
 {
     StoredRecord& slot = m_records[static_cast<std::size_t>(frame_number % kCapacity)];
     const std::uint32_t seq = slot.seq.load(std::memory_order_relaxed);
@@ -826,7 +826,7 @@ void Telemetry::StoreRecord(const PlainRecord& record, std::uint64_t frame_numbe
     slot.seq.store(seq + 2U, std::memory_order_release);
 }
 
-bool Telemetry::LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noexcept
+bool Metrics::LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noexcept
 {
     const StoredRecord& slot = m_records[static_cast<std::size_t>(frame_number % kCapacity)];
     for (int attempt = 0; attempt < kMaxSeqlockAttempts; ++attempt)
@@ -865,9 +865,9 @@ bool Telemetry::LoadRecord(std::uint64_t frame_number, PlainRecord& out) const n
     return false;
 }
 
-FrameTelemetry Telemetry::LastFrame() const noexcept
+FrameMetrics Metrics::LastFrame() const noexcept
 {
-    FrameTelemetry out{};
+    FrameMetrics out{};
     const std::uint64_t total = m_total_frames.load(std::memory_order_acquire);
     if (total == 0U)
     {
@@ -888,18 +888,18 @@ FrameTelemetry Telemetry::LastFrame() const noexcept
     return out;
 }
 
-FrameSummary Telemetry::ComputeSummary() const noexcept
+FrameSummary Metrics::ComputeSummary() const noexcept
 {
     return ComputeSummaryImpl(0U);
 }
 
-FrameSummary Telemetry::ComputeSummary(std::size_t max_frames) const noexcept
+FrameSummary Metrics::ComputeSummary(std::size_t max_frames) const noexcept
 {
     return ComputeSummaryImpl(max_frames);
 }
 
-void Telemetry::FillFrameDistributions(const PlainRecord* records, std::size_t count,
-                                       FrameSummary& summary) noexcept
+void Metrics::FillFrameDistributions(const PlainRecord* records, std::size_t count,
+                                     FrameSummary& summary) noexcept
 {
     std::vector<std::uint32_t> active(count);
     std::vector<std::uint32_t> blocking(count);
@@ -922,8 +922,8 @@ void Telemetry::FillFrameDistributions(const PlainRecord* records, std::size_t c
     summary.blocking_max_us = blocking.back();
 }
 
-void Telemetry::FillSubsystemDistributions(const PlainRecord* records, std::size_t count,
-                                           std::size_t subsystem, SubsystemSummary& out) noexcept
+void Metrics::FillSubsystemDistributions(const PlainRecord* records, std::size_t count,
+                                         std::size_t subsystem, SubsystemSummary& out) noexcept
 {
     std::vector<std::uint32_t> active;
     std::vector<std::uint32_t> blocking;
@@ -945,7 +945,7 @@ void Telemetry::FillSubsystemDistributions(const PlainRecord* records, std::size
     out.blocking_max_us = blocking.back();
 }
 
-FrameSummary Telemetry::ComputeSummaryImpl(std::size_t max_frames) const noexcept
+FrameSummary Metrics::ComputeSummaryImpl(std::size_t max_frames) const noexcept
 {
     FrameSummary summary{};
     summary.budget_us = BudgetUs();

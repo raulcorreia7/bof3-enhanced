@@ -47,7 +47,7 @@ struct SubsystemSummary
     std::uint64_t bytes = 0;
 };
 
-struct FrameTelemetry
+struct FrameMetrics
 {
     bool valid = false;
     std::uint32_t index = 0;
@@ -131,7 +131,7 @@ struct InteractionSummary
     InteractionDistribution present_wait_frames{};
 };
 
-class Telemetry
+class Metrics
 {
 public:
     // Policy defaults: frame history and interaction history are bounded so
@@ -145,7 +145,7 @@ public:
     static constexpr std::size_t kInteractionSlots = 64U;
     static constexpr std::size_t kInteractionCapacity = 256U;
 
-    static Telemetry& Instance() noexcept;
+    static Metrics& Instance() noexcept;
     [[nodiscard]] static std::uint64_t NowNs() noexcept;
 
     void BeginFrame() noexcept;
@@ -189,7 +189,7 @@ public:
         return m_guard_enabled.load(std::memory_order_relaxed);
     }
 
-    [[nodiscard]] FrameTelemetry LastFrame() const noexcept;
+    [[nodiscard]] FrameMetrics LastFrame() const noexcept;
     [[nodiscard]] FrameSummary ComputeSummary() const noexcept;
     [[nodiscard]] FrameSummary ComputeSummary(std::size_t max_frames) const noexcept;
 
@@ -268,7 +268,7 @@ private:
         std::atomic<std::uint64_t> presented_frame{0};
     };
 
-    Telemetry() noexcept;
+    Metrics() noexcept;
 
     [[nodiscard]] static std::uint32_t ToUs(std::uint64_t ns) noexcept;
     [[nodiscard]] static std::uint32_t FrameDelta(std::uint64_t later,
@@ -334,24 +334,24 @@ class ScopedTimer
 {
 public:
     explicit ScopedTimer(Subsystem subsystem) noexcept
-        : m_subsystem(subsystem), m_start_ns(Telemetry::Instance().NowNs()),
-          m_start_paused_ns(Telemetry::Instance().CurrentPausedNs())
+        : m_subsystem(subsystem), m_start_ns(Metrics::Instance().NowNs()),
+          m_start_paused_ns(Metrics::Instance().CurrentPausedNs())
     {
     }
 
     ~ScopedTimer() noexcept
     {
-        Telemetry& telemetry = Telemetry::Instance();
-        const std::uint64_t now_ns = telemetry.NowNs();
+        Metrics& metrics = Metrics::Instance();
+        const std::uint64_t now_ns = metrics.NowNs();
         std::uint64_t elapsed_ns = now_ns > m_start_ns ? now_ns - m_start_ns : 0U;
-        if (telemetry.IsFrameThread())
+        if (metrics.IsFrameThread())
         {
-            const std::uint64_t paused_ns = telemetry.CurrentPausedNs();
+            const std::uint64_t paused_ns = metrics.CurrentPausedNs();
             const std::uint64_t paused_delta =
                 paused_ns > m_start_paused_ns ? paused_ns - m_start_paused_ns : 0U;
             elapsed_ns = elapsed_ns > paused_delta ? elapsed_ns - paused_delta : 0U;
         }
-        telemetry.AddActiveNs(m_subsystem, elapsed_ns);
+        metrics.AddActiveNs(m_subsystem, elapsed_ns);
     }
 
     ScopedTimer(const ScopedTimer&) = delete;
@@ -369,13 +369,13 @@ class AsyncScopedTimer
 {
 public:
     explicit AsyncScopedTimer(Subsystem subsystem) noexcept
-        : m_subsystem(subsystem), m_start_ns(Telemetry::Instance().NowNs())
+        : m_subsystem(subsystem), m_start_ns(Metrics::Instance().NowNs())
     {
     }
 
     ~AsyncScopedTimer() noexcept
     {
-        Telemetry::Instance().AddAsyncNs(m_subsystem, Telemetry::Instance().NowNs() - m_start_ns);
+        Metrics::Instance().AddAsyncNs(m_subsystem, Metrics::Instance().NowNs() - m_start_ns);
     }
 
     AsyncScopedTimer(const AsyncScopedTimer&) = delete;
@@ -393,7 +393,7 @@ public:
     {
         if (m_active)
         {
-            Telemetry::Instance().Pause();
+            Metrics::Instance().Pause();
         }
     }
 
@@ -401,7 +401,7 @@ public:
     {
         if (m_active)
         {
-            Telemetry::Instance().Resume();
+            Metrics::Instance().Resume();
         }
     }
 
@@ -416,7 +416,7 @@ class BlockingScope
 {
 public:
     BlockingScope(Subsystem subsystem, const char* label, bool active = true) noexcept
-        : m_subsystem(subsystem), m_label(label), m_start_ns(Telemetry::Instance().NowNs()),
+        : m_subsystem(subsystem), m_label(label), m_start_ns(Metrics::Instance().NowNs()),
           m_active(active)
     {
     }
@@ -425,8 +425,8 @@ public:
     {
         if (m_active)
         {
-            Telemetry::Instance().AddBlockingNs(
-                m_subsystem, Telemetry::Instance().NowNs() - m_start_ns, m_label);
+            Metrics::Instance().AddBlockingNs(m_subsystem, Metrics::Instance().NowNs() - m_start_ns,
+                                              m_label);
         }
     }
 
@@ -442,7 +442,7 @@ private:
 
 } // namespace core
 
-#define CORE_TELEMETRY_DETAIL2(subsystem, line)                                                    \
-    ::core::ScopedTimer core_telemetry_scope_##line(subsystem)
-#define CORE_TELEMETRY_DETAIL(subsystem, line) CORE_TELEMETRY_DETAIL2(subsystem, line)
-#define CORE_TELEMETRY_SCOPE(subsystem) CORE_TELEMETRY_DETAIL(subsystem, __LINE__)
+#define CORE_METRICS_DETAIL2(subsystem, line)                                                      \
+    ::core::ScopedTimer core_metrics_scope_##line(subsystem)
+#define CORE_METRICS_DETAIL(subsystem, line) CORE_METRICS_DETAIL2(subsystem, line)
+#define CORE_METRICS_SCOPE(subsystem) CORE_METRICS_DETAIL(subsystem, __LINE__)

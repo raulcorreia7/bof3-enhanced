@@ -9,7 +9,7 @@ add_library(
     strings.cpp
     sys_stats.cpp
     task_pool.cpp
-    telemetry.cpp
+    metrics.cpp
 )
 target_sources(
     bof3_core
@@ -32,7 +32,7 @@ target_sources(
             strings.h
             sys_stats.h
             task_pool.h
-            telemetry.h
+            metrics.h
             trace.h
 )
 target_link_libraries(

@@ -7,11 +7,11 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/memory.h"
+#include "base/metrics.h"
 #include "base/os.h"
 #include "base/raii.h"
 #include "base/strings.h"
 #include "base/task_pool.h"
-#include "base/telemetry.h"
 
 #include <array>
 #include <atomic>
@@ -489,19 +489,19 @@ void TestClockRatesAndPause()
     CHECK(clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U);
 }
 
-void CheckTelemetryPausedScope()
+void CheckMetricsPausedScope()
 {
     using u::Subsystem;
-    auto& telemetry = u::Telemetry::Instance();
+    auto& metrics = u::Metrics::Instance();
     u::PauseScope pause;
     u::ScopedTimer paused_scope(Subsystem::Asset);
-    const std::uint64_t before = telemetry.CurrentFrameActiveNs();
+    const std::uint64_t before = metrics.CurrentFrameActiveNs();
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    const std::uint64_t after = telemetry.CurrentFrameActiveNs();
+    const std::uint64_t after = metrics.CurrentFrameActiveNs();
     CHECK(after - before < 5'000'000U);
 }
 
-void RunTelemetryWorkerAsync()
+void RunMetricsWorkerAsync()
 {
     using u::Subsystem;
     std::atomic<bool> go{false};
@@ -512,12 +512,12 @@ void RunTelemetryWorkerAsync()
             {
                 std::this_thread::yield();
             }
-            CHECK(!u::Telemetry::Instance().IsFrameThread());
+            CHECK(!u::Metrics::Instance().IsFrameThread());
             {
                 u::AsyncScopedTimer async_timer(Subsystem::Texture);
                 for (int i = 0; i < 100; ++i)
                 {
-                    u::Telemetry::Instance().AddAsyncNs(Subsystem::Texture, 10'000U);
+                    u::Metrics::Instance().AddAsyncNs(Subsystem::Texture, 10'000U);
                 }
             }
         });
@@ -525,7 +525,7 @@ void RunTelemetryWorkerAsync()
     worker.join();
 }
 
-void CheckTelemetrySubsystems(const u::FrameSummary& summary)
+void CheckMetricsSubsystems(const u::FrameSummary& summary)
 {
     using u::Subsystem;
     const auto gpu = static_cast<std::size_t>(Subsystem::Gpu);
@@ -537,33 +537,33 @@ void CheckTelemetrySubsystems(const u::FrameSummary& summary)
     CHECK(summary.subsystems[texture].async_total_us >= 1000U);
 }
 
-void TestTelemetryAccounting()
+void TestMetricsAccounting()
 {
     using u::Subsystem;
-    auto& telemetry = u::Telemetry::Instance();
-    telemetry.Reset();
-    telemetry.SetBudgetUs(1000U);
-    CHECK(telemetry.ComputeSummary().count == 0U);
-    CHECK(!telemetry.IsFrameThread());
-    CHECK(telemetry.CurrentFrameActiveNs() == 0U);
-    telemetry.BeginFrame();
-    CHECK(telemetry.IsFrameThread());
-    telemetry.AddActiveNs(Subsystem::Gpu, 1'200'000U);
-    telemetry.AddBlockingNs(Subsystem::Gpu, 400'000U, "test");
-    CheckTelemetryPausedScope();
+    auto& metrics = u::Metrics::Instance();
+    metrics.Reset();
+    metrics.SetBudgetUs(1000U);
+    CHECK(metrics.ComputeSummary().count == 0U);
+    CHECK(!metrics.IsFrameThread());
+    CHECK(metrics.CurrentFrameActiveNs() == 0U);
+    metrics.BeginFrame();
+    CHECK(metrics.IsFrameThread());
+    metrics.AddActiveNs(Subsystem::Gpu, 1'200'000U);
+    metrics.AddBlockingNs(Subsystem::Gpu, 400'000U, "test");
+    CheckMetricsPausedScope();
     {
         u::BlockingScope block(Subsystem::Gpu, "sleep", true);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    CHECK(telemetry.CurrentFrameActiveNs() >= 1'000'000U);
-    CHECK(telemetry.OverBudget());
-    CHECK(telemetry.RemainingBudgetNs() == 0U);
-    RunTelemetryWorkerAsync();
-    telemetry.EndFrame();
-    CHECK(!telemetry.IsFrameThread());
-    CHECK(telemetry.CurrentFrameActiveNs() == 0U);
-    const auto summary = telemetry.ComputeSummary();
-    const auto last = telemetry.LastFrame();
+    CHECK(metrics.CurrentFrameActiveNs() >= 1'000'000U);
+    CHECK(metrics.OverBudget());
+    CHECK(metrics.RemainingBudgetNs() == 0U);
+    RunMetricsWorkerAsync();
+    metrics.EndFrame();
+    CHECK(!metrics.IsFrameThread());
+    CHECK(metrics.CurrentFrameActiveNs() == 0U);
+    const auto summary = metrics.ComputeSummary();
+    const auto last = metrics.LastFrame();
     CHECK(last.valid);
     CHECK(last.active_us == summary.max_us);
     CHECK(last.active_us_by_subsystem[static_cast<std::size_t>(Subsystem::Gpu)] >= 1000U);
@@ -573,11 +573,11 @@ void TestTelemetryAccounting()
     CHECK(summary.max_us < 1'000'000U);
     CHECK(summary.max_us >= 1800U);
     CHECK(summary.over_budget_frames == 1U);
-    CheckTelemetrySubsystems(summary);
-    telemetry.Reset();
-    telemetry.SetBudgetUs(u::Telemetry::kDefaultBudgetUs);
-    CHECK(telemetry.ComputeSummary().total_frames == 0U);
-    CHECK(telemetry.ComputeSummary().count == 0U);
+    CheckMetricsSubsystems(summary);
+    metrics.Reset();
+    metrics.SetBudgetUs(u::Metrics::kDefaultBudgetUs);
+    CHECK(metrics.ComputeSummary().total_frames == 0U);
+    CHECK(metrics.ComputeSummary().count == 0U);
 }
 
 void CheckTimedInteraction(const u::InteractionRecord& last, std::uint64_t source_ns)
@@ -601,40 +601,40 @@ void CheckTimedInteraction(const u::InteractionRecord& last, std::uint64_t sourc
 
 u::InteractionRecord CheckInteractionTimedFlow()
 {
-    using u::Telemetry;
-    auto& telemetry = Telemetry::Instance();
-    telemetry.Reset();
-    CHECK(!telemetry.LastInteraction().valid);
-    CHECK(telemetry.ComputeInteractionSummary().count == 0U);
-    CHECK(!telemetry.MarkInteractionMapped(0U));
-    CHECK(!telemetry.MarkInteractionPresented(1U));
-    telemetry.BeginFrame();
-    const std::uint64_t source_ns = Telemetry::NowNs() - 5'000'000ULL;
-    const u::InteractionToken token = telemetry.BeginInteraction(source_ns);
+    using u::Metrics;
+    auto& metrics = Metrics::Instance();
+    metrics.Reset();
+    CHECK(!metrics.LastInteraction().valid);
+    CHECK(metrics.ComputeInteractionSummary().count == 0U);
+    CHECK(!metrics.MarkInteractionMapped(0U));
+    CHECK(!metrics.MarkInteractionPresented(1U));
+    metrics.BeginFrame();
+    const std::uint64_t source_ns = Metrics::NowNs() - 5'000'000ULL;
+    const u::InteractionToken token = metrics.BeginInteraction(source_ns);
     CHECK(token != 0U);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(telemetry.MarkInteractionMapped(token));
-    CHECK(!telemetry.MarkInteractionMapped(token));
+    CHECK(metrics.MarkInteractionMapped(token));
+    CHECK(!metrics.MarkInteractionMapped(token));
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(telemetry.MarkInteractionConsumed(token));
-    CHECK(!telemetry.MarkInteractionConsumed(token));
+    CHECK(metrics.MarkInteractionConsumed(token));
+    CHECK(!metrics.MarkInteractionConsumed(token));
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(telemetry.MarkInteractionSimulated(token));
-    CHECK(!telemetry.MarkInteractionSimulated(token));
+    CHECK(metrics.MarkInteractionSimulated(token));
+    CHECK(!metrics.MarkInteractionSimulated(token));
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(telemetry.MarkInteractionPresented(token));
-    CHECK(!telemetry.MarkInteractionPresented(token));
-    CHECK(!telemetry.MarkInteractionMapped(token));
-    telemetry.EndFrame();
-    const auto last = telemetry.LastInteraction();
+    CHECK(metrics.MarkInteractionPresented(token));
+    CHECK(!metrics.MarkInteractionPresented(token));
+    CHECK(!metrics.MarkInteractionMapped(token));
+    metrics.EndFrame();
+    const auto last = metrics.LastInteraction();
     CheckTimedInteraction(last, source_ns);
     return last;
 }
 
 void CheckInteractionSummary(const u::InteractionRecord& first, const u::InteractionRecord& second)
 {
-    auto& telemetry = u::Telemetry::Instance();
-    const auto summary = telemetry.ComputeInteractionSummary();
+    auto& metrics = u::Metrics::Instance();
+    const auto summary = metrics.ComputeInteractionSummary();
     CHECK(summary.count == 2U);
     CHECK(summary.total_interactions == 2U);
     CHECK(summary.dropped == 0U);
@@ -642,26 +642,26 @@ void CheckInteractionSummary(const u::InteractionRecord& first, const u::Interac
     CHECK(summary.total_us.p50 > 0U);
     CHECK(summary.total_frames.max == 2U);
     CHECK(summary.present_wait_frames.max == 1U);
-    CHECK(telemetry.ComputeInteractionSummary(1U).count == 1U);
+    CHECK(metrics.ComputeInteractionSummary(1U).count == 1U);
 }
 
 void CheckInteractionSpanningFrames(const u::InteractionRecord& first)
 {
-    auto& telemetry = u::Telemetry::Instance();
-    telemetry.BeginFrame();
-    const u::InteractionToken across = telemetry.BeginInteraction();
+    auto& metrics = u::Metrics::Instance();
+    metrics.BeginFrame();
+    const u::InteractionToken across = metrics.BeginInteraction();
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(telemetry.MarkInteractionMapped(across));
-    telemetry.EndFrame();
-    telemetry.BeginFrame();
-    CHECK(telemetry.MarkInteractionConsumed(across));
+    CHECK(metrics.MarkInteractionMapped(across));
+    metrics.EndFrame();
+    metrics.BeginFrame();
+    CHECK(metrics.MarkInteractionConsumed(across));
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(telemetry.MarkInteractionSimulated(across));
-    telemetry.EndFrame();
-    telemetry.BeginFrame();
-    CHECK(telemetry.MarkInteractionPresented(across));
-    telemetry.EndFrame();
-    const auto spanning = telemetry.LastInteraction();
+    CHECK(metrics.MarkInteractionSimulated(across));
+    metrics.EndFrame();
+    metrics.BeginFrame();
+    CHECK(metrics.MarkInteractionPresented(across));
+    metrics.EndFrame();
+    const auto spanning = metrics.LastInteraction();
     CHECK(spanning.valid);
     CHECK(spanning.id == 2U);
     CHECK(spanning.total_frames == 2U);
@@ -673,16 +673,15 @@ void CheckInteractionSpanningFrames(const u::InteractionRecord& first)
 
 void CheckInteractionImmediatePresent()
 {
-    using u::Telemetry;
-    auto& telemetry = Telemetry::Instance();
-    telemetry.Reset();
-    telemetry.BeginFrame();
-    const u::InteractionToken direct =
-        telemetry.BeginInteraction(Telemetry::NowNs() + 10'000'000ULL);
+    using u::Metrics;
+    auto& metrics = Metrics::Instance();
+    metrics.Reset();
+    metrics.BeginFrame();
+    const u::InteractionToken direct = metrics.BeginInteraction(Metrics::NowNs() + 10'000'000ULL);
     CHECK(direct != 0U);
-    CHECK(telemetry.MarkInteractionPresented(direct));
-    telemetry.EndFrame();
-    const auto immediate = telemetry.LastInteraction();
+    CHECK(metrics.MarkInteractionPresented(direct));
+    metrics.EndFrame();
+    const auto immediate = metrics.LastInteraction();
     CHECK(immediate.valid);
     CHECK(immediate.queued_us == 0U);
     CHECK(immediate.tick_wait_us == 0U);
@@ -692,26 +691,26 @@ void CheckInteractionImmediatePresent()
 
 void CheckInteractionOverflow()
 {
-    using u::Telemetry;
-    auto& telemetry = Telemetry::Instance();
-    telemetry.Reset();
-    telemetry.BeginFrame();
-    std::array<u::InteractionToken, Telemetry::kInteractionSlots + 1U> tokens{};
+    using u::Metrics;
+    auto& metrics = Metrics::Instance();
+    metrics.Reset();
+    metrics.BeginFrame();
+    std::array<u::InteractionToken, Metrics::kInteractionSlots + 1U> tokens{};
     for (auto& token : tokens)
     {
-        token = telemetry.BeginInteraction();
+        token = metrics.BeginInteraction();
         CHECK(token != 0U);
     }
-    const auto overflow = telemetry.ComputeInteractionSummary();
+    const auto overflow = metrics.ComputeInteractionSummary();
     CHECK(overflow.total_interactions == 0U);
     CHECK(overflow.dropped == 1U);
-    CHECK(!telemetry.MarkInteractionMapped(tokens.front()));
-    CHECK(telemetry.MarkInteractionPresented(tokens.back()));
-    telemetry.EndFrame();
-    const auto after_overflow = telemetry.ComputeInteractionSummary();
+    CHECK(!metrics.MarkInteractionMapped(tokens.front()));
+    CHECK(metrics.MarkInteractionPresented(tokens.back()));
+    metrics.EndFrame();
+    const auto after_overflow = metrics.ComputeInteractionSummary();
     CHECK(after_overflow.count == 1U);
     CHECK(after_overflow.dropped == 1U);
-    telemetry.Reset();
+    metrics.Reset();
 }
 
 void TestInteractionLatency()
@@ -864,7 +863,7 @@ int main()
     core::test::TestSharedScratchLease();
     core::test::TestFastHash();
     core::test::TestClockRatesAndPause();
-    core::test::TestTelemetryAccounting();
+    core::test::TestMetricsAccounting();
     core::test::TestInteractionLatency();
     core::test::TestTaskPool();
     core::test::TestMemory();
