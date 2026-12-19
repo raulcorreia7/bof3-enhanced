@@ -383,31 +383,6 @@ unsigned TurboSpeed(const Session& app)
     return std::min(app.options.turbo, kMaxFastForwardSpeed);
 }
 
-machine::BattleHealth BeforeFeedback(const Session& app)
-{
-    const auto read_health = app.game->read_battle_health;
-    const int strength = app.settings.vibration_strength;
-    const bool feedback = strength > 0 && read_health && Windowed(app.options) &&
-                          !app.options.vanilla && app.options.input_script.empty() &&
-                          app.options.soak_seed == 0 && frontend::IsWindowFocused();
-    return feedback ? read_health() : machine::BattleHealth{};
-}
-
-void PlayImpact(Session& app, machine::BattleHealth before)
-{
-    if (before.maximum == 0)
-    {
-        return;
-    }
-    const auto after = app.game->read_battle_health();
-    const auto force = BattleRumble(before, after, app.settings.vibration_strength);
-    if (force > 0)
-    {
-        constexpr std::uint32_t kHitDurationMs = 80;
-        (void)app.input.Rumble(force, static_cast<std::uint16_t>(force / 2U), kHitDurationMs);
-    }
-}
-
 #ifdef BOF3_MOD_MANAGER
 ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 {
@@ -419,10 +394,15 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
                 app.options.soak_seed == 0 && frontend::IsWindowFocused() &&
                 !SessionAssistsLocked(app))
             {
-                (void)app.input.Rumble(low, high, ms);
+                const auto now_ms = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count());
+                (void)app.feedback.TriggerModRumble(low, high, ms, now_ms);
             }
         },
-        .rumble_strength = [&app]() { return app.settings.vibration_strength; },
+        // Scale once inside CFeedbackMixer; ScriptSession only needs the on/off gate.
+        .rumble_strength = [&app]() { return app.settings.vibration_strength > 0 ? 100 : 0; },
         .assists_locked = [&app]() { return SessionAssistsLocked(app); },
         .toast = [&app](std::string_view text, std::string_view style)
         { app.overlay.ShowToast(text, style); },
@@ -460,11 +440,9 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
 #endif
     SyncSessionAssistPolicy(app);
     ApplyGameFixes(app);
-    const auto before = BeforeFeedback(app);
     const auto step = machine.RunVBlank(pads);
     if (step.running)
     {
-        PlayImpact(app, before);
         app.achievements.Frame();
         SyncSessionAssistPolicy(app);
     }
@@ -828,8 +806,16 @@ public:
             }
             return false;
         }
+        if (!m_was_paused)
+        {
+            app.feedback.StopAll();
+        }
         m_was_paused = true;
-        app.input.StopRumble();
+        const auto now_ms =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count());
+        app.feedback.StepPaused(now_ms);
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
@@ -1264,25 +1250,6 @@ void ApplyGameFixes(const Session& app)
     {
         app.game->apply_text_fixes(app.settings.fix_desert_notes);
     }
-}
-
-std::uint16_t BattleRumble(machine::BattleHealth before, machine::BattleHealth after,
-                           int strength) noexcept
-{
-    if (strength <= 0 || before.maximum == 0 || before.maximum != after.maximum ||
-        before.current <= after.current || before.current > before.maximum)
-    {
-        return 0;
-    }
-    // A small hit starts at a quarter of the selected strength. Losing a quarter of
-    // total party HP in one hit reaches full strength.
-    constexpr std::uint64_t kFull = 65535;
-    constexpr auto kBase = kFull / 4U;
-    const auto lost = before.current - after.current;
-    const auto force = std::min(kFull, kBase + (3U * kFull * lost / before.maximum));
-    constexpr int kMaxPercent = 100;
-    const auto percent = static_cast<unsigned>(std::min(strength, kMaxPercent));
-    return static_cast<std::uint16_t>(force * percent / kMaxPercent);
 }
 
 void RunGameLoop(Session& app, frontend::IHostVideo& video,

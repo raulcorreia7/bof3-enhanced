@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -66,6 +67,7 @@ constexpr FeatureModuleEntry kCompiledFeatures[] = {
     {"fast_cd_load", true},
     {"fast_story", true},
     {"cheats", true},
+    {"feedback", true},
     {"", false},
 };
 
@@ -859,6 +861,141 @@ bool CAutoSaveAreaFeature::ShouldCapture(std::uint64_t vsync) noexcept
         m_settle_target_vsync = vsync + kAreaSettleVBlanks;
     }
     return vsync >= m_settle_target_vsync;
+}
+
+namespace
+{
+std::uint64_t FeedbackNowMs() noexcept
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
+}
+} // namespace
+
+void CFeedbackFeature::Bind(IFeedbackSink* sink, SetEnabledFn set_enabled, PollFn poll,
+                            ResetFn reset, IsFocusedFn is_focused) noexcept
+{
+    m_mixer.SetSink(sink);
+    m_set_enabled = set_enabled;
+    m_poll = poll;
+    m_reset = reset;
+    m_is_focused = is_focused;
+    SyncEnabledMask();
+}
+
+void CFeedbackFeature::SetAllowed(bool allowed) noexcept
+{
+    m_allowed = allowed;
+    if (!allowed)
+    {
+        StopAll();
+    }
+    SyncEnabledMask();
+}
+
+void CFeedbackFeature::Enable()
+{
+    m_enabled = true;
+    SyncEnabledMask();
+}
+
+void CFeedbackFeature::Disable()
+{
+    m_enabled = false;
+    StopAll();
+    SyncEnabledMask();
+}
+
+void CFeedbackFeature::OnSettings(const Settings& settings)
+{
+    m_mixer.Configure(FeedbackSettings{
+        .master_strength = settings.vibration_strength,
+        .screen_shake = settings.screen_shake,
+        .combat = settings.vibration_combat,
+        .field = settings.vibration_field,
+        .menu_ui = settings.vibration_ui,
+    });
+    SyncEnabledMask();
+}
+
+void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
+{
+    if (ctx.before_step)
+    {
+        return;
+    }
+    if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
+    {
+        if (m_mixer.IsActive())
+        {
+            StopAll();
+        }
+        return;
+    }
+    const std::uint64_t now_ms = FeedbackNowMs();
+    if (m_poll != nullptr)
+    {
+        machine::FeedbackEvent event{};
+        while (m_poll(event))
+        {
+            (void)m_mixer.Trigger(event, now_ms);
+        }
+    }
+    m_mixer.Step(now_ms);
+}
+
+void CFeedbackFeature::StepPaused(std::uint64_t now_ms) noexcept
+{
+    if (m_is_focused != nullptr && !m_is_focused())
+    {
+        if (m_mixer.IsActive())
+        {
+            StopAll();
+        }
+        return;
+    }
+    m_mixer.Step(now_ms);
+}
+
+bool CFeedbackFeature::Preview(std::uint64_t now_ms) noexcept
+{
+    if (!m_enabled || !m_allowed)
+    {
+        return false;
+    }
+    return m_mixer.Preview(now_ms);
+}
+
+bool CFeedbackFeature::TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
+                                        std::uint64_t now_ms) noexcept
+{
+    if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
+    {
+        return false;
+    }
+    constexpr float kMaxU16 = 65535.0F;
+    return m_mixer.TriggerCustom(static_cast<float>(low) / kMaxU16,
+                                 static_cast<float>(high) / kMaxU16, ms, kModRumblePriority,
+                                 now_ms);
+}
+
+void CFeedbackFeature::StopAll() noexcept
+{
+    m_mixer.StopAll();
+    if (m_reset != nullptr)
+    {
+        m_reset();
+    }
+}
+
+void CFeedbackFeature::SyncEnabledMask() noexcept
+{
+    if (m_set_enabled != nullptr)
+    {
+        const std::uint32_t mask = (m_enabled && m_allowed) ? m_mixer.ActiveCategoryMask() : 0U;
+        m_set_enabled(mask);
+    }
 }
 
 std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept

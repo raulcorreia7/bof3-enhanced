@@ -2,6 +2,7 @@
 
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/feedback/feedback.h"
 #include "engine/settings/video_settings.h"
 #include "features/rewind/rewind.h"
 
@@ -563,6 +564,53 @@ private:
     SnapshotFileWriter m_writer;
     std::uint64_t m_settle_target_vsync = 0U;
     bool m_pending_capture = false;
+};
+
+class CFeedbackFeature final : public IFeature
+{
+public:
+    using SetEnabledFn = void (*)(std::uint32_t category_mask);
+    using PollFn = bool (*)(machine::FeedbackEvent& out);
+    using ResetFn = void (*)();
+    using IsFocusedFn = bool (*)();
+
+    static constexpr std::uint8_t kModRumblePriority = 6U;
+
+    void Bind(IFeedbackSink* sink, SetEnabledFn set_enabled, PollFn poll, ResetFn reset,
+              IsFocusedFn is_focused = nullptr) noexcept;
+    void SetAllowed(bool allowed) noexcept;
+
+    [[nodiscard]] std::string_view Name() const noexcept override { return "feedback"; }
+
+    [[nodiscard]] bool VanillaDisabled() const noexcept override { return true; }
+
+    [[nodiscard]] bool IsEnabled() const noexcept override { return m_enabled; }
+
+    void Enable() override;
+    void Disable() override;
+    void OnSettings(const Settings& settings) override;
+    void OnVBlank(const FeatureVBlankContext& ctx) override;
+
+    void StepPaused(std::uint64_t now_ms) noexcept;
+    bool Preview(std::uint64_t now_ms) noexcept;
+    bool TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
+                          std::uint64_t now_ms) noexcept;
+    void StopAll() noexcept;
+
+    [[nodiscard]] CFeedbackMixer& Mixer() noexcept { return m_mixer; }
+
+    [[nodiscard]] const CFeedbackMixer& Mixer() const noexcept { return m_mixer; }
+
+private:
+    void SyncEnabledMask() noexcept;
+
+    CFeedbackMixer m_mixer;
+    SetEnabledFn m_set_enabled = nullptr;
+    PollFn m_poll = nullptr;
+    ResetFn m_reset = nullptr;
+    IsFocusedFn m_is_focused = nullptr;
+    bool m_allowed = false;
+    bool m_enabled = false;
 };
 
 struct FeatureModuleEntry

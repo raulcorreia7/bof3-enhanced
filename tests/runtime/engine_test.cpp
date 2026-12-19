@@ -16,6 +16,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
 #include "features/cheats/cheats.h"
@@ -1477,18 +1478,79 @@ void CheckVibrationSettings(const fs::path& folder)
 {
     Settings settings;
     CHECK(settings.vibration_strength == 0);
+    CHECK(settings.vibration_combat);
+    CHECK(settings.vibration_field);
+    CHECK(settings.vibration_ui);
+    CHECK(settings.screen_shake == 0);
+
     CHECK(ApplySettingAssignment(settings, "gameplay.vibration_strength=75"));
+    CHECK(ApplySettingAssignment(settings, "gameplay.vibration_combat=false"));
+    CHECK(ApplySettingAssignment(settings, "gameplay.vibration_field=false"));
+    CHECK(ApplySettingAssignment(settings, "gameplay.vibration_ui=false"));
+    CHECK(ApplySettingAssignment(settings, "gameplay.screen_shake=60"));
     CHECK(settings.vibration_strength == 75);
+    CHECK(!settings.vibration_combat);
+    CHECK(!settings.vibration_field);
+    CHECK(!settings.vibration_ui);
+    CHECK(settings.screen_shake == 60);
+
     const auto file = folder / "vibration.toml";
     CHECK(SaveSettings(file, settings));
-    CHECK(ReadSettings(file).vibration_strength == 75);
+    const Settings loaded = ReadSettings(file);
+    CHECK(loaded.vibration_strength == 75);
+    CHECK(!loaded.vibration_combat);
+    CHECK(!loaded.vibration_field);
+    CHECK(!loaded.vibration_ui);
+    CHECK(loaded.screen_shake == 60);
+
     CHECK(ApplySettingAssignment(settings, "gameplay.vibration_strength=101"));
     CHECK(settings.vibration_strength == 100);
     CHECK(ApplySettingAssignment(settings, "gameplay.vibration_strength=-1"));
     CHECK(settings.vibration_strength == 0);
+    CHECK(ApplySettingAssignment(settings, "gameplay.screen_shake=120"));
+    CHECK(settings.screen_shake == 100);
+    CHECK(ApplySettingAssignment(settings, "gameplay.screen_shake=-5"));
+    CHECK(settings.screen_shake == 0);
+
     settings.vibration_strength = 75;
+    settings.vibration_combat = true;
+    settings.vibration_field = true;
+    settings.vibration_ui = true;
+    settings.screen_shake = 50;
     ApplyVanillaSettings(settings);
     CHECK(settings.vibration_strength == 0);
+    CHECK(!settings.vibration_combat);
+    CHECK(!settings.vibration_field);
+    CHECK(!settings.vibration_ui);
+    CHECK(settings.screen_shake == 0);
+
+    bool found_motor_zero = false;
+    bool found_vision_shake_zero = false;
+    for (const auto& preset : AccessibilityPresets())
+    {
+        if (preset.id == "motor")
+        {
+            for (const auto& ov : preset.overrides)
+            {
+                if (ov.setting_id == "gameplay.vibration_strength" && ov.value == 0)
+                {
+                    found_motor_zero = true;
+                }
+            }
+        }
+        else if (preset.id == "vision")
+        {
+            for (const auto& ov : preset.overrides)
+            {
+                if (ov.setting_id == "gameplay.screen_shake" && ov.value == 0)
+                {
+                    found_vision_shake_zero = true;
+                }
+            }
+        }
+    }
+    CHECK(found_motor_zero);
+    CHECK(found_vision_shake_zero);
 }
 
 void CheckFrameLimitChoiceTokens(const SettingSpec& frame_limit, const SettingSpec& vsync)
@@ -1851,6 +1913,7 @@ void CheckLog()
     {
         core::Log::Warn("input", "pad lost");
     }
+    const int err_line = __LINE__ + 1;
     core::Log::Error("game", "stopped");
     core::Log::Close();
     const std::vector<std::string> want = {
@@ -1859,7 +1922,7 @@ void CheckLog()
         "INFO  game    ready in 812 ms",
         "WARN  input   pad lost",
         "WARN  input   last message repeated 2 times",
-        "ERROR game    [engine_test.cpp:1854] stopped",
+        "ERROR game    [engine_test.cpp:" + std::to_string(err_line) + "] stopped",
     };
     CHECK(ReadLines(file, kStamp) == want);
 
@@ -3261,22 +3324,6 @@ void CheckAudioLowPass()
 }
 }
 
-void CheckBattleRumble()
-{
-    const machine::BattleHealth full{100, 100};
-    const machine::BattleHealth scratch{99, 100};
-    const machine::BattleHealth heavy{70, 100};
-    CHECK(BattleRumble(full, heavy, 0) == 0);
-    CHECK(BattleRumble(full, full, 100) == 0);
-    CHECK(BattleRumble(heavy, full, 100) == 0);
-    CHECK(BattleRumble(full, {}, 100) == 0);
-    CHECK(BattleRumble(full, {70, 80}, 100) == 0);
-    CHECK(BattleRumble(full, scratch, 100) > 0);
-    CHECK(BattleRumble(full, scratch, 100) < BattleRumble(full, heavy, 100));
-    CHECK(BattleRumble(full, heavy, 50) == 32767);
-    CHECK(BattleRumble(full, heavy, 100) == 65535);
-}
-
 void CheckDynamicChoices()
 {
     const SettingSpec* dev_spec = FindSettingByKey("audio.output", "device");
@@ -3373,7 +3420,6 @@ void TestOptions()
     CheckAudioLowPass();
     CheckTone<float>(1.0F);
     CheckTone<std::int16_t>(std::numeric_limits<std::int16_t>::max());
-    CheckBattleRumble();
     CheckDynamicChoices();
     CheckHardenedCliValidation();
     CheckHardenedSettingsBounds();

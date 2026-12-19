@@ -1,5 +1,7 @@
 #pragma once
 
+#include "runtime/feedback.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -134,6 +136,9 @@ struct Gameplay
     bool (*poll_notice)(Notice& out) = nullptr;
     void (*load_sort_orders)(std::span<const int> orders) = nullptr;
     bool (*poll_sort_orders)(std::span<int> out) = nullptr;
+    void (*set_feedback_enabled)(std::uint32_t category_mask) = nullptr;
+    bool (*poll_feedback)(FeedbackEvent& out) = nullptr;
+    void (*reset_feedback)() = nullptr;
 };
 
 } // namespace machine

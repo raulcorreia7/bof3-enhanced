@@ -837,6 +837,8 @@ struct GpuPresentConfig
     int texture_scale_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
     bool display_target_dirty = false;
     bool flash_reduction = false;
+    float shake_dx = 0.0F;
+    float shake_dy = 0.0F;
     float frame_flash_peak = 0.0F;
     float flash_damp_alpha = 0.0F;
     SDL_Rect last_dst_rect{0, 0, 0, 0};

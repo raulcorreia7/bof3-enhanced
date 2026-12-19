@@ -17,6 +17,8 @@ public:
     virtual int Sample(psx::PadDeviceState& out) const = 0;
     [[nodiscard]] virtual bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
                                       std::uint32_t duration_ms) noexcept = 0;
+    [[nodiscard]] virtual bool RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                                              std::uint32_t duration_ms) noexcept = 0;
     virtual void StopRumble() noexcept = 0;
 };
 
@@ -34,6 +36,12 @@ public:
 
     [[nodiscard]] bool Rumble(std::uint16_t /*low_frequency*/, std::uint16_t /*high_frequency*/,
                               std::uint32_t /*duration_ms*/) noexcept override
+    {
+        return false;
+    }
+
+    [[nodiscard]] bool RumbleTriggers(std::uint16_t /*left*/, std::uint16_t /*right*/,
+                                      std::uint32_t /*duration_ms*/) noexcept override
     {
         return false;
     }

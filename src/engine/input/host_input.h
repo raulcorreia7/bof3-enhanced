@@ -48,6 +48,8 @@ public:
 
     [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
                               std::uint32_t duration_ms) noexcept;
+    [[nodiscard]] bool RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                                      std::uint32_t duration_ms) noexcept;
     void StopRumble() noexcept;
 
     [[nodiscard]] frontend::IEventListener* EventListener() noexcept
