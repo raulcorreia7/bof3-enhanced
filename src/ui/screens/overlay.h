@@ -174,6 +174,7 @@ struct OverlayConfig
     std::function<UpdateUIStatus()> update_status = {};
     std::function<bool()> update_restart = {};
     std::function<void()> on_settings_changed = {};
+    std::function<void()> test_feedback = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;

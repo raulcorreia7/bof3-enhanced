@@ -425,15 +425,50 @@ bool GamepadPool::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequen
     return started;
 }
 
+bool GamepadPool::RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                                 std::uint32_t duration_ms) noexcept
+{
+    if ((left == 0U && right == 0U) || duration_ms == 0U)
+    {
+        if (std::exchange(m_triggers_rumbling, false))
+        {
+            if (SDL_Gamepad* pad = FindConnectedPad(m_last_active_id))
+            {
+                (void)SDL_RumbleGamepadTriggers(pad, 0U, 0U, 0U);
+            }
+        }
+        return false;
+    }
+    SDL_Gamepad* pad = FindConnectedPad(m_last_active_id);
+    if (pad == nullptr ||
+        !SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad),
+                                SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false))
+    {
+        return false;
+    }
+    const bool started = SDL_RumbleGamepadTriggers(pad, left, right, duration_ms);
+    m_triggers_rumbling = m_triggers_rumbling || started;
+    return started;
+}
+
 void GamepadPool::StopRumble() noexcept
 {
-    if (!std::exchange(m_rumbling, false))
+    const bool stop_motors = std::exchange(m_rumbling, false);
+    const bool stop_triggers = std::exchange(m_triggers_rumbling, false);
+    if (!stop_motors && !stop_triggers)
     {
         return;
     }
     if (SDL_Gamepad* pad = FindConnectedPad(m_last_active_id))
     {
-        (void)SDL_RumbleGamepad(pad, 0U, 0U, 0U);
+        if (stop_motors)
+        {
+            (void)SDL_RumbleGamepad(pad, 0U, 0U, 0U);
+        }
+        if (stop_triggers)
+        {
+            (void)SDL_RumbleGamepadTriggers(pad, 0U, 0U, 0U);
+        }
     }
 }
 
@@ -445,11 +480,27 @@ int GamepadPool::ConnectedCount() const noexcept
 
 psx::PadKind GamepadPool::ActiveKind() const noexcept
 {
-    if (m_pads.empty() || !m_pads[0].pad)
+    SDL_Gamepad* pad = nullptr;
+    if (m_last_active_id != 0U)
+    {
+        pad = FindConnectedPad(m_last_active_id);
+    }
+    else if (!m_pads.empty())
+    {
+        pad = m_pads[0].pad.get();
+    }
+    if (pad == nullptr)
     {
         return psx::PadKind::Other;
     }
-    return m_pads[0].kind;
+    for (const Slot& slot : m_pads)
+    {
+        if (slot.pad.get() == pad)
+        {
+            return slot.kind;
+        }
+    }
+    return psx::PadKind::Other;
 }
 
 bool GamepadPool::SampleSlot(const Slot& slot, psx::PadDeviceState& out) const

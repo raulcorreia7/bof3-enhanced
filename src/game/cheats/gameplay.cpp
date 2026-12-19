@@ -5,6 +5,7 @@
 #include "game/cheats/rewards.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
+#include "game/feedback/feedback_observer.h"
 #include "game/hooks.h"
 #include "game/party_editor.h"
 #include "game/qol_hud.h"
@@ -266,6 +267,7 @@ void ResetGameplay()
     Bof3CheatsReset();
     Bof3PartyEditorReset();
     Bof3QolResetTelemetry();
+    ResetFeedback();
 }
 
 } // namespace
@@ -297,6 +299,9 @@ machine::Gameplay GameplayServices() noexcept
         .poll_notice = &PollNotice,
         .load_sort_orders = &LoadSortOrders,
         .poll_sort_orders = &PollSortOrders,
+        .set_feedback_enabled = &SetFeedbackEnabled,
+        .poll_feedback = &PollFeedback,
+        .reset_feedback = &ResetFeedback,
     };
 }
 

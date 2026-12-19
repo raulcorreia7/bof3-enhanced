@@ -5,6 +5,7 @@ set(_machine_sources
 
 set(_machine_headers
     ../api/hooks/bof3_hook_abi.h
+    ../api/runtime/feedback.h
     ../api/runtime/game.h
     ../api/runtime/game_module.h
     game_module_loader.h

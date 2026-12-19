@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 struct SDL_GPUCommandBuffer;
@@ -364,6 +365,8 @@ void SetTextureScaleAlgo(int algo);
 void SetTextureScaleCacheBudgetBytes(std::uint64_t budget_bytes);
 [[nodiscard]] std::uint64_t GetTextureScaleCacheBudgetBytes();
 void SetFlashReduction(bool enabled);
+void SetScreenShakeOffset(float dx_norm, float dy_norm) noexcept;
+[[nodiscard]] std::pair<float, float> GetScreenShakeOffset() noexcept;
 void SetMotionInterpolation(bool enabled);
 void SetMotionInterpolationMode(int mode);
 [[nodiscard]] bool MotionInterpolationEnabled() noexcept;

@@ -1,0 +1,101 @@
+#include "game/feedback/feedback_observer.h"
+
+#include "game/feedback/feedback_queue.h"
+#include "game/hooks.h"
+
+#include "api/runtime/feedback.h"
+
+#include <cstdarg>
+#include <cstdint>
+
+namespace game
+{
+namespace
+{
+
+static_assert(static_cast<int>(machine::FeedbackCategory::Combat) == BOF3_FB_CAT_COMBAT);
+static_assert(static_cast<int>(machine::FeedbackCategory::Field) == BOF3_FB_CAT_FIELD);
+static_assert(static_cast<int>(machine::FeedbackCategory::Minigame) == BOF3_FB_CAT_MINIGAME);
+static_assert(static_cast<int>(machine::FeedbackCategory::MenuUI) == BOF3_FB_CAT_MENU_UI);
+static_assert(static_cast<int>(machine::FeedbackCategory::Mod) == BOF3_FB_CAT_MOD);
+static_assert(static_cast<int>(machine::FeedbackCueId::Count) == BOF3_FB_CUE_COUNT);
+static_assert(static_cast<int>(machine::FeedbackCueId::UiMasterEnroll) ==
+              BOF3_FB_CUE_UI_MASTER_ENROLL);
+
+std::int64_t ObserverValue(int id, std::int64_t value, std::va_list context)
+{
+    std::va_list copy;
+    va_copy(copy, context);
+    Bof3FeedbackBattleValue(id, value, copy);
+    va_end(copy);
+
+    va_copy(copy, context);
+    Bof3FeedbackFieldValue(id, value, copy);
+    va_end(copy);
+
+    va_copy(copy, context);
+    Bof3FeedbackMinigameValue(id, value, copy);
+    va_end(copy);
+
+    return value;
+}
+
+int ObserverEvent(int id, std::va_list context)
+{
+    std::va_list copy;
+    va_copy(copy, context);
+    Bof3FeedbackBattleEvent(id, copy);
+    va_end(copy);
+
+    va_copy(copy, context);
+    Bof3FeedbackFieldEvent(id, copy);
+    va_end(copy);
+
+    va_copy(copy, context);
+    Bof3FeedbackMinigameEvent(id, copy);
+    va_end(copy);
+
+    va_copy(copy, context);
+    Bof3FeedbackUiEvent(id, copy);
+    va_end(copy);
+
+    return 0;
+}
+
+} // namespace
+
+void SetFeedbackEnabled(std::uint32_t mask) noexcept
+{
+    Bof3FeedbackSetEnabled(mask);
+    if (mask != 0U)
+    {
+        SetHookSlot(HookSlot::Observer, &ObserverValue, &ObserverEvent);
+    }
+    else
+    {
+        SetHookSlot(HookSlot::Observer, nullptr, nullptr);
+    }
+}
+
+bool PollFeedback(machine::FeedbackEvent& out) noexcept
+{
+    Bof3FeedbackEvent raw{};
+    if (!Bof3FeedbackPoll(&raw))
+    {
+        return false;
+    }
+    out = machine::FeedbackEvent{
+        .cue = static_cast<machine::FeedbackCueId>(raw.cue),
+        .category = static_cast<machine::FeedbackCategory>(raw.category),
+        .reserved = raw.reserved,
+        .intensity = raw.intensity,
+    };
+    return true;
+}
+
+void ResetFeedback() noexcept
+{
+    Bof3FeedbackReset();
+}
+
+} // namespace game

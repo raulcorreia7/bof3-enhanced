@@ -966,6 +966,20 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
         .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
         .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
+        .test_feedback =
+            [&app]()
+        {
+            if (app.settings.vibration_strength <= 0)
+            {
+                app.overlay.ShowToast("Raise Controller Vibration above 0% to test", "info");
+                return;
+            }
+            const auto now_ms =
+                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::steady_clock::now().time_since_epoch())
+                                               .count());
+            (void)app.feedback.Preview(now_ms);
+        },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
@@ -1264,6 +1278,14 @@ void BindFeatureCallbacks(Session& app)
                                    enabled ? app.game->gameplay.poll_sort_orders : nullptr,
                                    app.settings_file, &app.settings);
     app.fast_story.BindApply(enabled ? app.game->gameplay.apply_message_speed : nullptr);
+    app.feedback_sink.BindInput(&app.input);
+    const bool feedback_allowed = enabled && Windowed(app.options) &&
+                                  app.options.input_script.empty() && app.options.soak_seed == 0;
+    app.feedback.Bind(
+        &app.feedback_sink, feedback_allowed ? app.game->gameplay.set_feedback_enabled : nullptr,
+        feedback_allowed ? app.game->gameplay.poll_feedback : nullptr,
+        feedback_allowed ? app.game->gameplay.reset_feedback : nullptr, &frontend::IsWindowFocused);
+    app.feedback.SetAllowed(feedback_allowed);
     BindVideoAudioFeatureCallbacks(app);
     if (app.game != nullptr)
     {
@@ -1293,8 +1315,8 @@ bool RegisterFeatureList(CFeatureRegistry& registry, std::initializer_list<IFeat
 bool RegisterGameplayFeatures(Session& app)
 {
     const std::initializer_list<IFeature*> features = {
-        &app.cheats,       &app.fast_story, &app.rewind,    &app.fast_forward,
-        &app.crash_backup, &app.battle_ff,  &app.logo_skip, &app.auto_save_area,
+        &app.cheats,    &app.fast_story, &app.rewind,         &app.fast_forward, &app.crash_backup,
+        &app.battle_ff, &app.logo_skip,  &app.auto_save_area, &app.feedback,
     };
     return RegisterFeatureList(app.features, features);
 }

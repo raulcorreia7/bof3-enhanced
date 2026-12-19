@@ -365,10 +365,17 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     const PresentLayout layout = ComputePresentLayout(mode, safe.w, safe.h, src.full_src,
                                                       src.disp_w, src.disp_h, src.aspect);
     const SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
-    const int dst_x = layout.dst.x + safe.x;
-    const int dst_y = layout.dst.y + safe.y;
-    const SDL_Rect dst_rect{dst_x, dst_y, layout.dst.w, layout.dst.h};
-    ActiveGpu().present.last_dst_rect = dst_rect;
+    const int base_x = layout.dst.x + safe.x;
+    const int base_y = layout.dst.y + safe.y;
+    const SDL_Rect base_rect{base_x, base_y, layout.dst.w, layout.dst.h};
+    ActiveGpu().present.last_dst_rect = base_rect;
+    const float shake_dx = ActiveGpu().present.shake_dx;
+    const float shake_dy = ActiveGpu().present.shake_dy;
+    const int shake_px_x =
+        static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / 320.0F)));
+    const int shake_px_y =
+        static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
+    const SDL_Rect dst_rect{base_x + shake_px_x, base_y + shake_px_y, layout.dst.w, layout.dst.h};
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }
 

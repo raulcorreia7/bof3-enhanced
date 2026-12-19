@@ -242,6 +242,10 @@ struct Settings
     int rewind_memory_mb = kDefaultRewindMemoryMb;
     int glyph_style = 0;
     int vibration_strength = 0;
+    bool vibration_combat = true;
+    bool vibration_field = true;
+    bool vibration_ui = true;
+    int screen_shake = 0;
     bool turbo_confirm = false;
     bool input_display = false;
     bool info_panel = false;

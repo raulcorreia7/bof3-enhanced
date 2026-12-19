@@ -401,7 +401,19 @@ target_include_directories(
 )
 
 if(ENHANCED_HAS_SDL)
-    add_library(bof3_gameplay STATIC cheats/gameplay.cpp)
+    add_library(bof3_gameplay STATIC cheats/gameplay.cpp feedback/feedback_observer.cpp)
+    add_library(
+        bof3_feedback
+        OBJECT
+            feedback/feedback_queue.c
+            feedback/feedback_battle.c
+            feedback/feedback_field.c
+            feedback/feedback_minigames.c
+            feedback/feedback_ui.c
+    )
+    set_target_properties(bof3_feedback PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_link_libraries(bof3_feedback PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_feedback PRIVATE ${_port_game_c_args})
     add_library(bof3_qol_hud OBJECT qol_hud.c)
     set_target_properties(bof3_qol_hud PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_qol_hud PRIVATE bof3_psyq_compat)
@@ -417,7 +429,7 @@ if(ENHANCED_HAS_SDL)
     target_link_libraries(
         bof3_gameplay
         PUBLIC bof3_machine
-        PRIVATE bof3_qol_hud bof3_auto_battle bof3_auto_sort bof3_party_editor bof3_game_cheats bof3_warnings
+        PRIVATE bof3_qol_hud bof3_auto_battle bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
     )
 endif()
 

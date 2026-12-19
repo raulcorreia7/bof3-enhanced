@@ -58,10 +58,12 @@ defaults.
 The left stick maps to the game's eight directions (`left_deadzone` and `left_diagonal`). The right
 stick turns the camera (`l1` and `r1`, using `right_deadzone`) and the triggers act as `l2` and `r2`
 (`trigger_threshold`). These adapter settings leave game timing intact. The game uses a digital pad
-(`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active gamepad when the
-party loses HP during battle. Open **Controls → Controller Vibration** and set 0–100 percent with
-the mouse or D-pad. The default is 0 (off). Changes apply immediately. Classic and Enhanced's
-`--vanilla` mode do not expose this setting.
+(`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active gamepad for
+battle impacts, field events, minigames, and menu interactions, plus optional present-time visual
+micro-shake on heavy impacts. Open **Controls → Options** to set **Controller Vibration** (`0–100%`,
+default `0`), toggle the **Combat**, **Field & Minigame**, and **Menu & UI** categories, adjust
+**Impact Screen Shake** (`0–100%`, default `0`), or click **Test Vibration** while paused. Changes
+apply immediately. Classic and Enhanced's `--vanilla` mode do not expose these settings.
 
 Join buttons with `+` to make a chord. The default **L3 + R3** chord opens the overlay and **Back +
 Start** opens help. The overlay consumes those chords before they reach the game. **Guide** is
@@ -471,7 +473,11 @@ fishing_tension_mode = "retail"  # Line tension before it snaps (retail, forgivi
 level_lock = 0  # Per-character EXP lock bitmask (0 = none, 255 = all characters)
 
 [controls.options]
-vibration_strength = 0  # Vibrate when the party loses HP in battle (0 disables)
+vibration_strength = 0  # Master controller vibration strength (0 disables)
+vibration_combat = true  # Vibrate on hits, crits, spells, status, and battle outcomes
+vibration_field = true  # Vibrate on chests, encounters, floor hazards, fishing, and minigames
+vibration_ui = true  # Subtle controller ticks for menu cursors, confirms, errors, and saves
+screen_shake = 0  # Subtle visual micro-shake on heavy impacts (0 disables)
 turbo_confirm = false  # Rapid-fire confirm button while held
 
 [controls.prompts]

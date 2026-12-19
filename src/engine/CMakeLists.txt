@@ -4,6 +4,7 @@ set(_engine_sources
     diagnostics/build_info.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
+    feedback/feedback.cpp
     input/input_script.cpp
     input/keybindings.cpp
     media/image_decode.cpp
@@ -37,6 +38,8 @@ set(_engine_headers
     diagnostics/metrics.h
     diagnostics/observe.h
     diagnostics/spu_log.h
+    feedback/feedback.h
+    feedback/feedback_sinks.h
     input/actions.h
     input/host_input.h
     input/keybindings.h
@@ -73,6 +76,7 @@ if(ENHANCED_HAS_SDL)
         localization.cpp
         utf8.cpp
         diagnostics/audio_recorder.cpp
+        feedback/feedback_sinks.cpp
         input/actions.cpp
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp

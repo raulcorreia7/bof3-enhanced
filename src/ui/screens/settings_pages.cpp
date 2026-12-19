@@ -718,6 +718,18 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Options", "group:options");
     LinkIfVisible(builder, context, "controls.prompts");
     (void)builder.Setting("gameplay.vibration_strength");
+    (void)builder.Setting("gameplay.vibration_combat");
+    (void)builder.Setting("gameplay.vibration_field");
+    (void)builder.Setting("gameplay.vibration_ui");
+    (void)builder.Setting("gameplay.screen_shake");
+    if (ov.cfg.test_feedback)
+    {
+        ui::Row test_row = ui::Action(
+            "Test Vibration", [&ov] { ov.cfg.test_feedback(); }, {}, "",
+            "Play a short test pulse on the active controller.");
+        test_row.id = "action:test_vibration";
+        builder.Add(std::move(test_row));
+    }
     (void)builder.Setting("gameplay.turbo_confirm");
     LinkIfVisible(builder, context, "controls.sticks");
     builder.EndGroup();

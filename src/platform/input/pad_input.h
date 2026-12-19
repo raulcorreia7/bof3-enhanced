@@ -49,6 +49,8 @@ public:
     void NoteActivity(std::uint32_t id) noexcept;
     [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
                               std::uint32_t duration_ms) noexcept override;
+    [[nodiscard]] bool RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                                      std::uint32_t duration_ms) noexcept override;
     void StopRumble() noexcept override;
 
     [[nodiscard]] std::size_t Size() const noexcept { return m_pads.size(); }
@@ -79,6 +81,7 @@ private:
     std::uint32_t m_last_active_id = 0U;
     bool m_rumbling = false;
     bool m_event_driven = false;
+    bool m_triggers_rumbling = false;
 };
 
 enum class FingerPhase : std::uint8_t

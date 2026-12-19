@@ -72,6 +72,7 @@ set_tests_properties(core_test PROPERTIES TIMEOUT 60)
 set(_engine_host_test_sources
     base/disk_worker_test.cpp
     runtime/save_cli_test.cpp
+    features/feedback_test.cpp
     features/flight_recorder_test.cpp
 )
 bof3_add_test(

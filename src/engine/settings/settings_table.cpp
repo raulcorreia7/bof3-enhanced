@@ -245,7 +245,9 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
     {
         return {"controls.prompts", key};
     }
-    if (id == "gameplay.vibration_strength" || id == "gameplay.turbo_confirm")
+    if (id == "gameplay.vibration_strength" || id == "gameplay.vibration_combat" ||
+        id == "gameplay.vibration_field" || id == "gameplay.vibration_ui" ||
+        id == "gameplay.screen_shake" || id == "gameplay.turbo_confirm")
     {
         return {"controls.options", key};
     }

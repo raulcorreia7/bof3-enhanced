@@ -255,7 +255,15 @@ constexpr SettingMetadata kMeta[] = {
 
     // Controls
     {"gameplay.vibration_strength", "controls", "Options", 10, "", "",
-     "rumble vibration controller", "motor", false, false, false, false},
+     "rumble vibration haptic controller", "motor", false, false, false, false},
+    {"gameplay.vibration_combat", "controls", "Options", 12, "", "",
+     "rumble vibration haptic combat battle hit crit", "motor", false, false, false, false},
+    {"gameplay.vibration_field", "controls", "Options", 14, "", "",
+     "rumble vibration haptic field world fishing minigame", "motor", false, false, false, false},
+    {"gameplay.vibration_ui", "controls", "Options", 16, "", "",
+     "rumble vibration haptic menu ui cursor confirm", "motor", false, false, false, false},
+    {"gameplay.screen_shake", "controls", "Options", 18, "", "",
+     "shake micro-shake impact screen haptic", "vision", false, false, false, false},
     {"gameplay.turbo_confirm", "controls", "Options", 20, "", "", "repeat confirm button", "motor",
      false, false, false, false},
     {"gameplay.glyph_style", "controls.prompts", "", 10, "", "",
@@ -364,6 +372,7 @@ bool EvaluateTerm(std::string_view term, const SettingConditionContext& context)
 constexpr SettingPresetOverride kVisionOverrides[] = {
     {"video.flash_reduction", 1},
     {"video.hud_opacity", 80},
+    {"gameplay.screen_shake", 0},
 };
 
 constexpr SettingPresetOverride kHearingOverrides[] = {

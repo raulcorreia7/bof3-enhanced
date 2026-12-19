@@ -300,6 +300,53 @@ void TestRumbleDoesNotTransferAfterDisconnect()
     CHECK(SDL_DetachVirtualJoystick(unsupported_id));
 }
 
+void TestActiveKindFollowsActivePadAndTriggerRumbleNoops()
+{
+    CSDLInput input;
+    input.Install({});
+    if (input.ConnectedGamepadCount() != 0)
+    {
+        return;
+    }
+
+    SDL_VirtualJoystickDesc ps_desc;
+    SDL_INIT_INTERFACE(&ps_desc);
+    ps_desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    ps_desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    ps_desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    ps_desc.vendor_id = 0x054CU;
+    ps_desc.product_id = 0x0CE6U;
+    ps_desc.name = "Virtual DualSense";
+
+    SDL_VirtualJoystickDesc xbox_desc;
+    SDL_INIT_INTERFACE(&xbox_desc);
+    xbox_desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    xbox_desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    xbox_desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    xbox_desc.vendor_id = 0x045EU;
+    xbox_desc.product_id = 0x02EAU;
+    xbox_desc.name = "Virtual Xbox";
+
+    const SDL_JoystickID ps_id = SDL_AttachVirtualJoystick(&ps_desc);
+    const SDL_JoystickID xbox_id = SDL_AttachVirtualJoystick(&xbox_desc);
+    CHECK(ps_id != 0 && xbox_id != 0);
+    PollPads(input);
+    PollPads(input);
+    CHECK(input.ConnectedGamepadCount() == 2);
+
+    PressVirtualPad(input, ps_id);
+    CHECK(input.ActivePadKind() == PadKind::PlayStation);
+    CHECK(!input.RumbleTriggers(10000U, 10000U, 100U));
+
+    PressVirtualPad(input, xbox_id);
+    CHECK(input.ActivePadKind() == PadKind::Xbox);
+    CHECK(!input.RumbleTriggers(10000U, 10000U, 100U));
+
+    input.Close();
+    CHECK(SDL_DetachVirtualJoystick(ps_id));
+    CHECK(SDL_DetachVirtualJoystick(xbox_id));
+}
+
 void TestIdleCursorHides()
 {
     constexpr std::uint64_t kLongIdleNs = SDL_SECONDS_TO_NS(60);
@@ -599,6 +646,7 @@ int RunInputHotplugTest()
     TestRumbleFollowsActivePad();
     TestRumbleDoesNotTransferAfterDisconnect();
     TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss();
+    TestActiveKindFollowsActivePadAndTriggerRumbleNoops();
     SDL_Quit();
     return s_failures == 0 ? 0 : 1;
 }

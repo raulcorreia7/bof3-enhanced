@@ -453,6 +453,13 @@ bool CSDLInput::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency
            m_pads.Rumble(low_frequency, high_frequency, duration_ms);
 }
 
+bool CSDLInput::RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                               std::uint32_t duration_ms) noexcept
+{
+    return m_active && frontend::IsWindowFocused() && !frontend::IsHostInBackground() &&
+           m_pads.RumbleTriggers(left, right, duration_ms);
+}
+
 void CSDLInput::StopRumble() noexcept
 {
     m_pads.StopRumble();

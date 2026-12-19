@@ -1763,6 +1763,17 @@ void SetFlashReduction(bool enabled)
     }
 }
 
+void SetScreenShakeOffset(float dx_norm, float dy_norm) noexcept
+{
+    ActiveGpu().present.shake_dx = dx_norm;
+    ActiveGpu().present.shake_dy = dy_norm;
+}
+
+std::pair<float, float> GetScreenShakeOffset() noexcept
+{
+    return {ActiveGpu().present.shake_dx, ActiveGpu().present.shake_dy};
+}
+
 float GetFlashDampAlpha()
 {
     return ActiveGpu().present.flash_damp_alpha;

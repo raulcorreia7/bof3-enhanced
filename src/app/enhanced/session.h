@@ -5,6 +5,7 @@
 #include "engine/asset_cache.h"
 #include "engine/asset_source.h"
 #include "engine/diagnostics/audio_recorder.h"
+#include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "features/achievements/probe.h"
@@ -167,6 +168,8 @@ struct Session
 #endif
     std::vector<bool> dumped;
     CCheats cheats;
+    CompositeFeedbackSink feedback_sink;
+    CFeedbackFeature feedback;
 #ifdef BOF3_MOD_MANAGER
     ModManager mods;
     std::unique_ptr<ScriptSession> scripts;
@@ -226,10 +229,6 @@ void SyncSessionAssistPolicy(Session& app);
 bool OpenCardSave(Session& app);
 void UpdateFlightRuntimeSettings(Session& app) noexcept;
 void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_required);
-
-// Use only the change across one simulated step. A restore or restart starts with a new sample.
-[[nodiscard]] std::uint16_t BattleRumble(machine::BattleHealth before, machine::BattleHealth after,
-                                         int strength) noexcept;
 
 void RunGameLoop(Session& app, frontend::IHostVideo& video,
                  std::chrono::steady_clock::time_point started);
