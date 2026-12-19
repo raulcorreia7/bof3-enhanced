@@ -184,6 +184,10 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_GPUTexture* bound_dst = nullptr;
     SDL_GPUTexture* bound_tex = nullptr;
     bool bound_any = false;
+    bool has_pushed = false;
+    int pushed_scale = -1;
+    SDL_Rect pushed_rect{0, 0, 0, 0};
+    bool pushed_hw = false;
     for (const BatchTexRun& run : ActiveGpu().batch.batch_tex_runs)
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
@@ -200,8 +204,19 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
             bound_tex = run.tex;
             bound_any = true;
         }
-        PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect, spec.canonical, use_msaa,
-                         spec.offset_x_extra, IsHwBlendMode(run.blend));
+        const bool hw = IsHwBlendMode(run.blend);
+        const bool rect_same =
+            run.texel_rect.x == pushed_rect.x && run.texel_rect.y == pushed_rect.y &&
+            run.texel_rect.w == pushed_rect.w && run.texel_rect.h == pushed_rect.h;
+        if (!has_pushed || run.scale != pushed_scale || hw != pushed_hw || !rect_same)
+        {
+            PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect, spec.canonical, use_msaa,
+                             spec.offset_x_extra, hw);
+            pushed_scale = run.scale;
+            pushed_rect = run.texel_rect;
+            pushed_hw = hw;
+            has_pushed = true;
+        }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
     }
 }
@@ -1787,14 +1802,9 @@ extern "C"
         {
             return cmd;
         }
-        // A copy/compute pass cannot follow an earlier render to the same target in one
-        // command buffer; start a fresh one for the upscale work and this batch.
-        SubmitCmd();
-        cmd = AcquireCmd();
-        if (cmd != nullptr)
-        {
-            PrepareBatchTexScaleRuns(cmd);
-        }
+        // PrepareBatchTexScaleRuns only splits the command buffer if a cold-cache upscale miss
+        // actually requires a copy/compute pass, keeping 100% cache-hit frames in one submit.
+        PrepareBatchTexScaleRuns(cmd);
         return cmd;
     }
 
