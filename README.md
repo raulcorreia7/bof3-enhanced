@@ -26,10 +26,16 @@ files. The download contains the port and its documentation.
    irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
    ```
 
-1. Extract the archive and launch `bof3-enhanced` (`bof3-enhanced.exe` on Windows).
+1. Extract the archive and double-click `bof3-enhanced` (`bof3-enhanced.exe` on Windows) — no
+   terminal is required. The first-run setup window can drop, browse for, or validate your USA
+   `.cue`, `.bin`, `.iso`, extracted folder or BIN folder, then remembers it in `bof3.toml`.
 
-1. Drop your USA `.cue`, raw `.bin` track, or extracted disc folder onto the disc prompt. The port
-   remembers the accepted path in `bof3.toml`. You can also pass the path on the command line.
+1. Check for and install newer releases in **System → Updates**: automatic checks stay quiet when
+   offline, and **Update now** downloads, verifies, backs up and stages the update for **Restart to
+   update**, preserving saves, mods, `bof3.toml`, guides and user language files. A previous install
+   stays at `INSTALL_DIR.previous` for rollback.
+
+The installers above and command-line disc paths remain available for scripts:
 
 ```sh
 bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
@@ -42,7 +48,7 @@ bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
 | Start playing, install mods, or solve startup problems              | [Player guide](docs/play.md)              |
 | Find the default controls, change the picture, or locate your saves | [Settings and controls](docs/settings.md) |
 | Verify a download's checksum, provenance and SBOM                   | [Verifying downloads](docs/verifying.md)  |
-| Check for game updates, download releases or install mods           | [Updates and mods](docs/updates.md)       |
+| Check for game updates, rollback or install mods                    | [Updates and mods](docs/updates.md)       |
 | See what changed between releases                                   | [Changelog](CHANGELOG.md)                 |
 
 ## Modders

@@ -320,19 +320,19 @@ channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels i
 
 [video]
 look_preset = "faithful"  # Curated visual preset (faithful, vanilla_plus, recommended, performance, steam_deck, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)
-internal_res = 1  # Draw at N times the PS1 resolution (default: 1; 0 picks for the window)
-aspect = "console"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
-widescreen = "off"  # Render more geometry or automatically match the current display
+internal_res = 0  # Draw at N times the PS1 resolution (default: 0 Auto matches the window)
+aspect = "display"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
+widescreen = "auto"  # Render more geometry or automatically match the current display
 fullscreen = false  # Borderless fullscreen window
 metrics_hud_mode = 0  # Performance HUD layout (0=Off, 1=Simple, 2=Detailed)
 filter = "nearest"  # Output presentation filter (nearest or bilinear)
-present_shader = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, or cas)
+present_shader = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
 tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
 texture_scale = "off"  # Upscale sprites and textures using the selected scaler (off, 2x, 4x, 8x, or 16x)
 texture_scale_algo = "xbrz"  # Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, hqx, omniscale, or adaptive)
 aa_mode = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
 post_aa = "off"  # Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the display effect
-scene_preset = "original"  # Try Remastered for reactive light or choose a mood. Original switches every effect off.
+scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI, Christmas, Night). Vanilla switches every effect off.
 day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
 weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
 color_grade = "off"  # Change the world palette while preserving the original interface.
@@ -340,9 +340,9 @@ mist = false  # Add thin bands of moving mist outdoors.
 scene_detail = false  # Bring out fine texture on terrain and architecture.
 radiance_cascades = "off"  # Local lighting from field and battle effects on Vulkan (off, low, high)
 soft_shadows = "off"  # Soft shadows from actors, walls and models on Vulkan (off, low, high)
-light_intensity = 100  # Brightness of colored light and shafts
-light_reach = 100  # Distance traveled by light from fires and spells
-shadow_strength = 100  # Darkness of projected sprite shadows
+light_intensity = 65  # Brightness of colored light and shafts
+light_reach = 80  # Distance traveled by light from fires and spells
+shadow_strength = 80  # Darkness of projected sprite shadows
 ambient_occlusion = false  # Shade creases and ground near sprites using screen-space coverage
 rim_lighting = false  # Catch light on exposed edges of nearby sprites
 light_shafts = false  # Draw short rays through gaps around bright light sources
@@ -351,14 +351,14 @@ environment_light = false  # Animate cloud shadows and dappled light outdoors
 water_effects = false  # Add ripples, reflections and caustics in fishing areas
 footstep_particles = false  # Kick up leaves or dust while walking in selected areas
 display_effect = "off"  # Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, ntsc_crt, ntsc_crt_heavy, selective_glow, or cool_shadows)
-texture_policy = "all"  # Which textures the 3D texture filter applies to (all, polys_only, or sprites_only)
+texture_policy = "smart"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
 dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
 color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
 chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
 precise_geometry = true  # Keep fractional vertex positions and perspective-correct textures above 1x.
-motion_interpolation = false  # Smooth compatible field geometry between frames. Use original poses at cuts and keep game timing.
+motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
 flash_reduction = false  # Soften full-screen white flashes
-vsync = "off"  # Vertical sync mode
+vsync = "off"  # Vertical sync mode (adaptive, off, or on)
 hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
@@ -368,9 +368,9 @@ debug_vram = false  # Show the full 1024x512 PS1 VRAM
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
 master_alert = false  # Show a notice when a party member can learn a skill from their master
-suspend_on_quit = false  # Save a suspend state on exit and resume on next launch
-crash_backup_minutes = 0  # Rolling crash-recovery backup interval in minutes (0 disables, default 0)
-auto_save_area = false  # Automatically write an auto-save state when entering a new area
+loading_turbo = true  # Speed up area and battle loading screens automatically
+asset_cache = true  # Cache decompressed EMI/VFS entries in a bounded LRU with background prefetch
+async_texture_decode = true  # Decode mod replacement textures off-thread into a bounded LRU cache
 developer_mode = false  # Reveal the Developer tab and enable the debug console
 glyph_style = "auto"  # Button icons in prompts. Auto matches the connected controller.
 vibration_strength = 0  # Vibrate when the party loses HP in battle (0 disables)
@@ -381,7 +381,7 @@ volume = 1.0  # Master output volume
 music_volume = 1.0  # Music (BGM / XA) volume
 sfx_volume = 1.0  # Sound effects volume
 muted = false  # Silence all audio output
-latency = "balanced"  # Audio output buffer latency target
+latency = "balanced"  # Audio output latency target (clamped to a safe minimum for the device)
 low_pass = false  # Gentle analog-style low-pass filter on audio output
 character = "off"  # Warm softens treble, Clear brings out detail (off, warm, or clear)
 device = ""  # Audio playback device name (empty uses system default)
@@ -393,8 +393,9 @@ pause_on_focus_loss = false  # Pause simulation when the window loses focus
 fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
 fast_run = false  # Double running speed on the field and world map
 fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
-fast_forward_audio = "time_stretch"  # Audio while fast-forwarding: time_stretch (keep pitch), pitch_shift, or mute
-fairy_speed = 1  # Fairy ticks per frame (1 is retail)
+fast_forward_audio = "time_stretch"  # Audio while fast-forwarding: time stretch keeps pitch, pitch shift follows speed, mute fades to silence
+desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
+fairy_speed = 1  # Fairy Village progression ticks per battle (1x is retail, up to 5x)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([qol] fast_cd_load)
@@ -413,11 +414,11 @@ drop_rate_multiplier = 1  # Battle item drop rate multiplier
 item_multiplier = 1  # Multiplier applied to received item quantities
 fish_multiplier = 1  # Multiplier applied to caught fish quantities (1x-10x)
 keep_fishing_lure = false  # Keep your equipped lure if the fishing line snaps
-second_wind = false  # Survivors recover full HP and AP the moment a battle is won
-shared_training = false  # Every surviving ally earns the full battle EXP instead of a split share
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
 free_skill_notes = false  # Allow transferring skills in camp without spending Skill Ink
-encounter_rate = 100  # Random battle frequency in percent of retail
+encounter_rate = 100  # Random battle frequency multiplier (0x off, 0.5x, 1x retail, 2x)
+uncapped_damage = false  # Raise the 9999 battle damage limit to 32767 (via HOOK_CAP)
+magic_int_boost = false  # Scale player offensive magic damage more strongly with high Intelligence
 bench_exp_percent = 0  # Share of battle EXP that benched party members earn
 level_lock = 0  # Per-character EXP lock bitmask (0 = none, 255 = all characters)
 learn_rate_mode = "retail"  # Chance to learn an enemy skill (retail, smooth pity, 2x, guaranteed)
@@ -429,15 +430,19 @@ post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1
 field_step_regen = "off"  # Recover HP while walking on the field (light, medium, strong)
 ap_cost_percent = 100  # Ability AP cost in percent of retail
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail
-shop_buy_percent = 100  # Shop buying price in percent of retail
-shop_sell_percent = 100  # Shop selling price in percent of retail
+shop_buy_percent = 100  # Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)
+shop_sell_percent = 100  # Shop selling price multiplier (25%-300%, default 100%; lower or higher)
 fishing_tension_mode = "retail"  # Line tension before it snaps (retail, forgiving, relaxed, no snap)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)
-rng_mode = "original"  # Choose original rolls, a PCG mix, or a Xoshiro256++ mix of each roll
+rng_mode = "original"  # Choose original PS1 rolls or SplitMix64-seeded xoshiro256++ (disabled in Vanilla and Hardcore)
 
 [fixes]
 fix_desert_notes = false  # Correct two wrong turns in the written desert route
 fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
+
+[mods]
+allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load
+catalog_urls = []  # Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog
 
 [saves]
 card1 = "card1.mcr"  # Memory card image file name for Slot 1
@@ -446,10 +451,14 @@ card2 = "card2.mcr"  # Memory card image file name for Slot 2
 [radial]
 slot_1 = "save"  # Command assigned to radial menu wedge 1 (North)
 slot_2 = "load"  # Command assigned to radial menu wedge 2 (North-East)
-slot_3 = "screenshot"  # Command assigned to radial menu wedge 3 (South-East)
+slot_3 = "rewind"  # Command assigned to radial menu wedge 3 (South-East)
 slot_4 = "fast_forward"  # Command assigned to radial menu wedge 4 (South)
 slot_5 = "fast_story"  # Command assigned to radial menu wedge 5 (South-West)
 slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)
+
+[updates]
+check_automatically = true  # Check GitHub for a newer Enhanced release after startup without blocking play
+skip_version = ""  # Release version skipped by automatic update prompts
 ```
 
 <!-- END GENERATED:settings -->

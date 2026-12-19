@@ -163,6 +163,11 @@ inline constexpr std::array<HintSpec, 2> kFatalHints = {{
     {"Close", {NavKey::Confirm, NavKey::Count}},
     {"Exit", {NavKey::Back, NavKey::Count}},
 }};
+inline constexpr std::array<HintSpec, 3> kUpdateModalHints = {{
+    {"Select", {NavKey::Confirm, NavKey::Count}},
+    {"Choose", {NavKey::Left, NavKey::Right}},
+    {"Later", {NavKey::Back, NavKey::Count}},
+}};
 
 [[nodiscard]] std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings,
                                           Device device);

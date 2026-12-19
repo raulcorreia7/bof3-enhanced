@@ -20,6 +20,7 @@ add_library(
     video/gpu_sdl3_texcache.cpp
     video/gpu_sdl3_vram.cpp
     window/shared_library.cpp
+    window/update_process.cpp
     video/software_video.cpp
     video/touch_overlay.cpp
     input/touch_pad.cpp
@@ -40,6 +41,7 @@ target_sources(
             input/null_input.h
             input/pad_input.h
             window/shared_library.h
+            window/update_process.h
             video/null_video.h
             video/touch_overlay.h
             input/touch_pad.h

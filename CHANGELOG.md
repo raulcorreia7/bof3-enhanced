@@ -6,6 +6,26 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Redesigned in-window first-run disc picker with drag-and-drop highlighting, Choose Disc Image… and
+  Choose Folder… buttons, manual path entry, remembered/recent and auto-detected locations,
+  immediate USA-disc validation with plain errors and success feedback, and full
+  mouse/keyboard/controller navigation.
+- In-game update checks on a background worker with a **System → Updates** page, persisted **Check
+  for Updates Automatically**, manual checks, **Update now** progress/verification state, **Restart
+  to update** / **Later** / **Skip this version**, and SHA-256-verified staging with safe archive
+  validation, user-data preservation, `INSTALL_DIR.previous` backup and rollback.
+- `updates.check_automatically` and `updates.skip_version` settings, plus localized fallback labels
+  for the new setup and update surfaces.
+
+### Fixed
+
+- Missing remembered discs reopen the setup window with a specific recovery message and recent
+  locations instead of a dead end.
+- `--check-update` and `--download-update` keep working for scripts with added release size,
+  checksum, archive path and allowlist validation.
+
 ## [0.4.1] - 2026-12-18
 
 ### Added

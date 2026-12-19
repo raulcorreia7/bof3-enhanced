@@ -907,6 +907,7 @@ void TestHintsAndGlyphs()
         CheckHintTable(ui::kRadialHints, bindings, fam.device, tag);
         CheckHintTable(ui::kPickerHints, bindings, fam.device, tag);
         CheckHintTable(ui::kFatalHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kUpdateModalHints, bindings, fam.device, tag);
         if (fam.device != ui::Device::Keyboard)
         {
             const ui::Chip south = ui::PadChip(fam.device, PadToken::South);
@@ -3283,6 +3284,47 @@ void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.boot_phase = prev_phase;
 }
 
+void CheckUpdateCardDraw(ui::Backend* backend, OverlayState& ov, int w, int h,
+                         const std::string& tag, const theme::UITheme& ui_theme, bool expect_focus)
+{
+    const ui::Vec2 win(static_cast<float>(w), static_cast<float>(h));
+    backend->BeginFrame(win);
+    ui::Probe probe;
+    const ui::Canvas canvas(backend, ui::MakeFrame(win, 1.0F, {}), &probe);
+    overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
+    backend->EndFrame();
+    VerifyStructuralProbe(backend, w, h, probe, expect_focus, tag);
+}
+
+void CheckUpdateCardStates(ui::Backend* backend, OverlayState& ov, int w, int h,
+                           const std::string& pfx, const theme::UITheme& ui_theme)
+{
+    const UpdatePromptState saved = ov.update;
+    ov.update = {};
+    ov.update.status.available = true;
+    ov.update.status.current_version = "0.4.1";
+    ov.update.status.latest_version = "0.5.0";
+    ov.update.status.release_title = "Enhanced 0.5.0";
+    ov.update.status.release_notes = "Disc picker, faster loading and verified one-click updates.";
+    ov.update.status.phase = UpdateUiPhase::Idle;
+    ov.update.prompt_visible = true;
+    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_prompt", ui_theme, true);
+    ov.update.prompt_visible = false;
+    ov.update.progress_visible = true;
+    ov.update.status.phase = UpdateUiPhase::Downloading;
+    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_progress", ui_theme, false);
+    ov.update.status.phase = UpdateUiPhase::Failed;
+    ov.update.status.message = "Downloaded archive failed SHA-256 verification";
+    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_failed", ui_theme, true);
+    ov.update.status.phase = UpdateUiPhase::Ready;
+    ov.update.status.ready = true;
+    ov.update.status.applied = true;
+    ov.update.status.needs_restart = true;
+    ov.update.status.message = "Update applied; restart to use it";
+    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_restart", ui_theme, true);
+    ov.update = saved;
+}
+
 void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
                                   const RuntimeMetrics& metrics, const Keybindings& bindings,
                                   const ui::UIFrame& frame, int w, int h, const std::string& pfx,
@@ -3303,6 +3345,7 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
     CheckStepExtraStructuralSurfaces(backend, ov, metrics, bindings, frame, w, h, pfx, ui_theme);
     CheckBootCardSurfaces(backend, ov, w, h, pfx);
     CheckDiscPickerStates(backend, ov, w, h, pfx, ui_theme);
+    CheckUpdateCardStates(backend, ov, w, h, pfx, ui_theme);
 }
 
 void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMetrics& metrics,
@@ -5293,11 +5336,137 @@ void TestDiscPickerRecents()
     std::filesystem::remove_all(temp);
 }
 
+struct UpdateUiFixture
+{
+    OverlayState ov;
+    Settings settings;
+    UpdateUiStatus fake;
+    std::filesystem::path temp;
+    int checks = 0;
+    int downloads = 0;
+    int restarts = 0;
+};
+
+void ConfigureUpdateUiFixture(UpdateUiFixture& fx, bool auto_check)
+{
+    fx.settings.update_check_automatically = auto_check;
+    fx.ov.cfg.settings = &fx.settings;
+    fx.temp = test_util::MakeTempDir("bof3-update-ui");
+    fx.ov.cfg.settings_file = fx.temp / "bof3.toml";
+    fx.ov.cfg.update_status = [&fx] { return fx.fake; };
+    fx.ov.cfg.update_check_async = [&fx]
+    {
+        ++fx.checks;
+        fx.fake.phase = UpdateUiPhase::Checking;
+        return true;
+    };
+    fx.ov.cfg.update_download_async = [&fx]
+    {
+        ++fx.downloads;
+        fx.fake.phase = UpdateUiPhase::Downloading;
+        return true;
+    };
+    fx.ov.cfg.update_restart = [&fx]
+    {
+        ++fx.restarts;
+        return true;
+    };
+}
+
+void TestUpdatePromptAndRestart()
+{
+    UpdateUiFixture fx;
+    ConfigureUpdateUiFixture(fx, true);
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(fx.checks == 1 && !fx.ov.update.prompt_visible);
+    fx.fake.available = true;
+    fx.fake.current_version = "0.4.1";
+    fx.fake.latest_version = "0.5.0";
+    fx.fake.release_title = "Enhanced 0.5.0";
+    fx.fake.release_notes = "Usability fixes.";
+    fx.fake.phase = UpdateUiPhase::Idle;
+    fx.ov.mode = OverlayMode::MainMenu;
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(fx.ov.update.prompt_visible && fx.checks == 1);
+    overlay_detail::DismissUpdateCard(fx.ov);
+    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(!fx.ov.update.prompt_visible);
+    fx.fake.phase = UpdateUiPhase::Checking;
+    overlay_detail::BeginManualUpdateCheck(fx.ov);
+    CHECK(fx.ov.update.manual_check_pending);
+    fx.fake.phase = UpdateUiPhase::Idle;
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(fx.ov.update.prompt_visible);
+    overlay_detail::RequestUpdateDownload(fx.ov);
+    CHECK(fx.downloads == 1 && fx.ov.update.progress_visible && !fx.ov.update.prompt_visible);
+    fx.fake.phase = UpdateUiPhase::Ready;
+    fx.fake.applied = true;
+    fx.fake.needs_restart = true;
+    fx.fake.message = "Update applied";
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(fx.ov.update.status.needs_restart);
+    overlay_detail::RequestUpdateRestart(fx.ov);
+    CHECK(fx.restarts == 1 && !fx.ov.update.progress_visible);
+    overlay_detail::SkipUpdateVersion(fx.ov);
+    CHECK(fx.settings.update_skip_version == "0.5.0");
+    std::filesystem::remove_all(fx.temp);
+}
+
+void CheckUpdatePageRows(UpdateUiFixture& fx)
+{
+    ui::Model model;
+    InitManualTabs(model);
+    overlay_detail::NavigateMenuPage(fx.ov, "system.updates");
+    overlay_detail::BuildMenuModel(fx.ov, model);
+    CHECK(std::ranges::find(model.sub_rows, "updates.check_automatically", &ui::Row::setting_id) !=
+          model.sub_rows.end());
+    CHECK(std::ranges::find(model.sub_rows, "updates.restart", &ui::Row::id) !=
+          model.sub_rows.end());
+}
+
+void TestUpdateSkipLaterAndPage()
+{
+    UpdateUiFixture fx;
+    ConfigureUpdateUiFixture(fx, false);
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(fx.checks == 0);
+    fx.fake.available = true;
+    fx.fake.latest_version = "0.5.0";
+    fx.fake.current_version = "0.4.1";
+    fx.fake.phase = UpdateUiPhase::Idle;
+    fx.settings.update_skip_version = "0.5.0";
+    fx.ov.mode = OverlayMode::MainMenu;
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(!fx.ov.update.prompt_visible);
+    overlay_detail::BeginManualUpdateCheck(fx.ov);
+    fx.fake.phase = UpdateUiPhase::Idle;
+    overlay_detail::PollUpdate(fx.ov);
+    CHECK(fx.ov.update.prompt_visible && fx.checks == 1);
+    overlay_detail::SkipUpdateVersion(fx.ov);
+    Settings saved;
+    saved.update_check_automatically = false;
+    saved.update_skip_version = "0.5.0";
+    CHECK(SaveSettings(fx.ov.cfg.settings_file, saved));
+    const Settings loaded = ReadSettings(fx.ov.cfg.settings_file);
+    CHECK(!loaded.update_check_automatically && loaded.update_skip_version == "0.5.0");
+    fx.ov.update = {};
+    fx.ov.update.auto_check_started = true;
+    fx.fake.phase = UpdateUiPhase::Ready;
+    fx.fake.applied = true;
+    fx.fake.needs_restart = true;
+    overlay_detail::PollUpdate(fx.ov);
+    CheckUpdatePageRows(fx);
+    std::filesystem::remove_all(fx.temp);
+}
+
 void RunCoreOverlayTests()
 {
     TestPageRegistryFoundation();
     TestDiscPickerValidation();
     TestDiscPickerRecents();
+    TestUpdatePromptAndRestart();
+    TestUpdateSkipLaterAndPage();
     TestSettingsSchemaCoverageAndDynamicVisibility();
     TestGlobalSearchAndNavigation();
     TestSharedComponentScaffolding();

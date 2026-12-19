@@ -98,6 +98,33 @@ struct ModStoreUpdate
     std::vector<ModStoreItem> items;
 };
 
+enum class UpdateUiPhase : std::uint8_t
+{
+    Idle = 0,
+    Checking,
+    Downloading,
+    Verifying,
+    Extracting,
+    Applying,
+    Ready,
+    Failed,
+};
+
+struct UpdateUiStatus
+{
+    bool available = false;
+    bool up_to_date = false;
+    bool ready = false;
+    bool applied = false;
+    bool needs_restart = false;
+    UpdateUiPhase phase = UpdateUiPhase::Idle;
+    std::string current_version;
+    std::string latest_version;
+    std::string release_title;
+    std::string release_notes;
+    std::string message;
+};
+
 struct OverlayConfig
 {
     const machine::Game* game = nullptr;
@@ -142,6 +169,10 @@ struct OverlayConfig
     std::function<bool(std::string_view)> mod_store_install_async = {};
     std::function<std::vector<ModStoreUpdate>()> mod_store_poll = {};
     std::function<bool()> mod_store_busy = {};
+    std::function<bool()> update_check_async = {};
+    std::function<bool()> update_download_async = {};
+    std::function<UpdateUiStatus()> update_status = {};
+    std::function<bool()> update_restart = {};
     std::function<void()> on_settings_changed = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;

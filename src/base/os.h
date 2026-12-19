@@ -219,4 +219,18 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
 
 [[nodiscard]] const char* GetEnv(const char* name) noexcept;
 
+/// Launch a detached replacement process for updates.
+[[nodiscard]] bool RelaunchProcessDetached(const std::filesystem::path& executable,
+                                           const std::vector<std::string>& args,
+                                           std::string* error_out = nullptr);
+
+/// On Windows, schedule a hidden helper that waits for this process to exit, swaps the prepared
+/// install directory into place with backup/restore and relaunches it.
+[[nodiscard]] bool ScheduleReplacementDirectorySwap(const std::filesystem::path& install_dir,
+                                                    const std::filesystem::path& new_dir,
+                                                    const std::filesystem::path& backup_dir,
+                                                    const std::filesystem::path& executable,
+                                                    const std::vector<std::string>& args,
+                                                    std::string* error_out = nullptr);
+
 }

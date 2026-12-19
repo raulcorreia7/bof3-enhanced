@@ -13,18 +13,35 @@ progress between sessions.
 
 ## Quick start
 
-1. Extract the Enhanced archive and launch `bof3-enhanced` (`bof3-enhanced.exe` on Windows).
-1. In the disc prompt, drop your USA `.cue`, raw `.bin` track, or folder of extracted disc files.
-   Press **Enter** to browse for an image or **F** to select a folder. Keep the `.cue` and every
-   `.bin` track it references together.
-1. After the port accepts the disc, launch normally next time to reuse the saved path.
+1. Extract the Enhanced archive and double-click `bof3-enhanced` (`bof3-enhanced.exe` on Windows).
+   No terminal or command line is needed: the game opens its own themed first-run setup window.
+1. In **First-run setup**, drop your USA `.cue`, `.bin`, `.iso` or extracted disc folder onto the
+   window, or choose **Choose Disc Image…** / **Choose Folder…**. **Enter Path** lets you paste a
+   path manually (for example a `.cue` whose referenced `.bin` tracks stay together). The large drop
+   zone highlights while you drag over it.
+1. The disc is validated immediately. A missing or wrong disc shows a plain explanation and recovery
+   actions; a valid USA release shows the detected title/serial and advances to the game. The
+   accepted path is remembered in `bof3.toml`; next launch skips setup when it still exists. If a
+   remembered disc is missing, the same setup window opens with **Last disc could not be found** and
+   your recent/detected locations.
 
-You can also put the disc image or folder next to the executable or supply a path on the command
-line. This example runs from the extracted folder on Linux or macOS.
+You can also put a disc image or folder next to the executable, or supply a path on the command line
+(advanced). This example runs from the extracted folder on Linux or macOS.
 
 ```sh
 ./bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
 ```
+
+## Update the game in-game
+
+Open **System → Updates** (or wait for the update card at the title/menu) to check GitHub for a
+newer release. **Check for Updates Automatically** is on by default; manual **Check for Updates**
+works even if a version was skipped. Choose **Update now** to download, verify and stage the new
+build with progress shown in the overlay. The current install is backed up and your saves, mods,
+`bof3.toml`, guides and language files are preserved. Then choose **Restart to update** or
+**Later**. **Skip this version** remembers the skipped release, and **Later** hides the prompt for
+this session. If anything fails, the current install keeps working and the card explains how to
+retry. [Updates, verification and rollback](docs/updates.md)
 
 ## Open settings
 
@@ -77,12 +94,13 @@ in your crashes folder. [Saves and the overlay](docs/settings.md#saves-and-the-o
 
 ## Troubleshooting
 
-| What you see                   | What to check                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| The disc prompt reappears      | Use the USA release (`SLUS-00422`) and check that all tracks referenced by your `.cue` are present.     |
-| The game window fails to start | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details. |
-| A "Software rendering" warning | Vulkan is unavailable. Install or update the graphics driver. `BOF3_RENDERER=vulkan` fails instead.     |
-| An old save state cannot load  | Open it in the executable that created it. Use a memory card save to transfer progress between builds.  |
+| What you see                    | What to check                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The disc setup window reappears | Use the USA release (`SLUS-00422`) and check that all tracks referenced by your `.cue` are present.     |
+| Update check says offline       | No action is needed; play normally and use **System → Updates → Check for Updates** later.              |
+| The game window fails to start  | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details. |
+| A "Software rendering" warning  | Vulkan is unavailable. Install or update the graphics driver. `BOF3_RENDERER=vulkan` fails instead.     |
+| An old save state cannot load   | Open it in the executable that created it. Use a memory card save to transfer progress between builds.  |
 
 ## Pocket Guide
 
@@ -107,8 +125,8 @@ Run these examples from a shell that can find `bof3-enhanced`. Use the executabl
 | `bof3-enhanced --help-all`                     | See all options, including developer tools.                                                 |
 | `bof3-enhanced --version`                      | Print version, short commit and build type.                                                 |
 | `bof3-enhanced --build-info`                   | Print full commit hash, build type, compiler and target.                                    |
-| `bof3-enhanced --check-update`                 | Ask GitHub whether a newer release exists.                                                  |
-| `bof3-enhanced --download-update --out DIR`    | Download and SHA-256-verify the latest release archive for this platform.                   |
+| `bof3-enhanced --check-update`                 | Advanced: ask GitHub whether a newer release exists, then exit.                             |
+| `bof3-enhanced --download-update --out DIR`    | Advanced: download and SHA-256-verify the latest release archive for this platform.         |
 | `bof3-enhanced --fullscreen`                   | Start fullscreen. Use `--windowed` for a window.                                            |
 | `bof3-enhanced --set gameplay.skip_logo=true`  | Skip the logo for this run.                                                                 |
 | `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                               |

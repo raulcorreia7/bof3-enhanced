@@ -807,7 +807,7 @@ void DrawMainMenuShell(OverlayState& ov)
     {
         FocusFirstSearchResult(ov.menu, model);
     }
-    else if (ov.mode == OverlayMode::MainMenu && !typing)
+    else if (ov.mode == OverlayMode::MainMenu && !typing && !overlay_detail::UpdateCardVisible(ov))
     {
         UpdateMenuFromInput(ov, canvas, model, ActiveTheme(ov));
     }
