@@ -46,6 +46,9 @@ python3 tools/bench.py --baseline build/linux-x64/bench-baseline/summary.json \
   --out build/linux-x64/bench --fail-regression 5
 ```
 
+For remote targets, [deployment](deploy.md) runs `tools/bench.py` on the remote machine and copies
+the results back.
+
 `--fail-regression PERCENT` fails when a scenario's frame p50 or CPU time (user + sys) exceeds the
 baseline by more than the percentage. Keep same-machine, same-config runs and use the median of
 several runs for tuning decisions. Build-time tuning follows the same rule: measure clean Debug,

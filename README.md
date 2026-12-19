@@ -68,6 +68,7 @@ Optional content is distributed through [mod releases](https://github.com/raulco
 | Find engine interfaces, understand the port, or inspect a run              | [Architecture](docs/architecture.md), [hook ABI](docs/hook-abi.md), [mod API](docs/mod-api.md) and [observe](docs/observe.md) |
 | Check the design decisions behind quality-of-life features or achievements | [Quality-of-life design](docs/qol.md) and [RetroAchievements probe](docs/retroachievements.md)                                |
 | Measure frame pacing, CPU and memory locally                               | [Benchmarking](docs/benchmarking.md)                                                                                          |
+| Deploy, debug, profile and benchmark on a remote Linux machine (Deck)      | [Remote deployment](docs/deploy.md)                                                                                           |
 | Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                                                |
 
 Start from a clean clone:

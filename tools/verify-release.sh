@@ -97,7 +97,8 @@ if ! grep -q "Breath of Fire III Decompilation" "$ROOT_DIR/NOTICE-game"; then
 fi
 
 # Static runtime objects can raise the ISA floor even with a generic -march.
-if [[ -z "$EXE" && "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then
+if [[ -z "$EXE" && "$(uname -s)" == Linux && "$(uname -m)" == x86_64 &&
+      "$PKG_BASENAME" != *-linux-arm64.tar.gz ]]; then
     # Ubuntu 24.04 readelf can return 1 for unrelated FDO notes even when the
     # GNU ISA property decoded successfully. Require that property on error.
     for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
@@ -144,16 +145,24 @@ if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
     done
 fi
 
+runner=()
+if [ -n "${VERIFY_RUNNER:-}" ]; then
+    read -r -a runner <<<"$VERIFY_RUNNER"
+fi
 binary=("$ROOT_DIR/$BIN_NAME")
+is_wine=0
 if [ -n "$EXE" ] && [ "$(uname -s)" = Linux ]; then
-    binary=(wine "$ROOT_DIR/$BIN_NAME")
+    binary=("${VERIFY_WINE:-wine}" "$ROOT_DIR/$BIN_NAME")
+    is_wine=1
     if [ -n "$DISC_PATH" ]; then
-        DISC_PATH="$(winepath -w "$DISC_PATH")"
+        DISC_PATH="$("${VERIFY_WINEPATH:-winepath}" -w "$DISC_PATH")"
     fi
 fi
 run_binary() {
-    if [ "${binary[0]}" = wine ]; then
+    if [ "$is_wine" = 1 ]; then
         timeout 60 "${binary[@]}" "$@"
+    elif [ "${#runner[@]}" -gt 0 ]; then
+        "${runner[@]}" "${binary[@]}" "$@"
     else
         "${binary[@]}" "$@"
     fi
