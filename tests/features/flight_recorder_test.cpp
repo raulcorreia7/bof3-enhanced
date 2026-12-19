@@ -15,8 +15,8 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
+#include <doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -34,23 +34,10 @@
   #include <unistd.h>
 #endif
 
-#define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace engine::test
 {
 namespace
 {
-
-int s_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++s_failures;
-    }
-}
 
 std::filesystem::path MakeTempDir(std::string_view tag)
 {
@@ -65,7 +52,7 @@ std::string ReadText(const std::filesystem::path& path)
     return ss.str();
 }
 
-void TestInputRoundTrip()
+TEST_CASE("flight_recorder: input round trip")
 {
     const std::filesystem::path dir = MakeTempDir("roundtrip");
     auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
@@ -102,7 +89,7 @@ void TestInputRoundTrip()
     std::filesystem::remove_all(dir, ec);
 }
 
-void TestRecordingTimeline()
+TEST_CASE("flight_recorder: recording timeline")
 {
     const auto dir = MakeTempDir("timeline");
     const auto path = dir / "input.txt";
@@ -124,7 +111,11 @@ void TestRecordingTimeline()
     std::string error;
     CHECK(ParseInputScript(ReadText(path), parsed, error));
     CHECK(parsed.replay_rules == "text=1");
-    CHECK(parsed.card_saves.size() == 1U && parsed.card_saves.front() == kCount - 1U);
+    CHECK(parsed.card_saves.size() == 1U);
+    if (!parsed.card_saves.empty())
+    {
+        CHECK(parsed.card_saves.front() == kCount - 1U);
+    }
     CHECK(parsed.recording.size() == kCount - 1U);
     CHECK(SampleInputScript(parsed, kCount - 1U, nullptr) == 8U);
     CHECK(SampleInputScript(parsed, kCount - 2U, nullptr) == 0U);
@@ -146,7 +137,11 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(SampleInputScript(parsed, 3, nullptr) == 0x4000U);
 
     const auto snap_bytes = core::ReadFileBytes(bundle / "snapshot.bin");
-    CHECK(snap_bytes.has_value() && *snap_bytes == expected_snap);
+    CHECK(snap_bytes.has_value());
+    if (snap_bytes)
+    {
+        CHECK(*snap_bytes == expected_snap);
+    }
 
     const std::string log_text = ReadText(bundle / "log.txt");
     CHECK(log_text.find("flight recorder breadcrumb") != std::string::npos);
@@ -212,7 +207,7 @@ CrashReporterConfig BundleConfig(const std::filesystem::path& dir,
     };
 }
 
-void TestDumpBundleAndIdempotency()
+TEST_CASE("flight_recorder: dump bundle and idempotency")
 {
     const std::filesystem::path dir = MakeTempDir("bundle");
     const std::filesystem::path record_out = dir / "clean_input.txt";
@@ -256,7 +251,7 @@ void OnTestHangExit([[maybe_unused]] int status, [[maybe_unused]] const char* re
     s_hang_cv.notify_all();
 }
 
-void TestHangWatchdog()
+TEST_CASE("flight_recorder: hang watchdog")
 {
     const std::filesystem::path dir = MakeTempDir("hang");
     s_hang_called.store(false, std::memory_order_relaxed);
@@ -350,7 +345,7 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
   #endif
 }
 
-void TestSignalCrashDump()
+TEST_CASE("flight_recorder: signal crash dump")
 {
     const std::filesystem::path dir = MakeTempDir("signal");
     const auto pid = fork();
@@ -383,7 +378,11 @@ void TestSignalCrashDump()
     CHECK(pid > 0);
     int status = 0;
     (void)waitpid(pid, &status, 0);
-    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV); // NOLINT(misc-include-cleaner)
+    CHECK(WIFSIGNALED(status)); // NOLINT(misc-include-cleaner)
+    if (WIFSIGNALED(status)) // NOLINT(misc-include-cleaner)
+    {
+        CHECK(WTERMSIG(status) == SIGSEGV); // NOLINT(misc-include-cleaner)
+    }
 
     const std::filesystem::path bundle = dir / "crash-SIGSEGV-f11-v11";
     CHECK(std::filesystem::exists(bundle / "input.txt"));
@@ -461,7 +460,7 @@ void VerifyShareZipContents(const std::filesystem::path& zip_path)
 }
 #endif
 
-void TestShareZipSanitizesAndWhitelists()
+TEST_CASE("flight_recorder: share zip sanitizes and whitelists")
 {
     const std::filesystem::path root = MakeTempDir("share-canary-user-xyz");
     const std::filesystem::path older = root / "crash-SIGSEGV-f1-v1";
@@ -501,7 +500,8 @@ void TestShareZipSanitizesAndWhitelists()
     };
     const std::filesystem::path zip_path = ShareLatestPendingCrashBundle(root, paths);
 #ifdef BOF3_PK4
-    CHECK(!zip_path.empty() && std::filesystem::exists(zip_path));
+    CHECK(!zip_path.empty());
+    CHECK(std::filesystem::exists(zip_path));
     VerifyShareZipContents(zip_path);
 #else
     CHECK(zip_path.empty());
@@ -534,7 +534,7 @@ void CheckCrashResumeZipContents(const std::filesystem::path& zip_out)
 }
 #endif
 
-void TestCrashResumeZipAndDismiss()
+TEST_CASE("flight_recorder: crash resume zip and dismiss")
 {
     const std::filesystem::path root = MakeTempDir("resume-bundle");
     const std::filesystem::path bundle = root / "crash-20261215-210000";
@@ -551,7 +551,11 @@ void TestCrashResumeZipAndDismiss()
     CHECK(found.has_value());
     if (found)
     {
-        CHECK(found->has_resume_state && found->resume_state == bundle / "snapshot.bin");
+        CHECK(found->has_resume_state);
+        if (found->has_resume_state)
+        {
+            CHECK(found->resume_state == bundle / "snapshot.bin");
+        }
         CHECK(found->summary.find("SIGABRT") != std::string::npos);
     }
 
@@ -576,19 +580,4 @@ void TestCrashResumeZipAndDismiss()
 }
 
 } // namespace
-
-int RunFlightRecorderTest()
-{
-    TestInputRoundTrip();
-    TestRecordingTimeline();
-    TestDumpBundleAndIdempotency();
-    TestHangWatchdog();
-    TestShareZipSanitizesAndWhitelists();
-    TestCrashResumeZipAndDismiss();
-#if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
-    TestSignalCrashDump();
-#endif
-    return s_failures == 0 ? 0 : 1;
-}
-
 } // namespace engine::test

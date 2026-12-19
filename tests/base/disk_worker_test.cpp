@@ -5,33 +5,21 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <system_error>
 #include <thread>
 #include <vector>
 
-#define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace engine::test
 {
 namespace
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
-
 namespace fs = std::filesystem;
 
-void TestAtomicWriteAndFlush(const fs::path& dir)
+TEST_CASE("disk_worker: atomic write and flush")
 {
+    const fs::path dir = test_util::MakeTempDir("bof3-disk-worker");
     DiskWorker worker;
     worker.Start();
     CHECK(worker.IsRunning());
@@ -44,18 +32,26 @@ void TestAtomicWriteAndFlush(const fs::path& dir)
     worker.Flush();
 
     const auto read_back = core::ReadFileBytes(target);
-    CHECK(read_back.has_value() && *read_back == latest);
+    CHECK(read_back.has_value());
+    if (read_back)
+    {
+        CHECK(*read_back == latest);
+    }
 
     std::atomic<bool> ran_off_main{false};
     const std::thread::id main_id = std::this_thread::get_id();
     CHECK(worker.EnqueueTask([&]() { ran_off_main.store(std::this_thread::get_id() != main_id); }));
     worker.Shutdown();
-    CHECK(!worker.IsRunning());
+    CHECK_FALSE(worker.IsRunning());
     CHECK(ran_off_main.load());
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
 }
 
-void TestWatchedFileChange(const fs::path& dir)
+TEST_CASE("disk_worker: watched file change")
 {
+    const fs::path dir = test_util::MakeTempDir("bof3-disk-worker");
     const fs::path cfg = dir / "bof3.toml";
     CHECK(core::WriteFileAtomic(cfg, std::vector<std::uint8_t>{'a', '\n'}));
 
@@ -66,14 +62,14 @@ void TestWatchedFileChange(const fs::path& dir)
     worker.Flush();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     worker.WatchFile(cfg);
-    CHECK(!worker.ConsumeWatchedFileChanged());
+    CHECK_FALSE(worker.ConsumeWatchedFileChanged());
 
     // Advance mtime explicitly so coarse filesystem timestamps always register a change.
     std::error_code ec;
     const auto old_time = fs::last_write_time(cfg, ec);
-    CHECK(!ec);
+    CHECK_FALSE(static_cast<bool>(ec));
     fs::last_write_time(cfg, old_time + std::chrono::seconds(2), ec);
-    CHECK(!ec);
+    CHECK_FALSE(static_cast<bool>(ec));
 
     bool detected = false;
     // Allow generous headroom over the 500 ms poll interval on contended CI runners; exits on first
@@ -88,29 +84,10 @@ void TestWatchedFileChange(const fs::path& dir)
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     CHECK(detected);
-    CHECK(!worker.ConsumeWatchedFileChanged());
+    CHECK_FALSE(worker.ConsumeWatchedFileChanged());
     worker.Shutdown();
-}
 
-void RunDiskWorkerTests()
-{
-    const fs::path dir = test_util::MakeTempDir("bof3-disk-worker");
-    TestAtomicWriteAndFlush(dir);
-    TestWatchedFileChange(dir);
-    std::error_code ec;
     fs::remove_all(dir, ec);
 }
 } // namespace
-
-int RunDiskWorkerTest()
-{
-    RunDiskWorkerTests();
-    if (g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("disk_worker tests: all passed\n");
-    return 0;
-}
-
 } // namespace engine::test

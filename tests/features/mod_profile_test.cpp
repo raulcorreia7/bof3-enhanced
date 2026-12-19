@@ -4,7 +4,7 @@
 #include "platform/video/video.h"
 
 #include <array>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <string_view>
 
@@ -35,66 +35,71 @@ character = "clear"
 )";
 constexpr unsigned kHdScale = 4U;
 
-bool CheckSaving(const std::filesystem::path& file)
+TEST_CASE("mod_profile: save and restore overrides")
 {
+    const auto folder = test_util::MakeTempDir("bof3-mod-profile");
+    const auto file = folder / "base.toml";
     engine::Settings settings;
-    if (!engine::SaveSettings(file, settings))
-    {
-        return false;
-    }
+    CHECK(engine::SaveSettings(file, settings));
     engine::LaunchOverrides overrides{settings, settings};
     settings.internal_res = 2U;
     overrides.launch = settings;
     engine::ModProfile profile;
-    if (profile.Enabled() || !profile.Enable(kHd, settings, overrides) || !profile.Enabled() ||
-        settings.internal_res != kHdScale || !settings.chroma_smooth ||
-        settings.texture_scale != 2 || !settings.audio_low_pass || settings.audio_character != 2)
-    {
-        return false;
-    }
+    CHECK_FALSE(profile.Enabled());
+    CHECK(profile.Enable(kHd, settings, overrides));
+    CHECK(profile.Enabled());
+    CHECK(settings.internal_res == kHdScale);
+    CHECK(settings.chroma_smooth);
+    CHECK(settings.texture_scale == 2);
+    CHECK(settings.audio_low_pass);
+    CHECK(settings.audio_character == 2);
 
     // A user changes one overridden field and an unrelated field while the profile is active.
     settings.texture_scale = static_cast<int>(kHdScale);
     settings.mute_on_focus_loss = true;
-    if (!engine::SaveSettings(file, settings, &overrides))
-    {
-        return false;
-    }
+    CHECK(engine::SaveSettings(file, settings, &overrides));
     const auto saved = engine::ReadSettings(file);
-    if (saved.internal_res != engine::Settings{}.internal_res || saved.chroma_smooth ||
-        saved.display_effect != 0 || saved.audio_low_pass || saved.audio_character != 0 ||
-        saved.texture_scale != settings.texture_scale || !saved.mute_on_focus_loss)
-    {
-        return false;
-    }
+    CHECK(saved.internal_res == engine::Settings{}.internal_res);
+    CHECK_FALSE(saved.chroma_smooth);
+    CHECK(saved.display_effect == 0);
+    CHECK_FALSE(saved.audio_low_pass);
+    CHECK(saved.audio_character == 0);
+    CHECK(saved.texture_scale == settings.texture_scale);
+    CHECK(saved.mute_on_focus_loss);
     profile.Disable(settings, overrides);
     profile.Disable(settings, overrides);
-    return !profile.Enabled() && settings.internal_res == 2U &&
-           overrides.launch.internal_res == 2U && settings.texture_scale == saved.texture_scale &&
-           settings.mute_on_focus_loss && !settings.chroma_smooth && !settings.audio_low_pass &&
-           settings.audio_character == 0 &&
-           overrides.file.internal_res == engine::Settings{}.internal_res;
+    CHECK_FALSE(profile.Enabled());
+    CHECK(settings.internal_res == 2U);
+    CHECK(overrides.launch.internal_res == 2U);
+    CHECK(settings.texture_scale == saved.texture_scale);
+    CHECK(settings.mute_on_focus_loss);
+    CHECK_FALSE(settings.chroma_smooth);
+    CHECK_FALSE(settings.audio_low_pass);
+    CHECK(settings.audio_character == 0);
+    CHECK(overrides.file.internal_res == engine::Settings{}.internal_res);
+    std::filesystem::remove_all(folder);
 }
 
-bool CheckSavedEdit(const std::filesystem::path& file)
+TEST_CASE("mod_profile: saved edit restores launch value")
 {
+    const auto folder = test_util::MakeTempDir("bof3-mod-profile");
+    const auto file = folder / "edit.toml";
     engine::Settings settings;
     engine::LaunchOverrides overrides{};
     settings.internal_res = 2U;
     engine::ModProfile profile;
-    if (!engine::SaveSettings(file, settings, &overrides) ||
-        !profile.Enable("schema_version = 2\n[display.resolution]\ninternal_res = 1\n", settings,
-                        overrides) ||
-        !engine::SaveSettings(file, settings, &overrides))
-    {
-        return false;
-    }
+    CHECK(engine::SaveSettings(file, settings, &overrides));
+    CHECK(profile.Enable("schema_version = 2\n[display.resolution]\ninternal_res = 1\n", settings,
+                         overrides));
+    CHECK(engine::SaveSettings(file, settings, &overrides));
     profile.Disable(settings, overrides);
-    return engine::ReadSettings(file).internal_res == 2U && settings.internal_res == 2U &&
-           overrides.file.internal_res == engine::Settings{}.internal_res;
+    CHECK(engine::ReadSettings(file).internal_res == 2U);
+    CHECK(settings.internal_res == 2U);
+    CHECK(overrides.file.internal_res == engine::Settings{}.internal_res);
+    std::filesystem::remove_all(folder);
 }
 
-bool CheckCanonicalProfile()
+TEST_CASE("mod_profile: canonical fields")
 {
     engine::Settings settings;
     engine::LaunchOverrides overrides{settings, settings};
@@ -112,22 +117,26 @@ glow_colors = [0xC073FF, 0xFFE593]
 low_pass = true
 character = "warm"
 )";
-    if (!profile.Enable(kCanonical, settings, overrides) || !profile.Enabled() ||
-        settings.internal_res != kHdScale || settings.texture_scale != 2 ||
-        settings.display_effect != static_cast<int>(frontend::DisplayEffect::SelectiveGlow) ||
-        settings.glow_colors[0] != 0xC073FF || settings.glow_colors[1] != 0xFFE593 ||
-        !settings.audio_low_pass || settings.audio_character != 1)
-    {
-        return false;
-    }
+    CHECK(profile.Enable(kCanonical, settings, overrides));
+    CHECK(profile.Enabled());
+    CHECK(settings.internal_res == kHdScale);
+    CHECK(settings.texture_scale == 2);
+    CHECK(settings.display_effect == static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
+    CHECK(settings.glow_colors[0] == 0xC073FF);
+    CHECK(settings.glow_colors[1] == 0xFFE593);
+    CHECK(settings.audio_low_pass);
+    CHECK(settings.audio_character == 1);
     profile.Disable(settings, overrides);
-    return !profile.Enabled() && settings.internal_res == engine::Settings{}.internal_res &&
-           settings.texture_scale == 0 && settings.display_effect == 0 &&
-           settings.glow_colors == engine::Settings{}.glow_colors && !settings.audio_low_pass &&
-           settings.audio_character == 0;
+    CHECK_FALSE(profile.Enabled());
+    CHECK(settings.internal_res == engine::Settings{}.internal_res);
+    CHECK(settings.texture_scale == 0);
+    CHECK(settings.display_effect == 0);
+    CHECK(settings.glow_colors == engine::Settings{}.glow_colors);
+    CHECK_FALSE(settings.audio_low_pass);
+    CHECK(settings.audio_character == 0);
 }
 
-bool CheckSwitch()
+TEST_CASE("mod_profile: switching profiles")
 {
     engine::Settings settings;
     engine::LaunchOverrides overrides{};
@@ -138,30 +147,27 @@ internal_res = 2
 [display]
 look_preset = "modern_hd"
 )";
-    if (!profile.Enable(kSwitch, settings, overrides) || settings.internal_res != 2U ||
-        !settings.color_24bit)
-    {
-        return false;
-    }
+    CHECK(profile.Enable(kSwitch, settings, overrides));
+    CHECK(settings.internal_res == 2U);
+    CHECK(settings.color_24bit);
     settings.internal_res = kHdScale;
-    if (!profile.Enable("schema_version = 2\n[display.accessibility]\nflash_reduction=true",
-                        settings, overrides) ||
-        !settings.flash_reduction || settings.color_24bit || overrides.launch.color_24bit)
-    {
-        return false;
-    }
+    CHECK(profile.Enable("schema_version = 2\n[display.accessibility]\nflash_reduction=true",
+                         settings, overrides));
+    CHECK(settings.flash_reduction);
+    CHECK_FALSE(settings.color_24bit);
+    CHECK_FALSE(overrides.launch.color_24bit);
     profile.Disable(settings, overrides);
-    return !settings.flash_reduction && settings.internal_res == kHdScale &&
-           settings.present_shader == engine::Settings{}.present_shader;
+    CHECK_FALSE(settings.flash_reduction);
+    CHECK(settings.internal_res == kHdScale);
+    CHECK(settings.present_shader == engine::Settings{}.present_shader);
 }
 
-bool CheckGlow(const std::filesystem::path& file)
+TEST_CASE("mod_profile: glow color persistence")
 {
-    if (!engine::UpdateConfigSection(file, "display.atmosphere",
-                                     "glow_colors = [0x123456, 0x222222, 0x333333]"))
-    {
-        return false;
-    }
+    const auto folder = test_util::MakeTempDir("bof3-mod-profile");
+    const auto file = folder / "glow.toml";
+    CHECK(engine::UpdateConfigSection(file, "display.atmosphere",
+                                      "glow_colors = [0x123456, 0x222222, 0x333333]"));
     constexpr std::array<int, 4> kUser{0x123456, 0x222222, 0x333333, -1};
     constexpr std::array<int, 4> kPack{0xC073FF, 0xFFE593, -1, -1};
     engine::Settings settings = engine::ReadSettings(file);
@@ -173,22 +179,22 @@ display_effect = "selective_glow"
 [display.atmosphere]
 glow_colors = [0xC073FF, 0xFFE593]
 )";
-    if (!profile.Enable(kGlow, settings, overrides) || settings.glow_colors != kPack ||
-        settings.display_effect == 0 || !engine::SaveSettings(file, settings, &overrides))
-    {
-        return false;
-    }
+    CHECK(profile.Enable(kGlow, settings, overrides));
+    CHECK(settings.glow_colors == kPack);
+    CHECK(settings.display_effect != 0);
+    CHECK(engine::SaveSettings(file, settings, &overrides));
     const auto saved = engine::ReadSettings(file);
-    if (saved.glow_colors != kUser || saved.display_effect != 0 ||
-        !profile.Enable("schema_version = 2\n[display.atmosphere]\nglow_colors = []", settings,
-                        overrides) ||
-        settings.glow_colors != engine::Settings{}.glow_colors || settings.display_effect != 0)
-    {
-        return false;
-    }
+    CHECK(saved.glow_colors == kUser);
+    CHECK(saved.display_effect == 0);
+    CHECK(profile.Enable("schema_version = 2\n[display.atmosphere]\nglow_colors = []", settings,
+                         overrides));
+    CHECK(settings.glow_colors == engine::Settings{}.glow_colors);
+    CHECK(settings.display_effect == 0);
     profile.Disable(settings, overrides);
-    return settings.glow_colors == kUser && overrides.launch.glow_colors == kUser &&
-           settings.display_effect == 0;
+    CHECK(settings.glow_colors == kUser);
+    CHECK(overrides.launch.glow_colors == kUser);
+    CHECK(settings.display_effect == 0);
+    std::filesystem::remove_all(folder);
 }
 
 constexpr auto kBad = std::to_array<std::string_view>({
@@ -233,40 +239,23 @@ constexpr auto kBad = std::to_array<std::string_view>({
     "schema_version = 2\n[display.atmosphere]\nglow_colors = [1]\nextra = 2",
 });
 
-bool CheckRejection()
+TEST_CASE("mod_profile: rejects invalid profiles")
 {
     engine::Settings settings;
     engine::LaunchOverrides overrides{};
     engine::ModProfile profile;
-    if (!profile.Enable(kHd, settings, overrides))
-    {
-        return false;
-    }
+    CHECK(profile.Enable(kHd, settings, overrides));
     for (const auto text : kBad)
     {
-        if (profile.Enable(text, settings, overrides) || !profile.Enabled() ||
-            settings.internal_res != kHdScale || overrides.launch.internal_res != kHdScale ||
-            !settings.audio_low_pass || overrides.launch.audio_character != 2)
-        {
-            return false;
-        }
+        CHECK_FALSE(profile.Enable(text, settings, overrides));
+        CHECK(profile.Enabled());
+        CHECK(settings.internal_res == kHdScale);
+        CHECK(overrides.launch.internal_res == kHdScale);
+        CHECK(settings.audio_low_pass);
+        CHECK(overrides.launch.audio_character == 2);
     }
     profile.Disable(settings, overrides);
-    return settings.internal_res == engine::Settings{}.internal_res &&
-           overrides.launch.internal_res == engine::Settings{}.internal_res;
+    CHECK(settings.internal_res == engine::Settings{}.internal_res);
+    CHECK(overrides.launch.internal_res == engine::Settings{}.internal_res);
 }
-}
-
-int main()
-{
-    const auto folder = test_util::MakeTempDir("bof3-mod-profile");
-    const bool saved = CheckSaving(folder / "base.toml") && CheckSavedEdit(folder / "edit.toml") &&
-                       CheckGlow(folder / "glow.toml") && CheckCanonicalProfile();
-    std::filesystem::remove_all(folder);
-    if (!saved || !CheckSwitch() || !CheckRejection())
-    {
-        std::fputs("Profile persistence, switching or validation failed\n", stderr);
-        return 1;
-    }
-    return 0;
 }
