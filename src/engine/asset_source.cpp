@@ -814,10 +814,11 @@ std::optional<std::string> AssetSource::NormalizePath(std::string_view path)
     std::string_view remaining = path;
     while (!remaining.empty())
     {
-        const auto* const sep = std::ranges::find_if(remaining, IsSeparator);
+        const auto sep = std::ranges::find_if(remaining, IsSeparator);
         const auto len = static_cast<std::size_t>(sep - remaining.begin());
         const std::string_view part = remaining.substr(0U, len);
-        remaining.remove_prefix(std::min(remaining.size(), len + 1U));
+        remaining.remove_prefix(
+            std::min<std::size_t>(static_cast<std::size_t>(remaining.size()), len + 1U));
         if (part.empty() || part == "." || part == "..")
         {
             return std::nullopt;

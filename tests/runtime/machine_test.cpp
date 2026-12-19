@@ -41,15 +41,15 @@
 #include <vector>
 
 #if defined(_WIN32) || defined(__SANITIZE_ADDRESS__)
-  #define BOF3_COUNT_FRAME_ALLOCS 0
+  #define COUNT_FRAME_ALLOCS 0
 #elif defined(__has_feature)
   #if __has_feature(address_sanitizer)
-    #define BOF3_COUNT_FRAME_ALLOCS 0
+    #define COUNT_FRAME_ALLOCS 0
   #else
-    #define BOF3_COUNT_FRAME_ALLOCS 1
+    #define COUNT_FRAME_ALLOCS 1
   #endif
 #else
-  #define BOF3_COUNT_FRAME_ALLOCS 1
+  #define COUNT_FRAME_ALLOCS 1
 #endif
 
 namespace
@@ -58,7 +58,7 @@ std::atomic<bool> s_count_allocs{false};
 std::atomic<std::size_t> s_alloc_count{0U};
 } // namespace
 
-#if BOF3_COUNT_FRAME_ALLOCS
+#if COUNT_FRAME_ALLOCS
 void* operator new(std::size_t size)
 {
     if (s_count_allocs.load(std::memory_order_relaxed))

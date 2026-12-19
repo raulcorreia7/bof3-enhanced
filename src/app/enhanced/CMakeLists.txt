@@ -6,7 +6,7 @@ if(TARGET bof3_engine)
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES game_main.h
     )
-    if(BOF3_HAS_SDL)
+    if(ENHANCED_HAS_SDL)
         target_sources(
             bof3_engine
             PRIVATE
@@ -18,11 +18,11 @@ if(TARGET bof3_engine)
     endif()
 endif()
 
-if(NOT BOF3_BUILD_GAME)
+if(NOT ENHANCED_BUILD_GAME)
     return()
 endif()
 
-if(NOT BOF3_HAS_SDL)
+if(NOT ENHANCED_HAS_SDL)
     add_executable(bof3-classic-headless ../headless.cpp)
     if(
         CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED

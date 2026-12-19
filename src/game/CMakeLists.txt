@@ -22,7 +22,7 @@ target_link_libraries(
     PRIVATE bof3_toml bof3_warnings
 )
 
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     add_library(
         bof3_game
         STATIC
@@ -74,7 +74,7 @@ if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
     endif()
 endif()
 
-if(BOF3_HAS_SDL)
+if(ENHANCED_HAS_SDL)
     add_library(bof3_game_ui_skin STATIC ui_skin.cpp)
     target_sources(
         bof3_game_ui_skin
@@ -87,7 +87,7 @@ if(BOF3_HAS_SDL)
     target_link_libraries(bof3_game_ui_skin PUBLIC bof3_machine PRIVATE bof3_game bof3_warnings)
 endif()
 
-if(NOT BOF3_BUILD_GAME)
+if(NOT ENHANCED_BUILD_GAME)
     return()
 endif()
 
@@ -324,7 +324,7 @@ target_include_directories(bof3_data_tables PRIVATE "${PROJECT_SOURCE_DIR}/src/a
 target_link_libraries(bof3_data_tables PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_data_tables PRIVATE ${_port_game_c_args})
 
-if(BOF3_HAS_SDL AND BOF3_ENHANCED)
+if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     add_library(bof3_title_menu OBJECT title/title_menu.c)
     if(TARGET modding)
         target_sources(bof3_title_menu PRIVATE mod_records.c)
@@ -385,7 +385,7 @@ set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQU
 target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
 
-if(BOF3_HAS_SDL)
+if(ENHANCED_HAS_SDL)
     add_library(bof3_gameplay STATIC cheats/gameplay.cpp)
     add_library(bof3_qol_hud OBJECT qol_hud.c)
     set_target_properties(bof3_qol_hud PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)

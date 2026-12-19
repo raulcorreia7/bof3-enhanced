@@ -1,4 +1,4 @@
-#if defined(BOF3_TEST_CPU_VIDEO)
+#if defined(TEST_CPU_VIDEO)
 
   #include "console/gpu/video.h"
 
