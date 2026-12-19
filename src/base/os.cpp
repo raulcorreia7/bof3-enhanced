@@ -920,6 +920,7 @@ void SetProcessError(std::string* error_out, std::string_view message)
     }
 }
 
+#if !CORE_PLATFORM_WINDOWS
 std::vector<std::string> BuildRelaunchArgv(const std::filesystem::path& executable,
                                            const std::vector<std::string>& args)
 {
@@ -932,8 +933,7 @@ std::vector<std::string> BuildRelaunchArgv(const std::filesystem::path& executab
     }
     return argv;
 }
-
-#if CORE_PLATFORM_WINDOWS
+#else
 std::wstring WideFromUtf8(std::string_view text)
 {
     if (text.empty())
