@@ -44,10 +44,10 @@ caches and package installs when `runner.environment == 'self-hosted'`.
 
 - The Android image carries the licensed SDK/NDK under `/opt/android-sdk`; builds run with
   `ANDROID_HOME` and `ANDROID_NDK_HOME` already set.
-- MSVC runs on the `bof3-msvc` profile. The licensed MSVC tree is mounted at `/opt/msvc`; no
-  Microsoft binaries are baked into the image.
-- macOS runs on the `bof3-macos` profile with `osxcross`. The Apple SDK is mounted at runtime under
-  `/opt/osxcross/SDK/MacOSX*.sdk`; no Apple SDK is baked into the image.
+- MSVC runs on a dedicated self-hosted MSVC runner. The licensed MSVC tree is mounted at
+  `/opt/msvc`; no Microsoft binaries are baked into the image.
+- macOS runs on a dedicated self-hosted macOS runner with `osxcross`. The Apple SDK is mounted at
+  runtime under `/opt/osxcross/SDK/MacOSX*.sdk`; no Apple SDK is baked into the image.
 
 ## Known limits
 

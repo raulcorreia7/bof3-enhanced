@@ -624,7 +624,7 @@ jobs:
       - name: Check licensed MSVC toolchain is mounted
         run: |
           test -d /opt/msvc/bin/x64 || {
-            echo "::error title=Licensed MSVC tree missing::Mount the licensed MSVC toolchain at /opt/msvc (bof3-msvc profile)." >&2
+            echo "::error title=Licensed MSVC tree missing::Mount the licensed MSVC toolchain at /opt/msvc." >&2
             exit 1
           }
       - name: Configure, build and test (windows-x64-msvc-wine, BOF3_GAME=ON)

@@ -146,9 +146,15 @@ jobs:
   build-linux-arm64:
     needs: prepare
     if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
-    name: build (linux-arm64)
+    name: build (${{ matrix.target }})
     runs-on: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-arm64
+            preset: linux-arm64-release
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
@@ -161,10 +167,11 @@ jobs:
       - name: Build, test, package and verify
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: tools/release_build.sh linux-arm64 enhanced
+          TARGET: ${{ matrix.target }}
+        run: tools/release_build.sh "$TARGET" enhanced
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bof3-linux-arm64
+          name: bof3-${{ matrix.target }}
           path: out/*
           if-no-files-found: error
           retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
