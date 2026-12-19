@@ -13,7 +13,8 @@ concurrency:
 
 jobs:
   arm64:
-    runs-on: ubuntu-latest
+    if: vars.SELF_HOSTED_ANDROID_RUNNER != ''
+    runs-on: ${{ vars.SELF_HOSTED_ANDROID_RUNNER }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,27 +23,29 @@ jobs:
       - name: Fetch pinned dependencies
         run: |
           tools/bootstrap.sh
-          ndk=$(sed -n 's/^ANDROID_NDK_VERSION := //p' Makefile)
-          sdkmgr="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmgr" "platforms;android-35" "build-tools;35.0.0" "ndk;$ndk" >/dev/null
-          python3 -m venv build/py
-          build/py/bin/pip install pyyaml
+          test -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       - name: Test disc import
         run: make android-test
       - name: Build Enhanced Android arm64 APK
-        run: |
-          make android JOBS=3 \
-            ANDROID_PYTHON="$PWD/build/py/bin/python" \
-            ANDROID_NDK_HOME='$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)'
+        run: make android JOBS=2 ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
+      - name: Build Enhanced Android x86_64 APK
+        run: make android JOBS=2 ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3
       - name: Checksums
         run: |
-          mkdir -p build/android-dist
+          mkdir -p build/android-dist build/android-dist-x86_64
           cp build/android-arm64-v8a/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
-          cd build/android-dist
-          sha256sum bof3-*.apk > SHA256SUMS-android.txt
+          cp build/android-x86_64/bof3-enhanced-x86_64-*.apk build/android-dist-x86_64/
+          (cd build/android-dist && sha256sum bof3-*.apk > SHA256SUMS-android.txt)
+          (cd build/android-dist-x86_64 && sha256sum bof3-*.apk > SHA256SUMS-android-x86_64.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-arm64
           path: build/android-dist/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-x86_64
+          path: build/android-dist-x86_64/
           if-no-files-found: error
           retention-days: 30
