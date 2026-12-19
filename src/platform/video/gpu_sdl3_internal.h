@@ -774,6 +774,7 @@ struct GpuTexScaleCache
     Uint32 tex_scale_transfer_bytes = 0U;
     Uint32 tex_scale_transfer_used = 0U;
     bool tex_scale_transfer_cycle = true;
+    unsigned tex_scale_frame_misses = 0U;
     std::vector<std::uint32_t> tex_scale_src_scratch;
     std::vector<std::uint32_t> tex_scale_mid_scratch;
     std::vector<std::uint32_t> tex_scale_dst_scratch;

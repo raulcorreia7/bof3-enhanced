@@ -1002,8 +1002,8 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     // Long paced waits sleep coarsely first so the CPU can rest between wakeups,
     // then SDL_DelayPrecise lands the final milliseconds against the entry deadline
     // so OS timer coalescing does not starve the audio ring or jitter pacing.
-    constexpr std::int64_t kPreciseTailNs = 1'500'000;
-    constexpr std::int64_t kHybridSleepThresholdNs = 2'000'000;
+    constexpr std::int64_t kPreciseTailNs = 500'000;
+    constexpr std::int64_t kHybridSleepThresholdNs = 1'000'000;
     if (sleep_ns > kHybridSleepThresholdNs)
     {
         const std::uint64_t deadline_ns = SDL_GetTicksNS() + static_cast<std::uint64_t>(sleep_ns);
@@ -1267,16 +1267,19 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     const bool idle_allowed = allow_idle_present && MotionInterpolationModeValue() > 0 &&
                               target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
-    // When driver VSync already caps presentation at or below target_hz, avoid a competing
-    // software deadline that phase-beats against hardware VBlank and drops frames.
+    // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
+    // or above the console VBlank rate, every simulated VBlank can present without exceeding
+    // target_hz; gating on a software deadline would only phase-beat and drop frames.
     constexpr double kVsyncMatchRatio = 0.98;
+    constexpr double kConsoleMatchRatio = 0.995;
     const bool vsync_caps_rate =
         driver_vsync && m_display_hz > 0.0 && target_hz >= m_display_hz * kVsyncMatchRatio;
+    const bool console_caps_rate = target_hz >= console_hz * kConsoleMatchRatio;
     const bool due = vsync_caps_rate || m_next_present_tp == SteadyTp{} ||
                      NsBetween(out.sim_start, m_next_present_tp) <= kFramePresentToleranceNs;
     if (out.vblanks > 0U)
     {
-        out.present = due;
+        out.present = console_caps_rate || due;
         return;
     }
     out.present = idle_allowed && due;

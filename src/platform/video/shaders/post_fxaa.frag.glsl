@@ -85,17 +85,20 @@ void main()
     bool reached1 = abs(end1) >= gradScaled;
     bool reached2 = abs(end2) >= gradScaled;
 
-    for (int i = 0; i < 8 && !(reached1 && reached2); ++i)
+    // Progressive FXAA 3.11 step schedule: 16.5px edge reach in 5 iterations instead of 8.
+    const float kSteps[5] = float[5](1.0, 1.5, 2.0, 4.0, 8.0);
+    for (int i = 0; i < 5 && !(reached1 && reached2); ++i)
     {
+        vec2 delta = offset * kSteps[i];
         if (!reached1)
         {
-            pos1 -= offset;
+            pos1 -= delta;
             end1 = Luma(SampleClamped(pos1, minTexel, maxTexel, invTexSize)) - lumaLocalAvg;
             reached1 = abs(end1) >= gradScaled;
         }
         if (!reached2)
         {
-            pos2 += offset;
+            pos2 += delta;
             end2 = Luma(SampleClamped(pos2, minTexel, maxTexel, invTexSize)) - lumaLocalAvg;
             reached2 = abs(end2) >= gradScaled;
         }
