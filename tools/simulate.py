@@ -1336,8 +1336,8 @@ def _parse_bundle_metadata(backtrace_path: Path) -> tuple[int, bool, str | None]
             fast_cd = line.split(":", 1)[1].strip().lower() == "true"
         elif line.startswith("rng_mode:"):
             tail = line.split(":", 1)[1].strip().lower()
-            if tail in ("original", "permuted", "xoshiro"):
-                rng_mode = tail
+            if tail in ("original", "modern", "permuted", "xoshiro"):
+                rng_mode = "modern" if tail != "original" else "original"
     return vsync, fast_cd, rng_mode
 
 

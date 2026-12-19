@@ -128,7 +128,7 @@ help = "Shorten audio cue tails."
   ID and cannot be combined with `parent` or both placement spellings.
 - Allowed placement targets are the player settings pages: **Play**, **Gameplay**, **Speed**, **Game
   Fixes**, **Quality of Life**, **Recovery**, **Cheats & Assists**, **Party Editor**, **Cheats**
-  subpages, **Display**, **Rendering**, **Screen Filters**, **Color**, **HUD**, **Experimental**,
+  subpages, **Display**, **Rendering**, **Screen Filters**, **Color**, **HUD**, **Atmosphere**,
   **Audio**, **Controls**, its **Prompts/Controller/Keyboard/Sticks/Quick Wheel** subpages.
   Unsupported or privileged targets are ignored and the row stays on the pack's page.
 - A `page` row with `placement` becomes a child page under that target and adds a link to it. Rows

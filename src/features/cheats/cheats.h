@@ -13,6 +13,10 @@ namespace engine
 inline constexpr int kMinCheatMultiplier = 1;
 inline constexpr int kMaxCheatMultiplier = 100;
 inline constexpr int kMaxFishMultiplier = 10;
+inline constexpr int kApCostPercentMin = 0;
+inline constexpr int kApCostPercentMax = 200;
+inline constexpr int kApCostPercentDefault = 100;
+inline constexpr int kApCostPercentStep = 25;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct TurboConfirm

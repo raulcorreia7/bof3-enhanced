@@ -64,8 +64,7 @@ struct VBlankStep
 enum class RngMode : std::uint8_t
 {
     Original = 0,
-    Permuted = 1,
-    XoshiroMix = 2,
+    Modern = 1,
 };
 
 struct StartSnapshot
@@ -116,33 +115,14 @@ public:
 
     void SetRngMode(RngMode mode) noexcept
     {
-        switch (mode)
-        {
-        case RngMode::Permuted:
-            m_console.events.SetRngBackend(psx::RngBackend::Permuted);
-            break;
-        case RngMode::XoshiroMix:
-            m_console.events.SetRngBackend(psx::RngBackend::XoshiroMix);
-            break;
-        case RngMode::Original:
-        default:
-            m_console.events.SetRngBackend(psx::RngBackend::Original);
-            break;
-        }
+        m_console.events.SetRngBackend(mode == RngMode::Modern ? psx::RngBackend::Modern
+                                                               : psx::RngBackend::Original);
     }
 
     [[nodiscard]] RngMode GetRngMode() const noexcept
     {
-        switch (m_console.events.GetRngBackend())
-        {
-        case psx::RngBackend::Permuted:
-            return RngMode::Permuted;
-        case psx::RngBackend::XoshiroMix:
-            return RngMode::XoshiroMix;
-        case psx::RngBackend::Original:
-        default:
-            return RngMode::Original;
-        }
+        return m_console.events.GetRngBackend() == psx::RngBackend::Modern ? RngMode::Modern
+                                                                           : RngMode::Original;
     }
 
     [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);

@@ -21,8 +21,7 @@ inline constexpr std::uint64_t kPalRateDen = 314ULL * 3406ULL;
 enum class RngBackend : std::uint8_t
 {
     Original = 0,
-    Permuted = 1,
-    XoshiroMix = 2,
+    Modern = 1,
 };
 
 // Maps the just-advanced retail seed to a 15-bit roll (PsyQ RAND_MAX).
@@ -162,8 +161,7 @@ private:
     };
 
     static int MixOriginal(std::uint32_t seed) noexcept;
-    static int MixPermuted(std::uint32_t seed) noexcept;
-    static int MixXoshiro(std::uint32_t seed) noexcept;
+    static int MixModern(std::uint32_t seed) noexcept;
 
     [[nodiscard]] std::uint32_t NowUs() const;
     [[nodiscard]] std::uint32_t CounterClock(std::size_t index, std::int32_t mode) const;

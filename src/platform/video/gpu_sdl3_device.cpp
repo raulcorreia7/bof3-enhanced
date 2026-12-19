@@ -824,9 +824,10 @@ void ConfigureVSync(double target_fps)
         return;
     }
     const double detected = DetectDisplayRefreshHz();
-    if (target_fps > 0.0 && std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
+    if (ActiveGpu().present.vsync_mode != PSYZ_VSYNC_ON && target_fps > 0.0 &&
+        std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
     {
-        SetDriverVsync(false, false);
+        SetDriverVsync(false, true);
         ActiveGpu().present.use_driver_vsync = false;
         core::Log::Info(
             "psyz", "display {:.2f} Hz differs from sim target {:.2f} Hz; using software pacing",

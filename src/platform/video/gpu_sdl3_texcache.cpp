@@ -853,14 +853,9 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
     return InsertCacheEntry(gpu, key, std::move(tex), entry_bytes);
 }
 
-std::uint8_t TextureAlgorithm(int setting, bool isolated)
+std::uint8_t TextureAlgorithm(int /*setting*/, bool /*isolated*/)
 {
-    auto algo = static_cast<TextureScaleAlgo>(setting);
-    if (algo == TextureScaleAlgo::Adaptive)
-    {
-        algo = isolated ? TextureScaleAlgo::Mmpx : TextureScaleAlgo::OmniScale;
-    }
-    return static_cast<std::uint8_t>(algo);
+    return static_cast<std::uint8_t>(TextureScaleAlgo::Mmpx);
 }
 
 SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVertex& v,

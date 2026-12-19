@@ -32,8 +32,6 @@ inline constexpr float kNtscVBlankHz = 59.94F;
 inline constexpr float kPalVBlankHz = 50.0F;
 inline constexpr float kFrameSpikeFactor = 1.5F;
 
-inline constexpr int kMetricsHudSimple = 1;
-
 struct RuntimeMetrics
 {
     const MetricsTracker* tracker = nullptr;

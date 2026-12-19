@@ -1,7 +1,11 @@
 #pragma once
 
+#include "console/spu/audio.h"
+
 #include "api/runtime/gameplay.h"
+#include "base/clock.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/video_settings.h"
 #include "features/cheats/cheats.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
@@ -19,8 +23,13 @@
 namespace engine
 {
 class PackSet;
+struct SettingSpec;
 
 inline constexpr unsigned kMaxInternalResSetting = 8U;
+inline constexpr unsigned kAutoInternalRes = 0U;
+inline constexpr unsigned kInternalRes1x = 1U;
+inline constexpr unsigned kInternalRes2x = 2U;
+inline constexpr unsigned kInternalRes4x = 4U;
 inline constexpr int kDefaultHudOpacity = 45;
 inline constexpr unsigned kUncappedFastForwardSpeed = 0U;
 inline constexpr unsigned kDefaultFastForwardSpeed = 4U;
@@ -31,6 +40,12 @@ inline constexpr int kDefaultHangTimeoutSec = 20;
 inline constexpr int kDefaultRewindMemoryMb = 32;
 inline constexpr int kMinRewindMemoryMb = 8;
 inline constexpr int kMaxRewindMemoryMb = 256;
+inline constexpr int kFrameLimitFollowVsync = core::kFrameLimitFollowVsync;
+inline constexpr int kFrameLimitAdaptive = core::kFrameLimitAdaptive;
+inline constexpr int kFrameLimitUnlimited = core::kFrameLimitUnlimited;
+inline constexpr int kMinExplicitFrameLimitFps = core::kMinExplicitFrameLimitFps;
+inline constexpr int kMaxExplicitFrameLimitFps = core::kMaxExplicitFrameLimitFps;
+inline constexpr int kSettingsSchemaVersion = 2;
 inline constexpr std::array<int, machine::kMaxSortLists> kDefaultSortOrders = []() constexpr
 {
     std::array<int, machine::kMaxSortLists> values{};
@@ -131,9 +146,25 @@ Options ParseOptions(int argc, char** argv);
 void LoadPacks(Options& options);
 #endif
 
-inline constexpr int kDefaultAspectMode = 0;
-inline constexpr int kDefaultWidescreenMode = 4;
-inline constexpr int kDefaultTexturePolicy = 3;
+enum class WidescreenMode : int
+{
+    Off = 0,
+    Aspect16x10 = 1,
+    Aspect16x9 = 2,
+    Aspect21x9 = 3,
+    Auto = 4,
+    Aspect18x9 = 5,
+};
+
+inline constexpr int kDefaultAspectMode = static_cast<int>(frontend::AspectMode::ConsolePar);
+inline constexpr int kDefaultWidescreenMode = static_cast<int>(WidescreenMode::Auto);
+inline constexpr int kDefaultTexturePolicy = static_cast<int>(frontend::TexturePolicy::All);
+inline constexpr unsigned kDefaultInternalRes = kInternalRes1x;
+inline constexpr int kFastForwardAudioTimeStretch =
+    static_cast<int>(psx::FastForwardAudioMode::TimeStretch);
+inline constexpr int kFastForwardAudioPitchShift =
+    static_cast<int>(psx::FastForwardAudioMode::PitchShift);
+inline constexpr int kFastForwardAudioMute = static_cast<int>(psx::FastForwardAudioMode::Mute);
 inline constexpr int kDefaultLightIntensity = 65;
 inline constexpr int kDefaultLightReach = 80;
 inline constexpr int kDefaultShadowStrength = 80;
@@ -143,7 +174,7 @@ inline constexpr std::size_t kRadialSlotCount = 6UZ;
 struct Settings
 {
     std::filesystem::path disc;
-    unsigned internal_res = 0U;
+    unsigned internal_res = kDefaultInternalRes;
     unsigned window_width = 0;
     unsigned window_height = 0;
     std::string log_level{};
@@ -153,17 +184,16 @@ struct Settings
     int aspect_mode = kDefaultAspectMode;
     int widescreen_mode = kDefaultWidescreenMode;
     bool linear_filter = false;
-    int present_shader = 1;
-    int tex_3d_filter = 0;
-    int texture_scale = 0;
-    int texture_scale_algo = 0;
+    int present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
+    int tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
+    int texture_scale = static_cast<int>(frontend::TextureScale::Off);
     int texture_policy = kDefaultTexturePolicy;
-    int aa_mode = 0;
-    int dither_mode = 0;
+    int aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
+    int dither_mode = static_cast<int>(frontend::DitherMode::Auto);
     bool color_24bit = false;
     bool chroma_smooth = false;
-    int post_aa_mode = 0;
-    int display_effect = 0;
+    int post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
+    int display_effect = static_cast<int>(frontend::DisplayEffect::None);
     int radiance_cascades = 0;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
@@ -183,14 +213,14 @@ struct Settings
     bool scene_detail = false;
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
     bool flash_reduction = false;
-    int vsync_mode = 1;
-    int metrics_hud_mode = 0;
-    bool show_fps = false;
+    int vsync_mode = frontend::kVsyncOff;
+    int frame_limit = kFrameLimitFollowVsync;
+    int metrics_hud_mode = kMetricsHudOff;
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;
-    bool precise_geometry = true;
-    int motion_interpolation = 0;
+    bool precise_geometry = false;
+    int motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off);
 
     float volume = 1.0F;
     float music_volume = 1.0F;
@@ -207,7 +237,7 @@ struct Settings
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;
     bool fast_forward_toggle = false;
     bool battle_fast_forward = false;
-    int fast_forward_audio = 0;
+    int fast_forward_audio = kFastForwardAudioTimeStretch;
     bool rewind_enabled = false;
     int rewind_memory_mb = kDefaultRewindMemoryMb;
     int glyph_style = 0;
@@ -272,6 +302,9 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
 
 bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
                          std::string_view section_toml);
+
+int MatchSettingChoiceToken(const SettingSpec& spec, std::string_view text);
+int MatchSettingChoiceIntValue(const SettingSpec& spec, std::int64_t raw);
 
 bool ApplySettingAssignment(Settings& settings, std::string_view assignment,
                             std::string* error_out = nullptr);

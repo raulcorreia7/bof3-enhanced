@@ -42,6 +42,11 @@ constexpr float kLowPassCutoffHz = 8000.0F;
 constexpr float kLowPassMixStep = 1.0F / 64.0F;
 constexpr float kMinS16Float = -32768.0F;
 constexpr float kMaxS16Float = 32767.0F;
+constexpr double kTimeStretchRatioEpsilon = psx::AudioRingResampler::kTimeStretchRatioEpsilon;
+constexpr double kUnityRatio = 1.0;
+constexpr int kFastForwardAudioTimeStretch =
+    static_cast<int>(psx::FastForwardAudioMode::TimeStretch);
+constexpr int kFastForwardAudioMute = static_cast<int>(psx::FastForwardAudioMode::Mute);
 
 static_assert(std::atomic<bool>::is_always_lock_free,
               "audio callback requires lock-free bool atomics");
@@ -437,28 +442,32 @@ void AudioOut::Close()
     m_initialized = false;
 }
 
-bool AudioOut::PrepareSpeedMode(unsigned ff_substeps, int mode)
+bool AudioOut::PrepareSpeedMode(double ff_substeps, int mode)
 {
-    const bool silence = ff_substeps == 0U || (ff_substeps > 1U && mode == 2);
+    const bool silence =
+        ff_substeps <= 0.0 ||
+        (ff_substeps > (kUnityRatio + kTimeStretchRatioEpsilon) && mode == kFastForwardAudioMute);
     if (silence)
     {
         // Uncapped/loading turbo cannot follow real time, and Mute is the explicit
         // fast-forward policy: fade out and discard stale pre-speed audio.
         if (!m_speed_muted.exchange(true, std::memory_order_acq_rel))
         {
-            CORE_TRACE_EVENT("audio_silence", "factor={} mode={}", ff_substeps, mode);
+            CORE_TRACE_EVENT("audio_silence", "factor={:.3f} mode={}", ff_substeps, mode);
         }
         return false;
     }
     if (m_speed_muted.exchange(false, std::memory_order_acq_rel))
     {
-        m_resampler.Flush();
-        CORE_TRACE_EVENT("audio_resume", "factor={} mode={}", ff_substeps, mode);
+        // Keep the resampler history and prefill only a short recovery window
+        // instead of flushing to ~50ms of silence.
+        m_resampler.RequestRecovery();
+        CORE_TRACE_EVENT("audio_resume", "factor={:.3f} mode={}", ff_substeps, mode);
     }
     return true;
 }
 
-void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned ff_substeps)
+void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double ff_substeps)
 {
     if (!m_stream || m_paused.load(std::memory_order_acquire) || stereo_samples.empty())
     {
@@ -470,15 +479,18 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned
     {
         return;
     }
-    if (ff_substeps > 1U)
+    if (ff_substeps > (kUnityRatio + kTimeStretchRatioEpsilon))
     {
-        if (mode == 0)
+        if (mode == kFastForwardAudioTimeStretch)
         {
             (void)m_resampler.PushTimeStretched(stereo_samples.data(), frames, ff_substeps);
         }
         else
         {
-            (void)m_resampler.PushDecimated(stereo_samples.data(), frames, ff_substeps);
+            const unsigned factor = static_cast<unsigned>(
+                std::max(static_cast<double>(psx::AudioRingResampler::kMinPitchShiftFactor),
+                         std::round(ff_substeps)));
+            (void)m_resampler.PushDecimated(stereo_samples.data(), frames, factor);
         }
         return;
     }
@@ -731,6 +743,7 @@ psx::AudioStats AudioOut::Stats() const
         .device_sample_rate = m_resampler.DeviceFreq(),
         .underruns = rs.underruns,
         .overflows = rs.overflows,
+        .dropped_frames = rs.dropped_frames,
         .active_voices = m_active_voices.load(std::memory_order_acquire),
     };
 }

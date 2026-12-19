@@ -111,7 +111,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
     }
 
     const int scale = TitleArtScale(ov.cfg.settings);
-    const int algo = ov.cfg.settings != nullptr ? ov.cfg.settings->texture_scale_algo : 0;
+    const int algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
     const ui::Backend::TexFilter filter = TitleArtFilter(ov.cfg.settings, scale);
     TitleSettingsState& ts = ov.title_settings;
     if (ts.art_texture != ui::kInvalidTexture && ts.art_scale == scale && ts.art_algo == algo &&

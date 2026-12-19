@@ -4,6 +4,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
+#include "platform/video/video.h"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace engine
@@ -24,117 +26,391 @@ namespace
 struct LookPresetSpec
 {
     LookPreset preset;
-    unsigned internal_res = 1U;
-    std::optional<int> aspect_mode = kDefaultAspectMode;
-    int aa_mode = 0;
-    int texture_scale = 0;
-    int texture_scale_algo = 0;
-    int tex_3d_filter = 0;
-    int present_shader = 1;
-    int post_aa_mode = 0;
-    int display_effect = 0;
-    int dither_mode = 0;
+    unsigned internal_res = kDefaultInternalRes;
+    int aspect_mode = kDefaultAspectMode;
+    int aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
+    int texture_scale = static_cast<int>(frontend::TextureScale::Off);
+    int tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
+    int present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
+    int post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
+    int display_effect = static_cast<int>(frontend::DisplayEffect::None);
+    int dither_mode = static_cast<int>(frontend::DitherMode::Auto);
     bool color_24bit = false;
     bool chroma_smooth = false;
     bool linear_filter = false;
     std::optional<int> widescreen_mode = std::nullopt;
-    int texture_policy = 0;
-    std::optional<bool> precise_geometry = std::nullopt;
+    int texture_policy = kDefaultTexturePolicy;
+    bool precise_geometry = false;
     std::optional<int> motion_interpolation = std::nullopt;
-    std::optional<int> vsync_mode = std::nullopt;
-    std::optional<bool> rewind_enabled = std::nullopt;
 };
 
-constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
-    {LookPreset::Faithful, 1U, 4, 0, 0, 0, 0, 1, 0, 0, 0, false, false, false},
+constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     {
-        .preset = LookPreset::Performance,
-        .internal_res = 1U,
-        .aspect_mode = 0,
-        .present_shader = 1,
-        .widescreen_mode = 0,
+        .preset = LookPreset::Vanilla,
+        .internal_res = kInternalRes1x,
+        .aspect_mode = kDefaultAspectMode,
+        .widescreen_mode = kDefaultWidescreenMode,
+        .texture_policy = kDefaultTexturePolicy,
         .precise_geometry = false,
-        .motion_interpolation = 0,
-        .rewind_enabled = false,
-    },
-    {LookPreset::Crisp, 4U, 0, 1, 0, 0, 3, 4, 0, 0, 1, true, true, false, std::nullopt, 3},
-    {LookPreset::Smooth, 4U, 0, 0, 2, 2, 2, 5, 2, 0, 3, true, true, true, std::nullopt, 3},
-    {LookPreset::Crt, 2U, 0, 0, 0, 0, 0, 0, 0, 2, 0, false, true, true},
-    {
-        .preset = LookPreset::HdLight,
-        .internal_res = 2U,
-        .aspect_mode = 0,
-        .texture_scale = 2,
-        .texture_scale_algo = 1,
-        .tex_3d_filter = 2,
-        .present_shader = 0,
-        .color_24bit = true,
-        .chroma_smooth = true,
-        .widescreen_mode = 4,
-        .texture_policy = 1,
-        .motion_interpolation = 0,
-        .vsync_mode = 1,
+        .motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off),
     },
     {
-        .preset = LookPreset::ModernHd,
-        .internal_res = 2U,
-        .aspect_mode = 0,
-        .texture_scale = 2,
-        .texture_scale_algo = 4,
-        .tex_3d_filter = 3,
-        .present_shader = 0,
-        .post_aa_mode = 1,
-        .dither_mode = 3,
+        .preset = LookPreset::Enhanced,
+        .internal_res = kAutoInternalRes,
+        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(frontend::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
+        .present_shader = static_cast<int>(frontend::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Fxaa),
         .color_24bit = true,
         .chroma_smooth = true,
-        .widescreen_mode = 4,
-        .texture_policy = 3,
-        .motion_interpolation = 1,
-        .vsync_mode = 1,
+        .widescreen_mode = kDefaultWidescreenMode,
+        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .precise_geometry = true,
     },
     {
-        .preset = LookPreset::GlowHd,
-        .internal_res = 4U,
-        .aspect_mode = 0,
-        .aa_mode = 1,
-        .texture_scale = 2,
-        .tex_3d_filter = 2,
-        .present_shader = 4,
-        .display_effect = 7,
-        .dither_mode = 3,
+        .preset = LookPreset::Smooth,
+        .internal_res = kInternalRes4x,
+        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
+        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
+        .tex_3d_filter = static_cast<int>(frontend::TextureFilter::SharpBilinear),
+        .present_shader = static_cast<int>(frontend::OutputFilter::Lanczos),
+        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Smaa),
+        .dither_mode = static_cast<int>(frontend::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
-        .widescreen_mode = 4,
-        .texture_policy = 3,
-        .motion_interpolation = 1,
-        .vsync_mode = 1,
-    },
-    {
-        .preset = LookPreset::Recommended,
-        .internal_res = 0U,
-        .aspect_mode = std::nullopt,
-        .aa_mode = 1,
-        .present_shader = 0,
-        .color_24bit = true,
-        .chroma_smooth = true,
-        .texture_policy = 3,
+        .widescreen_mode = kDefaultWidescreenMode,
+        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .precise_geometry = true,
     },
     {
         .preset = LookPreset::SteamDeck,
-        .internal_res = 2U,
-        .aspect_mode = 0,
-        .present_shader = 0,
+        .internal_res = kInternalRes2x,
+        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
+        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
+        .present_shader = static_cast<int>(frontend::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Fxaa),
         .color_24bit = true,
         .chroma_smooth = true,
-        .widescreen_mode = 1,
+        .widescreen_mode = kDefaultWidescreenMode,
+        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .precise_geometry = true,
     },
     {
-        .preset = LookPreset::VanillaPlus,
-        .internal_res = 2U,
-        .aspect_mode = std::nullopt,
-        .present_shader = 0,
+        .preset = LookPreset::ModernHd,
+        .internal_res = kInternalRes4x,
+        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
+        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
+        .tex_3d_filter = static_cast<int>(frontend::TextureFilter::PixelArtAA),
+        .present_shader = static_cast<int>(frontend::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Fxaa),
+        .dither_mode = static_cast<int>(frontend::DitherMode::Deband),
+        .color_24bit = true,
+        .chroma_smooth = true,
+        .widescreen_mode = kDefaultWidescreenMode,
+        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .precise_geometry = true,
+        .motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Standard),
     },
 }};
+
+using ConfigLocationPair = std::pair<std::string_view, std::string_view>;
+
+ConfigLocationPair AudioConfigLocation(std::string_view id, std::string_view key)
+{
+    if (id == "audio.volume" || id == "audio.muted" || id == "audio.music_volume" ||
+        id == "audio.sfx_volume")
+    {
+        return {"audio.volume", key};
+    }
+    if (id.starts_with("audio.mute_") || id == "audio.pause_on_focus_loss")
+    {
+        return {"audio.behavior", key};
+    }
+    return {"audio.output", key};
+}
+
+ConfigLocationPair QolConfigLocation(std::string_view id, std::string_view key)
+{
+    if (id == "qol.fast_forward_audio")
+    {
+        return {"audio.behavior", "fast_forward_audio"};
+    }
+    if (id == "qol.fast_forward_speed" || id == "qol.fast_forward_mode" ||
+        id == "qol.battle_fast_forward" || id == "qol.fast_cd_load")
+    {
+        return {"gameplay.speed", key};
+    }
+    return {"gameplay.qol", key};
+}
+
+ConfigLocationPair VideoScreenLocation(std::string_view id, std::string_view key)
+{
+    if (id == "video.look_preset" || id == "video.vsync" || id == "video.frame_limit")
+    {
+        return {"display", key};
+    }
+    if (id == "video.fullscreen")
+    {
+        return {"display.window", key};
+    }
+    if (id == "video.internal_res" || id == "video.aspect" || id == "video.widescreen")
+    {
+        return {"display.resolution", key};
+    }
+    return {};
+}
+
+ConfigLocationPair VideoTextureLocation(std::string_view id, std::string_view key)
+{
+    if (id == "video.tex_3d_filter")
+    {
+        return {"display.rendering", "texture_filter"};
+    }
+    if (id == "video.aa_mode")
+    {
+        return {"display.rendering", "aa"};
+    }
+    if (id == "video.texture_scale" || id == "video.texture_policy" ||
+        id == "video.precise_geometry" || id == "video.motion_interpolation")
+    {
+        return {"display.rendering", key};
+    }
+    if (id == "video.present_shader")
+    {
+        return {"display.filters", "output_filter"};
+    }
+    if (id == "video.post_aa" || id == "video.display_effect")
+    {
+        return {"display.filters", key};
+    }
+    return {};
+}
+
+ConfigLocationPair VideoColorHudLocation(std::string_view id, std::string_view key)
+{
+    if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth")
+    {
+        return {"display.color", key};
+    }
+    if (id == "video.metrics_hud_mode")
+    {
+        return {"display.hud", "metrics_hud"};
+    }
+    if (id == "video.hud_opacity" || id == "video.hud_corner")
+    {
+        return {"display.hud", key};
+    }
+    if (id == "video.flash_reduction")
+    {
+        return {"display.accessibility", key};
+    }
+    return {};
+}
+
+ConfigLocationPair VideoRenderLocation(std::string_view id, std::string_view key)
+{
+    if (const auto texture = VideoTextureLocation(id, key); !texture.first.empty())
+    {
+        return texture;
+    }
+    return VideoColorHudLocation(id, key);
+}
+
+ConfigLocationPair VideoConfigLocation(std::string_view id, std::string_view key)
+{
+    if (const auto screen = VideoScreenLocation(id, key); !screen.first.empty())
+    {
+        return screen;
+    }
+    if (const auto render = VideoRenderLocation(id, key); !render.first.empty())
+    {
+        return render;
+    }
+    if (id == "video.debug_vram")
+    {
+        return {"system.developer", key};
+    }
+    return {"display.atmosphere", key};
+}
+
+ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view section,
+                                          std::string_view key)
+{
+    if (id == "gameplay.input_display" || id == "gameplay.info_panel")
+    {
+        return {"display.hud", key};
+    }
+    if (id == "gameplay.glyph_style")
+    {
+        return {"controls.prompts", key};
+    }
+    if (id == "gameplay.vibration_strength" || id == "gameplay.turbo_confirm")
+    {
+        return {"controls.options", key};
+    }
+    if (id == "gameplay.developer_mode")
+    {
+        return {"system.developer", key};
+    }
+    if (id == "gameplay.loading_turbo" || id == "gameplay.asset_cache" ||
+        id == "gameplay.async_texture_decode")
+    {
+        return {"gameplay.speed", key};
+    }
+    if (id == "gameplay.rewind_enabled" || id == "gameplay.rewind_memory_mb" ||
+        id == "gameplay.async_rewind" || id == "gameplay.suspend_on_quit" ||
+        id == "gameplay.crash_backup_minutes" || id == "gameplay.auto_save_area")
+    {
+        return {"gameplay.recovery", key};
+    }
+    if (id == "gameplay.master_alert")
+    {
+        return {"gameplay.qol", key};
+    }
+    return {section, key};
+}
+
+ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
+{
+    if (id == "cheats.exp_multiplier" || id == "cheats.zenny_multiplier" ||
+        id == "cheats.drop_rate_multiplier" || id == "cheats.item_multiplier" ||
+        id == "cheats.bench_exp_percent")
+    {
+        return {"cheats.rewards", key};
+    }
+    if (id == "cheats.post_battle_recovery" || id == "cheats.ap_cost_percent" ||
+        id == "cheats.dragon_ap_percent" || id == "cheats.uncapped_damage" ||
+        id == "cheats.magic_int_boost" || id == "cheats.escape_rate_mode" ||
+        id == "cheats.rng_mode")
+    {
+        return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
+    }
+    if (id == "cheats.learn_rate_mode" || id == "cheats.steal_rate_mode" ||
+        id == "cheats.master_learn_all" || id == "cheats.master_penalty_mode" ||
+        id == "cheats.master_level_mode" || id == "cheats.free_skill_notes")
+    {
+        return {"cheats.skills", key};
+    }
+    if (id == "cheats.level_lock")
+    {
+        return {"cheats.level_lock", key};
+    }
+    return {};
+}
+
+ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view key)
+{
+    if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
+        id == "cheats.field_step_regen" || id == "cheats.desert_water_mode" ||
+        id == "cheats.shop_buy_percent" || id == "cheats.shop_sell_percent")
+    {
+        return {"cheats.exploration", key};
+    }
+    if (id == "cheats.fish_multiplier" || id == "cheats.fishing_tension_mode" ||
+        id == "cheats.keep_fishing_lure")
+    {
+        return {"cheats.minigames", key};
+    }
+    return {};
+}
+
+ConfigLocationPair CheatsConfigLocation(std::string_view id, std::string_view section,
+                                        std::string_view key)
+{
+    if (const auto combat = CheatsCombatLocation(id, key); !combat.first.empty())
+    {
+        return combat;
+    }
+    if (const auto progress = CheatsProgressLocation(id, key); !progress.first.empty())
+    {
+        return progress;
+    }
+    return {section, key};
+}
+
+ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
+                                  std::string_view key)
+{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kPrefixLocations{{
+        {"saves.", "saves"},
+        {"log.", "system.log"},
+        {"updates.", "system.updates"},
+        {"mods.", "mods"},
+        {"radial.", "controls.radial"},
+        {"fixes.", "gameplay.fixes"},
+    }};
+    for (const auto& [prefix, mapped] : kPrefixLocations)
+    {
+        if (id.starts_with(prefix))
+        {
+            return {mapped, key};
+        }
+    }
+    if (id == "disc.path")
+    {
+        return {"disc", "path"};
+    }
+    if (id == "window.width" || id == "window.height")
+    {
+        return {"display.window", key};
+    }
+    if (id.starts_with("audio."))
+    {
+        return AudioConfigLocation(id, key);
+    }
+    if (id.starts_with("video."))
+    {
+        return VideoConfigLocation(id, key);
+    }
+    if (id.starts_with("qol."))
+    {
+        return QolConfigLocation(id, key);
+    }
+    if (id.starts_with("gameplay."))
+    {
+        return GameplayConfigLocation(id, section, key);
+    }
+    if (id.starts_with("cheats."))
+    {
+        return CheatsConfigLocation(id, section, key);
+    }
+    return {section, key};
+}
+
+constexpr auto kCanonicalConfigSections = std::to_array<std::string_view>({
+    "display",
+    "display.window",
+    "display.resolution",
+    "display.rendering",
+    "display.filters",
+    "display.color",
+    "display.hud",
+    "display.accessibility",
+    "display.atmosphere",
+    "audio.volume",
+    "audio.output",
+    "audio.behavior",
+    "gameplay.speed",
+    "gameplay.qol",
+    "gameplay.fixes",
+    "gameplay.recovery",
+    "cheats.rewards",
+    "cheats.battle",
+    "cheats.skills",
+    "cheats.exploration",
+    "cheats.minigames",
+    "cheats.level_lock",
+    "controls.options",
+    "controls.prompts",
+    "controls.radial",
+    "mods",
+    "system.updates",
+    "system.log",
+    "system.developer",
+    "saves",
+    "disc",
+});
 
 std::vector<SettingSpec> BuildCombinedSettingsTable()
 {
@@ -167,6 +443,12 @@ std::vector<SettingSpec> BuildCombinedSettingsTable()
                                  spec.id == "gameplay.auto_save_area";
                       });
     }
+    for (SettingSpec& spec : combined)
+    {
+        const auto [config_section, config_key] = ConfigLocation(spec.id, spec.section, spec.key);
+        spec.config_section = config_section;
+        spec.config_key = config_key;
+    }
     ApplySettingMetadata(combined);
     return combined;
 }
@@ -191,23 +473,13 @@ template <typename Pred> const SettingSpec* FindSpec(Pred pred) noexcept
 
 const SettingSpec* FindSetting(std::string_view id) noexcept
 {
-    if (const SettingSpec* exact = FindSpec([id](const SettingSpec& s) { return s.id == id; }))
-    {
-        return exact;
-    }
-    return FindSpec([id](const SettingSpec& s) { return !s.alias_id.empty() && s.alias_id == id; });
+    return FindSpec([id](const SettingSpec& s) { return s.id == id; });
 }
 
 const SettingSpec* FindSettingByKey(std::string_view section, std::string_view key) noexcept
 {
-    if (const SettingSpec* exact = FindSpec([section, key](const SettingSpec& s)
-                                            { return s.section == section && s.key == key; }))
-    {
-        return exact;
-    }
-    return FindSpec(
-        [section, key](const SettingSpec& s)
-        { return !s.alias_section.empty() && s.alias_section == section && s.alias_key == key; });
+    return FindSpec([section, key](const SettingSpec& s)
+                    { return SettingConfigSection(s) == section && SettingConfigKey(s) == key; });
 }
 
 const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
@@ -215,6 +487,21 @@ const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
     return cli_flag.empty()
                ? nullptr
                : FindSpec([cli_flag](const SettingSpec& s) { return s.cli_flag == cli_flag; });
+}
+
+std::string_view SettingConfigSection(const SettingSpec& spec) noexcept
+{
+    return spec.config_section.empty() ? spec.section : spec.config_section;
+}
+
+std::string_view SettingConfigKey(const SettingSpec& spec) noexcept
+{
+    return spec.config_key.empty() ? spec.key : spec.config_key;
+}
+
+std::span<const std::string_view> SettingConfigSectionOrder() noexcept
+{
+    return kCanonicalConfigSections;
 }
 
 namespace
@@ -228,9 +515,7 @@ void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
     }
     if (spec.type == SettingType::IntRange || spec.type == SettingType::Choice)
     {
-        const int off_val =
-            (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
-        spec.set_int(settings, off_val);
+        spec.set_int(settings, spec.default_int);
         return;
     }
     if (spec.type == SettingType::FloatRange)
@@ -254,26 +539,15 @@ namespace
 {
 bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
 {
-    const bool want_precise = p.precise_geometry.value_or(p.preset != LookPreset::Faithful);
-    const bool timing_ok =
-        s.precise_geometry == want_precise &&
-        p.motion_interpolation.value_or(s.motion_interpolation) == s.motion_interpolation &&
-        p.vsync_mode.value_or(s.vsync_mode) == s.vsync_mode &&
-        p.rewind_enabled.value_or(s.rewind_enabled) == s.rewind_enabled;
-    const bool scale_ok = s.texture_policy == p.texture_policy &&
-                          s.texture_scale == p.texture_scale &&
-                          (p.texture_scale == 0 || s.texture_scale_algo == p.texture_scale_algo);
-    const bool aspect_ok = p.aspect_mode.value_or(s.aspect_mode) == s.aspect_mode &&
-                           p.widescreen_mode.value_or(s.widescreen_mode) == s.widescreen_mode;
-    const bool render_ok =
-        s.internal_res == p.internal_res && aspect_ok && s.aa_mode == p.aa_mode && scale_ok;
-    const bool sampling_ok =
-        s.tex_3d_filter == p.tex_3d_filter && s.present_shader == p.present_shader;
-    const bool effects_ok =
-        s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect;
-    const bool color_ok = s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit;
-    return timing_ok && render_ok && sampling_ok && effects_ok && color_ok &&
-           s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
+    return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
+           (!p.widescreen_mode || s.widescreen_mode == *p.widescreen_mode) &&
+           s.aa_mode == p.aa_mode && s.texture_policy == p.texture_policy &&
+           s.texture_scale == p.texture_scale && s.tex_3d_filter == p.tex_3d_filter &&
+           s.present_shader == p.present_shader && s.post_aa_mode == p.post_aa_mode &&
+           s.display_effect == p.display_effect && s.dither_mode == p.dither_mode &&
+           s.color_24bit == p.color_24bit && s.chroma_smooth == p.chroma_smooth &&
+           s.linear_filter == p.linear_filter && s.precise_geometry == p.precise_geometry &&
+           (!p.motion_interpolation || s.motion_interpolation == *p.motion_interpolation);
 }
 }
 
@@ -288,16 +562,19 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     }
     const LookPresetSpec& p = *it;
     settings.internal_res = p.internal_res;
-    settings.aspect_mode = p.aspect_mode.value_or(settings.aspect_mode);
-    settings.widescreen_mode = p.widescreen_mode.value_or(settings.widescreen_mode);
+    settings.aspect_mode = p.aspect_mode;
+    if (p.widescreen_mode)
+    {
+        settings.widescreen_mode = *p.widescreen_mode;
+    }
     settings.aa_mode = p.aa_mode;
     settings.texture_policy = p.texture_policy;
-    settings.precise_geometry = p.precise_geometry.value_or(p.preset != LookPreset::Faithful);
-    settings.motion_interpolation = p.motion_interpolation.value_or(settings.motion_interpolation);
-    settings.vsync_mode = p.vsync_mode.value_or(settings.vsync_mode);
-    settings.rewind_enabled = p.rewind_enabled.value_or(settings.rewind_enabled);
+    settings.precise_geometry = p.precise_geometry;
+    if (p.motion_interpolation)
+    {
+        settings.motion_interpolation = *p.motion_interpolation;
+    }
     settings.texture_scale = p.texture_scale;
-    settings.texture_scale_algo = p.texture_scale_algo;
     settings.tex_3d_filter = p.tex_3d_filter;
     settings.present_shader = p.present_shader;
     settings.post_aa_mode = p.post_aa_mode;
@@ -306,21 +583,6 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
-}
-
-bool ShouldPreferPerformancePreset(const HardwareProfile& hw) noexcept
-{
-    constexpr int kLowEndCpuCutoff = 2;
-    constexpr int kLowEndRamMib = 4096;
-    if (hw.software_renderer)
-    {
-        return true;
-    }
-    if (hw.logical_cpus > 0 && hw.logical_cpus <= kLowEndCpuCutoff)
-    {
-        return true;
-    }
-    return hw.system_ram_mib > 0 && hw.system_ram_mib <= kLowEndRamMib;
 }
 
 int RecommendedRewindMemoryMb(int system_ram_mib) noexcept
@@ -376,14 +638,6 @@ std::uint64_t RecommendedTextureScaleCacheBudgetBytes(int system_ram_mib) noexce
 void ApplyHardwareDefaultSettings(Settings& settings, const HardwareProfile& hw) noexcept
 {
     settings.rewind_memory_mb = RecommendedRewindMemoryMb(hw.system_ram_mib);
-    if (ShouldPreferPerformancePreset(hw))
-    {
-        ApplyLookPreset(settings, static_cast<int>(LookPreset::Performance));
-    }
-    else if (hw.steam_deck)
-    {
-        ApplyLookPreset(settings, static_cast<int>(LookPreset::SteamDeck));
-    }
 }
 
 int DetectLookPreset(const Settings& settings) noexcept
@@ -400,7 +654,6 @@ int DetectLookPreset(const Settings& settings) noexcept
 
 void ApplyVanillaSettings(Settings& settings) noexcept
 {
-    constexpr int kVanillaAspectConsolePar = 4;
     for (const SettingSpec& spec : SettingsTable())
     {
         if (spec.vanilla_off)
@@ -408,10 +661,22 @@ void ApplyVanillaSettings(Settings& settings) noexcept
             ResetVanillaSetting(spec, settings);
         }
     }
-    settings.internal_res = 1U;
-    settings.aspect_mode = kVanillaAspectConsolePar;
-    settings.widescreen_mode = 0;
-    settings.texture_policy = 0;
+    settings.internal_res = kDefaultInternalRes;
+    settings.aspect_mode = kDefaultAspectMode;
+    settings.widescreen_mode = kDefaultWidescreenMode;
+    settings.texture_policy = kDefaultTexturePolicy;
+    settings.precise_geometry = false;
+    settings.motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off);
+    settings.texture_scale = static_cast<int>(frontend::TextureScale::Off);
+    settings.tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
+    settings.present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
+    settings.post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
+    settings.display_effect = static_cast<int>(frontend::DisplayEffect::None);
+    settings.aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
+    settings.dither_mode = static_cast<int>(frontend::DitherMode::Auto);
+    settings.color_24bit = false;
+    settings.chroma_smooth = false;
+    settings.linear_filter = false;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept
@@ -493,34 +758,37 @@ std::vector<DynamicChoice> DynamicChoicesRegistry::Resolve(const SettingSpec& sp
     return {};
 }
 
-std::string FormatSettingsTomlMarkdown()
+void AppendCanonicalSectionToml(std::string& out, std::string_view section, bool& first_section)
 {
-    std::vector<std::string_view> sections;
+    bool section_written = false;
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (std::ranges::find(sections, spec.section) == sections.end())
+        if (SettingConfigSection(spec) != section || spec.id == "qol.fast_story")
         {
-            sections.push_back(spec.section);
+            continue;
         }
+        if (!section_written)
+        {
+            if (!first_section)
+            {
+                out += '\n';
+            }
+            first_section = false;
+            out += std::format("[{}]\n", section);
+            section_written = true;
+        }
+        out += std::format("{} = {}  # {}\n", SettingConfigKey(spec), FormatSettingDefault(spec),
+                           spec.help);
     }
+}
+
+std::string FormatSettingsTomlMarkdown()
+{
     std::string out = "```toml\n";
     bool first_section = true;
-    for (const std::string_view section : sections)
+    for (const std::string_view section : kCanonicalConfigSections)
     {
-        if (!first_section)
-        {
-            out += '\n';
-        }
-        first_section = false;
-        out += std::format("[{}]\n", section);
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            if (spec.section == section && spec.id != "qol.fast_story")
-            {
-                out +=
-                    std::format("{} = {}  # {}\n", spec.key, FormatSettingDefault(spec), spec.help);
-            }
-        }
+        AppendCanonicalSectionToml(out, section, first_section);
     }
     out += "```";
     return out;

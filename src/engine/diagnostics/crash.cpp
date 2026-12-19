@@ -246,15 +246,7 @@ void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, bool fast_run,
 // names match the gameplay.rng_mode choice names exactly.
 std::string_view RngModeName(int mode) noexcept
 {
-    switch (mode)
-    {
-    case 1:
-        return "permuted";
-    case 2:
-        return "xoshiro";
-    default:
-        return "original";
-    }
+    return mode != 0 ? "modern" : "original";
 }
 
 template <typename Fn>
@@ -592,7 +584,7 @@ void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) no
     m_cheat_zenny_mult.store(settings.cheat_zenny_mult, std::memory_order_relaxed);
     m_cheat_drop_mult.store(settings.cheat_drop_mult, std::memory_order_relaxed);
     m_cheat_item_mult.store(settings.cheat_item_mult, std::memory_order_release);
-    m_rng_mode.store(std::clamp(settings.rng_mode, 0, 2), std::memory_order_release);
+    m_rng_mode.store(std::clamp(settings.rng_mode, 0, 1), std::memory_order_release);
 }
 
 std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept

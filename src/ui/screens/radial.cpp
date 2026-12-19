@@ -195,7 +195,6 @@ void CycleMetricsHudMode(OverlayState& ov)
     }
     ov.cfg.settings->metrics_hud_mode =
         (ov.cfg.settings->metrics_hud_mode + 1) % kMetricsHudModeCount;
-    ov.cfg.settings->show_fps = ov.cfg.settings->metrics_hud_mode > 0;
     SaveCurrentSettings(ov);
     static constexpr std::array<const char*, kMetricsHudModeCount> kNames = {
         "Performance HUD: Off", "Performance HUD: Simple", "Performance HUD: Detailed"};

@@ -15,6 +15,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
+#include "engine/settings/video_settings.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "platform/video/video.h"
@@ -670,7 +671,7 @@ struct CaptureRoute
 constexpr std::array<CaptureRoute, 17> kCaptureRoutes = {{
     {"gameplay", "gameplay", "gameplay", false},
     {"display", "display", "display", false},
-    {"experimental", "display", "display.experimental", false},
+    {"experimental", "display", "display.atmosphere", false},
     {"display_adv", "display", "display.filters", false},
     {"sound", "audio", "audio", false},
     {"sound_adv", "audio", "audio", false},

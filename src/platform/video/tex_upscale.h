@@ -66,7 +66,7 @@ void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_
 
 void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int scale,
                         const TexWindowParams& twin, std::span<std::uint32_t> dst,
-                        TextureScaleAlgo algo = TextureScaleAlgo::Xbrz,
+                        TextureScaleAlgo algo = TextureScaleAlgo::Mmpx,
                         std::span<std::uint32_t> scratch = {}) noexcept;
 
 }

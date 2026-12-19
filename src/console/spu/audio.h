@@ -9,6 +9,13 @@
 namespace psx
 {
 
+enum class FastForwardAudioMode : int
+{
+    TimeStretch = 0,
+    PitchShift = 1,
+    Mute = 2,
+};
+
 inline constexpr std::uint32_t kAudioSampleRate = 44100U;
 inline constexpr std::size_t kAdpcmBlockBytes = 16U;
 inline constexpr std::size_t kAdpcmBlockSamples = 28U;
@@ -25,6 +32,7 @@ struct AudioStats
     std::uint32_t device_sample_rate = 0;
     std::uint32_t underruns = 0;
     std::uint32_t overflows = 0;
+    std::uint32_t dropped_frames = 0;
     std::uint32_t active_voices = 0;
 };
 

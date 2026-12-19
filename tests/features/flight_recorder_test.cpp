@@ -165,7 +165,7 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
               "cheats: no_encounters=true, fast_run=true, exp=2x, zenny=3x, drop=5x, item=4x") !=
           std::string::npos);
     CHECK(bt_text.find("vanilla: false") != std::string::npos);
-    CHECK(bt_text.find("rng_mode: xoshiro") != std::string::npos);
+    CHECK(bt_text.find("rng_mode: modern") != std::string::npos);
     CHECK(bt_text.find("emi/world00/area024/14") != std::string::npos);
     CHECK(bt_text.find("12345678") != std::string::npos);
 #if CORE_PLATFORM_LINUX
@@ -178,7 +178,7 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(replay_text.find("--input \"") != std::string::npos);
     CHECK(replay_text.find("--frames 64") != std::string::npos);
     CHECK(replay_text.find("--fast-cd-load") != std::string::npos);
-    CHECK(replay_text.find("--rng-mode xoshiro") != std::string::npos);
+    CHECK(replay_text.find("--rng-mode modern") != std::string::npos);
     CHECK(replay_text.find("--vanilla") == std::string::npos);
 }
 
@@ -542,7 +542,8 @@ void TestCrashResumeZipAndDismiss()
     WriteTextFile(bundle / "backtrace.txt", "reason: SIGABRT\nvsync: 123\n");
     WriteTextFile(bundle / "replay.txt", "bof3-enhanced --disc x.cue\n");
     WriteTextFile(bundle / "snapshot.bin", "PRE-CRASH-SNAP");
-    WriteTextFile(root / "bof3.toml", "[video]\nscale = 2\n");
+    WriteTextFile(root / "bof3.toml",
+                  "schema_version = 2\n[display.resolution]\ninternal_res = 2\n");
     WriteTextFile(root / "mods.enabled", "battle-chain script deadbeef\n");
     WriteTextFile(root / "bof3.log", std::string(80UZ * 1024UZ, 'A') + "TAIL-MARKER\n");
 

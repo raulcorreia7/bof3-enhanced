@@ -830,7 +830,7 @@ struct GpuPresentConfig
     AntiAliasMode aa_mode = AntiAliasMode::Off;
     int tex_3d_filter = 0;
     int texture_scale = 0;
-    int texture_scale_algo = 0;
+    int texture_scale_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
     bool display_target_dirty = false;
     bool flash_reduction = false;
     float frame_flash_peak = 0.0F;
@@ -1226,7 +1226,7 @@ struct RasterSettings
     int tex_3d_filter = 0;
     TexturePolicy texture_policy = TexturePolicy::All;
     int texture_scale = 0;
-    int texture_scale_algo = 0;
+    int texture_scale_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
     int dither_setting = 0;
     bool color_24bit = false;
     bool lighting_enabled = false;

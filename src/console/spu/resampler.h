@@ -19,6 +19,7 @@ struct ResamplerStats
     float drc_ratio = 1.0F;
     std::uint32_t underruns = 0U;
     std::uint32_t overflows = 0U;
+    std::uint32_t dropped_frames = 0U;
 };
 
 class AudioRingResampler
@@ -36,20 +37,24 @@ public:
     static constexpr std::uint32_t kMaxDecimFactor = 32U;
     static constexpr std::uint32_t kStretchWindow = 1024U;
     static constexpr std::uint32_t kStretchHop = 512U;
-    static constexpr std::int32_t kStretchSearch = 128;
+    static constexpr std::int32_t kStretchSearch = 512;
     static constexpr std::size_t kStretchRingFrames = 4096U;
+    static constexpr double kTimeStretchRatioEpsilon = 1e-4;
+    static constexpr std::uint32_t kMinPitchShiftFactor = 2U;
+    static constexpr std::uint32_t kRecoveryFillFrames = 1024U;
 
     void Configure(std::uint32_t dev_freq, std::uint32_t dev_frames);
     void SetLatencyTargetMs(int target_ms);
     void ArmSmoothRamp();
     void Flush();
     void RequestRefill();
+    void RequestRecovery();
     // The consumer reserves the entire callback before splitting it into smaller pulls.
     void ReserveCallbackFrames(std::uint32_t frames);
 
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);
     std::uint32_t PushDecimated(const std::int16_t* src, std::uint32_t frames, unsigned factor);
-    std::uint32_t PushTimeStretched(const std::int16_t* src, std::uint32_t frames, unsigned factor);
+    std::uint32_t PushTimeStretched(const std::int16_t* src, std::uint32_t frames, double factor);
     void Pull(std::int16_t* dst, std::uint32_t out_frames, bool paused, float target_gain);
     void PullFloat(float* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
@@ -97,7 +102,7 @@ private:
     void StartCalibration() noexcept;
     void ResetDecimator() noexcept;
     void ResetStretchState() noexcept;
-    void MarkInputMode(InputMode mode, std::uint32_t factor);
+    void MarkInputMode(InputMode mode, std::uint32_t factor, double ratio = 0.0);
     void MarkDiscontinuity(std::uint32_t position) noexcept;
     void LoadDiscontinuities() noexcept;
     std::uint32_t WriteRing(const std::int16_t* src, std::uint32_t frames);
@@ -108,6 +113,10 @@ private:
     [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
     [[nodiscard]] double UpdateRateStep(std::uint32_t avail, bool active) noexcept;
     [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused) noexcept;
+    void ApplyFlushEpoch(std::uint32_t w, std::uint32_t& r);
+    void ApplyRecoveryEpoch();
+    void ApplyRefillEpoch();
+    void ApplyRampEpoch();
     void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r);
     void StartCrossfade() noexcept;
     void EnterUnderrun(bool paused);
@@ -142,10 +151,14 @@ private:
     std::atomic<float> m_last_drc_ratio{1.0F};
     std::atomic<std::uint32_t> m_underrun_count{0U};
     std::atomic<std::uint32_t> m_overflow_count{0U};
+    std::atomic<std::uint32_t> m_dropped_frames{0U};
+    std::atomic<std::uint32_t> m_recovery_epoch{0U};
     std::uint32_t m_seen_target_epoch = 0U;
     std::uint32_t m_seen_ramp_epoch = 0U;
     std::uint32_t m_seen_refill_epoch = 0U;
     std::uint32_t m_seen_flush_epoch = 0U;
+    std::uint32_t m_seen_recovery_epoch = 0U;
+    bool m_recovery_pending = false;
 
     std::vector<std::int16_t> m_ring =
         std::vector<std::int16_t>(static_cast<std::size_t>(kRingFrames) * kChannels, 0);
@@ -186,6 +199,7 @@ private:
     // Producer-side anti-aliased continuous decimator used for fast-forward.
     InputMode m_input_mode = InputMode::None;
     std::uint32_t m_input_factor = 0U;
+    double m_input_ratio = 0.0;
     std::uint32_t m_decim_half = 0U;
     std::uint64_t m_decim_received = 0U;
     std::uint64_t m_decim_center = 0U;
@@ -198,7 +212,7 @@ private:
     std::array<Frame, kStretchHop> m_stretch_tail{};
     std::array<IntFrame, kStretchHop> m_stretch_match{};
     std::uint64_t m_stretch_received = 0U;
-    std::uint64_t m_stretch_center = kStretchWindow;
+    double m_stretch_center = static_cast<double>(kStretchWindow);
     bool m_stretch_have_match = false;
 };
 

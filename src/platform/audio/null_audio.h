@@ -17,7 +17,7 @@ public:
     virtual bool Open() = 0;
     virtual void Close() = 0;
     virtual void PushVBlank(std::span<const std::int16_t> stereo_samples,
-                            unsigned ff_substeps = 1U) = 0;
+                            double ff_substeps = 1.0) = 0;
     virtual void SetVolume(float volume) = 0;
     virtual void SetMuted(bool muted) = 0;
     virtual void SetPaused(bool paused) = 0;
@@ -38,7 +38,7 @@ public:
     void Close() override { m_open = false; }
 
     void PushVBlank(std::span<const std::int16_t> stereo_samples,
-                    unsigned /*ff_substeps*/ = 1U) override
+                    double /*ff_substeps*/ = 1.0) override
     {
         m_pushed_frames += stereo_samples.size() / 2U;
     }
