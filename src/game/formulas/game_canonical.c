@@ -1,16 +1,18 @@
-/* Single C bridge to the decomp's canonical counts, level table and ability metadata. */
-#include "formula_canonical.h"
+/* Single C bridge to the decomp's canonical counts, level table, ability metadata and
+ * percent scale. */
+#include "game_canonical.h"
 
 #include "game/ability.h"
 #include "game/character.h"
 #include "game/item.h"
 #include "game/records.h"
 
-#include "ability_scaling.h"
+#include "calc_abilities.h"
+#include "common/util.h"
 
 /* Decomp macros are not visible to C++ formula code because port.h fixes C linkage for them, so
  * this bridge is the only place that reads them. */
-static const FormulaCanonicalCounts s_counts = {
+static const GameCanonicalCounts s_counts = {
     .growth_character_count = LEVEL_GROWTH_CHARACTER_COUNT,
     .growth_level_count = LEVEL_GROWTH_LEVEL_COUNT,
     .ability_count = ABILITY_COUNT,
@@ -19,28 +21,28 @@ static const FormulaCanonicalCounts s_counts = {
     .item_stack_max = ITEM_STACK_MAX,
 };
 
-const FormulaCanonicalCounts* FormulaCanonicalCountsGet(void)
+const GameCanonicalCounts* GameCanonicalCountsGet(void)
 {
     return &s_counts;
 }
 
-const void* FormulaLevelGrowthTable(void)
+const void* GameCanonicalLevelGrowthTable(void)
 {
     /* g_LevelGrowth is a macro over HOOK_TABLE_BASE, so hook table redirects stay live. */
     return &g_LevelGrowth[0][0];
 }
 
-int FormulaCanonicalLevelGrowthRowSize(void)
+int GameCanonicalLevelGrowthRowSize(void)
 {
     return (int)sizeof(LevelGrowth);
 }
 
-int FormulaCanonicalAbilityCount(void)
+int GameCanonicalAbilityCount(void)
 {
     return s_counts.ability_count;
 }
 
-int FormulaCanonicalAbilityInfo(int ability_id, FormulaCanonicalAbility* out)
+int GameCanonicalAbilityInfo(int ability_id, GameCanonicalAbility* out)
 {
     if (out == 0 || ability_id < 0 || ability_id >= s_counts.ability_count)
     {
@@ -53,7 +55,7 @@ int FormulaCanonicalAbilityInfo(int ability_id, FormulaCanonicalAbility* out)
     return 1;
 }
 
-uint32_t FormulaCanonicalAbilityScalingFlags(int ability_id)
+uint32_t GameCanonicalAbilityScalingFlags(int ability_id)
 {
     if (ability_id <= 0 || ability_id >= s_counts.ability_count)
     {
@@ -71,7 +73,12 @@ uint32_t FormulaCanonicalAbilityScalingFlags(int ability_id)
     return flags;
 }
 
-int64_t FormulaCanonicalHookCap(const char* name, int64_t default_value)
+int32_t GameCanonicalPercentFull(void)
+{
+    return PERCENT_FULL;
+}
+
+int64_t GameCanonicalHookCap(const char* name, int64_t default_value)
 {
     return Port_HookCap(name, default_value);
 }

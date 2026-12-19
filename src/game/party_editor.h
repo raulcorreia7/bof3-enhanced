@@ -1,7 +1,7 @@
 #ifndef BOF3_GAME_PARTY_EDITOR_H
 #define BOF3_GAME_PARTY_EDITOR_H
 
-#include "formulas/formula_profile.h"
+#include "formulas/calc_rules.h"
 
 #include <stdint.h>
 
@@ -65,10 +65,10 @@ extern "C"
     uint32_t Bof3PartyEditorNextLevelExp(int index);
     int Bof3AbilityIsOffensiveMagic(int ability_id);
 
-    /* Active formula profile used by SetLevel/Write/NextLevelExp. Passing NULL resets to Retail.
-     * Invalid profiles are rejected and leave the active profile unchanged. */
-    int PartyEditorSetFormulaProfile(const FormulaProfile* profile);
-    int PartyEditorGetFormulaProfile(FormulaProfile* out);
+    /* Active formula rules used by SetLevel/Write/NextLevelExp. Passing NULL resets to Retail.
+     * Invalid rules are rejected and leave the active rules unchanged. */
+    int PartyEditorSetCalcRules(const CalcRules* rules);
+    int PartyEditorGetCalcRules(CalcRules* out);
     int PartyEditorLevelCap(void);
 
 #ifdef __cplusplus

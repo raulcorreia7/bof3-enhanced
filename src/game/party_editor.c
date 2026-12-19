@@ -8,8 +8,8 @@
 
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
-#include "formulas/formula_values.h"
-#include "formulas/progression.h"
+#include "formulas/calc.h"
+#include "formulas/game_limits.h"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
@@ -53,51 +53,51 @@ static const char* const s_MasterNames[MASTER_COUNT] = {
 
 static unsigned s_levelled_up;
 static AbilitySet s_before_level_up[LEVEL_GROWTH_CHARACTER_COUNT];
-static FormulaProfile s_formula_profile;
-static int s_formula_profile_ready;
+static CalcRules s_calc_rules;
+static int s_calc_rules_ready;
 
-static const FormulaProfile* ActiveProfile(void)
+static const CalcRules* ActiveRules(void)
 {
-    if (!s_formula_profile_ready)
+    if (!s_calc_rules_ready)
     {
-        FormulaProfileLoadPreset(&s_formula_profile, FORMULA_PRESET_RETAIL);
-        s_formula_profile_ready = 1;
+        CalcRulesLoadPreset(&s_calc_rules, CALC_PRESET_RETAIL);
+        s_calc_rules_ready = 1;
     }
-    return &s_formula_profile;
+    return &s_calc_rules;
 }
 
-int PartyEditorSetFormulaProfile(const FormulaProfile* profile)
+int PartyEditorSetCalcRules(const CalcRules* rules)
 {
-    if (profile == 0)
+    if (rules == 0)
     {
-        FormulaProfileLoadPreset(&s_formula_profile, FORMULA_PRESET_RETAIL);
-        s_formula_profile_ready = 1;
+        CalcRulesLoadPreset(&s_calc_rules, CALC_PRESET_RETAIL);
+        s_calc_rules_ready = 1;
         return 1;
     }
-    if (!FormulaProfileValidate(profile))
+    if (!CalcRulesValidate(rules))
     {
         return 0;
     }
-    FormulaProfile normalized = *profile;
-    FormulaProfileNormalize(&normalized);
-    s_formula_profile = normalized;
-    s_formula_profile_ready = 1;
+    CalcRules normalized = *rules;
+    CalcRulesNormalize(&normalized);
+    s_calc_rules = normalized;
+    s_calc_rules_ready = 1;
     return 1;
 }
 
-int PartyEditorGetFormulaProfile(FormulaProfile* out)
+int PartyEditorGetCalcRules(CalcRules* out)
 {
     if (out == 0)
     {
         return 0;
     }
-    *out = *ActiveProfile();
+    *out = *ActiveRules();
     return 1;
 }
 
 int PartyEditorLevelCap(void)
 {
-    return ActiveProfile()->progression.max_level;
+    return ActiveRules()->levels.max_level;
 }
 
 static int ClampInt(int value, int low, int high)
@@ -356,10 +356,10 @@ int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit)
         return 0;
     }
     Character* c = &g_SaveData.characters[index];
-    const FormulaProfile* profile = ActiveProfile();
-    const int hp_cap = profile->progression.hp_cap;
-    const int ap_cap = profile->progression.ap_cap;
-    const int stat_cap = profile->progression.stat_hard_cap;
+    const CalcLevelRules* levels = &ActiveRules()->levels;
+    const int hp_cap = levels->hp_cap;
+    const int ap_cap = levels->ap_cap;
+    const int stat_cap = levels->stat_hard_cap;
     const int was_full_hp = c->hp >= c->stats.max_hp;
     const int was_full_ap = c->ap >= c->stats.max_ap;
     const int prev_master = c->master_id < MASTER_COUNT ? (int)c->master_id : -1;
@@ -403,9 +403,10 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
     {
         return 0;
     }
-    const FormulaProfile* profile = ActiveProfile();
-    const ProgressionProfile* progression = &profile->progression;
-    target_level = ClampInt(target_level, 1, progression->max_level);
+    const CalcRules* rules = ActiveRules();
+    const CalcLevelRules* levels = &rules->levels;
+    const CalcOps* ops = CalcDefaultOps();
+    target_level = ClampInt(target_level, 1, levels->max_level);
 
     Character* c = &g_SaveData.characters[index];
     const int prev_level = c->level;
@@ -427,9 +428,10 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
         defense = (int)initial->base.defense;
         agility = (int)initial->base.agility;
         intel = (int)initial->base.intelligence;
-        for (int lvl = 1; lvl < initial->level && lvl < progression->max_level; ++lvl)
+        for (int lvl = 1; lvl < initial->level && lvl < levels->max_level; ++lvl)
         {
-            const LevelGains row = ProgressionRowGains(index, lvl, profile);
+            CalcLevelGains row;
+            CalcLevelUpGains(ops, rules, index, lvl, &row);
             hp -= row.hp;
             ap -= row.ap;
             power -= row.power;
@@ -450,7 +452,8 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
         {
             continue;
         }
-        const LevelGains row = ProgressionRowGains(index, lvl, profile);
+        CalcLevelGains row;
+        CalcLevelUpGains(ops, rules, index, lvl, &row);
         const int with_master = c->master_id < MASTER_COUNT && lvl >= (int)c->master_level;
         const int g_hp = row.hp + (with_master ? (int)c->level_up_modifiers[0] : 0);
         const int g_ap = row.ap + (with_master ? (int)c->level_up_modifiers[1] : 0);
@@ -473,21 +476,21 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
     {
         PruneNaturalAbilitiesAbove(index, &c->abilities, target_level);
     }
-    c->exp = ProgressionTotalExpForLevel(index, target_level, profile);
+    c->exp = CalcTotalExpForLevel(ops, rules, index, target_level);
     c->status = 0;
     c->fatigue = 0;
-    hp = ProgressionApplyStatCap(hp, profile, PROGRESSION_STAT_HP);
-    ap = ProgressionApplyStatCap(ap, profile, PROGRESSION_STAT_AP);
-    power = ProgressionApplyStatCap(power, profile, PROGRESSION_STAT_POWER);
-    defense = ProgressionApplyStatCap(defense, profile, PROGRESSION_STAT_DEFENSE);
-    agility = ProgressionApplyStatCap(agility, profile, PROGRESSION_STAT_AGILITY);
-    intel = ProgressionApplyStatCap(intel, profile, PROGRESSION_STAT_INTELLIGENCE);
-    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, progression->hp_cap);
-    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, progression->ap_cap);
-    c->base.power = (u16)ClampInt(power, kStatMinBase, progression->stat_hard_cap);
-    c->base.defense = (u16)ClampInt(defense, kStatMinBase, progression->stat_hard_cap);
-    c->base.agility = (u16)ClampInt(agility, kStatMinBase, progression->stat_hard_cap);
-    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, progression->stat_hard_cap);
+    hp = CalcCapStat(ops, rules, CALC_VALUE_MAX_HP, hp);
+    ap = CalcCapStat(ops, rules, CALC_VALUE_MAX_AP, ap);
+    power = CalcCapStat(ops, rules, CALC_VALUE_POWER, power);
+    defense = CalcCapStat(ops, rules, CALC_VALUE_DEFENSE, defense);
+    agility = CalcCapStat(ops, rules, CALC_VALUE_AGILITY, agility);
+    intel = CalcCapStat(ops, rules, CALC_VALUE_INTELLIGENCE, intel);
+    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, levels->hp_cap);
+    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, levels->ap_cap);
+    c->base.power = (u16)ClampInt(power, kStatMinBase, levels->stat_hard_cap);
+    c->base.defense = (u16)ClampInt(defense, kStatMinBase, levels->stat_hard_cap);
+    c->base.agility = (u16)ClampInt(agility, kStatMinBase, levels->stat_hard_cap);
+    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, levels->stat_hard_cap);
 
     Char_RebuildStats(c);
     c->hp = c->stats.max_hp;
@@ -676,7 +679,7 @@ uint32_t Bof3PartyEditorReadZenny(void)
 
 void Bof3PartyEditorWriteZenny(uint32_t amount)
 {
-    const uint32_t max_zenny = (uint32_t)FormulaLimitDefault(FORMULA_LIMIT_ZENNY);
+    const uint32_t max_zenny = (uint32_t)GameLimitDefault(GAME_LIMIT_ZENNY);
     g_SaveData.zenny = amount > max_zenny ? max_zenny : amount;
 }
 
@@ -691,7 +694,7 @@ uint32_t Bof3PartyEditorNextLevelExp(int index)
     {
         return 0U;
     }
-    return ProgressionNextLevelExp(index, (int)level, ActiveProfile());
+    return CalcNextLevelExp(CalcDefaultOps(), ActiveRules(), index, (int)level);
 }
 
 int Bof3AbilityIsOffensiveMagic(int ability_id)

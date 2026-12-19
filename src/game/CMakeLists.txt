@@ -384,16 +384,22 @@ add_library(
     bof3_party_editor
     OBJECT
         party_editor.c
-        formulas/formula_profile.cpp
-        formulas/formula_values.cpp
-        formulas/progression.cpp
-        formulas/formula_canonical.c
-        formulas/ability_scaling.cpp
+        formulas/calc.cpp
+        formulas/calc_rules.cpp
+        formulas/calc_level.cpp
+        formulas/calc_abilities.cpp
+        formulas/game_canonical.c
+        formulas/game_limits.cpp
 )
 set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
 target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
-target_include_directories(bof3_party_editor PUBLIC "${PROJECT_SOURCE_DIR}/src/game")
+target_sources(bof3_party_editor PRIVATE "${_mod_hook_header}")
+target_include_directories(
+    bof3_party_editor
+    PUBLIC "${PROJECT_SOURCE_DIR}/src/game"
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api"
+)
 
 if(BOF3_HAS_SDL)
     add_library(bof3_gameplay STATIC cheats/gameplay.cpp)

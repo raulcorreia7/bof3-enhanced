@@ -1,6 +1,6 @@
 #include "game/hooks.h"
 
-extern "C" int FormulaTestSetHookCap(const char* name, int value)
+extern "C" int CalcTestSetHookCap(const char* name, int value)
 {
     if (name == nullptr)
     {
@@ -10,7 +10,7 @@ extern "C" int FormulaTestSetHookCap(const char* name, int value)
     return 1;
 }
 
-extern "C" int FormulaTestClearHookCap(const char* name)
+extern "C" int CalcTestClearHookCap(const char* name)
 {
     if (name == nullptr)
     {

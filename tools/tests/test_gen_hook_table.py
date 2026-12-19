@@ -144,6 +144,25 @@ class GenHookTableTest(unittest.TestCase):
             gen_hook_table.features(rows),
         )
 
+    def test_cap_rows_emit_keyed_defaults(self) -> None:
+        rows = [
+            {"id": 1, "name": "HP", "kind": "cap", "key": "hp", "default": 999},
+            {"id": 0, "name": "STAT", "kind": "cap", "key": "stat", "default": 999},
+            {"id": 2, "name": "INTERNAL", "kind": "cap", "key": "x", "default": 1,
+             "tier": "internal", "internal_reason": "host_only"},
+        ]
+        found = gen_hook_table.caps(rows)
+        self.assertEqual([row["key"] for row in found], ["stat", "hp"])
+        text = gen_hook_table.render([], [], [], [], [], found)
+        self.assertIn('ModCap{"stat", 999}', text)
+        self.assertIn('ModCap{"hp", 999}', text)
+        self.assertNotIn('ModCap{"x"', text)
+        with self.assertRaises(gen_hook_table.TableError):
+            gen_hook_table.caps([{"name": "X", "kind": "cap", "key": "a", "default": 1},
+                                 {"name": "Y", "kind": "cap", "key": "a", "default": 2}])
+        with self.assertRaises(gen_hook_table.TableError):
+            gen_hook_table.caps([{"name": "X", "kind": "cap", "key": "a", "default": True}])
+
     def test_empty_mode_writes_empty_table(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "mod_hook_table.h"
@@ -152,6 +171,7 @@ class GenHookTableTest(unittest.TestCase):
             self.assertIn("std::array<ModHook, 0> kModHooks", text)
             self.assertIn("std::array<std::int16_t, 0> kModHookIndex", text)
             self.assertIn("std::array<ModTable, 0> kModTables", text)
+            self.assertIn("std::array<ModCap, 0> kModCaps", text)
             with self.assertRaises(SystemExit):
                 gen_hook_table.main([str(out)])
 

@@ -1,7 +1,7 @@
-#ifndef GAME_FORMULAS_ABILITY_SCALING_H
-#define GAME_FORMULAS_ABILITY_SCALING_H
+#ifndef GAME_FORMULAS_CALC_ABILITIES_H
+#define GAME_FORMULAS_CALC_ABILITIES_H
 
-#include "formula_profile.h"
+#include "calc_rules.h"
 
 #include <stdint.h>
 
@@ -35,10 +35,10 @@ extern "C"
 
     typedef struct AbilityScalingSpec
     {
-        uint8_t category; /* AbilityCategory */
+        uint8_t category; /* CalcValue */
         uint32_t flags;
-        uint8_t primary_stat; /* ScalingStat recommended by the mechanic */
-        uint8_t secondary_stat; /* ScalingStat alternate/secondary axis */
+        uint8_t primary_stat; /* CalcSource recommended by the mechanic */
+        uint8_t secondary_stat; /* CalcSource alternate/secondary axis */
     } AbilityScalingSpec;
 
     int AbilityScalingCount(void);

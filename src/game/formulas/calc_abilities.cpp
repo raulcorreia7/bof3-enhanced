@@ -1,33 +1,33 @@
-#include "ability_scaling.h"
+#include "calc_abilities.h"
 
-#include "formula_canonical.h"
+#include "game_canonical.h"
 
 #include <array>
 #include <cstddef>
 
-#define CAT_ATTACK ABILITY_CAT_ATTACK
-#define CAT_HEAL ABILITY_CAT_HEAL
-#define CAT_STATUS ABILITY_CAT_STATUS
-#define CAT_STAT_CHANGE ABILITY_CAT_STAT_CHANGE
-#define CAT_DRAIN_HP ABILITY_CAT_DRAIN_HP
-#define CAT_DRAIN_AP ABILITY_CAT_DRAIN_AP
-#define CAT_PERCENT_HP ABILITY_CAT_PERCENT_HP
-#define CAT_INSTANT_DEATH ABILITY_CAT_INSTANT_DEATH
-#define CAT_BREATH ABILITY_CAT_BREATH
-#define CAT_HYBRID_PHYSICAL ABILITY_CAT_HYBRID_PHYSICAL
-#define CAT_DRAGON ABILITY_CAT_DRAGON
-#define CAT_REVIVE ABILITY_CAT_REVIVE
-#define CAT_CLEANSE ABILITY_CAT_CLEANSE
-#define CAT_UTILITY ABILITY_CAT_UTILITY
+#define CAT_ATTACK CALC_VALUE_MAGIC_ATTACK
+#define CAT_HEAL CALC_VALUE_HEAL
+#define CAT_STATUS CALC_VALUE_STATUS
+#define CAT_STAT_CHANGE CALC_VALUE_STAT_CHANGE
+#define CAT_DRAIN_HP CALC_VALUE_DRAIN_HP
+#define CAT_DRAIN_AP CALC_VALUE_DRAIN_AP
+#define CAT_PERCENT_HP CALC_VALUE_PERCENT_HP
+#define CAT_INSTANT_DEATH CALC_VALUE_INSTANT_DEATH
+#define CAT_BREATH CALC_VALUE_BREATH
+#define CAT_HYBRID_PHYSICAL CALC_VALUE_HYBRID_PHYSICAL
+#define CAT_DRAGON CALC_VALUE_DRAGON
+#define CAT_REVIVE CALC_VALUE_REVIVE
+#define CAT_CLEANSE CALC_VALUE_CLEANSE
+#define CAT_UTILITY CALC_VALUE_UTILITY
 
-#define ST_NONE SCALING_STAT_NONE
-#define ST_POWER SCALING_STAT_POWER
-#define ST_DEFENSE SCALING_STAT_DEFENSE
-#define ST_AGILITY SCALING_STAT_AGILITY
-#define ST_INT SCALING_STAT_INTELLIGENCE
-#define ST_HP SCALING_STAT_MAX_HP
-#define ST_AP SCALING_STAT_MAX_AP
-#define ST_LEVEL SCALING_STAT_LEVEL
+#define ST_NONE CALC_SOURCE_NONE
+#define ST_POWER CALC_SOURCE_POWER
+#define ST_DEFENSE CALC_SOURCE_DEFENSE
+#define ST_AGILITY CALC_SOURCE_AGILITY
+#define ST_INT CALC_SOURCE_INTELLIGENCE
+#define ST_HP CALC_SOURCE_MAX_HP
+#define ST_AP CALC_SOURCE_MAX_AP
+#define ST_LEVEL CALC_SOURCE_LEVEL
 
 #define FL_DAMAGE ABILITY_FLAG_DAMAGE
 #define FL_STATUS ABILITY_FLAG_STATUS
@@ -292,15 +292,15 @@ std::array<AbilityScalingSpec, kSemanticAbilityCount> BuildAbilityScalingTable()
     {
         table[i] = kSemanticAbilities[i];
     }
-    const int canonical_count = FormulaCanonicalAbilityCount();
+    const int canonical_count = GameCanonicalAbilityCount();
     const int limit = canonical_count < static_cast<int>(kSemanticAbilityCount)
                           ? canonical_count
                           : static_cast<int>(kSemanticAbilityCount);
     for (int id = kFirstActualAbilityId; id < limit; ++id)
     {
         AbilityScalingSpec& spec = table[static_cast<std::size_t>(id)];
-        spec.flags |= FormulaCanonicalAbilityScalingFlags(id);
-        if (spec.category == ABILITY_CAT_STAT_CHANGE)
+        spec.flags |= GameCanonicalAbilityScalingFlags(id);
+        if (spec.category == CALC_VALUE_STAT_CHANGE)
         {
             /* Some retail buff/debuff rows omit ABILITY_AFFECTS_STATS in g_Abilities even though
              * their handler changes stats; the semantic category is authoritative for that role. */
@@ -357,12 +357,12 @@ const std::array<AbilityScalingSpec, kSemanticAbilityCount>& AbilityScalingTable
 
 int AbilityScalingCount(void)
 {
-    return FormulaCanonicalAbilityCount();
+    return GameCanonicalAbilityCount();
 }
 
 const AbilityScalingSpec* AbilityScalingSpecFor(int ability_id)
 {
-    if (ability_id <= 0 || ability_id >= FormulaCanonicalAbilityCount())
+    if (ability_id <= 0 || ability_id >= GameCanonicalAbilityCount())
     {
         return nullptr;
     }
@@ -382,23 +382,23 @@ int AbilityScalingCategoryFor(int ability_id)
 
 int AbilityScalingValidate(void)
 {
-    const int canonical_count = FormulaCanonicalAbilityCount();
+    const int canonical_count = GameCanonicalAbilityCount();
     if (canonical_count != static_cast<int>(kSemanticAbilityCount))
     {
         return 0;
     }
     const auto& table = AbilityScalingTable();
-    FormulaCanonicalAbility canonical{};
+    GameCanonicalAbility canonical{};
     for (int id = kFirstActualAbilityId; id < canonical_count; ++id)
     {
-        if (!FormulaCanonicalAbilityInfo(id, &canonical))
+        if (!GameCanonicalAbilityInfo(id, &canonical))
         {
             return 0;
         }
         const AbilityScalingSpec& spec = table[static_cast<std::size_t>(id)];
-        const uint32_t canonical_flags = FormulaCanonicalAbilityScalingFlags(id);
-        if (spec.category >= ABILITY_CAT_COUNT || spec.flags == 0U ||
-            spec.primary_stat >= SCALING_STAT_COUNT || spec.secondary_stat >= SCALING_STAT_COUNT ||
+        const uint32_t canonical_flags = GameCanonicalAbilityScalingFlags(id);
+        if (spec.category >= CALC_VALUE_COUNT || spec.flags == 0U ||
+            spec.primary_stat >= CALC_SOURCE_COUNT || spec.secondary_stat >= CALC_SOURCE_COUNT ||
             (spec.flags & ABILITY_FLAG_PHYSICAL) != (canonical_flags & ABILITY_FLAG_PHYSICAL) ||
             ((canonical_flags & ABILITY_FLAG_AFFECTS_STATS) != 0U &&
              (spec.flags & ABILITY_FLAG_AFFECTS_STATS) == 0U))

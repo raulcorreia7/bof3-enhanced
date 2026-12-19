@@ -142,6 +142,25 @@ def tables(rows: list[dict]) -> list[dict]:
     return sorted(found, key=lambda r: r["id"])
 
 
+def caps(rows: list[dict]) -> list[dict]:
+    found = []
+    for row in rows:
+        if _validate_internal(row):
+            continue
+        if row.get("kind") != "cap":
+            continue
+        if not isinstance(row.get("key"), str) or not row["key"]:
+            raise TableError(f"cap {row.get('name')}: key is required")
+        default = row.get("default")
+        if not isinstance(default, int) or isinstance(default, bool):
+            raise TableError(f"cap {row.get('name')}: integer default is required")
+        found.append(row)
+    keys = [row["key"] for row in found]
+    if len(keys) != len(set(keys)):
+        raise TableError("duplicate cap key")
+    return sorted(found, key=lambda row: row["id"])
+
+
 def c_string(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -164,6 +183,10 @@ def entry(hook: dict) -> str:
 
 def table_entry(row: dict) -> str:
     return f"    ModTable{{{c_string(row['api'])}, {c_string(row['symbol'])}, {row['id']}, {APPLY[row['apply']]}}},"
+
+
+def cap_entry(row: dict) -> str:
+    return f'    ModCap{{{c_string(row["key"])}, {row["default"]}}},'
 
 
 def _array_lines(elem_type: str, name: str, items: list[str]) -> list[str]:
@@ -196,6 +219,7 @@ def render(
     func_hooks: list[dict] = (),
     fix_hooks: list[dict] = (),
     feature_hooks: list[dict] = (),
+    cap_rows: list[dict] = (),
 ) -> str:
     lines = [
         "#pragma once",
@@ -207,6 +231,12 @@ def render(
         "",
         "namespace game",
         "{",
+        "struct ModCap",
+        "{",
+        "    const char* key;",
+        "    std::int64_t default_value;",
+        "};",
+        "",
         *_array_lines("ModHook", "kModHooks", [entry(h) for h in hooks]),
         _index_line("kModHookIndex", hooks),
         *_array_lines("ModTable", "kModTables", [table_entry(r) for r in applied]),
@@ -214,6 +244,7 @@ def render(
         _index_line("kModFuncIndex", func_hooks),
         *_array_lines("ModHook", "kModFixes", [entry(h) for h in fix_hooks]),
         *_array_lines("ModHook", "kModFeatures", [entry(h) for h in feature_hooks]),
+        *_array_lines("ModCap", "kModCaps", [cap_entry(c) for c in cap_rows]),
         "}",
         "",
     ]
@@ -233,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     if options.empty:
         if options.hooks is not None:
             parser.error("cannot pass both --empty and a hooks.toml path")
-        text = render([], [], [], [], [])
+        text = render([], [], [], [], [], [])
     else:
         if options.hooks is None:
             parser.error("hooks path is required unless --empty is passed")
@@ -246,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
                 funcs(rows),
                 fixes(rows),
                 features(rows),
+                caps(rows),
             )
         except (TableError, tomllib.TOMLDecodeError) as error:
             print(f"{options.hooks}: {error}", file=sys.stderr)
