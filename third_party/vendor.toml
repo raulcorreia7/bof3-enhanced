@@ -63,6 +63,14 @@ url = "https://github.com/nothings/stb"
 kept = "stb_image.h, stb_rect_pack.h, stb_truetype.h, stb_impl.c and LICENSE"
 tree_sha256 = "14b5dffd15539ecf62ce0d949f4689ed7ea92dc06a9c777bbd6e1cc2899bf62f"
 
+[doctest]
+version = "2.5.3"
+url = "https://github.com/doctest/doctest"
+commit = "2d0a9359a60c51affe2a9bebb1be1dca47868151"
+header_sha256 = "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"
+kept = "doctest.h and LICENSE.txt"
+tree_sha256 = "50eaade0cbcc4807c9979b00ad53f7c3f60860620afc626ef570be616be30571"
+
 [physfs]
 version = "3.2.0"
 url = "https://github.com/icculus/physfs/archive/refs/tags/release-3.2.0.tar.gz"

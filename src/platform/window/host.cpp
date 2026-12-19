@@ -1131,7 +1131,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_prev_clock_tp = out.sim_start;
     m_first_frame = false;
 
-    BOF3_ZONE_SCOPED_N("PacedLoop::BeginTick");
+    CORE_ZONE_SCOPED_N("PacedLoop::BeginTick");
     const unsigned mult = std::max(1U, speed);
     if (uncapped)
     {
@@ -1169,11 +1169,11 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
-    BOF3_ZONE_SCOPED_N("PacedLoop::EndTick");
+    CORE_ZONE_SCOPED_N("PacedLoop::EndTick");
     SetMotionInterpolationAlpha(uncapped ? 0.0F : static_cast<float>(plan.clock_plan.alpha));
     const auto present_start = std::chrono::steady_clock::now();
     {
-        BOF3_ZONE_SCOPED_N("Host::Present");
+        CORE_ZONE_SCOPED_N("Host::Present");
         video.Present(flush);
     }
     const auto present_end = std::chrono::steady_clock::now();

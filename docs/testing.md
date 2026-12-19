@@ -15,6 +15,29 @@ Keep tests and test-only dependencies out of shipped game binaries and original 
 concise, table-driven unit tests under `tests/` and keep retail routes, GPU conformance, allocation
 measurements, emulator lockstep, and release checks independent of external test frameworks.
 
+## Unit-test framework
+
+Unit tests use the vendored [doctest](https://github.com/doctest/doctest) single header at
+`third_party/doctest/doctest.h` (MIT, see `third_party/vendor.toml` and `NOTICE`). Do not wrap
+doctest in custom assertion or runner macros. C++ tests include `<doctest.h>` and use
+`TEST_CASE("suite: behavior")` with `CHECK`, `CHECK_FALSE`, and `CHECK_MESSAGE` directly. C++ is
+built with exceptions and RTTI disabled, so `REQUIRE` and doctest's exception assertions are
+unavailable; split a case or guard dependent work instead. Register a test with
+`bof3_add_test(name source ... DOCTEST)`; `tests/doctest.cmake` provides the vendored include target
+and the shared `bof3_doctest_main` runner. Tests need no local `main`, failure counter, or `Check`
+helper.
+
+C handler tests keep the handler implementation in C files compiled as C with the decomp ABI
+prelude. Add a small C++ doctest translation unit that includes the C ABI header, registers
+`TEST_CASE`s, and calls the C functions; link both sources into the test target. Do not add a C-only
+assertion framework.
+
+Place unit tests under `tests/<layer>/` mirroring the source layout, named
+`<layer>/<feature>_test.cpp` (or `.c` for C handlers), with fixtures beside their layer's tests (or
+in a `fixtures/` folder). Routes stay under `tests/routes/` and simulation cases under `tests/sim/`.
+Migrate existing `Check` tests in path-disjoint batches, keeping CTest target names, labels,
+timeouts, environment, and skip return codes unchanged.
+
 ## Gameplay checks
 
 Run the small tests after building the native game. They call the compiled game handlers with

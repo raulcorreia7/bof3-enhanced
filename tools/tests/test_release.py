@@ -32,9 +32,8 @@ notices = importlib.util.module_from_spec(SPEC)
 sys.modules["notices"] = notices
 SPEC.loader.exec_module(notices)
 SDK_ABSENT = (
-    os.getenv("BOF3_TEST_WITHOUT_SDL_SDK") == "1"
-    and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
-)
+    os.getenv("TEST_WITHOUT_SDL_SDK") or os.getenv("BOF3_TEST_WITHOUT_SDL_SDK")
+) == "1" and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
 
 
 class ReleasePackagingTest(unittest.TestCase):
@@ -95,6 +94,7 @@ class ReleasePackagingTest(unittest.TestCase):
             "minicoro",
             "lz4",
             "stb",
+            "doctest",
             "Inter Font Family",
             "PromptFont",
             "libzip",
@@ -282,7 +282,16 @@ class ReleasePackagingTest(unittest.TestCase):
     def test_release_targets_have_build_and_test_presets(self) -> None:
         workflows = REPO_ROOT / ".github/workflows"
         release = yaml.safe_load((workflows / "release.yml").read_text())
-        rows = release["jobs"]["build"]["strategy"]["matrix"]["include"]
+        build_jobs = {
+            name: job
+            for name, job in release["jobs"].items()
+            if name == "build" or name.startswith("build-")
+        }
+        rows = [
+            row
+            for job in build_jobs.values()
+            for row in job.get("strategy", {}).get("matrix", {}).get("include", [])
+        ]
         expected = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64"]
         self.assertCountEqual([row["target"] for row in rows], expected)
         presets = json.loads((REPO_ROOT / "CMakePresets.json").read_text())
@@ -290,6 +299,9 @@ class ReleasePackagingTest(unittest.TestCase):
             names = {preset["name"] for preset in presets[group]}
             for row in rows:
                 self.assertIn(row["preset"], names, group)
+        for name, job in build_jobs.items():
+            self.assertIn("vars.SELF_HOSTED_", job["if"], name)
+            self.assertRegex(job["runs-on"], r"vars\.SELF_HOSTED_", name)
 
     @unittest.skipIf(yaml is None, "PyYAML required to inspect the desktop workflow")
     def test_desktop_builds_require_owner_dispatch_on_main(self) -> None:

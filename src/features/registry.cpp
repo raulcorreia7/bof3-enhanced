@@ -78,11 +78,11 @@ bool CFeatureRegistry::Register(IFeature& feature)
     const auto position = std::ranges::lower_bound(m_features, name, {}, &IFeature::Name);
     if (position != m_features.end() && (*position)->Name() == name)
     {
-        BOF3_LOG_WARN("feature", "duplicate feature registration ignored: {}", name);
+        core::Log::Warn("feature", "duplicate feature registration ignored: {}", name);
         return false;
     }
     m_features.insert(position, &feature);
-    BOF3_LOG_DEBUG("feature", "registered {}", name);
+    core::Log::Debug("feature", "registered {}", name);
     return true;
 }
 
@@ -115,7 +115,7 @@ void CFeatureRegistry::Stop(IFeature& feature)
     {
         m_cleanup.erase(position);
         RebuildActiveOrdered();
-        BOF3_LOG_DEBUG("feature", "stopping {}", feature.Name());
+        core::Log::Debug("feature", "stopping {}", feature.Name());
         feature.Disable();
     }
 }
@@ -133,12 +133,12 @@ bool CFeatureRegistry::Start(IFeature& feature, bool vanilla)
     RebuildActiveOrdered();
     if (feature.Start())
     {
-        BOF3_LOG_DEBUG("feature", "started {} (vanilla={})", feature.Name(), vanilla);
+        core::Log::Debug("feature", "started {} (vanilla={})", feature.Name(), vanilla);
         return true;
     }
 
-    BOF3_LOG_ERROR("feature", "start failed for {}; rolling back {} active features",
-                   feature.Name(), m_cleanup.size());
+    core::Log::Error("feature", "start failed for {}; rolling back {} active features",
+                     feature.Name(), m_cleanup.size());
     m_start_failed = true;
     DisableAll();
     return false;
@@ -165,7 +165,7 @@ void CFeatureRegistry::DisableAll()
     {
         IFeature* feature = m_cleanup.back();
         m_cleanup.pop_back();
-        BOF3_LOG_DEBUG("feature", "disabled {}", feature->Name());
+        core::Log::Debug("feature", "disabled {}", feature->Name());
         feature->Disable();
     }
     m_active_ordered.clear();

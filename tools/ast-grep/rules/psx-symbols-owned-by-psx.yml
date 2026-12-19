@@ -6,7 +6,6 @@ files:
   - "src/**"
 ignores:
   - "src/console/**"
-  - "src/formats/**"
 rule:
   kind: function_declarator
   has:

@@ -51,7 +51,7 @@ void UninstallModHost() noexcept
     game::SetHookScriptOpcodeHandler(nullptr);
     game::SetHookEmiLoadEntryHandler(nullptr);
     game::ClearModHookOverrides();
-    BOF3_LOG_DEBUG("hooks", "uninstalled ModHost");
+    core::Log::Debug("hooks", "uninstalled ModHost");
 }
 
 void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
@@ -63,7 +63,7 @@ void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
         if (state >= 0)
         {
             setter(hook.id, state != 0);
-            BOF3_LOG_DEBUG("hooks", "mod toggle {}={} enabled={}", kind, hook.api, state != 0);
+            core::Log::Debug("hooks", "mod toggle {}={} enabled={}", kind, hook.api, state != 0);
         }
     }
 }
@@ -76,8 +76,9 @@ bool SetModHost(const ModHost* host) noexcept
 {
     if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
     {
-        BOF3_LOG_WARN("hooks", "rejected ModHost version={} size={} (expected version={} size>={})",
-                      host->version, host->size, MOD_HOST_VERSION, sizeof(ModHost));
+        core::Log::Warn("hooks",
+                        "rejected ModHost version={} size={} (expected version={} size>={})",
+                        host->version, host->size, MOD_HOST_VERSION, sizeof(ModHost));
         return false;
     }
     s_host = host;
@@ -87,8 +88,8 @@ bool SetModHost(const ModHost* host) noexcept
         return true;
     }
     ReapplyModHost();
-    BOF3_LOG_DEBUG("hooks", "installed ModHost (hooks={} funcs={} fixes={} features={})",
-                   kModHooks.size(), kModFuncs.size(), kModFixes.size(), kModFeatures.size());
+    core::Log::Debug("hooks", "installed ModHost (hooks={} funcs={} fixes={} features={})",
+                     kModHooks.size(), kModFuncs.size(), kModFixes.size(), kModFeatures.size());
     return true;
 }
 

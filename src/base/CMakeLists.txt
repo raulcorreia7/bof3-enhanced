@@ -8,6 +8,8 @@ add_library(
     memory.cpp
     strings.cpp
     sys_stats.cpp
+    task_pool.cpp
+    metrics.cpp
 )
 target_sources(
     bof3_core
@@ -29,6 +31,8 @@ target_sources(
             raii.h
             strings.h
             sys_stats.h
+            task_pool.h
+            metrics.h
             trace.h
 )
 target_link_libraries(
@@ -36,9 +40,9 @@ target_link_libraries(
     PUBLIC bof3_platform
     PRIVATE bof3_warnings
 )
-if(BOF3_SPDLOG_TARGET)
-    target_link_libraries(bof3_core PRIVATE "${BOF3_SPDLOG_TARGET}")
-    target_compile_definitions(bof3_core PRIVATE BOF3_ENABLE_SPDLOG=1)
+if(CORE_SPDLOG_TARGET)
+    target_link_libraries(bof3_core PRIVATE "${CORE_SPDLOG_TARGET}")
+    target_compile_definitions(bof3_core PRIVATE CORE_ENABLE_SPDLOG=1)
 endif()
 
 add_library(bof3_platform STATIC os.cpp os_symbolize.cpp)

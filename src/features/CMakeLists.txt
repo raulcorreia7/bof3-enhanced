@@ -18,7 +18,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             mods/mod_catalog.cpp
             mods/mod_profile.cpp
     )
-    if(BOF3_HAS_SDL)
+    if(ENHANCED_HAS_SDL)
         target_sources(
             bof3_engine
             PRIVATE

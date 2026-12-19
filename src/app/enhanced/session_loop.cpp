@@ -424,7 +424,7 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
-    BOF3_ZONE_SCOPED_N("Session::RunGameStep");
+    CORE_ZONE_SCOPED_N("Session::RunGameStep");
 #ifdef BOF3_MOD_MANAGER
     if (app.mods.TakeStartPending()) [[unlikely]]
     {
@@ -812,7 +812,7 @@ public:
                                .audio_factor = m_audio_factor};
         }
         const FrameSample sample = PresentWithTiming(app, vblanks, m_uncapped_ff, step.presented);
-        BOF3_FRAME_MARK();
+        CORE_FRAME_MARK();
         return sample;
     }
 
@@ -983,7 +983,7 @@ private:
 
     bool StepVBlanks(unsigned vblanks, machine::VBlankStep& step)
     {
-        BOF3_ZONE_SCOPED_N("Session::StepVBlanks");
+        CORE_ZONE_SCOPED_N("Session::StepVBlanks");
         bool any_presented = false;
         const unsigned audio_factor = m_host.AudioDecimation();
         TraceTickBegin(vblanks, audio_factor);
