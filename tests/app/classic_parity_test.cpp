@@ -41,9 +41,13 @@ constexpr int kSkipExitCode = 77;
 constexpr std::int64_t kDefaultFrames = 960;
 constexpr std::int64_t kDefaultShotFrame = 920;
 
-std::int64_t EnvInt(const char* name, std::int64_t fallback)
+std::int64_t EnvInt(const char* name, std::int64_t fallback, const char* legacy = nullptr)
 {
     const char* raw = core::GetEnv(name);
+    if ((raw == nullptr || raw[0] == '\0') && legacy != nullptr)
+    {
+        raw = core::GetEnv(legacy);
+    }
     if (raw == nullptr || raw[0] == '\0')
     {
         return fallback;
@@ -52,6 +56,16 @@ std::int64_t EnvInt(const char* name, std::int64_t fallback)
     const std::string_view sv(raw);
     (void)std::from_chars(sv.data(), sv.data() + sv.size(), val);
     return val;
+}
+
+const char* EnvCompat(const char* name, const char* legacy)
+{
+    const char* value = core::GetEnv(name);
+    if (value != nullptr && value[0] != '\0')
+    {
+        return value;
+    }
+    return core::GetEnv(legacy);
 }
 
 bool HasEnv(const char* val) noexcept
@@ -279,7 +293,7 @@ bool RunClassicReference(psx::IDiscSource& disc, const machine::Game& game,
     frontend::DigestLogger digest;
     return digest.Open(ref_digest) &&
            RunParityLoop(*machine, frontend::DefaultVideo(), digest, max_frames, shot_frame,
-                         core::GetEnv("BOF3_CLASSIC_SHOT"), !disc.Cue().empty());
+                         EnvCompat("TEST_CLASSIC_SHOT", "BOF3_CLASSIC_SHOT"), !disc.Cue().empty());
 }
 
 constexpr const char* kCampImage = "emi/world02/area090/13";
@@ -364,7 +378,7 @@ bool WalkFromCampToWorldMap(machine::Machine& machine)
         std::fputs("classic_continue_test: expected the visible camp before walking\n", stderr);
         return false;
     }
-    const char* shot_path = core::GetEnv("BOF3_CLASSIC_CAMP_SHOT");
+    const char* shot_path = EnvCompat("TEST_CLASSIC_CAMP_SHOT", "BOF3_CLASSIC_CAMP_SHOT");
     if (HasEnv(shot_path) && !frontend::SaveCapturedFramePng(shot_path))
     {
         return false;
@@ -425,11 +439,13 @@ bool VerifyClassicParity(psx::IDiscSource& disc, const machine::Game& game,
     std::error_code ec;
     std::filesystem::create_directories(work_dir, ec);
 
-    const char* env_digest = core::GetEnv("BOF3_CLASSIC_DIGEST");
+    const char* env_digest = EnvCompat("TEST_CLASSIC_DIGEST", "BOF3_CLASSIC_DIGEST");
     const std::filesystem::path ref_digest =
         HasEnv(env_digest) ? std::filesystem::path(env_digest) : (work_dir / "classic.tsv");
-    const std::int64_t max_frames = EnvInt("BOF3_CLASSIC_FRAMES", kDefaultFrames);
-    const std::int64_t shot_frame = EnvInt("BOF3_CLASSIC_SHOT_FRAME", kDefaultShotFrame);
+    const std::int64_t max_frames =
+        EnvInt("TEST_CLASSIC_FRAMES", kDefaultFrames, "BOF3_CLASSIC_FRAMES");
+    const std::int64_t shot_frame =
+        EnvInt("TEST_CLASSIC_SHOT_FRAME", kDefaultShotFrame, "BOF3_CLASSIC_SHOT_FRAME");
     bool ok = VerifyMemCardCompatibility(work_dir) &&
               RunClassicReference(disc, game, ref_digest, max_frames, shot_frame);
     if (ok && !enhanced_bin.empty())
@@ -446,10 +462,10 @@ bool VerifyClassicParity(psx::IDiscSource& disc, const machine::Game& game,
 int main(int argc, char** argv)
 {
     const bool continue_camp = argc > 1 && std::string_view(argv[1]) == "--continue-camp";
-    const char* camp_card = core::GetEnv("BOF3_CLASSIC_CAMP_CARD");
+    const char* camp_card = EnvCompat("TEST_CLASSIC_CAMP_CARD", "BOF3_CLASSIC_CAMP_CARD");
     if (continue_camp && !HasEnv(camp_card))
     {
-        std::puts("classic_continue_test: skipped (BOF3_CLASSIC_CAMP_CARD unset)");
+        std::puts("classic_continue_test: skipped (TEST_CLASSIC_CAMP_CARD unset)");
         return kSkipExitCode;
     }
     const char* disc_env = core::GetEnv("BOF3_DISC");

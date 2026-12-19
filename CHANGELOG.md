@@ -46,7 +46,7 @@ All user-visible changes to the port. The format follows
 - **For Gamers — Audio, visuals and benchmarking**
   - Selectable fast-forward audio: pitch-preserving time stretch (default), pitch-shifted
     resampling, or mute (`Fast-Forward Audio`).
-  - Local gameplay benchmarking and opt-in timing/audio tracing (`BOF3_TRACE`).
+  - Local gameplay benchmarking and opt-in timing/audio tracing (`CORE_TRACE`).
   - `--build-info` prints the full Git commit hash, compiler and build target; builds without Git
     metadata can stamp the commit with `-DBOF3_BUILD_COMMIT`.
 

@@ -5,7 +5,7 @@ int RunArenaTest();
 int RunSnapshotTest();
 int RunAudioTest();
 int RunDiscTest();
-#ifdef BOF3_TEST_HAS_PSYZ
+#ifdef TEST_HAS_PSYZ
 int RunAudioCdVsyncTest();
 int RunMemcardTest();
 #endif
@@ -19,7 +19,7 @@ int main()
     rc |= psx::test::RunSnapshotTest();
     rc |= psx::test::RunAudioTest();
     rc |= psx::test::RunDiscTest();
-#ifdef BOF3_TEST_HAS_PSYZ
+#ifdef TEST_HAS_PSYZ
     rc |= psx::test::RunAudioCdVsyncTest();
     rc |= psx::test::RunMemcardTest();
 #endif

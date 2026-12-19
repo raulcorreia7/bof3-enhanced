@@ -7154,9 +7154,13 @@ int main()
     engine::test::RunCoreOverlayTests();
     engine::test::RunInteractionAndThemeTests();
     engine::test::RunInputAndTouchTests();
-    if (const char* dir = std::getenv("BOF3_UI_SHOTS"))
+    if (const char* dir = std::getenv("TEST_UI_SHOTS"))
     {
         engine::test::TakeScreenshots(dir);
+    }
+    else if (const char* legacy_dir = std::getenv("BOF3_UI_SHOTS"))
+    {
+        engine::test::TakeScreenshots(legacy_dir);
     }
     return engine::test::s_failures == 0 ? 0 : 1;
 }

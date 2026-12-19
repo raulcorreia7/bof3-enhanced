@@ -3,8 +3,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/modules")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+include("${CMAKE_CURRENT_LIST_DIR}/doctest.cmake")
+
 function(bof3_add_test name)
-    cmake_parse_arguments(ARG "" "LABEL" "SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "DOCTEST" "LABEL" "SOURCES;LIBS" ${ARGN})
     if(NOT ARG_SOURCES)
         set(ARG_SOURCES ${ARG_UNPARSED_ARGUMENTS})
     endif()
@@ -13,6 +15,9 @@ function(bof3_add_test name)
     endif()
     add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
+    if(ARG_DOCTEST)
+        target_link_libraries(${name} PRIVATE bof3_doctest_main)
+    endif()
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(
         ${name}
@@ -31,8 +36,8 @@ set_tests_properties(tools_test PROPERTIES LABELS small)
 set_tests_properties(
     tools_test PROPERTIES ENVIRONMENT_MODIFICATION "BOF3_DECOMP_DIR=set:${_bof3_decomp_resolved}"
 )
-if(NOT BOF3_HAS_SDL AND NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/SDL/LICENSE.txt")
-    set_tests_properties(tools_test PROPERTIES ENVIRONMENT "BOF3_TEST_WITHOUT_SDL_SDK=1")
+if(NOT ENHANCED_HAS_SDL AND NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/SDL/LICENSE.txt")
+    set_tests_properties(tools_test PROPERTIES ENVIRONMENT "TEST_WITHOUT_SDL_SDK=1")
 endif()
 
 add_test(
@@ -91,15 +96,15 @@ set(_psx_test_sources
     console/disc_test.cpp
 )
 set(_psx_test_libs bof3_psx bof3_rewind)
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _psx_test_sources console/audio_cd_vsync_test.cpp console/memcard_test.cpp)
     list(APPEND _psx_test_libs bof3_psx_backend_headers)
 endif()
 bof3_add_test(psx_test SOURCES ${_psx_test_sources} LIBS ${_psx_test_libs})
 bof3_add_test(gpu_cpu_conformance_test console/gpu_conformance_test.cpp LIBS bof3_psx)
-target_compile_definitions(gpu_cpu_conformance_test PRIVATE BOF3_TEST_CPU_VIDEO=1)
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
-    target_compile_definitions(psx_test PRIVATE BOF3_TEST_HAS_PSYZ=1)
+target_compile_definitions(gpu_cpu_conformance_test PRIVATE TEST_CPU_VIDEO=1)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
+    target_compile_definitions(psx_test PRIVATE TEST_HAS_PSYZ=1)
 endif()
 
 # PsyQ C11 / C++20 header compatibility tests
@@ -130,9 +135,9 @@ endif()
 add_test(NAME psyq_compat_cpp_test COMMAND psyq_compat_cpp_test)
 set_tests_properties(psyq_compat_cpp_test PROPERTIES LABELS small)
 
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     set(_psx_provider_libs bof3_psx bof3_psx_backend)
-    if(BOF3_HAS_SDL)
+    if(ENHANCED_HAS_SDL)
         list(APPEND _psx_provider_libs bof3_frontend)
     endif()
     if(
@@ -147,12 +152,12 @@ if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
     endif()
 endif()
 
-if(BOF3_PK4 AND BOF3_ENHANCED AND BOF3_HAS_SDL)
+if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
     bof3_add_test(opening_test runtime/opening_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
 endif()
 
 # SDL-backed unit & conformance tests
-if(BOF3_HAS_SDL)
+if(ENHANCED_HAS_SDL)
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game bof3_game_ui_skin)
     if(TARGET bof3_symbol_db)
         add_library(symbol_db_test_fixture OBJECT game/symbol_db_test.c)
@@ -166,7 +171,7 @@ if(BOF3_HAS_SDL)
     endif()
     bof3_add_test(text_export_test game/text_export_test.cpp LIBS bof3_game)
     bof3_add_test(text_provider_test game/text_provider_test.cpp LIBS bof3_game)
-    if(BOF3_BUILD_GAME AND EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
+    if(ENHANCED_BUILD_GAME AND EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
         bof3_add_test(text_hooks_test game/text_hooks_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
         target_include_directories(text_hooks_test PRIVATE "${_bof3_decomp_resolved}/include")
         bof3_add_test(hook_order_test game/hook_order_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
@@ -184,7 +189,7 @@ if(BOF3_HAS_SDL)
             LIBS bof3_game ${_engine_psx_link} SDL3::SDL3
         )
     endif()
-    if(BOF3_BUILD_GAME)
+    if(ENHANCED_BUILD_GAME)
         if(TARGET bof3_auto_battle)
             bof3_add_test(auto_battle_test game/auto_battle_test.c LIBS bof3_auto_battle bof3_psyq_compat)
             target_compile_options(auto_battle_test PRIVATE "$<TARGET_PROPERTY:bof3_auto_battle,COMPILE_OPTIONS>")
@@ -242,7 +247,7 @@ if(BOF3_HAS_SDL)
     bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link})
     bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link})
+    bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link} DOCTEST)
     bof3_add_test(
         gpu_conformance_test
         console/gpu_conformance_test.cpp
@@ -259,7 +264,7 @@ endif()
 
 # Game symbol & determinism integration tests
 
-if(BOF3_BUILD_GAME)
+if(ENHANCED_BUILD_GAME)
     bof3_add_test(
         disc_catalog_test
         game/disc_catalog_test.cpp
@@ -566,7 +571,7 @@ endif()
 
 if(BOF3_PK4 AND BOF3_ENHANCED)
     bof3_add_test(mod_profile_test features/mod_profile_test.cpp LIBS bof3_engine)
-    if(BOF3_HAS_SDL)
+    if(ENHANCED_HAS_SDL)
         bof3_add_test(mod_store_test features/mod_store_test.cpp LIBS bof3_engine libzip::zip)
         target_include_directories(mod_store_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
         add_executable(mod_manager_test features/mod_manager_test.cpp)

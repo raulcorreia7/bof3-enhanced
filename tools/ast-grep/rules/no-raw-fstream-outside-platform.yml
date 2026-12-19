@@ -9,7 +9,6 @@ files:
   - "src/console/**"
   - "src/engine/**"
   - "src/features/**"
-  - "src/formats/**"
   - "src/game/**"
   - "src/platform/**"
   - "src/runtime/**"

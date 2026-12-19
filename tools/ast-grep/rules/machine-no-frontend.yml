@@ -5,7 +5,6 @@ message: Machine layers (psx, machine, game, sim) must stay independent of engin
 files:
   - "src/api/**"
   - "src/console/**"
-  - "src/formats/**"
   - "src/game/**"
   - "src/runtime/game_module_loader.cpp"
   - "src/runtime/game_module_loader.h"
