@@ -74,9 +74,9 @@ if(EXISTS "${_bof3_decomp_resolved}")
     )
 endif()
 
-set(BOF3_HAS_DECOMP FALSE)
+set(HAS_DECOMP FALSE)
 if(EXISTS "${_bof3_native_cmake}")
-    set(BOF3_HAS_DECOMP TRUE)
+    set(HAS_DECOMP TRUE)
 endif()
 
 set(_bof3_decomp_present FALSE)
@@ -87,7 +87,7 @@ if(EXISTS "${_bof3_decomp_resolved}")
     endif()
 endif()
 
-if(NOT _bof3_game_mode STREQUAL "OFF" AND NOT BOF3_HAS_DECOMP)
+if(NOT _bof3_game_mode STREQUAL "OFF" AND NOT HAS_DECOMP)
     if(_bof3_game_mode STREQUAL "ON")
         message(
             FATAL_ERROR
@@ -101,11 +101,11 @@ if(NOT _bof3_game_mode STREQUAL "OFF" AND NOT BOF3_HAS_DECOMP)
     endif()
 endif()
 
-set(BOF3_BUILD_GAME FALSE)
-if(NOT _bof3_game_mode STREQUAL "OFF" AND BOF3_HAS_DECOMP)
-    set(BOF3_BUILD_GAME TRUE)
+set(ENHANCED_BUILD_GAME FALSE)
+if(NOT _bof3_game_mode STREQUAL "OFF" AND HAS_DECOMP)
+    set(ENHANCED_BUILD_GAME TRUE)
 endif()
 message(
     STATUS
-    "bof3 game target: ${BOF3_BUILD_GAME} (BOF3_GAME=${_bof3_game_mode}, decomp=${_bof3_decomp_resolved})"
+    "bof3 game target: ${ENHANCED_BUILD_GAME} (BOF3_GAME=${_bof3_game_mode}, decomp=${_bof3_decomp_resolved})"
 )

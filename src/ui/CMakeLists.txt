@@ -1,4 +1,4 @@
-if(NOT BOF3_HAS_SDL OR NOT TARGET bof3_engine)
+if(NOT ENHANCED_HAS_SDL OR NOT TARGET bof3_engine)
     return()
 endif()
 

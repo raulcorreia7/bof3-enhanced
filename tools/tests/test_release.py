@@ -32,9 +32,8 @@ notices = importlib.util.module_from_spec(SPEC)
 sys.modules["notices"] = notices
 SPEC.loader.exec_module(notices)
 SDK_ABSENT = (
-    os.getenv("BOF3_TEST_WITHOUT_SDL_SDK") == "1"
-    and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
-)
+    os.getenv("TEST_WITHOUT_SDL_SDK") or os.getenv("BOF3_TEST_WITHOUT_SDL_SDK")
+) == "1" and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
 
 
 class ReleasePackagingTest(unittest.TestCase):
