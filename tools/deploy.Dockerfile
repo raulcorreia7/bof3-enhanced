@@ -35,7 +35,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates ccache cmake diffutils git ninja-build pkg-config \
     python3 python3-yaml unzip zlib1g-dev \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
-    libxss-dev libxtst-dev libasound2-dev libwayland-dev libxkbcommon-dev wayland-protocols \
+    libxss-dev libxtst-dev libasound2-dev libpipewire-0.3-dev libpulse-dev \
+    libwayland-dev libxkbcommon-dev wayland-protocols \
     mesa-vulkan-drivers libvulkan1 \
     gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
     zlib1g-dev:arm64 libasound2-dev:arm64 libx11-dev:arm64 libxext-dev:arm64 \
