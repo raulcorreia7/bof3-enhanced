@@ -802,11 +802,29 @@ SDL_GPUTexture* InsertCacheEntry(GpuContext& gpu, const TexScaleKey& key, GpuTex
     return raw;
 }
 
+bool CanBuildUpscaledMiss(GpuContext& gpu) noexcept
+{
+    // Amortize cold-cache upscaling across frames in live windowed play so area transitions do
+    // not stall on dozens of synchronous CPU decodes and GPU compute dispatches in one frame.
+    constexpr unsigned kMaxLiveMissesPerFrame = 6U;
+    if (!gpu.res.headless_mode && gpu.res.window_claim &&
+        gpu.tex_cache.tex_scale_frame_misses >= kMaxLiveMissesPerFrame)
+    {
+        return false;
+    }
+    ++gpu.tex_cache.tex_scale_frame_misses;
+    return true;
+}
+
 SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
                                    const GpuVertex& v, const SDL_Rect& texel_rect,
                                    const TexScaleKey& key, std::uint64_t pinned_clock)
 {
     auto& gpu = ActiveGpu();
+    if (!CanBuildUpscaledMiss(gpu))
+    {
+        return nullptr;
+    }
     const ITextureUpscaler* upscaler =
         gpu.resolve_upscaler_fn != nullptr
             ? gpu.resolve_upscaler_fn(static_cast<TextureScaleAlgo>(key.algo))
@@ -1062,6 +1080,7 @@ void ResetTexScaleTransferCursor() noexcept
 {
     ActiveGpu().tex_cache.tex_scale_transfer_used = 0U;
     ActiveGpu().tex_cache.tex_scale_transfer_cycle = true;
+    ActiveGpu().tex_cache.tex_scale_frame_misses = 0U;
 }
 
 void ReleaseTexScaleCache(bool gpu_already_idle)
@@ -1200,6 +1219,42 @@ SDL_GPUTexture* ResolveRunWithLru(SDL_GPUCommandBuffer* cmd, const GpuVertex& v,
     return tex;
 }
 
+bool SameTriangleTexState(const GpuVertex& a, const GpuVertex& b) noexcept
+{
+    return a.tpage == b.tpage && a.clut == b.clut && a.twin == b.twin && a.u_min == b.u_min &&
+           a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max;
+}
+
+void AppendDrawRunTexScales(SDL_GPUCommandBuffer* cmd, const BatchDrawRun& draw_run,
+                            std::uint64_t pinned_clock, std::array<PrevRunState, kRunLruSlots>& lru,
+                            std::size_t& next_slot)
+{
+    auto& gpu = ActiveGpu();
+    const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
+    const TexturePolicy policy = gpu.present.texture_policy;
+    const int tex_scale = gpu.present.texture_scale;
+    auto& runs = gpu.batch.batch_tex_runs;
+    const std::size_t end = static_cast<std::size_t>(draw_run.first_index) + draw_run.index_count;
+    const GpuVertex* prev_v = nullptr;
+    for (std::size_t i = draw_run.first_index; i + kTriIndices <= end; i += kTriIndices)
+    {
+        const GpuVertex& v = gpu.batch.vertices[gpu.batch.indices[i]];
+        if (prev_v != nullptr && !runs.empty() && SameTriangleTexState(v, *prev_v))
+        {
+            runs.back().index_count += static_cast<std::uint32_t>(kTriIndices);
+            continue;
+        }
+        prev_v = &v;
+        SDL_GPUTexture* tex = nullptr;
+        SDL_Rect rect{0, 0, 0, 0};
+        if ((v.tpage & kTpageNoTextureBit) == 0U && TexturePolicyApplies(policy, v, overlay))
+        {
+            tex = ResolveRunWithLru(cmd, v, pinned_clock, lru, next_slot, rect);
+        }
+        AppendBatchTexRun(i, tex, rect, tex != nullptr ? tex_scale : 0, draw_run.blend);
+    }
+}
+
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
 {
     auto& gpu = ActiveGpu();
@@ -1207,25 +1262,9 @@ void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
     const std::uint64_t pinned_clock = gpu.tex_cache.tex_scale_clock;
     std::array<PrevRunState, kRunLruSlots> lru{};
     std::size_t next_slot = 0U;
-
     for (const BatchDrawRun& draw_run : gpu.batch.batch_runs)
     {
-        const std::size_t end =
-            static_cast<std::size_t>(draw_run.first_index) + draw_run.index_count;
-        for (std::size_t i = draw_run.first_index; i + kTriIndices <= end; i += kTriIndices)
-        {
-            const GpuVertex& v = gpu.batch.vertices[gpu.batch.indices[i]];
-            SDL_GPUTexture* tex = nullptr;
-            SDL_Rect rect{0, 0, 0, 0};
-            const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
-            if ((v.tpage & kTpageNoTextureBit) == 0U &&
-                TexturePolicyApplies(gpu.present.texture_policy, v, overlay))
-            {
-                tex = ResolveRunWithLru(cmd, v, pinned_clock, lru, next_slot, rect);
-            }
-            AppendBatchTexRun(i, tex, rect, tex != nullptr ? gpu.present.texture_scale : 0,
-                              draw_run.blend);
-        }
+        AppendDrawRunTexScales(cmd, draw_run, pinned_clock, lru, next_slot);
     }
 }
 
