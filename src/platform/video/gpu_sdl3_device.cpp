@@ -279,8 +279,11 @@ void ReleaseGpuResources()
     }
     ReleaseMsaaPipelines();
     ActiveGpu().res.clear_pipe.Reset();
-    ActiveGpu().res.present_pipe.Reset();
-    ActiveGpu().res.present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        ActiveGpu().res.present_pipes[i].Reset();
+        ActiveGpu().res.present_pipe_formats[i] = SDL_GPU_TEXTUREFORMAT_INVALID;
+    }
     ReleasePostAndPresentTargets();
     ResetFieldMotion();
     ActiveGpu().targets.vram_1x.Reset();
@@ -513,9 +516,27 @@ PostPassResource& PostPass(PostSlot slot) noexcept
 
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
-    return EnsureCachedFullscreenPipeline(
-        ActiveGpu().res.present_pipe, ActiveGpu().res.present_pipe_format, nullptr,
-        frontend::kPresentFragSpv, frontend::kPresentFragSpvLen, format, 1U);
+    auto& res = ActiveGpu().res;
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        if (res.present_pipes[i] && res.present_pipe_formats[i] == format)
+        {
+            return res.present_pipes[i].Get();
+        }
+    }
+    std::size_t slot = 0U;
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        if (!res.present_pipes[i])
+        {
+            slot = i;
+            break;
+        }
+    }
+    SDL_GPUGraphicsPipeline* pipe = EnsureCachedFullscreenPipeline(
+        res.present_pipes[slot], res.present_pipe_formats[slot], nullptr, frontend::kPresentFragSpv,
+        frontend::kPresentFragSpvLen, format, 1U);
+    return pipe;
 }
 
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
@@ -838,6 +859,7 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
     }
     WarmUpscaleComputePipes();
     WarmDeferredPipelines();
+    WarmPostFilterPipelines();
     ActiveGpu().present.perf_freq = SDL_GetPerformanceFrequency();
     ActiveGpu().present.last_frame_time = SDL_GetPerformanceCounter();
     ActiveGpu().present.finish_time = ActiveGpu().present.last_frame_time;
