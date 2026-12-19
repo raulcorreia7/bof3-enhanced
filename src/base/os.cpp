@@ -997,6 +997,7 @@ std::string BuildUpdateHelperScript(const std::filesystem::path& install_dir,
     script += std::format("move /Y {} {} >NUL 2>&1\r\n", CmdQuoteText(new_dir.string()),
                           CmdQuoteText(install_dir.string()));
     script += "if errorlevel 1 goto restore\r\n";
+    script += std::format("cd /d {}\r\n", CmdQuoteText(install_dir.string()));
     script += std::format("start \"\" {}", CmdQuoteText(executable.string()));
     for (std::size_t i = 1U; i < args.size(); ++i)
     {
@@ -1008,6 +1009,35 @@ std::string BuildUpdateHelperScript(const std::filesystem::path& install_dir,
                           CmdQuoteText(install_dir.string()));
     script += ":failed\r\n:done\r\ndel \"%~f0\" >NUL 2>&1\r\n";
     return script;
+}
+
+bool LaunchUpdateHelper(const std::filesystem::path& script_path, std::string* error_out)
+{
+    const auto utf8 = script_path.u8string();
+    const std::wstring script_wide =
+        WideFromUtf8(std::string_view(reinterpret_cast<const char*>(utf8.data()), utf8.size()));
+    if (script_wide.empty())
+    {
+        SetProcessError(error_out, "could not encode the update helper path");
+        return false;
+    }
+    std::wstring cmdline = L"cmd.exe /d /s /c \"\"" + script_wide + L"\"\"";
+    std::error_code cwd_ec;
+    const std::filesystem::path helper_dir = std::filesystem::temp_directory_path(cwd_ec);
+    const std::wstring helper_cwd = cwd_ec ? std::wstring{} : helper_dir.wstring();
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    constexpr DWORD kHelperFlags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    if (CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE, kHelperFlags, nullptr,
+                       helper_cwd.empty() ? nullptr : helper_cwd.c_str(), &startup, &process) == 0)
+    {
+        SetProcessError(error_out, "could not launch the update helper");
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
 }
 #endif
 } // namespace
@@ -1068,26 +1098,7 @@ bool ScheduleReplacementDirectorySwap(const std::filesystem::path& install_dir,
         return false;
     }
     out.close();
-    const std::wstring script_wide = WideFromUtf8(script_path.string());
-    if (script_wide.empty())
-    {
-        SetProcessError(error_out, "could not encode the update helper path");
-        return false;
-    }
-    std::wstring cmdline = L"cmd.exe /d /s /c \"\"" + script_wide + L"\"\"";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    constexpr DWORD kHelperFlags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-    if (CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE, kHelperFlags, nullptr,
-                       nullptr, &startup, &process) == 0)
-    {
-        SetProcessError(error_out, "could not launch the update helper");
-        return false;
-    }
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return true;
+    return LaunchUpdateHelper(script_path, error_out);
 #else
     (void)install_dir;
     (void)new_dir;

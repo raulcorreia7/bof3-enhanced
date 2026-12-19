@@ -33,6 +33,9 @@ UpdateApplyResult ApplyFailure(std::string message, std::filesystem::path new_di
 
 void MarkExecutable(const std::filesystem::path& path)
 {
+#if CORE_PLATFORM_WINDOWS
+    (void)path;
+#else
     std::error_code ec;
     const auto current = std::filesystem::status(path, ec).permissions();
     if (ec)
@@ -44,6 +47,7 @@ void MarkExecutable(const std::filesystem::path& path)
                                      std::filesystem::perms::group_exec |
                                      std::filesystem::perms::others_exec,
                                  std::filesystem::perm_options::replace, ec);
+#endif
 }
 
 std::filesystem::path SiblingPath(const std::filesystem::path& path, std::string_view suffix)

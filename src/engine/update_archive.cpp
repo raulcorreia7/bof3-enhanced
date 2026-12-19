@@ -1,4 +1,5 @@
 #include "base/fs.h"
+#include "base/os.h"
 #include "engine/update.h"
 
 #include <algorithm>
@@ -67,10 +68,10 @@ struct ArchiveEntry
     bool executable = false;
 };
 
-std::string PathText(const std::filesystem::path& path)
+std::string PathUtf8(const std::filesystem::path& path)
 {
-    const auto text = path.generic_string();
-    return text;
+    const auto utf8 = path.u8string();
+    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
 }
 
 bool HasUnsafePathChars(std::string_view raw) noexcept
@@ -158,6 +159,9 @@ std::optional<std::size_t> ParseOctal(std::string_view field, int base = kBaseEi
 
 void MarkExecutable(const std::filesystem::path& path)
 {
+#if CORE_PLATFORM_WINDOWS
+    (void)path;
+#else
     std::error_code ec;
     const auto current = std::filesystem::status(path, ec).permissions();
     if (ec)
@@ -169,6 +173,7 @@ void MarkExecutable(const std::filesystem::path& path)
                                      std::filesystem::perms::group_exec |
                                      std::filesystem::perms::others_exec,
                                  std::filesystem::perm_options::replace, ec);
+#endif
 }
 
 bool WriteExtractedFile(const std::filesystem::path& dest, std::string_view relative,
@@ -288,11 +293,17 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
 bool ExtractZip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
                 std::string& error)
 {
-    const std::string text = PathText(archive_path);
-    int zip_err = 0;
-    zip_t* archive = zip_open(text.c_str(), ZIP_RDONLY | ZIP_CHECKCONS, &zip_err);
+    const std::string text = PathUtf8(archive_path);
+    zip_error_t zip_error;
+    zip_error_init(&zip_error);
+    zip_source_t* source = zip_source_file_create(text.c_str(), 0, -1, &zip_error);
+    zip_t* archive = source != nullptr
+                         ? zip_open_from_source(source, ZIP_RDONLY | ZIP_CHECKCONS, &zip_error)
+                         : nullptr;
+    zip_error_fini(&zip_error);
     if (archive == nullptr)
     {
+        zip_source_free(source);
         error = "could not open update zip archive";
         return false;
     }
