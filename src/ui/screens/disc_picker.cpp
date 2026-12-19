@@ -901,6 +901,7 @@ bool TryAcceptPendingBootDisc(OverlayState& ov)
     if (error.empty())
     {
         ov.boot.validation = BootValidationKind::Success;
+        ov.boot.picker_focus = 0;
         ov.boot.validated_path = candidate;
         ov.boot.validation_heading = PickerText(ov, "boot.success_heading", "Disc verified");
         ov.boot.validation_detail = std::format(
@@ -917,6 +918,7 @@ bool TryAcceptPendingBootDisc(OverlayState& ov)
         return false;
     }
     ov.boot.validation = BootValidationKind::Error;
+    ov.boot.picker_focus = 0;
     ov.boot.validated_path.clear();
     ov.boot.validation_heading = PickerText(ov, "boot.error_heading", "Could not use that disc");
     ov.boot.validation_detail = error;
@@ -1094,6 +1096,11 @@ void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c,
 {
     StepDiscPickerTextInput(ov);
     const PickerControls controls = BuildPickerControls(ov);
+    if (!controls.items.empty())
+    {
+        ov.boot.picker_focus =
+            core::Clamp(ov.boot.picker_focus, 0, static_cast<int>(controls.items.size()) - 1);
+    }
     ApplyPickerNav(ov, controls);
     const theme::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
     const ui::UIFrame frame = c.Frame();

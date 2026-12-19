@@ -628,6 +628,18 @@ void DrawUpdateOverlay(OverlayState& ov, const ui::Canvas& c, const theme::UIThe
         return;
     }
     const UpdateControls controls = BuildUpdateControls(ov);
+    if (!controls.items.empty())
+    {
+        const int max_focus = static_cast<int>(controls.items.size()) - 1;
+        if (ov.update.progress_visible && !ov.update.prompt_visible)
+        {
+            ov.update.progress_focus = core::Clamp(ov.update.progress_focus, 0, max_focus);
+        }
+        else
+        {
+            ov.update.focused_button = core::Clamp(ov.update.focused_button, 0, max_focus);
+        }
+    }
     ApplyUpdateNav(ov, controls);
     const theme::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
     const float f = c.Px(kFontPx);
