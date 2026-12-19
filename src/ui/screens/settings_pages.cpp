@@ -1062,7 +1062,7 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    const UpdateUiStatus& status = ov.update.status;
+    const UpdateUIStatus& status = ov.update.status;
     builder.Group("Updates", "group:updates");
     (void)builder.Setting("updates.check_automatically");
     AppendUpdateActionRow(builder, "updates.check", "Check for Updates",

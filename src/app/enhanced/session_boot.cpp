@@ -730,36 +730,36 @@ bool SaveSuspendNow(Session& app)
 }
 
 #ifdef BOF3_MOD_STORE_HTTP
-UpdateUiPhase MapUpdateWorkerPhase(engine::UpdatePhase phase)
+UpdateUIPhase MapUpdateWorkerPhase(engine::UpdatePhase phase)
 {
     switch (phase)
     {
     case engine::UpdatePhase::Checking:
-        return UpdateUiPhase::Checking;
+        return UpdateUIPhase::Checking;
     case engine::UpdatePhase::Downloading:
-        return UpdateUiPhase::Downloading;
+        return UpdateUIPhase::Downloading;
     case engine::UpdatePhase::Verifying:
-        return UpdateUiPhase::Verifying;
+        return UpdateUIPhase::Verifying;
     case engine::UpdatePhase::Extracting:
-        return UpdateUiPhase::Extracting;
+        return UpdateUIPhase::Extracting;
     case engine::UpdatePhase::Applying:
-        return UpdateUiPhase::Applying;
+        return UpdateUIPhase::Applying;
     case engine::UpdatePhase::Ready:
-        return UpdateUiPhase::Ready;
+        return UpdateUIPhase::Ready;
     case engine::UpdatePhase::Failed:
-        return UpdateUiPhase::Failed;
+        return UpdateUIPhase::Failed;
     case engine::UpdatePhase::Idle:
         break;
     }
-    return UpdateUiPhase::Idle;
+    return UpdateUIPhase::Idle;
 }
 
 void ApplyUpdateCheckResult(Session& app, const UpdateWorkerResult& result)
 {
-    UpdateUiStatus& status = app.update_ui_status;
+    UpdateUIStatus& status = app.update_ui_status;
     if (!result.ok)
     {
-        status.phase = UpdateUiPhase::Failed;
+        status.phase = UpdateUIPhase::Failed;
         status.message = result.message.empty() ? "Update check failed" : result.message;
         return;
     }
@@ -769,16 +769,16 @@ void ApplyUpdateCheckResult(Session& app, const UpdateWorkerResult& result)
     status.latest_version = result.check.latest_version;
     status.release_title = result.check.release_title;
     status.release_notes = result.check.release_notes;
-    status.phase = UpdateUiPhase::Idle;
+    status.phase = UpdateUIPhase::Idle;
     status.message =
         status.available ? std::format("Update {} available", status.latest_version) : "Up to date";
 }
 
 void ApplyUpdateDownloadResult(Session& app, const UpdateWorkerResult& result)
 {
-    UpdateUiStatus& status = app.update_ui_status;
+    UpdateUIStatus& status = app.update_ui_status;
     const bool applied_ok = result.ok && result.staged.ok && result.applied.ok;
-    status.phase = applied_ok ? UpdateUiPhase::Ready : UpdateUiPhase::Failed;
+    status.phase = applied_ok ? UpdateUIPhase::Ready : UpdateUIPhase::Failed;
     status.ready = applied_ok;
     status.applied = applied_ok && result.applied.applied;
     status.needs_restart = applied_ok && result.applied.needs_restart;
@@ -829,12 +829,12 @@ bool StartUpdateCheck(Session& app)
         app.update_ui_status.message = "An update check is already running";
         return false;
     }
-    app.update_ui_status.phase = UpdateUiPhase::Checking;
+    app.update_ui_status.phase = UpdateUIPhase::Checking;
     app.update_ui_status.message = "Checking for updates…";
     const bool ok = app.update_worker->RequestCheck(GetBuildInfo().version);
     if (!ok)
     {
-        app.update_ui_status.phase = UpdateUiPhase::Idle;
+        app.update_ui_status.phase = UpdateUIPhase::Idle;
         app.update_ui_status.message = "Could not start update check";
     }
     return ok;
@@ -850,7 +850,7 @@ bool StartUpdateDownload(Session& app)
     {
         return false;
     }
-    app.update_ui_status.phase = UpdateUiPhase::Downloading;
+    app.update_ui_status.phase = UpdateUIPhase::Downloading;
     app.update_ui_status.message = "Downloading update…";
     app.update_ui_status.ready = false;
     app.update_ui_status.applied = false;
@@ -858,13 +858,13 @@ bool StartUpdateDownload(Session& app)
     const bool ok = app.update_worker->RequestDownload();
     if (!ok)
     {
-        app.update_ui_status.phase = UpdateUiPhase::Idle;
+        app.update_ui_status.phase = UpdateUIPhase::Idle;
         app.update_ui_status.message = "Could not start update download";
     }
     return ok;
 }
 
-UpdateUiStatus PollConnectedUpdate(Session& app)
+UpdateUIStatus PollConnectedUpdate(Session& app)
 {
     if (app.update_worker)
     {
