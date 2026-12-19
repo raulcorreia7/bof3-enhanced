@@ -167,14 +167,14 @@ MATRIX_SCENARIOS: tuple[Scenario, ...] = (
     ),
     _field_effect("fx-deband", "field route with debanding", ("video.dither", "deband")),
     _field_effect(
-        "fx-scene-night",
-        "field route with the Night lighting preset",
-        ("video.scene_preset", "night"),
+        "fx-scene-crisp-hd",
+        "field route with the Crisp HD lighting preset",
+        ("video.scene_preset", "crisp_hd"),
     ),
     _field_effect(
-        "fx-scene-christmas",
-        "field route with the Christmas weather/lighting preset",
-        ("video.scene_preset", "christmas"),
+        "fx-scene-hd2d-warm",
+        "field route with the HD-2D Warm lighting preset",
+        ("video.scene_preset", "hd2d_warm"),
     ),
     _field_effect(
         "fx-upscale-scalefx",

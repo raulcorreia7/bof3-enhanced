@@ -34,6 +34,8 @@ option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed
 option(BOF3_ENABLE_WUFFS "Enable Wuffs-first image decoding when Wuffs is available" OFF)
 option(BOF3_SAVE_STATES "Build rewind, save-state slots, suspend, crash backup and area autosave" OFF)
 add_compile_definitions(BOF3_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
+option(BOF3_EXTRA_SCENE_PRESETS "Build extra Atmosphere scene presets (Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening)" OFF)
+add_compile_definitions(BOF3_EXTRA_SCENE_PRESETS=$<BOOL:${BOF3_EXTRA_SCENE_PRESETS}>)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(BuildInfo)
