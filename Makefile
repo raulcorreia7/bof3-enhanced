@@ -20,11 +20,11 @@ ANDROID_PYTHON ?= $(shell command -v python3)
 
 PY_SOURCES = tools
 MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
-CLANG_FORMAT = uvx --quiet clang-format@20.1.8
-RUFF = uvx --quiet ruff@0.17.6
-MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
-GIT_CLIFF = uvx --quiet git-cliff@2.10.1
-KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
+CLANG_FORMAT ?= $(if $(shell command -v clang-format 2>/dev/null),clang-format,uvx --quiet clang-format@20.1.8)
+RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,uvx --quiet ruff@0.17.6)
+MDFORMAT ?= $(if $(shell command -v mdformat 2>/dev/null),mdformat,uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21)
+GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
+KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
@@ -156,16 +156,14 @@ format-check:
 
 format: ## Format C++, Python and Markdown; CHECK=1 only verifies.
 ifeq ($(CHECK),1)
-	@CF=$$(uvx --quiet --from clang-format@20.1.8 python -c 'import shutil; print(shutil.which("clang-format") or "")'); \
-	git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
-		xargs -0 -r -P $(JOBS) -n 32 $${CF:-$(CLANG_FORMAT)} --dry-run --Werror
+	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
+		xargs -0 -r -P $(JOBS) -n 32 $(CLANG_FORMAT) --dry-run --Werror
 	$(RUFF) format --check $(PY_SOURCES)
 	$(RUFF) check $(PY_SOURCES)
 	$(MDFORMAT) --check --wrap 100 $(MD_SOURCES)
 else
-	@CF=$$(uvx --quiet --from clang-format@20.1.8 python -c 'import shutil; print(shutil.which("clang-format") or "")'); \
-	git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
-		xargs -0 -r -P $(JOBS) -n 32 $${CF:-$(CLANG_FORMAT)} -i
+	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
+		xargs -0 -r -P $(JOBS) -n 32 $(CLANG_FORMAT) -i
 	$(RUFF) format $(PY_SOURCES)
 	$(RUFF) check --fix $(PY_SOURCES)
 	$(MDFORMAT) --wrap 100 $(MD_SOURCES)
