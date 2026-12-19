@@ -92,14 +92,14 @@ class LintSelectionTests(unittest.TestCase):
                 self.subTest(jobs=jobs, env=env),
                 patch.dict(os.environ, env, clear=True),
                 patch.object(lint, "ThreadPoolExecutor") as pool,
-                patch.object(lint.subprocess, "check_output", return_value="/tools/tidy\n") as uvx,
+                patch.object(lint.shutil, "which", return_value="/tools/tidy") as which,
                 patch.object(lint.subprocess, "run") as run,
             ):
                 pool.return_value.__enter__.return_value.map.side_effect = map
                 run.return_value = subprocess.CompletedProcess([], 0, stdout="", stderr="")
                 self.assertEqual(lint.run_lint(self.build, jobs), 0)
                 pool.assert_called_once_with(workers)
-                uvx.assert_called_once()
+                which.assert_called_once_with("clang-tidy")
                 self.assertEqual(run.call_count, 4)
                 for call in run.call_args_list:
                     self.assertEqual(call.args[0][0], "/tools/tidy")

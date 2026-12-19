@@ -37,22 +37,7 @@ def worker_count(jobs: int | None) -> int:
 
 
 def clang_tidy() -> str:
-    # Prefer an explicit CLANG_TIDY override or installed clang-tidy-20 on PATH (zero uvx overhead).
-    if override := os.getenv("CLANG_TIDY") or shutil.which("clang-tidy-20"):
-        return override
-    return subprocess.check_output(
-        [
-            "uvx",
-            "--quiet",
-            "--from",
-            "clang-tidy==20.1.0",
-            "python",
-            "-I",
-            "-c",
-            "import shutil; print(shutil.which('clang-tidy') or '')",
-        ],
-        text=True,
-    ).rstrip("\r\n")
+    return os.getenv("CLANG_TIDY") or shutil.which("clang-tidy") or "clang-tidy"
 
 
 def is_project_cpp_source(source: Path, build_resolved: Path, roots: tuple[Path, ...]) -> bool:
