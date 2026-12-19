@@ -169,8 +169,7 @@ if(ENHANCED_HAS_SDL)
         target_compile_definitions(game_test PRIVATE PORT_SYMBOL_DB)
         target_link_libraries(game_test PRIVATE symbol_db_test_fixture bof3_symbol_db)
     endif()
-    bof3_add_test(text_export_test game/text_export_test.cpp LIBS bof3_game)
-    bof3_add_test(text_provider_test game/text_provider_test.cpp LIBS bof3_game)
+    bof3_add_test(text_test game/text_test.cpp LIBS bof3_game DOCTEST)
     if(ENHANCED_BUILD_GAME AND EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
         bof3_add_test(text_hooks_test game/text_hooks_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
         target_include_directories(text_hooks_test PRIVATE "${_bof3_decomp_resolved}/include")
@@ -181,7 +180,6 @@ if(ENHANCED_HAS_SDL)
         bof3_add_test(bundled_packs_test platform/bundled_packs_test.cpp LIBS bof3_frontend)
         bof3_add_test(null_backends_test platform/null_backends_test.cpp LIBS bof3_frontend bof3_psx)
     endif()
-    bof3_add_test(text_table_test game/text_table_test.cpp LIBS bof3_game)
     if(TARGET bof3-enhanced)
         bof3_add_test(
             desert_directions_test
@@ -231,11 +229,11 @@ if(ENHANCED_HAS_SDL)
     endif()
     bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     if(BOF3_PK4 AND BOF3_ENHANCED)
-        bof3_add_test(update_test runtime/update_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
         bof3_add_test(
             update_pipeline_test
             runtime/update_pipeline_test.cpp
             LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
+            DOCTEST
         )
         target_include_directories(
             update_pipeline_test
