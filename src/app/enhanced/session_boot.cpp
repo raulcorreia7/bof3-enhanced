@@ -842,24 +842,36 @@ bool StartUpdateCheck(Session& app)
 
 bool StartUpdateDownload(Session& app)
 {
-    if (!app.update_worker || app.update_worker->Busy())
+    UpdateUIStatus& status = app.update_ui_status;
+    if (!app.update_worker)
     {
+        status.phase = UpdateUIPhase::Failed;
+        status.message = "Updates are not available in this build";
         return false;
     }
-    if (!app.update_ui_status.available || app.update_ui_status.needs_restart)
+    if (app.update_worker->Busy())
     {
+        status.phase = UpdateUIPhase::Failed;
+        status.message = "An update job is already running";
         return false;
     }
-    app.update_ui_status.phase = UpdateUIPhase::Downloading;
-    app.update_ui_status.message = "Downloading update…";
-    app.update_ui_status.ready = false;
-    app.update_ui_status.applied = false;
-    app.update_ui_status.needs_restart = false;
+    if (!status.available || status.needs_restart)
+    {
+        status.phase = UpdateUIPhase::Failed;
+        status.message = status.needs_restart ? "Restart to finish the current update"
+                                              : "No update is ready to download";
+        return false;
+    }
+    status.phase = UpdateUIPhase::Downloading;
+    status.message = "Downloading update…";
+    status.ready = false;
+    status.applied = false;
+    status.needs_restart = false;
     const bool ok = app.update_worker->RequestDownload();
     if (!ok)
     {
-        app.update_ui_status.phase = UpdateUIPhase::Idle;
-        app.update_ui_status.message = "Could not start update download";
+        status.phase = UpdateUIPhase::Failed;
+        status.message = "Could not start update download";
     }
     return ok;
 }
