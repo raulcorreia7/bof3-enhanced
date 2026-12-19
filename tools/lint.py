@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,9 @@ def worker_count(jobs: int | None) -> int:
 
 
 def clang_tidy() -> str:
-    # Resolve the pinned wheel's CLI once, before starting workers.
+    # Prefer an explicit CLANG_TIDY override or installed clang-tidy-20 on PATH (zero uvx overhead).
+    if override := os.getenv("CLANG_TIDY") or shutil.which("clang-tidy-20"):
+        return override
     return subprocess.check_output(
         [
             "uvx",
