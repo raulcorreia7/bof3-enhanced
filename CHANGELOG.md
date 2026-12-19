@@ -6,58 +6,67 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- Redesigned in-window first-run disc picker with drag-and-drop highlighting, Choose Disc Image… and
-  Choose Folder… buttons, manual path entry, remembered/recent and auto-detected locations,
-  immediate USA-disc validation with plain errors and success feedback, and full
-  mouse/keyboard/controller navigation.
-- In-game update checks on a background worker with a **System → Updates** page, persisted **Check
-  for Updates Automatically**, manual checks, **Update now** progress/verification state, **Restart
-  to update** / **Later** / **Skip this version**, and SHA-256-verified staging with safe archive
-  validation, user-data preservation, `INSTALL_DIR.previous` backup and rollback.
-- `updates.check_automatically` and `updates.skip_version` settings, plus localized fallback labels
-  for the new setup and update surfaces.
-
-### Fixed
-
-- Missing remembered discs reopen the setup window with a specific recovery message and recent
-  locations instead of a dead end.
-- `--check-update` and `--download-update` keep working for scripts with added release size,
-  checksum, archive path and allowlist validation.
-
-## [0.4.1] - 2026-12-18
+## [0.5.0] - 2026-12-19
 
 ### Added
 
-- Expanded the built-in Pocket Guide codex to 17 sections and added markdown-aware headings, lists,
-  tables and rules for built-in and local guides, with a scrollable section sidebar.
+- **For Gamers — Click-to-play setup and updates**
+  - Redesigned in-window first-run disc picker with drag-and-drop highlighting, **Choose Disc
+    Image…** and **Choose Folder…** buttons, manual path entry, remembered/recent and auto-detected
+    locations, immediate USA-disc validation with plain errors and success feedback, controller/
+    keyboard/mouse navigation, and an optional Accessibility Presets shortcut.
+  - Background update checks with a **System → Updates** page, persisted **Check for Updates
+    Automatically** (`updates.check_automatically`), manual checks, **Update now** progress and
+    verification, **Restart to update** / **Later** / **Skip this version**
+    (`updates.skip_version`), and user-controlled download, install and restart.
+  - Verified self-update: HTTPS GitHub allowlist, asset size and SHA-256 checks, safe archive
+    validation, preserved user data (`saves/`, `mods/`, `guides/`, `languages/`, `bof3.toml`, logs),
+    `INSTALL_DIR.previous` backup, automatic rollback on failure, atomic POSIX swap and Windows
+    post-exit helper. CLI `--check-update` and `--download-update` remain for scripts.
+  - One-line installers with in-place update and rollback, plus in-game Mod Store catalog browsing,
+    installs, updates and removals over the shared background HTTP client.
+- **For Gamers — Dynamic UI and organization**
+  - Rebuilt overlay menus on a schema/registry-driven page system: six player-facing tabs (**Play,
+    Gameplay, Display, Audio, Controls, System**), dynamic pages/rows/sections, deterministic
+    ordering/visibility, global search with breadcrumbs and highlight, modified-only filters, reset
+    page/group actions, presets, and Restart/Cheat/Hardcore/Advanced badges.
+  - Accessibility preset page and cross-links; all existing custom UIs (cheats/QoL/fixes, mods and
+    Mod Store, experimental, saves, memory cards, party editor, bindings, radial slots, Pocket Guide
+    reader, console/developer, HUD surfaces) use shared components and input/focus rules.
+  - Mod/Luau menu contributions with manifest `placement`, `menu_group`, `order`, `section`,
+    visibility/enable conditions and deterministic search/cleanup when disabled.
+  - Expanded the built-in Pocket Guide codex to 17 sections with markdown-aware headings, lists,
+    tables and rules for built-in and local guides, plus a scrollable section sidebar.
+- **For Gamers — Audio, visuals and benchmarking**
+  - Selectable fast-forward audio: pitch-preserving time stretch (default), pitch-shifted
+    resampling, or mute (`Fast-Forward Audio`).
+  - Local gameplay benchmarking and opt-in timing/audio tracing (`BOF3_TRACE`).
+  - `--build-info` prints the full Git commit hash, compiler and build target; builds without Git
+    metadata can stamp the commit with `-DBOF3_BUILD_COMMIT`.
 
-### Fixed
+### Changed
 
-- Windows WinHTTP builds after the configurable download URL-policy change.
-- Clang builds of the overlay UI tests when save states are compiled out.
-- Windows benchmark tooling: optional POSIX resource accounting and portable path assertions.
-- Benchmark tool tests now import on Python 3.12.
-
-## [0.4.0] - 2026-12-18
-
-### Added
-
-- In-game update checks and verified downloads (`--check-update`, `--download-update`), one-line
-  installers with rollback, and Mod Store catalog browsing, installs, updates and removals.
-- Selectable fast-forward audio: pitch-preserving time stretch (default), pitch-shifted resampling,
-  or mute (`Fast-Forward Audio`).
-- Local gameplay benchmarking and opt-in timing/audio tracing (`BOF3_TRACE`).
-- `--build-info` prints the full Git commit hash, compiler and build target; builds without Git
-  metadata can stamp the commit with `-DBOF3_BUILD_COMMIT`.
+- Replaced the hardcoded `OverlayTab`/`SubViewKind` switches and ID-prefix category tables with
+  `PageRegistry`, schema metadata, page providers and reusable components; renamed legacy UI acronym
+  identifiers from `Ui` to `UI`.
+- Reorganized settings into Play, Gameplay, Display, Audio, Controls and System, with Developer
+  tools nested and shown only when developer mode is enabled.
 
 ### Fixed
 
 - Audio distortion during normal play and across speed changes: band-limited windowed-sinc device
   resampling, slow calibrated clock-drift correction, anti-aliased fast-forward audio, click-free
   mode transitions and steadier frame pacing after stalls.
-- Clang builds of the audio resampler and stripped Release shared-module tests.
+- Missing remembered discs reopen the setup window with a specific recovery message and recent
+  locations instead of a dead end.
+- `--check-update` and `--download-update` keep working for scripts with added release size,
+  checksum, archive path and allowlist validation.
+- Windows WinHTTP builds after the configurable download URL-policy change; Windows benchmark
+  tooling (optional POSIX resource accounting and portable path assertions).
+- Clang builds of the overlay UI tests with save states compiled out and of the audio resampler and
+  stripped Release shared-module tests; Python 3.12 benchmark test imports.
+- Update worker shutdown no longer blocks application exit on in-flight HTTP; failed downloads
+  report plain recoverable errors.
 
 ## [0.3.0] - 2026-12-17
 
@@ -529,6 +538,5 @@ All user-visible changes to the port. The format follows
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
 [0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
-[0.4.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.4.0
-[0.4.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.4.0...v0.4.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.4.1...HEAD
+[0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...HEAD
