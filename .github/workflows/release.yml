@@ -1,7 +1,8 @@
 name: release
-# Builds bof3-enhanced on Linux and macOS (x64 and arm64) and Windows x64.
-# Triggers on manual workflow_dispatch or an explicit v* tag push,
-# and always creates a DRAFT GitHub Release for maintainer sign-off (never auto-publishes).
+# Builds bof3-enhanced on Linux (x64 and arm64) and Windows x64, and on macOS
+# (x64 and arm64) when a macOS runner is available. Triggers on manual
+# workflow_dispatch or an explicit v* tag push, and always creates a DRAFT GitHub
+# Release for maintainer sign-off (never auto-publishes).
 # Tag releases contain only the Enhanced edition; Classic releases are
 # published separately from the bof3-classic repository.
 on:
@@ -29,8 +30,9 @@ permissions:
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    if: vars.SELF_HOSTED_LINUX_RUNNER != ''
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    timeout-minutes: 10
     outputs:
       should_run: ${{ steps.meta.outputs.should_run }}
       version: ${{ steps.meta.outputs.version }}
@@ -41,7 +43,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: runner.environment != 'self-hosted'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Resolve version and check the changelog
@@ -104,67 +107,102 @@ jobs:
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.should_run == 'true'
+    if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_LINUX_RUNNER != ''
     name: build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: linux-x64
-            os: ubuntu-24.04
             preset: linux-x64-release
-            shell: bash
-          - target: linux-arm64
-            os: ubuntu-24.04-arm
-            preset: linux-arm64-release
-            shell: bash
           - target: windows-x64
-            os: windows-latest
             preset: windows-x64-mingw
-            shell: msys2 {0}
-          - target: macos-x64
-            os: macos-15-intel
-            preset: macos-x64
-            shell: bash
-          - target: macos-arm64
-            os: macos-latest
-            preset: macos-arm64
-            shell: bash
-    defaults:
-      run:
-        shell: ${{ matrix.shell }}
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
-      - if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+      - name: Read pinned bof3-decomp submodule revision
+        id: pin
+        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Build, test, package and verify
+        env:
+          BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: tools/release_build.sh "$TARGET" enhanced
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          msystem: MINGW64
-          cache: true
-          install: >-
-            git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-cmake mingw-w64-x86_64-python
-            mingw-w64-x86_64-binutils mingw-w64-x86_64-ccache mingw-w64-x86_64-zlib unzip diffutils
-      - name: Install Linux toolchain and libraries
-        if: runner.os == 'Linux'
+          name: bof3-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
+
+  build-linux-arm64:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
+    name: build (linux-arm64)
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
+    timeout-minutes: 45
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Build, test, package and verify
+        env:
+          BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: tools/release_build.sh linux-arm64 enhanced
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bof3-linux-arm64
+          path: out/*
+          if-no-files-found: error
+          retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
+
+  build-macos:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_MACOS_RUNNER != ''
+    name: build (${{ matrix.target }})
+    runs-on: ${{ vars.SELF_HOSTED_MACOS_RUNNER }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-x64
+            preset: macos-x64
+          - target: macos-arm64
+            preset: macos-arm64
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - name: Fetch port submodules
+        run: tools/bootstrap.sh
+      - name: Check macOS host
+        id: macos_host
         run: |
-          sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers libvulkan1 ninja-build ccache cmake python3-yaml zlib1g-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
-            libwayland-dev libxkbcommon-dev wayland-protocols
-      - name: Install baseline CPU smoke test
-        if: matrix.target == 'linux-x64'
-        run: sudo apt-get install -y --no-install-recommends qemu-user
+          if [ "$RUNNER_OS" = macOS ]; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=macOS cross-compile pending::The self-hosted macOS runner is Linux/osxcross, but this port's macOS presets still require a Darwin host; no macOS archive was built."
+          fi
       - name: Install macOS build tools
-        if: runner.os == 'macOS'
+        if: steps.macos_host.outputs.native == 'true'
         run: |
           command -v ninja || brew install ninja
           # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
@@ -173,51 +211,14 @@ jobs:
           test -f "$libs/libvulkan.dylib"
           echo "VK_ICD_FILENAMES=$libs/vk_swiftshader_icd.json" >> "$GITHUB_ENV"
           echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
-      - name: Fetch port submodules
-        run: tools/bootstrap.sh
-      - id: ccache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .ccache
-          key: ccache-release-${{ matrix.target }}-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-release-${{ matrix.target }}-${{ steps.pin.outputs.rev }}-
-            ccache-release-${{ matrix.target }}-
-            ccache-${{ matrix.target }}-
       - name: Build, test, package and verify
+        if: steps.macos_host.outputs.native == 'true'
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
-        run: |
-          args=()
-          # Homebrew's zip.h can precede the vendored libzip headers on Intel runners.
-          if [ "$TARGET" = macos-x64 ]; then
-            unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
-            if brew list --versions libzip >/dev/null; then brew unlink libzip; fi
-          fi
-          if [ "$RUNNER_OS" = Windows ]; then
-            # Use the hosted Chrome installation for software Vulkan on Windows.
-            for icd in "/c/Program Files/Google/Chrome/Application/"*/vk_swiftshader_icd.json; do
-              if [ -f "$icd" ]; then
-                export VK_ICD_FILENAMES="$(cygpath -am "$icd")"
-                export SDL_VULKAN_LIBRARY="$(cygpath -am "$(dirname "$icd")/vulkan-1.dll")"
-              fi
-            done
-            CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
-            args+=("-DCMAKE_C_COMPILER_LAUNCHER=$CCACHE_BIN" "-DCMAKE_CXX_COMPILER_LAUNCHER=$CCACHE_BIN")
-          fi
-          if [ "$RUNNER_OS" != Linux ]; then
-            python3 -m venv build/py
-            if [ "$RUNNER_OS" = Windows ]; then py=build/py/bin/python.exe; else py=build/py/bin/python; fi
-            "$py" -m pip install --quiet --no-warn-script-location pyyaml
-            if [ "$RUNNER_OS" = Windows ]; then py="$(cygpath -am "$py")"; else py="$PWD/$py"; fi
-            args+=("-DPython3_EXECUTABLE=$py")
-          fi
-          tools/release_build.sh "$TARGET" enhanced "${args[@]}"
+        run: tools/release_build.sh "$TARGET" enhanced
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.macos_host.outputs.native == 'true'
         with:
           name: bof3-${{ matrix.target }}
           path: out/*
@@ -230,9 +231,20 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   publish:
-    needs: [prepare, ci, build]
-    if: needs.prepare.outputs.should_run == 'true' && needs.prepare.outputs.stage_draft == 'true'
-    runs-on: ubuntu-latest
+    needs: [prepare, ci, build, build-linux-arm64, build-macos]
+    if: >-
+      ${{
+        !cancelled()
+        && needs.prepare.result == 'success'
+        && needs.prepare.outputs.should_run == 'true'
+        && needs.prepare.outputs.stage_draft == 'true'
+        && vars.SELF_HOSTED_LINUX_RUNNER != ''
+        && needs.ci.result == 'success'
+        && needs.build.result == 'success'
+        && (needs.build-linux-arm64.result == 'success' || needs.build-linux-arm64.result == 'skipped')
+        && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
+      }}
+    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
     timeout-minutes: 15
     environment: release
     permissions:
@@ -248,7 +260,8 @@ jobs:
           pattern: bof3-*
           path: dist
           merge-multiple: true
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: runner.environment != 'self-hosted'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Generate SBOM
