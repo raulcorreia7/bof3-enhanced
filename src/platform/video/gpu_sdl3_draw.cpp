@@ -1329,6 +1329,14 @@ void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept
     }
 }
 
+bool NeedsHwBlendSnap5(const GpuContext& gpu) noexcept
+{
+    // In live 24-bit color mode the presented targets never snap to 5-bit, so flushing and
+    // snapping vram_1x every 8 overlapping additive particles would only split spell bursts into
+    // dozens of redundant 4x MSAA render passes.
+    return !gpu.present.color_24bit || gpu.res.headless_mode || !gpu.res.window_claim;
+}
+
 PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
                               const SDL_Rect& box)
 {
@@ -1361,7 +1369,7 @@ PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpag
     {
         candidate = gpu.set_mask ? PsxBlendMode::Software : PsxBlendMode::HwAddTex;
     }
-    if (IsHwBlendMode(candidate) && !HwBlendDepthAllows(box))
+    if (IsHwBlendMode(candidate) && NeedsHwBlendSnap5(gpu) && !HwBlendDepthAllows(box))
     {
         Draw_FlushBuffer();
         SnapHwBlendTargets();

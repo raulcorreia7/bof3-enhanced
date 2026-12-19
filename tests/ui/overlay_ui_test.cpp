@@ -2674,10 +2674,11 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
         return std::ranges::any_of(model.sub_rows,
                                    [label](const ui::Row& r) { return r.label == label; });
     };
+    CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Frame Limit"));
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Post AA"));
     CHECK(has_sub("Display Effect"));
-    CHECK(has_sub("Frame Limit"));
     StepMenuPad(canvas, ov, kBack);
     settings.texture_scale = 2;
     FocusRowByPad(canvas, ov, kTabDisplay, "Rendering & Textures");
@@ -3043,7 +3044,8 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(model.tab_count == 6);
     for (int t = 0; t < model.tab_count; ++t)
     {
-        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= 14,
+        constexpr int kMaxBasicTabRows = 15;
+        CHECK_MSG(CountBasicFocusableRows(model[static_cast<std::size_t>(t)]) <= kMaxBasicTabRows,
                   "tab " + std::to_string(t) + " basic row budget");
     }
 }

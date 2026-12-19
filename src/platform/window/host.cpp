@@ -1018,13 +1018,20 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
 }
 
+bool FractionalMotionEnabled() noexcept
+{
+    // Standard (1) only synthesizes one 30->60 fps midpoint per console VBlank; only Smooth (2)
+    // and Fluid (3) produce fractional >60 Hz frames.
+    return MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth);
+}
+
 std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool driver_vsync,
                                             std::int64_t vblank_duration_ns,
                                             double display_hz) noexcept
 {
-    // Idle presents only feed the motion-interpolated post chain; without
-    // interpolation they would re-run the whole chain at display Hz for nothing.
-    if (!allow_idle_present || driver_vsync || MotionInterpolationModeValue() <= 0)
+    // Idle presents only feed the fractional motion-interpolated post chain; without
+    // Smooth/Fluid interpolation they would re-run the whole chain at display Hz for nothing.
+    if (!allow_idle_present || driver_vsync || !FractionalMotionEnabled())
     {
         return 0;
     }
@@ -1222,7 +1229,7 @@ void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool dr
 void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
                               std::int64_t vblank_ns) noexcept
 {
-    const bool interpolate = allow_idle_present && MotionInterpolationModeValue() > 0;
+    const bool interpolate = allow_idle_present && FractionalMotionEnabled();
     out.present = out.vblanks > 0U || interpolate;
     out.present_interval_ns = 0;
     if (out.vblanks == 0U && !out.present && out.clock_plan.time_to_next_tick_ns > 0)
@@ -1264,7 +1271,7 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
         std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
     const double console_hz =
         static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
-    const bool idle_allowed = allow_idle_present && MotionInterpolationModeValue() > 0 &&
+    const bool idle_allowed = allow_idle_present && FractionalMotionEnabled() &&
                               target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
@@ -1345,7 +1352,7 @@ bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
 {
     if (m_frame_limit == core::kFrameLimitUnlimited)
     {
-        return !plan.present || MotionInterpolationModeValue() <= 0;
+        return !plan.present || !FractionalMotionEnabled();
     }
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {

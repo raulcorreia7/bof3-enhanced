@@ -653,6 +653,7 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("video.fullscreen");
     AddWindowResolutionRow(ov, st, builder);
     (void)builder.Setting("video.vsync");
+    (void)builder.Setting("video.frame_limit");
     builder.EndGroup();
     builder.Group("Resolution", "group:resolution");
     (void)builder.Setting("video.internal_res");

@@ -715,8 +715,11 @@ struct GpuVramTargets
     std::vector<std::uint8_t> vram_rgba_scratch;
     std::array<gpu_detail::VramUploadEntry, gpu_detail::kVramUploadCacheSlots> upload_cache{};
     std::array<gpu_detail::ShadowHashEntry, gpu_detail::kShadowHashSlots> shadow_hashes{};
+    static constexpr std::size_t kVramPageSlots = 32U;
     std::array<std::uint64_t, gpu_detail::kVramHeight> clut_row_last_tick{};
     std::array<std::uint8_t, gpu_detail::kVramHeight> clut_row_churn{};
+    std::array<std::uint64_t, kVramPageSlots> page_upload_last_tick{};
+    std::array<std::uint8_t, kVramPageSlots> page_upload_churn{};
     std::uint64_t upload_cache_clock = 0U;
     std::uint64_t upload_total = 0U;
     std::uint64_t upload_skips = 0U;
@@ -1183,6 +1186,7 @@ void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVramDirty(const SDL_Rect& rect);
 void NoteClutRowUpload(const SDL_Rect& area) noexcept;
+void NoteTexturePageUpload(const SDL_Rect& area) noexcept;
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept;
 [[nodiscard]] bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;

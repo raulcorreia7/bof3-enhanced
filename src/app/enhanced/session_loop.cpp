@@ -936,22 +936,14 @@ private:
         const bool unthrottled = app.options.unthrottled;
         // Avoid toggling driver VSync for transient loading_turbo bursts: switching present modes
         // forces WaitGpuIdle + full Vulkan swapchain recreation twice per area transition.
-        const bool want_limitless = unthrottled || (allow_override && IsFastForwardUncapped(app));
-        // When VSync is Auto and the user asks for an Unlimited or >60 Hz frame limit, disable
-        // driver FIFO VSync so presentation is not clamped to a 60 Hz panel.
-        constexpr int kHighFrameLimitHz = 62;
-        const bool want_unlocked_auto = !want_limitless &&
-                                        app.settings.vsync_mode == frontend::kVsyncAuto &&
-                                        (app.settings.frame_limit == core::kFrameLimitUnlimited ||
-                                         app.settings.frame_limit > kHighFrameLimitHz);
-        if (want_limitless || want_unlocked_auto)
+        const bool want = unthrottled || (allow_override && IsFastForwardUncapped(app));
+        if (want)
         {
             if (!m_ff_vsync_overridden)
             {
                 m_saved_vsync_mode = app.settings.vsync_mode;
             }
-            frontend::SetVsyncMode(want_limitless ? frontend::kVsyncLimitless
-                                                  : frontend::kVsyncOff);
+            frontend::SetVsyncMode(frontend::kVsyncLimitless);
             m_ff_vsync_overridden = true;
             return;
         }

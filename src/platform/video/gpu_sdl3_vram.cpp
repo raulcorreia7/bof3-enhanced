@@ -1921,6 +1921,7 @@ extern "C"
             return;
         }
         NoteClutRowUpload(area);
+        NoteTexturePageUpload(area);
         if (can_cache)
         {
             RecordUploadCache(area, content_hash);
