@@ -169,7 +169,7 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     }
     if (out.shop_buy_percent == 0 && out.shop_sell_percent == 0 && out.fairy_speed == 0)
     {
-        /* Legacy zero-initialized tail: 0 was not a valid shop/fairy value. */
+        /* Zero-initialized tail: 0 was not a valid shop/fairy value. */
         out.encounter_rate_percent = kPercent;
         out.ap_cost_percent = kPercent;
         out.dragon_ap_percent = kPercent;
