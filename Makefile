@@ -1,6 +1,7 @@
 # Port build, check and run targets driven by CMakePresets.json.
 PRESET ?= linux-x64
 RELEASE_PRESET ?= linux-x64-release
+BENCH_PRESET ?= $(RELEASE_PRESET)
 PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
 PACKAGE_DIR := build/$(PACKAGE_PRESET)
 PACKAGE_DIST_DIR := $(PACKAGE_DIR)/dist
@@ -34,7 +35,7 @@ help: ## Show this list.
 	@echo "bof3-port: the native PC port (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-17s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), JOBS=<n>, CHECK=1 (format: verify only),"
+	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), BENCH_PRESET=$(BENCH_PRESET), JOBS=<n>, CHECK=1 (format: verify only),"
 	@echo "  CMAKE_ARGS=..., ANDROID_ABI, ANDROID_HOME and ANDROID_NDK_HOME (android), DISC=<.cue or folder> (run, pgo, sim, soak), SEED and FRAMES (soak), SINCE=<ref> (changelog), VERSION=X.Y.Z, TAG=vX.Y.Z (release)."
 	@echo "  DEPLOY_ARGS=<deploy.sh args> (deploy)."
 
@@ -145,8 +146,9 @@ sim: build ## Run the quick simulation cases (tools/simulate.py --list shows all
 soak: build ## Run random input headless (DISC, SEED=1, FRAMES=6000).
 	python3 tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 
-bench: build ## Run local gameplay benchmarks (DISC=..., BENCH_ARGS=...).
-	python3 tools/bench.py --binary $(GAME_BIN) --out $(BUILD_DIR)/bench $(if $(DISC),--disc "$(DISC)") $(BENCH_ARGS)
+bench: ## Run local gameplay benchmarks on BENCH_PRESET (DISC=..., BENCH_ARGS=...).
+	$(MAKE) build PRESET=$(BENCH_PRESET)
+	python3 tools/bench.py --binary build/$(BENCH_PRESET)/bin/bof3-enhanced --out build/$(BENCH_PRESET)/bench $(if $(DISC),--disc "$(DISC)") $(BENCH_ARGS)
 
 ##@ Check
 format-check:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/clock.h"
+#include "base/raii.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/settings/options.h"
 #include "runtime/images.h"
@@ -89,6 +90,7 @@ private:
     std::vector<bool> m_shot_taken;
     struct FrametimeHistory;
     std::unique_ptr<FrametimeHistory> m_frametime;
+    core::UniqueFile m_frametime_stream;
     std::vector<Shot> m_shots;
     std::filesystem::path m_log;
     std::string m_vram;

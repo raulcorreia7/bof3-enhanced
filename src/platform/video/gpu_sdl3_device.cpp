@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <span>
@@ -279,8 +280,11 @@ void ReleaseGpuResources()
     }
     ReleaseMsaaPipelines();
     ActiveGpu().res.clear_pipe.Reset();
-    ActiveGpu().res.present_pipe.Reset();
-    ActiveGpu().res.present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        ActiveGpu().res.present_pipes[i].Reset();
+        ActiveGpu().res.present_pipe_formats[i] = SDL_GPU_TEXTUREFORMAT_INVALID;
+    }
     ReleasePostAndPresentTargets();
     ResetFieldMotion();
     ActiveGpu().targets.vram_1x.Reset();
@@ -491,7 +495,6 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::DisplayPre)] = want_disp_post;
     want[static_cast<std::size_t>(PostSlot::DisplayMid)] = want_disp_mid;
-    want[static_cast<std::size_t>(PostSlot::DisplayPost)] = want_disp_post;
     want[static_cast<std::size_t>(PostSlot::LightMidpoint)] =
         g.LightingEnabled() && g.motion_state.motion_interpolation_mode > 0;
     want[static_cast<std::size_t>(PostSlot::LightMask)] = g.LightingEnabled();
@@ -513,9 +516,27 @@ PostPassResource& PostPass(PostSlot slot) noexcept
 
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 {
-    return EnsureCachedFullscreenPipeline(
-        ActiveGpu().res.present_pipe, ActiveGpu().res.present_pipe_format, nullptr,
-        frontend::kPresentFragSpv, frontend::kPresentFragSpvLen, format, 1U);
+    auto& res = ActiveGpu().res;
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        if (res.present_pipes[i] && res.present_pipe_formats[i] == format)
+        {
+            return res.present_pipes[i].Get();
+        }
+    }
+    std::size_t slot = 0U;
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        if (!res.present_pipes[i])
+        {
+            slot = i;
+            break;
+        }
+    }
+    SDL_GPUGraphicsPipeline* pipe = EnsureCachedFullscreenPipeline(
+        res.present_pipes[slot], res.present_pipe_formats[slot], nullptr, frontend::kPresentFragSpv,
+        frontend::kPresentFragSpvLen, format, 1U);
+    return pipe;
 }
 
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
@@ -524,6 +545,31 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
 {
     return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, &slot.pipe_spv, spv, spv_len,
                                           format, samplers);
+}
+
+void WarmDeferredPipelines()
+{
+    // Scene lighting and field effects are optional, so these pipelines would otherwise compile
+    // during the first gameplay frame that enables them.
+    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    constexpr std::uint32_t kLightSceneSamplers = 2U;
+    constexpr std::uint32_t kLightAoSamplers = 3U;
+    constexpr std::uint32_t kLightCompositeSamplers = 4U;
+    constexpr std::uint32_t kFieldEffectsSamplers = 2U;
+    constexpr std::uint32_t kLightCascadeSamplers = 2U;
+    const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
+                             light_fmt, kLightSceneSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen, kPostFmt,
+                             kLightAoSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
+                             kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
+                             kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
+                             light_fmt, kLightCascadeSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
+                             light_fmt, kLightCascadeSamplers);
 }
 
 SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
@@ -810,6 +856,12 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
         !CreatePipelines())
     {
         return false;
+    }
+    WarmUpscaleComputePipes();
+    WarmDeferredPipelines();
+    if (auto warm_post = ActiveGpu().post_warm_fn; warm_post != nullptr)
+    {
+        warm_post();
     }
     ActiveGpu().present.perf_freq = SDL_GetPerformanceFrequency();
     ActiveGpu().present.last_frame_time = SDL_GetPerformanceCounter();

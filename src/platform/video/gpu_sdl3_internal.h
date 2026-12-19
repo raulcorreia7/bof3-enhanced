@@ -288,7 +288,13 @@ enum class PostSlot : std::size_t
     FsrRcas = 8U,
     DisplayPre = 9U,
     DisplayMid = 10U,
-    DisplayPost = 11U,
+    DisplayCrt = 11U,
+    FsrRcasScreen,
+    DisplayCrtHeavy,
+    DisplayNtsc,
+    DisplayLcd,
+    DisplaySelectiveGlow,
+    DisplayCoolShadows,
     LightMask,
     LightMidpoint,
     LightScene,
@@ -301,6 +307,7 @@ enum class PostSlot : std::size_t
 };
 
 inline constexpr std::size_t kPostSlotCount = static_cast<std::size_t>(PostSlot::Count);
+inline constexpr std::size_t kPresentPipelineCacheCount = 2U;
 
 struct PostPassResource
 {
@@ -648,8 +655,9 @@ struct GpuDeviceResources
     gpu_detail::GpuPipelineHandle msaa_seed_pipe;
     SDL_GPUSampleCount msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
     gpu_detail::GpuPipelineHandle clear_pipe;
-    gpu_detail::GpuPipelineHandle present_pipe;
-    SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::array<gpu_detail::GpuPipelineHandle, gpu_detail::kPresentPipelineCacheCount>
+        present_pipes{};
+    std::array<SDL_GPUTextureFormat, gpu_detail::kPresentPipelineCacheCount> present_pipe_formats{};
     std::array<gpu_detail::PostPassResource, gpu_detail::kPostSlotCount> post_passes{};
 
     SDL_GPUCommandBuffer* cmd = nullptr;
@@ -897,6 +905,7 @@ struct GpuContext : psx::GpuRegisters
     gpu_detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, gpu_detail::PassSource&) = nullptr;
     gpu_detail::PostFilterFn post_filter_fn = nullptr;
+    void (*post_warm_fn)() = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
     void* gpu_rebuild_user = nullptr;
 };
@@ -1182,6 +1191,7 @@ void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept;
 [[nodiscard]] bool AreShadowTilesValid(const SDL_Rect& rect) noexcept;
 void ReleaseTexScaleCache(bool gpu_already_idle = false);
 void ResetTexScaleTransferCursor() noexcept;
+void WarmUpscaleComputePipes();
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
 [[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
 bool EnsureRgb24Shadow();
