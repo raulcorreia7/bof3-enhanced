@@ -688,6 +688,7 @@ void RegisterPostFilters() noexcept
 {
     gpu_detail::ActiveGpu().scene_filter_fn = &gpu_detail::RunSceneLighting;
     gpu_detail::ActiveGpu().post_filter_fn = &gpu_detail::ApplyPostFilters;
+    gpu_detail::ActiveGpu().post_warm_fn = &gpu_detail::WarmPostFilterPipelines;
 }
 
 }

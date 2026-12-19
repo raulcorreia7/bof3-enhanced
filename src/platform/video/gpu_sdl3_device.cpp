@@ -859,7 +859,10 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
     }
     WarmUpscaleComputePipes();
     WarmDeferredPipelines();
-    WarmPostFilterPipelines();
+    if (auto warm_post = ActiveGpu().post_warm_fn; warm_post != nullptr)
+    {
+        warm_post();
+    }
     ActiveGpu().present.perf_freq = SDL_GetPerformanceFrequency();
     ActiveGpu().present.last_frame_time = SDL_GetPerformanceCounter();
     ActiveGpu().present.finish_time = ActiveGpu().present.last_frame_time;

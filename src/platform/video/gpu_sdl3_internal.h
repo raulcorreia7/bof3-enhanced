@@ -905,6 +905,7 @@ struct GpuContext : psx::GpuRegisters
     gpu_detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, gpu_detail::PassSource&) = nullptr;
     gpu_detail::PostFilterFn post_filter_fn = nullptr;
+    void (*post_warm_fn)() = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
     void* gpu_rebuild_user = nullptr;
 };
@@ -1132,7 +1133,6 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
                                             std::uint32_t samplers = 1U);
-void WarmPostFilterPipelines();
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
