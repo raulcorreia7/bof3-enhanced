@@ -4826,6 +4826,22 @@ void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
           ui::Result::Changed);
     CHECK(ov.bindings.keys[kFirstPadActionIndex].empty());
+
+    overlay_detail::NavigateMenuPage(ov, "controls.gamepad");
+    ui::Model pad_model;
+    InitManualTabs(pad_model);
+    overlay_detail::BuildMenuModel(ov, pad_model);
+    const auto up_row = std::ranges::find_if(pad_model.sub_rows, [](const ui::Row& r)
+                                             { return r.id == "binding:pad:up"; });
+    CHECK(up_row != pad_model.sub_rows.end() && up_row->detail);
+    if (up_row != pad_model.sub_rows.end() && up_row->detail)
+    {
+        const std::string value = up_row->detail();
+        CHECK(value.find(ui::PadChip(ov.pad_device, PadToken::DpadUp).text) != std::string::npos);
+        CHECK(value.find(ui::PadChip(ov.pad_device, PadToken::LeftStickUp).text) !=
+              std::string::npos);
+        CHECK(value.find("dpad_up") == std::string::npos);
+    }
 }
 
 void TestGamerOverlayErgonomics()

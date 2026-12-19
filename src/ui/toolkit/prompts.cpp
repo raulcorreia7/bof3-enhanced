@@ -247,13 +247,12 @@ const machine::SkinUvRect* FindSkinGlyph(std::span<const machine::SkinUvRect> ta
 
 std::string_view GameChipLabel(const Chip& chip) noexcept
 {
-    return chip.game_label.empty() ? std::string_view(chip.text)
-                                   : std::string_view(chip.game_label);
+    return !chip.text.empty() ? std::string_view(chip.text) : std::string_view(chip.game_label);
 }
 
 bool IsIconOnlyChip(const Chip& chip) noexcept
 {
-    return !chip.keycap && chip.game_symbol_index < 0 && chip.game_label.empty();
+    return !chip.keycap && chip.game_symbol_index < 0;
 }
 
 float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::UITheme& theme)
