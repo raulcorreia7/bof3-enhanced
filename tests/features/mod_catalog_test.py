@@ -3,21 +3,12 @@
 import subprocess
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 
-SCRIPT = "scripts/plugin.luau"
+from pack_fixture import MANIFEST, SCRIPT, THEME_FILE, write_pack
+
 SOURCE = "--!strict\nreturn 1"
-THEME_FILE = "theme.toml"
 THEME_SOURCE = "color = 1"
-MANIFEST = 'api_version = 1\nid = "zulu"\nname = "First theme"\ntheme = "theme.toml"\n'
-
-
-def write_pack(path: Path, manifest: str, **files: str) -> None:
-    with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("mod.toml", manifest)
-        for name, payload in files.items():
-            archive.writestr(name, payload)
 
 
 def valid_packs(root: Path) -> None:

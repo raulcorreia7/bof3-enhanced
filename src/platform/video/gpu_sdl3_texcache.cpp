@@ -915,6 +915,16 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVerte
 
 } // namespace
 
+void WarmUpscaleComputePipes()
+{
+    // Compute upscalers are selected at startup; compiling them on first use stalls gameplay.
+    for (const UpscalerComputeKind kind :
+         {UpscalerComputeKind::ScaleFx, UpscalerComputeKind::Mmpx, UpscalerComputeKind::OmniScale})
+    {
+        (void)EnsureUpscaleComputePipe(kind);
+    }
+}
+
 int NormalizeTextureScale(int scale) noexcept
 {
     if (scale <= 1)

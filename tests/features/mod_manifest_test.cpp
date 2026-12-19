@@ -11,13 +11,11 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#define CHECK(expr) Check((expr), #expr, __LINE__)
 
 namespace
 {
@@ -32,19 +30,9 @@ constexpr std::string_view kDifferentFingerprint =
     "rewards script 0123456789abcdee\nvictory_seed=42\n";
 constexpr std::string_view kDifferentSeed = "rewards script 0123456789abcdef\nvictory_seed=43\n";
 
-int g_failures = 0;
-
-void Check(bool ok, const char* expression, int line)
+TEST_CASE("mod_manifest: manifest comparison")
 {
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", __FILE__, line, expression);
-        ++g_failures;
-    }
-}
-
-void TestManifestComparison(const fs::path& dir)
-{
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-compare");
     const auto save = dir / "slot_1.b3s";
     const auto sidecar = dir / "slot_1.b3s.mods";
     const std::vector<std::uint8_t> snapshot(kSnapshotBytes.begin(), kSnapshotBytes.end());
@@ -57,7 +45,8 @@ void TestManifestComparison(const fs::path& dir)
           SaveSlotWriteStatus::Saved);
     const auto saved = core::ReadFileBytes(sidecar);
     const auto contents = saved ? std::string(saved->begin(), saved->end()) : std::string{};
-    CHECK(contents.starts_with("# bof3-save-mods-v2 ") && contents.ends_with(kManifest));
+    CHECK(contents.starts_with("# bof3-save-mods-v2 "));
+    CHECK(contents.ends_with(kManifest));
     CHECK(CheckSaveSlotModManifest(save, snapshot, kManifest) == ManifestStatus::Match);
     CHECK(CheckSaveSlotModManifest(save, snapshot, {}) == ManifestStatus::Mismatch);
     CHECK(CheckSaveSlotModManifest(save, snapshot, kDifferentFingerprint) ==
@@ -68,11 +57,17 @@ void TestManifestComparison(const fs::path& dir)
           SaveSlotWriteStatus::Saved);
     CHECK(CheckSaveSlotModManifest(save, snapshot, kDifferentSeed) == ManifestStatus::Match);
     const auto saved_snapshot = core::ReadFileBytes(save);
-    CHECK(saved_snapshot && *saved_snapshot == snapshot);
+    CHECK(saved_snapshot.has_value());
+    if (saved_snapshot)
+    {
+        CHECK(*saved_snapshot == snapshot);
+    }
+    fs::remove_all(dir);
 }
 
-void TestManifestCleanup(const fs::path& dir)
+TEST_CASE("mod_manifest: manifest cleanup")
 {
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-cleanup");
     const auto save = dir / "slot_2.b3s";
     const auto sidecar = dir / "slot_2.b3s.mods";
     const std::vector<std::uint8_t> snapshot(kSnapshotBytes.begin(), kSnapshotBytes.end());
@@ -87,12 +82,14 @@ void TestManifestCleanup(const fs::path& dir)
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kManifest, error) ==
           SaveSlotWriteStatus::Saved);
     CHECK(DeleteSaveSlotFile(save));
-    CHECK(!fs::exists(save));
-    CHECK(!fs::exists(sidecar));
+    CHECK_FALSE(fs::exists(save));
+    CHECK_FALSE(fs::exists(sidecar));
+    fs::remove_all(dir);
 }
 
-void TestUnreadableManifest(const fs::path& dir)
+TEST_CASE("mod_manifest: unreadable manifest")
 {
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-unreadable");
     const auto save = dir / "slot_3.b3s";
     const auto sidecar = dir / "slot_3.b3s.mods";
     const std::vector<std::uint8_t> snapshot(kSnapshotBytes.begin(), kSnapshotBytes.end());
@@ -100,15 +97,21 @@ void TestUnreadableManifest(const fs::path& dir)
     CHECK(fs::create_directory(sidecar));
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kManifest, error) ==
           SaveSlotWriteStatus::ManifestFailed);
-    CHECK(!error.empty());
+    CHECK_FALSE(error.empty());
     const auto saved_snapshot = core::ReadFileBytes(save);
-    CHECK(saved_snapshot && *saved_snapshot == snapshot);
+    CHECK(saved_snapshot.has_value());
+    if (saved_snapshot)
+    {
+        CHECK(*saved_snapshot == snapshot);
+    }
     CHECK(CheckSaveSlotModManifest(save, snapshot, kManifest) == ManifestStatus::Unreadable);
     CHECK(fs::is_directory(sidecar));
+    fs::remove_all(dir);
 }
 
-void TestInterruptedManifestUpdate(const fs::path& dir)
+TEST_CASE("mod_manifest: interrupted manifest update")
 {
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-interrupted");
     const auto save = dir / "slot_4.b3s";
     const std::vector<std::uint8_t> snapshot(kSnapshotBytes.begin(), kSnapshotBytes.end());
     std::string error;
@@ -118,19 +121,24 @@ void TestInterruptedManifestUpdate(const fs::path& dir)
 
     CHECK(core::WriteFileAtomic(save, kNewSnapshotBytes));
     const auto overwritten = core::ReadFileBytes(save);
-    CHECK(overwritten &&
-          CheckSaveSlotModManifest(save, *overwritten, kManifest) == ManifestStatus::Unverified);
-    CHECK(overwritten &&
-          CheckSaveSlotModManifest(save, *overwritten, {}) == ManifestStatus::Unverified);
+    CHECK(overwritten.has_value());
+    if (overwritten)
+    {
+        CHECK(CheckSaveSlotModManifest(save, *overwritten, kManifest) ==
+              ManifestStatus::Unverified);
+        CHECK(CheckSaveSlotModManifest(save, *overwritten, {}) == ManifestStatus::Unverified);
+    }
 
     const std::vector<std::uint8_t> replacement(kNewSnapshotBytes.begin(), kNewSnapshotBytes.end());
     CHECK(WriteSaveSlotWithModManifest(save, replacement, kManifest, error) ==
           SaveSlotWriteStatus::Saved);
     CHECK(CheckSaveSlotModManifest(save, replacement, kManifest) == ManifestStatus::Match);
+    fs::remove_all(dir);
 }
 
-void TestLegacyManifest(const fs::path& dir)
+TEST_CASE("mod_manifest: legacy manifest")
 {
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-legacy");
     const auto save = dir / "slot_5.b3s";
     const auto sidecar = dir / "slot_5.b3s.mods";
     const auto* legacy = reinterpret_cast<const std::uint8_t*>(kManifest.data());
@@ -139,10 +147,12 @@ void TestLegacyManifest(const fs::path& dir)
     CHECK(CheckSaveSlotModManifest(save, kSnapshotBytes, kManifest) == ManifestStatus::Unverified);
     CHECK(CheckSaveSlotModManifest(save, kSnapshotBytes, kDifferentSeed) ==
           ManifestStatus::Mismatch);
+    fs::remove_all(dir);
 }
 
-void TestSnapshotWriteFailure(const fs::path& dir)
+TEST_CASE("mod_manifest: snapshot write failure")
 {
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-snapshot-fail");
     const auto save = dir / "slot_6.b3s";
     const auto sidecar = dir / "slot_6.b3s.mods";
     const std::vector<std::uint8_t> snapshot(kSnapshotBytes.begin(), kSnapshotBytes.end());
@@ -155,11 +165,12 @@ void TestSnapshotWriteFailure(const fs::path& dir)
     CHECK(fs::create_directory(save));
     CHECK(WriteSaveSlotWithModManifest(save, snapshot, kDifferentSeed, error) ==
           SaveSlotWriteStatus::SnapshotFailed);
-    CHECK(!error.empty());
+    CHECK_FALSE(error.empty());
     CHECK(core::ReadFileBytes(sidecar) == original_manifest);
+    fs::remove_all(dir);
 }
 
-void TestReplayHeaderAndRumbleScaling()
+TEST_CASE("mod_manifest: replay header and rumble scaling")
 {
     ReplayHeader hdr;
     CHECK(ParseReplayHeader(
@@ -167,28 +178,50 @@ void TestReplayHeaderAndRumbleScaling()
         "no_encounters=false exp=2 zenny=1 drops=1 rng=modern skip_logo=true seed=777 "
         "mods=battle-chain@1.0.0,second-wind@1.0.0#deadbeef01234567",
         hdr));
-    CHECK(hdr.seed && *hdr.seed == 777U && hdr.mod_ids.size() == 2U);
+    CHECK(hdr.seed.has_value());
+    CHECK(hdr.mod_ids.size() == 2U);
+    if (hdr.seed)
+    {
+        CHECK(*hdr.seed == 777U);
+    }
     Options opts;
     Settings st;
     st.cheats.fast_run = true;
     ApplyReplayHeader(hdr, opts, st);
-    CHECK(!opts.vanilla && opts.fast_cd_load && st.fast_cd_load && st.message_speed == 3);
-    CHECK(st.cheats.exp_multiplier == 2 && !st.cheats.fast_run && st.skip_logo);
-    CHECK(opts.victory_seed == 777U && opts.mod_ids.size() == 2U &&
-          opts.mod_ids[0] == "battle-chain");
+    CHECK_FALSE(opts.vanilla);
+    CHECK(opts.fast_cd_load);
+    CHECK(st.fast_cd_load);
+    CHECK(st.message_speed == 3);
+    CHECK(st.cheats.exp_multiplier == 2);
+    CHECK_FALSE(st.cheats.fast_run);
+    CHECK(st.skip_logo);
+    CHECK(opts.victory_seed == 777U);
+    CHECK(opts.mod_ids.size() == 2U);
+    if (opts.mod_ids.size() == 2U)
+    {
+        CHECK(opts.mod_ids[0] == "battle-chain");
+    }
 
 #ifdef BOF3_MOD_MANAGER
     const RumbleOutput off = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 0, false);
-    CHECK(off.low == 0U && off.high == 0U && off.ms == 0U);
+    CHECK(off.low == 0U);
+    CHECK(off.high == 0U);
+    CHECK(off.ms == 0U);
     const RumbleOutput blocked = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 100, true);
-    CHECK(blocked.low == 0U && blocked.high == 0U && blocked.ms == 0U);
+    CHECK(blocked.low == 0U);
+    CHECK(blocked.high == 0U);
+    CHECK(blocked.ms == 0U);
     const RumbleOutput half = ScaleRumbleIntensity(1.0F, 0.5F, 250U, 50, false);
-    CHECK(half.low > 32000U && half.low < 33000U && half.high > 16000U && half.ms == 250U);
+    CHECK(half.low > 32000U);
+    CHECK(half.low < 33000U);
+    CHECK(half.high > 16000U);
+    CHECK(half.ms == 250U);
 #endif
 }
 
-void TestSaveEnvelopeAndReplayHeader(const fs::path& dir)
+TEST_CASE("mod_manifest: save envelope")
 {
+    const auto dir = test_util::MakeTempDir("bof3-mod-manifest-envelope");
     psx::SnapshotWriter writer(123U, 0U);
     const std::array<std::uint8_t, 3> body{9U, 8U, 7U};
     CHECK(writer.AddChunk(psx::kChunkMeta, body) == psx::SnapshotError::Ok);
@@ -209,29 +242,19 @@ void TestSaveEnvelopeAndReplayHeader(const fs::path& dir)
     std::vector<std::uint8_t> loaded;
     SaveEnvelopeCheck check;
     CHECK(ReadSaveSlotWithEnvelope(slot, reordered, loaded, check, err));
-    CHECK(check.status == SaveEnvelopeStatus::Match && check.warning.empty());
+    CHECK(check.status == SaveEnvelopeStatus::Match);
+    CHECK(check.warning.empty());
 
     SaveStateEnvelope diff = env;
     diff.disc_sha256 = std::string(64U, 'b');
     diff.toggles_digest = ComputeTogglesDigest("vanilla=false exp=4");
     diff.enabled_mods.clear();
     CHECK(ReadSaveSlotWithEnvelope(slot, diff, loaded, check, err));
-    CHECK(check.status == SaveEnvelopeStatus::Mismatch && check.disc_differs &&
-          check.toggles_differ && check.mods_differ && !check.warning.empty());
-    TestReplayHeaderAndRumbleScaling();
+    CHECK(check.status == SaveEnvelopeStatus::Mismatch);
+    CHECK(check.disc_differs);
+    CHECK(check.toggles_differ);
+    CHECK(check.mods_differ);
+    CHECK_FALSE(check.warning.empty());
+    fs::remove_all(dir);
 }
 } // namespace
-
-int main()
-{
-    const auto dir = test_util::MakeTempDir("bof3-mod-manifest");
-    TestManifestComparison(dir);
-    TestManifestCleanup(dir);
-    TestUnreadableManifest(dir);
-    TestInterruptedManifestUpdate(dir);
-    TestLegacyManifest(dir);
-    TestSnapshotWriteFailure(dir);
-    TestSaveEnvelopeAndReplayHeader(dir);
-    fs::remove_all(dir);
-    return g_failures == 0 ? 0 : 1;
-}

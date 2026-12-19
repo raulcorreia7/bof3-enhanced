@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from mod_catalog_test import MANIFEST, SCRIPT, THEME_FILE, write_pack
+from pack_fixture import MANIFEST, SCRIPT, THEME_FILE, write_pack
 
 MODULE = "--!strict\nreturn {api_version=1,on_victory=function() return nil end}"
 PROFILE = "schema_version = 2\n[display.resolution]\ninternal_res = 2\n"

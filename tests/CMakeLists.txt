@@ -81,7 +81,7 @@ bof3_add_test(
     LIBS bof3_engine bof3_game_save
 )
 if(TARGET modding)
-    bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding)
+    bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
     target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
     target_link_libraries(engine_host_test PRIVATE modding)
     target_compile_definitions(engine_host_test PRIVATE MODDING_ENABLED=1)
@@ -169,8 +169,7 @@ if(ENHANCED_HAS_SDL)
         target_compile_definitions(game_test PRIVATE PORT_SYMBOL_DB)
         target_link_libraries(game_test PRIVATE symbol_db_test_fixture bof3_symbol_db)
     endif()
-    bof3_add_test(text_export_test game/text_export_test.cpp LIBS bof3_game)
-    bof3_add_test(text_provider_test game/text_provider_test.cpp LIBS bof3_game)
+    bof3_add_test(text_test game/text_test.cpp LIBS bof3_game DOCTEST)
     if(ENHANCED_BUILD_GAME AND EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
         bof3_add_test(text_hooks_test game/text_hooks_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
         target_include_directories(text_hooks_test PRIVATE "${_bof3_decomp_resolved}/include")
@@ -181,7 +180,6 @@ if(ENHANCED_HAS_SDL)
         bof3_add_test(bundled_packs_test platform/bundled_packs_test.cpp LIBS bof3_frontend)
         bof3_add_test(null_backends_test platform/null_backends_test.cpp LIBS bof3_frontend bof3_psx)
     endif()
-    bof3_add_test(text_table_test game/text_table_test.cpp LIBS bof3_game)
     if(TARGET bof3-enhanced)
         bof3_add_test(
             desert_directions_test
@@ -231,21 +229,21 @@ if(ENHANCED_HAS_SDL)
     endif()
     bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     if(BOF3_PK4 AND BOF3_ENHANCED)
-        bof3_add_test(update_test runtime/update_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
         bof3_add_test(
             update_pipeline_test
             runtime/update_pipeline_test.cpp
             LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
+            DOCTEST
         )
         target_include_directories(
             update_pipeline_test
             SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
         )
     endif()
-    bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link})
+    bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
+    bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
+    bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
+    bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link} DOCTEST)
     bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link} DOCTEST)
     bof3_add_test(
@@ -280,7 +278,7 @@ if(ENHANCED_BUILD_GAME)
 
     # Exercise the game's C handlers with the same ABI and prelude as the native bindings.
     # Keep C++ include paths out of the C tests.
-    foreach(name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test)
+    foreach(name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test calc_test)
         bof3_add_test(
             ${name}
             game/${name}.c
@@ -299,6 +297,10 @@ if(ENHANCED_BUILD_GAME)
 
     target_link_libraries(character_growth_test PRIVATE bof3_party_editor)
     target_include_directories(character_growth_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game")
+    target_link_libraries(calc_test PRIVATE bof3_party_editor)
+    target_sources(calc_test PRIVATE game/calc_test_hook_fixture.cpp)
+    set_target_properties(calc_test PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_include_directories(calc_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
     target_include_directories(data_tables_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
 
     add_library(menu_help_fixture OBJECT game/menu_help_fixture.c)
@@ -572,7 +574,7 @@ endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     bof3_add_test(mod_profile_test features/mod_profile_test.cpp LIBS bof3_engine)
     if(ENHANCED_HAS_SDL)
-        bof3_add_test(mod_store_test features/mod_store_test.cpp LIBS bof3_engine libzip::zip)
+        bof3_add_test(mod_store_test features/mod_store_test.cpp LIBS bof3_engine libzip::zip DOCTEST)
         target_include_directories(mod_store_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
         add_executable(mod_manager_test features/mod_manager_test.cpp)
         target_link_libraries(mod_manager_test PRIVATE bof3_engine ${_engine_psx_link} SDL3::SDL3 bof3_warnings)
@@ -606,4 +608,10 @@ if(BOF3_RETROACHIEVEMENTS)
     add_test(NAME achievements_disc_test COMMAND achievements_probe_test --disc)
     set_tests_properties(achievements_memory_test PROPERTIES LABELS small)
     set_tests_properties(achievements_disc_test PROPERTIES LABELS medium SKIP_RETURN_CODE 77)
+
+    add_executable(achievements_test features/client_test.cpp)
+    set_target_properties(achievements_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+    target_link_libraries(achievements_test PRIVATE bof3_achievements bof3_warnings)
+    add_test(NAME achievements_test COMMAND achievements_test)
+    set_tests_properties(achievements_test PROPERTIES LABELS small TIMEOUT 10)
 endif()
