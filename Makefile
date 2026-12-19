@@ -27,7 +27,7 @@ KACL = uvx --quiet --from python-kacl==0.6.7 kacl-cli
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup sync decomp-bump debug build release tests test pgo package android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench doctor clean distclean
+.PHONY: help presets setup sync decomp-bump debug build release tests test pgo package deploy android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
@@ -36,6 +36,7 @@ help: ## Show this list.
 	@echo
 	@echo "Variables: PRESET=$(PRESET) (CMake preset), RELEASE_PRESET=$(RELEASE_PRESET), JOBS=<n>, CHECK=1 (format: verify only),"
 	@echo "  CMAKE_ARGS=..., ANDROID_ABI, ANDROID_HOME and ANDROID_NDK_HOME (android), DISC=<.cue or folder> (run, pgo, sim, soak), SEED and FRAMES (soak), SINCE=<ref> (changelog), VERSION=X.Y.Z, TAG=vX.Y.Z (release)."
+	@echo "  DEPLOY_ARGS=<deploy.sh args> (deploy)."
 
 presets: ## List all OS/arch CMake presets (default PRESET=linux-x64).
 	@cmake --list-presets
@@ -82,6 +83,9 @@ pgo: ## Train PGO on the suite routes and build the optimized Release binary.
 package: ## Package Enhanced release archive via CPack.
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
 	tools/package.sh $(PACKAGE_DIR)
+
+deploy: ## Build, package, verify and sync to the configured remote machine (DEPLOY_ARGS=...).
+	tools/deploy.sh update $(DEPLOY_ARGS)
 
 android: ## Build test-signed Enhanced APK: ANDROID_ABI=arm64-v8a|x86_64.
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset android-arm64 -B "$(ANDROID_BUILD_DIR)" \

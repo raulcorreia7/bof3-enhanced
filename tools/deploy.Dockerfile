@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+# Shell setup for the persistent build/package/verify container.
+# Ubuntu 24.04 is the newest LTS that runs on SteamOS (glibc 2.41): 26.04 ships glibc 2.43.
+# Packages stay at the latest 24.04 updates; `tools/deploy.sh image` pulls the latest base.
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+RUN dpkg --add-architecture arm64 \
+    && rm -f /etc/apt/sources.list.d/ubuntu.sources \
+    && printf '%s\n' \
+      'Types: deb' \
+      'URIs: http://archive.ubuntu.com/ubuntu' \
+      'Suites: noble noble-updates noble-backports' \
+      'Components: main restricted universe multiverse' \
+      'Architectures: amd64' \
+      '' \
+      'Types: deb' \
+      'URIs: http://security.ubuntu.com/ubuntu' \
+      'Suites: noble-security' \
+      'Components: main restricted universe multiverse' \
+      'Architectures: amd64' \
+      '' \
+      'Types: deb' \
+      'URIs: http://ports.ubuntu.com/ubuntu-ports' \
+      'Suites: noble noble-updates noble-backports' \
+      'Components: main restricted universe multiverse' \
+      'Architectures: arm64' \
+      '' \
+      'Types: deb' \
+      'URIs: http://ports.ubuntu.com/ubuntu-ports' \
+      'Suites: noble-security' \
+      'Components: main restricted universe multiverse' \
+      'Architectures: arm64' \
+      > /etc/apt/sources.list.d/ubuntu.sources
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates ccache cmake diffutils git ninja-build pkg-config \
+    python3 python3-yaml unzip zlib1g-dev \
+    libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
+    libxss-dev libxtst-dev libasound2-dev libwayland-dev libxkbcommon-dev wayland-protocols \
+    mesa-vulkan-drivers libvulkan1 \
+    gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+    zlib1g-dev:arm64 libasound2-dev:arm64 libx11-dev:arm64 libxext-dev:arm64 \
+    libxrandr-dev:arm64 libxcursor-dev:arm64 libxi-dev:arm64 libxfixes-dev:arm64 \
+    libxss-dev:arm64 libxtst-dev:arm64 libxrender-dev:arm64 \
+    gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev \
+    qemu-user-static wine64 \
+    && rm -rf /var/lib/apt/lists/*

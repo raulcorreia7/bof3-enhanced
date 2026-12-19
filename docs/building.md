@@ -68,6 +68,10 @@ the full commit hash, compiler and build target. The commit is read from Git at 
 refreshed after new commits. When building without Git metadata, pass
 `-DBOF3_BUILD_COMMIT=<full commit SHA>` to stamp the commit; otherwise it is shown as `unknown`.
 
+To package and deploy to a remote Linux target (including profiling and benchmarking there), or to
+cross-build Linux arm64 and Windows x64 (MinGW or MSVC via Wine) archives on a Linux host, use
+`tools/deploy.sh`; see [Remote deployment](deploy.md).
+
 For Linux x64 distribution, build on Ubuntu 24.04 with baseline system libraries. The release
 workflow passes `-march=x86-64 -mtune=generic` for C and C++. Compiler flags cannot lower the
 requirements of prebuilt system archives. `tools/verify-release.sh` rejects ELF notes requiring
