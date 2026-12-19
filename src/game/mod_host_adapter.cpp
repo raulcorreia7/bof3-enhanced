@@ -540,7 +540,7 @@ bool BindScripts(modding::v1::IModRuntime* runtime)
     {
         DataTables_Apply(s_adapter->Host(), DataTables_Find(table.row));
     }
-    BOF3_LOG_DEBUG("mods", "bound script host adapter (tables={})", kModTables.size());
+    core::Log::Debug("mods", "bound script host adapter (tables={})", kModTables.size());
     return true;
 }
 
