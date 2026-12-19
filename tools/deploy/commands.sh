@@ -116,10 +116,8 @@ cmd_config() {
     if (( ${#SSH_OPTIONS[@]} )); then
         ssh_text=$(quote_command "${SSH_OPTIONS[@]}")
     fi
-    local defaults_state="not found"
-    [[ -r $CONFIG_DEFAULT_FILE ]] && defaults_state="found"
     local machine_state=""
-    if [[ -n $MACHINE ]]; then
+    if [[ -n $CONFIG_MACHINE_FILE ]]; then
         machine_state="($CONFIG_MACHINE_FILE)"
     fi
     local container_text="(native)"
@@ -129,7 +127,11 @@ cmd_config() {
     local variant_text="debug (benchmark defaults to release)"
     [[ -n $VARIANT ]] && variant_text=$VARIANT
     printf 'config: %s\n' "$CONFIG_DIR"
-    printf 'defaults: %s (%s)\n' "$CONFIG_DEFAULT_FILE" "$defaults_state"
+    if [[ -n $CONFIG_DEFAULT_FILE ]]; then
+        local defaults_state="not found"
+        [[ -r $CONFIG_DEFAULT_FILE ]] && defaults_state="found"
+        printf 'defaults: %s (%s)\n' "$CONFIG_DEFAULT_FILE" "$defaults_state"
+    fi
     printf 'platform: %s\n' "$PLATFORM"
     printf 'machine: %s %s\n' "${MACHINE:-(default)}" "${machine_state:-}"
     printf 'host: %s\n' "${HOST:-(unset)}"

@@ -3,3 +3,5 @@ __pycache__/
 *.ppm
 /bu00/
 /bu10/
+deploy/.env
+deploy/.env.*

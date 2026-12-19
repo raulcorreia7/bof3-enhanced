@@ -24,18 +24,18 @@ machine, not for deploying to a host with an older glibc.
 
 ## Configuration
 
-Settings are sourced Bash files in `$XDG_CONFIG_HOME/bof3/deploy` (default `~/.config/bof3/deploy`).
-`defaults.conf` is read first, then `machines/<machine>.conf`; environment variables override both,
+Settings are gitignored sourced Bash files in `deploy/` (overridable with `DEPLOY_CONFIG_DIR` or
+`--config-dir`). `.env` is read first, then `.env.<machine>`; environment variables override both,
 and command-line flags override everything.
 
-`~/.config/bof3/deploy/defaults.conf`:
+`deploy/.env`:
 
 ```sh
-DEFAULT_MACHINE="deck"
+DEFAULT_MACHINE="steamdeck"
 REMOTE_TMP="/tmp"
 ```
 
-`~/.config/bof3/deploy/machines/deck.conf`:
+`deploy/.env.steamdeck`:
 
 ```sh
 HOST="deck@192.0.2.10"
@@ -51,6 +51,7 @@ DISC="/home/deck/roms/bof3/Breath of Fire III (v1.1).cue"
 
 | Setting           | Environment          | Flag                       |
 | ----------------- | -------------------- | -------------------------- |
+| env file          | `DEPLOY_ENV`         | `--env FILE`               |
 | `DEFAULT_MACHINE` | `DEPLOY_MACHINE`     | `-m`, `--machine NAME`     |
 | `PLATFORM`        | `DEPLOY_PLATFORM`    | `--platform NAME`          |
 | `HOST`            | `DEPLOY_HOST`        | `--host USER@HOST`         |
@@ -63,9 +64,10 @@ DISC="/home/deck/roms/bof3/Breath of Fire III (v1.1).cue"
 | `SSH_OPTIONS`     | `DEPLOY_SSH_OPTIONS` | `--ssh-option OPT`         |
 | config directory  | `DEPLOY_CONFIG_DIR`  | `--config-dir DIR`         |
 
-`tools/deploy.sh config` prints the resolved settings and local build/archive paths. The config
-files contain private host names and paths; keep them outside the repository. The script needs Bash
-4.4 or newer (on macOS, `brew install bash` and run it with that shell).
+`tools/deploy.sh config` prints the resolved settings and local build/archive paths. `deploy/.env`
+and `deploy/.env.*` are gitignored so private host names and paths stay out of the repository.
+`--env FILE` (or `DEPLOY_ENV`) loads a single env file directly and skips `deploy/.env`. The script
+needs Bash 4.4 or newer (on macOS, `brew install bash` and run it with that shell).
 
 ## Platforms
 

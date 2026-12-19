@@ -11,6 +11,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = REPO_ROOT / "tools/deploy.sh"
 DEPLOY_ENV_KEYS = (
+    "DEPLOY_ENV",
     "DEPLOY_MACHINE",
     "DEPLOY_PLATFORM",
     "DEPLOY_HOST",
@@ -22,7 +23,6 @@ DEPLOY_ENV_KEYS = (
     "DEPLOY_REMOTE_TMP",
     "DEPLOY_SSH_OPTIONS",
     "DEPLOY_CONFIG_DIR",
-    "XDG_CONFIG_HOME",
 )
 
 
@@ -44,7 +44,7 @@ def run_deploy(*args: str, env: dict[str, str] | None = None) -> subprocess.Comp
 
 def write_config(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "defaults.conf").write_text(
+    (directory / ".env").write_text(
         'DEFAULT_MACHINE="box"\n'
         'HOST="default-host"\n'
         'REMOTE_DIR="/srv/default"\n'
@@ -54,9 +54,7 @@ def write_config(directory: Path) -> None:
         'REMOTE_TMP="/var/tmp"\n',
         encoding="utf-8",
     )
-    machine_dir = directory / "machines"
-    machine_dir.mkdir()
-    (machine_dir / "box.conf").write_text(
+    (directory / ".env.box").write_text(
         'HOST="box-host"\nREMOTE_DIR="/srv/box"\n',
         encoding="utf-8",
     )
@@ -160,10 +158,56 @@ class DeployConfigTests(unittest.TestCase):
             self.assertEqual(bad.returncode, 2)
             self.assertIn("unknown platform", bad.stderr)
 
+    def test_env_flag_loads_single_file_and_conflicts_with_machine(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = Path(tmp) / "deploy"
+            write_config(config_dir)
+            custom = Path(tmp) / ".env.custom"
+            custom.write_text(
+                'HOST="custom-host"\nREMOTE_DIR="/srv/custom"\nSSH_OPTIONS="-p 2222"\n',
+                encoding="utf-8",
+            )
+            result = run_deploy(
+                "config",
+                "--config-dir",
+                str(config_dir),
+                "--env",
+                str(custom),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("machine: custom (", result.stdout)
+            self.assertIn("host: custom-host\n", result.stdout)
+            self.assertIn("dir: /srv/custom\n", result.stdout)
+            # Isolated from deploy/.env defaults.
+            self.assertIn("disc: (unset)\n", result.stdout)
+            self.assertNotIn("defaults:", result.stdout)
+            self.assertIn("remote_tmp: /tmp\n", result.stdout)
+            self.assertIn("ssh_options: '-p' '2222'\n", result.stdout)
+
+            conflict = run_deploy("config", "--env", str(custom), "--machine", "box")
+            self.assertEqual(conflict.returncode, 2)
+            self.assertIn("cannot combine --env with --machine", conflict.stderr)
+
+            missing = run_deploy("config", "--env", str(Path(tmp) / ".env.nope"))
+            self.assertEqual(missing.returncode, 2)
+            self.assertIn("env config not found", missing.stderr)
+
+    def test_update_fails_fast_without_host_or_remote_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_dir = Path(tmp) / "empty"
+            empty_dir.mkdir()
+            no_host = run_deploy("update", "--config-dir", str(empty_dir))
+            self.assertEqual(no_host.returncode, 2)
+            self.assertIn("remote host is not configured", no_host.stderr)
+            no_dir = run_deploy("update", "--config-dir", str(empty_dir), "--host", "deck@box")
+            self.assertEqual(no_dir.returncode, 2)
+            self.assertIn("REMOTE_DIR", no_dir.stderr)
+
     def test_help_and_missing_command(self) -> None:
         helped = run_deploy("--help")
         self.assertEqual(helped.returncode, 0)
         self.assertIn("Usage: tools/deploy.sh COMMAND", helped.stdout)
+        self.assertIn("deploy/.env.<machine>", helped.stdout)
         for command in (
             "config",
             "image",

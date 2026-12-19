@@ -2,7 +2,7 @@
 # Build, package, sync, run, debug, profile and benchmark Enhanced builds on a remote Linux host.
 #
 # Linux packages built in the Ubuntu 24.04 container match the release glibc baseline (Deck
-# SteamOS glibc 2.41 included). Settings come from defaults.conf, machines/<name>.conf,
+# SteamOS glibc 2.41 included). Settings come from deploy/.env, deploy/.env.<name>,
 # DEPLOY_* variables and command-line flags, in that order.
 set -Eeuo pipefail
 
@@ -48,7 +48,8 @@ Commands:
   benchmark   Run tools/bench.py on the remote machine (default: release variant)
 
 Options:
-  -m, --machine NAME       Machine config to use (default: DEFAULT_MACHINE or DEPLOY_MACHINE)
+  -m, --machine NAME       Machine config deploy/.env.<NAME> (default: DEFAULT_MACHINE or DEPLOY_MACHINE)
+      --env FILE           Load settings directly from FILE (skips deploy/.env)
       --platform NAME      Build target: linux-x64, linux-arm64, windows-x64, windows-x64-msvc,
                            macos-x64 or macos-arm64 (default: linux-x64)
       --host USER@HOST     Remote SSH target
@@ -60,7 +61,7 @@ Options:
       --jobs N             Build job count (default: nproc)
       --remote-tmp PATH    Remote parent for temporary staging directories (default: /tmp)
       --ssh-option OPT     Extra ssh argument, repeatable
-      --config-dir DIR     Config directory (default: ~/.config/bof3/deploy)
+      --config-dir DIR     Config directory (default: deploy)
       --no-verify          Skip archive verification on sync
       --no-disc            Do not pass --disc (run, debug)
       --batch              Run gdb in batch mode (debug; default command: run)
@@ -73,15 +74,21 @@ Options:
       --out DIR            Local output directory (profile, benchmark)
   -h, --help               Show this help
 
-Config files are sourced Bash:
-  $XDG_CONFIG_HOME/bof3/deploy/defaults.conf
-  $XDG_CONFIG_HOME/bof3/deploy/machines/<machine>.conf
+Config files are sourced Bash (gitignored):
+  deploy/.env
+  deploy/.env.<machine>
 Variables: DEFAULT_MACHINE, PLATFORM, HOST, REMOTE_DIR, DISC, VARIANT, CONTAINER, JOBS,
-REMOTE_TMP, SSH_OPTIONS (array). DEPLOY_{MACHINE,PLATFORM,HOST,DIR,DISC,VARIANT,CONTAINER,
+REMOTE_TMP, SSH_OPTIONS (array). DEPLOY_{ENV,MACHINE,PLATFORM,HOST,DIR,DISC,VARIANT,CONTAINER,
 JOBS,REMOTE_TMP,SSH_OPTIONS,CONFIG_DIR} override the files; flags override the environment.
 Linux x64/arm64 and Windows x64 (MinGW or MSVC via Wine) cross-build in containers; macOS targets
 build on a Mac.
 Android APKs use `make android` with the Android SDK/NDK.
+
+Examples:
+  tools/deploy.sh config
+  tools/deploy.sh update -m steamdeck
+  tools/deploy.sh update --env deploy/.env.steamdeck
+  tools/deploy.sh run -- --headless --frames 120 --mute-audio
 EOF
 }
 
@@ -154,6 +161,11 @@ parse_args() {
             --config-dir)
                 need_value "$1" $#
                 CLI_CONFIG_DIR=$2
+                shift 2
+                ;;
+            --env)
+                need_value "$1" $#
+                CLI_ENV=$2
                 shift 2
                 ;;
             --ssh-option)
@@ -237,6 +249,8 @@ run_command() {
         sync) sync_variant "$(effective_variant sync)" "" "$(( CLI_NO_VERIFY ? 0 : 1 ))" ;;
         update)
             require_linux_platform
+            require_host
+            require_remote_dir
             local variant
             variant=$(effective_variant update)
             package_variant "$variant"
