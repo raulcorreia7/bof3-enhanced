@@ -4,7 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <map>
 #include <span>
 #include <string>
@@ -12,14 +12,10 @@
 #include <utility>
 #include <vector>
 
-#define CHECK(expr) ::modding::v1::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace modding::v1::test
 {
 namespace
 {
-int g_failures = 0;
-
 constexpr std::size_t kSmallHeapBytes = 512UZ * 1024;
 constexpr std::int64_t kRangeTen = 10;
 constexpr std::int64_t kRangeHundred = 100;
@@ -39,15 +35,6 @@ constexpr int kHpHalf = 50;
 constexpr int kApQuarter = 25;
 constexpr std::int32_t kExpectedReplaced = 28;
 constexpr std::int32_t kExpectedPreShort = 154;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 class CFakeActions final : public IModActions
 {
@@ -159,15 +146,19 @@ bool ContainsText(const std::string& text, std::string_view part)
     return text.find(part) != std::string::npos;
 }
 
-void TestHeapCap()
+TEST_CASE("modding vm: heap cap")
 {
     auto vm = Vm::Create(VmConfig{.limits = Limits{.heap_bytes = kSmallHeapBytes}});
     CHECK(vm.has_value());
     const auto loaded = (*vm)->Load("heap", "local s = string.rep('x', 1024 * 1024)");
-    CHECK(!loaded && ContainsText(loaded.error(), "memory limit of 524288 bytes"));
+    CHECK_FALSE(static_cast<bool>(loaded));
+    if (!loaded)
+    {
+        CHECK(ContainsText(loaded.error(), "memory limit of 524288 bytes"));
+    }
 }
 
-void TestRunawayLoopInterrupted()
+TEST_CASE("modding vm: runaway loop interrupted")
 {
     auto vm = Vm::Create({});
     CHECK(vm.has_value());
@@ -176,11 +167,15 @@ void TestRunawayLoopInterrupted()
                              "function same(v) return v end")
               .has_value());
     const auto spun = (*vm)->Filter("spin", 1, 0, kRangeTen);
-    CHECK(!spun && ContainsText(spun.error(), "interrupt budget of 10000 exceeded"));
+    CHECK_FALSE(static_cast<bool>(spun));
+    if (!spun)
+    {
+        CHECK(ContainsText(spun.error(), "interrupt budget of 10000 exceeded"));
+    }
     CHECK((*vm)->Filter("same", kArgSeven, 0, kRangeTen) == kArgSeven);
 }
 
-void TestHostLibrariesAbsent()
+TEST_CASE("modding vm: host libraries absent")
 {
     auto vm = Vm::Create({});
     CHECK(vm.has_value());
@@ -194,7 +189,7 @@ void TestHostLibrariesAbsent()
     CHECK((*vm)->Filter("probe", kArgThree, 0, kRangeTen) == kArgThree);
 }
 
-void TestFailedHandlerLeavesValueUnchanged()
+TEST_CASE("modding vm: failed handler leaves value unchanged")
 {
     CFakeActions actions;
     auto vm = Vm::Create(VmConfig{.actions = &actions});
@@ -208,10 +203,14 @@ void TestFailedHandlerLeavesValueUnchanged()
     CHECK(!(*vm)->Filter("wide", kArgSix, 0, kRangeHundred));
     CHECK(actions.logs.empty());
     CHECK((*vm)->Filter("double", kSampleValue, 0, kRangeHundred) == kExpectedDouble);
-    CHECK(actions.logs.size() == 1U && actions.logs.front() == "c");
+    CHECK(actions.logs.size() == 1U);
+    if (!actions.logs.empty())
+    {
+        CHECK(actions.logs.front() == "c");
+    }
 }
 
-void TestDisabledAfterFailures()
+TEST_CASE("modding vm: disabled after failures")
 {
     auto vm = Vm::Create({});
     CHECK(vm.has_value());
@@ -225,10 +224,14 @@ void TestDisabledAfterFailures()
     CHECK((*vm)->Filter("same", 1, 0, kRangeTen) == 1);
     CHECK(!(*vm)->Filter("boom", 1, 0, kRangeTen));
     const auto disabled = (*vm)->Filter("same", 1, 0, kRangeTen);
-    CHECK(!disabled && ContainsText(disabled.error(), "disabled after 3 failures"));
+    CHECK_FALSE(static_cast<bool>(disabled));
+    if (!disabled)
+    {
+        CHECK(ContainsText(disabled.error(), "disabled after 3 failures"));
+    }
 }
 
-void TestInternalsNeedConsent()
+TEST_CASE("modding vm: internals need consent")
 {
     constexpr std::array<std::string_view, 1> kInternals{kInternalsCapability};
     constexpr std::array<std::string_view, 1> kPaths{"party.gold"};
@@ -239,14 +242,19 @@ void TestInternalsNeedConsent()
     auto consented = Vm::Create(VmConfig{
         .grants =
             Grants{.capabilities = kInternals, .internals_consent = true, .internals = kPaths}});
-    CHECK(refused.has_value() && consented.has_value());
-    CHECK((*refused)->Load("internals", probe).has_value() &&
-          (*consented)->Load("internals", probe).has_value());
+    CHECK(refused.has_value());
+    CHECK(consented.has_value());
+    if (!refused || !consented)
+    {
+        return;
+    }
+    CHECK((*refused)->Load("internals", probe).has_value());
+    CHECK((*consented)->Load("internals", probe).has_value());
     CHECK((*refused)->Filter("has_internals", 0, 0, 1) == 0);
     CHECK((*consented)->Filter("has_internals", 0, 0, 1) == 1);
 }
 
-void TestEventsPrePostAndDeterminism()
+TEST_CASE("modding vm: events pre post and determinism")
 {
     constexpr std::string_view kScript =
         "mods.on('battle.end', function(res) mods.log('end:' .. tostring(res)) return false end)\n"
@@ -274,10 +282,16 @@ void TestEventsPrePostAndDeterminism()
     };
     const auto first = run_once();
     const auto second = run_once();
-    CHECK(first == second && first.size() == 2U && first[0] == "end:1" && first[1] == "saved");
+    CHECK(first == second);
+    CHECK(first.size() == 2U);
+    if (first.size() == 2U)
+    {
+        CHECK(first[0] == "end:1");
+        CHECK(first[1] == "saved");
+    }
 }
 
-void TestFiltersLoadOrderAndDeterminism()
+TEST_CASE("modding vm: filters load order and determinism")
 {
     auto run_once = [&]()
     {
@@ -302,10 +316,15 @@ void TestFiltersLoadOrderAndDeterminism()
         return runtime.Filter("reward.exp", kRangeTen, args, 0, kRangeThousand);
     };
     const std::int64_t expected = (kRangeTen + kArgFive) * 2;
-    CHECK(run_once() == expected && run_once() == expected);
+    const std::int64_t first = run_once();
+    CHECK(first == expected);
+    if (first == expected)
+    {
+        CHECK(run_once() == expected);
+    }
 }
 
-void TestFuncHooksPreReplacePostAndDeterminism()
+TEST_CASE("modding vm: func hooks pre replace post")
 {
     auto run_once = [&](std::int64_t attacker)
     {
@@ -330,12 +349,20 @@ void TestFuncHooksPreReplacePostAndDeterminism()
     const auto replaced = run_once(1);
     const auto replaced_again = run_once(1);
     const auto pre_short = run_once(kArgNine);
-    CHECK(replaced.handled && replaced.value == kExpectedReplaced &&
-          replaced_again.value == kExpectedReplaced);
-    CHECK(pre_short.handled && pre_short.value == kExpectedPreShort);
+    CHECK(replaced.handled);
+    if (replaced.handled)
+    {
+        CHECK(replaced.value == kExpectedReplaced);
+        CHECK(replaced_again.value == kExpectedReplaced);
+    }
+    CHECK(pre_short.handled);
+    if (pre_short.handled)
+    {
+        CHECK(pre_short.value == kExpectedPreShort);
+    }
 }
 
-void TestDataStageAndDeterminism()
+TEST_CASE("modding vm: data stage and determinism")
 {
     auto run_once = [&]()
     {
@@ -360,16 +387,25 @@ void TestDataStageAndDeterminism()
                                         .config = VmConfig{.specs = kDefaultSpecs}})
                  .has_value());
         const auto rows = runtime.Rows("data.items");
-        CHECK(rows.size() == 1U && rows[0].index == 2U && rows[0].bytes.size() == kRowSize &&
-              rows[0].bytes[0] == 'W');
+        CHECK(rows.size() == 1U);
+        if (rows.size() == 1U)
+        {
+            CHECK(rows[0].index == 2U);
+            CHECK(rows[0].bytes.size() == kRowSize);
+            if (rows[0].bytes.size() == kRowSize)
+            {
+                CHECK(rows[0].bytes[0] == 'W');
+            }
+        }
         return runtime.ActiveModDigest();
     };
     const std::string first = run_once();
     const std::string second = run_once();
-    CHECK(!first.empty() && first == second);
+    CHECK(!first.empty());
+    CHECK(first == second);
 }
 
-void TestTogglesAndUnloadRestoresBaseline()
+TEST_CASE("modding vm: toggles and unload baseline")
 {
     CModRuntime runtime;
     CHECK(runtime.Toggle("fixes.item_rollback") == -1);
@@ -389,10 +425,11 @@ void TestTogglesAndUnloadRestoresBaseline()
     CHECK(runtime.RemoveMod("t2"));
     CHECK(runtime.Toggle("fixes.item_rollback") == 1);
     CHECK(runtime.RemoveMod("t1"));
-    CHECK(runtime.Toggle("fixes.item_rollback") == -1 && runtime.ActiveModDigest().empty());
+    CHECK(runtime.Toggle("fixes.item_rollback") == -1);
+    CHECK(runtime.ActiveModDigest().empty());
 }
 
-void TestAccessorsStorageAndRngDeterminism()
+TEST_CASE("modding vm: accessors storage and rng determinism")
 {
     constexpr std::array<std::string_view, 2> kCaps{"party.write", "inventory.write"};
     const std::array<SettingEntry, 1> settings{SettingEntry{"rate", std::int64_t{kSampleValue}}};
@@ -417,9 +454,13 @@ void TestAccessorsStorageAndRngDeterminism()
                             "end)")
               .has_value());
     CHECK((*vm)->Notify("battle.end", {}, false).has_value());
-    CHECK(actions.LevelLocked(0) && actions.last_hp == kHpHalf && actions.last_ap == kApQuarter);
-    CHECK(actions.granted_item == kArgThree && actions.granted_count == 2);
-    CHECK(actions.messages.size() == 1U && actions.cues.size() == 1U);
+    CHECK(actions.LevelLocked(0));
+    CHECK(actions.last_hp == kHpHalf);
+    CHECK(actions.last_ap == kApQuarter);
+    CHECK(actions.granted_item == kArgThree);
+    CHECK(actions.granted_count == 2);
+    CHECK(actions.messages.size() == 1U);
+    CHECK(actions.cues.size() == 1U);
 
     const std::string saved_storage = (*vm)->SerializeStorage();
     const std::uint64_t saved_rng = (*vm)->RngState();
@@ -428,12 +469,18 @@ void TestAccessorsStorageAndRngDeterminism()
                                    .actions = &actions,
                                    .rng_seed = kSeed,
                                    .settings = settings});
-    CHECK(vm2.has_value() && (*vm2)->RestoreStorage(saved_storage));
+    CHECK(vm2.has_value());
+    if (!vm2)
+    {
+        return;
+    }
+    CHECK((*vm2)->RestoreStorage(saved_storage));
     (*vm2)->SetRngState(saved_rng);
-    CHECK((*vm2)->SerializeStorage() == saved_storage && (*vm2)->RngState() == saved_rng);
+    CHECK((*vm2)->SerializeStorage() == saved_storage);
+    CHECK((*vm2)->RngState() == saved_rng);
 }
 
-void TestStorageEscapesAndOom()
+TEST_CASE("modding vm: storage escapes and oom")
 {
     auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .rng_seed = kSeed});
     CHECK(vm.has_value());
@@ -459,11 +506,12 @@ void TestStorageEscapesAndOom()
     {
         huge_storage += "k" + std::to_string(i) + "=s:" + std::string(128U, 'z') + "\n";
     }
-    CHECK(!(*tight)->RestoreStorage(huge_storage) && (*tight)->Disabled());
+    CHECK(!(*tight)->RestoreStorage(huge_storage));
+    CHECK((*tight)->Disabled());
     CHECK(!(*tight)->Filter("reward.exp", kSampleValue, {}, 0, kSampleValue * 2).has_value());
 }
 
-void TestTrampolineValidationAndReentrancy()
+TEST_CASE("modding vm: trampoline validation and reentrancy")
 {
     CFakeActions actions;
     auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions, .id = "logtest"});
@@ -487,8 +535,21 @@ void TestTrampolineValidationAndReentrancy()
                                    CHECK((*vm)->Notify("battle.end", {}, false).has_value());
                                    return static_cast<std::int32_t>(args[0] * 2);
                                });
-    CHECK(nested.has_value() && nested->handled && nested->value == 21);
-    CHECK(actions.cues.size() == 2U && actions.cues[0] == "inner" && actions.cues[1] == "outer");
+    CHECK(nested.has_value());
+    if (nested)
+    {
+        CHECK(nested->handled);
+        if (nested->handled)
+        {
+            CHECK(nested->value == 21);
+        }
+    }
+    CHECK(actions.cues.size() == 2U);
+    if (actions.cues.size() == 2U)
+    {
+        CHECK(actions.cues[0] == "inner");
+        CHECK(actions.cues[1] == "outer");
+    }
 
     constexpr std::array<const char*, 4> kBadExprs{"0 / 0", "math.huge", "-math.huge", "1e30"};
     for (const char* expr : kBadExprs)
@@ -497,9 +558,10 @@ void TestTrampolineValidationAndReentrancy()
         const std::string src =
             std::string("mods.func('battle.calc_damage', { replace = function(orig) return orig(") +
             expr + ") end })";
-        CHECK(guard_vm.has_value() && (*guard_vm)->Load("bad", src).has_value());
+        CHECK(guard_vm.has_value());
         if (guard_vm)
         {
+            CHECK((*guard_vm)->Load("bad", src).has_value());
             const auto res = (*guard_vm)->CallFuncReplace(
                 "battle.calc_damage", {},
                 [](std::span<const std::int64_t>) -> std::int32_t { return 0; });
@@ -508,7 +570,7 @@ void TestTrampolineValidationAndReentrancy()
     }
 }
 
-void TestStorageCapAndLogSeverity()
+TEST_CASE("modding vm: storage cap and log severity")
 {
     CFakeActions actions;
     auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs, .actions = &actions, .id = "logtest"});
@@ -597,11 +659,15 @@ void TestCustomEventsAcrossMovedRuntime(CFakeActions& actions)
               .has_value());
     CModRuntime moved(std::move(rt));
     CHECK(!moved.Notify("field.interact", {}, false));
-    CHECK(actions.toasts.size() == 2U && actions.toasts[1].first == "got-it" &&
-          actions.toasts[1].second == "success");
+    CHECK(actions.toasts.size() == 2U);
+    if (actions.toasts.size() == 2U)
+    {
+        CHECK(actions.toasts[1].first == "got-it");
+        CHECK(actions.toasts[1].second == "success");
+    }
 }
 
-void TestHostApisRngCustomAndSdk()
+TEST_CASE("modding vm: host apis rng custom and sdk")
 {
     CFakeActions actions;
     const std::map<std::string, std::string> empty_scripts;
@@ -623,56 +689,39 @@ void TestHostApisRngCustomAndSdk()
     CHECK(actions.rumbles.size() == 2U);
     if (!actions.rumbles.empty())
     {
-        CHECK(actions.rumbles[0].high <= 1.0F && actions.rumbles[0].ms == 200U);
+        CHECK(actions.rumbles[0].high <= 1.0F);
+        CHECK(actions.rumbles[0].ms == 200U);
     }
-    CHECK(actions.played_se.size() == 1U && actions.played_se[0] == 42);
-    CHECK(actions.toasts.size() == 1U && actions.toasts[0].first == "Watch out" &&
-          actions.toasts[0].second == "warn");
+    CHECK(actions.played_se.size() == 1U);
+    if (actions.played_se.size() == 1U)
+    {
+        CHECK(actions.played_se[0] == 42);
+    }
+    CHECK(actions.toasts.size() == 1U);
+    if (actions.toasts.size() == 1U)
+    {
+        CHECK(actions.toasts[0].first == "Watch out");
+        CHECK(actions.toasts[0].second == "warn");
+    }
 
     actions.assists_locked = true;
     CHECK((*vm_a)->Notify("battle.end", {}, false).has_value());
-    CHECK(actions.rumbles.size() == 2U && actions.played_se.size() == 1U &&
-          actions.toasts.size() == 1U);
+    CHECK(actions.rumbles.size() == 2U);
+    CHECK(actions.played_se.size() == 1U);
+    CHECK(actions.toasts.size() == 1U);
     actions.assists_locked = false;
 
     auto vm_b = Vm::Create(cfg);
-    CHECK(vm_b.has_value() && (*vm_b)->Load("sdk_b", kSdkAndHostApiSource).has_value());
+    CHECK(vm_b.has_value());
     if (vm_b)
     {
+        CHECK((*vm_b)->Load("sdk_b", kSdkAndHostApiSource).has_value());
         CHECK((*vm_a)->SerializeStorage() == (*vm_b)->SerializeStorage());
     }
     const auto storage = (*vm_a)->SerializeStorage();
-    CHECK(storage.find("r_loot=") != std::string::npos &&
-          storage.find("r_crit=") != std::string::npos);
+    CHECK(storage.find("r_loot=") != std::string::npos);
+    CHECK(storage.find("r_crit=") != std::string::npos);
     TestCustomEventsAcrossMovedRuntime(actions);
 }
-
-}
-
-int RunVmTest()
-{
-    TestHeapCap();
-    TestRunawayLoopInterrupted();
-    TestHostLibrariesAbsent();
-    TestFailedHandlerLeavesValueUnchanged();
-    TestDisabledAfterFailures();
-    TestInternalsNeedConsent();
-    TestEventsPrePostAndDeterminism();
-    TestFiltersLoadOrderAndDeterminism();
-    TestFuncHooksPreReplacePostAndDeterminism();
-    TestDataStageAndDeterminism();
-    TestTogglesAndUnloadRestoresBaseline();
-    TestAccessorsStorageAndRngDeterminism();
-    TestStorageEscapesAndOom();
-    TestTrampolineValidationAndReentrancy();
-    TestStorageCapAndLogSeverity();
-    TestHostApisRngCustomAndSdk();
-    if (g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("modding vm tests: all passed\n");
-    return 0;
-}
-
-}
+} // namespace
+} // namespace modding::v1::test
