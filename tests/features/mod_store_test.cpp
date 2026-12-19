@@ -3,7 +3,7 @@
 #include <picosha2.h>
 
 #include <cstddef>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -15,19 +15,6 @@
 
 namespace
 {
-
-int g_failures = 0;
-
-void Check(bool cond, const char* expr, int line)
-{
-    if (!cond)
-    {
-        std::fprintf(stderr, "mod_store_test:%d: FAILED: %s\n", line, expr);
-        ++g_failures;
-    }
-}
-
-#define CHECK(expr) Check((expr), #expr, __LINE__)
 
 std::vector<std::byte> BuildTestPk4(std::string_view id)
 {
@@ -48,7 +35,8 @@ std::vector<std::byte> BuildTestPk4(std::string_view id)
         const std::string script = "mods.on(\"battle_start\", function() end)\n";
         zip_source_t* s1 = zip_source_buffer(z, manifest.data(), manifest.size(), 0);
         zip_source_t* s2 = zip_source_buffer(z, script.data(), script.size(), 0);
-        CHECK(s1 != nullptr && s2 != nullptr);
+        CHECK(s1 != nullptr);
+        CHECK(s2 != nullptr);
         if (s1 != nullptr && s2 != nullptr)
         {
             CHECK(zip_file_add(z, "mod.toml", s1, ZIP_FL_ENC_UTF_8) >= 0);
@@ -70,7 +58,7 @@ std::vector<std::byte> BuildTestPk4(std::string_view id)
     return bytes;
 }
 
-void TestCustomCatalogSources()
+TEST_CASE("mod_store: custom catalog sources")
 {
     CHECK(platform::net::IsAllowedUserSourceUrl("https://example.org/mods/catalog.toml"));
     CHECK(!platform::net::IsAllowedUserSourceUrl("http://example.org/catalog.toml"));
@@ -89,16 +77,18 @@ sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 512
 )";
     const auto strict = engine::ParseModCatalog(kCustomCatalog);
-    CHECK(strict.ok && strict.entries.empty());
+    CHECK(strict.ok);
+    CHECK(strict.entries.empty());
     const auto custom = engine::ParseModCatalog(kCustomCatalog, true);
-    CHECK(custom.ok && custom.entries.size() == 1U);
+    CHECK(custom.ok);
+    CHECK(custom.entries.size() == 1U);
     if (custom.entries.size() == 1U)
     {
         CHECK(custom.entries[0].custom_source);
     }
 }
 
-void TestUrlAllowlist()
+TEST_CASE("mod_store: url allowlist")
 {
     CHECK(platform::net::IsAllowedModStoreUrl(engine::kDefaultModCatalogUrl));
     CHECK(platform::net::IsAllowedReleaseUrl(engine::kDefaultModCatalogUrl));
@@ -143,7 +133,7 @@ void TestUrlAllowlist()
         "https://github.com/raulcorreia7/bof3-mods/releases/%00secret"));
 }
 
-void TestPackIdValidation()
+TEST_CASE("mod_store: pack id validation")
 {
     CHECK(engine::IsValidStorePackId("second-wind"));
     CHECK(engine::IsValidStorePackId("field-triage"));
@@ -157,7 +147,7 @@ void TestPackIdValidation()
     CHECK(!engine::IsValidStorePackId("bad--id"));
 }
 
-void TestCatalogParsing()
+TEST_CASE("mod_store: catalog parsing")
 {
     constexpr std::string_view kGoodCatalog = R"(
 version = 1
@@ -207,10 +197,15 @@ sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 2048
 )";
     const auto dup = engine::ParseModCatalog(kDupCatalog);
-    CHECK(dup.ok && dup.entries.size() == 1U && dup.entries.front().bytes == 1024U);
+    CHECK(dup.ok);
+    CHECK(dup.entries.size() == 1U);
+    if (dup.entries.size() == 1U)
+    {
+        CHECK(dup.entries.front().bytes == 1024U);
+    }
 }
 
-void TestOfflineInstallAndRemove()
+TEST_CASE("mod_store: offline install and remove")
 {
     const std::vector<std::byte> pk4 = BuildTestPk4("second-wind");
     CHECK(!pk4.empty());
@@ -258,14 +253,18 @@ void TestOfflineInstallAndRemove()
     std::filesystem::remove_all(mods_dir, ec);
 }
 
-void TestSemVerAndUpdateStatus()
+TEST_CASE("mod_store: semver and update status")
 {
     const auto a = engine::ParseSemVer("1.0.0-alpha");
     const auto a1 = engine::ParseSemVer("1.0.0-alpha.1");
     const auto b = engine::ParseSemVer("1.0.0-beta");
     const auto rel = engine::ParseSemVer("v1.0.0+build.5");
     const auto next = engine::ParseSemVer("1.1.0");
-    CHECK(a && a1 && b && rel && next);
+    CHECK(a.has_value());
+    CHECK(a1.has_value());
+    CHECK(b.has_value());
+    CHECK(rel.has_value());
+    CHECK(next.has_value());
     if (a && a1 && b && rel && next)
     {
         CHECK(engine::CompareSemVer(*a, *a1) < 0);
@@ -290,13 +289,14 @@ api_version = 1
 min_engine_version = "0.2.0"
 )";
     const auto parsed = engine::ParseModCatalog(kSemVerCatalog);
-    CHECK(parsed.ok && parsed.entries.size() == 1U);
+    CHECK(parsed.ok);
+    CHECK(parsed.entries.size() == 1U);
     if (parsed.entries.size() == 1U)
     {
         const auto& entry = parsed.entries.front();
         const auto upd = engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.5.0");
-        CHECK(upd.state == engine::ModUpdateState::UpdateAvailable &&
-              upd.badge == "Update Available");
+        CHECK(upd.state == engine::ModUpdateState::UpdateAvailable);
+        CHECK(upd.badge == "Update Available");
         CHECK(engine::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
               engine::ModUpdateState::UpToDate);
         CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
@@ -310,7 +310,7 @@ min_engine_version = "0.2.0"
 
 }
 
-void TestAsyncWorkerLifecycle()
+TEST_CASE("mod_store: async worker lifecycle")
 {
     const std::filesystem::path dir =
         std::filesystem::temp_directory_path() / "bof3_mod_worker_test_dir";
@@ -323,16 +323,4 @@ void TestAsyncWorkerLifecycle()
         CHECK(worker.Poll().empty());
     }
     std::filesystem::remove_all(dir, ec);
-}
-
-int main()
-{
-    TestUrlAllowlist();
-    TestAsyncWorkerLifecycle();
-    TestCustomCatalogSources();
-    TestPackIdValidation();
-    TestCatalogParsing();
-    TestOfflineInstallAndRemove();
-    TestSemVerAndUpdateStatus();
-    return g_failures == 0 ? 0 : 1;
 }

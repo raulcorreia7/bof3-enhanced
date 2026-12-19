@@ -19,7 +19,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -32,19 +32,6 @@
 
 namespace
 {
-
-int g_failures = 0;
-
-void Check(bool ok, const char* expr, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "perf_loading_test:%d: FAIL: %s\n", line, expr);
-        ++g_failures;
-    }
-}
-
-#define TEST_CHECK(expr) Check(static_cast<bool>(expr), #expr, __LINE__)
 
 // Valid 1x1 opaque red RGBA PNG.
 constexpr auto kRedPixelPng = std::to_array<std::uint8_t>({
@@ -75,10 +62,10 @@ struct TempDirGuard
 void AssertAllPerfTogglesOff(const engine::Options& opt, const engine::Settings& settings)
 {
     const auto pol = engine::PerfRuntimePolicy::Resolve(opt, settings);
-    TEST_CHECK(!pol.loading_turbo);
-    TEST_CHECK(!pol.asset_cache);
-    TEST_CHECK(!pol.async_texture_decode);
-    TEST_CHECK(!pol.async_rewind);
+    CHECK(!pol.loading_turbo);
+    CHECK(!pol.asset_cache);
+    CHECK(!pol.async_texture_decode);
+    CHECK(!pol.async_rewind);
 }
 
 void CheckRewindFeaturePolicy(engine::Settings settings)
@@ -90,36 +77,36 @@ void CheckRewindFeaturePolicy(engine::Settings settings)
     rewind_feature.OnSettings(settings);
     if constexpr (engine::kSaveStatesEnabled)
     {
-        TEST_CHECK(rewind_feature.Buffer() != nullptr);
-        TEST_CHECK(!rewind_feature.Buffer()->AsyncCompressEnabled());
+        CHECK(rewind_feature.Buffer() != nullptr);
+        CHECK(!rewind_feature.Buffer()->AsyncCompressEnabled());
     }
     else
     {
-        TEST_CHECK(rewind_feature.Buffer() == nullptr);
+        CHECK(rewind_feature.Buffer() == nullptr);
     }
 }
 
-void TestPerfRuntimePolicyVanillaAndReplayBypass()
+TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
 {
     const engine::Options options{};
     engine::Settings settings{};
     const auto enhanced = engine::PerfRuntimePolicy::Resolve(options, settings);
-    TEST_CHECK(enhanced.loading_turbo);
-    TEST_CHECK(enhanced.asset_cache);
-    TEST_CHECK(enhanced.async_texture_decode);
+    CHECK(enhanced.loading_turbo);
+    CHECK(enhanced.asset_cache);
+    CHECK(enhanced.async_texture_decode);
     if constexpr (engine::kSaveStatesEnabled)
     {
-        TEST_CHECK(enhanced.async_rewind);
+        CHECK(enhanced.async_rewind);
     }
 
     engine::Settings vanilla_settings = settings;
     engine::ApplyVanillaSettings(vanilla_settings);
-    TEST_CHECK(!vanilla_settings.loading_turbo);
-    TEST_CHECK(!vanilla_settings.asset_cache);
-    TEST_CHECK(!vanilla_settings.async_texture_decode);
+    CHECK(!vanilla_settings.loading_turbo);
+    CHECK(!vanilla_settings.asset_cache);
+    CHECK(!vanilla_settings.async_texture_decode);
     if constexpr (engine::kSaveStatesEnabled)
     {
-        TEST_CHECK(!vanilla_settings.async_rewind);
+        CHECK(!vanilla_settings.async_rewind);
     }
 
     engine::Options opt{};
@@ -144,7 +131,7 @@ void TestPerfRuntimePolicyVanillaAndReplayBypass()
     CheckRewindFeaturePolicy(settings);
 }
 
-void TestLoadingTurboControllerSpeedupAndBypass()
+TEST_CASE("perf_loading: loading turbo controller")
 {
     constexpr unsigned kBatch = 16U;
     constexpr unsigned kTotalLoadVBlanks = 160U;
@@ -152,9 +139,9 @@ void TestLoadingTurboControllerSpeedupAndBypass()
     const auto t0 = std::chrono::steady_clock::now();
 
     const auto bypass = ctrl.Plan(false, true, false, t0);
-    TEST_CHECK(!bypass.active);
-    TEST_CHECK(!bypass.skip_present);
-    TEST_CHECK(bypass.batch_vblanks == 1U);
+    CHECK(!bypass.active);
+    CHECK(!bypass.skip_present);
+    CHECK(bypass.batch_vblanks == 1U);
 
     unsigned remaining = kTotalLoadVBlanks;
     unsigned host_ticks = 0U;
@@ -163,41 +150,46 @@ void TestLoadingTurboControllerSpeedupAndBypass()
     while (remaining > 0U)
     {
         const auto plan = ctrl.Plan(true, true, false, now);
-        TEST_CHECK(plan.active && plan.batch_vblanks == kBatch);
+        CHECK(plan.active);
+        CHECK(plan.batch_vblanks == kBatch);
         remaining = remaining > plan.batch_vblanks ? remaining - plan.batch_vblanks : 0U;
         ++host_ticks;
         presents += plan.skip_present ? 0U : 1U;
         now += std::chrono::milliseconds(1);
     }
-    TEST_CHECK(host_ticks == 10U && presents == 1U && ctrl.Stats().skipped_presents == 9U);
+    CHECK(host_ticks == 10U);
+    CHECK(presents == 1U);
+    CHECK(ctrl.Stats().skipped_presents == 9U);
 
     now += std::chrono::milliseconds(engine::LoadingTurboController::kHeartbeatIntervalMs);
     const auto heartbeat = ctrl.Plan(true, true, false, now);
-    TEST_CHECK(heartbeat.active && !heartbeat.skip_present);
+    CHECK(heartbeat.active);
+    CHECK(!heartbeat.skip_present);
 
     const auto done = ctrl.Plan(true, false, false, now);
-    TEST_CHECK(!done.active && !done.skip_present);
+    CHECK(!done.active);
+    CHECK(!done.skip_present);
 }
 
-void TestCdDriveDataLoadingExcludesRealtimeStreams()
+TEST_CASE("perf_loading: CD drive data loading")
 {
     psx::CdDrive drive;
     drive.Reset();
-    TEST_CHECK(!drive.IsDataLoading());
+    CHECK(!drive.IsDataLoading());
 
     std::uint8_t mode_data = CdlModeSpeed;
     (void)drive.ExecuteCommand(CdlSetmode, &mode_data, nullptr);
     (void)drive.ExecuteCommand(CdlReadN, nullptr, nullptr);
-    TEST_CHECK(drive.IsReading());
-    TEST_CHECK(drive.IsDataLoading());
+    CHECK(drive.IsReading());
+    CHECK(drive.IsDataLoading());
 
     auto mode_rt = static_cast<std::uint8_t>(CdlModeSpeed | CdlModeRT);
     (void)drive.ExecuteCommand(CdlSetmode, &mode_rt, nullptr);
-    TEST_CHECK(drive.IsReading());
-    TEST_CHECK(!drive.IsDataLoading());
+    CHECK(drive.IsReading());
+    CHECK(!drive.IsDataLoading());
 }
 
-void TestBoundedByteLruEvictionAndLz77Cache()
+TEST_CASE("perf_loading: bounded byte LRU and LZ77 cache")
 {
     constexpr std::size_t kEntrySize = 1024U;
     constexpr std::size_t kBudgetBytes = 2048U;
@@ -206,14 +198,14 @@ void TestBoundedByteLruEvictionAndLz77Cache()
 
     (void)cache->Put("a", std::vector<std::uint8_t>(kEntrySize, 1U));
     (void)cache->Put("b", std::vector<std::uint8_t>(kEntrySize, 2U));
-    TEST_CHECK(cache->Get("a") != nullptr);
+    CHECK(cache->Get("a") != nullptr);
     (void)cache->Put("c", std::vector<std::uint8_t>(kEntrySize, 3U));
 
-    TEST_CHECK(cache->Get("a") != nullptr);
-    TEST_CHECK(cache->Get("c") != nullptr);
-    TEST_CHECK(cache->Get("b") == nullptr);
-    TEST_CHECK(cache->Stats().bytes_used <= kBudgetBytes);
-    TEST_CHECK(cache->Stats().evictions == 1U);
+    CHECK(cache->Get("a") != nullptr);
+    CHECK(cache->Get("c") != nullptr);
+    CHECK(cache->Get("b") == nullptr);
+    CHECK(cache->Stats().bytes_used <= kBudgetBytes);
+    CHECK(cache->Stats().evictions == 1U);
 
     std::atomic<int> decompress_calls{0};
     const std::array<std::uint8_t, 8> compressed{1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U};
@@ -224,12 +216,16 @@ void TestBoundedByteLruEvictionAndLz77Cache()
     };
     const auto first = cache->DecompressLz77Cached("emi:field01:0", compressed, decompressor);
     const auto second = cache->DecompressLz77Cached("emi:field01:0", compressed, decompressor);
-    TEST_CHECK(first != nullptr && second != nullptr);
-    TEST_CHECK(decompress_calls.load() == 1);
-    TEST_CHECK(*first == *second);
+    CHECK(first != nullptr);
+    CHECK(second != nullptr);
+    CHECK(decompress_calls.load() == 1);
+    if (first != nullptr && second != nullptr)
+    {
+        CHECK(*first == *second);
+    }
 }
 
-void TestAssetSourceDiskWorkerPrefetch()
+TEST_CASE("perf_loading: asset source disk worker prefetch")
 {
     const TempDirGuard tmp("asset_cache");
     std::filesystem::create_directories(tmp.path / "emi" / "bin");
@@ -239,29 +235,33 @@ void TestAssetSourceDiskWorkerPrefetch()
         out.write("HELLOWORLD", 10);
     }
     auto vfs = std::make_shared<engine::AssetSource>();
-    TEST_CHECK(vfs->Mount(tmp.path));
+    CHECK(vfs->Mount(tmp.path));
     auto vfs_cache = std::make_shared<engine::BoundedByteLruCache>();
     vfs->SetCache(vfs_cache);
 
     engine::DiskWorker worker;
     worker.Start();
-    TEST_CHECK(vfs_cache->PrefetchAsset("emi/bin/0", vfs, worker));
+    CHECK(vfs_cache->PrefetchAsset("emi/bin/0", vfs, worker));
     worker.Flush();
     worker.Shutdown();
 
-    TEST_CHECK(vfs_cache->Stats().prefetch_completed == 1U);
-    TEST_CHECK(vfs_cache->Stats().entry_count == 1U);
+    CHECK(vfs_cache->Stats().prefetch_completed == 1U);
+    CHECK(vfs_cache->Stats().entry_count == 1U);
 
     const auto loaded = vfs->ReadAll("emi/bin/0");
-    TEST_CHECK(loaded.has_value() && loaded->size() == 10U);
-    TEST_CHECK(vfs_cache->Stats().hits >= 1U);
+    CHECK(loaded.has_value());
+    if (loaded)
+    {
+        CHECK(loaded->size() == 10U);
+    }
+    CHECK(vfs_cache->Stats().hits >= 1U);
 
     vfs_cache->SetEnabled(false);
-    TEST_CHECK(vfs_cache->Stats().entry_count == 0U);
-    TEST_CHECK(vfs_cache->Get("emi/bin/0") == nullptr);
+    CHECK(vfs_cache->Stats().entry_count == 0U);
+    CHECK(vfs_cache->Get("emi/bin/0") == nullptr);
 }
 
-void TestTextureDecodeCacheAsyncAndBoundedLru()
+TEST_CASE("perf_loading: texture decode cache")
 {
     if (engine::media::ActiveImageDecoderBackend() == engine::media::ImageDecoderBackend::None)
     {
@@ -276,26 +276,36 @@ void TestTextureDecodeCacheAsyncAndBoundedLru()
     const bool queued = cache->RequestAsyncDecode(
         "tex_red", []()
         { return std::vector<std::uint8_t>(kRedPixelPng.begin(), kRedPixelPng.end()); }, worker);
-    TEST_CHECK(queued);
+    CHECK(queued);
     worker.Flush();
     worker.Shutdown();
 
     const auto img = cache->TryGet("tex_red");
-    TEST_CHECK(img != nullptr && img->width == 1 && img->height == 1);
-    TEST_CHECK(img->rgba.size() == 4U && img->rgba[0] == 255U && img->rgba[1] == 0U &&
-               img->rgba[2] == 0U && img->rgba[3] == 255U);
-    TEST_CHECK(cache->Stats().async_completed == 1U && cache->Stats().hits == 1U);
+    CHECK(img != nullptr);
+    if (img != nullptr)
+    {
+        CHECK(img->width == 1);
+        CHECK(img->height == 1);
+        CHECK(img->rgba.size() == 4U);
+        CHECK(img->rgba[0] == 255U);
+        CHECK(img->rgba[1] == 0U);
+        CHECK(img->rgba[2] == 0U);
+        CHECK(img->rgba[3] == 255U);
+    }
+    CHECK(cache->Stats().async_completed == 1U);
+    CHECK(cache->Stats().hits == 1U);
 
     (void)cache->DecodeOrGet("tex_2", kRedPixelPng);
     (void)cache->DecodeOrGet("tex_3", kRedPixelPng);
-    TEST_CHECK(cache->Stats().bytes_used <= kSmallBudget && cache->Stats().evictions >= 1U);
-    TEST_CHECK(cache->TryGet("tex_red") == nullptr);
+    CHECK(cache->Stats().bytes_used <= kSmallBudget);
+    CHECK(cache->Stats().evictions >= 1U);
+    CHECK(cache->TryGet("tex_red") == nullptr);
 
     cache->SetEnabled(false);
-    TEST_CHECK(cache->Stats().entry_count == 0U);
+    CHECK(cache->Stats().entry_count == 0U);
 }
 
-void TestAsyncRewindCompressionParityAndSafety()
+TEST_CASE("perf_loading: async rewind compression parity")
 {
     constexpr std::size_t kStateSize = 32UZ * 1024UZ;
     constexpr std::size_t kFrames = 24U;
@@ -322,30 +332,37 @@ void TestAsyncRewindCompressionParityAndSafety()
                 static_cast<std::uint8_t>(((i * 17U) + j) & 0xFFU);
         }
         const std::uint64_t vsync = 100U + (i * 30U);
-        TEST_CHECK(sync_buf.Push(vsync, state) && async_buf.Push(vsync, state));
+        const bool pushed = sync_buf.Push(vsync, state);
+        CHECK(pushed);
+        if (pushed)
+        {
+            CHECK(async_buf.Push(vsync, state));
+        }
         async_buf.FlushAsync();
     }
 
-    TEST_CHECK(sync_buf.Size() == kFrames && async_buf.Size() == kFrames);
-    TEST_CHECK(async_buf.GopCount() == sync_buf.GopCount());
+    CHECK(sync_buf.Size() == kFrames);
+    CHECK(async_buf.Size() == kFrames);
+    CHECK(async_buf.GopCount() == sync_buf.GopCount());
     for (std::size_t i = 0U; i < kFrames; ++i)
     {
         std::uint64_t sync_vs = 0U;
         std::uint64_t async_vs = 0U;
         std::vector<std::uint8_t> sync_bytes;
         std::vector<std::uint8_t> async_bytes;
-        TEST_CHECK(sync_buf.PeekAt(i, sync_vs, sync_bytes));
-        TEST_CHECK(async_buf.PeekAt(i, async_vs, async_bytes));
-        TEST_CHECK(sync_vs == async_vs && sync_bytes == async_bytes);
+        CHECK(sync_buf.PeekAt(i, sync_vs, sync_bytes));
+        CHECK(async_buf.PeekAt(i, async_vs, async_bytes));
+        CHECK(sync_vs == async_vs);
+        CHECK(sync_bytes == async_bytes);
     }
 
     async_buf.SetAsyncCompress(false);
-    TEST_CHECK(!async_buf.AsyncCompressEnabled());
+    CHECK(!async_buf.AsyncCompressEnabled());
     async_buf.Clear();
-    TEST_CHECK(async_buf.Size() == 0U);
+    CHECK(async_buf.Size() == 0U);
 }
 
-void TestSystemRamAwareLruCacheCaps()
+TEST_CASE("perf_loading: system RAM aware cache caps")
 {
     constexpr std::size_t kMiB = 1024UZ * 1024UZ;
 
@@ -354,40 +371,30 @@ void TestSystemRamAwareLruCacheCaps()
     const auto mid_4g = engine::AssetCacheConfig::ForSystemRamMiB(4096);
     const auto desk_16g = engine::AssetCacheConfig::ForSystemRamMiB(16384);
     const auto unknown_asset = engine::AssetCacheConfig::ForSystemRamMiB(0);
-    TEST_CHECK(rpi_1g.max_bytes == 4UZ * kMiB && rpi_1g.max_entries == 64UZ);
-    TEST_CHECK(rpi_2g.max_bytes == 8UZ * kMiB && rpi_2g.max_entries == 128UZ);
-    TEST_CHECK(mid_4g.max_bytes == 16UZ * kMiB && mid_4g.max_entries == 256UZ);
-    TEST_CHECK(desk_16g.max_bytes == 32UZ * kMiB && desk_16g.max_entries == 512UZ);
-    TEST_CHECK(unknown_asset.max_bytes == engine::AssetCacheConfig::kDefaultMaxBytes);
+    CHECK(rpi_1g.max_bytes == 4UZ * kMiB);
+    CHECK(rpi_1g.max_entries == 64UZ);
+    CHECK(rpi_2g.max_bytes == 8UZ * kMiB);
+    CHECK(rpi_2g.max_entries == 128UZ);
+    CHECK(mid_4g.max_bytes == 16UZ * kMiB);
+    CHECK(mid_4g.max_entries == 256UZ);
+    CHECK(desk_16g.max_bytes == 32UZ * kMiB);
+    CHECK(desk_16g.max_entries == 512UZ);
+    CHECK(unknown_asset.max_bytes == engine::AssetCacheConfig::kDefaultMaxBytes);
 
     const auto tex_1g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(1024);
     const auto tex_2g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(2048);
     const auto tex_4g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(4096);
     const auto tex_16g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(16384);
     const auto unknown_tex = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(-1);
-    TEST_CHECK(tex_1g.max_bytes == 8UZ * kMiB && tex_1g.max_entries == 64UZ);
-    TEST_CHECK(tex_2g.max_bytes == 16UZ * kMiB && tex_2g.max_entries == 128UZ);
-    TEST_CHECK(tex_4g.max_bytes == 32UZ * kMiB && tex_4g.max_entries == 256UZ);
-    TEST_CHECK(tex_16g.max_bytes == 64UZ * kMiB && tex_16g.max_entries == 512UZ);
-    TEST_CHECK(unknown_tex.max_bytes == engine::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
+    CHECK(tex_1g.max_bytes == 8UZ * kMiB);
+    CHECK(tex_1g.max_entries == 64UZ);
+    CHECK(tex_2g.max_bytes == 16UZ * kMiB);
+    CHECK(tex_2g.max_entries == 128UZ);
+    CHECK(tex_4g.max_bytes == 32UZ * kMiB);
+    CHECK(tex_4g.max_entries == 256UZ);
+    CHECK(tex_16g.max_bytes == 64UZ * kMiB);
+    CHECK(tex_16g.max_entries == 512UZ);
+    CHECK(unknown_tex.max_bytes == engine::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
 }
 
 } // namespace
-
-int main()
-{
-    TestPerfRuntimePolicyVanillaAndReplayBypass();
-    TestLoadingTurboControllerSpeedupAndBypass();
-    TestCdDriveDataLoadingExcludesRealtimeStreams();
-    TestBoundedByteLruEvictionAndLz77Cache();
-    TestAssetSourceDiskWorkerPrefetch();
-    TestTextureDecodeCacheAsyncAndBoundedLru();
-    TestAsyncRewindCompressionParityAndSafety();
-    TestSystemRamAwareLruCacheCaps();
-    if (g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("perf_loading_test: all checks passed\n");
-    return 0;
-}
