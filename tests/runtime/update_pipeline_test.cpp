@@ -14,7 +14,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
-#include <iterator>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string>
@@ -499,32 +499,42 @@ engine::UpdateCheck BlockingCheck(BlockingCheckGate& gate, std::string_view curr
     return MakeFakeCheck("asset", 0U);
 }
 
-void TestWorkerCheckAndDownload()
+struct WorkerPipeline
 {
-    const FixtureArchive fixture = MakeTarFixture();
-    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
-    const std::filesystem::path work = MakeTempDir("worker");
+    std::filesystem::path work = MakeTempDir("worker");
     std::atomic<int> stages{0};
     std::atomic<int> applies{0};
-    const engine::UpdateWorker::CheckFn check_fn = [&](std::string_view current)
+};
+
+struct WorkerPipelineFns
+{
+    engine::UpdateWorker::CheckFn check;
+    engine::UpdateWorker::StageFn stage;
+    engine::UpdateWorker::ApplyFn apply;
+};
+
+WorkerPipelineFns MakeWorkerPipelineFns(WorkerPipeline& pipeline, const std::string& asset,
+                                        std::size_t asset_bytes)
+{
+    WorkerPipelineFns fns;
+    fns.check = [asset, asset_bytes](std::string_view current)
     {
         CHECK(current == "0.4.1");
-        return MakeFakeCheck(asset, fixture.bytes.size());
+        return MakeFakeCheck(asset, asset_bytes);
     };
-    const engine::UpdateWorker::StageFn stage_fn = [&](const engine::UpdateCheck&,
-                                                       const std::filesystem::path&,
-                                                       const engine::UpdateProgressFn&)
+    fns.stage = [&pipeline](const engine::UpdateCheck&, const std::filesystem::path&,
+                            const engine::UpdateProgressFn&)
     {
-        stages.fetch_add(1);
+        pipeline.stages.fetch_add(1);
         return engine::UpdateStaged{.ok = true,
                                     .version = "0.5.0",
                                     .archive_path = {},
-                                    .payload_dir = work,
+                                    .payload_dir = pipeline.work,
                                     .message = "staged"};
     };
-    const engine::UpdateWorker::ApplyFn apply_fn = [&](const engine::UpdateStaged&)
+    fns.apply = [&pipeline](const engine::UpdateStaged&)
     {
-        applies.fetch_add(1);
+        pipeline.applies.fetch_add(1);
         return engine::UpdateApplyResult{.ok = true,
                                          .prepared = true,
                                          .applied = true,
@@ -533,7 +543,16 @@ void TestWorkerCheckAndDownload()
                                          .backup_dir = {},
                                          .message = "applied"};
     };
-    engine::UpdateWorker worker(check_fn, stage_fn, apply_fn, work / "updates");
+    return fns;
+}
+
+void TestWorkerCheckAndDownload()
+{
+    const FixtureArchive fixture = MakeTarFixture();
+    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
+    WorkerPipeline pipeline;
+    const WorkerPipelineFns fns = MakeWorkerPipelineFns(pipeline, asset, fixture.bytes.size());
+    engine::UpdateWorker worker(fns.check, fns.stage, fns.apply, pipeline.work / "updates");
     CHECK(!worker.RequestDownload());
     CHECK(worker.RequestCheck("0.4.1"));
     std::vector<engine::UpdateWorkerResult> results;
@@ -545,13 +564,13 @@ void TestWorkerCheckAndDownload()
     CHECK(results.front().kind == engine::UpdateTaskKind::Download && results.front().ok &&
           results.front().applied.applied);
     CHECK(worker.Phase() == engine::UpdatePhase::Ready);
-    CHECK(stages.load() == 1 && applies.load() == 1);
+    CHECK(pipeline.stages.load() == 1 && pipeline.applies.load() == 1);
     worker.Shutdown();
     CHECK(!worker.RequestCheck("0.4.1"));
     CHECK(!worker.RequestDownload());
     worker.WaitForShutdown();
     CHECK(!worker.Busy());
-    std::filesystem::remove_all(work);
+    std::filesystem::remove_all(pipeline.work);
 }
 
 void TestWorkerShutdownNonBlocking()
