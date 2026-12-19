@@ -297,9 +297,28 @@ ui::NavMask PollBootNav(const PadDeviceState& snap, bool& saw_pad)
 
 void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
 {
+    const std::uint64_t now_ns = SDL_GetTicksNS();
+    const float dt = ov.last_tick_ns == 0U ? 0.0F
+                                           : std::min(static_cast<float>(now_ns - ov.last_tick_ns) /
+                                                          static_cast<float>(SDL_NS_PER_SECOND),
+                                                      kMaxBootDt);
+    ov.last_tick_ns = now_ns;
     if (ov.boot.editing_path)
     {
         ov.nav_fired = 0U;
+        bool saw_pad = false;
+        const ui::NavMask pad_nav = PollBootPad(pad, saw_pad);
+        if (saw_pad)
+        {
+            ov.last_input_gamepad = true;
+        }
+        const auto held = static_cast<ui::NavMask>(
+            pad_nav & (ui::Bit(ui::NavKey::Confirm) | ui::Bit(ui::NavKey::Back)));
+        const ui::NavMask fired = ov.nav.Update(held, dt);
+        if (fired != 0U)
+        {
+            overlay_detail::HandleDiscPickerPathPad(ov, fired);
+        }
         return;
     }
     bool saw_pad = false;
@@ -308,12 +327,6 @@ void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
     {
         ov.last_input_gamepad = true;
     }
-    const std::uint64_t now_ns = SDL_GetTicksNS();
-    const float dt = ov.last_tick_ns == 0U ? 0.0F
-                                           : std::min(static_cast<float>(now_ns - ov.last_tick_ns) /
-                                                          static_cast<float>(SDL_NS_PER_SECOND),
-                                                      kMaxBootDt);
-    ov.last_tick_ns = now_ns;
     ov.nav_fired = ov.nav.Update(held, dt);
 }
 
@@ -396,6 +409,10 @@ void ResetBootPromptFields(OverlayState& ov)
     ov.boot.check = nullptr;
     ov.boot.focused_btn = 0;
     ov.boot.picker_focus = 0;
+    ov.boot.picker_pointer = {-1.0F, -1.0F};
+    ov.boot.accessibility_open = false;
+    ov.boot.accessibility_return_focus = 0;
+    ov.boot.accessibility_status.clear();
     ov.boot.editing_path = false;
     ov.boot.drag_over = false;
     ov.boot.path_input.clear();
@@ -410,9 +427,20 @@ void ResetBootPromptFields(OverlayState& ov)
     ov.boot.crash_folder.clear();
 }
 
+std::string BootPickerMessage(const machine::Game& game, std::string_view message)
+{
+    return message.empty()
+               ? std::format("Select your {} ({}, {}) .cue, raw .bin or extracted BIN "
+                             "folder to begin.\nChoose a file below, drag and drop it onto this "
+                             "window, or enter a path.",
+                             game.title, game.region, game.serial)
+               : std::string(message);
+}
+
 bool RunBootModal(const machine::Game& game, BootPhase phase, std::string title,
                   std::string message, std::string log_path, const DiscCheck* check,
-                  const Settings* settings)
+                  const Settings* settings, Settings* editable_settings = nullptr,
+                  std::filesystem::path settings_file = {})
 {
     frontend::SetHeadlessMode(false);
     const std::string win_title(game.title);
@@ -423,6 +451,8 @@ bool RunBootModal(const machine::Game& game, BootPhase phase, std::string title,
     OverlayConfig cfg{};
     cfg.game = &game;
     cfg.input = &input;
+    cfg.settings = editable_settings;
+    cfg.settings_file = std::move(settings_file);
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ResetBootPromptFields(ov);
@@ -533,15 +563,8 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
 bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check,
                        const Settings* settings)
 {
-    const std::string body =
-        message.empty()
-            ? std::format("Select your {} ({}, {}) .cue, raw .bin or extracted BIN "
-                          "folder to begin.\nChoose a file below, drag and drop it onto this "
-                          "window, or enter a path.",
-                          game.title, game.region, game.serial)
-            : std::string(message);
-    return RunBootModal(game, BootPhase::Picker, std::string(game.title), body, {}, &check,
-                        settings);
+    return RunBootModal(game, BootPhase::Picker, std::string(game.title),
+                        BootPickerMessage(game, message), {}, &check, settings);
 }
 
 void RunBootFatal(const machine::Game& game, std::string_view sentence,
@@ -625,11 +648,12 @@ std::filesystem::path SettingsDir(std::string_view config_name)
 }
 
 bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
-                [[maybe_unused]] const std::filesystem::path& settings_file,
-                [[maybe_unused]] Settings* settings)
+                const std::filesystem::path& settings_file, Settings* settings)
 {
     return !frontend::IsWindowlessVideoDriver() &&
-           RunBootDiscPicker(game, message, check, settings);
+           RunBootModal(game, BootPhase::Picker, std::string(game.title),
+                        BootPickerMessage(game, message), {}, &check, settings, settings,
+                        settings_file);
 }
 
 void ShowFatal(const machine::Game& game, std::string_view sentence)

@@ -150,6 +150,10 @@ UpdateControls BuildUpdateControls(const OverlayState& ov)
         }
         AppendControl(controls, UpdateAction::Later, ov);
     }
+    else if (ov.update.progress_visible)
+    {
+        AppendControl(controls, UpdateAction::Later, ov);
+    }
     return controls;
 }
 
@@ -173,30 +177,51 @@ void RunUpdateAction(OverlayState& ov, UpdateAction action)
     }
 }
 
+bool MoveUpdateFocus(int& focus, std::size_t count, ui::NavMask fired)
+{
+    const auto prev_mask = ui::Bit(ui::NavKey::Up) | ui::Bit(ui::NavKey::Left);
+    const auto next_mask = ui::Bit(ui::NavKey::Down) | ui::Bit(ui::NavKey::Right);
+    if ((fired & prev_mask) != 0U)
+    {
+        focus = focus > 0 ? focus - 1 : static_cast<int>(count) - 1;
+        return true;
+    }
+    if ((fired & next_mask) != 0U)
+    {
+        focus = focus + 1 < static_cast<int>(count) ? focus + 1 : 0;
+        return true;
+    }
+    return false;
+}
+
 void ApplyUpdateNav(OverlayState& ov, const UpdateControls& controls)
 {
-    if (controls.items.empty() || ov.nav_fired == 0U)
+    if (ov.nav_fired == 0U)
     {
+        return;
+    }
+    if (controls.items.empty())
+    {
+        if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
+        {
+            DismissUpdateCard(ov);
+        }
         return;
     }
     int& focus = ov.update.progress_visible && !ov.update.prompt_visible ? ov.update.progress_focus
                                                                          : ov.update.focused_button;
-    focus = core::Clamp(focus, 0, static_cast<int>(controls.items.size()) - 1);
-    const auto prev_mask = ui::Bit(ui::NavKey::Up) | ui::Bit(ui::NavKey::Left);
-    const auto next_mask = ui::Bit(ui::NavKey::Down) | ui::Bit(ui::NavKey::Right);
-    if ((ov.nav_fired & prev_mask) != 0U)
+    const auto count = controls.items.size();
+    focus = core::Clamp(focus, 0, static_cast<int>(count) - 1);
+    if (MoveUpdateFocus(focus, count, ov.nav_fired))
     {
-        focus = focus > 0 ? focus - 1 : static_cast<int>(controls.items.size()) - 1;
+        return;
     }
-    else if ((ov.nav_fired & next_mask) != 0U)
-    {
-        focus = focus + 1 < static_cast<int>(controls.items.size()) ? focus + 1 : 0;
-    }
-    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Confirm)) != 0U)
+    if ((ov.nav_fired & ui::Bit(ui::NavKey::Confirm)) != 0U)
     {
         RunUpdateAction(ov, controls.items[static_cast<std::size_t>(focus)].action);
+        return;
     }
-    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
+    if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
     {
         DismissUpdateCard(ov);
     }
@@ -420,22 +445,27 @@ void DrawUpdateProgressBody(const ui::Canvas& c, const ui::Rect& body, OverlaySt
 
 void DrawUpdateButtons(const ui::Canvas& c, const ButtonRects& buttons,
                        const UpdateControls& controls, OverlayState& ov,
-                       const theme::UITheme& ui_theme, float f)
+                       const theme::UITheme& ui_theme, float f, bool pointer_moved)
 {
     const ui::InputState in = c.Input();
     const bool progress_mode = ov.update.progress_visible && !ov.update.prompt_visible;
-    const int focus = progress_mode ? ov.update.progress_focus : ov.update.focused_button;
+    int& focus = progress_mode ? ov.update.progress_focus : ov.update.focused_button;
     for (std::size_t i = 0U; i < controls.items.size() && i < buttons.rects.size(); ++i)
     {
         const ui::Rect& rect = buttons.rects[i];
-        const bool focused = std::cmp_equal(i, focus);
         const bool hovered = rect.Contains(in.mouse_pos);
+        if (hovered && (pointer_moved || in.mouse_left_clicked))
+        {
+            focus = static_cast<int>(i);
+        }
+        const bool focused = std::cmp_equal(i, focus);
         const bool primary = controls.items[i].action == UpdateAction::UpdateNow ||
                              controls.items[i].action == UpdateAction::Restart;
+        const std::string probe_name = std::format("update-action-{}", i);
         DrawActionButton(c,
                          {.rect = rect,
                           .label = controls.items[i].label,
-                          .probe_name = {},
+                          .probe_name = probe_name,
                           .font = f * kSmallEm,
                           .radius = f * kRadiusEm,
                           .alpha = 1.0F,
@@ -446,14 +476,6 @@ void DrawUpdateButtons(const ui::Canvas& c, const ButtonRects& buttons,
                          ui_theme);
         if (hovered && in.mouse_left_clicked)
         {
-            if (progress_mode)
-            {
-                ov.update.progress_focus = static_cast<int>(i);
-            }
-            else
-            {
-                ov.update.focused_button = static_cast<int>(i);
-            }
             RunUpdateAction(ov, controls.items[i].action);
         }
     }
@@ -528,16 +550,25 @@ void BeginManualUpdateCheck(OverlayState& ov)
     }
 }
 
+void ShowUpdateStartFailure(OverlayState& ov, std::string message)
+{
+    ov.update.prompt_visible = false;
+    ov.update.progress_visible = true;
+    ov.update.progress_focus = 0;
+    ov.update.status.phase = UpdateUIPhase::Failed;
+    ov.update.status.message = std::move(message);
+}
+
 void RequestUpdateDownload(OverlayState& ov)
 {
     if (!ov.cfg.update_download_async)
     {
-        ov.update.status.phase = UpdateUIPhase::Failed;
-        ov.update.status.message = "Updates are not available in this build";
+        ShowUpdateStartFailure(ov, "Updates are not available in this build");
         return;
     }
     if (!ov.cfg.update_download_async())
     {
+        ShowUpdateStartFailure(ov, "Could not start update download");
         return;
     }
     ov.update.prompt_visible = false;
@@ -636,6 +667,23 @@ void ClampUpdateFocus(OverlayState& ov, const UpdateControls& controls)
     ov.update.focused_button = core::Clamp(ov.update.focused_button, 0, max_focus);
 }
 
+void DrawUpdateFooter(const ui::Canvas& c, OverlayState& ov, const ui::Rect& footer,
+                      const theme::UITheme& ui_theme, float f)
+{
+    ui::DrawFooterHintBar(c,
+                          {.area = footer,
+                           .font = f * kFooterFontEm,
+                           .hint_font = f * kFooterFontEm,
+                           .status_font = f * kFooterFontEm,
+                           .alpha = 1.0F,
+                           .pad = f * kFooterPadEm,
+                           .hints = ui::kUpdateModalHints,
+                           .status = UpdateStatusSummary(ov),
+                           .probe_name = "update-footer",
+                           .draw_box = true},
+                          ActiveDevice(ov), ov.bindings, ui_theme);
+}
+
 void DrawUpdateOverlay(OverlayState& ov, const ui::Canvas& c, const theme::UITheme* theme_override)
 {
     if (!UpdateCardVisible(ov))
@@ -645,6 +693,10 @@ void DrawUpdateOverlay(OverlayState& ov, const ui::Canvas& c, const theme::UIThe
     const UpdateControls controls = BuildUpdateControls(ov);
     ClampUpdateFocus(ov, controls);
     ApplyUpdateNav(ov, controls);
+    const ui::InputState in = c.Input();
+    const bool pointer_moved =
+        in.mouse_pos.x != ov.update.pointer.x || in.mouse_pos.y != ov.update.pointer.y;
+    ov.update.pointer = in.mouse_pos;
     const theme::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
     const float f = c.Px(kFontPx);
     const ui::Rect card = CardRect(c, f);
@@ -674,19 +726,8 @@ void DrawUpdateOverlay(OverlayState& ov, const ui::Canvas& c, const theme::UIThe
     }
     const float button_y = std::max(y + (f * kGapEm), body.y0);
     const ButtonRects buttons = LayoutButtons(c, controls, inner.x0, button_y, inner.W(), f);
-    DrawUpdateButtons(c, buttons, controls, ov, ui_theme, f);
-    ui::DrawFooterHintBar(c,
-                          {.area = footer,
-                           .font = f * kFooterFontEm,
-                           .hint_font = f * kFooterFontEm,
-                           .status_font = f * kFooterFontEm,
-                           .alpha = 1.0F,
-                           .pad = f * kFooterPadEm,
-                           .hints = ui::kUpdateModalHints,
-                           .status = UpdateStatusSummary(ov),
-                           .probe_name = "update-footer",
-                           .draw_box = true},
-                          ActiveDevice(ov), ov.bindings, ui_theme);
+    DrawUpdateButtons(c, buttons, controls, ov, ui_theme, f, pointer_moved);
+    DrawUpdateFooter(c, ov, footer, ui_theme, f);
 }
 
 } // namespace engine::overlay_detail

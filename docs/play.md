@@ -18,7 +18,8 @@ progress between sessions.
 1. In **First-run setup**, drop your USA `.cue`, `.bin`, `.iso` or extracted disc folder onto the
    window, or choose **Choose Disc Image…** / **Choose Folder…**. **Enter Path** lets you paste a
    path manually (for example a `.cue` whose referenced `.bin` tracks stay together). The large drop
-   zone highlights while you drag over it.
+   zone highlights while you drag over it. The compact **Accessibility** button opens Vision,
+   Hearing and Motor comfort presets before you start, and saves the choice to `bof3.toml`.
 1. The disc is validated immediately. A missing or wrong disc shows a plain explanation and recovery
    actions; a valid USA release shows the detected title/serial and advances to the game. The
    accepted path is remembered in `bof3.toml`; next launch skips setup when it still exists. If a
@@ -39,9 +40,10 @@ newer release. **Check for Updates Automatically** is on by default; manual **Ch
 works even if a version was skipped. Choose **Update now** to download, verify and stage the new
 build with progress shown in the overlay. The current install is backed up and your saves, mods,
 `bof3.toml`, guides and language files are preserved. Then choose **Restart to update** or
-**Later**. **Skip this version** remembers the skipped release, and **Later** hides the prompt for
-this session. If anything fails, the current install keeps working and the card explains how to
-retry. [Updates, verification and rollback](docs/updates.md)
+**Later**. **Skip this version** remembers the skipped release, and **Later** hides the prompt or
+progress card for this session while a background download finishes. If anything fails, the current
+install keeps working and the card offers **Try Again** or **Later**; **System → Updates** keeps the
+latest status. [Updates, verification and rollback](docs/updates.md)
 
 ## Open settings
 

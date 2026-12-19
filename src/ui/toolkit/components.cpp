@@ -184,18 +184,21 @@ void DrawFooterHintBar(const Canvas& c, const FooterHintBarSpec& spec, Device de
     Rect hints_area = inner;
     float status_x = inner.x1;
     Vec2 st_sz{};
+    std::string status_text{};
     if (!spec.status.empty())
     {
-        st_sz = c.Measure(spec.status, spec.status_font);
+        const float max_status_w = std::max(0.0F, inner.W() * kHalf);
+        status_text = c.Fit(spec.status, spec.status_font, max_status_w);
+        st_sz = c.Measure(status_text, spec.status_font);
         status_x = std::max(inner.x0, inner.x1 - st_sz.x);
         hints_area.x1 = std::max(inner.x0, status_x - spec.pad);
     }
     c.PushClipRect(spec.area, true);
     DrawHints(c, hints_area, spec.hint_font, spec.hints, bindings, device, true, &ui_theme);
-    if (!spec.status.empty())
+    if (!status_text.empty())
     {
         c.Text({status_x, inner.y0 + ((inner.H() - st_sz.y) * kHalf)}, spec.status_font,
-               Color(ui_theme.text_secondary, spec.alpha), spec.status);
+               Color(ui_theme.text_secondary, spec.alpha), status_text);
     }
     c.PopClipRect();
     if (!spec.probe_name.empty())

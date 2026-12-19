@@ -57,6 +57,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -907,6 +908,9 @@ void TestHintsAndGlyphs()
         CheckHintTable(ui::kPauseHints, bindings, fam.device, tag);
         CheckHintTable(ui::kRadialHints, bindings, fam.device, tag);
         CheckHintTable(ui::kPickerHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kPickerSuccessHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kPickerPathHints, bindings, fam.device, tag);
+        CheckHintTable(ui::kPickerSheetHints, bindings, fam.device, tag);
         CheckHintTable(ui::kFatalHints, bindings, fam.device, tag);
         CheckHintTable(ui::kUpdateModalHints, bindings, fam.device, tag);
         if (fam.device != ui::Device::Keyboard)
@@ -3419,6 +3423,42 @@ void VerifyStructuralProbe(ui::Backend* backend, int w, int h, const ui::Probe& 
     }
 }
 
+void CheckProbeContained(const ui::Probe& probe, std::string_view region_name,
+                         const std::string& tag)
+{
+    const auto container = std::ranges::find(probe.items, region_name, &ui::ProbeItem::name);
+    CHECK_MSG(container != probe.items.end(),
+              tag + " missing container " + std::string(region_name));
+    if (container == probe.items.end())
+    {
+        return;
+    }
+    constexpr float kSlack = 1.0F;
+    const ui::Rect& card = container->rect;
+    for (const ui::ProbeItem& item : probe.items)
+    {
+        if (item.rect.Empty())
+        {
+            continue;
+        }
+        const bool inside = item.rect.x0 >= card.x0 - kSlack && item.rect.y0 >= card.y0 - kSlack &&
+                            item.rect.x1 <= card.x1 + kSlack && item.rect.y1 <= card.y1 + kSlack;
+        CHECK_MSG(inside, tag + " outside " + std::string(region_name) + ": " + Describe(item));
+    }
+}
+
+ui::Rect ProbeRegion(const ui::Probe& probe, std::string_view name)
+{
+    for (const ui::ProbeItem& item : probe.items)
+    {
+        if (item.kind == ui::ProbeKind::Region && item.name == name)
+        {
+            return item.rect;
+        }
+    }
+    return {};
+}
+
 void CheckHudStructural(ui::Backend* backend, const RuntimeMetrics& metrics,
                         const Keybindings& bindings, const ui::UIFrame& frame, int w, int h,
                         int level, bool banner, const std::string& tag,
@@ -3522,15 +3562,11 @@ void CheckDiscPickerStateDraw(ui::Backend* backend, OverlayState& ov, int w, int
     overlay_detail::DrawDiscPickerFrame(ov, canvas, &ui_theme);
     backend->EndFrame();
     VerifyStructuralProbe(backend, w, h, probe, true, tag);
+    CheckProbeContained(probe, "boot-card", tag);
 }
 
-void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
-                           const std::string& pfx, const theme::UITheme& ui_theme)
+void PopulateStressPickerRecents(OverlayState& ov)
 {
-    const BootPhase prev_phase = ov.boot_phase;
-    ov.boot_phase = BootPhase::Picker;
-    ov.boot.title = "Breath of Fire III";
-    ov.boot.subtitle = "USA (SLUS-00422)";
     ov.boot.recent_discs = {
         {.path = "/games/bof3/game.cue",
          .label = "Remembered disc",
@@ -3540,11 +3576,28 @@ void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
          .label = "Next to executable",
          .detail = "/games/old/game.cue",
          .exists = false},
+        {.path = "/games/backup/game.cue",
+         .label = "Current folder",
+         .detail = "/games/backup/Breath of Fire III (USA).cue",
+         .exists = true},
+        {.path = "/media/usb/discs/game.cue",
+         .label = "Detected location",
+         .detail = "/media/usb/discs/game.cue",
+         .exists = true},
     };
+}
+
+void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
+                           const std::string& pfx, const theme::UITheme& ui_theme)
+{
+    const BootPhase prev_phase = ov.boot_phase;
+    ov.boot_phase = BootPhase::Picker;
+    ov.boot.title = "Breath of Fire III";
+    ov.boot.subtitle = "USA (SLUS-00422)";
+    PopulateStressPickerRecents(ov);
     ov.boot.validation = BootValidationKind::Warning;
     ov.boot.validation_heading = "Disc needed";
     ov.boot.validation_detail = "No Breath of Fire III disc was found.";
-    ov.boot.validation_heading = "Disc needed";
     ov.boot.attempted_path = "/games/old/game.cue";
     ov.boot.drag_over = false;
     ov.boot.editing_path = false;
@@ -3556,6 +3609,12 @@ void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.boot.validation_heading = "Could not use that disc";
     ov.boot.validation_detail = "This disc is not the supported USA release (SLUS-00422).";
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_error", ui_theme);
+    ov.boot.editing_path = true;
+    ov.boot.path_input =
+        "/games/backups/Breath of Fire III (USA)/Breath of Fire III (USA) - long path.cue";
+    CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_error_path", ui_theme);
+    ov.boot.editing_path = false;
+    ov.boot.path_input.clear();
     ov.boot.validation = BootValidationKind::Success;
     ov.boot.validated_path = "/games/bof3/game.cue";
     ov.boot.validation_heading = "Disc verified";
@@ -3585,6 +3644,7 @@ void CheckUpdateCardDraw(ui::Backend* backend, OverlayState& ov, int w, int h,
     overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
     backend->EndFrame();
     VerifyStructuralProbe(backend, w, h, probe, expect_focus, tag);
+    CheckProbeContained(probe, "update-card", tag);
 }
 
 void CheckUpdateCardStates(ui::Backend* backend, OverlayState& ov, int w, int h,
@@ -3600,6 +3660,10 @@ void CheckUpdateCardStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.update.status.phase = UpdateUIPhase::Idle;
     ov.update.prompt_visible = true;
     CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_prompt", ui_theme, true);
+    ov.update.status.release_notes =
+        "Disc picker, faster loading, verified one-click updates, accessibility presets and "
+        "a longer release note line that wraps across several lines in the update card.";
+    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_prompt_long", ui_theme, true);
     ov.update.prompt_visible = false;
     ov.update.progress_visible = true;
     ov.update.status.phase = UpdateUIPhase::Downloading;
@@ -5751,6 +5815,438 @@ void TestUpdateSkipLaterAndPage()
     std::filesystem::remove_all(fx.temp);
 }
 
+void SendMouseMotion(ui::Backend* backend, ui::Vec2 pos)
+{
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.x = pos.x;
+    event.motion.y = pos.y;
+    backend->ProcessEvent(event);
+}
+
+void SendMouseClick(ui::Backend* backend, ui::Vec2 pos)
+{
+    SDL_Event down{};
+    down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    down.button.button = SDL_BUTTON_LEFT;
+    down.button.x = pos.x;
+    down.button.y = pos.y;
+    backend->ProcessEvent(down);
+    SDL_Event up = down;
+    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    backend->ProcessEvent(up);
+}
+
+ui::Vec2 RectCenter(const ui::Rect& rect)
+{
+    return {(rect.x0 + rect.x1) * 0.5F, (rect.y0 + rect.y1) * 0.5F};
+}
+
+void DrawPickerGui(Gui& gui, OverlayState& ov, ui::Vec2 size, const theme::UITheme& ui_theme,
+                   ui::Probe* probe = nullptr)
+{
+    gui.Begin(size);
+    ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}), probe);
+    overlay_detail::DrawDiscPickerFrame(ov, canvas, &ui_theme);
+    gui.End();
+    ov.nav_fired = 0U;
+}
+
+void DrawUpdateGui(Gui& gui, OverlayState& ov, ui::Vec2 size, const theme::UITheme& ui_theme,
+                   ui::Probe* probe = nullptr)
+{
+    gui.Begin(size);
+    ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}), probe);
+    overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
+    gui.End();
+    ov.nav_fired = 0U;
+}
+
+void CheckAccessibilitySheetPresets(Gui& gui, OverlayState& ov, Settings& settings, ui::Vec2 size,
+                                    const theme::UITheme& ui_theme)
+{
+    ui::Probe probe;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "picker accessibility sheet");
+    CheckProbeContained(probe, "accessibility-card", "picker accessibility sheet");
+    ov.nav_fired = kOk;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(settings.flash_reduction && settings.hud_opacity == 80);
+    CHECK(ov.boot.accessibility_status.find("Vision Preset applied") != std::string::npos);
+    CHECK(std::filesystem::exists(ov.cfg.settings_file));
+    CHECK(ReadSettings(ov.cfg.settings_file).flash_reduction);
+    ov.nav_fired = kR;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(ov.boot.picker_focus == 1);
+    ov.nav_fired = kOk;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(!settings.muted && std::abs(settings.music_volume - 0.4F) < 0.02F &&
+          std::abs(settings.sfx_volume - 1.0F) < 0.02F);
+    ov.nav_fired = kR;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    ov.nav_fired = kR;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(ov.boot.picker_focus == 3);
+    ov.nav_fired = kOk;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(!settings.flash_reduction && settings.hud_opacity == kDefaultHudOpacity);
+    CHECK(ov.boot.accessibility_status.find("reset to defaults") != std::string::npos);
+    ov.nav_fired = kBack;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(!ov.boot.accessibility_open && ov.boot.picker_focus == 6);
+}
+
+void CheckPickerPathAndRecovery(Gui& gui, OverlayState& ov, ui::Vec2 size,
+                                const theme::UITheme& ui_theme)
+{
+    overlay_detail::SetDiscPickerPathInput(ov, true);
+    ov.boot.path_input =
+        "/games/backups/Breath of Fire III (USA)/Breath of Fire III (USA) - long path.cue";
+    ui::Probe probe;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "picker path input");
+    CheckProbeContained(probe, "boot-card", "picker path input");
+    CHECK(std::ranges::any_of(probe.items, [](const ui::ProbeItem& item)
+                              { return item.name == "boot-path-label"; }));
+    const ui::Rect path_rect = ProbeRegion(probe, "boot-path");
+    const ui::Rect focus_rect = ProbeRegion(probe, "focus");
+    CHECK(!path_rect.Empty() && focus_rect.x0 == path_rect.x0 && focus_rect.y0 == path_rect.y0 &&
+          focus_rect.x1 == path_rect.x1 && focus_rect.y1 == path_rect.y1);
+    overlay_detail::HandleDiscPickerPathPad(ov, kOk);
+    {
+        const std::scoped_lock lock(ov.boot.dialog_mutex);
+        CHECK(ov.boot.pending_path == ov.boot.path_input);
+        ov.boot.pending_path.clear();
+    }
+    overlay_detail::HandleDiscPickerPathPad(ov, kBack);
+    CHECK(!ov.boot.editing_path);
+    ov.boot.path_input.clear();
+
+    ov.boot.validation = BootValidationKind::Error;
+    ov.boot.validation_heading = "Could not use that disc";
+    ov.boot.validation_detail = "Could not read that disc.";
+    ov.boot.attempted_path = "/games/wrong.cue";
+    ov.boot.picker_focus = 3;
+    ov.nav_fired = kOk;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    {
+        const std::scoped_lock lock(ov.boot.dialog_mutex);
+        CHECK(ov.boot.pending_path == std::filesystem::path("/games/wrong.cue"));
+        ov.boot.pending_path.clear();
+    }
+}
+
+void TestDiscPickerAccessibilityAndInput()
+{
+    const auto temp = test_util::MakeTempDir("bof3-picker-a11y");
+    Settings settings;
+    OverlayState ov;
+    ov.cfg.settings = &settings;
+    ov.cfg.settings_file = temp / "bof3.toml";
+    ov.boot_phase = BootPhase::Picker;
+    ov.boot.title = "Breath of Fire III";
+    ov.boot.subtitle = "USA (SLUS-00422)";
+    ov.boot.validation = BootValidationKind::Error;
+    ov.boot.validation_heading = "Could not use that disc";
+    ov.boot.validation_detail = "Could not read that disc.";
+    ov.boot.log_path = "/games/bof3.log";
+    ov.boot.attempted_path = "/games/wrong.cue";
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const theme::UITheme ui_theme = theme::MakeNeutralTheme();
+    ui::Probe probe;
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    const ui::Rect keyboard_action = ProbeRegion(probe, "picker-action-1");
+    const ui::Rect accessibility_action = ProbeRegion(probe, "picker-action-6");
+    CHECK(!keyboard_action.Empty() && !accessibility_action.Empty());
+    SendMouseMotion(gui.backend.get(), RectCenter(keyboard_action));
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(ov.boot.picker_focus == 1);
+    SendMouseMotion(gui.backend.get(), RectCenter(accessibility_action));
+    SendMouseClick(gui.backend.get(), RectCenter(accessibility_action));
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    CHECK(ov.boot.accessibility_open);
+    CheckAccessibilitySheetPresets(gui, ov, settings, size, ui_theme);
+    probe = {};
+    DrawPickerGui(gui, ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "picker after sheet");
+    CheckProbeContained(probe, "boot-card", "picker after sheet");
+    CheckPickerPathAndRecovery(gui, ov, size, ui_theme);
+    std::filesystem::remove_all(temp);
+}
+
+void ResetUpdateTestStatus(UpdateUIFixture& fx)
+{
+    fx.ov.update = {};
+    fx.fake = {};
+    fx.fake.available = true;
+    fx.fake.current_version = "0.4.1";
+    fx.fake.latest_version = "0.5.0";
+    fx.fake.release_title = "Enhanced 0.5.0";
+    fx.fake.release_notes = "Accessibility presets and an optional compact first-run shortcut.";
+    fx.fake.phase = UpdateUIPhase::Idle;
+    fx.ov.update.status = fx.fake;
+}
+
+void CheckUpdatePromptControls(UpdateUIFixture& fx, Gui& gui, ui::Vec2 size,
+                               const theme::UITheme& ui_theme)
+{
+    ResetUpdateTestStatus(fx);
+    fx.ov.update.prompt_visible = true;
+    ui::Probe probe;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update prompt");
+    CheckProbeContained(probe, "update-card", "update prompt");
+    CHECK(!ProbeRegion(probe, "update-action-0").Empty());
+    CHECK(!ProbeRegion(probe, "update-action-1").Empty());
+    CHECK(!ProbeRegion(probe, "update-action-2").Empty());
+    fx.ov.nav_fired = kR;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(fx.ov.update.focused_button == 1);
+    fx.ov.nav_fired = kOk;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
+
+    ResetUpdateTestStatus(fx);
+    fx.ov.update.prompt_visible = true;
+    fx.ov.nav_fired = kBack;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
+
+    ResetUpdateTestStatus(fx);
+    fx.ov.update.prompt_visible = true;
+    fx.ov.update.focused_button = 2;
+    probe = {};
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    const ui::Rect later_action = ProbeRegion(probe, "update-action-1");
+    CHECK(!later_action.Empty());
+    SendMouseMotion(gui.backend.get(), RectCenter(later_action));
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(fx.ov.update.focused_button == 1);
+    SendMouseClick(gui.backend.get(), RectCenter(later_action));
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
+    SendMouseMotion(gui.backend.get(), {1.0F, 1.0F});
+}
+
+void CheckUpdateProgressControls(UpdateUIFixture& fx, Gui& gui, ui::Vec2 size,
+                                 const theme::UITheme& ui_theme)
+{
+    ResetUpdateTestStatus(fx);
+    fx.fake.phase = UpdateUIPhase::Downloading;
+    fx.ov.update.status.phase = UpdateUIPhase::Downloading;
+    fx.ov.update.progress_visible = true;
+    ui::Probe probe;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update downloading");
+    CheckProbeContained(probe, "update-card", "update downloading");
+    CHECK(!ProbeRegion(probe, "update-action-0").Empty());
+    fx.ov.nav_fired = kOk;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!fx.ov.update.progress_visible && fx.ov.update.later_dismissed);
+
+    ResetUpdateTestStatus(fx);
+    fx.fake.phase = UpdateUIPhase::Downloading;
+    fx.ov.update.status.phase = UpdateUIPhase::Downloading;
+    fx.ov.update.progress_visible = true;
+    fx.ov.nav_fired = kBack;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!fx.ov.update.progress_visible && fx.ov.update.later_dismissed);
+
+    ResetUpdateTestStatus(fx);
+    fx.fake.phase = UpdateUIPhase::Failed;
+    fx.fake.message = "Downloaded archive failed SHA-256 verification and was discarded.";
+    fx.ov.update.status = fx.fake;
+    fx.ov.update.progress_visible = true;
+    fx.ov.update.progress_focus = 0;
+    const int downloads_before = fx.downloads;
+    probe = {};
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update failed");
+    CheckProbeContained(probe, "update-card", "update failed");
+    CHECK(!ProbeRegion(probe, "update-action-0").Empty() &&
+          !ProbeRegion(probe, "update-action-1").Empty());
+    fx.ov.nav_fired = kOk;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(fx.downloads == downloads_before + 1 && fx.ov.update.progress_visible &&
+          fx.ov.update.progress_focus == 0);
+}
+
+void CheckUpdateRestartAndStartErrors(UpdateUIFixture& fx, Gui& gui, ui::Vec2 size,
+                                      const theme::UITheme& ui_theme)
+{
+    ResetUpdateTestStatus(fx);
+    fx.fake.phase = UpdateUIPhase::Ready;
+    fx.fake.applied = true;
+    fx.fake.needs_restart = true;
+    fx.fake.message = "Update applied; restart to use it";
+    fx.ov.update.status = fx.fake;
+    fx.ov.update.progress_visible = true;
+    fx.ov.update.progress_focus = 0;
+    const int restarts_before = fx.restarts;
+    ui::Probe probe;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update restart");
+    CheckProbeContained(probe, "update-card", "update restart");
+    fx.ov.nav_fired = kOk;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(fx.restarts == restarts_before + 1 && !fx.ov.update.progress_visible);
+
+    ResetUpdateTestStatus(fx);
+    fx.fake.phase = UpdateUIPhase::Failed;
+    fx.fake.available = false;
+    fx.fake.message = "Update checks are not available in this build";
+    fx.ov.update.status = fx.fake;
+    fx.ov.update.progress_visible = true;
+    probe = {};
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!ProbeRegion(probe, "update-action-0").Empty());
+    CHECK(ProbeRegion(probe, "update-action-1").Empty());
+
+    ResetUpdateTestStatus(fx);
+    fx.ov.update.prompt_visible = true;
+    fx.ov.update.focused_button = 0;
+    fx.ov.cfg.update_download_async = [] { return false; };
+    fx.ov.nav_fired = kOk;
+    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
+    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.progress_visible);
+    CHECK(fx.ov.update.status.phase == UpdateUIPhase::Failed);
+    CHECK(fx.ov.update.status.message == "Could not start update download");
+}
+
+void TestUpdateAccessibilityAndControls()
+{
+    UpdateUIFixture fx;
+    ConfigureUpdateUIFixture(fx, false);
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const theme::UITheme ui_theme = theme::MakeNeutralTheme();
+    CheckUpdatePromptControls(fx, gui, size, ui_theme);
+    CheckUpdateProgressControls(fx, gui, size, ui_theme);
+    CheckUpdateRestartAndStartErrors(fx, gui, size, ui_theme);
+    std::filesystem::remove_all(fx.temp);
+}
+
+void CheckPickerResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, const std::string& tag,
+                               const theme::UITheme& ui_theme)
+{
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    gui.backend->BeginFrame(size);
+    ui::Probe probe;
+    const ui::Canvas canvas(gui.backend.get(), frame, &probe);
+    overlay_detail::DrawDiscPickerFrame(ov, canvas, &ui_theme);
+    gui.backend->EndFrame();
+    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
+                          probe, true, tag + "picker");
+    CheckProbeContained(probe, "boot-card", tag + "picker");
+
+    ov.boot.accessibility_open = true;
+    ov.boot.editing_path = false;
+    ov.boot.picker_focus = 0;
+    gui.backend->BeginFrame(size);
+    ui::Probe sheet_probe;
+    const ui::Canvas sheet_canvas(gui.backend.get(), frame, &sheet_probe);
+    overlay_detail::DrawDiscPickerFrame(ov, sheet_canvas, &ui_theme);
+    gui.backend->EndFrame();
+    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
+                          sheet_probe, true, tag + "accessibility");
+    CheckProbeContained(sheet_probe, "accessibility-card", tag + "accessibility");
+    ov.boot.accessibility_open = false;
+    ov.boot.editing_path = true;
+}
+
+void CheckUpdateResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, const std::string& tag,
+                               const theme::UITheme& ui_theme)
+{
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    ov.update = {};
+    ov.update.status.available = true;
+    ov.update.status.current_version = "0.4.1";
+    ov.update.status.latest_version = "0.5.0";
+    ov.update.status.release_title = "Enhanced 0.5.0";
+    ov.update.status.release_notes =
+        "Disc picker, faster loading, verified one-click updates, accessibility presets and a "
+        "longer release note line that wraps across several lines in the card.";
+    ov.update.status.phase = UpdateUIPhase::Idle;
+    ov.update.prompt_visible = true;
+    gui.backend->BeginFrame(size);
+    ui::Probe probe;
+    const ui::Canvas canvas(gui.backend.get(), frame, &probe);
+    overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
+    gui.backend->EndFrame();
+    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
+                          probe, true, tag + "update prompt");
+    CheckProbeContained(probe, "update-card", tag + "update prompt");
+
+    ov.update.prompt_visible = false;
+    ov.update.progress_visible = true;
+    ov.update.status.phase = UpdateUIPhase::Failed;
+    ov.update.status.message =
+        "Downloaded archive failed SHA-256 verification and the prepared files were removed. Check "
+        "your connection and try again.";
+    ov.update.progress_focus = 0;
+    gui.backend->BeginFrame(size);
+    ui::Probe failed_probe;
+    const ui::Canvas failed_canvas(gui.backend.get(), frame, &failed_probe);
+    overlay_detail::DrawUpdateOverlay(ov, failed_canvas, &ui_theme);
+    gui.backend->EndFrame();
+    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
+                          failed_probe, true, tag + "update failed");
+    CheckProbeContained(failed_probe, "update-card", tag + "update failed");
+
+    ov.update.status.phase = UpdateUIPhase::Downloading;
+    ov.update.status.message = "Downloading update...";
+    gui.backend->BeginFrame(size);
+    ui::Probe progress_probe;
+    const ui::Canvas progress_canvas(gui.backend.get(), frame, &progress_probe);
+    overlay_detail::DrawUpdateOverlay(ov, progress_canvas, &ui_theme);
+    gui.backend->EndFrame();
+    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
+                          progress_probe, true, tag + "update progress");
+    CheckProbeContained(progress_probe, "update-card", tag + "update progress");
+}
+
+void TestPickerUpdateResponsiveLayout()
+{
+    Gui gui;
+    Settings settings;
+    OverlayState ov;
+    ov.cfg.settings = &settings;
+    ov.boot_phase = BootPhase::Picker;
+    ov.boot.title = "Breath of Fire III";
+    ov.boot.subtitle = "USA (SLUS-00422)";
+    ov.boot.validation = BootValidationKind::Error;
+    ov.boot.validation_heading = "Could not use that disc";
+    ov.boot.validation_detail =
+        "This disc is not the supported USA release (SLUS-00422): the image is missing tracks.";
+    ov.boot.attempted_path = "/games/wrong.cue";
+    ov.boot.log_path = "/games/bof3.log";
+    PopulateStressPickerRecents(ov);
+    ov.boot.editing_path = true;
+    ov.boot.path_input =
+        "/games/backups/Breath of Fire III (USA)/Breath of Fire III (USA) - long path.cue";
+    CHECK(ov.skin_atlas.LoadFromBaked(gui.backend.get(), MakeTestBakedSkin()));
+    const std::array<std::pair<const char*, ui::Vec2>, 5> sizes = {{
+        {"640x360", {640.0F, 360.0F}},
+        {"1280x720", {1280.0F, 720.0F}},
+        {"1280x800", {1280.0F, 800.0F}},
+        {"1920x1080", {1920.0F, 1080.0F}},
+        {"2560x1440", {2560.0F, 1440.0F}},
+    }};
+    for (const auto& [name, size] : sizes)
+    {
+        for (const bool game_theme : {false, true})
+        {
+            const theme::UITheme ui_theme =
+                game_theme ? theme::MakeGameTheme(&ov.skin_atlas) : theme::MakeNeutralTheme();
+            const std::string tag = std::string(name) + (game_theme ? " game " : " neutral ");
+            CheckPickerResponsiveSize(gui, ov, size, tag, ui_theme);
+            CheckUpdateResponsiveSize(gui, ov, size, tag, ui_theme);
+        }
+    }
+    ov.skin_atlas.Release(gui.backend.get());
+}
+
 void RunCoreOverlayTests()
 {
     TestPageRegistryFoundation();
@@ -5758,6 +6254,9 @@ void RunCoreOverlayTests()
     TestDiscPickerRecents();
     TestUpdatePromptAndRestart();
     TestUpdateSkipLaterAndPage();
+    TestDiscPickerAccessibilityAndInput();
+    TestUpdateAccessibilityAndControls();
+    TestPickerUpdateResponsiveLayout();
     TestSettingsSchemaCoverageAndDynamicVisibility();
     TestGlobalSearchAndNavigation();
     TestSharedComponentScaffolding();
