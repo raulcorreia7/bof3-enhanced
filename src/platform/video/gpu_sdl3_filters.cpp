@@ -649,7 +649,6 @@ void WarmPostFilterPipelines()
     {
         return;
     }
-    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     constexpr std::uint32_t kOneSampler = 1U;
     WarmFixedPostPipelines(kPostFmt);
 
