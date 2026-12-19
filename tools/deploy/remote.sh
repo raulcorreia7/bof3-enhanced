@@ -48,7 +48,7 @@ require_host() {
 }
 
 require_remote_dir() {
-    [[ -n $REMOTE_DIR ]] || die "remote directory is not configured (use --dir, DEPLOY_DIR or DIR)"
+    [[ -n $REMOTE_DIR ]] || die "remote directory is not configured (use --dir, DEPLOY_DIR or REMOTE_DIR)"
     [[ $REMOTE_DIR == /* ]] || die "remote directory must be absolute, got '$REMOTE_DIR'"
     REMOTE_BIN="${REMOTE_DIR%/}/bof3-enhanced"
 }

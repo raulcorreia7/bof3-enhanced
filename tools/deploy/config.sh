@@ -45,6 +45,7 @@ CLI_NATIVE=0
 CLI_JOBS=""
 CLI_REMOTE_TMP=""
 CLI_CONFIG_DIR=""
+CLI_ENV=""
 CLI_SSH_OPTIONS=()
 CLI_NO_VERIFY=0
 CLI_NO_DISC=0
@@ -212,8 +213,20 @@ find_archive() {
     printf '%s\n' "$archive"
 }
 
+normalize_ssh_options() {
+    if ! declare -p SSH_OPTIONS >/dev/null 2>&1; then
+        SSH_OPTIONS=()
+    elif [[ $(declare -p SSH_OPTIONS) == "declare -- "* ]]; then
+        local raw=$SSH_OPTIONS
+        unset SSH_OPTIONS
+        SSH_OPTIONS=()
+        [[ -n $raw ]] && read -r -a SSH_OPTIONS <<<"$raw"
+    fi
+}
+
 load_config() {
-    CONFIG_DIR="${CLI_CONFIG_DIR:-${DEPLOY_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/bof3/deploy}}"
+    [[ -n $CLI_ENV && -n $CLI_MACHINE ]] && die "cannot combine --env with --machine"
+    CONFIG_DIR="${CLI_CONFIG_DIR:-${DEPLOY_CONFIG_DIR:-$REPO_ROOT/deploy}}"
     DEFAULT_MACHINE=""
     PLATFORM="linux-x64"
     HOST=""
@@ -225,19 +238,54 @@ load_config() {
     REMOTE_TMP="/tmp"
     SSH_OPTIONS=()
 
-    CONFIG_DEFAULT_FILE="$CONFIG_DIR/defaults.conf"
-    if [[ -r $CONFIG_DEFAULT_FILE ]]; then
-        # shellcheck source=/dev/null
-        source "$CONFIG_DEFAULT_FILE"
+    local env_file=""
+    if [[ -n $CLI_ENV ]]; then
+        env_file=$CLI_ENV
+    elif [[ -z $CLI_MACHINE && -n ${DEPLOY_ENV:-} ]]; then
+        env_file=$DEPLOY_ENV
     fi
 
-    MACHINE=${CLI_MACHINE:-${DEPLOY_MACHINE:-${DEFAULT_MACHINE:-}}}
+    CONFIG_DEFAULT_FILE=""
     CONFIG_MACHINE_FILE=""
-    if [[ -n $MACHINE ]]; then
-        CONFIG_MACHINE_FILE="$CONFIG_DIR/machines/$MACHINE.conf"
-        [[ -r $CONFIG_MACHINE_FILE ]] || die "machine config not found: $CONFIG_MACHINE_FILE"
+    if [[ -n $env_file ]]; then
+        env_file=$(resolve_path "$env_file" "")
+        [[ -r $env_file ]] || die "env config not found: $env_file"
+        CONFIG_MACHINE_FILE=$env_file
+        local base
+        base=$(basename -- "$env_file")
+        case "$base" in
+            .env.*) MACHINE=${base#.env.} ;;
+            *.env) MACHINE=${base%.env} ;;
+            *) MACHINE=$base ;;
+        esac
+        unset SSH_OPTIONS
         # shellcheck source=/dev/null
         source "$CONFIG_MACHINE_FILE"
+        normalize_ssh_options
+    else
+        local -a saved_ssh_options=()
+        CONFIG_DEFAULT_FILE="$CONFIG_DIR/.env"
+        if [[ -r $CONFIG_DEFAULT_FILE ]]; then
+            unset SSH_OPTIONS
+            # shellcheck source=/dev/null
+            source "$CONFIG_DEFAULT_FILE"
+            normalize_ssh_options
+            saved_ssh_options=("${SSH_OPTIONS[@]}")
+        fi
+
+        MACHINE=${CLI_MACHINE:-${DEPLOY_MACHINE:-${DEFAULT_MACHINE:-}}}
+        if [[ -n $MACHINE ]]; then
+            CONFIG_MACHINE_FILE="$CONFIG_DIR/.env.$MACHINE"
+            [[ -r $CONFIG_MACHINE_FILE ]] || die "machine config not found: $CONFIG_MACHINE_FILE"
+            unset SSH_OPTIONS
+            # shellcheck source=/dev/null
+            source "$CONFIG_MACHINE_FILE"
+            if declare -p SSH_OPTIONS >/dev/null 2>&1; then
+                normalize_ssh_options
+            else
+                SSH_OPTIONS=("${saved_ssh_options[@]}")
+            fi
+        fi
     fi
 
     [[ -n ${DEPLOY_PLATFORM:-} ]] && PLATFORM=$DEPLOY_PLATFORM
