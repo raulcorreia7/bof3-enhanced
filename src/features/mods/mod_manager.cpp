@@ -62,6 +62,14 @@ std::string SelectionKey(const ModPack& pack)
         kind = "localization";
         data = pack.localization;
     }
+    else if (pack.textures)
+    {
+        kind = "textures";
+        source = pack.profile;
+        source.push_back('\0');
+        source += pack.texture_digest;
+        data = source;
+    }
     else if (pack.native)
     {
         kind = "native";
@@ -588,12 +596,30 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
         return item.enabled ? m_localization->ApplyModCatalog({})
                             : m_localization->ApplyModCatalog(pack.localization, pack.font_hex);
     }
+    if (pack.textures && pack.profile.empty())
+    {
+        return true;
+    }
     if (!item.enabled)
     {
         return m_profile.Enable(pack.profile, settings, overrides);
     }
     m_profile.Disable(settings, overrides);
     return true;
+}
+
+std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
+{
+    std::vector<std::filesystem::path> paths;
+    for (const auto& item : m_items)
+    {
+        if (item.enabled && item.pack.textures && item.pack.from_archive &&
+            !item.pack.source_path.empty())
+        {
+            paths.push_back(item.pack.source_path);
+        }
+    }
+    return paths;
 }
 
 bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& overrides)

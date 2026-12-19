@@ -22,6 +22,8 @@ struct ModPack
     std::filesystem::path filename;
     std::string localization;
     std::string font_hex;
+    bool textures = false;
+    std::string texture_digest;
     std::optional<modding::v1::Manifest> mod;
     std::optional<modding::v1::NativePluginSpec> native;
     std::filesystem::path source_path;

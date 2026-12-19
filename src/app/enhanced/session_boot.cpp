@@ -700,7 +700,16 @@ void ConnectMods(OverlayConfig& config, Session& app)
     config.set_mod_setting = [&app](std::size_t i, std::size_t s, int value)
     { return app.mods.SetSetting(i, s, value); };
     config.toggle_mod = [&app](std::size_t i)
-    { return app.mods.Toggle(i, app.settings, app.launch_overrides); };
+    {
+        if (!app.mods.Toggle(i, app.settings, app.launch_overrides))
+        {
+            return false;
+        }
+  #ifdef BOF3_TEXTURE_PACK
+        frontend::SetTextureModPacks(app.mods.TexturePackPaths());
+  #endif
+        return true;
+    };
     config.mod_manifest = [&app]() { return SaveModSelection(app); };
     if (app.mods.CanInstall())
     {
@@ -1876,7 +1885,7 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
     }
 #ifdef BOF3_MOD_MANAGER
   #ifdef BOF3_TEXTURE_PACK
-    if (!InstallTextures(app.options, &app.settings, &app.disk_worker))
+    if (!InstallTextures(app.options, &app.settings, &app.disk_worker, app.mods.TexturePackPaths()))
     {
         return false;
     }

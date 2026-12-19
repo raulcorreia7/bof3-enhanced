@@ -5,6 +5,7 @@
 #include "engine/localization.h"
 #include "engine/pack_archive.h"
 #include "features/mods/v1/manifest.h"
+#include <picosha2.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -148,8 +149,91 @@ bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& mani
     return !mod.localization.empty() && !mod.font_hex.empty();
 }
 
+bool TextureFileName(std::string_view name) noexcept
+{
+    const bool png = name.ends_with(".png");
+    if (!png && !name.ends_with(".rgba"))
+    {
+        return false;
+    }
+    name.remove_suffix(png ? 4U : 5U);
+    const auto sep = name.find('x');
+    if (sep == std::string_view::npos || sep == 0U || sep + 1U >= name.size())
+    {
+        return false;
+    }
+    const auto dash = name.find('-', sep + 1U);
+    if (dash == std::string_view::npos || dash == sep + 1U)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < dash; ++i)
+    {
+        if (i != sep && (name[i] < '0' || name[i] > '9'))
+        {
+            return false;
+        }
+    }
+    if (name.size() - dash - 1U != 16U)
+    {
+        return false;
+    }
+    return std::ranges::all_of(name.substr(dash + 1U), [](char c)
+                               { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+bool ReadTextures(const PackArchive& pack, ModPack& mod)
+{
+    constexpr std::string_view kPrefix = "media/render/";
+    constexpr std::size_t kMaxPayload = 64UZ * 1024UZ * 1024UZ;
+    picosha2::hash256_one_by_one hasher;
+    bool any = false;
+    for (const auto path : pack.Files())
+    {
+        if (!path.starts_with(kPrefix))
+        {
+            continue;
+        }
+        const auto name = path.substr(kPrefix.size());
+        if (!TextureFileName(name))
+        {
+            return false;
+        }
+        const auto bytes = pack.ReadAll(path, kMaxPayload);
+        if (!bytes || bytes->empty())
+        {
+            return false;
+        }
+        hasher.process(path.begin(), path.end());
+        const auto* raw = reinterpret_cast<const unsigned char*>(bytes->data());
+        hasher.process(raw, raw + bytes->size());
+        any = true;
+    }
+    if (!any)
+    {
+        return false;
+    }
+    hasher.finish();
+    mod.texture_digest = picosha2::get_hash_hex_string(hasher);
+    return true;
+}
+
 bool ReadPayload(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
 {
+    if (manifest.textures)
+    {
+        mod.textures = true;
+        if (!ReadTextures(pack, mod))
+        {
+            return false;
+        }
+        if (manifest.profile)
+        {
+            mod.profile = ReadText(pack, "profile.toml", kDocumentLimit);
+            return !mod.profile.empty();
+        }
+        return true;
+    }
     if (manifest.theme == "theme.toml")
     {
         return ReadTheme(pack, manifest, mod);

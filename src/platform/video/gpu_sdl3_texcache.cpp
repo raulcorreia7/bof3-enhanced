@@ -766,14 +766,21 @@ GpuTextureHandle BuildCpuUpscaledTexture(SDL_GPUCommandBuffer* cmd, GpuContext& 
 }
 
 GpuTextureHandle ReplacementTexture(SDL_GPUCommandBuffer* cmd, GpuContext& gpu,
-                                    const SDL_Rect& rect, std::size_t dst_pixels)
+                                    const SDL_Rect& rect, std::size_t dst_pixels,
+                                    const SampledPageSpec& spec, std::uint16_t clut)
 {
     if (!gpu.textures || gpu.present.texture_scale != kScale4x)
     {
         return {};
     }
     gpu.tex_cache.tex_scale_dst_scratch.resize(dst_pixels);
-    if (!gpu.textures->Resolve(rect.w, rect.h, gpu.tex_cache.tex_scale_src_scratch,
+    const frontend::TextureSourceInfo info{
+        .page_x = spec.page_x,
+        .page_y = spec.page_y,
+        .bpp = spec.bpp,
+        .clut = clut,
+    };
+    if (!gpu.textures->Resolve(rect.w, rect.h, info, gpu.tex_cache.tex_scale_src_scratch,
                                gpu.tex_cache.tex_scale_dst_scratch))
     {
         return {};
@@ -822,7 +829,7 @@ SDL_GPUTexture* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageS
 
     const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(entry_bytes, pinned_clock);
-    auto tex = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels);
+    auto tex = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels, spec, v.clut);
     if (!tex)
     {
         tex = BuildGpuComputeUpscaledTexture(cmd, upscaler->ComputeKind(), twin_params,
