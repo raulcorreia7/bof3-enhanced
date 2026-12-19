@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -15,11 +15,11 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <vector>
 #include <zconf.h>
 #include <zip.h>
@@ -473,18 +473,30 @@ void TestApplyPreserveRollback()
     std::filesystem::remove_all(payload);
 }
 
-bool WaitForWorkerResult(engine::UpdateWorker& worker,
-                         std::vector<engine::UpdateWorkerResult>& results)
+struct BlockingCheckGate
 {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (results.empty() && std::chrono::steady_clock::now() < deadline)
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool started = false;
+    bool release = false;
+    bool finished = false;
+};
+
+engine::UpdateCheck BlockingCheck(BlockingCheckGate& gate, std::string_view current)
+{
     {
-        auto got = worker.Poll();
-        results.insert(results.end(), std::make_move_iterator(got.begin()),
-                       std::make_move_iterator(got.end()));
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const std::scoped_lock lock(gate.mutex);
+        gate.started = true;
     }
-    return !results.empty();
+    gate.cv.notify_all();
+    {
+        std::unique_lock lock(gate.mutex);
+        gate.cv.wait(lock, [&gate] { return gate.release; });
+        gate.finished = true;
+    }
+    gate.cv.notify_all();
+    CHECK(current == "0.4.1");
+    return MakeFakeCheck("asset", 0U);
 }
 
 void TestWorkerCheckAndDownload()
@@ -525,47 +537,84 @@ void TestWorkerCheckAndDownload()
     CHECK(!worker.RequestDownload());
     CHECK(worker.RequestCheck("0.4.1"));
     std::vector<engine::UpdateWorkerResult> results;
-    CHECK(WaitForWorkerResult(worker, results));
+    CHECK(worker.WaitForResult(results));
     CHECK(results.front().kind == engine::UpdateTaskKind::Check && results.front().ok);
     CHECK(worker.RequestDownload());
     results.clear();
-    CHECK(WaitForWorkerResult(worker, results));
+    CHECK(worker.WaitForResult(results));
     CHECK(results.front().kind == engine::UpdateTaskKind::Download && results.front().ok &&
           results.front().applied.applied);
     CHECK(worker.Phase() == engine::UpdatePhase::Ready);
     CHECK(stages.load() == 1 && applies.load() == 1);
     worker.Shutdown();
     CHECK(!worker.RequestCheck("0.4.1"));
+    CHECK(!worker.RequestDownload());
+    worker.WaitForShutdown();
     CHECK(!worker.Busy());
     std::filesystem::remove_all(work);
 }
 
-void TestWorkerShutdownUnblocks()
+void TestWorkerShutdownNonBlocking()
 {
     const std::filesystem::path work = MakeTempDir("worker_stop");
-    std::atomic<bool> blocked{true};
-    engine::UpdateWorker worker(
-        [&](std::string_view)
-        {
-            while (blocked.load())
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-            return MakeFakeCheck("asset", 0U);
-        },
-        {}, {}, work);
+    BlockingCheckGate gate;
+    engine::UpdateWorker worker([&gate](std::string_view current)
+                                { return BlockingCheck(gate, current); }, {}, {}, work);
     CHECK(worker.RequestCheck("0.4.1"));
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    blocked.store(false);
+    {
+        std::unique_lock lock(gate.mutex);
+        gate.cv.wait(lock, [&gate] { return gate.started; });
+    }
     worker.Shutdown();
+    {
+        const std::scoped_lock lock(gate.mutex);
+        CHECK(!gate.finished);
+    }
+    CHECK(!worker.RequestCheck("0.4.1"));
+    {
+        const std::scoped_lock lock(gate.mutex);
+        gate.release = true;
+    }
+    gate.cv.notify_all();
+    worker.WaitForShutdown();
+    {
+        const std::scoped_lock lock(gate.mutex);
+        CHECK(gate.finished);
+    }
     CHECK(!worker.Busy());
+    std::filesystem::remove_all(work);
+}
+
+void TestWorkerDestroyedWhileBlocked()
+{
+    const std::filesystem::path work = MakeTempDir("worker_destroy");
+    auto gate = std::make_shared<BlockingCheckGate>();
+    {
+        engine::UpdateWorker worker([gate](std::string_view current)
+                                    { return BlockingCheck(*gate, current); }, {}, {}, work);
+        CHECK(worker.RequestCheck("0.4.1"));
+        std::unique_lock lock(gate->mutex);
+        gate->cv.wait(lock, [&gate] { return gate->started; });
+    }
+    {
+        const std::scoped_lock lock(gate->mutex);
+        CHECK(!gate->finished);
+        gate->release = true;
+    }
+    gate->cv.notify_all();
+    {
+        std::unique_lock lock(gate->mutex);
+        gate->cv.wait(lock, [&gate] { return gate->finished; });
+        CHECK(gate->finished);
+    }
     std::filesystem::remove_all(work);
 }
 
 void TestWorkerFlowAndShutdown()
 {
     TestWorkerCheckAndDownload();
-    TestWorkerShutdownUnblocks();
+    TestWorkerShutdownNonBlocking();
+    TestWorkerDestroyedWhileBlocked();
 }
 
 } // namespace
