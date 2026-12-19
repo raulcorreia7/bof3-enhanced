@@ -10,8 +10,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
+#include <doctest.h>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -27,19 +26,6 @@
 
 namespace
 {
-int g_failures = 0;
-
-void Check(bool cond, const char* expr, int line)
-{
-    if (!cond)
-    {
-        std::fprintf(stderr, "update_pipeline_test:%d: FAILED: %s\n", line, expr);
-        ++g_failures;
-    }
-}
-
-#define CHECK(expr) Check((expr), #expr, __LINE__)
-
 constexpr std::size_t kTarBlock = 512UZ;
 constexpr std::size_t kTarNameMax = 100UZ;
 constexpr std::size_t kTarModeOffset = 100UZ;
@@ -202,7 +188,11 @@ zip_t* OpenZipForWrite(const std::filesystem::path& archive_path)
 void AddZipEntry(zip_t* archive, const std::string& name, std::string_view content)
 {
     zip_source_t* source = zip_source_buffer(archive, content.data(), content.size(), 0);
-    CHECK(source != nullptr && zip_file_add(archive, name.c_str(), source, 0) >= 0);
+    CHECK(source != nullptr);
+    if (source != nullptr)
+    {
+        CHECK(zip_file_add(archive, name.c_str(), source, 0) >= 0);
+    }
 }
 
 FixtureArchive MakeZipFixture()
@@ -264,7 +254,39 @@ engine::UpdateCheck MakeFakeCheck(const std::string& asset, std::size_t size)
     return check;
 }
 
-void TestReleaseCheckParsing()
+TEST_CASE("update_pipeline: version tag and checksum helpers")
+{
+    CHECK(engine::CompareVersions("0.3.0", "0.3.0") == 0);
+    CHECK(engine::CompareVersions("0.3.0", "v0.3.0") == 0);
+    CHECK(engine::CompareVersions("0.3.0", "0.4.0") < 0);
+    CHECK(engine::CompareVersions("1.2.0", "1.10.0") < 0);
+    CHECK(engine::CompareVersions("0.3.0-rc.1", "0.3.0") < 0);
+    CHECK(engine::CompareVersions("0.3.0", "0.3.0-rc.1") > 0);
+
+    std::string tag;
+    CHECK(engine::ParseLatestReleaseTag(
+        R"({"name":"Enhanced 0.4.0","tag_name":"v0.4.0","prerelease":false})", tag));
+    CHECK(tag == "v0.4.0");
+    CHECK_FALSE(engine::ParseLatestReleaseTag(R"({"name":"no tag"})", tag));
+    CHECK_FALSE(engine::ParseLatestReleaseTag(R"({"tag_name":"../evil"})", tag));
+
+    std::string hash;
+    constexpr std::string_view kSums =
+        "2c8452c4e59878b7b35ea526cfcf04e158d2509127f01e74add15fa15845eeb4  a.tar.gz\n"
+        "AC790F93B1AB0C880A1DCA56AEC38E18C38B7FCC05BA3DBD4F73B9D348218D7E *b.tar.gz\n";
+    CHECK(engine::ParseChecksumForAsset(kSums, "b.tar.gz", hash));
+    CHECK(hash == "ac790f93b1ab0c880a1dca56aec38e18c38b7fcc05ba3dbd4f73b9d348218d7e");
+    CHECK_FALSE(engine::ParseChecksumForAsset(kSums, "c.tar.gz", hash));
+    CHECK_FALSE(engine::ParseChecksumForAsset("not-a-hash  a.tar.gz\n", "a.tar.gz", hash));
+
+    CHECK(engine::ReleaseAssetName("0.4.0", "linux-x64") == "bof3-enhanced-0.4.0-linux-x64.tar.gz");
+    CHECK(engine::ReleaseAssetName("v0.4.0", "macos-arm64") ==
+          "bof3-enhanced-0.4.0-macos-arm64.tar.gz");
+    CHECK(engine::ReleaseAssetName("0.4.0", "windows-x64") ==
+          "bof3-enhanced-0.4.0-windows-x64.zip");
+}
+
+TEST_CASE("update_pipeline: release check parsing")
 {
     const std::string json =
         R"({"tag_name":"v0.5.0","name":"Enhanced 0.5.0","body":"Line 1\nLine \"2\"","assets":[{"name":")" +
@@ -275,7 +297,8 @@ void TestReleaseCheckParsing()
         return engine::UpdateFetchResult{.ok = true, .body = Bytes(json), .error = {}};
     };
     const engine::UpdateCheck check = engine::CheckForUpdateWithFetcher(fetch, "0.4.1");
-    CHECK(check.ok && check.update_available);
+    CHECK(check.ok);
+    CHECK(check.update_available);
     CHECK(check.latest_version == "0.5.0");
     CHECK(check.release_title == "Enhanced 0.5.0");
     CHECK(check.release_notes.find("Line \"2\"") != std::string::npos);
@@ -283,16 +306,16 @@ void TestReleaseCheckParsing()
 
     const engine::UpdateFetchFn fail = [](std::string_view, std::size_t)
     { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; };
-    CHECK(!engine::CheckForUpdateWithFetcher(fail, "0.4.1").ok);
+    CHECK_FALSE(engine::CheckForUpdateWithFetcher(fail, "0.4.1").ok);
     const engine::UpdateFetchFn bad_tag = [](std::string_view, std::size_t)
     {
         return engine::UpdateFetchResult{
             .ok = true, .body = Bytes(R"({"tag_name":"../bad"})"), .error = {}};
     };
-    CHECK(!engine::CheckForUpdateWithFetcher(bad_tag, "0.4.1").ok);
+    CHECK_FALSE(engine::CheckForUpdateWithFetcher(bad_tag, "0.4.1").ok);
 }
 
-void TestDownloadVerificationAndAllowlist()
+TEST_CASE("update_pipeline: download verification and allowlist")
 {
     const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
@@ -312,7 +335,8 @@ void TestDownloadVerificationAndAllowlist()
     };
     const std::filesystem::path work = MakeTempDir("download");
     const engine::UpdateDownload ok = engine::DownloadUpdateWithFetcher(check, work, true, fetch);
-    CHECK(ok.ok && std::filesystem::exists(ok.path));
+    CHECK(ok.ok);
+    CHECK(std::filesystem::exists(ok.path));
 
     engine::UpdateFetchFn bad_hash_fetch = fetch;
     bad_hash_fetch = [&](std::string_view url, std::size_t limit)
@@ -326,7 +350,7 @@ void TestDownloadVerificationAndAllowlist()
         }
         return fetch(url, limit);
     };
-    CHECK(!engine::DownloadUpdateWithFetcher(check, work, true, bad_hash_fetch).ok);
+    CHECK_FALSE(engine::DownloadUpdateWithFetcher(check, work, true, bad_hash_fetch).ok);
 
     engine::UpdateCheck bad_url = check;
     bad_url.asset_url = "https://evil.example/" + asset;
@@ -335,16 +359,16 @@ void TestDownloadVerificationAndAllowlist()
         CHECK(false);
         return engine::UpdateFetchResult{};
     };
-    CHECK(!engine::DownloadUpdateWithFetcher(bad_url, work, true, should_not_run).ok);
+    CHECK_FALSE(engine::DownloadUpdateWithFetcher(bad_url, work, true, should_not_run).ok);
     engine::UpdateCheck bad_size = check;
     bad_size.asset_size = fixture.bytes.size() + 1U;
-    CHECK(!engine::DownloadUpdateWithFetcher(bad_size, work, true, fetch).ok);
+    CHECK_FALSE(engine::DownloadUpdateWithFetcher(bad_size, work, true, fetch).ok);
     CHECK(engine::VerifySha256(fixture.bytes, fixture.sha));
-    CHECK(!engine::VerifySha256(fixture.bytes, std::string(64U, 'b')));
+    CHECK_FALSE(engine::VerifySha256(fixture.bytes, std::string(64U, 'b')));
     std::filesystem::remove_all(work);
 }
 
-void TestTarExtractionAndSafety()
+TEST_CASE("update_pipeline: tar extraction and path safety")
 {
     const FixtureArchive fixture = MakeTarFixture();
     const std::filesystem::path work = MakeTempDir("tar");
@@ -359,7 +383,11 @@ void TestTarExtractionAndSafety()
     CHECK(extracted.ok);
     CHECK(std::filesystem::exists(extracted.payload_dir / exe));
     const auto readme = core::ReadFileBytes(extracted.payload_dir / "README.md");
-    CHECK(readme && TextU8(*readme) == "release notes");
+    CHECK(readme.has_value());
+    if (readme)
+    {
+        CHECK(TextU8(*readme) == "release notes");
+    }
 
     std::vector<std::byte> evil_tar;
     AppendTarEntry(evil_tar, "../escape.txt", '0', kModeFile, "bad");
@@ -385,7 +413,7 @@ void TestTarExtractionAndSafety()
     std::filesystem::remove_all(work);
 }
 
-void TestZipExtraction()
+TEST_CASE("update_pipeline: zip extraction")
 {
     const std::filesystem::path work = MakeTempDir("zip");
     const auto archive_path = work / "update.zip";
@@ -396,24 +424,37 @@ void TestZipExtraction()
     if (archive != nullptr)
     {
         zip_source_t* source = zip_source_buffer(archive, content.data(), content.size(), 0);
-        CHECK(source != nullptr && zip_file_add(archive, name.c_str(), source, 0) >= 0);
+        CHECK(source != nullptr);
+        if (source != nullptr)
+        {
+            CHECK(zip_file_add(archive, name.c_str(), source, 0) >= 0);
+        }
         CHECK(zip_close(archive) == 0);
     }
     const engine::UpdateExtractResult extracted =
         engine::ExtractUpdateArchive(archive_path, work / "out");
-    CHECK(extracted.ok && extracted.payload_dir == work / "out");
+    CHECK(extracted.ok);
+    CHECK(extracted.payload_dir == work / "out");
     const auto binary = core::ReadFileBytes(work / "out" / name);
-    CHECK(binary && TextU8(*binary) == content);
+    CHECK(binary.has_value());
+    if (binary)
+    {
+        CHECK(TextU8(*binary) == content);
+    }
 
     zip_t* evil = OpenZipForWrite(work / "evil.zip");
     CHECK(evil != nullptr);
     if (evil != nullptr)
     {
         zip_source_t* source = zip_source_buffer(evil, "bad", 3U, 0);
-        CHECK(source != nullptr && zip_file_add(evil, "../evil.txt", source, 0) >= 0);
+        CHECK(source != nullptr);
+        if (source != nullptr)
+        {
+            CHECK(zip_file_add(evil, "../evil.txt", source, 0) >= 0);
+        }
         CHECK(zip_close(evil) == 0);
     }
-    CHECK(!engine::ExtractUpdateArchive(work / "evil.zip", work / "evil_out").ok);
+    CHECK_FALSE(engine::ExtractUpdateArchive(work / "evil.zip", work / "evil_out").ok);
 
     const FixtureArchive fixture = MakeZipFixture();
     const auto nested = work / "nested.zip";
@@ -423,12 +464,13 @@ void TestZipExtraction()
                                       fixture.bytes.size())));
     const engine::UpdateExtractResult nested_out =
         engine::ExtractUpdateArchive(nested, work / "nested_out");
-    CHECK(nested_out.ok && nested_out.payload_dir == work / "nested_out" / "bof3-enhanced-0.5.0");
+    CHECK(nested_out.ok);
+    CHECK(nested_out.payload_dir == work / "nested_out" / "bof3-enhanced-0.5.0");
     CHECK(std::filesystem::exists(nested_out.payload_dir / engine::ReleaseExecutableName()));
     std::filesystem::remove_all(work);
 }
 
-void TestStageUpdate()
+TEST_CASE("update_pipeline: stage update")
 {
     const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
@@ -458,7 +500,8 @@ void TestStageUpdate()
     const engine::UpdateStaged failed = engine::StageUpdate(
         check, work / "failed", [](std::string_view, std::size_t)
         { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; });
-    CHECK(!failed.ok && !failed.message.empty());
+    CHECK_FALSE(failed.ok);
+    CHECK_FALSE(failed.message.empty());
     std::filesystem::remove_all(work);
 }
 
@@ -524,13 +567,14 @@ void CheckRollbackAndBadPayload(const std::filesystem::path& install,
     CHECK(ReadText(install / "bof3.toml") == "keep=config");
     const std::filesystem::path bad_payload = MakeTempDir("bad_payload");
     WriteFile(bad_payload / "README.md", "no exe");
-    CHECK(!engine::PrepareStagedUpdate(install, bad_payload, install.string() + ".bad-new", backup)
-               .ok);
+    CHECK_FALSE(
+        engine::PrepareStagedUpdate(install, bad_payload, install.string() + ".bad-new", backup)
+            .ok);
     CHECK(ReadText(install / exe) == "old-binary");
     std::filesystem::remove_all(bad_payload);
 }
 
-void TestApplyPreserveRollback()
+TEST_CASE("update_pipeline: apply preserves files and rolls back")
 {
     const std::filesystem::path install = MakeTempDir("install");
     const std::filesystem::path payload = MakeTempDir("payload");
@@ -538,17 +582,22 @@ void TestApplyPreserveRollback()
     WriteApplyFixture(install, payload, exe);
     CHECK(std::filesystem::is_directory(install));
     const auto applied = engine::ApplyStagedUpdate(install, payload);
-    CHECK(applied.ok && applied.prepared && applied.needs_restart);
+    CHECK(applied.ok);
+    CHECK(applied.prepared);
+    CHECK(applied.needs_restart);
 #if CORE_PLATFORM_WINDOWS
-    CHECK(!applied.applied);
+    CHECK_FALSE(applied.applied);
     CHECK(ReadText(install / exe) == "old-binary");
     CHECK(std::filesystem::is_directory(applied.new_dir));
     CHECK(ReadText(applied.new_dir / exe) == "new-binary");
     CHECK(ReadText(applied.new_dir / "saves/slot.sav") == "keep-save");
     const auto committed =
         engine::CommitPreparedUpdate(install, applied.new_dir, applied.backup_dir);
-    CHECK(committed.ok && committed.prepared && committed.applied && committed.needs_restart);
-    CHECK(!std::filesystem::exists(applied.new_dir));
+    CHECK(committed.ok);
+    CHECK(committed.prepared);
+    CHECK(committed.applied);
+    CHECK(committed.needs_restart);
+    CHECK_FALSE(std::filesystem::exists(applied.new_dir));
 #else
     CHECK(applied.applied);
 #endif
@@ -633,34 +682,37 @@ WorkerPipelineFns MakeWorkerPipelineFns(WorkerPipeline& pipeline, const std::str
     return fns;
 }
 
-void TestWorkerCheckAndDownload()
+TEST_CASE("update_pipeline: worker check download flow")
 {
     const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
     WorkerPipeline pipeline;
     const WorkerPipelineFns fns = MakeWorkerPipelineFns(pipeline, asset, fixture.bytes.size());
     engine::UpdateWorker worker(fns.check, fns.stage, fns.apply, pipeline.work / "updates");
-    CHECK(!worker.RequestDownload());
+    CHECK_FALSE(worker.RequestDownload());
     CHECK(worker.RequestCheck("0.4.1"));
     std::vector<engine::UpdateWorkerResult> results;
     CHECK(worker.WaitForResult(results));
-    CHECK(results.front().kind == engine::UpdateTaskKind::Check && results.front().ok);
+    CHECK(results.front().kind == engine::UpdateTaskKind::Check);
+    CHECK(results.front().ok);
     CHECK(worker.RequestDownload());
     results.clear();
     CHECK(worker.WaitForResult(results));
-    CHECK(results.front().kind == engine::UpdateTaskKind::Download && results.front().ok &&
-          results.front().applied.applied);
+    CHECK(results.front().kind == engine::UpdateTaskKind::Download);
+    CHECK(results.front().ok);
+    CHECK(results.front().applied.applied);
     CHECK(worker.Phase() == engine::UpdatePhase::Ready);
-    CHECK(pipeline.stages.load() == 1 && pipeline.applies.load() == 1);
+    CHECK(pipeline.stages.load() == 1);
+    CHECK(pipeline.applies.load() == 1);
     worker.Shutdown();
-    CHECK(!worker.RequestCheck("0.4.1"));
-    CHECK(!worker.RequestDownload());
+    CHECK_FALSE(worker.RequestCheck("0.4.1"));
+    CHECK_FALSE(worker.RequestDownload());
     worker.WaitForShutdown();
-    CHECK(!worker.Busy());
+    CHECK_FALSE(worker.Busy());
     std::filesystem::remove_all(pipeline.work);
 }
 
-void TestWorkerShutdownNonBlocking()
+TEST_CASE("update_pipeline: worker shutdown non-blocking")
 {
     const std::filesystem::path work = MakeTempDir("worker_stop");
     BlockingCheckGate gate;
@@ -674,9 +726,9 @@ void TestWorkerShutdownNonBlocking()
     worker.Shutdown();
     {
         const std::scoped_lock lock(gate.mutex);
-        CHECK(!gate.finished);
+        CHECK_FALSE(gate.finished);
     }
-    CHECK(!worker.RequestCheck("0.4.1"));
+    CHECK_FALSE(worker.RequestCheck("0.4.1"));
     {
         const std::scoped_lock lock(gate.mutex);
         gate.release = true;
@@ -687,11 +739,11 @@ void TestWorkerShutdownNonBlocking()
         const std::scoped_lock lock(gate.mutex);
         CHECK(gate.finished);
     }
-    CHECK(!worker.Busy());
+    CHECK_FALSE(worker.Busy());
     std::filesystem::remove_all(work);
 }
 
-void TestWorkerDestroyedWhileBlocked()
+TEST_CASE("update_pipeline: worker destroyed while blocked")
 {
     const std::filesystem::path work = MakeTempDir("worker_destroy");
     auto gate = std::make_shared<BlockingCheckGate>();
@@ -704,7 +756,7 @@ void TestWorkerDestroyedWhileBlocked()
     }
     {
         const std::scoped_lock lock(gate->mutex);
-        CHECK(!gate->finished);
+        CHECK_FALSE(gate->finished);
         gate->release = true;
     }
     gate->cv.notify_all();
@@ -715,24 +767,4 @@ void TestWorkerDestroyedWhileBlocked()
     }
     std::filesystem::remove_all(work);
 }
-
-void TestWorkerFlowAndShutdown()
-{
-    TestWorkerCheckAndDownload();
-    TestWorkerShutdownNonBlocking();
-    TestWorkerDestroyedWhileBlocked();
-}
-
-} // namespace
-
-int main()
-{
-    TestReleaseCheckParsing();
-    TestDownloadVerificationAndAllowlist();
-    TestTarExtractionAndSafety();
-    TestZipExtraction();
-    TestStageUpdate();
-    TestApplyPreserveRollback();
-    TestWorkerFlowAndShutdown();
-    return g_failures == 0 ? 0 : 1;
 }
