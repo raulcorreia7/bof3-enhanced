@@ -22,6 +22,7 @@ set(_engine_sources
     settings/settings_meta.cpp
     settings/settings_scene.cpp
     settings/settings_table.cpp
+    settings/settings_updates.cpp
     worker.cpp
 )
 
@@ -56,12 +57,14 @@ set(_engine_headers
     settings/settings_meta.h
     settings/settings_table.h
     update.h
+    update_worker.h
     utf8.h
     worker.h
 )
 
 if(BOF3_PK4 AND BOF3_ENHANCED AND BOF3_HAS_SDL)
-    list(APPEND _engine_sources update.cpp)
+    list(APPEND _engine_sources update.cpp update_archive.cpp update_apply.cpp
+        update_worker.cpp)
 endif()
 
 if(BOF3_HAS_SDL)
@@ -157,6 +160,9 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         target_compile_definitions(bof3_engine PUBLIC BOF3_MOD_MANAGER=1)
     endif()
     target_link_libraries(bof3_engine PRIVATE libzip::zip)
+    if(TARGET ZLIB::ZLIB)
+        target_link_libraries(bof3_engine PRIVATE ZLIB::ZLIB)
+    endif()
     target_compile_definitions(bof3_engine PUBLIC BOF3_PK4=1)
     install(FILES "${PROJECT_SOURCE_DIR}/docs/packs.md" "${PROJECT_SOURCE_DIR}/docs/localization.md"
         DESTINATION docs COMPONENT enhanced)

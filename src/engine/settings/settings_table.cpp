@@ -138,10 +138,10 @@ constexpr std::array<LookPresetSpec, 11> kLookPresets = {{
 
 std::vector<SettingSpec> BuildCombinedSettingsTable()
 {
-    const std::array<std::span<const SettingSpec>, 5> groups = {
+    const std::array<std::span<const SettingSpec>, 6> groups = {
         settings_detail::DisplaySettings(),  settings_detail::SceneSettings(),
         settings_detail::AudioSettings(),    settings_detail::CheatsSettings(),
-        settings_detail::GameplaySettings(),
+        settings_detail::GameplaySettings(), settings_detail::UpdatesSettings(),
     };
     std::size_t total = 0U;
     for (const auto group : groups)
