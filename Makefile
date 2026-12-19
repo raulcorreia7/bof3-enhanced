@@ -156,14 +156,16 @@ format-check:
 
 format: ## Format C++, Python and Markdown; CHECK=1 only verifies.
 ifeq ($(CHECK),1)
-	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
-		xargs -0 -r $(CLANG_FORMAT) --dry-run --Werror
+	@CF=$$(uvx --quiet --from clang-format@20.1.8 python -c 'import shutil; print(shutil.which("clang-format") or "")'); \
+	git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
+		xargs -0 -r -P $(JOBS) -n 32 $${CF:-$(CLANG_FORMAT)} --dry-run --Werror
 	$(RUFF) format --check $(PY_SOURCES)
 	$(RUFF) check $(PY_SOURCES)
 	$(MDFORMAT) --check --wrap 100 $(MD_SOURCES)
 else
-	@git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
-		xargs -0 -r $(CLANG_FORMAT) -i
+	@CF=$$(uvx --quiet --from clang-format@20.1.8 python -c 'import shutil; print(shutil.which("clang-format") or "")'); \
+	git ls-files -z 'src/*.c' 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | \
+		xargs -0 -r -P $(JOBS) -n 32 $${CF:-$(CLANG_FORMAT)} -i
 	$(RUFF) format $(PY_SOURCES)
 	$(RUFF) check --fix $(PY_SOURCES)
 	$(MDFORMAT) --wrap 100 $(MD_SOURCES)
