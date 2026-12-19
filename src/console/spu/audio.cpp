@@ -82,7 +82,7 @@ void PullSpuSamples(std::int16_t* dst, int frames)
 
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
 {
-    BOF3_ZONE_SCOPED_N("SPU::PumpVBlank");
+    CORE_ZONE_SCOPED_N("SPU::PumpVBlank");
     const int frames = FramesForOneVBlank();
     out.resize(static_cast<std::size_t>(frames) * kChannels);
     PullSpuSamples(out.data(), frames);

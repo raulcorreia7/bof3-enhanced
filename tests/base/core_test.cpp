@@ -236,7 +236,7 @@ void TestAsyncLog()
     u::Log::SetStderr(true);
 }
 
-void TestLogChannelsAndLazyMacros()
+void TestLogChannelsAndDirectCalls()
 {
     u::Log::SetStderr(false);
     u::Log::ClearChannelLevels();
@@ -246,18 +246,9 @@ void TestLogChannelsAndLazyMacros()
     CHECK(!u::Log::ShouldLog(u::LogLevel::Error, "spu"));
     CHECK(!u::Log::ShouldLog(u::LogLevel::Info, "other"));
 
-    int evals = 0;
-    constexpr int kProbeValue = 42;
-    auto probe = [&]()
-    {
-        ++evals;
-        return kProbeValue;
-    };
-    BOF3_LOG_INFO("other", "skip {}", probe());
-    BOF3_LOG_ERROR("spu", "skip {}", probe());
-    CHECK(evals == 0);
-    BOF3_LOG_DEBUG("cd", "emit {}", probe());
-    CHECK(evals == 1);
+    u::Log::Info("other", "skip {}", 42);
+    u::Log::Error("spu", "skip {}", 42);
+    u::Log::Debug("cd", "emit {}", 42);
     u::Log::ClearChannelLevels();
     u::Log::SetStderr(true);
 }
@@ -502,7 +493,7 @@ int main()
     core::test::TestStringsAndFs();
     core::test::TestRaii();
     core::test::TestAsyncLog();
-    core::test::TestLogChannelsAndLazyMacros();
+    core::test::TestLogChannelsAndDirectCalls();
     core::test::TestLogRingAndRotation();
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();

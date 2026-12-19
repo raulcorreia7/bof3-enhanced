@@ -65,7 +65,7 @@ struct ToggleMaskState
     {
         if (id < 0 || id >= max_id)
         {
-            BOF3_LOG_WARN("hooks", "ignoring out-of-range user toggle id={}", id);
+            core::Log::Warn("hooks", "ignoring out-of-range user toggle id={}", id);
             return;
         }
         const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
@@ -76,7 +76,7 @@ struct ToggleMaskState
     {
         if (id < 0 || id >= max_id)
         {
-            BOF3_LOG_WARN("hooks", "ignoring out-of-range mod toggle id={}", id);
+            core::Log::Warn("hooks", "ignoring out-of-range mod toggle id={}", id);
             return;
         }
         const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
@@ -234,7 +234,7 @@ struct HookRegistry
         const auto index = static_cast<std::size_t>(slot);
         if (index >= kHookSlotCount)
         {
-            BOF3_LOG_WARN("hooks", "ignoring out-of-range hook slot={}", index);
+            core::Log::Warn("hooks", "ignoring out-of-range hook slot={}", index);
             return;
         }
         const auto bit = static_cast<std::uint8_t>(1U << index);
@@ -244,19 +244,19 @@ struct HookRegistry
                                              : static_cast<std::uint8_t>(active_value_mask & ~bit);
         active_event_mask = event != nullptr ? static_cast<std::uint8_t>(active_event_mask | bit)
                                              : static_cast<std::uint8_t>(active_event_mask & ~bit);
-        BOF3_LOG_DEBUG("hooks", "slot={} value={} event={}", index, value != nullptr,
-                       event != nullptr);
+        core::Log::Debug("hooks", "slot={} value={} event={}", index, value != nullptr,
+                         event != nullptr);
     }
 
     void SetFunc(int func_id, game::HookFuncFn fn) noexcept
     {
         if (func_id < 0 || func_id >= game::kMaxHookFuncId)
         {
-            BOF3_LOG_WARN("hooks", "ignoring out-of-range func hook id={}", func_id);
+            core::Log::Warn("hooks", "ignoring out-of-range func hook id={}", func_id);
             return;
         }
         funcs[static_cast<std::size_t>(func_id)].fn = fn;
-        BOF3_LOG_DEBUG("hooks", "func_id={} bound={}", func_id, fn != nullptr);
+        core::Log::Debug("hooks", "func_id={} bound={}", func_id, fn != nullptr);
     }
 
     void ClearFuncs() noexcept
@@ -461,7 +461,7 @@ namespace game
 void SetVanillaMode(bool vanilla) noexcept
 {
     s_hooks.vanilla = vanilla;
-    BOF3_LOG_DEBUG("hooks", "vanilla_mode={}", vanilla);
+    core::Log::Debug("hooks", "vanilla_mode={}", vanilla);
 }
 
 bool IsVanillaMode() noexcept
@@ -477,13 +477,13 @@ void SetTextPresentation(TextPresentation* presentation) noexcept
 void SetHookFix(int fix_id, bool enabled) noexcept
 {
     s_hooks.fixes.SetUser(fix_id, kMaxHookFixId, enabled);
-    BOF3_LOG_DEBUG("hooks", "fix id={} user_enabled={}", fix_id, enabled);
+    core::Log::Debug("hooks", "fix id={} user_enabled={}", fix_id, enabled);
 }
 
 void SetModHookFix(int fix_id, bool enabled) noexcept
 {
     s_hooks.fixes.SetMod(fix_id, kMaxHookFixId, enabled);
-    BOF3_LOG_DEBUG("hooks", "fix id={} mod_enabled={}", fix_id, enabled);
+    core::Log::Debug("hooks", "fix id={} mod_enabled={}", fix_id, enabled);
 }
 
 void ClearAllHookFixes() noexcept
@@ -494,13 +494,13 @@ void ClearAllHookFixes() noexcept
 void SetHookFeature(int feature_id, bool enabled) noexcept
 {
     s_hooks.features.SetUser(feature_id, kMaxHookFeatureId, enabled);
-    BOF3_LOG_DEBUG("hooks", "feature id={} user_enabled={}", feature_id, enabled);
+    core::Log::Debug("hooks", "feature id={} user_enabled={}", feature_id, enabled);
 }
 
 void SetModHookFeature(int feature_id, bool enabled) noexcept
 {
     s_hooks.features.SetMod(feature_id, kMaxHookFeatureId, enabled);
-    BOF3_LOG_DEBUG("hooks", "feature id={} mod_enabled={}", feature_id, enabled);
+    core::Log::Debug("hooks", "feature id={} mod_enabled={}", feature_id, enabled);
 }
 
 void ClearAllHookFeatures() noexcept
@@ -512,7 +512,7 @@ void ClearModHookOverrides() noexcept
 {
     s_hooks.fixes.ClearMod();
     s_hooks.features.ClearMod();
-    BOF3_LOG_DEBUG("hooks", "cleared mod fix/feature overrides");
+    core::Log::Debug("hooks", "cleared mod fix/feature overrides");
 }
 
 void SetItemRollbackFix(bool enabled) noexcept
@@ -690,7 +690,7 @@ void RegisterScriptOpcode(int op, HookScriptOpcodeFn fn) noexcept
 {
     if (op < 0 || op >= kMaxScriptOpcode)
     {
-        BOF3_LOG_WARN("hooks", "ignoring out-of-range script opcode={}", op);
+        core::Log::Warn("hooks", "ignoring out-of-range script opcode={}", op);
         return;
     }
     s_hooks.script_opcodes[static_cast<std::size_t>(op)] = fn;
@@ -946,7 +946,7 @@ extern "C"
             va_end(copy);
         }
         va_end(context);
-        BOF3_LOG_TRACE("hooks", "value id={} in={} out={}", id, value, current);
+        core::Log::Trace("hooks", "value id={} in={} out={}", id, value, current);
         return current;
     }
 
@@ -990,7 +990,7 @@ extern "C"
             va_end(copy);
         }
         va_end(context);
-        BOF3_LOG_TRACE("hooks", "event id={} result={}", id, combined);
+        core::Log::Trace("hooks", "event id={} result={}", id, combined);
         return combined;
     }
 
@@ -1012,8 +1012,8 @@ extern "C"
         const int handled = handler(id, out_ret, args);
         va_end(args);
         s_hooks.in_func[index] = false;
-        BOF3_LOG_TRACE("hooks", "func id={} handled={} ret={}", id, handled,
-                       out_ret != nullptr ? *out_ret : 0);
+        core::Log::Trace("hooks", "func id={} handled={} ret={}", id, handled,
+                         out_ret != nullptr ? *out_ret : 0);
         return handled;
     }
 
