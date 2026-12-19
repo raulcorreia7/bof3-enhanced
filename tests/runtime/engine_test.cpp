@@ -1112,6 +1112,10 @@ void CheckCuratedScenePresets()
     constexpr std::array<std::string_view, 3> kCore = {"vanilla", "crisp_hd", "hd2d_warm"};
     const auto* spec = FindSetting("video.scene_preset");
     CHECK(spec != nullptr);
+    if (spec == nullptr)
+    {
+        return;
+    }
     for (std::size_t i = 0; i < kCore.size(); ++i)
     {
         Settings preset_s{};
@@ -1221,7 +1225,10 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=true"));
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=false"));
     CHECK(invalid_motion.motion_interpolation == 0);
+}
 
+void CheckScenePresetAtmosphereDefaults()
+{
     for (const std::string_view preset : {"crisp_hd", "hd2d_warm"})
     {
         Settings s{};
@@ -1245,6 +1252,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
 void CheckSceneLighting(const fs::path& folder)
 {
     CheckSmartPolicyAndMotionModes(folder);
+    CheckScenePresetAtmosphereDefaults();
     const auto file = folder / "lighting.toml";
     CheckSceneLightingRoundTrip(file);
     std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
