@@ -103,7 +103,7 @@ struct SkinSfxClip
     [[nodiscard]] bool Valid() const noexcept { return sample_rate > 0U && !pcm.empty(); }
 };
 
-struct BakedUiSkin
+struct BakedUISkin
 {
     int width = 0;
     int height = 0;
@@ -140,13 +140,13 @@ struct BakedUiSkin
     }
 };
 
-class IUiSkinProvider
+class IUISkinProvider
 {
 public:
-    virtual ~IUiSkinProvider() = default;
+    virtual ~IUISkinProvider() = default;
 
     [[nodiscard]] virtual std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const = 0;
-    [[nodiscard]] virtual bool Bake(psx::IDiscSource& disc, BakedUiSkin& out) const = 0;
+    [[nodiscard]] virtual bool Bake(psx::IDiscSource& disc, BakedUISkin& out) const = 0;
 };
 
 } // namespace machine

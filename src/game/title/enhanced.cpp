@@ -120,7 +120,7 @@ machine::Game EnhancedGame()
     game.connect_text = &ConnectText;
 #endif
     game.apply_text_fixes = &ApplyDesertDirections;
-    game.ui_skin = &Bof3UiSkinProvider();
+    game.ui_skin = &Bof3UISkinProvider();
     ConnectTitleMenu(game);
 #ifdef BOF3_WITH_SIM
     game.sim_setup = SimSetupAdapter();

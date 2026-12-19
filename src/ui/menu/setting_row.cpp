@@ -1,0 +1,364 @@
+#include "ui/menu/setting_row.h"
+
+#include "engine/localization.h"
+#include "engine/settings/options.h"
+#include "engine/settings/settings_meta.h"
+#include "engine/settings/settings_table.h"
+#include "ui/screens/menu.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine::ui
+{
+namespace
+{
+
+constexpr float kPercentF = 100.0F;
+
+std::vector<DynamicChoice> EffectiveDynamicChoices(const SettingSpec& spec, const Settings& st,
+                                                   const DynamicChoicesRegistry* registry)
+{
+    std::vector<DynamicChoice> choices =
+        registry != nullptr ? registry->Resolve(spec) : std::vector<DynamicChoice>{};
+    if (choices.empty())
+    {
+        choices.push_back({"", "Default"});
+    }
+    const std::string cur = spec.get_string != nullptr ? spec.get_string(st) : std::string{};
+    if (!cur.empty() &&
+        std::ranges::none_of(choices, [&](const DynamicChoice& c) { return c.config_name == cur; }))
+    {
+        choices.push_back({cur, cur + " (unavailable)"});
+    }
+    return choices;
+}
+
+Row DynamicChoiceRow(const SettingSpec& spec, Settings& st, const DynamicChoicesRegistry* registry)
+{
+    const std::vector<DynamicChoice> choices = EffectiveDynamicChoices(spec, st, registry);
+    std::vector<std::string> labels;
+    labels.reserve(choices.size());
+    for (const DynamicChoice& c : choices)
+    {
+        labels.push_back(c.label);
+    }
+    return Choice(
+        std::string(spec.label), std::move(labels),
+        [&st, &spec, choices]()
+        {
+            const std::string val =
+                spec.get_string != nullptr ? spec.get_string(st) : std::string{};
+            const auto it = std::ranges::find_if(choices, [&](const DynamicChoice& c)
+                                                 { return c.config_name == val; });
+            return it == choices.end() ? 0 : static_cast<int>(it - choices.begin());
+        },
+        [&st, &spec, choices](int idx)
+        {
+            if (spec.set_string != nullptr && idx >= 0 && std::cmp_less(idx, choices.size()))
+            {
+                spec.set_string(st, choices[static_cast<std::size_t>(idx)].config_name);
+            }
+        },
+        std::string(spec.help));
+}
+
+Row BoolRow(const SettingSpec& spec, Settings& st)
+{
+    Row row = Choice(
+        std::string(spec.label), {"Off", "On"},
+        [&st, &spec] { return (spec.get_bool != nullptr && spec.get_bool(st)) ? 1 : 0; },
+        [&st, &spec](int v)
+        {
+            if (spec.set_bool != nullptr)
+            {
+                spec.set_bool(st, v != 0);
+            }
+        },
+        std::string(spec.help));
+    row.toggle = true;
+    return row;
+}
+
+Row ChoiceRow(const SettingSpec& spec, Settings& st)
+{
+    std::vector<std::string> opts;
+    opts.reserve(spec.choices.size());
+    for (const ChoiceOption& c : spec.choices)
+    {
+        opts.emplace_back(c.label);
+    }
+    auto row = Choice(
+        std::string(spec.label), std::move(opts),
+        [&st, &spec]
+        {
+            return ChoiceIndexForValue(spec, spec.get_int != nullptr ? spec.get_int(st)
+                                                                     : spec.default_int);
+        },
+        [&st, &spec](int idx)
+        {
+            if (spec.set_int != nullptr)
+            {
+                spec.set_int(st, ChoiceValueForIndex(spec, idx));
+            }
+        },
+        std::string(spec.help));
+    // Custom describes manual edits; keep its label without a no-op preset step.
+    constexpr std::array<std::string_view, 2> kPresets{"video.look_preset", "video.scene_preset"};
+    if (std::ranges::contains(kPresets, spec.id))
+    {
+        --row.max;
+    }
+    return row;
+}
+
+Row RangeRow(const SettingSpec& spec, Settings& st)
+{
+    if (spec.type == SettingType::IntRange)
+    {
+        return Slider(
+            std::string(spec.label), spec.int_min, spec.int_max, spec.int_step,
+            std::string(spec.unit),
+            [&st, &spec] { return spec.get_int != nullptr ? spec.get_int(st) : spec.default_int; },
+            [&st, &spec](int v)
+            {
+                if (spec.set_int != nullptr)
+                {
+                    spec.set_int(st, v);
+                }
+            },
+            std::string(spec.help));
+    }
+    return Slider(
+        std::string(spec.label), static_cast<int>(std::lround(spec.float_min * kPercentF)),
+        static_cast<int>(std::lround(spec.float_max * kPercentF)),
+        static_cast<int>(std::lround(spec.float_step * kPercentF)), std::string(spec.unit),
+        [&st, &spec]
+        {
+            const float v = spec.get_float != nullptr ? spec.get_float(st) : spec.default_float;
+            return static_cast<int>(std::lround(v * kPercentF));
+        },
+        [&st, &spec](int v)
+        {
+            if (spec.set_float != nullptr)
+            {
+                spec.set_float(st, static_cast<float>(v) / kPercentF);
+            }
+        },
+        std::string(spec.help));
+}
+
+std::string_view LocalizedSettingText(const Localization& localization, const SettingSpec& spec,
+                                      std::string_view suffix, std::string_view fallback)
+{
+    const std::string primary = SettingTextId(spec.id).append(suffix);
+    if (spec.alias_id.empty())
+    {
+        return localization.Text(primary, fallback);
+    }
+    const std::string alias = SettingTextId(spec.alias_id).append(suffix);
+    return localization.Text(primary, localization.Text(alias, fallback));
+}
+
+} // namespace
+
+bool HasRealChoice(const SettingSpec& spec, const Settings& st,
+                   const DynamicChoicesRegistry* choices)
+{
+    if (spec.type == SettingType::Choice)
+    {
+        return spec.choices.size() > 1U;
+    }
+    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    {
+        return EffectiveDynamicChoices(spec, st, choices).size() > 1U;
+    }
+    return true;
+}
+
+std::vector<std::string> SettingBadges(const SettingSpec& spec, bool assists_locked)
+{
+    std::vector<std::string> badges;
+    if (spec.restart_required || spec.apply_mode == ApplyMode::Restart)
+    {
+        badges.emplace_back("Requires Restart");
+    }
+    else if (spec.apply_mode == ApplyMode::OnQuit)
+    {
+        badges.emplace_back("On Exit");
+    }
+    if (spec.advanced)
+    {
+        badges.emplace_back("Advanced");
+    }
+    if (spec.cheat)
+    {
+        badges.emplace_back(assists_locked ? "Hardcore Locked" : "Cheat");
+    }
+    if (spec.hardcore_locked && !spec.cheat && assists_locked)
+    {
+        badges.emplace_back("Hardcore Locked");
+    }
+    if (spec.experimental)
+    {
+        badges.emplace_back("Experimental");
+    }
+    return badges;
+}
+
+Row MakeSettingRow(const SettingSpec& spec, Settings& st, const DynamicChoicesRegistry* choices,
+                   const SettingRowFlags& flags)
+{
+    Row row = [&]() -> Row
+    {
+        if (spec.type == SettingType::Bool)
+        {
+            return BoolRow(spec, st);
+        }
+        if (spec.type == SettingType::Choice)
+        {
+            return ChoiceRow(spec, st);
+        }
+        if (spec.type == SettingType::String && spec.has_dynamic_choices)
+        {
+            return DynamicChoiceRow(spec, st, choices);
+        }
+        if (spec.type == SettingType::IntRange || spec.type == SettingType::FloatRange)
+        {
+            return RangeRow(spec, st);
+        }
+        Row header;
+        header.kind = Row::Kind::Header;
+        header.label = std::string(spec.label);
+        return header;
+    }();
+    row.id = spec.id;
+    row.setting_id = spec.id;
+    row.enabled = flags.enabled;
+    row.visible = true;
+    row.badges = SettingBadges(spec, flags.assists_locked);
+    if (!spec.menu_help.empty())
+    {
+        row.help = spec.menu_help;
+    }
+    return row;
+}
+
+std::string SettingTextId(std::string_view setting_id)
+{
+    return std::string("setting.").append(setting_id);
+}
+
+void LocalizeSettingRows(const Localization& localization, std::span<Row> rows)
+{
+    for (Row& row : rows)
+    {
+        if (row.setting_id.empty())
+        {
+            continue;
+        }
+        const auto* spec = FindSetting(row.setting_id);
+        if (spec == nullptr)
+        {
+            continue;
+        }
+        row.label = LocalizedSettingText(localization, *spec, ".label", row.label);
+        row.help = LocalizedSettingText(localization, *spec, ".help", row.help);
+        if (spec->type == SettingType::Bool && row.options.size() == 2U)
+        {
+            row.options.front() = localization.Text("value.off", row.options.front());
+            row.options.back() = localization.Text("value.on", row.options.back());
+        }
+        for (std::size_t i = 0U; i < std::min(spec->choices.size(), row.options.size()); ++i)
+        {
+            const std::string suffix = std::string(".choice.").append(spec->choices[i].config_name);
+            row.options[i] = LocalizedSettingText(localization, *spec, suffix, row.options[i]);
+        }
+    }
+}
+
+bool IsSettingModified(const SettingSpec& spec, const Settings& st)
+{
+    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
+    {
+        return spec.get_bool(st) != spec.default_bool;
+    }
+    if ((spec.type == SettingType::Choice || spec.type == SettingType::IntRange) &&
+        spec.get_int != nullptr)
+    {
+        return spec.get_int(st) != spec.default_int;
+    }
+    if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
+    {
+        constexpr float kEpsilon = 0.01F;
+        return std::fabs(spec.get_float(st) - spec.default_float) > kEpsilon;
+    }
+    if (spec.type == SettingType::String && spec.get_string != nullptr)
+    {
+        return spec.get_string(st) != spec.default_string;
+    }
+    if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
+    {
+        return !spec.get_string_list(st).empty();
+    }
+    return false;
+}
+
+void ApplySettingPreset(const SettingPreset& preset, Settings& st)
+{
+    for (const SettingPresetOverride& override_value : preset.overrides)
+    {
+        const SettingSpec* spec = FindSetting(override_value.setting_id);
+        if (spec == nullptr)
+        {
+            continue;
+        }
+        if (spec->type == SettingType::Bool && spec->set_bool != nullptr)
+        {
+            spec->set_bool(st, override_value.value != 0);
+        }
+        else if ((spec->type == SettingType::Choice || spec->type == SettingType::IntRange) &&
+                 spec->set_int != nullptr)
+        {
+            spec->set_int(st, override_value.value);
+        }
+        else if (spec->type == SettingType::FloatRange && spec->set_float != nullptr)
+        {
+            spec->set_float(st, static_cast<float>(override_value.value) / kPercentF);
+        }
+    }
+}
+
+void ResetSettingToDefault(const SettingSpec& spec, Settings& st)
+{
+    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    {
+        spec.set_bool(st, spec.default_bool);
+    }
+    else if ((spec.type == SettingType::Choice || spec.type == SettingType::IntRange) &&
+             spec.set_int != nullptr)
+    {
+        spec.set_int(st, spec.default_int);
+    }
+    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    {
+        spec.set_float(st, spec.default_float);
+    }
+    else if (spec.type == SettingType::String && spec.set_string != nullptr)
+    {
+        spec.set_string(st, spec.default_string);
+    }
+    else if (spec.type == SettingType::StringList && spec.set_string_list != nullptr)
+    {
+        spec.set_string_list(st, {});
+    }
+}
+
+} // namespace engine::ui

@@ -28,6 +28,7 @@
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/pocket_guide.h"
+#include "ui/screens/settings_internal.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
@@ -201,7 +202,7 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     UpdateWarnings(ov, now_ns);
 }
 
-bool NeedsOverlayUi(const OverlayState& ov) noexcept
+bool NeedsOverlayUI(const OverlayState& ov) noexcept
 {
     if (ov.cfg.script_hud_visible && ov.cfg.script_hud_visible())
     {
@@ -449,7 +450,7 @@ void DrawIntroFade(const OverlayState& ov)
     c.Fill(c.Frame().Window(), ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, alpha)));
 }
 
-void DrawFlashDamp(const OverlayState& ov, const ui::UiFrame& frame, const Settings* st)
+void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Settings* st)
 {
     if (st == nullptr || !st->flash_reduction)
     {
@@ -536,7 +537,7 @@ void PollGameNotices(OverlayState& ov)
     }
 }
 
-void DrawScriptHud(OverlayState& ov, const ui::UiFrame& frame)
+void DrawScriptHud(OverlayState& ov, const ui::UIFrame& frame)
 {
     if (ov.mode == OverlayMode::Hidden && ov.cfg.script_hud && ov.cfg.script_hud_visible &&
         ov.cfg.script_hud_visible())
@@ -551,7 +552,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false)
     {
         return;
     }
-    const ui::UiFrame frame = overlay_detail::CurrentFrame(ov);
+    const ui::UIFrame frame = overlay_detail::CurrentFrame(ov);
     const Settings* st = ov.cfg.settings;
     DrawFlashDamp(ov, frame, st);
     DrawIntroFade(ov);
@@ -562,7 +563,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false)
         return;
     }
     overlay_detail::EnsureSkinAtlasLoaded(ov);
-    const theme::UiTheme ui_theme = overlay_detail::ActiveTheme(ov);
+    const theme::UITheme ui_theme = overlay_detail::ActiveTheme(ov);
     RewindBarViewData rewind{};
     if (ov.mode == OverlayMode::RewindBar)
     {
@@ -648,20 +649,63 @@ void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
     }
 }
 
-void ShowForcedCaptureSubView(OverlayState& ov, ui::SubViewKind sub)
-{
-    if (sub == ui::SubViewKind::CheatsBattle || sub == ui::SubViewKind::CheatsLevelLock)
-    {
-        ov.menu.ShowSubView(ui::SubViewKind::Boosters);
-        ov.menu.ShowSubView(sub, ui::SubViewKind::Boosters);
-        return;
-    }
-    ov.menu.ShowSubView(sub);
-}
-
 bool SaveStatesRouteBlocked(std::string_view route) noexcept
 {
     return !engine::kSaveStatesEnabled && route == "saves";
+}
+
+struct CaptureRoute
+{
+    std::string_view name;
+    std::string_view tab;
+    std::string_view page;
+    bool adv;
+};
+
+constexpr std::array<CaptureRoute, 17> kCaptureRoutes = {{
+    {"gameplay", "gameplay", "gameplay", false},
+    {"display", "display", "display", false},
+    {"experimental", "display", "display.experimental", false},
+    {"display_adv", "display", "display.filters", false},
+    {"sound", "audio", "audio", false},
+    {"sound_adv", "audio", "audio", false},
+    {"controls", "controls", "controls", false},
+    {"developer", "system", "system.developer", false},
+    {"saves", "play", "play.save_states", false},
+    {"boosters", "gameplay", "gameplay.cheats", false},
+    {"cheats_battle", "gameplay", "cheats.battle", false},
+    {"cheats_level_lock", "gameplay", "cheats.level_lock", false},
+    {"qol", "gameplay", "gameplay.qol", false},
+    {"party_editor", "gameplay", "gameplay.party_editor", false},
+    {"memcards", "play", "play.memory_cards", false},
+    {"mods", "system", "system.mods", false},
+    {"radial_slots", "controls", "controls.radial", false},
+}};
+
+const CaptureRoute* FindCaptureRoute(std::string_view name)
+{
+    const auto* const it = std::ranges::find(kCaptureRoutes, name, &CaptureRoute::name);
+    return it == kCaptureRoutes.end() ? nullptr : &*it;
+}
+
+void ApplyCaptureRoute(OverlayState& ov, const CaptureRoute& route)
+{
+    if (route.name == "developer" && ov.cfg.settings != nullptr)
+    {
+        ov.cfg.settings->developer_mode = true;
+    }
+    if (route.page != route.tab)
+    {
+        overlay_detail::NavigateMenuPage(ov, route.page);
+    }
+    else
+    {
+        ov.menu.SetTab(route.tab, route.tab);
+    }
+    if (route.adv)
+    {
+        ov.menu.expanders[std::string(route.page) + ":advanced"] = true;
+    }
 }
 
 void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
@@ -670,49 +714,12 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     {
         return;
     }
-
-    struct CaptureRoute
-    {
-        std::string_view name;
-        OverlayTab tab;
-        ui::SubViewKind sub;
-        bool adv;
-    };
-
-    static constexpr std::array<CaptureRoute, 17> kRoutes = {{
-        {"gameplay", OverlayTab::Gameplay, ui::SubViewKind::None, false},
-        {"display", OverlayTab::Display, ui::SubViewKind::None, false},
-        {"experimental", OverlayTab::Display, ui::SubViewKind::DisplayExperimental, false},
-        {"display_adv", OverlayTab::Display, ui::SubViewKind::DisplayFilters, false},
-        {"sound", OverlayTab::Sound, ui::SubViewKind::None, false},
-        {"sound_adv", OverlayTab::Sound, ui::SubViewKind::None, false},
-        {"controls", OverlayTab::Controls, ui::SubViewKind::None, false},
-        {"developer", OverlayTab::Developer, ui::SubViewKind::None, false},
-        {"saves", OverlayTab::Play, ui::SubViewKind::SaveStates, false},
-        {"boosters", OverlayTab::Gameplay, ui::SubViewKind::Boosters, false},
-        {"cheats_battle", OverlayTab::Gameplay, ui::SubViewKind::CheatsBattle, false},
-        {"cheats_level_lock", OverlayTab::Gameplay, ui::SubViewKind::CheatsLevelLock, false},
-        {"qol", OverlayTab::Gameplay, ui::SubViewKind::QualityOfLife, false},
-        {"party_editor", OverlayTab::Gameplay, ui::SubViewKind::PartyEditor, false},
-        {"memcards", OverlayTab::Gameplay, ui::SubViewKind::MemoryCards, false},
-        {"mods", OverlayTab::Play, ui::SubViewKind::Mods, false},
-        {"radial_slots", OverlayTab::Controls, ui::SubViewKind::RadialSlots, false},
-    }};
     ov.menu_alpha = 1.0F;
     ov.menu.ResetTransientOnClose();
-    ov.menu.tab = static_cast<int>(OverlayTab::Play);
-
-    ov.menu.focus.fill(0);
-    ov.menu.scroll.fill(0.0F);
-    for (const CaptureRoute& r : kRoutes)
+    ov.menu.histories.clear();
+    if (const CaptureRoute* route = FindCaptureRoute(s); route != nullptr)
     {
-        if (s == r.name)
-        {
-            ov.menu.tab = static_cast<int>(r.tab);
-            ShowForcedCaptureSubView(ov, r.sub);
-            ov.menu.advanced_open[static_cast<std::size_t>(r.tab)] = r.adv;
-            return;
-        }
+        ApplyCaptureRoute(ov, *route);
     }
 }
 
@@ -966,7 +973,7 @@ void OnOverlayFrame(OverlayState& ov)
     {
         overlay_detail::SaveCurrentKeybindings(ov);
     }
-    if ((!ov.gpu_ready && (!NeedsOverlayUi(ov) || !EnsureOverlayBackend(ov))) ||
+    if ((!ov.gpu_ready && (!NeedsOverlayUI(ov) || !EnsureOverlayBackend(ov))) ||
         ov.active_backend == nullptr)
     {
         return;
@@ -1222,15 +1229,15 @@ void SetMode(OverlayState& ov, OverlayMode next)
     if (prev == OverlayMode::Hidden && next != OverlayMode::Hidden)
     {
         EnsureSkinAtlasLoaded(ov);
-        PlayUiSfx(ov, machine::SkinSfxId::Open);
+        PlayUISfx(ov, machine::SkinSfxId::Open);
     }
     else if (prev != OverlayMode::Hidden && next == OverlayMode::Hidden)
     {
-        PlayUiSfx(ov, machine::SkinSfxId::Cancel);
+        PlayUISfx(ov, machine::SkinSfxId::Cancel);
     }
 }
 
-void OpenMenuOnTab(OverlayState& ov, OverlayTab tab)
+void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id)
 {
     EnsureSkinAtlasLoaded(ov);
     ov.menu.ResetTransientOnClose();
@@ -1238,9 +1245,7 @@ void OpenMenuOnTab(OverlayState& ov, OverlayTab tab)
     {
         ov.menu.last_mouse = ov.active_backend->Input().mouse_pos;
     }
-    ov.menu.tab = static_cast<int>(tab);
-    ov.menu.focus[static_cast<std::size_t>(tab)] = 0;
-    ov.menu.scroll[static_cast<std::size_t>(tab)] = 0.0F;
+    ov.menu.SetTab(tab_id, tab_id);
     if (ov.cfg.input != nullptr)
     {
         ov.bindings = ov.cfg.input->CurrentBindings();
@@ -1285,7 +1290,7 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.mode = OverlayMode::Hidden;
     ov.title_settings = {};
     ov.menu = ui::MenuState{};
-    ov.menu.focus.fill(0);
+    ov.menu.histories.clear();
     ov.active_slot = 1;
     ov.menu_alpha = 0.0F;
     ov.ui_anim_sec = 0.0F;
@@ -1433,7 +1438,7 @@ void OverlayController::PlayCue(std::string_view cue)
         if (EnsureOverlayBackend(ov))
         {
             overlay_detail::EnsureSkinAtlasLoaded(ov);
-            overlay_detail::PlayUiSfx(ov, entry.id);
+            overlay_detail::PlayUISfx(ov, entry.id);
         }
         return;
     }

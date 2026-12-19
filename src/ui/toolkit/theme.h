@@ -47,7 +47,7 @@ inline constexpr ui::Color4 kGameNativeCardActive{0.286F, 0.278F, 0.212F, 1.0F};
 inline constexpr ui::Color4 kGameNativeBorder{0.620F, 0.592F, 0.467F, 1.0F};
 inline constexpr ui::Color4 kGameNativeGold{0.953F, 0.867F, 0.369F, 1.0F};
 
-struct UiTheme
+struct UITheme
 {
     static constexpr unsigned kEmblemSize = 16U;
     std::array<char, kEmblemSize * kEmblemSize> emblem{};
@@ -94,14 +94,14 @@ struct UiTheme
     }
 };
 
-[[nodiscard]] std::shared_ptr<const UiTheme> ActiveModTheme();
+[[nodiscard]] std::shared_ptr<const UITheme> ActiveModTheme();
 
-[[nodiscard]] inline UiTheme MakeNeutralTheme() noexcept
+[[nodiscard]] inline UITheme MakeNeutralTheme() noexcept
 {
-    return UiTheme{};
+    return UITheme{};
 }
 
-[[nodiscard]] UiTheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style = true,
+[[nodiscard]] UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style = true,
                                     float anim_time_sec = 0.0F) noexcept;
 
 }

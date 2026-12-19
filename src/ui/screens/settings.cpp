@@ -1,10 +1,13 @@
 #include "base/math.h"
+#include "engine/feature_flags.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
+#include "ui/menu/setting_row.h"
+#include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -22,6 +25,9 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -33,119 +39,70 @@ namespace engine::overlay_detail
 namespace
 {
 
-std::string_view SubViewDisplayName(ui::SubViewKind kind) noexcept
+class OverlayMenuHost final : public ui::IMenuHost
 {
-    switch (kind)
-    {
-    case ui::SubViewKind::Boosters:
-        return "Cheats";
-    case ui::SubViewKind::Mods:
-        return "Mods";
-    case ui::SubViewKind::QualityOfLife:
-        return "Quality of Life";
-    case ui::SubViewKind::GameFixes:
-        return "Game Fixes";
-    default:
-        return {};
-    }
-}
+public:
+    explicit OverlayMenuHost(OverlayState& ov) noexcept : m_ov(ov) {}
 
-std::string BuildSubBreadcrumb(const OverlayState& ov, const ui::Model& m)
-{
-    if (ov.menu.sub_view == ui::SubViewKind::None ||
-        ov.menu.sub_view == ui::SubViewKind::SearchSettings)
+    void Navigate(std::string_view page_id, std::string_view focus_row) override
     {
-        return {};
+        NavigateMenuPage(m_ov, page_id, focus_row);
     }
-    std::string trail;
-    const int tab_idx = core::Clamp(ov.menu.tab, 0, std::max(0, m.tab_count - 1));
-    if (tab_idx >= 0 && tab_idx < m.tab_count && !m[static_cast<std::size_t>(tab_idx)].name.empty())
-    {
-        trail = m[static_cast<std::size_t>(tab_idx)].name;
-    }
-    for (const ui::MenuState::SubViewFrame& frame : ov.menu.sub_stack)
-    {
-        const std::string_view fallback = SubViewDisplayName(frame.kind);
-        if (fallback.empty())
-        {
-            continue;
-        }
-        const std::string_view label =
-            ov.localization.Text(SubViewTextId(frame.kind) + ".label", fallback);
-        if (!trail.empty())
-        {
-            trail += " > ";
-        }
-        trail.append(label);
-    }
-    return trail;
-}
 
-void BuildSubView(OverlayState& ov, Settings& st, ui::Model& m)
-{
-    m.sub_title.clear();
-    m.sub_breadcrumb.clear();
-    m.sub_rows.clear();
-    switch (ov.menu.sub_view)
+    void Back() override
     {
-    case ui::SubViewKind::SaveStates:
-        BuildSaveStatesSubView(ov, m);
-        break;
-    case ui::SubViewKind::Boosters:
-        BuildBoostersSubView(ov, st, m);
-        break;
-    case ui::SubViewKind::PartyEditor:
-        BuildPartyEditorSubView(ov, m);
-        break;
-    case ui::SubViewKind::GamepadBindings:
-    case ui::SubViewKind::KeyboardBindings:
-        BuildBindingsSubView(ov, ov.menu.sub_view == ui::SubViewKind::GamepadBindings, m);
-        break;
-    case ui::SubViewKind::MemoryCards:
-        BuildMemoryCardsSubView(ov, st, m);
-        break;
-    case ui::SubViewKind::Mods:
-        BuildModsSubView(ov, m);
-        break;
-    case ui::SubViewKind::ModStore:
-        BuildModStoreSubView(ov, m);
-        break;
-    case ui::SubViewKind::RadialSlots:
-        m.sub_title = "Quick Wheel";
-        AppendSectionRows(m.sub_rows, st, "radial", false, &ov.dynamic_choices);
-        break;
-    case ui::SubViewKind::SearchSettings:
-        BuildSearchSubView(ov, st, m);
-        break;
-    case ui::SubViewKind::StickSettings:
-        m.sub_title = "Sticks & Triggers";
-        AddStickSliders(ov, m.sub_rows);
-        break;
-    default:
-        BuildCategorySubView(ov, st, m);
-        break;
-    }
-    m.sub_title =
-        std::string(ov.localization.Text(SubViewTextId(ov.menu.sub_view) + ".label", m.sub_title));
-    m.sub_breadcrumb = BuildSubBreadcrumb(ov, m);
-}
-
-void LocalizeSubView(const OverlayState& ov, ui::Model& model)
-{
-    if (!model.sub_title.empty() && ov.menu.sub_view != ui::SubViewKind::SearchSettings)
-    {
-        const std::string key = SubViewTextId(ov.menu.sub_view) + ".label";
-        const auto title = ov.localization.Text(key, {});
-        if (!title.empty())
+        if (!m_ov.menu.PopPage())
         {
-            model.sub_title.assign(title);
+            CloseAllMenus(m_ov);
         }
     }
-    if (ov.localization.HasTranslations())
+
+    void Close() override { CloseAllMenus(m_ov); }
+
+    void Toast(std::string_view message, bool error) override
     {
-        LocalizeSettingRows(ov.localization, model.sub_rows);
+        PushToast(m_ov, std::string(message),
+                  error ? ActiveTheme(m_ov).danger : ActiveTheme(m_ov).accent);
     }
-}
+
+    void Confirm(std::string_view text, std::function<void()> on_confirm) override
+    {
+        m_ov.menu.dialog = true;
+        m_ov.menu.dialog_btn = 0;
+        m_ov.menu.dialog_text = std::string(text);
+        m_ov.menu.dialog_run = std::move(on_confirm);
+    }
+
+    void ApplySetting(std::string_view setting_id) override
+    {
+        (void)setting_id;
+        SaveCurrentSettings(m_ov);
+    }
+
+    void MarkModified(std::string_view setting_id, bool modified) override
+    {
+        (void)setting_id;
+        if (modified)
+        {
+            SaveCurrentSettings(m_ov);
+        }
+    }
+
+    void ShowRestartNotice(std::string_view setting_id) override
+    {
+        (void)setting_id;
+        PushToast(m_ov, "Restart required for changes to take effect.", ActiveTheme(m_ov).accent);
+    }
+
+    void Search(std::string_view query) override
+    {
+        NavigateMenuPage(m_ov, kSearchPageId);
+        m_ov.menu.SearchQuery() = std::string(query);
+    }
+
+private:
+    OverlayState& m_ov;
+};
 
 }
 
@@ -167,7 +124,7 @@ void EnsureSkinAtlasLoaded(OverlayState& ov)
         return;
     }
     const std::filesystem::path base = !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.data_dir;
-    const machine::IUiSkinProvider* provider =
+    const machine::IUISkinProvider* provider =
         ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
     (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider,
                                      base.empty() ? std::filesystem::path{} : (base / "cache"));
@@ -198,7 +155,7 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
     }
 }
 
-void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id)
+void PlayUISfx(OverlayState& ov, machine::SkinSfxId id)
 {
     const Settings* st = ov.cfg.settings;
     if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen ||
@@ -211,7 +168,7 @@ void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id)
                                         : 1.0F);
 }
 
-theme::UiTheme ActiveTheme(const OverlayState& ov)
+theme::UITheme ActiveTheme(const OverlayState& ov)
 {
     if (const auto mod = theme::ActiveModTheme())
     {
@@ -220,62 +177,311 @@ theme::UiTheme ActiveTheme(const OverlayState& ov)
     return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
 }
 
-struct MenuTabDef
+void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)
 {
-    const char* id;
-    const char* name;
-    const char* help;
-    void (*build)(OverlayState&, Settings&, ui::Tab&);
-};
+    if (rows.empty())
+    {
+        frame.focus_index = 0;
+        return;
+    }
+    if (!frame.focus_key.empty())
+    {
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            if (rows[i].StableId() == frame.focus_key)
+            {
+                frame.focus_index = static_cast<int>(i);
+                return;
+            }
+        }
+    }
+    int index = core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1);
+    if (!rows[static_cast<std::size_t>(index)].Focusable())
+    {
+        const auto first =
+            std::ranges::find_if(rows, [](const ui::Row& row) { return row.Focusable(); });
+        index = first == rows.end() ? index : static_cast<int>(first - rows.begin());
+    }
+    frame.focus_index = index;
+    if (rows[static_cast<std::size_t>(index)].Focusable())
+    {
+        frame.focus_key = std::string(rows[static_cast<std::size_t>(index)].StableId());
+    }
+    else
+    {
+        frame.focus_key.clear();
+    }
+}
 
-constexpr std::array<MenuTabDef, ui::kMaxMenuTabs> kMenuTabs = {{
-    {"play", "Play", "Resume, quick save/load, rewind, soft reset and exit.", AddPlayTab},
-    {"game", "Gameplay", "Pacing, saves, memory cards, fixes, mods, language and system.",
-     AddGameplayTab},
-    {"display", "Display", "Fullscreen, look preset, widescreen, rendering, filters and HUD.",
-     AddDisplayTab},
-    {"sound", "Sound", "Volume sliders, output device, latency and focus audio behavior.",
-     AddSoundTab},
-    {"controls", "Controls", "Button prompt style, bindings, stick tuning and radial slots.",
-     AddControlsTab},
-    {"developer", "Developer", "Debug console, log verbosity, VRAM inspection, and diagnostics.",
-     AddDeveloperTab},
-}};
+void ResolveGridFocus(ui::PageFrame& frame, const ui::GridModel& grid)
+{
+    if (grid.cards.empty())
+    {
+        frame.focus_index = 0;
+        return;
+    }
+    if (!frame.focus_key.empty())
+    {
+        for (std::size_t i = 0; i < grid.cards.size(); ++i)
+        {
+            if (grid.cards[i].id == frame.focus_key)
+            {
+                frame.focus_index = static_cast<int>(i);
+                return;
+            }
+        }
+    }
+    frame.focus_index = core::Clamp(frame.focus_index, 0, static_cast<int>(grid.cards.size()) - 1);
+    frame.focus_key = grid.cards[static_cast<std::size_t>(frame.focus_index)].id;
+}
+
+const ui::PageSpec* FindVisibleTabPage(const ui::PageRegistry& registry, std::string_view page_id,
+                                       const ui::MenuContext& context, std::string_view tab_id)
+{
+    const ui::PageSpec* spec = registry.FindPage(page_id);
+    if (spec == nullptr || !registry.IsPageVisible(*spec, context))
+    {
+        return nullptr;
+    }
+    if (!spec->tab_id.empty() && spec->tab_id != tab_id)
+    {
+        return nullptr;
+    }
+    return spec;
+}
+
+void PruneInvisibleFrames(const ui::PageRegistry& registry, std::vector<ui::PageFrame>& frames,
+                          const ui::MenuContext& context, std::string_view tab_id)
+{
+    while (frames.size() > 1U)
+    {
+        if (FindVisibleTabPage(registry, frames.back().page_id, context, tab_id) != nullptr)
+        {
+            break;
+        }
+        frames.pop_back();
+    }
+}
+
+ui::PageFrame EmptyFrame(std::string_view page_id)
+{
+    return ui::PageFrame{.page_id = std::string(page_id),
+                         .focus_key = {},
+                         .scroll = 0.0F,
+                         .search_query = {},
+                         .focus_index = 0};
+}
+
+std::vector<ui::PageFrame> RebuildFrameChain(const ui::PageRegistry& registry,
+                                             const ui::PageSpec& top,
+                                             const std::vector<ui::PageFrame>& frames)
+{
+    const std::vector<std::string> chain = registry.ParentChain(top.id);
+    std::vector<ui::PageFrame> next;
+    next.reserve(chain.size());
+    for (const std::string& page_id : chain)
+    {
+        ui::PageFrame frame = EmptyFrame(page_id);
+        for (const ui::PageFrame& existing : frames)
+        {
+            if (existing.page_id == page_id)
+            {
+                frame = existing;
+                break;
+            }
+        }
+        next.push_back(std::move(frame));
+    }
+    return next;
+}
+
+void NormalizePageStack(const ui::PageRegistry& registry, ui::MenuState& menu,
+                        const ui::MenuContext& context, const ui::TabSpec& tab)
+{
+    std::vector<ui::PageFrame>& frames = menu.FramesFor(menu.tab_id);
+    PruneInvisibleFrames(registry, frames, context, tab.id);
+    std::string top_page = frames.empty() ? tab.root_page : frames.back().page_id;
+    const ui::PageSpec* top_spec = FindVisibleTabPage(registry, top_page, context, tab.id);
+    if (top_spec == nullptr || top_page.empty())
+    {
+        top_page = tab.root_page;
+        top_spec = FindVisibleTabPage(registry, top_page, context, tab.id);
+    }
+    if (top_spec != nullptr && !top_spec->tab_id.empty())
+    {
+        frames = RebuildFrameChain(registry, *top_spec, frames);
+        return;
+    }
+    if (frames.empty())
+    {
+        frames.push_back(EmptyFrame(tab.root_page));
+    }
+    else if (frames.front().page_id != tab.root_page)
+    {
+        frames.insert(frames.begin(), EmptyFrame(tab.root_page));
+    }
+}
+
+void EnsureMenuHost(OverlayState& ov)
+{
+    if (!ov.menu_host)
+    {
+        ov.menu_host = std::make_unique<OverlayMenuHost>(ov);
+    }
+}
+
+ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
+{
+    ui::MenuContext ctx;
+    ctx.settings = &st;
+    ctx.localization = &ov.localization;
+    ctx.choices = &ov.dynamic_choices;
+    ctx.host = ov.menu_host.get();
+    ctx.overlay = &ov;
+    ctx.conditions.vanilla = ov.cfg.vanilla;
+    ctx.conditions.assists_locked = AssistsLocked(ov);
+    ctx.conditions.developer = st.developer_mode;
+    ctx.conditions.save_states = engine::kSaveStatesEnabled;
+    ctx.conditions.mods_manageable = CanManageMods(ov);
+    ctx.conditions.mod_store = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
+                               (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
+    ctx.conditions.party_editor = HasPartyEditor(ov);
+    ctx.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
+                              ov.cfg.language_index && ov.cfg.select_language;
+    ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    ctx.modified_only = ov.menu.modified_only;
+    ctx.expander_open = [&ov](std::string_view key, bool default_open)
+    { return ov.menu.IsExpanderOpen(key, default_open); };
+    ctx.expander_toggle = [&ov](std::string_view key, bool default_open)
+    { ov.menu.ToggleExpander(key, default_open); };
+    ctx.set_modified_only = [&ov](bool value) { ov.menu.modified_only = value; };
+    return ctx;
+}
+
+void LocalizeBuiltRows(OverlayState& ov, std::vector<ui::Row>& rows)
+{
+    if (ov.localization.HasTranslations())
+    {
+        ui::LocalizeSettingRows(ov.localization, rows);
+    }
+}
+
+void PopulateRootTabs(OverlayState& ov, ui::Model& model, const ui::PageRegistry& registry,
+                      const std::vector<const ui::TabSpec*>& tabs, ui::MenuContext& ctx)
+{
+    model.tabs.clear();
+    model.tabs.reserve(tabs.size());
+    for (const ui::TabSpec* tab : tabs)
+    {
+        ui::Tab out;
+        out.id = tab->id;
+        out.root_page = tab->root_page;
+        out.name = ui::PageRegistry::LocalizedTabTitle(*tab, ctx);
+        out.help = ui::PageRegistry::LocalizedTabHelp(*tab, ctx);
+        ctx.page_id = tab->root_page;
+        ui::BuiltPage root_page = registry.BuildPage(tab->root_page, ctx);
+        LocalizeBuiltRows(ov, root_page.rows);
+        out.rows = std::move(root_page.rows);
+        model.tabs.push_back(std::move(out));
+    }
+    model.tab_count = static_cast<int>(model.tabs.size());
+}
+
+std::string SearchTypingTitle(const OverlayState& ov)
+{
+    return ov.last_input_gamepad ? std::string(ov.localization.Text("search.browse_gamepad",
+                                                                    "Confirm to browse results"))
+                                 : std::string(ov.localization.Text("search.browse_keyboard",
+                                                                    "Enter to browse results"));
+}
+
+void PopulateSubpageContent(OverlayState& ov, ui::Model& model, const ui::PageRegistry& registry,
+                            ui::MenuContext& ctx, const ui::PageSpec& page)
+{
+    const std::string advanced_key = page.id + ":advanced";
+    ctx.advanced_open = ov.menu.IsExpanderOpen(advanced_key, false);
+    ctx.toggle_advanced = [&ov, advanced_key]() { ov.menu.ToggleExpander(advanced_key, false); };
+    ui::BuiltPage built = registry.BuildPage(page.id, ctx);
+    LocalizeBuiltRows(ov, built.rows);
+    model.sub_rows = std::move(built.rows);
+    model.grid = std::move(built.grid);
+    model.page_layout = built.layout;
+    model.apply_changes_on_action = built.apply_changes_on_action;
+    model.sub_title = ui::PageRegistry::LocalizedTitle(page, ctx);
+    if (page.id == kSearchPageId && ov.menu.search_typing)
+    {
+        model.sub_title = SearchTypingTitle(ov);
+    }
+    model.sub_breadcrumb =
+        page.tab_id.empty() ? std::string{} : registry.Breadcrumb(page.id, ctx, false);
+}
+
+void PopulateSubpage(OverlayState& ov, ui::Model& model, const ui::PageRegistry& registry,
+                     ui::MenuContext& ctx, ui::PageFrame& frame, bool in_subpage)
+{
+    model.page_layout = ui::PageLayoutKind::List;
+    model.apply_changes_on_action = true;
+    if (in_subpage)
+    {
+        if (const ui::PageSpec* page = registry.FindPage(model.page_id); page != nullptr)
+        {
+            PopulateSubpageContent(ov, model, registry, ctx, *page);
+        }
+        if (model.page_layout == ui::PageLayoutKind::Grid)
+        {
+            ResolveGridFocus(frame, model.grid);
+        }
+        else
+        {
+            ResolveRowFocus(frame, model.sub_rows);
+        }
+        return;
+    }
+    const int idx = model.TabIndex(model.tab_id);
+    const std::span<const ui::Row> rows =
+        idx >= 0 ? std::span<const ui::Row>(model.tabs[static_cast<std::size_t>(idx)].rows)
+                 : std::span<const ui::Row>{};
+    ResolveRowFocus(frame, rows);
+}
 
 void BuildMenuModel(OverlayState& ov, ui::Model& model)
 {
     static Settings s_fallback;
     Settings& st = ov.cfg.settings != nullptr ? *ov.cfg.settings : s_fallback;
-    if ((ov.menu.sub_view == ui::SubViewKind::Mods ||
-         ov.menu.sub_view == ui::SubViewKind::ModStore) &&
-        !CanManageMods(ov))
+    EnsureMenuHost(ov);
+    ui::MenuContext ctx = MakeMenuContext(ov, st);
+    ui::PageRegistry registry = BuildOverlayPageRegistry(ov, ctx);
+    const std::vector<const ui::TabSpec*> tabs = registry.Tabs(ctx);
+    if (tabs.empty())
     {
-        ov.menu.ShowSubView(ui::SubViewKind::None);
+        model.tabs.clear();
+        model.tab_count = 0;
+        model.sub_rows.clear();
+        return;
     }
-    model.localization = &ov.localization;
+    if (std::ranges::none_of(tabs,
+                             [&](const ui::TabSpec* tab) { return tab->id == ov.menu.tab_id; }))
+    {
+        ov.menu.tab_id = tabs.front()->id;
+    }
+    const ui::TabSpec* current_tab = *std::ranges::find(tabs, ov.menu.tab_id, &ui::TabSpec::id);
+    NormalizePageStack(registry, ov.menu, ctx, *current_tab);
+    PopulateRootTabs(ov, model, registry, tabs, ctx);
+    model.tab_id = ov.menu.tab_id;
     model.vanilla = ov.cfg.vanilla;
-    model.tab_count = st.developer_mode ? static_cast<int>(ui::kMaxMenuTabs)
-                                        : static_cast<int>(ui::kDefaultMenuTabs);
+    model.localization = &ov.localization;
+    model.page_id = std::string(ov.menu.CurrentPageId());
+    model.in_subpage = ov.menu.HasSubPage();
+    model.sub_title.clear();
+    model.sub_breadcrumb.clear();
+    model.sub_rows.clear();
+    model.grid = {};
+    PopulateSubpage(ov, model, registry, ctx, ov.menu.CurrentFrame(), model.in_subpage);
     model.open_search = [&ov]()
     {
-        ov.menu.ShowSubView(ui::SubViewKind::SearchSettings);
+        NavigateMenuPage(ov, kSearchPageId);
         ov.menu.search_typing = !ov.last_input_gamepad;
     };
-    for (int i = 0; i < model.tab_count; ++i)
-    {
-        const auto idx = static_cast<std::size_t>(i);
-        const auto key = std::string("tab.") + kMenuTabs[idx].id;
-        model[idx].name = ov.localization.Text(key + ".label", kMenuTabs[idx].name);
-        model[idx].help = ov.localization.Text(key + ".help", kMenuTabs[idx].help);
-        model[idx].rows.clear();
-        kMenuTabs[idx].build(ov, st, model[idx]);
-        if (ov.localization.HasTranslations())
-        {
-            LocalizeSettingRows(ov.localization, model[idx].rows);
-        }
-    }
-    BuildSubView(ov, st, model);
-    LocalizeSubView(ov, model);
 }
 
 void ApplyMenuChanges(OverlayState& ov)
@@ -344,7 +550,7 @@ ui::Rect WindowSafeArea(ui::Vec2 disp, const frontend::SafeFraction& f)
     return ui::Rect{f.x0 * disp.x, f.y0 * disp.y, f.x1 * disp.x, f.y1 * disp.y};
 }
 
-ui::UiFrame CurrentFrame(const OverlayState& ov)
+ui::UIFrame CurrentFrame(const OverlayState& ov)
 {
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
@@ -402,7 +608,7 @@ void ExecuteReturnToTitle(OverlayState& ov)
 
 void OpenSoftResetDialog(OverlayState& ov)
 {
-    OpenMenuOnTab(ov, OverlayTab::Play);
+    OpenMenuOnTab(ov, "play");
     ov.menu.dialog = true;
     ov.menu.dialog_btn = 0;
     ov.menu.dialog_text = "Restart the game from the beginning? Unsaved progress is lost.";
@@ -411,7 +617,7 @@ void OpenSoftResetDialog(OverlayState& ov)
 
 void OpenReturnToTitleDialog(OverlayState& ov)
 {
-    OpenMenuOnTab(ov, OverlayTab::Play);
+    OpenMenuOnTab(ov, "play");
     ov.menu.dialog = true;
     ov.menu.dialog_btn = 0;
     ov.menu.dialog_text = "Return to the title screen? Unsaved progress is lost.";
@@ -499,7 +705,7 @@ void DrawPocketGuideMode(OverlayState& ov)
         return;
     }
     EnsureSkinAtlasLoaded(ov);
-    const theme::UiTheme ui_theme = ActiveTheme(ov);
+    const theme::UITheme ui_theme = ActiveTheme(ov);
     const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
     const ui::InputState in = canvas.Input();
     const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
@@ -510,7 +716,7 @@ void DrawPocketGuideMode(OverlayState& ov)
                               ov.nav_fired, mouse, ui_theme, &sfx);
     if (sfx != machine::SkinSfxId::Count)
     {
-        PlayUiSfx(ov, sfx);
+        PlayUISfx(ov, sfx);
     }
     if (close)
     {
@@ -528,23 +734,23 @@ static void PlayMenuResultSfx(OverlayState& ov, machine::SkinSfxId sfx, ui::Resu
         title_settings_open && (result == ui::Result::Close || ov.mode == OverlayMode::Hidden);
     if (sfx != machine::SkinSfxId::Count && !title_close)
     {
-        PlayUiSfx(ov, sfx);
+        PlayUISfx(ov, sfx);
     }
 }
 
 static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::Model& model,
-                                const theme::UiTheme& ui_theme)
+                                const theme::UITheme& ui_theme)
 {
     const ui::InputState in = canvas.Input();
     const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
                           in.mouse_wheel, in.mouse_press_pos};
     machine::SkinSfxId sfx = machine::SkinSfxId::Count;
-    const auto previous_view = ov.menu.sub_view;
+    const std::string previous_page(ov.menu.CurrentPageId());
     const bool had_dialog = ov.menu.dialog;
     const bool title_settings_open = ov.title_settings.opened;
     const int previous_language = ov.cfg.language_index ? ov.cfg.language_index() : 0;
     const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
-    const bool changed_view = previous_view != ov.menu.sub_view;
+    const bool changed_view = previous_page != ov.menu.CurrentPageId();
     if (changed_view || had_dialog != ov.menu.dialog)
     {
         ov.nav.Rearm();
@@ -558,9 +764,8 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     {
         const bool changed_language =
             ov.cfg.language_index && ov.cfg.language_index() != previous_language;
-        // Language selection handles its own persistence.
-        if (!changed_view && !changed_language && previous_view != ui::SubViewKind::Mods &&
-            previous_view != ui::SubViewKind::ModStore)
+        // Pages that own their persistence opt out of the generic settings apply step.
+        if (!changed_view && !changed_language && model.apply_changes_on_action)
         {
             ApplyMenuChanges(ov);
         }
@@ -570,10 +775,12 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
 
 static void FocusFirstSearchResult(ui::MenuState& menu, const ui::Model& model)
 {
-    const auto first = std::ranges::find(model.sub_rows, ui::Row::Kind::Value, &ui::Row::kind);
+    const auto first = std::ranges::find_if(model.sub_rows, [](const ui::Row& row)
+                                            { return row.IsLink() && row.Focusable(); });
     if (first != model.sub_rows.end())
     {
-        menu.sub_focus = static_cast<int>(first - model.sub_rows.begin());
+        menu.FocusIndex() = static_cast<int>(first - model.sub_rows.begin());
+        menu.CurrentFrame().focus_key = std::string(first->StableId());
     }
 }
 

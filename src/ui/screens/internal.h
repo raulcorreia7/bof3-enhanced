@@ -8,6 +8,7 @@
 #include "features/rewind/rewind.h"
 #include "platform/window/host.h"
 #include "runtime/machine.h"
+#include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
@@ -38,16 +39,6 @@ namespace engine
 {
 
 struct SettingSpec;
-
-enum class OverlayTab : std::uint8_t
-{
-    Play = 0,
-    Gameplay = 1,
-    Display = 2,
-    Sound = 3,
-    Controls = 4,
-    Developer = 5,
-};
 
 enum class OverlayMode : std::uint8_t
 {
@@ -141,6 +132,7 @@ struct OverlayState
     OverlayMode mode = OverlayMode::Hidden;
     TitleSettingsState title_settings;
     ui::MenuState menu;
+    std::unique_ptr<ui::IMenuHost> menu_host;
     ui::NavInput nav;
     ui::NavMask nav_fired = 0;
     ui::Device pad_device = ui::Device::Xbox;
@@ -215,10 +207,11 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov);
 void SaveCurrentSettings(OverlayState& ov);
 void SaveCurrentKeybindings(OverlayState& ov);
 void SetMode(OverlayState& ov, OverlayMode next);
-void OpenMenuOnTab(OverlayState& ov, OverlayTab tab);
+void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id);
+void EnsureMenuHost(OverlayState& ov);
 void CloseAllMenus(OverlayState& ov);
 [[nodiscard]] machine::TitleMenu ReadTitleMenu(const OverlayState& ov);
-void DrawTitleSettings(OverlayState& ov, const ui::UiFrame& frame);
+void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame);
 void ReleaseTitleSettingsTexture(OverlayState& ov);
 [[nodiscard]] bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous);
 
@@ -303,8 +296,6 @@ void DrawMainMenuShell(OverlayState& ov);
 void BuildMenuModel(OverlayState& ov, ui::Model& model);
 void ApplyMenuChanges(OverlayState& ov);
 [[nodiscard]] bool IsRadialSetting(const SettingSpec& spec) noexcept;
-[[nodiscard]] ui::Row MakeSettingRow(const SettingSpec& spec, Settings& settings,
-                                     const DynamicChoicesRegistry* choices = nullptr);
 void ExecuteSoftReset(OverlayState& ov);
 void ExecuteReturnToTitle(OverlayState& ov);
 void OpenSoftResetDialog(OverlayState& ov);
@@ -316,10 +307,10 @@ void OpenPocketGuide(OverlayState& ov);
 void DrawPocketGuideMode(OverlayState& ov);
 void EnsureSkinAtlasLoaded(OverlayState& ov);
 void TickSkinIdleEviction(OverlayState& ov, float dt_sec);
-void PlayUiSfx(OverlayState& ov, machine::SkinSfxId id);
-[[nodiscard]] theme::UiTheme ActiveTheme(const OverlayState& ov);
+void PlayUISfx(OverlayState& ov, machine::SkinSfxId id);
+[[nodiscard]] theme::UITheme ActiveTheme(const OverlayState& ov);
 [[nodiscard]] ui::Device ActiveDevice(const OverlayState& ov);
-[[nodiscard]] ui::UiFrame CurrentFrame(const OverlayState& ov);
+[[nodiscard]] ui::UIFrame CurrentFrame(const OverlayState& ov);
 
 void DrawRadialMode(OverlayState& ov);
 void HandleHotkeys(OverlayState& ov, const RouterOutput& router);

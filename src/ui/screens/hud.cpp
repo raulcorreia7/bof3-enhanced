@@ -76,13 +76,13 @@ constexpr std::array<ui::Anchor, 4> kHudCorners = {
     ui::Anchor::BottomRight,
 };
 
-const theme::UiTheme& ResolveTheme(const HudScene& s) noexcept
+const theme::UITheme& ResolveTheme(const HudScene& s) noexcept
 {
-    static const theme::UiTheme s_neutral = theme::MakeNeutralTheme();
+    static const theme::UITheme s_neutral = theme::MakeNeutralTheme();
     return s.ui_theme != nullptr ? *s.ui_theme : s_neutral;
 }
 
-void DrawHudChrome(const ui::Canvas& c, const Rect& r, const theme::UiTheme& ui_theme,
+void DrawHudChrome(const ui::Canvas& c, const Rect& r, const theme::UITheme& ui_theme,
                    ui::Color4 fallback_bg, float alpha, float min_skin_alpha, float radius)
 {
     if (ui_theme.HasSkin())
@@ -109,7 +109,7 @@ struct Hud
     float fh;
     float pad;
     float alpha;
-    const theme::UiTheme* theme;
+    const theme::UITheme* theme;
 };
 
 std::string SpeedText(unsigned speed)
@@ -117,13 +117,13 @@ std::string SpeedText(unsigned speed)
     return speed == kUncappedFastForwardSpeed ? "Max" : std::format("{}x", speed);
 }
 
-float BoxInset(const ui::Canvas& c, const theme::UiTheme& ui_theme)
+float BoxInset(const ui::Canvas& c, const theme::UITheme& ui_theme)
 {
     return ui_theme.HasGameStyle() ? static_cast<float>(ui::GamePixelScale(c)) * kGameBoxInsetPx
                                    : 0.0F;
 }
 
-void DrawHudBox(const ui::Canvas& c, const Rect& r, const theme::UiTheme& ui_theme, float alpha,
+void DrawHudBox(const ui::Canvas& c, const Rect& r, const theme::UITheme& ui_theme, float alpha,
                 float radius)
 {
     if (ui_theme.HasGameStyle())
@@ -379,7 +379,7 @@ void DrawToastSection(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     {
         return;
     }
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const theme::UITheme& ui_theme = ResolveTheme(s);
     c.Note(ui::ProbeKind::Region, "toasts", r);
     float y = r.y1;
     for (const Line& line : std::views::reverse(lines))
@@ -434,7 +434,7 @@ void HandleRewindTrackInput(RewindBarViewData& d, const Rect& track, float f,
 }
 
 void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& track, float f,
-                     const ui::InputState& in, const theme::UiTheme& ui_theme)
+                     const ui::InputState& in, const theme::UITheme& ui_theme)
 {
     const std::size_t max_idx = d.frame_count > 0U ? d.frame_count - 1U : 0U;
     const std::size_t clamped_cursor = std::min(d.cursor, max_idx);
@@ -449,7 +449,7 @@ void DrawRewindTrack(const ui::Canvas& c, RewindBarViewData& d, const Rect& trac
 }
 
 float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, float y0, float f,
-                        const ui::InputState& in, const theme::UiTheme& ui_theme)
+                        const ui::InputState& in, const theme::UITheme& ui_theme)
 {
     static constexpr std::array<const char*, 2> kLabels = {"Resume here", "Cancel"};
     float bx = x0;
@@ -477,7 +477,7 @@ float DrawRewindButtons(const ui::Canvas& c, RewindBarViewData& d, float x0, flo
 void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float f, float pad)
 {
     RewindBarViewData& d = *s.rewind;
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const theme::UITheme& ui_theme = ResolveTheme(s);
     ui::DrawThemedPanel(c, r, ui_theme, kRewindBgAlpha, f * kCardRadiusEm);
     c.Note(ui::ProbeKind::Region, "rewind", r);
     c.Text({r.x0 + pad, r.y0 + pad}, f, ui::Color(ui_theme.accent), "Rewind", true);
@@ -502,8 +502,8 @@ void DrawRewindBar(const ui::Canvas& c, const HudScene& s, const Rect& r, float 
 void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f, float pad,
                      float margin)
 {
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
-    const ui::Vec2 lsz = ui::MeasureUiText(c, "PAUSED", f, ui_theme, true);
+    const theme::UITheme& ui_theme = ResolveTheme(s);
+    const ui::Vec2 lsz = ui::MeasureUIText(c, "PAUSED", f, ui_theme, true);
     const Rect probe =
         ui::DrawHints(c,
                       {c.Frame().Safe().x0, c.Frame().Safe().y0, c.Frame().Safe().x1,
@@ -530,7 +530,7 @@ void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer,
         c.Border(r, ui::Color(ui_theme.accent), 1.0F, f * kHalf);
     }
     const float ly = r.y0 + ((r.H() - lsz.y) * kHalf);
-    ui::DrawUiText(c, {r.x0 + pad, ly}, f, ui_theme.accent, 1.0F, "PAUSED", ui_theme, true);
+    ui::DrawUIText(c, {r.x0 + pad, ly}, f, ui_theme.accent, 1.0F, "PAUSED", ui_theme, true);
     c.Note(ui::ProbeKind::Region, "banner", r);
     c.Note(ui::ProbeKind::Label, "paused", {r.x0 + pad, ly, r.x0 + pad + lsz.x, ly + lsz.y});
     ui::DrawHints(c, {r.x0 + pad + lsz.x + f, r.y0, r.x1 - pad, r.y1}, f * kHintFontEm,
@@ -539,8 +539,8 @@ void DrawPauseBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer,
 
 void DrawMetricsHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float margin)
 {
-    const ui::UiFrame& fr = c.Frame();
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const ui::UIFrame& fr = c.Frame();
+    const theme::UITheme& ui_theme = ResolveTheme(s);
     const float fh = std::max(c.Px(kMetricsFontPx), kHudMinFontPx * fr.dpi);
     const Hud h{fh, BoxInset(c, ui_theme) + (fh * kHudPadEm),
                 core::Clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F), &ui_theme};
@@ -661,7 +661,7 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     constexpr float kInputRadius = 0.3F;
     constexpr float kInputHeight = 3.8F;
     const float unit = std::max(c.Px(kInputUnitPx), kInputMinUnitPx * c.Frame().dpi);
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const theme::UITheme& ui_theme = ResolveTheme(s);
     const float pad = std::max(unit * kInputPad, BoxInset(c, ui_theme));
     const Rect r = placer.Place(
         ui::Anchor::BottomRight,
@@ -682,13 +682,13 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
 void DrawInfoPanel(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f, float pad,
                    float margin)
 {
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
+    const theme::UITheme& ui_theme = ResolveTheme(s);
     const std::span<const char[machine::kInfoPanelLineBytes]> lines(s.info_panel->lines,
                                                                     s.info_panel->line_count);
     float width = 0.0F;
     for (const char* line : lines)
     {
-        width = std::max(width, ui::MeasureUiText(c, line, f, ui_theme, true).x);
+        width = std::max(width, ui::MeasureUIText(c, line, f, ui_theme, true).x);
     }
     const float line_h = f * kLineBoxEm;
     const Rect r = placer.Place(
@@ -703,7 +703,7 @@ void DrawInfoPanel(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, f
     float y = r.y0 + pad;
     for (const char* line : lines)
     {
-        ui::DrawUiText(c, {r.x0 + pad, y}, f, theme::kTextPrimary, 1.0F, line, ui_theme, true,
+        ui::DrawUIText(c, {r.x0 + pad, y}, f, theme::kTextPrimary, 1.0F, line, ui_theme, true,
                        true);
         c.Note(ui::ProbeKind::Label, line, {r.x0 + pad, y, r.x1 - pad, y + f});
         y += line_h;
@@ -877,8 +877,8 @@ void DrawTouchControls(const ui::Canvas& c, const frontend::TouchPadController& 
 void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
                         float pad, float margin)
 {
-    const theme::UiTheme& ui_theme = ResolveTheme(s);
-    const ui::Vec2 sz = ui::MeasureUiText(c, s.card_save_status, f, ui_theme, true);
+    const theme::UITheme& ui_theme = ResolveTheme(s);
+    const ui::Vec2 sz = ui::MeasureUIText(c, s.card_save_status, f, ui_theme, true);
     const Rect r = placer.Place(ui::Anchor::TopCenter,
                                 {sz.x + (pad * kDouble), sz.y + (pad * kDouble)}, margin);
     if (r.Empty())
@@ -886,7 +886,7 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& plac
         return;
     }
     DrawHudBox(c, r, ui_theme, kInputBgAlpha, pad);
-    ui::DrawUiText(c, {r.x0 + pad, r.y0 + pad}, f, ui_theme.accent, 1.0F, s.card_save_status,
+    ui::DrawUIText(c, {r.x0 + pad, r.y0 + pad}, f, ui_theme.accent, 1.0F, s.card_save_status,
                    ui_theme, true, true);
     c.Note(ui::ProbeKind::Label, "card-save-status",
            {r.x0 + pad, r.y0 + pad, r.x0 + pad + sz.x, r.y0 + pad + sz.y});
@@ -894,7 +894,7 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& plac
 
 void DrawHudScene(const ui::Canvas& c, const HudScene& s)
 {
-    const ui::UiFrame& fr = c.Frame();
+    const ui::UIFrame& fr = c.Frame();
     const float margin = c.Px(kHudMarginPx);
     ui::Placer placer(fr.Safe(), c.Px(kPlacerGapPx));
     const float f = c.Px(kBaseFontPx);

@@ -66,7 +66,7 @@ catalog supports up to 256 KiB, 128 bytes per key and 1,024 bytes per translatio
 | Key                                                                              | Where it appears                                                                                                                |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `title.settings`                                                                 | Enhanced settings shortcut on the title screen.                                                                                 |
-| `tab.<tab>.label`, `tab.<tab>.help`                                              | Tab label and help. Use `game`, `display`, `sound`, `controls` or `developer`.                                                  |
+| `tab.<tab>.label`, `tab.<tab>.help`                                              | Tab label and help. Use `play`, `game`, `display`, `audio`, `controls` or `system`; `sound` remains an Audio fallback.          |
 | `setting.<id>.label`, `setting.<id>.help`                                        | Setting label and help. The ID is the section and key from the [settings reference](settings.md), such as `video.internal_res`. |
 | `setting.<id>.choice.<value>`                                                    | Static setting choice. Use the config value, such as `setting.video.present_shader.choice.sharp_bilinear`.                      |
 | `value.off`, `value.on`                                                          | Boolean values.                                                                                                                 |
@@ -75,9 +75,10 @@ catalog supports up to 256 KiB, 128 bytes per key and 1,024 bytes per translatio
 
 Submenu titles and navigation rows use `submenu.<id>.label` and `submenu.<id>.help`. The IDs are
 `save_states`, `boosters`, `gamepad_bindings`, `keyboard_bindings`, `memory_cards`, `radial_slots`,
-`gameplay`, `recovery`, `session`, `display_filters`, `textures`, `display_color`, `display_hud`,
-`sound_output`, `sound_behavior`, `stick_tuning`, and `mods`. The Search submenu uses the `search.*`
-keys above.
+`recovery`, `game_fixes`, `qol`, `party_editor`, `cheats_rewards`, `cheats_battle`, `cheats_skills`,
+`cheats_exploration`, `cheats_minigames`, `cheats_level_lock`, `cheats_party_actions`,
+`display_filters`, `textures`, `display_color`, `display_hud`, `display_experimental`,
+`stick_tuning`, `mods`, and `mod_store`. The Search page uses the `search.*` keys above.
 
 Reset actions use `action.<id>.label` and `action.<id>.confirm`, with IDs `reset_all`,
 `reset_display`, `reset_sound` and `reset_controls`. The `reset_all` and `reset_controls` actions

@@ -1,0 +1,872 @@
+#include "ui/menu/ui_registry.h"
+
+#include "base/strings.h"
+#include "engine/settings/settings_meta.h"
+#include "engine/settings/settings_table.h"
+#include "ui/menu/setting_row.h"
+#include "ui/screens/menu.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace engine::ui
+{
+namespace
+{
+
+std::string Localize(const MenuContext& context, std::string_view key, std::string_view fallback)
+{
+    if (context.localization != nullptr && !key.empty())
+    {
+        return std::string(context.localization->Text(key, fallback));
+    }
+    return std::string(fallback);
+}
+
+std::string Lower(std::string_view text)
+{
+    return core::LowerAscii(text);
+}
+
+bool TabVisible(const TabSpec& tab, const MenuContext& context)
+{
+    return !tab.visible || tab.visible(context);
+}
+
+bool ContainsToken(const std::string& haystack, std::string_view token)
+{
+    return !token.empty() && haystack.find(token) != std::string::npos;
+}
+
+struct SearchEntry
+{
+    std::string page_id;
+    std::string tab_id;
+    std::string row_id;
+    std::string title;
+    std::string help;
+    std::string id;
+    std::string path;
+    std::string synonyms;
+    std::string terms;
+    int base_score = 0;
+};
+
+} // namespace
+
+PageBuilder::PageBuilder(MenuContext& context, PageLayoutKind layout, bool collapse_advanced,
+                         const PageRegistry* registry)
+    : m_context(context), m_layout(layout), m_collapse_advanced(collapse_advanced),
+      m_registry(registry)
+{
+}
+
+std::string PageBuilder::Localize(std::string_view key, std::string_view fallback) const
+{
+    return engine::ui::Localize(m_context, key, fallback);
+}
+
+void PageBuilder::FlushGroup()
+{
+    if (m_pending_group_title.empty())
+    {
+        return;
+    }
+    Row header;
+    header.kind = Row::Kind::Header;
+    header.id =
+        m_pending_group_id.empty() ? ("group:" + m_pending_group_title) : m_pending_group_id;
+    header.label = std::move(m_pending_group_title);
+    m_pending_group_title.clear();
+    m_pending_group_id.clear();
+    m_rows.push_back(std::move(header));
+}
+
+void PageBuilder::Add(Row row)
+{
+    if (!row.visible)
+    {
+        return;
+    }
+    FlushGroup();
+    m_rows.push_back(std::move(row));
+}
+
+void PageBuilder::Header(std::string label, std::string id)
+{
+    EndGroup();
+    Row row;
+    row.kind = Row::Kind::Header;
+    row.id = id.empty() ? ("header:" + label) : std::move(id);
+    row.label = std::move(label);
+    m_rows.push_back(std::move(row));
+}
+
+void PageBuilder::Group(std::string title, std::string id)
+{
+    m_pending_group_title = std::move(title);
+    m_pending_group_id = std::move(id);
+}
+
+void PageBuilder::EndGroup()
+{
+    m_pending_group_title.clear();
+    m_pending_group_id.clear();
+}
+
+bool PageBuilder::Setting(std::string_view setting_id)
+{
+    const SettingSpec* spec = FindSetting(setting_id);
+    if (spec == nullptr || m_context.settings == nullptr)
+    {
+        return false;
+    }
+    if (!EvaluateSettingCondition(spec->visible_when, m_context.conditions))
+    {
+        return false;
+    }
+    if (m_context.conditions.vanilla && spec->vanilla_off)
+    {
+        return false;
+    }
+    if (spec->cheat && m_context.conditions.assists_locked)
+    {
+        return false;
+    }
+    if (!HasRealChoice(*spec, *m_context.settings, m_context.choices))
+    {
+        return false;
+    }
+    if (m_context.modified_only && !IsSettingModified(*spec, *m_context.settings))
+    {
+        return false;
+    }
+    SettingRowFlags flags;
+    flags.enabled = EvaluateSettingCondition(spec->enabled_when, m_context.conditions);
+    flags.assists_locked = m_context.conditions.assists_locked;
+    Row row = MakeSettingRow(*spec, *m_context.settings, m_context.choices, flags);
+    row.advanced = spec->advanced;
+    if (m_collapse_advanced && spec->advanced)
+    {
+        m_advanced_rows.push_back(std::move(row));
+        return true;
+    }
+    Add(std::move(row));
+    return true;
+}
+
+void PageBuilder::Settings(std::initializer_list<std::string_view> ids)
+{
+    for (const std::string_view id : ids)
+    {
+        (void)Setting(id);
+    }
+}
+
+void PageBuilder::Link(std::string label, std::string page_id, std::function<std::string()> detail,
+                       std::string help, std::string badge)
+{
+    Row row = LinkRow(std::move(label), std::move(page_id), std::move(detail), std::move(help),
+                      std::move(badge));
+    row.id = "link:" + row.link_page;
+    IMenuHost* host = m_context.host;
+    const auto navigate = m_context.navigate_page;
+    const std::string target = row.link_page;
+    row.run = [host, navigate, target]()
+    {
+        if (navigate)
+        {
+            navigate(target, {});
+        }
+        else if (host != nullptr)
+        {
+            host->Navigate(target);
+        }
+    };
+    Add(std::move(row));
+}
+
+void PageBuilder::LinkPage(std::string_view page_id, std::string label,
+                           std::function<std::string()> detail, std::string badge)
+{
+    std::string title = std::move(label);
+    std::string help;
+    if (m_registry != nullptr)
+    {
+        if (const PageSpec* spec = m_registry->FindPage(page_id); spec != nullptr)
+        {
+            if (title.empty())
+            {
+                title = PageRegistry::LocalizedTitle(*spec, m_context);
+            }
+            help = PageRegistry::LocalizedHelp(*spec, m_context);
+        }
+    }
+    if (title.empty())
+    {
+        title = std::string(page_id);
+    }
+    Link(std::move(title), std::string(page_id), std::move(detail), std::move(help),
+         std::move(badge));
+}
+
+void PageBuilder::Action(std::string label, std::function<void()> run,
+                         std::function<std::string()> detail, std::string confirm, std::string help,
+                         std::string badge)
+{
+    Row row = engine::ui::Action(std::move(label), std::move(run), std::move(detail),
+                                 std::move(confirm), std::move(help), std::move(badge));
+    Add(std::move(row));
+}
+
+void PageBuilder::Expander(std::string label, std::string key, bool default_open, std::string help)
+{
+    const std::function<bool(std::string_view, bool)> open = m_context.expander_open;
+    const std::function<void(std::string_view, bool)> toggle = m_context.expander_toggle;
+    const bool expanded = open ? open(key, default_open) : m_context.advanced_open;
+    Row row = engine::ui::Expander(std::move(label), expanded, nullptr, std::move(help));
+    row.id = "expander:" + key;
+    row.advanced = false;
+    row.run = [toggle, key = std::move(key), default_open]()
+    {
+        if (toggle)
+        {
+            toggle(key, default_open);
+        }
+    };
+    Add(std::move(row));
+}
+
+void PageBuilder::Empty(std::string title, std::string help)
+{
+    EndGroup();
+    Row row;
+    row.kind = Row::Kind::Header;
+    row.id = "empty:" + title;
+    row.label = std::move(title);
+    row.help = std::move(help);
+    m_rows.push_back(std::move(row));
+}
+
+void PageBuilder::ModifiedFilter()
+{
+    const bool current = m_context.modified_only;
+    const auto setter = m_context.set_modified_only;
+    Row filter;
+    filter.kind = Row::Kind::Value;
+    filter.id = "ui.modified_only";
+    filter.label = "Modified Only";
+    filter.help = "Show only settings changed from their defaults.";
+    filter.badges.clear();
+    filter.toggle = true;
+    filter.min = 0;
+    filter.max = 1;
+    filter.options = {"Off", "On"};
+    filter.get = [current]() { return current ? 1 : 0; };
+    filter.set = [setter](int value)
+    {
+        if (setter)
+        {
+            setter(value != 0);
+        }
+    };
+    Add(std::move(filter));
+}
+
+void PageBuilder::FlushAdvanced()
+{
+    EndGroup();
+    if (m_advanced_rows.empty())
+    {
+        return;
+    }
+    Row expander = engine::ui::Expander("Advanced", m_context.advanced_open, nullptr,
+                                        "Show advanced settings.");
+    expander.id = "ui.advanced";
+    const auto toggle = m_context.toggle_advanced;
+    expander.run = [toggle]()
+    {
+        if (toggle)
+        {
+            toggle();
+        }
+    };
+    m_rows.push_back(std::move(expander));
+    if (m_context.advanced_open)
+    {
+        for (Row& row : m_advanced_rows)
+        {
+            m_rows.push_back(std::move(row));
+        }
+    }
+    m_advanced_rows.clear();
+}
+
+void PageRegistry::AddTab(TabSpec spec)
+{
+    const auto it = std::ranges::find(m_tabs, spec.id, &TabSpec::id);
+    if (it != m_tabs.end())
+    {
+        *it = std::move(spec);
+        return;
+    }
+    m_tabs.push_back(std::move(spec));
+}
+
+void PageRegistry::AddPage(PageSpec spec)
+{
+    const auto it = std::ranges::find(m_pages, spec.id, &PageSpec::id);
+    if (it != m_pages.end())
+    {
+        *it = std::move(spec);
+        return;
+    }
+    m_pages.push_back(std::move(spec));
+}
+
+void PageRegistry::Contribute(Contribution contribution)
+{
+    contribution.sequence = m_next_sequence++;
+    m_contributions.push_back(std::move(contribution));
+}
+
+const TabSpec* PageRegistry::FindTab(std::string_view id) const noexcept
+{
+    const auto it = std::ranges::find(m_tabs, id, &TabSpec::id);
+    return it == m_tabs.end() ? nullptr : &*it;
+}
+
+const PageSpec* PageRegistry::FindPage(std::string_view id) const noexcept
+{
+    const auto it = std::ranges::find(m_pages, id, &PageSpec::id);
+    return it == m_pages.end() ? nullptr : &*it;
+}
+
+const Contribution* PageRegistry::FindContribution(std::string_view id) const noexcept
+{
+    const auto it = std::ranges::find(m_contributions, id, &Contribution::id);
+    return it == m_contributions.end() ? nullptr : &*it;
+}
+
+bool PageRegistry::AncestorsVisible(std::string_view parent_id, const MenuContext& context) const
+{
+    if (parent_id.empty())
+    {
+        return true;
+    }
+    std::set<std::string_view> seen;
+    const PageSpec* cursor = FindPage(parent_id);
+    while (cursor != nullptr)
+    {
+        if (!seen.insert(cursor->id).second || (cursor->visible && !cursor->visible(context)))
+        {
+            return false;
+        }
+        if (cursor->parent_id.empty())
+        {
+            return true;
+        }
+        cursor = FindPage(cursor->parent_id);
+    }
+    return false;
+}
+
+bool PageRegistry::IsPageVisible(const PageSpec& page, const MenuContext& context) const
+{
+    if (page.visible && !page.visible(context))
+    {
+        return false;
+    }
+    if (page.tab_id.empty())
+    {
+        return true;
+    }
+    const TabSpec* tab = FindTab(page.tab_id);
+    if (tab == nullptr || !TabVisible(*tab, context))
+    {
+        return false;
+    }
+    return AncestorsVisible(page.parent_id, context);
+}
+
+std::vector<const TabSpec*> PageRegistry::Tabs(const MenuContext& context) const
+{
+    std::vector<const TabSpec*> out;
+    for (const TabSpec& tab : m_tabs)
+    {
+        if (TabVisible(tab, context))
+        {
+            out.push_back(&tab);
+        }
+    }
+    std::ranges::sort(out,
+                      [](const TabSpec* a, const TabSpec* b)
+                      {
+                          if (a->order != b->order)
+                          {
+                              return a->order < b->order;
+                          }
+                          return a->id < b->id;
+                      });
+    return out;
+}
+
+std::vector<const PageSpec*> PageRegistry::Pages(const MenuContext& context) const
+{
+    const std::vector<const TabSpec*> tabs = Tabs(context);
+    std::vector<const PageSpec*> out;
+    for (const PageSpec& page : m_pages)
+    {
+        if (IsPageVisible(page, context))
+        {
+            out.push_back(&page);
+        }
+    }
+    const auto tab_index = [&tabs](std::string_view id)
+    {
+        for (std::size_t i = 0; i < tabs.size(); ++i)
+        {
+            if (tabs[i]->id == id)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return static_cast<int>(tabs.size());
+    };
+    std::ranges::sort(out,
+                      [&tab_index](const PageSpec* a, const PageSpec* b)
+                      {
+                          const int ta = tab_index(a->tab_id);
+                          const int tb = tab_index(b->tab_id);
+                          if (ta != tb)
+                          {
+                              return ta < tb;
+                          }
+                          if (a->order != b->order)
+                          {
+                              return a->order < b->order;
+                          }
+                          return a->id < b->id;
+                      });
+    return out;
+}
+
+std::vector<const Contribution*> PageRegistry::ContributionsFor(std::string_view page_id,
+                                                                const MenuContext& context) const
+{
+    std::vector<const Contribution*> out;
+    for (const Contribution& contribution : m_contributions)
+    {
+        if (contribution.page_id == page_id &&
+            (!contribution.visible || contribution.visible(context)))
+        {
+            out.push_back(&contribution);
+        }
+    }
+    std::ranges::sort(out,
+                      [](const Contribution* a, const Contribution* b)
+                      {
+                          if (a->order != b->order)
+                          {
+                              return a->order < b->order;
+                          }
+                          if (a->section_id != b->section_id)
+                          {
+                              return a->section_id < b->section_id;
+                          }
+                          if (a->id != b->id)
+                          {
+                              return a->id < b->id;
+                          }
+                          return a->sequence < b->sequence;
+                      });
+    return out;
+}
+
+std::vector<std::string> PageRegistry::ParentChain(std::string_view page_id) const
+{
+    std::vector<std::string> chain;
+    const PageSpec* spec = FindPage(page_id);
+    std::set<std::string_view> seen;
+    while (spec != nullptr)
+    {
+        if (!seen.insert(spec->id).second)
+        {
+            break;
+        }
+        chain.push_back(spec->id);
+        if (spec->parent_id.empty())
+        {
+            break;
+        }
+        spec = FindPage(spec->parent_id);
+    }
+    std::ranges::reverse(chain);
+    return chain;
+}
+
+std::string PageRegistry::LocalizedTitle(const PageSpec& page, const MenuContext& context)
+{
+    return Localize(context, page.label_key, page.title);
+}
+
+std::string PageRegistry::LocalizedHelp(const PageSpec& page, const MenuContext& context)
+{
+    return Localize(context, page.help_key, page.help);
+}
+
+std::string PageRegistry::LocalizedTabTitle(const TabSpec& tab, const MenuContext& context)
+{
+    if (context.localization != nullptr && tab.id == "audio" &&
+        context.localization->Text(tab.label_key, "").empty())
+    {
+        return Localize(context, "tab.sound.label", tab.title);
+    }
+    return Localize(context, tab.label_key, tab.title);
+}
+
+std::string PageRegistry::LocalizedTabHelp(const TabSpec& tab, const MenuContext& context)
+{
+    if (context.localization != nullptr && tab.id == "audio" &&
+        context.localization->Text(tab.help_key, "").empty())
+    {
+        return Localize(context, "tab.sound.help", tab.help);
+    }
+    return Localize(context, tab.help_key, tab.help);
+}
+
+std::string PageRegistry::Breadcrumb(std::string_view page_id, const MenuContext& context,
+                                     bool include_self) const
+{
+    const PageSpec* spec = FindPage(page_id);
+    if (spec == nullptr)
+    {
+        return {};
+    }
+    std::string out;
+    if (const TabSpec* tab = FindTab(spec->tab_id); tab != nullptr)
+    {
+        out = LocalizedTabTitle(*tab, context);
+    }
+    const std::vector<std::string> chain = ParentChain(page_id);
+    for (std::size_t i = 0; i < chain.size(); ++i)
+    {
+        const bool is_root = i == 0U;
+        const bool is_self = i + 1U == chain.size();
+        if (is_root || (is_self && !include_self))
+        {
+            continue;
+        }
+        const PageSpec* entry = FindPage(chain[i]);
+        if (entry == nullptr)
+        {
+            continue;
+        }
+        if (!out.empty())
+        {
+            out += " > ";
+        }
+        out += LocalizedTitle(*entry, context);
+    }
+    return out;
+}
+
+BuiltPage PageRegistry::BuildPage(std::string_view page_id, MenuContext& context) const
+{
+    BuiltPage built;
+    const PageSpec* spec = FindPage(page_id);
+    if (spec == nullptr)
+    {
+        return built;
+    }
+    built.spec = spec;
+    context.page_id = std::string(page_id);
+    PageBuilder builder(context, spec->layout, spec->advanced_disclosure, this);
+    if (spec->build)
+    {
+        spec->build(builder, context);
+    }
+    builder.EndGroup();
+    for (const Contribution* contribution : ContributionsFor(page_id, context))
+    {
+        if (contribution->build)
+        {
+            contribution->build(builder, context);
+            builder.EndGroup();
+        }
+    }
+    builder.FlushAdvanced();
+    built.rows = std::move(builder.Rows());
+    built.grid = builder.Grid();
+    built.layout = builder.Layout();
+    built.apply_changes_on_action = spec->apply_changes_on_action;
+    return built;
+}
+
+namespace
+{
+
+constexpr int kScorePageBase = 5;
+constexpr int kScoreSettingBase = 10;
+constexpr int kScoreContributionBase = 15;
+constexpr int kScoreTitleToken = 120;
+constexpr int kScoreSynonymToken = 70;
+constexpr int kScoreIdToken = 50;
+constexpr int kScoreHelpToken = 25;
+constexpr int kScorePathToken = 15;
+constexpr int kScoreExactTitle = 1000;
+constexpr int kScoreTitlePrefix = 300;
+constexpr std::size_t kHaystackSeparators = 5U;
+
+void AppendPageSearchEntry(const PageSpec& page, const MenuContext& context,
+                           std::vector<SearchEntry>& entries)
+{
+    entries.push_back(SearchEntry{
+        .page_id = page.id,
+        .tab_id = page.tab_id,
+        .row_id = {},
+        .title = PageRegistry::LocalizedTitle(page, context),
+        .help = PageRegistry::LocalizedHelp(page, context),
+        .id = page.id,
+        .path = {},
+        .synonyms = {},
+        .terms = page.keywords,
+        .base_score = kScorePageBase,
+    });
+}
+
+bool SettingIsSearchable(const SettingSpec& spec, const PageSpec& page, const MenuContext& context)
+{
+    const SettingMetadata* meta = FindSettingMetadata(spec.id);
+    if (meta != nullptr && !EvaluateSettingCondition(meta->visible_when, context.conditions))
+    {
+        return false;
+    }
+    if (spec.menu_group != page.id ||
+        !EvaluateSettingCondition(spec.visible_when, context.conditions))
+    {
+        return false;
+    }
+    if ((context.conditions.vanilla && spec.vanilla_off) ||
+        (spec.cheat && context.conditions.assists_locked))
+    {
+        return false;
+    }
+    return context.settings == nullptr || HasRealChoice(spec, *context.settings, context.choices);
+}
+
+void AppendSettingSearchEntries(const PageSpec& page, const MenuContext& context,
+                                const std::string& path, std::vector<SearchEntry>& entries)
+{
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (!SettingIsSearchable(spec, page, context))
+        {
+            continue;
+        }
+        const std::string label = Localize(context, SettingTextId(spec.id) + ".label", spec.label);
+        if (label.empty())
+        {
+            continue;
+        }
+        entries.push_back(SearchEntry{
+            .page_id = page.id,
+            .tab_id = page.tab_id,
+            .row_id = std::string(spec.id),
+            .title = label,
+            .help = Localize(context, SettingTextId(spec.id) + ".help",
+                             spec.menu_help.empty() ? spec.help : spec.menu_help),
+            .id = std::string(spec.id),
+            .path = path,
+            .synonyms = std::string(spec.search_synonyms),
+            .terms = {},
+            .base_score = kScoreSettingBase,
+        });
+    }
+}
+
+void AppendContributionSearchEntries(const PageRegistry& registry, const PageSpec& page,
+                                     const MenuContext& context, const std::string& path,
+                                     std::vector<SearchEntry>& entries)
+{
+    for (const Contribution* contribution : registry.ContributionsFor(page.id, context))
+    {
+        const std::string title = Localize(context, contribution->title_key, contribution->title);
+        const std::string help = Localize(context, contribution->help_key, contribution->help);
+        if (title.empty() && help.empty() && contribution->terms.empty())
+        {
+            continue;
+        }
+        entries.push_back(SearchEntry{
+            .page_id = page.id,
+            .tab_id = page.tab_id,
+            .row_id = contribution->id,
+            .title = title,
+            .help = help,
+            .id = contribution->id,
+            .path = path,
+            .synonyms = {},
+            .terms = contribution->terms,
+            .base_score = kScoreContributionBase,
+        });
+    }
+}
+
+std::vector<SearchEntry> BuildSearchEntries(const PageRegistry& registry,
+                                            const MenuContext& context)
+{
+    std::vector<SearchEntry> entries;
+    for (const PageSpec* page : registry.Pages(context))
+    {
+        if (page->layout == PageLayoutKind::Search)
+        {
+            continue;
+        }
+        const std::string path = registry.Breadcrumb(page->id, context, true);
+        AppendPageSearchEntry(*page, context, entries);
+        entries.back().path = path;
+        AppendSettingSearchEntries(*page, context, path, entries);
+        AppendContributionSearchEntries(registry, *page, context, path, entries);
+    }
+    return entries;
+}
+
+std::vector<std::string> QueryTokens(std::string_view query)
+{
+    std::vector<std::string> tokens;
+    for (const std::string_view word : core::SplitTrimmed(query, ' '))
+    {
+        tokens.push_back(Lower(word));
+    }
+    return tokens;
+}
+
+struct LowerSearchEntry
+{
+    std::string title;
+    std::string help;
+    std::string id;
+    std::string path;
+    std::string synonyms;
+    std::string terms;
+    std::string haystack;
+
+    explicit LowerSearchEntry(const SearchEntry& entry)
+        : title(Lower(entry.title)), help(Lower(entry.help)), id(Lower(entry.id)),
+          path(Lower(entry.path)), synonyms(Lower(entry.synonyms)), terms(Lower(entry.terms))
+    {
+        haystack.reserve(title.size() + help.size() + id.size() + path.size() + synonyms.size() +
+                         terms.size() + kHaystackSeparators);
+        haystack += title;
+        haystack += ' ';
+        haystack += help;
+        haystack += ' ';
+        haystack += id;
+        haystack += ' ';
+        haystack += path;
+        haystack += ' ';
+        haystack += synonyms;
+        haystack += ' ';
+        haystack += terms;
+    }
+};
+
+int TokenScore(const LowerSearchEntry& entry, const std::string& token)
+{
+    if (ContainsToken(entry.title, token))
+    {
+        return kScoreTitleToken;
+    }
+    if (ContainsToken(entry.synonyms, token))
+    {
+        return kScoreSynonymToken;
+    }
+    if (ContainsToken(entry.id, token))
+    {
+        return kScoreIdToken;
+    }
+    if (ContainsToken(entry.help, token) || ContainsToken(entry.terms, token))
+    {
+        return kScoreHelpToken;
+    }
+    return ContainsToken(entry.path, token) ? kScorePathToken : 0;
+}
+
+std::optional<int> ScoreSearchEntry(const SearchEntry& entry, const LowerSearchEntry& lowered,
+                                    std::string_view query_lower,
+                                    const std::vector<std::string>& tokens)
+{
+    int score = entry.base_score;
+    for (const std::string& token : tokens)
+    {
+        if (!ContainsToken(lowered.haystack, token))
+        {
+            return std::nullopt;
+        }
+        score += TokenScore(lowered, token);
+    }
+    if (!query_lower.empty() && lowered.title == query_lower)
+    {
+        score += kScoreExactTitle;
+    }
+    else if (!query_lower.empty() && lowered.title.starts_with(query_lower))
+    {
+        score += kScoreTitlePrefix;
+    }
+    return score;
+}
+
+} // namespace
+
+std::vector<SearchHit> PageRegistry::Search(std::string_view query,
+                                            const MenuContext& context) const
+{
+    const std::vector<SearchEntry> entries = BuildSearchEntries(*this, context);
+    const std::string query_lower = Lower(query);
+    const std::vector<std::string> tokens = QueryTokens(query);
+
+    struct Scored
+    {
+        SearchEntry entry;
+        int score = 0;
+    };
+
+    std::vector<Scored> scored;
+    scored.reserve(entries.size());
+    for (const SearchEntry& entry : entries)
+    {
+        const LowerSearchEntry lowered(entry);
+        const std::optional<int> score = ScoreSearchEntry(entry, lowered, query_lower, tokens);
+        if (score.has_value())
+        {
+            scored.push_back({entry, *score});
+        }
+    }
+    std::ranges::stable_sort(scored,
+                             [](const Scored& a, const Scored& b) { return a.score > b.score; });
+    std::vector<SearchHit> hits;
+    hits.reserve(scored.size());
+    for (const Scored& item : scored)
+    {
+        hits.push_back(SearchHit{
+            .page_id = item.entry.page_id,
+            .tab_id = item.entry.tab_id,
+            .row_id = item.entry.row_id,
+            .title = item.entry.title,
+            .path = item.entry.path,
+            .help = item.entry.help,
+            .score = item.score,
+        });
+    }
+    return hits;
+}
+
+} // namespace engine::ui

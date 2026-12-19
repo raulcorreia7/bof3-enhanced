@@ -1572,25 +1572,25 @@ std::string ActiveReaderBreadcrumb(const PocketGuideState& st)
 }
 
 void DrawGuideIndexHeader(const Canvas& c, const PocketGuideState& st, const PocketGuideLayout& lay,
-                          float pad, float radius, const theme::UiTheme& ui_theme)
+                          float pad, float radius, const theme::UITheme& ui_theme)
 {
     static constexpr std::array<std::string_view, 2> kTabLabels = {"BOF3 Codex", "Local Guides"};
     for (int i = 0; i < 2; ++i)
     {
         const Rect& tr = lay.tabs[static_cast<std::size_t>(i)];
         const bool active = static_cast<int>(st.tab) == i;
-        DrawUiBox(c, tr, ui_theme, kPanelAlpha, radius * kHalf, active);
-        const std::string fit = FitUiText(c, kTabLabels[static_cast<std::size_t>(i)], lay.font,
+        DrawUIBox(c, tr, ui_theme, kPanelAlpha, radius * kHalf, active);
+        const std::string fit = FitUIText(c, kTabLabels[static_cast<std::size_t>(i)], lay.font,
                                           tr.W() - pad, ui_theme, true);
-        const Vec2 sz = MeasureUiText(c, fit, lay.font, ui_theme, true);
-        DrawUiText(c, {tr.x0 + ((tr.W() - sz.x) * kHalf), tr.y0 + ((tr.H() - sz.y) * kHalf)},
+        const Vec2 sz = MeasureUIText(c, fit, lay.font, ui_theme, true);
+        DrawUIText(c, {tr.x0 + ((tr.W() - sz.x) * kHalf), tr.y0 + ((tr.H() - sz.y) * kHalf)},
                    lay.font, active ? ui_theme.accent : ui_theme.text_secondary, 1.0F, fit,
                    ui_theme, true, active);
         c.Note(ProbeKind::Label, kTabLabels[static_cast<std::size_t>(i)], tr);
     }
     const std::string_view heading = "Pocket Guide";
-    const Vec2 hsz = MeasureUiText(c, heading, lay.font, ui_theme, true);
-    DrawUiText(
+    const Vec2 hsz = MeasureUIText(c, heading, lay.font, ui_theme, true);
+    DrawUIText(
         c,
         {lay.header.x1 - hsz.x - (pad * kHalf), lay.header.y0 + ((lay.header.H() - hsz.y) * kHalf)},
         lay.font, ui_theme.text_secondary, 1.0F, heading, ui_theme, true);
@@ -1598,22 +1598,22 @@ void DrawGuideIndexHeader(const Canvas& c, const PocketGuideState& st, const Poc
 
 void DrawGuideReaderHeader(const Canvas& c, const PocketGuideState& st,
                            const PocketGuideLayout& lay, float pad, float radius,
-                           const theme::UiTheme& ui_theme)
+                           const theme::UITheme& ui_theme)
 {
     constexpr float kMinSearchFitPx = 20.0F;
-    DrawUiBox(c, lay.back_btn, ui_theme, kPanelAlpha, radius * kHalf, false);
-    const Vec2 bsz = MeasureUiText(c, "< Back", lay.font, ui_theme, true);
-    DrawUiText(c,
+    DrawUIBox(c, lay.back_btn, ui_theme, kPanelAlpha, radius * kHalf, false);
+    const Vec2 bsz = MeasureUIText(c, "< Back", lay.font, ui_theme, true);
+    DrawUIText(c,
                {lay.back_btn.x0 + ((lay.back_btn.W() - bsz.x) * kHalf),
                 lay.back_btn.y0 + ((lay.back_btn.H() - bsz.y) * kHalf)},
                lay.font, ui_theme.text_primary, 1.0F, "< Back", ui_theme, true);
     c.Note(ProbeKind::Label, "guide-back", lay.back_btn);
 
     const std::string crumb =
-        FitUiText(c, ActiveReaderBreadcrumb(st), lay.font,
+        FitUIText(c, ActiveReaderBreadcrumb(st), lay.font,
                   std::max(kMinSearchFitPx, lay.breadcrumb.W()), ui_theme, true);
-    const Vec2 csz = MeasureUiText(c, crumb, lay.font, ui_theme, true);
-    DrawUiText(c, {lay.breadcrumb.x0, lay.breadcrumb.y0 + ((lay.breadcrumb.H() - csz.y) * kHalf)},
+    const Vec2 csz = MeasureUIText(c, crumb, lay.font, ui_theme, true);
+    DrawUIText(c, {lay.breadcrumb.x0, lay.breadcrumb.y0 + ((lay.breadcrumb.H() - csz.y) * kHalf)},
                lay.font, ui_theme.accent, 1.0F, crumb, ui_theme, true);
 
     const std::string search_text = FormatSearchBoxLabel(st);
@@ -1637,7 +1637,7 @@ void DrawGuideReaderHeader(const Canvas& c, const PocketGuideState& st,
 
 void DrawGuideIndexRow(const Canvas& c, const PocketGuideState& st, const Rect& r, int idx,
                        bool sel, float pad, float radius, const PocketGuideLayout& lay,
-                       const theme::UiTheme& ui_theme)
+                       const theme::UITheme& ui_theme)
 {
     constexpr float kMinItemFitPx = 40.0F;
     constexpr float kTitleColFrac = 0.42F;
@@ -1684,9 +1684,9 @@ void DrawGuideIndexRow(const Canvas& c, const PocketGuideState& st, const Rect& 
 }
 
 void DrawPocketGuideIndex(const Canvas& c, const PocketGuideState& st, const PocketGuideLayout& lay,
-                          float pad, float radius, const theme::UiTheme& ui_theme)
+                          float pad, float radius, const theme::UITheme& ui_theme)
 {
-    DrawUiBox(c, lay.sidebar, ui_theme, kPanelAlpha, radius * kHalf, true);
+    DrawUIBox(c, lay.sidebar, ui_theme, kPanelAlpha, radius * kHalf, true);
     const int side_count = SidebarCount(st);
     const int side_sel = SidebarSelectedIndex(st);
     const int side_vis = std::max(1, static_cast<int>(lay.sidebar_rows.size()));
@@ -1708,7 +1708,7 @@ void DrawPocketGuideIndex(const Canvas& c, const PocketGuideState& st, const Poc
 }
 
 void DrawGuideScrollbar(const Canvas& c, const PocketGuideLayout& lay, int scroll, int max_scroll,
-                        int total, const theme::UiTheme& ui_theme)
+                        int total, const theme::UITheme& ui_theme)
 {
     constexpr float kMinThumbPx = 24.0F;
     if (max_scroll <= 0)
@@ -1728,7 +1728,7 @@ void DrawGuideScrollbar(const Canvas& c, const PocketGuideLayout& lay, int scrol
 
 void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
                           const WrappedGuideLine& wrapped, float y, float pad, bool is_active,
-                          const std::string& lower_q, const theme::UiTheme& ui_theme)
+                          const std::string& lower_q, const theme::UITheme& ui_theme)
 {
     const std::string& line = wrapped.text;
     const float x0 = lay.content.x0 + pad;
@@ -1783,9 +1783,9 @@ void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
 
 void DrawPocketGuideContent(const Canvas& c, const PocketGuideState& st,
                             const PocketGuideLayout& lay, int scroll, int max_scroll, float pad,
-                            float radius, const theme::UiTheme& ui_theme)
+                            float radius, const theme::UITheme& ui_theme)
 {
-    DrawUiBox(c, lay.content, ui_theme, kPanelAlpha, radius * kHalf, !st.search_active);
+    DrawUIBox(c, lay.content, ui_theme, kPanelAlpha, radius * kHalf, !st.search_active);
     c.PushClipRect(lay.content, true);
     const std::string lower_q = LowerCaseCopy(st.search_query);
     const int active_match_line =
@@ -1860,7 +1860,7 @@ struct GuideFooterInfo
 
 GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
                                     const PocketGuideLayout& lay, Device device, float pad,
-                                    float radius, const theme::UiTheme& ui_theme)
+                                    float radius, const theme::UITheme& ui_theme)
 {
     if (!st.in_reader)
     {
@@ -1897,7 +1897,7 @@ bool ClickedOutsidePanel(const Rect& panel, const Mouse& mouse) noexcept
 } // namespace
 
 PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideState& st,
-                                           const theme::UiTheme& ui_theme)
+                                           const theme::UITheme& ui_theme)
 {
     constexpr float kHeaderEm = 2.1F;
     constexpr float kFooterEm = 1.65F;
@@ -1945,7 +1945,7 @@ PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideSta
 }
 
 bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEvent& text_ev,
-                       NavMask nav_fired, const Mouse& mouse, const theme::UiTheme& ui_theme,
+                       NavMask nav_fired, const Mouse& mouse, const theme::UITheme& ui_theme,
                        machine::SkinSfxId* sfx_out)
 {
     const PocketGuideLayout lay = ComputePocketGuideLayout(c, st, ui_theme);
@@ -1966,7 +1966,7 @@ bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEve
 }
 
 void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
-                     const Keybindings& bindings, const theme::UiTheme& ui_theme)
+                     const Keybindings& bindings, const theme::UITheme& ui_theme)
 {
     constexpr float kGameFramePadPx = 11.0F;
     const PocketGuideLayout lay = ComputePocketGuideLayout(c, st, ui_theme);

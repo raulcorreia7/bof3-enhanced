@@ -156,7 +156,7 @@ struct HudScene
     RewindBarViewData* rewind = nullptr;
     ui::Device device = ui::Device::Keyboard;
     const Keybindings* bindings = nullptr;
-    const theme::UiTheme* ui_theme = nullptr;
+    const theme::UITheme* ui_theme = nullptr;
     const machine::InfoPanel* info_panel = nullptr;
     std::string_view card_save_status;
     const frontend::TouchPadController* touch_pad = nullptr;

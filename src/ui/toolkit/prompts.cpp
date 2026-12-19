@@ -256,7 +256,7 @@ bool IsIconOnlyChip(const Chip& chip) noexcept
     return !chip.keycap && chip.game_symbol_index < 0 && chip.game_label.empty();
 }
 
-float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::UiTheme& theme)
+float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::UITheme& theme)
 {
     if (IsIconOnlyChip(chip))
     {
@@ -270,11 +270,11 @@ float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::
     {
         return std::max((static_cast<float>(uv->width) * sf) + pad, min_w);
     }
-    return std::max(MeasureUiText(c, GameChipLabel(chip), size, theme, true).x + pad, min_w);
+    return std::max(MeasureUIText(c, GameChipLabel(chip), size, theme, true).x + pad, min_w);
 }
 
 float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip,
-                   const theme::UiTheme& theme)
+                   const theme::UITheme& theme)
 {
     if (IsIconOnlyChip(chip))
     {
@@ -299,8 +299,8 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
         return w;
     }
     const std::string_view label = GameChipLabel(chip);
-    const Vec2 lt = MeasureUiText(c, label, size, theme, true);
-    DrawUiText(c, {r.x0 + ((r.W() - lt.x) * kCenterFrac), r.y0 + ((r.H() - lt.y) * kCenterFrac)},
+    const Vec2 lt = MeasureUIText(c, label, size, theme, true);
+    DrawUIText(c, {r.x0 + ((r.W() - lt.x) * kCenterFrac), r.y0 + ((r.H() - lt.y) * kCenterFrac)},
                size, theme.text_primary, 1.0F, label, theme, true);
     return w;
 }
@@ -324,11 +324,11 @@ float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const 
 }
 
 void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, Color4 label_col,
-                   std::string_view label, const theme::UiTheme* ui_theme)
+                   std::string_view label, const theme::UITheme* ui_theme)
 {
     if (ui_theme != nullptr)
     {
-        DrawUiText(c, {pos.x, pos.y + ((row_h - lt.y) * kCenterFrac)}, size, label_col, 1.0F, label,
+        DrawUIText(c, {pos.x, pos.y + ((row_h - lt.y) * kCenterFrac)}, size, label_col, 1.0F, label,
                    *ui_theme);
         return;
     }
@@ -568,7 +568,7 @@ std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings, D
 }
 
 float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
-                 const theme::UiTheme* ui_theme)
+                 const theme::UITheme* ui_theme)
 {
     const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
     float w = 0.0F;
@@ -592,7 +592,7 @@ float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
 }
 
 float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
-                const theme::UiTheme* ui_theme)
+                const theme::UITheme* ui_theme)
 {
     const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
     float x = pos.x;
@@ -609,7 +609,7 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
                const Keybindings& bindings, Device device, bool draw,
-               const theme::UiTheme* ui_theme)
+               const theme::UITheme* ui_theme)
 {
     const float gap = size * kHintGapFrac;
     const float label_gap = size * kHintLabelGapFrac;
@@ -625,7 +625,7 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
             continue;
         }
         const float cw = ChipsWidth(c, chips, size, ui_theme);
-        const Vec2 lt = ui_theme != nullptr ? MeasureUiText(c, h.label, size, *ui_theme)
+        const Vec2 lt = ui_theme != nullptr ? MeasureUIText(c, h.label, size, *ui_theme)
                                             : c.Measure(h.label, size);
         const float label_x = x + cw + label_gap;
         if (label_x + lt.x > area.x1)

@@ -1,7 +1,9 @@
 # Overlay boundaries
 
-Start in `src/ui/screens/settings.cpp` to change a menu row or its action. `menu.cpp` lays out,
-updates, and draws the menu model. Reusable widgets use `Canvas`, which sends drawing commands to
+Start in `src/ui/screens/settings.cpp` to change a menu row or its action. Settings pages and tabs
+come from the registry in `src/ui/menu/ui_registry.*` and the page providers in
+`src/ui/screens/settings_pages.cpp`; `menu.cpp` lays out, updates, and draws the menu model.
+Reusable widgets in `src/ui/toolkit/components.*` use `Canvas`, which sends drawing commands to
 `IDrawBackend`. SDL events and GPU resources belong in the adapter.
 
 ```mermaid
@@ -18,6 +20,7 @@ Save thumbnails use backend-owned texture handles. Refresh dirty resources befor
 release their handles before destroying the backend. The SDL backend can capture UI offscreen. Menu
 tests can pass a layout probe to `Canvas` to inspect bounds and labels.
 
-Keep game actions in controller callbacks and input translation at the boundary. Give reusable
-widgets the values and handles needed to draw. The include restrictions in
-[`arch_rules.txt`](../arch_rules.txt) describe the boundary.
+Page builders emit rows with stable IDs into the registry model at the frame boundary. Feature pages
+opt out of generic settings persistence only through page metadata. Keep game actions in controller
+callbacks and input translation at the boundary. Give reusable widgets the values and handles needed
+to draw. The include restrictions in [`arch_rules.txt`](../arch_rules.txt) describe the boundary.

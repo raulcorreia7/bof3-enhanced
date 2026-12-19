@@ -3,6 +3,7 @@
 #include "engine/feature_flags.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
+#include "engine/settings/settings_meta.h"
 
 #include <algorithm>
 #include <array>
@@ -166,6 +167,7 @@ std::vector<SettingSpec> BuildCombinedSettingsTable()
                                  spec.id == "gameplay.auto_save_area";
                       });
     }
+    ApplySettingMetadata(combined);
     return combined;
 }
 

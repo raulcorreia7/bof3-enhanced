@@ -27,9 +27,9 @@ public:
     SkinAtlas& operator=(const SkinAtlas&) = delete;
 
     bool EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
-                      const machine::IUiSkinProvider* provider,
+                      const machine::IUISkinProvider* provider,
                       const std::filesystem::path& cache_dir);
-    bool LoadFromBaked(Backend* backend, const machine::BakedUiSkin& baked);
+    bool LoadFromBaked(Backend* backend, const machine::BakedUISkin& baked);
     void Release(Backend* backend);
     void PlaySfx(frontend::AudioOut* audio, machine::SkinSfxId id, float gain) const;
 
@@ -135,8 +135,8 @@ private:
 [[nodiscard]] std::filesystem::path SkinCachePath(const std::filesystem::path& cache_dir,
                                                   std::uint64_t source_hash);
 [[nodiscard]] bool SaveSkinCache(const std::filesystem::path& path,
-                                 const machine::BakedUiSkin& skin);
+                                 const machine::BakedUISkin& skin);
 [[nodiscard]] bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_hash,
-                                 machine::BakedUiSkin& out);
+                                 machine::BakedUISkin& out);
 
 }

@@ -19,6 +19,7 @@ set(_engine_sources
     settings/settings_display.cpp
     settings/settings_gameplay.cpp
     settings/settings_io.cpp
+    settings/settings_meta.cpp
     settings/settings_scene.cpp
     settings/settings_table.cpp
     worker.cpp
@@ -52,6 +53,7 @@ set(_engine_headers
     saves/saves.h
     settings/options.h
     settings/settings_detail.h
+    settings/settings_meta.h
     settings/settings_table.h
     update.h
     utf8.h

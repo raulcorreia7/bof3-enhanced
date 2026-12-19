@@ -115,7 +115,7 @@ sequenceDiagram
   (`bof3-classic` takes the shorter `classic::RunApp` -> `machine::Machine::Create` -> `RunPaced`
   path with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (CUE image or `OpenExtractedTree`), `psx::IVideo`
-  (`frontend::CSDL3Video`), `machine::ISaveSlotCodec`, `machine::IUiSkinProvider`,
+  (`frontend::CSDL3Video`), `machine::ISaveSlotCodec`, `machine::IUISkinProvider`,
   `machine::ISimSetup`, `engine::IFeature`.
 - **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `game::OnBoot`
   binds static PS1 arena and BSS slabs by raw pointer (zero copy).
@@ -163,10 +163,10 @@ flowchart TD
   -> `ApplyMenuChanges` -> `ApplyOverlayRuntimeSettings` -> `ApplyRuntimeSettings` +
   `OverlayConfig::on_settings_changed` (`features.OnSettingsAll`, `SyncMemCardSelection`) +
   debounced `SaveSettings` (`bof3.toml`).
-- **Interfaces crossed:** `IInput`, `IOverlayHooks`, `IEventListener`, `IFeature`, `IUiSkinProvider`
+- **Interfaces crossed:** `IInput`, `IOverlayHooks`, `IEventListener`, `IFeature`, `IUISkinProvider`
   (lazy `FIRST.EMI` skin bake on first open).
 - **Copies:** `SaveSettings` serializes `Settings` to a TOML string and writes atomically via
-  `core::WriteFileAtomic`; `Canvas` batches 2D quads into `Ui2dBatcher` vertex/index buffers
+  `core::WriteFileAtomic`; `Canvas` batches 2D quads into `UI2dBatcher` vertex/index buffers
   uploaded each frame during `OnPrepare`.
 - **Ownership:** `Session` owns the authoritative `Settings` struct; `OverlayState` holds a
   non-owning pointer (`cfg.settings`) and notifies `Session` through `on_settings_changed`.

@@ -14,7 +14,7 @@ export type BarSpec = {
     color: number,
 }
 
-export type UiModule = {
+export type UIModule = {
     toast: (message: string, style: ToastStyle?) -> (),
     info: (message: string) -> (),
     warn: (message: string) -> (),
@@ -57,7 +57,7 @@ local function bar(spec: BarSpec, current: number, maximum: number): ()
     ui.bar(spec.x, spec.y, spec.width, spec.height, fraction, spec.color)
 end
 
-local Ui: UiModule = {
+local UI: UIModule = {
     toast = toast,
     info = info,
     warn = warn,
@@ -67,4 +67,4 @@ local Ui: UiModule = {
     bar = bar,
 }
 
-return table.freeze(Ui)
+return table.freeze(UI)

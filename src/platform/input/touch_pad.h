@@ -86,7 +86,7 @@ public:
 
     [[nodiscard]] const TouchLayout& Layout() const noexcept { return m_layout; }
 
-    [[nodiscard]] std::optional<TouchPointer> UiPointer() const noexcept;
+    [[nodiscard]] std::optional<TouchPointer> UIPointer() const noexcept;
 
 private:
     struct Finger

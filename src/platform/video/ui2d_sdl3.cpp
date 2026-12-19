@@ -39,7 +39,7 @@ constexpr std::uint32_t kInitialIdxBytes = 32768U;
 constexpr std::uint32_t kInitialTexTransferBytes = 65536U;
 constexpr std::uint32_t kRgbaBytesPerPixel = 4U;
 
-struct Ui2dUbo
+struct UI2dUbo
 {
     float scale_x = 0.0F;
     float scale_y = 0.0F;
@@ -47,7 +47,7 @@ struct Ui2dUbo
     float trans_y = 0.0F;
 };
 
-struct Ui2dFragUbo
+struct UI2dFragUbo
 {
     float tex_w = 0.0F;
     float tex_h = 0.0F;
@@ -80,20 +80,20 @@ SDL_GPUColorTargetDescription MakeBlendTarget(SDL_GPUTextureFormat format)
     return target;
 }
 
-SDL_GPUGraphicsPipeline* CreateUiPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs, SDL_GPUShader* fs,
+SDL_GPUGraphicsPipeline* CreateUIPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs, SDL_GPUShader* fs,
                                           SDL_GPUTextureFormat format)
 {
     const SDL_GPUVertexBufferDescription vb_desc{
         .slot = 0,
-        .pitch = sizeof(Ui2dVertex),
+        .pitch = sizeof(UI2dVertex),
         .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
         .instance_step_rate = 0,
     };
     const std::array<SDL_GPUVertexAttribute, 3> attribs = {{
-        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Ui2dVertex, x))},
-        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(Ui2dVertex, u))},
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(UI2dVertex, x))},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, static_cast<Uint32>(offsetof(UI2dVertex, u))},
         {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
-         static_cast<Uint32>(offsetof(Ui2dVertex, col))},
+         static_cast<Uint32>(offsetof(UI2dVertex, col))},
     }};
     SDL_GPUColorTargetDescription target = MakeBlendTarget(format);
     SDL_GPUGraphicsPipelineCreateInfo info{};
@@ -143,7 +143,7 @@ std::uint32_t GrowCapacity(std::uint32_t current, std::uint32_t needed, std::uin
     return cap;
 }
 
-bool ComputeScissor(const Ui2dDrawCmd& cmd, float scale_x, float scale_y, int max_w, int max_h,
+bool ComputeScissor(const UI2dDrawCmd& cmd, float scale_x, float scale_y, int max_w, int max_h,
                     SDL_Rect& out)
 {
     const int x0 = core::Clamp(static_cast<int>(std::floor(cmd.clip_x0 * scale_x)), 0, max_w);
@@ -158,14 +158,14 @@ bool ComputeScissor(const Ui2dDrawCmd& cmd, float scale_x, float scale_y, int ma
     return true;
 }
 
-bool UsesPixelArtAA(const Ui2dDrawCmd& c)
+bool UsesPixelArtAA(const UI2dDrawCmd& c)
 {
-    return c.filter == UiTexFilter::PixelArtAA && c.tex_w > 0.0F && c.tex_h > 0.0F;
+    return c.filter == UITexFilter::PixelArtAA && c.tex_w > 0.0F && c.tex_h > 0.0F;
 }
 
 } // namespace
 
-struct Ui2dBatcher::Impl
+struct UI2dBatcher::Impl
 {
     using PipelineHandle =
         core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
@@ -234,7 +234,7 @@ struct Ui2dBatcher::Impl
         return ok_v && ok_i && transfer;
     }
 
-    void UploadWhiteTextureIfNeeded(Ui2dBatcher& owner, SDL_GPUCommandBuffer* cmd)
+    void UploadWhiteTextureIfNeeded(UI2dBatcher& owner, SDL_GPUCommandBuffer* cmd)
     {
         if (white_uploaded || !white_tex)
         {
@@ -248,14 +248,14 @@ struct Ui2dBatcher::Impl
     }
 };
 
-Ui2dBatcher::Ui2dBatcher() : m_impl(std::make_unique<Impl>()) {}
+UI2dBatcher::UI2dBatcher() : m_impl(std::make_unique<Impl>()) {}
 
-Ui2dBatcher::~Ui2dBatcher()
+UI2dBatcher::~UI2dBatcher()
 {
     Shutdown();
 }
 
-bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
+bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
 {
     Shutdown();
     if (device == nullptr)
@@ -264,10 +264,10 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     }
     m_impl->device = device;
     const ShaderHandle vs =
-        CreateSpvShader(device, frontend::kUi2dVertSpv, frontend::kUi2dVertSpvLen,
+        CreateSpvShader(device, frontend::kUI2dVertSpv, frontend::kUI2dVertSpvLen,
                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     const ShaderHandle fs =
-        CreateSpvShader(device, frontend::kUi2dFragSpv, frontend::kUi2dFragSpvLen,
+        CreateSpvShader(device, frontend::kUI2dFragSpv, frontend::kUI2dFragSpvLen,
                         SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     if (!vs || !fs)
     {
@@ -275,7 +275,7 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
         return false;
     }
     const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
-    m_impl->pipeline.Reset(device, CreateUiPipeline(device, vs.Get(), fs.Get(), fmt));
+    m_impl->pipeline.Reset(device, CreateUIPipeline(device, vs.Get(), fs.Get(), fmt));
     m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));
     m_impl->nearest_sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_NEAREST));
     m_impl->white_tex.Reset(device, CreateRgba8Texture(1, 1));
@@ -288,7 +288,7 @@ bool Ui2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     return true;
 }
 
-void Ui2dBatcher::Shutdown()
+void UI2dBatcher::Shutdown()
 {
     if (m_impl)
     {
@@ -296,7 +296,7 @@ void Ui2dBatcher::Shutdown()
     }
 }
 
-SDL_GPUTexture* Ui2dBatcher::CreateRgba8Texture(int width, int height)
+SDL_GPUTexture* UI2dBatcher::CreateRgba8Texture(int width, int height)
 {
     if (m_impl->device == nullptr || width <= 0 || height <= 0)
     {
@@ -307,7 +307,7 @@ SDL_GPUTexture* Ui2dBatcher::CreateRgba8Texture(int width, int height)
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
-void Ui2dBatcher::ReleaseTexture(SDL_GPUTexture* tex)
+void UI2dBatcher::ReleaseTexture(SDL_GPUTexture* tex)
 {
     if (m_impl->device != nullptr && tex != nullptr)
     {
@@ -337,9 +337,9 @@ void CopyTextureSubRect(std::uint8_t* dst, std::span<const std::uint8_t> rgba, i
 
 } // namespace
 
-void Ui2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width,
+void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width,
                                      int height, std::span<const std::uint8_t> rgba,
-                                     Ui2dSubRect region)
+                                     UI2dSubRect region)
 {
     if (m_impl->device == nullptr || cmd == nullptr || tex == nullptr || width <= 0 || height <= 0)
     {
@@ -388,7 +388,7 @@ void Ui2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     SDL_EndGPUCopyPass(copy);
 }
 
-void Ui2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const Ui2dVertex> vertices,
+void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex> vertices,
                           std::span<const std::uint32_t> indices)
 {
     if (m_impl->device == nullptr || cmd == nullptr)
@@ -400,7 +400,7 @@ void Ui2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const Ui2dVertex>
     {
         return;
     }
-    const auto vtx_bytes = static_cast<std::uint32_t>(vertices.size() * sizeof(Ui2dVertex));
+    const auto vtx_bytes = static_cast<std::uint32_t>(vertices.size() * sizeof(UI2dVertex));
     const auto idx_bytes = static_cast<std::uint32_t>(indices.size() * sizeof(std::uint32_t));
     if (!m_impl->EnsureGeometryBuffers(vtx_bytes, idx_bytes))
     {
@@ -423,8 +423,8 @@ void Ui2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const Ui2dVertex>
     }
 }
 
-void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, float display_w,
-                         float display_h, float fb_w, float fb_h, std::span<const Ui2dDrawCmd> cmds)
+void UI2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, float display_w,
+                         float display_h, float fb_w, float fb_h, std::span<const UI2dDrawCmd> cmds)
 {
     if (!m_impl->pipeline || !m_impl->vbuf || !m_impl->ibuf || cmds.empty() || display_w <= 0.0F ||
         display_h <= 0.0F || fb_w <= 0.0F || fb_h <= 0.0F)
@@ -435,7 +435,7 @@ void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
     const SDL_GPUViewport vp{0.0F, 0.0F, fb_w, fb_h, 0.0F, 1.0F};
     SDL_SetGPUViewport(pass, &vp);
     constexpr float kTwo = 2.0F;
-    const Ui2dUbo ubo{kTwo / display_w, -kTwo / display_h, -1.0F, 1.0F};
+    const UI2dUbo ubo{kTwo / display_w, -kTwo / display_h, -1.0F, 1.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
     const SDL_GPUBufferBinding vbind{m_impl->vbuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vbind, 1);
@@ -445,7 +445,7 @@ void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
     const float sy = fb_h / display_h;
     const int max_w = static_cast<int>(fb_w);
     const int max_h = static_cast<int>(fb_h);
-    for (const Ui2dDrawCmd& c : cmds)
+    for (const UI2dDrawCmd& c : cmds)
     {
         SDL_Rect scissor{};
         if (c.elem_count == 0U || !ComputeScissor(c, sx, sy, max_w, max_h, scissor))
@@ -454,10 +454,10 @@ void Ui2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
         }
         SDL_SetGPUScissor(pass, &scissor);
         SDL_GPUTexture* tex = c.texture != nullptr ? c.texture : m_impl->white_tex.Get();
-        SDL_GPUSampler* samp = c.filter == UiTexFilter::Nearest ? m_impl->nearest_sampler.Get()
+        SDL_GPUSampler* samp = c.filter == UITexFilter::Nearest ? m_impl->nearest_sampler.Get()
                                                                 : m_impl->sampler.Get();
         const bool pixel_aa = UsesPixelArtAA(c);
-        const Ui2dFragUbo fubo{c.tex_w, c.tex_h, pixel_aa ? 1.0F : 0.0F, 0.0F};
+        const UI2dFragUbo fubo{c.tex_w, c.tex_h, pixel_aa ? 1.0F : 0.0F, 0.0F};
         SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
         const SDL_GPUTextureSamplerBinding sbind{tex, samp};
         SDL_BindGPUFragmentSamplers(pass, 0, &sbind, 1);

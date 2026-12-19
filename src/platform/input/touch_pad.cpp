@@ -312,7 +312,7 @@ void TouchPadController::Latch() noexcept
     m_menu_held = m_pressed[Index(TouchControl::Menu)];
 }
 
-std::optional<TouchPointer> TouchPadController::UiPointer() const noexcept
+std::optional<TouchPointer> TouchPadController::UIPointer() const noexcept
 {
     if (!m_latched.down && !m_latched.released)
     {

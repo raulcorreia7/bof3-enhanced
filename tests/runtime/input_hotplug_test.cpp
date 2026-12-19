@@ -490,23 +490,23 @@ void TestToggleKeepsMenuAndToggle()
     CHECK(!pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Start).Centre()));
 }
 
-void TestMissedFingerIsOneUiTap()
+void TestMissedFingerIsOneUITap()
 {
     TouchPadController pad;
     pad.Configure(Input(kSurfaces[0], true));
     const core::Vec2 middle = kSurfaces[0].size * 0.5F;
     CHECK(!pad.FingerDown(7U, middle));
     pad.Latch();
-    CHECK(pad.UiPointer().has_value() && pad.UiPointer()->down);
+    CHECK(pad.UIPointer().has_value() && pad.UIPointer()->down);
     pad.FingerUp(7U);
     pad.Latch();
-    CHECK(pad.UiPointer().has_value() && pad.UiPointer()->released);
+    CHECK(pad.UIPointer().has_value() && pad.UIPointer()->released);
     pad.Latch();
-    CHECK(!pad.UiPointer().has_value());
+    CHECK(!pad.UIPointer().has_value());
     CHECK(!pad.FingerDown(8U, middle));
     pad.Latch();
     pad.ReleaseAll();
-    CHECK(!pad.UiPointer().has_value());
+    CHECK(!pad.UIPointer().has_value());
 }
 
 void TestBackOpensMenuThenStepsBack()
@@ -540,7 +540,7 @@ int RunInputHotplugTest()
     TestSimultaneousHoldsReleaseTogether();
     TestTapWithinOnePollStillCounts();
     TestToggleKeepsMenuAndToggle();
-    TestMissedFingerIsOneUiTap();
+    TestMissedFingerIsOneUITap();
     TestBackOpensMenuThenStepsBack();
     TestIdleCursorHides();
     TestHotplugKeepsFramesWithinBudget();

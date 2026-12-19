@@ -269,7 +269,7 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
 
 void DrawBootButtons(const ui::Canvas& c, OverlayState& ov, float x0, float y0, float f,
                      std::span<const BootButton> buttons, std::span<const ui::Rect> btn_rects,
-                     const theme::UiTheme& ui_theme)
+                     const theme::UITheme& ui_theme)
 {
     const ui::InputState in = c.Input();
     for (std::size_t i = 0; i < buttons.size(); ++i)
@@ -400,7 +400,7 @@ void StepBootPathTextInput(OverlayState& ov)
 }
 
 float DrawBootPathBox(const ui::Canvas& c, const OverlayState& ov, float x0, float y0, float inner,
-                      float f, const theme::UiTheme& ui_theme)
+                      float f, const theme::UITheme& ui_theme)
 {
     if (!ov.boot.editing_path)
     {
@@ -420,7 +420,7 @@ float DrawBootPathBox(const ui::Canvas& c, const OverlayState& ov, float x0, flo
     return box.y1 + (f * kPathInputGapEm);
 }
 
-ui::Rect LayoutBootCardRect(const ui::UiFrame& frame, float margin, float hint_h, float pad,
+ui::Rect LayoutBootCardRect(const ui::UIFrame& frame, float margin, float hint_h, float pad,
                             float f, float card_w, float head_h, float path_h, float btn_h,
                             std::vector<std::string>& lines)
 {
@@ -585,7 +585,7 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     {
         return;
     }
-    const ui::UiFrame frame = CurrentFrame(ov);
+    const ui::UIFrame frame = CurrentFrame(ov);
     const ui::Canvas c(ov.active_backend, frame);
     const float f = c.Px(kFontPx);
     const float pad = f * kPadEm;
@@ -605,7 +605,7 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     const float head_h = (f * kHeadingStepEm) + (subtitle.empty() ? 0.0F : f * kSubtitleStepEm);
     const ui::Rect card = LayoutBootCardRect(frame, margin, hint_h, pad, f, card_w, head_h, path_h,
                                              btn_layout.height, lines);
-    const theme::UiTheme ui_theme = ActiveTheme(ov);
+    const theme::UITheme ui_theme = ActiveTheme(ov);
     ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
     if (!ui_theme.HasSkin())
     {

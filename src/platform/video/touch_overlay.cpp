@@ -131,9 +131,9 @@ GpuShaderHandle CreateShader(SDL_GPUDevice* device, std::span<const std::uint8_t
 SDL_GPUGraphicsPipeline* CreatePipeline(SDL_GPUDevice* device, SDL_GPUTextureFormat format)
 {
     const GpuShaderHandle vs =
-        CreateShader(device, {kUi2dVertSpv, kUi2dVertSpvLen}, SDL_GPU_SHADERSTAGE_VERTEX, 0U);
+        CreateShader(device, {kUI2dVertSpv, kUI2dVertSpvLen}, SDL_GPU_SHADERSTAGE_VERTEX, 0U);
     const GpuShaderHandle fs =
-        CreateShader(device, {kUi2dFragSpv, kUi2dFragSpvLen}, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U);
+        CreateShader(device, {kUI2dFragSpv, kUI2dFragSpvLen}, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U);
     if (!vs || !fs)
     {
         return nullptr;

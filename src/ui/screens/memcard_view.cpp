@@ -5,6 +5,7 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
+#include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
@@ -213,73 +214,162 @@ ui::Row CardSlotPickerRow(std::string label, std::string& slot_field,
         std::move(help));
 }
 
+} // namespace
+
+void AppendMemoryCardSlotRows(ui::PageBuilder& builder, Settings& st,
+                              const std::vector<MemCardEntry>& cards)
+{
+    ui::Row slot1 = CardSlotPickerRow("Slot 1 Card", st.memcard_slot1, cards,
+                                      "Active PS1 memory card image in Slot 1.");
+    slot1.id = "memcard.slot1";
+    builder.Add(std::move(slot1));
+    ui::Row slot2 = CardSlotPickerRow("Slot 2 Card", st.memcard_slot2, cards,
+                                      "Active PS1 memory card image in Slot 2.");
+    slot2.id = "memcard.slot2";
+    builder.Add(std::move(slot2));
 }
 
-void BuildMemoryCardsSubView(OverlayState& ov, Settings& st, ui::Model& m)
+void AppendMemoryCardCreateRows(OverlayState& ov, ui::PageBuilder& builder,
+                                const std::filesystem::path& dir, Settings& st)
 {
-    m.sub_title = "Memory Cards";
-    if (!ov.cfg.vanilla && ov.cfg.open_card_save)
-    {
-        m.sub_rows.push_back(MakeCommandRow(ov, kCardSave));
-    }
-    const std::filesystem::path dir =
-        !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir(ov);
-    const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
-    m.sub_rows.push_back(CardSlotPickerRow("Slot 1 Card", st.memcard_slot1, cards,
-                                           "Active PS1 memory card image in Slot 1."));
-    m.sub_rows.push_back(CardSlotPickerRow("Slot 2 Card", st.memcard_slot2, cards,
-                                           "Active PS1 memory card image in Slot 2."));
-    m.sub_rows.push_back(ui::Action(
+    ui::Row create = ui::Action(
         "Create New Card", [&ov, dir, &st] { CreateOrCopyCard(ov, dir, st, {}); }, {}, {},
-        "Create a new formatted 128 KB PS1 memory card image."));
+        "Create a new formatted 128 KB PS1 memory card image.");
+    create.id = "memcard.create";
+    builder.Add(std::move(create));
     const std::array<std::pair<const char*, std::string>, 2> copy_slots = {{
         {"Copy Slot 1 Card", st.memcard_slot1.empty() ? "card1.mcr" : st.memcard_slot1},
         {"Copy Slot 2 Card", st.memcard_slot2.empty() ? "card2.mcr" : st.memcard_slot2},
     }};
-    for (const auto& [label, slot] : copy_slots)
+    for (std::size_t idx = 0U; idx < copy_slots.size(); ++idx)
     {
-        m.sub_rows.push_back(ui::Action(
+        const auto& [label, slot] = copy_slots[idx];
+        ui::Row row = ui::Action(
             label, [&ov, dir, &st, slot] { CreateOrCopyCard(ov, dir, st, slot); },
             [slot] { return slot; }, std::format("Create a backup copy of {}?", slot),
-            "Duplicate this memory card image."));
+            "Duplicate this memory card image.");
+        row.id = std::format("memcard.copy{}", idx + 1U);
+        builder.Add(std::move(row));
     }
-    m.sub_rows.push_back(ui::Header("Card Images"));
+}
+
+void AppendMemoryCardDeleteRows(OverlayState& ov, ui::PageBuilder& builder,
+                                const std::filesystem::path& dir, Settings& st,
+                                const std::vector<MemCardEntry>& cards)
+{
+    builder.Header("Card Images", "group:card_images");
     for (const MemCardEntry& card : cards)
     {
         if (!card.exists)
         {
             continue;
         }
-        m.sub_rows.push_back(ui::Action(
+        ui::Row row = ui::Action(
             std::format("Delete {}", card.name),
             [&ov, dir, &st, name = card.name] { DeleteCardImage(ov, dir, st, name); },
             [blocks = card.used_blocks] { return std::format("{}/15 blocks", blocks); },
             std::format("Delete memory card '{}'? All saves on it will be lost.", card.name),
-            "Remove this memory card file from disk."));
+            "Remove this memory card file from disk.");
+        row.id = "memcard.delete:" + card.name;
+        builder.Add(std::move(row));
     }
 }
 
-void BuildSaveStatesSubView(OverlayState& ov, ui::Model& m)
+void BuildMemoryCardsPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
-    m.sub_title = "Save States";
-    for (std::size_t i = 0U; i < ui::kSaveGridSlots; ++i)
+    if (context.overlay == nullptr || context.settings == nullptr)
     {
-        const SaveSlotCard& card = ov.slots[i];
-        const int slot = static_cast<int>(i) + 1;
-        m.save_grid[i] = {slot,
-                          card.summary.occupied,
-                          card.summary.corrupted,
-                          slot == ov.active_slot,
-                          SlotDetail(ov, slot),
-                          card.texture};
+        return;
     }
-    m.save_grid_run = [&ov](int slot, int action)
+    OverlayState& ov = *context.overlay;
+    Settings& st = *context.settings;
+    if (!ov.cfg.vanilla && ov.cfg.open_card_save)
     {
-        static constexpr std::array<void (*)(OverlayState&, int), 3> kOps = {DoLoadSlot, DoSaveSlot,
-                                                                             DoDeleteSlot};
-        ov.active_slot = slot;
-        kOps[static_cast<std::size_t>(core::Clamp(action, 0, 2))](ov, slot);
+        builder.Add(MakeCommandRow(ov, kCardSave));
+    }
+    const std::filesystem::path dir =
+        !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir(ov);
+    const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
+    AppendMemoryCardSlotRows(builder, st, cards);
+    AppendMemoryCardCreateRows(ov, builder, dir, st);
+    AppendMemoryCardDeleteRows(ov, builder, dir, st, cards);
+    builder.ModifiedFilter();
+}
+
+ui::GridCard MakeSaveStateCard(const OverlayState& ov, std::size_t idx)
+{
+    const SaveSlotCard& card = ov.slots[idx];
+    const int slot = static_cast<int>(idx) + 1;
+    const bool active = slot == ov.active_slot;
+    return ui::GridCard{
+        .id = std::format("save.slot.{}", slot),
+        .title = active ? std::format("Slot {} *", slot) : std::format("Slot {}", slot),
+        .subtitle = SlotDetail(ov, slot),
+        .occupied = card.summary.occupied,
+        .corrupted = card.summary.corrupted,
+        .active = active,
+        .enabled = true,
+        .thumbnail = card.texture,
     };
 }
 
+std::vector<ui::GridAction> MakeSaveStateActions()
+{
+    ui::GridAction load_action;
+    load_action.id = "save.load";
+    load_action.label = "Load";
+    load_action.help = "Load the selected save state slot.";
+    load_action.enabled = [](const ui::GridCard& card) { return card.occupied; };
+    ui::GridAction save_action;
+    save_action.id = "save.save";
+    save_action.label = "Save";
+    save_action.help = "Overwrite the selected save state slot with the current game.";
+    save_action.confirm = [](const ui::GridCard& card, int card_index)
+    {
+        return card.occupied ? std::format("Overwrite Save State Slot {}?", card_index + 1)
+                             : std::string{};
+    };
+    ui::GridAction delete_action;
+    delete_action.id = "save.delete";
+    delete_action.label = "Delete";
+    delete_action.help = "Delete the selected save state slot (asks for confirmation).";
+    delete_action.enabled = [](const ui::GridCard& card)
+    { return card.occupied || card.corrupted; };
+    delete_action.confirm = [](const ui::GridCard&, int card_index)
+    { return std::format("Delete Save State Slot {}?", card_index + 1); };
+    return {std::move(load_action), std::move(save_action), std::move(delete_action)};
 }
+
+void RunSaveStateGridAction(OverlayState& ov, int card_index, int action)
+{
+    static constexpr std::array<void (*)(OverlayState&, int), 3> kOps = {DoLoadSlot, DoSaveSlot,
+                                                                         DoDeleteSlot};
+    const int slot = card_index + 1;
+    ov.active_slot = slot;
+    kOps[static_cast<std::size_t>(core::Clamp(action, 0, 2))](ov, slot);
+}
+
+void BuildSaveStatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
+{
+    if (context.overlay == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
+    ui::GridModel grid;
+    grid.columns = static_cast<int>(ui::kDefaultGridColumns);
+    grid.cards.reserve(engine::kSaveStateSlotCount);
+    for (std::size_t i = 0U; i < engine::kSaveStateSlotCount; ++i)
+    {
+        grid.cards.push_back(MakeSaveStateCard(ov, i));
+    }
+    grid.actions = MakeSaveStateActions();
+    grid.alternate_action = 1;
+    grid.destructive_action = 2;
+    grid.run = [&ov](int card_index, int action)
+    { RunSaveStateGridAction(ov, card_index, action); };
+    builder.SetLayout(ui::PageLayoutKind::Grid);
+    builder.Grid() = std::move(grid);
+}
+
+} // namespace engine::overlay_detail

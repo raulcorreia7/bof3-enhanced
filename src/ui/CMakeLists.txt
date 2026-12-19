@@ -28,11 +28,12 @@ target_sources(
         screens/pocket_guide.cpp
         screens/radial.cpp
         screens/save_overlay.cpp
+        menu/setting_row.cpp
+        menu/ui_registry.cpp
         screens/search_view.cpp
         screens/setting_rows.cpp
         screens/settings.cpp
-        screens/settings_categories.cpp
-        screens/settings_tabs.cpp
+        screens/settings_pages.cpp
         screens/title_menu.cpp
         screens/views.cpp
 )

@@ -38,7 +38,7 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("sim", re.compile(r"\bBof3Sim|game::SimSetupAdapter\b")),
     ("save_codec", re.compile(r"\bBof3SaveSlotCodec\b|engine::(RunSaveCli|SetSaveSlotCodec)\b")),
-    ("ui_skin", re.compile(r"game::(Bof3UiSkinProvider|BakeBof3UiSkin|BakeFirstEmiSkin)\b")),
+    ("ui_skin", re.compile(r"game::(Bof3UISkinProvider|BakeBof3UISkin|BakeFirstEmiSkin)\b")),
     ("ui2d", re.compile(r"\bui2d::")),
     ("imgui", re.compile(r"\b(ImGui|ImDrawList|ImFont)\b")),
     ("stb", re.compile(r"\b(stbtt_|stbrp_)")),

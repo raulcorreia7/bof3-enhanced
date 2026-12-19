@@ -63,8 +63,8 @@ gen="$tmp/psx_spv.h"
         "post_smaa_edge.frag:kPostSmaaEdgeFragSpv" \
         "post_smaa_weight.frag:kPostSmaaWeightFragSpv" \
         "post_smaa_blend.frag:kPostSmaaBlendFragSpv" \
-        "ui2d.vert:kUi2dVertSpv" \
-        "ui2d.frag:kUi2dFragSpv" \
+        "ui2d.vert:kUI2dVertSpv" \
+        "ui2d.frag:kUI2dFragSpv" \
         "upscale_mmpx.comp:kUpscaleMmpxCompSpv" \
         "upscale_scalefx.comp:kUpscaleScaleFxCompSpv" \
         "upscale_omniscale.comp:kUpscaleOmniScaleCompSpv"; do

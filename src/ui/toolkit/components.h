@@ -44,10 +44,10 @@ struct StepperValueSpec
 };
 
 void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec,
-                      const theme::UiTheme& ui_theme);
+                      const theme::UITheme& ui_theme);
 
 void DrawSectionHeader(const Canvas& c, const Rect& area, std::string_view title, float font,
-                       float pad_x, float alpha, const theme::UiTheme& ui_theme,
+                       float pad_x, float alpha, const theme::UITheme& ui_theme,
                        bool draw_divider = true, bool note_probe = true);
 
 struct SearchBarSpec
@@ -55,7 +55,7 @@ struct SearchBarSpec
     Rect bar;
     Rect prev_btn;
     Rect next_btn;
-    std::string_view text;
+    std::string_view text{};
     float font = kComponentDefaultHeaderFontPx;
     float mono_font = kComponentDefaultMonoFontPx;
     float pad = kComponentDefaultPadPx;
@@ -66,7 +66,7 @@ struct SearchBarSpec
     bool has_matches = false;
 };
 
-void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const theme::UiTheme& ui_theme);
+void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const theme::UITheme& ui_theme);
 
 struct FooterHintBarSpec
 {
@@ -77,13 +77,13 @@ struct FooterHintBarSpec
     float alpha = 1.0F;
     float pad = kComponentDefaultFooterPadPx;
     std::span<const HintSpec> hints;
-    std::string_view status;
-    std::string_view probe_name;
+    std::string_view status{};
+    std::string_view probe_name{};
     bool draw_box = true;
 };
 
 void DrawFooterHintBar(const Canvas& c, const FooterHintBarSpec& spec, Device device,
-                       const Keybindings& bindings, const theme::UiTheme& ui_theme);
+                       const Keybindings& bindings, const theme::UITheme& ui_theme);
 
 struct ConfirmDialogSpec
 {
@@ -99,6 +99,114 @@ struct ConfirmDialogSpec
 };
 
 void DrawConfirmDialogBox(const Canvas& c, const ConfirmDialogSpec& spec,
-                          const theme::UiTheme& ui_theme);
+                          const theme::UITheme& ui_theme);
+
+struct BadgeListSpec
+{
+    Vec2 pos{0.0F, 0.0F};
+    std::span<const std::string> labels;
+    float font = kComponentDefaultHintFontPx;
+    float alpha = 1.0F;
+};
+
+[[nodiscard]] float MeasureBadgeList(const Canvas& c, std::span<const std::string> labels,
+                                     float font);
+float DrawBadgeList(const Canvas& c, const BadgeListSpec& spec, const theme::UITheme& ui_theme);
+
+struct GridCardSpec
+{
+    Rect card;
+    std::string_view title{};
+    std::string_view subtitle{};
+    std::string_view badge{};
+    TextureHandle thumbnail = kInvalidTexture;
+    float font = kComponentDefaultFontPx;
+    float radius = kComponentDefaultRadiusPx;
+    float alpha = 1.0F;
+    float thumb_ratio = 0.52F;
+    bool occupied = false;
+    bool corrupted = false;
+    bool active = false;
+    bool focused = false;
+    bool enabled = true;
+    bool note_probe = false;
+    bool note_title_probe = false;
+};
+
+void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec,
+                           const theme::UITheme& ui_theme);
+
+struct EmptyStateSpec
+{
+    Rect area;
+    std::string_view title{};
+    std::string_view help{};
+    float font = kComponentDefaultFontPx;
+    float radius = kComponentDefaultRadiusPx;
+    float alpha = 1.0F;
+    bool draw_box = true;
+    bool note_probe = true;
+};
+
+void DrawEmptyState(const Canvas& c, const EmptyStateSpec& spec, const theme::UITheme& ui_theme);
+
+struct ProgressBarSpec
+{
+    Rect bar;
+    std::string_view label{};
+    float fraction = 0.0F;
+    float font = kComponentDefaultHintFontPx;
+    float radius = kComponentDefaultRadiusPx;
+    float alpha = 1.0F;
+    bool indeterminate = false;
+    std::string_view probe_name{};
+};
+
+void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const theme::UITheme& ui_theme);
+
+struct DropZoneSpec
+{
+    Rect zone;
+    std::string_view title{};
+    std::string_view hint{};
+    float font = kComponentDefaultHeaderFontPx;
+    float radius = kComponentDefaultRadiusPx;
+    float alpha = 1.0F;
+    bool drag_over = false;
+    bool disabled = false;
+    std::string_view probe_name{};
+};
+
+void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const theme::UITheme& ui_theme);
+
+struct SetupCardSpec
+{
+    Rect panel;
+    std::string_view title{};
+    std::string_view body{};
+    float font = kComponentDefaultHeaderFontPx;
+    float radius = kComponentDefaultDialogRadiusPx;
+    float alpha = 1.0F;
+    bool focused = false;
+    std::string_view probe_name{};
+};
+
+void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const theme::UITheme& ui_theme);
+
+struct ReaderPanelSpec
+{
+    Rect panel;
+    Rect sidebar;
+    Rect content;
+    std::string_view title{};
+    std::string_view breadcrumb{};
+    float font = kComponentDefaultHeaderFontPx;
+    float radius = kComponentDefaultRadiusPx;
+    float alpha = 1.0F;
+    bool sidebar_focused = true;
+    std::string_view probe_name{};
+};
+
+void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const theme::UITheme& ui_theme);
 
 } // namespace engine::ui

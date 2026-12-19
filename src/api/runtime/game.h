@@ -19,7 +19,7 @@ struct ScriptBridge;
 
 namespace machine
 {
-class IUiSkinProvider;
+class IUISkinProvider;
 class TextOutput;
 class OverlayRegistry;
 
@@ -141,7 +141,7 @@ struct Game
     CardSaveReadiness (*card_save_readiness)() = nullptr;
     ISimSetup* sim_setup = nullptr;
     const ISaveSlotCodec* save_codec = nullptr;
-    const IUiSkinProvider* ui_skin = nullptr;
+    const IUISkinProvider* ui_skin = nullptr;
     Gameplay gameplay{};
     std::uint16_t (*read_area)() = nullptr;
     TitleMenu (*read_title_menu)() = nullptr;
