@@ -58,7 +58,7 @@ endfunction()
 
 function(bof3_configure_shared_game_module target)
     cmake_parse_arguments(ARG "" "ENGINE;OUTPUT_DIR" "" ${ARGN})
-    set(_version "${BOF3_DISPLAY_VERSION}")
+    set(_version "${ENHANCED_DISPLAY_VERSION}")
     if(NOT _version)
         set(_version "${PROJECT_VERSION}")
     endif()
