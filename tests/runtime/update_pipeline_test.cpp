@@ -171,13 +171,75 @@ FixtureArchive MakeTarFixture()
     std::vector<std::byte> tar;
     const std::string root = "bof3-enhanced-0.5.0";
     AppendTarEntry(tar, root + "/", '5', kModeDir, {});
-    AppendTarEntry(tar, root + "/bof3-enhanced", '0', kModeExec, "new-binary");
+    AppendTarEntry(tar, root + "/" + std::string(engine::ReleaseExecutableName()), '0', kModeExec,
+                   "new-binary");
     AppendTarEntry(tar, root + "/README.md", '0', kModeFile, "release notes");
     FixtureArchive out;
     out.payload = Text(tar);
     out.bytes = GzipCompress(tar);
     out.sha = Sha256Bytes(out.bytes);
     return out;
+}
+
+zip_t* OpenZipForWrite(const std::filesystem::path& archive_path)
+{
+    zip_error_t error;
+    zip_error_init(&error);
+    const auto utf8 = archive_path.u8string();
+    const std::string name(utf8.begin(), utf8.end());
+    zip_source_t* source = zip_source_file_create(name.c_str(), 0, -1, &error);
+    zip_t* archive = source != nullptr
+                         ? zip_open_from_source(source, ZIP_CREATE | ZIP_TRUNCATE, &error)
+                         : nullptr;
+    zip_error_fini(&error);
+    if (archive == nullptr)
+    {
+        zip_source_free(source);
+    }
+    return archive;
+}
+
+void AddZipEntry(zip_t* archive, const std::string& name, std::string_view content)
+{
+    zip_source_t* source = zip_source_buffer(archive, content.data(), content.size(), 0);
+    CHECK(source != nullptr && zip_file_add(archive, name.c_str(), source, 0) >= 0);
+}
+
+FixtureArchive MakeZipFixture()
+{
+    const std::filesystem::path work = MakeTempDir("zipfixture");
+    const std::filesystem::path archive_path = work / "update.zip";
+    zip_t* archive = OpenZipForWrite(archive_path);
+    CHECK(archive != nullptr);
+    const std::string root = "bof3-enhanced-0.5.0";
+    if (archive != nullptr)
+    {
+        CHECK(zip_dir_add(archive, (root + "/").c_str(), 0) >= 0);
+        AddZipEntry(archive, root + "/" + std::string(engine::ReleaseExecutableName()),
+                    "new-binary");
+        AddZipEntry(archive, root + "/README.md", "release notes");
+        CHECK(zip_close(archive) == 0);
+    }
+    const auto bytes = core::ReadFileBytes(archive_path);
+    FixtureArchive out;
+    if (bytes)
+    {
+        out.bytes.resize(bytes->size());
+        std::ranges::transform(*bytes, out.bytes.begin(),
+                               [](std::uint8_t value) { return static_cast<std::byte>(value); });
+        out.sha = Sha256Bytes(out.bytes);
+    }
+    std::filesystem::remove_all(work);
+    return out;
+}
+
+FixtureArchive MakeReleaseFixture()
+{
+#if CORE_PLATFORM_WINDOWS
+    return MakeZipFixture();
+#else
+    return MakeTarFixture();
+#endif
 }
 
 std::string MakeCheckSums(std::string_view name, std::string_view sha)
@@ -232,7 +294,7 @@ void TestReleaseCheckParsing()
 
 void TestDownloadVerificationAndAllowlist()
 {
-    const FixtureArchive fixture = MakeTarFixture();
+    const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
     const engine::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
     const auto sums = Bytes(MakeCheckSums(asset, fixture.sha));
@@ -267,7 +329,7 @@ void TestDownloadVerificationAndAllowlist()
     CHECK(!engine::DownloadUpdateWithFetcher(check, work, true, bad_hash_fetch).ok);
 
     engine::UpdateCheck bad_url = check;
-    bad_url.asset_url = "https://evil.example/update.tar.gz";
+    bad_url.asset_url = "https://evil.example/" + asset;
     const engine::UpdateFetchFn should_not_run = [](std::string_view, std::size_t)
     {
         CHECK(false);
@@ -286,6 +348,7 @@ void TestTarExtractionAndSafety()
 {
     const FixtureArchive fixture = MakeTarFixture();
     const std::filesystem::path work = MakeTempDir("tar");
+    const std::string exe(engine::ReleaseExecutableName());
     const auto archive = work / "update.tar.gz";
     CHECK(core::WriteFileAtomic(
         archive,
@@ -294,13 +357,13 @@ void TestTarExtractionAndSafety()
     const engine::UpdateExtractResult extracted =
         engine::ExtractUpdateArchive(archive, work / "out");
     CHECK(extracted.ok);
-    CHECK(std::filesystem::exists(extracted.payload_dir / "bof3-enhanced"));
+    CHECK(std::filesystem::exists(extracted.payload_dir / exe));
     const auto readme = core::ReadFileBytes(extracted.payload_dir / "README.md");
     CHECK(readme && TextU8(*readme) == "release notes");
 
     std::vector<std::byte> evil_tar;
     AppendTarEntry(evil_tar, "../escape.txt", '0', kModeFile, "bad");
-    AppendTarEntry(evil_tar, "bof3-enhanced", '0', kModeExec, "bin");
+    AppendTarEntry(evil_tar, exe, '0', kModeExec, "bin");
     const std::vector<std::byte> evil_bytes = GzipCompress(evil_tar);
     const auto evil_archive = work / "evil.tar.gz";
     CHECK(core::WriteFileAtomic(
@@ -311,7 +374,7 @@ void TestTarExtractionAndSafety()
     CHECK(!std::filesystem::exists(work / "evil_out"));
 
     std::vector<std::byte> symlink_tar;
-    AppendTarEntry(symlink_tar, "bof3-enhanced", '2', kModeExec, "target");
+    AppendTarEntry(symlink_tar, exe, '2', kModeExec, "target");
     const std::vector<std::byte> symlink_bytes = GzipCompress(symlink_tar);
     const auto symlink_archive = work / "symlink.tar.gz";
     CHECK(core::WriteFileAtomic(
@@ -328,8 +391,7 @@ void TestZipExtraction()
     const auto archive_path = work / "update.zip";
     const std::string name = std::string(engine::ReleaseExecutableName());
     const std::string content = "zip-binary";
-    int zip_err = 0;
-    zip_t* archive = zip_open(archive_path.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
+    zip_t* archive = OpenZipForWrite(archive_path);
     CHECK(archive != nullptr);
     if (archive != nullptr)
     {
@@ -343,8 +405,7 @@ void TestZipExtraction()
     const auto binary = core::ReadFileBytes(work / "out" / name);
     CHECK(binary && TextU8(*binary) == content);
 
-    zip_t* evil =
-        zip_open((work / "evil.zip").string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
+    zip_t* evil = OpenZipForWrite(work / "evil.zip");
     CHECK(evil != nullptr);
     if (evil != nullptr)
     {
@@ -353,12 +414,23 @@ void TestZipExtraction()
         CHECK(zip_close(evil) == 0);
     }
     CHECK(!engine::ExtractUpdateArchive(work / "evil.zip", work / "evil_out").ok);
+
+    const FixtureArchive fixture = MakeZipFixture();
+    const auto nested = work / "nested.zip";
+    CHECK(core::WriteFileAtomic(
+        nested,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fixture.bytes.data()),
+                                      fixture.bytes.size())));
+    const engine::UpdateExtractResult nested_out =
+        engine::ExtractUpdateArchive(nested, work / "nested_out");
+    CHECK(nested_out.ok && nested_out.payload_dir == work / "nested_out" / "bof3-enhanced-0.5.0");
+    CHECK(std::filesystem::exists(nested_out.payload_dir / engine::ReleaseExecutableName()));
     std::filesystem::remove_all(work);
 }
 
 void TestStageUpdate()
 {
-    const FixtureArchive fixture = MakeTarFixture();
+    const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
     const engine::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
     const auto sums = Bytes(MakeCheckSums(asset, fixture.sha));
@@ -377,6 +449,7 @@ void TestStageUpdate()
                             [&](engine::UpdatePhase phase) { phases.push_back(phase); });
     CHECK(staged.ok);
     CHECK(std::filesystem::exists(staged.payload_dir / engine::ReleaseExecutableName()));
+    CHECK(staged.archive_path == work / "updates" / asset);
     CHECK(std::filesystem::exists(staged.archive_path));
     CHECK(std::ranges::find(phases, engine::UpdatePhase::Downloading) != phases.end());
     CHECK(std::ranges::find(phases, engine::UpdatePhase::Verifying) != phases.end());
@@ -465,8 +538,22 @@ void TestApplyPreserveRollback()
     WriteApplyFixture(install, payload, exe);
     CHECK(std::filesystem::is_directory(install));
     const auto applied = engine::ApplyStagedUpdate(install, payload);
-    CHECK(applied.ok && applied.applied && applied.needs_restart);
+    CHECK(applied.ok && applied.prepared && applied.needs_restart);
+#if CORE_PLATFORM_WINDOWS
+    CHECK(!applied.applied);
+    CHECK(ReadText(install / exe) == "old-binary");
+    CHECK(std::filesystem::is_directory(applied.new_dir));
+    CHECK(ReadText(applied.new_dir / exe) == "new-binary");
+    CHECK(ReadText(applied.new_dir / "saves/slot.sav") == "keep-save");
+    const auto committed =
+        engine::CommitPreparedUpdate(install, applied.new_dir, applied.backup_dir);
+    CHECK(committed.ok && committed.prepared && committed.applied && committed.needs_restart);
+    CHECK(!std::filesystem::exists(applied.new_dir));
+#else
+    CHECK(applied.applied);
+#endif
     const auto backup = std::filesystem::path(install.string() + ".previous");
+    CHECK(applied.backup_dir == backup);
     CheckAppliedInstall(install, backup, exe);
     CheckRollbackAndBadPayload(install, backup, exe);
     std::filesystem::remove_all(install);
@@ -548,7 +635,7 @@ WorkerPipelineFns MakeWorkerPipelineFns(WorkerPipeline& pipeline, const std::str
 
 void TestWorkerCheckAndDownload()
 {
-    const FixtureArchive fixture = MakeTarFixture();
+    const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
     WorkerPipeline pipeline;
     const WorkerPipelineFns fns = MakeWorkerPipelineFns(pipeline, asset, fixture.bytes.size());
