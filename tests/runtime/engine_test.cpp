@@ -22,6 +22,7 @@
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "platform/audio/audio_out.h"
+#include "platform/video/null_video.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -3056,6 +3057,30 @@ void CheckPacedLoopFrameLimit()
     }
 }
 
+void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
+{
+    // Regression: an elapsed m_next_present_tp under an explicit 60 fps cap must never zero
+    // out SleepExplicitIdle and cause a 0-vblank busy-spin.
+    frontend::NullHostVideo video;
+    constexpr int kExplicitCapFps = 60;
+    frontend::PacedLoop loop;
+    loop.SetFrameLimit(kExplicitCapFps);
+    const frontend::PacedPlan first = loop.BeginTick();
+    CHECK(first.vblanks == 1U && first.present);
+    const frontend::PacedTickTiming t0 = loop.EndTick(video, first, true, false);
+    CHECK(t0.presented && video.PresentCount() == 1U);
+    // Simulate a non-present tick accumulating vblanks into the next presented frame.
+    frontend::PacedPlan skipped = first;
+    skipped.present = false;
+    const frontend::PacedTickTiming t_skip = loop.EndTick(video, skipped, true, false);
+    CHECK(!t_skip.presented && video.PresentCount() == 1U);
+    const frontend::PacedTickTiming t1 = loop.EndTick(video, first, true, false);
+    CHECK(t1.presented && t1.vblanks == 2U && video.PresentCount() == 2U);
+    // Immediate idle tick after present must sleep rather than busy-spinning with slept=false.
+    const frontend::PacedPlan idle = loop.BeginTick();
+    CHECK(idle.vblanks == 0U && !idle.present && idle.slept);
+}
+
 void CheckMetricsRingAndFormatStack()
 {
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
@@ -3326,6 +3351,7 @@ void TestOptions()
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();
     CheckPacedLoopFrameLimit();
+    CheckPacedLoopExplicitRateNoSpinAndPresentTiming();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();

@@ -1965,6 +1965,22 @@ VideoStats GetVideoStats()
     return out;
 }
 
+FrameVideoStats GetFrameVideoStats() noexcept
+{
+    const auto& gpu = ActiveGpu();
+    return FrameVideoStats{
+        .draw_time_ms = gpu.present.stats.last_draw_time_us / kMicrosPerMs,
+        .gpu_batches = gpu.present.last_batches,
+        .gpu_triangles = gpu.present.last_triangles,
+        .gpu_hazard_flushes = gpu.present.last_hazard_flushes,
+    };
+}
+
+bool IsDriverVsyncActive() noexcept
+{
+    return ActiveGpu().present.stats.using_driver_vsync;
+}
+
 void ClearTargetsForSoftReset()
 {
     if (!ActiveGpu().res.init_ok || !ActiveGpu().targets.vram_1x)

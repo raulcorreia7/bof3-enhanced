@@ -277,6 +277,14 @@ struct VideoStats
     bool display_on = false;
 };
 
+struct FrameVideoStats
+{
+    double draw_time_ms = 0.0;
+    std::uint32_t gpu_batches = 0;
+    std::uint32_t gpu_triangles = 0;
+    std::uint32_t gpu_hazard_flushes = 0;
+};
+
 void PresentDisplay(bool flush_pending = true);
 void PresentPausedFrame();
 void SetInternalResolution(std::uint32_t scale);
@@ -372,6 +380,8 @@ void ResetFieldMotion();
 void SetVsyncMode(int mode);
 void SetDebugShowVram(bool show);
 [[nodiscard]] VideoStats GetVideoStats();
+[[nodiscard]] FrameVideoStats GetFrameVideoStats() noexcept;
+[[nodiscard]] bool IsDriverVsyncActive() noexcept;
 
 struct GpuBusy
 {
@@ -398,6 +408,9 @@ public:
 
     virtual void OnInit(SDL_Window* window, SDL_GPUDevice* device) = 0;
     virtual void OnPrepare(SDL_GPUCommandBuffer* cmd) = 0;
+
+    [[nodiscard]] virtual bool HasRenderWork() const noexcept { return true; }
+
     virtual void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) = 0;
     virtual void OnFrame() = 0;
     virtual void OnDestroy() = 0;

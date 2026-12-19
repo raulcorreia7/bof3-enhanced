@@ -374,17 +374,22 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
 
 void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain)
 {
-    if (ActiveGpu().overlay_hooks == nullptr)
+    IOverlayHooks* hooks = ActiveGpu().overlay_hooks;
+    if (hooks == nullptr)
     {
         return;
     }
-    ActiveGpu().overlay_hooks->OnPrepare(cmd);
+    hooks->OnPrepare(cmd);
+    if (!hooks->HasRenderWork())
+    {
+        return;
+    }
     SDL_GPUColorTargetInfo target{};
     target.texture = swapchain;
     target.load_op = SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
-    ActiveGpu().overlay_hooks->OnRender(cmd, pass);
+    hooks->OnRender(cmd, pass);
     SDL_EndGPURenderPass(pass);
 }
 

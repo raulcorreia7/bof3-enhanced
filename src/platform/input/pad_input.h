@@ -36,11 +36,16 @@ public:
     GamepadPool(const GamepadPool&) = delete;
     GamepadPool& operator=(const GamepadPool&) = delete;
 
+    void SetEventDriven(bool enabled) noexcept;
     bool OpenConnected(bool log_events = false);
     void Close();
     [[nodiscard]] bool HasId(std::uint32_t id) const noexcept;
     SDL_Gamepad* Add(std::uint32_t id, bool log_events = false);
     bool Remove(std::uint32_t id, bool log_events = false);
+    void OnButtonEvent(std::uint32_t id, std::uint8_t button, bool down) noexcept;
+    void OnAxisEvent(std::uint32_t id, std::uint8_t axis, std::int16_t value) noexcept;
+    void MarkDirty(std::uint32_t id = 0U) noexcept;
+    void ResetCachedStates() noexcept;
     void NoteActivity(std::uint32_t id) noexcept;
     [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
                               std::uint32_t duration_ms) noexcept override;
@@ -62,13 +67,18 @@ private:
     {
         std::uint32_t id = 0U;
         core::UniqueHandle<SDL_Gamepad, Deleter> pad;
+        psx::PadKind kind = psx::PadKind::Other;
+        mutable psx::PadDeviceState state{};
+        mutable bool dirty = true;
     };
 
     [[nodiscard]] SDL_Gamepad* FindConnectedPad(std::uint32_t id) const noexcept;
+    [[nodiscard]] bool SampleSlot(const Slot& slot, psx::PadDeviceState& out) const;
 
     std::vector<Slot> m_pads;
     std::uint32_t m_last_active_id = 0U;
     bool m_rumbling = false;
+    bool m_event_driven = false;
 };
 
 enum class FingerPhase : std::uint8_t

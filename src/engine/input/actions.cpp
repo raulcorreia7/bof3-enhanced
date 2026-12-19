@@ -232,11 +232,44 @@ void CSDLInput::OnGamepadActivity(std::uint32_t id)
     }
 }
 
+void CSDLInput::OnGamepadButton(std::uint32_t id, std::uint8_t button, bool down)
+{
+    if (m_active)
+    {
+        m_pads.OnButtonEvent(id, button, down);
+    }
+}
+
+void CSDLInput::OnGamepadAxis(std::uint32_t id, std::uint8_t axis, std::int16_t value)
+{
+    if (m_active)
+    {
+        m_pads.OnAxisEvent(id, axis, value);
+    }
+}
+
+void CSDLInput::OnGamepadRemapped(std::uint32_t id)
+{
+    if (m_active)
+    {
+        m_pads.MarkDirty(id);
+    }
+}
+
 void CSDLInput::OnInputFocusLost()
 {
     if (m_active)
     {
         StopRumble();
+        m_pads.ResetCachedStates();
+    }
+}
+
+void CSDLInput::OnInputFocusGained()
+{
+    if (m_active)
+    {
+        m_pads.MarkDirty();
     }
 }
 
@@ -288,11 +321,16 @@ ActionMask CSDLInput::ReadKeyboardActions() const
     m_hidden_keys_scratch.clear();
     ActionMask mask = ReadShellKeyboardActions(state, m_hidden_keys_scratch);
     const std::span<const int> hidden(m_hidden_keys_scratch);
+    const bool has_hidden = !hidden.empty();
     for (std::size_t i = 0; i < kPadButtonCount; ++i)
     {
-        const bool pressed = std::ranges::any_of(
-            m_key_chords[i], [state, hidden](const KeyChord& chord)
-            { return KeyChordPressed(chord, state) && !KeyChordBlocked(chord, hidden); });
+        const bool pressed =
+            std::ranges::any_of(m_key_chords[i],
+                                [state, hidden, has_hidden](const KeyChord& chord)
+                                {
+                                    return KeyChordPressed(chord, state) &&
+                                           (!has_hidden || !KeyChordBlocked(chord, hidden));
+                                });
         if (pressed)
         {
             mask |= (ActionMask{1U} << i);
@@ -328,6 +366,7 @@ void CSDLInput::Install(std::filesystem::path file)
     {
         core::Log::Warn("input", "cannot start gamepad support; keyboard input stays active");
     }
+    m_pads.SetEventDriven(true);
     PadDeviceState initial{};
     m_connected_pad_count = m_pads.Sample(initial);
     m_router.SuppressCurrentHeld(0U, initial);

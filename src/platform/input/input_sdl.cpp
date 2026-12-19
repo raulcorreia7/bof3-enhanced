@@ -11,7 +11,6 @@
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_timer.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -19,7 +18,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace frontend
 {
@@ -47,17 +45,32 @@ public:
             m_sink.OnGamepadHotplug(static_cast<std::uint32_t>(event.gdevice.which), false);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            m_sink.OnGamepadButton(static_cast<std::uint32_t>(event.gbutton.which),
+                                   event.gbutton.button, true);
             m_sink.OnGamepadActivity(static_cast<std::uint32_t>(event.gbutton.which));
             break;
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            m_sink.OnGamepadButton(static_cast<std::uint32_t>(event.gbutton.which),
+                                   event.gbutton.button, false);
+            break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            m_sink.OnGamepadAxis(static_cast<std::uint32_t>(event.gaxis.which), event.gaxis.axis,
+                                 event.gaxis.value);
             if (std::abs(static_cast<int>(event.gaxis.value)) > kRumbleActivityThreshold)
             {
                 m_sink.OnGamepadActivity(static_cast<std::uint32_t>(event.gaxis.which));
             }
             break;
+        case SDL_EVENT_GAMEPAD_REMAPPED:
+            m_sink.OnGamepadRemapped(static_cast<std::uint32_t>(event.gdevice.which));
+            break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
             m_sink.OnInputFocusLost();
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+            m_sink.OnInputFocusGained();
             break;
         default:
             break;
@@ -120,26 +133,30 @@ std::span<const bool> KeyboardState() noexcept
 
 bool IsKeyScancodeDown(int scancode, std::span<const bool> state) noexcept
 {
-    const auto code = static_cast<SDL_Scancode>(scancode);
     const auto check = [state](SDL_Scancode sc) noexcept
     {
         const auto idx = static_cast<int>(sc);
         return idx >= 0 && static_cast<std::size_t>(idx) < state.size() &&
                state[static_cast<std::size_t>(idx)];
     };
-    static constexpr std::array<std::pair<SDL_Scancode, SDL_Scancode>, 3> kModPairs = {{
-        {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL},
-        {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT},
-        {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT},
-    }};
-    for (const auto& [left, right] : kModPairs)
+    const auto code = static_cast<SDL_Scancode>(scancode);
+    if (check(code))
     {
-        if (code == left)
-        {
-            return check(left) || check(right);
-        }
+        return true;
     }
-    return check(code);
+    if (code == SDL_SCANCODE_LCTRL)
+    {
+        return check(SDL_SCANCODE_RCTRL);
+    }
+    if (code == SDL_SCANCODE_LALT)
+    {
+        return check(SDL_SCANCODE_RALT);
+    }
+    if (code == SDL_SCANCODE_LSHIFT)
+    {
+        return check(SDL_SCANCODE_RSHIFT);
+    }
+    return false;
 }
 
 std::uint64_t InputTicksNs() noexcept

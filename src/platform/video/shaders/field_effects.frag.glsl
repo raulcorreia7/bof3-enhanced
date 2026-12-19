@@ -298,18 +298,13 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw, vec2 maskToSrc)
 }
 
 // Strictly ground-only (material.a > 0.98) high-res detail sharpening; never sharpens 2D sprites,
-// raised models, or UI boundaries.
-vec3 detail(vec2 pCell, ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec3 base)
+// raised models, or UI boundaries. Caller pre-validates the 4 cardinal mask neighbors.
+vec3 detail(ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec3 base)
 {
-    const vec2 dirs[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
-    const ivec2 idirs[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 4; ++i)
-    {
-        if (surface(pCell + dirs[i]).a <= 0.98)
-            return base;
-        sum += texelFetch(scene, clamp(fragPx + idirs[i], srcMin, srcMax), 0).rgb;
-    }
+    vec3 sum = texelFetch(scene, clamp(fragPx + ivec2( 1,  0), srcMin, srcMax), 0).rgb +
+               texelFetch(scene, clamp(fragPx + ivec2(-1,  0), srcMin, srcMax), 0).rgb +
+               texelFetch(scene, clamp(fragPx + ivec2( 0,  1), srcMin, srcMax), 0).rgb +
+               texelFetch(scene, clamp(fragPx + ivec2( 0, -1), srcMin, srcMax), 0).rgb;
     return base + clamp((base - sum * 0.25) * 0.22, vec3(-0.028), vec3(0.028));
 }
 
@@ -405,13 +400,14 @@ void main()
         return;
 
     // Strict UI/menu/cutscene border guard so weather/mist/daylight never bleed onto text.
-    if (surfaceClamped(pCell + vec2(1.0, 0.0)).a < 0.1 ||
-        surfaceClamped(pCell + vec2(-1.0, 0.0)).a < 0.1 ||
-        surfaceClamped(pCell + vec2(0.0, 1.0)).a < 0.1 ||
-        surfaceClamped(pCell + vec2(0.0, -1.0)).a < 0.1)
-    {
+    // Reuse these 4 cardinal mask alphas for ground-only detail sharpening below.
+    float aR = surfaceClamped(pCell + vec2( 1.0,  0.0)).a;
+    float aL = surfaceClamped(pCell + vec2(-1.0,  0.0)).a;
+    float aD = surfaceClamped(pCell + vec2( 0.0,  1.0)).a;
+    float aU = surfaceClamped(pCell + vec2( 0.0, -1.0)).a;
+    float minNeighborA = min(min(aR, aL), min(aD, aU));
+    if (minNeighborA < 0.1)
         return;
-    }
 
     vec3 base = result.rgb;
     float visibility = smoothstep(0.04, 0.20, max(base.r, max(base.g, base.b)));
@@ -424,8 +420,11 @@ void main()
     bool ground = tag.a > 0.98;
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
 
-    if ((flags & 32768) != 0 && ground)
-        base = detail(pCell, fragPx, srcMin, srcMax, base);
+    bool interiorGround = ground && minNeighborA > 0.98 &&
+                          pCell.x >= 1.0 && pCell.y >= 1.0 &&
+                          pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
+    if ((flags & 32768) != 0 && interiorGround)
+        base = detail(fragPx, srcMin, srcMax, base);
     if (palette != 0)
         base = grade(base, palette);
     if (sunPhase >= 0.0)
