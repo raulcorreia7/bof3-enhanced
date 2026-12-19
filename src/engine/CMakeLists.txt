@@ -62,12 +62,12 @@ set(_engine_headers
     worker.h
 )
 
-if(BOF3_PK4 AND BOF3_ENHANCED AND BOF3_HAS_SDL)
+if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
     list(APPEND _engine_sources update.cpp update_archive.cpp update_apply.cpp
         update_worker.cpp)
 endif()
 
-if(BOF3_HAS_SDL)
+if(ENHANCED_HAS_SDL)
     list(
         APPEND _engine_sources
         localization.cpp
@@ -92,7 +92,7 @@ target_link_libraries(
     PUBLIC bof3_machine bof3_psx bof3_core bof3_rewind
     PRIVATE bof3_toml bof3_warnings
 )
-if(BOF3_PHYSFS_FOUND)
+if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)
         target_link_libraries(bof3_engine PRIVATE PhysFS::PhysFS-static)
     elseif(TARGET PhysFS::PhysFS)
@@ -117,9 +117,9 @@ set_source_files_properties(
     diagnostics/build_info.cpp
     PROPERTIES
         COMPILE_DEFINITIONS
-            "BOF3_VERSION=\"${BOF3_DISPLAY_VERSION}\";BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_GIT_COMMIT_FULL=\"${BOF3_GIT_COMMIT_FULL}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\";BOF3_BUILD_TARGET=\"${BOF3_BUILD_TARGET}\""
+            "BOF3_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_GIT_COMMIT_FULL=\"${BOF3_GIT_COMMIT_FULL}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\";BOF3_BUILD_TARGET=\"${BOF3_BUILD_TARGET}\""
 )
-if(BOF3_HAS_SDL)
+if(ENHANCED_HAS_SDL)
     target_link_libraries(
         bof3_engine
         PUBLIC bof3_frontend bof3_digest_log
@@ -147,7 +147,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             asset_mount.cpp
     )
     target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
-    if(BOF3_HAS_SDL)
+    if(ENHANCED_HAS_SDL)
         target_sources(
             bof3_engine
             PRIVATE media/opening.cpp

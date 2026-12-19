@@ -46,7 +46,7 @@ set(_psx_headers
     kernel/vsync.h
 )
 
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(
         APPEND _psx_sources
         spu/audio.cpp
@@ -81,7 +81,7 @@ target_link_libraries(
     PUBLIC bof3_core
     PRIVATE bof3_warnings bof3_minicoro
 )
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     target_link_libraries(bof3_psx PRIVATE bof3_psx_backend_headers)
 endif()
 if(WIN32 AND NOT MSVC)

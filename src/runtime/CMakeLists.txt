@@ -16,7 +16,7 @@ set(_machine_headers
     ../api/runtime/ui_skin.h
 )
 
-if(BOF3_HAS_SDL OR BOF3_BUILD_GAME)
+if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _machine_sources machine.cpp)
     list(APPEND _machine_headers machine.h)
 endif()
@@ -36,7 +36,7 @@ target_link_libraries(
 )
 target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 
-if(BOF3_HAS_SDL)
+if(ENHANCED_HAS_SDL)
     add_library(bof3_digest_log STATIC diagnostics/digest_log.cpp)
     target_sources(
         bof3_digest_log
