@@ -13,30 +13,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace engine::test
 {
 namespace
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
-
 namespace fs = std::filesystem;
 
 constexpr std::uint32_t kInitialZenny = 12345U;
@@ -140,7 +127,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
     fs::remove_all(dir);
 }
 
-void TestSaveCliRoundTrips()
+TEST_CASE("save_cli: format round trips")
 {
     static constexpr std::array<RoundTripSpec, 2> kSpecs = {{
         {
@@ -176,7 +163,7 @@ void TestSaveCliRoundTrips()
     }
 }
 
-void TestCodecAndMultiBlockHardening()
+TEST_CASE("save_cli: codec and multi-block hardening")
 {
     const auto& codec = game::Bof3SaveSlotCodec();
     std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
@@ -225,7 +212,7 @@ void TestCodecAndMultiBlockHardening()
     fs::remove_all(dir);
 }
 
-void TestSaveCodecBoundsAndLz4()
+TEST_CASE("save_cli: codec bounds and lz4")
 {
     const auto& codec = game::Bof3SaveSlotCodec();
     std::vector<std::uint8_t> short_block(16U, 0U);
@@ -269,13 +256,4 @@ void TestSaveCodecBoundsAndLz4()
 }
 
 } // namespace
-
-int RunSaveCliTest()
-{
-    TestSaveCliRoundTrips();
-    TestCodecAndMultiBlockHardening();
-    TestSaveCodecBoundsAndLz4();
-    return g_failures == 0 ? 0 : 1;
-}
-
 } // namespace engine::test

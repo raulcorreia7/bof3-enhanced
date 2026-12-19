@@ -70,7 +70,6 @@ target_include_directories(
 )
 set_tests_properties(core_test PROPERTIES TIMEOUT 60)
 set(_engine_host_test_sources
-    platform/engine_host_test.cpp
     base/disk_worker_test.cpp
     runtime/save_cli_test.cpp
     features/flight_recorder_test.cpp
@@ -79,6 +78,7 @@ bof3_add_test(
     engine_host_test
     SOURCES ${_engine_host_test_sources}
     LIBS bof3_engine bof3_game_save
+    DOCTEST
 )
 if(TARGET modding)
     bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
@@ -572,7 +572,7 @@ if(TARGET bof3-classic-headless)
 endif()
 
 if(BOF3_PK4 AND BOF3_ENHANCED)
-    bof3_add_test(mod_profile_test features/mod_profile_test.cpp LIBS bof3_engine)
+    bof3_add_test(mod_profile_test features/mod_profile_test.cpp LIBS bof3_engine DOCTEST)
     if(ENHANCED_HAS_SDL)
         bof3_add_test(mod_store_test features/mod_store_test.cpp LIBS bof3_engine libzip::zip DOCTEST)
         target_include_directories(mod_store_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
