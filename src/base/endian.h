@@ -27,12 +27,12 @@ template <std::unsigned_integral T, bool BigEndian>
         }
         return value;
     }
-    constexpr unsigned kBitsPerByte = 8U;
+    constexpr unsigned kEndianBitsPerByte = 8U;
     T value = 0;
     for (std::size_t i = 0; i < sizeof(T); ++i)
     {
         const unsigned shift =
-            static_cast<unsigned>((BigEndian ? (sizeof(T) - 1 - i) : i) * kBitsPerByte);
+            static_cast<unsigned>((BigEndian ? (sizeof(T) - 1 - i) : i) * kEndianBitsPerByte);
         value = static_cast<T>(value | (static_cast<T>(bytes[i]) << shift));
     }
     return value;
@@ -50,13 +50,13 @@ constexpr void WriteInt(std::uint8_t* out, T value) noexcept
         std::memcpy(out, &value, sizeof(T));
         return;
     }
-    constexpr unsigned kBitsPerByte = 8U;
-    constexpr T kByteMask = 0xFFU;
+    constexpr unsigned kEndianBitsPerByte = 8U;
+    constexpr T kEndianByteMask = 0xFFU;
     for (std::size_t i = 0; i < sizeof(T); ++i)
     {
         const unsigned shift =
-            static_cast<unsigned>((BigEndian ? (sizeof(T) - 1 - i) : i) * kBitsPerByte);
-        out[i] = static_cast<std::uint8_t>((value >> shift) & kByteMask);
+            static_cast<unsigned>((BigEndian ? (sizeof(T) - 1 - i) : i) * kEndianBitsPerByte);
+        out[i] = static_cast<std::uint8_t>((value >> shift) & kEndianByteMask);
     }
 }
 
