@@ -7,11 +7,14 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/memory.h"
+#include "base/metrics.h"
 #include "base/os.h"
 #include "base/raii.h"
 #include "base/strings.h"
+#include "base/task_pool.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstdint>
@@ -477,6 +480,358 @@ void TestClockRatesAndPause()
     CHECK(clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U);
 }
 
+void CheckMetricsPausedScope()
+{
+    using u::Subsystem;
+    auto& metrics = u::Metrics::Instance();
+    u::PauseScope pause;
+    u::ScopedTimer paused_scope(Subsystem::Asset);
+    const std::uint64_t before = metrics.CurrentFrameActiveNs();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::uint64_t after = metrics.CurrentFrameActiveNs();
+    CHECK(after - before < 5'000'000U);
+}
+
+void RunMetricsWorkerAsync()
+{
+    using u::Subsystem;
+    std::atomic<bool> go{false};
+    std::thread worker(
+        [&go]
+        {
+            while (!go.load(std::memory_order_acquire))
+            {
+                std::this_thread::yield();
+            }
+            CHECK(!u::Metrics::Instance().IsFrameThread());
+            {
+                u::AsyncScopedTimer async_timer(Subsystem::Texture);
+                for (int i = 0; i < 100; ++i)
+                {
+                    u::Metrics::Instance().AddAsyncNs(Subsystem::Texture, 10'000U);
+                }
+            }
+        });
+    go.store(true, std::memory_order_release);
+    worker.join();
+}
+
+void CheckMetricsSubsystems(const u::FrameSummary& summary)
+{
+    using u::Subsystem;
+    const auto gpu = static_cast<std::size_t>(Subsystem::Gpu);
+    const auto asset = static_cast<std::size_t>(Subsystem::Asset);
+    const auto texture = static_cast<std::size_t>(Subsystem::Texture);
+    CHECK(summary.subsystems[gpu].active_max_us >= 1000U);
+    CHECK(summary.subsystems[gpu].blocking_max_us >= 1000U);
+    CHECK(summary.subsystems[asset].active_max_us < 5000U);
+    CHECK(summary.subsystems[texture].async_total_us >= 1000U);
+}
+
+void TestMetricsAccounting()
+{
+    using u::Subsystem;
+    auto& metrics = u::Metrics::Instance();
+    metrics.Reset();
+    metrics.SetBudgetUs(1000U);
+    CHECK(metrics.ComputeSummary().count == 0U);
+    CHECK(!metrics.IsFrameThread());
+    CHECK(metrics.CurrentFrameActiveNs() == 0U);
+    metrics.BeginFrame();
+    CHECK(metrics.IsFrameThread());
+    metrics.AddActiveNs(Subsystem::Gpu, 1'200'000U);
+    metrics.AddBlockingNs(Subsystem::Gpu, 400'000U, "test");
+    CheckMetricsPausedScope();
+    {
+        u::BlockingScope block(Subsystem::Gpu, "sleep", true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    CHECK(metrics.CurrentFrameActiveNs() >= 1'000'000U);
+    CHECK(metrics.OverBudget());
+    CHECK(metrics.RemainingBudgetNs() == 0U);
+    RunMetricsWorkerAsync();
+    metrics.EndFrame();
+    CHECK(!metrics.IsFrameThread());
+    CHECK(metrics.CurrentFrameActiveNs() == 0U);
+    const auto summary = metrics.ComputeSummary();
+    const auto last = metrics.LastFrame();
+    CHECK(last.valid);
+    CHECK(last.active_us == summary.max_us);
+    CHECK(last.active_us_by_subsystem[static_cast<std::size_t>(Subsystem::Gpu)] >= 1000U);
+    CHECK(summary.count == 1U);
+    CHECK(summary.total_frames == 1U);
+    CHECK(summary.budget_us == 1000U);
+    CHECK(summary.max_us < 1'000'000U);
+    CHECK(summary.max_us >= 1800U);
+    CHECK(summary.over_budget_frames == 1U);
+    CheckMetricsSubsystems(summary);
+    metrics.Reset();
+    metrics.SetBudgetUs(u::Metrics::kDefaultBudgetUs);
+    CHECK(metrics.ComputeSummary().total_frames == 0U);
+    CHECK(metrics.ComputeSummary().count == 0U);
+}
+
+void CheckTimedInteraction(const u::InteractionRecord& last, std::uint64_t source_ns)
+{
+    CHECK(last.valid);
+    CHECK(last.id == 1U);
+    CHECK(last.queued_us >= 4000U);
+    CHECK(last.mapping_us >= 500U);
+    CHECK(last.tick_wait_us >= 500U);
+    CHECK(last.simulation_us >= 500U);
+    CHECK(last.present_wait_us >= 500U);
+    CHECK(last.total_us >= 8000U);
+    CHECK(last.total_us >= last.queued_us + last.mapping_us);
+    CHECK(last.total_frames == 0U);
+    CHECK(last.tick_wait_frames == 0U);
+    CHECK(last.present_wait_frames == 0U);
+    CHECK(last.start_frame <= last.presented_frame);
+    CHECK(last.source_ns == source_ns);
+    CHECK(last.presented_ns >= last.simulated_ns);
+}
+
+u::InteractionRecord CheckInteractionTimedFlow()
+{
+    using u::Metrics;
+    auto& metrics = Metrics::Instance();
+    metrics.Reset();
+    CHECK(!metrics.LastInteraction().valid);
+    CHECK(metrics.ComputeInteractionSummary().count == 0U);
+    CHECK(!metrics.MarkInteractionMapped(0U));
+    CHECK(!metrics.MarkInteractionPresented(1U));
+    metrics.BeginFrame();
+    const std::uint64_t source_ns = Metrics::NowNs() - 5'000'000ULL;
+    const u::InteractionToken token = metrics.BeginInteraction(source_ns);
+    CHECK(token != 0U);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(metrics.MarkInteractionMapped(token));
+    CHECK(!metrics.MarkInteractionMapped(token));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(metrics.MarkInteractionConsumed(token));
+    CHECK(!metrics.MarkInteractionConsumed(token));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(metrics.MarkInteractionSimulated(token));
+    CHECK(!metrics.MarkInteractionSimulated(token));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(metrics.MarkInteractionPresented(token));
+    CHECK(!metrics.MarkInteractionPresented(token));
+    CHECK(!metrics.MarkInteractionMapped(token));
+    metrics.EndFrame();
+    const auto last = metrics.LastInteraction();
+    CheckTimedInteraction(last, source_ns);
+    return last;
+}
+
+void CheckInteractionSummary(const u::InteractionRecord& first, const u::InteractionRecord& second)
+{
+    auto& metrics = u::Metrics::Instance();
+    const auto summary = metrics.ComputeInteractionSummary();
+    CHECK(summary.count == 2U);
+    CHECK(summary.total_interactions == 2U);
+    CHECK(summary.dropped == 0U);
+    CHECK(summary.total_us.max == first.total_us || summary.total_us.max == second.total_us);
+    CHECK(summary.total_us.p50 > 0U);
+    CHECK(summary.total_frames.max == 2U);
+    CHECK(summary.present_wait_frames.max == 1U);
+    CHECK(metrics.ComputeInteractionSummary(1U).count == 1U);
+}
+
+void CheckInteractionSpanningFrames(const u::InteractionRecord& first)
+{
+    auto& metrics = u::Metrics::Instance();
+    metrics.BeginFrame();
+    const u::InteractionToken across = metrics.BeginInteraction();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(metrics.MarkInteractionMapped(across));
+    metrics.EndFrame();
+    metrics.BeginFrame();
+    CHECK(metrics.MarkInteractionConsumed(across));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(metrics.MarkInteractionSimulated(across));
+    metrics.EndFrame();
+    metrics.BeginFrame();
+    CHECK(metrics.MarkInteractionPresented(across));
+    metrics.EndFrame();
+    const auto spanning = metrics.LastInteraction();
+    CHECK(spanning.valid);
+    CHECK(spanning.id == 2U);
+    CHECK(spanning.total_frames == 2U);
+    CHECK(spanning.tick_wait_frames == 1U);
+    CHECK(spanning.present_wait_frames == 1U);
+    CHECK(spanning.queued_us < 1000U);
+    CheckInteractionSummary(first, spanning);
+}
+
+void CheckInteractionImmediatePresent()
+{
+    using u::Metrics;
+    auto& metrics = Metrics::Instance();
+    metrics.Reset();
+    metrics.BeginFrame();
+    const u::InteractionToken direct = metrics.BeginInteraction(Metrics::NowNs() + 10'000'000ULL);
+    CHECK(direct != 0U);
+    CHECK(metrics.MarkInteractionPresented(direct));
+    metrics.EndFrame();
+    const auto immediate = metrics.LastInteraction();
+    CHECK(immediate.valid);
+    CHECK(immediate.queued_us == 0U);
+    CHECK(immediate.tick_wait_us == 0U);
+    CHECK(immediate.simulation_us == 0U);
+    CHECK(immediate.total_frames == 0U);
+}
+
+void CheckInteractionOverflow()
+{
+    using u::Metrics;
+    auto& metrics = Metrics::Instance();
+    metrics.Reset();
+    metrics.BeginFrame();
+    std::array<u::InteractionToken, Metrics::kInteractionSlots + 1U> tokens{};
+    for (auto& token : tokens)
+    {
+        token = metrics.BeginInteraction();
+        CHECK(token != 0U);
+    }
+    const auto overflow = metrics.ComputeInteractionSummary();
+    CHECK(overflow.total_interactions == 0U);
+    CHECK(overflow.dropped == 1U);
+    CHECK(!metrics.MarkInteractionMapped(tokens.front()));
+    CHECK(metrics.MarkInteractionPresented(tokens.back()));
+    metrics.EndFrame();
+    const auto after_overflow = metrics.ComputeInteractionSummary();
+    CHECK(after_overflow.count == 1U);
+    CHECK(after_overflow.dropped == 1U);
+    metrics.Reset();
+}
+
+void TestInteractionLatency()
+{
+    const auto first = CheckInteractionTimedFlow();
+    CheckInteractionSpanningFrames(first);
+    CheckInteractionImmediatePresent();
+    CheckInteractionOverflow();
+}
+
+void WaitForTaskPoolDrain(const u::TaskPool& pool)
+{
+    for (int i = 0; i < 2000; ++i)
+    {
+        const auto stats = pool.Stats();
+        if (stats.completed == stats.submitted && stats.queued == 0U)
+        {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void WaitForTaskPoolEntered(const std::atomic<bool>& entered)
+{
+    for (int i = 0; i < 2000 && !entered.load(); ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void WaitOnTaskGate(std::atomic<bool>& entered, const std::atomic<bool>& gate)
+{
+    entered.store(true);
+    while (!gate.load(std::memory_order_acquire))
+    {
+        std::this_thread::yield();
+    }
+}
+
+void RecordTaskOrder(int index, std::atomic<int>& order, std::atomic<int>& first,
+                     std::atomic<int>& second)
+{
+    if (index == 0)
+    {
+        first.store(order.fetch_add(1));
+    }
+    else
+    {
+        second.store(order.fetch_add(1));
+    }
+}
+
+void CheckTaskPoolCompletion()
+{
+    u::TaskPool pool(2, 256);
+    std::atomic<int> count{0};
+    for (int i = 0; i < 200; ++i)
+    {
+        CHECK(pool.Submit([&count] { count.fetch_add(1); }));
+    }
+    WaitForTaskPoolDrain(pool);
+    const auto stats = pool.Stats();
+    CHECK(stats.submitted == 200U);
+    CHECK(stats.completed == 200U);
+    CHECK(stats.dropped == 0U);
+    CHECK(count.load() == 200);
+    pool.Shutdown();
+    CHECK(pool.IsShutdown());
+    CHECK(!pool.Submit([] {}));
+}
+
+void CheckTaskPoolCapacity()
+{
+    u::TaskPool pool(1, 4);
+    std::atomic<bool> gate{false};
+    std::atomic<bool> entered{false};
+    std::atomic<int> order{0};
+    std::atomic<int> first{0};
+    std::atomic<int> second{0};
+    CHECK(pool.Submit([&] { WaitOnTaskGate(entered, gate); }));
+    WaitForTaskPoolEntered(entered);
+    CHECK(entered.load());
+    bool accepted = true;
+    for (int i = 0; i < 4; ++i)
+    {
+        accepted = accepted && pool.Submit([&, i] { RecordTaskOrder(i, order, first, second); });
+    }
+    CHECK(accepted);
+    CHECK(!pool.Submit([] {}));
+    CHECK(pool.Stats().dropped == 1U);
+    gate.store(true, std::memory_order_release);
+    WaitForTaskPoolDrain(pool);
+    CHECK(pool.Stats().completed == pool.Stats().submitted);
+    CHECK(pool.Stats().completed == 5U);
+}
+
+void CheckTaskPoolPriority()
+{
+    u::TaskPool pool(1, 8);
+    std::atomic<bool> gate{false};
+    std::atomic<bool> entered{false};
+    std::atomic<int> order{0};
+    std::atomic<int> high_rank{0};
+    std::atomic<int> normal_rank{0};
+    CHECK(pool.Submit([&] { WaitOnTaskGate(entered, gate); }));
+    WaitForTaskPoolEntered(entered);
+    CHECK(entered.load());
+    CHECK(pool.Submit([&] { normal_rank.store(order.fetch_add(1) + 1); }, u::TaskPriority::Normal));
+    CHECK(pool.Submit([&] { high_rank.store(order.fetch_add(1) + 1); }, u::TaskPriority::High));
+    gate.store(true, std::memory_order_release);
+    for (int i = 0; i < 2000; ++i)
+    {
+        if (high_rank.load() != 0 && normal_rank.load() != 0)
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(high_rank.load() == 1);
+    CHECK(normal_rank.load() == 2);
+}
+
+void TestTaskPool()
+{
+    CheckTaskPoolCompletion();
+    CheckTaskPoolCapacity();
+    CheckTaskPoolPriority();
+}
+
 void TestMemory()
 {
     CheckAbs();
@@ -499,6 +854,9 @@ int main()
     core::test::TestSharedScratchLease();
     core::test::TestFastHash();
     core::test::TestClockRatesAndPause();
+    core::test::TestMetricsAccounting();
+    core::test::TestInteractionLatency();
+    core::test::TestTaskPool();
     core::test::TestMemory();
     return core::test::g_failures == 0 ? 0 : 1;
 }
