@@ -69,6 +69,8 @@ struct SettingSpec
     SettingType type = SettingType::Bool;
     std::string_view section{};
     std::string_view key{};
+    std::string_view config_section{};
+    std::string_view config_key{};
     std::string_view alias_id{};
     std::string_view alias_section{};
     std::string_view alias_key{};
@@ -135,20 +137,18 @@ struct SettingSpec
 
 [[nodiscard]] const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept;
 
+[[nodiscard]] std::string_view SettingConfigSection(const SettingSpec& spec) noexcept;
+[[nodiscard]] std::string_view SettingConfigKey(const SettingSpec& spec) noexcept;
+[[nodiscard]] std::span<const std::string_view> SettingConfigSectionOrder() noexcept;
+
 enum class LookPreset : std::uint8_t
 {
-    Faithful = 0,
-    Crisp = 1,
+    Vanilla = 0,
+    Enhanced = 1,
     Smooth = 2,
-    Crt = 3,
+    SteamDeck = 3,
     ModernHd = 4,
     Custom = 5,
-    Recommended = 6,
-    SteamDeck = 7,
-    VanillaPlus = 8,
-    HdLight = 9,
-    GlowHd = 10,
-    Performance = 11,
 };
 
 struct HardwareProfile
@@ -158,8 +158,6 @@ struct HardwareProfile
     bool software_renderer = false;
     bool steam_deck = false;
 };
-
-[[nodiscard]] bool ShouldPreferPerformancePreset(const HardwareProfile& hw) noexcept;
 
 [[nodiscard]] int RecommendedRewindMemoryMb(int system_ram_mib) noexcept;
 

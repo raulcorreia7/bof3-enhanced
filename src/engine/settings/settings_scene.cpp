@@ -194,12 +194,6 @@ constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
     {"deband", "Deband", 3},
 }};
 
-constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
-    {"auto", "Adaptive", 0},
-    {"off", "Off", 1},
-    {"on", "On", 2},
-}};
-
 constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
     {"top_left", "Top Left", 0},
     {"top_right", "Top Right", 1},
@@ -220,7 +214,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .save_in_bulk = false,
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, "
-                "Cinematic GI, Christmas, Night). Vanilla switches every effect off.",
+                "Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). "
+                "Vanilla switches every effect off.",
         .default_int = 0,
         .choices = kSceneChoices,
         .get_int = &GetScenePreset,
@@ -604,7 +599,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "motion_interpolation",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Experimental Motion Smoothing",
+        .label = "Motion Smoothing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, "
@@ -628,22 +623,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::flash_reduction>,
         .set_bool = &SetBoolField<&Settings::flash_reduction>,
-    },
-    {
-        .id = "video.vsync",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "vsync",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "VSync",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Vertical sync mode (adaptive, off, or on)",
-        .default_int = 1,
-        .choices = kVsyncChoices,
-        .get_int = &GetIntField<&Settings::vsync_mode>,
-        .set_int = &SetIntField<&Settings::vsync_mode>,
     },
     {
         .id = "video.hud_opacity",

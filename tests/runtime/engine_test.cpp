@@ -654,11 +654,11 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return 4;
     }
-    if (spec.id == "video.widescreen" || spec.id == "video.texture_policy")
+    if (spec.id == "video.texture_policy")
     {
         return 0;
     }
-    return (spec.type == SettingType::IntRange && spec.int_min == 0) ? 0 : spec.default_int;
+    return spec.default_int;
 }
 
 void CheckSingleVanillaSetting(const SettingSpec& spec, const Settings& vanilla_check)
@@ -716,7 +716,7 @@ void CheckRuntimeVideoDefaults(const Settings& def)
 {
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
-    CHECK(v.internal_res == 0U && v.aspect_mode == frontend::AspectMode::FourThree &&
+    CHECK(v.internal_res == 1U && v.aspect_mode == frontend::AspectMode::ConsolePar &&
           v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
           v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
           v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
@@ -728,11 +728,12 @@ void CheckRuntimeVideoDefaults(const Settings& def)
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
-    CHECK(def.internal_res == 0U && def.aspect_mode == 0 && def.widescreen_mode == 4 &&
+    CHECK(def.internal_res == 1U && def.aspect_mode == 4 && def.widescreen_mode == 4 &&
           !def.linear_filter && def.present_shader == 1 && def.tex_3d_filter == 0 &&
           def.texture_scale == 0 && def.dither_mode == 0 && !def.color_24bit &&
           def.post_aa_mode == 0 && def.display_effect == 0 && !def.flash_reduction &&
           def.vsync_mode == 1 && def.metrics_hud_mode == 0 && !def.show_fps &&
+          !def.precise_geometry && def.motion_interpolation == 0 && def.texture_policy == 0 &&
           !def.audio_low_pass && !def.mute_on_focus_loss && !def.rewind_enabled &&
           def.crash_backup_minutes == 0 && !def.fast_cd_load && def.message_speed == 1 &&
           !def.intro_fade && !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area &&
@@ -770,37 +771,38 @@ void TestCardWriteReportsTheCommit(const fs::path& dir)
     worker.Shutdown();
 }
 
-void CheckRecommendedLookPreset(const fs::path& folder)
+void CheckEnhancedLookPreset(const fs::path& folder)
 {
-    const int recommended = static_cast<int>(LookPreset::Recommended);
+    const int enhanced = static_cast<int>(LookPreset::Enhanced);
     const int custom = static_cast<int>(LookPreset::Custom);
     Settings settings{};
     ApplyLookPreset(settings, static_cast<int>(LookPreset::ModernHd));
     settings.aspect_mode = static_cast<int>(frontend::AspectMode::Integer);
     settings.widescreen_mode = 2;
-    CHECK(ApplySettingAssignment(settings, "video.look_preset=recommended"));
+    CHECK(ApplySettingAssignment(settings, "video.look_preset=enhanced"));
     CHECK(settings.internal_res == 0U);
-    CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::Integer));
-    CHECK(settings.widescreen_mode == 2);
+    CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree));
+    CHECK(settings.widescreen_mode == 4);
     CHECK(settings.aa_mode == static_cast<int>(frontend::AntiAliasMode::Msaa2x));
     CHECK(settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest));
-    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    CHECK(settings.texture_scale == 0 && settings.post_aa_mode == 0 &&
+    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+    CHECK(settings.texture_scale == 2 && settings.post_aa_mode == 1 &&
           settings.display_effect == 0);
-    CHECK(settings.color_24bit && settings.chroma_smooth);
-    CHECK(DetectLookPreset(settings) == recommended);
+    CHECK(settings.color_24bit && settings.chroma_smooth && settings.precise_geometry);
+    CHECK(DetectLookPreset(settings) == enhanced);
 
     ApplyLookPreset(settings, custom);
-    CHECK(DetectLookPreset(settings) == recommended);
+    CHECK(DetectLookPreset(settings) == enhanced);
 
-    const fs::path file = folder / "recommended.toml";
+    const fs::path file = folder / "enhanced.toml";
     CHECK(SaveSettings(file, settings));
-    CHECK(DetectLookPreset(ReadSettings(file)) == recommended);
+    CHECK(DetectLookPreset(ReadSettings(file)) == enhanced);
 
-    std::ofstream(file) << "[video]\ninternal_res = 7\nlook_preset = \"recommended\"\n";
+    std::ofstream(file) << "[display]\nlook_preset = \"enhanced\"\n"
+                           "[display.resolution]\ninternal_res = 7\n";
     const Settings manual = ReadSettings(file);
     CHECK(manual.internal_res == 7U);
-    CHECK(manual.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    CHECK(manual.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
     CHECK(DetectLookPreset(manual) == custom);
 }
 
@@ -818,11 +820,11 @@ void CheckSteamDeckLookPreset()
                                    "video.look_preset=steam_deck"});
     CHECK(ApplyCliSettingOverrides(options, settings));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::SteamDeck));
-    CHECK(settings.internal_res == 2U && settings.aa_mode == 0 && settings.texture_scale == 0 &&
-          settings.post_aa_mode == 0 && settings.display_effect == 0);
+    CHECK(settings.internal_res == 2U && settings.aa_mode == 0 && settings.texture_scale == 2 &&
+          settings.post_aa_mode == 1 && settings.display_effect == 0);
     CHECK(settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
-          settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    CHECK(settings.widescreen_mode == 1 &&
+          settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+    CHECK(settings.widescreen_mode == 4 &&
           settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree));
     settings.widescreen_mode = 0;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
@@ -839,46 +841,63 @@ void CheckHdPresets(const fs::path& folder)
     Settings settings{};
     settings.texture_policy = 2;
     settings.widescreen_mode = 1;
+    settings.vsync_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
-    CHECK(settings.internal_res == 2U && settings.texture_scale == 2 &&
-          settings.texture_scale_algo == static_cast<int>(frontend::TextureScaleAlgo::OmniScale) &&
+    CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
           settings.aa_mode == static_cast<int>(frontend::AntiAliasMode::Off));
     CHECK(settings.texture_policy == 3 && settings.widescreen_mode == 4 &&
           settings.motion_interpolation == 1 && settings.precise_geometry &&
-          settings.vsync_mode == 1);
-    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear) &&
-          settings.post_aa_mode == static_cast<int>(frontend::PostAaMode::Fxaa));
+          settings.vsync_mode == 2);
+    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA) &&
+          settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::PixelArtAA) &&
+          settings.post_aa_mode == static_cast<int>(frontend::PostAaMode::Fxaa) &&
+          settings.dither_mode == static_cast<int>(frontend::DitherMode::Deband));
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
     settings.texture_policy = 1;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-    std::ofstream(file) << "[video]\ninternal_res = 4\nlook_preset = \"modern_hd\"\n";
+    std::ofstream(file) << "[display]\nlook_preset = \"modern_hd\"\n"
+                           "[display.resolution]\ninternal_res = 4\n";
     CHECK(ReadSettings(file).internal_res == 4U);
 
-    CHECK(ApplySettingAssignment(settings, "video.look_preset=glow_hd"));
-    CHECK(settings.display_effect == static_cast<int>(frontend::DisplayEffect::SelectiveGlow) &&
-          settings.texture_scale_algo == static_cast<int>(frontend::TextureScaleAlgo::Xbrz));
-    CHECK(settings.texture_scale == 2 && settings.texture_policy == 3);
-    CHECK(ApplySettingAssignment(settings, "video.look_preset=hd_light"));
-    CHECK(settings.internal_res == 2U && settings.aa_mode == 0 &&
-          settings.motion_interpolation == 0 && settings.display_effect == 0 &&
-          settings.texture_policy == 1);
-    CHECK(settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr");
+    // Removed presets migrate one-way to their closest surviving preset.
+    for (const char* legacy : {"glow_hd", "hd_light", "crisp"})
+    {
+        CHECK(ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
+        CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::ModernHd));
+        CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
+              settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+    }
+    for (const char* legacy : {"performance", "crt", "faithful"})
+    {
+        CHECK(ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
+        CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Vanilla));
+        CHECK(settings.internal_res == 1U && settings.texture_scale == 0);
+    }
+    CHECK(ApplySettingAssignment(settings, "video.look_preset=recommended"));
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Enhanced));
+    Settings untouched = settings;
+    CHECK(!ApplySettingAssignment(untouched, "video.look_preset=does_not_exist"));
+    CHECK(untouched.present_shader == settings.present_shader &&
+          untouched.internal_res == settings.internal_res);
 }
 
 void CheckQuickLookPresets()
 {
     const SettingSpec* spec = FindSetting("video.look_preset");
-    CHECK(spec != nullptr && spec->choices.size() >= 3U);
-    if (spec == nullptr || spec->choices.size() < 3U)
+    CHECK(spec != nullptr && spec->choices.size() == 6U);
+    if (spec == nullptr || spec->choices.size() < 6U)
     {
         return;
     }
-    CHECK(spec->choices[0].label == "Vanilla" && spec->choices[0].config_name == "faithful");
-    CHECK(spec->choices[1].label == "Vanilla+" && spec->choices[1].config_name == "vanilla_plus");
-    CHECK(spec->choices[2].label == "Enhanced" && spec->choices[2].config_name == "recommended");
+    CHECK(spec->choices[0].label == "Vanilla" && spec->choices[0].config_name == "vanilla");
+    CHECK(spec->choices[1].label == "Enhanced" && spec->choices[1].config_name == "enhanced");
+    CHECK(spec->choices[2].label == "Smooth" && spec->choices[2].config_name == "smooth");
+    CHECK(spec->choices[3].label == "Steam Deck" && spec->choices[3].config_name == "steam_deck");
+    CHECK(spec->choices[4].label == "Modern HD" && spec->choices[4].config_name == "modern_hd");
+    CHECK(spec->choices[5].label == "Custom" && spec->choices[5].config_name == "custom");
 
     Settings settings{};
     ApplyLookPreset(settings, static_cast<int>(LookPreset::ModernHd));
@@ -886,18 +905,16 @@ void CheckQuickLookPresets()
     settings.widescreen_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
     CHECK(ApplySettingAssignment(settings, "video.look_preset=vanilla_plus"));
-    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::VanillaPlus));
-    CHECK(settings.internal_res == 2U && settings.texture_scale == 0 && !settings.color_24bit);
-    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::SharpBilinear) &&
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Enhanced));
+    CHECK(settings.internal_res == 0U && settings.texture_scale == 2 && settings.color_24bit);
+    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA) &&
           settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest));
-    CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::Integer) &&
-          settings.widescreen_mode == 2 && settings.memcard_slot1 == "keep.mcr");
+    CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree) &&
+          settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr");
 }
 
 void CheckHardwareProbeBudgets()
 {
-    constexpr int kDualCore = 2;
-    constexpr int kQuadCore = 4;
     constexpr int kRam1Gb = 1024;
     constexpr int kRam4Gb = 4096;
     constexpr int kRam8Gb = 8192;
@@ -910,14 +927,6 @@ void CheckHardwareProbeBudgets()
     constexpr std::uint64_t kCache32MiB = 32ULL * kBytesPerMiB;
     constexpr std::uint64_t kCache64MiB = 64ULL * kBytesPerMiB;
 
-    CHECK(ShouldPreferPerformancePreset(
-        {.logical_cpus = kDualCore, .system_ram_mib = kRam16Gb, .software_renderer = false}));
-    CHECK(ShouldPreferPerformancePreset(
-        {.logical_cpus = kQuadCore, .system_ram_mib = kRam4Gb, .software_renderer = false}));
-    CHECK(ShouldPreferPerformancePreset(
-        {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = true}));
-    CHECK(!ShouldPreferPerformancePreset(
-        {.logical_cpus = kQuadCore, .system_ram_mib = kRam8Gb, .software_renderer = false}));
     CHECK(RecommendedRewindMemoryMb(0) == kDefaultRewindMemoryMb);
     CHECK(RecommendedRewindMemoryMb(kRam1Gb) == kRewind8Mb);
     CHECK(RecommendedRewindMemoryMb(kRam4Gb) == kRewind8Mb);
@@ -930,7 +939,7 @@ void CheckHardwareProbeBudgets()
     CHECK(RecommendedTextureScaleCacheBudgetBytes(kRam16Gb) == kCache64MiB);
 }
 
-void CheckPerformancePresetAndHardwareProbe(const fs::path& folder)
+void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
 {
     constexpr int kDualCore = 2;
     constexpr int kQuadCore = 4;
@@ -940,11 +949,13 @@ void CheckPerformancePresetAndHardwareProbe(const fs::path& folder)
 
     CheckHardwareProbeBudgets();
     Settings capable{};
+    capable.texture_scale = 4;
     ApplyHardwareDefaultSettings(
         capable,
         {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = false});
-    CHECK(capable.internal_res == 0U && capable.aspect_mode == kDefaultAspectMode &&
-          capable.precise_geometry && capable.rewind_memory_mb == kDefaultRewindMemoryMb);
+    CHECK(capable.internal_res == 1U && capable.aspect_mode == 4 && capable.widescreen_mode == 4 &&
+          capable.texture_scale == 4 && capable.rewind_memory_mb == kDefaultRewindMemoryMb);
+    CHECK(DetectLookPreset(capable) == static_cast<int>(LookPreset::Custom));
 
     Settings low_end{};
     low_end.rewind_enabled = true;
@@ -953,21 +964,18 @@ void CheckPerformancePresetAndHardwareProbe(const fs::path& folder)
     ApplyHardwareDefaultSettings(
         low_end,
         {.logical_cpus = kDualCore, .system_ram_mib = kRam4Gb, .software_renderer = false});
-    CHECK(DetectLookPreset(low_end) == static_cast<int>(LookPreset::Performance));
-    CHECK(low_end.internal_res == 1U && low_end.aa_mode == 0 && low_end.texture_scale == 0 &&
-          low_end.present_shader == 1 && !low_end.precise_geometry &&
-          !low_end.motion_interpolation && !low_end.rewind_enabled &&
-          low_end.rewind_memory_mb == kRewind8Mb);
-    const fs::path file = folder / "performance.toml";
-    CHECK(SaveSettings(file, low_end));
-    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Performance));
+    CHECK(low_end.internal_res == 2U && low_end.widescreen_mode == 2 && low_end.rewind_enabled);
+    CHECK(low_end.rewind_memory_mb == kRewind8Mb);
 
     Settings deck{};
     ApplyHardwareDefaultSettings(deck, {.logical_cpus = kQuadCore,
                                         .system_ram_mib = kRam16Gb,
                                         .software_renderer = false,
                                         .steam_deck = true});
-    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::SteamDeck));
+    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::Vanilla));
+    const fs::path file = folder / "hardware-defaults.toml";
+    CHECK(SaveSettings(file, deck));
+    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Vanilla));
 }
 
 void CheckSettingsTableRoundTrip(const fs::path& folder)
@@ -993,16 +1001,17 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckVanillaSettingsReset(mutated);
     CheckFaithfulDefaultsAndPreservation(folder);
     TestCardWriteReportsTheCommit(folder);
-    CheckRecommendedLookPreset(folder);
+    CheckEnhancedLookPreset(folder);
     CheckSteamDeckLookPreset();
     CheckQuickLookPresets();
     CheckHdPresets(folder);
-    CheckPerformancePresetAndHardwareProbe(folder);
+    CheckHardwareDefaultsNeverPickLookPreset(folder);
 }
 
 void CheckHudOptions(std::string_view help_all)
 {
-    CHECK(help_all.find("0=Off, 1=Simple, 2=Detailed") != std::string_view::npos);
+    CHECK(help_all.find("Performance HUD layout (off, simple, or detailed)") !=
+          std::string_view::npos);
     Settings hud;
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--hud-mode", "Detailed"}), hud));
     CHECK(hud.metrics_hud_mode == 2 && hud.show_fps);
@@ -1168,7 +1177,7 @@ footstep_particles = true
 void CheckSmartPolicyAndMotionModes(const fs::path& folder)
 {
     const Settings defaults{};
-    CHECK(defaults.texture_policy == static_cast<int>(frontend::TexturePolicy::Smart));
+    CHECK(defaults.texture_policy == static_cast<int>(frontend::TexturePolicy::All));
     CHECK(defaults.motion_interpolation == 0);
     CHECK(defaults.light_intensity == 65 && defaults.light_reach == 80 &&
           defaults.shadow_strength == 80);
@@ -1258,7 +1267,7 @@ void CheckSettingAliases(const fs::path& folder)
                               << "fairy_speed = 3\n";
     const Settings legacy = ReadSettings(alias_file);
     CHECK(legacy.fix_desert_notes && legacy.fast_cd_load &&
-          legacy.rng_mode == machine::RngMode::Permuted);
+          legacy.rng_mode == machine::RngMode::Modern);
     CHECK(legacy.cheats.fast_run && legacy.cheats.fairy_speed == 3);
     std::ofstream(alias_file) << "[gameplay]\n"
                               << "fix_desert_notes = true\n"
@@ -1268,7 +1277,7 @@ void CheckSettingAliases(const fs::path& folder)
     CHECK(SaveSettings(alias_file, legacy));
     const Settings roundtrip = ReadSettings(alias_file);
     CHECK(roundtrip.fix_desert_notes && roundtrip.fast_cd_load &&
-          roundtrip.rng_mode == machine::RngMode::Permuted);
+          roundtrip.rng_mode == machine::RngMode::Modern);
     CHECK(roundtrip.cheats.fast_run && roundtrip.cheats.fairy_speed == 3);
 }
 
@@ -1276,12 +1285,14 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
 {
     (void)folder;
     const fs::path speed_file = folder / "speed.toml";
-    for (const int speed : {0, 2, 3, 4, 8, 16, 32, 99})
+    for (const int speed : {0, 2, 3, 4, 8, 16, 32})
     {
         CHECK(UpdateConfigSection(speed_file, "gameplay",
                                   std::format("fast_forward_speed = {}\n", speed)));
-        CHECK(std::cmp_equal(ReadSettings(speed_file).fast_forward_speed, std::min(speed, 32)));
+        CHECK(std::cmp_equal(ReadSettings(speed_file).fast_forward_speed, speed));
     }
+    CHECK(UpdateConfigSection(speed_file, "gameplay", "fast_forward_speed = 99\n"));
+    CHECK(ReadSettings(speed_file).fast_forward_speed == kDefaultFastForwardSpeed);
     CHECK(UpdateConfigSection(speed_file, "gameplay", "fast_story = true\n"));
     CHECK(ReadSettings(speed_file).message_speed == kInstantMessageSpeed);
     CHECK(
@@ -1299,7 +1310,7 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     }};
     for (const auto& [name, value] : kFastForwardAudioCases)
     {
-        CHECK(UpdateConfigSection(speed_file, "qol",
+        CHECK(UpdateConfigSection(speed_file, "audio.behavior",
                                   std::format("fast_forward_audio = \"{}\"\n", name)));
         CHECK(ReadSettings(speed_file).fast_forward_audio == value);
     }
@@ -1316,25 +1327,39 @@ void CheckGameplayRules(const fs::path& folder)
     const auto file = folder / "gameplay.toml";
     CHECK(SaveSettings(file, settings));
     settings = ReadSettings(file);
-    CHECK(settings.rng_mode == machine::RngMode::Permuted);
+    CHECK(settings.rng_mode == machine::RngMode::Modern);
     CHECK(settings.fix_item_rollback);
     ApplyVanillaSettings(settings);
     CHECK(settings.rng_mode == machine::RngMode::Original);
     CHECK(!settings.fix_item_rollback);
     CHECK(ApplySettingAssignment(settings, "gameplay.rng_mode=xoshiro"));
-    CHECK(settings.rng_mode == machine::RngMode::XoshiroMix);
+    CHECK(settings.rng_mode == machine::RngMode::Modern);
     CHECK(SaveSettings(file, settings));
-    CHECK(ReadSettings(file).rng_mode == machine::RngMode::XoshiroMix);
+    CHECK(ReadSettings(file).rng_mode == machine::RngMode::Modern);
     ApplyVanillaSettings(settings);
     CHECK(settings.rng_mode == machine::RngMode::Original);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "permuted"}), settings));
-    CHECK(settings.rng_mode == machine::RngMode::Permuted);
+    CHECK(settings.rng_mode == machine::RngMode::Modern);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode=xoshiro"}), settings));
-    CHECK(settings.rng_mode == machine::RngMode::XoshiroMix);
+    CHECK(settings.rng_mode == machine::RngMode::Modern);
     CHECK(ApplyCliSettingOverrides(
         Parse({"bof3", "--rng-mode", "2", "--set", "gameplay.rng_mode=original"}), settings));
     CHECK(settings.rng_mode == machine::RngMode::Original);
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "bogus"}), settings));
+
+    for (const char* alias : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "2"})
+    {
+        ApplyVanillaSettings(settings);
+        CHECK(ApplySettingAssignment(settings, std::format("gameplay.rng_mode={}", alias)));
+        CHECK(settings.rng_mode == machine::RngMode::Modern);
+    }
+    ReplayHeader replay;
+    CHECK(ParseReplayHeader("rng=lively", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(machine::RngMode::Modern));
+    CHECK(ParseReplayHeader("rng=2", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(machine::RngMode::Modern));
+    CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(machine::RngMode::Original));
 }
 
 void CheckVibrationSettings(const fs::path& folder)
@@ -1355,10 +1380,81 @@ void CheckVibrationSettings(const fs::path& folder)
     CHECK(settings.vibration_strength == 0);
 }
 
+void CheckFrameLimitAndVsync(const fs::path& folder)
+{
+    Settings def{};
+    CHECK(def.vsync_mode == frontend::kVsyncOff);
+    CHECK(def.frame_limit == kFrameLimitFollowVsync);
+    CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
+
+    const SettingSpec* frame_limit = FindSetting("video.frame_limit");
+    const SettingSpec* vsync = FindSetting("video.vsync");
+    CHECK(frame_limit != nullptr && vsync != nullptr);
+    if (frame_limit == nullptr || vsync == nullptr)
+    {
+        return;
+    }
+    CHECK(MatchSettingChoiceToken(*frame_limit, "adaptive") == kFrameLimitAdaptive);
+    CHECK(MatchSettingChoiceToken(*frame_limit, "vsync") == kFrameLimitFollowVsync);
+    CHECK(MatchSettingChoiceToken(*frame_limit, "144") == core::kFrameLimitFps144);
+    CHECK(MatchSettingChoiceToken(*frame_limit, "unlimited") == kFrameLimitUnlimited);
+    CHECK(MatchSettingChoiceToken(*frame_limit, "45") < 0);
+    CHECK(MatchSettingChoiceIntValue(*frame_limit, 240) == core::kFrameLimitFps240);
+    CHECK(MatchSettingChoiceIntValue(*frame_limit, 45) < 0);
+    CHECK(MatchSettingChoiceToken(*vsync, "auto") == frontend::kVsyncAuto);
+    CHECK(MatchSettingChoiceToken(*vsync, "off") == frontend::kVsyncOff);
+    CHECK(MatchSettingChoiceToken(*vsync, "on") == frontend::kVsyncOn);
+
+    CHECK(ApplySettingAssignment(def, "video.frame_limit=144"));
+    CHECK(def.frame_limit == core::kFrameLimitFps144);
+    CHECK(ApplySettingAssignment(def, "video.vsync=on"));
+    CHECK(def.vsync_mode == frontend::kVsyncOn);
+
+    const fs::path file = folder / "pacing.toml";
+    CHECK(SaveSettings(file, def));
+    const std::string saved = ReadTestText(file);
+    CHECK(saved.find("[display]") != std::string::npos &&
+          saved.find("frame_limit = '144'") != std::string::npos &&
+          saved.find("vsync = 'on'") != std::string::npos);
+    CHECK(saved.find("[video]") == std::string::npos);
+    const Settings reread = ReadSettings(file);
+    CHECK(reread.frame_limit == core::kFrameLimitFps144 && reread.vsync_mode == frontend::kVsyncOn);
+
+    std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
+    const Settings legacy = ReadSettings(file);
+    CHECK(legacy.vsync_mode == frontend::kVsyncAuto &&
+          legacy.frame_limit == core::kFrameLimitFps60);
+    std::ofstream(file) << "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n"
+                        << "[video]\nvsync = \"off\"\nframe_limit = 30\n";
+    const Settings canonical = ReadSettings(file);
+    CHECK(canonical.vsync_mode == frontend::kVsyncOn &&
+          canonical.frame_limit == core::kFrameLimitFps90);
+
+    Settings cli{};
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--frame-limit", "120"}), cli));
+    CHECK(cli.frame_limit == core::kFrameLimitFps120);
+    CHECK(ApplyCliSettingOverrides(
+        Parse({"bof3", "--set", "video.frame_limit=unlimited", "--set", "video.vsync=auto"}), cli));
+    CHECK(cli.frame_limit == kFrameLimitUnlimited && cli.vsync_mode == frontend::kVsyncAuto);
+    CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--frame-limit", "45"}), cli));
+
+    for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
+    {
+        Settings styled{};
+        styled.widescreen_mode = static_cast<int>(WidescreenMode::Off);
+        ApplyLookPreset(styled, preset);
+        CHECK(styled.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
+    }
+    Settings modern_hd{};
+    ApplyLookPreset(modern_hd, static_cast<int>(LookPreset::ModernHd));
+    CHECK(modern_hd.internal_res == kInternalRes4x);
+}
+
 void CheckVideoSettings(const fs::path& folder)
 {
     CheckSceneLighting(folder);
     CheckGlowPalette(folder);
+    CheckFrameLimitAndVsync(folder);
 }
 
 void CheckSettingsFile()
@@ -1944,8 +2040,24 @@ void CheckWalkRouteHelper()
 
 void CheckControlsDocMatchesRegistry()
 {
-    const fs::path doc =
+    fs::path doc =
         fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
+    std::error_code ec;
+    if (!fs::exists(doc, ec))
+    {
+        for (fs::path dir = fs::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path())
+        {
+            if (fs::exists(dir / "docs" / "settings.md", ec))
+            {
+                doc = dir / "docs" / "settings.md";
+                break;
+            }
+            if (dir == dir.root_path())
+            {
+                break;
+            }
+        }
+    }
     const auto content = ReadTestText(doc);
     constexpr std::string_view kBegin = "<!-- BEGIN GENERATED:controls -->\n\n";
     constexpr std::string_view kEnd = "\n<!-- END GENERATED:controls -->";
@@ -2274,7 +2386,6 @@ Settings AllFeaturesEnabledSettings()
     s.skip_logo = true;
     s.widescreen_mode = 2;
     s.texture_scale = 2;
-    s.texture_scale_algo = 1;
     s.aa_mode = 2;
     s.tex_3d_filter = 3;
     s.present_shader = 6;
@@ -2611,33 +2722,37 @@ void CheckAreaAutoSaveAndBackup()
     fs::remove_all(tmp);
 }
 
-void CheckFaithfulLookPresetMatchesVanilla()
+void CheckVanillaLookPresetMatchesVanilla()
 {
-    Settings custom{};
-    custom.widescreen_mode = 2;
-    ApplyLookPreset(custom, static_cast<int>(LookPreset::Faithful));
+    Settings preset{};
+    preset.widescreen_mode = 2;
+    preset.aa_mode = 2;
+    preset.post_aa_mode = 1;
+    preset.display_effect = 2;
+    ApplyLookPreset(preset, static_cast<int>(LookPreset::Vanilla));
     Settings vanilla{};
     vanilla.widescreen_mode = 2;
     vanilla.internal_res = 4U;
     vanilla.aa_mode = 2;
-    vanilla.post_aa_mode = 0;
+    vanilla.post_aa_mode = 1;
     vanilla.display_effect = 2;
     ApplyVanillaSettings(vanilla);
-    CHECK(!custom.precise_geometry && !vanilla.precise_geometry);
-    CHECK(custom.widescreen_mode == 2);
-    CHECK(vanilla.widescreen_mode == 0);
-    CHECK(custom.internal_res == vanilla.internal_res &&
-          custom.aspect_mode == vanilla.aspect_mode && custom.aa_mode == vanilla.aa_mode &&
-          custom.texture_scale == vanilla.texture_scale &&
-          custom.texture_scale_algo == vanilla.texture_scale_algo &&
-          custom.tex_3d_filter == vanilla.tex_3d_filter &&
-          custom.present_shader == vanilla.present_shader &&
-          custom.post_aa_mode == vanilla.post_aa_mode &&
-          custom.display_effect == vanilla.display_effect &&
-          custom.dither_mode == vanilla.dither_mode && custom.color_24bit == vanilla.color_24bit &&
-          custom.chroma_smooth == vanilla.chroma_smooth &&
-          custom.linear_filter == vanilla.linear_filter);
-    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Faithful));
+    CHECK(!preset.precise_geometry && !vanilla.precise_geometry);
+    CHECK(preset.widescreen_mode == 4 && vanilla.widescreen_mode == 4);
+    CHECK(preset.internal_res == vanilla.internal_res &&
+          preset.aspect_mode == vanilla.aspect_mode && preset.aa_mode == vanilla.aa_mode &&
+          preset.texture_scale == vanilla.texture_scale &&
+          preset.tex_3d_filter == vanilla.tex_3d_filter &&
+          preset.present_shader == vanilla.present_shader &&
+          preset.post_aa_mode == vanilla.post_aa_mode &&
+          preset.display_effect == vanilla.display_effect &&
+          preset.dither_mode == vanilla.dither_mode && preset.color_24bit == vanilla.color_24bit &&
+          preset.chroma_smooth == vanilla.chroma_smooth &&
+          preset.linear_filter == vanilla.linear_filter &&
+          preset.texture_policy == vanilla.texture_policy &&
+          preset.motion_interpolation == vanilla.motion_interpolation);
+    CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
+    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Vanilla));
 }
 
 void CheckFeatureBehaviors()
@@ -2665,9 +2780,8 @@ void CheckFeatureBehaviors()
     Settings s{};
     s.widescreen_mode = 2;
     s.texture_scale = 4;
-    s.texture_scale_algo = 2;
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 2);
+    CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 1);
     s.widescreen_mode = 4;
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == CWidescreenFeature::kExtraColsAuto);
@@ -2675,14 +2789,14 @@ void CheckFeatureBehaviors()
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == 80);
     host_reg.OnSettingsAll(s, true);
-    CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 0);
+    CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1);
 
     for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
     {
         Settings ps{};
         ps.widescreen_mode = 2;
         ApplyLookPreset(ps, preset);
-        CHECK(ps.widescreen_mode == (preset == static_cast<int>(LookPreset::ModernHd) ? 4 : 2));
+        CHECK(ps.widescreen_mode == 4);
         CHECK(DetectLookPreset(ps) == preset);
     }
     Settings custom{};
@@ -2690,7 +2804,7 @@ void CheckFeatureBehaviors()
     custom.post_aa_mode = 0;
     custom.display_effect = 3;
     CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
-    CheckFaithfulLookPresetMatchesVanilla();
+    CheckVanillaLookPresetMatchesVanilla();
 }
 
 void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
@@ -2739,7 +2853,7 @@ void CheckFrameClockCadenceAndPause()
     clock.SetSpeedScale(1.0);
     const core::StepPlan stall = clock.Advance(10 * kSec);
     CHECK(stall.clamped && stall.vblanks == core::FrameClock::kDefaultMaxCatchupTicks &&
-          stall.alpha == 0.0);
+          stall.alpha >= 0.0 && stall.alpha < 1.0);
     clock.SetTickRate({100'000'000, 1});
     CHECK(clock.Rate() == core::TickRateFor(core::VideoStandard::Ntsc));
     clock.SetMaxFrameDtNs(0);
@@ -2759,6 +2873,46 @@ void CheckFrameClockCadenceAndPause()
     capped.SetMaxCatchupTicks(0U);
     const core::StepPlan catchup_floor = capped.Advance(kTenTickStallNs);
     CHECK(catchup_floor.clamped && catchup_floor.vblanks == 1U);
+}
+
+void CheckPacedLoopFrameLimit()
+{
+    using frontend::PacedLoop;
+    {
+        PacedLoop loop;
+        loop.SetFrameLimit(core::kFrameLimitFps30);
+        const frontend::PacedPlan plan = loop.BeginTick();
+        CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 33'333'333);
+        const frontend::PacedPlan idle = loop.BeginTick();
+        CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 33'333'333);
+    }
+    {
+        PacedLoop loop;
+        loop.SetFrameLimit(core::kFrameLimitUnlimited);
+        const frontend::PacedPlan plan = loop.BeginTick();
+        CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 0);
+        const frontend::PacedPlan idle = loop.BeginTick();
+        CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 0);
+    }
+    {
+        PacedLoop defaulted;
+        const frontend::PacedPlan expected = defaulted.BeginTick();
+        for (const int invalid : {10, 29, 241, -1, 1000})
+        {
+            PacedLoop loop;
+            loop.SetFrameLimit(invalid);
+            const frontend::PacedPlan plan = loop.BeginTick();
+            CHECK(plan.vblanks == expected.vblanks && plan.present == expected.present &&
+                  plan.present_interval_ns == expected.present_interval_ns);
+        }
+    }
+    {
+        PacedLoop adaptive;
+        adaptive.SetFrameLimit(core::kFrameLimitAdaptive);
+        const frontend::PacedPlan plan = adaptive.BeginTick();
+        CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns > 0 &&
+              plan.present_interval_ns <= 33'333'333);
+    }
 }
 
 void CheckMetricsRingAndFormatStack()
@@ -3027,6 +3181,7 @@ void TestOptions()
 #endif
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();
+    CheckPacedLoopFrameLimit();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();

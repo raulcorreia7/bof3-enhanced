@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <map>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -20,10 +22,22 @@ namespace
 {
 constexpr std::size_t kMaxProfileBytes = 1024UZ * 1024;
 
+bool ProfileAllowed(const SettingSpec& spec)
+{
+    if (spec.apply_mode != ApplyMode::Immediate)
+    {
+        return false;
+    }
+    const std::string_view canonical = SettingConfigSection(spec);
+    return canonical.starts_with("display.") || canonical == "display" ||
+           canonical.starts_with("audio.") ||
+           (canonical.starts_with("gameplay.") && canonical != "gameplay.recovery") ||
+           canonical.starts_with("cheats.") || canonical.starts_with("controls.");
+}
+
 bool IsProfileScalar(const SettingSpec& spec)
 {
-    if (spec.apply_mode != ApplyMode::Immediate ||
-        (spec.section != "video" && spec.id != "audio.low_pass" && spec.id != "audio.character"))
+    if (!ProfileAllowed(spec))
     {
         return false;
     }
@@ -55,89 +69,111 @@ void WriteValue(const SettingSpec& spec, Settings& settings, int value)
 
 bool ValidInteger(const SettingSpec& spec, std::int64_t value)
 {
-    if (spec.type == SettingType::IntRange)
-    {
-        return value >= spec.int_min && value <= spec.int_max;
-    }
-    return std::ranges::any_of(spec.choices, [value](const ChoiceOption& option)
-                               { return value == option.value; });
+    return value >= spec.int_min && value <= spec.int_max;
 }
 
-// CLI assignments clamp some numbers and accept text in place of booleans.
-// Validate TOML types and bounds before using the shared assignment path.
 bool AssignValue(const SettingSpec& spec, const toml::node& node, Settings& settings)
 {
     if (spec.type == SettingType::Bool)
     {
-        return node.is_boolean() &&
-               ApplySettingAssignment(settings,
-                                      std::format("{}={}", spec.id, node.as_boolean()->get()));
-    }
-    if (const auto* integer = node.as_integer())
-    {
-        if (spec.id == "audio.character")
+        const auto* value = node.as_boolean();
+        if (value == nullptr)
         {
             return false;
         }
-        const auto value = integer->get();
-        return ValidInteger(spec, value) &&
-               ApplySettingAssignment(settings, std::format("{}={}", spec.id, value));
+        spec.set_bool(settings, value->get());
+        return true;
     }
-    if (spec.type != SettingType::Choice || !node.is_string())
+    if (spec.type == SettingType::IntRange)
+    {
+        const auto* integer = node.as_integer();
+        if (integer == nullptr || !ValidInteger(spec, integer->get()))
+        {
+            return false;
+        }
+        spec.set_int(settings, static_cast<int>(integer->get()));
+        return true;
+    }
+    if (spec.type != SettingType::Choice)
     {
         return false;
     }
-    const auto& name = node.as_string()->get();
-    const auto choice = std::ranges::find(spec.choices, name, &ChoiceOption::config_name);
-    return choice != spec.choices.end() &&
-           ApplySettingAssignment(settings, std::format("{}={}", spec.id, name));
-}
-
-void SyncVideoHud(const toml::table& video, Settings& settings)
-{
-    if (video.contains("metrics_hud_mode"))
+    if (const auto* text = node.as_string())
     {
-        settings.show_fps = settings.metrics_hud_mode > 0;
-    }
-    else if (video.contains("show_fps"))
-    {
-        settings.metrics_hud_mode = settings.show_fps ? 1 : 0;
-    }
-}
-
-bool ApplyScalars(std::string_view name, const toml::table& section, Settings& settings)
-{
-    // Match the native settings order so explicit controls override a look preset.
-    std::size_t matched = 0;
-    for (const auto& spec : SettingsTable())
-    {
-        if (spec.section != name || !IsProfileScalar(spec))
-        {
-            continue;
-        }
-        const auto* node = section.get(spec.key);
-        if (!node)
-        {
-            continue;
-        }
-        if (!AssignValue(spec, *node, settings))
+        const int value = MatchSettingChoiceToken(spec, text->get());
+        if (value < 0)
         {
             return false;
         }
-        ++matched;
+        spec.set_int(settings, value);
+        return true;
     }
-    if (name == "video")
+    const auto* integer = node.as_integer();
+    if (integer == nullptr || spec.id == "audio.character")
     {
-        SyncVideoHud(section, settings);
+        return false;
     }
-    return matched == section.size() && matched != 0;
+    const int value = MatchSettingChoiceIntValue(spec, integer->get());
+    if (value < 0)
+    {
+        return false;
+    }
+    spec.set_int(settings, value);
+    return true;
 }
 
-bool ApplyGlow(const toml::table& glow, Settings& settings)
+struct Leaf
 {
-    const auto* colors = glow["colors"].as_array();
+    std::string section;
+    std::string key;
+    const toml::node* node = nullptr;
+};
+
+bool CollectLeaves(const toml::table& table, std::vector<std::string>& prefix,
+                   std::vector<Leaf>& leaves, std::size_t depth)
+{
+    if (table.empty() || depth > 2U)
+    {
+        return false;
+    }
+    bool hasLeaf = false;
+    for (const auto& [key, node] : table)
+    {
+        if (const auto* child = node.as_table())
+        {
+            if (depth >= 2U)
+            {
+                return false;
+            }
+            prefix.emplace_back(key.str());
+            const bool ok = CollectLeaves(*child, prefix, leaves, depth + 1U);
+            prefix.pop_back();
+            if (!ok)
+            {
+                return false;
+            }
+            continue;
+        }
+        hasLeaf = true;
+        std::string section;
+        for (const auto& part : prefix)
+        {
+            if (!section.empty())
+            {
+                section.push_back('.');
+            }
+            section += part;
+        }
+        leaves.push_back({section, std::string(key.str()), &node});
+    }
+    return hasLeaf || !leaves.empty();
+}
+
+bool ApplyGlowArray(const toml::node& node, Settings& settings)
+{
+    const auto* colors = node.as_array();
     auto palette = Settings{}.glow_colors;
-    if (glow.size() != 1 || colors == nullptr || colors->size() > palette.size())
+    if (colors == nullptr || colors->size() > palette.size())
     {
         return false;
     }
@@ -156,26 +192,144 @@ bool ApplyGlow(const toml::table& glow, Settings& settings)
     return true;
 }
 
+std::string LeafKey(std::string_view section, std::string_view key)
+{
+    std::string out;
+    out.reserve(section.size() + key.size() + 1U);
+    out.append(section);
+    out.push_back('\0');
+    out.append(key);
+    return out;
+}
+
 bool ApplyProfile(const toml::table& profile, Settings& settings)
 {
+    std::vector<Leaf> leaves;
+    std::vector<std::string> prefix;
+    bool hasSection = false;
     for (const auto& [key, node] : profile)
     {
-        const auto* section = node.as_table();
-        if (section == nullptr)
+        if (!prefix.empty())
         {
             return false;
         }
-        if ((key == "video" || key == "audio") && ApplyScalars(key.str(), *section, settings))
+        if (key == "schema_version")
         {
+            const auto* version = node.as_integer();
+            if (version == nullptr || (version->get() != kLegacySettingsSchemaVersion &&
+                                       version->get() != kSettingsSchemaVersion))
+            {
+                return false;
+            }
             continue;
         }
-        if (key == "glow" && ApplyGlow(*section, settings))
+        const auto* section = node.as_table();
+        if (section == nullptr || section->empty())
         {
-            continue;
+            return false;
         }
+        hasSection = true;
+        const std::size_t before = leaves.size();
+        prefix.emplace_back(key.str());
+        const bool ok = CollectLeaves(*section, prefix, leaves, 1U);
+        prefix.pop_back();
+        if (!ok || leaves.size() == before)
+        {
+            return false;
+        }
+    }
+    if (!hasSection)
+    {
         return false;
     }
-    return !profile.empty();
+
+    std::map<std::string, const SettingSpec*, std::less<>> canonical;
+    std::map<std::string, const SettingSpec*, std::less<>> legacy;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (!IsProfileScalar(spec))
+        {
+            continue;
+        }
+        canonical.try_emplace(LeafKey(SettingConfigSection(spec), SettingConfigKey(spec)), &spec);
+        if (spec.section == "video" || spec.section == "audio" || spec.section == "gameplay" ||
+            spec.section == "cheats" || spec.section == "controls")
+        {
+            legacy.try_emplace(LeafKey(spec.section, spec.key), &spec);
+        }
+        if (!spec.alias_section.empty() && !spec.alias_key.empty())
+        {
+            legacy.try_emplace(LeafKey(spec.alias_section, spec.alias_key), &spec);
+        }
+    }
+
+    std::map<const SettingSpec*, const toml::node*> selected;
+    const toml::node* glow = nullptr;
+    for (const Leaf& leaf : leaves)
+    {
+        const std::string key = LeafKey(leaf.section, leaf.key);
+        const bool legacyRemoved = leaf.section == "video" &&
+                                   (leaf.key == "texture_scale_algo" || leaf.key == "filter") &&
+                                   leaf.node->is_string();
+        if (legacyRemoved)
+        {
+            continue;
+        }
+        const bool glowLeaf = (leaf.section == "glow" && leaf.key == "colors") ||
+                              (leaf.section == "display.atmosphere" && leaf.key == "glow_colors");
+        if (glowLeaf)
+        {
+            if (glow != nullptr)
+            {
+                return false;
+            }
+            glow = leaf.node;
+            continue;
+        }
+        const SettingSpec* spec = nullptr;
+        if (const auto canonical_it = canonical.find(key); canonical_it != canonical.end())
+        {
+            spec = canonical_it->second;
+        }
+        else if (const auto legacy_it = legacy.find(key); legacy_it != legacy.end())
+        {
+            spec = legacy_it->second;
+        }
+        if (spec == nullptr || !selected.try_emplace(spec, leaf.node).second)
+        {
+            return false;
+        }
+    }
+    if (selected.empty() && glow == nullptr)
+    {
+        return false;
+    }
+
+    bool touchedHudMode = false;
+    bool touchedShowFps = false;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        const auto it = selected.find(&spec);
+        if (it == selected.end())
+        {
+            continue;
+        }
+        if (!AssignValue(spec, *it->second, settings))
+        {
+            return false;
+        }
+        touchedHudMode = touchedHudMode || spec.id == "video.metrics_hud_mode";
+        touchedShowFps = touchedShowFps || spec.id == "video.show_fps";
+    }
+    if (touchedHudMode && !touchedShowFps)
+    {
+        settings.show_fps = settings.metrics_hud_mode > 0;
+    }
+    else if (touchedShowFps && !touchedHudMode)
+    {
+        settings.metrics_hud_mode = settings.show_fps ? 1 : 0;
+    }
+    return glow == nullptr || ApplyGlowArray(*glow, settings);
 }
 }
 
@@ -254,7 +408,7 @@ bool ModProfile::Enable(std::string_view text, Settings& settings, LaunchOverrid
     m_glow_change.reset();
     if (candidate.glow_colors != base.glow_colors)
     {
-        // SaveSettings preserves the user's [glow] section as written.
+        // SaveSettings preserves the user's profile-owned glow colors as written.
         m_glow_change = GlowChange{base.glow_colors, candidate.glow_colors};
     }
     settings = std::move(candidate);

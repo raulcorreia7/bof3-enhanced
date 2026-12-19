@@ -668,8 +668,40 @@ void TestAudioRingResamplerCountsRejectedFrames()
           AudioRingResampler::kRingFrames - 4U);
     CHECK(r.Push(input.data(), 8U) == 4U);
     CHECK(r.Stats().overflows == 1U);
+    CHECK(r.Stats().dropped_frames == 4U);
     CHECK(r.Push(input.data(), 1U) == 0U);
     CHECK(r.Stats().overflows == 2U);
+    CHECK(r.Stats().dropped_frames == 5U);
+}
+
+void TestAudioRingResamplerRecoveryFallback()
+{
+    constexpr std::uint32_t kPeriod = 512U;
+    constexpr std::uint32_t kRecoveryFrames = AudioRingResampler::kRecoveryFillFrames;
+    std::vector<std::int16_t> input(static_cast<std::size_t>(kRecoveryFrames) * 2U, 12000);
+    std::vector<std::int16_t> output(static_cast<std::size_t>(kPeriod) * 2U, 0);
+
+    AudioRingResampler starved;
+    starved.Configure(48000U, kPeriod);
+    starved.SetLatencyTargetMs(80);
+    CHECK(starved.TargetFillFrames() > kRecoveryFrames);
+    CHECK(starved.Push(input.data(), kRecoveryFrames) == kRecoveryFrames);
+    starved.ReserveCallbackFrames(kPeriod);
+    starved.Pull(output.data(), kPeriod, false, 1.0F);
+    CHECK(
+        std::all_of(output.begin(), output.end(), [](std::int16_t sample) { return sample == 0; }));
+
+    AudioRingResampler recovered;
+    recovered.Configure(48000U, kPeriod);
+    recovered.SetLatencyTargetMs(80);
+    CHECK(recovered.TargetFillFrames() == starved.TargetFillFrames());
+    CHECK(recovered.Push(input.data(), kRecoveryFrames) == kRecoveryFrames);
+    recovered.RequestRecovery();
+    recovered.ReserveCallbackFrames(kPeriod);
+    std::fill(output.begin(), output.end(), 0);
+    recovered.Pull(output.data(), kPeriod, false, 1.0F);
+    CHECK(recovered.Stats().underruns == 0U && recovered.Stats().overflows == 0U);
+    CHECK(std::abs(output[std::size_t{kPeriod - 1U} * 2U] - 12000) <= 16);
 }
 
 void TestSpuReverbFirNoQuietBias()
@@ -1119,7 +1151,7 @@ void TestResamplerTimeStretch()
     constexpr double kPal = static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen);
     std::vector<std::int16_t> in(std::size_t{2048U} * 2U);
     std::vector<std::int16_t> out(std::size_t{kPeriod} * 2U);
-    for (const unsigned speed : {2U, 4U, 8U, 16U, 32U})
+    for (const double speed : {2.0, 4.0, 8.0, 16.0, 32.0, 1.5, 2.5})
     {
         AudioRingResampler r;
         r.Configure(kRate, kPeriod);
@@ -1129,6 +1161,9 @@ void TestResamplerTimeStretch()
         double next_tick = 0.0;
         double next_pull = static_cast<double>(kPeriod) / static_cast<double>(kRate);
         double remaining = 0.0;
+        const double duration = speed == std::floor(speed) ? 3.0 : 0.5;
+        const double capture_from = duration > 1.0 ? 0.8 : 0.2;
+        double pending_vblanks = 0.0;
         auto push_chunk = [&](std::uint32_t frames)
         {
             for (std::uint32_t i = 0U; i < frames; ++i)
@@ -1148,13 +1183,15 @@ void TestResamplerTimeStretch()
                 CHECK(r.Push(in.data(), frames) == frames);
             }
         };
-        while (t < 3.0)
+        while (t < duration)
         {
             if (next_tick <= next_pull)
             {
                 t = next_tick;
-                for (unsigned v = 0U; v < speed; ++v)
+                pending_vblanks += speed;
+                while (pending_vblanks >= 1.0)
                 {
+                    pending_vblanks -= 1.0;
                     remaining += 44100.0 / kPal;
                     const auto frames = static_cast<std::uint32_t>(remaining);
                     remaining -= static_cast<double>(frames);
@@ -1167,7 +1204,7 @@ void TestResamplerTimeStretch()
                 t = next_pull;
                 r.ReserveCallbackFrames(kPeriod);
                 r.Pull(out.data(), kPeriod, false, 1.0F);
-                if (t > 0.8)
+                if (t > capture_from)
                 {
                     for (std::uint32_t i = 0U; i < kPeriod; ++i)
                     {
@@ -1282,6 +1319,7 @@ int RunAudioTest()
     TestAudioRingResamplerReservesWholeCallback();
     TestAudioRingResamplerRequestedRefill();
     TestAudioRingResamplerCountsRejectedFrames();
+    TestAudioRingResamplerRecoveryFallback();
     TestAudioRingResamplerFlushDiscardsStaleAudio();
     TestAudioRingResamplerFloorHeadroom();
     TestResamplerSincQuality();

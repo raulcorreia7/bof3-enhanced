@@ -11,6 +11,39 @@ All user-visible changes to the port. The format follows
 - **For Modders — Selectable 4x texture packs**: a `mods/` pack can set `textures = true` and ship
   labeled `media/render/<width>x<height>-<fnv64>.png` overrides (optionally with a `profile`), with
   live enable/disable toggling. `--dump-textures` now writes `.json` metadata beside each capture.
+- **For Gamers — Display pacing and presets**
+  - Canonical nested settings schema (`schema_version = 2`) with `[display.*]`, `[audio.*]`,
+    `[gameplay.*]`, `[cheats.*]`, `[controls.*]`, `[system.*]`, `[saves]`, `[mods]` and `[disc]`
+    sections; legacy `[video]`, `[audio]`, `[glow]`, `[window]`, `[log]` and `[qol]` keys keep
+    loading and migrate on save.
+  - Simplified Look Presets: **Vanilla**, **Enhanced**, **Smooth**, **Steam Deck**, **Modern HD**
+    (4x rendering) and **Custom**, with one-way aliases for legacy names.
+  - **VSync** choice (`auto`, `off`, `on`) and **Frame Limit** (`vsync`, `adaptive`, `30`–`240`,
+    `unlimited`; CLI `--frame-limit`), with best-ratio **Widescreen → Auto** selected by every look
+    preset.
+  - **Atmosphere** display page and scene presets (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI,
+    Christmas, Night, Golden Hour, Rainy Evening), plus selective-glow palette under
+    `[display.atmosphere]` and canonical **ModProfile** sections.
+  - **Random Rolls** consolidates to **Random: Original** and **Random: Modern** with legacy names,
+    numeric values and snapshot RNG flags (bits 6 and 7) decoding as Modern.
+  - MMPX texture upscaling is the single scaler; fractional fast-forward time stretch and short
+    recovery prefill avoid speed-change dropouts, with dropped-frame accounting.
+  - `--frame-limit` tests and `PacedLoop` frame-limit plan coverage; audio resampler fractional
+    stretch, recovery fallback and dropped-frame tests; canonical profile/replay/glow tests.
+  - Runtime `core::Metrics` frame timing and input-to-present latency accounting at the session
+    frame, present and input seams.
+
+### Changed
+
+- Display pages split to **Rendering & Textures**, **Screen Filters**, **Color**, **HUD** and
+  **Atmosphere**; localization key `submenu.display_atmosphere.*` replaces
+  `submenu.display_experimental.*`.
+- Fast-forward audio decimation/recovery uses fractional ratios and reports dropped frames.
+
+### Fixed
+
+- Upscaled draw batches start a fresh GPU command buffer so MMPX upscaling and brightmap rendering
+  no longer regress; `gpu_conformance_test` covers the fixed path.
 
 ## [0.5.0] - 2026-12-19
 

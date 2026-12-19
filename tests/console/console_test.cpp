@@ -155,55 +155,59 @@ void TestRandBackends()
         CHECK(original.NextRand() == expected);
     }
 
-    // Independent vectors from SplitMix64-seeded xoshiro256++ (replaces legacy PCG mix).
+    // Modern mixes the retail seed stream with SplitMix64-seeded xoshiro256++.
     constexpr std::uint32_t kSeed = 0xFFFFFFFFU;
-    constexpr std::array<int, 4> kPermuted = {11449, 10231, 28029, 273};
-    EventKernel permuted;
-    permuted.SetRngBackend(RngBackend::Permuted);
-    permuted.SetRandSeed(kSeed);
-    for (const int expected : kPermuted)
+    constexpr std::array<int, 4> kModern = {11449, 10231, 28029, 273};
+    EventKernel modern;
+    modern.SetRngBackend(RngBackend::Modern);
+    modern.SetRandSeed(kSeed);
+    for (const int expected : kModern)
     {
-        CHECK(permuted.NextRand() == expected);
+        CHECK(modern.NextRand() == expected);
     }
     constexpr int kOriginalFifth = 8713;
-    permuted.SetRngBackend(RngBackend::Original);
-    CHECK(permuted.NextRand() == kOriginalFifth);
+    modern.SetRngBackend(RngBackend::Original);
+    CHECK(modern.NextRand() == kOriginalFifth);
 
-    permuted.SetRngBackend(RngBackend::Permuted);
-    permuted.Reset();
-    CHECK(permuted.GetRngBackend() == RngBackend::Permuted && permuted.RandSeed() == 0U);
-    constexpr int kPermutedFirstFromZero = 18122;
-    CHECK(permuted.NextRand() == kPermutedFirstFromZero);
+    modern.SetRngBackend(RngBackend::Modern);
+    modern.Reset();
+    CHECK(modern.GetRngBackend() == RngBackend::Modern && modern.RandSeed() == 0U);
+    constexpr int kModernFirstFromZero = 18122;
+    CHECK(modern.NextRand() == kModernFirstFromZero);
 }
 
 void TestRandSnapshots()
 {
     constexpr std::uint32_t kSeed = 0x12345678U;
     EventKernel kernel;
-    kernel.SetRngBackend(RngBackend::Permuted);
+    kernel.SetRngBackend(RngBackend::Modern);
     kernel.SetRandSeed(kSeed);
-    constexpr int kPermutedFirst = 817;
-    constexpr int kPermutedSecond = 14859;
-    CHECK(kernel.NextRand() == kPermutedFirst);
+    constexpr int kModernFirst = 817;
+    constexpr int kModernSecond = 14859;
+    CHECK(kernel.NextRand() == kModernFirst);
     std::vector<std::uint8_t> snapshot;
     CHECK(kernel.CaptureVSyncSnapshot(snapshot));
     kernel.SetRngBackend(RngBackend::Original);
     kernel.SetRandSeed(0U);
     CHECK(kernel.RestoreVSyncSnapshot(snapshot));
-    CHECK(kernel.GetRngBackend() == RngBackend::Permuted);
-    CHECK(kernel.NextRand() == kPermutedSecond);
+    CHECK(kernel.GetRngBackend() == RngBackend::Modern);
+    CHECK(kernel.NextRand() == kModernSecond);
 
-    kernel.SetRngBackend(RngBackend::XoshiroMix);
-    kernel.SetRandSeed(kSeed);
-    constexpr int kXoshiroFirst = 817;
-    constexpr int kXoshiroSecond = 14859;
-    CHECK(kernel.NextRand() == kXoshiroFirst);
-    CHECK(kernel.CaptureVSyncSnapshot(snapshot));
-    kernel.SetRngBackend(RngBackend::Original);
-    kernel.SetRandSeed(0U);
-    CHECK(kernel.RestoreVSyncSnapshot(snapshot));
-    CHECK(kernel.GetRngBackend() == RngBackend::XoshiroMix);
-    CHECK(kernel.NextRand() == kXoshiroSecond);
+    // Legacy bit 6 and canonical bit 7 both decode as Modern.
+    constexpr std::size_t kFlagsOffset = 48U;
+    constexpr std::uint32_t kLegacyPermutedBit = 1U << 6U;
+    constexpr std::uint32_t kModernBit = 1U << 7U;
+    auto legacy_modern = snapshot;
+    std::memcpy(legacy_modern.data() + kFlagsOffset, &kLegacyPermutedBit, sizeof(std::uint32_t));
+    CHECK(kernel.RestoreVSyncSnapshot(legacy_modern));
+    CHECK(kernel.GetRngBackend() == RngBackend::Modern);
+    auto canonical_modern = snapshot;
+    canonical_modern[kFlagsOffset] = static_cast<std::uint8_t>(kModernBit);
+    canonical_modern[kFlagsOffset + 1U] = 0U;
+    canonical_modern[kFlagsOffset + 2U] = 0U;
+    canonical_modern[kFlagsOffset + 3U] = 0U;
+    CHECK(kernel.RestoreVSyncSnapshot(canonical_modern));
+    CHECK(kernel.GetRngBackend() == RngBackend::Modern);
 
     // VSync snapshot layout before RNG selection. A clear flag bit means retail RNG.
     constexpr std::size_t kLegacySnapshotBytes = 816U;

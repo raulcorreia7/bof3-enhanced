@@ -10,6 +10,7 @@
 #include "base/arena.h"
 #include "base/clock.h"
 #include "base/log.h"
+#include "base/metrics.h"
 #include "base/profile.h"
 #include "base/trace.h"
 #include "engine/diagnostics/crash.h"
@@ -48,6 +49,11 @@ namespace engine
 {
 namespace
 {
+constexpr double kAudioFactorEmaTauSeconds = 0.35;
+constexpr double kMinAudioFactor = 1.0;
+constexpr double kSilentAudioFactor = 0.0;
+constexpr unsigned kNoAudioSpeed = 0U;
+
 int EffectiveMotionMode(const Session& app) noexcept
 {
     if (app.options.vanilla || app.achievements.Hardcore())
@@ -484,7 +490,7 @@ void UpdateSnapshotTimeline(Session& app, machine::Machine& machine, machine::VB
     }
 }
 
-void TraceVBlankEvent(const Session& app, const machine::VBlankStep& step, unsigned audio_factor,
+void TraceVBlankEvent(const Session& app, const machine::VBlankStep& step, double audio_factor,
                       std::int64_t step_ns)
 {
     constexpr double kNsPerMicrosecond = 1000.0;
@@ -495,14 +501,14 @@ void TraceVBlankEvent(const Session& app, const machine::VBlankStep& step, unsig
     const psx::AudioStats as = app.live_audio.Stats();
     core::Trace::Get().Event(
         "vblank",
-        "vblank={} frame={} sim_us={:.1f} factor={} fill_ms={:.2f} target_ms={:.2f} drc={:.5f} "
+        "vblank={} frame={} sim_us={:.1f} factor={:.3f} fill_ms={:.2f} target_ms={:.2f} drc={:.5f} "
         "under={} over={} rate={} spu_us={:.1f}",
         step.vsync, step.frame, static_cast<double>(step_ns) / kNsPerMicrosecond, audio_factor,
         as.ring_fill_ms, as.target_fill_ms, as.drc_ratio, as.underruns, as.overflows,
         as.device_sample_rate, as.spu_pull_us);
 }
 
-void TracePlanEvent(unsigned speed, bool uncapped, bool loading_turbo, unsigned audio_factor,
+void TracePlanEvent(unsigned speed, bool uncapped, bool loading_turbo, double audio_factor,
                     unsigned vblanks, bool should_sleep, bool cd_loading)
 {
     if (!core::Trace::Get().Enabled())
@@ -510,21 +516,22 @@ void TracePlanEvent(unsigned speed, bool uncapped, bool loading_turbo, unsigned 
         return;
     }
     core::Trace::Get().Event(
-        "plan", "speed={} uncapped={} loading_turbo={} factor={} vblanks={} sleep={} loading={}",
-        speed, uncapped, loading_turbo, audio_factor, vblanks, should_sleep, cd_loading);
+        "plan",
+        "speed={} uncapped={} loading_turbo={} factor={:.3f} vblanks={} sleep={} loading={}", speed,
+        uncapped, loading_turbo, audio_factor, vblanks, should_sleep, cd_loading);
 }
 
-void TraceTickBegin(unsigned vblanks, unsigned audio_factor)
+void TraceTickBegin(unsigned vblanks, double audio_factor)
 {
     if (!core::Trace::Get().Enabled())
     {
         return;
     }
-    core::Trace::Get().Event("tick_begin", "vblanks={} factor={}", vblanks, audio_factor);
+    core::Trace::Get().Event("tick_begin", "vblanks={} factor={:.3f}", vblanks, audio_factor);
 }
 
 machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
-                                  const machine::Pads& pads, unsigned audio_factor)
+                                  const machine::Pads& pads, double audio_factor)
 {
     if (std::ranges::binary_search(app.script.card_saves,
                                    static_cast<std::int64_t>(machine.VSync())) &&
@@ -659,7 +666,7 @@ public:
     virtual bool HandlePaused(Session& /*app*/) { return false; }
 
     virtual unsigned PlanTicks(Session& app, bool& should_sleep) = 0;
-    [[nodiscard]] virtual unsigned AudioDecimation() const = 0;
+    [[nodiscard]] virtual double AudioDecimation() const = 0;
     virtual machine::Pads PollInput(Session& app) = 0;
 
     virtual void AfterStep(const machine::VBlankStep& /*step*/) {}
@@ -674,7 +681,8 @@ protected:
     {
         const frontend::PacedTickTiming timing =
             m_loop.EndTick(m_video, m_plan, uncapped, presented);
-        return CaptureFrameSample(app, timing, vblanks, AudioDecimation());
+        return CaptureFrameSample(app, timing, vblanks,
+                                  static_cast<unsigned>(std::lround(AudioDecimation())));
     }
 
     void LogReadyIfFirst(bool presented) { LogFirstFrame(m_first_frame, presented, m_started); }
@@ -744,7 +752,20 @@ public:
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
         frontend::PollHostEvents();
+        const std::uint64_t input_source_ns = frontend::TakePendingInputTimestampNs();
+        if (input_source_ns != 0U)
+        {
+            if (m_pending_interaction != 0U)
+            {
+                (void)core::Metrics::Instance().MarkInteractionPresented(m_pending_interaction);
+            }
+            m_pending_interaction = core::Metrics::Instance().BeginInteraction(input_source_ns);
+        }
         m_router = app.input.PollRouter();
+        if (m_pending_interaction != 0U)
+        {
+            (void)core::Metrics::Instance().MarkInteractionMapped(m_pending_interaction);
+        }
         const auto input_done = std::chrono::steady_clock::now();
         if (!SessionAssistsLocked(app))
         {
@@ -760,18 +781,16 @@ public:
         const unsigned speed = m_loading_turbo.active
                                    ? std::max(FastForwardSpeed(app), m_loading_turbo.batch_vblanks)
                                    : FastForwardSpeed(app);
-        // Uncapped runs are not tied to wall time; their audio is faded out and
-        // discarded until realtime pacing resumes. Capped acceleration decimates
-        // by exactly the per-tick VBlank multiplier.
-        m_audio_factor = m_uncapped_ff ? 0U : speed;
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         frontend::SetMotionInterpolationMode(motion_mode);
+        m_loop.SetFrameLimit(app.settings.frame_limit);
         m_plan = m_loop.BeginTick(speed, m_uncapped_ff, true);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;
+        UpdateAudioFactor(speed, std::chrono::steady_clock::now());
         TracePlanEvent(speed, m_uncapped_ff, m_loading_turbo.active, m_audio_factor, m_plan.vblanks,
                        should_sleep, cd_loading);
         return m_plan.vblanks;
@@ -779,16 +798,29 @@ public:
 
     machine::Pads PollInput(Session& app) override
     {
+        machine::Pads pads{};
         if (app.options.soak_seed != 0 || !app.options.input_script.empty())
         {
-            return ResolveScriptOrSoakPads(app, machine::Pads{.port1 = m_router.game_pad});
+            pads = ResolveScriptOrSoakPads(app, machine::Pads{.port1 = m_router.game_pad});
         }
-        m_latched_port1 = static_cast<std::uint16_t>(m_latched_port1 | m_router.game_pad);
-        return machine::Pads{.port1 = m_latched_port1};
+        else
+        {
+            m_latched_port1 = static_cast<std::uint16_t>(m_latched_port1 | m_router.game_pad);
+            pads = machine::Pads{.port1 = m_latched_port1};
+        }
+        if (m_pending_interaction != 0U)
+        {
+            (void)core::Metrics::Instance().MarkInteractionConsumed(m_pending_interaction);
+        }
+        return pads;
     }
 
     void AfterStep(const machine::VBlankStep& step) override
     {
+        if (m_pending_interaction != 0U)
+        {
+            (void)core::Metrics::Instance().MarkInteractionSimulated(m_pending_interaction);
+        }
         m_latched_port1 = step.presented ? 0U : m_latched_port1;
     }
 
@@ -809,7 +841,12 @@ public:
                                .audio_underruns = as.underruns,
                                .audio_overflows = as.overflows,
                                .device_sample_rate = as.device_sample_rate,
-                               .audio_factor = m_audio_factor};
+                               .audio_factor = static_cast<unsigned>(std::lround(m_audio_factor))};
+        }
+        if (m_pending_interaction != 0U)
+        {
+            (void)core::Metrics::Instance().MarkInteractionPresented(m_pending_interaction);
+            m_pending_interaction = 0U;
         }
         const FrameSample sample = PresentWithTiming(app, vblanks, m_uncapped_ff, step.presented);
         CORE_FRAME_MARK();
@@ -829,26 +866,72 @@ public:
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
     }
 
-    [[nodiscard]] unsigned AudioDecimation() const override { return m_audio_factor; }
+    [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
 
 private:
-    void SyncFastForwardVsync(const Session& app, bool allow_override)
+    void UpdateAudioFactor(unsigned speed, std::chrono::steady_clock::time_point now)
     {
-        const bool want = allow_override && (IsFastForwardUncapped(app) || m_loading_turbo.active);
-        if (want == m_ff_vsync_overridden)
+        if (m_uncapped_ff)
+        {
+            m_audio_factor = kSilentAudioFactor;
+            m_audio_ema_valid = false;
+            m_audio_speed = kNoAudioSpeed;
+            m_last_plan_tp = now;
+            return;
+        }
+        const double dt =
+            m_has_plan_time ? std::chrono::duration<double>(now - m_last_plan_tp).count() : 0.0;
+        m_last_plan_tp = now;
+        m_has_plan_time = true;
+        if (m_plan.vblanks == 0U)
         {
             return;
         }
-        m_ff_vsync_overridden = want;
+        if (!m_audio_ema_valid || speed != m_audio_speed)
+        {
+            m_audio_factor = static_cast<double>(speed);
+            m_audio_ema = m_audio_factor;
+            m_audio_ema_valid = true;
+            m_audio_speed = speed;
+            return;
+        }
+        if (dt <= 0.0)
+        {
+            return;
+        }
+        // Track executed console VBlanks per wall second; a slow or jittery host
+        // tick changes the effective ratio instead of starving the audio ring.
+        const double vblank_hz = m_loop.VBlankHz();
+        const double measured =
+            core::Clamp(static_cast<double>(m_plan.vblanks) / (vblank_hz * dt), kMinAudioFactor,
+                        static_cast<double>(frontend::PacedLoop::kMaxBatchVBlanks));
+        const double alpha = 1.0 - std::exp(-dt / kAudioFactorEmaTauSeconds);
+        m_audio_ema += alpha * (measured - m_audio_ema);
+        m_audio_factor = core::Clamp(m_audio_ema, kMinAudioFactor,
+                                     static_cast<double>(frontend::PacedLoop::kMaxBatchVBlanks));
+    }
+
+    void SyncFastForwardVsync(const Session& app, bool allow_override)
+    {
+        const bool unthrottled = app.options.unthrottled;
+        const bool want = unthrottled || (allow_override &&
+                                          (IsFastForwardUncapped(app) || m_loading_turbo.active));
         if (want)
         {
-            m_saved_vsync_mode = app.settings.vsync_mode;
+            if (!m_ff_vsync_overridden)
+            {
+                m_saved_vsync_mode = app.settings.vsync_mode;
+            }
             frontend::SetVsyncMode(frontend::kVsyncLimitless);
+            m_ff_vsync_overridden = true;
+            return;
         }
-        else
+        if (!m_ff_vsync_overridden)
         {
-            frontend::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
+            return;
         }
+        m_ff_vsync_overridden = false;
+        frontend::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
     }
 
     LoadingTurboController m_loading_controller;
@@ -858,8 +941,14 @@ private:
     bool m_ff_vsync_overridden = false;
     bool m_uncapped_ff = false;
     bool m_was_paused = false;
-    unsigned m_audio_factor = 1U;
+    double m_audio_factor = kMinAudioFactor;
+    double m_audio_ema = kMinAudioFactor;
+    bool m_audio_ema_valid = false;
+    unsigned m_audio_speed = kNoAudioSpeed;
+    std::chrono::steady_clock::time_point m_last_plan_tp{};
+    bool m_has_plan_time = false;
     int m_saved_vsync_mode = frontend::kVsyncOff;
+    core::InteractionToken m_pending_interaction = 0U;
 };
 
 class CHeadlessHost final : public IHost
@@ -878,7 +967,7 @@ public:
         return m_turbo;
     }
 
-    [[nodiscard]] unsigned AudioDecimation() const override { return 0U; }
+    [[nodiscard]] double AudioDecimation() const override { return kSilentAudioFactor; }
 
     machine::Pads PollInput(Session& app) override { return ResolveScriptOrSoakPads(app, m_pads); }
 
@@ -945,18 +1034,33 @@ public:
         {
             return true;
         }
+        core::Metrics& metrics = core::Metrics::Instance();
+        metrics.BeginFrame();
         machine::VBlankStep step{
             .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
             .frame = m_app.frame,
             .presented = false,
             .running = true,
         };
-        if (vblanks > 0U && !StepVBlanks(vblanks, step))
+        if (vblanks > 0U)
         {
-            return false;
+            const auto step_once = [&]()
+            {
+                CORE_METRICS_SCOPE(core::Subsystem::Emulation);
+                return StepVBlanks(vblanks, step);
+            };
+            if (!step_once())
+            {
+                metrics.EndFrame();
+                return false;
+            }
         }
-        const FrameSample sample = m_host.Present(m_app, vblanks, step);
-        m_host.AfterTick(m_app, step, vblanks, sample);
+        {
+            CORE_METRICS_SCOPE(core::Subsystem::Present);
+            const FrameSample sample = m_host.Present(m_app, vblanks, step);
+            m_host.AfterTick(m_app, step, vblanks, sample);
+        }
+        metrics.EndFrame();
         return true;
     }
 
@@ -985,7 +1089,7 @@ private:
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
         bool any_presented = false;
-        const unsigned audio_factor = m_host.AudioDecimation();
+        const double audio_factor = m_host.AudioDecimation();
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {

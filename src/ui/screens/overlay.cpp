@@ -670,7 +670,7 @@ struct CaptureRoute
 constexpr std::array<CaptureRoute, 17> kCaptureRoutes = {{
     {"gameplay", "gameplay", "gameplay", false},
     {"display", "display", "display", false},
-    {"experimental", "display", "display.experimental", false},
+    {"experimental", "display", "display.atmosphere", false},
     {"display_adv", "display", "display.filters", false},
     {"sound", "audio", "audio", false},
     {"sound_adv", "audio", "audio", false},

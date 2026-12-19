@@ -56,8 +56,8 @@ bool CheckSaving(const std::filesystem::path& file)
         return false;
     }
     const auto saved = engine::ReadSettings(file);
-    if (saved.internal_res != 0U || saved.chroma_smooth || saved.display_effect != 0 ||
-        saved.audio_low_pass || saved.audio_character != 0 ||
+    if (saved.internal_res != engine::Settings{}.internal_res || saved.chroma_smooth ||
+        saved.display_effect != 0 || saved.audio_low_pass || saved.audio_character != 0 ||
         saved.texture_scale != settings.texture_scale || !saved.mute_on_focus_loss)
     {
         return false;
@@ -67,7 +67,8 @@ bool CheckSaving(const std::filesystem::path& file)
     return !profile.Enabled() && settings.internal_res == 2U &&
            overrides.launch.internal_res == 2U && settings.texture_scale == saved.texture_scale &&
            settings.mute_on_focus_loss && !settings.chroma_smooth && !settings.audio_low_pass &&
-           settings.audio_character == 0 && overrides.file.internal_res == 0U;
+           settings.audio_character == 0 &&
+           overrides.file.internal_res == engine::Settings{}.internal_res;
 }
 
 bool CheckSavedEdit(const std::filesystem::path& file)
@@ -84,7 +85,40 @@ bool CheckSavedEdit(const std::filesystem::path& file)
     }
     profile.Disable(settings, overrides);
     return engine::ReadSettings(file).internal_res == 2U && settings.internal_res == 2U &&
-           overrides.file.internal_res == 0U;
+           overrides.file.internal_res == engine::Settings{}.internal_res;
+}
+
+bool CheckCanonicalProfile()
+{
+    engine::Settings settings;
+    engine::LaunchOverrides overrides{settings, settings};
+    engine::ModProfile profile;
+    constexpr std::string_view kCanonical = R"(schema_version = 2
+[display.resolution]
+internal_res = 4
+[display.rendering]
+texture_scale = 2
+[display.filters]
+display_effect = "selective_glow"
+[display.atmosphere]
+glow_colors = [0xC073FF, 0xFFE593]
+[audio.output]
+low_pass = true
+character = "warm"
+)";
+    if (!profile.Enable(kCanonical, settings, overrides) || !profile.Enabled() ||
+        settings.internal_res != kHdScale || settings.texture_scale != 2 ||
+        settings.display_effect != static_cast<int>(frontend::DisplayEffect::SelectiveGlow) ||
+        settings.glow_colors[0] != 0xC073FF || settings.glow_colors[1] != 0xFFE593 ||
+        !settings.audio_low_pass || settings.audio_character != 1)
+    {
+        return false;
+    }
+    profile.Disable(settings, overrides);
+    return !profile.Enabled() && settings.internal_res == engine::Settings{}.internal_res &&
+           settings.texture_scale == 0 && settings.display_effect == 0 &&
+           settings.glow_colors == engine::Settings{}.glow_colors && !settings.audio_low_pass &&
+           settings.audio_character == 0;
 }
 
 bool CheckSwitch()
@@ -148,7 +182,7 @@ constexpr auto kBad = std::to_array<std::string_view>({
     "[audio]\nlow_pass=1",
     "[audio]\ncharacter='loud'",
     "[audio]\ncharacter=1",
-    "[audio]\ncharacter='warm'\nmuted=true",
+    "[audio]\ncharacter='warm'\nmuted=1",
     "[audio]\nvolume=1.0",
     "[video]\nlow_pass=true",
     "[video]",
@@ -176,6 +210,9 @@ constexpr auto kBad = std::to_array<std::string_view>({
     "[glow]\ncolors=[false]",
     "[glow]\ncolors=[1.0]",
     "[glow]\ncolors=[1]\nextra=2",
+    "[display.resolution]\ninternal_res=9",
+    "[display.unknown]\nfoo=1",
+    "[display.atmosphere]\nglow_colors=[0x1000000]",
 });
 
 bool CheckRejection()
@@ -197,7 +234,8 @@ bool CheckRejection()
         }
     }
     profile.Disable(settings, overrides);
-    return settings.internal_res == 0U && overrides.launch.internal_res == 0U;
+    return settings.internal_res == engine::Settings{}.internal_res &&
+           overrides.launch.internal_res == engine::Settings{}.internal_res;
 }
 }
 
@@ -205,7 +243,7 @@ int main()
 {
     const auto folder = test_util::MakeTempDir("bof3-mod-profile");
     const bool saved = CheckSaving(folder / "base.toml") && CheckSavedEdit(folder / "edit.toml") &&
-                       CheckGlow(folder / "glow.toml");
+                       CheckGlow(folder / "glow.toml") && CheckCanonicalProfile();
     std::filesystem::remove_all(folder);
     if (!saved || !CheckSwitch() || !CheckRejection())
     {

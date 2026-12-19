@@ -437,17 +437,17 @@ int CTextureScaleFeature::NormalizeScale(int scale) noexcept
 void CTextureScaleFeature::Disable()
 {
     m_scale = 0;
-    m_algo = 0;
+    m_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
     if (m_apply != nullptr)
     {
-        m_apply(0, 0);
+        m_apply(0, m_algo);
     }
 }
 
 void CTextureScaleFeature::OnSettings(const Settings& settings)
 {
     m_scale = NormalizeScale(settings.texture_scale);
-    m_algo = settings.texture_scale_algo;
+    m_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
     if (m_apply != nullptr)
     {
         m_apply(m_scale, m_algo);

@@ -628,20 +628,30 @@ std::optional<bool> ParseReplayBool(std::string_view value) noexcept
 
 std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
 {
-    if (value == "original")
+    const std::string lower = core::LowerAscii(value);
+    if (lower == "original")
     {
         return static_cast<int>(machine::RngMode::Original);
     }
-    if (value == "permuted")
+    if (lower == "modern" || lower == "permuted" || lower == "xoshiro" || lower == "lively" ||
+        lower == "chaotic" || lower == "pcg" || lower == "pcg mix" || lower == "xoshiro mix")
     {
-        return static_cast<int>(machine::RngMode::Permuted);
-    }
-    if (value == "xoshiro")
-    {
-        return static_cast<int>(machine::RngMode::XoshiroMix);
+        return static_cast<int>(machine::RngMode::Modern);
     }
     int parsed = 0;
-    return ParseExact(value, parsed, kDecimalBase) ? std::optional(parsed) : std::nullopt;
+    if (!ParseExact(value, parsed, kDecimalBase))
+    {
+        return std::nullopt;
+    }
+    if (parsed == 0)
+    {
+        return static_cast<int>(machine::RngMode::Original);
+    }
+    if (parsed == 1 || parsed == 2)
+    {
+        return static_cast<int>(machine::RngMode::Modern);
+    }
+    return std::optional(parsed);
 }
 
 void ParseReplayModIds(std::string_view token, std::vector<std::string>& out)
@@ -870,7 +880,7 @@ void ApplyReplayHeader(const ReplayHeader& header, Options& options, Settings& s
         options.victory_seed = *header.seed;
     }
     const int min_rng = static_cast<int>(machine::RngMode::Original);
-    const int max_rng = static_cast<int>(machine::RngMode::XoshiroMix);
+    const int max_rng = static_cast<int>(machine::RngMode::Modern);
     if (header.rng_mode && *header.rng_mode >= min_rng && *header.rng_mode <= max_rng)
     {
         settings.rng_mode = static_cast<machine::RngMode>(*header.rng_mode);

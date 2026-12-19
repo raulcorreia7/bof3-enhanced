@@ -2330,7 +2330,7 @@ void CheckPresets(const ui::Row& preset)
     }
 }
 
-void TestExperimentalDisplay()
+void TestAtmosphereDisplay()
 {
     OverlayState ov;
     Settings settings;
@@ -2339,10 +2339,10 @@ void TestExperimentalDisplay()
     InitManualTabs(model);
     overlay_detail::BuildMenuModel(ov, model);
     const auto& rows = model[kTabDisplay].rows;
-    CHECK(std::ranges::find(rows, "Experimental", &ui::Row::label) != rows.end());
-    overlay_detail::NavigateMenuPage(ov, "display.experimental");
+    CHECK(std::ranges::find(rows, "Atmosphere", &ui::Row::label) != rows.end());
+    overlay_detail::NavigateMenuPage(ov, "display.atmosphere");
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_title == "Experimental");
+    CHECK(model.sub_title == "Atmosphere");
     const auto slider = std::ranges::find(model.sub_rows, "Light Intensity", &ui::Row::label);
     CHECK(slider != model.sub_rows.end());
     if (slider == model.sub_rows.end() || model.sub_rows.size() < 2U)
@@ -2652,7 +2652,8 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[kTabDisplay], "Look Preset"));
     CHECK(HasRowLabel(model[kTabDisplay], "Aspect Ratio"));
     CHECK(HasRowLabel(model[kTabDisplay], "Widescreen"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Color & Sync"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Color"));
+    CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
     CHECK(HasRowLabel(model[kTabDisplay], "Screen Filters"));
     CHECK(HasRowLabel(model[kTabDisplay], "Rendering & Textures"));
     CHECK(HasRowLabel(model[kTabDisplay], "HUD & Accessibility"));
@@ -2667,20 +2668,25 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Post AA"));
     CHECK(has_sub("Display Effect"));
+    CHECK(has_sub("Frame Limit"));
     StepMenuPad(canvas, ov, kBack);
+    settings.texture_scale = 2;
     FocusRowByPad(canvas, ov, kTabDisplay, "Rendering & Textures");
     StepMenuPad(canvas, ov, kOk);
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Texture Filter"));
     CHECK(has_sub("Texture Policy"));
     CHECK(has_sub("Precise Geometry"));
-    CHECK(!has_sub("Experimental Motion Smoothing"));
-    StepMenuPad(canvas, ov, kBack);
-    FocusRowByPad(canvas, ov, kTabDisplay, "Experimental");
-    StepMenuPad(canvas, ov, kOk);
-    ov.menu.expanders["display.experimental:advanced"] = true;
+    ov.menu.expanders["display.rendering:advanced"] = true;
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(has_sub("Experimental Motion Smoothing"));
+    CHECK(has_sub("Motion Smoothing"));
+    settings.texture_scale = 0;
+    StepMenuPad(canvas, ov, kBack);
+    FocusRowByPad(canvas, ov, kTabDisplay, "Atmosphere");
+    StepMenuPad(canvas, ov, kOk);
+    overlay_detail::BuildMenuModel(ov, model);
+    CHECK(has_sub("Scene Preset"));
+    CHECK(has_sub("Light Intensity"));
     StepMenuPad(canvas, ov, kBack);
     CheckSoundTabPad(canvas, ov, settings);
 }
@@ -5221,6 +5227,7 @@ std::set<std::string> CollectExpectedVisibleSettingIds(const ui::MenuContext& ct
             !EvaluateSettingCondition(spec.visible_when, ctx.conditions) ||
             (ctx.conditions.vanilla && spec.vanilla_off) ||
             (spec.cheat && ctx.conditions.assists_locked) ||
+            (spec.id == "video.texture_policy" && settings.texture_scale == 0) ||
             !ui::HasRealChoice(spec, settings, ctx.choices))
         {
             continue;
@@ -5248,7 +5255,7 @@ void CheckSettingBadgeFlags()
     const std::pair<const char*, const char*> badge_cases[] = {
         {"cheats.no_random_encounters", "Cheat"},
         {"qol.intro_fade", "Requires Restart"},
-        {"video.texture_scale_algo", "Advanced"},
+        {"video.aa_mode", "Advanced"},
         {"video.weather", "Experimental"},
     };
     for (const auto& [id, badge] : badge_cases)
@@ -5575,7 +5582,7 @@ constexpr std::array<std::string_view, 20> kLayoutProbePages = {
     "display.filters",
     "display.color",
     "display.hud",
-    "display.experimental",
+    "display.atmosphere",
     "audio",
     "controls",
     "controls.prompts",
@@ -6279,7 +6286,7 @@ void RunCoreOverlayTests()
     TestModsMenuAvailability();
     TestEmptyPaneNavigation();
     TestModsRuntimeSettings();
-    TestExperimentalDisplay();
+    TestAtmosphereDisplay();
     TestLocalizedSubmenus();
     TestLanguageRow();
     TestTitleLabel();
@@ -6518,9 +6525,9 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     CHECK(std::ranges::find(model.sub_rows, "cheats.second_wind", &ui::Row::setting_id) ==
           model.sub_rows.end());
     const auto rng_it = std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id);
-    CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Lively / Chaotic RNG");
-    rng_it->set(2);
-    CHECK(settings.rng_mode == machine::RngMode::XoshiroMix);
+    CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Random Rolls");
+    rng_it->set(1);
+    CHECK(settings.rng_mode == machine::RngMode::Modern);
     rng_it->set(0);
     CHECK(settings.rng_mode == machine::RngMode::Original);
     const auto dmg =
@@ -6748,7 +6755,7 @@ void TestHardcoreAndVanillaLockout()
     settings.cheats.learn_rate_mode = 3;
     settings.cheats.shop_buy_percent = 300;
     settings.cheats.shop_sell_percent = 25;
-    settings.rng_mode = machine::RngMode::XoshiroMix;
+    settings.rng_mode = machine::RngMode::Modern;
     settings.allow_native_mods = true;
     settings.rewind_enabled = true;
 
@@ -7077,10 +7084,10 @@ void CheckRadialSlotChoicesUnique(const OverlayState& ov)
 void CheckAllSettingsSubViewsUnique(OverlayState& ov, std::set<std::string>& seen_setting_ids)
 {
     constexpr std::array<std::string_view, 17> kPages = {
-        "gameplay.fixes",    "gameplay.qol",         "gameplay.cheats",      "cheats.rewards",
-        "cheats.battle",     "cheats.skills",        "cheats.exploration",   "cheats.minigames",
-        "cheats.level_lock", "cheats.party_actions", "display.filters",      "display.rendering",
-        "display.color",     "display.hud",          "display.experimental", "controls.sticks",
+        "gameplay.fixes",    "gameplay.qol",         "gameplay.cheats",    "cheats.rewards",
+        "cheats.battle",     "cheats.skills",        "cheats.exploration", "cheats.minigames",
+        "cheats.level_lock", "cheats.party_actions", "display.filters",    "display.rendering",
+        "display.color",     "display.hud",          "display.atmosphere", "controls.sticks",
         "system.mods",
     };
     ui::Model model{};

@@ -51,12 +51,15 @@ description = "Render at 2x with a sharp output filter."
 profile = "profile.toml"
 ```
 
-Save the display settings as `profile.toml`.
+Save the display settings as `profile.toml` using the canonical capture schema (`schema_version = 2`
+is optional; legacy `[video]`, `[audio]` and `[glow]` sections are still accepted).
 
 ```toml
-[video]
+[display.resolution]
 internal_res = 2
-present_shader = "sharp_bilinear"
+
+[display.filters]
+output_filter = "sharp_bilinear"
 ```
 
 Run these commands from that directory to create and check the archive.
@@ -67,9 +70,10 @@ python3 -m zipfile -t first-look.pk4
 ```
 
 Copy it to `mods/`, launch Enhanced and enable **First Look** under **Gameplay → Mods**. Check
-**Display → Internal Resolution** for **2x**. Disable the pack and check that your previous value
-returns. Once the profile works, add other immediate `[video]` keys from the
-[settings reference](settings.md).
+**Display → Rendering Resolution** for **2x**. Disable the pack and check that your previous value
+returns. Once the profile works, add other immediate settings from the canonical `[display.*]`,
+`[audio.*]`, `[gameplay.*]`, `[cheats.*]` or `[controls.*]` sections in the
+[settings reference](settings.md). Glow palettes use `[display.atmosphere] glow_colors`.
 
 ### Develop a script pack
 
@@ -98,13 +102,13 @@ choose one payload. The `id` uses lowercase letters, digits and single internal 
 optional `description` appears in the overlay. IDs, names and descriptions each allow up to 128
 bytes.
 
-| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                         |
-| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Display profile | `profile = "profile.toml"`                                 | Apply immediate `[video]` settings, `[glow]` colors and optional sound filters.                                                                                    |
-| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                         |
-| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md). |
-| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                          |
-| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                |
+| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes; legacy `[video]`/`[audio]`/`[glow]` aliases still work. |
+| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                                         |
+| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md).                 |
+| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                          |
+| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                |
 
 A texture pack stores 4x RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
@@ -116,12 +120,14 @@ include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
 `present_shader = "bicubic"` in one selection. Enabled texture packs are resolved immediately and do
 not need launch flags.
 
-A profile can include `[audio]` with `character = "warm"` (softer highs), `"clear"` (more treble on
-quieter sounds) or `"off"`. The separate `low_pass = true` filter runs first. No other sound
-settings are accepted. Both filters affect playback only and leave the recorded mix untouched.
+A profile can include `[audio.output]` (or legacy `[audio]`) with `character = "warm"` (softer
+highs), `"clear"` (more treble on quieter sounds) or `"off"`. The separate `low_pass = true` filter
+runs first. Both filters affect playback only and leave the recorded mix untouched. Profiles apply
+only immediate settings; launch/restart settings and save or file locations are rejected.
 
-A profile can add `[glow]` with `colors = [0xC073FF, 0xFFE593]` when using Selective Glow. Supply up
-to four RGB colors. Empty `colors` selects the usual brightness-based glow.
+A profile can add `[display.atmosphere] glow_colors = [0xC073FF, 0xFFE593]` (legacy `[glow] colors`)
+when using Selective Glow. Supply up to four RGB colors. Empty `colors` selects the usual
+brightness-based glow.
 
 A theme accepts `[ui]` with `style = "modern"` and 24-bit RGB integers for `backdrop`, `rail`,
 `card`, `card_active`, `border`, `accent`, `text_primary`, `text_secondary`, `text_muted` and

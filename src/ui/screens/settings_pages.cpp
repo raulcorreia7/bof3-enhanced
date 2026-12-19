@@ -652,6 +652,7 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Window", "group:window");
     (void)builder.Setting("video.fullscreen");
     AddWindowResolutionRow(ov, st, builder);
+    (void)builder.Setting("video.vsync");
     builder.EndGroup();
     builder.Group("Resolution", "group:resolution");
     (void)builder.Setting("video.internal_res");
@@ -661,7 +662,7 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Fine-Tuning", "group:fine_tuning");
     LinkIfVisible(builder, context, "display.rendering");
     LinkIfVisible(builder, context, "display.filters");
-    LinkIfVisible(builder, context, "display.experimental");
+    LinkIfVisible(builder, context, "display.atmosphere");
     LinkIfVisible(builder, context, "display.color");
     LinkIfVisible(builder, context, "display.hud");
     builder.EndGroup();
@@ -777,7 +778,7 @@ struct ExperimentalSection
 
 std::vector<ExperimentalSection> GroupExperimentalSections()
 {
-    const std::vector<const SettingSpec*> specs = GroupSpecs("display.experimental");
+    const std::vector<const SettingSpec*> specs = GroupSpecs("display.atmosphere");
     std::vector<ExperimentalSection> groups;
     for (const SettingSpec* spec : specs)
     {
@@ -812,7 +813,7 @@ void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
     }
     static constexpr std::array<std::string_view, 2> kDefaultOpenSections = {"Lighting", "Shadows"};
     const bool default_open = std::ranges::contains(kDefaultOpenSections, group.name);
-    const std::string key = "display.experimental:section:" + std::string(group.name);
+    const std::string key = "display.atmosphere:section:" + std::string(group.name);
     const bool open =
         context.expander_open ? context.expander_open(key, default_open) : default_open;
     builder.Expander(std::string(group.name), key, default_open);
@@ -1431,40 +1432,77 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
     });
 }
 
+void BuildRenderingPage(ui::PageBuilder& builder, ui::MenuContext& context)
+{
+    const std::vector<const SettingSpec*> specs = GroupSpecs("display.rendering");
+    std::string_view current_section;
+    for (const SettingSpec* spec : specs)
+    {
+        if (spec->id == "video.texture_policy" && context.settings != nullptr &&
+            context.settings->texture_scale == 0)
+        {
+            continue;
+        }
+        if (spec->menu_section != current_section)
+        {
+            builder.EndGroup();
+            current_section = spec->menu_section;
+            if (!current_section.empty())
+            {
+                builder.Group(std::string(current_section),
+                              "group:display.rendering:" + std::string(current_section));
+            }
+        }
+        (void)builder.Setting(spec->id);
+    }
+    builder.EndGroup();
+    builder.FlushAdvanced();
+    builder.ModifiedFilter();
+}
+
 void RegisterDisplayPages(ui::PageRegistry& registry)
 {
     AddRootPage(registry, "display", "Display", BuildDisplayPage);
-    registry.AddPage(SchemaPage("display.rendering", "display", "display", "submenu.textures.label",
-                                "Rendering & Textures", "submenu.textures.help",
-                                "Geometry precision, motion smoothing, anti-aliasing and texture "
-                                "scaling.",
-                                kMenuOrderFirst, true, GroupVisible("display.rendering", false)));
-    registry.AddPage(SchemaPage("display.filters", "display", "display",
-                                "submenu.display_filters.label", "Screen Filters",
-                                "submenu.display_filters.help",
-                                "Output scaling filter, post anti-aliasing and display effects.",
-                                kMenuOrderSecond, false, GroupVisible("display.filters", false)));
-    registry.AddPage(SchemaPage(
-        "display.color", "display", "display", "submenu.display_color.label", "Color & Sync",
-        "submenu.display_color.help", "VSync, dithering, color depth and FMV chroma smoothing.",
-        kMenuOrderThird, false, GroupVisible("display.color", false)));
+    registry.AddPage(ui::PageSpec{
+        .id = "display.rendering",
+        .tab_id = "display",
+        .parent_id = "display",
+        .label_key = "submenu.textures.label",
+        .title = "Rendering & Textures",
+        .help_key = "submenu.textures.help",
+        .help = "Geometry precision, motion smoothing, anti-aliasing and texture scaling.",
+        .layout = ui::PageLayoutKind::List,
+        .order = kMenuOrderFirst,
+        .advanced_disclosure = true,
+        .visible = GroupVisible("display.rendering", false),
+        .build = BuildRenderingPage,
+    });
+    registry.AddPage(
+        SchemaPage("display.filters", "display", "display", "submenu.display_filters.label",
+                   "Screen Filters", "submenu.display_filters.help",
+                   "Output scaling filter, post anti-aliasing, display effects and frame limiting.",
+                   kMenuOrderSecond, false, GroupVisible("display.filters", false)));
+    registry.AddPage(
+        SchemaPage("display.color", "display", "display", "submenu.display_color.label", "Color",
+                   "submenu.display_color.help", "Dithering, color depth and FMV chroma smoothing.",
+                   kMenuOrderThird, false, GroupVisible("display.color", false)));
     registry.AddPage(SchemaPage("display.hud", "display", "display", "submenu.display_hud.label",
                                 "HUD & Accessibility", "submenu.display_hud.help",
                                 "Performance HUD, position, opacity, input display and flash "
                                 "reduction.",
                                 kMenuOrderFourth, false, GroupVisible("display.hud", false)));
     registry.AddPage(ui::PageSpec{
-        .id = "display.experimental",
+        .id = "display.atmosphere",
         .tab_id = "display",
         .parent_id = "display",
-        .label_key = "submenu.display_experimental.label",
-        .title = "Experimental",
-        .help_key = "submenu.display_experimental.help",
-        .help = "Reactive lighting, sprite shadows, light shafts and atmosphere.",
+        .label_key = "submenu.display_atmosphere.label",
+        .title = "Atmosphere",
+        .help_key = "submenu.display_atmosphere.help",
+        .help = "Scene presets, reactive lighting, shadows, weather and surfaces.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFifth,
         .advanced_disclosure = true,
-        .visible = GroupVisible("display.experimental", false),
+        .visible = GroupVisible("display.atmosphere", false),
         .build = BuildExperimentalPage,
     });
 }

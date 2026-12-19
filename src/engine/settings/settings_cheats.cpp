@@ -180,9 +180,9 @@ constexpr std::array<ChoiceOption, 2> kFastForwardModeChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 3> kFastForwardAudioChoices = {{
-    {"time_stretch", "Time Stretch", 0},
-    {"pitch_shift", "Pitch Shift", 1},
-    {"mute", "Mute", 2},
+    {"time_stretch", "Time Stretch", kFastForwardAudioTimeStretch},
+    {"pitch_shift", "Pitch Shift", kFastForwardAudioPitchShift},
+    {"mute", "Mute", kFastForwardAudioMute},
 }};
 
 constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
@@ -271,7 +271,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Audio while fast-forwarding: time stretch keeps pitch, pitch shift follows "
                 "speed, mute fades to silence",
-        .default_int = 0,
+        .default_int = kFastForwardAudioTimeStretch,
         .choices = kFastForwardAudioChoices,
         .get_int = &GetIntField<&Settings::fast_forward_audio>,
         .set_int = &SetIntField<&Settings::fast_forward_audio>,
@@ -680,11 +680,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "AP Cost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Ability AP cost in percent of retail",
-        .default_int = 100,
-        .int_min = 25,
-        .int_max = 100,
-        .int_step = 25,
+        .help =
+            "Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)",
+        .default_int = kApCostPercentDefault,
+        .int_min = kApCostPercentMin,
+        .int_max = kApCostPercentMax,
+        .int_step = kApCostPercentStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::ap_cost_percent>,
         .set_int = &SetCheatValue<&CheatSettings::ap_cost_percent>,
@@ -699,11 +700,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon AP Cost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Dragon transformation AP cost in percent of retail",
-        .default_int = 100,
-        .int_min = 25,
-        .int_max = 100,
-        .int_step = 25,
+        .help = "Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% "
+                "free, 200% double)",
+        .default_int = kApCostPercentDefault,
+        .int_min = kApCostPercentMin,
+        .int_max = kApCostPercentMax,
+        .int_step = kApCostPercentStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::dragon_ap_percent>,
         .set_int = &SetCheatValue<&CheatSettings::dragon_ap_percent>,

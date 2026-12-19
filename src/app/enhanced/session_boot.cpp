@@ -321,16 +321,7 @@ machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
 
 const char* RngModeLogName(machine::RngMode mode)
 {
-    switch (mode)
-    {
-    case machine::RngMode::Permuted:
-        return "permuted";
-    case machine::RngMode::XoshiroMix:
-        return "xoshiro";
-    case machine::RngMode::Original:
-        return "original";
-    }
-    return "original";
+    return mode == machine::RngMode::Modern ? "modern" : "original";
 }
 
 void LogRngModeIfChanged(const machine::Machine* machine, machine::RngMode mode)
@@ -1706,10 +1697,31 @@ std::string DetectCrashSourceKind(const psx::IDiscSource& disc,
     return "unknown";
 }
 
+std::string NormalizeRecordingRules(std::string rules)
+{
+    const std::size_t pos = rules.find(" rng=");
+    if (pos == std::string::npos)
+    {
+        return rules;
+    }
+    const std::size_t value_start = pos + 5U;
+    const std::size_t value_end = rules.find(' ', value_start);
+    const std::string_view value(rules.data() + value_start,
+                                 (value_end == std::string::npos ? rules.size() : value_end) -
+                                     value_start);
+    if (value == "original" || value == "0")
+    {
+        return rules;
+    }
+    rules.replace(value_start, value.size(), "modern");
+    return rules;
+}
+
 bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
 {
     const auto rules = RecordingRules(app);
-    if (!app.script.replay_rules.empty() && app.script.replay_rules != rules)
+    if (!app.script.replay_rules.empty() &&
+        NormalizeRecordingRules(app.script.replay_rules) != rules)
     {
         core::Log::Error("input", "recording needs [{}], current session has [{}]",
                          app.script.replay_rules, rules);

@@ -1775,13 +1775,25 @@ extern "C"
         const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);
         SDL_GPUCommandBuffer* cmd = AcquireCmd();
         const bool needs_dst = ActiveGpu().batch.batch_needs_dst;
-        if (cmd == nullptr || !UploadBatchGeometry(cmd, needs_dst, draw_wide))
+        if (cmd == nullptr)
         {
             return;
         }
         if (draw_upscaled)
         {
+            // A copy/compute pass cannot follow an earlier render to the same target in one
+            // command buffer; start a fresh one for the upscale work and this batch.
+            SubmitCmd();
+            cmd = AcquireCmd();
+            if (cmd == nullptr)
+            {
+                return;
+            }
             PrepareBatchTexScaleRuns(cmd);
+        }
+        if (!UploadBatchGeometry(cmd, needs_dst, draw_wide))
+        {
+            return;
         }
 
         DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);

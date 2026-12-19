@@ -25,18 +25,8 @@ int GetRngModeField(const Settings& s)
 
 void SetRngModeField(Settings& s, int v)
 {
-    switch (v)
-    {
-    case static_cast<int>(machine::RngMode::Permuted):
-        s.rng_mode = machine::RngMode::Permuted;
-        break;
-    case static_cast<int>(machine::RngMode::XoshiroMix):
-        s.rng_mode = machine::RngMode::XoshiroMix;
-        break;
-    default:
-        s.rng_mode = machine::RngMode::Original;
-        break;
-    }
+    s.rng_mode = v == static_cast<int>(machine::RngMode::Modern) ? machine::RngMode::Modern
+                                                                 : machine::RngMode::Original;
 }
 
 template <int Port, std::string Settings::* Field>
@@ -62,10 +52,9 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
     {"instant", "Instant", kInstantMessageSpeed},
 }};
 
-constexpr std::array<ChoiceOption, 3> kRngChoices = {{
-    {"original", "Original", 0},
-    {"permuted", "Lively", 1},
-    {"xoshiro", "Chaotic", 2},
+constexpr std::array<ChoiceOption, 2> kRngChoices = {{
+    {"original", "Random: Original", static_cast<int>(machine::RngMode::Original)},
+    {"modern", "Random: Modern", static_cast<int>(machine::RngMode::Modern)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -344,12 +333,12 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .cli_group = "Settings",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Lively / Chaotic RNG",
+        .label = "Random Rolls",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose original PS1 rolls or SplitMix64-seeded xoshiro256++ (disabled in "
-                "Vanilla and Hardcore)",
-        .default_int = 0,
+        .help = "Random: Original uses the retail PS1 generator; Random: Modern uses "
+                "xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)",
+        .default_int = static_cast<int>(machine::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,
         .set_int = &SetRngModeField,

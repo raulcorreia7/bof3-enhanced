@@ -27,6 +27,7 @@ enum
     kFishingNoSnapThreshold = 0x7FFFFFFF,
     kBattleVictory = 1,
     kPercent = 100,
+    kApCostPercentMax = 200,
     kDamageCapUncapped = 32767,
     kMagicIntDivisor = 200,
     kMagicIntMaxBonusPct = 400,
@@ -134,6 +135,15 @@ int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
 static uint32_t s_runtime_level_lock_override = 0U;
 static uint32_t s_runtime_level_lock_value = 0U;
 
+static int32_t ClampApCostPercent(int32_t value)
+{
+    if (value < 0)
+    {
+        return 0;
+    }
+    return value > kApCostPercentMax ? kApCostPercentMax : value;
+}
+
 static RewardOptions NormalizeOptions(const RewardOptions* in)
 {
     RewardOptions out = *in;
@@ -157,11 +167,9 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     {
         out.fish_multiplier = 1;
     }
-    if (out.encounter_rate_percent == 0 && !out.no_random_encounters &&
-        in->encounter_rate_percent == 0 && in->ap_cost_percent == 0 && in->shop_buy_percent == 0 &&
-        in->shop_sell_percent == 0 && in->fairy_speed == 0)
+    if (out.shop_buy_percent == 0 && out.shop_sell_percent == 0 && out.fairy_speed == 0)
     {
-        /* Zero-initialized legacy tail defaults to vanilla rates. */
+        /* Legacy zero-initialized tail: 0 was not a valid shop/fairy value. */
         out.encounter_rate_percent = kPercent;
         out.ap_cost_percent = kPercent;
         out.dragon_ap_percent = kPercent;
@@ -169,6 +177,8 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
         out.shop_sell_percent = kPercent;
         out.fairy_speed = 1;
     }
+    out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
+    out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
     if (out.fairy_speed < 1)
     {
         out.fairy_speed = 1;
