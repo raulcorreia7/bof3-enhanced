@@ -916,14 +916,14 @@ void ConnectUpdates(OverlayConfig& config, Session& app)
     {
         app.update_install_dir = app.executable.parent_path();
     }
+    const std::filesystem::path install_dir = app.update_install_dir;
     app.update_worker = std::make_unique<UpdateWorker>(
         [](std::string_view current) { return CheckForUpdate(current); },
         [](const UpdateCheck& check, const std::filesystem::path& stage_root,
            const UpdateProgressFn& progress)
         { return StageUpdate(check, stage_root / check.latest_version, {}, progress); },
-        [&app](const UpdateStaged& staged)
-        { return ApplyStagedUpdate(app.update_install_dir, staged.payload_dir); },
-        UpdateStagingRoot(app));
+        [install_dir](const UpdateStaged& staged)
+        { return ApplyStagedUpdate(install_dir, staged.payload_dir); }, UpdateStagingRoot(app));
     config.update_check_async = [&app]() { return StartUpdateCheck(app); };
     config.update_download_async = [&app]() { return StartUpdateDownload(app); };
     config.update_status = [&app]() { return PollConnectedUpdate(app); };

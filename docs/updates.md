@@ -93,6 +93,14 @@ sources. GitHub API responses and release redirects require the API `Accept`/`Us
 and preserve query strings; signed asset redirect URLs contain percent-encoded characters, so
 traversal checks apply to the URL path only.
 
+### Background worker shutdown
+
+Update checks, downloads and staging run on a background worker so the frame loop never waits
+for HTTP timeouts. Closing the game or leaving the session stops the worker without blocking:
+queued jobs are dropped and an in-flight job finishes on a detached thread that owns shared worker
+state. Late results are discarded after shutdown, and callbacks capture only value data such as the
+install directory, never the session or overlay objects.
+
 ## Mods
 
 Catalog refreshes and pack downloads/installs run on a background worker, so the game and menu stay

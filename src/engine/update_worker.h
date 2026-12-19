@@ -3,13 +3,11 @@
 #include "engine/update.h"
 
 #include <atomic>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
 #include <functional>
-#include <mutex>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -36,9 +34,16 @@ struct UpdateWorkerResult
 
 /// Runs update checks and download/stage/apply jobs on a background thread. Callers queue jobs
 /// and poll completed results on the main thread at a frame boundary.
+///
+/// Shutdown is non-blocking: queued jobs are dropped and an in-flight network/disk job finishes on
+/// a detached thread using shared state, so quitting never waits for HTTP timeouts. Worker
+/// callbacks must not capture objects owned by the session/overlay unless they use shared
+/// ownership that outlives the last job.
 class UpdateWorker
 {
 public:
+    struct State;
+
     using CheckFn = std::function<UpdateCheck(std::string_view current_version)>;
     using StageFn = std::function<UpdateStaged(const UpdateCheck&, const std::filesystem::path&,
                                                const UpdateProgressFn&)>;
@@ -55,47 +60,25 @@ public:
     [[nodiscard]] bool RequestCheck(std::string_view current_version);
     [[nodiscard]] bool RequestDownload();
     [[nodiscard]] std::vector<UpdateWorkerResult> Poll();
-
-    [[nodiscard]] std::size_t Pending() const noexcept
-    {
-        return m_pending.load(std::memory_order_acquire);
-    }
+    [[nodiscard]] std::size_t Pending() const noexcept;
 
     [[nodiscard]] bool Busy() const noexcept { return Pending() > 0U; }
 
-    [[nodiscard]] UpdatePhase Phase() const noexcept
-    {
-        return static_cast<UpdatePhase>(m_phase.load(std::memory_order_acquire));
-    }
+    [[nodiscard]] UpdatePhase Phase() const noexcept;
 
+    /// Stop accepting work, drop queued jobs, and detach the worker thread without waiting for an
+    /// in-flight callback to finish. Safe to call multiple times.
     void Shutdown();
 
+    /// Deterministic test/helper wait for results or worker completion. Returns false if the
+    /// worker stopped without a result.
+    [[nodiscard]] bool WaitForResult(std::vector<UpdateWorkerResult>& out);
+
+    /// Deterministic test/helper wait until the detached worker thread has finished.
+    void WaitForShutdown();
+
 private:
-    struct Job
-    {
-        UpdateTaskKind kind = UpdateTaskKind::Check;
-        std::string version;
-    };
-
-    void Run();
-    void RunJob(const Job& job);
-    [[nodiscard]] UpdateWorkerResult RunCheckJob(const Job& job);
-    [[nodiscard]] UpdateWorkerResult RunDownloadJob();
-    void SetPhase(UpdatePhase phase) noexcept;
-
-    CheckFn m_check;
-    StageFn m_stage;
-    ApplyFn m_apply;
-    std::filesystem::path m_staging_root;
-    mutable std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::deque<Job> m_jobs;
-    std::vector<UpdateWorkerResult> m_results;
-    UpdateCheck m_last_check;
-    bool m_has_check = false;
-    bool m_stop = false;
-    std::atomic<std::size_t> m_pending{0U};
-    std::atomic<std::uint8_t> m_phase{static_cast<std::uint8_t>(UpdatePhase::Idle)};
+    std::shared_ptr<State> m_state;
     std::thread m_thread;
 };
 

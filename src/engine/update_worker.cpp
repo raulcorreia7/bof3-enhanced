@@ -3,8 +3,10 @@
 #include "engine/update.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -16,12 +18,165 @@
 namespace engine
 {
 
+namespace
+{
+struct UpdateWorkerJob
+{
+    UpdateTaskKind kind = UpdateTaskKind::Check;
+    std::string version;
+};
+} // namespace
+
+struct UpdateWorker::State
+{
+    using Job = UpdateWorkerJob;
+
+    UpdateWorker::CheckFn check;
+    UpdateWorker::StageFn stage;
+    UpdateWorker::ApplyFn apply;
+    std::filesystem::path staging_root;
+    mutable std::mutex mutex;
+    std::condition_variable work_cv;
+    std::condition_variable results_cv;
+    std::condition_variable done_cv;
+    std::deque<Job> jobs;
+    std::vector<UpdateWorkerResult> results;
+    UpdateCheck last_check;
+    bool has_check = false;
+    bool stop = false;
+    bool worker_done = false;
+    std::size_t pending = 0U;
+    std::atomic<std::uint8_t> phase{static_cast<std::uint8_t>(UpdatePhase::Idle)};
+};
+
+namespace
+{
+void SetWorkerPhase(UpdateWorker::State& state, UpdatePhase phase) noexcept
+{
+    state.phase.store(static_cast<std::uint8_t>(phase), std::memory_order_release);
+}
+
+UpdateWorkerResult RunCheckJob(UpdateWorker::State& state, const UpdateWorkerJob& job)
+{
+    UpdateWorkerResult result{.kind = UpdateTaskKind::Check,
+                              .ok = false,
+                              .check = {},
+                              .staged = {},
+                              .applied = {},
+                              .message = {}};
+    SetWorkerPhase(state, UpdatePhase::Checking);
+    result.check = state.check ? state.check(job.version) : UpdateCheck{};
+    result.ok = result.check.ok;
+    result.message = result.check.error;
+    if (result.ok)
+    {
+        const std::scoped_lock lock(state.mutex);
+        state.last_check = result.check;
+        state.has_check = true;
+    }
+    SetWorkerPhase(state, result.ok ? UpdatePhase::Idle : UpdatePhase::Failed);
+    return result;
+}
+
+UpdateWorkerResult RunDownloadJob(UpdateWorker::State& state)
+{
+    UpdateWorkerResult result{.kind = UpdateTaskKind::Download,
+                              .ok = false,
+                              .check = {},
+                              .staged = {},
+                              .applied = {},
+                              .message = {}};
+    UpdateCheck check;
+    bool stopped = false;
+    {
+        const std::scoped_lock lock(state.mutex);
+        check = state.last_check;
+        stopped = state.stop;
+    }
+    if (stopped)
+    {
+        return result;
+    }
+    const UpdateProgressFn progress = [&state](UpdatePhase phase) { SetWorkerPhase(state, phase); };
+    SetWorkerPhase(state, UpdatePhase::Downloading);
+    result.staged = state.stage ? state.stage(check, state.staging_root, progress) : UpdateStaged{};
+    result.ok = result.staged.ok;
+    result.message = result.staged.message;
+    bool apply_ok = true;
+    {
+        const std::scoped_lock lock(state.mutex);
+        apply_ok = !state.stop;
+    }
+    if (result.ok && apply_ok && state.apply)
+    {
+        SetWorkerPhase(state, UpdatePhase::Applying);
+        result.applied = state.apply(result.staged);
+        result.ok = result.applied.ok;
+        result.message = result.applied.message;
+    }
+    SetWorkerPhase(state, result.ok ? UpdatePhase::Ready : UpdatePhase::Failed);
+    return result;
+}
+
+UpdateWorkerResult RunWorkerJob(UpdateWorker::State& state, const UpdateWorkerJob& job)
+{
+    return job.kind == UpdateTaskKind::Check ? RunCheckJob(state, job) : RunDownloadJob(state);
+}
+
+void WorkerLoop(std::shared_ptr<UpdateWorker::State> state)
+{
+    for (;;)
+    {
+        UpdateWorkerJob job;
+        {
+            std::unique_lock lock(state->mutex);
+            state->work_cv.wait(lock, [&state] { return state->stop || !state->jobs.empty(); });
+            if (state->stop)
+            {
+                break;
+            }
+            job = std::move(state->jobs.front());
+            state->jobs.pop_front();
+        }
+        UpdateWorkerResult result = RunWorkerJob(*state, job);
+        bool deliver = false;
+        {
+            const std::scoped_lock lock(state->mutex);
+            deliver = !state->stop;
+            if (deliver)
+            {
+                state->results.push_back(std::move(result));
+            }
+            if (state->pending > 0U)
+            {
+                --state->pending;
+            }
+        }
+        if (deliver)
+        {
+            state->results_cv.notify_all();
+        }
+    }
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->worker_done = true;
+    }
+    state->results_cv.notify_all();
+    state->done_cv.notify_all();
+}
+
+} // namespace
+
 UpdateWorker::UpdateWorker(CheckFn check, StageFn stage, ApplyFn apply,
                            std::filesystem::path staging_root)
-    : m_check(std::move(check)), m_stage(std::move(stage)), m_apply(std::move(apply)),
-      m_staging_root(std::move(staging_root))
+    : m_state(std::make_shared<State>())
 {
-    m_thread = std::thread([this] { Run(); });
+    m_state->check = std::move(check);
+    m_state->stage = std::move(stage);
+    m_state->apply = std::move(apply);
+    m_state->staging_root = std::move(staging_root);
+    const std::shared_ptr<State> state = m_state;
+    m_thread = std::thread([state] { WorkerLoop(state); });
 }
 
 UpdateWorker::~UpdateWorker()
@@ -31,150 +186,102 @@ UpdateWorker::~UpdateWorker()
 
 void UpdateWorker::Shutdown()
 {
+    if (!m_state)
     {
-        const std::scoped_lock lock(m_mutex);
-        m_stop = true;
+        return;
     }
-    m_cv.notify_all();
-    if (m_thread.joinable() && m_thread.get_id() != std::this_thread::get_id())
     {
-        m_thread.join();
+        const std::scoped_lock lock(m_state->mutex);
+        m_state->stop = true;
+        const std::size_t dropped = m_state->jobs.size();
+        m_state->jobs.clear();
+        m_state->pending = m_state->pending >= dropped ? m_state->pending - dropped : 0U;
+    }
+    m_state->work_cv.notify_all();
+    if (m_thread.joinable())
+    {
+        m_thread.detach();
     }
 }
 
 bool UpdateWorker::RequestCheck(std::string_view current_version)
 {
     {
-        const std::scoped_lock lock(m_mutex);
-        if (m_stop)
+        const std::scoped_lock lock(m_state->mutex);
+        if (m_state->stop)
         {
             return false;
         }
-        m_jobs.push_back(
-            Job{.kind = UpdateTaskKind::Check, .version = std::string(current_version)});
+        m_state->jobs.push_back(UpdateWorkerJob{.kind = UpdateTaskKind::Check,
+                                                .version = std::string(current_version)});
+        ++m_state->pending;
     }
-    m_pending.fetch_add(1U, std::memory_order_acq_rel);
-    m_cv.notify_one();
+    m_state->work_cv.notify_one();
     return true;
 }
 
 bool UpdateWorker::RequestDownload()
 {
     {
-        const std::scoped_lock lock(m_mutex);
-        if (m_stop || !m_has_check || !m_last_check.ok || !m_last_check.update_available)
+        const std::scoped_lock lock(m_state->mutex);
+        if (m_state->stop || !m_state->has_check || !m_state->last_check.ok ||
+            !m_state->last_check.update_available)
         {
             return false;
         }
-        m_jobs.push_back(Job{.kind = UpdateTaskKind::Download, .version = {}});
+        m_state->jobs.push_back(UpdateWorkerJob{.kind = UpdateTaskKind::Download, .version = {}});
+        ++m_state->pending;
     }
-    m_pending.fetch_add(1U, std::memory_order_acq_rel);
-    m_cv.notify_one();
+    m_state->work_cv.notify_one();
     return true;
 }
 
 std::vector<UpdateWorkerResult> UpdateWorker::Poll()
 {
     std::vector<UpdateWorkerResult> out;
-    const std::scoped_lock lock(m_mutex);
-    out.swap(m_results);
+    const std::scoped_lock lock(m_state->mutex);
+    out.swap(m_state->results);
     return out;
 }
 
-void UpdateWorker::SetPhase(UpdatePhase phase) noexcept
+std::size_t UpdateWorker::Pending() const noexcept
 {
-    m_phase.store(static_cast<std::uint8_t>(phase), std::memory_order_release);
+    if (!m_state)
+    {
+        return 0U;
+    }
+    const std::scoped_lock lock(m_state->mutex);
+    return m_state->pending;
 }
 
-UpdateWorkerResult UpdateWorker::RunCheckJob(const Job& job)
+UpdatePhase UpdateWorker::Phase() const noexcept
 {
-    UpdateWorkerResult result{.kind = UpdateTaskKind::Check,
-                              .ok = false,
-                              .check = {},
-                              .staged = {},
-                              .applied = {},
-                              .message = {}};
-    SetPhase(UpdatePhase::Checking);
-    result.check = m_check ? m_check(job.version) : UpdateCheck{};
-    result.ok = result.check.ok;
-    result.message = result.check.error;
-    if (result.ok)
-    {
-        const std::scoped_lock lock(m_mutex);
-        m_last_check = result.check;
-        m_has_check = true;
-    }
-    SetPhase(result.ok ? UpdatePhase::Idle : UpdatePhase::Failed);
-    return result;
+    return m_state ? static_cast<UpdatePhase>(m_state->phase.load(std::memory_order_acquire))
+                   : UpdatePhase::Idle;
 }
 
-UpdateWorkerResult UpdateWorker::RunDownloadJob()
+bool UpdateWorker::WaitForResult(std::vector<UpdateWorkerResult>& out)
 {
-    UpdateWorkerResult result{.kind = UpdateTaskKind::Download,
-                              .ok = false,
-                              .check = {},
-                              .staged = {},
-                              .applied = {},
-                              .message = {}};
-    UpdateCheck check;
+    out.clear();
+    if (!m_state)
     {
-        const std::scoped_lock lock(m_mutex);
-        check = m_last_check;
+        return false;
     }
-    const UpdateProgressFn progress = [this](UpdatePhase phase) { SetPhase(phase); };
-    SetPhase(UpdatePhase::Downloading);
-    result.staged = m_stage ? m_stage(check, m_staging_root, progress) : UpdateStaged{};
-    result.ok = result.staged.ok;
-    result.message = result.staged.message;
-    if (result.ok && m_apply)
-    {
-        SetPhase(UpdatePhase::Applying);
-        result.applied = m_apply(result.staged);
-        result.ok = result.applied.ok;
-        result.message = result.applied.message;
-    }
-    SetPhase(result.ok ? UpdatePhase::Ready : UpdatePhase::Failed);
-    return result;
+    std::unique_lock lock(m_state->mutex);
+    m_state->results_cv.wait(lock,
+                             [&] { return !m_state->results.empty() || m_state->worker_done; });
+    out.swap(m_state->results);
+    return !out.empty();
 }
 
-void UpdateWorker::RunJob(const Job& job)
+void UpdateWorker::WaitForShutdown()
 {
-    UpdateWorkerResult result =
-        job.kind == UpdateTaskKind::Check ? RunCheckJob(job) : RunDownloadJob();
+    if (!m_state)
     {
-        const std::scoped_lock lock(m_mutex);
-        m_results.push_back(std::move(result));
+        return;
     }
-    m_pending.fetch_sub(1U, std::memory_order_acq_rel);
-}
-
-void UpdateWorker::Run()
-{
-    for (;;)
-    {
-        Job job;
-        {
-            std::unique_lock lock(m_mutex);
-            m_cv.wait(lock, [this] { return m_stop || !m_jobs.empty(); });
-            if (m_stop)
-            {
-                const std::size_t dropped = m_jobs.size();
-                m_jobs.clear();
-                if (dropped > 0U)
-                {
-                    m_pending.fetch_sub(dropped, std::memory_order_acq_rel);
-                }
-                return;
-            }
-            if (m_jobs.empty())
-            {
-                continue;
-            }
-            job = std::move(m_jobs.front());
-            m_jobs.pop_front();
-        }
-        RunJob(job);
-    }
+    std::unique_lock lock(m_state->mutex);
+    m_state->done_cv.wait(lock, [&] { return m_state->worker_done; });
 }
 
 } // namespace engine
