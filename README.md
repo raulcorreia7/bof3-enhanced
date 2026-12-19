@@ -70,6 +70,7 @@ Optional content is distributed through [mod releases](https://github.com/raulco
 | Measure frame pacing, CPU and memory locally                               | [Benchmarking](docs/benchmarking.md)                                                                                          |
 | Deploy, debug, profile and benchmark on a remote Linux machine (Deck)      | [Remote deployment](docs/deploy.md)                                                                                           |
 | Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                                                |
+| Understand runner selection, profiles and cross-compile limits             | [CI runners](docs/ci.md)                                                                                                      |
 
 Start from a clean clone:
 
