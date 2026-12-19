@@ -51,6 +51,22 @@ enum class OverlayMode : std::uint8_t
     PocketGuide,
 };
 
+enum class BootValidationKind : std::uint8_t
+{
+    None = 0,
+    Warning,
+    Success,
+    Error,
+};
+
+struct BootDiscEntry
+{
+    std::filesystem::path path;
+    std::string label;
+    std::string detail;
+    bool exists = false;
+};
+
 struct BootPromptState
 {
     std::string title;
@@ -59,10 +75,19 @@ struct BootPromptState
     std::string log_path;
     std::mutex dialog_mutex;
     std::filesystem::path pending_path;
+    std::filesystem::path attempted_path;
+    std::filesystem::path validated_path;
     const DiscCheck* check = nullptr;
     int focused_btn = 0;
+    int picker_focus = 0;
     bool editing_path = false;
+    bool drag_over = false;
     std::string path_input;
+    std::string validation_heading;
+    std::string validation_detail;
+    BootValidationKind validation = BootValidationKind::None;
+    std::uint64_t success_deadline_ns = 0U;
+    std::vector<BootDiscEntry> recent_discs;
     bool accepted = false;
     bool dismissed = false;
     bool crash_can_resume = false;
@@ -322,6 +347,15 @@ void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event);
 [[nodiscard]] RebindKey ToRebindKey(const SDL_KeyboardEvent& key);
 void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_view subtitle,
                        std::string_view message, bool is_fatal);
+void DrawDiscPickerFrame(OverlayState& ov);
+void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c,
+                         const theme::UITheme* theme_override = nullptr);
+void OpenDiscPickerDialog(OverlayState& ov, bool folder);
+void DismissBootPrompt(OverlayState& ov);
+void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key);
+void HandleDiscPickerDrop(OverlayState& ov, const SDL_Event& event);
+[[nodiscard]] bool TryAcceptPendingBootDisc(OverlayState& ov);
+void PopulateDiscPicker(OverlayState& ov, const machine::Game& game, const Settings* settings);
 
 void PollModStore(OverlayState& ov);
 }

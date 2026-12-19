@@ -49,6 +49,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -771,19 +772,46 @@ void DrawForcedCrashRecoveryCapture(OverlayState& ov)
     ov.boot.crash_can_resume = prev_resume;
 }
 
-bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
+void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
 {
-    if (s == "boot")
+    const BootPhase prev_phase = ov.boot_phase;
+    ov.boot_phase = BootPhase::Picker;
+    ov.boot.title = ov.cfg.game != nullptr ? ov.cfg.game->title : "Breath of Fire III";
+    ov.boot.subtitle = ov.cfg.game != nullptr
+                           ? std::format("{} ({})", ov.cfg.game->region, ov.cfg.game->serial)
+                           : std::string("USA (SLUS-00422)");
+    ov.boot.drag_over = s == "boot_drag";
+    if (s == "boot_error")
     {
-        overlay_detail::DrawBootCardFrame(
-            ov, "Breath of Fire III", "USA (SLUS-00422)",
-            "Select your Breath of Fire III (USA, SLUS-00422) .cue, raw .bin or "
-            "extracted BIN folder to begin.\nChoose a file below, drag and drop it onto this "
-            "window, "
-            "or enter a path.",
-            false);
-        return true;
+        ov.boot.validation = BootValidationKind::Error;
+        ov.boot.validation_heading = "Last disc could not be found";
+        ov.boot.validation_detail = "Last disc could not be found: /games/bof3/old.cue";
     }
+    else if (s == "boot_success")
+    {
+        ov.boot.validation = BootValidationKind::Success;
+        ov.boot.validation_heading = "Disc verified";
+        ov.boot.validation_detail = "Breath of Fire III (USA, SLUS-00422)";
+    }
+    else
+    {
+        ov.boot.validation = BootValidationKind::Warning;
+        ov.boot.validation_heading = "Disc needed";
+        ov.boot.validation_detail = "No Breath of Fire III disc was found.";
+    }
+    if (ov.boot.recent_discs.empty())
+    {
+        ov.boot.recent_discs.push_back({.path = "/games/bof3/Breath of Fire III (USA).cue",
+                                        .label = "Remembered disc",
+                                        .detail = "/games/bof3/Breath of Fire III (USA).cue",
+                                        .exists = s != "boot_error"});
+    }
+    overlay_detail::DrawDiscPickerFrame(ov);
+    ov.boot_phase = prev_phase;
+}
+
+bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
+{
     if (s == "crash-recovery")
     {
         DrawForcedCrashRecoveryCapture(ov);
@@ -819,6 +847,16 @@ bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
         return true;
     }
     return false;
+}
+
+bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
+{
+    if (s == "boot" || s == "boot_drag" || s == "boot_error" || s == "boot_success")
+    {
+        DrawForcedBootCapture(ov, s);
+        return true;
+    }
+    return TryDrawForcedModeSurface(ov, s);
 }
 
 void DrawForcedCaptureSurface(OverlayState& ov)
