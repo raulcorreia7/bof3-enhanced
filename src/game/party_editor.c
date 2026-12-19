@@ -1,5 +1,6 @@
 #include "party_editor.h"
 
+#include "formulas/progression.h"
 #include "game/ability.h"
 #include "game/character.h"
 #include "game/item.h"
@@ -20,7 +21,6 @@ enum
     kStatMinHp = 1,
     kStatMinAp = 0,
     kStatMinBase = 1,
-    kStatMax = 999,
     kMaxZenny = 9999999U,
     kActivePartySlots = 3,
     kMasterNone = 0xFF,
@@ -53,6 +53,52 @@ static const char* const s_MasterNames[MASTER_COUNT] = {
 
 static unsigned s_levelled_up;
 static AbilitySet s_before_level_up[LEVEL_GROWTH_CHARACTER_COUNT];
+static FormulaProfile s_formula_profile;
+static int s_formula_profile_ready;
+
+static const FormulaProfile* ActiveProfile(void)
+{
+    if (!s_formula_profile_ready)
+    {
+        FormulaProfileLoadPreset(&s_formula_profile, FORMULA_PRESET_RETAIL);
+        s_formula_profile_ready = 1;
+    }
+    return &s_formula_profile;
+}
+
+int PartyEditorSetFormulaProfile(const FormulaProfile* profile)
+{
+    if (profile == 0)
+    {
+        FormulaProfileLoadPreset(&s_formula_profile, FORMULA_PRESET_RETAIL);
+        s_formula_profile_ready = 1;
+        return 1;
+    }
+    if (!FormulaProfileValidate(profile))
+    {
+        return 0;
+    }
+    FormulaProfile normalized = *profile;
+    FormulaProfileNormalize(&normalized);
+    s_formula_profile = normalized;
+    s_formula_profile_ready = 1;
+    return 1;
+}
+
+int PartyEditorGetFormulaProfile(FormulaProfile* out)
+{
+    if (out == 0)
+    {
+        return 0;
+    }
+    *out = *ActiveProfile();
+    return 1;
+}
+
+int PartyEditorLevelCap(void)
+{
+    return ActiveProfile()->progression.max_level;
+}
 
 static int ClampInt(int value, int low, int high)
 {
@@ -310,16 +356,20 @@ int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit)
         return 0;
     }
     Character* c = &g_SaveData.characters[index];
+    const FormulaProfile* profile = ActiveProfile();
+    const int hp_cap = profile->progression.hp_cap;
+    const int ap_cap = profile->progression.ap_cap;
+    const int stat_cap = profile->progression.stat_hard_cap;
     const int was_full_hp = c->hp >= c->stats.max_hp;
     const int was_full_ap = c->ap >= c->stats.max_ap;
     const int prev_master = c->master_id < MASTER_COUNT ? (int)c->master_id : -1;
 
-    c->base.max_hp = (u16)ClampInt(edit->base_hp, kStatMinHp, kStatMax);
-    c->base.max_ap = (u16)ClampInt(edit->base_ap, kStatMinAp, kStatMax);
-    c->base.power = (u16)ClampInt(edit->base_power, kStatMinBase, kStatMax);
-    c->base.defense = (u16)ClampInt(edit->base_defense, kStatMinBase, kStatMax);
-    c->base.agility = (u16)ClampInt(edit->base_agility, kStatMinBase, kStatMax);
-    c->base.intelligence = (u16)ClampInt(edit->base_intelligence, kStatMinBase, kStatMax);
+    c->base.max_hp = (u16)ClampInt(edit->base_hp, kStatMinHp, hp_cap);
+    c->base.max_ap = (u16)ClampInt(edit->base_ap, kStatMinAp, ap_cap);
+    c->base.power = (u16)ClampInt(edit->base_power, kStatMinBase, stat_cap);
+    c->base.defense = (u16)ClampInt(edit->base_defense, kStatMinBase, stat_cap);
+    c->base.agility = (u16)ClampInt(edit->base_agility, kStatMinBase, stat_cap);
+    c->base.intelligence = (u16)ClampInt(edit->base_intelligence, kStatMinBase, stat_cap);
 
     const int next_master =
         (edit->master_id >= 0 && edit->master_id < MASTER_COUNT) ? edit->master_id : -1;
@@ -353,7 +403,9 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
     {
         return 0;
     }
-    target_level = ClampInt(target_level, 1, LEVEL_GROWTH_LEVEL_COUNT);
+    const FormulaProfile* profile = ActiveProfile();
+    const ProgressionProfile* progression = &profile->progression;
+    target_level = ClampInt(target_level, 1, progression->max_level);
 
     Character* c = &g_SaveData.characters[index];
     const int prev_level = c->level;
@@ -375,15 +427,15 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
         defense = (int)initial->base.defense;
         agility = (int)initial->base.agility;
         intel = (int)initial->base.intelligence;
-        for (int lvl = 1; lvl < initial->level && lvl < LEVEL_GROWTH_LEVEL_COUNT; ++lvl)
+        for (int lvl = 1; lvl < initial->level && lvl < progression->max_level; ++lvl)
         {
-            const LevelGrowth* row = &g_LevelGrowth[index][lvl];
-            hp -= (int)row->hp;
-            ap -= (int)row->ap;
-            power -= (int)(row->power_defense >> 4);
-            defense -= (int)(row->power_defense & 0xFU);
-            agility -= (int)(row->agility_intelligence >> 4);
-            intel -= (int)(row->agility_intelligence & 0xFU);
+            const LevelGains row = ProgressionRowGains(index, lvl, profile);
+            hp -= row.hp;
+            ap -= row.ap;
+            power -= row.power;
+            defense -= row.defense;
+            agility -= row.agility;
+            intel -= row.intelligence;
         }
     }
 
@@ -392,34 +444,28 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
         c->master_level = (u8)ClampInt((int)c->master_level, 1, target_level);
     }
 
-    uint32_t total_exp = 0U;
     for (int lvl = 1; lvl < target_level; ++lvl)
     {
-        const LevelGrowth* row = &g_LevelGrowth[index][lvl];
-        total_exp += (uint32_t)row->exp;
         if (lvl < first_row)
         {
             continue;
         }
+        const LevelGains row = ProgressionRowGains(index, lvl, profile);
         const int with_master = c->master_id < MASTER_COUNT && lvl >= (int)c->master_level;
-        const int g_hp = (int)row->hp + (with_master ? (int)c->level_up_modifiers[0] : 0);
-        const int g_ap = (int)row->ap + (with_master ? (int)c->level_up_modifiers[1] : 0);
-        const int g_pwr =
-            (int)(row->power_defense >> 4) + (with_master ? (int)c->level_up_modifiers[2] : 0);
-        const int g_def =
-            (int)(row->power_defense & 0xFU) + (with_master ? (int)c->level_up_modifiers[3] : 0);
-        const int g_agl = (int)(row->agility_intelligence >> 4) +
-                          (with_master ? (int)c->level_up_modifiers[4] : 0);
-        const int g_int = (int)(row->agility_intelligence & 0xFU) +
-                          (with_master ? (int)c->level_up_modifiers[5] : 0);
-        hp = ClampInt(hp + (g_hp > 0 ? g_hp : 0), kStatMinHp, kStatMax);
-        ap = ClampInt(ap + (g_ap > 0 ? g_ap : 0), kStatMinAp, kStatMax);
-        power = ClampInt(power + (g_pwr > 0 ? g_pwr : 0), kStatMinBase, kStatMax);
-        defense = ClampInt(defense + (g_def > 0 ? g_def : 0), kStatMinBase, kStatMax);
-        agility = ClampInt(agility + (g_agl > 0 ? g_agl : 0), kStatMinBase, kStatMax);
-        intel = ClampInt(intel + (g_int > 0 ? g_int : 0), kStatMinBase, kStatMax);
-        EnsureNaturalAbility(index, row->ability);
-        EnsureNaturalAbility(index, row->extra_ability);
+        const int g_hp = row.hp + (with_master ? (int)c->level_up_modifiers[0] : 0);
+        const int g_ap = row.ap + (with_master ? (int)c->level_up_modifiers[1] : 0);
+        const int g_pwr = row.power + (with_master ? (int)c->level_up_modifiers[2] : 0);
+        const int g_def = row.defense + (with_master ? (int)c->level_up_modifiers[3] : 0);
+        const int g_agl = row.agility + (with_master ? (int)c->level_up_modifiers[4] : 0);
+        const int g_int = row.intelligence + (with_master ? (int)c->level_up_modifiers[5] : 0);
+        hp += g_hp > 0 ? g_hp : 0;
+        ap += g_ap > 0 ? g_ap : 0;
+        power += g_pwr > 0 ? g_pwr : 0;
+        defense += g_def > 0 ? g_def : 0;
+        agility += g_agl > 0 ? g_agl : 0;
+        intel += g_int > 0 ? g_int : 0;
+        EnsureNaturalAbility(index, row.ability);
+        EnsureNaturalAbility(index, row.extra_ability);
     }
 
     c->level = (u8)target_level;
@@ -427,15 +473,21 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
     {
         PruneNaturalAbilitiesAbove(index, &c->abilities, target_level);
     }
-    c->exp = total_exp;
+    c->exp = ProgressionTotalExpForLevel(index, target_level, profile);
     c->status = 0;
     c->fatigue = 0;
-    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, kStatMax);
-    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, kStatMax);
-    c->base.power = (u16)ClampInt(power, kStatMinBase, kStatMax);
-    c->base.defense = (u16)ClampInt(defense, kStatMinBase, kStatMax);
-    c->base.agility = (u16)ClampInt(agility, kStatMinBase, kStatMax);
-    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, kStatMax);
+    hp = ProgressionApplyStatCap(hp, profile, PROGRESSION_STAT_HP);
+    ap = ProgressionApplyStatCap(ap, profile, PROGRESSION_STAT_AP);
+    power = ProgressionApplyStatCap(power, profile, PROGRESSION_STAT_POWER);
+    defense = ProgressionApplyStatCap(defense, profile, PROGRESSION_STAT_DEFENSE);
+    agility = ProgressionApplyStatCap(agility, profile, PROGRESSION_STAT_AGILITY);
+    intel = ProgressionApplyStatCap(intel, profile, PROGRESSION_STAT_INTELLIGENCE);
+    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, progression->hp_cap);
+    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, progression->ap_cap);
+    c->base.power = (u16)ClampInt(power, kStatMinBase, progression->stat_hard_cap);
+    c->base.defense = (u16)ClampInt(defense, kStatMinBase, progression->stat_hard_cap);
+    c->base.agility = (u16)ClampInt(agility, kStatMinBase, progression->stat_hard_cap);
+    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, progression->stat_hard_cap);
 
     Char_RebuildStats(c);
     c->hp = c->stats.max_hp;
@@ -634,16 +686,11 @@ uint32_t Bof3PartyEditorNextLevelExp(int index)
         return 0U;
     }
     const unsigned level = g_SaveData.characters[index].level;
-    if (level == 0U || level >= LEVEL_GROWTH_LEVEL_COUNT)
+    if (level == 0U)
     {
         return 0U;
     }
-    uint32_t total = 0U;
-    for (unsigned lvl = 1U; lvl <= level && lvl < LEVEL_GROWTH_LEVEL_COUNT; ++lvl)
-    {
-        total += g_LevelGrowth[index][lvl].exp;
-    }
-    return total;
+    return ProgressionNextLevelExp(index, (int)level, ActiveProfile());
 }
 
 int Bof3AbilityIsOffensiveMagic(int ability_id)

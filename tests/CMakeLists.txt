@@ -275,7 +275,7 @@ if(BOF3_BUILD_GAME)
 
     # Exercise the game's C handlers with the same ABI and prelude as the native bindings.
     # Keep C++ include paths out of the C tests.
-    foreach(name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test)
+    foreach(name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test formula_scaling_test)
         bof3_add_test(
             ${name}
             game/${name}.c
@@ -294,6 +294,8 @@ if(BOF3_BUILD_GAME)
 
     target_link_libraries(character_growth_test PRIVATE bof3_party_editor)
     target_include_directories(character_growth_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game")
+    target_link_libraries(formula_scaling_test PRIVATE bof3_party_editor)
+    target_include_directories(formula_scaling_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game")
     target_include_directories(data_tables_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
 
     add_library(menu_help_fixture OBJECT game/menu_help_fixture.c)

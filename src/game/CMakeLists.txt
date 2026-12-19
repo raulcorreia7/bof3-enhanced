@@ -380,10 +380,19 @@ target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
 target_compile_definitions(bof3_game_cheats PRIVATE BOF3_HAS_OVERLAYS=1)
 
-add_library(bof3_party_editor OBJECT party_editor.c)
-set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+add_library(
+    bof3_party_editor
+    OBJECT
+        party_editor.c
+        formulas/formula_profile.cpp
+        formulas/progression.cpp
+        formulas/progression_bridge.c
+        formulas/ability_scaling.cpp
+)
+set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
 target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
+target_include_directories(bof3_party_editor PUBLIC "${PROJECT_SOURCE_DIR}/src/game")
 
 if(BOF3_HAS_SDL)
     add_library(bof3_gameplay STATIC cheats/gameplay.cpp)
