@@ -1182,6 +1182,7 @@ void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept;
 [[nodiscard]] bool AreShadowTilesValid(const SDL_Rect& rect) noexcept;
 void ReleaseTexScaleCache(bool gpu_already_idle = false);
 void ResetTexScaleTransferCursor() noexcept;
+void WarmUpscaleComputePipes();
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
 [[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
 bool EnsureRgb24Shadow();

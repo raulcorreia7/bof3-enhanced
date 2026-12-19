@@ -181,6 +181,52 @@ toml::table BuildReportArtifacts(const std::string& log, const std::string& vram
 {
     return toml::table{{"log", log}, {"vram", vram}, {"shots", shots}};
 }
+
+std::filesystem::path FrametimeLogPath()
+{
+    const char* value = std::getenv("BOF3_FRAMETIME_LOG");
+    return value != nullptr ? std::filesystem::path(value) : std::filesystem::path{};
+}
+
+void OpenFrametimeLog(core::UniqueFile& stream, const std::filesystem::path& path)
+{
+    if (path.empty())
+    {
+        return;
+    }
+    std::error_code ec;
+    if (!path.parent_path().empty())
+    {
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    stream = core::OpenFile(path, "wb");
+    if (!stream)
+    {
+        core::Log::Warn("observe", "cannot open frametime log {}", path.string());
+        return;
+    }
+    std::fputs("vblank,presented,vblanks,total_ms,present_interval_ms,sim_ms,input_step_ms,"
+               "draw_ms,present_ms,pace_ms,audio_fill_ms,audio_underruns,audio_overflows,"
+               "batches,triangles,hazards\n",
+               stream.get());
+}
+
+void WriteFrametimeRow(std::FILE* stream, std::int64_t vblank, bool presented,
+                       const FrameSample& sample, double present_interval_ms)
+{
+    if (stream == nullptr)
+    {
+        return;
+    }
+    std::fprintf(stream, "%lld,%d,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%u,%u,%u,%u\n",
+                 static_cast<long long>(vblank), presented ? 1 : 0, sample.vblanks,
+                 static_cast<double>(sample.total_ms), present_interval_ms,
+                 static_cast<double>(sample.sim_ms), static_cast<double>(sample.input_step_ms),
+                 static_cast<double>(sample.gpu_ms), static_cast<double>(sample.present_ms),
+                 static_cast<double>(sample.pace_ms), static_cast<double>(sample.audio_fill_ms),
+                 sample.audio_underruns, sample.audio_overflows, sample.gpu_batches,
+                 sample.gpu_tris, sample.gpu_hazards);
+}
 } // namespace
 
 SessionObserver::SessionObserver() = default;
@@ -238,12 +284,16 @@ void SessionObserver::Start(const Options& options, std::span<const machine::Pro
     m_audio_out = audio_out;
     m_digest_log = digest_log;
     m_installed.assign(images.size(), false);
-    m_frametime = !options.report.empty() ? std::make_unique<FrametimeHistory>() : nullptr;
+    const std::filesystem::path frametime_log = FrametimeLogPath();
+    m_frametime = !options.report.empty() || !frametime_log.empty()
+                      ? std::make_unique<FrametimeHistory>()
+                      : nullptr;
     core::RecordObservedThread();
     if (options.headless)
     {
         frontend::ForceOffscreenVideo();
     }
+    OpenFrametimeLog(m_frametime_stream, frametime_log);
     if (options.out_dir.empty())
     {
         return;
@@ -302,6 +352,7 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
     ++m_frametime->vblanks_per_tick[sample.vblanks];
     m_frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
     m_frametime->wall_since_present_ms += sample.total_ms;
+    double present_interval_ms = 0.0;
     m_frametime->host_present_interval_ms.Push(sample.total_ms);
     ++m_frametime->host_presents;
     m_frametime->host_wall_ms += sample.total_ms;
@@ -337,9 +388,12 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
     }
     if (presented)
     {
+        present_interval_ms = m_frametime->wall_since_present_ms;
         m_frametime->wall_ms_per_frame.Push(m_frametime->wall_since_present_ms);
         m_frametime->wall_since_present_ms = 0.0;
     }
+    WriteFrametimeRow(m_frametime_stream.get(), m_vblank.load(), presented, sample,
+                      present_interval_ms);
 }
 
 std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event) const
@@ -450,20 +504,27 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
 
 void SessionObserver::WriteReport(int status, const char* reason)
 {
-    if (m_options == nullptr || m_options->report.empty() || m_finishing.exchange(true))
+    if (m_options == nullptr || m_finishing.exchange(true))
     {
         return;
     }
-    if (m_options->vram_dump)
+    if (!m_options->report.empty())
     {
-        const auto path = m_options->out_dir / "vram.png";
-        if (WriteVramPng(path))
+        if (m_options->vram_dump)
         {
-            m_vram = path.string();
+            const auto path = m_options->out_dir / "vram.png";
+            if (WriteVramPng(path))
+            {
+                m_vram = path.string();
+            }
         }
+        std::fflush(nullptr);
+        WriteReportJson(status, reason);
     }
-    std::fflush(nullptr);
-    WriteReportJson(status, reason);
+    if (m_frametime_stream)
+    {
+        std::fflush(m_frametime_stream.get());
+    }
 }
 
 void SessionObserver::Finish(int status, const char* reason)

@@ -526,6 +526,31 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
                                           format, samplers);
 }
 
+void WarmDeferredPipelines()
+{
+    // Scene lighting and field effects are optional, so these pipelines would otherwise compile
+    // during the first gameplay frame that enables them.
+    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    constexpr std::uint32_t kLightSceneSamplers = 2U;
+    constexpr std::uint32_t kLightAoSamplers = 3U;
+    constexpr std::uint32_t kLightCompositeSamplers = 4U;
+    constexpr std::uint32_t kFieldEffectsSamplers = 2U;
+    constexpr std::uint32_t kLightCascadeSamplers = 2U;
+    const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
+                             light_fmt, kLightSceneSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen, kPostFmt,
+                             kLightAoSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
+                             kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
+                             kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
+                             light_fmt, kLightCascadeSamplers);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
+                             light_fmt, kLightCascadeSamplers);
+}
+
 SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                 SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage)
 {
@@ -811,6 +836,8 @@ bool InitGpuDevice(SDL_Window* window, bool headless)
     {
         return false;
     }
+    WarmUpscaleComputePipes();
+    WarmDeferredPipelines();
     ActiveGpu().present.perf_freq = SDL_GetPerformanceFrequency();
     ActiveGpu().present.last_frame_time = SDL_GetPerformanceCounter();
     ActiveGpu().present.finish_time = ActiveGpu().present.last_frame_time;

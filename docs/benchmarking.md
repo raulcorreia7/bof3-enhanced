@@ -1,52 +1,87 @@
 # Benchmarking
 
-`tools/bench.py` drives a local build through repeatable scenarios and records both the engine's
-JSON report and process wall/CPU/RSS metrics. Run it on the machine you are tuning; benchmarks from
-a remote or shared host are not representative. No environment variables are required.
+`tools/bench.py` drives a local build through repeatable scenarios and records the engine's JSON
+report, a per-frame timing stream, and process wall/CPU/RSS metrics. Run it on the machine you are
+tuning; benchmarks from a remote or shared host are not representative. No environment variables are
+required.
 
-Supply your own US disc (the make variable `DISC` is forwarded as `--disc`):
-
-```sh
-make bench DISC="/path/to/Breath of Fire III (USA).cue"
-```
-
-Or call the tool directly:
+Build a representative binary first; a Debug (`-Og`) binary is only useful for harness smoke tests,
+and the runner warns when it detects one:
 
 ```sh
-python3 tools/bench.py --binary build/linux-x64/bin/bof3-enhanced \
-  --disc "/path/to/Breath of Fire III (USA).cue" --out build/linux-x64/bench
+make release
+python3 tools/bench.py --binary build/linux-x64-release/bin/bof3-enhanced \
+  --disc "/path/to/Breath of Fire III (USA).cue" --out build/linux-x64-release/bench
 ```
 
-## Scenarios and output
+`--disc` (or `DISC` with `make bench`) supplies your own US disc. Pass `--scenario NAME` one or more
+times to choose cases, or `--suite core|matrix|all` (default `core`). `--list` prints every scenario
+with its suite, frame limit and warm-up window.
 
-`--list` shows the built-in scenarios: `headless-1x`, `offscreen-1x`, `offscreen-turbo4`,
-`offscreen-turbo16` and `offscreen-unthrottled`. Each runs `--frames N --fast-cd-load` with a
-dedicated report path; `--scenario NAME` reruns selected cases and `--frames` changes the length.
+## Scenarios and suites
 
-Outputs land in `--out` (default `build/linux-x64/bench`):
+The **core** suite contains the original micro scenarios (`headless-1x`, `offscreen-1x`,
+`offscreen-turbo4`, `offscreen-turbo16`, `offscreen-unthrottled`), two route-driven scenarios on
+`tests/routes/dauna-start-menu.txt` (`route-field-1x`, `route-field-unthrottled`), and
+`pacing-visible`, which runs the same route on a real display with adaptive VSync. The visible
+scenario requires `DISPLAY` or `WAYLAND_DISPLAY` on Linux and is skipped when no display is
+available.
 
-| File                          | Contents                                                            |
-| ----------------------------- | ------------------------------------------------------------------- |
-| `<scenario>.report.json`      | Engine report: timings, present cadence, stub hits, loaded images.  |
-| `<scenario>.json`             | Merged run record: command, exit code, wall/CPU/RSS and the report. |
-| `<scenario>.log`              | Captured stdout/stderr.                                             |
-| `summary.json` / `summary.md` | All runs of this invocation and the printed table.                  |
+The **matrix** suite runs the field route uncapped once per optional shader effect: display effects
+(`fx-crt`, `fx-crt-heavy`, `fx-ntsc`, `fx-ntsc-crt`, `fx-ntsc-crt-heavy`, `fx-lcd`,
+`fx-selective-glow`, `fx-cool-shadows`), post AA (`fx-fxaa`, `fx-smaa`), output scaling (`fx-fsr1`),
+internal AA (`fx-ssaa2x`), colour (`fx-chroma`, `fx-deband`), scene lighting (`fx-scene-night`,
+`fx-scene-christmas`) and texture upscalers (`fx-upscale-scalefx`, `fx-upscale-omniscale`,
+`fx-upscale-mmpx`). Compare each matrix scenario with `route-field-unthrottled` as the baseline.
 
-The engine report's `frametime` section includes `wall_ms_per_presented_frame`, `sim_ms_per_vblank`,
-`host_present_interval_ms`, `host_presents`, `host_presents_per_second` and `vblanks_per_tick`. Use
-`docs/observe.md` for the rest of the schema.
+Routes are flattened with `tools/route.py` into the output folder before launching; `--frames`
+overrides every scenario's VBlank limit. Each scenario uses a warm-up window (2,400 VBlanks for the
+field route) so boot and loading are excluded from frame-pacing metrics; the full run remains in the
+raw stream.
+
+## Output and metrics
+
+Outputs land in `--out` (default `build/linux-x64-release/bench`):
+
+| Path                                  | Contents                                                           |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| `runs/<scenario>/run-<N>.report.json` | Engine report: timings, present cadence, stub hits, loaded images. |
+| `runs/<scenario>/run-<N>.csv`         | Per-tick frame timing and draw counters.                           |
+| `runs/<scenario>/run-<N>.json`        | Merged run record: command, exit code, wall/CPU/RSS and metrics.   |
+| `runs/<scenario>/run-<N>.log`         | Captured stdout/stderr.                                            |
+| `summary.json` / `summary.md`         | Aggregated median/min/max per scenario for all runs.               |
+
+`--reps N` runs each scenario N times (default 3) and gates on the median. Frame percentiles and the
+over-budget percentage come from the per-frame CSV, filtered to presented frames at or after the
+scenario's warm-up VBlank. `frame_p999_ms` is the 99.9th percentile using nearest-rank order;
+`over_110_count` and `over_110_pct` use a limit of 1.10 × the current video standard's VBlank
+duration (18.39 ms at NTSC 59.826 Hz). That is the working definition of “110% frame time
+stability”: steady-state frames should stay within 110% of the target interval. The metric is only
+computed for the visible-display scenario (`pacing-visible`); offscreen, uncapped, headless and
+fast-forward scenarios leave it blank because they do not present on the display cadence.
+
+The CSV is opt-in through `BOF3_FRAMETIME_LOG=FILE`; see [Observing runs](observe.md). If the stream
+is unavailable (for example, an older binary), the runner falls back to the report's wall-time
+percentiles and clearly marks the source in the run record.
 
 ## Comparing against a baseline
 
 ```sh
-cp -r build/linux-x64/bench build/linux-x64/bench-baseline
-make bench DISC="/path/to/Breath of Fire III (USA).cue"
-python3 tools/bench.py --baseline build/linux-x64/bench-baseline/summary.json \
-  --binary build/linux-x64/bin/bof3-enhanced --disc "/path/to/Breath of Fire III (USA).cue" \
-  --out build/linux-x64/bench --fail-regression 5
+cp -r build/linux-x64-release/bench build/linux-x64-release/bench-baseline
+python3 tools/bench.py --binary build/linux-x64-release/bin/bof3-enhanced \
+  --disc "/path/to/Breath of Fire III (USA).cue" --out build/linux-x64-release/bench
+python3 tools/bench.py --binary build/linux-x64-release/bin/bof3-enhanced \
+  --disc "/path/to/Breath of Fire III (USA).cue" --out build/linux-x64-release/bench \
+  --baseline build/linux-x64-release/bench-baseline/summary.json --fail-regression 5
 ```
 
-`--fail-regression PERCENT` fails when a scenario's frame p50 or CPU time (user + sys) exceeds the
-baseline by more than the percentage. Keep same-machine, same-config runs and use the median of
-several runs for tuning decisions. Build-time tuning follows the same rule: measure clean Debug,
-clean Release, incremental rebuild and ccache hit rate locally before keeping a CMake change.
+`--fail-regression PERCENT` fails when the median frame p50, frame p99.9, over-budget percentage or
+CPU time regresses by more than the percentage (with an absolute zero-to-nonzero failure for
+percentages). Keep same-machine, same-config, same-driver runs and inspect the per-run spread before
+keeping a change. Build-time tuning follows the same rule: measure clean Debug, clean Release,
+incremental rebuild and ccache hit rate locally before keeping a CMake change.
+
+For deeper analysis, capture a frame with RenderDoc or Nsight Graphics to compare pass costs and
+shader counters; captures stall the process, so use them to locate cost, not to judge pacing. Use
+MangoHud on Linux or PresentMon on Windows to check presented cadence independently of the engine
+stream.
