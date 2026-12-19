@@ -3,12 +3,14 @@
 #include "console/bus/console.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/video.h"
+#include "console/kernel/vsync.h"
 #include "console/psyq/_backend.h"
 #include "console/psyq/inline_c.h"
 #include "console/psyq/libgpu.h"
 #include "console/psyq/libgte.h"
 #include "console/psyq/libspu.h"
 #include "console/psyq/precision.h"
+#include "console/spu/snd_snapshot.h"
 
 #include "../test_util.h"
 
@@ -17,12 +19,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <doctest.h>
 #include <span>
 #include <vector>
 
 extern "C" unsigned int PsxBackend_GteCtrlRead(unsigned reg);
 extern "C" void PsxBackend_GteCtrlWrite(unsigned reg, unsigned int value);
+// NOLINTNEXTLINE(readability-identifier-naming)
+extern "C" void _spu_FiDMA(void);
 
 namespace psx::test
 {
@@ -373,6 +378,24 @@ TEST_CASE("ot_abi: four-byte aligned GPU packets")
     SetGp0PacketObserver(nullptr);
 
     SetActiveConsole(prev);
+}
+
+TEST_CASE("ot_abi: SND DMA callback snapshot")
+{
+    // SpuStart installs _spu_FiDMA on DMA channel 4 at runtime; saved states can validate first.
+    Psx_SndRegisterEventCallbacks();
+    EventKernel kernel;
+    std::vector<std::uint8_t> snapshot;
+    CHECK(kernel.CaptureVSyncSnapshot(snapshot));
+    const std::uint32_t fidma_guest = PackableGuestAddress(
+        reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&_spu_FiDMA)));
+    CHECK(fidma_guest != 0U);
+    constexpr std::size_t kFidmaChannel = 4U;
+    const std::size_t dma_offset =
+        snapshot.size() - ((EventKernel::kDmaChCount - kFidmaChannel) * sizeof(std::uint32_t));
+    std::memcpy(snapshot.data() + dma_offset, &fidma_guest, sizeof(fidma_guest));
+    CHECK(EventKernel::ValidateVSyncSnapshot(snapshot));
+    CHECK(kernel.RestoreVSyncSnapshot(snapshot));
 }
 
 TEST_CASE("ot_abi: SPU voice attr LP64 ABI")
