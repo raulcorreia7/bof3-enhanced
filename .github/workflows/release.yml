@@ -67,7 +67,8 @@ jobs:
             fi
             make release-check
             tag=nightly
-            version=nightly
+            base_version="$(sed -n 's/^project(bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+            version="${base_version}-nightly.${GITHUB_SHA::7}"
             stage_draft=true
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
