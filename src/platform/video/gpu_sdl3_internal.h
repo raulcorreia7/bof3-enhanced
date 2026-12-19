@@ -288,7 +288,13 @@ enum class PostSlot : std::size_t
     FsrRcas = 8U,
     DisplayPre = 9U,
     DisplayMid = 10U,
-    DisplayPost = 11U,
+    DisplayCrt = 11U,
+    FsrRcasScreen,
+    DisplayCrtHeavy,
+    DisplayNtsc,
+    DisplayLcd,
+    DisplaySelectiveGlow,
+    DisplayCoolShadows,
     LightMask,
     LightMidpoint,
     LightScene,
@@ -301,6 +307,7 @@ enum class PostSlot : std::size_t
 };
 
 inline constexpr std::size_t kPostSlotCount = static_cast<std::size_t>(PostSlot::Count);
+inline constexpr std::size_t kPresentPipelineCacheCount = 2U;
 
 struct PostPassResource
 {
@@ -648,8 +655,9 @@ struct GpuDeviceResources
     gpu_detail::GpuPipelineHandle msaa_seed_pipe;
     SDL_GPUSampleCount msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
     gpu_detail::GpuPipelineHandle clear_pipe;
-    gpu_detail::GpuPipelineHandle present_pipe;
-    SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::array<gpu_detail::GpuPipelineHandle, gpu_detail::kPresentPipelineCacheCount>
+        present_pipes{};
+    std::array<SDL_GPUTextureFormat, gpu_detail::kPresentPipelineCacheCount> present_pipe_formats{};
     std::array<gpu_detail::PostPassResource, gpu_detail::kPostSlotCount> post_passes{};
 
     SDL_GPUCommandBuffer* cmd = nullptr;
@@ -1124,6 +1132,7 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
                                             std::uint32_t samplers = 1U);
+void WarmPostFilterPipelines();
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
