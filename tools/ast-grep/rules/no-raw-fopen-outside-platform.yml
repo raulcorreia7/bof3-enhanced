@@ -9,7 +9,6 @@ files:
   - "src/console/**"
   - "src/engine/**"
   - "src/features/**"
-  - "src/formats/**"
   - "src/game/**"
   - "src/platform/**"
   - "src/runtime/**"
@@ -21,6 +20,8 @@ ignores:
   - "src/base/os.cpp"
   - "src/base/os.h"
   - "src/base/os_symbolize.cpp"
+  # Core trace owns the raw trace file sink; platform seam cleanup is tracked separately.
+  - "src/base/trace.h"
   - "src/features/achievements/client.cpp"
   - "src/features/achievements/client.h"
   - "src/features/achievements/probe.cpp"

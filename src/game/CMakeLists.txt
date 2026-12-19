@@ -378,7 +378,6 @@ set_target_properties(
 )
 target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
-target_compile_definitions(bof3_game_cheats PRIVATE BOF3_HAS_OVERLAYS=1)
 
 add_library(bof3_party_editor OBJECT party_editor.c)
 set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)

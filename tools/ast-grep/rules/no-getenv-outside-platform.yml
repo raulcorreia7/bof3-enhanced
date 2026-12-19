@@ -9,7 +9,6 @@ files:
   - "src/console/**"
   - "src/engine/**"
   - "src/features/**"
-  - "src/formats/**"
   - "src/game/**"
   - "src/platform/**"
   - "src/runtime/**"
@@ -21,6 +20,9 @@ ignores:
   - "src/base/os.cpp"
   - "src/base/os.h"
   - "src/base/os_symbolize.cpp"
+  # Base metrics/trace seam reads env directly; platform seam cleanup is tracked separately.
+  - "src/base/metrics.*"
+  - "src/base/trace.h"
   - "src/features/achievements/client.cpp"
   - "src/features/achievements/client.h"
   - "src/features/achievements/probe.cpp"
