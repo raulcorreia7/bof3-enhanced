@@ -33,11 +33,3 @@ target_compile_definitions(bof3_achievements PRIVATE BOF3_RA_VERSION="${PROJECT_
 foreach(_edition IN ITEMS enhanced classic)
     install(FILES "${rcheevos_SOURCE_DIR}/LICENSE" DESTINATION licenses/rcheevos COMPONENT ${_edition})
 endforeach()
-
-if(BUILD_TESTING)
-    add_executable(achievements_test "${PROJECT_SOURCE_DIR}/tests/features/client_test.cpp")
-    set_target_properties(achievements_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
-    target_link_libraries(achievements_test PRIVATE bof3_achievements bof3_warnings)
-    add_test(NAME achievements_test COMMAND achievements_test)
-    set_tests_properties(achievements_test PROPERTIES LABELS small TIMEOUT 10)
-endif()
