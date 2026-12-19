@@ -156,7 +156,7 @@ struct Session
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
-    UpdateUiStatus update_ui_status;
+    UpdateUIStatus update_ui_status;
     std::filesystem::path update_install_dir;
     std::filesystem::path update_prepared_new_dir;
     std::filesystem::path update_backup_dir;

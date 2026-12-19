@@ -136,7 +136,7 @@ struct PendingSlotOperation
 
 struct UpdatePromptState
 {
-    UpdateUiStatus status;
+    UpdateUIStatus status;
     bool prompt_visible = false;
     bool progress_visible = false;
     bool auto_check_started = false;

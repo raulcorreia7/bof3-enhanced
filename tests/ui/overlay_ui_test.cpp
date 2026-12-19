@@ -3306,17 +3306,17 @@ void CheckUpdateCardStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.update.status.latest_version = "0.5.0";
     ov.update.status.release_title = "Enhanced 0.5.0";
     ov.update.status.release_notes = "Disc picker, faster loading and verified one-click updates.";
-    ov.update.status.phase = UpdateUiPhase::Idle;
+    ov.update.status.phase = UpdateUIPhase::Idle;
     ov.update.prompt_visible = true;
     CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_prompt", ui_theme, true);
     ov.update.prompt_visible = false;
     ov.update.progress_visible = true;
-    ov.update.status.phase = UpdateUiPhase::Downloading;
+    ov.update.status.phase = UpdateUIPhase::Downloading;
     CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_progress", ui_theme, false);
-    ov.update.status.phase = UpdateUiPhase::Failed;
+    ov.update.status.phase = UpdateUIPhase::Failed;
     ov.update.status.message = "Downloaded archive failed SHA-256 verification";
     CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_failed", ui_theme, true);
-    ov.update.status.phase = UpdateUiPhase::Ready;
+    ov.update.status.phase = UpdateUIPhase::Ready;
     ov.update.status.ready = true;
     ov.update.status.applied = true;
     ov.update.status.needs_restart = true;
@@ -5336,18 +5336,18 @@ void TestDiscPickerRecents()
     std::filesystem::remove_all(temp);
 }
 
-struct UpdateUiFixture
+struct UpdateUIFixture
 {
     OverlayState ov;
     Settings settings;
-    UpdateUiStatus fake;
+    UpdateUIStatus fake;
     std::filesystem::path temp;
     int checks = 0;
     int downloads = 0;
     int restarts = 0;
 };
 
-void ConfigureUpdateUiFixture(UpdateUiFixture& fx, bool auto_check)
+void ConfigureUpdateUIFixture(UpdateUIFixture& fx, bool auto_check)
 {
     fx.settings.update_check_automatically = auto_check;
     fx.ov.cfg.settings = &fx.settings;
@@ -5357,13 +5357,13 @@ void ConfigureUpdateUiFixture(UpdateUiFixture& fx, bool auto_check)
     fx.ov.cfg.update_check_async = [&fx]
     {
         ++fx.checks;
-        fx.fake.phase = UpdateUiPhase::Checking;
+        fx.fake.phase = UpdateUIPhase::Checking;
         return true;
     };
     fx.ov.cfg.update_download_async = [&fx]
     {
         ++fx.downloads;
-        fx.fake.phase = UpdateUiPhase::Downloading;
+        fx.fake.phase = UpdateUIPhase::Downloading;
         return true;
     };
     fx.ov.cfg.update_restart = [&fx]
@@ -5375,8 +5375,8 @@ void ConfigureUpdateUiFixture(UpdateUiFixture& fx, bool auto_check)
 
 void TestUpdatePromptAndRestart()
 {
-    UpdateUiFixture fx;
-    ConfigureUpdateUiFixture(fx, true);
+    UpdateUIFixture fx;
+    ConfigureUpdateUIFixture(fx, true);
     overlay_detail::PollUpdate(fx.ov);
     CHECK(fx.checks == 1 && !fx.ov.update.prompt_visible);
     fx.fake.available = true;
@@ -5384,7 +5384,7 @@ void TestUpdatePromptAndRestart()
     fx.fake.latest_version = "0.5.0";
     fx.fake.release_title = "Enhanced 0.5.0";
     fx.fake.release_notes = "Usability fixes.";
-    fx.fake.phase = UpdateUiPhase::Idle;
+    fx.fake.phase = UpdateUIPhase::Idle;
     fx.ov.mode = OverlayMode::MainMenu;
     overlay_detail::PollUpdate(fx.ov);
     CHECK(fx.ov.update.prompt_visible && fx.checks == 1);
@@ -5392,15 +5392,15 @@ void TestUpdatePromptAndRestart()
     CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
     overlay_detail::PollUpdate(fx.ov);
     CHECK(!fx.ov.update.prompt_visible);
-    fx.fake.phase = UpdateUiPhase::Checking;
+    fx.fake.phase = UpdateUIPhase::Checking;
     overlay_detail::BeginManualUpdateCheck(fx.ov);
     CHECK(fx.ov.update.manual_check_pending);
-    fx.fake.phase = UpdateUiPhase::Idle;
+    fx.fake.phase = UpdateUIPhase::Idle;
     overlay_detail::PollUpdate(fx.ov);
     CHECK(fx.ov.update.prompt_visible);
     overlay_detail::RequestUpdateDownload(fx.ov);
     CHECK(fx.downloads == 1 && fx.ov.update.progress_visible && !fx.ov.update.prompt_visible);
-    fx.fake.phase = UpdateUiPhase::Ready;
+    fx.fake.phase = UpdateUIPhase::Ready;
     fx.fake.applied = true;
     fx.fake.needs_restart = true;
     fx.fake.message = "Update applied";
@@ -5413,7 +5413,7 @@ void TestUpdatePromptAndRestart()
     std::filesystem::remove_all(fx.temp);
 }
 
-void CheckUpdatePageRows(UpdateUiFixture& fx)
+void CheckUpdatePageRows(UpdateUIFixture& fx)
 {
     ui::Model model;
     InitManualTabs(model);
@@ -5427,20 +5427,20 @@ void CheckUpdatePageRows(UpdateUiFixture& fx)
 
 void TestUpdateSkipLaterAndPage()
 {
-    UpdateUiFixture fx;
-    ConfigureUpdateUiFixture(fx, false);
+    UpdateUIFixture fx;
+    ConfigureUpdateUIFixture(fx, false);
     overlay_detail::PollUpdate(fx.ov);
     CHECK(fx.checks == 0);
     fx.fake.available = true;
     fx.fake.latest_version = "0.5.0";
     fx.fake.current_version = "0.4.1";
-    fx.fake.phase = UpdateUiPhase::Idle;
+    fx.fake.phase = UpdateUIPhase::Idle;
     fx.settings.update_skip_version = "0.5.0";
     fx.ov.mode = OverlayMode::MainMenu;
     overlay_detail::PollUpdate(fx.ov);
     CHECK(!fx.ov.update.prompt_visible);
     overlay_detail::BeginManualUpdateCheck(fx.ov);
-    fx.fake.phase = UpdateUiPhase::Idle;
+    fx.fake.phase = UpdateUIPhase::Idle;
     overlay_detail::PollUpdate(fx.ov);
     CHECK(fx.ov.update.prompt_visible && fx.checks == 1);
     overlay_detail::SkipUpdateVersion(fx.ov);
@@ -5452,7 +5452,7 @@ void TestUpdateSkipLaterAndPage()
     CHECK(!loaded.update_check_automatically && loaded.update_skip_version == "0.5.0");
     fx.ov.update = {};
     fx.ov.update.auto_check_started = true;
-    fx.fake.phase = UpdateUiPhase::Ready;
+    fx.fake.phase = UpdateUIPhase::Ready;
     fx.fake.applied = true;
     fx.fake.needs_restart = true;
     overlay_detail::PollUpdate(fx.ov);

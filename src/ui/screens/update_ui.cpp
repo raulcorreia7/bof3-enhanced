@@ -142,7 +142,7 @@ UpdateControls BuildUpdateControls(const OverlayState& ov)
         AppendControl(controls, UpdateAction::Restart, ov);
         AppendControl(controls, UpdateAction::Later, ov);
     }
-    else if (ov.update.status.phase == UpdateUiPhase::Failed)
+    else if (ov.update.status.phase == UpdateUIPhase::Failed)
     {
         if (ov.update.status.available)
         {
@@ -279,25 +279,25 @@ ButtonRects LayoutButtons(const ui::Canvas& c, const UpdateControls& controls, f
     return out;
 }
 
-float PhaseFraction(UpdateUiPhase phase)
+float PhaseFraction(UpdateUIPhase phase)
 {
     switch (phase)
     {
-    case UpdateUiPhase::Checking:
+    case UpdateUIPhase::Checking:
         return kProgressCheck;
-    case UpdateUiPhase::Downloading:
+    case UpdateUIPhase::Downloading:
         return kProgressDownload;
-    case UpdateUiPhase::Verifying:
+    case UpdateUIPhase::Verifying:
         return kProgressVerify;
-    case UpdateUiPhase::Extracting:
+    case UpdateUIPhase::Extracting:
         return kProgressExtract;
-    case UpdateUiPhase::Applying:
+    case UpdateUIPhase::Applying:
         return kProgressApply;
-    case UpdateUiPhase::Ready:
+    case UpdateUIPhase::Ready:
         return kProgressReady;
-    case UpdateUiPhase::Failed:
+    case UpdateUIPhase::Failed:
         return kProgressFailed;
-    case UpdateUiPhase::Idle:
+    case UpdateUIPhase::Idle:
         break;
     }
     return kProgressFailed;
@@ -305,12 +305,12 @@ float PhaseFraction(UpdateUiPhase phase)
 
 std::string ProgressHeading(const OverlayState& ov)
 {
-    const UpdateUiStatus& status = ov.update.status;
+    const UpdateUIStatus& status = ov.update.status;
     if (status.needs_restart)
     {
         return UpdateText(ov, "update.ready_heading", "Update Ready");
     }
-    if (status.phase == UpdateUiPhase::Failed)
+    if (status.phase == UpdateUIPhase::Failed)
     {
         return UpdateText(ov, "update.failed_heading", "Update Failed");
     }
@@ -329,8 +329,8 @@ std::string PromptHeading(const OverlayState& ov)
 
 ui::StatusTone CardTone(const OverlayState& ov)
 {
-    const UpdateUiStatus& status = ov.update.status;
-    if (status.phase == UpdateUiPhase::Failed)
+    const UpdateUIStatus& status = ov.update.status;
+    if (status.phase == UpdateUIPhase::Failed)
     {
         return ui::StatusTone::Error;
     }
@@ -343,8 +343,8 @@ ui::StatusTone CardTone(const OverlayState& ov)
 
 std::string CardBadgeText(const OverlayState& ov)
 {
-    const UpdateUiStatus& status = ov.update.status;
-    if (status.phase == UpdateUiPhase::Failed)
+    const UpdateUIStatus& status = ov.update.status;
+    if (status.phase == UpdateUIPhase::Failed)
     {
         return UpdateText(ov, "update.status_failed", "Needs attention");
     }
@@ -358,7 +358,7 @@ std::string CardBadgeText(const OverlayState& ov)
 void DrawUpdatePromptBody(const ui::Canvas& c, const ui::Rect& body, OverlayState& ov,
                           const theme::UITheme& ui_theme, float f, float& y)
 {
-    const UpdateUiStatus& status = ov.update.status;
+    const UpdateUIStatus& status = ov.update.status;
     DrawTextLine(c, body, y, PromptHeading(ov), f * kHeadingEm, ui_theme.accent, ui_theme, true,
                  "update-heading");
     if (!status.current_version.empty() || !status.latest_version.empty())
@@ -387,7 +387,7 @@ void DrawUpdatePromptBody(const ui::Canvas& c, const ui::Rect& body, OverlayStat
 void DrawUpdateProgressBody(const ui::Canvas& c, const ui::Rect& body, OverlayState& ov,
                             const theme::UITheme& ui_theme, float f, float& y)
 {
-    const UpdateUiStatus& status = ov.update.status;
+    const UpdateUIStatus& status = ov.update.status;
     DrawTextLine(c, body, y, ProgressHeading(ov), f * kHeadingEm, ui_theme.accent, ui_theme, true,
                  "update-heading");
     const std::string summary = UpdateStatusSummary(ov);
@@ -398,7 +398,7 @@ void DrawUpdateProgressBody(const ui::Canvas& c, const ui::Rect& body, OverlaySt
         for (const std::string& line : WrapLines(c, status.message, f * kSmallEm, body.W()))
         {
             DrawTextLine(c, body, y, line, f * kSmallEm,
-                         status.phase == UpdateUiPhase::Failed ? ui_theme.danger
+                         status.phase == UpdateUIPhase::Failed ? ui_theme.danger
                                                                : ui_theme.text_secondary,
                          ui_theme, false, nullptr);
         }
@@ -479,24 +479,24 @@ bool UpdateCardVisible(const OverlayState& ov) noexcept
 
 std::string UpdateStatusSummary(const OverlayState& ov)
 {
-    const UpdateUiStatus& status = ov.update.status;
+    const UpdateUIStatus& status = ov.update.status;
     switch (status.phase)
     {
-    case UpdateUiPhase::Checking:
+    case UpdateUIPhase::Checking:
         return "Checking for updates…";
-    case UpdateUiPhase::Downloading:
+    case UpdateUIPhase::Downloading:
         return "Downloading update…";
-    case UpdateUiPhase::Verifying:
+    case UpdateUIPhase::Verifying:
         return "Verifying checksum…";
-    case UpdateUiPhase::Extracting:
+    case UpdateUIPhase::Extracting:
         return "Extracting update files…";
-    case UpdateUiPhase::Applying:
+    case UpdateUIPhase::Applying:
         return "Installing update…";
-    case UpdateUiPhase::Ready:
+    case UpdateUIPhase::Ready:
         return status.needs_restart ? "Update ready — restart to apply" : "Update ready";
-    case UpdateUiPhase::Failed:
+    case UpdateUIPhase::Failed:
         return status.message.empty() ? "Update failed" : status.message;
-    case UpdateUiPhase::Idle:
+    case UpdateUIPhase::Idle:
         break;
     }
     if (status.up_to_date)
@@ -516,14 +516,14 @@ void BeginManualUpdateCheck(OverlayState& ov)
 {
     if (!ov.cfg.update_check_async)
     {
-        ov.update.status.phase = UpdateUiPhase::Failed;
+        ov.update.status.phase = UpdateUIPhase::Failed;
         ov.update.status.message = "Update checks are not available in this build";
         return;
     }
     if (ov.cfg.update_check_async())
     {
         ov.update.manual_check_pending = true;
-        ov.update.status.phase = UpdateUiPhase::Checking;
+        ov.update.status.phase = UpdateUIPhase::Checking;
         ov.update.status.message = "Checking for updates…";
     }
 }
@@ -532,7 +532,7 @@ void RequestUpdateDownload(OverlayState& ov)
 {
     if (!ov.cfg.update_download_async)
     {
-        ov.update.status.phase = UpdateUiPhase::Failed;
+        ov.update.status.phase = UpdateUIPhase::Failed;
         ov.update.status.message = "Updates are not available in this build";
         return;
     }
@@ -543,7 +543,7 @@ void RequestUpdateDownload(OverlayState& ov)
     ov.update.prompt_visible = false;
     ov.update.progress_visible = true;
     ov.update.progress_focus = 0;
-    ov.update.status.phase = UpdateUiPhase::Downloading;
+    ov.update.status.phase = UpdateUIPhase::Downloading;
     ov.update.status.message = "Downloading update…";
 }
 
@@ -590,8 +590,8 @@ void PollUpdate(OverlayState& ov)
         ov.update.auto_check_started = true;
         (void)ov.cfg.update_check_async();
     }
-    const UpdateUiStatus& status = ov.update.status;
-    if (ov.update.manual_check_pending && status.phase != UpdateUiPhase::Checking &&
+    const UpdateUIStatus& status = ov.update.status;
+    if (ov.update.manual_check_pending && status.phase != UpdateUIPhase::Checking &&
         !status.available)
     {
         ov.update.manual_check_pending = false;

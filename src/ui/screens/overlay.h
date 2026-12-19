@@ -98,7 +98,7 @@ struct ModStoreUpdate
     std::vector<ModStoreItem> items;
 };
 
-enum class UpdateUiPhase : std::uint8_t
+enum class UpdateUIPhase : std::uint8_t
 {
     Idle = 0,
     Checking,
@@ -110,14 +110,14 @@ enum class UpdateUiPhase : std::uint8_t
     Failed,
 };
 
-struct UpdateUiStatus
+struct UpdateUIStatus
 {
     bool available = false;
     bool up_to_date = false;
     bool ready = false;
     bool applied = false;
     bool needs_restart = false;
-    UpdateUiPhase phase = UpdateUiPhase::Idle;
+    UpdateUIPhase phase = UpdateUIPhase::Idle;
     std::string current_version;
     std::string latest_version;
     std::string release_title;
@@ -171,7 +171,7 @@ struct OverlayConfig
     std::function<bool()> mod_store_busy = {};
     std::function<bool()> update_check_async = {};
     std::function<bool()> update_download_async = {};
-    std::function<UpdateUiStatus()> update_status = {};
+    std::function<UpdateUIStatus()> update_status = {};
     std::function<bool()> update_restart = {};
     std::function<void()> on_settings_changed = {};
     std::filesystem::path settings_file;
