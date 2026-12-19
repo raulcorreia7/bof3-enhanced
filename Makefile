@@ -168,6 +168,7 @@ else
 endif
 
 check-boundaries: ## Compare layer includes and foreign names with the reviewed baseline.
+	@python3 tools/ast-grep/check_boundaries.py --structure
 	@if command -v ast-grep >/dev/null 2>&1; then \
 		ast-grep test --config tools/ast-grep/boundaries/sgconfig.yml --skip-snapshot-tests && \
 		python3 tools/ast-grep/check_boundaries.py $(BOUNDARY_BASE); \

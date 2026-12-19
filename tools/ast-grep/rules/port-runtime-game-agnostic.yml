@@ -10,7 +10,6 @@ files:
   - "src/engine/**"
   - "src/features/mods/**"
   - "src/features/rewind/**"
-  - "src/formats/**"
   - "src/platform/**"
   - "src/runtime/**"
   - "src/ui/**"
