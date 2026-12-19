@@ -20,6 +20,7 @@ int NormalizeHudOpacity(std::int64_t raw)
     return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
 }
 
+#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
 constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
@@ -31,6 +32,14 @@ constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
     {"rainy", "Rainy Evening", 7},
     {"custom", "Custom", 8},
 }};
+#else
+constexpr std::array<ChoiceOption, 4> kSceneChoices = {{
+    {"vanilla", "Vanilla", 0},
+    {"crisp_hd", "Crisp HD", 1},
+    {"hd2d_warm", "HD-2D Warm", 2},
+    {"custom", "Custom", 3},
+}};
+#endif
 
 constexpr std::array<ChoiceOption, 8> kClockChoices = {{
     {"off", "Off", 0},
@@ -79,6 +88,7 @@ struct ScenePreset
     bool scene_detail;
 };
 
+#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
 constexpr std::array<ScenePreset, 8> kScenePresets = {{
     // 0: Vanilla — 100% original parity, all scene lighting & FX off.
     {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
@@ -97,6 +107,16 @@ constexpr std::array<ScenePreset, 8> kScenePresets = {{
     // 7: Rainy Evening — twilight rain streaks + cool tone + mist.
     {2, 70, 85, 80, 3, 2, 2, true, false, true, false, false, true, true, false, true},
 }};
+#else
+constexpr std::array<ScenePreset, 3> kScenePresets = {{
+    // 0: Vanilla — 100% original parity, all scene lighting & FX off.
+    {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
+    // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
+    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, false, true, false, true},
+    // 2: HD-2D Warm — balanced zero-bleed warm HD-2D look (clean by default; particles opt-in).
+    {2, 65, 80, 80, 0, 0, 1, false, false, true, false, false, true, true, false, true},
+}};
+#endif
 
 void SetScenePreset(Settings& s, int value)
 {
@@ -213,9 +233,14 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
+#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, "
                 "Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). "
                 "Vanilla switches every effect off.",
+#else
+        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, or "
+                "Custom). Vanilla switches every effect off.",
+#endif
         .default_int = 0,
         .choices = kSceneChoices,
         .get_int = &GetScenePreset,

@@ -187,13 +187,17 @@ Open **Display → Atmosphere → Scene Preset** on Vulkan. Try **HD-2D Warm** a
 battle, then switch to **Vanilla** on the same scene. Vanilla disables every scene effect and keeps
 the three slider positions. All effects start off. Software rendering and `--vanilla` skip them.
 
-**Crisp HD** adds low-overhead local lighting, contact shadows and surface detail. **HD-2D Warm**
-adds stronger warm local light, shadows, surface detail and environmental effects while keeping the
-original palette and time of day. **Cinematic GI** increases contrast, color and light reach with a
-20-minute solar cycle. **Christmas**, **Night**, **Golden Hour** and **Rainy Evening** combine fixed
-outdoor lighting with weather, mist and color choices. Only the scene names above are valid; other
-values are rejected. Changing a control shows **Custom** when the result differs from the presets.
-Your profile saves the individual controls independently of the existing display look preset.
+Default builds expose **Vanilla**, **Crisp HD** and **HD-2D Warm**. **Crisp HD** adds low-overhead
+local lighting, contact shadows and surface detail. **HD-2D Warm** adds stronger warm local light,
+shadows, surface detail and environmental effects while keeping the original palette and time of
+day. Only the exposed scene names are valid; other values are rejected. Changing a control shows
+**Custom** when the result differs from the presets. Your profile saves the individual controls
+independently of the existing display look preset.
+
+Build with `-DBOF3_EXTRA_SCENE_PRESETS=ON` to enable **Cinematic GI**, **Christmas**, **Night**,
+**Golden Hour** and **Rainy Evening**. Cinematic GI increases contrast, color and light reach with a
+20-minute solar cycle; the other three combine fixed outdoor lighting with weather, mist and color
+choices. Default builds reject those preset names.
 
 Expand a group to fine-tune the scene.
 
@@ -362,7 +366,7 @@ info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and de
 flash_reduction = false  # Soften full-screen white flashes
 
 [display.atmosphere]
-scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). Vanilla switches every effect off.
+scene_preset = "vanilla"  # Curated scene preset (Vanilla, Crisp HD, HD-2D Warm, or Custom; extra presets require -DBOF3_EXTRA_SCENE_PRESETS=ON).
 day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
 weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
 color_grade = "off"  # Change the world palette while preserving the original interface.
