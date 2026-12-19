@@ -1,6 +1,7 @@
 #include "base/metrics.h"
 
 #include "base/log.h"
+#include "base/os.h"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +27,7 @@ constexpr double kPercentileP999 = 0.999;
 constexpr std::uint64_t kSlotBits = 8U;
 constexpr std::uint64_t kSlotMask = (1ULL << kSlotBits) - 1ULL;
 
-thread_local bool g_is_frame_thread = false;
+thread_local bool s_is_frame_thread = false;
 
 constexpr std::array<const char*, kSubsystemCount> kSubsystemNames = {
     "frame", "pacing", "present", "gpu",   "texture",   "asset",
@@ -148,12 +149,12 @@ void FillInteractionDerived(InteractionRecord& record) noexcept
 
 [[nodiscard]] const char* ReadEnvText(const char* name, const char* legacy_name) noexcept
 {
-    const char* text = std::getenv(name);
+    const char* text = core::GetEnv(name);
     if (text != nullptr && text[0] != '\0')
     {
         return text;
     }
-    text = legacy_name != nullptr ? std::getenv(legacy_name) : nullptr;
+    text = legacy_name != nullptr ? core::GetEnv(legacy_name) : nullptr;
     return text != nullptr && text[0] != '\0' ? text : nullptr;
 }
 
@@ -233,7 +234,7 @@ void Metrics::BeginFrame() noexcept
     {
         return;
     }
-    g_is_frame_thread = true;
+    s_is_frame_thread = true;
     m_frame_started = true;
     m_frame_start_ns = NowNs();
     m_paused_ns = 0;
@@ -289,7 +290,7 @@ void Metrics::EndFrame() noexcept
     m_last_active_us.store(record.active_us, std::memory_order_relaxed);
     m_frame_started = false;
     m_pause_depth = 0;
-    g_is_frame_thread = false;
+    s_is_frame_thread = false;
 }
 
 void Metrics::ResetStoredRecords() noexcept
@@ -389,12 +390,12 @@ void Metrics::Resume() noexcept
 
 bool Metrics::IsFrameThread() const noexcept
 {
-    return g_is_frame_thread && m_frame_started;
+    return s_is_frame_thread && m_frame_started;
 }
 
 std::uint64_t Metrics::CurrentFrameActiveNs() const noexcept
 {
-    if (!g_is_frame_thread || !m_frame_started)
+    if (!s_is_frame_thread || !m_frame_started)
     {
         return 0U;
     }
@@ -410,7 +411,7 @@ std::uint64_t Metrics::CurrentFrameActiveNs() const noexcept
 
 std::uint64_t Metrics::CurrentPausedNs() const noexcept
 {
-    if (!g_is_frame_thread || !m_frame_started)
+    if (!s_is_frame_thread || !m_frame_started)
     {
         return 0U;
     }
@@ -446,7 +447,7 @@ void Metrics::AddActiveNs(Subsystem subsystem, std::uint64_t ns) noexcept
     {
         return;
     }
-    if (g_is_frame_thread)
+    if (s_is_frame_thread)
     {
         if (m_frame_started)
         {
@@ -470,7 +471,7 @@ void Metrics::AddAsyncNs(Subsystem subsystem, std::uint64_t ns) noexcept
 void Metrics::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* label) noexcept
 {
     const auto index = static_cast<std::size_t>(subsystem);
-    if (!g_is_frame_thread || !m_frame_started || index >= kSubsystemCount)
+    if (!s_is_frame_thread || !m_frame_started || index >= kSubsystemCount)
     {
         return;
     }
@@ -498,7 +499,7 @@ void Metrics::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
         return;
     }
     m_total_ops[index].fetch_add(count, std::memory_order_relaxed);
-    if (g_is_frame_thread && m_frame_started)
+    if (s_is_frame_thread && m_frame_started)
     {
         m_ops[index] += count;
     }
@@ -512,7 +513,7 @@ void Metrics::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
         return;
     }
     m_total_bytes[index].fetch_add(count, std::memory_order_relaxed);
-    if (g_is_frame_thread && m_frame_started)
+    if (s_is_frame_thread && m_frame_started)
     {
         m_bytes[index] += count;
     }
