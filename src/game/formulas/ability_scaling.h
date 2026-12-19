@@ -10,8 +10,6 @@ extern "C"
 {
 #endif
 
-#define ABILITY_SCALING_COUNT 228
-
     /* Semantic flags verified against the retail ability table and effect handlers. They describe
      * what a spell does, independent of its display name or ability type nibble. */
     typedef enum AbilityFlag
@@ -43,6 +41,7 @@ extern "C"
         uint8_t secondary_stat; /* ScalingStat alternate/secondary axis */
     } AbilityScalingSpec;
 
+    int AbilityScalingCount(void);
     const AbilityScalingSpec* AbilityScalingSpecFor(int ability_id);
     int AbilityScalingCategoryFor(int ability_id);
     /* Returns 1 when all 1..227 abilities are classified with at least one semantic flag. */

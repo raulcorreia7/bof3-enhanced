@@ -1,13 +1,16 @@
 // Implements the C ABI declared in progression.h with C++ internals.
 #include "progression.h"
 
+#include "formula_canonical.h"
+
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 
-/* The retail level table lives in the decomp C ABI. The 8-byte row is mirrored here while
- * progression_bridge.c exposes the table through the host's level_growth redirect. */
+/* Mirrors the decomp LevelGrowth row layout exposed through formula_canonical.c. */
 struct LevelGrowthRow
 {
     uint16_t exp;
@@ -19,28 +22,44 @@ struct LevelGrowthRow
     uint8_t extra_ability;
 };
 
-static_assert(sizeof(LevelGrowthRow) == 8);
-
-constexpr int kGrowthCharacterCount = 7;
-constexpr int kProgressionTailStart = 80;
-constexpr int kProgressionTailEnd = 98;
-constexpr int kProgressionTailCount = kProgressionTailEnd - kProgressionTailStart + 1;
-constexpr int kProgressionVanillaRows = 99;
-
-extern "C" const void* FormulasLevelGrowthTable(void);
+static_assert(sizeof(LevelGrowthRow) == sizeof(uint16_t) + 6 * sizeof(uint8_t),
+              "level growth row must match the decomp binary layout");
 
 namespace
 {
 
+constexpr int32_t kPercentUnit = 100;
+constexpr int32_t kMaxCharacterLevel = std::numeric_limits<uint8_t>::max();
+constexpr int kMinLevel = 1;
+constexpr int kNoAbility = 0;
+constexpr int kPackedStatBitShift = 4;
+constexpr uint8_t kPackedStatMask = 0x0F;
+/* Post-retail growth spreads the average of the final 19 retail rows over each extra level. */
+constexpr int kProgressionTailWindowRows = 19;
+
+int CharacterCount()
+{
+    return FormulaCanonicalCountsGet()->growth_character_count;
+}
+
+int VanillaRowCount()
+{
+    return FormulaCanonicalCountsGet()->growth_level_count;
+}
+
+const LevelGrowthRow* VanillaTable()
+{
+    return static_cast<const LevelGrowthRow*>(FormulaLevelGrowthTable());
+}
+
 const LevelGrowthRow& VanillaRow(int character_index, int row_index)
 {
-    const auto* table = static_cast<const LevelGrowthRow*>(FormulasLevelGrowthTable());
-    return table[character_index * kProgressionVanillaRows + row_index];
+    return VanillaTable()[character_index * VanillaRowCount() + row_index];
 }
 
 bool ValidCharacter(int character_index)
 {
-    return character_index >= 0 && character_index < kGrowthCharacterCount;
+    return character_index >= 0 && character_index < CharacterCount();
 }
 
 FormulaProfile EffectiveProfile(const FormulaProfile* profile)
@@ -59,22 +78,27 @@ int ClampInt(int value, int low, int high)
     return std::clamp(value, low, high);
 }
 
+int MaxLevel(const FormulaProfile& effective)
+{
+    return ClampInt(effective.progression.max_level, kMinLevel, kMaxCharacterLevel);
+}
+
 void DecodeVanillaRow(const LevelGrowthRow& row, LevelGains& out)
 {
     out.hp = row.hp;
     out.ap = row.ap;
-    out.power = row.power_defense >> 4;
-    out.defense = row.power_defense & 0xFU;
-    out.agility = row.agility_intelligence >> 4;
-    out.intelligence = row.agility_intelligence & 0xFU;
+    out.power = row.power_defense >> kPackedStatBitShift;
+    out.defense = row.power_defense & kPackedStatMask;
+    out.agility = row.agility_intelligence >> kPackedStatBitShift;
+    out.intelligence = row.agility_intelligence & kPackedStatMask;
     out.ability = row.ability;
     out.extra_ability = row.extra_ability;
 }
 
-int SpreadTailGain(int tail_total, int extra_level_index)
+int SpreadTailGain(int tail_total, int extra_level_index, int tail_count)
 {
-    const int before = tail_total * extra_level_index / kProgressionTailCount;
-    const int after = tail_total * (extra_level_index + 1) / kProgressionTailCount;
+    const int before = tail_total * extra_level_index / tail_count;
+    const int after = tail_total * (extra_level_index + 1) / tail_count;
     return after - before;
 }
 
@@ -87,23 +111,19 @@ uint32_t ProgressionRowExp(int character_index, int row_index, const FormulaProf
         return 0U;
     }
     const FormulaProfile effective = EffectiveProfile(profile);
-    const int max_level = ClampInt(effective.progression.max_level, 1, 255);
-    if (row_index >= max_level)
+    if (row_index >= MaxLevel(effective))
     {
         return 0U;
     }
-    if (row_index < kProgressionVanillaRows)
+    const int vanilla_rows = VanillaRowCount();
+    if (row_index < vanilla_rows)
     {
         return static_cast<uint32_t>(VanillaRow(character_index, row_index).exp);
     }
     const uint64_t base = effective.progression.extended_exp_base;
     const uint64_t step = effective.progression.extended_exp_step;
-    const uint64_t rows_after_v1 = (uint64_t)(row_index - (kProgressionVanillaRows - 1));
-    uint64_t cost = base + step * rows_after_v1;
-    if (cost > 2000000000ULL)
-    {
-        cost = 2000000000ULL;
-    }
+    const uint64_t rows_after_last_retail_row = (uint64_t)(row_index - (vanilla_rows - 1));
+    uint64_t cost = base + step * rows_after_last_retail_row;
     if (cost > effective.progression.exp_ceiling)
     {
         cost = effective.progression.exp_ceiling;
@@ -119,22 +139,28 @@ LevelGains ProgressionRowGains(int character_index, int row_index, const Formula
         return gains;
     }
     const FormulaProfile effective = EffectiveProfile(profile);
-    const int max_level = ClampInt(effective.progression.max_level, 1, 255);
-    if (row_index >= max_level)
+    if (row_index >= MaxLevel(effective))
     {
         return gains;
     }
-    if (row_index < kProgressionVanillaRows)
+    const int vanilla_rows = VanillaRowCount();
+    if (row_index < vanilla_rows)
     {
         DecodeVanillaRow(VanillaRow(character_index, row_index), gains);
         return gains;
     }
 
+    const int tail_count = std::min(kProgressionTailWindowRows, vanilla_rows - 1);
+    if (tail_count <= 0)
+    {
+        return gains;
+    }
+    const int tail_start = vanilla_rows - tail_count;
     std::array<int, 6> tail{};
-    for (int lvl = kProgressionTailStart; lvl <= kProgressionTailEnd; ++lvl)
+    for (int row = tail_start; row < vanilla_rows; ++row)
     {
         LevelGains sample{};
-        DecodeVanillaRow(VanillaRow(character_index, lvl), sample);
+        DecodeVanillaRow(VanillaRow(character_index, row), sample);
         tail[0] += sample.hp;
         tail[1] += sample.ap;
         tail[2] += sample.power;
@@ -142,15 +168,15 @@ LevelGains ProgressionRowGains(int character_index, int row_index, const Formula
         tail[4] += sample.agility;
         tail[5] += sample.intelligence;
     }
-    const int n = row_index - kProgressionVanillaRows;
+    const int extra_level_index = row_index - vanilla_rows;
     std::array<int*, 6> values = {&gains.hp,      &gains.ap,      &gains.power,
                                   &gains.defense, &gains.agility, &gains.intelligence};
-    for (size_t i = 0; i < values.size(); ++i)
+    for (std::size_t i = 0; i < values.size(); ++i)
     {
-        *values[i] = SpreadTailGain(tail[i], n);
+        *values[i] = SpreadTailGain(tail[i], extra_level_index, tail_count);
     }
-    gains.ability = 0;
-    gains.extra_ability = 0;
+    gains.ability = static_cast<uint8_t>(kNoAbility);
+    gains.extra_ability = static_cast<uint8_t>(kNoAbility);
     return gains;
 }
 
@@ -161,13 +187,13 @@ uint32_t ProgressionTotalExpForLevel(int character_index, int level, const Formu
         return 0U;
     }
     const FormulaProfile effective = EffectiveProfile(profile);
-    const int max_level = ClampInt(effective.progression.max_level, 1, 255);
-    const int target = ClampInt(level, 1, max_level);
+    const int target = ClampInt(level, kMinLevel, MaxLevel(effective));
+    const uint64_t ceiling = effective.progression.exp_ceiling;
     uint64_t total = 0U;
     for (int row = 1; row < target; ++row)
     {
         total += ProgressionRowExp(character_index, row, &effective);
-        if (total >= effective.progression.exp_ceiling)
+        if (total >= ceiling)
         {
             return effective.progression.exp_ceiling;
         }
@@ -182,8 +208,7 @@ uint32_t ProgressionNextLevelExp(int character_index, int level, const FormulaPr
         return 0U;
     }
     const FormulaProfile effective = EffectiveProfile(profile);
-    const int max_level = ClampInt(effective.progression.max_level, 1, 255);
-    if (level <= 0 || level >= max_level)
+    if (level <= 0 || level >= MaxLevel(effective))
     {
         return 0U;
     }
@@ -194,12 +219,12 @@ int ProgressionLevelForExp(int character_index, uint32_t exp, const FormulaProfi
 {
     if (!ValidCharacter(character_index))
     {
-        return 1;
+        return kMinLevel;
     }
     const FormulaProfile effective = EffectiveProfile(profile);
-    const int max_level = ClampInt(effective.progression.max_level, 1, 255);
-    int level = 1;
-    for (int candidate = 2; candidate <= max_level; ++candidate)
+    const int max_level = MaxLevel(effective);
+    int level = kMinLevel;
+    for (int candidate = kMinLevel + 1; candidate <= max_level; ++candidate)
     {
         if (exp < ProgressionTotalExpForLevel(character_index, candidate, &effective))
         {
@@ -228,16 +253,12 @@ int32_t ProgressionApplyStatCap(int32_t raw_value, const FormulaProfile* profile
     {
         return raw_value > hard_cap ? hard_cap : raw_value;
     }
-    if (pr->stat_soft_cap <= 0)
+    if (pr->stat_soft_cap <= 0 || pr->post_cap_efficiency_pct >= kPercentUnit)
     {
         return raw_value > hard_cap ? hard_cap : raw_value;
     }
-    if (pr->post_cap_efficiency_pct >= 100)
-    {
-        return raw_value > hard_cap ? hard_cap : raw_value;
-    }
-    int64_t value = (int64_t)pr->stat_soft_cap +
-                    ((int64_t)raw_value - pr->stat_soft_cap) * pr->post_cap_efficiency_pct / 100;
+    int64_t value = (int64_t)pr->stat_soft_cap + ((int64_t)raw_value - pr->stat_soft_cap) *
+                                                     pr->post_cap_efficiency_pct / kPercentUnit;
     if (value > hard_cap)
     {
         value = hard_cap;

@@ -1,6 +1,5 @@
 #include "party_editor.h"
 
-#include "formulas/progression.h"
 #include "game/ability.h"
 #include "game/character.h"
 #include "game/item.h"
@@ -9,6 +8,8 @@
 
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
+#include "formulas/formula_values.h"
+#include "formulas/progression.h"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
@@ -21,7 +22,6 @@ enum
     kStatMinHp = 1,
     kStatMinAp = 0,
     kStatMinBase = 1,
-    kMaxZenny = 9999999U,
     kActivePartySlots = 3,
     kMasterNone = 0xFF,
 };
@@ -676,7 +676,8 @@ uint32_t Bof3PartyEditorReadZenny(void)
 
 void Bof3PartyEditorWriteZenny(uint32_t amount)
 {
-    g_SaveData.zenny = amount > kMaxZenny ? kMaxZenny : amount;
+    const uint32_t max_zenny = (uint32_t)FormulaLimitDefault(FORMULA_LIMIT_ZENNY);
+    g_SaveData.zenny = amount > max_zenny ? max_zenny : amount;
 }
 
 uint32_t Bof3PartyEditorNextLevelExp(int index)

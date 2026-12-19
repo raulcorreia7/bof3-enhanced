@@ -6,7 +6,9 @@
 #include "common/util.h"
 #include "engine/party/character/character.h"
 #include "formulas/ability_scaling.h"
+#include "formulas/formula_canonical.h"
 #include "formulas/formula_profile.h"
+#include "formulas/formula_values.h"
 #include "formulas/progression.h"
 #include "menu/save_data.h"
 #include "party_editor.h"
@@ -18,6 +20,23 @@
 #include <string.h>
 
 extern Character g_NewGameCharacters[CHAR_INDEX_COUNT];
+extern int FormulaTestSetHookCap(const char* name, int value);
+extern int FormulaTestClearHookCap(const char* name);
+
+/* Intentional tuning assertions for the non-retail presets (not game-supplied defaults). */
+enum
+{
+    kExtendedMaxLevel = 150,
+    kExtendedExpCeiling = 25000000,
+    kExtendedStatCap = 2999,
+    kExtendedHpCap = 2999,
+    kExtendedApCap = 2999,
+    kUnboundedStatCap = 4999,
+    kUnboundedHpCap = 9999,
+    kUnboundedApCap = 9999,
+    kProgressionTailWindow = 19,
+    kProbeMidLevel = 50,
+};
 
 #define CHECK(expr)                                                                                \
     do                                                                                             \
@@ -38,7 +57,8 @@ static void ResetAllSaveState(void)
 
 static bool CheckPresets(void)
 {
-    static const int caps[] = {99, 99, 150, 255};
+    const int retail_cap = FormulaLimitDefault(FORMULA_LIMIT_LEVEL);
+    const int caps[] = {retail_cap, retail_cap, kExtendedMaxLevel, UINT8_MAX};
     for (int preset = 0; preset < FORMULA_PRESET_COUNT; ++preset)
     {
         FormulaProfile profile;
@@ -63,7 +83,7 @@ static bool CheckPresets(void)
     FormulaProfileNormalize(&zeroed);
     CHECK(zeroed.version == FORMULA_PROFILE_VERSION);
     CHECK(zeroed.progression.max_level == 1);
-    CHECK(zeroed.progression.extended_exp_base == 65535U);
+    CHECK(zeroed.progression.extended_exp_base == UINT16_MAX);
     CHECK(FormulaProfileValidate(&zeroed) == 1);
     zeroed.progression.max_level = 0;
     CHECK(FormulaProfileValidate(&zeroed) == 0);
@@ -84,10 +104,10 @@ static bool CheckMagicScaling(void)
     CHECK(MagicScalePercent(attack, stats) == 200);
     stats[SCALING_STAT_INTELLIGENCE] = 250;
     CHECK(MagicScalePercent(attack, stats) == 350);
-    stats[SCALING_STAT_INTELLIGENCE] = 999;
-    CHECK(MagicScalePercent(attack, stats) == 1099);
+    stats[SCALING_STAT_INTELLIGENCE] = FormulaLimitDefault(FORMULA_LIMIT_STAT);
+    CHECK(MagicScalePercent(attack, stats) == 100 + FormulaLimitDefault(FORMULA_LIMIT_STAT));
     stats[SCALING_STAT_INTELLIGENCE] = 100;
-    CHECK(MagicScaleApply(100, attack, stats, 32767) == 200);
+    CHECK(MagicScaleApply(100, attack, stats, INT_MAX) == 200);
     CHECK(MagicScaleApply(100, attack, stats, 150) == 150);
     CHECK(MagicScaleApply(0, attack, stats, 150) == 0);
     CHECK(MagicScalePercent(attack, 0) == 100);
@@ -128,7 +148,7 @@ static bool CheckMagicScaling(void)
     FormulaProfileLoadPreset(&unbounded, FORMULA_PRESET_UNBOUNDED);
     memset(stats, 0, sizeof(stats));
     stats[SCALING_STAT_INTELLIGENCE] = 100;
-    stats[SCALING_STAT_LEVEL] = 255;
+    stats[SCALING_STAT_LEVEL] = UINT8_MAX;
     stats[SCALING_STAT_AGILITY] = 100;
     CHECK(MagicScalePercent(&unbounded.magic[ABILITY_CAT_ATTACK], stats) == 225);
     CHECK(MagicScalePercent(&unbounded.magic[ABILITY_CAT_HEAL], stats) == 225);
@@ -222,12 +242,21 @@ static bool CheckFieldRegen(void)
 
 static bool CheckChanceAndEconomyHelpers(void)
 {
-    CHECK(ChanceWithPity(20, 255, 0, 10, 5) == 20);
-    CHECK(ChanceWithPity(20, 255, 2, 10, 5) == 40);
-    CHECK(ChanceWithPity(20, 255, 5, 10, 5) == 255);
-    CHECK(ChanceWithPity(20, 255, 99, 10, 5) == 255);
-    CHECK(ChanceWithPity(300, 255, 0, 10, 5) == 255);
-    CHECK(ChanceWithPity(20, 255, 2, 10, 0) == 20);
+    FormulaProfile retail;
+    FormulaProfileLoadPreset(&retail, FORMULA_PRESET_RETAIL);
+    const int32_t byte_chance_ceiling = UINT8_MAX;
+    const int32_t ap_cost_cap = retail.economy.ap_cost_cap;
+    const int32_t shop_min = retail.economy.shop_min_price;
+    const int32_t shop_max = retail.economy.shop_max_price;
+    const int32_t reward_cap = FormulaLimitDefault(FORMULA_LIMIT_ZENNY);
+
+    CHECK(ChanceWithPity(20, byte_chance_ceiling, 0, 10, 5) == 20);
+    CHECK(ChanceWithPity(20, byte_chance_ceiling, 2, 10, 5) == 40);
+    CHECK(ChanceWithPity(20, byte_chance_ceiling, 5, 10, 5) == byte_chance_ceiling);
+    CHECK(ChanceWithPity(20, byte_chance_ceiling, 99, 10, 5) == byte_chance_ceiling);
+    CHECK(ChanceWithPity(byte_chance_ceiling + 45, byte_chance_ceiling, 0, 10, 5) ==
+          byte_chance_ceiling);
+    CHECK(ChanceWithPity(20, byte_chance_ceiling, 2, 10, 0) == 20);
 
     CHECK(LearnDenominatorWithPity(64, 0, 1, 4) == 64);
     CHECK(LearnDenominatorWithPity(64, 1, 1, 4) == 32);
@@ -241,20 +270,20 @@ static bool CheckChanceAndEconomyHelpers(void)
     CHECK(EscapeChanceApply(20, 0, 64) == 20);
     CHECK(EscapeChanceApply(0, 1, 64) == 0);
 
-    CHECK(FormulaApCostApply(10, 50, 255) == 5);
-    CHECK(FormulaApCostApply(1, 50, 255) == 1);
-    CHECK(FormulaApCostApply(10, 0, 255) == 0);
-    CHECK(FormulaApCostApply(0, 50, 255) == 0);
-    CHECK(FormulaApCostApply(200, 200, 255) == 255);
-    CHECK(FormulaApCostApply(10, 150, 255) == 15);
+    CHECK(FormulaApCostApply(10, 50, ap_cost_cap) == 5);
+    CHECK(FormulaApCostApply(1, 50, ap_cost_cap) == 1);
+    CHECK(FormulaApCostApply(10, 0, ap_cost_cap) == 0);
+    CHECK(FormulaApCostApply(0, 50, ap_cost_cap) == 0);
+    CHECK(FormulaApCostApply(200, 200, ap_cost_cap) == ap_cost_cap);
+    CHECK(FormulaApCostApply(10, 150, ap_cost_cap) == 15);
 
-    CHECK(FormulaShopPriceApply(100, 80, 1, 9999999) == 80);
-    CHECK(FormulaShopPriceApply(1, 1, 1, 9999999) == 1);
-    CHECK(FormulaShopPriceApply(0, 80, 1, 9999999) == 0);
-    CHECK(FormulaShopPriceApply(9999999, 300, 1, 9999999) == 9999999);
-    CHECK(FormulaShopSellPriceApply(100, 80, 125, 1, 1, 9999999) == 80);
-    CHECK(FormulaShopSellPriceApply(100, 80, 125, 0, 1, 9999999) == 125);
-    CHECK(FormulaShopSellPriceApply(100, 100, 50, 0, 1, 9999999) == 50);
+    CHECK(FormulaShopPriceApply(100, 80, shop_min, shop_max) == 80);
+    CHECK(FormulaShopPriceApply(1, 1, shop_min, shop_max) == shop_min);
+    CHECK(FormulaShopPriceApply(0, 80, shop_min, shop_max) == 0);
+    CHECK(FormulaShopPriceApply(shop_max, 300, shop_min, shop_max) == shop_max);
+    CHECK(FormulaShopSellPriceApply(100, 80, 125, 1, shop_min, shop_max) == 80);
+    CHECK(FormulaShopSellPriceApply(100, 80, 125, 0, shop_min, shop_max) == 125);
+    CHECK(FormulaShopSellPriceApply(100, 100, 50, 0, shop_min, shop_max) == 50);
 
     CHECK(FormulaEncounterThresholdApply(100, 100) == 100);
     CHECK(FormulaEncounterThresholdApply(100, 200) == 50);
@@ -263,14 +292,14 @@ static bool CheckChanceAndEconomyHelpers(void)
     CHECK(FormulaEncounterThresholdApply(100, 0) == INT_MAX);
     CHECK(FormulaEncounterThresholdApply(100, 1000) == 10);
 
-    CHECK(FormulaRewardScaleApply(100, 5, 9999999) == 500);
-    CHECK(FormulaRewardScaleApply(100, 1, 9999999) == 100);
-    CHECK(FormulaRewardScaleApply(0, 5, 9999999) == 0);
+    CHECK(FormulaRewardScaleApply(100, 5, reward_cap) == 500);
+    CHECK(FormulaRewardScaleApply(100, 1, reward_cap) == 100);
+    CHECK(FormulaRewardScaleApply(0, 5, reward_cap) == 0);
     CHECK(FormulaRewardScaleApply(100, 100, 1000) == 1000);
-    CHECK(ChanceScaleApply(100, 2, 255) == 200);
-    CHECK(ChanceScaleApply(200, 2, 255) == 255);
-    CHECK(ChanceScaleApply(50, 1, 255) == 50);
-    CHECK(ChanceScaleApply(0, 2, 255) == 0);
+    CHECK(ChanceScaleApply(100, 2, byte_chance_ceiling) == 200);
+    CHECK(ChanceScaleApply(200, 2, byte_chance_ceiling) == byte_chance_ceiling);
+    CHECK(ChanceScaleApply(50, 1, byte_chance_ceiling) == 50);
+    CHECK(ChanceScaleApply(0, 2, byte_chance_ceiling) == 0);
     return true;
 }
 
@@ -295,27 +324,31 @@ static bool CheckProgression(void)
         CHECK(gains.ability == raw->ability);
         CHECK(gains.extra_ability == raw->extra_ability);
     }
-    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, 99, &retail) == 0U);
-    CHECK(ProgressionRowGains(CHAR_INDEX_RYU, 99, &retail).hp == 0);
+    const int retail_levels = retail.progression.max_level;
+    const int32_t stat_cap = FormulaLimitDefault(FORMULA_LIMIT_STAT);
+    CHECK(retail_levels == FormulaLimitDefault(FORMULA_LIMIT_LEVEL));
+
+    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, retail_levels, &retail) == 0U);
+    CHECK(ProgressionRowGains(CHAR_INDEX_RYU, retail_levels, &retail).hp == 0);
 
     uint32_t retail_total = 0U;
-    for (int row = 1; row < LEVEL_GROWTH_LEVEL_COUNT; ++row)
+    for (int row = 1; row < retail_levels; ++row)
     {
         retail_total += (uint32_t)g_LevelGrowth[CHAR_INDEX_RYU][row].exp;
     }
-    CHECK(ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 99, &retail) == retail_total);
+    CHECK(ProgressionTotalExpForLevel(CHAR_INDEX_RYU, retail_levels, &retail) == retail_total);
     CHECK(ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 1, &retail) == 0U);
-    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, 99, &retail) == 0U);
+    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, retail_levels, &retail) == 0U);
     CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, 0, &retail) == 0U);
 
     ResetAllSaveState();
-    for (int level = 1; level <= 99; ++level)
+    for (int level = 1; level <= retail_levels; ++level)
     {
         CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, level) == 1);
         const Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
         CHECK(ryu->level == (u8)level);
         CHECK(ryu->exp == ProgressionTotalExpForLevel(CHAR_INDEX_RYU, level, &retail));
-        if (level < 99)
+        if (level < retail_levels)
         {
             uint32_t expected_next = 0U;
             for (int row = 1; row <= level; ++row)
@@ -335,23 +368,33 @@ static bool CheckProgression(void)
     CHECK(ProgressionLevelForExp(CHAR_INDEX_RYU, 0U, &retail) == 1);
     CHECK(ProgressionLevelForExp(CHAR_INDEX_RYU, next2 - 1U, &retail) == 1);
     CHECK(ProgressionLevelForExp(CHAR_INDEX_RYU, next2, &retail) == 2);
-    CHECK(ProgressionLevelForExp(CHAR_INDEX_RYU, UINT32_MAX, &retail) == 99);
+    CHECK(ProgressionLevelForExp(CHAR_INDEX_RYU, UINT32_MAX, &retail) == retail_levels);
 
-    CHECK(ProgressionApplyStatCap(999, &retail, PROGRESSION_STAT_POWER) == 999);
-    CHECK(ProgressionApplyStatCap(2000, &retail, PROGRESSION_STAT_POWER) == 999);
-    CHECK(ProgressionApplyStatCap(2000, &retail, PROGRESSION_STAT_HP) == 999);
+    CHECK(ProgressionApplyStatCap(stat_cap, &retail, PROGRESSION_STAT_POWER) == stat_cap);
+    CHECK(ProgressionApplyStatCap(stat_cap + 2000, &retail, PROGRESSION_STAT_POWER) == stat_cap);
+    CHECK(ProgressionApplyStatCap(stat_cap + 2000, &retail, PROGRESSION_STAT_HP) ==
+          FormulaLimitDefault(FORMULA_LIMIT_HP));
 
     FormulaProfile extended;
     FormulaProfileLoadPreset(&extended, FORMULA_PRESET_EXTENDED);
-    CHECK(extended.progression.max_level == 150);
-    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, 99, &extended) == 65535U + 4096U);
-    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, 100, &extended) == 65535U + 4096U * 2U);
-    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, 150, &extended) == 0U);
-    CHECK(ProgressionRowGains(CHAR_INDEX_RYU, 120, &extended).ability == 0);
-    CHECK(ProgressionRowGains(CHAR_INDEX_RYU, 149, &extended).ability == 0);
+    CHECK(extended.progression.max_level == kExtendedMaxLevel);
+    CHECK(extended.progression.exp_ceiling == kExtendedExpCeiling);
+    CHECK(extended.progression.stat_hard_cap == kExtendedStatCap);
+    CHECK(extended.progression.hp_cap == kExtendedHpCap);
+    CHECK(extended.progression.ap_cap == kExtendedApCap);
+    const uint32_t ext_base = extended.progression.extended_exp_base;
+    const uint32_t ext_step = extended.progression.extended_exp_step;
+    CHECK(ext_base == UINT16_MAX);
+    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, retail_levels, &extended) == ext_base + ext_step);
+    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, retail_levels + 1, &extended) ==
+          ext_base + ext_step * 2U);
+    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, kExtendedMaxLevel, &extended) == 0U);
+    CHECK(ProgressionRowGains(CHAR_INDEX_RYU, retail_levels - 30, &extended).ability == 0);
+    CHECK(ProgressionRowGains(CHAR_INDEX_RYU, kExtendedMaxLevel - 1, &extended).ability == 0);
 
     int tail[6] = {0};
-    for (int row = 80; row <= 98; ++row)
+    const int tail_last = retail_levels - 1;
+    for (int row = tail_last - kProgressionTailWindow + 1; row <= tail_last; ++row)
     {
         const LevelGains g = ProgressionRowGains(CHAR_INDEX_RYU, row, &retail);
         tail[0] += g.hp;
@@ -362,7 +405,7 @@ static bool CheckProgression(void)
         tail[5] += g.intelligence;
     }
     int extended_tail[6] = {0};
-    for (int row = 99; row <= 117; ++row)
+    for (int row = retail_levels; row < retail_levels + kProgressionTailWindow; ++row)
     {
         const LevelGains g = ProgressionRowGains(CHAR_INDEX_RYU, row, &extended);
         CHECK(g.hp >= 0 && g.ap >= 0 && g.power >= 0 && g.defense >= 0 && g.agility >= 0 &&
@@ -379,13 +422,19 @@ static bool CheckProgression(void)
     {
         CHECK(extended_tail[i] == tail[i]);
     }
-    const uint32_t extended150 = ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 150, &extended);
-    CHECK(extended150 > retail_total);
-    CHECK(extended150 < extended.progression.exp_ceiling);
-    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, 150, &extended) == 0U);
-    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, 149, &extended) > 0U);
+    const uint32_t extended_total =
+        ProgressionTotalExpForLevel(CHAR_INDEX_RYU, kExtendedMaxLevel, &extended);
+    CHECK(extended_total > retail_total);
+    CHECK(extended_total < extended.progression.exp_ceiling);
+    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, kExtendedMaxLevel, &extended) == 0U);
+    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, kExtendedMaxLevel - 1, &extended) > 0U);
 
-    const int probe_levels[] = {2, 50, 99, 100, 120, 150};
+    const int probe_levels[] = {2,
+                                kProbeMidLevel,
+                                retail_levels,
+                                retail_levels + 1,
+                                kExtendedMaxLevel - 30,
+                                kExtendedMaxLevel};
     for (unsigned i = 0; i < sizeof(probe_levels) / sizeof(probe_levels[0]); ++i)
     {
         const int level = probe_levels[i];
@@ -397,23 +446,38 @@ static bool CheckProgression(void)
         }
     }
 
-    CHECK(ProgressionApplyStatCap(999, &extended, PROGRESSION_STAT_POWER) == 999);
-    CHECK(ProgressionApplyStatCap(1999, &extended, PROGRESSION_STAT_POWER) == 1749);
-    CHECK(ProgressionApplyStatCap(10000, &extended, PROGRESSION_STAT_POWER) == 2999);
-    CHECK(ProgressionApplyStatCap(10000, &extended, PROGRESSION_STAT_HP) == 2999);
+    const int ext_soft = extended.progression.stat_soft_cap;
+    CHECK(ProgressionApplyStatCap(ext_soft, &extended, PROGRESSION_STAT_POWER) == ext_soft);
+    CHECK(ProgressionApplyStatCap(ext_soft + 1000, &extended, PROGRESSION_STAT_POWER) ==
+          ext_soft + 1000 * extended.progression.post_cap_efficiency_pct / 100);
+    CHECK(ProgressionApplyStatCap(ext_soft + 10000, &extended, PROGRESSION_STAT_POWER) ==
+          extended.progression.stat_hard_cap);
+    CHECK(ProgressionApplyStatCap(ext_soft + 10000, &extended, PROGRESSION_STAT_HP) ==
+          extended.progression.hp_cap);
 
     FormulaProfile unbounded;
     FormulaProfileLoadPreset(&unbounded, FORMULA_PRESET_UNBOUNDED);
-    CHECK(unbounded.progression.max_level == 255);
-    CHECK(ProgressionApplyStatCap(1999, &unbounded, PROGRESSION_STAT_POWER) == 1499);
-    CHECK(ProgressionApplyStatCap(100000, &unbounded, PROGRESSION_STAT_POWER) == 4999);
-    CHECK(ProgressionApplyStatCap(100000, &unbounded, PROGRESSION_STAT_HP) == 9999);
-    CHECK(ProgressionApplyStatCap(100000, &unbounded, PROGRESSION_STAT_AP) == 9999);
-    const uint32_t unbounded255 = ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 255, &unbounded);
-    CHECK(unbounded255 < unbounded.progression.exp_ceiling);
-    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, 254, &unbounded) > 0U);
-    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, 254, &unbounded) > 0U);
-    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, 255, &unbounded) == 0U);
+    CHECK(unbounded.progression.max_level == UINT8_MAX);
+    CHECK(unbounded.progression.stat_hard_cap == kUnboundedStatCap);
+    CHECK(unbounded.progression.hp_cap == kUnboundedHpCap);
+    CHECK(unbounded.progression.ap_cap == kUnboundedApCap);
+    const int unbounded_soft = unbounded.progression.stat_soft_cap;
+    CHECK(ProgressionApplyStatCap(unbounded_soft + 1000, &unbounded, PROGRESSION_STAT_POWER) ==
+          unbounded_soft + 1000 * unbounded.progression.post_cap_efficiency_pct / 100);
+    CHECK(ProgressionApplyStatCap(unbounded_soft + 100000, &unbounded, PROGRESSION_STAT_POWER) ==
+          unbounded.progression.stat_hard_cap);
+    CHECK(ProgressionApplyStatCap(unbounded_soft + 100000, &unbounded, PROGRESSION_STAT_HP) ==
+          unbounded.progression.hp_cap);
+    CHECK(ProgressionApplyStatCap(unbounded_soft + 100000, &unbounded, PROGRESSION_STAT_AP) ==
+          unbounded.progression.ap_cap);
+    const uint32_t unbounded_total =
+        ProgressionTotalExpForLevel(CHAR_INDEX_RYU, unbounded.progression.max_level, &unbounded);
+    CHECK(unbounded_total < unbounded.progression.exp_ceiling);
+    CHECK(ProgressionRowExp(CHAR_INDEX_RYU, unbounded.progression.max_level - 1, &unbounded) > 0U);
+    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, unbounded.progression.max_level - 1, &unbounded) >
+          0U);
+    CHECK(ProgressionNextLevelExp(CHAR_INDEX_RYU, unbounded.progression.max_level, &unbounded) ==
+          0U);
     return true;
 }
 
@@ -422,55 +486,63 @@ static bool CheckPartyEditorProfileIntegration(void)
     ResetAllSaveState();
     FormulaProfile retail;
     FormulaProfileLoadPreset(&retail, FORMULA_PRESET_RETAIL);
+    const int retail_levels = retail.progression.max_level;
     CHECK(PartyEditorSetFormulaProfile(&retail) == 1);
-    CHECK(PartyEditorLevelCap() == 99);
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 99) == 1);
+    CHECK(PartyEditorLevelCap() == retail_levels);
+    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, retail_levels) == 1);
     const Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
-    const Stats retail99 = ryu->base;
-    const uint32_t retail99_exp = ryu->exp;
-    CHECK(retail99_exp == ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 99, &retail));
+    const Stats retail_max = ryu->base;
+    const uint32_t retail_max_exp = ryu->exp;
+    CHECK(retail_max_exp == ProgressionTotalExpForLevel(CHAR_INDEX_RYU, retail_levels, &retail));
     CHECK(Bof3PartyEditorNextLevelExp(CHAR_INDEX_RYU) == 0U);
 
     FormulaProfile extended;
     FormulaProfileLoadPreset(&extended, FORMULA_PRESET_EXTENDED);
     CHECK(PartyEditorSetFormulaProfile(&extended) == 1);
-    CHECK(PartyEditorLevelCap() == 150);
+    CHECK(PartyEditorLevelCap() == extended.progression.max_level);
     FormulaProfile loaded;
     CHECK(PartyEditorGetFormulaProfile(&loaded) == 1);
     CHECK(memcmp(&loaded, &extended, sizeof(loaded)) == 0);
 
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 120) == 1);
-    CHECK(ryu->level == 120);
-    CHECK(ryu->exp == ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 120, &extended));
-    CHECK(ryu->exp > retail99_exp);
-    CHECK(ryu->base.max_hp >= retail99.max_hp);
-    CHECK(ryu->base.max_ap >= retail99.max_ap);
-    CHECK(ryu->base.power >= retail99.power);
-    CHECK(ryu->base.defense >= retail99.defense);
-    CHECK(ryu->base.agility >= retail99.agility);
-    CHECK(ryu->base.intelligence >= retail99.intelligence);
+    const int extended_probe = extended.progression.max_level - 30;
+    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, extended_probe) == 1);
+    CHECK(ryu->level == (u8)extended_probe);
+    CHECK(ryu->exp == ProgressionTotalExpForLevel(CHAR_INDEX_RYU, extended_probe, &extended));
+    CHECK(ryu->exp > retail_max_exp);
+    CHECK(ryu->base.max_hp >= retail_max.max_hp);
+    CHECK(ryu->base.max_ap >= retail_max.max_ap);
+    CHECK(ryu->base.power >= retail_max.power);
+    CHECK(ryu->base.defense >= retail_max.defense);
+    CHECK(ryu->base.agility >= retail_max.agility);
+    CHECK(ryu->base.intelligence >= retail_max.intelligence);
     CHECK(ryu->base.max_hp <= extended.progression.hp_cap);
     CHECK(ryu->base.power <= extended.progression.stat_hard_cap);
 
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 500) == 1);
-    CHECK(ryu->level == 150);
-    CHECK(ryu->exp == ProgressionTotalExpForLevel(CHAR_INDEX_RYU, 150, &extended));
+    const int clamp_target = extended.progression.max_level + 100;
+    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, clamp_target) == 1);
+    CHECK(ryu->level == (u8)extended.progression.max_level);
+    CHECK(ryu->exp ==
+          ProgressionTotalExpForLevel(CHAR_INDEX_RYU, extended.progression.max_level, &extended));
     CHECK(ryu->base.max_hp <= extended.progression.hp_cap);
 
+    const int32_t over_cap = extended.progression.stat_hard_cap + 5000;
     Bof3PartyEditorEdit edit = {
-        .base_hp = 5000,
-        .base_ap = 5000,
-        .base_power = 5000,
-        .base_defense = 5000,
-        .base_agility = 5000,
-        .base_intelligence = 5000,
+        .base_hp = over_cap,
+        .base_ap = over_cap,
+        .base_power = over_cap,
+        .base_defense = over_cap,
+        .base_agility = over_cap,
+        .base_intelligence = over_cap,
         .master_id = -1,
         .master_level = 0,
     };
     CHECK(Bof3PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
-    CHECK(ryu->base.max_hp == 2999 && ryu->base.max_ap == 2999);
-    CHECK(ryu->base.power == 2999 && ryu->base.defense == 2999);
-    CHECK(ryu->base.agility == 2999 && ryu->base.intelligence == 2999);
+    CHECK(ryu->base.max_hp == extended.progression.hp_cap &&
+          ryu->base.max_ap == extended.progression.ap_cap);
+    CHECK(ryu->base.power == extended.progression.stat_hard_cap &&
+          ryu->base.defense == extended.progression.stat_hard_cap);
+    CHECK(ryu->base.agility == extended.progression.stat_hard_cap &&
+          ryu->base.intelligence == extended.progression.stat_hard_cap);
 
     FormulaProfile invalid;
     FormulaProfileLoadPreset(&invalid, FORMULA_PRESET_RETAIL);
@@ -479,31 +551,101 @@ static bool CheckPartyEditorProfileIntegration(void)
     CHECK(PartyEditorSetFormulaProfile(&invalid) == 0);
     CHECK(PartyEditorGetFormulaProfile(&loaded) == 1);
     CHECK(memcmp(&loaded, &extended, sizeof(loaded)) == 0);
-    CHECK(PartyEditorLevelCap() == 150);
+    CHECK(PartyEditorLevelCap() == extended.progression.max_level);
 
     CHECK(PartyEditorSetFormulaProfile(0) == 1);
-    CHECK(PartyEditorLevelCap() == 99);
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 150) == 1);
-    CHECK(ryu->level == 99);
-    CHECK(ryu->exp == retail99_exp);
-    CHECK(ryu->base.max_hp == retail99.max_hp);
-    CHECK(ryu->base.max_ap == retail99.max_ap);
-    CHECK(ryu->base.power == retail99.power);
-    CHECK(ryu->base.defense == retail99.defense);
-    CHECK(ryu->base.agility == retail99.agility);
-    CHECK(ryu->base.intelligence == retail99.intelligence);
+    CHECK(PartyEditorLevelCap() == retail_levels);
+    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, extended.progression.max_level + 1) == 1);
+    CHECK(ryu->level == (u8)retail_levels);
+    CHECK(ryu->exp == retail_max_exp);
+    CHECK(ryu->base.max_hp == retail_max.max_hp);
+    CHECK(ryu->base.max_ap == retail_max.max_ap);
+    CHECK(ryu->base.power == retail_max.power);
+    CHECK(ryu->base.defense == retail_max.defense);
+    CHECK(ryu->base.agility == retail_max.agility);
+    CHECK(ryu->base.intelligence == retail_max.intelligence);
     CHECK(PartyEditorGetFormulaProfile(0) == 0);
+    return true;
+}
+
+static bool CheckCanonicalValuesAndHooks(void)
+{
+    const FormulaCanonicalCounts* counts = FormulaCanonicalCountsGet();
+    CHECK(counts != 0);
+    CHECK(counts->growth_character_count == LEVEL_GROWTH_CHARACTER_COUNT);
+    CHECK(counts->growth_level_count == LEVEL_GROWTH_LEVEL_COUNT);
+    CHECK(counts->ability_count == ABILITY_COUNT);
+    CHECK(counts->character_ability_count == CHARACTER_ABILITY_COUNT);
+    CHECK(counts->character_count == CHAR_INDEX_COUNT);
+    CHECK(counts->item_stack_max == ITEM_STACK_MAX);
+    CHECK(FormulaCanonicalAbilityCount() == ABILITY_COUNT);
+    CHECK(FormulaCanonicalLevelGrowthRowSize() == (int)sizeof(LevelGrowth));
+    CHECK(FormulaLevelGrowthTable() == (const void*)&g_LevelGrowth[0][0]);
+
+    static const char* const keys[FORMULA_LIMIT_COUNT] = {
+        "hp", "ap", "stat", "level", "damage", "zenny", "exp", "stack",
+    };
+    for (int i = 0; i < FORMULA_LIMIT_COUNT; ++i)
+    {
+        CHECK(FormulaLimitKey((FormulaLimit)i) != 0);
+        CHECK(strcmp(FormulaLimitKey((FormulaLimit)i), keys[i]) == 0);
+        CHECK(FormulaLimitDefault((FormulaLimit)i) > 0);
+    }
+    CHECK(FormulaLimitKey(FORMULA_LIMIT_COUNT) == 0);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_COUNT) == 0);
+    CHECK(FormulaLimitHook(FORMULA_LIMIT_COUNT) == 0);
+    FormulaLimitDefaultsGet(0);
+    FormulaLimitHooksGet(0);
+
+    FormulaProfile retail;
+    FormulaProfileLoadPreset(&retail, FORMULA_PRESET_RETAIL);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_LEVEL) == counts->growth_level_count);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_STACK) == counts->item_stack_max);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_HP) == retail.progression.hp_cap);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_AP) == retail.progression.ap_cap);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_STAT) == retail.progression.stat_hard_cap);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_EXP) == (int32_t)retail.progression.exp_ceiling);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_ZENNY) == retail.economy.shop_max_price);
+
+    FormulaLimitValues defaults;
+    FormulaLimitValues hooks;
+    memset(&defaults, 0xA5, sizeof(defaults));
+    memset(&hooks, 0xA5, sizeof(hooks));
+    FormulaLimitDefaultsGet(&defaults);
+    FormulaLimitHooksGet(&hooks);
+    for (int i = 0; i < FORMULA_LIMIT_COUNT; ++i)
+    {
+        CHECK(defaults.values[i] == FormulaLimitDefault((FormulaLimit)i));
+        CHECK(hooks.values[i] == defaults.values[i]);
+    }
+
+    const int overridden_hp = defaults.values[FORMULA_LIMIT_HP] + 235;
+    CHECK(FormulaTestSetHookCap("hp", overridden_hp) == 1);
+    CHECK(FormulaLimitHook(FORMULA_LIMIT_HP) == overridden_hp);
+    CHECK(FormulaLimitDefault(FORMULA_LIMIT_HP) == defaults.values[FORMULA_LIMIT_HP]);
+    CHECK(FormulaLimitHook(FORMULA_LIMIT_AP) == defaults.values[FORMULA_LIMIT_AP]);
+    FormulaLimitHooksGet(&hooks);
+    CHECK(hooks.values[FORMULA_LIMIT_HP] == overridden_hp);
+    CHECK(hooks.values[FORMULA_LIMIT_AP] == defaults.values[FORMULA_LIMIT_AP]);
+    CHECK(FormulaTestClearHookCap("hp") == 1);
+    CHECK(FormulaLimitHook(FORMULA_LIMIT_HP) == defaults.values[FORMULA_LIMIT_HP]);
+    CHECK(FormulaTestSetHookCap(0, 1) == 0);
+    CHECK(FormulaTestClearHookCap(0) == 0);
     return true;
 }
 
 static bool CheckAbilityManifest(void)
 {
     CHECK(AbilityScalingValidate() == 1);
+    const int count = AbilityScalingCount();
+    const FormulaCanonicalCounts* counts = FormulaCanonicalCountsGet();
+    CHECK(count == counts->ability_count);
+    CHECK(count == ABILITY_COUNT);
     CHECK(AbilityScalingSpecFor(0) == 0);
-    CHECK(AbilityScalingSpecFor(ABILITY_SCALING_COUNT) == 0);
+    CHECK(AbilityScalingSpecFor(count) == 0);
     CHECK(AbilityScalingCategoryFor(0) == -1);
-    CHECK(AbilityScalingCategoryFor(ABILITY_SCALING_COUNT) == -1);
-    for (int id = 1; id < ABILITY_SCALING_COUNT; ++id)
+    CHECK(AbilityScalingCategoryFor(count) == -1);
+    for (int id = 1; id < count; ++id)
     {
         const AbilityScalingSpec* spec = AbilityScalingSpecFor(id);
         CHECK(spec != 0);
@@ -512,81 +654,84 @@ static bool CheckAbilityManifest(void)
         CHECK(spec->primary_stat < SCALING_STAT_COUNT);
         CHECK(spec->secondary_stat < SCALING_STAT_COUNT);
         CHECK(AbilityScalingCategoryFor(id) == (int)spec->category);
+        FormulaCanonicalAbility canonical;
+        CHECK(FormulaCanonicalAbilityInfo(id, &canonical) == 1);
     }
 
-    const AbilityScalingSpec* heal = AbilityScalingSpecFor(70);
+    const AbilityScalingSpec* heal = AbilityScalingSpecFor(ABILITY_HEAL);
     CHECK(heal != 0 && heal->category == ABILITY_CAT_HEAL);
     CHECK((heal->flags & ABILITY_FLAG_HEAL) != 0U);
     CHECK(heal->primary_stat == SCALING_STAT_INTELLIGENCE);
     CHECK(heal->secondary_stat == SCALING_STAT_MAX_HP);
 
-    const AbilityScalingSpec* flare = AbilityScalingSpecFor(91);
+    const AbilityScalingSpec* flare = AbilityScalingSpecFor(ABILITY_FLARE);
     CHECK(flare != 0 && flare->category == ABILITY_CAT_ATTACK);
     CHECK(flare->primary_stat == SCALING_STAT_INTELLIGENCE);
     CHECK(flare->secondary_stat == SCALING_STAT_LEVEL);
-    CHECK(AbilityScalingSpecFor(114) != 0 &&
-          AbilityScalingSpecFor(114)->category == ABILITY_CAT_ATTACK);
-    CHECK(AbilityScalingSpecFor(193) != 0 &&
-          AbilityScalingSpecFor(193)->category == ABILITY_CAT_ATTACK);
+    CHECK(AbilityScalingSpecFor(ABILITY_FIRE_WHIP) != 0 &&
+          AbilityScalingSpecFor(ABILITY_FIRE_WHIP)->category == ABILITY_CAT_ATTACK);
+    CHECK(AbilityScalingSpecFor(ABILITY_FLARE_SKILL) != 0 &&
+          AbilityScalingSpecFor(ABILITY_FLARE_SKILL)->category == ABILITY_CAT_ATTACK);
 
-    const AbilityScalingSpec* mind_sword = AbilityScalingSpecFor(6);
+    const AbilityScalingSpec* mind_sword = AbilityScalingSpecFor(ABILITY_MIND_SWORD);
     CHECK(mind_sword != 0 && mind_sword->category == ABILITY_CAT_HYBRID_PHYSICAL);
     CHECK(mind_sword->primary_stat == SCALING_STAT_INTELLIGENCE);
     CHECK(mind_sword->secondary_stat == SCALING_STAT_POWER);
     CHECK((mind_sword->flags & ABILITY_FLAG_DAMAGE) != 0U);
-    const AbilityScalingSpec* snap = AbilityScalingSpecFor(13);
+    const AbilityScalingSpec* snap = AbilityScalingSpecFor(ABILITY_SNAP);
     CHECK(snap != 0 && snap->category == ABILITY_CAT_HYBRID_PHYSICAL);
     CHECK((snap->flags & ABILITY_FLAG_PHYSICAL) != 0U);
 
-    CHECK(AbilityScalingSpecFor(105) != 0 &&
-          AbilityScalingSpecFor(105)->category == ABILITY_CAT_INSTANT_DEATH);
-    CHECK(AbilityScalingSpecFor(106) != 0 &&
-          AbilityScalingSpecFor(106)->category == ABILITY_CAT_INSTANT_DEATH);
-    CHECK(AbilityScalingSpecFor(78) != 0 &&
-          AbilityScalingSpecFor(78)->category == ABILITY_CAT_DRAIN_AP);
-    CHECK(AbilityScalingSpecFor(79) != 0 &&
-          AbilityScalingSpecFor(79)->category == ABILITY_CAT_DRAIN_HP);
-    CHECK(AbilityScalingSpecFor(183) != 0 &&
-          AbilityScalingSpecFor(183)->category == ABILITY_CAT_DRAIN_HP);
-    CHECK(AbilityScalingSpecFor(46) != 0 &&
-          AbilityScalingSpecFor(46)->category == ABILITY_CAT_BREATH);
-    CHECK(AbilityScalingSpecFor(120) != 0 &&
-          AbilityScalingSpecFor(120)->category == ABILITY_CAT_BREATH);
-    CHECK((AbilityScalingSpecFor(120)->flags & ABILITY_FLAG_DRAGON_GENE) != 0U);
-    CHECK(AbilityScalingSpecFor(218) != 0 &&
-          AbilityScalingSpecFor(218)->category == ABILITY_CAT_BREATH);
-    CHECK(AbilityScalingSpecFor(222) != 0 &&
-          AbilityScalingSpecFor(222)->category == ABILITY_CAT_DRAGON);
-    CHECK(AbilityScalingSpecFor(139) != 0 &&
-          AbilityScalingSpecFor(139)->category == ABILITY_CAT_STATUS);
-    CHECK((AbilityScalingSpecFor(139)->flags & ABILITY_FLAG_PHYSICAL) != 0U);
-    CHECK(AbilityScalingSpecFor(152) != 0 &&
-          AbilityScalingSpecFor(152)->category == ABILITY_CAT_STATUS);
-    CHECK((AbilityScalingSpecFor(152)->flags & ABILITY_FLAG_HEAL) != 0U);
-    CHECK(AbilityScalingSpecFor(161) != 0 &&
-          AbilityScalingSpecFor(161)->category == ABILITY_CAT_PERCENT_HP);
-    CHECK((AbilityScalingSpecFor(161)->flags & ABILITY_FLAG_PHYSICAL) != 0U);
-    CHECK(AbilityScalingSpecFor(162) != 0 &&
-          AbilityScalingSpecFor(162)->category == ABILITY_CAT_HEAL);
-    CHECK(AbilityScalingSpecFor(168) != 0 &&
-          AbilityScalingSpecFor(168)->category == ABILITY_CAT_HEAL);
-    CHECK((AbilityScalingSpecFor(168)->flags & ABILITY_FLAG_CLEANSE) != 0U);
-    CHECK(AbilityScalingSpecFor(158) != 0 &&
-          AbilityScalingSpecFor(158)->category == ABILITY_CAT_UTILITY);
-    CHECK(AbilityScalingSpecFor(216) != 0 &&
-          AbilityScalingSpecFor(216)->category == ABILITY_CAT_UTILITY);
-    CHECK((AbilityScalingSpecFor(216)->flags & ABILITY_FLAG_STEAL) != 0U);
-    CHECK(AbilityScalingSpecFor(149) != 0 &&
-          AbilityScalingSpecFor(149)->category == ABILITY_CAT_UTILITY);
-    CHECK(AbilityScalingSpecFor(179) != 0 &&
-          AbilityScalingSpecFor(179)->category == ABILITY_CAT_CLEANSE);
+    CHECK(AbilityScalingSpecFor(ABILITY_KYRIE) != 0 &&
+          AbilityScalingSpecFor(ABILITY_KYRIE)->category == ABILITY_CAT_INSTANT_DEATH);
+    CHECK(AbilityScalingSpecFor(ABILITY_DEATH) != 0 &&
+          AbilityScalingSpecFor(ABILITY_DEATH)->category == ABILITY_CAT_INSTANT_DEATH);
+    CHECK(AbilityScalingSpecFor(ABILITY_LEECH_POWER) != 0 &&
+          AbilityScalingSpecFor(ABILITY_LEECH_POWER)->category == ABILITY_CAT_DRAIN_AP);
+    CHECK(AbilityScalingSpecFor(ABILITY_DRAIN) != 0 &&
+          AbilityScalingSpecFor(ABILITY_DRAIN)->category == ABILITY_CAT_DRAIN_HP);
+    CHECK(AbilityScalingSpecFor(ABILITY_DRAIN_SKILL) != 0 &&
+          AbilityScalingSpecFor(ABILITY_DRAIN_SKILL)->category == ABILITY_CAT_DRAIN_HP);
+    CHECK(AbilityScalingSpecFor(ABILITY_FIREBREATH) != 0 &&
+          AbilityScalingSpecFor(ABILITY_FIREBREATH)->category == ABILITY_CAT_BREATH);
+    CHECK(AbilityScalingSpecFor(ABILITY_WHELP_BREATH) != 0 &&
+          AbilityScalingSpecFor(ABILITY_WHELP_BREATH)->category == ABILITY_CAT_BREATH);
+    CHECK((AbilityScalingSpecFor(ABILITY_WHELP_BREATH)->flags & ABILITY_FLAG_DRAGON_GENE) != 0U);
+    CHECK(AbilityScalingSpecFor(ABILITY_AURA_BREATH) != 0 &&
+          AbilityScalingSpecFor(ABILITY_AURA_BREATH)->category == ABILITY_CAT_BREATH);
+    CHECK(AbilityScalingSpecFor(ABILITY_COMBUSTION) != 0 &&
+          AbilityScalingSpecFor(ABILITY_COMBUSTION)->category == ABILITY_CAT_DRAGON);
+    CHECK(AbilityScalingSpecFor(ABILITY_PARALYZER) != 0 &&
+          AbilityScalingSpecFor(ABILITY_PARALYZER)->category == ABILITY_CAT_STATUS);
+    CHECK((AbilityScalingSpecFor(ABILITY_PARALYZER)->flags & ABILITY_FLAG_PHYSICAL) != 0U);
+    CHECK(AbilityScalingSpecFor(ABILITY_SNOOZE) != 0 &&
+          AbilityScalingSpecFor(ABILITY_SNOOZE)->category == ABILITY_CAT_STATUS);
+    CHECK((AbilityScalingSpecFor(ABILITY_SNOOZE)->flags & ABILITY_FLAG_HEAL) != 0U);
+    CHECK(AbilityScalingSpecFor(ABILITY_TIMED_BLOW) != 0 &&
+          AbilityScalingSpecFor(ABILITY_TIMED_BLOW)->category == ABILITY_CAT_PERCENT_HP);
+    CHECK((AbilityScalingSpecFor(ABILITY_TIMED_BLOW)->flags & ABILITY_FLAG_PHYSICAL) != 0U);
+    CHECK(AbilityScalingSpecFor(ABILITY_TRANSFER) != 0 &&
+          AbilityScalingSpecFor(ABILITY_TRANSFER)->category == ABILITY_CAT_HEAL);
+    CHECK(AbilityScalingSpecFor(ABILITY_CURE) != 0 &&
+          AbilityScalingSpecFor(ABILITY_CURE)->category == ABILITY_CAT_HEAL);
+    CHECK((AbilityScalingSpecFor(ABILITY_CURE)->flags & ABILITY_FLAG_CLEANSE) != 0U);
+    CHECK(AbilityScalingSpecFor(ABILITY_CHARM) != 0 &&
+          AbilityScalingSpecFor(ABILITY_CHARM)->category == ABILITY_CAT_UTILITY);
+    CHECK(AbilityScalingSpecFor(ABILITY_STEAL) != 0 &&
+          AbilityScalingSpecFor(ABILITY_STEAL)->category == ABILITY_CAT_UTILITY);
+    CHECK((AbilityScalingSpecFor(ABILITY_STEAL)->flags & ABILITY_FLAG_STEAL) != 0U);
+    CHECK(AbilityScalingSpecFor(ABILITY_DOUSE) != 0 &&
+          AbilityScalingSpecFor(ABILITY_DOUSE)->category == ABILITY_CAT_UTILITY);
+    CHECK(AbilityScalingSpecFor(ABILITY_PURIFY_SKILL) != 0 &&
+          AbilityScalingSpecFor(ABILITY_PURIFY_SKILL)->category == ABILITY_CAT_CLEANSE);
     return true;
 }
 
 int main(void)
 {
-    return CheckPresets() && CheckMagicScaling() && CheckFieldRegen() && CheckChanceAndEconomyHelpers() &&
-                   CheckProgression() && CheckPartyEditorProfileIntegration() && CheckAbilityManifest()
+    return CheckPresets() && CheckCanonicalValuesAndHooks() && CheckMagicScaling() &&
+                   CheckFieldRegen() && CheckChanceAndEconomyHelpers() && CheckProgression() &&
+                   CheckPartyEditorProfileIntegration() && CheckAbilityManifest()
                ? 0
                : 1;
 }

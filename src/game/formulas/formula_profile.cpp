@@ -1,12 +1,145 @@
 // Implements the C ABI declared in formula_profile.h with C++ internals.
 #include "formula_profile.h"
 
+#include "formula_values.h"
+
 #include <algorithm>
 #include <climits>
 #include <cstdint>
+#include <limits>
 
 namespace
 {
+
+constexpr int32_t kPercentUnit = 100; // percent denominator and stat points per +100%
+constexpr int32_t kFullEfficiencyPct = 100;
+constexpr int32_t kZero = 0;
+constexpr int32_t kNeutralPercent = 100;
+constexpr int32_t kNeutralRuleMinPercent = 25;
+constexpr int32_t kNeutralRuleMaxPercent = 40000;
+constexpr int32_t kVanillaIntPer100 = 100;
+
+/* Schema bounds for profile repair/validation. They protect ABI integer widths, not game balance.
+ */
+constexpr int32_t kLevelSchemaMin = 1;
+constexpr int32_t kLevelSchemaMax = std::numeric_limits<uint8_t>::max(); // Character.level is u8
+constexpr uint32_t kExpCeilingSchemaMin = 1U;
+constexpr uint32_t kExpCeilingSchemaMax = 2'000'000'000U; // stay within hook's signed 32-bit API
+constexpr uint32_t kExtendedExpComponentSchemaMax = 1'000'000'000U; // avoids u32 row-cost wrap
+constexpr int32_t kStatCapSchemaMin = 1;
+constexpr int32_t kStatCapSchemaMax = std::numeric_limits<uint16_t>::max(); // stat fields are u16
+constexpr int32_t kApCapSchemaMin = 0;
+constexpr int32_t kHpCapSchemaMin = 1;
+constexpr int32_t kEfficiencySchemaMin = 0;
+constexpr int32_t kEfficiencySchemaMax = 100;
+constexpr int32_t kRulePercentSchemaMax = 100000; // 1000x ceiling
+constexpr int32_t kRuleMinPercentSchemaMin = 1;
+constexpr int32_t kTermPer100SchemaLimit = 1000; // +-1000 percentage points per 100 stat
+constexpr int32_t kRuleSoftCapSchemaMin = 0;
+constexpr int32_t kRegenIntervalSchemaMax = 100000;
+constexpr int32_t kRegenRateBpSchemaMax = 100000; // up to 1000% of max per tick
+constexpr int32_t kMinFlatSchemaMax = std::numeric_limits<uint16_t>::max();
+constexpr int32_t kPityMaxMissesSchemaMax = 1000;
+constexpr int32_t kDropPityStepSchemaMax = std::numeric_limits<uint8_t>::max(); // roll is 0..255
+constexpr int32_t kStealPityStepSchemaMax = 1 << 8; // 1/256 odds units
+constexpr int32_t kLearnShiftStepSchemaMax = 8;
+constexpr int32_t kBitShiftSchemaMax = std::numeric_limits<int32_t>::digits - 1;
+constexpr int32_t kEscapeDoubleSchemaMax = 1;
+constexpr int32_t kApCostPercentSchemaMax = 1000; // up to 1000%
+constexpr int32_t kApCostCapSchemaMax = std::numeric_limits<uint8_t>::max(); // cost field is u8
+constexpr int32_t kShopPercentSchemaMin = 1;
+constexpr int32_t kShopPercentSchemaMax = 10000; // 1..10000%
+constexpr int32_t kShopMinPriceSchemaMin = 1;
+constexpr int32_t kEncounterRateSchemaMax = 1000; // 0..1000%
+
+/* Deliberate formula-policy tuning. None of these are canonical game values; they are the named
+ * rationale for what each preset chooses. */
+constexpr uint32_t kExtendedExpBaseDefault = std::numeric_limits<uint16_t>::max(); // u16 row cap
+constexpr uint32_t kExtendedExpStepTuning = 4096U; // cost added each level beyond the table
+
+constexpr int32_t kBalancedIntSoftCap = 250; // taper starts at typical endgame INT
+constexpr int32_t kBalancedPostCapEfficiencyPct = 50;
+constexpr int32_t kBalancedMinMagicPercent = 50;
+constexpr int32_t kBalancedMaxMagicPercent = 1000;
+constexpr int32_t kBalancedMaxControlPercent = 500;
+
+constexpr int32_t kExtendedMaxLevel = 150;
+constexpr uint32_t kExtendedExpCeiling = 25'000'000U;
+constexpr int32_t kExtendedPostCapEfficiencyPct = 75;
+constexpr int32_t kExtendedStatHardCap = 2999;
+constexpr int32_t kExtendedRuleMinPercent = 50;
+constexpr int32_t kExtendedPostCapIntEfficiencyPct = 60;
+constexpr int32_t kExtendedControlIntPer100 = 25;
+constexpr int32_t kExtendedControlMaxPercent = 300;
+constexpr int32_t kExtendedDrainHpIntPer100 = 50;
+constexpr int32_t kExtendedDrainHpMaxPercent = 400;
+constexpr int32_t kDrainApIntPer100 = 25;
+constexpr int32_t kDrainApMaxPercent = 300;
+constexpr int32_t kLevelPer100Five = 5;
+constexpr int32_t kLevelPer100Ten = 10;
+constexpr int32_t kExtendedPercentHpMaxPercent = 150;
+constexpr int32_t kExtendedInstantDeathIntPer100 = 25;
+constexpr int32_t kExtendedInstantDeathMaxPercent = 200;
+constexpr int32_t kExtendedBreathMaxPercent = 200;
+constexpr int32_t kHybridLevelPer100 = 5;
+constexpr int32_t kHybridMaxPercent = 150;
+constexpr int32_t kReviveIntPer100 = 25;
+constexpr int32_t kReviveMaxPercent = 200;
+
+constexpr int32_t kUnboundedMaxLevel = kLevelSchemaMax;
+constexpr uint32_t kUnboundedExpCeiling = 99'999'999U;
+constexpr int32_t kUnboundedPostCapEfficiencyPct = 50;
+constexpr int32_t kUnboundedStatHardCap = 4999;
+constexpr int32_t kUnboundedHpCap = 9999;
+constexpr int32_t kUnboundedApCap = 9999;
+constexpr int32_t kUnboundedAttackMaxPercent = 2000;
+constexpr int32_t kUnboundedControlIntPer100 = 50;
+constexpr int32_t kUnboundedControlMaxPercent = 400;
+constexpr int32_t kUnboundedDrainHpIntPer100 = 75;
+constexpr int32_t kUnboundedDrainHpMaxPercent = 500;
+constexpr int32_t kUnboundedDrainApMaxPercent = 300;
+constexpr int32_t kUnboundedPercentHpMaxPercent = 250;
+constexpr int32_t kUnboundedInstantDeathIntPer100 = 30;
+constexpr int32_t kUnboundedInstantDeathMaxPercent = 250;
+constexpr int32_t kUnboundedBreathMaxPercent = 250;
+constexpr int32_t kUnboundedMaxHpPer100 = 10;
+constexpr int32_t kUnboundedAgilityPer100 = 10;
+constexpr int32_t kUnboundedMinPercent = 50;
+constexpr int32_t kControlNeutralMinPercent = 100;
+constexpr int32_t kControlNeutralMaxPercent = 100;
+
+constexpr int32_t kBasisPointsOnePercent = SCALING_BASIS_POINTS / kPercentUnit;
+constexpr int32_t kBasisPointsHalfPercent = kBasisPointsOnePercent / 2;
+constexpr int32_t kBasisPointsTwoPercent = 2 * kBasisPointsOnePercent;
+constexpr int32_t kBasisPointsFivePercent = 5 * kBasisPointsOnePercent;
+constexpr int32_t kRegenMinFlat = 1;
+constexpr int32_t kBalancedHpRegenIntervalSteps = 10;
+constexpr int32_t kBalancedApRegenIntervalSteps = 20;
+constexpr int32_t kExtendedHpRegenIntervalSteps = 8;
+constexpr int32_t kExtendedApRegenIntervalSteps = 16;
+constexpr int32_t kUnboundedHpRegenIntervalSteps = 5;
+constexpr int32_t kUnboundedApRegenIntervalSteps = 10;
+
+constexpr int32_t kBalancedDropPityStep = 4;
+constexpr int32_t kBalancedDropPityMaxMisses = 12;
+constexpr int32_t kBalancedStealPityStep = 32;
+constexpr int32_t kBalancedStealPityMaxMisses = 6;
+constexpr int32_t kLearnPityShiftStep = 1;
+constexpr int32_t kBalancedLearnPityMaxShift = 4;
+constexpr int32_t kExtendedDropPityStep = 6;
+constexpr int32_t kExtendedDropPityMaxMisses = 10;
+constexpr int32_t kExtendedStealPityStep = 48;
+constexpr int32_t kExtendedStealPityMaxMisses = 5;
+constexpr int32_t kExtendedLearnPityMaxShift = 6;
+constexpr int32_t kUnboundedDropPityStep = 8;
+constexpr int32_t kUnboundedDropPityMaxMisses = 8;
+constexpr int32_t kUnboundedStealPityStep = 64;
+constexpr int32_t kUnboundedStealPityMaxMisses = 4;
+constexpr int32_t kUnboundedLearnPityMaxShift = 7;
+constexpr int32_t kEscapeDoubleChanceEnabled = 1;
+
+constexpr int32_t kEconomyNeutralPercent = 100;
+constexpr int32_t kShopMinPriceDefault = 1;
 
 int32_t ClampI32(int32_t value, int32_t low, int32_t high)
 {
@@ -18,16 +151,16 @@ int32_t ClampI64ToI32(int64_t value, int32_t low, int32_t high)
     return static_cast<int32_t>(std::clamp<int64_t>(value, low, high));
 }
 
-static void SetRule(MagicScaleRule* rule, int enabled, int32_t base_percent, uint8_t stat1,
-                    int32_t per1, uint8_t stat2, int32_t per2, int32_t min_percent,
-                    int32_t max_percent, int32_t soft_cap, int32_t post_cap_efficiency)
+void SetRule(MagicScaleRule* rule, int enabled, int32_t base_percent, ScalingStat stat1,
+             int32_t per1, ScalingStat stat2, int32_t per2, int32_t min_percent,
+             int32_t max_percent, int32_t soft_cap, int32_t post_cap_efficiency)
 {
     *rule = MagicScaleRule{};
     rule->enabled = enabled;
     rule->base_percent = base_percent;
-    rule->terms[0].stat = stat1;
+    rule->terms[0].stat = static_cast<uint8_t>(stat1);
     rule->terms[0].per_100_stat = per1;
-    rule->terms[1].stat = stat2;
+    rule->terms[1].stat = static_cast<uint8_t>(stat2);
     rule->terms[1].per_100_stat = per2;
     rule->min_percent = min_percent;
     rule->max_percent = max_percent;
@@ -35,8 +168,8 @@ static void SetRule(MagicScaleRule* rule, int enabled, int32_t base_percent, uin
     rule->post_cap_efficiency_pct = post_cap_efficiency;
 }
 
-static void SetFieldRegenRule(FieldRegenRule* rule, int enabled, int32_t interval_steps,
-                              int32_t rate_basis_points, int32_t min_flat)
+void SetFieldRegenRule(FieldRegenRule* rule, int enabled, int32_t interval_steps,
+                       int32_t rate_basis_points, int32_t min_flat)
 {
     rule->enabled = enabled;
     rule->interval_steps = interval_steps;
@@ -44,163 +177,217 @@ static void SetFieldRegenRule(FieldRegenRule* rule, int enabled, int32_t interva
     rule->min_flat = min_flat;
 }
 
-static void LoadRetail(FormulaProfile* p)
+void SetVanillaMagicRule(MagicScaleRule* rule, int32_t stat_cap)
+{
+    SetRule(rule, 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE, kVanillaIntPer100,
+            SCALING_STAT_NONE, kZero, kNeutralRuleMinPercent, kNeutralRuleMaxPercent, stat_cap,
+            kFullEfficiencyPct);
+}
+
+void LoadRetail(FormulaProfile* p)
 {
     *p = FormulaProfile{};
     p->version = FORMULA_PROFILE_VERSION;
+    const int32_t hp_cap = FormulaLimitDefault(FORMULA_LIMIT_HP);
+    const int32_t ap_cap = FormulaLimitDefault(FORMULA_LIMIT_AP);
+    const int32_t stat_cap = FormulaLimitDefault(FORMULA_LIMIT_STAT);
     p->progression = ProgressionProfile{
-        .max_level = 99,
-        .exp_ceiling = 9999999U,
-        .stat_soft_cap = 999,
-        .post_cap_efficiency_pct = 100,
-        .stat_hard_cap = 999,
-        .hp_cap = 999,
-        .ap_cap = 999,
-        .extended_exp_base = 65535U,
-        .extended_exp_step = 4096U,
+        .max_level = FormulaLimitDefault(FORMULA_LIMIT_LEVEL),
+        .exp_ceiling = static_cast<uint32_t>(FormulaLimitDefault(FORMULA_LIMIT_EXP)),
+        .stat_soft_cap = stat_cap,
+        .post_cap_efficiency_pct = kFullEfficiencyPct,
+        .stat_hard_cap = stat_cap,
+        .hp_cap = hp_cap,
+        .ap_cap = ap_cap,
+        .extended_exp_base = kExtendedExpBaseDefault,
+        .extended_exp_step = kExtendedExpStepTuning,
     };
 
-    constexpr MagicScaleRule neutral{
-        .enabled = 1,
-        .base_percent = 100,
-        .terms = {{SCALING_STAT_NONE, 0}, {SCALING_STAT_NONE, 0}, {SCALING_STAT_NONE, 0}},
-        .min_percent = 25,
-        .max_percent = 40000,
-        .stat_soft_cap = 999,
-        .post_cap_efficiency_pct = 100};
+    const MagicScaleRule neutral = {.enabled = 1,
+                                    .base_percent = kNeutralPercent,
+                                    .terms = {{SCALING_STAT_NONE, kZero},
+                                              {SCALING_STAT_NONE, kZero},
+                                              {SCALING_STAT_NONE, kZero}},
+                                    .min_percent = kNeutralRuleMinPercent,
+                                    .max_percent = kNeutralRuleMaxPercent,
+                                    .stat_soft_cap = stat_cap,
+                                    .post_cap_efficiency_pct = kFullEfficiencyPct};
     for (int i = 0; i < ABILITY_CAT_COUNT; ++i)
     {
         p->magic[i] = neutral;
     }
-    SetRule(&p->magic[ABILITY_CAT_ATTACK], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_NONE, 0, 25, 40000, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_HEAL], 1, 100, SCALING_STAT_INTELLIGENCE, 100, SCALING_STAT_NONE,
-            0, 25, 40000, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_DRAGON], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_NONE, 0, 25, 40000, 999, 100);
+    SetVanillaMagicRule(&p->magic[ABILITY_CAT_ATTACK], stat_cap);
+    SetVanillaMagicRule(&p->magic[ABILITY_CAT_HEAL], stat_cap);
+    SetVanillaMagicRule(&p->magic[ABILITY_CAT_DRAGON], stat_cap);
 
-    p->field_regen.hp = FieldRegenRule{0, 10, 100, 1};
-    p->field_regen.ap = FieldRegenRule{0, 20, 50, 1};
+    p->field_regen.hp =
+        FieldRegenRule{0, kBalancedHpRegenIntervalSteps, kBasisPointsOnePercent, kRegenMinFlat};
+    p->field_regen.ap =
+        FieldRegenRule{0, kBalancedApRegenIntervalSteps, kBasisPointsHalfPercent, kRegenMinFlat};
     p->rng = RngProfile{0, 0, 0, 0, 0, 0, 0};
     p->economy = EconomyProfile{
-        .ap_cost_percent = 100,
-        .dragon_ap_percent = 100,
-        .ap_cost_cap = 255,
-        .shop_buy_percent = 100,
-        .shop_sell_percent = 100,
-        .shop_min_price = 1,
-        .shop_max_price = 9999999,
+        .ap_cost_percent = kEconomyNeutralPercent,
+        .dragon_ap_percent = kEconomyNeutralPercent,
+        .ap_cost_cap = kApCostCapSchemaMax,
+        .shop_buy_percent = kEconomyNeutralPercent,
+        .shop_sell_percent = kEconomyNeutralPercent,
+        .shop_min_price = kShopMinPriceDefault,
+        .shop_max_price = FormulaLimitDefault(FORMULA_LIMIT_ZENNY),
         .enforce_no_arbitrage = 1,
-        .encounter_rate_percent = 100,
+        .encounter_rate_percent = kEconomyNeutralPercent,
     };
 }
 
-static void LoadBalanced(FormulaProfile* p)
+void LoadBalanced(FormulaProfile* p)
 {
     LoadRetail(p);
     /* Keep vanilla linear INT until level-appropriate soft cap, then taper so late buffs do not
      * explode quadratically. Other families stay neutral until configured. */
-    const int32_t max_pct = 1000;
-    SetRule(&p->magic[ABILITY_CAT_ATTACK], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_NONE, 0, 50, max_pct, 250, 50);
-    SetRule(&p->magic[ABILITY_CAT_HEAL], 1, 100, SCALING_STAT_INTELLIGENCE, 100, SCALING_STAT_NONE,
-            0, 50, max_pct, 250, 50);
-    SetRule(&p->magic[ABILITY_CAT_DRAGON], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_NONE, 0, 50, max_pct, 250, 50);
-    SetRule(&p->magic[ABILITY_CAT_STATUS], 1, 100, SCALING_STAT_NONE, 0, SCALING_STAT_NONE, 0, 50,
-            500, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_STAT_CHANGE], 1, 100, SCALING_STAT_NONE, 0, SCALING_STAT_NONE, 0,
-            50, 500, 999, 100);
+    for (const AbilityCategory category :
+         {ABILITY_CAT_ATTACK, ABILITY_CAT_HEAL, ABILITY_CAT_DRAGON})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+                kVanillaIntPer100, SCALING_STAT_NONE, kZero, kBalancedMinMagicPercent,
+                kBalancedMaxMagicPercent, kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct);
+    }
+    for (const AbilityCategory category : {ABILITY_CAT_STATUS, ABILITY_CAT_STAT_CHANGE})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_NONE, kZero,
+                SCALING_STAT_NONE, kZero, kBalancedMinMagicPercent, kBalancedMaxControlPercent,
+                FormulaLimitDefault(FORMULA_LIMIT_STAT), kFullEfficiencyPct);
+    }
 
     /* HP recovers faster than AP: AP is the tactical resource, HP is attrition recovery. */
-    SetFieldRegenRule(&p->field_regen.hp, 1, 10, 100, 1);
-    SetFieldRegenRule(&p->field_regen.ap, 1, 20, 50, 1);
-    p->rng = RngProfile{4, 12, 32, 6, 1, 4, 1};
+    SetFieldRegenRule(&p->field_regen.hp, 1, kBalancedHpRegenIntervalSteps, kBasisPointsOnePercent,
+                      kRegenMinFlat);
+    SetFieldRegenRule(&p->field_regen.ap, 1, kBalancedApRegenIntervalSteps, kBasisPointsHalfPercent,
+                      kRegenMinFlat);
+    p->rng = RngProfile{kBalancedDropPityStep,     kBalancedDropPityMaxMisses,
+                        kBalancedStealPityStep,    kBalancedStealPityMaxMisses,
+                        kLearnPityShiftStep,       kBalancedLearnPityMaxShift,
+                        kEscapeDoubleChanceEnabled};
     p->economy.enforce_no_arbitrage = 1;
 }
 
-static void LoadExtended(FormulaProfile* p)
+void LoadExtended(FormulaProfile* p)
 {
     LoadBalanced(p);
-    p->progression.max_level = 150;
-    p->progression.exp_ceiling = 25000000U;
-    p->progression.post_cap_efficiency_pct = 75;
-    p->progression.stat_hard_cap = 2999;
-    p->progression.hp_cap = 2999;
-    p->progression.ap_cap = 2999;
+    const int32_t neutral_cap = FormulaLimitDefault(FORMULA_LIMIT_STAT);
+    p->progression.max_level = kExtendedMaxLevel;
+    p->progression.exp_ceiling = kExtendedExpCeiling;
+    p->progression.post_cap_efficiency_pct = kExtendedPostCapEfficiencyPct;
+    p->progression.stat_hard_cap = kExtendedStatHardCap;
+    p->progression.hp_cap = kExtendedStatHardCap;
+    p->progression.ap_cap = kExtendedStatHardCap;
 
-    SetRule(&p->magic[ABILITY_CAT_ATTACK], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_NONE, 0, 50, 1000, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_HEAL], 1, 100, SCALING_STAT_INTELLIGENCE, 100, SCALING_STAT_NONE,
-            0, 50, 1000, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_DRAGON], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_NONE, 0, 50, 1000, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_STATUS], 1, 100, SCALING_STAT_INTELLIGENCE, 25,
-            SCALING_STAT_LEVEL, 5, 50, 300, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_STAT_CHANGE], 1, 100, SCALING_STAT_INTELLIGENCE, 25,
-            SCALING_STAT_LEVEL, 5, 50, 300, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_DRAIN_HP], 1, 100, SCALING_STAT_INTELLIGENCE, 50,
-            SCALING_STAT_NONE, 0, 50, 400, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_DRAIN_AP], 1, 100, SCALING_STAT_INTELLIGENCE, 25,
-            SCALING_STAT_NONE, 0, 50, 300, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_PERCENT_HP], 1, 100, SCALING_STAT_LEVEL, 5, SCALING_STAT_NONE, 0,
-            50, 150, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_INSTANT_DEATH], 1, 100, SCALING_STAT_INTELLIGENCE, 25,
-            SCALING_STAT_NONE, 0, 50, 200, 250, 60);
-    SetRule(&p->magic[ABILITY_CAT_BREATH], 1, 100, SCALING_STAT_LEVEL, 5, SCALING_STAT_NONE, 0, 50,
-            200, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_HYBRID_PHYSICAL], 1, 100, SCALING_STAT_LEVEL, 5,
-            SCALING_STAT_NONE, 0, 50, 150, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_REVIVE], 1, 100, SCALING_STAT_INTELLIGENCE, 25, SCALING_STAT_NONE,
-            0, 50, 200, 250, 60);
+    for (const AbilityCategory category :
+         {ABILITY_CAT_ATTACK, ABILITY_CAT_HEAL, ABILITY_CAT_DRAGON})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+                kVanillaIntPer100, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent,
+                kBalancedMaxMagicPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
+    }
+    for (const AbilityCategory category : {ABILITY_CAT_STATUS, ABILITY_CAT_STAT_CHANGE})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+                kExtendedControlIntPer100, SCALING_STAT_LEVEL, kLevelPer100Five,
+                kExtendedRuleMinPercent, kExtendedControlMaxPercent, kBalancedIntSoftCap,
+                kExtendedPostCapIntEfficiencyPct);
+    }
+    SetRule(&p->magic[ABILITY_CAT_DRAIN_HP], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kExtendedDrainHpIntPer100, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent,
+            kExtendedDrainHpMaxPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_DRAIN_AP], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kDrainApIntPer100, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent,
+            kDrainApMaxPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_PERCENT_HP], 1, kNeutralPercent, SCALING_STAT_LEVEL,
+            kLevelPer100Five, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent,
+            kExtendedPercentHpMaxPercent, neutral_cap, kFullEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_INSTANT_DEATH], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kExtendedInstantDeathIntPer100, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent,
+            kExtendedInstantDeathMaxPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_BREATH], 1, kNeutralPercent, SCALING_STAT_LEVEL, kLevelPer100Five,
+            SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent, kExtendedBreathMaxPercent,
+            neutral_cap, kFullEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_HYBRID_PHYSICAL], 1, kNeutralPercent, SCALING_STAT_LEVEL,
+            kHybridLevelPer100, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent,
+            kHybridMaxPercent, neutral_cap, kFullEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_REVIVE], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kReviveIntPer100, SCALING_STAT_NONE, kZero, kExtendedRuleMinPercent, kReviveMaxPercent,
+            kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
 
-    SetFieldRegenRule(&p->field_regen.hp, 1, 8, 200, 1);
-    SetFieldRegenRule(&p->field_regen.ap, 1, 16, 100, 1);
-    p->rng = RngProfile{6, 10, 48, 5, 1, 6, 1};
+    SetFieldRegenRule(&p->field_regen.hp, 1, kExtendedHpRegenIntervalSteps, kBasisPointsTwoPercent,
+                      kRegenMinFlat);
+    SetFieldRegenRule(&p->field_regen.ap, 1, kExtendedApRegenIntervalSteps, kBasisPointsOnePercent,
+                      kRegenMinFlat);
+    p->rng = RngProfile{kExtendedDropPityStep,     kExtendedDropPityMaxMisses,
+                        kExtendedStealPityStep,    kExtendedStealPityMaxMisses,
+                        kLearnPityShiftStep,       kExtendedLearnPityMaxShift,
+                        kEscapeDoubleChanceEnabled};
 }
 
-static void LoadUnbounded(FormulaProfile* p)
+void LoadUnbounded(FormulaProfile* p)
 {
     LoadExtended(p);
-    p->progression.max_level = 255;
-    p->progression.exp_ceiling = 99999999U;
-    p->progression.post_cap_efficiency_pct = 50;
-    p->progression.stat_hard_cap = 4999;
-    p->progression.hp_cap = 9999;
-    p->progression.ap_cap = 9999;
+    const int32_t neutral_cap = FormulaLimitDefault(FORMULA_LIMIT_STAT);
+    p->progression.max_level = kUnboundedMaxLevel;
+    p->progression.exp_ceiling = kUnboundedExpCeiling;
+    p->progression.post_cap_efficiency_pct = kUnboundedPostCapEfficiencyPct;
+    p->progression.stat_hard_cap = kUnboundedStatHardCap;
+    p->progression.hp_cap = kUnboundedHpCap;
+    p->progression.ap_cap = kUnboundedApCap;
 
-    SetRule(&p->magic[ABILITY_CAT_ATTACK], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_LEVEL, 10, 50, 2000, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_HEAL], 1, 100, SCALING_STAT_INTELLIGENCE, 100, SCALING_STAT_LEVEL,
-            10, 50, 2000, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_DRAGON], 1, 100, SCALING_STAT_INTELLIGENCE, 100,
-            SCALING_STAT_LEVEL, 10, 50, 2000, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_STATUS], 1, 100, SCALING_STAT_INTELLIGENCE, 50,
-            SCALING_STAT_LEVEL, 5, 50, 400, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_STAT_CHANGE], 1, 100, SCALING_STAT_INTELLIGENCE, 50,
-            SCALING_STAT_LEVEL, 5, 50, 400, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_DRAIN_HP], 1, 100, SCALING_STAT_INTELLIGENCE, 75,
-            SCALING_STAT_LEVEL, 5, 50, 500, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_DRAIN_AP], 1, 100, SCALING_STAT_INTELLIGENCE, 25,
-            SCALING_STAT_LEVEL, 5, 50, 300, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_PERCENT_HP], 1, 100, SCALING_STAT_LEVEL, 10, SCALING_STAT_NONE, 0,
-            50, 250, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_INSTANT_DEATH], 1, 100, SCALING_STAT_INTELLIGENCE, 30,
-            SCALING_STAT_LEVEL, 5, 50, 250, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_BREATH], 1, 100, SCALING_STAT_LEVEL, 10, SCALING_STAT_MAX_HP, 10,
-            50, 250, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_HYBRID_PHYSICAL], 1, 100, SCALING_STAT_AGILITY, 10,
-            SCALING_STAT_LEVEL, 5, 50, 150, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_REVIVE], 1, 100, SCALING_STAT_INTELLIGENCE, 25, SCALING_STAT_NONE,
-            0, 50, 200, 999, 50);
-    SetRule(&p->magic[ABILITY_CAT_CLEANSE], 1, 100, SCALING_STAT_NONE, 0, SCALING_STAT_NONE, 0, 100,
-            100, 999, 100);
-    SetRule(&p->magic[ABILITY_CAT_UTILITY], 1, 100, SCALING_STAT_NONE, 0, SCALING_STAT_NONE, 0, 100,
-            100, 999, 100);
+    for (const AbilityCategory category :
+         {ABILITY_CAT_ATTACK, ABILITY_CAT_HEAL, ABILITY_CAT_DRAGON})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+                kVanillaIntPer100, SCALING_STAT_LEVEL, kLevelPer100Ten, kUnboundedMinPercent,
+                kUnboundedAttackMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+    }
+    for (const AbilityCategory category : {ABILITY_CAT_STATUS, ABILITY_CAT_STAT_CHANGE})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+                kUnboundedControlIntPer100, SCALING_STAT_LEVEL, kLevelPer100Five,
+                kUnboundedMinPercent, kUnboundedControlMaxPercent, neutral_cap,
+                kUnboundedPostCapEfficiencyPct);
+    }
+    SetRule(&p->magic[ABILITY_CAT_DRAIN_HP], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kUnboundedDrainHpIntPer100, SCALING_STAT_LEVEL, kLevelPer100Five, kUnboundedMinPercent,
+            kUnboundedDrainHpMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_DRAIN_AP], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kDrainApIntPer100, SCALING_STAT_LEVEL, kLevelPer100Five, kUnboundedMinPercent,
+            kUnboundedDrainApMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_PERCENT_HP], 1, kNeutralPercent, SCALING_STAT_LEVEL,
+            kLevelPer100Ten, SCALING_STAT_NONE, kZero, kUnboundedMinPercent,
+            kUnboundedPercentHpMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_INSTANT_DEATH], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kUnboundedInstantDeathIntPer100, SCALING_STAT_LEVEL, kLevelPer100Five,
+            kUnboundedMinPercent, kUnboundedInstantDeathMaxPercent, neutral_cap,
+            kUnboundedPostCapEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_BREATH], 1, kNeutralPercent, SCALING_STAT_LEVEL, kLevelPer100Ten,
+            SCALING_STAT_MAX_HP, kUnboundedMaxHpPer100, kUnboundedMinPercent,
+            kUnboundedBreathMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_HYBRID_PHYSICAL], 1, kNeutralPercent, SCALING_STAT_AGILITY,
+            kUnboundedAgilityPer100, SCALING_STAT_LEVEL, kHybridLevelPer100, kUnboundedMinPercent,
+            kHybridMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+    SetRule(&p->magic[ABILITY_CAT_REVIVE], 1, kNeutralPercent, SCALING_STAT_INTELLIGENCE,
+            kReviveIntPer100, SCALING_STAT_NONE, kZero, kUnboundedMinPercent, kReviveMaxPercent,
+            neutral_cap, kUnboundedPostCapEfficiencyPct);
+    for (const AbilityCategory category : {ABILITY_CAT_CLEANSE, ABILITY_CAT_UTILITY})
+    {
+        SetRule(&p->magic[category], 1, kNeutralPercent, SCALING_STAT_NONE, kZero,
+                SCALING_STAT_NONE, kZero, kControlNeutralMinPercent, kControlNeutralMaxPercent,
+                neutral_cap, kFullEfficiencyPct);
+    }
 
-    SetFieldRegenRule(&p->field_regen.hp, 1, 5, 500, 1);
-    SetFieldRegenRule(&p->field_regen.ap, 1, 10, 200, 1);
-    p->rng = RngProfile{8, 8, 64, 4, 1, 7, 1};
+    SetFieldRegenRule(&p->field_regen.hp, 1, kUnboundedHpRegenIntervalSteps,
+                      kBasisPointsFivePercent, kRegenMinFlat);
+    SetFieldRegenRule(&p->field_regen.ap, 1, kUnboundedApRegenIntervalSteps, kBasisPointsTwoPercent,
+                      kRegenMinFlat);
+    p->rng = RngProfile{kUnboundedDropPityStep,    kUnboundedDropPityMaxMisses,
+                        kUnboundedStealPityStep,   kUnboundedStealPityMaxMisses,
+                        kLearnPityShiftStep,       kUnboundedLearnPityMaxShift,
+                        kEscapeDoubleChanceEnabled};
 }
 
 } // namespace
@@ -252,18 +439,16 @@ const char* FormulaProfilePresetDescription(FormulaPreset preset)
     switch (preset)
     {
     case FORMULA_PRESET_RETAIL:
-        return "Exact vanilla formulas, caps and level 99 progression.";
+        return "Exact vanilla formulas, caps and progression.";
     case FORMULA_PRESET_BALANCED:
         return "Vanilla level cap with tapered late INT, smooth RNG pity, split HP/AP field regen "
-               "and "
-               "no shop arbitrage.";
+               "and no shop arbitrage.";
     case FORMULA_PRESET_EXTENDED:
-        return "Level 150, soft-capped post-99 growth, mild non-INT scaling for every magic family "
-               "and "
-               "stronger field recovery.";
+        return "Extended level cap, soft-capped post-vanilla growth, mild scaling for every magic "
+               "family and stronger field recovery.";
     case FORMULA_PRESET_UNBOUNDED:
-        return "Level 255, diminishing returns past 999 stats, every magic family scales with its "
-               "relevant stats and capped RNG pity.";
+        return "Maximum representable level, diminishing returns past the soft caps, every magic "
+               "family scales with its relevant stats and capped RNG pity.";
     default:
         return "Custom formula profile.";
     }
@@ -276,76 +461,84 @@ void FormulaProfileNormalize(FormulaProfile* profile)
         return;
     }
     profile->version = FORMULA_PROFILE_VERSION;
+    const int32_t zenny_schema_max = FormulaLimitDefault(FORMULA_LIMIT_ZENNY);
     ProgressionProfile* pr = &profile->progression;
-    pr->max_level = ClampI32(pr->max_level, 1, 255);
-    pr->exp_ceiling = (uint32_t)ClampI64ToI32((int64_t)pr->exp_ceiling, 1, 2000000000);
-    pr->stat_soft_cap = ClampI32(pr->stat_soft_cap, 1, 65535);
-    pr->post_cap_efficiency_pct = ClampI32(pr->post_cap_efficiency_pct, 0, 100);
-    pr->stat_hard_cap = ClampI32(pr->stat_hard_cap, pr->stat_soft_cap, 65535);
-    pr->hp_cap = ClampI32(pr->hp_cap, 1, 65535);
-    pr->ap_cap = ClampI32(pr->ap_cap, 0, 65535);
+    pr->max_level = ClampI32(pr->max_level, kLevelSchemaMin, kLevelSchemaMax);
+    pr->exp_ceiling = static_cast<uint32_t>(ClampI64ToI32(
+        (int64_t)pr->exp_ceiling, (int32_t)kExpCeilingSchemaMin, (int32_t)kExpCeilingSchemaMax));
+    pr->stat_soft_cap = ClampI32(pr->stat_soft_cap, kStatCapSchemaMin, kStatCapSchemaMax);
+    pr->post_cap_efficiency_pct =
+        ClampI32(pr->post_cap_efficiency_pct, kEfficiencySchemaMin, kEfficiencySchemaMax);
+    pr->stat_hard_cap = ClampI32(pr->stat_hard_cap, pr->stat_soft_cap, kStatCapSchemaMax);
+    pr->hp_cap = ClampI32(pr->hp_cap, kHpCapSchemaMin, kStatCapSchemaMax);
+    pr->ap_cap = ClampI32(pr->ap_cap, kApCapSchemaMin, kStatCapSchemaMax);
     if (pr->extended_exp_base == 0U)
     {
-        pr->extended_exp_base = 65535U;
+        pr->extended_exp_base = kExtendedExpBaseDefault;
     }
-    if (pr->extended_exp_base > 1000000000U)
+    if (pr->extended_exp_base > kExtendedExpComponentSchemaMax)
     {
-        pr->extended_exp_base = 1000000000U;
+        pr->extended_exp_base = kExtendedExpComponentSchemaMax;
     }
-    if (pr->extended_exp_step > 1000000000U)
+    if (pr->extended_exp_step > kExtendedExpComponentSchemaMax)
     {
-        pr->extended_exp_step = 1000000000U;
+        pr->extended_exp_step = kExtendedExpComponentSchemaMax;
     }
 
     for (int i = 0; i < ABILITY_CAT_COUNT; ++i)
     {
         MagicScaleRule* rule = &profile->magic[i];
         rule->enabled = rule->enabled != 0 ? 1 : 0;
-        rule->base_percent = ClampI32(rule->base_percent, 0, 100000);
+        rule->base_percent = ClampI32(rule->base_percent, 0, kRulePercentSchemaMax);
         for (int t = 0; t < SCALING_MAX_TERMS; ++t)
         {
-            if (rule->terms[t].stat >= (uint8_t)SCALING_STAT_COUNT)
+            if (rule->terms[t].stat >= static_cast<uint8_t>(SCALING_STAT_COUNT))
             {
-                rule->terms[t].stat = SCALING_STAT_NONE;
-                rule->terms[t].per_100_stat = 0;
+                rule->terms[t].stat = static_cast<uint8_t>(SCALING_STAT_NONE);
+                rule->terms[t].per_100_stat = kZero;
             }
-            rule->terms[t].per_100_stat = ClampI32(rule->terms[t].per_100_stat, -1000, 1000);
+            rule->terms[t].per_100_stat = ClampI32(rule->terms[t].per_100_stat,
+                                                   -kTermPer100SchemaLimit, kTermPer100SchemaLimit);
         }
-        rule->min_percent = ClampI32(rule->min_percent, 1, 100000);
-        rule->max_percent = ClampI32(rule->max_percent, rule->min_percent, 100000);
-        rule->stat_soft_cap = ClampI32(rule->stat_soft_cap, 0, 65535);
-        rule->post_cap_efficiency_pct = ClampI32(rule->post_cap_efficiency_pct, 0, 100);
+        rule->min_percent =
+            ClampI32(rule->min_percent, kRuleMinPercentSchemaMin, kRulePercentSchemaMax);
+        rule->max_percent = ClampI32(rule->max_percent, rule->min_percent, kRulePercentSchemaMax);
+        rule->stat_soft_cap =
+            ClampI32(rule->stat_soft_cap, kRuleSoftCapSchemaMin, kStatCapSchemaMax);
+        rule->post_cap_efficiency_pct =
+            ClampI32(rule->post_cap_efficiency_pct, kEfficiencySchemaMin, kEfficiencySchemaMax);
     }
 
     FieldRegenRule* rules[2] = {&profile->field_regen.hp, &profile->field_regen.ap};
-    for (int i = 0; i < 2; ++i)
+    for (FieldRegenRule* rule : rules)
     {
-        FieldRegenRule* rule = rules[i];
         rule->enabled = rule->enabled != 0 ? 1 : 0;
-        rule->interval_steps = ClampI32(rule->interval_steps, 1, 100000);
-        rule->rate_basis_points = ClampI32(rule->rate_basis_points, 0, 100000);
-        rule->min_flat = ClampI32(rule->min_flat, 0, 65535);
+        rule->interval_steps = ClampI32(rule->interval_steps, 1, kRegenIntervalSchemaMax);
+        rule->rate_basis_points = ClampI32(rule->rate_basis_points, 0, kRegenRateBpSchemaMax);
+        rule->min_flat = ClampI32(rule->min_flat, 0, kMinFlatSchemaMax);
     }
 
     RngProfile* rng = &profile->rng;
-    rng->drop_pity_step = ClampI32(rng->drop_pity_step, 0, 255);
-    rng->drop_pity_max_misses = ClampI32(rng->drop_pity_max_misses, 0, 1000);
-    rng->steal_pity_step = ClampI32(rng->steal_pity_step, 0, 256);
-    rng->steal_pity_max_misses = ClampI32(rng->steal_pity_max_misses, 0, 1000);
-    rng->learn_pity_shift_step = ClampI32(rng->learn_pity_shift_step, 0, 8);
-    rng->learn_pity_max_shift = ClampI32(rng->learn_pity_max_shift, 0, 31);
-    rng->escape_double_chance = ClampI32(rng->escape_double_chance, 0, 1);
+    rng->drop_pity_step = ClampI32(rng->drop_pity_step, 0, kDropPityStepSchemaMax);
+    rng->drop_pity_max_misses = ClampI32(rng->drop_pity_max_misses, 0, kPityMaxMissesSchemaMax);
+    rng->steal_pity_step = ClampI32(rng->steal_pity_step, 0, kStealPityStepSchemaMax);
+    rng->steal_pity_max_misses = ClampI32(rng->steal_pity_max_misses, 0, kPityMaxMissesSchemaMax);
+    rng->learn_pity_shift_step = ClampI32(rng->learn_pity_shift_step, 0, kLearnShiftStepSchemaMax);
+    rng->learn_pity_max_shift = ClampI32(rng->learn_pity_max_shift, 0, kBitShiftSchemaMax);
+    rng->escape_double_chance = ClampI32(rng->escape_double_chance, 0, kEscapeDoubleSchemaMax);
 
     EconomyProfile* ec = &profile->economy;
-    ec->ap_cost_percent = ClampI32(ec->ap_cost_percent, 0, 1000);
-    ec->dragon_ap_percent = ClampI32(ec->dragon_ap_percent, 0, 1000);
-    ec->ap_cost_cap = ClampI32(ec->ap_cost_cap, 1, 255);
-    ec->shop_buy_percent = ClampI32(ec->shop_buy_percent, 1, 10000);
-    ec->shop_sell_percent = ClampI32(ec->shop_sell_percent, 1, 10000);
-    ec->shop_min_price = ClampI32(ec->shop_min_price, 1, 9999999);
-    ec->shop_max_price = ClampI32(ec->shop_max_price, ec->shop_min_price, 9999999);
+    ec->ap_cost_percent = ClampI32(ec->ap_cost_percent, 0, kApCostPercentSchemaMax);
+    ec->dragon_ap_percent = ClampI32(ec->dragon_ap_percent, 0, kApCostPercentSchemaMax);
+    ec->ap_cost_cap = ClampI32(ec->ap_cost_cap, 1, kApCostCapSchemaMax);
+    ec->shop_buy_percent =
+        ClampI32(ec->shop_buy_percent, kShopPercentSchemaMin, kShopPercentSchemaMax);
+    ec->shop_sell_percent =
+        ClampI32(ec->shop_sell_percent, kShopPercentSchemaMin, kShopPercentSchemaMax);
+    ec->shop_min_price = ClampI32(ec->shop_min_price, kShopMinPriceSchemaMin, zenny_schema_max);
+    ec->shop_max_price = ClampI32(ec->shop_max_price, ec->shop_min_price, zenny_schema_max);
     ec->enforce_no_arbitrage = ec->enforce_no_arbitrage != 0 ? 1 : 0;
-    ec->encounter_rate_percent = ClampI32(ec->encounter_rate_percent, 0, 1000);
+    ec->encounter_rate_percent = ClampI32(ec->encounter_rate_percent, 0, kEncounterRateSchemaMax);
 }
 
 int FormulaProfileValidate(const FormulaProfile* profile)
@@ -354,13 +547,18 @@ int FormulaProfileValidate(const FormulaProfile* profile)
     {
         return 0;
     }
+    const int32_t zenny_schema_max = FormulaLimitDefault(FORMULA_LIMIT_ZENNY);
     const ProgressionProfile* pr = &profile->progression;
-    if (pr->max_level < 1 || pr->max_level > 255 || pr->exp_ceiling < 1U ||
-        pr->exp_ceiling > 2000000000U || pr->stat_soft_cap < 1 || pr->stat_soft_cap > 65535 ||
-        pr->post_cap_efficiency_pct < 0 || pr->post_cap_efficiency_pct > 100 ||
-        pr->stat_hard_cap < pr->stat_soft_cap || pr->stat_hard_cap > 65535 || pr->hp_cap < 1 ||
-        pr->hp_cap > 65535 || pr->ap_cap < 0 || pr->ap_cap > 65535 || pr->extended_exp_base < 1U ||
-        pr->extended_exp_base > 1000000000U || pr->extended_exp_step > 1000000000U)
+    if (pr->max_level < kLevelSchemaMin || pr->max_level > kLevelSchemaMax ||
+        pr->exp_ceiling < kExpCeilingSchemaMin || pr->exp_ceiling > kExpCeilingSchemaMax ||
+        pr->stat_soft_cap < kStatCapSchemaMin || pr->stat_soft_cap > kStatCapSchemaMax ||
+        pr->post_cap_efficiency_pct < kEfficiencySchemaMin ||
+        pr->post_cap_efficiency_pct > kEfficiencySchemaMax ||
+        pr->stat_hard_cap < pr->stat_soft_cap || pr->stat_hard_cap > kStatCapSchemaMax ||
+        pr->hp_cap < kHpCapSchemaMin || pr->hp_cap > kStatCapSchemaMax ||
+        pr->ap_cap < kApCapSchemaMin || pr->ap_cap > kStatCapSchemaMax ||
+        pr->extended_exp_base < 1U || pr->extended_exp_base > kExtendedExpComponentSchemaMax ||
+        pr->extended_exp_step > kExtendedExpComponentSchemaMax)
     {
         return 0;
     }
@@ -368,52 +566,60 @@ int FormulaProfileValidate(const FormulaProfile* profile)
     {
         const MagicScaleRule* rule = &profile->magic[i];
         if ((rule->enabled != 0 && rule->enabled != 1) || rule->base_percent < 0 ||
-            rule->base_percent > 100000 || rule->min_percent < 1 ||
-            rule->max_percent < rule->min_percent || rule->max_percent > 100000 ||
-            rule->stat_soft_cap < 0 || rule->stat_soft_cap > 65535 ||
-            rule->post_cap_efficiency_pct < 0 || rule->post_cap_efficiency_pct > 100)
+            rule->base_percent > kRulePercentSchemaMax ||
+            rule->min_percent < kRuleMinPercentSchemaMin || rule->max_percent < rule->min_percent ||
+            rule->max_percent > kRulePercentSchemaMax ||
+            rule->stat_soft_cap < kRuleSoftCapSchemaMin ||
+            rule->stat_soft_cap > kStatCapSchemaMax ||
+            rule->post_cap_efficiency_pct < kEfficiencySchemaMin ||
+            rule->post_cap_efficiency_pct > kEfficiencySchemaMax)
         {
             return 0;
         }
         for (int t = 0; t < SCALING_MAX_TERMS; ++t)
         {
-            if (rule->terms[t].stat >= (uint8_t)SCALING_STAT_COUNT ||
-                rule->terms[t].per_100_stat < -1000 || rule->terms[t].per_100_stat > 1000)
+            if (rule->terms[t].stat >= static_cast<uint8_t>(SCALING_STAT_COUNT) ||
+                rule->terms[t].per_100_stat < -kTermPer100SchemaLimit ||
+                rule->terms[t].per_100_stat > kTermPer100SchemaLimit)
             {
                 return 0;
             }
         }
     }
     const FieldRegenRule* regen[2] = {&profile->field_regen.hp, &profile->field_regen.ap};
-    for (int i = 0; i < 2; ++i)
+    for (const FieldRegenRule* rule : regen)
     {
-        const FieldRegenRule* rule = regen[i];
         if ((rule->enabled != 0 && rule->enabled != 1) || rule->interval_steps < 1 ||
-            rule->interval_steps > 100000 || rule->rate_basis_points < 0 ||
-            rule->rate_basis_points > 100000 || rule->min_flat < 0 || rule->min_flat > 65535)
+            rule->interval_steps > kRegenIntervalSchemaMax || rule->rate_basis_points < 0 ||
+            rule->rate_basis_points > kRegenRateBpSchemaMax || rule->min_flat < 0 ||
+            rule->min_flat > kMinFlatSchemaMax)
         {
             return 0;
         }
     }
     const RngProfile* rng = &profile->rng;
-    if (rng->drop_pity_step < 0 || rng->drop_pity_step > 255 || rng->drop_pity_max_misses < 0 ||
-        rng->drop_pity_max_misses > 1000 || rng->steal_pity_step < 0 ||
-        rng->steal_pity_step > 256 || rng->steal_pity_max_misses < 0 ||
-        rng->steal_pity_max_misses > 1000 || rng->learn_pity_shift_step < 0 ||
-        rng->learn_pity_shift_step > 8 || rng->learn_pity_max_shift < 0 ||
-        rng->learn_pity_max_shift > 31 ||
+    if (rng->drop_pity_step < 0 || rng->drop_pity_step > kDropPityStepSchemaMax ||
+        rng->drop_pity_max_misses < 0 || rng->drop_pity_max_misses > kPityMaxMissesSchemaMax ||
+        rng->steal_pity_step < 0 || rng->steal_pity_step > kStealPityStepSchemaMax ||
+        rng->steal_pity_max_misses < 0 || rng->steal_pity_max_misses > kPityMaxMissesSchemaMax ||
+        rng->learn_pity_shift_step < 0 || rng->learn_pity_shift_step > kLearnShiftStepSchemaMax ||
+        rng->learn_pity_max_shift < 0 || rng->learn_pity_max_shift > kBitShiftSchemaMax ||
         (rng->escape_double_chance != 0 && rng->escape_double_chance != 1))
     {
         return 0;
     }
     const EconomyProfile* ec = &profile->economy;
-    if (ec->ap_cost_percent < 0 || ec->ap_cost_percent > 1000 || ec->dragon_ap_percent < 0 ||
-        ec->dragon_ap_percent > 1000 || ec->ap_cost_cap < 1 || ec->ap_cost_cap > 255 ||
-        ec->shop_buy_percent < 1 || ec->shop_buy_percent > 10000 || ec->shop_sell_percent < 1 ||
-        ec->shop_sell_percent > 10000 || ec->shop_min_price < 1 ||
-        ec->shop_max_price < ec->shop_min_price || ec->shop_max_price > 9999999 ||
+    if (ec->ap_cost_percent < 0 || ec->ap_cost_percent > kApCostPercentSchemaMax ||
+        ec->dragon_ap_percent < 0 || ec->dragon_ap_percent > kApCostPercentSchemaMax ||
+        ec->ap_cost_cap < 1 || ec->ap_cost_cap > kApCostCapSchemaMax ||
+        ec->shop_buy_percent < kShopPercentSchemaMin ||
+        ec->shop_buy_percent > kShopPercentSchemaMax ||
+        ec->shop_sell_percent < kShopPercentSchemaMin ||
+        ec->shop_sell_percent > kShopPercentSchemaMax ||
+        ec->shop_min_price < kShopMinPriceSchemaMin || ec->shop_max_price < ec->shop_min_price ||
+        ec->shop_max_price > zenny_schema_max ||
         (ec->enforce_no_arbitrage != 0 && ec->enforce_no_arbitrage != 1) ||
-        ec->encounter_rate_percent < 0 || ec->encounter_rate_percent > 1000)
+        ec->encounter_rate_percent < 0 || ec->encounter_rate_percent > kEncounterRateSchemaMax)
     {
         return 0;
     }
@@ -427,13 +633,13 @@ int32_t MagicScaleEffectiveStat(int32_t stat, const MagicScaleRule* rule)
         return 0;
     }
     if (rule == nullptr || rule->stat_soft_cap <= 0 || stat <= rule->stat_soft_cap ||
-        rule->post_cap_efficiency_pct >= 100)
+        rule->post_cap_efficiency_pct >= kFullEfficiencyPct)
     {
         return stat;
     }
     const int64_t excess = (int64_t)(stat - rule->stat_soft_cap);
-    const int64_t scaled =
-        (int64_t)rule->stat_soft_cap + excess * (int64_t)rule->post_cap_efficiency_pct / 100;
+    const int64_t scaled = (int64_t)rule->stat_soft_cap +
+                           excess * (int64_t)rule->post_cap_efficiency_pct / kPercentUnit;
     return ClampI64ToI32(scaled, 0, INT_MAX);
 }
 
@@ -441,7 +647,7 @@ int32_t MagicScalePercent(const MagicScaleRule* rule, const int32_t stats[SCALIN
 {
     if (rule == nullptr || rule->enabled == 0)
     {
-        return 100;
+        return kNeutralPercent;
     }
     int64_t percent = rule->base_percent;
     if (stats != nullptr)
@@ -449,15 +655,16 @@ int32_t MagicScalePercent(const MagicScaleRule* rule, const int32_t stats[SCALIN
         for (int i = 0; i < SCALING_MAX_TERMS; ++i)
         {
             const uint8_t stat = rule->terms[i].stat;
-            if (stat == (uint8_t)SCALING_STAT_NONE || stat >= (uint8_t)SCALING_STAT_COUNT)
+            if (stat == static_cast<uint8_t>(SCALING_STAT_NONE) ||
+                stat >= static_cast<uint8_t>(SCALING_STAT_COUNT))
             {
                 continue;
             }
             const int32_t effective = MagicScaleEffectiveStat(stats[stat], rule);
-            percent += (int64_t)effective * (int64_t)rule->terms[i].per_100_stat / 100;
+            percent += (int64_t)effective * (int64_t)rule->terms[i].per_100_stat / kPercentUnit;
         }
     }
-    int64_t low = rule->min_percent > 0 ? rule->min_percent : 1;
+    int64_t low = rule->min_percent > 0 ? rule->min_percent : kRuleMinPercentSchemaMin;
     int64_t high = rule->max_percent >= low ? rule->max_percent : low;
     if (percent < low)
     {
@@ -467,12 +674,12 @@ int32_t MagicScalePercent(const MagicScaleRule* rule, const int32_t stats[SCALIN
     {
         percent = high;
     }
-    return ClampI64ToI32(percent, 1, 100000);
+    return ClampI64ToI32(percent, 1, kRulePercentSchemaMax);
 }
 
 int32_t FormulaScalePercent(int32_t value, int32_t percent)
 {
-    return ClampI64ToI32((int64_t)value * (int64_t)percent / 100, INT_MIN, INT_MAX);
+    return ClampI64ToI32((int64_t)value * (int64_t)percent / kPercentUnit, INT_MIN, INT_MAX);
 }
 
 int32_t MagicScaleApply(int32_t value, const MagicScaleRule* rule,
@@ -483,7 +690,7 @@ int32_t MagicScaleApply(int32_t value, const MagicScaleRule* rule,
         return value;
     }
     const int32_t percent = MagicScalePercent(rule, stats);
-    int64_t scaled = (int64_t)value * (int64_t)percent / 100;
+    int64_t scaled = (int64_t)value * (int64_t)percent / kPercentUnit;
     if (scaled < 1)
     {
         scaled = 1;
@@ -520,10 +727,6 @@ void AdvanceRule(uint32_t* step_counter, const FieldRegenRule* rule, int32_t ste
     {
         current = 0;
     }
-    if (current == 0 && max_value == 0)
-    {
-        return;
-    }
     const uint64_t next = (uint64_t)*step_counter + (uint64_t)steps;
     const uint64_t ticks = next / (uint64_t)rule->interval_steps;
     *step_counter = (uint32_t)(next % (uint64_t)rule->interval_steps);
@@ -531,7 +734,7 @@ void AdvanceRule(uint32_t* step_counter, const FieldRegenRule* rule, int32_t ste
     {
         return;
     }
-    int64_t per_tick = (int64_t)max_value * (int64_t)rule->rate_basis_points / 10000;
+    int64_t per_tick = (int64_t)max_value * (int64_t)rule->rate_basis_points / SCALING_BASIS_POINTS;
     if (rule->min_flat > 0 && per_tick < (int64_t)rule->min_flat)
     {
         per_tick = rule->min_flat;
@@ -610,7 +813,7 @@ int32_t LearnDenominatorWithPity(int32_t denominator, int32_t attempts, int32_t 
     {
         shift = max_shift;
     }
-    if (shift >= 31)
+    if (shift >= kBitShiftSchemaMax)
     {
         return 1;
     }
@@ -642,7 +845,7 @@ int32_t FormulaApCostApply(int32_t base_cost, int32_t cost_percent, int32_t cap)
     {
         return 0;
     }
-    int64_t value = (int64_t)base_cost * (int64_t)cost_percent / 100;
+    int64_t value = (int64_t)base_cost * (int64_t)cost_percent / kPercentUnit;
     if (value < 1)
     {
         value = 1;
@@ -665,7 +868,7 @@ int32_t FormulaShopPriceApply(int32_t base_price, int32_t percent, int32_t min_p
     {
         percent = 1;
     }
-    int64_t value = (int64_t)base_price * (int64_t)percent / 100;
+    int64_t value = (int64_t)base_price * (int64_t)percent / kPercentUnit;
     if (min_price > 0 && value < min_price)
     {
         value = min_price;
@@ -696,11 +899,11 @@ int32_t FormulaEncounterThresholdApply(int32_t base_threshold, int32_t encounter
     {
         return INT_MAX;
     }
-    if (base_threshold <= 0 || encounter_rate_percent == 100)
+    if (base_threshold <= 0 || encounter_rate_percent == kPercentUnit)
     {
         return base_threshold;
     }
-    int64_t value = (int64_t)base_threshold * 100 / encounter_rate_percent;
+    int64_t value = (int64_t)base_threshold * kPercentUnit / encounter_rate_percent;
     if (value < 1)
     {
         value = 1;

@@ -385,8 +385,9 @@ add_library(
     OBJECT
         party_editor.c
         formulas/formula_profile.cpp
+        formulas/formula_values.cpp
         formulas/progression.cpp
-        formulas/progression_bridge.c
+        formulas/formula_canonical.c
         formulas/ability_scaling.cpp
 )
 set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
