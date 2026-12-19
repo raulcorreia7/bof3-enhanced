@@ -8,6 +8,8 @@ add_library(
     memory.cpp
     strings.cpp
     sys_stats.cpp
+    task_pool.cpp
+    telemetry.cpp
 )
 target_sources(
     bof3_core
@@ -29,6 +31,8 @@ target_sources(
             raii.h
             strings.h
             sys_stats.h
+            task_pool.h
+            telemetry.h
             trace.h
 )
 target_link_libraries(
