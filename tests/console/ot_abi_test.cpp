@@ -17,10 +17,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <doctest.h>
 #include <span>
 #include <vector>
-
-#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
 
 extern "C" unsigned int PsxBackend_GteCtrlRead(unsigned reg);
 extern "C" void PsxBackend_GteCtrlWrite(unsigned reg, unsigned int value);
@@ -30,17 +29,6 @@ namespace psx::test
 namespace
 {
 
-int g_failures = 0;
-
-void Check(bool ok, const char* expr, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, expr);
-        ++g_failures;
-    }
-}
-
 std::vector<std::uint32_t> s_gp0_words;
 
 void RecordGp0Packet(std::span<const std::uint32_t> words)
@@ -48,7 +36,7 @@ void RecordGp0Packet(std::span<const std::uint32_t> words)
     s_gp0_words.insert(s_gp0_words.end(), words.begin(), words.end());
 }
 
-void TestDrawOTagChain()
+TEST_CASE("ot_abi: draw OTag chain")
 {
     auto console_owner = test_util::MakeOnHeap<Console>();
     Console& console = *console_owner;
@@ -83,8 +71,9 @@ void TestDrawOTagChain()
     AddPrims(&ot[2], &quad, &tile);
     s_gp0_words.clear();
     DrawOTag(&ot[3]);
-    CHECK(s_gp0_words.size() == 12U && (s_gp0_words[0] >> 24U) == 0x2CU &&
-          (s_gp0_words[9] >> 24U) == 0x60U);
+    CHECK(s_gp0_words.size() == 12U);
+    CHECK((s_gp0_words[0] >> 24U) == 0x2CU);
+    CHECK((s_gp0_words[9] >> 24U) == 0x60U);
 
     s_gp0_words.clear();
     DrawPrim(&tile);
@@ -95,7 +84,7 @@ void TestDrawOTagChain()
     SetActiveConsole(prev);
 }
 
-void TestPortableMacros()
+TEST_CASE("ot_abi: portable macros")
 {
     auto console_owner = test_util::MakeOnHeap<Console>();
     Console& console = *console_owner;
@@ -151,7 +140,8 @@ void ReplayOrderingTable(MemoryArenas& source, const OT_TYPE* original)
     constexpr auto kExtent = 0x200U + sizeof(TILE);
     const auto transfer = target.Borrow(target.Reference(kOwner, kBase, kExtent, alignof(OT_TYPE)));
     auto* ot = reinterpret_cast<OT_TYPE*>(transfer.Bytes().data());
-    CHECK(ot != nullptr && ot != original);
+    CHECK(ot != nullptr);
+    CHECK(ot != original);
     s_gp0_words.clear();
     if (ot)
     {
@@ -168,7 +158,7 @@ void ReplayOrderingTable(MemoryArenas& source, const OT_TYPE* original)
     SetActiveArenas(previous);
 }
 
-void TestArenaOrderingTableUsesGuestAddresses()
+TEST_CASE("ot_abi: arena ordering table uses guest addresses")
 {
     auto console_owner = test_util::MakeOnHeap<Console>();
     Console& console = *console_owner;
@@ -247,7 +237,7 @@ std::array<std::uint32_t, 4> ProjectQuad(std::uint32_t upper)
     return output;
 }
 
-void TestPreciseProjection()
+TEST_CASE("ot_abi: precise projection")
 {
     SetProjectionHooks({&CaptureTriple, nullptr});
     SetPrecision(false);
@@ -262,9 +252,11 @@ void TestPreciseProjection()
         CHECK(PsxBackend_GteDataRead(kSz0 + static_cast<unsigned>(i)) ==
               static_cast<unsigned>(kDepths[i]));
         const auto depth = static_cast<float>(kDepths[i]);
+        const float expected_x = 159.5F + ((static_cast<float>(i % 2) * 256.0F) / depth);
+        const float expected_y = 119.5F + ((static_cast<float>(i >> 1U) * 256.0F) / depth);
         CHECK(s_projection[i].depth == depth);
-        CHECK(s_projection[i].x == 159.5F + static_cast<float>(i % 2) * 256.0F / depth);
-        CHECK(s_projection[i].y == 119.5F + static_cast<float>(i >> 1U) * 256.0F / depth);
+        CHECK(s_projection[i].x == expected_x);
+        CHECK(s_projection[i].y == expected_y);
     }
     std::int32_t otz = 0;
     gte_avsz3();
@@ -279,7 +271,7 @@ void TestPreciseProjection()
     SetProjectionHooks({});
 }
 
-void TestDepthSaturation()
+TEST_CASE("ot_abi: depth saturation")
 {
     constexpr unsigned kFlag = 31;
     constexpr unsigned kDepthSaturated = 1U << 18U;
@@ -328,7 +320,7 @@ void TestDepthSaturation()
     InitGeom();
 }
 
-void TestGteLp64Abi()
+TEST_CASE("ot_abi: GTE LP64 ABI")
 {
     InitGeom();
     CHECK(ratan2(-148, 85) == -684);
@@ -353,7 +345,7 @@ void TestGteLp64Abi()
     CHECK(mat.m[2][0] == 4096);
 }
 
-void TestFourByteAlignedGpuPackets()
+TEST_CASE("ot_abi: four-byte aligned GPU packets")
 {
     auto console_owner = test_util::MakeOnHeap<Console>();
     Console& console = *console_owner;
@@ -383,7 +375,7 @@ void TestFourByteAlignedGpuPackets()
     SetActiveConsole(prev);
 }
 
-void TestSpuVoiceAttrLp64Abi()
+TEST_CASE("ot_abi: SPU voice attr LP64 ABI")
 {
     auto console_owner = test_util::MakeOnHeap<Console>();
     Console& console = *console_owner;
@@ -416,27 +408,4 @@ void TestSpuVoiceAttrLp64Abi()
 
 } // namespace
 
-int RunOtAbiTest()
-{
-    TestDrawOTagChain();
-    TestPortableMacros();
-    TestArenaOrderingTableUsesGuestAddresses();
-    TestGteLp64Abi();
-    TestPreciseProjection();
-    TestDepthSaturation();
-    TestFourByteAlignedGpuPackets();
-    TestSpuVoiceAttrLp64Abi();
-    if (g_failures != 0)
-    {
-        std::fprintf(stderr, "gfx_arena_test: %d failure(s)\n", g_failures);
-        return 1;
-    }
-    return 0;
-}
-
 } // namespace psx::test
-
-int main()
-{
-    return psx::test::RunOtAbiTest();
-}

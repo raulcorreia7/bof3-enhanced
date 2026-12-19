@@ -160,6 +160,12 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         ),
     ),
     NoticeComponent(
+        name="doctest",
+        location="third_party/doctest, used by Enhanced unit tests",
+        license_name="MIT",
+        license_file="third_party/doctest/LICENSE.txt",
+    ),
+    NoticeComponent(
         name="stb",
         location="third_party/stb",
         license_name="MIT OR Unlicense",

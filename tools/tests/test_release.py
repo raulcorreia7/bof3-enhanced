@@ -95,6 +95,7 @@ class ReleasePackagingTest(unittest.TestCase):
             "minicoro",
             "lz4",
             "stb",
+            "doctest",
             "Inter Font Family",
             "PromptFont",
             "libzip",
