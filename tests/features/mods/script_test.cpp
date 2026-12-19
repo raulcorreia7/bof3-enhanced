@@ -132,9 +132,124 @@ bool Reload()
 }
 }
 
+bool CheckPlacementRejections()
+{
+    Manifest bad;
+    return !AppendSetting(bad, R"(key="bad1"
+type="toggle"
+label="Bad"
+placement="../bad")") &&
+           !AppendSetting(bad, R"(key="bad2"
+type="toggle"
+label="Bad"
+placement="page:audio"
+menu_group="audio")") &&
+           !AppendSetting(bad, R"(key="bad3"
+type="toggle"
+label="Bad"
+placement="page:audio"
+order=100001)") &&
+           !AppendSetting(bad, R"(key="bad4"
+type="toggle"
+label="Bad"
+parent="placed"
+placement="page:audio")") &&
+           !AppendSetting(bad, R"(key="bad5"
+type="toggle"
+label="Bad"
+menu_group="page:audio")") &&
+           !AppendSetting(bad, R"(key="bad6"
+type="toggle"
+label="Bad"
+section="")");
+}
+
+bool CheckPlacementManifestFields()
+{
+    Manifest info;
+    if (!AppendSetting(info, R"(key="placed"
+type="toggle"
+label="Placed"
+default=false
+placement="page:audio"
+order=7
+section="Mod Extras"
+help="Placed row help")"))
+    {
+        return false;
+    }
+    if (!AppendSetting(info, R"(key="alias"
+type="toggle"
+label="Alias"
+default=true
+menu_group="audio"
+order=-3
+visible_when={placed=true})"))
+    {
+        return false;
+    }
+    if (info.settings.size() != 2U)
+    {
+        return false;
+    }
+    const Setting& placed = info.settings[0];
+    const Setting& alias = info.settings[1];
+    if (placed.placement != "page:audio" || placed.order != 7 || placed.section != "Mod Extras" ||
+        placed.help != "Placed row help" || alias.placement != "menu_group:audio" ||
+        alias.order != -3 || !alias.visible_when || alias.visible_when->index != 0U)
+    {
+        return false;
+    }
+    return CheckPlacementRejections();
+}
+
+bool CheckPlacementLuaFields()
+{
+    Manifest menu;
+    std::array<int, 8> values{};
+    const VmConfig config{.menu = {[&]() -> std::span<const Setting> { return menu.settings; },
+                                   [&](std::size_t key) { return values.at(key); },
+                                   [&](std::size_t key, int value) { values.at(key) = value; },
+                                   [&](std::string_view text)
+                                   { return AppendSetting(menu, text); }}};
+    auto vm = Vm::Create(config);
+    if (!vm)
+    {
+        return false;
+    }
+    const auto loaded = (*vm)->Load("placement", R"(
+        ui.menu.toggle({key="placed",label="Lua Placed",default=false,
+            placement="page:audio",order=12,section="Lua Extras",
+            help="Lua placement help"})
+        ui.menu.toggle({key="alias",label="Lua Alias",default=true,menu_group="audio",
+            visible_when={placed=true},order=-2})
+        assert(not pcall(ui.menu.toggle,{key="bad",label="Bad",placement="../bad"}))
+        assert(mod.settings.get("placed")==false)
+    )");
+    if (!loaded || menu.settings.size() != 2U)
+    {
+        if (!loaded)
+        {
+            std::fprintf(stderr, "%s\n", loaded.error().c_str());
+        }
+        return false;
+    }
+    const Setting& lua_placed = menu.settings[0];
+    const Setting& lua_alias = menu.settings[1];
+    return lua_placed.label == "Lua Placed" && lua_placed.placement == "page:audio" &&
+           lua_placed.order == 12 && lua_placed.section == "Lua Extras" &&
+           lua_placed.help == "Lua placement help" && lua_alias.placement == "menu_group:audio" &&
+           lua_alias.order == -2 && lua_alias.visible_when && lua_alias.visible_when->index == 0U;
+}
+
+bool PlacementFields()
+{
+    return CheckPlacementManifestFields() && CheckPlacementLuaFields();
+}
+
 int main()
 {
-    const std::array tests{NestedCalls, Storage, AllocationLimits, Reload};
+    const std::array tests{NestedCalls, Storage, AllocationLimits, Reload, PlacementFields};
     for (std::size_t i = 0; i < tests.size(); ++i)
     {
         if (!tests[i]())

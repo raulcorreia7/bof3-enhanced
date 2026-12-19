@@ -66,6 +66,9 @@ struct Setting
     std::vector<std::string> labels;
     std::string unit;
     std::string parent;
+    std::string placement;
+    std::string section;
+    int order = 0;
 
     struct Condition
     {

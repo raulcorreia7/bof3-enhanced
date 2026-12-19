@@ -23,9 +23,13 @@ namespace modding::v1
 namespace
 {
 constexpr std::size_t kMaxList = 256;
+constexpr std::size_t kMaxSettings = 512;
 constexpr std::size_t kMaxKey = 64;
 constexpr std::size_t kMaxText = 256;
 constexpr std::size_t kMaxHelp = 1024;
+constexpr std::size_t kMaxSection = 64;
+constexpr int kMinSettingOrder = -100000;
+constexpr int kMaxSettingOrder = 100000;
 
 bool Text(std::string_view text, std::size_t limit)
 {
@@ -41,6 +45,43 @@ bool Name(std::string_view text, std::string_view extra, std::size_t limit)
            std::ranges::all_of(
                text, [extra](char c)
                { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || extra.contains(c); });
+}
+
+bool ValidPlacement(std::string_view text)
+{
+    constexpr std::array<std::string_view, 4> kPrefixes = {
+        "page:", "tab:", "group:", "menu_group:"};
+    for (const std::string_view prefix : kPrefixes)
+    {
+        if (text.starts_with(prefix))
+        {
+            text.remove_prefix(prefix.size());
+            break;
+        }
+    }
+    return Name(text, "._-", kMaxKey);
+}
+
+bool ReadPlacement(const toml::table& table, Setting& setting)
+{
+    const bool has_placement = table.contains("placement");
+    const bool has_alias = table.contains("menu_group");
+    if (has_placement && has_alias)
+    {
+        return false;
+    }
+    if (!has_placement && !has_alias)
+    {
+        return true;
+    }
+    const std::string_view key = has_placement ? "placement" : "menu_group";
+    const auto value = table[key].value_exact<std::string>();
+    if (!value || (has_placement ? !ValidPlacement(*value) : !Name(*value, "._-", kMaxKey)))
+    {
+        return false;
+    }
+    setting.placement = has_placement ? *value : ("menu_group:" + *value);
+    return true;
 }
 
 std::optional<std::vector<std::string>> Strings(const toml::table& table, std::string_view key)
@@ -316,21 +357,21 @@ bool ReadKind(const toml::table& table, Setting& setting, std::size_t remaining)
     return true;
 }
 
-bool ReadSetting(const toml::table& table, std::vector<Setting>& rows)
+bool ReadSettingHeader(const toml::table& table, const std::vector<Setting>& rows, Setting& setting)
 {
-    constexpr auto kMaxSettings = 512UZ;
-    Setting setting;
     setting.key = table["key"].value_or(std::string{});
     setting.label = table["label"].value_or(std::string{});
     setting.help = table["help"].value_or(std::string{});
     setting.parent = table["parent"].value_or(std::string{});
-    if (rows.size() >= kMaxSettings || !Name(setting.key, "_", kMaxKey) ||
-        !Text(setting.label, kMaxText) ||
-        (table.contains("help") && !Text(setting.help, kMaxHelp)) ||
-        std::ranges::find(rows, setting.key, &Setting::key) != rows.end())
-    {
-        return false;
-    }
+    return rows.size() < kMaxSettings && Name(setting.key, "_", kMaxKey) &&
+           Text(setting.label, kMaxText) &&
+           (!table.contains("help") || Text(setting.help, kMaxHelp)) &&
+           std::ranges::find(rows, setting.key, &Setting::key) == rows.end();
+}
+
+bool ReadSettingPlacement(const toml::table& table, const std::vector<Setting>& rows,
+                          Setting& setting)
+{
     if (table.contains("parent"))
     {
         const auto it = std::ranges::find(rows, setting.parent, &Setting::key);
@@ -339,12 +380,62 @@ bool ReadSetting(const toml::table& table, std::vector<Setting>& rows)
             return false;
         }
     }
-    constexpr std::array kExtra{"help", "parent", "visible_when", "enabled_when"};
+    if (!ReadPlacement(table, setting))
+    {
+        return false;
+    }
+    return !table.contains("parent") || setting.placement.empty();
+}
+
+bool ReadSettingOrder(const toml::table& table, std::size_t row_count, Setting& setting)
+{
+    if (!table.contains("order"))
+    {
+        setting.order = static_cast<int>(row_count);
+        return true;
+    }
+    const auto order = Integer(table, "order");
+    if (!order || *order < kMinSettingOrder || *order > kMaxSettingOrder)
+    {
+        return false;
+    }
+    setting.order = *order;
+    return true;
+}
+
+bool ReadSettingSection(const toml::table& table, Setting& setting)
+{
+    if (!table.contains("section"))
+    {
+        return true;
+    }
+    const auto section = table["section"].value_exact<std::string>();
+    if (!section || !Text(*section, kMaxSection))
+    {
+        return false;
+    }
+    setting.section = *section;
+    return true;
+}
+
+bool ReadSettingConditionsAndKind(const toml::table& table, const std::vector<Setting>& rows,
+                                  Setting& setting)
+{
+    constexpr std::array kExtra{"help",      "parent",     "visible_when", "enabled_when",
+                                "placement", "menu_group", "order",        "section"};
     const auto common = 3UZ + static_cast<std::size_t>(std::ranges::count_if(
                                   kExtra, [&](const auto* key) { return table.contains(key); }));
-    if (!ReadCondition(table, "visible_when", rows, setting.visible_when) ||
-        !ReadCondition(table, "enabled_when", rows, setting.enabled_when) ||
-        !ReadKind(table, setting, table.size() - common))
+    return ReadCondition(table, "visible_when", rows, setting.visible_when) &&
+           ReadCondition(table, "enabled_when", rows, setting.enabled_when) &&
+           ReadKind(table, setting, table.size() - common);
+}
+
+bool ReadSetting(const toml::table& table, std::vector<Setting>& rows)
+{
+    Setting setting;
+    if (!ReadSettingHeader(table, rows, setting) || !ReadSettingPlacement(table, rows, setting) ||
+        !ReadSettingOrder(table, rows.size(), setting) || !ReadSettingSection(table, setting) ||
+        !ReadSettingConditionsAndKind(table, rows, setting))
     {
         return false;
     }

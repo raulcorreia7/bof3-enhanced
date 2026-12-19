@@ -106,6 +106,42 @@ ui.menu.button({key="inspect", label="Print area", parent="tools",
 end)
 ```
 
+### Placement, ordering and sections
+
+Rows, buttons, values and pages can also be contributed to allowed player pages instead of only the
+pack's own menu page:
+
+```toml
+[[settings]]
+key = "fast_cues"
+type = "toggle"
+label = "Faster cues"
+default = false
+placement = "page:audio"
+section = "Mods"
+order = 20
+help = "Shorten audio cue tails."
+```
+
+- `placement` accepts a page ID (`"audio"` or `"page:audio"`), a tab root (`"tab:audio"`), or
+  `group:audio` / `menu_group:audio`. The `menu_group` manifest key is a shorthand alias for a page
+  ID and cannot be combined with `parent` or both placement spellings.
+- Allowed placement targets are the player settings pages: **Play**, **Gameplay**, **Speed**, **Game
+  Fixes**, **Quality of Life**, **Recovery**, **Cheats & Assists**, **Party Editor**, **Cheats**
+  subpages, **Display**, **Rendering**, **Screen Filters**, **Color**, **HUD**, **Experimental**,
+  **Audio**, **Controls**, its **Prompts/Controller/Keyboard/Sticks/Quick Wheel** subpages.
+  Unsupported or privileged targets are ignored and the row stays on the pack's page.
+- A `page` row with `placement` becomes a child page under that target and adds a link to it. Rows
+  with `parent` stay on the named pack page; rows without either appear on the pack root page.
+- `order` is an integer from `-100000` to `100000` and defaults to declaration order. `section`
+  groups visible rows under a section heading on the target page; `visible_when` and `enabled_when`
+  continue to use earlier settings and hide/disable rows dynamically.
+- `help` and search terms are indexed with the mod entry. Contributed rows, links and child pages
+  use mod-scoped IDs so two packs can share setting keys without collisions. Disabling or removing a
+  pack removes its contributed rows and placed pages while keeping the pack toggle reachable.
+- The same fields work in Luau declarations:
+  `ui.menu.toggle({key="fast_cues", label="Faster cues", placement="page:audio", section="Mods", order=20})`.
+
 ## Loading, permissions and reload
 
 The loader resolves `dependencies` in order. A bare ID is required, `"? other"` is optional,

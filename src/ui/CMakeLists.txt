@@ -29,6 +29,7 @@ target_sources(
         screens/pocket_guide.cpp
         screens/radial.cpp
         screens/save_overlay.cpp
+        menu/mod_menu_contributor.cpp
         menu/setting_row.cpp
         menu/ui_registry.cpp
         screens/search_view.cpp

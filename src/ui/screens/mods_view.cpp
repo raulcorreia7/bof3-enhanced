@@ -1,5 +1,3 @@
-#include "engine/settings/options.h"
-#include "features/mods/v1/manifest.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -19,165 +17,6 @@ namespace engine::overlay_detail
 {
 namespace
 {
-
-constexpr int kModContributionOrderBase = 1000;
-constexpr int kModRootPageOrderBase = 100;
-constexpr int kModChildPageOrderBase = 200;
-
-void SetModEnabled(OverlayState& ov, std::size_t index, bool enabled)
-{
-    if (!CanManageMods(ov) || index >= ov.cfg.mod_count() || ov.cfg.mod_enabled(index) == enabled)
-    {
-        return;
-    }
-    const std::string name = ov.cfg.mod_name(index);
-    if (!ov.cfg.toggle_mod(index))
-    {
-        PushToast(ov, std::format("Could not {} {}", enabled ? "enable" : "disable", name),
-                  theme::kDanger);
-        return;
-    }
-    ApplyOverlayRuntimeSettings(ov);
-}
-
-ui::Row ModSettingRow(OverlayState& ov, std::size_t index, std::size_t setting,
-                      const modding::v1::Setting& spec)
-{
-    auto get = [&ov, index, setting] { return ov.cfg.mod_setting(index, setting); };
-    auto set = [&ov, index, setting](int value)
-    { (void)ov.cfg.set_mod_setting(index, setting, value); };
-    std::string label = spec.label;
-    if (spec.type == modding::v1::SettingType::Int)
-    {
-        return ui::Slider(std::move(label), spec.min, spec.max, spec.step, spec.unit, get, set,
-                          spec.help);
-    }
-    auto options = std::vector<std::string>{"Off", "On"};
-    const bool is_choice = spec.type == modding::v1::SettingType::Choice;
-    if (is_choice)
-    {
-        options = spec.labels.empty() ? spec.choices : spec.labels;
-    }
-    ui::Row row = ui::Choice(std::move(label), std::move(options), get, set, spec.help);
-    row.toggle = !is_choice;
-    return row;
-}
-
-void AddModToggle(OverlayState& ov, std::size_t i, ui::PageBuilder& builder,
-                  const modding::v1::Manifest* info)
-{
-    std::string help =
-        ov.cfg.mod_help ? ov.cfg.mod_help(i) : std::string("Changes take effect immediately.");
-    const std::string badge = info && !info->internals.empty() ? "Game internals" : "";
-    const bool consent = ov.cfg.mod_needs_consent && ov.cfg.mod_needs_consent(i);
-    if (!ov.cfg.mod_enabled(i) && consent)
-    {
-        ui::Row row = ui::Action(
-            ov.cfg.mod_name(i),
-            [&ov, i]
-            {
-                if (ov.cfg.consent_mod(i))
-                {
-                    SetModEnabled(ov, i, true);
-                }
-            },
-            [] { return std::string("Disabled"); },
-            std::format("{} uses Game internals: it reads and changes the game's internal data and "
-                        "functions. This access is unstable, may break when the game updates, and "
-                        "can break the game or your save. Enable only mods you trust.",
-                        ov.cfg.mod_name(i)),
-            std::move(help), badge);
-        row.id = std::format("mod.toggle.{}", i);
-        builder.Add(std::move(row));
-        return;
-    }
-    ui::Row row = ui::Action(
-        ov.cfg.mod_name(i), [&ov, i] { SetModEnabled(ov, i, !ov.cfg.mod_enabled(i)); }, [&ov, i]
-        { return ov.cfg.mod_enabled(i) ? "Enabled" : "Disabled"; }, {}, std::move(help), badge);
-    row.id = std::format("mod.toggle.{}", i);
-    builder.Add(std::move(row));
-}
-
-void AddWidget(OverlayState& ov, ui::PageBuilder& builder, std::size_t i, std::size_t s,
-               const modding::v1::Setting& spec)
-{
-    using Type = modding::v1::SettingType;
-    const auto test = [&](const auto& condition)
-    { return !condition || ov.cfg.mod_setting(i, condition->index) == condition->value; };
-    if (!test(spec.visible_when))
-    {
-        return;
-    }
-    if (!test(spec.enabled_when))
-    {
-        ui::Row row = ui::Header(spec.label + " (disabled)");
-        row.id = std::format("mod.setting.{}.{}.disabled", i, s);
-        builder.Add(std::move(row));
-        return;
-    }
-    if (spec.type == Type::Section)
-    {
-        builder.Header(spec.label, std::format("mod.section.{}.{}", i, s));
-        return;
-    }
-    if (spec.type == Type::Page)
-    {
-        builder.Link(spec.label, std::format("mod.{}.page.{}", i, spec.key), {}, spec.help);
-        return;
-    }
-    if (spec.type == Type::Action)
-    {
-        ui::Row row = ui::Action(
-            spec.label,
-            [&ov, i, s]
-            {
-                if (ov.cfg.mod_action)
-                {
-                    ov.cfg.mod_action(i, s);
-                }
-            },
-            {}, {}, spec.help);
-        row.id = std::format("mod.setting.{}.{}", i, s);
-        builder.Add(std::move(row));
-        return;
-    }
-    ui::Row row = ModSettingRow(ov, i, s, spec);
-    row.id = std::format("mod.setting.{}.{}", i, s);
-    builder.Add(std::move(row));
-}
-
-void BuildModPage(OverlayState& ov, ui::PageBuilder& builder, std::size_t i, const std::string& key)
-{
-    if (i >= ov.cfg.mod_count())
-    {
-        return;
-    }
-    const auto* info = ov.cfg.mod_info ? ov.cfg.mod_info(i) : nullptr;
-    if (key.empty())
-    {
-        AddModToggle(ov, i, builder, info);
-    }
-    if (!info || !ov.cfg.mod_enabled(i))
-    {
-        return;
-    }
-    for (std::size_t s = 0; s < info->settings.size(); ++s)
-    {
-        const auto& spec = info->settings[s];
-        if (spec.parent == key)
-        {
-            AddWidget(ov, builder, i, s, spec);
-        }
-    }
-    if (key.empty() && ov.cfg.reset_mod_settings)
-    {
-        ui::Row row = ui::Action(
-            "Reset to defaults", [&ov, i] { ov.cfg.reset_mod_settings(i); }, {},
-            "Reset all settings for " + ov.cfg.mod_name(i) + "?");
-        row.id = std::format("mod.reset.{}", i);
-        builder.Add(std::move(row));
-    }
-}
 
 void RefreshModStoreCatalog(OverlayState& ov)
 {
@@ -377,47 +216,6 @@ void AppendStoreItem(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
     }
 }
 
-void AppendNativeModsPermissionRow(OverlayState& ov, ui::PageBuilder& builder)
-{
-    if (ov.cfg.settings == nullptr || AssistsLocked(ov))
-    {
-        return;
-    }
-    Settings& st = *ov.cfg.settings;
-    builder.Header("Mod Security", "group:mod_security");
-    if (!st.allow_native_mods)
-    {
-        ui::Row row = ui::Action(
-            "Allow Native Code Mods",
-            [&ov, &st]
-            {
-                st.allow_native_mods = true;
-                SaveCurrentSettings(ov);
-                PushToast(ov, "Native code mods allowed", ActiveTheme(ov).accent);
-            },
-            [] { return std::string("Disabled"); },
-            "Allow mods containing native code (.so/.dll) to run? Native code mods run with full "
-            "system access and are not sandboxed. Enable only if you trust every installed mod.",
-            "Allow native C/C++ mod plugins to load without passing a command-line flag.",
-            "Caution");
-        row.id = "mods.native_code";
-        builder.Add(std::move(row));
-        return;
-    }
-    ui::Row row = ui::Action(
-        "Allow Native Code Mods",
-        [&ov, &st]
-        {
-            st.allow_native_mods = false;
-            SaveCurrentSettings(ov);
-            PushToast(ov, "Native code mods disabled", ActiveTheme(ov).accent);
-        },
-        [] { return std::string("Enabled"); }, {},
-        "Disable loading of unsandboxed native code (.so/.dll) mod plugins.", "Caution");
-    row.id = "mods.native_code";
-    builder.Add(std::move(row));
-}
-
 void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
 {
     ov.mod_store_loaded = true;
@@ -521,24 +319,6 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
     return false;
 }
 
-std::string ModKeywords(const OverlayState& ov, std::size_t i, const modding::v1::Manifest* info)
-{
-    std::string terms = ov.cfg.mod_name(i);
-    if (ov.cfg.mod_help)
-    {
-        terms += " ";
-        terms += ov.cfg.mod_help(i);
-    }
-    if (info != nullptr)
-    {
-        for (const modding::v1::Setting& setting : info->settings)
-        {
-            terms += " " + setting.label + " " + setting.help;
-        }
-    }
-    return terms;
-}
-
 } // namespace
 
 void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
@@ -553,22 +333,6 @@ void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
                  "Download and verify official packs from GitHub (connects only when opened).");
 }
 
-void AppendModRow(OverlayState& ov, ui::PageBuilder& builder, std::size_t i,
-                  const modding::v1::Manifest* info)
-{
-    if (info == nullptr || info->settings.empty())
-    {
-        AddModToggle(ov, i, builder, info);
-        return;
-    }
-    const std::string help =
-        ov.cfg.mod_help ? ov.cfg.mod_help(i) : std::string("Changes take effect immediately.");
-    const std::string badge = !info->internals.empty() ? "Game internals" : "";
-    builder.Link(
-        ov.cfg.mod_name(i), std::format("mod.{}", i),
-        [&ov, i] { return ov.cfg.mod_enabled(i) ? "Enabled" : "Disabled"; }, help, badge);
-}
-
 void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr || !CanManageMods(*context.overlay))
@@ -577,19 +341,11 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     AppendModStoreBrowseRow(builder, ov);
-    const std::size_t count = ov.cfg.mod_count();
-    if (count == 0U)
+    if (ov.cfg.mod_count() == 0U)
     {
         builder.Empty("No mods installed",
                       "Place .pk4 files in the mods folder next to the executable, then restart.");
-        AppendNativeModsPermissionRow(ov, builder);
-        return;
     }
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        AppendModRow(ov, builder, i, ov.cfg.mod_info ? ov.cfg.mod_info(i) : nullptr);
-    }
-    AppendNativeModsPermissionRow(ov, builder);
 }
 
 void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -624,117 +380,6 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
     for (const ModStoreItem& item : ov.mod_store_items)
     {
         AppendStoreItem(ov, builder, item);
-    }
-}
-
-bool ModIndexExists(const ui::MenuContext& context, std::size_t index)
-{
-    return context.overlay != nullptr && context.overlay->cfg.mod_count &&
-           index < context.overlay->cfg.mod_count();
-}
-
-std::function<bool(const ui::MenuContext&)> ModPageVisible(std::size_t index)
-{
-    return [index](const ui::MenuContext& context) { return ModIndexExists(context, index); };
-}
-
-ui::Contribution MakeModInfoContribution(std::size_t index, const std::string& name,
-                                         const std::string& help, const std::string& terms)
-{
-    ui::Contribution entry;
-    entry.id = std::format("mod.info.{}", index);
-    entry.page_id = "system.mods";
-    entry.title = name;
-    entry.help = help;
-    entry.terms = terms;
-    entry.owner = name;
-    entry.order = kModContributionOrderBase + static_cast<int>(index);
-    entry.visible = ModPageVisible(index);
-    return entry;
-}
-
-ui::PageSpec MakeModRootPage(std::size_t index, const std::string& name, const std::string& help,
-                             const std::string& terms)
-{
-    ui::PageSpec page;
-    page.id = std::format("mod.{}", index);
-    page.tab_id = "system";
-    page.parent_id = "system.mods";
-    page.title = name;
-    page.help = help;
-    page.keywords = terms;
-    page.layout = ui::PageLayoutKind::List;
-    page.order = kModRootPageOrderBase + static_cast<int>(index);
-    page.visible = ModPageVisible(index);
-    page.build = [index](ui::PageBuilder& builder, ui::MenuContext& context)
-    {
-        if (context.overlay != nullptr)
-        {
-            BuildModPage(*context.overlay, builder, index, {});
-        }
-    };
-    return page;
-}
-
-ui::PageSpec MakeModChildPage(std::size_t index, const modding::v1::Setting& setting,
-                              std::size_t order)
-{
-    ui::PageSpec page;
-    page.id = std::format("mod.{}.page.{}", index, setting.key);
-    page.tab_id = "system";
-    page.parent_id = setting.parent.empty() ? std::format("mod.{}", index)
-                                            : std::format("mod.{}.page.{}", index, setting.parent);
-    page.title = setting.label;
-    page.help = setting.help;
-    page.keywords = setting.label + " " + setting.help;
-    page.layout = ui::PageLayoutKind::List;
-    page.order = kModChildPageOrderBase + static_cast<int>(order);
-    page.visible = ModPageVisible(index);
-    const std::string key = setting.key;
-    page.build = [index, key](ui::PageBuilder& builder, ui::MenuContext& context)
-    {
-        if (context.overlay != nullptr)
-        {
-            BuildModPage(*context.overlay, builder, index, key);
-        }
-    };
-    return page;
-}
-
-void RegisterModEntry(ui::PageRegistry& registry, OverlayState& ov, std::size_t i)
-{
-    const auto* info = ov.cfg.mod_info ? ov.cfg.mod_info(i) : nullptr;
-    const std::string name = ov.cfg.mod_name(i);
-    const std::string help =
-        ov.cfg.mod_help ? ov.cfg.mod_help(i) : std::string("Changes take effect immediately.");
-    const std::string terms = ModKeywords(ov, i, info);
-    registry.Contribute(MakeModInfoContribution(i, name, help, terms));
-    if (info == nullptr || info->settings.empty())
-    {
-        return;
-    }
-    registry.AddPage(MakeModRootPage(i, name, help, terms));
-    for (std::size_t order = 0; order < info->settings.size(); ++order)
-    {
-        const modding::v1::Setting& setting = info->settings[order];
-        if (setting.type == modding::v1::SettingType::Page)
-        {
-            registry.AddPage(MakeModChildPage(i, setting, order));
-        }
-    }
-}
-
-void RegisterModPages(ui::PageRegistry& registry, const ui::MenuContext& context, OverlayState& ov)
-{
-    (void)context;
-    if (!CanManageMods(ov))
-    {
-        return;
-    }
-    const std::size_t count = ov.cfg.mod_count();
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        RegisterModEntry(registry, ov, i);
     }
 }
 

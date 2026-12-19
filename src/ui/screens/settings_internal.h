@@ -50,7 +50,6 @@ void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context);
-void RegisterModPages(ui::PageRegistry& registry, const ui::MenuContext& context, OverlayState& ov);
 
 [[nodiscard]] bool HasPartyEditor(const OverlayState& ov) noexcept;
 [[nodiscard]] bool CanManageMods(const OverlayState& ov) noexcept;
