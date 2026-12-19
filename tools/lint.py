@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_JOBS = min(os.cpu_count() or 2, 8)
+CACHE_FILENAME = ".lint-cache.json"
+CACHE_VERSION = 1
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 
 
 def worker_count(jobs: int | None) -> int:
@@ -110,13 +115,103 @@ def changed_paths() -> list[str] | None:
         commit = subprocess.check_output(
             ["git", "rev-list", "--parents", "-n", "1", "HEAD"], text=True
         ).split()
-        if len(commit) != 3:
-            print("lint: HEAD is not a two-parent PR merge; running full lint", file=sys.stderr)
-            return None
-        return get_changed_paths()
+        if len(commit) == 3:
+            return get_changed_paths()
+        local_changed: set[str] = set()
+        status = subprocess.check_output(["git", "status", "--porcelain"], text=True)
+        for line in status.splitlines():
+            if len(line) > 3:
+                path = line[3:].split(" -> ")[-1].strip()
+                if path:
+                    local_changed.add(path)
+        if local_changed:
+            return sorted(local_changed)
+        diff = subprocess.check_output(
+            ["git", "diff", "--name-only", "HEAD~1..HEAD"], text=True
+        ).splitlines()
+        return sorted(p.strip() for p in diff if p.strip()) or None
     except (ImportError, OSError, subprocess.SubprocessError) as error:
         print(f"lint: cannot classify changed paths ({error}); running full lint", file=sys.stderr)
         return None
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _resolve_local_include(inc: str, current_dir: Path, roots: tuple[Path, ...]) -> Path | None:
+    for base in (current_dir, *roots):
+        candidate = (base / inc).resolve()
+        if candidate.is_file() and any(candidate.is_relative_to(root) for root in roots):
+            return candidate
+    return None
+
+
+def _tu_fingerprint(
+    source: Path,
+    command: str,
+    base_digest: str,
+    roots: tuple[Path, ...],
+    file_cache: dict[Path, tuple[str, list[Path]]],
+) -> str:
+    def inspect(path: Path) -> tuple[str, list[Path]]:
+        cached = file_cache.get(path)
+        if cached is not None:
+            return cached
+        raw = path.read_bytes()
+        digest = _sha256_bytes(raw)
+        includes: list[Path] = []
+        for match in INCLUDE_RE.finditer(raw.decode("utf-8", errors="ignore")):
+            target = _resolve_local_include(match.group(1), path.parent, roots)
+            if target is not None:
+                includes.append(target)
+        entry = (digest, includes)
+        file_cache[path] = entry
+        return entry
+
+    hasher = hashlib.sha256()
+    hasher.update(base_digest.encode("utf-8"))
+    hasher.update(b"\0")
+    hasher.update(command.encode("utf-8"))
+    visited: set[Path] = set()
+    stack = [source]
+    ordered: list[tuple[str, str]] = []
+    while stack:
+        cur = stack.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        digest, includes = inspect(cur)
+        ordered.append((str(cur), digest))
+        stack.extend(includes)
+    for path_str, digest in sorted(ordered):
+        hasher.update(b"\0")
+        hasher.update(path_str.encode("utf-8"))
+        hasher.update(b"=")
+        hasher.update(digest.encode("utf-8"))
+    return hasher.hexdigest()
+
+
+def _load_lint_cache(cache_path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(cache_path.read_text())
+        if isinstance(data, dict) and data.get("version") == CACHE_VERSION:
+            entries = data.get("entries")
+            if isinstance(entries, dict):
+                return {str(k): str(v) for k, v in entries.items()}
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def _save_lint_cache(cache_path: Path, entries: dict[str, str]) -> None:
+    payload = json.dumps({"version": CACHE_VERSION, "entries": entries}, sort_keys=True)
+    tmp = cache_path.with_suffix(".tmp")
+    try:
+        tmp.write_text(payload)
+        tmp.replace(cache_path)
+    except OSError:
+        pass
 
 
 def parse_shard(spec: str) -> tuple[int, int]:
@@ -152,11 +247,22 @@ def cpp_compile_database(build: Path) -> Iterator[Path]:
         yield db_dir
 
 
+def _command_map(build: Path) -> dict[str, str]:
+    commands: list[dict[str, Any]] = json.loads((build / "compile_commands.json").read_text())
+    out: dict[str, str] = {}
+    for entry in commands:
+        source = str((Path(entry["directory"]) / entry["file"]).resolve())
+        cmd = entry.get("command") or " ".join(entry.get("arguments", ()))
+        out[source] = cmd
+    return out
+
+
 def run_lint(
     build: Path,
     jobs: int | None = None,
     changed: list[str] | None = None,
     shard: tuple[int, int] | None = None,
+    use_cache: bool = False,
 ) -> int:
     all_sources, filtered = select_sources(build, changed)
     if not all_sources:
@@ -186,23 +292,65 @@ def run_lint(
         print("lint: clang-tidy missing from tool environment", file=sys.stderr)
         return 1
 
-    with cpp_compile_database(resolved) as db_dir:
-
-        def tidy(source: str) -> tuple[int, str]:
-            res = subprocess.run(
-                [executable, "-p", str(db_dir), "--extra-arg=-Wno-ignored-gch", "--quiet", source],
-                capture_output=True,
-                text=True,
+    cache_path = resolved / CACHE_FILENAME
+    cache_entries: dict[str, str] = _load_lint_cache(cache_path) if use_cache else {}
+    fingerprints: dict[str, str] = {}
+    to_run = sources
+    cached_hits = 0
+    if use_cache:
+        roots = tuple((ROOT / folder).resolve() for folder in ("src", "tests"))
+        cfg_file = ROOT / ".clang-tidy"
+        cfg_bytes = cfg_file.read_bytes() if cfg_file.is_file() else b""
+        base_digest = _sha256_bytes(executable.encode("utf-8") + b"\0" + cfg_bytes)
+        cmd_by_src = _command_map(resolved)
+        file_cache: dict[Path, tuple[str, list[Path]]] = {}
+        to_run = []
+        for source in sources:
+            fp = _tu_fingerprint(
+                Path(source), cmd_by_src.get(source, ""), base_digest, roots, file_cache
             )
-            return res.returncode, res.stdout + res.stderr
+            fingerprints[source] = fp
+            if cache_entries.get(source) == fp:
+                cached_hits += 1
+            else:
+                to_run.append(source)
 
-        with ThreadPoolExecutor(workers) as pool:
-            results = list(pool.map(tidy, sources))
-    failed = [out for rc, out in results if rc != 0]
+    results: list[tuple[str, int, str]] = []
+    if to_run:
+        with cpp_compile_database(resolved) as db_dir:
+
+            def tidy(source: str) -> tuple[str, int, str]:
+                res = subprocess.run(
+                    [
+                        executable,
+                        "-p",
+                        str(db_dir),
+                        "--extra-arg=-Wno-ignored-gch",
+                        "--quiet",
+                        source,
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                return source, res.returncode, res.stdout + res.stderr
+
+            with ThreadPoolExecutor(workers) as pool:
+                results = list(pool.map(tidy, to_run))
+
+    failed = [out for _, rc, out in results if rc != 0]
+    if use_cache:
+        for source, rc, _ in results:
+            if rc == 0:
+                cache_entries[source] = fingerprints[source]
+            else:
+                cache_entries.pop(source, None)
+        _save_lint_cache(cache_path, cache_entries)
+
     for out in failed:
         sys.stdout.write(out)
     scope = "changed files" if filtered else "files"
-    print(f"lint: {len(sources)} {scope}{shard_label}, {len(failed)} with findings")
+    cache_note = f" ({cached_hits} cached)" if cached_hits else ""
+    print(f"lint: {len(sources)} {scope}{shard_label}{cache_note}, {len(failed)} with findings")
     return 1 if failed else 0
 
 
@@ -219,14 +367,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--changed", action="store_true", help="lint changed standalone C++ translation units"
     )
+    ap.add_argument(
+        "--files",
+        nargs="+",
+        default=None,
+        help="lint specific repo-relative C++ translation units",
+    )
+    ap.add_argument("--no-cache", action="store_true", help="disable incremental lint cache")
     args = ap.parse_args(argv)
     try:
         shard = parse_shard(args.shard) if args.shard else None
     except ValueError as error:
         print(f"lint: invalid shard ({error})", file=sys.stderr)
         return 2
-    changed = changed_paths() if args.changed else None
-    return run_lint(args.build, args.jobs, changed, shard)
+    changed = args.files if args.files else (changed_paths() if args.changed else None)
+    return run_lint(args.build, args.jobs, changed, shard, use_cache=not args.no_cache)
 
 
 if __name__ == "__main__":

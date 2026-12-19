@@ -116,7 +116,9 @@ build_in_container() {
     esac
     build_cmd=(cmake --build "$rel" --target bof3-enhanced bof3_game_module -j "$JOBS")
     script+="mkdir -p build/.ccache"$'\n'
-    script+="$(quote_command "${configure[@]}")"$'\n'
+    script+="if [[ ! -f $(printf '%q' "$rel/build.ninja") ]]; then"$'\n'
+    script+="  $(quote_command "${configure[@]}")"$'\n'
+    script+="fi"$'\n'
     script+="$(quote_command "${build_cmd[@]}")"
     run_docker "$script" || die "build failed in $CONTAINER"
 }

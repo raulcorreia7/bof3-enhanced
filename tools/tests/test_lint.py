@@ -222,6 +222,30 @@ class LintSelectionTests(unittest.TestCase):
             self.assertTrue(all("CMakeFiles" not in e["file"] for e in filtered))
         self.assertFalse(db_dir.exists())
 
+    @patch.object(lint, "clang_tidy", return_value="/tools/clang-tidy")
+    def test_incremental_cache_skips_clean_files_and_invalidates_on_header_change(
+        self, _resolve
+    ) -> None:
+        header = self.root / "src/shared.h"
+        header.write_text("#pragma once\ninline int kVal = 1;\n")
+        (self.root / "src/a.cpp").write_text('#include "shared.h"\n')
+        with patch.object(
+            lint.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+        ) as run:
+            self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
+            self.assertEqual(run.call_count, 4)
+            run.reset_mock()
+            # Unchanged files hit the cache with zero clang-tidy invocations.
+            self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
+            self.assertEqual(run.call_count, 0)
+            # Editing an included header invalidates only the TU that includes it.
+            header.write_text("#pragma once\ninline int kVal = 2;\n")
+            self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0][-1], str(self.root / "src/a.cpp"))
+
 
 if __name__ == "__main__":
     unittest.main()
