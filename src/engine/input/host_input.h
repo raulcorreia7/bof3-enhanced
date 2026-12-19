@@ -64,7 +64,11 @@ private:
 
     void OnGamepadHotplug(std::uint32_t id, bool added) override;
     void OnGamepadActivity(std::uint32_t id) override;
+    void OnGamepadButton(std::uint32_t id, std::uint8_t button, bool down) override;
+    void OnGamepadAxis(std::uint32_t id, std::uint8_t axis, std::int16_t value) override;
+    void OnGamepadRemapped(std::uint32_t id) override;
     void OnInputFocusLost() override;
+    void OnInputFocusGained() override;
 
     void CompileBindings(const Keybindings& bindings);
     void LoadOrReload(bool log_reload);

@@ -868,8 +868,13 @@ struct Backend::Impl
                               m_gpu_cmds);
         AppendNativeListToGpu(m_fg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
                               m_gpu_cmds);
-        m_batcher.Prepare(cmd, m_gpu_verts, m_gpu_indices);
+        if (!m_gpu_cmds.empty())
+        {
+            m_batcher.Prepare(cmd, m_gpu_verts, m_gpu_indices);
+        }
     }
+
+    [[nodiscard]] bool HasGpuDrawCommands() const noexcept { return !m_gpu_cmds.empty(); }
 
     void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     {
@@ -1361,6 +1366,11 @@ void Backend::EndFrame()
 void Backend::PrepareGpu(SDL_GPUCommandBuffer* cmd)
 {
     m_impl->PrepareGpu(cmd);
+}
+
+bool Backend::HasGpuDrawCommands() const noexcept
+{
+    return m_impl->HasGpuDrawCommands();
 }
 
 void Backend::RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)

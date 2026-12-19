@@ -1207,39 +1207,67 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     }
 }
 
+namespace
+{
+void IncludeBoundPoint(int x, int y, int& min_x, int& max_x, int& min_y, int& max_y) noexcept
+{
+    min_x = std::min(min_x, x);
+    max_x = std::max(max_x, x);
+    min_y = std::min(min_y, y);
+    max_y = std::max(max_y, y);
+}
+
+template <bool UnitScale>
+void AccumulateVertexBounds(std::span<const GpuVertex> verts, int units, int& min_x, int& max_x,
+                            int& min_y, int& max_y) noexcept
+{
+    const float scale = UnitScale ? 1.0F : (1.0F / static_cast<float>(units));
+    for (const auto& vertex : verts)
+    {
+        if constexpr (UnitScale)
+        {
+            IncludeBoundPoint(vertex.x, vertex.y, min_x, max_x, min_y, max_y);
+            if (vertex.projected.depth > 0)
+            {
+                IncludeBoundPoint(static_cast<int>(std::floor(vertex.projected.x)),
+                                  static_cast<int>(std::floor(vertex.projected.y)), min_x, max_x,
+                                  min_y, max_y);
+            }
+        }
+        else
+        {
+            IncludeBoundPoint(vertex.x / units, vertex.y / units, min_x, max_x, min_y, max_y);
+            if (vertex.projected.depth > 0)
+            {
+                IncludeBoundPoint(static_cast<int>(std::floor(vertex.projected.x * scale)),
+                                  static_cast<int>(std::floor(vertex.projected.y * scale)), min_x,
+                                  max_x, min_y, max_y);
+            }
+        }
+    }
+}
+} // namespace
+
 SDL_Rect VerticesBoundsInClip(const GpuVertex* verts, std::size_t count, int offset_x_extra,
                               const SDL_Rect& clip, int units)
 {
-    int min_x = verts[0].x / units;
+    int min_x = units == 1 ? verts[0].x : (verts[0].x / units);
     int max_x = min_x;
-    int min_y = verts[0].y / units;
+    int min_y = units == 1 ? verts[0].y : (verts[0].y / units);
     int max_y = min_y;
-    const auto include = [&](int x, int y)
+    if (units == 1)
     {
-        min_x = std::min(min_x, x);
-        max_x = std::max(max_x, x);
-        min_y = std::min(min_y, y);
-        max_y = std::max(max_y, y);
-    };
-    const float scale = 1.0F / static_cast<float>(units);
-    for (const auto& vertex : std::span{verts, count})
-    {
-        include(vertex.x / units, vertex.y / units);
-        const auto& point = vertex.projected;
-        if (point.depth > 0)
-        {
-            include(static_cast<int>(std::floor(point.x * scale)),
-                    static_cast<int>(std::floor(point.y * scale)));
-        }
+        AccumulateVertexBounds<true>({verts, count}, 1, min_x, max_x, min_y, max_y);
     }
-    const SDL_Rect raw{min_x + ActiveGpu().draw_offset_x + offset_x_extra,
-                       min_y + ActiveGpu().draw_offset_y, max_x - min_x + 1, max_y - min_y + 1};
+    else
+    {
+        AccumulateVertexBounds<false>({verts, count}, units, min_x, max_x, min_y, max_y);
+    }
+    const auto& gpu = ActiveGpu();
+    const SDL_Rect raw{min_x + gpu.draw_offset_x + offset_x_extra, min_y + gpu.draw_offset_y,
+                       max_x - min_x + 1, max_y - min_y + 1};
     SDL_Rect clipped{};
-    if (!SDL_GetRectIntersection(&raw, &clip, &clipped))
-    {
-        return {0, 0, 0, 0};
-    }
-    return clipped;
+    return SDL_GetRectIntersection(&raw, &clip, &clipped) ? clipped : SDL_Rect{0, 0, 0, 0};
 }
 
 SDL_Rect BatchWideClip(int extra) noexcept

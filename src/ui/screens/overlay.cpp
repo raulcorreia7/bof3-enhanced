@@ -1073,6 +1073,12 @@ public:
         }
     }
 
+    [[nodiscard]] bool HasRenderWork() const noexcept override
+    {
+        return m_ov.gpu_ready && m_ov.active_backend != nullptr &&
+               m_ov.active_backend->HasGpuDrawCommands();
+    }
+
     void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) override
     {
         if (m_ov.gpu_ready && m_ov.active_backend != nullptr)
@@ -1574,9 +1580,12 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
         ov.pending_screenshot = false;
         overlay_detail::DoScreenshot(ov);
     }
-    if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
+    if (sample.presented)
     {
-        tracker->PushSample(sample);
+        if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
+        {
+            tracker->PushSample(sample);
+        }
     }
     if (presented && allow_rewind_capture)
     {

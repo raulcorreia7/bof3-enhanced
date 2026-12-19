@@ -70,6 +70,7 @@ public:
     void BeginFrame(Vec2 display_size);
     void EndFrame();
     void PrepareGpu(SDL_GPUCommandBuffer* cmd);
+    [[nodiscard]] bool HasGpuDrawCommands() const noexcept;
     void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 
     void SetLayer(Layer layer);

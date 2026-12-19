@@ -32,6 +32,12 @@ vec4 surface(vec2 p)
     return texelFetch(mask, ivec2(maskRect.xy + p), 0);
 }
 
+vec4 surfaceClamped(vec2 p)
+{
+    vec2 c = clamp(p, vec2(0.0), maskRect.zw - vec2(1.0));
+    return texelFetch(mask, ivec2(maskRect.xy + c), 0);
+}
+
 vec3 colorAt(vec2 p, vec2 maskToSrc)
 {
     return texelFetch(scene, ivec2(srcRect.xy + p * maskToSrc), 0).rgb;
@@ -235,10 +241,23 @@ void main()
 {
     vec2 p = gl_FragCoord.xy;
     vec4 material = surface(p);
+    // Encode UI/overlay/empty pixels and their 1-texel guard band as alpha = 1.0 (> 0.9) so
+    // light_composite can skip 8 mask fetches per full-res pixel. Valid shadows stay <= 0.50.
     if (material.a < 0.1)
     {
-        result = vec4(0.0);
+        result = vec4(0.0, 0.0, 0.0, 1.0);
         return;
+    }
+    const vec2 guardOffsets[8] = vec2[8](
+        vec2( 1.0,  0.0), vec2(-1.0,  0.0), vec2( 0.0,  1.0), vec2( 0.0, -1.0),
+        vec2( 1.0,  1.0), vec2(-1.0,  1.0), vec2( 1.0, -1.0), vec2(-1.0, -1.0));
+    for (int i = 0; i < 8; ++i)
+    {
+        if (surfaceClamped(p + guardOffsets[i]).a < 0.1)
+        {
+            result = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
     }
 
     int flags = int(params.w);

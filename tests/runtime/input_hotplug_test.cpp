@@ -530,6 +530,56 @@ void TestBackOpensMenuThenStepsBack()
     input.Close();
 }
 
+void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
+{
+    constexpr float kAxisPressedThreshold = 0.9F;
+    constexpr float kAxisCenterTolerance = 0.1F;
+    CSDLInput input;
+    input.Install({});
+    const SDL_JoystickID id = AttachVirtualPad();
+    CHECK(id != 0);
+    frontend::PollHostEvents();
+    (void)input.PollRouter();
+
+    SDL_Joystick* joy = SDL_OpenJoystick(id);
+    CHECK(joy != nullptr);
+    constexpr auto kSouth = static_cast<std::size_t>(PadToken::South);
+    CHECK(SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    CHECK(SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX));
+    frontend::PollHostEvents();
+    (void)input.PollRouter();
+    CHECK(input.GamepadState().buttons[kSouth]);
+    CHECK(input.GamepadState().left_x > kAxisPressedThreshold);
+
+    // Focus loss must clear cached pad state so held buttons never stick.
+    SDL_Event focus_lost{};
+    focus_lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    input.EventListener()->OnEvent(focus_lost);
+    (void)input.PollRouter();
+    CHECK(!input.GamepadState().buttons[kSouth]);
+
+    // Focus gain must resync held state on the next sample.
+    SDL_Event focus_gained{};
+    focus_gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    input.EventListener()->OnEvent(focus_gained);
+    (void)input.PollRouter();
+    CHECK(input.GamepadState().buttons[kSouth]);
+
+    CHECK(SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_SOUTH, false));
+    CHECK(SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTX, 0));
+    frontend::PollHostEvents();
+    (void)input.PollRouter();
+    CHECK(!input.GamepadState().buttons[kSouth]);
+    CHECK(input.GamepadState().left_x < kAxisCenterTolerance &&
+          input.GamepadState().left_x > -kAxisCenterTolerance);
+
+    SDL_CloseJoystick(joy);
+    CHECK(SDL_DetachVirtualJoystick(id));
+    frontend::PollHostEvents();
+    (void)input.PollRouter();
+    input.Close();
+}
+
 } // namespace
 
 int RunInputHotplugTest()
@@ -548,6 +598,7 @@ int RunInputHotplugTest()
     TestDisconnectReleasesFastForward();
     TestRumbleFollowsActivePad();
     TestRumbleDoesNotTransferAfterDisconnect();
+    TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss();
     SDL_Quit();
     return s_failures == 0 ? 0 : 1;
 }

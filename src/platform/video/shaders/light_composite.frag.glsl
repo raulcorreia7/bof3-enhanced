@@ -40,6 +40,12 @@ vec3 colorAt(vec2 p, vec2 maskToSrc)
     return texelFetch(scene, ivec2(srcRect.xy + p * maskToSrc), 0).rgb;
 }
 
+vec3 lightAtSingle(vec2 p, vec2 radMax, vec2 invRadSize)
+{
+    vec2 c0 = clamp(p / params.x, vec2(0.5), radMax) * invRadSize;
+    return textureLod(radiance, c0, 0.0).rgb;
+}
+
 vec3 lightAt(vec2 p, vec2 radMax, vec2 invRadSize)
 {
     vec2 center = p / params.x;
@@ -57,6 +63,8 @@ vec3 lightAt(vec2 p, vec2 radMax, vec2 invRadSize)
 }
 
 // Gentle linear-space GI bounce avoiding over-bright actor halos.
+// Uses single bilinear radiance taps and quadratic sRGB approximation since the 4-neighbor
+// sum is already low-frequency and scaled by 0.04.
 vec3 bounce(vec2 p, bool actor, vec2 maskToSrc, vec2 radMax, vec2 invRadSize)
 {
     vec3 reflected = vec3(0.0);
@@ -66,8 +74,9 @@ vec3 bounce(vec2 p, bool actor, vec2 maskToSrc, vec2 radMax, vec2 invRadSize)
         float neighbor = surface(q).a;
         if (neighbor < 0.1 || surface((p + q) * 0.5).a < 0.1)
             continue;
-        vec3 albedoLin = srgbToLinear(colorAt(q, maskToSrc));
-        vec3 incidentLin = lightAt(q, radMax, invRadSize);
+        vec3 albedo = colorAt(q, maskToSrc);
+        vec3 albedoLin = albedo * albedo;
+        vec3 incidentLin = lightAtSingle(q, radMax, invRadSize);
         reflected += incidentLin * albedoLin;
         if (actor && neighbor > 0.9)
             reflected += incidentLin * 0.10;
@@ -108,10 +117,16 @@ vec3 rim(vec2 p, ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec3 baseSrgb, vec2 r
     return min(edge, vec3(0.035));
 }
 
-// 9-tap (3x3) edge-preserving cross-bilateral filter/upsample of the 1x AO + soft shadow buffer.
-// Only averages ground texels with ground texels, weighted by spatial proximity and luma
-// similarity, and attenuates over already-dark retail PS1 shadow pixels.
-float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax)
+float fetchShadowSample(ivec2 coord, ivec2 gatherMax)
+{
+    float s = texelFetch(gather, clamp(coord, ivec2(0), gatherMax), 0).a;
+    return s > 0.9 ? 0.0 : s;
+}
+
+// Edge-preserving cross-bilateral filter/upsample of the 1x AO + soft shadow buffer.
+// Uses a 2x2 bilinear-footprint bilateral upsample at >1x internal resolution with a fast
+// zero-shadow early-out across the 1x gather buffer to avoid strided high-res scene fetches.
+float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, float centerShadow)
 {
     float baseLuma = dot(baseSrgb, vec3(0.2126, 0.7152, 0.0722));
     // Protect pure-black retail oval shadows without double-gating light_ao's luma roll-off.
@@ -119,9 +134,46 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax)
     if (darkGate <= 0.001)
         return 0.0;
 
+    // log2(e) for hardware-native exp2 bilateral weights.
+    const float kLog2E = 1.44269504;
     bool upsample = srcRect.z > maskRect.z * 1.25;
+    if (upsample)
+    {
+        vec2 base = floor(p - 0.5) + 0.5;
+        ivec2 b0 = ivec2(base);
+        float s00 = fetchShadowSample(b0, gatherMax);
+        float s10 = fetchShadowSample(b0 + ivec2(1, 0), gatherMax);
+        float s01 = fetchShadowSample(b0 + ivec2(0, 1), gatherMax);
+        float s11 = fetchShadowSample(b0 + ivec2(1, 1), gatherMax);
+        if (max(max(s00, s10), max(s01, s11)) <= 0.001)
+            return 0.0;
+
+        float samples[4] = float[4](s00, s10, s01, s11);
+        const vec2 offsets[4] = vec2[4](
+            vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+        const float kSpatialLog2 = -(1.0 / 1.45) * kLog2E;
+        const float kLumaLog2 = -28.0 * kLog2E;
+        float sum = 0.0;
+        float wSum = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            vec2 q = base + offsets[i];
+            if (surface(q).a <= 0.98)
+                continue;
+            vec2 spDelta = q - p;
+            float qLuma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
+            float dl = qLuma - baseLuma;
+            float w = exp2(dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2);
+            sum += samples[i] * w;
+            wSum += w;
+        }
+        float raw = wSum > 1e-4 ? (sum / wSum) : centerShadow;
+        return raw * darkGate;
+    }
+
     vec2 center = floor(p) + 0.5;
-    float invTwoSigma2 = upsample ? (1.0 / 1.45) : (1.0 / 2.0);
+    const float kSpatialLog2 = -0.5 * kLog2E;
+    const float kLumaLog2 = -28.0 * kLog2E;
     float sum = 0.0;
     float wSum = 0.0;
 
@@ -133,22 +185,21 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax)
             vec2 q = center + off;
             if (surface(q).a <= 0.98)
                 continue;
-            vec2 spDelta = upsample ? (q - p) : off;
-            float w = exp(-dot(spDelta, spDelta) * invTwoSigma2);
+            float exponent = dot(off, off) * kSpatialLog2;
             if (dx != 0 || dy != 0)
             {
                 float qLuma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
                 float dl = qLuma - baseLuma;
-                w *= exp(-(dl * dl) * 28.0);
+                exponent += (dl * dl) * kLumaLog2;
             }
-            float s = texelFetch(gather, clamp(ivec2(q), ivec2(0), gatherMax), 0).a;
+            float w = exp2(exponent);
+            float s = fetchShadowSample(ivec2(q), gatherMax);
             sum += s * w;
             wSum += w;
         }
     }
 
-    float raw = wSum > 1e-4 ? (sum / wSum)
-                            : texelFetch(gather, clamp(ivec2(p), ivec2(0), gatherMax), 0).a;
+    float raw = wSum > 1e-4 ? (sum / wSum) : centerShadow;
     return raw * darkGate;
 }
 
@@ -163,15 +214,12 @@ void main()
     if (material.a < 0.1)
         return;
 
-    // Strict 1-texel UI/menu/cutscene guard band (cardinal + diagonal) so text never bleeds light.
-    const vec2 guardOffsets[8] = vec2[8](
-        vec2( 1.0,  0.0), vec2(-1.0,  0.0), vec2( 0.0,  1.0), vec2( 0.0, -1.0),
-        vec2( 1.0,  1.0), vec2(-1.0,  1.0), vec2( 1.0, -1.0), vec2(-1.0, -1.0));
-    for (int i = 0; i < 8; ++i)
-    {
-        if (surfaceClamped(p + guardOffsets[i]).a < 0.1)
-            return;
-    }
+    // light_ao precomputes the 1-texel UI/overlay guard band at 1x resolution into gather.a > 0.9.
+    ivec2 gatherSize = textureSize(gather, 0);
+    ivec2 gatherMax = max(gatherSize - ivec2(1), ivec2(0));
+    float centerGatherA = texelFetch(gather, clamp(ivec2(p), ivec2(0), gatherMax), 0).a;
+    if (centerGatherA > 0.9)
+        return;
 
     vec3 baseSrgb = result.rgb;
     vec3 baseLin = srgbToLinear(baseSrgb);
@@ -179,8 +227,6 @@ void main()
     bool actor = material.a < 0.9;
     bool ground = material.a > 0.98;
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
-    ivec2 gatherSize = textureSize(gather, 0);
-    ivec2 gatherMax = max(gatherSize - ivec2(1), ivec2(0));
     vec2 radMax = params.x > 0.0 ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
     vec2 invRadSize = params.x > 0.0 ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
 
@@ -189,7 +235,7 @@ void main()
 
     float shadow = 0.0;
     if (ground && (params.y > 0.0 || (flags & 2) != 0))
-        shadow = filteredShadow(p, baseSrgb, maskToSrc, gatherMax);
+        shadow = filteredShadow(p, baseSrgb, maskToSrc, gatherMax, centerGatherA);
 
     vec3 litLin = baseLin;
     if (params.x > 0.0)

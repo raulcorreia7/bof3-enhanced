@@ -355,33 +355,33 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
     }
     ++m_frametime->vblanks_per_tick[sample.vblanks];
     m_frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
-    m_frametime->wall_since_present_ms += sample.total_ms;
     double present_interval_ms = 0.0;
-    m_frametime->host_present_interval_ms.Push(sample.total_ms);
-    ++m_frametime->host_presents;
-    m_frametime->host_wall_ms += sample.total_ms;
-    auto& audio = *m_frametime;
-    if (audio.audio_fill_min_ms < 0.0F || sample.audio_fill_ms < audio.audio_fill_min_ms)
+    if (sample.presented)
     {
-        audio.audio_fill_min_ms = sample.audio_fill_ms;
+        m_frametime->wall_since_present_ms += sample.total_ms;
+        m_frametime->host_present_interval_ms.Push(sample.total_ms);
+        ++m_frametime->host_presents;
+        m_frametime->host_wall_ms += sample.total_ms;
     }
+    auto& audio = *m_frametime;
+    audio.audio_fill_min_ms = audio.audio_fill_min_ms < 0.0F
+                                  ? sample.audio_fill_ms
+                                  : std::min(audio.audio_fill_min_ms, sample.audio_fill_ms);
     audio.audio_fill_max_ms = std::max(audio.audio_fill_max_ms, sample.audio_fill_ms);
     if (sample.audio_target_ms > 0.0F)
     {
-        if (audio.audio_target_min_ms < 0.0F || sample.audio_target_ms < audio.audio_target_min_ms)
-        {
-            audio.audio_target_min_ms = sample.audio_target_ms;
-        }
+        audio.audio_target_min_ms =
+            audio.audio_target_min_ms < 0.0F
+                ? sample.audio_target_ms
+                : std::min(audio.audio_target_min_ms, sample.audio_target_ms);
         audio.audio_target_max_ms = std::max(audio.audio_target_max_ms, sample.audio_target_ms);
     }
     audio.audio_drc_min = std::min(audio.audio_drc_min, sample.audio_drc_ratio);
     audio.audio_drc_max = std::max(audio.audio_drc_max, sample.audio_drc_ratio);
     audio.audio_underruns = std::max(audio.audio_underruns, sample.audio_underruns);
     audio.audio_overflows = std::max(audio.audio_overflows, sample.audio_overflows);
-    if (sample.device_sample_rate != 0U)
-    {
-        audio.device_sample_rate = sample.device_sample_rate;
-    }
+    audio.device_sample_rate =
+        sample.device_sample_rate != 0U ? sample.device_sample_rate : audio.device_sample_rate;
     if (sample.audio_factor == 0U)
     {
         ++audio.audio_silent_ticks;

@@ -622,19 +622,19 @@ bool IsFastForwardUncapped(const Session& app)
 FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTiming& timing,
                                unsigned vblanks, unsigned audio_factor)
 {
-    const frontend::VideoStats vs = frontend::GetVideoStats();
+    const frontend::FrameVideoStats vs = frontend::GetFrameVideoStats();
     const psx::AudioStats as = app.live_audio.Stats();
-    const auto gpu_ms = static_cast<float>(vs.draw_time_ms);
+    const auto gpu_ms = timing.presented ? static_cast<float>(vs.draw_time_ms) : 0.0F;
     return FrameSample{
         .total_ms = timing.total_ms,
         .sim_ms = timing.sim_ms,
         .input_step_ms = timing.input_step_ms,
         .gpu_ms = gpu_ms,
-        .present_ms = std::max(0.0F, timing.present_wall_ms - gpu_ms),
+        .present_ms = timing.presented ? std::max(0.0F, timing.present_wall_ms - gpu_ms) : 0.0F,
         .pace_ms = timing.pace_ms,
         .audio_fill_ms = as.ring_fill_ms,
         .spu_pull_us = as.spu_pull_us,
-        .vblanks = vblanks,
+        .vblanks = timing.presented ? timing.vblanks : vblanks,
         .gpu_batches = vs.gpu_batches,
         .gpu_tris = vs.gpu_triangles,
         .gpu_hazards = vs.gpu_hazard_flushes,
@@ -644,6 +644,7 @@ FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTimi
         .audio_overflows = as.overflows,
         .device_sample_rate = as.device_sample_rate,
         .audio_factor = audio_factor,
+        .presented = timing.presented,
     };
 }
 
@@ -746,6 +747,10 @@ public:
         m_loading_controller.Reset();
         m_loading_turbo = {};
         m_loop.ResetClock();
+        m_audio_factor = kMinAudioFactor;
+        m_audio_ema = kMinAudioFactor;
+        m_audio_ema_valid = false;
+        m_has_plan_time = false;
         m_latched_port1 = 0U;
         app.overlay.StepPaused();
         return true;
@@ -753,7 +758,6 @@ public:
 
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
-        frontend::PollHostEvents();
         const std::uint64_t input_source_ns = frontend::TakePendingInputTimestampNs();
         if (input_source_ns != 0U)
         {
@@ -862,8 +866,11 @@ public:
         {
             app.vsyncs = static_cast<std::int64_t>(step.vsync);
             app.frame = step.frame;
-            app.observer.OnTick(sample, step.presented);
             LogReadyIfFirst(step.presented);
+        }
+        if (sample.presented && sample.vblanks > 0U)
+        {
+            app.observer.OnTick(sample, step.presented);
         }
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
     }
@@ -878,20 +885,33 @@ private:
             m_audio_factor = kSilentAudioFactor;
             m_audio_ema_valid = false;
             m_audio_speed = kNoAudioSpeed;
-            m_last_plan_tp = now;
+            m_has_plan_time = false;
+            return;
+        }
+        // At 1x speed, the audio resampler's DRC absorbs normal clock drift without WSOLA
+        // time-stretching artifacts or CPU cost.
+        if (speed <= 1U)
+        {
+            m_audio_factor = kMinAudioFactor;
+            m_audio_ema = kMinAudioFactor;
+            m_audio_ema_valid = false;
+            m_audio_speed = speed;
+            m_has_plan_time = false;
+            return;
+        }
+        if (m_plan.vblanks == 0U)
+        {
             return;
         }
         const double dt =
             m_has_plan_time ? std::chrono::duration<double>(now - m_last_plan_tp).count() : 0.0;
         m_last_plan_tp = now;
         m_has_plan_time = true;
-        if (m_plan.vblanks == 0U)
-        {
-            return;
-        }
+        const auto max_factor =
+            static_cast<double>(std::min(speed, frontend::PacedLoop::kMaxBatchVBlanks));
         if (!m_audio_ema_valid || speed != m_audio_speed)
         {
-            m_audio_factor = static_cast<double>(speed);
+            m_audio_factor = max_factor;
             m_audio_ema = m_audio_factor;
             m_audio_ema_valid = true;
             m_audio_speed = speed;
@@ -901,16 +921,14 @@ private:
         {
             return;
         }
-        // Track executed console VBlanks per wall second; a slow or jittery host
-        // tick changes the effective ratio instead of starving the audio ring.
+        // Track executed console VBlanks per wall second during capped fast-forward so a slow
+        // host matches actual throughput instead of starving the audio ring.
         const double vblank_hz = m_loop.VBlankHz();
-        const double measured =
-            core::Clamp(static_cast<double>(m_plan.vblanks) / (vblank_hz * dt), kMinAudioFactor,
-                        static_cast<double>(frontend::PacedLoop::kMaxBatchVBlanks));
+        const double measured = core::Clamp(static_cast<double>(m_plan.vblanks) / (vblank_hz * dt),
+                                            kMinAudioFactor, max_factor);
         const double alpha = 1.0 - std::exp(-dt / kAudioFactorEmaTauSeconds);
         m_audio_ema += alpha * (measured - m_audio_ema);
-        m_audio_factor = core::Clamp(m_audio_ema, kMinAudioFactor,
-                                     static_cast<double>(frontend::PacedLoop::kMaxBatchVBlanks));
+        m_audio_factor = core::Clamp(m_audio_ema, kMinAudioFactor, max_factor);
     }
 
     void SyncFastForwardVsync(const Session& app, bool allow_override)

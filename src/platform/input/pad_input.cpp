@@ -80,6 +80,51 @@ constexpr std::array<PadBtnEntry, 15> kGamepadTable = {{
     {SDL_GAMEPAD_BUTTON_BACK, psx::PadToken::Back, psx::PadBit::kSelect},
     {SDL_GAMEPAD_BUTTON_GUIDE, psx::PadToken::Guide, 0U},
 }};
+
+psx::PadKind DetectPadKind(SDL_Gamepad* pad) noexcept
+{
+    if (pad == nullptr)
+    {
+        return psx::PadKind::Other;
+    }
+    switch (SDL_GetGamepadType(pad))
+    {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+        return psx::PadKind::PlayStation;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return psx::PadKind::Switch;
+    case SDL_GAMEPAD_TYPE_XBOX360:
+    case SDL_GAMEPAD_TYPE_XBOXONE:
+        return psx::PadKind::Xbox;
+    default:
+        return psx::PadKind::Other;
+    }
+}
+
+void MergePadDeviceState(const psx::PadDeviceState& src, psx::PadDeviceState& dst) noexcept
+{
+    for (std::size_t i = 0U; i < dst.buttons.size(); ++i)
+    {
+        dst.buttons[i] = dst.buttons[i] || src.buttons[i];
+    }
+    const auto pick = [](float sx, float sy, float& dx, float& dy) noexcept
+    {
+        if ((sx * sx) + (sy * sy) > (dx * dx) + (dy * dy))
+        {
+            dx = sx;
+            dy = sy;
+        }
+    };
+    pick(src.left_x, src.left_y, dst.left_x, dst.left_y);
+    pick(src.right_x, src.right_y, dst.right_x, dst.right_y);
+    dst.left_trigger = std::max(dst.left_trigger, src.left_trigger);
+    dst.right_trigger = std::max(dst.right_trigger, src.right_trigger);
+}
 } // namespace
 
 std::uint16_t PollDefaultKeyboard()
@@ -177,6 +222,12 @@ void ConfigureGamepadHints()
 #endif
 }
 
+void GamepadPool::SetEventDriven(bool enabled) noexcept
+{
+    m_event_driven = enabled;
+    MarkDirty();
+}
+
 bool GamepadPool::OpenConnected(bool log_events)
 {
     ConfigureGamepadHints();
@@ -226,7 +277,15 @@ SDL_Gamepad* GamepadPool::Add(std::uint32_t id, bool log_events)
     {
         core::Log::Info("input", "gamepad connected: \"{}\"", PadName(pad));
     }
-    m_pads.push_back(Slot{.id = id, .pad = core::UniqueHandle<SDL_Gamepad, Deleter>(pad)});
+    Slot slot{
+        .id = id,
+        .pad = core::UniqueHandle<SDL_Gamepad, Deleter>(pad),
+        .kind = DetectPadKind(pad),
+        .state = {},
+        .dirty = false,
+    };
+    MergeGamepadState(pad, slot.state);
+    m_pads.push_back(std::move(slot));
     return pad;
 }
 
@@ -261,6 +320,80 @@ SDL_Gamepad* GamepadPool::FindConnectedPad(std::uint32_t id) const noexcept
         return nullptr;
     }
     return slot->pad.get();
+}
+
+void GamepadPool::OnButtonEvent(std::uint32_t id, std::uint8_t button, bool down) noexcept
+{
+    const auto slot = std::ranges::find(m_pads, id, &Slot::id);
+    if (slot == m_pads.end())
+    {
+        return;
+    }
+    const auto sdl_btn = static_cast<SDL_GamepadButton>(button);
+    for (const PadBtnEntry& e : kGamepadTable)
+    {
+        if (e.sdl == sdl_btn)
+        {
+            slot->state.buttons[static_cast<std::size_t>(e.tok)] = down;
+            break;
+        }
+    }
+}
+
+void GamepadPool::OnAxisEvent(std::uint32_t id, std::uint8_t axis, std::int16_t value) noexcept
+{
+    const auto slot = std::ranges::find(m_pads, id, &Slot::id);
+    if (slot == m_pads.end())
+    {
+        return;
+    }
+    const float norm = NormAxis(value);
+    switch (static_cast<SDL_GamepadAxis>(axis))
+    {
+    case SDL_GAMEPAD_AXIS_LEFTX:
+        slot->state.left_x = norm;
+        break;
+    case SDL_GAMEPAD_AXIS_LEFTY:
+        slot->state.left_y = norm;
+        break;
+    case SDL_GAMEPAD_AXIS_RIGHTX:
+        slot->state.right_x = norm;
+        break;
+    case SDL_GAMEPAD_AXIS_RIGHTY:
+        slot->state.right_y = norm;
+        break;
+    case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
+        slot->state.left_trigger = norm;
+        break;
+    case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
+        slot->state.right_trigger = norm;
+        break;
+    default:
+        break;
+    }
+}
+
+void GamepadPool::MarkDirty(std::uint32_t id) noexcept
+{
+    for (Slot& slot : m_pads)
+    {
+        if (id == 0U || slot.id == id)
+        {
+            slot.dirty = true;
+            if (slot.pad)
+            {
+                slot.kind = DetectPadKind(slot.pad.get());
+            }
+        }
+    }
+}
+
+void GamepadPool::ResetCachedStates() noexcept
+{
+    for (Slot& slot : m_pads)
+    {
+        slot.state = {};
+    }
 }
 
 void GamepadPool::NoteActivity(std::uint32_t id) noexcept
@@ -316,23 +449,36 @@ psx::PadKind GamepadPool::ActiveKind() const noexcept
     {
         return psx::PadKind::Other;
     }
-    switch (SDL_GetGamepadType(m_pads[0].pad.get()))
+    return m_pads[0].kind;
+}
+
+bool GamepadPool::SampleSlot(const Slot& slot, psx::PadDeviceState& out) const
+{
+    if (!slot.pad)
     {
-    case SDL_GAMEPAD_TYPE_PS3:
-    case SDL_GAMEPAD_TYPE_PS4:
-    case SDL_GAMEPAD_TYPE_PS5:
-        return psx::PadKind::PlayStation;
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-        return psx::PadKind::Switch;
-    case SDL_GAMEPAD_TYPE_XBOX360:
-    case SDL_GAMEPAD_TYPE_XBOXONE:
-        return psx::PadKind::Xbox;
-    default:
-        return psx::PadKind::Other;
+        return false;
     }
+    if (!m_event_driven)
+    {
+        if (!SDL_GamepadConnected(slot.pad.get()))
+        {
+            return false;
+        }
+        MergeGamepadState(slot.pad.get(), out);
+        return true;
+    }
+    if (slot.dirty)
+    {
+        if (!SDL_GamepadConnected(slot.pad.get()))
+        {
+            return false;
+        }
+        slot.state = {};
+        MergeGamepadState(slot.pad.get(), slot.state);
+        slot.dirty = false;
+    }
+    MergePadDeviceState(slot.state, out);
+    return true;
 }
 
 int GamepadPool::Sample(psx::PadDeviceState& out) const
@@ -340,10 +486,9 @@ int GamepadPool::Sample(psx::PadDeviceState& out) const
     int connected = 0;
     for (const Slot& slot : m_pads)
     {
-        if (slot.pad && SDL_GamepadConnected(slot.pad.get()))
+        if (SampleSlot(slot, out))
         {
             ++connected;
-            MergeGamepadState(slot.pad.get(), out);
         }
     }
     return connected;

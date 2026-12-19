@@ -118,6 +118,7 @@ struct PacedTickTiming
     float present_wall_ms = 0.0F;
     float pace_ms = 0.0F;
     unsigned vblanks = 0U;
+    bool presented = true;
 };
 
 struct PacedPlan
@@ -127,6 +128,8 @@ struct PacedPlan
     bool present = true;
     // Whether the driver owns presentation timing for the tick this plan produced.
     bool driver_vsync = false;
+    // Whether idle interpolated presents are enabled between simulation VBlanks.
+    bool idle_present = false;
     core::StepPlan clock_plan{};
     std::int64_t present_interval_ns = 0;
     std::chrono::steady_clock::time_point sim_start{};
@@ -164,7 +167,8 @@ private:
                          std::int64_t vblank_ns);
     static void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
                               std::int64_t vblank_ns) noexcept;
-    void PlanExplicitRate(PacedPlan& out, bool allow_idle_present, std::int64_t vblank_ns);
+    void PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
+                          std::int64_t vblank_ns);
     void SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept;
     std::chrono::steady_clock::time_point
     PresentFrame(IHostVideo& video, const PacedPlan& plan, bool flush,
@@ -184,6 +188,9 @@ private:
     double m_display_hz = 0.0;
     std::chrono::steady_clock::time_point m_display_hz_tp{};
     int m_frame_limit = 0;
+    unsigned m_pending_vblanks = 0U;
+    float m_pending_sim_ms = 0.0F;
+    float m_pending_input_step_ms = 0.0F;
 };
 
 } // namespace frontend

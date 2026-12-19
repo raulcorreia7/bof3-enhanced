@@ -59,6 +59,7 @@ struct FrameSample
     std::uint32_t audio_overflows = 0U;
     std::uint32_t device_sample_rate = 0U;
     std::uint32_t audio_factor = 1U;
+    bool presented = true;
 };
 
 struct MetricsSummary
