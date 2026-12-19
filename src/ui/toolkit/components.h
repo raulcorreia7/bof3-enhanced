@@ -164,6 +164,43 @@ struct ProgressBarSpec
 
 void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const theme::UITheme& ui_theme);
 
+enum class StatusTone : std::uint8_t
+{
+    Info = 0,
+    Success,
+    Warning,
+    Error,
+};
+
+struct StatusBadgeSpec
+{
+    Vec2 pos{0.0F, 0.0F};
+    std::string_view text{};
+    StatusTone tone = StatusTone::Info;
+    float font = kComponentDefaultHintFontPx;
+    float alpha = 1.0F;
+};
+
+[[nodiscard]] float MeasureStatusBadge(const Canvas& c, std::string_view text, float font);
+float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const theme::UITheme& ui_theme);
+
+struct ActionButtonSpec
+{
+    Rect rect;
+    std::string_view label{};
+    std::string_view probe_name{};
+    float font = kComponentDefaultHeaderFontPx;
+    float radius = kComponentDefaultRadiusPx;
+    float alpha = 1.0F;
+    bool focused = false;
+    bool hovered = false;
+    bool primary = false;
+    bool disabled = false;
+};
+
+void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec,
+                      const theme::UITheme& ui_theme);
+
 struct DropZoneSpec
 {
     Rect zone;

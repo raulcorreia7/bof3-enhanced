@@ -463,6 +463,122 @@ void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const theme::
     }
 }
 
+namespace
+{
+constexpr float kBadgePadXEm = 0.6F;
+constexpr float kBadgePadXScale = 2.0F;
+constexpr float kBadgePadYFraction = 1.2F;
+constexpr float kMaxBadgeWidthEm = 28.0F;
+constexpr float kToneTintAlpha = 0.16F;
+constexpr float kActionPadEm = 1.1F;
+constexpr float kActionCursorGapEm = 0.35F;
+constexpr float kDisabledAlphaScale = 0.55F;
+
+Color4 ToneColor(StatusTone tone, const theme::UITheme& ui_theme) noexcept
+{
+    constexpr Color4 kSuccess{0.596F, 0.765F, 0.475F, 1.0F};
+    constexpr Color4 kWarning{0.898F, 0.753F, 0.482F, 1.0F};
+    switch (tone)
+    {
+    case StatusTone::Success:
+        return kSuccess;
+    case StatusTone::Warning:
+        return kWarning;
+    case StatusTone::Error:
+        return ui_theme.danger;
+    case StatusTone::Info:
+        break;
+    }
+    return ui_theme.accent;
+}
+} // namespace
+
+float MeasureStatusBadge(const Canvas& c, std::string_view text, float font)
+{
+    const Vec2 size = MeasureUIText(c, text, font, theme::MakeNeutralTheme(), true);
+    return size.x + (font * kBadgePadXEm * kBadgePadXScale);
+}
+
+float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const theme::UITheme& ui_theme)
+{
+    const Color4 tone = ToneColor(spec.tone, ui_theme);
+    const std::string fitted =
+        FitUIText(c, spec.text, spec.font, spec.font * kMaxBadgeWidthEm, ui_theme, true);
+    const float w = MeasureStatusBadge(c, fitted, spec.font);
+    const float h =
+        MeasureUIText(c, fitted, spec.font, ui_theme, true).y + (spec.font * kBadgePadYFraction);
+    const Rect pill{spec.pos.x, spec.pos.y, spec.pos.x + w, spec.pos.y + h};
+    c.Fill(pill, Color(Color4{tone.r, tone.g, tone.b, kToneTintAlpha}, spec.alpha), h * kHalf);
+    c.Border(pill, Color(tone, spec.alpha), 1.0F, h * kHalf);
+    DrawUIText(
+        c,
+        {pill.x0 + (spec.font * kBadgePadXEm),
+         pill.y0 + ((pill.H() - MeasureUIText(c, fitted, spec.font, ui_theme, true).y) * kHalf)},
+        spec.font, tone, spec.alpha, fitted, ui_theme, true);
+    return w;
+}
+
+void DrawActionButtonFocus(const Canvas& c, const ActionButtonSpec& spec,
+                           const theme::UITheme& ui_theme, float alpha)
+{
+    if (!spec.focused)
+    {
+        return;
+    }
+    DrawFocusFrame(c, spec.rect, ui_theme, alpha, spec.radius, true);
+    c.Note(ProbeKind::Region, "focus", spec.rect);
+    if (ui_theme.HasGameStyle())
+    {
+        DrawCursorSprite(c,
+                         {spec.rect.x0 + (spec.font * kActionCursorGapEm),
+                          (spec.rect.y0 + spec.rect.y1) * kHalf},
+                         spec.font, ui_theme, alpha);
+    }
+}
+
+Color4 ActionButtonTextColor(const ActionButtonSpec& spec, const theme::UITheme& ui_theme) noexcept
+{
+    if (spec.disabled)
+    {
+        return ui_theme.text_muted;
+    }
+    if (spec.primary || spec.focused || spec.hovered)
+    {
+        return ui_theme.accent;
+    }
+    return ui_theme.text_primary;
+}
+
+void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec, const theme::UITheme& ui_theme)
+{
+    if (spec.rect.Empty())
+    {
+        return;
+    }
+    const float alpha = spec.disabled ? spec.alpha * kDisabledAlphaScale : spec.alpha;
+    const bool emphasized = spec.focused || spec.hovered || spec.primary;
+    if (spec.primary)
+    {
+        c.Fill(spec.rect, Color(ui_theme.accent_tint, alpha), spec.radius);
+    }
+    DrawUIBox(c, spec.rect, ui_theme, alpha, spec.radius, spec.focused || spec.hovered,
+              spec.primary && spec.focused);
+    DrawActionButtonFocus(c, spec, ui_theme, alpha);
+    const float pad = spec.font * kActionPadEm;
+    const float max_w = std::max(kComponentUnitWidth, spec.rect.W() - (pad * kBadgePadXScale));
+    const std::string label = FitUIText(c, spec.label, spec.font, max_w, ui_theme, true);
+    const Vec2 text_size = MeasureUIText(c, label, spec.font, ui_theme, true);
+    DrawUIText(c,
+               {spec.rect.x0 + ((spec.rect.W() - text_size.x) * kHalf),
+                spec.rect.y0 + ((spec.rect.H() - text_size.y) * kHalf)},
+               spec.font, ActionButtonTextColor(spec, ui_theme), alpha, label, ui_theme, true,
+               emphasized);
+    if (!spec.probe_name.empty())
+    {
+        c.Note(ProbeKind::Region, spec.probe_name, spec.rect);
+    }
+}
+
 void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const theme::UITheme& ui_theme)
 {
     if (spec.zone.Empty())

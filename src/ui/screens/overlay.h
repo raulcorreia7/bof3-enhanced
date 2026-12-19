@@ -216,7 +216,8 @@ bool AskForDisc(const machine::Game& game, std::string_view message, const DiscC
                 const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
 void ShowFatal(const machine::Game& game, std::string_view sentence);
 
-bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check);
+bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check,
+                       const Settings* settings = nullptr);
 void RunBootFatal(const machine::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path);
 

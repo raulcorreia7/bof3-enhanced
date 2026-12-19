@@ -3220,6 +3220,69 @@ void CheckBootCardSurfaces(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.boot.path_input.clear();
 }
 
+void CheckDiscPickerStateDraw(ui::Backend* backend, OverlayState& ov, int w, int h,
+                              const std::string& tag, const theme::UITheme& ui_theme)
+{
+    const ui::Vec2 win(static_cast<float>(w), static_cast<float>(h));
+    backend->BeginFrame(win);
+    ui::Probe probe;
+    const ui::Canvas canvas(backend, ui::MakeFrame(win, 1.0F, {}), &probe);
+    overlay_detail::DrawDiscPickerFrame(ov, canvas, &ui_theme);
+    backend->EndFrame();
+    VerifyStructuralProbe(backend, w, h, probe, true, tag);
+}
+
+void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
+                           const std::string& pfx, const theme::UITheme& ui_theme)
+{
+    const BootPhase prev_phase = ov.boot_phase;
+    ov.boot_phase = BootPhase::Picker;
+    ov.boot.title = "Breath of Fire III";
+    ov.boot.subtitle = "USA (SLUS-00422)";
+    ov.boot.recent_discs = {
+        {.path = "/games/bof3/game.cue",
+         .label = "Remembered disc",
+         .detail = "/games/bof3/Breath of Fire III (USA).cue",
+         .exists = true},
+        {.path = "/games/old/game.cue",
+         .label = "Next to executable",
+         .detail = "/games/old/game.cue",
+         .exists = false},
+    };
+    ov.boot.validation = BootValidationKind::Warning;
+    ov.boot.validation_heading = "Disc needed";
+    ov.boot.validation_detail = "No Breath of Fire III disc was found.";
+    ov.boot.validation_heading = "Disc needed";
+    ov.boot.attempted_path = "/games/old/game.cue";
+    ov.boot.drag_over = false;
+    ov.boot.editing_path = false;
+    CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_default", ui_theme);
+    ov.boot.drag_over = true;
+    CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_drag", ui_theme);
+    ov.boot.drag_over = false;
+    ov.boot.validation = BootValidationKind::Error;
+    ov.boot.validation_heading = "Could not use that disc";
+    ov.boot.validation_detail = "This disc is not the supported USA release (SLUS-00422).";
+    CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_error", ui_theme);
+    ov.boot.validation = BootValidationKind::Success;
+    ov.boot.validated_path = "/games/bof3/game.cue";
+    ov.boot.validation_heading = "Disc verified";
+    ov.boot.validation_detail = "Breath of Fire III (USA, SLUS-00422)";
+    CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_success", ui_theme);
+    ov.boot.editing_path = true;
+    ov.boot.path_input = "/games/bof3/game.cue";
+    CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_path", ui_theme);
+    ov.boot.editing_path = false;
+    ov.boot.path_input.clear();
+    ov.boot.recent_discs.clear();
+    ov.boot.validation = BootValidationKind::None;
+    ov.boot.validation_heading.clear();
+    ov.boot.validation_detail.clear();
+    ov.boot.validated_path.clear();
+    ov.boot.attempted_path.clear();
+    ov.boot_phase = prev_phase;
+}
+
 void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
                                   const RuntimeMetrics& metrics, const Keybindings& bindings,
                                   const ui::UIFrame& frame, int w, int h, const std::string& pfx,
@@ -3239,6 +3302,7 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
     }
     CheckStepExtraStructuralSurfaces(backend, ov, metrics, bindings, frame, w, h, pfx, ui_theme);
     CheckBootCardSurfaces(backend, ov, w, h, pfx);
+    CheckDiscPickerStates(backend, ov, w, h, pfx, ui_theme);
 }
 
 void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMetrics& metrics,
@@ -5170,9 +5234,70 @@ void TestNewPagesLayoutProbes()
     controller.Close();
 }
 
+void TestDiscPickerValidation()
+{
+    OverlayState ov;
+    int check_calls = 0;
+    const DiscCheck check = [&](const std::filesystem::path& path)
+    {
+        ++check_calls;
+        if (path.filename() == "wrong.cue")
+        {
+            return std::string("This disc is not the supported USA release (SLUS-00422).");
+        }
+        return std::string{};
+    };
+    ov.boot_phase = BootPhase::Picker;
+    ov.boot.title = "Breath of Fire III";
+    ov.boot.subtitle = "USA (SLUS-00422)";
+    ov.boot.check = &check;
+    ov.boot.pending_path = "/games/wrong.cue";
+    CHECK(!overlay_detail::TryAcceptPendingBootDisc(ov));
+    CHECK(check_calls == 1);
+    CHECK(ov.boot.validation == BootValidationKind::Error);
+    CHECK(ov.boot.validation_heading == "Could not use that disc");
+    CHECK(ov.boot.validation_detail.find("SLUS-00422") != std::string::npos);
+    CHECK(ov.boot.attempted_path == std::filesystem::path("/games/wrong.cue"));
+    ov.boot.pending_path = "/games/good.cue";
+    CHECK(!overlay_detail::TryAcceptPendingBootDisc(ov));
+    CHECK(ov.boot.validation == BootValidationKind::Success);
+    CHECK(ov.boot.validated_path == std::filesystem::path("/games/good.cue"));
+    CHECK(ov.boot.validation_detail.find("Breath of Fire III") != std::string::npos);
+    CHECK(!ov.boot.accepted && ov.boot.success_deadline_ns != 0U);
+    overlay_detail::DismissBootPrompt(ov);
+    CHECK(ov.boot.accepted && !ov.boot.dismissed);
+}
+
+void TestDiscPickerRecents()
+{
+    OverlayState ov;
+    Settings settings;
+    ov.cfg.settings = &settings;
+    const auto temp = test_util::MakeTempDir("bof3-picker-recent");
+    settings.disc = temp;
+    ov.boot.message.clear();
+    machine::Game game{};
+    game.title = "Breath of Fire III";
+    game.region = "USA";
+    game.serial = "SLUS-00422";
+    overlay_detail::PopulateDiscPicker(ov, game, &settings);
+    CHECK(!ov.boot.recent_discs.empty());
+    CHECK(ov.boot.recent_discs.front().exists);
+    CHECK(ov.boot.validation == BootValidationKind::None);
+    settings.disc = temp / "missing.cue";
+    ov.boot.message = "Last disc could not be found: " + settings.disc.string();
+    overlay_detail::PopulateDiscPicker(ov, game, &settings);
+    CHECK(ov.boot.validation == BootValidationKind::Error);
+    CHECK(ov.boot.validation_heading == "Last disc could not be found");
+    CHECK(ov.boot.recent_discs.front().exists == false);
+    std::filesystem::remove_all(temp);
+}
+
 void RunCoreOverlayTests()
 {
     TestPageRegistryFoundation();
+    TestDiscPickerValidation();
+    TestDiscPickerRecents();
     TestSettingsSchemaCoverageAndDynamicVisibility();
     TestGlobalSearchAndNavigation();
     TestSharedComponentScaffolding();

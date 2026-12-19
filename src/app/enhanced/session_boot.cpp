@@ -179,7 +179,19 @@ std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
             core::Log::Error("disc", "{}", problem);
             return nullptr;
         }
-        problem = std::format("No {} disc was found.", game.title);
+        std::error_code disc_ec;
+        if (!app.settings.disc.empty())
+        {
+            problem =
+                std::filesystem::exists(app.settings.disc, disc_ec)
+                    ? std::format("The remembered disc could not be used: {}",
+                                  app.settings.disc.string())
+                    : std::format("Last disc could not be found: {}", app.settings.disc.string());
+        }
+        else
+        {
+            problem = std::format("No {} disc was found.", game.title);
+        }
         const std::string command = app.CommandName();
         const auto cfg_path = settings_dir / std::format("{}.toml", game.config_name);
         core::Log::Error(
