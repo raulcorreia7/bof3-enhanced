@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #if CORE_PLATFORM_LINUX
   #include <chrono>
@@ -42,6 +45,7 @@
   #include <sys/types.h>
   #include <unistd.h>
 #elif CORE_PLATFORM_WINDOWS
+  #include <format>
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
@@ -902,6 +906,197 @@ std::string SharedLibraryFilename(std::string_view stem)
 const char* GetEnv(const char* name) noexcept
 {
     return name != nullptr ? std::getenv(name) : nullptr;
+}
+
+namespace
+{
+constexpr int kExecFailureExitCode = 127;
+
+void SetProcessError(std::string* error_out, std::string_view message)
+{
+    if (error_out != nullptr)
+    {
+        *error_out = std::string(message);
+    }
+}
+
+std::vector<std::string> BuildRelaunchArgv(const std::filesystem::path& executable,
+                                           const std::vector<std::string>& args)
+{
+    std::vector<std::string> argv;
+    argv.reserve(args.size());
+    argv.push_back(executable.string());
+    for (std::size_t i = 1U; i < args.size(); ++i)
+    {
+        argv.push_back(args[i]);
+    }
+    return argv;
+}
+
+#if CORE_PLATFORM_WINDOWS
+std::wstring WideFromUtf8(std::string_view text)
+{
+    if (text.empty())
+    {
+        return {};
+    }
+    const int needed =
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (needed <= 0)
+    {
+        return {};
+    }
+    std::wstring out(static_cast<std::size_t>(needed), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(),
+                            needed) <= 0)
+    {
+        return {};
+    }
+    return out;
+}
+
+std::string CmdQuoteText(std::string_view text)
+{
+    std::string out = "\"";
+    for (const char ch : text)
+    {
+        if (ch == '%')
+        {
+            out += "%%";
+        }
+        else if (ch == '"')
+        {
+            out += "\"\"";
+        }
+        else
+        {
+            out.push_back(ch);
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+std::string BuildUpdateHelperScript(const std::filesystem::path& install_dir,
+                                    const std::filesystem::path& new_dir,
+                                    const std::filesystem::path& backup_dir,
+                                    const std::filesystem::path& executable,
+                                    const std::vector<std::string>& args)
+{
+    const unsigned long pid = static_cast<unsigned long>(GetCurrentProcessId());
+    std::string script = "@echo off\r\nsetlocal\r\n";
+    script += std::format("set \"UPD_PID={}\"\r\n", pid);
+    script += ":wait\r\ntasklist /FI \"PID eq %UPD_PID%\" 2>NUL | find \"%UPD_PID%\" >NUL\r\n";
+    script += "if not errorlevel 1 (\r\n  ping -n 2 127.0.0.1 >NUL\r\n  goto wait\r\n)\r\n";
+    script += "ping -n 2 127.0.0.1 >NUL\r\n";
+    script += std::format("if exist {} rmdir /S /Q {} >NUL 2>&1\r\n",
+                          CmdQuoteText(backup_dir.string()), CmdQuoteText(backup_dir.string()));
+    script += std::format("move /Y {} {} >NUL 2>&1\r\n", CmdQuoteText(install_dir.string()),
+                          CmdQuoteText(backup_dir.string()));
+    script += "if errorlevel 1 goto failed\r\n";
+    script += std::format("move /Y {} {} >NUL 2>&1\r\n", CmdQuoteText(new_dir.string()),
+                          CmdQuoteText(install_dir.string()));
+    script += "if errorlevel 1 goto restore\r\n";
+    script += std::format("start \"\" {}", CmdQuoteText(executable.string()));
+    for (std::size_t i = 1U; i < args.size(); ++i)
+    {
+        script += ' ';
+        script += CmdQuoteText(args[i]);
+    }
+    script += "\r\ngoto done\r\n:restore\r\n";
+    script += std::format("move /Y {} {} >NUL 2>&1\r\n", CmdQuoteText(backup_dir.string()),
+                          CmdQuoteText(install_dir.string()));
+    script += ":failed\r\n:done\r\ndel \"%~f0\" >NUL 2>&1\r\n";
+    return script;
+}
+#endif
+} // namespace
+
+bool RelaunchProcessDetached(const std::filesystem::path& executable,
+                             const std::vector<std::string>& args, std::string* error_out)
+{
+#if CORE_PLATFORM_WINDOWS
+    (void)executable;
+    (void)args;
+    SetProcessError(error_out, "Windows relaunch is handled by the update helper");
+    return false;
+#else
+    const std::vector<std::string> strings = BuildRelaunchArgv(executable, args);
+    std::vector<char*> argv;
+    argv.reserve(strings.size() + 1U);
+    for (const std::string& arg : strings)
+    {
+        argv.push_back(const_cast<char*>(arg.c_str()));
+    }
+    argv.push_back(nullptr);
+    const pid_t pid = fork();
+    if (pid < 0)
+    {
+        SetProcessError(error_out, std::strerror(errno));
+        return false;
+    }
+    if (pid == 0)
+    {
+        execv(executable.c_str(), argv.data());
+        _exit(kExecFailureExitCode);
+    }
+    return true;
+#endif
+}
+
+bool ScheduleReplacementDirectorySwap(const std::filesystem::path& install_dir,
+                                      const std::filesystem::path& new_dir,
+                                      const std::filesystem::path& backup_dir,
+                                      const std::filesystem::path& executable,
+                                      const std::vector<std::string>& args, std::string* error_out)
+{
+#if CORE_PLATFORM_WINDOWS
+    if (install_dir.empty() || new_dir.empty() || backup_dir.empty() || executable.empty())
+    {
+        SetProcessError(error_out, "invalid update install paths");
+        return false;
+    }
+    const std::string script =
+        BuildUpdateHelperScript(install_dir, new_dir, backup_dir, executable, args);
+    const std::filesystem::path script_path =
+        backup_dir.parent_path() / std::format("bof3-enhanced-update-helper-{}.cmd",
+                                               static_cast<unsigned long>(GetCurrentProcessId()));
+    std::ofstream out(script_path, std::ios::binary | std::ios::trunc);
+    if (!out || !(out << script) || !out.good())
+    {
+        SetProcessError(error_out, "could not write the update helper script");
+        return false;
+    }
+    out.close();
+    const std::wstring script_wide = WideFromUtf8(script_path.string());
+    if (script_wide.empty())
+    {
+        SetProcessError(error_out, "could not encode the update helper path");
+        return false;
+    }
+    std::wstring cmdline = L"cmd.exe /d /s /c \"\"" + script_wide + L"\"\"";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    constexpr DWORD kHelperFlags = CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    if (CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE, kHelperFlags, nullptr,
+                       nullptr, &startup, &process) == 0)
+    {
+        SetProcessError(error_out, "could not launch the update helper");
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+#else
+    (void)install_dir;
+    (void)new_dir;
+    (void)backup_dir;
+    (void)executable;
+    (void)args;
+    SetProcessError(error_out, "Windows update helper is not available on this platform");
+    return false;
+#endif
 }
 
 }

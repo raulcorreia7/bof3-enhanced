@@ -23,6 +23,7 @@
 #include "platform/video/video.h"
 #include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"
+#include "platform/window/update_process.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "session.h"
@@ -126,6 +127,37 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
     return disc;
 }
 
+void SaveQuitSuspendState(const Session& app)
+{
+    if constexpr (engine::kSaveStatesEnabled)
+    {
+        if (app.machine && !app.start_snapshot)
+        {
+            TrySaveSuspendState(app, *app.machine);
+        }
+    }
+}
+
+void FinishSession(Session& app)
+{
+    const bool restart = app.restart_requested;
+    const bool update_applied = app.update_ui_status.applied;
+    const std::filesystem::path relaunch_exe =
+        !app.update_install_dir.empty() && !app.executable.filename().empty()
+            ? (app.update_install_dir / app.executable.filename())
+            : app.executable;
+    ShutdownSession(app, 0, "the game returned");
+    if (!restart || !update_applied)
+    {
+        return;
+    }
+    std::string error;
+    if (!frontend::RelaunchDetached(relaunch_exe, app.launch_args, &error))
+    {
+        std::fprintf(stderr, "bof3-enhanced: could not relaunch updated game: %s\n", error.c_str());
+    }
+}
+
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 {
     const auto disc = PrepareSessionDisc(app);
@@ -163,14 +195,8 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         ShutdownSession(app, 1, "game ended before snapshot restore");
         return 1;
     }
-    if constexpr (engine::kSaveStatesEnabled)
-    {
-        if (app.machine && !app.start_snapshot)
-        {
-            TrySaveSuspendState(app, *app.machine);
-        }
-    }
-    ShutdownSession(app, 0, "the game returned");
+    SaveQuitSuspendState(app);
+    FinishSession(app);
     return 0;
 }
 
@@ -244,6 +270,9 @@ void ShutdownSession(Session& app, int status, const char* why)
     frontend::SetGpuRebuildCallback(nullptr, nullptr);
     app.features.DisableAll();
     app.overlay.Close();
+#ifdef BOF3_MOD_STORE_HTTP
+    app.update_worker.reset();
+#endif
     app.machine.reset();
     app.input.Close();
     psx::SetMemCardStore(nullptr);
@@ -408,6 +437,11 @@ int GameMain(int argc, char** argv, const machine::Game& game, TextExporter expo
     if (const auto early = RunInformationalCli(*app, command, game, export_text))
     {
         return *early;
+    }
+    app->launch_args.reserve(argc > 0 && argv != nullptr ? static_cast<std::size_t>(argc) : 0U);
+    for (int i = 0; i < argc && argv != nullptr && argv[i] != nullptr; ++i)
+    {
+        app->launch_args.emplace_back(argv[i]);
     }
     app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
     if (!LoadInputScript(*app))

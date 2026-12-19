@@ -1,8 +1,62 @@
 # Updates, downloads and mods
 
-## Checking and downloading the game
+## In-game updates (recommended)
 
-The Enhanced binary can ask GitHub for the newest published release and stage a verified archive:
+Launch **Breath of Fire III Enhanced** normally. After the window and game are running, the port
+checks GitHub for a newer release on a background worker, so startup and play never wait for the
+network. Offline or failed checks stay quiet and do not interrupt the game.
+
+Open **System → Updates** at any time to:
+
+- turn **Check for Updates Automatically** on or off (`updates.check_automatically` in `bof3.toml`,
+  on by default);
+- choose **Check for Updates** manually and see the current status;
+- choose **Update to `<version>`** when a release is available;
+- **Skip This Version** to remember that release (`updates.skip_version`);
+- choose **Restart to Update** once the verified update is staged.
+
+When a newer release is found and not skipped, a themed update card appears only at a safe moment
+(the title screen or while the overlay menu is open, never mid-battle). It shows the version and
+release notes and offers **Update now**, **Later**, and **Skip this version**. Nothing is installed
+until you choose **Update now**. **Later** hides that prompt for the current session; **Skip this
+version** remembers the choice in `bof3.toml`. A manual check still shows the release even when it
+was skipped.
+
+### What Update now does
+
+1. Downloads `SHA256SUMS.txt` and the archive for this OS and CPU on a background worker.
+1. Verifies the archive URL is inside the GitHub release allowlist, checks the declared asset size,
+   and rejects a SHA-256 mismatch.
+1. Safely extracts the archive into a staging directory: unsafe paths (`..`, absolute paths, drive
+   or `:` names), symbolic links, unsupported entries, excessive entry counts, oversized files and
+   decompression bombs are rejected.
+1. Builds a new install tree beside the current one, then replaces shipped binaries and docs while
+   preserving `saves/`, `mods/`, `guides/`, `languages/` user files, `bof3.toml`, and logs. The
+   previous install is kept at `INSTALL_DIR.previous`.
+1. On Linux and macOS the swap happens immediately with rollback on failure; the game keeps running
+   until you choose **Restart to update** or **Later**. On Windows a hidden post-exit helper waits
+   for the game to close, swaps the prepared tree with backup/restore, and relaunches the game.
+
+The progress card shows download, checksum verification, extraction and installation phases. If a
+download, verification or install fails, the current install remains usable and the card reports the
+failure with **Try Again** and **Later**. To restore an older install after a completed update, use
+`bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows); it restores
+`INSTALL_DIR.previous`.
+
+### Integrity and signing status
+
+The updater keeps the release pipeline's existing protections: HTTPS-only URLs restricted to the
+project's GitHub repositories and release asset hosts, `SHA256SUMS.txt` SHA-256 verification, GitHub
+release attestations (`gh attestation verify` in installers), and the SBOM/checksum release
+workflow. Detached Ed25519/minisign release signing still needs a release keypair and CI secret, and
+is intentionally **not** replaced with a custom crypto scheme here. Until that signing step is wired
+into the release pipeline, treat the SHA-256 + GitHub provenance checks as the current authenticity
+boundary and follow [Verifying downloads](verifying.md).
+
+## Command-line update tools
+
+The in-game flow is the normal path; these commands remain for scripts and advanced use. They stage
+verified archives and never replace a running executable:
 
 ```sh
 bof3-enhanced --check-update
@@ -11,18 +65,16 @@ bof3-enhanced --download-update --out ~/Downloads
 
 `--check-update` compares the running version with the latest release tag from the GitHub API and
 prints the update status or the release asset URL. `--download-update` downloads `SHA256SUMS.txt`
-and the archive for this OS and CPU, verifies the SHA-256 digest, and writes the archive atomically
-into `--out` (or the current folder). It does not replace a running executable; install the staged
-archive or re-run the one-line installer to update in place:
+and the archive for this OS and CPU, verifies the digest and writes the archive atomically into
+`--out` (or the current folder). Install the staged archive with the one-line installer, or re-run
+the same one-line line to update in place:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
 ```
 
 The installers save the previous install in `INSTALL_DIR.previous`; restore it with
-`bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows). The staged update is only
-accepted when the archive comes from the `bof3-enhanced` release path and matches the release
-checksum.
+`bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows).
 
 ## Network implementation
 
@@ -45,7 +97,7 @@ traversal checks apply to the URL path only.
 
 Catalog refreshes and pack downloads/installs run on a background worker, so the game and menu stay
 responsive while curl/WinHTTP is waiting; results are collected at the frame boundary and shown as
-toasts. The in-game **Play → Mods → Mod Store** uses the same HTTP client and allowlist:
+toasts. The in-game **System → Mod Store** uses the same HTTP client and allowlist:
 
 1. Refreshes `https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml`
    (through GitHub's latest-release and asset redirects).

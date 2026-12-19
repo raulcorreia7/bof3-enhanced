@@ -37,7 +37,6 @@ constexpr std::size_t kMaxCompressionRatio = 1000UZ;
 constexpr std::size_t kTarBlockBytes = 512UZ;
 constexpr int kBaseEight = 8;
 constexpr int kBaseTen = 10;
-constexpr int kBaseSixteen = 16;
 constexpr std::size_t kPaxMinLine = 3U;
 constexpr std::size_t kMaxPaxLengthDigits = 8U;
 constexpr std::size_t kTarPrefixOffset = 345U;

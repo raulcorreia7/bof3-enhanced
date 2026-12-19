@@ -134,6 +134,18 @@ struct PendingSlotOperation
     std::optional<machine::StartSnapshot> snapshot{};
 };
 
+struct UpdatePromptState
+{
+    UpdateUiStatus status;
+    bool prompt_visible = false;
+    bool progress_visible = false;
+    bool auto_check_started = false;
+    bool manual_check_pending = false;
+    bool later_dismissed = false;
+    int focused_button = 0;
+    int progress_focus = 0;
+};
+
 struct OverlayState
 {
     OverlayConfig cfg;
@@ -153,6 +165,7 @@ struct OverlayState
     ui::SkinAtlas skin_atlas;
     ui::ConsoleState console;
     ui::PocketGuideState pocket_guide;
+    UpdatePromptState update;
 
     OverlayMode mode = OverlayMode::Hidden;
     TitleSettingsState title_settings;
@@ -356,6 +369,17 @@ void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key);
 void HandleDiscPickerDrop(OverlayState& ov, const SDL_Event& event);
 [[nodiscard]] bool TryAcceptPendingBootDisc(OverlayState& ov);
 void PopulateDiscPicker(OverlayState& ov, const machine::Game& game, const Settings* settings);
+[[nodiscard]] bool UpdateCardVisible(const OverlayState& ov) noexcept;
+void PollUpdate(OverlayState& ov);
+void DrawUpdateOverlay(OverlayState& ov);
+void DrawUpdateOverlay(OverlayState& ov, const ui::Canvas& c,
+                       const theme::UITheme* theme_override = nullptr);
+[[nodiscard]] std::string UpdateStatusSummary(const OverlayState& ov);
+void BeginManualUpdateCheck(OverlayState& ov);
+void RequestUpdateDownload(OverlayState& ov);
+void RequestUpdateRestart(OverlayState& ov);
+void DismissUpdateCard(OverlayState& ov);
+void SkipUpdateVersion(OverlayState& ov);
 
 void PollModStore(OverlayState& ov);
 }
