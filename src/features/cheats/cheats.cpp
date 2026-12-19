@@ -128,8 +128,10 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.post_battle_recovery =
         core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
     out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
-    out.ap_cost_percent = core::Clamp(settings.ap_cost_percent, 0, kPercentFull);
-    out.dragon_ap_percent = core::Clamp(settings.dragon_ap_percent, 0, kPercentFull);
+    out.ap_cost_percent =
+        core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);
+    out.dragon_ap_percent =
+        core::Clamp(settings.dragon_ap_percent, kApCostPercentMin, kApCostPercentMax);
     out.shop_buy_percent =
         core::Clamp(settings.shop_buy_percent, kMinShopPricePercent, kMaxShopPricePercent);
     out.shop_sell_percent =

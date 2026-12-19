@@ -40,7 +40,7 @@ struct CrashRuntimeSettings
     int cheat_zenny_mult = 1;
     int cheat_drop_mult = 1;
     int cheat_item_mult = 1;
-    int rng_mode = 0; // machine::RngMode value: 0=original, 1=permuted, 2=xoshiro
+    int rng_mode = 0; // machine::RngMode value: 0=original, 1=modern
 };
 
 struct CrashReporterConfig

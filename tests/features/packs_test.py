@@ -16,7 +16,7 @@ def main() -> None:
         write_zip(
             root / "base.pk4",
             {
-                "profile.toml": "[window]\nwidth = 640\n",
+                "profile.toml": "schema_version = 2\n[display.window]\nwidth = 640\n",
                 "data/file.emi": b"\x00\x01\xff",
                 "scripts/win.luau": "--!strict\nreturn function(v) return 1, 2 end",
                 "large.luau": b"x" * (12 * 1024 + 1),
@@ -27,8 +27,8 @@ def main() -> None:
         write_zip(
             root / "override.pk4",
             {
-                "PROFILE.toml": '[window]\nwidth = 800\n[disc]\npath = "disc"\n'
-                '[saves]\ncard1 = "other"\n'
+                "PROFILE.toml": 'schema_version = 2\n[display.window]\nwidth = 800\n'
+                '[disc]\npath = "disc"\n[saves]\ncard1 = "other"\n'
             },
             compression=zipfile.ZIP_DEFLATED,
         )

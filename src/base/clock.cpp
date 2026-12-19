@@ -183,7 +183,8 @@ StepPlan FrameClock::Advance(std::int64_t host_dt_ns) noexcept
     if (std::cmp_greater(ticks, m_max_catchup_ticks))
     {
         ticks = static_cast<std::int64_t>(m_max_catchup_ticks);
-        m_accum = 0;
+        // Keep the sub-tick remainder so a slower host tick still averages the
+        // console rate instead of permanently dropping wall time.
         clamped = true;
     }
 

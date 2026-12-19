@@ -21,6 +21,7 @@ namespace frontend
 class IHostVideo;
 
 void PollHostEvents();
+[[nodiscard]] std::uint64_t TakePendingInputTimestampNs() noexcept;
 void HideIdleHostCursor(std::uint64_t now_ns) noexcept;
 
 void InstallHostLog();
@@ -123,6 +124,7 @@ struct PacedPlan
 {
     unsigned vblanks = 0U;
     bool slept = false;
+    bool present = true;
     // Whether the driver owns presentation timing for the tick this plan produced.
     bool driver_vsync = false;
     core::StepPlan clock_plan{};
@@ -141,6 +143,16 @@ public:
 
     void SetPaused(bool paused) noexcept { m_clock.SetPaused(paused); }
 
+    void SetFrameLimit(int mode) noexcept;
+
+    [[nodiscard]] double VBlankHz() const noexcept
+    {
+        const std::int64_t duration_ns = m_clock.VBlankDurationNs();
+        return duration_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
+                                     static_cast<double>(duration_ns)
+                               : core::kDefaultDisplayRefreshHz;
+    }
+
     void ResetClock() noexcept;
     [[nodiscard]] PacedPlan BeginTick(unsigned speed = 1U, bool uncapped = false,
                                       bool allow_idle_present = false);
@@ -148,6 +160,18 @@ public:
 
 private:
     void RefreshDisplayHzCache(std::chrono::steady_clock::time_point now) noexcept;
+    void PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
+                         std::int64_t vblank_ns);
+    static void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
+                              std::int64_t vblank_ns) noexcept;
+    void PlanExplicitRate(PacedPlan& out, bool allow_idle_present, std::int64_t vblank_ns);
+    void SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept;
+    std::chrono::steady_clock::time_point
+    PresentFrame(IHostVideo& video, const PacedPlan& plan, bool flush,
+                 std::chrono::steady_clock::time_point present_start);
+    [[nodiscard]] bool ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept;
+    void SleepAfterPresent(const PacedPlan& plan,
+                           std::chrono::steady_clock::time_point present_end);
     PacedPlan PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult, std::int64_t dt_ns,
                              bool allow_idle_present);
 
@@ -159,6 +183,7 @@ private:
     // Display refresh cached at most once per second; SDL queries are too costly per tick.
     double m_display_hz = 0.0;
     std::chrono::steady_clock::time_point m_display_hz_tp{};
+    int m_frame_limit = 0;
 };
 
 } // namespace frontend

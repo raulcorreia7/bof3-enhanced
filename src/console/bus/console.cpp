@@ -75,13 +75,7 @@ int EventKernel::MixOriginal(std::uint32_t seed) noexcept
     return static_cast<int>((seed >> kRandShift) & kRandMask);
 }
 
-int EventKernel::MixPermuted(std::uint32_t seed) noexcept
-{
-    // Replaced legacy PCG output mix with Blackman & Vigna's xoshiro256++ seeded via SplitMix64.
-    return MixXoshiro(seed);
-}
-
-int EventKernel::MixXoshiro(std::uint32_t seed) noexcept
+int EventKernel::MixModern(std::uint32_t seed) noexcept
 {
     // Stateless mix of the current seed: expand it with SplitMix64 (Vigna,
     // prng.di.unimi.it/splitmix64.c, the seeding the xoshiro page recommends)
@@ -117,19 +111,7 @@ int EventKernel::MixXoshiro(std::uint32_t seed) noexcept
 void EventKernel::SetRngBackend(RngBackend backend) noexcept
 {
     m_rng_backend = backend;
-    switch (backend)
-    {
-    case RngBackend::Permuted:
-        m_rand_mix = &MixPermuted;
-        break;
-    case RngBackend::XoshiroMix:
-        m_rand_mix = &MixXoshiro;
-        break;
-    case RngBackend::Original:
-    default:
-        m_rand_mix = &MixOriginal;
-        break;
-    }
+    m_rand_mix = backend == RngBackend::Modern ? &MixModern : &MixOriginal;
 }
 
 int EventKernel::NextRand() noexcept
@@ -740,10 +722,11 @@ constexpr std::uint32_t kEventFlagInCritical = 1U << 2U;
 constexpr std::uint32_t kEventFlagInInterrupt = 1U << 3U;
 constexpr std::uint32_t kEventFlagAnyTimerActive = 1U << 4U;
 constexpr std::uint32_t kEventFlagPalVideoMode = 1U << 5U;
-// Older snapshots have this bit clear and keep the original generator.
-constexpr std::uint32_t kEventFlagPermutedRng = 1U << 6U;
-// Snapshots before the xoshiro mix have this bit clear and never select it.
-constexpr std::uint32_t kEventFlagXoshiroRng = 1U << 7U;
+// Bit 6 is reserved; snapshots with it set are rejected.
+constexpr std::uint32_t kEventFlagModernRng = 1U << 7U;
+constexpr std::uint32_t kEventFlagsValidMask =
+    kEventFlagDefaultVSync | kEventFlagCallbacksRunning | kEventFlagInCritical |
+    kEventFlagInInterrupt | kEventFlagAnyTimerActive | kEventFlagPalVideoMode | kEventFlagModernRng;
 
 namespace
 {
@@ -761,7 +744,8 @@ CallbackAllowlist<EventKernel::EventHandlerFn>& EventHandlers() noexcept
 
 bool ValidEventKernelMasks(const EventKernelSnapshotPod& pod) noexcept
 {
-    return pod.pending_len <= EventKernel::kPendingCap &&
+    return (pod.flags & ~kEventFlagsValidMask) == 0U &&
+           pod.pending_len <= EventKernel::kPendingCap &&
            (pod.irq_mask & ~EventKernel::kValidIrqMask) == 0U &&
            (pod.irq_latched & ~EventKernel::kValidIrqMask) == 0U &&
            (pod.irq_saved_mask & ~EventKernel::kValidIrqMask) == 0U &&
@@ -828,29 +812,12 @@ namespace
 {
 std::uint32_t RngBackendFlag(RngBackend backend) noexcept
 {
-    switch (backend)
-    {
-    case RngBackend::Permuted:
-        return kEventFlagPermutedRng;
-    case RngBackend::XoshiroMix:
-        return kEventFlagXoshiroRng;
-    case RngBackend::Original:
-    default:
-        return 0U;
-    }
+    return backend == RngBackend::Modern ? kEventFlagModernRng : 0U;
 }
 
 RngBackend RngBackendFromFlags(std::uint32_t flags) noexcept
 {
-    if ((flags & kEventFlagXoshiroRng) != 0U)
-    {
-        return RngBackend::XoshiroMix;
-    }
-    if ((flags & kEventFlagPermutedRng) != 0U)
-    {
-        return RngBackend::Permuted;
-    }
-    return RngBackend::Original;
+    return (flags & kEventFlagModernRng) != 0U ? RngBackend::Modern : RngBackend::Original;
 }
 
 template <typename FnPtr> std::uint32_t PackCallbackPtr(FnPtr fn) noexcept

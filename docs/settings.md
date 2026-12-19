@@ -34,12 +34,14 @@ the overlay immediately. See [menu languages](localization.md) for coverage and 
 **Gameplay → Startup & Title → Faster Title Load** shortens the wait between the opening logo and
 intro. Turn it off for the original timing. The movie itself plays at its normal speed.
 
-**Gameplay → Game Fixes → Random Rolls** defaults to **Original**. **PCG Mix** and **Xoshiro Mix**
-change how the platform derives a roll from the current seed (the latter expands each seed with
-SplitMix64 into a Xoshiro256++ state and takes its first output). They can change encounters, hits
-and fishing. All modes advance the same seed once per draw, so switching preserves the draw
-position. Rewinding or loading a state restores that state's mode. A memory card uses your current
-selection. Choose Original for recorded routes made with the original rolls.
+**Gameplay → Cheats & Assists → Combat & Survival → Random Rolls** (or `[cheats.battle] rng`)
+defaults to **Random: Original**, the retail PS1 generator. **Random: Modern** derives each roll
+from the current seed with SplitMix64 into a Xoshiro256++ state and takes its first output, giving
+fair combat rolls. It can change encounters, hits and fishing. All modes advance the same seed once
+per draw, so switching preserves the draw position. The canonical values are `original` and
+`modern`; other values invalidate the settings file. Rewinding or loading a state restores that
+state's mode. A memory card uses your current selection. Choose Random: Original for recorded routes
+made with the original rolls.
 
 **Gameplay → Game Fixes** offers two independent switches. Both start off.
 
@@ -127,63 +129,70 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 
 ## Display and widescreen
 
-Use **Display → Widescreen → Automatic** to match the window. Fixed ratios such as **16:10** leave
-borders on wider monitors. The **Fullscreen** switch controls the window itself.
+Use **Display → Widescreen → Auto** so the port picks the best ratio for the window. Fixed ratios
+such as **16:10** leave borders on wider monitors. The **Fullscreen** switch controls the window
+itself.
 
-For sharp sprites, try **Enhanced** with **Sharp Bilinear**. For a hard pixel grid, choose
-**Nearest**. **MSAA 2x** smooths geometry. Leave **Post AA** off to keep text crisp. Use **SMAA** if
-you prefer softer edges across the game image. Developer mode exposes the other filters. An existing
-profile that selects one of them keeps that setting and shows its full list.
+For crisp sprites, start with **Vanilla** or **Enhanced**; **Enhanced** adds 2x MMPX textures and
+Pixel Art AA output. **MSAA 2x** smooths geometry. Leave **Post AA** off to keep text crisp, or use
+**SMAA** for softer edges across the game image. Developer mode exposes the extra filters and an
+existing profile that selects one keeps that setting and shows its full list.
 
-Select **Display → Look Preset** or set `look_preset` under `[video]`.
+Select **Display → Look Preset** or set `look_preset` under `[display]`.
 
-| Preset          | TOML value     | Rendering                                                                                                                                                                                               |
-| --------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vanilla**     | `faithful`     | Original 1x rendering, console pixel aspect ratio, nearest sampling, and PS1 color.                                                                                                                     |
-| **Vanilla+**    | `vanilla_plus` | 2x rendering, nearest texture sampling, Sharp Bilinear output, and PS1 color. Preserves your aspect ratio.                                                                                              |
-| **Enhanced**    | `recommended`  | Automatic 1x–4x resolution, 2x MSAA where supported, nearest texture sampling, Sharp Bilinear output, 24-bit color, and FMV chroma smoothing. Preserves your aspect ratio.                              |
-| **Steam Deck**  | `steam_deck`   | Fixed 2x rendering and 16:10 widescreen for the 1280×800 screen where supported, with nearest texture sampling and Sharp Bilinear output.                                                               |
-| **Performance** | `performance`  | Low-end 1x rendering with nearest output, no filters, no AA, no widescreen, no motion smoothing, and rewind off. Selected automatically on first run on 2-core, 4 GB RAM, or software-rendered systems. |
-| **HD Light**    | `hd_light`     | 2x rendering, 2x MMPX for polygons only, and Sharp Bilinear output. Leaves sprite pixels intact.                                                                                                        |
-| **Modern HD**   | `modern_hd`    | 2x rendering, 2x OmniScale textures, 3D Pixel Art AA, Sharp Bilinear output, FXAA, and debanding.                                                                                                       |
-| **Glow HD**     | `glow_hd`      | 4x rendering, 2x xBRZ textures, Sharp Bilinear texture sampling, Pixel Art AA output, 2x MSAA, debanding, and selective glow.                                                                           |
-| **Crisp**       | `crisp`        | 4x rendering with Pixel Art AA and no texture upscaling.                                                                                                                                                |
-| **Smooth**      | `smooth`       | 4x rendering with ScaleFX, Lanczos output, and SMAA.                                                                                                                                                    |
-| **CRT**         | `crt`          | 2x rendering with a heavy CRT effect.                                                                                                                                                                   |
+| Preset         | TOML value   | Rendering                                                                                                                                                              |
+| -------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Vanilla**    | `vanilla`    | Original 1x rendering, console pixel aspect ratio, nearest sampling, PS1 color, and scene effects off.                                                                 |
+| **Enhanced**   | `enhanced`   | Automatic resolution, 2x MSAA, 2x MMPX textures, Pixel Art AA output, FXAA, 24-bit color, FMV chroma smoothing, and Smart texture policy.                              |
+| **Smooth**     | `smooth`     | 4x rendering, 2x MMPX textures with Sharp Bilinear sampling, Lanczos output, SMAA, debanding, 24-bit color, and FMV chroma smoothing.                                  |
+| **Steam Deck** | `steam_deck` | 2x rendering, 2x MMPX textures, Pixel Art AA output, FXAA, 24-bit color, FMV chroma smoothing, and Smart texture policy.                                               |
+| **Modern HD**  | `modern_hd`  | 4x rendering, 2x MMPX textures with Pixel Art AA sampling and output, FXAA, debanding, 24-bit color, FMV chroma smoothing, Smart texture policy, and motion smoothing. |
+| **Custom**     | `custom`     | Manual settings that do not match a preset.                                                                                                                            |
 
-Try **Modern HD** for a modern widescreen display. If the frame rate drops, choose **HD Light**. All
-three HD presets select automatic widescreen and VSync, 24-bit color and movie chroma smoothing.
-Modern HD and Glow HD enable experimental motion smoothing. HD Light turns it off. Presets only
-change video settings. Manage optional packs separately in **Gameplay → Mods**.
+Every look preset selects **Widescreen → Auto**; Auto measures the drawable safe area and picks the
+best horizontal extension (up to 120 columns per side) for the current display and aspect. Presets
+only change video settings. Manage optional packs separately in **Gameplay → Mods**. Only the preset
+names above are valid; other values are rejected.
 
-**Vanilla**, **Vanilla+**, and **Enhanced** preserve your widescreen setting. **Custom** indicates
-manual settings. For one run, use `--set video.look_preset=modern_hd`.
+For one run, use `--set video.look_preset=modern_hd` or write `look_preset` under `[display]`.
+**Custom** indicates manual settings.
 
-- **Internal Resolution** selects a fixed scale from 1x through 8x. Use `video.internal_res = 0` for
-  automatic resolution based on the drawable width and height.
-- **Widescreen → Automatic** (`video.widescreen = "auto"`) matches the drawable aspect. Fixed and
-  automatic modes use the window safe area when available. The horizontal extension is limited to
-  120 columns per side. Fixed modes retain their extent across displays. **Off** uses the original
-  bounds. Resizing, switching monitors, or toggling fullscreen takes effect after the current frame.
-- **Display → Screen Filters → Experimental Motion Smoothing** smooths compatible field geometry,
-  uses original poses at cuts, and preserves game timing. Set `video.motion_interpolation = true` in
-  TOML or use `--set video.motion_interpolation=true` for one run.
+- **Rendering Resolution** selects a fixed scale from 1x through 8x. Set `internal_res = 0` (Auto)
+  under `[display.resolution]` to follow the drawable width and height.
+- **Widescreen → Auto** (`widescreen = "auto"` under `[display.resolution]`) picks the best ratio
+  for the drawable aspect. Fixed ratios (`16_10`, `16_9`, `18_9`, `21_9`) keep their extent across
+  displays and **Off** uses the original bounds. The horizontal extension is capped at 120 columns
+  per side. Resizing, switching monitors, or toggling fullscreen takes effect after the current
+  frame.
+- **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`) uses the display refresh when it
+  matches the console rate, forces driver VSync off, or forces driver VSync on.
+- **Frame Limit**
+  (`frame_limit = "vsync" | "adaptive" | "30" | "60" | "90" | "120" | "144" | "240" | "unlimited"`
+  under `[display]`, CLI `--frame-limit MODE`) caps presentation rate without changing game speed.
+  Follow VSync leaves pacing to VSync and uses software pacing when the display refresh differs.
+  Adaptive matches the detected display refresh. Explicit limits present at the target interval when
+  work is due and can present interpolated frames while idle. Unlimited skips host-only frames
+  unless motion interpolation is active; the game still advances at its console rate and the driver
+  or display can limit output.
+- **Display → Rendering & Textures → Motion Smoothing**
+  (`motion_interpolation = "off" | "standard" | "smooth" | "fluid"` under `[display.rendering]`)
+  smooths compatible field geometry, uses original poses at cuts, and preserves game timing.
 
 Original and Classic builds retain retail game rendering. Console and mobile support depends on the
 available platform backend. Use `--vanilla` for the separate console-fidelity launch mode.
 
-## Experimental lighting and atmosphere
+## Atmosphere and lighting
 
-Open **Display → Experimental → Scene Preset** on Vulkan. Try **Remastered** at a campfire or in
-battle, then switch to **Original** on the same scene. Original disables the experimental effects
-and keeps the three slider positions. All effects start off. Software rendering and `--vanilla` skip
-them.
+Open **Display → Atmosphere → Scene Preset** on Vulkan. Try **HD-2D Warm** at a campfire or in
+battle, then switch to **Vanilla** on the same scene. Vanilla disables every scene effect and keeps
+the three slider positions. All effects start off. Software rendering and `--vanilla` skip them.
 
-**Subtle** adds low lighting and shadows with sparse particles. **Remastered** adds stronger local
-light, contact shadows, edge lighting, surface detail and environmental effects while keeping the
-original palette and time of day. **Vivid** increases contrast, color and light reach. **Golden
-Hour**, **Moonlit**, **Rainy Evening** and **Winter** combine fixed outdoor lighting with weather
-and color choices. Changing a control shows **Custom** when the result differs from the presets.
+**Crisp HD** adds low-overhead local lighting, contact shadows and surface detail. **HD-2D Warm**
+adds stronger warm local light, shadows, surface detail and environmental effects while keeping the
+original palette and time of day. **Cinematic GI** increases contrast, color and light reach with a
+20-minute solar cycle. **Christmas**, **Night**, **Golden Hour** and **Rainy Evening** combine fixed
+outdoor lighting with weather, mist and color choices. Only the scene names above are valid; other
+values are rejected. Changing a control shows **Custom** when the result differs from the presets.
 Your profile saves the individual controls independently of the existing display look preset.
 
 Expand a group to fine-tune the scene.
@@ -206,7 +215,7 @@ Expand a group to fine-tune the scene.
 For a moving sky with the Remastered settings, apply the preset first and then the clock override.
 
 ```sh
-bof3-enhanced --set video.scene_preset=remastered --set video.day_night_cycle=slow
+bof3-enhanced --set video.scene_preset=hd2d_warm --set video.day_night_cycle=slow
 ```
 
 Lighting uses visible pixels, draw order and the game's actor and surface tags. A painted light
@@ -221,14 +230,15 @@ card saves and the original game clock are unchanged.
 ## Selective Glow palette
 
 Enhanced can restrict Selective Glow to colors you choose. This example selects lavender and gold.
-Set `display_effect` in the existing `[video]` section and add the `[glow]` section once.
+Set `display_effect` under `[display.filters]` and add `glow_colors` under `[display.atmosphere]`.
+Only the canonical keys are accepted.
 
 ```toml
-[video]
+[display.filters]
 display_effect = "selective_glow"
 
-[glow]
-colors = [0xC073FF, 0xFFE593]
+[display.atmosphere]
+glow_colors = [0xC073FF, 0xFFE593]
 ```
 
 Choose one to four RGB colors in `0xRRGGBB` form. Similar colors get a softer glow. The effect
@@ -255,9 +265,11 @@ manual slot's full mod selection. Older untagged files still use the existing co
 
 `bof3.toml` lives in your user settings folder. To keep it next to `bof3-enhanced`, put
 `portable.txt` or `bof3.toml` next to the executable. Use `--config PATH` to select another file.
-Each key is optional. Command-line overrides win for the run, and the port saves changes made in the
-overlay, the window size, and a disc you pick. Run `bof3-enhanced --doctor` to see the config path
-and saves folder that the port chose.
+`schema_version = 2` is required; each setting key is optional. An unreadable, old-version, unknown
+or invalid file is atomically replaced with freshly generated canonical defaults. Command-line
+overrides win for the run, and the port saves changes made in the overlay, the window size, and a
+disc you pick. Run `bof3-enhanced --doctor` to see the config path and saves folder that the port
+chose.
 
 `--vanilla` starts with console-fidelity settings and disables config-file loading. It disables
 cheats, fast-forward, rewind, intro fade, and suspend states. Memory cards stay in memory unless
@@ -307,32 +319,50 @@ change.
 <!-- BEGIN GENERATED:settings -->
 
 ```toml
-[disc]
-path = ""  # The same, as a switch
+[display]
+look_preset = "vanilla"  # Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)
+vsync = "off"  # Vertical sync (auto, off, or on). Auto matches the display refresh; On forces driver vsync.
+frame_limit = "vsync"  # Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change game speed; driver VSync or the display can still limit frames.
 
-[window]
+[display.window]
 width = 0  # Saved window width in pixels
 height = 0  # Saved window height in pixels
-
-[log]
-level = "info"  # Log error, warn, info or debug and above (default: info; [log] level in the file)
-channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
-
-[video]
-look_preset = "faithful"  # Curated visual preset (faithful, vanilla_plus, recommended, performance, steam_deck, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)
-internal_res = 0  # Draw at N times the PS1 resolution (default: 0 Auto matches the window)
-aspect = "display"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
-widescreen = "auto"  # Render more geometry or automatically match the current display
 fullscreen = false  # Borderless fullscreen window
-metrics_hud_mode = 0  # Performance HUD layout (0=Off, 1=Simple, 2=Detailed)
-filter = "nearest"  # Output presentation filter (nearest or bilinear)
-present_shader = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
-tex_3d_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
-texture_scale = "off"  # Upscale sprites and textures using the selected scaler (off, 2x, 4x, 8x, or 16x)
-texture_scale_algo = "xbrz"  # Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, hqx, omniscale, or adaptive)
-aa_mode = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
+
+[display.resolution]
+internal_res = 1  # Draw at N times the PS1 resolution (default: 1x 240p; Auto matches the window)
+aspect = "console"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
+widescreen = "auto"  # Render wider or let Auto pick the best aspect for the current display
+
+[display.rendering]
+texture_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
+texture_scale = "off"  # Upscale sprites and textures with MMPX (off, 2x, 4x, 8x, or 16x)
+aa = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
+texture_policy = "smart"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
+precise_geometry = true  # Keep fractional vertex positions and perspective-correct textures above 1x.
+motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
+
+[display.filters]
+output_filter = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
 post_aa = "off"  # Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the display effect
-scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI, Christmas, Night). Vanilla switches every effect off.
+display_effect = "off"  # Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, ntsc_crt, ntsc_crt_heavy, selective_glow, or cool_shadows)
+
+[display.color]
+dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
+color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
+chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
+
+[display.hud]
+metrics_hud = "off"  # Performance HUD layout (off, simple, or detailed)
+hud_opacity = 45  # HUD background opacity percent
+hud_corner = "top_left"  # Corner for the performance HUD
+input_display = false  # On-screen controller input overlay
+info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
+[display.accessibility]
+flash_reduction = false  # Soften full-screen white flashes
+
+[display.atmosphere]
+scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). Vanilla switches every effect off.
 day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
 weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
 color_grade = "off"  # Change the world palette while preserving the original interface.
@@ -350,105 +380,99 @@ ambient_particles = false  # Add drifting dust, leaves and sparks in selected ar
 environment_light = false  # Animate cloud shadows and dappled light outdoors
 water_effects = false  # Add ripples, reflections and caustics in fishing areas
 footstep_particles = false  # Kick up leaves or dust while walking in selected areas
-display_effect = "off"  # Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, ntsc_crt, ntsc_crt_heavy, selective_glow, or cool_shadows)
-texture_policy = "smart"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
-dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
-color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
-chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
-precise_geometry = true  # Keep fractional vertex positions and perspective-correct textures above 1x.
-motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
-flash_reduction = false  # Soften full-screen white flashes
-vsync = "off"  # Vertical sync mode (adaptive, off, or on)
-hud_opacity = 45  # HUD background opacity percent
-hud_corner = "top_left"  # Corner for the performance HUD
-show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
-debug_vram = false  # Show the full 1024x512 PS1 VRAM
 
-[gameplay]
-input_display = false  # On-screen controller input overlay
-info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
-master_alert = false  # Show a notice when a party member can learn a skill from their master
-loading_turbo = true  # Speed up area and battle loading screens automatically
-asset_cache = true  # Cache decompressed EMI/VFS entries in a bounded LRU with background prefetch
-async_texture_decode = true  # Decode mod replacement textures off-thread into a bounded LRU cache
-developer_mode = false  # Reveal the Developer tab and enable the debug console
-glyph_style = "auto"  # Button icons in prompts. Auto matches the connected controller.
-vibration_strength = 0  # Vibrate when the party loses HP in battle (0 disables)
-turbo_confirm = false  # Rapid-fire confirm button while held
-
-[audio]
+[audio.volume]
 volume = 1.0  # Master output volume
 music_volume = 1.0  # Music (BGM / XA) volume
 sfx_volume = 1.0  # Sound effects volume
 muted = false  # Silence all audio output
+
+[audio.output]
 latency = "balanced"  # Audio output latency target (clamped to a safe minimum for the device)
 low_pass = false  # Gentle analog-style low-pass filter on audio output
 character = "off"  # Warm softens treble, Clear brings out detail (off, warm, or clear)
 device = ""  # Audio playback device name (empty uses system default)
+
+[audio.behavior]
 mute_output = false  # Mute system audio output while still running the SPU mixer and --audio-out ([audio] mute_output)
 mute_on_focus_loss = false  # Mute audio when the window loses focus
 pause_on_focus_loss = false  # Pause simulation when the window loses focus
-
-[qol]
-fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
-fast_run = false  # Double running speed on the field and world map
-fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
 fast_forward_audio = "time_stretch"  # Audio while fast-forwarding: time stretch keeps pitch, pitch shift follows speed, mute fades to silence
+
+[gameplay.speed]
+fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
+fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
+fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([qol] fast_cd_load)
+battle_fast_forward = false  # Speed up simulation automatically while in battle
+loading_turbo = true  # Speed up area and battle loading screens automatically
+asset_cache = true  # Cache decompressed EMI/VFS entries in a bounded LRU with background prefetch
+async_texture_decode = true  # Decode mod replacement textures off-thread into a bounded LRU cache
+
+[gameplay.qol]
+master_alert = false  # Show a notice when a party member can learn a skill from their master
+fast_run = false  # Double running speed on the field and world map
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (1x is retail, up to 5x)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
-fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([qol] fast_cd_load)
 message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)
 intro_fade = false  # Smoothly fade in the first frame on launch
-battle_fast_forward = false  # Speed up simulation automatically while in battle
 skip_logo = false  # Skip the startup publisher logo movie
 quick_title = true  # Shorten the loading pause after the logo without skipping the movie
 title_settings_shortcut = true  # Offer a shortcut to Enhanced settings on the title screen
 
-[cheats]
-no_random_encounters = false  # Disable random battles on the field and world map
+[gameplay.fixes]
+fix_desert_notes = false  # Correct two wrong turns in the written desert route
+fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
+
+[cheats.rewards]
 exp_multiplier = 1  # Battle experience point multiplier
 zenny_multiplier = 1  # Battle zenny reward multiplier
 drop_rate_multiplier = 1  # Battle item drop rate multiplier
 item_multiplier = 1  # Multiplier applied to received item quantities
-fish_multiplier = 1  # Multiplier applied to caught fish quantities (1x-10x)
-keep_fishing_lure = false  # Keep your equipped lure if the fishing line snaps
-master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
-free_skill_notes = false  # Allow transferring skills in camp without spending Skill Ink
-encounter_rate = 100  # Random battle frequency multiplier (0x off, 0.5x, 1x retail, 2x)
+bench_exp_percent = 0  # Share of battle EXP that benched party members earn
+
+[cheats.battle]
 uncapped_damage = false  # Raise the 9999 battle damage limit to 32767 (via HOOK_CAP)
 magic_int_boost = false  # Scale player offensive magic damage more strongly with high Intelligence
-bench_exp_percent = 0  # Share of battle EXP that benched party members earn
-level_lock = 0  # Per-character EXP lock bitmask (0 = none, 255 = all characters)
+escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
+post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
+ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
+dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
+rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)
+
+[cheats.skills]
+master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
+free_skill_notes = false  # Allow transferring skills in camp without spending Skill Ink
 learn_rate_mode = "retail"  # Chance to learn an enemy skill (retail, smooth pity, 2x, guaranteed)
 steal_rate_mode = "retail"  # Steal success (retail, pity per miss, 2x, 3x, guaranteed)
-escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
 master_penalty_mode = "retail"  # Negative master level-up modifiers (retail, half, none)
 master_level_mode = "retail"  # Levels needed per master lesson (retail, half, one)
-post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
+
+[cheats.exploration]
+no_random_encounters = false  # Disable random battles on the field and world map
+encounter_rate = 100  # Random battle frequency multiplier (0x off, 0.5x, 1x retail, 2x)
 field_step_regen = "off"  # Recover HP while walking on the field (light, medium, strong)
-ap_cost_percent = 100  # Ability AP cost in percent of retail
-dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail
 shop_buy_percent = 100  # Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)
 shop_sell_percent = 100  # Shop selling price multiplier (25%-300%, default 100%; lower or higher)
-fishing_tension_mode = "retail"  # Line tension before it snaps (retail, forgiving, relaxed, no snap)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)
-rng_mode = "original"  # Choose original PS1 rolls or SplitMix64-seeded xoshiro256++ (disabled in Vanilla and Hardcore)
 
-[fixes]
-fix_desert_notes = false  # Correct two wrong turns in the written desert route
-fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
+[cheats.minigames]
+fish_multiplier = 1  # Multiplier applied to caught fish quantities (1x-10x)
+keep_fishing_lure = false  # Keep your equipped lure if the fishing line snaps
+fishing_tension_mode = "retail"  # Line tension before it snaps (retail, forgiving, relaxed, no snap)
 
-[mods]
-allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load
-catalog_urls = []  # Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog
+[cheats.level_lock]
+level_lock = 0  # Per-character EXP lock bitmask (0 = none, 255 = all characters)
 
-[saves]
-card1 = "card1.mcr"  # Memory card image file name for Slot 1
-card2 = "card2.mcr"  # Memory card image file name for Slot 2
+[controls.options]
+vibration_strength = 0  # Vibrate when the party loses HP in battle (0 disables)
+turbo_confirm = false  # Rapid-fire confirm button while held
 
-[radial]
+[controls.prompts]
+glyph_style = "auto"  # Button icons in prompts. Auto matches the connected controller.
+
+[controls.radial]
 slot_1 = "save"  # Command assigned to radial menu wedge 1 (North)
 slot_2 = "load"  # Command assigned to radial menu wedge 2 (North-East)
 slot_3 = "rewind"  # Command assigned to radial menu wedge 3 (South-East)
@@ -456,9 +480,28 @@ slot_4 = "fast_forward"  # Command assigned to radial menu wedge 4 (South)
 slot_5 = "fast_story"  # Command assigned to radial menu wedge 5 (South-West)
 slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)
 
-[updates]
+[mods]
+allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load
+catalog_urls = []  # Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog
+
+[system.updates]
 check_automatically = true  # Check GitHub for a newer Enhanced release after startup without blocking play
 skip_version = ""  # Release version skipped by automatic update prompts
+
+[system.log]
+level = "info"  # Log error, warn, info or debug and above (default: info; [log] level in the file)
+channels = ""  # Per-channel log levels, e.g. cd=debug,spu=off ([log] channels in the file)
+
+[system.developer]
+debug_vram = false  # Show the full 1024x512 PS1 VRAM
+developer_mode = false  # Reveal the Developer tab and enable the debug console
+
+[saves]
+card1 = "card1.mcr"  # Memory card image file name for Slot 1
+card2 = "card2.mcr"  # Memory card image file name for Slot 2
+
+[disc]
+path = ""  # The same, as a switch
 ```
 
 <!-- END GENERATED:settings -->

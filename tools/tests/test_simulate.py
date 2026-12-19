@@ -80,7 +80,7 @@ class SimulateSuiteTest(unittest.TestCase):
             bt.write_text(
                 "vsync: 37632\nfast_cd_load: true\nrng_mode: permuted\n", encoding="utf-8"
             )
-            self.assertEqual(simulate._parse_bundle_metadata(bt), (37632, True, "permuted"))
+            self.assertEqual(simulate._parse_bundle_metadata(bt), (37632, True, "modern"))
             bt.write_text("vsync: 5\nrng_mode: bogus\n", encoding="utf-8")
             self.assertEqual(simulate._parse_bundle_metadata(bt), (5, False, None))
             self.assertEqual(

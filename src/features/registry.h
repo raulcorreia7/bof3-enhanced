@@ -2,6 +2,7 @@
 
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/settings/video_settings.h"
 #include "features/rewind/rewind.h"
 
 #include <cstddef>
@@ -350,7 +351,7 @@ public:
 private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
-    int m_algo = 0;
+    int m_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
 };
 
 class CAudioFiltersFeature final : public IFeature

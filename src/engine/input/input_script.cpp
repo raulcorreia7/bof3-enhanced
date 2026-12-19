@@ -2,6 +2,7 @@
 
 #include "base/log.h"
 #include "base/math.h"
+#include "base/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
@@ -628,20 +629,16 @@ std::optional<bool> ParseReplayBool(std::string_view value) noexcept
 
 std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
 {
-    if (value == "original")
+    const std::string lower = core::LowerAscii(value);
+    if (lower == "original")
     {
         return static_cast<int>(machine::RngMode::Original);
     }
-    if (value == "permuted")
+    if (lower == "modern")
     {
-        return static_cast<int>(machine::RngMode::Permuted);
+        return static_cast<int>(machine::RngMode::Modern);
     }
-    if (value == "xoshiro")
-    {
-        return static_cast<int>(machine::RngMode::XoshiroMix);
-    }
-    int parsed = 0;
-    return ParseExact(value, parsed, kDecimalBase) ? std::optional(parsed) : std::nullopt;
+    return std::nullopt;
 }
 
 void ParseReplayModIds(std::string_view token, std::vector<std::string>& out)
@@ -870,7 +867,7 @@ void ApplyReplayHeader(const ReplayHeader& header, Options& options, Settings& s
         options.victory_seed = *header.seed;
     }
     const int min_rng = static_cast<int>(machine::RngMode::Original);
-    const int max_rng = static_cast<int>(machine::RngMode::XoshiroMix);
+    const int max_rng = static_cast<int>(machine::RngMode::Modern);
     if (header.rng_mode && *header.rng_mode >= min_rng && *header.rng_mode <= max_rng)
     {
         settings.rng_mode = static_cast<machine::RngMode>(*header.rng_mode);

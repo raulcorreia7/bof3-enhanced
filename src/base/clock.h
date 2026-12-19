@@ -21,6 +21,21 @@ inline constexpr std::int64_t kNtscTickDen = 500;
 inline constexpr std::int64_t kPalTickNum = 50;
 inline constexpr std::int64_t kPalTickDen = 1;
 
+// Frame-limiter modes for the display settings and host pacing loop.
+inline constexpr int kFrameLimitFollowVsync = 0;
+inline constexpr int kFrameLimitAdaptive = 1;
+inline constexpr int kFrameLimitUnlimited = 2;
+inline constexpr int kMinExplicitFrameLimitFps = 30;
+inline constexpr int kMaxExplicitFrameLimitFps = 240;
+inline constexpr int kFrameLimitFps30 = 30;
+inline constexpr int kFrameLimitFps60 = 60;
+inline constexpr int kFrameLimitFps90 = 90;
+inline constexpr int kFrameLimitFps120 = 120;
+inline constexpr int kFrameLimitFps144 = 144;
+inline constexpr int kFrameLimitFps240 = 240;
+inline constexpr double kDefaultDisplayRefreshHz = 60.0;
+inline constexpr double kIdleInterpolationRefreshMargin = 1.02;
+
 struct TickRate
 {
     std::int64_t num = kNtscTickNum;

@@ -321,16 +321,7 @@ machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
 
 const char* RngModeLogName(machine::RngMode mode)
 {
-    switch (mode)
-    {
-    case machine::RngMode::Permuted:
-        return "permuted";
-    case machine::RngMode::XoshiroMix:
-        return "xoshiro";
-    case machine::RngMode::Original:
-        return "original";
-    }
-    return "original";
+    return mode == machine::RngMode::Modern ? "modern" : "original";
 }
 
 void LogRngModeIfChanged(const machine::Machine* machine, machine::RngMode mode)

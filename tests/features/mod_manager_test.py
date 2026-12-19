@@ -8,7 +8,7 @@ from pathlib import Path
 from pack_fixture import MANIFEST, SCRIPT, THEME_FILE, write_pack
 
 MODULE = "--!strict\nreturn {api_version=1,on_victory=function() return nil end}"
-PROFILE = "[video]\ninternal_res = 2\n"
+PROFILE = "schema_version = 2\n[display.resolution]\ninternal_res = 2\n"
 THEME = '[ui]\nstyle="modern"\n' + "".join(
     f"{key}=123\n"
     for key in [

@@ -346,7 +346,7 @@ bool AllowedPlacementPage(std::string_view page_id) noexcept
         "display.filters",
         "display.color",
         "display.hud",
-        "display.experimental",
+        "display.atmosphere",
         "audio",
         "controls",
         "controls.prompts",

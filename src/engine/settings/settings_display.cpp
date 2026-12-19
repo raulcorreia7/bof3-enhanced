@@ -1,7 +1,10 @@
+#include "base/clock.h"
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
+#include "engine/settings/video_settings.h"
+#include "platform/video/video.h"
 
 #include <array>
 #include <cstdint>
@@ -12,16 +15,6 @@ namespace engine::settings_detail
 namespace
 {
 
-int GetLinearFilterInt(const Settings& s)
-{
-    return s.linear_filter ? 1 : 0;
-}
-
-void SetLinearFilterInt(Settings& s, int v)
-{
-    s.linear_filter = (v != 0);
-}
-
 int NormalizeInternalRes(std::int64_t raw)
 {
     return static_cast<int>(
@@ -30,8 +23,7 @@ int NormalizeInternalRes(std::int64_t raw)
 
 int NormalizeHudMode(std::int64_t raw)
 {
-    constexpr std::int64_t kMaxMetricsHudMode = 2;
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxMetricsHudMode));
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, kMetricsHudOff, kMetricsHudDetailed));
 }
 
 constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
@@ -47,39 +39,28 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
-    {"console", "Original", 4},
-    {"display", "Native", 0},
-    {"integer", "Integer", 1},
-    {"fill", "Stretch", 2},
-    {"crop_16_9", "16:9 Crop", 3},
+    {"console", "Original", static_cast<int>(frontend::AspectMode::ConsolePar)},
+    {"display", "Native", static_cast<int>(frontend::AspectMode::FourThree)},
+    {"integer", "Integer", static_cast<int>(frontend::AspectMode::Integer)},
+    {"fill", "Stretch", static_cast<int>(frontend::AspectMode::Stretch)},
+    {"crop_16_9", "16:9 Crop", static_cast<int>(frontend::AspectMode::Crop16x9)},
 }};
 
 constexpr std::array<ChoiceOption, 6> kWidescreenChoices = {{
-    {"off", "Off", 0},
-    {"auto", "Automatic", 4},
-    {"16_10", "16:10", 1},
-    {"16_9", "16:9", 2},
-    {"18_9", "18:9", 5},
-    {"21_9", "21:9", 3},
+    {"off", "Off", static_cast<int>(WidescreenMode::Off)},
+    {"auto", "Auto", static_cast<int>(WidescreenMode::Auto)},
+    {"16_10", "16:10", static_cast<int>(WidescreenMode::Aspect16x10)},
+    {"16_9", "16:9", static_cast<int>(WidescreenMode::Aspect16x9)},
+    {"18_9", "18:9", static_cast<int>(WidescreenMode::Aspect18x9)},
+    {"21_9", "21:9", static_cast<int>(WidescreenMode::Aspect21x9)},
 }};
 
-constexpr std::array<ChoiceOption, 2> kFilterChoices = {{
-    {"nearest", "Nearest", 0},
-    {"bilinear", "Bilinear", 1},
-}};
-
-constexpr std::array<ChoiceOption, 12> kLookPresetChoices = {{
-    {"faithful", "Vanilla", static_cast<int>(LookPreset::Faithful)},
-    {"vanilla_plus", "Vanilla+", static_cast<int>(LookPreset::VanillaPlus)},
-    {"recommended", "Enhanced", static_cast<int>(LookPreset::Recommended)},
-    {"performance", "Performance", static_cast<int>(LookPreset::Performance)},
-    {"steam_deck", "Steam Deck", static_cast<int>(LookPreset::SteamDeck)},
-    {"hd_light", "HD Light", static_cast<int>(LookPreset::HdLight)},
-    {"modern_hd", "Modern HD", static_cast<int>(LookPreset::ModernHd)},
-    {"glow_hd", "Glow HD", static_cast<int>(LookPreset::GlowHd)},
-    {"crisp", "Crisp", static_cast<int>(LookPreset::Crisp)},
+constexpr std::array<ChoiceOption, 6> kLookPresetChoices = {{
+    {"vanilla", "Vanilla", static_cast<int>(LookPreset::Vanilla)},
+    {"enhanced", "Enhanced", static_cast<int>(LookPreset::Enhanced)},
     {"smooth", "Smooth", static_cast<int>(LookPreset::Smooth)},
-    {"crt", "CRT", static_cast<int>(LookPreset::Crt)},
+    {"steam_deck", "Steam Deck", static_cast<int>(LookPreset::SteamDeck)},
+    {"modern_hd", "Modern HD", static_cast<int>(LookPreset::ModernHd)},
     {"custom", "Custom", static_cast<int>(LookPreset::Custom)},
 }};
 
@@ -94,57 +75,66 @@ void SetLookPresetField(Settings& s, int v)
 }
 
 constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
-    {"sharp_bilinear", "Sharp Bilinear", 0},
-    {"nearest", "Nearest", 1},
-    {"bilinear", "Bilinear", 2},
-    {"bicubic", "Bicubic", 3},
-    {"pixel_art_aa", "Pixel Art AA", 4},
-    {"lanczos", "Lanczos", 5},
-    {"cas", "Sharpen (CAS)", 6},
-    {"fsr1", "AMD FSR 1", 7},
+    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(frontend::OutputFilter::SharpBilinear)},
+    {"nearest", "Nearest", static_cast<int>(frontend::OutputFilter::Nearest)},
+    {"bilinear", "Bilinear", static_cast<int>(frontend::OutputFilter::Bilinear)},
+    {"bicubic", "Bicubic", static_cast<int>(frontend::OutputFilter::Bicubic)},
+    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(frontend::OutputFilter::PixelArtAA)},
+    {"lanczos", "Lanczos", static_cast<int>(frontend::OutputFilter::Lanczos)},
+    {"cas", "Sharpen (CAS)", static_cast<int>(frontend::OutputFilter::Cas)},
+    {"fsr1", "AMD FSR 1", static_cast<int>(frontend::OutputFilter::Fsr1)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kTexFilterChoices = {{
-    {"nearest", "Nearest", 0},
-    {"bilinear", "Bilinear", 1},
-    {"sharp_bilinear", "Sharp Bilinear", 2},
-    {"pixel_art_aa", "Pixel Art AA", 3},
+    {"nearest", "Nearest", static_cast<int>(frontend::TextureFilter::Nearest)},
+    {"bilinear", "Bilinear", static_cast<int>(frontend::TextureFilter::Bilinear)},
+    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(frontend::TextureFilter::SharpBilinear)},
+    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(frontend::TextureFilter::PixelArtAA)},
 }};
 
 constexpr std::array<ChoiceOption, 5> kTexScaleChoices = {{
-    {"off", "Off", 0},
-    {"2x", "2x", 2},
-    {"4x", "4x", 4},
-    {"8x", "8x", 8},
-    {"16x", "16x", 16},
-}};
-
-constexpr std::array<ChoiceOption, 6> kTexScaleAlgoChoices = {{
-    {"xbrz", "xBRZ", 0},
-    {"mmpx", "MMPX (Pixel Art)", 1},
-    {"scalefx", "ScaleFX", 2},
-    {"hqx", "hqx", 3},
-    {"omniscale", "OmniScale", 4},
-    {"adaptive", "Adaptive", 5},
+    {"off", "Off", static_cast<int>(frontend::TextureScale::Off)},
+    {"2x", "2x", static_cast<int>(frontend::TextureScale::Scale2x)},
+    {"4x", "4x", static_cast<int>(frontend::TextureScale::Scale4x)},
+    {"8x", "8x", static_cast<int>(frontend::TextureScale::Scale8x)},
+    {"16x", "16x", static_cast<int>(frontend::TextureScale::Scale16x)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
-    {"off", "Off", 0},
-    {"msaa_2x", "MSAA 2x", 1},
-    {"msaa_4x", "MSAA 4x", 2},
-    {"ssaa_2x", "SSAA 2x", 3},
+    {"off", "Off", static_cast<int>(frontend::AntiAliasMode::Off)},
+    {"msaa_2x", "MSAA 2x", static_cast<int>(frontend::AntiAliasMode::Msaa2x)},
+    {"msaa_4x", "MSAA 4x", static_cast<int>(frontend::AntiAliasMode::Msaa4x)},
+    {"ssaa_2x", "SSAA 2x", static_cast<int>(frontend::AntiAliasMode::Ssaa2x)},
+}};
+
+constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
+    {"auto", "Auto", frontend::kVsyncAuto},
+    {"off", "Off", frontend::kVsyncOff},
+    {"on", "On", frontend::kVsyncOn},
+}};
+
+constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
+    {"vsync", "Follow VSync", kFrameLimitFollowVsync},
+    {"adaptive", "Adaptive", kFrameLimitAdaptive},
+    {"30", "30 FPS", core::kFrameLimitFps30},
+    {"60", "60 FPS", core::kFrameLimitFps60},
+    {"90", "90 FPS", core::kFrameLimitFps90},
+    {"120", "120 FPS", core::kFrameLimitFps120},
+    {"144", "144 FPS", core::kFrameLimitFps144},
+    {"240", "240 FPS", core::kFrameLimitFps240},
+    {"unlimited", "Unlimited", kFrameLimitUnlimited},
 }};
 
 constexpr std::array<ChoiceOption, 3> kPostAaChoices = {{
-    {"off", "Off", 0},
-    {"fxaa", "FXAA", 1},
-    {"smaa", "SMAA", 2},
+    {"off", "Off", static_cast<int>(frontend::PostAaMode::None)},
+    {"fxaa", "FXAA", static_cast<int>(frontend::PostAaMode::Fxaa)},
+    {"smaa", "SMAA", static_cast<int>(frontend::PostAaMode::Smaa)},
 }};
 
 constexpr std::array<ChoiceOption, 3> kMetricsHudChoices = {{
-    {"0", "Off", 0},
-    {"1", "Simple", 1},
-    {"2", "Detailed", 2},
+    {"off", "Off", kMetricsHudOff},
+    {"simple", "Simple", kMetricsHudSimple},
+    {"detailed", "Detailed", kMetricsHudDetailed},
 }};
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
@@ -235,10 +225,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Curated visual preset (faithful, vanilla_plus, recommended, performance, "
-                "steam_deck, hd_light, modern_hd, glow_hd, crisp, smooth, crt, or custom)",
-        .menu_help = "Pick Performance for older PCs, Modern HD for widescreen, or HD Light for "
-                     "lower GPU load.",
+        .help =
+            "Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)",
+        .menu_help = "Vanilla is faithful; Enhanced adds pixel-art upscaling and FXAA; Modern HD "
+                     "adds widescreen and debanding.",
         .default_int = 0,
         .choices = kLookPresetChoices,
         .get_int = &GetLookPresetField,
@@ -258,10 +248,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Draw at N times the PS1 resolution (default: 0 Auto matches the window)",
+        .help = "Draw at N times the PS1 resolution (default: 1x 240p; Auto matches the window)",
         .menu_help = "Higher resolution sharpens the image. Auto (Native) follows the monitor and "
                      "window size.",
-        .default_int = 0,
+        .default_int = kDefaultInternalRes,
         .choices = kInternalResChoices,
         .get_int = &GetUIntField<&Settings::internal_res>,
         .set_int = &SetUIntField<&Settings::internal_res>,
@@ -280,7 +270,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Picture shape. Original matches the console on a TV, Native uses square pixels, "
                 "Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop "
                 "trims the top and bottom.",
-        .default_int = 0,
+        .default_int = kDefaultAspectMode,
         .choices = kAspectChoices,
         .get_int = &GetIntField<&Settings::aspect_mode>,
         .set_int = &SetIntField<&Settings::aspect_mode>,
@@ -295,11 +285,50 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Widescreen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Render more geometry or automatically match the current display",
-        .default_int = 4,
+        .help = "Render wider or let Auto pick the best aspect for the current display",
+        .default_int = kDefaultWidescreenMode,
         .choices = kWidescreenChoices,
         .get_int = &GetIntField<&Settings::widescreen_mode>,
         .set_int = &SetIntField<&Settings::widescreen_mode>,
+    },
+    {
+        .id = "video.vsync",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "vsync",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "VSync",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Vertical sync (auto, off, or on). Auto matches the display refresh; On forces "
+                "driver vsync.",
+        .default_int = frontend::kVsyncOff,
+        .choices = kVsyncChoices,
+        .get_int = &GetIntField<&Settings::vsync_mode>,
+        .set_int = &SetIntField<&Settings::vsync_mode>,
+    },
+    {
+        .id = "video.frame_limit",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "frame_limit",
+        .cli_flag = "--frame-limit",
+        .cli_usage = "--frame-limit MODE",
+        .cli_group = "Settings",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Frame Limit",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change "
+                "game speed; driver VSync or the display can still limit frames.",
+        .menu_help = "Follow VSync leaves pacing to VSync. Adaptive matches the detected display "
+                     "refresh. Higher limits use motion interpolation when enabled.",
+        .default_int = kFrameLimitFollowVsync,
+        .choices = kFrameLimitChoices,
+        .get_int = &GetIntField<&Settings::frame_limit>,
+        .set_int = &SetIntField<&Settings::frame_limit>,
     },
     {
         .id = "video.fullscreen",
@@ -327,27 +356,12 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Advanced,
         .label = "Performance HUD",
         .apply_mode = ApplyMode::Immediate,
-        .config_as_int = true,
-        .help = "Performance HUD layout (0=Off, 1=Simple, 2=Detailed)",
-        .default_int = 0,
+        .help = "Performance HUD layout (off, simple, or detailed)",
+        .default_int = kMetricsHudOff,
         .choices = kMetricsHudChoices,
         .get_int = &GetIntField<&Settings::metrics_hud_mode>,
         .set_int = &SetIntField<&Settings::metrics_hud_mode>,
         .normalize_int = &NormalizeHudMode,
-    },
-    {
-        .id = "video.filter",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "filter",
-        .menu_page = SettingPage::None,
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Output presentation filter (nearest or bilinear)",
-        .default_int = 0,
-        .choices = kFilterChoices,
-        .get_int = &GetLinearFilterInt,
-        .set_int = &SetLinearFilterInt,
     },
     {
         .id = "video.present_shader",
@@ -362,7 +376,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
                 "lanczos, cas, or fsr1)",
         .menu_help = "Choose how smooth or sharp the scaled image looks.",
-        .default_int = 1,
+        .default_int = static_cast<int>(frontend::OutputFilter::Nearest),
         .choices = kOutputFilterChoices,
         .get_int = &GetIntField<&Settings::present_shader>,
         .set_int = &SetIntField<&Settings::present_shader>,
@@ -380,7 +394,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, "
                 "sharp_bilinear, or pixel_art_aa)",
         .menu_help = "Blend texture pixels for a smoother look or keep them sharp.",
-        .default_int = 0,
+        .default_int = static_cast<int>(frontend::TextureFilter::Nearest),
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
@@ -395,30 +409,12 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Texture Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Upscale sprites and textures using the selected scaler (off, 2x, 4x, 8x, or 16x)",
+        .help = "Upscale sprites and textures with MMPX (off, 2x, 4x, 8x, or 16x)",
         .menu_help = "Enlarge sprites and textures to smooth their edges.",
-        .default_int = 0,
+        .default_int = static_cast<int>(frontend::TextureScale::Off),
         .choices = kTexScaleChoices,
         .get_int = &GetIntField<&Settings::texture_scale>,
         .set_int = &SetIntField<&Settings::texture_scale>,
-    },
-    {
-        .id = "video.texture_scale_algo",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "texture_scale_algo",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Texture Scaler",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Pixel-art texture scaling algorithm (xbrz, mmpx, scalefx, hqx, omniscale, or "
-                "adaptive)",
-        .menu_help = "Change how texture scaling handles edges and details.",
-        .default_int = 0,
-        .choices = kTexScaleAlgoChoices,
-        .get_int = &GetIntField<&Settings::texture_scale_algo>,
-        .set_int = &SetIntField<&Settings::texture_scale_algo>,
     },
     {
         .id = "video.aa_mode",
@@ -432,7 +428,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)",
         .menu_help = "Smooth jagged edges in the game scene.",
-        .default_int = 0,
+        .default_int = static_cast<int>(frontend::AntiAliasMode::Off),
         .choices = kAaModeChoices,
         .get_int = &GetIntField<&Settings::aa_mode>,
         .set_int = &SetIntField<&Settings::aa_mode>,
@@ -450,7 +446,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the "
                 "display effect",
         .menu_help = "Smooth edges in the finished image. Text may look softer.",
-        .default_int = 0,
+        .default_int = static_cast<int>(frontend::PostAaMode::None),
         .choices = kPostAaChoices,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,

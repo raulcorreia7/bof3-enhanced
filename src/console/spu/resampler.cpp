@@ -48,6 +48,14 @@ constexpr double kHalf = 0.5;
 constexpr double kMinCallbackSeconds = 1e-4;
 constexpr std::uint32_t kMinCalibrationCallbacks = 4U;
 constexpr std::uint32_t kMaxCalibrationCallbacks = 64U;
+constexpr double kStretchRatioEpsilon = AudioRingResampler::kTimeStretchRatioEpsilon;
+constexpr double kStretchMinFactor = 1.0001;
+constexpr double kStretchMinTargetEnergy = 1.0;
+constexpr double kStretchOffsetBias = 1e-6;
+constexpr double kStretchMinConfidence = 0.2;
+constexpr std::int32_t kStretchCoarseStride = 4;
+constexpr double kStretchDefaultScore = -2.0;
+constexpr double kEnergyDenominatorEpsilon = 1.0;
 
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
               "audio callback requires lock-free uint32 atomics");
@@ -180,6 +188,9 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
     m_underrun_count.store(0U, std::memory_order_relaxed);
     m_overflow_count.store(0U, std::memory_order_relaxed);
+    m_dropped_frames.store(0U, std::memory_order_relaxed);
+    m_recovery_pending = false;
+    m_seen_recovery_epoch = m_recovery_epoch.load(std::memory_order_relaxed);
     std::ranges::fill(m_ring, 0);
     m_hist = {};
     m_primed = false;
@@ -207,6 +218,7 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_seen_target_epoch = m_target_epoch.load(std::memory_order_relaxed);
     m_input_mode = InputMode::None;
     m_input_factor = 0U;
+    m_input_ratio = 0.0;
     ResetDecimator();
     ResetStretchState();
     for (std::uint32_t n = 0U; n < kStretchWindow; ++n)
@@ -232,7 +244,7 @@ void AudioRingResampler::ResetStretchState() noexcept
     std::ranges::fill(m_stretch_tail, Frame{});
     std::ranges::fill(m_stretch_match, IntFrame{});
     m_stretch_received = 0U;
-    m_stretch_center = 0U;
+    m_stretch_center = 0.0;
     m_stretch_have_match = false;
 }
 
@@ -333,6 +345,7 @@ void AudioRingResampler::Flush()
     ResetStretchState();
     m_input_mode = InputMode::None;
     m_input_factor = 0U;
+    m_input_ratio = 0.0;
     m_flush_target.store(m_write_pos.load(std::memory_order_relaxed), std::memory_order_relaxed);
     m_flush_epoch.fetch_add(1U, std::memory_order_release);
 }
@@ -340,6 +353,11 @@ void AudioRingResampler::Flush()
 void AudioRingResampler::RequestRefill()
 {
     m_refill_epoch.fetch_add(1U, std::memory_order_release);
+}
+
+void AudioRingResampler::RequestRecovery()
+{
+    m_recovery_epoch.fetch_add(1U, std::memory_order_release);
 }
 
 void AudioRingResampler::ReserveCallbackFrames(std::uint32_t frames)
@@ -372,10 +390,18 @@ void AudioRingResampler::MarkDiscontinuity(std::uint32_t position) noexcept
     m_disc_write.store(wcount + 1U, std::memory_order_release);
 }
 
-void AudioRingResampler::MarkInputMode(InputMode mode, std::uint32_t factor)
+void AudioRingResampler::MarkInputMode(InputMode mode, std::uint32_t factor, double ratio)
 {
-    if (m_input_mode == mode && m_input_factor == factor)
+    if (m_input_mode == mode &&
+        (mode == InputMode::TimeStretch ? std::fabs(m_input_ratio - ratio) < kStretchRatioEpsilon
+                                        : m_input_factor == factor))
     {
+        return;
+    }
+    if (m_input_mode == InputMode::TimeStretch && mode == InputMode::TimeStretch)
+    {
+        // Speed changes keep WSOLA's overlap tail, match block and sample history.
+        m_input_ratio = ratio;
         return;
     }
     if (m_input_mode != InputMode::None)
@@ -384,6 +410,7 @@ void AudioRingResampler::MarkInputMode(InputMode mode, std::uint32_t factor)
     }
     m_input_mode = mode;
     m_input_factor = factor;
+    m_input_ratio = ratio;
     ResetDecimator();
     ResetStretchState();
     if (mode == InputMode::PitchShift && factor > 1U)
@@ -409,6 +436,7 @@ std::uint32_t AudioRingResampler::WriteRing(const std::int16_t* src, std::uint32
     if (count < frames)
     {
         m_overflow_count.fetch_add(1U, std::memory_order_relaxed);
+        m_dropped_frames.fetch_add(frames - count, std::memory_order_relaxed);
     }
     if (count == 0U)
     {
@@ -502,71 +530,103 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
 std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std::uint32_t frames,
-                                                    unsigned factor)
+                                                    double factor)
 {
     if (src == nullptr || frames == 0U)
     {
         return 0U;
     }
-    factor = core::Clamp<unsigned>(factor, 2U, kMaxDecimFactor);
-    if (m_input_mode != InputMode::TimeStretch || factor != m_input_factor)
+    factor = std::max(kStretchMinFactor, std::min(factor, static_cast<double>(kMaxDecimFactor)));
+    if (m_input_mode != InputMode::TimeStretch ||
+        std::fabs(m_input_ratio - factor) >= kStretchRatioEpsilon)
     {
-        MarkInputMode(InputMode::TimeStretch, factor);
+        MarkInputMode(InputMode::TimeStretch, 0U, factor);
     }
-    const std::uint64_t hop = static_cast<std::uint64_t>(factor) * kStretchHop;
-    const std::uint64_t need_ahead = static_cast<std::uint64_t>(kStretchSearch) + kStretchWindow;
+    const double hop = factor * static_cast<double>(kStretchHop);
+    const auto need_ahead = static_cast<double>(kStretchSearch + kStretchWindow);
     std::array<std::int16_t, std::size_t{kStretchHop} * kChannels> out{};
     std::uint32_t accepted = 0U;
     const auto ring_at = [&](std::uint64_t index) -> const IntFrame&
     { return m_stretch_ring[index & (kStretchRingFrames - 1U)]; };
-    const auto score_at = [&](std::int64_t start) -> double
-    {
-        double dot = 0.0;
-        double energy = 0.0;
-        for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
-        {
-            const IntFrame& c = ring_at(static_cast<std::uint64_t>(start + j));
-            const IntFrame& t = m_stretch_match[j];
-            const double cm = static_cast<double>(c[0]) + static_cast<double>(c[1]);
-            const double tm = static_cast<double>(t[0]) + static_cast<double>(t[1]);
-            dot += tm * cm;
-            energy += cm * cm;
-        }
-        return dot / std::sqrt(energy + 1.0);
-    };
     for (std::uint32_t i = 0U; i < frames; ++i)
     {
         const std::size_t pos = static_cast<std::size_t>(i) * kChannels;
         m_stretch_ring[m_stretch_received & (kStretchRingFrames - 1U)] = {src[pos], src[pos + 1U]};
         ++m_stretch_received;
-        const bool ready = !m_stretch_have_match
-                               ? (m_stretch_received >= kStretchWindow)
-                               : (m_stretch_received >= (m_stretch_center + need_ahead));
+        const bool ready =
+            !m_stretch_have_match
+                ? (m_stretch_received >= kStretchWindow)
+                : (static_cast<double>(m_stretch_received) >= (m_stretch_center + need_ahead));
         if (!ready)
         {
             continue;
         }
+        double target_energy = 0.0;
+        for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
+        {
+            const auto l = static_cast<double>(m_stretch_match[j][0]);
+            const auto r = static_cast<double>(m_stretch_match[j][1]);
+            target_energy += (l * l) + (r * r);
+        }
+        const auto score_at = [&](std::int64_t start) -> double
+        {
+            double dot = 0.0;
+            double energy = 0.0;
+            for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
+            {
+                const IntFrame& c = ring_at(static_cast<std::uint64_t>(start + j));
+                const auto cl = static_cast<double>(c[0]);
+                const auto cr = static_cast<double>(c[1]);
+                dot += (static_cast<double>(m_stretch_match[j][0]) * cl) +
+                       (static_cast<double>(m_stretch_match[j][1]) * cr);
+                energy += (cl * cl) + (cr * cr);
+            }
+            return dot / std::sqrt((energy * target_energy) + kEnergyDenominatorEpsilon);
+        };
         std::int32_t best_offset = 0;
         if (m_stretch_have_match)
         {
-            const auto center = static_cast<std::int64_t>(m_stretch_center);
-            double best_score = score_at(center);
-            for (std::int32_t offset = -kStretchSearch; offset <= kStretchSearch; ++offset)
+            const auto center = static_cast<std::int64_t>(std::llround(m_stretch_center));
+            double best_score = kStretchDefaultScore;
+            if (target_energy > kStretchMinTargetEnergy)
             {
-                if (offset == 0)
+                for (std::int32_t offset = -kStretchSearch; offset <= kStretchSearch;
+                     offset += kStretchCoarseStride)
                 {
-                    continue;
+                    const double candidate =
+                        score_at(center + offset) -
+                        (kStretchOffsetBias * static_cast<double>(std::abs(offset)));
+                    if (candidate > best_score)
+                    {
+                        best_score = candidate;
+                        best_offset = offset;
+                    }
                 }
-                const double score = score_at(center + offset);
-                if (score > best_score)
+                const std::int32_t coarse = best_offset;
+                for (std::int32_t offset = coarse - (kStretchCoarseStride - 1);
+                     offset <= coarse + (kStretchCoarseStride - 1); ++offset)
                 {
-                    best_score = score;
-                    best_offset = offset;
+                    if (offset < -kStretchSearch || offset > kStretchSearch)
+                    {
+                        continue;
+                    }
+                    const double candidate =
+                        score_at(center + offset) -
+                        (kStretchOffsetBias * static_cast<double>(std::abs(offset)));
+                    if (candidate > best_score)
+                    {
+                        best_score = candidate;
+                        best_offset = offset;
+                    }
+                }
+                if (best_score < kStretchMinConfidence)
+                {
+                    best_offset = 0;
                 }
             }
         }
-        const auto start =
-            static_cast<std::uint64_t>(static_cast<std::int64_t>(m_stretch_center) + best_offset);
+        const auto start = static_cast<std::uint64_t>(std::max<std::int64_t>(
+            0, static_cast<std::int64_t>(std::llround(m_stretch_center)) + best_offset));
         for (std::uint32_t j = 0U; j < kStretchHop; ++j)
         {
             const IntFrame& c = ring_at(start + j);
@@ -797,55 +857,84 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active) noex
     return m_base_step * (1.0 + m_smoothed_skew);
 }
 
+void AudioRingResampler::ApplyFlushEpoch(std::uint32_t w, std::uint32_t& r)
+{
+    const std::uint32_t target = m_flush_target.load(std::memory_order_relaxed);
+    const std::uint32_t avail = w - r;
+    const auto drop = static_cast<std::int32_t>(target - r);
+    if (drop >= 0)
+    {
+        const auto drop_frames = static_cast<std::uint32_t>(drop);
+        r = drop_frames <= avail ? target : w;
+    }
+    m_primed = false;
+    m_frac = 0.0;
+    m_pending_disc_head = 0U;
+    m_pending_disc_count = 0U;
+    m_boundary_active = false;
+    m_boundary_fade_in_rem = 0U;
+    m_fade_anchor = m_last_sample;
+    m_fade_out_rem = kFadeFrames;
+    m_fade_in_rem = 0U;
+    m_in_underrun = true;
+    m_has_played = false;
+    m_callback_step_valid = false;
+    m_ema_avail = static_cast<double>(m_target_fill.load(std::memory_order_relaxed));
+    m_center_valid = false;
+    m_cal_ema_valid = false;
+    m_calibration_remaining = 0U;
+    m_smoothed_skew = 0.0;
+    m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+}
+
+void AudioRingResampler::ApplyRecoveryEpoch()
+{
+    const std::uint32_t epoch = m_recovery_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_recovery_epoch)
+    {
+        m_seen_recovery_epoch = epoch;
+        m_recovery_pending = true;
+        m_callback_step_valid = false;
+    }
+}
+
+void AudioRingResampler::ApplyRefillEpoch()
+{
+    const std::uint32_t epoch = m_refill_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_refill_epoch)
+    {
+        m_seen_refill_epoch = epoch;
+        EnterUnderrun(true);
+        m_primed = false;
+        m_frac = 0.0;
+        m_callback_step_valid = false;
+    }
+}
+
+void AudioRingResampler::ApplyRampEpoch()
+{
+    const std::uint32_t epoch = m_ramp_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_ramp_epoch)
+    {
+        m_seen_ramp_epoch = epoch;
+        if (!m_in_underrun)
+        {
+            StartCrossfade();
+        }
+    }
+}
+
 void AudioRingResampler::ApplyPendingRequests(std::uint32_t w, std::uint32_t& r)
 {
     const std::uint32_t flush_epoch = m_flush_epoch.load(std::memory_order_acquire);
     if (flush_epoch != m_seen_flush_epoch)
     {
         m_seen_flush_epoch = flush_epoch;
-        const std::uint32_t target = m_flush_target.load(std::memory_order_relaxed);
-        const std::uint32_t avail = w - r;
-        const auto drop = static_cast<std::int32_t>(target - r);
-        if (drop >= 0)
-        {
-            const auto drop_frames = static_cast<std::uint32_t>(drop);
-            r = drop_frames <= avail ? target : w;
-        }
-        m_primed = false;
-        m_frac = 0.0;
-        m_pending_disc_head = 0U;
-        m_pending_disc_count = 0U;
-        m_boundary_active = false;
-        m_boundary_fade_in_rem = 0U;
-        m_last_sample = {0.0F, 0.0F};
-        m_fade_anchor = {0.0F, 0.0F};
-        m_fade_out_rem = 0U;
-        m_fade_in_rem = 0U;
-        m_in_underrun = true;
-        m_has_played = false;
-        m_callback_step_valid = false;
-        m_ema_avail = static_cast<double>(m_target_fill.load(std::memory_order_relaxed));
-        m_smoothed_skew = 0.0;
-        m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+        ApplyFlushEpoch(w, r);
     }
-    const std::uint32_t refill_epoch = m_refill_epoch.load(std::memory_order_acquire);
-    if (refill_epoch != m_seen_refill_epoch)
-    {
-        m_seen_refill_epoch = refill_epoch;
-        EnterUnderrun(true);
-        m_primed = false;
-        m_frac = 0.0;
-        m_callback_step_valid = false;
-    }
-    const std::uint32_t ramp_epoch = m_ramp_epoch.load(std::memory_order_acquire);
-    if (ramp_epoch != m_seen_ramp_epoch)
-    {
-        m_seen_ramp_epoch = ramp_epoch;
-        if (!m_in_underrun)
-        {
-            StartCrossfade();
-        }
-    }
+    ApplyRecoveryEpoch();
+    ApplyRefillEpoch();
+    ApplyRampEpoch();
     LoadDiscontinuities();
 }
 
@@ -917,13 +1006,16 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
     {
         const std::uint32_t avail = w - r;
         const std::uint32_t target = m_target_fill.load(std::memory_order_relaxed);
-        if (avail < target || avail < kResampleTaps)
+        const std::uint32_t start_fill =
+            m_recovery_pending ? std::min(target, kRecoveryFillFrames) : target;
+        if (avail < start_fill || avail < kResampleTaps)
         {
             return NextUnderrunFrame(target_gain);
         }
+        m_recovery_pending = false;
         // Drop prefill overshoot before playback starts so the slow pitch servo
         // starts balanced instead of bending pitch for seconds to drain it.
-        const std::uint32_t excess = avail - target;
+        const std::uint32_t excess = avail - start_fill;
         if (excess > 0U)
         {
             r += excess;
@@ -1049,6 +1141,7 @@ ResamplerStats AudioRingResampler::Stats() const
         .drc_ratio = m_last_drc_ratio.load(std::memory_order_relaxed),
         .underruns = m_underrun_count.load(std::memory_order_relaxed),
         .overflows = m_overflow_count.load(std::memory_order_relaxed),
+        .dropped_frames = m_dropped_frames.load(std::memory_order_relaxed),
     };
 }
 

@@ -158,13 +158,7 @@ Row RangeRow(const SettingSpec& spec, Settings& st)
 std::string_view LocalizedSettingText(const Localization& localization, const SettingSpec& spec,
                                       std::string_view suffix, std::string_view fallback)
 {
-    const std::string primary = SettingTextId(spec.id).append(suffix);
-    if (spec.alias_id.empty())
-    {
-        return localization.Text(primary, fallback);
-    }
-    const std::string alias = SettingTextId(spec.alias_id).append(suffix);
-    return localization.Text(primary, localization.Text(alias, fallback));
+    return localization.Text(SettingTextId(spec.id).append(suffix), fallback);
 }
 
 } // namespace

@@ -131,12 +131,12 @@ catalog_urls = [
 ]
 ```
 
-A single string remains accepted for migration and is split on whitespace or commas. Custom catalogs
-and their pack URLs must be HTTPS; the URL policy rejects credentials, traversal and fragments,
-while any HTTPS host is accepted because the user explicitly supplied the source. Custom catalogs
-still require every pack to match its declared size and SHA-256 before the same PK4 manifest
-validation and atomic install run. Built-in catalog entries remain restricted to the project's
-GitHub release hosts.
+Custom catalogs must be a TOML array of strings; a single string is rejected. Custom catalogs and
+their pack URLs must be HTTPS; the URL policy rejects credentials, traversal and fragments, while
+any HTTPS host is accepted because the user explicitly supplied the source. Custom catalogs still
+require every pack to match its declared size and SHA-256 before the same PK4 manifest validation
+and atomic install run. Built-in catalog entries remain restricted to the project's GitHub release
+hosts.
 
 Manual installation is still supported: copy a trusted `.pk4` beside the settings file or the
 executable. Mods and settings are never replaced by a game update; the update backup/rollback only

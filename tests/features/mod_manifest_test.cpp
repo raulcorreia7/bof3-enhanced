@@ -175,7 +175,7 @@ TEST_CASE("mod_manifest: replay header and rumble scaling")
     ReplayHeader hdr;
     CHECK(ParseReplayHeader(
         "# bof3-replay-v1 vanilla=false fast_cd=true text=3 rollback=true desert=true "
-        "no_encounters=false exp=2 zenny=1 drops=1 rng=xoshiro skip_logo=true seed=777 "
+        "no_encounters=false exp=2 zenny=1 drops=1 rng=modern skip_logo=true seed=777 "
         "mods=battle-chain@1.0.0,second-wind@1.0.0#deadbeef01234567",
         hdr));
     CHECK(hdr.seed.has_value());
