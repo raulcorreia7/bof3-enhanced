@@ -46,8 +46,6 @@ inline constexpr int kFrameLimitUnlimited = core::kFrameLimitUnlimited;
 inline constexpr int kMinExplicitFrameLimitFps = core::kMinExplicitFrameLimitFps;
 inline constexpr int kMaxExplicitFrameLimitFps = core::kMaxExplicitFrameLimitFps;
 inline constexpr int kSettingsSchemaVersion = 2;
-inline constexpr int kLegacySettingsSchemaVersion = 1;
-inline constexpr int kLegacySettingsSchemaVersionV0 = 0;
 inline constexpr std::array<int, machine::kMaxSortLists> kDefaultSortOrders = []() constexpr
 {
     std::array<int, machine::kMaxSortLists> values{};
@@ -218,7 +216,6 @@ struct Settings
     int vsync_mode = frontend::kVsyncOff;
     int frame_limit = kFrameLimitFollowVsync;
     int metrics_hud_mode = kMetricsHudOff;
-    bool show_fps = false;
     bool debug_vram = false;
     int hud_opacity = kDefaultHudOpacity;
     int hud_corner = 0;

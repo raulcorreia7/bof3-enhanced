@@ -2,6 +2,7 @@
 
 #include "base/log.h"
 #include "base/math.h"
+#include "base/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
@@ -633,25 +634,11 @@ std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
     {
         return static_cast<int>(machine::RngMode::Original);
     }
-    if (lower == "modern" || lower == "permuted" || lower == "xoshiro" || lower == "lively" ||
-        lower == "chaotic" || lower == "pcg" || lower == "pcg mix" || lower == "xoshiro mix")
+    if (lower == "modern")
     {
         return static_cast<int>(machine::RngMode::Modern);
     }
-    int parsed = 0;
-    if (!ParseExact(value, parsed, kDecimalBase))
-    {
-        return std::nullopt;
-    }
-    if (parsed == 0)
-    {
-        return static_cast<int>(machine::RngMode::Original);
-    }
-    if (parsed == 1 || parsed == 2)
-    {
-        return static_cast<int>(machine::RngMode::Modern);
-    }
-    return std::optional(parsed);
+    return std::nullopt;
 }
 
 void ParseReplayModIds(std::string_view token, std::vector<std::string>& out)

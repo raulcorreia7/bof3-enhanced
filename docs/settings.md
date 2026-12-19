@@ -38,10 +38,10 @@ intro. Turn it off for the original timing. The movie itself plays at its normal
 defaults to **Random: Original**, the retail PS1 generator. **Random: Modern** derives each roll
 from the current seed with SplitMix64 into a Xoshiro256++ state and takes its first output, giving
 fair combat rolls. It can change encounters, hits and fishing. All modes advance the same seed once
-per draw, so switching preserves the draw position. Legacy names and values (`permuted`, `xoshiro`,
-`lively`, `chaotic`, `pcg`, numeric `1` or `2`, and snapshot flag bit 6 or 7) keep decoding as
-Modern. Rewinding or loading a state restores that state's mode. A memory card uses your current
-selection. Choose Random: Original for recorded routes made with the original rolls.
+per draw, so switching preserves the draw position. The canonical values are `original` and
+`modern`; other values invalidate the settings file. Rewinding or loading a state restores that
+state's mode. A memory card uses your current selection. Choose Random: Original for recorded routes
+made with the original rolls.
 
 **Gameplay → Game Fixes** offers two independent switches. Both start off.
 
@@ -151,9 +151,8 @@ Select **Display → Look Preset** or set `look_preset` under `[display]`.
 
 Every look preset selects **Widescreen → Auto**; Auto measures the drawable safe area and picks the
 best horizontal extension (up to 120 columns per side) for the current display and aspect. Presets
-only change video settings. Manage optional packs separately in **Gameplay → Mods**. Legacy preset
-names are accepted and migrate one-way: `faithful`, `performance` and `crt` map to Vanilla,
-`recommended` and `vanilla_plus` to Enhanced, and `hd_light`, `glow_hd` and `crisp` to Modern HD.
+only change video settings. Manage optional packs separately in **Gameplay → Mods**. Only the preset
+names above are valid; other values are rejected.
 
 For one run, use `--set video.look_preset=modern_hd` or write `look_preset` under `[display]`.
 **Custom** indicates manual settings.
@@ -192,10 +191,9 @@ the three slider positions. All effects start off. Software rendering and `--van
 adds stronger warm local light, shadows, surface detail and environmental effects while keeping the
 original palette and time of day. **Cinematic GI** increases contrast, color and light reach with a
 20-minute solar cycle. **Christmas**, **Night**, **Golden Hour** and **Rainy Evening** combine fixed
-outdoor lighting with weather, mist and color choices. Legacy scene names (`original`, `subtle`,
-`remastered`, `vivid`, `seasons`, `winter`, `moonlit`) remain accepted. Changing a control shows
-**Custom** when the result differs from the presets. Your profile saves the individual controls
-independently of the existing display look preset.
+outdoor lighting with weather, mist and color choices. Only the scene names above are valid; other
+values are rejected. Changing a control shows **Custom** when the result differs from the presets.
+Your profile saves the individual controls independently of the existing display look preset.
 
 Expand a group to fine-tune the scene.
 
@@ -233,7 +231,7 @@ card saves and the original game clock are unchanged.
 
 Enhanced can restrict Selective Glow to colors you choose. This example selects lavender and gold.
 Set `display_effect` under `[display.filters]` and add `glow_colors` under `[display.atmosphere]`.
-Legacy `[video] display_effect` and `[glow] colors` are still read and migrate when saved.
+Only the canonical keys are accepted.
 
 ```toml
 [display.filters]
@@ -267,9 +265,11 @@ manual slot's full mod selection. Older untagged files still use the existing co
 
 `bof3.toml` lives in your user settings folder. To keep it next to `bof3-enhanced`, put
 `portable.txt` or `bof3.toml` next to the executable. Use `--config PATH` to select another file.
-Each key is optional. Command-line overrides win for the run, and the port saves changes made in the
-overlay, the window size, and a disc you pick. Run `bof3-enhanced --doctor` to see the config path
-and saves folder that the port chose.
+`schema_version = 2` is required; each setting key is optional. An unreadable, old-version, unknown
+or invalid file is atomically replaced with freshly generated canonical defaults. Command-line
+overrides win for the run, and the port saves changes made in the overlay, the window size, and a
+disc you pick. Run `bof3-enhanced --doctor` to see the config path and saves folder that the port
+chose.
 
 `--vanilla` starts with console-fidelity settings and disables config-file loading. It disables
 cheats, fast-forward, rewind, intro fade, and suspend states. Memory cards stay in memory unless
@@ -358,8 +358,6 @@ hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
-show_fps = false  # Legacy flag selecting the simple HUD when metrics_hud_mode is 0
-
 [display.accessibility]
 flash_reduction = false  # Soften full-screen white flashes
 

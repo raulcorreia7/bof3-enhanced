@@ -3,12 +3,12 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/strings.h"
+#include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -34,123 +34,8 @@ namespace engine
 namespace
 {
 
-int MatchScenePresetAlias(std::string_view lower) noexcept
-{
-    constexpr int kVanilla = 0;
-    constexpr int kCrispHd = 1;
-    constexpr int kHd2dWarm = 2;
-    constexpr int kCinematicGi = 3;
-    constexpr int kChristmas = 4;
-    constexpr int kNight = 5;
-    constexpr std::array<std::pair<std::string_view, int>, 7> kAliases = {{
-        {"original", kVanilla},
-        {"subtle", kCrispHd},
-        {"remastered", kHd2dWarm},
-        {"vivid", kCinematicGi},
-        {"seasons", kChristmas},
-        {"winter", kChristmas},
-        {"moonlit", kNight},
-    }};
-    for (const auto& [name, value] : kAliases)
-    {
-        if (lower == name)
-        {
-            return value;
-        }
-    }
-    return -1;
-}
-
-int MatchAspectAlias(std::string_view lower) noexcept
-{
-    if (lower == "native")
-    {
-        return 0;
-    }
-    if (lower == "stretch")
-    {
-        return 2;
-    }
-    if (lower == "original" || lower == "console")
-    {
-        return 4;
-    }
-    return -1;
-}
-
-int MatchLookPresetAlias(std::string_view lower) noexcept
-{
-    if (lower == "faithful")
-    {
-        return static_cast<int>(LookPreset::Vanilla);
-    }
-    if (lower == "recommended")
-    {
-        return static_cast<int>(LookPreset::Enhanced);
-    }
-    if (lower == "vanilla_plus" || lower == "performance")
-    {
-        return lower == "vanilla_plus" ? static_cast<int>(LookPreset::Enhanced)
-                                       : static_cast<int>(LookPreset::Vanilla);
-    }
-    if (lower == "crisp" || lower == "hd_light" || lower == "glow_hd")
-    {
-        return static_cast<int>(LookPreset::ModernHd);
-    }
-    if (lower == "crt")
-    {
-        return static_cast<int>(LookPreset::Vanilla);
-    }
-    return -1;
-}
-
-int MatchRngAlias(std::string_view lower) noexcept
-{
-    if (lower == "permuted" || lower == "xoshiro" || lower == "lively" || lower == "chaotic" ||
-        lower == "pcg" || lower == "pcg_mix" || lower == "pcg mix" || lower == "xoshiro_mix" ||
-        lower == "xoshiro mix")
-    {
-        return static_cast<int>(machine::RngMode::Modern);
-    }
-    return -1;
-}
-
-int MatchChoiceAlias(std::string_view id, std::string_view lower)
-{
-    if (id == "video.look_preset")
-    {
-        return MatchLookPresetAlias(lower);
-    }
-    if (id == "cheats.rng_mode")
-    {
-        return MatchRngAlias(lower);
-    }
-    if (id == "video.aspect")
-    {
-        return MatchAspectAlias(lower);
-    }
-    if (id == "video.scene_preset")
-    {
-        return MatchScenePresetAlias(lower);
-    }
-    if (id == "video.motion_interpolation")
-    {
-        const auto flag = ParseBoolText(lower);
-        if (!flag)
-        {
-            return -1;
-        }
-        return *flag ? 1 : 0;
-    }
-    return -1;
-}
-
 int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 {
-    if (const int alias = MatchChoiceAlias(spec.id, lower); alias >= 0)
-    {
-        return alias;
-    }
     for (const ChoiceOption& opt : spec.choices)
     {
         if (opt.config_name == lower)
@@ -163,10 +48,6 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 
 int MatchChoiceInt(std::int64_t raw, const SettingSpec& spec)
 {
-    if (spec.id == "cheats.rng_mode" && raw == 2)
-    {
-        return static_cast<int>(machine::RngMode::Modern);
-    }
     for (const ChoiceOption& opt : spec.choices)
     {
         if (opt.value == raw)
@@ -177,24 +58,19 @@ int MatchChoiceInt(std::int64_t raw, const SettingSpec& spec)
     return -1;
 }
 
-int ParseChoiceFromSpec(toml::node_view<const toml::node> node, const SettingSpec& spec)
+int ChoiceValueFromNode(const SettingSpec& spec, const toml::node& node)
 {
-    if (const auto text = node.value<std::string>())
+    if (spec.config_as_int)
     {
-        return MatchChoiceString(core::LowerAscii(core::TrimAscii(*text)), spec);
+        const auto* raw = node.as_integer();
+        return raw == nullptr ? -1 : MatchChoiceInt(raw->get(), spec);
     }
-    if (const auto raw = node.value<std::int64_t>())
+    const auto* text = node.as_string();
+    if (text == nullptr)
     {
-        return MatchChoiceInt(*raw, spec);
+        return -1;
     }
-    if (spec.id == "video.motion_interpolation")
-    {
-        if (const auto flag = node.value<bool>())
-        {
-            return *flag ? 1 : 0;
-        }
-    }
-    return -1;
+    return MatchChoiceString(core::LowerAscii(core::TrimAscii(text->get())), spec);
 }
 
 int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
@@ -204,70 +80,6 @@ int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
         return spec.normalize_int(raw);
     }
     return static_cast<int>(core::Clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
-}
-
-void ReadStringOrPathFromToml(toml::node_view<const toml::node> node, const SettingSpec& spec,
-                              Settings& out)
-{
-    if (spec.set_string != nullptr)
-    {
-        if (const auto text = node.value<std::string>())
-        {
-            spec.set_string(out, *text);
-        }
-    }
-}
-
-std::vector<std::string> SplitStringList(std::string_view text)
-{
-    std::vector<std::string> out;
-    std::size_t pos = 0U;
-    while (pos < text.size())
-    {
-        while (pos < text.size() &&
-               (std::isspace(static_cast<unsigned char>(text[pos])) != 0 || text[pos] == ','))
-        {
-            ++pos;
-        }
-        const std::size_t start = pos;
-        while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) == 0 &&
-               text[pos] != ',')
-        {
-            ++pos;
-        }
-        if (pos > start)
-        {
-            out.emplace_back(text.substr(start, pos - start));
-        }
-    }
-    return out;
-}
-
-void ReadStringListFromToml(toml::node_view<const toml::node> node, const SettingSpec& spec,
-                            Settings& out)
-{
-    if (spec.set_string_list == nullptr)
-    {
-        return;
-    }
-    if (const auto* array = node.as_array())
-    {
-        std::vector<std::string> items;
-        for (const toml::node& item : *array)
-        {
-            if (const auto value = item.value<std::string>())
-            {
-                items.push_back(*value);
-            }
-        }
-        spec.set_string_list(out, std::move(items));
-        return;
-    }
-    if (const auto text = node.value<std::string>())
-    {
-        // Accept the old comma/space-separated spelling as a migration path.
-        spec.set_string_list(out, SplitStringList(*text));
-    }
 }
 
 std::string DottedPath(std::string_view section, std::string_view key)
@@ -286,96 +98,359 @@ toml::node_view<const toml::node> FindPathNode(const toml::table& table, std::st
     return table.at_path(DottedPath(section, key));
 }
 
-toml::node_view<const toml::node> FindSettingNode(const toml::table& table, const SettingSpec& spec)
+const SettingSpec* FindCanonicalSetting(std::string_view section, std::string_view key)
 {
-    if (auto node = FindPathNode(table, SettingConfigSection(spec), SettingConfigKey(spec)))
+    for (const SettingSpec& spec : SettingsTable())
     {
-        return node;
+        if (SettingConfigSection(spec) == section && SettingConfigKey(spec) == key)
+        {
+            return &spec;
+        }
     }
-    if (auto node = table[spec.section][spec.key])
-    {
-        return node;
-    }
-    return spec.alias_section.empty() ? toml::node_view<const toml::node>{}
-                                      : table[spec.alias_section][spec.alias_key];
+    return nullptr;
 }
 
-float ReadClampedFloatFromToml(const toml::node_view<const toml::node>& node,
-                               const SettingSpec& spec)
+bool ApplyGlowColorsNode(const toml::node& node, Settings& out)
 {
-    const double raw_d = node.value_or(static_cast<double>(spec.default_float));
-    if (!std::isfinite(raw_d))
+    const auto* colors = node.as_array();
+    if (colors == nullptr || colors->size() > out.glow_colors.size())
     {
-        return spec.default_float;
+        return false;
     }
-    const auto raw = static_cast<float>(raw_d);
-    return std::isfinite(raw) ? core::Clamp(raw, spec.float_min, spec.float_max)
-                              : spec.default_float;
+    constexpr std::int64_t kMaxRgb24 = 0xFFFFFF;
+    auto palette = Settings{}.glow_colors;
+    for (std::size_t i = 0; i < colors->size(); ++i)
+    {
+        const auto* color = (*colors)[i].as_integer();
+        if (color == nullptr || color->get() < 0 || color->get() > kMaxRgb24)
+        {
+            return false;
+        }
+        palette[i] = static_cast<int>(color->get());
+    }
+    out.glow_colors = palette;
+    return true;
 }
 
-void ReadSettingFromToml(const toml::table& table, const SettingSpec& spec, Settings& out)
+bool ApplySortOrdersNode(const toml::node& node, Settings& out)
 {
-    const auto node = FindSettingNode(table, spec);
-    if (!node)
+    const auto* orders = node.as_array();
+    if (orders == nullptr || orders->size() > out.sort_orders.size())
     {
-        return;
+        return false;
     }
+    auto values = kDefaultSortOrders;
+    for (std::size_t i = 0; i < orders->size(); ++i)
+    {
+        const auto* entry = (*orders)[i].as_integer();
+        if (entry == nullptr || entry->get() < machine::kSortOrderNone ||
+            entry->get() > machine::kMaxSortOrder)
+        {
+            return false;
+        }
+        values[i] = static_cast<int>(entry->get());
+    }
+    out.sort_orders = values;
+    return true;
+}
+
+bool ApplyFloatNode(const toml::node& node, const SettingSpec& spec, Settings& out)
+{
+    std::optional<double> raw;
+    if (const auto* real = node.as_floating_point())
+    {
+        raw = real->get();
+    }
+    else if (const auto* integer = node.as_integer())
+    {
+        raw = static_cast<double>(integer->get());
+    }
+    if (!raw || !std::isfinite(*raw) || *raw < spec.float_min || *raw > spec.float_max ||
+        spec.set_float == nullptr)
+    {
+        return false;
+    }
+    spec.set_float(out, static_cast<float>(*raw));
+    return true;
+}
+
+bool ApplyStringListNode(const toml::node& node, const SettingSpec& spec, Settings& out)
+{
+    const auto* array = node.as_array();
+    if (array == nullptr || spec.set_string_list == nullptr)
+    {
+        return false;
+    }
+    std::vector<std::string> items;
+    items.reserve(array->size());
+    for (const toml::node& item : *array)
+    {
+        const auto* text = item.as_string();
+        if (text == nullptr)
+        {
+            return false;
+        }
+        items.emplace_back(text->get());
+    }
+    spec.set_string_list(out, std::move(items));
+    return true;
+}
+
+bool ApplyBoolNode(const SettingSpec& spec, const toml::node& node, Settings& out)
+{
+    const auto* value = node.as_boolean();
+    if (value == nullptr || spec.set_bool == nullptr)
+    {
+        return false;
+    }
+    spec.set_bool(out, value->get());
+    return true;
+}
+
+bool ApplyChoiceNode(const SettingSpec& spec, const toml::node& node, Settings& out)
+{
+    const int value = ChoiceValueFromNode(spec, node);
+    if (value < 0 || spec.set_int == nullptr)
+    {
+        return false;
+    }
+    spec.set_int(out, value);
+    return true;
+}
+
+bool ApplyIntRangeNode(const SettingSpec& spec, const toml::node& node, Settings& out)
+{
+    const auto* value = node.as_integer();
+    if (value == nullptr || value->get() < spec.int_min || value->get() > spec.int_max ||
+        spec.set_int == nullptr)
+    {
+        return false;
+    }
+    spec.set_int(out, static_cast<int>(value->get()));
+    return true;
+}
+
+bool ApplyStringNode(const SettingSpec& spec, const toml::node& node, Settings& out)
+{
+    const auto* value = node.as_string();
+    if (value == nullptr || spec.set_string == nullptr)
+    {
+        return false;
+    }
+    spec.set_string(out, value->get());
+    return true;
+}
+
+bool ApplySettingNode(const SettingSpec& spec, const toml::node& node, Settings& out)
+{
     switch (spec.type)
     {
     case SettingType::Bool:
-        if (spec.set_bool != nullptr)
-        {
-            if (const auto value = node.value<bool>())
-            {
-                spec.set_bool(out, *value);
-            }
-            else
-            {
-                core::Log::Warn("settings", "ignoring invalid value for \"{}\"", spec.id);
-            }
-        }
-        break;
+        return ApplyBoolNode(spec, node, out);
     case SettingType::Choice:
-        if (spec.set_int != nullptr)
-        {
-            const int value = ParseChoiceFromSpec(node, spec);
-            if (value >= 0)
-            {
-                spec.set_int(out, value);
-            }
-            else
-            {
-                core::Log::Warn("settings", "ignoring invalid choice for \"{}\"", spec.id);
-            }
-        }
-        break;
+        return ApplyChoiceNode(spec, node, out);
     case SettingType::IntRange:
-        if (spec.set_int != nullptr)
-        {
-            if (const auto raw = node.value<std::int64_t>())
-            {
-                spec.set_int(out, NormalizedIntValue(*raw, spec));
-            }
-            else
-            {
-                core::Log::Warn("settings", "ignoring invalid integer for \"{}\"", spec.id);
-            }
-        }
-        break;
+        return ApplyIntRangeNode(spec, node, out);
     case SettingType::FloatRange:
-        if (spec.set_float != nullptr)
-        {
-            spec.set_float(out, ReadClampedFloatFromToml(node, spec));
-        }
-        break;
+        return ApplyFloatNode(node, spec, out);
     case SettingType::String:
     case SettingType::Path:
-        ReadStringOrPathFromToml(node, spec, out);
-        break;
+        return ApplyStringNode(spec, node, out);
     case SettingType::StringList:
-        ReadStringListFromToml(node, spec, out);
-        break;
+        return ApplyStringListNode(node, spec, out);
     }
+    return false;
+}
+
+bool IsKnownSectionPath(std::string_view path)
+{
+    return std::ranges::any_of(SettingsTable(), [path](const SettingSpec& spec)
+                               { return SettingConfigSection(spec) == path; });
+}
+
+bool IsCanonicalTablePrefix(std::string_view path)
+{
+    if (IsKnownSectionPath(path))
+    {
+        return true;
+    }
+    return std::ranges::any_of(SettingsTable(),
+                               [path](const SettingSpec& spec)
+                               {
+                                   const std::string_view section = SettingConfigSection(spec);
+                                   return section.size() > path.size() &&
+                                          section.starts_with(path) && section[path.size()] == '.';
+                               });
+}
+
+bool ValidateInputValue(const toml::node& node)
+{
+    if (node.as_string() != nullptr)
+    {
+        return true;
+    }
+    const auto* array = node.as_array();
+    if (array == nullptr)
+    {
+        return false;
+    }
+    return std::ranges::all_of(*array,
+                               [](const toml::node& item) { return item.as_string() != nullptr; });
+}
+
+bool IsInputAction(std::string_view name)
+{
+    return std::ranges::any_of(ActionRegistry(),
+                               [name](const ActionSpec& spec) { return spec.name == name; });
+}
+
+const InputSettingSpec* FindInputSetting(std::string_view name)
+{
+    for (const InputSettingSpec& spec : InputSettingsRegistry())
+    {
+        if (spec.key == name)
+        {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+bool ValidateInputBindings(const toml::node& node)
+{
+    const auto* table = node.as_table();
+    if (table == nullptr)
+    {
+        return false;
+    }
+    return std::ranges::all_of(
+        *table, [](const auto& entry)
+        { return IsInputAction(entry.first.str()) && ValidateInputValue(entry.second); });
+}
+
+bool ValidateInputStick(const InputSettingSpec& spec, const toml::node& node)
+{
+    const auto raw = node.value<double>();
+    if (!raw || !std::isfinite(*raw))
+    {
+        return false;
+    }
+    const auto value = static_cast<float>(*raw);
+    return value >= spec.min_value && value <= spec.max_value;
+}
+
+bool ValidateInputTable(const toml::table& table)
+{
+    return std::ranges::all_of(table,
+                               [](const auto& entry)
+                               {
+                                   const std::string_view key = entry.first.str();
+                                   if (key == "keys" || key == "pad")
+                                   {
+                                       return ValidateInputBindings(entry.second);
+                                   }
+                                   const InputSettingSpec* spec = FindInputSetting(key);
+                                   return spec != nullptr &&
+                                          ValidateInputStick(*spec, entry.second);
+                               });
+}
+
+bool ValidateCanonicalLeaf(std::string_view section, std::string_view key, const toml::node& node,
+                           Settings& scratch)
+{
+    if (section == "display.atmosphere" && key == "glow_colors")
+    {
+        return ApplyGlowColorsNode(node, scratch);
+    }
+    if (section == "gameplay.qol" && key == "sort_orders")
+    {
+        return ApplySortOrdersNode(node, scratch);
+    }
+    const SettingSpec* spec = FindCanonicalSetting(section, key);
+    return spec != nullptr && ApplySettingNode(*spec, node, scratch);
+}
+
+bool ValidateCanonicalSubtable(const toml::table& table, std::string_view prefix, Settings& scratch)
+{
+    for (const auto& [name, node] : table)
+    {
+        const std::string path = DottedPath(prefix, name.str());
+        if (node.is_table())
+        {
+            if (!IsCanonicalTablePrefix(path) ||
+                !ValidateCanonicalSubtable(*node.as_table(), path, scratch))
+            {
+                return false;
+            }
+            continue;
+        }
+        if (!ValidateCanonicalLeaf(prefix, name.str(), node, scratch))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasCanonicalSchemaVersion(const toml::table& root)
+{
+    const toml::node* version = root.get("schema_version");
+    return version != nullptr && version->is_integer() &&
+           version->value<std::int64_t>() == kSettingsSchemaVersion;
+}
+
+bool ValidateRootEntry(std::string_view key, const toml::node& node, Settings& scratch)
+{
+    const auto* table = node.as_table();
+    if (table == nullptr)
+    {
+        return false;
+    }
+    if (key == "input")
+    {
+        return ValidateInputTable(*table);
+    }
+    return IsCanonicalTablePrefix(key) && ValidateCanonicalSubtable(*table, key, scratch);
+}
+
+bool ValidateCanonicalTable(const toml::table& root)
+{
+    if (!HasCanonicalSchemaVersion(root))
+    {
+        return false;
+    }
+    Settings scratch;
+    return std::ranges::all_of(root,
+                               [&scratch](const auto& entry)
+                               {
+                                   return entry.first.str() == "schema_version" ||
+                                          ValidateRootEntry(entry.first.str(), entry.second,
+                                                            scratch);
+                               });
+}
+
+Settings DecodeCanonicalTable(const toml::table& table)
+{
+    Settings out;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        const auto node = FindPathNode(table, SettingConfigSection(spec), SettingConfigKey(spec));
+        if (const toml::node* raw = node.node(); raw != nullptr)
+        {
+            (void)ApplySettingNode(spec, *raw, out);
+        }
+    }
+    if (const toml::node* glow = FindPathNode(table, "display.atmosphere", "glow_colors").node();
+        glow != nullptr)
+    {
+        (void)ApplyGlowColorsNode(*glow, out);
+    }
+    if (const toml::node* orders = FindPathNode(table, "gameplay.qol", "sort_orders").node();
+        orders != nullptr)
+    {
+        (void)ApplySortOrdersNode(*orders, out);
+    }
+    return out;
 }
 
 toml::table& SubTable(toml::table& table, std::string_view name)
@@ -406,47 +481,38 @@ toml::table& SubTablePath(toml::table& table, std::string_view dotted)
     return *current;
 }
 
-void ErasePath(toml::table& table, std::string_view dotted_section, std::string_view key)
+bool ErasePathFromTable(toml::table& table, std::string_view section, std::string_view key)
 {
-    std::vector<toml::table*> chain{&table};
-    toml::table* current = &table;
-    std::size_t pos = 0U;
-    while (pos <= dotted_section.size())
+    const std::size_t dot = section.find('.');
+    if (dot == std::string_view::npos)
     {
-        const std::size_t dot = dotted_section.find('.', pos);
-        const std::string_view part = dotted_section.substr(
-            pos, dot == std::string_view::npos ? std::string_view::npos : dot - pos);
-        auto* child = (*current)[part].as_table();
-        if (child == nullptr)
+        auto* child = table[section].as_table();
+        if (child == nullptr || child->erase(key) == 0U)
         {
-            return;
+            return false;
         }
-        current = child;
-        chain.push_back(current);
-        if (dot == std::string_view::npos)
+        if (child->empty())
         {
-            break;
+            table.erase(section);
         }
-        pos = dot + 1U;
+        return true;
     }
-    current->erase(key);
-    for (std::size_t i = chain.size(); i-- > 1U;)
+    const std::string_view head = section.substr(0U, dot);
+    auto* child = table[head].as_table();
+    if (child == nullptr || !ErasePathFromTable(*child, section.substr(dot + 1U), key))
     {
-        toml::table* child = chain[i];
-        toml::table* parent = chain[i - 1U];
-        if (!child->empty())
-        {
-            break;
-        }
-        for (auto&& [name, node] : *parent)
-        {
-            if (node.as_table() == child)
-            {
-                parent->erase(name);
-                break;
-            }
-        }
+        return false;
     }
+    if (child->empty())
+    {
+        table.erase(head);
+    }
+    return true;
+}
+
+void ErasePath(toml::table& table, std::string_view section, std::string_view key)
+{
+    (void)ErasePathFromTable(table, section, key);
 }
 
 void WriteChoiceToToml(toml::table& section, const SettingSpec& spec, const Settings& settings)
@@ -459,43 +525,9 @@ void WriteChoiceToToml(toml::table& section, const SettingSpec& spec, const Sett
     if (spec.config_as_int)
     {
         section.insert_or_assign(SettingConfigKey(spec), static_cast<std::int64_t>(value));
+        return;
     }
-    else
-    {
-        section.insert_or_assign(SettingConfigKey(spec), ChoiceConfigName(spec, value));
-    }
-}
-
-bool PathOverlaps(std::string_view a_section, std::string_view a_key, std::string_view b_section,
-                  std::string_view b_key)
-{
-    std::string a(a_section);
-    a.push_back('.');
-    a.append(a_key);
-    std::string b(b_section);
-    b.push_back('.');
-    b.append(b_key);
-    if (a == b)
-    {
-        return true;
-    }
-    return (a.size() < b.size() && b.starts_with(a) && b[a.size()] == '.') ||
-           (b.size() < a.size() && a.starts_with(b) && a[b.size()] == '.');
-}
-
-void EraseLegacyAlias(toml::table& table, const SettingSpec& spec)
-{
-    const std::string_view canonical_section = SettingConfigSection(spec);
-    const std::string_view canonical_key = SettingConfigKey(spec);
-    if (!PathOverlaps(spec.section, spec.key, canonical_section, canonical_key))
-    {
-        ErasePath(table, spec.section, spec.key);
-    }
-    if (!spec.alias_section.empty() &&
-        !PathOverlaps(spec.alias_section, spec.alias_key, canonical_section, canonical_key))
-    {
-        ErasePath(table, spec.alias_section, spec.alias_key);
-    }
+    section.insert_or_assign(SettingConfigKey(spec), ChoiceConfigName(spec, value));
 }
 
 void WriteScalarSettingToToml(toml::table& section, const SettingSpec& spec,
@@ -553,12 +585,159 @@ void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Setti
             values.push_back(item);
         }
         section.insert_or_assign(SettingConfigKey(spec), std::move(values));
+        return;
     }
-    else
+    WriteScalarSettingToToml(section, spec, settings);
+}
+
+bool SameSettingValue(const SettingSpec& spec, const Settings& lhs, const Settings& rhs);
+bool KeepsLaunchOverride(const SettingSpec& spec, const Settings& settings,
+                         const LaunchOverrides* overrides);
+
+void WriteSavedSetting(toml::table& table, const SettingSpec& spec, const Settings& normalized,
+                       const LaunchOverrides* overrides)
+{
+    if (spec.id == "video.look_preset")
     {
-        WriteScalarSettingToToml(section, spec, settings);
+        ErasePath(table, SettingConfigSection(spec), SettingConfigKey(spec));
+        if (DetectLookPreset(normalized) != static_cast<int>(LookPreset::Custom))
+        {
+            WriteSettingToToml(table, spec, normalized);
+        }
+        return;
     }
-    EraseLegacyAlias(table, spec);
+    if (spec.save_in_bulk && !KeepsLaunchOverride(spec, normalized, overrides))
+    {
+        WriteSettingToToml(table, spec, normalized);
+    }
+}
+
+void WriteGlowColorsToTable(toml::table& table, std::span<const int> colors)
+{
+    toml::array encoded;
+    std::size_t active = colors.size();
+    while (active > 0U && colors[active - 1U] < 0)
+    {
+        --active;
+    }
+    for (std::size_t i = 0U; i < active; ++i)
+    {
+        encoded.push_back(static_cast<std::int64_t>(colors[i]));
+    }
+    SubTablePath(table, "display.atmosphere").insert_or_assign("glow_colors", std::move(encoded));
+}
+
+void WriteSavedGlowColors(toml::table& table, const Settings& normalized)
+{
+    const Settings default_glow{};
+    if (normalized.glow_colors == default_glow.glow_colors)
+    {
+        ErasePath(table, "display.atmosphere", "glow_colors");
+        return;
+    }
+    WriteGlowColorsToTable(table, normalized.glow_colors);
+}
+
+void WriteSortOrdersToTable(toml::table& table, std::span<const int> orders)
+{
+    std::size_t active_len = 0U;
+    const std::size_t limit = std::min(orders.size(), machine::kMaxSortLists);
+    for (std::size_t i = 0U; i < limit; ++i)
+    {
+        if (orders[i] >= 0 && orders[i] <= machine::kMaxSortOrder)
+        {
+            active_len = i + 1U;
+        }
+    }
+    if (active_len == 0U)
+    {
+        ErasePath(table, "gameplay.qol", "sort_orders");
+        return;
+    }
+    toml::array encoded;
+    for (std::size_t i = 0U; i < active_len; ++i)
+    {
+        const int value =
+            (orders[i] >= machine::kSortOrderNone && orders[i] <= machine::kMaxSortOrder)
+                ? orders[i]
+                : machine::kSortOrderNone;
+        encoded.push_back(static_cast<std::int64_t>(value));
+    }
+    SubTablePath(table, "gameplay.qol").insert_or_assign("sort_orders", std::move(encoded));
+}
+
+bool SameSettingValue(const SettingSpec& spec, const Settings& lhs, const Settings& rhs)
+{
+    toml::table lhs_table;
+    toml::table rhs_table;
+    WriteSettingToToml(lhs_table, spec, lhs);
+    WriteSettingToToml(rhs_table, spec, rhs);
+    return lhs_table == rhs_table;
+}
+
+bool KeepsLaunchOverride(const SettingSpec& spec, const Settings& settings,
+                         const LaunchOverrides* overrides)
+{
+    return overrides != nullptr && !SameSettingValue(spec, overrides->file, overrides->launch) &&
+           SameSettingValue(spec, settings, overrides->launch);
+}
+
+toml::table BuildCanonicalDefaultTable()
+{
+    toml::table table;
+    table.insert_or_assign("schema_version", static_cast<std::int64_t>(kSettingsSchemaVersion));
+    const Settings defaults{};
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        WriteSavedSetting(table, spec, defaults, nullptr);
+    }
+    return table;
+}
+
+std::string SerializeTable(const toml::table& table)
+{
+    std::ostringstream out;
+    out << table << '\n';
+    return out.str();
+}
+
+bool WriteTableFile(const std::filesystem::path& file, const toml::table& table)
+{
+    const std::string text = SerializeTable(table);
+    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
+                                              text.size());
+    std::string error;
+    if (core::WriteFileAtomic(file, bytes, &error))
+    {
+        return true;
+    }
+    core::Log::Warn("settings", "cannot write \"{}\": {}", file.string(), error);
+    return false;
+}
+
+bool WriteCanonicalDefaults(const std::filesystem::path& file)
+{
+    if (file.empty())
+    {
+        return false;
+    }
+    return WriteTableFile(file, BuildCanonicalDefaultTable());
+}
+
+bool LoadCanonicalTable(const std::filesystem::path& file, toml::table& out)
+{
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec))
+    {
+        return false;
+    }
+    toml::parse_result parsed = toml::parse_file(file.string());
+    if (!parsed || !ValidateCanonicalTable(parsed.table()))
+    {
+        return false;
+    }
+    out = std::move(parsed).table();
+    return true;
 }
 
 template <typename Fn> bool UpdateSettingsFile(const std::filesystem::path& file, Fn&& mutate)
@@ -568,34 +747,17 @@ template <typename Fn> bool UpdateSettingsFile(const std::filesystem::path& file
         return false;
     }
     toml::table table;
-    std::error_code ec;
-    if (std::filesystem::exists(file, ec))
+    if (!LoadCanonicalTable(file, table))
     {
-        toml::parse_result parsed = toml::parse_file(file.string());
-        if (!parsed)
-        {
-            core::Log::Warn(
-                "settings",
-                "\"{}\" is malformed; leaving it untouched, so this change is not saved",
-                file.string());
-            return false;
-        }
-        table = std::move(parsed).table();
+        table = BuildCanonicalDefaultTable();
     }
     std::forward<Fn>(mutate)(table);
-    std::ostringstream out;
-    out << table << '\n';
-    const std::string text = out.str();
-    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
-                                              text.size());
-    std::string error;
-    if (!core::WriteFileAtomic(file, bytes, &error))
+    if (!ValidateCanonicalTable(table))
     {
-        core::Log::Warn("settings", "cannot write \"{}\": {}; the setting is not saved",
-                        file.string(), error);
+        core::Log::Warn("settings", "refusing to write invalid settings to \"{}\"", file.string());
         return false;
     }
-    return true;
+    return WriteTableFile(file, table);
 }
 
 bool SetAssignmentError(std::string* error_out, std::string message)
@@ -629,19 +791,11 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
     {
         return AssignChoiceIntValue(spec, num, trimmed, settings, error_out);
     }
-    const std::string lower = core::LowerAscii(trimmed);
-    if (const int alias = MatchChoiceAlias(spec.id, lower); alias >= 0)
+    const int value = MatchChoiceString(core::LowerAscii(core::TrimAscii(trimmed)), spec);
+    if (value >= 0)
     {
-        spec.set_int(settings, alias);
+        spec.set_int(settings, value);
         return true;
-    }
-    for (const ChoiceOption& opt : spec.choices)
-    {
-        if (core::LowerAscii(opt.config_name) == lower || core::LowerAscii(opt.label) == lower)
-        {
-            spec.set_int(settings, opt.value);
-            return true;
-        }
     }
     return SetAssignmentError(error_out,
                               std::format(R"(unknown choice "{}" for "{}")", trimmed, spec.id));
@@ -689,215 +843,38 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
     return true;
 }
 
-bool SameSettingValue(const SettingSpec& spec, const Settings& lhs, const Settings& rhs)
+bool AssignStringListValue(const SettingSpec& spec, std::string_view raw_val, Settings& settings,
+                           std::string* error_out)
 {
-    toml::table lhs_table;
-    toml::table rhs_table;
-    WriteSettingToToml(lhs_table, spec, lhs);
-    WriteSettingToToml(rhs_table, spec, rhs);
-    return lhs_table == rhs_table;
-}
-
-bool KeepsLaunchOverride(const SettingSpec& spec, const Settings& settings,
-                         const LaunchOverrides* overrides)
-{
-    return overrides != nullptr && !SameSettingValue(spec, overrides->file, overrides->launch) &&
-           SameSettingValue(spec, settings, overrides->launch);
-}
-
-void MigrateLegacyPostFilter(const toml::table& table, Settings& out)
-{
-    if (FindPathNode(table, "display.filters", "post_aa") ||
-        FindPathNode(table, "display.filters", "display_effect") || table["video"]["post_aa"] ||
-        table["video"]["display_effect"] || !table["video"]["post_filter"])
+    const std::string text = std::format("value = {}", raw_val);
+    toml::parse_result parsed = toml::parse(text);
+    const toml::node* node = parsed ? parsed.table()["value"].node() : nullptr;
+    if (node == nullptr || !ApplySettingNode(spec, *node, settings))
     {
-        return;
+        return SetAssignmentError(error_out,
+                                  std::format(R"(expected TOML string array for "{}")", spec.id));
     }
-    const auto video = table["video"];
-
-    struct LegacyPost
-    {
-        std::string_view name;
-        int aa;
-        int effect;
-    };
-
-    constexpr std::array<LegacyPost, 10> kLegacy = {{
-        {"none", 0, 0},
-        {"fxaa", 1, 0},
-        {"crt", 0, 1},
-        {"fxaa_crt", 1, 1},
-        {"smaa", 2, 0},
-        {"crt_heavy", 0, 2},
-        {"ntsc", 0, 3},
-        {"lcd", 0, 4},
-        {"smaa_crt", 2, 1},
-        {"smaa_crt_heavy", 2, 2},
-    }};
-    if (const auto s = video["post_filter"].value<std::string_view>(); s.has_value())
-    {
-        const std::string lower = core::LowerAscii(*s);
-        for (const LegacyPost& entry : kLegacy)
-        {
-            if (entry.name == lower)
-            {
-                out.post_aa_mode = entry.aa;
-                out.display_effect = entry.effect;
-                return;
-            }
-        }
-        return;
-    }
-    if (const auto v = video["post_filter"].value<std::int64_t>();
-        v.has_value() && *v >= 0 && static_cast<std::size_t>(*v) < kLegacy.size())
-    {
-        const LegacyPost& entry = kLegacy[static_cast<std::size_t>(*v)];
-        out.post_aa_mode = entry.aa;
-        out.display_effect = entry.effect;
-    }
-}
-
-void ReadGlowColors(const toml::table& table, Settings& out)
-{
-    auto colors = FindPathNode(table, "display.atmosphere", "glow_colors").as_array();
-    if (colors == nullptr)
-    {
-        colors = table["glow"]["colors"].as_array();
-    }
-    if (colors == nullptr || colors->size() > out.glow_colors.size())
-    {
-        return;
-    }
-    constexpr int kMaxRgb24 = 0xFFFFFF;
-    auto palette = out.glow_colors;
-    for (std::size_t i = 0; i < colors->size(); ++i)
-    {
-        const auto* color = (*colors)[i].as_integer();
-        if (color == nullptr || color->get() < 0 || color->get() > kMaxRgb24)
-        {
-            return;
-        }
-        palette[i] = static_cast<int>(color->get());
-    }
-    out.glow_colors = palette;
-}
-
-void WriteGlowColorsToTable(toml::table& table, std::span<const int> colors)
-{
-    toml::array encoded;
-    std::size_t active = colors.size();
-    while (active > 0U && colors[active - 1U] < 0)
-    {
-        --active;
-    }
-    for (std::size_t i = 0U; i < active; ++i)
-    {
-        encoded.push_back(static_cast<std::int64_t>(colors[i]));
-    }
-    SubTablePath(table, "display.atmosphere").insert_or_assign("glow_colors", std::move(encoded));
-    ErasePath(table, "glow", "colors");
-}
-
-void ReadSortOrders(const toml::table& table, Settings& out)
-{
-    auto orders = FindPathNode(table, "gameplay.qol", "sort_orders").as_array();
-    if (orders == nullptr)
-    {
-        orders = table["qol"]["sort_orders"].as_array();
-    }
-    if (orders == nullptr)
-    {
-        return;
-    }
-    const std::size_t limit = std::min(orders->size(), out.sort_orders.size());
-    for (std::size_t i = 0U; i < limit; ++i)
-    {
-        const auto* entry = (*orders)[i].as_integer();
-        if (entry == nullptr)
-        {
-            continue;
-        }
-        const std::int64_t raw = entry->get();
-        if (raw >= machine::kSortOrderNone && raw <= machine::kMaxSortOrder)
-        {
-            out.sort_orders[i] = static_cast<int>(raw);
-        }
-    }
-}
-
-void WriteSortOrdersToTable(toml::table& table, std::span<const int> orders)
-{
-    std::size_t active_len = 0U;
-    const std::size_t limit = std::min(orders.size(), machine::kMaxSortLists);
-    for (std::size_t i = 0U; i < limit; ++i)
-    {
-        if (orders[i] >= 0 && orders[i] <= machine::kMaxSortOrder)
-        {
-            active_len = i + 1U;
-        }
-    }
-    toml::table& qol = SubTablePath(table, "gameplay.qol");
-    ErasePath(table, "qol", "sort_orders");
-    if (active_len == 0U)
-    {
-        qol.erase("sort_orders");
-        return;
-    }
-    toml::array encoded;
-    for (std::size_t i = 0U; i < active_len; ++i)
-    {
-        const int value =
-            (orders[i] >= machine::kSortOrderNone && orders[i] <= machine::kMaxSortOrder)
-                ? orders[i]
-                : machine::kSortOrderNone;
-        encoded.push_back(static_cast<std::int64_t>(value));
-    }
-    qol.insert_or_assign("sort_orders", std::move(encoded));
-}
-
-void MigrateLegacyCheats(const toml::table& table, Settings& out) noexcept
-{
-    constexpr int kFullHealRecovery = 3;
-    constexpr int kDefaultMigratedBenchExp = 50;
-    if (table["cheats"]["second_wind"].value_or(false))
-    {
-        out.cheats.post_battle_recovery =
-            std::max(out.cheats.post_battle_recovery, kFullHealRecovery);
-    }
-    if (table["cheats"]["shared_training"].value_or(false) && out.cheats.bench_exp_percent == 0)
-    {
-        out.cheats.bench_exp_percent = kDefaultMigratedBenchExp;
-    }
-    out.cheats.second_wind = false;
-    out.cheats.shared_training = false;
+    return true;
 }
 
 Settings DecodeSettings(toml::parse_result parsed, const std::filesystem::path& file)
 {
     if (!parsed)
     {
-        const std::string reason(parsed.error().description());
-        core::Log::Warn("settings", "cannot read \"{}\": {}; using the defaults", file.string(),
-                        reason);
+        core::Log::Warn("settings", "cannot read \"{}\": {}; resetting to defaults", file.string(),
+                        parsed.error().description());
+        (void)WriteCanonicalDefaults(file);
         return {};
     }
-    const toml::table& table = parsed.table();
-    Settings out;
-    for (const SettingSpec& spec : SettingsTable())
+    if (!ValidateCanonicalTable(parsed.table()))
     {
-        ReadSettingFromToml(table, spec, out);
+        core::Log::Warn("settings",
+                        "\"{}\" is not valid canonical schema {}; resetting to defaults",
+                        file.string(), kSettingsSchemaVersion);
+        (void)WriteCanonicalDefaults(file);
+        return {};
     }
-    MigrateLegacyPostFilter(table, out);
-    MigrateLegacyCheats(table, out);
-    ReadGlowColors(table, out);
-    ReadSortOrders(table, out);
-    if (!FindPathNode(table, "display.hud", "metrics_hud") && !table["video"]["metrics_hud_mode"] &&
-        out.show_fps)
-    {
-        out.metrics_hud_mode = 1;
-    }
-    out.show_fps = (out.metrics_hud_mode > 0);
-    return out;
+    return DecodeCanonicalTable(parsed.table());
 }
 
 }
@@ -909,7 +886,6 @@ Settings ReadSettings(const std::filesystem::path& file)
     {
         return {};
     }
-
     return DecodeSettings(toml::parse_file(file.string()), file);
 }
 
@@ -920,13 +896,24 @@ Settings ReadLaunchSettings(const Options& options, const std::filesystem::path&
         return ReadSettings(file);
     }
     auto parsed = toml::parse(*options.packed_config);
-    if (parsed)
+    if (!parsed)
     {
-        // A profile may change presentation and gameplay, never host file locations.
-        parsed.table().erase("disc");
-        parsed.table().erase("saves");
+        core::Log::Warn("settings", "cannot read packed config \"{}\": {}", file.string(),
+                        parsed.error().description());
+        return {};
     }
-    return DecodeSettings(std::move(parsed), options.config);
+    // A profile may change presentation and gameplay, never host file locations.
+    parsed.table().erase("disc");
+    parsed.table().erase("saves");
+    if (!ValidateCanonicalTable(parsed.table()))
+    {
+        core::Log::Warn("settings",
+                        "packed config \"{}\" is not valid canonical schema {}; "
+                        "rejecting it without changing user settings",
+                        file.string(), kSettingsSchemaVersion);
+        return {};
+    }
+    return DecodeCanonicalTable(parsed.table());
 }
 
 bool SaveDiscSetting(const std::filesystem::path& file, const std::filesystem::path& disc)
@@ -947,8 +934,6 @@ bool SaveWindowSize(const std::filesystem::path& file, unsigned width, unsigned 
                    toml::table& window = SubTablePath(table, "display.window");
                    window.insert_or_assign("width", static_cast<std::int64_t>(width));
                    window.insert_or_assign("height", static_cast<std::int64_t>(height));
-                   ErasePath(table, "window", "width");
-                   ErasePath(table, "window", "height");
                });
 }
 
@@ -973,58 +958,25 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
 {
     Settings normalized = settings;
     constexpr int kMaxHudMode = 2;
-    const int hud_mode = (normalized.metrics_hud_mode == 0 && normalized.show_fps)
-                             ? 1
-                             : core::Clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
-    normalized.metrics_hud_mode = hud_mode;
-    normalized.show_fps = (hud_mode > 0);
-    return UpdateSettingsFile(
-        file,
-        [&](toml::table& table)
-        {
-            table.insert_or_assign("schema_version",
-                                   static_cast<std::int64_t>(kSettingsSchemaVersion));
-            ErasePath(table, "gameplay", "fast_story");
-            ErasePath(table, "qol", "fast_story");
-            ErasePath(table, "video", "filter");
-            ErasePath(table, "video", "texture_scale_algo");
-            ErasePath(table, "video", "post_filter");
-            ErasePath(table, "cheats", "second_wind");
-            ErasePath(table, "cheats", "shared_training");
-            for (const SettingSpec& spec : SettingsTable())
-            {
-                if (spec.id == "video.look_preset")
-                {
-                    ErasePath(table, SettingConfigSection(spec), SettingConfigKey(spec));
-                    EraseLegacyAlias(table, spec);
-                    if (DetectLookPreset(normalized) != static_cast<int>(LookPreset::Custom))
-                    {
-                        WriteSettingToToml(table, spec, normalized);
-                    }
-                    continue;
-                }
-                if (spec.save_in_bulk && !KeepsLaunchOverride(spec, normalized, overrides))
-                {
-                    WriteSettingToToml(table, spec, normalized);
-                }
-            }
-            // Mod-profile glow palettes are owned by the pack profile; keep
-            // the user's saved palette on disk while overrides are active.
-            if (overrides == nullptr)
-            {
-                const Settings default_glow{};
-                if (normalized.glow_colors == default_glow.glow_colors)
-                {
-                    ErasePath(table, "display.atmosphere", "glow_colors");
-                    ErasePath(table, "glow", "colors");
-                }
-                else
-                {
-                    WriteGlowColorsToTable(table, normalized.glow_colors);
-                }
-            }
-            WriteSortOrdersToTable(table, normalized.sort_orders);
-        });
+    normalized.metrics_hud_mode = core::Clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
+    return UpdateSettingsFile(file,
+                              [&](toml::table& table)
+                              {
+                                  table.insert_or_assign(
+                                      "schema_version",
+                                      static_cast<std::int64_t>(kSettingsSchemaVersion));
+                                  for (const SettingSpec& spec : SettingsTable())
+                                  {
+                                      WriteSavedSetting(table, spec, normalized, overrides);
+                                  }
+                                  // Mod-profile glow palettes are owned by the pack profile; keep
+                                  // the user's saved palette on disk while overrides are active.
+                                  if (overrides == nullptr)
+                                  {
+                                      WriteSavedGlowColors(table, normalized);
+                                  }
+                                  WriteSortOrdersToTable(table, normalized.sort_orders);
+                              });
 }
 
 bool UpdateConfigSection(const std::filesystem::path& file, std::string_view section,
@@ -1079,8 +1031,7 @@ bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std
     }
     if (spec->type == SettingType::StringList && spec->set_string_list != nullptr)
     {
-        spec->set_string_list(settings, SplitStringList(raw_val));
-        return true;
+        return AssignStringListValue(*spec, raw_val, settings, error_out);
     }
     return AssignScalarValue(*spec, trimmed, settings, error_out);
 }
@@ -1108,7 +1059,6 @@ bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::s
             ok = false;
         }
     }
-    settings.show_fps = (settings.metrics_hud_mode > 0);
     return ok;
 }
 

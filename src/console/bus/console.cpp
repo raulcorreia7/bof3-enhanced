@@ -722,11 +722,11 @@ constexpr std::uint32_t kEventFlagInCritical = 1U << 2U;
 constexpr std::uint32_t kEventFlagInInterrupt = 1U << 3U;
 constexpr std::uint32_t kEventFlagAnyTimerActive = 1U << 4U;
 constexpr std::uint32_t kEventFlagPalVideoMode = 1U << 5U;
-// Older snapshots have this bit clear and keep the original generator.
-// Legacy snapshots used bit 6 for the removed permuted backend; both bits
-// decode as Modern so old saves keep their draw sequence.
-constexpr std::uint32_t kEventFlagPermutedRng = 1U << 6U;
+// Bit 6 is reserved; snapshots with it set are rejected.
 constexpr std::uint32_t kEventFlagModernRng = 1U << 7U;
+constexpr std::uint32_t kEventFlagsValidMask =
+    kEventFlagDefaultVSync | kEventFlagCallbacksRunning | kEventFlagInCritical |
+    kEventFlagInInterrupt | kEventFlagAnyTimerActive | kEventFlagPalVideoMode | kEventFlagModernRng;
 
 namespace
 {
@@ -744,7 +744,8 @@ CallbackAllowlist<EventKernel::EventHandlerFn>& EventHandlers() noexcept
 
 bool ValidEventKernelMasks(const EventKernelSnapshotPod& pod) noexcept
 {
-    return pod.pending_len <= EventKernel::kPendingCap &&
+    return (pod.flags & ~kEventFlagsValidMask) == 0U &&
+           pod.pending_len <= EventKernel::kPendingCap &&
            (pod.irq_mask & ~EventKernel::kValidIrqMask) == 0U &&
            (pod.irq_latched & ~EventKernel::kValidIrqMask) == 0U &&
            (pod.irq_saved_mask & ~EventKernel::kValidIrqMask) == 0U &&
@@ -816,8 +817,7 @@ std::uint32_t RngBackendFlag(RngBackend backend) noexcept
 
 RngBackend RngBackendFromFlags(std::uint32_t flags) noexcept
 {
-    constexpr std::uint32_t kLegacyModernMask = kEventFlagModernRng | kEventFlagPermutedRng;
-    return (flags & kLegacyModernMask) != 0U ? RngBackend::Modern : RngBackend::Original;
+    return (flags & kEventFlagModernRng) != 0U ? RngBackend::Modern : RngBackend::Original;
 }
 
 template <typename FnPtr> std::uint32_t PackCallbackPtr(FnPtr fn) noexcept

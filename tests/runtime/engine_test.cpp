@@ -732,26 +732,29 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.linear_filter && def.present_shader == 1 && def.tex_3d_filter == 0 &&
           def.texture_scale == 0 && def.dither_mode == 0 && !def.color_24bit &&
           def.post_aa_mode == 0 && def.display_effect == 0 && !def.flash_reduction &&
-          def.vsync_mode == 1 && def.metrics_hud_mode == 0 && !def.show_fps &&
-          !def.precise_geometry && def.motion_interpolation == 0 && def.texture_policy == 0 &&
-          !def.audio_low_pass && !def.mute_on_focus_loss && !def.rewind_enabled &&
-          def.crash_backup_minutes == 0 && !def.fast_cd_load && def.message_speed == 1 &&
-          !def.intro_fade && !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area &&
-          !def.turbo_confirm && def.cheats == CheatSettings{});
+          def.vsync_mode == 1 && def.metrics_hud_mode == 0 && !def.precise_geometry &&
+          def.motion_interpolation == 0 && def.texture_policy == 0 && !def.audio_low_pass &&
+          !def.mute_on_focus_loss && !def.rewind_enabled && def.crash_backup_minutes == 0 &&
+          !def.fast_cd_load && def.message_speed == 1 && !def.intro_fade &&
+          !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
+          def.cheats == CheatSettings{});
 
     CheckRuntimeVideoDefaults(def);
 
     const fs::path compat = folder / "compat_preserve.toml";
-    std::ofstream(compat) << "[video]\ninternal_res = 4\ntexture_scale = \"2x\"\n"
-                          << "[cheats]\nexp_multiplier = 4\n"
-                          << "[custom_future]\nflag = true\n"
-                          << "[audio]\nvolume = 0.75\n";
+    std::ofstream(compat) << "schema_version = 2\n"
+                          << "[display.resolution]\ninternal_res = 4\n"
+                          << "[display.rendering]\ntexture_scale = \"2x\"\n"
+                          << "[cheats.rewards]\nexp_multiplier = 4\n"
+                          << "[audio.volume]\nvolume = 0.75\n";
     Settings loaded = ReadSettings(compat);
-    CHECK(std::abs(loaded.volume - 0.75F) < 0.01F);
+    CHECK(loaded.internal_res == 4U && loaded.texture_scale == 2 &&
+          loaded.cheats.exp_multiplier == 4 && std::abs(loaded.volume - 0.75F) < 0.01F);
     loaded.volume = 0.5F;
     CHECK(SaveSettings(compat, loaded));
-    const auto saved = ReadTestText(compat);
-    CHECK(saved.find("flag = true") != std::string::npos);
+    const Settings saved = ReadSettings(compat);
+    CHECK(saved.internal_res == 4U && saved.cheats.exp_multiplier == 4 &&
+          std::abs(saved.volume - 0.5F) < 0.01F);
 }
 
 void TestCardWriteReportsTheCommit(const fs::path& dir)
@@ -798,7 +801,8 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == enhanced);
 
-    std::ofstream(file) << "[display]\nlook_preset = \"enhanced\"\n"
+    std::ofstream(file) << "schema_version = 2\n"
+                           "[display]\nlook_preset = \"enhanced\"\n"
                            "[display.resolution]\ninternal_res = 7\n";
     const Settings manual = ReadSettings(file);
     CHECK(manual.internal_res == 7U);
@@ -816,7 +820,7 @@ void CheckSteamDeckLookPreset()
     settings.memcard_slot1 = "my-save.mcr";
     settings.glyph_style = 2;
     settings.skip_logo = true;
-    const Options options = Parse({"bof3", "--set", "video.motion_interpolation=true", "--set",
+    const Options options = Parse({"bof3", "--set", "video.motion_interpolation=standard", "--set",
                                    "video.look_preset=steam_deck"});
     CHECK(ApplyCliSettingOverrides(options, settings));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::SteamDeck));
@@ -858,26 +862,17 @@ void CheckHdPresets(const fs::path& folder)
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
     settings.texture_policy = 1;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-    std::ofstream(file) << "[display]\nlook_preset = \"modern_hd\"\n"
+    std::ofstream(file) << "schema_version = 2\n"
+                           "[display]\nlook_preset = \"modern_hd\"\n"
                            "[display.resolution]\ninternal_res = 4\n";
     CHECK(ReadSettings(file).internal_res == 4U);
 
-    // Removed presets migrate one-way to their closest surviving preset.
-    for (const char* legacy : {"glow_hd", "hd_light", "crisp"})
+    for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
+                               "recommended", "vanilla_plus"})
     {
-        CHECK(ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
-        CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::ModernHd));
-        CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
-              settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+        CHECK(!ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
     }
-    for (const char* legacy : {"performance", "crt", "faithful"})
-    {
-        CHECK(ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
-        CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Vanilla));
-        CHECK(settings.internal_res == 1U && settings.texture_scale == 0);
-    }
-    CHECK(ApplySettingAssignment(settings, "video.look_preset=recommended"));
-    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Enhanced));
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     Settings untouched = settings;
     CHECK(!ApplySettingAssignment(untouched, "video.look_preset=does_not_exist"));
     CHECK(untouched.present_shader == settings.present_shader &&
@@ -904,7 +899,7 @@ void CheckQuickLookPresets()
     settings.aspect_mode = static_cast<int>(frontend::AspectMode::Integer);
     settings.widescreen_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
-    CHECK(ApplySettingAssignment(settings, "video.look_preset=vanilla_plus"));
+    CHECK(ApplySettingAssignment(settings, "video.look_preset=enhanced"));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Enhanced));
     CHECK(settings.internal_res == 0U && settings.texture_scale == 2 && settings.color_24bit);
     CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA) &&
@@ -983,7 +978,7 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     Settings mutated;
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.save_in_bulk && spec.id != "video.show_fps")
+        if (spec.save_in_bulk)
         {
             MutateSettingToNonDefault(spec, mutated);
         }
@@ -993,7 +988,7 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     const Settings reloaded = ReadSettings(table_file);
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.save_in_bulk && spec.id != "video.show_fps")
+        if (spec.save_in_bulk)
         {
             CheckSettingMatches(spec, reloaded, mutated);
         }
@@ -1014,24 +1009,20 @@ void CheckHudOptions(std::string_view help_all)
           std::string_view::npos);
     Settings hud;
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--hud-mode", "Detailed"}), hud));
-    CHECK(hud.metrics_hud_mode == 2 && hud.show_fps);
+    CHECK(hud.metrics_hud_mode == 2);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--hud-mode=1"}), hud));
-    CHECK(hud.metrics_hud_mode == 1 && hud.show_fps);
+    CHECK(hud.metrics_hud_mode == 1);
     CHECK(ApplyCliSettingOverrides(
         Parse({"bof3", "--hud-mode", "2", "--set", "video.metrics_hud_mode=off"}), hud));
-    CHECK(hud.metrics_hud_mode == 0 && !hud.show_fps);
+    CHECK(hud.metrics_hud_mode == 0);
 }
 
 void CheckSettingLookupInvariants(const std::string& help_all)
 {
     for (const SettingSpec& spec : SettingsTable())
     {
-        CHECK(FindSetting(spec.id) == &spec && FindSettingByKey(spec.section, spec.key) == &spec);
-        if (!spec.alias_id.empty())
-        {
-            CHECK(FindSetting(spec.alias_id) == &spec &&
-                  FindSettingByKey(spec.alias_section, spec.alias_key) == &spec);
-        }
+        CHECK(FindSetting(spec.id) == &spec &&
+              FindSettingByKey(SettingConfigSection(spec), SettingConfigKey(spec)) == &spec);
         if (!spec.cli_flag.empty())
         {
             CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec &&
@@ -1053,7 +1044,7 @@ void CheckSettingsTableDocsAndCli()
     const std::string help_all = HelpText(true, test_game);
     CheckHudOptions(help_all);
     CheckSettingLookupInvariants(help_all);
-    if (const SettingSpec* ff = FindSetting("gameplay.fast_forward_speed");
+    if (const SettingSpec* ff = FindSetting("qol.fast_forward_speed");
         ff != nullptr && ff->normalize_int != nullptr)
     {
         CHECK(ff->normalize_int(0) == 0);
@@ -1142,7 +1133,8 @@ void CheckCuratedScenePresets()
 
 void CheckSceneLightingRoundTrip(const fs::path& file)
 {
-    std::ofstream(file) << R"([video]
+    std::ofstream(file) << R"(schema_version = 2
+[display.atmosphere]
 radiance_cascades = "high"
 soft_shadows = "low"
 light_intensity = 140
@@ -1183,12 +1175,14 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
           defaults.shadow_strength == 80);
 
     const auto file = folder / "motion-compat.toml";
-    std::ofstream(file) << "[video]\nmotion_interpolation = true\ntexture_policy = \"smart\"\n";
+    std::ofstream(file) << "schema_version = 2\n[display.rendering]\n"
+                           "motion_interpolation = \"standard\"\ntexture_policy = \"smart\"\n";
     auto loaded = ReadSettings(file);
     CHECK(loaded.motion_interpolation == 1);
     CHECK(loaded.texture_policy == static_cast<int>(frontend::TexturePolicy::Smart));
 
-    std::ofstream(file) << "[video]\nmotion_interpolation = false\n";
+    std::ofstream(file) << "schema_version = 2\n[display.rendering]\n"
+                           "motion_interpolation = \"off\"\n";
     CHECK(ReadSettings(file).motion_interpolation == 0);
 
     constexpr std::array<std::pair<std::string_view, int>, 4> kModes = {
@@ -1204,18 +1198,21 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
         CHECK(ApplySettingAssignment(by_num, std::format("video.motion_interpolation={}", value)));
         CHECK(by_num.motion_interpolation == value);
     }
-    CHECK(ApplySettingAssignment(loaded, "video.motion_interpolation=true"));
-    CHECK(loaded.motion_interpolation == 1);
-    CHECK(ApplySettingAssignment(loaded, "video.motion_interpolation=false"));
-    CHECK(loaded.motion_interpolation == 0);
+    Settings invalid_motion{};
+    CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=true"));
+    CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=false"));
+    CHECK(invalid_motion.motion_interpolation == 0);
 
-    for (const std::string_view preset : {"crisp_hd", "hd2d_warm", "remastered", "cinematic_gi"})
+    for (const std::string_view preset : {"crisp_hd", "hd2d_warm", "cinematic_gi"})
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
         CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
               s.weather == 0);
     }
+    Settings legacy_scene{};
+    CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=remastered"));
+    CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=moonlit"));
 }
 
 void CheckSceneLighting(const fs::path& folder)
@@ -1223,9 +1220,10 @@ void CheckSceneLighting(const fs::path& folder)
     CheckSmartPolicyAndMotionModes(folder);
     const auto file = folder / "lighting.toml";
     CheckSceneLightingRoundTrip(file);
-    std::ofstream(file) << "[video]\nradiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
+    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
+                           "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
     CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
-    std::ofstream(file) << "[video]\nscene_preset = \"moonlit\"\n";
+    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto moonlit = ReadSettings(file);
     CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist);
     CHECK(SaveSettings(file, moonlit));
@@ -1237,48 +1235,119 @@ void CheckSceneLighting(const fs::path& folder)
 void CheckGlowPalette(const fs::path& folder)
 {
     const auto file = folder / "glow.toml";
-    std::ofstream(file) << "[video]\ndisplay_effect = \"cool_shadows\"\n";
+    std::ofstream(file) << "schema_version = 2\n[display.filters]\n"
+                           "display_effect = \"cool_shadows\"\n";
     CHECK(ReadSettings(file).display_effect ==
           static_cast<int>(frontend::DisplayEffect::CoolShadows));
-    std::ofstream(file) << "[video]\ndisplay_effect = \"selective_glow\"\n"
-                           "[glow]\ncolors = [0xC073FF, 0xFFE593]\n";
+    std::ofstream(file) << "schema_version = 2\n[display.filters]\n"
+                           "display_effect = \"selective_glow\"\n"
+                           "[display.atmosphere]\nglow_colors = [0xC073FF, 0xFFE593]\n";
     const auto loaded = ReadSettings(file);
     const std::array<int, 4> expected{0xC073FF, 0xFFE593, -1, -1};
     CHECK(loaded.display_effect == static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
     CHECK(loaded.glow_colors == expected);
     CHECK(SaveSettings(file, loaded));
     CHECK(ReadSettings(file).glow_colors == expected);
-    for (const auto* invalid : {"[]", "[1, -1]", "[false]", "[1.0]", "[0x1000000]", "[1,2,3,4,5]"})
+    for (const auto* invalid : {"[1, -1]", "[false]", "[1.0]", "[0x1000000]", "[1,2,3,4,5]"})
     {
-        std::ofstream(file) << "[glow]\ncolors = " << invalid << "\n";
+        std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
+                               "glow_colors = "
+                            << invalid << "\n";
         CHECK(ReadSettings(file).glow_colors == Settings{}.glow_colors);
     }
+    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nglow_colors = []\n";
+    CHECK(ReadSettings(file).glow_colors == Settings{}.glow_colors);
 }
 
-void CheckSettingAliases(const fs::path& folder)
+void CheckLegacySchemaRemoved(const fs::path& folder)
 {
-    const fs::path alias_file = folder / "aliases.toml";
-    std::ofstream(alias_file) << "[gameplay]\n"
-                              << "fix_desert_notes = true\n"
-                              << "fast_cd_load = true\n"
-                              << "rng_mode = \"permuted\"\n"
-                              << "[cheats]\n"
-                              << "fast_run = true\n"
-                              << "fairy_speed = 3\n";
-    const Settings legacy = ReadSettings(alias_file);
-    CHECK(legacy.fix_desert_notes && legacy.fast_cd_load &&
-          legacy.rng_mode == machine::RngMode::Modern);
-    CHECK(legacy.cheats.fast_run && legacy.cheats.fairy_speed == 3);
-    std::ofstream(alias_file) << "[gameplay]\n"
-                              << "fix_desert_notes = true\n"
-                              << "[fixes]\n"
-                              << "fix_desert_notes = false\n";
-    CHECK(!ReadSettings(alias_file).fix_desert_notes);
-    CHECK(SaveSettings(alias_file, legacy));
-    const Settings roundtrip = ReadSettings(alias_file);
-    CHECK(roundtrip.fix_desert_notes && roundtrip.fast_cd_load &&
-          roundtrip.rng_mode == machine::RngMode::Modern);
-    CHECK(roundtrip.cheats.fast_run && roundtrip.cheats.fairy_speed == 3);
+    const Settings defaults{};
+    CHECK(FindSetting("gameplay.rng_mode") == nullptr);
+    CHECK(FindSetting("gameplay.fast_forward_speed") == nullptr);
+    CHECK(FindSettingByKey("video", "internal_res") == nullptr);
+    CHECK(FindSettingByKey("display.resolution", "internal_res") != nullptr);
+
+    Settings settings{};
+    for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
+                               "recommended", "vanilla_plus"})
+    {
+        CHECK(!ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
+    }
+    for (const char* legacy : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "2"})
+    {
+        CHECK(!ApplySettingAssignment(settings, std::format("cheats.rng_mode={}", legacy)));
+    }
+    CHECK(!ApplySettingAssignment(settings, "video.aspect=native"));
+    CHECK(!ApplySettingAssignment(settings, "video.scene_preset=moonlit"));
+    CHECK(!ApplySettingAssignment(settings, "video.motion_interpolation=true"));
+    CHECK(!ApplySettingAssignment(settings, "gameplay.fix_item_rollback=true"));
+    CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
+    CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
+    CHECK(ApplySettingAssignment(settings, "video.aspect=integer"));
+    CHECK(ApplySettingAssignment(settings, "fixes.fix_item_rollback=true"));
+    CHECK(settings.rng_mode == machine::RngMode::Modern && settings.fix_item_rollback);
+
+    const fs::path legacy_file = folder / "legacy-only.toml";
+    std::ofstream(legacy_file) << "[gameplay]\n"
+                               << "fix_desert_notes = true\n"
+                               << "fast_cd_load = true\n"
+                               << "rng_mode = \"permuted\"\n"
+                               << "[cheats]\n"
+                               << "fast_run = true\n"
+                               << "fairy_speed = 3\n";
+    const Settings legacy = ReadSettings(legacy_file);
+    CHECK(!legacy.fix_desert_notes && !legacy.fast_cd_load &&
+          legacy.rng_mode == machine::RngMode::Original && legacy.cheats == defaults.cheats);
+    const std::string text = ReadTestText(legacy_file);
+    CHECK(text.find("schema_version = 2") != std::string::npos);
+    CHECK(text.find("[gameplay]") == std::string::npos &&
+          text.find("[cheats]") == std::string::npos);
+}
+
+void CheckInvalidSettingsOverwrite(const fs::path& folder)
+{
+    const Settings defaults{};
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kInvalid = {{
+        {"not = [valid", "not = [valid"},
+        {"schema_version = 1\n[display.resolution]\ninternal_res = 2\n", "schema_version = 1"},
+        {"schema_version = 2\n[display.resolution]\ninternal_res = 9\n", "internal_res = 9"},
+        {"schema_version = 2\n[display]\nunknown_key = true\n", "unknown_key"},
+        {"schema_version = 2\n[video]\ninternal_res = 2\n", "[video]"},
+        {"schema_version = 2\n[glow]\ncolors = [0x123456]\n", "[glow]"},
+        {"schema_version = 2\n[cheats]\nsecond_wind = true\n", "second_wind"},
+    }};
+    const fs::path file = folder / "invalid-reset.toml";
+    for (const auto& [text, stale_token] : kInvalid)
+    {
+        std::ofstream(file) << text;
+        const Settings loaded = ReadSettings(file);
+        CHECK(loaded.internal_res == defaults.internal_res &&
+              loaded.fast_cd_load == defaults.fast_cd_load &&
+              loaded.rng_mode == defaults.rng_mode && loaded.cheats == defaults.cheats &&
+              loaded.glow_colors == defaults.glow_colors);
+        const std::string rewritten = ReadTestText(file);
+        CHECK(rewritten.find("schema_version = 2") != std::string::npos);
+        CHECK(rewritten.find(stale_token) == std::string::npos);
+    }
+
+    const fs::path save_bad = folder / "save-invalid.toml";
+    std::ofstream(save_bad) << "not = [valid";
+    Settings desired{};
+    desired.internal_res = 4U;
+    desired.metrics_hud_mode = 1;
+    desired.fast_cd_load = true;
+    CHECK(SaveSettings(save_bad, desired));
+    const Settings saved = ReadSettings(save_bad);
+    CHECK(saved.internal_res == 4U && saved.metrics_hud_mode == 1 && saved.fast_cd_load);
+
+    const fs::path section_bad = folder / "section-invalid.toml";
+    std::ofstream(section_bad) << "schema_version = 1\n";
+    CHECK(UpdateConfigSection(section_bad, "display.resolution", "internal_res = 2\n"));
+    const Settings section_saved = ReadSettings(section_bad);
+    CHECK(section_saved.internal_res == 2U && section_saved.metrics_hud_mode == 0);
+    CHECK(ReadTestText(section_bad).find("schema_version = 2") != std::string::npos);
+    CHECK(!UpdateConfigSection(section_bad, "display.resolution", "internal_res = 99\n"));
+    CHECK(ReadSettings(section_bad).internal_res == 2U);
 }
 
 void CheckFastForwardAndMessageSpeed(const fs::path& folder)
@@ -1287,16 +1356,16 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     const fs::path speed_file = folder / "speed.toml";
     for (const int speed : {0, 2, 3, 4, 8, 16, 32})
     {
-        CHECK(UpdateConfigSection(speed_file, "gameplay",
+        CHECK(UpdateConfigSection(speed_file, "gameplay.speed",
                                   std::format("fast_forward_speed = {}\n", speed)));
         CHECK(std::cmp_equal(ReadSettings(speed_file).fast_forward_speed, speed));
     }
-    CHECK(UpdateConfigSection(speed_file, "gameplay", "fast_forward_speed = 99\n"));
-    CHECK(ReadSettings(speed_file).fast_forward_speed == kDefaultFastForwardSpeed);
-    CHECK(UpdateConfigSection(speed_file, "gameplay", "fast_story = true\n"));
+    CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = 99\n"));
+    CHECK(ReadSettings(speed_file).fast_forward_speed == 32U);
+    CHECK(UpdateConfigSection(speed_file, "gameplay.qol", "fast_story = true\n"));
     CHECK(ReadSettings(speed_file).message_speed == kInstantMessageSpeed);
-    CHECK(
-        UpdateConfigSection(speed_file, "gameplay", "fast_story = true\nmessage_speed = \"4\"\n"));
+    CHECK(UpdateConfigSection(speed_file, "gameplay.qol",
+                              "fast_story = true\nmessage_speed = \"4\"\n"));
     CHECK(ReadSettings(speed_file).message_speed == 4);
     CHECK(SaveSettings(speed_file, ReadSettings(speed_file)));
     CHECK(ReadSettings(speed_file).message_speed == 4);
@@ -1314,7 +1383,8 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
                                   std::format("fast_forward_audio = \"{}\"\n", name)));
         CHECK(ReadSettings(speed_file).fast_forward_audio == value);
     }
-    CheckSettingAliases(folder);
+    CheckLegacySchemaRemoved(folder);
+    CheckInvalidSettingsOverwrite(folder);
 }
 
 void CheckGameplayRules(const fs::path& folder)
@@ -1322,8 +1392,8 @@ void CheckGameplayRules(const fs::path& folder)
     Settings settings;
     CHECK(settings.rng_mode == machine::RngMode::Original);
     CHECK(!settings.fix_item_rollback);
-    CHECK(ApplySettingAssignment(settings, "gameplay.rng_mode=permuted"));
-    CHECK(ApplySettingAssignment(settings, "gameplay.fix_item_rollback=true"));
+    CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
+    CHECK(ApplySettingAssignment(settings, "fixes.fix_item_rollback=true"));
     const auto file = folder / "gameplay.toml";
     CHECK(SaveSettings(file, settings));
     settings = ReadSettings(file);
@@ -1332,31 +1402,31 @@ void CheckGameplayRules(const fs::path& folder)
     ApplyVanillaSettings(settings);
     CHECK(settings.rng_mode == machine::RngMode::Original);
     CHECK(!settings.fix_item_rollback);
-    CHECK(ApplySettingAssignment(settings, "gameplay.rng_mode=xoshiro"));
+    CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
     CHECK(settings.rng_mode == machine::RngMode::Modern);
     CHECK(SaveSettings(file, settings));
     CHECK(ReadSettings(file).rng_mode == machine::RngMode::Modern);
     ApplyVanillaSettings(settings);
     CHECK(settings.rng_mode == machine::RngMode::Original);
-    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "permuted"}), settings));
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "modern"}), settings));
     CHECK(settings.rng_mode == machine::RngMode::Modern);
-    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode=xoshiro"}), settings));
+    CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "2"}), settings));
     CHECK(settings.rng_mode == machine::RngMode::Modern);
-    CHECK(ApplyCliSettingOverrides(
-        Parse({"bof3", "--rng-mode", "2", "--set", "gameplay.rng_mode=original"}), settings));
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode=original"}), settings));
     CHECK(settings.rng_mode == machine::RngMode::Original);
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "bogus"}), settings));
+    CHECK(settings.rng_mode == machine::RngMode::Original);
 
     for (const char* alias : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "2"})
     {
-        ApplyVanillaSettings(settings);
-        CHECK(ApplySettingAssignment(settings, std::format("gameplay.rng_mode={}", alias)));
-        CHECK(settings.rng_mode == machine::RngMode::Modern);
+        Settings untouched{};
+        CHECK(!ApplySettingAssignment(untouched, std::format("cheats.rng_mode={}", alias)));
+        CHECK(untouched.rng_mode == machine::RngMode::Original);
     }
     ReplayHeader replay;
-    CHECK(ParseReplayHeader("rng=lively", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(machine::RngMode::Modern));
-    CHECK(ParseReplayHeader("rng=2", replay) && replay.rng_mode &&
+    CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
+    CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
+    CHECK(ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
           *replay.rng_mode == static_cast<int>(machine::RngMode::Modern));
     CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
           *replay.rng_mode == static_cast<int>(machine::RngMode::Original));
@@ -1380,37 +1450,27 @@ void CheckVibrationSettings(const fs::path& folder)
     CHECK(settings.vibration_strength == 0);
 }
 
-void CheckFrameLimitAndVsync(const fs::path& folder)
+void CheckFrameLimitChoiceTokens(const SettingSpec& frame_limit, const SettingSpec& vsync)
+{
+    CHECK(MatchSettingChoiceToken(frame_limit, "adaptive") == kFrameLimitAdaptive);
+    CHECK(MatchSettingChoiceToken(frame_limit, "vsync") == kFrameLimitFollowVsync);
+    CHECK(MatchSettingChoiceToken(frame_limit, "144") == core::kFrameLimitFps144);
+    CHECK(MatchSettingChoiceToken(frame_limit, "unlimited") == kFrameLimitUnlimited);
+    CHECK(MatchSettingChoiceToken(frame_limit, "45") < 0);
+    CHECK(MatchSettingChoiceIntValue(frame_limit, 240) == core::kFrameLimitFps240);
+    CHECK(MatchSettingChoiceIntValue(frame_limit, 45) < 0);
+    CHECK(MatchSettingChoiceToken(vsync, "auto") == frontend::kVsyncAuto);
+    CHECK(MatchSettingChoiceToken(vsync, "off") == frontend::kVsyncOff);
+    CHECK(MatchSettingChoiceToken(vsync, "on") == frontend::kVsyncOn);
+}
+
+void CheckFrameLimitSaveAndReset(const fs::path& file)
 {
     Settings def{};
-    CHECK(def.vsync_mode == frontend::kVsyncOff);
-    CHECK(def.frame_limit == kFrameLimitFollowVsync);
-    CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
-
-    const SettingSpec* frame_limit = FindSetting("video.frame_limit");
-    const SettingSpec* vsync = FindSetting("video.vsync");
-    CHECK(frame_limit != nullptr && vsync != nullptr);
-    if (frame_limit == nullptr || vsync == nullptr)
-    {
-        return;
-    }
-    CHECK(MatchSettingChoiceToken(*frame_limit, "adaptive") == kFrameLimitAdaptive);
-    CHECK(MatchSettingChoiceToken(*frame_limit, "vsync") == kFrameLimitFollowVsync);
-    CHECK(MatchSettingChoiceToken(*frame_limit, "144") == core::kFrameLimitFps144);
-    CHECK(MatchSettingChoiceToken(*frame_limit, "unlimited") == kFrameLimitUnlimited);
-    CHECK(MatchSettingChoiceToken(*frame_limit, "45") < 0);
-    CHECK(MatchSettingChoiceIntValue(*frame_limit, 240) == core::kFrameLimitFps240);
-    CHECK(MatchSettingChoiceIntValue(*frame_limit, 45) < 0);
-    CHECK(MatchSettingChoiceToken(*vsync, "auto") == frontend::kVsyncAuto);
-    CHECK(MatchSettingChoiceToken(*vsync, "off") == frontend::kVsyncOff);
-    CHECK(MatchSettingChoiceToken(*vsync, "on") == frontend::kVsyncOn);
-
     CHECK(ApplySettingAssignment(def, "video.frame_limit=144"));
     CHECK(def.frame_limit == core::kFrameLimitFps144);
     CHECK(ApplySettingAssignment(def, "video.vsync=on"));
     CHECK(def.vsync_mode == frontend::kVsyncOn);
-
-    const fs::path file = folder / "pacing.toml";
     CHECK(SaveSettings(file, def));
     const std::string saved = ReadTestText(file);
     CHECK(saved.find("[display]") != std::string::npos &&
@@ -1422,14 +1482,17 @@ void CheckFrameLimitAndVsync(const fs::path& folder)
 
     std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
     const Settings legacy = ReadSettings(file);
-    CHECK(legacy.vsync_mode == frontend::kVsyncAuto &&
-          legacy.frame_limit == core::kFrameLimitFps60);
-    std::ofstream(file) << "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n"
-                        << "[video]\nvsync = \"off\"\nframe_limit = 30\n";
+    CHECK(legacy.vsync_mode == frontend::kVsyncOff && legacy.frame_limit == kFrameLimitFollowVsync);
+    CHECK(ReadTestText(file).find("[video]") == std::string::npos);
+    std::ofstream(file) << "schema_version = 2\n"
+                           "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
     const Settings canonical = ReadSettings(file);
     CHECK(canonical.vsync_mode == frontend::kVsyncOn &&
           canonical.frame_limit == core::kFrameLimitFps90);
+}
 
+void CheckFrameLimitCliAndPresets()
+{
     Settings cli{};
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--frame-limit", "120"}), cli));
     CHECK(cli.frame_limit == core::kFrameLimitFps120);
@@ -1450,11 +1513,54 @@ void CheckFrameLimitAndVsync(const fs::path& folder)
     CHECK(modern_hd.internal_res == kInternalRes4x);
 }
 
+void CheckFrameLimitAndVsync(const fs::path& folder)
+{
+    Settings def{};
+    CHECK(def.vsync_mode == frontend::kVsyncOff);
+    CHECK(def.frame_limit == kFrameLimitFollowVsync);
+    CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
+    const SettingSpec* frame_limit = FindSetting("video.frame_limit");
+    const SettingSpec* vsync = FindSetting("video.vsync");
+    CHECK(frame_limit != nullptr && vsync != nullptr);
+    if (frame_limit == nullptr || vsync == nullptr)
+    {
+        return;
+    }
+    CheckFrameLimitChoiceTokens(*frame_limit, *vsync);
+    CheckFrameLimitSaveAndReset(folder / "pacing.toml");
+    CheckFrameLimitCliAndPresets();
+}
+
 void CheckVideoSettings(const fs::path& folder)
 {
     CheckSceneLighting(folder);
     CheckGlowPalette(folder);
     CheckFrameLimitAndVsync(folder);
+}
+
+void CheckPackedConfigRejectsInvalidWithoutWriting(const fs::path& folder)
+{
+    const fs::path user = folder / "packed-user.toml";
+    std::ofstream(user) << "schema_version = 2\n[display.resolution]\ninternal_res = 4\n";
+    const std::string before = ReadTestText(user);
+    Options options;
+    options.config = user;
+
+    options.packed_config = "schema_version = 1\n[display.resolution]\ninternal_res = 2\n";
+    CHECK(ReadLaunchSettings(options, user).internal_res == Settings{}.internal_res);
+    CHECK(ReadTestText(user) == before);
+
+    options.packed_config = "not = [valid";
+    CHECK(ReadLaunchSettings(options, user).internal_res == Settings{}.internal_res);
+    CHECK(ReadTestText(user) == before);
+
+    options.packed_config = "schema_version = 2\n[video]\ninternal_res = 2\n";
+    CHECK(ReadLaunchSettings(options, user).internal_res == Settings{}.internal_res);
+    CHECK(ReadTestText(user) == before);
+
+    options.packed_config = "schema_version = 2\n[display.resolution]\ninternal_res = 2\n";
+    CHECK(ReadLaunchSettings(options, user).internal_res == 2U);
+    CHECK(ReadTestText(user) == before);
 }
 
 void CheckSettingsFile()
@@ -1463,10 +1569,11 @@ void CheckSettingsFile()
     const fs::path folder = fs::temp_directory_path() / ("bof3-options-" + std::to_string(stamp));
     fs::create_directories(folder);
 
-    std::ofstream(folder / "good.toml") << "[disc]\npath = \"/games/bof3\"\n"
-                                        << "[video]\ninternal_res = 2\n"
-                                        << "[window]\nwidth = 960\nheight = 720\n"
-                                        << "[log]\nlevel = \"warn\"\n"
+    std::ofstream(folder / "good.toml") << "schema_version = 2\n"
+                                        << "[disc]\npath = \"/games/bof3\"\n"
+                                        << "[display.resolution]\ninternal_res = 2\n"
+                                        << "[display.window]\nwidth = 960\nheight = 720\n"
+                                        << "[system.log]\nlevel = \"warn\"\n"
                                         << "[input.keys]\ncross = \"J\"\n";
     const Settings good = ReadSettings(folder / "good.toml");
     CHECK(good.disc == "/games/bof3");
@@ -1477,6 +1584,7 @@ void CheckSettingsFile()
 
     std::ofstream(folder / "bad.toml") << "[disc]\npath = \n";
     CHECK(ReadSettings(folder / "bad.toml").disc.empty());
+    CHECK(ReadTestText(folder / "bad.toml").find("schema_version = 2") != std::string::npos);
 
     const fs::path cached = folder / "cached.toml";
     CHECK(SaveDiscSetting(cached, "/discs/bof3"));
@@ -1503,6 +1611,7 @@ void CheckSettingsFile()
     CheckSettingsTableDocsAndCli();
     CheckVideoSettings(folder);
     CheckFastForwardAndMessageSpeed(folder);
+    CheckPackedConfigRejectsInvalidWithoutWriting(folder);
     fs::remove_all(folder);
 }
 
@@ -1514,7 +1623,7 @@ void CheckCliOverridesAndConfigPath()
     Settings cli_applied;
     const Options override_opt =
         Parse({"bof3", "--fullscreen", "--set", "video.aspect=crop_16_9", "--set",
-               "audio.volume=0.5", "--set", "gameplay.title_settings_shortcut=false"});
+               "audio.volume=0.5", "--set", "qol.title_settings_shortcut=false"});
     std::string override_err;
     CHECK(cli_applied.title_settings_shortcut);
     CHECK(ApplyCliSettingOverrides(override_opt, cli_applied, &override_err));
@@ -3105,7 +3214,7 @@ void CheckBattleRumble()
 
 void CheckDynamicChoices()
 {
-    const SettingSpec* dev_spec = FindSettingByKey("audio", "device");
+    const SettingSpec* dev_spec = FindSettingByKey("audio.output", "device");
     CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
     if (dev_spec != nullptr)
     {
@@ -3150,12 +3259,15 @@ void CheckHardenedSettingsBounds()
                         << "[audio]\nvolume = nan\n"
                         << "[saves]\ncard1 = \"../escape\"\n";
     const Settings loaded = ReadSettings(path);
-    constexpr unsigned kMaxWindowDim = 16384U;
-    CHECK(loaded.window_width == kMaxWindowDim && loaded.window_height == kMaxWindowDim);
-    CHECK(loaded.cheats.exp_multiplier == kMaxCheatMultiplier);
-    CHECK(std::isfinite(loaded.volume));
-    CHECK(loaded.memcard_slot1 == "card1.mcr");
-    CHECK(ActionBit(InputAction::QuickSave) != 0ULL);
+    const Settings defaults{};
+    CHECK(loaded.window_width == defaults.window_width &&
+          loaded.window_height == defaults.window_height && loaded.cheats == defaults.cheats &&
+          loaded.volume == defaults.volume && loaded.memcard_slot1 == defaults.memcard_slot1);
+    const std::string text = ReadTestText(path);
+    CHECK(text.find("schema_version = 2") != std::string::npos);
+    CHECK(text.find("[window]") == std::string::npos &&
+          text.find("[cheats]") == std::string::npos && text.find("[audio]") == std::string::npos &&
+          text.find("../escape") == std::string::npos);
     fs::remove_all(folder);
 }
 

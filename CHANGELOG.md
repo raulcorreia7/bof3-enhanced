@@ -14,22 +14,24 @@ All user-visible changes to the port. The format follows
 - **For Gamers — Display pacing and presets**
   - Canonical nested settings schema (`schema_version = 2`) with `[display.*]`, `[audio.*]`,
     `[gameplay.*]`, `[cheats.*]`, `[controls.*]`, `[system.*]`, `[saves]`, `[mods]` and `[disc]`
-    sections; legacy `[video]`, `[audio]`, `[glow]`, `[window]`, `[log]` and `[qol]` keys keep
-    loading and migrate on save.
+    sections. Only canonical schema version 2 keys are accepted; an unreadable or invalid settings
+    file is atomically replaced with generated canonical defaults, and invalid mod profiles are
+    rejected without changing the pack.
   - Simplified Look Presets: **Vanilla**, **Enhanced**, **Smooth**, **Steam Deck**, **Modern HD**
-    (4x rendering) and **Custom**, with one-way aliases for legacy names.
+    (4x rendering) and **Custom**. Only canonical preset names are accepted.
   - **VSync** choice (`auto`, `off`, `on`) and **Frame Limit** (`vsync`, `adaptive`, `30`–`240`,
     `unlimited`; CLI `--frame-limit`), with best-ratio **Widescreen → Auto** selected by every look
     preset.
   - **Atmosphere** display page and scene presets (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI,
     Christmas, Night, Golden Hour, Rainy Evening), plus selective-glow palette under
     `[display.atmosphere]` and canonical **ModProfile** sections.
-  - **Random Rolls** consolidates to **Random: Original** and **Random: Modern** with legacy names,
-    numeric values and snapshot RNG flags (bits 6 and 7) decoding as Modern.
+  - **Random Rolls** consolidates to **Random: Original** and **Random: Modern**. Only the canonical
+    `original` and `modern` values are accepted.
   - MMPX texture upscaling is the single scaler; fractional fast-forward time stretch and short
     recovery prefill avoid speed-change dropouts, with dropped-frame accounting.
   - `--frame-limit` tests and `PacedLoop` frame-limit plan coverage; audio resampler fractional
-    stretch, recovery fallback and dropped-frame tests; canonical profile/replay/glow tests.
+    stretch, recovery and dropped-frame tests; canonical schema reset, profile rejection and glow
+    tests.
   - Runtime `core::Metrics` frame timing and input-to-present latency accounting at the session
     frame, present and input seams.
 

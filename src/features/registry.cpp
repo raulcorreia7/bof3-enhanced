@@ -11,6 +11,7 @@
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
+#include "platform/video/video.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
@@ -325,7 +326,7 @@ void CHudFeature::Disable()
 
 void CHudFeature::OnSettings(const Settings& settings)
 {
-    SetEnabled(settings.metrics_hud_mode > 0 || settings.show_fps);
+    SetEnabled(settings.metrics_hud_mode > 0);
 }
 
 std::size_t CHudFeature::HeapBytes() const noexcept

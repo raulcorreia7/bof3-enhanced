@@ -12,7 +12,9 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         with zipfile.ZipFile(root / "base.pk4", "w") as archive:
-            archive.writestr("profile.toml", "[window]\nwidth = 640\n")
+            archive.writestr(
+                "profile.toml", "schema_version = 2\n[display.window]\nwidth = 640\n"
+            )
             archive.writestr("data/file.emi", b"\x00\x01\xff")
             archive.writestr(
                 "scripts/win.luau",
@@ -24,7 +26,8 @@ def main() -> None:
         with zipfile.ZipFile(root / "override.pk4", "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr(
                 "PROFILE.toml",
-                '[window]\nwidth = 800\n[disc]\npath = "disc"\n[saves]\ncard1 = "other"\n',
+                'schema_version = 2\n[display.window]\nwidth = 800\n'
+                '[disc]\npath = "disc"\n[saves]\ncard1 = "other"\n',
             )
         with zipfile.ZipFile(root / "clash.pk4", "w") as archive:
             archive.writestr("data/x", "first")

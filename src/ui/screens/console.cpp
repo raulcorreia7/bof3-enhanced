@@ -214,7 +214,6 @@ void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
         s.metrics_hud_mode =
             core::Clamp(static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0,
                         kHudModes - 1);
-        s.show_fps = s.metrics_hud_mode > 0;
         overlay_detail::SaveCurrentSettings(ov);
     }
     PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));

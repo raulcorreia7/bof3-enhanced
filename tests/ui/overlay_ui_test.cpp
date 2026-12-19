@@ -14,6 +14,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
+#include "engine/settings/video_settings.h"
 #include "features/cheats/cheats.h"
 #include "features/mods/v1/manifest.h"
 #include "features/registry.h"
@@ -3356,7 +3357,7 @@ void TestRadialSettingsAndBounds()
 {
     Gui gui;
     Settings settings;
-    settings.radial_slots[0] = "setting:gameplay.message_speed";
+    settings.radial_slots[0] = "setting:qol.message_speed";
     int changed = 0;
     const auto temp = test_util::MakeTempDir("bof3-radial-settings");
     CFakeInput input;
@@ -6617,7 +6618,7 @@ void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
     CHECK(!settings.allow_native_mods);
 }
 
-void CheckActiveModsBannerAndLegacyMigration()
+void CheckActiveModsBannerAndLegacyRejection()
 {
     Settings settings{};
     OverlayState ov{};
@@ -6651,9 +6652,9 @@ void CheckActiveModsBannerAndLegacyMigration()
         std::ofstream out(cfg_path);
         out << "[cheats]\nsecond_wind = true\nshared_training = true\n";
     }
-    const Settings migrated = ReadSettings(cfg_path);
-    CHECK(migrated.cheats.post_battle_recovery == 3 && !migrated.cheats.second_wind);
-    CHECK(migrated.cheats.bench_exp_percent == 50 && !migrated.cheats.shared_training);
+    const Settings rejected = ReadSettings(cfg_path);
+    CHECK(rejected.cheats.post_battle_recovery == 0 && !rejected.cheats.second_wind);
+    CHECK(rejected.cheats.bench_exp_percent == 0 && !rejected.cheats.shared_training);
     std::filesystem::remove_all(temp);
 }
 
@@ -6668,7 +6669,7 @@ void TestPerCharLevelLockAndQolToggles()
     ov.cfg.toggle_mod = [](std::size_t) { return false; };
     CheckCheatAndQolRows(ov, settings);
     CheckPerCharLevelLockAndNativeMods(ov, settings);
-    CheckActiveModsBannerAndLegacyMigration();
+    CheckActiveModsBannerAndLegacyRejection();
 }
 
 void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)

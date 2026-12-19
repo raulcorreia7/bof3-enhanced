@@ -131,7 +131,7 @@ Run these examples from a shell that can find `bof3-enhanced`. Use the executabl
 | `bof3-enhanced --check-update`                 | Advanced: ask GitHub whether a newer release exists, then exit.                             |
 | `bof3-enhanced --download-update --out DIR`    | Advanced: download and SHA-256-verify the latest release archive for this platform.         |
 | `bof3-enhanced --fullscreen`                   | Start fullscreen. Use `--windowed` for a window.                                            |
-| `bof3-enhanced --set gameplay.skip_logo=true`  | Skip the logo for this run.                                                                 |
+| `bof3-enhanced --set qol.skip_logo=true`       | Skip the logo for this run.                                                                 |
 | `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                               |
 | `bof3-enhanced --vanilla`                      | Play with console-fidelity settings and without cheats, fast-forward, rewind, or autosaves. |
 

@@ -29,7 +29,10 @@ def valid_packs(root: Path) -> None:
         **{THEME_FILE: "color = 2"},
     )
     write_pack(valid / "a.pk4", MANIFEST, **{THEME_FILE: THEME_SOURCE})
-    for key, text in [("theme", "color = 1"), ("profile", "scale = 2")]:
+    for key, text in [
+        ("theme", "color = 1"),
+        ("profile", "schema_version = 2\n[display.resolution]\ninternal_res = 2"),
+    ]:
         filename = f"{key}.toml"
         manifest = (
             MANIFEST.replace("zulu", key)

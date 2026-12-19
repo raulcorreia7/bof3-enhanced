@@ -113,6 +113,10 @@ private:
     [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
     [[nodiscard]] double UpdateRateStep(std::uint32_t avail, bool active) noexcept;
     [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused) noexcept;
+    void ApplyFlushEpoch(std::uint32_t w, std::uint32_t& r);
+    void ApplyRecoveryEpoch();
+    void ApplyRefillEpoch();
+    void ApplyRampEpoch();
     void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r);
     void StartCrossfade() noexcept;
     void EnterUnderrun(bool paused);

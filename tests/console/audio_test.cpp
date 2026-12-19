@@ -688,8 +688,7 @@ void TestAudioRingResamplerRecoveryFallback()
     CHECK(starved.Push(input.data(), kRecoveryFrames) == kRecoveryFrames);
     starved.ReserveCallbackFrames(kPeriod);
     starved.Pull(output.data(), kPeriod, false, 1.0F);
-    CHECK(
-        std::all_of(output.begin(), output.end(), [](std::int16_t sample) { return sample == 0; }));
+    CHECK(std::ranges::all_of(output, [](std::int16_t sample) { return sample == 0; }));
 
     AudioRingResampler recovered;
     recovered.Configure(48000U, kPeriod);
@@ -698,7 +697,7 @@ void TestAudioRingResamplerRecoveryFallback()
     CHECK(recovered.Push(input.data(), kRecoveryFrames) == kRecoveryFrames);
     recovered.RequestRecovery();
     recovered.ReserveCallbackFrames(kPeriod);
-    std::fill(output.begin(), output.end(), 0);
+    std::ranges::fill(output, 0);
     recovered.Pull(output.data(), kPeriod, false, 1.0F);
     CHECK(recovered.Stats().underruns == 0U && recovered.Stats().overflows == 0U);
     CHECK(std::abs(output[std::size_t{kPeriod - 1U} * 2U] - 12000) <= 16);

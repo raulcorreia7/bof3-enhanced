@@ -19,7 +19,8 @@ bool IsolatedPacks()
     const auto& last = mods.back();
     return first.id == "zulu" && first.name == "First theme" && !first.mod &&
            first.theme == "color = 1" && first.profile.empty() && mods[1].theme == "color = 1" &&
-           mods[2].profile == "scale = 2" && last.id == "alpha-test" && last.theme == "color = 2";
+           mods[2].profile == "schema_version = 2\n[display.resolution]\ninternal_res = 2" &&
+           last.id == "alpha-test" && last.theme == "color = 2";
 }
 
 bool BundledPacks()

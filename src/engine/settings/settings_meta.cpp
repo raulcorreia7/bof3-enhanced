@@ -228,8 +228,6 @@ constexpr SettingMetadata kMeta[] = {
      "footstep dust", "", false, false, true, false},
     {"window.width", "display", "Window", 900, "never", "", "", "", false, false, false, true},
     {"window.height", "display", "Window", 901, "never", "", "", "", false, false, false, true},
-    {"video.show_fps", "display.hud", "Performance HUD", 900, "never", "", "", "", false, false,
-     false, false},
 
     // Audio
     {"audio.volume", "audio", "Volume", 10, "", "", "loudness master sound", "", false, true, false,

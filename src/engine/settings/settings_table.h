@@ -71,9 +71,6 @@ struct SettingSpec
     std::string_view key{};
     std::string_view config_section{};
     std::string_view config_key{};
-    std::string_view alias_id{};
-    std::string_view alias_section{};
-    std::string_view alias_key{};
     std::string_view cli_flag{};
     std::string_view cli_usage{};
     std::string_view cli_group{};

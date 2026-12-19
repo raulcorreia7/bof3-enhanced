@@ -1752,6 +1752,36 @@ extern "C"
                has_hi_target;
     }
 
+    SDL_GPUCommandBuffer* AcquireFlushCommand(bool draw_upscaled)
+    {
+        SDL_GPUCommandBuffer* cmd = AcquireCmd();
+        if (cmd == nullptr || !draw_upscaled)
+        {
+            return cmd;
+        }
+        // A copy/compute pass cannot follow an earlier render to the same target in one
+        // command buffer; start a fresh one for the upscale work and this batch.
+        SubmitCmd();
+        cmd = AcquireCmd();
+        if (cmd != nullptr)
+        {
+            PrepareBatchTexScaleRuns(cmd);
+        }
+        return cmd;
+    }
+
+    void RecordFlushStats()
+    {
+        frontend::GpuContext& gpu = ActiveGpu();
+        ++gpu.present.frame_batches;
+        gpu.present.frame_triangles +=
+            static_cast<std::uint32_t>(gpu.batch.index_count / kTriIndices);
+        const SDL_Rect dirty_box = ClampToVram(gpu.batch.pending_box);
+        MarkShadowTilesInvalid(dirty_box);
+        MarkVramDirty(dirty_box);
+        Draw_ResetBuffer();
+    }
+
     void Draw_FlushBuffer(void)
     {
         if (ActiveGpu().batch.vertex_count == 0 || ActiveGpu().batch.index_count == 0)
@@ -1773,41 +1803,18 @@ extern "C"
                                IsMainDisplayScissor(ActiveGpu().batch.scissor) &&
                                EnsureWideTarget();
         const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);
-        SDL_GPUCommandBuffer* cmd = AcquireCmd();
         const bool needs_dst = ActiveGpu().batch.batch_needs_dst;
-        if (cmd == nullptr)
+        SDL_GPUCommandBuffer* cmd = AcquireFlushCommand(draw_upscaled);
+        if (cmd == nullptr || !UploadBatchGeometry(cmd, needs_dst, draw_wide))
         {
             return;
         }
-        if (draw_upscaled)
-        {
-            // A copy/compute pass cannot follow an earlier render to the same target in one
-            // command buffer; start a fresh one for the upscale work and this batch.
-            SubmitCmd();
-            cmd = AcquireCmd();
-            if (cmd == nullptr)
-            {
-                return;
-            }
-            PrepareBatchTexScaleRuns(cmd);
-        }
-        if (!UploadBatchGeometry(cmd, needs_dst, draw_wide))
-        {
-            return;
-        }
-
         DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);
         if (ActiveGpu().motion_state.motion.rendering)
         {
             DrawFieldMidpoint(cmd, needs_dst, draw_upscaled);
         }
-        ++ActiveGpu().present.frame_batches;
-        ActiveGpu().present.frame_triangles +=
-            static_cast<std::uint32_t>(ActiveGpu().batch.index_count / kTriIndices);
-        const SDL_Rect dirty_box = ClampToVram(ActiveGpu().batch.pending_box);
-        MarkShadowTilesInvalid(dirty_box);
-        MarkVramDirty(dirty_box);
-        Draw_ResetBuffer();
+        RecordFlushStats();
     }
 }
 // NOLINTEND(readability-identifier-naming)

@@ -542,7 +542,8 @@ void TestCrashResumeZipAndDismiss()
     WriteTextFile(bundle / "backtrace.txt", "reason: SIGABRT\nvsync: 123\n");
     WriteTextFile(bundle / "replay.txt", "bof3-enhanced --disc x.cue\n");
     WriteTextFile(bundle / "snapshot.bin", "PRE-CRASH-SNAP");
-    WriteTextFile(root / "bof3.toml", "[video]\nscale = 2\n");
+    WriteTextFile(root / "bof3.toml",
+                  "schema_version = 2\n[display.resolution]\ninternal_res = 2\n");
     WriteTextFile(root / "mods.enabled", "battle-chain script deadbeef\n");
     WriteTextFile(root / "bof3.log", std::string(80UZ * 1024UZ, 'A') + "TAIL-MARKER\n");
 

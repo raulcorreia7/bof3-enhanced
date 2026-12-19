@@ -193,14 +193,14 @@ void TestRandSnapshots()
     CHECK(kernel.GetRngBackend() == RngBackend::Modern);
     CHECK(kernel.NextRand() == kModernSecond);
 
-    // Legacy bit 6 and canonical bit 7 both decode as Modern.
     constexpr std::size_t kFlagsOffset = 48U;
-    constexpr std::uint32_t kLegacyPermutedBit = 1U << 6U;
+    constexpr std::uint32_t kReservedBit = 1U << 6U;
     constexpr std::uint32_t kModernBit = 1U << 7U;
-    auto legacy_modern = snapshot;
-    std::memcpy(legacy_modern.data() + kFlagsOffset, &kLegacyPermutedBit, sizeof(std::uint32_t));
-    CHECK(kernel.RestoreVSyncSnapshot(legacy_modern));
-    CHECK(kernel.GetRngBackend() == RngBackend::Modern);
+    auto reserved_flag = snapshot;
+    std::memcpy(reserved_flag.data() + kFlagsOffset, &kReservedBit, sizeof(std::uint32_t));
+    kernel.SetRngBackend(RngBackend::Original);
+    CHECK(!kernel.RestoreVSyncSnapshot(reserved_flag));
+    CHECK(kernel.GetRngBackend() == RngBackend::Original);
     auto canonical_modern = snapshot;
     canonical_modern[kFlagsOffset] = static_cast<std::uint8_t>(kModernBit);
     canonical_modern[kFlagsOffset + 1U] = 0U;
@@ -209,12 +209,12 @@ void TestRandSnapshots()
     CHECK(kernel.RestoreVSyncSnapshot(canonical_modern));
     CHECK(kernel.GetRngBackend() == RngBackend::Modern);
 
-    // VSync snapshot layout before RNG selection. A clear flag bit means retail RNG.
-    constexpr std::size_t kLegacySnapshotBytes = 816U;
+    // A clear RNG flag selects the original generator.
+    constexpr std::size_t kSnapshotBytes = 816U;
     constexpr std::size_t kSeedOffset = 56U;
-    std::array<std::uint8_t, kLegacySnapshotBytes> legacy{};
-    std::memcpy(legacy.data() + kSeedOffset, &kSeed, sizeof(kSeed));
-    CHECK(kernel.RestoreVSyncSnapshot(legacy));
+    std::array<std::uint8_t, kSnapshotBytes> clear_flags{};
+    std::memcpy(clear_flags.data() + kSeedOffset, &kSeed, sizeof(kSeed));
+    CHECK(kernel.RestoreVSyncSnapshot(clear_flags));
     CHECK(kernel.GetRngBackend() == RngBackend::Original);
     constexpr int kOriginalFirst = 2929;
     CHECK(kernel.NextRand() == kOriginalFirst);

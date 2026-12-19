@@ -543,7 +543,7 @@ std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std
         MarkInputMode(InputMode::TimeStretch, 0U, factor);
     }
     const double hop = factor * static_cast<double>(kStretchHop);
-    const double need_ahead = static_cast<double>(kStretchSearch + kStretchWindow);
+    const auto need_ahead = static_cast<double>(kStretchSearch + kStretchWindow);
     std::array<std::int16_t, std::size_t{kStretchHop} * kChannels> out{};
     std::uint32_t accepted = 0U;
     const auto ring_at = [&](std::uint64_t index) -> const IntFrame&
@@ -564,8 +564,8 @@ std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std
         double target_energy = 0.0;
         for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
         {
-            const double l = static_cast<double>(m_stretch_match[j][0]);
-            const double r = static_cast<double>(m_stretch_match[j][1]);
+            const auto l = static_cast<double>(m_stretch_match[j][0]);
+            const auto r = static_cast<double>(m_stretch_match[j][1]);
             target_energy += (l * l) + (r * r);
         }
         const auto score_at = [&](std::int64_t start) -> double
@@ -575,8 +575,8 @@ std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std
             for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
             {
                 const IntFrame& c = ring_at(static_cast<std::uint64_t>(start + j));
-                const double cl = static_cast<double>(c[0]);
-                const double cr = static_cast<double>(c[1]);
+                const auto cl = static_cast<double>(c[0]);
+                const auto cr = static_cast<double>(c[1]);
                 dot += (static_cast<double>(m_stretch_match[j][0]) * cl) +
                        (static_cast<double>(m_stretch_match[j][1]) * cr);
                 energy += (cl * cl) + (cr * cr);
@@ -857,64 +857,84 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active) noex
     return m_base_step * (1.0 + m_smoothed_skew);
 }
 
+void AudioRingResampler::ApplyFlushEpoch(std::uint32_t w, std::uint32_t& r)
+{
+    const std::uint32_t target = m_flush_target.load(std::memory_order_relaxed);
+    const std::uint32_t avail = w - r;
+    const auto drop = static_cast<std::int32_t>(target - r);
+    if (drop >= 0)
+    {
+        const auto drop_frames = static_cast<std::uint32_t>(drop);
+        r = drop_frames <= avail ? target : w;
+    }
+    m_primed = false;
+    m_frac = 0.0;
+    m_pending_disc_head = 0U;
+    m_pending_disc_count = 0U;
+    m_boundary_active = false;
+    m_boundary_fade_in_rem = 0U;
+    m_fade_anchor = m_last_sample;
+    m_fade_out_rem = kFadeFrames;
+    m_fade_in_rem = 0U;
+    m_in_underrun = true;
+    m_has_played = false;
+    m_callback_step_valid = false;
+    m_ema_avail = static_cast<double>(m_target_fill.load(std::memory_order_relaxed));
+    m_center_valid = false;
+    m_cal_ema_valid = false;
+    m_calibration_remaining = 0U;
+    m_smoothed_skew = 0.0;
+    m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+}
+
+void AudioRingResampler::ApplyRecoveryEpoch()
+{
+    const std::uint32_t epoch = m_recovery_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_recovery_epoch)
+    {
+        m_seen_recovery_epoch = epoch;
+        m_recovery_pending = true;
+        m_callback_step_valid = false;
+    }
+}
+
+void AudioRingResampler::ApplyRefillEpoch()
+{
+    const std::uint32_t epoch = m_refill_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_refill_epoch)
+    {
+        m_seen_refill_epoch = epoch;
+        EnterUnderrun(true);
+        m_primed = false;
+        m_frac = 0.0;
+        m_callback_step_valid = false;
+    }
+}
+
+void AudioRingResampler::ApplyRampEpoch()
+{
+    const std::uint32_t epoch = m_ramp_epoch.load(std::memory_order_acquire);
+    if (epoch != m_seen_ramp_epoch)
+    {
+        m_seen_ramp_epoch = epoch;
+        if (!m_in_underrun)
+        {
+            StartCrossfade();
+        }
+    }
+}
+
 void AudioRingResampler::ApplyPendingRequests(std::uint32_t w, std::uint32_t& r)
 {
     const std::uint32_t flush_epoch = m_flush_epoch.load(std::memory_order_acquire);
     if (flush_epoch != m_seen_flush_epoch)
     {
         m_seen_flush_epoch = flush_epoch;
-        const std::uint32_t target = m_flush_target.load(std::memory_order_relaxed);
-        const std::uint32_t avail = w - r;
-        const auto drop = static_cast<std::int32_t>(target - r);
-        if (drop >= 0)
-        {
-            const auto drop_frames = static_cast<std::uint32_t>(drop);
-            r = drop_frames <= avail ? target : w;
-        }
-        m_primed = false;
-        m_frac = 0.0;
-        m_pending_disc_head = 0U;
-        m_pending_disc_count = 0U;
-        m_boundary_active = false;
-        m_boundary_fade_in_rem = 0U;
-        m_fade_anchor = m_last_sample;
-        m_fade_out_rem = kFadeFrames;
-        m_fade_in_rem = 0U;
-        m_in_underrun = true;
-        m_has_played = false;
-        m_callback_step_valid = false;
-        m_ema_avail = static_cast<double>(m_target_fill.load(std::memory_order_relaxed));
-        m_center_valid = false;
-        m_cal_ema_valid = false;
-        m_calibration_remaining = 0U;
-        m_smoothed_skew = 0.0;
-        m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+        ApplyFlushEpoch(w, r);
     }
-    const std::uint32_t recovery_epoch = m_recovery_epoch.load(std::memory_order_acquire);
-    if (recovery_epoch != m_seen_recovery_epoch)
-    {
-        m_seen_recovery_epoch = recovery_epoch;
-        m_recovery_pending = true;
-        m_callback_step_valid = false;
-    }
-    const std::uint32_t refill_epoch = m_refill_epoch.load(std::memory_order_acquire);
-    if (refill_epoch != m_seen_refill_epoch)
-    {
-        m_seen_refill_epoch = refill_epoch;
-        EnterUnderrun(true);
-        m_primed = false;
-        m_frac = 0.0;
-        m_callback_step_valid = false;
-    }
-    const std::uint32_t ramp_epoch = m_ramp_epoch.load(std::memory_order_acquire);
-    if (ramp_epoch != m_seen_ramp_epoch)
-    {
-        m_seen_ramp_epoch = ramp_epoch;
-        if (!m_in_underrun)
-        {
-            StartCrossfade();
-        }
-    }
+    ApplyRecoveryEpoch();
+    ApplyRefillEpoch();
+    ApplyRampEpoch();
     LoadDiscontinuities();
 }
 

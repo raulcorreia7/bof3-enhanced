@@ -704,18 +704,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_bool = &SetBoolField<&Settings::master_alert>,
     },
     {
-        .id = "video.show_fps",
-        .type = SettingType::Bool,
-        .section = "video",
-        .key = "show_fps",
-        .menu_page = SettingPage::None,
-        .apply_mode = ApplyMode::Immediate,
-        .help = "Legacy flag selecting the simple HUD when metrics_hud_mode is 0",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::show_fps>,
-        .set_bool = &SetBoolField<&Settings::show_fps>,
-    },
-    {
         .id = "video.debug_vram",
         .type = SettingType::Bool,
         .section = "video",

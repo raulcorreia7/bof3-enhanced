@@ -160,6 +160,18 @@ public:
 
 private:
     void RefreshDisplayHzCache(std::chrono::steady_clock::time_point now) noexcept;
+    void PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
+                         std::int64_t vblank_ns);
+    static void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
+                              std::int64_t vblank_ns) noexcept;
+    void PlanExplicitRate(PacedPlan& out, bool allow_idle_present, std::int64_t vblank_ns);
+    void SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept;
+    std::chrono::steady_clock::time_point
+    PresentFrame(IHostVideo& video, const PacedPlan& plan, bool flush,
+                 std::chrono::steady_clock::time_point present_start);
+    [[nodiscard]] bool ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept;
+    void SleepAfterPresent(const PacedPlan& plan,
+                           std::chrono::steady_clock::time_point present_end);
     PacedPlan PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult, std::int64_t dt_ns,
                              bool allow_idle_present);
 

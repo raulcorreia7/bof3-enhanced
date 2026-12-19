@@ -4,6 +4,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
+#include "platform/video/video.h"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace engine
@@ -112,130 +114,129 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     },
 }};
 
-std::pair<std::string_view, std::string_view>
-ConfigLocation(std::string_view id, std::string_view section, std::string_view key)
+using ConfigLocationPair = std::pair<std::string_view, std::string_view>;
+
+ConfigLocationPair AudioConfigLocation(std::string_view id, std::string_view key)
 {
-    constexpr auto starts = [](std::string_view text, std::string_view prefix)
-    { return text.starts_with(prefix); };
-    if (id == "disc.path")
+    if (id == "audio.volume" || id == "audio.muted" || id == "audio.music_volume" ||
+        id == "audio.sfx_volume")
     {
-        return {"disc", "path"};
+        return {"audio.volume", key};
     }
-    if (id == "window.width" || id == "window.height")
+    if (id.starts_with("audio.mute_") || id == "audio.pause_on_focus_loss")
+    {
+        return {"audio.behavior", key};
+    }
+    return {"audio.output", key};
+}
+
+ConfigLocationPair QolConfigLocation(std::string_view id, std::string_view key)
+{
+    if (id == "qol.fast_forward_audio")
+    {
+        return {"audio.behavior", "fast_forward_audio"};
+    }
+    if (id == "qol.fast_forward_speed" || id == "qol.fast_forward_mode" ||
+        id == "qol.battle_fast_forward" || id == "qol.fast_cd_load")
+    {
+        return {"gameplay.speed", key};
+    }
+    return {"gameplay.qol", key};
+}
+
+ConfigLocationPair VideoScreenLocation(std::string_view id, std::string_view key)
+{
+    if (id == "video.look_preset" || id == "video.vsync" || id == "video.frame_limit")
+    {
+        return {"display", key};
+    }
+    if (id == "video.fullscreen")
     {
         return {"display.window", key};
     }
-    if (starts(id, "saves."))
+    if (id == "video.internal_res" || id == "video.aspect" || id == "video.widescreen")
     {
-        return {"saves", key};
+        return {"display.resolution", key};
     }
-    if (starts(id, "log."))
+    return {};
+}
+
+ConfigLocationPair VideoTextureLocation(std::string_view id, std::string_view key)
+{
+    if (id == "video.tex_3d_filter")
     {
-        return {"system.log", key};
+        return {"display.rendering", "texture_filter"};
     }
-    if (starts(id, "updates."))
+    if (id == "video.aa_mode")
     {
-        return {"system.updates", key};
+        return {"display.rendering", "aa"};
     }
-    if (starts(id, "mods."))
+    if (id == "video.texture_scale" || id == "video.texture_policy" ||
+        id == "video.precise_geometry" || id == "video.motion_interpolation")
     {
-        return {"mods", key};
+        return {"display.rendering", key};
     }
-    if (starts(id, "radial."))
+    if (id == "video.present_shader")
     {
-        return {"controls.radial", key};
+        return {"display.filters", "output_filter"};
     }
-    if (starts(id, "audio."))
+    if (id == "video.post_aa" || id == "video.display_effect")
     {
-        if (id == "audio.volume" || id == "audio.muted" || id == "audio.music_volume" ||
-            id == "audio.sfx_volume")
-        {
-            return {"audio.volume", key};
-        }
-        if (starts(id, "audio.mute_") || id == "audio.pause_on_focus_loss")
-        {
-            return {"audio.behavior", key};
-        }
-        return {"audio.output", key};
+        return {"display.filters", key};
     }
-    if (starts(id, "video."))
+    return {};
+}
+
+ConfigLocationPair VideoColorHudLocation(std::string_view id, std::string_view key)
+{
+    if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth")
     {
-        if (id == "video.look_preset" || id == "video.vsync" || id == "video.frame_limit")
-        {
-            return {"display", key};
-        }
-        if (id == "video.fullscreen")
-        {
-            return {"display.window", key};
-        }
-        if (id == "video.internal_res" || id == "video.aspect" || id == "video.widescreen")
-        {
-            return {"display.resolution", key};
-        }
-        if (id == "video.tex_3d_filter")
-        {
-            return {"display.rendering", "texture_filter"};
-        }
-        if (id == "video.aa_mode")
-        {
-            return {"display.rendering", "aa"};
-        }
-        if (id == "video.texture_scale" || id == "video.texture_policy" ||
-            id == "video.precise_geometry" || id == "video.motion_interpolation")
-        {
-            return {"display.rendering", key};
-        }
-        if (id == "video.present_shader")
-        {
-            return {"display.filters", "output_filter"};
-        }
-        if (id == "video.post_aa" || id == "video.display_effect")
-        {
-            return {"display.filters", key};
-        }
-        if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth")
-        {
-            return {"display.color", key};
-        }
-        if (id == "video.metrics_hud_mode")
-        {
-            return {"display.hud", "metrics_hud"};
-        }
-        if (id == "video.hud_opacity" || id == "video.hud_corner")
-        {
-            return {"display.hud", key};
-        }
-        if (id == "video.flash_reduction")
-        {
-            return {"display.accessibility", key};
-        }
-        if (id == "video.debug_vram")
-        {
-            return {"system.developer", key};
-        }
-        if (id == "video.show_fps")
-        {
-            return {"display.hud", key};
-        }
-        return {"display.atmosphere", key};
+        return {"display.color", key};
     }
-    if (starts(id, "qol."))
+    if (id == "video.metrics_hud_mode")
     {
-        if (id == "qol.fast_forward_audio")
-        {
-            return {"audio.behavior", "fast_forward_audio"};
-        }
-        if (id == "qol.fast_forward_speed" || id == "qol.fast_forward_mode" ||
-            id == "qol.battle_fast_forward" || id == "qol.fast_cd_load")
-        {
-            return {"gameplay.speed", key};
-        }
-        return {"gameplay.qol", key};
+        return {"display.hud", "metrics_hud"};
     }
-    if (starts(id, "fixes."))
+    if (id == "video.hud_opacity" || id == "video.hud_corner")
     {
-        return {"gameplay.fixes", key};
+        return {"display.hud", key};
     }
+    if (id == "video.flash_reduction")
+    {
+        return {"display.accessibility", key};
+    }
+    return {};
+}
+
+ConfigLocationPair VideoRenderLocation(std::string_view id, std::string_view key)
+{
+    if (const auto texture = VideoTextureLocation(id, key); !texture.first.empty())
+    {
+        return texture;
+    }
+    return VideoColorHudLocation(id, key);
+}
+
+ConfigLocationPair VideoConfigLocation(std::string_view id, std::string_view key)
+{
+    if (const auto screen = VideoScreenLocation(id, key); !screen.first.empty())
+    {
+        return screen;
+    }
+    if (const auto render = VideoRenderLocation(id, key); !render.first.empty())
+    {
+        return render;
+    }
+    if (id == "video.debug_vram")
+    {
+        return {"system.developer", key};
+    }
+    return {"display.atmosphere", key};
+}
+
+ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view section,
+                                          std::string_view key)
+{
     if (id == "gameplay.input_display" || id == "gameplay.info_panel")
     {
         return {"display.hud", key};
@@ -267,42 +268,112 @@ ConfigLocation(std::string_view id, std::string_view section, std::string_view k
     {
         return {"gameplay.qol", key};
     }
-    if (starts(id, "cheats."))
+    return {section, key};
+}
+
+ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
+{
+    if (id == "cheats.exp_multiplier" || id == "cheats.zenny_multiplier" ||
+        id == "cheats.drop_rate_multiplier" || id == "cheats.item_multiplier" ||
+        id == "cheats.bench_exp_percent")
     {
-        if (id == "cheats.exp_multiplier" || id == "cheats.zenny_multiplier" ||
-            id == "cheats.drop_rate_multiplier" || id == "cheats.item_multiplier" ||
-            id == "cheats.bench_exp_percent")
+        return {"cheats.rewards", key};
+    }
+    if (id == "cheats.post_battle_recovery" || id == "cheats.ap_cost_percent" ||
+        id == "cheats.dragon_ap_percent" || id == "cheats.uncapped_damage" ||
+        id == "cheats.magic_int_boost" || id == "cheats.escape_rate_mode" ||
+        id == "cheats.rng_mode")
+    {
+        return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
+    }
+    if (id == "cheats.learn_rate_mode" || id == "cheats.steal_rate_mode" ||
+        id == "cheats.master_learn_all" || id == "cheats.master_penalty_mode" ||
+        id == "cheats.master_level_mode" || id == "cheats.free_skill_notes")
+    {
+        return {"cheats.skills", key};
+    }
+    if (id == "cheats.level_lock")
+    {
+        return {"cheats.level_lock", key};
+    }
+    return {};
+}
+
+ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view key)
+{
+    if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
+        id == "cheats.field_step_regen" || id == "cheats.desert_water_mode" ||
+        id == "cheats.shop_buy_percent" || id == "cheats.shop_sell_percent")
+    {
+        return {"cheats.exploration", key};
+    }
+    if (id == "cheats.fish_multiplier" || id == "cheats.fishing_tension_mode" ||
+        id == "cheats.keep_fishing_lure")
+    {
+        return {"cheats.minigames", key};
+    }
+    return {};
+}
+
+ConfigLocationPair CheatsConfigLocation(std::string_view id, std::string_view section,
+                                        std::string_view key)
+{
+    if (const auto combat = CheatsCombatLocation(id, key); !combat.first.empty())
+    {
+        return combat;
+    }
+    if (const auto progress = CheatsProgressLocation(id, key); !progress.first.empty())
+    {
+        return progress;
+    }
+    return {section, key};
+}
+
+ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
+                                  std::string_view key)
+{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kPrefixLocations{{
+        {"saves.", "saves"},
+        {"log.", "system.log"},
+        {"updates.", "system.updates"},
+        {"mods.", "mods"},
+        {"radial.", "controls.radial"},
+        {"fixes.", "gameplay.fixes"},
+    }};
+    for (const auto& [prefix, mapped] : kPrefixLocations)
+    {
+        if (id.starts_with(prefix))
         {
-            return {"cheats.rewards", key};
+            return {mapped, key};
         }
-        if (id == "cheats.post_battle_recovery" || id == "cheats.ap_cost_percent" ||
-            id == "cheats.dragon_ap_percent" || id == "cheats.uncapped_damage" ||
-            id == "cheats.magic_int_boost" || id == "cheats.escape_rate_mode" ||
-            id == "cheats.rng_mode")
-        {
-            return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
-        }
-        if (id == "cheats.learn_rate_mode" || id == "cheats.steal_rate_mode" ||
-            id == "cheats.master_learn_all" || id == "cheats.master_penalty_mode" ||
-            id == "cheats.master_level_mode" || id == "cheats.free_skill_notes")
-        {
-            return {"cheats.skills", key};
-        }
-        if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
-            id == "cheats.field_step_regen" || id == "cheats.desert_water_mode" ||
-            id == "cheats.shop_buy_percent" || id == "cheats.shop_sell_percent")
-        {
-            return {"cheats.exploration", key};
-        }
-        if (id == "cheats.fish_multiplier" || id == "cheats.fishing_tension_mode" ||
-            id == "cheats.keep_fishing_lure")
-        {
-            return {"cheats.minigames", key};
-        }
-        if (id == "cheats.level_lock")
-        {
-            return {"cheats.level_lock", key};
-        }
+    }
+    if (id == "disc.path")
+    {
+        return {"disc", "path"};
+    }
+    if (id == "window.width" || id == "window.height")
+    {
+        return {"display.window", key};
+    }
+    if (id.starts_with("audio."))
+    {
+        return AudioConfigLocation(id, key);
+    }
+    if (id.starts_with("video."))
+    {
+        return VideoConfigLocation(id, key);
+    }
+    if (id.starts_with("qol."))
+    {
+        return QolConfigLocation(id, key);
+    }
+    if (id.starts_with("gameplay."))
+    {
+        return GameplayConfigLocation(id, section, key);
+    }
+    if (id.starts_with("cheats."))
+    {
+        return CheatsConfigLocation(id, section, key);
     }
     return {section, key};
 }
@@ -402,23 +473,13 @@ template <typename Pred> const SettingSpec* FindSpec(Pred pred) noexcept
 
 const SettingSpec* FindSetting(std::string_view id) noexcept
 {
-    if (const SettingSpec* exact = FindSpec([id](const SettingSpec& s) { return s.id == id; }))
-    {
-        return exact;
-    }
-    return FindSpec([id](const SettingSpec& s) { return !s.alias_id.empty() && s.alias_id == id; });
+    return FindSpec([id](const SettingSpec& s) { return s.id == id; });
 }
 
 const SettingSpec* FindSettingByKey(std::string_view section, std::string_view key) noexcept
 {
-    if (const SettingSpec* exact = FindSpec([section, key](const SettingSpec& s)
-                                            { return s.section == section && s.key == key; }))
-    {
-        return exact;
-    }
-    return FindSpec(
-        [section, key](const SettingSpec& s)
-        { return !s.alias_section.empty() && s.alias_section == section && s.alias_key == key; });
+    return FindSpec([section, key](const SettingSpec& s)
+                    { return SettingConfigSection(s) == section && SettingConfigKey(s) == key; });
 }
 
 const SettingSpec* FindSettingByCliFlag(std::string_view cli_flag) noexcept
@@ -697,32 +758,37 @@ std::vector<DynamicChoice> DynamicChoicesRegistry::Resolve(const SettingSpec& sp
     return {};
 }
 
+void AppendCanonicalSectionToml(std::string& out, std::string_view section, bool& first_section)
+{
+    bool section_written = false;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (SettingConfigSection(spec) != section || spec.id == "qol.fast_story")
+        {
+            continue;
+        }
+        if (!section_written)
+        {
+            if (!first_section)
+            {
+                out += '\n';
+            }
+            first_section = false;
+            out += std::format("[{}]\n", section);
+            section_written = true;
+        }
+        out += std::format("{} = {}  # {}\n", SettingConfigKey(spec), FormatSettingDefault(spec),
+                           spec.help);
+    }
+}
+
 std::string FormatSettingsTomlMarkdown()
 {
     std::string out = "```toml\n";
     bool first_section = true;
     for (const std::string_view section : kCanonicalConfigSections)
     {
-        bool section_written = false;
-        for (const SettingSpec& spec : SettingsTable())
-        {
-            if (SettingConfigSection(spec) != section || spec.id == "qol.fast_story")
-            {
-                continue;
-            }
-            if (!section_written)
-            {
-                if (!first_section)
-                {
-                    out += '\n';
-                }
-                first_section = false;
-                out += std::format("[{}]\n", section);
-                section_written = true;
-            }
-            out += std::format("{} = {}  # {}\n", SettingConfigKey(spec),
-                               FormatSettingDefault(spec), spec.help);
-        }
+        AppendCanonicalSectionToml(out, section, first_section);
     }
     out += "```";
     return out;

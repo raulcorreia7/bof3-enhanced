@@ -52,9 +52,11 @@ profile = "profile.toml"
 ```
 
 Save the display settings as `profile.toml` using the canonical capture schema (`schema_version = 2`
-is optional; legacy `[video]`, `[audio]` and `[glow]` sections are still accepted).
+is required; only canonical `[display.*]`, `[audio.*]`, `[gameplay.*]`, `[cheats.*]` and
+`[controls.*]` sections are accepted; other schemas and sections are rejected).
 
 ```toml
+schema_version = 2
 [display.resolution]
 internal_res = 2
 
@@ -102,13 +104,13 @@ choose one payload. The `id` uses lowercase letters, digits and single internal 
 optional `description` appears in the overlay. IDs, names and descriptions each allow up to 128
 bytes.
 
-| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                                         |
-| --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes; legacy `[video]`/`[audio]`/`[glow]` aliases still work. |
-| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                                         |
-| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md).                 |
-| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                          |
-| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                |
+| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                         |
+| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                         |
+| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md). |
+| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                          |
+| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                |
 
 A texture pack stores 4x RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
@@ -120,14 +122,13 @@ include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
 `present_shader = "bicubic"` in one selection. Enabled texture packs are resolved immediately and do
 not need launch flags.
 
-A profile can include `[audio.output]` (or legacy `[audio]`) with `character = "warm"` (softer
-highs), `"clear"` (more treble on quieter sounds) or `"off"`. The separate `low_pass = true` filter
-runs first. Both filters affect playback only and leave the recorded mix untouched. Profiles apply
-only immediate settings; launch/restart settings and save or file locations are rejected.
+A profile can include `[audio.output]` with `character = "warm"` (softer highs), `"clear"` (more
+treble on quieter sounds) or `"off"`. The separate `low_pass = true` filter runs first. Both filters
+affect playback only and leave the recorded mix untouched. Profiles apply only immediate settings;
+launch/restart settings and save or file locations are rejected.
 
-A profile can add `[display.atmosphere] glow_colors = [0xC073FF, 0xFFE593]` (legacy `[glow] colors`)
-when using Selective Glow. Supply up to four RGB colors. Empty `colors` selects the usual
-brightness-based glow.
+A profile can add `[display.atmosphere] glow_colors = [0xC073FF, 0xFFE593]` when using Selective
+Glow. Supply up to four RGB colors. Empty `glow_colors` selects the usual brightness-based glow.
 
 A theme accepts `[ui]` with `style = "modern"` and 24-bit RGB integers for `backdrop`, `rail`,
 `card`, `card_active`, `border`, `accent`, `text_primary`, `text_secondary`, `text_muted` and
@@ -255,9 +256,9 @@ SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
 ## Optional 60 fps opening
 
 Use a private pack made from your US disc. Launch Enhanced with
-`--pack bof3-intro-hd.pk4 --set gameplay.skip_logo=false`. Removing the flag or choosing vanilla
-restores the original movie. The game keeps the original movie clock, skip handling and XA audio.
-The pack contains a picture stream only. Keep the pack private.
+`--pack bof3-intro-hd.pk4 --set qol.skip_logo=false`. Removing the flag or choosing vanilla restores
+the original movie. The game keeps the original movie clock, skip handling and XA audio. The pack
+contains a picture stream only. Keep the pack private.
 
 The standard entry is `media/movies/opening.mpg` at 1080p. An optional 720p version uses
 `media/movies/opening-720.mpg`. The larger version uses `opening-1440.mpg` in the same directory.

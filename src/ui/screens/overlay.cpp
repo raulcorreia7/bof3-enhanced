@@ -15,6 +15,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
+#include "engine/settings/video_settings.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "platform/video/video.h"

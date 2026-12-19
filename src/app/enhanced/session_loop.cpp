@@ -10,6 +10,7 @@
 #include "base/arena.h"
 #include "base/clock.h"
 #include "base/log.h"
+#include "base/math.h"
 #include "base/metrics.h"
 #include "base/profile.h"
 #include "base/trace.h"
@@ -32,6 +33,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -1021,13 +1023,7 @@ public:
         {
             return false;
         }
-        // Paused slot loads and rewind can change the timeline between host ticks.
-        if (!std::cmp_equal(m_app.vsyncs, m_app.machine->VSync()))
-        {
-            m_app.next_flight_snapshot_frame = 0;
-            m_app.vsyncs = static_cast<std::int64_t>(m_app.machine->VSync());
-            m_app.frame = m_app.machine->FrameCount();
-        }
+        SyncTimelineFromMachine();
         bool should_sleep = false;
         const unsigned vblanks = m_host.PlanTicks(m_app, should_sleep);
         if (should_sleep)
@@ -1042,16 +1038,31 @@ public:
             .presented = false,
             .running = true,
         };
+        const bool running = RunTickSteps(step, vblanks);
+        metrics.EndFrame();
+        return running;
+    }
+
+private:
+    void SyncTimelineFromMachine()
+    {
+        // Paused slot loads and rewind can change the timeline between host ticks.
+        if (std::cmp_equal(m_app.vsyncs, m_app.machine->VSync()))
+        {
+            return;
+        }
+        m_app.next_flight_snapshot_frame = 0;
+        m_app.vsyncs = static_cast<std::int64_t>(m_app.machine->VSync());
+        m_app.frame = m_app.machine->FrameCount();
+    }
+
+    bool RunTickSteps(machine::VBlankStep& step, unsigned vblanks)
+    {
         if (vblanks > 0U)
         {
-            const auto step_once = [&]()
+            CORE_METRICS_SCOPE(core::Subsystem::Emulation);
+            if (!StepVBlanks(vblanks, step))
             {
-                CORE_METRICS_SCOPE(core::Subsystem::Emulation);
-                return StepVBlanks(vblanks, step);
-            };
-            if (!step_once())
-            {
-                metrics.EndFrame();
                 return false;
             }
         }
@@ -1060,11 +1071,9 @@ public:
             const FrameSample sample = m_host.Present(m_app, vblanks, step);
             m_host.AfterTick(m_app, step, vblanks, sample);
         }
-        metrics.EndFrame();
         return true;
     }
 
-private:
     machine::Pads PollStepInput()
     {
         machine::Pads step_pads = m_host.PollInput(m_app);

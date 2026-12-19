@@ -1,6 +1,7 @@
 #include "../test_util.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_profile.h"
+#include "platform/video/video.h"
 
 #include <array>
 #include <cstdio>
@@ -9,22 +10,26 @@
 
 namespace
 {
-constexpr std::string_view kHd = R"([video]
+constexpr std::string_view kHd = R"(schema_version = 2
+[display.resolution]
 internal_res = 4
 aspect = "display"
 widescreen = "16_9"
-present_shader = "pixel_art_aa"
-tex_3d_filter = "sharp_bilinear"
+[display.filters]
+output_filter = "pixel_art_aa"
+post_aa = "smaa"
+display_effect = "selective_glow"
+[display.rendering]
+texture_filter = "sharp_bilinear"
 texture_policy = "polys_only"
 texture_scale = "2x"
-texture_scale_algo = "xbrz"
-post_aa = "smaa"
+[display.color]
 color_24bit = true
 chroma_smooth = true
 dither = "deband"
-display_effect = "selective_glow"
+[display]
 vsync = "auto"
-[audio]
+[audio.output]
 low_pass = true
 character = "clear"
 )";
@@ -78,7 +83,8 @@ bool CheckSavedEdit(const std::filesystem::path& file)
     settings.internal_res = 2U;
     engine::ModProfile profile;
     if (!engine::SaveSettings(file, settings, &overrides) ||
-        !profile.Enable("[video]\ninternal_res=1", settings, overrides) ||
+        !profile.Enable("schema_version = 2\n[display.resolution]\ninternal_res = 1\n", settings,
+                        overrides) ||
         !engine::SaveSettings(file, settings, &overrides))
     {
         return false;
@@ -97,7 +103,7 @@ bool CheckCanonicalProfile()
 [display.resolution]
 internal_res = 4
 [display.rendering]
-texture_scale = 2
+texture_scale = "2x"
 [display.filters]
 display_effect = "selective_glow"
 [display.atmosphere]
@@ -126,13 +132,20 @@ bool CheckSwitch()
     engine::Settings settings;
     engine::LaunchOverrides overrides{};
     engine::ModProfile profile;
-    if (!profile.Enable("[video]\ninternal_res=2\nlook_preset='modern_hd'", settings, overrides) ||
-        settings.internal_res != 2U || !settings.color_24bit)
+    constexpr std::string_view kSwitch = R"(schema_version = 2
+[display.resolution]
+internal_res = 2
+[display]
+look_preset = "modern_hd"
+)";
+    if (!profile.Enable(kSwitch, settings, overrides) || settings.internal_res != 2U ||
+        !settings.color_24bit)
     {
         return false;
     }
     settings.internal_res = kHdScale;
-    if (!profile.Enable("[video]\nflash_reduction=true", settings, overrides) ||
+    if (!profile.Enable("schema_version = 2\n[display.accessibility]\nflash_reduction=true",
+                        settings, overrides) ||
         !settings.flash_reduction || settings.color_24bit || overrides.launch.color_24bit)
     {
         return false;
@@ -144,7 +157,8 @@ bool CheckSwitch()
 
 bool CheckGlow(const std::filesystem::path& file)
 {
-    if (!engine::UpdateConfigSection(file, "glow", "colors = [0x123456, 0x222222, 0x333333]"))
+    if (!engine::UpdateConfigSection(file, "display.atmosphere",
+                                     "glow_colors = [0x123456, 0x222222, 0x333333]"))
     {
         return false;
     }
@@ -153,20 +167,21 @@ bool CheckGlow(const std::filesystem::path& file)
     engine::Settings settings = engine::ReadSettings(file);
     engine::LaunchOverrides overrides{settings, settings};
     engine::ModProfile profile;
-    if (!profile.Enable(R"([video]
+    constexpr std::string_view kGlow = R"(schema_version = 2
+[display.filters]
 display_effect = "selective_glow"
-[glow]
-colors = [0xC073FF, 0xFFE593]
-)",
-                        settings, overrides) ||
-        settings.glow_colors != kPack || settings.display_effect == 0 ||
-        !engine::SaveSettings(file, settings, &overrides))
+[display.atmosphere]
+glow_colors = [0xC073FF, 0xFFE593]
+)";
+    if (!profile.Enable(kGlow, settings, overrides) || settings.glow_colors != kPack ||
+        settings.display_effect == 0 || !engine::SaveSettings(file, settings, &overrides))
     {
         return false;
     }
     const auto saved = engine::ReadSettings(file);
     if (saved.glow_colors != kUser || saved.display_effect != 0 ||
-        !profile.Enable("[glow]\ncolors = []", settings, overrides) ||
+        !profile.Enable("schema_version = 2\n[display.atmosphere]\nglow_colors = []", settings,
+                        overrides) ||
         settings.glow_colors != engine::Settings{}.glow_colors || settings.display_effect != 0)
     {
         return false;
@@ -178,41 +193,44 @@ colors = [0xC073FF, 0xFFE593]
 
 constexpr auto kBad = std::to_array<std::string_view>({
     "",
-    "[audio]",
-    "[audio]\nlow_pass=1",
-    "[audio]\ncharacter='loud'",
-    "[audio]\ncharacter=1",
-    "[audio]\ncharacter='warm'\nmuted=1",
-    "[audio]\nvolume=1.0",
-    "[video]\nlow_pass=true",
-    "[video]",
-    "[video",
-    "[[video]]",
-    "[video]\nx=1",
-    "[video]\ninternal_res=9",
-    "[video]\nhud_opacity=-1",
-    "[video]\nfullscreen='false'",
-    "[video]\ninternal_res=2.0",
-    "[video]\nvsync=1234",
-    "[video]\npost_aa='invalid'",
-    "[video]\nfilter=[]",
-    "[video]\ninternal_res=1\nfoo=2",
-    "[video]\ninternal_res=1\ninternal_res=2",
-    "[video]\ninternal_res=1\n[saves]\ncard1='other.mcr'",
-    "[disc]\npath='game.cue'",
-    "[video]\nfullscreen=true\n[scripts]\nsource='test'",
-    "[video.files]\nentry='path'",
-    "[glow]",
-    "[glow]\ncolor=1",
-    "[glow]\ncolors=[-1]",
-    "[glow]\ncolors=[0x1000000]",
-    "[glow]\ncolors=[1, 2, 3, 4, 5]",
-    "[glow]\ncolors=[false]",
-    "[glow]\ncolors=[1.0]",
-    "[glow]\ncolors=[1]\nextra=2",
-    "[display.resolution]\ninternal_res=9",
-    "[display.unknown]\nfoo=1",
-    "[display.atmosphere]\nglow_colors=[0x1000000]",
+    "schema_version = 1\n[display.resolution]\ninternal_res = 2",
+    "[video]\ninternal_res = 2",
+    "schema_version = 2\n[video]\ninternal_res = 2",
+    "schema_version = 2\n[audio]\nlow_pass = true",
+    "schema_version = 2\n[glow]\ncolors = [1]",
+    "schema_version = 2",
+    "schema_version = 2\n[display]",
+    "schema_version = 2\n[display.unknown]\nfoo = 1",
+    "schema_version = 2\n[[display]]",
+    "schema_version = 2\n[display.resolution]\ninternal_res = 9",
+    "schema_version = 2\n[display.resolution]\ninternal_res = 2.0",
+    "schema_version = 2\n[display.resolution]\ninternal_res = \"2\"",
+    "schema_version = 2\n[display.hud]\nhud_opacity = -1",
+    "schema_version = 2\n[display.window]\nfullscreen = \"false\"",
+    "schema_version = 2\n[display]\nvsync = 1234",
+    "schema_version = 2\n[display]\nvsync = \"automatic\"",
+    "schema_version = 2\n[display]\nlook_preset = \"faithful\"",
+    "schema_version = 2\n[display]\nlook_preset = \"recommended\"",
+    "schema_version = 2\n[display.filters]\npost_aa = \"invalid\"",
+    "schema_version = 2\n[display.filters]\nfilter = []",
+    "schema_version = 2\n[display.rendering]\nmotion_interpolation = true",
+    "schema_version = 2\n[display.resolution]\ninternal_res = 1\nfoo = 2",
+    "schema_version = 2\n[display.resolution]\ninternal_res = 1\ninternal_res = 2",
+    "schema_version = 2\n[display.resolution]\nwidescreen = \"16:9\"",
+    "schema_version = 2\n[display.resolution]\ninternal_res = 1\n[saves]\ncard1 = \"other.mcr\"",
+    "schema_version = 2\n[disc]\npath = \"game.cue\"",
+    "schema_version = 2\n[display]\nfullscreen = true\n[scripts]\nsource = \"test\"",
+    "schema_version = 2\n[cheats.battle]\nrng = \"lively\"",
+    "schema_version = 2\n[cheats.battle]\nrng = 2",
+    "schema_version = 2\n[audio.output]\nlow_pass = 1",
+    "schema_version = 2\n[audio.output]\ncharacter = 1",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = [0x1000000]",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = [-1]",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = [false]",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = [1.0]",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = [1, 2, 3, 4, 5]",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = 1",
+    "schema_version = 2\n[display.atmosphere]\nglow_colors = [1]\nextra = 2",
 });
 
 bool CheckRejection()
