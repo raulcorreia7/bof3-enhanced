@@ -472,6 +472,7 @@ bool RunBootModal(const machine::Game& game, BootPhase phase, std::string title,
         (void)input.PollRouter();
         StepBootLoopNav(ov, input.GamepadState());
         if (phase == BootPhase::Picker && ov.boot.validation == BootValidationKind::Success &&
+            !ov.boot.accessibility_open && !ov.boot.editing_path &&
             SDL_GetTicksNS() >= ov.boot.success_deadline_ns)
         {
             ov.boot.accepted = true;
