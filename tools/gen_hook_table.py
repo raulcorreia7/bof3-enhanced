@@ -186,7 +186,7 @@ def table_entry(row: dict) -> str:
 
 
 def cap_entry(row: dict) -> str:
-    return f'    ModCap{{{c_string(row["key"])}, {row["default"]}}},'
+    return f"    ModCap{{{c_string(row['key'])}, {row['default']}}},"
 
 
 def _array_lines(elem_type: str, name: str, items: list[str]) -> list[str]:

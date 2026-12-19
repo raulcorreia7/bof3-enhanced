@@ -148,8 +148,15 @@ class GenHookTableTest(unittest.TestCase):
         rows = [
             {"id": 1, "name": "HP", "kind": "cap", "key": "hp", "default": 999},
             {"id": 0, "name": "STAT", "kind": "cap", "key": "stat", "default": 999},
-            {"id": 2, "name": "INTERNAL", "kind": "cap", "key": "x", "default": 1,
-             "tier": "internal", "internal_reason": "host_only"},
+            {
+                "id": 2,
+                "name": "INTERNAL",
+                "kind": "cap",
+                "key": "x",
+                "default": 1,
+                "tier": "internal",
+                "internal_reason": "host_only",
+            },
         ]
         found = gen_hook_table.caps(rows)
         self.assertEqual([row["key"] for row in found], ["stat", "hp"])
@@ -158,8 +165,12 @@ class GenHookTableTest(unittest.TestCase):
         self.assertIn('ModCap{"hp", 999}', text)
         self.assertNotIn('ModCap{"x"', text)
         with self.assertRaises(gen_hook_table.TableError):
-            gen_hook_table.caps([{"name": "X", "kind": "cap", "key": "a", "default": 1},
-                                 {"name": "Y", "kind": "cap", "key": "a", "default": 2}])
+            gen_hook_table.caps(
+                [
+                    {"name": "X", "kind": "cap", "key": "a", "default": 1},
+                    {"name": "Y", "kind": "cap", "key": "a", "default": 2},
+                ]
+            )
         with self.assertRaises(gen_hook_table.TableError):
             gen_hook_table.caps([{"name": "X", "kind": "cap", "key": "a", "default": True}])
 
