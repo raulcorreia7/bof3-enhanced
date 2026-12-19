@@ -8,6 +8,7 @@
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheats.h"
 #include "platform/window/host.h"
+#include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
@@ -1705,7 +1706,8 @@ ui::PageRegistry BuildOverlayPageRegistry(OverlayState& ov, ui::MenuContext& con
     ui::PageRegistry registry = BaseRegistry();
     if (CanManageMods(ov))
     {
-        RegisterModPages(registry, context, ov);
+        ui::ModMenuContributor contributor(ov);
+        contributor.Contribute(context, registry);
     }
     return registry;
 }

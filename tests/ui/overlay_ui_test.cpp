@@ -25,6 +25,7 @@
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
+#include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
@@ -1842,6 +1843,296 @@ void TestModSettingsPage()
     CHECK(rest);
     gui.End();
 }
+
+struct ModContributorFixture
+{
+    OverlayState ov;
+    Settings settings;
+    modding::v1::Manifest alpha;
+    modding::v1::Manifest beta;
+    std::array<bool, 2> enabled{true, true};
+    std::array<std::array<int, 8>, 2> values{};
+    std::size_t count = 2U;
+    std::array<const modding::v1::Manifest*, 2> infos{&alpha, &beta};
+};
+
+void AddModSetting(modding::v1::Manifest& manifest, std::string_view text)
+{
+    CHECK(modding::v1::AppendSetting(manifest, text));
+}
+
+void ConfigureModContributorToggle(ModContributorFixture& fx)
+{
+    fx.ov.cfg.mod_enabled = [&fx](std::size_t i) { return i < 2U && fx.enabled[i]; };
+    fx.ov.cfg.toggle_mod = [&fx](std::size_t i)
+    {
+        if (i >= 2U)
+        {
+            return false;
+        }
+        fx.enabled[i] = !fx.enabled[i];
+        return true;
+    };
+}
+
+void ConfigureModContributorValues(ModContributorFixture& fx)
+{
+    fx.ov.cfg.mod_setting = [&fx](std::size_t i, std::size_t s)
+    { return i < 2U && s < 8U ? fx.values[i][s] : 0; };
+    fx.ov.cfg.set_mod_setting = [&fx](std::size_t i, std::size_t s, int value)
+    {
+        if (i >= 2U || s >= 8U)
+        {
+            return false;
+        }
+        fx.values[i][s] = value;
+        return true;
+    };
+    fx.ov.cfg.reset_mod_settings = [](std::size_t) {};
+    fx.ov.cfg.mod_action = [](std::size_t, std::size_t) {};
+}
+
+void ConfigureModContributor(ModContributorFixture& fx)
+{
+    fx.ov.cfg.settings = &fx.settings;
+    fx.ov.cfg.mod_count = [&fx] { return fx.count; };
+    fx.ov.cfg.mod_name = [](std::size_t i) { return i == 0U ? "Alpha Mod" : "Beta Mod"; };
+    fx.ov.cfg.mod_help = [](std::size_t i) { return i == 0U ? "Alpha help" : "Beta help"; };
+    fx.ov.cfg.mod_info = [&fx](std::size_t i) { return i < 2U ? fx.infos[i] : nullptr; };
+    ConfigureModContributorToggle(fx);
+    ConfigureModContributorValues(fx);
+}
+
+void FillAlphaBaseSettings(ModContributorFixture& fx)
+{
+    AddModSetting(fx.alpha, R"(key="local"
+type="toggle"
+label="Alpha Local"
+default=false)");
+    AddModSetting(fx.alpha, R"(key="audio_toggle"
+type="toggle"
+label="Alpha Audio Row"
+default=false
+placement="page:audio"
+section="Mod Extras"
+order=5
+help="Alpha audio help")");
+    AddModSetting(fx.alpha, R"(key="page_tools"
+type="page"
+label="Alpha Tools"
+help="Alpha tools help"
+placement="tab:audio"
+section="Mod Extras"
+order=10)");
+}
+
+void FillAlphaToolSettings(ModContributorFixture& fx)
+{
+    AddModSetting(fx.alpha, R"(key="child_row"
+type="toggle"
+label="Arcane Child"
+default=false
+parent="page_tools"
+order=1)");
+    AddModSetting(fx.alpha, R"(key="hidden_row"
+type="toggle"
+label="Hidden Row"
+default=false
+parent="page_tools"
+visible_when={local=true}
+order=2)");
+    AddModSetting(fx.alpha, R"(key="disabled_row"
+type="toggle"
+label="Disabled Row"
+default=false
+placement="page:audio"
+enabled_when={audio_toggle=true}
+section="Mod Extras"
+order=2)");
+}
+
+void FillAlphaAdvancedSettings(ModContributorFixture& fx)
+{
+    AddModSetting(fx.alpha, R"(key="privileged"
+type="toggle"
+label="Privileged Row"
+default=false
+placement="page:system.updates"
+order=1)");
+    AddModSetting(fx.alpha, R"(key="subpage"
+type="page"
+label="Alpha Subpage"
+help="Alpha subpage help"
+parent="page_tools"
+order=20)");
+}
+
+void FillAlphaContributorManifest(ModContributorFixture& fx)
+{
+    FillAlphaBaseSettings(fx);
+    FillAlphaToolSettings(fx);
+    FillAlphaAdvancedSettings(fx);
+}
+
+void FillBetaContributorManifest(ModContributorFixture& fx)
+{
+    AddModSetting(fx.beta, R"(key="local"
+type="toggle"
+label="Beta Local"
+default=false)");
+    AddModSetting(fx.beta, R"(key="audio_toggle"
+type="toggle"
+label="Beta Audio Row"
+default=false
+placement="menu_group:audio"
+section="Mod Extras"
+order=5
+help="Beta audio help")");
+    AddModSetting(fx.beta, R"(key="page_tools"
+type="page"
+label="Beta Tools"
+help="Beta tools help"
+placement="page:display"
+order=2)");
+    AddModSetting(fx.beta, R"(key="beta_child"
+type="toggle"
+label="Beta Child"
+default=false
+parent="page_tools"
+order=1)");
+}
+
+void FillModContributorManifests(ModContributorFixture& fx)
+{
+    FillAlphaContributorManifest(fx);
+    FillBetaContributorManifest(fx);
+}
+
+ui::MenuContext ModContributorContext(ModContributorFixture& fx)
+{
+    ui::MenuContext ctx;
+    ctx.settings = &fx.settings;
+    ctx.localization = &fx.ov.localization;
+    ctx.choices = &fx.ov.dynamic_choices;
+    ctx.overlay = &fx.ov;
+    ctx.conditions.mods_manageable = true;
+    return ctx;
+}
+
+std::optional<std::size_t> FindRowById(const std::vector<ui::Row>& rows, std::string_view id)
+{
+    for (std::size_t i = 0U; i < rows.size(); ++i)
+    {
+        if (rows[i].id == id)
+        {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+const ui::Row* FindRow(const std::vector<ui::Row>& rows, std::string_view id)
+{
+    const auto index = FindRowById(rows, id);
+    return index ? &rows[*index] : nullptr;
+}
+
+void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuContext& ctx)
+{
+    const ui::BuiltPage audio = registry.BuildPage("audio", ctx);
+    const auto index_of = [&](std::string_view id)
+    {
+        const auto index = FindRowById(audio.rows, id);
+        CHECK(index.has_value());
+        return index.value_or(audio.rows.size());
+    };
+    const std::size_t disabled = index_of("mod.setting.0.5.disabled");
+    const std::size_t alpha_row = index_of("mod.setting.0.1");
+    const std::size_t alpha_page = index_of("link:mod.0.page.page_tools");
+    const std::size_t beta_row = index_of("mod.setting.1.1");
+    const std::size_t header_alpha = index_of("mod.section.0.0.group");
+    const std::size_t header_beta = index_of("mod.section.1.0.group");
+    CHECK(header_alpha < disabled && disabled < alpha_row && alpha_row < alpha_page &&
+          alpha_page < header_beta && header_beta < beta_row);
+    CHECK(!FindRowById(audio.rows, "mod.setting.0.4"));
+    CHECK(FindRow(audio.rows, "mod.setting.0.5.disabled")->label == "Disabled Row (disabled)");
+    CHECK(FindRow(audio.rows, "mod.setting.0.1")->help == "Alpha audio help");
+    CHECK(FindRow(audio.rows, "link:mod.0.page.page_tools")->help == "Alpha tools help");
+    const ui::PageSpec* alpha_tools = registry.FindPage("mod.0.page.page_tools");
+    const ui::PageSpec* beta_tools = registry.FindPage("mod.1.page.page_tools");
+    const ui::PageSpec* alpha_sub = registry.FindPage("mod.0.page.subpage");
+    CHECK(alpha_tools && alpha_tools->parent_id == "audio" && alpha_tools->tab_id == "audio");
+    CHECK(beta_tools && beta_tools->parent_id == "display" && beta_tools->tab_id == "display");
+    CHECK(alpha_sub && alpha_sub->parent_id == "mod.0.page.page_tools" &&
+          alpha_sub->tab_id == "audio");
+    const ui::BuiltPage tools = registry.BuildPage("mod.0.page.page_tools", ctx);
+    CHECK(FindRow(tools.rows, "mod.setting.0.3") != nullptr);
+    CHECK(FindRow(tools.rows, "mod.setting.0.4") == nullptr);
+    CHECK(FindRow(tools.rows, "link:mod.0.page.subpage") != nullptr);
+    const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
+    CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
+    const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
+    CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.6") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.1") == nullptr);
+}
+
+void CheckModVisibilityDisableAndRemoval(ModContributorFixture& fx)
+{
+    ui::MenuContext ctx = ModContributorContext(fx);
+    fx.values[0][0] = 1;
+    fx.values[0][1] = 1;
+    ui::PageRegistry visible = overlay_detail::BuildOverlayPageRegistry(fx.ov, ctx);
+    const ui::BuiltPage tools = visible.BuildPage("mod.0.page.page_tools", ctx);
+    CHECK(FindRow(tools.rows, "mod.setting.0.4") != nullptr);
+    const ui::BuiltPage audio = visible.BuildPage("audio", ctx);
+    CHECK(FindRow(audio.rows, "mod.setting.0.5.disabled") == nullptr);
+    CHECK(FindRow(audio.rows, "mod.setting.0.5") != nullptr);
+    fx.values[0][0] = 0;
+    fx.values[0][1] = 0;
+
+    fx.enabled[0] = false;
+    ui::PageRegistry disabled = overlay_detail::BuildOverlayPageRegistry(fx.ov, ctx);
+    const ui::BuiltPage muted_audio = disabled.BuildPage("audio", ctx);
+    CHECK(FindRow(muted_audio.rows, "mod.setting.0.1") == nullptr);
+    CHECK(FindRow(muted_audio.rows, "link:mod.0.page.page_tools") == nullptr);
+    const ui::BuiltPage root = disabled.BuildPage("mod.0", ctx);
+    CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.0") == nullptr);
+    CHECK(!disabled.IsPageVisible(*disabled.FindPage("mod.0.page.page_tools"), ctx));
+    CHECK(disabled.FindPage("mod.1.page.page_tools") != nullptr);
+    fx.enabled[0] = true;
+
+    fx.count = 1U;
+    ui::PageRegistry removed = overlay_detail::BuildOverlayPageRegistry(fx.ov, ctx);
+    CHECK(removed.FindPage("mod.1") == nullptr);
+    CHECK(removed.FindPage("mod.1.page.page_tools") == nullptr);
+    const ui::BuiltPage mods = removed.BuildPage("system.mods", ctx);
+    CHECK(FindRow(mods.rows, "link:mod.0") != nullptr);
+    CHECK(FindRow(mods.rows, "link:mod.1") == nullptr);
+    const ui::BuiltPage display = removed.BuildPage("display", ctx);
+    CHECK(FindRow(display.rows, "link:mod.1.page.page_tools") == nullptr);
+}
+
+void TestModPlacementContributions()
+{
+    ModContributorFixture fx;
+    ConfigureModContributor(fx);
+    FillModContributorManifests(fx);
+    ui::MenuContext ctx = ModContributorContext(fx);
+    ui::ModMenuContributor contributor(fx.ov);
+    CHECK(contributor.Id() == "mods");
+    ui::PageRegistry registry = overlay_detail::BuildOverlayPageRegistry(fx.ov, ctx);
+    CheckPlacedAudioAndCollision(registry, ctx);
+    const std::vector<ui::SearchHit> hits = registry.Search("Alpha audio help", ctx);
+    CHECK(std::ranges::any_of(hits, [](const ui::SearchHit& hit)
+                              { return hit.page_id == "audio" && hit.title == "Alpha Mod"; }));
+    CheckModVisibilityDisableAndRemoval(fx);
+    fx.count = 2U;
+    CheckPlacedAudioAndCollision(overlay_detail::BuildOverlayPageRegistry(fx.ov, ctx), ctx);
+}
+
 #endif
 
 void TestInternalsModDisclosure()
@@ -5483,6 +5774,7 @@ void RunCoreOverlayTests()
     TestModsMenuNavigation();
 #ifdef BOF3_MOD_MANAGER
     TestModSettingsPage();
+    TestModPlacementContributions();
 #endif
     TestInternalsModDisclosure();
     TestModsMenuAvailability();

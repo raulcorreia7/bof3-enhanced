@@ -75,7 +75,10 @@ returns. Once the profile works, add other immediate `[video]` keys from the
 
 Open **Gameplay → Mods → your pack** to edit its options. Press Confirm on a value, change it with
 Left or Right, then press Confirm or Back to leave edit mode. Buttons run immediately. Reset asks
-for confirmation. Changes persist in `mods.settings` beside the game settings.
+for confirmation. Changes persist in `mods.settings` beside the game settings. Declare `placement`,
+`section` and `order` on a setting (or pass them to `ui.menu`) to contribute rows to allowed player
+settings pages with deterministic ordering, conditions and mod-scoped IDs; see
+[Placement, ordering and sections](mod-api.md#placement-ordering-and-sections).
 
 For a working example, run the [workshop](../tests/features/mods/proofs/workshop) from a checkout.
 
