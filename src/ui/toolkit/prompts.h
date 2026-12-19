@@ -159,13 +159,28 @@ inline constexpr std::array<HintSpec, 4> kPickerHints = {{
     {"Folder", {NavKey::Count, NavKey::Count}, InputAction::Count, "F"},
     {"Exit", {NavKey::Back, NavKey::Count}},
 }};
+inline constexpr std::array<HintSpec, 4> kPickerSuccessHints = {{
+    {"Move", {NavKey::Left, NavKey::Right}},
+    {"Select", {NavKey::Confirm, NavKey::Count}},
+    {"Folder", {NavKey::Count, NavKey::Count}, InputAction::Count, "F"},
+    {"Continue", {NavKey::Back, NavKey::Count}},
+}};
+inline constexpr std::array<HintSpec, 2> kPickerPathHints = {{
+    {"Confirm", {NavKey::Confirm, NavKey::Count}},
+    {"Cancel", {NavKey::Back, NavKey::Count}},
+}};
+inline constexpr std::array<HintSpec, 3> kPickerSheetHints = {{
+    {"Select", {NavKey::Confirm, NavKey::Count}},
+    {"Move", {NavKey::Left, NavKey::Right}},
+    {"Back", {NavKey::Back, NavKey::Count}},
+}};
 inline constexpr std::array<HintSpec, 2> kFatalHints = {{
     {"Close", {NavKey::Confirm, NavKey::Count}},
     {"Exit", {NavKey::Back, NavKey::Count}},
 }};
 inline constexpr std::array<HintSpec, 3> kUpdateModalHints = {{
     {"Select", {NavKey::Confirm, NavKey::Count}},
-    {"Choose", {NavKey::Left, NavKey::Right}},
+    {"Move", {NavKey::Left, NavKey::Right}},
     {"Later", {NavKey::Back, NavKey::Count}},
 }};
 

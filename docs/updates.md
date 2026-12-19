@@ -37,11 +37,12 @@ was skipped.
    until you choose **Restart to update** or **Later**. On Windows a hidden post-exit helper waits
    for the game to close, swaps the prepared tree with backup/restore, and relaunches the game.
 
-The progress card shows download, checksum verification, extraction and installation phases. If a
-download, verification or install fails, the current install remains usable and the card reports the
-failure with **Try Again** and **Later**. To restore an older install after a completed update, use
-`bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows); it restores
-`INSTALL_DIR.previous`.
+The progress card shows download, checksum verification, extraction and installation phases.
+**Later** (or Back) hides the card for this session while a background job finishes; **System →
+Updates** keeps the latest status. If a download, verification or install fails, the current install
+remains usable and the card reports the failure with **Try Again** and **Later**. To restore an
+older install after a completed update, use `bash install.sh --rollback` (or `install.ps1 -Rollback`
+on Windows); it restores `INSTALL_DIR.previous`.
 
 ### Integrity and signing status
 
@@ -95,11 +96,11 @@ traversal checks apply to the URL path only.
 
 ### Background worker shutdown
 
-Update checks, downloads and staging run on a background worker so the frame loop never waits
-for HTTP timeouts. Closing the game or leaving the session stops the worker without blocking:
-queued jobs are dropped and an in-flight job finishes on a detached thread that owns shared worker
-state. Late results are discarded after shutdown, and callbacks capture only value data such as the
-install directory, never the session or overlay objects.
+Update checks, downloads and staging run on a background worker so the frame loop never waits for
+HTTP timeouts. Closing the game or leaving the session stops the worker without blocking: queued
+jobs are dropped and an in-flight job finishes on a detached thread that owns shared worker state.
+Late results are discarded after shutdown, and callbacks capture only value data such as the install
+directory, never the session or overlay objects.
 
 ## Mods
 

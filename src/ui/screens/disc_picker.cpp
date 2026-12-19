@@ -1,8 +1,11 @@
 #include "base/math.h"
 #include "base/raii.h"
 #include "engine/settings/options.h"
+#include "engine/settings/settings_meta.h"
+#include "engine/settings/settings_table.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
+#include "ui/menu/setting_row.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/backend.h"
@@ -27,6 +30,7 @@
 #include <format>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -71,6 +75,7 @@ constexpr float kStatusTextGapEm = 0.1F;
 constexpr float kAccentBarEm = 0.22F;
 constexpr float kFocusBorderPx = 2.0F;
 constexpr float kWideThresholdPx = 600.0F;
+constexpr float kSheetMaxWidthPx = 760.0F;
 constexpr float kLeftColumnFrac = 0.56F;
 constexpr float kLeftColumnHeightFrac = 0.60F;
 constexpr float kRecentGapEm = 0.45F;
@@ -86,6 +91,8 @@ constexpr float kDouble = 2.0F;
 constexpr std::size_t kMaxRecentDiscs = 4U;
 constexpr std::size_t kMaxStatusLines = 2U;
 constexpr unsigned char kAsciiPrintableMin = 0x20U;
+constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
+constexpr unsigned char kUtf8ContinuationPrefix = 0x80U;
 
 struct SDLFreeDeleter
 {
@@ -101,12 +108,17 @@ enum class PickerAction : std::uint8_t
     TryAgain,
     OpenLog,
     Exit,
+    Accessibility,
+    ApplyPreset,
+    ResetAccessibility,
+    CloseAccessibility,
 };
 
 struct PickerControl
 {
     PickerAction action = PickerAction::ChooseImage;
     std::size_t recent_index = 0U;
+    int preset_index = -1;
     std::string label;
     bool recent = false;
 };
@@ -219,6 +231,14 @@ std::string ActionLabel(PickerAction action, const OverlayState& ov)
         return PickerText(ov, "boot.open_log", "Open Log");
     case PickerAction::Exit:
         break;
+    case PickerAction::Accessibility:
+        return PickerText(ov, "boot.accessibility", "Accessibility");
+    case PickerAction::ApplyPreset:
+        break;
+    case PickerAction::ResetAccessibility:
+        return PickerText(ov, "boot.accessibility_reset", "Reset Accessibility Settings");
+    case PickerAction::CloseAccessibility:
+        return PickerText(ov, "boot.back", "Back");
     }
     return PickerText(ov, "boot.exit", "Exit");
 }
@@ -233,7 +253,10 @@ void AppendActionControls(PickerControls& controls, const OverlayState& ov)
     if (ov.boot.validation == BootValidationKind::Success)
     {
         AppendControl(controls, PickerAction::Play, ov);
-        AppendControl(controls, PickerAction::Exit, ov);
+        if (ov.cfg.settings != nullptr)
+        {
+            AppendControl(controls, PickerAction::Accessibility, ov);
+        }
     }
     else
     {
@@ -249,6 +272,10 @@ void AppendActionControls(PickerControls& controls, const OverlayState& ov)
             AppendControl(controls, PickerAction::OpenLog, ov);
         }
         AppendControl(controls, PickerAction::Exit, ov);
+        if (ov.cfg.settings != nullptr)
+        {
+            AppendControl(controls, PickerAction::Accessibility, ov);
+        }
     }
     controls.action_count = controls.items.size();
 }
@@ -265,12 +292,102 @@ void AppendRecentControls(PickerControls& controls, const OverlayState& ov)
     }
 }
 
+PickerControls BuildAccessibilityControls(const OverlayState& ov)
+{
+    PickerControls controls;
+    int preset_index = 0;
+    for (const SettingPreset& preset : AccessibilityPresets())
+    {
+        controls.items.push_back(PickerControl{
+            .action = PickerAction::ApplyPreset,
+            .preset_index = preset_index++,
+            .label = std::string(preset.label),
+        });
+    }
+    AppendControl(controls, PickerAction::ResetAccessibility, ov);
+    AppendControl(controls, PickerAction::CloseAccessibility, ov);
+    controls.action_count = controls.items.size();
+    return controls;
+}
+
 PickerControls BuildPickerControls(const OverlayState& ov)
 {
+    if (ov.boot.accessibility_open)
+    {
+        return BuildAccessibilityControls(ov);
+    }
     PickerControls controls;
     AppendActionControls(controls, ov);
     AppendRecentControls(controls, ov);
     return controls;
+}
+
+void SavePickerSettings(OverlayState& ov)
+{
+    if (ov.cfg.settings != nullptr && !ov.cfg.settings_file.empty())
+    {
+        (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings, ov.cfg.launch_overrides);
+    }
+}
+
+void SetAccessibilitySheet(OverlayState& ov, bool open)
+{
+    if (open)
+    {
+        if (ov.cfg.settings == nullptr)
+        {
+            return;
+        }
+        if (ov.boot.editing_path)
+        {
+            SetPathInputActive(ov, false);
+        }
+        if (!ov.boot.accessibility_open)
+        {
+            ov.boot.accessibility_return_focus = ov.boot.picker_focus;
+            ov.boot.accessibility_open = true;
+        }
+        ov.boot.picker_focus = 0;
+        ov.boot.accessibility_status.clear();
+        return;
+    }
+    ov.boot.accessibility_open = false;
+    ov.boot.picker_focus = ov.boot.accessibility_return_focus;
+}
+
+void ApplyPickerAccessibilityPreset(OverlayState& ov, int index)
+{
+    if (ov.cfg.settings == nullptr || index < 0)
+    {
+        return;
+    }
+    const auto presets = AccessibilityPresets();
+    const auto idx = static_cast<std::size_t>(index);
+    if (idx >= presets.size())
+    {
+        return;
+    }
+    ui::ApplySettingPreset(presets[idx], *ov.cfg.settings);
+    SavePickerSettings(ov);
+    ov.boot.accessibility_status = std::format("{} applied", presets[idx].label);
+}
+
+void ResetPickerAccessibility(OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.accessibility || !spec.preset_tags.empty())
+        {
+            ui::ResetSettingToDefault(spec, *ov.cfg.settings);
+        }
+    }
+    SavePickerSettings(ov);
+    ov.boot.accessibility_status =
+        PickerText(ov, "boot.accessibility_reset_done", "Accessibility settings reset to defaults");
 }
 
 void OpenLogFolder(const OverlayState& ov)
@@ -316,11 +433,27 @@ void RunPickerAction(OverlayState& ov, PickerAction action)
     case PickerAction::Exit:
         DismissBootPrompt(ov);
         break;
+    case PickerAction::Accessibility:
+        SetAccessibilitySheet(ov, true);
+        break;
+    case PickerAction::ApplyPreset:
+        break;
+    case PickerAction::ResetAccessibility:
+        ResetPickerAccessibility(ov);
+        break;
+    case PickerAction::CloseAccessibility:
+        SetAccessibilitySheet(ov, false);
+        break;
     }
 }
 
 void RunPickerControl(OverlayState& ov, const PickerControl& control)
 {
+    if (control.action == PickerAction::ApplyPreset)
+    {
+        ApplyPickerAccessibilityPreset(ov, control.preset_index);
+        return;
+    }
     if (control.recent)
     {
         if (control.recent_index >= ov.boot.recent_discs.size())
@@ -334,6 +467,35 @@ void RunPickerControl(OverlayState& ov, const PickerControl& control)
     RunPickerAction(ov, control.action);
 }
 
+bool MovePickerFocus(int& focus, std::size_t count, ui::NavMask fired)
+{
+    const auto prev_mask = ui::Bit(ui::NavKey::Up) | ui::Bit(ui::NavKey::Left);
+    const auto next_mask = ui::Bit(ui::NavKey::Down) | ui::Bit(ui::NavKey::Right);
+    if ((fired & prev_mask) != 0U)
+    {
+        focus = focus > 0 ? focus - 1 : static_cast<int>(count) - 1;
+        return true;
+    }
+    if ((fired & next_mask) != 0U)
+    {
+        focus = focus + 1 < static_cast<int>(count) ? focus + 1 : 0;
+        return true;
+    }
+    return false;
+}
+
+void DismissOrClosePickerSheet(OverlayState& ov)
+{
+    if (ov.boot.accessibility_open)
+    {
+        SetAccessibilitySheet(ov, false);
+    }
+    else
+    {
+        DismissBootPrompt(ov);
+    }
+}
+
 void ApplyPickerNav(OverlayState& ov, const PickerControls& controls)
 {
     if (ov.boot.editing_path || controls.items.empty() || ov.nav_fired == 0U)
@@ -341,24 +503,20 @@ void ApplyPickerNav(OverlayState& ov, const PickerControls& controls)
         return;
     }
     int& focus = ov.boot.picker_focus;
-    focus = core::Clamp(focus, 0, static_cast<int>(controls.items.size()) - 1);
-    const auto prev_mask = ui::Bit(ui::NavKey::Up) | ui::Bit(ui::NavKey::Left);
-    const auto next_mask = ui::Bit(ui::NavKey::Down) | ui::Bit(ui::NavKey::Right);
-    if ((ov.nav_fired & prev_mask) != 0U)
+    const auto count = controls.items.size();
+    focus = core::Clamp(focus, 0, static_cast<int>(count) - 1);
+    if (MovePickerFocus(focus, count, ov.nav_fired))
     {
-        focus = focus > 0 ? focus - 1 : static_cast<int>(controls.items.size()) - 1;
+        return;
     }
-    else if ((ov.nav_fired & next_mask) != 0U)
-    {
-        focus = focus + 1 < static_cast<int>(controls.items.size()) ? focus + 1 : 0;
-    }
-    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Confirm)) != 0U)
+    if ((ov.nav_fired & ui::Bit(ui::NavKey::Confirm)) != 0U)
     {
         RunPickerControl(ov, controls.items[static_cast<std::size_t>(focus)]);
+        return;
     }
-    else if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
+    if ((ov.nav_fired & ui::Bit(ui::NavKey::Back)) != 0U)
     {
-        DismissBootPrompt(ov);
+        DismissOrClosePickerSheet(ov);
     }
 }
 
@@ -489,6 +647,7 @@ void LayoutPickerColumns(PickerLayout& lay, const ui::Canvas& c, float f)
 void LayoutPickerLeft(PickerLayout& lay, const ui::Canvas& c, const OverlayState& ov, float f,
                       const PickerControls& controls, const std::vector<std::string>& status_lines)
 {
+    (void)c;
     const float gap = f * kGapEm;
     const float intro_h = f * kIntroMinHeightEm;
     lay.intro = {lay.left.x0, lay.left.y0, lay.left.x1, lay.left.y0 + intro_h};
@@ -498,27 +657,39 @@ void LayoutPickerLeft(PickerLayout& lay, const ui::Canvas& c, const OverlayState
     const float status_h = ov.boot.validation == BootValidationKind::None
                                ? kNoneScale
                                : StatusCardHeight(status_lines, f);
-    const float non_drop = intro_h + rows.height + path_h + status_h;
-    const float drop_h = std::clamp(lay.left.H() - non_drop - (gap * 3.0F), f * kDropMinHeightEm,
-                                    f * kDropMaxHeightEm);
-    lay.action_rects = rows.rects;
     const float action_y = lay.intro.y1 + gap;
+    lay.action_rects = rows.rects;
     for (ui::Rect& r : lay.action_rects)
     {
         r.y0 += action_y - lay.intro.y1;
         r.y1 += action_y - lay.intro.y1;
     }
-    float y = action_y + rows.height;
-    lay.dropzone = {lay.left.x0, y + gap, lay.left.x1, y + gap + drop_h};
-    y = lay.dropzone.y1;
+    const float action_end = action_y + rows.height;
+    const int lower_blocks = 1 + (status_h > kNoneScale ? 1 : 0) + (path_h > kNoneScale ? 1 : 0);
+    const float fixed =
+        intro_h + gap + rows.height + (gap * static_cast<float>(lower_blocks)) + status_h + path_h;
+    const float min_drop = f * kDropMinHeightEm;
+    const float max_drop = f * kDropMaxHeightEm;
+    const float available_drop = lay.left.H() - fixed;
+    const bool show_drop = available_drop >= min_drop;
+    const float drop_h = show_drop ? std::min(max_drop, available_drop) : kNoneScale;
+    float y = action_end;
+    if (show_drop)
+    {
+        y += gap;
+        lay.dropzone = {lay.left.x0, y, lay.left.x1, y + drop_h};
+        y = lay.dropzone.y1;
+    }
     if (status_h > kNoneScale)
     {
-        lay.status = {lay.left.x0, y + gap, lay.left.x1, y + gap + status_h};
+        y += gap;
+        lay.status = {lay.left.x0, y, lay.left.x1, y + status_h};
         y = lay.status.y1;
     }
     if (path_h > kNoneScale)
     {
-        lay.path = {lay.left.x0, y + gap, lay.left.x1, y + gap + path_h};
+        y += gap;
+        lay.path = {lay.left.x0, y, lay.left.x1, y + path_h};
     }
 }
 
@@ -535,9 +706,14 @@ void LayoutPickerRecent(PickerLayout& lay, const OverlayState& ov, float f)
         return;
     }
     const float item_gap = f * kRecentGapEm;
-    const float item_h = std::clamp((list_h - (item_gap * static_cast<float>(recent_count - 1U))) /
-                                        static_cast<float>(recent_count),
-                                    f * kRecentItemMinEm, f * kRecentItemMaxEm);
+    const float fit_h = (list_h - (item_gap * static_cast<float>(recent_count - 1U))) /
+                        static_cast<float>(recent_count);
+    if (fit_h <= 0.0F)
+    {
+        return;
+    }
+    const float min_h = std::min(f * kRecentItemMinEm, fit_h);
+    const float item_h = std::clamp(fit_h, min_h, f * kRecentItemMaxEm);
     float item_y = list_top;
     for (std::size_t i = 0U; i < recent_count; ++i)
     {
@@ -640,24 +816,61 @@ void DrawPickerDropZone(const ui::Canvas& c, const ui::Rect& area, const Overlay
     }
 }
 
+std::string FitPathTail(const ui::Canvas& c, std::string_view text, float size, float max_w,
+                        const theme::UITheme& ui_theme)
+{
+    if (MeasureUIText(c, text, size, ui_theme).x <= max_w)
+    {
+        return std::string(text);
+    }
+    std::string prefix = "...";
+    if (MeasureUIText(c, prefix, size, ui_theme).x >= max_w)
+    {
+        return prefix;
+    }
+    std::size_t start = 0U;
+    while (start < text.size())
+    {
+        ++start;
+        while (start < text.size() && (static_cast<unsigned char>(text[start]) &
+                                       kUtf8ContinuationMask) == kUtf8ContinuationPrefix)
+        {
+            ++start;
+        }
+        std::string candidate = prefix + std::string(text.substr(start));
+        if (MeasureUIText(c, candidate, size, ui_theme).x <= max_w)
+        {
+            return candidate;
+        }
+    }
+    return prefix;
+}
+
 void DrawPickerPathBox(const ui::Canvas& c, const ui::Rect& box, const OverlayState& ov,
                        const theme::UITheme& ui_theme, float f)
 {
     DrawUIBox(c, box, ui_theme, 1.0F, f * kRadiusEm, true);
-    const std::string placeholder =
-        PickerText(ov, "boot.path_placeholder",
-                   "Paste a .cue, .bin, .iso or extracted folder path, then press Enter");
+    const float pad_x = f * kRecentPadEm;
+    const float label_size = f * kBadgeEm;
+    const float input_size = f * kSmallEm;
+    const std::string label = PickerText(ov, "boot.path_label", "Disc path");
+    const std::string fitted_label = FitUIText(
+        c, label, label_size, std::max(0.0F, box.W() - (pad_x * kDouble)), ui_theme, true);
+    const ui::Vec2 label_extent = MeasureUIText(c, fitted_label, label_size, ui_theme, true);
+    const float label_y = box.y0 + (f * 0.18F);
+    DrawUIText(c, {box.x0 + pad_x, label_y}, label_size, ui_theme.text_secondary, 1.0F,
+               fitted_label, ui_theme, true);
+    c.Note(ui::ProbeKind::Label, "boot-path-label",
+           {box.x0 + pad_x, label_y, box.x0 + pad_x + label_extent.x, label_y + label_extent.y});
     const std::string display =
-        ov.boot.path_input.empty() ? placeholder : (ov.boot.path_input + "_");
+        (ov.boot.path_input.empty() ? std::string{} : ov.boot.path_input) + "_";
     const std::string fitted =
-        FitUIText(c, display, f * kSmallEm, box.W() - (f * kDouble), ui_theme);
-    DrawUIText(c,
-               {box.x0 + (f * kHalf),
-                box.y0 + ((box.H() - MeasureUIText(c, fitted, f * kSmallEm, ui_theme).y) * kHalf)},
-               f * kSmallEm,
-               ov.boot.path_input.empty() ? ui_theme.text_muted : ui_theme.text_primary, 1.0F,
-               fitted, ui_theme);
+        FitPathTail(c, display, input_size, std::max(1.0F, box.W() - (pad_x * kDouble)), ui_theme);
+    const float input_y = label_y + label_extent.y + (f * 0.08F);
+    DrawUIText(c, {box.x0 + pad_x, input_y}, input_size, ui_theme.text_primary, 1.0F, fitted,
+               ui_theme);
     c.Note(ui::ProbeKind::Region, "boot-path", box);
+    c.Note(ui::ProbeKind::Region, "focus", box);
 }
 
 ui::StatusTone ValidationTone(BootValidationKind validation) noexcept
@@ -719,20 +932,26 @@ void DrawPickerStatus(const ui::Canvas& c, const ui::Rect& area, const OverlaySt
 }
 
 void DrawPickerActions(const ui::Canvas& c, const PickerLayout& lay, const PickerControls& controls,
-                       OverlayState& ov, const theme::UITheme& ui_theme, float f)
+                       OverlayState& ov, const theme::UITheme& ui_theme, float f,
+                       bool pointer_moved)
 {
     const ui::InputState in = c.Input();
     for (std::size_t i = 0U; i < controls.action_count && i < lay.action_rects.size(); ++i)
     {
         const ui::Rect& rect = lay.action_rects[i];
-        const bool focused = std::cmp_equal(i, ov.boot.picker_focus);
         const bool hovered = rect.Contains(in.mouse_pos);
+        if (!ov.boot.editing_path && hovered && (pointer_moved || in.mouse_left_clicked))
+        {
+            ov.boot.picker_focus = static_cast<int>(i);
+        }
+        const bool focused = !ov.boot.editing_path && std::cmp_equal(i, ov.boot.picker_focus);
         const bool primary = controls.items[i].action == PickerAction::Play ||
                              controls.items[i].action == PickerAction::ChooseImage;
+        const std::string probe_name = std::format("picker-action-{}", i);
         DrawActionButton(c,
                          {.rect = rect,
                           .label = controls.items[i].label,
-                          .probe_name = {},
+                          .probe_name = probe_name,
                           .font = f * kSmallEm,
                           .radius = f * kRadiusEm,
                           .alpha = 1.0F,
@@ -743,16 +962,16 @@ void DrawPickerActions(const ui::Canvas& c, const PickerLayout& lay, const Picke
                          ui_theme);
         if (hovered && in.mouse_left_clicked)
         {
-            ov.boot.picker_focus = static_cast<int>(i);
-            RunPickerAction(ov, controls.items[i].action);
+            RunPickerControl(ov, controls.items[i]);
         }
     }
 }
 
-void DrawRecentBadge(const ui::Canvas& c, const ui::Rect& rect, bool exists,
+void DrawRecentBadge(const ui::Canvas& c, const ui::Rect& rect, bool exists, const OverlayState& ov,
                      const theme::UITheme& ui_theme, float f)
 {
-    const std::string text = exists ? "Found" : "Missing";
+    const std::string text =
+        exists ? PickerText(ov, "boot.found", "Found") : PickerText(ov, "boot.missing", "Missing");
     const float size = f * kBadgeEm;
     const float w = MeasureStatusBadge(c, text, size);
     const float h = (MeasureUIText(c, text, size, ui_theme, true).y) + (size * kBadgeHeightScale);
@@ -774,9 +993,9 @@ void DrawRecentItem(const ui::Canvas& c, const ui::Rect& rect, const BootDiscEnt
     const bool hovered = rect.Contains(in.mouse_pos);
     DrawUIBox(c, rect, ui_theme, 1.0F, f * kRadiusEm, focused || hovered);
     const float pad = f * kRecentPadEm;
-    DrawRecentBadge(c, {rect.x1 - pad, rect.y1 - (f * kBadgeEm * kDouble)}, entry.exists, ui_theme,
-                    f);
-    const float max_w = rect.W() - (pad * kDouble) - (f * 5.2F);
+    DrawRecentBadge(c, {rect.x1 - pad, rect.y1 - (f * kBadgeEm * kDouble)}, entry.exists, ov,
+                    ui_theme, f);
+    const float max_w = std::max(f, rect.W() - (pad * kDouble) - (f * 5.2F));
     const std::string name = FitUIText(c, entry.label, f * kSmallEm, max_w, ui_theme, true);
     DrawUIText(c, {rect.x0 + pad, rect.y0 + pad}, f * kSmallEm, ui_theme.text_primary, 1.0F, name,
                ui_theme, true);
@@ -784,8 +1003,7 @@ void DrawRecentItem(const ui::Canvas& c, const ui::Rect& rect, const BootDiscEnt
            {rect.x0 + pad, rect.y0 + pad,
             rect.x0 + pad + MeasureUIText(c, name, f * kSmallEm, ui_theme, true).x,
             rect.y0 + pad + (f * kSmallEm)});
-    const std::string detail =
-        FitUIText(c, entry.detail, f * kSmallEm, rect.W() - (pad * kDouble), ui_theme);
+    const std::string detail = FitUIText(c, entry.detail, f * kSmallEm, max_w, ui_theme);
     DrawUIText(c, {rect.x0 + pad, rect.y0 + pad + (f * kSmallEm * kLabelDetailLineEm)},
                f * kSmallEm, ui_theme.text_secondary, 1.0F, detail, ui_theme);
     if (focused)
@@ -797,7 +1015,8 @@ void DrawRecentItem(const ui::Canvas& c, const ui::Rect& rect, const BootDiscEnt
 }
 
 void DrawPickerRecents(const ui::Canvas& c, const PickerLayout& lay, const PickerControls& controls,
-                       OverlayState& ov, const theme::UITheme& ui_theme, float f)
+                       OverlayState& ov, const theme::UITheme& ui_theme, float f,
+                       bool pointer_moved)
 {
     DrawUIBox(c, lay.recent_area, ui_theme, 1.0F, f * kRadiusEm, false);
     const float pad = f * kRecentPadEm;
@@ -826,10 +1045,14 @@ void DrawPickerRecents(const ui::Canvas& c, const PickerLayout& lay, const Picke
     {
         const std::size_t control_index = controls.action_count + i;
         const ui::Rect& rect = lay.recent_rects[i];
-        DrawRecentItem(c, rect, ov.boot.recent_discs[i], i, control_index, ov, ui_theme, f);
-        if (rect.Contains(in.mouse_pos) && in.mouse_left_clicked)
+        const bool hovered = rect.Contains(in.mouse_pos);
+        if (hovered && !ov.boot.editing_path && (pointer_moved || in.mouse_left_clicked))
         {
             ov.boot.picker_focus = static_cast<int>(control_index);
+        }
+        DrawRecentItem(c, rect, ov.boot.recent_discs[i], i, control_index, ov, ui_theme, f);
+        if (hovered && in.mouse_left_clicked && control_index < controls.items.size())
+        {
             RunPickerControl(ov, controls.items[control_index]);
         }
     }
@@ -838,10 +1061,20 @@ void DrawPickerRecents(const ui::Canvas& c, const PickerLayout& lay, const Picke
 void DrawPickerFooter(const ui::Canvas& c, const ui::Rect& area, OverlayState& ov,
                       const theme::UITheme& ui_theme, float f)
 {
-    const std::string status =
-        ov.boot.editing_path
-            ? PickerText(ov, "boot.footer_path", "Enter confirms • Esc returns")
-            : PickerText(ov, "boot.footer_status", "Mouse, keyboard or controller");
+    const bool editing = ov.boot.editing_path;
+    const bool success = ov.boot.validation == BootValidationKind::Success;
+    std::span<const ui::HintSpec> hints = ui::kPickerHints;
+    std::string status = PickerText(ov, "boot.footer_status", "Mouse, keyboard or controller");
+    if (editing)
+    {
+        hints = ui::kPickerPathHints;
+        status = PickerText(ov, "boot.footer_path", "Type or paste a disc path");
+    }
+    else if (success)
+    {
+        hints = ui::kPickerSuccessHints;
+        status = PickerText(ov, "boot.footer_ready", "Valid disc ready");
+    }
     DrawFooterHintBar(c,
                       {.area = area,
                        .font = f * kFooterFontEm,
@@ -849,11 +1082,115 @@ void DrawPickerFooter(const ui::Canvas& c, const ui::Rect& area, OverlayState& o
                        .status_font = f * kFooterFontEm,
                        .alpha = 1.0F,
                        .pad = f * kRecentPadEm,
-                       .hints = ui::kPickerHints,
+                       .hints = hints,
                        .status = status,
                        .probe_name = "boot-footer",
                        .draw_box = true},
                       ActiveDevice(ov), ov.bindings, ui_theme);
+}
+
+struct AccessibilitySheetLayout
+{
+    std::string title;
+    std::vector<std::string> help_lines;
+    ButtonRows rows;
+    ui::Rect card;
+    float pad = 0.0F;
+    float gap = 0.0F;
+    float title_size = 0.0F;
+    float help_size = 0.0F;
+    float footer_h = 0.0F;
+};
+
+AccessibilitySheetLayout LayoutAccessibilitySheet(const ui::Canvas& c, const OverlayState& ov,
+                                                  const PickerControls& controls,
+                                                  const theme::UITheme& ui_theme, float f)
+{
+    AccessibilitySheetLayout lay;
+    const ui::UIFrame frame = c.Frame();
+    const float margin = f * kMarginEm;
+    lay.pad = f * kPadEm;
+    lay.gap = f * kGapEm;
+    const ui::Rect safe = frame.Safe();
+    const float card_w =
+        std::min(std::max(1.0F, safe.W() - (margin * kDouble)), c.Px(kSheetMaxWidthPx));
+    const float inner_w = std::max(1.0F, card_w - (lay.pad * kDouble));
+    lay.title = PickerText(ov, "boot.accessibility_title", "Accessibility");
+    const std::string help =
+        PickerText(ov, "boot.accessibility_help",
+                   "Choose a comfort preset for this setup; you can change it and related "
+                   "settings later in Settings > Accessibility.");
+    lay.help_lines = WrapStatusLines(c, help, f * kSmallEm, inner_w);
+    lay.title_size = f * kHeadingEm;
+    const float title_step = MeasureUIText(c, lay.title, lay.title_size, ui_theme, true).y +
+                             (lay.title_size * kLineGapEm);
+    lay.help_size = f * kSmallEm;
+    const float help_step =
+        MeasureUIText(c, "Ag", lay.help_size, ui_theme).y + (lay.help_size * kLineGapEm);
+    lay.rows = LayoutActionButtons(c, controls, 0.0F, 0.0F, inner_w, f);
+    lay.footer_h = f * kFooterHeightEm;
+    const float wanted_h = lay.pad + title_step +
+                           (static_cast<float>(lay.help_lines.size()) * help_step) + lay.gap +
+                           lay.rows.height + lay.gap + lay.footer_h + lay.pad;
+    const float max_h = std::max(1.0F, safe.H() - (margin * kDouble));
+    const float card_h = std::min(wanted_h, max_h);
+    const float card_x0 = safe.x0 + ((safe.W() - card_w) * kHalf);
+    const float card_y0 = safe.y0 + ((safe.H() - card_h) * kHalf);
+    lay.card = {card_x0, card_y0, card_x0 + card_w, card_y0 + card_h};
+    return lay;
+}
+
+void DrawAccessibilitySheetFooter(const ui::Canvas& c, OverlayState& ov, const ui::Rect& footer,
+                                  const theme::UITheme& ui_theme, float f)
+{
+    const std::string status =
+        ov.boot.accessibility_status.empty()
+            ? PickerText(ov, "boot.accessibility_footer", "Changes save automatically")
+            : ov.boot.accessibility_status;
+    DrawFooterHintBar(c,
+                      {.area = footer,
+                       .font = f * kFooterFontEm,
+                       .hint_font = f * kFooterFontEm,
+                       .status_font = f * kFooterFontEm,
+                       .alpha = 1.0F,
+                       .pad = f * kRecentPadEm,
+                       .hints = ui::kPickerSheetHints,
+                       .status = status,
+                       .probe_name = "accessibility-footer",
+                       .draw_box = true},
+                      ActiveDevice(ov), ov.bindings, ui_theme);
+}
+
+void DrawAccessibilitySheet(const ui::Canvas& c, OverlayState& ov, const theme::UITheme& ui_theme,
+                            const PickerControls& controls, float f, bool pointer_moved)
+{
+    const AccessibilitySheetLayout sheet = LayoutAccessibilitySheet(c, ov, controls, ui_theme, f);
+    DrawPickerBackdrop(c, ui_theme);
+    ui::DrawThemedPanel(c, sheet.card, ui_theme, 1.0F, f * kRadiusEm);
+    c.Note(ui::ProbeKind::Region, "accessibility-card", sheet.card);
+    float y = sheet.card.y0 + sheet.pad;
+    DrawTextLine(c, {sheet.card.x0 + sheet.pad, y, sheet.card.x1 - sheet.pad, sheet.card.y1}, y,
+                 sheet.title, sheet.title_size, ui_theme.accent, ui_theme, true,
+                 "accessibility-heading");
+    for (const std::string& line : sheet.help_lines)
+    {
+        DrawTextLine(c, {sheet.card.x0 + sheet.pad, y, sheet.card.x1 - sheet.pad, sheet.card.y1}, y,
+                     line, sheet.help_size, ui_theme.text_secondary, ui_theme, false, nullptr);
+    }
+    y += sheet.gap;
+    PickerLayout lay;
+    lay.action_rects = sheet.rows.rects;
+    for (ui::Rect& rect : lay.action_rects)
+    {
+        rect = {rect.x0 + sheet.card.x0 + sheet.pad, rect.y0 + y,
+                rect.x1 + sheet.card.x0 + sheet.pad, rect.y1 + y};
+    }
+    DrawPickerActions(c, lay, controls, ov, ui_theme, f, pointer_moved);
+    y += sheet.rows.height + sheet.gap;
+    const ui::Rect footer{
+        sheet.card.x0 + sheet.pad, std::min(y, sheet.card.y1 - sheet.footer_h - sheet.pad),
+        sheet.card.x1 - sheet.pad, std::min(y + sheet.footer_h, sheet.card.y1 - sheet.pad)};
+    DrawAccessibilitySheetFooter(c, ov, footer, ui_theme, f);
 }
 
 } // namespace
@@ -875,6 +1212,11 @@ void OpenDiscPickerDialog(OverlayState& ov, bool folder)
 
 void DismissBootPrompt(OverlayState& ov)
 {
+    if (ov.boot.accessibility_open)
+    {
+        SetAccessibilitySheet(ov, false);
+        return;
+    }
     SetPathInputActive(ov, false);
     ov.boot.drag_over = false;
     if (ov.boot.validation == BootValidationKind::Success && !ov.boot.validated_path.empty())
@@ -1007,7 +1349,7 @@ void PopulateDiscPicker(OverlayState& ov, const machine::Game& game, const Setti
 
 void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
 {
-    if (ov.boot_phase != BootPhase::Picker)
+    if (ov.boot_phase != BootPhase::Picker || ov.boot.accessibility_open)
     {
         return;
     }
@@ -1026,6 +1368,29 @@ void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
     else if (key.key == SDLK_F)
     {
         OpenDiscPickerDialog(ov, true);
+    }
+}
+
+void SetDiscPickerPathInput(OverlayState& ov, bool active)
+{
+    SetPathInputActive(ov, active);
+}
+
+void HandleDiscPickerPathPad(OverlayState& ov, std::uint16_t fired)
+{
+    if (!ov.boot.editing_path)
+    {
+        return;
+    }
+    if ((fired & ui::Bit(ui::NavKey::Back)) != 0U)
+    {
+        SetPathInputActive(ov, false);
+        return;
+    }
+    if ((fired & ui::Bit(ui::NavKey::Confirm)) != 0U && !ov.boot.path_input.empty())
+    {
+        const std::scoped_lock lock(ov.boot.dialog_mutex);
+        ov.boot.pending_path = ov.boot.path_input;
     }
 }
 
@@ -1091,27 +1456,31 @@ void DrawDiscPickerFrame(OverlayState& ov)
     DrawDiscPickerFrame(ov, c);
 }
 
-void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c,
-                         const theme::UITheme* theme_override)
+void ClampPickerFocus(OverlayState& ov, const PickerControls& controls)
 {
-    StepDiscPickerTextInput(ov);
-    const PickerControls controls = BuildPickerControls(ov);
-    if (!controls.items.empty())
+    if (controls.items.empty())
     {
-        ov.boot.picker_focus =
-            core::Clamp(ov.boot.picker_focus, 0, static_cast<int>(controls.items.size()) - 1);
+        return;
     }
-    ApplyPickerNav(ov, controls);
-    const theme::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
+    ov.boot.picker_focus =
+        core::Clamp(ov.boot.picker_focus, 0, static_cast<int>(controls.items.size()) - 1);
+}
+
+void DrawPickerMainFrame(OverlayState& ov, const ui::Canvas& c, const theme::UITheme& ui_theme,
+                         float f, const PickerControls& controls, const ui::InputState& in,
+                         bool pointer_moved)
+{
     const ui::UIFrame frame = c.Frame();
-    const float f = c.Px(kFontPx);
     const float pad = f * kPadEm;
     DrawPickerBackdrop(c, ui_theme);
     const ui::Rect safe = frame.Safe();
     const float margin = f * kMarginEm;
+    const float gap = f * kGapEm;
     const float card_w =
         std::min(std::max(1.0F, safe.W() - (margin * kDouble)), c.Px(kCardMaxWidthPx));
-    const float left_w = (card_w - (pad * kDouble) - (f * kGapEm)) * 0.56F;
+    const float body_w = std::max(1.0F, card_w - (pad * kDouble));
+    const float left_w =
+        body_w >= c.Px(kWideThresholdPx) ? ((body_w - gap) * kLeftColumnFrac) : body_w;
     const std::vector<std::string> status_lines =
         ov.boot.validation == BootValidationKind::None
             ? std::vector<std::string>{}
@@ -1122,7 +1491,7 @@ void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c,
     c.Note(ui::ProbeKind::Region, "boot-card", lay.card);
     DrawPickerIntro(c, lay.intro, ov, ui_theme, f);
     DrawPickerDropZone(c, lay.dropzone, ov, ui_theme, f);
-    DrawPickerActions(c, lay, controls, ov, ui_theme, f);
+    DrawPickerActions(c, lay, controls, ov, ui_theme, f, pointer_moved);
     if (!lay.path.Empty())
     {
         DrawPickerPathBox(c, lay.path, ov, ui_theme, f);
@@ -1131,13 +1500,42 @@ void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c,
     {
         DrawPickerStatus(c, lay.status, ov, status_lines, ui_theme, f);
     }
-    DrawPickerRecents(c, lay, controls, ov, ui_theme, f);
+    DrawPickerRecents(c, lay, controls, ov, ui_theme, f, pointer_moved);
     DrawPickerFooter(c, lay.footer, ov, ui_theme, f);
-    const ui::InputState in = c.Input();
-    if (!ov.boot.drag_over && in.mouse_left_clicked && lay.dropzone.Contains(in.mouse_pos))
+    if (!ov.boot.drag_over && !ov.boot.editing_path && in.mouse_left_clicked &&
+        lay.dropzone.Contains(in.mouse_pos))
     {
         OpenDiscPickerDialog(ov, false);
     }
+}
+
+void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c,
+                         const theme::UITheme* theme_override)
+{
+    StepDiscPickerTextInput(ov);
+    const bool sheet_before = ov.boot.accessibility_open;
+    const PickerControls controls = BuildPickerControls(ov);
+    ClampPickerFocus(ov, controls);
+    ApplyPickerNav(ov, controls);
+    const ui::InputState in = c.Input();
+    const bool pointer_moved =
+        in.mouse_pos.x != ov.boot.picker_pointer.x || in.mouse_pos.y != ov.boot.picker_pointer.y;
+    ov.boot.picker_pointer = in.mouse_pos;
+    const theme::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
+    const float f = c.Px(kFontPx);
+    if (ov.boot.accessibility_open)
+    {
+        const PickerControls sheet_controls = BuildPickerControls(ov);
+        ClampPickerFocus(ov, sheet_controls);
+        DrawAccessibilitySheet(c, ov, ui_theme, sheet_controls, f, pointer_moved);
+        return;
+    }
+    const PickerControls main_controls = sheet_before ? BuildPickerControls(ov) : controls;
+    if (sheet_before)
+    {
+        ClampPickerFocus(ov, main_controls);
+    }
+    DrawPickerMainFrame(ov, c, ui_theme, f, main_controls, in, pointer_moved);
 }
 
 } // namespace engine::overlay_detail

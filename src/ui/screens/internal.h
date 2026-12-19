@@ -80,6 +80,10 @@ struct BootPromptState
     const DiscCheck* check = nullptr;
     int focused_btn = 0;
     int picker_focus = 0;
+    ui::Vec2 picker_pointer{-1.0F, -1.0F};
+    bool accessibility_open = false;
+    int accessibility_return_focus = 0;
+    std::string accessibility_status;
     bool editing_path = false;
     bool drag_over = false;
     std::string path_input;
@@ -144,6 +148,7 @@ struct UpdatePromptState
     bool later_dismissed = false;
     int focused_button = 0;
     int progress_focus = 0;
+    ui::Vec2 pointer{-1.0F, -1.0F};
 };
 
 struct OverlayState
@@ -367,6 +372,8 @@ void OpenDiscPickerDialog(OverlayState& ov, bool folder);
 void DismissBootPrompt(OverlayState& ov);
 void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key);
 void HandleDiscPickerDrop(OverlayState& ov, const SDL_Event& event);
+void SetDiscPickerPathInput(OverlayState& ov, bool active);
+void HandleDiscPickerPathPad(OverlayState& ov, std::uint16_t fired);
 [[nodiscard]] bool TryAcceptPendingBootDisc(OverlayState& ov);
 void PopulateDiscPicker(OverlayState& ov, const machine::Game& game, const Settings* settings);
 [[nodiscard]] bool UpdateCardVisible(const OverlayState& ov) noexcept;
