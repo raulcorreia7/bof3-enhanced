@@ -10,6 +10,15 @@ files. The download contains the port and its documentation.
 [Gamers](#gamers) · [Modders](#modders) · [Developers](#developers) · [Requirements](#requirements)
 · [Docs](#docs)
 
+## Video
+
+[![Breath of Fire 3 - Enhanced video thumbnail](docs/assets/youtube-enhanced.jpg)](https://www.youtube.com/watch?v=ez_YCtzMjKQ)
+
+Watch [Breath of Fire 3 - Enhanced](https://www.youtube.com/watch?v=ez_YCtzMjKQ) on YouTube: a
+native PC port of *Breath of Fire III* built from the matching PlayStation decompilation, with
+widescreen, filters, a settings overlay, and data packs. (Thumbnail from the YouTube video,
+retrieved 2026-12-19.)
+
 ## Quick start
 
 1. Get the **Enhanced** archive for your operating system and CPU from the
