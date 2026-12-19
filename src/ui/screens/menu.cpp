@@ -1,6 +1,7 @@
 #include "ui/screens/menu.h"
 
 #include "base/math.h"
+#include "engine/diagnostics/build_info.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "runtime/ui_skin.h"
@@ -2282,6 +2283,7 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
     const std::size_t count = SetMenuFooterHints(hints, model, ctx.focus, st, device);
     LocalizeFooterHints(ctx, std::span(hints).first(count));
     const bool gs = ctx.theme.HasGameStyle();
+    const std::string version_status = std::string("v") + engine::GetBuildInfo().version;
     DrawFooterHintBar(ctx.canvas,
                       FooterHintBarSpec{
                           .area = lay.footer,
@@ -2291,7 +2293,7 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
                           .alpha = ctx.alpha,
                           .pad = 0.0F,
                           .hints = std::span(hints).first(count),
-                          .status = {},
+                          .status = version_status,
                           .probe_name = "menu-footer",
                           .draw_box = true,
                       },
