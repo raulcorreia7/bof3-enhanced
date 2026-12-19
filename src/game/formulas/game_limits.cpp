@@ -4,6 +4,7 @@
 
 #include "game_canonical.h"
 
+#include <cstdint>
 #include <limits>
 #include <string_view>
 

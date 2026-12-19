@@ -146,6 +146,11 @@ int32_t ClampI64ToI32(int64_t value, int32_t low, int32_t high)
     return static_cast<int32_t>(std::clamp<int64_t>(value, low, high));
 }
 
+template <typename T> bool InRange(T value, T low, T high)
+{
+    return value >= low && value <= high;
+}
+
 void SetRule(CalcScaleRule* rule, int enabled, int32_t base_percent, CalcSource source1,
              int32_t per1, CalcSource source2, int32_t per2, int32_t min_percent,
              int32_t max_percent, int32_t soft_cap, int32_t post_cap_efficiency)
@@ -172,21 +177,37 @@ void SetRegenRule(CalcRegenRule* rule, int enabled, int32_t interval_steps,
     rule->min_flat = min_flat;
 }
 
-void SetVanillaIntRule(CalcScaleRule* rule, int32_t full_percent, int32_t stat_cap)
+void SetVanillaIntRule(CalcScaleRule* rule, int32_t vanilla, int32_t stat_cap)
 {
     /* The retail engine's magic and heal formulas multiply by (Intelligence + 100) percent. */
-    SetRule(rule, 1, full_percent, CALC_SOURCE_INTELLIGENCE, full_percent, CALC_SOURCE_NONE, kZero,
+    SetRule(rule, 1, vanilla, CALC_SOURCE_INTELLIGENCE, vanilla, CALC_SOURCE_NONE, kZero,
             kNeutralRuleMinPercent, kNeutralRuleMaxPercent, stat_cap, kFullEfficiencyPct);
 }
 
-void LoadRetail(CalcRules* rules)
+void LoadRetailScaling(CalcRules* rules, int32_t full, int32_t stat_cap)
 {
-    *rules = CalcRules{};
-    rules->version = CALC_RULES_VERSION;
-    const int32_t full = GameCanonicalPercentFull();
-    const int32_t hp_cap = GameLimitDefault(GAME_LIMIT_HP);
-    const int32_t ap_cap = GameLimitDefault(GAME_LIMIT_AP);
-    const int32_t stat_cap = GameLimitDefault(GAME_LIMIT_STAT);
+    const CalcScaleRule neutral = {.enabled = 1,
+                                   .base_percent = full,
+                                   .terms = {{CALC_SOURCE_NONE, kZero},
+                                             {CALC_SOURCE_NONE, kZero},
+                                             {CALC_SOURCE_NONE, kZero},
+                                             {CALC_SOURCE_NONE, kZero}},
+                                   .min_percent = kNeutralRuleMinPercent,
+                                   .max_percent = kNeutralRuleMaxPercent,
+                                   .source_soft_cap = stat_cap,
+                                   .post_cap_efficiency_pct = kFullEfficiencyPct};
+    for (CalcScaleRule& rule : rules->scaling)
+    {
+        rule = neutral;
+    }
+    SetVanillaIntRule(&rules->scaling[CALC_VALUE_MAGIC_ATTACK], full, stat_cap);
+    SetVanillaIntRule(&rules->scaling[CALC_VALUE_HEAL], full, stat_cap);
+    SetVanillaIntRule(&rules->scaling[CALC_VALUE_DRAGON], full, stat_cap);
+}
+
+void LoadRetailRules(CalcRules* rules, int32_t full, int32_t hp_cap, int32_t ap_cap,
+                     int32_t stat_cap)
+{
     rules->levels = CalcLevelRules{
         .max_level = GameLimitDefault(GAME_LIMIT_LEVEL),
         .exp_ceiling = static_cast<uint32_t>(GameLimitDefault(GAME_LIMIT_EXP)),
@@ -198,25 +219,7 @@ void LoadRetail(CalcRules* rules)
         .past_table_exp_base = kPastTableExpBaseDefault,
         .past_table_exp_step = kPastTableExpStepTuning,
     };
-
-    const CalcScaleRule neutral = {.enabled = 1,
-                                   .base_percent = full,
-                                   .terms = {{CALC_SOURCE_NONE, kZero},
-                                             {CALC_SOURCE_NONE, kZero},
-                                             {CALC_SOURCE_NONE, kZero},
-                                             {CALC_SOURCE_NONE, kZero}},
-                                   .min_percent = kNeutralRuleMinPercent,
-                                   .max_percent = kNeutralRuleMaxPercent,
-                                   .source_soft_cap = stat_cap,
-                                   .post_cap_efficiency_pct = kFullEfficiencyPct};
-    for (int i = 0; i < CALC_VALUE_COUNT; ++i)
-    {
-        rules->scaling[i] = neutral;
-    }
-    SetVanillaIntRule(&rules->scaling[CALC_VALUE_MAGIC_ATTACK], full, stat_cap);
-    SetVanillaIntRule(&rules->scaling[CALC_VALUE_HEAL], full, stat_cap);
-    SetVanillaIntRule(&rules->scaling[CALC_VALUE_DRAGON], full, stat_cap);
-
+    LoadRetailScaling(rules, full, stat_cap);
     rules->regen.hp = CalcRegenRule{0, 1, kZero, kZero};
     rules->regen.ap = CalcRegenRule{0, 1, kZero, kZero};
     rules->chance = CalcChanceRules{0, 0, 0, 0, 0, 0, 0};
@@ -231,6 +234,17 @@ void LoadRetail(CalcRules* rules)
         .enforce_no_arbitrage = 1,
         .encounter_rate_percent = full,
     };
+}
+
+void LoadRetail(CalcRules* rules)
+{
+    *rules = CalcRules{};
+    rules->version = CALC_RULES_VERSION;
+    const int32_t full = GameCanonicalPercentFull();
+    const int32_t hp_cap = GameLimitDefault(GAME_LIMIT_HP);
+    const int32_t ap_cap = GameLimitDefault(GAME_LIMIT_AP);
+    const int32_t stat_cap = GameLimitDefault(GAME_LIMIT_STAT);
+    LoadRetailRules(rules, full, hp_cap, ap_cap, stat_cap);
 }
 
 void LoadBalanced(CalcRules* rules)
@@ -263,20 +277,18 @@ void LoadBalanced(CalcRules* rules)
     rules->economy.enforce_no_arbitrage = 1;
 }
 
-void LoadExtended(CalcRules* rules)
+void LoadExtendedLevels(CalcRules* rules)
 {
-    LoadBalanced(rules);
-    const int32_t full = GameCanonicalPercentFull();
-    const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
-    const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
-    const int32_t bp_two_percent = 2 * bp_one_percent;
     rules->levels.max_level = kExtendedMaxLevel;
     rules->levels.exp_ceiling = kExtendedExpCeiling;
     rules->levels.post_cap_efficiency_pct = kExtendedPostCapEfficiencyPct;
     rules->levels.stat_hard_cap = kExtendedStatHardCap;
     rules->levels.hp_cap = kExtendedStatHardCap;
     rules->levels.ap_cap = kExtendedStatHardCap;
+}
 
+void LoadExtendedAffinityScaling(CalcRules* rules, int32_t full)
+{
     for (const CalcValue value : {CALC_VALUE_MAGIC_ATTACK, CALC_VALUE_HEAL, CALC_VALUE_DRAGON})
     {
         SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE, full, CALC_SOURCE_NONE,
@@ -290,6 +302,10 @@ void LoadExtended(CalcRules* rules)
                 kExtendedRuleMinPercent, kExtendedControlMaxPercent, kBalancedIntSoftCap,
                 kExtendedPostCapIntEfficiencyPct);
     }
+}
+
+void LoadExtendedSupportScaling(CalcRules* rules, int32_t full, int32_t neutral_cap)
+{
     SetRule(&rules->scaling[CALC_VALUE_DRAIN_HP], 1, full, CALC_SOURCE_INTELLIGENCE,
             kExtendedDrainHpIntPer100, CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent,
             kExtendedDrainHpMaxPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
@@ -311,8 +327,13 @@ void LoadExtended(CalcRules* rules)
     SetRule(&rules->scaling[CALC_VALUE_REVIVE], 1, full, CALC_SOURCE_INTELLIGENCE, kReviveIntPer100,
             CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent, kReviveMaxPercent,
             kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
+}
 
-    SetRegenRule(&rules->regen.hp, 1, kExtendedHpRegenIntervalSteps, bp_two_percent, kRegenMinFlat);
+void LoadExtendedRecovery(CalcRules* rules, int32_t full)
+{
+    const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
+    SetRegenRule(&rules->regen.hp, 1, kExtendedHpRegenIntervalSteps, 2 * bp_one_percent,
+                 kRegenMinFlat);
     SetRegenRule(&rules->regen.ap, 1, kExtendedApRegenIntervalSteps, bp_one_percent, kRegenMinFlat);
     rules->chance = CalcChanceRules{kExtendedDropPityStep,     kExtendedDropPityMaxMisses,
                                     kExtendedStealPityStep,    kExtendedStealPityMaxMisses,
@@ -320,40 +341,53 @@ void LoadExtended(CalcRules* rules)
                                     kEscapeDoubleChanceEnabled};
 }
 
-void LoadUnbounded(CalcRules* rules)
+void LoadExtended(CalcRules* rules)
 {
-    LoadExtended(rules);
+    LoadBalanced(rules);
     const int32_t full = GameCanonicalPercentFull();
     const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
-    const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
-    const int32_t bp_two_percent = 2 * bp_one_percent;
-    const int32_t bp_five_percent = 5 * bp_one_percent;
+    LoadExtendedLevels(rules);
+    LoadExtendedAffinityScaling(rules, full);
+    LoadExtendedSupportScaling(rules, full, neutral_cap);
+    LoadExtendedRecovery(rules, full);
+}
+
+void LoadUnboundedLevels(CalcRules* rules)
+{
     rules->levels.max_level = kUnboundedMaxLevel;
     rules->levels.exp_ceiling = kUnboundedExpCeiling;
     rules->levels.post_cap_efficiency_pct = kUnboundedPostCapEfficiencyPct;
     rules->levels.stat_hard_cap = kUnboundedStatHardCap;
     rules->levels.hp_cap = kUnboundedHpCap;
     rules->levels.ap_cap = kUnboundedApCap;
+}
 
+void LoadUnboundedAffinityScaling(CalcRules* rules, int32_t full)
+{
     for (const CalcValue value : {CALC_VALUE_MAGIC_ATTACK, CALC_VALUE_HEAL, CALC_VALUE_DRAGON})
     {
         SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE, full, CALC_SOURCE_LEVEL,
-                kLevelPer100Ten, kUnboundedMinPercent, kUnboundedAttackMaxPercent, neutral_cap,
-                kUnboundedPostCapEfficiencyPct);
+                kLevelPer100Ten, kUnboundedMinPercent, kUnboundedAttackMaxPercent,
+                GameLimitDefault(GAME_LIMIT_STAT), kUnboundedPostCapEfficiencyPct);
     }
     for (const CalcValue value : {CALC_VALUE_STATUS, CALC_VALUE_STAT_CHANGE})
     {
         SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE,
                 kUnboundedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five,
-                kUnboundedMinPercent, kUnboundedControlMaxPercent, neutral_cap,
-                kUnboundedPostCapEfficiencyPct);
+                kUnboundedMinPercent, kUnboundedControlMaxPercent,
+                GameLimitDefault(GAME_LIMIT_STAT), kUnboundedPostCapEfficiencyPct);
     }
+    const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
     SetRule(&rules->scaling[CALC_VALUE_DRAIN_HP], 1, full, CALC_SOURCE_INTELLIGENCE,
             kUnboundedDrainHpIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kUnboundedMinPercent,
             kUnboundedDrainHpMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
     SetRule(&rules->scaling[CALC_VALUE_DRAIN_AP], 1, full, CALC_SOURCE_INTELLIGENCE,
             kDrainApIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kUnboundedMinPercent,
             kUnboundedDrainApMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
+}
+
+void LoadUnboundedSupportScaling(CalcRules* rules, int32_t full, int32_t neutral_cap)
+{
     SetRule(&rules->scaling[CALC_VALUE_PERCENT_HP], 1, full, CALC_SOURCE_LEVEL, kLevelPer100Ten,
             CALC_SOURCE_NONE, kZero, kUnboundedMinPercent, kUnboundedPercentHpMaxPercent,
             neutral_cap, kUnboundedPostCapEfficiencyPct);
@@ -376,7 +410,13 @@ void LoadUnbounded(CalcRules* rules)
                 kControlNeutralMinPercent, kControlNeutralMaxPercent, neutral_cap,
                 kFullEfficiencyPct);
     }
+}
 
+void LoadUnboundedRecovery(CalcRules* rules, int32_t full)
+{
+    const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
+    const int32_t bp_two_percent = 2 * bp_one_percent;
+    const int32_t bp_five_percent = 5 * bp_one_percent;
     SetRegenRule(&rules->regen.hp, 1, kUnboundedHpRegenIntervalSteps, bp_five_percent,
                  kRegenMinFlat);
     SetRegenRule(&rules->regen.ap, 1, kUnboundedApRegenIntervalSteps, bp_two_percent,
@@ -385,6 +425,17 @@ void LoadUnbounded(CalcRules* rules)
                                     kUnboundedStealPityStep,   kUnboundedStealPityMaxMisses,
                                     kLearnPityShiftStep,       kUnboundedLearnPityMaxShift,
                                     kEscapeDoubleChanceEnabled};
+}
+
+void LoadUnbounded(CalcRules* rules)
+{
+    LoadExtended(rules);
+    const int32_t full = GameCanonicalPercentFull();
+    const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
+    LoadUnboundedLevels(rules);
+    LoadUnboundedAffinityScaling(rules, full);
+    LoadUnboundedSupportScaling(rules, full, neutral_cap);
+    LoadUnboundedRecovery(rules, full);
 }
 
 } // namespace
@@ -451,15 +502,11 @@ const char* CalcPresetDescription(CalcPreset preset)
     }
 }
 
-void CalcRulesNormalize(CalcRules* rules)
+namespace
 {
-    if (rules == nullptr)
-    {
-        return;
-    }
-    rules->version = CALC_RULES_VERSION;
-    const int32_t zenny_schema_max = ZennySchemaMax();
-    CalcLevelRules* lv = &rules->levels;
+
+void NormalizeLevels(CalcLevelRules* lv)
+{
     lv->max_level = ClampI32(lv->max_level, kLevelSchemaMin, kLevelSchemaMax);
     lv->exp_ceiling = static_cast<uint32_t>(ClampI64ToI32(
         (int64_t)lv->exp_ceiling, (int32_t)kExpCeilingSchemaMin, (int32_t)kExpCeilingSchemaMax));
@@ -473,49 +520,55 @@ void CalcRulesNormalize(CalcRules* rules)
     {
         lv->past_table_exp_base = kPastTableExpBaseDefault;
     }
-    if (lv->past_table_exp_base > kPastTableExpComponentSchemaMax)
-    {
-        lv->past_table_exp_base = kPastTableExpComponentSchemaMax;
-    }
-    if (lv->past_table_exp_step > kPastTableExpComponentSchemaMax)
-    {
-        lv->past_table_exp_step = kPastTableExpComponentSchemaMax;
-    }
+    lv->past_table_exp_base = std::min(lv->past_table_exp_base, kPastTableExpComponentSchemaMax);
+    lv->past_table_exp_step = std::min(lv->past_table_exp_step, kPastTableExpComponentSchemaMax);
+}
 
-    for (int i = 0; i < CALC_VALUE_COUNT; ++i)
+void NormalizeScalingRule(CalcScaleRule* rule)
+{
+    rule->enabled = rule->enabled != 0 ? 1 : 0;
+    rule->base_percent = ClampI32(rule->base_percent, 0, kRulePercentSchemaMax);
+    for (CalcScaleTerm& term : rule->terms)
     {
-        CalcScaleRule* rule = &rules->scaling[i];
-        rule->enabled = rule->enabled != 0 ? 1 : 0;
-        rule->base_percent = ClampI32(rule->base_percent, 0, kRulePercentSchemaMax);
-        for (int t = 0; t < CALC_SCALE_MAX_TERMS; ++t)
+        if (term.source >= static_cast<uint8_t>(CALC_SOURCE_COUNT))
         {
-            if (rule->terms[t].source >= static_cast<uint8_t>(CALC_SOURCE_COUNT))
-            {
-                rule->terms[t].source = static_cast<uint8_t>(CALC_SOURCE_NONE);
-                rule->terms[t].per_100_source = kZero;
-            }
-            rule->terms[t].per_100_source = ClampI32(
-                rule->terms[t].per_100_source, -kTermPer100SchemaLimit, kTermPer100SchemaLimit);
+            term.source = static_cast<uint8_t>(CALC_SOURCE_NONE);
+            term.per_100_source = kZero;
         }
-        rule->min_percent =
-            ClampI32(rule->min_percent, kRuleMinPercentSchemaMin, kRulePercentSchemaMax);
-        rule->max_percent = ClampI32(rule->max_percent, rule->min_percent, kRulePercentSchemaMax);
-        rule->source_soft_cap =
-            ClampI32(rule->source_soft_cap, kRuleSoftCapSchemaMin, kStatCapSchemaMax);
-        rule->post_cap_efficiency_pct =
-            ClampI32(rule->post_cap_efficiency_pct, kEfficiencySchemaMin, kEfficiencySchemaMax);
+        term.per_100_source =
+            ClampI32(term.per_100_source, -kTermPer100SchemaLimit, kTermPer100SchemaLimit);
     }
+    rule->min_percent =
+        ClampI32(rule->min_percent, kRuleMinPercentSchemaMin, kRulePercentSchemaMax);
+    rule->max_percent = ClampI32(rule->max_percent, rule->min_percent, kRulePercentSchemaMax);
+    rule->source_soft_cap =
+        ClampI32(rule->source_soft_cap, kRuleSoftCapSchemaMin, kStatCapSchemaMax);
+    rule->post_cap_efficiency_pct =
+        ClampI32(rule->post_cap_efficiency_pct, kEfficiencySchemaMin, kEfficiencySchemaMax);
+}
 
-    CalcRegenRule* regen[2] = {&rules->regen.hp, &rules->regen.ap};
-    for (CalcRegenRule* rule : regen)
+void NormalizeScaling(CalcRules* rules)
+{
+    for (CalcScaleRule& rule : rules->scaling)
+    {
+        NormalizeScalingRule(&rule);
+    }
+}
+
+void NormalizeRegen(CalcRegenRules* regen)
+{
+    CalcRegenRule* rules[2] = {&regen->hp, &regen->ap};
+    for (CalcRegenRule* rule : rules)
     {
         rule->enabled = rule->enabled != 0 ? 1 : 0;
         rule->interval_steps = ClampI32(rule->interval_steps, 1, kRegenIntervalSchemaMax);
         rule->rate_basis_points = ClampI32(rule->rate_basis_points, 0, kRegenRateBpSchemaMax);
         rule->min_flat = ClampI32(rule->min_flat, 0, kMinFlatSchemaMax);
     }
+}
 
-    CalcChanceRules* chance = &rules->chance;
+void NormalizeChance(CalcChanceRules* chance)
+{
     chance->drop_pity_step = ClampI32(chance->drop_pity_step, 0, kDropPityStepSchemaMax);
     chance->drop_pity_max_misses =
         ClampI32(chance->drop_pity_max_misses, 0, kPityMaxMissesSchemaMax);
@@ -527,8 +580,10 @@ void CalcRulesNormalize(CalcRules* rules)
     chance->learn_pity_max_shift = ClampI32(chance->learn_pity_max_shift, 0, kBitShiftSchemaMax);
     chance->escape_double_chance =
         ClampI32(chance->escape_double_chance, 0, kEscapeDoubleSchemaMax);
+}
 
-    CalcEconomyRules* ec = &rules->economy;
+void NormalizeEconomy(CalcEconomyRules* ec, int32_t zenny_schema_max)
+{
     ec->ap_cost_percent = ClampI32(ec->ap_cost_percent, 0, kApCostPercentSchemaMax);
     ec->dragon_ap_percent = ClampI32(ec->dragon_ap_percent, 0, kApCostPercentSchemaMax);
     ec->ap_cost_cap = ClampI32(ec->ap_cost_cap, 1, kApCostCapSchemaMax);
@@ -542,89 +597,114 @@ void CalcRulesNormalize(CalcRules* rules)
     ec->encounter_rate_percent = ClampI32(ec->encounter_rate_percent, 0, kEncounterRateSchemaMax);
 }
 
+} // namespace
+
+void CalcRulesNormalize(CalcRules* rules)
+{
+    if (rules == nullptr)
+    {
+        return;
+    }
+    rules->version = CALC_RULES_VERSION;
+    const int32_t zenny_schema_max = ZennySchemaMax();
+    NormalizeLevels(&rules->levels);
+    NormalizeScaling(rules);
+    NormalizeRegen(&rules->regen);
+    NormalizeChance(&rules->chance);
+    NormalizeEconomy(&rules->economy, zenny_schema_max);
+}
+
+namespace
+{
+
+bool ValidEnumFlag(int32_t value)
+{
+    return value == 0 || value == 1;
+}
+
+bool ValidLevels(const CalcLevelRules& lv)
+{
+    return InRange(lv.max_level, kLevelSchemaMin, kLevelSchemaMax) &&
+           InRange(lv.exp_ceiling, kExpCeilingSchemaMin, kExpCeilingSchemaMax) &&
+           InRange(lv.stat_soft_cap, kStatCapSchemaMin, kStatCapSchemaMax) &&
+           InRange(lv.post_cap_efficiency_pct, kEfficiencySchemaMin, kEfficiencySchemaMax) &&
+           lv.stat_hard_cap >= lv.stat_soft_cap &&
+           InRange(lv.stat_hard_cap, kStatCapSchemaMin, kStatCapSchemaMax) &&
+           InRange(lv.hp_cap, kHpCapSchemaMin, kStatCapSchemaMax) &&
+           InRange(lv.ap_cap, kApCapSchemaMin, kStatCapSchemaMax) && lv.past_table_exp_base >= 1U &&
+           lv.past_table_exp_base <= kPastTableExpComponentSchemaMax &&
+           lv.past_table_exp_step <= kPastTableExpComponentSchemaMax;
+}
+
+bool ValidScaleTerm(const CalcScaleTerm& term)
+{
+    return term.source < static_cast<uint8_t>(CALC_SOURCE_COUNT) &&
+           InRange(term.per_100_source, -kTermPer100SchemaLimit, kTermPer100SchemaLimit);
+}
+
+bool ValidScaleRule(const CalcScaleRule& rule)
+{
+    const bool fields_valid =
+        ValidEnumFlag(rule.enabled) && InRange(rule.base_percent, 0, kRulePercentSchemaMax) &&
+        InRange(rule.min_percent, kRuleMinPercentSchemaMin, kRulePercentSchemaMax) &&
+        InRange(rule.max_percent, rule.min_percent, kRulePercentSchemaMax) &&
+        InRange(rule.source_soft_cap, kRuleSoftCapSchemaMin, kStatCapSchemaMax) &&
+        InRange(rule.post_cap_efficiency_pct, kEfficiencySchemaMin, kEfficiencySchemaMax);
+    return fields_valid && std::ranges::all_of(rule.terms, ValidScaleTerm);
+}
+
+bool ValidRegenRule(const CalcRegenRule& rule)
+{
+    return ValidEnumFlag(rule.enabled) &&
+           InRange(rule.interval_steps, 1, kRegenIntervalSchemaMax) &&
+           InRange(rule.rate_basis_points, 0, kRegenRateBpSchemaMax) &&
+           InRange(rule.min_flat, 0, kMinFlatSchemaMax);
+}
+
+bool ValidRegen(const CalcRegenRules& regen)
+{
+    return ValidRegenRule(regen.hp) && ValidRegenRule(regen.ap);
+}
+
+bool ValidChance(const CalcChanceRules& chance)
+{
+    return InRange(chance.drop_pity_step, 0, kDropPityStepSchemaMax) &&
+           InRange(chance.drop_pity_max_misses, 0, kPityMaxMissesSchemaMax) &&
+           InRange(chance.steal_pity_step, 0, kStealPityStepSchemaMax) &&
+           InRange(chance.steal_pity_max_misses, 0, kPityMaxMissesSchemaMax) &&
+           InRange(chance.learn_pity_shift_step, 0, kLearnShiftStepSchemaMax) &&
+           InRange(chance.learn_pity_max_shift, 0, kBitShiftSchemaMax) &&
+           ValidEnumFlag(chance.escape_double_chance);
+}
+
+bool ValidEconomy(const CalcEconomyRules& ec, int32_t zenny_schema_max)
+{
+    return InRange(ec.ap_cost_percent, 0, kApCostPercentSchemaMax) &&
+           InRange(ec.dragon_ap_percent, 0, kApCostPercentSchemaMax) &&
+           InRange(ec.ap_cost_cap, 1, kApCostCapSchemaMax) &&
+           InRange(ec.shop_buy_percent, kShopPercentSchemaMin, kShopPercentSchemaMax) &&
+           InRange(ec.shop_sell_percent, kShopPercentSchemaMin, kShopPercentSchemaMax) &&
+           ec.shop_min_price >= kShopMinPriceSchemaMin && ec.shop_max_price >= ec.shop_min_price &&
+           ec.shop_max_price <= zenny_schema_max && ValidEnumFlag(ec.enforce_no_arbitrage) &&
+           InRange(ec.encounter_rate_percent, 0, kEncounterRateSchemaMax);
+}
+
+} // namespace
+
 int CalcRulesValidate(const CalcRules* rules)
 {
-    if (rules == nullptr || rules->version != CALC_RULES_VERSION)
+    if (rules == nullptr || rules->version != CALC_RULES_VERSION || !ValidLevels(rules->levels) ||
+        !ValidRegen(rules->regen) || !ValidChance(rules->chance) ||
+        !ValidEconomy(rules->economy, ZennySchemaMax()))
     {
         return 0;
     }
-    const int32_t zenny_schema_max = ZennySchemaMax();
-    const CalcLevelRules* lv = &rules->levels;
-    if (lv->max_level < kLevelSchemaMin || lv->max_level > kLevelSchemaMax ||
-        lv->exp_ceiling < kExpCeilingSchemaMin || lv->exp_ceiling > kExpCeilingSchemaMax ||
-        lv->stat_soft_cap < kStatCapSchemaMin || lv->stat_soft_cap > kStatCapSchemaMax ||
-        lv->post_cap_efficiency_pct < kEfficiencySchemaMin ||
-        lv->post_cap_efficiency_pct > kEfficiencySchemaMax ||
-        lv->stat_hard_cap < lv->stat_soft_cap || lv->stat_hard_cap > kStatCapSchemaMax ||
-        lv->hp_cap < kHpCapSchemaMin || lv->hp_cap > kStatCapSchemaMax ||
-        lv->ap_cap < kApCapSchemaMin || lv->ap_cap > kStatCapSchemaMax ||
-        lv->past_table_exp_base < 1U || lv->past_table_exp_base > kPastTableExpComponentSchemaMax ||
-        lv->past_table_exp_step > kPastTableExpComponentSchemaMax)
+    for (const CalcScaleRule& rule : rules->scaling)
     {
-        return 0;
-    }
-    for (int i = 0; i < CALC_VALUE_COUNT; ++i)
-    {
-        const CalcScaleRule* rule = &rules->scaling[i];
-        if ((rule->enabled != 0 && rule->enabled != 1) || rule->base_percent < 0 ||
-            rule->base_percent > kRulePercentSchemaMax ||
-            rule->min_percent < kRuleMinPercentSchemaMin || rule->max_percent < rule->min_percent ||
-            rule->max_percent > kRulePercentSchemaMax ||
-            rule->source_soft_cap < kRuleSoftCapSchemaMin ||
-            rule->source_soft_cap > kStatCapSchemaMax ||
-            rule->post_cap_efficiency_pct < kEfficiencySchemaMin ||
-            rule->post_cap_efficiency_pct > kEfficiencySchemaMax)
+        if (!ValidScaleRule(rule))
         {
             return 0;
         }
-        for (int t = 0; t < CALC_SCALE_MAX_TERMS; ++t)
-        {
-            if (rule->terms[t].source >= static_cast<uint8_t>(CALC_SOURCE_COUNT) ||
-                rule->terms[t].per_100_source < -kTermPer100SchemaLimit ||
-                rule->terms[t].per_100_source > kTermPer100SchemaLimit)
-            {
-                return 0;
-            }
-        }
-    }
-    const CalcRegenRule* regen[2] = {&rules->regen.hp, &rules->regen.ap};
-    for (const CalcRegenRule* rule : regen)
-    {
-        if ((rule->enabled != 0 && rule->enabled != 1) || rule->interval_steps < 1 ||
-            rule->interval_steps > kRegenIntervalSchemaMax || rule->rate_basis_points < 0 ||
-            rule->rate_basis_points > kRegenRateBpSchemaMax || rule->min_flat < 0 ||
-            rule->min_flat > kMinFlatSchemaMax)
-        {
-            return 0;
-        }
-    }
-    const CalcChanceRules* chance = &rules->chance;
-    if (chance->drop_pity_step < 0 || chance->drop_pity_step > kDropPityStepSchemaMax ||
-        chance->drop_pity_max_misses < 0 ||
-        chance->drop_pity_max_misses > kPityMaxMissesSchemaMax || chance->steal_pity_step < 0 ||
-        chance->steal_pity_step > kStealPityStepSchemaMax || chance->steal_pity_max_misses < 0 ||
-        chance->steal_pity_max_misses > kPityMaxMissesSchemaMax ||
-        chance->learn_pity_shift_step < 0 ||
-        chance->learn_pity_shift_step > kLearnShiftStepSchemaMax ||
-        chance->learn_pity_max_shift < 0 || chance->learn_pity_max_shift > kBitShiftSchemaMax ||
-        (chance->escape_double_chance != 0 && chance->escape_double_chance != 1))
-    {
-        return 0;
-    }
-    const CalcEconomyRules* ec = &rules->economy;
-    if (ec->ap_cost_percent < 0 || ec->ap_cost_percent > kApCostPercentSchemaMax ||
-        ec->dragon_ap_percent < 0 || ec->dragon_ap_percent > kApCostPercentSchemaMax ||
-        ec->ap_cost_cap < 1 || ec->ap_cost_cap > kApCostCapSchemaMax ||
-        ec->shop_buy_percent < kShopPercentSchemaMin ||
-        ec->shop_buy_percent > kShopPercentSchemaMax ||
-        ec->shop_sell_percent < kShopPercentSchemaMin ||
-        ec->shop_sell_percent > kShopPercentSchemaMax ||
-        ec->shop_min_price < kShopMinPriceSchemaMin || ec->shop_max_price < ec->shop_min_price ||
-        ec->shop_max_price > zenny_schema_max ||
-        (ec->enforce_no_arbitrage != 0 && ec->enforce_no_arbitrage != 1) ||
-        ec->encounter_rate_percent < 0 || ec->encounter_rate_percent > kEncounterRateSchemaMax)
-    {
-        return 0;
     }
     return 1;
 }
@@ -641,11 +721,29 @@ int32_t CalcScaleEffectiveSource(int32_t raw, const CalcScaleRule* rule)
     {
         return raw;
     }
-    const int64_t excess = (int64_t)(raw - rule->source_soft_cap);
-    const int64_t scaled =
-        (int64_t)rule->source_soft_cap + excess * (int64_t)rule->post_cap_efficiency_pct / full;
+    const auto excess = static_cast<int64_t>(raw) - rule->source_soft_cap;
+    const int64_t scaled = static_cast<int64_t>(rule->source_soft_cap) +
+                           ((excess * static_cast<int64_t>(rule->post_cap_efficiency_pct)) / full);
     return ClampI64ToI32(scaled, 0, INT_MAX);
 }
+
+namespace
+{
+
+int64_t RuleTermPercent(const CalcScaleTerm& term, const CalcSources* sources,
+                        const CalcScaleRule& rule, int32_t full)
+{
+    const uint8_t source = term.source;
+    if (source == static_cast<uint8_t>(CALC_SOURCE_NONE) ||
+        source >= static_cast<uint8_t>(CALC_SOURCE_COUNT))
+    {
+        return 0;
+    }
+    const int32_t effective = CalcScaleEffectiveSource(sources->value[source], &rule);
+    return (static_cast<int64_t>(effective) * static_cast<int64_t>(term.per_100_source)) / full;
+}
+
+} // namespace
 
 int32_t CalcScalePercent(const CalcScaleRule* rule, const CalcSources* sources)
 {
@@ -657,28 +755,15 @@ int32_t CalcScalePercent(const CalcScaleRule* rule, const CalcSources* sources)
     int64_t percent = rule->base_percent;
     if (sources != nullptr)
     {
-        for (int i = 0; i < CALC_SCALE_MAX_TERMS; ++i)
+        for (const CalcScaleTerm& term : rule->terms)
         {
-            const uint8_t source = rule->terms[i].source;
-            if (source == static_cast<uint8_t>(CALC_SOURCE_NONE) ||
-                source >= static_cast<uint8_t>(CALC_SOURCE_COUNT))
-            {
-                continue;
-            }
-            const int32_t effective = CalcScaleEffectiveSource(sources->value[source], rule);
-            percent += (int64_t)effective * (int64_t)rule->terms[i].per_100_source / full;
+            percent += RuleTermPercent(term, sources, *rule, full);
         }
     }
-    int64_t low = rule->min_percent > 0 ? rule->min_percent : kRuleMinPercentSchemaMin;
-    int64_t high = rule->max_percent >= low ? rule->max_percent : low;
-    if (percent < low)
-    {
-        percent = low;
-    }
-    if (percent > high)
-    {
-        percent = high;
-    }
+    const int64_t low = rule->min_percent > 0 ? rule->min_percent : kRuleMinPercentSchemaMin;
+    const int64_t high = rule->max_percent >= low ? rule->max_percent : low;
+    percent = std::max(percent, low);
+    percent = std::min(percent, high);
     return ClampI64ToI32(percent, 1, kRulePercentSchemaMax);
 }
 
@@ -705,14 +790,11 @@ int32_t CalcApplyScaleRule(int32_t value, const CalcScaleRule* rule, const CalcS
         return 0;
     }
     const int32_t percent = CalcScalePercent(rule, sources);
-    int64_t scaled = (int64_t)value * (int64_t)percent / full;
-    if (scaled < 1)
+    int64_t scaled = ((int64_t)value * (int64_t)percent) / full;
+    scaled = std::max<int64_t>(scaled, 1);
+    if (cap > 0)
     {
-        scaled = 1;
-    }
-    if (cap > 0 && scaled > cap)
-    {
-        scaled = cap;
+        scaled = std::min<int64_t>(scaled, cap);
     }
     return ClampI64ToI32(scaled, INT_MIN, INT_MAX);
 }

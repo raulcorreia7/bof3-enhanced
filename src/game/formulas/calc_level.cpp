@@ -1,6 +1,7 @@
+#include "calc.h"
 #include "calc_detail.h"
+#include "calc_rules.h"
 #include "game_canonical.h"
-#include "game_limits.h"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,8 @@
 #include <limits>
 
 /* Mirrors the decomp LevelGrowth row layout exposed through game_canonical.c. */
+constexpr int kLevelGrowthByteFieldCount = 6;
+
 struct LevelGrowthRow
 {
     uint16_t exp;
@@ -21,7 +24,8 @@ struct LevelGrowthRow
     uint8_t extra_ability;
 };
 
-static_assert(sizeof(LevelGrowthRow) == sizeof(uint16_t) + 6 * sizeof(uint8_t),
+static_assert(sizeof(LevelGrowthRow) ==
+                  sizeof(uint16_t) + (kLevelGrowthByteFieldCount * sizeof(uint8_t)),
               "level growth row must match the decomp binary layout");
 
 namespace
@@ -33,6 +37,13 @@ constexpr int kPackedStatBitShift = 4;
 constexpr uint8_t kPackedStatMask = 0x0F;
 /* Post-retail growth spreads the average of the final 19 retail rows over each extra level. */
 constexpr int kTailWindowRows = 19;
+constexpr int kTailHp = 0;
+constexpr int kTailAp = kTailHp + 1;
+constexpr int kTailPower = kTailAp + 1;
+constexpr int kTailDefense = kTailPower + 1;
+constexpr int kTailAgility = kTailDefense + 1;
+constexpr int kTailIntelligence = kTailAgility + 1;
+constexpr int kTailFieldCount = kTailIntelligence + 1;
 
 int CharacterCount()
 {
@@ -51,7 +62,7 @@ const LevelGrowthRow* VanillaTable()
 
 const LevelGrowthRow& VanillaRow(int character_index, int row_index)
 {
-    return VanillaTable()[character_index * VanillaRowCount() + row_index];
+    return VanillaTable()[(character_index * VanillaRowCount()) + row_index];
 }
 
 bool ValidCharacter(int character_index)
@@ -101,12 +112,9 @@ uint32_t RowExp(int character_index, int row_index, const CalcLevelRules* levels
     }
     const uint64_t base = levels->past_table_exp_base;
     const uint64_t step = levels->past_table_exp_step;
-    const uint64_t rows_after_last_retail_row = (uint64_t)(row_index - (vanilla_rows - 1));
-    uint64_t cost = base + step * rows_after_last_retail_row;
-    if (cost > levels->exp_ceiling)
-    {
-        cost = levels->exp_ceiling;
-    }
+    const auto rows_after_last_retail_row = static_cast<uint64_t>(row_index - (vanilla_rows - 1));
+    uint64_t cost = base + (step * rows_after_last_retail_row);
+    cost = std::min(cost, static_cast<uint64_t>(levels->exp_ceiling));
     return static_cast<uint32_t>(cost);
 }
 
@@ -130,21 +138,21 @@ void RowGains(int character_index, int row_index, const CalcLevelRules* levels, 
         return;
     }
     const int tail_start = vanilla_rows - tail_count;
-    std::array<int, 6> tail{};
+    std::array<int, kTailFieldCount> tail{};
     for (int row = tail_start; row < vanilla_rows; ++row)
     {
         CalcLevelGains sample{};
         DecodeVanillaRow(VanillaRow(character_index, row), sample);
-        tail[0] += sample.hp;
-        tail[1] += sample.ap;
-        tail[2] += sample.power;
-        tail[3] += sample.defense;
-        tail[4] += sample.agility;
-        tail[5] += sample.intelligence;
+        tail[kTailHp] += sample.hp;
+        tail[kTailAp] += sample.ap;
+        tail[kTailPower] += sample.power;
+        tail[kTailDefense] += sample.defense;
+        tail[kTailAgility] += sample.agility;
+        tail[kTailIntelligence] += sample.intelligence;
     }
     const int extra_level_index = row_index - vanilla_rows;
-    std::array<int*, 6> values = {&out->hp,      &out->ap,      &out->power,
-                                  &out->defense, &out->agility, &out->intelligence};
+    std::array<int*, kTailFieldCount> values = {&out->hp,      &out->ap,      &out->power,
+                                                &out->defense, &out->agility, &out->intelligence};
     for (std::size_t i = 0; i < values.size(); ++i)
     {
         *values[i] = SpreadTailGain(tail[i], extra_level_index, tail_count);
@@ -223,7 +231,7 @@ int32_t CapStat(const CalcLevelRules* levels, CalcValue stat, int32_t raw_value)
     }
     const int64_t value =
         (int64_t)levels->stat_soft_cap +
-        ((int64_t)raw_value - levels->stat_soft_cap) * levels->post_cap_efficiency_pct / full;
+        (((int64_t)raw_value - levels->stat_soft_cap) * levels->post_cap_efficiency_pct / full);
     if (value > hard_cap)
     {
         return hard_cap;

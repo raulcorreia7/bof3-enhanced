@@ -1,6 +1,7 @@
 #include "calc.h"
 
 #include "calc_detail.h"
+#include "calc_rules.h"
 #include "game_canonical.h"
 
 #include <algorithm>
@@ -37,10 +38,7 @@ void AdvanceRegenRule(uint32_t* step_counter, const CalcRegenRule* rule, int32_t
     {
         return;
     }
-    if (current < 0)
-    {
-        current = 0;
-    }
+    current = std::max(current, 0);
     const uint64_t next = (uint64_t)*step_counter + (uint64_t)steps;
     const uint64_t ticks = next / (uint64_t)rule->interval_steps;
     *step_counter = (uint32_t)(next % (uint64_t)rule->interval_steps);
@@ -59,10 +57,7 @@ void AdvanceRegenRule(uint32_t* step_counter, const CalcRegenRule* rule, int32_t
     }
     int64_t total = per_tick * (int64_t)ticks;
     const int64_t room = (int64_t)max_value - current;
-    if (total > room)
-    {
-        total = room;
-    }
+    total = std::min(total, room);
     *out_ticks = ClampI64ToI32((int64_t)ticks, 0, INT_MAX);
     *out_delta = ClampI64ToI32(total, 0, INT_MAX);
 }
@@ -83,7 +78,7 @@ int32_t ChanceWithPity(int32_t base_chance, int32_t ceiling, int32_t misses, int
     {
         return misses >= max_misses ? ceiling : base_chance;
     }
-    const int64_t adjusted = (int64_t)base_chance + (int64_t)misses * (int64_t)step;
+    const int64_t adjusted = (int64_t)base_chance + ((int64_t)misses * (int64_t)step);
     return ClampI64ToI32(adjusted, 0, ceiling);
 }
 
@@ -98,11 +93,7 @@ int32_t LearnDenominatorWithPity(int32_t denominator, int32_t attempts, int32_t 
     {
         return denominator;
     }
-    int64_t shift = (int64_t)attempts * (int64_t)shift_step;
-    if (shift > max_shift)
-    {
-        shift = max_shift;
-    }
+    const int64_t shift = std::min<int64_t>((int64_t)attempts * (int64_t)shift_step, max_shift);
     if (shift >= std::numeric_limits<int32_t>::digits - 1)
     {
         return 1;
@@ -122,10 +113,7 @@ int32_t EscapeChanceApply(int32_t base_escape, int32_t double_chance, int32_t ce
     {
         value *= 2;
     }
-    if (value > ceiling)
-    {
-        value = ceiling;
-    }
+    value = std::min<int64_t>(value, ceiling);
     return (int32_t)value;
 }
 
@@ -137,10 +125,7 @@ int32_t ApCostApply(int32_t base_cost, int32_t cost_percent, int32_t cap)
         return 0;
     }
     int64_t value = (int64_t)base_cost * (int64_t)cost_percent / full;
-    if (value < 1)
-    {
-        value = 1;
-    }
+    value = std::max<int64_t>(value, 1);
     if (cap > 0 && value > cap)
     {
         value = cap;
@@ -195,10 +180,7 @@ int32_t EncounterThresholdApply(int32_t base_threshold, int32_t encounter_rate_p
         return base_threshold;
     }
     int64_t value = (int64_t)base_threshold * full / encounter_rate_percent;
-    if (value < 1)
-    {
-        value = 1;
-    }
+    value = std::max<int64_t>(value, 1);
     return ClampI64ToI32(value, 1, INT_MAX);
 }
 
@@ -235,9 +217,10 @@ int32_t ChanceScaleApply(int32_t base_chance, int32_t multiplier, int32_t cap)
     return value;
 }
 
-int32_t DefaultScaleValue(void*, const CalcRules* rules, uint8_t value, int32_t base,
+int32_t DefaultScaleValue(void* context, const CalcRules* rules, uint8_t value, int32_t base,
                           const CalcSources* sources, int32_t cap)
 {
+    (void)context;
     if (rules == nullptr || value >= CALC_VALUE_COUNT)
     {
         return base;
@@ -245,9 +228,10 @@ int32_t DefaultScaleValue(void*, const CalcRules* rules, uint8_t value, int32_t 
     return CalcApplyScaleRule(base, &rules->scaling[value], sources, cap);
 }
 
-int32_t DefaultLevelCalc(void*, const CalcRules* rules, const CalcLevelRequest* request,
+int32_t DefaultLevelCalc(void* context, const CalcRules* rules, const CalcLevelRequest* request,
                          CalcLevelResult* out)
 {
+    (void)context;
     if (out != nullptr)
     {
         *out = CalcLevelResult{};
@@ -282,9 +266,10 @@ int32_t DefaultLevelCalc(void*, const CalcRules* rules, const CalcLevelRequest* 
     return 1;
 }
 
-void DefaultFieldRegen(void*, const CalcRules* rules, CalcRegenState* state,
+void DefaultFieldRegen(void* context, const CalcRules* rules, CalcRegenState* state,
                        const CalcRegenInput* input, CalcRegenDelta* out)
 {
+    (void)context;
     if (out == nullptr)
     {
         return;
@@ -303,8 +288,55 @@ void DefaultFieldRegen(void*, const CalcRules* rules, CalcRegenState* state,
                      input->max_ap, &out->ap_ticks, &out->ap_delta);
 }
 
-int32_t DefaultChance(void*, const CalcRules* rules, const CalcChanceInput* input)
+int32_t DefaultPityChance(const CalcRules* rules, const CalcChanceInput* input)
 {
+    int32_t step = input->step;
+    int32_t max_misses = input->max_misses;
+    if (rules != nullptr)
+    {
+        if (step <= 0)
+        {
+            step = rules->chance.drop_pity_step;
+        }
+        if (max_misses <= 0)
+        {
+            max_misses = rules->chance.drop_pity_max_misses;
+        }
+    }
+    return ChanceWithPity(input->base, input->ceiling, input->misses, step, max_misses);
+}
+
+int32_t DefaultLearnChance(const CalcRules* rules, const CalcChanceInput* input)
+{
+    int32_t step = input->step;
+    int32_t max_shift = input->max_shift;
+    if (rules != nullptr)
+    {
+        if (step <= 0)
+        {
+            step = rules->chance.learn_pity_shift_step;
+        }
+        if (max_shift <= 0)
+        {
+            max_shift = rules->chance.learn_pity_max_shift;
+        }
+    }
+    return LearnDenominatorWithPity(input->base, input->attempts, step, max_shift);
+}
+
+int32_t DefaultEscapeChance(const CalcRules* rules, const CalcChanceInput* input)
+{
+    int32_t double_chance = input->double_chance;
+    if (double_chance == 0 && rules != nullptr)
+    {
+        double_chance = rules->chance.escape_double_chance;
+    }
+    return EscapeChanceApply(input->base, double_chance, input->ceiling);
+}
+
+int32_t DefaultChance(void* context, const CalcRules* rules, const CalcChanceInput* input)
+{
+    (void)context;
     if (input == nullptr)
     {
         return 0;
@@ -312,38 +344,19 @@ int32_t DefaultChance(void*, const CalcRules* rules, const CalcChanceInput* inpu
     switch (input->kind)
     {
     case CALC_CHANCE_PITY:
-    {
-        const int32_t step =
-            input->step > 0 ? input->step : (rules != nullptr ? rules->chance.drop_pity_step : 0);
-        const int32_t max_misses =
-            input->max_misses > 0 ? input->max_misses
-                                  : (rules != nullptr ? rules->chance.drop_pity_max_misses : 0);
-        return ChanceWithPity(input->base, input->ceiling, input->misses, step, max_misses);
-    }
+        return DefaultPityChance(rules, input);
     case CALC_CHANCE_LEARN:
-    {
-        const int32_t step = input->step > 0
-                                 ? input->step
-                                 : (rules != nullptr ? rules->chance.learn_pity_shift_step : 0);
-        const int32_t max_shift = input->max_shift > 0
-                                      ? input->max_shift
-                                      : (rules != nullptr ? rules->chance.learn_pity_max_shift : 0);
-        return LearnDenominatorWithPity(input->base, input->attempts, step, max_shift);
-    }
+        return DefaultLearnChance(rules, input);
     case CALC_CHANCE_ESCAPE:
-    {
-        const int32_t double_chance =
-            input->double_chance != 0 ? input->double_chance
-                                      : (rules != nullptr ? rules->chance.escape_double_chance : 0);
-        return EscapeChanceApply(input->base, double_chance, input->ceiling);
-    }
+        return DefaultEscapeChance(rules, input);
     default:
         return 0;
     }
 }
 
-int32_t DefaultEconomy(void*, const CalcRules* rules, const CalcEconomyRequest* request)
+int32_t DefaultEconomy(void* context, const CalcRules* rules, const CalcEconomyRequest* request)
 {
+    (void)context;
     if (request == nullptr)
     {
         return 0;
@@ -383,7 +396,7 @@ int32_t DefaultEconomy(void*, const CalcRules* rules, const CalcEconomyRequest* 
     }
 }
 
-const CalcOps s_default_ops = {
+constexpr CalcOps kDefaultOps = {
     .version = CALC_OPS_VERSION,
     .struct_size = sizeof(CalcOps),
     .context = nullptr,
@@ -398,7 +411,7 @@ const CalcOps s_default_ops = {
 
 const CalcOps* CalcDefaultOps(void)
 {
-    return &s_default_ops;
+    return &kDefaultOps;
 }
 
 int CalcOpsValid(const CalcOps* ops)

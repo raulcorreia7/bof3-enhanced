@@ -1,9 +1,12 @@
 #include "calc_abilities.h"
 
+#include "calc_rules.h"
 #include "game_canonical.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #define CAT_ATTACK CALC_VALUE_MAGIC_ATTACK
 #define CAT_HEAL CALC_VALUE_HEAL
@@ -283,6 +286,7 @@ constexpr AbilityScalingSpec kSemanticAbilities[] = {
 };
 
 constexpr std::size_t kSemanticAbilityCount = std::size(kSemanticAbilities);
+constexpr int kSemanticAbilityCountValue = static_cast<int>(kSemanticAbilityCount);
 constexpr int kFirstActualAbilityId = 1;
 
 std::array<AbilityScalingSpec, kSemanticAbilityCount> BuildAbilityScalingTable()
@@ -293,9 +297,7 @@ std::array<AbilityScalingSpec, kSemanticAbilityCount> BuildAbilityScalingTable()
         table[i] = kSemanticAbilities[i];
     }
     const int canonical_count = GameCanonicalAbilityCount();
-    const int limit = canonical_count < static_cast<int>(kSemanticAbilityCount)
-                          ? canonical_count
-                          : static_cast<int>(kSemanticAbilityCount);
+    const int limit = std::min(canonical_count, kSemanticAbilityCountValue);
     for (int id = kFirstActualAbilityId; id < limit; ++id)
     {
         AbilityScalingSpec& spec = table[static_cast<std::size_t>(id)];
@@ -312,8 +314,8 @@ std::array<AbilityScalingSpec, kSemanticAbilityCount> BuildAbilityScalingTable()
 
 const std::array<AbilityScalingSpec, kSemanticAbilityCount>& AbilityScalingTable()
 {
-    static const auto table = BuildAbilityScalingTable();
-    return table;
+    static const auto s_table = BuildAbilityScalingTable();
+    return s_table;
 }
 
 } // namespace
@@ -383,7 +385,7 @@ int AbilityScalingCategoryFor(int ability_id)
 int AbilityScalingValidate(void)
 {
     const int canonical_count = GameCanonicalAbilityCount();
-    if (canonical_count != static_cast<int>(kSemanticAbilityCount))
+    if (canonical_count != kSemanticAbilityCountValue)
     {
         return 0;
     }
