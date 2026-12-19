@@ -30,8 +30,8 @@ available.
 The **matrix** suite runs the field route uncapped once per optional shader effect: display effects
 (`fx-crt`, `fx-crt-heavy`, `fx-ntsc`, `fx-ntsc-crt`, `fx-ntsc-crt-heavy`, `fx-lcd`,
 `fx-selective-glow`, `fx-cool-shadows`), post AA (`fx-fxaa`, `fx-smaa`), output scaling (`fx-fsr1`),
-internal AA (`fx-ssaa2x`), colour (`fx-chroma`, `fx-deband`), scene lighting (`fx-scene-night`,
-`fx-scene-christmas`) and texture upscalers (`fx-upscale-scalefx`, `fx-upscale-omniscale`,
+internal AA (`fx-ssaa2x`), colour (`fx-chroma`, `fx-deband`), scene lighting (`fx-scene-crisp-hd`,
+`fx-scene-hd2d-warm`) and texture upscalers (`fx-upscale-scalefx`, `fx-upscale-omniscale`,
 `fx-upscale-mmpx`). Compare each matrix scenario with `route-field-unthrottled` as the baseline.
 
 Routes are flattened with `tools/route.py` into the output folder before launching; `--frames`

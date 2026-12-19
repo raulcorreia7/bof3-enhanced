@@ -22,9 +22,10 @@ All user-visible changes to the port. The format follows
   - **VSync** choice (`auto`, `off`, `on`) and **Frame Limit** (`vsync`, `adaptive`, `30`–`240`,
     `unlimited`; CLI `--frame-limit`), with best-ratio **Widescreen → Auto** selected by every look
     preset.
-  - **Atmosphere** display page and scene presets (Vanilla, Crisp HD, HD-2D Warm, Cinematic GI,
-    Christmas, Night, Golden Hour, Rainy Evening), plus selective-glow palette under
-    `[display.atmosphere]` and canonical **ModProfile** sections.
+  - **Atmosphere** display page and scene presets: Vanilla, Crisp HD and HD-2D Warm are built by
+    default; Cinematic GI, Christmas, Night, Golden Hour and Rainy Evening require
+    `-DBOF3_EXTRA_SCENE_PRESETS=ON`. Includes selective-glow palette under `[display.atmosphere]`
+    and canonical **ModProfile** sections.
   - **Random Rolls** consolidates to **Random: Original** and **Random: Modern**. Only the canonical
     `original` and `modern` values are accepted.
   - MMPX texture upscaling is the single scaler; fractional fast-forward time stretch and short
