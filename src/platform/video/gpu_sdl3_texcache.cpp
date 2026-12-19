@@ -323,6 +323,27 @@ bool IsClutAnimating(int bpp, std::uint16_t clut) noexcept
            frame <= gpu.targets.clut_row_last_tick[cy] + kClutActiveWindow;
 }
 
+bool IsTexturePageStreaming(const SampledPageSpec& spec) noexcept
+{
+    const auto& gpu = ActiveGpu();
+    if (gpu.res.headless_mode || !gpu.res.window_claim)
+    {
+        return false;
+    }
+    constexpr int kPageCols = 16;
+    constexpr int kPageWordWidth = 64;
+    constexpr int kPageRowHeight = 256;
+    constexpr std::uint64_t kStreamActiveWindow = 12U;
+    constexpr std::uint8_t kMinStreamChurn = 3U;
+    const int px = std::clamp(spec.page_x / kPageWordWidth, 0, kPageCols - 1);
+    const int py = spec.page_y >= kPageRowHeight ? 1 : 0;
+    const std::size_t slot = (static_cast<std::size_t>(py) * static_cast<std::size_t>(kPageCols)) +
+                             static_cast<std::size_t>(px);
+    const std::uint64_t frame = gpu.present.stats.total_frames + 1U;
+    return gpu.targets.page_upload_churn[slot] >= kMinStreamChurn &&
+           frame <= gpu.targets.page_upload_last_tick[slot] + kStreamActiveWindow;
+}
+
 bool ResolveRegionAndHash(const SampledPageSpec& spec, bool isolated, bool trim_region,
                           SDL_Rect& out_vram, std::uint64_t& out_hash) noexcept
 {
@@ -897,7 +918,7 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer*& cmd, bool& cmd_spl
         return nullptr;
     }
     SampledPageSpec spec{};
-    if (!BuildSampledPageSpec(v, isolated, spec))
+    if (!BuildSampledPageSpec(v, isolated, spec) || IsTexturePageStreaming(spec))
     {
         return nullptr;
     }
@@ -998,6 +1019,46 @@ void NoteClutRowUpload(const SDL_Rect& area) noexcept
     }
 }
 
+void NoteTexturePageUpload(const SDL_Rect& area) noexcept
+{
+    constexpr int kMaxClutUploadHeight = 4;
+    constexpr int kPageCols = 16;
+    constexpr int kPageWordWidth = 64;
+    constexpr int kPageRowHeight = 256;
+    constexpr std::uint64_t kChurnWindow = 12U;
+    constexpr std::uint8_t kMaxChurn = 6U;
+    if (area.w <= 0 || area.h <= kMaxClutUploadHeight)
+    {
+        return;
+    }
+    GpuContext& gpu = ActiveGpu();
+    const std::uint64_t tick = gpu.present.stats.total_frames + 1U;
+    const int x0 = std::clamp(area.x / kPageWordWidth, 0, kPageCols - 1);
+    const int x1 = std::clamp((area.x + area.w - 1) / kPageWordWidth, 0, kPageCols - 1);
+    const int y0 = area.y >= kPageRowHeight ? 1 : 0;
+    const int y1 = (area.y + area.h - 1) >= kPageRowHeight ? 1 : 0;
+    for (int py = y0; py <= y1; ++py)
+    {
+        for (int px = x0; px <= x1; ++px)
+        {
+            const std::size_t slot =
+                (static_cast<std::size_t>(py) * static_cast<std::size_t>(kPageCols)) +
+                static_cast<std::size_t>(px);
+            if (tick > gpu.targets.page_upload_last_tick[slot] &&
+                tick <= gpu.targets.page_upload_last_tick[slot] + kChurnWindow)
+            {
+                gpu.targets.page_upload_churn[slot] = static_cast<std::uint8_t>(
+                    std::min<unsigned>(gpu.targets.page_upload_churn[slot] + 1U, kMaxChurn));
+            }
+            else if (tick != gpu.targets.page_upload_last_tick[slot])
+            {
+                gpu.targets.page_upload_churn[slot] = 1U;
+            }
+            gpu.targets.page_upload_last_tick[slot] = tick;
+        }
+    }
+}
+
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
 {
     for (VramUploadEntry& entry : ActiveGpu().targets.upload_cache)
@@ -1053,6 +1114,8 @@ void ClearUploadCache()
     ActiveGpu().targets.upload_cache_clock = 0U;
     ActiveGpu().targets.clut_row_last_tick.fill(0U);
     ActiveGpu().targets.clut_row_churn.fill(0U);
+    ActiveGpu().targets.page_upload_last_tick.fill(0U);
+    ActiveGpu().targets.page_upload_churn.fill(0U);
 }
 
 void MarkShadowTilesValid(const SDL_Rect& rect) noexcept
