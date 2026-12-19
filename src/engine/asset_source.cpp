@@ -814,7 +814,7 @@ std::optional<std::string> AssetSource::NormalizePath(std::string_view path)
     std::string_view remaining = path;
     while (!remaining.empty())
     {
-        const auto sep = std::ranges::find_if(remaining, IsSeparator);
+        const std::string_view::const_iterator sep = std::ranges::find_if(remaining, IsSeparator);
         const auto len = static_cast<std::size_t>(sep - remaining.begin());
         const std::string_view part = remaining.substr(0U, len);
         remaining.remove_prefix(
