@@ -1535,6 +1535,15 @@ void SetTextureSource(std::unique_ptr<ITextureSource> source)
     ActiveGpu().textures = std::move(source);
 }
 
+void SetTextureModPacks(std::span<const std::filesystem::path> packs)
+{
+    auto& gpu = ActiveGpu();
+    if (gpu.textures && gpu.textures->SetModPacks(packs))
+    {
+        ReleaseTexScaleCache();
+    }
+}
+
 void SetMovieSource(std::unique_ptr<IMovieSource> source)
 {
     ActiveGpu().movie = std::move(source);

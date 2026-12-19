@@ -40,6 +40,24 @@ def localization_packs(root: Path) -> None:
         write_pack(directory / f"{key}.pk4", manifest, **{LOCALIZATION: catalog})
 
 
+def texture_packs(root: Path) -> None:
+    directory = root / "textures/mods"
+    directory.mkdir(parents=True)
+    manifest = (
+        'api_version = 1\nid = "ui-fonts"\nname = "UI Fonts"\n'
+        'description = "4x UI and font textures."\n'
+        'profile = "profile.toml"\ntextures = true\n'
+    )
+    write_pack(
+        directory / "ui-fonts.pk4",
+        manifest,
+        **{
+            "profile.toml": PROFILE,
+            "media/render/8x12-0123456789abcdef.png": b"png-data",
+        },
+    )
+
+
 def scripted_packs(root: Path) -> None:
     directory = root / "scripted/mods"
     directory.mkdir(parents=True)
@@ -59,6 +77,7 @@ def main() -> None:
         root = Path(folder)
         localization_packs(root)
         scripted_packs(root)
+        texture_packs(root)
         for directory, key, label in (
             ("bundle/mods", "bundled", "Bundled pack"),
             ("bundle/mods", "shared", "Bundled version"),

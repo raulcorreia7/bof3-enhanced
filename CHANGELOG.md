@@ -6,6 +6,12 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **For Modders — Selectable 4x texture packs**: a `mods/` pack can set `textures = true` and ship
+  labeled `media/render/<width>x<height>-<fnv64>.png` overrides (optionally with a `profile`), with
+  live enable/disable toggling. `--dump-textures` now writes `.json` metadata beside each capture.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

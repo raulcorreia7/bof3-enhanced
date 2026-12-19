@@ -120,6 +120,7 @@ struct PackManifest
     std::optional<std::string> localization;
     std::optional<std::string> emblem;
     std::optional<std::string> font;
+    bool textures = false;
     std::optional<Manifest> script;
     std::optional<NativePluginSpec> native;
 };

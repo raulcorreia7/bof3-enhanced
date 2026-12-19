@@ -130,6 +130,32 @@ def invalid_packs(root: Path) -> None:
     for i, source in enumerate(["", THEME_SOURCE + "\x00"]):
         reject(f"source{i}", MANIFEST, **{THEME_FILE: source})
     reject("collision", MANIFEST, **{THEME_FILE: THEME_SOURCE, THEME_FILE.upper(): THEME_SOURCE})
+    textures = 'api_version = 1\nid = "zulu"\nname = "Textures"\ntextures = true\n'
+    texture_path = "media/render/8x12-0123456789abcdef.png"
+    for i, manifest in enumerate(
+        [
+            textures.replace("textures = true", "textures = false"),
+            textures.replace("textures = true", 'textures = "media/render"'),
+            textures + 'theme = "theme.toml"\n',
+            textures.replace("Textures", "Missing"),
+            textures.replace("Textures", "Bad Name"),
+            textures.replace("Textures", "Nested"),
+            textures.replace("Textures", "Bad Hash"),
+        ]
+    ):
+        files = {texture_path: b"png-data"}
+        if manifest.endswith('theme = "theme.toml"\n'):
+            files[THEME_FILE] = THEME_SOURCE
+        elif 'id = "zulu"' in manifest:
+            if "Missing" in manifest:
+                files = {THEME_FILE: THEME_SOURCE}
+            elif "Bad Name" in manifest:
+                files = {"media/render/bad.png": b"png-data"}
+            elif "Nested" in manifest:
+                files = {"media/render/sub/8x12-0123456789abcdef.png": b"png-data"}
+            elif "Bad Hash" in manifest:
+                files = {"media/render/8x12-0123456789abcdeg.png": b"png-data"}
+        reject(f"textures{i}", manifest, **files)
 
     def reject_bundle(label: str, manifest: str, **files: str) -> None:
         case = invalid / label

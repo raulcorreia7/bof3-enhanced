@@ -672,10 +672,13 @@ bool PackShape(const toml::table& root)
 {
     constexpr std::size_t kFieldCount = 4;
     const bool asset = root.contains("emblem") || root.contains("font");
+    const bool textures = root.contains("textures");
     const auto count = kFieldCount + static_cast<std::size_t>(root.contains("description")) +
-                       static_cast<std::size_t>(asset);
+                       static_cast<std::size_t>(asset) + static_cast<std::size_t>(textures);
     return root.size() == count && (!root.contains("emblem") || root.contains("theme")) &&
-           (!root.contains("font") || root.contains("localization"));
+           (!root.contains("font") || root.contains("localization")) &&
+           (!textures || (root["textures"].value_exact<bool>() == true && !root.contains("theme") &&
+                          !root.contains("localization") && !asset));
 }
 
 bool BundleShape(const toml::table& root)
@@ -769,7 +772,12 @@ bool ReadPackPayload(const toml::table& root, PackManifest& pack)
         OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
         OptionalText(root, "localization", pack.localization) &&
         OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
-    return payload && PackShape(root);
+    if (!payload || !PackShape(root))
+    {
+        return false;
+    }
+    pack.textures = root.contains("textures");
+    return true;
 }
 
 std::optional<PackManifest> ReadPack(const toml::table& root)

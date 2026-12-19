@@ -99,6 +99,8 @@ public:
 
     [[nodiscard]] auto& Items() { return m_items; }
 
+    [[nodiscard]] std::vector<std::filesystem::path> TexturePackPaths() const;
+
     [[nodiscard]] std::vector<std::string> Languages() const;
 
     [[nodiscard]] int LanguageIndex() const noexcept { return m_language_index; }

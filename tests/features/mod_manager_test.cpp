@@ -156,12 +156,33 @@ bool ConflictingLocales()
     h.options.mod_ids = {"es", "pt"};
     return !h.Open();
 }
+
+bool Textured()
+{
+    Harness h;
+    if (!h.Open("textures") || h.manager.Items().size() != 1U)
+    {
+        return false;
+    }
+    const auto& pack = h.manager.Items()[0].pack;
+    const unsigned before = h.settings.internal_res;
+    if (!pack.textures || pack.texture_digest.size() != 64U ||
+        pack.profile.find("internal_res") == std::string::npos ||
+        !h.manager.TexturePackPaths().empty() || !h.Toggle(0) ||
+        h.manager.TexturePackPaths().size() != 1U || h.settings.internal_res != 2 ||
+        !h.manager.Manifest().starts_with("ui-fonts textures "))
+    {
+        return false;
+    }
+    return h.Toggle(0) && h.manager.TexturePackPaths().empty() &&
+           h.settings.internal_res == before && h.manager.Manifest().empty();
+}
 }
 
 int main()
 {
     if (!Select() || engine::theme::ActiveModTheme() || !Isolated() || !BundledAndInstalled() ||
-        !Changed() || !Localized() || !ConflictingLocales() || !Scripted())
+        !Changed() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured())
     {
         std::fputs("Selection, exclusivity or invalidation failed\n", stderr);
         return 1;

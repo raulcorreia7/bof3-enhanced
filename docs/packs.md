@@ -98,12 +98,23 @@ choose one payload. The `id` uses lowercase letters, digits and single internal 
 optional `description` appears in the overlay. IDs, names and descriptions each allow up to 128
 bytes.
 
-| Pack type       | `mod.toml` entry                           | Use it to…                                                                                                                                                         |
-| --------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Display profile | `profile = "profile.toml"`                 | Apply immediate `[video]` settings, `[glow]` colors and optional sound filters.                                                                                    |
-| Overlay theme   | `theme = "theme.toml"`                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                         |
-| Language bundle | `[[languages]]` entries in `languages.pk4` | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md). |
-| Script mod      | `api = 1` and `scripts/control.luau`       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                          |
+| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Display profile | `profile = "profile.toml"`                                 | Apply immediate `[video]` settings, `[glow]` colors and optional sound filters.                                                                                    |
+| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                         |
+| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md). |
+| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                          |
+| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                |
+
+A texture pack stores 4x RGBA PNGs (or raw `.rgba`) under
+`media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
+rectangle and `<fnv64>` is the lowercase 16-digit FNV-1a 64 hash of its decoded RGBA pixels. Each
+image must be exactly four times the original width and height; the original transparent pixels and
+alpha are restored when it is sampled. `bof3-enhanced --dump-textures DIR` writes the original
+`.bin` captures and matching `.json` metadata when run with 4x texture scaling. A texture pack may
+include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
+`present_shader = "bicubic"` in one selection. Enabled texture packs are resolved immediately and do
+not need launch flags.
 
 A profile can include `[audio]` with `character = "warm"` (softer highs), `"clear"` (more treble on
 quieter sounds) or `"off"`. The separate `low_pass = true` filter runs first. No other sound

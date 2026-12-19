@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -18,16 +19,30 @@ struct SDL_Window;
 namespace frontend
 {
 
+struct TextureSourceInfo
+{
+    int page_x = 0;
+    int page_y = 0;
+    int bpp = 0;
+    std::uint16_t clut = 0;
+};
+
 class ITextureSource
 {
 public:
     virtual ~ITextureSource() = default;
-    [[nodiscard]] virtual bool Resolve(int width, int height,
+    [[nodiscard]] virtual bool Resolve(int width, int height, const TextureSourceInfo& info,
                                        std::span<const std::uint32_t> original,
                                        std::span<std::uint32_t> output) = 0;
+
+    [[nodiscard]] virtual bool SetModPacks(std::span<const std::filesystem::path> /*packs*/)
+    {
+        return false;
+    }
 };
 
 void SetTextureSource(std::unique_ptr<ITextureSource> source);
+void SetTextureModPacks(std::span<const std::filesystem::path> packs);
 
 struct MovieFrame
 {
