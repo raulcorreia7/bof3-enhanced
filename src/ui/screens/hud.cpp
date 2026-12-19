@@ -654,9 +654,15 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
     constexpr float kInputPad = 0.42F;
     constexpr float kInputRadius = 0.3F;
     constexpr float kInputHeight = 3.8F;
-    const float unit = std::max(c.Px(kInputUnitPx), kInputMinUnitPx * c.Frame().dpi);
     const theme::UITheme& ui_theme = ResolveTheme(s);
-    const float pad = std::max(unit * kInputPad, BoxInset(c, ui_theme));
+    const float box_inset = BoxInset(c, ui_theme);
+    const float base_unit = std::max(c.Px(kInputUnitPx), kInputMinUnitPx * c.Frame().dpi);
+    const float fit_w = (c.Frame().Safe().W() - (margin * kDouble) - (box_inset * kDouble)) /
+                        (kPadWidth + (kInputPad * kDouble));
+    const float fit_h = (c.Frame().Safe().H() - (margin * kDouble) - (box_inset * kDouble)) /
+                        (kInputHeight + (kInputPad * kDouble));
+    const float unit = std::max(1.0F, std::min(base_unit, std::min(fit_w, fit_h)));
+    const float pad = std::max(unit * kInputPad, box_inset);
     const Rect r = placer.Place(
         ui::Anchor::BottomRight,
         {(unit * kPadWidth) + (pad * kDouble), (unit * kInputHeight) + (pad * kDouble)}, margin);
@@ -679,10 +685,15 @@ void DrawInfoPanel(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, f
     const theme::UITheme& ui_theme = ResolveTheme(s);
     const std::span<const char[machine::kInfoPanelLineBytes]> lines(s.info_panel->lines,
                                                                     s.info_panel->line_count);
+    const float max_line_w =
+        std::max(0.0F, c.Frame().Safe().W() - (margin * kDouble) - (pad * kDouble));
+    std::vector<std::string> fitted;
+    fitted.reserve(lines.size());
     float width = 0.0F;
     for (const char* line : lines)
     {
-        width = std::max(width, ui::MeasureUIText(c, line, f, ui_theme, true).x);
+        fitted.push_back(ui::FitUIText(c, line, f, max_line_w, ui_theme, true));
+        width = std::max(width, ui::MeasureUIText(c, fitted.back(), f, ui_theme, true).x);
     }
     const float line_h = f * kLineBoxEm;
     const Rect r = placer.Place(
@@ -695,7 +706,7 @@ void DrawInfoPanel(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, f
     }
     DrawHudBox(c, r, ui_theme, kInputBgAlpha, pad);
     float y = r.y0 + pad;
-    for (const char* line : lines)
+    for (const std::string& line : fitted)
     {
         ui::DrawUIText(c, {r.x0 + pad, y}, f, theme::kTextPrimary, 1.0F, line, ui_theme, true,
                        true);
@@ -872,7 +883,10 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& plac
                         float pad, float margin)
 {
     const theme::UITheme& ui_theme = ResolveTheme(s);
-    const ui::Vec2 sz = ui::MeasureUIText(c, s.card_save_status, f, ui_theme, true);
+    const float max_text_w =
+        std::max(0.0F, c.Frame().Safe().W() - (margin * kDouble) - (pad * kDouble));
+    const std::string fitted = ui::FitUIText(c, s.card_save_status, f, max_text_w, ui_theme, true);
+    const ui::Vec2 sz = ui::MeasureUIText(c, fitted, f, ui_theme, true);
     const Rect r = placer.Place(ui::Anchor::TopCenter,
                                 {sz.x + (pad * kDouble), sz.y + (pad * kDouble)}, margin);
     if (r.Empty())
@@ -880,8 +894,8 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& plac
         return;
     }
     DrawHudBox(c, r, ui_theme, kInputBgAlpha, pad);
-    ui::DrawUIText(c, {r.x0 + pad, r.y0 + pad}, f, ui_theme.accent, 1.0F, s.card_save_status,
-                   ui_theme, true, true);
+    ui::DrawUIText(c, {r.x0 + pad, r.y0 + pad}, f, ui_theme.accent, 1.0F, fitted, ui_theme, true,
+                   true);
     c.Note(ui::ProbeKind::Label, "card-save-status",
            {r.x0 + pad, r.y0 + pad, r.x0 + pad + sz.x, r.y0 + pad + sz.y});
 }
