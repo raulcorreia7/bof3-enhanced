@@ -1126,12 +1126,15 @@ extern int psx_resolve_event_callback(uint32_t guest, void (**out)(void));
 extern void SetAutoPan(short voice);
 extern void _SsTrapIntrVSync(void);
 extern void _SsSeqCalledTbyT_1per2(void);
+extern void _spu_FiDMA(void);
 
 void Psx_SndRegisterEventCallbacks(void)
 {
     psx_register_event_callback(SsSeqCalledTbyT);
     psx_register_event_callback(_SsTrapIntrVSync);
     psx_register_event_callback(_SsSeqCalledTbyT_1per2);
+    // SpuStart registers this DMA callback only at runtime; saved states can validate first.
+    psx_register_event_callback(_spu_FiDMA);
 }
 
 typedef void (*VoidFn)(void);
