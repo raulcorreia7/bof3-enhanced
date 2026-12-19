@@ -5,7 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <map>
 #include <span>
 #include <string>
@@ -41,7 +41,7 @@ constexpr std::string_view kCallbacks = R"(
         end})
     )";
 
-bool NestedCalls()
+TEST_CASE("mods script: nested calls")
 {
     std::array<int, 2> values{};
     Manifest menu;
@@ -51,15 +51,16 @@ bool NestedCalls()
                                    [&](std::string_view text)
                                    { return AppendSetting(menu, text); }}};
     auto vm = Vm::Create(config);
+    CHECK(vm.has_value());
     if (!vm)
     {
-        return false;
+        return;
     }
     auto loaded = (*vm)->Load("callback", kCallbacks);
     if (!loaded)
     {
-        std::fprintf(stderr, "%s\n", loaded.error().c_str());
-        return false;
+        CHECK_MESSAGE(loaded.has_value(), loaded.error());
+        return;
     }
     int calls = 0;
     const auto result = (*vm)->CallFuncReplace(
@@ -73,29 +74,49 @@ bool NestedCalls()
             }
             return static_cast<int>((*vm)->Filter("adjust", args[0], 0, 10).value_or(-1));
         });
-    return result && result->value == 4 && calls == 1 && values[0] == 1 &&
-           (*vm)->Notify("menu.action", std::array<std::int64_t, 1>{1}, false) &&
-           (*vm)->SerializeStorage() == "clicked=b:1\n";
+    CHECK(result.has_value());
+    if (!result)
+    {
+        return;
+    }
+    CHECK(result->value == 4);
+    CHECK(calls == 1);
+    CHECK(values[0] == 1);
+    CHECK((*vm)->Notify("menu.action", std::array<std::int64_t, 1>{1}, false));
+    CHECK((*vm)->SerializeStorage() == "clicked=b:1\n");
 }
 
-bool Storage()
+TEST_CASE("mods script: storage")
 {
     auto vm = Vm::Create({});
-    if (!vm || !(*vm)->Load("keys", R"(mods.storage["a\\=b\0c"]="x\ny"; mods.storage.loads=1)"))
+    CHECK(vm.has_value());
+    if (!vm)
     {
-        return false;
+        return;
+    }
+    const auto loaded =
+        (*vm)->Load("keys", R"(mods.storage["a\\=b\0c"]="x\ny"; mods.storage.loads=1)");
+    CHECK(loaded.has_value());
+    if (!loaded)
+    {
+        return;
     }
     const auto encoded = (*vm)->SerializeStorage();
-    return (*vm)->RestoreStorage(encoded) && (*vm)
-                                                 ->Load("roundtrip", R"(
+    const bool restored = (*vm)->RestoreStorage(encoded);
+    CHECK(restored);
+    if (!restored)
+    {
+        return;
+    }
+    const auto roundtrip = (*vm)->Load("roundtrip", R"(
             assert(mods.storage["a\\=b\0c"]=="x\ny")
             mods.storage.loads += 1
             assert(mods.storage.loads==2)
-        )")
-                                                 .has_value();
+        )");
+    CHECK(roundtrip.has_value());
 }
 
-bool AllocationLimits()
+TEST_CASE("mods script: allocation limits")
 {
     constexpr auto kQuota = 512UZ * 1024;
     const VmConfig config{.limits = {kQuota, 10000}};
@@ -103,17 +124,32 @@ bool AllocationLimits()
     auto global = Vm::Create(config);
     auto restore = Vm::Create(config);
     auto replace = Vm::Create(config);
-    return global && restore && replace && !(*global)->Filter(large, 1, 0, 10) &&
-           (*global)->Disabled() && !(*restore)->RestoreStorage("key=s:" + large) &&
-           (*restore)->Disabled() && (*replace)->Load("quota", R"(
+    CHECK(global.has_value());
+    CHECK(restore.has_value());
+    CHECK(replace.has_value());
+    if (!global || !restore || !replace)
+    {
+        return;
+    }
+    CHECK(!(*global)->Filter(large, 1, 0, 10));
+    CHECK((*global)->Disabled());
+    CHECK(!(*restore)->RestoreStorage("key=s:" + large));
+    CHECK((*restore)->Disabled());
+    const auto loaded = (*replace)->Load("quota", R"(
             for i=1,64 do mods.on("x",function() end) end
             assert(not pcall(mods.on,"x",function() end))
             mods.func("oom",{replace=function() return #string.rep("x",1048576) end})
-        )") &&
-           !(*replace)->CallFuncReplace("oom", {}, {}) && (*replace)->Disabled();
+        )");
+    CHECK(loaded.has_value());
+    if (!loaded)
+    {
+        return;
+    }
+    CHECK(!(*replace)->CallFuncReplace("oom", {}, {}));
+    CHECK((*replace)->Disabled());
 }
 
-bool Reload()
+TEST_CASE("mods script: reload")
 {
     const std::map<std::string, std::string> modules{{"a.luau", "return require('a')"}};
     CModRuntime runtime;
@@ -123,87 +159,99 @@ bool Reload()
         mod.filter("scale",function(value) return value*2 end)
     )",
                            .config = {.scripts = &modules}};
-    if (!runtime.AddMod(request))
+    const bool added = static_cast<bool>(runtime.AddMod(request));
+    CHECK(added);
+    if (!added)
     {
-        return false;
+        return;
     }
     request.control_source = "error('invalid edit')";
-    return !runtime.ReloadMod(request) && runtime.Filter("scale", 2, {}, 0, 10) == 4;
-}
+    CHECK(!runtime.ReloadMod(request));
+    CHECK(runtime.Filter("scale", 2, {}, 0, 10) == 4);
 }
 
-bool CheckPlacementRejections()
+void CheckPlacementRejections()
 {
     Manifest bad;
-    return !AppendSetting(bad, R"(key="bad1"
+    CHECK(!AppendSetting(bad, R"(key="bad1"
 type="toggle"
 label="Bad"
-placement="../bad")") &&
-           !AppendSetting(bad, R"(key="bad2"
-type="toggle"
-label="Bad"
-placement="page:audio"
-menu_group="audio")") &&
-           !AppendSetting(bad, R"(key="bad3"
+placement="../bad")"));
+    CHECK(!AppendSetting(bad, R"(key="bad2"
 type="toggle"
 label="Bad"
 placement="page:audio"
-order=100001)") &&
-           !AppendSetting(bad, R"(key="bad4"
+menu_group="audio")"));
+    CHECK(!AppendSetting(bad, R"(key="bad3"
+type="toggle"
+label="Bad"
+placement="page:audio"
+order=100001)"));
+    CHECK(!AppendSetting(bad, R"(key="bad4"
 type="toggle"
 label="Bad"
 parent="placed"
-placement="page:audio")") &&
-           !AppendSetting(bad, R"(key="bad5"
+placement="page:audio")"));
+    CHECK(!AppendSetting(bad, R"(key="bad5"
 type="toggle"
 label="Bad"
-menu_group="page:audio")") &&
-           !AppendSetting(bad, R"(key="bad6"
+menu_group="page:audio")"));
+    CHECK(!AppendSetting(bad, R"(key="bad6"
 type="toggle"
 label="Bad"
-section="")");
+section="")"));
 }
 
-bool CheckPlacementManifestFields()
+TEST_CASE("mods script: manifest placement fields")
 {
     Manifest info;
-    if (!AppendSetting(info, R"(key="placed"
+    const bool placed_added = AppendSetting(info, R"(key="placed"
 type="toggle"
 label="Placed"
 default=false
 placement="page:audio"
 order=7
 section="Mod Extras"
-help="Placed row help")"))
+help="Placed row help")");
+    CHECK(placed_added);
+    if (!placed_added)
     {
-        return false;
+        return;
     }
-    if (!AppendSetting(info, R"(key="alias"
+    const bool alias_added = AppendSetting(info, R"(key="alias"
 type="toggle"
 label="Alias"
 default=true
 menu_group="audio"
 order=-3
-visible_when={placed=true})"))
+visible_when={placed=true})");
+    CHECK(alias_added);
+    if (!alias_added)
     {
-        return false;
+        return;
     }
+    CHECK(info.settings.size() == 2U);
     if (info.settings.size() != 2U)
     {
-        return false;
+        return;
     }
     const Setting& placed = info.settings[0];
     const Setting& alias = info.settings[1];
-    if (placed.placement != "page:audio" || placed.order != 7 || placed.section != "Mod Extras" ||
-        placed.help != "Placed row help" || alias.placement != "menu_group:audio" ||
-        alias.order != -3 || !alias.visible_when || alias.visible_when->index != 0U)
+    CHECK(placed.placement == "page:audio");
+    CHECK(placed.order == 7);
+    CHECK(placed.section == "Mod Extras");
+    CHECK(placed.help == "Placed row help");
+    CHECK(alias.placement == "menu_group:audio");
+    CHECK(alias.order == -3);
+    CHECK(alias.visible_when.has_value());
+    if (alias.visible_when)
     {
-        return false;
+        CHECK(alias.visible_when->index == 0U);
     }
-    return CheckPlacementRejections();
+    CheckPlacementRejections();
 }
 
-bool CheckPlacementLuaFields()
+TEST_CASE("mods script: lua placement fields")
 {
     Manifest menu;
     std::array<int, 8> values{};
@@ -213,9 +261,10 @@ bool CheckPlacementLuaFields()
                                    [&](std::string_view text)
                                    { return AppendSetting(menu, text); }}};
     auto vm = Vm::Create(config);
+    CHECK(vm.has_value());
     if (!vm)
     {
-        return false;
+        return;
     }
     const auto loaded = (*vm)->Load("placement", R"(
         ui.menu.toggle({key="placed",label="Lua Placed",default=false,
@@ -226,37 +275,29 @@ bool CheckPlacementLuaFields()
         assert(not pcall(ui.menu.toggle,{key="bad",label="Bad",placement="../bad"}))
         assert(mod.settings.get("placed")==false)
     )");
-    if (!loaded || menu.settings.size() != 2U)
+    if (!loaded)
     {
-        if (!loaded)
-        {
-            std::fprintf(stderr, "%s\n", loaded.error().c_str());
-        }
-        return false;
+        CHECK_MESSAGE(loaded.has_value(), loaded.error());
+        return;
+    }
+    CHECK(menu.settings.size() == 2U);
+    if (menu.settings.size() != 2U)
+    {
+        return;
     }
     const Setting& lua_placed = menu.settings[0];
     const Setting& lua_alias = menu.settings[1];
-    return lua_placed.label == "Lua Placed" && lua_placed.placement == "page:audio" &&
-           lua_placed.order == 12 && lua_placed.section == "Lua Extras" &&
-           lua_placed.help == "Lua placement help" && lua_alias.placement == "menu_group:audio" &&
-           lua_alias.order == -2 && lua_alias.visible_when && lua_alias.visible_when->index == 0U;
-}
-
-bool PlacementFields()
-{
-    return CheckPlacementManifestFields() && CheckPlacementLuaFields();
-}
-
-int main()
-{
-    const std::array tests{NestedCalls, Storage, AllocationLimits, Reload, PlacementFields};
-    for (std::size_t i = 0; i < tests.size(); ++i)
+    CHECK(lua_placed.label == "Lua Placed");
+    CHECK(lua_placed.placement == "page:audio");
+    CHECK(lua_placed.order == 12);
+    CHECK(lua_placed.section == "Lua Extras");
+    CHECK(lua_placed.help == "Lua placement help");
+    CHECK(lua_alias.placement == "menu_group:audio");
+    CHECK(lua_alias.order == -2);
+    CHECK(lua_alias.visible_when.has_value());
+    if (lua_alias.visible_when)
     {
-        if (!tests[i]())
-        {
-            std::fprintf(stderr, "script test %zu failed\n", i);
-            return 1;
-        }
+        CHECK(lua_alias.visible_when->index == 0U);
     }
-    return 0;
 }
+} // namespace

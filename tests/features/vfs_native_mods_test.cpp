@@ -16,9 +16,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
+#include <doctest.h>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -29,33 +28,6 @@
 #include <utility>
 #include <variant>
 #include <vector>
-
-namespace
-{
-void CheckImpl(bool cond, const char* expr, const char* file, int line) noexcept
-{
-    if (!cond)
-    {
-        std::fprintf(stderr, "CHECK failed at %s:%d: %s\n", file, line, expr);
-        std::abort();
-    }
-}
-
-template <typename T>
-const T& RequireOpt(const std::optional<T>& opt, const char* expr, const char* file,
-                    int line) noexcept
-{
-    if (!opt.has_value())
-    {
-        std::fprintf(stderr, "CHECK failed at %s:%d: %s\n", file, line, expr);
-        std::abort();
-    }
-    return *opt;
-}
-} // namespace
-
-#define CHECK(cond) CheckImpl((cond), #cond, __FILE__, __LINE__)
-#define REQUIRE_OPT(opt) RequireOpt((opt), #opt, __FILE__, __LINE__)
 
 namespace
 {
@@ -251,6 +223,31 @@ private:
     std::array<std::uint8_t, psx::kRawSectorSize> m_sector{};
 };
 
+void CheckLooseAndPk4Reads(engine::AssetSource& vfs)
+{
+    const auto cfg = vfs.ReadAll("data/config.txt");
+    CHECK(cfg.has_value());
+    if (cfg)
+    {
+        CHECK(AsString(*cfg) == "from-loose-mods");
+    }
+
+    const auto lang = vfs.ReadAll("assets/localizations/pt.toml");
+    CHECK(lang.has_value());
+    if (lang)
+    {
+        CHECK(AsString(*lang) == "locale = \"pt\"");
+    }
+
+    // Clean emi/<archive>/<entry> override lookup hook.
+    const auto emi = vfs.FindEmiOverride("BIN/AREA001.EMI", 0U);
+    CHECK(emi.has_value());
+    if (emi)
+    {
+        CHECK(AsString(*emi) == "pk4-emi-entry");
+    }
+}
+
 void TestAssetSourceLooseAndPk4Overrides()
 {
     const TempDir tmp("vfs");
@@ -280,16 +277,7 @@ void TestAssetSourceLooseAndPk4Overrides()
     engine::AssetSource vfs(engine::AssetLimits{.max_file_size = 1024U, .max_mounts = 32U});
     CHECK(vfs.MountModsDirectory(mods_dir) == 3U);
     CHECK(vfs.MountLanguages(langs_dir));
-
-    const auto cfg = vfs.ReadAll("data/config.txt");
-    CHECK(AsString(REQUIRE_OPT(cfg)) == "from-loose-mods");
-
-    const auto lang = vfs.ReadAll("assets/localizations/pt.toml");
-    CHECK(AsString(REQUIRE_OPT(lang)) == "locale = \"pt\"");
-
-    // Clean emi/<archive>/<entry> override lookup hook.
-    const auto emi = vfs.FindEmiOverride("BIN/AREA001.EMI", 0U);
-    CHECK(AsString(REQUIRE_OPT(emi)) == "pk4-emi-entry");
+    CheckLooseAndPk4Reads(vfs);
 
     // Bounded read (zip-bomb / size cap protection).
     WriteText(mods_dir / "data/oversize.bin", std::string(2048U, 'X'));
@@ -323,12 +311,20 @@ void TestDisabledModsNotMountedByEnabledPacks()
     CHECK(vfs.MountEnabledPacks(enabled_list) == 1U);
 
     const auto active = vfs.ReadAll("data/active.txt");
-    CHECK(AsString(REQUIRE_OPT(active)) == "enabled-value");
+    CHECK(active.has_value());
+    if (active)
+    {
+        CHECK(AsString(*active) == "enabled-value");
+    }
     CHECK(!vfs.Exists("data/disabled.txt"));
     CHECK(!vfs.ReadAll("data/disabled.txt").has_value());
 
     const auto emi = vfs.FindEmiOverride("BIN/AREA001.EMI", 0U);
-    CHECK(AsString(REQUIRE_OPT(emi)) == "enabled-emi");
+    CHECK(emi.has_value());
+    if (emi)
+    {
+        CHECK(AsString(*emi) == "enabled-emi");
+    }
 }
 
 void TestAssetSourcePathTraversalRejection()
@@ -399,7 +395,12 @@ void TestImageDecodeSeam()
 
     CHECK(engine::media::ActiveImageDecoderBackend() != engine::media::ImageDecoderBackend::None);
     const auto decoded = engine::media::DecodeRgba(png);
-    const auto& img = REQUIRE_OPT(decoded);
+    CHECK(decoded.has_value());
+    if (!decoded)
+    {
+        return;
+    }
+    const auto& img = *decoded;
     CHECK(img.width == 1);
     CHECK(img.height == 1);
     CHECK(img.rgba.size() == 4U);
@@ -549,7 +550,12 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root,
             mod_root, "custom-hook", spec,
             {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
             error);
-        const auto& mod = REQUIRE_OPT(loaded);
+        CHECK(loaded.has_value());
+        if (!loaded)
+        {
+            return;
+        }
+        const auto& mod = *loaded;
         CHECK(s_mock_open_called);
         CHECK(std::string_view(mod.PluginName()) == "mock-native-plugin");
     }
@@ -565,6 +571,28 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root,
     CHECK(opts.allow_native_mods);
 }
 
+std::optional<modding::v1::NativePluginSpec> ParseNativeSpec(std::string_view manifest)
+{
+    const auto parsed = modding::v1::ParseCatalogManifest(manifest);
+    CHECK(parsed.has_value());
+    if (!parsed)
+    {
+        return std::nullopt;
+    }
+    const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed);
+    CHECK(pack != nullptr);
+    if (pack == nullptr)
+    {
+        return std::nullopt;
+    }
+    CHECK(pack->native.has_value());
+    if (!pack->native)
+    {
+        return std::nullopt;
+    }
+    return pack->native;
+}
+
 void TestAllowNativeModsTrustGate()
 {
     const std::string_view manifest_toml = "api_version = 1\n"
@@ -573,10 +601,13 @@ void TestAllowNativeModsTrustGate()
                                            "[native]\n"
                                            "library = \"native/hook.so\"\n"
                                            "entry = \"EngineNativeModInit\"\n";
-    const auto parsed = modding::v1::ParseCatalogManifest(manifest_toml);
-    const auto* pack = std::get_if<modding::v1::PackManifest>(&REQUIRE_OPT(parsed));
-    CHECK(pack != nullptr);
-    const auto& native_spec = REQUIRE_OPT(pack->native);
+    const auto parsed_spec = ParseNativeSpec(manifest_toml);
+    CHECK(parsed_spec.has_value());
+    if (!parsed_spec)
+    {
+        return;
+    }
+    const auto& native_spec = *parsed_spec;
     CHECK(native_spec.library == "native/hook.so");
 
     const std::string_view bad_manifest = "api_version = 1\n"
@@ -615,18 +646,29 @@ void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
 {
     std::string error;
     const auto extracted = engine::ExtractNativeModFromPk4(req, ok_policy, error);
-    const fs::path& path = REQUIRE_OPT(extracted);
+    CHECK(extracted.has_value());
+    if (!extracted)
+    {
+        return;
+    }
+    const fs::path& path = *extracted;
     CHECK(fs::exists(path));
     CHECK(path.parent_path().filename() == sha);
     std::error_code ec;
     const auto perms = fs::status(path.parent_path(), ec).permissions() & fs::perms::mask;
   #ifndef _WIN32
-    CHECK(!ec && perms == fs::perms::owner_all);
+    CHECK_FALSE(static_cast<bool>(ec));
+    CHECK(perms == fs::perms::owner_all);
   #else
-    CHECK(!ec && (perms & fs::perms::owner_all) == fs::perms::owner_all);
+    CHECK_FALSE(static_cast<bool>(ec));
+    CHECK((perms & fs::perms::owner_all) == fs::perms::owner_all);
   #endif
     const auto cached = engine::ExtractNativeModFromPk4(req, ok_policy, error);
-    CHECK(cached && *cached == path);
+    CHECK(cached.has_value());
+    if (cached)
+    {
+        CHECK(*cached == path);
+    }
 
     const machine::SharedLibraryOps mock_ops{
         .open = [](const fs::path&, std::string&) -> void*
@@ -673,10 +715,13 @@ void TestPk4NativeExtractionAndHardcoreGate()
         std::string("api_version = 1\nid = \"pk4-hook\"\nname = \"PK4 Hook\"\n[native]\n"
                     "entry = \"EngineNativeModInit\"\n[native.platforms]\n\"") +
         std::string(engine::CurrentNativePlatform()) + "\" = \"" + sha + "\"\n";
-    const auto parsed = modding::v1::ParseCatalogManifest(manifest);
-    const auto* pack = std::get_if<modding::v1::PackManifest>(&REQUIRE_OPT(parsed));
-    CHECK(pack != nullptr);
-    const auto& native_spec = REQUIRE_OPT(pack->native);
+    const auto parsed_spec = ParseNativeSpec(manifest);
+    CHECK(parsed_spec.has_value());
+    if (!parsed_spec)
+    {
+        return;
+    }
+    const auto& native_spec = *parsed_spec;
 
     const fs::path pk4 = tmp.path / "pk4-hook.pk4";
     const std::array<std::pair<std::string_view, std::string_view>, 2> files{{
@@ -707,9 +752,7 @@ void TestPk4NativeExtractionAndHardcoreGate()
 #endif
 }
 
-} // namespace
-
-int main()
+TEST_CASE("vfs_native_mods: asset source and native mod loading")
 {
     core::Log::SetStderr(false);
     TestAssetSourceLooseAndPk4Overrides();
@@ -721,5 +764,5 @@ int main()
     TestAllowNativeModsTrustGate();
     TestPk4NativeExtractionAndHardcoreGate();
     core::Log::SetStderr(true);
-    return 0;
 }
+} // namespace

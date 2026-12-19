@@ -6,8 +6,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <deque>
+#include <doctest.h>
 #include <optional>
 #include <span>
 #include <utility>
@@ -15,19 +15,6 @@
 
 namespace
 {
-
-int g_failures = 0;
-
-void Check(bool cond, const char* expr, int line)
-{
-    if (!cond)
-    {
-        std::fprintf(stderr, "rewind_fuzz_test.cpp:%d: FAILED: %s\n", line, expr);
-        ++g_failures;
-    }
-}
-
-#define CHECK(expr) Check((expr), #expr, __LINE__)
 
 struct XorShift64
 {
@@ -151,7 +138,16 @@ void VerifyInvariantsAndOracle(const core::RewindBuffer& buf, const OracleModel&
     CHECK(mem <= budget);
     CHECK(buf.CanRewind() == (n > 0U));
     CHECK(n == oracle.frames.size());
-    CHECK(n == 0U ? (mem == 0U && gops == 0U) : (gops >= 1U && gops <= n));
+    if (n == 0U)
+    {
+        CHECK(mem == 0U);
+        CHECK(gops == 0U);
+    }
+    else
+    {
+        CHECK(gops >= 1U);
+        CHECK(gops <= n);
+    }
 
     std::uint64_t oob_vs = 0;
     std::vector<std::uint8_t> oob_bytes;
@@ -163,9 +159,14 @@ void VerifyInvariantsAndOracle(const core::RewindBuffer& buf, const OracleModel&
     for (std::size_t i = 0; i < n; ++i)
     {
         const auto vs_opt = buf.VSyncAt(i);
-        CHECK(vs_opt.has_value() && *vs_opt == oracle.frames[i].vsync);
+        CHECK(vs_opt.has_value());
+        if (vs_opt)
+        {
+            CHECK(*vs_opt == oracle.frames[i].vsync);
+        }
         CHECK(buf.PeekAt(i, got_vs, got_bytes));
-        CHECK(got_vs == oracle.frames[i].vsync && got_bytes == oracle.frames[i].bytes);
+        CHECK(got_vs == oracle.frames[i].vsync);
+        CHECK(got_bytes == oracle.frames[i].bytes);
     }
 }
 
@@ -197,7 +198,12 @@ void StepSyncPop(core::RewindBuffer& buf, OracleModel& oracle)
         CHECK(!ok);
         return;
     }
-    CHECK(ok && got_vs == oracle.frames.back().vsync && got_bytes == oracle.frames.back().bytes);
+    CHECK(ok);
+    if (ok)
+    {
+        CHECK(got_vs == oracle.frames.back().vsync);
+        CHECK(got_bytes == oracle.frames.back().bytes);
+    }
     oracle.frames.pop_back();
 }
 
@@ -271,14 +277,14 @@ void RunSyncOracleSession(std::size_t run, std::size_t keyframe_interval)
         }
         else
         {
-            CHECK(buf.Size() == oracle.frames.size() &&
-                  buf.MemoryBytes() <= buf.MemoryBudgetBytes());
+            CHECK(buf.Size() == oracle.frames.size());
+            CHECK(buf.MemoryBytes() <= buf.MemoryBudgetBytes());
         }
     }
     buf.Clear();
 }
 
-void TestSyncOracleFuzz()
+TEST_CASE("rewind_fuzz: sync oracle")
 {
     constexpr std::array<std::size_t, 5> kIntervals = {
         1U, 2U, 4U, 8U, 16U,
@@ -309,7 +315,8 @@ void VerifyParity(const core::RewindBuffer& sync_buf, const core::RewindBuffer& 
         CHECK(sync_buf.VSyncAt(i) == async_buf.VSyncAt(i));
         CHECK(sync_buf.PeekAt(i, sv, sb));
         CHECK(async_buf.PeekAt(i, av, ab));
-        CHECK(sv == av && sb == ab);
+        CHECK(sv == av);
+        CHECK(sb == ab);
     }
 }
 
@@ -332,6 +339,22 @@ void StepAsyncBurstPush(XorShift64& rng, core::RewindBuffer& sync_buf,
     }
 }
 
+void StepAsyncPop(core::RewindBuffer& sync_buf, core::RewindBuffer& async_buf)
+{
+    std::uint64_t sv = 0;
+    std::uint64_t av = 0;
+    std::vector<std::uint8_t> sb;
+    std::vector<std::uint8_t> ab;
+    const bool s_ok = sync_buf.Pop(sv, sb);
+    const bool a_ok = async_buf.Pop(av, ab);
+    CHECK(s_ok == a_ok);
+    if (s_ok && a_ok)
+    {
+        CHECK(sv == av);
+        CHECK(sb == ab);
+    }
+}
+
 void StepAsyncLockstepOp(XorShift64& rng, core::RewindBuffer& sync_buf,
                          core::RewindBuffer& async_buf, std::uint64_t& vsync,
                          std::vector<std::uint8_t>& prev)
@@ -344,13 +367,7 @@ void StepAsyncLockstepOp(XorShift64& rng, core::RewindBuffer& sync_buf,
     }
     if (action < 70U)
     {
-        std::uint64_t sv = 0;
-        std::uint64_t av = 0;
-        std::vector<std::uint8_t> sb;
-        std::vector<std::uint8_t> ab;
-        const bool s_ok = sync_buf.Pop(sv, sb);
-        const bool a_ok = async_buf.Pop(av, ab);
-        CHECK(s_ok == a_ok && (!s_ok || (sv == av && sb == ab)));
+        StepAsyncPop(sync_buf, async_buf);
         return;
     }
     if (action < 78U)
@@ -384,7 +401,7 @@ void StepAsyncLockstepOp(XorShift64& rng, core::RewindBuffer& sync_buf,
     VerifyParity(sync_buf, async_buf);
 }
 
-void TestAsyncSyncLockstepBurstFuzz()
+TEST_CASE("rewind_fuzz: async sync lockstep")
 {
     XorShift64 rng{0xCAFEBABEDEADBEEFULL};
     constexpr std::size_t kInitBudget = 96UZ * 1024UZ;
@@ -458,7 +475,7 @@ void MutatePayload(XorShift64& rng, std::vector<std::uint8_t>& buf, std::size_t 
     buf.push_back(0xFFU);
 }
 
-void TestCorruptCodecFuzz()
+TEST_CASE("rewind_fuzz: corrupt codecs")
 {
     XorShift64 rng{0xFEEDFACE12345678ULL};
     core::CLZ4DeltaCodec codec;
@@ -498,23 +515,11 @@ void TestCorruptCodecFuzz()
         (void)core::XorRleDecode(base, mut_rle, out);
     }
 
-    CHECK(core::CLZ4DeltaCodec::Decompress(valid_comp, out) && out == base);
-    CHECK(core::CLZ4DeltaCodec::Decode(base, valid_delta, out) && out == target);
-    CHECK(core::XorRleDecode(base, valid_rle, out) && out == target);
+    CHECK(core::CLZ4DeltaCodec::Decompress(valid_comp, out));
+    CHECK(out == base);
+    CHECK(core::CLZ4DeltaCodec::Decode(base, valid_delta, out));
+    CHECK(out == target);
+    CHECK(core::XorRleDecode(base, valid_rle, out));
+    CHECK(out == target);
 }
-
 } // namespace
-
-int main()
-{
-    TestSyncOracleFuzz();
-    TestAsyncSyncLockstepBurstFuzz();
-    TestCorruptCodecFuzz();
-    if (g_failures != 0)
-    {
-        std::fprintf(stderr, "rewind_fuzz_test: %d failure(s)\n", g_failures);
-        return 1;
-    }
-    std::printf("rewind_fuzz_test: all checks passed\n");
-    return 0;
-}
