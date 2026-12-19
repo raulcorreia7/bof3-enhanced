@@ -612,12 +612,6 @@ const ui::Chip& PadIcon(PadToken token)
             icons[static_cast<std::size_t>(spec.token)] =
                 ui::PadChip(ui::Device::PlayStation, spec.token);
         }
-        icons[static_cast<std::size_t>(PadToken::Back)].text = "Select";
-        icons[static_cast<std::size_t>(PadToken::Start)].text = "Start";
-        icons[static_cast<std::size_t>(PadToken::DpadUp)] = ui::KeyChip("up");
-        icons[static_cast<std::size_t>(PadToken::DpadDown)] = ui::KeyChip("down");
-        icons[static_cast<std::size_t>(PadToken::DpadLeft)] = ui::KeyChip("left");
-        icons[static_cast<std::size_t>(PadToken::DpadRight)] = ui::KeyChip("right");
         return icons;
     }();
     return s_icons[static_cast<std::size_t>(token)];

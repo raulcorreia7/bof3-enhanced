@@ -1108,16 +1108,26 @@ void CheckPresentLayout()
 
 void CheckCuratedScenePresets()
 {
-    constexpr std::array<std::string_view, 6> kCurated = {
-        "vanilla", "crisp_hd", "hd2d_warm", "cinematic_gi", "christmas", "night",
-    };
+    constexpr std::array<std::string_view, 3> kCore = {"vanilla", "crisp_hd", "hd2d_warm"};
     const auto* spec = FindSetting("video.scene_preset");
     CHECK(spec != nullptr);
-    for (std::size_t i = 0; i < kCurated.size(); ++i)
+    for (std::size_t i = 0; i < kCore.size(); ++i)
     {
         Settings preset_s{};
-        CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kCurated[i])));
+        CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kCore[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(i));
+        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.shadow_strength <= 100);
+    }
+#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+    constexpr std::array<std::string_view, 5> kExtra = {
+        "cinematic_gi", "christmas", "night", "dusk", "rainy",
+    };
+    for (std::size_t i = 0; i < kExtra.size(); ++i)
+    {
+        Settings preset_s{};
+        CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kExtra[i])));
+        CHECK(spec->get_int(preset_s) == static_cast<int>(kCore.size() + i));
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
@@ -1126,6 +1136,14 @@ void CheckCuratedScenePresets()
     CHECK(xmas.weather == 3);
     CHECK(xmas.mist);
     CHECK(xmas.radiance_cascades == 2);
+#else
+    CHECK(spec->choices.size() == 4);
+    for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
+    {
+        Settings preset_s{};
+        CHECK(!ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", disabled)));
+    }
+#endif
     Settings golden_clock{};
     CHECK(ApplySettingAssignment(golden_clock, "video.day_night_cycle=golden"));
     CHECK(golden_clock.day_night_cycle == 7);
@@ -1203,13 +1221,21 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=false"));
     CHECK(invalid_motion.motion_interpolation == 0);
 
-    for (const std::string_view preset : {"crisp_hd", "hd2d_warm", "cinematic_gi"})
+    for (const std::string_view preset : {"crisp_hd", "hd2d_warm"})
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
         CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
               s.weather == 0);
     }
+#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+    {
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, "video.scene_preset=cinematic_gi"));
+        CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
+              s.weather == 0);
+    }
+#endif
     Settings legacy_scene{};
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=remastered"));
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=moonlit"));
@@ -1223,12 +1249,18 @@ void CheckSceneLighting(const fs::path& folder)
     std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
                            "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
     CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
+#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
     std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto moonlit = ReadSettings(file);
     CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist);
     CHECK(SaveSettings(file, moonlit));
     const auto restored = ReadSettings(file);
     CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist);
+#else
+    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nscene_preset = \"night\"\n";
+    const auto defaults = ReadSettings(file);
+    CHECK(defaults.day_night_cycle == 0 && defaults.weather == 0 && !defaults.mist);
+#endif
     CheckCuratedScenePresets();
 }
 

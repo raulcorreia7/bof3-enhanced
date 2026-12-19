@@ -1,8 +1,10 @@
+#include "base/strings.h"
 #include "engine/input/keybindings.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/toolkit/prompts.h"
 
 #include <algorithm>
 #include <array>
@@ -74,6 +76,31 @@ std::string BindingDisplayName(const ActionSpec& spec)
     return label;
 }
 
+ui::Device ControllerDevice(const OverlayState& ov)
+{
+    constexpr std::array<ui::Device, 3> kForced = {ui::Device::PlayStation, ui::Device::Xbox,
+                                                   ui::Device::Switch};
+    const int style = ov.cfg.settings != nullptr ? ov.cfg.settings->glyph_style : 0;
+    return style >= 1 && std::cmp_less_equal(style, kForced.size())
+               ? kForced[static_cast<std::size_t>(style - 1)]
+               : ov.pad_device;
+}
+
+std::string FormatPadBinding(const OverlayState& ov, std::string_view spec)
+{
+    const ui::Device device = ControllerDevice(ov);
+    std::string out;
+    for (const std::string_view part : core::SplitTrimmed(spec, '+', false))
+    {
+        if (!out.empty())
+        {
+            out += '+';
+        }
+        out += ui::PadChip(device, ParsePadToken(part)).text;
+    }
+    return out;
+}
+
 std::string FormatBindings(const OverlayState& ov, InputAction action, bool pad)
 {
     if (ov.rebind.active && ov.rebind.action == action)
@@ -89,7 +116,7 @@ std::string FormatBindings(const OverlayState& ov, InputAction action, bool pad)
         {
             out += ", ";
         }
-        out += s;
+        out += pad ? FormatPadBinding(ov, s) : s;
     }
     return out.empty() ? std::string("Unbound") : out;
 }
