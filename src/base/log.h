@@ -110,18 +110,3 @@ struct Log
 };
 
 } // namespace core
-
-#define BOF3_LOG(level, channel, ...)                                                              \
-    do                                                                                             \
-    {                                                                                              \
-        if (::core::Log::ShouldLog((level), (channel)))                                            \
-        {                                                                                          \
-            ::core::Log::WriteFormatted((level), (channel), __VA_ARGS__);                          \
-        }                                                                                          \
-    } while (false)
-
-#define BOF3_LOG_ERROR(channel, ...) BOF3_LOG(::core::LogLevel::Error, (channel), __VA_ARGS__)
-#define BOF3_LOG_WARN(channel, ...) BOF3_LOG(::core::LogLevel::Warn, (channel), __VA_ARGS__)
-#define BOF3_LOG_INFO(channel, ...) BOF3_LOG(::core::LogLevel::Info, (channel), __VA_ARGS__)
-#define BOF3_LOG_DEBUG(channel, ...) BOF3_LOG(::core::LogLevel::Debug, (channel), __VA_ARGS__)
-#define BOF3_LOG_TRACE(channel, ...) BOF3_LOG(::core::LogLevel::Trace, (channel), __VA_ARGS__)

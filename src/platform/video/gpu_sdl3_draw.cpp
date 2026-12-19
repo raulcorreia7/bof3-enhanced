@@ -1763,7 +1763,7 @@ extern "C"
             Draw_ResetBuffer();
             return;
         }
-        BOF3_ZONE_SCOPED_N("GPU::FlushBatch");
+        CORE_ZONE_SCOPED_N("GPU::FlushBatch");
         if (!ActiveGpu().res.device && !InitPlatform())
         {
             Draw_ResetBuffer();

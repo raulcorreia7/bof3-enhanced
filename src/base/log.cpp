@@ -17,7 +17,7 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
   #include <memory>
 #endif
 #include <mutex>
@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
   #ifndef SPDLOG_NO_EXCEPTIONS
     #define SPDLOG_NO_EXCEPTIONS
   #endif
@@ -45,7 +45,7 @@ namespace core
 namespace
 {
 constexpr std::array<std::string_view, 5> kNames = {"error", "warn", "info", "debug", "trace"};
-#ifndef BOF3_ENABLE_SPDLOG
+#ifndef CORE_ENABLE_SPDLOG
 constexpr std::array<std::string_view, 5> kColors = {"\x1b[31m", "\x1b[33m", "", "\x1b[90m",
                                                      "\x1b[90m"};
 constexpr std::string_view kReset = "\x1b[0m";
@@ -171,7 +171,7 @@ void FillSlot(LogSlot& slot, LogLevel level, std::string_view category,
     }
 }
 
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
 spdlog::level::level_enum ToSpdlogLevel(LogLevel level) noexcept
 {
     switch (level)
@@ -240,7 +240,7 @@ struct Sink
     std::size_t console_count = 0U;
     std::uint64_t console_next_seq = 1U;
     std::mutex file_lock;
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
     std::shared_ptr<spdlog::logger> stderr_logger = MakeStderrLogger();
     std::shared_ptr<spdlog::logger> file_logger;
 #else
@@ -282,7 +282,7 @@ void PushConsoleEntry(Sink& sink, std::int64_t epoch_ms, LogLevel level, std::st
 
 void RotateFileLocked(Sink& sink)
 {
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
     if (!sink.file_logger || sink.path.empty())
     {
         return;
@@ -309,7 +309,7 @@ void RotateFileLocked(Sink& sink)
 
 void WriteFileLineLocked(Sink& sink, LogLevel level, std::string_view line)
 {
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
     if (!sink.file_logger)
     {
         return;
@@ -350,7 +350,7 @@ void WriteFormattedLine(Sink& sink, std::int64_t epoch_ms, LogLevel level,
     }
     if (sink.to_stderr.load(std::memory_order_relaxed))
     {
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
         if (sink.stderr_logger)
         {
             sink.stderr_logger->log(ToSpdlogLevel(level), "{}", line);
@@ -435,7 +435,7 @@ void FlushOutputs(Sink& sink)
     EmitRepeats(sink);
     {
         const std::scoped_lock guard(sink.file_lock);
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
         if (sink.file_logger)
         {
             sink.file_logger->flush();
@@ -449,7 +449,7 @@ void FlushOutputs(Sink& sink)
     }
     if (sink.to_stderr.load(std::memory_order_relaxed))
     {
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
         if (sink.stderr_logger)
         {
             sink.stderr_logger->flush();
@@ -794,7 +794,7 @@ bool Log::Open(const std::filesystem::path& file)
     {
         std::filesystem::rename(file, previous, ec);
     }
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
     auto opened = MakeFileLogger(file);
     if (!opened)
     {
@@ -831,7 +831,7 @@ std::filesystem::path Log::Path()
 {
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.file_lock);
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
     return sink.file_logger ? sink.path : std::filesystem::path{};
 #else
     return sink.file ? sink.path : std::filesystem::path{};
@@ -848,7 +848,7 @@ void Log::Close()
     Sink& sink = Instance();
     RequestFlush(sink);
     const std::scoped_lock guard(sink.file_lock);
-#ifdef BOF3_ENABLE_SPDLOG
+#ifdef CORE_ENABLE_SPDLOG
     if (sink.file_logger)
     {
         sink.file_logger->flush();

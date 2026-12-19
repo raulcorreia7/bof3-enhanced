@@ -446,14 +446,14 @@ bool AudioOut::PrepareSpeedMode(unsigned ff_substeps, int mode)
         // fast-forward policy: fade out and discard stale pre-speed audio.
         if (!m_speed_muted.exchange(true, std::memory_order_acq_rel))
         {
-            BOF3_TRACE_EVENT("audio_silence", "factor={} mode={}", ff_substeps, mode);
+            CORE_TRACE_EVENT("audio_silence", "factor={} mode={}", ff_substeps, mode);
         }
         return false;
     }
     if (m_speed_muted.exchange(false, std::memory_order_acq_rel))
     {
         m_resampler.Flush();
-        BOF3_TRACE_EVENT("audio_resume", "factor={} mode={}", ff_substeps, mode);
+        CORE_TRACE_EVENT("audio_resume", "factor={} mode={}", ff_substeps, mode);
     }
     return true;
 }
@@ -490,7 +490,7 @@ void AudioOut::SetFastForwardAudio(int mode) noexcept
     const int clamped = core::Clamp(mode, 0, 2);
     if (m_ff_audio_mode.exchange(clamped, std::memory_order_acq_rel) != clamped)
     {
-        BOF3_TRACE_EVENT("audio_param", "fast_forward_audio={}", clamped);
+        CORE_TRACE_EVENT("audio_param", "fast_forward_audio={}", clamped);
     }
 }
 
@@ -499,7 +499,7 @@ void AudioOut::SetVolume(float volume)
     const float clamped = core::Clamp(volume, 0.0F, 1.0F);
     if (m_volume.exchange(clamped, std::memory_order_acq_rel) != clamped)
     {
-        BOF3_TRACE_EVENT("audio_param", "volume={:.3f}", clamped);
+        CORE_TRACE_EVENT("audio_param", "volume={:.3f}", clamped);
     }
 }
 
@@ -507,7 +507,7 @@ void AudioOut::SetLatencyTargetMs(int target_ms)
 {
     m_latency_target_ms = target_ms;
     m_resampler.SetLatencyTargetMs(target_ms);
-    BOF3_TRACE_EVENT("audio_param", "latency_ms={} target_fill_ms={:.2f}", target_ms,
+    CORE_TRACE_EVENT("audio_param", "latency_ms={} target_fill_ms={:.2f}", target_ms,
                      m_resampler.Stats().target_fill_ms);
 }
 
@@ -515,7 +515,7 @@ void AudioOut::SetMuted(bool muted)
 {
     if (m_muted.exchange(muted, std::memory_order_acq_rel) != muted)
     {
-        BOF3_TRACE_EVENT("audio_param", "muted={}", muted ? 1 : 0);
+        CORE_TRACE_EVENT("audio_param", "muted={}", muted ? 1 : 0);
     }
 }
 
@@ -523,7 +523,7 @@ void AudioOut::SetOutputMuted(bool muted)
 {
     if (m_output_muted.exchange(muted, std::memory_order_acq_rel) != muted)
     {
-        BOF3_TRACE_EVENT("audio_param", "output_muted={}", muted ? 1 : 0);
+        CORE_TRACE_EVENT("audio_param", "output_muted={}", muted ? 1 : 0);
     }
 }
 
@@ -539,7 +539,7 @@ void AudioOut::SetPaused(bool paused)
     {
         return;
     }
-    BOF3_TRACE_EVENT("audio_param", "paused={}", paused ? 1 : 0);
+    CORE_TRACE_EVENT("audio_param", "paused={}", paused ? 1 : 0);
     m_resampler.RequestRefill();
     const std::scoped_lock lock(m_stream_mutex);
     if (!m_stream)
@@ -577,7 +577,7 @@ void AudioOut::SetDeviceName(std::string_view name)
         return;
     }
     m_device_name.assign(name);
-    BOF3_TRACE_EVENT("audio_param", "device={}", name);
+    CORE_TRACE_EVENT("audio_param", "device={}", name);
     if (m_initialized && !m_output_muted.load(std::memory_order_acquire))
     {
         m_stream.reset();

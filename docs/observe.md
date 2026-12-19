@@ -61,13 +61,13 @@ frame for 20 seconds), `3` for a call without a native body, and `4` for a memor
 
 ## Runtime tracing and profiling
 
-Set `BOF3_TRACE=/path/to/trace.tsv` to write a TSV event stream for both Classic and Enhanced:
-monotonic nanoseconds, event kind, and detail. Events cover tick planning (speed, VBlank count,
-catch-up and sleep decisions), each VBlank step (simulation time, audio factor, ring fill, target
-latency, DRC ratio, underruns/overruns, device rate), tick timings, mode silence/resume, and applied
-audio/settings parameters. Tracing is off unless the variable is set and writes only from the main
-thread.
+Set `CORE_TRACE=/path/to/trace.tsv` (legacy `BOF3_TRACE` is still accepted) to write a TSV event
+stream for both Classic and Enhanced: monotonic nanoseconds, event kind, and detail. Events cover
+tick planning (speed, VBlank count, catch-up and sleep decisions), each VBlank step (simulation
+time, audio factor, ring fill, target latency, DRC ratio, underruns/overruns, device rate), tick
+timings, mode silence/resume, and applied audio/settings parameters. Tracing is off unless the
+variable is set and writes only from the main thread.
 
 Enhanced builds can also enable the Tracy profiler with `-DBOF3_TRACY=ON`; the same frame stages
-have `BOF3_ZONE_SCOPED_N` zones for deep capture. The `--report` JSON `audio` and `frametime`
+have `CORE_ZONE_SCOPED_N` zones for deep capture. The `--report` JSON `audio` and `frametime`
 sections remain useful for unattended benchmark comparisons through `tools/bench.py`.

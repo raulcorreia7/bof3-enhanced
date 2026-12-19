@@ -626,7 +626,7 @@ using namespace gpu_detail;
 
 static void PresentWithTiming(bool flush_pending, PresentMode mode)
 {
-    BOF3_ZONE_SCOPED_N("GPU::PresentDisplay");
+    CORE_ZONE_SCOPED_N("GPU::PresentDisplay");
     if (ConsumeHostTimingReset(TimingResetConsumer::Gpu))
     {
         ActiveGpu().present.last_frame_time = SDL_GetPerformanceCounter();
