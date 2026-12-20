@@ -1229,8 +1229,11 @@ void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool dr
 void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
                               std::int64_t vblank_ns) noexcept
 {
-    const bool interpolate = allow_idle_present && FractionalMotionEnabled();
-    out.present = out.vblanks > 0U || interpolate;
+    // When VSync is off and Frame Limit is Unlimited, present as fast as the GPU allows while
+    // keeping simulation locked to the console clock (interpolation stays bounded separately).
+    const bool free_present =
+        allow_idle_present && (!out.driver_vsync || FractionalMotionEnabled());
+    out.present = out.vblanks > 0U || free_present;
     out.present_interval_ns = 0;
     if (out.vblanks == 0U && !out.present && out.clock_plan.time_to_next_tick_ns > 0)
     {
@@ -1271,7 +1274,7 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
         std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
     const double console_hz =
         static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
-    const bool idle_allowed = allow_idle_present && FractionalMotionEnabled() &&
+    const bool idle_allowed = allow_idle_present && (!driver_vsync || FractionalMotionEnabled()) &&
                               target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
@@ -1352,7 +1355,7 @@ bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
 {
     if (m_frame_limit == core::kFrameLimitUnlimited)
     {
-        return !plan.present || !FractionalMotionEnabled();
+        return !plan.present || (plan.driver_vsync && !FractionalMotionEnabled());
     }
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {
