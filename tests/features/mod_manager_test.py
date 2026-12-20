@@ -57,6 +57,12 @@ def texture_packs(root: Path) -> None:
         },
     )
 
+    write_pack(
+        directory / "world.pk4",
+        'api_version = 1\nid = "world"\nname = "World"\ntextures = true\n',
+        **{"media/render/8x8-0123456789abcdef.png": b"png-data"},
+    )
+
 
 def scripted_packs(root: Path) -> None:
     directory = root / "scripted/mods"

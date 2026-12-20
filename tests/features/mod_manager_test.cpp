@@ -160,7 +160,7 @@ bool ConflictingLocales()
 bool Textured()
 {
     Harness h;
-    if (!h.Open("textures") || h.manager.Items().size() != 1U)
+    if (!h.Open("textures") || h.manager.Items().size() != 2U)
     {
         return false;
     }
@@ -174,8 +174,10 @@ bool Textured()
     {
         return false;
     }
-    return h.Toggle(0) && h.manager.TexturePackPaths().empty() &&
-           h.settings.internal_res == before && h.manager.Manifest().empty();
+    return h.Toggle(1) && h.manager.TexturePackPaths().size() == 2U && h.Toggle(0) &&
+           h.manager.TexturePackPaths().size() == 1U && h.Toggle(1) &&
+           h.manager.TexturePackPaths().empty() && h.settings.internal_res == before &&
+           h.manager.Manifest().empty();
 }
 }
 

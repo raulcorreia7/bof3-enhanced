@@ -674,7 +674,8 @@ bool PackShape(const toml::table& root)
     const bool asset = root.contains("emblem") || root.contains("font");
     const bool textures = root.contains("textures");
     const auto count = kFieldCount + static_cast<std::size_t>(root.contains("description")) +
-                       static_cast<std::size_t>(asset) + static_cast<std::size_t>(textures);
+                       static_cast<std::size_t>(asset) +
+                       static_cast<std::size_t>(textures && root.contains("profile"));
     return root.size() == count && (!root.contains("emblem") || root.contains("theme")) &&
            (!root.contains("font") || root.contains("localization")) &&
            (!textures || (root["textures"].value_exact<bool>() == true && !root.contains("theme") &&
