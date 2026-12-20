@@ -121,6 +121,14 @@ public:
 
     [[nodiscard]] virtual std::string Describe() const = 0;
 
+    // Optional native-rate signed LE16 samples for a filtered XA audio sector.
+    // The disc bytes and physical sector schedule always remain authoritative.
+    [[nodiscard]] virtual std::vector<std::uint8_t>
+    XaPcm(std::uint32_t /*lba*/, std::span<const std::uint8_t> /*raw*/) const
+    {
+        return {};
+    }
+
     std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path);
 };
 

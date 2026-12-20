@@ -244,7 +244,13 @@ bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetRepla
         error = "invalid entry, type or size";
         return false;
     }
-    if (picosha2::hash256_hex_string(std::span(*data).subspan(offset, size)) != entry.sha256)
+    const auto original = std::span(*data).subspan(offset, size);
+    if (game.validate_asset && !game.validate_asset(original, entry.bytes))
+    {
+        error = "unsupported payload change";
+        return false;
+    }
+    if (picosha2::hash256_hex_string(original) != entry.sha256)
     {
         error = "original entry SHA-256 mismatch";
         return false;

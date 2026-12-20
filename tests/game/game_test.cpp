@@ -174,6 +174,38 @@ void CheckRealDiscSkin(const char* disc_env)
     CHECK(real_skin.rgba[center_px + 3U] == 0U);
 }
 
+void TestSequenceAsset(std::vector<std::uint8_t> seq, std::uint32_t offset, std::size_t type_offset)
+{
+    std::uint32_t size = 0;
+    seq[type_offset] = 10;
+    std::memcpy(seq.data() + offset, "pQES", 4);
+    CHECK(game::ResolveEmiAsset("BIN/TEST.EMI", 3, seq, offset, size));
+    std::array<std::uint8_t, 6U + (4U * 17U)> original{};
+    std::memcpy(original.data(), "pQES", 4);
+    for (std::uint8_t i = 0; i < 4; i++)
+    {
+        const auto pos = 6U + (17U * i);
+        original[pos + 1] = i;
+        original[pos + 3] = 48;
+        original[pos + 4] = 7;
+        original[pos + 12] = 4;
+        original[pos + 14] = 0xff;
+        original[pos + 15] = 0x2f;
+    }
+    auto edit = original;
+    edit[10] = 8;
+    edit[61] = 9;
+    CHECK(game::ValidateEmiAsset(original, edit));
+    edit[10] = 0;
+    CHECK(!game::ValidateEmiAsset(original, edit));
+    edit[10] = 8;
+    edit.back() = 1;
+    CHECK(!game::ValidateEmiAsset(original, edit));
+    CHECK(!game::ValidateEmiAsset(original, std::span(original).first(7)));
+    original[18] = 255;
+    CHECK(!game::ValidateEmiAsset(original, original));
+}
+
 void TestEmiAssets()
 {
     auto emi = MakeSyntheticFirstEmi();
@@ -199,6 +231,8 @@ void TestEmiAssets()
     core::WriteInt<std::uint32_t, false>(emi.data() + kHeader + kBank, 0U);
     core::WriteInt<std::uint32_t, false>(emi.data() + kBody + kBank, 0U);
     CHECK(resolve(3) && size == 512U);
+
+    TestSequenceAsset(emi, offset, kBody + kType);
 
     // Variable-sized VEMI synthesis: grow entry 0 past one sector and replace a non-VRAM entry.
     const std::vector<std::uint8_t> grown_entry0(psx::kSectorSize + 128U, 0x5AU);

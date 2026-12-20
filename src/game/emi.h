@@ -74,6 +74,9 @@ struct EmiTocEntry
                                    std::span<const std::uint8_t> archive, std::uint32_t& offset,
                                    std::uint32_t& size);
 
+[[nodiscard]] bool ValidateEmiAsset(std::span<const std::uint8_t> original,
+                                    std::span<const std::uint8_t> replacement);
+
 struct EmiEntryReplacement
 {
     std::size_t entry = 0U;

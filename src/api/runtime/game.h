@@ -162,6 +162,9 @@ struct Game
     const modding::v1::ScriptBridge* scripts = nullptr;
     void (*set_vanilla_mode)(bool vanilla) noexcept = nullptr;
     const NativeHookSeamOps* native_hooks = nullptr;
+    // A same-size replacement may still violate a title's binary format invariants.
+    bool (*validate_asset)(std::span<const std::uint8_t> original,
+                           std::span<const std::uint8_t> replacement) = nullptr;
 };
 
 } // namespace machine

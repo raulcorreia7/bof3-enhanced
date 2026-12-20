@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace psx
 {
@@ -15,9 +16,9 @@ void XaReset()
     ActiveConsole()->xa.Reset();
 }
 
-void XaPlay(const std::uint8_t* raw_sector)
+void XaPlay(const std::uint8_t* raw_sector, std::span<const std::uint8_t> pcm)
 {
-    ActiveConsole()->xa.DecodeSector(raw_sector);
+    ActiveConsole()->xa.DecodeSector(raw_sector, pcm);
 }
 
 void XaSetVolume(const XaVolume& volume)

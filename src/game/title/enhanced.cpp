@@ -116,6 +116,7 @@ machine::Game EnhancedGame()
     game.scripts = &ScriptServices();
 #endif
     game.resolve_asset = &ResolveEmiAsset;
+    game.validate_asset = &ValidateEmiAsset;
     game.save_codec = &Bof3SaveSlotCodec();
 #ifdef PORT_TEXT_HOOKS
     game.has_text = &HasText;
