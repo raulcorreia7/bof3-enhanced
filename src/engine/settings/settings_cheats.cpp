@@ -82,35 +82,14 @@ int NormalizeCheatMult(std::int64_t raw)
         core::Clamp<std::int64_t>(raw, kMinCheatMultiplier, kMaxCheatMultiplier));
 }
 
+constexpr int kEncounterRateMin = 0;
+constexpr int kEncounterRateMax = 300;
+constexpr int kEncounterRateStep = 10;
+
 int NormalizeEncounterRateValue(std::int64_t value)
 {
-    constexpr std::int64_t kHalfRateMax = 75;
-    constexpr std::int64_t kNormalRateMax = 150;
-    constexpr int kRateOff = 0;
-    constexpr int kRateHalf = 50;
-    constexpr int kRateNormal = 100;
-    constexpr int kRateDouble = 200;
-    if (value <= 0)
-    {
-        return kRateOff;
-    }
-    if (value <= kHalfRateMax)
-    {
-        return kRateHalf;
-    }
-    if (value <= kNormalRateMax)
-    {
-        return kRateNormal;
-    }
-    return kRateDouble;
+    return static_cast<int>(core::Clamp<std::int64_t>(value, kEncounterRateMin, kEncounterRateMax));
 }
-
-constexpr std::array<ChoiceOption, 4> kEncounterRateChoices = {{
-    {"0", "0x (Off)", 0},
-    {"50", "0.5x", 50},
-    {"100", "1x", 100},
-    {"200", "2x", 200},
-}};
 
 constexpr std::array<ChoiceOption, 4> kLearnRateChoices = {{
     {"retail", "Retail", 0},
@@ -448,7 +427,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "cheats.encounter_rate",
-        .type = SettingType::Choice,
+        .type = SettingType::IntRange,
         .section = "cheats",
         .key = "encounter_rate",
         .menu_page = SettingPage::Game,
@@ -457,9 +436,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Random battle frequency multiplier (0x off, 0.5x, 1x retail, 2x)",
+        .help = "Random battle frequency in percent of retail (0%-300%, default 100%; 0% off)",
         .default_int = 100,
-        .choices = kEncounterRateChoices,
+        .int_min = kEncounterRateMin,
+        .int_max = kEncounterRateMax,
+        .int_step = kEncounterRateStep,
+        .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::encounter_rate>,
         .set_int = &SetCheatValue<&CheatSettings::encounter_rate>,
         .normalize_int = &NormalizeEncounterRateValue,
