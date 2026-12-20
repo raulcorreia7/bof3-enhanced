@@ -56,6 +56,18 @@ bool TexturePacks()
            dark.front().texture_digest != lit.front().texture_digest;
 }
 
+bool ExtraTexturePacks()
+{
+    const auto icons = engine::DiscoverMods("icons");
+    const auto recolored = engine::DiscoverMods("recolored");
+    const auto covered = engine::DiscoverMods("covered");
+    const auto lit = engine::DiscoverMods("lit");
+    return icons.size() == 1 && recolored.size() == 1 && icons.front().textures &&
+           icons.front().texture_digest != recolored.front().texture_digest &&
+           engine::DiscoverMods("raw-covered").size() == 1 && covered.size() == 1 &&
+           lit.size() == 1 && covered.front().texture_digest != lit.front().texture_digest;
+}
+
 bool Limited()
 {
     const auto mods = engine::DiscoverMods("limit");
@@ -66,7 +78,8 @@ bool Limited()
 
 int main(int argc, char** argv)
 {
-    if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !Limited())
+    if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
+        !Limited())
     {
         std::fputs("Pack order, isolation, content or limit failed\n", stderr);
         return 1;
