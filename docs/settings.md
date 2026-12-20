@@ -440,7 +440,7 @@ bench_exp_percent = 0  # Share of battle EXP that benched party members earn
 uncapped_damage = false  # Raise the 9999 battle damage limit to 32767 (via HOOK_CAP)
 magic_int_boost = false  # Scale player offensive magic damage more strongly with high Intelligence
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
-post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
+post_battle_recovery = "off"  # After a win: cleanse survivors, cleanse and revive at 1 HP, or cleanse, revive, and restore full HP and AP
 ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)
@@ -455,8 +455,8 @@ master_level_mode = "retail"  # Levels needed per master lesson (retail, half, o
 
 [cheats.exploration]
 no_random_encounters = false  # Disable random battles on the field and world map
-encounter_rate = 100  # Random battle frequency multiplier (0x off, 0.5x, 1x retail, 2x)
-field_step_regen = "off"  # Recover HP while walking on the field (light, medium, strong)
+encounter_rate = 100  # Random battle frequency in percent of retail (0%-300%, default 100%; 0% off)
+field_step_regen = "off"  # Smoothly recover HP and AP while walking on the field (light, medium, strong; AP recovers slower than HP)
 shop_buy_percent = 100  # Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)
 shop_sell_percent = 100  # Shop selling price multiplier (25%-300%, default 100%; lower or higher)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)

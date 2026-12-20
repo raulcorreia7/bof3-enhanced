@@ -397,6 +397,7 @@ struct RowBox
     Rect arrow_r;
     Rect track;
     float divider_x = 0.0F;
+    float badge_right = 0.0F;
 };
 
 struct Layout

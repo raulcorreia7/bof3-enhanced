@@ -180,6 +180,10 @@ bool HasRealChoice(const SettingSpec& spec, const Settings& st,
 std::vector<std::string> SettingBadges(const SettingSpec& spec, bool assists_locked)
 {
     std::vector<std::string> badges;
+    if (spec.experimental)
+    {
+        badges.emplace_back("Experimental");
+    }
     if (spec.restart_required || spec.apply_mode == ApplyMode::Restart)
     {
         badges.emplace_back("Requires Restart");
@@ -194,15 +198,18 @@ std::vector<std::string> SettingBadges(const SettingSpec& spec, bool assists_loc
     }
     if (spec.cheat)
     {
-        badges.emplace_back(assists_locked ? "Hardcore Locked" : "Cheat");
+        if (assists_locked)
+        {
+            badges.emplace_back("Hardcore Locked");
+        }
+        else if (!spec.id.starts_with("cheats."))
+        {
+            badges.emplace_back("Cheat");
+        }
     }
-    if (spec.hardcore_locked && !spec.cheat && assists_locked)
+    else if (spec.hardcore_locked && assists_locked)
     {
         badges.emplace_back("Hardcore Locked");
-    }
-    if (spec.experimental)
-    {
-        badges.emplace_back("Experimental");
     }
     return badges;
 }

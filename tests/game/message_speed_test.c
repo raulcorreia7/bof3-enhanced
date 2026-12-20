@@ -203,8 +203,8 @@ static int TestRewards(void)
     CHECK(Event(HOOK_BATTLE_END, 2) == 0 && g_Game.members[0].chr.hp == 5);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     CHECK(g_Game.members[0].chr.hp == 100 && g_Game.members[0].chr.ap == 20);
-    CHECK(g_Game.members[1].chr.hp == 100 && g_Game.members[2].chr.hp == 0);
-    CHECK(g_SaveData.characters[0].hp == 100 && g_SaveData.characters[2].hp == 5);
+    CHECK(g_Game.members[1].chr.hp == 100 && g_Game.members[2].chr.hp == 100);
+    CHECK(g_SaveData.characters[0].hp == 100 && g_SaveData.characters[2].hp == 100);
 
     options = (RewardOptions){.exp_multiplier = 1,
                               .zenny_multiplier = 1,
@@ -664,25 +664,37 @@ static int TestAllRemainingHooks(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_FISHING_TENSION, 100) == 0x7FFFFFFF);
 
-    // Post-battle recovery mode 2 (Cleanse + Revive at 1 HP)
+    // Post-battle recovery mode 2 (Cleanse + Revive at 1 HP) & mode 3 (Full Heal + Cleanse + Revive)
     g_Battle.party_count = 1;
     g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
     g_Game.members[0].chr.stats.max_hp = 100;
+    g_Game.members[0].chr.stats.max_ap = 40;
     g_Game.members[0].chr.hp = 0;
+    g_Game.members[0].chr.ap = 0;
     g_Game.members[0].chr.status = STATUS_KO | STATUS_POISONED;
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     CHECK(g_Game.members[0].chr.hp == 1 && g_Game.members[0].chr.status == 0);
+    options.post_battle_recovery = 3;
+    Rewards_Configure(&options);
+    g_Game.members[0].chr.hp = 0;
+    g_Game.members[0].chr.ap = 0;
+    g_Game.members[0].chr.status = STATUS_KO | STATUS_POISONED;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_Game.members[0].chr.hp == 100 && g_Game.members[0].chr.ap == 40 &&
+          g_Game.members[0].chr.status == 0);
 
-    // Field step regen & always_run
+    // Field step regen (fractional fixed-point HP/AP curves; AP recovers slower than HP) & always_run
     g_Game.party_size = 1;
     g_Game.members[0].chr.stats.max_ap = 40;
     g_Game.members[0].chr.hp = 10;
     g_Game.members[0].chr.ap = 5;
-    for (int step = 0; step < 5; ++step)
+    for (int step = 0; step < 10; ++step)
     {
         CHECK(Event(HOOK_FIELD_STEP) == 0);
     }
-    CHECK(g_SaveData.auto_run == 1 && g_Game.members[0].chr.hp == 15 &&
+    /* Strong (3): HP += (100*60 + 1500)/10000 = 0.75/step -> +7 HP in 10 steps;
+     * AP += (40*35 + 800)/10000 = 0.22/step -> +2 AP in 10 steps. */
+    CHECK(g_SaveData.auto_run == 1 && g_Game.members[0].chr.hp == 17 &&
           g_Game.members[0].chr.ap == 7);
 
     // Sort order, item/menu/load/enemy events

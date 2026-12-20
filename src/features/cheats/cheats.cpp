@@ -19,7 +19,7 @@ namespace engine
 namespace
 {
 constexpr int kPercentFull = 100;
-constexpr int kMaxEncounterRatePercent = 200;
+constexpr int kMaxEncounterRatePercent = 300;
 constexpr int kMinShopPricePercent = 25;
 constexpr int kMaxShopPricePercent = 300;
 constexpr int kMaxFairySpeed = 5;

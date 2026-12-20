@@ -1333,6 +1333,7 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, 
         label_end = b.divider_x - column_gap;
     }
     const float lim = std::max(left_x, label_end - badge_w);
+    b.badge_right = label_end;
     b.value = ClipRect(value, lay.list);
     b.label = ClipRect({left_x, full.y0,
                         core::Clamp(left_x + MeasureUIText(c, r.label, f, ui_theme).x, left_x, lim),
@@ -1932,8 +1933,10 @@ void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focus
     {
         constexpr float kBadgePadYFrac = 0.18F;
         const float bf = ctx.font * kBadgeFontScale;
-        const float bx = b.label.x0 + MeasureUIText(ctx.canvas, label, ctx.font, ctx.theme).x +
-                         (ctx.font * kHalf);
+        const float badge_w = MeasureBadgeList(ctx.canvas, r.badges, bf);
+        const float min_bx = b.label.x0 + MeasureUIText(ctx.canvas, label, ctx.font, ctx.theme).x +
+                             (ctx.font * kHalf);
+        const float bx = b.badge_right > 0.0F ? std::max(min_bx, b.badge_right - badge_w) : min_bx;
         const float by =
             cy - (ctx.canvas.Measure(r.badges.front(), bf, true).y * kHalf) - (bf * kBadgePadYFrac);
         DrawBadgeList(ctx.canvas,

@@ -59,7 +59,8 @@ static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static int s_last_steal_slot = -1;
 static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
-static uint32_t s_step_regen_counter = 0;
+static uint32_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
+static uint32_t s_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static int32_t s_sort_orders[HOOK_SORT_LIST_COUNT];
 static uint8_t s_sort_orders_init = 0;
 static uint8_t s_sort_orders_dirty = 0;
@@ -234,7 +235,8 @@ void Rewards_ResetRuntime(void)
         s_learn_attempts[i] = 0;
     }
     s_last_battle_exp = 0;
-    s_step_regen_counter = 0;
+    memset(s_hp_regen_acc, 0, sizeof(s_hp_regen_acc));
+    memset(s_ap_regen_acc, 0, sizeof(s_ap_regen_acc));
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
     s_current_exp_slot = -1;
@@ -912,15 +914,14 @@ static void ApplyPostBattleRecovery(void)
         }
         if (mode == 3)
         {
-            if (member->hp > 0)
+            member->status &= (u16)(~(kCleanseStatusMask | STATUS_KO));
+            member->hp = member->stats.max_hp;
+            member->ap = member->stats.max_ap;
+            if (saved != 0)
             {
-                member->hp = member->stats.max_hp;
-                member->ap = member->stats.max_ap;
-                if (saved != 0)
-                {
-                    saved->hp = saved->stats.max_hp;
-                    saved->ap = saved->stats.max_ap;
-                }
+                saved->status &= (u16)(~(kCleanseStatusMask | STATUS_KO));
+                saved->hp = saved->stats.max_hp;
+                saved->ap = saved->stats.max_ap;
             }
         }
         else if (mode == 2)
@@ -1010,8 +1011,18 @@ static void ApplyBenchExpShare(void)
 
 static void ApplyFieldStepRegen(void)
 {
-    unsigned interval = 0;
-    unsigned percent = 0;
+    /* Fixed-point 1/10000 per-step accumulators: separate HP and AP curves where AP recovers
+     * ~58-60% as fast as HP relative to max, avoiding both floating-point drift and early-game
+     * integer-clamp distortion. */
+    enum
+    {
+        kRegenScale = 10000U
+    };
+
+    u32 hp_rate_bp = 0U;
+    u32 hp_base_fp = 0U;
+    u32 ap_rate_bp = 0U;
+    u32 ap_base_fp = 0U;
     unsigned i;
     if (s_options.always_run)
     {
@@ -1020,53 +1031,72 @@ static void ApplyFieldStepRegen(void)
     switch (s_options.field_step_regen)
     {
     case 1:
-        interval = 10;
-        percent = 1;
+        hp_rate_bp = 12U;
+        hp_base_fp = 400U;
+        ap_rate_bp = 7U;
+        ap_base_fp = 200U;
         break;
     case 2:
-        interval = 8;
-        percent = 2;
+        hp_rate_bp = 25U;
+        hp_base_fp = 800U;
+        ap_rate_bp = 15U;
+        ap_base_fp = 400U;
         break;
     case 3:
-        interval = 5;
-        percent = 5;
+        hp_rate_bp = 60U;
+        hp_base_fp = 1500U;
+        ap_rate_bp = 35U;
+        ap_base_fp = 800U;
         break;
     default:
         return;
     }
-    s_step_regen_counter++;
-    if (s_step_regen_counter < interval)
-    {
-        return;
-    }
-    s_step_regen_counter = 0;
     for (i = 0; i < g_Game.party_size && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
         Character* member = &g_Game.members[i].chr;
         Character* saved = FindSavedCharacter(member->character_id);
-        if (member->hp > 0 && member->stats.max_hp > 0)
+        if (member->hp == 0 || member->stats.max_hp == 0)
         {
-            u32 hp_add = (member->stats.max_hp * percent) / kPercent;
-            u32 ap_add = (member->stats.max_ap * percent) / kPercent;
-            if (hp_add < 1)
+            s_hp_regen_acc[i] = 0U;
+            s_ap_regen_acc[i] = 0U;
+            continue;
+        }
+        if (member->hp < member->stats.max_hp)
+        {
+            const u32 step_fp = ((u32)member->stats.max_hp * hp_rate_bp) + hp_base_fp;
+            s_hp_regen_acc[i] += step_fp;
+            const u32 add = s_hp_regen_acc[i] / kRegenScale;
+            s_hp_regen_acc[i] %= kRegenScale;
+            if (add > 0U)
             {
-                hp_add = 1;
+                const u32 next = (u32)member->hp + add;
+                member->hp = (u16)(next > member->stats.max_hp ? member->stats.max_hp : next);
             }
-            if (member->stats.max_ap > 0 && ap_add < 1)
+        }
+        else
+        {
+            s_hp_regen_acc[i] = 0U;
+        }
+        if (member->stats.max_ap > 0 && member->ap < member->stats.max_ap)
+        {
+            const u32 step_fp = ((u32)member->stats.max_ap * ap_rate_bp) + ap_base_fp;
+            s_ap_regen_acc[i] += step_fp;
+            const u32 add = s_ap_regen_acc[i] / kRegenScale;
+            s_ap_regen_acc[i] %= kRegenScale;
+            if (add > 0U)
             {
-                ap_add = 1;
+                const u32 next = (u32)member->ap + add;
+                member->ap = (u16)(next > member->stats.max_ap ? member->stats.max_ap : next);
             }
-            member->hp =
-                (u16)((u32)member->hp + hp_add > member->stats.max_hp ? member->stats.max_hp
-                                                                      : (u32)member->hp + hp_add);
-            member->ap =
-                (u16)((u32)member->ap + ap_add > member->stats.max_ap ? member->stats.max_ap
-                                                                      : (u32)member->ap + ap_add);
-            if (saved != 0)
-            {
-                saved->hp = member->hp;
-                saved->ap = member->ap;
-            }
+        }
+        else
+        {
+            s_ap_regen_acc[i] = 0U;
+        }
+        if (saved != 0)
+        {
+            saved->hp = member->hp;
+            saved->ap = member->ap;
         }
     }
 }

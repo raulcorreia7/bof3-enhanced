@@ -5280,7 +5280,6 @@ void CheckAccessibilityPresetSpecs()
 void CheckSettingBadgeFlags()
 {
     const std::pair<const char*, const char*> badge_cases[] = {
-        {"cheats.no_random_encounters", "Cheat"},
         {"qol.intro_fade", "Requires Restart"},
         {"video.aa_mode", "Advanced"},
         {"video.weather", "Experimental"},
@@ -5294,6 +5293,16 @@ void CheckSettingBadgeFlags()
             const auto badges = ui::SettingBadges(*spec, false);
             CHECK(std::ranges::find(badges, badge) != badges.end());
         }
+    }
+    // Redundant "Cheat" badge is omitted inside cheats.* pages when assists are unlocked,
+    // while "Hardcore Locked" still displays when locked.
+    if (const SettingSpec* cheat_spec = FindSetting("cheats.no_random_encounters");
+        cheat_spec != nullptr)
+    {
+        const auto unlocked = ui::SettingBadges(*cheat_spec, false);
+        CHECK(std::ranges::find(unlocked, "Cheat") == unlocked.end());
+        const auto locked = ui::SettingBadges(*cheat_spec, true);
+        CHECK(std::ranges::find(locked, "Hardcore Locked") != locked.end());
     }
     const SettingSpec* cheat_spec = FindSetting("cheats.no_random_encounters");
     if (cheat_spec != nullptr)
@@ -6754,12 +6763,11 @@ void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
     overlay_detail::BuildMenuModel(ov, model);
     const auto enc =
         std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
-    CHECK(enc != model.sub_rows.end() && enc->options.size() == 4U);
-    constexpr std::array<int, 4> kRates{0, 50, 100, 200};
-    for (std::size_t i = 0U; i < kRates.size(); ++i)
+    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 300);
+    for (const int rate : {0, 50, 100, 200, 300})
     {
-        enc->set(static_cast<int>(i));
-        CHECK(settings.cheats.encounter_rate == kRates[i]);
+        enc->set(rate);
+        CHECK(settings.cheats.encounter_rate == rate);
     }
     CheckShopPriceSliders(model, settings);
 }
