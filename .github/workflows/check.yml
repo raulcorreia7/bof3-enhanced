@@ -1,4 +1,6 @@
 name: check
+permissions:
+  contents: read
 on:
   pull_request:
     types: [labeled]
@@ -80,6 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
           fetch-depth: 2
       - if: runner.environment != 'self-hosted'
@@ -127,6 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Read pinned bof3-decomp submodule revision
         id: pin
@@ -208,6 +212,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
           fetch-depth: 2
       - name: Fetch port submodules
@@ -292,6 +297,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Read pinned bof3-decomp submodule revision
         id: pin
@@ -365,6 +371,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Read pinned bof3-decomp submodule revision
         id: pin
@@ -436,6 +443,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
@@ -481,6 +489,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Configure pre-installed MSYS2 shell (self-hosted)
         if: runner.environment == 'self-hosted'
@@ -566,6 +575,8 @@ jobs:
         && needs.changes.outputs.docs_only != 'true'
         && github.event_name != 'pull_request_target'
         && github.actor == github.repository_owner
+        && !(github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name != github.repository)
         && vars.SELF_HOSTED_MSVC_RUNNER != ''
       }}
     runs-on: ${{ vars.SELF_HOSTED_MSVC_RUNNER }}
@@ -576,6 +587,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
@@ -631,6 +643,8 @@ jobs:
         && needs.changes.outputs.docs_only != 'true'
         && github.event_name != 'pull_request_target'
         && github.actor == github.repository_owner
+        && !(github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name != github.repository)
         && vars.SELF_HOSTED_ANDROID_RUNNER != ''
       }}
     runs-on: ${{ vars.SELF_HOSTED_ANDROID_RUNNER }}
@@ -638,6 +652,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
@@ -671,6 +686,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           submodules: false
       - name: Read pinned bof3-decomp submodule revision
         id: pin

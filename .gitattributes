@@ -1,4 +1,5 @@
 # Vendored sources are hashed (third_party/vendor.toml): check them out byte for byte.
+third_party/doctest/** -text
 third_party/libzip/** -text
 third_party/luau/** -text
 third_party/lz4/** -text
