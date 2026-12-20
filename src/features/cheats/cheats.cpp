@@ -29,6 +29,7 @@ constexpr int kMaxEscapeRateMode = 2;
 constexpr int kMaxMasterPenaltyMode = 2;
 constexpr int kMaxMasterLevelMode = 2;
 constexpr int kMaxPostBattleRecovery = 3;
+constexpr int kMaxBattleRegenPercent = 200;
 constexpr int kMaxFieldStepRegen = 3;
 constexpr int kMaxFishingTensionMode = 3;
 constexpr int kMaxDesertWaterMode = 2;
@@ -85,6 +86,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .master_penalty_mode = m_settings.master_penalty_mode,
         .master_level_mode = m_settings.master_level_mode,
         .post_battle_recovery = m_settings.post_battle_recovery,
+        .battle_regen_percent = m_settings.battle_regen_percent,
         .field_step_regen = m_settings.field_step_regen,
         .ap_cost_percent = m_settings.ap_cost_percent,
         .dragon_ap_percent = m_settings.dragon_ap_percent,
@@ -127,6 +129,8 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
     out.post_battle_recovery =
         core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
+    out.battle_regen_percent =
+        core::Clamp(settings.battle_regen_percent, 0, kMaxBattleRegenPercent);
     out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
     out.ap_cost_percent =
         core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);

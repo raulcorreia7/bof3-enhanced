@@ -51,6 +51,7 @@ struct CheatSettings
     int master_penalty_mode = 0;
     int master_level_mode = 0;
     int post_battle_recovery = 0;
+    int battle_regen_percent = 0;
     int field_step_regen = 0;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;

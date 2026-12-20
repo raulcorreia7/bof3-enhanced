@@ -697,6 +697,29 @@ static int TestAllRemainingHooks(void)
     CHECK(g_SaveData.auto_run == 1 && g_Game.members[0].chr.hp == 17 &&
           g_Game.members[0].chr.ap == 7);
 
+    // In-combat HP/AP regeneration (HOOK_TURN_REGEN_HP / HOOK_TURN_REGEN_AP)
+    options.battle_regen_percent = 100;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_Game.members[0].chr.stats.max_ap = 100;
+    g_Game.members[0].chr.stats.defense = 100;
+    g_Game.members[0].chr.stats.intelligence = 100;
+    g_Game.members[0].chr.hp = 100;
+    g_Game.members[0].chr.ap = 50;
+    /* Ryu HP: 500 + 150 (50% missing) + 1000 (100 DEF) = 1650 bp -> 33 HP healed (negative) */
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) < 0);
+    /* Ryu AP: 300 + 75 (50% missing) + 75 (100 INT) = 450 bp -> 4 AP healed (negative) */
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -4);
+    /* Peco gets +25% innate HP regen synergy over identical stats */
+    g_Game.members[1].chr = g_Game.members[0].chr;
+    g_Game.members[1].chr.character_id = CHAR_ID_PECO;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 1) < Filter(HOOK_TURN_REGEN_HP, 0, 0));
+    /* Enemy slots (>= 3) are never healed */
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 3) == 0);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 3) == 0);
+
     // Sort order, item/menu/load/enemy events
     s_auto_sort_calls = 0;
     Rewards_SetAutoSortFn(TestAutoSortCallback);

@@ -94,6 +94,8 @@ constexpr SettingMetadata kMeta[] = {
      false, false, false, false},
     {"cheats.post_battle_recovery", "cheats.battle", "", 10, "", "", "heal hp ap survive", "",
      false, false, false, false},
+    {"cheats.battle_regen_percent", "cheats.battle", "", 15, "", "", "combat regen hp ap turn", "",
+     false, false, false, false},
     {"cheats.ap_cost_percent", "cheats.battle", "", 20, "", "", "ability ap cost", "", false, false,
      false, false},
     {"cheats.dragon_ap_percent", "cheats.battle", "", 30, "", "", "dragon transform ap", "", false,

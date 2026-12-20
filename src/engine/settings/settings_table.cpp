@@ -279,10 +279,10 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
     {
         return {"cheats.rewards", key};
     }
-    if (id == "cheats.post_battle_recovery" || id == "cheats.ap_cost_percent" ||
-        id == "cheats.dragon_ap_percent" || id == "cheats.uncapped_damage" ||
-        id == "cheats.magic_int_boost" || id == "cheats.escape_rate_mode" ||
-        id == "cheats.rng_mode")
+    if (id == "cheats.post_battle_recovery" || id == "cheats.battle_regen_percent" ||
+        id == "cheats.ap_cost_percent" || id == "cheats.dragon_ap_percent" ||
+        id == "cheats.uncapped_damage" || id == "cheats.magic_int_boost" ||
+        id == "cheats.escape_rate_mode" || id == "cheats.rng_mode")
     {
         return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
     }
