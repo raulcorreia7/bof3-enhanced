@@ -795,30 +795,16 @@ bool CanBuildUpscaledMiss(GpuContext& gpu) noexcept
     return true;
 }
 
-bool EnsureFreshUpscaleCmd(SDL_GPUCommandBuffer*& cmd, bool& cmd_split)
-{
-    if (!cmd_split)
-    {
-        // A copy/compute pass cannot follow an earlier render to the same target in one
-        // command buffer; split lazily only on an actual upscale miss.
-        SubmitCmd();
-        cmd = AcquireCmd();
-        cmd_split = true;
-    }
-    return cmd != nullptr;
-}
-
-const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer*& cmd, bool& cmd_split,
-                                        const SampledPageSpec& spec, const GpuVertex& v,
-                                        const SDL_Rect& texel_rect, const TexScaleKey& key,
-                                        std::uint64_t pinned_clock)
+const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
+                                        const GpuVertex& v, const SDL_Rect& texel_rect,
+                                        const TexScaleKey& key, std::uint64_t pinned_clock)
 {
     auto& gpu = ActiveGpu();
     const ITextureUpscaler* upscaler =
         gpu.resolve_upscaler_fn != nullptr
             ? gpu.resolve_upscaler_fn(static_cast<TextureScaleAlgo>(key.algo))
             : nullptr;
-    if (upscaler == nullptr || !CanBuildUpscaledMiss(gpu) || !EnsureFreshUpscaleCmd(cmd, cmd_split))
+    if (upscaler == nullptr || !CanBuildUpscaledMiss(gpu))
     {
         return nullptr;
     }
@@ -882,10 +868,9 @@ const TexScaleEntry* TouchScaledTexture(GpuContext& gpu, const TexScaleKey& key)
     return &it->second;
 }
 
-const TexScaleEntry* ResolveUpscaledTexture(SDL_GPUCommandBuffer*& cmd, bool& cmd_split,
-                                            const GpuVertex& v, const SDL_Rect& isolated,
-                                            std::uint64_t pinned_clock, SDL_Rect& out_texel_rect,
-                                            std::uint16_t item_key)
+const TexScaleEntry* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GpuVertex& v,
+                                            const SDL_Rect& isolated, std::uint64_t pinned_clock,
+                                            SDL_Rect& out_texel_rect, std::uint16_t item_key)
 {
     auto& gpu = ActiveGpu();
     if (gpu.decode_psx_fn == nullptr || gpu.resolve_upscaler_fn == nullptr ||
@@ -931,7 +916,7 @@ const TexScaleEntry* ResolveUpscaledTexture(SDL_GPUCommandBuffer*& cmd, bool& cm
     {
         return cached;
     }
-    return BuildUpscaledEntry(cmd, cmd_split, spec, v, out_texel_rect, key, pinned_clock);
+    return BuildUpscaledEntry(cmd, spec, v, out_texel_rect, key, pinned_clock);
 }
 
 } // namespace
@@ -1247,8 +1232,8 @@ void SetTextureUpscaler(DecodePsxFn decode_fn, ResolveUpscalerFn resolve_fn) noe
 
 constexpr std::size_t kRunLruSlots = 8U;
 
-const TexScaleEntry* ResolveRunWithLru(SDL_GPUCommandBuffer*& cmd, bool& cmd_split,
-                                       const GpuVertex& v, std::uint64_t pinned_clock,
+const TexScaleEntry* ResolveRunWithLru(SDL_GPUCommandBuffer* cmd, const GpuVertex& v,
+                                       std::uint64_t pinned_clock,
                                        std::array<PrevRunState, kRunLruSlots>& lru,
                                        std::size_t& next_slot, SDL_Rect& out_rect,
                                        std::uint16_t item_key)
@@ -1269,8 +1254,7 @@ const TexScaleEntry* ResolveRunWithLru(SDL_GPUCommandBuffer*& cmd, bool& cmd_spl
             return hit;
         }
     }
-    const auto* entry =
-        ResolveUpscaledTexture(cmd, cmd_split, v, isolated, pinned_clock, out_rect, item_key);
+    const auto* entry = ResolveUpscaledTexture(cmd, v, isolated, pinned_clock, out_rect, item_key);
     lru[next_slot] = {page_key, v.clut, v.twin, entry, out_rect, isolated.w > 0, item_key};
     next_slot = (next_slot + 1U) % lru.size();
     return entry;
@@ -1282,9 +1266,9 @@ bool SameTriangleTexState(const GpuVertex& a, const GpuVertex& b) noexcept
            a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max;
 }
 
-void AppendDrawRunTexScales(SDL_GPUCommandBuffer*& cmd, bool& cmd_split,
-                            const BatchDrawRun& draw_run, std::uint64_t pinned_clock,
-                            std::array<PrevRunState, kRunLruSlots>& lru, std::size_t& next_slot)
+void AppendDrawRunTexScales(SDL_GPUCommandBuffer* cmd, const BatchDrawRun& draw_run,
+                            std::uint64_t pinned_clock, std::array<PrevRunState, kRunLruSlots>& lru,
+                            std::size_t& next_slot)
 {
     auto& gpu = ActiveGpu();
     const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
@@ -1306,24 +1290,23 @@ void AppendDrawRunTexScales(SDL_GPUCommandBuffer*& cmd, bool& cmd_split,
         SDL_Rect rect{0, 0, 0, 0};
         if ((v.tpage & kTpageNoTextureBit) == 0U && TexturePolicyApplies(policy, v, overlay))
         {
-            entry = ResolveRunWithLru(cmd, cmd_split, v, pinned_clock, lru, next_slot, rect,
-                                      draw_run.item_key);
+            entry =
+                ResolveRunWithLru(cmd, v, pinned_clock, lru, next_slot, rect, draw_run.item_key);
         }
         AppendBatchTexRun(i, entry, rect, entry != nullptr ? tex_scale : 0, draw_run.blend);
     }
 }
 
-void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer*& cmd)
+void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
 {
     auto& gpu = ActiveGpu();
     gpu.batch.batch_tex_runs.clear();
     const std::uint64_t pinned_clock = gpu.tex_cache.tex_scale_clock;
     std::array<PrevRunState, kRunLruSlots> lru{};
     std::size_t next_slot = 0U;
-    bool cmd_split = false;
     for (const BatchDrawRun& draw_run : gpu.batch.batch_runs)
     {
-        AppendDrawRunTexScales(cmd, cmd_split, draw_run, pinned_clock, lru, next_slot);
+        AppendDrawRunTexScales(cmd, draw_run, pinned_clock, lru, next_slot);
     }
 }
 
