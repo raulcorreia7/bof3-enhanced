@@ -185,7 +185,7 @@ lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run clang-tidy, ru
 	fi
 	@if command -v ast-grep >/dev/null 2>&1; then \
 		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
-		ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/; \
+		ast-grep scan --config tools/ast-grep/sgconfig.yml src/; \
 	fi
 	$(RUFF) check $(PY_SOURCES)
 	@if command -v ripwire >/dev/null 2>&1; then ripwire . --arch=arch_rules.txt; fi

@@ -17,7 +17,7 @@ target="$1"
 flavor="${2:-enhanced}"
 
 args=(-DBOF3_GAME=ON -DBOF3_PK4=ON -DCMAKE_BUILD_TYPE=Release
-      "-DBOF3_LTO_JOBS=${BOF3_LTO_JOBS:-2}" "-DBOF3_LINK_JOBS=${BOF3_LINK_JOBS:-1}"
+      "-DBOF3_LTO_JOBS=${BOF3_LTO_JOBS:-auto}" "-DBOF3_LINK_JOBS=${BOF3_LINK_JOBS:-1}"
       "-DBOF3_PACKAGE_VERSION=${BOF3_PACKAGE_VERSION:-}" "${@:3}")
 
 cross=0
