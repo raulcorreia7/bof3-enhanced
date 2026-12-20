@@ -1,14 +1,34 @@
 #include "title_menu.h"
 
+#include "game/port.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <libetc.h>
+#include <libgpu.h>
+#include <platform/native/types.h>
+
 extern "C"
 {
+#include "audio/se.h"
+#include "common/util.h"
 #include "engine/input/pad/pad.h"
+#include "engine/sound/sound.h"
 #include "engine/state/mode/mode.h"
+#include "gfx/prim.h"
+#include "gfx/vram.h"
+#include "match/bss_aliases.h"
+// gameui.h defines SND_VOICE_COUNT as a macro, which breaks the audio/audio.h
+// enum reached through start_08.h; keep start_08.h first.
+// clang-format off
 #include "overlays/menu/start/08/start_08.h"
+#include "menu/gameui.h"
+// clang-format on
+#include "slus/exports.h"
 #include "sys/sched.h"
 }
 
-enum
+enum : std::uint16_t
 {
     kCampMenuLoaded = 1,
     kShowCampChoice = 4,
@@ -28,6 +48,8 @@ enum
     kHaloClutX = 0,
     kHaloClutRow = 11,
     kClutColors = 16,
+    kClutWordShift = 16,
+    kWordMask = 0xFFFFU,
     kSettingsWidth = TITLE_SETTINGS_ART_W,
     kSettingsHeight = TITLE_SETTINGS_ART_H,
     kSettingsInset = 3,
@@ -43,14 +65,24 @@ enum
     kUnfocusedShade = 0x40,
     kFullChoiceShade = 0x80,
     kFadeOutFrames = 16,
+    kAlphaDigitOffset = 10,
+    kRgbMask = 0x1FU,
+    kRgbShiftG = 5U,
+    kRgbShiftB = 10U,
+    kRgbExpandUp = 3U,
+    kRgbExpandDown = 2U,
+    kGreenByteShift = 8U,
+    kBlueByteShift = 16U,
 };
 
-typedef struct TitleGlyph
+constexpr uint32_t kOpaqueAlphaMask = 0xFF000000U;
+
+struct TitleGlyph
 {
     const char* const* drawn;
-    u8 page_x;
-    u8 width;
-} TitleGlyph;
+    int page_x;
+    int width;
+};
 
 // clang-format off
 static const char* const kDrawnS[kSettingsHeight] = {
@@ -112,21 +144,24 @@ static const char* const kDrawnI[kSettingsHeight] = {
 // clang-format on
 
 static const TitleGlyph kSettingsWord[] = {
-    {kDrawnS, 0, 11}, {NULL, kNewGameE, 14}, {kDrawnT, 0, 15},      {kDrawnT, 0, 15},
-    {kDrawnI, 0, 9},  {NULL, kNewGameN, 16}, {NULL, kNewGameG, 16}, {kDrawnS, 0, 11},
+    {kDrawnS, 0, 11}, {nullptr, kNewGameE, 14}, {kDrawnT, 0, 15},         {kDrawnT, 0, 15},
+    {kDrawnI, 0, 9},  {nullptr, kNewGameN, 16}, {nullptr, kNewGameG, 16}, {kDrawnS, 0, 11},
 };
 
-typedef struct TitleSettingsPrims
+struct TitleSettingsPrims
 {
     DR_MODE halo_mode;
     SPRT halo_sprt;
     DR_MODE text_mode;
     SPRT text_sprt;
-} TitleSettingsPrims;
+};
 
 static Bof3TitleSettingsRow s_settings_row;
 static uint32_t s_settings_rgba[kSettingsWidth * kSettingsHeight];
 static u32 s_vram_backup[kSettingsHeight][kSettingsWidth / kPixelsPerWord];
+static u32 s_page[kSettingsHeight][kNewGameSpan / kPixelsPerWord];
+static u32 s_indexed[kSettingsHeight][kSettingsWidth / kPixelsPerWord];
+static u32 s_clut_words[kClutColors / 2];
 static TitleSettingsPrims s_prims[2];
 static bool s_settings_art_ready;
 static bool s_vram_uploaded;
@@ -148,18 +183,18 @@ static bool IsLitRow(Bof3TitleSettingsRow row)
     return row == TITLE_SETTINGS_LIT || row == TITLE_SETTINGS_LIT_LOCALIZED;
 }
 
-static bool InChoiceMenu(void)
+static bool InChoiceMenu()
 {
     return g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == kCampMenuLoaded &&
            g_GameEntrySubstate == MENU_CAMP_STEP_UPDATE_CHOICE;
 }
 
-static bool HasContinue(void)
+static bool HasContinue()
 {
     return g_TitleHasSaveFile != 0;
 }
 
-static int LastChoiceY(void)
+static int LastChoiceY()
 {
     return HasContinue() ? kContinueY : kNewGameOnlyY;
 }
@@ -172,7 +207,7 @@ Bof3TitleMenu Bof3ReadTitleMenu(void)
     const bool ready = picking && (g_UIMessageState.flags & FRONTEND_FLAG_CONFIRM) != 0;
     if (!InChoiceMenu() || (!showing && !picking && !leaving))
     {
-        return (Bof3TitleMenu){0};
+        return {};
     }
 
     float opacity = 1.0F;
@@ -201,7 +236,15 @@ Bof3TitleMenu Bof3ReadTitleMenu(void)
 
 static u32 DrawnTexel(char texel)
 {
-    return texel == '.' ? 0U : texel <= '9' ? (u32)(texel - '0') : (u32)(texel - 'A') + 10U;
+    if (texel == '.')
+    {
+        return 0U;
+    }
+    if (texel <= '9')
+    {
+        return static_cast<u32>(texel - '0');
+    }
+    return static_cast<u32>(texel - 'A') + kAlphaDigitOffset;
 }
 
 static u32 PageTexel(const u32* row, int x)
@@ -215,30 +258,22 @@ static uint32_t DecodeClutColor(u16 entry)
     {
         return 0U;
     }
-    const uint32_t r5 = (uint32_t)(entry & 0x1FU);
-    const uint32_t g5 = (uint32_t)((entry >> 5U) & 0x1FU);
-    const uint32_t b5 = (uint32_t)((entry >> 10U) & 0x1FU);
-    const uint32_t r8 = (r5 << 3U) | (r5 >> 2U);
-    const uint32_t g8 = (g5 << 3U) | (g5 >> 2U);
-    const uint32_t b8 = (b5 << 3U) | (b5 >> 2U);
-    constexpr uint32_t kOpaqueAlphaMask = 0xFF000000U;
-    return r8 | (g8 << 8U) | (b8 << 16U) | kOpaqueAlphaMask;
+    const auto r5 = static_cast<uint32_t>(entry & kRgbMask);
+    const auto g5 = static_cast<uint32_t>((entry >> kRgbShiftG) & kRgbMask);
+    const auto b5 = static_cast<uint32_t>((entry >> kRgbShiftB) & kRgbMask);
+    const uint32_t r8 = (r5 << kRgbExpandUp) | (r5 >> kRgbExpandDown);
+    const uint32_t g8 = (g5 << kRgbExpandUp) | (g5 >> kRgbExpandDown);
+    const uint32_t b8 = (b5 << kRgbExpandUp) | (b5 >> kRgbExpandDown);
+    return r8 | (g8 << kGreenByteShift) | (b8 << kBlueByteShift) | kOpaqueAlphaMask;
 }
 
-static void CaptureAndUploadSettingsArt(void)
+static void CaptureSettingsVram()
 {
-    static u32 page[kSettingsHeight][kNewGameSpan / kPixelsPerWord];
-    static u32 indexed[kSettingsHeight][kSettingsWidth / kPixelsPerWord];
-    static u32 clut_words[kClutColors / 2];
-    uint32_t palette[kClutColors];
     RECT rect;
-    bool has_pixel = false;
-    int x = kSettingsInset;
-
     setRECT(&rect, kChoicePageX, kChoicePageY, kNewGameSpan / kBitsPerPixel, kSettingsHeight);
-    StoreImage(&rect, &page[0][0]);
+    StoreImage(&rect, &s_page[0][0]);
     setRECT(&rect, kChoiceClutX, STAGE_PALETTE_Y + kChoiceClutRow, kClutColors, 1);
-    StoreImage(&rect, clut_words);
+    StoreImage(&rect, s_clut_words);
     if (!s_vram_uploaded)
     {
         setRECT(&rect, kChoicePageX, kChoicePageY + kSettingsPageV, kSettingsWidth / kBitsPerPixel,
@@ -246,63 +281,133 @@ static void CaptureAndUploadSettingsArt(void)
         StoreImage(&rect, &s_vram_backup[0][0]);
     }
     DrawSync(0);
+}
 
+static void DecodeSettingsPalette(uint32_t* palette)
+{
     palette[0] = 0U;
     for (int i = 1; i < kClutColors; ++i)
     {
-        const u16 entry = (u16)((clut_words[i / 2] >> ((i % 2) * 16)) & 0xFFFFU);
+        const auto entry =
+            static_cast<u16>((s_clut_words[i / 2] >> ((i % 2) * kClutWordShift)) & kWordMask);
         palette[i] = DecodeClutColor(entry);
-    }
-
-    for (size_t i = 0; i < (size_t)kSettingsWidth * (size_t)kSettingsHeight; ++i)
-    {
-        s_settings_rgba[i] = 0U;
-    }
-    for (int y = 0; y < kSettingsHeight; ++y)
-    {
-        for (int word = 0; word < kSettingsWidth / kPixelsPerWord; ++word)
-        {
-            indexed[y][word] = 0U;
-        }
-    }
-
-    for (int i = 0; i < (int)ARRAY_COUNT(kSettingsWord); ++i)
-    {
-        const TitleGlyph* glyph = &kSettingsWord[i];
-        for (int y = 0; y < kSettingsHeight; ++y)
-        {
-            for (int column = 0; column < glyph->width; ++column)
-            {
-                const int px = x + column;
-                const u32 index = glyph->drawn != NULL ? DrawnTexel(glyph->drawn[y][column])
-                                                       : PageTexel(page[y], glyph->page_x + column);
-                if (index != 0U && px >= 0 && px < kSettingsWidth)
-                {
-                    indexed[y][px / kPixelsPerWord] |= (index & kTexelMask)
-                                                       << ((px % kPixelsPerWord) * kBitsPerPixel);
-                }
-                const uint32_t color = palette[index];
-                if (color != 0U && px >= 0 && px < kSettingsWidth)
-                {
-                    s_settings_rgba[(size_t)y * (size_t)kSettingsWidth + (size_t)px] = color;
-                    has_pixel = true;
-                }
-            }
-        }
-        x += glyph->width + kGlyphGap;
-    }
-    s_settings_art_ready = has_pixel;
-    if (has_pixel && !s_vram_uploaded)
-    {
-        setRECT(&rect, kChoicePageX, kChoicePageY + kSettingsPageV, kSettingsWidth / kBitsPerPixel,
-                kSettingsHeight);
-        LoadImage(&rect, &indexed[0][0]);
-        DrawSync(0);
-        s_vram_uploaded = true;
     }
 }
 
-static void RestoreSettingsVram(void)
+static void ClearSettingsBuffers()
+{
+    for (u32& pixel : s_settings_rgba)
+    {
+        pixel = 0U;
+    }
+    for (auto& row : s_indexed)
+    {
+        for (u32& word : row)
+        {
+            word = 0U;
+        }
+    }
+}
+
+static bool InSettingsArtBounds(int x)
+{
+    return x >= 0 && x < kSettingsWidth;
+}
+
+static u32 GlyphTexel(const TitleGlyph& glyph, int y, int column)
+{
+    if (glyph.drawn != nullptr)
+    {
+        return DrawnTexel(glyph.drawn[y][column]);
+    }
+    return PageTexel(s_page[y], glyph.page_x + column);
+}
+
+static void StoreIndexedTexel(int y, int px, u32 index)
+{
+    if (index == 0U)
+    {
+        return;
+    }
+    s_indexed[y][px / kPixelsPerWord] |= (index & kTexelMask)
+                                         << ((px % kPixelsPerWord) * kBitsPerPixel);
+}
+
+static bool StoreRgbaTexel(int y, int px, uint32_t color)
+{
+    if (color == 0U)
+    {
+        return false;
+    }
+    const auto row = static_cast<std::size_t>(y);
+    const auto column = static_cast<std::size_t>(px);
+    s_settings_rgba[(row * static_cast<std::size_t>(kSettingsWidth)) + column] = color;
+    return true;
+}
+
+static bool CompositeGlyph(const uint32_t* palette, const TitleGlyph& glyph, int x)
+{
+    bool has_pixel = false;
+    for (int y = 0; y < kSettingsHeight; ++y)
+    {
+        for (int column = 0; column < glyph.width; ++column)
+        {
+            const int px = x + column;
+            if (!InSettingsArtBounds(px))
+            {
+                continue;
+            }
+            const u32 index = GlyphTexel(glyph, y, column);
+            StoreIndexedTexel(y, px, index);
+            if (StoreRgbaTexel(y, px, palette[index]))
+            {
+                has_pixel = true;
+            }
+        }
+    }
+    return has_pixel;
+}
+
+static bool CompositeSettingsArt(const uint32_t* palette)
+{
+    bool has_pixel = false;
+    int x = kSettingsInset;
+    for (const TitleGlyph& glyph : kSettingsWord)
+    {
+        if (CompositeGlyph(palette, glyph, x))
+        {
+            has_pixel = true;
+        }
+        x += glyph.width + kGlyphGap;
+    }
+    return has_pixel;
+}
+
+static void UploadSettingsArt()
+{
+    if (!s_settings_art_ready || s_vram_uploaded)
+    {
+        return;
+    }
+    RECT rect;
+    setRECT(&rect, kChoicePageX, kChoicePageY + kSettingsPageV, kSettingsWidth / kBitsPerPixel,
+            kSettingsHeight);
+    LoadImage(&rect, &s_indexed[0][0]);
+    DrawSync(0);
+    s_vram_uploaded = true;
+}
+
+static void CaptureAndUploadSettingsArt()
+{
+    uint32_t palette[kClutColors];
+    CaptureSettingsVram();
+    DecodeSettingsPalette(palette);
+    ClearSettingsBuffers();
+    s_settings_art_ready = CompositeSettingsArt(palette);
+    UploadSettingsArt();
+}
+
+static void RestoreSettingsVram()
 {
     if (!s_vram_uploaded)
     {
@@ -318,7 +423,7 @@ static void RestoreSettingsVram(void)
 
 static void SubmitNativeSettingsSprite(u8 shade, u8 blend)
 {
-    if (g_GfxCurrentBuffer == NULL)
+    if (g_GfxCurrentBuffer == nullptr)
     {
         return;
     }
@@ -328,7 +433,7 @@ static void SubmitNativeSettingsSprite(u8 shade, u8 blend)
     const s32 add_tpage =
         GetTPage(TPAGE_DEPTH_4BIT, TPAGE_ABR_ADD, kChoicePageX, kChoicePageY) & HALF_MASK;
 
-    SetDrawMode(&prims->text_mode, 0, 0, add_tpage, NULL);
+    SetDrawMode(&prims->text_mode, 0, 0, add_tpage, nullptr);
     SetSprt(&prims->text_sprt);
     setXY0(&prims->text_sprt, kSettingsX, top_y);
     setUV0(&prims->text_sprt, 0, kSettingsPageV);
@@ -344,7 +449,7 @@ static void SubmitNativeSettingsSprite(u8 shade, u8 blend)
         const s32 sub_tpage =
             GetTPage(TPAGE_DEPTH_4BIT, TPAGE_ABR_SUB, kChoicePageX, kChoicePageY) & HALF_MASK;
         const u8 halo_shade = (u8)MIN((int)shade * 2, 0xFF);
-        SetDrawMode(&prims->halo_mode, 0, 0, sub_tpage, NULL);
+        SetDrawMode(&prims->halo_mode, 0, 0, sub_tpage, nullptr);
         SetSprt(&prims->halo_sprt);
         setXY0(&prims->halo_sprt, kSettingsX, top_y);
         setUV0(&prims->halo_sprt, 0, kSettingsPageV);
@@ -360,7 +465,7 @@ static void SubmitNativeSettingsSprite(u8 shade, u8 blend)
 bool Bof3ReadTitleSettingsArt(uint32_t* rgba, size_t count)
 {
     const size_t total = (size_t)kSettingsWidth * (size_t)kSettingsHeight;
-    if (rgba == NULL || count < total || !s_settings_art_ready || !InChoiceMenu())
+    if (rgba == nullptr || count < total || !s_settings_art_ready || !InChoiceMenu())
     {
         return false;
     }
@@ -417,10 +522,100 @@ void Bof3ShowTitleSettings(Bof3TitleSettingsRow row)
     s_settings_row = row;
 }
 
-void Bof3DrawTitleSettings(void)
+struct TitleSettingsFrame
 {
-    const bool in_menu = InChoiceMenu();
-    if (!in_menu)
+    u8 shade;
+    u8 blend;
+};
+
+static bool ShouldCaptureSettingsArt(bool shown)
+{
+    return shown && (!s_settings_art_ready || (IsNativeRow(s_settings_row) && !s_vram_uploaded));
+}
+
+static bool ShouldSubmitNativeSprite(bool shown)
+{
+    return shown && IsNativeRow(s_settings_row) && s_vram_uploaded;
+}
+
+static TitleSettingsFrame BeginChoiceFrame()
+{
+    s_draw.shade = 0;
+    s_draw.fade_out_step = 0;
+    return {.shade = 0, .blend = 1};
+}
+
+static TitleSettingsFrame ShowChoiceFrame()
+{
+    const TitleSettingsFrame frame = {.shade = s_draw.shade, .blend = 1};
+    s_draw.shade = (u8)MIN((int)s_draw.shade + kShadeStep, kUnfocusedShade);
+    s_draw.fade_out_step = 0;
+    return frame;
+}
+
+static void DimSelectedChoice()
+{
+    u8* game_choice =
+        g_TitleChoiceCursor != 0 ? &g_TitleChoiceTopBrightness : &g_TitleChoiceBottomBrightness;
+    *game_choice = (u8)MAX(*game_choice - (2 * kShadeStep), kUnfocusedShade);
+}
+
+static u8 StepShadeToward(int shade, int target)
+{
+    if (shade < target)
+    {
+        return (u8)MIN(shade + kShadeStep, target);
+    }
+    if (shade > target)
+    {
+        return (u8)MAX(shade - kShadeStep, target);
+    }
+    return (u8)shade;
+}
+
+static TitleSettingsFrame PickChoiceFrame(u8 cur_step)
+{
+    const bool lit = cur_step == kPickCampChoice && IsLitRow(s_settings_row);
+    if (lit)
+    {
+        DimSelectedChoice();
+    }
+    const TitleSettingsFrame frame = {.shade = s_draw.shade, .blend = 0};
+    const int target = lit ? kFullChoiceShade : kUnfocusedShade;
+    s_draw.shade = StepShadeToward(s_draw.shade, target);
+    s_draw.fade_out_step = 0;
+    return frame;
+}
+
+static TitleSettingsFrame FadeOutFrame()
+{
+    const TitleSettingsFrame frame = {.shade = s_draw.shade, .blend = 0};
+    s_draw.fade_out_step = (u8)MIN((int)s_draw.fade_out_step + 1, kFadeOutFrames);
+    return frame;
+}
+
+static TitleSettingsFrame AdvanceTitleSettings(u8 cur_step, u8 prev_step)
+{
+    if (cur_step == kShowCampChoice && prev_step < kShowCampChoice)
+    {
+        return BeginChoiceFrame();
+    }
+    if (cur_step == kShowCampChoice ||
+        (cur_step == kPickCampChoice && prev_step == kShowCampChoice))
+    {
+        return ShowChoiceFrame();
+    }
+    if (cur_step == kPickCampChoice ||
+        (cur_step == kLeaveCampChoice && prev_step == kPickCampChoice))
+    {
+        return PickChoiceFrame(cur_step);
+    }
+    return FadeOutFrame();
+}
+
+void Bof3DrawTitleSettings()
+{
+    if (!InChoiceMenu())
     {
         RestoreSettingsVram();
         s_settings_art_ready = false;
@@ -442,56 +637,14 @@ void Bof3DrawTitleSettings(void)
     }
 
     const bool shown = s_settings_row != TITLE_SETTINGS_HIDDEN;
-    if (shown && (!s_settings_art_ready || (IsNativeRow(s_settings_row) && !s_vram_uploaded)))
+    if (ShouldCaptureSettingsArt(shown))
     {
         CaptureAndUploadSettingsArt();
     }
 
-    u8 blend = 0;
-    u8 draw_shade = s_draw.shade;
-    if (cur_step == kShowCampChoice && prev_step < kShowCampChoice)
+    const TitleSettingsFrame frame = AdvanceTitleSettings(cur_step, prev_step);
+    if (ShouldSubmitNativeSprite(shown))
     {
-        blend = 1;
-        draw_shade = 0;
-        s_draw.shade = 0;
-        s_draw.fade_out_step = 0;
-    }
-    else if (cur_step == kShowCampChoice ||
-             (cur_step == kPickCampChoice && prev_step == kShowCampChoice))
-    {
-        blend = 1;
-        draw_shade = s_draw.shade;
-        s_draw.shade = (u8)MIN((int)s_draw.shade + kShadeStep, kUnfocusedShade);
-        s_draw.fade_out_step = 0;
-    }
-    else if (cur_step == kPickCampChoice ||
-             (cur_step == kLeaveCampChoice && prev_step == kPickCampChoice))
-    {
-        blend = 0;
-        const bool lit = cur_step == kPickCampChoice && IsLitRow(s_settings_row);
-        if (lit)
-        {
-            u8* game_choice = g_TitleChoiceCursor != 0 ? &g_TitleChoiceTopBrightness
-                                                       : &g_TitleChoiceBottomBrightness;
-            *game_choice = (u8)MAX(*game_choice - 2 * kShadeStep, kUnfocusedShade);
-        }
-        draw_shade = s_draw.shade;
-        const int target = lit ? kFullChoiceShade : kUnfocusedShade;
-        const int shade = s_draw.shade;
-        s_draw.shade = (u8)(shade < target   ? MIN(shade + kShadeStep, target)
-                            : shade > target ? MAX(shade - kShadeStep, target)
-                                             : shade);
-        s_draw.fade_out_step = 0;
-    }
-    else
-    {
-        blend = 0;
-        draw_shade = s_draw.shade;
-        s_draw.fade_out_step = (u8)MIN((int)s_draw.fade_out_step + 1, kFadeOutFrames);
-    }
-
-    if (shown && IsNativeRow(s_settings_row) && s_vram_uploaded)
-    {
-        SubmitNativeSettingsSprite(draw_shade, blend);
+        SubmitNativeSettingsSprite(frame.shade, frame.blend);
     }
 }
