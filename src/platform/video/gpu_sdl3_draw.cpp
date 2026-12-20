@@ -793,15 +793,16 @@ void LogGeometry(std::span<const GpuVertex> input)
     }
 }
 
-void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend)
+void AppendBatchRun(std::uint32_t first_index, std::uint32_t index_count, PsxBlendMode blend,
+                    std::uint16_t item_key)
 {
     auto& runs = ActiveGpu().batch.batch_runs;
-    if (!runs.empty() && runs.back().blend == blend)
+    if (!runs.empty() && runs.back().blend == blend && runs.back().item_key == item_key)
     {
         runs.back().index_count += index_count;
         return;
     }
-    runs.push_back(BatchDrawRun{first_index, index_count, blend});
+    runs.push_back(BatchDrawRun{first_index, index_count, blend, item_key});
 }
 
 bool IsLantern(const GpuVertex& v)
@@ -1475,7 +1476,7 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
 
 void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
-                    const SDL_Rect& box, const SDL_Rect& wide_box)
+                    const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key)
 {
     TrackFlashPrimitive(verts, n_verts, is_textured, box);
     if (ActiveGpu().motion_state.motion.tracking)
@@ -1498,7 +1499,7 @@ void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint
     }
     gpu.batch.vertex_count += n_verts;
     gpu.batch.index_count += n_idx;
-    AppendBatchRun(first_index, static_cast<std::uint32_t>(n_idx), blend);
+    AppendBatchRun(first_index, static_cast<std::uint32_t>(n_idx), blend, item_key);
     gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
     gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
     gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
@@ -1513,7 +1514,7 @@ void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint
 
 void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
-                     std::uint16_t tpage, std::uint16_t clut)
+                     std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key)
 {
     const auto* verts = vertices.data();
     const bool bypass_clip = BypassesViewportClip(verts, n_verts, textured);
@@ -1541,7 +1542,7 @@ void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::
     {
         RecordHwBlendDepth(box, wide_box);
     }
-    AppendVertices(verts, n_verts, idx, n_idx, textured, semi, blend, box, wide_box);
+    AppendVertices(verts, n_verts, idx, n_idx, textured, semi, blend, box, wide_box, item_key);
     MaybeAppendWideFadeWings(verts, n_verts, textured, semi);
     if (bypass_clip)
     {
@@ -1768,7 +1769,7 @@ extern "C"
         gpu.batch.wide_pending_tiles.fill(0ULL);
     }
 
-    int Draw_PushPrim(const GpuPacketWord* packets, int max_len)
+    int Draw_PushPrim(const GpuPacketWord* packets, int max_len, std::uint16_t item_key)
     {
         if (packets == nullptr || max_len <= 0)
         {
@@ -1788,7 +1789,7 @@ extern "C"
         }
         if ((code & kPrimTypeMask) == kPrimTileFlag)
         {
-            return PushTile(packets, max_len, code);
+            return PushTile(packets, max_len, code, item_key);
         }
         return 1;
     }

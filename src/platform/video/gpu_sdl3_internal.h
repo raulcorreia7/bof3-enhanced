@@ -54,7 +54,7 @@ extern "C"
     const std::uint16_t* ResolveLoadImageSource(const GpuPacketWord* p);
     void Draw_StoreImage(const psx::VideoRect* rect, GpuPacketWord* p);
     void Draw_MoveImage(const psx::VideoRect* rect, unsigned int x, unsigned int y);
-    int Draw_PushPrim(const GpuPacketWord* packets, int max_len);
+    int Draw_PushPrim(const GpuPacketWord* packets, int max_len, std::uint16_t item_key);
     void Draw_FlushBuffer(void);
     void Draw_ResetBuffer(void);
     int Draw_ExequeSync(void);
@@ -236,6 +236,7 @@ struct BatchDrawRun
     std::uint32_t first_index = 0U;
     std::uint32_t index_count = 0U;
     PsxBlendMode blend = PsxBlendMode::Opaque;
+    std::uint16_t item_key = 0U;
 };
 
 struct TexScaleKey
@@ -248,6 +249,7 @@ struct TexScaleKey
     std::uint8_t bpp = 0U;
     std::uint8_t scale = 0U;
     std::uint8_t algo = 0U;
+    std::uint16_t item_key = 0U;
 
     [[nodiscard]] bool operator==(const TexScaleKey&) const noexcept = default;
 };
@@ -1320,10 +1322,10 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
                     std::size_t need_indices);
 void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
-                    const SDL_Rect& box, const SDL_Rect& wide_box);
+                    const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key = 0U);
 void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
-                     std::uint16_t tpage, std::uint16_t clut);
+                     std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key = 0U);
 void PlanSingleDstCopy(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GPUTexture* dst_tex,
                        SDL_GPUTexture* msaa_target, SDL_GPUTexture* msaa_dst, unsigned tw,
                        unsigned th, const SDL_Rect& copy_rect, SDL_Rect& msaa_dirty_rect,
@@ -1338,7 +1340,7 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd);
 
 int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code);
-int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code);
+int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key);
 
 }
 }

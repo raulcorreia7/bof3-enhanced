@@ -247,6 +247,18 @@ set_property(
     APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=Bof3UpdatePanelTasks
 )
 
+# Item labels retain the record pointer after their shared category sprite is queued.
+set_property(
+    SOURCE
+        "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+ui+text+ui_list_draw.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
+    TARGET_DIRECTORY native_game
+    APPEND PROPERTY COMPILE_DEFINITIONS
+        Item_GetRecord=Bof3ItemLabelRecord
+        UI_TextDraw=Bof3DrawItemLabel
+)
+
 # Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"

@@ -667,6 +667,7 @@ struct TileSpec
     bool textured = false;
     bool semi = false;
     bool shade = false;
+    std::uint16_t item_key = 0U;
 };
 
 void FillQuadCorners(std::array<GpuVertex, kQuadVertices>& q, int x0, int x1, int y0, int y1,
@@ -681,6 +682,37 @@ void FillQuadCorners(std::array<GpuVertex, kQuadVertices>& q, int x0, int x1, in
     q[1].u = q[kV3].u = static_cast<std::int16_t>(u1);
     q[0].v = q[1].v = static_cast<std::int16_t>(v0);
     q[2].v = q[kV3].v = static_cast<std::int16_t>(v1);
+}
+
+std::uint16_t ResolveItemIcon(const TileSpec& tile, std::uint16_t item_key)
+{
+    constexpr int kSprite8 = 8;
+    constexpr int kItemRow = 248;
+    constexpr int kReplacementScale = 4;
+    const auto& gpu = ActiveGpu();
+    if (item_key && tile.textured && tile.w == kSprite8 && tile.h == kSprite8 &&
+        tile.tv == kItemRow && gpu.cur_twin == kDefaultTwin &&
+        gpu.present.texture_scale == kReplacementScale && gpu.textures &&
+        gpu.textures->HasItemIcons())
+    {
+        return item_key;
+    }
+    return 0;
+}
+
+// Translate all the cells belonging to one pose together. The game retains
+// its original actor coordinates, culling, packet order and collision shape.
+void ApplySpriteOffset(std::array<GpuVertex, kQuadVertices>& quad)
+{
+    const auto offset = ActiveGpu().motion_state.motion.owner.offset;
+    if (offset.x != 0 || offset.y != 0)
+    {
+        for (auto& vertex : quad)
+        {
+            vertex.x = static_cast<std::int16_t>(vertex.x + offset.x);
+            vertex.y = static_cast<std::int16_t>(vertex.y + offset.y);
+        }
+    }
 }
 
 void EmitTileQuad(const TileSpec& tile)
@@ -708,8 +740,9 @@ void EmitTileQuad(const TileSpec& tile)
     FillQuadCorners(q, tile.x, tile.x + tile.w, tile.y, tile.y + tile.h, u0, u1, v0, v1);
 
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
+    ApplySpriteOffset(q);
     CommitPrimitive(q, q.size(), kIdx.data(), kIdx.size(), tile.textured, tile.semi, gpu.cur_tpage,
-                    tile.clut);
+                    tile.clut, tile.item_key);
 }
 
 // Menu_DrawClutStrip repeats a pair of 32-pixel columns five times. Only
@@ -793,6 +826,7 @@ int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     }
     if (n_idx > 0U)
     {
+        ApplySpriteOffset(verts);
         CommitPrimitive(verts, n_verts, indices.data(), n_idx, flags.textured, flags.semi, tpage,
                         clut);
     }
@@ -850,7 +884,7 @@ int PushLine(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     return at;
 }
 
-int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code)
+int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key)
 {
     TileSpec tile{};
     tile.textured = (code & kPrimTextured) != 0;
@@ -878,6 +912,7 @@ int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     }
     if (tile.w > 0 && tile.h > 0)
     {
+        tile.item_key = ResolveItemIcon(tile, item_key);
         EmitTileQuad(tile);
         ExtendMenuBackdrop(tile);
     }

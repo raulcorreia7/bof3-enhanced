@@ -2,6 +2,12 @@
 
 #include "engine/asset_mount.h"
 #include "engine/pack_archive.h"
+#ifdef ENGINE_TEXTURE_PACK
+  #include "console/gpu/video.h"
+
+  #include "engine/media/textures.h"
+  #include "platform/video/video.h"
+#endif
 #include "engine/settings/options.h"
 #include "runtime/game.h"
 
@@ -10,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,6 +35,78 @@ engine::Options Parse(std::vector<std::string> args)
     }
     return engine::ParseOptions(static_cast<int>(argv.size()), argv.data());
 }
+
+#ifdef ENGINE_TEXTURE_PACK
+bool ResolveTexture(frontend::ITextureSource& source, std::uint32_t expected, bool mask = false)
+{
+    constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
+    std::array<std::uint32_t, 16> output{};
+    bool authored = true;
+    const bool found = source.Resolve(1, 1, {.authored_brightmap = &authored}, kOriginal, output);
+    return found == (expected != 0U) && authored == mask && output.back() == expected &&
+           output.front() == (mask ? 0U : expected);
+}
+
+bool MotionLayers()
+{
+    using Paths = std::array<std::filesystem::path, 1>;
+    const Paths mixed{"mixed.pk4"};
+    auto audio = Parse({"game", "--pack", "audio.pk4"});
+    auto source = engine::CreateTextureSource(audio, false);
+    if (!audio.pack_files || audio.pack_files->Archives().front().use_count() != 1 ||
+        source->HasItemIcons() || !ResolveTexture(*source, 0U))
+    {
+        return false;
+    }
+
+    auto base = Parse({"game", "--pack", "motion.pk4", "--pack", "audio.pk4"});
+    source = engine::CreateTextureSource(base, false, mixed);
+    constexpr std::uint32_t kMixed = 0xC0332211U;
+    if (!source->HasItemIcons() || source->SpriteOffsetFor(nullptr).x != -5 ||
+        !ResolveTexture(*source, kMixed, true) || source->SetModPacks(mixed))
+    {
+        return false;
+    }
+    std::array<std::uint32_t, 64> tile{};
+    std::array<std::uint32_t, 1024> icon{};
+    if (!source->Resolve(8, 8, {.item_key = 0x307}, tile, icon) || icon.front() != 0xFF030201U)
+    {
+        return false;
+    }
+    if (!source->SetModPacks(Paths{"changed.pk4"}) || source->HasItemIcons() ||
+        source->SpriteOffsetFor(nullptr).x != -5 || !ResolveTexture(*source, 0xFF010203U))
+    {
+        return false;
+    }
+    auto mod_only = engine::CreateTextureSource({}, false, mixed);
+    return mod_only->SpriteOffsetFor(nullptr).x == 0 && ResolveTexture(*mod_only, kMixed, true);
+}
+
+bool TextureLayers()
+{
+    using Paths = std::array<std::filesystem::path, 1>;
+    constexpr std::uint32_t kMixed = 0xC0332211U;
+    auto explicit_pack = Parse({"game", "--pack", "mixed.pk4"});
+    auto source = engine::CreateTextureSource(explicit_pack, false);
+    if (!explicit_pack.pack_files ||
+        explicit_pack.pack_files->Archives().front().use_count() != 2 ||
+        source->SpriteOffsetFor(nullptr).x != 7 || !ResolveTexture(*source, kMixed, true))
+    {
+        return false;
+    }
+    explicit_pack = {};
+    for (const auto* path : {"directory.pk4", "blocked.pk4"})
+    {
+        if (!source->SetModPacks(Paths{path}) || !ResolveTexture(*source, 0U))
+        {
+            return false;
+        }
+    }
+    return source->SetModPacks(Paths{"raw.pk4"}) && ResolveTexture(*source, 0xFF070605U) &&
+           source->SetModPacks({}) && source->SpriteOffsetFor(nullptr).x == 7 &&
+           ResolveTexture(*source, kMixed, true);
+}
+#endif
 
 bool Profiles()
 {
@@ -220,8 +300,15 @@ bool Rejections()
             return false;
         }
     }
-    for (const auto* path : {"pack:../profile.toml", "pack:/profile.toml", "pack:C:/profile.toml",
-                             "pack:nul.toml", "pack:large.toml", "pack:missing", "pack:"})
+    for (const auto* path : {
+             "pack:../profile.toml",
+             "pack:/profile.toml",
+             "pack:C:/profile.toml",
+             "pack:nul.toml",
+             "pack:large.toml",
+             "pack:missing",
+             "pack:",
+         })
     {
         if (Parse({"game", "--pack", "base.pk4", "--config", path}).parse_error.empty())
         {
@@ -242,6 +329,17 @@ bool Rejections()
 
 int main()
 {
+#ifdef ENGINE_TEXTURE_PACK
+    psx::SetPrimitiveOwner(nullptr,
+                           {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
+    const bool textures = MotionLayers() && TextureLayers();
+    psx::SetPrimitiveOwner(nullptr);
+    if (!textures)
+    {
+        std::fputs("PK4 texture or motion ownership failed\n", stderr);
+        return 1;
+    }
+#endif
     if (!Profiles() || !Rejections() || !Assets())
     {
         std::fputs("PK4 settings or validation failed\n", stderr);

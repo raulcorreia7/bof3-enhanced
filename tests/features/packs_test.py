@@ -1,18 +1,66 @@
 """Generate disposable PK4s with the standard library, independently of libzip."""
 
 import hashlib
+import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 from pack_fixture import write_zip
 
 
+def png(side: int, rgba: bytes) -> bytes:
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(payload))
+            + tag
+            + payload
+            + struct.pack(">I", zlib.crc32(tag + payload))
+        )
+
+    head = struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)
+    rows = b"".join(b"\0" + rgba[i : i + 4 * side] for i in range(0, len(rgba), 4 * side))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", head)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def texture_packs(root: Path) -> None:
+    motion = "media/motion/offsets.v1"
+    key = 14695981039346656037
+    for byte in bytes([1, 2, 3, 255]):
+        key = ((key ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    stem = f"1x1-{key:016x}"
+    image = f"MEDIA/Render/{stem}.PNG"
+    write_zip(root / "motion.pk4", {motion: struct.pack("<Qbb", 1, -5, 2)})
+    write_zip(root / "audio.pk4", {"media/xa/track.xa": b"audio"})
+    write_zip(
+        root / "mixed.pk4",
+        {
+            motion: struct.pack("<Qbb", 1, 7, 3),
+            image: png(4, bytes([17, 34, 51, 255]) * 16),
+            f"media/brightmaps/{stem}.png": png(1, bytes([128, 0, 0, 255])),
+            f"media/coverage/{stem}.png": png(4, bytes(4) + bytes([255]) * 60),
+            "media/items/3/7.png": png(32, bytes([1, 2, 3, 255]) * 1024),
+            "media/xa/track.xa": b"audio",
+        },
+    )
+    write_zip(root / "changed.pk4", {image: png(4, bytes([3, 2, 1, 255]) * 16), motion: b"broken"})
+    write_zip(root / "raw.pk4", {f"media/render/{stem}.rgba": bytes([5, 6, 7, 255]) * 16})
+    write_zip(root / "directory.pk4", {f"{image}/nested": "hidden"})
+    write_zip(root / "blocked.pk4", {"media/render": "hidden"})
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        texture_packs(root)
         write_zip(
             root / "base.pk4",
             {
@@ -27,7 +75,7 @@ def main() -> None:
         write_zip(
             root / "override.pk4",
             {
-                "PROFILE.toml": 'schema_version = 2\n[display.window]\nwidth = 800\n'
+                "PROFILE.toml": "schema_version = 2\n[display.window]\nwidth = 800\n"
                 '[disc]\npath = "disc"\n[saves]\ncard1 = "other"\n'
             },
             compression=zipfile.ZIP_DEFLATED,
@@ -44,7 +92,7 @@ def main() -> None:
         write_zip(
             root / "assets.pk4",
             {
-                "assets/entries.toml": "[[entries]]\narchive=\"BIN/PAGE\"\nentry=1\n"
+                "assets/entries.toml": '[[entries]]\narchive="BIN/PAGE"\nentry=1\n'
                 f'file="assets/page"\nsha256="{hashlib.sha256(b"abc").hexdigest()}"\n',
                 "assets/page": b"xyz",
             },
