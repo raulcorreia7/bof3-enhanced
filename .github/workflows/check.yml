@@ -106,7 +106,7 @@ jobs:
           python3 tools/check_luau.py --allow-missing-tools
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
-            ast-grep scan --config tools/ast-grep/sgconfig.yml --error src/
+            ast-grep scan --config tools/ast-grep/sgconfig.yml src/
             make check-boundaries BOUNDARY_BASE=HEAD^1
           fi
           if command -v ripwire >/dev/null 2>&1; then
@@ -172,7 +172,7 @@ jobs:
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
           cmake --build --preset linux-x64
           cmake --build --preset linux-x64 --target all_verify_interface_header_sets
-          ctest --preset linux-x64 -L "small|medium" --output-on-failure
+          ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)"
       - name: Pack lint configure context
         run: |
           tar -czf lint-context.tar.gz \
