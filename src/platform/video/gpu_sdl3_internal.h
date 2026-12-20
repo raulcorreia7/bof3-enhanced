@@ -263,6 +263,7 @@ struct TexScaleEntry
     std::uint64_t bytes = 0U;
     std::uint64_t last_used = 0U;
     std::list<TexScaleKey>::iterator lru_it;
+    bool authored_brightmap = false;
 };
 
 struct BatchTexRun
@@ -273,6 +274,7 @@ struct BatchTexRun
     SDL_Rect texel_rect{0, 0, 0, 0};
     int scale = 0;
     PsxBlendMode blend = PsxBlendMode::Opaque;
+    bool authored_brightmap = false;
 };
 
 enum class PostSlot : std::size_t

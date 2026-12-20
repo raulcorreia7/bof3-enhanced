@@ -29,6 +29,19 @@ namespace engine
 namespace
 {
 
+constexpr std::uint32_t kStp = 0x80000000U;
+constexpr std::uint32_t kEmissionMask = 0x7F000000U;
+
+// Only authored masks repurpose the low seven bits of the original STP byte.
+constexpr std::uint32_t BrightmapAlpha(std::uint32_t pixel, std::uint8_t red) noexcept
+{
+    constexpr unsigned kAlphaShift = 24U;
+    return (pixel & kStp) | (static_cast<std::uint32_t>(red >> 1U) << kAlphaShift);
+}
+
+static_assert(BrightmapAlpha(UINT32_MAX, 0) == kStp);
+static_assert(BrightmapAlpha(~kStp, UINT8_MAX) == kEmissionMask);
+
 class TexturePack final : public frontend::ITextureSource
 {
 public:
@@ -55,12 +68,22 @@ public:
         }
         m_mod_paths = std::move(next);
         m_files = BuildFiles();
+        // Pack priority can change the bytes behind an unchanged render key.
+        if (m_decode_cache)
+        {
+            m_decode_cache->Clear();
+        }
+        m_reported = false;
         return true;
     }
 
     bool Resolve(int width, int height, const frontend::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
     {
+        if (info.authored_brightmap)
+        {
+            *info.authored_brightmap = false;
+        }
         const std::span<const std::uint8_t> data(
             reinterpret_cast<const std::uint8_t*>(original.data()), original.size_bytes());
         const auto id = std::format("{}x{}-{:016x}", width, height, core::Fnv1a64(data));
@@ -79,11 +102,17 @@ public:
                 return false;
             }
         }
-        else if (!m_files->FileSize(png_path) || !ResolvePng(width, height, id, output))
+        else if (!m_files->FileSize(png_path) || !ResolvePng(width, height, png_path, output))
         {
             return false;
         }
-        RestoreCoverage(static_cast<std::size_t>(width), original, output);
+        media::TextureDecodeCache::ImagePtr mask;
+        if (info.authored_brightmap)
+        {
+            mask = Brightmap(width, height, id);
+            *info.authored_brightmap = mask != nullptr;
+        }
+        RestoreCoverage(static_cast<std::size_t>(width), original, output, mask.get());
         if (!m_reported)
         {
             core::Log::Info("disc", "Using replacement texture {}", raw ? raw_path : png_path);
@@ -106,8 +135,10 @@ private:
                 files->Add(std::move(pack));
             }
         }
-        constexpr PackLimits kModLimits{.max_entries = 1024UZ,
-                                        .max_total_size = 64UZ * 1024UZ * 1024UZ};
+        constexpr PackLimits kModLimits{
+            .max_entries = 1024UZ,
+            .max_total_size = 64UZ * 1024UZ * 1024UZ,
+        };
         for (const auto& path : m_mod_paths)
         {
             if (auto pack = PackArchive::Open(path, kModLimits))
@@ -131,40 +162,69 @@ private:
         return true;
     }
 
-    [[nodiscard]] bool ResolvePng(int width, int height, std::string_view id,
-                                  std::span<std::uint32_t> output) const
+    [[nodiscard]] media::TextureDecodeCache::ImagePtr
+    ReadImage(std::string_view path, const media::ImageDecodeLimits& limits = {}) const
     {
-        const auto png_path = std::format("media/render/{}.png", id);
         if (m_decode_cache)
         {
-            if (const auto cached = m_decode_cache->TryGet(png_path))
+            if (const auto cached = m_decode_cache->TryGet(path))
             {
-                return CopyDecoded(width, height, id, *cached, output);
+                return cached;
             }
         }
-        const auto encoded = m_files->ReadAll(png_path, kMaxEncodedPngBytes);
+        const auto encoded = m_files->ReadAll(path, kMaxEncodedPngBytes);
         if (!encoded)
         {
-            return false;
+            return {};
         }
         const std::span<const std::uint8_t> raw(
             reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
+        constexpr std::string_view kPngSignature = "\x89PNG\r\n\x1a\n";
+        if (path.starts_with("media/brightmaps/") &&
+            (raw.size() < kPngSignature.size() ||
+             std::memcmp(raw.data(), kPngSignature.data(), kPngSignature.size()) != 0))
+        {
+            return {};
+        }
         if (m_decode_cache)
         {
-            const auto decoded = m_decode_cache->DecodeOrGet(png_path, raw);
-            return decoded != nullptr && CopyDecoded(width, height, id, *decoded, output);
+            return m_decode_cache->DecodeOrGet(path, raw, limits);
         }
-        const auto decoded = media::DecodeRgba(raw);
-        return decoded && CopyDecoded(width, height, id, *decoded, output);
+        auto decoded = media::DecodeRgba(raw, limits);
+        return decoded ? std::make_shared<media::DecodedImage>(std::move(*decoded)) : nullptr;
     }
 
-    static bool CopyDecoded(int width, int height, std::string_view id,
-                            const media::DecodedImage& decoded, std::span<std::uint32_t> output)
+    [[nodiscard]] media::TextureDecodeCache::ImagePtr Brightmap(int width, int height,
+                                                                std::string_view id) const
     {
+        const auto path = std::format("media/brightmaps/{}.png", id);
+        if (!m_files->FileSize(path))
+        {
+            return {};
+        }
+        auto image = ReadImage(path, {.max_width = width, .max_height = height});
+        if (!image || image->width != width || image->height != height)
+        {
+            core::Log::Warn("disc", "Invalid brightmap {}, expected {}x{}, using palette", path,
+                            width, height);
+            return {};
+        }
+        return image;
+    }
+
+    [[nodiscard]] bool ResolvePng(int width, int height, std::string_view path,
+                                  std::span<std::uint32_t> output) const
+    {
+        const auto image = ReadImage(path);
+        if (!image)
+        {
+            return false;
+        }
+        const auto& decoded = *image;
         if (decoded.width != width * kScale || decoded.height != height * kScale ||
             decoded.rgba.size() != output.size_bytes())
         {
-            core::Log::Error("disc", "Invalid PNG texture {}, using native scaler", id);
+            core::Log::Error("disc", "Invalid PNG texture {}, using native scaler", path);
             return false;
         }
         std::memcpy(output.data(), decoded.rgba.data(), decoded.rgba.size());
@@ -172,19 +232,22 @@ private:
     }
 
     static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
-                                std::span<std::uint32_t> output)
+                                std::span<std::uint32_t> output, const media::DecodedImage* mask)
     {
         constexpr std::uint32_t kRgb = 0x00FFFFFFU;
         for (std::size_t i = 0; i < original.size(); ++i)
         {
             const auto offset = (((i / pitch) * kScale * pitch) + (i % pitch)) * kScale;
             const auto pixel = original[i];
+            constexpr std::size_t kRgbaChannels = 4;
+            const auto alpha =
+                mask ? BrightmapAlpha(pixel, mask->rgba[i * kRgbaChannels]) : pixel & ~kRgb;
             for (std::size_t row = 0; row < kScale; ++row)
             {
                 auto tile = output.subspan(offset + (row * pitch * kScale), kScale);
                 for (auto& sample : tile)
                 {
-                    sample = pixel == 0 ? 0 : (sample & kRgb) | (pixel & ~kRgb);
+                    sample = pixel == 0 ? 0 : (sample & kRgb) | alpha;
                 }
             }
         }

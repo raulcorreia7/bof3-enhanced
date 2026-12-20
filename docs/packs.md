@@ -115,13 +115,13 @@ bytes.
 | Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
 | Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                                                                |
 
-A texture pack stores 4x RGBA PNGs (or raw `.rgba`) under
+A texture pack stores 4x RGB or RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
 rectangle and `<fnv64>` is the lowercase 16-digit FNV-1a 64 hash of its decoded RGBA pixels. Each
-image must be exactly four times the original width and height; the original transparent pixels and
-alpha are restored when it is sampled. `bof3-enhanced --dump-textures DIR` writes the original
-`.bin` captures and matching `.json` metadata when run with 4x texture scaling. A texture pack may
-include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
+image must be exactly four times the original width and height. The renderer restores the original
+transparent pixels and blend flags when it samples the image. `bof3-enhanced --dump-textures DIR`
+writes the original `.bin` captures and matching `.json` metadata when run with 4x texture scaling.
+A texture pack may include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
 `present_shader = "bicubic"` in one selection. Enabled texture packs are resolved immediately and do
 not need launch flags.
 
@@ -134,6 +134,16 @@ A profile can add `[display.atmosphere] glow_colors = [0xC073FF, 0xFFE593]` when
 Glow. With radiance cascades enabled, matching original palette entries in the world layer also feed
 the light mask. Shared colors can make unrelated texels emit light. Supply up to four RGB colors.
 Empty `glow_colors` selects the usual brightness-based glow.
+
+For precise control, add `media/brightmaps/<width>x<height>-<fnv64>.png` beside its matching render
+texture in the same archive. The mask is a native-size 8-bit grayscale PNG with no alpha. A 16 × 40
+sprite uses a 16 × 40 mask and a 64 × 160 replacement. Black suppresses automatic emission on that
+sprite. White emits at full strength and gray scales the intensity. The GPU uses seven bits of
+intensity and preserves the original transparency and PS1 blend flag.
+
+Enable 4x replacements and select radiance cascades or Selective Glow to see the effect. Only world
+draws contribute. Paint each animation frame separately. Draws without a mask retain the usual
+palette and brightness rules. A mask counts as another file toward the archive limits.
 
 A theme accepts `[ui]` with `style = "modern"` and 24-bit RGB integers for `backdrop`, `rail`,
 `card`, `card_active`, `border`, `accent`, `text_primary`, `text_secondary`, `text_muted` and

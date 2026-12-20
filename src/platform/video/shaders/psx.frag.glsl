@@ -15,7 +15,9 @@ layout(location = 11) flat in uvec4 texWindow;
 layout(location = 12) flat in ivec4 uvBounds;
 
 layout(set = 2, binding = 0) uniform sampler2D texVram;
-#ifdef PSX_MSAA_DST
+#ifdef PSX_LIGHT_MASK
+layout(set = 2, binding = 1) uniform sampler2D texEmission;
+#elif defined(PSX_MSAA_DST)
 layout(set = 2, binding = 1) uniform sampler2DMS texDst;
 #else
 layout(set = 2, binding = 1) uniform sampler2D texDst;
@@ -84,6 +86,12 @@ vec4 fetchTexelAt(ivec2 coord)
     return fetchResolvedTexel(ivec2(resolveTexelAt(coord)));
 }
 
+// Replacement alpha reserves bit 7 for PS1 STP. The low seven bits are native mask intensity.
+float maskIntensity(float alpha)
+{
+    return float(uint(alpha * 255.0 + 0.5) & 127u) / 127.0;
+}
+
 #ifdef PSX_LIGHT_MASK
 void main()
 {
@@ -112,12 +120,23 @@ void main()
     if (textureMode != 0u)
     {
         float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
-        vec4 texel = fetchTexelAt(ivec2(floor(rawUV + bias)));
+        ivec2 resolved = ivec2(resolveTexelAt(ivec2(floor(rawUV + bias))));
+        vec4 texel = fetchResolvedTexel(resolved);
         uint word = rgb5551ToU16(texel);
         if (word == 0u)
             discard;
-        // Match original palette entries before vertex shading or replacement filtering.
-        if (brightmapKeys.x >= 0 && any(equal(ivec4(int(word & 0x7fffu)), brightmapKeys)))
+        int scale = texScaleRect.w;
+        if (scale > 0)
+        {
+            // Each native texel owns a constant mask across its replacement tile.
+            ivec2 local = resolved - ivec2(fragCtrl.xy);
+            ivec2 extent = textureSize(texEmission, 0) / scale;
+            ivec2 pos = clamp(local, ivec2(0), extent - 1) * scale + scale / 2;
+            vec4 source = texelFetch(texEmission, pos, 0);
+            // The radiance passes decode sRGB, but the mask is linear intensity.
+            keyedLight = source.rgb * pow(maskIntensity(source.a), 1.0 / 2.2);
+        }
+        else if (brightmapKeys.x >= 0 && any(equal(ivec4(int(word & 0x7fffu)), brightmapKeys)))
             keyedLight = texel.rgb;
         additive = additive && texel.a >= 0.5;
         color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
@@ -125,6 +144,26 @@ void main()
     if (overlay || isUISprite)
     {
         FragColor = vec4(0.0);
+        return;
+    }
+    float tag = vertexColor.a * 255.0;
+    float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
+    if (tag > 252.5 && tag < 254.5)
+        coverage = 0.94;
+    // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
+    if (textureMode != 0u && texScaleRect.w > 0)
+    {
+        if (semi && !any(greaterThan(keyedLight, vec3(0.0))))
+            discard;
+        // Reserve unused UNORM8 codes within each coverage class for authored emission.
+        // Automatic actors occupy 64..183. Actor heights 0..60 fit in 26..63 and 184..206.
+        float code = coverage > 0.98 ? 254.0 : 241.0;
+        if (coverage < 0.9)
+        {
+            float height = round(tag) - 192.0;
+            code = height < 38.0 ? 26.0 + height : 184.0 + (height - 38.0);
+        }
+        FragColor = vec4(keyedLight, code / 255.0);
         return;
     }
     bool steam = pageKey == 0x3bu && clut == 0x78cau && all(equal(uvBounds, ivec4(224, 48, 255, 79)));
@@ -142,7 +181,6 @@ void main()
         float time = float(fragCtrl.w);
         color = vec3(1.0, 0.52, 0.12) * (0.91 + 0.05 * sin(time * 0.33) + 0.04 * sin(time * 0.79));
     }
-    float tag = vertexColor.a * 255.0;
     if (tag > 252.5 && tag < 253.5 && color.r > 0.73 && color.g > 0.36 && color.r > color.b + 0.20)
     {
         additive = true;
@@ -159,9 +197,6 @@ void main()
     float emitThreshold = texScaleRect.y != 0 ? 0.72 : 0.62;
     if (semi && (!additive || max(color.r, max(color.g, color.b)) < emitThreshold))
         discard;
-    float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
-    if (tag > 252.5 && tag < 254.5)
-        coverage = 0.94;
     FragColor = vec4(additive ? color : vec3(0.0), coverage);
 }
 #else
@@ -187,7 +222,13 @@ vec4 fetchUpscaledTexelAt(ivec2 upCoord, int scale, int shift, bool brightmap, o
     ivec2 pos = clamp((resolved - texScaleRect.xy) * scale + sub, ivec2(0), maxTex);
     vec4 color = texelFetch(texUpscaled, pos, 0);
     emissive = vec3(0.0);
-    if (brightmap)
+    if ((fragCtrl.z & 65536u) != 0u)
+    {
+        if (brightmap)
+            emissive = color.rgb * maskIntensity(color.a);
+        color.a = color.a >= 0.5 ? 1.0 : 0.0;
+    }
+    else if (brightmap)
     {
         // Use the source texel behind this cached sample, after sprite and page clamping.
         // Matching the filtered color itself would change the material as the camera moves.
@@ -378,7 +419,10 @@ void main()
             int upScale = 1 << upShift;
             vec2 upCenterUV = isPoly ? stableUV : (rawUV + vec2(0.5 / rscale + 1.0 / 512.0));
             ivec2 nearestUp = ivec2(floor(upCenterUV * float(upScale)));
-            bool brightmap = brightmapKeys.x >= 0;
+            bool panel = (tpage & 0x1fu) == 0x1eu && clut == 0x7e81u;
+            bool brightmap = (fragCtrl.z & 65536u) != 0u
+                ? ((fragCtrl.z & 131072u) != 0u && !isFontPage && !panel)
+                : brightmapKeys.x >= 0;
             texColor = fetchUpscaledTexelAt(nearestUp, upScale, upShift,
                                             brightmap && !useTexFilter && !isSmartTerrain, emissive);
             ivec2 minUp = uvBounds.xy * upScale;

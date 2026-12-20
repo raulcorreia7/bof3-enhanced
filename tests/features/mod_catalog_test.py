@@ -1,14 +1,49 @@
 """Generate disposable archives for the standalone mod catalog test."""
 
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 from pack_fixture import MANIFEST, SCRIPT, THEME_FILE, write_pack
 
 SOURCE = "--!strict\nreturn 1"
 THEME_SOURCE = "color = 1"
+
+
+TEXTURES = 'api_version = 1\nid = "zulu"\nname = "Textures"\ntextures = true\n'
+RENDER = "media/render/8x12-0123456789abcdef.png"
+MASK = "media/brightmaps/8x12-0123456789abcdef.png"
+
+
+def png(value: int, width: int = 8, color: int = 0, depth: int = 8) -> bytes:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    header = struct.pack(">IIBBBBB", width, 12, depth, color, 0, 0, 0)
+    stride = width * (3 if color == 2 else 1) * (depth // 8)
+    pixels = (b"\0" + bytes([value]) * stride) * 12
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(pixels))
+        + chunk(b"IEND", b"")
+    )
+
+
+def texture_packs(root: Path) -> None:
+    for folder, files in [
+        ("render", {RENDER: b"png-data"}),
+        ("dark", {RENDER: b"png-data", MASK: png(0)}),
+        ("lit", {RENDER: b"png-data", MASK: png(255)}),
+        ("raw", {RENDER.replace(".png", ".rgba"): bytes(8 * 12 * 4 * 4 * 4), MASK: png(255)}),
+    ]:
+        dest = root / folder
+        dest.mkdir()
+        write_pack(dest / "art.pk4", TEXTURES, **files)
 
 
 def valid_packs(root: Path) -> None:
@@ -64,6 +99,31 @@ def bundle_packs(root: Path) -> None:
             "assets/localizations/en.toml": 'tab.game.label = "Game"',
             "assets/localizations/ja-jp.toml": 'tab.game.label = "Game"',
             "assets/localizations/ja-jp.hex": "glyphs",
+        },
+    )
+
+
+def invalid_texture_packs(reject: Callable[..., None]) -> None:
+    for i, payload in enumerate(
+        [b"", b"png-data", png(1)[:33], png(1, width=9), png(1, color=2), png(1, depth=16)]
+    ):
+        reject(f"mask{i}", TEXTURES, **{RENDER: b"png-data", MASK: payload})
+    for i, name in enumerate(
+        [
+            MASK.replace(".png", ".rgba"),
+            MASK.replace("0123", "ffff"),
+            MASK.replace("8x12", "sub/8x12"),
+        ]
+    ):
+        reject(f"mask-name{i}", TEXTURES, **{RENDER: b"png-data", name: png(1)})
+    reject("mask-only", TEXTURES, **{MASK: png(1)})
+    reject("mask-theme", MANIFEST, **{THEME_FILE: THEME_SOURCE, MASK: png(1)})
+    reject(
+        "mask-oversized",
+        TEXTURES,
+        **{
+            RENDER.replace("8x12", "257x12"): b"png-data",
+            MASK.replace("8x12", "257x12"): png(1, width=257),
         },
     )
 
@@ -124,8 +184,9 @@ def invalid_packs(root: Path) -> None:
     for i, source in enumerate(["", THEME_SOURCE + "\x00"]):
         reject(f"source{i}", MANIFEST, **{THEME_FILE: source})
     reject("collision", MANIFEST, **{THEME_FILE: THEME_SOURCE, THEME_FILE.upper(): THEME_SOURCE})
-    textures = 'api_version = 1\nid = "zulu"\nname = "Textures"\ntextures = true\n'
-    texture_path = "media/render/8x12-0123456789abcdef.png"
+    invalid_texture_packs(reject)
+    textures = TEXTURES
+    texture_path = RENDER
     for i, manifest in enumerate(
         [
             textures.replace("textures = true", "textures = false"),
@@ -247,6 +308,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         valid_packs(root)
+        texture_packs(root)
         bundle_packs(root)
         invalid_packs(root)
         (root / "conflict").mkdir()

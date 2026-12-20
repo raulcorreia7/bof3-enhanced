@@ -44,6 +44,18 @@ bool BundledPacks()
            mods[3].id == "orchid" && mods[3].theme == "backdrop = 2";
 }
 
+bool TexturePacks()
+{
+    const auto render = engine::DiscoverMods("render");
+    const auto dark = engine::DiscoverMods("dark");
+    const auto lit = engine::DiscoverMods("lit");
+    const auto raw = engine::DiscoverMods("raw");
+    return render.size() == 1 && dark.size() == 1 && lit.size() == 1 && raw.size() == 1 &&
+           dark.front().textures && !dark.front().texture_digest.empty() &&
+           render.front().texture_digest != dark.front().texture_digest &&
+           dark.front().texture_digest != lit.front().texture_digest;
+}
+
 bool Limited()
 {
     const auto mods = engine::DiscoverMods("limit");
@@ -54,7 +66,7 @@ bool Limited()
 
 int main(int argc, char** argv)
 {
-    if (!IsolatedPacks() || !BundledPacks() || !Limited())
+    if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !Limited())
     {
         std::fputs("Pack order, isolation, content or limit failed\n", stderr);
         return 1;
