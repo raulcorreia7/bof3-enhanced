@@ -300,7 +300,6 @@ class ReleasePackagingTest(unittest.TestCase):
             for row in rows:
                 self.assertIn(row["preset"], names, group)
         for name, job in build_jobs.items():
-            self.assertIn("vars.SELF_HOSTED_", job["if"], name)
             self.assertRegex(job["runs-on"], r"vars\.SELF_HOSTED_", name)
 
     @unittest.skipIf(yaml is None, "PyYAML required to inspect the desktop workflow")

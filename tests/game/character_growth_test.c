@@ -62,7 +62,7 @@ static bool CheckLearnPurify(void)
 static bool CheckMasterGrowth(void)
 {
     Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
-    *ryu = (Character){
+    const Character untrained = {
         .character_id = CHAR_ID_RYU_YOUNG,
         .level = 2,
         .exp = 30,
@@ -74,7 +74,7 @@ static bool CheckMasterGrowth(void)
                  .agility = 11,
                  .intelligence = 18},
     };
-    const Character untrained = *ryu;
+    *ryu = untrained;
     Char_ApplyLevelUps(CHAR_INDEX_RYU);
     CHECK(ryu->level == 3 && ryu->base.max_hp == 998 && ryu->base.max_ap == 21);
     CHECK(ryu->base.power == 11 && ryu->base.defense == 13 && ryu->base.agility == 12 &&

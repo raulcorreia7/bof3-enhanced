@@ -1169,6 +1169,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     }
     m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
                                                    : core::VideoStandard::Ntsc);
+    RefreshDisplayHzCache(std::chrono::steady_clock::now());
     out.sim_start = std::chrono::steady_clock::now();
     const std::int64_t dt_ns =
         m_first_frame
@@ -1288,7 +1289,6 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
     const bool driver_vsync = IsDriverVsyncActive();
     out.driver_vsync = driver_vsync;
-    RefreshDisplayHzCache(out.sim_start);
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {
         PlanFollowVsync(out, allow_idle_present, driver_vsync, vblank_ns);

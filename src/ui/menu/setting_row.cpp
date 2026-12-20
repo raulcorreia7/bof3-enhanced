@@ -179,7 +179,9 @@ bool HasRealChoice(const SettingSpec& spec, const Settings& st,
 
 std::vector<std::string> SettingBadges(const SettingSpec& spec, bool assists_locked)
 {
+    constexpr std::size_t kMaxSettingBadges = 4U;
     std::vector<std::string> badges;
+    badges.reserve(kMaxSettingBadges);
     if (spec.experimental)
     {
         badges.emplace_back("Experimental");
