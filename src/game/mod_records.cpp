@@ -152,6 +152,8 @@ static void BattleView(ModRecord* out)
     READ("formation", g_Battle.encounter);
     READ("boss", g_Battle.boss_flags);
     READ("acting", g_Battle.active_battler);
+    READ("action_type", g_Battle.action_type);
+    READ("action_id", g_Battle.action_id);
     READ("target", g_Battle.target_selector);
     READ("enemy_count", g_Battle.enemy_count);
     READ("party_count", g_Battle.party_count);
