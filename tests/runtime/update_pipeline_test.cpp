@@ -401,6 +401,28 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
     CHECK(!engine::ExtractUpdateArchive(evil_archive, work / "evil_out").ok);
     CHECK(!std::filesystem::exists(work / "evil_out"));
 
+    constexpr std::array<std::string_view, 4> kUnsafeNames = {
+        ".. /escape.txt",
+        ".. ./escape.txt",
+        "CON/escape.txt",
+        "bad./escape.txt",
+    };
+    for (std::size_t i = 0U; i < kUnsafeNames.size(); ++i)
+    {
+        std::vector<std::byte> unsafe_tar;
+        AppendTarEntry(unsafe_tar, kUnsafeNames[i], '0', kModeFile, "bad");
+        AppendTarEntry(unsafe_tar, exe, '0', kModeExec, "bin");
+        const std::vector<std::byte> unsafe_bytes = GzipCompress(unsafe_tar);
+        const auto unsafe_archive = work / std::format("unsafe_{}.tar.gz", i);
+        CHECK(core::WriteFileAtomic(
+            unsafe_archive,
+            std::span<const std::uint8_t>(
+                reinterpret_cast<const std::uint8_t*>(unsafe_bytes.data()), unsafe_bytes.size())));
+        const auto unsafe_out = work / std::format("unsafe_out_{}", i);
+        CHECK(!engine::ExtractUpdateArchive(unsafe_archive, unsafe_out).ok);
+        CHECK(!std::filesystem::exists(unsafe_out));
+    }
+
     std::vector<std::byte> symlink_tar;
     AppendTarEntry(symlink_tar, exe, '2', kModeExec, "target");
     const std::vector<std::byte> symlink_bytes = GzipCompress(symlink_tar);
