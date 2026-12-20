@@ -8,9 +8,10 @@ libraries each target links.
 - **Faithful baseline (`bof3-enhanced`):** With `--vanilla` (or all enhancements disabled), the port
   runs at 1x VRAM, nearest scaling, Console PAR `128/105`, 15-bit RGB555 with hardware dither,
   `59.826 Hz` NTSC pacing, modelled 1x/2x CD timing, no HUD, no rewind, no crash backup, no intro
-  fade, and no cheats, matching `bof3-classic` state digests bit-for-bit. (Default Enhanced keeps
-  `video.precise_geometry = true` plus the loading/caching toggles in
-  [Architecture](architecture.md#loading-caching-and-async-scratch), all turned off by `--vanilla`.)
+  fade, and no cheats, matching `bof3-classic` state digests bit-for-bit. (The Enhanced and other
+  non-Vanilla look presets enable `video.precise_geometry`; the base default config leaves it off.
+  `--vanilla` turns off the loading/caching toggles in
+  [Architecture](architecture.md#loading-caching-and-async-scratch).)
 - **Opt-in at run time:** Players enable enhancements individually from the overlay menu,
   `bof3.toml`, or CLI switches. `--vanilla` forces every non-baseline feature and setting off for
   that run. Heavy optional dependencies keep explicit switches (such as `BOF3_PK4` and
@@ -84,6 +85,7 @@ advertise a platform as supported before its build and runtime gates pass.
 | fast_cd_load        | Off     | Disabled   |
 | fast_story          | Off     | Disabled   |
 | cheats              | Off     | Disabled   |
+| feedback            | Off     | Disabled   |
 
 <!-- END GENERATED:tiers -->
 

@@ -1,40 +1,40 @@
 # CI runners
 
-CI runs on self-hosted runners selected through repository variables. GitHub-hosted runners are only
-used as a fallback for untrusted fork pull requests.
+Enhanced workflows prefer self-hosted runners selected through repository variables and fall back to
+GitHub-hosted runners when a variable is empty and a hosted equivalent exists. Jobs without a hosted
+equivalent (`SELF_HOSTED_MSVC_RUNNER`, `SELF_HOSTED_ANDROID_RUNNER`, and the manual desktop runners)
+run only when their variable is set.
 
 ## Runner policy
 
-- Trusted runs (push, schedule, `workflow_dispatch`, release) use the label stored in the matching
-  `SELF_HOSTED_*_RUNNER` repository variable. An unset variable leaves the job skipped; it never
-  falls back silently to GitHub-hosted.
-- Pull requests from forks run on `ubuntu-24.04` (or the matching hosted fallback in `check.yml`).
-  Fork pull requests never run on self-hosted runners.
-- Profile jobs are gated on their variable. Until the matching runner exists the job is skipped
-  visibly.
+- Repository-owner runs use the matching `SELF_HOSTED_*_RUNNER` variable when set and otherwise fall
+  back to the GitHub-hosted runner listed below. Pull requests from forks run on hosted runners and
+  never reach a self-hosted runner.
+- `windows-msvc-wine` and the Android jobs are gated on their variable and skip when it is unset.
+- `desktop.yml` jobs run only when `DESKTOP_LINUX_RUNNER` or `DESKTOP_WINDOWS_RUNNER` is set.
 - Third-party actions stay pinned to a full commit SHA.
 
 ## Variables
 
-| Variable                         | Used by                                     |
-| -------------------------------- | ------------------------------------------- |
-| `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish |
-| `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux arm64 build and tests, release arm64  |
-| `SELF_HOSTED_WINDOWS_RUNNER`     | Native Windows MinGW build and tests        |
-| `SELF_HOSTED_MSVC_RUNNER`        | Windows MSVC build via Wine                 |
-| `SELF_HOSTED_ANDROID_RUNNER`     | Android APK builds                          |
-| `SELF_HOSTED_MACOS_RUNNER`       | macOS builds                                |
-| `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run              |
-| `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run            |
+| Variable                         | Used by                                                                          | Hosted fallback    |
+| -------------------------------- | -------------------------------------------------------------------------------- | ------------------ |
+| `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish and Linux/Windows x64 release builds | `ubuntu-24.04`     |
+| `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux arm64 checks and release arm64 builds                                      | `ubuntu-24.04-arm` |
+| `SELF_HOSTED_WINDOWS_RUNNER`     | Native Windows MinGW check builds                                                | `windows-2025`     |
+| `SELF_HOSTED_MSVC_RUNNER`        | Windows MSVC check builds via Wine                                               | none; job skips    |
+| `SELF_HOSTED_ANDROID_RUNNER`     | Android check builds and `android.yml` APK builds                                | none; job skips    |
+| `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                   | `macos-latest`     |
+| `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                   | none; job skips    |
+| `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run                                                 | none; job skips    |
 
 ## Jobs
 
-| Workflow      | Runner selection                                      | Coverage                                              |
-| ------------- | ----------------------------------------------------- | ----------------------------------------------------- |
-| `check.yml`   | Linux x64, Linux arm64, Windows, MSVC, Android, macOS | format, static checks, clang-tidy, ASan, builds/tests |
-| `release.yml` | Linux x64, Linux arm64, macOS                         | release builds, verification, draft release           |
-| `android.yml` | Android profile                                       | arm64-v8a and x86_64 APKs on tags/dispatch            |
-| `desktop.yml` | `DESKTOP_*_RUNNER` variables                          | manual desktop checks                                 |
+| Workflow      | Runner selection                                                     | Coverage                                                  |
+| ------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
+| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android (gated), macOS | format, static checks, clang-tidy, ASan, builds and tests |
+| `release.yml` | Linux x64/Windows x64 on Linux, Linux arm64, macOS (Darwin host)     | release builds, verification, draft release               |
+| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` (gated)                                 | arm64-v8a and x86_64 APKs on tags/dispatch                |
+| `desktop.yml` | `DESKTOP_LINUX_RUNNER` and `DESKTOP_WINDOWS_RUNNER` (gated)          | manual desktop checks                                     |
 
 The Linux x64 and arm64 images already provide CMake, Ninja, ccache, mold, Clang, GCC, Python with
 PyYAML, `uv`/`uvx`, and the Rust and documentation tools. Workflows skip `actions/setup-*`, tool
@@ -51,11 +51,11 @@ caches and package installs when `runner.environment == 'self-hosted'`.
 
 ## Known limits
 
-- macOS execution tests still require a macOS host. The port's `macos-arm64` and `macos-x64` CMake
-  presets currently require a Darwin host, while the self-hosted macOS profile is Linux with
-  `osxcross`. `check.yml` and `release.yml` therefore skip the native macOS build on the Linux
-  profile with a visible warning until a cross-compile preset and compile-only verification path are
-  added. Fork pull requests keep using the GitHub-hosted macOS fallback.
+- macOS execution tests require a macOS host. The port's `macos-arm64` and `macos-x64` CMake presets
+  require a Darwin host, while the self-hosted macOS profile is Linux with `osxcross`. `check.yml`
+  and `release.yml` therefore warn and skip the native macOS build on the Linux profile. When
+  `SELF_HOSTED_MACOS_RUNNER` is unset, both workflows fall back to GitHub-hosted `macos-latest` and
+  build macOS natively there.
 - Android builds target arm64-v8a and x86_64.
 - Windows x64 is covered by both MinGW (native and Linux cross-compile) and MSVC via Wine.
 - The self-hosted runners default to 2 CPUs and 3.2 GiB of memory; macOS/Android/MSVC jobs are

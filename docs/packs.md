@@ -10,22 +10,25 @@
 
 ## Install and toggle mods
 
-Bundled desktop packs appear in **Gameplay → Mods** and start disabled. For a manual install, copy a
-trusted `.pk4` into `mods/` beside your settings file or beside the Enhanced executable and launch
-the game. The [public mod releases](https://github.com/raulcorreia7/bof3-mods/releases) provide
-individual archives. The game scans the first 32 regular `.pk4` files per folder in filename order
-and skips duplicate IDs within a folder. A pack beside your settings takes precedence over one with
-the same ID beside the executable. A changed payload requires enabling it again.
+Enhanced desktop releases do not bundle optional packs. Installed packs appear in **Gameplay →
+Mods** and start disabled. To install, copy a trusted `.pk4` into `mods/` beside your settings file
+or beside the Enhanced executable and launch the game. The
+[public mod releases](https://github.com/raulcorreia7/bof3-mods/releases) provide script packs and
+the theme and language bundles. The game scans the first 32 regular `.pk4` files per folder in
+filename order and skips duplicate IDs within a folder. A pack beside your settings takes precedence
+over one with the same ID beside the executable. A changed payload requires enabling it again.
 
 - You can combine scripts with one theme and one display profile. Selecting a new theme or profile
-  replaces the active one of that kind. Menu languages are not mods: they live in the single
-  `languages.pk4` bundle beside the executable and are chosen under **Gameplay → Language**.
+  replaces the active one of that kind. Menu languages are not mods: install the optional
+  `languages.pk4` from the Mod Packs release in `languages/` beside the executable and choose it
+  under **Gameplay → Language**. Its catalogs cover the older 397-string menu catalog, so new 0.6
+  settings may fall back to English.
 - Turning a profile off restores the prior settings and preserves manual changes. Disabling a script
   stops future callbacks. Rewards already granted stay in your save. Language choices are separate:
   use **Gameplay → Language**, not **Gameplay → Mods**.
-- Manual overlay states record pack fingerprints and the seed in a sibling `.mods` file. Keep the
-  two files together. A different selection shows a warning when you load the state. Enable packs
-  separately in **Gameplay → Mods**.
+- Developer builds with save states enabled record pack fingerprints and the seed in a sibling
+  `.mods` file. Keep the two files together. A different selection shows a warning when you load the
+  state. Enable packs separately in **Gameplay → Mods**.
 
 For a one-run test, use a separate save folder. Replace the disc path and pack ID for your setup.
 
@@ -104,13 +107,13 @@ choose one payload. The `id` uses lowercase letters, digits and single internal 
 optional `description` appears in the overlay. IDs, names and descriptions each allow up to 128
 bytes.
 
-| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                         |
-| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                         |
-| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                         |
-| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. One file beside the executable carries every menu catalog (and, as they land, full-game text families). See [Localization](localization.md). |
-| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                          |
-| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                |
+| Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                                                                                         |
+| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                                                                                         |
+| Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. Optional pack in `languages/` beside the executable carries the menu catalogs (and, as they land, full-game text families); official desktop archives do not bundle it. See [Localization](localization.md). |
+| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
+| Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                                                                |
 
 A texture pack stores 4x RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
@@ -151,19 +154,19 @@ disable the pack, and check its behavior alongside compatible packs. For scripts
 rewards, use a copy of your saves.
 
 For a store listing, host the final archive at an HTTPS release URL and add it to a version 1
-catalog. The entry below comes from the public catalog. For your own pack, replace the metadata,
-URL, SHA-256 and exact byte count with values for your archive.
+catalog. The entry below describes the `battle-chain` pack from the v0.3.0 Mod Packs release. For
+your own pack, replace the metadata, URL, SHA-256 and exact byte count with values for your archive.
 
 ```toml
 version = 1
 
 [[packs]]
-id = "auto-battle"
-name = "Auto Battle"
-description = "Start Auto in ordinary random battles. Hold Cancel during combat to resume manual control."
-url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.1.0-rc.1/bof3-auto-battle.pk4"
-sha256 = "2f2c78d475f8fdc7f1e9b3894d2033df64373d543d26a81b1f97344bfe5c50d5"
-bytes = 1848
+id = "battle-chain"
+name = "Battle Chain"
+description = "Build a 1.0x-1.5x battle win chain (resets on flee/defeat/rest) with PRD pity ramps for drops, steals, and Examine."
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.3.0/battle-chain.pk4"
+sha256 = "a1bb8f4782bfc9ca31d6cead8f49ea9a5ce34a953ab74a6c2828eabd0d850592"
+bytes = 1753
 ```
 
 Each catalog allows up to 128 packs and 128 KiB. Pack IDs must be unique within the catalog and

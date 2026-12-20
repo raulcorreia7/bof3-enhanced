@@ -2,19 +2,22 @@
 
 ## Choose a menu language
 
-Open **Game → Language** just below Resume. **Auto** follows your system language and region and
-falls back to English. Choose a language to switch immediately. Enhanced remembers the choice in
-`language.txt` beside your settings. You can return to Auto at any time.
+Open **Gameplay → Language**. **Auto** follows your system language and region and falls back to
+English. Choose a language to switch immediately. Enhanced remembers the choice in `language.txt`
+beside your settings. You can return to Auto at any time.
 
-The release includes English, Brazilian and European Portuguese, French, German, Italian, Spanish,
-Japanese, Korean, Polish, Russian, and Simplified and Traditional Chinese. These catalogs cover the
-title shortcut, settings, search and navigation. Some actions, diagnostic messages and mod
-descriptions remain in English. Dialogue, names and story text still come from your disc.
+Enhanced desktop releases do not bundle a language pack. Download `languages.pk4` from the
+[Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases), put it in a `languages/`
+folder beside the executable, and restart. The pack includes English, Brazilian and European
+Portuguese, French, German, Italian, Spanish, Japanese, Korean, Polish, Russian, and Simplified and
+Traditional Chinese. Its catalogs cover the older 397-string menu catalog, so new 0.6 settings may
+fall back to English. The catalogs translate the title shortcut, settings, search and navigation;
+some actions, diagnostic messages and mod descriptions remain in English. Dialogue, names and story
+text still come from your disc.
 
-Keep `languages.pk4` beside the executable. This single bundle carries every menu catalog and works
-offline; as full-game text families land (dialogue, shop, battle), they join the same bundle per
-language instead of becoming separate files. Your own `localization.toml` beside your settings still
-overrides the selected language entry by entry.
+The language bundle works offline; as full-game text families land (dialogue, shop, battle), they
+join the same bundle per language instead of becoming separate files. Your own `localization.toml`
+beside your settings still overrides the selected language entry by entry.
 
 ## Export disc text for translation
 
@@ -116,8 +119,8 @@ languages.pk4
 ```
 
 Check the title shortcut, the settings tabs, translated choices and search after selecting the
-language under **Game → Language**. Test with keyboard and gamepad at your smallest supported window
-size. Confirm that missing entries fall back to your local catalog or English. Ship original
+language under **Gameplay → Language**. Test with keyboard and gamepad at your smallest supported
+window size. Confirm that missing entries fall back to your local catalog or English. Ship original
 translations and list the language, coverage and tested Enhanced version in your release notes.
 
 ## Bitmap glyphs

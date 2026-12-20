@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/ste
 irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
 ```
 
-Pin a tag by passing it through: `... | bash -s -- v0.3.0` or `.\install.ps1 v0.3.0`. From a
+Pin a tag by passing it through: `... | bash -s -- v0.6.0` or `.\install.ps1 v0.6.0`. From a
 checkout you can also run `bash steam/install.sh`. Set `INSTALL_DIR` to change the location; the
 defaults are `~/.local/share/bof3-enhanced` on Linux/macOS and `%LOCALAPPDATA%\bof3-enhanced` on
 Windows.
