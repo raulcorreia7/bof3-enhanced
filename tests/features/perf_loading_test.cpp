@@ -91,8 +91,10 @@ TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
     const engine::Options options{};
     engine::Settings settings{};
     const auto enhanced = engine::PerfRuntimePolicy::Resolve(options, settings);
-    CHECK(enhanced.loading_turbo);
+    CHECK(!enhanced.loading_turbo);
     CHECK(enhanced.asset_cache);
+    settings.loading_turbo = true;
+    CHECK(engine::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);
     CHECK(enhanced.async_texture_decode);
     if constexpr (engine::kSaveStatesEnabled)
     {
