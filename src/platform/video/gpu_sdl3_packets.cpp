@@ -700,6 +700,46 @@ void EmitTileQuad(const TileSpec& tile)
                     tile.clut);
 }
 
+// Menu_DrawClutStrip repeats a pair of 32-pixel columns five times. Only
+// continue its opaque wallpaper sprites, leaving the foreground at retail coordinates.
+void ExtendMenuBackdrop(TileSpec tile)
+{
+    constexpr int kColumn = 32;
+    constexpr int kRow = 16;
+    constexpr int kPage = 0x1D; // 4-bit (832, 256)
+    constexpr int kFirstPalette = (482 << 6) + 3;
+    constexpr int kLastPalette = kFirstPalette + 3;
+    const auto& gpu = ActiveGpu();
+    const int extra = psx::WidescreenHostExtraCols();
+    if (extra <= 0 || !tile.textured || tile.semi || tile.w != kColumn ||
+        (tile.h != kRow && tile.h != kColumn) || tile.clut < kFirstPalette ||
+        tile.clut > kLastPalette || (gpu.cur_tpage & kTpageMask) != kPage || tile.x < 0 ||
+        tile.x >= kWideBaseWidth || tile.x % kColumn != 0 || tile.y < 0 ||
+        tile.y >= kWideBaseHeight / 2 || tile.y % kRow != 0 || tile.tu % kColumn != 0 ||
+        tile.tv % kRow != 0 || gpu.draw_offset_x != 0 ||
+        !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+    {
+        return;
+    }
+    if (tile.x == 0 && tile.y == 0)
+    {
+        MarkWidescreenWorld(gpu.present.guest_draw_tick);
+    }
+    if (tile.x < extra)
+    {
+        tile.x += kWideBaseWidth;
+    }
+    else if (tile.x + tile.w > kWideBaseWidth - extra)
+    {
+        tile.x -= kWideBaseWidth;
+    }
+    else
+    {
+        return;
+    }
+    EmitTileQuad(tile);
+}
+
 }
 
 int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
@@ -827,6 +867,7 @@ int PushTile(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     if (tile.w > 0 && tile.h > 0)
     {
         EmitTileQuad(tile);
+        ExtendMenuBackdrop(tile);
     }
     return at;
 }
