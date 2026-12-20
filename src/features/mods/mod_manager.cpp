@@ -37,6 +37,21 @@ namespace engine
 {
 namespace
 {
+std::vector<std::filesystem::path> ArchivePaths(std::span<const InstalledMod> items,
+                                                bool ModPack::* payload)
+{
+    std::vector<std::filesystem::path> paths;
+    for (const auto& item : items)
+    {
+        const auto& pack = item.pack;
+        if (item.enabled && pack.*payload && pack.from_archive && !pack.source_path.empty())
+        {
+            paths.push_back(pack.source_path);
+        }
+    }
+    return paths;
+}
+
 std::string SelectionKey(const ModPack& pack)
 {
     std::string_view kind = "profile";
@@ -609,18 +624,14 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     return true;
 }
 
+std::vector<std::filesystem::path> ModManager::SessionMediaPaths() const
+{
+    return ArchivePaths(m_items, &ModPack::session_media);
+}
+
 std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
 {
-    std::vector<std::filesystem::path> paths;
-    for (const auto& item : m_items)
-    {
-        if (item.enabled && item.pack.textures && item.pack.from_archive &&
-            !item.pack.source_path.empty())
-        {
-            paths.push_back(item.pack.source_path);
-        }
-    }
-    return paths;
+    return ArchivePaths(m_items, &ModPack::textures);
 }
 
 bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& overrides)

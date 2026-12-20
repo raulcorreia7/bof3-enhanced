@@ -1624,21 +1624,20 @@ void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const m
         {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
 
     auto vfs = std::make_shared<AssetSource>();
+    std::vector<std::filesystem::path> packs;
 #ifdef ENGINE_MOD_MANAGER
-    std::vector<std::filesystem::path> enabled_packs;
-    enabled_packs.reserve(app.mods.Items().size());
-    for (const auto& item : app.mods.Items())
-    {
-        if (item.enabled && !item.pack.filename.empty())
-        {
-            enabled_packs.push_back(item.pack.filename);
-        }
-    }
-    (void)vfs->MountEnabledPacks(enabled_packs);
+    packs = app.mods.SessionMediaPaths();
 #endif
-    for (const auto& pack_path : app.options.packs)
+    packs.insert(packs.end(), app.options.packs.begin(), app.options.packs.end());
+    // Explicit overrides have first claim on the bounded search path, last pack first.
+    std::ranges::reverse(packs);
+    for (const auto& path : packs)
     {
-        (void)vfs->Mount(pack_path, MountPriority::Prepend);
+        std::string error;
+        if (!vfs->Mount(path, MountPriority::Append, &error))
+        {
+            core::Log::Warn("vfs", "cannot mount {}: {}", path.string(), error);
+        }
     }
     (void)vfs->MountLanguages(exe_dir / "languages");
     if (vfs->MountCount() > 0U)
@@ -1858,45 +1857,17 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
 }
 
 #ifdef ENGINE_MOD_MANAGER
-static void InstallOpeningFromMods(const Session& app, bool buffered)
-{
-    AssetSource mod_assets;
-    for (const auto& item : app.mods.Items())
-    {
-        if (!item.enabled || item.pack.filename.empty())
-        {
-            continue;
-        }
-        (void)mod_assets.Mount(item.pack.filename, MountPriority::Prepend);
-    }
-    if (mod_assets.MountCount() > 0U)
-    {
-        media::InstallOpening(mod_assets, app.options.opening_tier, buffered);
-    }
-}
-
 static void InstallOpeningIfAvailable(const Session& app)
 {
-    if (app.options.vanilla || app.settings.skip_logo)
+    if (app.options.vanilla || app.settings.skip_logo || !app.asset_vfs)
     {
         return;
     }
     const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
                           !frontend::IsWindowlessVideoDriver();
-    if (!app.options.packs.empty())
-    {
-        AssetSource pack_assets;
-        for (const auto& pack_path : app.options.packs)
-        {
-            (void)pack_assets.Mount(pack_path, MountPriority::Prepend);
-        }
-        if (pack_assets.MountCount() > 0U)
-        {
-            media::InstallOpening(pack_assets, app.options.opening_tier, buffered);
-        }
-        return;
-    }
-    InstallOpeningFromMods(app, buffered);
+    // PhysFS mounts are process-wide. A temporary second mount of the same pack
+    // would unmount the session's XA and EMI entries when the logo is selected.
+    media::InstallOpening(*app.asset_vfs, app.options.opening_tier, buffered);
 }
 #endif
 

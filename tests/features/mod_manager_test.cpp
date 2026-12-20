@@ -1,8 +1,10 @@
+#include "engine/asset_source.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_manager.h"
 #include "ui/toolkit/theme.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -67,6 +69,25 @@ bool BundledAndInstalled()
            items[2].pack.id == "shared" && items[2].pack.name == "Installed version" &&
            h.manager.Manifest().empty() && !h.manager.HasScripts() && h.Toggle(0) &&
            !h.manager.HasScripts() && items[0].enabled;
+}
+
+bool ExternalMedia()
+{
+    Harness h;
+    h.options.headless = true;
+    h.options.mods_dir = "external";
+    h.options.mod_ids = {"chosen", "opening", "score"};
+    if (!h.Open(".", "media-settings"))
+    {
+        return false;
+    }
+    engine::AssetSource vfs;
+    using Bytes = std::vector<std::uint8_t>;
+    return vfs.MountEnabledPacks(h.manager.SessionMediaPaths()) == 3U &&
+           vfs.ReadAll("media/xa/pcm16-v1") == Bytes{'1'} &&
+           vfs.ReadAll("media/movies/opening.mpg") == Bytes{'A'} &&
+           vfs.FindEmiOverride("BIN/ETC/DEMO.EMI", 1) == Bytes{'B'} &&
+           !vfs.Exists("media/disabled");
 }
 
 bool Changed()
@@ -174,7 +195,8 @@ bool Textured()
     {
         return false;
     }
-    return h.Toggle(1) && h.manager.TexturePackPaths().size() == 2U && h.Toggle(0) &&
+    return h.Toggle(1) && h.manager.TexturePackPaths().size() == 2U &&
+           h.manager.SessionMediaPaths().empty() && h.Toggle(0) &&
            h.manager.TexturePackPaths().size() == 1U && h.Toggle(1) &&
            h.manager.TexturePackPaths().empty() && h.settings.internal_res == before &&
            h.manager.Manifest().empty();
@@ -184,7 +206,8 @@ bool Textured()
 int main()
 {
     if (!Select() || engine::theme::ActiveModTheme() || !Isolated() || !BundledAndInstalled() ||
-        !Changed() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured())
+        !Changed() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured() ||
+        !ExternalMedia())
     {
         std::fputs("Selection, exclusivity or invalidation failed\n", stderr);
         return 1;

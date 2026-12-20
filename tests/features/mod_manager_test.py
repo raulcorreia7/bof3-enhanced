@@ -40,6 +40,27 @@ def localization_packs(root: Path) -> None:
         write_pack(directory / f"{key}.pk4", manifest, **{LOCALIZATION: catalog})
 
 
+def media_packs(root: Path) -> None:
+    directory = root / "external"
+    directory.mkdir()
+    for folder, key, entry, payload in (
+        (directory, "chosen", "media/xa/pcm16-v1", "1"),
+        (directory, "opening", "media/movies/opening.mpg", "A"),
+        (directory, "score", "emi/bin/etc/demo.emi/1", "B"),
+        (directory, "disabled", "media/movies/opening.mpg", "C"),
+        (root, "chosen", "media/xa/pcm16-v1", "D"),
+    ):
+        write_pack(
+            folder / f"{key}.pk4",
+            f'api_version = 1\nid = "{key}"\nname = "{key}"\ntextures = true\n',
+            **{
+                "media/render/8x8-0123456789abcdef.png": b"png-data",
+                entry: payload,
+                f"media/{key}": payload,
+            },
+        )
+
+
 def texture_packs(root: Path) -> None:
     directory = root / "textures/mods"
     directory.mkdir(parents=True)
@@ -84,6 +105,7 @@ def main() -> None:
         localization_packs(root)
         scripted_packs(root)
         texture_packs(root)
+        media_packs(root)
         for directory, key, label in (
             ("bundle/mods", "bundled", "Bundled pack"),
             ("bundle/mods", "shared", "Bundled version"),

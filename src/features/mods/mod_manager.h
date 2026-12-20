@@ -99,6 +99,8 @@ public:
 
     [[nodiscard]] auto& Items() { return m_items; }
 
+    [[nodiscard]] std::vector<std::filesystem::path> SessionMediaPaths() const;
+
     [[nodiscard]] std::vector<std::filesystem::path> TexturePackPaths() const;
 
     [[nodiscard]] std::vector<std::string> Languages() const;
