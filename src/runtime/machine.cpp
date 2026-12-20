@@ -858,6 +858,7 @@ Machine::Machine(const Game& game, psx::IVideo& video)
 
 Machine::~Machine()
 {
+    psx::DrainSpuWorker();
     psx::ShutdownKernel();
     psx::SetProgramRunner(nullptr);
     m_console.Shutdown();
@@ -932,8 +933,15 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     return machine;
 }
 
+std::span<const std::int16_t> Machine::Audio() const noexcept
+{
+    psx::DrainSpuWorker();
+    return m_audio;
+}
+
 VBlankStep Machine::RunVBlank(const Pads& pads)
 {
+    psx::DrainSpuWorker();
     if (!m_running)
     {
         m_audio.clear();
@@ -957,7 +965,15 @@ VBlankStep Machine::RunVBlank(const Pads& pads)
 
     psx::DeliverCdSectors();
     psx::RunKernelVBlank();
-    psx::PumpAudioVBlank(m_audio);
+    if (m_async_audio_fn != nullptr)
+    {
+        psx::PumpAudioVBlankAsync(m_audio, m_async_audio_fn, m_async_audio_user,
+                                  m_async_audio_factor);
+    }
+    else
+    {
+        psx::PumpAudioVBlank(m_audio);
+    }
     psx::ConsumeOneVBlank();
     m_vsync = psx::VSyncCount();
     return {.vsync = m_vsync, .frame = m_frame, .presented = presented, .running = m_running};

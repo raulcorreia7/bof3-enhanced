@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -448,6 +449,7 @@ struct SpuSnapshotPod
 
 SpuWriteObserver s_write_observer = nullptr;
 void* s_write_observer_user = nullptr;
+std::atomic<SpuDrainFn> s_spu_drain_fn{nullptr};
 
 }
 
@@ -1994,6 +1996,19 @@ void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user)
     s_write_observer_user = user;
 }
 
+void SetSpuWorkerDrainFn(SpuDrainFn fn) noexcept
+{
+    s_spu_drain_fn.store(fn, std::memory_order_release);
+}
+
+void DrainSpuWorker() noexcept
+{
+    if (const SpuDrainFn fn = s_spu_drain_fn.load(std::memory_order_acquire); fn != nullptr)
+    {
+        fn();
+    }
+}
+
 }
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -2001,11 +2016,13 @@ extern "C"
 {
     void PsxBackend_SpuBindExternalRegs(unsigned short* regs)
     {
+        psx::DrainSpuWorker();
         psx::GlobalSpu().BindExternalRegs(regs);
     }
 
     void PsxBackend_SpuWrite(unsigned int reg_offset, unsigned short value)
     {
+        psx::DrainSpuWorker();
         if (psx::s_write_observer != nullptr)
         {
             psx::s_write_observer(reg_offset, value, psx::s_write_observer_user);
@@ -2015,21 +2032,25 @@ extern "C"
 
     unsigned short PsxBackend_SpuRead(unsigned int reg_offset)
     {
+        psx::DrainSpuWorker();
         return psx::GlobalSpu().ReadReg(reg_offset);
     }
 
     void PsxBackend_SpuMemRead(unsigned int offset, void* dst, unsigned int size)
     {
+        psx::DrainSpuWorker();
         psx::GlobalSpu().MemRead(offset, dst, size);
     }
 
     void PsxBackend_SpuMemWrite(unsigned int offset, const void* src, unsigned int size)
     {
+        psx::DrainSpuWorker();
         psx::GlobalSpu().MemWrite(offset, src, size);
     }
 
     void PsxBackend_SpuDmaWrite(unsigned int offset, const void* src, unsigned int size)
     {
+        psx::DrainSpuWorker();
         if (size <= psx::kSectorSize && size % psx::kDmaBlockBytes != 0U)
         {
             // EMI fills each nonzero AreaWork ring slot with a whole sector, including padding.
@@ -2055,11 +2076,13 @@ extern "C"
 
     void Psx_SpuSetMusicVoiceMask(std::uint32_t mask)
     {
+        psx::DrainSpuWorker();
         psx::GlobalSpu().SetMusicVoiceMask(mask);
     }
 
     void Psx_SpuMarkNextKeyOnMusic(int voice)
     {
+        psx::DrainSpuWorker();
         if (voice >= 0)
         {
             psx::GlobalSpu().MarkNextKeyOnMusic(static_cast<std::size_t>(voice));

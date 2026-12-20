@@ -9,11 +9,15 @@
 #include "base/memory.h"
 #include "base/profile.h"
 
+#include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <libspu.h>
+#include <mutex>
 #include <span>
+#include <thread>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -46,6 +50,138 @@ struct AudioState
 
 AudioState s_audio;
 
+void DrainActiveWorker() noexcept;
+
+class AsyncSpuWorker
+{
+public:
+    AsyncSpuWorker() = default;
+
+    ~AsyncSpuWorker() { Shutdown(); }
+
+    AsyncSpuWorker(const AsyncSpuWorker&) = delete;
+    AsyncSpuWorker& operator=(const AsyncSpuWorker&) = delete;
+
+    void Dispatch(std::vector<std::int16_t>* out, int frames, psx::SpuAudioReadyFn on_ready,
+                  void* user, double factor)
+    {
+        Drain();
+        EnsureStarted();
+        out->resize(static_cast<std::size_t>(frames) * kChannels);
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_out = out;
+            m_frames = frames;
+            m_on_ready = on_ready;
+            m_user = user;
+            m_factor = factor;
+            m_has_job = true;
+            m_busy.store(true, std::memory_order_release);
+        }
+        m_cv.notify_one();
+    }
+
+    void Drain() noexcept
+    {
+        if (!m_busy.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        std::unique_lock lock(m_mutex);
+        m_done_cv.wait(lock, [this] { return !m_has_job; });
+    }
+
+private:
+    void EnsureStarted()
+    {
+        if (m_thread.joinable())
+        {
+            return;
+        }
+        m_stop = false;
+        m_thread = std::thread([this] { Run(); });
+        psx::SetSpuWorkerDrainFn(&DrainActiveWorker);
+    }
+
+    void Shutdown()
+    {
+        if (!m_thread.joinable())
+        {
+            return;
+        }
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_stop = true;
+        }
+        m_cv.notify_one();
+        m_thread.join();
+    }
+
+    void Run()
+    {
+        for (;;)
+        {
+            std::vector<std::int16_t>* out = nullptr;
+            int frames = 0;
+            psx::SpuAudioReadyFn on_ready = nullptr;
+            void* user = nullptr;
+            double factor = 1.0;
+            {
+                std::unique_lock lock(m_mutex);
+                m_cv.wait(lock, [this] { return m_has_job || m_stop; });
+                if (m_stop && !m_has_job)
+                {
+                    return;
+                }
+                out = m_out;
+                frames = m_frames;
+                on_ready = m_on_ready;
+                user = m_user;
+                factor = m_factor;
+            }
+            if (out != nullptr && frames > 0)
+            {
+                CORE_ZONE_SCOPED_N("SPU::WorkerPull");
+                psx::GlobalSpu().PullSamples(out->data(), frames, psx::XaPullSamples);
+                if (on_ready != nullptr)
+                {
+                    on_ready(*out, factor, user);
+                }
+            }
+            {
+                const std::scoped_lock lock(m_mutex);
+                m_has_job = false;
+                m_busy.store(false, std::memory_order_release);
+            }
+            m_done_cv.notify_all();
+        }
+    }
+
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::condition_variable m_done_cv;
+    std::thread m_thread;
+    std::atomic<bool> m_busy{false};
+    std::vector<std::int16_t>* m_out = nullptr;
+    int m_frames = 0;
+    psx::SpuAudioReadyFn m_on_ready = nullptr;
+    void* m_user = nullptr;
+    double m_factor = 1.0;
+    bool m_has_job = false;
+    bool m_stop = false;
+};
+
+AsyncSpuWorker& SpuWorker()
+{
+    static AsyncSpuWorker s_worker;
+    return s_worker;
+}
+
+void DrainActiveWorker() noexcept
+{
+    SpuWorker().Drain();
+}
+
 int FramesForOneVBlank()
 {
     const bool pal = GetVideoMode() != 0;
@@ -65,6 +201,7 @@ namespace psx
 
 void InitSpu()
 {
+    DrainSpuWorker();
     ActiveConsole()->events.SetVideoModeSource(
         []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
     GlobalSpu().Init();
@@ -72,39 +209,54 @@ void InitSpu()
 
 void ResetAudioClock() noexcept
 {
+    DrainSpuWorker();
     s_audio.rate_remainder = 0;
 }
 
 void PullSpuSamples(std::int16_t* dst, int frames)
 {
+    DrainSpuWorker();
     GlobalSpu().PullSamples(dst, frames, XaPullSamples);
 }
 
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
 {
     CORE_ZONE_SCOPED_N("SPU::PumpVBlank");
+    DrainSpuWorker();
     const int frames = FramesForOneVBlank();
     out.resize(static_cast<std::size_t>(frames) * kChannels);
-    PullSpuSamples(out.data(), frames);
+    GlobalSpu().PullSamples(out.data(), frames, XaPullSamples);
+}
+
+void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SpuAudioReadyFn on_ready, void* user,
+                          double factor)
+{
+    CORE_ZONE_SCOPED_N("SPU::PumpVBlankAsync");
+    const int frames = FramesForOneVBlank();
+    SpuWorker().Dispatch(&out, frames, on_ready, user, factor);
 }
 
 void SetAudioMusicVolume(float volume)
 {
+    DrainSpuWorker();
     GlobalSpu().SetMusicVolume(volume);
 }
 
 void SetAudioSfxVolume(float volume)
 {
+    DrainSpuWorker();
     GlobalSpu().SetSfxVolume(volume);
 }
 
 std::uint32_t ActiveSpuVoices() noexcept
 {
+    DrainSpuWorker();
     return GlobalSpu().ActiveVoiceCount();
 }
 
 bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
 {
+    DrainSpuWorker();
     spu_out.assign(Spu::SnapshotSize(), 0U);
     if (!GlobalSpu().CaptureSnapshot(spu_out.data(), spu_out.size()))
     {
@@ -116,6 +268,7 @@ bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
 
 bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
 {
+    DrainSpuWorker();
     return GlobalSpu().RestoreSnapshot(spu_in.data(), spu_in.size());
 }
 

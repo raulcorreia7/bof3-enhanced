@@ -187,7 +187,11 @@ private:
     bool m_initialized = false;
 };
 
+using SpuDrainFn = void (*)() noexcept;
+
 Spu& GlobalSpu();
+void SetSpuWorkerDrainFn(SpuDrainFn fn) noexcept;
+void DrainSpuWorker() noexcept;
 void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user = nullptr);
 
 }

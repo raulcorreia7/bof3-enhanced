@@ -532,6 +532,47 @@ void TraceTickBegin(unsigned vblanks, double audio_factor)
     core::Trace::Get().Event("tick_begin", "vblanks={} factor={:.3f}", vblanks, audio_factor);
 }
 
+void PushAsyncAudio(std::span<const std::int16_t> pcm, double factor, void* user)
+{
+    static_cast<frontend::AudioOut*>(user)->PushVBlank(pcm, factor);
+}
+
+bool ConfigureAsyncSpu(Session& app, machine::Machine& machine, double audio_factor)
+{
+    const bool use_async = !app.audio_out.IsOpen() && (app.digest_log.Logger() == nullptr ||
+                                                       !app.digest_log.Logger()->IsOpen());
+    if (use_async)
+    {
+        machine.SetAsyncAudioReady(&PushAsyncAudio, &app.live_audio, audio_factor);
+    }
+    else
+    {
+        machine.SetAsyncAudioReady(nullptr);
+    }
+    return use_async;
+}
+
+void FinishStepAudio(Session& app, machine::Machine& machine, machine::VBlankStep& step,
+                     bool use_async_spu, double audio_factor, float step_us)
+{
+    if (!use_async_spu)
+    {
+        app.live_audio.SetStepStats(step_us, psx::ActiveSpuVoices());
+        if (step.running)
+        {
+            const std::span<const std::int16_t> pcm = machine.Audio();
+            app.live_audio.PushVBlank(pcm, audio_factor);
+            app.audio_out.Write(pcm);
+            UpdateSnapshotTimeline(app, machine, step);
+        }
+        return;
+    }
+    if (step.running)
+    {
+        UpdateSnapshotTimeline(app, machine, step);
+    }
+}
+
 machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
                                   const machine::Pads& pads, double audio_factor)
 {
@@ -549,20 +590,15 @@ machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
     }
+    const bool use_async_spu = ConfigureAsyncSpu(app, machine, audio_factor);
     constexpr float kNsPerUs = 1000.0F;
     const auto step_t0 = std::chrono::steady_clock::now();
     machine::VBlankStep step = RunGameStep(app, machine, pads);
     const auto step_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                              std::chrono::steady_clock::now() - step_t0)
                              .count();
-    app.live_audio.SetStepStats(static_cast<float>(step_ns) / kNsPerUs, psx::ActiveSpuVoices());
-    if (step.running)
-    {
-        const std::span<const std::int16_t> pcm = machine.Audio();
-        app.live_audio.PushVBlank(pcm, audio_factor);
-        app.audio_out.Write(pcm);
-        UpdateSnapshotTimeline(app, machine, step);
-    }
+    FinishStepAudio(app, machine, step, use_async_spu, audio_factor,
+                    static_cast<float>(step_ns) / kNsPerUs);
     if (reporter != nullptr)
     {
         reporter->NoteFrame(step.frame);
