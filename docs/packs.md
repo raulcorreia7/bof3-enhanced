@@ -14,9 +14,9 @@ Enhanced desktop releases do not bundle optional packs. Installed packs appear i
 Mods** and start disabled. To install, copy a trusted `.pk4` into `mods/` beside your settings file
 or beside the Enhanced executable and launch the game. The
 [public mod releases](https://github.com/raulcorreia7/bof3-mods/releases) provide script packs and
-the language bundle. The game scans the first 256 regular `.pk4` files per folder in
-filename order and skips duplicate IDs within a folder. A pack beside your settings takes precedence
-over one with the same ID beside the executable. A changed payload requires enabling it again.
+the language bundle. The game scans the first 256 regular `.pk4` files per folder in filename order
+and skips duplicate IDs within a folder. A pack beside your settings takes precedence over one with
+the same ID beside the executable. A changed payload requires enabling it again.
 
 - You can combine scripts with one theme and one display profile. Selecting a new theme or profile
   replaces the active one of that kind. Menu languages are not mods: install the optional
@@ -131,9 +131,9 @@ affect playback only and leave the recorded mix untouched. Profiles apply only i
 launch/restart settings and save or file locations are rejected.
 
 A profile can add `[display.atmosphere] glow_colors = [0xC073FF, 0xFFE593]` when using Selective
-Glow. With radiance cascades enabled, matching original palette entries in the world layer also
-feed the light mask. Shared colors can make unrelated texels emit light. Supply up to four RGB
-colors. Empty `glow_colors` selects the usual brightness-based glow.
+Glow. With radiance cascades enabled, matching original palette entries in the world layer also feed
+the light mask. Shared colors can make unrelated texels emit light. Supply up to four RGB colors.
+Empty `glow_colors` selects the usual brightness-based glow.
 
 A theme accepts `[ui]` with `style = "modern"` and 24-bit RGB integers for `backdrop`, `rail`,
 `card`, `card_active`, `border`, `accent`, `text_primary`, `text_secondary`, `text_muted` and
