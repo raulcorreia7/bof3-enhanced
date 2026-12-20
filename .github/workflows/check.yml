@@ -230,9 +230,7 @@ jobs:
           enable-cache: true
       - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
         run: |
-          if ! command -v clang-tidy >/dev/null 2>&1; then
-            export CLANG_TIDY="$(uvx --quiet --from clang-tidy==20.1.0 python -c 'import shutil; print(shutil.which("clang-tidy"))')"
-          fi
+          export CLANG_TIDY="$(uvx --quiet --from clang-tidy==20.1.0 python -c 'import shutil; print(shutil.which("clang-tidy"))')"
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
             python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/4"
           else
