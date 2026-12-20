@@ -397,6 +397,38 @@ std::vector<std::uint16_t> BuildWrapTestTexture()
     return tex;
 }
 
+void TestWideEffectUvs()
+{
+    // Broad magic strips sample the centre of the page even when projected
+    // onto small quads. Taking the short path across the seam would show red.
+    constexpr std::size_t kSide = kTexPageSize;
+    std::vector<std::uint16_t> tex(kSide * kSide, Rgb5551(31U, 0U, 0U));
+    for (int y = 64; y < 176; ++y)
+    {
+        for (int x = 64; x < 176; ++x)
+        {
+            tex[GridIdx(x, y, kTexPageSize)] = Rgb5551(0U, 31U, 0U);
+        }
+    }
+    const auto page = GetTPage(2, 0, kTexPageX, kTexPageY);
+    for (const auto scale : {1U, 4U})
+    {
+        BeginCanvas(scale);
+        UploadTexPage16(tex);
+        // The battle overlays use V 64..255 (Inferno), U 0..152 (Blizzard),
+        // U 0..248 (Tsunami) and U 8..248 (Doom Breath). The last two would
+        // collapse to 8 and 16 texels under a shortest-span heuristic.
+        EmitFt4(0, 0, 64, 0, 0, 64, 64, 64, 64U, 64U, 192U, 255U, page);
+        EmitFt4(64, 0, 128, 0, 64, 64, 128, 64, 0U, 96U, 152U, 159U, page);
+        EmitFt4(128, 0, 192, 0, 128, 64, 192, 64, 0U, 96U, 248U, 112U, page);
+        EmitFt4(192, 0, 256, 0, 192, 64, 256, 64, 8U, 96U, 248U, 112U, page);
+        for (int x = 32; x < kCanvasSize; x += 64)
+        {
+            CheckVramRectColor(x - 2, 30, 4, 4, false);
+        }
+    }
+}
+
 void TestBof3SpriteAndWindowWrap()
 {
     const auto tex = BuildWrapTestTexture();
@@ -5404,6 +5436,19 @@ void TestHwBlendTexturedMixedStp()
     CHECK(dn.count == 0);
 }
 
+void UploadDisjointPalettes()
+{
+    // Offscreen CLUT upload must not clobber MSAA display target or force broken seed.
+    std::array<std::uint16_t, 16> clut{};
+    clut.fill(Rgb5551(31U, 0U, 31U, true));
+    RECT clut_rect{0, 480, 16, 1};
+    LoadImage(&clut_rect, reinterpret_cast<std::uint32_t*>(clut.data()));
+
+    // The uploads miss the display but their bounding box includes the pending MSAA tile.
+    RECT second_clut{768, 0, 16, 1};
+    LoadImage(&second_clut, reinterpret_cast<std::uint32_t*>(clut.data()));
+}
+
 void TestGouraudLineAndDeferredMsaa()
 {
     frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
@@ -5412,11 +5457,7 @@ void TestGouraudLineAndDeferredMsaa()
     SyncDrawMode(ref, 2, 1, false, false, false);
     EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 16U, 16U, 32U);
 
-    // Offscreen CLUT upload must not clobber MSAA display target or force broken seed.
-    std::array<std::uint16_t, 16> clut{};
-    clut.fill(Rgb5551(31U, 0U, 31U, true));
-    RECT clut_rect{0, 480, 16, 1};
-    LoadImage(&clut_rect, reinterpret_cast<std::uint32_t*>(clut.data()));
+    UploadDisjointPalettes();
 
     // Draw semi-transparent Gouraud line (diagonal + horizontal) and verify non-black blended
     // pixels.
@@ -5479,6 +5520,7 @@ int RunGpuConformanceTest()
 
     TestPolygonCornerSampling();
     TestBof3SpriteAndWindowWrap();
+    TestWideEffectUvs();
     TestPolygonRoundsUvToNearest();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
