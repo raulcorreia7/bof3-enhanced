@@ -320,7 +320,7 @@ std::string DefaultPk4NativeEntryPath(std::string_view platform)
 
 namespace
 {
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 constexpr std::size_t kNativeSha256HexLen = 64U;
 
 bool IsValidNativeSha256(std::string_view sha) noexcept
@@ -371,7 +371,7 @@ std::optional<std::string> ResolvePlatformSha(const modding::v1::NativePluginSpe
     }
     return spec.sha256;
 }
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 std::optional<std::string> ValidateNativeEntry(const NativeExtractRequest& request,
                                                std::string& error_out)
 {
@@ -470,7 +470,7 @@ std::optional<std::filesystem::path> ExtractNativeModFromPk4(const NativeExtract
     {
         return std::nullopt;
     }
-#ifndef BOF3_PK4
+#ifndef ENHANCED_PK4
     (void)request;
     error_out = "PK4 support is disabled in this build";
     return std::nullopt;

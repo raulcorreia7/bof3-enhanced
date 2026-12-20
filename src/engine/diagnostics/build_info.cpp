@@ -1,27 +1,27 @@
 #include "engine/diagnostics/build_info.h"
 
-#ifndef BOF3_VERSION
-  #define BOF3_VERSION "0.0.0"
+#ifndef ENHANCED_VERSION
+  #define ENHANCED_VERSION "0.0.0"
 #endif
 
-#ifndef BOF3_GIT_COMMIT
-  #define BOF3_GIT_COMMIT "unknown"
+#ifndef ENHANCED_GIT_COMMIT
+  #define ENHANCED_GIT_COMMIT "unknown"
 #endif
 
-#ifndef BOF3_GIT_COMMIT_FULL
-  #define BOF3_GIT_COMMIT_FULL "unknown"
+#ifndef ENHANCED_GIT_COMMIT_FULL
+  #define ENHANCED_GIT_COMMIT_FULL "unknown"
 #endif
 
-#ifndef BOF3_BUILD_TYPE
-  #define BOF3_BUILD_TYPE "unknown"
+#ifndef ENHANCED_BUILD_TYPE
+  #define ENHANCED_BUILD_TYPE "unknown"
 #endif
 
-#ifndef BOF3_COMPILER
-  #define BOF3_COMPILER "unknown"
+#ifndef ENHANCED_COMPILER
+  #define ENHANCED_COMPILER "unknown"
 #endif
 
-#ifndef BOF3_BUILD_TARGET
-  #define BOF3_BUILD_TARGET "unknown"
+#ifndef ENHANCED_BUILD_TARGET
+  #define ENHANCED_BUILD_TARGET "unknown"
 #endif
 
 #include <format>
@@ -34,12 +34,12 @@ namespace engine
 const BuildInfo& GetBuildInfo() noexcept
 {
     static constexpr BuildInfo kInfo{
-        .version = BOF3_VERSION,
-        .git_commit = BOF3_GIT_COMMIT,
-        .git_commit_full = BOF3_GIT_COMMIT_FULL,
-        .build_type = BOF3_BUILD_TYPE,
-        .compiler = BOF3_COMPILER,
-        .target = BOF3_BUILD_TARGET,
+        .version = ENHANCED_VERSION,
+        .git_commit = ENHANCED_GIT_COMMIT,
+        .git_commit_full = ENHANCED_GIT_COMMIT_FULL,
+        .build_type = ENHANCED_BUILD_TYPE,
+        .compiler = ENHANCED_COMPILER,
+        .target = ENHANCED_BUILD_TARGET,
     };
     return kInfo;
 }

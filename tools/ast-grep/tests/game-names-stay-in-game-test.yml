@@ -2,7 +2,7 @@ id: game-names-stay-in-game
 valid:
   - 'const machine::Game game = game::EnhancedGame();'
   - 'void* psx_host_ptr(std::uint32_t address);'
-  - '#if BOF3_FEATURE_CHEATS'
+  - '#if ENHANCED_SAVE_STATES'
   - 'const char* name = "bof3-enhanced";'
 invalid:
   - 'machine::Game game = bof3::GameDescriptor();'

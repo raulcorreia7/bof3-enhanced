@@ -6,8 +6,8 @@
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
-#ifndef BOF3_VERSION
-  #define BOF3_VERSION "0.0.0"
+#ifndef ENHANCED_VERSION
+  #define ENHANCED_VERSION "0.0.0"
 #endif
 
 extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
@@ -33,7 +33,7 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* 
         .struct_size = sizeof(machine::GameModuleDescriptor),
         .game_struct_size = sizeof(machine::Game),
         .module_id = "bof3-enhanced-game",
-        .module_version = BOF3_VERSION,
+        .module_version = ENHANCED_VERSION,
         .game = game::EnhancedGame(),
         .export_text = &game::ExportText,
     };

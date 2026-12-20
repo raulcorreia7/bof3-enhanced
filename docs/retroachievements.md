@@ -13,7 +13,7 @@ integration. Normal builds omit the client.
    client. It is not vendored or downloaded: add
    `-DFETCHCONTENT_SOURCE_DIR_RCHEEVOS=/path/to/rcheevos-12.5.0`. [Building](building.md)
 
-1. Set `BOF3_RA_PROBE=1` when launching Classic or Enhanced with the original USA disc
+1. Set `ACHIEVEMENTS_RA_PROBE=1` when launching Classic or Enhanced with the original USA disc
    (`SLUS-00422`). Check the log for the official PlayStation hash and area transitions after
    simulation steps. Leave the variable unset for ordinary play.
 
@@ -41,13 +41,11 @@ Only casual mode is supported by that policy. Immediately disable hardcore after
 client, never enable it, and do not submit leaderboard entries. Do not implement achievement
 conditions locally.
 
-| Edition / target                   | Integration                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Matching decomp / Classic PS1      | Unchanged retail binaries; use an RA-compatible emulator when applicable                                     |
-| Classic native                     | Optional host-side achievement adapter; no engine feature layer dependency                                   |
-| Enhanced native / capable consoles | Same client, host services and compatibility memory adapter                                                  |
-| Enhanced original PS1              | No required network or rcheevos code; only an independently validated host/emulator integration if available |
-| Reborn                             | Same client with a semantic compatibility memory projection; unsupported reads must not fabricate data       |
+| Edition / target              | Integration                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| Matching decomp / Classic PS1 | Unchanged retail binaries; use an RA-compatible emulator when applicable       |
+| Classic native                | Optional host-side achievement adapter; no engine feature layer dependency     |
+| Enhanced native              | Same client, host services and compatibility memory adapter                    |
 
 All integration must be opt-in and removable at build time. An unsupported platform must build and
 play without an achievement service.
@@ -58,11 +56,9 @@ play without an achievement service.
 flowchart TD
     Classic[Classic host] --> RA[Shared optional RA service]
     Enhanced[Enhanced host] --> RA
-    Reborn[Reborn host] --> RA
     RA --> Client[rcheevos rc_client]
     Client --> Memory[Read-only compatibility memory]
-    Memory --> Legacy[Legacy machine + generated native address map]
-    Memory --> Semantic[Reborn semantic projection]
+    Memory --> Legacy[Native machine + generated address map]
     Client --> Http[Platform HTTPS adapter]
     RA --> Credentials[Platform token store]
     RA --> Events[Optional presentation / notifications]
@@ -95,7 +91,7 @@ Minimum adapter responsibilities:
   Coordinate restore/rewind with achievement progress; do not evaluate a partly restored machine or
   submit unlocks from deterministic tests.
 - Reject unsupported content revisions or gameplay modifications when their memory semantics cannot
-  be verified. Do not silently use a retail set for incompatible Reborn mechanics. All ports remain
+  be verified. Do not silently use a retail set for incompatible mechanics. All ports remain
   casual-only.
 
 ## Delivery gates
@@ -112,10 +108,6 @@ Minimum adapter responsibilities:
    casual-mode live test. Register the User-Agent.
 1. For each additional revision/platform, require a successful build, mapped memory coverage and
    lifecycle tests before advertising support.
-1. For Reborn, introduce the same read-only projection on semantic gameplay state and validate
-   against the existing set. Leave achievements unavailable where changed semantics make the set
-   incompatible; coordinate with RA staff before any alternate set or future policy change.
-
 ## References
 
 - [RetroAchievements: Recomps & Decomps](https://docs.retroachievements.org/general/recomps-and-decomps)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -60,6 +61,23 @@ def write_config(directory: Path) -> None:
     )
 
 
+def _supported_bash() -> bool:
+    bash = shutil.which("bash")
+    if bash is None:
+        return False
+    try:
+        output = subprocess.check_output(
+            [bash, "-c", 'printf "%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"'],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        major, minor = (int(part) for part in output.split(".", 1))
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return False
+    return (major, minor) >= (4, 4)
+
+
+@unittest.skipUnless(_supported_bash(), "deploy requires bash 4.4 or newer")
 class DeployConfigTests(unittest.TestCase):
     def test_defaults_machine_environment_and_flags_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -44,7 +44,7 @@ std::string Agent(rc_client_t* client)
     constexpr auto kClauseSize = 128U;
     std::array<char, kClauseSize> clause{};
     rc_client_get_user_agent_clause(client, clause.data(), clause.size());
-    return std::string("bof3-port/" BOF3_RA_VERSION " ") + clause.data();
+    return std::string("bof3-port/" ACHIEVEMENTS_RA_VERSION " ") + clause.data();
 }
 
 bool ValidHash(std::string_view hash)

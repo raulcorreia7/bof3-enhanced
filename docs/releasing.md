@@ -25,7 +25,7 @@ changes directly to the owned repositories outside the Decomp review flow.
 Classic (`bof3-classic`) is built and released separately from the `bof3-classic` repository.
 
 Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows. None contains game data;
-`tools/verify-release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.
+`tools/verify_release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.
 
 ## Tools
 

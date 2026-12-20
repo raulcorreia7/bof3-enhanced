@@ -11,7 +11,7 @@
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
   #include "features/mods/mod_manager.h"
   #include "features/mods/script_session.h"
 #endif
@@ -20,7 +20,7 @@
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
   #include "engine/update.h"
   #include "engine/update_worker.h"
 #endif
@@ -163,14 +163,14 @@ struct Session
     std::filesystem::path update_backup_dir;
     std::vector<std::string> launch_args;
     bool restart_requested = false;
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
     std::unique_ptr<UpdateWorker> update_worker;
 #endif
     std::vector<bool> dumped;
     CCheats cheats;
     CompositeFeedbackSink feedback_sink;
     CFeedbackFeature feedback;
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     ModManager mods;
     std::unique_ptr<ScriptSession> scripts;
 #endif

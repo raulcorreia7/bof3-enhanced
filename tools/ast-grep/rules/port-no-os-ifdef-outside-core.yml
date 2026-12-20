@@ -22,7 +22,6 @@ ignores:
   - "src/engine/saves/saves.cpp"
   - "src/game/port.h"
   - "src/app/enhanced/main.cpp"
-  - "src/app/enhanced/texture_upscale.cpp"
   - "src/features/achievements/client.cpp"
   - "src/features/achievements/client.h"
   - "src/features/achievements/probe.cpp"

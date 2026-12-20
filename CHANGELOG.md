@@ -6,6 +6,8 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
 ### Added
 
 - **For Modders — Selectable 4x texture packs**: a `mods/` pack can set `textures = true` and ship
@@ -57,6 +59,13 @@ All user-visible changes to the port. The format follows
 
 - Upscaled draw batches start a fresh GPU command buffer so MMPX upscaling and brightmap rendering
   no longer regress; `gpu_conformance_test` covers the fixed path.
+
+### Removed
+
+- Removed the unused `texture_upscale` developer tool and the legacy XBRZ, HQX, ScaleFX, OmniScale
+  and Adaptive texture scaling paths; MMPX is the only texture scaler.
+- Removed the deprecated `BOF3_TRACE`, `BOF3_FRAMETIME_LOG`, `BOF3_FRAME_BUDGET_US`,
+  `BOF3_HOTPATH_GUARD` and `BOF3_HOTPATH_GUARD_US` environment aliases; use the `CORE_*` names.
 
 ## [0.5.0] - 2026-12-19
 
@@ -581,14 +590,15 @@ All user-visible changes to the port. The format follows
 - Gamepad hot-plug no longer stalls a frame, and Steam's overlay chords no longer reach the game.
 - The macOS build.
 
-[0.1.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.3...v0.1.0
-[0.1.0-rc.1]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.1
-[0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
-[0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.3
-[0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
-[0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
-[0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
-[0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
-[0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
+[Unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...HEAD
+[0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.3...v0.1.0
+[0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.3
+[0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
+[0.1.0-rc.1]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.1

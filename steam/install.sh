@@ -13,7 +13,7 @@
 # bring your own US disc.
 set -euo pipefail
 
-REPO="${BOF3_REPO:-raulcorreia7/bof3-enhanced}"
+REPO="${ENHANCED_REPO:-raulcorreia7/bof3-enhanced}"
 ROLLBACK=0
 TAG="${1:-}"
 if [ "$TAG" = "--rollback" ]; then
@@ -23,7 +23,7 @@ fi
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/share/bof3-enhanced}"
 INSTALL_DIR="${INSTALL_DIR%/}"
 BACKUP_DIR="${INSTALL_DIR}.previous"
-RAW_BASE="${BOF3_RAW_BASE:-https://raw.githubusercontent.com/$REPO/main/steam}"
+RAW_BASE="${ENHANCED_RAW_BASE:-https://raw.githubusercontent.com/$REPO/main/steam}"
 
 case "$(uname -s)" in
     Linux) os=linux ;;

@@ -59,9 +59,8 @@ cmake --preset linux-x64 -DBOF3_SPEEDRUN_DECOMP_DIR=/path/to/matching-decomp
 cmake --build --preset linux-x64 --target bof3-classic-verify
 ```
 
-The previous `bof3-classic-speedrun` target calls the same verifier. The matching checkout is
-independent of `BOF3_DECOMP_DIR` and the native game. A missing, dirty or different checkout fails
-verification.
+The matching checkout is independent of `BOF3_DECOMP_DIR` and the native game. A missing, dirty or
+different checkout fails verification.
 
 Verification covers the media at the time of the check. It cannot certify native gameplay, emulator
 settings or leaderboard eligibility. Use original hardware or a permitted emulator and check the

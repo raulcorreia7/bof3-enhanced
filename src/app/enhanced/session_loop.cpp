@@ -1,4 +1,4 @@
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
   #include "features/mods/script_session.h"
 #endif
 #include "console/cdrom/cd.h"
@@ -383,7 +383,7 @@ unsigned TurboSpeed(const Session& app)
     return std::min(app.options.turbo, kMaxFastForwardSpeed);
 }
 
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
 ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 {
     return ScriptHostCallbacks{
@@ -413,7 +413,7 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
     CORE_ZONE_SCOPED_N("Session::RunGameStep");
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     if (app.mods.TakeStartPending()) [[unlikely]]
     {
         if (!app.mods.HasScripts())

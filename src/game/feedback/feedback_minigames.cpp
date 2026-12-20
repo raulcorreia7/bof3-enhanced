@@ -10,22 +10,22 @@ void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
         int side = va_arg(context, int);
         if (side == 1)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_FISHING_TENSION_TIGHT, BOF3_FB_CAT_MINIGAME, 1.0f);
+            Bof3FeedbackPush(FB_CUE_FISHING_TENSION_TIGHT, FB_CAT_MINIGAME, 1.0f);
         }
         else if (side == 0)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_FISHING_TENSION_SLACK, BOF3_FB_CAT_MINIGAME, 1.0f);
+            Bof3FeedbackPush(FB_CUE_FISHING_TENSION_SLACK, FB_CAT_MINIGAME, 1.0f);
         }
         break;
     }
     case HOOK_CASINO_PAYOUT:
         if (value > 0)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_CASINO_PAYOUT, BOF3_FB_CAT_MINIGAME, 1.0f);
+            Bof3FeedbackPush(FB_CUE_CASINO_PAYOUT, FB_CAT_MINIGAME, 1.0f);
         }
         break;
     case HOOK_FAIRY_ROOM_NEWS:
-        Bof3FeedbackPush(BOF3_FB_CUE_FAIRY_NEWS, BOF3_FB_CAT_MINIGAME, 1.0f);
+        Bof3FeedbackPush(FB_CUE_FAIRY_NEWS, FB_CAT_MINIGAME, 1.0f);
         break;
     default:
         break;
@@ -41,12 +41,12 @@ void Bof3FeedbackMinigameEvent(int id, va_list context)
         (void)va_arg(context, int); /* fish_type */
         (void)va_arg(context, int); /* limit */
         int new_record = va_arg(context, int);
-        Bof3FeedbackPush(new_record ? BOF3_FB_CUE_FISHING_RECORD_CATCH : BOF3_FB_CUE_FISHING_CATCH,
-                         BOF3_FB_CAT_MINIGAME, 1.0f);
+        Bof3FeedbackPush(new_record ? FB_CUE_FISHING_RECORD_CATCH : FB_CUE_FISHING_CATCH,
+                         FB_CAT_MINIGAME, 1.0f);
         break;
     }
     case HOOK_FISHING_TRADE:
-        Bof3FeedbackPush(BOF3_FB_CUE_FISHING_TRADE, BOF3_FB_CAT_MINIGAME, 1.0f);
+        Bof3FeedbackPush(FB_CUE_FISHING_TRADE, FB_CAT_MINIGAME, 1.0f);
         break;
     case HOOK_DISH_SCORE:
     {
@@ -60,15 +60,15 @@ void Bof3FeedbackMinigameEvent(int id, va_list context)
         {
             intensity = 1.0f;
         }
-        Bof3FeedbackPush(BOF3_FB_CUE_DISH_SCORE, BOF3_FB_CAT_MINIGAME, intensity);
+        Bof3FeedbackPush(FB_CUE_DISH_SCORE, FB_CAT_MINIGAME, intensity);
         break;
     }
     case HOOK_WOODCHOP_RESULT:
     {
         (void)va_arg(context, int); /* score */
         int passed = va_arg(context, int);
-        Bof3FeedbackPush(passed ? BOF3_FB_CUE_WOODCHOP_PASS : BOF3_FB_CUE_WOODCHOP_FAIL,
-                         BOF3_FB_CAT_MINIGAME, 1.0f);
+        Bof3FeedbackPush(passed ? FB_CUE_WOODCHOP_PASS : FB_CUE_WOODCHOP_FAIL, FB_CAT_MINIGAME,
+                         1.0f);
         break;
     }
     default:

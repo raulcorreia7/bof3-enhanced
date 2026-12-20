@@ -33,7 +33,7 @@
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
 #include "ui/screens/overlay.h"
-#ifdef BOF3_WITH_SIM
+#ifdef ENHANCED_WITH_SIM
   #include "runtime/sim_setup.h"
 #endif
 
@@ -1125,7 +1125,7 @@ void CheckCuratedScenePresets()
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
-#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     constexpr std::array<std::string_view, 5> kExtra = {
         "cinematic_gi", "christmas", "night", "dusk", "rainy",
     };
@@ -1237,7 +1237,7 @@ void CheckScenePresetAtmosphereDefaults()
         CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
               s.weather == 0);
     }
-#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, "video.scene_preset=cinematic_gi"));
@@ -1259,7 +1259,7 @@ void CheckSceneLighting(const fs::path& folder)
     std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
                            "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
     CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
-#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto moonlit = ReadSettings(file);
     CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist);
@@ -2286,7 +2286,7 @@ void CheckControlsDocMatchesRegistry()
     }
 }
 
-#ifdef BOF3_WITH_SIM
+#ifdef ENHANCED_WITH_SIM
 class CFakeSimSetup final : public machine::ISimSetup
 {
 public:
@@ -3121,6 +3121,7 @@ void CheckPacedLoopFrameLimit()
         loop.SetFrameLimit(core::kFrameLimitFps30);
         const frontend::PacedPlan plan = loop.BeginTick();
         CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 33'333'333);
+        loop.ResetClock();
         const frontend::PacedPlan idle = loop.BeginTick();
         CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 33'333'333);
     }
@@ -3129,6 +3130,7 @@ void CheckPacedLoopFrameLimit()
         loop.SetFrameLimit(core::kFrameLimitUnlimited);
         const frontend::PacedPlan plan = loop.BeginTick();
         CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 0);
+        loop.ResetClock();
         const frontend::PacedPlan idle = loop.BeginTick();
         CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 0);
     }
@@ -3425,7 +3427,7 @@ void TestOptions()
     CheckLog();
     CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
-#ifdef BOF3_WITH_SIM
+#ifdef ENHANCED_WITH_SIM
     CheckSimSetupToml();
 #endif
     CheckDecoupledHostLoopMetrics();

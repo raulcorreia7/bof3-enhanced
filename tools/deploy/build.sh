@@ -55,10 +55,10 @@ build_in_container() {
             local flags
             flags=$(generic_arch_flags)
             [[ $variant == release ]] && configure+=("-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags")
-            if [[ ${BOF3_DEPLOY_NO_LTO:-0} == 1 ]]; then
+            if [[ ${DEPLOY_NO_LTO:-0} == 1 ]]; then
                 configure+=(-DBOF3_LTO=OFF)
             fi
-            if [[ ${BOF3_DEPLOY_SYMBOLS:-0} == 1 ]]; then
+            if [[ ${DEPLOY_SYMBOLS:-0} == 1 ]]; then
                 configure+=("-DCMAKE_C_FLAGS_RELEASE=-O2 -g -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -g -DNDEBUG")
             fi
             ;;
@@ -123,12 +123,12 @@ build_in_container() {
     build_cmd=(cmake --build "$rel" --target bof3-enhanced bof3_game_module -j "$JOBS")
     script+="mkdir -p build/.ccache"$'\n'
     local want_lto=ON
-    [[ ${BOF3_DEPLOY_NO_LTO:-0} == 1 ]] && want_lto=OFF
+    [[ ${DEPLOY_NO_LTO:-0} == 1 ]] && want_lto=OFF
     script+="if [[ ! -f $(printf '%q' "$rel/build.ninja") ]] || ! grep -qxF 'BOF3_LTO:BOOL=${want_lto}' $(printf '%q' "$rel/CMakeCache.txt") 2>/dev/null; then"$'\n'
     script+="  $(quote_command "${configure[@]}")"$'\n'
     script+="fi"$'\n'
     script+="$(quote_command "${build_cmd[@]}")"
-    if [[ ${BOF3_DEPLOY_SYMBOLS:-0} == 1 && $variant == release && $PLATFORM == linux-* ]]; then
+    if [[ ${DEPLOY_SYMBOLS:-0} == 1 && $variant == release && $PLATFORM == linux-* ]]; then
         script+=$'\nmkdir -p '"$(printf '%q' "$rel/dist")"$'\n'
         script+=$'for b in bof3-enhanced game.so; do\n'
         script+=$'  p='"$(printf '%q' "$rel/bin/")"'$b\n'
@@ -200,10 +200,10 @@ verify_archive() {
                 script=$'export VERIFY_WINE=/usr/bin/wine\nexport WINEDEBUG=-all\n'
                 ;;
         esac
-        script+="$(quote_command bash tools/verify-release.sh "$(repo_relative "$archive")")"
+        script+="$(quote_command bash tools/verify_release.sh "$(repo_relative "$archive")")"
         output=$(run_docker_capture "$script") || die "archive verification failed: $(basename "$archive")"
     else
-        output=$(cd "$REPO_ROOT" && bash "$SCRIPT_DIR/verify-release.sh" "$archive") ||
+        output=$(cd "$REPO_ROOT" && bash "$SCRIPT_DIR/verify_release.sh" "$archive") ||
             die "archive verification failed: $(basename "$archive")"
     fi
     last=$(printf '%s\n' "$output" | awk 'NF { line = $0 } END { print line }')

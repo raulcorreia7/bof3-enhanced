@@ -1,8 +1,8 @@
 #include "feedback_queue.h"
 
-#define BOF3_FB_QUEUE_CAP 64u
+#define FB_QUEUE_CAP 64u
 
-static Bof3FeedbackEvent s_queue[BOF3_FB_QUEUE_CAP];
+static Bof3FeedbackEvent s_queue[FB_QUEUE_CAP];
 static uint32_t s_head = 0u;
 static uint32_t s_tail = 0u;
 static uint32_t s_count = 0u;
@@ -38,13 +38,13 @@ void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
         intensity = 1.0f;
     }
 
-    if (s_count == BOF3_FB_QUEUE_CAP)
+    if (s_count == FB_QUEUE_CAP)
     {
-        if (category == BOF3_FB_CAT_MENU_UI)
+        if (category == FB_CAT_MENU_UI)
         {
             return;
         }
-        s_head = (s_head + 1u) % BOF3_FB_QUEUE_CAP;
+        s_head = (s_head + 1u) % FB_QUEUE_CAP;
         s_count--;
     }
 
@@ -52,7 +52,7 @@ void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
     s_queue[s_tail].category = category;
     s_queue[s_tail].reserved = 0u;
     s_queue[s_tail].intensity = intensity;
-    s_tail = (s_tail + 1u) % BOF3_FB_QUEUE_CAP;
+    s_tail = (s_tail + 1u) % FB_QUEUE_CAP;
     s_count++;
 }
 
@@ -63,7 +63,7 @@ int Bof3FeedbackPoll(Bof3FeedbackEvent* out)
         return 0;
     }
     *out = s_queue[s_head];
-    s_head = (s_head + 1u) % BOF3_FB_QUEUE_CAP;
+    s_head = (s_head + 1u) % FB_QUEUE_CAP;
     s_count--;
     return 1;
 }

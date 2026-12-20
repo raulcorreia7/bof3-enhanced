@@ -5,7 +5,7 @@ valid:
     int x = 1;
     #endif
   - |
-    #if defined(BOF3_ENABLE_TRACE)
+    #if defined(CORE_ENABLE_TRACY)
     int y = 2;
     #endif
 invalid:

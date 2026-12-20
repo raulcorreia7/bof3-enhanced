@@ -37,7 +37,7 @@ enum class ImageDecoderBackend : std::uint8_t
 [[nodiscard]] ImageDecoderBackend ActiveImageDecoderBackend() noexcept;
 
 // Decodes an encoded image (PNG, BMP, JPEG, GIF, etc.) into tightly packed RGBA8888 pixels.
-// Uses Wuffs first when BOF3_ENABLE_WUFFS is enabled, with automatic stb_image fallback.
+// Uses Wuffs first when ENGINE_ENABLE_WUFFS is enabled, with automatic stb_image fallback.
 [[nodiscard]] std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
                                                      const ImageDecodeLimits& limits = {});
 

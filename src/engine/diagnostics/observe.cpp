@@ -185,10 +185,6 @@ toml::table BuildReportArtifacts(const std::string& log, const std::string& vram
 std::filesystem::path FrametimeLogPath()
 {
     const char* value = core::GetEnv("CORE_FRAMETIME_LOG");
-    if (value == nullptr)
-    {
-        value = core::GetEnv("BOF3_FRAMETIME_LOG");
-    }
     return value != nullptr ? std::filesystem::path(value) : std::filesystem::path{};
 }
 

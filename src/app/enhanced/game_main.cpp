@@ -16,7 +16,7 @@
 #include "engine/settings/options.h"
 
 #include <optional>
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
   #include "engine/update.h"
 #endif
 #include "engine/worker.h"
@@ -102,7 +102,7 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         ReportDiscFailure(app);
         return nullptr;
     }
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     if (!app.options.vanilla)
     {
         frontend::SyncAndroidBundledPacks(ExecutableDir());
@@ -270,7 +270,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     frontend::SetGpuRebuildCallback(nullptr, nullptr);
     app.features.DisableAll();
     app.overlay.Close();
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
     app.update_worker.reset();
 #endif
     app.machine.reset();
@@ -320,7 +320,7 @@ int PrintBuildInfo(const std::string& command)
     return 0;
 }
 
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
 const char* UpdateStatusText(const UpdateCheck& check)
 {
     if (check.update_available)
@@ -387,7 +387,7 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
     {
         return PrintBuildInfo(command);
     }
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
     if (app.options.check_update || app.options.download_update)
     {
         return RunUpdateCli(app.options, command);

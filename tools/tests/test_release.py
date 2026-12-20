@@ -32,8 +32,9 @@ notices = importlib.util.module_from_spec(SPEC)
 sys.modules["notices"] = notices
 SPEC.loader.exec_module(notices)
 SDK_ABSENT = (
-    os.getenv("TEST_WITHOUT_SDL_SDK") or os.getenv("BOF3_TEST_WITHOUT_SDL_SDK")
-) == "1" and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
+    os.getenv("TEST_WITHOUT_SDL_SDK") == "1"
+    and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
+)
 
 
 class ReleasePackagingTest(unittest.TestCase):
@@ -300,6 +301,7 @@ class ReleasePackagingTest(unittest.TestCase):
             for row in rows:
                 self.assertIn(row["preset"], names, group)
         for name, job in build_jobs.items():
+            self.assertIn("needs.prepare.outputs.should_run == 'true'", job["if"], name)
             self.assertRegex(job["runs-on"], r"vars\.SELF_HOSTED_", name)
 
     @unittest.skipIf(yaml is None, "PyYAML required to inspect the desktop workflow")

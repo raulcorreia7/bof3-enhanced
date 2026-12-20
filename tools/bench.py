@@ -177,22 +177,9 @@ MATRIX_SCENARIOS: tuple[Scenario, ...] = (
         ("video.scene_preset", "hd2d_warm"),
     ),
     _field_effect(
-        "fx-upscale-scalefx",
-        "field route with 4x ScaleFX texture scaling",
-        ("video.texture_scale", "4x"),
-        ("video.texture_scale_algo", "scalefx"),
-    ),
-    _field_effect(
-        "fx-upscale-omniscale",
-        "field route with 4x OmniScale texture scaling",
-        ("video.texture_scale", "4x"),
-        ("video.texture_scale_algo", "omniscale"),
-    ),
-    _field_effect(
         "fx-upscale-mmpx",
         "field route with 4x MMPX texture scaling",
         ("video.texture_scale", "4x"),
-        ("video.texture_scale_algo", "mmpx"),
     ),
 )
 

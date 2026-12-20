@@ -28,8 +28,8 @@ enum
     kHaloClutX = 0,
     kHaloClutRow = 11,
     kClutColors = 16,
-    kSettingsWidth = BOF3_TITLE_SETTINGS_ART_W,
-    kSettingsHeight = BOF3_TITLE_SETTINGS_ART_H,
+    kSettingsWidth = TITLE_SETTINGS_ART_W,
+    kSettingsHeight = TITLE_SETTINGS_ART_H,
     kSettingsInset = 3,
     kGlyphGap = 2,
     kNewGameN = 1,
@@ -140,12 +140,12 @@ static struct TitleSettingsDrawState
 
 static bool IsNativeRow(Bof3TitleSettingsRow row)
 {
-    return row == BOF3_TITLE_SETTINGS_IDLE || row == BOF3_TITLE_SETTINGS_LIT;
+    return row == TITLE_SETTINGS_IDLE || row == TITLE_SETTINGS_LIT;
 }
 
 static bool IsLitRow(Bof3TitleSettingsRow row)
 {
-    return row == BOF3_TITLE_SETTINGS_LIT || row == BOF3_TITLE_SETTINGS_LIT_LOCALIZED;
+    return row == TITLE_SETTINGS_LIT || row == TITLE_SETTINGS_LIT_LOCALIZED;
 }
 
 static bool InChoiceMenu(void)
@@ -380,27 +380,27 @@ void Bof3ApplyTitleMenuAction(Bof3TitleMenuAction action)
 
     switch (action)
     {
-    case BOF3_TITLE_MOVE:
+    case TITLE_MOVE:
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
         break;
-    case BOF3_TITLE_SELECT_FIRST:
+    case TITLE_SELECT_FIRST:
         if (HasContinue())
         {
             g_TitleChoiceCursor = 1;
         }
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
         break;
-    case BOF3_TITLE_SELECT_LAST:
+    case TITLE_SELECT_LAST:
         if (HasContinue())
         {
             g_TitleChoiceCursor = 0;
         }
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
         break;
-    case BOF3_TITLE_CONFIRM:
+    case TITLE_CONFIRM:
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 5));
         break;
-    case BOF3_TITLE_CANCEL:
+    case TITLE_CANCEL:
         SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 6));
         break;
     }
@@ -441,7 +441,7 @@ void Bof3DrawTitleSettings(void)
         return;
     }
 
-    const bool shown = s_settings_row != BOF3_TITLE_SETTINGS_HIDDEN;
+    const bool shown = s_settings_row != TITLE_SETTINGS_HIDDEN;
     if (shown && (!s_settings_art_ready || (IsNativeRow(s_settings_row) && !s_vram_uploaded)))
     {
         CaptureAndUploadSettingsArt();

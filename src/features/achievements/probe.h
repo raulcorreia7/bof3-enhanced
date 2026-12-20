@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#ifdef BOF3_RETROACHIEVEMENTS
+#ifdef ENHANCED_RETROACHIEVEMENTS
   #include "features/achievements/client.h"
 
   #include <memory>
@@ -18,7 +18,7 @@ class IDiscSource;
 namespace achievements
 {
 using AreaReader = std::uint16_t (*)();
-#ifdef BOF3_RETROACHIEVEMENTS
+#ifdef ENHANCED_RETROACHIEVEMENTS
 [[nodiscard]] std::string DiscHash(psx::IDiscSource& disc);
 [[nodiscard]] std::size_t ReadArea(AreaReader read, std::uint32_t address,
                                    std::span<std::uint8_t> bytes);

@@ -97,12 +97,7 @@ enum class TextureScale : int
 
 enum class TextureScaleAlgo : int
 {
-    Xbrz = 0,
     Mmpx = 1,
-    ScaleFx = 2,
-    Hqx = 3,
-    OmniScale = 4,
-    Adaptive = 5,
 };
 
 enum class AntiAliasMode : int

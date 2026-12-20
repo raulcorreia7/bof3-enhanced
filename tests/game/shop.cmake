@@ -3,7 +3,7 @@ set(BOF3_CONTENT_DIR "" CACHE PATH "Content checkout for retail SHOP integration
 if(NOT TARGET content::retail AND BOF3_CONTENT_DIR)
     function(add_shop_content)
         set(BUILD_TESTING OFF)
-        set(BOF3_CONTENT_DATA OFF)
+        set(ENHANCED_CONTENT_DATA OFF)
         add_subdirectory("${BOF3_CONTENT_DIR}" "${CMAKE_BINARY_DIR}/shop-content" EXCLUDE_FROM_ALL)
     endfunction()
     add_shop_content()

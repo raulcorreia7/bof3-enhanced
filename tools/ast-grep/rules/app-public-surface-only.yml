@@ -5,7 +5,6 @@ message: src/app/ must only include the public entry point app/enhanced/game_mai
 files:
   - "src/app/headless.cpp"
   - "src/app/enhanced/main.cpp"
-  - "src/app/enhanced/texture_upscale.cpp"
 rule:
   kind: preproc_include
   has:
@@ -15,5 +14,5 @@ rule:
       - all:
           - regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/|ui/)'
           - not:
-              regex: '^"(app/enhanced/game_main|engine/media/texture_file)\.h"$'
+              regex: '^"app/enhanced/game_main\.h"$'
       - regex: '^"runtime/sim_setup\.h'

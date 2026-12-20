@@ -24,8 +24,6 @@ enum class UpscalerComputeKind : std::uint8_t
 {
     None = 0U,
     Mmpx = 1U,
-    ScaleFx = 2U,
-    OmniScale = 3U,
 };
 
 struct TextureUpscaleRequest

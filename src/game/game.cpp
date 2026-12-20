@@ -50,7 +50,7 @@ extern "C"
     std::size_t Bof3CaptureOwners(std::uint8_t* out);
     void Bof3RestoreOwners(const std::uint8_t* data, std::size_t bytes);
     std::uint64_t Bof3FieldOwner(const void* packet, const std::int16_t** anchor);
-#ifdef BOF3_RETROACHIEVEMENTS
+#ifdef ENHANCED_RETROACHIEVEMENTS
     std::uint16_t Bof3ObservedArea(void);
 #endif
     int Bof3NativeHasResumeSites(void);
@@ -195,7 +195,7 @@ const machine::Game& GameDescriptor()
         .open_card_save = &OpenCardSave,
         .card_save_readiness = &ReadCardSaveReadiness,
 
-#ifdef BOF3_RETROACHIEVEMENTS
+#ifdef ENHANCED_RETROACHIEVEMENTS
         .read_area = &Bof3ObservedArea,
 #endif
         .set_item_rollback_fix = &SetItemRollbackFix,

@@ -12,7 +12,7 @@ param([string]$Tag = "", [switch]$Rollback)
 
 $ErrorActionPreference = "Stop"
 
-$Repo = if ($env:BOF3_REPO) { $env:BOF3_REPO } else { "raulcorreia7/bof3-enhanced" }
+$Repo = if ($env:ENHANCED_REPO) { $env:ENHANCED_REPO } else { "raulcorreia7/bof3-enhanced" }
 $InstallDir = if ($env:INSTALL_DIR) { $env:INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "bof3-enhanced" }
 $BackupDir = "$InstallDir.previous"
 $Target = "windows-x64"

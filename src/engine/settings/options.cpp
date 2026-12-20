@@ -121,7 +121,7 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--build-info", "", "--build-info", "Play",
      "Print version, full commit, build type, compiler and target, then exit", 0,
      SetFlag<&Options::build_info>},
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
     {"--check-update", "", "--check-update", "Play",
      "Check GitHub for a newer Enhanced release, then exit", 0, SetFlag<&Options::check_update>},
     {"--download-update", "", "--download-update", "Play",
@@ -144,7 +144,7 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--format", "", "--format FMT", "Play",
      "Format for --save-export / --save-import (toml or json)", 1,
      [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     {"--watch-mods", "", "--watch-mods", "Developer",
      "Reload script edits under --mods-dir every 60 VBlanks", 0, SetFlag<&Options::watch_mods>},
     {"--mods-dir", "", "--mods-dir DIR", "Play",
@@ -157,8 +157,8 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Also read a mod catalog from this HTTPS URL (repeatable; verified packs only)", 1,
      [](Options& o, std::span<const char* const> a) { o.mod_sources.emplace_back(a[0]); }},
 #endif
-#ifdef BOF3_PK4
-  #ifdef BOF3_TEXTURE_PACK
+#ifdef ENHANCED_PK4
+  #ifdef ENGINE_TEXTURE_PACK
     {"--dump-textures", "", "--dump-textures DIR", "Developer",
      "Capture decoded textures on 4x cache misses in a fresh directory", 1,
      SetPath<&Options::texture_dump>},
@@ -647,7 +647,7 @@ Options ParseOptions(int argc, char** argv)
     {
         return options;
     }
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
     if (!options.packs.empty())
     {
         LoadPacks(options);

@@ -225,7 +225,7 @@ if(ENHANCED_HAS_SDL)
     # The hotplug test measures an 8 ms wall-clock budget per frame.
     set_tests_properties(engine_test PROPERTIES RUN_SERIAL TRUE)
     if(BOF3_SIM)
-        target_compile_definitions(engine_test PRIVATE BOF3_WITH_SIM=1)
+        target_compile_definitions(engine_test PRIVATE ENHANCED_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
     endif()
     bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
@@ -544,7 +544,7 @@ if(TARGET bof3-classic-headless)
         NAME classic_headless_boot
         COMMAND
             "${CMAKE_COMMAND}"
-            "-DBOF3_HEADLESS_BINARY=$<TARGET_FILE:bof3-classic-headless>"
+            "-DTEST_HEADLESS_BINARY=$<TARGET_FILE:bof3-classic-headless>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/headless_boot.cmake"
     )
     set_tests_properties(
