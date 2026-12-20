@@ -27,6 +27,7 @@ namespace
 constexpr std::string_view kUntilImage = "image:";
 constexpr int kDecimalBase = 10;
 constexpr int kMaxSaveSlot = 15;
+constexpr int kMaxShotDimension = 4096;
 
 template <typename T>
 bool ParseStrictInt(std::string_view text, T min_val, T max_val, T& out) noexcept
@@ -278,6 +279,24 @@ constexpr OptionSpec kOptionSpecs[] = {
              return;
          }
          o.shots = std::move(*anchors);
+     }},
+    {"--shot-present", "", "--shot-present WIDTHxHEIGHT", "Developer",
+     "Capture --shot through the final display filters at 1..4096 pixels per axis", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         const std::string_view value = a[0];
+         const auto sep = value.find('x');
+         ShotPresentSize size;
+         if (sep == std::string_view::npos ||
+             !ParseStrictInt(value.substr(0, sep), 1, kMaxShotDimension, size.width) ||
+             !ParseStrictInt(value.substr(sep + 1), 1, kMaxShotDimension, size.height))
+         {
+             o.parse_error = std::format(
+                 R"(invalid value "{}" for --shot-present (expected WIDTHxHEIGHT, 1..{} per axis))",
+                 value, kMaxShotDimension);
+             return;
+         }
+         o.shot_present = size;
      }},
     {"--vram-dump", "", "--vram-dump", "Developer", "Save the whole VRAM as a PNG at the end", 0,
      SetFlag<&Options::vram_dump>},
@@ -643,6 +662,10 @@ Options ParseOptions(int argc, char** argv)
         }
     }
     ApplyDefaults(options);
+    if (options.parse_error.empty() && options.shot_present && options.shots.empty())
+    {
+        options.parse_error = "--shot-present requires --shot";
+    }
     if (!options.parse_error.empty() || options.vanilla)
     {
         return options;

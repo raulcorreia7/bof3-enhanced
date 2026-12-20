@@ -29,6 +29,11 @@ bof3-enhanced --disc GAME.cue --offscreen --unthrottled --frames 930 \
   --ui-open menu --shot 920 --out build/observe/menu
 ```
 
+To compare filters at a fixed display size, add `--shot-present 1600x900` to a run with `--shot`.
+Both dimensions must be between 1 and 4,096 pixels. Enhanced captures the presentation pass with the
+selected aspect ratio, scaling and post-processing. Omit the option for internal frames. A native
+reference uses the original 320 × 240 image and no replacement textures.
+
 An input script (`--input FILE`) is a route: `press`, `hold`, `wait image NAME` and similar lines
 (`#` starts a comment); see [routes.md](routes.md). Recordings use only `at N hold B... for N`
 lines, which also drive the reference interpreter (`tools/reference`), whose VBlanks count from

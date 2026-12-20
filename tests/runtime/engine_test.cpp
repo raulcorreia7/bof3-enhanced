@@ -511,6 +511,13 @@ void CheckObserveOptions()
     CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
     CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump && observed.vanilla);
     CHECK(observed.fast_cd_load);
+    CHECK(!observed.shot_present);
+    const Options presented = Parse({"bof3", "--headless", "--shot-present=1920x1080", "--shot",
+                                     "60,120", "--internal-res", "4"});
+    CHECK(presented.parse_error.empty() && presented.shots.size() == 2 &&
+          presented.internal_res == 4 && presented.shot_present &&
+          presented.shot_present->width == 1920 && presented.shot_present->height == 1080);
+    CHECK(Parse({"bof3", "--shot", "1", "--shot-present", "1x4096"}).parse_error.empty());
     CHECK(observed.shots.size() == 2 && observed.shots[0].event.empty() &&
           observed.shots[0].offset == 10 && observed.shots[1].event == "image:emi/title/game/01" &&
           observed.shots[1].offset == 20 && observed.internal_res == 1);
@@ -3389,6 +3396,12 @@ void CheckHardenedCliValidation()
     CHECK(!Parse({"bof3", "--internal-res", "999"}).parse_error.empty());
     CHECK(!Parse({"bof3", "--until", "bad_anchor"}).parse_error.empty());
     CHECK(!Parse({"bof3", "--shot", "image:"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--shot-present", "640x480"}).parse_error.empty());
+    for (const char* size : {"0x480", "640x0", "-1x3", "4097x1", "1x4097", "x", "32", "1x2x3",
+                             "640x480px", "999999999999x1"})
+    {
+        CHECK(!Parse({"bof3", "--shot", "1", "--shot-present", size}).parse_error.empty());
+    }
 }
 
 void CheckHardenedSettingsBounds()
