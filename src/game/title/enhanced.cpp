@@ -5,6 +5,8 @@
   #include "game/mod_host_adapter.h"
 #endif
 #include "game/emi.h"
+#include "game/hooks.h"
+#include "game/qol/auto_battle.h"
 #include "game/qol/desert_directions.h"
 #include "game/save_codec.h"
 #ifdef ENHANCED_WITH_SIM
@@ -93,7 +95,7 @@ void ConnectTitleMenu(machine::Game& game)
     { return Bof3ReadTitleSettingsArt(rgba.data(), rgba.size()); };
     game.title_menu_action = &ApplyTitleMenuAction;
     game.show_title_settings = &ShowTitleSettingsRow;
-    game.on_frame_boundary = &Bof3DrawTitleSettings;
+
     std::size_t state_size = 0;
     void* const state = Bof3TitleSettingsState(&state_size);
     const machine::StateRegion region{.ptr = state, .size = state_size};
@@ -126,6 +128,14 @@ machine::Game EnhancedGame()
     game.sim_setup = SimSetupAdapter();
 #endif
     game.gameplay = GameplayServices();
+    game.on_frame_boundary = []
+    {
+        if (!IsVanillaMode())
+        {
+            Bof3PrepareWhelpBattle();
+        }
+        Bof3DrawTitleSettings();
+    };
     game.on_boot = &BootEnhanced;
     return game;
 }

@@ -1,9 +1,10 @@
 #include "../../src/game/qol/auto_battle.h"
 
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
+  #pragma GCC diagnostic push
+  #pragma GCC diagnostic ignored "-Wconversion"
 #endif
+#include "game/ability.h"
 #include "game/game.h"
 #include "game/state.h"
 
@@ -15,7 +16,7 @@
 #include "slus/exports.h"
 #include "sys/sched.h"
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
+  #pragma GCC diagnostic pop
 #endif
 
 #include <stdio.h>
@@ -23,6 +24,10 @@
 
 Thread g_SysThreads[4];
 BattleState g_Battle;
+GameState g_Game;
+#undef g_Abilities
+volatile Ability g_Abilities[ABILITY_COUNT];
+PartyMember s_BattleBattlerTemplates[BATTLE_PARTY_CHARACTERS_COUNT];
 EnemyBattler g_BattleEnemyBattlers[ENCOUNTER_ENEMY_COUNT];
 static Enemy s_encounterEnemies[ENCOUNTER_ENEMY_COUNT];
 
@@ -156,6 +161,82 @@ static int FortifyTests(void)
     return 0;
 }
 
+static int WhelpResultTests(void)
+{
+    Ready();
+    g_Battle.encounter = BATTLE_ENC_GARY_MOGU;
+    g_Battle.party_count = 1;
+    PartyMember* actor = &g_Game.members[0];
+    actor->chr.character_id = CHAR_ID_WHELP;
+    const u32 flags = BATTLER_ACTION_DRAGON_FORM | BATTLER_ACTION_SELECTED;
+    actor->u.turn.action_flags.value = flags;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == flags);
+    g_Battle.phase.mode = BATTLE_MODE_RESULT;
+    g_Battle.phase.step = 0;
+    s_BattleBattlerTemplates[0].header.flags = PARTY_MEMBER_FLAG_OCCUPIED;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == flags);
+    s_BattleBattlerTemplates[0].header.flags = 0;
+    s_BattleBattlerTemplates[0].linked = actor;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == flags);
+    s_BattleBattlerTemplates[0].linked = NULL;
+    g_Battle.encounter = BATTLE_ENC_RANDOM;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == flags);
+    g_Battle.encounter = BATTLE_ENC_GARY_MOGU;
+    actor->chr.character_id = CHAR_ID_RYU_YOUNG;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == flags);
+    actor->chr.character_id = CHAR_ID_WHELP;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == BATTLER_ACTION_SELECTED);
+    g_Battle.phase.mode = BATTLE_MODE_TURNS;
+    actor->u.turn.action_flags.value = flags;
+    actor->chr.hp = 1;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == flags);
+    actor->chr.hp = 0;
+    Bof3PrepareWhelpBattle();
+    CHECK(actor->u.turn.action_flags.value == BATTLER_ACTION_SELECTED);
+    return 0;
+}
+
+static int GroupHitTests(void)
+{
+    Ready();
+    memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    g_Battle.encounter = BATTLE_ENC_GARY_MOGU;
+    g_Battle.party_count = 1;
+    g_Battle.phase.mode = BATTLE_MODE_TURNS;
+    g_Battle.action_type = BATTLE_ACTION_ABILITY;
+    g_Game.members[0].chr.character_id = CHAR_ID_WHELP;
+    g_Game.members[0].chr.hp = 10;
+    g_Battle.action_id = ABILITY_BONE_DANCE;
+    g_Abilities[ABILITY_BONE_DANCE].ability_flags = ABILITY_PHYSICAL;
+    g_Battle.target_selector = BATTLE_TARGET_ENEMY_SIDE;
+    Bof3PrepareWhelpBattle();
+    CHECK(g_Battle.active_turn == NULL);
+    g_BattleEnemyBattlers[1].header.flags = 1;
+    g_BattleEnemyBattlers[1].hp = 20;
+    g_Battle.action_id = ABILITY_WHELP_BREATH;
+    Bof3PrepareWhelpBattle();
+    CHECK(g_Battle.active_turn == NULL);
+    g_Battle.action_id = ABILITY_BONE_DANCE;
+    g_Battle.target_selector = 3;
+    Bof3PrepareWhelpBattle();
+    CHECK(g_Battle.active_turn == NULL);
+    g_Battle.target_selector = BATTLE_TARGET_ENEMY_SIDE;
+    Bof3PrepareWhelpBattle();
+    CHECK(g_Battle.active_turn == &g_BattleEnemyBattlers[1].turn);
+    CHECK(g_Battle.target_selector == BATTLE_TARGET_ENEMY_SIDE);
+    g_Battle.active_turn = &g_BattleEnemyBattlers[0].turn;
+    Bof3PrepareWhelpBattle();
+    CHECK(g_Battle.active_turn == &g_BattleEnemyBattlers[0].turn);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(!Bof3AtBattleEntrance());
@@ -228,5 +309,7 @@ int main(void)
     CHECK(g_Battle.flags == 0 && g_Battle.command_count == 0);
     CHECK(g_PadStates[0].held == 0 && g_PadStates[0].pressed == 0);
     CHECK(!Bof3CanAutoBattle() && Vetoed());
-    return FortifyTests();
+    CHECK(FortifyTests() == 0);
+    CHECK(WhelpResultTests() == 0);
+    return GroupHitTests();
 }
