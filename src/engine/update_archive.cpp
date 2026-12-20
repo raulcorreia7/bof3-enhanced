@@ -43,6 +43,9 @@ constexpr std::size_t kMaxPaxLengthDigits = 8U;
 constexpr std::size_t kTarPrefixOffset = 345U;
 constexpr std::size_t kTarPrefixLength = 155U;
 constexpr std::size_t kTarMagicOffset = 257U;
+constexpr unsigned char kMinPrintableAscii = 0x20U;
+constexpr std::size_t kReservedDeviceStemLength = 4U;
+constexpr std::size_t kReservedDevicePrefixLength = 3U;
 constexpr std::size_t kTarMagicLength = 5U;
 constexpr std::size_t kTarNameOffset = 0U;
 constexpr std::size_t kTarNameLength = 100U;
@@ -76,20 +79,68 @@ std::string PathUtf8(const std::filesystem::path& path)
 
 bool HasUnsafePathChars(std::string_view raw) noexcept
 {
-    return raw.empty() || raw.size() > kMaxPathChars || raw.front() == '/' ||
-           raw.find('\\') != std::string_view::npos || raw.find('\0') != std::string_view::npos ||
-           raw.find(':') != std::string_view::npos;
+    if (raw.empty() || raw.size() > kMaxPathChars || raw.front() == '/' ||
+        raw.find('\\') != std::string_view::npos || raw.find('\0') != std::string_view::npos ||
+        raw.find(':') != std::string_view::npos ||
+        raw.find_first_of("<>\"|?*") != std::string_view::npos)
+    {
+        return true;
+    }
+    return std::ranges::any_of(raw, [](char c)
+                               { return static_cast<unsigned char>(c) < kMinPrintableAscii; });
+}
+
+bool EqualsIgnoreCase(std::string_view text, std::string_view upper) noexcept
+{
+    if (text.size() != upper.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < text.size(); ++i)
+    {
+        char c = text[i];
+        if (c >= 'a' && c <= 'z')
+        {
+            c = static_cast<char>(c - 'a' + 'A');
+        }
+        if (c != upper[i])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IsWindowsReservedName(std::string_view part) noexcept
+{
+    const std::string_view stem = part.substr(0U, part.find('.'));
+    static constexpr std::array<std::string_view, 6> kReserved = {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    };
+    if (std::ranges::any_of(kReserved,
+                            [stem](std::string_view name) { return EqualsIgnoreCase(stem, name); }))
+    {
+        return true;
+    }
+    return stem.size() == kReservedDeviceStemLength &&
+           (EqualsIgnoreCase(stem.substr(0U, kReservedDevicePrefixLength), "COM") ||
+            EqualsIgnoreCase(stem.substr(0U, kReservedDevicePrefixLength), "LPT")) &&
+           stem[kReservedDevicePrefixLength] >= '1' && stem[kReservedDevicePrefixLength] <= '9';
 }
 
 bool AppendNormalizedPathPart(std::string& out, std::string_view part)
 {
-    if (part == "..")
-    {
-        return false;
-    }
-    if (part.empty() || part == ".")
+    if (part == ".")
     {
         return true;
+    }
+    if (part.empty())
+    {
+        return true;
+    }
+    if (part == ".." || part.ends_with('.') || part.ends_with(' ') || IsWindowsReservedName(part))
+    {
+        return false;
     }
     if (!out.empty())
     {

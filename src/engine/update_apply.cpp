@@ -118,7 +118,19 @@ bool CopyRegularEntry(const std::filesystem::path& from, const std::filesystem::
 
 bool SafeRelativePath(const std::filesystem::path& relative)
 {
-    return !relative.empty() && *relative.begin() != "..";
+    if (relative.empty() || relative.is_absolute())
+    {
+        return false;
+    }
+    return std::ranges::all_of(relative,
+                               [](const auto& part)
+                               {
+                                   const std::string text = part.string();
+                                   return !text.empty() && text != "." && text != ".." &&
+                                          !text.ends_with('.') && !text.ends_with(' ') &&
+                                          text.find(':') == std::string::npos &&
+                                          text.find('\\') == std::string::npos;
+                               });
 }
 
 bool CopyTreeEntry(const std::filesystem::directory_entry& entry,
@@ -241,7 +253,7 @@ bool OverlayPayload(const std::filesystem::path& payload_dir, const std::filesys
          it.increment(ec))
     {
         const auto relative = it->path().lexically_relative(payload_dir);
-        if (relative.empty() || *relative.begin() == "..")
+        if (!SafeRelativePath(relative))
         {
             error = "staged update payload contains an unsafe path";
             return false;
