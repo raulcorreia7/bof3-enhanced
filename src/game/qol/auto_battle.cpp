@@ -1,6 +1,7 @@
 #include "auto_battle.h"
 
 #include "game/game.h"
+#include "game/state.h"
 
 #include "battle/records.h"
 #include "engine/input/pad/pad.h"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <game/ability.h>
 #include <game/character.h>
 #include <game/enemy.h>
 #include <game/records.h>
@@ -16,9 +18,9 @@
 
 extern "C"
 {
+#include "overlays/bmagic/magic151/03/magic151_03.h"
+
 #include <common/util.h>
-// NOLINTNEXTLINE(misc-include-cleaner)
-#include "sys/sched.h"
 }
 
 enum : std::uint8_t
@@ -31,6 +33,54 @@ enum : std::uint8_t
     kEventBlocksCommands = 2,
     kSecondaryPanelSlot = 3
 };
+
+// Side selectors deliberately skip the single-target lookup. A physical
+// group skill on the first turn still needs a turn record for hit sounds.
+// The miners do not defend. Keep the enemy-side selector for actual damage.
+static void PrepareGroupHitSound()
+{
+    if (g_Battle.phase.mode != BATTLE_MODE_TURNS || g_Battle.active_turn != nullptr ||
+        g_Battle.active_battler != 0 || g_Battle.target_selector != BATTLE_TARGET_ENEMY_SIDE ||
+        g_Battle.action_type != BATTLE_ACTION_ABILITY || g_Battle.action_id >= ABILITY_COUNT ||
+        !(g_Abilities[g_Battle.action_id].ability_flags & ABILITY_PHYSICAL))
+    {
+        return;
+    }
+    for (auto& enemy : g_BattleEnemyBattlers)
+    {
+        if (enemy.header.flags && enemy.hp && !(enemy.status & STATUS_KO))
+        {
+            g_Battle.active_turn = &enemy.turn;
+            break;
+        }
+    }
+}
+
+// BOSS001 clears its temporary dragon flag only for Whelp Breath. A
+// substituted spell can end the encounter or knock out the caster first.
+// Neither case should restore Whelp from an empty Accession template.
+void Bof3PrepareWhelpBattle(void)
+{
+    if (g_GameMode != GAME_MODE_BATTLE || g_Battle.encounter != BATTLE_ENC_GARY_MOGU ||
+        g_Battle.party_count != 1)
+    {
+        return;
+    }
+    auto& party = g_Game.members[0];
+    const auto& original = s_BattleBattlerTemplates[0];
+    if (party.chr.character_id != CHAR_ID_WHELP || original.header.flags != 0 ||
+        original.linked != nullptr)
+    {
+        return;
+    }
+    PrepareGroupHitSound();
+    const bool ending = g_Battle.phase.mode == BATTLE_MODE_RESULT && g_Battle.phase.step == 0;
+    const bool knockout = g_Battle.phase.mode == BATTLE_MODE_TURNS && party.chr.hp == 0;
+    if (ending || knockout)
+    {
+        party.u.turn.action_flags.value &= ~static_cast<std::uint32_t>(BATTLER_ACTION_DRAGON_FORM);
+    }
+}
 
 bool Bof3AtBattleEntrance(void)
 {

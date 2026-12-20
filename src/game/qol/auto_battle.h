@@ -13,6 +13,8 @@ extern "C"
         kBattleUpdateStep = 5
     };
 
+    // The opening Whelp has no pre-transformation party member to restore.
+    void Bof3PrepareWhelpBattle(void);
     bool Bof3AtBattleEntrance(void);
     unsigned Bof3CommandRound(void);
     bool Bof3CanAutoBattle(void);
