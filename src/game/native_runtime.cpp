@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <vector>
 
@@ -228,21 +229,40 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
 {
     const std::uint8_t* bytes = script;
     std::size_t offset = 0;
-    std::vector<std::uint8_t> joined;
+    std::vector<std::span<const std::uint8_t>> parts;
     while (Bof3SetupPartEndsStream(bytes, size, &offset) == 0)
     {
         if (rest.empty())
         {
             return false;
         }
-        joined.insert(joined.end(), bytes, bytes + size);
+        parts.emplace_back(bytes, size);
         bytes = static_cast<const std::uint8_t*>(rest.front().ptr);
         size = rest.front().size;
         rest = rest.subspan(1U);
     }
-    if (!joined.empty())
+    std::size_t prior = 0;
+    for (const auto& part : parts)
     {
-        joined.insert(joined.end(), bytes, bytes + size);
+        prior += part.size();
+    }
+    std::vector<std::uint8_t> joined;
+    if (prior != 0)
+    {
+        joined.resize(prior + size);
+        std::size_t at = 0;
+        for (const auto& part : parts)
+        {
+            if (part.size() != 0)
+            {
+                std::memcpy(joined.data() + at, part.data(), part.size());
+                at += part.size();
+            }
+        }
+        if (size != 0)
+        {
+            std::memcpy(joined.data() + at, bytes, size);
+        }
         script = joined.data();
     }
     Bof3RunContiguousSetup(script);
