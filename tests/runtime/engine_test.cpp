@@ -3027,7 +3027,7 @@ void CheckGameplayPresets()
     CHECK(DetectGameplayPreset(Settings{}) == static_cast<int>(GameplayPreset::Vanilla));
 
     for (int preset = static_cast<int>(GameplayPreset::Vanilla);
-         preset <= static_cast<int>(GameplayPreset::Tactics); ++preset)
+         preset <= static_cast<int>(GameplayPreset::Hardcore); ++preset)
     {
         Settings ps{};
         ApplyGameplayPreset(ps, preset);

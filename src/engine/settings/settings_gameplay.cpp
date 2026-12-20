@@ -64,12 +64,10 @@ constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
     {"switch", "Switch", 3},
 }};
 
-constexpr std::array<ChoiceOption, 6> kGameplayPresetChoices = {{
+constexpr std::array<ChoiceOption, 4> kGameplayPresetChoices = {{
     {"vanilla", "Vanilla", static_cast<int>(GameplayPreset::Vanilla)},
     {"modern", "Modern", static_cast<int>(GameplayPreset::Modern)},
     {"hardcore", "Hardcore", static_cast<int>(GameplayPreset::Hardcore)},
-    {"story", "Story", static_cast<int>(GameplayPreset::Story)},
-    {"tactics", "Tactics", static_cast<int>(GameplayPreset::Tactics)},
     {"custom", "Custom", static_cast<int>(GameplayPreset::Custom)},
 }};
 
@@ -95,9 +93,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Curated gameplay preset (vanilla, modern, hardcore, story, tactics, or custom)",
+        .help = "Curated gameplay preset (vanilla, modern, hardcore, or custom)",
         .menu_help = "Vanilla is retail PS1; Modern adds balanced QoL and combat scaling; "
-                     "Hardcore raises challenge; Story reduces grind; Tactics skips random mobs.",
+                     "Hardcore raises challenge.",
         .default_int = static_cast<int>(GameplayPreset::Vanilla),
         .choices = kGameplayPresetChoices,
         .get_int = &GetGameplayPresetField,

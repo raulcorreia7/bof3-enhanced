@@ -39,8 +39,6 @@ curated gameplay bundle:
 | **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                     |
 | **Modern**   | `modern`   | Modern RNG, 2x message speed, fast CD load, fast/auto run, light recovery, half master penalties, scaling. |
 | **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.          |
-| **Story**    | `story`    | Modern RNG, 2x rewards, 50% bench EXP, 50% encounters, full post-battle heal, no master penalties.         |
-| **Tactics**  | `tactics`  | Modern RNG, no random encounters, 50% bench EXP, cleanse+revive recovery, free skill notes, full scaling.  |
 | **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                       |
 
 **Gameplay → Startup & Title → Faster Title Load** shortens the wait between the opening logo and
