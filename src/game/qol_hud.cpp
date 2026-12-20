@@ -1,6 +1,5 @@
 #include "qol_hud.h"
 
-#include "game/ability.h"
 #include "game/character.h"
 #include "game/game.h"
 #include "game/item.h"
@@ -9,19 +8,30 @@
 #include "battle/records.h"
 #include "cheats/rewards.h"
 #include "common/util.h"
+
+#include <cstdint>
 extern "C"
 {
+#include "game/records.h"
+
+#include "area/fishing.h"
 #include "engine/party/item/item.h"
+#include "match/bss_aliases.h"
+#include "scenario/flags.h"
+
+#include <platform/native/types.h>
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "sys/sched.h"
 }
-#include "menu/gameui.h"
 #include "menu/save_data.h"
 #include "slus/data.h"
-#include "sys/sched.h"
 
-#include <stdio.h>
-#include <string.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <utility>
 
-enum
+enum : std::uint16_t
 {
     kBattleUpdateStep = 2,
     kDesertAreaId = 189,
@@ -57,6 +67,8 @@ int Bof3QolDesertCompassEnabled(void)
 constexpr int kCompassDirMask = 0xF;
 constexpr int kCompassHeadingOffset = 0x12;
 constexpr int kCompassAngleRound = 0x80;
+constexpr unsigned kTileCoordShift = 24U;
+constexpr unsigned kDesertOasisClearedBit = 4U;
 constexpr u8 kBoF3SpaceByte = 0xFFU;
 constexpr u8 kAsciiPrintableMin = 0x20U;
 constexpr u8 kAsciiPrintableMax = 0x7EU;
@@ -66,6 +78,7 @@ const char* Bof3QolCompassName(int dir_idx)
     return kDesertCompassNames[dir_idx & kCompassDirMask];
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 const char* Bof3QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared)
 {
     const int target_x = oasis_cleared ? kDesertReturnOasisX : kDesertOasisTargetX;
@@ -122,7 +135,7 @@ static void DecodeName(const u8* src, size_t max_in, char* dst, size_t dst_cap)
     {
         return;
     }
-    if (src == 0)
+    if (src == nullptr)
     {
         dst[0] = '\0';
         return;
@@ -162,12 +175,13 @@ static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
     DecodeName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
 {
     int has_battle;
     int live_battlers;
     unsigned slot;
-    if (out == 0)
+    if (out == nullptr)
     {
         return 0;
     }
@@ -212,7 +226,7 @@ int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
 
 int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
 {
-    if (out == 0)
+    if (out == nullptr)
     {
         return 0;
     }
@@ -233,12 +247,15 @@ int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
     out->desert_night = g_SaveData.desert.clock >= kDesertDuskClock ? 1 : 0;
     out->desert_heading_idx =
         (kCompassHeadingOffset -
-         ((((int)(u16)g_AreaCamera.angle.vz + kCompassAngleRound) >> 8) & kCompassDirMask)) &
+         ((((int)(u16)g_AreaCamera.angle.vz + kCompassAngleRound) >> BYTE_WIDTH) &
+          kCompassDirMask)) &
         kCompassDirMask;
-    out->desert_tile_x = (int)(g_AreaCamera.scroll_x.fixed >> 24);
-    out->desert_tile_y = (int)(g_AreaCamera.scroll_y.fixed >> 24);
-    out->desert_oasis_cleared =
-        (g_SaveData.scene_flag_rows[SCENARIO_DESERT_OF_DEATH][0] & (1U << 4U)) != 0U ? 1 : 0;
+    out->desert_tile_x = (int)(g_AreaCamera.scroll_x.fixed >> kTileCoordShift);
+    out->desert_tile_y = (int)(g_AreaCamera.scroll_y.fixed >> kTileCoordShift);
+    out->desert_oasis_cleared = (g_SaveData.scene_flag_rows[SCENARIO_DESERT_OF_DEATH][0] &
+                                 (1U << kDesertOasisClearedBit)) != 0U
+                                    ? 1
+                                    : 0;
     out->chests_opened = (int)g_SaveData.chests_opened;
     out->search_spots_found = (int)g_SaveData.search_spots_found;
     return 1;
@@ -247,7 +264,7 @@ int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
 int Bof3QolReadCompletion(Bof3QolCompletion* out)
 {
     unsigned i;
-    if (out == 0)
+    if (out == nullptr)
     {
         return 0;
     }
@@ -256,20 +273,17 @@ int Bof3QolReadCompletion(Bof3QolCompletion* out)
     out->genes_total = kGeneTotal;
     out->masters_total = MASTER_COUNT;
     out->fish_total = FISHING_RECORD_COUNT;
-    for (i = 0; i < 8U; ++i)
+    for (i = 0; i < BESTIARY_FLAG_WORDS; ++i)
     {
         out->bestiary_seen += PopCount32(g_SaveData.encountered_enemies[i]);
         out->skills_learned += PopCount32(g_SaveData.learned_abilities[i]);
     }
     out->genes_found = PopCount32(g_SaveData.found_genes & ((1U << kGeneTotal) - 1U));
-    for (i = 0; i < 3U; ++i)
+    for (i = 0; i < MASTER_FLAG_BYTES; ++i)
     {
         out->masters_met += PopCount32(g_SaveData.masters_met[i]);
     }
-    if (out->masters_met > MASTER_COUNT)
-    {
-        out->masters_met = MASTER_COUNT;
-    }
+    out->masters_met = std::min(out->masters_met, MASTER_COUNT);
     for (i = 0; i < FISHING_RECORD_COUNT; ++i)
     {
         if (g_SaveData.fish_best_catch[i] != 0)
@@ -289,7 +303,7 @@ static uint32_t s_master_alerted[CHAR_INDEX_COUNT][ARRAY_COUNT(g_SaveData.learne
 
 int Bof3QolSetMasterLessons(const uint8_t* rows, size_t size)
 {
-    s_master_lessons_ready = rows != 0 && size == sizeof(s_master_lessons);
+    s_master_lessons_ready = rows != nullptr && size == sizeof(s_master_lessons);
     if (s_master_lessons_ready)
     {
         memcpy(s_master_lessons, rows, sizeof(s_master_lessons));
@@ -304,13 +318,16 @@ static int TeachesSkills(u8 master)
            master != MASTER_LEE && master != MASTER_WYNN;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out)
 {
-    if (!s_master_lessons_ready || out == NULL)
+    if (!s_master_lessons_ready || out == nullptr)
     {
         return 0;
     }
-    for (int slot = 0; slot < g_Game.party_size && slot < (int)ARRAY_COUNT(g_Game.members); ++slot)
+    for (int slot = 0;
+         std::cmp_less(slot, g_Game.party_size) && std::cmp_less(slot, ARRAY_COUNT(g_Game.members));
+         ++slot)
     {
         const u8 index = g_Game.members[slot].character_index;
         if (index >= CHAR_INDEX_COUNT)
@@ -350,6 +367,7 @@ void Bof3QolResetTelemetry(void)
 
 /* The info panel: each enemy's HP, steal and drop in battle; encounter danger and desert water on
  * the field. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int Bof3QolFormatPanel(char lines[kBof3QolPanelLines][kBof3QolPanelLineBytes])
 {
     Bof3QolBattleInspect battle;

@@ -5,12 +5,21 @@
 #include "game/item.h"
 #include "game/records.h"
 
-#include "engine/game/00/game_00.h"
 #include "hooks/mods.h"
+#include "mod/mod_api_v1.h"
 
-#include <string.h>
+#include <area/area.h>
+#include <area/map.h>
+#include <cstdint>
+#include <cstring>
+#include <game/game.h>
+#include <slus/data.h>
+// clang-format off
+// data.h uses WorldMapPoint from area/map.h.
+#include <engine/game/00/data.h>
+// clang-format on
 
-static const uint8_t s_category_counts[] = {
+static const uint8_t kCategoryCounts[] = {
     [ITEM_CATEGORY_ITEM] = ITEM_COUNT,        [ITEM_CATEGORY_WEAPON] = WEAPON_COUNT,
     [ITEM_CATEGORY_ARMOR] = ARMOR_COUNT,      [ITEM_CATEGORY_ACCESSORY] = ACCESSORY_COUNT,
     [ITEM_CATEGORY_VITAL] = VITAL_ITEM_COUNT,
@@ -28,8 +37,8 @@ static int ValidShop(const void* row)
     for (slot = 0; slot < shop->item_count; slot++)
     {
         const ShopStockItem* item = &shop->slots[slot];
-        if (item->item_type >= sizeof(s_category_counts) ||
-            item->item_index >= s_category_counts[item->item_type])
+        if (item->item_type >= sizeof(kCategoryCounts) ||
+            item->item_index >= kCategoryCounts[item->item_type])
         {
             return 0;
         }
@@ -60,21 +69,21 @@ static int RejectPointerRow(const void* row)
 #undef g_WorldMapRegions
 #undef g_WorldMapDestinations
 
-static const DataTable s_tables[] = {
-    {(void*)g_Items, NULL, ITEM_COUNT, HOOK_ROW_ITEMS, sizeof(Item)},
-    {(void*)g_Abilities, NULL, ABILITY_COUNT, HOOK_ROW_ABILITIES, sizeof(Ability)},
+static const DataTable kTables[] = {
+    {(void*)g_Items, nullptr, ITEM_COUNT, HOOK_ROW_ITEMS, sizeof(Item)},
+    {(void*)g_Abilities, nullptr, ABILITY_COUNT, HOOK_ROW_ABILITIES, sizeof(Ability)},
     {(void*)g_GameShopStock, ValidShop, SHOP_COUNT, HOOK_ROW_SHOP_STOCKS, sizeof(ShopStock)},
-    {(void*)g_LevelGrowth, NULL, LEVEL_GROWTH_CHARACTER_COUNT* LEVEL_GROWTH_LEVEL_COUNT,
+    {(void*)g_LevelGrowth, nullptr, LEVEL_GROWTH_CHARACTER_COUNT* LEVEL_GROWTH_LEVEL_COUNT,
      HOOK_ROW_LEVEL_GROWTHS, sizeof(LevelGrowth)},
-    {(void*)g_Weapons, NULL, WEAPON_COUNT, HOOK_ROW_WEAPONS, sizeof(Weapon)},
-    {(void*)g_Armors, NULL, ARMOR_COUNT, HOOK_ROW_ARMORS, sizeof(Armor)},
-    {(void*)g_Accessories, NULL, ACCESSORY_COUNT, HOOK_ROW_ACCESSORIES, sizeof(Accessory)},
-    {(void*)g_VitalItems, NULL, VITAL_ITEM_COUNT, HOOK_ROW_VITAL_ITEMS, sizeof(VitalItem)},
+    {(void*)g_Weapons, nullptr, WEAPON_COUNT, HOOK_ROW_WEAPONS, sizeof(Weapon)},
+    {(void*)g_Armors, nullptr, ARMOR_COUNT, HOOK_ROW_ARMORS, sizeof(Armor)},
+    {(void*)g_Accessories, nullptr, ACCESSORY_COUNT, HOOK_ROW_ACCESSORIES, sizeof(Accessory)},
+    {(void*)g_VitalItems, nullptr, VITAL_ITEM_COUNT, HOOK_ROW_VITAL_ITEMS, sizeof(VitalItem)},
     {(void*)(uintptr_t)g_AreaLoads, RejectPointerRow, AREA_COUNT, HOOK_ROW_AREA_LOADS,
      sizeof(AreaLoad*)},
     {(void*)g_WorldMapRegions, RejectPointerRow, WORLD_MAP_REGION_COUNT, HOOK_ROW_WORLD_MAP_REGIONS,
      sizeof(WorldMapRegion)},
-    {(void*)g_WorldMapDestinations, NULL, WORLD_MAP_DESTINATION_COUNT,
+    {(void*)g_WorldMapDestinations, nullptr, WORLD_MAP_DESTINATION_COUNT,
      HOOK_ROW_WORLD_MAP_DESTINATIONS, sizeof(WorldMapDestination)},
 };
 
@@ -82,28 +91,29 @@ const DataTable* DataTables_Find(uint16_t row)
 {
     size_t i;
 
-    for (i = 0; i < sizeof(s_tables) / sizeof(s_tables[0]); i++)
+    for (i = 0; i < sizeof(kTables) / sizeof(kTables[0]); i++)
     {
-        if (s_tables[i].row == row)
+        if (kTables[i].row == row)
         {
-            return &s_tables[i];
+            return &kTables[i];
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 static int ValidRows(const DataTable* table, const ModRowOverride* rows, uint32_t count)
 {
     uint32_t i;
 
-    if (rows == NULL)
+    if (rows == nullptr)
     {
         return 0;
     }
     for (i = 0; i < count; i++)
     {
-        if (rows[i].bytes == NULL || rows[i].size != table->size || rows[i].index >= table->count ||
-            (table->valid != NULL && !table->valid(rows[i].bytes)))
+        if (rows[i].bytes == nullptr || rows[i].size != table->size ||
+            rows[i].index >= table->count ||
+            (table->valid != nullptr && !table->valid(rows[i].bytes)))
         {
             return 0;
         }
@@ -113,11 +123,11 @@ static int ValidRows(const DataTable* table, const ModRowOverride* rows, uint32_
 
 int DataTables_Apply(const ModHost* host, const DataTable* table)
 {
-    const ModRowOverride* rows = NULL;
+    const ModRowOverride* rows = nullptr;
     uint32_t count;
     uint32_t i;
 
-    if (host == NULL || host->rows == NULL || table == NULL)
+    if (host == nullptr || host->rows == nullptr || table == nullptr)
     {
         return 0;
     }
@@ -128,7 +138,7 @@ int DataTables_Apply(const ModHost* host, const DataTable* table)
     }
     if (!ValidRows(table, rows, count))
     {
-        if (host->reject_rows != NULL)
+        if (host->reject_rows != nullptr)
         {
             host->reject_rows(host->context, table->row);
         }
@@ -136,7 +146,7 @@ int DataTables_Apply(const ModHost* host, const DataTable* table)
     }
     for (i = 0; i < count; i++)
     {
-        memcpy((uint8_t*)table->base + (size_t)rows[i].index * table->size, rows[i].bytes,
+        memcpy((uint8_t*)table->base + ((size_t)rows[i].index * table->size), rows[i].bytes,
                table->size);
     }
     return 1;

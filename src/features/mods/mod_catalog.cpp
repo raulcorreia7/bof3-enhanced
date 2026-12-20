@@ -149,14 +149,18 @@ bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& mani
     return !mod.localization.empty() && !mod.font_hex.empty();
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool TextureFileName(std::string_view name) noexcept
 {
+    constexpr std::size_t kPngSuffixLength = 4U;
+    constexpr std::size_t kRgbaSuffixLength = 5U;
+    constexpr std::size_t kTextureHashLength = 16U;
     const bool png = name.ends_with(".png");
     if (!png && !name.ends_with(".rgba"))
     {
         return false;
     }
-    name.remove_suffix(png ? 4U : 5U);
+    name.remove_suffix(png ? kPngSuffixLength : kRgbaSuffixLength);
     const auto sep = name.find('x');
     if (sep == std::string_view::npos || sep == 0U || sep + 1U >= name.size())
     {
@@ -174,7 +178,7 @@ bool TextureFileName(std::string_view name) noexcept
             return false;
         }
     }
-    if (name.size() - dash - 1U != 16U)
+    if (name.size() - dash - 1U != kTextureHashLength)
     {
         return false;
     }

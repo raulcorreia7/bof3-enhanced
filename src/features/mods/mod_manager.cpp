@@ -574,6 +574,7 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
     return true;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
 {

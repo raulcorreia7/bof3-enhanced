@@ -1158,7 +1158,7 @@ void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Add(std::move(change));
     ui::Row packs = ui::Header("Language Packs");
     packs.id = "languages.packs";
-    packs.help = "Language pack catalogs load from languages.pk4 next to the executable.";
+    packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable.";
     builder.Add(std::move(packs));
     builder.EndGroup();
 }

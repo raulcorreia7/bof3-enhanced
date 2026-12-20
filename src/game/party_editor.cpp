@@ -6,6 +6,11 @@
 #include "game/records.h"
 #include "game/state.h"
 
+#include "formulas/calc_rules.h"
+
+#include <cstdint>
+#include <platform/native/types.h>
+
 extern "C"
 {
 #include "engine/party/character/character.h"
@@ -13,23 +18,30 @@ extern "C"
 }
 #include "formulas/calc.h"
 #include "formulas/game_limits.h"
-#include "hooks/mods.h"
 #include "menu/save_data.h"
 
-#include <string.h>
+#include <cstring>
+#include <utility>
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 extern Character g_NewGameCharacters[CHAR_INDEX_COUNT];
 
-enum
+enum : std::uint8_t
 {
     kStatMinHp = 1,
     kStatMinAp = 0,
     kStatMinBase = 1,
     kActivePartySlots = 3,
     kMasterNone = 0xFF,
+    kStatIndexHp = 0,
+    kStatIndexAp = 1,
+    kStatIndexPower = 2,
+    kStatIndexDefense = 3,
+    kStatIndexAgility = 4,
+    kStatIndexIntelligence = 5,
 };
 
-static const MasterStats s_MasterStatBonuses[MASTER_COUNT] = {
+static const MasterStats kMasterStatBonuses[MASTER_COUNT] = {
     {2, -2, 2, 1, 0, -3}, // Bunyan
     {0, 1, -1, -1, 0, 2}, // Mygas
     {-1, 1, -2, 1, 0, 2}, // Yggdrasil
@@ -49,7 +61,7 @@ static const MasterStats s_MasterStatBonuses[MASTER_COUNT] = {
     {-1, 0, -1, -1, 2, 0}, // Meryleep
 };
 
-static const char* const s_MasterNames[MASTER_COUNT] = {
+static const char* const kMasterNames[MASTER_COUNT] = {
     "Bunyan", "Mygas",  "Yggdrasil", "D'lonzo", "Fahl", "Durandal", "Giotto", "Hondara",  "Emitai",
     "Deis",   "Hachio", "Bais",      "Lang",    "Lee",  "Wynn",     "Ladon",  "Meryleep",
 };
@@ -59,7 +71,7 @@ static AbilitySet s_before_level_up[LEVEL_GROWTH_CHARACTER_COUNT];
 static CalcRules s_calc_rules;
 static int s_calc_rules_ready;
 
-static const CalcRules* ActiveRules(void)
+static const CalcRules* ActiveRules()
 {
     if (!s_calc_rules_ready)
     {
@@ -71,7 +83,7 @@ static const CalcRules* ActiveRules(void)
 
 int PartyEditorSetCalcRules(const CalcRules* rules)
 {
-    if (rules == 0)
+    if (rules == nullptr)
     {
         CalcRulesLoadPreset(&s_calc_rules, CALC_PRESET_RETAIL);
         s_calc_rules_ready = 1;
@@ -90,7 +102,7 @@ int PartyEditorSetCalcRules(const CalcRules* rules)
 
 int PartyEditorGetCalcRules(CalcRules* out)
 {
-    if (out == 0)
+    if (out == nullptr)
     {
         return 0;
     }
@@ -131,7 +143,8 @@ static void SyncActivePartyMirror(int index)
     const Character* src = &g_SaveData.characters[index];
     for (int slot = 0; slot < kActivePartySlots; ++slot)
     {
-        if (slot < (int)g_Game.party_size && g_Game.members[slot].character_index == (u8)index)
+        if (std::cmp_less(slot, g_Game.party_size) &&
+            g_Game.members[slot].character_index == (u8)index)
         {
             g_Game.members[slot].chr = *src;
         }
@@ -212,12 +225,12 @@ static void PruneNaturalAbilitiesAbove(int char_idx, AbilitySet* set, int target
     PruneNaturalAbilitiesList(char_idx, set->skill, target_level);
 }
 
-static int CountFreeAbilityStockSlots(void)
+static int CountFreeAbilityStockSlots()
 {
     int free_slots = 0;
-    for (int i = 0; i < ABILITY_STOCK_SLOT_COUNT; ++i)
+    for (unsigned char i : g_SaveData.ability_stock)
     {
-        if (g_SaveData.ability_stock[i] == ABILITY_NONE)
+        if (i == ABILITY_NONE)
         {
             ++free_slots;
         }
@@ -243,11 +256,11 @@ static void ReturnEquippedItemsToBag(const Character* c)
     {
         Item_Add(ITEM_CATEGORY_ARMOR, c->equip.armor, 1, 0);
     }
-    for (int i = 0; i < CHARACTER_ACCESSORY_COUNT; ++i)
+    for (unsigned char accessory : c->equip.accessories)
     {
-        if (c->equip.accessories[i] != 0)
+        if (accessory != 0)
         {
-            Item_Add(ITEM_CATEGORY_ACCESSORY, c->equip.accessories[i], 1, 0);
+            Item_Add(ITEM_CATEGORY_ACCESSORY, accessory, 1, 0);
         }
     }
 }
@@ -289,23 +302,22 @@ static void ApplyMasterAssignment(Character* c, int master_id)
         memset(c->level_up_modifiers, 0, sizeof(c->level_up_modifiers));
         return;
     }
-    const MasterStats* bonus = &s_MasterStatBonuses[master_id];
+    const MasterStats* bonus = &kMasterStatBonuses[master_id];
     c->master_id = (u8)master_id;
     c->master_level = c->level;
-    c->level_up_modifiers[0] = bonus->hp_bonus;
-    c->level_up_modifiers[1] = bonus->ap_bonus;
-    c->level_up_modifiers[2] = bonus->power_bonus;
-    c->level_up_modifiers[3] = bonus->defense_bonus;
-    c->level_up_modifiers[4] = bonus->agility_bonus;
-    c->level_up_modifiers[5] = bonus->intelligence_bonus;
+    c->level_up_modifiers[kStatIndexHp] = bonus->hp_bonus;
+    c->level_up_modifiers[kStatIndexAp] = bonus->ap_bonus;
+    c->level_up_modifiers[kStatIndexPower] = bonus->power_bonus;
+    c->level_up_modifiers[kStatIndexDefense] = bonus->defense_bonus;
+    c->level_up_modifiers[kStatIndexAgility] = bonus->agility_bonus;
+    c->level_up_modifiers[kStatIndexIntelligence] = bonus->intelligence_bonus;
 }
 
 static int CountStashableSkills(int char_idx, const Character* c)
 {
     int count = 0;
-    for (int i = 0; i < CHARACTER_ABILITY_COUNT; ++i)
+    for (unsigned char id : c->abilities.skill)
     {
-        const u8 id = c->abilities.skill[i];
         if (id != ABILITY_NONE && !IsNaturalAbilityInRange(char_idx, id, 1, c->level))
         {
             ++count;
@@ -321,7 +333,7 @@ int Bof3PartyEditorCharacterCount(void)
 
 int Bof3PartyEditorRead(int index, Bof3PartyEditorSnapshot* out)
 {
-    if (out == 0 || !IsEditableCharacter(index))
+    if (out == nullptr || !IsEditableCharacter(index))
     {
         return 0;
     }
@@ -354,7 +366,7 @@ int Bof3PartyEditorRead(int index, Bof3PartyEditorSnapshot* out)
 
 int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit)
 {
-    if (edit == 0 || !IsEditableCharacter(index))
+    if (edit == nullptr || !IsEditableCharacter(index))
     {
         return 0;
     }
@@ -400,6 +412,7 @@ int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit)
     return 1;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 int Bof3PartyEditorSetLevel(int index, int target_level)
 {
     if (!IsEditableCharacter(index))
@@ -431,7 +444,7 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
         defense = (int)initial->base.defense;
         agility = (int)initial->base.agility;
         intel = (int)initial->base.intelligence;
-        for (int lvl = 1; lvl < initial->level && lvl < levels->max_level; ++lvl)
+        for (int lvl = 1; std::cmp_less(lvl, initial->level) && lvl < levels->max_level; ++lvl)
         {
             CalcLevelGains row;
             CalcLevelUpGains(ops, rules, index, lvl, &row);
@@ -457,13 +470,18 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
         }
         CalcLevelGains row;
         CalcLevelUpGains(ops, rules, index, lvl, &row);
-        const int with_master = c->master_id < MASTER_COUNT && lvl >= (int)c->master_level;
-        const int g_hp = row.hp + (with_master ? (int)c->level_up_modifiers[0] : 0);
-        const int g_ap = row.ap + (with_master ? (int)c->level_up_modifiers[1] : 0);
-        const int g_pwr = row.power + (with_master ? (int)c->level_up_modifiers[2] : 0);
-        const int g_def = row.defense + (with_master ? (int)c->level_up_modifiers[3] : 0);
-        const int g_agl = row.agility + (with_master ? (int)c->level_up_modifiers[4] : 0);
-        const int g_int = row.intelligence + (with_master ? (int)c->level_up_modifiers[5] : 0);
+        const int with_master =
+            c->master_id < MASTER_COUNT && std::cmp_greater_equal(lvl, c->master_level);
+        const int g_hp = row.hp + (with_master ? (int)c->level_up_modifiers[kStatIndexHp] : 0);
+        const int g_ap = row.ap + (with_master ? (int)c->level_up_modifiers[kStatIndexAp] : 0);
+        const int g_pwr =
+            row.power + (with_master ? (int)c->level_up_modifiers[kStatIndexPower] : 0);
+        const int g_def =
+            row.defense + (with_master ? (int)c->level_up_modifiers[kStatIndexDefense] : 0);
+        const int g_agl =
+            row.agility + (with_master ? (int)c->level_up_modifiers[kStatIndexAgility] : 0);
+        const int g_int = row.intelligence +
+                          (with_master ? (int)c->level_up_modifiers[kStatIndexIntelligence] : 0);
         hp += g_hp > 0 ? g_hp : 0;
         ap += g_ap > 0 ? g_ap : 0;
         power += g_pwr > 0 ? g_pwr : 0;
@@ -635,9 +653,8 @@ int Bof3PartyEditorStashSkills(int index)
     int moved = 0;
     memset(remaining, ABILITY_NONE, sizeof(remaining));
 
-    for (int i = 0; i < CHARACTER_ABILITY_COUNT; ++i)
+    for (unsigned char id : c->abilities.skill)
     {
-        const u8 id = c->abilities.skill[i];
         if (id == ABILITY_NONE)
         {
             continue;
@@ -672,7 +689,7 @@ const char* Bof3PartyEditorMasterName(int master_id)
     {
         return "";
     }
-    return s_MasterNames[master_id];
+    return kMasterNames[master_id];
 }
 
 uint32_t Bof3PartyEditorReadZenny(void)
@@ -682,7 +699,7 @@ uint32_t Bof3PartyEditorReadZenny(void)
 
 void Bof3PartyEditorWriteZenny(uint32_t amount)
 {
-    const uint32_t max_zenny = (uint32_t)GameLimitDefault(GAME_LIMIT_ZENNY);
+    const auto max_zenny = (uint32_t)GameLimitDefault(GAME_LIMIT_ZENNY);
     g_SaveData.zenny = amount > max_zenny ? max_zenny : amount;
 }
 

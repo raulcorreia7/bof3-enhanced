@@ -602,7 +602,11 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Radial North (1)",
         .apply_mode = ApplyMode::Immediate,
         .help = "Command assigned to radial menu wedge 1 (North)",
+#if defined(ENHANCED_SAVE_STATES) && ENHANCED_SAVE_STATES
         .default_string = "save",
+#else
+        .default_string = "card_save",
+#endif
         .has_dynamic_choices = true,
         .get_string = &GetRadialSlot<0>,
         .set_string = &SetRadialSlot<0>,
@@ -616,7 +620,11 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Radial North-East (2)",
         .apply_mode = ApplyMode::Immediate,
         .help = "Command assigned to radial menu wedge 2 (North-East)",
+#if defined(ENHANCED_SAVE_STATES) && ENHANCED_SAVE_STATES
         .default_string = "load",
+#else
+        .default_string = "screenshot",
+#endif
         .has_dynamic_choices = true,
         .get_string = &GetRadialSlot<1>,
         .set_string = &SetRadialSlot<1>,
@@ -630,7 +638,11 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Radial South-East (3)",
         .apply_mode = ApplyMode::Immediate,
         .help = "Command assigned to radial menu wedge 3 (South-East)",
+#if defined(ENHANCED_SAVE_STATES) && ENHANCED_SAVE_STATES
         .default_string = "rewind",
+#else
+        .default_string = "pause",
+#endif
         .has_dynamic_choices = true,
         .get_string = &GetRadialSlot<2>,
         .set_string = &SetRadialSlot<2>,

@@ -2007,9 +2007,9 @@ bool SoftwareVideo::Scanout()
         ComputePresentLayout(AspectMode::ConsolePar, width, height, {0, 0, w, h}, w, h,
                              ConsoleDisplayAspect(m_gpu.disp_horiz, m_vertical, m_pal));
     const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
-    const float shake_px_x =
+    const auto shake_px_x =
         static_cast<float>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / 320.0F)));
-    const float shake_px_y =
+    const auto shake_px_y =
         static_cast<float>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
     const SDL_FRect src{0, 0, static_cast<float>(w), static_cast<float>(h)};
     const SDL_FRect dst{static_cast<float>(layout.dst.x) + shake_px_x,

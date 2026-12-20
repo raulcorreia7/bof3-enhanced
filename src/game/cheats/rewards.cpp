@@ -1,13 +1,24 @@
 #include "rewards.h"
 
-#include "game/game.h"
 #include "game/item.h"
 #include "game/state.h"
 
 #include "battle/records.h"
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <utility>
 extern "C"
 {
+#include "game/character.h"
+
 #include "engine/game/00/game_00.h"
+#include "menu/inventory.h"
+
+#include <platform/native/types.h>
 }
 #include "hooks/mods.h"
 #include "menu/save_data.h"
@@ -16,7 +27,7 @@ enum
 {
     kRewardCeiling = 9999999,
     kVictoryPayoutSteps = 30,
-    kBattleRewardCeiling = (UINT16_MAX + 1U) * kVictoryPayoutSteps - 1U,
+    kBattleRewardCeiling = ((UINT16_MAX + 1U) * kVictoryPayoutSteps) - 1U,
     kChanceCeiling = 255,
     kStealCeiling = 256,
     kStealPitySteps = 4,
@@ -43,7 +54,44 @@ enum
     kCritAgiMaxBonus = 45,
     kTurnSpeedDivisor = 350,
     kTurnSpeedMaxBonusPct = 60,
-    kCleanseStatusMask = STATUS_AILMENT_MASK
+    kCleanseStatusMask = STATUS_AILMENT_MASK,
+    kLearnModePity = 1,
+    kLearnModeDouble = 2,
+    kLearnModeGuaranteed = 3,
+    kStealModePity = 1,
+    kStealModeDouble = 2,
+    kStealModeTriple = 3,
+    kStealModeGuaranteed = 4,
+    kStealTripleMultiplier = 3,
+    kFishingModeForgiving = 1,
+    kFishingModeRelaxed = 2,
+    kFishingModeNoSnap = 3,
+    kFishingWindowNumerator = 3,
+    kFishingWindowDenominator = 2,
+    kRecoveryModeCleanse = 1,
+    kRecoveryModeRevive = 2,
+    kRecoveryModeFull = 3,
+    kBattleEndToArea = 3,
+    kCharacterStatCount = 6,
+    kTurnRegenScale = 10000U,
+    kTurnRegenBaseBp = 400U,
+    kTurnRegenDefenseCap = 200U,
+    kPecoRegenPercent = 125U,
+    kFieldRegenLightHpRate = 12U,
+    kFieldRegenLightHpBase = 400U,
+    kFieldRegenLightApRate = 7U,
+    kFieldRegenLightApBase = 200U,
+    kFieldRegenMediumHpRate = 25U,
+    kFieldRegenMediumHpBase = 800U,
+    kFieldRegenMediumApRate = 15U,
+    kFieldRegenMediumApBase = 400U,
+    kFieldRegenStrongHpRate = 60U,
+    kFieldRegenStrongHpBase = 1500U,
+    kFieldRegenStrongApRate = 35U,
+    kFieldRegenStrongApBase = 800U,
+    kFieldRegenModeLight = 1,
+    kFieldRegenModeMedium = 2,
+    kFieldRegenModeStrong = 3
 };
 
 static RewardOptions s_options = {
@@ -51,19 +99,19 @@ static RewardOptions s_options = {
     .zenny_multiplier = 1,
     .drop_rate_multiplier = 1,
     .item_multiplier = 1,
-    .encounter_rate_percent = 100,
-    .ap_cost_percent = 100,
-    .dragon_ap_percent = 100,
-    .shop_buy_percent = 100,
-    .shop_sell_percent = 100,
+    .encounter_rate_percent = kPercent,
+    .ap_cost_percent = kPercent,
+    .dragon_ap_percent = kPercent,
+    .shop_buy_percent = kPercent,
+    .shop_sell_percent = kPercent,
     .fairy_speed = 1,
 };
 
-static RewardsLevelUpFn s_level_up_fn = 0;
-static RewardsLevelUpFn s_level_up_note_fn = 0;
-static RewardsAutoSortFn s_auto_sort_fn = 0;
-static RewardsNextLevelExpFn s_next_level_exp_fn = 0;
-static RewardsAbilityMagicFn s_ability_magic_fn = 0;
+static RewardsLevelUpFn s_level_up_fn = nullptr;
+static RewardsLevelUpFn s_level_up_note_fn = nullptr;
+static RewardsAutoSortFn s_auto_sort_fn = nullptr;
+static RewardsNextLevelExpFn s_next_level_exp_fn = nullptr;
+static RewardsAbilityMagicFn s_ability_magic_fn = nullptr;
 static int s_current_exp_slot = -1;
 static int s_active_ability_attacker = -1;
 static int s_active_ability_id = 0;
@@ -79,7 +127,7 @@ static int32_t s_sort_orders[HOOK_SORT_LIST_COUNT];
 static uint8_t s_sort_orders_init = 0;
 static uint8_t s_sort_orders_dirty = 0;
 
-static void EnsureSortOrdersInit(void)
+static void EnsureSortOrdersInit()
 {
     unsigned i;
     if (s_sort_orders_init != 0U)
@@ -99,7 +147,7 @@ void Rewards_SetSortOrders(const int32_t* orders, size_t count)
     EnsureSortOrdersInit();
     for (i = 0; i < HOOK_SORT_LIST_COUNT; ++i)
     {
-        if (orders != 0 && i < count && orders[i] > HOOK_SORT_ORDER_MANUAL &&
+        if (orders != nullptr && i < count && orders[i] > HOOK_SORT_ORDER_MANUAL &&
             orders[i] <= HOOK_SORT_ORDER_TYPE)
         {
             s_sort_orders[i] = orders[i];
@@ -115,7 +163,7 @@ void Rewards_SetSortOrders(const int32_t* orders, size_t count)
 static void DispatchAutoSort(int list_id, int character_index, int ability_id)
 {
     EnsureSortOrdersInit();
-    if (s_options.always_sort == 0U || s_auto_sort_fn == 0)
+    if (s_options.always_sort == 0U || s_auto_sort_fn == nullptr)
     {
         return;
     }
@@ -131,7 +179,7 @@ int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
 {
     size_t i;
     EnsureSortOrdersInit();
-    if (s_sort_orders_dirty == 0U || out == 0 || capacity < HOOK_SORT_LIST_COUNT)
+    if (s_sort_orders_dirty == 0U || out == nullptr || capacity < HOOK_SORT_LIST_COUNT)
     {
         return 0;
     }
@@ -139,7 +187,7 @@ int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
     {
         out[i] = s_sort_orders[i];
     }
-    if (count_out != 0)
+    if (count_out != nullptr)
     {
         *count_out = HOOK_SORT_LIST_COUNT;
     }
@@ -199,16 +247,13 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
     out.turn_speed_scaling = ClampApCostPercent(out.turn_speed_scaling);
     out.battle_regen_percent = ClampApCostPercent(out.battle_regen_percent);
-    if (out.fairy_speed < 1)
-    {
-        out.fairy_speed = 1;
-    }
+    out.fairy_speed = std::max(out.fairy_speed, 1);
     return out;
 }
 
 void Rewards_Configure(const RewardOptions* options)
 {
-    if (options == 0)
+    if (options == nullptr)
     {
         return;
     }
@@ -239,7 +284,7 @@ void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
     s_ability_magic_fn = fn;
 }
 
-static void ResetStealState(void)
+static void ResetStealState()
 {
     unsigned i;
     for (i = 0; i < kStealEnemySlots; ++i)
@@ -335,7 +380,7 @@ uint32_t Rewards_LevelLockExpCap(int char_index)
     {
         return (uint32_t)kRewardCeiling;
     }
-    if (s_next_level_exp_fn != 0)
+    if (s_next_level_exp_fn != nullptr)
     {
         const uint32_t next_exp = s_next_level_exp_fn(char_index);
         return next_exp > 0U ? next_exp - 1U : 0U;
@@ -348,6 +393,7 @@ int Rewards_CharApplyLevelUpsFuncId(void)
     return HOOK_FUNC_CHAR_APPLY_LEVEL_UPS;
 }
 
+// NOLINTNEXTLINE(readability-non-const-parameter)
 int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args)
 {
     const int char_index = va_arg(args, int);
@@ -378,7 +424,7 @@ static int64_t FilterExp(int64_t share, int source)
     if (source == SOURCE_BATTLE)
     {
         int64_t final_share;
-        if (s_options.shared_training && (int64_t)g_Battle.outcome.reward_exp > share)
+        if (s_options.shared_training && std::cmp_greater(g_Battle.outcome.reward_exp, share))
         {
             share = g_Battle.outcome.reward_exp;
         }
@@ -467,7 +513,7 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
     }
     switch (s_options.learn_rate_mode)
     {
-    case 1:
+    case kLearnModePity:
     {
         unsigned shift = 0;
         if (ability >= 0 && ability < kLearnAbilitySlots)
@@ -483,9 +529,9 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
             return scaled > 1 ? scaled : 1;
         }
     }
-    case 2:
+    case kLearnModeDouble:
         return (denom + 1) / 2;
-    case 3:
+    case kLearnModeGuaranteed:
         return 1;
     default:
         return denom;
@@ -507,9 +553,9 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
     }
     switch (s_options.steal_rate_mode)
     {
-    case 1:
+    case kStealModePity:
     {
-        static const int64_t kStealPityBonus[kStealPitySteps] = {0, 64, 144, 256};
+        static const int64_t s_steal_pity_bonus[kStealPitySteps] = {0, 64, 144, 256};
         int64_t bonus = 0;
         if (enemy_slot >= 0 && enemy_slot < kStealEnemySlots)
         {
@@ -517,7 +563,7 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
             const unsigned idx = misses < (uint8_t)kStealPitySteps
                                      ? (unsigned)misses
                                      : (unsigned)(kStealPitySteps - 1);
-            bonus = kStealPityBonus[idx];
+            bonus = s_steal_pity_bonus[idx];
             if (s_steal_misses[enemy_slot] < (uint8_t)(kStealPitySteps - 1))
             {
                 s_steal_misses[enemy_slot]++;
@@ -526,11 +572,11 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
         }
         return Cap(threshold + bonus, kStealCeiling);
     }
-    case 2: /* 2x */
+    case kStealModeDouble: /* 2x */
         return Cap(threshold * 2, kStealCeiling);
-    case 3: /* 3x */
-        return Cap(threshold * 3, kStealCeiling);
-    case 4: /* guaranteed */
+    case kStealModeTriple: /* 3x */
+        return Cap(threshold * kStealTripleMultiplier, kStealCeiling);
+    case kStealModeGuaranteed: /* guaranteed */
         return kStealCeiling;
     default:
         return threshold;
@@ -554,7 +600,7 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
 {
     s8 mod;
     if (s_options.master_penalty_mode <= 0 || char_id < 0 || char_id >= CHAR_INDEX_COUNT ||
-        stat < 0 || stat >= 6)
+        stat < 0 || stat >= kCharacterStatCount)
     {
         return gain;
     }
@@ -566,7 +612,7 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
     if (s_options.master_penalty_mode == 1)
     {
         /* Half negative master penalties. */
-        return gain + ((-mod) + 1) / 2;
+        return gain + (((-mod) + 1) / 2);
     }
     /* Remove negative master penalties while keeping positive bonuses. */
     return gain - mod;
@@ -636,11 +682,11 @@ static int64_t FilterFishingTension(int64_t threshold)
     }
     switch (s_options.fishing_tension_mode)
     {
-    case 1: /* forgiving (1.5x window) */
-        return (threshold * 3 + 1) / 2;
-    case 2: /* relaxed (2x window) */
+    case kFishingModeForgiving: /* forgiving (1.5x window) */
+        return (threshold * kFishingWindowNumerator + 1) / kFishingWindowDenominator;
+    case kFishingModeRelaxed: /* relaxed (2x window) */
         return threshold * 2;
-    case 3: /* no snap */
+    case kFishingModeNoSnap: /* no snap */
         return kFishingNoSnapThreshold;
     default:
         return threshold;
@@ -721,7 +767,7 @@ static int64_t HandleLevelUpHook(int64_t value, va_list context)
     const int char_id = va_arg(context, int);
     (void)va_arg(context, int);
     const int stat = va_arg(context, int);
-    if (s_level_up_note_fn != 0)
+    if (s_level_up_note_fn != nullptr)
     {
         s_level_up_note_fn(char_id);
     }
@@ -829,7 +875,7 @@ static int64_t HandleLimitExpHook(int64_t value, va_list context)
     (void)context;
     if (s_current_exp_slot >= 0 && Rewards_LevelLocked(s_current_exp_slot))
     {
-        const int64_t cap = (int64_t)Rewards_LevelLockExpCap(s_current_exp_slot);
+        const auto cap = (int64_t)Rewards_LevelLockExpCap(s_current_exp_slot);
         return cap < value ? cap : value;
     }
     return value;
@@ -881,8 +927,9 @@ static int64_t HandleHitHpHook(int64_t value, va_list context)
     {
         return value;
     }
-    const bool ability_is_magic = (s_ability_magic_fn == 0) ? (s_options.magic_int_boost != 0U)
-                                                            : (s_ability_magic_fn(ability_id) != 0);
+    const bool ability_is_magic = (s_ability_magic_fn == nullptr)
+                                      ? (s_options.magic_int_boost != 0U)
+                                      : (s_ability_magic_fn(ability_id) != 0);
     if (ability_is_magic)
     {
         return s_options.magic_int_boost != 0U ? ScaleMagicHitHp(value, attacker) : value;
@@ -978,21 +1025,19 @@ static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
         /* Deterministic per-round HP regen: steady 4% max-HP base + up to 2% DEF vitality
          * (1/10000 fixed-point, zero RNG, independent of damage variance); Peco gets +25%. */
         const uint64_t missing = max_hp - hp;
-        const uint64_t def_cap = c->stats.defense > 200U ? 200U : c->stats.defense;
-        uint64_t rate_bp = 400U + def_cap;
+        const uint64_t def_cap =
+            c->stats.defense > kTurnRegenDefenseCap ? kTurnRegenDefenseCap : c->stats.defense;
+        uint64_t rate_bp = kTurnRegenBaseBp + def_cap;
         if (c->character_id == CHAR_ID_PECO)
         {
-            rate_bp = (rate_bp * 125U) / 100U;
+            rate_bp = (rate_bp * kPecoRegenPercent) / kPercent;
         }
         const uint64_t per_round_fp =
-            (max_hp * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
+            (max_hp * rate_bp * (uint64_t)s_options.battle_regen_percent) / kPercent;
         s_battle_hp_regen_acc[slot] += per_round_fp;
-        uint64_t heal = s_battle_hp_regen_acc[slot] / 10000U;
-        s_battle_hp_regen_acc[slot] %= 10000U;
-        if (heal > missing)
-        {
-            heal = missing;
-        }
+        uint64_t heal = s_battle_hp_regen_acc[slot] / kTurnRegenScale;
+        s_battle_hp_regen_acc[slot] %= kTurnRegenScale;
+        heal = std::min(heal, missing);
         /* Negative turn hp_change represents healing in Battle_ApplyTurnDamage. */
         return value - (int64_t)heal;
     }
@@ -1017,21 +1062,21 @@ static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
         /* Deterministic per-round AP regen (~60% of HP rate): steady 2.5% max-AP base + up to
          * 1.5% INT scaling (zero RNG, steady every round). */
         const uint64_t missing = max_ap - ap;
-        const uint64_t int_cap = c->stats.intelligence > 200U ? 200U : c->stats.intelligence;
-        const uint64_t rate_bp = 250U + ((int_cap * 150U) / 200U);
+        const uint64_t int_cap = c->stats.intelligence > kTurnRegenDefenseCap
+                                     ? kTurnRegenDefenseCap
+                                     : c->stats.intelligence;
+        const uint64_t rate_bp = 250U + ((int_cap * 150U) / kTurnRegenDefenseCap);
         const uint64_t per_round_fp =
-            (max_ap * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
+            (max_ap * rate_bp * (uint64_t)s_options.battle_regen_percent) / kPercent;
         s_battle_ap_regen_acc[slot] += per_round_fp;
-        uint64_t heal = s_battle_ap_regen_acc[slot] / 10000U;
-        s_battle_ap_regen_acc[slot] %= 10000U;
-        if (heal > missing)
-        {
-            heal = missing;
-        }
+        uint64_t heal = s_battle_ap_regen_acc[slot] / kTurnRegenScale;
+        s_battle_ap_regen_acc[slot] %= kTurnRegenScale;
+        heal = std::min(heal, missing);
         return value - (int64_t)heal;
     }
 }
 
+// NOLINTNEXTLINE(readability-function-size)
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
     switch (id)
@@ -1108,12 +1153,13 @@ static Character* FindSavedCharacter(u8 character_id)
             return saved;
         }
     }
-    return 0;
+    return nullptr;
 }
 
-static void ApplyPostBattleRecovery(void)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+static void ApplyPostBattleRecovery()
 {
-    const int mode = s_options.second_wind ? 3 : s_options.post_battle_recovery;
+    const int mode = s_options.second_wind ? kRecoveryModeFull : s_options.post_battle_recovery;
     unsigned i;
     if (mode <= 0)
     {
@@ -1128,21 +1174,21 @@ static void ApplyPostBattleRecovery(void)
         {
             continue;
         }
-        if (mode == 3)
+        if (mode == kRecoveryModeFull)
         {
             const u16 clear_mask = static_cast<u16>(static_cast<u16>(kCleanseStatusMask) |
                                                     static_cast<u16>(STATUS_KO));
             member->status &= static_cast<u16>(~clear_mask);
             member->hp = member->stats.max_hp;
             member->ap = member->stats.max_ap;
-            if (saved != 0)
+            if (saved != nullptr)
             {
                 saved->status &= static_cast<u16>(~clear_mask);
                 saved->hp = saved->stats.max_hp;
                 saved->ap = saved->stats.max_ap;
             }
         }
-        else if (mode == 2)
+        else if (mode == kRecoveryModeRevive)
         {
             member->status &= (u16)(~kCleanseStatusMask);
             if (member->hp == 0)
@@ -1150,7 +1196,7 @@ static void ApplyPostBattleRecovery(void)
                 member->hp = 1;
                 member->status &= (u16)(~STATUS_KO);
             }
-            if (saved != 0)
+            if (saved != nullptr)
             {
                 saved->status &= (u16)(~kCleanseStatusMask);
                 if (saved->hp == 0)
@@ -1160,12 +1206,12 @@ static void ApplyPostBattleRecovery(void)
                 }
             }
         }
-        else if (mode == 1)
+        else if (mode == kRecoveryModeCleanse)
         {
             if (member->hp > 0)
             {
                 member->status &= (u16)(~kCleanseStatusMask);
-                if (saved != 0)
+                if (saved != nullptr)
                 {
                     saved->status &= (u16)(~kCleanseStatusMask);
                 }
@@ -1174,7 +1220,8 @@ static void ApplyPostBattleRecovery(void)
     }
 }
 
-static void ApplyBenchExpShare(void)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void ApplyBenchExpShare()
 {
     int64_t gain;
     unsigned i;
@@ -1220,22 +1267,19 @@ static void ApplyBenchExpShare(void)
         {
             saved->exp += (u32)gain;
         }
-        if (s_level_up_fn != 0)
+        if (s_level_up_fn != nullptr)
         {
             s_level_up_fn((int)i);
         }
     }
 }
 
-static void ApplyFieldStepRegen(void)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+static void ApplyFieldStepRegen()
 {
     /* Fixed-point 1/10000 per-step accumulators: separate HP and AP curves where AP recovers
      * ~58-60% as fast as HP relative to max, avoiding both floating-point drift and early-game
      * integer-clamp distortion. */
-    enum
-    {
-        kRegenScale = 10000U
-    };
 
     u32 hp_rate_bp = 0U;
     u32 hp_base_fp = 0U;
@@ -1248,23 +1292,23 @@ static void ApplyFieldStepRegen(void)
     }
     switch (s_options.field_step_regen)
     {
-    case 1:
-        hp_rate_bp = 12U;
-        hp_base_fp = 400U;
-        ap_rate_bp = 7U;
-        ap_base_fp = 200U;
+    case kFieldRegenModeLight:
+        hp_rate_bp = kFieldRegenLightHpRate;
+        hp_base_fp = kFieldRegenLightHpBase;
+        ap_rate_bp = kFieldRegenLightApRate;
+        ap_base_fp = kFieldRegenLightApBase;
         break;
-    case 2:
-        hp_rate_bp = 25U;
-        hp_base_fp = 800U;
-        ap_rate_bp = 15U;
-        ap_base_fp = 400U;
+    case kFieldRegenModeMedium:
+        hp_rate_bp = kFieldRegenMediumHpRate;
+        hp_base_fp = kFieldRegenMediumHpBase;
+        ap_rate_bp = kFieldRegenMediumApRate;
+        ap_base_fp = kFieldRegenMediumApBase;
         break;
-    case 3:
-        hp_rate_bp = 60U;
-        hp_base_fp = 1500U;
-        ap_rate_bp = 35U;
-        ap_base_fp = 800U;
+    case kFieldRegenModeStrong:
+        hp_rate_bp = kFieldRegenStrongHpRate;
+        hp_base_fp = kFieldRegenStrongHpBase;
+        ap_rate_bp = kFieldRegenStrongApRate;
+        ap_base_fp = kFieldRegenStrongApBase;
         break;
     default:
         return;
@@ -1283,8 +1327,8 @@ static void ApplyFieldStepRegen(void)
         {
             const u32 step_fp = ((u32)member->stats.max_hp * hp_rate_bp) + hp_base_fp;
             s_hp_regen_acc[i] += step_fp;
-            const u32 add = s_hp_regen_acc[i] / kRegenScale;
-            s_hp_regen_acc[i] %= kRegenScale;
+            const u32 add = s_hp_regen_acc[i] / kTurnRegenScale;
+            s_hp_regen_acc[i] %= kTurnRegenScale;
             if (add > 0U)
             {
                 const u32 next = (u32)member->hp + add;
@@ -1299,8 +1343,8 @@ static void ApplyFieldStepRegen(void)
         {
             const u32 step_fp = ((u32)member->stats.max_ap * ap_rate_bp) + ap_base_fp;
             s_ap_regen_acc[i] += step_fp;
-            const u32 add = s_ap_regen_acc[i] / kRegenScale;
-            s_ap_regen_acc[i] %= kRegenScale;
+            const u32 add = s_ap_regen_acc[i] / kTurnRegenScale;
+            s_ap_regen_acc[i] %= kTurnRegenScale;
             if (add > 0U)
             {
                 const u32 next = (u32)member->ap + add;
@@ -1311,7 +1355,7 @@ static void ApplyFieldStepRegen(void)
         {
             s_ap_regen_acc[i] = 0U;
         }
-        if (saved != 0)
+        if (saved != nullptr)
         {
             saved->hp = member->hp;
             saved->ap = member->ap;
@@ -1371,7 +1415,7 @@ static void HandleBattleEndEvent(va_list context)
         ApplyBenchExpShare();
         ApplyPostBattleRecovery();
     }
-    else if (result == 3)
+    else if (result == kBattleEndToArea)
     {
         ApplyPostBattleRecovery();
     }
