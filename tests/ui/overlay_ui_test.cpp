@@ -56,6 +56,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -5675,6 +5676,182 @@ void TestNewPagesLayoutProbes()
     controller.Close();
 }
 
+struct ResponsiveStressCase
+{
+    ui::Vec2 size;
+    float dpi;
+};
+
+constexpr std::array<std::string_view, 28> kResponsiveStressPages = {
+    "play",
+    "play.memory_cards",
+    "gameplay.speed",
+    "gameplay.fixes",
+    "gameplay.qol",
+    "gameplay.cheats",
+    "cheats.battle",
+    "display.rendering",
+    "display.filters",
+    "display.color",
+    "display.hud",
+    "display.atmosphere",
+    "audio",
+    "controls",
+    "controls.prompts",
+    "controls.gamepad",
+    "controls.keyboard",
+    "controls.radial",
+    "controls.sticks",
+    "system",
+    "system.accessibility",
+    "system.updates",
+    "system.guides",
+    "system.diagnostics",
+    "system.mods",
+    "system.mod_store",
+    "system.languages",
+    "system.developer",
+};
+
+constexpr std::array<ResponsiveStressCase, 6> kResponsiveStressCases = {{
+    {{320.0F, 180.0F}, 1.0F},
+    {{480.0F, 270.0F}, 1.5F},
+    {{640.0F, 360.0F}, 2.0F},
+    {{1280.0F, 720.0F}, 2.0F},
+    {{1920.0F, 1080.0F}, 1.5F},
+    {{720.0F, 1280.0F}, 1.0F},
+}};
+
+std::string MakeStressCatalog()
+{
+    std::string catalog = R"(version = 1
+[strings]
+"tab.play.label" = "Wiedergabe & Schnellstart"
+"tab.game.label" = "Spielmechanik & Speicherstände"
+"tab.display.label" = "Anzeige & Bildschirmeffekte"
+"tab.audio.label" = "Ton & Lautstärkeregelung"
+"tab.controls.label" = "Steuerung & Tastenbelegung"
+"tab.system.label" = "System & Zusatzinhalte"
+"submenu.display_filters.label" = "Bildschirmfilter & Farbkorrektur"
+"submenu.display_filters.help" = "Ausgabefilter, Anti-Aliasing und Bildschirmeffekte."
+"submenu.display_color.label" = "Farbtiefe & Farbanpassung"
+"submenu.display_atmosphere.label" = "Atmosphäre & Lichtstimmung"
+"submenu.gamepad_bindings.label" = "Controller-Tastenbelegung"
+"submenu.keyboard_bindings.label" = "Tastaturbelegung & Schnellzugriff"
+)";
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        const std::string key = std::string("setting.").append(spec.id);
+        catalog += '"';
+        catalog += key;
+        catalog += ".label\" = \"Ausführliche Bezeichnung für Einstellung ";
+        catalog += key;
+        catalog += "\"\n";
+        catalog += '"';
+        catalog += key;
+        catalog += ".help\" = \"Ausführliche Hilfe und Beschreibung für ";
+        catalog += key;
+        catalog += " mit zusätzlichen Details.\"\n";
+        for (const ChoiceOption& choice : spec.choices)
+        {
+            catalog += '"';
+            catalog += key;
+            catalog += ".choice.";
+            catalog += choice.config_name;
+            catalog += "\" = \"";
+            catalog += choice.label;
+            catalog += " mit ausführlicher Beschreibung\"\n";
+        }
+    }
+    return catalog;
+}
+
+void CheckStressMenuPages(OverlayState& ov, Gui& gui, const Keybindings& bindings,
+                          const ResponsiveStressCase& sc)
+{
+    const ui::UIFrame frame = ui::MakeFrame(sc.size, sc.dpi, {});
+    for (const bool game_theme : {false, true})
+    {
+        const theme::UITheme ui_theme =
+            game_theme ? theme::MakeGameTheme(&ov.skin_atlas) : theme::MakeNeutralTheme();
+        for (const std::string_view page : kResponsiveStressPages)
+        {
+            overlay_detail::OpenMenuOnTab(ov, "play");
+            overlay_detail::NavigateMenuPage(ov, page);
+            ov.menu.expanders[std::string(page) + ":advanced"] = true;
+            ui::Model model;
+            InitManualTabs(model);
+            overlay_detail::BuildMenuModel(ov, model);
+            ov.menu_alpha = 1.0F;
+            gui.backend->BeginFrame(sc.size);
+            ui::Probe probe;
+            const ui::Canvas canvas(gui.backend.get(), frame, &probe);
+            ui::Draw(canvas, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III",
+                     ui_theme);
+            gui.backend->EndFrame();
+            const std::string tag = std::format(
+                "stress {}x{}@{} {} {}", static_cast<int>(sc.size.x), static_cast<int>(sc.size.y),
+                sc.dpi, game_theme ? "game" : "neutral", page);
+            VerifyStructuralProbe(gui.backend.get(), static_cast<int>(sc.size.x),
+                                  static_cast<int>(sc.size.y), probe, true, tag);
+            CheckProbeContained(probe, "menu", tag);
+        }
+    }
+}
+
+void CheckStressHud(OverlayState& ov, Gui& gui, const Keybindings& bindings,
+                    const ResponsiveStressCase& sc)
+{
+    const ui::UIFrame frame = ui::MakeFrame(sc.size, sc.dpi, {});
+    for (const bool game_theme : {false, true})
+    {
+        const theme::UITheme ui_theme =
+            game_theme ? theme::MakeGameTheme(&ov.skin_atlas) : theme::MakeNeutralTheme();
+        HudScene hud;
+        hud.level = 2;
+        hud.corner = 0;
+        hud.input_display = true;
+        hud.bindings = &bindings;
+        hud.ui_theme = &ui_theme;
+        hud.card_save_status =
+            "Saving to memory card... please wait while the card is written and verified.";
+        machine::InfoPanel panel;
+        panel.line_count = 1;
+        std::snprintf(panel.lines[0], machine::kInfoPanelLineBytes,
+                      "Sehr lange Statuszeile mit zusaetzlichen Details");
+        hud.info_panel = &panel;
+        gui.backend->BeginFrame(sc.size);
+        ui::Probe hud_probe;
+        const ui::Canvas hud_canvas(gui.backend.get(), frame, &hud_probe);
+        DrawHudScene(hud_canvas, hud);
+        gui.backend->EndFrame();
+        const std::string hud_tag =
+            std::format("stress hud {}x{}@{} {}", static_cast<int>(sc.size.x),
+                        static_cast<int>(sc.size.y), sc.dpi, game_theme ? "game" : "neutral");
+        VerifyStructuralProbe(gui.backend.get(), static_cast<int>(sc.size.x),
+                              static_cast<int>(sc.size.y), hud_probe, false, hud_tag);
+        CHECK_MSG(std::ranges::count(hud_probe.items, "card-save-status", &ui::ProbeItem::name) ==
+                      1,
+                  hud_tag + " dropped card save banner");
+        CHECK_MSG(std::ranges::count(hud_probe.items, "input", &ui::ProbeItem::name) == 1,
+                  hud_tag + " dropped input display");
+        CHECK_MSG(std::ranges::any_of(hud_probe.items,
+                                      [](const ui::ProbeItem& item)
+                                      {
+                                          return item.kind == ui::ProbeKind::Label &&
+                                                 item.name.starts_with("Sehr lange");
+                                      }),
+                  hud_tag + " dropped info panel");
+    }
+}
+
+void RunResponsiveStressCase(OverlayState& ov, Gui& gui, const Keybindings& bindings,
+                             const ResponsiveStressCase& sc)
+{
+    CheckStressMenuPages(ov, gui, bindings, sc);
+    CheckStressHud(ov, gui, bindings, sc);
+}
+
 void TestResponsiveTextAndResizeStress()
 {
     Settings settings{};
@@ -5704,148 +5881,13 @@ void TestResponsiveTextAndResizeStress()
     config.select_language = [](int) { return false; };
     controller.Install(config);
     OverlayState& ov = controller.State();
-    std::string catalog = R"(version = 1
-[strings]
-"tab.play.label" = "Wiedergabe & Schnellstart"
-"tab.game.label" = "Spielmechanik & Speicherstände"
-"tab.display.label" = "Anzeige & Bildschirmeffekte"
-"tab.audio.label" = "Ton & Lautstärkeregelung"
-"tab.controls.label" = "Steuerung & Tastenbelegung"
-"tab.system.label" = "System & Zusatzinhalte"
-"submenu.display_filters.label" = "Bildschirmfilter & Farbkorrektur"
-"submenu.display_filters.help" = "Ausgabefilter, Anti-Aliasing und Bildschirmeffekte."
-"submenu.display_color.label" = "Farbtiefe & Farbanpassung"
-"submenu.display_atmosphere.label" = "Atmosphäre & Lichtstimmung"
-"submenu.gamepad_bindings.label" = "Controller-Tastenbelegung"
-"submenu.keyboard_bindings.label" = "Tastaturbelegung & Schnellzugriff"
-)";
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        const std::string key = std::string("setting.").append(spec.id);
-        catalog +=
-            '"' + key + ".label\" = \"Ausführliche Bezeichnung für Einstellung " + key + "\"\n";
-        catalog += '"' + key + ".help\" = \"Ausführliche Hilfe und Beschreibung für " + key +
-                   " mit zusätzlichen Details.\"\n";
-        for (const ChoiceOption& choice : spec.choices)
-        {
-            catalog += '"' + key + ".choice." + std::string(choice.config_name) + "\" = \"" +
-                       std::string(choice.label) + " mit ausführlicher Beschreibung\"\n";
-        }
-    }
-    CHECK(ov.localization.LoadCatalog(catalog));
+    CHECK(ov.localization.LoadCatalog(MakeStressCatalog()));
     Gui gui;
     CHECK(ov.skin_atlas.LoadFromBaked(gui.backend.get(), MakeTestBakedSkin()));
     const Keybindings bindings = DefaultKeybindings();
-    constexpr std::array<std::string_view, 28> kPages = {
-        "play",
-        "play.memory_cards",
-        "gameplay.speed",
-        "gameplay.fixes",
-        "gameplay.qol",
-        "gameplay.cheats",
-        "cheats.battle",
-        "display.rendering",
-        "display.filters",
-        "display.color",
-        "display.hud",
-        "display.atmosphere",
-        "audio",
-        "controls",
-        "controls.prompts",
-        "controls.gamepad",
-        "controls.keyboard",
-        "controls.radial",
-        "controls.sticks",
-        "system",
-        "system.accessibility",
-        "system.updates",
-        "system.guides",
-        "system.diagnostics",
-        "system.mods",
-        "system.mod_store",
-        "system.languages",
-        "system.developer",
-    };
-
-    struct StressCase
+    for (const ResponsiveStressCase& sc : kResponsiveStressCases)
     {
-        ui::Vec2 size;
-        float dpi;
-    };
-
-    constexpr std::array<StressCase, 6> kCases = {{
-        {{320.0F, 180.0F}, 1.0F},
-        {{480.0F, 270.0F}, 1.5F},
-        {{640.0F, 360.0F}, 2.0F},
-        {{1280.0F, 720.0F}, 2.0F},
-        {{1920.0F, 1080.0F}, 1.5F},
-        {{720.0F, 1280.0F}, 1.0F},
-    }};
-    for (const StressCase& sc : kCases)
-    {
-        const ui::UIFrame frame = ui::MakeFrame(sc.size, sc.dpi, {});
-        for (const bool game_theme : {false, true})
-        {
-            const theme::UITheme ui_theme =
-                game_theme ? theme::MakeGameTheme(&ov.skin_atlas) : theme::MakeNeutralTheme();
-            for (const std::string_view page : kPages)
-            {
-                overlay_detail::OpenMenuOnTab(ov, "play");
-                overlay_detail::NavigateMenuPage(ov, page);
-                ov.menu.expanders[std::string(page) + ":advanced"] = true;
-                ui::Model model;
-                InitManualTabs(model);
-                overlay_detail::BuildMenuModel(ov, model);
-                ov.menu_alpha = 1.0F;
-                gui.backend->BeginFrame(sc.size);
-                ui::Probe probe;
-                const ui::Canvas canvas(gui.backend.get(), frame, &probe);
-                ui::Draw(canvas, model, ov.menu, ui::Device::PlayStation, bindings, 1.0F, "BOF III",
-                         ui_theme);
-                gui.backend->EndFrame();
-                const std::string tag = std::format(
-                    "stress {}x{}@{} {} {}", static_cast<int>(sc.size.x),
-                    static_cast<int>(sc.size.y), sc.dpi, game_theme ? "game" : "neutral", page);
-                VerifyStructuralProbe(gui.backend.get(), static_cast<int>(sc.size.x),
-                                      static_cast<int>(sc.size.y), probe, true, tag);
-                CheckProbeContained(probe, "menu", tag);
-            }
-            HudScene hud;
-            hud.level = 2;
-            hud.corner = 0;
-            hud.input_display = true;
-            hud.bindings = &bindings;
-            hud.ui_theme = &ui_theme;
-            hud.card_save_status =
-                "Saving to memory card... please wait while the card is written and verified.";
-            machine::InfoPanel panel;
-            panel.line_count = 1;
-            std::snprintf(panel.lines[0], machine::kInfoPanelLineBytes,
-                          "Sehr lange Statuszeile mit zusaetzlichen Details");
-            hud.info_panel = &panel;
-            gui.backend->BeginFrame(sc.size);
-            ui::Probe hud_probe;
-            const ui::Canvas hud_canvas(gui.backend.get(), frame, &hud_probe);
-            DrawHudScene(hud_canvas, hud);
-            gui.backend->EndFrame();
-            const std::string hud_tag =
-                std::format("stress hud {}x{}@{} {}", static_cast<int>(sc.size.x),
-                            static_cast<int>(sc.size.y), sc.dpi, game_theme ? "game" : "neutral");
-            VerifyStructuralProbe(gui.backend.get(), static_cast<int>(sc.size.x),
-                                  static_cast<int>(sc.size.y), hud_probe, false, hud_tag);
-            CHECK_MSG(
-                std::ranges::count(hud_probe.items, "card-save-status", &ui::ProbeItem::name) == 1,
-                hud_tag + " dropped card save banner");
-            CHECK_MSG(std::ranges::count(hud_probe.items, "input", &ui::ProbeItem::name) == 1,
-                      hud_tag + " dropped input display");
-            CHECK_MSG(std::ranges::any_of(hud_probe.items,
-                                          [](const ui::ProbeItem& item)
-                                          {
-                                              return item.kind == ui::ProbeKind::Label &&
-                                                     item.name.starts_with("Sehr lange");
-                                          }),
-                      hud_tag + " dropped info panel");
-        }
+        RunResponsiveStressCase(ov, gui, bindings, sc);
     }
     ov.skin_atlas.Release(gui.backend.get());
     controller.Close();

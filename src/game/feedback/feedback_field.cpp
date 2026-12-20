@@ -1,11 +1,41 @@
-#include "engine/slus/slus.h"
 #include "feedback_queue.h"
 #include "hooks/mods.h"
+#include "menu/save_data.h"
 
-#define DESERT_AREA_ID 189u
-#define DESERT_WATER_LOW_THRESHOLD 60u
+#include <cstdarg>
+#include <cstdint>
 
-static int s_desert_water_low_sent = 0;
+namespace
+{
+
+constexpr unsigned kDesertAreaId = 189U;
+constexpr unsigned kDesertWaterLowThreshold = 60U;
+constexpr float kDesertWaterLowIntensity = 0.7F;
+
+int s_desert_water_low_sent = 0;
+
+void HandleDesertWater()
+{
+    if (g_SaveData.area_id != kDesertAreaId)
+    {
+        return;
+    }
+    const auto reserve = static_cast<unsigned>(g_SaveData.desert.reserve);
+    if (reserve > 0U && reserve < kDesertWaterLowThreshold)
+    {
+        if (!s_desert_water_low_sent)
+        {
+            s_desert_water_low_sent = 1;
+            Bof3FeedbackPush(FB_CUE_DESERT_WATER_LOW, FB_CAT_FIELD, kDesertWaterLowIntensity);
+        }
+    }
+    else if (reserve >= kDesertWaterLowThreshold)
+    {
+        s_desert_water_low_sent = 0;
+    }
+}
+
+} // namespace
 
 void Bof3FeedbackFieldReset(void)
 {
@@ -24,22 +54,7 @@ void Bof3FeedbackFieldValue(int id, int64_t value, va_list context)
         }
         break;
     case HOOK_DESERT_WATER:
-        if (g_SaveData.area_id == DESERT_AREA_ID)
-        {
-            unsigned reserve = (unsigned)g_SaveData.desert.reserve;
-            if (reserve > 0u && reserve < DESERT_WATER_LOW_THRESHOLD)
-            {
-                if (!s_desert_water_low_sent)
-                {
-                    s_desert_water_low_sent = 1;
-                    Bof3FeedbackPush(FB_CUE_DESERT_WATER_LOW, FB_CAT_FIELD, 0.7f);
-                }
-            }
-            else if (reserve >= DESERT_WATER_LOW_THRESHOLD)
-            {
-                s_desert_water_low_sent = 0;
-            }
-        }
+        HandleDesertWater();
         break;
     default:
         break;
@@ -65,7 +80,7 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         break;
     case HOOK_AREA_ENTER:
     case HOOK_WORLD_MAP_ENTER:
-        if (g_SaveData.area_id != DESERT_AREA_ID)
+        if (g_SaveData.area_id != kDesertAreaId)
         {
             s_desert_water_low_sent = 0;
         }

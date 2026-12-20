@@ -1474,6 +1474,37 @@ void CheckGameplayRules(const fs::path& folder)
           *replay.rng_mode == static_cast<int>(machine::RngMode::Original));
 }
 
+void CheckVibrationAccessibilityPresets()
+{
+    bool found_motor_zero = false;
+    bool found_vision_shake_zero = false;
+    for (const auto& preset : AccessibilityPresets())
+    {
+        if (preset.id == "motor")
+        {
+            for (const auto& ov : preset.overrides)
+            {
+                if (ov.setting_id == "gameplay.vibration_strength" && ov.value == 0)
+                {
+                    found_motor_zero = true;
+                }
+            }
+        }
+        else if (preset.id == "vision")
+        {
+            for (const auto& ov : preset.overrides)
+            {
+                if (ov.setting_id == "gameplay.screen_shake" && ov.value == 0)
+                {
+                    found_vision_shake_zero = true;
+                }
+            }
+        }
+    }
+    CHECK(found_motor_zero);
+    CHECK(found_vision_shake_zero);
+}
+
 void CheckVibrationSettings(const fs::path& folder)
 {
     Settings settings;
@@ -1523,34 +1554,7 @@ void CheckVibrationSettings(const fs::path& folder)
     CHECK(!settings.vibration_field);
     CHECK(!settings.vibration_ui);
     CHECK(settings.screen_shake == 0);
-
-    bool found_motor_zero = false;
-    bool found_vision_shake_zero = false;
-    for (const auto& preset : AccessibilityPresets())
-    {
-        if (preset.id == "motor")
-        {
-            for (const auto& ov : preset.overrides)
-            {
-                if (ov.setting_id == "gameplay.vibration_strength" && ov.value == 0)
-                {
-                    found_motor_zero = true;
-                }
-            }
-        }
-        else if (preset.id == "vision")
-        {
-            for (const auto& ov : preset.overrides)
-            {
-                if (ov.setting_id == "gameplay.screen_shake" && ov.value == 0)
-                {
-                    found_vision_shake_zero = true;
-                }
-            }
-        }
-    }
-    CHECK(found_motor_zero);
-    CHECK(found_vision_shake_zero);
+    CheckVibrationAccessibilityPresets();
 }
 
 void CheckFrameLimitChoiceTokens(const SettingSpec& frame_limit, const SettingSpec& vsync)

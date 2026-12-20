@@ -1,6 +1,17 @@
 #include "feedback_queue.h"
 #include "hooks/mods.h"
 
+#include <cstdarg>
+#include <cstdint>
+
+namespace
+{
+
+constexpr float kDishScoreScale = 100.0F;
+constexpr float kDishMinIntensity = 0.35F;
+
+} // namespace
+
 void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
 {
     switch (id)
@@ -51,10 +62,10 @@ void Bof3FeedbackMinigameEvent(int id, va_list context)
     case HOOK_DISH_SCORE:
     {
         int score = va_arg(context, int);
-        float intensity = (float)score / 100.0f;
-        if (intensity < 0.35f)
+        float intensity = static_cast<float>(score) / kDishScoreScale;
+        if (intensity < kDishMinIntensity)
         {
-            intensity = 0.35f;
+            intensity = kDishMinIntensity;
         }
         else if (intensity > 1.0f)
         {
