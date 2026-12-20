@@ -153,9 +153,7 @@ enum class GameplayPreset : std::uint8_t
     Vanilla = 0,
     Modern = 1,
     Hardcore = 2,
-    Story = 3,
-    Tactics = 4,
-    Custom = 5,
+    Custom = 3,
 };
 
 struct HardwareProfile
