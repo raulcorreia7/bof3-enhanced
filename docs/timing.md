@@ -77,8 +77,8 @@ character, a palette change or an effect.
 
 ## Trace field camera samples
 
-In an Enhanced build with widescreen support, set `ENHANCED_CAMERA_TRACE=1` for one uninterrupted field
-run. The camera log records a copy of the position, angles and offsets before `RotMatrix`. For
+In an Enhanced build with widescreen support, set `ENHANCED_CAMERA_TRACE=1` for one uninterrupted
+field run. The camera log records a copy of the position, angles and offsets before `RotMatrix`. For
 consecutive game frames two VBlanks apart, `pair=true` permits a midpoint preview in `previous_tick`
 (x, y, height and yaw). For one VBlank apart the preview is the earlier endpoint. A rejected pair
 falls back to the latest pose. Scene and area changes, map initialization, the custom desert camera,

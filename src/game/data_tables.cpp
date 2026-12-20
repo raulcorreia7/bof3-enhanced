@@ -64,7 +64,7 @@ static const DataTable s_tables[] = {
     {(void*)g_Items, NULL, ITEM_COUNT, HOOK_ROW_ITEMS, sizeof(Item)},
     {(void*)g_Abilities, NULL, ABILITY_COUNT, HOOK_ROW_ABILITIES, sizeof(Ability)},
     {(void*)g_GameShopStock, ValidShop, SHOP_COUNT, HOOK_ROW_SHOP_STOCKS, sizeof(ShopStock)},
-    {(void*)g_LevelGrowth, NULL, LEVEL_GROWTH_CHARACTER_COUNT* LEVEL_GROWTH_LEVEL_COUNT,
+    {(void*)g_LevelGrowth, NULL, LEVEL_GROWTH_CHARACTER_COUNT * LEVEL_GROWTH_LEVEL_COUNT,
      HOOK_ROW_LEVEL_GROWTHS, sizeof(LevelGrowth)},
     {(void*)g_Weapons, NULL, WEAPON_COUNT, HOOK_ROW_WEAPONS, sizeof(Weapon)},
     {(void*)g_Armors, NULL, ARMOR_COUNT, HOOK_ROW_ARMORS, sizeof(Armor)},

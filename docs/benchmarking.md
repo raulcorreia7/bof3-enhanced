@@ -31,8 +31,8 @@ The **matrix** suite runs the field route uncapped once per optional shader effe
 (`fx-crt`, `fx-crt-heavy`, `fx-ntsc`, `fx-ntsc-crt`, `fx-ntsc-crt-heavy`, `fx-lcd`,
 `fx-selective-glow`, `fx-cool-shadows`), post AA (`fx-fxaa`, `fx-smaa`), output scaling (`fx-fsr1`),
 internal AA (`fx-ssaa2x`), colour (`fx-chroma`, `fx-deband`), scene lighting (`fx-scene-crisp-hd`,
-`fx-scene-hd2d-warm`) and 4x texture scaling (`fx-upscale-mmpx`). Compare each matrix scenario
-with `route-field-unthrottled` as the baseline.
+`fx-scene-hd2d-warm`) and 4x texture scaling (`fx-upscale-mmpx`). Compare each matrix scenario with
+`route-field-unthrottled` as the baseline.
 
 Routes are flattened with `tools/route.py` into the output folder before launching; `--frames`
 overrides every scenario's VBlank limit. Each scenario uses a warm-up window (2,400 VBlanks for the
