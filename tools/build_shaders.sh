@@ -86,7 +86,7 @@ for entry in "${entries[@]}"; do
             exit 1
         fi
         if command -v spirv-opt >/dev/null 2>&1; then
-            if ! spirv-opt -Os --strip-debug "$tmp/${sym}.spv" -o "$tmp/${sym}.opt.spv" \
+            if ! spirv-opt --target-env=vulkan1.0 -Os --strip-debug "$tmp/${sym}.spv" -o "$tmp/${sym}.opt.spv" \
                 >>"$tmp/${sym}.log" 2>&1; then
                 cat "$tmp/${sym}.log" >&2
                 exit 1
