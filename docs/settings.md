@@ -1,7 +1,8 @@
 # Settings and controls
 
-Save states, rewind, suspend and crash backup are disabled in this build; the settings below that
-mention them apply only to developer builds configured with `-DBOF3_SAVE_STATES=ON`.
+Release builds compile save states, rewind, suspend and crash backup out (`-DBOF3_SAVE_STATES=OFF`);
+use memory cards to keep progress. Developer builds can enable them with `-DBOF3_SAVE_STATES=ON`;
+settings, bindings and sections below that mention them apply only to those developer builds.
 
 [Open Settings](#open-settings) · [Controls](#controls) · [Display](#display-and-widescreen) ·
 [Saves](#saves-and-the-overlay) · [Config files](#configuration-files) ·
@@ -13,21 +14,23 @@ Select **Settings** on the title screen, or press **Escape** or **L3 + R3** duri
 arrow keys or D-pad to move, **Enter** or the bottom face button to select, and **Escape** or the
 right face button to go back. You can point and click in the overlay.
 
-| To change…                                   | Open                                                                        |
-| -------------------------------------------- | --------------------------------------------------------------------------- |
-| Message speed or game behavior               | **Gameplay**                                                                |
-| Save states, memory cards, or installed mods | **Play → Save States**, **Gameplay → Memory Cards**, or **Gameplay → Mods** |
-| Picture, widescreen, or filters              | **Display**                                                                 |
-| Volume, output device, or audio behavior     | **Sound**                                                                   |
-| Gamepad layout or keyboard shortcuts         | **Controls → Controller** or **Keyboard**                                   |
-| A setting when you know its name             | **Search Settings** in any tab                                              |
+| To change…                               | Open                                               |
+| ---------------------------------------- | -------------------------------------------------- |
+| Message speed or game behavior           | **Gameplay**                                       |
+| Memory cards or installed mods           | **Gameplay → Memory Cards** or **Gameplay → Mods** |
+| Picture, widescreen, or filters          | **Display**                                        |
+| Volume, output device, or audio behavior | **Sound**                                          |
+| Gamepad layout or keyboard shortcuts     | **Controls → Controller** or **Keyboard**          |
+| A setting when you know its name         | **Search Settings** in any tab                     |
 
 To hide the title-screen shortcut, set `title_settings_shortcut = false` under `[gameplay]`.
 
 ## Language
 
-Choose **Gameplay → Language**. Auto follows the system language. Pick another language to switch
-the overlay immediately. See [menu languages](localization.md) for coverage and overrides.
+Choose **Gameplay → Language** when a language pack is installed. Auto follows the system language.
+Pick another language to switch the overlay immediately. Language catalogs come from the optional
+`languages.pk4` pack in the [Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases);
+see [menu languages](localization.md) for installation, coverage and overrides.
 
 ## Timing and game rules
 
@@ -49,9 +52,9 @@ defaults to **Random: Original**, the retail PS1 generator. **Random: Modern** d
 from the current seed with SplitMix64 into a Xoshiro256++ state and takes its first output, giving
 fair combat rolls. It can change encounters, hits and fishing. All modes advance the same seed once
 per draw, so switching preserves the draw position. The canonical values are `original` and
-`modern`; other values invalidate the settings file. Rewinding or loading a state restores that
-state's mode. A memory card uses your current selection. Choose Random: Original for recorded routes
-made with the original rolls.
+`modern`; other values invalidate the settings file. In developer builds with save states enabled,
+rewinding or loading a state restores that state's mode. A memory card uses your current selection.
+Choose Random: Original for recorded routes made with the original rolls.
 
 **Gameplay → Game Fixes** offers two independent switches. Both start off.
 
@@ -138,6 +141,9 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 | pocket_guide       | F6              | back+north                        |
 
 <!-- END GENERATED:controls -->
+
+Quick save, quick load and rewind bindings are available only in developer builds with
+`-DBOF3_SAVE_STATES=ON`.
 
 ## Display and widescreen
 
@@ -239,9 +245,9 @@ needs an identifiable source. Thin walls, screen edges, translucent effects and 
 tags can produce incomplete shadows. Water detection can pick up other blue-green surfaces. Map
 labels and UI draws mask the effects, which can leave a narrow unshaded margin around text.
 
-Save states captured with effects active include the current light masks and pending actor tags.
-Older snapshots and different viewport widths rebuild them as the game redraws each page. Memory
-card saves and the original game clock are unchanged.
+In developer builds with save states enabled, snapshots captured with effects active include the
+current light masks and pending actor tags. Older snapshots and different viewport widths rebuild
+them as the game redraws each page. Memory card saves and the original game clock are unchanged.
 
 ## Selective Glow palette
 
@@ -267,15 +273,16 @@ to `"off"` to disable the effect.
 | File                                               | Location                                                                                |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Memory cards (`card1.mcr`, `card2.mcr`)            | The saves folder. These are raw PlayStation card images.                                |
-| Manual states (`slot_1.b3s` through `slot_10.b3s`) | `states/` under the saves folder.                                                       |
+| Manual states (`slot_1.b3s` through `slot_10.b3s`) | `states/` under the saves folder (developer builds with `-DBOF3_SAVE_STATES=ON` only).  |
 | Screenshots (PNG, **F12**)                         | `screenshots/` under the saves folder, or under the executable folder in portable mode. |
 
 The saves folder is `saves/` under the settings folder unless set through `BOF3_SAVE_DIR`. Use
-memory cards to carry progress between builds. A save state depends on the executable that created
-it. New snapshots include gameplay rules. Match the CD loading mode, message speed, game fixes,
-cheats, script mods and seed before loading. Video, audio output, theme and controller preferences
-can differ. The saved RNG mode and stream return on load. Keep the sibling `.mods` file for the
-manual slot's full mod selection. Older untagged files still use the existing compatibility checks.
+memory cards to carry progress between builds. In developer builds with save states enabled, a saved
+state depends on the executable that created it. New snapshots include gameplay rules. Match the CD
+loading mode, message speed, game fixes, cheats, script mods and seed before loading. Video, audio
+output, theme and controller preferences can differ. The saved RNG mode and stream return on load.
+Keep the sibling `.mods` file for the manual slot's full mod selection. Older untagged files still
+use the existing compatibility checks.
 
 ## Configuration files
 
@@ -288,7 +295,7 @@ disc you pick. Run `bof3-enhanced --doctor` to see the config path and saves fol
 chose.
 
 `--vanilla` starts with console-fidelity settings and disables config-file loading. It disables
-cheats, fast-forward, rewind, intro fade, and suspend states. Memory cards stay in memory unless
+cheats, fast-forward, intro fade, and save-state features. Memory cards stay in memory unless
 `BOF3_SAVE_DIR` names a folder. Switches given after `--vanilla` still apply.
 
 ## Command line
@@ -354,8 +361,8 @@ widescreen = "auto"  # Render wider or let Auto pick the best aspect for the cur
 texture_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
 texture_scale = "off"  # Upscale sprites and textures with MMPX (off, 2x, 4x, 8x, or 16x)
 aa = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
-texture_policy = "smart"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
-precise_geometry = true  # Keep fractional vertex positions and perspective-correct textures above 1x.
+texture_policy = "all"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
+precise_geometry = false  # Keep fractional vertex positions and perspective-correct textures above 1x.
 motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
 
 [display.filters]
@@ -374,11 +381,12 @@ hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
+
 [display.accessibility]
 flash_reduction = false  # Soften full-screen white flashes
 
 [display.atmosphere]
-scene_preset = "vanilla"  # Curated scene preset (Vanilla, Crisp HD, HD-2D Warm, or Custom; extra presets require -DBOF3_EXTRA_SCENE_PRESETS=ON).
+scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, or Custom). Vanilla switches every effect off.
 day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
 weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
 color_grade = "off"  # Change the world palette while preserving the original interface.
@@ -429,7 +437,7 @@ master_alert = false  # Show a notice when a party member can learn a skill from
 fast_run = false  # Double running speed on the field and world map
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (1x is retail, up to 5x)
-mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, hardcore, story, tactics, or custom)
+mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, hardcore, or custom)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)
@@ -453,7 +461,7 @@ bench_exp_percent = 0  # Share of battle EXP that benched party members earn
 uncapped_damage = false  # Raise the 9999 battle damage limit to 32767 (via HOOK_CAP)
 magic_int_boost = false  # Scale player offensive magic damage more strongly with high Intelligence
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
-post_battle_recovery = "off"  # After a win: cleanse survivors, cleanse and revive at 1 HP, or cleanse, revive, and restore full HP and AP
+post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
 battle_regen_percent = 0  # End-of-round HP/AP regeneration in combat (0%-200%, 0% off; scales with DEF, INT, missing HP/AP, and Peco's innate regen)
 ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
@@ -476,7 +484,7 @@ master_level_mode = "retail"  # Levels needed per master lesson (retail, half, o
 [cheats.exploration]
 no_random_encounters = false  # Disable random battles on the field and world map
 encounter_rate = 100  # Random battle frequency in percent of retail (0%-300%, default 100%; 0% off)
-field_step_regen = "off"  # Smoothly recover HP and AP while walking on the field (light, medium, strong; AP recovers slower than HP)
+field_step_regen = "off"  # Recover HP while walking on the field (light, medium, strong)
 shop_buy_percent = 100  # Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)
 shop_sell_percent = 100  # Shop selling price multiplier (25%-300%, default 100%; lower or higher)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)
@@ -501,9 +509,9 @@ turbo_confirm = false  # Rapid-fire confirm button while held
 glyph_style = "auto"  # Button icons in prompts. Auto matches the connected controller.
 
 [controls.radial]
-slot_1 = "save"  # Command assigned to radial menu wedge 1 (North)
-slot_2 = "load"  # Command assigned to radial menu wedge 2 (North-East)
-slot_3 = "rewind"  # Command assigned to radial menu wedge 3 (South-East)
+slot_1 = "card_save"  # Command assigned to radial menu wedge 1 (North)
+slot_2 = "screenshot"  # Command assigned to radial menu wedge 2 (North-East)
+slot_3 = "pause"  # Command assigned to radial menu wedge 3 (South-East)
 slot_4 = "fast_forward"  # Command assigned to radial menu wedge 4 (South)
 slot_5 = "fast_story"  # Command assigned to radial menu wedge 5 (South-West)
 slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)

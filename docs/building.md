@@ -14,20 +14,23 @@ On Linux, install the host development headers used by SDL3 for desktop video an
 (`libx11-dev`, `libxext-dev`, `libxrandr-dev`, `libxcursor-dev`, `libxi-dev`, `libxfixes-dev`,
 `libxss-dev`, `libxtst-dev`, `libasound2-dev`).
 
-For a localized desktop package, configure with `-DBOF3_LOCALES_DIR=/path/to/language-packs`. For
-Android pass `--locales-dir /path/to/language-packs` to `android/build.py`. Only Enhanced receives
-the single `languages.pk4` bundle. Language assets live in the separate pack project.
+For a localized build, configure with `-DBOF3_LOCALES_DIR=/path/to/language-packs`; for Android pass
+`--locales-dir /path/to/language-packs` to `android/build.py`. The directory must contain
+`languages.pk4` (or `bof3-locale-*.pk4` packs). The package installs the language bundle under
+`languages/` beside the executable. Language assets live in the separate pack project; official
+Enhanced desktop releases do not currently bundle a language pack, and players can install
+`languages.pk4` from the Mod Packs release.
 
-To include the optional mod catalog, also configure with `-DBOF3_MODS_DIR=/path/to/mod-packs`. Both
-variables can point at the same release directory. The Enhanced desktop archive puts `languages.pk4`
-beside the executable and validated `bof3-*.pk4` packs in `mods/` beside the executable. Play with a
-bundled pack by enabling it in **Gameplay → Mods**. For Android, pass
-`--mods-dir /path/to/mod-packs` to `android/build.py` alongside `--locales-dir`.
+To include selectable mod packs in a local package, configure with
+`-DBOF3_MODS_DIR=/path/to/mod-packs`; for Android pass `--mods-dir /path/to/mod-packs` to
+`android/build.py`. Both variables can point at the same release directory. The package installs
+validated selectable `.pk4` packs under `mods/` beside the executable; enable them under **Gameplay
+→ Mods**.
 
 ## Source layout
 
 Sources are grouped by dependency layer under
-`src/{api,base,formats,console,platform,runtime,features,ui,game,app}` with mirrored tests under
+`src/{api,base,console,platform,runtime,engine,features,ui,game,app}` with mirrored tests under
 `tests/<layer>/` and pinned dependencies under `third_party/`. See
 [Architecture](architecture.md#directory-layout-classic--enhanced) for the full one-page map.
 
@@ -49,8 +52,8 @@ toml++ 3.4 or newer and falls back to the pinned source for each missing package
 tests still use the pinned checkout. Keep this option off for distribution builds so the package
 uses the dependencies recorded in the release inventory.
 
-Desktop Enhanced builds include [PK4 packs](packs.md) by default. Install zlib development headers.
-Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
+Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install zlib development
+headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
 [Overlay boundaries](overlay-components.md) for UI boundaries.
 
 Release builds use `linux-x64-release`, `linux-arm64-release`, `windows-x64-mingw`, `macos-x64` and
@@ -120,7 +123,7 @@ another CPU.
 Pass `-DBOF3_GAME=ON` when calling `cmake --preset` directly to include all game translation units
 from `third_party/bof3-decomp` (the `Makefile` passes `BOF3_DECOMP_DIR` automatically).
 
-## Android arm64 cross-build
+## Android cross-build
 
 The APKs run on Android 7 (API 24) and later on 64-bit devices with Vulkan. The package targets API
 35\. The default preset builds command-line executables; `make android` builds the shared libraries
@@ -129,7 +132,8 @@ APIs omit current-thread backtraces. SDL uses OpenSL ES when AAudio is unavailab
 
 On Linux x64, install the Android NDK (tested with r30), Android SDK Platform 35, SDK Build Tools
 35.0.0 and a JDK with Java 11 support. Run `make setup` first. `make android` configures, builds and
-packages `bof3-enhanced` with test signatures (Android builds are Enhanced-only).
+packages `bof3-enhanced` with test signatures. The standalone Classic source also has Android build
+support, but neither release workflow publishes APK assets.
 
 ```sh
 make android ANDROID_HOME=~/Android/sdk ANDROID_NDK_HOME=/path/to/ndk
@@ -145,7 +149,7 @@ disposable key per invocation. To sign a release, call
 `python3 android/build.py <build-dir> --keystore /path/to/key.p12` with the password in
 `BOF3_ANDROID_KEYSTORE_PASS`. It writes `*-release.apk`. Keep using one key for upgrades:
 uninstalling to switch keys deletes private saves and imported data. Verify launch, touch controls,
-Vulkan, sound, suspension and save recovery on a device before distributing an Android build.
+Vulkan, sound and memory card saves on a device before distributing an Android build.
 
 Select a local folder containing the exact US Redump CUE and two BIN tracks listed in
 `third_party/bof3-decomp/config/disc.toml`. Each edition verifies and copies about 480 MB once, then

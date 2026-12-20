@@ -1,7 +1,8 @@
 # Verifying downloads
 
-Releases are built by the `release` workflow on GitHub-hosted runners. Each archive has a SHA-256
-checksum, a Sigstore build-provenance attestation, and an attested SPDX SBOM.
+Releases are built by the `release` workflow, which prefers configured self-hosted runners and falls
+back to GitHub-hosted runners when the matching `SELF_HOSTED_*_RUNNER` variable is empty. Each
+archive has a SHA-256 checksum, a Sigstore build-provenance attestation, and an attested SPDX SBOM.
 
 ## Checksums
 
@@ -19,10 +20,10 @@ one-line installers check the archive against `SHA256SUMS.txt` before unpacking 
 The attestation pins the archive digest to the `release` workflow at the release tag:
 
 ```sh
-gh attestation verify bof3-enhanced-0.3.0-linux-x64.tar.gz \
+gh attestation verify bof3-enhanced-0.6.0-linux-x64.tar.gz \
   --repo raulcorreia7/bof3-enhanced \
   --signer-workflow raulcorreia7/bof3-enhanced/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.3.0
+  --source-ref refs/tags/v0.6.0
 ```
 
 Use the archive name and tag you downloaded. The command fails if the file was modified, came from
@@ -32,8 +33,8 @@ attestations.
 To check offline, download the bundle beside the archive and pass it with `--bundle`:
 
 ```sh
-gh attestation download bof3-enhanced-0.3.0-linux-x64.tar.gz --repo raulcorreia7/bof3-enhanced
-gh attestation verify bof3-enhanced-0.3.0-linux-x64.tar.gz \
+gh attestation download bof3-enhanced-0.6.0-linux-x64.tar.gz --repo raulcorreia7/bof3-enhanced
+gh attestation verify bof3-enhanced-0.6.0-linux-x64.tar.gz \
   --repo raulcorreia7/bof3-enhanced \
   --bundle sha256:<digest>.jsonl
 ```
@@ -46,7 +47,7 @@ Each release publishes `sbom.spdx.json` generated with [Syft](https://github.com
 attests it for the same archives:
 
 ```sh
-gh attestation verify bof3-enhanced-0.3.0-linux-x64.tar.gz \
+gh attestation verify bof3-enhanced-0.6.0-linux-x64.tar.gz \
   --repo raulcorreia7/bof3-enhanced \
   --predicate-type https://spdx.dev/Document
 ```

@@ -64,36 +64,34 @@ Textures**, **Motion Smoothing** smooths compatible field scrolling while preser
 Under **Gameplay**, you can change **Message Speed** or manage mods. Use **Controls** to rebind
 gameplay inputs. [Settings and controls](docs/settings.md)
 
-Open **Gameplay → Language** to change the menu language. Auto follows your device. The bundled
-languages work offline and use a separate folder from optional mods. If you move the executable,
-keep the `languages/` folder beside it. In-game dialogue stays in its original language.
+Open **Gameplay → Language** to change the menu language. Auto follows your device. Enhanced desktop
+releases do not bundle a language pack: download the optional 13-language `languages.pk4` from the
+[Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases), put it in a `languages/`
+folder beside the executable, and restart. The pack covers the older 397-string menu catalog, so new
+0.6 settings may fall back to English. If you move the executable, keep the `languages/` folder
+beside it. In-game dialogue stays in its original language.
 
 ## Install and enable packs
 
-Copy a trusted `.pk4` theme or profile pack into `mods/` next to the executable, restart, and enable
-it in **Gameplay → Mods**. You can combine one theme, one display profile, and one language pack.
-[PK4 packs](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/packs.md)
+Copy a trusted `.pk4` theme, profile, script, or texture pack into `mods/` next to the executable,
+restart, and enable it in **Gameplay → Mods**. You can combine script packs with one theme and one
+display profile; menu languages are chosen under **Gameplay → Language** from the optional pack
+above. [PK4 packs](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/packs.md)
 
 ## Files and saves
 
-| File or folder                     | Where to find it                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `bof3.toml`                        | In your user settings folder. Put `portable.txt` or `bof3.toml` beside the executable to keep settings there. |
-| `card1.mcr`, `card2.mcr`           | In `saves/` under the settings folder. Use `BOF3_SAVE_DIR` to choose another folder.                          |
-| `slot_1.b3s` through `slot_10.b3s` | In `states/` under the saves folder. Keep the build that created a state so you can load it later.            |
-| `bof3.log`, `bof3.previous.log`    | Beside the executable, with the settings folder as a fallback.                                                |
+| File or folder                                        | Where to find it                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `bof3.toml`                                           | In your user settings folder. Put `portable.txt` or `bof3.toml` beside the executable to keep settings there. |
+| `card1.mcr`, `card2.mcr`                              | In `saves/` under the settings folder. Use `BOF3_SAVE_DIR` to choose another folder.                          |
+| `slot_1.b3s` through `slot_10.b3s` (developer builds) | In `states/` under the saves folder; only builds with `-DBOF3_SAVE_STATES=ON` create or load states.          |
+| `bof3.log`, `bof3.previous.log`                       | Beside the executable, with the settings folder as a fallback.                                                |
 
 Use **Play → Save to Card** (or assign **Save to Card** to a radial wedge) at any time. In the field
 it settles movement, transitions, or open field menus and opens the game's card and slot picker.
-During battles, cutscenes, shops, or on the world map it writes an immediate suspend backup and
-queues the card save to open automatically at the next safe field frame; select **Save to Card**
-again to cancel. Use **Continue** to load memory cards across builds.
-
-For a save state, start the build that created it and choose **Play → Save States**. States saved at
-the main gameplay loop can load directly from the title screen. Enable **Gameplay → Saving &
-Recovery → Crash Backup** to recover after an unexpected exit. After a crash or hang, the next
-launch writes a sanitized offline `<bundle>.share.zip` (without saves, snapshots, or private paths)
-in your crashes folder. [Saves and the overlay](docs/settings.md#saves-and-the-overlay)
+During battles, cutscenes, shops, or on the world map it queues the card save to open automatically
+at the next safe field frame; select **Save to Card** again to cancel. Use **Continue** to load
+memory cards across builds. [Saves and the overlay](docs/settings.md#saves-and-the-overlay)
 
 ## Troubleshooting
 
@@ -103,7 +101,6 @@ in your crashes folder. [Saves and the overlay](docs/settings.md#saves-and-the-o
 | Update check says offline       | No action is needed; play normally and use **System → Updates → Check for Updates** later.              |
 | The game window fails to start  | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details. |
 | A "Software rendering" warning  | Vulkan is unavailable. Install or update the graphics driver. `BOF3_RENDERER=vulkan` fails instead.     |
-| An old save state cannot load   | Open it in the executable that created it. Use a memory card save to transfer progress between builds.  |
 
 ## Pocket Guide
 
@@ -122,18 +119,18 @@ they appear under **Local Guides** and keep per-file reading positions.
 
 Run these examples from a shell that can find `bof3-enhanced`. Use the executable's path if needed.
 
-| Command                                        | Use it to                                                                                   |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `bof3-enhanced --help`                         | See player options.                                                                         |
-| `bof3-enhanced --help-all`                     | See all options, including developer tools.                                                 |
-| `bof3-enhanced --version`                      | Print version, short commit and build type.                                                 |
-| `bof3-enhanced --build-info`                   | Print full commit hash, build type, compiler and target.                                    |
-| `bof3-enhanced --check-update`                 | Advanced: ask GitHub whether a newer release exists, then exit.                             |
-| `bof3-enhanced --download-update --out DIR`    | Advanced: download and SHA-256-verify the latest release archive for this platform.         |
-| `bof3-enhanced --fullscreen`                   | Start fullscreen. Use `--windowed` for a window.                                            |
-| `bof3-enhanced --set qol.skip_logo=true`       | Skip the logo for this run.                                                                 |
-| `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                               |
-| `bof3-enhanced --vanilla`                      | Play with console-fidelity settings and without cheats, fast-forward, rewind, or autosaves. |
+| Command                                        | Use it to                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `bof3-enhanced --help`                         | See player options.                                                                        |
+| `bof3-enhanced --help-all`                     | See all options, including developer tools.                                                |
+| `bof3-enhanced --version`                      | Print version, short commit and build type.                                                |
+| `bof3-enhanced --build-info`                   | Print full commit hash, build type, compiler and target.                                   |
+| `bof3-enhanced --check-update`                 | Advanced: ask GitHub whether a newer release exists, then exit.                            |
+| `bof3-enhanced --download-update --out DIR`    | Advanced: download and SHA-256-verify the latest release archive for this platform.        |
+| `bof3-enhanced --fullscreen`                   | Start fullscreen. Use `--windowed` for a window.                                           |
+| `bof3-enhanced --set qol.skip_logo=true`       | Skip the logo for this run.                                                                |
+| `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                              |
+| `bof3-enhanced --vanilla`                      | Play with console-fidelity settings and without cheats, fast-forward, or optional assists. |
 
 [Memory card import and export](docs/settings.md#command-line) ·
 [Localization](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/localization.md) ·

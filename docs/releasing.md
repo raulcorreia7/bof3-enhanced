@@ -1,17 +1,18 @@
 # Releasing
 
 Tag a tested revision to have the [release workflow](../.github/workflows/release.yml) build and
-verify Linux and macOS x64 and arm64 archives and Windows x64 archives. The workflow attaches
-checksums, build provenance and an attested SPDX SBOM, then stages a draft in the repository where
-it runs; published releases are immutable. The public download repository is the player-facing
-source for approved binaries.
+verify Linux and macOS x64 and arm64 archives and Windows x64 archives. The workflow prefers
+self-hosted runners selected by repository variables and falls back to GitHub-hosted runners when a
+variable is empty; see [CI runners](ci.md). It attaches checksums, build provenance and an attested
+SPDX SBOM, then stages a draft in the repository where it runs; published releases are immutable.
+The public download repository is the player-facing source for approved binaries.
 
 | Repository                                                  | What belongs there                                                                                              |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | [Classic](https://github.com/raulcorreia7/bof3-classic)     | Public Classic desktop source and its CI builds.                                                                |
 | [Decomp](https://github.com/raulcorreia7/bof3-decomp)       | Matching source and PS1 build tooling. Submit changes through a pull request, then refresh the pin in the port. |
 | [Downloads](https://github.com/raulcorreia7/bof3-downloads) | Tested player archives, checksums, and release notes.                                                           |
-| [Mods](https://github.com/raulcorreia7/bof3-mods)           | Optional PK4 data-pack releases (`languages.pk4`, `themes.pk4`).                                                |
+| [Mods](https://github.com/raulcorreia7/bof3-mods)           | Optional pack releases: `languages.pk4`, `themes.pk4`, nine script `.pk4` packs, and `remaster.zip`.            |
 
 Enhanced source and its staging workflow live in this repository. The maintainer pushes routine
 changes directly to the owned repositories outside the Decomp review flow.

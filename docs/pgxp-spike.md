@@ -1,13 +1,13 @@
 # PGXP Spike Report: Subpixel Geometry Precision & Perspective-Correct Texturing
 
-**Current implementation.** Enhanced enables `video.precise_geometry` by default. Vanilla disables
-it. The native GTE wrapper tracks projected position, depth and input coordinates alongside RTPS and
-RTPT. The game adapter binds these results to the two buffers of terrain and wall packets. The
-renderer verifies all four packed coordinates before drawing a scaled quad with perspective-correct
-UVs. Canonical VRAM, game-visible registers and untracked packets retain their integer geometry.
-Motion smoothing shares the previous position of a corner with newly visible neighbours even when
-precise geometry is off. Sprites use the existing shared anchor. The ordering table still controls
-visibility.
+**Current implementation.** The non-Vanilla look presets, including Enhanced, enable
+`video.precise_geometry`; the base default config leaves it off, and Vanilla disables it. The native
+GTE wrapper tracks projected position, depth and input coordinates alongside RTPS and RTPT. The game
+adapter binds these results to the two buffers of terrain and wall packets. The renderer verifies
+all four packed coordinates before drawing a scaled quad with perspective-correct UVs. Canonical
+VRAM, game-visible registers and untracked packets retain their integer geometry. Motion smoothing
+shares the previous position of a corner with newly visible neighbours even when precise geometry is
+off. Sprites use the existing shared anchor. The ordering table still controls visibility.
 
 Run `ctest --preset linux-x64 -R geometry_route_test -V` with `BOF3_DISC` set. The test replays six
 scenes at 1× and 4× with smoothing on and off, compares the original packet coordinates, and counts
