@@ -29,7 +29,6 @@ constexpr unsigned kExpandHi = 3U;
 constexpr unsigned kExpandLo = 2U;
 constexpr unsigned kByteShiftG = 8U;
 constexpr unsigned kByteShiftB = 16U;
-constexpr unsigned kByteShiftA = 24U;
 constexpr std::uint32_t kOpaqueAlphaWord = 0xFF000000U;
 constexpr unsigned kClutMaskX = 63U;
 constexpr unsigned kClutMaskY = 511U;
