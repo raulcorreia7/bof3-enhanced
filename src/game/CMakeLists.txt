@@ -225,6 +225,14 @@ endif()
 
 add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
 
+# Decompiled overlay code intentionally copies past a five-byte name row and trips
+# GCC 13's array-bounds diagnostic in Release builds; keep the warning, not -Werror.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    foreach(_native_target IN ITEMS native_game native_game_widescreen)
+        target_compile_options(${_native_target} PRIVATE -Wno-error=array-bounds)
+    endforeach()
+endif()
+
 # Keep the original interpreter behind the port's contiguous stream adapter.
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_setup_script.c"
