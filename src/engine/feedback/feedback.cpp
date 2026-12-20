@@ -338,7 +338,7 @@ std::uint32_t CFeedbackMixer::ActiveCategoryMask() const noexcept
     {
         return 0U;
     }
-    std::uint32_t mask = 0U;
+    std::uint32_t mask = machine::kFeedbackMaskMod;
     if (m_settings.combat)
     {
         mask |= machine::kFeedbackMaskCombat;

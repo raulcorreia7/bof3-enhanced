@@ -329,7 +329,6 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     {
         app.auto_save_area.MarkCaptured();
     }
-    (void)app;
 }
 
 void RecordVBlankDigest(Session& app, const machine::Machine& machine,

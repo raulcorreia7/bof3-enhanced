@@ -1804,11 +1804,6 @@ MMPX Pixel-Art Magnification (clean-room implementation in src/platform/video/te
 Based on Morgan McGuire and Mara Gagiu, 'MMPX Style-Preserving Pixel-Art Magnification' (JCGT 2021).
 Reference specification published under the MIT License.
 
-ScaleFX Pixel-Art Scaling (clean-room implementation in src/platform/video/tex_upscale.cpp) [MIT]
--------------------------------------------------------------------------------------------------
-Based on Sp00kyFox, ScaleFX corner-strength edge-directed scaling formulation.
-Original shader published under the MIT License.
-
 AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS (clean-room GLSL shaders in src/platform/video/shaders/) [MIT]
 ---------------------------------------------------------------------------------------------------------
 Based on AMD GPUOpen FidelityFX FSR 1.0 (EASU + RCAS) and CAS formulations.

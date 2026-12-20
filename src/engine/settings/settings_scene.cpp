@@ -551,7 +551,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .help = "Which textures filtering and scaling apply to (smart, all, polys_only, or "
                 "sprites_only)",
         .menu_help = "Smart Hybrid keeps UI fonts and 2D sprites crisp while filtering 3D terrain.",
-        .default_int = 3,
+        .default_int = kDefaultTexturePolicy,
         .choices = kTexturePolicyChoices,
         .get_int = &GetIntField<&Settings::texture_policy>,
         .set_int = &SetIntField<&Settings::texture_policy>,
@@ -613,7 +613,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Keep fractional vertex positions and perspective-correct textures above 1x.",
-        .default_bool = true,
+        .default_bool = false,
         .get_bool = &GetBoolField<&Settings::precise_geometry>,
         .set_bool = &SetBoolField<&Settings::precise_geometry>,
     },
