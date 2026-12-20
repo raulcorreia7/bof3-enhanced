@@ -4,6 +4,7 @@
 #include "base/bits.h"
 #include "base/math.h"
 #include "gpu_sdl3_internal.h"
+#include "platform/video/video.h"
 
 #include <algorithm>
 #include <array>
@@ -707,7 +708,7 @@ void ExtendMenuBackdrop(TileSpec tile)
     constexpr int kColumn = 32;
     constexpr int kRow = 16;
     constexpr int kPage = 0x1D; // 4-bit (832, 256)
-    constexpr int kFirstPalette = (482 << 6) + 3;
+    constexpr int kFirstPalette = (482U << 6U) + 3U;
     constexpr int kLastPalette = kFirstPalette + 3;
     const auto& gpu = ActiveGpu();
     const int extra = psx::WidescreenHostExtraCols();
