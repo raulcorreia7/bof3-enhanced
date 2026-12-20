@@ -240,6 +240,13 @@ set_property(
     APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=Bof3RunContiguousSetup
 )
 
+# The START menu submits its wallpaper before sliding the task panels into view.
+set_property(
+    SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+state+mode+game_frame.c"
+    TARGET_DIRECTORY native_game
+    APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=Bof3UpdatePanelTasks
+)
+
 # Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"

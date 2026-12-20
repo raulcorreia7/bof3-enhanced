@@ -15,6 +15,7 @@ extern "C"
 #include "area/map.h"
 #include "battle/records.h"
 #include "engine/area/map/map.h"
+#include "engine/slus/slus.h"
 #include "engine/state/mode/mode.h"
 #include "gfx/prim.h"
 #include "menu/gameui.h"
@@ -32,6 +33,7 @@ extern "C"
 #include <common/util.h>
 #include <engine/emi/loader/emi.h>
 #include <engine/sys/boot/boot.h>
+#include <engine/ui/menu/menu.h>
 #include <game/character.h>
 #include <hooks/runtime.h>
 #include <libgpu.h>
@@ -465,16 +467,43 @@ extern "C"
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
 
-    // Shop lists slide to x=320, where the original draw area hides them. Only
-    // clip the menu layer, keeping scenery and full-screen fades in the margins.
-    void Bof3ShopClip(const void* root, const void** begin, const void** end)
+    // START panels park at x=-100 and x=320. Keep the wallpaper in the
+    // extra columns, but clip the task list just as the original display did.
+    static const void* s_panel_start;
+    static u32 s_panel_frame;
+    static u8 s_panel_buffer;
+
+    void Bof3UpdatePanelTasks(void)
     {
-        if (g_GameMode != GAME_MODE_SHOP || !g_GfxCurrentBuffer ||
-            root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
+        const auto* tail = g_GfxOTHeads[GFX_LAYER_UI];
+        UI_PanelUpdateTasks();
+        if (g_GameMode == GAME_MODE_MENU)
+        {
+            s_panel_start = tail && tail != g_GfxOTHeads[GFX_LAYER_UI] ? nextPrim(tail) : nullptr;
+            s_panel_frame = g_FrameCount;
+            s_panel_buffer = g_GfxBufferIndex;
+        }
+    }
+
+    void Bof3MenuClip(const void* root, const void** begin, const void** end)
+    {
+        if (!g_GfxCurrentBuffer || root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
         {
             return;
         }
-        *begin = &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+        if (g_GameMode == GAME_MODE_SHOP)
+        {
+            *begin = &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+        }
+        else if (g_GameMode == GAME_MODE_MENU && s_panel_start &&
+                 g_FrameCount - s_panel_frame <= 1U && s_panel_buffer == g_GfxBufferIndex)
+        {
+            *begin = s_panel_start;
+        }
+        else
+        {
+            return;
+        }
         *end = &g_GfxCurrentBuffer->ot[GFX_LAYER_TOP];
     }
 

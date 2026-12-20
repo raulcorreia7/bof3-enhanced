@@ -43,7 +43,7 @@ extern "C"
     void NativeTextSource(std::uint32_t* file, std::uint32_t* entry);
     void SYS_Main(void);
     const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment);
-    void Bof3ShopClip(const void* root, const void** begin, const void** end);
+    void Bof3MenuClip(const void* root, const void** begin, const void** end);
     void RecordSurface(const void*, const PreciseVertex*);
     const PreciseVertex* LookupSurface(const void*);
     bool Bof3RaisedSurface(std::uint64_t name);
@@ -135,7 +135,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
             DataTables_Apply(game::InstalledModHost(), DataTables_Find(table.row));
         }
     }
-    psx::SetOrderingTableClip(&Bof3ShopClip);
+    psx::SetOrderingTableClip(&Bof3MenuClip);
     psx::SetOrderingTableWorldEnd(&Bof3WorldEnd);
     psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
     psx::SetPrimitiveOwner(&Bof3FieldOwner,
