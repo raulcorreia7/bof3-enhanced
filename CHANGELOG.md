@@ -35,6 +35,16 @@ All user-visible changes to the port. The format follows
     tests.
   - Runtime `core::Metrics` frame timing and input-to-present latency accounting at the session
     frame, present and input seams.
+  - **Gameplay Mode Presets** (`gameplay.mode_preset`): **Vanilla**, **Modern**, **Hardcore**, and
+    **Custom** at the top of **Gameplay → General**.
+  - **Combat Scaling** submenu (**Cheats → Scaling**) with diminishing-returns scaling for healing
+    INT, skill PWR, crit AGI, turn speed, and magic INT, plus deterministic Peco-inspired per-turn
+    combat HP/AP regeneration and full post-battle status ailment cleansing.
+  - **Haptics & Screen-Shake Feedback** across battle, field, minigame, and UI events with
+    anti-fatigue cooldowns and domain toggles.
+  - Dedicated **Async SPU Worker** with native PipeWire/PulseAudio sample-rate negotiation,
+    event-driven gamepad/keyboard polling, and output-capped post-processing passes
+    (`light_composite`, `field_effects`, `deband`, `fxaa`).
 
 ### Changed
 

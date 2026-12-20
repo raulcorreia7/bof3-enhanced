@@ -278,9 +278,13 @@ int Bof3ModLesson(int master, int skill)
     return s_lesson_levels[master][skill];
 }
 
+constexpr int kEncounterBlockBytes = 0x800;
+constexpr int kEncounterEnemiesOffset = 0x48;
+
 static int EncounterView(ModRecord* out, const char* name, int index)
 {
-    if (strcmp(name, "enemies") == 0 && index < (0x800 - 0x48) / ENEMY_STRIDE)
+    if (strcmp(name, "enemies") == 0 &&
+        index < (kEncounterBlockBytes - kEncounterEnemiesOffset) / ENEMY_STRIDE)
     {
         Enemy* row = &ENCOUNTER_ENEMIES[index];
         WORD("hp", row->hp);

@@ -221,7 +221,8 @@ static uint32_t DecodeClutColor(u16 entry)
     const uint32_t r8 = (r5 << 3U) | (r5 >> 2U);
     const uint32_t g8 = (g5 << 3U) | (g5 >> 2U);
     const uint32_t b8 = (b5 << 3U) | (b5 >> 2U);
-    return r8 | (g8 << 8U) | (b8 << 16U) | 0xFF000000U;
+    constexpr uint32_t kOpaqueAlphaMask = 0xFF000000U;
+    return r8 | (g8 << 8U) | (b8 << 16U) | kOpaqueAlphaMask;
 }
 
 static void CaptureAndUploadSettingsArt(void)

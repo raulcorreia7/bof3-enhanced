@@ -112,10 +112,11 @@ bool Bof3FortifyEncounter(unsigned percent)
             bonus = 1;
         }
         // Both retail HP fields are unsigned halfwords, including the unbuffed base.
+        constexpr unsigned kMaxBattlerHp = 0xFFFFU;
         unsigned hp = enemy->hp + bonus;
-        if (hp > 0xFFFF)
+        if (hp > kMaxBattlerHp)
         {
-            hp = 0xFFFF;
+            hp = kMaxBattlerHp;
         }
         changed |= hp > enemy->hp;
         enemy->hp = enemy->stats.max_hp = enemy->base.max_hp = (u16)hp;
