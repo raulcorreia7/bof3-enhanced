@@ -66,6 +66,15 @@ class PackSet
 {
 public:
     void Add(std::unique_ptr<const PackArchive> pack);
+
+    // A media subsystem can retain just the validated archives it consumes.
+    [[nodiscard]] std::span<const std::shared_ptr<const PackArchive>> Archives() const noexcept
+    {
+        return m_packs;
+    }
+
+    // Related assets such as a texture and its masks must come from the same archive.
+    [[nodiscard]] const PackArchive* Resolve(std::string_view path) const;
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;
     [[nodiscard]] std::optional<std::vector<std::byte>> ReadAll(std::string_view path,
                                                                 std::size_t limit) const;
@@ -73,7 +82,6 @@ public:
                                                   std::span<std::byte> out) const;
 
 private:
-    [[nodiscard]] const PackArchive* Resolve(std::string_view path) const;
-    std::vector<std::unique_ptr<const PackArchive>> m_packs;
+    std::vector<std::shared_ptr<const PackArchive>> m_packs;
 };
 } // namespace engine

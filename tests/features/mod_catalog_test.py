@@ -17,15 +17,17 @@ THEME_SOURCE = "color = 1"
 TEXTURES = 'api_version = 1\nid = "zulu"\nname = "Textures"\ntextures = true\n'
 RENDER = "media/render/8x12-0123456789abcdef.png"
 MASK = "media/brightmaps/8x12-0123456789abcdef.png"
+COVERAGE = "media/coverage/8x12-0123456789abcdef.png"
+ITEM = "media/items/0/1.png"
 
 
-def png(value: int, width: int = 8, color: int = 0, depth: int = 8) -> bytes:
+def png(value: int, width: int = 8, color: int = 0, depth: int = 8, height: int = 12) -> bytes:
     def chunk(tag: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
-    header = struct.pack(">IIBBBBB", width, 12, depth, color, 0, 0, 0)
-    stride = width * (3 if color == 2 else 1) * (depth // 8)
-    pixels = (b"\0" + bytes([value]) * stride) * 12
+    header = struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, 0)
+    stride = width * {0: 1, 2: 3, 6: 4}[color] * (depth // 8)
+    pixels = (b"\0" + bytes([value]) * stride) * height
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
@@ -35,7 +37,21 @@ def png(value: int, width: int = 8, color: int = 0, depth: int = 8) -> bytes:
 
 
 def texture_packs(root: Path) -> None:
+    icons = {
+        f"media/items/{category}/{item}.png": png(255, width=32, height=32, color=6)
+        for category, item in enumerate([91, 82, 67, 51, 15])
+    }
     for folder, files in [
+        ("icons", icons),
+        ("recolored", {**icons, "media/items/0/91.png": png(128, width=32, height=32, color=6)}),
+        ("covered", {RENDER: b"png-data", MASK: png(255), COVERAGE: png(128, width=32, height=48)}),
+        (
+            "raw-covered",
+            {
+                RENDER.replace(".png", ".rgba"): bytes(32 * 48 * 4),
+                COVERAGE: png(255, width=32, height=48),
+            },
+        ),
         ("render", {RENDER: b"png-data"}),
         ("dark", {RENDER: b"png-data", MASK: png(0)}),
         ("lit", {RENDER: b"png-data", MASK: png(255)}),
@@ -103,7 +119,68 @@ def bundle_packs(root: Path) -> None:
     )
 
 
+def invalid_icons(reject: Callable[..., None]) -> None:
+    icon = png(255, width=32, height=32, color=6)
+    for i, key in enumerate(
+        [
+            "0/0",
+            "0/01",
+            "00/1",
+            "5/1",
+            "0/92",
+            "1/83",
+            "2/68",
+            "3/52",
+            "4/16",
+            "0/-1",
+            "0/1a",
+            "0/1/1",
+            "1",
+            "0/4294967297",
+        ]
+    ):
+        reject(f"item-name{i}", TEXTURES, **{f"media/items/{key}.png": icon})
+    for i, payload in enumerate(
+        [
+            icon[:33],
+            png(1, width=32, height=32),
+            png(1, width=32, height=32, color=2),
+            png(1, width=32, height=32, color=6, depth=16),
+            png(1, width=31, height=32, color=6),
+            png(1, width=32, height=33, color=6),
+        ]
+    ):
+        reject(f"item{i}", TEXTURES, **{ITEM: payload})
+    reject("item-raw", TEXTURES, **{ITEM.replace(".png", ".rgba"): icon})
+    reject("item-theme", MANIFEST, **{THEME_FILE: THEME_SOURCE, ITEM: icon})
+
+
+def invalid_coverage(reject: Callable[..., None]) -> None:
+    mask = png(128, width=32, height=48)
+    for i, payload in enumerate(
+        [
+            mask[:33],
+            png(1),
+            png(1, width=33, height=48),
+            png(1, width=32, height=47),
+            png(1, width=32, height=48, color=6),
+            png(1, width=32, height=48, depth=16),
+        ]
+    ):
+        reject(f"coverage{i}", TEXTURES, **{RENDER: b"png-data", COVERAGE: payload})
+    reject("coverage-only", TEXTURES, **{COVERAGE: mask})
+    reject("coverage-theme", MANIFEST, **{THEME_FILE: THEME_SOURCE, COVERAGE: mask})
+    reject(
+        "coverage-name", TEXTURES, **{RENDER: b"png-data", COVERAGE.replace("0123", "ffff"): mask}
+    )
+    reject(
+        "coverage-raw", TEXTURES, **{RENDER: b"png-data", COVERAGE.replace(".png", ".rgba"): mask}
+    )
+
+
 def invalid_texture_packs(reject: Callable[..., None]) -> None:
+    invalid_icons(reject)
+    invalid_coverage(reject)
     for i, payload in enumerate(
         [b"", b"png-data", png(1)[:33], png(1, width=9), png(1, color=2), png(1, depth=16)]
     ):

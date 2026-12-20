@@ -296,7 +296,7 @@ std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_
 
 void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 {
-    m_packs.push_back(std::move(pack));
+    m_packs.emplace_back(std::move(pack));
 }
 
 const PackArchive* PackSet::Resolve(std::string_view path) const
