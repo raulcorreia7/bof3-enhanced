@@ -20,6 +20,23 @@ float interleavedGradientNoise(vec2 p)
     return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715))));
 }
 
+// See the reserved LightMask coverage codes in psx.frag.glsl.
+bool authoredEmission(float coverage)
+{
+    int code = int(coverage * 255.0 + 0.5);
+    return (code >= 26 && code < 64) || (code >= 184 && code <= 206) || code == 241 || code == 254;
+}
+
+float actorHeight(float tag)
+{
+    int code = int(tag * 255.0 + 0.5);
+    if (code < 64)
+        return float(code - 26);
+    if (code >= 184 && code <= 206)
+        return float(code - 184 + 38);
+    return tag * 128.0 - 32.0;
+}
+
 vec3 srgbToLinear(vec3 c)
 {
     return pow(clamp(c, 0.0, 1.0), vec3(2.2));
@@ -146,7 +163,7 @@ float contact(vec2 p, int flags, vec2 radMax, vec2 invRadSize)
             }
             else if (tag <= 0.9)
             {
-                float height = tag * 128.0 - 32.0;
+                float height = actorHeight(tag);
                 float bandLo = 0.55 + 1.0 * fracH;
                 float bandHi = 2.4 + 2.4 * fracH;
                 rayCov += (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff;
@@ -203,7 +220,7 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
             else if (d.y <= 0.1)
             {
                 // 2D character sprite: only feet/ankles (height <= 5px) ground onto floor below.
-                float height = tag * 128.0 - 32.0;
+                float height = actorHeight(tag);
                 float footWeight = 1.0 - smoothstep(0.0, 5.0, height);
                 shade += 0.052 * w * footWeight;
             }
@@ -228,6 +245,8 @@ vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
             break;
         float peak = max(tap.r, max(tap.g, tap.b));
         float emitGate = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
+        if (authoredEmission(tap.a))
+            emitGate = 1.0;
         scatter += visibility * srgbToLinear(tap.rgb) * emitGate * battleAtten;
         float luma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
         visibility *= smoothstep(0.02, 0.14, luma) * (tap.a < 0.9 ? 0.52 : 0.90);

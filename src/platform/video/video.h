@@ -26,6 +26,8 @@ struct TextureSourceInfo
     int page_y = 0;
     int bpp = 0;
     std::uint16_t clut = 0;
+    // When true on return, alpha bits 0..6 carry emission and bit 7 retains PS1 STP.
+    bool* authored_brightmap = nullptr;
 };
 
 class ITextureSource

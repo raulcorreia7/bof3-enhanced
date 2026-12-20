@@ -3,6 +3,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "engine/localization.h"
+#include "engine/media/image_decode.h"
 #include "engine/pack_archive.h"
 #include "features/mods/v1/manifest.h"
 #include <picosha2.h>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -31,6 +33,8 @@ namespace
 constexpr std::size_t kManifestLimit = 64UZ * 1024;
 constexpr std::size_t kDocumentLimit = 64UZ * 1024;
 constexpr std::size_t kNameLimit = 128;
+constexpr std::string_view kRenderPrefix = "media/render/";
+constexpr std::string_view kBrightmapPrefix = "media/brightmaps/";
 constexpr std::string_view kLocalizationAsset = "assets/localization.toml";
 
 std::set<std::filesystem::path> Candidates(const std::filesystem::path& directory,
@@ -186,31 +190,72 @@ bool TextureFileName(std::string_view name) noexcept
                                { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
+// A mask describes one native page. It must travel with the art whose texels it lights.
+bool ValidBrightmap(const PackArchive& pack, std::string_view name,
+                    std::span<const std::uint8_t> bytes)
+{
+    constexpr std::size_t kPngDepthOffset = 24;
+    constexpr std::size_t kPngColorTypeOffset = 25;
+    constexpr std::uint8_t kGrayDepth = 8;
+    constexpr int kPageExtent = 256;
+    constexpr std::string_view kSignature = "\x89PNG\r\n\x1a\n";
+    const std::string_view encoded(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (!name.ends_with(".png") || bytes.size() <= kPngColorTypeOffset ||
+        !encoded.starts_with(kSignature) || bytes[kPngDepthOffset] != kGrayDepth ||
+        bytes[kPngColorTypeOffset] != 0)
+    {
+        return false;
+    }
+    const auto key = name.substr(0, name.rfind('.'));
+    const auto render = std::format("{}{}", kRenderPrefix, key);
+    if (!pack.FileSize(render + ".png") && !pack.FileSize(render + ".rgba"))
+    {
+        return false;
+    }
+    const auto image =
+        media::DecodeRgba(bytes, {.max_width = kPageExtent, .max_height = kPageExtent});
+    return image && key.starts_with(std::format("{}x{}-", image->width, image->height));
+}
+
+bool HashTextureFile(const PackArchive& pack, std::string_view path, bool mask,
+                     picosha2::hash256_one_by_one& hasher)
+{
+    constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
+    const auto name = path.substr(mask ? kBrightmapPrefix.size() : kRenderPrefix.size());
+    if (!TextureFileName(name))
+    {
+        return false;
+    }
+    const auto bytes = pack.ReadAll(path, mask ? kMaxEncodedPngBytes : kArchiveLimit);
+    if (!bytes || bytes->empty())
+    {
+        return false;
+    }
+    const auto* raw = reinterpret_cast<const std::uint8_t*>(bytes->data());
+    if (mask && !ValidBrightmap(pack, name, {raw, bytes->size()}))
+    {
+        return false;
+    }
+    hasher.process(path.begin(), path.end());
+    hasher.process(raw, raw + bytes->size());
+    return true;
+}
+
 bool ReadTextures(const PackArchive& pack, ModPack& mod)
 {
-    constexpr std::string_view kPrefix = "media/render/";
-    constexpr std::size_t kMaxPayload = 64UZ * 1024UZ * 1024UZ;
     picosha2::hash256_one_by_one hasher;
     bool any = false;
     for (const auto path : pack.Files())
     {
-        if (!path.starts_with(kPrefix))
+        const bool mask = path.starts_with(kBrightmapPrefix);
+        if (!mask && !path.starts_with(kRenderPrefix))
         {
             continue;
         }
-        const auto name = path.substr(kPrefix.size());
-        if (!TextureFileName(name))
+        if (!HashTextureFile(pack, path, mask, hasher))
         {
             return false;
         }
-        const auto bytes = pack.ReadAll(path, kMaxPayload);
-        if (!bytes || bytes->empty())
-        {
-            return false;
-        }
-        hasher.process(path.begin(), path.end());
-        const auto* raw = reinterpret_cast<const unsigned char*>(bytes->data());
-        hasher.process(raw, raw + bytes->size());
         any = true;
     }
     if (!any)
@@ -537,6 +582,12 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         return {};
     }
     auto* single = std::get_if<modding::v1::PackManifest>(&*manifest);
+    if ((!single || !single->textures) &&
+        std::ranges::any_of(pack->Files(), [](std::string_view file)
+                            { return file.starts_with(kBrightmapPrefix); }))
+    {
+        return {};
+    }
     if (single)
     {
         if (accept == CatalogFile::Bundle)

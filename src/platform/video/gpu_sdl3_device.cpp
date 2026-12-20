@@ -1088,7 +1088,7 @@ void PrepareLightPipeline(PostPassResource& slot)
         const auto vs =
             CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
         const auto fs =
-            CreateSpvShader({kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+            CreateSpvShader({kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
         if (!vs || !fs)
         {
             return;
