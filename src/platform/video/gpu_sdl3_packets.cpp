@@ -83,13 +83,25 @@ int ParsePolygonVertices(const GpuPacketWord* packets, int max_len, const Polygo
     return at;
 }
 
+constexpr int kMaxCellSize = 32;
+constexpr std::int16_t kUvWrapHalf = 128;
+
+bool MayWrapAxisUv(std::int16_t first, std::int16_t low, std::int16_t high) noexcept
+{
+    // An increasing range is an atlas strip even if projected onto a tiny quad.
+    // Inferno's 64 -> 255 covers 191 flame rows. Wrapping to 320 -> 255 instead
+    // samples the unrelated top of the atlas. Mirrored sprite cells are the
+    // exception: up to 32 texels, with an exclusive -1 encoded as 255.
+    const bool mirrored_cell = high == static_cast<std::int16_t>(kByteMask) && low < kMaxCellSize;
+    return high - low > kUvWrapHalf && (first != low || mirrored_cell);
+}
+
 void UnwrapAxisUv(std::array<GpuVertex, kQuadVertices>& verts, std::size_t n_verts,
                   std::int16_t GpuVertex::* uv_member, std::int16_t GpuVertex::* pos_member,
                   std::int16_t& uv_min, std::int16_t& uv_max)
 {
     constexpr std::int16_t kUvWrapPeriod = 256;
-    constexpr std::int16_t kUvWrapHalf = 128;
-    if (uv_max - uv_min <= kUvWrapHalf)
+    if (!MayWrapAxisUv(verts[0].*uv_member, uv_min, uv_max))
     {
         return;
     }
@@ -154,7 +166,6 @@ bool ProjectedCellAxis(int pixels, int texels) noexcept
     // Area_DrawObjectSprite uses 8, 16, 24 or 32 texels per cell axis. Beyond
     // 1.875x it clips the last UV, so the trailing coordinate is no longer exclusive.
     constexpr int kCellUnit = 8;
-    constexpr int kMaxCellSize = 32;
     constexpr int kMaxProjectedUnit = 15;
     return texels > 0 && texels <= kMaxCellSize && texels % kCellUnit == 0 &&
            pixels * kCellUnit <= texels * kMaxProjectedUnit;

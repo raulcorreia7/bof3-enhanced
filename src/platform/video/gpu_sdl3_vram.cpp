@@ -116,6 +116,45 @@ void ResetMotionTargets(FieldMotion& motion, unsigned width, unsigned scale,
     motion.scale = scale;
 }
 
+void QueueMsaaSeed(SDL_GPUTexture* resolved, SDL_GPUTexture* msaa, unsigned width, unsigned height,
+                   SDL_Rect& dirty, bool pending, const SDL_Rect& area)
+{
+    if (msaa == nullptr)
+    {
+        return;
+    }
+    // A clear and a distant palette upload can bracket a live display page. Until resolve,
+    // the pixels between those writes are newer in the multisample target.
+    if (pending && dirty.w > 0 && dirty.h > 0)
+    {
+        const SDL_Rect bounds = UnionRect(dirty, area);
+        SDL_Rect overlap{};
+        const int shared =
+            SDL_GetRectIntersection(&dirty, &area, &overlap) ? overlap.w * overlap.h : 0;
+        if (bounds.w * bounds.h > dirty.w * dirty.h + area.w * area.h - shared)
+        {
+            SeedMsaaTargetRect(AcquireCmd(), resolved, msaa, width, height, dirty);
+        }
+    }
+    MarkMsaaDirtyRect(dirty, area);
+}
+
+void QueueDisplaySeed(const SDL_Rect& area)
+{
+    auto& targets = ActiveGpu().targets;
+    const unsigned scale = ActiveRenderScale();
+    QueueMsaaSeed(targets.display_nx.Get(), targets.msaa_target.Get(), kVramWidth * scale,
+                  kVramHeight * scale, targets.msaa_dirty_rect, targets.msaa_needs_resolve, area);
+}
+
+void QueueWideSeed(const SDL_Rect& area)
+{
+    auto& targets = ActiveGpu().targets;
+    QueueMsaaSeed(targets.wide_target.Get(), targets.wide_msaa_target.Get(), targets.wide_target_w,
+                  targets.wide_target_h, targets.wide_msaa_dirty_rect,
+                  targets.wide_msaa_needs_resolve, area);
+}
+
 void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
     auto& gpu = ActiveGpu();
@@ -161,7 +200,9 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         ScaleRect(WideScissorRect(area, psx::WidescreenHostExtraCols()), scale);
     FillTargetRect(motion.target.Get(), width * scale, kWideBaseHeight * scale, clear_rect, r, g,
                    b);
-    MarkMsaaDirtyRect(motion.msaa_dirty_rect, motion.msaa_target ? clear_rect : SDL_Rect{});
+    QueueMsaaSeed(motion.target.Get(), motion.msaa_target.Get(), width * scale,
+                  kWideBaseHeight * scale, motion.msaa_dirty_rect, motion.msaa_needs_resolve,
+                  clear_rect);
 }
 
 GpuSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
@@ -1725,8 +1766,7 @@ extern "C"
             const SDL_Rect scaled = ScaleRect(area, rs);
             FillTargetRect(ActiveGpu().targets.display_nx.Get(), kVramWidth * rs, kVramHeight * rs,
                            scaled, r5, g5, b5);
-            MarkMsaaDirtyRect(ActiveGpu().targets.msaa_dirty_rect,
-                              ActiveGpu().targets.msaa_target ? scaled : SDL_Rect{});
+            QueueDisplaySeed(scaled);
         }
         if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) && EnsureWideTarget())
         {
@@ -1735,8 +1775,7 @@ extern "C"
                 ScaleRect(wide_area, ActiveGpu().targets.wide_target_scale);
             FillTargetRect(ActiveGpu().targets.wide_target.Get(), ActiveGpu().targets.wide_target_w,
                            ActiveGpu().targets.wide_target_h, scaled_wide, r5, g5, b5);
-            MarkMsaaDirtyRect(ActiveGpu().targets.wide_msaa_dirty_rect,
-                              ActiveGpu().targets.wide_msaa_target ? scaled_wide : SDL_Rect{});
+            QueueWideSeed(scaled_wide);
         }
     }
 
@@ -1801,10 +1840,7 @@ extern "C"
             const SDL_Rect scaled = ScaleRect(area, ActiveRenderScale());
             BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.display_nx.Get(), scaled,
                         false);
-            if (gpu.targets.msaa_target)
-            {
-                MarkMsaaDirtyRect(gpu.targets.msaa_dirty_rect, scaled);
-            }
+            QueueDisplaySeed(scaled);
         }
         if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) && EnsureWideTarget())
         {
@@ -1813,10 +1849,7 @@ extern "C"
             const SDL_Rect scaled_wide = ScaleRect(wide_dst, gpu.targets.wide_target_scale);
             BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.wide_target.Get(), scaled_wide,
                         false);
-            if (gpu.targets.wide_msaa_target)
-            {
-                MarkMsaaDirtyRect(gpu.targets.wide_msaa_dirty_rect, scaled_wide);
-            }
+            QueueWideSeed(scaled_wide);
         }
     }
 
