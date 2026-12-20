@@ -1886,8 +1886,8 @@ extern "C"
         {
             return cmd;
         }
-        // PrepareBatchTexScaleRuns only splits the command buffer if a cold-cache upscale miss
-        // actually requires a copy/compute pass, keeping 100% cache-hit frames in one submit.
+        // A texture miss uploads to scratch or a new cache entry. Keep these passes and
+        // their consuming draws in one submission so the upload rings remain in scope.
         PrepareBatchTexScaleRuns(cmd);
         return cmd;
     }
