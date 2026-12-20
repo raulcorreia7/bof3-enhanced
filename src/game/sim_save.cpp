@@ -1,23 +1,34 @@
 #include "sim_save.h"
 
+#include <cstdint>
+
 extern "C"
 {
+#include "game/character.h"
+#include "game/records.h"
+
 #include "engine/state/battle/battle.h"
 #include "engine/state/mode/mode.h"
+#include "match/bss_aliases.h"
 #include "menu/gameui.h"
+#include "menu/inventory.h"
 #include "menu/save_data.h"
 #include "scenario/state.h"
+
+#include <platform/native/types.h>
+// NOLINTNEXTLINE(misc-include-cleaner)
 #include "sys/sched.h"
 }
 
+#include <cstring>
 #include <libetc.h>
-#include <string.h>
 
 enum
 {
     kInvCategoryCount = 4,
     kPartySlotEmpty = 0xFF,
     kMaxItemStack = 99,
+    kMaxLevel = 99,
     kMaxClockHours = 99,
     kMaxClockMinSec = 59,
     kMaxClockTicks = 29,
@@ -49,16 +60,16 @@ void Bof3SimApplyCharacterLevels(int level)
     {
         clamped = 1;
     }
-    else if (level > 99)
+    else if (level > kMaxLevel)
     {
-        clamped = 99;
+        clamped = kMaxLevel;
     }
     else
     {
         clamped = (u8)level;
     }
 
-    is_max = clamped >= 99;
+    is_max = clamped >= kMaxLevel;
     hp = is_max ? kMaxHp : kMinHp;
     ap = is_max ? kMaxAp : kMinAp;
     stat = is_max ? kMaxStat : kMinStat;

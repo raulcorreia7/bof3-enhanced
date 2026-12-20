@@ -9,10 +9,13 @@
 
 #include "calc_abilities.h"
 #include "common/util.h"
+#include "port.h"
+
+#include <cstdint>
 
 /* Decomp macros are not visible to C++ formula code because port.h fixes C linkage for them, so
  * this bridge is the only place that reads them. */
-static const GameCanonicalCounts s_counts = {
+static const GameCanonicalCounts kCounts = {
     .growth_character_count = LEVEL_GROWTH_CHARACTER_COUNT,
     .growth_level_count = LEVEL_GROWTH_LEVEL_COUNT,
     .ability_count = ABILITY_COUNT,
@@ -23,7 +26,7 @@ static const GameCanonicalCounts s_counts = {
 
 const GameCanonicalCounts* GameCanonicalCountsGet(void)
 {
-    return &s_counts;
+    return &kCounts;
 }
 
 const void* GameCanonicalLevelGrowthTable(void)
@@ -39,12 +42,12 @@ int GameCanonicalLevelGrowthRowSize(void)
 
 int GameCanonicalAbilityCount(void)
 {
-    return s_counts.ability_count;
+    return kCounts.ability_count;
 }
 
 int GameCanonicalAbilityInfo(int ability_id, GameCanonicalAbility* out)
 {
-    if (out == 0 || ability_id < 0 || ability_id >= s_counts.ability_count)
+    if (out == nullptr || ability_id < 0 || ability_id >= kCounts.ability_count)
     {
         return 0;
     }
@@ -57,7 +60,7 @@ int GameCanonicalAbilityInfo(int ability_id, GameCanonicalAbility* out)
 
 uint32_t GameCanonicalAbilityScalingFlags(int ability_id)
 {
-    if (ability_id <= 0 || ability_id >= s_counts.ability_count)
+    if (ability_id <= 0 || ability_id >= kCounts.ability_count)
     {
         return 0U;
     }

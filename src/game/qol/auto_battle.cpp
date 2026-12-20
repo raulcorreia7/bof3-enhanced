@@ -1,24 +1,35 @@
 #include "auto_battle.h"
 
 #include "game/game.h"
-#include "game/state.h"
 
 #include "battle/records.h"
 #include "engine/input/pad/pad.h"
-#include "menu/gameui.h"
 #include "menu/panel.h"
-#include "menu/save_data.h"
-#include "slus/exports.h"
-#include "sys/sched.h"
 
-enum
+#include <algorithm>
+#include <cstdint>
+#include <game/character.h>
+#include <game/enemy.h>
+#include <game/records.h>
+#include <match/bss_aliases.h>
+#include <platform/native/types.h>
+
+extern "C"
+{
+#include <common/util.h>
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "sys/sched.h"
+}
+
+enum : std::uint8_t
 {
     // g_BattleCommandStepHandlers and g_BattleRunCommandSubStepHandlers in battle/03.
     kReadCommandMenu = 2,
     kRunCommand = 4,
     kAutoCommand = 5,
     kClosePanel = 2,
-    kEventBlocksCommands = 2
+    kEventBlocksCommands = 2,
+    kSecondaryPanelSlot = 3
 };
 
 bool Bof3AtBattleEntrance(void)
@@ -27,7 +38,7 @@ bool Bof3AtBattleEntrance(void)
            g_Battle.phase.mode == BATTLE_MODE_ENTRANCE;
 }
 
-static bool FirstCommandMenu(void)
+static bool FirstCommandMenu()
 {
     // Mirror Battle_Update's modal guards. Only the first party member's menu is eligible.
     return g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate <= kBattleUpdateStep &&
@@ -63,13 +74,14 @@ bool Bof3StartAutoBattle(void)
     // Follow Battle_ReadCommandMenu's confirm transition. The next game tick runs
     // Battle_ArmCommands, including its item handling, sound loading and normal cancel path.
     g_UIPanelTasks[2].state = kClosePanel;
-    g_UIPanelTasks[3].state = kClosePanel;
+    g_UIPanelTasks[kSecondaryPanelSlot].state = kClosePanel;
     g_Battle.panel_slot = kAutoCommand;
     g_Battle.phase.step = kRunCommand;
     g_Battle.phase.sub_step = kAutoCommand;
     return true;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool Bof3FortifyEncounter(unsigned percent)
 {
     if (!Bof3CanAutoBattle() || g_Battle.round != 1 || g_Battle.boss_flags ||
@@ -77,15 +89,12 @@ bool Bof3FortifyEncounter(unsigned percent)
     {
         return false;
     }
-    if (percent > 100)
-    {
-        percent = 100;
-    }
+    percent = std::min<unsigned int>(percent, PERCENT_FULL);
 
     // Validate the entire encounter before writing, including a previous fortification.
-    for (unsigned i = 0; i < ENCOUNTER_ENEMY_COUNT; ++i)
+    for (auto& enemy_battler : g_BattleEnemyBattlers)
     {
-        const EnemyBattler* enemy = &g_BattleEnemyBattlers[i];
+        const EnemyBattler* enemy = &enemy_battler;
         if (!enemy->header.flags || !enemy->hp || (enemy->status & STATUS_KO))
         {
             continue;
@@ -99,14 +108,14 @@ bool Bof3FortifyEncounter(unsigned percent)
     }
 
     bool changed = false;
-    for (unsigned i = 0; i < ENCOUNTER_ENEMY_COUNT; ++i)
+    for (auto& enemy_battler : g_BattleEnemyBattlers)
     {
-        EnemyBattler* enemy = &g_BattleEnemyBattlers[i];
+        EnemyBattler* enemy = &enemy_battler;
         if (!enemy->header.flags || !enemy->hp || (enemy->status & STATUS_KO))
         {
             continue;
         }
-        unsigned bonus = enemy->hp * percent / 100;
+        unsigned bonus = enemy->hp * percent / PERCENT_FULL;
         if (bonus == 0)
         {
             bonus = 1;
@@ -114,10 +123,7 @@ bool Bof3FortifyEncounter(unsigned percent)
         // Both retail HP fields are unsigned halfwords, including the unbuffed base.
         constexpr unsigned kMaxBattlerHp = 0xFFFFU;
         unsigned hp = enemy->hp + bonus;
-        if (hp > kMaxBattlerHp)
-        {
-            hp = kMaxBattlerHp;
-        }
+        hp = std::min(hp, kMaxBattlerHp);
         changed |= hp > enemy->hp;
         enemy->hp = enemy->stats.max_hp = enemy->base.max_hp = (u16)hp;
     }

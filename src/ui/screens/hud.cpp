@@ -3,6 +3,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
+#include "engine/settings/video_settings.h"
 #include "platform/input/touch_pad.h"
 #include "runtime/gameplay.h"
 #include "ui/screens/views.h"
@@ -661,7 +662,7 @@ void DrawInputDisplay(const ui::Canvas& c, const HudScene& s, ui::Placer& placer
                         (kPadWidth + (kInputPad * kDouble));
     const float fit_h = (c.Frame().Safe().H() - (margin * kDouble) - (box_inset * kDouble)) /
                         (kInputHeight + (kInputPad * kDouble));
-    const float unit = std::max(1.0F, std::min(base_unit, std::min(fit_w, fit_h)));
+    const float unit = std::max(1.0F, std::min({base_unit, fit_w, fit_h}));
     const float pad = std::max(unit * kInputPad, box_inset);
     const Rect r = placer.Place(
         ui::Anchor::BottomRight,

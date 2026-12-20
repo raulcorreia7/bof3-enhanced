@@ -1,11 +1,14 @@
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <utility>
 
 extern "C"
 {
 #include "console/gpu/scene.h"
 #include "game/game.h"
+#include "game/port.h"
 #include "game/state.h"
 
 #include "area/area.h"
@@ -14,16 +17,42 @@ extern "C"
 #include "engine/area/map/map.h"
 #include "engine/state/mode/mode.h"
 #include "gfx/prim.h"
-#include "hooks/hooks.h"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
 #include "precision.h"
 #include "qol/auto_battle.h"
 #include "slus/data.h"
 #include "slus/exports.h"
+#include "sys/actor.h"
 #include "sys/cd.h"
+#include "sys/math.h"
 #include "sys/sched.h"
 #include "world_state.h"
+
+#include <common/util.h>
+#include <engine/emi/loader/emi.h>
+#include <engine/sys/boot/boot.h>
+#include <game/character.h>
+#include <hooks/runtime.h>
+#include <libgpu.h>
+#include <libsnd.h>
+#include <match/bss_aliases.h>
+#include <menu/panel.h>
+#include <platform/config.h>
+#include <platform/mem.h>
+#include <platform/native/mem.h>
+#include <platform/native/types.h>
+#include <scenario/state.h>
+
+    constexpr unsigned kNibbleBits = 4U;
+    constexpr std::size_t kSetupConditionBytes = 3U;
+    constexpr std::size_t kQuadCornerCount = 4U;
+    constexpr std::size_t kQuadCornerLast = kQuadCornerCount - 1U;
+    constexpr unsigned kHalfWordBits = 16U;
+    constexpr unsigned kOwnerAnchorWord = 3U;
+    constexpr unsigned kOwnerFlagsWord = 4U;
+    constexpr u32 kMaxWeatherFrameDelta = 8U;
+    constexpr double kPitchScreenScale = 180.0;
 
     // A record may contain 0xff operands. Only an opcode at a record boundary
     // can terminate a stream. Carry any partial record into the next region.
@@ -38,11 +67,11 @@ extern "C"
             }
             if (op < AREA_SETUP_CONTROL_IF)
             {
-                *offset += s_ScriptOpcodeLengths[op >> 4];
+                *offset += s_ScriptOpcodeLengths[op >> kNibbleBits];
             }
             else if (op == AREA_SETUP_CONTROL_IF || op == AREA_SETUP_CONTROL_IF_NOT)
             {
-                *offset += 3;
+                *offset += kSetupConditionBytes;
             }
             else if (op == AREA_SETUP_CONTROL_IF_CHAIN || op == AREA_SETUP_CONTROL_CHAIN_ELSE_IF ||
                      op == AREA_SETUP_CONTROL_SET_SCENARIO_ID_BYTE)
@@ -58,7 +87,8 @@ extern "C"
         return 0;
     }
 
-    static SceneEnvironment FieldRegion(void)
+    // NOLINTNEXTLINE(readability-function-size)
+    static SceneEnvironment FieldRegion()
     {
         if (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
         {
@@ -228,7 +258,7 @@ extern "C"
         }
     }
 
-    typedef struct FieldWeatherState
+    using FieldWeatherState = struct FieldWeatherState
     {
         uint32_t last_frame;
         uint32_t clock_tick;
@@ -247,7 +277,7 @@ extern "C"
         double accum_x;
         double accum_y;
         double accum_yaw;
-    } FieldWeatherState;
+    };
 
     static FieldWeatherState s_weather_state;
 
@@ -258,17 +288,18 @@ extern "C"
                region == SceneWater;
     }
 
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
     static void UpdateWeatherAndClock(FieldEnvironment* env, int paused, int has_camera)
     {
-        const double kPi2 = 6.283185307179586;
-        const double kYawWrapLimit = kPi2 * 512.0;
-        const double kYawWrapStep = kPi2 * 256.0;
-        const double kFocal = 1000.0;
-        const double kDefaultDepth = 4500.0;
-        const double kMinDepth = 512.0;
-        const double kFixedScale = 1.0 / 4096.0;
-        const double kScrollToGte = 1.0 / 512.0;
-        const double kMaxWorldStep = 4096.0;
+        const double k_pi2 = 6.283185307179586;
+        const double k_yaw_wrap_limit = k_pi2 * 512.0;
+        const double k_yaw_wrap_step = k_pi2 * 256.0;
+        const double k_focal = 1000.0;
+        const double k_default_depth = 4500.0;
+        const double k_min_depth = 512.0;
+        const double k_fixed_scale = 1.0 / 4096.0;
+        const double k_scroll_to_gte = 1.0 / 512.0;
+        const double k_max_world_step = 4096.0;
         const uint32_t frame = g_FrameCount;
         const int same_area =
             s_weather_state.valid && s_weather_state.last_area == g_GameArea.area_id;
@@ -280,10 +311,10 @@ extern "C"
             s_weather_state.accum_x = 0.0;
             s_weather_state.accum_y = 0.0;
             s_weather_state.accum_yaw =
-                (double)(g_AreaCamera.angle.vz & 4095) * (kPi2 * kFixedScale);
+                (double)(g_AreaCamera.angle.vz & ANGLE_MASK) * (k_pi2 * k_fixed_scale);
         }
 
-        if (dt > 0U && dt <= 8U)
+        if (dt > 0U && dt <= kMaxWeatherFrameDelta)
         {
             if (RegionIsOutdoor(env->region) && !paused)
             {
@@ -297,52 +328,52 @@ extern "C"
                 const double dc_y = (double)(s32)(g_AreaCamera.y - s_weather_state.cam_y) * 0.5;
                 const double ds_x =
                     -(double)(g_AreaCamera.scroll_x.fixed - s_weather_state.scroll_x) *
-                    kScrollToGte;
+                    k_scroll_to_gte;
                 const double ds_y =
                     -(double)(g_AreaCamera.scroll_y.fixed - s_weather_state.scroll_y) *
-                    kScrollToGte;
+                    k_scroll_to_gte;
                 const int use_scroll = g_GameArea.area_id == AREA_ID_DESERT_OF_DEATH_MAP;
                 const double dx_w = use_scroll ? ds_x : dc_x;
                 const double dy_w = use_scroll ? ds_y : dc_y;
                 const double dz_w =
                     (double)(g_AreaCamera.height - s_weather_state.cam_height) * 0.5;
-                if (dx_w >= -kMaxWorldStep && dx_w <= kMaxWorldStep && dy_w >= -kMaxWorldStep &&
-                    dy_w <= kMaxWorldStep && dz_w >= -kMaxWorldStep && dz_w <= kMaxWorldStep)
+                if (dx_w >= -k_max_world_step && dx_w <= k_max_world_step &&
+                    dy_w >= -k_max_world_step && dy_w <= k_max_world_step &&
+                    dz_w >= -k_max_world_step && dz_w <= k_max_world_step)
                 {
-                    const double m00 = (double)g_AreaCamera.matrix.m[0][0] * kFixedScale;
-                    const double m01 = (double)g_AreaCamera.matrix.m[0][1] * kFixedScale;
-                    const double m02 = (double)g_AreaCamera.matrix.m[0][2] * kFixedScale;
-                    const double m10 = (double)g_AreaCamera.matrix.m[1][0] * kFixedScale;
-                    const double m11 = (double)g_AreaCamera.matrix.m[1][1] * kFixedScale;
-                    const double m12 = (double)g_AreaCamera.matrix.m[1][2] * kFixedScale;
-                    const double dcam_x = m00 * dx_w + m01 * dy_w + m02 * dz_w +
+                    const double m00 = (double)g_AreaCamera.matrix.m[0][0] * k_fixed_scale;
+                    const double m01 = (double)g_AreaCamera.matrix.m[0][1] * k_fixed_scale;
+                    const double m02 = (double)g_AreaCamera.matrix.m[0][2] * k_fixed_scale;
+                    const double m10 = (double)g_AreaCamera.matrix.m[1][0] * k_fixed_scale;
+                    const double m11 = (double)g_AreaCamera.matrix.m[1][1] * k_fixed_scale;
+                    const double m12 = (double)g_AreaCamera.matrix.m[1][2] * k_fixed_scale;
+                    const double dcam_x = (m00 * dx_w) + (m01 * dy_w) + (m02 * dz_w) +
                                           (double)(g_AreaCameraOffsetX - s_weather_state.off_x);
-                    const double dcam_y = m10 * dx_w + m11 * dy_w + m12 * dz_w +
+                    const double dcam_y = (m10 * dx_w) + (m11 * dy_w) + (m12 * dz_w) +
                                           (double)(g_AreaCameraOffsetY - s_weather_state.off_y);
                     // True target depth in Camera_Update is 0x1194 + offset_z (matrix.t[2] includes
                     // the large rotated view origin offset and varies wildly with yaw/position).
-                    double z = kDefaultDepth + (double)g_AreaCameraOffsetZ;
-                    if (z < kMinDepth)
-                    {
-                        z = kMinDepth;
-                    }
-                    const double proj = kFocal / z;
+                    double z = k_default_depth + (double)g_AreaCameraOffsetZ;
+                    z = std::max(z, k_min_depth);
+                    const double proj = k_focal / z;
                     const int dyaw_u =
-                        ((g_AreaCamera.angle.vz - s_weather_state.yaw + 2048) & 4095) - 2048;
+                        ((g_AreaCamera.angle.vz - s_weather_state.yaw + ANGLE_180) & ANGLE_MASK) -
+                        ANGLE_180;
                     const int dpitch_u =
-                        ((g_AreaCamera.angle.vx - s_weather_state.pitch + 2048) & 4095) - 2048;
-                    const double dyaw = (double)dyaw_u * (kPi2 * kFixedScale);
-                    const double dpitch = (double)dpitch_u * (kPi2 * kFixedScale);
+                        ((g_AreaCamera.angle.vx - s_weather_state.pitch + ANGLE_180) & ANGLE_MASK) -
+                        ANGLE_180;
+                    const double dyaw = (double)dyaw_u * (k_pi2 * k_fixed_scale);
+                    const double dpitch = (double)dpitch_u * (k_pi2 * k_fixed_scale);
                     s_weather_state.accum_x += dcam_x * proj;
-                    s_weather_state.accum_y += dcam_y * proj + dpitch * 180.0;
+                    s_weather_state.accum_y += dcam_y * proj + dpitch * kPitchScreenScale;
                     s_weather_state.accum_yaw += dyaw;
-                    while (s_weather_state.accum_yaw > kYawWrapLimit)
+                    while (s_weather_state.accum_yaw > k_yaw_wrap_limit)
                     {
-                        s_weather_state.accum_yaw -= kYawWrapStep;
+                        s_weather_state.accum_yaw -= k_yaw_wrap_step;
                     }
-                    while (s_weather_state.accum_yaw < -kYawWrapLimit)
+                    while (s_weather_state.accum_yaw < -k_yaw_wrap_limit)
                     {
-                        s_weather_state.accum_yaw += kYawWrapStep;
+                        s_weather_state.accum_yaw += k_yaw_wrap_step;
                     }
                 }
             }
@@ -372,12 +403,13 @@ extern "C"
     static unsigned s_field_owner_count;
     static u32 s_field_owners_frame;
 
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
     const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
     {
         if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
             root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
         {
-            return NULL;
+            return nullptr;
         }
         if (g_GameMode == GAME_MODE_FISHING)
         {
@@ -428,7 +460,7 @@ extern "C"
         }
         else
         {
-            return NULL;
+            return nullptr;
         }
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
@@ -446,26 +478,26 @@ extern "C"
         *end = &g_GfxCurrentBuffer->ot[GFX_LAYER_TOP];
     }
 
-    enum
+    enum : std::uint16_t
     {
         kFieldSurfaceTop = 1,
-        kFieldSurfaceEastWall,
-        kFieldSurfaceSouthWall,
+        kFieldSurfaceEastWall = 2,
+        kFieldSurfaceSouthWall = 3,
         kFieldSurfaceRoleBits = 2,
         kFieldSurfaceTileBits = 2 * BYTE_WIDTH,
         kFieldOwnerCapacity = 2048,
         kFieldOwnerNameShift = 32,
     };
 
-    typedef struct
+    using Projection = struct
     {
-        PreciseVertex corners[4];
-    } Projection;
+        PreciseVertex corners[kQuadCornerCount];
+    };
 
     static Projection s_parts[kFieldOwnerCapacity];
     static unsigned s_part_count;
 
-    typedef struct FieldOwner
+    using FieldOwner = struct FieldOwner
     {
         const u8* begin;
         const u8* end;
@@ -475,14 +507,14 @@ extern "C"
         u8 buffer;
         unsigned first_part;
         unsigned part_count;
-    } FieldOwner;
+    };
 
     static u32 s_field_surfaces[DECOMP_CELL_STORAGE];
     static u32 s_field_surfaces_frame;
     static FieldOwner s_field_owners[kFieldOwnerCapacity];
     static u8 s_field_owner_open;
 
-    enum
+    enum : std::uint16_t
     {
         kPrimPageBytes = 9 << 12,
         kOwnerWords = 5,
@@ -491,10 +523,10 @@ extern "C"
 
     size_t Bof3CaptureOwners(u8* out)
     {
-        const size_t bytes = sizeof(u32) + s_field_owner_count * kOwnerBytes;
+        const size_t bytes = sizeof(u32) + (static_cast<size_t>(s_field_owner_count) * kOwnerBytes);
         if (out)
         {
-            const uintptr_t base = (uintptr_t)MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+            const auto base = (uintptr_t)MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
             memcpy(out, &s_field_owners_frame, sizeof(u32));
             for (unsigned i = 0; i < s_field_owner_count; ++i)
             {
@@ -506,7 +538,8 @@ extern "C"
                     (u16)owner->anchor[0] | ((u32)(u16)owner->anchor[1] << 16),
                     owner->anchored,
                 };
-                memcpy(out + sizeof(u32) + i * kOwnerBytes, words, sizeof(words));
+                memcpy(out + sizeof(u32) + (static_cast<size_t>(i) * kOwnerBytes), words,
+                       sizeof(words));
             }
         }
         return bytes;
@@ -529,7 +562,8 @@ extern "C"
         for (unsigned i = 0; i < count; ++i)
         {
             u32 words[kOwnerWords];
-            memcpy(words, data + sizeof(u32) + i * kOwnerBytes, sizeof(words));
+            memcpy(words, data + sizeof(u32) + (static_cast<size_t>(i) * kOwnerBytes),
+                   sizeof(words));
             if (words[0] < previous || words[0] >= words[1] || words[1] > 2 * kPrimPageBytes)
             {
                 return;
@@ -539,8 +573,9 @@ extern "C"
                 .begin = base + words[0],
                 .end = base + words[1],
                 .address = words[2],
-                .anchor = {(s16)words[3], (s16)(words[3] >> 16)},
-                .anchored = words[4] != 0,
+                .anchor = {(s16)words[kOwnerAnchorWord],
+                           (s16)(words[kOwnerAnchorWord] >> kHalfWordBits)},
+                .anchored = words[kOwnerFlagsWord] != 0,
                 .buffer = (u8)(words[0] / kPrimPageBytes),
             };
         }
@@ -558,20 +593,19 @@ extern "C"
         }
     }
 
-    static void NameFieldSurfaces(void)
+    static void NameFieldSurfaces()
     {
         memset(s_field_surfaces, 0, sizeof(s_field_surfaces));
-        for (unsigned row = 0; row < AREA_CELL_GRID_ROWS; ++row)
+        for (auto& row_cells : g_AreaCells)
         {
-            for (unsigned col = 0; col < AREA_CELL_GRID_COLS; ++col)
+            for (const AreaCell& cell : row_cells)
             {
-                const AreaCell* cell = &g_AreaCells[row][col];
-                const unsigned slot = cell->prim_slot & AREA_CELL_PRIM_MASK;
+                const unsigned slot = cell.prim_slot & AREA_CELL_PRIM_MASK;
                 if (slot != 0 && slot < DECOMP_CELL_STORAGE)
                 {
-                    NameFieldSurface(slot, cell, kFieldSurfaceTop);
-                    NameFieldSurface(g_AreaCellPrims[slot][1].pad1, cell, kFieldSurfaceEastWall);
-                    NameFieldSurface(g_AreaCellPrims[slot][1].pad2, cell, kFieldSurfaceSouthWall);
+                    NameFieldSurface(slot, &cell, kFieldSurfaceTop);
+                    NameFieldSurface(g_AreaCellPrims[slot][1].pad1, &cell, kFieldSurfaceEastWall);
+                    NameFieldSurface(g_AreaCellPrims[slot][1].pad2, &cell, kFieldSurfaceSouthWall);
                 }
             }
         }
@@ -603,17 +637,20 @@ extern "C"
         entry->part_count = 0;
     }
 
+    // NOLINTNEXTLINE(readability-identifier-naming)
     void Port_BeginFieldSprite(const void* actor)
     {
         const auto* sprite = static_cast<const Actor*>(actor);
         BeginFieldOwner(actor, 1, sprite->screen_x, sprite->screen_y);
     }
 
+    // NOLINTNEXTLINE(readability-identifier-naming)
     void Port_BeginFieldModel(const void* owner)
     {
         BeginFieldOwner(owner, 0, 0, 0);
     }
 
+    // NOLINTNEXTLINE(readability-identifier-naming)
     void Port_EndFieldDraw(void)
     {
         FieldOwner* entry = &s_field_owners[s_field_owner_count];
@@ -646,13 +683,13 @@ extern "C"
             }
             else
             {
-                return entry->buffer == g_GfxBufferIndex ? entry : NULL;
+                return entry->buffer == g_GfxBufferIndex ? entry : nullptr;
             }
         }
-        return NULL;
+        return nullptr;
     }
 
-    static void RefreshFieldSurfaces(void)
+    static void RefreshFieldSurfaces()
     {
         if (s_field_surfaces_frame != g_FrameCount)
         {
@@ -681,12 +718,12 @@ extern "C"
 
     static unsigned SurfaceBucket(u32 packed)
     {
-        return (packed ^ (packed >> 16)) % DECOMP_CELL_STORAGE;
+        return (packed ^ (packed >> kHalfWordBits)) % DECOMP_CELL_STORAGE;
     }
 
     static void IndexSurfaces(u8 buffer)
     {
-        if (s_index_frame == g_FrameCount && s_index_buffer == buffer)
+        if (s_index_frame == g_FrameCount && std::cmp_equal(s_index_buffer, buffer))
         {
             return;
         }
@@ -738,6 +775,7 @@ extern "C"
         }
     }
 
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity)
     void RecordSurface(const void* first, const PreciseVertex* screen)
     {
         if (!first)
@@ -747,7 +785,7 @@ extern "C"
             s_field_owner_count = 0;
             s_part_count = 0;
             s_field_owner_open = 0;
-            s_top = NULL;
+            s_top = nullptr;
             memset(s_surfaces, 0, sizeof(s_surfaces));
             return;
         }
@@ -768,10 +806,10 @@ extern "C"
         else if (s_top && (field == offsetof(POLY_FT4, x2) || field == offsetof(POLY_FT4, x3)))
         {
             const int east = field == offsetof(POLY_FT4, x3);
-            surface->corners[0] = s_top->corners[east ? 3 : 2];
-            surface->corners[1] = s_top->corners[east ? 1 : 3];
+            surface->corners[0] = s_top->corners[east ? kQuadCornerLast : 2];
+            surface->corners[1] = s_top->corners[east ? 1 : kQuadCornerLast];
             surface->corners[2] = screen[east ? 2 : 1];
-            surface->corners[3] = screen[east ? 1 : 2];
+            surface->corners[kQuadCornerLast] = screen[east ? 1 : 2];
         }
     }
 
@@ -780,16 +818,16 @@ extern "C"
         const FieldOwner* owner = FindFieldOwner(packet);
         if (!owner || owner->anchored || owner->buffer >= 2)
         {
-            return NULL;
+            return nullptr;
         }
-        const size_t offset = (size_t)(packet - owner->begin);
+        const auto offset = (size_t)(packet - owner->begin);
         const size_t part = offset / sizeof(POLY_FT4);
         if (part < owner->part_count && offset % sizeof(POLY_FT4) == offsetof(POLY_FT4, r0))
         {
             return s_parts[owner->first_part + part].corners;
         }
 
-        enum
+        enum : std::uint8_t
         {
             kFlatQuad = 0x28
         };
@@ -797,24 +835,25 @@ extern "C"
         if (packet[offsetof(POLY_F4, code) - offsetof(POLY_F4, r0)] != kFlatQuad ||
             (size_t)(owner->end - packet) < sizeof(POLY_F4) - offsetof(POLY_F4, r0))
         {
-            return NULL;
+            return nullptr;
         }
-        u32 xy[4];
+        u32 xy[kQuadCornerCount];
         memcpy(xy, packet + offsetof(POLY_F4, x0) - offsetof(POLY_F4, r0), sizeof(xy));
         IndexSurfaces(owner->buffer);
-        const PreciseVertex* result = NULL;
+        const PreciseVertex* result = nullptr;
         for (unsigned slot = s_surface_heads[SurfaceBucket(xy[0])]; slot;
              slot = s_surface_next[slot])
         {
             const PreciseVertex* corners = s_surfaces[slot][owner->buffer].corners;
             if (corners[0].packed != xy[0] || corners[1].packed != xy[1] ||
-                corners[2].packed != xy[2] || corners[3].packed != xy[3])
+                corners[2].packed != xy[2] ||
+                corners[kQuadCornerLast].packed != xy[kQuadCornerLast])
             {
                 continue;
             }
             if (result)
             {
-                return NULL;
+                return nullptr;
             }
             result = corners;
         }
@@ -830,7 +869,7 @@ extern "C"
         }
         if (offset % sizeof(POLY_FT4) != offsetof(POLY_FT4, r0))
         {
-            return NULL;
+            return nullptr;
         }
         return ProjectionAt(offset)->corners;
     }
@@ -846,7 +885,7 @@ extern "C"
     {
         const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));
         uint64_t name;
-        if (owner == NULL)
+        if (owner == nullptr)
         {
             return FieldSurface(packet);
         }
@@ -864,6 +903,7 @@ extern "C"
         return g_GameArea.area_id;
     }
 
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
     Bof3WorldState Bof3ReadWorld(void)
     {
         const int has_battle = g_GameMode == GAME_MODE_BATTLE &&
@@ -948,6 +988,7 @@ extern "C"
         }
     }
 
+    // NOLINTNEXTLINE(readability-identifier-naming)
     extern OT_TYPE g_GfxLayerLinks[][GFX_LAYER_COUNT];
 
     int Bof3NativeIsGpuTag(const void* base, unsigned long offset)
@@ -993,7 +1034,7 @@ extern "C"
         }
     }
 
-    static int FieldLeaderIsIdle(void)
+    static int FieldLeaderIsIdle()
     {
         // Party_LeaderRun dispatches step zero to Party_LeaderIdle.
         const u32 blocked = AREA_WALK_ENTRY_ACTIVE | AREA_WALK_ENTRY_PENDING |
@@ -1005,7 +1046,7 @@ extern "C"
                !(g_GameArea.request_flags & (AREA_LOAD_FLAG_WORLD_MAP | AREA_LOAD_FLAG_FISHING));
     }
 
-    enum
+    enum : std::uint8_t
     {
         kCardSaveReady = 0,
         kCardSaveSettleNeutral = 1,
@@ -1019,6 +1060,7 @@ extern "C"
         kCardSaveUnavailable = 9,
     };
 
+    // NOLINTNEXTLINE(readability-function-size)
     int Bof3CardSaveReadiness(void)
     {
         if (g_SysThreads[0].entry != Game_UpdateMain)
@@ -1135,7 +1177,7 @@ extern "C"
     extern void Bof3RetailAreaRunWalk(void);
     extern void Bof3RetailAreaSetWalkVelocity(void);
 
-    enum
+    enum : std::uint8_t
     {
         kFieldLeaderFreeMode = 1,
         kFieldSpeedFastRun = 5,
@@ -1156,7 +1198,7 @@ extern "C"
             return 0;
         }
         self = (const Actor*)g_Self;
-        if (self == NULL || g_Game.current == NULL)
+        if (self == nullptr || g_Game.current == nullptr)
         {
             return 0;
         }

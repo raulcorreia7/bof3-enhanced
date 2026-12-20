@@ -1,9 +1,20 @@
 #include "auto_sort.h"
 
+#include <common/util.h>
+#include <cstddef>
+#include <cstdint>
+#include <game/ability.h>
+#include <game/character.h>
+#include <game/game.h>
+#include <game/item.h>
+#include <game/records.h>
+#include <menu/inventory.h>
+#include <menu/save_data.h>
+#include <platform/native/types.h>
+
 extern "C"
 {
 #include "engine/party/item/item.h"
-#include "engine/slus/slus.h"
 }
 #include "hooks/mods.h"
 
@@ -46,6 +57,7 @@ static int ItemSortShouldSwap(u8 category, int32_t order, u8 left, u8 right)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void SortItems(u8 category, int32_t order)
 {
     u8* ids;
@@ -93,6 +105,7 @@ static void SortItems(u8 category, int32_t order)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
 {
     unsigned i;
@@ -162,13 +175,14 @@ static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t 
     default:
         return;
     }
-    SortAbilityBuffer(list, 10U, order);
+    SortAbilityBuffer(list, CHARACTER_ABILITY_COUNT, order);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 void Bof3AutoSortApply(int list_id, int character_index, int ability_id, const int32_t* orders,
                        size_t count)
 {
-    if (orders == 0 || count < HOOK_SORT_LIST_COUNT)
+    if (orders == nullptr || count < HOOK_SORT_LIST_COUNT)
     {
         return;
     }

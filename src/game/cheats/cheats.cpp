@@ -9,23 +9,30 @@
 #include "slus/data.h"
 #include "victory.h"
 
-#include <string.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <game/character.h>
+#include <game/records.h>
+#include <match/bss_aliases.h>
+#include <menu/inventory.h>
+#include <platform/native/types.h>
 
 extern "C"
 {
+#include <common/util.h>
+    // NOLINTNEXTLINE(readability-identifier-naming)
     extern void UI_MessageRunScript(void);
     void Bof3CheatSetNoEncounters(int enabled);
     void Bof3CheatsReset(void);
     void Bof3CheatRestorePartyHpAp(void);
     void Bof3CheatGrantMaxZenny(void);
-    int Bof3CheatReadVictory(Bof3Victory* out);
-    void Bof3CheatSetRewards(u32 exp, s32 zenny);
-    int Bof3GrantVictoryConsumable(u8 item_id);
+
     void Bof3ApplyMessageSpeed(int multiplier);
     int Bof3ReadPartyPos(s32* x, s32* y);
 }
 
-enum
+enum : std::uint16_t
 {
     kFastStoryMaxScriptSteps = 256,
     kMessagePanelDrawState = 2,
@@ -37,6 +44,8 @@ enum
     kMessagePageLastPhase = 6,
     kVictoryStepAfterDrops = 4
 };
+
+constexpr std::uint32_t kZennyCap = 9999999U;
 
 static int s_instant_message_active = 0;
 
@@ -64,7 +73,7 @@ void Bof3CheatRestorePartyHpAp(void)
             g_SaveData.characters[i].ap = g_SaveData.characters[i].stats.max_ap;
         }
     }
-    for (i = 0; i < 3; ++i)
+    for (i = 0; i < PARTY_SLOT_COUNT; ++i)
     {
         if (g_Game.members[i].chr.stats.max_hp > 0)
         {
@@ -76,7 +85,7 @@ void Bof3CheatRestorePartyHpAp(void)
 
 void Bof3CheatGrantMaxZenny(void)
 {
-    g_SaveData.zenny = 9999999U;
+    g_SaveData.zenny = kZennyCap;
 }
 
 int Bof3CheatReadVictory(Bof3Victory* out)
@@ -85,7 +94,7 @@ int Bof3CheatReadVictory(Bof3Victory* out)
     {
         return 0;
     }
-    if (out != 0)
+    if (out != nullptr)
     {
         unsigned i;
         out->area = g_GameArea.area_id;
@@ -140,6 +149,7 @@ static int CanAddItem(const u8* ids, const u8* counts, u8 item_id, unsigned slot
     return slot < INV_SLOTS_PER_CATEGORY && (ids[slot] != item_id || counts[slot] < ITEM_STACK_MAX);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static int LeavesRoomForVictoryDrops(const u8* ids, const u8* counts, u8 item_id)
 {
     const BattleOutcome* outcome = &g_Battle.outcome;
@@ -157,7 +167,7 @@ static int LeavesRoomForVictoryDrops(const u8* ids, const u8* counts, u8 item_id
     for (unsigned drop = 0; drop < outcome->drop_count && drop < BATTLE_DROP_COUNT_MAX; ++drop)
     {
         const u16 key = outcome->drops.items[drop];
-        if ((key >> 8) == ITEM_CATEGORY_ITEM)
+        if ((key >> BYTE_WIDTH) == ITEM_CATEGORY_ITEM)
         {
             pending_quantities[(u8)key] += outcome->drops.item_counts[drop];
         }
@@ -186,7 +196,7 @@ static int LeavesRoomForVictoryDrops(const u8* ids, const u8* counts, u8 item_id
 
 int Bof3GrantVictoryConsumable(u8 item_id)
 {
-    if (!Bof3CheatReadVictory(0) || item_id == ITEM_NOTHING || item_id >= ITEM_COUNT)
+    if (!Bof3CheatReadVictory(nullptr) || item_id == ITEM_NOTHING || item_id >= ITEM_COUNT)
     {
         return 0;
     }
@@ -204,10 +214,11 @@ int Bof3GrantVictoryConsumable(u8 item_id)
     return 1;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void StepMessageReveal(int steps, int instant)
 {
     int step;
-    if (g_UIPanelTasks[0].state != kMessagePanelDrawState || g_UIMessageState.cursor == 0)
+    if (g_UIPanelTasks[0].state != kMessagePanelDrawState || g_UIMessageState.cursor == nullptr)
     {
         return;
     }
@@ -236,6 +247,7 @@ static void StepMessageReveal(int steps, int instant)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void Bof3ApplyMessageSpeed(int multiplier)
 {
     const int instant = multiplier == 0;
@@ -277,10 +289,7 @@ void Bof3ApplyMessageSpeed(int multiplier)
     if (g_UIMessageState.state == kMessageStatePage && g_UIMessageState.step == 1)
     {
         g_UIMessageState.count = 0;
-        if (g_UIMessageState.phase < kMessagePageLastPhase)
-        {
-            g_UIMessageState.phase = kMessagePageLastPhase;
-        }
+        g_UIMessageState.phase = std::max<int>(g_UIMessageState.phase, kMessagePageLastPhase);
     }
     else if (g_UIMessageState.state == kMessageStateBoxEnd && g_UIMessageState.step == 0)
     {
@@ -290,7 +299,7 @@ void Bof3ApplyMessageSpeed(int multiplier)
 
 int Bof3ReadPartyPos(s32* x, s32* y)
 {
-    if (x == 0 || y == 0)
+    if (x == nullptr || y == nullptr)
     {
         return 0;
     }
