@@ -30,6 +30,7 @@ constexpr int kMaxMasterPenaltyMode = 2;
 constexpr int kMaxMasterLevelMode = 2;
 constexpr int kMaxPostBattleRecovery = 3;
 constexpr int kMaxBattleRegenPercent = 200;
+constexpr int kMaxCombatScalingPercent = 200;
 constexpr int kMaxFieldStepRegen = 3;
 constexpr int kMaxFishingTensionMode = 3;
 constexpr int kMaxDesertWaterMode = 2;
@@ -87,6 +88,10 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .master_level_mode = m_settings.master_level_mode,
         .post_battle_recovery = m_settings.post_battle_recovery,
         .battle_regen_percent = m_settings.battle_regen_percent,
+        .healing_int_scaling = m_settings.healing_int_scaling,
+        .skill_pwr_scaling = m_settings.skill_pwr_scaling,
+        .crit_agi_scaling = m_settings.crit_agi_scaling,
+        .turn_speed_scaling = m_settings.turn_speed_scaling,
         .field_step_regen = m_settings.field_step_regen,
         .ap_cost_percent = m_settings.ap_cost_percent,
         .dragon_ap_percent = m_settings.dragon_ap_percent,
@@ -131,6 +136,11 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
         core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
     out.battle_regen_percent =
         core::Clamp(settings.battle_regen_percent, 0, kMaxBattleRegenPercent);
+    out.healing_int_scaling =
+        core::Clamp(settings.healing_int_scaling, 0, kMaxCombatScalingPercent);
+    out.skill_pwr_scaling = core::Clamp(settings.skill_pwr_scaling, 0, kMaxCombatScalingPercent);
+    out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, 0, kMaxCombatScalingPercent);
+    out.turn_speed_scaling = core::Clamp(settings.turn_speed_scaling, 0, kMaxCombatScalingPercent);
     out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
     out.ap_cost_percent =
         core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);

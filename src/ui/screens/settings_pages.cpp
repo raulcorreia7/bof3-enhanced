@@ -46,6 +46,7 @@ constexpr int kMenuOrderFirst = 10;
 constexpr int kMenuOrderModStore = 15;
 constexpr int kMenuOrderSecond = 20;
 constexpr int kMenuOrderGuides = 25;
+constexpr int kMenuOrderScaling = 25;
 constexpr int kMenuOrderThird = 30;
 constexpr int kMenuOrderDiagnostics = 35;
 constexpr int kMenuOrderFourth = 40;
@@ -1331,6 +1332,13 @@ void RegisterPlayPages(ui::PageRegistry& registry)
     });
 }
 
+void AddCheatSubpage(ui::PageRegistry& registry, const char* id, const char* label_key,
+                     const char* title, const char* help_key, const char* help, int order)
+{
+    registry.AddPage(SchemaPage(id, "gameplay", "gameplay.cheats", label_key, title, help_key, help,
+                                order, false, GroupVisible(id, true)));
+}
+
 void RegisterCheatsPages(ui::PageRegistry& registry)
 {
     registry.AddPage(ui::PageSpec{
@@ -1340,42 +1348,41 @@ void RegisterCheatsPages(ui::PageRegistry& registry)
         .label_key = "submenu.boosters.label",
         .title = "Cheats & Assists",
         .help_key = "submenu.boosters.help",
-        .help = "Rewards, combat & survival, skills, field & shops, minigames and level locks.",
+        .help = "Rewards, combat & survival, scaling, skills, field & shops, minigames and level "
+                "locks.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFourth,
         .visible = [](const ui::MenuContext& context)
         { return !context.conditions.assists_locked; },
         .build = BuildCheatsPage,
     });
-    registry.AddPage(SchemaPage("cheats.rewards", "gameplay", "gameplay.cheats", "",
-                                "Rewards & EXP", "",
-                                "EXP, Zenny, drop, and item multipliers, plus bench party EXP "
-                                "share.",
-                                kMenuOrderFirst, false, GroupVisible("cheats.rewards", true)));
-    registry.AddPage(SchemaPage("cheats.battle", "gameplay", "gameplay.cheats",
-                                "submenu.cheats_battle.label", "Combat & Survival",
-                                "submenu.cheats_battle.help",
-                                "Post-battle recovery, AP costs, damage cap, magic INT scaling, "
-                                "escape, and RNG.",
-                                kMenuOrderSecond, false, GroupVisible("cheats.battle", true)));
-    registry.AddPage(SchemaPage("cheats.skills", "gameplay", "gameplay.cheats",
-                                "submenu.cheats_skills.label", "Skills & Masters",
-                                "submenu.cheats_skills.help",
-                                "Enemy skill learning, stealing, Master lessons and penalties, "
-                                "and Skill Notes.",
-                                kMenuOrderThird, false, GroupVisible("cheats.skills", true)));
-    registry.AddPage(SchemaPage("cheats.exploration", "gameplay", "gameplay.cheats",
-                                "submenu.cheats_exploration.label", "Field & Shops",
-                                "submenu.cheats_exploration.help",
-                                "Random encounters, field step regen, desert water drain, and "
-                                "shop buy/sell prices.",
-                                kMenuOrderFourth, false, GroupVisible("cheats.exploration", true)));
-    registry.AddPage(SchemaPage("cheats.minigames", "gameplay", "gameplay.cheats",
-                                "submenu.cheats_minigames.label", "Minigames",
-                                "submenu.cheats_minigames.help",
-                                "Fishing catch multiplier, line tension forgiveness, and keeping "
-                                "lures on line snap.",
-                                kMenuOrderFifth, false, GroupVisible("cheats.minigames", true)));
+    AddCheatSubpage(registry, "cheats.rewards", "", "Rewards & EXP", "",
+                    "EXP, Zenny, drop, and item multipliers, plus bench party EXP share.",
+                    kMenuOrderFirst);
+    AddCheatSubpage(registry, "cheats.battle", "submenu.cheats_battle.label", "Combat & Survival",
+                    "submenu.cheats_battle.help",
+                    "Post-battle recovery, AP costs, damage cap, escape, and RNG.",
+                    kMenuOrderSecond);
+    AddCheatSubpage(registry, "cheats.scaling", "submenu.cheats_scaling.label", "Combat Scaling",
+                    "submenu.cheats_scaling.help",
+                    "Modest stat-based scaling for magic, healing, physical skills, crits, turn "
+                    "speed, and in-combat regen.",
+                    kMenuOrderScaling);
+    AddCheatSubpage(registry, "cheats.skills", "submenu.cheats_skills.label", "Skills & Masters",
+                    "submenu.cheats_skills.help",
+                    "Enemy skill learning, stealing, Master lessons and penalties, and Skill "
+                    "Notes.",
+                    kMenuOrderThird);
+    AddCheatSubpage(registry, "cheats.exploration", "submenu.cheats_exploration.label",
+                    "Field & Shops", "submenu.cheats_exploration.help",
+                    "Random encounters, field step regen, desert water drain, and shop buy/sell "
+                    "prices.",
+                    kMenuOrderFourth);
+    AddCheatSubpage(registry, "cheats.minigames", "submenu.cheats_minigames.label", "Minigames",
+                    "submenu.cheats_minigames.help",
+                    "Fishing catch multiplier, line tension forgiveness, and keeping lures on "
+                    "line snap.",
+                    kMenuOrderFifth);
 }
 
 void RegisterCheatsActionPages(ui::PageRegistry& registry)

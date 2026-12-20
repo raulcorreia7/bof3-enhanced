@@ -91,6 +91,11 @@ constexpr std::array kUiMasterEnroll{
     FeedbackStep{0.30F, 0.25F, 0.0F, 0.0F, 0.0F, 90U},
     FeedbackStep{0.45F, 0.50F, 0.0F, 0.0F, 0.0F, 120U},
 };
+constexpr std::array kUiMasterQuit{
+    FeedbackStep{0.28F, 0.18F, 0.0F, 0.0F, 0.0F, 65U},
+    FeedbackStep{0.14F, 0.08F, 0.0F, 0.0F, 0.0F, 75U},
+};
+constexpr std::array kUiSort{FeedbackStep{0.06F, 0.26F, 0.0F, 0.0F, 0.0F, 30U}};
 
 // Battle
 constexpr std::array kOutgoingHit{FeedbackStep{0.32F, 0.28F, 0.00F, 0.25F, 1.0F, 65U}};
@@ -103,6 +108,11 @@ constexpr std::array kSpellCast{FeedbackStep{0.30F, 0.55F, 0.20F, 0.20F, 0.8F, 1
 constexpr std::array kHeal{
     FeedbackStep{0.08F, 0.28F, 0.0F, 0.0F, 0.0F, 90U},
     FeedbackStep{0.05F, 0.16F, 0.0F, 0.0F, 0.0F, 70U},
+};
+constexpr std::array kRevive{
+    FeedbackStep{0.20F, 0.45F, 0.00F, 0.25F, 0.0F, 70U},
+    FeedbackStep{0.10F, 0.00F, 0.00F, 0.00F, 0.0F, 45U},
+    FeedbackStep{0.42F, 0.72F, 0.00F, 0.25F, 0.9F, 130U},
 };
 constexpr std::array kStatusInflict{
     FeedbackStep{0.35F, 0.50F, 0.0F, 0.0F, 0.8F, 75U},
@@ -174,6 +184,7 @@ constexpr std::array kFishingReelSlow{FeedbackStep{0.06F, 0.20F, 0.00F, 0.12F, 0
 constexpr std::array kFishingReelFast{FeedbackStep{0.16F, 0.34F, 0.00F, 0.28F, 0.0F, 45U}};
 constexpr std::array kFishingTensionWarn{FeedbackStep{0.30F, 0.55F, 0.45F, 0.45F, 0.8F, 70U}};
 constexpr std::array kFishingTensionTight{FeedbackStep{0.48F, 0.72F, 0.70F, 0.70F, 1.2F, 90U}};
+constexpr std::array kFishingTensionSlack{FeedbackStep{0.12F, 0.22F, 0.25F, 0.00F, 0.2F, 45U}};
 constexpr std::array kFishingLineSnap{FeedbackStep{0.95F, 0.85F, 0.80F, 0.80F, 3.5F, 180U}};
 constexpr std::array kFishingCatch{
     FeedbackStep{0.30F, 0.55F, 0.20F, 0.20F, 0.8F, 90U},
@@ -204,6 +215,28 @@ constexpr std::array kPreviewSequence{
     FeedbackStep{0.80F, 0.75F, 0.50F, 0.50F, 1.5F, 140U},
 };
 
+constexpr bool AllowsSamePriorityPreempt(Cue cue) noexcept
+{
+    switch (cue)
+    {
+    case Cue::OutgoingHit:
+    case Cue::IncomingHit:
+    case Cue::LightHit:
+    case Cue::HeavyHit:
+        return true;
+    default:
+        return false;
+    }
+}
+
+constexpr bool CanSamePriorityPreempt(Cue cue, std::uint8_t priority, std::uint8_t active_priority,
+                                      std::uint32_t cooldown_ms, std::uint64_t step_start_ms,
+                                      std::uint64_t now_ms) noexcept
+{
+    return priority == active_priority && AllowsSamePriorityPreempt(cue) &&
+           now_ms >= step_start_ms && (now_ms - step_start_ms) >= cooldown_ms;
+}
+
 } // namespace
 
 constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFeedbackPatterns = {{
@@ -216,13 +249,14 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::Combat, 8U, 300U, kBossRoar},
     {Cat::Minigame, 6U, 90U, kFishingBite},
     {Cat::Field, 3U, 120U, kChestOpen},
-    {Cat::Combat, 2U, 500U, kHeartbeat},
+    {Cat::Combat, 2U, 1800U, kHeartbeat},
     {Cat::Combat, 4U, 45U, kOutgoingHit},
     {Cat::Combat, 6U, 60U, kOutgoingCrit},
     {Cat::Combat, 5U, 45U, kIncomingHit},
     {Cat::Combat, 7U, 60U, kCrit},
     {Cat::Combat, 7U, 120U, kPartyKO},
     {Cat::Combat, 3U, 80U, kHeal},
+    {Cat::Combat, 6U, 200U, kRevive},
     {Cat::Combat, 4U, 90U, kStatusInflict},
     {Cat::Combat, 3U, 90U, kStatusRecover},
     {Cat::Combat, 3U, 120U, kPoisonTick},
@@ -247,6 +281,7 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::Minigame, 3U, 65U, kFishingReelFast},
     {Cat::Minigame, 4U, 180U, kFishingTensionWarn},
     {Cat::Minigame, 5U, 140U, kFishingTensionTight},
+    {Cat::Minigame, 3U, 200U, kFishingTensionSlack},
     {Cat::Minigame, 7U, 250U, kFishingLineSnap},
     {Cat::Minigame, 5U, 250U, kFishingCatch},
     {Cat::Minigame, 6U, 300U, kFishingRecordCatch},
@@ -270,6 +305,8 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::MenuUI, 2U, 60U, kUiItemUse},
     {Cat::MenuUI, 3U, 120U, kUiSkillLearn},
     {Cat::MenuUI, 3U, 150U, kUiMasterEnroll},
+    {Cat::MenuUI, 3U, 150U, kUiMasterQuit},
+    {Cat::MenuUI, 2U, 80U, kUiSort},
     // NOLINTEND(readability-magic-numbers)
 }};
 
@@ -356,7 +393,9 @@ bool CFeedbackMixer::Trigger(const machine::FeedbackEvent& event, std::uint64_t 
         return false;
     }
     Step(now_ms);
-    if (m_active && pattern.priority <= m_active_priority)
+    if (m_active && pattern.priority <= m_active_priority &&
+        !CanSamePriorityPreempt(event.cue, pattern.priority, m_active_priority, pattern.cooldown_ms,
+                                m_step_start_ms, now_ms))
     {
         return false;
     }

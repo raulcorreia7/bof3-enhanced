@@ -6749,12 +6749,19 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     CHECK(settings.rng_mode == machine::RngMode::Original);
     const auto dmg =
         std::ranges::find(model.sub_rows, "cheats.uncapped_damage", &ui::Row::setting_id);
+    CHECK(dmg != model.sub_rows.end());
+    dmg->set(1);
+    overlay_detail::NavigateMenuPage(ov, "cheats.scaling");
+    overlay_detail::BuildMenuModel(ov, model);
     const auto magic =
         std::ranges::find(model.sub_rows, "cheats.magic_int_boost", &ui::Row::setting_id);
-    CHECK(dmg != model.sub_rows.end() && magic != model.sub_rows.end());
-    dmg->set(1);
+    const auto heal =
+        std::ranges::find(model.sub_rows, "cheats.healing_int_scaling", &ui::Row::setting_id);
+    CHECK(magic != model.sub_rows.end() && heal != model.sub_rows.end());
     magic->set(1);
-    CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_boost);
+    heal->set(100);
+    CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_boost &&
+          settings.cheats.healing_int_scaling == 100);
 }
 
 void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)

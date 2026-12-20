@@ -19,8 +19,11 @@ rule:
       has:
         field: path
         any:
-          - kind: string_literal
-            regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|platform/|runtime/diagnostics/digest_log\.h)'
+          - all:
+              - kind: string_literal
+                regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|platform/|runtime/diagnostics/digest_log\.h)'
+              - not:
+                  regex: '^"engine/(area|game|input/pad|party|slus|state)/'
           - kind: system_lib_string
             regex: '^<SDL3/'
     - kind: namespace_identifier

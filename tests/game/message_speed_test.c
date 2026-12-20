@@ -708,9 +708,9 @@ static int TestAllRemainingHooks(void)
     g_Game.members[0].chr.stats.intelligence = 100;
     g_Game.members[0].chr.hp = 100;
     g_Game.members[0].chr.ap = 50;
-    /* Ryu HP: 400 + 125 (50% missing) + 75 (100 DEF) = 600 bp -> 12 HP healed (negative) */
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -12);
-    /* Ryu AP: 250 + 62 (50% missing) + 62 (100 INT) = 374 bp -> 3 AP healed (negative) */
+    /* Ryu HP: 400 + 100 (100 DEF) = 500 bp -> steady 10 HP healed per round (negative) */
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -10);
+    /* Ryu AP: 250 + 75 (100 INT) = 325 bp -> steady 3 AP healed per round (negative) */
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -3);
     /* Cleanse clears all STATUS_AILMENT_MASK bits (including Paralyze/Silence/Petrify/Egg) */
     options.post_battle_recovery = 1;
@@ -753,10 +753,97 @@ static int TestAllRemainingHooks(void)
     return 0;
 }
 
+static int TestCombatScaling(void)
+{
+    RewardOptions options = {
+        .exp_multiplier = 1,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .encounter_rate_percent = 100,
+        .ap_cost_percent = 100,
+        .dragon_ap_percent = 100,
+        .shop_buy_percent = 100,
+        .shop_sell_percent = 100,
+        .fairy_speed = 1,
+    };
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    Rewards_ResetRuntime();
+    Rewards_SetAbilityMagicFn(&TestAbilityIsMagic);
+
+    // HOOK_HEAL_AMOUNT: party INT scaling, +150% cap, enemy isolation
+    g_Game.members[0].chr.stats.intelligence = 110;
+    options.healing_int_scaling = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 300);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 200);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 0, 0, 10) == 0);
+    g_Game.members[0].chr.stats.intelligence = 300;
+    options.healing_int_scaling = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 500);
+
+    // HOOK_HIT_HP: non-magic party skill_pwr_scaling, +120% cap, magic/enemy isolation
+    g_Game.members[0].chr.stats.power = 150;
+    g_Game.members[0].chr.stats.agility = 60;
+    options.skill_pwr_scaling = 100;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 300);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 200);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 7) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 1, 7) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 200, 1) == 200);
+    g_Game.members[0].chr.stats.power = 250;
+    g_Game.members[0].chr.stats.agility = 100;
+    options.skill_pwr_scaling = 200;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 440);
+
+    // HOOK_CRIT_CHANCE: party AGI bonus (crit & reprisal), +45 cap, ceiling cap, enemy isolation
+    g_Game.members[0].chr.stats.agility = 120;
+    options.crit_agi_scaling = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 35);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 35);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 15);
+    g_Game.members[0].chr.stats.agility = 200;
+    options.crit_agi_scaling = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 60);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 250, 0, 0) == 255);
+
+    // HOOK_TURN_SPEED: party AGI turn-order scaling, +60% cap, INT16_MAX cap, enemy isolation
+    g_Game.members[0].chr.stats.agility = 140;
+    options.turn_speed_scaling = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 140);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 100);
+    g_Game.members[0].chr.stats.agility = 200;
+    options.turn_speed_scaling = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 160);
+    CHECK(Filter(HOOK_TURN_SPEED, 30000, 0) == INT16_MAX);
+
+    Rewards_SetAbilityMagicFn(NULL);
+    options.healing_int_scaling = 0;
+    options.skill_pwr_scaling = 0;
+    options.crit_agi_scaling = 0;
+    options.turn_speed_scaling = 0;
+    Rewards_Configure(&options);
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
-        TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0)
+        TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
+        TestCombatScaling() != 0)
     {
         return 1;
     }

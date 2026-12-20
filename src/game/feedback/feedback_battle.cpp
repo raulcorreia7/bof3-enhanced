@@ -5,7 +5,10 @@
 #include "feedback_queue.h"
 #include "hooks/mods.h"
 
+static constexpr int64_t kLowHpDivisor = 4;
+
 static int s_preemptive_emitted = 0;
+static int s_boss_roar_emitted = 0;
 static int s_last_level_char = -1;
 static int s_last_level_val = -1;
 
@@ -25,6 +28,7 @@ static float ClampIntensity(float value, float min_val)
 void Bof3FeedbackBattleReset(void)
 {
     s_preemptive_emitted = 0;
+    s_boss_roar_emitted = 0;
     s_last_level_char = -1;
     s_last_level_val = -1;
 }
@@ -43,22 +47,31 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
         int is_crit = (g_Battle.flags & BATTLE_STATE_CRITICAL) != 0;
         if (target >= 0 && target < 3)
         {
+            int old_hp = g_Game.members[target].chr.hp;
             if (value > 0)
             {
-                int hp = g_Game.members[target].chr.hp;
                 int max_hp = g_Game.members[target].chr.stats.max_hp;
                 float ratio = max_hp > 0 ? (float)value / (float)max_hp : 1.0f;
                 float intensity = ClampIntensity(ratio, 0.25f);
                 Bof3FeedbackPush(is_crit ? BOF3_FB_CUE_INCOMING_CRIT : BOF3_FB_CUE_INCOMING_HIT,
                                  BOF3_FB_CAT_COMBAT, intensity);
-                if (value >= hp)
+                if (value >= old_hp)
                 {
                     Bof3FeedbackPush(BOF3_FB_CUE_PARTY_KO, BOF3_FB_CAT_COMBAT, 1.0f);
+                }
+                else
+                {
+                    int64_t remaining_hp = (int64_t)old_hp - value;
+                    if (remaining_hp > 0 && remaining_hp * kLowHpDivisor <= (int64_t)max_hp)
+                    {
+                        Bof3FeedbackPush(BOF3_FB_CUE_HEARTBEAT, BOF3_FB_CAT_COMBAT, 1.0f);
+                    }
                 }
             }
             else
             {
-                Bof3FeedbackPush(BOF3_FB_CUE_HEAL, BOF3_FB_CAT_COMBAT, 1.0f);
+                Bof3FeedbackPush(old_hp == 0 ? BOF3_FB_CUE_REVIVE : BOF3_FB_CUE_HEAL,
+                                 BOF3_FB_CAT_COMBAT, 1.0f);
             }
         }
         else
@@ -136,9 +149,24 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         Bof3FeedbackBattleReset();
         Bof3FeedbackPush(BOF3_FB_CUE_ENCOUNTER, BOF3_FB_CAT_FIELD, 1.0f);
         break;
+    case HOOK_ENEMIES_READY:
+    {
+        int encounter = va_arg(context, int);
+        if ((encounter != 0 || g_Battle.boss_flags != 0) && !s_boss_roar_emitted)
+        {
+            s_boss_roar_emitted = 1;
+            Bof3FeedbackPush(BOF3_FB_CUE_BOSS_ROAR, BOF3_FB_CAT_COMBAT, 1.0f);
+        }
+        break;
+    }
     case HOOK_BATTLE_START:
         Bof3FeedbackBattleReset();
         Bof3FeedbackPush(BOF3_FB_CUE_BATTLE_START, BOF3_FB_CAT_COMBAT, 1.0f);
+        if (g_Battle.boss_flags != 0 && !s_boss_roar_emitted)
+        {
+            s_boss_roar_emitted = 1;
+            Bof3FeedbackPush(BOF3_FB_CUE_BOSS_ROAR, BOF3_FB_CAT_COMBAT, 1.0f);
+        }
         break;
     case HOOK_ABILITY_USE:
     {
