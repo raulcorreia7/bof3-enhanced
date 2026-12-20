@@ -123,6 +123,9 @@ private:
     [[nodiscard]] std::uint32_t ReverbBase() const;
     struct ReverbBlockParams;
     [[nodiscard]] ReverbBlockParams BuildReverbBlockParams() const noexcept;
+    template <bool WriteEnabled>
+    [[nodiscard]] std::int16_t ReverbNetworkImpl(int ch, std::int32_t input,
+                                                 const ReverbBlockParams& rp);
     [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input,
                                              const ReverbBlockParams& rp);
     [[nodiscard]] std::int32_t ReverbDownsample(int ch, std::uint32_t centre) const;

@@ -1091,7 +1091,8 @@ Spu::ReverbBlockParams Spu::BuildReverbBlockParams() const noexcept
     return rp;
 }
 
-std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input, const ReverbBlockParams& rp)
+template <bool WriteEnabled>
+std::int16_t Spu::ReverbNetworkImpl(int ch, std::int32_t input, const ReverbBlockParams& rp)
 {
     const auto c = static_cast<std::size_t>(ch);
     std::uint8_t* const ram = m_ram.data();
@@ -1099,39 +1100,35 @@ std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input, const ReverbBlockPar
     const std::int32_t rel =
         static_cast<std::int32_t>(m_reverb.cursor) - static_cast<std::int32_t>(base);
     const std::int32_t span = rp.span;
-    const bool we = rp.write_enabled;
     const auto wrap = [base, rel, span](std::int32_t off) noexcept -> std::uint32_t
     {
         const std::int32_t w = rel + off;
-        const std::int32_t mask = -static_cast<std::int32_t>(w >= span);
-        return base + static_cast<std::uint32_t>(w - (span & mask));
+        return base +
+               static_cast<std::uint32_t>(w - (span & -static_cast<std::int32_t>(w >= span)));
     };
     const auto rd = [ram, wrap](std::int32_t off) noexcept -> std::int32_t
     { return ReadRamLe16(ram, wrap(off)); };
-    const auto wr = [ram, wrap, we](std::int32_t off, std::int32_t val) noexcept
+    const auto wr = [ram, wrap](std::int32_t off, std::int32_t val) noexcept
     {
-        if (we)
+        if constexpr (WriteEnabled)
         {
             WriteRamLe16(ram, wrap(off), core::Clamp16(val));
         }
     };
-
-    const std::int32_t v_in = Mul15(input, rp.v_in[c]);
+    if constexpr (WriteEnabled)
     {
-        const std::int32_t prev = rd(rp.m_same_prev[c]);
-        const std::int32_t src = rd(rp.d_same[c]);
-        wr(rp.m_same[c], Mul15(v_in + Mul15(src, rp.v_wall) - prev, rp.v_iir) + prev);
-    }
-    {
-        const std::int32_t prev = rd(rp.m_diff_prev[c]);
-        const std::int32_t src = rd(rp.d_diff_other[c]);
-        wr(rp.m_diff[c], Mul15(v_in + Mul15(src, rp.v_wall) - prev, rp.v_iir) + prev);
+        const std::int32_t v_in = Mul15(input, rp.v_in[c]);
+        const std::int32_t sprev = rd(rp.m_same_prev[c]);
+        wr(rp.m_same[c],
+           Mul15(v_in + Mul15(rd(rp.d_same[c]), rp.v_wall) - sprev, rp.v_iir) + sprev);
+        const std::int32_t dprev = rd(rp.m_diff_prev[c]);
+        wr(rp.m_diff[c],
+           Mul15(v_in + Mul15(rd(rp.d_diff_other[c]), rp.v_wall) - dprev, rp.v_iir) + dprev);
     }
     std::int32_t comb = Mul15(rd(rp.m_comb[c][0]), rp.v_comb1);
     comb += Mul15(rd(rp.m_comb[c][1]), rp.v_comb2);
     comb += Mul15(rd(rp.m_comb[c][2]), rp.v_comb3);
     comb += Mul15(rd(rp.m_comb[c][kReverbComb3Idx]), rp.v_comb4);
-
     const std::int32_t delayed1 = rd(rp.d_apf1[c]);
     const std::int32_t next1 = comb - Mul15(delayed1, rp.v_apf1);
     wr(rp.m_apf1[c], next1);
@@ -1139,8 +1136,13 @@ std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input, const ReverbBlockPar
     const std::int32_t delayed2 = rd(rp.d_apf2[c]);
     const std::int32_t next2 = apf1 - Mul15(delayed2, rp.v_apf2);
     wr(rp.m_apf2[c], next2);
-    const std::int32_t apf2 = Mul15(next2, rp.v_apf2) + delayed2;
-    return core::Clamp16(apf2);
+    return core::Clamp16(Mul15(next2, rp.v_apf2) + delayed2);
+}
+
+std::int16_t Spu::ReverbNetwork(int ch, std::int32_t input, const ReverbBlockParams& rp)
+{
+    return rp.write_enabled ? ReverbNetworkImpl<true>(ch, input, rp)
+                            : ReverbNetworkImpl<false>(ch, input, rp);
 }
 
 std::int32_t Spu::ReverbDownsample(int ch, std::uint32_t centre) const

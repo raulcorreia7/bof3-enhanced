@@ -1277,13 +1277,18 @@ SDL_GPUTexture* ResolveRunWithLru(SDL_GPUCommandBuffer*& cmd, bool& cmd_split, c
 {
     const auto page_key = static_cast<std::uint16_t>(v.tpage & kTpagePageMask);
     const auto isolated = IsolatedSpriteRect(v);
-    for (const PrevRunState& entry : lru)
+    for (std::size_t idx = 0U; idx < lru.size(); ++idx)
     {
-        if (MatchesPrevRun(v, page_key, isolated, entry))
+        if (MatchesPrevRun(v, page_key, isolated, lru[idx]))
         {
-            out_rect = entry.rect;
+            out_rect = lru[idx].rect;
+            SDL_GPUTexture* hit = lru[idx].tex;
+            if (idx != 0U)
+            {
+                std::swap(lru[0], lru[idx]);
+            }
             ++ActiveGpu().tex_cache.tex_scale_hits;
-            return entry.tex;
+            return hit;
         }
     }
     SDL_GPUTexture* tex =
