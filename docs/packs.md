@@ -118,12 +118,30 @@ bytes.
 A texture pack stores 4x RGB or RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
 rectangle and `<fnv64>` is the lowercase 16-digit FNV-1a 64 hash of its decoded RGBA pixels. Each
-image must be exactly four times the original width and height. The renderer restores the original
-transparent pixels and blend flags when it samples the image. `bof3-enhanced --dump-textures DIR`
-writes the original `.bin` captures and matching `.json` metadata when run with 4x texture scaling.
-A texture pack may include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
+image must be exactly four times the original width and height. By default the renderer restores the
+original transparent pixels and blend flags. `bof3-enhanced --dump-textures DIR` writes the original
+`.bin` captures and matching `.json` metadata when run with 4x texture scaling. A texture pack may
+include a profile to set `texture_scale = "4x"`, `texture_policy = "all"` and
 `present_shader = "bicubic"` in one selection. Enabled texture packs are resolved immediately and do
 not need launch flags.
+
+For a sharper outline, include `media/coverage/<width>x<height>-<fnv64>.png` alongside the render
+image in the same archive. Supply an 8-bit grayscale PNG with no alpha at **4×** resolution. A value
+of 128 or higher reveals the replacement color. Lower values hide it. This lets a letter or sprite
+change its silhouette within the existing draw rectangle. Blend flags still come from the game. Keep
+the corresponding render image and any brightmap in the same archive when mixing packs.
+
+To replace a shared inventory symbol for one item, use `media/items/<category>/<id>.png` in a
+texture pack. Save a single 32 × 32, 8-bit RGBA image. Alpha below 128 is transparent. Use decimal
+IDs without leading zeros. Missing icons fall back to the normal texture lookup.
+
+| Category | ID range | Contents    |
+| -------- | -------- | ----------- |
+| 0        | 1–91     | Items       |
+| 1        | 1–82     | Weapons     |
+| 2        | 1–67     | Armor       |
+| 3        | 1–51     | Accessories |
+| 4        | 1–15     | Key items   |
 
 A profile can include `[audio.output]` with `character = "warm"` (softer highs), `"clear"` (more
 treble on quieter sounds) or `"off"`. The separate `low_pass = true` filter runs first. Both filters
@@ -201,10 +219,11 @@ image for movies and streamed sound. PSP UMD images use a different game build.
 
 Use `--asset-pack PATH` at launch with one PK4 or unpacked folder. Omit the option to restore the
 original. Vanilla skips it. Keep disc-derived files private. Enhanced accepts whole VRAM uploads
-(type 3) and block-aligned VAB sample bodies (type 7) with a matching bank header in the same BIN
-archive. Keep the original size, texture layout, sample boundaries and loop flags. Put each
-converted file under `assets/` and repeat this table in `assets/entries.toml` for each zero-based
-entry. The limits are 2,048 entries, 512 KiB per file and 128 MiB of replacement data.
+(type 3), block-aligned VAB sample bodies (type 7) and initial tempo changes to SEP packages (type
+10). Both audio formats require a matching bank header in the same BIN archive. Keep the original
+size, texture layout, sample boundaries and loop flags. Put each converted file under `assets/` and
+repeat this table in `assets/entries.toml` for each zero-based entry. The limits are 2,048 entries,
+512 KiB per file and 128 MiB of replacement data.
 
 ```toml
 [[entries]]
@@ -217,6 +236,12 @@ file = "assets/font.img"
 A bad digest, unsupported target, wrong size or duplicate stops launch. The replacement affects disc
 reads in memory only. Use the same pack for input recordings. Its content fingerprint is part of the
 replay rules.
+
+An accepted SEP package starts with `pQES` and contains four ordered sequence slots. Only the three
+initial tempo bytes in each slot may change. Store microseconds per quarter note as an unsigned
+big-endian value from 250,000 to 1,500,000 (240 to 40 BPM). Preserve the timing division, events,
+loops, program numbers, slot lengths and all other bytes. Keep MIDI edits for authoring and
+auditioning until you have a compatible runtime target.
 
 ## Direct file access
 
@@ -245,6 +270,11 @@ You can mount up to 256 packs. Each supports up to 65,536 entries, 64 MiB per fi
 uncompressed and a maximum compression ratio of 1,000. The loader checks text sizes before reading
 entries. Packed settings allow 1 MiB.
 
+At session startup an enabled mod archive carrying XA, opening media or EMI entries can supply those
+files from its original directory. Profiles, scripts and ordinary texture packs load through their
+own readers. Explicit `--pack` mounts have priority over enabled mod media. Use `--asset-pack` for
+validated replacements of disc entries.
+
 ## Build and test
 
 Desktop Enhanced enables `BOF3_PK4` by default. Selectable mods also need SDL. zlib, libzip 1.12.1,
@@ -267,6 +297,40 @@ In an Enhanced desktop build with selectable mods, run the focused integration t
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
   ctest --test-dir build/linux-x64 -R '^(mod_.*_test|packs_test|localization_test)$' --output-on-failure
 ```
+
+## Optional hero motion
+
+Mount a character project's `--pack motion/offsets.pk4` separately from its texture mods. On the
+Enhanced GPU renderer the pack moves every cell of a matching party sprite together. Positive X
+points right before mirroring, positive Y down. Offsets are signed whole pixels at the original
+resolution, limited to 32 pixels per axis. The exporter interpolates them over the source clip,
+using the edited durations as relative weights. Pose changes, scripted events, attack timing and
+collision stay on the original game clock. Enemy scripts and offscreen transfers are excluded.
+
+Only explicit `--pack` mounts supply motion offsets. The last one providing
+`media/motion/offsets.v1` supplies the whole table. Each ten-byte record contains a little-endian
+64-bit key and two signed bytes for X and Y. The key is FNV-1a 64 over the party section from byte
+zero up to the dispatch table (exclusive), followed by the two-byte little-endian script offset
+within the script table, zero-based step byte and remaining delay byte. Use at most 65,536 distinct
+nonzero keys. A malformed table disables the offsets. An unmatched sprite, absent pack or vanilla
+session uses original coordinates.
+
+## Optional XA audio
+
+Mount private sound packs independently, for example with
+`--pack xa-movie-01.pk4 --pack xa-voice-01.pk4`. The opening picture pack works alongside them.
+Remove a flag to restore that group's original sound. Vanilla bypasses all replacements.
+
+Include a `media/xa/pcm16-v1` marker file containing `1` and one headerless PCM entry per replaced
+audio sector. For example, `media/xa/logo/capcom30.str/00000008-de550d46af2efdba.s16le` identifies
+sector 8 of `LOGO/CAPCOM30.STR`. Use the lowercase disc path, an eight-digit zero-based sector
+offset in that file and the sixteen-digit FNV-1a 64 hash of the final 2,336 bytes of the raw
+2,352-byte sector, including the XA subheader and trailer. Format both numbers in lowercase hex.
+
+Store signed little-endian 16-bit samples at the disc rate (37,800 or 18,900 Hz), with left and
+right interleaved for stereo. Supply exactly 8,064 bytes per 4-bit ADPCM sector or 4,032 bytes per
+8-bit sector. The original sectors still drive the clock, channel selection, predictor history,
+resampling and mix. Missing, mismatched and incorrectly sized entries fall back to disc audio.
 
 ## Optional 60 fps opening
 

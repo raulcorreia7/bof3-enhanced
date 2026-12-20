@@ -131,8 +131,8 @@ struct ReplayVisitor
     void operator()(const PrimCommand& c) const
     {
         ActiveGpu().motion_state.motion.owner = {
-            .anchor_y = c.anchor_y, .anchored = c.anchored, .raised = c.raised};
-        (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()));
+            .anchor_y = c.anchor_y, .anchored = c.anchored, .raised = c.raised, .offset = c.offset};
+        (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()), c.item_key);
     }
 };
 

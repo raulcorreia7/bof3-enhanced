@@ -1594,6 +1594,7 @@ void SetTextureModPacks(std::span<const std::filesystem::path> packs)
     if (gpu.textures && gpu.textures->SetModPacks(packs))
     {
         ReleaseTexScaleCache();
+        gpu.motion_state.replay_dirty = true;
     }
 }
 
@@ -2196,14 +2197,29 @@ void CSDL3Video::MoveImage(const psx::VideoRect& rect, unsigned int dst_x, unsig
 int CSDL3Video::PushPrim(const std::uint32_t* packets, int max_len)
 {
     ActiveGpu().present.guest_draw_tick = CurrentVideoTick();
-    const auto owner = ResolvePrimitiveOwner(packets);
+    auto owner = ResolvePrimitiveOwner(packets);
+    if (owner.anchored && ActiveGpu().textures)
+    {
+        owner.offset = ActiveGpu().textures->SpriteOffsetFor(packets);
+    }
     ActiveGpu().motion_state.motion.owner = owner;
-    const int consumed = Draw_PushPrim(packets, max_len);
+    // Item labels are tagged by packet address. A paused redraw copies the packet
+    // and can enable replacements even if the original frame used native sprites.
+    constexpr unsigned kShadedSprite8 = 0x74U;
+    constexpr int kSpriteWords = 3;
+    const std::uint16_t item_key =
+        packets && max_len >= kSpriteWords && (packets[0] >> kTopByteShift) == kShadedSprite8
+            ? psx::ItemIconKey(packets)
+            : 0U;
+    const int consumed = Draw_PushPrim(packets, max_len, item_key);
     if (consumed > 0)
     {
         ActiveGpu().motion_state.frame_replay.Record(
-            PrimCommand{
-                .anchor_y = owner.anchor_y, .anchored = owner.anchored, .raised = owner.raised},
+            PrimCommand{.anchor_y = owner.anchor_y,
+                        .anchored = owner.anchored,
+                        .raised = owner.raised,
+                        .offset = owner.offset,
+                        .item_key = item_key},
             std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));
     }
     return consumed;

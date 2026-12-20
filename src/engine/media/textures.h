@@ -1,13 +1,22 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <span>
+
+namespace frontend
+{
+class ITextureSource;
+}
 
 namespace engine
 {
 class DiskWorker;
 struct Options;
 struct Settings;
+[[nodiscard]] std::unique_ptr<frontend::ITextureSource>
+CreateTextureSource(const Options& options, bool use_decode_cache,
+                    std::span<const std::filesystem::path> mod_packs = {});
 bool InstallTextures(const Options& options, const Settings* settings = nullptr,
                      DiskWorker* worker = nullptr,
                      std::span<const std::filesystem::path> mod_packs = {});

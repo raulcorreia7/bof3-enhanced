@@ -110,6 +110,9 @@ int main()
   #include <cstdio>
   #include <cstdlib>
   #include <cstring>
+  #include <filesystem>
+  #include <memory>
+  #include <span>
   #include <string_view>
   #include <utility>
   #include <vector>
@@ -3216,6 +3219,66 @@ void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
     clut_b = getClut(16, 480);
 }
 
+struct ItemSource final : frontend::ITextureSource
+{
+    [[nodiscard]] bool HasItemIcons() const noexcept override { return active; }
+
+    bool SetModPacks(std::span<const std::filesystem::path> packs) override
+    {
+        active = !packs.empty();
+        return true;
+    }
+
+    bool Resolve(int /*width*/, int /*height*/, const frontend::TextureSourceInfo& info,
+                 std::span<const std::uint32_t> /*original*/,
+                 std::span<std::uint32_t> /*output*/) override
+    {
+        seen = info.item_key;
+        return false;
+    }
+
+    bool active = true;
+    std::uint16_t seen = 0;
+};
+
+void TestPausedItemIcon()
+{
+    constexpr std::uint16_t kItem = 0x0102;
+    BeginCanvas(4U);
+    frontend::SetTextureScale(0);
+    ShowBuffer(0);
+    ShowBuffer(0);
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    auto* page = AllocPrim<DR_TPAGE>();
+    setDrawTPage(page, 0, 0, getTPage(0, 0, 320, 0));
+    SubmitPrim(page);
+    auto* icon = AllocPrim<SPRT_8>();
+    setSprt8(icon);
+    icon->x0 = 16;
+    icon->y0 = 16;
+    icon->v0 = 248;
+    icon->clut = clut;
+    psx::SetPrimitiveOwner(nullptr, {.item_key = [](const void*) { return kItem; }});
+    SubmitPrim(icon);
+    psx::SetPrimitiveOwner(nullptr);
+
+    // Enabling replacements while paused must retain identity after the game drops its tags.
+    auto source = std::make_unique<ItemSource>();
+    const auto* observer = source.get();
+    frontend::SetTextureSource(std::move(source));
+    frontend::SetTextureScale(4);
+    frontend::PresentPausedFrame();
+    CHECK(observer->seen == kItem);
+
+    frontend::SetTextureModPacks({});
+    frontend::PresentPausedFrame();
+    CHECK(observer->seen == 0);
+    frontend::SetTextureScale(0);
+    frontend::SetTextureSource(nullptr);
+}
+
 void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
 {
     const std::uint64_t saved_budget = frontend::GetTextureScaleCacheBudgetBytes();
@@ -5310,6 +5373,7 @@ void TestPresentationPipeline()
     TestPausedWidescreenRescalesGeometry();
     TestWidescreenHoldsWhileGuestIdle();
     TestPausedResolutionRedrawsLastFrames();
+    TestPausedItemIcon();
     TestMmpxScratchMatchesOwned();
 }
 

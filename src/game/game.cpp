@@ -49,6 +49,8 @@ extern "C"
     bool Bof3RaisedSurface(std::uint64_t name);
     std::size_t Bof3CaptureOwners(std::uint8_t* out);
     void Bof3RestoreOwners(const std::uint8_t* data, std::size_t bytes);
+    std::uint64_t Bof3SpriteStepKey(const void* packet, bool* mirror);
+    std::uint16_t Bof3ItemIconKey(const void* packet);
     std::uint64_t Bof3FieldOwner(const void* packet, const std::int16_t** anchor);
 #ifdef ENHANCED_RETROACHIEVEMENTS
     std::uint16_t Bof3ObservedArea(void);
@@ -138,8 +140,14 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     psx::SetOrderingTableClip(&Bof3MenuClip);
     psx::SetOrderingTableWorldEnd(&Bof3WorldEnd);
     psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
-    psx::SetPrimitiveOwner(&Bof3FieldOwner,
-                           {&Bof3RaisedSurface, &Bof3CaptureOwners, &Bof3RestoreOwners});
+    const psx::SceneOwnerHooks owners{
+        .raised = &Bof3RaisedSurface,
+        .capture = &Bof3CaptureOwners,
+        .restore = &Bof3RestoreOwners,
+        .item_key = &Bof3ItemIconKey,
+        .sprite_key = &Bof3SpriteStepKey,
+    };
+    psx::SetPrimitiveOwner(&Bof3FieldOwner, owners);
     overlays.SetSlotHooks(NativeSlotHooks());
     return game::InstallEmiLoader(overlays, disc, BuildEmiBindings());
 }

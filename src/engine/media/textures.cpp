@@ -1,5 +1,8 @@
 #include "engine/media/textures.h"
 
+#include "console/gpu/video.h"
+
+#include "base/endian.h"
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
@@ -11,16 +14,21 @@
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,6 +37,7 @@ namespace engine
 namespace
 {
 
+constexpr std::uint32_t kRgb = 0x00FFFFFFU;
 constexpr std::uint32_t kStp = 0x80000000U;
 constexpr std::uint32_t kEmissionMask = 0x7F000000U;
 
@@ -42,12 +51,150 @@ constexpr std::uint32_t BrightmapAlpha(std::uint32_t pixel, std::uint8_t red) no
 static_assert(BrightmapAlpha(UINT32_MAX, 0) == kStp);
 static_assert(BrightmapAlpha(~kStp, UINT8_MAX) == kEmissionMask);
 
+constexpr std::uint8_t kVisible = 128;
+
+constexpr std::uint32_t CoveredSample(std::uint32_t sample, std::uint32_t alpha,
+                                      std::uint8_t coverage) noexcept
+{
+    return coverage >= kVisible ? (sample & kRgb) | alpha : 0U;
+}
+
+static_assert(CoveredSample(UINT32_MAX, kStp, kVisible - 1U) == 0U);
+static_assert(CoveredSample(UINT32_MAX, 0U, kVisible) == kRgb);
+static_assert(CoveredSample(UINT32_MAX, BrightmapAlpha(kStp, UINT8_MAX), kVisible) == UINT32_MAX);
+
+using OffsetTable = std::unordered_map<std::uint64_t, psx::SpriteOffset>;
+
+OffsetTable ReadOffsets(const PackArchive& pack)
+{
+    constexpr std::size_t kKeyBytes = sizeof(std::uint64_t);
+    constexpr std::size_t kRow = kKeyBytes + 2;
+    constexpr int kMaxOffset = 32;
+    constexpr std::size_t kMaxSamples = 65536;
+    const auto bytes = pack.ReadAll("media/motion/offsets.v1", kMaxSamples * kRow);
+    if (!bytes || bytes->size() % kRow != 0)
+    {
+        return {};
+    }
+    OffsetTable offsets;
+    const auto* data = reinterpret_cast<const std::uint8_t*>(bytes->data());
+    for (std::size_t pos = 0; pos < bytes->size(); pos += kRow)
+    {
+        const auto key = core::ReadLe64(data + pos);
+        const psx::SpriteOffset point{
+            std::bit_cast<std::int8_t>(data[pos + kKeyBytes]),
+            std::bit_cast<std::int8_t>(data[pos + kKeyBytes + 1]),
+        };
+        if (key == 0 || std::abs(point.x) > kMaxOffset || std::abs(point.y) > kMaxOffset ||
+            !offsets.emplace(key, point).second)
+        {
+            return {};
+        }
+    }
+    return offsets;
+}
+
+// Only two fixed-depth namespaces can be queried by the renderer. Canonical
+// path views stay valid for the lifetime of the selected immutable archives.
+class TextureIndex
+{
+public:
+    void Mount(const std::shared_ptr<const PackArchive>& archive)
+    {
+        const auto render = archive->Find("media/render");
+        const auto items = archive->Find("media/items");
+        if (render == PackEntry::Hidden || render == PackEntry::File)
+        {
+            Hide("media/render/");
+        }
+        if (items == PackEntry::Hidden || items == PackEntry::File)
+        {
+            Hide("media/items/");
+        }
+        if (render != PackEntry::Directory && items != PackEntry::Directory)
+        {
+            return;
+        }
+        m_archives.push_back(archive);
+        for (const auto file : archive->Files())
+        {
+            if (file.starts_with("media/render/"))
+            {
+                Claim(file, std::string_view("media/render/").size(), archive.get());
+                m_raw |= file.ends_with(".rgba");
+            }
+            else if (file.starts_with("media/items/"))
+            {
+                ClaimItem(file, archive.get());
+            }
+        }
+    }
+
+    [[nodiscard]] bool HasRaw() const noexcept { return m_raw; }
+
+    [[nodiscard]] bool HasIcons() const noexcept { return m_icons; }
+
+    [[nodiscard]] bool Empty() const noexcept { return m_files.empty(); }
+
+    [[nodiscard]] const PackArchive* Resolve(std::string_view path,
+                                             const TextureIndex* base = nullptr) const
+    {
+        if (const auto it = m_files.find(path); it != m_files.end())
+        {
+            return it->second;
+        }
+        if (!base || (!m_hidden.empty() &&
+                      (m_hidden.contains(path.substr(0, path.rfind('/') + 1)) ||
+                       (path.starts_with("media/items/") && m_hidden.contains("media/items/")))))
+        {
+            return nullptr;
+        }
+        return base->Resolve(path);
+    }
+
+private:
+    void ClaimItem(std::string_view file, const PackArchive* archive)
+    {
+        const auto category = file.find('/', std::string_view("media/items/").size());
+        if (category == std::string_view::npos)
+        {
+            Hide(std::string(file) + "/");
+        }
+        else
+        {
+            Claim(file, category + 1, archive);
+            m_icons = true;
+        }
+    }
+
+    // Preserve PackSet shadowing. A later directory at an image path hides
+    // earlier images, as does a file replacing an ancestor directory.
+    void Claim(std::string_view file, std::size_t start, const PackArchive* archive)
+    {
+        const auto split = file.find('/', start);
+        m_files[file.substr(0, split)] = split == std::string_view::npos ? archive : nullptr;
+    }
+
+    void Hide(std::string_view prefix)
+    {
+        std::erase_if(m_files,
+                      [prefix](const auto& entry) { return entry.first.starts_with(prefix); });
+        m_hidden.emplace(prefix);
+    }
+
+    std::vector<std::shared_ptr<const PackArchive>> m_archives;
+    std::unordered_map<std::string_view, const PackArchive*> m_files;
+    std::set<std::string, std::less<>> m_hidden;
+    bool m_raw = false;
+    bool m_icons = false;
+};
+
 class TexturePack final : public frontend::ITextureSource
 {
 public:
     TexturePack(const Options& options, bool use_decode_cache,
                 std::span<const std::filesystem::path> mod_packs)
-        : m_base_paths(options.packs), m_dump(options.texture_dump)
+        : m_dump(options.texture_dump)
     {
         if (use_decode_cache)
         {
@@ -55,8 +202,50 @@ public:
             m_decode_cache = std::make_shared<media::TextureDecodeCache>(
                 media::TextureDecodeCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
         }
-        m_mod_paths.assign(mod_packs.begin(), mod_packs.end());
-        m_files = BuildFiles();
+        // Motion is an explicit --pack opt-in. Texture mods do not declare
+        // motion in their manifest or include it in their texture digest.
+        if (options.pack_files)
+        {
+            for (const auto& archive : options.pack_files->Archives())
+            {
+                MountBase(archive);
+            }
+        }
+        else
+        {
+            for (const auto& path : options.packs)
+            {
+                if (auto archive = PackArchive::Open(path))
+                {
+                    MountBase(std::move(archive));
+                }
+            }
+        }
+        (void)SetModPacks(mod_packs);
+    }
+
+    [[nodiscard]] psx::SpriteOffset SpriteOffsetFor(const void* packet) const noexcept override
+    {
+        if (!m_offsets.empty())
+        {
+            bool mirror = false;
+            const auto key = psx::SpriteStepKey(packet, mirror);
+            if (const auto it = m_offsets.find(key); it != m_offsets.end())
+            {
+                auto offset = it->second;
+                if (mirror)
+                {
+                    offset.x = static_cast<std::int8_t>(-offset.x);
+                }
+                return offset;
+            }
+        }
+        return {};
+    }
+
+    [[nodiscard]] bool HasItemIcons() const noexcept override
+    {
+        return m_mods.HasIcons() || m_base.HasIcons();
     }
 
     [[nodiscard]] bool SetModPacks(std::span<const std::filesystem::path> packs) override
@@ -67,13 +256,25 @@ public:
             return false;
         }
         m_mod_paths = std::move(next);
-        m_files = BuildFiles();
+        constexpr PackLimits kModLimits{
+            .max_entries = 1024UZ,
+            .max_total_size = 64UZ * 1024UZ * 1024UZ,
+        };
+        m_mods = {};
+        for (const auto& path : m_mod_paths)
+        {
+            if (auto archive = PackArchive::Open(path, kModLimits))
+            {
+                m_mods.Mount(std::move(archive));
+            }
+        }
         // Pack priority can change the bytes behind an unchanged render key.
         if (m_decode_cache)
         {
             m_decode_cache->Clear();
         }
         m_reported = false;
+        m_reported_item = false;
         return true;
     }
 
@@ -84,38 +285,43 @@ public:
         {
             *info.authored_brightmap = false;
         }
+        if (m_base.Empty() && m_mods.Empty() && m_dump.empty())
+        {
+            return false;
+        }
         const std::span<const std::uint8_t> data(
             reinterpret_cast<const std::uint8_t*>(original.data()), original.size_bytes());
         const auto id = std::format("{}x{}-{:016x}", width, height, core::Fnv1a64(data));
         Capture(id, data, width, height, info);
-        if (!m_files)
+        if (m_base.Empty() && m_mods.Empty())
         {
             return false;
         }
-        const auto raw_path = std::format("media/render/{}.rgba", id);
-        const auto png_path = std::format("media/render/{}.png", id);
-        const bool raw = m_files->FileSize(raw_path).has_value();
-        if (raw)
+        constexpr int kItemExtent = 8;
+        if (info.item_key && width == kItemExtent && height == kItemExtent &&
+            ResolveItem(info.item_key, output))
         {
-            if (!ResolveRawRgba(raw_path, id, output))
-            {
-                return false;
-            }
+            return true;
         }
-        else if (!m_files->FileSize(png_path) || !ResolvePng(width, height, png_path, output))
+        const auto [pack, path] = RenderFile(id);
+        const bool raw = path.ends_with(".rgba");
+        if (!pack || !(raw ? ResolveRawRgba(*pack, path, id, output)
+                           : ResolvePng(*pack, width, height, path, output)))
         {
             return false;
         }
         media::TextureDecodeCache::ImagePtr mask;
         if (info.authored_brightmap)
         {
-            mask = Brightmap(width, height, id);
+            mask = ReadMask(*pack, "brightmaps", width, height, id);
             *info.authored_brightmap = mask != nullptr;
         }
-        RestoreCoverage(static_cast<std::size_t>(width), original, output, mask.get());
+        const auto coverage = ReadMask(*pack, "coverage", width * kScale, height * kScale, id);
+        RestoreCoverage(static_cast<std::size_t>(width), original, output, mask.get(),
+                        coverage.get());
         if (!m_reported)
         {
-            core::Log::Info("disc", "Using replacement texture {}", raw ? raw_path : png_path);
+            core::Log::Info("disc", "Using replacement texture {}", path);
             m_reported = true;
         }
         return true;
@@ -125,34 +331,33 @@ private:
     static constexpr int kScale = 4;
     static constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
 
-    [[nodiscard]] std::shared_ptr<PackSet> BuildFiles() const
+    [[nodiscard]] std::pair<const PackArchive*, std::string> RenderFile(std::string_view id) const
     {
-        auto files = std::make_shared<PackSet>();
-        for (const auto& path : m_base_paths)
+        if (m_base.HasRaw() || m_mods.HasRaw())
         {
-            if (auto pack = PackArchive::Open(path))
+            auto path = std::format("media/render/{}.rgba", id);
+            if (const auto* pack = m_mods.Resolve(path, &m_base))
             {
-                files->Add(std::move(pack));
+                return {pack, std::move(path)};
             }
         }
-        constexpr PackLimits kModLimits{
-            .max_entries = 1024UZ,
-            .max_total_size = 64UZ * 1024UZ * 1024UZ,
-        };
-        for (const auto& path : m_mod_paths)
-        {
-            if (auto pack = PackArchive::Open(path, kModLimits))
-            {
-                files->Add(std::move(pack));
-            }
-        }
-        return files;
+        auto path = std::format("media/render/{}.png", id);
+        return {m_mods.Resolve(path, &m_base), std::move(path)};
     }
 
-    [[nodiscard]] bool ResolveRawRgba(std::string_view path, std::string_view id,
-                                      std::span<std::uint32_t> output) const
+    void MountBase(const std::shared_ptr<const PackArchive>& archive)
     {
-        const auto bytes = m_files->ReadAll(path, output.size_bytes());
+        if (archive->Find("media/motion/offsets.v1") == PackEntry::File)
+        {
+            m_offsets = ReadOffsets(*archive);
+        }
+        m_base.Mount(archive);
+    }
+
+    [[nodiscard]] static bool ResolveRawRgba(const PackArchive& pack, std::string_view path,
+                                             std::string_view id, std::span<std::uint32_t> output)
+    {
+        const auto bytes = pack.ReadAll(path, output.size_bytes());
         if (!bytes || bytes->size() != output.size_bytes())
         {
             core::Log::Error("disc", "Invalid texture {}, using native scaler", id);
@@ -163,7 +368,8 @@ private:
     }
 
     [[nodiscard]] media::TextureDecodeCache::ImagePtr
-    ReadImage(std::string_view path, const media::ImageDecodeLimits& limits = {}) const
+    ReadImage(const PackArchive& pack, std::string_view path,
+              const media::ImageDecodeLimits& limits = {}) const
     {
         if (m_decode_cache)
         {
@@ -172,7 +378,7 @@ private:
                 return cached;
             }
         }
-        const auto encoded = m_files->ReadAll(path, kMaxEncodedPngBytes);
+        const auto encoded = pack.ReadAll(path, kMaxEncodedPngBytes);
         if (!encoded)
         {
             return {};
@@ -180,7 +386,7 @@ private:
         const std::span<const std::uint8_t> raw(
             reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
         constexpr std::string_view kPngSignature = "\x89PNG\r\n\x1a\n";
-        if (path.starts_with("media/brightmaps/") &&
+        if (!path.starts_with("media/render/") &&
             (raw.size() < kPngSignature.size() ||
              std::memcmp(raw.data(), kPngSignature.data(), kPngSignature.size()) != 0))
         {
@@ -194,28 +400,62 @@ private:
         return decoded ? std::make_shared<media::DecodedImage>(std::move(*decoded)) : nullptr;
     }
 
-    [[nodiscard]] media::TextureDecodeCache::ImagePtr Brightmap(int width, int height,
-                                                                std::string_view id) const
+    [[nodiscard]] bool ResolveItem(std::uint16_t key, std::span<std::uint32_t> output)
     {
-        const auto path = std::format("media/brightmaps/{}.png", id);
-        if (!m_files->FileSize(path))
+        constexpr int kExtent = 32;
+        constexpr unsigned kByteBits = 8;
+        const auto path =
+            std::format("media/items/{}/{}.png", static_cast<unsigned>(key) >> kByteBits,
+                        static_cast<unsigned>(key) & 0xFFU);
+        const auto* pack = m_mods.Resolve(path, &m_base);
+        if (!pack)
+        {
+            return false;
+        }
+        const auto image = ReadImage(*pack, path, {.max_width = kExtent, .max_height = kExtent});
+        if (!image || image->width != kExtent || image->height != kExtent ||
+            image->rgba.size() != output.size_bytes())
+        {
+            return false;
+        }
+        // These opaque SPRT_8 draws own their silhouettes. A zero PS1 word is transparent.
+        std::memcpy(output.data(), image->rgba.data(), image->rgba.size());
+        for (auto& sample : output)
+        {
+            sample = (sample & kStp) != 0U ? sample | ~kRgb : 0U;
+        }
+        if (!m_reported_item)
+        {
+            core::Log::Info("disc", "Using item icon {}", path);
+            m_reported_item = true;
+        }
+        return true;
+    }
+
+    [[nodiscard]] media::TextureDecodeCache::ImagePtr ReadMask(const PackArchive& pack,
+                                                               std::string_view folder, int width,
+                                                               int height,
+                                                               std::string_view id) const
+    {
+        const auto path = std::format("media/{}/{}.png", folder, id);
+        if (!pack.FileSize(path))
         {
             return {};
         }
-        auto image = ReadImage(path, {.max_width = width, .max_height = height});
+        auto image = ReadImage(pack, path, {.max_width = width, .max_height = height});
         if (!image || image->width != width || image->height != height)
         {
-            core::Log::Warn("disc", "Invalid brightmap {}, expected {}x{}, using palette", path,
-                            width, height);
+            core::Log::Warn("disc", "Invalid mask {}, expected {}x{}, using default", path, width,
+                            height);
             return {};
         }
         return image;
     }
 
-    [[nodiscard]] bool ResolvePng(int width, int height, std::string_view path,
-                                  std::span<std::uint32_t> output) const
+    [[nodiscard]] bool ResolvePng(const PackArchive& pack, int width, int height,
+                                  std::string_view path, std::span<std::uint32_t> output) const
     {
-        const auto image = ReadImage(path);
+        const auto image = ReadImage(pack, path);
         if (!image)
         {
             return false;
@@ -231,10 +471,21 @@ private:
         return true;
     }
 
-    static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
-                                std::span<std::uint32_t> output, const media::DecodedImage* mask)
+    static std::uint8_t CoverageAt(const media::DecodedImage* coverage, std::size_t i,
+                                   std::uint32_t pixel) noexcept
     {
-        constexpr std::uint32_t kRgb = 0x00FFFFFFU;
+        constexpr std::size_t kRgbaChannels = 4;
+        if (coverage)
+        {
+            return coverage->rgba[i * kRgbaChannels];
+        }
+        return pixel == 0U ? 0U : UINT8_MAX;
+    }
+
+    static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
+                                std::span<std::uint32_t> output, const media::DecodedImage* mask,
+                                const media::DecodedImage* coverage)
+    {
         for (std::size_t i = 0; i < original.size(); ++i)
         {
             const auto offset = (((i / pitch) * kScale * pitch) + (i % pitch)) * kScale;
@@ -244,10 +495,12 @@ private:
                 mask ? BrightmapAlpha(pixel, mask->rgba[i * kRgbaChannels]) : pixel & ~kRgb;
             for (std::size_t row = 0; row < kScale; ++row)
             {
-                auto tile = output.subspan(offset + (row * pitch * kScale), kScale);
-                for (auto& sample : tile)
+                const auto start = offset + (row * pitch * kScale);
+                auto tile = output.subspan(start, kScale);
+                for (std::size_t x = 0; x < tile.size(); ++x)
                 {
-                    sample = pixel == 0 ? 0 : (sample & kRgb) | alpha;
+                    const auto visible = CoverageAt(coverage, start + x, pixel);
+                    tile[x] = CoveredSample(tile[x], alpha, visible);
                 }
             }
         }
@@ -277,15 +530,24 @@ private:
         }
     }
 
-    std::vector<std::filesystem::path> m_base_paths;
+    TextureIndex m_base;
+    TextureIndex m_mods;
     std::vector<std::filesystem::path> m_mod_paths;
-    std::shared_ptr<PackSet> m_files;
     std::shared_ptr<media::TextureDecodeCache> m_decode_cache;
     std::filesystem::path m_dump;
     static constexpr std::size_t kCaptureBudget = 256UZ * 1024 * 1024;
     std::size_t m_remaining = kCaptureBudget;
     bool m_reported = false;
+    OffsetTable m_offsets;
+    bool m_reported_item = false;
 };
+}
+
+std::unique_ptr<frontend::ITextureSource>
+CreateTextureSource(const Options& options, bool use_decode_cache,
+                    std::span<const std::filesystem::path> mod_packs)
+{
+    return std::make_unique<TexturePack>(options, use_decode_cache, mod_packs);
 }
 
 bool InstallTextures(const Options& options, const Settings* settings, DiskWorker* worker,
@@ -305,7 +567,7 @@ bool InstallTextures(const Options& options, const Settings* settings, DiskWorke
     (void)worker;
     const bool use_cache =
         settings != nullptr && PerfRuntimePolicy::Resolve(options, *settings).async_texture_decode;
-    frontend::SetTextureSource(std::make_unique<TexturePack>(options, use_cache, mod_packs));
+    frontend::SetTextureSource(CreateTextureSource(options, use_cache, mod_packs));
     return true;
 }
 }

@@ -632,6 +632,16 @@ void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks) noexcept
     s_primitive_owner = query;
 }
 
+std::uint64_t SpriteStepKey(const void* packet, bool& mirror) noexcept
+{
+    return s_owner_hooks.sprite_key ? s_owner_hooks.sprite_key(packet, &mirror) : 0U;
+}
+
+std::uint16_t ItemIconKey(const void* packet) noexcept
+{
+    return s_owner_hooks.item_key ? s_owner_hooks.item_key(packet) : 0U;
+}
+
 PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
 {
     PrimitiveOwner owner{};

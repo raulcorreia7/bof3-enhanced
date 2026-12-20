@@ -145,6 +145,12 @@ enum class SceneLayer : std::uint8_t
     Overlay,
 };
 
+struct SpriteOffset
+{
+    std::int8_t x = 0;
+    std::int8_t y = 0;
+};
+
 struct PrimitiveOwner
 {
     std::uint64_t name = 0;
@@ -152,6 +158,7 @@ struct PrimitiveOwner
     std::int16_t anchor_y = 0;
     bool anchored = false;
     bool raised = false;
+    SpriteOffset offset{};
 };
 
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);
@@ -162,11 +169,15 @@ struct SceneOwnerHooks
     RaisedSurfaceFn raised = nullptr;
     std::size_t (*capture)(std::uint8_t*) = nullptr;
     void (*restore)(const std::uint8_t*, std::size_t) = nullptr;
+    std::uint16_t (*item_key)(const void* packet) = nullptr;
+    std::uint64_t (*sprite_key)(const void* packet, bool* mirror) = nullptr;
 };
 
 void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks = {}) noexcept;
 void AppendSceneOwners(std::vector<std::uint8_t>& data);
 void RestoreSceneOwners(std::span<const std::uint8_t> data);
+[[nodiscard]] std::uint64_t SpriteStepKey(const void* packet, bool& mirror) noexcept;
+[[nodiscard]] std::uint16_t ItemIconKey(const void* packet) noexcept;
 [[nodiscard]] PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept;
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 void ResetGpuGlobals() noexcept;

@@ -95,6 +95,8 @@ struct PrimCommand
     std::int16_t anchor_y = 0;
     bool anchored = false;
     bool raised = false;
+    psx::SpriteOffset offset{};
+    std::uint16_t item_key = 0;
 };
 
 using ReplayCommand =

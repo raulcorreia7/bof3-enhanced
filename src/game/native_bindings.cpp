@@ -1,4 +1,10 @@
+#include "console/bus/arena.h"
+
+#include "base/endian.h"
+#include "base/hash.h"
+
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -32,9 +38,12 @@ extern "C"
 
 #include <common/util.h>
 #include <engine/emi/loader/emi.h>
+#include <engine/party/item/item.h>
 #include <engine/sys/boot/boot.h>
 #include <engine/ui/menu/menu.h>
+#include <engine/ui/text/text.h>
 #include <game/character.h>
+#include <game/item.h>
 #include <hooks/runtime.h>
 #include <libgpu.h>
 #include <libsnd.h>
@@ -526,6 +535,19 @@ extern "C"
     static Projection s_parts[kFieldOwnerCapacity];
     static unsigned s_part_count;
 
+    // Presentation metadata only. The original actor clock and sprite packets
+    // are authoritative and do not depend on a mounted offset track.
+    struct SpriteSample
+    {
+        const u8* section;
+        const u8* script;
+        u16 pc;
+        u16 cells;
+        u8 delay;
+        bool mirror;
+        mutable uint64_t key;
+    };
+
     using FieldOwner = struct FieldOwner
     {
         const u8* begin;
@@ -536,6 +558,7 @@ extern "C"
         u8 buffer;
         unsigned first_part;
         unsigned part_count;
+        SpriteSample sample;
     };
 
     static u32 s_field_surfaces[DECOMP_CELL_STORAGE];
@@ -549,6 +572,94 @@ extern "C"
         kOwnerWords = 5,
         kOwnerBytes = kOwnerWords * sizeof(u32)
     };
+
+    // The three item panels draw the record returned by Item_GetRecord, including any
+    // redirected table, immediately after the item sprite. A selected row can draw twice.
+    static const u8* s_label_record;
+    static u32 s_label_frame;
+    static u16 s_label_key;
+
+    u8* Bof3ItemLabelRecord(s32 category, s32 id)
+    {
+        u8* record = Item_GetRecord(category, id);
+        s_label_record = record;
+        s_label_frame = g_FrameCount;
+        const auto group = static_cast<unsigned>(category) & BYTE_MASK;
+        const auto slot = static_cast<unsigned>(id) & BYTE_MASK;
+        s_label_key =
+            group < ITEM_CATEGORY_COUNT ? static_cast<u16>((group << BYTE_WIDTH) | slot) : 0U;
+        return record;
+    }
+
+    struct ItemIcon
+    {
+        const void* payload;
+        u16 key;
+    };
+
+    // Selected rows can emit both a raised icon and a dimmed copy.
+    constexpr unsigned kMaxItemIcons = 64U;
+    static ItemIcon s_item_icons[kMaxItemIcons];
+    static unsigned s_icon_count;
+    static u32 s_icon_frame;
+    static u8 s_icon_buffer;
+
+    static void TagItemIcon(s16 x, s16 y, u16 key)
+    {
+        constexpr int kLabelOffset = 10;
+        constexpr int kShopOffset = 3;
+        constexpr u8 kIconRow = 248;
+        constexpr u8 kSprite8 = 0x74;
+        const auto* head = g_GfxOTHeads[GFX_LAYER_UI];
+        if (!head || reinterpret_cast<uintptr_t>(head) + sizeof(SPRT_8) !=
+                         reinterpret_cast<uintptr_t>(g_GfxPrimCursor))
+        {
+            return;
+        }
+        SPRT_8 icon{};
+        memcpy(&icon, head, sizeof(icon));
+        if (icon.code != kSprite8 || icon.v0 != kIconRow || icon.x0 + kLabelOffset != x ||
+            (icon.y0 != y + 2 && icon.y0 != y + kShopOffset))
+        {
+            return;
+        }
+        if (s_icon_frame != g_FrameCount || s_icon_buffer != g_GfxBufferIndex)
+        {
+            s_icon_count = 0;
+            s_icon_frame = g_FrameCount;
+            s_icon_buffer = g_GfxBufferIndex;
+        }
+        if (s_icon_count < kMaxItemIcons)
+        {
+            const auto* payload = reinterpret_cast<const u8*>(head) + offsetof(SPRT_8, r0);
+            s_item_icons[s_icon_count++] = {payload, key};
+        }
+    }
+
+    void Bof3DrawItemLabel(s16 x, s16 y, s32 palette, u32 byte_count, u8* text)
+    {
+        if (s_label_key && text == s_label_record && s_label_frame == g_FrameCount)
+        {
+            TagItemIcon(x, y, s_label_key);
+        }
+        UI_TextDraw(x, y, palette, byte_count, text);
+    }
+
+    u16 Bof3ItemIconKey(const void* packet)
+    {
+        // SYS_Main submits the order table after advancing the frame counter.
+        if (g_FrameCount - s_icon_frame <= 1U && s_icon_buffer == g_GfxBufferIndex)
+        {
+            for (unsigned i = 0; i < s_icon_count; ++i)
+            {
+                if (s_item_icons[i].payload == packet)
+                {
+                    return s_item_icons[i].key;
+                }
+            }
+        }
+        return 0;
+    }
 
     size_t Bof3CaptureOwners(u8* out)
     {
@@ -576,6 +687,9 @@ extern "C"
 
     void Bof3RestoreOwners(const u8* data, size_t bytes)
     {
+        s_panel_start = nullptr;
+        s_icon_count = 0;
+        s_label_key = 0;
         if (bytes < sizeof(u32) || (bytes - sizeof(u32)) % kOwnerBytes != 0)
         {
             return;
@@ -606,6 +720,7 @@ extern "C"
                            (s16)(words[kOwnerAnchorWord] >> kHalfWordBits)},
                 .anchored = words[kOwnerFlagsWord] != 0,
                 .buffer = (u8)(words[0] / kPrimPageBytes),
+                .sample = {},
             };
         }
         memcpy(&s_field_owners_frame, data, sizeof(u32));
@@ -664,6 +779,7 @@ extern "C"
         entry->buffer = g_GfxBufferIndex;
         entry->first_part = s_part_count;
         entry->part_count = 0;
+        entry->sample = {};
     }
 
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -671,6 +787,20 @@ extern "C"
     {
         const auto* sprite = static_cast<const Actor*>(actor);
         BeginFieldOwner(actor, 1, sprite->screen_x, sprite->screen_y);
+        // Only ordinary party-bank actors. Offscreen render-to-texture actors
+        // and area scripts have different data layouts.
+        constexpr unsigned kBankAndOffscreen = 9;
+        if (s_field_owner_open && (sprite->active_flags & kBankAndOffscreen) == 1)
+        {
+            s_field_owners[s_field_owner_count].sample = {
+                static_cast<const u8*>(sprite->sprite_section),
+                sprite->script,
+                sprite->script_pc,
+                sprite->frame_cells,
+                sprite->anim_delay,
+                sprite->mirror != 0,
+                0};
+        }
     }
 
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -903,6 +1033,70 @@ extern "C"
         return ProjectionAt(offset)->corners;
     }
 
+    static bool IsForwardPose(const SpriteSample& sample, uintptr_t limit)
+    {
+        const auto count = sample.script[-1];
+        const auto cell = sample.script[sample.pc - 1];
+        const auto delay = sample.script[sample.pc - 2];
+        constexpr unsigned kBranch = 128;
+        const auto offset = (count + cell) * sizeof(u16);
+        return sample.pc <= 2U * count && delay < kBranch && sample.delay > 0 &&
+               sample.delay <= delay &&
+               reinterpret_cast<uintptr_t>(sample.script) + offset + sizeof(u16) <= limit &&
+               core::ReadLe16(sample.script + offset) == sample.cells;
+    }
+
+    static uint64_t SpriteSampleKey(const SpriteSample& sample)
+    {
+        constexpr auto kArena = psx::kArenaTable[static_cast<size_t>(psx::ArenaId::PartySprites)];
+        constexpr size_t kHeader = 16;
+        constexpr size_t kScripts = 8;
+        constexpr size_t kDispatch = 12;
+        constexpr size_t kMaxSection = 262144;
+        const auto start = reinterpret_cast<uintptr_t>(MEM_PTR(u8, CHARACTER_SPRITES_BASE));
+        const auto base = reinterpret_cast<uintptr_t>(sample.section);
+        const auto script = reinterpret_cast<uintptr_t>(sample.script);
+        const auto offset = base - start;
+        if (offset > kArena.size - kHeader || sample.pc < 2 || sample.pc % 2 != 0)
+        {
+            return 0;
+        }
+        const auto scripts = core::ReadLe32(sample.section + kScripts);
+        const auto end = core::ReadLe32(sample.section + kDispatch);
+        if (end > kMaxSection || end > kArena.size - offset || scripts >= end ||
+            script < base + scripts + 2 || script > base + end - sample.pc)
+        {
+            return 0;
+        }
+        // Script_AnimStageStep leaves the byte cursor one pair past the
+        // active step. Branches are control records and never have samples.
+        const auto relative = script - 2 - base - scripts;
+        const auto step = (sample.pc / 2U) - 1U;
+        if (relative > UINT16_MAX || !IsForwardPose(sample, base + end))
+        {
+            return 0;
+        }
+        const std::array suffix{static_cast<u8>(relative), static_cast<u8>(relative >> BYTE_WIDTH),
+                                static_cast<u8>(step), sample.delay};
+        return core::Fnv1a64Update(core::Fnv1a64({sample.section, end}), suffix);
+    }
+
+    uint64_t Bof3SpriteStepKey(const void* packet, bool* mirror)
+    {
+        const auto* owner = FindFieldOwner(static_cast<const u8*>(packet));
+        if (!owner || !owner->sample.section)
+        {
+            return 0;
+        }
+        const auto& sample = owner->sample;
+        *mirror = sample.mirror;
+        if (!sample.key)
+        {
+            sample.key = SpriteSampleKey(sample);
+        }
+        return sample.key;
+    }
+
     bool Bof3RaisedSurface(uint64_t name)
     {
         const unsigned role = name & ((1U << kFieldSurfaceRoleBits) - 1U);
@@ -1018,7 +1212,6 @@ extern "C"
     }
 
     // NOLINTNEXTLINE(readability-identifier-naming)
-    extern OT_TYPE g_GfxLayerLinks[][GFX_LAYER_COUNT];
 
     int Bof3NativeIsGpuTag(const void* base, unsigned long offset)
     {

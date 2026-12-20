@@ -594,6 +594,9 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     set_tests_properties(mod_catalog_test PROPERTIES LABELS small)
     add_executable(packs_test features/packs_test.cpp)
     target_link_libraries(packs_test PRIVATE bof3_engine bof3_warnings)
+    if(ENHANCED_HAS_SDL AND BOF3_TEXTURE_PACK)
+        target_link_libraries(packs_test PRIVATE ${_engine_psx_link} SDL3::SDL3)
+    endif()
     add_test(
         NAME packs_test
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/features/packs_test.py" "$<TARGET_FILE:packs_test>"
