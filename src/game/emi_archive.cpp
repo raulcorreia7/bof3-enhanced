@@ -107,17 +107,95 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
 }
 #endif
 
+namespace
+{
+enum class EntryType : std::uint8_t
+{
+    Vram = 3,
+    VabHeader = 6,
+    VabBody = 7,
+    SequencePackage = 10,
+};
+
+constexpr std::string_view kSepMagic = "pQES";
+constexpr std::size_t kSepHeader = 6U;
+constexpr std::size_t kSeqHeader = 13U;
+constexpr std::size_t kSeqCount = 4U;
+constexpr std::size_t kTempoOffset = 4U;
+constexpr std::size_t kTempoBytes = 3U;
+constexpr std::uint32_t kMinuteUs = 60'000'000U;
+constexpr std::uint32_t kMinBpm = 40U;
+constexpr std::uint32_t kMaxBpm = 240U;
+
+bool ValidateSequenceSlot(std::span<const std::uint8_t> original,
+                          std::span<const std::uint8_t> replacement, std::size_t slot,
+                          std::size_t& pos)
+{
+    if (original.size() - pos < kSeqHeader || core::ReadBe16(original.data() + pos) != slot ||
+        !std::ranges::equal(original.subspan(pos, kTempoOffset),
+                            replacement.subspan(pos, kTempoOffset)))
+    {
+        return false;
+    }
+    const auto size = core::ReadBe32(original.data() + pos + kSeqHeader - sizeof(std::uint32_t));
+    if (size > original.size() - pos - kSeqHeader)
+    {
+        return false;
+    }
+    const auto end = pos + kSeqHeader + size;
+    pos += kTempoOffset;
+    if (!std::ranges::equal(original.subspan(pos, kTempoBytes),
+                            replacement.subspan(pos, kTempoBytes)))
+    {
+        const auto tempo = core::ReadBe32(replacement.data() + pos) >> 8U;
+        if (tempo < kMinuteUs / kMaxBpm || tempo > kMinuteUs / kMinBpm)
+        {
+            return false;
+        }
+    }
+    pos += kTempoBytes;
+    if (!std::ranges::equal(original.subspan(pos, end - pos), replacement.subspan(pos, end - pos)))
+    {
+        return false;
+    }
+    pos = end;
+    return true;
+}
+}
+
+// The decoder trusts sequence lengths, running status and control flow. Only
+// the three-byte initial tempo can change, independently in each retail slot.
+bool ValidateEmiAsset(std::span<const std::uint8_t> original,
+                      std::span<const std::uint8_t> replacement)
+{
+    if (original.size() != replacement.size())
+    {
+        return false;
+    }
+    if (!std::ranges::starts_with(original, kSepMagic))
+    {
+        return true;
+    }
+    if (original.size() < kSepHeader || core::ReadBe16(original.data() + kSepMagic.size()) != 0 ||
+        !std::ranges::equal(original.first(kSepHeader), replacement.first(kSepHeader)))
+    {
+        return false;
+    }
+    std::size_t pos = kSepHeader;
+    for (std::size_t slot = 0; slot < kSeqCount; ++slot)
+    {
+        if (!ValidateSequenceSlot(original, replacement, slot, pos))
+        {
+            return false;
+        }
+    }
+    return pos == original.size();
+}
+
 bool ResolveEmiAsset(std::string_view path, std::size_t entry,
                      std::span<const std::uint8_t> archive, std::uint32_t& offset,
                      std::uint32_t& size)
 {
-    enum class EntryType : std::uint8_t
-    {
-        Vram = 3,
-        VabHeader = 6,
-        VabBody = 7,
-    };
-
     std::vector<EmiTocEntry> toc;
     if (!path.starts_with("BIN/") || !path.ends_with(".EMI") || !ParseEmiToc(archive, toc) ||
         entry >= toc.size())
@@ -137,6 +215,13 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
     {
     case std::to_underlying(EntryType::Vram):
         if (row.size % psx::kSectorSize != 0)
+        {
+            return false;
+        }
+        break;
+    case std::to_underlying(EntryType::SequencePackage):
+        if (!std::ranges::starts_with(archive.subspan(row.data_offset, row.size), kSepMagic) ||
+            std::ranges::count_if(toc, paired_header) != 1)
         {
             return false;
         }

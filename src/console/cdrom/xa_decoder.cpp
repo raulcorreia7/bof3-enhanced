@@ -1,8 +1,10 @@
 #include "console/cdrom/xa_decoder.h"
 
 #include "base/bits.h"
+#include "base/endian.h"
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -22,6 +24,7 @@ constexpr std::size_t kHeaderBlockOffset = 4U;
 constexpr std::size_t kBlocks4Bit = 8U;
 constexpr std::size_t kBlocks8Bit = 4U;
 constexpr std::size_t kSamplesPerBlock = 28U;
+
 constexpr std::size_t kSampleStride = 4U;
 
 constexpr std::uint8_t kCodingStereo = 0x01U;
@@ -87,6 +90,17 @@ BlockParams DecodeBlockParams(const std::uint8_t* group, std::size_t block, bool
         raw_range > (eight_bit ? kMaxRange8Bit : kMaxRange4Bit) ? kClampedRange : raw_range;
     const auto filter = static_cast<std::size_t>((header >> kNibbleShift) & kFilterMask);
     return {.range = range, .f0 = kFilterNewer[filter], .f1 = kFilterOlder[filter]};
+}
+
+std::int16_t NativeSample(const std::uint8_t*& pcm, std::int16_t original)
+{
+    if (pcm == nullptr)
+    {
+        return original;
+    }
+    const auto sample = std::bit_cast<std::int16_t>(core::ReadLe16(pcm));
+    pcm += sizeof(sample);
+    return sample;
 }
 
 std::int16_t PredictSample(int scaled, int f0, int f1, int& newer, int& older) noexcept
@@ -257,7 +271,8 @@ void XaDecoder::PushFrame(Frame frame, bool half_rate)
     PushFrame37k(FilterHalfBandOdd());
 }
 
-void XaDecoder::DecodeStereo(const std::uint8_t* user, bool eight_bit, bool half_rate)
+void XaDecoder::DecodeStereo(const std::uint8_t* user, bool eight_bit, bool half_rate,
+                             const std::uint8_t* pcm)
 {
     const std::size_t blocks = eight_bit ? kBlocks8Bit : kBlocks4Bit;
     const std::size_t pairs = blocks / 2U;
@@ -285,12 +300,13 @@ void XaDecoder::DecodeStereo(const std::uint8_t* user, bool eight_bit, bool half
         const std::size_t count = pairs * kSamplesPerBlock;
         for (std::size_t i = 0U; i < count; ++i)
         {
-            PushFrame({left[i], right[i]}, half_rate);
+            PushFrame({NativeSample(pcm, left[i]), NativeSample(pcm, right[i])}, half_rate);
         }
     }
 }
 
-void XaDecoder::DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_rate)
+void XaDecoder::DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_rate,
+                           const std::uint8_t* pcm)
 {
     const std::size_t blocks = eight_bit ? kBlocks8Bit : kBlocks4Bit;
     for (std::size_t g = 0U; g < kGroups; ++g)
@@ -305,7 +321,8 @@ void XaDecoder::DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_r
             {
                 const std::int16_t s =
                     DecodeSampleWithParams(group, block, n, eight_bit, bp, newer, older);
-                PushFrame({s, s}, half_rate);
+                const auto sample = NativeSample(pcm, s);
+                PushFrame({sample, sample}, half_rate);
             }
             m_history[0].newer = newer;
             m_history[0].older = older;
@@ -313,18 +330,23 @@ void XaDecoder::DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_r
     }
 }
 
-void XaDecoder::DecodeSector(const std::uint8_t* raw_sector)
+void XaDecoder::DecodeSector(const std::uint8_t* raw_sector, std::span<const std::uint8_t> pcm)
 {
     const std::uint8_t coding = raw_sector[kCodingInfoOffset];
     const bool eight_bit = (coding & kCodingBitsMask) == kCodingEightBit;
     const bool half_rate = (coding & kCodingHalfRate) != 0U;
+    // Substituting at the native frame boundary preserves the ADPCM predictor
+    // history for a later unmodified sector and leaves the resampler intact.
+    const auto blocks = eight_bit ? kBlocks8Bit : kBlocks4Bit;
+    const auto expected = kGroups * blocks * kSamplesPerBlock * sizeof(std::int16_t);
+    const auto* samples = pcm.size() == expected ? pcm.data() : nullptr;
     if ((coding & kCodingStereo) != 0U)
     {
-        DecodeStereo(raw_sector + kUserOffset, eight_bit, half_rate);
+        DecodeStereo(raw_sector + kUserOffset, eight_bit, half_rate, samples);
     }
     else
     {
-        DecodeMono(raw_sector + kUserOffset, eight_bit, half_rate);
+        DecodeMono(raw_sector + kUserOffset, eight_bit, half_rate, samples);
     }
 }
 

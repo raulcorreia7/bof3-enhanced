@@ -151,7 +151,7 @@ private:
             {
                 if (raw[kFileOffset] == m_audio_file && raw[kChannelOffset] == m_audio_channel)
                 {
-                    psx::XaPlay(raw.data());
+                    psx::XaPlay(raw.data(), m_disc.XaPcm(lba, raw));
                 }
                 continue;
             }

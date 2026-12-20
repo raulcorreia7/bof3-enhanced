@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,16 +112,58 @@ std::array<std::uint8_t, kRawSectorSize> MakeXaSector(std::uint8_t coding, std::
     return sector;
 }
 
-std::vector<std::int16_t> DecodeSingleSector(const std::array<std::uint8_t, kRawSectorSize>& sector)
+std::vector<std::int16_t> DecodeSingleSector(const std::array<std::uint8_t, kRawSectorSize>& sector,
+                                             std::span<const std::uint8_t> replacement = {})
 {
     XaReset();
     XaSetMute(false);
     XaSetVolume({kDefaultUnityAtv, 0, kDefaultUnityAtv, 0});
-    XaPlay(sector.data());
+    XaPlay(sector.data(), replacement);
     std::vector<std::int16_t> pcm(std::size_t{16384U} * 2U, 0);
     const std::size_t frames = XaPullSamples(pcm.data(), 16384);
     pcm.resize(frames * 2);
     return pcm;
+}
+
+void TestNativePcmReplacement()
+{
+    // At range 4, nibble 4 decodes to 1024 and nibble E to -512.
+    for (const std::uint8_t coding :
+         std::array<std::uint8_t, 3>{0, kCodingStereo, kCodingStereo | kCodingHalfRate})
+    {
+        const auto silence = MakeXaSector(coding, 0x04U, 0);
+        const auto reference = MakeXaSector(coding, 0x04U, coding ? 0xE4U : 0x44U);
+        std::array<std::uint8_t, 4032UZ * 2> pcm{};
+        for (std::size_t i = 1; i < pcm.size(); i += 2)
+        {
+            pcm[i] = (coding && i % 4 == 3) ? 0xFEU : 4U;
+        }
+        CHECK(DecodeSingleSector(silence, pcm) == DecodeSingleSector(reference));
+        CHECK(DecodeSingleSector(silence, std::span(pcm).first(pcm.size() - 1)) ==
+              DecodeSingleSector(silence));
+    }
+
+    // Original filter history must survive a replaced sector. A following sector
+    // using predictor 1 would otherwise start with silence.
+    const auto first = MakeXaSector(0, 0x04U, 0x44U);
+    const auto next = MakeXaSector(0, 0x14U, 0);
+    const auto decode = [&](std::span<const std::uint8_t> replacement)
+    {
+        XaReset();
+        XaPlay(first.data(), replacement);
+        XaPlay(next.data());
+        std::vector<std::int16_t> output(20000);
+        const auto frames = XaPullSamples(output.data(), output.size() / 2);
+        output.resize(frames * 2);
+        return output;
+    };
+    const auto original = decode({});
+    const auto muted = decode(std::array<std::uint8_t, 4032UZ * 2>{});
+    CHECK(original != muted);
+    CHECK(original.size() == muted.size());
+    constexpr std::size_t kAfterFilterTail = ((4032UZ * 7 / 6) + 32) * 2;
+    CHECK(std::ranges::equal(std::span(original).subspan(kAfterFilterTail),
+                             std::span(muted).subspan(kAfterFilterTail)));
 }
 
 void TestXaRangeClampAndEightBit()
@@ -610,6 +653,7 @@ void TestDeterministicVSync()
 
 int RunAudioCdVsyncTest()
 {
+    TestNativePcmReplacement();
     TestXaRangeClampAndEightBit();
     TestXaHalfRateResampler();
     TestCdSeekGetlocLAndFlush();

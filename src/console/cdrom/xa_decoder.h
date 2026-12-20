@@ -28,7 +28,7 @@ public:
 
     void Reset();
     void FlushStream();
-    void DecodeSector(const std::uint8_t* raw_sector);
+    void DecodeSector(const std::uint8_t* raw_sector, std::span<const std::uint8_t> pcm = {});
     void SetVolume(const XaVolume& volume);
     void SetMute(bool mute);
     std::size_t PullSamples(std::int16_t* out, std::size_t num_frames);
@@ -53,8 +53,10 @@ private:
     [[nodiscard]] Frame PopFrame37k();
     [[nodiscard]] Frame FilterHalfBandOdd() const;
     void PushFrame(Frame frame, bool half_rate);
-    void DecodeStereo(const std::uint8_t* user, bool eight_bit, bool half_rate);
-    void DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_rate);
+    void DecodeStereo(const std::uint8_t* user, bool eight_bit, bool half_rate,
+                      const std::uint8_t* pcm);
+    void DecodeMono(const std::uint8_t* user, bool eight_bit, bool half_rate,
+                    const std::uint8_t* pcm);
     [[nodiscard]] bool AdvancePolyWindow();
     [[nodiscard]] Frame ApplyPolyphase() const;
     [[nodiscard]] Frame MixSample(Frame sample);

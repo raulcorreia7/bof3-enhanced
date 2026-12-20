@@ -636,9 +636,9 @@ bool CdDrive::StepSector()
     m_cycle_budget -= CurrentSectorCycles();
     if (IsAdpcm())
     {
-        if (PassesFilter() && m_xa != nullptr)
+        if (PassesFilter() && m_xa != nullptr && m_source != nullptr)
         {
-            m_xa->DecodeSector(m_raw.data());
+            m_xa->DecodeSector(m_raw.data(), m_source->XaPcm(m_lba, m_raw));
         }
         m_valid = false;
         ++m_lba;

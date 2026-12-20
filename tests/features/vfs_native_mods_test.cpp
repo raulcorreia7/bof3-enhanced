@@ -1,6 +1,7 @@
 #include "console/cdrom/disc.h"
 
 #include "base/fs.h"
+#include "base/hash.h"
 #include "base/log.h"
 #include "engine/asset_source.h"
 #include "engine/media/image_decode.h"
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <doctest.h>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -200,6 +202,10 @@ public:
 
     std::optional<psx::DiscFile> Find(std::string_view path) override
     {
+        if (psx::NormalizeDiscPath(path) == "LOGO/MOVIE.STR")
+        {
+            return psx::DiscFile{.lba = 13U, .size = psx::kSectorSize * 2U};
+        }
         if (psx::NormalizeDiscPath(path) == "BIN/AREA001.EMI")
         {
             return psx::DiscFile{.lba = 10U, .size = psx::kSectorSize * 2U};
@@ -352,6 +358,51 @@ void TestAssetSourcePathTraversalRejection()
     CHECK(!vfs.Exists("../secret.txt"));
     CHECK(!vfs.ReadAll("../secret.txt").has_value());
     CHECK(!vfs.ReadAll("/etc/passwd").has_value());
+}
+
+void TestSharedXaAndEmiMount()
+{
+    TempDir temp("xa");
+    auto raw = std::make_unique<FakeDisc>();
+    std::array<std::uint8_t, psx::kRawSectorSize> sector{};
+    CHECK(raw->ReadSector(14U, sector.data()));
+    const auto key = std::format("media/xa/logo/movie.str/00000001-{:016x}.s16le",
+                                 core::Fnv1a64(std::span(sector).last(psx::kXaSectorSize)));
+    const std::string audio(8064, 'a');
+    const std::string graphic(psx::kSectorSize, 'b');
+    const std::array<std::pair<std::string_view, std::string_view>, 3> files{
+        {
+            {"media/xa/pcm16-v1", "1"},
+            {key, audio},
+            {"emi/bin/area001.emi/0", graphic},
+        },
+    };
+    const auto path = temp.path / "media.pk4";
+    WriteStoredPk4(path, files);
+    auto vfs = std::make_shared<engine::AssetSource>();
+    CHECK(vfs->Mount(path));
+    machine::Game game{};
+    constexpr std::array kCatalog{
+        psx::DiscCatalogEntry{"LOGO/MOVIE.STR", 13U, psx::kXaSectorSize * 2U, "", true},
+    };
+    game.catalog.files = kCatalog;
+    game.resolve_asset = [](std::string_view, std::size_t, std::span<const std::uint8_t>,
+                            std::uint32_t& offset, std::uint32_t& size)
+    {
+        offset = 0;
+        size = psx::kSectorSize;
+        return true;
+    };
+    auto disc = engine::WrapDiscWithEmiOverrides(std::move(raw), game, vfs, false);
+    CHECK(AsString(disc->XaPcm(14U, sector)) == audio);
+    CHECK(disc->XaPcm(13U, sector).empty());
+    sector.back() ^= 1U;
+    CHECK(disc->XaPcm(14U, sector).empty());
+    CHECK(disc->ReadSector(14U, sector.data()));
+    CHECK(sector.back() == 0x5AU);
+    CHECK(disc->Find("BIN/AREA001.EMI").has_value());
+    CHECK(disc->ReadSector(10U, sector.data()));
+    CHECK(sector[psx::kSectorDataOffset] == 'b');
 }
 
 void TestVanillaDiscDeterminismBypass()
@@ -758,6 +809,7 @@ TEST_CASE("vfs_native_mods: asset source and native mod loading")
     TestAssetSourceLooseAndPk4Overrides();
     TestDisabledModsNotMountedByEnabledPacks();
     TestAssetSourcePathTraversalRejection();
+    TestSharedXaAndEmiMount();
     TestVanillaDiscDeterminismBypass();
     TestImageDecodeSeam();
     TestGameModuleCliValidation();

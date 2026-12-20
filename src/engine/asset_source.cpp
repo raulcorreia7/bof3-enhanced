@@ -7,6 +7,7 @@
   #include "base/fs.h"
   #include "base/raii.h"
 #endif
+#include "base/hash.h"
 #include "base/os.h"
 #include "base/strings.h"
 #include "engine/asset_cache.h"
@@ -540,8 +541,52 @@ class VfsEmiDiscDecorator final : public psx::IDiscSource
 public:
     VfsEmiDiscDecorator(std::unique_ptr<psx::IDiscSource> source, const machine::Game& game,
                         std::shared_ptr<const AssetSource> vfs)
-        : m_source(std::move(source)), m_resolve_asset(game.resolve_asset), m_vfs(std::move(vfs))
+        : m_source(std::move(source)), m_resolve_asset(game.resolve_asset),
+          m_validate_asset(game.validate_asset), m_vfs(std::move(vfs))
     {
+        if (!m_vfs->Exists("media/xa/pcm16-v1"))
+        {
+            return;
+        }
+        for (const auto& item : game.catalog.files)
+        {
+            if (item.raw_xa && item.path.ends_with(".STR"))
+            {
+                if (const auto file = m_source->Find(item.path))
+                {
+                    m_streams.push_back(
+                        {file->lba, item.size / psx::kXaSectorSize, core::LowerAscii(item.path)});
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] std::vector<std::uint8_t> XaPcm(std::uint32_t lba,
+                                                  std::span<const std::uint8_t> raw) const override
+    {
+        if (m_streams.empty() || raw.size() != psx::kRawSectorSize)
+        {
+            return {};
+        }
+        for (const auto& stream : m_streams)
+        {
+            if (lba < stream.first || lba - stream.first >= stream.count)
+            {
+                continue;
+            }
+            // Relative sector identity survives remapped discs. Matching the entire
+            // XA payload keeps different channels and disc versions independent.
+            constexpr std::size_t kMaxPcmBytes = 4032U * sizeof(std::int16_t);
+            const auto key =
+                std::format("media/xa/{}/{:08x}-{:016x}.s16le", stream.path, lba - stream.first,
+                            core::Fnv1a64(raw.last(psx::kXaSectorSize)));
+            if (auto bytes = m_vfs->ReadAll(key, kMaxPcmBytes))
+            {
+                return std::move(*bytes);
+            }
+            break;
+        }
+        return {};
     }
 
     std::optional<psx::DiscFile> Find(std::string_view path) override
@@ -616,6 +661,13 @@ public:
     }
 
 private:
+    struct XaStream
+    {
+        std::uint32_t first;
+        std::uint32_t count;
+        std::string path;
+    };
+
     struct OverrideRange
     {
         std::uint64_t first_sector = 0U;
@@ -658,7 +710,9 @@ private:
             return;
         }
         auto replacement = m_vfs->FindEmiOverride(canonical, *entry_idx, size);
-        if (!replacement || replacement->size() != size)
+        if (!replacement || replacement->size() != size ||
+            (m_validate_asset &&
+             !m_validate_asset(archive_data.subspan(offset, size), *replacement)))
         {
             return;
         }
@@ -716,9 +770,11 @@ private:
 
     std::unique_ptr<psx::IDiscSource> m_source;
     decltype(machine::Game::resolve_asset) m_resolve_asset = nullptr;
+    decltype(machine::Game::validate_asset) m_validate_asset = nullptr;
     std::shared_ptr<const AssetSource> m_vfs;
     std::set<std::string> m_scanned_archives;
     std::vector<OverrideRange> m_ranges;
+    std::vector<XaStream> m_streams;
 };
 
 } // namespace
