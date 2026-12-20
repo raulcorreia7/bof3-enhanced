@@ -393,8 +393,12 @@ void main()
     vec2 pCell = floor(p) + 0.5;
     ivec2 srcMin = ivec2(srcRect.xy);
     ivec2 srcMax = max(ivec2(srcRect.xy + srcRect.zw) - ivec2(1), srcMin);
-    ivec2 fragPx = clamp(ivec2(srcRect.xy + gl_FragCoord.xy), srcMin, srcMax);
-    result = texelFetch(scene, fragPx, 0);
+    ivec2 fragPx = clamp(ivec2(srcRect.xy + vUv * srcRect.zw), srcMin, srcMax);
+    vec2 invSceneSize = 1.0 / max(vec2(textureSize(scene, 0)), vec2(1.0));
+    vec2 sceneUv = clamp(srcRect.xy + vUv * srcRect.zw, srcRect.xy + vec2(0.5),
+                         srcRect.xy + srcRect.zw - vec2(0.5)) *
+                   invSceneSize;
+    result = textureLod(scene, sceneUv, 0.0);
     vec4 tag = surface(pCell);
     if (tag.a < 0.1)
         return;

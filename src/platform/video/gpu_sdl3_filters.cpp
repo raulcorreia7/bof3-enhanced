@@ -370,6 +370,17 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
     return target;
 }
 
+SDL_Rect LiveCappedPostRect(const GpuContext& gpu, const SDL_Rect& src) noexcept
+{
+    if (gpu.res.headless_mode || !gpu.res.window_claim || gpu.present.last_dst_rect.w <= 0 ||
+        gpu.present.last_dst_rect.h <= 0)
+    {
+        return {0, 0, src.w, src.h};
+    }
+    return {0, 0, std::min(src.w, gpu.present.last_dst_rect.w),
+            std::min(src.h, gpu.present.last_dst_rect.h)};
+}
+
 void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
                        SDL_GPUTexture* mask, float sun_phase, float cam_yaw, std::uint32_t frame,
                        float fade)
@@ -381,8 +392,12 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
     }
     auto* gather = GatherAoShadow(cmd, view, src.tex, mask, light, sun_phase, cam_yaw, frame, fade);
     auto& slot = PostPass(PostSlot::LightComposite);
-    const auto w = static_cast<unsigned>(src.rect.w);
-    const auto h = static_cast<unsigned>(src.rect.h);
+    const auto& gpu = ActiveGpu();
+    const SDL_Rect capped = LiveCappedPostRect(gpu, src.rect);
+    const int dst_w = capped.w;
+    const int dst_h = capped.h;
+    const auto w = static_cast<unsigned>(dst_w);
+    const auto h = static_cast<unsigned>(dst_h);
     auto* target = EnsurePostTarget(slot, w, h);
     constexpr unsigned kCompositeSamplers = 4U;
     auto* pipe = EnsurePostPipeline(slot, kLightCompositeSpv, kLightCompositeSpvLen, kPostFmt,
@@ -391,11 +406,12 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
     {
         return;
     }
-    auto* sampler = ActiveGpu().res.sampler.Get();
-    auto* linear = ActiveGpu().res.linear_sampler.Get();
+    auto* sampler = gpu.res.sampler.Get();
+    auto* linear = gpu.res.linear_sampler.Get();
+    auto* scene_sampler = (dst_w < src.rect.w || dst_h < src.rect.h) ? linear : sampler;
     const std::array<SDL_GPUTextureSamplerBinding, 4> inputs = {
-        {{src.tex, sampler}, {mask, sampler}, {light, linear}, {gather, linear}}};
-    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+        {{src.tex, scene_sampler}, {mask, sampler}, {light, linear}, {gather, linear}}};
+    const SDL_Rect dst{0, 0, dst_w, dst_h};
     DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, view.ubo);
     src = {target, dst, w, h};
 }
@@ -410,8 +426,11 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
         return;
     }
     auto& slot = PostPass(PostSlot::FieldEffects);
-    const auto w = static_cast<unsigned>(src.rect.w);
-    const auto h = static_cast<unsigned>(src.rect.h);
+    const SDL_Rect capped = LiveCappedPostRect(gpu, src.rect);
+    const int dst_w = capped.w;
+    const int dst_h = capped.h;
+    const auto w = static_cast<unsigned>(dst_w);
+    const auto h = static_cast<unsigned>(dst_h);
     auto* target = EnsurePostTarget(slot, w, h);
     auto* pipe = EnsurePostPipeline(slot, kFieldEffectsSpv, kFieldEffectsSpvLen, kPostFmt, 2U);
     if (!target || !pipe)
@@ -420,6 +439,8 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     }
     ubo.src_x = static_cast<float>(src.rect.x);
     ubo.src_y = static_cast<float>(src.rect.y);
+    ubo.src_w = static_cast<float>(src.rect.w);
+    ubo.src_h = static_cast<float>(src.rect.h);
     ubo.preset = static_cast<float>(flags);
     ubo.disp_h = static_cast<float>(field.frame);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
@@ -433,9 +454,11 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
         .extra_w = sun_phase,
     };
     auto* sampler = gpu.res.sampler.Get();
+    auto* scene_sampler =
+        (dst_w < src.rect.w || dst_h < src.rect.h) ? gpu.res.linear_sampler.Get() : sampler;
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
-        {{src.tex, sampler}, {mask, sampler}}};
-    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+        {{src.tex, scene_sampler}, {mask, sampler}}};
+    const SDL_Rect dst{0, 0, dst_w, dst_h};
     DrawFullscreenPassUbo(cmd, pipe, target, false, dst, inputs, &field_ubo,
                           static_cast<Uint32>(sizeof(field_ubo)));
     src = {target, dst, w, h};
