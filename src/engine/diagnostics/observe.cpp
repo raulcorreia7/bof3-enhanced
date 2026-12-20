@@ -523,6 +523,8 @@ void SessionObserver::WriteReport(int status, const char* reason)
     {
         return;
     }
+    // The report reads the log from disk, and headless runs exit without joining the writer.
+    core::Log::Flush();
     if (!m_options->report.empty())
     {
         if (m_options->vram_dump)
