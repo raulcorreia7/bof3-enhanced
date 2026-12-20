@@ -88,7 +88,11 @@ jobs:
           enable-cache: true
       - name: Format, changelog, Python, and architecture checks
         run: |
-          make format CHECK=1
+          if [ "${{ runner.environment }}" != "self-hosted" ]; then
+            make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@20.1.8"
+          else
+            make format CHECK=1
+          fi
           make release-check
           python3 tools/check_luau.py --allow-missing-tools
           if command -v ast-grep >/dev/null 2>&1; then
@@ -215,13 +219,20 @@ jobs:
         run: tar -xzf lint-context.tar.gz
       - name: Install system headers needed by clang-tidy (GitHub-hosted fallback)
         if: runner.environment != 'self-hosted'
-        run: sudo apt-get update
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
+            libasound2-dev libwayland-dev libxkbcommon-dev
       - if: runner.environment != 'self-hosted'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
         run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            export CLANG_TIDY="$(uvx --quiet --from clang-tidy==20.1.0 python -c 'import shutil; print(shutil.which("clang-tidy"))')"
+          fi
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
             python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/4"
           else

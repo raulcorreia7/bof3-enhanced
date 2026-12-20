@@ -89,16 +89,18 @@ extern "C"
 #define ExitCriticalSection PS1_ExitCriticalSection
 
     PSYQ_DECLARE_FILE_IO_FUNCS();
-#undef open
-#undef close
-#undef read
-#undef write
-#undef lseek
-#define open PsxBackend_Open
-#define close PsxBackend_Close
-#define read PsxBackend_Read
-#define write PsxBackend_Write
-#define lseek PsxBackend_Lseek
+#ifndef __cplusplus
+  #undef open
+  #undef close
+  #undef read
+  #undef write
+  #undef lseek
+  #define open PsxBackend_Open
+  #define close PsxBackend_Close
+  #define read PsxBackend_Read
+  #define write PsxBackend_Write
+  #define lseek PsxBackend_Lseek
+#endif
 
 #ifdef __cplusplus
 }
