@@ -187,7 +187,7 @@ static int TableView(ModRecord* out, const char* name, int index)
             break;
         }
     }
-    if (!table || (unsigned)index >= table->count)
+    if (!table || !table->base || (unsigned)index >= table->count)
     {
         return 0;
     }
@@ -422,7 +422,7 @@ static int SaveView(ModRecord* out, const char* name, int index)
 
 int Bof3ModView(const char* name, int index, ModRecord* out)
 {
-    if (index < 0)
+    if (name == NULL || out == NULL || index < 0)
     {
         return 0;
     }
@@ -578,6 +578,10 @@ int Bof3ModLocked(int slot)
 
 void Bof3ModVictory(int* values)
 {
+    if (values == NULL)
+    {
+        return;
+    }
     for (int i = 0; i < g_Battle.party_count && i < PARTY_SLOT_COUNT; ++i)
     {
         const Character* member = &g_Game.members[i].chr;

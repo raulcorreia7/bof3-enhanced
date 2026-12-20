@@ -30,8 +30,7 @@ permissions:
 
 jobs:
   prepare:
-    if: vars.SELF_HOSTED_LINUX_RUNNER != ''
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
       should_run: ${{ steps.meta.outputs.should_run }}
@@ -107,9 +106,9 @@ jobs:
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_LINUX_RUNNER != ''
+    if: needs.prepare.outputs.should_run == 'true'
     name: build (${{ matrix.target }})
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -131,6 +130,18 @@ jobs:
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
+      - name: Install toolchain and libraries (GitHub-hosted fallback)
+        if: runner.environment != 'self-hosted'
+        run: |
+          sudo apt-get update
+          pkgs=(ninja-build ccache cmake python3-yaml zlib1g-dev
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers)
+          if [ "${{ matrix.target }}" = windows-x64 ]; then
+            pkgs+=(mingw-w64 wine)
+          fi
+          sudo apt-get install -y "${pkgs[@]}"
       - name: Build, test, package and verify
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -145,9 +156,9 @@ jobs:
 
   build-linux-arm64:
     needs: prepare
-    if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
+    if: needs.prepare.outputs.should_run == 'true'
     name: build (${{ matrix.target }})
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_ARM64_RUNNER) || 'ubuntu-24.04-arm' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -164,6 +175,14 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
+      - name: Install Linux arm64 toolchain and libraries (GitHub-hosted fallback)
+        if: runner.environment != 'self-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
+            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
       - name: Build, test, package and verify
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -178,9 +197,9 @@ jobs:
 
   build-macos:
     needs: prepare
-    if: needs.prepare.outputs.should_run == 'true' && vars.SELF_HOSTED_MACOS_RUNNER != ''
+    if: needs.prepare.outputs.should_run == 'true'
     name: build (${{ matrix.target }})
-    runs-on: ${{ vars.SELF_HOSTED_MACOS_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_MACOS_RUNNER) || 'macos-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -245,13 +264,12 @@ jobs:
         && needs.prepare.result == 'success'
         && needs.prepare.outputs.should_run == 'true'
         && needs.prepare.outputs.stage_draft == 'true'
-        && vars.SELF_HOSTED_LINUX_RUNNER != ''
         && needs.ci.result == 'success'
         && needs.build.result == 'success'
         && (needs.build-linux-arm64.result == 'success' || needs.build-linux-arm64.result == 'skipped')
         && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
       }}
-    runs-on: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     environment: release
     permissions:

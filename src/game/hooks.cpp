@@ -393,9 +393,10 @@ bool IsTextEventHook(int id) noexcept
     {
         payload.has_range = 1U;
         payload.min_value = hook->range_min;
-        payload.max_value = hook->range_max_arg == MOD_HOOK_NO_ARG
-                                ? hook->range_max
-                                : std::min(hook->range_max, payload.args[hook->range_max_arg]);
+        payload.max_value = (hook->range_max_arg != MOD_HOOK_NO_ARG &&
+                             static_cast<std::size_t>(hook->range_max_arg) < payload.argc)
+                                ? std::min(hook->range_max, payload.args[hook->range_max_arg])
+                                : hook->range_max;
     }
     const Bof3HookEvent event =
         Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), BOF3_HOOK_FLAG_INTERCEPTOR);

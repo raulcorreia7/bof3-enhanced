@@ -198,6 +198,7 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
     out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
     out.turn_speed_scaling = ClampApCostPercent(out.turn_speed_scaling);
+    out.battle_regen_percent = ClampApCostPercent(out.battle_regen_percent);
     if (out.fairy_speed < 1)
     {
         out.fairy_speed = 1;
@@ -207,6 +208,10 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
 
 void Rewards_Configure(const RewardOptions* options)
 {
+    if (options == 0)
+    {
+        return;
+    }
     s_options = NormalizeOptions(options);
     if (s_options.always_run)
     {
@@ -839,6 +844,10 @@ static int64_t ScaleMagicHitHp(int64_t value, int attacker)
     {
         return value;
     }
+    if (value >= kDamageCapUncapped)
+    {
+        return kDamageCapUncapped;
+    }
     return Cap((value * (kPercent + extra_pct)) / kPercent, kDamageCapUncapped);
 }
 
@@ -852,6 +861,10 @@ static int64_t ScaleSkillPwrHitHp(int64_t value, int attacker)
     if (bonus_pct <= 0)
     {
         return value;
+    }
+    if (value >= kDamageCapUncapped)
+    {
+        return kDamageCapUncapped;
     }
     return Cap((value * (kPercent + bonus_pct)) / kPercent, kDamageCapUncapped);
 }
@@ -897,6 +910,10 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
     {
         return value;
     }
+    if (value >= kDamageCapUncapped)
+    {
+        return kDamageCapUncapped;
+    }
     return Cap((value * (kPercent + bonus_pct)) / kPercent, kDamageCapUncapped);
 }
 
@@ -928,6 +945,10 @@ static int64_t HandleTurnSpeedHook(int64_t value, va_list context)
     if (bonus_pct <= 0)
     {
         return value;
+    }
+    if (value >= INT16_MAX)
+    {
+        return INT16_MAX;
     }
     return Cap((value * (kPercent + bonus_pct)) / kPercent, INT16_MAX);
 }
