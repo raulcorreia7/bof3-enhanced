@@ -9,7 +9,10 @@
 #include "battle/records.h"
 #include "cheats/rewards.h"
 #include "common/util.h"
+extern "C"
+{
 #include "engine/party/item/item.h"
+}
 #include "menu/gameui.h"
 #include "menu/save_data.h"
 #include "slus/data.h"

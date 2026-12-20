@@ -5,7 +5,10 @@
 #include "game/state.h"
 
 #include "battle/records.h"
+extern "C"
+{
 #include "engine/game/00/game_00.h"
+}
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
@@ -919,44 +922,63 @@ static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
     }
 }
 
-typedef int64_t (*ValueHookHandler)(int64_t value, va_list context);
-
-static const ValueHookHandler kValueHookTable[] = {
-    [HOOK_REWARD_EXP] = HandleExpHook,
-    [HOOK_REWARD_ZENNY] = HandleZennyHook,
-    [HOOK_REWARD_ITEM_COUNT] = HandleItemCountHook,
-    [HOOK_LIMIT_EXP] = HandleLimitExpHook,
-    [HOOK_HIT_HP] = HandleHitHpHook,
-    [HOOK_DROP_CHANCE] = HandleDropChanceHook,
-    [HOOK_ENCOUNTER] = HandleEncounterHook,
-    [HOOK_LEARN_CHANCE] = HandleLearnChanceHook,
-    [HOOK_STEAL_CHANCE] = HandleStealChanceHook,
-    [HOOK_ESCAPE_CHANCE] = HandleEscapeChanceHook,
-    [HOOK_LEVEL_UP] = HandleLevelUpHook,
-    [HOOK_MASTER_LEVELS] = HandleMasterLevelsHook,
-    [HOOK_MASTER_TEACH_AGAIN] = HandleMasterTeachAgainHook,
-    [HOOK_SKILL_INK_FREE] = HandleSkillInkFreeHook,
-    [HOOK_AP_COST] = HandleApCostHook,
-    [HOOK_DRAGON_AP_COST] = HandleDragonApCostHook,
-    [HOOK_PRICE_BUY] = HandleShopBuyHook,
-    [HOOK_PRICE_SELL] = HandleShopSellHook,
-    [HOOK_FISHING_TENSION] = HandleFishingTensionHook,
-    [HOOK_FISHING_LURE_KEEP] = HandleFishingLureKeepHook,
-    [HOOK_DESERT_WATER] = HandleDesertWaterHook,
-    [HOOK_EXP_RECIPIENT] = HandleExpRecipientHook,
-    [HOOK_SORT_ORDER] = HandleSortOrderHook,
-    [HOOK_TURN_REGEN_HP] = HandleTurnRegenHpHook,
-    [HOOK_TURN_REGEN_AP] = HandleTurnRegenApHook,
-};
-
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
-    const size_t count = sizeof(kValueHookTable) / sizeof(kValueHookTable[0]);
-    if (id >= 0 && (size_t)id < count && kValueHookTable[id] != NULL)
+    switch (id)
     {
-        return kValueHookTable[id](value, context);
+    case HOOK_REWARD_EXP:
+        return HandleExpHook(value, context);
+    case HOOK_REWARD_ZENNY:
+        return HandleZennyHook(value, context);
+    case HOOK_REWARD_ITEM_COUNT:
+        return HandleItemCountHook(value, context);
+    case HOOK_LIMIT_EXP:
+        return HandleLimitExpHook(value, context);
+    case HOOK_HIT_HP:
+        return HandleHitHpHook(value, context);
+    case HOOK_DROP_CHANCE:
+        return HandleDropChanceHook(value, context);
+    case HOOK_ENCOUNTER:
+        return HandleEncounterHook(value, context);
+    case HOOK_LEARN_CHANCE:
+        return HandleLearnChanceHook(value, context);
+    case HOOK_STEAL_CHANCE:
+        return HandleStealChanceHook(value, context);
+    case HOOK_ESCAPE_CHANCE:
+        return HandleEscapeChanceHook(value, context);
+    case HOOK_LEVEL_UP:
+        return HandleLevelUpHook(value, context);
+    case HOOK_MASTER_LEVELS:
+        return HandleMasterLevelsHook(value, context);
+    case HOOK_MASTER_TEACH_AGAIN:
+        return HandleMasterTeachAgainHook(value, context);
+    case HOOK_SKILL_INK_FREE:
+        return HandleSkillInkFreeHook(value, context);
+    case HOOK_AP_COST:
+        return HandleApCostHook(value, context);
+    case HOOK_DRAGON_AP_COST:
+        return HandleDragonApCostHook(value, context);
+    case HOOK_PRICE_BUY:
+        return HandleShopBuyHook(value, context);
+    case HOOK_PRICE_SELL:
+        return HandleShopSellHook(value, context);
+    case HOOK_FISHING_TENSION:
+        return HandleFishingTensionHook(value, context);
+    case HOOK_FISHING_LURE_KEEP:
+        return HandleFishingLureKeepHook(value, context);
+    case HOOK_DESERT_WATER:
+        return HandleDesertWaterHook(value, context);
+    case HOOK_EXP_RECIPIENT:
+        return HandleExpRecipientHook(value, context);
+    case HOOK_SORT_ORDER:
+        return HandleSortOrderHook(value, context);
+    case HOOK_TURN_REGEN_HP:
+        return HandleTurnRegenHpHook(value, context);
+    case HOOK_TURN_REGEN_AP:
+        return HandleTurnRegenApHook(value, context);
+    default:
+        return value;
     }
-    return value;
 }
 
 static Character* FindSavedCharacter(u8 character_id)
@@ -992,12 +1014,14 @@ static void ApplyPostBattleRecovery(void)
         }
         if (mode == 3)
         {
-            member->status &= (u16)(~(kCleanseStatusMask | STATUS_KO));
+            const u16 clear_mask = static_cast<u16>(static_cast<u16>(kCleanseStatusMask) |
+                                                    static_cast<u16>(STATUS_KO));
+            member->status &= static_cast<u16>(~clear_mask);
             member->hp = member->stats.max_hp;
             member->ap = member->stats.max_ap;
             if (saved != 0)
             {
-                saved->status &= (u16)(~(kCleanseStatusMask | STATUS_KO));
+                saved->status &= static_cast<u16>(~clear_mask);
                 saved->hp = saved->stats.max_hp;
                 saved->ap = saved->stats.max_ap;
             }
@@ -1297,23 +1321,44 @@ static void HandleSortSelectedEvent(va_list context)
     }
 }
 
-typedef void (*EventHookHandler)(va_list context);
-
-static const EventHookHandler kEventHookTable[] = {
-    [HOOK_BATTLE_START] = HandleBattleStartEvent,   [HOOK_FAIRY_TICK] = HandleFairyTickEvent,
-    [HOOK_ABILITY_USE] = HandleAbilityUseEvent,     [HOOK_ENEMY_SPAWN] = HandleEnemySpawnEvent,
-    [HOOK_BATTLE_END] = HandleBattleEndEvent,       [HOOK_FIELD_STEP] = HandleFieldStepEvent,
-    [HOOK_ITEM_GAINED] = HandleItemChangedEvent,    [HOOK_ITEM_REMOVED] = HandleItemChangedEvent,
-    [HOOK_SKILL_LEARNED] = HandleSkillLearnedEvent, [HOOK_MENU_OPEN] = HandleAutoSortAllEvent,
-    [HOOK_GAME_LOADED] = HandleAutoSortAllEvent,    [HOOK_SORT_SELECTED] = HandleSortSelectedEvent,
-};
-
 int Rewards_OnEvent(int id, va_list context)
 {
-    const size_t count = sizeof(kEventHookTable) / sizeof(kEventHookTable[0]);
-    if (id >= 0 && (size_t)id < count && kEventHookTable[id] != NULL)
+    switch (id)
     {
-        kEventHookTable[id](context);
+    case HOOK_BATTLE_START:
+        HandleBattleStartEvent(context);
+        break;
+    case HOOK_FAIRY_TICK:
+        HandleFairyTickEvent(context);
+        break;
+    case HOOK_ABILITY_USE:
+        HandleAbilityUseEvent(context);
+        break;
+    case HOOK_ENEMY_SPAWN:
+        HandleEnemySpawnEvent(context);
+        break;
+    case HOOK_BATTLE_END:
+        HandleBattleEndEvent(context);
+        break;
+    case HOOK_FIELD_STEP:
+        HandleFieldStepEvent(context);
+        break;
+    case HOOK_ITEM_GAINED:
+    case HOOK_ITEM_REMOVED:
+        HandleItemChangedEvent(context);
+        break;
+    case HOOK_SKILL_LEARNED:
+        HandleSkillLearnedEvent(context);
+        break;
+    case HOOK_MENU_OPEN:
+    case HOOK_GAME_LOADED:
+        HandleAutoSortAllEvent(context);
+        break;
+    case HOOK_SORT_SELECTED:
+        HandleSortSelectedEvent(context);
+        break;
+    default:
+        break;
     }
     return 0;
 }

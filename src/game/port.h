@@ -12,34 +12,39 @@
   #define O_TAG psyq_ot_tag_t
 #endif
 
-void* psx_host_ptr(uint32_t address);
-uint32_t psx_guest_addr(const void* host);
-uint64_t psx_ot_encode_addr(uintptr_t addr);
-void* psx_ot_decode_addr(uint64_t addr);
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+    void* psx_host_ptr(uint32_t address);
+    uint32_t psx_guest_addr(const void* host);
+    uint64_t psx_ot_encode_addr(uintptr_t addr);
+    void* psx_ot_decode_addr(uint64_t addr);
 #define PSX_ADDR(address) psx_host_ptr((uint32_t)(address))
 #define PSX_GUEST_ADDR(host) psx_guest_addr((const void*)(host))
 #define PSYQ_OT_ENCODE_ADDR(addr) psx_ot_encode_addr((uintptr_t)(addr))
 #define PSYQ_OT_DECODE_ADDR(addr) psx_ot_decode_addr((uint64_t)(addr))
 
-int Port_PlayLogoMovie(void);
-void Port_OnFrameBoundary(void);
-void Port_SetResumeSite(uint8_t site);
-int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
-int Port_ViewportLeft(void);
-int Port_ViewportRight(void);
+    int Port_PlayLogoMovie(void);
+    void Port_OnFrameBoundary(void);
+    void Port_SetResumeSite(uint8_t site);
+    int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
+    int Port_ViewportLeft(void);
+    int Port_ViewportRight(void);
 #define HOOK_LOGO_MOVIE() Port_PlayLogoMovie()
 #define HOOK_FRAME_BOUNDARY() Port_OnFrameBoundary()
 #define HOOK_RESUME_SITE(site) Port_SetResumeSite((uint8_t)(site))
-int64_t Port_HookValue(int id, int64_t value, ...);
-int Port_HookEvent(int id, ...);
-int Port_HookFix(int id);
-int Port_HookFeature(int id);
-int Port_HookFuncCall(int id, int32_t* out_ret, ...);
-typedef void (*PortOverlayFn)(void);
-void* Port_HookTableBase(const char* name, const volatile void* default_base);
-int64_t Port_HookCap(const char* name, int64_t default_val);
-PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn);
-int Port_HookScriptOpcode(void* ctx, int op);
+    int64_t Port_HookValue(int id, int64_t value, ...);
+    int Port_HookEvent(int id, ...);
+    int Port_HookFix(int id);
+    int Port_HookFeature(int id);
+    int Port_HookFuncCall(int id, int32_t* out_ret, ...);
+    typedef void (*PortOverlayFn)(void);
+    void* Port_HookTableBase(const char* name, const volatile void* default_base);
+    int64_t Port_HookCap(const char* name, int64_t default_val);
+    PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn);
+    int Port_HookScriptOpcode(void* ctx, int op);
 #define HOOK_VALUE(id, value, ...) Port_HookValue((int)(id), (int64_t)(value), ##__VA_ARGS__)
 #define HOOK_EVENT(id, ...) Port_HookEvent((int)(id), ##__VA_ARGS__)
 #define HOOK_FIX(id) Port_HookFix((int)(id))
@@ -59,10 +64,10 @@ int Port_HookScriptOpcode(void* ctx, int op);
                                            (cam).angle.vx, (cam).angle.vy, (cam).angle.vz, (dx),   \
                                            (dy), (dz)})
   #define HOOK_FIELD_CAMERA_RESET() Port_ResetFieldCamera()
-void Port_BeginFieldSprite(const void* actor);
-void Port_BeginFieldModel(const void* owner);
-void Port_EndFieldDraw(void);
-void Port_OnPanorama(void);
+    void Port_BeginFieldSprite(const void* actor);
+    void Port_BeginFieldModel(const void* owner);
+    void Port_EndFieldDraw(void);
+    void Port_OnPanorama(void);
   #define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
   #define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)
   #define HOOK_END_FIELD_DRAW() Port_EndFieldDraw()
@@ -76,14 +81,14 @@ void Port_OnPanorama(void);
 #undef KERNEL_RAM
 #define KERNEL_RAM(offset) MEM_PTR(u8, 0x80000100u + (u32)(offset))
 
-void PS1_EnterCriticalSection(void);
-void PS1_ExitCriticalSection(void);
+    void PS1_EnterCriticalSection(void);
+    void PS1_ExitCriticalSection(void);
 #undef EnterCriticalSection
 #undef ExitCriticalSection
 #define EnterCriticalSection PS1_EnterCriticalSection
 #define ExitCriticalSection PS1_ExitCriticalSection
 
-PSYQ_DECLARE_FILE_IO_FUNCS();
+    PSYQ_DECLARE_FILE_IO_FUNCS();
 #undef open
 #undef close
 #undef read
@@ -94,5 +99,9 @@ PSYQ_DECLARE_FILE_IO_FUNCS();
 #define read PsxBackend_Read
 #define write PsxBackend_Write
 #define lseek PsxBackend_Lseek
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
