@@ -18,7 +18,7 @@ static const uint8_t s_category_counts[] = {
 
 static int ValidShop(const void* row)
 {
-    const ShopStock* shop = row;
+    const auto* shop = static_cast<const ShopStock*>(row);
     uint32_t slot;
 
     if (shop->item_count > SHOP_STOCK_MAX)

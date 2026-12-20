@@ -6,8 +6,11 @@
 #include "game/records.h"
 #include "game/state.h"
 
+extern "C"
+{
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
+}
 #include "formulas/calc.h"
 #include "formulas/game_limits.h"
 #include "hooks/mods.h"

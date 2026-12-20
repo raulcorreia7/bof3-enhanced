@@ -1,7 +1,10 @@
 #include "auto_sort.h"
 
+extern "C"
+{
 #include "engine/party/item/item.h"
 #include "engine/slus/slus.h"
+}
 #include "hooks/mods.h"
 
 static int SortOrderValidForItemCategory(u8 category, int32_t order)

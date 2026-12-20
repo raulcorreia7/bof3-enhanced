@@ -11,7 +11,19 @@
 
 #include <string.h>
 
-extern void UI_MessageRunScript(void);
+extern "C"
+{
+    extern void UI_MessageRunScript(void);
+    void Bof3CheatSetNoEncounters(int enabled);
+    void Bof3CheatsReset(void);
+    void Bof3CheatRestorePartyHpAp(void);
+    void Bof3CheatGrantMaxZenny(void);
+    int Bof3CheatReadVictory(Bof3Victory* out);
+    void Bof3CheatSetRewards(u32 exp, s32 zenny);
+    int Bof3GrantVictoryConsumable(u8 item_id);
+    void Bof3ApplyMessageSpeed(int multiplier);
+    int Bof3ReadPartyPos(s32* x, s32* y);
+}
 
 enum
 {

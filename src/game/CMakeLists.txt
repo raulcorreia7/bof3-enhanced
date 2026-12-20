@@ -318,19 +318,19 @@ else()
     )
 endif()
 
-add_library(bof3_data_tables OBJECT data_tables.c)
-set_target_properties(bof3_data_tables PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+add_library(bof3_data_tables OBJECT data_tables.cpp)
+set_target_properties(bof3_data_tables PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
 target_include_directories(bof3_data_tables PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
 target_link_libraries(bof3_data_tables PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_data_tables PRIVATE ${_port_game_c_args})
 
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_library(bof3_title_menu OBJECT title/title_menu.c)
+    add_library(bof3_title_menu OBJECT title/title_menu.cpp)
     if(TARGET modding)
-        target_sources(bof3_title_menu PRIVATE mod_records.c)
+        target_sources(bof3_title_menu PRIVATE mod_records.cpp)
         target_include_directories(bof3_title_menu PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
     endif()
-    set_target_properties(bof3_title_menu PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    set_target_properties(bof3_title_menu PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_title_menu PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_title_menu PRIVATE ${_port_game_c_args})
 endif()
@@ -367,13 +367,13 @@ if(BOF3_ENHANCED)
     target_link_libraries(bof3_symbol_db PRIVATE bof3_warnings)
 endif()
 
-add_library(bof3_game_cheats OBJECT EXCLUDE_FROM_ALL cheats/cheats.c cheats/rewards.c)
+add_library(bof3_game_cheats OBJECT EXCLUDE_FROM_ALL cheats/cheats.cpp cheats/rewards.cpp)
 set_target_properties(
     bof3_game_cheats
     PROPERTIES
-        C_STANDARD 17
-        C_STANDARD_REQUIRED ON
-        C_EXTENSIONS OFF
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
         UNITY_BUILD OFF
 )
 target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
@@ -382,15 +382,15 @@ target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
 add_library(
     bof3_party_editor
     OBJECT
-        party_editor.c
+        party_editor.cpp
         formulas/calc.cpp
         formulas/calc_rules.cpp
         formulas/calc_level.cpp
         formulas/calc_abilities.cpp
-        formulas/game_canonical.c
+        formulas/game_canonical.cpp
         formulas/game_limits.cpp
 )
-set_target_properties(bof3_party_editor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
+set_target_properties(bof3_party_editor PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
 target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
 target_sources(bof3_party_editor PRIVATE "${_mod_hook_header}")
@@ -405,25 +405,25 @@ if(ENHANCED_HAS_SDL)
     add_library(
         bof3_feedback
         OBJECT
-            feedback/feedback_queue.c
-            feedback/feedback_battle.c
-            feedback/feedback_field.c
-            feedback/feedback_minigames.c
-            feedback/feedback_ui.c
+            feedback/feedback_queue.cpp
+            feedback/feedback_battle.cpp
+            feedback/feedback_field.cpp
+            feedback/feedback_minigames.cpp
+            feedback/feedback_ui.cpp
     )
-    set_target_properties(bof3_feedback PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    set_target_properties(bof3_feedback PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_feedback PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_feedback PRIVATE ${_port_game_c_args})
-    add_library(bof3_qol_hud OBJECT qol_hud.c)
-    set_target_properties(bof3_qol_hud PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    add_library(bof3_qol_hud OBJECT qol_hud.cpp)
+    set_target_properties(bof3_qol_hud PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_qol_hud PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_qol_hud PRIVATE ${_port_game_c_args})
-    add_library(bof3_auto_battle OBJECT qol/auto_battle.c)
-    set_target_properties(bof3_auto_battle PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    add_library(bof3_auto_battle OBJECT qol/auto_battle.cpp)
+    set_target_properties(bof3_auto_battle PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_auto_battle PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_auto_battle PRIVATE ${_port_game_c_args})
-    add_library(bof3_auto_sort OBJECT auto_sort.c)
-    set_target_properties(bof3_auto_sort PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
+    add_library(bof3_auto_sort OBJECT auto_sort.cpp)
+    set_target_properties(bof3_auto_sort PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
     target_link_libraries(bof3_auto_sort PRIVATE bof3_psyq_compat)
     target_compile_options(bof3_auto_sort PRIVATE ${_port_game_c_args})
     target_link_libraries(
@@ -434,13 +434,13 @@ if(ENHANCED_HAS_SDL)
 endif()
 
 if(BOF3_SIM)
-    add_library(bof3_sim_glue OBJECT sim_save.c)
+    add_library(bof3_sim_glue OBJECT sim_save.cpp)
     set_target_properties(
         bof3_sim_glue
         PROPERTIES
-            C_STANDARD 17
-            C_STANDARD_REQUIRED ON
-            C_EXTENSIONS OFF
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_EXTENSIONS OFF
             UNITY_BUILD OFF
     )
     target_link_libraries(bof3_sim_glue PRIVATE bof3_psyq_compat)
@@ -461,13 +461,13 @@ if(BOF3_SIM)
     )
 endif()
 
-add_library(bof3_native_bindings OBJECT native_bindings.c)
+add_library(bof3_native_bindings OBJECT native_bindings.cpp)
 set_target_properties(
     bof3_native_bindings
     PROPERTIES
-        C_STANDARD 17
-        C_STANDARD_REQUIRED ON
-        C_EXTENSIONS OFF
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
         UNITY_BUILD OFF
 )
 target_include_directories(bof3_native_bindings PRIVATE "${PROJECT_SOURCE_DIR}/src")

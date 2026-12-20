@@ -1,8 +1,13 @@
 #include "mod_records.h"
 
+#include "game/cheats/rewards.h"
+
+#include "data_tables.h"
+
+extern "C"
+{
 #include "game/ability.h"
 #include "game/character.h"
-#include "game/cheats/rewards.h"
 #include "game/game.h"
 #include "game/gene.h"
 #include "game/item.h"
@@ -10,7 +15,6 @@
 
 #include "battle/functions.h"
 #include "battle/records.h"
-#include "data_tables.h"
 #include "engine/area/encounter/encounter.h"
 #include "engine/game/00/game_00.h"
 #include "engine/party/character/character.h"
@@ -24,13 +28,14 @@
 #include "slus/data.h"
 #include "slus/sound.h"
 #include "sys/sched.h"
+}
 
 #include <string.h>
 
 #define FIELD(key, member, low, high)                                                              \
     do                                                                                             \
     {                                                                                              \
-        _Static_assert(sizeof(member) <= sizeof(uint32_t), "record fields must be scalar");        \
+        static_assert(sizeof(member) <= sizeof(uint32_t), "record fields must be scalar");         \
         if (out->count < MOD_MAX_FIELDS)                                                           \
             out->fields[out->count++] = (ModField){key, &(member), low, high, sizeof(member)};     \
     } while (0)
@@ -193,7 +198,7 @@ static int TableView(ModRecord* out, const char* name, int index)
     {
     case HOOK_ROW_ITEMS:
     {
-        Item* row = out->row;
+        auto* row = static_cast<Item*>(out->row);
         WORD("price", row->price);
         BYTE("flags", row->flags);
         READ("description", row->description);
@@ -201,7 +206,7 @@ static int TableView(ModRecord* out, const char* name, int index)
     }
     case HOOK_ROW_WEAPONS:
     {
-        Weapon* row = out->row;
+        auto* row = static_cast<Weapon*>(out->row);
         WORD("price", row->price);
         BYTE("weight", row->weight);
         BYTE("power", row->power);
@@ -212,7 +217,7 @@ static int TableView(ModRecord* out, const char* name, int index)
     }
     case HOOK_ROW_ARMORS:
     {
-        Armor* row = out->row;
+        auto* row = static_cast<Armor*>(out->row);
         WORD("price", row->price);
         BYTE("weight", row->weight);
         BYTE("power", row->power);
@@ -222,7 +227,7 @@ static int TableView(ModRecord* out, const char* name, int index)
     }
     case HOOK_ROW_ACCESSORIES:
     {
-        Accessory* row = out->row;
+        auto* row = static_cast<Accessory*>(out->row);
         WORD("price", row->price);
         BYTE("weight", row->weight);
         BYTE("equipability", row->header.equipability);
@@ -231,7 +236,7 @@ static int TableView(ModRecord* out, const char* name, int index)
     }
     case HOOK_ROW_ABILITIES:
     {
-        Ability* row = out->row;
+        auto* row = static_cast<Ability*>(out->row);
         BYTE("power", row->power);
         BYTE("cost", row->cost);
         BYTE("element", row->element);
@@ -241,11 +246,11 @@ static int TableView(ModRecord* out, const char* name, int index)
         break;
     }
     case HOOK_ROW_SHOP_STOCKS:
-        StockView(out, out->row);
+        StockView(out, static_cast<ShopStock*>(out->row));
         break;
     case HOOK_ROW_LEVEL_GROWTHS:
     {
-        LevelGrowth* row = out->row;
+        auto* row = static_cast<LevelGrowth*>(out->row);
         WORD("exp", row->exp);
         BYTE("hp", row->hp);
         BYTE("ap", row->ap);

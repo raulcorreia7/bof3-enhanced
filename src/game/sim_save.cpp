@@ -1,11 +1,14 @@
 #include "sim_save.h"
 
+extern "C"
+{
 #include "engine/state/battle/battle.h"
 #include "engine/state/mode/mode.h"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
 #include "scenario/state.h"
 #include "sys/sched.h"
+}
 
 #include <libetc.h>
 #include <string.h>

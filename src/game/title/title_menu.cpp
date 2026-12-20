@@ -1,9 +1,12 @@
 #include "title_menu.h"
 
+extern "C"
+{
 #include "engine/input/pad/pad.h"
 #include "engine/state/mode/mode.h"
 #include "overlays/menu/start/08/start_08.h"
 #include "sys/sched.h"
+}
 
 enum
 {
@@ -191,8 +194,8 @@ Bof3TitleMenu Bof3ReadTitleMenu(void)
         .confirm_buttons = (uint16_t)(g_InputMasks[MENU_INPUT_CONFIRM] | PADstart),
         .cancel_buttons = g_InputMasks[MENU_INPUT_CANCEL],
         .next_choice_y = (float)(LastChoiceY() + kChoiceSpacing) / SCREEN_HEIGHT,
-        .brightness = (float)s_draw.shade / (float)kFullChoiceShade,
         .opacity = opacity,
+        .brightness = (float)s_draw.shade / (float)kFullChoiceShade,
     };
 }
 
