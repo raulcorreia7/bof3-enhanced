@@ -13,23 +13,18 @@ jobs:
   changes:
     if: >-
       ${{
-        (github.event_name != 'pull_request'
-          || contains(github.event.pull_request.labels.*.name, 'ci')
-          || contains(github.event.pull_request.labels.*.name, 'full-ci'))
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
+        github.event_name != 'pull_request'
+        || contains(github.event.pull_request.labels.*.name, 'ci')
+        || contains(github.event.pull_request.labels.*.name, 'full-ci')
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 5
     outputs:
@@ -71,23 +66,15 @@ jobs:
 
   linux-static:
     needs: [changes]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.result == 'success'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
-      }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 10
     steps:
@@ -119,20 +106,15 @@ jobs:
       ${{
         !cancelled() && needs.changes.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 25
     env:
@@ -204,20 +186,15 @@ jobs:
       ${{
         !cancelled() && needs.linux-build.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 20
     strategy:
@@ -252,24 +229,16 @@ jobs:
           fi
 
   linux:
-    if: >-
-      ${{
-        !cancelled() && needs.changes.result == 'success'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
-      }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, linux-static, linux-build, linux-lint]
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 5
     steps:
@@ -289,13 +258,6 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
       }}
     strategy:
       fail-fast: false
@@ -307,10 +269,12 @@ jobs:
           - {check: clang, os: ubuntu-26.04}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && matrix.os
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || matrix.os
       }}
     timeout-minutes: 30
     env:
@@ -373,20 +337,15 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 30
     env:
@@ -451,20 +410,15 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != '')
-        )
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04-arm'
-        || vars.SELF_HOSTED_LINUX_ARM64_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_ARM64_RUNNER
+        || 'ubuntu-24.04-arm'
       }}
     timeout-minutes: 30
     env:
@@ -500,20 +454,15 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_WINDOWS_RUNNER != '')
-        )
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'windows-2025'
-        || vars.SELF_HOSTED_WINDOWS_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_WINDOWS_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_WINDOWS_RUNNER
+        || 'windows-2025'
       }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -636,24 +585,16 @@ jobs:
           ctest --preset windows-x64-msvc-wine -L "small|medium" --output-on-failure
 
   windows:
-    if: >-
-      ${{
-        !cancelled() && needs.changes.result == 'success'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        )
-      }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, windows-build]
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'ubuntu-24.04'
-        || vars.SELF_HOSTED_LINUX_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_LINUX_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-24.04'
       }}
     timeout-minutes: 5
     steps:
@@ -706,20 +647,15 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && (
-          (github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository)
-          || (github.event_name != 'pull_request_target'
-            && github.actor == github.repository_owner
-            && vars.SELF_HOSTED_MACOS_RUNNER != '')
-        )
       }}
     runs-on: >-
       ${{
-        (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && 'macos-latest'
-        || vars.SELF_HOSTED_MACOS_RUNNER
+        (github.actor == github.repository_owner
+          && vars.SELF_HOSTED_MACOS_RUNNER != ''
+          && !(github.event_name == 'pull_request'
+            && github.event.pull_request.head.repo.full_name != github.repository))
+        && vars.SELF_HOSTED_MACOS_RUNNER
+        || 'macos-latest'
       }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache

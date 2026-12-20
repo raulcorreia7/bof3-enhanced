@@ -491,6 +491,7 @@ bool AudioOut::PrepareSpeedMode(double ff_substeps, int mode)
 
 void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double ff_substeps)
 {
+    const std::scoped_lock lock(m_stream_mutex);
     if (!m_stream || m_paused.load(std::memory_order_acquire) || stereo_samples.empty())
     {
         return;

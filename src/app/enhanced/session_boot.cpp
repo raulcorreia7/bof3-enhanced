@@ -3,6 +3,7 @@
 #include "console/gpu/precision.h"
 #include "console/memcard.h"
 #include "console/snapshot.h"
+#include "console/spu/audio.h"
 
 #include "base/fs.h"
 #include "base/log.h"
@@ -48,6 +49,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -943,6 +945,20 @@ void ConnectUpdates(OverlayConfig& config, Session& app)
 }
 #endif
 
+void PreviewFeedbackFromOverlay(Session& app)
+{
+    if (app.settings.vibration_strength <= 0)
+    {
+        app.overlay.ShowToast("Raise Controller Vibration above 0% to test", "info");
+        return;
+    }
+    const auto now_ms =
+        static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       std::chrono::steady_clock::now().time_since_epoch())
+                                       .count());
+    (void)app.feedback.Preview(now_ms);
+}
+
 OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
 {
     OverlayConfig config{
@@ -966,20 +982,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
         .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
         .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
-        .test_feedback =
-            [&app]()
-        {
-            if (app.settings.vibration_strength <= 0)
-            {
-                app.overlay.ShowToast("Raise Controller Vibration above 0% to test", "info");
-                return;
-            }
-            const auto now_ms =
-                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                               std::chrono::steady_clock::now().time_since_epoch())
-                                               .count());
-            (void)app.feedback.Preview(now_ms);
-        },
+        .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
@@ -1253,6 +1256,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
             {
                 audio->SetLowPassEnabled(low_pass);
                 audio->SetCharacter(character);
+                psx::DrainSpuWorker();
                 audio->SetDeviceName(device);
             }
         },
