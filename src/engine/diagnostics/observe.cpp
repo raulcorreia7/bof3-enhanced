@@ -61,6 +61,20 @@ template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& r
     return out;
 }
 
+bool WritePresentedPng(const std::filesystem::path& path, ShotPresentSize size)
+{
+    const auto [width, height] = size;
+    const core::UniqueMalloc<unsigned char> rgb(frontend::AllocCapturedPresentFrame(width, height));
+    if (!rgb || !core::EnsureParentDir(path))
+    {
+        core::Log::Warn("observe", "cannot capture presented frame at {}x{}", width, height);
+        return false;
+    }
+    const auto bytes =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kBytesPerPixel;
+    return frontend::SaveRgb24Png(path, {rgb.get(), bytes}, width, 0, 0, width, height);
+}
+
 bool WriteVramPng(const std::filesystem::path& path)
 {
     int width = 0;
@@ -236,7 +250,8 @@ SessionObserver::~SessionObserver() = default;
 void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
-    if (frontend::SaveCapturedFramePng(path, true))
+    const auto& present = m_options->shot_present;
+    if (present ? WritePresentedPng(path, *present) : frontend::SaveCapturedFramePng(path, true))
     {
         m_shots.push_back({.at = anchor.event.empty()
                                      ? std::to_string(anchor.offset)

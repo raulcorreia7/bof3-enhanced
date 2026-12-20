@@ -62,6 +62,12 @@ enum class OpeningTier : std::uint16_t
     Qhd = 1440,
 };
 
+struct ShotPresentSize
+{
+    int width = 0;
+    int height = 0;
+};
+
 struct Options
 {
     OpeningTier opening_tier = OpeningTier::Auto;
@@ -117,6 +123,7 @@ struct Options
     std::int64_t frames = 0;
     std::string until_image;
     std::vector<VBlankAnchor> shots;
+    std::optional<ShotPresentSize> shot_present;
     bool vram_dump = false;
     std::filesystem::path out_dir;
     std::filesystem::path report;
