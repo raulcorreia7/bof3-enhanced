@@ -139,6 +139,9 @@ jobs:
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
             libpipewire-0.3-dev libpulse-dev
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers)
+          if [ "${{ matrix.target }}" = linux-x64 ]; then
+            pkgs+=(qemu-user)
+          fi
           if [ "${{ matrix.target }}" = windows-x64 ]; then
             pkgs+=(mingw-w64 libz-mingw-w64-dev wine)
           fi
