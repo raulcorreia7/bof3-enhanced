@@ -327,7 +327,7 @@ jobs:
           packages="$(tools/package.sh build/linux-x64-release)"
           mapfile -t archives <<< "$packages"
           test "${#archives[@]}" -eq 1
-          for archive in "${archives[@]}"; do tools/verify-release.sh "$archive"; done
+          for archive in "${archives[@]}"; do tools/verify_release.sh "$archive"; done
       - name: Build and test Clang (linux-x64-clang)
         if: matrix.check == 'clang'
         run: |
