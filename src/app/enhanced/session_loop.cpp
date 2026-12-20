@@ -648,10 +648,61 @@ FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTimi
     };
 }
 
-bool IsUncappedPacedMode(const Session& app)
+enum class TickPacingMode : std::uint8_t
 {
-    return app.options.unthrottled || IsFastForwardUncapped(app) ||
-           app.settings.vsync_mode == frontend::kVsyncLimitless;
+    Normal,
+    CappedFastForward,
+    LoadingTurbo,
+    UncappedFastForward,
+};
+
+struct TickPacingPolicy
+{
+    TickPacingMode mode = TickPacingMode::Normal;
+    unsigned speed = 1U;
+    bool uncapped_sim = false;
+    bool override_vsync_limitless = false;
+    bool silence_audio = false;
+};
+
+TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboPlan& loading_turbo)
+{
+    const bool explicit_uncapped = app.options.unthrottled || IsFastForwardUncapped(app) ||
+                                   app.settings.vsync_mode == frontend::kVsyncLimitless;
+    const unsigned ff_speed = FastForwardSpeed(app);
+    if (explicit_uncapped)
+    {
+        return {
+            .mode = TickPacingMode::UncappedFastForward,
+            .speed = ff_speed,
+            .uncapped_sim = true,
+            .override_vsync_limitless = app.options.unthrottled || IsFastForwardUncapped(app),
+            .silence_audio = true,
+        };
+    }
+    if (loading_turbo.active)
+    {
+        // Keep driver VSync and audio ring continuity across transient CD loads: toggling VSync
+        // recreates the Vulkan swapchain twice per area transition, and muting resets audio fill.
+        return {
+            .mode = TickPacingMode::LoadingTurbo,
+            .speed = std::max(ff_speed, loading_turbo.batch_vblanks),
+            .uncapped_sim = true,
+            .override_vsync_limitless = false,
+            .silence_audio = false,
+        };
+    }
+    if (ff_speed > 1U)
+    {
+        return {
+            .mode = TickPacingMode::CappedFastForward,
+            .speed = ff_speed,
+            .uncapped_sim = false,
+            .override_vsync_limitless = false,
+            .silence_audio = false,
+        };
+    }
+    return {};
 }
 
 class IHost
@@ -746,6 +797,7 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
+        m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
         m_audio_ema = kMinAudioFactor;
@@ -783,22 +835,20 @@ public:
                                        app.game->loading_title());
         m_loading_turbo =
             m_loading_controller.Plan(perf.loading_turbo, cd_loading, false, input_done);
-        m_uncapped_ff = IsUncappedPacedMode(app) || m_loading_turbo.active;
-        const unsigned speed = m_loading_turbo.active
-                                   ? std::max(FastForwardSpeed(app), m_loading_turbo.batch_vblanks)
-                                   : FastForwardSpeed(app);
+        m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         frontend::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
-        m_plan = m_loop.BeginTick(speed, m_uncapped_ff, true);
+        m_plan = m_loop.BeginTick(m_pacing.speed, m_pacing.uncapped_sim, true);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;
-        UpdateAudioFactor(speed, std::chrono::steady_clock::now());
-        TracePlanEvent(speed, m_uncapped_ff, m_loading_turbo.active, m_audio_factor, m_plan.vblanks,
-                       should_sleep, cd_loading);
+        UpdateAudioFactor(std::chrono::steady_clock::now());
+        TracePlanEvent(m_pacing.speed, m_pacing.uncapped_sim,
+                       m_pacing.mode == TickPacingMode::LoadingTurbo, m_audio_factor,
+                       m_plan.vblanks, should_sleep, cd_loading);
         return m_plan.vblanks;
     }
 
@@ -854,7 +904,8 @@ public:
             (void)core::Metrics::Instance().MarkInteractionPresented(m_pending_interaction);
             m_pending_interaction = 0U;
         }
-        const FrameSample sample = PresentWithTiming(app, vblanks, m_uncapped_ff, step.presented);
+        const FrameSample sample =
+            PresentWithTiming(app, vblanks, m_pacing.uncapped_sim, step.presented);
         CORE_FRAME_MARK();
         return sample;
     }
@@ -878,9 +929,9 @@ public:
     [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
 
 private:
-    void UpdateAudioFactor(unsigned speed, std::chrono::steady_clock::time_point now)
+    void UpdateAudioFactor(std::chrono::steady_clock::time_point now)
     {
-        if (m_uncapped_ff)
+        if (m_pacing.silence_audio)
         {
             m_audio_factor = kSilentAudioFactor;
             m_audio_ema_valid = false;
@@ -888,15 +939,13 @@ private:
             m_has_plan_time = false;
             return;
         }
-        // At 1x speed, the audio resampler's DRC absorbs normal clock drift without WSOLA
-        // time-stretching artifacts or CPU cost.
+        const unsigned speed = m_pacing.speed;
         if (speed <= 1U)
         {
-            m_audio_factor = kMinAudioFactor;
-            m_audio_ema = kMinAudioFactor;
-            m_audio_ema_valid = false;
+            // At 1x speed, resampler DRC absorbs normal clock drift without WSOLA.
+            m_audio_factor = m_audio_ema = kMinAudioFactor;
+            m_audio_ema_valid = m_has_plan_time = false;
             m_audio_speed = speed;
-            m_has_plan_time = false;
             return;
         }
         if (m_plan.vblanks == 0U)
@@ -933,10 +982,8 @@ private:
 
     void SyncFastForwardVsync(const Session& app, bool allow_override)
     {
-        const bool unthrottled = app.options.unthrottled;
-        // Avoid toggling driver VSync for transient loading_turbo bursts: switching present modes
-        // forces WaitGpuIdle + full Vulkan swapchain recreation twice per area transition.
-        const bool want = unthrottled || (allow_override && IsFastForwardUncapped(app));
+        const bool want =
+            app.options.unthrottled || (allow_override && m_pacing.override_vsync_limitless);
         if (want)
         {
             if (!m_ff_vsync_overridden)
@@ -957,10 +1004,10 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
+    TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;
-    bool m_uncapped_ff = false;
     bool m_was_paused = false;
     double m_audio_factor = kMinAudioFactor;
     double m_audio_ema = kMinAudioFactor;

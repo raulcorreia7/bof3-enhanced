@@ -915,7 +915,9 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
         return;
     }
     auto& motion = gpu.motion_state.motion;
-    constexpr float kAlphaEps = 0.015F;
+    // Cap effective fractional interpolation cadence around ~120 Hz (min ~8% alpha step) so
+    // unlocked 240+ Hz presentation does not micro-twitch on sub-pixel vertex updates.
+    constexpr float kAlphaEps = 0.08F;
     if (std::fabs(alpha - motion.rendered_alpha) <= kAlphaEps)
     {
         return;
