@@ -40,16 +40,10 @@ std::uint32_t DitherOverrideBits() noexcept
     return 0U;
 }
 
-GlowColors BrightmapKeys(unsigned render_scale, int texture_scale, bool canonical) noexcept
+GlowColors PaletteKeys() noexcept
 {
     const auto& gpu = ActiveGpu();
     GlowColors keys{-1, -1, -1, -1};
-    if (canonical || render_scale <= 1U || texture_scale <= 1 ||
-        gpu.present.display_effect != DisplayEffect::SelectiveGlow ||
-        gpu.present.glow_colors.front() < 0)
-    {
-        return keys;
-    }
     const auto to_five_bits = [](unsigned channel)
     {
         constexpr unsigned kChannelMax = 31U;
@@ -65,6 +59,16 @@ GlowColors BrightmapKeys(unsigned render_scale, int texture_scale, bool canonica
                                    (to_five_bits(key) << kBlueShift));
     }
     return keys;
+}
+
+GlowColors BrightmapKeys(unsigned render_scale, int texture_scale, bool canonical) noexcept
+{
+    if (canonical || render_scale <= 1U || texture_scale <= 1 ||
+        ActiveGpu().present.display_effect != DisplayEffect::SelectiveGlow)
+    {
+        return {-1, -1, -1, -1};
+    }
+    return PaletteKeys();
 }
 
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_scale,
@@ -280,12 +284,20 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
     const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
     const auto& field = gpu.present.environment[page];
-    const FragUbo ubo{.flags = gpu.present.scene_layer == psx::SceneLayer::World ? 1U : 0U,
+    const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
+    const bool keyed =
+        world && gpu.present.radiance_cascades != 0 && gpu.present.glow_colors.front() >= 0;
+    if (keyed)
+    {
+        ActiveGpu().present.light_sources[page] = true;
+    }
+    const FragUbo ubo{.flags = world ? 1U : 0U,
                       .dither_scale = field.frame,
                       .tex_origin_u = field.region == SceneCamp ? 1 : 0,
                       .tex_origin_v =
                           field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
-                      .tex_width = field.region == SceneMap ? 1 : 0};
+                      .tex_width = field.region == SceneMap ? 1 : 0,
+                      .brightmap_keys = keyed ? PaletteKeys() : GlowColors{-1, -1, -1, -1}};
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(gpu.batch.index_count), 1, 0, 0, 0);
 }
