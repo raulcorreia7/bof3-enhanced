@@ -54,6 +54,7 @@ public:
 
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);
     std::uint32_t PushDecimated(const std::int16_t* src, std::uint32_t frames, unsigned factor);
+    std::uint32_t PushPitchShifted(const std::int16_t* src, std::uint32_t frames, double factor);
     std::uint32_t PushTimeStretched(const std::int16_t* src, std::uint32_t frames, double factor);
     void Pull(std::int16_t* dst, std::uint32_t out_frames, bool paused, float target_gain);
     void PullFloat(float* dst, std::uint32_t out_frames, bool paused, float target_gain);
@@ -207,6 +208,8 @@ private:
     std::uint64_t m_decim_center = 0U;
     std::array<float, kDecimTaps> m_decim_coeff{};
     std::vector<IntFrame> m_decim_hist = std::vector<IntFrame>(kDecimHistory, IntFrame{});
+    double m_pitch_phase = 0.0;
+    IntFrame m_pitch_prev{};
 
     // Producer-side WSOLA time stretcher for pitch-preserving fast-forward.
     std::array<float, kStretchWindow> m_stretch_hann{};

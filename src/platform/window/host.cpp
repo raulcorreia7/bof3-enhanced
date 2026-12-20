@@ -999,23 +999,18 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    // Long paced waits sleep coarsely first so the CPU can rest between wakeups,
-    // then SDL_DelayPrecise lands the final milliseconds against the entry deadline
-    // so OS timer coalescing does not starve the audio ring or jitter pacing.
-    constexpr std::int64_t kPreciseTailNs = 500'000;
-    constexpr std::int64_t kHybridSleepThresholdNs = 1'000'000;
-    if (sleep_ns > kHybridSleepThresholdNs)
+    // Single OS sleep up to a short spin tail avoids SDL_DelayPrecise's 1 ms hrtimer loop
+    // (~10 wakeups/frame) while landing on the deadline with microsecond precision.
+    constexpr std::int64_t kSpinTailNs = 250'000;
+    const std::uint64_t deadline_ns = SDL_GetTicksNS() + static_cast<std::uint64_t>(sleep_ns);
+    if (sleep_ns > kSpinTailNs)
     {
-        const std::uint64_t deadline_ns = SDL_GetTicksNS() + static_cast<std::uint64_t>(sleep_ns);
-        SDL_DelayNS(static_cast<Uint64>(sleep_ns - kPreciseTailNs));
-        const std::uint64_t now_ns = SDL_GetTicksNS();
-        if (now_ns < deadline_ns)
-        {
-            SDL_DelayPrecise(deadline_ns - now_ns);
-        }
-        return;
+        SDL_DelayNS(static_cast<Uint64>(sleep_ns - kSpinTailNs));
     }
-    SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
+    while (SDL_GetTicksNS() < deadline_ns)
+    {
+        SDL_CPUPauseInstruction();
+    }
 }
 
 std::int64_t ComputeHighHzPresentIntervalNs(bool /*allow_idle_present*/, bool /*driver_vsync*/,
@@ -1324,15 +1319,24 @@ std::chrono::steady_clock::time_point PacedLoop::PresentFrame(IHostVideo& video,
         video.Present(flush);
     }
     const SteadyTp present_end = std::chrono::steady_clock::now();
-    // Under driver VSync, completion aligns to hardware VBlank; anchoring to present_start would
-    // drift out of phase whenever simulation time varies.
+    // Under driver VSync, completion aligns to hardware VBlank; under software pacing, anchor
+    // to present_start on the effective console/limit cadence so Present() lands on a flat grid.
+    const std::int64_t pace_interval_ns =
+        plan.driver_vsync ? plan.present_interval_ns
+                          : std::max(plan.present_interval_ns, m_clock.VBlankDurationNs());
     const SteadyTp anchor = plan.driver_vsync ? present_end : present_start;
-    m_next_present_tp = AdvanceNextPresentTime(m_next_present_tp, anchor, plan.present_interval_ns);
+    m_next_present_tp = AdvanceNextPresentTime(m_next_present_tp, anchor, pace_interval_ns);
     return present_end;
 }
 
 bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
 {
+    // Software-paced presents wait right before Present() so present-to-present intervals stay
+    // flat regardless of sim/GPU jitter; only skipped/idle ticks sleep after EndTick.
+    if (plan.present)
+    {
+        return false;
+    }
     if (m_frame_limit == core::kFrameLimitUnlimited)
     {
         return true;
@@ -1341,7 +1345,7 @@ bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
     {
         return !plan.driver_vsync;
     }
-    return !plan.driver_vsync || !plan.present;
+    return true;
 }
 
 void PacedLoop::SleepAfterPresent(const PacedPlan& plan, SteadyTp present_end)
@@ -1354,11 +1358,36 @@ void PacedLoop::SleepAfterPresent(const PacedPlan& plan, SteadyTp present_end)
     SleepUntilNextWork(plan, present_end, m_next_present_tp, m_clock.VBlankDurationNs());
 }
 
+namespace
+{
+void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
+                               std::int64_t interval_ns) noexcept
+{
+    if (next_present == SteadyTp{})
+    {
+        return;
+    }
+    const auto wait_ns =
+        core::Clamp<std::int64_t>(NsBetween(sim_end, next_present), 0, interval_ns);
+    if (wait_ns > 0)
+    {
+        core::PauseScope paused;
+        SleepPacedNs(wait_ns);
+    }
+}
+} // namespace
+
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
     CORE_ZONE_SCOPED_N("PacedLoop::EndTick");
     SetMotionInterpolationAlpha(uncapped ? 0.0F : static_cast<float>(plan.clock_plan.alpha));
+    const auto sim_end = std::chrono::steady_clock::now();
+    if (!uncapped && !plan.driver_vsync && plan.present)
+    {
+        WaitBeforeSoftwarePresent(sim_end, m_next_present_tp,
+                                  std::max(plan.present_interval_ns, m_clock.VBlankDurationNs()));
+    }
     const auto present_start = std::chrono::steady_clock::now();
     const auto present_end = PresentFrame(video, plan, flush, present_start);
     if (!uncapped)
@@ -1368,7 +1397,7 @@ PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, boo
     const auto after_tp = std::chrono::steady_clock::now();
     const auto ms = [](auto a, auto b)
     { return static_cast<float>(std::chrono::duration<double, std::milli>(b - a).count()); };
-    const float tick_sim_ms = ms(plan.sim_start, present_start);
+    const float tick_sim_ms = ms(plan.sim_start, sim_end);
     const float tick_input_step_ms = plan.input_polled && plan.vblanks > 0U
                                          ? std::max(0.0F, ms(plan.input_done, plan.sim_start))
                                          : 0.0F;
@@ -1377,27 +1406,22 @@ PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, boo
         m_pending_vblanks += plan.vblanks;
         m_pending_sim_ms += tick_sim_ms;
         m_pending_input_step_ms = std::max(m_pending_input_step_ms, tick_input_step_ms);
-        const PacedTickTiming timing{
-            .total_ms = 0.0F,
-            .sim_ms = tick_sim_ms,
-            .input_step_ms = tick_input_step_ms,
-            .present_wall_ms = 0.0F,
-            .pace_ms = ms(present_end, after_tp),
-            .vblanks = plan.vblanks,
-            .presented = false,
-        };
+        const PacedTickTiming timing{.sim_ms = tick_sim_ms,
+                                     .input_step_ms = tick_input_step_ms,
+                                     .pace_ms = ms(present_end, after_tp),
+                                     .vblanks = plan.vblanks,
+                                     .presented = false};
         TraceTickEnd(timing);
         return timing;
     }
-    const PacedTickTiming timing{
-        .total_ms = ms(m_prev_frame_tp, after_tp),
-        .sim_ms = m_pending_sim_ms + tick_sim_ms,
-        .input_step_ms = std::max(m_pending_input_step_ms, tick_input_step_ms),
-        .present_wall_ms = ms(present_start, present_end),
-        .pace_ms = ms(present_end, after_tp),
-        .vblanks = m_pending_vblanks + plan.vblanks,
-        .presented = true,
-    };
+    const PacedTickTiming timing{.total_ms = ms(m_prev_frame_tp, after_tp),
+                                 .sim_ms = m_pending_sim_ms + tick_sim_ms,
+                                 .input_step_ms =
+                                     std::max(m_pending_input_step_ms, tick_input_step_ms),
+                                 .present_wall_ms = ms(present_start, present_end),
+                                 .pace_ms = ms(sim_end, present_start) + ms(present_end, after_tp),
+                                 .vblanks = m_pending_vblanks + plan.vblanks,
+                                 .presented = true};
     m_pending_vblanks = 0U;
     m_pending_sim_ms = 0.0F;
     m_pending_input_step_ms = 0.0F;

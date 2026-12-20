@@ -509,10 +509,7 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double f
         }
         else
         {
-            const unsigned factor = static_cast<unsigned>(
-                std::max(static_cast<double>(psx::AudioRingResampler::kMinPitchShiftFactor),
-                         std::round(ff_substeps)));
-            (void)m_resampler.PushDecimated(stereo_samples.data(), frames, factor);
+            (void)m_resampler.PushPitchShifted(stereo_samples.data(), frames, ff_substeps);
         }
         return;
     }

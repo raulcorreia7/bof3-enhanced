@@ -676,9 +676,9 @@ void PresentPausedFrame()
     if (!ActiveGpu().present.use_driver_vsync)
     {
         const double hz = DisplayRefreshHz();
-        SDL_DelayPrecise(hz > 0.0 ? static_cast<Uint64>(
-                                        std::llround(static_cast<double>(SDL_NS_PER_SECOND) / hz))
-                                  : kPausedFallbackNs);
+        SDL_DelayNS(hz > 0.0 ? static_cast<Uint64>(
+                                   std::llround(static_cast<double>(SDL_NS_PER_SECOND) / hz))
+                             : kPausedFallbackNs);
     }
 }
 
