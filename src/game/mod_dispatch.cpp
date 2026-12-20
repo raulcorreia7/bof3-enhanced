@@ -182,7 +182,8 @@ std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context)
     }
     const std::int64_t result =
         s_host->filter(s_host->context, hook, value, args.data(), low, high);
-    if (result < low || result > high)
+    // Retail sentinels such as 0xff (no dragon form) can lie outside the writable range.
+    if (result != value && (result < low || result > high))
     {
         if (s_host->reject != nullptr)
         {

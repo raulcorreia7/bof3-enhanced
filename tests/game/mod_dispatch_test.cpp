@@ -222,6 +222,9 @@ void TestDynamicRangeFromArg(Recorder& r)
     Check(r.low == 0 && r.high == 3);
     r.answer = 4;
     Check(Value(230, 0, 3) == 0 && r.rejects == 1);
+    r.answer = 255;
+    Check(Value(230, 255, 3) == 255 && r.rejects == 1);
+    Check(Value(230, 0, 3) == 0 && r.rejects == 2);
 }
 
 void TestCancelOnlyWhereAllowed(Recorder& r)
