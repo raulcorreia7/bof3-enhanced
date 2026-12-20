@@ -708,10 +708,16 @@ static int TestAllRemainingHooks(void)
     g_Game.members[0].chr.stats.intelligence = 100;
     g_Game.members[0].chr.hp = 100;
     g_Game.members[0].chr.ap = 50;
-    /* Ryu HP: 500 + 150 (50% missing) + 1000 (100 DEF) = 1650 bp -> 33 HP healed (negative) */
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) < 0);
-    /* Ryu AP: 300 + 75 (50% missing) + 75 (100 INT) = 450 bp -> 4 AP healed (negative) */
-    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -4);
+    /* Ryu HP: 400 + 125 (50% missing) + 75 (100 DEF) = 600 bp -> 12 HP healed (negative) */
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -12);
+    /* Ryu AP: 250 + 62 (50% missing) + 62 (100 INT) = 374 bp -> 3 AP healed (negative) */
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -3);
+    /* Cleanse clears all STATUS_AILMENT_MASK bits (including Paralyze/Silence/Petrify/Egg) */
+    options.post_battle_recovery = 1;
+    Rewards_Configure(&options);
+    g_Game.members[0].chr.status = STATUS_AILMENT_MASK;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_AILMENT_MASK) == 0);
     /* Peco gets +25% innate HP regen synergy over identical stats */
     g_Game.members[1].chr = g_Game.members[0].chr;
     g_Game.members[1].chr.character_id = CHAR_ID_PECO;

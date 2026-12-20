@@ -31,7 +31,7 @@ enum
     kDamageCapUncapped = 32767,
     kMagicIntDivisor = 200,
     kMagicIntMaxBonusPct = 400,
-    kCleanseStatusMask = STATUS_POISONED | STATUS_BLIND | STATUS_SLEEPING | STATUS_CONFUSED
+    kCleanseStatusMask = STATUS_AILMENT_MASK
 };
 
 static RewardOptions s_options = {
@@ -864,11 +864,11 @@ static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
             s_battle_hp_regen_acc[slot] = 0;
             return value;
         }
-        /* Peco-anchored 5% base + up to 3% missing-HP urgency + up to 2% DEF vitality
-         * (1/10000 fixed-point); Peco keeps a +25% innate synergy bonus. */
+        /* Fair 4%-8% max-HP curve at 100%: 4% base + up to 2.5% missing-HP urgency + up to 1.5%
+         * DEF vitality (1/10000 fixed-point); Peco keeps a +25% innate synergy bonus. */
         const uint64_t missing = max_hp - hp;
         const uint64_t def_cap = c->stats.defense > 200U ? 200U : c->stats.defense;
-        uint64_t rate_bp = 500U + ((missing * 300U) / max_hp) + def_cap;
+        uint64_t rate_bp = 400U + ((missing * 250U) / max_hp) + ((def_cap * 150U) / 200U);
         if (c->character_id == CHAR_ID_PECO)
         {
             rate_bp = (rate_bp * 125U) / 100U;
@@ -877,11 +877,6 @@ static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
             (max_hp * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
         uint64_t heal = s_battle_hp_regen_acc[slot] / 10000U;
         s_battle_hp_regen_acc[slot] %= 10000U;
-        if (heal == 0 && s_options.battle_regen_percent >= 50)
-        {
-            heal = 1;
-            s_battle_hp_regen_acc[slot] = 0;
-        }
         if (heal > missing)
         {
             heal = missing;
@@ -907,11 +902,11 @@ static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
             s_battle_ap_regen_acc[slot] = 0;
             return value;
         }
-        /* Separate AP curve (~60% of HP rate): 3% base + up to 1.5% missing-AP + up to 1.5% INT
-         * scaling so casters regenerate AP faster while keeping AP a tactical resource. */
+        /* Separate AP curve (~60% of HP rate, 2.5%-5% at 100%): 2.5% base + up to 1.25%
+         * missing-AP urgency + up to 1.25% INT scaling so casters recover AP slightly faster. */
         const uint64_t missing = max_ap - ap;
         const uint64_t int_cap = c->stats.intelligence > 200U ? 200U : c->stats.intelligence;
-        const uint64_t rate_bp = 300U + ((missing * 150U) / max_ap) + ((int_cap * 150U) / 200U);
+        const uint64_t rate_bp = 250U + ((missing * 125U) / max_ap) + ((int_cap * 125U) / 200U);
         s_battle_ap_regen_acc[slot] +=
             (max_ap * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
         uint64_t heal = s_battle_ap_regen_acc[slot] / 10000U;
@@ -986,7 +981,8 @@ static void ApplyPostBattleRecovery(void)
     {
         return;
     }
-    for (i = 0; i < g_Battle.party_count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    const unsigned count = g_Battle.party_count > 0 ? g_Battle.party_count : g_Game.party_size;
+    for (i = 0; i < count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
         Character* member = &g_Game.members[i].chr;
         Character* saved = FindSavedCharacter(member->character_id);
@@ -1233,6 +1229,10 @@ static void HandleBattleEndEvent(va_list context)
     if (result == kBattleVictory)
     {
         ApplyBenchExpShare();
+        ApplyPostBattleRecovery();
+    }
+    else if (result == 3)
+    {
         ApplyPostBattleRecovery();
     }
     DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
