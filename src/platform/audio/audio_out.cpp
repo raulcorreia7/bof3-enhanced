@@ -340,10 +340,32 @@ bool AudioOut::OnAppEventWatch(void* userdata, void* event_ptr)
     return true;
 }
 
+const SDL_AudioSpec* ResolvePreferredStreamSpec(SDL_AudioDeviceID dev_id,
+                                                SDL_AudioSpec& desired) noexcept
+{
+    SDL_AudioSpec preferred{};
+    if (!SDL_GetAudioDeviceFormat(dev_id, &preferred, nullptr) || preferred.freq <= 0)
+    {
+        return nullptr;
+    }
+    // Match the hardware sink's native sample rate (e.g. 48 kHz on PipeWire/WASAPI/CoreAudio)
+    // so the OS mixer does not add a second resampler stage on top of AudioRingResampler.
+    const bool pref_float =
+        SDL_AUDIO_ISFLOAT(preferred.format) || preferred.format == SDL_AUDIO_UNKNOWN;
+    desired = {
+        .format = pref_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16,
+        .channels = kChannelsInt,
+        .freq = preferred.freq,
+    };
+    return &desired;
+}
+
 bool AudioOut::OpenStream()
 {
     const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceId(m_device_name);
-    m_stream.reset(SDL_OpenAudioDeviceStream(dev_id, nullptr, &AudioOut::OnPullCallback, this));
+    SDL_AudioSpec desired{};
+    const SDL_AudioSpec* desired_ptr = ResolvePreferredStreamSpec(dev_id, desired);
+    m_stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &AudioOut::OnPullCallback, this));
     if (!m_stream)
     {
         core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());

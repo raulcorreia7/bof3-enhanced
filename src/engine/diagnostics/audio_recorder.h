@@ -19,6 +19,9 @@ public:
     AudioRecorder& operator=(const AudioRecorder&) = delete;
 
     bool Open(const std::filesystem::path& wav);
+
+    [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_file); }
+
     void Write(std::span<const std::int16_t> stereo_samples);
     void Close();
 

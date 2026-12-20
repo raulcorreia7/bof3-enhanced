@@ -42,10 +42,15 @@ using SndCaptureSnapshotFn = int (*)(void* dst, std::size_t size);
 using SndValidateSnapshotFn = int (*)(const void* src, std::size_t size);
 using SndRestoreSnapshotFn = int (*)(const void* src, std::size_t size);
 
+using SpuAudioReadyFn = void (*)(std::span<const std::int16_t> pcm, double factor, void* user);
+
 void InitSpu();
 void ResetAudioClock() noexcept;
+void DrainSpuWorker() noexcept;
 void PullSpuSamples(std::int16_t* dst, int frames);
 void PumpAudioVBlank(std::vector<std::int16_t>& out);
+void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SpuAudioReadyFn on_ready, void* user,
+                          double factor);
 void SetAudioMusicVolume(float volume);
 void SetAudioSfxVolume(float volume);
 [[nodiscard]] std::uint32_t ActiveSpuVoices() noexcept;

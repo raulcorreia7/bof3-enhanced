@@ -4,6 +4,7 @@
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
 #include "console/snapshot.h"
+#include "console/spu/audio.h"
 
 #include "runtime/game.h"
 #include "runtime/images.h"
@@ -90,7 +91,15 @@ public:
 
     [[nodiscard]] FrameInfo Frame() const;
 
-    [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept { return m_audio; }
+    [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept;
+
+    void SetAsyncAudioReady(psx::SpuAudioReadyFn fn, void* user = nullptr,
+                            double factor = 1.0) noexcept
+    {
+        m_async_audio_fn = fn;
+        m_async_audio_user = user;
+        m_async_audio_factor = factor;
+    }
 
     [[nodiscard]] bool CanSnapshot() const;
 
@@ -168,6 +177,9 @@ private:
     psx::IVideo* m_prev_video = nullptr;
     OverlayRegistry m_overlays;
     std::vector<std::int16_t> m_audio;
+    psx::SpuAudioReadyFn m_async_audio_fn = nullptr;
+    void* m_async_audio_user = nullptr;
+    double m_async_audio_factor = 1.0;
     std::uint64_t m_vsync = 0;
     std::int64_t m_frame = 0;
     bool m_running = true;
