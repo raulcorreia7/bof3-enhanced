@@ -1,5 +1,7 @@
 // clang-format off
 #include "platform/video/shaders/psx_spv.h"
+#include <cstddef>
+#include <cstdint>
 
 namespace frontend
 {

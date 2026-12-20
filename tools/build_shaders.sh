@@ -122,6 +122,8 @@ gen_cpp="$tmp/psx_spv.cpp"
 {
     echo "// clang-format off"
     echo "#include \"platform/video/shaders/psx_spv.h\""
+    echo "#include <cstddef>"
+    echo "#include <cstdint>"
     echo ""
     echo "namespace frontend"
     echo "{"
