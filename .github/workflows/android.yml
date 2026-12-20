@@ -13,7 +13,12 @@ concurrency:
 
 jobs:
   arm64:
-    if: vars.SELF_HOSTED_ANDROID_RUNNER != ''
+    if: >-
+      ${{
+        !cancelled()
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_ANDROID_RUNNER != ''
+      }}
     runs-on: ${{ vars.SELF_HOSTED_ANDROID_RUNNER }}
     timeout-minutes: 60
     steps:

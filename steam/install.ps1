@@ -1,7 +1,7 @@
 # Install or update Breath of Fire III Enhanced on Windows x64.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 v0.3.0
+#   powershell -ExecutionPolicy Bypass -File install.ps1 v0.6.0
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Rollback
 #   irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
 #
@@ -34,6 +34,10 @@ $Api = if ($Tag) {
     "https://api.github.com/repos/$Repo/releases/latest"
 }
 $Release = Invoke-RestMethod -Uri $Api -Headers @{ "User-Agent" = "bof3-installer"; "Accept" = "application/vnd.github+json" }
+$ReleaseTag = [string]$Release.tag_name
+if ($ReleaseTag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$') {
+    throw "Invalid release tag '$ReleaseTag'"
+}
 $Asset = $Release.assets | Where-Object { $_.name -like "*-$Target.zip" } | Select-Object -First 1
 if (-not $Asset) {
     throw "No $Target archive in the $Repo release $($Release.tag_name)"
@@ -70,7 +74,7 @@ try {
     if (Get-Command gh -ErrorAction SilentlyContinue) {
         & gh auth status *> $null
         if ($LASTEXITCODE -eq 0) {
-            & gh attestation verify $Zip -R $Repo --signer-workflow "$Repo/.github/workflows/release.yml" *> $null
+            & gh attestation verify $Zip -R $Repo --signer-workflow "$Repo/.github/workflows/release.yml" --source-ref "refs/tags/$ReleaseTag" *> $null
             if ($LASTEXITCODE -ne 0) {
                 throw "Release attestation verification failed"
             }

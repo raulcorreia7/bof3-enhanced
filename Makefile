@@ -111,18 +111,18 @@ changelog: ## Draft CHANGELOG bullets from the commits since the last tag (SINCE
 release-check: ## Validate CHANGELOG.md, and TAG=vX.Y.Z readiness.
 	$(KACL) verify
 ifneq ($(TAG),)
-	@v="$(patsubst v%,%,$(TAG))"; base="$${v%%-*}"; \
+	@v="$${TAG#v}"; base="$${v%%-*}"; \
 	if [ "$(CMAKE_VERSION)" != "$$base" ]; then \
-		echo "CMakeLists.txt VERSION is $(CMAKE_VERSION); $(TAG) needs $$base (make release-prepare VERSION=$$base)" >&2; exit 1; \
+		echo "CMakeLists.txt VERSION is $(CMAKE_VERSION); $$TAG needs $$base (make release-prepare VERSION=$$base)" >&2; exit 1; \
 	fi; \
 	if [ "$$v" = "$$base" ] && ! $(KACL) get "$$base" >/dev/null 2>&1; then \
 		echo "CHANGELOG.md has no [$$base] section (make release-prepare VERSION=$$base)" >&2; exit 1; \
 	fi; \
-	echo "$(TAG) is ready to tag"
+	echo "$$TAG is ready to tag"
 endif
 
 release-notes: ## Print the release notes for VERSION (default Unreleased).
-	@$(KACL) get $(or $(VERSION),unreleased) | tail -n +2
+	@v="$${VERSION:-unreleased}"; $(KACL) get "$$v" | tail -n +2
 
 release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and set the CMake version.
 	$(eval NEXT := $(or $(VERSION),$(patsubst v%,%,$(shell $(GIT_CLIFF) --bumped-version 2>/dev/null))))
