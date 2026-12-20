@@ -148,6 +148,16 @@ enum class LookPreset : std::uint8_t
     Custom = 5,
 };
 
+enum class GameplayPreset : std::uint8_t
+{
+    Vanilla = 0,
+    Modern = 1,
+    Hardcore = 2,
+    Story = 3,
+    Tactics = 4,
+    Custom = 5,
+};
+
 struct HardwareProfile
 {
     int logical_cpus = 0;
@@ -165,6 +175,10 @@ void ApplyHardwareDefaultSettings(Settings& settings, const HardwareProfile& hw)
 void ApplyLookPreset(Settings& settings, int preset) noexcept;
 
 [[nodiscard]] int DetectLookPreset(const Settings& settings) noexcept;
+
+void ApplyGameplayPreset(Settings& settings, int preset) noexcept;
+
+[[nodiscard]] int DetectGameplayPreset(const Settings& settings) noexcept;
 
 void ApplyVanillaSettings(Settings& settings) noexcept;
 

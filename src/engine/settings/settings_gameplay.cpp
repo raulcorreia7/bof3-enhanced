@@ -64,7 +64,45 @@ constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
     {"switch", "Switch", 3},
 }};
 
+constexpr std::array<ChoiceOption, 6> kGameplayPresetChoices = {{
+    {"vanilla", "Vanilla", static_cast<int>(GameplayPreset::Vanilla)},
+    {"modern", "Modern", static_cast<int>(GameplayPreset::Modern)},
+    {"hardcore", "Hardcore", static_cast<int>(GameplayPreset::Hardcore)},
+    {"story", "Story", static_cast<int>(GameplayPreset::Story)},
+    {"tactics", "Tactics", static_cast<int>(GameplayPreset::Tactics)},
+    {"custom", "Custom", static_cast<int>(GameplayPreset::Custom)},
+}};
+
+int GetGameplayPresetField(const Settings& s)
+{
+    return DetectGameplayPreset(s);
+}
+
+void SetGameplayPresetField(Settings& s, int v)
+{
+    ApplyGameplayPreset(s, v);
+}
+
 constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
+    {
+        .id = "gameplay.mode_preset",
+        .type = SettingType::Choice,
+        .section = "gameplay",
+        .key = "mode_preset",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Game Mode Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "Curated gameplay preset (vanilla, modern, hardcore, story, tactics, or custom)",
+        .menu_help = "Vanilla is retail PS1; Modern adds balanced QoL and combat scaling; "
+                     "Hardcore raises challenge; Story reduces grind; Tactics skips random mobs.",
+        .default_int = static_cast<int>(GameplayPreset::Vanilla),
+        .choices = kGameplayPresetChoices,
+        .get_int = &GetGameplayPresetField,
+        .set_int = &SetGameplayPresetField,
+    },
     {
         .id = "qol.always_run",
         .type = SettingType::Bool,

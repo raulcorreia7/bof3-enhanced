@@ -24,6 +24,9 @@ constexpr SettingMetadata kMeta[] = {
      false, false, false},
 
     // Gameplay root and pages
+    {"gameplay.mode_preset", "gameplay", "General", 5, "", "",
+     "game mode preset vanilla modern hardcore story tactics", "gameplay", false, false, false,
+     false},
     {"qol.message_speed", "gameplay", "General", 10, "", "", "text speed dialogue fast instant", "",
      false, true, false, false},
     {"qol.fast_forward_speed", "gameplay", "General", 20, "", "", "ff turbo speed multiplier", "",

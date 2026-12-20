@@ -3020,6 +3020,31 @@ void CheckFeatureBehaviors()
     CheckVanillaLookPresetMatchesVanilla();
 }
 
+void CheckGameplayPresets()
+{
+    const SettingSpec* spec = FindSetting("gameplay.mode_preset");
+    CHECK(spec != nullptr);
+    CHECK(DetectGameplayPreset(Settings{}) == static_cast<int>(GameplayPreset::Vanilla));
+
+    for (int preset = static_cast<int>(GameplayPreset::Vanilla);
+         preset <= static_cast<int>(GameplayPreset::Tactics); ++preset)
+    {
+        Settings ps{};
+        ApplyGameplayPreset(ps, preset);
+        CHECK(DetectGameplayPreset(ps) == preset);
+    }
+
+    Settings custom{};
+    ApplyGameplayPreset(custom, static_cast<int>(GameplayPreset::Modern));
+    custom.cheats.exp_multiplier = 2;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+
+    Settings untouched{};
+    ApplyGameplayPreset(untouched, static_cast<int>(GameplayPreset::Hardcore));
+    ApplyGameplayPreset(untouched, static_cast<int>(GameplayPreset::Custom));
+    CHECK(DetectGameplayPreset(untouched) == static_cast<int>(GameplayPreset::Hardcore));
+}
+
 void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
                      std::uint64_t want)
 {
@@ -3417,6 +3442,7 @@ void TestOptions()
     CheckDigestLogStartFailure();
     CheckPayForUseFeatures();
     CheckFeatureBehaviors();
+    CheckGameplayPresets();
     CheckAudioLowPass();
     CheckTone<float>(1.0F);
     CheckTone<std::int16_t>(std::numeric_limits<std::int16_t>::max());
