@@ -112,6 +112,7 @@ tools/deploy.sh image                      # rebuild image from latest 24.04 bas
 tools/deploy.sh image --platform windows-x64-msvc  # rebuild the MSVC image
 tools/deploy.sh package --variant debug    # build, CPack, verify -> build/container-linux-x64/
 tools/deploy.sh package --variant release  # build, CPack, verify -> build/container-linux-x64-release/
+tools/deploy.sh package --variant release --no-lto --symbols  # fast iteration build + separate *.debug files
 tools/deploy.sh update --variant debug     # build, package, verify and sync to the remote machine
 tools/deploy.sh sync --variant debug       # verify and sync the existing archive
 tools/deploy.sh run -- --headless --vanilla --frames 120 --mute-audio

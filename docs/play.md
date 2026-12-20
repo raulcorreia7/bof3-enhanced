@@ -59,10 +59,10 @@ shortcut again to close.
 
 Under **Display → Look Preset**, start with **Vanilla**, **Enhanced**, **Smooth**, **Steam Deck**,
 or **Modern HD**; every preset picks **Widescreen → Auto** for the best ratio on your display. Under
-**Display → Screen Filters**, choose a **Frame Limit** and **VSync** mode. Under **Display →
-Rendering & Textures**, **Motion Smoothing** smooths compatible field scrolling while preserving
-game timing. Under **Gameplay**, you can change **Message Speed** or manage mods. Use **Controls**
-to rebind gameplay inputs. [Settings and controls](docs/settings.md)
+**Display → Window**, choose a **VSync** and **Frame Limit** mode. Under **Display → Rendering &
+Textures**, **Motion Smoothing** smooths compatible field scrolling while preserving game timing.
+Under **Gameplay**, you can change **Message Speed** or manage mods. Use **Controls** to rebind
+gameplay inputs. [Settings and controls](docs/settings.md)
 
 Open **Gameplay → Language** to change the menu language. Auto follows your device. The bundled
 languages work offline and use a separate folder from optional mods. If you move the executable,

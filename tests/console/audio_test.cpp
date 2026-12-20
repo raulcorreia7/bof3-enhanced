@@ -1299,6 +1299,59 @@ void TestResamplerTimeStretch()
     CHECK(r.Stats().overflows == 0U);
 }
 
+void TestResamplerFractionalPitchShift()
+{
+    constexpr std::uint32_t kRate = 48000U;
+    constexpr std::uint32_t kPeriod = 512U;
+    constexpr double kNtscHz = 59.826;
+    AudioRingResampler r;
+    r.Configure(kRate, kPeriod);
+    std::array<std::int16_t, std::size_t{800U} * 2U> in{};
+    std::array<std::int16_t, std::size_t{kPeriod} * 2U> out{};
+    std::uint64_t src = 0U;
+    double t = 0.0;
+    double next_tick = 0.0;
+    double next_pull = 0.0;
+    double remaining = 0.0;
+    double pending = 0.0;
+    while (t < 3.0)
+    {
+        const double speed = t < 1.5 ? 1.55 : 2.75;
+        if (next_tick <= next_pull)
+        {
+            t = next_tick;
+            pending += speed;
+            while (pending >= 1.0)
+            {
+                pending -= 1.0;
+                remaining += 44100.0 / kNtscHz;
+                const auto frames = static_cast<std::uint32_t>(remaining);
+                remaining -= static_cast<double>(frames);
+                for (std::uint32_t i = 0U; i < frames; ++i)
+                {
+                    const auto s = static_cast<std::int16_t>(
+                        std::llround(12000.0 * std::sin(2.0 * std::numbers::pi * 440.0 *
+                                                        (static_cast<double>(src + i) / 44100.0))));
+                    in[static_cast<std::size_t>(i) * 2U] = s;
+                    in[(static_cast<std::size_t>(i) * 2U) + 1U] = s;
+                }
+                src += frames;
+                (void)r.PushPitchShifted(in.data(), frames, speed);
+            }
+            next_tick += 1.0 / kNtscHz;
+        }
+        else
+        {
+            t = next_pull;
+            r.ReserveCallbackFrames(kPeriod);
+            r.Pull(out.data(), kPeriod, false, 1.0F);
+            next_pull += static_cast<double>(kPeriod) / static_cast<double>(kRate);
+        }
+    }
+    CHECK(r.Stats().underruns == 0U);
+    CHECK(r.Stats().overflows == 0U);
+}
+
 } // namespace
 
 int RunAudioTest()
@@ -1327,6 +1380,7 @@ int RunAudioTest()
     TestResamplerLatencyTargetChanges();
     TestResamplerDrcDrift();
     TestResamplerTimeStretch();
+    TestResamplerFractionalPitchShift();
     if (s_failures != 0)
     {
         return 1;
