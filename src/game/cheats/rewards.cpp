@@ -34,6 +34,15 @@ enum
     kDamageCapUncapped = 32767,
     kMagicIntDivisor = 200,
     kMagicIntMaxBonusPct = 400,
+    kHealIntDivisor = 220,
+    kHealIntMaxBonusPct = 150,
+    kSkillAgiHalfDivisor = 2,
+    kSkillPwrDivisor = 360,
+    kSkillPwrMaxBonusPct = 120,
+    kCritAgiDivisor = 600,
+    kCritAgiMaxBonus = 45,
+    kTurnSpeedDivisor = 350,
+    kTurnSpeedMaxBonusPct = 60,
     kCleanseStatusMask = STATUS_AILMENT_MASK
 };
 
@@ -185,6 +194,10 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     }
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
+    out.healing_int_scaling = ClampApCostPercent(out.healing_int_scaling);
+    out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
+    out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
+    out.turn_speed_scaling = ClampApCostPercent(out.turn_speed_scaling);
     if (out.fairy_speed < 1)
     {
         out.fairy_speed = 1;
@@ -817,6 +830,32 @@ static int64_t HandleLimitExpHook(int64_t value, va_list context)
     return value;
 }
 
+static int64_t ScaleMagicHitHp(int64_t value, int attacker)
+{
+    const int64_t caster_int = g_Game.members[attacker].chr.stats.intelligence;
+    const int64_t extra_pct =
+        Cap((caster_int * caster_int) / kMagicIntDivisor, kMagicIntMaxBonusPct);
+    if (extra_pct <= 0)
+    {
+        return value;
+    }
+    return Cap((value * (kPercent + extra_pct)) / kPercent, kDamageCapUncapped);
+}
+
+static int64_t ScaleSkillPwrHitHp(int64_t value, int attacker)
+{
+    const Character* c = &g_Game.members[attacker].chr;
+    const int64_t stat =
+        (int64_t)c->stats.power + ((int64_t)c->stats.agility / kSkillAgiHalfDivisor);
+    const int64_t bonus_pct =
+        Cap((stat * s_options.skill_pwr_scaling) / kSkillPwrDivisor, kSkillPwrMaxBonusPct);
+    if (bonus_pct <= 0)
+    {
+        return value;
+    }
+    return Cap((value * (kPercent + bonus_pct)) / kPercent, kDamageCapUncapped);
+}
+
 static int64_t HandleHitHpHook(int64_t value, va_list context)
 {
     const int target = va_arg(context, int);
@@ -824,25 +863,73 @@ static int64_t HandleHitHpHook(int64_t value, va_list context)
     const int ability_id = s_active_ability_id;
     s_active_ability_attacker = -1;
     s_active_ability_id = 0;
-    if (s_options.magic_int_boost == 0U || value <= 0 || attacker < 0 ||
-        attacker >= BATTLE_PARTY_CHARACTERS_COUNT || target < BATTLE_PARTY_CHARACTERS_COUNT)
+    if (value <= 0 || attacker < 0 || attacker >= BATTLE_PARTY_CHARACTERS_COUNT ||
+        target < BATTLE_PARTY_CHARACTERS_COUNT)
     {
         return value;
     }
-    if (s_ability_magic_fn != 0 && s_ability_magic_fn(ability_id) == 0)
+    const bool ability_is_magic = (s_ability_magic_fn == 0) ? (s_options.magic_int_boost != 0U)
+                                                            : (s_ability_magic_fn(ability_id) != 0);
+    if (ability_is_magic)
+    {
+        return s_options.magic_int_boost != 0U ? ScaleMagicHitHp(value, attacker) : value;
+    }
+    if (s_options.skill_pwr_scaling > 0)
+    {
+        return ScaleSkillPwrHitHp(value, attacker);
+    }
+    return value;
+}
+
+static int64_t HandleHealAmountHook(int64_t value, va_list context)
+{
+    const int battler_index = va_arg(context, int);
+    (void)va_arg(context, int);
+    if (s_options.healing_int_scaling <= 0 || value <= 0 || battler_index < 0 ||
+        battler_index >= BATTLE_PARTY_CHARACTERS_COUNT)
     {
         return value;
     }
+    const int64_t caster_int = g_Game.members[battler_index].chr.stats.intelligence;
+    const int64_t bonus_pct =
+        Cap((caster_int * s_options.healing_int_scaling) / kHealIntDivisor, kHealIntMaxBonusPct);
+    if (bonus_pct <= 0)
     {
-        const int64_t caster_int = g_Game.members[attacker].chr.stats.intelligence;
-        const int64_t extra_pct =
-            Cap((caster_int * caster_int) / kMagicIntDivisor, kMagicIntMaxBonusPct);
-        if (extra_pct <= 0)
-        {
-            return value;
-        }
-        return Cap((value * (kPercent + extra_pct)) / kPercent, kDamageCapUncapped);
+        return value;
     }
+    return Cap((value * (kPercent + bonus_pct)) / kPercent, kDamageCapUncapped);
+}
+
+static int64_t HandleCritChanceHook(int64_t value, va_list context)
+{
+    const int slot = va_arg(context, int);
+    (void)va_arg(context, int);
+    if (s_options.crit_agi_scaling <= 0 || slot < 0 || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return value;
+    }
+    const int64_t agi = g_Game.members[slot].chr.stats.agility;
+    const int64_t bonus =
+        Cap((agi * s_options.crit_agi_scaling) / kCritAgiDivisor, kCritAgiMaxBonus);
+    return Cap(value + bonus, kChanceCeiling);
+}
+
+static int64_t HandleTurnSpeedHook(int64_t value, va_list context)
+{
+    const int index = va_arg(context, int);
+    if (s_options.turn_speed_scaling <= 0 || value <= 0 || index < 0 ||
+        index >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return value;
+    }
+    const int64_t agi = g_Game.members[index].chr.stats.agility;
+    const int64_t bonus_pct =
+        Cap((agi * s_options.turn_speed_scaling) / kTurnSpeedDivisor, kTurnSpeedMaxBonusPct);
+    if (bonus_pct <= 0)
+    {
+        return value;
+    }
+    return Cap((value * (kPercent + bonus_pct)) / kPercent, INT16_MAX);
 }
 
 static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
@@ -867,17 +954,18 @@ static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
             s_battle_hp_regen_acc[slot] = 0;
             return value;
         }
-        /* Fair 4%-8% max-HP curve at 100%: 4% base + up to 2.5% missing-HP urgency + up to 1.5%
-         * DEF vitality (1/10000 fixed-point); Peco keeps a +25% innate synergy bonus. */
+        /* Deterministic per-round HP regen: steady 4% max-HP base + up to 2% DEF vitality
+         * (1/10000 fixed-point, zero RNG, independent of damage variance); Peco gets +25%. */
         const uint64_t missing = max_hp - hp;
         const uint64_t def_cap = c->stats.defense > 200U ? 200U : c->stats.defense;
-        uint64_t rate_bp = 400U + ((missing * 250U) / max_hp) + ((def_cap * 150U) / 200U);
+        uint64_t rate_bp = 400U + def_cap;
         if (c->character_id == CHAR_ID_PECO)
         {
             rate_bp = (rate_bp * 125U) / 100U;
         }
-        s_battle_hp_regen_acc[slot] +=
+        const uint64_t per_round_fp =
             (max_hp * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
+        s_battle_hp_regen_acc[slot] += per_round_fp;
         uint64_t heal = s_battle_hp_regen_acc[slot] / 10000U;
         s_battle_hp_regen_acc[slot] %= 10000U;
         if (heal > missing)
@@ -905,13 +993,14 @@ static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
             s_battle_ap_regen_acc[slot] = 0;
             return value;
         }
-        /* Separate AP curve (~60% of HP rate, 2.5%-5% at 100%): 2.5% base + up to 1.25%
-         * missing-AP urgency + up to 1.25% INT scaling so casters recover AP slightly faster. */
+        /* Deterministic per-round AP regen (~60% of HP rate): steady 2.5% max-AP base + up to
+         * 1.5% INT scaling (zero RNG, steady every round). */
         const uint64_t missing = max_ap - ap;
         const uint64_t int_cap = c->stats.intelligence > 200U ? 200U : c->stats.intelligence;
-        const uint64_t rate_bp = 250U + ((missing * 125U) / max_ap) + ((int_cap * 125U) / 200U);
-        s_battle_ap_regen_acc[slot] +=
+        const uint64_t rate_bp = 250U + ((int_cap * 150U) / 200U);
+        const uint64_t per_round_fp =
             (max_ap * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
+        s_battle_ap_regen_acc[slot] += per_round_fp;
         uint64_t heal = s_battle_ap_regen_acc[slot] / 10000U;
         s_battle_ap_regen_acc[slot] %= 10000U;
         if (heal > missing)
@@ -976,6 +1065,12 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         return HandleTurnRegenHpHook(value, context);
     case HOOK_TURN_REGEN_AP:
         return HandleTurnRegenApHook(value, context);
+    case HOOK_HEAL_AMOUNT:
+        return HandleHealAmountHook(value, context);
+    case HOOK_CRIT_CHANCE:
+        return HandleCritChanceHook(value, context);
+    case HOOK_TURN_SPEED:
+        return HandleTurnSpeedHook(value, context);
     default:
         return value;
     }

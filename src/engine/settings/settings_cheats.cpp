@@ -85,6 +85,9 @@ int NormalizeCheatMult(std::int64_t raw)
 constexpr int kEncounterRateMin = 0;
 constexpr int kEncounterRateMax = 300;
 constexpr int kEncounterRateStep = 10;
+constexpr int kCombatScalingMin = 0;
+constexpr int kCombatScalingMax = 200;
+constexpr int kCombatScalingStep = 5;
 
 int NormalizeEncounterRateValue(std::int64_t value)
 {
@@ -643,6 +646,86 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::battle_regen_percent>,
         .set_int = &SetCheatValue<&CheatSettings::battle_regen_percent>,
+    },
+    {
+        .id = "cheats.healing_int_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "healing_int_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Healing INT Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Modestly boost party HP healing with Intelligence (0%-200%, 0% off; capped at "
+                "+75%)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kCombatScalingMax,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::healing_int_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::healing_int_scaling>,
+    },
+    {
+        .id = "cheats.skill_pwr_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "skill_pwr_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Skill PWR/AGI Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; "
+                "capped at +60%)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kCombatScalingMax,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::skill_pwr_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::skill_pwr_scaling>,
+    },
+    {
+        .id = "cheats.crit_agi_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "crit_agi_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Crit & Reprisal AGI Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% "
+                "off; capped at +20)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kCombatScalingMax,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::crit_agi_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::crit_agi_scaling>,
+    },
+    {
+        .id = "cheats.turn_speed_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "turn_speed_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Turn Speed AGI Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped "
+                "at +35%)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kCombatScalingMax,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::turn_speed_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::turn_speed_scaling>,
     },
     {
         .id = "cheats.field_step_regen",

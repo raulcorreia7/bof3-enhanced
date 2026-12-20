@@ -12,6 +12,10 @@ void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
         {
             Bof3FeedbackPush(BOF3_FB_CUE_FISHING_TENSION_TIGHT, BOF3_FB_CAT_MINIGAME, 1.0f);
         }
+        else if (side == 0)
+        {
+            Bof3FeedbackPush(BOF3_FB_CUE_FISHING_TENSION_SLACK, BOF3_FB_CAT_MINIGAME, 1.0f);
+        }
         break;
     }
     case HOOK_CASINO_PAYOUT:

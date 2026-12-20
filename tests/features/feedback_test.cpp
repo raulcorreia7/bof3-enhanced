@@ -248,3 +248,77 @@ TEST_CASE("feedback preview respects zero strength")
     CHECK(!mixer.IsActive());
     CHECK(sink.stops == 1);
 }
+
+TEST_CASE("feedback expanded cue patterns are valid")
+{
+    const auto revive = engine::GetFeedbackPattern(machine::FeedbackCueId::Revive);
+    CHECK(revive.category == machine::FeedbackCategory::Combat);
+    CHECK(revive.priority == 6U);
+    CHECK(revive.cooldown_ms == 200U);
+    CHECK(revive.steps.size() == 3U);
+
+    const auto slack = engine::GetFeedbackPattern(machine::FeedbackCueId::FishingTensionSlack);
+    CHECK(slack.category == machine::FeedbackCategory::Minigame);
+    CHECK(slack.priority == 3U);
+    CHECK(slack.cooldown_ms == 200U);
+    CHECK(slack.steps.size() == 1U);
+
+    const auto master_quit = engine::GetFeedbackPattern(machine::FeedbackCueId::UiMasterQuit);
+    CHECK(master_quit.category == machine::FeedbackCategory::MenuUI);
+    CHECK(master_quit.priority == 3U);
+    CHECK(master_quit.cooldown_ms == 150U);
+    CHECK(master_quit.steps.size() == 2U);
+
+    const auto sort = engine::GetFeedbackPattern(machine::FeedbackCueId::UiSort);
+    CHECK(sort.category == machine::FeedbackCategory::MenuUI);
+    CHECK(sort.priority == 2U);
+    CHECK(sort.cooldown_ms == 80U);
+    CHECK(sort.steps.size() == 1U);
+}
+
+TEST_CASE("feedback same-priority combat hit preemption")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    // OutgoingHit: pri 4, cooldown 45ms, duration 65ms.
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
+    CHECK(sink.motors.size() == 1U);
+
+    // Before cooldown (30ms < 45ms), both same-cue and peer same-priority hit are blocked.
+    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 130U));
+    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::LightHit), 130U));
+    CHECK(sink.motors.size() == 1U);
+
+    // At 45ms (cooldown elapsed, envelope still active < 65ms), same-priority combat hits preempt.
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 145U));
+    CHECK(sink.motors.size() == 2U);
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::LightHit), 190U));
+    CHECK(sink.motors.size() == 3U);
+
+    // Non-combat-hit same-priority cues still do not preempt active envelopes.
+    mixer.Step(300U);
+    CHECK(!mixer.IsActive());
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiSave), 500U));
+    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiMasterQuit), 650U));
+}
+
+TEST_CASE("feedback heartbeat anti-fatigue cooldown")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::Heartbeat).cooldown_ms == 1800U);
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 1000U));
+    CHECK(sink.motors.size() == 1U);
+
+    mixer.Step(1300U);
+    CHECK(!mixer.IsActive());
+    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 2799U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 2800U));
+    CHECK(sink.motors.size() == 2U);
+}

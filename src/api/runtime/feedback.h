@@ -48,6 +48,7 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
     IncomingCrit,
     PartyKO,
     Heal,
+    Revive,
     StatusInflict,
     StatusRecover,
     PoisonTick,
@@ -76,6 +77,7 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
     FishingReelFast,
     FishingTensionWarn,
     FishingTensionTight,
+    FishingTensionSlack,
     FishingLineSnap,
     FishingCatch,
     FishingRecordCatch,
@@ -101,6 +103,8 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
     UiItemUse,
     UiSkillLearn,
     UiMasterEnroll,
+    UiMasterQuit,
+    UiSort,
 
     Count,
 };

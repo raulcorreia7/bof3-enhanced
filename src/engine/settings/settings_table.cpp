@@ -288,6 +288,11 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
     {
         return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
     }
+    if (id == "cheats.healing_int_scaling" || id == "cheats.skill_pwr_scaling" ||
+        id == "cheats.crit_agi_scaling" || id == "cheats.turn_speed_scaling")
+    {
+        return {"cheats.scaling", key};
+    }
     if (id == "cheats.learn_rate_mode" || id == "cheats.steal_rate_mode" ||
         id == "cheats.master_learn_all" || id == "cheats.master_penalty_mode" ||
         id == "cheats.master_level_mode" || id == "cheats.free_skill_notes")
@@ -399,6 +404,7 @@ constexpr auto kCanonicalConfigSections = std::to_array<std::string_view>({
     "gameplay.recovery",
     "cheats.rewards",
     "cheats.battle",
+    "cheats.scaling",
     "cheats.skills",
     "cheats.exploration",
     "cheats.minigames",

@@ -30,6 +30,10 @@ extern "C"
         int32_t master_level_mode;
         int32_t post_battle_recovery;
         int32_t battle_regen_percent;
+        int32_t healing_int_scaling;
+        int32_t skill_pwr_scaling;
+        int32_t crit_agi_scaling;
+        int32_t turn_speed_scaling;
         int32_t field_step_regen;
         int32_t ap_cost_percent;
         int32_t dragon_ap_percent;

@@ -104,6 +104,12 @@ void Bof3FeedbackUiEvent(int id, va_list context)
     case HOOK_MASTER_ENROLL:
         Bof3FeedbackPush(BOF3_FB_CUE_UI_MASTER_ENROLL, BOF3_FB_CAT_MENU_UI, 1.0f);
         break;
+    case HOOK_MASTER_QUIT:
+        Bof3FeedbackPush(BOF3_FB_CUE_UI_MASTER_QUIT, BOF3_FB_CAT_MENU_UI, 1.0f);
+        break;
+    case HOOK_SORT_SELECTED:
+        Bof3FeedbackPush(BOF3_FB_CUE_UI_SORT, BOF3_FB_CAT_MENU_UI, 1.0f);
+        break;
     case HOOK_SE_PLAY:
         DispatchSePlay(va_arg(context, int));
         break;

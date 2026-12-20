@@ -448,6 +448,12 @@ ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-200%, default 
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)
 
+[cheats.scaling]
+healing_int_scaling = 0  # Modestly boost party HP healing with Intelligence (0%-200%, 0% off; capped at +75%)
+skill_pwr_scaling = 0  # Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; capped at +60%)
+crit_agi_scaling = 0  # Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% off; capped at +20)
+turn_speed_scaling = 0  # Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped at +35%)
+
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
 free_skill_notes = false  # Allow transferring skills in camp without spending Skill Ink
