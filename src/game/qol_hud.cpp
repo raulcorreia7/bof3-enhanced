@@ -54,9 +54,16 @@ int Bof3QolDesertCompassEnabled(void)
     return s_desert_compass_enabled;
 }
 
+constexpr int kCompassDirMask = 0xF;
+constexpr int kCompassHeadingOffset = 0x12;
+constexpr int kCompassAngleRound = 0x80;
+constexpr u8 kBoF3SpaceByte = 0xFFU;
+constexpr u8 kAsciiPrintableMin = 0x20U;
+constexpr u8 kAsciiPrintableMax = 0x7EU;
+
 const char* Bof3QolCompassName(int dir_idx)
 {
-    return kDesertCompassNames[dir_idx & 0xF];
+    return kDesertCompassNames[dir_idx & kCompassDirMask];
 }
 
 const char* Bof3QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared)
@@ -127,11 +134,11 @@ static void DecodeName(const u8* src, size_t max_in, char* dst, size_t dst_cap)
         {
             break;
         }
-        if (ch == 0xFFU)
+        if (ch == kBoF3SpaceByte)
         {
             dst[out_len++] = ' ';
         }
-        else if (ch >= 0x20U && ch <= 0x7EU)
+        else if (ch >= kAsciiPrintableMin && ch <= kAsciiPrintableMax)
         {
             dst[out_len++] = (char)ch;
         }
@@ -225,7 +232,9 @@ int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
     out->desert_days = g_SaveData.desert.days;
     out->desert_night = g_SaveData.desert.clock >= kDesertDuskClock ? 1 : 0;
     out->desert_heading_idx =
-        (0x12 - ((((int)(u16)g_AreaCamera.angle.vz + 0x80) >> 8) & 0xF)) & 0xF;
+        (kCompassHeadingOffset -
+         ((((int)(u16)g_AreaCamera.angle.vz + kCompassAngleRound) >> 8) & kCompassDirMask)) &
+        kCompassDirMask;
     out->desert_tile_x = (int)(g_AreaCamera.scroll_x.fixed >> 24);
     out->desert_tile_y = (int)(g_AreaCamera.scroll_y.fixed >> 24);
     out->desert_oasis_cleared =
