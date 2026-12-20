@@ -7,11 +7,11 @@ variable is empty; see [CI runners](ci.md). It attaches checksums, build provena
 SPDX SBOM, then stages a draft in the repository where it runs; published releases are immutable.
 The public download repository is the player-facing source for approved binaries.
 
-| Repository                                                  | What belongs there                                                                                              |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [Classic](https://github.com/raulcorreia7/bof3-classic)     | Public Classic desktop source and its CI builds.                                                                |
-| [Decomp](https://github.com/raulcorreia7/bof3-decomp)       | Matching source and PS1 build tooling. Submit changes through a pull request, then refresh the pin in the port. |
-| [Downloads](https://github.com/raulcorreia7/bof3-downloads) | Tested player archives, checksums, and release notes.                                                           |
+| Repository                                                  | What belongs there                                                                                                |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [Classic](https://github.com/raulcorreia7/bof3-classic)     | Public Classic desktop source and its CI builds.                                                                  |
+| [Decomp](https://github.com/raulcorreia7/bof3-decomp)       | Matching source and PS1 build tooling. Submit changes through a pull request, then refresh the pin in the port.   |
+| [Downloads](https://github.com/raulcorreia7/bof3-downloads) | Tested player archives, checksums, and release notes.                                                             |
 | [Mods](https://github.com/raulcorreia7/bof3-mods)           | Optional pack releases: `languages.pk4`, nine script `.pk4` packs, `remaster.zip`, and Faithful 4× texture packs. |
 
 Enhanced source and its staging workflow live in this repository. The maintainer pushes routine
