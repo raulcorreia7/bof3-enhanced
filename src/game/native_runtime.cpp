@@ -253,7 +253,7 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
         std::size_t at = 0;
         for (const auto& part : parts)
         {
-            if (part.size() != 0)
+            if (!part.empty())
             {
                 std::memcpy(joined.data() + at, part.data(), part.size());
                 at += part.size();
