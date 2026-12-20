@@ -511,6 +511,12 @@ std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
     return std::nullopt;
 }
 
+bool IsSessionMedia(std::string_view path)
+{
+    return path.starts_with("media/xa/") || path.starts_with("media/movies/") ||
+           path.starts_with("emi/");
+}
+
 std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackManifest& manifest,
                                   std::string text, const std::filesystem::path& full_path)
 {
@@ -518,6 +524,8 @@ std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackMani
     mod.filename = full_path.filename();
     mod.source_path = full_path;
     mod.from_archive = true;
+    // Render packs have their own loader. Only disc and movie assets need session VFS slots.
+    mod.session_media = std::ranges::any_of(pack.Files(), IsSessionMedia);
     if (!ReadIdentity(manifest, mod))
     {
         return std::nullopt;

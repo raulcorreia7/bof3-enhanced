@@ -28,6 +28,7 @@ struct ModPack
     std::optional<modding::v1::NativePluginSpec> native;
     std::filesystem::path source_path;
     bool from_archive = false;
+    bool session_media = false;
     std::map<std::string, std::string> scripts;
     std::string manifest_text;
 };
