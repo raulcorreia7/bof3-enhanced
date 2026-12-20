@@ -231,13 +231,12 @@ and `party.set_zenny`. `game.time.get()` reads the play clock.
 - `game.inventory.count(category, item)`, `set`, `add` and `remove` cover items (0), weapons (1),
   armor (2), accessories (3) and vital items (4). A stack holds up to 99. Vital items use 0 or 1.
   `inventory.notes` holds ability stock. `party.skills` addresses a character's flattened slots.
-- `game.battle.state()` reports active mode, round, encounter and slots. During an active turn,
-  the read-only `action_type` and `action_id` identify the selected action. For an ability
-  (`action_type == 4`), `action_id` is the ability table index, even before its hit resolves.
-  Use `get`, `patch`,
-  `damage`, `heal` and `status` on live copies. Allies start at slot 0 and enemies at 3. Read
-  `order(index)` or `swap_turns(a, b)` within the live order. `start(encounter)` requires an idle
-  field.
+- `game.battle.state()` reports active mode, round, encounter and slots. During an active turn, the
+  read-only `action_type` and `action_id` identify the selected action. For an ability
+  (`action_type == 4`), `action_id` is the ability table index, even before its hit resolves. Use
+  `get`, `patch`, `damage`, `heal` and `status` on live copies. Allies start at slot 0 and enemies
+  at 3. Read `order(index)` or `swap_turns(a, b)` within the live order. `start(encounter)` requires
+  an idle field.
 - `game.field` and `game.world` expose area, scenario, request, position, facing, BGM and encounter
   steps. `actors.get(id)` and `actors.patch(id, fields)` require field mode. Wait for `mode == 2`
   and `request == 0` before `warp(area, x, y, facing)`. Use valid destinations for that map.
