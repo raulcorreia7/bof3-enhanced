@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,6 +78,7 @@ def _supported_bash() -> bool:
     return (major, minor) >= (4, 4)
 
 
+@unittest.skipIf(sys.platform == "win32", "deploy.sh requires a POSIX shell")
 @unittest.skipUnless(_supported_bash(), "deploy requires bash 4.4 or newer")
 class DeployConfigTests(unittest.TestCase):
     def test_defaults_machine_environment_and_flags_precedence(self) -> None:
