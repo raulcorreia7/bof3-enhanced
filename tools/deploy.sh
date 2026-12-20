@@ -181,6 +181,10 @@ parse_args() {
                 export BOF3_DEPLOY_NO_LTO=1
                 shift
                 ;;
+            --symbols)
+                export BOF3_DEPLOY_SYMBOLS=1
+                shift
+                ;;
             --no-disc)
                 CLI_NO_DISC=1
                 shift

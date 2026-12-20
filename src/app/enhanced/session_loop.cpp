@@ -718,14 +718,14 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
     }
     if (loading_turbo.active)
     {
-        // Keep driver VSync and audio ring continuity across transient CD loads: toggling VSync
-        // recreates the Vulkan swapchain twice per area transition, and muting resets audio fill.
+        // Keep driver VSync untouched (no Vulkan swapchain recreation) and silence audio during
+        // sustained loading screens so accelerated VBlanks never pitch-shift or glitch sound.
         return {
             .mode = TickPacingMode::LoadingTurbo,
             .speed = std::max(ff_speed, loading_turbo.batch_vblanks),
             .uncapped_sim = true,
             .override_vsync_limitless = false,
-            .silence_audio = false,
+            .silence_audio = true,
         };
     }
     if (ff_speed > 1U)
@@ -833,6 +833,7 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
+        m_cd_loading_streak = 0U;
         m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
@@ -869,8 +870,14 @@ public:
         const bool cd_loading =
             psx::IsCdDataLoading() || (app.game != nullptr && app.game->loading_title != nullptr &&
                                        app.game->loading_title());
+        // Debounce transient battle/spell CD reads (<8 ticks) so short asset loads never trigger
+        // loading_turbo speedups or audio hiccups.
+        constexpr unsigned kLoadingTurboDebounceTicks = 8U;
+        m_cd_loading_streak =
+            cd_loading ? std::min(m_cd_loading_streak + 1U, kLoadingTurboDebounceTicks) : 0U;
+        const bool sustained_load = m_cd_loading_streak >= kLoadingTurboDebounceTicks;
         m_loading_turbo =
-            m_loading_controller.Plan(perf.loading_turbo, cd_loading, false, input_done);
+            m_loading_controller.Plan(perf.loading_turbo, sustained_load, false, input_done);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
@@ -1040,6 +1047,7 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
+    unsigned m_cd_loading_streak = 0U;
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;

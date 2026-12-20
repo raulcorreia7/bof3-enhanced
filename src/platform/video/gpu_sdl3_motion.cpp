@@ -29,8 +29,9 @@ bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
     {
         return false;
     }
-    constexpr int kMaxTravel = 12;
-    constexpr int kMaxWarp = 2;
+    // Allow fast-run camera steps up to 15 px/frame while preserving 16 px tile disambiguation.
+    constexpr int kMaxTravel = 15;
+    constexpr int kMaxWarp = 3;
     const int dx = a.front().x - b.front().x;
     const int dy = a.front().y - b.front().y;
     if (std::abs(dx) > kMaxTravel || std::abs(dy) > kMaxTravel)
@@ -183,8 +184,10 @@ FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size
         }
     }
     // Holding one repeated terrain tile still opens cracks as its neighbors scroll.
-    // Only resolve duplicates when one tile travels less than half as far as the rest.
-    if (next != kNoMatch && (AxisAligned(points) || 2 * nearest >= next))
+    // Resolve duplicates only when the nearest match is clearly closer than the runner-up.
+    constexpr int kDisambigNum = 3;
+    constexpr int kDisambigDen = 2;
+    if (next != kNoMatch && (AxisAligned(points) || kDisambigNum * nearest >= kDisambigDen * next))
     {
         return nullptr;
     }

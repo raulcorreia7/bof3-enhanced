@@ -585,6 +585,17 @@ std::string ActiveModsBannerText(const OverlayState& ov)
            " (may override combat/EXP cheats)";
 }
 
+void AddResetAllRow(OverlayState& ov, ui::PageBuilder& builder)
+{
+    ui::Row reset = LocalizeAction(ov.localization, "action.reset_all",
+                                   ui::Action(
+                                       "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
+                                       "Reset every setting and binding to the defaults?",
+                                       "Restore all port settings and bindings to defaults."));
+    reset.id = "action:reset_all";
+    builder.Add(std::move(reset));
+}
+
 void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr || context.settings == nullptr)
@@ -599,6 +610,7 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
         AddLanguageRow(ov, builder);
         (void)builder.Setting("qol.message_speed");
         (void)builder.Setting("qol.fast_forward_speed");
+        (void)builder.Setting("qol.battle_fast_forward");
         builder.EndGroup();
         builder.Group("Gameplay Options", "group:gameplay_options");
         const Settings* settings_view = context.settings;
@@ -627,13 +639,7 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("More Options", "group:more_options");
     (void)builder.Setting("gameplay.master_alert");
     (void)builder.Setting("audio.pause_on_focus_loss");
-    ui::Row reset = LocalizeAction(ov.localization, "action.reset_all",
-                                   ui::Action(
-                                       "Reset All Settings", [&ov] { ResetAllSettings(ov); }, {},
-                                       "Reset every setting and binding to the defaults?",
-                                       "Restore all port settings and bindings to defaults."));
-    reset.id = "action:reset_all";
-    builder.Add(std::move(reset));
+    AddResetAllRow(ov, builder);
     builder.EndGroup();
     builder.ModifiedFilter();
 }

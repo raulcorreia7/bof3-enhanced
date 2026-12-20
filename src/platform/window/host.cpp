@@ -1018,32 +1018,13 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     SDL_DelayPrecise(static_cast<Uint64>(sleep_ns));
 }
 
-bool FractionalMotionEnabled() noexcept
+std::int64_t ComputeHighHzPresentIntervalNs(bool /*allow_idle_present*/, bool /*driver_vsync*/,
+                                            std::int64_t /*vblank_duration_ns*/,
+                                            double /*display_hz*/) noexcept
 {
-    // Standard (1) only synthesizes one 30->60 fps midpoint per console VBlank; only Smooth (2)
-    // and Fluid (3) produce fractional >60 Hz frames.
-    return MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth);
-}
-
-std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool driver_vsync,
-                                            std::int64_t vblank_duration_ns,
-                                            double display_hz) noexcept
-{
-    // Idle presents only feed the fractional motion-interpolated post chain; without
-    // Smooth/Fluid interpolation they would re-run the whole chain at display Hz for nothing.
-    if (!allow_idle_present || driver_vsync || !FractionalMotionEnabled())
-    {
-        return 0;
-    }
-    constexpr double kHighHzMargin = 1.05;
-    const auto ns_per_sec = static_cast<double>(core::FrameClock::kNsPerSecond);
-    const auto vblank_ns = static_cast<double>(vblank_duration_ns);
-    const double target_hz = vblank_ns > 0.0 ? (ns_per_sec / vblank_ns) : 0.0;
-    if (target_hz <= 0.0 || display_hz <= target_hz * kHighHzMargin)
-    {
-        return 0;
-    }
-    return std::max<std::int64_t>(1, std::llround(ns_per_sec / display_hz));
+    // Interpolation is hard-capped at the console's 60 Hz VBlank cadence; never schedule >60 Hz
+    // idle interpolated presents.
+    return 0;
 }
 
 using SteadyTp = std::chrono::steady_clock::time_point;
@@ -1226,16 +1207,14 @@ void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool dr
         SleepIfIdleBeforeTick(out, allow_idle_present, driver_vsync, m_next_present_tp, vblank_ns);
 }
 
-void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
+void PacedLoop::PlanUnlimited(PacedPlan& out, bool /*allow_idle_present*/,
                               std::int64_t vblank_ns) noexcept
 {
-    // When VSync is off and Frame Limit is Unlimited, present as fast as the GPU allows while
-    // keeping simulation locked to the console clock (interpolation stays bounded separately).
-    const bool free_present =
-        allow_idle_present && (!out.driver_vsync || FractionalMotionEnabled());
-    out.present = out.vblanks > 0U || free_present;
+    // Hard 60 Hz cap on presentation/interpolation: present only on simulated console VBlanks
+    // and sleep cleanly between VBlanks instead of re-presenting above 60 fps.
+    out.present = out.vblanks > 0U;
     out.present_interval_ns = 0;
-    if (out.vblanks == 0U && !out.present && out.clock_plan.time_to_next_tick_ns > 0)
+    if (out.vblanks == 0U && out.clock_plan.time_to_next_tick_ns > 0)
     {
         const auto wait_ns =
             core::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0, vblank_ns);
@@ -1272,10 +1251,11 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     out.present_interval_ns = std::max<std::int64_t>(
         kMinPresentIntervalNs,
         std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
+    (void)allow_idle_present;
     const double console_hz =
         static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
-    const bool idle_allowed = allow_idle_present && (!driver_vsync || FractionalMotionEnabled()) &&
-                              target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
+    // Hard 60 Hz cap on interpolation: never synthesize >60 Hz idle presents.
+    const bool idle_allowed = false;
     out.idle_present = idle_allowed;
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
@@ -1355,7 +1335,7 @@ bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
 {
     if (m_frame_limit == core::kFrameLimitUnlimited)
     {
-        return !plan.present || (plan.driver_vsync && !FractionalMotionEnabled());
+        return true;
     }
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {

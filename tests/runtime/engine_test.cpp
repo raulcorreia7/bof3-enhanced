@@ -1859,7 +1859,7 @@ void CheckLog()
         "INFO  game    ready in 812 ms",
         "WARN  input   pad lost",
         "WARN  input   last message repeated 2 times",
-        "ERROR game    stopped",
+        "ERROR game    [engine_test.cpp:1854] stopped",
     };
     CHECK(ReadLines(file, kStamp) == want);
 

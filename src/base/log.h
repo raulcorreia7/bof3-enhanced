@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -78,10 +79,36 @@ struct Log
         }
     }
 
-    template <typename... Args>
-    static void Error(std::string_view category, std::format_string<Args...> format, Args&&... args)
+    template <typename... Args> struct FormatWithLocation
     {
-        Print(Level::Error, category, format, std::forward<Args>(args)...);
+        std::format_string<Args...> fmt;
+        std::source_location loc;
+
+        template <typename S>
+            requires std::convertible_to<const S&, std::string_view>
+        consteval FormatWithLocation(const S& s,
+                                     std::source_location l = std::source_location::current())
+            : fmt(s), loc(l)
+        {
+        }
+    };
+
+    static constexpr std::string_view Basename(std::string_view path) noexcept
+    {
+        const std::size_t pos = path.find_last_of("/\\");
+        return pos == std::string_view::npos ? path : path.substr(pos + 1U);
+    }
+
+    template <typename... Args>
+    static void Error(std::string_view category,
+                      FormatWithLocation<std::type_identity_t<Args>...> format, Args&&... args)
+    {
+        if (ShouldLog(Level::Error, category))
+        {
+            Write(Level::Error, category,
+                  std::format("[{}:{}] {}", Basename(format.loc.file_name()), format.loc.line(),
+                              std::format(format.fmt, std::forward<Args>(args)...)));
+        }
     }
 
     template <typename... Args>

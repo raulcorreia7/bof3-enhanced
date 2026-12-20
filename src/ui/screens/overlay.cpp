@@ -1312,6 +1312,7 @@ void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id)
 
 void CloseAllMenus(OverlayState& ov)
 {
+    ov.menu.ResetTransientOnClose();
     SetMode(ov, OverlayMode::Hidden);
 }
 
