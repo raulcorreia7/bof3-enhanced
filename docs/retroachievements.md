@@ -41,11 +41,11 @@ Only casual mode is supported by that policy. Immediately disable hardcore after
 client, never enable it, and do not submit leaderboard entries. Do not implement achievement
 conditions locally.
 
-| Edition / target              | Integration                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| Matching decomp / Classic PS1 | Unchanged retail binaries; use an RA-compatible emulator when applicable       |
-| Classic native                | Optional host-side achievement adapter; no engine feature layer dependency     |
-| Enhanced native              | Same client, host services and compatibility memory adapter                    |
+| Edition / target              | Integration                                                                |
+| ----------------------------- | -------------------------------------------------------------------------- |
+| Matching decomp / Classic PS1 | Unchanged retail binaries; use an RA-compatible emulator when applicable   |
+| Classic native                | Optional host-side achievement adapter; no engine feature layer dependency |
+| Enhanced native               | Same client, host services and compatibility memory adapter                |
 
 All integration must be opt-in and removable at build time. An unsupported platform must build and
 play without an achievement service.
@@ -108,6 +108,7 @@ Minimum adapter responsibilities:
    casual-mode live test. Register the User-Agent.
 1. For each additional revision/platform, require a successful build, mapped memory coverage and
    lifecycle tests before advertising support.
+
 ## References
 
 - [RetroAchievements: Recomps & Decomps](https://docs.retroachievements.org/general/recomps-and-decomps)

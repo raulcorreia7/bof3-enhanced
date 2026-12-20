@@ -80,7 +80,6 @@ void DecodeClutTable(std::span<const std::uint16_t> shadow, std::uint16_t clut, 
     }
 }
 
-
 struct Block2x
 {
     std::array<std::uint32_t, kBlock2xPixels> px{};
