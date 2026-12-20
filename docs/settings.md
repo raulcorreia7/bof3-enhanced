@@ -441,6 +441,7 @@ uncapped_damage = false  # Raise the 9999 battle damage limit to 32767 (via HOOK
 magic_int_boost = false  # Scale player offensive magic damage more strongly with high Intelligence
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
 post_battle_recovery = "off"  # After a win: cleanse survivors, cleanse and revive at 1 HP, or cleanse, revive, and restore full HP and AP
+battle_regen_percent = 0  # End-of-round HP/AP regeneration in combat (0%-200%, 0% off; scales with DEF, INT, missing HP/AP, and Peco's innate regen)
 ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)

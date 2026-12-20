@@ -61,6 +61,7 @@ RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
         .master_penalty_mode = frame.master_penalty_mode,
         .master_level_mode = frame.master_level_mode,
         .post_battle_recovery = frame.post_battle_recovery,
+        .battle_regen_percent = frame.battle_regen_percent,
         .field_step_regen = frame.field_step_regen,
         .ap_cost_percent = frame.ap_cost_percent,
         .dragon_ap_percent = frame.dragon_ap_percent,

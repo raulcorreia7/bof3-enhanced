@@ -61,6 +61,8 @@ static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
 static uint32_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static uint32_t s_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
+static uint64_t s_battle_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
+static uint64_t s_battle_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static int32_t s_sort_orders[HOOK_SORT_LIST_COUNT];
 static uint8_t s_sort_orders_init = 0;
 static uint8_t s_sort_orders_dirty = 0;
@@ -237,6 +239,8 @@ void Rewards_ResetRuntime(void)
     s_last_battle_exp = 0;
     memset(s_hp_regen_acc, 0, sizeof(s_hp_regen_acc));
     memset(s_ap_regen_acc, 0, sizeof(s_ap_regen_acc));
+    memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
+    memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
     s_current_exp_slot = -1;
@@ -844,6 +848,82 @@ static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
     return s_options.keep_fishing_lure != 0U ? 1 : value;
 }
 
+static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
+{
+    const int slot = va_arg(context, int);
+    if (s_options.battle_regen_percent <= 0 || slot < 0 || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return value;
+    }
+    {
+        const Character* c = &g_Game.members[slot].chr;
+        const uint64_t max_hp = c->stats.max_hp;
+        const uint64_t hp = c->hp;
+        if (hp == 0 || max_hp == 0 || hp >= max_hp)
+        {
+            s_battle_hp_regen_acc[slot] = 0;
+            return value;
+        }
+        /* Peco-anchored 5% base + up to 3% missing-HP urgency + up to 2% DEF vitality
+         * (1/10000 fixed-point); Peco keeps a +25% innate synergy bonus. */
+        const uint64_t missing = max_hp - hp;
+        const uint64_t def_cap = c->stats.defense > 200U ? 200U : c->stats.defense;
+        uint64_t rate_bp = 500U + ((missing * 300U) / max_hp) + def_cap;
+        if (c->character_id == CHAR_ID_PECO)
+        {
+            rate_bp = (rate_bp * 125U) / 100U;
+        }
+        s_battle_hp_regen_acc[slot] +=
+            (max_hp * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
+        uint64_t heal = s_battle_hp_regen_acc[slot] / 10000U;
+        s_battle_hp_regen_acc[slot] %= 10000U;
+        if (heal == 0 && s_options.battle_regen_percent >= 50)
+        {
+            heal = 1;
+            s_battle_hp_regen_acc[slot] = 0;
+        }
+        if (heal > missing)
+        {
+            heal = missing;
+        }
+        /* Negative turn hp_change represents healing in Battle_ApplyTurnDamage. */
+        return value - (int64_t)heal;
+    }
+}
+
+static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
+{
+    const int slot = va_arg(context, int);
+    if (s_options.battle_regen_percent <= 0 || slot < 0 || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return value;
+    }
+    {
+        const Character* c = &g_Game.members[slot].chr;
+        const uint64_t max_ap = c->stats.max_ap;
+        const uint64_t ap = c->ap;
+        if (c->hp == 0 || max_ap == 0 || ap >= max_ap)
+        {
+            s_battle_ap_regen_acc[slot] = 0;
+            return value;
+        }
+        /* Separate AP curve (~60% of HP rate): 3% base + up to 1.5% missing-AP + up to 1.5% INT
+         * scaling so casters regenerate AP faster while keeping AP a tactical resource. */
+        const uint64_t missing = max_ap - ap;
+        const uint64_t int_cap = c->stats.intelligence > 200U ? 200U : c->stats.intelligence;
+        const uint64_t rate_bp = 300U + ((missing * 150U) / max_ap) + ((int_cap * 150U) / 200U);
+        s_battle_ap_regen_acc[slot] +=
+            (max_ap * rate_bp * (uint64_t)s_options.battle_regen_percent) / 100U;
+        uint64_t heal = s_battle_ap_regen_acc[slot] / 10000U;
+        s_battle_ap_regen_acc[slot] %= 10000U;
+        if (heal > missing)
+        {
+            heal = missing;
+        }
+        return value - (int64_t)heal;
+    }
+}
+
 typedef int64_t (*ValueHookHandler)(int64_t value, va_list context);
 
 static const ValueHookHandler kValueHookTable[] = {
@@ -870,6 +950,8 @@ static const ValueHookHandler kValueHookTable[] = {
     [HOOK_DESERT_WATER] = HandleDesertWaterHook,
     [HOOK_EXP_RECIPIENT] = HandleExpRecipientHook,
     [HOOK_SORT_ORDER] = HandleSortOrderHook,
+    [HOOK_TURN_REGEN_HP] = HandleTurnRegenHpHook,
+    [HOOK_TURN_REGEN_AP] = HandleTurnRegenApHook,
 };
 
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
@@ -1105,6 +1187,8 @@ static void HandleBattleStartEvent(va_list context)
 {
     (void)context;
     ResetStealState();
+    memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
+    memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     s_active_ability_attacker = -1;
