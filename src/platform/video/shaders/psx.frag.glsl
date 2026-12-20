@@ -108,12 +108,17 @@ void main()
     vec3 color = vertexColor.rgb;
     bool semi = vertexColor.a > 0.25 && vertexColor.a < 0.75;
     bool additive = ((tpage >> 5u) & 3u) == 1u && semi;
+    vec3 keyedLight = vec3(0.0);
     if (textureMode != 0u)
     {
         float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
         vec4 texel = fetchTexelAt(ivec2(floor(rawUV + bias)));
-        if (rgb5551ToU16(texel) == 0u)
+        uint word = rgb5551ToU16(texel);
+        if (word == 0u)
             discard;
+        // Match original palette entries before vertex shading or replacement filtering.
+        if (brightmapKeys.x >= 0 && any(equal(ivec4(int(word & 0x7fffu)), brightmapKeys)))
+            keyedLight = texel.rgb;
         additive = additive && texel.a >= 0.5;
         color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
     }
@@ -143,6 +148,11 @@ void main()
         additive = true;
         float flicker = 0.92 + 0.08 * sin(float(fragCtrl.w) * 0.38);
         color = vec3(1.0, 0.49, 0.105) * (clut == 0x78c7u ? flicker : 0.86);
+    }
+    if (any(greaterThan(keyedLight, vec3(0.0))))
+    {
+        additive = true;
+        color = keyedLight;
     }
     // Semi-transparent non-emitting or sub-threshold overlays (such as battle hit/selection flash
     // clones drawn on top of every battler) must not overwrite actor height tags in LightMask.
