@@ -237,6 +237,8 @@ void AudioRingResampler::ResetDecimator() noexcept
     m_decim_received = 0U;
     m_decim_center = 0U;
     std::ranges::fill(m_decim_hist, IntFrame{});
+    m_pitch_phase = 0.0;
+    m_pitch_prev = {};
 }
 
 void AudioRingResampler::ResetStretchState() noexcept
@@ -526,6 +528,63 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
         accepted += WriteRing(out.data(), out_count);
     }
     return accepted;
+}
+
+namespace
+{
+void InterpolateStereoPair(const std::int16_t* src, std::array<std::int16_t, 2> prev,
+                           std::uint32_t idx, float frac, std::int16_t* dst) noexcept
+{
+    const std::size_t p1 = static_cast<std::size_t>(idx) * 2U;
+    const auto* p0 = idx == 0U ? prev.data() : (src + p1 - 2U);
+    const auto l0 = static_cast<float>(p0[0]);
+    const auto r0 = static_cast<float>(p0[1]);
+    const auto l1 = static_cast<float>(src[p1]);
+    const auto r1 = static_cast<float>(src[p1 + 1U]);
+    dst[0] = ClampSample(l0 + ((l1 - l0) * frac));
+    dst[1] = ClampSample(r0 + ((r1 - r0) * frac));
+}
+} // namespace
+
+std::uint32_t AudioRingResampler::PushPitchShifted(const std::int16_t* src, std::uint32_t frames,
+                                                   double factor)
+{
+    if (src == nullptr || frames == 0U)
+    {
+        return 0U;
+    }
+    if (factor <= 1.0 + kStretchRatioEpsilon)
+    {
+        MarkInputMode(InputMode::Pcm, 1U);
+        return WriteRing(src, frames);
+    }
+    factor = std::min(factor, static_cast<double>(kMaxDecimFactor));
+    if (m_input_mode != InputMode::PitchShift || m_input_factor != 0U)
+    {
+        MarkInputMode(InputMode::PitchShift, 0U);
+    }
+    std::array<std::int16_t, kDecimOutChunkFrames * kChannels> out{};
+    std::uint32_t out_count = 0U;
+    std::uint32_t accepted = 0U;
+    const auto dframes = static_cast<double>(frames);
+    double pos = m_pitch_phase;
+    while (pos < dframes)
+    {
+        const auto idx = static_cast<std::uint32_t>(pos);
+        const auto frac = static_cast<float>(pos - static_cast<double>(idx));
+        InterpolateStereoPair(src, m_pitch_prev, idx, frac,
+                              out.data() + (static_cast<std::size_t>(out_count) * kChannels));
+        if (++out_count == kDecimOutChunkFrames)
+        {
+            accepted += WriteRing(out.data(), out_count);
+            out_count = 0U;
+        }
+        pos += factor;
+    }
+    m_pitch_phase = pos - dframes;
+    const std::size_t last = static_cast<std::size_t>(frames - 1U) * kChannels;
+    m_pitch_prev = {src[last], src[last + 1U]};
+    return out_count > 0U ? accepted + WriteRing(out.data(), out_count) : accepted;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)

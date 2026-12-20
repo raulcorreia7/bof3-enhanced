@@ -30,7 +30,7 @@ sync_variant() {
     script=$(printf '%s\n' \
         "mkdir -p -- $(shq "$REMOTE_DIR") $(shq "$stage")" \
         "tar --strip-components=1 -xzf $(shq "$upload") -C $(shq "$stage")" \
-        "rsync -a -- $(shq "$stage/") $(shq "$dest")" \
+        "rsync -ac -- $(shq "$stage/") $(shq "$dest")" \
         "$(quote_command "$REMOTE_BIN" --version)")
     if ! output=$(ssh_capture "$script"); then
         die "remote sync failed on $HOST"
