@@ -1,79 +1,112 @@
 #include "game/game.h"
 
 #include "audio/se.h"
-#include "engine/slus/slus.h"
 #include "feedback_queue.h"
 #include "hooks/mods.h"
+#include "match/bss_aliases.h"
+#include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
-static void DispatchSePlay(int se_id)
+#include <cstdarg>
+#include <cstdint>
+
+namespace
 {
-    unsigned bank = EMI_SE_ID_BANK((unsigned)se_id);
-    unsigned idx = EMI_SE_ID_INDEX((unsigned)se_id);
+
+enum SeIndex : std::uint8_t
+{
+    kSeCursorMove = 0U,
+    kSeCursorTab = 1U,
+    kSePanelOpen = 2U,
+    kSeConfirm = 3U,
+    kSePrimaryConfirm = 4U,
+    kSeTitleConfirm = 5U,
+    kSeCancel = 6U,
+    kSeError = 7U,
+};
+
+constexpr float kFishingTensionQuiet = 0.8F;
+
+void DispatchCommonSe(unsigned idx)
+{
+    switch (idx)
+    {
+    case kSeCursorMove:
+        Bof3FeedbackPush(FB_CUE_UI_CURSOR_MOVE, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSeCursorTab:
+        Bof3FeedbackPush(FB_CUE_UI_CURSOR_TAB, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSePanelOpen:
+        Bof3FeedbackPush(FB_CUE_UI_PANEL_OPEN, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSeConfirm:
+        Bof3FeedbackPush(FB_CUE_UI_CONFIRM, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSePrimaryConfirm:
+        Bof3FeedbackPush(FB_CUE_UI_PRIMARY_CONFIRM, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSeTitleConfirm:
+        Bof3FeedbackPush(FB_CUE_UI_TITLE_CONFIRM, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSeCancel:
+        Bof3FeedbackPush(FB_CUE_UI_CANCEL, FB_CAT_MENU_UI, 1.0F);
+        break;
+    case kSeError:
+        Bof3FeedbackPush(FB_CUE_UI_ERROR, FB_CAT_MENU_UI, 1.0F);
+        break;
+    default:
+        break;
+    }
+}
+
+void DispatchFishingSe(unsigned idx)
+{
+    switch (idx)
+    {
+    case kSeCursorMove:
+        Bof3FeedbackPush(FB_CUE_FISHING_CAST, FB_CAT_MINIGAME, 1.0F);
+        break;
+    case kSeCursorTab:
+        Bof3FeedbackPush(FB_CUE_FISHING_SPLASH, FB_CAT_MINIGAME, 1.0F);
+        break;
+    case kSePanelOpen:
+        Bof3FeedbackPush(FB_CUE_FISHING_REEL_SLOW, FB_CAT_MINIGAME, 1.0F);
+        break;
+    case kSeConfirm:
+        Bof3FeedbackPush(FB_CUE_FISHING_REEL_SLOW, FB_CAT_MINIGAME, kFishingTensionQuiet);
+        break;
+    case kSePrimaryConfirm:
+        Bof3FeedbackPush(FB_CUE_FISHING_LINE_SNAP, FB_CAT_MINIGAME, 1.0F);
+        break;
+    case kSeTitleConfirm:
+        Bof3FeedbackPush(FB_CUE_FISHING_REEL_FAST, FB_CAT_MINIGAME, 1.0F);
+        break;
+    case kSeError:
+        Bof3FeedbackPush(FB_CUE_FISHING_TENSION_WARN, FB_CAT_MINIGAME, 1.0F);
+        break;
+    default:
+        break;
+    }
+}
+
+void DispatchSePlay(int se_id)
+{
+    const auto unsigned_id = static_cast<unsigned>(se_id);
+    const unsigned bank = EMI_SE_ID_BANK(unsigned_id);
+    const unsigned idx = EMI_SE_ID_INDEX(unsigned_id);
 
     if (bank == SND_BANK_COMMON)
     {
-        switch (idx)
-        {
-        case 0u:
-            Bof3FeedbackPush(FB_CUE_UI_CURSOR_MOVE, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 1u:
-            Bof3FeedbackPush(FB_CUE_UI_CURSOR_TAB, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 2u:
-            Bof3FeedbackPush(FB_CUE_UI_PANEL_OPEN, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 3u:
-            Bof3FeedbackPush(FB_CUE_UI_CONFIRM, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 4u:
-            Bof3FeedbackPush(FB_CUE_UI_PRIMARY_CONFIRM, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 5u:
-            Bof3FeedbackPush(FB_CUE_UI_TITLE_CONFIRM, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 6u:
-            Bof3FeedbackPush(FB_CUE_UI_CANCEL, FB_CAT_MENU_UI, 1.0f);
-            break;
-        case 7u:
-            Bof3FeedbackPush(FB_CUE_UI_ERROR, FB_CAT_MENU_UI, 1.0f);
-            break;
-        default:
-            break;
-        }
+        DispatchCommonSe(idx);
         return;
     }
-
     if (bank == SND_BANK_AREA && g_GameMode == GAME_MODE_FISHING)
     {
-        switch (idx)
-        {
-        case 0u:
-            Bof3FeedbackPush(FB_CUE_FISHING_CAST, FB_CAT_MINIGAME, 1.0f);
-            break;
-        case 1u:
-            Bof3FeedbackPush(FB_CUE_FISHING_SPLASH, FB_CAT_MINIGAME, 1.0f);
-            break;
-        case 2u:
-            Bof3FeedbackPush(FB_CUE_FISHING_REEL_SLOW, FB_CAT_MINIGAME, 1.0f);
-            break;
-        case 3u:
-            Bof3FeedbackPush(FB_CUE_FISHING_REEL_SLOW, FB_CAT_MINIGAME, 0.8f);
-            break;
-        case 4u:
-            Bof3FeedbackPush(FB_CUE_FISHING_LINE_SNAP, FB_CAT_MINIGAME, 1.0f);
-            break;
-        case 5u:
-            Bof3FeedbackPush(FB_CUE_FISHING_REEL_FAST, FB_CAT_MINIGAME, 1.0f);
-            break;
-        case 7u:
-            Bof3FeedbackPush(FB_CUE_FISHING_TENSION_WARN, FB_CAT_MINIGAME, 1.0f);
-            break;
-        default:
-            break;
-        }
+        DispatchFishingSe(idx);
     }
 }
+
+} // namespace
 
 void Bof3FeedbackUiEvent(int id, va_list context)
 {

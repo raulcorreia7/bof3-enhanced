@@ -51,6 +51,7 @@ namespace engine
 {
 namespace
 {
+constexpr int kMaxRumbleStrength = 100;
 constexpr double kAudioFactorEmaTauSeconds = 0.35;
 constexpr double kMinAudioFactor = 1.0;
 constexpr double kSilentAudioFactor = 0.0;
@@ -402,7 +403,8 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
             }
         },
         // Scale once inside CFeedbackMixer; ScriptSession only needs the on/off gate.
-        .rumble_strength = [&app]() { return app.settings.vibration_strength > 0 ? 100 : 0; },
+        .rumble_strength = [&app]()
+        { return app.settings.vibration_strength > 0 ? kMaxRumbleStrength : 0; },
         .assists_locked = [&app]() { return SessionAssistsLocked(app); },
         .toast = [&app](std::string_view text, std::string_view style)
         { app.overlay.ShowToast(text, style); },
