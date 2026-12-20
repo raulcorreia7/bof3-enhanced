@@ -199,15 +199,6 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         ),
     ),
     NoticeComponent(
-        name="ScaleFX Pixel-Art Scaling",
-        location="clean-room implementation in src/platform/video/tex_upscale.cpp",
-        license_name="MIT",
-        inline_notice=(
-            "Based on Sp00kyFox, ScaleFX corner-strength edge-directed scaling formulation.\n"
-            "Original shader published under the MIT License."
-        ),
-    ),
-    NoticeComponent(
         name="AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS",
         location="clean-room GLSL shaders in src/platform/video/shaders/",
         license_name="MIT",

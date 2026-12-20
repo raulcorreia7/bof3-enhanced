@@ -13,7 +13,6 @@ extern "C"
 #include "audio/se.h"
 #include "common/util.h"
 #include "engine/input/pad/pad.h"
-#include "engine/sound/sound.h"
 #include "engine/state/mode/mode.h"
 #include "gfx/prim.h"
 #include "gfx/vram.h"
@@ -486,27 +485,27 @@ void Bof3ApplyTitleMenuAction(Bof3TitleMenuAction action)
     switch (action)
     {
     case TITLE_MOVE:
-        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
+        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1)); // NOLINT(misc-include-cleaner)
         break;
     case TITLE_SELECT_FIRST:
         if (HasContinue())
         {
             g_TitleChoiceCursor = 1;
         }
-        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
+        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1)); // NOLINT(misc-include-cleaner)
         break;
     case TITLE_SELECT_LAST:
         if (HasContinue())
         {
             g_TitleChoiceCursor = 0;
         }
-        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1));
+        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 1)); // NOLINT(misc-include-cleaner)
         break;
     case TITLE_CONFIRM:
-        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 5));
+        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 5)); // NOLINT(misc-include-cleaner)
         break;
     case TITLE_CANCEL:
-        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 6));
+        SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 6)); // NOLINT(misc-include-cleaner)
         break;
     }
 }

@@ -1,3 +1,4 @@
+#include "api/runtime/feedback.h"
 #include "engine/feedback/feedback.h"
 
 #include <cmath>
@@ -184,6 +185,7 @@ TEST_CASE("feedback category gating and scaling")
         .menu_ui = false,
     });
     CHECK((mixer.ActiveCategoryMask() & machine::kFeedbackMaskMenuUI) == 0U);
+    CHECK((mixer.ActiveCategoryMask() & machine::kFeedbackMaskMod) != 0U);
     CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiConfirm), 0U));
     CHECK(sink.motors.empty());
 

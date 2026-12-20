@@ -26,6 +26,10 @@ uint32_t Bof3FeedbackEnabledMask(void)
 
 void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
 {
+    if (category > static_cast<uint8_t>(FB_CAT_MOD))
+    {
+        return;
+    }
     uint32_t bit = 1u << (uint32_t)category;
     if ((s_enabled_mask & bit) == 0u)
     {

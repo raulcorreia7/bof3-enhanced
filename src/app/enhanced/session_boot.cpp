@@ -1345,6 +1345,10 @@ bool EnableRunFeatures(Session& app)
     {
         return false;
     }
+    if (!locked && !app.features.Start(app.feedback))
+    {
+        return false;
+    }
     if ((!app.options.shots.empty() || app.options.vram_dump) &&
         !app.features.Start(app.screenshot))
     {
