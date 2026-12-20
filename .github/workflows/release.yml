@@ -137,9 +137,10 @@ jobs:
           pkgs=(ninja-build ccache cmake python3-yaml zlib1g-dev
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+            libpipewire-0.3-dev libpulse-dev
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers)
           if [ "${{ matrix.target }}" = windows-x64 ]; then
-            pkgs+=(mingw-w64 wine)
+            pkgs+=(mingw-w64 libz-mingw-w64-dev wine)
           fi
           sudo apt-get install -y "${pkgs[@]}"
       - name: Build, test, package and verify
@@ -182,6 +183,7 @@ jobs:
           sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
+            libpipewire-0.3-dev libpulse-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
       - name: Build, test, package and verify
         env:
@@ -237,12 +239,17 @@ jobs:
           test -f "$libs/libvulkan.dylib"
           echo "VK_ICD_FILENAMES=$libs/vk_swiftshader_icd.json" >> "$GITHUB_ENV"
           echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
+      - name: Install Python packages
+        if: steps.macos_host.outputs.native == 'true'
+        run: |
+          python3 -m venv build/py
+          build/py/bin/python -m pip install --no-warn-script-location pyyaml
       - name: Build, test, package and verify
         if: steps.macos_host.outputs.native == 'true'
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
-        run: tools/release_build.sh "$TARGET" enhanced
+        run: tools/release_build.sh "$TARGET" enhanced -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.macos_host.outputs.native == 'true'
         with:

@@ -1108,7 +1108,7 @@ std::int16_t Spu::ReverbNetworkImpl(int ch, std::int32_t input, const ReverbBloc
     };
     const auto rd = [ram, wrap](std::int32_t off) noexcept -> std::int32_t
     { return ReadRamLe16(ram, wrap(off)); };
-    const auto wr = [ram, wrap](std::int32_t off, std::int32_t val) noexcept
+    const auto wr = [&](std::int32_t off, std::int32_t val) noexcept
     {
         if constexpr (WriteEnabled)
         {
