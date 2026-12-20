@@ -432,8 +432,21 @@ bool ValidateCanonicalTable(const toml::table& root)
 Settings DecodeCanonicalTable(const toml::table& table)
 {
     Settings out;
+    if (const SettingSpec* preset = FindSetting("gameplay.mode_preset"); preset != nullptr)
+    {
+        const auto node =
+            FindPathNode(table, SettingConfigSection(*preset), SettingConfigKey(*preset));
+        if (const toml::node* raw = node.node(); raw != nullptr)
+        {
+            (void)ApplySettingNode(*preset, *raw, out);
+        }
+    }
     for (const SettingSpec& spec : SettingsTable())
     {
+        if (spec.id == "gameplay.mode_preset")
+        {
+            continue;
+        }
         const auto node = FindPathNode(table, SettingConfigSection(spec), SettingConfigKey(spec));
         if (const toml::node* raw = node.node(); raw != nullptr)
         {
@@ -601,6 +614,15 @@ void WriteSavedSetting(toml::table& table, const SettingSpec& spec, const Settin
     {
         ErasePath(table, SettingConfigSection(spec), SettingConfigKey(spec));
         if (DetectLookPreset(normalized) != static_cast<int>(LookPreset::Custom))
+        {
+            WriteSettingToToml(table, spec, normalized);
+        }
+        return;
+    }
+    if (spec.id == "gameplay.mode_preset")
+    {
+        ErasePath(table, SettingConfigSection(spec), SettingConfigKey(spec));
+        if (DetectGameplayPreset(normalized) != static_cast<int>(GameplayPreset::Custom))
         {
             WriteSettingToToml(table, spec, normalized);
         }

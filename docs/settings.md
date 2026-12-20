@@ -31,6 +31,18 @@ the overlay immediately. See [menu languages](localization.md) for coverage and 
 
 ## Timing and game rules
 
+Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
+curated gameplay bundle:
+
+| Preset       | TOML value | Behavior                                                                                                   |
+| ------------ | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                     |
+| **Modern**   | `modern`   | Modern RNG, 2x message speed, fast CD load, fast/auto run, light recovery, half master penalties, scaling. |
+| **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.          |
+| **Story**    | `story`    | Modern RNG, 2x rewards, 50% bench EXP, 50% encounters, full post-battle heal, no master penalties.         |
+| **Tactics**  | `tactics`  | Modern RNG, no random encounters, 50% bench EXP, cleanse+revive recovery, free skill notes, full scaling.  |
+| **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                       |
+
 **Gameplay → Startup & Title → Faster Title Load** shortens the wait between the opening logo and
 intro. Turn it off for the original timing. The movie itself plays at its normal speed.
 
@@ -419,6 +431,7 @@ master_alert = false  # Show a notice when a party member can learn a skill from
 fast_run = false  # Double running speed on the field and world map
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (1x is retail, up to 5x)
+mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, hardcore, story, tactics, or custom)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)

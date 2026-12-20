@@ -608,6 +608,7 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     if (!locked)
     {
         builder.Group("General", "group:general");
+        (void)builder.Setting("gameplay.mode_preset");
         AddLanguageRow(ov, builder);
         (void)builder.Setting("qol.message_speed");
         (void)builder.Setting("qol.fast_forward_speed");

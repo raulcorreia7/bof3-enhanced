@@ -4,7 +4,9 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
+#include "features/cheats/cheats.h"
 #include "platform/video/video.h"
+#include "runtime/machine.h"
 
 #include <algorithm>
 #include <array>
@@ -111,6 +113,130 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
         .precise_geometry = true,
         .motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Standard),
+    },
+}};
+
+constexpr int kPresetMsgSpeedNormal = 1;
+constexpr int kPresetMsgSpeedFast = 2;
+constexpr int kPresetMultiplier1x = 1;
+constexpr int kPresetMultiplier2x = 2;
+constexpr int kPresetPercentOff = 0;
+constexpr int kPresetPercentHalf = 50;
+constexpr int kPresetPercentThreeQuarters = 75;
+constexpr int kPresetPercentDefault = 100;
+constexpr int kPresetPercentHigh = 150;
+constexpr int kPresetRecoveryOff = 0;
+constexpr int kPresetRecoveryCleanse = 1;
+constexpr int kPresetRecoveryCleanseRevive = 2;
+constexpr int kPresetRecoveryFullHeal = 3;
+constexpr int kPresetFieldRegenOff = 0;
+constexpr int kPresetFieldRegenLight = 1;
+constexpr int kPresetFieldRegenMedium = 2;
+constexpr int kPresetMasterPenaltyRetail = 0;
+constexpr int kPresetMasterPenaltyHalf = 1;
+constexpr int kPresetMasterPenaltyNone = 2;
+
+struct GameplayPresetSpec
+{
+    GameplayPreset preset;
+    machine::RngMode rng_mode = machine::RngMode::Original;
+    int message_speed = kPresetMsgSpeedNormal;
+    bool fast_cd_load = false;
+    bool fast_run = false;
+    bool always_run = false;
+    int exp_multiplier = kPresetMultiplier1x;
+    int zenny_multiplier = kPresetMultiplier1x;
+    int drop_rate_multiplier = kPresetMultiplier1x;
+    int bench_exp_percent = kPresetPercentOff;
+    int encounter_rate = kPresetPercentDefault;
+    bool no_random_encounters = false;
+    int post_battle_recovery = kPresetRecoveryOff;
+    int field_step_regen = kPresetFieldRegenOff;
+    int ap_cost_percent = kPresetPercentDefault;
+    int dragon_ap_percent = kPresetPercentDefault;
+    int shop_buy_percent = kPresetPercentDefault;
+    int shop_sell_percent = kPresetPercentDefault;
+    int master_penalty_mode = kPresetMasterPenaltyRetail;
+    bool free_skill_notes = false;
+    bool magic_int_boost = false;
+    int battle_regen_percent = kPresetPercentOff;
+    int healing_int_scaling = kPresetPercentOff;
+    int skill_pwr_scaling = kPresetPercentOff;
+    int crit_agi_scaling = kPresetPercentOff;
+    int turn_speed_scaling = kPresetPercentOff;
+};
+
+constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
+    {
+        .preset = GameplayPreset::Vanilla,
+    },
+    {
+        .preset = GameplayPreset::Modern,
+        .rng_mode = machine::RngMode::Modern,
+        .message_speed = kPresetMsgSpeedFast,
+        .fast_cd_load = true,
+        .fast_run = true,
+        .always_run = true,
+        .post_battle_recovery = kPresetRecoveryCleanse,
+        .field_step_regen = kPresetFieldRegenLight,
+        .master_penalty_mode = kPresetMasterPenaltyHalf,
+        .magic_int_boost = true,
+        .battle_regen_percent = kPresetPercentDefault,
+        .healing_int_scaling = kPresetPercentDefault,
+        .skill_pwr_scaling = kPresetPercentDefault,
+        .crit_agi_scaling = kPresetPercentDefault,
+        .turn_speed_scaling = kPresetPercentDefault,
+    },
+    {
+        .preset = GameplayPreset::Hardcore,
+        .encounter_rate = kPresetPercentHigh,
+        .ap_cost_percent = kPresetPercentHigh,
+        .dragon_ap_percent = kPresetPercentHigh,
+        .shop_buy_percent = kPresetPercentHigh,
+        .shop_sell_percent = kPresetPercentThreeQuarters,
+    },
+    {
+        .preset = GameplayPreset::Story,
+        .rng_mode = machine::RngMode::Modern,
+        .message_speed = kPresetMsgSpeedFast,
+        .fast_cd_load = true,
+        .fast_run = true,
+        .always_run = true,
+        .exp_multiplier = kPresetMultiplier2x,
+        .zenny_multiplier = kPresetMultiplier2x,
+        .drop_rate_multiplier = kPresetMultiplier2x,
+        .bench_exp_percent = kPresetPercentHalf,
+        .encounter_rate = kPresetPercentHalf,
+        .post_battle_recovery = kPresetRecoveryFullHeal,
+        .field_step_regen = kPresetFieldRegenMedium,
+        .master_penalty_mode = kPresetMasterPenaltyNone,
+        .free_skill_notes = true,
+        .magic_int_boost = true,
+        .battle_regen_percent = kPresetPercentDefault,
+        .healing_int_scaling = kPresetPercentDefault,
+        .skill_pwr_scaling = kPresetPercentDefault,
+        .crit_agi_scaling = kPresetPercentHalf,
+        .turn_speed_scaling = kPresetPercentHalf,
+    },
+    {
+        .preset = GameplayPreset::Tactics,
+        .rng_mode = machine::RngMode::Modern,
+        .message_speed = kPresetMsgSpeedFast,
+        .fast_cd_load = true,
+        .fast_run = true,
+        .always_run = true,
+        .bench_exp_percent = kPresetPercentHalf,
+        .encounter_rate = kPresetPercentOff,
+        .no_random_encounters = true,
+        .post_battle_recovery = kPresetRecoveryCleanseRevive,
+        .master_penalty_mode = kPresetMasterPenaltyHalf,
+        .free_skill_notes = true,
+        .magic_int_boost = true,
+        .battle_regen_percent = kPresetPercentDefault,
+        .healing_int_scaling = kPresetPercentDefault,
+        .skill_pwr_scaling = kPresetPercentDefault,
+        .crit_agi_scaling = kPresetPercentDefault,
+        .turn_speed_scaling = kPresetPercentDefault,
     },
 }};
 
@@ -266,7 +392,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
     {
         return {"gameplay.recovery", key};
     }
-    if (id == "gameplay.master_alert")
+    if (id == "gameplay.master_alert" || id == "gameplay.mode_preset")
     {
         return {"gameplay.qol", key};
     }
@@ -557,6 +683,28 @@ bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
            s.linear_filter == p.linear_filter && s.precise_geometry == p.precise_geometry &&
            (!p.motion_interpolation || s.motion_interpolation == *p.motion_interpolation);
 }
+
+bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexcept
+{
+    const CheatSettings& c = s.cheats;
+    return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
+           s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
+           c.always_run == p.always_run && c.exp_multiplier == p.exp_multiplier &&
+           c.zenny_multiplier == p.zenny_multiplier &&
+           c.drop_rate_multiplier == p.drop_rate_multiplier &&
+           c.bench_exp_percent == p.bench_exp_percent && c.encounter_rate == p.encounter_rate &&
+           c.no_random_encounters == p.no_random_encounters &&
+           c.post_battle_recovery == p.post_battle_recovery &&
+           c.field_step_regen == p.field_step_regen && c.ap_cost_percent == p.ap_cost_percent &&
+           c.dragon_ap_percent == p.dragon_ap_percent && c.shop_buy_percent == p.shop_buy_percent &&
+           c.shop_sell_percent == p.shop_sell_percent &&
+           c.master_penalty_mode == p.master_penalty_mode &&
+           c.free_skill_notes == p.free_skill_notes && c.magic_int_boost == p.magic_int_boost &&
+           c.battle_regen_percent == p.battle_regen_percent &&
+           c.healing_int_scaling == p.healing_int_scaling &&
+           c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
+           c.turn_speed_scaling == p.turn_speed_scaling;
+}
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -591,6 +739,44 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
+}
+
+void ApplyGameplayPreset(Settings& settings, int preset) noexcept
+{
+    const std::span presets(kGameplayPresets);
+    const auto it = std::ranges::find(presets, static_cast<GameplayPreset>(preset),
+                                      &GameplayPresetSpec::preset);
+    if (it == presets.end())
+    {
+        return;
+    }
+    const GameplayPresetSpec& p = *it;
+    CheatSettings& c = settings.cheats;
+    settings.rng_mode = p.rng_mode;
+    settings.message_speed = p.message_speed;
+    settings.fast_cd_load = p.fast_cd_load;
+    c.fast_run = p.fast_run;
+    c.always_run = p.always_run;
+    c.exp_multiplier = p.exp_multiplier;
+    c.zenny_multiplier = p.zenny_multiplier;
+    c.drop_rate_multiplier = p.drop_rate_multiplier;
+    c.bench_exp_percent = p.bench_exp_percent;
+    c.encounter_rate = p.encounter_rate;
+    c.no_random_encounters = p.no_random_encounters;
+    c.post_battle_recovery = p.post_battle_recovery;
+    c.field_step_regen = p.field_step_regen;
+    c.ap_cost_percent = p.ap_cost_percent;
+    c.dragon_ap_percent = p.dragon_ap_percent;
+    c.shop_buy_percent = p.shop_buy_percent;
+    c.shop_sell_percent = p.shop_sell_percent;
+    c.master_penalty_mode = p.master_penalty_mode;
+    c.free_skill_notes = p.free_skill_notes;
+    c.magic_int_boost = p.magic_int_boost;
+    c.battle_regen_percent = p.battle_regen_percent;
+    c.healing_int_scaling = p.healing_int_scaling;
+    c.skill_pwr_scaling = p.skill_pwr_scaling;
+    c.crit_agi_scaling = p.crit_agi_scaling;
+    c.turn_speed_scaling = p.turn_speed_scaling;
 }
 
 int RecommendedRewindMemoryMb(int system_ram_mib) noexcept
@@ -658,6 +844,18 @@ int DetectLookPreset(const Settings& settings) noexcept
         }
     }
     return static_cast<int>(LookPreset::Custom);
+}
+
+int DetectGameplayPreset(const Settings& settings) noexcept
+{
+    for (const GameplayPresetSpec& preset : kGameplayPresets)
+    {
+        if (MatchesGameplayPreset(settings, preset))
+        {
+            return static_cast<int>(preset.preset);
+        }
+    }
+    return static_cast<int>(GameplayPreset::Custom);
 }
 
 void ApplyVanillaSettings(Settings& settings) noexcept
