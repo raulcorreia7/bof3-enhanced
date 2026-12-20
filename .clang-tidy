@@ -1,4 +1,4 @@
-# The port's C++ (src/, tests/). Generated code and the game's C are not linted. Left out:
+# The port's C++ (src/, tests/). Generated code and decomp C are not linted. Left out:
 # int-to-pointer casts (PS1 addresses are pointers by design), designated initialisers for
 # every aggregate, and literal-suffix case.
 Checks: >
