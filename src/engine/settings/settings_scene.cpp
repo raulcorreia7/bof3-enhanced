@@ -20,7 +20,7 @@ int NormalizeHudOpacity(std::int64_t raw)
     return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
 }
 
-#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
 constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
@@ -88,7 +88,7 @@ struct ScenePreset
     bool scene_detail;
 };
 
-#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
 constexpr std::array<ScenePreset, 8> kScenePresets = {{
     // 0: Vanilla — 100% original parity, all scene lighting & FX off.
     {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
@@ -233,7 +233,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-#if defined(BOF3_EXTRA_SCENE_PRESETS) && BOF3_EXTRA_SCENE_PRESETS
+#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, "
                 "Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). "
                 "Vanilla switches every effect off.",

@@ -178,11 +178,11 @@ parse_args() {
                 shift
                 ;;
             --no-lto)
-                export BOF3_DEPLOY_NO_LTO=1
+                export DEPLOY_NO_LTO=1
                 shift
                 ;;
             --symbols)
-                export BOF3_DEPLOY_SYMBOLS=1
+                export DEPLOY_SYMBOLS=1
                 shift
                 ;;
             --no-disc)

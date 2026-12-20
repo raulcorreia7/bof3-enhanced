@@ -142,7 +142,7 @@ std::string HelpText(bool all, const machine::Game& game, std::string_view comma
 
 Options ParseOptions(int argc, char** argv);
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 void LoadPacks(Options& options);
 #endif
 
@@ -273,7 +273,7 @@ struct Settings
     std::vector<std::string> mod_catalog_urls{};
     std::string memcard_slot1 = "card1.mcr";
     std::string memcard_slot2 = "card2.mcr";
-#if defined(BOF3_SAVE_STATES) && BOF3_SAVE_STATES
+#if defined(ENHANCED_SAVE_STATES) && ENHANCED_SAVE_STATES
     std::array<std::string, kRadialSlotCount> radial_slots = {
         "save", "load", "rewind", "fast_forward", "fast_story", "menu",
     };

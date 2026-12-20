@@ -59,7 +59,7 @@ constexpr float kRadialHubWidthRatio = 1.6F;
 constexpr float kRadialHintGapPx = 6.0F;
 constexpr float kRadialHalf = 0.5F;
 
-#if defined(BOF3_SAVE_STATES) && BOF3_SAVE_STATES
+#if defined(ENHANCED_SAVE_STATES) && ENHANCED_SAVE_STATES
 constexpr std::array<OverlayCommand, kRadialCount> kDefaultRadialCommands = {
     OverlayCommand::SaveActiveSlot,    OverlayCommand::LoadActiveSlot,  OverlayCommand::OpenRewind,
     OverlayCommand::ToggleFastForward, OverlayCommand::ToggleFastStory, OverlayCommand::OpenMenu,

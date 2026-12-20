@@ -147,21 +147,15 @@ void FillInteractionDerived(InteractionRecord& record) noexcept
         static_cast<std::uint32_t>(ElapsedNs(record.presented_frame, record.simulated_frame));
 }
 
-[[nodiscard]] const char* ReadEnvText(const char* name, const char* legacy_name) noexcept
+[[nodiscard]] const char* ReadEnvText(const char* name) noexcept
 {
     const char* text = core::GetEnv(name);
-    if (text != nullptr && text[0] != '\0')
-    {
-        return text;
-    }
-    text = legacy_name != nullptr ? core::GetEnv(legacy_name) : nullptr;
     return text != nullptr && text[0] != '\0' ? text : nullptr;
 }
 
-[[nodiscard]] std::uint64_t ReadEnvU64(const char* name, const char* legacy_name,
-                                       std::uint64_t fallback) noexcept
+[[nodiscard]] std::uint64_t ReadEnvU64(const char* name, std::uint64_t fallback) noexcept
 {
-    const char* text = ReadEnvText(name, legacy_name);
+    const char* text = ReadEnvText(name);
     if (text == nullptr)
     {
         return fallback;
@@ -175,9 +169,9 @@ void FillInteractionDerived(InteractionRecord& record) noexcept
     return static_cast<std::uint64_t>(value);
 }
 
-[[nodiscard]] bool EnvFlagOn(const char* name, const char* legacy_name) noexcept
+[[nodiscard]] bool EnvFlagOn(const char* name) noexcept
 {
-    const char* text = ReadEnvText(name, legacy_name);
+    const char* text = ReadEnvText(name);
     if (text == nullptr)
     {
         return false;
@@ -195,14 +189,11 @@ const char* SubsystemName(Subsystem subsystem) noexcept
 
 Metrics::Metrics() noexcept
 {
-    m_budget_us.store(
-        ClampUs(ReadEnvU64("CORE_FRAME_BUDGET_US", "BOF3_FRAME_BUDGET_US", kDefaultBudgetUs)),
-        std::memory_order_relaxed);
-    m_guard_enabled.store(EnvFlagOn("CORE_HOTPATH_GUARD", "BOF3_HOTPATH_GUARD"),
-                          std::memory_order_relaxed);
-    m_guard_threshold_ns = ReadEnvU64("CORE_HOTPATH_GUARD_US", "BOF3_HOTPATH_GUARD_US",
-                                      Metrics::kDefaultGuardThresholdUs) *
-                           kNsPerUs;
+    m_budget_us.store(ClampUs(ReadEnvU64("CORE_FRAME_BUDGET_US", kDefaultBudgetUs)),
+                      std::memory_order_relaxed);
+    m_guard_enabled.store(EnvFlagOn("CORE_HOTPATH_GUARD"), std::memory_order_relaxed);
+    m_guard_threshold_ns =
+        ReadEnvU64("CORE_HOTPATH_GUARD_US", Metrics::kDefaultGuardThresholdUs) * kNsPerUs;
 }
 
 Metrics& Metrics::Instance() noexcept

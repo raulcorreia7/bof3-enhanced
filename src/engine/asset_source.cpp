@@ -2,7 +2,7 @@
 
 #include "console/cdrom/disc.h"
 
-#ifndef BOF3_HAS_PHYSFS
+#ifndef ENGINE_HAS_PHYSFS
   #include "base/endian.h"
   #include "base/fs.h"
   #include "base/raii.h"
@@ -16,25 +16,25 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#ifndef BOF3_HAS_PHYSFS
+#ifndef ENGINE_HAS_PHYSFS
   #include <cstdio>
 #endif
 #include <filesystem>
 #include <format>
-#ifndef BOF3_HAS_PHYSFS
+#ifndef ENGINE_HAS_PHYSFS
   #include <functional>
 #endif
 #include <iterator>
 #include <limits>
-#ifndef BOF3_HAS_PHYSFS
+#ifndef ENGINE_HAS_PHYSFS
   #include <map>
 #endif
 #include <memory>
 #include <mutex>
 #include <optional>
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
   #include <physfs.h>
-#elifdef BOF3_PK4
+#elifdef ENHANCED_PK4
   #include <zip.h>
 #endif
 #include <set>
@@ -51,7 +51,7 @@ namespace
 {
 constexpr std::size_t kMaxPathBytes = 4096U;
 constexpr std::size_t kMaxComponentBytes = 255U;
-#if defined(BOF3_HAS_PHYSFS) || defined(BOF3_PK4)
+#if defined(ENGINE_HAS_PHYSFS) || defined(ENHANCED_PK4)
 constexpr std::size_t kReadChunkBytes = 16UZ * 1024UZ;
 #endif
 
@@ -100,7 +100,7 @@ bool ValidComponent(std::string_view component) noexcept
            std::ranges::none_of(component, IsForbiddenChar);
 }
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
 std::string LastPhysFsError()
 {
     const PHYSFS_ErrorCode code = PHYSFS_getLastErrorCode();
@@ -186,7 +186,7 @@ struct FallbackEntry
     std::uint64_t zip_index = 0U;
 };
 
-  #ifdef BOF3_PK4
+  #ifdef ENHANCED_PK4
 struct LibzipCloser
 {
     void operator()(zip_t* archive) const noexcept
@@ -224,13 +224,13 @@ struct FallbackMount
 
     Kind kind = Kind::Directory;
     std::filesystem::path root;
-  #ifdef BOF3_PK4
+  #ifdef ENHANCED_PK4
     UniqueZipArchive zip_handle;
   #endif
     std::map<std::string, FallbackEntry, std::less<>> entries;
 };
 
-  #ifndef BOF3_PK4
+  #ifndef ENHANCED_PK4
 constexpr std::uint32_t kZipLocalSig = 0x04034B50U;
 constexpr std::uint32_t kZipCentralSig = 0x02014B50U;
 constexpr std::uint32_t kZipEocdSig = 0x06054B50U;
@@ -265,7 +265,7 @@ std::optional<std::filesystem::path> ResolveNoSymlinkChild(const std::filesystem
     return cur;
 }
 
-  #ifndef BOF3_PK4
+  #ifndef ENHANCED_PK4
 struct ZipEocd
 {
     std::uint16_t count = 0U;
@@ -414,7 +414,7 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
 {
     out.kind = FallbackMount::Kind::Zip;
     out.root = path;
-  #ifdef BOF3_PK4
+  #ifdef ENHANCED_PK4
     int zip_err = 0;
     UniqueZipArchive archive(zip_open(PathUtf8(path).c_str(), ZIP_RDONLY, &zip_err));
     if (!archive)
@@ -482,7 +482,7 @@ std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMoun
     {
         return std::nullopt;
     }
-  #ifdef BOF3_PK4
+  #ifdef ENHANCED_PK4
     if (!mount.zip_handle)
     {
         return std::nullopt;
@@ -726,7 +726,7 @@ private:
 struct AssetSource::State
 {
     AssetLimits limits;
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
     std::string mount_root;
     std::vector<std::string> mounted_paths;
 #else
@@ -737,7 +737,7 @@ struct AssetSource::State
 
     explicit State(AssetLimits lim) : limits(lim)
     {
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
         const std::scoped_lock lock(Runtime().mutex);
         const std::uint64_t id = Runtime().next_instance_id++;
         mount_root = std::format("/vfs_{}", id);
@@ -751,7 +751,7 @@ struct AssetSource::State
 
     void UnmountAll()
     {
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
         const std::scoped_lock lock(Runtime().mutex);
         if (!Runtime().initialized)
         {
@@ -773,7 +773,7 @@ struct AssetSource::State
         }
     }
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
     [[nodiscard]] std::string FullVfsPath(std::string_view normalized) const
     {
         if (normalized.empty())
@@ -787,7 +787,7 @@ struct AssetSource::State
 
 void AssetSource::SetAndroidInitContext(AndroidInitContext context) noexcept
 {
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
     const std::scoped_lock lock(Runtime().mutex);
     Runtime().android_ctx = context;
 #else
@@ -907,7 +907,7 @@ std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& 
     return locale_packs;
 }
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
 std::optional<std::vector<std::uint8_t>>
 ReadBoundedPhysFs(PHYSFS_File* handle, PHYSFS_sint64 hinted_size, std::uint64_t effective_limit)
 {
@@ -943,7 +943,7 @@ ReadBoundedPhysFs(PHYSFS_File* handle, PHYSFS_sint64 hinted_size, std::uint64_t 
 
 namespace
 {
-#ifndef BOF3_HAS_PHYSFS
+#ifndef ENGINE_HAS_PHYSFS
 bool FallbackMountHasFile(const FallbackMount& mount, std::string_view normalized)
 {
     if (mount.kind != FallbackMount::Kind::Directory)
@@ -1037,7 +1037,7 @@ void EnumerateFallbackZip(const FallbackMount& mount, std::string_view prefix,
 #endif
 } // namespace
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
 bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priority,
                         std::string* error_out)
 {
@@ -1210,7 +1210,7 @@ std::size_t AssetSource::MountCount() const noexcept
     {
         return 0U;
     }
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
     return m_state->mounted_paths.size();
 #else
     const std::scoped_lock lock(m_state->mutex);
@@ -1218,7 +1218,7 @@ std::size_t AssetSource::MountCount() const noexcept
 #endif
 }
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
 bool AssetSource::Exists(std::string_view path) const
 {
     const auto normalized = m_state ? NormalizePath(path) : std::nullopt;
@@ -1291,7 +1291,7 @@ std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
 
 namespace
 {
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
 std::optional<std::vector<std::uint8_t>> ReadPhysFsEntry(const std::string& vfs_path,
                                                          std::uint64_t effective_limit)
 {
@@ -1359,7 +1359,7 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
         }
     }
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
     auto result = ReadPhysFsEntry(m_state->FullVfsPath(*normalized), effective_limit);
 #else
     auto result = ReadFallbackEntry(m_state->mounts, m_state->mutex, *normalized, effective_limit);
@@ -1384,7 +1384,7 @@ std::shared_ptr<BoundedByteLruCache> AssetSource::Cache() const noexcept
     return m_state ? m_state->cache : nullptr;
 }
 
-#ifdef BOF3_HAS_PHYSFS
+#ifdef ENGINE_HAS_PHYSFS
 std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint64_t offset,
                                                std::span<std::uint8_t> out) const
 {

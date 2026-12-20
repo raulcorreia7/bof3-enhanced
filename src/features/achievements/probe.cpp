@@ -74,7 +74,7 @@ std::size_t ReadArea(AreaReader read, std::uint32_t address, std::span<std::uint
 
 void Probe::Start(psx::IDiscSource& disc, AreaReader read)
 {
-    const char* enabled = core::GetEnv("BOF3_RA_PROBE");
+    const char* enabled = core::GetEnv("ACHIEVEMENTS_RA_PROBE");
     if (!read || !enabled || std::string_view(enabled) != "1")
     {
         return;

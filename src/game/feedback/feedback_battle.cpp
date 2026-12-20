@@ -53,25 +53,24 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
                 int max_hp = g_Game.members[target].chr.stats.max_hp;
                 float ratio = max_hp > 0 ? (float)value / (float)max_hp : 1.0f;
                 float intensity = ClampIntensity(ratio, 0.25f);
-                Bof3FeedbackPush(is_crit ? BOF3_FB_CUE_INCOMING_CRIT : BOF3_FB_CUE_INCOMING_HIT,
-                                 BOF3_FB_CAT_COMBAT, intensity);
+                Bof3FeedbackPush(is_crit ? FB_CUE_INCOMING_CRIT : FB_CUE_INCOMING_HIT,
+                                 FB_CAT_COMBAT, intensity);
                 if (value >= old_hp)
                 {
-                    Bof3FeedbackPush(BOF3_FB_CUE_PARTY_KO, BOF3_FB_CAT_COMBAT, 1.0f);
+                    Bof3FeedbackPush(FB_CUE_PARTY_KO, FB_CAT_COMBAT, 1.0f);
                 }
                 else
                 {
                     int64_t remaining_hp = (int64_t)old_hp - value;
                     if (remaining_hp > 0 && remaining_hp * kLowHpDivisor <= (int64_t)max_hp)
                     {
-                        Bof3FeedbackPush(BOF3_FB_CUE_HEARTBEAT, BOF3_FB_CAT_COMBAT, 1.0f);
+                        Bof3FeedbackPush(FB_CUE_HEARTBEAT, FB_CAT_COMBAT, 1.0f);
                     }
                 }
             }
             else
             {
-                Bof3FeedbackPush(old_hp == 0 ? BOF3_FB_CUE_REVIVE : BOF3_FB_CUE_HEAL,
-                                 BOF3_FB_CAT_COMBAT, 1.0f);
+                Bof3FeedbackPush(old_hp == 0 ? FB_CUE_REVIVE : FB_CUE_HEAL, FB_CAT_COMBAT, 1.0f);
             }
         }
         else
@@ -79,12 +78,12 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
             if (value > 0)
             {
                 float intensity = ClampIntensity((float)value / 150.0f, 0.30f);
-                Bof3FeedbackPush(is_crit ? BOF3_FB_CUE_OUTGOING_CRIT : BOF3_FB_CUE_OUTGOING_HIT,
-                                 BOF3_FB_CAT_COMBAT, intensity);
+                Bof3FeedbackPush(is_crit ? FB_CUE_OUTGOING_CRIT : FB_CUE_OUTGOING_HIT,
+                                 FB_CAT_COMBAT, intensity);
             }
             else
             {
-                Bof3FeedbackPush(BOF3_FB_CUE_HEAL, BOF3_FB_CAT_COMBAT, 0.8f);
+                Bof3FeedbackPush(FB_CUE_HEAL, FB_CAT_COMBAT, 0.8f);
             }
         }
         break;
@@ -96,11 +95,11 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
         {
             if (value > 0)
             {
-                Bof3FeedbackPush(BOF3_FB_CUE_POISON_TICK, BOF3_FB_CAT_COMBAT, 1.0f);
+                Bof3FeedbackPush(FB_CUE_POISON_TICK, FB_CAT_COMBAT, 1.0f);
             }
             else if (value < 0)
             {
-                Bof3FeedbackPush(BOF3_FB_CUE_HEAL, BOF3_FB_CAT_COMBAT, 0.6f);
+                Bof3FeedbackPush(FB_CUE_HEAL, FB_CAT_COMBAT, 0.6f);
             }
         }
         break;
@@ -108,20 +107,20 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
     case HOOK_STATUS_HIT:
         if (value == 0)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_STATUS_INFLICT, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_STATUS_INFLICT, FB_CAT_COMBAT, 1.0f);
         }
         break;
     case HOOK_STATUS_RECOVERY:
         if (value != 0)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_STATUS_RECOVER, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_STATUS_RECOVER, FB_CAT_COMBAT, 1.0f);
         }
         break;
     case HOOK_PREEMPTIVE_TURN:
         if (value != 0 && !s_preemptive_emitted)
         {
             s_preemptive_emitted = 1;
-            Bof3FeedbackPush(BOF3_FB_CUE_PREEMPTIVE, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_PREEMPTIVE, FB_CAT_COMBAT, 1.0f);
         }
         break;
     case HOOK_LEVEL_UP:
@@ -132,7 +131,7 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
         {
             s_last_level_char = char_id;
             s_last_level_val = level;
-            Bof3FeedbackPush(BOF3_FB_CUE_LEVEL_UP, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_LEVEL_UP, FB_CAT_COMBAT, 1.0f);
         }
         break;
     }
@@ -147,7 +146,7 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
     {
     case HOOK_BATTLE_BEFORE:
         Bof3FeedbackBattleReset();
-        Bof3FeedbackPush(BOF3_FB_CUE_ENCOUNTER, BOF3_FB_CAT_FIELD, 1.0f);
+        Bof3FeedbackPush(FB_CUE_ENCOUNTER, FB_CAT_FIELD, 1.0f);
         break;
     case HOOK_ENEMIES_READY:
     {
@@ -155,17 +154,17 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         if ((encounter != 0 || g_Battle.boss_flags != 0) && !s_boss_roar_emitted)
         {
             s_boss_roar_emitted = 1;
-            Bof3FeedbackPush(BOF3_FB_CUE_BOSS_ROAR, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0f);
         }
         break;
     }
     case HOOK_BATTLE_START:
         Bof3FeedbackBattleReset();
-        Bof3FeedbackPush(BOF3_FB_CUE_BATTLE_START, BOF3_FB_CAT_COMBAT, 1.0f);
+        Bof3FeedbackPush(FB_CUE_BATTLE_START, FB_CAT_COMBAT, 1.0f);
         if (g_Battle.boss_flags != 0 && !s_boss_roar_emitted)
         {
             s_boss_roar_emitted = 1;
-            Bof3FeedbackPush(BOF3_FB_CUE_BOSS_ROAR, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0f);
         }
         break;
     case HOOK_ABILITY_USE:
@@ -173,21 +172,20 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         int caster = va_arg(context, int);
         if (caster != HOOK_USER_FIELD && g_GameMode == GAME_MODE_BATTLE)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_SPELL_CAST, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_SPELL_CAST, FB_CAT_COMBAT, 1.0f);
         }
         break;
     }
     case HOOK_FORM_CHANGE:
-        Bof3FeedbackPush(BOF3_FB_CUE_DRAGON_SHIFT, BOF3_FB_CAT_COMBAT, 1.0f);
+        Bof3FeedbackPush(FB_CUE_DRAGON_SHIFT, FB_CAT_COMBAT, 1.0f);
         break;
     case HOOK_ENEMY_DEFEATED:
-        Bof3FeedbackPush(BOF3_FB_CUE_ENEMY_DEFEAT, BOF3_FB_CAT_COMBAT, 1.0f);
+        Bof3FeedbackPush(FB_CUE_ENEMY_DEFEAT, FB_CAT_COMBAT, 1.0f);
         break;
     case HOOK_ESCAPE_RESULT:
     {
         int escaped = va_arg(context, int);
-        Bof3FeedbackPush(escaped ? BOF3_FB_CUE_ESCAPE_SUCCESS : BOF3_FB_CUE_ESCAPE_FAIL,
-                         BOF3_FB_CAT_COMBAT, 1.0f);
+        Bof3FeedbackPush(escaped ? FB_CUE_ESCAPE_SUCCESS : FB_CUE_ESCAPE_FAIL, FB_CAT_COMBAT, 1.0f);
         break;
     }
     case HOOK_BATTLE_END:
@@ -195,15 +193,15 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         int outcome = va_arg(context, int);
         if (outcome == 1)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_VICTORY, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_VICTORY, FB_CAT_COMBAT, 1.0f);
         }
         else if (outcome == 2)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_DEFEAT, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_DEFEAT, FB_CAT_COMBAT, 1.0f);
         }
         else if (outcome == 3)
         {
-            Bof3FeedbackPush(BOF3_FB_CUE_ESCAPE_SUCCESS, BOF3_FB_CAT_COMBAT, 1.0f);
+            Bof3FeedbackPush(FB_CUE_ESCAPE_SUCCESS, FB_CAT_COMBAT, 1.0f);
         }
         Bof3FeedbackBattleReset();
         break;

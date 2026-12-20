@@ -59,7 +59,7 @@ target_link_libraries(
 target_include_directories(bof3_frontend PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(bof3_frontend PRIVATE video/mpeg1.cpp net/http_client.cpp net/http_client_os.cpp)
-    target_compile_definitions(bof3_frontend PUBLIC BOF3_MOD_STORE_HTTP=1)
+    target_compile_definitions(bof3_frontend PUBLIC ENGINE_MOD_STORE_HTTP=1)
     if(WIN32)
         target_link_libraries(bof3_frontend PRIVATE winhttp)
     endif()
@@ -71,26 +71,26 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         COMPONENT enhanced
     )
 endif()
-find_program(BOF3_GLSLANG_VALIDATOR glslangValidator)
-find_program(BOF3_XXD xxd)
-if(BOF3_GLSLANG_VALIDATOR AND BOF3_XXD)
-    file(GLOB BOF3_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
-    set(BOF3_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
-    set(BOF3_GENERATED_SPV_HEADER "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
-    set(BOF3_GENERATED_SPV_SOURCE "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.cpp")
-    set(BOF3_GENERATED_SPV_STAMP "${BOF3_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.stamp")
+find_program(ENHANCED_GLSLANG_VALIDATOR glslangValidator)
+find_program(ENHANCED_XXD xxd)
+if(ENHANCED_GLSLANG_VALIDATOR AND ENHANCED_XXD)
+    file(GLOB ENHANCED_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
+    set(ENHANCED_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
+    set(ENHANCED_GENERATED_SPV_HEADER "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
+    set(ENHANCED_GENERATED_SPV_SOURCE "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.cpp")
+    set(ENHANCED_GENERATED_SPV_STAMP "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.stamp")
     add_custom_command(
-        OUTPUT "${BOF3_GENERATED_SPV_HEADER}" "${BOF3_GENERATED_SPV_SOURCE}"
-               "${BOF3_GENERATED_SPV_STAMP}"
+        OUTPUT "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}"
+               "${ENHANCED_GENERATED_SPV_STAMP}"
         COMMAND
-            bash "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" --out "${BOF3_GENERATED_SPV_HEADER}"
-            --stamp "${BOF3_GENERATED_SPV_STAMP}"
-        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" ${BOF3_SHADER_GLSL_SOURCES}
+            bash "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" --out "${ENHANCED_GENERATED_SPV_HEADER}"
+            --stamp "${ENHANCED_GENERATED_SPV_STAMP}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" ${ENHANCED_SHADER_GLSL_SOURCES}
         COMMENT "Compiling GLSL shaders to SPIR-V data"
         VERBATIM
     )
-    target_sources(bof3_frontend PRIVATE "${BOF3_GENERATED_SPV_HEADER}" "${BOF3_GENERATED_SPV_SOURCE}")
-    target_include_directories(bof3_frontend BEFORE PRIVATE "${BOF3_GENERATED_SPV_DIR}")
+    target_sources(bof3_frontend PRIVATE "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}")
+    target_include_directories(bof3_frontend BEFORE PRIVATE "${ENHANCED_GENERATED_SPV_DIR}")
 else()
     target_sources(bof3_frontend PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/psx_spv.cpp")
 endif()

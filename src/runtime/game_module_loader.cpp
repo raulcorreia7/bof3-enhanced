@@ -110,7 +110,7 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
     {
         return cli_override;
     }
-    const char* override_path = core::GetEnv("BOF3_GAME_MODULE");
+    const char* override_path = core::GetEnv("GAME_MODULE_PATH");
     if (override_path != nullptr && override_path[0] != '\0')
     {
         return {override_path};

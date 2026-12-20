@@ -79,7 +79,7 @@ tools/package.sh "$build" "$flavor" > "$build/archives.txt"
 diff -u "$build/expected.txt" "$build/archives.txt"
 for archive in "${archives[@]}"; do
     test -s "$archive"
-    tools/verify-release.sh "$archive"
+    tools/verify_release.sh "$archive"
     cp "$archive" out/
 done
 

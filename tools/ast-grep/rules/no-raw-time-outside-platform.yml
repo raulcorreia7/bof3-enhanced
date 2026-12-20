@@ -16,7 +16,6 @@ files:
 ignores:
   - "src/console/psyq/**"
   - "src/app/enhanced/main.cpp"
-  - "src/app/enhanced/texture_upscale.cpp"
   - "src/base/os.cpp"
   - "src/base/os.h"
   - "src/base/os_symbolize.cpp"

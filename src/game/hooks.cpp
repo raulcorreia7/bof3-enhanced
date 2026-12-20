@@ -273,7 +273,7 @@ machine::FieldCameraHost s_field_camera_host{};
 
 bool TraceCamera()
 {
-    const char* value = core::GetEnv("BOF3_CAMERA_TRACE");
+    const char* value = core::GetEnv("ENHANCED_CAMERA_TRACE");
     return value != nullptr && std::string_view(value) == "1";
 }
 

@@ -372,7 +372,7 @@ def run_port_digest(
             recording = tmp_path / "input.txt"
             if not recording.is_file():
                 raise SystemExit(
-                    "missing port input recording; build with BOF3_FEATURE_CRASH_RECORDER"
+                    "missing port input recording; the crash_recorder feature must be enabled"
                 )
             recording.replace(record_input)
     return parse_digest_log(out_tsv) if out_tsv is not None else []

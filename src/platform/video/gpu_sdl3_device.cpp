@@ -308,7 +308,7 @@ void ReleaseGpuResources()
 
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
-    const char* debug_env = core::GetEnv("BOF3_GPU_DEBUG");
+    const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
     const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
     ActiveGpu().res.device.reset(
         SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan"));
@@ -1722,7 +1722,7 @@ void QueueFieldMotion(std::uint64_t vblank, bool continuous)
         auto& motion = ActiveGpu().motion_state.motion;
         static const bool s_trace = []
         {
-            const char* value = core::GetEnv("BOF3_CAMERA_TRACE");
+            const char* value = core::GetEnv("ENHANCED_CAMERA_TRACE");
             return value != nullptr && std::string_view(value) == "1";
         }();
         if (s_trace)

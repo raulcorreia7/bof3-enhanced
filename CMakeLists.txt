@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-port VERSION 0.5.0 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.6.0 LANGUAGES C CXX ASM)
 
 set(BOF3_PACKAGE_VERSION "" CACHE STRING "Optional release version for binaries and package names, including prerelease suffixes")
 set(ENHANCED_DISPLAY_VERSION "${PROJECT_VERSION}")
@@ -33,9 +33,9 @@ option(BOF3_USE_PHYSFS "Use installed PhysFS for AssetSource VFS (falls back to 
 option(BOF3_TRACY "Enable Tracy profiler instrumentation when Tracy is installed" OFF)
 option(BOF3_ENABLE_WUFFS "Enable Wuffs-first image decoding when Wuffs is available" OFF)
 option(BOF3_SAVE_STATES "Build rewind, save-state slots, suspend, crash backup and area autosave" OFF)
-add_compile_definitions(BOF3_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
+add_compile_definitions(ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
 option(BOF3_EXTRA_SCENE_PRESETS "Build extra Atmosphere scene presets (Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening)" OFF)
-add_compile_definitions(BOF3_EXTRA_SCENE_PRESETS=$<BOOL:${BOF3_EXTRA_SCENE_PRESETS}>)
+add_compile_definitions(ENHANCED_EXTRA_SCENE_PRESETS=$<BOOL:${BOF3_EXTRA_SCENE_PRESETS}>)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(BuildInfo)
@@ -53,10 +53,10 @@ option(BOF3_PK4 "Enable read-only PK4 mounts in Enhanced" ${_desktop_mods})
 
 # Desktop engines always load the game layer as a separate shared library (no static fallback).
 # Android/iOS keep static linking because their app bundles package a single native library.
-set(BOF3_SHARED_GAME_MODULE OFF)
+set(ENHANCED_SHARED_GAME_MODULE OFF)
 if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT BOF3_ANDROID_APP AND NOT IOS
    AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$")
-    set(BOF3_SHARED_GAME_MODULE ON)
+    set(ENHANCED_SHARED_GAME_MODULE ON)
 endif()
 include(cmake/GameModule.cmake)
 
@@ -102,19 +102,19 @@ if(BOF3_ENHANCED OR BUILD_TESTING)
         endif()
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/stb_image.h")
-        set(BOF3_STB_IMAGE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
+        set(ENHANCED_STB_IMAGE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
     endif()
     if(BOF3_ENABLE_WUFFS)
         find_path(
-            BOF3_WUFFS_INCLUDE_DIR
+            ENHANCED_WUFFS_INCLUDE_DIR
             NAMES wuffs-v0.4.c
             PATHS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wuffs"
             PATH_SUFFIXES wuffs
         )
-        if(NOT BOF3_WUFFS_INCLUDE_DIR)
+        if(NOT ENHANCED_WUFFS_INCLUDE_DIR)
             message(
                 FATAL_ERROR
-                "BOF3_ENABLE_WUFFS=ON requires wuffs-v0.4.c (place in third_party/wuffs or pass -DBOF3_WUFFS_INCLUDE_DIR=...)"
+                "BOF3_ENABLE_WUFFS=ON requires wuffs-v0.4.c (place in third_party/wuffs or pass -DENHANCED_WUFFS_INCLUDE_DIR=...)"
             )
         endif()
     endif()
@@ -150,8 +150,8 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         if(MINGW)
             # Older MinGW headers only provide MAXDWORD.
             include(CheckCXXSymbolExists)
-            check_cxx_symbol_exists(DWORD_MAX "windows.h" BOF3_HAVE_DWORD_MAX)
-            if(NOT BOF3_HAVE_DWORD_MAX)
+            check_cxx_symbol_exists(DWORD_MAX "windows.h" ENHANCED_HAVE_DWORD_MAX)
+            if(NOT ENHANCED_HAVE_DWORD_MAX)
                 target_compile_definitions(zip PRIVATE DWORD_MAX=MAXDWORD)
             endif()
         endif()
@@ -258,7 +258,7 @@ if(BOF3_RETROACHIEVEMENTS)
     add_subdirectory(src/features/achievements)
     target_sources(bof3_achievements PRIVATE src/features/achievements/probe.cpp)
     target_link_libraries(bof3_achievements PRIVATE bof3_psx bof3_core)
-    target_compile_definitions(bof3_achievements PUBLIC BOF3_RETROACHIEVEMENTS=1)
+    target_compile_definitions(bof3_achievements PUBLIC ENHANCED_RETROACHIEVEMENTS=1)
 endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     add_subdirectory(src/features/mods)
@@ -270,8 +270,8 @@ if(BOF3_RETROACHIEVEMENTS)
         target_link_libraries(bof3_engine PUBLIC bof3_achievements)
     endif()
     if(TARGET bof3_native_bindings)
-        target_compile_definitions(bof3_native_bindings PRIVATE BOF3_RETROACHIEVEMENTS=1)
-        target_compile_definitions(bof3_game PRIVATE BOF3_RETROACHIEVEMENTS=1)
+        target_compile_definitions(bof3_native_bindings PRIVATE ENHANCED_RETROACHIEVEMENTS=1)
+        target_compile_definitions(bof3_game PRIVATE ENHANCED_RETROACHIEVEMENTS=1)
     endif()
 endif()
 
@@ -301,7 +301,7 @@ foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)
     bof3_enable_hot_opt(${_hot_target})
 endforeach()
 
-if(BOF3_SHARED_GAME_MODULE AND NOT MSVC)
+if(ENHANCED_SHARED_GAME_MODULE AND NOT MSVC)
     foreach(_runtime_export_target IN ITEMS bof3_platform bof3_core bof3_psx psyz bof3_machine bof3_sim)
         if(TARGET ${_runtime_export_target})
             target_compile_options(
@@ -332,9 +332,6 @@ add_custom_target(
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/speedrun.py" --decomp "${BOF3_SPEEDRUN_DECOMP_DIR}"
     VERBATIM
 )
-add_custom_target(bof3-classic-speedrun)
-add_dependencies(bof3-classic-speedrun bof3-classic-verify)
-
 # ==============================================================================
 # Packaging (CPack)
 # ==============================================================================

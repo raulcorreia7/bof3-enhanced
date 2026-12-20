@@ -1,13 +1,13 @@
 #include "game/title/enhanced.h"
 
 #include "game/descriptor.h"
-#ifdef BOF3_SCRIPT_BRIDGE
+#ifdef GAME_SCRIPT_BRIDGE
   #include "game/mod_host_adapter.h"
 #endif
 #include "game/emi.h"
 #include "game/qol/desert_directions.h"
 #include "game/save_codec.h"
-#ifdef BOF3_WITH_SIM
+#ifdef ENHANCED_WITH_SIM
   #include "game/sim_setup.h"
 #endif
 #ifdef PORT_TEXT_HOOKS
@@ -33,19 +33,19 @@ void ApplyTitleMenuAction(machine::TitleMenuAction action)
     switch (action)
     {
     case machine::TitleMenuAction::Move:
-        Bof3ApplyTitleMenuAction(BOF3_TITLE_MOVE);
+        Bof3ApplyTitleMenuAction(TITLE_MOVE);
         break;
     case machine::TitleMenuAction::SelectFirst:
-        Bof3ApplyTitleMenuAction(BOF3_TITLE_SELECT_FIRST);
+        Bof3ApplyTitleMenuAction(TITLE_SELECT_FIRST);
         break;
     case machine::TitleMenuAction::SelectLast:
-        Bof3ApplyTitleMenuAction(BOF3_TITLE_SELECT_LAST);
+        Bof3ApplyTitleMenuAction(TITLE_SELECT_LAST);
         break;
     case machine::TitleMenuAction::Confirm:
-        Bof3ApplyTitleMenuAction(BOF3_TITLE_CONFIRM);
+        Bof3ApplyTitleMenuAction(TITLE_CONFIRM);
         break;
     case machine::TitleMenuAction::Cancel:
-        Bof3ApplyTitleMenuAction(BOF3_TITLE_CANCEL);
+        Bof3ApplyTitleMenuAction(TITLE_CANCEL);
         break;
     }
 }
@@ -55,19 +55,19 @@ void ShowTitleSettingsRow(machine::TitleSettingsRow row)
     switch (row)
     {
     case machine::TitleSettingsRow::Hidden:
-        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_HIDDEN);
+        Bof3ShowTitleSettings(TITLE_SETTINGS_HIDDEN);
         break;
     case machine::TitleSettingsRow::Idle:
-        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_IDLE);
+        Bof3ShowTitleSettings(TITLE_SETTINGS_IDLE);
         break;
     case machine::TitleSettingsRow::Lit:
-        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_LIT);
+        Bof3ShowTitleSettings(TITLE_SETTINGS_LIT);
         break;
     case machine::TitleSettingsRow::IdleLocalized:
-        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_IDLE_LOCALIZED);
+        Bof3ShowTitleSettings(TITLE_SETTINGS_IDLE_LOCALIZED);
         break;
     case machine::TitleSettingsRow::LitLocalized:
-        Bof3ShowTitleSettings(BOF3_TITLE_SETTINGS_LIT_LOCALIZED);
+        Bof3ShowTitleSettings(TITLE_SETTINGS_LIT_LOCALIZED);
         break;
     }
 }
@@ -110,7 +110,7 @@ bool BootEnhanced(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 machine::Game EnhancedGame()
 {
     machine::Game game = GameDescriptor();
-#ifdef BOF3_SCRIPT_BRIDGE
+#ifdef GAME_SCRIPT_BRIDGE
     game.scripts = &ScriptServices();
 #endif
     game.resolve_asset = &ResolveEmiAsset;
@@ -122,7 +122,7 @@ machine::Game EnhancedGame()
     game.apply_text_fixes = &ApplyDesertDirections;
     game.ui_skin = &Bof3UISkinProvider();
     ConnectTitleMenu(game);
-#ifdef BOF3_WITH_SIM
+#ifdef ENHANCED_WITH_SIM
     game.sim_setup = SimSetupAdapter();
 #endif
     game.gameplay = GameplayServices();

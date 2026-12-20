@@ -639,7 +639,7 @@ void TestAllowNativeModsTrustGate()
     TestNativeModInvalidDescriptorRunsShutdown(mod_root, native_spec);
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
                                    const modding::v1::NativePluginSpec& native_spec,
                                    const engine::NativeModPolicy& ok_policy, std::string_view sha)
@@ -745,7 +745,7 @@ void TestPk4NativeExtractionAndHardcoreGate()
                                             .hardcore = false};
     std::string error;
     CHECK(!engine::ExtractNativeModFromPk4(bad_sha, ok_policy, error).has_value());
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
     VerifyPk4NativeExtractAndLoad(req, native_spec, ok_policy, sha);
 #else
     (void)native_spec;

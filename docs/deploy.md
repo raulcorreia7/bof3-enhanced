@@ -8,7 +8,7 @@ tune for a Steam Deck or another target without installing a compiler on that ma
 
 A binary built on a newer host fails on SteamOS: SteamOS 3.8 provides glibc 2.41, while a host on
 glibc 2.43 returns `GLIBC_2.43 not found`. Linux release archives target the Ubuntu 24.04 baseline
-(glibc 2.39), so `deploy.sh` runs CMake, CPack and `tools/verify-release.sh` in an Ubuntu 24.04
+(glibc 2.39), so `deploy.sh` runs CMake, CPack and `tools/verify_release.sh` in an Ubuntu 24.04
 Docker image by default. It builds a generic x86-64 Release (`-march=x86-64 -mtune=generic`) and
 keeps ccache in `build/.ccache`. Debug builds use the same image and include symbols.
 
@@ -128,7 +128,7 @@ or other flags in `DEPLOY_ARGS`.
 | ----------- | ---------------------------------------------------------------------------------------------- |
 | `image`     | Rebuilds the container image from the latest 24.04 base and package updates.                   |
 | `build`     | Builds `bof3-enhanced` and `game.so` for debug (default) or release.                           |
-| `package`   | Runs `tools/package.sh`, then `tools/verify-release.sh` on the archive.                        |
+| `package`   | Runs `tools/package.sh`, then `tools/verify_release.sh` on the archive.                        |
 | `sync`      | Verifies the archive, uploads it to a remote temp directory, extracts and copies it in place.  |
 | `update`    | Runs `package` then `sync` without verifying twice.                                            |
 | `run`       | Runs the remote binary in a temp working directory; pass game flags after `--`.                |

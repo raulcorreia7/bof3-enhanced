@@ -11,7 +11,7 @@
 namespace core
 {
 
-// Opt-in TSV trace (CORE_TRACE=path; legacy BOF3_TRACE): monotonic ns, event kind, detail.
+// Opt-in TSV trace (CORE_TRACE=path): monotonic ns, event kind, detail.
 // Events are main-thread only so the audio callback stays allocation-free and lock-free.
 class Trace
 {
@@ -47,10 +47,6 @@ private:
     Trace()
     {
         const char* path = std::getenv("CORE_TRACE");
-        if (path == nullptr || *path == '\0')
-        {
-            path = std::getenv("BOF3_TRACE");
-        }
         if (path != nullptr && *path != '\0')
         {
             m_file = std::fopen(path, "wb");

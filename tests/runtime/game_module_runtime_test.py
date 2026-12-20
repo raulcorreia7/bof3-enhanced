@@ -22,7 +22,7 @@ def run_bin(
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    env.pop("BOF3_GAME_MODULE", None)
+    env.pop("GAME_MODULE_PATH", None)
     env.pop("BOF3_DISC", None)
     if env_override:
         env.update(env_override)
@@ -102,7 +102,7 @@ def main() -> None:
             args.enhanced_bin,
             ["--version"],
             env_override={
-                "BOF3_GAME_MODULE": str(args.enhanced_bin.parent / "missing_game_module_test.bin")
+                "GAME_MODULE_PATH": str(args.enhanced_bin.parent / "missing_game_module_test.bin")
             },
             cwd=cwd,
         )
@@ -114,7 +114,7 @@ def main() -> None:
         bad_abi = run_bin(
             args.enhanced_bin,
             ["--version"],
-            env_override={"BOF3_GAME_MODULE": str(args.bad_abi_module)},
+            env_override={"GAME_MODULE_PATH": str(args.bad_abi_module)},
             cwd=cwd,
         )
         if bad_abi.returncode != 2 or "ABI version mismatch" not in bad_abi.stderr:
@@ -125,7 +125,7 @@ def main() -> None:
         no_entry = run_bin(
             args.enhanced_bin,
             ["--version"],
-            env_override={"BOF3_GAME_MODULE": str(args.no_entry_module)},
+            env_override={"GAME_MODULE_PATH": str(args.no_entry_module)},
             cwd=cwd,
         )
         if no_entry.returncode != 2 or "EngineGameModuleInit" not in no_entry.stderr:

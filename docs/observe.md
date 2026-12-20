@@ -61,15 +61,15 @@ frame for 20 seconds), `3` for a call without a native body, and `4` for a memor
 
 ## Runtime tracing and profiling
 
-Set `CORE_TRACE=/path/to/trace.tsv` (legacy `BOF3_TRACE` is still accepted) to write a TSV event
-stream for both Classic and Enhanced: monotonic nanoseconds, event kind, and detail. Events cover
+Set `CORE_TRACE=/path/to/trace.tsv` to write a TSV event stream for both Classic and Enhanced:
+monotonic nanoseconds, event kind, and detail. Events cover
 tick planning (speed, VBlank count, catch-up and sleep decisions), each VBlank step (simulation
 time, audio factor, ring fill, target latency, DRC ratio, underruns/overruns, device rate), tick
 timings, mode silence/resume, and applied audio/settings parameters. Tracing is off unless the
 variable is set and writes only from the main thread.
 
-Set `CORE_FRAMETIME_LOG=/path/to/frames.csv` (legacy `BOF3_FRAMETIME_LOG` is still accepted) to
-write one row per VBlank-carrying tick. The columns are `vblank`, `presented`, `vblanks`,
+Set `CORE_FRAMETIME_LOG=/path/to/frames.csv` to write one row per VBlank-carrying tick. The columns
+are `vblank`, `presented`, `vblanks`,
 `total_ms`, `present_interval_ms`, `sim_ms`, `input_step_ms`, `draw_ms`, `present_ms`, `pace_ms`,
 `audio_fill_ms`, `audio_underruns`, `audio_overflows`, `batches`, `triangles` and `hazards`. This is
 the diagnostics hook used by `tools/bench.py` for full-run percentiles and over-budget counts; it is

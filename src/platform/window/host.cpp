@@ -1169,8 +1169,9 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     }
     m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
                                                    : core::VideoStandard::Ntsc);
-    RefreshDisplayHzCache(std::chrono::steady_clock::now());
-    out.sim_start = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    RefreshDisplayHzCache(now);
+    out.sim_start = now;
     const std::int64_t dt_ns =
         m_first_frame
             ? m_clock.VBlankDurationNs()

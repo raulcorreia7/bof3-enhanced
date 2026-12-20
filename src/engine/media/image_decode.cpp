@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#ifdef BOF3_ENABLE_WUFFS
+#ifdef ENGINE_ENABLE_WUFFS
   #define WUFFS_IMPLEMENTATION
   #define WUFFS_CONFIG__STATIC_FUNCTIONS
   #define WUFFS_CONFIG__MODULES
@@ -22,7 +22,7 @@
   #include <wuffs-v0.4.c>
 #endif
 
-#ifdef BOF3_HAS_STB_IMAGE
+#ifdef ENGINE_HAS_STB_IMAGE
 extern "C"
 {
     int EngineStbiInfoFromMemory(const unsigned char* buffer, int len, int* x, int* y, int* comp);
@@ -54,7 +54,7 @@ bool DimensionsAllowed(int width, int height, const ImageDecodeLimits& limits) n
     return pixels <= std::numeric_limits<std::size_t>::max() / kRgbaChannels;
 }
 
-#ifdef BOF3_ENABLE_WUFFS
+#ifdef ENGINE_ENABLE_WUFFS
 std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded,
                                            const ImageDecodeLimits& limits)
 {
@@ -118,7 +118,7 @@ std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded
 }
 #endif
 
-#ifdef BOF3_HAS_STB_IMAGE
+#ifdef ENGINE_HAS_STB_IMAGE
 struct StbImageFreer
 {
     void operator()(unsigned char* pixels) const noexcept
@@ -173,9 +173,9 @@ std::optional<DecodedImage> TryDecodeStb(std::span<const std::uint8_t> encoded,
 
 ImageDecoderBackend ActiveImageDecoderBackend() noexcept
 {
-#ifdef BOF3_ENABLE_WUFFS
+#ifdef ENGINE_ENABLE_WUFFS
     return ImageDecoderBackend::Wuffs;
-#elifdef BOF3_HAS_STB_IMAGE
+#elifdef ENGINE_HAS_STB_IMAGE
     return ImageDecoderBackend::StbImage;
 #else
     return ImageDecoderBackend::None;
@@ -189,13 +189,13 @@ std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
     {
         return std::nullopt;
     }
-#ifdef BOF3_ENABLE_WUFFS
+#ifdef ENGINE_ENABLE_WUFFS
     if (auto decoded = TryDecodeWuffs(encoded, limits))
     {
         return decoded;
     }
 #endif
-#ifdef BOF3_HAS_STB_IMAGE
+#ifdef ENGINE_HAS_STB_IMAGE
     return TryDecodeStb(encoded, limits);
 #else
     (void)limits;

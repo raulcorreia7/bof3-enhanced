@@ -156,8 +156,8 @@ class LockstepTest(unittest.TestCase):
             self.assertEqual(exit_code, 0)
 
     @unittest.skipUnless(
-        os.environ.get("BOF3_LATE_RESTORE_BIN"),
-        "set BOF3_LATE_RESTORE_BIN and BOF3_DISC to test late restores",
+        os.environ.get("REFERENCE_LATE_RESTORE_BIN"),
+        "set REFERENCE_LATE_RESTORE_BIN and BOF3_DISC to test late restores",
     )
     def test_late_restore_matches_uninterrupted_run(self) -> None:
         """Check both the boot prefix and the continuation of fresh-process restores."""
@@ -173,7 +173,7 @@ class LockstepTest(unittest.TestCase):
                         "--mode",
                         "save-state",
                         "--port-bin",
-                        os.environ["BOF3_LATE_RESTORE_BIN"],
+                        os.environ["REFERENCE_LATE_RESTORE_BIN"],
                         "--scenario-name",
                         scenario,
                         "--out-dir",

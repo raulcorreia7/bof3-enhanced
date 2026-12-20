@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let path = args[3].replace("{}", &at.text.replace('/', "_"));
                 dump(&machine, &path)?;
                 dump_display(&machine, &path)?;
-                if let Ok(range) = std::env::var("BOF3_RAM") {
+                if let Ok(range) = std::env::var("REFERENCE_RAM") {
                     let (from, len) = range.split_once(':').expect("ADDR:LEN");
                     let from = usize::from_str_radix(from, 16)? & 0x1F_FFFF;
                     let len = usize::from_str_radix(len, 16)?;

@@ -510,16 +510,8 @@ GpuTextureHandle CreateAndUploadUpscaledTexture(SDL_GPUCommandBuffer* cmd, unsig
     return tex;
 }
 
-std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind kind) noexcept
+std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind /*kind*/) noexcept
 {
-    if (kind == UpscalerComputeKind::ScaleFx)
-    {
-        return {frontend::kUpscaleScaleFxCompSpv, frontend::kUpscaleScaleFxCompSpvLen};
-    }
-    if (kind == UpscalerComputeKind::OmniScale)
-    {
-        return {frontend::kUpscaleOmniScaleCompSpv, frontend::kUpscaleOmniScaleCompSpvLen};
-    }
     return {frontend::kUpscaleMmpxCompSpv, frontend::kUpscaleMmpxCompSpvLen};
 }
 
@@ -667,38 +659,6 @@ bool DispatchMmpxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline*
     return true;
 }
 
-bool DispatchScaleFxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,
-                                 SDL_GPUTexture* src_tex, SDL_GPUTexture* out_tex, int src_w,
-                                 int src_h, int scale, const TexWindowParams& twin)
-{
-    if (scale <= kScale4x)
-    {
-        DispatchUpscalePass(cmd, pipe, src_tex, out_tex, MakeComputeUbo(src_w, src_h, scale, twin),
-                            static_cast<unsigned>(src_w), static_cast<unsigned>(src_h));
-        return true;
-    }
-    auto& gpu = ActiveGpu();
-    constexpr SDL_GPUTextureUsageFlags kMidUsage =
-        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
-    const int mid_w = src_w * kScale4x;
-    const int mid_h = src_h * kScale4x;
-    SDL_GPUTexture* mid = EnsureComputeScratchTex(
-        gpu.tex_cache.tex_scale_compute_mid[0], gpu.tex_cache.tex_scale_compute_mid_w[0],
-        gpu.tex_cache.tex_scale_compute_mid_h[0], static_cast<unsigned>(mid_w),
-        static_cast<unsigned>(mid_h), kMidUsage);
-    if (mid == nullptr)
-    {
-        return false;
-    }
-    DispatchUpscalePass(cmd, pipe, src_tex, mid, MakeComputeUbo(src_w, src_h, kScale4x, twin),
-                        static_cast<unsigned>(src_w), static_cast<unsigned>(src_h));
-    const TexWindowParams no_twin{};
-    DispatchUpscalePass(cmd, pipe, mid, out_tex,
-                        MakeComputeUbo(mid_w, mid_h, scale / kScale4x, no_twin),
-                        static_cast<unsigned>(mid_w), static_cast<unsigned>(mid_h));
-    return true;
-}
-
 GpuTextureHandle BuildGpuComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, UpscalerComputeKind kind,
                                                 const TexWindowParams& twin, int src_w, int src_h,
                                                 int scale, std::span<const std::uint32_t> src_px)
@@ -726,21 +686,9 @@ GpuTextureHandle BuildGpuComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, Upsca
     {
         return {};
     }
-    bool ok = false;
-    if (kind == UpscalerComputeKind::OmniScale)
-    {
-        DispatchUpscalePass(cmd, pipe, src_tex, out.Get(),
-                            MakeComputeUbo(src_w, src_h, scale, twin), up_w, up_h);
-        ok = true;
-    }
-    else if (kind == UpscalerComputeKind::Mmpx)
-    {
-        ok = DispatchMmpxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
-    }
-    else if (kind == UpscalerComputeKind::ScaleFx)
-    {
-        ok = DispatchScaleFxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
-    }
+    const bool ok =
+        kind == UpscalerComputeKind::Mmpx &&
+        DispatchMmpxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
     return ok ? std::move(out) : GpuTextureHandle{};
 }
 
@@ -966,12 +914,8 @@ SDL_GPUTexture* ResolveUpscaledTexture(SDL_GPUCommandBuffer*& cmd, bool& cmd_spl
 
 void WarmUpscaleComputePipes()
 {
-    // Compute upscalers are selected at startup; compiling them on first use stalls gameplay.
-    for (const UpscalerComputeKind kind :
-         {UpscalerComputeKind::ScaleFx, UpscalerComputeKind::Mmpx, UpscalerComputeKind::OmniScale})
-    {
-        (void)EnsureUpscaleComputePipe(kind);
-    }
+    // Compile the compute upscaler at startup so first use does not stall gameplay.
+    (void)EnsureUpscaleComputePipe(UpscalerComputeKind::Mmpx);
 }
 
 int NormalizeTextureScale(int scale) noexcept

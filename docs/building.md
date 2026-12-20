@@ -74,7 +74,7 @@ cross-build Linux arm64 and Windows x64 (MinGW or MSVC via Wine) archives on a L
 
 For Linux x64 distribution, build on Ubuntu 24.04 with baseline system libraries. The release
 workflow passes `-march=x86-64 -mtune=generic` for C and C++. Compiler flags cannot lower the
-requirements of prebuilt system archives. `tools/verify-release.sh` rejects ELF notes requiring
+requirements of prebuilt system archives. `tools/verify_release.sh` rejects ELF notes requiring
 x86-64-v2 or newer. Set `BOF3_CHECK_BASELINE_CPU=1` with `qemu-user` installed to smoke-test each
 executable under an emulated x86-64 CPU. The normal graphics and driver checks still apply.
 

@@ -69,8 +69,6 @@ entries=(
     "ui2d.vert:kUI2dVertSpv"
     "ui2d.frag:kUI2dFragSpv"
     "upscale_mmpx.comp:kUpscaleMmpxCompSpv"
-    "upscale_scalefx.comp:kUpscaleScaleFxCompSpv"
-    "upscale_omniscale.comp:kUpscaleOmniScaleCompSpv"
 )
 
 # Compile and optimise shaders in parallel. Each worker owns one output file, so

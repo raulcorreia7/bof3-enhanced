@@ -5,7 +5,7 @@
 #include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
   #include "engine/pack_archive.h"
 #endif
 
@@ -397,7 +397,7 @@ TEST_CASE("flight_recorder: signal crash dump")
 }
 #endif
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 std::string ReadZipEntry(const PackArchive& archive, std::string_view name)
 {
     const auto size = archive.FileSize(name);
@@ -423,7 +423,7 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text)
     CHECK(core::WriteFileAtomic(path, bytes, nullptr));
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 void VerifyShareZipContents(const std::filesystem::path& zip_path)
 {
     const auto archive = PackArchive::Open(zip_path);
@@ -499,7 +499,7 @@ TEST_CASE("flight_recorder: share zip sanitizes and whitelists")
         .crash_root = root.string(),
     };
     const std::filesystem::path zip_path = ShareLatestPendingCrashBundle(root, paths);
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
     CHECK(!zip_path.empty());
     CHECK(std::filesystem::exists(zip_path));
     VerifyShareZipContents(zip_path);
@@ -513,7 +513,7 @@ TEST_CASE("flight_recorder: share zip sanitizes and whitelists")
     std::filesystem::remove_all(root, ec);
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 void CheckCrashResumeZipContents(const std::filesystem::path& zip_out)
 {
     const auto archive = PackArchive::Open(zip_out);
@@ -566,7 +566,7 @@ TEST_CASE("flight_recorder: crash resume zip and dismiss")
         .log_path = root / "bof3.log",
         .backup_state_path = bundle / "snapshot.bin",
     };
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
     CHECK(BuildCrashResumeZip(root, bundle, inputs, &zip_out));
     CHECK(zip_out == root / "crash-20261215-210000.zip");
     CheckCrashResumeZipContents(zip_out);

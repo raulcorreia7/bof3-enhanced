@@ -1,5 +1,5 @@
-#ifndef BOF3_GAME_PARTY_EDITOR_H
-#define BOF3_GAME_PARTY_EDITOR_H
+#ifndef GAME_PARTY_EDITOR_H
+#define GAME_PARTY_EDITOR_H
 
 #include "formulas/calc_rules.h"
 

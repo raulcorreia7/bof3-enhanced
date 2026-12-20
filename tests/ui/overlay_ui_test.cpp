@@ -1801,7 +1801,7 @@ void TestModsMenuNavigation()
     gui.End();
 }
 
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
 void InnSettings(modding::v1::Manifest& info)
 {
     CHECK(AppendSetting(info, R"(key="rules"
@@ -6494,7 +6494,7 @@ void RunCoreOverlayTests()
     TestSaveAlwaysSettleQueueAndCancel();
     TestNavigation();
     TestModsMenuNavigation();
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     TestModSettingsPage();
     TestModPlacementContributions();
 #endif
@@ -7387,10 +7387,6 @@ int main()
     if (const char* dir = std::getenv("TEST_UI_SHOTS"))
     {
         engine::test::TakeScreenshots(dir);
-    }
-    else if (const char* legacy_dir = std::getenv("BOF3_UI_SHOTS"))
-    {
-        engine::test::TakeScreenshots(legacy_dir);
     }
     return engine::test::s_failures == 0 ? 0 : 1;
 }

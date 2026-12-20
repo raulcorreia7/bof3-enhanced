@@ -1,7 +1,7 @@
 # PGXP Spike Report: Subpixel Geometry Precision & Perspective-Correct Texturing
 
-**Current implementation.** Enhanced enables `video.precise_geometry` by default. Vanilla and the
-Faithful preset disable it. The native GTE wrapper tracks projected position, depth and input
+**Current implementation.** Enhanced enables `video.precise_geometry` by default. Vanilla
+disables it. The native GTE wrapper tracks projected position, depth and input
 coordinates alongside RTPS and RTPT. The game adapter binds these results to the two buffers of
 terrain and wall packets. The renderer verifies all four packed coordinates before drawing a scaled
 quad with perspective-correct UVs. Canonical VRAM, game-visible registers and untracked packets

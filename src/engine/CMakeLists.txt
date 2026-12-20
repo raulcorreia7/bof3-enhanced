@@ -48,7 +48,6 @@ set(_engine_headers
     media/image_decode.h
     media/opening.h
     media/texture_decode_cache.h
-    media/texture_file.h
     media/textures.h
     native_mod_loader.h
     pack_archive.h
@@ -105,15 +104,15 @@ if(ENHANCED_HAS_PHYSFS)
         target_link_libraries(bof3_engine PRIVATE "${PHYSFS_LIBRARY}")
         target_include_directories(bof3_engine SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
     endif()
-    target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_PHYSFS=1)
+    target_compile_definitions(bof3_engine PRIVATE ENGINE_HAS_PHYSFS=1)
 endif()
 if(TARGET bof3_stb_image)
     target_link_libraries(bof3_engine PRIVATE bof3_stb_image)
-    target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_STB_IMAGE=1)
+    target_compile_definitions(bof3_engine PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
 if(BOF3_ENABLE_WUFFS)
-    target_include_directories(bof3_engine SYSTEM PRIVATE "${BOF3_WUFFS_INCLUDE_DIR}")
-    target_compile_definitions(bof3_engine PRIVATE BOF3_ENABLE_WUFFS=1)
+    target_include_directories(bof3_engine SYSTEM PRIVATE "${ENHANCED_WUFFS_INCLUDE_DIR}")
+    target_compile_definitions(bof3_engine PRIVATE ENGINE_ENABLE_WUFFS=1)
 endif()
 target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -121,7 +120,7 @@ set_source_files_properties(
     diagnostics/build_info.cpp
     PROPERTIES
         COMPILE_DEFINITIONS
-            "BOF3_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";BOF3_GIT_COMMIT=\"${BOF3_GIT_COMMIT}\";BOF3_GIT_COMMIT_FULL=\"${BOF3_GIT_COMMIT_FULL}\";BOF3_BUILD_TYPE=\"${BOF3_BUILD_TYPE_EXPR}\";BOF3_COMPILER=\"${BOF3_COMPILER_STRING}\";BOF3_BUILD_TARGET=\"${BOF3_BUILD_TARGET}\""
+            "ENHANCED_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";ENHANCED_GIT_COMMIT=\"${ENHANCED_GIT_COMMIT}\";ENHANCED_GIT_COMMIT_FULL=\"${ENHANCED_GIT_COMMIT_FULL}\";ENHANCED_BUILD_TYPE=\"${ENHANCED_BUILD_TYPE_EXPR}\";ENHANCED_COMPILER=\"${ENHANCED_COMPILER_STRING}\";ENHANCED_BUILD_TARGET=\"${ENHANCED_BUILD_TARGET}\""
 )
 if(ENHANCED_HAS_SDL)
     target_link_libraries(
@@ -159,15 +158,15 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
         if(BOF3_TEXTURE_PACK)
             target_sources(bof3_engine PRIVATE media/textures.cpp)
-            target_compile_definitions(bof3_engine PUBLIC BOF3_TEXTURE_PACK=1)
+            target_compile_definitions(bof3_engine PUBLIC ENGINE_TEXTURE_PACK=1)
         endif()
-        target_compile_definitions(bof3_engine PUBLIC BOF3_MOD_MANAGER=1)
+        target_compile_definitions(bof3_engine PUBLIC ENGINE_MOD_MANAGER=1)
     endif()
     target_link_libraries(bof3_engine PRIVATE libzip::zip)
     if(TARGET ZLIB::ZLIB)
         target_link_libraries(bof3_engine PRIVATE ZLIB::ZLIB)
     endif()
-    target_compile_definitions(bof3_engine PUBLIC BOF3_PK4=1)
+    target_compile_definitions(bof3_engine PUBLIC ENHANCED_PK4=1)
     install(FILES "${PROJECT_SOURCE_DIR}/docs/packs.md" "${PROJECT_SOURCE_DIR}/docs/localization.md"
         DESTINATION docs COMPONENT enhanced)
     if(libzip_SOURCE_DIR)

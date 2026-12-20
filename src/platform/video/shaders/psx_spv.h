@@ -67,8 +67,4 @@ extern const std::uint8_t kUI2dFragSpv[];
 extern const std::size_t kUI2dFragSpvLen;
 extern const std::uint8_t kUpscaleMmpxCompSpv[];
 extern const std::size_t kUpscaleMmpxCompSpvLen;
-extern const std::uint8_t kUpscaleScaleFxCompSpv[];
-extern const std::size_t kUpscaleScaleFxCompSpvLen;
-extern const std::uint8_t kUpscaleOmniScaleCompSpv[];
-extern const std::size_t kUpscaleOmniScaleCompSpvLen;
 }

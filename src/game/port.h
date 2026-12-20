@@ -1,5 +1,5 @@
-#ifndef BOF3_PORT_H
-#define BOF3_PORT_H
+#ifndef GAME_PORT_H
+#define GAME_PORT_H
 
 #include <_abi.h>
 #include <_backend.h>

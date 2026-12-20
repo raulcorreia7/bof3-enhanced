@@ -127,7 +127,7 @@ else()
         -fno-omit-frame-pointer
         -ffunction-sections
         -fdata-sections
-        $<IF:$<BOOL:$<TARGET_PROPERTY:BOF3_EXPORT_SYMBOLS>>,-fvisibility=default,-fvisibility=hidden>
+        $<IF:$<BOOL:$<TARGET_PROPERTY:ENHANCED_EXPORT_SYMBOLS>>,-fvisibility=default,-fvisibility=hidden>
     )
     if(NOT BOF3_PORT_ARCH STREQUAL "")
         list(APPEND _bof3_port_rel_flags "-march=${BOF3_PORT_ARCH}")
@@ -190,7 +190,7 @@ function(bof3_enable_hot_opt target)
             -fno-omit-frame-pointer
             -ffunction-sections
             -fdata-sections
-            $<IF:$<BOOL:$<TARGET_PROPERTY:BOF3_EXPORT_SYMBOLS>>,-fvisibility=default,-fvisibility=hidden>
+            $<IF:$<BOOL:$<TARGET_PROPERTY:ENHANCED_EXPORT_SYMBOLS>>,-fvisibility=default,-fvisibility=hidden>
             -fno-semantic-interposition
         )
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

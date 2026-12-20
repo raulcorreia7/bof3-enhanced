@@ -5,7 +5,7 @@
 #include "platform/video/video.h"
 #include "runtime/game_module.h"
 
-#ifdef BOF3_SHARED_GAME_MODULE
+#ifdef ENHANCED_SHARED_GAME_MODULE
   #include "base/os.h"
   #include "platform/window/shared_library.h"
   #include "runtime/game_module_loader.h"
@@ -33,7 +33,7 @@ machine::FieldCameraHost MakeFieldCameraHost() noexcept
     };
 }
 
-#ifdef BOF3_SHARED_GAME_MODULE
+#ifdef ENHANCED_SHARED_GAME_MODULE
 bool ConsumeGameModuleValue(std::string_view value, std::filesystem::path& out_path,
                             std::string& error_out)
 {
@@ -84,7 +84,7 @@ bool ExtractGameModuleArg(int argc, char** argv, std::filesystem::path& out_path
 #endif
 }
 
-#ifdef BOF3_ANDROID_APP
+#ifdef ENHANCED_ANDROID_APP
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv)
 #else
 int main(int argc, char** argv)
@@ -93,7 +93,7 @@ int main(int argc, char** argv)
     Psx_SndRegisterEventCallbacks();
     psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
                              &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
-#ifdef BOF3_SHARED_GAME_MODULE
+#ifdef ENHANCED_SHARED_GAME_MODULE
     std::filesystem::path executable = core::MainExecutablePath();
     if (executable.empty() && argc > 0 && argv != nullptr && argv[0] != nullptr)
     {

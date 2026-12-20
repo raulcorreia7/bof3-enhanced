@@ -17,7 +17,7 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
   #include <zip.h>
 #endif
 
@@ -298,7 +298,7 @@ std::size_t SymbolizePendingCrashBundles(const std::filesystem::path& crash_root
 
 namespace
 {
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 constexpr std::array<std::string_view, 3> kShareTextWhitelist = {
     "backtrace.txt",
     "input.txt",
@@ -593,7 +593,7 @@ bool IsRegularNonSymlink(const std::filesystem::path& path) noexcept
     return !ec && std::filesystem::is_regular_file(st);
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 bool PopulateShareZipEntries(zip_t* archive, const std::filesystem::path& bundle_dir,
                              const CrashSharePaths& resolved, std::vector<std::string>& storage)
 {
@@ -651,7 +651,7 @@ bool IsPendingCrashBundle(const std::filesystem::path& bundle_path) noexcept
 bool BuildCrashShareZip(const std::filesystem::path& bundle_dir, const CrashSharePaths& paths,
                         std::filesystem::path* out_zip)
 {
-#ifndef BOF3_PK4
+#ifndef ENHANCED_PK4
     (void)bundle_dir;
     (void)paths;
     (void)out_zip;
@@ -729,7 +729,7 @@ std::filesystem::path ShareLatestPendingCrashBundle(const std::filesystem::path&
 namespace
 {
 constexpr std::string_view kDismissedMarker = ".dismissed";
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 constexpr std::size_t kCrashLogTailBytes = 64UZ * 1024UZ;
 constexpr std::size_t kCrashTimestampBuf = 32UZ;
 constexpr int kCrashTmYearBase = 1900;
@@ -780,7 +780,7 @@ std::optional<std::string> ReadRegularText(const std::filesystem::path& path,
     return std::string(reinterpret_cast<const char*>(bytes->data() + start), bytes->size() - start);
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 std::string BuildCrashInfoText(const std::filesystem::path& bundle_dir)
 {
     std::string info;
@@ -852,7 +852,7 @@ std::filesystem::path PickResumeState(const std::filesystem::path& bundle_dir,
     return IsRegularNonSymlink(snap) ? snap : std::filesystem::path{};
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 bool AddOptionalZipFile(zip_t* archive, const char* entry_name, const std::filesystem::path& path,
                         std::size_t tail_limit, std::vector<std::string>& storage)
 {
@@ -893,7 +893,7 @@ bool BuildCrashResumeZip(const std::filesystem::path& crash_root,
                          const std::filesystem::path& bundle_dir, const CrashBundleInputs& inputs,
                          std::filesystem::path* out_zip)
 {
-#ifndef BOF3_PK4
+#ifndef ENHANCED_PK4
     (void)crash_root;
     (void)bundle_dir;
     (void)inputs;

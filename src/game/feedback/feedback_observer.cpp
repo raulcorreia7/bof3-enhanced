@@ -13,14 +13,13 @@ namespace game
 namespace
 {
 
-static_assert(static_cast<int>(machine::FeedbackCategory::Combat) == BOF3_FB_CAT_COMBAT);
-static_assert(static_cast<int>(machine::FeedbackCategory::Field) == BOF3_FB_CAT_FIELD);
-static_assert(static_cast<int>(machine::FeedbackCategory::Minigame) == BOF3_FB_CAT_MINIGAME);
-static_assert(static_cast<int>(machine::FeedbackCategory::MenuUI) == BOF3_FB_CAT_MENU_UI);
-static_assert(static_cast<int>(machine::FeedbackCategory::Mod) == BOF3_FB_CAT_MOD);
-static_assert(static_cast<int>(machine::FeedbackCueId::Count) == BOF3_FB_CUE_COUNT);
-static_assert(static_cast<int>(machine::FeedbackCueId::UiMasterEnroll) ==
-              BOF3_FB_CUE_UI_MASTER_ENROLL);
+static_assert(static_cast<int>(machine::FeedbackCategory::Combat) == FB_CAT_COMBAT);
+static_assert(static_cast<int>(machine::FeedbackCategory::Field) == FB_CAT_FIELD);
+static_assert(static_cast<int>(machine::FeedbackCategory::Minigame) == FB_CAT_MINIGAME);
+static_assert(static_cast<int>(machine::FeedbackCategory::MenuUI) == FB_CAT_MENU_UI);
+static_assert(static_cast<int>(machine::FeedbackCategory::Mod) == FB_CAT_MOD);
+static_assert(static_cast<int>(machine::FeedbackCueId::Count) == FB_CUE_COUNT);
+static_assert(static_cast<int>(machine::FeedbackCueId::UiMasterEnroll) == FB_CUE_UI_MASTER_ENROLL);
 
 std::int64_t ObserverValue(int id, std::int64_t value, std::va_list context)
 {

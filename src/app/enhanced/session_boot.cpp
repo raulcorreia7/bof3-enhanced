@@ -18,13 +18,13 @@
 #include "engine/perf_loading.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
   #include "engine/media/opening.h"
   #include "features/mods/mod_manager.h"
   #include "features/mods/mod_store.h"
   #include "features/mods/v1/manifest.h"
 #endif
-#ifdef BOF3_TEXTURE_PACK
+#ifdef ENGINE_TEXTURE_PACK
   #include "engine/media/textures.h"
 #endif
 #include "engine/diagnostics/metrics.h"
@@ -32,7 +32,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
   #include "engine/update.h"
   #include "engine/update_worker.h"
   #include "platform/window/update_process.h"
@@ -419,7 +419,7 @@ std::string SimulationRules(const Session& app)
     {
         rules += " assets=" + app.asset_fingerprint;
     }
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     if (const std::string mods = app.mods.ActiveModSetToken(); !mods.empty())
     {
         rules += " mods=" + mods;
@@ -445,7 +445,7 @@ SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app)
         .disc_sha256 = app.disc_sha256,
         .toggles_digest = ComputeTogglesDigest(SimulationRules(app)),
     };
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     const std::string manifest = app.mods.Manifest();
     std::size_t pos = 0U;
     while (pos < manifest.size())
@@ -475,7 +475,7 @@ void ApplySessionRules(const Session& app)
         const bool strict_replay =
             !app.options.input_script.empty() || !app.options.record_input.empty();
         bool has_mods = false;
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
         has_mods = !app.mods.ActiveModSetToken().empty();
 #endif
         app.machine->SetSnapshotRules((strict_replay || has_mods) ? SimulationRules(app)
@@ -502,7 +502,7 @@ void OnOverlaySettingsChanged(Session& app)
     }
     app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
     app.cheats.SetHardcoreLocked(locked);
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     app.mods.SetAllowNativeMods((app.options.allow_native_mods || app.settings.allow_native_mods) &&
                                 !locked);
 #endif
@@ -513,7 +513,7 @@ void OnOverlaySettingsChanged(Session& app)
     SyncMemCardSelection(app);
 }
 
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
 std::string SaveModSelection(const Session& app)
 {
     auto manifest = app.mods.Manifest();
@@ -525,7 +525,7 @@ std::string SaveModSelection(const Session& app)
 }
 #endif
 
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
 std::string FindInstalledModVersion(const ModManager& mods, std::string_view id)
 {
     for (const InstalledMod& item : mods.Items())
@@ -698,7 +698,7 @@ void ConnectMods(OverlayConfig& config, Session& app)
         {
             return false;
         }
-  #ifdef BOF3_TEXTURE_PACK
+  #ifdef ENGINE_TEXTURE_PACK
         frontend::SetTextureModPacks(app.mods.TexturePackPaths());
   #endif
         return true;
@@ -731,7 +731,7 @@ bool SaveSuspendNow(Session& app)
     return WriteSnapshotBytes(path, std::move(bytes));
 }
 
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
 UpdateUIPhase MapUpdateWorkerPhase(engine::UpdatePhase phase)
 {
     switch (phase)
@@ -995,10 +995,10 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
     };
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     ConnectMods(config, app);
 #endif
-#ifdef BOF3_MOD_STORE_HTTP
+#ifdef ENGINE_MOD_STORE_HTTP
     ConnectUpdates(config, app);
 #endif
     return config;
@@ -1096,7 +1096,7 @@ std::filesystem::path WriteCrashRecoveryZip(const Session& app,
         .log_path = core::Log::Path(),
         .backup_state_path = resume_path,
     };
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     inputs.mods_enabled_path = app.mods.SelectionPath();
 #endif
     std::filesystem::path resume_zip;
@@ -1587,7 +1587,7 @@ static void LoadLaunchSettings(Session& app, const machine::Game& game,
                                              settings_dir.empty() ? exe_dir : settings_dir);
 }
 
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
 static bool MountSessionAssets(Session& app, std::unique_ptr<psx::IDiscSource>& disc)
 {
     if (app.options.vanilla || app.options.asset_pack.empty())
@@ -1620,7 +1620,7 @@ void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const m
         {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
 
     auto vfs = std::make_shared<AssetSource>();
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     std::vector<std::filesystem::path> enabled_packs;
     enabled_packs.reserve(app.mods.Items().size());
     for (const auto& item : app.mods.Items())
@@ -1685,7 +1685,7 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         core::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
                         app.settings_file.string());
     }
-#ifdef BOF3_PK4
+#ifdef ENHANCED_PK4
     if (!MountSessionAssets(app, disc))
     {
         return nullptr;
@@ -1853,7 +1853,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     return true;
 }
 
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
 static void InstallOpeningFromMods(const Session& app, bool buffered)
 {
     AssetSource mod_assets;
@@ -1902,8 +1902,8 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-#ifdef BOF3_MOD_MANAGER
-  #ifdef BOF3_TEXTURE_PACK
+#ifdef ENGINE_MOD_MANAGER
+  #ifdef ENGINE_TEXTURE_PACK
     if (!InstallTextures(app.options, &app.settings, &app.disk_worker, app.mods.TexturePackPaths()))
     {
         return false;
@@ -2083,7 +2083,7 @@ void SyncSessionAssistPolicy(Session& app)
         return;
     }
     app.ra_hardcore_enforced = hardcore;
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     app.mods.SetHardcore(hardcore);
     if (hardcore)
     {

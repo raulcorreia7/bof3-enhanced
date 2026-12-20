@@ -3207,22 +3207,15 @@ void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& 
     int h_4x = 0;
     std::vector<std::uint8_t> vram_4x;
     std::vector<std::uint8_t> gpu_4x;
-    for (const auto algo :
-         {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::Mmpx,
-          frontend::TextureScaleAlgo::ScaleFx, frontend::TextureScaleAlgo::Hqx,
-          frontend::TextureScaleAlgo::OmniScale, frontend::TextureScaleAlgo::Adaptive})
+    frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+    for (const int scale : {2, 4, 8, 16})
     {
-        frontend::SetTextureScaleAlgo(static_cast<int>(algo));
-        for (const int scale : {2, 4, 8, 16})
-        {
-            frontend::SetTextureScale(scale);
-            EmitTexScaleDiagSprite(clut_a);
-            CHECK(CaptureFrameVec(w_4x, h_4x) != rgb_off);
-            CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
-            CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
-        }
+        frontend::SetTextureScale(scale);
+        EmitTexScaleDiagSprite(clut_a);
+        CHECK(CaptureFrameVec(w_4x, h_4x) != rgb_off);
+        CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+        CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
     }
-    frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Xbrz));
 }
 
 void TestTextureScalingCacheAndInvariance()
@@ -3304,48 +3297,6 @@ void TestShadowHashInvalidation()
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
     CHECK(capture(clut_a) == original);
     frontend::SetTextureScale(0);
-}
-
-void TestExtendedTexScaleAlgorithms()
-{
-    constexpr int kW = 8;
-    constexpr int kH = 8;
-    std::vector<std::uint32_t> src(static_cast<std::size_t>(kW) * kH, 0U);
-    for (int y = 0; y < kH; ++y)
-    {
-        for (int x = 0; x < kW; ++x)
-        {
-            if (x == y)
-            {
-                src[GridIdx(x, y, kW)] = 0xFF20E040U;
-            }
-            else if (x > y)
-            {
-                src[GridIdx(x, y, kW)] = 0x00E04020U;
-            }
-        }
-    }
-    const frontend::TexWindowParams no_twin{};
-    std::array<std::vector<std::uint32_t>, 4> out2{};
-    std::array<std::vector<std::uint32_t>, 4> out4{};
-    for (int a = 0; a < 4; ++a)
-    {
-        const auto algo = static_cast<frontend::TextureScaleAlgo>(a);
-        const auto w2 = static_cast<std::size_t>(kW) * 2U;
-        const auto h2 = static_cast<std::size_t>(kH) * 2U;
-        const auto w4 = static_cast<std::size_t>(kW) * 4U;
-        const auto h4 = static_cast<std::size_t>(kH) * 4U;
-        out2[static_cast<std::size_t>(a)].assign(w2 * h2, 0U);
-        out4[static_cast<std::size_t>(a)].assign(w4 * h4, 0U);
-        frontend::UpscaleTextureRgba(src, kW, kH, 2, no_twin, out2[static_cast<std::size_t>(a)],
-                                     algo);
-        frontend::UpscaleTextureRgba(src, kW, kH, 4, no_twin, out4[static_cast<std::size_t>(a)],
-                                     algo);
-        CHECK(out2[static_cast<std::size_t>(a)][GridIdx(0, (kH * 2) - 1, kW * 2)] == 0U);
-        CHECK(out4[static_cast<std::size_t>(a)][GridIdx(0, (kH * 4) - 1, kW * 4)] == 0U);
-    }
-    CHECK(out2[0] != out2[1] && out2[1] != out2[2] && out2[1] != out2[3]);
-    CHECK(out4[0] != out4[1] && out4[1] != out4[2] && out4[2] != out4[3]);
 }
 
 void TestGlowPalette()
@@ -4243,18 +4194,13 @@ void TestSpriteAtlasIsolation()
     for (const int scale : {2, 4})
     {
         frontend::SetTextureScale(scale);
-        for (const auto algo :
-             {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::Mmpx,
-              frontend::TextureScaleAlgo::ScaleFx, frontend::TextureScaleAlgo::Hqx})
+        frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+        const auto sprite = CaptureSpriteAtlas(3U);
+        CHECK(!sprite.empty() && CaptureSpriteAtlas(4U) == sprite);
+        for (const int growth : {-1, 1})
         {
-            frontend::SetTextureScaleAlgo(static_cast<int>(algo));
-            const auto sprite = CaptureSpriteAtlas(3U);
-            CHECK(!sprite.empty() && CaptureSpriteAtlas(4U) == sprite);
-            for (const int growth : {-1, 1})
-            {
-                const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
-                CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
-            }
+            const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
+            CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
         }
     }
     frontend::SetTextureScale(0);
@@ -4267,7 +4213,6 @@ void TestTexUpscaleTransparentAndEdgeRules()
     constexpr std::size_t kOut2Pixels = static_cast<std::size_t>(kSize) * 2U * kSize * 2U;
     constexpr std::uint32_t kBrown = 0x00284068U;
     constexpr std::uint32_t kCyan = 0x00E0E020U;
-    constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
     const frontend::TexWindowParams no_twin{};
 
     std::vector<std::uint32_t> src(static_cast<std::size_t>(kSize) * kSize, 0U);
@@ -4275,26 +4220,9 @@ void TestTexUpscaleTransparentAndEdgeRules()
     src[GridIdx(2, 3, kSize)] = kCyan;
     src[GridIdx(3, 3, kSize)] = kBrown;
     std::vector<std::uint32_t> dst(kOut2Pixels, 0U);
-    for (const frontend::TextureScaleAlgo algo :
-         {frontend::TextureScaleAlgo::Xbrz, frontend::TextureScaleAlgo::ScaleFx,
-          frontend::TextureScaleAlgo::OmniScale})
-    {
-        frontend::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst, algo);
-        CHECK(dst[GridIdx(5, 5, kSize * 2)] == 0U);
-    }
-
-    std::vector<std::uint32_t> edge(static_cast<std::size_t>(kSize) * kSize, kOpaqueBlack);
-    for (int y = 0; y < kSize; ++y)
-    {
-        for (int x = 3; x < kSize; ++x)
-        {
-            edge[GridIdx(x, y, kSize)] = kBrown;
-        }
-    }
-    frontend::UpscaleTextureRgba(edge, kSize, kSize, 2, no_twin, dst,
-                                 frontend::TextureScaleAlgo::Hqx);
-    CHECK(dst[GridIdx(5, 4, kSize * 2)] == kOpaqueBlack);
-    CHECK(dst[GridIdx(5, 5, kSize * 2)] == kOpaqueBlack);
+    frontend::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst,
+                                 frontend::TextureScaleAlgo::Mmpx);
+    CHECK(dst[GridIdx(5, 5, kSize * 2)] == 0U);
 }
 
 void TestForcedDitherSkipsRects()
@@ -4949,8 +4877,7 @@ void TestGpuComputeUpscalersMatchCpu()
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
-    for (const auto algo : {frontend::TextureScaleAlgo::Mmpx, frontend::TextureScaleAlgo::ScaleFx,
-                            frontend::TextureScaleAlgo::OmniScale})
+    for (const auto algo : {frontend::TextureScaleAlgo::Mmpx})
     {
         const frontend::ITextureUpscaler* default_impl = frontend::FindTextureUpscaler(algo);
         CHECK(default_impl != nullptr &&
@@ -5327,7 +5254,6 @@ void TestPresentationPipeline()
     TestTexUpscaleAlgorithm();
     TestTextureScalingCacheAndInvariance();
     TestShadowHashInvalidation();
-    TestExtendedTexScaleAlgorithms();
     TestExtendedOutputAndPostMethods();
     TestSceneLighting();
     TestSelectiveGlow();

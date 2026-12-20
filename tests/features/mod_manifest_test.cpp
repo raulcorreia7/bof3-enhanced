@@ -5,7 +5,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
   #include "features/mods/script_session.h"
 #endif
 
@@ -202,7 +202,7 @@ TEST_CASE("mod_manifest: replay header and rumble scaling")
         CHECK(opts.mod_ids[0] == "battle-chain");
     }
 
-#ifdef BOF3_MOD_MANAGER
+#ifdef ENGINE_MOD_MANAGER
     const RumbleOutput off = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 0, false);
     CHECK(off.low == 0U);
     CHECK(off.high == 0U);
