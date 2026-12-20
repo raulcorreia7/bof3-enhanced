@@ -408,7 +408,7 @@ fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 
 fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([qol] fast_cd_load)
 battle_fast_forward = false  # Speed up simulation automatically while in battle
-loading_turbo = true  # Speed up area and battle loading screens automatically
+loading_turbo = false  # Speed up area and battle loading screens automatically
 asset_cache = true  # Cache decompressed EMI/VFS entries in a bounded LRU with background prefetch
 async_texture_decode = true  # Decode mod replacement textures off-thread into a bounded LRU cache
 
