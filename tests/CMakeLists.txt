@@ -175,7 +175,11 @@ if(ENHANCED_HAS_SDL)
         bof3_add_test(text_hooks_test game/text_hooks_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
         target_include_directories(text_hooks_test PRIVATE "${_bof3_decomp_resolved}/include")
         bof3_add_test(hook_order_test game/hook_order_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
-        bof3_add_test(hook_unblock_seams_test game/hook_unblock_seams_test.cpp LIBS bof3_game modding ${_engine_psx_link} SDL3::SDL3)
+        bof3_add_test(
+            hook_unblock_seams_test
+            game/hook_unblock_seams_test.cpp
+            LIBS bof3_game bof3_code bof3_title_menu bof3_game_cheats modding ${_engine_psx_link} SDL3::SDL3
+        )
     endif()
     if(TARGET bof3_frontend)
         bof3_add_test(bundled_packs_test platform/bundled_packs_test.cpp LIBS bof3_frontend)

@@ -365,54 +365,39 @@ int CModHostAdapter::OnToggle(void* context, const ModHook* hook)
 
 namespace
 {
-std::string_view TableApiForHookBaseName(std::string_view name) noexcept
+struct TableBase
 {
-    if (name == "items")
-    {
-        return "data.items";
-    }
-    if (name == "vital_items")
-    {
-        return "data.vital_items";
-    }
-    if (name == "weapons")
-    {
-        return "data.weapons";
-    }
-    if (name == "armors")
-    {
-        return "data.armors";
-    }
-    if (name == "accessories")
-    {
-        return "data.accessories";
-    }
-    if (name == "spells")
-    {
-        return "data.abilities";
-    }
-    if (name == "shops")
-    {
-        return "data.shop_stocks";
-    }
-    if (name == "level_growth")
-    {
-        return "data.level_growths";
-    }
-    if (name == "master_modifiers")
-    {
-        return "data.master_modifiers";
-    }
-    return {};
-}
+    std::string_view name;
+    const ModTable* table;
+};
 
-const DataTable* FindDataTableByApi(std::string_view table_api) noexcept
+constexpr std::string_view kDataPrefix = "data.";
+constexpr auto kTableBases = []
 {
+    constexpr auto kIsData = [](const ModTable& table)
+    { return std::string_view(table.api).starts_with(kDataPrefix); };
+    std::array<TableBase, std::ranges::count_if(kModTables, kIsData)> bindings{};
+    std::size_t index = 0;
     for (const ModTable& table : kModTables)
     {
-        if (table.api == table_api)
+        if (kIsData(table))
         {
-            return DataTables_Find(table.row);
+            // Only the native spells hook differs from its generated data API suffix.
+            const std::string_view api(table.api);
+            const auto name = api.substr(kDataPrefix.size());
+            bindings[index++] = {name == "abilities" ? "spells" : name, &table};
+        }
+    }
+    return bindings;
+}();
+
+const ModTable* TableForHookBaseName(std::string_view name) noexcept
+{
+    for (const auto& binding : kTableBases)
+    {
+        if (binding.name == name)
+        {
+            return binding.table;
         }
     }
     return nullptr;
@@ -473,10 +458,13 @@ void* CModHostAdapter::OnTableBase(void* context, const char* name,
     {
         return cached->second.empty() ? fallback : cached->second.data();
     }
-    const std::string_view table_api = TableApiForHookBaseName(key);
-    const auto rows = table_api.empty() ? std::span<const modding::v1::RowOverride>{}
-                                        : self.m_runtime.Rows(table_api);
-    const DataTable* dt = rows.empty() ? nullptr : FindDataTableByApi(table_api);
+    const ModTable* table = TableForHookBaseName(key);
+    if (table == nullptr)
+    {
+        return fallback;
+    }
+    const auto rows = self.m_runtime.Rows(table->api);
+    const DataTable* dt = rows.empty() ? nullptr : DataTables_Find(table->row);
     if (dt == nullptr || dt->size == 0U || dt->base == nullptr)
     {
         return fallback;
