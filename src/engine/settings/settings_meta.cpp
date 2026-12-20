@@ -36,7 +36,7 @@ constexpr SettingMetadata kMeta[] = {
      false, false},
     {"qol.fast_forward_mode", "gameplay.speed", "Fast-Forward", 10, "", "", "hold toggle ff", "",
      false, false, false, false},
-    {"qol.battle_fast_forward", "gameplay.speed", "Fast-Forward", 20, "", "", "battle speed", "",
+    {"qol.battle_fast_forward", "gameplay", "General", 25, "", "", "battle speed auto battle", "",
      false, false, false, false},
     {"qol.fast_cd_load", "gameplay.speed", "Loading", 30, "", "", "disc load fast cd", "", false,
      false, false, false},

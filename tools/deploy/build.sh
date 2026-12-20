@@ -58,6 +58,9 @@ build_in_container() {
             if [[ ${BOF3_DEPLOY_NO_LTO:-0} == 1 ]]; then
                 configure+=(-DBOF3_LTO=OFF)
             fi
+            if [[ ${BOF3_DEPLOY_SYMBOLS:-0} == 1 ]]; then
+                configure+=("-DCMAKE_C_FLAGS_RELEASE=-O2 -g -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -g -DNDEBUG")
+            fi
             ;;
         linux-arm64)
             printf 'Building %s Linux arm64 (aarch64 cross) in %s...\n' "$variant" "$CONTAINER"
@@ -125,6 +128,17 @@ build_in_container() {
     script+="  $(quote_command "${configure[@]}")"$'\n'
     script+="fi"$'\n'
     script+="$(quote_command "${build_cmd[@]}")"
+    if [[ ${BOF3_DEPLOY_SYMBOLS:-0} == 1 && $variant == release && $PLATFORM == linux-* ]]; then
+        script+=$'\nmkdir -p '"$(printf '%q' "$rel/dist")"$'\n'
+        script+=$'for b in bof3-enhanced game.so; do\n'
+        script+=$'  p='"$(printf '%q' "$rel/bin/")"'$b\n'
+        script+=$'  if [[ -f "$p" ]]; then\n'
+        script+=$'    objcopy --only-keep-debug "$p" '"$(printf '%q' "$rel/dist/")"'${b}.debug\n'
+        script+=$'    objcopy --strip-debug "$p"\n'
+        script+=$'    objcopy --add-gnu-debuglink='"$(printf '%q' "$rel/dist/")"'${b}.debug "$p" 2>/dev/null || true\n'
+        script+=$'  fi\n'
+        script+=$'done'
+    fi
     run_docker "$script" || die "build failed in $CONTAINER"
 }
 
