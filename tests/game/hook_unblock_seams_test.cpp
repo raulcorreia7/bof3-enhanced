@@ -1,13 +1,17 @@
 #include "game/hooks.h"
+#include "game/mod_host_adapter.h"
 
 #include "features/mods/v1/runtime.h"
 #include "features/mods/v1/vm.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <source_location>
+#include <string>
 #include <string_view>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -135,6 +139,76 @@ void TestTableBaseAndVanillaBypass()
     game::ClearHookTableBase("items");
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     game::ClearAllUnblockHooks();
+}
+
+void TestGeneratedRowBindings()
+{
+    const auto specs = game::CModHostAdapter::BuildSpecs();
+    modding::v1::CModRuntime runtime;
+    std::string script;
+    for (const auto& spec : specs)
+    {
+        if (spec.kind == modding::v1::HookKind::Table && spec.api.starts_with("data."))
+        {
+            // A one-item shop is valid with the same leading marker as the other tables.
+            script += std::format(
+                "data.override('{}', {}, string.char(1)..string.rep(string.char(0), {}))\n",
+                spec.api, spec.row_count, spec.row_size - 1U);
+        }
+    }
+    const auto loaded = runtime.AddMod(
+        {.id = "expand", .version = "1.0", .data_source = script, .config = {.specs = specs}});
+    Check(loaded.has_value());
+    game::CModHostAdapter adapter(runtime);
+    Check(adapter.Install());
+    int fallback = 0;
+    for (const char* name : {"shops", "level_growth", "items", "vital_items", "spells", "armors",
+                             "weapons", "accessories"})
+    {
+        const auto api =
+            std::format("data.{}", std::string_view(name) == "spells" ? "abilities" : name);
+        const auto spec = std::ranges::find(specs, api, &modding::v1::HookSpec::api);
+        Check(spec != specs.end());
+        void* base = Port_HookTableBase(name, &fallback);
+        Check(base != &fallback);
+        Check(static_cast<const std::uint8_t*>(base)[spec->row_count * spec->row_size] == 1U);
+        Check(Port_HookTableBase(name, &fallback) == base);
+    }
+    for (const char* alias : {"shop_stocks", "level_growths", "abilities", "armor", "growth"})
+    {
+        Check(Port_HookTableBase(alias, &fallback) == &fallback);
+    }
+    game::SetVanillaMode(true);
+    Check(Port_HookTableBase("shops", &fallback) == &fallback);
+    game::SetVanillaMode(false);
+}
+
+void TestRetailRowBindings()
+{
+    const auto specs = game::CModHostAdapter::BuildSpecs();
+    modding::v1::CModRuntime runtime;
+    const auto loaded = runtime.AddMod({
+        .id = "retail",
+        .version = "1.0",
+        .data_source = R"(
+            local hp = data.get("growth",0).hp
+            local count = data.get("shops",0).count
+            data.apply({{table="growth",id=0,fields={hp=9}}, {table="shops",id=0,fields={count=0}}})
+            assert(data.get("growth",0).hp == 9 and data.get("shops",0).count == 0)
+            data.patch("growth",0,{hp=hp})
+            data.patch("shops",0,{count=count})
+            data.override("data.level_growth",1,string.rep(string.char(0),8))
+            data.override("data.shops",40,string.char(12)..string.rep(string.char(0),22))
+        )",
+        .config = {.specs = specs, .records = &game::ScriptServices().records},
+    });
+    Check(loaded.has_value());
+    game::CModHostAdapter adapter(runtime);
+    Check(adapter.Install());
+    int fallback = 0;
+    // In-range overrides and invalid stock must both leave the retail base in use.
+    Check(Port_HookTableBase("level_growth", &fallback) == &fallback);
+    Check(Port_HookTableBase("shops", &fallback) == &fallback);
 }
 
 void TestCapAndVanillaBypass()
@@ -309,6 +383,8 @@ void TestLuauVmCapAndOpcodeSeams()
 int main()
 {
     TestTableBaseAndVanillaBypass();
+    TestGeneratedRowBindings();
+    TestRetailRowBindings();
     TestCapAndVanillaBypass();
     TestOverlayDispatchAndVanillaBypass();
     TestScriptOpcodeAndVanillaBypass();
