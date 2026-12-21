@@ -799,6 +799,23 @@ void RecordReplayHeaderField(std::string_view key, const std::string& val, Repla
     }
 }
 
+void ApplyReplayMonsterScaling(std::string_view val, Settings& settings)
+{
+    const SettingSpec* spec = FindSetting("cheats.monster_level_scaling");
+    if (spec == nullptr)
+    {
+        return;
+    }
+    for (const ChoiceOption& choice : spec->choices)
+    {
+        if (choice.config_name == val)
+        {
+            settings.cheats.monster_level_scaling = choice.value;
+            return;
+        }
+    }
+}
+
 void ApplyReplayHeaderEntry(std::string_view key, std::string_view val, Options& options,
                             Settings& settings)
 {
@@ -808,17 +825,7 @@ void ApplyReplayHeaderEntry(std::string_view key, std::string_view val, Options&
     }
     if (key == "monster_scaling")
     {
-        if (const SettingSpec* spec = FindSetting("cheats.monster_level_scaling"); spec != nullptr)
-        {
-            for (const ChoiceOption& choice : spec->choices)
-            {
-                if (choice.config_name == val)
-                {
-                    settings.cheats.monster_level_scaling = choice.value;
-                    return;
-                }
-            }
-        }
+        ApplyReplayMonsterScaling(val, settings);
         return;
     }
     if (const auto b = ParseReplayBool(val))

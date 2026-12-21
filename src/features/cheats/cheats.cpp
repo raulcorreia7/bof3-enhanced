@@ -121,7 +121,7 @@ namespace
 CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
-    neutral.leveling_speed = 100;
+    neutral.leveling_speed = kLevelingSpeedNeutralPercent;
     neutral.monster_level_scaling = machine::kAreaScalingOff;
     return neutral;
 }
