@@ -4,6 +4,7 @@
 #include "engine/settings/options.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/feedback.h"
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
 #include "ui/menu/setting_row.h"
