@@ -304,6 +304,10 @@ if(ENHANCED_BUILD_GAME)
         LIBS bof3_game bof3_code bof3_machine ${_engine_psx_link}
     )
     target_include_directories(data_tables_bind_test PRIVATE "${PROJECT_BINARY_DIR}/src/game/generated")
+    set_source_files_properties(
+        game/data_tables_bind_test.cpp
+        PROPERTIES OBJECT_DEPENDS "${PROJECT_BINARY_DIR}/src/game/generated/game/mod_hook_table.h"
+    )
 
     # Exercise the game's C handlers with the same ABI and prelude as the native bindings.
     # Keep C++ include paths out of the C tests.
