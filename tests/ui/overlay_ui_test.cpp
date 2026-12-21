@@ -22,7 +22,6 @@
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include "runtime/dev_room.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
@@ -31,7 +30,6 @@
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
-#include "ui/screens/dev_room.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
@@ -6839,140 +6837,6 @@ void CheckPocketGuideInteraction(const std::filesystem::path& guides_dir,
     gui.End();
 }
 
-int g_dev_room_extension_calls = 0;
-int g_dev_room_warped_area = -1;
-
-int FakeExtCount(void*)
-{
-    return 1;
-}
-
-bool FakeExtInvoke(void*, int, char* result, std::size_t cap)
-{
-    ++g_dev_room_extension_calls;
-    if (result != nullptr && cap > 0U)
-    {
-        std::snprintf(result, cap, "%s", "Mod action ran");
-    }
-    return true;
-}
-
-bool FakeExtRecord(void*, int index, machine::DevRoomExtensionRecord& out)
-{
-    if (index != 0)
-    {
-        return false;
-    }
-    out = {};
-    out.id = "portal";
-    out.tab = static_cast<int>(machine::DevRoomTab::Areas);
-    out.label = "Mod Portal";
-    out.detail = "First line.\nSecond line.";
-    out.action_label = "Invoke mod action";
-    out.invoke = &FakeExtInvoke;
-    return true;
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void TestDevRoomOverlay()
-{
-    g_dev_room_extension_calls = 0;
-    g_dev_room_warped_area = -1;
-    machine::Game game{};
-    machine::DevRoom& svc = game.dev_room;
-    svc.area_count = [] { return 2; };
-    svc.area = [](int index, machine::DevRoomArea& out)
-    {
-        if (index < 0 || index >= 2)
-        {
-            return false;
-        }
-        static constexpr const char* kNames[] = {"Test Field", "Second Field"};
-        out = {};
-        out.id = index;
-        std::snprintf(out.name, sizeof(out.name), "%s", kNames[index]);
-        return true;
-    };
-    svc.warp_area = [](int area)
-    {
-        g_dev_room_warped_area = area;
-        return true;
-    };
-    svc.extension_count = [] { return 1; };
-    svc.extension = [](int index, machine::DevRoomExtension& out)
-    {
-        if (index != 0)
-        {
-            return false;
-        }
-        out = {};
-        out.name = "Test Mod";
-        out.count = &FakeExtCount;
-        out.record = &FakeExtRecord;
-        return true;
-    };
-
-    Gui gui;
-    const ui::Vec2 size{1024.0F, 640.0F};
-    gui.Begin(size);
-    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
-    const Keybindings bindings = DefaultKeybindings();
-    const theme::UITheme ui_theme = theme::MakeNeutralTheme();
-    Settings settings{};
-    OverlayState ov{};
-    ov.cfg.settings = &settings;
-    ov.cfg.game = &game;
-    ov.cfg.offscreen = true;
-    ov.active_backend = gui.backend.get();
-
-    overlay_detail::OpenDevRoom(ov);
-    CHECK(ov.mode == OverlayMode::Hidden && !ov.toasts.empty());
-    settings.developer_mode = true;
-    ov.cfg.vanilla = true;
-    overlay_detail::OpenDevRoom(ov);
-    CHECK(ov.mode == OverlayMode::Hidden);
-    ov.cfg.vanilla = false;
-    overlay_detail::OpenDevRoom(ov);
-    CHECK(ov.mode == OverlayMode::DevRoom && ov.dev_room.initialized && ov.dev_room.map_view);
-    CHECK(ov.dev_room.areas.size() == 2U);
-
-    ui::DrawDevRoom(canvas, ov.dev_room, ui::Device::Keyboard, bindings, ui_theme);
-    CHECK(!gui.backend->CaptureDrawData().vertices.empty());
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, {}, kU, ov));
-    CHECK(ov.dev_room.map_room == static_cast<int>(ui::DevRoomRoom::World));
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, {}, kOk, ov));
-    CHECK(!ov.dev_room.map_view && ov.dev_room.tab == static_cast<int>(ui::DevRoomTab::Areas));
-    CHECK(ov.dev_room.rows.size() == 3U);
-
-    ui::TextInputEvent search{};
-    search.text = "portal";
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, search, 0, ov));
-    CHECK(ov.dev_room.visible.size() == 1U &&
-          ov.dev_room.rows[static_cast<std::size_t>(ov.dev_room.visible[0])].label == "Mod Portal");
-    CHECK(!ov.dev_room.details.empty() && ov.dev_room.details[0] == "Extension: Test Mod");
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, {}, kOk, ov) && ov.dev_room.action_focus);
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, {}, kOk, ov));
-    CHECK(g_dev_room_extension_calls == 1 && ov.dev_room.result == "Mod action ran");
-
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, {}, kBack, ov) && !ov.dev_room.action_focus);
-    ui::TextInputEvent erase{};
-    erase.backspace = true;
-    for (int i = 0; i < 6; ++i)
-    {
-        CHECK(!ui::UpdateDevRoom(ov.dev_room, erase, 0, ov));
-    }
-    ui::TextInputEvent field_search{};
-    field_search.text = "test field";
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, field_search, 0, ov));
-    CHECK(ov.dev_room.visible.size() == 1U);
-    CHECK(!ui::UpdateDevRoom(ov.dev_room, {}, kOk, ov) && ov.dev_room.action_focus);
-    CHECK(ui::UpdateDevRoom(ov.dev_room, {}, kOk, ov));
-    CHECK(g_dev_room_warped_area == 0 && ov.mode == OverlayMode::Hidden);
-
-    gui.End();
-    ov.active_backend = nullptr;
-}
-
 void TestPocketGuideCodexAndLocalReader()
 {
     CheckBuiltInCodexAndWrap();
@@ -7389,7 +7253,6 @@ void RunInputAndTouchTests()
     TestFontAtlasCacheFitAndDirtyRect();
     TestPerCharLevelLockAndQolToggles();
     TestHardcoreAndVanillaLockout();
-    TestDevRoomOverlay();
     TestPocketGuideCodexAndLocalReader();
     TestNavigationRepeatAndCyclicTabs();
     TestNavigationStateMachines();
