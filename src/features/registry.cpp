@@ -971,6 +971,15 @@ bool CFeedbackFeature::Preview(std::uint64_t now_ms) noexcept
     return m_mixer.Preview(now_ms);
 }
 
+bool CFeedbackFeature::TriggerEvent(const machine::FeedbackEvent& event) noexcept
+{
+    if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
+    {
+        return false;
+    }
+    return m_mixer.Trigger(event, FeedbackNowMs());
+}
+
 bool CFeedbackFeature::TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
                                         std::uint64_t now_ms) noexcept
 {

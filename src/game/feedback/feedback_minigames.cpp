@@ -18,14 +18,16 @@ void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
     {
     case HOOK_FISHING_TENSION:
     {
-        int side = va_arg(context, int);
-        if (side == 1)
+        switch (va_arg(context, int))
         {
+        case 1:
             Bof3FeedbackPush(FB_CUE_FISHING_TENSION_TIGHT, FB_CAT_MINIGAME, 1.0f);
-        }
-        else if (side == 0)
-        {
+            break;
+        case 0:
             Bof3FeedbackPush(FB_CUE_FISHING_TENSION_SLACK, FB_CAT_MINIGAME, 1.0f);
+            break;
+        default:
+            break;
         }
         break;
     }

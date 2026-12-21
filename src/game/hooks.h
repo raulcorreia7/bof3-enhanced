@@ -1,5 +1,7 @@
 #pragma once
 
+#include "game/listener.h"
+
 #include "api/hooks/bof3_hook_abi.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
@@ -50,6 +52,7 @@ using HookEmiLoadEntryFn = int (*)(std::uint32_t load_arg, std::uint32_t first_w
 void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept;
 void SetFieldCameraHost(machine::FieldCameraHost host) noexcept;
 void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept;
+void SetHookListener(HookSlot slot, IListener* listener) noexcept;
 void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept;
 void ClearAllHookFuncs() noexcept;
 

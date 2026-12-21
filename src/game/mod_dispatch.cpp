@@ -40,7 +40,7 @@ namespace
 {
 void UninstallModHost() noexcept
 {
-    game::SetHookSlot(game::HookSlot::Mod, nullptr, nullptr);
+    game::SetHookListener(game::HookSlot::Mod, nullptr);
     for (const ModHook& func : game::kModFuncs)
     {
         game::SetHookFuncHandler(func.id, nullptr);
@@ -72,6 +72,8 @@ void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
 namespace game
 {
 
+IListener& ModListenerInstance() noexcept;
+
 bool SetModHost(const ModHost* host) noexcept
 {
     if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
@@ -99,7 +101,7 @@ void ReapplyModHost() noexcept
     {
         return;
     }
-    SetHookSlot(HookSlot::Mod, &ModHookValue, &ModHookEvent);
+    SetHookListener(HookSlot::Mod, &ModListenerInstance());
     for (const ModHook& func : kModFuncs)
     {
         SetHookFuncHandler(func.id, s_host->func_call != nullptr ? &ModHookFuncCall : nullptr);
@@ -162,57 +164,77 @@ const ModHook* FindModFeature(int id) noexcept
     return nullptr;
 }
 
+class ModListener final : public IListener
+{
+public:
+    std::int64_t OnHookValue(int id, std::int64_t value, std::va_list context) noexcept override
+    {
+        const ModHook* hook = FindModHook(id);
+        ArgBuffer args{};
+        if (s_host == nullptr || s_host->filter == nullptr || hook == nullptr ||
+            hook->kind != MOD_HOOK_VALUE || !Unpack(*hook, context, args))
+        {
+            return value;
+        }
+        std::int64_t low = std::numeric_limits<std::int64_t>::min();
+        std::int64_t high = std::numeric_limits<std::int64_t>::max();
+        if (hook->has_range != 0U)
+        {
+            low = hook->range_min;
+            high = hook->range_max_arg == MOD_HOOK_NO_ARG
+                       ? hook->range_max
+                       : std::min(hook->range_max, args[hook->range_max_arg]);
+        }
+        const std::int64_t result =
+            s_host->filter(s_host->context, hook, value, args.data(), low, high);
+        // Retail sentinels such as 0xff (no dragon form) can lie outside the writable range.
+        if (result != value && (result < low || result > high))
+        {
+            if (s_host->reject != nullptr)
+            {
+                s_host->reject(s_host->context, hook, result);
+            }
+            return value;
+        }
+        return result;
+    }
+
+    int OnHookEvent(int id, std::va_list context) noexcept override
+    {
+        const ModHook* hook = FindModHook(id);
+        ArgBuffer args{};
+        if (s_host == nullptr || s_host->notify == nullptr || hook == nullptr ||
+            hook->kind != MOD_HOOK_EVENT || !Unpack(*hook, context, args))
+        {
+            return 0;
+        }
+        const int result = s_host->notify(s_host->context, hook, args.data());
+        if (result != 0 && hook->cancel == 0U)
+        {
+            if (s_host->reject != nullptr)
+            {
+                s_host->reject(s_host->context, hook, result);
+            }
+            return 0;
+        }
+        return result != 0 ? 1 : 0;
+    }
+};
+
+IListener& ModListenerInstance() noexcept
+{
+    static ModListener s_listener;
+    return s_listener;
+}
+
 std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context)
 {
-    const ModHook* hook = FindModHook(id);
-    ArgBuffer args{};
-    if (s_host == nullptr || s_host->filter == nullptr || hook == nullptr ||
-        hook->kind != MOD_HOOK_VALUE || !Unpack(*hook, context, args))
-    {
-        return value;
-    }
-    std::int64_t low = std::numeric_limits<std::int64_t>::min();
-    std::int64_t high = std::numeric_limits<std::int64_t>::max();
-    if (hook->has_range != 0U)
-    {
-        low = hook->range_min;
-        high = hook->range_max_arg == MOD_HOOK_NO_ARG
-                   ? hook->range_max
-                   : std::min(hook->range_max, args[hook->range_max_arg]);
-    }
-    const std::int64_t result =
-        s_host->filter(s_host->context, hook, value, args.data(), low, high);
-    // Retail sentinels such as 0xff (no dragon form) can lie outside the writable range.
-    if (result != value && (result < low || result > high))
-    {
-        if (s_host->reject != nullptr)
-        {
-            s_host->reject(s_host->context, hook, result);
-        }
-        return value;
-    }
-    return result;
+    return ModListenerInstance().OnHookValue(id, value, context);
 }
 
 int ModHookEvent(int id, std::va_list context)
 {
-    const ModHook* hook = FindModHook(id);
-    ArgBuffer args{};
-    if (s_host == nullptr || s_host->notify == nullptr || hook == nullptr ||
-        hook->kind != MOD_HOOK_EVENT || !Unpack(*hook, context, args))
-    {
-        return 0;
-    }
-    const int result = s_host->notify(s_host->context, hook, args.data());
-    if (result != 0 && hook->cancel == 0U)
-    {
-        if (s_host->reject != nullptr)
-        {
-            s_host->reject(s_host->context, hook, result);
-        }
-        return 0;
-    }
-    return result != 0 ? 1 : 0;
+    return ModListenerInstance().OnHookEvent(id, context);
 }
 
 int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)

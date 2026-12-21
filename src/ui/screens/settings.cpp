@@ -157,6 +157,44 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
 
 void PlayUISfx(OverlayState& ov, machine::SkinSfxId id)
 {
+    if (ov.cfg.push_feedback)
+    {
+        const auto push = [&ov](machine::FeedbackCueId cue)
+        {
+            ov.cfg.push_feedback(machine::FeedbackEvent{
+                .cue = cue,
+                .category = machine::FeedbackCategory::MenuUI,
+                .reserved = 0U,
+                .intensity = 1.0F,
+            });
+        };
+        switch (id)
+        {
+        case machine::SkinSfxId::Move:
+            push(machine::FeedbackCueId::UiCursorMove);
+            break;
+        case machine::SkinSfxId::Toggle:
+            push(machine::FeedbackCueId::UiCursorTab);
+            break;
+        case machine::SkinSfxId::Open:
+            push(machine::FeedbackCueId::UiPanelOpen);
+            break;
+        case machine::SkinSfxId::Confirm:
+            push(machine::FeedbackCueId::UiConfirm);
+            break;
+        case machine::SkinSfxId::Decide:
+            push(machine::FeedbackCueId::UiPrimaryConfirm);
+            break;
+        case machine::SkinSfxId::Cancel:
+            push(machine::FeedbackCueId::UiCancel);
+            break;
+        case machine::SkinSfxId::Error:
+            push(machine::FeedbackCueId::UiError);
+            break;
+        case machine::SkinSfxId::Count:
+            break;
+        }
+    }
     const Settings* st = ov.cfg.settings;
     if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen ||
         (st != nullptr && (st->muted || st->mute_output)))

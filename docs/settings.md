@@ -150,6 +150,19 @@ coherent cues (see also
 [Vlambeer's Art of Screenshake](https://www.youtube.com/watch?v=AJdEqssNZ-U)) outperform raw
 amplitude.
 
+Overlay UI sounds now map to the same `Menu & UI` haptic category (`Move`, `Toggle`, `Open`,
+`Confirm`, `Decide`, `Cancel`, `Error`), so settings, store, dialog, and Dev Room interactions get
+controller feedback even though they are rendered by Enhanced rather than the retail UI. Fishing's
+area sound bank is mapped as a complete table, including the previously missing bite cue
+(`SND_BANK_AREA 6` → `FishingBite`). Unused legacy cues (`LightHit`, `HeavyHit`, `Crit`) and the
+dead enabled-mask query were removed.
+
+Hook observers and mod hook dispatch share `game::IListener` (`src/game/listener.h`), whose
+`OnHookValue`/`OnHookEvent` callbacks default to pass-through/no-op behavior. `FeedbackListener` and
+`ModListener` override only what they need; `SetHookListener` adapts an `IListener` onto a hook slot
+without changing the C hook ABI. SE dispatch and hook-slot listener selection use compact
+switch/table dispatch instead of parallel if-cascades.
+
 ### Input responsiveness
 
 Overlay navigation acknowledges a fresh press on the first frame and waits 0.36 s (digital pad) or

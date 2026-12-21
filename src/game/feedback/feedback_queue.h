@@ -23,22 +23,10 @@ extern "C"
         FB_CAT_MOD = 4
     };
 
-    enum Bof3FeedbackMask
-    {
-        FB_MASK_COMBAT = 1u << FB_CAT_COMBAT,
-        FB_MASK_FIELD = 1u << FB_CAT_FIELD,
-        FB_MASK_MINIGAME = 1u << FB_CAT_MINIGAME,
-        FB_MASK_MENU_UI = 1u << FB_CAT_MENU_UI,
-        FB_MASK_MOD = 1u << FB_CAT_MOD
-    };
-
     enum Bof3FeedbackCueId
     {
-        /* Existing Luau-aligned core (9) */
-        FB_CUE_LIGHT_HIT = 0,
-        FB_CUE_HEAVY_HIT,
-        FB_CUE_CRIT,
-        FB_CUE_SPELL_CAST,
+        /* Core battle/field cues */
+        FB_CUE_SPELL_CAST = 0,
         FB_CUE_DRAGON_SHIFT,
         FB_CUE_BOSS_ROAR,
         FB_CUE_FISHING_BITE,
@@ -122,7 +110,6 @@ extern "C"
     } Bof3FeedbackEvent;
 
     void Bof3FeedbackSetEnabled(uint32_t mask);
-    uint32_t Bof3FeedbackEnabledMask(void);
     void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity);
     int Bof3FeedbackPoll(Bof3FeedbackEvent* out);
     void Bof3FeedbackReset(void);

@@ -183,6 +183,7 @@ struct HookRegistry
     ToggleMaskState features{};
     std::array<ValueSlot, kHookSlotCount> values{};
     std::array<EventSlot, kHookSlotCount> events{};
+    std::array<game::IListener*, kHookSlotCount> listeners{};
     std::vector<NamedTableOverride> custom_table_bases;
     std::vector<NamedCapOverride> custom_caps;
     std::vector<OverlayReplacement> overlay_replacements;
@@ -270,6 +271,19 @@ HookRegistry s_hooks{};
 game::TextPresentation* s_text = nullptr;
 bof3::CameraHistory s_camera;
 machine::FieldCameraHost s_field_camera_host{};
+
+template <game::HookSlot Slot>
+std::int64_t ListenerValueThunk(int id, std::int64_t value, std::va_list context) noexcept
+{
+    game::IListener* listener = s_hooks.listeners[static_cast<std::size_t>(Slot)];
+    return listener != nullptr ? listener->OnHookValue(id, value, context) : value;
+}
+
+template <game::HookSlot Slot> int ListenerEventThunk(int id, std::va_list context) noexcept
+{
+    game::IListener* listener = s_hooks.listeners[static_cast<std::size_t>(Slot)];
+    return listener != nullptr ? listener->OnHookEvent(id, context) : 0;
+}
 
 bool TraceCamera()
 {
@@ -523,7 +537,45 @@ void SetItemRollbackFix(bool enabled) noexcept
 
 void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
+    const auto index = static_cast<std::size_t>(slot);
+    if (index < kHookSlotCount)
+    {
+        s_hooks.listeners[index] = nullptr;
+    }
     s_hooks.SetSlot(slot, value, event);
+}
+
+void SetHookListener(HookSlot slot, IListener* listener) noexcept
+{
+    const auto index = static_cast<std::size_t>(slot);
+    if (index >= kHookSlotCount)
+    {
+        core::Log::Warn("hooks", "ignoring out-of-range listener slot={}", index);
+        return;
+    }
+    s_hooks.listeners[index] = nullptr;
+    HookValueFn value = nullptr;
+    HookEventFn event = nullptr;
+    switch (slot)
+    {
+    case HookSlot::Gameplay:
+        value = &ListenerValueThunk<HookSlot::Gameplay>;
+        event = &ListenerEventThunk<HookSlot::Gameplay>;
+        break;
+    case HookSlot::Observer:
+        value = &ListenerValueThunk<HookSlot::Observer>;
+        event = &ListenerEventThunk<HookSlot::Observer>;
+        break;
+    case HookSlot::Mod:
+        value = &ListenerValueThunk<HookSlot::Mod>;
+        event = &ListenerEventThunk<HookSlot::Mod>;
+        break;
+    case HookSlot::Count:
+        break;
+    }
+    s_hooks.SetSlot(slot, listener != nullptr ? value : nullptr,
+                    listener != nullptr ? event : nullptr);
+    s_hooks.listeners[index] = listener;
 }
 
 void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept

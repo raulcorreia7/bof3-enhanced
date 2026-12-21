@@ -6,6 +6,7 @@
 #include "match/bss_aliases.h"
 #include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
+#include <array>
 #include <cstdarg>
 #include <cstdint>
 
@@ -22,87 +23,67 @@ enum SeIndex : std::uint8_t
     kSeTitleConfirm = 5U,
     kSeCancel = 6U,
     kSeError = 7U,
+    kSeCount = 8U,
 };
 
 constexpr float kFishingTensionQuiet = 0.8F;
 
-void DispatchCommonSe(unsigned idx)
+struct SeCue
 {
-    switch (idx)
-    {
-    case kSeCursorMove:
-        Bof3FeedbackPush(FB_CUE_UI_CURSOR_MOVE, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSeCursorTab:
-        Bof3FeedbackPush(FB_CUE_UI_CURSOR_TAB, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSePanelOpen:
-        Bof3FeedbackPush(FB_CUE_UI_PANEL_OPEN, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSeConfirm:
-        Bof3FeedbackPush(FB_CUE_UI_CONFIRM, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSePrimaryConfirm:
-        Bof3FeedbackPush(FB_CUE_UI_PRIMARY_CONFIRM, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSeTitleConfirm:
-        Bof3FeedbackPush(FB_CUE_UI_TITLE_CONFIRM, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSeCancel:
-        Bof3FeedbackPush(FB_CUE_UI_CANCEL, FB_CAT_MENU_UI, 1.0F);
-        break;
-    case kSeError:
-        Bof3FeedbackPush(FB_CUE_UI_ERROR, FB_CAT_MENU_UI, 1.0F);
-        break;
-    default:
-        break;
-    }
-}
+    std::uint16_t cue;
+    float intensity;
+};
 
-void DispatchFishingSe(unsigned idx)
+constexpr std::array<SeCue, kSeCount> kCommonSeCues{{
+    {FB_CUE_UI_CURSOR_MOVE, 1.0F},
+    {FB_CUE_UI_CURSOR_TAB, 1.0F},
+    {FB_CUE_UI_PANEL_OPEN, 1.0F},
+    {FB_CUE_UI_CONFIRM, 1.0F},
+    {FB_CUE_UI_PRIMARY_CONFIRM, 1.0F},
+    {FB_CUE_UI_TITLE_CONFIRM, 1.0F},
+    {FB_CUE_UI_CANCEL, 1.0F},
+    {FB_CUE_UI_ERROR, 1.0F},
+}};
+
+constexpr std::array<SeCue, kSeCount> kFishingSeCues{{
+    {FB_CUE_FISHING_CAST, 1.0F},
+    {FB_CUE_FISHING_SPLASH, 1.0F},
+    {FB_CUE_FISHING_REEL_SLOW, 1.0F},
+    {FB_CUE_FISHING_REEL_SLOW, kFishingTensionQuiet},
+    {FB_CUE_FISHING_LINE_SNAP, 1.0F},
+    {FB_CUE_FISHING_REEL_FAST, 1.0F},
+    {FB_CUE_FISHING_BITE, 1.0F},
+    {FB_CUE_FISHING_TENSION_WARN, 1.0F},
+}};
+
+template <std::size_t N>
+void DispatchSeTable(const std::array<SeCue, N>& table, unsigned idx, std::uint8_t category)
 {
-    switch (idx)
+    if (idx >= table.size())
     {
-    case kSeCursorMove:
-        Bof3FeedbackPush(FB_CUE_FISHING_CAST, FB_CAT_MINIGAME, 1.0F);
-        break;
-    case kSeCursorTab:
-        Bof3FeedbackPush(FB_CUE_FISHING_SPLASH, FB_CAT_MINIGAME, 1.0F);
-        break;
-    case kSePanelOpen:
-        Bof3FeedbackPush(FB_CUE_FISHING_REEL_SLOW, FB_CAT_MINIGAME, 1.0F);
-        break;
-    case kSeConfirm:
-        Bof3FeedbackPush(FB_CUE_FISHING_REEL_SLOW, FB_CAT_MINIGAME, kFishingTensionQuiet);
-        break;
-    case kSePrimaryConfirm:
-        Bof3FeedbackPush(FB_CUE_FISHING_LINE_SNAP, FB_CAT_MINIGAME, 1.0F);
-        break;
-    case kSeTitleConfirm:
-        Bof3FeedbackPush(FB_CUE_FISHING_REEL_FAST, FB_CAT_MINIGAME, 1.0F);
-        break;
-    case kSeError:
-        Bof3FeedbackPush(FB_CUE_FISHING_TENSION_WARN, FB_CAT_MINIGAME, 1.0F);
-        break;
-    default:
-        break;
+        return;
     }
+    const SeCue& entry = table[idx];
+    Bof3FeedbackPush(entry.cue, category, entry.intensity);
 }
 
 void DispatchSePlay(int se_id)
 {
     const auto unsigned_id = static_cast<unsigned>(se_id);
-    const unsigned bank = EMI_SE_ID_BANK(unsigned_id);
     const unsigned idx = EMI_SE_ID_INDEX(unsigned_id);
-
-    if (bank == SND_BANK_COMMON)
+    switch (EMI_SE_ID_BANK(unsigned_id))
     {
-        DispatchCommonSe(idx);
-        return;
-    }
-    if (bank == SND_BANK_AREA && g_GameMode == GAME_MODE_FISHING)
-    {
-        DispatchFishingSe(idx);
+    case SND_BANK_COMMON:
+        DispatchSeTable(kCommonSeCues, idx, FB_CAT_MENU_UI);
+        break;
+    case SND_BANK_AREA:
+        if (g_GameMode == GAME_MODE_FISHING)
+        {
+            DispatchSeTable(kFishingSeCues, idx, FB_CAT_MINIGAME);
+        }
+        break;
+    default:
+        break;
     }
 }
 
