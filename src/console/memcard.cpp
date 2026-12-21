@@ -12,6 +12,7 @@
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/os.h"
+#include "formats/memcard/facade.hpp"
 
 #include <algorithm>
 #include <array>
@@ -127,23 +128,11 @@ bool VerifyHeader(std::span<const std::uint8_t> data)
 
 void FormatCardData(std::span<std::uint8_t, kMemCardSize> data)
 {
-    std::ranges::fill(data, std::uint8_t{0});
-    std::uint8_t* header = FramePtr(std::span<std::uint8_t>(data), 0);
-    header[0] = 'M';
-    header[1] = 'C';
-    UpdateFrameChecksum(header);
-    for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot)
+    const formats::memcard::Codec codec(formats_memcard_api());
+    if (!codec.format_blank(data).has_value())
     {
-        WriteDirFrame(FramePtr(std::span<std::uint8_t>(data), slot + 1), kBlockStateFree, 0U,
-                      kNextBlockEnd);
+        std::ranges::fill(data, std::uint8_t{0});
     }
-    for (std::size_t frame = kBrokenSectorFramesBegin; frame < kBrokenSectorFramesEnd; ++frame)
-    {
-        WriteDirFrame(FramePtr(std::span<std::uint8_t>(data), frame), kBrokenSectorWord, 0U,
-                      kNextBlockEnd);
-    }
-    core::MemoryCopy(FramePtr(std::span<std::uint8_t>(data), kTestSectorFrame), header,
-                     kMemCardFrameSize);
 }
 
 std::optional<ParsedPath> ParseBuPath(std::string_view path, bool allow_no_colon)
@@ -1234,59 +1223,6 @@ void SetMemCardName(int port, std::string_view name)
 void SetMemCardPath(int port, const std::filesystem::path& path)
 {
     ActiveConsole()->memcards.SetCardPath(port, path);
-}
-
-std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame)
-{
-    return core::XorChecksum(frame.first(kMemCardFrameSize - 1));
-}
-
-bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept
-{
-    return card.size() == kMemCardSize && card[0] == 'M' && card[1] == 'C';
-}
-
-void FormatBlankMemCard(std::vector<std::uint8_t>& card)
-{
-    card.assign(kMemCardSize, 0U);
-    FormatCardData(std::span<std::uint8_t, kMemCardSize>(card.data(), kMemCardSize));
-}
-
-bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept
-{
-    const std::uint8_t* frame = SlotFrame(card, slot);
-    return frame != nullptr && core::ReadLe32(frame) == kBlockStateInUseFirst;
-}
-
-bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept
-{
-    const std::uint8_t* frame = SlotFrame(card, slot);
-    if (frame == nullptr)
-    {
-        return false;
-    }
-    const std::uint32_t state = core::ReadLe32(frame);
-    if ((state & kBlockStateMask) == kBlockStateFree)
-    {
-        return true;
-    }
-    return state == kBlockStateInUseFirst &&
-           core::ReadLe16(frame + kDirNextOffset) == kNextBlockEnd;
-}
-
-std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot)
-{
-    const std::uint8_t* frame = SlotFrame(card, slot);
-    return frame != nullptr ? std::string(SlotName(frame)) : std::string{};
-}
-
-void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_view filename)
-{
-    if (std::uint8_t* frame = SlotFrame(card, slot))
-    {
-        WriteDirFrame(frame, kBlockStateInUseFirst, static_cast<std::uint32_t>(kMemCardBlockSize),
-                      kNextBlockEnd, filename);
-    }
 }
 
 }

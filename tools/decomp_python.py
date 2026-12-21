@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Run a decomp generator, reusing `native.py emit` output while its inputs are unchanged.
+"""Run decomp generators, reusing output while their decomp inputs are unchanged.
 
 Usage: decomp_python.py --cache DIR SCRIPT [ARGS...]
 
-The decomp skips an unchanged `native.py emit` only within one output folder. Its output depends
-only on the decomp checkout and the emitted image headers, and `sources.tsv` names files relative
-to that folder, so it is kept in DIR under a key of those inputs and copied into the requested
-output folder of every build. Every other command runs unchanged.
+Caches `native.py emit`, `emit_images.py` and `emit_units.py` output by decomp checkout state and
+relevant inputs, copying it into the requested output path on a cache miss. `native.py emit`
+additionally keys on the emitted image headers. Every other command runs unchanged.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 KEEP = 4
 STAMP = ".emit-key"
@@ -59,11 +59,83 @@ def option(args: list[str], name: str) -> Path | None:
     return Path(args[args.index(name) + 1]).resolve() if name in args else None
 
 
-def entry_valid(entry: Path) -> bool:
-    return entry.is_dir() and all((entry / name).is_file() for name in REQUIRED_OUTPUTS)
+def cache_spec(args: list[str]) -> dict[str, Any] | None:
+    if len(args) < 2:
+        return None
+    script = Path(args[0]).name
+    if script == "native.py" and args[1] == "emit":
+        out = option(args, "--output-dir")
+        if out is None:
+            return None
+        return {
+            "kind": "dir",
+            "out": out,
+            "out_arg": "--output-dir",
+            "required": REQUIRED_OUTPUTS,
+            "skip": {"--output-dir", "--images-dir"},
+            "images": option(args, "--images-dir"),
+        }
+    if script == "emit_images.py":
+        out = option(args, "--output-dir")
+        if out is None:
+            return None
+        return {
+            "kind": "dir",
+            "out": out,
+            "out_arg": "--output-dir",
+            "required": (),
+            "skip": {"--output-dir"},
+            "images": None,
+        }
+    if script == "emit_units.py":
+        out = option(args, "--output")
+        if out is None:
+            return None
+        return {
+            "kind": "file",
+            "out": out,
+            "out_arg": "--output",
+            "required": (),
+            "skip": {"--output"},
+            "images": None,
+        }
+    return None
 
 
-def emit_key(root: Path, args: list[str], images: Path | None) -> str | None:
+def staged_files(entry: Path) -> list[Path]:
+    return sorted(
+        path for path in entry.rglob("*") if path.is_file() and not path.name.startswith(".")
+    )
+
+
+def entry_valid(
+    entry: Path, kind: str = "dir", required: tuple[str, ...] = REQUIRED_OUTPUTS
+) -> bool:
+    if kind == "file":
+        return entry.is_dir() and len(staged_files(entry)) == 1
+    return entry.is_dir() and all((entry / name).is_file() for name in required)
+
+
+def output_valid(out: Path, kind: str, required: tuple[str, ...]) -> bool:
+    if kind == "file":
+        return out.is_file()
+    if not out.is_dir():
+        return False
+    if required:
+        return all((out / name).is_file() for name in required)
+    return any(path.name != STAMP for path in out.iterdir())
+
+
+def stamp_path(out: Path, kind: str) -> Path:
+    return out / STAMP if kind == "dir" else out.parent / f".{out.name}{STAMP}"
+
+
+def emit_key(
+    root: Path, args: list[str], images: Path | None, skip: set[str] | None = None
+) -> str | None:
+    if skip is None:
+        spec = cache_spec(args)
+        skip = spec["skip"] if spec else {"--output-dir", "--images-dir"}
     digest = hashlib.sha256()
     try:
         digest.update(git(root, "rev-parse", "HEAD"))
@@ -81,31 +153,40 @@ def emit_key(root: Path, args: list[str], images: Path | None) -> str | None:
     for header in sorted(images.glob("*.image.h")) if images and images.is_dir() else ():
         digest.update(header.name.encode())
         digest.update(header.read_bytes())
-    skip = {"--output-dir", "--images-dir"}
     kept = [a for i, a in enumerate(args) if a not in skip and (i == 0 or args[i - 1] not in skip)]
-    digest.update("\0".join([str(root), sys.version, *kept[1:]]).encode())
+    digest.update("\0".join([str(root), sys.version, Path(args[0]).name, *kept[1:]]).encode())
     return digest.hexdigest()
 
 
 def produce(cache: Path, key: str, args: list[str]) -> Path | None:
+    spec = cache_spec(args)
+    if spec is None:
+        return None
     entry = cache / key
     with cache_lock(cache):
-        if entry_valid(entry):
+        if entry_valid(entry, spec["kind"], spec["required"]):
             os.utime(entry)
             return entry
         if entry.exists():
             shutil.rmtree(entry, ignore_errors=True)
         staging = Path(tempfile.mkdtemp(prefix=f"{key}.", dir=cache))
         command = list(args)
-        command[command.index("--output-dir") + 1] = str(staging)
+        index = command.index(spec["out_arg"]) + 1
+        if spec["kind"] == "dir":
+            command[index] = str(staging)
+        else:
+            command[index] = str(staging / spec["out"].name)
         if subprocess.run([sys.executable, *command]).returncode != 0:
+            shutil.rmtree(staging, ignore_errors=True)
+            return None
+        if not entry_valid(staging, spec["kind"], spec["required"]):
             shutil.rmtree(staging, ignore_errors=True)
             return None
         try:
             staging.rename(entry)
         except OSError:
             shutil.rmtree(staging, ignore_errors=True)
-            if not entry_valid(entry):
+            if not entry_valid(entry, spec["kind"], spec["required"]):
                 return None
         os.utime(entry)
         entries = sorted(
@@ -117,7 +198,15 @@ def produce(cache: Path, key: str, args: list[str]) -> Path | None:
         return entry
 
 
-def install(entry: Path, out: Path) -> None:
+def install(entry: Path, out: Path, kind: str = "dir") -> None:
+    if kind == "file":
+        files = staged_files(entry)
+        data = files[0].read_bytes()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if not out.is_file() or out.read_bytes() != data:
+            out.write_bytes(data)
+        os.utime(entry)
+        return
     out.mkdir(parents=True, exist_ok=True)
     expected: set[Path] = set()
     for source in entry.rglob("*"):
@@ -140,23 +229,29 @@ def install(entry: Path, out: Path) -> None:
 
 
 def run(cache: Path, args: list[str]) -> int:
-    out = option(args, "--output-dir")
-    is_emit = len(args) > 1 and Path(args[0]).name == "native.py" and args[1] == "emit"
-    key = (
-        emit_key(Path(args[0]).resolve().parents[2], args, option(args, "--images-dir"))
-        if is_emit
-        else None
-    )
-    if out is None or key is None:
+    spec = cache_spec(args)
+    key = None
+    if spec is not None:
+        root = Path(args[0]).resolve().parents[2]
+        key = emit_key(root, args, spec["images"], spec["skip"])
+    if spec is None or key is None:
         return subprocess.run([sys.executable, *args]).returncode
-    stamp = out / STAMP
-    if stamp.is_file() and stamp.read_text(encoding="utf-8") == key and entry_valid(out):
+    out = spec["out"]
+    kind = spec["kind"]
+    stamp = stamp_path(out, kind)
+    if (
+        stamp.is_file()
+        and stamp.read_text(encoding="utf-8") == key
+        and output_valid(out, kind, spec["required"])
+    ):
         return 0
     entry = produce(cache, key, args)
     if entry is None:
         return 1
-    install(entry, out)
-    stamp.write_text(key, encoding="utf-8")
+    install(entry, out, kind)
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    if not stamp.is_file() or stamp.read_text(encoding="utf-8") != key:
+        stamp.write_text(key, encoding="utf-8")
     return 0
 
 

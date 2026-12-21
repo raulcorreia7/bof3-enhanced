@@ -7,11 +7,28 @@ target_sources(
         FILES build_info.h
 )
 target_include_directories(bof3_build_info PUBLIC "${PROJECT_SOURCE_DIR}/src")
+set(_build_commit_header "${CMAKE_CURRENT_BINARY_DIR}/generated/build_commit.h")
+target_include_directories(bof3_build_info PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_target(
+    bof3_build_commit
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DHEADER=${_build_commit_header}"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DGIT_EXECUTABLE=${ENHANCED_GIT_EXECUTABLE}"
+        "-DBUILD_COMMIT=${BOF3_BUILD_COMMIT}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/BuildCommit.cmake"
+    BYPRODUCTS "${_build_commit_header}"
+    COMMENT "Updating build commit metadata"
+    VERBATIM
+)
+add_dependencies(bof3_build_info bof3_build_commit)
 set_source_files_properties(
     build_info.cpp
     PROPERTIES
         COMPILE_DEFINITIONS
-            "ENHANCED_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";ENHANCED_GIT_COMMIT=\"${ENHANCED_GIT_COMMIT}\";ENHANCED_GIT_COMMIT_FULL=\"${ENHANCED_GIT_COMMIT_FULL}\";ENHANCED_BUILD_TYPE=\"${ENHANCED_BUILD_TYPE_EXPR}\";ENHANCED_COMPILER=\"${ENHANCED_COMPILER_STRING}\";ENHANCED_BUILD_TARGET=\"${ENHANCED_BUILD_TARGET}\""
+            "ENHANCED_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";ENHANCED_BUILD_TYPE=\"${ENHANCED_BUILD_TYPE_EXPR}\";ENHANCED_COMPILER=\"${ENHANCED_COMPILER_STRING}\";ENHANCED_BUILD_TARGET=\"${ENHANCED_BUILD_TARGET}\""
+        OBJECT_DEPENDS "${_build_commit_header}"
 )
 
 add_library(

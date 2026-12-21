@@ -4,11 +4,26 @@ option(BOF3_CCACHE "Use ccache compiler launcher when available" ON)
 option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" OFF)
 option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
 set(BOF3_LTO_JOBS "auto" CACHE STRING "Maximum parallel GCC LTO workers for Release links")
-set(BOF3_LINK_JOBS "1" CACHE STRING "Maximum concurrent Ninja link jobs for Release builds")
+set(BOF3_LINK_JOBS "2" CACHE STRING "Maximum concurrent Ninja link jobs for Release builds")
 option(BOF3_FAST_LINKER "Use mold or lld linker on Linux when available" ON)
 set(BOF3_PORT_ARCH "" CACHE STRING "Optional -march=<arch> applied to port targets only (e.g. x86-64-v3)")
 set(BOF3_PGO "OFF" CACHE STRING "Profile-guided optimization mode for Release builds (OFF, GENERATE, USE)")
+set_property(CACHE BOF3_PGO PROPERTY STRINGS OFF GENERATE USE)
 set(BOF3_PGO_DIR "${CMAKE_BINARY_DIR}/pgo-data" CACHE PATH "Directory for PGO profile data")
+string(TOUPPER "${BOF3_PGO}" _bof3_pgo_mode)
+if(NOT _bof3_pgo_mode MATCHES "^(OFF|GENERATE|USE)$")
+    message(FATAL_ERROR "Invalid BOF3_PGO='${BOF3_PGO}'; expected OFF, GENERATE, or USE")
+endif()
+if(NOT BOF3_LINK_JOBS STREQUAL "" AND NOT BOF3_LINK_JOBS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "Invalid BOF3_LINK_JOBS='${BOF3_LINK_JOBS}'; expected a positive integer or empty")
+endif()
+
+set(BOF3_PCH "AUTO" CACHE STRING "Precompiled headers: AUTO, ON, OFF")
+set_property(CACHE BOF3_PCH PROPERTY STRINGS AUTO ON OFF)
+string(TOUPPER "${BOF3_PCH}" _bof3_pch_mode)
+if(NOT _bof3_pch_mode MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "Invalid BOF3_PCH='${BOF3_PCH}'; expected AUTO, ON, or OFF")
+endif()
 
 if(
     BOF3_CCACHE
@@ -20,6 +35,19 @@ if(
         set(CMAKE_C_COMPILER_LAUNCHER "${_bof3_ccache}")
         set(CMAKE_CXX_COMPILER_LAUNCHER "${_bof3_ccache}")
     endif()
+endif()
+# ccache cannot cache PCH compiles without relaxing #define checks; keep builds cacheable.
+if(
+    _bof3_pch_mode STREQUAL "OFF"
+    OR (
+        _bof3_pch_mode STREQUAL "AUTO"
+        AND (
+            CMAKE_C_COMPILER_LAUNCHER MATCHES "ccache"
+            OR CMAKE_CXX_COMPILER_LAUNCHER MATCHES "ccache"
+        )
+    )
+)
+    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 endif()
 
 set(_bof3_fast_ld_flag "")
@@ -62,19 +90,64 @@ if(
     set(CMAKE_UNITY_BUILD ON)
 endif()
 
+set(BOF3_IPO_ENABLED FALSE)
 if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _bof3_ipo_supported OUTPUT _bof3_ipo_error)
     if(_bof3_ipo_supported)
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        set(BOF3_IPO_ENABLED TRUE)
+    endif()
+endif()
+
+function(bof3_enable_ipo)
+    if(NOT BOF3_IPO_ENABLED)
+        return()
+    endif()
+    foreach(_target IN LISTS ARGN)
+        if(NOT TARGET "${_target}")
+            continue()
+        endif()
+        set_target_properties(
+            "${_target}"
+            PROPERTIES
+                INTERPROCEDURAL_OPTIMIZATION OFF
+                INTERPROCEDURAL_OPTIMIZATION_RELEASE ON
+        )
         if(
             (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             AND NOT BOF3_LTO_JOBS STREQUAL ""
         )
-            add_link_options($<$<CONFIG:Release>:-flto=${BOF3_LTO_JOBS}>)
+            target_link_options("${_target}" PRIVATE $<$<CONFIG:Release>:-flto=${BOF3_LTO_JOBS}>)
         endif()
+    endforeach()
+endfunction()
+
+function(bof3_disable_ipo)
+    foreach(_target IN LISTS ARGN)
+        if(NOT TARGET "${_target}")
+            continue()
+        endif()
+        set_target_properties(
+            "${_target}"
+            PROPERTIES
+                INTERPROCEDURAL_OPTIMIZATION OFF
+                INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+        )
+    endforeach()
+endfunction()
+
+function(bof3_link_ipo_consumer target)
+    if(NOT BOF3_IPO_ENABLED OR NOT TARGET "${target}")
+        return()
     endif()
-endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+        set(_flag "${CMAKE_CXX_COMPILE_OPTIONS_IPO}")
+        if(_flag STREQUAL "")
+            set(_flag "-flto=thin")
+        endif()
+        target_link_options("${target}" PRIVATE $<$<CONFIG:Release>:${_flag}>)
+    endif()
+endfunction()
 
 function(bof3_strip_release target)
     if(CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT MSVC)
@@ -88,14 +161,26 @@ function(bof3_strip_release target)
     endif()
 endfunction()
 
+set(BOF3_LINK_POOL "")
 if(
     CMAKE_BUILD_TYPE STREQUAL "Release"
     AND CMAKE_GENERATOR MATCHES "Ninja"
     AND NOT BOF3_LINK_JOBS STREQUAL ""
 )
     set_property(GLOBAL APPEND PROPERTY JOB_POOLS "link=${BOF3_LINK_JOBS}")
-    set(CMAKE_JOB_POOL_LINK link)
+    set(BOF3_LINK_POOL link)
 endif()
+
+function(bof3_limit_link_jobs)
+    if(BOF3_LINK_POOL STREQUAL "")
+        return()
+    endif()
+    foreach(_target IN LISTS ARGN)
+        if(TARGET "${_target}")
+            set_property(TARGET "${_target}" PROPERTY JOB_POOL_LINK "${BOF3_LINK_POOL}")
+        endif()
+    endforeach()
+endfunction()
 
 add_library(bof3_warnings INTERFACE)
 target_compile_features(bof3_warnings INTERFACE cxx_std_23)
@@ -135,12 +220,17 @@ else()
     endif()
     set(_bof3_pgo_compile_flags "")
     set(_bof3_pgo_link_flags "")
-    if(BOF3_PGO STREQUAL "GENERATE")
+    if(_bof3_pgo_mode STREQUAL "GENERATE")
         set(_bof3_pgo_compile_flags "-fprofile-generate=${BOF3_PGO_DIR}")
         set(_bof3_pgo_link_flags "-fprofile-generate=${BOF3_PGO_DIR}")
-    elseif(BOF3_PGO STREQUAL "USE")
-        set(_bof3_pgo_compile_flags "-fprofile-use=${BOF3_PGO_DIR}" -fprofile-correction -Wno-missing-profile)
-        set(_bof3_pgo_link_flags "-fprofile-use=${BOF3_PGO_DIR}" -fprofile-correction -Wno-missing-profile)
+    elseif(_bof3_pgo_mode STREQUAL "USE")
+        set(
+            _bof3_pgo_compile_flags
+            "-fprofile-use=${BOF3_PGO_DIR}"
+            -fprofile-correction
+            -Wno-missing-profile
+        )
+        set(_bof3_pgo_link_flags "-fprofile-use=${BOF3_PGO_DIR}")
     endif()
     if(_bof3_pgo_compile_flags)
         list(APPEND _bof3_port_rel_flags ${_bof3_pgo_compile_flags})

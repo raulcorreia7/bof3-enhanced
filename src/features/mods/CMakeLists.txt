@@ -10,6 +10,7 @@ block()
     set(LUAU_EXTERN_C ON)
     set(CMAKE_UNITY_BUILD OFF)
     add_subdirectory("${luau_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/luau" SYSTEM EXCLUDE_FROM_ALL)
+    bof3_disable_ipo(Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM)
 endblock()
 
 add_library(modding STATIC v1/vm.cpp v1/vm_codec.cpp v1/runtime.cpp)

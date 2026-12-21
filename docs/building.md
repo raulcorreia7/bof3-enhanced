@@ -54,7 +54,10 @@ For local development, run `make setup` once to fetch pinned submodules. Then co
 `cmake --preset linux-x64 -DBOF3_PREFER_SYSTEM_LIBS=ON`. CMake looks for SDL3 3.4.20 or newer and
 toml++ 3.4 or newer and falls back to the pinned source for each missing package. The notices and
 tests still use the pinned checkout. Keep this option off for distribution builds so the package
-uses the dependencies recorded in the release inventory.
+uses the dependencies recorded in the release inventory. Enhanced uses the shared `formats::memcard`
+leaf from an installed `Formats` package, a sibling `formats/` source tree, or the pinned public
+`bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`,
+`BOF3_FORMATS_DIR`, or `CMAKE_PREFIX_PATH` to choose a local package.
 
 Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install zlib development
 headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
@@ -72,8 +75,8 @@ Packaging identical inputs with the same CPack version uses a fixed UTC timestam
 default, or set `SOURCE_DATE_EPOCH` in seconds).
 
 `bof3-enhanced --version` prints the version, short Git commit and build type; `--build-info` adds
-the full commit hash, compiler and build target. The commit is read from Git at configure time and
-refreshed after new commits. When building without Git metadata, pass
+the full commit hash, compiler and build target. The commit is read from Git at build time, so a new
+commit updates only the build metadata. When building without Git metadata, pass
 `-DBOF3_BUILD_COMMIT=<full commit SHA>` to stamp the commit; otherwise it is shown as `unknown`.
 
 To package and deploy to a remote Linux target (including profiling and benchmarking there), or to

@@ -1,15 +1,9 @@
 #include "base/build_info.h"
 
+#include "build_commit.h"
+
 #ifndef ENHANCED_VERSION
   #define ENHANCED_VERSION "0.0.0"
-#endif
-
-#ifndef ENHANCED_GIT_COMMIT
-  #define ENHANCED_GIT_COMMIT "unknown"
-#endif
-
-#ifndef ENHANCED_GIT_COMMIT_FULL
-  #define ENHANCED_GIT_COMMIT_FULL "unknown"
 #endif
 
 #ifndef ENHANCED_BUILD_TYPE
