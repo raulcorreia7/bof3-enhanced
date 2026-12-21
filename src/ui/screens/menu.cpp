@@ -8,6 +8,7 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
@@ -502,9 +503,11 @@ void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st, bool
 
 Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
-    if (HasNav(fired, NavKey::Left) || HasNav(fired, NavKey::Right))
+    const bool move_prev = HasNav(fired, NavKey::Left) || HasNav(fired, NavKey::Up);
+    const bool move_next = HasNav(fired, NavKey::Right) || HasNav(fired, NavKey::Down);
+    if (move_prev != move_next)
     {
-        const int next = HasNav(fired, NavKey::Right) ? 1 : 0;
+        const int next = move_next ? 1 : 0;
         if (next != st.dialog_btn)
         {
             st.dialog_btn = next;
@@ -739,10 +742,6 @@ Result NavigateEditingRow(std::vector<Row>& rows, MenuState& st, NavMask fired,
 Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
-    if (st.IsEditing())
-    {
-        return NavigateEditingRow(rows, st, fired, sfx_out);
-    }
     Row* row = nullptr;
     int focus = 0;
     if (!rows.empty())
@@ -794,38 +793,39 @@ Result NavigateTabs(Model& model, MenuState& st, NavMask fired, machine::SkinSfx
     return Result::None;
 }
 
-Result NavigateTopLevel(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result NavigateListPage(Model& model, MenuState& st, MenuInteraction interaction, NavMask fired,
+                        machine::SkinSfxId* sfx_out)
 {
-    if (st.IsEditing())
+    if (!model.in_subpage)
     {
-        return NavigateRowList(model, st, fired, sfx_out);
-    }
-    if (HasNav(fired, NavKey::Search) && model.open_search)
-    {
-        model.open_search();
-        EmitSfx(sfx_out, machine::SkinSfxId::Open);
-        return Result::Changed;
-    }
-    if (const int tab_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
-    {
-        const int tab_count = std::max(1, model.tab_count);
-        const int next_tab = core::PosMod(ActiveTabIndex(model, st) + tab_dir, tab_count);
-        if (SwitchTab(st, model, next_tab))
+        if (HasNav(fired, NavKey::Search) && model.open_search)
         {
-            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+            model.open_search();
+            EmitSfx(sfx_out, machine::SkinSfxId::Open);
+            return Result::Changed;
         }
-        return Result::None;
-    }
-    if (st.in_tabs)
-    {
-        return NavigateTabs(model, st, fired, sfx_out);
+        if (const int tab_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
+        {
+            const int tab_count = std::max(1, model.tab_count);
+            const int next_tab = core::PosMod(ActiveTabIndex(model, st) + tab_dir, tab_count);
+            if (SwitchTab(st, model, next_tab))
+            {
+                EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+            }
+            return Result::None;
+        }
+        if (interaction == MenuInteraction::Tabs)
+        {
+            return NavigateTabs(model, st, fired, sfx_out);
+        }
     }
     return NavigateRowList(model, st, fired, sfx_out);
 }
 
 Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
 {
-    if (st.dialog)
+    const MenuInteraction interaction = MenuInteractionOf(model, st);
+    if (interaction == MenuInteraction::Dialog)
     {
         return NavigateDialog(st, fired, sfx_out);
     }
@@ -833,15 +833,19 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* 
     {
         return HandleBackAction(model, st, sfx_out);
     }
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    switch (interaction)
     {
+    case MenuInteraction::Grid:
         return NavigateGrid(model, st, fired, sfx_out);
+    case MenuInteraction::EditValue:
+        return NavigateEditingRow(ActiveRows(model, st), st, fired, sfx_out);
+    case MenuInteraction::Tabs:
+    case MenuInteraction::Rows:
+        return NavigateListPage(model, st, interaction, fired, sfx_out);
+    case MenuInteraction::Dialog:
+        break;
     }
-    if (!model.in_subpage)
-    {
-        return NavigateTopLevel(model, st, fired, sfx_out);
-    }
-    return NavigateRowList(model, st, fired, sfx_out);
+    return Result::None;
 }
 
 Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
@@ -982,6 +986,10 @@ Result HandleDialogMouse(const Layout& lay, MenuState& st, const Mouse& m, bool 
             return clicked ? NavigateDialog(st, Bit(NavKey::Confirm), sfx_out) : Result::None;
         }
     }
+    if (m.clicked && !lay.dialog.Contains(m.pos))
+    {
+        return NavigateDialog(st, Bit(NavKey::Back), sfx_out);
+    }
     return Result::None;
 }
 
@@ -1073,13 +1081,16 @@ Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& 
                    const theme::UITheme& ui_theme, machine::SkinSfxId* sfx_out)
 {
     const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
-    if (st.dialog)
+    switch (MenuInteractionOf(model, st))
     {
+    case MenuInteraction::Dialog:
         return HandleDialogMouse(lay, st, m, moved, sfx_out);
-    }
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
-    {
+    case MenuInteraction::Grid:
         return HandleGridMouse(lay, model, st, m, moved, sfx_out);
+    case MenuInteraction::EditValue:
+    case MenuInteraction::Tabs:
+    case MenuInteraction::Rows:
+        break;
     }
     if (m.clicked && TryClickTab(lay, model, st, m, sfx_out))
     {
@@ -2305,6 +2316,27 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
 
 }
 
+MenuInteraction MenuInteractionOf(const Model& model, const MenuState& st) noexcept
+{
+    if (st.dialog)
+    {
+        return MenuInteraction::Dialog;
+    }
+    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    {
+        return MenuInteraction::Grid;
+    }
+    if (st.IsEditing())
+    {
+        return MenuInteraction::EditValue;
+    }
+    if (!model.in_subpage && st.in_tabs)
+    {
+        return MenuInteraction::Tabs;
+    }
+    return MenuInteraction::Rows;
+}
+
 std::string Row::ValueText(int v) const
 {
     if (!options.empty())
@@ -2348,8 +2380,9 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
     ClampFocus(st, model);
     const Layout lay = ComputeLayout(c, model, st, ui_theme);
     // Dispatch once against this layout. A click may open a different view.
+    const MenuInteraction interaction = MenuInteractionOf(model, st);
     if (HasNav(fired, NavKey::Back) || MouseRequestsBack(lay, mouse) ||
-        (!st.dialog && mouse.ClickedIn(lay.back)))
+        (interaction != MenuInteraction::Dialog && mouse.ClickedIn(lay.back)))
     {
         fired = Bit(NavKey::Back);
     }

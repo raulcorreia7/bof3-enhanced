@@ -9,8 +9,8 @@
 #
 # Picks the release archive for this OS and CPU, unpacks it into INSTALL_DIR and overwrites the
 # existing files, so re-running always updates the binaries in place. On Linux it also installs the
-# icon and a .desktop launcher when it can reach the repository assets. No game data is downloaded;
-# bring your own US disc.
+# bundled icon set and .desktop launcher, falling back to repository assets only for older archives.
+# No game data is downloaded; bring your own US disc.
 set -euo pipefail
 
 REPO="${ENHANCED_REPO:-raulcorreia7/bof3-enhanced}"
@@ -147,10 +147,14 @@ chmod +x "$INSTALL_DIR/bof3-launcher" 2>/dev/null || true
 
 if [ "$os" = linux ]; then
     icon_dir="$HOME/.local/share/icons/hicolor"
+    bundled_steam="$INSTALL_DIR/steam"
     got_icon=0
-    for size in 16 32 48 64 128 256 512; do
+    for size in 16 24 32 48 64 128 256 512 1024; do
         dest="$icon_dir/${size}x${size}/apps"
-        if mkdir -p "$dest" && curl -fsSL "$RAW_BASE/icon-$size.png" -o "$dest/bof3-enhanced.png"; then
+        src="$bundled_steam/icon-$size.png"
+        if mkdir -p "$dest" && [ -f "$src" ] && cp "$src" "$dest/bof3-enhanced.png"; then
+            got_icon=1
+        elif mkdir -p "$dest" && curl -fsSL "$RAW_BASE/icon-$size.png" -o "$dest/bof3-enhanced.png"; then
             got_icon=1
         else
             rm -f "$dest/bof3-enhanced.png"
@@ -158,15 +162,19 @@ if [ "$os" = linux ]; then
     done
     apps="$HOME/.local/share/applications"
     mkdir -p "$apps"
-    if curl -fsSL "$RAW_BASE/bof3-enhanced.desktop" -o "$apps/bof3-enhanced.desktop"; then
-        sed -i.bak "s|^Exec=.*|Exec=$INSTALL_DIR/bof3-launcher|" "$apps/bof3-enhanced.desktop"
-        rm -f "$apps/bof3-enhanced.desktop.bak"
+    desktop_src="$bundled_steam/bof3-enhanced.desktop"
+    if [ -f "$desktop_src" ] && cp "$desktop_src" "$apps/bof3-enhanced.desktop"; then
+        :
+    elif curl -fsSL "$RAW_BASE/bof3-enhanced.desktop" -o "$apps/bof3-enhanced.desktop"; then
+        :
     else
         printf '[Desktop Entry]\nType=Application\nName=Breath of Fire III Enhanced\nExec=%s/bof3-launcher\nIcon=bof3-enhanced\nTerminal=false\nCategories=Game;\n' \
             "$INSTALL_DIR" > "$apps/bof3-enhanced.desktop"
     fi
+    sed -i.bak "s|^Exec=.*|Exec=$INSTALL_DIR/bof3-launcher|" "$apps/bof3-enhanced.desktop"
+    rm -f "$apps/bof3-enhanced.desktop.bak"
     if [ "$got_icon" = 0 ]; then
-        echo "install.sh: could not fetch icons; the menu entry uses the generic icon" >&2
+        echo "install.sh: could not install icons; the menu entry uses the generic icon" >&2
     fi
     update-desktop-database "$apps" 2>/dev/null || true
 fi

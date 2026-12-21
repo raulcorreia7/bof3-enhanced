@@ -11,6 +11,7 @@ target_sources(
         toolkit/font_atlas.cpp
         toolkit/fonts.cpp
         toolkit/fonts_data.cpp
+        toolkit/nav_input.cpp
         toolkit/prompts.cpp
         toolkit/skin_atlas.cpp
         toolkit/text_layer.cpp

@@ -27,6 +27,9 @@ Classic (`bof3-classic`) is built and released separately from the `bof3-classic
 
 Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows. None contains game data;
 `tools/verify_release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.
+Each archive also carries the flat `steam/` directory (icons, desktop entry and Steam artwork, see
+[steam/README.md](../steam/README.md)); Windows embeds `steam/bof3.ico` and Linux installers use the
+bundled assets before falling back to the repository.
 
 ## Tools
 

@@ -34,6 +34,7 @@
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/text_layer.h"
 #include "ui/toolkit/theme.h"
@@ -53,6 +54,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -79,7 +81,6 @@ constexpr float kToastDurationSec = 2.55F;
 constexpr std::size_t kMaxToasts = 3U;
 constexpr unsigned kUncappedFastForwardSubsteps = 4U;
 constexpr float kBytesPerMb = 1024.0F * 1024.0F;
-constexpr float kNavDeadzoneMin = 0.3F;
 constexpr float kDefaultFrameDtSec = 1.0F / 60.0F;
 constexpr float kMaxFrameDtSec = 0.1F;
 constexpr float kNsToSec = 1.0e-9F;
@@ -342,7 +343,8 @@ bool HandleConsoleToggleKey(OverlayState& ov, const SDL_Event& event)
 
 void UpdateLastInputDevice(OverlayState& ov, const SDL_Event& event) noexcept
 {
-    constexpr int kAxisThreshold = static_cast<int>(SDL_JOYSTICK_AXIS_MAX * kNavDeadzoneMin);
+    constexpr int kAxisThreshold =
+        static_cast<int>(SDL_JOYSTICK_AXIS_MAX * ui::kUiStickReleaseDeadzone);
     const auto type = event.type;
     if (type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
         (type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(event.gaxis.value) > kAxisThreshold))
@@ -878,37 +880,44 @@ void DrawForcedCaptureSurface(OverlayState& ov)
     overlay_detail::DrawMainMenuShell(ov);
 }
 
-ui::NavMask SampleHeldNav(const OverlayState& ov)
+ui::NavMask CoarseNavMask(ui::NavMask held)
+{
+    const auto mask = static_cast<unsigned>(held);
+    const auto left_bit = static_cast<unsigned>(ui::Bit(ui::NavKey::Left));
+    const auto right_bit = static_cast<unsigned>(ui::Bit(ui::NavKey::Right));
+    unsigned out = mask;
+    if ((mask & left_bit) != 0U)
+    {
+        out = (out & ~left_bit) | static_cast<unsigned>(ui::Bit(ui::NavKey::CoarsePrev));
+    }
+    if ((mask & right_bit) != 0U)
+    {
+        out = (out & ~right_bit) | static_cast<unsigned>(ui::Bit(ui::NavKey::CoarseNext));
+    }
+    return static_cast<ui::NavMask>(out);
+}
+
+ui::NavSample SampleHeldNav(OverlayState& ov)
 {
     int count = 0;
     const bool* keys = SDL_GetKeyboardState(&count);
-    constexpr float kNavDeadzoneMax = 0.9F;
-    ui::NavMask held = ui::SampleNav(
-        overlay_detail::ActivePadState(ov), keys, count,
-        core::Clamp(ov.bindings.sticks.left_deadzone, kNavDeadzoneMin, kNavDeadzoneMax));
+    const std::span<const bool> key_state(
+        keys, keys != nullptr && count > 0 ? static_cast<std::size_t>(count) : 0U);
+    ui::NavSample held = ov.nav_sampler.Sample(overlay_detail::ActivePadState(ov), key_state);
     const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0U;
     const bool tab_nav_mode =
         ov.mode == OverlayMode::MainMenu ||
         (ov.mode == OverlayMode::PocketGuide && !ov.pocket_guide.search_active);
-    if (tab_nav_mode && keys != nullptr && count > SDL_SCANCODE_TAB && keys[SDL_SCANCODE_TAB])
+    if (tab_nav_mode && key_state.size() > static_cast<std::size_t>(SDL_SCANCODE_TAB) &&
+        key_state[SDL_SCANCODE_TAB])
     {
         const auto direction = shift ? ui::NavKey::TabPrev : ui::NavKey::TabNext;
-        held |= ui::Bit(direction);
+        held.digital = static_cast<ui::NavMask>(held.digital | ui::Bit(direction));
     }
     if (ov.mode == OverlayMode::MainMenu && ov.menu.IsEditing() && shift)
     {
-        auto mask = static_cast<unsigned>(held);
-        const auto left_bit = static_cast<unsigned>(ui::Bit(ui::NavKey::Left));
-        const auto right_bit = static_cast<unsigned>(ui::Bit(ui::NavKey::Right));
-        if ((mask & left_bit) != 0U)
-        {
-            mask = (mask & ~left_bit) | static_cast<unsigned>(ui::Bit(ui::NavKey::CoarsePrev));
-        }
-        if ((mask & right_bit) != 0U)
-        {
-            mask = (mask & ~right_bit) | static_cast<unsigned>(ui::Bit(ui::NavKey::CoarseNext));
-        }
-        held = static_cast<ui::NavMask>(mask);
+        held.digital = CoarseNavMask(held.digital);
+        held.analog = CoarseNavMask(held.analog);
     }
     return held;
 }
@@ -946,10 +955,10 @@ void UpdateNav(OverlayState& ov, float dt)
     {
         return;
     }
-    const ui::NavMask held = SampleHeldNav(ov);
+    const ui::NavSample held = SampleHeldNav(ov);
     if (ov.rebind.active)
     {
-        ov.nav.Rearm(held);
+        ov.nav.Rearm(held.Held());
         return;
     }
     ov.nav_fired = ov.nav.Update(held, dt);
@@ -1261,7 +1270,7 @@ void SetMode(OverlayState& ov, OverlayMode next)
     const OverlayMode prev = ov.mode;
     ResetModeTransientState(ov, prev, next);
     ov.nav_fired = 0;
-    ov.nav.Rearm(SampleHeldNav(ov));
+    ov.nav.Rearm(SampleHeldNav(ov).Held());
     if (ov.cfg.input != nullptr)
     {
         ov.cfg.input->SetLayer(IsInteractiveMode(next) ? InputLayer::Overlay : InputLayer::Game);
@@ -1335,6 +1344,9 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.installed = true;
     ov.mode = OverlayMode::Hidden;
     ov.title_settings = {};
+    ov.nav_sampler.Reset();
+    ov.nav = {};
+    ov.nav_fired = 0;
     ov.menu = ui::MenuState{};
     ov.menu.histories.clear();
     ov.active_slot = 1;

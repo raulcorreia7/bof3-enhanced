@@ -161,6 +161,7 @@ struct OverlayState
     TitleSettingsState title_settings;
     ui::MenuState menu;
     std::unique_ptr<ui::IMenuHost> menu_host;
+    ui::NavSampler nav_sampler;
     ui::NavInput nav;
     ui::NavMask nav_fired = 0;
     ui::Device pad_device = ui::Device::Xbox;

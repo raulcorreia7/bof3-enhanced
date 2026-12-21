@@ -58,6 +58,42 @@ for req in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME" "$GUIDE" NOTICE NOTICE-
     fi
 done
 
+required_steam_assets=(
+    bof3-enhanced.desktop
+    bof3.ico
+    bof3.icns
+    app-icon-184x184.jpg
+    icon-16.png
+    icon-24.png
+    icon-32.png
+    icon-48.png
+    icon-64.png
+    icon-128.png
+    icon-256.png
+    icon-512.png
+    icon-1024.png
+    capsule-460x215.png
+    capsule-920x430.png
+    capsule-keyart-460x215.png
+    capsule-keyart-920x430.png
+    capsule-small-462x174.png
+    capsule-main-1232x706.png
+    capsule-vertical-748x896.png
+    library-capsule-600x900.png
+    library-hero-3840x1240.png
+    library-logo-1280x720.png
+)
+for asset in "${required_steam_assets[@]}"; do
+    if [ ! -s "$ROOT_DIR/steam/$asset" ]; then
+        echo "Missing required Steam/desktop asset in package: steam/$asset" >&2
+        exit 1
+    fi
+done
+if [ -n "$(find "$ROOT_DIR/steam" -mindepth 1 -type d -print -quit)" ]; then
+    echo "Unexpected nested directory inside package steam/" >&2
+    exit 1
+fi
+
 for legacy in libgame.so libgame.dylib libgame.dll; do
     if [ -e "$ROOT_DIR/$legacy" ]; then
         echo "Unexpected legacy game module filename in package: $legacy" >&2
