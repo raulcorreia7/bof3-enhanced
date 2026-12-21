@@ -8,6 +8,7 @@
 
 #include "base/fs.h"
 #include "base/log.h"
+#include "base/os.h"
 #include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/feature_flags.h"
@@ -90,9 +91,22 @@ void ReportDiscFailure(Session& app)
     app.observer.WriteReport(kUsageExitCode, "disc unavailable");
 }
 
+std::filesystem::path SessionSettingsDir(const Session& app)
+{
+    if (app.options.headless)
+    {
+        if (const char* path = core::GetEnv("BOF3_REPLAY_CONFIG_DIR");
+            path != nullptr && path[0] != '\0')
+        {
+            return {path};
+        }
+    }
+    return SettingsDir(app.game->config_name);
+}
+
 std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
 {
-    const auto settings_dir = SettingsDir(app.game->config_name);
+    const auto settings_dir = SessionSettingsDir(app);
     app.save_dir = psx::ResolveSaveDir(
         settings_dir, app.options.vanilla || !Windowed(app.options) || app.options.offscreen);
     app.data_dir = IsPortableMode() ? settings_dir : app.save_dir;
