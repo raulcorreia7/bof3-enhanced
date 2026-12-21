@@ -178,6 +178,7 @@ void TestRandBackends()
 
 void TestRandSnapshots()
 {
+    constexpr std::size_t kSnapshotBytes = 816U;
     constexpr std::uint32_t kSeed = 0x12345678U;
     EventKernel kernel;
     kernel.SetRngBackend(RngBackend::Modern);
@@ -185,8 +186,14 @@ void TestRandSnapshots()
     constexpr int kModernFirst = 817;
     constexpr int kModernSecond = 14859;
     CHECK(kernel.NextRand() == kModernFirst);
-    std::vector<std::uint8_t> snapshot;
-    CHECK(kernel.CaptureVSyncSnapshot(snapshot));
+    std::vector<std::uint8_t> captured;
+    CHECK(kernel.CaptureVSyncSnapshot(captured) && captured.size() == kSnapshotBytes);
+    if (captured.size() != kSnapshotBytes)
+    {
+        return;
+    }
+    std::array<std::uint8_t, kSnapshotBytes> snapshot{};
+    std::copy_n(captured.begin(), kSnapshotBytes, snapshot.begin());
     kernel.SetRngBackend(RngBackend::Original);
     kernel.SetRandSeed(0U);
     CHECK(kernel.RestoreVSyncSnapshot(snapshot));
@@ -210,7 +217,6 @@ void TestRandSnapshots()
     CHECK(kernel.GetRngBackend() == RngBackend::Modern);
 
     // A clear RNG flag selects the original generator.
-    constexpr std::size_t kSnapshotBytes = 816U;
     constexpr std::size_t kSeedOffset = 56U;
     std::array<std::uint8_t, kSnapshotBytes> clear_flags{};
     std::memcpy(clear_flags.data() + kSeedOffset, &kSeed, sizeof(kSeed));
