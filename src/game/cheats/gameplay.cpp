@@ -47,6 +47,7 @@ RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
 {
     return RewardOptions{
         .exp_multiplier = frame.experience_multiplier,
+        .leveling_speed = frame.leveling_speed,
         .zenny_multiplier = frame.currency_multiplier,
         .drop_rate_multiplier = frame.drop_rate_multiplier,
         .item_multiplier = frame.item_multiplier,
@@ -68,6 +69,8 @@ RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
         .skill_pwr_scaling = frame.skill_pwr_scaling,
         .crit_agi_scaling = frame.crit_agi_scaling,
         .turn_speed_scaling = frame.turn_speed_scaling,
+        .monster_level_scaling = frame.monster_level_scaling,
+        .area_exp_scaling = frame.area_exp_scaling,
         .field_step_regen = frame.field_step_regen,
         .ap_cost_percent = frame.ap_cost_percent,
         .dragon_ap_percent = frame.dragon_ap_percent,

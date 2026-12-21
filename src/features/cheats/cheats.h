@@ -17,6 +17,10 @@ inline constexpr int kApCostPercentMin = 0;
 inline constexpr int kApCostPercentMax = 200;
 inline constexpr int kApCostPercentDefault = 100;
 inline constexpr int kApCostPercentStep = 25;
+inline constexpr int kLevelingSpeedMinPercent = 50;
+inline constexpr int kLevelingSpeedMaxPercent = 300;
+inline constexpr int kLevelingSpeedDefaultPercent = 150;
+inline constexpr int kAreaScalingMaxPercent = 200;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct TurboConfirm
@@ -40,6 +44,7 @@ struct CheatSettings
     bool fast_run = false;
     int fast_run_speed = machine::kFastRunSpeedDefaultPercent;
     int exp_multiplier = 1;
+    int leveling_speed = kLevelingSpeedDefaultPercent;
     int zenny_multiplier = 1;
     int drop_rate_multiplier = 1;
     int item_multiplier = 1;
@@ -57,6 +62,8 @@ struct CheatSettings
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
+    int monster_level_scaling = 0;
+    int area_exp_scaling = 0;
     int field_step_regen = 0;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;

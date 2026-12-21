@@ -76,6 +76,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .fast_run = m_settings.fast_run,
         .fast_run_speed_percent = m_settings.fast_run_speed,
         .experience_multiplier = m_settings.exp_multiplier,
+        .leveling_speed = m_settings.leveling_speed,
         .currency_multiplier = m_settings.zenny_multiplier,
         .drop_rate_multiplier = m_settings.drop_rate_multiplier,
         .item_multiplier = m_settings.item_multiplier,
@@ -93,6 +94,8 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .skill_pwr_scaling = m_settings.skill_pwr_scaling,
         .crit_agi_scaling = m_settings.crit_agi_scaling,
         .turn_speed_scaling = m_settings.turn_speed_scaling,
+        .monster_level_scaling = m_settings.monster_level_scaling,
+        .area_exp_scaling = m_settings.area_exp_scaling,
         .field_step_regen = m_settings.field_step_regen,
         .ap_cost_percent = m_settings.ap_cost_percent,
         .dragon_ap_percent = m_settings.dragon_ap_percent,
@@ -117,12 +120,21 @@ machine::CheatFrame CCheats::Frame() const noexcept
 
 namespace
 {
+CheatSettings NeutralCheatSettings() noexcept
+{
+    CheatSettings neutral{};
+    neutral.leveling_speed = 100;
+    return neutral;
+}
+
 CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
 {
     CheatSettings out = settings;
     out.fast_run_speed = core::Clamp(settings.fast_run_speed, machine::kFastRunSpeedMinPercent,
                                      machine::kFastRunSpeedMaxPercent);
     out.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
+    out.leveling_speed =
+        core::Clamp(settings.leveling_speed, kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent);
     out.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
     out.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);
     out.item_multiplier = ClampCheatMultiplier(settings.item_multiplier);
@@ -144,6 +156,9 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.skill_pwr_scaling = core::Clamp(settings.skill_pwr_scaling, 0, kMaxCombatScalingPercent);
     out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, 0, kMaxCombatScalingPercent);
     out.turn_speed_scaling = core::Clamp(settings.turn_speed_scaling, 0, kMaxCombatScalingPercent);
+    out.monster_level_scaling =
+        core::Clamp(settings.monster_level_scaling, 0, kAreaScalingMaxPercent);
+    out.area_exp_scaling = core::Clamp(settings.area_exp_scaling, 0, kAreaScalingMaxPercent);
     out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
     out.ap_cost_percent =
         core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);
@@ -174,7 +189,8 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     {
         m_apply(Frame());
     }
-    m_enabled = !(m_settings == CheatSettings{}) || m_restore_party_pending || m_max_zenny_pending;
+    m_enabled =
+        !(m_settings == NeutralCheatSettings()) || m_restore_party_pending || m_max_zenny_pending;
 }
 
 void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
@@ -220,7 +236,7 @@ void CCheats::BeforeFrame()
             }
         }
     }
-    if (m_settings == CheatSettings{})
+    if (m_settings == NeutralCheatSettings())
     {
         m_enabled = false;
     }
