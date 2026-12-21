@@ -49,6 +49,19 @@ if(BOF3_ANDROID_APP)
     target_compile_definitions(bof3-enhanced PRIVATE ENHANCED_ANDROID_APP=1)
 else()
     add_executable(bof3-enhanced main.cpp)
+    if(WIN32)
+        enable_language(RC)
+        set(_bof3_icon_rc "${CMAKE_CURRENT_BINARY_DIR}/bof3-enhanced.rc")
+        file(GENERATE
+            OUTPUT "${_bof3_icon_rc}"
+            CONTENT "1 ICON \"${PROJECT_SOURCE_DIR}/steam/bof3.ico\"\n"
+        )
+        target_sources(bof3-enhanced PRIVATE "${_bof3_icon_rc}")
+        set_source_files_properties(
+            "${_bof3_icon_rc}"
+            PROPERTIES OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/steam/bof3.ico"
+        )
+    endif()
 endif()
 bof3_strip_release(bof3-enhanced)
 
