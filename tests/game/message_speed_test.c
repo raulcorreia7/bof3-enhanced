@@ -7,6 +7,7 @@
 #include "game/state.h"
 
 #include "battle/records.h"
+#include "engine/input/pad/pad.h"
 #include "menu/gameui.h"
 #include "menu/panel.h"
 #include "menu/save_data.h"
@@ -36,6 +37,8 @@ SaveData g_SaveData;
 ScrollActor g_ScrollActor;
 MessageState g_UIMessageState;
 MenuPanelTask g_UIPanelTasks[MENU_PANEL_COUNT];
+PadState g_PadStates[INPUT_PORT_COUNT];
+u16 g_InputMasks[INPUT_SLOT_COUNT];
 
 enum
 {
@@ -958,5 +961,36 @@ int main(void)
     g_UIMessageState.flags |= FRONTEND_FLAG_ADVANCE_REQUEST;
     Bof3ApplyMessageSpeed(1);
     CHECK((g_UIMessageState.flags & FRONTEND_FLAG_ADVANCE_REQUEST) != 0);
+
+    // A press during reveal completes the current page instead of being ignored;
+    // the first reveal frame ignores the opener press and the next page re-arms.
+    g_UIPanelTasks[0].active = 1;
+    g_UIPanelTasks[0].mode = 0;
+    g_UIPanelTasks[0].state = kDraw;
+    g_UIMessageState.cursor = &s_script;
+    g_UIMessageState.state = kTick;
+    g_UIMessageState.count = 6;
+    g_PadStates[0].pressed = 0;
+    Bof3ApplyMessageSpeed(1);
+    CHECK(g_UIMessageState.state == kTick && g_UIMessageState.count == 6);
+    g_PadStates[0].pressed = 1;
+    s_script_calls = 0;
+    s_next_state = kPage;
+    Bof3ApplyMessageSpeed(1);
+    CHECK(s_script_calls == 1 && g_UIMessageState.state == kPage);
+    g_PadStates[0].pressed = 0;
+    g_UIMessageState.state = kPage;
+    Bof3ApplyMessageSpeed(1);
+    g_UIMessageState.state = kTick;
+    g_UIMessageState.count = 6;
+    g_PadStates[0].pressed = 1;
+    Bof3ApplyMessageSpeed(1);
+    CHECK(s_script_calls == 1 && g_UIMessageState.state == kTick);
+    g_PadStates[0].pressed = 1;
+    s_next_state = kPage;
+    Bof3ApplyMessageSpeed(1);
+    CHECK(s_script_calls == 2 && g_UIMessageState.state == kPage);
+    g_PadStates[0].pressed = 0;
+    g_UIPanelTasks[0].mode = 1;
     return 0;
 }
