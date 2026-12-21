@@ -34,7 +34,6 @@ constexpr int32_t kRegenRateBpSchemaMax = 100000; // up to 1000% of max per tick
 constexpr int32_t kMinFlatSchemaMax = std::numeric_limits<uint16_t>::max();
 constexpr int32_t kPityMaxMissesSchemaMax = 1000;
 constexpr int32_t kDropPityStepSchemaMax = std::numeric_limits<uint8_t>::max(); // roll is 0..255
-constexpr int32_t kStealPityStepSchemaMax = 1 << 8; // 1/256 odds units
 constexpr int32_t kLearnShiftStepSchemaMax = 8;
 constexpr int32_t kBitShiftSchemaMax = std::numeric_limits<int32_t>::digits - 1;
 constexpr int32_t kEscapeDoubleSchemaMax = 1;
@@ -114,19 +113,13 @@ constexpr int32_t kUnboundedApRegenIntervalSteps = 10;
 
 constexpr int32_t kBalancedDropPityStep = 4;
 constexpr int32_t kBalancedDropPityMaxMisses = 12;
-constexpr int32_t kBalancedStealPityStep = 32;
-constexpr int32_t kBalancedStealPityMaxMisses = 6;
 constexpr int32_t kLearnPityShiftStep = 1;
 constexpr int32_t kBalancedLearnPityMaxShift = 4;
 constexpr int32_t kExtendedDropPityStep = 6;
 constexpr int32_t kExtendedDropPityMaxMisses = 10;
-constexpr int32_t kExtendedStealPityStep = 48;
-constexpr int32_t kExtendedStealPityMaxMisses = 5;
 constexpr int32_t kExtendedLearnPityMaxShift = 6;
 constexpr int32_t kUnboundedDropPityStep = 8;
 constexpr int32_t kUnboundedDropPityMaxMisses = 8;
-constexpr int32_t kUnboundedStealPityStep = 64;
-constexpr int32_t kUnboundedStealPityMaxMisses = 4;
 constexpr int32_t kUnboundedLearnPityMaxShift = 7;
 constexpr int32_t kEscapeDoubleChanceEnabled = 1;
 
@@ -209,7 +202,8 @@ void LoadRetailRules(CalcRules* rules, int32_t full, int32_t hp_cap, int32_t ap_
                      int32_t stat_cap)
 {
     rules->levels = CalcLevelRules{
-        .max_level = GameLimitDefault(GAME_LIMIT_LEVEL),
+        .max_level = std::min(GameLimitDefault(GAME_LIMIT_LEVEL),
+                              GameCanonicalCountsGet()->growth_level_count),
         .exp_ceiling = static_cast<uint32_t>(GameLimitDefault(GAME_LIMIT_EXP)),
         .stat_soft_cap = stat_cap,
         .post_cap_efficiency_pct = full,
@@ -222,13 +216,13 @@ void LoadRetailRules(CalcRules* rules, int32_t full, int32_t hp_cap, int32_t ap_
     LoadRetailScaling(rules, full, stat_cap);
     rules->regen.hp = CalcRegenRule{0, 1, kZero, kZero};
     rules->regen.ap = CalcRegenRule{0, 1, kZero, kZero};
-    rules->chance = CalcChanceRules{0, 0, 0, 0, 0, 0, 0};
+    rules->chance = CalcChanceRules{0, 0, 0, 0, 0};
     rules->economy = CalcEconomyRules{
         .ap_cost_percent = full,
         .dragon_ap_percent = full,
         .ap_cost_cap = kApCostCapSchemaMax,
         .shop_buy_percent = full,
-        .shop_sell_percent = full,
+        .shop_sell_percent = full / 2,
         .shop_min_price = kShopMinPriceSchemaMin,
         .shop_max_price = GameLimitDefault(GAME_LIMIT_ZENNY),
         .enforce_no_arbitrage = 1,
@@ -270,10 +264,9 @@ void LoadBalanced(CalcRules* rules)
     SetRegenRule(&rules->regen.hp, 1, kBalancedHpRegenIntervalSteps, bp_one_percent, kRegenMinFlat);
     SetRegenRule(&rules->regen.ap, 1, kBalancedApRegenIntervalSteps, bp_half_percent,
                  kRegenMinFlat);
-    rules->chance = CalcChanceRules{kBalancedDropPityStep,     kBalancedDropPityMaxMisses,
-                                    kBalancedStealPityStep,    kBalancedStealPityMaxMisses,
-                                    kLearnPityShiftStep,       kBalancedLearnPityMaxShift,
-                                    kEscapeDoubleChanceEnabled};
+    rules->chance =
+        CalcChanceRules{kBalancedDropPityStep, kBalancedDropPityMaxMisses, kLearnPityShiftStep,
+                        kBalancedLearnPityMaxShift, kEscapeDoubleChanceEnabled};
     rules->economy.enforce_no_arbitrage = 1;
 }
 
@@ -335,10 +328,9 @@ void LoadExtendedRecovery(CalcRules* rules, int32_t full)
     SetRegenRule(&rules->regen.hp, 1, kExtendedHpRegenIntervalSteps, 2 * bp_one_percent,
                  kRegenMinFlat);
     SetRegenRule(&rules->regen.ap, 1, kExtendedApRegenIntervalSteps, bp_one_percent, kRegenMinFlat);
-    rules->chance = CalcChanceRules{kExtendedDropPityStep,     kExtendedDropPityMaxMisses,
-                                    kExtendedStealPityStep,    kExtendedStealPityMaxMisses,
-                                    kLearnPityShiftStep,       kExtendedLearnPityMaxShift,
-                                    kEscapeDoubleChanceEnabled};
+    rules->chance =
+        CalcChanceRules{kExtendedDropPityStep, kExtendedDropPityMaxMisses, kLearnPityShiftStep,
+                        kExtendedLearnPityMaxShift, kEscapeDoubleChanceEnabled};
 }
 
 void LoadExtended(CalcRules* rules)
@@ -421,10 +413,9 @@ void LoadUnboundedRecovery(CalcRules* rules, int32_t full)
                  kRegenMinFlat);
     SetRegenRule(&rules->regen.ap, 1, kUnboundedApRegenIntervalSteps, bp_two_percent,
                  kRegenMinFlat);
-    rules->chance = CalcChanceRules{kUnboundedDropPityStep,    kUnboundedDropPityMaxMisses,
-                                    kUnboundedStealPityStep,   kUnboundedStealPityMaxMisses,
-                                    kLearnPityShiftStep,       kUnboundedLearnPityMaxShift,
-                                    kEscapeDoubleChanceEnabled};
+    rules->chance =
+        CalcChanceRules{kUnboundedDropPityStep, kUnboundedDropPityMaxMisses, kLearnPityShiftStep,
+                        kUnboundedLearnPityMaxShift, kEscapeDoubleChanceEnabled};
 }
 
 void LoadUnbounded(CalcRules* rules)
@@ -572,9 +563,6 @@ void NormalizeChance(CalcChanceRules* chance)
     chance->drop_pity_step = ClampI32(chance->drop_pity_step, 0, kDropPityStepSchemaMax);
     chance->drop_pity_max_misses =
         ClampI32(chance->drop_pity_max_misses, 0, kPityMaxMissesSchemaMax);
-    chance->steal_pity_step = ClampI32(chance->steal_pity_step, 0, kStealPityStepSchemaMax);
-    chance->steal_pity_max_misses =
-        ClampI32(chance->steal_pity_max_misses, 0, kPityMaxMissesSchemaMax);
     chance->learn_pity_shift_step =
         ClampI32(chance->learn_pity_shift_step, 0, kLearnShiftStepSchemaMax);
     chance->learn_pity_max_shift = ClampI32(chance->learn_pity_max_shift, 0, kBitShiftSchemaMax);
@@ -670,8 +658,6 @@ bool ValidChance(const CalcChanceRules& chance)
 {
     return InRange(chance.drop_pity_step, 0, kDropPityStepSchemaMax) &&
            InRange(chance.drop_pity_max_misses, 0, kPityMaxMissesSchemaMax) &&
-           InRange(chance.steal_pity_step, 0, kStealPityStepSchemaMax) &&
-           InRange(chance.steal_pity_max_misses, 0, kPityMaxMissesSchemaMax) &&
            InRange(chance.learn_pity_shift_step, 0, kLearnShiftStepSchemaMax) &&
            InRange(chance.learn_pity_max_shift, 0, kBitShiftSchemaMax) &&
            ValidEnumFlag(chance.escape_double_chance);
