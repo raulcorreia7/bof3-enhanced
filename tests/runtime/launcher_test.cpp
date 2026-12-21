@@ -148,6 +148,7 @@ void CheckCardLayout(const std::string& tag, ui::Vec2 size, const launcher::Card
     backend.Shutdown();
 }
 
+#if !CORE_PLATFORM_WINDOWS
 bool CreateTarArchive(const std::filesystem::path& archive,
                       const std::filesystem::path& payload_root)
 {
@@ -165,6 +166,7 @@ bool CreateTarArchive(const std::filesystem::path& archive,
     SDL_DestroyProcess(process);
     return exited && exit_code == 0;
 }
+#endif
 
 } // namespace
 
