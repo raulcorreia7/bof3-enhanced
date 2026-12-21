@@ -80,7 +80,9 @@ enum class InputAction : std::uint8_t
     MetricsHud = 30,
     FastForwardHold = 31,
     PocketGuide = 32,
-    Count = 33,
+    FastRunSpeedDown = 33,
+    FastRunSpeedUp = 34,
+    Count = 35,
 };
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);

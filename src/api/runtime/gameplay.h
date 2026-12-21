@@ -71,6 +71,9 @@ inline constexpr std::size_t kInfoPanelLineBytes = 64U;
 inline constexpr std::size_t kMaxSortLists = 16U;
 inline constexpr int kSortOrderNone = -1;
 inline constexpr int kMaxSortOrder = 6;
+inline constexpr int kFastRunSpeedMinPercent = 100;
+inline constexpr int kFastRunSpeedMaxPercent = 200;
+inline constexpr int kFastRunSpeedDefaultPercent = 150;
 
 struct InfoPanel
 {
@@ -87,6 +90,7 @@ struct CheatFrame
 {
     bool no_random_encounters = false;
     bool fast_run = false;
+    int fast_run_speed_percent = kFastRunSpeedDefaultPercent;
     bool restore_party = false;
     bool max_currency = false;
     int experience_multiplier = 1;
