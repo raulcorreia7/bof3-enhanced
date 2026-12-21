@@ -3691,6 +3691,8 @@ void TestEffectLighting()
         CHECK(plant > base);
         CHECK(green(224, 40, 1) < plant);
         CHECK(green(223, 72, 1) == base);
+        // Unprofiled cells still emit at the ordinary additive threshold.
+        CHECK(green(223, 128, 1) > base);
         CHECK(green(224, 128, 0) == base);
         CHECK(green(224, 128, 2) == base);
         const auto quarter = green(224, 128, 3);
@@ -3705,13 +3707,13 @@ void TestSpellLighting()
 {
     BeginCanvas(1U);
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    const auto sample = [](SceneEnvironment region, int page_x)
+    const auto sample = [](SceneEnvironment region, int page_x, std::uint8_t green = 160)
     {
         s_field_environment.region = region;
         auto* star = AllocPrim<POLY_F4>();
         SetPolyF4(star);
         SetSemiTrans(star, 1);
-        setRGB0(star, 80, 160, 96);
+        setRGB0(star, 80, green, 96);
         setXY4(star, 100, 100, 112, 100, 100, 112, 112, 112);
         DrawLightScene(false, 100, 0, {}, {star, GetTPage(0, 1, page_x, 256)});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
@@ -3722,6 +3724,12 @@ void TestSpellLighting()
     CHECK(sample(SceneBattle, 320) > base);
     CHECK(sample(SceneOutdoorBattle, 320) > base);
     CHECK(sample(SceneBattle, 384) == base);
+    // Bright additive geometry is independent of the spell atlas and encounter.
+    for (int page : {0, 384, 640, 960})
+    {
+        CHECK(sample(SceneBattle, page, 255) > base);
+        CHECK(sample(SceneOutdoorBattle, page, 255) > base);
+    }
     s_field_environment = {};
     const auto beam = [](std::uint8_t edge)
     {

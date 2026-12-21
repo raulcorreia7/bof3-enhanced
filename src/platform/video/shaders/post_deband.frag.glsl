@@ -1,17 +1,7 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
-layout(location = 0) in vec2 vUv;
-
-layout(set = 2, binding = 0) uniform sampler2D texSrc;
-
-layout(set = 3, binding = 0) uniform PostUbo
-{
-    vec4 srcRect;
-    vec4 texSize;
-    vec4 params;
-};
-
-layout(location = 0) out vec4 FragColor;
+#include "post_common.glsl"
 
 void main()
 {
@@ -21,7 +11,7 @@ void main()
     vec2 pos = srcRect.xy + vUv * srcRect.zw;
 
     vec2 stepPx = vec2(max(params.x, 1.0));
-    vec3 center = texture(texSrc, clamp(pos, minTexel, maxTexel) * invTexSize).rgb;
+    vec3 center = SampleClamped(pos, minTexel, maxTexel, invTexSize);
 
     const float threshold = 11.0 / 255.0;
     // 4-tap cardinal cross smooths 5-bit banding with nearly half the texture bandwidth of 3x3.
@@ -33,7 +23,7 @@ void main()
 
     for (int i = 0; i < 4; ++i)
     {
-        vec3 s = texture(texSrc, clamp(pos + offsets[i] * stepPx, minTexel, maxTexel) * invTexSize).rgb;
+        vec3 s = SampleClamped(pos + offsets[i] * stepPx, minTexel, maxTexel, invTexSize);
         vec3 diff = abs(s - center);
         if (max(diff.r, max(diff.g, diff.b)) <= threshold)
         {

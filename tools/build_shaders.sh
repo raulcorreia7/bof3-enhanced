@@ -40,7 +40,7 @@ trap 'rm -rf "$tmp"' EXIT
 entries=(
     "psx.vert:kPsxVertSpv"
     "psx.frag:kPsxFragSpv"
-    "psx.frag:kLightMaskSpv:-DPSX_LIGHT_MASK=1"
+    "light_mask.frag:kLightMaskSpv"
     "field_effects.frag:kFieldEffectsSpv"
     "light_scene.frag:kLightSceneSpv"
     "light_cascade.frag:kLightCascadeSpv"
