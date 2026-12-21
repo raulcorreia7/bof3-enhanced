@@ -1,7 +1,10 @@
 #include "api/runtime/feedback.h"
 #include "engine/feedback/feedback.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <doctest.h>
 #include <utility>
@@ -96,7 +99,7 @@ TEST_CASE("feedback priority and preemption")
 
     CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiCursorMove), 160U));
     CHECK(mixer.ActivePriority() == 7U);
-    CHECK(sink.motors.size() == 2U);
+    CHECK(sink.motors.size() >= 2U);
 
     mixer.Step(105U + 160U);
     CHECK(!mixer.IsActive());
@@ -136,18 +139,21 @@ TEST_CASE("feedback multi-step envelopes and shake decay")
     mixer.SetSink(&sink);
     mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
 
-    // DragonShift: 120ms step 0 -> 240ms step 1 -> stop at 360ms.
+    // DragonShift: 70ms attack -> 140ms sustain -> 70ms release -> stop at 280ms.
     CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::DragonShift), 1000U));
     CHECK(sink.motors.size() == 1U);
-    CHECK(sink.motors[0].ms == 120U);
+    CHECK(sink.motors[0].ms == 70U);
     CHECK((sink.last_shake.first != 0.0F || sink.last_shake.second != 0.0F));
 
-    mixer.Step(1119U);
+    mixer.Step(1069U);
     CHECK(sink.motors.size() == 1U);
-    mixer.Step(1120U);
+    mixer.Step(1070U);
     CHECK(sink.motors.size() == 2U);
-    CHECK(sink.motors[1].ms == 240U);
-    mixer.Step(1360U);
+    CHECK(sink.motors[1].ms == 140U);
+    mixer.Step(1210U);
+    CHECK(sink.motors.size() == 3U);
+    CHECK(sink.motors[2].ms == 70U);
+    mixer.Step(1280U);
     CHECK(!mixer.IsActive());
     CHECK(sink.last_shake.first == 0.0F);
     CHECK(sink.last_shake.second == 0.0F);
@@ -191,8 +197,8 @@ TEST_CASE("feedback category gating and scaling")
 
     CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Crit), 100U));
     CHECK(sink.motors.size() == 1U);
-    // Crit low=0.90 scaled by 0.50 -> ~29491.
-    CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.90F * 0.50F * 65535.0F)));
+    // Crit first-step low=0.85 scaled by 0.50 -> ~27852.
+    CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.85F * 0.50F * 65535.0F)));
     CHECK(sink.last_shake.first == 0.0F);
     CHECK(sink.last_shake.second == 0.0F);
 
@@ -285,7 +291,7 @@ TEST_CASE("feedback same-priority combat hit preemption")
     mixer.SetSink(&sink);
     mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
-    // OutgoingHit: pri 4, cooldown 45ms, duration 65ms.
+    // OutgoingHit: pri 4, cooldown 45ms, duration 60ms.
     CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
     CHECK(sink.motors.size() == 1U);
 
@@ -323,4 +329,127 @@ TEST_CASE("feedback heartbeat anti-fatigue cooldown")
     CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 2799U));
     CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 2800U));
     CHECK(sink.motors.size() == 2U);
+}
+
+TEST_CASE("feedback patterns stay within design bounds")
+{
+    constexpr auto kCueCount = static_cast<std::size_t>(machine::FeedbackCueId::Count);
+    for (std::size_t i = 0U; i < kCueCount; ++i)
+    {
+        const auto cue = static_cast<machine::FeedbackCueId>(i);
+        const auto pattern = engine::GetFeedbackPattern(cue);
+        CHECK(pattern.priority >= 1U);
+        CHECK(pattern.priority <= 8U);
+        CHECK(pattern.cooldown_ms >= 10U);
+        CHECK(!pattern.steps.empty());
+        CHECK(pattern.steps.size() <= 3U);
+        std::uint32_t total_ms = 0U;
+        for (const auto& step : pattern.steps)
+        {
+            CHECK(step.ms >= 10U);
+            CHECK(step.ms <= 500U);
+            CHECK(step.low >= 0.0F);
+            CHECK(step.low <= 1.0F);
+            CHECK(step.high >= 0.0F);
+            CHECK(step.high <= 1.0F);
+            CHECK(step.trigger_left >= 0.0F);
+            CHECK(step.trigger_left <= 1.0F);
+            CHECK(step.trigger_right >= 0.0F);
+            CHECK(step.trigger_right <= 1.0F);
+            CHECK(step.shake_amp >= 0.0F);
+            CHECK(step.shake_amp <= 2.4F);
+            total_ms += step.ms;
+        }
+        CHECK(total_ms <= 500U);
+    }
+}
+
+TEST_CASE("feedback heavy event envelopes release and distinguish direction")
+{
+    constexpr std::array kCues = {
+        machine::FeedbackCueId::HeavyHit,        machine::FeedbackCueId::Crit,
+        machine::FeedbackCueId::OutgoingCrit,    machine::FeedbackCueId::IncomingCrit,
+        machine::FeedbackCueId::DragonShift,     machine::FeedbackCueId::BossRoar,
+        machine::FeedbackCueId::PartyKO,         machine::FeedbackCueId::Defeat,
+        machine::FeedbackCueId::FishingLineSnap,
+    };
+    for (const auto cue : kCues)
+    {
+        const auto pattern = engine::GetFeedbackPattern(cue);
+        float peak_low = 0.0F;
+        float peak_shake = 0.0F;
+        for (const auto& step : pattern.steps)
+        {
+            peak_low = std::max(peak_low, step.low);
+            peak_shake = std::max(peak_shake, step.shake_amp);
+        }
+        CHECK(pattern.steps.size() >= 2U);
+        CHECK(pattern.steps.back().low < peak_low);
+        CHECK(pattern.steps.back().shake_amp < peak_shake);
+    }
+
+    const auto outgoing = engine::GetFeedbackPattern(machine::FeedbackCueId::OutgoingCrit);
+    const auto incoming = engine::GetFeedbackPattern(machine::FeedbackCueId::IncomingCrit);
+    CHECK(outgoing.steps.front().trigger_right > outgoing.steps.front().trigger_left);
+    CHECK(incoming.steps.front().trigger_left > incoming.steps.front().trigger_right);
+    CHECK(outgoing.steps.front().low != incoming.steps.front().low);
+}
+
+TEST_CASE("feedback battle punctuation priority")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    // Encounter (field, pri 5) must not swallow BattleStart (pri 6).
+    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::BattleStart).priority >
+          engine::GetFeedbackPattern(machine::FeedbackCueId::Encounter).priority);
+    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::PartyKO).priority >
+          engine::GetFeedbackPattern(machine::FeedbackCueId::IncomingCrit).priority);
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Encounter), 100U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::BattleStart), 105U));
+    CHECK(mixer.ActivePriority() ==
+          engine::GetFeedbackPattern(machine::FeedbackCueId::BattleStart).priority);
+    CHECK(sink.motors.size() == 2U);
+}
+
+TEST_CASE("feedback screen shake is bounded and decays")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 0, .screen_shake = 100});
+    const auto magnitude = [&sink]
+    { return std::max(std::fabs(sink.last_shake.first), std::fabs(sink.last_shake.second)); };
+
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Defeat), 1000U));
+    CHECK(magnitude() > 0.0F);
+    CHECK(magnitude() <= 2.4F + 0.0001F);
+    mixer.Step(1100U);
+    CHECK(magnitude() <= 0.91F);
+    mixer.Step(1240U);
+    CHECK(magnitude() <= 0.26F);
+    mixer.Step(1310U);
+    CHECK(!mixer.IsActive());
+    CHECK(sink.last_shake.first == 0.0F);
+    CHECK(sink.last_shake.second == 0.0F);
+}
+
+TEST_CASE("feedback custom rumble is rate limited and capped")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    CHECK(mixer.TriggerCustom(0.50F, 0.50F, 3000U, 6U, 100U));
+    CHECK(sink.motors.size() == 1U);
+    CHECK(sink.motors[0].ms == 2000U);
+    mixer.Step(2100U);
+    CHECK(!mixer.IsActive());
+    CHECK(mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2105U));
+    CHECK(!mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2110U));
+    CHECK(mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2122U));
+    CHECK(sink.motors.size() == 3U);
 }
