@@ -386,4 +386,264 @@ TEST_CASE("launcher: end-to-end check, download, verify, stage and apply")
     }
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("launcher: registered content update session with local manifest and HTTP fixture")
+{
+    const std::filesystem::path root = MakeTempDir("content_session");
+    const std::filesystem::path install = root / "game";
+    const std::filesystem::path config_dir = root / "config";
+    const std::string exe = std::string(engine::ReleaseExecutableName());
+    WriteText(install / exe, "old-binary");
+    WriteText(install / "saves/keep.sav", "keep-save");
+    WriteText(install / "mods/user.pk4", "user-mod");
+    const std::string content_body = "registered-content-v1";
+    const std::filesystem::path content_file = root / "content.pk4";
+    WriteText(content_file, content_body);
+    const std::string content_sha = Sha256File(content_file);
+    const std::filesystem::path manifest = root / "content.toml";
+    WriteText(manifest, std::format(R"(version = 1
+[[entries]]
+id = "content"
+type = "file"
+revision = "1"
+url = "https://content.example.test/content.pk4"
+size = {}
+sha256 = "{}"
+target = "mods/content.pk4"
+)",
+                                    content_body.size(), content_sha));
+    const std::filesystem::path fake = root / "content-curl.sh";
+    WriteText(fake,
+              std::format("#!/bin/sh\n"
+                          "url=\"\"\n"
+                          "for arg in \"$@\"; do url=\"$arg\"; done\n"
+                          "case \"$url\" in\n"
+                          "  *content.example.test*) printf 'HTTP/1.1 200 OK\\r\\nContent-Length: "
+                          "%s\\r\\n\\r\\n' \"$(wc -c < '{}')\"; cat '{}' ;;\n"
+                          "  *) exit 1 ;;\n"
+                          "esac\n",
+                          content_file.string(), content_file.string()));
+    std::filesystem::permissions(fake, std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace);
+    const char* previous_curl = std::getenv("BOF3_CURL");
+    const std::string saved_curl = previous_curl != nullptr ? previous_curl : "";
+    const bool had_curl = previous_curl != nullptr;
+    CHECK(setenv("BOF3_CURL", fake.c_str(), 1) == 0);
+
+    launcher::Invocation invocation;
+    invocation.install_dir = install;
+    invocation.game_executable = install / exe;
+    invocation.launcher_executable = fake;
+    invocation.settings_file = config_dir / "bof3.toml";
+    invocation.settings.config_file = invocation.settings_file;
+    invocation.settings.content.enabled = true;
+    invocation.settings.content.allow_custom_source = true;
+    invocation.settings.content.manifest_file = manifest.string();
+
+    launcher::UpdateSession session(invocation);
+    session.StartCheck();
+    CHECK(WaitFor(session, [](const launcher::SessionSnapshot& observed)
+                  { return observed.phase != launcher::Phase::Checking; }));
+    launcher::SessionSnapshot snapshot = session.Snapshot();
+    CHECK(snapshot.phase == launcher::Phase::UpdateAvailable);
+    CHECK_FALSE(snapshot.self_update_available);
+    CHECK(snapshot.content_update_available);
+    CHECK(snapshot.content_update_count == 1U);
+    CHECK(snapshot.content_summary == "content 1");
+
+    session.StartUpdate();
+    CHECK(WaitFor(session,
+                  [](const launcher::SessionSnapshot& observed)
+                  {
+                      return observed.phase == launcher::Phase::Launching ||
+                             observed.phase == launcher::Phase::Failed;
+                  }));
+    CHECK(session.Snapshot().phase == launcher::Phase::Launching);
+    CHECK(ReadText(install / "mods/content.pk4") == content_body);
+    CHECK(ReadText(install / "mods/user.pk4") == "user-mod");
+    CHECK(ReadText(install / "saves/keep.sav") == "keep-save");
+    CHECK(ReadText(install / exe) == "old-binary");
+    CHECK(std::filesystem::exists(config_dir / std::string(engine::kContentStateFileName)));
+
+    launcher::UpdateSession repeat(invocation);
+    repeat.StartCheck();
+    CHECK(WaitFor(repeat, [](const launcher::SessionSnapshot& observed)
+                  { return observed.phase != launcher::Phase::Checking; }));
+    CHECK(repeat.Snapshot().phase == launcher::Phase::UpToDate);
+
+    // A verification failure leaves the previously installed content intact.
+    WriteText(manifest, std::format(R"(version = 1
+[[entries]]
+id = "content"
+type = "file"
+revision = "2"
+url = "https://content.example.test/content.pk4"
+size = {}
+sha256 = "{}"
+target = "mods/content.pk4"
+)",
+                                    content_body.size(), std::string(64U, '0')));
+    launcher::UpdateSession bad(invocation);
+    bad.StartCheck();
+    CHECK(WaitFor(bad, [](const launcher::SessionSnapshot& observed)
+                  { return observed.phase != launcher::Phase::Checking; }));
+    CHECK(bad.Snapshot().phase == launcher::Phase::UpdateAvailable);
+    bad.StartUpdate();
+    CHECK(WaitFor(bad,
+                  [](const launcher::SessionSnapshot& observed)
+                  {
+                      return observed.phase == launcher::Phase::Launching ||
+                             observed.phase == launcher::Phase::Failed;
+                  }));
+    CHECK(bad.Snapshot().phase == launcher::Phase::Failed);
+    CHECK(bad.Snapshot().error.find("verification") != std::string::npos);
+    CHECK(bad.Snapshot().technical_detail.find("SHA-256") != std::string::npos);
+    bad.Later();
+    CHECK(bad.Snapshot().phase == launcher::Phase::Launching);
+    CHECK(ReadText(install / "mods/content.pk4") == content_body);
+
+    if (had_curl)
+    {
+        (void)setenv("BOF3_CURL", saved_curl.c_str(), 1);
+    }
+    else
+    {
+        (void)unsetenv("BOF3_CURL");
+    }
+    std::filesystem::remove_all(root);
+}
+
 #endif
+
+TEST_CASE("launcher: prompt, timeout, frequency and content settings are data driven")
+{
+    const std::filesystem::path root = MakeTempDir("prompt_settings");
+    const std::filesystem::path file = root / "bof3.toml";
+    const launcher::Settings defaults = launcher::LoadSettings(file, {});
+    CHECK(defaults.prompt_enabled);
+    CHECK_FALSE(defaults.auto_apply);
+    CHECK(defaults.show_changelog);
+    CHECK(defaults.prompt_timeout_seconds == 10);
+    CHECK(defaults.check_frequency_hours == 0);
+    CHECK(defaults.content.enabled);
+    CHECK_FALSE(defaults.content.auto_update);
+    CHECK_FALSE(defaults.content.allow_custom_source);
+
+    WriteText(file, R"(
+[system.updates]
+prompt_enabled = false
+auto_apply = true
+show_changelog = false
+prompt_timeout_seconds = 0
+check_frequency_hours = 12
+[system.content]
+enabled = false
+auto_update = true
+allow_custom_source = true
+manifest_url = "https://updates.example.org/content.toml"
+manifest_file = "content.toml"
+)");
+    const launcher::Settings custom = launcher::LoadSettings(file, {});
+    CHECK_FALSE(custom.prompt_enabled);
+    CHECK(custom.auto_apply);
+    CHECK_FALSE(custom.show_changelog);
+    CHECK(custom.prompt_timeout_seconds == 0);
+    CHECK(custom.check_frequency_hours == 12);
+    CHECK_FALSE(custom.content.enabled);
+    CHECK(custom.content.auto_update);
+    CHECK(custom.content.allow_custom_source);
+    CHECK(custom.content.manifest_url == "https://updates.example.org/content.toml");
+    CHECK(custom.content.manifest_file == "content.toml");
+
+    const launcher::Settings overridden = launcher::LoadSettings(
+        file, {"--set", "updates.prompt_timeout_seconds=30", "--set", "updates.prompt_enabled=true",
+               "--set", "content.auto_update=false"});
+    CHECK(overridden.prompt_timeout_seconds == 30);
+    CHECK(overridden.prompt_enabled);
+    CHECK_FALSE(overridden.content.auto_update);
+
+    using launcher::StartupDecision;
+    CHECK(launcher::DecideStartupUpdate(true, false, false, true, false) ==
+          StartupDecision::Prompt);
+    CHECK(launcher::DecideStartupUpdate(true, false, false, false, true) ==
+          StartupDecision::Prompt);
+    CHECK(launcher::DecideStartupUpdate(true, true, false, true, false) ==
+          StartupDecision::AutoUpdate);
+    CHECK(launcher::DecideStartupUpdate(true, true, false, false, true) ==
+          StartupDecision::AutoUpdate);
+    CHECK(launcher::DecideStartupUpdate(true, false, true, false, true) ==
+          StartupDecision::AutoUpdate);
+    CHECK(launcher::DecideStartupUpdate(true, false, true, true, true) == StartupDecision::Prompt);
+    CHECK(launcher::DecideStartupUpdate(false, false, false, true, true) == StartupDecision::Skip);
+    CHECK(launcher::DecideStartupUpdate(false, false, true, false, true) ==
+          StartupDecision::AutoUpdate);
+
+    CHECK_FALSE(launcher::AutoContinueElapsed(0, 999999));
+    CHECK(launcher::CountdownSeconds(0, 0) == 0);
+    CHECK_FALSE(launcher::AutoContinueElapsed(10, 9999));
+    CHECK(launcher::AutoContinueElapsed(10, 10000));
+    CHECK(launcher::CountdownSeconds(10, 0) == 10);
+    CHECK(launcher::CountdownSeconds(10, 1001) == 9);
+    CHECK(launcher::CountdownSeconds(10, 10000) == 0);
+
+    const std::filesystem::path data = root / "data";
+    CHECK(launcher::AutomaticCheckDue(data, 0, 100000));
+    CHECK(launcher::AutomaticCheckDue(data, 24, 100000));
+    launcher::RecordAutomaticCheck(data, 100000);
+    CHECK_FALSE(launcher::AutomaticCheckDue(data, 24, 100000 + 3600));
+    CHECK_FALSE(launcher::AutomaticCheckDue(data, 24, 100000 + 86399));
+    CHECK(launcher::AutomaticCheckDue(data, 24, 100000 + 86400));
+    CHECK(launcher::AutomaticCheckDue(data, 24, 99999));
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("launcher: card decision, changelog, countdown and content presentation")
+{
+    launcher::SessionSnapshot snapshot;
+    snapshot.phase = launcher::Phase::UpdateAvailable;
+    snapshot.self_update_available = true;
+    snapshot.check.current_version = "0.5.0";
+    snapshot.check.latest_version = "0.6.0";
+    snapshot.check.release_title = "Enhanced 0.6.0";
+    snapshot.check.release_notes = "Changelog details for 0.6.0";
+    snapshot.content_update_available = true;
+    snapshot.content_summary = "content 1";
+    const launcher::Strings strings;
+
+    launcher::CardModel card = launcher::BuildCard(snapshot, strings, true, 7);
+    CHECK(card.page == launcher::Page::Available);
+    CHECK(card.actions.size() == 2U);
+    CHECK(card.actions[0] == launcher::CardAction::UpdateNow);
+    CHECK(card.actions[1] == launcher::CardAction::Later);
+    CHECK(card.title == "Enhanced 0.6.0");
+    CHECK(card.versions == "0.5.0  ->  0.6.0");
+    CHECK(card.notes.find("Changelog details for 0.6.0") != std::string::npos);
+    CHECK(card.notes.find("Registered content: content 1") != std::string::npos);
+    CHECK(card.message.find("7s") != std::string::npos);
+
+    card = launcher::BuildCard(snapshot, strings, false, 0);
+    CHECK(card.notes.find("Changelog details") == std::string::npos);
+    CHECK(card.notes.find("Registered content: content 1") != std::string::npos);
+    CHECK(card.message.find("7s") == std::string::npos);
+
+    launcher::SessionSnapshot content_only;
+    content_only.phase = launcher::Phase::UpdateAvailable;
+    content_only.content_update_available = true;
+    content_only.content_summary = "content 1";
+    card = launcher::BuildCard(content_only, strings, true, 0);
+    CHECK(card.badge == strings.content_available_badge);
+    CHECK(card.heading == strings.content_available_title);
+    CHECK(card.title == "content 1");
+    CHECK(card.actions.size() == 2U);
+
+    launcher::SessionSnapshot failed;
+    failed.phase = launcher::Phase::Failed;
+    failed.error = "The update did not finish";
+    failed.technical_detail = "download failed";
+    card = launcher::BuildCard(failed, strings, true, 3);
+    CHECK(card.actions.size() == 2U);
+    CHECK(card.actions[0] == launcher::CardAction::TryAgain);
+    CHECK(card.actions[1] == launcher::CardAction::Later);
+    CHECK(card.notes == "Details: download failed");
+    CHECK(card.message.find("3s") != std::string::npos);
+}

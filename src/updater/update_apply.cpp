@@ -16,8 +16,10 @@ namespace engine
 namespace
 {
 constexpr std::string_view kProtectedDirs[] = {"saves", "guides", "states", "crashes", "cache"};
-constexpr std::string_view kProtectedFiles[] = {"bof3.toml", "portable.txt", "bof3.log",
-                                                "bof3.previous.log"};
+constexpr std::string_view kProtectedFiles[] = {
+    "bof3.toml",         "portable.txt",          "bof3.log",
+    "bof3.previous.log", "content-registry.toml", "content-state.toml",
+    "update-check.txt"};
 
 UpdateApplyResult ApplyFailure(std::string message, std::filesystem::path new_dir = {},
                                std::filesystem::path backup_dir = {})

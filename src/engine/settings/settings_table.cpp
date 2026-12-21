@@ -416,10 +416,11 @@ ConfigLocationPair CheatsConfigLocation(std::string_view id, std::string_view se
 ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
                                   std::string_view key)
 {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kPrefixLocations{{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kPrefixLocations{{
         {"saves.", "saves"},
         {"log.", "system.log"},
         {"updates.", "system.updates"},
+        {"content.", "system.content"},
         {"mods.", "mods"},
         {"radial.", "controls.radial"},
         {"fixes.", "gameplay.fixes"},
@@ -491,6 +492,7 @@ constexpr auto kCanonicalConfigSections = std::to_array<std::string_view>({
     "controls.radial",
     "mods",
     "system.updates",
+    "system.content",
     "system.log",
     "system.developer",
     "saves",
