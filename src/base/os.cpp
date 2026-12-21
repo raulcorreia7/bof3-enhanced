@@ -126,6 +126,10 @@ void FormatHexAddress(std::uintptr_t addr, std::span<char> out) noexcept
 constexpr std::size_t kScanWords = 2048;
 constexpr int kSampleAttempts = 100;
 constexpr int kSampleWaitMs = 10;
+  #if CORE_ARCH_ARM64
+constexpr unsigned kArm64UserVaBits = 48U;
+constexpr std::uintptr_t kArm64UserAddressMask = (std::uintptr_t{1} << kArm64UserVaBits) - 1U;
+  #endif
 
 std::array<std::uintptr_t, kMaxStack> s_hang_stack{};
 std::atomic<int> s_hang_depth{-1};
@@ -180,9 +184,15 @@ std::size_t ScanStackFromSp(std::uintptr_t pc, std::uintptr_t sp,
     const auto count = read > 0 ? static_cast<std::size_t>(read) / sizeof(std::uintptr_t) : 0U;
     for (std::size_t i = 0; i < count && depth < out.size(); ++i)
     {
-        if (words[i] >= text_begin && words[i] < text_end)
+        std::uintptr_t word = words[i];
+  #if CORE_ARCH_ARM64
+        // Ubuntu arm64 system libraries sign return addresses with pointer authentication;
+        // strip the PAC bits above the 48-bit user virtual address.
+        word &= kArm64UserAddressMask;
+  #endif
+        if (word >= text_begin && word < text_end)
         {
-            out[depth++] = words[i];
+            out[depth++] = word;
         }
     }
     return depth;
