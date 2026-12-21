@@ -125,16 +125,14 @@ static int Event(int id, ...)
 
 static int TestRewards(void)
 {
-    RewardOptions options = {.exp_multiplier = 1,
-                             .zenny_multiplier = 1,
-                             .drop_rate_multiplier = 1,
-                             .item_multiplier = 1};
+    RewardOptions options = {
+        .zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1};
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_BATTLE) == 10);
     CHECK(Filter(HOOK_DROP_CHANCE, 3, 0, 0) == 3);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_CHEST, ITEM_CATEGORY_ITEM, 3) == 1);
 
-    options.exp_multiplier = 2;
+    options.leveling_speed = 200;
     options.zenny_multiplier = 3;
     options.drop_rate_multiplier = 100;
     options.item_multiplier = 5;
@@ -163,8 +161,7 @@ static int TestRewards(void)
     g_SaveData.inventory_ids[ITEM_CATEGORY_ITEM][0] = 0;
     g_SaveData.inventory_counts[ITEM_CATEGORY_ITEM][0] = 0;
 
-    options = (RewardOptions){.exp_multiplier = 1,
-                              .zenny_multiplier = 1,
+    options = (RewardOptions){.zenny_multiplier = 1,
                               .drop_rate_multiplier = 1,
                               .item_multiplier = 1,
                               .shared_training = 1,
@@ -179,11 +176,8 @@ static int TestRewards(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_FISHING_LURE_KEEP, 0, 0) == 0);
 
-    options = (RewardOptions){.exp_multiplier = 1,
-                              .zenny_multiplier = 1,
-                              .drop_rate_multiplier = 1,
-                              .item_multiplier = 1,
-                              .second_wind = 1};
+    options = (RewardOptions){
+        .zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1, .second_wind = 1};
     Rewards_Configure(&options);
     g_Battle.party_count = 3;
     for (int i = 0; i < 3; ++i)
@@ -206,10 +200,8 @@ static int TestRewards(void)
     CHECK(g_Game.members[1].chr.hp == 100 && g_Game.members[2].chr.hp == 100);
     CHECK(g_SaveData.characters[0].hp == 100 && g_SaveData.characters[2].hp == 100);
 
-    options = (RewardOptions){.exp_multiplier = 1,
-                              .zenny_multiplier = 1,
-                              .drop_rate_multiplier = 1,
-                              .item_multiplier = 1};
+    options =
+        (RewardOptions){.zenny_multiplier = 1, .drop_rate_multiplier = 1, .item_multiplier = 1};
     Rewards_Configure(&options);
     CHECK(Event(HOOK_FAIRY_TICK) == 0 && s_fairy_ticks == 0);
     options.fairy_speed = 3;
@@ -273,7 +265,6 @@ static int TestRewards(void)
 static int TestLevelLock(void)
 {
     RewardOptions options = {
-        .exp_multiplier = 1,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
         .item_multiplier = 1,
@@ -348,7 +339,6 @@ static int TestLevelLock(void)
 static int TestStealPityFishAndSkillNotes(void)
 {
     RewardOptions options = {
-        .exp_multiplier = 1,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
         .item_multiplier = 5,
@@ -447,7 +437,6 @@ static int CallLevelUpFunc(int id, ...)
 static int TestPerCharLevelLockAndQolHooks(void)
 {
     RewardOptions options = {
-        .exp_multiplier = 1,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
         .item_multiplier = 1,
@@ -607,7 +596,6 @@ static void TestAutoSortCallback(int list_id, int character_index, int ability_i
 static int TestAllRemainingHooks(void)
 {
     RewardOptions options = {
-        .exp_multiplier = 1,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
         .item_multiplier = 1,
@@ -741,8 +729,7 @@ static int TestAllRemainingHooks(void)
     CHECK(s_auto_sort_calls >= 5);
     Rewards_SetAutoSortFn(NULL);
 
-    options = (RewardOptions){.exp_multiplier = 1,
-                              .zenny_multiplier = 1,
+    options = (RewardOptions){.zenny_multiplier = 1,
                               .drop_rate_multiplier = 1,
                               .item_multiplier = 1,
                               .encounter_rate_percent = 100,
@@ -758,7 +745,6 @@ static int TestAllRemainingHooks(void)
 static int TestCombatScaling(void)
 {
     RewardOptions options = {
-        .exp_multiplier = 1,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
         .item_multiplier = 1,
@@ -844,13 +830,11 @@ static int TestCombatScaling(void)
 static int TestAreaScaling(void)
 {
     RewardOptions options = {
-        .exp_multiplier = 1,
         .leveling_speed = 100,
         .zenny_multiplier = 1,
         .drop_rate_multiplier = 1,
         .item_multiplier = 1,
         .monster_level_scaling = 0,
-        .area_exp_scaling = 0,
     };
     memset(&g_Battle, 0, sizeof(g_Battle));
     memset(&g_Game, 0, sizeof(g_Game));
@@ -861,16 +845,16 @@ static int TestAreaScaling(void)
     g_Game.members[1].chr.level = 30;
     g_Game.members[2].chr.level = 10;
 
-    // Monster level scaling: percent of the gap from native level to party average
+    // Monster level scaling: 100% closes half the gap; 200% leaves a 1-level lag
     options.monster_level_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 20);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 12);
     options.monster_level_scaling = 50;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 12);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 8);
     options.monster_level_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 36);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 19);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 40, 0, 0, 42) == 40);
     options.monster_level_scaling = 0;
     Rewards_Configure(&options);
@@ -886,32 +870,32 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65535);
     CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 999);
     CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 999);
+    // Agility and intelligence scale softer than the linear combat stats
+    CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 11);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 269);
 
-    // Area EXP scaling: squared party/native level ratio, capped at u16
-    options.area_exp_scaling = 100;
+    // Area EXP follows effective/native level squared, capped at u16
+    options.monster_level_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 50);
-    options.area_exp_scaling = 200;
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 18);
+    options.monster_level_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 98);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 45);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 2);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 2);
     CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);
-    options.area_exp_scaling = 0;
+    options.monster_level_scaling = 0;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 2);
 
-    // Leveling speed: neutral 100 is retail; 150 rounds half up; stacks with exp multiplier
+    // Leveling speed: neutral 100 is retail; 150 rounds half up
     options.leveling_speed = 150;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 5);
     CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_CHEST) == 15);
-    options.exp_multiplier = 2;
-    Rewards_Configure(&options);
-    CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 10);
     options.leveling_speed = 0;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 6);
+    CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 3);
 
     Rewards_ResetRuntime();
     return 0;

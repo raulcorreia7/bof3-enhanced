@@ -138,7 +138,6 @@ struct GameplayPresetSpec
     bool fast_cd_load = false;
     bool fast_run = false;
     bool always_run = false;
-    int exp_multiplier = kPresetMultiplier1x;
     int zenny_multiplier = kPresetMultiplier1x;
     int drop_rate_multiplier = kPresetMultiplier1x;
     int bench_exp_percent = kPresetPercentOff;
@@ -352,9 +351,9 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    if (id == "cheats.exp_multiplier" || id == "cheats.leveling_speed" ||
-        id == "cheats.zenny_multiplier" || id == "cheats.drop_rate_multiplier" ||
-        id == "cheats.item_multiplier" || id == "cheats.bench_exp_percent")
+    if (id == "cheats.leveling_speed" || id == "cheats.zenny_multiplier" ||
+        id == "cheats.drop_rate_multiplier" || id == "cheats.item_multiplier" ||
+        id == "cheats.bench_exp_percent")
     {
         return {"cheats.rewards", key};
     }
@@ -367,7 +366,7 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
     }
     if (id == "cheats.healing_int_scaling" || id == "cheats.skill_pwr_scaling" ||
         id == "cheats.crit_agi_scaling" || id == "cheats.turn_speed_scaling" ||
-        id == "cheats.monster_level_scaling" || id == "cheats.area_exp_scaling")
+        id == "cheats.monster_level_scaling")
     {
         return {"cheats.scaling", key};
     }
@@ -643,8 +642,7 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
     const CheatSettings& c = s.cheats;
     return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
            s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
-           c.always_run == p.always_run && c.exp_multiplier == p.exp_multiplier &&
-           c.zenny_multiplier == p.zenny_multiplier &&
+           c.always_run == p.always_run && c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
            c.bench_exp_percent == p.bench_exp_percent && c.encounter_rate == p.encounter_rate &&
            c.no_random_encounters == p.no_random_encounters &&
@@ -711,7 +709,6 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.fast_cd_load = p.fast_cd_load;
     c.fast_run = p.fast_run;
     c.always_run = p.always_run;
-    c.exp_multiplier = p.exp_multiplier;
     c.zenny_multiplier = p.zenny_multiplier;
     c.drop_rate_multiplier = p.drop_rate_multiplier;
     c.bench_exp_percent = p.bench_exp_percent;

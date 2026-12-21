@@ -2797,19 +2797,19 @@ void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
 
 void CheckCheatMultiplierCommands(OverlayState& ov, Settings& settings)
 {
-    for (const std::string_view name : {"cycle_exp_multiplier", "cycle_zenny_multiplier",
+    for (const std::string_view name : {"cycle_leveling_speed", "cycle_zenny_multiplier",
                                         "cycle_drop_rate_multiplier", "cycle_item_multiplier"})
     {
         const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(name);
         CHECK(info != nullptr && info->radial_assignable && info->vanilla_disabled);
     }
-    ui::ExecuteConsoleCommand(ov.console, "cycle_exp_multiplier", ov);
+    ui::ExecuteConsoleCommand(ov.console, "cycle_leveling_speed", ov);
     ui::ExecuteConsoleCommand(ov.console, "cycle_zenny_multiplier", ov);
     ui::ExecuteConsoleCommand(ov.console, "cycle_drop_rate_multiplier", ov);
     ui::ExecuteConsoleCommand(ov.console, "cycle_item_multiplier", ov);
-    CHECK(settings.cheats.exp_multiplier == 2 && settings.cheats.zenny_multiplier == 2 &&
+    CHECK(settings.cheats.leveling_speed == 175 && settings.cheats.zenny_multiplier == 2 &&
           settings.cheats.drop_rate_multiplier == 2 && settings.cheats.item_multiplier == 2);
-    settings.cheats.exp_multiplier = 1;
+    settings.cheats.leveling_speed = 150;
     settings.cheats.zenny_multiplier = 1;
     settings.cheats.drop_rate_multiplier = 1;
     settings.cheats.item_multiplier = 1;
@@ -3350,7 +3350,7 @@ void TestRadialCheatsWithoutToasts()
     for (const auto command :
          {OverlayCommand::ToggleNoEncounters, OverlayCommand::ToggleFastRun,
           OverlayCommand::RestoreParty, OverlayCommand::GrantMaxZenny,
-          OverlayCommand::CycleExpMultiplier, OverlayCommand::CycleZennyMultiplier,
+          OverlayCommand::CycleLevelingSpeed, OverlayCommand::CycleZennyMultiplier,
           OverlayCommand::CycleDropRateMultiplier, OverlayCommand::CycleItemMultiplier})
     {
         overlay_detail::DispatchCommand(ov, command);
@@ -3359,7 +3359,7 @@ void TestRadialCheatsWithoutToasts()
 
     CHECK(s_applied.no_random_encounters && s_applied.fast_run && s_applied.restore_party &&
           s_applied.max_currency);
-    CHECK(s_applied.experience_multiplier == 2 && s_applied.currency_multiplier == 2 &&
+    CHECK(s_applied.leveling_speed == 175 && s_applied.currency_multiplier == 2 &&
           s_applied.drop_rate_multiplier == 2 && s_applied.item_multiplier == 2);
     CHECK_MSG(ov.toasts.empty(), std::to_string(ov.toasts.size()) + " cheat toasts");
 }
@@ -3969,7 +3969,7 @@ void CheckCrossSessionSlotLoad(machine::Machine& machine, const std::filesystem:
     constexpr int kInitialActiveSlot = 1;
     constexpr std::uint64_t kCrossSaveNowNs = 10U;
     constexpr std::uint64_t kCrossLoadNowNs = 11U;
-    machine.SetSnapshotRules("vanilla=false fast_cd=false text=1 exp=1");
+    machine.SetSnapshotRules("vanilla=false fast_cd=false text=1 leveling=100");
     if (!machine.CanSnapshot())
     {
         CHECK(machine.RunVBlank({}).running && machine.CanSnapshot());

@@ -156,9 +156,9 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(bt_text.find("internal_res: 3x") != std::string::npos);
     CHECK(bt_text.find("fast_cd_load: true") != std::string::npos);
     CHECK(bt_text.find("speed: ff 4x") != std::string::npos);
-    CHECK(bt_text.find(
-              "cheats: no_encounters=true, fast_run=true, exp=2x, zenny=3x, drop=5x, item=4x") !=
-          std::string::npos);
+    CHECK(
+        bt_text.find("cheats: no_encounters=true, fast_run=true, leveling=200%, zenny=3x, drop=5x, "
+                     "item=4x") != std::string::npos);
     CHECK(bt_text.find("vanilla: false") != std::string::npos);
     CHECK(bt_text.find("rng_mode: modern") != std::string::npos);
     CHECK(bt_text.find("emi/world00/area024/14") != std::string::npos);
@@ -198,7 +198,7 @@ CrashReporterConfig BundleConfig(const std::filesystem::path& dir,
                 .fast_forward_speed = 4U,
                 .cheat_no_encounters = true,
                 .cheat_fast_run = true,
-                .cheat_exp_mult = 2,
+                .cheat_leveling_speed = 200,
                 .cheat_zenny_mult = 3,
                 .cheat_drop_mult = 5,
                 .cheat_item_mult = 4,

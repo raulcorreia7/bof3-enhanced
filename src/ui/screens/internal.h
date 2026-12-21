@@ -295,7 +295,7 @@ enum class OverlayCommand : std::uint8_t
     ToggleFastRun,
     RestoreParty,
     GrantMaxZenny,
-    CycleExpMultiplier,
+    CycleLevelingSpeed,
     CycleZennyMultiplier,
     CycleDropRateMultiplier,
     CycleItemMultiplier,

@@ -36,7 +36,7 @@ struct CrashRuntimeSettings
     std::uint32_t fast_forward_speed = kDefaultCrashFfSpeed;
     bool cheat_no_encounters = false;
     bool cheat_fast_run = false;
-    int cheat_exp_mult = 1;
+    int cheat_leveling_speed = 150;
     int cheat_zenny_mult = 1;
     int cheat_drop_mult = 1;
     int cheat_item_mult = 1;
@@ -208,7 +208,7 @@ private:
     std::atomic<std::uint32_t> m_ff_speed{kDefaultCrashFfSpeed};
     std::atomic<bool> m_cheat_no_encounters{false};
     std::atomic<bool> m_cheat_fast_run{false};
-    std::atomic<int> m_cheat_exp_mult{1};
+    std::atomic<int> m_cheat_leveling_speed{150};
     std::atomic<int> m_cheat_zenny_mult{1};
     std::atomic<int> m_cheat_drop_mult{1};
     std::atomic<int> m_cheat_item_mult{1};
