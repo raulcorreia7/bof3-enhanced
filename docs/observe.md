@@ -40,7 +40,9 @@ lines, which also drive the reference interpreter (`tools/reference`), whose VBl
 power-on; `tools/reference/lockstep.py` aligns the two on `display:2`.
 
 Headless runs report `0` when the requested stop condition is reached, `2` for a timeout or hang (no
-frame for 20 seconds), `3` for a call without a native body, and `4` for a memory fault.
+frame for 20 seconds), `3` for a call without a native body, and `4` for a memory fault. An expired
+input deadline stops the run with status `2` and reason `input route timed out`. The report's
+`log_tail` identifies the route line and step.
 
 ## report.json (schema 1)
 

@@ -435,6 +435,21 @@ if(TARGET bof3-enhanced)
         missing_disc_test
         PROPERTIES LABELS small TIMEOUT 45 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
     )
+    add_test(
+        NAME route_timeout_test
+        COMMAND
+            "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/runtime/route_timeout_test.py"
+            "$<TARGET_FILE:bof3-enhanced>"
+    )
+    set_tests_properties(
+        route_timeout_test
+        PROPERTIES
+            LABELS small
+            SKIP_RETURN_CODE 77
+            TIMEOUT 120
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
     bof3_add_test(
         machine_test
         runtime/machine_test.cpp runtime/replay_test.cpp

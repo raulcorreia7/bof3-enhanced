@@ -16,6 +16,7 @@
 #include "base/trace.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
 #include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
@@ -145,7 +146,12 @@ machine::Pads ResolveScriptOrSoakPads(Session& app, const machine::Pads& fallbac
     }
     if (!app.options.input_script.empty())
     {
-        return ScriptInput(app);
+        const auto pads = ScriptInput(app);
+        if (app.options.headless && app.script.failed)
+        {
+            app.observer.Finish(kObserveTimeout, "input route timed out");
+        }
+        return pads;
     }
     return fallback;
 }
