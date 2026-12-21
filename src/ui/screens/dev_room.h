@@ -18,7 +18,7 @@ struct OverlayState;
 namespace engine::ui
 {
 
-inline constexpr int kDevRoomVisibleRows = 14;
+inline constexpr int kDevRoomVisibleRows = 12;
 
 using DevRoomTab = machine::DevRoomTab;
 
@@ -81,6 +81,9 @@ struct DevRoomState
     std::vector<machine::DevRoomShop> shops;
     std::vector<machine::DevRoomMaster> masters;
     std::vector<machine::DevRoomEnemy> enemies;
+    std::vector<machine::DevRoomActor> actors;
+    std::vector<machine::DevRoomFlag> flags;
+    std::vector<machine::DevRoomAsset> assets;
 
     std::vector<DevRoomRow> rows;
     std::vector<int> visible;

@@ -196,7 +196,7 @@ static const char* const kDevAreaNames[AREA_COUNT] = {
     "Adult Camp", // 187
     "Black Ship", // 188
     "Desert of Death Map", // 189
-    "Unused 190", // 190
+    "Dev Room World", // 190 (reused unused slot; runtime-patched field map)
     "Desert Camp First", // 191
     "Desert Camp Second", // 192
     "Desert Entrance Camp", // 193

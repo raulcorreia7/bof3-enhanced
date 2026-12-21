@@ -253,6 +253,9 @@ separate save when developing. Check the
 [workshop control script](../tests/features/mods/proofs/workshop/scripts/control.luau) for timing
 and validation examples.
 
+Native game modules and native plugins can also add rows and actions to the built-in Dev Room
+through `machine::DevRoomRegisterExtension`; see [Dev Room](dev-room.md).
+
 ## Hooks, HUD and input
 
 - `mod.on(name, callback)` receives positional event arguments. Return `false` to cancel only
