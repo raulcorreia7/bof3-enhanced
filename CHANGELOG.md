@@ -10,6 +10,7 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Android **arm64-v8a** and **x86_64** APKs are now built and published with every release.
 - An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls—Control,
   World, Bestiary, Inventory and Training—covering live battle, actor, sprite, flag, asset and
   diagnostics edits, party and inventory actions, and registered mod extensions.
