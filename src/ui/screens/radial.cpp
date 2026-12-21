@@ -453,13 +453,16 @@ RadialSlot CommandSlot(const OverlayCommandInfo& info) noexcept
 {
     // Confirm toggles the mode; horizontal/wheel adjusts its speed when available.
     const SettingSpec* setting = nullptr;
-    if (info.id == OverlayCommand::ToggleFastStory)
+    switch (info.id)
     {
+    case OverlayCommand::ToggleFastStory:
         setting = FindSetting("qol.message_speed");
-    }
-    else if (info.id == OverlayCommand::ToggleFastRun)
-    {
+        break;
+    case OverlayCommand::ToggleFastRun:
         setting = FindSetting("qol.fast_run_speed");
+        break;
+    default:
+        break;
     }
     return {info.id, info.label, setting};
 }
