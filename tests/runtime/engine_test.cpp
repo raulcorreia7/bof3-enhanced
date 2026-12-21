@@ -746,7 +746,8 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.mute_on_focus_loss && !def.rewind_enabled && def.crash_backup_minutes == 0 &&
           !def.fast_cd_load && def.message_speed == 1 && !def.intro_fade &&
           !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
-          def.cheats == CheatSettings{});
+          def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
+          def.cheats.monster_level_scaling == 0 && def.cheats.area_exp_scaling == 0);
 
     CheckRuntimeVideoDefaults(def);
 
@@ -1472,6 +1473,15 @@ void CheckGameplayRules(const fs::path& folder)
         CHECK(!ApplySettingAssignment(untouched, std::format("cheats.rng_mode={}", alias)));
         CHECK(untouched.rng_mode == machine::RngMode::Original);
     }
+    ReplayHeader replay_scaling;
+    CHECK(ParseReplayHeader("leveling=125 monster_scaling=50 area_exp=75", replay_scaling));
+    Settings replay_settings{};
+    Options replay_options{};
+    ApplyReplayHeader(replay_scaling, replay_options, replay_settings);
+    CHECK(replay_settings.cheats.leveling_speed == 125 &&
+          replay_settings.cheats.monster_level_scaling == 50 &&
+          replay_settings.cheats.area_exp_scaling == 75);
+
     ReplayHeader replay;
     CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
     CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
@@ -2847,6 +2857,43 @@ void CheckFastRunSpeedSettings()
           modern.cheats.fast_run_speed == 150);
 }
 
+void CheckAreaScalingSettings()
+{
+    Settings s{};
+    CHECK(s.cheats.leveling_speed == 150 && s.cheats.monster_level_scaling == 0 &&
+          s.cheats.area_exp_scaling == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
+    CHECK(s.cheats.leveling_speed == 300);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=999"));
+    CHECK(s.cheats.leveling_speed == 300);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1"));
+    CHECK(s.cheats.leveling_speed == 50);
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=100"));
+    CHECK(s.cheats.monster_level_scaling == 100);
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=999"));
+    CHECK(s.cheats.monster_level_scaling == 200);
+    CHECK(ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
+    CHECK(s.cheats.area_exp_scaling == 75);
+    CHECK(ApplySettingAssignment(s, "cheats.area_exp_scaling=-5"));
+    CHECK(s.cheats.area_exp_scaling == 0);
+
+    Settings modern{};
+    ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
+    CHECK(modern.cheats.leveling_speed == 150 && modern.cheats.monster_level_scaling == 0 &&
+          modern.cheats.area_exp_scaling == 0);
+
+    Settings independent{};
+    independent.cheats.leveling_speed = 200;
+    independent.cheats.monster_level_scaling = 75;
+    independent.cheats.area_exp_scaling = 50;
+    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Modern));
+    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Vanilla));
+    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Hardcore));
+    CHECK(independent.cheats.leveling_speed == 200 &&
+          independent.cheats.monster_level_scaling == 75 &&
+          independent.cheats.area_exp_scaling == 50);
+}
+
 void CheckCheatFeatureHooks()
 {
     CheatHookSpy& spy = ActiveCheatSpy();
@@ -2892,6 +2939,7 @@ void CheckCheatFeatureHooks()
 void CheckCheatsAndFastStory()
 {
     CheckFastRunSpeedSettings();
+    CheckAreaScalingSettings();
     CheckCheatFeatureHooks();
 }
 

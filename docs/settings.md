@@ -44,6 +44,26 @@ curated gameplay bundle:
 | **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                        |
 | **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                                     |
 
+Area scaling and Leveling Speed are independent of the presets: switching presets leaves them as
+configured. Each has a neutral value that reproduces retail behavior, and `--vanilla` (or Hardcore
+achievements) forces them off.
+
+- **Leveling Speed** (`[cheats.rewards] leveling_speed`, 50%-300%, default 150%; 100% is retail)
+  scales every EXP reward by that percentage, rounding half up. It stacks with the EXP Multiplier.
+- **Monster Level Scaling (Area)** (`[cheats.scaling] monster_level_scaling`, 0%-200%, 0% off)
+  raises enemies in outleveled areas toward the active party's average level `P`. For a native enemy
+  level `L0 < P`, the loaded level is `L = L0 + floor((P - L0) * pct / 100)`; 100% matches the party
+  average, and 200% doubles the gap. Base HP, AP, power, defense, agility and intelligence scale by
+  `L / L0`, rounded half up (HP capped at 65534, AP at 65535, combat stats at 999). Enemies whose
+  native level is at or above `P` stay unchanged.
+- **XP Scaling (Area)** (`[cheats.scaling] area_exp_scaling`, 0%-200%, 0% off) scales enemy EXP by
+  `100 + floor((P^2 - L0^2) * pct / L0^2)` percent when `P > L0`, rounded half up and capped at
+  65535\. It uses the squared party/native level ratio to follow the retail EXP curve, so outleveled
+  areas stay worthwhile for leveling; 0% is retail and native-level-or-higher enemies are unchanged.
+- Mods can observe or replace these values through the `ENEMY_LEVEL`, `ENEMY_STAT`, and `ENEMY_EXP`
+  hooks (`battle.enemy_level`, `battle.enemy_stat`, `battle.enemy_exp` in the
+  [Mod API](mod-api.md)).
+
 **Gameplay → Startup & Title → Faster Title Load** shortens the wait between the opening logo and
 intro. Turn it off for the original timing. The movie itself plays at its normal speed.
 
@@ -471,6 +491,7 @@ fix_item_rollback = false  # Preserve gear when cancelling a queued battle item 
 
 [cheats.rewards]
 exp_multiplier = 1  # Battle experience point multiplier
+leveling_speed = 150  # Multiplier applied to all EXP rewards (50%-300%, default 150%; 100% is retail)
 zenny_multiplier = 1  # Battle zenny reward multiplier
 drop_rate_multiplier = 1  # Battle item drop rate multiplier
 item_multiplier = 1  # Multiplier applied to received item quantities
@@ -491,6 +512,8 @@ healing_int_scaling = 0  # Modestly boost party HP healing with Intelligence (0%
 skill_pwr_scaling = 0  # Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; capped at +120%)
 crit_agi_scaling = 0  # Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% off; capped at +45)
 turn_speed_scaling = 0  # Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped at +60%)
+monster_level_scaling = 0  # Scale enemy levels and base stats toward the party average in percent of the level gap (0%-200%, 0% off; 100% matches party level)
+area_exp_scaling = 0  # Boost enemy EXP in outleveled areas by the squared party/native level ratio (0%-200%, 0% off; 100% full ratio)
 
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
