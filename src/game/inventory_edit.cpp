@@ -1,5 +1,6 @@
 #include "inventory_edit.h"
 
+#include <limits>
 #include <utility>
 
 extern "C"
@@ -31,7 +32,8 @@ bool ValidInventoryRequest(int category, int item, int count)
 {
     static const int s_limits[] = {ITEM_COUNT, WEAPON_COUNT, ARMOR_COUNT, ACCESSORY_COUNT,
                                    VITAL_ITEM_COUNT};
-    if (category < 0 || category > ITEM_CATEGORY_VITAL || item <= 0 || count > ITEM_STACK_MAX)
+    if (category < 0 || category > ITEM_CATEGORY_VITAL || item <= 0 ||
+        std::cmp_greater(count, std::numeric_limits<u8>::max()))
     {
         return false;
     }

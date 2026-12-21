@@ -1597,6 +1597,28 @@ void OverlayController::PollFastForward(const RouterOutput& router)
     m_state->ff_polled_this_tick = true;
 }
 
+namespace
+{
+void SyncDevRoomRequests(OverlayState& ov)
+{
+    if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.set_enabled != nullptr &&
+        ov.cfg.settings != nullptr)
+    {
+        ov.cfg.game->dev_room.set_enabled(ov.cfg.settings->developer_mode);
+    }
+    if ((ov.mode != OverlayMode::Hidden && ov.mode != OverlayMode::MainMenu) ||
+        ov.cfg.game == nullptr || ov.cfg.game->dev_room.take_open_request == nullptr)
+    {
+        return;
+    }
+    const int requested_room = ov.cfg.game->dev_room.take_open_request();
+    if (requested_room >= 0)
+    {
+        overlay_detail::OpenDevRoom(ov, requested_room);
+    }
+}
+} // namespace
+
 void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
                                     const FrameSample& sample, bool allow_rewind_capture)
 {
@@ -1608,6 +1630,7 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
     ov.last_game_pad = router.game_pad;
     overlay_detail::PollModStore(ov);
     HandleOverlayHotkeys(ov, router);
+    SyncDevRoomRequests(ov);
     if (ov.ff_polled_this_tick)
     {
         ov.ff_polled_this_tick = false;

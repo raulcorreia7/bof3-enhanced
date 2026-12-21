@@ -121,7 +121,7 @@ constexpr int kDefaultCharacterSlots = 8;
 constexpr int kDevRoomPageStep = 5;
 constexpr std::size_t kDevRoomResultCap = 192U;
 constexpr int kDevRoomGiveTen = 10;
-constexpr int kDevRoomGiveMax = 99;
+constexpr int kDevRoomGiveMax = 255;
 constexpr int kDevRoomLevelFifty = 50;
 constexpr int kDevRoomLevelNinetyNine = 99;
 constexpr unsigned char kSearchPrintableMin = 0x20U;
@@ -440,7 +440,7 @@ void AppendExtensionRows(DevRoomState& st, const machine::DevRoom& svc)
         return;
     }
     const bool show_all = st.tab == static_cast<int>(DevRoomTab::Extensions);
-    const int providers = std::clamp(svc.extension_count(), 0, 64);
+    const int providers = std::max(0, svc.extension_count());
     for (int provider = 0; provider < providers; ++provider)
     {
         machine::DevRoomExtension extension{};
@@ -449,7 +449,7 @@ void AppendExtensionRows(DevRoomState& st, const machine::DevRoom& svc)
         {
             continue;
         }
-        const int records = std::clamp(extension.count(extension.context), 0, 512);
+        const int records = std::max(0, extension.count(extension.context));
         for (int index = 0; index < records; ++index)
         {
             machine::DevRoomExtensionRecord record{};
@@ -981,7 +981,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
             st.details.emplace_back("Give all items & equipment");
             st.details.emplace_back(
                 "Fills every valid item, weapon, armor, accessory and vital record.");
-            st.details.emplace_back("Standard stacks are set to 99; vital items are set to 1.");
+            st.details.emplace_back("Standard stacks are set to 255; vital items are set to 1.");
             AddAction(st, kActGiveAll, "Fill inventory");
             break;
         }
@@ -1000,7 +1000,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
         if (row.category != kItemCategoryVital)
         {
             AddAction(st, kActGive10, "Give 10");
-            AddAction(st, kActGive99, "Give 99");
+            AddAction(st, kActGive99, "Give 255");
         }
         AddAction(st, kActClearItem, "Clear");
         break;
@@ -2607,6 +2607,15 @@ void DevRoomInitState(DevRoomState& st, const machine::DevRoom& svc)
     RefreshAll(st, svc);
 }
 
+void DevRoomOpenRoom(DevRoomState& st, int room, const machine::DevRoom& svc)
+{
+    if (!st.initialized)
+    {
+        DevRoomInitState(st, svc);
+    }
+    EnterRoom(st, room, svc);
+}
+
 void DevRoomScroll(DevRoomState& st, const machine::DevRoom& svc, int delta)
 {
     if (st.map_view || st.visible.empty() || delta == 0)
@@ -2979,11 +2988,11 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
 namespace engine::overlay_detail
 {
 
-void OpenDevRoom(OverlayState& ov)
+void OpenDevRoom(OverlayState& ov, int room)
 {
     const Settings* settings = ov.cfg.settings;
     const machine::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
-    if (settings == nullptr || !settings->developer_mode || AssistsLocked(ov) || svc == nullptr ||
+    if (settings == nullptr || !settings->developer_mode || svc == nullptr ||
         svc->area_count == nullptr)
     {
         PushToast(ov, "Dev Room unavailable (developer mode required)", ActiveTheme(ov).danger);
@@ -2994,6 +3003,10 @@ void OpenDevRoom(OverlayState& ov)
         svc->load_catalog(ov.cfg.disc);
     }
     ui::DevRoomInitState(ov.dev_room, *svc);
+    if (room >= 0)
+    {
+        ui::DevRoomOpenRoom(ov.dev_room, room, *svc);
+    }
     EnsureSkinAtlasLoaded(ov);
     SetMode(ov, OverlayMode::DevRoom);
     if (ov.active_backend != nullptr)

@@ -335,7 +335,7 @@ void OpenReturnToTitleDialog(OverlayState& ov);
 
 void OpenConsole(OverlayState& ov);
 void DrawConsoleMode(OverlayState& ov);
-void OpenDevRoom(OverlayState& ov);
+void OpenDevRoom(OverlayState& ov, int room = -1);
 void DrawDevRoomMode(OverlayState& ov);
 void OpenPocketGuide(OverlayState& ov);
 void DrawPocketGuideMode(OverlayState& ov);
