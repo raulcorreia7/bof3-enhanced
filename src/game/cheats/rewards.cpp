@@ -52,6 +52,11 @@ enum
     kAreaScalingEqual = 3,
     kAreaScalingOver = 4,
     kAreaScalingHard = 5,
+    kAreaScalingUnderOffset = -2,
+    kAreaScalingCloseOffset = -1,
+    kAreaScalingEqualOffset = 0,
+    kAreaScalingOverOffset = 2,
+    kAreaScalingHardOffset = 4,
     kLevelingSpeedMax = 1000,
     kApCostPercentMax = 200,
     kDamageCapUncapped = 32767,
@@ -252,16 +257,12 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     {
         out.leveling_speed = kPercent;
     }
-    if (out.leveling_speed > kLevelingSpeedMax)
-    {
-        out.leveling_speed = kLevelingSpeedMax;
-    }
+    out.leveling_speed = std::min<int32_t>(out.leveling_speed, kLevelingSpeedMax);
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
-    out.monster_level_scaling = out.monster_level_scaling < kAreaScalingOff ? kAreaScalingOff
-                                : out.monster_level_scaling > kAreaScalingHard
-                                    ? kAreaScalingHard
-                                    : out.monster_level_scaling;
+    out.monster_level_scaling =
+        std::clamp(out.monster_level_scaling, static_cast<int32_t>(kAreaScalingOff),
+                   static_cast<int32_t>(kAreaScalingHard));
     out.healing_int_scaling = ClampApCostPercent(out.healing_int_scaling);
     out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
     out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
@@ -456,7 +457,7 @@ static int64_t ScalePercentRound(int64_t value, int32_t percent, int64_t ceiling
     return Cap((value * (int64_t)percent + kPercent / 2) / kPercent, ceiling);
 }
 
-static int PartyAverageLevel(void)
+static int PartyAverageLevel()
 {
     int count = g_Battle.party_count > 0 ? (int)g_Battle.party_count : (int)g_Game.party_size;
     int sum = 0;
@@ -465,10 +466,7 @@ static int PartyAverageLevel(void)
     {
         return 1;
     }
-    if (count > BATTLE_PARTY_CHARACTERS_COUNT)
-    {
-        count = BATTLE_PARTY_CHARACTERS_COUNT;
-    }
+    count = std::min(count, BATTLE_PARTY_CHARACTERS_COUNT);
     for (i = 0; i < count; ++i)
     {
         const int level = (int)g_Game.members[i].chr.level;
@@ -482,17 +480,17 @@ static int AreaScalingLevelOffset(int mode)
     switch (mode)
     {
     case kAreaScalingUnder:
-        return -2;
+        return kAreaScalingUnderOffset;
     case kAreaScalingClose:
-        return -1;
+        return kAreaScalingCloseOffset;
     case kAreaScalingEqual:
-        return 0;
+        return kAreaScalingEqualOffset;
     case kAreaScalingOver:
-        return 2;
+        return kAreaScalingOverOffset;
     case kAreaScalingHard:
-        return 4;
+        return kAreaScalingHardOffset;
     default:
-        return 0;
+        return kAreaScalingEqualOffset;
     }
 }
 
@@ -504,15 +502,9 @@ static int EffectiveEnemyLevel(int native_level)
         return native_level;
     }
     target = PartyAverageLevel() + AreaScalingLevelOffset(s_options.monster_level_scaling);
-    if (target < 1)
-    {
-        target = 1;
-    }
-    if (target > kEnemyLevelCap)
-    {
-        target = kEnemyLevelCap;
-    }
-    return target > native_level ? target : native_level;
+    target = std::max(target, 1);
+    target = std::min<int>(target, kEnemyLevelCap);
+    return std::max(target, native_level);
 }
 
 static int64_t HandleEnemyLevelHook(int64_t value, va_list context)
@@ -550,9 +542,9 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
     if (stat == STAT_AGILITY || stat == STAT_INTELLIGENCE)
     {
         const double exponent = stat == STAT_AGILITY ? 0.75 : 0.9;
-        scaled =
-            (int64_t)((double)value * std::pow((double)level / (double)native_level, exponent) +
-                      0.5);
+        scaled = static_cast<int64_t>(std::llround(
+            static_cast<double>(value) *
+            std::pow(static_cast<double>(level) / static_cast<double>(native_level), exponent)));
     }
     else
     {
@@ -616,7 +608,7 @@ static int64_t FilterExp(int64_t share, int source)
     return ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling);
 }
 
-static int64_t FilterZenny(int64_t zenny, int source)
+static int64_t FilterZenny(int64_t zenny)
 {
     return Multiply(zenny, s_options.zenny_multiplier, kRewardCeiling);
 }
@@ -824,10 +816,7 @@ static int64_t FilterApCost(int64_t cost, int32_t percent)
         return 0;
     }
     scaled = (cost * percent) / kPercent;
-    if (scaled < 1)
-    {
-        scaled = 1;
-    }
+    scaled = std::max<int64_t>(scaled, 1);
     return Cap(scaled, kApCostCeiling);
 }
 
@@ -903,7 +892,8 @@ static int64_t HandleExpHook(int64_t value, va_list context)
 
 static int64_t HandleZennyHook(int64_t value, va_list context)
 {
-    return FilterZenny(value, va_arg(context, int));
+    (void)va_arg(context, int);
+    return FilterZenny(value);
 }
 
 static int64_t HandleItemCountHook(int64_t value, va_list context)
