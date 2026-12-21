@@ -20,6 +20,7 @@ inline constexpr int kApCostPercentStep = 25;
 inline constexpr int kLevelingSpeedMinPercent = 50;
 inline constexpr int kLevelingSpeedMaxPercent = 300;
 inline constexpr int kLevelingSpeedStepPercent = 25;
+inline constexpr int kLevelingSpeedNeutralPercent = 100;
 inline constexpr int kLevelingSpeedDefaultPercent = 150;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 

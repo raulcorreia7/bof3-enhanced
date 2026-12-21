@@ -36,6 +36,7 @@ namespace
 constexpr int kHangExitStatus = 2;
 constexpr int kWatchdogPollMs = 100;
 constexpr int kPollsPerSecond = 10;
+constexpr int kNeutralLevelingSpeedPercent = 100;
 constexpr std::size_t kHexPtrWidth = sizeof(std::uintptr_t) * 2U;
 constexpr unsigned kHexShiftBits = 4U;
 constexpr std::uint16_t kHexNibbleMask = 0xFU;
@@ -223,8 +224,8 @@ void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, bool fast_run,
         w.Put("disabled (vanilla)");
         return;
     }
-    if (!no_enc && !fast_run && leveling_speed == 100 && zenny_mult == 1 && drop_mult == 1 &&
-        item_mult == 1)
+    if (!no_enc && !fast_run && leveling_speed == kNeutralLevelingSpeedPercent && zenny_mult == 1 &&
+        drop_mult == 1 && item_mult == 1)
     {
         w.Put("none");
         return;
