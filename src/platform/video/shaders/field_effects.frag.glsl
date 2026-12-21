@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec2 vUv;
 layout(set = 2, binding = 0) uniform sampler2D scene;
@@ -12,25 +13,10 @@ layout(set = 3, binding = 0) uniform FieldUbo
 };
 layout(location = 0) out vec4 result;
 
+#include "light_surface.glsl"
+#include "color_space.glsl"
+
 const float kTwoPi = 6.28318530718;
-
-vec4 surface(vec2 p)
-{
-    if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, maskRect.zw)))
-        return vec4(0.0);
-    return texelFetch(mask, ivec2(maskRect.xy + p), 0);
-}
-
-vec4 surfaceClamped(vec2 p)
-{
-    vec2 c = clamp(p, vec2(0.0), maskRect.zw - vec2(1.0));
-    return texelFetch(mask, ivec2(maskRect.xy + c), 0);
-}
-
-vec3 colorAt(vec2 p, vec2 maskToSrc)
-{
-    return texelFetch(scene, ivec2(srcRect.xy + p * maskToSrc), 0).rgb;
-}
 
 vec2 hash22(vec2 cell)
 {
@@ -44,16 +30,6 @@ float hash12(vec2 cell)
     vec3 p3 = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
-}
-
-vec3 srgbToLinear(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
-}
-
-vec3 linearToSrgb(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
 vec3 linearToOklab(vec3 c)

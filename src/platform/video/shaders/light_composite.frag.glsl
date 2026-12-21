@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+
 layout(location = 0) in vec2 vUv;
 layout(set = 2, binding = 0) uniform sampler2D scene;
 layout(set = 2, binding = 1) uniform sampler2D mask;
@@ -12,33 +14,8 @@ layout(set = 3, binding = 0) uniform LightUbo
 };
 layout(location = 0) out vec4 result;
 
-vec3 srgbToLinear(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
-}
-
-vec3 linearToSrgb(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-}
-
-vec4 surface(vec2 p)
-{
-    if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, maskRect.zw)))
-        return vec4(0.0);
-    return texelFetch(mask, ivec2(maskRect.xy + p), 0);
-}
-
-vec4 surfaceClamped(vec2 p)
-{
-    vec2 c = clamp(p, vec2(0.0), maskRect.zw - vec2(1.0));
-    return texelFetch(mask, ivec2(maskRect.xy + c), 0);
-}
-
-vec3 colorAt(vec2 p, vec2 maskToSrc)
-{
-    return texelFetch(scene, ivec2(srcRect.xy + p * maskToSrc), 0).rgb;
-}
+#include "color_space.glsl"
+#include "light_surface.glsl"
 
 vec3 lightAtSingle(vec2 p, vec2 radMax, vec2 invRadSize)
 {

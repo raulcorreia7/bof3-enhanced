@@ -1,26 +1,11 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
-layout(location = 0) in vec2 vUv;
-
-layout(set = 2, binding = 0) uniform sampler2D texSrc;
-
-layout(set = 3, binding = 0) uniform PostUbo
-{
-    vec4 srcRect;
-    vec4 texSize;
-    vec4 params;
-};
-
-layout(location = 0) out vec4 FragColor;
+#include "post_common.glsl"
 
 float FsrLuma(vec3 c)
 {
     return 0.5 * c.g + 0.25 * (c.r + c.b);
-}
-
-vec3 FetchTexel(vec2 coord, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
-{
-    return texture(texSrc, clamp(coord, minTexel, maxTexel) * invTexSize).rgb;
 }
 
 void AccumDir(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE)
@@ -60,18 +45,18 @@ void main()
     vec2 f = pp - fp;
     vec2 base = fp + 0.5;
 
-    vec3 b  = FetchTexel(base + vec2( 0.0, -1.0), minTexel, maxTexel, invTexSize);
-    vec3 c  = FetchTexel(base + vec2( 1.0, -1.0), minTexel, maxTexel, invTexSize);
-    vec3 e  = FetchTexel(base + vec2(-1.0,  0.0), minTexel, maxTexel, invTexSize);
-    vec3 f0 = FetchTexel(base,                    minTexel, maxTexel, invTexSize);
-    vec3 g  = FetchTexel(base + vec2( 1.0,  0.0), minTexel, maxTexel, invTexSize);
-    vec3 h  = FetchTexel(base + vec2( 2.0,  0.0), minTexel, maxTexel, invTexSize);
-    vec3 i  = FetchTexel(base + vec2(-1.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 j  = FetchTexel(base + vec2( 0.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 k  = FetchTexel(base + vec2( 1.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 l  = FetchTexel(base + vec2( 2.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 n  = FetchTexel(base + vec2( 0.0,  2.0), minTexel, maxTexel, invTexSize);
-    vec3 o  = FetchTexel(base + vec2( 1.0,  2.0), minTexel, maxTexel, invTexSize);
+    vec3 b  = SampleClamped(base + vec2( 0.0, -1.0), minTexel, maxTexel, invTexSize);
+    vec3 c  = SampleClamped(base + vec2( 1.0, -1.0), minTexel, maxTexel, invTexSize);
+    vec3 e  = SampleClamped(base + vec2(-1.0,  0.0), minTexel, maxTexel, invTexSize);
+    vec3 f0 = SampleClamped(base,                    minTexel, maxTexel, invTexSize);
+    vec3 g  = SampleClamped(base + vec2( 1.0,  0.0), minTexel, maxTexel, invTexSize);
+    vec3 h  = SampleClamped(base + vec2( 2.0,  0.0), minTexel, maxTexel, invTexSize);
+    vec3 i  = SampleClamped(base + vec2(-1.0,  1.0), minTexel, maxTexel, invTexSize);
+    vec3 j  = SampleClamped(base + vec2( 0.0,  1.0), minTexel, maxTexel, invTexSize);
+    vec3 k  = SampleClamped(base + vec2( 1.0,  1.0), minTexel, maxTexel, invTexSize);
+    vec3 l  = SampleClamped(base + vec2( 2.0,  1.0), minTexel, maxTexel, invTexSize);
+    vec3 n  = SampleClamped(base + vec2( 0.0,  2.0), minTexel, maxTexel, invTexSize);
+    vec3 o  = SampleClamped(base + vec2( 1.0,  2.0), minTexel, maxTexel, invTexSize);
 
     float lb = FsrLuma(b); float lc = FsrLuma(c);
     float le = FsrLuma(e); float lf = FsrLuma(f0); float lg = FsrLuma(g); float lh = FsrLuma(h);

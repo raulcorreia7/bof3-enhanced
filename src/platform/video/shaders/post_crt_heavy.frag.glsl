@@ -1,27 +1,8 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
-layout(location = 0) in vec2 vUv;
-
-layout(set = 2, binding = 0) uniform sampler2D texSrc;
-
-layout(set = 3, binding = 0) uniform PostUbo
-{
-    vec4 srcRect;
-    vec4 texSize;
-    vec4 params;
-};
-
-layout(location = 0) out vec4 FragColor;
-
-vec3 ToLinear(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
-}
-
-vec3 ToSrgb(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-}
+#include "post_common.glsl"
+#include "color_space.glsl"
 
 vec2 WarpUv(vec2 uv)
 {
@@ -34,7 +15,7 @@ vec2 WarpUv(vec2 uv)
 vec3 SampleLinear(vec2 uv, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
 {
     vec2 pos = clamp(srcRect.xy + uv * srcRect.zw, minTexel, maxTexel);
-    return ToLinear(texture(texSrc, pos * invTexSize).rgb);
+    return srgbToLinear(texture(texSrc, pos * invTexSize).rgb);
 }
 
 vec3 SampleHorizRow(vec2 base, float du, float wM2, float wM1, float w0, float wP1, float wP2,
@@ -115,5 +96,5 @@ void main()
     vec2 centered = uv * 2.0 - 1.0;
     float vignette = clamp(1.0 - dot(centered, centered) * 0.16, 0.68, 1.0);
 
-    FragColor = vec4(ToSrgb(masked * vignette * bezel), 1.0);
+    FragColor = vec4(linearToSrgb(masked * vignette * bezel), 1.0);
 }
