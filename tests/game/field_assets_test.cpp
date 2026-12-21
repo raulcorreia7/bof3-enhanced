@@ -212,10 +212,10 @@ TEST_CASE("Area animations allow only the timing and pose of existing normal ste
     const auto source = Animations();
     disc.archive = Archive(source);
     auto edit = source;
-    edit[16] = 0;
-    edit[17] = 1;
-    edit[18] = 127;
-    edit[40] = 10;
+    edit.at(16) = 0;
+    edit.at(17) = 1;
+    edit.at(18) = 127;
+    edit.at(40) = 10;
     CHECK(disc.Valid(5, edit));
     CHECK_FALSE(disc.Valid(5, edit, "BIN/WORLD01/AREA000.EMI"));
 
@@ -226,13 +226,13 @@ TEST_CASE("Area animations allow only the timing and pose of existing normal ste
             continue;
         }
         auto invalid = edit;
-        invalid[at] ^= 1;
+        invalid.at(at) ^= 1;
         CHECK_FALSE(disc.Valid(5, invalid));
     }
-    edit[16] = 0x80;
+    edit.at(16) = 0x80;
     CHECK_FALSE(disc.Valid(5, edit));
-    edit[16] = 1;
-    edit[17] = 2;
+    edit.at(16) = 1;
+    edit.at(17) = 2;
     CHECK_FALSE(disc.Valid(5, edit));
     edit.pop_back();
     CHECK_FALSE(disc.Valid(5, edit));
@@ -243,9 +243,9 @@ TEST_CASE("Malformed area script layouts cannot grant a step edit")
     for (const auto at : {0U, 4U, 8U, 10U, 12U, 14U, 15U, 22U, 24U, 26U, 36U})
     {
         auto source = Animations();
-        source[static_cast<std::size_t>(at)] = 0xFF;
+        source.at(static_cast<std::size_t>(at)) = 0xFF;
         auto edit = source;
-        edit[16] = 3;
+        edit.at(16) = 3;
         CHECK_FALSE(game::ValidateFieldAnimations(source, edit));
     }
     auto oversized = Animations();
@@ -360,7 +360,7 @@ TEST_CASE("A field exit can only reuse a whole retail destination from this sour
     auto edit = Program();
     CopyTarget(edit, kExit, kDonor);
     CHECK(disc.Valid(kProgramEntry, edit));
-    edit[kActor + 7] = 2;
+    edit.at(kActor + 7) = 2;
     CHECK(disc.Valid(kProgramEntry, edit));
     for (std::size_t byte = 0; byte < game::kFieldExitBytes; ++byte)
     {
@@ -394,7 +394,7 @@ TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing av
         auto before = Program();
         core::WriteLe32(before.data() + kLoad + 0x20, address);
         auto edit = before;
-        edit[kActor] = 5;
+        edit.at(kActor) = 5;
         Disc disc;
         machine::CheckedAsset resolved;
         const auto valid = [&]()
