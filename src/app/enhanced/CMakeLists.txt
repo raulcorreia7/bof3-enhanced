@@ -134,6 +134,7 @@ if(ENHANCED_SHARED_GAME_MODULE)
             $<TARGET_FILE:bof3_game_save>
             $<TARGET_FILE:bof3_game_ui_skin>
             bof3_title_menu
+            bof3_dev_room
             bof3_code_enhanced
             bof3_warnings
     )
@@ -172,7 +173,7 @@ elseif(BOF3_ANDROID_APP OR IOS)
     target_link_libraries(
         bof3-enhanced
         PRIVATE
-            bof3_game bof3_title_menu bof3_game_save bof3_game_ui_skin bof3_code_enhanced
+            bof3_game bof3_title_menu bof3_dev_room bof3_game_save bof3_game_ui_skin bof3_code_enhanced
             bof3_engine bof3_machine bof3_frontend ${_bof3_psx_link} SDL3::SDL3 bof3_warnings
     )
 else()

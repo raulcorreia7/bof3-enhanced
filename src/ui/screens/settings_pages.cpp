@@ -1186,6 +1186,13 @@ void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
+    builder.Group("Dev Room", "group:dev_room");
+    ui::Row dev_room = ui::Action(
+        "Open Dev Room", [&ov] { OpenDevRoom(ov); }, {}, {},
+        "Test areas, battles, bosses, items, abilities, party and live battle state.");
+    dev_room.id = "action:dev_room";
+    builder.Add(std::move(dev_room));
+    builder.EndGroup();
     builder.Group("Debug", "group:debug");
     (void)builder.Setting("video.debug_vram");
     (void)builder.Setting("audio.mute_output");

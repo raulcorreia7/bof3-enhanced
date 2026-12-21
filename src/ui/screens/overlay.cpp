@@ -341,6 +341,24 @@ bool HandleConsoleToggleKey(OverlayState& ov, const SDL_Event& event)
     return true;
 }
 
+bool HandleDevRoomToggleKey(OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_F9 ||
+        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    {
+        return false;
+    }
+    if (ov.mode == OverlayMode::DevRoom)
+    {
+        overlay_detail::CloseAllMenus(ov);
+    }
+    else if (ov.mode == OverlayMode::Hidden || ov.mode == OverlayMode::MainMenu)
+    {
+        overlay_detail::OpenDevRoom(ov);
+    }
+    return true;
+}
+
 void UpdateLastInputDevice(OverlayState& ov, const SDL_Event& event) noexcept
 {
     constexpr int kAxisThreshold =
@@ -406,8 +424,8 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
         }
         return;
     }
-    if (HandleConsoleToggleKey(ov, event) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
-        event.type == SDL_EVENT_GAMEPAD_REMOVED)
+    if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
+        event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
         return;
     }
@@ -482,7 +500,8 @@ const frontend::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexc
 bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
 {
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
-                         ov.mode == OverlayMode::Console || ov.mode == OverlayMode::PocketGuide;
+                         ov.mode == OverlayMode::Console || ov.mode == OverlayMode::PocketGuide ||
+                         ov.mode == OverlayMode::DevRoom;
     const bool has_hud =
         (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
                            (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass))) ||
@@ -832,6 +851,18 @@ bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
         DrawForcedConsoleCapture(ov);
         return true;
     }
+    if (s == "dev_room")
+    {
+        if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.area_count != nullptr)
+        {
+            ui::DevRoomInitState(ov.dev_room, ov.cfg.game->dev_room);
+        }
+        overlay_detail::EnsureSkinAtlasLoaded(ov);
+        const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
+        ui::DrawDevRoom(c, ov.dev_room, overlay_detail::ActiveDevice(ov), ov.bindings,
+                        overlay_detail::ActiveTheme(ov));
+        return true;
+    }
     if (s == "pocket_guide" || s == "pocket_guide_reader")
     {
         DrawForcedPocketGuideCapture(ov, s == "pocket_guide_reader");
@@ -906,7 +937,7 @@ ui::NavSample SampleHeldNav(OverlayState& ov)
     ui::NavSample held = ov.nav_sampler.Sample(overlay_detail::ActivePadState(ov), key_state);
     const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0U;
     const bool tab_nav_mode =
-        ov.mode == OverlayMode::MainMenu ||
+        ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::DevRoom ||
         (ov.mode == OverlayMode::PocketGuide && !ov.pocket_guide.search_active);
     if (tab_nav_mode && key_state.size() > static_cast<std::size_t>(SDL_SCANCODE_TAB) &&
         key_state[SDL_SCANCODE_TAB])
@@ -995,6 +1026,10 @@ void DrawActiveOverlayLayers(OverlayState& ov)
     if (ov.mode == OverlayMode::PocketGuide)
     {
         overlay_detail::DrawPocketGuideMode(ov);
+    }
+    if (ov.mode == OverlayMode::DevRoom)
+    {
+        overlay_detail::DrawDevRoomMode(ov);
     }
     DrawGameOverlays(ov, mode_before_menus != OverlayMode::RewindBar);
 }
@@ -1137,7 +1172,7 @@ bool IsInteractiveMode(OverlayMode mode) noexcept
 {
     return mode == OverlayMode::MainMenu || mode == OverlayMode::RewindBar ||
            mode == OverlayMode::Radial || mode == OverlayMode::Console ||
-           mode == OverlayMode::PocketGuide;
+           mode == OverlayMode::PocketGuide || mode == OverlayMode::DevRoom;
 }
 
 const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept
@@ -1254,7 +1289,7 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
         ov.pocket_guide.search_active = false;
     }
     if (next != OverlayMode::Console && next != OverlayMode::PocketGuide &&
-        ov.active_backend != nullptr)
+        next != OverlayMode::DevRoom && ov.active_backend != nullptr)
     {
         ov.active_backend->SetTextInputActive(false);
     }

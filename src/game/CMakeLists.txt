@@ -356,7 +356,7 @@ target_link_libraries(bof3_data_tables PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_data_tables PRIVATE ${_port_game_c_args})
 
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_library(bof3_title_menu OBJECT title/title_menu.cpp)
+    add_library(bof3_title_menu OBJECT title/title_menu.cpp inventory_edit.cpp)
     if(TARGET modding)
         target_sources(bof3_title_menu PRIVATE mod_records.cpp)
         target_include_directories(bof3_title_menu PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
@@ -430,6 +430,18 @@ target_include_directories(
     PUBLIC "${PROJECT_SOURCE_DIR}/src/game"
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api"
 )
+
+if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
+    add_library(bof3_dev_room OBJECT dev_room.cpp)
+    set_target_properties(bof3_dev_room PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
+    target_link_libraries(bof3_dev_room PRIVATE bof3_psyq_compat)
+    target_compile_options(bof3_dev_room PRIVATE ${_port_game_c_args})
+    target_include_directories(
+        bof3_dev_room
+        PUBLIC "${PROJECT_SOURCE_DIR}/src/game"
+        PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api" "${PROJECT_SOURCE_DIR}/src"
+    )
+endif()
 
 if(ENHANCED_HAS_SDL)
     add_library(bof3_gameplay STATIC cheats/gameplay.cpp feedback/feedback_observer.cpp)

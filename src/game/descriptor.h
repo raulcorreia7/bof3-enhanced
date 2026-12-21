@@ -13,6 +13,8 @@ namespace game
 
 [[nodiscard]] const machine::Game& GameDescriptor();
 [[nodiscard]] machine::Gameplay GameplayServices() noexcept;
+[[nodiscard]] machine::DevRoom DevRoomServices();
+void Bof3DevRoomTick();
 void LoadMasterLessons(psx::IDiscSource& disc);
 
 inline void AppendResidentState(machine::Game& game, std::span<const machine::StateRegion> regions)
