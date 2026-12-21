@@ -113,7 +113,6 @@ set(BOF3_DECOMP_NATIVE_WIDESCREEN ON CACHE BOOL "" FORCE)
 
 set(ENHANCED_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
 if(NOT ENHANCED_DECOMP_PYTHON)
-    find_package(Python3 QUIET COMPONENTS Interpreter)
     set(_bof3_py_candidates "")
     if(Python3_EXECUTABLE)
         list(APPEND _bof3_py_candidates "${Python3_EXECUTABLE}")
@@ -137,7 +136,6 @@ if(NOT ENHANCED_DECOMP_PYTHON)
 endif()
 
 target_sources(bof3_game PRIVATE game.cpp hooks.cpp)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(_mod_hook_table "${_bof3_decomp_resolved}/config/hooks.toml")
 set(_mod_hook_header "${CMAKE_CURRENT_BINARY_DIR}/generated/game/mod_hook_table.h")
 if(EXISTS "${_mod_hook_table}")
@@ -208,7 +206,7 @@ target_sources(
 set(BOF3_NATIVE_EMIT_CACHE
     "${PROJECT_SOURCE_DIR}/build/.cache/native-emit"
     CACHE PATH
-    "Folder that keeps native.py emit output by input key; empty runs it on every configure"
+    "Folder that keeps decomp generator output by input key; empty runs generators on every configure"
 )
 if(ENHANCED_DECOMP_PYTHON AND BOF3_NATIVE_EMIT_CACHE)
     set(_bof3_launcher_args
@@ -229,25 +227,35 @@ endif()
 
 add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
 
+if(TARGET native_game_widescreen)
+    set(_bof3_native_game_target native_game_widescreen)
+elseif(TARGET native_game)
+    set(_bof3_native_game_target native_game)
+else()
+    message(FATAL_ERROR "Decomp did not define native_game or native_game_widescreen")
+endif()
+
 # Decompiled overlay code intentionally copies past a five-byte name row and trips
 # GCC 13's array-bounds diagnostic in Release builds; keep the warning, not -Werror.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     foreach(_native_target IN ITEMS native_game native_game_widescreen)
-        target_compile_options(${_native_target} PRIVATE -Wno-error=array-bounds)
+        if(TARGET ${_native_target})
+            target_compile_options(${_native_target} PRIVATE -Wno-error=array-bounds)
+        endif()
     endforeach()
 endif()
 
 # Keep the original interpreter behind the port's contiguous stream adapter.
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_setup_script.c"
-    TARGET_DIRECTORY native_game
+    TARGET_DIRECTORY ${_bof3_native_game_target}
     APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=Bof3RunContiguousSetup
 )
 
 # The START menu submits its wallpaper before sliding the task panels into view.
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+state+mode+game_frame.c"
-    TARGET_DIRECTORY native_game
+    TARGET_DIRECTORY ${_bof3_native_game_target}
     APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=Bof3UpdatePanelTasks
 )
 
@@ -257,7 +265,7 @@ set_property(
         "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+ui+text+ui_list_draw.c"
         "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
         "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
-    TARGET_DIRECTORY native_game
+    TARGET_DIRECTORY ${_bof3_native_game_target}
     APPEND PROPERTY COMPILE_DEFINITIONS
         Item_GetRecord=Bof3ItemLabelRecord
         UI_TextDraw=Bof3DrawItemLabel
@@ -266,7 +274,7 @@ set_property(
 # Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"
-    TARGET_DIRECTORY native_game
+    TARGET_DIRECTORY ${_bof3_native_game_target}
     APPEND PROPERTY COMPILE_DEFINITIONS
         Area_RunWalk=Bof3RetailAreaRunWalk
         Area_SetWalkVelocity=Bof3RetailAreaSetWalkVelocity
@@ -301,7 +309,7 @@ foreach(_native_target IN ITEMS native_game native_game_widescreen)
 endforeach()
 
 # Older checkouts silently select the standalone SDK when they ignore the port's settings.
-get_target_property(_native_links native_game LINK_LIBRARIES)
+get_target_property(_native_links ${_bof3_native_game_target} LINK_LIBRARIES)
 if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)
     message(FATAL_ERROR
         "Decomp at ${_bof3_decomp_resolved} did not select ${BOF3_DECOMP_NATIVE_PSYQ_TARGET}. "
@@ -310,17 +318,19 @@ if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)
 endif()
 
 # Decomp units have cross-TU prototype mismatches (e.g. Actor_RequestRoute) that GCC LTO flags.
+foreach(_native_target IN ITEMS native_game native_game_widescreen)
+    if(TARGET ${_native_target})
+        set_target_properties(
+            ${_native_target}
+            PROPERTIES
+                INTERPROCEDURAL_OPTIMIZATION OFF
+                INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                UNITY_BUILD OFF
+        )
+    endif()
+endforeach()
 set_target_properties(
-    native_game
     native_slots
-    PROPERTIES
-        INTERPROCEDURAL_OPTIMIZATION OFF
-        INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
-        UNITY_BUILD OFF
-)
-
-set_target_properties(
-    native_game_widescreen
     PROPERTIES
         INTERPROCEDURAL_OPTIMIZATION OFF
         INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
@@ -529,6 +539,7 @@ target_link_libraries(
         bof3_warnings
 )
 
+# Tests and shipped targets share the decomp variant the Enhanced game module runs.
 add_library(bof3_code INTERFACE)
 target_sources(
     bof3_code
@@ -536,18 +547,9 @@ target_sources(
         $<TARGET_OBJECTS:bof3_native_bindings>
         $<TARGET_OBJECTS:bof3_native_runtime>
         $<TARGET_OBJECTS:bof3_data_tables>
-        $<TARGET_OBJECTS:native_game>
+        $<TARGET_OBJECTS:${_bof3_native_game_target}>
         $<TARGET_OBJECTS:native_slots>
 )
 
-# Enhanced alone links the widescreen-enabled native game variant.
 add_library(bof3_code_enhanced INTERFACE)
-target_sources(
-    bof3_code_enhanced
-    INTERFACE
-        $<TARGET_OBJECTS:bof3_native_bindings>
-        $<TARGET_OBJECTS:bof3_native_runtime>
-        $<TARGET_OBJECTS:bof3_data_tables>
-        $<TARGET_OBJECTS:native_game_widescreen>
-        $<TARGET_OBJECTS:native_slots>
-)
+target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)

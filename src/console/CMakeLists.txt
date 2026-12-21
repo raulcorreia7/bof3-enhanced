@@ -21,6 +21,7 @@ set(_psx_sources
     gpu/headless_video.cpp
     kernel/kernel.cpp
     memcard.cpp
+    memcard_leaf.cpp
     snapshot.cpp
     spu/spu.cpp
     gpu/video.cpp
@@ -81,6 +82,7 @@ target_link_libraries(
     PUBLIC bof3_core
     PRIVATE bof3_warnings bof3_minicoro
 )
+target_link_libraries(bof3_psx PRIVATE formats::memcard)
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     target_link_libraries(bof3_psx PRIVATE bof3_psx_backend_headers)
 endif()

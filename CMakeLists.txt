@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 project(bof3-port VERSION 0.6.1 LANGUAGES C CXX ASM)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 set(BOF3_PACKAGE_VERSION "" CACHE STRING "Optional release version for binaries and package names, including prerelease suffixes")
 set(ENHANCED_DISPLAY_VERSION "${PROJECT_VERSION}")
@@ -43,6 +44,8 @@ bof3_resolve_build_info()
 include(Toolchain)
 include(Decomp)
 include(CTest)
+include(SharedFormats)
+bof3_use_shared_formats()
 
 set(_desktop_mods OFF)
 if(ENHANCED_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL
@@ -89,6 +92,7 @@ if(BOF3_ENHANCED OR BUILD_TESTING)
                 SYSTEM
                 EXCLUDE_FROM_ALL
             )
+            bof3_disable_ipo(physfs-static)
         else()
             find_package(PhysFS CONFIG QUIET)
             if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
@@ -146,6 +150,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             set(LIBZIP_DO_INSTALL OFF)
             set(CMAKE_POSITION_INDEPENDENT_CODE ON)
             add_subdirectory("${libzip_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/libzip" SYSTEM EXCLUDE_FROM_ALL)
+            bof3_disable_ipo(zip)
         endblock()
         if(MINGW)
             # Older MinGW headers only provide MAXDWORD.
@@ -183,9 +188,11 @@ target_include_directories(
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
 
+set(BOF3_SDL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL" CACHE PATH "SDL3 source tree")
+set(BOF3_PSYZ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz" CACHE PATH "PsyZ source tree")
 set(_bof3_sdl_dir "")
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL/CMakeLists.txt")
-    set(_bof3_sdl_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL")
+if(EXISTS "${BOF3_SDL_DIR}/CMakeLists.txt")
+    set(_bof3_sdl_dir "${BOF3_SDL_DIR}")
 endif()
 
 set(ENHANCED_HAS_SDL FALSE)
@@ -224,8 +231,15 @@ elseif(BOF3_SDL AND _bof3_sdl_dir)
         set(SDL_STATIC OFF CACHE BOOL "" FORCE)
     endif()
     add_subdirectory("${_bof3_sdl_dir}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" SYSTEM EXCLUDE_FROM_ALL)
+    get_property(
+        _bof3_sdl_targets
+        DIRECTORY "${_bof3_sdl_dir}"
+        PROPERTY BUILDSYSTEM_TARGETS
+    )
+    bof3_disable_ipo(${_bof3_sdl_targets})
 endif()
 add_subdirectory(third_party)
+bof3_disable_ipo(psyz bof3_lz4 bof3_stb bof3_stb_image)
 
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_bof3_saved_verify_headers}")
 
@@ -326,7 +340,50 @@ if(NOT ENHANCED_BUILD_GAME AND NOT _bof3_game_mode STREQUAL "OFF")
     )
 endif()
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_bof3_ipo_targets
+    bof3_build_info
+    bof3_core
+    bof3_platform
+    bof3_psx
+    bof3_frontend
+    bof3_http
+    bof3_post_filters
+    bof3_tex_upscale
+    bof3_updater
+    bof3_rewind
+    bof3_machine
+    bof3_digest_log
+    bof3_sim
+    bof3_engine
+    bof3_achievements
+    modding
+    bof3_game_save
+    bof3_game
+    bof3_game_ui_skin
+    bof3_data_tables
+    bof3_title_menu
+    bof3_symbol_db_table
+    bof3_symbol_db
+    bof3_game_cheats
+    bof3_party_editor
+    bof3_dev_room
+    bof3_gameplay
+    bof3_feedback
+    bof3_qol_hud
+    bof3_auto_battle
+    bof3_auto_sort
+    bof3_sim_glue
+    bof3_game_sim
+    bof3_native_bindings
+    bof3_native_runtime
+    bof3-classic-headless
+    bof3-enhanced
+    bof3_launcher_core
+    bof3-launcher
+    bof3_game_module
+)
+bof3_enable_ipo(${_bof3_ipo_targets})
+bof3_limit_link_jobs(bof3-enhanced bof3_game_module bof3-launcher bof3-classic-headless)
 
 # Strict Classic verification uses a separate matching checkout and never builds the native game.
 set(BOF3_SPEEDRUN_DECOMP_DIR "" CACHE PATH "Clean Decomp checkout for Classic media verification")
@@ -345,9 +402,47 @@ if(NOT ENHANCED_HAS_SDL)
     list(APPEND _notice_args --no-sdl)
 endif()
 # Separate engine and game-module notices so each binary's third-party terms stay clear.
-add_custom_target(
-    bof3_notice ALL
-    BYPRODUCTS "${_generated_notice}" "${_generated_game_notice}"
+set(_notice_engine_deps
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vendor.toml"
+    "${BOF3_PSYZ_DIR}/LICENSE"
+    "${BOF3_PSYZ_DIR}/decomp/LICENSE"
+    "${BOF3_PSYZ_DIR}/psyz/src/psyz/LICENSE"
+    "${BOF3_PSYZ_DIR}/psyz/src/platform/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lz4/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pl_mpeg/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libzip/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs/LICENSE.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/picosha2/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau/LICENSE.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau/lua_LICENSE.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/doctest/LICENSE.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/OFL-1.1.txt"
+)
+if(ENHANCED_HAS_SDL)
+    list(
+        APPEND
+        _notice_engine_deps
+        "${_bof3_sdl_dir}/LICENSE.txt"
+        "${_bof3_sdl_dir}/src/hidapi/LICENSE.txt"
+        "${_bof3_sdl_dir}/src/hidapi/LICENSE-bsd.txt"
+        "${_bof3_sdl_dir}/src/hidapi/LICENSE-gpl3.txt"
+        "${_bof3_sdl_dir}/src/hidapi/LICENSE-orig.txt"
+        "${_bof3_sdl_dir}/src/video/yuv2rgb/LICENSE"
+    )
+endif()
+set(_notice_game_deps
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vendor.toml"
+    "${_bof3_decomp_resolved}/LICENSE"
+    "${_bof3_decomp_resolved}/NOTICE"
+)
+add_custom_command(
+    OUTPUT "${_generated_notice}"
     COMMAND
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
@@ -356,6 +451,12 @@ add_custom_target(
         --scope engine
         ${_notice_args}
         --output "${_generated_notice}"
+    DEPENDS ${_notice_engine_deps}
+    COMMENT "Generating engine NOTICE"
+    VERBATIM
+)
+add_custom_command(
+    OUTPUT "${_generated_game_notice}"
     COMMAND
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/notices.py"
@@ -363,8 +464,13 @@ add_custom_target(
         --decomp "${_bof3_decomp_resolved}"
         --scope game
         --output "${_generated_game_notice}"
-    COMMENT "Generating separate engine NOTICE and game-module NOTICE-game"
+    DEPENDS ${_notice_game_deps}
+    COMMENT "Generating game-module NOTICE"
     VERBATIM
+)
+add_custom_target(
+    bof3_notice ALL
+    DEPENDS "${_generated_notice}" "${_generated_game_notice}"
 )
 
 if(TARGET bof3-enhanced)

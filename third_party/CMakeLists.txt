@@ -1,4 +1,4 @@
-set(PSYZ_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/psyz/psyz")
+set(PSYZ_ROOT "${BOF3_PSYZ_DIR}/psyz")
 if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
 
     set(PSYZ_SOURCES
@@ -178,7 +178,7 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
             psyz
             PRIVATE
                 "SHELL:-include \"${PROJECT_SOURCE_DIR}/src/console/kernel/psyz_renames.h\""
-                "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/third_party/psyz/="
+                "-fmacro-prefix-map=${BOF3_PSYZ_DIR}/="
         )
     endif()
 

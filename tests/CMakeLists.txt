@@ -1,4 +1,3 @@
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/modules")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
@@ -36,7 +35,7 @@ set_tests_properties(tools_test PROPERTIES LABELS small)
 set_tests_properties(
     tools_test PROPERTIES ENVIRONMENT_MODIFICATION "BOF3_DECOMP_DIR=set:${_bof3_decomp_resolved}"
 )
-if(NOT ENHANCED_HAS_SDL AND NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/SDL/LICENSE.txt")
+if(NOT ENHANCED_HAS_SDL AND NOT EXISTS "${BOF3_SDL_DIR}/LICENSE.txt")
     set_tests_properties(tools_test PROPERTIES ENVIRONMENT "TEST_WITHOUT_SDL_SDK=1")
 endif()
 
@@ -683,3 +682,13 @@ if(BOF3_RETROACHIEVEMENTS)
     add_test(NAME achievements_test COMMAND achievements_test)
     set_tests_properties(achievements_test PROPERTIES LABELS small TIMEOUT 10)
 endif()
+
+get_property(_bof3_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+bof3_disable_ipo(${_bof3_test_targets})
+foreach(_bof3_test_target IN LISTS _bof3_test_targets)
+    get_target_property(_bof3_test_type ${_bof3_test_target} TYPE)
+    if(_bof3_test_type STREQUAL "EXECUTABLE")
+        bof3_limit_link_jobs(${_bof3_test_target})
+        bof3_link_ipo_consumer(${_bof3_test_target})
+    endif()
+endforeach()
