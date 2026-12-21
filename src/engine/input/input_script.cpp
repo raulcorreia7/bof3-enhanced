@@ -723,10 +723,9 @@ void ApplyReplayBoolField(std::string_view key, bool val, Options& options, Sett
 void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
 {
     CheatSettings& c = settings.cheats;
-    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 23> kCheatInts{{
+    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 22> kCheatInts{{
         {"fast_run_speed", &CheatSettings::fast_run_speed},
         {"leveling", &CheatSettings::leveling_speed},
-        {"monster_scaling", &CheatSettings::monster_level_scaling},
         {"zenny", &CheatSettings::zenny_multiplier},
         {"drops", &CheatSettings::drop_rate_multiplier},
         {"items", &CheatSettings::item_multiplier},
@@ -805,6 +804,21 @@ void ApplyReplayHeaderEntry(std::string_view key, std::string_view val, Options&
 {
     if (key == "seed" || key == "rng" || key == "assets" || key == "mods")
     {
+        return;
+    }
+    if (key == "monster_scaling")
+    {
+        if (const SettingSpec* spec = FindSetting("cheats.monster_level_scaling"); spec != nullptr)
+        {
+            for (const ChoiceOption& choice : spec->choices)
+            {
+                if (choice.config_name == val)
+                {
+                    settings.cheats.monster_level_scaling = choice.value;
+                    return;
+                }
+            }
+        }
         return;
     }
     if (const auto b = ParseReplayBool(val))

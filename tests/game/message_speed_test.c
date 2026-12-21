@@ -845,18 +845,24 @@ static int TestAreaScaling(void)
     g_Game.members[1].chr.level = 30;
     g_Game.members[2].chr.level = 10;
 
-    // Monster level scaling: 100% closes half the gap; 200% leaves a 1-level lag
-    options.monster_level_scaling = 100;
+    // Monster level modes relative to party average P = 20
+    options.monster_level_scaling = 1; // under: P - 2
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 12);
-    options.monster_level_scaling = 50;
-    Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 8);
-    options.monster_level_scaling = 200;
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 18);
+    options.monster_level_scaling = 2; // close (default): P - 1
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 19);
+    options.monster_level_scaling = 3; // equal: P
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 20);
+    options.monster_level_scaling = 4; // over: P + 2
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 22);
+    options.monster_level_scaling = 5; // hard: P + 4
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 24);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 40, 0, 0, 42) == 40);
-    options.monster_level_scaling = 0;
+    options.monster_level_scaling = 0; // off
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 4);
 
@@ -875,13 +881,13 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 269);
 
     // Area EXP follows effective/native level squared, capped at u16
-    options.monster_level_scaling = 100;
-    Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 18);
-    options.monster_level_scaling = 200;
+    options.monster_level_scaling = 2; // close: L19 -> (19/4)^2 * 2 = 45
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 45);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 2);
+    options.monster_level_scaling = 5; // hard: L24 -> (24/4)^2 * 2 = 72
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 72);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 3);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 2);
     CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);
     options.monster_level_scaling = 0;
