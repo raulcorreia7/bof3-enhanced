@@ -17,6 +17,8 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
+from platform import machine as host_machine
+from platform import system as host_system
 
 try:
     import yaml
@@ -394,9 +396,12 @@ class ReleasePackagingTest(unittest.TestCase):
         if bash is None:
             return
         steam = REPO_ROOT / "steam"
+        os_name = "macos" if host_system() == "Darwin" else "linux"
+        arch = "arm64" if host_machine().lower() in ("arm64", "aarch64") else "x64"
+        target = f"{os_name}-{arch}"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            inner = root / "stage/bof3-enhanced-0.6.0-linux-x64"
+            inner = root / f"stage/bof3-enhanced-0.6.0-{target}"
             (inner / "steam").mkdir(parents=True)
             binary = inner / "bof3-enhanced"
             binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -407,7 +412,7 @@ class ReleasePackagingTest(unittest.TestCase):
             for icon in icon_files:
                 shutil.copy2(icon, inner / "steam" / icon.name)
             shutil.copy2(steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop")
-            archive = root / "bof3-enhanced-0.6.0-linux-x64.tar.gz"
+            archive = root / f"bof3-enhanced-0.6.0-{target}.tar.gz"
             with tarfile.open(archive, "w:gz") as tf:
                 tf.add(inner, arcname=inner.name)
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()

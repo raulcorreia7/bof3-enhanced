@@ -52,6 +52,7 @@ void WriteText(const std::filesystem::path& path, std::string_view text)
     out << text;
 }
 
+#if !CORE_PLATFORM_WINDOWS
 std::string ReadText(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -67,6 +68,7 @@ std::string Sha256File(const std::filesystem::path& path)
                                      std::istreambuf_iterator<char>());
     return picosha2::hash256_hex_string(bytes);
 }
+#endif
 
 template <typename Predicate> bool WaitFor(launcher::UpdateSession& session, Predicate predicate)
 {
