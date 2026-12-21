@@ -6,13 +6,20 @@
 and startup movie, checks the release feed, and launches the game immediately when the build is up
 to date or the network is unavailable. Automatic check failures stay quiet and never hold up play.
 
-When a newer release is available, the launcher shows a single update card over the game artwork:
+When a newer release or registered content update is available, the launcher shows a single update
+card over the game artwork with the version, release notes/changelog and content list (or a concise
+content summary when both change):
 
-- **Update now** downloads, verifies and installs the release, then starts the updated game.
-- **Later** starts the current build without changing it. The choice is not remembered.
+- **Update now** downloads, verifies and applies the release and/or registered content, then starts
+  the game.
+- **Later** starts the current build without changing it.
 - If verification, extraction or installation fails, the card explains the problem in plain language
   with **Try Again** and **Later**. The current install is left usable and the technical detail
   appears as secondary text.
+- If nothing is chosen, the launcher counts down visibly and continues with the current game after
+  `updates.prompt_timeout_seconds` (default 10 seconds; 0 waits forever). Choosing Later skips the
+  wait. Offline or failed automatic checks continue without looping; a failed update card offers
+  Retry/Later and auto-continues after the same timeout.
 
 The card uses large focusable buttons and works with keyboard (`Left`/`Right` or `Tab`/`Shift+Tab`
 to move, `Enter`/`Space` to confirm, `Escape` to choose Later), controller (D-pad/stick, bottom face
@@ -52,6 +59,11 @@ Update behavior is read from `bof3.toml` by the launcher and by System → Updat
 ```toml
 [system.updates]
 check_automatically = true
+prompt_enabled = true           # false: skip the prompt and continue unless auto_apply/content.auto_update applies
+auto_apply = false              # true: apply available game/content updates without asking
+show_changelog = true           # false: hide release notes from the startup card
+prompt_timeout_seconds = 10     # auto-continue countdown; 0 waits forever
+check_frequency_hours = 0       # minimum hours between automatic checks; 0 checks every startup
 channel = "stable"              # stable (latest release) or prerelease (newest release)
 target = "auto"                 # auto matches the running platform
 repository = "raulcorreia7/bof3-enhanced"
@@ -66,8 +78,101 @@ Empty `feed_url` and `download_base` values derive the official GitHub API and d
 considered a custom source and requires `allow_custom_source = true`. Custom sources must be HTTPS;
 URL validation rejects credentials, fragments, traversal and encoded traversal, and malformed
 targets or channels. Default sources remain restricted to the project's GitHub repositories and
-release asset hosts. `--set updates.key=value` overrides apply for that launch, and `--config FILE`
-selects another settings file.
+release asset hosts. `--set updates.key=value` and `--set content.key=value` overrides apply for
+that launch, and `--config FILE` selects another settings file. The same update/prompt settings are
+editable in **System → Updates** and documented in the generated TOML reference in
+[Settings and controls](settings.md#toml-reference).
+
+### Registered upstream content
+
+The launcher can also update content files from a small registered manifest, not only the game
+binary. Configure the manifest and update policy under `[system.content]`:
+
+```toml
+[system.content]
+enabled = true
+manifest_url = "https://github.com/raulcorreia7/bof3-enhanced/releases/latest/download/content-registry.toml"
+manifest_file = ""              # local manifest path; requires allow_custom_source = true
+allow_custom_source = false     # allow custom HTTPS sources outside the official allowlist
+auto_update = false             # apply content-only updates without asking (updates.auto_apply applies all)
+```
+
+With empty `manifest_url` and `manifest_file`, the launcher looks for `content-registry.toml` beside
+the executable. A remote manifest must be HTTPS and, by default, on the official GitHub release
+allowlist; a custom HTTPS URL or local manifest requires
+`system.content.allow_custom_source = true`. Content URLs are never accepted from arbitrary
+command-line arguments or unregistered URLs: every download must appear in the manifest, pass the
+same HTTPS/URL policy (official allowlist by default, explicit HTTPS opt-in for custom sources),
+match its declared byte size and SHA-256, and is staged only after verification.
+
+Example registry manifest (`content-registry.toml`):
+
+```toml
+version = 1
+
+[[entries]]
+id = "language-pack"
+type = "pk4"                    # immutable file: pk4, file, archive, or files/loose list
+revision = "2026-12-21"        # "version" is accepted as an alias
+channel = "stable"              # optional filter matching updates.channel ("any" or omitted = all)
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/languages/languages.pk4"
+size = 1048576
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+target_root = "install"         # install = game folder, data = settings/user data folder
+target = "languages/languages.pk4"
+
+[[entries]]
+id = "extra-guides"
+type = "files"                  # "loose" is an alias; each file has its own URL/size/SHA-256
+revision = "1"
+target_root = "data"
+target = "guides"               # base directory; file paths are relative to it
+
+[[entries.files]]
+path = "official-guide.md"
+url = "https://content.example.org/guides/official-guide.md"
+size = 2048
+sha256 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+[[entries]]
+id = "locale-archive"
+type = "archive"                # .zip, .tar.gz or .tgz; a single wrapper folder is stripped
+revision = "3"
+url = "https://github.com/raulcorreia7/bof3-enhanced/releases/download/content/locales.tar.gz"
+size = 4096
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target_root = "install"
+target = "languages"
+```
+
+The types define file replacement and cleanup:
+
+- `file` and `pk4` install/replace one immutable file at `target`; `pk4` is installed as an opaque
+  immutable pack file after size/SHA-256 verification.
+- `files` (alias `loose`) install a list of immutable relative files under `target`, each verified
+  individually.
+- `archive` safely extracts a verified `.zip`, `.tar.gz` or `.tgz` into `target`; traversal,
+  absolute/drive paths, links and oversized archives are rejected before staging.
+
+Installed state is recorded in `content-state.toml` in the settings data folder as the owned entry
+IDs, revisions, source digest and installed file paths/sizes/SHA-256 values. At check time the
+launcher compares that state with the manifest and verifies existing owned files; only entries whose
+revision, source digest, target/root or installed bytes changed are downloaded. Removed manifest
+entries and files removed from a changed entry are deleted from the install/data roots, but only
+when they were recorded as owned by the registry; unrelated user saves, mods, settings, guides and
+language files are never deleted. Paths under `saves/`, `states/`, `crashes/`, configuration/log
+files and launcher/game binaries are rejected for registered content targets.
+
+Content jobs share the updater's unique writable temp roots and state machine phases. All selected
+sources are downloaded, then size/SHA-256 verified, then extracted/copied into a fresh staging tree.
+Installation is a transaction: each target is written to a same-directory temporary file and
+atomically renamed (so cross-filesystem temp roots work), replaced files and stale owned files are
+backed up under the temp work folder, and any failure rolls back every file and the state file.
+Successful installations save `content-state.toml` atomically and remove backups/staging. When a
+game self-update is also selected, content is applied first, the self-update staging copies the
+updated tree, and a self-update failure rolls content back too; user data is preserved throughout.
+Selected content sources/archives are capped at 128 MiB, 4096 installed files and 1 GiB extracted
+bytes.
 
 ### Integrity and signing status
 
@@ -103,6 +208,10 @@ The installers save the previous install in `INSTALL_DIR.previous`; restore it w
 `bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows). On Linux the installer takes
 the icon set and `bof3-enhanced.desktop` from the archive's bundled `steam/` directory, so clean
 installs work offline; only older archives without `steam/` fall back to repository assets.
+
+Automatic checks honor `updates.check_frequency_hours` using `update-check.txt` in the settings data
+folder: 0 checks every startup; a positive value skips redundant automatic checks until the interval
+elapses. Manual launcher update commands bypass that cache.
 
 ## Network implementation
 

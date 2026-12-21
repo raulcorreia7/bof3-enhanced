@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 
 namespace launcher
 {
@@ -50,5 +51,21 @@ enum class WindowAction : std::uint8_t
 
 [[nodiscard]] WindowAction NextWindowAction(Phase phase, bool window_open, bool window_attempted,
                                             bool delay_elapsed) noexcept;
+
+enum class StartupDecision : std::uint8_t
+{
+    Prompt = 0,
+    AutoUpdate,
+    Skip,
+};
+
+[[nodiscard]] StartupDecision DecideStartupUpdate(bool prompt_enabled, bool auto_apply,
+                                                  bool content_auto_update, bool self_update,
+                                                  bool content_update) noexcept;
+[[nodiscard]] bool AutoContinueElapsed(int timeout_seconds, std::int64_t elapsed_ms) noexcept;
+[[nodiscard]] int CountdownSeconds(int timeout_seconds, std::int64_t elapsed_ms) noexcept;
+[[nodiscard]] bool AutomaticCheckDue(const std::filesystem::path& data_dir, int frequency_hours,
+                                     std::int64_t now_unix);
+void RecordAutomaticCheck(const std::filesystem::path& data_dir, std::int64_t now_unix);
 
 } // namespace launcher

@@ -308,12 +308,15 @@ chose.
 cheats, fast-forward, intro fade, and save-state features. Memory cards stay in memory unless
 `BOF3_SAVE_DIR` names a folder. Switches given after `--vanilla` still apply.
 
-`bof3-launcher` reads `[system.updates]` from the same file before starting the game:
-`check_automatically`, `channel` (`stable` or `prerelease`), `target` (`auto` or a release triple),
-`repository`, `feed_url`, `download_base`, `allow_custom_source` and `skip_version`. In-game
-**System → Updates** edits the same settings for the next launcher start. Custom HTTPS sources
-require `allow_custom_source = true`; URL validation and checksum verification still apply.
-[Updates and mods](updates.md) documents the defaults and launcher command-line overrides.
+`bof3-launcher` reads `[system.updates]` and `[system.content]` from the same file before starting
+the game. `[system.updates]` controls the release source (`channel`, `target`, `repository`,
+`feed_url`, `download_base`, `allow_custom_source`, `skip_version`) and the startup prompt
+(`prompt_enabled`, `auto_apply`, `show_changelog`, `prompt_timeout_seconds`,
+`check_frequency_hours`). `[system.content]` controls registered upstream content (`enabled`,
+`manifest_url`, `manifest_file`, `allow_custom_source`, `auto_update`). In-game **System → Updates**
+edits the same settings for the next launcher start. Custom HTTPS sources require explicit
+`allow_custom_source = true`; URL validation, size checks and SHA-256 verification still apply.
+[Updates and mods](updates.md) documents the manifest schema and launcher command-line overrides.
 
 ## Command line
 
@@ -546,7 +549,19 @@ repository = "raulcorreia7/bof3-enhanced"  # GitHub owner/repository for the def
 feed_url = ""  # Release API JSON URL; empty uses the official GitHub feed for the repository
 download_base = ""  # Release asset URL prefix ending with /; empty uses the official GitHub URL
 allow_custom_source = false  # Explicitly allow HTTPS update sources outside the official GitHub repository
+prompt_enabled = true  # Ask before applying available game or registered content updates at startup
+auto_apply = false  # Install available updates at startup without asking
+show_changelog = true  # Show release notes in the startup update prompt
+prompt_timeout_seconds = 10  # Seconds before continuing with the current game when no choice is made; 0 waits forever
+check_frequency_hours = 0  # Minimum hours between automatic update checks; 0 checks every startup
 skip_version = ""  # Release version skipped by automatic update prompts
+
+[system.content]
+enabled = true  # Check the registered content manifest before startup
+manifest_url = ""  # HTTPS URL of the registered content manifest; empty uses bundled content-registry.toml
+manifest_file = ""  # Local registered content manifest path; requires content.allow_custom_source = true
+allow_custom_source = false  # Allow HTTPS content URLs outside the official release allowlist and local manifests
+auto_update = false  # Install available registered content updates at startup without asking when no game update is pending
 
 [system.log]
 level = "info"  # Log error, warn, info or debug and above (default: info; [log] level in the file)

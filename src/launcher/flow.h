@@ -2,8 +2,10 @@
 
 #include "launcher/config.h"
 #include "launcher/state.h"
+#include "updater/content.h"
 #include "updater/update.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -17,6 +19,10 @@ struct SessionSnapshot
     std::string error;
     std::string technical_detail;
     engine::UpdateCheck check;
+    bool self_update_available = false;
+    bool content_update_available = false;
+    std::size_t content_update_count = 0U;
+    std::string content_summary;
     float progress = 0.0F;
     bool indeterminate = false;
     bool helper_started = false;
@@ -44,7 +50,8 @@ public:
 private:
     struct Shared;
     void SpawnCheck();
-    void SpawnUpdate(engine::UpdateCheck check);
+    void SpawnUpdate(engine::UpdateCheck check, bool self_update, engine::ContentPlan content_plan,
+                     engine::ResolvedContentSource content_source);
 
     Invocation m_invocation;
     std::shared_ptr<Shared> m_shared;

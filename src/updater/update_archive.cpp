@@ -738,17 +738,37 @@ UpdateExtractResult ExtractFailure(std::string message)
 
 } // namespace
 
-UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_path,
-                                         const std::filesystem::path& dest_dir)
+namespace
+{
+std::optional<std::filesystem::path> FindContentRoot(const std::filesystem::path& extracted)
+{
+    std::error_code ec;
+    std::vector<std::filesystem::path> top;
+    for (std::filesystem::directory_iterator it(extracted, ec);
+         !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+    {
+        top.push_back(it->path());
+    }
+    if (ec || top.size() != 1U || !std::filesystem::is_directory(top.front(), ec) || ec)
+    {
+        return extracted;
+    }
+    return top.front();
+}
+
+UpdateExtractResult ExtractArchiveImpl(const std::filesystem::path& archive_path,
+                                       const std::filesystem::path& dest_dir, bool for_game_install)
 {
     if (archive_path.empty() || dest_dir.empty())
     {
-        return ExtractFailure("no update archive or extraction directory");
+        return ExtractFailure(for_game_install ? "no update archive or extraction directory"
+                                               : "no content archive or extraction directory");
     }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(archive_path, ec))
     {
-        return ExtractFailure("update archive is missing");
+        return ExtractFailure(for_game_install ? "update archive is missing"
+                                               : "content archive is missing");
     }
     const std::string archive_name = archive_path.filename().string();
     std::string lower_name;
@@ -776,13 +796,34 @@ UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_pa
         return ExtractFailure(error.empty() ? "could not extract update archive"
                                             : std::move(error));
     }
-    const auto root = FindPayloadRoot(dest_dir);
-    if (!root)
+    if (for_game_install)
     {
-        std::filesystem::remove_all(dest_dir, ec);
-        return ExtractFailure("update archive does not contain a valid bof3-enhanced install");
+        const auto root = FindPayloadRoot(dest_dir);
+        if (!root)
+        {
+            std::filesystem::remove_all(dest_dir, ec);
+            return ExtractFailure("update archive does not contain a valid bof3-enhanced install");
+        }
+        return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
     }
-    return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
+    if (const auto root = FindContentRoot(dest_dir))
+    {
+        return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
+    }
+    std::filesystem::remove_all(dest_dir, ec);
+    return ExtractFailure("content archive extraction failed");
+}
+} // namespace
+
+UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_path,
+                                         const std::filesystem::path& dest_dir)
+{
+    return ExtractArchiveImpl(archive_path, dest_dir, true);
 }
 
+UpdateExtractResult ExtractContentArchive(const std::filesystem::path& archive_path,
+                                          const std::filesystem::path& dest_dir)
+{
+    return ExtractArchiveImpl(archive_path, dest_dir, false);
+}
 } // namespace engine
