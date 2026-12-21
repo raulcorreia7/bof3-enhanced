@@ -1,26 +1,42 @@
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace frontend
 {
 
-/// Launch a replacement process for the current executable (used after an in-place update).
-[[nodiscard]] bool RelaunchDetached(const std::filesystem::path& executable,
-                                    const std::vector<std::string>& args,
-                                    std::string* error_out = nullptr);
+inline constexpr std::chrono::hours kStaleUpdateTempAge{24};
 
-/// On Windows, schedule a hidden post-exit helper that waits for this process to exit, swaps the
-/// prepared install tree into place with the previous install as a backup, and relaunches.
-/// On POSIX updates are already committed by ApplyStagedUpdate and this returns false.
-[[nodiscard]] bool ScheduleWindowsSelfUpdate(const std::filesystem::path& install_dir,
-                                             const std::filesystem::path& new_dir,
-                                             const std::filesystem::path& backup_dir,
-                                             const std::filesystem::path& executable,
-                                             const std::vector<std::string>& args,
-                                             std::string* error_out = nullptr);
+/// Writable candidate roots for update downloads, extracted payloads and the self-update helper.
+/// Prefers SDL's per-user writable data folder, then platform temp folders, data_dir and the
+/// executable folder.
+[[nodiscard]] std::vector<std::filesystem::path>
+UpdateTempRootCandidates(const std::filesystem::path& data_dir);
+
+/// First candidate root that exists (or can be created) and allows writing a probe file.
+[[nodiscard]] std::filesystem::path
+ResolveWritableUpdateTempRoot(const std::filesystem::path& data_dir,
+                              std::string* error_out = nullptr);
+
+/// Remove stale update staging/helper folders older than max_age under one root.
+void CleanupStaleUpdateTempInRoot(
+    const std::filesystem::path& root,
+    std::chrono::seconds max_age =
+        std::chrono::duration_cast<std::chrono::seconds>(kStaleUpdateTempAge));
+
+/// Remove stale update staging/helper folders under all candidate roots for data_dir.
+void CleanupStaleUpdateTemps(const std::filesystem::path& data_dir);
+
+/// Copy the running executable to a writable temp folder, start it detached in update-helper
+/// mode, and return immediately. `relaunch_args` excludes argv[0].
+[[nodiscard]] bool ScheduleSelfUpdate(
+    const std::filesystem::path& install_dir, const std::filesystem::path& staging_dir,
+    const std::filesystem::path& backup_dir, const std::filesystem::path& relaunch_executable,
+    const std::filesystem::path& source_executable, const std::filesystem::path& cleanup_dir,
+    const std::filesystem::path& data_dir, const std::vector<std::string>& relaunch_args,
+    std::string* error_out = nullptr);
 
 } // namespace frontend

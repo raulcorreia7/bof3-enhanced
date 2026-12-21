@@ -96,4 +96,4 @@ try {
 }
 
 Write-Host "Installed $Target (previous install saved at $BackupDir). Launch with:"
-Write-Host "  $InstallDir\bof3-enhanced.exe `"C:\path\to\Breath of Fire III (USA).cue`""
+Write-Host "  $InstallDir\bof3-launcher.exe `"C:\path\to\Breath of Fire III (USA).cue`""

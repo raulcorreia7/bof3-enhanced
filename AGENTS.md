@@ -1,7 +1,8 @@
 # Agent guidance
 
-- Keep the workspace checkout clean. Work in your own topic branch and worktree, never in a
-  shared `main` or `enhanced` checkout. Decomp changes use a pull request in the Decomp repository.
+- Keep the workspace checkout clean. Work in your own topic branch and worktree, never in a shared
+  `main` or `enhanced` checkout. Decomp changes use a pull request in the Decomp repository. Never
+  leak the private workspace repository into public repositories.
 - Keep `third_party/bof3-decomp` read-only (refresh upstream via `make sync`).
 - Retail game fixes go to `bof3-decomp` `main` as a pull request first, then sync through
   `bof3-decomp` `enhanced` into Enhanced. Mods target Enhanced and base hook/mod work on the

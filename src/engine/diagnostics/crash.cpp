@@ -2,11 +2,11 @@
 
 #include "console/pad_bits.h"
 
+#include "base/build_info.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"
 #include "base/raii.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/input/keybindings.h"
 
 #include <algorithm>

@@ -1,12 +1,13 @@
 #include "base/fs.h"
 #include "base/os.h"
-#include "engine/update.h"
-#include "engine/update_worker.h"
+#include "platform/window/update_process.h"
+#include "updater/update.h"
 #include <picosha2.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -513,17 +514,26 @@ TEST_CASE("update_pipeline: stage update")
                             [&](engine::UpdatePhase phase) { phases.push_back(phase); });
     CHECK(staged.ok);
     CHECK(std::filesystem::exists(staged.payload_dir / engine::ReleaseExecutableName()));
-    CHECK(staged.archive_path == work / "updates" / asset);
+    CHECK(staged.work_dir.parent_path() == work / "updates");
+    CHECK(staged.archive_path.parent_path() == staged.work_dir);
     CHECK(std::filesystem::exists(staged.archive_path));
+    CHECK(std::filesystem::is_directory(staged.work_dir / "extracted"));
     CHECK(std::ranges::find(phases, engine::UpdatePhase::Downloading) != phases.end());
     CHECK(std::ranges::find(phases, engine::UpdatePhase::Verifying) != phases.end());
     CHECK(std::ranges::find(phases, engine::UpdatePhase::Extracting) != phases.end());
     CHECK(phases.back() == engine::UpdatePhase::Ready);
+    const std::filesystem::path failed_root = work / "failed";
     const engine::UpdateStaged failed = engine::StageUpdate(
-        check, work / "failed", [](std::string_view, std::size_t)
+        check, failed_root, [](std::string_view, std::size_t)
         { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; });
     CHECK_FALSE(failed.ok);
     CHECK_FALSE(failed.message.empty());
+    bool failed_empty = !std::filesystem::exists(failed_root);
+    if (!failed_empty)
+    {
+        failed_empty = std::filesystem::is_empty(failed_root);
+    }
+    CHECK(failed_empty);
     std::filesystem::remove_all(work);
 }
 
@@ -598,195 +608,396 @@ void CheckRollbackAndBadPayload(const std::filesystem::path& install,
 
 TEST_CASE("update_pipeline: apply preserves files and rolls back")
 {
-    const std::filesystem::path install = MakeTempDir("install");
+    const std::filesystem::path base = MakeTempDir("install_base");
+    const std::filesystem::path install = base / "game";
     const std::filesystem::path payload = MakeTempDir("payload");
+    std::filesystem::create_directories(install);
     const std::string exe = std::string(engine::ReleaseExecutableName());
     WriteApplyFixture(install, payload, exe);
     CHECK(std::filesystem::is_directory(install));
-    const auto applied = engine::ApplyStagedUpdate(install, payload);
-    CHECK(applied.ok);
-    CHECK(applied.prepared);
-    CHECK(applied.needs_restart);
-#if CORE_PLATFORM_WINDOWS
-    CHECK_FALSE(applied.applied);
+    const engine::UpdateDirectories dirs = engine::ResolveUpdateDirectories(install);
+    CHECK(dirs.install_dir == install);
+    CHECK(dirs.staging_dir == base / "game.update-staging");
+    CHECK(dirs.backup_dir == base / "game.previous");
+    const auto prepared =
+        engine::PrepareStagedUpdate(install, payload, dirs.staging_dir, dirs.backup_dir);
+    CHECK(prepared.ok);
+    CHECK(prepared.prepared);
+    CHECK_FALSE(prepared.applied);
+    CHECK(prepared.needs_restart);
     CHECK(ReadText(install / exe) == "old-binary");
-    CHECK(std::filesystem::is_directory(applied.new_dir));
-    CHECK(ReadText(applied.new_dir / exe) == "new-binary");
-    CHECK(ReadText(applied.new_dir / "saves/slot.sav") == "keep-save");
+    CHECK(std::filesystem::is_directory(prepared.new_dir));
+    CHECK(ReadText(prepared.new_dir / exe) == "new-binary");
+    CHECK(ReadText(prepared.new_dir / "saves/slot.sav") == "keep-save");
     const auto committed =
-        engine::CommitPreparedUpdate(install, applied.new_dir, applied.backup_dir);
+        engine::CommitPreparedUpdate(install, prepared.new_dir, prepared.backup_dir);
     CHECK(committed.ok);
     CHECK(committed.prepared);
     CHECK(committed.applied);
     CHECK(committed.needs_restart);
-    CHECK_FALSE(std::filesystem::exists(applied.new_dir));
-#else
-    CHECK(applied.applied);
-#endif
-    const auto backup = std::filesystem::path(install.string() + ".previous");
-    CHECK(applied.backup_dir == backup);
+    CHECK_FALSE(std::filesystem::exists(prepared.new_dir));
+    const auto backup = dirs.backup_dir;
+    CHECK(prepared.backup_dir == backup);
     CheckAppliedInstall(install, backup, exe);
     CheckRollbackAndBadPayload(install, backup, exe);
-    std::filesystem::remove_all(install);
+    std::filesystem::remove_all(base);
     std::filesystem::remove_all(payload);
 }
 
-struct BlockingCheckGate
+std::string ReleaseJson(std::string_view tag, std::string_view asset, std::size_t size = 1234U)
 {
-    std::mutex mutex;
-    std::condition_variable cv;
-    bool started = false;
-    bool release = false;
-    bool finished = false;
-};
-
-engine::UpdateCheck BlockingCheck(BlockingCheckGate& gate, std::string_view current)
-{
-    {
-        const std::scoped_lock lock(gate.mutex);
-        gate.started = true;
-    }
-    gate.cv.notify_all();
-    {
-        std::unique_lock lock(gate.mutex);
-        gate.cv.wait(lock, [&gate] { return gate.release; });
-        gate.finished = true;
-    }
-    gate.cv.notify_all();
-    CHECK(current == "0.4.1");
-    return MakeFakeCheck("asset", 0U);
+    return std::format(
+        R"({{"tag_name":"{}","name":"Enhanced 0.5.0","body":"Update notes","assets":[{{"name":"{}","size":{}}}]}})",
+        tag, asset, size);
 }
 
-struct WorkerPipeline
+TEST_CASE("update_pipeline: configurable update sources")
 {
-    std::filesystem::path work = MakeTempDir("worker");
-    std::atomic<int> stages{0};
-    std::atomic<int> applies{0};
-};
+    engine::ResolvedUpdateSource resolved;
+    std::string error;
+    CHECK(engine::ResolveUpdateSource(engine::UpdateSourceConfig{}, resolved, error));
+    CHECK(resolved.repository == engine::kDefaultUpdateRepository);
+    CHECK(resolved.channel == "stable");
+    CHECK(resolved.target == engine::UpdateTargetTriple());
+    CHECK(resolved.feed_url == engine::kUpdateReleaseApiUrl);
+    CHECK(resolved.download_base == engine::kUpdateReleaseDownloadBase);
+    CHECK_FALSE(resolved.custom);
+    CHECK(engine::IsAllowedUpdateUrl(resolved.feed_url, false));
+    CHECK(engine::IsAllowedUpdateUrl(resolved.download_base, false));
 
-struct WorkerPipelineFns
-{
-    engine::UpdateWorker::CheckFn check;
-    engine::UpdateWorker::StageFn stage;
-    engine::UpdateWorker::ApplyFn apply;
-};
-
-WorkerPipelineFns MakeWorkerPipelineFns(WorkerPipeline& pipeline, const std::string& asset,
-                                        std::size_t asset_bytes)
-{
-    WorkerPipelineFns fns;
-    fns.check = [asset, asset_bytes](std::string_view current)
-    {
-        CHECK(current == "0.4.1");
-        return MakeFakeCheck(asset, asset_bytes);
-    };
-    fns.stage = [&pipeline](const engine::UpdateCheck&, const std::filesystem::path&,
-                            const engine::UpdateProgressFn&)
-    {
-        pipeline.stages.fetch_add(1);
-        return engine::UpdateStaged{.ok = true,
-                                    .version = "0.5.0",
-                                    .archive_path = {},
-                                    .payload_dir = pipeline.work,
-                                    .message = "staged"};
-    };
-    fns.apply = [&pipeline](const engine::UpdateStaged&)
-    {
-        pipeline.applies.fetch_add(1);
-        return engine::UpdateApplyResult{.ok = true,
-                                         .prepared = true,
-                                         .applied = true,
-                                         .needs_restart = true,
-                                         .new_dir = {},
-                                         .backup_dir = {},
-                                         .message = "applied"};
-    };
-    return fns;
-}
-
-TEST_CASE("update_pipeline: worker check download flow")
-{
-    const FixtureArchive fixture = MakeReleaseFixture();
     const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
-    WorkerPipeline pipeline;
-    const WorkerPipelineFns fns = MakeWorkerPipelineFns(pipeline, asset, fixture.bytes.size());
-    engine::UpdateWorker worker(fns.check, fns.stage, fns.apply, pipeline.work / "updates");
-    CHECK_FALSE(worker.RequestDownload());
-    CHECK(worker.RequestCheck("0.4.1"));
-    std::vector<engine::UpdateWorkerResult> results;
-    CHECK(worker.WaitForResult(results));
-    CHECK(results.front().kind == engine::UpdateTaskKind::Check);
-    CHECK(results.front().ok);
-    CHECK(worker.RequestDownload());
-    results.clear();
-    CHECK(worker.WaitForResult(results));
-    CHECK(results.front().kind == engine::UpdateTaskKind::Download);
-    CHECK(results.front().ok);
-    CHECK(results.front().applied.applied);
-    CHECK(worker.Phase() == engine::UpdatePhase::Ready);
-    CHECK(pipeline.stages.load() == 1);
-    CHECK(pipeline.applies.load() == 1);
-    worker.Shutdown();
-    CHECK_FALSE(worker.RequestCheck("0.4.1"));
-    CHECK_FALSE(worker.RequestDownload());
-    worker.WaitForShutdown();
-    CHECK_FALSE(worker.Busy());
-    std::filesystem::remove_all(pipeline.work);
+    std::string requested_url;
+    const engine::UpdateFetchFn default_fetch = [&](std::string_view url, std::size_t)
+    {
+        requested_url = std::string(url);
+        return engine::UpdateFetchResult{
+            .ok = true, .body = Bytes(ReleaseJson("v0.5.0", asset)), .error = {}};
+    };
+    const engine::UpdateCheck default_check = engine::CheckForUpdateWithSourceAndFetcher(
+        engine::UpdateSourceConfig{}, default_fetch, "0.4.1");
+    CHECK(default_check.ok);
+    CHECK_FALSE(default_check.custom_source);
+    CHECK(requested_url == engine::kUpdateReleaseApiUrl);
+    CHECK(default_check.asset_url ==
+          std::format("{}v0.5.0/{}", engine::kUpdateReleaseDownloadBase, asset));
+    CHECK(default_check.checksum_url ==
+          std::format("{}v0.5.0/SHA256SUMS.txt", engine::kUpdateReleaseDownloadBase));
+
+    engine::UpdateSourceConfig custom;
+    custom.repository = "example/mirror";
+    custom.channel = "prerelease";
+    custom.feed_url = "https://updates.example.org/bof3/releases.json";
+    custom.download_base = "https://downloads.example.org/bof3";
+    CHECK_FALSE(engine::ResolveUpdateSource(custom, resolved, error));
+    CHECK(error.find("allow_custom_source") != std::string::npos);
+    custom.allow_custom = true;
+    CHECK(engine::ResolveUpdateSource(custom, resolved, error));
+    CHECK(resolved.custom);
+    CHECK(resolved.feed_url == custom.feed_url);
+    CHECK(resolved.download_base == "https://downloads.example.org/bof3/");
+    std::string custom_requested;
+    const engine::UpdateFetchFn custom_fetch = [&](std::string_view url, std::size_t)
+    {
+        custom_requested = std::string(url);
+        return engine::UpdateFetchResult{
+            .ok = true, .body = Bytes(ReleaseJson("v0.5.0", asset)), .error = {}};
+    };
+    const engine::UpdateCheck custom_check =
+        engine::CheckForUpdateWithSourceAndFetcher(custom, custom_fetch, "0.4.1");
+    CHECK(custom_check.ok);
+    CHECK(custom_check.custom_source);
+    CHECK(custom_requested == custom.feed_url);
+    CHECK(custom_check.asset_url == "https://downloads.example.org/bof3/v0.5.0/" + asset);
+    CHECK(custom_check.checksum_url == "https://downloads.example.org/bof3/v0.5.0/SHA256SUMS.txt");
+
+    engine::UpdateSourceConfig derived;
+    derived.repository = "someone/port";
+    derived.channel = "prerelease";
+    derived.allow_custom = true;
+    CHECK(engine::ResolveUpdateSource(derived, resolved, error));
+    CHECK(resolved.feed_url == "https://api.github.com/repos/someone/port/releases?per_page=1");
+    CHECK(resolved.download_base == "https://github.com/someone/port/releases/download/");
+
+    const auto rejected = [](const engine::UpdateSourceConfig& config)
+    {
+        engine::ResolvedUpdateSource out;
+        std::string why;
+        return !engine::ResolveUpdateSource(config, out, why) && !why.empty();
+    };
+    for (const char* bad_feed :
+         {"http://updates.example.org/feed", "https://user:pass@updates.example.org/feed",
+          "https://updates.example.org/../feed", "https://updates.example.org/feed#fragment"})
+    {
+        engine::UpdateSourceConfig bad;
+        bad.allow_custom = true;
+        bad.feed_url = bad_feed;
+        bad.download_base = "https://downloads.example.org/bof3/";
+        CHECK(rejected(bad));
+    }
+    for (const char* bad_repo :
+         {"../evil", "owner/repo/extra", "owner/..", "-bad/repo", "owner/repo name"})
+    {
+        engine::UpdateSourceConfig bad;
+        bad.allow_custom = true;
+        bad.repository = bad_repo;
+        CHECK(rejected(bad));
+    }
+    {
+        engine::UpdateSourceConfig bad;
+        bad.allow_custom = true;
+        bad.channel = "nightly";
+        CHECK(rejected(bad));
+    }
+    {
+        engine::UpdateSourceConfig bad;
+        bad.allow_custom = true;
+        bad.download_base = "https://downloads.example.org/bof3?token=1";
+        CHECK(rejected(bad));
+    }
+    {
+        engine::UpdateSourceConfig bad;
+        bad.allow_custom = true;
+        bad.target = "not-a-target";
+        CHECK(rejected(bad));
+    }
+    const std::string current_target = engine::UpdateTargetTriple();
+    const std::array<std::string_view, 5> kTargets = {"linux-x64", "linux-arm64", "macos-x64",
+                                                      "macos-arm64", "windows-x64"};
+    for (const std::string_view candidate : kTargets)
+    {
+        if (candidate != current_target)
+        {
+            engine::UpdateSourceConfig bad;
+            bad.allow_custom = true;
+            bad.target = candidate;
+            CHECK(rejected(bad));
+            break;
+        }
+    }
 }
 
-TEST_CASE("update_pipeline: worker shutdown non-blocking")
+TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
 {
-    const std::filesystem::path work = MakeTempDir("worker_stop");
-    BlockingCheckGate gate;
-    engine::UpdateWorker worker([&gate](std::string_view current)
-                                { return BlockingCheck(gate, current); }, {}, {}, work);
-    CHECK(worker.RequestCheck("0.4.1"));
+    const std::filesystem::path base = MakeTempDir("layout");
+    const std::filesystem::path install = base / "game";
+    const std::filesystem::path payload = MakeTempDir("layout_payload");
+    std::filesystem::create_directories(install);
+    const std::string exe = std::string(engine::ReleaseExecutableName());
+    WriteFile(install / exe, "old-binary");
+    WriteFile(install / "saves/slot.sav", "keep-save");
+    WriteFile(payload / exe, "new-binary");
+    std::filesystem::path install_with_separator = install;
+    install_with_separator +=
+        std::filesystem::path(std::string(1, std::filesystem::path::preferred_separator));
+    CHECK(install_with_separator.string().size() == install.string().size() + 1U);
+
+    const engine::UpdateDirectories dirs = engine::ResolveUpdateDirectories(install_with_separator);
+    CHECK(dirs.install_dir == install);
+    CHECK(dirs.staging_dir == base / "game.update-staging");
+    CHECK(dirs.backup_dir == base / "game.previous");
+    CHECK(dirs.staging_dir.parent_path() == install.parent_path());
+    CHECK_FALSE(core::PathIsSameOrInside(dirs.install_dir, dirs.staging_dir));
+    CHECK_FALSE(core::PathIsSameOrInside(dirs.install_dir, dirs.backup_dir));
+
+    std::filesystem::create_directories(install / ".update-new");
+    WriteFile(install / ".update-new" / "old.txt", "stale nested");
+    std::filesystem::create_directories(base / "game.update-new");
+    WriteFile(base / "game.update-new" / "old.txt", "stale sibling");
+    WriteFile(install / ".update-new" / ".update-new" / "deep.txt", "stale recursive");
+
+    const auto first = engine::PrepareStagedUpdate(install_with_separator, payload,
+                                                   dirs.staging_dir, dirs.backup_dir);
+    CHECK(first.ok);
+    CHECK(ReadText(install / exe) == "old-binary");
+    CHECK(ReadText(dirs.staging_dir / exe) == "new-binary");
+    CHECK(ReadText(dirs.staging_dir / "saves/slot.sav") == "keep-save");
+    CHECK_FALSE(std::filesystem::exists(install / ".update-new"));
+    CHECK_FALSE(std::filesystem::exists(base / "game.update-new"));
+
+    bool nested_legacy = false;
+    bool nested_staging = false;
+    for (std::filesystem::recursive_directory_iterator it(base), end; it != end; ++it)
     {
-        std::unique_lock lock(gate.mutex);
-        gate.cv.wait(lock, [&gate] { return gate.started; });
+        if (it->is_directory() && it->path().filename() == ".update-new")
+        {
+            nested_legacy = true;
+        }
+        if (it->is_directory() && it->path().filename() == ".update-staging" &&
+            core::PathIsSameOrInside(dirs.staging_dir, it->path()) &&
+            it->path() != dirs.staging_dir)
+        {
+            nested_staging = true;
+        }
     }
-    worker.Shutdown();
+    CHECK_FALSE(nested_legacy);
+    CHECK_FALSE(nested_staging);
+    std::size_t staging_siblings = 0U;
+    for (const auto& entry : std::filesystem::directory_iterator(base))
     {
-        const std::scoped_lock lock(gate.mutex);
-        CHECK_FALSE(gate.finished);
+        if (entry.path().filename().string().ends_with(".update-staging"))
+        {
+            ++staging_siblings;
+        }
     }
-    CHECK_FALSE(worker.RequestCheck("0.4.1"));
+    CHECK(staging_siblings == 1U);
+
+    WriteFile(dirs.staging_dir / "stale.txt", "stale staging");
+    const auto second = engine::PrepareStagedUpdate(install_with_separator, payload,
+                                                    dirs.staging_dir, dirs.backup_dir);
+    CHECK(second.ok);
+    CHECK_FALSE(std::filesystem::exists(dirs.staging_dir / "stale.txt"));
+    std::size_t second_staging_siblings = 0U;
+    for (const auto& entry : std::filesystem::directory_iterator(base))
     {
-        const std::scoped_lock lock(gate.mutex);
-        gate.release = true;
+        if (entry.path().filename().string().ends_with(".update-staging"))
+        {
+            ++second_staging_siblings;
+        }
     }
-    gate.cv.notify_all();
-    worker.WaitForShutdown();
-    {
-        const std::scoped_lock lock(gate.mutex);
-        CHECK(gate.finished);
-    }
-    CHECK_FALSE(worker.Busy());
-    std::filesystem::remove_all(work);
+    CHECK(second_staging_siblings == 1U);
+    std::filesystem::remove_all(base);
+    std::filesystem::remove_all(payload);
 }
 
-TEST_CASE("update_pipeline: worker destroyed while blocked")
+TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup")
 {
-    const std::filesystem::path work = MakeTempDir("worker_destroy");
-    auto gate = std::make_shared<BlockingCheckGate>();
-    {
-        engine::UpdateWorker worker([gate](std::string_view current)
-                                    { return BlockingCheck(*gate, current); }, {}, {}, work);
-        CHECK(worker.RequestCheck("0.4.1"));
-        std::unique_lock lock(gate->mutex);
-        gate->cv.wait(lock, [&gate] { return gate->started; });
-    }
-    {
-        const std::scoped_lock lock(gate->mutex);
-        CHECK_FALSE(gate->finished);
-        gate->release = true;
-    }
-    gate->cv.notify_all();
-    {
-        std::unique_lock lock(gate->mutex);
-        gate->cv.wait(lock, [&gate] { return gate->finished; });
-        CHECK(gate->finished);
-    }
-    std::filesystem::remove_all(work);
+    const std::filesystem::path root = MakeTempDir("temp_helpers");
+    std::string error;
+    CHECK(core::EnsureDirectoryWritable(root, &error));
+    std::filesystem::path first;
+    std::filesystem::path second;
+    CHECK(core::CreateUniqueDirectory(root, "bof3-test-", first, &error));
+    CHECK(core::CreateUniqueDirectory(root, "bof3-test-", second, &error));
+    CHECK(first != second);
+    CHECK(std::filesystem::is_directory(first));
+    core::RemoveDirectoryQuietly(first);
+    core::RemoveDirectoryQuietly(second);
+    CHECK_FALSE(std::filesystem::exists(first));
+
+    const std::filesystem::path data_dir = MakeTempDir("temp_data");
+    const std::vector<std::filesystem::path> roots = frontend::UpdateTempRootCandidates(data_dir);
+    CHECK(!roots.empty());
+    CHECK(std::ranges::any_of(roots, [&](const std::filesystem::path& candidate)
+                              { return candidate == data_dir / "updates"; }));
+    std::string temp_error;
+    const std::filesystem::path writable_root =
+        frontend::ResolveWritableUpdateTempRoot(data_dir, &temp_error);
+    CHECK_FALSE(writable_root.empty());
+    CHECK(core::EnsureDirectoryWritable(writable_root, &temp_error));
+
+    const std::filesystem::path stale = MakeTempDir("stale_temp");
+    const std::filesystem::path old_update = stale / "bof3-update-old";
+    const std::filesystem::path old_helper = stale / "bof3-update-helper-old";
+    const std::filesystem::path fresh_update = stale / "bof3-update-fresh";
+    std::filesystem::create_directories(old_update / "nested");
+    std::filesystem::create_directories(old_helper);
+    std::filesystem::create_directories(fresh_update);
+    const auto old_time = std::filesystem::file_time_type::clock::now() - std::chrono::hours(25);
+    std::filesystem::last_write_time(old_update, old_time);
+    std::filesystem::last_write_time(old_helper, old_time);
+    frontend::CleanupStaleUpdateTempInRoot(stale, std::chrono::hours(24));
+    CHECK_FALSE(std::filesystem::exists(old_update));
+    CHECK_FALSE(std::filesystem::exists(old_helper));
+    CHECK(std::filesystem::exists(fresh_update));
+    std::filesystem::remove_all(stale);
+
+#if !CORE_PLATFORM_WINDOWS
+    const std::filesystem::path base = MakeTempDir("readonly");
+    const std::filesystem::path install = base / "game";
+    const std::filesystem::path payload = MakeTempDir("readonly_payload");
+    std::filesystem::create_directories(install);
+    const std::string exe = std::string(engine::ReleaseExecutableName());
+    WriteFile(install / exe, "old-binary");
+    WriteFile(payload / exe, "new-binary");
+    const engine::UpdateDirectories dirs = engine::ResolveUpdateDirectories(install);
+    std::error_code perm_ec;
+    std::filesystem::permissions(
+        base,
+        std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec |
+            std::filesystem::perms::group_read | std::filesystem::perms::group_exec |
+            std::filesystem::perms::others_read | std::filesystem::perms::others_exec,
+        std::filesystem::perm_options::replace, perm_ec);
+    CHECK_FALSE(perm_ec);
+    const auto failed =
+        engine::PrepareStagedUpdate(install, payload, dirs.staging_dir, dirs.backup_dir);
+    CHECK_FALSE(failed.ok);
+    CHECK(failed.message.find("cannot create update staging folder") != std::string::npos);
+    CHECK(failed.message.find("writable folder") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(dirs.staging_dir));
+    CHECK(ReadText(install / exe) == "old-binary");
+    std::filesystem::permissions(base, std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace, perm_ec);
+    std::filesystem::remove_all(base);
+    std::filesystem::remove_all(payload);
+#endif
+    std::filesystem::remove_all(data_dir);
+    std::filesystem::remove_all(root);
 }
+
+#if !CORE_PLATFORM_WINDOWS
+TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
+{
+    const std::filesystem::path base = MakeTempDir("helper_swap");
+    const std::filesystem::path install = base / "game";
+    const std::filesystem::path staging = base / "game.update-staging";
+    const std::filesystem::path backup = base / "game.previous";
+    const std::filesystem::path cleanup = base / "cleanup";
+    const std::string exe = std::string(engine::ReleaseExecutableName());
+    WriteFile(install / exe, "old-binary");
+    WriteFile(staging / exe, "new-binary");
+    WriteFile(staging / "README.md", "new-readme");
+    WriteFile(cleanup / "temp.bin", "temp");
+    const std::string relaunch =
+        std::filesystem::exists("/usr/bin/true") ? "/usr/bin/true" : "/bin/true";
+    CHECK(std::filesystem::exists(relaunch));
+    std::vector<std::string> args = {"helper",
+                                     std::string(core::kUpdateHelperFlag),
+                                     "0",
+                                     install.string(),
+                                     staging.string(),
+                                     backup.string(),
+                                     relaunch,
+                                     cleanup.string()};
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1U);
+    for (std::string& arg : args)
+    {
+        argv.push_back(arg.data());
+    }
+    argv.push_back(nullptr);
+    CHECK(core::IsUpdateHelperInvocation(static_cast<int>(args.size()), argv.data()));
+    CHECK(core::RunUpdateHelper(static_cast<int>(args.size()), argv.data()) == 0);
+    CHECK(ReadText(install / exe) == "new-binary");
+    CHECK(ReadText(install / "README.md") == "new-readme");
+    CHECK(ReadText(backup / exe) == "old-binary");
+    CHECK_FALSE(std::filesystem::exists(staging));
+    CHECK_FALSE(std::filesystem::exists(cleanup));
+
+    const std::filesystem::path failed_base = MakeTempDir("helper_fail");
+    const std::filesystem::path failed_install = failed_base / "game";
+    const std::filesystem::path missing_staging = failed_base / "game.update-staging";
+    const std::filesystem::path failed_backup = failed_base / "game.previous";
+    WriteFile(failed_install / exe, "old-binary");
+    std::vector<std::string> bad_args = {"helper",
+                                         std::string(core::kUpdateHelperFlag),
+                                         "0",
+                                         failed_install.string(),
+                                         missing_staging.string(),
+                                         failed_backup.string(),
+                                         relaunch,
+                                         ""};
+    std::vector<char*> bad_argv;
+    bad_argv.reserve(bad_args.size() + 1U);
+    for (std::string& arg : bad_args)
+    {
+        bad_argv.push_back(arg.data());
+    }
+    bad_argv.push_back(nullptr);
+    CHECK(core::RunUpdateHelper(static_cast<int>(bad_args.size()), bad_argv.data()) == 1);
+    CHECK(ReadText(failed_install / exe) == "old-binary");
+    CHECK_FALSE(std::filesystem::exists(failed_backup));
+    std::filesystem::remove_all(base);
+    std::filesystem::remove_all(failed_base);
+}
+#endif
 }

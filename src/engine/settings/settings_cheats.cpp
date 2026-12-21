@@ -211,10 +211,35 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fast Run",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Double running speed on the field and world map",
+        .help = "Run faster on the field and world map using the configured Fast Run speed",
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::fast_run>,
         .set_bool = &SetCheatBool<&CheatSettings::fast_run>,
+    },
+    {
+        .id = "qol.fast_run_speed",
+        .type = SettingType::IntRange,
+        .section = "qol",
+        .key = "fast_run_speed",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Fast Run Speed",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Running speed while Fast Run is enabled (100%-200%, default 150%)",
+        .default_int = machine::kFastRunSpeedDefaultPercent,
+        .int_min = machine::kFastRunSpeedMinPercent,
+        .int_max = machine::kFastRunSpeedMaxPercent,
+        .int_step = 5,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::fast_run_speed>,
+        .set_int = &SetCheatValue<&CheatSettings::fast_run_speed>,
+        .normalize_int =
+            [](std::int64_t value)
+        {
+            return static_cast<int>(core::Clamp<std::int64_t>(
+                value, machine::kFastRunSpeedMinPercent, machine::kFastRunSpeedMaxPercent));
+        },
     },
     {
         .id = "qol.fast_forward_mode",

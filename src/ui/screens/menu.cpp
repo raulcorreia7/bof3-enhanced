@@ -1,7 +1,7 @@
 #include "ui/screens/menu.h"
 
+#include "base/build_info.h"
 #include "base/math.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "runtime/ui_skin.h"

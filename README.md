@@ -1,7 +1,19 @@
 # Breath of Fire III Enhanced
 
-**BOF3 projects:** [Workspace](https://github.com/raulcorreia7/bof3) · [Decompilation](https://github.com/raulcorreia7/bof3-decomp) · [Classic](https://github.com/raulcorreia7/bof3-classic) · [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) · [Downloads](https://github.com/raulcorreia7/bof3-downloads)
-[Tools](https://github.com/raulcorreia7/bof3-tools) · [Player](https://github.com/raulcorreia7/bof3-player) · [Studio](https://github.com/raulcorreia7/bof3-studio) · [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) · [Mod releases](https://github.com/raulcorreia7/bof3-mods) · [OpenBOF](https://github.com/raulcorreia7/openbof3) · [Wiki](https://github.com/raulcorreia7/bof3-wiki) · [Status](https://github.com/raulcorreia7/bof3-status) · [Remaster toolkit](https://github.com/raulcorreia7/bof3/tree/main/remaster-assets)
+**BOF3 projects:** [Workspace](https://github.com/raulcorreia7/bof3) ·
+[Decompilation](https://github.com/raulcorreia7/bof3-decomp) ·
+[Classic](https://github.com/raulcorreia7/bof3-classic) ·
+[Enhanced](https://github.com/raulcorreia7/bof3-enhanced) ·
+[Downloads](https://github.com/raulcorreia7/bof3-downloads)
+[Tools](https://github.com/raulcorreia7/bof3-tools) ·
+[Player](https://github.com/raulcorreia7/bof3-player) ·
+[Studio](https://github.com/raulcorreia7/bof3-studio) ·
+[Mod packs](https://github.com/raulcorreia7/bof3-modpacks) ·
+[Mod releases](https://github.com/raulcorreia7/bof3-mods) ·
+[OpenBOF](https://github.com/raulcorreia7/openbof3) ·
+[Wiki](https://github.com/raulcorreia7/bof3-wiki) ·
+[Status](https://github.com/raulcorreia7/bof3-status) ·
+[Remaster toolkit](https://github.com/raulcorreia7/bof3/tree/main/remaster-assets)
 
 A native port of *Breath of Fire III* for the USA release (`SLUS-00422`) with optional features:
 widescreen, filters, a settings overlay, and data packs. Bring your own disc image or extracted disc
@@ -38,14 +50,16 @@ retrieved 2026-12-19.)
    irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
    ```
 
-1. Extract the archive and double-click `bof3-enhanced` (`bof3-enhanced.exe` on Windows) — no
-   terminal is required. The first-run setup window can drop, browse for, or validate your USA
-   `.cue`, `.bin`, `.iso`, extracted folder or BIN folder, then remembers it in `bof3.toml`.
+1. Extract the archive and double-click `bof3-launcher` (`bof3-launcher.exe` on Windows) — no
+   terminal is required. The launcher checks for a newer release before the startup movie, then
+   opens `bof3-enhanced`. When no update is available or the network is offline it goes straight to
+   the game. The first-run setup window can drop, browse for, or validate your USA `.cue`, `.bin`,
+   `.iso`, extracted folder or BIN folder, then remembers it in `bof3.toml`.
 
-1. Check for and install newer releases in **System → Updates**: automatic checks stay quiet when
-   offline, and **Update now** downloads, verifies, backs up and stages the update for **Restart to
-   update**, preserving saves, mods, `bof3.toml`, guides and user language files. A previous install
-   stays at `INSTALL_DIR.previous` for rollback.
+1. When an update is offered, choose **Update now** to download, verify and install it with rollback
+   on failure, preserving saves, mods, `bof3.toml`, guides and language files. Choose **Later** to
+   play the current build. A previous install stays at `INSTALL_DIR.previous` for rollback, and
+   **Try Again** appears if anything fails.
 
 The installers above and command-line disc paths remain available for scripts:
 
@@ -58,6 +72,7 @@ bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
 | If you want to…                                                     | Read                                      |
 | ------------------------------------------------------------------- | ----------------------------------------- |
 | Start playing, install mods, or solve startup problems              | [Player guide](docs/play.md)              |
+| Configure the update source, channel or custom release feed         | [Updates and mods](docs/updates.md)       |
 | Find the default controls, change the picture, or locate your saves | [Settings and controls](docs/settings.md) |
 | Verify a download's checksum, provenance and SBOM                   | [Verifying downloads](docs/verifying.md)  |
 | Check for game updates, rollback or install mods                    | [Updates and mods](docs/updates.md)       |
@@ -88,11 +103,17 @@ Start from a clean clone:
 
 ```sh
 make setup                                              # fetch the pinned submodules
-make build                                              # build build/linux-x64/bin/bof3-enhanced (dev preset)
+make build                                              # build the dev preset binaries
 make run DISC="/path/to/Breath of Fire III (USA).cue"   # run the dev preset binary
 make test                                               # run the unit tests that need no game data
 make check                                              # the full gate: format, build, lint and tests
 ```
+
+Enhanced workspace workflow: do not work directly on `main` or the `enhanced` branch; use a feature
+branch or worktree and merge through review. Retail fixes belong in `bof3-decomp` via a pull request
+to its `main` branch, then forward-merge into `bof3-decomp/enhanced` and sync into this port. Mod
+changes prefer a feature branch on `bof3-mods` before release packaging. Never leak private
+workspace repositories into public ports.
 
 ## Requirements
 

@@ -6,11 +6,11 @@
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 
+#include "base/build_info.h"
 #include "base/clock.h"
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
@@ -2808,6 +2808,18 @@ void CheckGameplayReset()
 
 void CheckCheatsAndFastStory()
 {
+    Settings speed_settings{};
+    CHECK(speed_settings.cheats.fast_run_speed == 150);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=175"));
+    CHECK(speed_settings.cheats.fast_run_speed == 175);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=999"));
+    CHECK(speed_settings.cheats.fast_run_speed == 200);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=1"));
+    CHECK(speed_settings.cheats.fast_run_speed == 100);
+    Settings modern{};
+    ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
+    CHECK(modern.cheats.fast_run && modern.cheats.always_run &&
+          modern.cheats.fast_run_speed == 150);
     CheatHookSpy& spy = ActiveCheatSpy();
     spy = CheatHookSpy{};
     CCheats cheats;
@@ -3494,6 +3506,11 @@ int main(int argc, char** argv)
     if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
     {
         std::fputs(engine::FormatSettingsTomlMarkdown().c_str(), stdout);
+        return 0;
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--print-controls-doc")
+    {
+        std::fputs(engine::FormatControlsMarkdown().c_str(), stdout);
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--print-tiers-doc")

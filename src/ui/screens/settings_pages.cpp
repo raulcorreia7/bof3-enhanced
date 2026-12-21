@@ -1070,50 +1070,20 @@ void BuildAccessibilityPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
 }
 
-void AppendUpdateActionRow(ui::PageBuilder& builder, std::string id, std::string label,
-                           std::string help, std::function<void()> run)
-{
-    ui::Row row = ui::Action(std::move(label), std::move(run), {}, {}, std::move(help));
-    row.id = std::move(id);
-    builder.Add(std::move(row));
-}
-
 void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr)
     {
         return;
     }
-    OverlayState& ov = *context.overlay;
-    const UpdateUIStatus& status = ov.update.status;
     builder.Group("Updates", "group:updates");
     (void)builder.Setting("updates.check_automatically");
-    AppendUpdateActionRow(builder, "updates.check", "Check for Updates",
-                          "Check GitHub releases for a newer Enhanced build.",
-                          [&ov] { BeginManualUpdateCheck(ov); });
-    ui::Row status_row = ui::Header(UpdateStatusSummary(ov));
-    status_row.id = "updates.status";
-    status_row.help =
-        status.message.empty() ? std::string("Current update status") : status.message;
-    builder.Add(std::move(status_row));
-    if (status.available && !status.applied && !status.needs_restart)
-    {
-        const std::string title = status.latest_version.empty()
-                                      ? std::string("Update Now")
-                                      : std::format("Update to {}", status.latest_version);
-        AppendUpdateActionRow(builder, "updates.download", title,
-                              "Download, verify and install the update in the background.",
-                              [&ov] { RequestUpdateDownload(ov); });
-        AppendUpdateActionRow(builder, "updates.skip_version", "Skip This Version",
-                              "Stop automatic prompts for this release version.",
-                              [&ov] { SkipUpdateVersion(ov); });
-    }
-    if (status.needs_restart)
-    {
-        AppendUpdateActionRow(builder, "updates.restart", "Restart to Update",
-                              "Close the game and start the installed update.",
-                              [&ov] { RequestUpdateRestart(ov); });
-    }
+    (void)builder.Setting("updates.channel");
+    (void)builder.Setting("updates.target");
+    (void)builder.Setting("updates.repository");
+    (void)builder.Setting("updates.feed_url");
+    (void)builder.Setting("updates.download_base");
+    (void)builder.Setting("updates.allow_custom_source");
     builder.EndGroup();
 }
 

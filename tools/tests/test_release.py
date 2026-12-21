@@ -303,7 +303,13 @@ class ReleasePackagingTest(unittest.TestCase):
             )
             leaves = {Path(name).name for name in names}
             exe = ".exe" if archive.suffix == ".zip" else ""
-            expected = {f"bof3-enhanced{exe}", "README.md", "NOTICE", "CHANGELOG.md"}
+            expected = {
+                f"bof3-enhanced{exe}",
+                f"bof3-launcher{exe}",
+                "README.md",
+                "NOTICE",
+                "CHANGELOG.md",
+            }
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
             self.assertNotIn(f"bof3-classic{exe}", leaves)
             steam_prefix = f"{base}/steam/"
@@ -377,7 +383,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertEqual(payload[:8], b"\x89PNG\r\n\x1a\n", kind)
         desktop = (steam / "bof3-enhanced.desktop").read_text(encoding="utf-8")
         self.assertIn("Icon=bof3-enhanced", desktop)
-        self.assertIn("Exec=bof3-enhanced", desktop)
+        self.assertIn("Exec=bof3-launcher", desktop)
         self.assertTrue(desktop.endswith("\n"))
         self.assertEqual([path for path in steam.iterdir() if path.is_dir()], [])
 
@@ -479,7 +485,7 @@ class ReleasePackagingTest(unittest.TestCase):
                 self.assertEqual(installed.read_bytes(), icon.read_bytes(), icon.name)
             desktop = home / ".local/share/applications/bof3-enhanced.desktop"
             desktop_text = desktop.read_text(encoding="utf-8")
-            self.assertIn(f"Exec={install_dir}/bof3-enhanced", desktop_text)
+            self.assertIn(f"Exec={install_dir}/bof3-launcher", desktop_text)
             self.assertIn("Icon=bof3-enhanced", desktop_text)
             urls = log.read_text(encoding="utf-8").splitlines()
             self.assertFalse(any("/main/steam/" in url for url in urls), urls)

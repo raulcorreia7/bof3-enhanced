@@ -13,8 +13,9 @@ progress between sessions.
 
 ## Quick start
 
-1. Extract the Enhanced archive and double-click `bof3-enhanced` (`bof3-enhanced.exe` on Windows).
-   No terminal or command line is needed: the game opens its own themed first-run setup window.
+1. Extract the Enhanced archive and double-click `bof3-launcher` (`bof3-launcher.exe` on Windows).
+   No terminal or command line is needed: the launcher checks for an update before the startup movie
+   and then starts `bof3-enhanced`, which opens its own themed first-run setup window.
 1. In **First-run setup**, drop your USA `.cue`, `.bin`, `.iso` or extracted disc folder onto the
    window, or choose **Choose Disc Image…** / **Choose Folder…**. **Enter Path** lets you paste a
    path manually (for example a `.cue` whose referenced `.bin` tracks stay together). The large drop
@@ -30,20 +31,23 @@ You can also put a disc image or folder next to the executable, or supply a path
 (advanced). This example runs from the extracted folder on Linux or macOS.
 
 ```sh
-./bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
+./bof3-launcher "/path/to/Breath of Fire III (USA).cue"
 ```
 
-## Update the game in-game
+## Update the game
 
-Open **System → Updates** (or wait for the update card at the title/menu) to check GitHub for a
-newer release. **Check for Updates Automatically** is on by default; manual **Check for Updates**
-works even if a version was skipped. Choose **Update now** to download, verify and stage the new
-build with progress shown in the overlay. The current install is backed up and your saves, mods,
-`bof3.toml`, guides and language files are preserved. Then choose **Restart to update** or
-**Later**. **Skip this version** remembers the skipped release, and **Later** hides the prompt or
-progress card for this session while a background download finishes. If anything fails, the current
-install keeps working and the card offers **Try Again** or **Later**; **System → Updates** keeps the
-latest status. [Updates, verification and rollback](docs/updates.md)
+Start `bof3-launcher` instead of `bof3-enhanced` to check for updates before the startup movie.
+**Check for Updates Automatically** is on by default; offline or up-to-date checks go straight to
+the game without a card. When a newer release is offered, **Update now** downloads, verifies and
+installs it in one step, preserving saves, mods, `bof3.toml`, guides and language files, and keeps
+the previous install at `INSTALL_DIR.previous` for rollback. **Later** plays the current build; on
+failure the card offers **Try Again** or **Later** without changing the install. The source, channel
+and download base are configurable under `[updates]` and in the launcher's `bof3.toml`.
+
+Open **System → Updates** in the game to configure **Check for Updates Automatically**, channel and
+**Skip this version** (`updates.skip_version`); changes apply on the next launcher start. The
+launcher also provides `--check-update` and `--download-update --out DIR` for scripts.
+[Updates, verification and rollback](docs/updates.md)
 
 ## Open settings
 
@@ -98,7 +102,8 @@ memory cards across builds. [Saves and the overlay](docs/settings.md#saves-and-t
 | What you see                    | What to check                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | The disc setup window reappears | Use the USA release (`SLUS-00422`) and check that all tracks referenced by your `.cue` are present.     |
-| Update check says offline       | No action is needed; play normally and use **System → Updates → Check for Updates** later.              |
+| Update check says offline       | No action is needed; play normally and run `bof3-launcher --check-update` or use the installer later.   |
+| Update fails with permissions   | Move the game to a writable folder or update with the installer; no administrator access is required.   |
 | The game window fails to start  | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details. |
 | A "Software rendering" warning  | Vulkan is unavailable. Install or update the graphics driver. `BOF3_RENDERER=vulkan` fails instead.     |
 
@@ -125,8 +130,8 @@ Run these examples from a shell that can find `bof3-enhanced`. Use the executabl
 | `bof3-enhanced --help-all`                     | See all options, including developer tools.                                                |
 | `bof3-enhanced --version`                      | Print version, short commit and build type.                                                |
 | `bof3-enhanced --build-info`                   | Print full commit hash, build type, compiler and target.                                   |
-| `bof3-enhanced --check-update`                 | Advanced: ask GitHub whether a newer release exists, then exit.                            |
-| `bof3-enhanced --download-update --out DIR`    | Advanced: download and SHA-256-verify the latest release archive for this platform.        |
+| `bof3-launcher --check-update`                 | Advanced: ask the update feed whether a newer release exists, then exit.                   |
+| `bof3-launcher --download-update --out DIR`    | Advanced: download and SHA-256-verify the latest release archive for this platform.        |
 | `bof3-enhanced --fullscreen`                   | Start fullscreen. Use `--windowed` for a window.                                           |
 | `bof3-enhanced --set qol.skip_logo=true`       | Skip the logo for this run.                                                                |
 | `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                              |

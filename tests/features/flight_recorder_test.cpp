@@ -1,8 +1,8 @@
 #include "../test_util.h"
+#include "base/build_info.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
 #ifdef ENHANCED_PK4

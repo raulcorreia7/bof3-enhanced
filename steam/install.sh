@@ -143,6 +143,7 @@ fi
 # Merge over the old install: every shipped file, binaries included, is replaced by the new one.
 cp -a "$inner/." "$INSTALL_DIR/"
 chmod +x "$INSTALL_DIR/bof3-enhanced" 2>/dev/null || true
+chmod +x "$INSTALL_DIR/bof3-launcher" 2>/dev/null || true
 
 if [ "$os" = linux ]; then
     icon_dir="$HOME/.local/share/icons/hicolor"
@@ -167,10 +168,10 @@ if [ "$os" = linux ]; then
     elif curl -fsSL "$RAW_BASE/bof3-enhanced.desktop" -o "$apps/bof3-enhanced.desktop"; then
         :
     else
-        printf '[Desktop Entry]\nType=Application\nName=Breath of Fire III Enhanced\nExec=%s/bof3-enhanced\nIcon=bof3-enhanced\nTerminal=false\nCategories=Game;\n' \
+        printf '[Desktop Entry]\nType=Application\nName=Breath of Fire III Enhanced\nExec=%s/bof3-launcher\nIcon=bof3-enhanced\nTerminal=false\nCategories=Game;\n' \
             "$INSTALL_DIR" > "$apps/bof3-enhanced.desktop"
     fi
-    sed -i.bak "s|^Exec=.*|Exec=$INSTALL_DIR/bof3-enhanced|" "$apps/bof3-enhanced.desktop"
+    sed -i.bak "s|^Exec=.*|Exec=$INSTALL_DIR/bof3-launcher|" "$apps/bof3-enhanced.desktop"
     rm -f "$apps/bof3-enhanced.desktop.bak"
     if [ "$got_icon" = 0 ]; then
         echo "install.sh: could not install icons; the menu entry uses the generic icon" >&2
@@ -182,4 +183,4 @@ echo "Installed $target (previous install saved at $BACKUP_DIR). Launch with:"
 if [ "$os" = linux ]; then
     echo "  the 'Breath of Fire III Enhanced' menu entry, or"
 fi
-echo "  $INSTALL_DIR/bof3-enhanced /path/to/Breath.of.Fire.III.(USA).cue"
+echo "  $INSTALL_DIR/bof3-launcher /path/to/Breath.of.Fire.III.(USA).cue"

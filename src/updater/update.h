@@ -12,10 +12,33 @@
 namespace engine
 {
 
+inline constexpr std::string_view kDefaultUpdateRepository = "raulcorreia7/bof3-enhanced";
+inline constexpr std::string_view kDefaultUpdateChannel = "stable";
+inline constexpr std::string_view kDefaultUpdateTarget = "auto";
 inline constexpr std::string_view kUpdateReleaseApiUrl =
     "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest";
 inline constexpr std::string_view kUpdateReleaseDownloadBase =
     "https://github.com/raulcorreia7/bof3-enhanced/releases/download/";
+
+struct UpdateSourceConfig
+{
+    std::string repository = std::string(kDefaultUpdateRepository);
+    std::string channel = std::string(kDefaultUpdateChannel);
+    std::string target = std::string(kDefaultUpdateTarget);
+    std::string feed_url;
+    std::string download_base;
+    bool allow_custom = false;
+};
+
+struct ResolvedUpdateSource
+{
+    std::string repository;
+    std::string channel;
+    std::string target;
+    std::string feed_url;
+    std::string download_base;
+    bool custom = false;
+};
 
 struct UpdateFetchResult
 {
@@ -44,6 +67,7 @@ struct UpdateCheck
 {
     bool ok = false;
     bool update_available = false;
+    bool custom_source = false;
     std::string current_version;
     std::string latest_version;
     std::string tag;
@@ -67,6 +91,7 @@ struct UpdateStaged
 {
     bool ok = false;
     std::string version;
+    std::filesystem::path work_dir;
     std::filesystem::path archive_path;
     std::filesystem::path payload_dir;
     std::string message;
@@ -105,6 +130,15 @@ struct UpdateApplyResult
 [[nodiscard]] bool VerifySha256(std::span<const std::byte> data,
                                 std::string_view expected_hex) noexcept;
 
+/// Validate a source configuration, derive default official URLs and apply explicit opt-in for
+/// custom HTTPS sources. Defaults stay inside the official GitHub release allowlist.
+[[nodiscard]] bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource& out,
+                                       std::string& error);
+
+/// True when url is allowed for the selected source policy (official GitHub allowlist or the
+/// explicit user-configured HTTPS source policy).
+[[nodiscard]] bool IsAllowedUpdateUrl(std::string_view url, bool custom_source) noexcept;
+
 /// The release target triple for the running platform (linux-x64, macos-arm64, windows-x64).
 [[nodiscard]] std::string UpdateTargetTriple();
 
@@ -114,10 +148,18 @@ struct UpdateApplyResult
 /// The executable name shipped at the root of a release archive for this platform.
 [[nodiscard]] std::string_view ReleaseExecutableName() noexcept;
 
+/// Build a fetcher bound to the official GitHub allowlist or the explicit custom HTTPS policy.
+[[nodiscard]] UpdateFetchFn MakeUpdateFetcher(bool custom_source);
+
 /// Fetch the latest release tag and compare it with the running build version.
 [[nodiscard]] UpdateCheck CheckForUpdate(std::string_view current_version = {});
+[[nodiscard]] UpdateCheck CheckForUpdateWithSource(const UpdateSourceConfig& source,
+                                                   std::string_view current_version = {});
 [[nodiscard]] UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch,
                                                     std::string_view current_version = {});
+[[nodiscard]] UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
+                                                             const UpdateFetchFn& fetch,
+                                                             std::string_view current_version = {});
 
 /// Download the release archive's SHA256SUMS and archive, verify the digest, and stage the
 /// verified archive in `directory`.
@@ -134,19 +176,25 @@ struct UpdateApplyResult
 [[nodiscard]] UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_path,
                                                        const std::filesystem::path& dest_dir);
 
-/// Download, verify and extract an update for `check` under `work_dir`.
+/// Download, verify and extract an update into one fresh unique folder under `work_dir`.
 [[nodiscard]] UpdateStaged StageUpdate(const UpdateCheck& check,
                                        const std::filesystem::path& work_dir,
                                        const UpdateFetchFn& fetch = {},
                                        const UpdateProgressFn& progress = {});
 
-/// Prepare a merged new install tree next to `install_dir` (preserving user data), commit it
-/// atomically with a backup, and restore the backup on failure. On Windows only preparation is
-/// performed here so a post-exit helper can swap the directory.
-[[nodiscard]] UpdateApplyResult ApplyStagedUpdate(const std::filesystem::path& install_dir,
-                                                  const std::filesystem::path& payload_dir,
-                                                  const std::filesystem::path& backup_dir = {});
+/// Normalized install and sibling staging/backup paths. The sibling paths stay outside the
+/// install folder even when install_dir carries a trailing separator.
+struct UpdateDirectories
+{
+    std::filesystem::path install_dir;
+    std::filesystem::path staging_dir;
+    std::filesystem::path backup_dir;
+};
 
+[[nodiscard]] UpdateDirectories ResolveUpdateDirectories(const std::filesystem::path& install_dir);
+
+/// Prepare a merged install tree in `new_dir` (preserving user data) without touching
+/// `install_dir`. The out-of-process helper commits it after the game exits.
 [[nodiscard]] UpdateApplyResult PrepareStagedUpdate(const std::filesystem::path& install_dir,
                                                     const std::filesystem::path& payload_dir,
                                                     const std::filesystem::path& new_dir,

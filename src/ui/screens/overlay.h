@@ -98,33 +98,6 @@ struct ModStoreUpdate
     std::vector<ModStoreItem> items;
 };
 
-enum class UpdateUIPhase : std::uint8_t
-{
-    Idle = 0,
-    Checking,
-    Downloading,
-    Verifying,
-    Extracting,
-    Applying,
-    Ready,
-    Failed,
-};
-
-struct UpdateUIStatus
-{
-    bool available = false;
-    bool up_to_date = false;
-    bool ready = false;
-    bool applied = false;
-    bool needs_restart = false;
-    UpdateUIPhase phase = UpdateUIPhase::Idle;
-    std::string current_version;
-    std::string latest_version;
-    std::string release_title;
-    std::string release_notes;
-    std::string message;
-};
-
 struct OverlayConfig
 {
     const machine::Game* game = nullptr;
@@ -169,10 +142,6 @@ struct OverlayConfig
     std::function<bool(std::string_view)> mod_store_install_async = {};
     std::function<std::vector<ModStoreUpdate>()> mod_store_poll = {};
     std::function<bool()> mod_store_busy = {};
-    std::function<bool()> update_check_async = {};
-    std::function<bool()> update_download_async = {};
-    std::function<UpdateUIStatus()> update_status = {};
-    std::function<bool()> update_restart = {};
     std::function<void()> on_settings_changed = {};
     std::function<void()> test_feedback = {};
     std::filesystem::path settings_file;
@@ -222,6 +191,7 @@ public:
     [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept;
     std::uint16_t FilterTitleSettingsPad(std::uint16_t pad);
     void PollFastForward(const RouterOutput& router);
+    void PollFastRun(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
                      bool allow_rewind_capture = true);
     void ResetRewindHistory(std::uint64_t current_vsync);

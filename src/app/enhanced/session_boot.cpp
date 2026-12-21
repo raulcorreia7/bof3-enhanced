@@ -5,13 +5,14 @@
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
 
+#include "base/build_info.h"
 #include "base/fs.h"
 #include "base/log.h"
+#include "base/os.h"
 #include "base/strings.h"
 #include "engine/asset_cache.h"
 #include "engine/asset_mount.h"
 #include "engine/asset_source.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
@@ -32,11 +33,6 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
-#ifdef ENGINE_MOD_STORE_HTTP
-  #include "engine/update.h"
-  #include "engine/update_worker.h"
-  #include "platform/window/update_process.h"
-#endif
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -731,220 +727,6 @@ bool SaveSuspendNow(Session& app)
     return WriteSnapshotBytes(path, std::move(bytes));
 }
 
-#ifdef ENGINE_MOD_STORE_HTTP
-UpdateUIPhase MapUpdateWorkerPhase(engine::UpdatePhase phase)
-{
-    switch (phase)
-    {
-    case engine::UpdatePhase::Checking:
-        return UpdateUIPhase::Checking;
-    case engine::UpdatePhase::Downloading:
-        return UpdateUIPhase::Downloading;
-    case engine::UpdatePhase::Verifying:
-        return UpdateUIPhase::Verifying;
-    case engine::UpdatePhase::Extracting:
-        return UpdateUIPhase::Extracting;
-    case engine::UpdatePhase::Applying:
-        return UpdateUIPhase::Applying;
-    case engine::UpdatePhase::Ready:
-        return UpdateUIPhase::Ready;
-    case engine::UpdatePhase::Failed:
-        return UpdateUIPhase::Failed;
-    case engine::UpdatePhase::Idle:
-        break;
-    }
-    return UpdateUIPhase::Idle;
-}
-
-void ApplyUpdateCheckResult(Session& app, const UpdateWorkerResult& result)
-{
-    UpdateUIStatus& status = app.update_ui_status;
-    if (!result.ok)
-    {
-        status.phase = UpdateUIPhase::Failed;
-        status.message = result.message.empty() ? "Update check failed" : result.message;
-        return;
-    }
-    status.available = result.check.update_available;
-    status.up_to_date = !status.available;
-    status.current_version = result.check.current_version;
-    status.latest_version = result.check.latest_version;
-    status.release_title = result.check.release_title;
-    status.release_notes = result.check.release_notes;
-    status.phase = UpdateUIPhase::Idle;
-    status.message =
-        status.available ? std::format("Update {} available", status.latest_version) : "Up to date";
-}
-
-void ApplyUpdateDownloadResult(Session& app, const UpdateWorkerResult& result)
-{
-    UpdateUIStatus& status = app.update_ui_status;
-    const bool applied_ok = result.ok && result.staged.ok && result.applied.ok;
-    status.phase = applied_ok ? UpdateUIPhase::Ready : UpdateUIPhase::Failed;
-    status.ready = applied_ok;
-    status.applied = applied_ok && result.applied.applied;
-    status.needs_restart = applied_ok && result.applied.needs_restart;
-    if (applied_ok)
-    {
-        status.message = result.applied.message;
-    }
-    else
-    {
-        status.message = result.message.empty() ? "Update download failed" : result.message;
-    }
-    if (applied_ok && result.applied.prepared)
-    {
-        app.update_prepared_new_dir = result.applied.new_dir;
-        app.update_backup_dir = result.applied.backup_dir;
-    }
-}
-
-void ApplyUpdateWorkerResult(Session& app, const UpdateWorkerResult& result)
-{
-    if (result.kind == UpdateTaskKind::Check)
-    {
-        ApplyUpdateCheckResult(app, result);
-    }
-    else
-    {
-        ApplyUpdateDownloadResult(app, result);
-    }
-}
-
-std::filesystem::path UpdateStagingRoot(const Session& app)
-{
-    if (!app.data_dir.empty())
-    {
-        return app.data_dir / "updates";
-    }
-    if (!app.settings_file.empty())
-    {
-        return app.settings_file.parent_path() / "updates";
-    }
-    return frontend::ExecutableDir() / "updates";
-}
-
-bool StartUpdateCheck(Session& app)
-{
-    if (!app.update_worker || app.update_worker->Busy())
-    {
-        app.update_ui_status.message = "An update check is already running";
-        return false;
-    }
-    app.update_ui_status.phase = UpdateUIPhase::Checking;
-    app.update_ui_status.message = "Checking for updates…";
-    const bool ok = app.update_worker->RequestCheck(GetBuildInfo().version);
-    if (!ok)
-    {
-        app.update_ui_status.phase = UpdateUIPhase::Idle;
-        app.update_ui_status.message = "Could not start update check";
-    }
-    return ok;
-}
-
-bool StartUpdateDownload(Session& app)
-{
-    UpdateUIStatus& status = app.update_ui_status;
-    if (!app.update_worker)
-    {
-        status.phase = UpdateUIPhase::Failed;
-        status.message = "Updates are not available in this build";
-        return false;
-    }
-    if (app.update_worker->Busy())
-    {
-        status.phase = UpdateUIPhase::Failed;
-        status.message = "An update job is already running";
-        return false;
-    }
-    if (!status.available || status.needs_restart)
-    {
-        status.phase = UpdateUIPhase::Failed;
-        status.message = status.needs_restart ? "Restart to finish the current update"
-                                              : "No update is ready to download";
-        return false;
-    }
-    status.phase = UpdateUIPhase::Downloading;
-    status.message = "Downloading update…";
-    status.ready = false;
-    status.applied = false;
-    status.needs_restart = false;
-    const bool ok = app.update_worker->RequestDownload();
-    if (!ok)
-    {
-        status.phase = UpdateUIPhase::Failed;
-        status.message = "Could not start update download";
-    }
-    return ok;
-}
-
-UpdateUIStatus PollConnectedUpdate(Session& app)
-{
-    if (app.update_worker)
-    {
-        for (const UpdateWorkerResult& result : app.update_worker->Poll())
-        {
-            ApplyUpdateWorkerResult(app, result);
-        }
-        if (app.update_worker->Busy())
-        {
-            app.update_ui_status.phase = MapUpdateWorkerPhase(app.update_worker->Phase());
-        }
-    }
-    return app.update_ui_status;
-}
-
-bool RestartForUpdate(Session& app)
-{
-    if (!app.update_ui_status.needs_restart)
-    {
-        return false;
-    }
-    if (!app.update_ui_status.applied)
-    {
-        std::string error;
-        if (!frontend::ScheduleWindowsSelfUpdate(app.update_install_dir,
-                                                 app.update_prepared_new_dir, app.update_backup_dir,
-                                                 app.executable, app.launch_args, &error))
-        {
-            app.update_ui_status.message =
-                error.empty() ? "Could not schedule the update helper" : error;
-            return false;
-        }
-    }
-    app.restart_requested = true;
-    frontend::RequestQuit();
-    return true;
-}
-
-void ConnectUpdates(OverlayConfig& config, Session& app)
-{
-    const bool interactive = Windowed(app.options) && !app.options.offscreen &&
-                             !frontend::IsHeadlessMode() && !frontend::IsWindowlessVideoDriver();
-    if (!interactive || app.game == nullptr)
-    {
-        return;
-    }
-    app.update_install_dir = frontend::ExecutableDir();
-    if (app.update_install_dir.empty())
-    {
-        app.update_install_dir = app.executable.parent_path();
-    }
-    const std::filesystem::path install_dir = app.update_install_dir;
-    app.update_worker = std::make_unique<UpdateWorker>(
-        [](std::string_view current) { return CheckForUpdate(current); },
-        [](const UpdateCheck& check, const std::filesystem::path& stage_root,
-           const UpdateProgressFn& progress)
-        { return StageUpdate(check, stage_root / check.latest_version, {}, progress); },
-        [install_dir](const UpdateStaged& staged)
-        { return ApplyStagedUpdate(install_dir, staged.payload_dir); }, UpdateStagingRoot(app));
-    config.update_check_async = [&app]() { return StartUpdateCheck(app); };
-    config.update_download_async = [&app]() { return StartUpdateDownload(app); };
-    config.update_status = [&app]() { return PollConnectedUpdate(app); };
-    config.update_restart = [&app]() { return RestartForUpdate(app); };
-}
-#endif
-
 void PreviewFeedbackFromOverlay(Session& app)
 {
     if (app.settings.vibration_strength <= 0)
@@ -997,9 +779,6 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
     };
 #ifdef ENGINE_MOD_MANAGER
     ConnectMods(config, app);
-#endif
-#ifdef ENGINE_MOD_STORE_HTTP
-    ConnectUpdates(config, app);
 #endif
     return config;
 }
