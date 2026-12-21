@@ -31,6 +31,15 @@ enum class PageLayoutKind : std::uint8_t
     Custom,
 };
 
+enum class MenuInteraction : std::uint8_t
+{
+    Dialog,
+    Grid,
+    EditValue,
+    Tabs,
+    Rows,
+};
+
 struct Row
 {
     enum class Kind : std::uint8_t
@@ -432,6 +441,7 @@ enum class Result : std::uint8_t
     Close,
 };
 
+[[nodiscard]] MenuInteraction MenuInteractionOf(const Model& model, const MenuState& st) noexcept;
 [[nodiscard]] Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
                                    const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,

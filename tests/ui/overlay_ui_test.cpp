@@ -41,6 +41,7 @@
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
@@ -689,8 +690,7 @@ void TestKeyboardAndWheelScrolling()
     {
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         keys[static_cast<std::size_t>(code)] = true;
-        return ui::Update(canvas, model, st,
-                          ui::SampleNav({}, keys.data(), SDL_SCANCODE_COUNT, 0.3F), {});
+        return ui::Update(canvas, model, st, ui::NavSampler{}.Sample({}, keys).Held(), {});
     };
     key(SDL_SCANCODE_END);
     CHECK(TabFocus(st, kTabPlay) == kLastRow && TabScroll(st, 0) > 0.0F);
@@ -2939,7 +2939,7 @@ void TestSubviewBackRearmsHeldNavigation()
     const auto step = [&](ui::NavMask held)
     {
         gui.Begin({1280.0F, 720.0F});
-        ov.nav_fired = ov.nav.Update(held, 0.1F);
+        ov.nav_fired = ov.nav.Update(ui::NavSample{.digital = held}, 0.1F);
         overlay_detail::DrawMainMenuShell(ov);
         gui.End();
     };
@@ -3156,7 +3156,7 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     ov.radial.hovered = 3;
     PadDeviceState pad{};
     pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)] = true;
-    DrawRadialStep(gui, ov, ui::SampleNav(pad, nullptr, 0, 0.3F));
+    DrawRadialStep(gui, ov, ui::NavSampler{}.Sample(pad).Held());
     CHECK(settings.fast_forward_speed == kUncappedFastForwardSpeed);
     CHECK(!ov.fast_forward_active && ov.active_slot == slot);
     CHECK(ov.mode == OverlayMode::Radial && ov.radial.hovered == 3);
@@ -3164,7 +3164,7 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     ov.last_input_gamepad = false;
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_E] = true;
-    DrawRadialStep(gui, ov, ui::SampleNav({}, keys.data(), SDL_SCANCODE_COUNT, 0.3F));
+    DrawRadialStep(gui, ov, ui::NavSampler{}.Sample({}, keys).Held());
     CHECK(settings.fast_forward_speed == 2U && changed == initial_changes + 2);
     CHECK(!ov.fast_forward_active && ov.active_slot == slot);
     DrawRadialStep(gui, ov, kOk);
@@ -3175,13 +3175,13 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     ov.radial.hovered = 5;
     keys[SDL_SCANCODE_E] = false;
     keys[SDL_SCANCODE_Q] = true;
-    DrawRadialStep(gui, ov, ui::SampleNav({}, keys.data(), SDL_SCANCODE_COUNT, 0.3F));
+    DrawRadialStep(gui, ov, ui::NavSampler{}.Sample({}, keys).Held());
     CHECK(settings.fast_forward_speed == kUncappedFastForwardSpeed);
     CHECK(ov.fast_forward_active && ov.active_slot == slot);
     ov.last_input_gamepad = true;
     pad = {};
     pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)] = true;
-    const auto next = ui::SampleNav(pad, nullptr, 0, 0.3F);
+    const auto next = ui::NavSampler{}.Sample(pad).Held();
     DrawRadialStep(gui, ov, next);
     DrawRadialStep(gui, ov, next);
     CHECK(settings.fast_forward_speed == 3U && changed == initial_changes + 5);
@@ -7190,44 +7190,212 @@ void TestPocketGuideCodexAndLocalReader()
     std::filesystem::remove_all(temp);
 }
 
+void CheckDigitalNavRepeatCadence()
+{
+    constexpr ui::NavMask kDown = ui::Bit(ui::NavKey::Down);
+    constexpr ui::NavSample kDigital{.digital = kDown};
+    constexpr float kTolerance = 0.015F;
+    ui::NavInput nav;
+    CHECK(nav.Update(kDigital, 0.016F) == kDown);
+    std::vector<float> repeats;
+    float elapsed = 0.0F;
+    for (int i = 0; i < 250; ++i)
+    {
+        elapsed += 0.01F;
+        if ((nav.Update(kDigital, 0.01F) & kDown) != 0U)
+        {
+            repeats.push_back(elapsed);
+        }
+    }
+    CHECK(repeats.size() >= 4U);
+    if (repeats.size() >= 4U)
+    {
+        CHECK(std::fabs(repeats[0] - ui::kUiRepeatDelayDigitalSec) <= kTolerance);
+        const float first_interval = repeats[1] - repeats[0];
+        const float second_interval = repeats[2] - repeats[1];
+        CHECK(std::fabs(first_interval - ui::kUiRepeatIntervalDigitalSec) <= kTolerance);
+        CHECK(std::fabs(second_interval - (ui::kUiRepeatIntervalDigitalSec * ui::kUiRepeatDecay)) <=
+              kTolerance);
+        for (std::size_t i = 2U; i < repeats.size(); ++i)
+        {
+            CHECK_MSG(repeats[i] - repeats[i - 1U] >= ui::kUiRepeatMinIntervalSec - kTolerance,
+                      "repeat interval stays above the minimum");
+        }
+    }
+    CHECK(nav.Update({}, 0.016F) == 0U);
+    CHECK(nav.Update(kDigital, 0.016F) == kDown);
+    CHECK(nav.Update(kDigital, 0.016F) == 0U);
+}
+
+void CheckAnalogNavRepeatCadence()
+{
+    constexpr ui::NavMask kDown = ui::Bit(ui::NavKey::Down);
+    constexpr ui::NavSample kAnalog{.analog = kDown};
+    constexpr float kTolerance = 0.015F;
+    ui::NavInput nav;
+    CHECK(nav.Update(kAnalog, 0.016F) == kDown);
+    float elapsed = 0.0F;
+    bool repeated = false;
+    bool fired_before_analog_delay = false;
+    for (int i = 0; i < 80; ++i)
+    {
+        elapsed += 0.01F;
+        if ((nav.Update(kAnalog, 0.01F) & kDown) != 0U)
+        {
+            repeated = true;
+            if (elapsed < ui::kUiRepeatDelayDigitalSec)
+            {
+                fired_before_analog_delay = true;
+            }
+            break;
+        }
+    }
+    CHECK(repeated && !fired_before_analog_delay);
+    CHECK(elapsed >= ui::kUiRepeatDelayAnalogSec - kTolerance &&
+          elapsed <= ui::kUiRepeatDelayAnalogSec + kTolerance);
+}
+
 void CheckNavRepeatCadence()
 {
-    ui::NavInput nav;
-    const ui::NavMask down = ui::Bit(ui::NavKey::Down);
-    CHECK(nav.Update(down, 0.016F) == down);
-    for (int i = 0; i < 10; ++i)
+    CheckDigitalNavRepeatCadence();
+    CheckAnalogNavRepeatCadence();
+}
+
+void CheckNavSampling()
+{
+    ui::NavSampler sampler;
+    PadDeviceState dpad{};
+    dpad.buttons[static_cast<std::size_t>(PadToken::DpadDown)] = true;
+    const ui::NavSample dpad_sample = sampler.Sample(dpad);
+    CHECK(dpad_sample.digital == ui::Bit(ui::NavKey::Down) && dpad_sample.analog == 0U);
+
+    std::array<bool, SDL_SCANCODE_COUNT> keys{};
+    keys[SDL_SCANCODE_UP] = true;
+    const ui::NavSample key_sample = sampler.Sample({}, keys);
+    CHECK((key_sample.digital & ui::Bit(ui::NavKey::Up)) != 0U && key_sample.analog == 0U);
+
+    PadDeviceState stick{};
+    stick.left_x = 0.40F;
+    CHECK(sampler.Sample(stick).analog == 0U);
+    stick.left_x = 0.55F;
+    ui::NavSample sample = sampler.Sample(stick);
+    CHECK(sample.analog == ui::Bit(ui::NavKey::Right) && sample.digital == 0U);
+    stick.left_x = 0.40F;
+    CHECK(sampler.Sample(stick).analog == ui::Bit(ui::NavKey::Right));
+    stick.left_x = 0.25F;
+    CHECK(sampler.Sample(stick).analog == 0U);
+
+    ui::NavSampler mixed;
+    PadDeviceState both = stick;
+    both.left_x = 0.80F;
+    both.buttons[static_cast<std::size_t>(PadToken::DpadUp)] = true;
+    sample = mixed.Sample(both);
+    CHECK(sample.digital == ui::Bit(ui::NavKey::Up) && sample.analog == 0U);
+
+    PadDeviceState diagonal{};
+    diagonal.left_x = 0.70F;
+    diagonal.left_y = 0.70F;
+    ui::NavSampler axis;
+    CHECK(axis.Sample(diagonal).analog == ui::Bit(ui::NavKey::Right));
+    diagonal.left_y = 0.80F;
+    CHECK(axis.Sample(diagonal).analog == ui::Bit(ui::NavKey::Right));
+    diagonal.left_y = 0.95F;
+    CHECK(axis.Sample(diagonal).analog == ui::Bit(ui::NavKey::Down));
+    diagonal.left_y = 0.80F;
+    diagonal.left_x = 0.70F;
+    CHECK(axis.Sample(diagonal).analog == ui::Bit(ui::NavKey::Down));
+}
+
+void CheckKeyRepeatFiltering()
+{
+    ui::TextInputEvent event{};
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.repeat = true;
+    for (const SDL_Keycode code :
+         {SDLK_RETURN, SDLK_ESCAPE, SDLK_TAB, SDLK_UP, SDLK_DOWN, SDLK_PAGEUP, SDLK_PAGEDOWN})
     {
-        CHECK(nav.Update(down, 0.016F) == 0U);
+        key.key.key = code;
+        ui::CaptureTextInputEvent(key, event);
     }
-    int repeats = 0;
-    for (int i = 0; i < 4; ++i)
-    {
-        repeats += (nav.Update(down, 0.016F) & down) != 0U ? 1 : 0;
-    }
-    CHECK(repeats == 1);
-    int fast_repeats = 0;
-    for (int i = 0; i < 50; ++i)
-    {
-        fast_repeats += (nav.Update(down, 0.010F) & down) != 0U ? 1 : 0;
-    }
-    CHECK(fast_repeats >= 6);
-    CHECK(nav.Update(0U, 0.016F) == 0U && nav.Update(down, 0.016F) == down);
-    for (int i = 0; i < 10; ++i)
-    {
-        CHECK(nav.Update(down, 0.016F) == 0U);
-    }
+    CHECK(!event.enter && !event.escape && !event.tab && !event.up && !event.down &&
+          !event.page_up && !event.page_down);
+    key.key.key = SDLK_BACKSPACE;
+    ui::CaptureTextInputEvent(key, event);
+    CHECK(event.backspace);
+
+    ui::TextInputEvent pressed{};
+    key.key.repeat = false;
+    key.key.key = SDLK_RETURN;
+    ui::CaptureTextInputEvent(key, pressed);
+    CHECK(pressed.enter);
+    SDL_Event text{};
+    text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.text = "abc";
+    ui::CaptureTextInputEvent(text, pressed);
+    CHECK(pressed.text == "abc");
+}
+
+void CheckMenuInteractionStateMachine(const ui::Canvas& canvas)
+{
+    MenuFixture fx;
+    ui::MenuState st{};
+    CHECK(ui::MenuInteractionOf(fx.model, st) == ui::MenuInteraction::Rows);
+    st.in_tabs = true;
+    CHECK(ui::MenuInteractionOf(fx.model, st) == ui::MenuInteraction::Tabs);
+    st.in_tabs = false;
+    st.BeginEdit(0, 0);
+    CHECK(ui::MenuInteractionOf(fx.model, st) == ui::MenuInteraction::EditValue);
+    st.dialog = true;
+    CHECK(ui::MenuInteractionOf(fx.model, st) == ui::MenuInteraction::Dialog);
+    st.dialog = false;
+    st.ClearEdit();
+    fx.model.in_subpage = true;
+    fx.model.page_layout = ui::PageLayoutKind::Grid;
+    CHECK(ui::MenuInteractionOf(fx.model, st) == ui::MenuInteraction::Grid);
+    fx.model.in_subpage = false;
+    fx.model.page_layout = ui::PageLayoutKind::List;
+
+    int ran = 0;
+    st.dialog = true;
+    st.dialog_btn = 0;
+    st.dialog_text = "Return to the title screen?";
+    st.dialog_run = [&ran] { ++ran; };
+    CHECK(ui::Update(canvas, fx.model, st, kD, {}) == ui::Result::None);
+    CHECK(st.dialog && st.dialog_btn == 1);
+    CHECK(ui::Update(canvas, fx.model, st, kU, {}) == ui::Result::None);
+    CHECK(st.dialog && st.dialog_btn == 0);
+    CHECK(ui::Update(canvas, fx.model, st, kBack, {}) == ui::Result::None);
+    CHECK(!st.dialog && !st.dialog_run && ran == 0);
+
+    st.dialog = true;
+    st.dialog_btn = 1;
+    st.dialog_text = "Return to the title screen?";
+    st.dialog_run = [&ran] { ++ran; };
+    const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
+    const ui::Mouse scrim{{lay.panel.x0 + 1.0F, lay.panel.y0 + 1.0F}, true};
+    CHECK(ui::Update(canvas, fx.model, st, 0U, scrim) == ui::Result::None);
+    CHECK(!st.dialog && ran == 0);
+
+    SetFocus(st, 3);
+    st.BeginEdit(3, fx.slider);
+    CHECK(ui::Update(canvas, fx.model, st, kR, {}) == ui::Result::Changed);
+    CHECK(fx.slider == 60);
+    CHECK(ui::Update(canvas, fx.model, st, kBack, {}) == ui::Result::Changed);
+    CHECK(fx.slider == 50 && !st.IsEditing());
 }
 
 void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
 {
     ui::NavInput nav;
-    const ui::NavMask right = ui::Bit(ui::NavKey::Right);
-    CHECK(nav.Update(right, 0.016F) == right && nav.StepMultiplier(right) == 1);
+    constexpr ui::NavMask kRight = ui::Bit(ui::NavKey::Right);
+    constexpr ui::NavSample kDigital{.digital = kRight};
+    CHECK(nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1);
     bool hit_mid = false;
     bool hit_fast = false;
-    for (int i = 0; i < 120; ++i)
+    for (int i = 0; i < 240; ++i)
     {
-        if (const ui::NavMask f = nav.Update(right, 0.016F); f != 0U)
+        if (const ui::NavMask f = nav.Update(kDigital, 0.016F); f != 0U)
         {
             const int m = nav.StepMultiplier(f);
             hit_mid = hit_mid || (m == 5);
@@ -7235,8 +7403,8 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
         }
     }
     CHECK(hit_mid && hit_fast);
-    CHECK(nav.Update(0U, 0.016F) == 0U);
-    CHECK(nav.Update(right, 0.016F) == right && nav.StepMultiplier(right) == 1);
+    CHECK(nav.Update({}, 0.016F) == 0U);
+    CHECK(nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1);
 
     ui::Model model;
 
@@ -7256,6 +7424,18 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
     st.step_multiplier = 1;
     (void)ui::Update(canvas, model, st, ui::Bit(ui::NavKey::CoarsePrev), {});
     CHECK(price == 150);
+}
+
+void TestNavigationStateMachines()
+{
+    CheckNavSampling();
+    CheckKeyRepeatFiltering();
+    Gui gui;
+    const ui::Vec2 size{640.0F, 360.0F};
+    gui.Begin(size);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
+    CheckMenuInteractionStateMachine(canvas);
+    gui.End();
 }
 
 void TestNavigationRepeatAndCyclicTabs()
@@ -7415,6 +7595,7 @@ void RunInputAndTouchTests()
     TestHardcoreAndVanillaLockout();
     TestPocketGuideCodexAndLocalReader();
     TestNavigationRepeatAndCyclicTabs();
+    TestNavigationStateMachines();
     TestZeroDuplicateOverlayEntries();
 }
 
