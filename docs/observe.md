@@ -44,6 +44,11 @@ frame for 20 seconds), `3` for a call without a native body, and `4` for a memor
 input deadline stops the run with status `2` and reason `input route timed out`. The report's
 `log_tail` identifies the route line and step.
 
+Set `BOF3_REPLAY_CONFIG_DIR` to an empty directory for a headless capture independent of the
+player’s preferences, including portable installs. To reproduce a particular setup, put `bof3.toml`
+and `mods.settings` in that directory. An explicit `--config` still selects the settings file. Use
+`BOF3_SAVE_DIR` separately for memory cards. Windowed sessions ignore the replay directory.
+
 ## report.json (schema 1)
 
 | key          | value                                                                                                                                                                                                 |

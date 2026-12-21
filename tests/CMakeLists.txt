@@ -450,6 +450,23 @@ if(TARGET bof3-enhanced)
             TIMEOUT 120
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
     )
+    if(BOF3_PK4 AND TARGET modding)
+        add_test(
+            NAME replay_config_test
+            COMMAND
+                "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/runtime/replay_config_test.py"
+                "$<TARGET_FILE:bof3-enhanced>"
+        )
+        set_tests_properties(
+            replay_config_test
+            PROPERTIES
+                LABELS small
+                SKIP_RETURN_CODE 77
+                TIMEOUT 45
+                ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+        )
+    endif()
     bof3_add_test(
         machine_test
         runtime/machine_test.cpp runtime/replay_test.cpp
