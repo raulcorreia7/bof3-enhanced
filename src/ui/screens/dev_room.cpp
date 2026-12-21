@@ -981,7 +981,10 @@ void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
     {
         return;
     }
+    const int action_cursor = st.action_cursor;
     RefreshSelection(st, svc);
+    st.action_cursor =
+        std::clamp(action_cursor, 0, std::max(0, static_cast<int>(st.actions.size()) - 1));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
