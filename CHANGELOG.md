@@ -6,6 +6,30 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-21
+
+### Added
+
+- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls—Control,
+  World, Bestiary, Inventory and Training—covering live battle, actor, sprite, flag, asset and
+  diagnostics edits, party and inventory actions, and registered mod extensions.
+- A physical Dev Room reachable from any world map through a visible entrance beside the party's
+  arrival point: a five-hall VR training room whose station pads open each hall, with mod-registered
+  stations; stepping off and back onto the hub pad returns to the exact map position.
+- The Dev Room ignores assist locks and mod extension providers, rows and physical stations are
+  unbounded; standard item stacks are given up to 255 and enemy HP edits reach 65,535.
+- **Leveling Speed** (`cheats.rewards.leveling_speed`, 50%–300%, default 150%; 100% is retail) is
+  the single global EXP multiplier for all rewards, replacing the separate EXP Multiplier.
+- **Monster Level Scaling (Area)** (`cheats.scaling.monster_level_scaling`) uses party-level bands:
+  **Off**, **Under** (`P - 2`), **Close** (`P - 1`, default), **Equal** (`P`), **Over** (`P + 2`)
+  and **Hard** (`P + 4`), where `P` is the party's average level. Lower-level enemies are raised to
+  `L = max(L0, clamp(P + offset, 1, 999))`; HP, AP, Power and Defense scale by `L / L0`, Agility by
+  `(L / L0)^0.75`, Intelligence by `(L / L0)^0.90`, and EXP by `(L / L0)^2`.
+
+### Fixed
+
+- Battle turn-end AP regeneration now applies the restored AP and plays the heal feedback cue.
+
 ## [0.6.1] - 2026-12-21
 
 ### Added
@@ -627,4 +651,5 @@ All user-visible changes to the port. The format follows
 [0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
 [0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...HEAD
+[0.6.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.3
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.3...HEAD
