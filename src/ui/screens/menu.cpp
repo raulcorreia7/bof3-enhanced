@@ -349,9 +349,11 @@ Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx
         OpenDialog(st, r.confirm, r.run, sfx_out);
         return Result::None;
     }
-    r.run();
+    // Acknowledge the press before running actions that may rebuild the page,
+    // close the menu, or wait on a backend operation.
     EmitSfx(sfx_out,
             r.kind == Row::Kind::Link ? machine::SkinSfxId::Open : machine::SkinSfxId::Confirm);
+    r.run();
     return Result::Changed;
 }
 
@@ -527,8 +529,10 @@ Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
     auto run = std::exchange(st.dialog_run, {});
     if (accept && run)
     {
-        run();
+        // Feedback precedes the action so destructive or slow callbacks never
+        // delay the confirmation cue.
         EmitSfx(sfx_out, machine::SkinSfxId::Decide);
+        run();
         return Result::Changed;
     }
     EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
@@ -590,11 +594,11 @@ Result RunGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_
     {
         return Result::None;
     }
+    EmitSfx(sfx_out, machine::SkinSfxId::Decide);
     if (grid.run)
     {
         grid.run(card_index, action_index);
     }
-    EmitSfx(sfx_out, machine::SkinSfxId::Decide);
     return Result::Changed;
 }
 

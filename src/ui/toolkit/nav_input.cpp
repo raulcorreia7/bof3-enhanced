@@ -215,6 +215,8 @@ void NavInput::Rearm(NavMask held)
 {
     m_suppressed = held;
     m_prev = held;
+    m_buffer_timer = 0.0F;
+    m_buffer_held = false;
     for (NavRepeatState& state : m_repeat)
     {
         state.Reset();
@@ -226,11 +228,40 @@ void NavInput::Rearm()
     Rearm(static_cast<NavMask>(m_prev | m_suppressed));
 }
 
+void NavInput::RearmForTransition(NavMask held)
+{
+    Rearm(held);
+    m_buffer_held = held != 0U;
+}
+
+void NavInput::RearmForTransition()
+{
+    RearmForTransition(static_cast<NavMask>(m_prev | m_suppressed));
+}
+
 NavMask NavInput::Update(const NavSample& sample, float dt)
 {
     const auto held = sample.Held();
     m_suppressed =
         static_cast<NavMask>(static_cast<unsigned>(m_suppressed) & static_cast<unsigned>(held));
+    if (m_buffer_held)
+    {
+        if (m_suppressed == 0U)
+        {
+            m_buffer_held = false;
+        }
+        else
+        {
+            m_buffer_timer += dt;
+            if (m_buffer_timer >= kUiTransitionBufferSec)
+            {
+                m_prev = static_cast<NavMask>(static_cast<unsigned>(m_prev) &
+                                              ~static_cast<unsigned>(m_suppressed));
+                m_suppressed = 0U;
+                m_buffer_held = false;
+            }
+        }
+    }
     const auto live_digital = static_cast<NavMask>(static_cast<unsigned>(sample.digital) &
                                                    ~static_cast<unsigned>(m_suppressed));
     const auto live_analog = static_cast<NavMask>(static_cast<unsigned>(sample.analog) &

@@ -2952,7 +2952,6 @@ void TestSubviewBackRearmsHeldNavigation()
     CHECK(!ov.menu.HasSubPage());
     step(kD);
     step(kD);
-    step(kD);
     CHECK(TabFocus(ov.menu, kTabDisplay) == parent_focus);
     step(0);
     step(kD);
@@ -6996,6 +6995,33 @@ void CheckKeyRepeatFiltering()
     CHECK(pressed.text == "abc");
 }
 
+void CheckTransitionBufferFiltering()
+{
+    constexpr ui::NavMask kDown = ui::Bit(ui::NavKey::Down);
+    constexpr ui::NavSample kHeldDown{.digital = kDown};
+    ui::NavInput buffered;
+    buffered.RearmForTransition(kDown);
+    CHECK(buffered.Update(kHeldDown, 0.10F) == 0U);
+    CHECK(buffered.Update(kHeldDown, 0.10F) == 0U);
+    CHECK(buffered.Update(kHeldDown, 0.10F) == kDown);
+    CHECK(buffered.Update(kHeldDown, 0.10F) == 0U);
+
+    ui::NavInput released;
+    released.RearmForTransition(kDown);
+    CHECK(released.Update(kHeldDown, 0.016F) == 0U);
+    CHECK(released.Update({}, 0.016F) == 0U);
+    CHECK(released.Update(kHeldDown, 0.016F) == kDown);
+
+    ui::NavInput hard_rearm;
+    hard_rearm.Rearm(kDown);
+    for (int i = 0; i < 40; ++i)
+    {
+        CHECK(hard_rearm.Update(kHeldDown, 0.016F) == 0U);
+    }
+    CHECK(hard_rearm.Update({}, 0.016F) == 0U);
+    CHECK(hard_rearm.Update(kHeldDown, 0.016F) == kDown);
+}
+
 void CheckMenuInteractionStateMachine(const ui::Canvas& canvas)
 {
     MenuFixture fx;
@@ -7090,6 +7116,7 @@ void TestNavigationStateMachines()
 {
     CheckNavSampling();
     CheckKeyRepeatFiltering();
+    CheckTransitionBufferFiltering();
     Gui gui;
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);

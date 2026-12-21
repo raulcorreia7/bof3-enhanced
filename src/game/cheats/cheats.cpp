@@ -20,6 +20,8 @@
 
 extern "C"
 {
+#include "engine/input/pad/pad.h"
+
 #include <common/util.h>
     // NOLINTNEXTLINE(readability-identifier-naming)
     extern void UI_MessageRunScript(void);
@@ -48,6 +50,7 @@ enum : std::uint16_t
 constexpr std::uint32_t kZennyCap = 9999999U;
 
 static int s_instant_message_active = 0;
+static int s_message_reveal_armed = 0;
 
 void Bof3CheatSetNoEncounters(int enabled)
 {
@@ -60,6 +63,7 @@ void Bof3CheatSetNoEncounters(int enabled)
 void Bof3CheatsReset(void)
 {
     s_instant_message_active = 0;
+    s_message_reveal_armed = 0;
 }
 
 void Bof3CheatRestorePartyHpAp(void)
@@ -257,18 +261,36 @@ void Bof3ApplyMessageSpeed(int multiplier)
         g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
     }
     s_instant_message_active = instant;
-    if (multiplier == 1)
-    {
-        return;
-    }
     panel_open = g_UIPanelTasks[0].active != 0 && g_UIPanelTasks[0].panel == 0 &&
                  g_UIPanelTasks[0].mode == 0;
     if (!panel_open)
     {
+        s_message_reveal_armed = 0;
         if (instant)
         {
             g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
         }
+        return;
+    }
+    const bool revealing =
+        g_UIMessageState.state == kMessageStateRun || g_UIMessageState.state == kMessageStateTick;
+    if (!revealing)
+    {
+        s_message_reveal_armed = 0;
+    }
+    else if (!s_message_reveal_armed)
+    {
+        // Ignore the button that opened the current page; arm for the next press.
+        s_message_reveal_armed = 1;
+    }
+    else if (g_PadStates[0].pressed != 0)
+    {
+        // A press during reveal completes the page instead of being discarded.
+        // The pad state refreshes in this frame, so the same press cannot also advance it.
+        StepMessageReveal(kFastStoryMaxScriptSteps, 1);
+    }
+    if (multiplier == 1)
+    {
         return;
     }
     StepMessageReveal(instant ? kFastStoryMaxScriptSteps : multiplier - 1, instant);

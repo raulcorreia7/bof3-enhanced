@@ -81,6 +81,7 @@ struct ModStoreItem
     bool installed = false;
     bool update_available = false;
     bool incompatible = false;
+    bool install_pending = false;
 };
 
 enum class ModStoreUpdateKind : std::uint8_t

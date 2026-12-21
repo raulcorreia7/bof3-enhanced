@@ -79,6 +79,9 @@ inline constexpr float kUiRepeatIntervalDigitalSec = 0.14F;
 inline constexpr float kUiRepeatIntervalAnalogSec = 0.17F;
 inline constexpr float kUiRepeatMinIntervalSec = 0.09F;
 inline constexpr float kUiRepeatDecay = 0.86F;
+// Held navigation during a view/dialog transition is buffered, then re-engaged
+// after this short debounce instead of being dropped until the key is released.
+inline constexpr float kUiTransitionBufferSec = 0.30F;
 
 struct NavSample
 {
@@ -149,10 +152,14 @@ public:
     [[nodiscard]] int StepMultiplier(NavMask fired) const noexcept;
     void Rearm(NavMask held);
     void Rearm();
+    void RearmForTransition(NavMask held);
+    void RearmForTransition();
 
 private:
     NavMask m_prev = 0;
     NavMask m_suppressed = 0;
+    float m_buffer_timer = 0.0F;
+    bool m_buffer_held = false;
     std::array<NavRepeatState, kRepeatKeyCount> m_repeat{};
 };
 
