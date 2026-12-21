@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -35,6 +36,61 @@ SDK_ABSENT = (
     os.getenv("TEST_WITHOUT_SDL_SDK") == "1"
     and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
 )
+
+
+def png_dimensions(data: bytes) -> tuple[int, int]:
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    return struct.unpack(">II", data[16:24])
+
+
+def jpeg_dimensions(data: bytes) -> tuple[int, int]:
+    if data[:2] != b"\xff\xd8":
+        raise ValueError("not a JPEG")
+    pos = 2
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF:
+            pos += 1
+            continue
+        marker = data[pos + 1]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            height, width = struct.unpack(">HH", data[pos + 5 : pos + 9])
+            return width, height
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+            continue
+        pos += 2 + struct.unpack(">H", data[pos + 2 : pos + 4])[0]
+    raise ValueError("JPEG has no SOF marker")
+
+
+def ico_dimensions(data: bytes) -> set[tuple[int, int]]:
+    reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+    if reserved != 0 or kind != 1:
+        raise ValueError("not an ICO")
+    sizes = set()
+    for index in range(count):
+        width, height = struct.unpack_from("<BB", data, 6 + 16 * index)
+        sizes.add((width or 256, height or 256))
+    return sizes
+
+
+def icns_chunks(data: bytes) -> dict[str, bytes]:
+    if data[:4] != b"icns":
+        raise ValueError("not an ICNS")
+    if struct.unpack_from(">I", data, 4)[0] != len(data):
+        raise ValueError("bad ICNS length")
+    chunks = {}
+    pos = 8
+    while pos + 8 <= len(data):
+        kind = data[pos : pos + 4].decode("ascii")
+        size = struct.unpack_from(">I", data, pos + 4)[0]
+        if size < 8:
+            raise ValueError("bad ICNS chunk size")
+        chunks[kind] = data[pos + 8 : pos + size]
+        pos += size
+    if pos != len(data):
+        raise ValueError("truncated ICNS")
+    return chunks
 
 
 class ReleasePackagingTest(unittest.TestCase):
@@ -250,6 +306,209 @@ class ReleasePackagingTest(unittest.TestCase):
             expected = {f"bof3-enhanced{exe}", "README.md", "NOTICE", "CHANGELOG.md"}
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
             self.assertNotIn(f"bof3-classic{exe}", leaves)
+            steam_assets = {
+                "bof3-enhanced.desktop",
+                "bof3.ico",
+                "bof3.icns",
+                "app-icon-184x184.jpg",
+                "icon-16.png",
+                "icon-24.png",
+                "icon-32.png",
+                "icon-48.png",
+                "icon-64.png",
+                "icon-128.png",
+                "icon-256.png",
+                "icon-512.png",
+                "icon-1024.png",
+                "capsule-460x215.png",
+                "capsule-920x430.png",
+                "capsule-keyart-460x215.png",
+                "capsule-keyart-920x430.png",
+                "capsule-small-462x174.png",
+                "capsule-main-1232x706.png",
+                "capsule-vertical-748x896.png",
+                "library-capsule-600x900.png",
+                "library-hero-3840x1240.png",
+                "library-logo-1280x720.png",
+            }
+            missing_steam = {
+                f"{base}/steam/{asset}" for asset in steam_assets
+            } - set(names)
+            self.assertFalse(missing_steam, f"{archive} missing {sorted(missing_steam)}")
+            self.assertFalse(
+                any(name.count("/") > 2 for name in names),
+                f"{archive} contains nested release directories",
+            )
+
+    def test_steam_and_os_icon_assets(self) -> None:
+        steam = REPO_ROOT / "steam"
+        pngs = {
+            "icon-16.png": (16, 16),
+            "icon-24.png": (24, 24),
+            "icon-32.png": (32, 32),
+            "icon-48.png": (48, 48),
+            "icon-64.png": (64, 64),
+            "icon-128.png": (128, 128),
+            "icon-256.png": (256, 256),
+            "icon-512.png": (512, 512),
+            "icon-1024.png": (1024, 1024),
+            "capsule-460x215.png": (460, 215),
+            "capsule-920x430.png": (920, 430),
+            "capsule-keyart-460x215.png": (460, 215),
+            "capsule-keyart-920x430.png": (920, 430),
+            "capsule-small-462x174.png": (462, 174),
+            "capsule-main-1232x706.png": (1232, 706),
+            "capsule-vertical-748x896.png": (748, 896),
+            "library-capsule-600x900.png": (600, 900),
+            "library-hero-3840x1240.png": (3840, 1240),
+            "library-logo-1280x720.png": (1280, 720),
+        }
+        for name, size in pngs.items():
+            data = (steam / name).read_bytes()
+            self.assertEqual(png_dimensions(data), size, name)
+        # The library logo must carry an alpha channel (PNG color type 6).
+        self.assertEqual((steam / "library-logo-1280x720.png").read_bytes()[25], 6)
+        self.assertEqual(
+            jpeg_dimensions((steam / "app-icon-184x184.jpg").read_bytes()), (184, 184)
+        )
+        self.assertEqual(
+            ico_dimensions((steam / "bof3.ico").read_bytes()),
+            {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)},
+        )
+        chunks = icns_chunks((steam / "bof3.icns").read_bytes())
+        self.assertEqual(
+            set(chunks),
+            {
+                "icp4",
+                "icp5",
+                "icp6",
+                "ic07",
+                "ic08",
+                "ic09",
+                "ic10",
+                "ic11",
+                "ic12",
+                "ic13",
+                "ic14",
+            },
+        )
+        for kind, payload in chunks.items():
+            self.assertEqual(payload[:8], b"\x89PNG\r\n\x1a\n", kind)
+        desktop = (steam / "bof3-enhanced.desktop").read_text(encoding="utf-8")
+        self.assertIn("Icon=bof3-enhanced", desktop)
+        self.assertIn("Exec=bof3-enhanced", desktop)
+        self.assertTrue(desktop.endswith("\n"))
+        self.assertEqual([path for path in steam.iterdir() if path.is_dir()], [])
+
+    @unittest.skipIf(os.name == "nt", "install.sh requires a POSIX shell")
+    def test_install_sh_uses_bundled_steam_assets(self) -> None:
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash)
+        if bash is None:
+            return
+        steam = REPO_ROOT / "steam"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inner = root / "stage/bof3-enhanced-0.6.0-linux-x64"
+            (inner / "steam").mkdir(parents=True)
+            binary = inner / "bof3-enhanced"
+            binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            binary.chmod(0o755)
+            for name in ("game.so", "README.md", "NOTICE", "NOTICE-game"):
+                (inner / name).write_text("x\n", encoding="utf-8")
+            icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512, 1024)
+            for size in icon_sizes:
+                shutil.copy2(steam / f"icon-{size}.png", inner / "steam" / f"icon-{size}.png")
+            shutil.copy2(
+                steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop"
+            )
+            archive = root / "bof3-enhanced-0.6.0-linux-x64.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                tf.add(inner, arcname=inner.name)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            sums = root / "SHA256SUMS.txt"
+            sums.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+            release = {
+                "tag_name": "v0.6.0",
+                "assets": [
+                    {
+                        "name": archive.name,
+                        "browser_download_url": f"https://example.invalid/{archive.name}",
+                    },
+                    {
+                        "name": "SHA256SUMS.txt",
+                        "browser_download_url": "https://example.invalid/SHA256SUMS.txt",
+                    },
+                ],
+            }
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            log = root / "curl.log"
+            curl = fake_bin / "curl"
+            curl.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'out=""\n'
+                'url=""\n'
+                "while [ $# -gt 0 ]; do\n"
+                '    case "$1" in\n'
+                '        -o) out="$2"; shift 2 ;;\n'
+                '        -H|--header) shift 2 ;;\n'
+                '        -*) shift ;;\n'
+                '        *) url="$1"; shift ;;\n'
+                "    esac\n"
+                "done\n"
+                'printf "%s\\n" "$url" >> "$FAKE_CURL_LOG"\n'
+                'case "$url" in\n'
+                '    *releases/tags/v0.6.0) printf "%s" "$FAKE_RELEASE_JSON" ;;\n'
+                '    *SHA256SUMS.txt) cp "$FAKE_SUMS" "$out" ;;\n'
+                '    *"$FAKE_ASSET_NAME") cp "$FAKE_ARCHIVE" "$out" ;;\n'
+                "    *) exit 22 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            curl.chmod(0o755)
+            gh = fake_bin / "gh"
+            gh.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+            gh.chmod(0o755)
+            home = root / "home"
+            install_dir = root / "install"
+            env = dict(
+                os.environ,
+                HOME=str(home),
+                INSTALL_DIR=str(install_dir),
+                ENHANCED_REPO="test/repo",
+                PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                FAKE_CURL_LOG=str(log),
+                FAKE_RELEASE_JSON=json.dumps(release),
+                FAKE_SUMS=str(sums),
+                FAKE_ASSET_NAME=archive.name,
+                FAKE_ARCHIVE=str(archive),
+            )
+            result = subprocess.run(
+                [bash, (REPO_ROOT / "steam/install.sh").as_posix(), "v0.6.0"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for size in icon_sizes:
+                installed = (
+                    home
+                    / ".local/share/icons/hicolor"
+                    / f"{size}x{size}/apps/bof3-enhanced.png"
+                )
+                self.assertEqual(
+                    installed.read_bytes(),
+                    (steam / f"icon-{size}.png").read_bytes(),
+                    size,
+                )
+            desktop = home / ".local/share/applications/bof3-enhanced.desktop"
+            desktop_text = desktop.read_text(encoding="utf-8")
+            self.assertIn(f"Exec={install_dir}/bof3-enhanced", desktop_text)
+            self.assertIn("Icon=bof3-enhanced", desktop_text)
+            urls = log.read_text(encoding="utf-8").splitlines()
+            self.assertFalse(any("/main/steam/" in url for url in urls), urls)
 
     def test_workflows_valid_and_release_is_draft_only(self) -> None:
         wf_dir = REPO_ROOT / ".github/workflows"
