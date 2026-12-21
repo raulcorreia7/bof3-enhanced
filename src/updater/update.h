@@ -176,6 +176,10 @@ struct UpdateApplyResult
 [[nodiscard]] UpdateExtractResult ExtractUpdateArchive(const std::filesystem::path& archive_path,
                                                        const std::filesystem::path& dest_dir);
 
+/// Safely extract a registered-content archive and strip a single top-level wrapper directory.
+[[nodiscard]] UpdateExtractResult ExtractContentArchive(const std::filesystem::path& archive_path,
+                                                        const std::filesystem::path& dest_dir);
+
 /// Download, verify and extract an update into one fresh unique folder under `work_dir`.
 [[nodiscard]] UpdateStaged StageUpdate(const UpdateCheck& check,
                                        const std::filesystem::path& work_dir,

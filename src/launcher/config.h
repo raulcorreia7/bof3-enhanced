@@ -1,5 +1,6 @@
 #pragma once
 
+#include "updater/content.h"
 #include "updater/update.h"
 
 #include <filesystem>
@@ -10,19 +11,35 @@
 namespace launcher
 {
 
+struct ContentSettings
+{
+    bool enabled = true;
+    bool auto_update = false;
+    bool allow_custom_source = false;
+    std::string manifest_url;
+    std::string manifest_file;
+};
+
 struct Settings
 {
     bool check_automatically = true;
     bool allow_custom_source = false;
+    bool prompt_enabled = true;
+    bool auto_apply = false;
+    bool show_changelog = true;
+    int prompt_timeout_seconds = 10;
+    int check_frequency_hours = 0;
     std::string channel = std::string(engine::kDefaultUpdateChannel);
     std::string target = std::string(engine::kDefaultUpdateTarget);
     std::string repository = std::string(engine::kDefaultUpdateRepository);
     std::string feed_url;
     std::string download_base;
     std::string skip_version;
+    ContentSettings content;
     std::filesystem::path config_file;
 
     [[nodiscard]] engine::UpdateSourceConfig SourceConfig() const;
+    [[nodiscard]] engine::ContentSourceConfig ContentConfig() const;
 };
 
 struct Invocation

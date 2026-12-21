@@ -1,10 +1,10 @@
-add_library(bof3_updater STATIC update.cpp update_archive.cpp update_apply.cpp)
+add_library(bof3_updater STATIC content.cpp update.cpp update_archive.cpp update_apply.cpp)
 target_sources(
     bof3_updater
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES update.h
+        FILES content.h update.h
 )
 target_link_libraries(
     bof3_updater
@@ -12,6 +12,7 @@ target_link_libraries(
     PRIVATE
         bof3_build_info
         bof3_http
+        bof3_toml
         libzip::zip
         ZLIB::ZLIB
         SDL3::SDL3

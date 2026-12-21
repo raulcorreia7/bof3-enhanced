@@ -1,5 +1,11 @@
 #include "launcher/state.h"
 
+#include "base/fs.h"
+
+#include <charconv>
+#include <string>
+#include <system_error>
+
 namespace launcher
 {
 
@@ -72,6 +78,94 @@ bool EnterPhase(Phase& current, Phase next) noexcept
     }
     current = next;
     return true;
+}
+
+StartupDecision DecideStartupUpdate(bool prompt_enabled, bool auto_apply, bool content_auto_update,
+                                    bool self_update, bool content_update) noexcept
+{
+    if (auto_apply && (self_update || content_update))
+    {
+        return StartupDecision::AutoUpdate;
+    }
+    if (content_update && !self_update && content_auto_update)
+    {
+        return StartupDecision::AutoUpdate;
+    }
+    if (!prompt_enabled)
+    {
+        return StartupDecision::Skip;
+    }
+    return StartupDecision::Prompt;
+}
+
+bool AutoContinueElapsed(int timeout_seconds, std::int64_t elapsed_ms) noexcept
+{
+    if (timeout_seconds <= 0)
+    {
+        return false;
+    }
+    return elapsed_ms >= static_cast<std::int64_t>(timeout_seconds) * 1000;
+}
+
+int CountdownSeconds(int timeout_seconds, std::int64_t elapsed_ms) noexcept
+{
+    if (timeout_seconds <= 0)
+    {
+        return 0;
+    }
+    const std::int64_t total_ms = static_cast<std::int64_t>(timeout_seconds) * 1000;
+    const std::int64_t remaining_ms = total_ms - elapsed_ms;
+    if (remaining_ms <= 0)
+    {
+        return 0;
+    }
+    return static_cast<int>((remaining_ms + 999) / 1000);
+}
+
+namespace
+{
+std::filesystem::path CheckTimestampFile(const std::filesystem::path& data_dir)
+{
+    return data_dir / "update-check.txt";
+}
+
+} // namespace
+
+bool AutomaticCheckDue(const std::filesystem::path& data_dir, int frequency_hours,
+                       std::int64_t now_unix)
+{
+    if (frequency_hours <= 0 || data_dir.empty())
+    {
+        return true;
+    }
+    std::string error;
+    const auto bytes = core::ReadFileBytes(CheckTimestampFile(data_dir), &error, 64U);
+    if (!bytes || bytes->empty())
+    {
+        return true;
+    }
+    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    std::int64_t last = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), last);
+    if (ec != std::errc{} || ptr == text.data() || last <= 0 || last > now_unix)
+    {
+        return true;
+    }
+    const std::int64_t interval = static_cast<std::int64_t>(frequency_hours) * 3600;
+    return now_unix - last >= interval;
+}
+
+void RecordAutomaticCheck(const std::filesystem::path& data_dir, std::int64_t now_unix)
+{
+    if (data_dir.empty() || now_unix <= 0)
+    {
+        return;
+    }
+    const std::string text = std::to_string(now_unix);
+    const auto bytes = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    std::string error;
+    (void)core::WriteFileAtomic(CheckTimestampFile(data_dir), bytes, &error);
 }
 
 WindowAction NextWindowAction(Phase phase, bool window_open, bool window_attempted,
