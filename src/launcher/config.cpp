@@ -2,15 +2,21 @@
 
 #include "base/os.h"
 #include "base/strings.h"
+#include "updater/content.h"
+#include "updater/update.h"
 #include <SDL3/SDL_filesystem.h>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <charconv>
-#include <format>
+#include <cstddef>
+#include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
@@ -19,6 +25,12 @@ namespace launcher
 {
 namespace
 {
+
+constexpr int kMaxPromptTimeoutSeconds = 3600;
+constexpr int kMaxCheckFrequencyHours = 720;
+constexpr std::string_view kSetArgPrefix = "--set=";
+constexpr std::string_view kConfigArgPrefix = "--config=";
+constexpr std::string_view kOutArgPrefix = "--out=";
 
 std::optional<std::string> StringValue(const toml::node* node)
 {
@@ -71,91 +83,85 @@ bool ParseIntText(std::string_view raw, int min_value, int max_value, int& out)
     return true;
 }
 
-void ApplySettingText(Settings& settings, std::string_view key, std::string_view raw)
+bool ApplyBoolSettingText(Settings& settings, std::string_view key, const std::string& value)
 {
-    const std::string value(core::TrimAscii(raw));
-    if (key == "check_automatically")
+    const std::array<std::pair<std::string_view, bool Settings::*>, 5> fields = {{
+        {"check_automatically", &Settings::check_automatically},
+        {"allow_custom_source", &Settings::allow_custom_source},
+        {"prompt_enabled", &Settings::prompt_enabled},
+        {"auto_apply", &Settings::auto_apply},
+        {"show_changelog", &Settings::show_changelog},
+    }};
+    for (const auto& [name, field] : fields)
     {
-        if (const auto parsed = ParseBoolText(value); parsed)
+        if (key == name)
         {
-            settings.check_automatically = *parsed;
+            if (const auto parsed = ParseBoolText(value); parsed)
+            {
+                settings.*field = *parsed;
+            }
+            return true;
         }
-        return;
     }
-    if (key == "allow_custom_source")
-    {
-        if (const auto parsed = ParseBoolText(value); parsed)
-        {
-            settings.allow_custom_source = *parsed;
-        }
-        return;
-    }
-    if (key == "prompt_enabled")
-    {
-        if (const auto parsed = ParseBoolText(value); parsed)
-        {
-            settings.prompt_enabled = *parsed;
-        }
-        return;
-    }
-    if (key == "auto_apply")
-    {
-        if (const auto parsed = ParseBoolText(value); parsed)
-        {
-            settings.auto_apply = *parsed;
-        }
-        return;
-    }
-    if (key == "show_changelog")
-    {
-        if (const auto parsed = ParseBoolText(value); parsed)
-        {
-            settings.show_changelog = *parsed;
-        }
-        return;
-    }
+    return false;
+}
+
+bool ApplyIntSettingText(Settings& settings, std::string_view key, const std::string& value)
+{
     if (key == "prompt_timeout_seconds")
     {
         int parsed = settings.prompt_timeout_seconds;
-        if (ParseIntText(value, 0, 3600, parsed))
+        if (ParseIntText(value, 0, kMaxPromptTimeoutSeconds, parsed))
         {
             settings.prompt_timeout_seconds = parsed;
         }
-        return;
+        return true;
     }
     if (key == "check_frequency_hours")
     {
         int parsed = settings.check_frequency_hours;
-        if (ParseIntText(value, 0, 720, parsed))
+        if (ParseIntText(value, 0, kMaxCheckFrequencyHours, parsed))
         {
             settings.check_frequency_hours = parsed;
         }
+        return true;
+    }
+    return false;
+}
+
+bool ApplyStringSettingText(Settings& settings, std::string_view key, const std::string& value)
+{
+    const std::array<std::pair<std::string_view, std::string Settings::*>, 6> fields = {{
+        {"channel", &Settings::channel},
+        {"target", &Settings::target},
+        {"repository", &Settings::repository},
+        {"feed_url", &Settings::feed_url},
+        {"download_base", &Settings::download_base},
+        {"skip_version", &Settings::skip_version},
+    }};
+    for (const auto& [name, field] : fields)
+    {
+        if (key == name)
+        {
+            settings.*field = value;
+            return true;
+        }
+    }
+    return false;
+}
+
+void ApplySettingText(Settings& settings, std::string_view key, std::string_view raw)
+{
+    const std::string value(core::TrimAscii(raw));
+    if (ApplyBoolSettingText(settings, key, value))
+    {
         return;
     }
-    if (key == "channel")
+    if (ApplyIntSettingText(settings, key, value))
     {
-        settings.channel = value;
+        return;
     }
-    else if (key == "target")
-    {
-        settings.target = value;
-    }
-    else if (key == "repository")
-    {
-        settings.repository = value;
-    }
-    else if (key == "feed_url")
-    {
-        settings.feed_url = value;
-    }
-    else if (key == "download_base")
-    {
-        settings.download_base = value;
-    }
-    else if (key == "skip_version")
-    {
-        settings.skip_version = value;
-    }
+    (void)ApplyStringSettingText(settings, key, value);
 }
 
 void ApplyContentSettingText(Settings& settings, std::string_view key, std::string_view raw)
@@ -201,9 +207,9 @@ void ApplyArgumentOverrides(Settings& settings, const std::vector<std::string>& 
         {
             arg = args[++i];
         }
-        else if (arg.starts_with("--set="))
+        else if (arg.starts_with(kSetArgPrefix))
         {
-            arg.remove_prefix(6U);
+            arg.remove_prefix(kSetArgPrefix.size());
         }
         else
         {
@@ -240,9 +246,9 @@ std::optional<std::string> ConfigArg(const std::vector<std::string>& args)
         {
             return args[i + 1U];
         }
-        if (arg.starts_with("--config="))
+        if (arg.starts_with(kConfigArgPrefix))
         {
-            return std::string(arg.substr(9U));
+            return std::string(arg.substr(kConfigArgPrefix.size()));
         }
     }
     return std::nullopt;
@@ -291,7 +297,7 @@ std::filesystem::path ResolveSettingsFile(const std::filesystem::path& install_d
 {
     if (const auto config = ConfigArg(args); config && !config->empty())
     {
-        return std::filesystem::path(*config);
+        return {*config};
     }
     std::error_code ec;
     if (!install_dir.empty() && (std::filesystem::exists(install_dir / "portable.txt", ec) ||
@@ -309,6 +315,82 @@ std::filesystem::path ResolveSettingsFile(const std::filesystem::path& install_d
     return settings_dir / "bof3.toml";
 }
 
+template <typename Owner, std::size_t N>
+void LoadBoolFields(const toml::table& table,
+                    const std::array<std::pair<std::string_view, bool Owner::*>, N>& fields,
+                    Owner& owner)
+{
+    for (const auto& [key, field] : fields)
+    {
+        if (const auto value = BoolValue(table.get(key)); value.has_value())
+        {
+            owner.*field = *value;
+        }
+    }
+}
+
+template <typename Owner, std::size_t N>
+void LoadStringFields(
+    const toml::table& table,
+    const std::array<std::pair<std::string_view, std::string Owner::*>, N>& fields, Owner& owner)
+{
+    for (const auto& [key, field] : fields)
+    {
+        if (const auto value = StringValue(table.get(key)); value.has_value())
+        {
+            owner.*field = *value;
+        }
+    }
+}
+
+void LoadUpdateSettings(const toml::table& updates, Settings& settings)
+{
+    const std::array<std::pair<std::string_view, bool Settings::*>, 5> bools = {{
+        {"check_automatically", &Settings::check_automatically},
+        {"allow_custom_source", &Settings::allow_custom_source},
+        {"prompt_enabled", &Settings::prompt_enabled},
+        {"auto_apply", &Settings::auto_apply},
+        {"show_changelog", &Settings::show_changelog},
+    }};
+    LoadBoolFields(updates, bools, settings);
+    if (const auto* value = updates.get("prompt_timeout_seconds");
+        value != nullptr && value->as_integer() != nullptr)
+    {
+        settings.prompt_timeout_seconds =
+            std::clamp(static_cast<int>(value->as_integer()->get()), 0, kMaxPromptTimeoutSeconds);
+    }
+    if (const auto* value = updates.get("check_frequency_hours");
+        value != nullptr && value->as_integer() != nullptr)
+    {
+        settings.check_frequency_hours =
+            std::clamp(static_cast<int>(value->as_integer()->get()), 0, kMaxCheckFrequencyHours);
+    }
+    const std::array<std::pair<std::string_view, std::string Settings::*>, 6> strings = {{
+        {"channel", &Settings::channel},
+        {"target", &Settings::target},
+        {"repository", &Settings::repository},
+        {"feed_url", &Settings::feed_url},
+        {"download_base", &Settings::download_base},
+        {"skip_version", &Settings::skip_version},
+    }};
+    LoadStringFields(updates, strings, settings);
+}
+
+void LoadContentSettings(const toml::table& content, Settings& settings)
+{
+    const std::array<std::pair<std::string_view, bool ContentSettings::*>, 3> bools = {{
+        {"enabled", &ContentSettings::enabled},
+        {"auto_update", &ContentSettings::auto_update},
+        {"allow_custom_source", &ContentSettings::allow_custom_source},
+    }};
+    LoadBoolFields(content, bools, settings.content);
+    const std::array<std::pair<std::string_view, std::string ContentSettings::*>, 2> strings = {{
+        {"manifest_url", &ContentSettings::manifest_url},
+        {"manifest_file", &ContentSettings::manifest_file},
+    }};
+    LoadStringFields(content, strings, settings.content);
+}
+
 Settings LoadSettings(const std::filesystem::path& file, const std::vector<std::string>& args)
 {
     Settings settings;
@@ -319,87 +401,19 @@ Settings LoadSettings(const std::filesystem::path& file, const std::vector<std::
         const toml::parse_result parsed = toml::parse_file(file.string());
         if (parsed && parsed.table()["system"]["updates"].is_table())
         {
-            const toml::table& updates = *parsed.table()["system"]["updates"].as_table();
-            if (const auto value = BoolValue(updates.get("check_automatically")); value.has_value())
-            {
-                settings.check_automatically = *value;
-            }
-            if (const auto value = BoolValue(updates.get("allow_custom_source")); value)
-            {
-                settings.allow_custom_source = *value;
-            }
-            if (const auto value = BoolValue(updates.get("prompt_enabled")); value)
-            {
-                settings.prompt_enabled = *value;
-            }
-            if (const auto value = BoolValue(updates.get("auto_apply")); value)
-            {
-                settings.auto_apply = *value;
-            }
-            if (const auto value = BoolValue(updates.get("show_changelog")); value)
-            {
-                settings.show_changelog = *value;
-            }
-            if (const auto* value = updates.get("prompt_timeout_seconds");
-                value != nullptr && value->as_integer() != nullptr)
-            {
-                settings.prompt_timeout_seconds =
-                    std::clamp(static_cast<int>(value->as_integer()->get()), 0, 3600);
-            }
-            if (const auto* value = updates.get("check_frequency_hours");
-                value != nullptr && value->as_integer() != nullptr)
-            {
-                settings.check_frequency_hours =
-                    std::clamp(static_cast<int>(value->as_integer()->get()), 0, 720);
-            }
-            const std::array<std::pair<std::string_view, std::string*>, 6> strings = {{
-                {"channel", &settings.channel},
-                {"target", &settings.target},
-                {"repository", &settings.repository},
-                {"feed_url", &settings.feed_url},
-                {"download_base", &settings.download_base},
-                {"skip_version", &settings.skip_version},
-            }};
-            for (const auto& [key, field] : strings)
-            {
-                if (const auto value = StringValue(updates.get(key)); value.has_value())
-                {
-                    *field = *value;
-                }
-            }
+            LoadUpdateSettings(*parsed.table()["system"]["updates"].as_table(), settings);
         }
         if (parsed && parsed.table()["system"]["content"].is_table())
         {
-            const toml::table& content = *parsed.table()["system"]["content"].as_table();
-            if (const auto value = BoolValue(content.get("enabled")); value)
-            {
-                settings.content.enabled = *value;
-            }
-            if (const auto value = BoolValue(content.get("auto_update")); value)
-            {
-                settings.content.auto_update = *value;
-            }
-            if (const auto value = BoolValue(content.get("allow_custom_source")); value)
-            {
-                settings.content.allow_custom_source = *value;
-            }
-            if (const auto value = StringValue(content.get("manifest_url")); value)
-            {
-                settings.content.manifest_url = *value;
-            }
-            if (const auto value = StringValue(content.get("manifest_file")); value)
-            {
-                settings.content.manifest_file = *value;
-            }
+            LoadContentSettings(*parsed.table()["system"]["content"].as_table(), settings);
         }
     }
     ApplyArgumentOverrides(settings, args);
     return settings;
 }
 
-Invocation ParseInvocation(int argc, char** argv)
+std::vector<std::string> CollectArguments(int argc, char** argv)
 {
-    Invocation out;
     std::vector<std::string> args;
     args.reserve(argc > 1 ? static_cast<std::size_t>(argc - 1) : 0U);
     for (int i = 1; i < argc; ++i)
@@ -409,6 +423,20 @@ Invocation ParseInvocation(int argc, char** argv)
             args.emplace_back(argv[i]);
         }
     }
+    return args;
+}
+
+std::string_view FirstArg(int argc, char** argv) noexcept
+{
+    if (argc <= 0 || argv == nullptr || argv[0] == nullptr)
+    {
+        return {};
+    }
+    return argv[0];
+}
+
+void ParseUpdateFlags(const std::vector<std::string>& args, Invocation& out)
+{
     for (const std::string& arg : args)
     {
         if (arg == "--check-update")
@@ -420,6 +448,10 @@ Invocation ParseInvocation(int argc, char** argv)
             out.download_update_cli = true;
         }
     }
+}
+
+void ParseGameArgs(const std::vector<std::string>& args, Invocation& out)
+{
     for (std::size_t i = 0U; i < args.size(); ++i)
     {
         const std::string_view arg = args[i];
@@ -432,21 +464,29 @@ Invocation ParseInvocation(int argc, char** argv)
             out.out_dir = args[++i];
             continue;
         }
-        if (out.download_update_cli && arg.starts_with("--out="))
+        if (out.download_update_cli && arg.starts_with(kOutArgPrefix))
         {
-            out.out_dir = std::string(arg.substr(6U));
+            out.out_dir = std::string(arg.substr(kOutArgPrefix.size()));
             continue;
         }
         out.game_args.emplace_back(arg);
     }
-    out.install_dir =
-        LauncherInstallDir(argc > 0 && argv != nullptr && argv[0] != nullptr ? argv[0] : "");
-    const std::string game_name = std::string(engine::ReleaseExecutableName());
+}
+
+Invocation ParseInvocation(int argc, char** argv)
+{
+    Invocation out;
+    const std::vector<std::string> args = CollectArguments(argc, argv);
+    ParseUpdateFlags(args, out);
+    ParseGameArgs(args, out);
+    const std::string_view argv0 = FirstArg(argc, argv);
+    out.install_dir = LauncherInstallDir(argv0);
+    const std::string game_name(engine::ReleaseExecutableName());
     out.game_executable = out.install_dir / game_name;
     out.launcher_executable = core::MainExecutablePath();
-    if (out.launcher_executable.empty() && argc > 0 && argv != nullptr && argv[0] != nullptr)
+    if (out.launcher_executable.empty() && !argv0.empty())
     {
-        out.launcher_executable = std::filesystem::path(argv[0]);
+        out.launcher_executable = std::filesystem::path(argv0);
     }
     out.settings_file = ResolveSettingsFile(out.install_dir, args);
     out.settings = LoadSettings(out.settings_file, args);

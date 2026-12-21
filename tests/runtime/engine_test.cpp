@@ -2831,7 +2831,7 @@ void CheckGameplayReset()
     frontend::SetHeadlessMode(headless);
 }
 
-void CheckCheatsAndFastStory()
+void CheckFastRunSpeedSettings()
 {
     Settings speed_settings{};
     CHECK(speed_settings.cheats.fast_run_speed == 150);
@@ -2845,6 +2845,10 @@ void CheckCheatsAndFastStory()
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
     CHECK(modern.cheats.fast_run && modern.cheats.always_run &&
           modern.cheats.fast_run_speed == 150);
+}
+
+void CheckCheatFeatureHooks()
+{
     CheatHookSpy& spy = ActiveCheatSpy();
     spy = CheatHookSpy{};
     CCheats cheats;
@@ -2883,6 +2887,12 @@ void CheckCheatsAndFastStory()
     reg.OnSettingsAll(s, true);
     CHECK(!spy.no_enc && spy.story_off == 1);
     reg.DisableAll();
+}
+
+void CheckCheatsAndFastStory()
+{
+    CheckFastRunSpeedSettings();
+    CheckCheatFeatureHooks();
 }
 
 void CheckCrashBackupRecovery(const fs::path& tmp)

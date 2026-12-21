@@ -1,3 +1,4 @@
+#include "api/runtime/gameplay.h"
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"

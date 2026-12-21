@@ -12,59 +12,111 @@ extern "C"
 #include "platform/native/types.h"
 }
 
-extern "C" int Bof3InventoryEdit(int category, int item, int count)
+namespace
+{
+struct InventoryStorage
+{
+    int slots;
+    u8* ids;
+    u8* counts;
+};
+
+struct InventoryLookup
+{
+    int existing;
+    int empty;
+};
+
+bool ValidInventoryRequest(int category, int item, int count)
 {
     static const int s_limits[] = {ITEM_COUNT, WEAPON_COUNT, ARMOR_COUNT, ACCESSORY_COUNT,
                                    VITAL_ITEM_COUNT};
-    if (category < 0 || category > ITEM_CATEGORY_VITAL || item <= 0 || item >= s_limits[category] ||
-        count > ITEM_STACK_MAX)
+    if (category < 0 || category > ITEM_CATEGORY_VITAL || item <= 0 || count > ITEM_STACK_MAX)
     {
-        return -1;
+        return false;
     }
-    const int vital = category == ITEM_CATEGORY_VITAL;
-    if (vital && count > 1)
+    if (item >= s_limits[category])
     {
-        return -1;
+        return false;
     }
-    const int slots = vital ? INV_VITAL_ITEM_SLOTS : INV_SLOTS_PER_CATEGORY;
-    u8* ids = vital ? g_SaveData.vital_item_ids : g_SaveData.inventory_ids[category];
-    u8* counts = vital ? nullptr : g_SaveData.inventory_counts[category];
-    int empty = -1;
-    for (int i = 0; i < slots; ++i)
+    return category != ITEM_CATEGORY_VITAL || count <= 1;
+}
+
+InventoryStorage ResolveInventoryStorage(int category)
+{
+    if (category == ITEM_CATEGORY_VITAL)
     {
-        if (std::cmp_equal(ids[i], item))
+        return {INV_VITAL_ITEM_SLOTS, g_SaveData.vital_item_ids, nullptr};
+    }
+    return {INV_SLOTS_PER_CATEGORY, g_SaveData.inventory_ids[category],
+            g_SaveData.inventory_counts[category]};
+}
+
+InventoryLookup FindInventorySlot(const InventoryStorage& storage, int item)
+{
+    InventoryLookup result{-1, -1};
+    for (int i = 0; i < storage.slots; ++i)
+    {
+        if (std::cmp_equal(storage.ids[i], item))
         {
-            if (count < 0)
-            {
-                return vital ? 1 : counts[i];
-            }
-            if (!count)
-            {
-                ids[i] = 0;
-            }
-            if (counts)
-            {
-                counts[i] = (u8)count;
-            }
-            return count;
+            result.existing = i;
+            break;
         }
-        if (!ids[i] && empty < 0)
+        if (storage.ids[i] == 0 && result.empty < 0)
         {
-            empty = i;
+            result.empty = i;
         }
     }
+    return result;
+}
+
+int UpdateExistingInventorySlot(InventoryStorage& storage, int slot, int count)
+{
+    if (count < 0)
+    {
+        return storage.counts != nullptr ? storage.counts[slot] : 1;
+    }
+    if (count == 0)
+    {
+        storage.ids[slot] = 0;
+    }
+    if (storage.counts != nullptr)
+    {
+        storage.counts[slot] = static_cast<u8>(count);
+    }
+    return count;
+}
+
+int AddInventoryItem(InventoryStorage& storage, int empty_slot, int item, int count)
+{
     if (count <= 0)
     {
         return 0;
     }
-    if (empty < 0)
+    if (empty_slot < 0)
     {
         return -1;
     }
-    ids[empty] = (u8)item;
-    if (counts)
+    storage.ids[empty_slot] = static_cast<u8>(item);
+    if (storage.counts != nullptr)
     {
-        counts[empty] = (u8)count;
+        storage.counts[empty_slot] = static_cast<u8>(count);
     }
     return count;
+}
+} // namespace
+
+extern "C" int Bof3InventoryEdit(int category, int item, int count)
+{
+    if (!ValidInventoryRequest(category, item, count))
+    {
+        return -1;
+    }
+    InventoryStorage storage = ResolveInventoryStorage(category);
+    const InventoryLookup lookup = FindInventorySlot(storage, item);
+    if (lookup.existing >= 0)
+    {
+        return UpdateExistingInventorySlot(storage, lookup.existing, count);
+    }
+    return AddInventoryItem(storage, lookup.empty, item, count);
 }

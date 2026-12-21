@@ -65,34 +65,34 @@ the list, and `Left`/`Right` cycle choice rows.
 
 ## Dev Room world map
 
-The Diagnostics tab can teleport into a physical, walkable Dev Room world map in unused retail
-area slot 190. Its placeholder bundle is filled at runtime with a compact plus-shaped den: warm
-stone rooms, darker slate corridors and muted stone wall borders around the center. The party
-spawns on the pale cream pad at the hub center, and ordinary field movement, the menu and battle
-transitions work there.
+The Diagnostics tab can teleport into a physical, walkable Dev Room world map in unused retail area
+slot 190. Its placeholder bundle is filled at runtime with a compact plus-shaped den: warm stone
+rooms, darker slate corridors and muted stone wall borders around the center. The party spawns on
+the pale cream pad at the hub center, and ordinary field movement, the menu and battle transitions
+work there.
 
 Each arm leads to a hall (north, east, south or west) for orientation. To get back, walk off the
 pale cream hub pad and step back onto it; the Dev Room returns the party to the exact area and
-position saved on entry. **Return to previous area** in the Diagnostics tab does the same thing
-from the overlay.
+position saved on entry. **Return to previous area** in the Diagnostics tab does the same thing from
+the overlay.
 
 ## Code map
 
-| File                                | Responsibility                                                                                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `src/api/runtime/dev_room.h`        | Fixed-layout `machine::DevRoom` ABI and native extension registration API                            |
-| `src/game/dev_room.cpp`             | Service catalog, pending-action queue, direct state edits, actor/flag/asset diagnostics and frame tick |
-| `src/game/dev_room_catalog.inc`     | Static area, scripted encounter, master and shop names                                               |
-| `src/game/inventory_edit.*`         | Shared inventory record query/write helper used by both mod records and the Dev Room                 |
-| `src/game/record_name.h`            | Shared 12-byte retail name decoder                                                                   |
-| `src/ui/screens/dev_room.h`         | Overlay state, rows, selection and public UI entry points                                            |
-| `src/ui/screens/dev_room.cpp`       | Input, search, tab rows/actions, map/hall drawing and overlay mode integration                       |
-| `docs/dev-room.md`                  | Player/developer behavior, code map and extension lifecycle rules                                    |
+| File                            | Responsibility                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `src/api/runtime/dev_room.h`    | Fixed-layout `machine::DevRoom` ABI and native extension registration API                              |
+| `src/game/dev_room.cpp`         | Service catalog, pending-action queue, direct state edits, actor/flag/asset diagnostics and frame tick |
+| `src/game/dev_room_catalog.inc` | Static area, scripted encounter, master and shop names                                                 |
+| `src/game/inventory_edit.*`     | Shared inventory record query/write helper used by both mod records and the Dev Room                   |
+| `src/game/record_name.h`        | Shared 12-byte retail name decoder                                                                     |
+| `src/ui/screens/dev_room.h`     | Overlay state, rows, selection and public UI entry points                                              |
+| `src/ui/screens/dev_room.cpp`   | Input, search, tab rows/actions, map/hall drawing and overlay mode integration                         |
+| `docs/dev-room.md`              | Player/developer behavior, code map and extension lifecycle rules                                      |
 
-The service runtime state is grouped in `DevRoomRuntime` (queued action plus world-room phase),
-with separate helpers for catalog loading, field placement and state edits. Queued field/battle
-changes run once from `Bof3DevRoomTick` on the frame loop; immediate save/battle edits run while
-the overlay is open. Add new tabs by extending `machine::DevRoom`, `DevRoomTab`, and the
+The service runtime state is grouped in `DevRoomRuntime` (queued action plus world-room phase), with
+separate helpers for catalog loading, field placement and state edits. Queued field/battle changes
+run once from `Bof3DevRoomTick` on the frame loop; immediate save/battle edits run while the overlay
+is open. Add new tabs by extending `machine::DevRoom`, `DevRoomTab`, and the
 `RefreshRows`/`RefreshSelection`/`ExecuteAction` switch groups in the UI.
 
 ## Extending the Dev Room
