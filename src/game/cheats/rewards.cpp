@@ -6,6 +6,7 @@
 #include "battle/records.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +48,7 @@ enum
     kEnemyExpCap = 65535,
     kEnemyLevelCap = 999,
     kEnemyStatCap = 999,
+    kAreaScalingScale = 200,
     kLevelingSpeedMax = 1000,
     kApCostPercentMax = 200,
     kDamageCapUncapped = 32767,
@@ -102,7 +104,6 @@ enum
 };
 
 static RewardOptions s_options = {
-    .exp_multiplier = 1,
     .leveling_speed = kPercent,
     .zenny_multiplier = 1,
     .drop_rate_multiplier = 1,
@@ -218,10 +219,6 @@ static int32_t ClampApCostPercent(int32_t value)
 static RewardOptions NormalizeOptions(const RewardOptions* in)
 {
     RewardOptions out = *in;
-    if (out.exp_multiplier <= 0)
-    {
-        out.exp_multiplier = 1;
-    }
     if (out.zenny_multiplier <= 0)
     {
         out.zenny_multiplier = 1;
@@ -259,7 +256,6 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
     out.monster_level_scaling = ClampApCostPercent(out.monster_level_scaling);
-    out.area_exp_scaling = ClampApCostPercent(out.area_exp_scaling);
     out.healing_int_scaling = ClampApCostPercent(out.healing_int_scaling);
     out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
     out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
@@ -467,28 +463,46 @@ static int PartyAverageLevel(void)
     return sum / count > 0 ? sum / count : 1;
 }
 
+static int EffectiveEnemyLevel(int native_level)
+{
+    int party_level;
+    int64_t scaled;
+    int64_t cap;
+    if (native_level <= 0 || s_options.monster_level_scaling <= 0)
+    {
+        return native_level;
+    }
+    party_level = PartyAverageLevel();
+    if (party_level <= native_level)
+    {
+        return native_level;
+    }
+    /* 100% closes half the gap; 200% closes it but leaves a one-level lag. */
+    scaled =
+        native_level + ((int64_t)(party_level - native_level) * s_options.monster_level_scaling) /
+                           kAreaScalingScale;
+    cap = party_level > 1 ? party_level - 1 : native_level;
+    if (scaled > cap)
+    {
+        scaled = cap;
+    }
+    if (scaled > kEnemyLevelCap)
+    {
+        scaled = kEnemyLevelCap;
+    }
+    return scaled > native_level ? (int)scaled : native_level;
+}
+
 static int64_t HandleEnemyLevelHook(int64_t value, va_list context)
 {
     (void)va_arg(context, int);
     (void)va_arg(context, int);
     (void)va_arg(context, int);
-    if (value <= 0 || s_options.monster_level_scaling <= 0)
+    if (value <= 0)
     {
         return value;
     }
-    {
-        const int64_t native_level = value;
-        const int party_level = PartyAverageLevel();
-        int64_t scaled;
-        if (party_level <= native_level)
-        {
-            return value;
-        }
-        scaled =
-            native_level +
-            ((int64_t)(party_level - native_level) * s_options.monster_level_scaling) / kPercent;
-        return scaled > kEnemyLevelCap ? kEnemyLevelCap : scaled;
-    }
+    return EffectiveEnemyLevel((int)value);
 }
 
 static int64_t HandleEnemyStatHook(int64_t value, va_list context)
@@ -529,31 +543,27 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
 
 static int64_t HandleEnemyExpHook(int64_t value, va_list context)
 {
-    int64_t native_level;
-    int64_t native_sq;
-    int64_t factor_pct;
+    int native_level;
+    int effective;
     int64_t scaled;
+    double ratio;
     (void)va_arg(context, int);
     (void)va_arg(context, int);
     native_level = va_arg(context, int);
     (void)va_arg(context, int);
-    if (value <= 0 || native_level <= 0 || s_options.area_exp_scaling <= 0)
+    if (value <= 0 || native_level <= 0 || s_options.monster_level_scaling <= 0)
     {
         return value;
     }
+    effective = EffectiveEnemyLevel(native_level);
+    if (effective <= native_level)
     {
-        const int party_level = PartyAverageLevel();
-        if (party_level <= native_level)
-        {
-            return value;
-        }
-        native_sq = native_level * native_level;
-        factor_pct = kPercent + (((int64_t)party_level * party_level - native_sq) *
-                                 s_options.area_exp_scaling) /
-                                    native_sq;
-        scaled = (value * factor_pct + kPercent / 2) / kPercent;
-        return Cap(scaled > value ? scaled : value, kEnemyExpCap);
+        return value;
     }
+    /* Effective level buys superlinear EXP: (L/L0)^1.5, rounded half up. */
+    ratio = (double)effective / (double)native_level;
+    scaled = (int64_t)((double)value * ratio * std::sqrt(ratio) + 0.5);
+    return Cap(scaled > value ? scaled : value, kEnemyExpCap);
 }
 
 static int64_t FilterExp(int64_t share, int source)
@@ -566,12 +576,10 @@ static int64_t FilterExp(int64_t share, int source)
             share = g_Battle.outcome.reward_exp;
         }
         final_share = ScalePercentRound(share, s_options.leveling_speed, kBattleRewardCeiling);
-        final_share = Multiply(final_share, s_options.exp_multiplier, kBattleRewardCeiling);
         s_last_battle_exp = final_share;
         return final_share;
     }
-    return Multiply(ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling),
-                    s_options.exp_multiplier, kRewardCeiling);
+    return ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling);
 }
 
 static int64_t FilterZenny(int64_t zenny, int source)

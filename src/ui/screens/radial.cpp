@@ -242,6 +242,22 @@ void CycleCheatMult(OverlayState& ov, int CheatSettings::* field)
     SaveCurrentSettings(ov);
 }
 
+void CycleLevelingSpeed(OverlayState& ov)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    int& speed = ov.cfg.settings->cheats.leveling_speed;
+    speed = speed >= kLevelingSpeedMaxPercent ? kLevelingSpeedMinPercent
+                                              : speed + kLevelingSpeedStepPercent;
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+    }
+    SaveCurrentSettings(ov);
+}
+
 struct CommandSpec
 {
     OverlayCommandInfo info;
@@ -340,8 +356,8 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      [](OverlayState& ov) { RunCheatAction(ov, &CCheats::RequestRestoreParty); }},
     {{OverlayCommand::GrantMaxZenny, "max_zenny", "Max Zenny", true, true},
      [](OverlayState& ov) { RunCheatAction(ov, &CCheats::RequestMaxZenny); }},
-    {{OverlayCommand::CycleExpMultiplier, "cycle_exp_multiplier", "EXP Mult", true, true},
-     [](OverlayState& ov) { CycleCheatMult(ov, &CheatSettings::exp_multiplier); }},
+    {{OverlayCommand::CycleLevelingSpeed, "cycle_leveling_speed", "Leveling Speed", true, true},
+     [](OverlayState& ov) { CycleLevelingSpeed(ov); }},
     {{OverlayCommand::CycleZennyMultiplier, "cycle_zenny_multiplier", "Zenny Mult", true, true},
      [](OverlayState& ov) { CycleCheatMult(ov, &CheatSettings::zenny_multiplier); }},
     {{OverlayCommand::CycleDropRateMultiplier, "cycle_drop_rate_multiplier", "Drop Mult", true,
@@ -573,9 +589,9 @@ std::string CheatMultiplierBadge(OverlayCommand cmd, const Settings* s)
     {
         return {};
     }
-    if (cmd == OverlayCommand::CycleExpMultiplier)
+    if (cmd == OverlayCommand::CycleLevelingSpeed)
     {
-        return std::format("{}x", s->cheats.exp_multiplier);
+        return std::format("{}%", s->cheats.leveling_speed);
     }
     if (cmd == OverlayCommand::CycleZennyMultiplier)
     {
@@ -639,7 +655,7 @@ std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
     }
     case OverlayCommand::ToggleNoEncounters:
     case OverlayCommand::ToggleFastRun:
-    case OverlayCommand::CycleExpMultiplier:
+    case OverlayCommand::CycleLevelingSpeed:
     case OverlayCommand::CycleZennyMultiplier:
     case OverlayCommand::CycleDropRateMultiplier:
     case OverlayCommand::CycleItemMultiplier:
@@ -1397,5 +1413,4 @@ void UpdateFastForwardAndRadial(OverlayState& ov, const RouterOutput& router)
     UpdateFastForward(ov, router);
     UpdateRadial(ov, router);
 }
-
 }

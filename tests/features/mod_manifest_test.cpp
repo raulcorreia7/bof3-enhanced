@@ -175,7 +175,7 @@ TEST_CASE("mod_manifest: replay header and rumble scaling")
     ReplayHeader hdr;
     CHECK(ParseReplayHeader(
         "# bof3-replay-v1 vanilla=false fast_cd=true text=3 rollback=true desert=true "
-        "no_encounters=false exp=2 zenny=1 drops=1 rng=modern skip_logo=true seed=777 "
+        "no_encounters=false leveling=200 zenny=1 drops=1 rng=modern skip_logo=true seed=777 "
         "mods=battle-chain@1.0.0,second-wind@1.0.0#deadbeef01234567",
         hdr));
     CHECK(hdr.seed.has_value());
@@ -192,7 +192,7 @@ TEST_CASE("mod_manifest: replay header and rumble scaling")
     CHECK(opts.fast_cd_load);
     CHECK(st.fast_cd_load);
     CHECK(st.message_speed == 3);
-    CHECK(st.cheats.exp_multiplier == 2);
+    CHECK(st.cheats.leveling_speed == 200);
     CHECK_FALSE(st.cheats.fast_run);
     CHECK(st.skip_logo);
     CHECK(opts.victory_seed == 777U);
@@ -230,7 +230,7 @@ TEST_CASE("mod_manifest: save envelope")
 
     const SaveStateEnvelope env{
         .disc_sha256 = std::string(64U, 'a'),
-        .toggles_digest = ComputeTogglesDigest("vanilla=false exp=2"),
+        .toggles_digest = ComputeTogglesDigest("vanilla=false leveling=200"),
         .enabled_mods = {"second-wind script 2222", "battle-chain script 1111"},
     };
     const fs::path slot = dir / "slot_env.b3s";
@@ -247,7 +247,7 @@ TEST_CASE("mod_manifest: save envelope")
 
     SaveStateEnvelope diff = env;
     diff.disc_sha256 = std::string(64U, 'b');
-    diff.toggles_digest = ComputeTogglesDigest("vanilla=false exp=4");
+    diff.toggles_digest = ComputeTogglesDigest("vanilla=false leveling=400");
     diff.enabled_mods.clear();
     CHECK(ReadSaveSlotWithEnvelope(slot, diff, loaded, check, err));
     CHECK(check.status == SaveEnvelopeStatus::Mismatch);
