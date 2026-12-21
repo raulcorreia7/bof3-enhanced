@@ -251,27 +251,14 @@ static void StepMessageReveal(int steps, int instant)
     }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void ApplyMessageSpeed(int multiplier)
+static int IsMessagePanelOpen()
 {
-    const int instant = multiplier == 0;
-    int panel_open;
-    if (!instant && s_instant_message_active)
-    {
-        g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
-    }
-    s_instant_message_active = instant;
-    panel_open = g_UIPanelTasks[0].active != 0 && g_UIPanelTasks[0].panel == 0 &&
-                 g_UIPanelTasks[0].mode == 0;
-    if (!panel_open)
-    {
-        s_message_reveal_armed = 0;
-        if (instant)
-        {
-            g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
-        }
-        return;
-    }
+    return g_UIPanelTasks[0].active != 0 && g_UIPanelTasks[0].panel == 0 &&
+           g_UIPanelTasks[0].mode == 0;
+}
+
+static void ArmMessageReveal()
+{
     const bool revealing =
         g_UIMessageState.state == kMessageStateRun || g_UIMessageState.state == kMessageStateTick;
     if (!revealing)
@@ -289,15 +276,10 @@ void ApplyMessageSpeed(int multiplier)
         // The pad state refreshes in this frame, so the same press cannot also advance it.
         StepMessageReveal(kFastStoryMaxScriptSteps, 1);
     }
-    if (multiplier == 1)
-    {
-        return;
-    }
-    StepMessageReveal(instant ? kFastStoryMaxScriptSteps : multiplier - 1, instant);
-    if (!instant)
-    {
-        return;
-    }
+}
+
+static void FinishInstantMessage()
+{
     if ((g_UIMessageState.state == kMessageStateEnd ||
          g_UIMessageState.state == kMessageStatePage) &&
         g_UIMessageState.step == 0)
@@ -316,6 +298,35 @@ void ApplyMessageSpeed(int multiplier)
     else if (g_UIMessageState.state == kMessageStateBoxEnd && g_UIMessageState.step == 0)
     {
         g_UIMessageState.count = 0;
+    }
+}
+
+void ApplyMessageSpeed(int multiplier)
+{
+    const int instant = multiplier == 0;
+    if (!instant && s_instant_message_active)
+    {
+        g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+    }
+    s_instant_message_active = instant;
+    if (!IsMessagePanelOpen())
+    {
+        s_message_reveal_armed = 0;
+        if (instant)
+        {
+            g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
+        }
+        return;
+    }
+    ArmMessageReveal();
+    if (multiplier == 1)
+    {
+        return;
+    }
+    StepMessageReveal(instant ? kFastStoryMaxScriptSteps : multiplier - 1, instant);
+    if (instant)
+    {
+        FinishInstantMessage();
     }
 }
 

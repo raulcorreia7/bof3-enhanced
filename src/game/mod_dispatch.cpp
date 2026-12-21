@@ -1,6 +1,7 @@
 #include "game/mod_dispatch.h"
 
 #include "game/hooks.h"
+#include "game/listener.h"
 #include "game/mod_hook_table.h"
 
 #include "base/log.h"
