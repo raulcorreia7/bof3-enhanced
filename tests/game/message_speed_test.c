@@ -1,6 +1,6 @@
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
+  #pragma GCC diagnostic push
+  #pragma GCC diagnostic ignored "-Wconversion"
 #endif
 #include "game/game.h"
 #include "game/item.h"
@@ -12,7 +12,7 @@
 #include "menu/save_data.h"
 #include "slus/data.h"
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
+  #pragma GCC diagnostic pop
 #endif
 
 #include "../../src/game/cheats/rewards.h"
@@ -664,7 +664,8 @@ static int TestAllRemainingHooks(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_FISHING_TENSION, 100) == 0x7FFFFFFF);
 
-    // Post-battle recovery mode 2 (Cleanse + Revive at 1 HP) & mode 3 (Full Heal + Cleanse + Revive)
+    // Post-battle recovery mode 2 (Cleanse + Revive at 1 HP) & mode 3 (Full Heal + Cleanse +
+    // Revive)
     g_Battle.party_count = 1;
     g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
     g_Game.members[0].chr.stats.max_hp = 100;
@@ -683,7 +684,8 @@ static int TestAllRemainingHooks(void)
     CHECK(g_Game.members[0].chr.hp == 100 && g_Game.members[0].chr.ap == 40 &&
           g_Game.members[0].chr.status == 0);
 
-    // Field step regen (fractional fixed-point HP/AP curves; AP recovers slower than HP) & always_run
+    // Field step regen (fractional fixed-point HP/AP curves; AP recovers slower than HP) &
+    // always_run
     g_Game.party_size = 1;
     g_Game.members[0].chr.stats.max_ap = 40;
     g_Game.members[0].chr.hp = 10;
@@ -839,11 +841,87 @@ static int TestCombatScaling(void)
     return 0;
 }
 
+static int TestAreaScaling(void)
+{
+    RewardOptions options = {
+        .exp_multiplier = 1,
+        .leveling_speed = 100,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .monster_level_scaling = 0,
+        .area_exp_scaling = 0,
+    };
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    memset(&g_Game, 0, sizeof(g_Game));
+    Rewards_ResetRuntime();
+    g_Battle.party_count = 3;
+    g_Game.party_size = 3;
+    g_Game.members[0].chr.level = 20;
+    g_Game.members[1].chr.level = 30;
+    g_Game.members[2].chr.level = 10;
+
+    // Monster level scaling: percent of the gap from native level to party average
+    options.monster_level_scaling = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 20);
+    options.monster_level_scaling = 50;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 12);
+    options.monster_level_scaling = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 36);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 40, 0, 0, 42) == 40);
+    options.monster_level_scaling = 0;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 4);
+
+    // Enemy stat scaling follows effective/native level and clamps per stat type
+    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 50);
+    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 40);
+    CHECK(Filter(HOOK_ENEMY_STAT, 7, 0, 0, STAT_DEFENSE, 4, 4, 42) == 7);
+    CHECK(Filter(HOOK_ENEMY_STAT, 0, 0, 0, STAT_AGILITY, 20, 4, 42) == 0);
+    CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_HP, 40, 4, 42) == 65534);
+    CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_HP, 20, 4, 42) == 65535);
+    CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65535);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 999);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 999);
+
+    // Area EXP scaling: squared party/native level ratio, capped at u16
+    options.area_exp_scaling = 100;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 50);
+    options.area_exp_scaling = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 98);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 2);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 2);
+    CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);
+    options.area_exp_scaling = 0;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 2);
+
+    // Leveling speed: neutral 100 is retail; 150 rounds half up; stacks with exp multiplier
+    options.leveling_speed = 150;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 5);
+    CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_CHEST) == 15);
+    options.exp_multiplier = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 10);
+    options.leveling_speed = 0;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 6);
+
+    Rewards_ResetRuntime();
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
         TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
-        TestCombatScaling() != 0)
+        TestCombatScaling() != 0 || TestAreaScaling() != 0)
     {
         return 1;
     }
