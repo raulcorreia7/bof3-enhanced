@@ -184,7 +184,7 @@ TEST_CASE("Field mounts permit cell and material edits but keep section offsets 
     CHECK_FALSE(disc.Valid(5, Bytes(12)));
     CHECK_FALSE(disc.Valid(6, map));
     CHECK_FALSE(disc.Valid(0, Bytes(1)));
-    for (auto at : {0, 4, 20, 93, 114, 124, 147})
+    for (auto at : {0U, 4U, 20U, 93U, 114U, 124U, 147U})
     {
         auto bad = map;
         bad[at] ^= 1;
@@ -240,7 +240,7 @@ TEST_CASE("Area animations allow only the timing and pose of existing normal ste
 
 TEST_CASE("Malformed area script layouts cannot grant a step edit")
 {
-    for (const auto at : {0, 4, 8, 10, 12, 14, 15, 22, 24, 26, 36})
+    for (const auto at : {0U, 4U, 8U, 10U, 12U, 14U, 15U, 22U, 24U, 26U, 36U})
     {
         auto source = Animations();
         source[at] = 0xFF;
@@ -289,7 +289,7 @@ TEST_CASE("Scene material changes keep palette selectors local and preserve scri
     scenes[9] = 8;
     scenes[10] = 4;
     CHECK(disc.Valid(1, scenes));
-    for (auto at : {0, 4, 6, 8, 9, 10, 11})
+    for (auto at : {0U, 4U, 6U, 8U, 9U, 10U, 11U})
     {
         auto invalid = scenes;
         invalid[at] = 0xFF;
