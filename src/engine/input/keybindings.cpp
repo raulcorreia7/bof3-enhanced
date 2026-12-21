@@ -407,6 +407,20 @@ bool ApplyShellChord(const PadChord& chord, const std::array<bool, kPadTokenCoun
     return true;
 }
 
+void CollectShellAction(const std::vector<PadChord>& chords,
+                        const std::array<bool, kPadTokenCount>& tokens, bool multi_token,
+                        ActionMask action_bit, ActionMask& shell_active,
+                        std::array<bool, kPadTokenCount>& hidden)
+{
+    for (const PadChord& chord : chords)
+    {
+        if (ApplyShellChord(chord, tokens, hidden, multi_token))
+        {
+            shell_active |= action_bit;
+        }
+    }
+}
+
 void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionCount>& pad_chords,
                            const std::array<bool, kPadTokenCount>& tokens, InputLayer layer,
                            ActionMask& shell_active, std::array<bool, kPadTokenCount>& hidden)
@@ -416,16 +430,11 @@ void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionC
     {
         for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
         {
-            if ((allowed & (ActionMask{1U} << i)) == 0U)
+            const ActionMask action_bit = ActionMask{1U} << i;
+            if ((allowed & action_bit) != 0U)
             {
-                continue;
-            }
-            for (const PadChord& chord : pad_chords[i])
-            {
-                if (ApplyShellChord(chord, tokens, hidden, multi_token))
-                {
-                    shell_active |= (ActionMask{1U} << i);
-                }
+                CollectShellAction(pad_chords[i], tokens, multi_token, action_bit, shell_active,
+                                   hidden);
             }
         }
     }
@@ -488,34 +497,36 @@ std::string PadColumn(std::string_view value, std::size_t width)
     return out;
 }
 
+std::array<ActionMask, 2> BuildShellLayerMasks() noexcept
+{
+    std::array<ActionMask, 2> masks{};
+    constexpr auto kGame = static_cast<std::size_t>(InputLayer::Game);
+    constexpr auto kOverlay = static_cast<std::size_t>(InputLayer::Overlay);
+    for (const ActionSpec& spec : kActionSpecs)
+    {
+        if (spec.is_pad_button)
+        {
+            continue;
+        }
+        const ActionMask bit = ActionBit(spec.action);
+        if (spec.scope != ActionScope::Game)
+        {
+            masks[kOverlay] |= bit;
+        }
+        if (spec.scope != ActionScope::Overlay)
+        {
+            masks[kGame] |= bit;
+        }
+    }
+    return masks;
 }
+
+} // namespace
 
 ActionMask ShellActionsForLayer(InputLayer layer) noexcept
 {
-    constexpr std::size_t kLayerCount = static_cast<std::size_t>(InputLayer::Overlay) + 1U;
-    static const std::array<ActionMask, kLayerCount> masks = []()
-    {
-        std::array<ActionMask, kLayerCount> out{};
-        for (const ActionSpec& spec : kActionSpecs)
-        {
-            const std::size_t idx = static_cast<std::size_t>(spec.action);
-            if (idx < kPadButtonCount)
-            {
-                continue;
-            }
-            const bool global = spec.scope == ActionScope::Global;
-            if (global || spec.scope == ActionScope::Game)
-            {
-                out[static_cast<std::size_t>(InputLayer::Game)] |= ActionBit(spec.action);
-            }
-            if (global || spec.scope == ActionScope::Overlay)
-            {
-                out[static_cast<std::size_t>(InputLayer::Overlay)] |= ActionBit(spec.action);
-            }
-        }
-        return out;
-    }();
-    return masks[static_cast<std::size_t>(layer)];
+    static const auto s_masks = BuildShellLayerMasks();
+    return s_masks[static_cast<std::size_t>(layer)];
 }
 
 InputRouter::InputRouter()
@@ -599,7 +610,7 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
     raw_game = CancelOpposites(raw_game);
 
     ActionMask shell_triggers = shell_active & ~m_prev_shell;
-    shell_triggers = static_cast<ActionMask>(shell_triggers & ~m_suppress_shell_on_switch);
+    shell_triggers &= ~m_suppress_shell_on_switch;
     m_suppress_shell_on_switch = 0U;
     m_prev_shell = shell_active;
     if (MenuRecoveryFired(physical != nullptr ? *physical : pad, shell_active != 0U, now_ms))

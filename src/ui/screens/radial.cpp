@@ -16,6 +16,7 @@
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
@@ -451,11 +452,15 @@ struct RadialSlot
 RadialSlot CommandSlot(const OverlayCommandInfo& info) noexcept
 {
     // Confirm toggles the mode; horizontal/wheel adjusts its speed when available.
-    const auto* setting =
-        info.id == OverlayCommand::ToggleFastStory
-            ? FindSetting("qol.message_speed")
-            : (info.id == OverlayCommand::ToggleFastRun ? FindSetting("qol.fast_run_speed")
-                                                        : nullptr);
+    const SettingSpec* setting = nullptr;
+    if (info.id == OverlayCommand::ToggleFastStory)
+    {
+        setting = FindSetting("qol.message_speed");
+    }
+    else if (info.id == OverlayCommand::ToggleFastRun)
+    {
+        setting = FindSetting("qol.fast_run_speed");
+    }
     return {info.id, info.label, setting};
 }
 

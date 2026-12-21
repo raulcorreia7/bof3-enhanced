@@ -1,17 +1,46 @@
 #include "platform/window/update_process.h"
 
 #include "base/os.h"
-#include <SDL3/SDL_filesystem.h>
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
 #include <format>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace frontend
 {
 namespace
 {
+
+std::filesystem::path UserDataDir()
+{
+#if CORE_PLATFORM_WINDOWS
+    if (const char* appdata = core::GetEnv("APPDATA"); appdata != nullptr && appdata[0] != '\0')
+    {
+        return std::filesystem::path(appdata) / "bof3-enhanced";
+    }
+#elif CORE_PLATFORM_MACOS
+    if (const char* home = core::GetEnv("HOME"); home != nullptr && home[0] != '\0')
+    {
+        return std::filesystem::path(home) / "Library" / "Application Support" / "bof3-enhanced";
+    }
+#else
+    if (const char* xdg = core::GetEnv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0')
+    {
+        return std::filesystem::path(xdg) / "bof3-enhanced";
+    }
+    if (const char* home = core::GetEnv("HOME"); home != nullptr && home[0] != '\0')
+    {
+        return std::filesystem::path(home) / ".local" / "share" / "bof3-enhanced";
+    }
+#endif
+    return {};
+}
 
 void AddCandidate(std::vector<std::filesystem::path>& roots, std::filesystem::path candidate)
 {
@@ -48,10 +77,9 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, override_dir);
     }
-    if (char* pref = SDL_GetPrefPath("", "bof3-enhanced"); pref != nullptr)
+    if (const std::filesystem::path pref = UserDataDir(); !pref.empty())
     {
-        AddCandidate(roots, std::filesystem::path(pref) / "updates");
-        SDL_free(pref);
+        AddCandidate(roots, pref / "updates");
     }
     std::error_code temp_ec;
     const std::filesystem::path temp_root = std::filesystem::temp_directory_path(temp_ec);
@@ -71,9 +99,9 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, data_dir / "updates");
     }
-    if (const char* base = SDL_GetBasePath(); base != nullptr && base[0] != '\0')
+    if (const std::filesystem::path exe = core::MainExecutablePath(); !exe.empty())
     {
-        AddCandidate(roots, std::filesystem::path(base) / "updates");
+        AddCandidate(roots, exe.parent_path() / "updates");
     }
     return roots;
 }

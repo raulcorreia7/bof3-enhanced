@@ -75,6 +75,20 @@ bool MatchesShellKeyPass(const KeyChord& chord, std::span<const bool> state, boo
     return is_multi || !KeyChordBlocked(chord, hidden);
 }
 
+void MatchShellActionChords(const std::vector<KeyChord>& chords, std::span<const bool> state,
+                            bool multi_key, ActionMask action_bit, ActionMask& mask,
+                            std::vector<int>& hidden)
+{
+    for (const KeyChord& chord : chords)
+    {
+        if (MatchesShellKeyPass(chord, state, multi_key, hidden))
+        {
+            mask |= action_bit;
+            AppendHiddenTokens(chord, hidden);
+        }
+    }
+}
+
 } // namespace
 
 constexpr std::uint64_t kNsPerMs = 1'000'000U;
@@ -303,14 +317,8 @@ ActionMask CSDLInput::ReadShellKeyboardActions(std::span<const bool> state,
             {
                 continue;
             }
-            for (const KeyChord& chord : m_key_chords[i])
-            {
-                if (MatchesShellKeyPass(chord, state, multi_key, hidden))
-                {
-                    mask |= (ActionMask{1U} << i);
-                    AppendHiddenTokens(chord, hidden);
-                }
-            }
+            MatchShellActionChords(m_key_chords[i], state, multi_key, ActionMask{1U} << i, mask,
+                                   hidden);
         }
     }
     return mask;

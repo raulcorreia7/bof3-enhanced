@@ -2146,28 +2146,6 @@ void CheckChordsAndLayers()
     CHECK(radial.radial_held &&
           (radial.game_pad & (Ps1Bit(PadButton::R1) | Ps1Bit(PadButton::R3))) == 0U);
 
-    pad = PadDeviceState{};
-    pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)] = true;
-    pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)] = true;
-    const RouterOutput shoulders = router.Update(0, pad);
-    CHECK(shoulders.game_pad == (Ps1Bit(PadButton::L1) | Ps1Bit(PadButton::R1)));
-
-    CHECK((ShellActionsForLayer(InputLayer::Game) & ActionBit(InputAction::FastForwardHold)) != 0U);
-    CHECK((ShellActionsForLayer(InputLayer::Overlay) & ActionBit(InputAction::FastForwardHold)) ==
-          0U);
-    CHECK((ShellActionsForLayer(InputLayer::Overlay) & ActionBit(InputAction::Menu)) != 0U);
-    router.SetLayer(InputLayer::Overlay);
-    pad = PadDeviceState{};
-    pad.buttons[static_cast<std::size_t>(PadToken::LeftStick)] = true;
-    const RouterOutput overlay_hold = router.Update(0, pad);
-    CHECK(overlay_hold.shell_active == 0U);
-    CHECK((overlay_hold.overlay_actions &
-           (ActionMask{1U} << static_cast<std::size_t>(PadButton::L3))) != 0U);
-    router.SetLayer(InputLayer::Game);
-    const RouterOutput game_hold = router.Update(0, pad);
-    CHECK((game_hold.shell_active & ActionBit(InputAction::FastForwardHold)) != 0U);
-    CHECK((game_hold.game_pad & Ps1Bit(PadButton::L3)) == 0U);
-
     router.SetLayer(InputLayer::Overlay);
     pad = PadDeviceState{};
     pad.buttons[static_cast<std::size_t>(PadToken::South)] = true;
@@ -2191,6 +2169,31 @@ void CheckChordsAndLayers()
     CHECK(router.Update(0U, PadDeviceState{}).game_pad == 0U);
     const RouterOutput after_release = router.Update(0U, pad);
     CHECK(after_release.game_pad == Ps1Bit(PadButton::Cross));
+}
+
+void CheckActionLayerScoping()
+{
+    InputRouter router;
+    PadDeviceState pad;
+    pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)] = true;
+    pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)] = true;
+    CHECK(router.Update(0, pad).game_pad == (Ps1Bit(PadButton::L1) | Ps1Bit(PadButton::R1)));
+
+    CHECK((ShellActionsForLayer(InputLayer::Game) & ActionBit(InputAction::FastForwardHold)) != 0U);
+    CHECK((ShellActionsForLayer(InputLayer::Overlay) & ActionBit(InputAction::FastForwardHold)) ==
+          0U);
+    CHECK((ShellActionsForLayer(InputLayer::Overlay) & ActionBit(InputAction::Menu)) != 0U);
+    router.SetLayer(InputLayer::Overlay);
+    pad = PadDeviceState{};
+    pad.buttons[static_cast<std::size_t>(PadToken::LeftStick)] = true;
+    const RouterOutput overlay_hold = router.Update(0, pad);
+    CHECK(overlay_hold.shell_active == 0U);
+    CHECK((overlay_hold.overlay_actions &
+           (ActionMask{1U} << static_cast<std::size_t>(PadButton::L3))) != 0U);
+    router.SetLayer(InputLayer::Game);
+    const RouterOutput game_hold = router.Update(0, pad);
+    CHECK((game_hold.shell_active & ActionBit(InputAction::FastForwardHold)) != 0U);
+    CHECK((game_hold.game_pad & Ps1Bit(PadButton::L3)) == 0U);
 }
 
 std::optional<std::int64_t> TitleAt500(std::string_view event, [[maybe_unused]] const void* user)
@@ -3472,6 +3475,7 @@ void TestOptions()
     CheckStickAndTriggerRouting();
     CheckMenuRecoveryHold();
     CheckChordsAndLayers();
+    CheckActionLayerScoping();
     CheckRouteAnchorsAndNeutrality();
     CheckWalkRouteHelper();
     CheckControlsDocMatchesRegistry();
