@@ -1556,15 +1556,6 @@ void OverlayController::PollFastForward(const RouterOutput& router)
     m_state->ff_polled_this_tick = true;
 }
 
-void OverlayController::PollFastRun(const RouterOutput& router)
-{
-    if (!m_state || !m_state->installed)
-    {
-        return;
-    }
-    overlay_detail::UpdateFastRun(*m_state, router);
-}
-
 void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
                                     const FrameSample& sample, bool allow_rewind_capture)
 {

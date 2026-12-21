@@ -858,7 +858,6 @@ public:
         if (!SessionAssistsLocked(app))
         {
             app.overlay.PollFastForward(m_router);
-            app.overlay.PollFastRun(m_router);
         }
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
         const bool cd_loading =

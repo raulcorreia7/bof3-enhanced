@@ -1356,56 +1356,6 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
     }
 }
 
-void UpdateFastRun(OverlayState& ov, const RouterOutput& router)
-{
-    if (ov.cfg.settings == nullptr || AssistsLocked(ov))
-    {
-        return;
-    }
-    const CheatSettings& cheat = ov.cfg.settings->cheats;
-    const bool active = cheat.fast_run || cheat.always_run;
-    int direction = 0;
-    if (ActionHit(router.shell_triggers, InputAction::FastRunSpeedDown))
-    {
-        --direction;
-    }
-    if (ActionHit(router.shell_triggers, InputAction::FastRunSpeedUp))
-    {
-        ++direction;
-    }
-    if (ov.mode == OverlayMode::Hidden && active && ov.active_backend != nullptr && direction == 0)
-    {
-        const float wheel = ov.active_backend->Input().mouse_wheel;
-        if (wheel != 0.0F)
-        {
-            direction = wheel > 0.0F ? 1 : -1;
-        }
-    }
-    if (direction == 0 || (!active && ov.mode == OverlayMode::Hidden))
-    {
-        return;
-    }
-    const SettingSpec* spec = FindSetting("qol.fast_run_speed");
-    if (spec == nullptr)
-    {
-        return;
-    }
-    const int current = core::Clamp(cheat.fast_run_speed, spec->int_min, spec->int_max);
-    const int next = core::Clamp(current + (direction * std::max(1, spec->int_step)), spec->int_min,
-                                 spec->int_max);
-    if (next == current)
-    {
-        return;
-    }
-    ov.cfg.settings->cheats.fast_run_speed = next;
-    if (ov.cfg.cheats != nullptr)
-    {
-        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
-    }
-    SaveCurrentSettings(ov);
-    PushToast(ov, std::format("Fast Run {}%", next), ActiveTheme(ov).accent);
-}
-
 void UpdateRadial(OverlayState& ov, const RouterOutput& router)
 {
     auto& latch = ov.radial_latch;

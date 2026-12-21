@@ -344,7 +344,6 @@ void PlayUISfx(OverlayState& ov, machine::SkinSfxId id);
 void DrawRadialMode(OverlayState& ov);
 void HandleHotkeys(OverlayState& ov, const RouterOutput& router);
 void UpdateFastForward(OverlayState& ov, const RouterOutput& router);
-void UpdateFastRun(OverlayState& ov, const RouterOutput& router);
 void UpdateRadial(OverlayState& ov, const RouterOutput& router);
 void UpdateFastForwardAndRadial(OverlayState& ov, const RouterOutput& router);
 

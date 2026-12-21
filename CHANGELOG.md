@@ -6,6 +6,14 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A startup launcher (`bof3-launcher`) checks for and installs updates before the intro with
+  backup/rollback, supports a configurable startup prompt, and preserves saves, mods and settings.
+- Release archives ship the launcher, desktop entry, icon set, and Steam library artwork (capsules,
+  grid, hero and logo). Fast Run speed is configurable from 100–200% (default 150%) and adjustable
+  from the radial **Fast Run** wedge.
+
 ### Changed
 
 - With Lighting enabled, lanterns, crystals, sparks and spells cast light that follows their
@@ -14,6 +22,12 @@ All user-visible changes to the port. The format follows
   first press, slower hold-to-repeat ramping, a UI-only stick deadzone with direction hysteresis,
   and single-fire key repeats for discrete actions. Dialog navigation also accepts up/down and
   clicking the scrim cancels safely.
+
+### Fixed
+
+- Overlay-only input no longer leaks into gameplay: gamepad **L1/R1** reach the game again, and
+  **Fast Run** speed is changed from the overlay menu instead of live shoulder, keyboard or wheel
+  shortcuts.
 
 ## [0.6.0] - 2026-12-20
 
