@@ -21,44 +21,52 @@ static_assert(static_cast<int>(machine::FeedbackCategory::Mod) == FB_CAT_MOD);
 static_assert(static_cast<int>(machine::FeedbackCueId::Count) == FB_CUE_COUNT);
 static_assert(static_cast<int>(machine::FeedbackCueId::UiMasterEnroll) == FB_CUE_UI_MASTER_ENROLL);
 
-std::int64_t ObserverValue(int id, std::int64_t value, std::va_list context)
+class FeedbackListener final : public IListener
 {
-    std::va_list copy;
-    va_copy(copy, context);
-    Bof3FeedbackBattleValue(id, value, copy);
-    va_end(copy);
+public:
+    std::int64_t OnHookValue(int id, std::int64_t value, std::va_list context) noexcept override
+    {
+        std::va_list copy;
+        va_copy(copy, context);
+        Bof3FeedbackBattleValue(id, value, copy);
+        va_end(copy);
 
-    va_copy(copy, context);
-    Bof3FeedbackFieldValue(id, value, copy);
-    va_end(copy);
+        va_copy(copy, context);
+        Bof3FeedbackFieldValue(id, value, copy);
+        va_end(copy);
 
-    va_copy(copy, context);
-    Bof3FeedbackMinigameValue(id, value, copy);
-    va_end(copy);
+        va_copy(copy, context);
+        Bof3FeedbackMinigameValue(id, value, copy);
+        va_end(copy);
+        return value;
+    }
 
-    return value;
-}
+    int OnHookEvent(int id, std::va_list context) noexcept override
+    {
+        std::va_list copy;
+        va_copy(copy, context);
+        Bof3FeedbackBattleEvent(id, copy);
+        va_end(copy);
 
-int ObserverEvent(int id, std::va_list context)
+        va_copy(copy, context);
+        Bof3FeedbackFieldEvent(id, copy);
+        va_end(copy);
+
+        va_copy(copy, context);
+        Bof3FeedbackMinigameEvent(id, copy);
+        va_end(copy);
+
+        va_copy(copy, context);
+        Bof3FeedbackUiEvent(id, copy);
+        va_end(copy);
+        return 0;
+    }
+};
+
+FeedbackListener& FeedbackObserver() noexcept
 {
-    std::va_list copy;
-    va_copy(copy, context);
-    Bof3FeedbackBattleEvent(id, copy);
-    va_end(copy);
-
-    va_copy(copy, context);
-    Bof3FeedbackFieldEvent(id, copy);
-    va_end(copy);
-
-    va_copy(copy, context);
-    Bof3FeedbackMinigameEvent(id, copy);
-    va_end(copy);
-
-    va_copy(copy, context);
-    Bof3FeedbackUiEvent(id, copy);
-    va_end(copy);
-
-    return 0;
+    static FeedbackListener s_listener;
+    return s_listener;
 }
 
 } // namespace
@@ -66,14 +74,7 @@ int ObserverEvent(int id, std::va_list context)
 void SetFeedbackEnabled(std::uint32_t mask) noexcept
 {
     Bof3FeedbackSetEnabled(mask);
-    if (mask != 0U)
-    {
-        SetHookSlot(HookSlot::Observer, &ObserverValue, &ObserverEvent);
-    }
-    else
-    {
-        SetHookSlot(HookSlot::Observer, nullptr, nullptr);
-    }
+    SetHookListener(HookSlot::Observer, mask != 0U ? &FeedbackObserver() : nullptr);
 }
 
 bool PollFeedback(machine::FeedbackEvent& out) noexcept

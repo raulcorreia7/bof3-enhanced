@@ -593,6 +593,7 @@ public:
 
     void StepPaused(std::uint64_t now_ms) noexcept;
     bool Preview(std::uint64_t now_ms) noexcept;
+    bool TriggerEvent(const machine::FeedbackEvent& event) noexcept;
     bool TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
                           std::uint64_t now_ms) noexcept;
     void StopAll() noexcept;

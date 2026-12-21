@@ -92,6 +92,24 @@ int OnObserverEvent([[maybe_unused]] int id, [[maybe_unused]] std::va_list conte
     return 0;
 }
 
+class ListenerProbe final : public game::IListener
+{
+public:
+    std::int64_t OnHookValue([[maybe_unused]] int id, std::int64_t value,
+                             [[maybe_unused]] std::va_list context) noexcept override
+    {
+        s_observed = value;
+        return value;
+    }
+
+    int OnHookEvent([[maybe_unused]] int id,
+                    [[maybe_unused]] std::va_list context) noexcept override
+    {
+        s_observer_event_seq = ++s_event_order;
+        return 0;
+    }
+};
+
 void TestHookToggleIsolation()
 {
     game::SetHookFix(0, true);
@@ -226,5 +244,18 @@ int main()
     Check(Port_HookEvent(kHookIdBattleStart) == 0 && s_observer_event_seq == 2);
     TestHookToggleIsolation();
     TestGenericHookAbiAndDomains();
+
+    game::SetHookSlot(game::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
+    ListenerProbe listener;
+    game::SetHookListener(game::HookSlot::Observer, &listener);
+    s_observed = 0;
+    s_event_order = 0;
+    s_gameplay_event_seq = 0;
+    s_observer_event_seq = 0;
+    Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod &&
+          s_observed == kExpectedWithoutMod);
+    Check(Port_HookEvent(kHookIdBattleStart) == 0 && s_gameplay_event_seq == 1 &&
+          s_observer_event_seq == 2);
+    game::SetHookListener(game::HookSlot::Observer, nullptr);
     return 0;
 }

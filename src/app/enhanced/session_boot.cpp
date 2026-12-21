@@ -779,6 +779,8 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
         .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
         .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
+        .push_feedback = [&app](const machine::FeedbackEvent& event)
+        { (void)app.feedback.TriggerEvent(event); },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
         .save_dir = app.save_dir,
