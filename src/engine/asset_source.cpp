@@ -618,6 +618,11 @@ public:
 
     [[nodiscard]] std::string Describe() const override { return m_source->Describe(); }
 
+    [[nodiscard]] std::span<const psx::NativeAsset> NativeAssets() const override
+    {
+        return m_source->NativeAssets();
+    }
+
     void BindSlotLbas(std::span<const std::uint32_t> slots) override
     {
         m_source->BindSlotLbas(slots);

@@ -219,11 +219,11 @@ image for movies and streamed sound. PSP UMD images use a different game build.
 
 Use `--asset-pack PATH` at launch with one PK4 or unpacked folder. Omit the option to restore the
 original. Vanilla skips it. Keep disc-derived files private. Enhanced accepts whole VRAM uploads
-(type 3), block-aligned VAB sample bodies (type 7) and initial tempo changes to SEP packages (type
-10). Both audio formats require a matching bank header in the same BIN archive. Keep the original
-size, texture layout, sample boundaries and loop flags. Put each converted file under `assets/` and
-repeat this table in `assets/entries.toml` for each zero-based entry. The limits are 2,048 entries,
-512 KiB per file and 128 MiB of replacement data.
+(type 3), block-aligned VAB sample bodies (type 7), initial tempo changes to SEP packages (type 10)
+and the field data below (type 0). Both audio formats require a matching bank header in the same BIN
+archive. Keep the original size, texture layout, sample boundaries and loop flags. Put each
+converted file under `assets/` and repeat this table in `assets/entries.toml` for each zero-based
+entry. The limits are 2,048 entries, 512 KiB per file and 128 MiB of replacement data.
 
 ```toml
 [[entries]]
@@ -242,6 +242,37 @@ initial tempo bytes in each slot may change. Store microseconds per quarter note
 big-endian value from 250,000 to 1,500,000 (240 to 40 BPM). Preserve the timing division, events,
 loops, program numbers, slot lengths and all other bytes. Keep MIDI edits for authoring and
 auditioning until you have a compatible runtime target.
+
+### Editing a field
+
+Use the same manifest for `BIN/WORLD00/AREA024.EMI` and the other 199 area archives. Find the
+zero-based entry by its load address in that particular archive. Entry numbers vary between areas.
+Only the source-checked `--asset-pack` route accepts these field edits.
+
+| Load address | Editable data                                                                                            | Constraints                                                                                                                                                   |
+| ------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0x80104000` | Four signed corner heights, cell trigger codes, tile grid, tile descriptors and stored cell height bytes | Use known trigger codes and valid tile and UV references. Keep table lengths, dimensions, offsets, object lists and padding unchanged.                        |
+| `0x80032000` | Movement clearance grid                                                                                  | Each cell uses four bits, starting with the high nibble. Preserve all unused cells.                                                                           |
+| `0x800E4000` | Eight encounter formations and pick weights                                                              | Each formation has eight slots (enemy indices 0–7 or 255 for empty) then a byte for the weight. Enemy records stay fixed.                                     |
+| `0x800E3800` | Scene palette, texture page, vertical offset and texture mode                                            | Choose a palette used by this area, page 7, 9, 11 or 13, an offset divisible by 8 and mode 1–4. Keep IDs and script sections fixed.                           |
+| `0x801F2C00` | Actor positions, facing, scene references and direct exit destinations                                   | Place whole or half cells fully on the map. Use facing 0–7 and a scene from the same script section. Reuse an existing destination from the same source area. |
+
+For a random encounter, the game rolls from 1 to 16. It selects the first formation whose cumulative
+weight reaches the roll and falls back to formation 0 if no row matches. Use weights totaling 16 for
+a predictable split. Each enemy slot then has its own spawn check.
+
+Actor and exit edits require `SLUS_004.22` to locate the area's original records. Enhanced makes a
+private copy of the native area record and connects only the checked setup stream and exit rows to
+its `area_loads` table hook. Code, pointers from the disc, conditions and callbacks stay fixed.
+Avoid combining these edits with a native plug-in that replaces that table. Reduced disc folders
+without the executable can still load other field data.
+
+A cell trigger code selects existing game behavior. To change where a door leads, copy the complete
+destination (area, half-cell X and Y, facing and entry flags) from a different direct exit in the
+original source area. Keep the door's position, span and orientation. Conditional destinations
+remain read-only. For example, in area 007, copying destination 14 to exit 0 (zero-based) changes
+the door at (27, 21) from a local transition to area 033. Use an extra save when testing changes.
+Structural checks cannot guarantee a reachable route or a particular story outcome.
 
 ## Direct file access
 

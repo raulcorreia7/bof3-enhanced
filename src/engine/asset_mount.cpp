@@ -118,8 +118,9 @@ class ArchiveView final : public psx::IDiscSource
 {
 public:
     ArchiveView(std::unique_ptr<psx::IDiscSource> source, std::vector<AssetReplacement> entries,
-                std::vector<PayloadRange> ranges)
-        : m_source(std::move(source)), m_entries(std::move(entries)), m_ranges(std::move(ranges))
+                std::vector<PayloadRange> ranges, std::vector<psx::NativeAsset> native)
+        : m_source(std::move(source)), m_entries(std::move(entries)), m_ranges(std::move(ranges)),
+          m_native(std::move(native))
     {
     }
 
@@ -142,6 +143,11 @@ public:
     [[nodiscard]] psx::DiscCacheStats CacheStats() const override { return m_source->CacheStats(); }
 
     [[nodiscard]] std::string Describe() const override { return m_source->Describe(); }
+
+    [[nodiscard]] std::span<const psx::NativeAsset> NativeAssets() const override
+    {
+        return m_valid ? std::span(m_native) : std::span<const psx::NativeAsset>{};
+    }
 
     void BindSlotLbas(std::span<const std::uint32_t> slots) override
     {
@@ -206,6 +212,7 @@ private:
     std::unique_ptr<psx::IDiscSource> m_source;
     const std::vector<AssetReplacement> m_entries;
     std::vector<PayloadRange> m_ranges;
+    std::vector<psx::NativeAsset> m_native;
     bool m_valid = true;
 };
 
@@ -215,8 +222,20 @@ struct Archive
     std::optional<std::vector<std::uint8_t>> data;
 };
 
+bool ResolveRange(const machine::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
+                  std::span<const std::uint8_t> archive, machine::CheckedAsset& result)
+{
+    if (game.resolve_asset(entry.archive, entry.entry, archive, result.offset, result.size))
+    {
+        return true;
+    }
+    return game.resolve_checked_asset &&
+           game.resolve_checked_asset(disc, entry.archive, entry.entry, archive, entry.bytes,
+                                      result);
+}
+
 bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
-             Archive& archive, std::uint32_t& offset, std::string& error)
+             Archive& archive, machine::CheckedAsset& result, std::string& error)
 {
     if (entry.archive.empty() || entry.archive != psx::NormalizeDiscPath(entry.archive))
     {
@@ -236,8 +255,9 @@ bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetRepla
         archive.data = disc.ReadFile(entry.archive);
     }
     const auto& data = archive.data;
-    std::uint32_t size = 0;
-    if (!data || !game.resolve_asset(entry.archive, entry.entry, *data, offset, size) ||
+    const auto& offset = result.offset;
+    const auto& size = result.size;
+    if (!data || !ResolveRange(game, disc, entry, *data, result) ||
         offset % psx::kSectorSize != 0 || offset > data->size() || size > data->size() - offset ||
         size != entry.bytes.size())
     {
@@ -301,9 +321,9 @@ bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>
 bool ValidateAssetReplacement(const machine::Game& game, psx::IDiscSource& disc,
                               const AssetReplacement& entry, std::string& error)
 {
-    std::uint32_t offset = 0;
+    machine::CheckedAsset result;
     Archive archive;
-    return Resolve(game, disc, entry, archive, offset, error);
+    return Resolve(game, disc, entry, archive, result, error);
 }
 
 namespace
@@ -363,17 +383,19 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
     }
     Archive archive;
     std::vector<PayloadRange> ranges;
+    std::vector<psx::NativeAsset> native;
     std::string identity;
     for (const auto& [key, index] : ordered)
     {
         const auto& entry = entries[index];
-        std::uint32_t offset = 0;
-        if (!Resolve(game, *disc, entry, archive, offset, error))
+        machine::CheckedAsset result;
+        if (!Resolve(game, *disc, entry, archive, result, error))
         {
             error = std::format("{} entry {}: {}", key.first, key.second, error);
             return false;
         }
-        ranges.push_back({index, offset, 0});
+        native.insert(native.end(), result.native.begin(), result.native.end());
+        ranges.push_back({index, result.offset, 0});
         identity += std::format("{}:{}:{}\n", key.first, key.second,
                                 picosha2::hash256_hex_string(entry.bytes));
     }
@@ -383,7 +405,8 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
         return false;
     }
     fingerprint = picosha2::hash256_hex_string(identity);
-    disc = std::make_unique<ArchiveView>(std::move(disc), std::move(entries), std::move(ranges));
+    disc = std::make_unique<ArchiveView>(std::move(disc), std::move(entries), std::move(ranges),
+                                         std::move(native));
     return true;
 }
 }

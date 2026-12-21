@@ -2,6 +2,7 @@
 #include "game/descriptor.h"
 #include "game/disc_catalog.h"
 #include "game/emi.h"
+#include "game/field_assets.h"
 #include "game/hooks.h"
 #include "game/mod_dispatch.h"
 #include "game/mod_hook_table.h"
@@ -21,6 +22,7 @@
 #include "console/kernel/vsync.h"
 #include "console/psyq/precision.h"
 
+#include "base/log.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
@@ -108,6 +110,23 @@ game::EmiLoaderBindings BuildEmiBindings() noexcept
     };
 }
 
+bool InstallFieldAssets(psx::IDiscSource& disc)
+{
+    const auto assets = disc.NativeAssets();
+    if (assets.empty())
+    {
+        return true;
+    }
+    void* table = BuildFieldTable(assets);
+    if (!table)
+    {
+        core::Log::Error("game", "field data does not match the native area tables");
+        return false;
+    }
+    SetHookTableBase("area_loads", table);
+    return true;
+}
+
 bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
 {
     if (!psx::TryBindDefaultArenas(s_psx_arenas, s_psx_scratchpad) ||
@@ -149,7 +168,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     };
     psx::SetPrimitiveOwner(&Bof3FieldOwner, owners);
     overlays.SetSlotHooks(NativeSlotHooks());
-    return game::InstallEmiLoader(overlays, disc, BuildEmiBindings());
+    return game::InstallEmiLoader(overlays, disc, BuildEmiBindings()) && InstallFieldAssets(disc);
 }
 
 void RunMain()
