@@ -49,12 +49,8 @@ constexpr std::uint32_t kBlockStateInUseMid = 0x52U;
 constexpr std::uint32_t kBlockStateInUseLast = 0x53U;
 constexpr std::uint32_t kBlockStateFree = 0xA0U;
 constexpr std::uint32_t kBlockStateMask = 0xF0U;
-constexpr std::uint32_t kBrokenSectorWord = 0xFFFFFFFFU;
 constexpr std::uint16_t kNextBlockEnd = 0xFFFFU;
 
-constexpr std::size_t kBrokenSectorFramesBegin = 16;
-constexpr std::size_t kBrokenSectorFramesEnd = 36;
-constexpr std::size_t kTestSectorFrame = 63;
 constexpr std::size_t kDirSizeOffset = 4;
 constexpr std::size_t kDirNextOffset = 8;
 constexpr std::size_t kDirNameOffset = 0x0A;
