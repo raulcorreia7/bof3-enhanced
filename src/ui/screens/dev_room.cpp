@@ -31,6 +31,8 @@ namespace engine::ui
 namespace
 {
 
+// ---- Actions, tabs and static hall metadata ----------------------------------
+
 enum ActionId : std::uint8_t
 {
     kActNone = 0,
@@ -186,6 +188,8 @@ constexpr std::array<RoomInfo, static_cast<std::size_t>(DevRoomRoom::Count)> kRo
 
 constexpr std::array<int, 5> kRoomCol = {1, 1, 2, 1, 0};
 constexpr std::array<int, 5> kRoomRow = {1, 0, 1, 2, 1};
+
+// ---- Shared UI helpers --------------------------------------------------------
 
 std::string Lower(std::string_view text)
 {
@@ -388,6 +392,8 @@ bool ResolveExtension(const machine::DevRoom& svc, int provider_index, int recor
     record = {};
     return extension.record(extension.context, record_index, record);
 }
+
+// ---- Row catalogs, search and filtering --------------------------------------
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void AppendExtensionRows(DevRoomState& st, const machine::DevRoom& svc)
@@ -794,6 +800,8 @@ void AddAction(DevRoomState& st, int id, std::string label, bool choice = false,
     st.actions.push_back(std::move(action));
 }
 
+// ---- Selection details and action rows ---------------------------------------
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
 {
@@ -1052,6 +1060,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
             }
             st.details.emplace_back("Heal restores every saved and active member's HP/AP.");
             AddAction(st, kActHealParty, "Heal party");
+            AddAction(st, kActRefillPartyAp, "Refill party AP");
             AddAction(st, kActMaxZenny, "Max zenny");
             AddAction(st, kActUnlockGenes, "Unlock all genes");
             break;
@@ -1287,6 +1296,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
                                                  diag.in_world_room ? "inside" : "outside"));
                 st.details.emplace_back(
                     "Teleport into the plus-shaped den and walk its five halls.");
+                st.details.emplace_back("Step off the pale cream hub pad and back on to return.");
                 if (diag.in_world_room)
                 {
                     AddAction(st, kActExitWorldRoom, "Return to previous area");
@@ -1388,6 +1398,8 @@ void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
     st.action_cursor =
         std::clamp(action_cursor, 0, std::max(0, static_cast<int>(st.actions.size()) - 1));
 }
+
+// ---- Action execution and result messages ------------------------------------
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 std::string ActionSuccessMessage(int action_id, const DevRoomRow& row, const machine::DevRoom& svc)
@@ -1811,6 +1823,8 @@ ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const 
     overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
     return ActionResult::Failed;
 }
+
+// ---- Overlay drawing ----------------------------------------------------------
 
 // NOLINTBEGIN(readability-magic-numbers, readability-math-missing-parentheses)
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
@@ -2438,6 +2452,8 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
 
 } // namespace
 
+// ---- State bootstrap and scrolling -------------------------------------------
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 void DevRoomInitState(DevRoomState& st, const machine::DevRoom& svc)
 {
@@ -2534,6 +2550,8 @@ void DevRoomScroll(DevRoomState& st, const machine::DevRoom& svc, int delta)
     KeepCursorVisible(st);
     RefreshSelection(st, svc);
 }
+
+// ---- Input handling -----------------------------------------------------------
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
@@ -2824,6 +2842,8 @@ bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_
     return false;
 }
 
+// ---- Public overlay render ---------------------------------------------------
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
                  const Keybindings& bindings, const theme::UITheme& ui_theme)
@@ -2886,6 +2906,8 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
 // NOLINTEND(readability-magic-numbers, readability-math-missing-parentheses)
 
 } // namespace engine::ui
+
+// ---- Overlay entry and mode integration ---------------------------------------
 
 namespace engine::overlay_detail
 {
