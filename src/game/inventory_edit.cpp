@@ -108,7 +108,7 @@ int AddInventoryItem(InventoryStorage& storage, int empty_slot, int item, int co
 }
 } // namespace
 
-extern "C" int Bof3InventoryEdit(int category, int item, int count)
+extern "C" int InventoryEdit(int category, int item, int count)
 {
     if (!ValidInventoryRequest(category, item, count))
     {

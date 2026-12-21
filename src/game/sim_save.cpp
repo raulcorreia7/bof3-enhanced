@@ -46,7 +46,7 @@ enum
     kSampleItemModulo = 64
 };
 
-void Bof3SimApplyCharacterLevels(int level)
+void SimApplyCharacterLevels(int level)
 {
     u8 clamped;
     int is_max;
@@ -97,7 +97,7 @@ void Bof3SimApplyCharacterLevels(int level)
     }
 }
 
-void Bof3SimApplyParty(const u8* party, size_t count)
+void SimApplyParty(const u8* party, size_t count)
 {
     int row;
     size_t slot;
@@ -119,14 +119,14 @@ void Bof3SimApplyParty(const u8* party, size_t count)
     }
 }
 
-void Bof3SimClearInventory(void)
+void SimClearInventory(void)
 {
     memset(g_SaveData.inventory_ids, 0, sizeof(g_SaveData.inventory_ids));
     memset(g_SaveData.inventory_counts, 0, sizeof(g_SaveData.inventory_counts));
     memset(g_SaveData.vital_item_ids, 0, sizeof(g_SaveData.vital_item_ids));
 }
 
-void Bof3SimFillInventory(void)
+void SimFillInventory(void)
 {
     int cat;
     int slot;
@@ -146,12 +146,12 @@ void Bof3SimFillInventory(void)
     }
 }
 
-void Bof3SimSetZenny(u32 zenny)
+void SimSetZenny(u32 zenny)
 {
     g_SaveData.zenny = zenny > (u32)kMaxZenny ? (u32)kMaxZenny : zenny;
 }
 
-void Bof3SimApplyMaxCounters(void)
+void SimApplyMaxCounters(void)
 {
     g_SaveData.play_clock.hours = kMaxClockHours;
     g_SaveData.play_clock.minutes = kMaxClockMinSec;
@@ -164,7 +164,7 @@ void Bof3SimApplyMaxCounters(void)
     g_SaveData.fishing_sessions = kMaxCounter;
 }
 
-void Bof3SimApplyMagic(int magic)
+void SimApplyMagic(int magic)
 {
     u32 id = (u32)magic;
     u32 word = id / (u32)kLearnedAbilityWordBits;
@@ -177,34 +177,34 @@ void Bof3SimApplyMagic(int magic)
     g_SaveData.characters[0].abilities.healing[0] = (u8)id;
 }
 
-void Bof3SimSetScenario(int scenario)
+void SimSetScenario(int scenario)
 {
     g_ScenarioState.scenario_id = (s8)scenario;
     g_ScenarioState.flags_01 = 0U;
     g_ScenarioState.mode = 0U;
 }
 
-void Bof3SimSetGameRequest(u8 request)
+void SimSetGameRequest(u8 request)
 {
     g_GameRequest = request;
 }
 
-void Bof3SimRequestArea(uint16_t area, int32_t x, int32_t y, uint8_t facing)
+void SimRequestArea(uint16_t area, int32_t x, int32_t y, uint8_t facing)
 {
     Game_RequestAreaChange(area, (u32)x, (u32)y, facing);
-    Bof3SimSetGameRequest(GAME_REQUEST_AREA_CHANGE);
+    SimSetGameRequest(GAME_REQUEST_AREA_CHANGE);
 }
 
-void Bof3SimStartBattle(uint32_t group)
+void SimStartBattle(uint32_t group)
 {
-    Game_BattleStartEncounter(kBof3SimDefaultCoord, kBof3SimDefaultCoord, (s32)group);
+    Game_BattleStartEncounter(kSimDefaultCoord, kSimDefaultCoord, (s32)group);
     if (group > 0U)
     {
         Game_BattleStartScripted((u8)group);
     }
 }
 
-void Bof3SimSetVideoMode(int pal)
+void SimSetVideoMode(int pal)
 {
     (void)SetVideoMode(pal ? MODE_PAL : MODE_NTSC);
 }

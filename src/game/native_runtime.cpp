@@ -17,14 +17,14 @@
 extern "C"
 {
     void Area_RunSetupStream(std::uint8_t* script);
-    int Bof3SetupPartEndsStream(const std::uint8_t* bytes, std::size_t size, std::size_t* offset);
-    void Bof3RunContiguousSetup(std::uint8_t* script);
-    int Bof3NativeIsGpuTag(const void* base, unsigned long offset);
-    std::uint32_t* Bof3NativeEmiStepPtr(void);
-    void* Bof3NativeSeqStateA(void);
-    void* Bof3NativeSeqStateB(void);
-    unsigned long Bof3NativeSeqStride(void);
-    unsigned long Bof3NativeSeqCount(void);
+    int SetupPartEndsStream(const std::uint8_t* bytes, std::size_t size, std::size_t* offset);
+    void RunContiguousSetup(std::uint8_t* script);
+    int NativeIsGpuTag(const void* base, unsigned long offset);
+    std::uint32_t* NativeEmiStepPointer(void);
+    void* NativeSeqStateA(void);
+    void* NativeSeqStateB(void);
+    unsigned long NativeSeqStride(void);
+    unsigned long NativeSeqCount(void);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -113,7 +113,7 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
         .base_offset = static_cast<std::uint32_t>(base_offset),
         .stride = static_cast<std::uint32_t>(stride),
         .count = static_cast<std::uint32_t>(count),
-        .gpu_tag = Bof3NativeIsGpuTag(span.base, span.field_offset) != 0,
+        .gpu_tag = NativeIsGpuTag(span.base, span.field_offset) != 0,
     });
 }
 
@@ -121,9 +121,9 @@ void AppendSeqPointerSpans(std::span<const RegionIndexEntry> index,
                            std::vector<machine::StatePointerSpan>& out)
 {
     constexpr std::size_t kSeqPointerSlots = 4U;
-    const unsigned long stride = Bof3NativeSeqStride();
-    const unsigned long count = Bof3NativeSeqCount();
-    const std::array<void*, 2> bases = {Bof3NativeSeqStateA(), Bof3NativeSeqStateB()};
+    const unsigned long stride = NativeSeqStride();
+    const unsigned long count = NativeSeqCount();
+    const std::array<void*, 2> bases = {NativeSeqStateA(), NativeSeqStateB()};
     for (void* base : bases)
     {
         for (std::size_t slot = 0U; slot < kSeqPointerSlots; ++slot)
@@ -230,7 +230,7 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
     const std::uint8_t* bytes = script;
     std::size_t offset = 0;
     std::vector<std::span<const std::uint8_t>> parts;
-    while (Bof3SetupPartEndsStream(bytes, size, &offset) == 0)
+    while (SetupPartEndsStream(bytes, size, &offset) == 0)
     {
         if (rest.empty())
         {
@@ -265,7 +265,7 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
         }
         script = joined.data();
     }
-    Bof3RunContiguousSetup(script);
+    RunContiguousSetup(script);
     return true;
 }
 
@@ -300,7 +300,7 @@ extern "C" void Area_RunSetupStream(std::uint8_t* script)
             return;
         }
     }
-    Bof3RunContiguousSetup(script);
+    RunContiguousSetup(script);
 }
 
 std::span<const machine::ProgramImage> NativeProgramImages()
@@ -329,7 +329,7 @@ machine::OverlayRegistry::SlotHooks NativeSlotHooks()
 
 std::uint32_t* NativeEmiStepPtr()
 {
-    return Bof3NativeEmiStepPtr();
+    return NativeEmiStepPointer();
 }
 
 void NativeResetAll()

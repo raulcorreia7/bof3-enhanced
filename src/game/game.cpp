@@ -39,30 +39,30 @@ extern "C"
     extern const std::uint32_t g_EmiSlotLbas[];
     void CD_OnReady(unsigned char status, unsigned char* result);
     void CD_OnSync(int status, unsigned char* result);
-    void (*Bof3BootDrawSyncCallback())();
-    std::int32_t (*Bof3BootExceptionHandler())();
-    void (*Bof3XaSyncCallback())(unsigned char, unsigned char*);
+    void (*BootDrawSyncCallback())();
+    std::int32_t (*BootExceptionHandler())();
+    void (*XaSyncCallback())(unsigned char, unsigned char*);
     void NativeTextSource(std::uint32_t* file, std::uint32_t* entry);
     void SYS_Main(void);
-    const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment);
-    void Bof3MenuClip(const void* root, const void** begin, const void** end);
+    const void* WorldEnd(const void* root, FieldEnvironment* environment);
+    void MenuClip(const void* root, const void** begin, const void** end);
     void RecordSurface(const void*, const PreciseVertex*);
     const PreciseVertex* LookupSurface(const void*);
-    bool Bof3RaisedSurface(std::uint64_t name);
-    std::size_t Bof3CaptureOwners(std::uint8_t* out);
-    void Bof3RestoreOwners(const std::uint8_t* data, std::size_t bytes);
-    std::uint64_t Bof3SpriteStepKey(const void* packet, bool* mirror);
-    std::uint16_t Bof3ItemIconKey(const void* packet);
-    std::uint64_t Bof3FieldOwner(const void* packet, const std::int16_t** anchor);
+    bool RaisedSurface(std::uint64_t name);
+    std::size_t CaptureOwners(std::uint8_t* out);
+    void RestoreOwners(const std::uint8_t* data, std::size_t bytes);
+    std::uint64_t SpriteStepPacketKey(const void* packet, bool* mirror);
+    std::uint16_t ItemIconPacketKey(const void* packet);
+    std::uint64_t FieldOwnerLookup(const void* packet, const std::int16_t** anchor);
 #ifdef ENHANCED_RETROACHIEVEMENTS
-    std::uint16_t Bof3ObservedArea(void);
+    std::uint16_t ObservedArea(void);
 #endif
-    int Bof3NativeHasResumeSites(void);
-    std::int32_t Bof3ResumeGameLoop(void);
-    int Bof3OpenCardSave(void);
-    int Bof3CardSaveReadiness(void);
-    int Bof3IsTitleLoad(std::uint8_t site);
-    void Bof3BattleHealth(std::uint32_t* current, std::uint32_t* maximum);
+    int NativeHasResumeSites(void);
+    std::int32_t ResumeGameLoop(void);
+    int OpenCardSaveNative(void);
+    int NativeCardSaveReadiness(void);
+    int IsTitleLoad(std::uint8_t site);
+    void BattleHealthRead(std::uint32_t* current, std::uint32_t* maximum);
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -82,12 +82,12 @@ alignas(psx::kArenaAlign) std::array<std::uint8_t, kScratchpadBackingBytes> s_ps
 
 void RegisterBootCallbacks()
 {
-    psx::RegisterAllowedDrawSyncCallback(Bof3BootDrawSyncCallback());
-    psx::EventKernel::RegisterAllowedEventHandler(Bof3BootExceptionHandler());
+    psx::RegisterAllowedDrawSyncCallback(BootDrawSyncCallback());
+    psx::EventKernel::RegisterAllowedEventHandler(BootExceptionHandler());
     psx::CdDrive::RegisterAllowedCallback(&CD_OnReady);
     psx::CdDrive::RegisterAllowedCallback(
         reinterpret_cast<psx::CdDrive::CallbackFn>(reinterpret_cast<void (*)()>(&CD_OnSync)));
-    psx::CdDrive::RegisterAllowedCallback(Bof3XaSyncCallback());
+    psx::CdDrive::RegisterAllowedCallback(XaSyncCallback());
 }
 
 game::EmiLoaderBindings BuildEmiBindings() noexcept
@@ -156,17 +156,17 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
             DataTables_Apply(game::InstalledModHost(), DataTables_Find(table.row));
         }
     }
-    psx::SetOrderingTableClip(&Bof3MenuClip);
-    psx::SetOrderingTableWorldEnd(&Bof3WorldEnd);
+    psx::SetOrderingTableClip(&MenuClip);
+    psx::SetOrderingTableWorldEnd(&WorldEnd);
     psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
     const psx::SceneOwnerHooks owners{
-        .raised = &Bof3RaisedSurface,
-        .capture = &Bof3CaptureOwners,
-        .restore = &Bof3RestoreOwners,
-        .item_key = &Bof3ItemIconKey,
-        .sprite_key = &Bof3SpriteStepKey,
+        .raised = &RaisedSurface,
+        .capture = &CaptureOwners,
+        .restore = &RestoreOwners,
+        .item_key = &ItemIconPacketKey,
+        .sprite_key = &SpriteStepPacketKey,
     };
-    psx::SetPrimitiveOwner(&Bof3FieldOwner, owners);
+    psx::SetPrimitiveOwner(&FieldOwnerLookup, owners);
     overlays.SetSlotHooks(NativeSlotHooks());
     return game::InstallEmiLoader(overlays, disc, BuildEmiBindings()) && InstallFieldAssets(disc);
 }
@@ -185,13 +185,13 @@ machine::CardSaveReadiness ReadCardSaveReadiness()
     {
         return machine::CardSaveReadiness::Unavailable;
     }
-    return static_cast<machine::CardSaveReadiness>(Bof3CardSaveReadiness());
+    return static_cast<machine::CardSaveReadiness>(NativeCardSaveReadiness());
 }
 
 bool OpenCardSave()
 {
     const auto sites = psx::CurrentResumeSites();
-    return sites && psx::IsGameLoopSites(*sites) && Bof3OpenCardSave() != 0;
+    return sites && psx::IsGameLoopSites(*sites) && OpenCardSaveNative() != 0;
 }
 
 const machine::Game& GameDescriptor()
@@ -206,7 +206,7 @@ const machine::Game& GameDescriptor()
         .catalog = {kSerial, kDiscCatalog},
         .config_name = "bof3",
         .is_pal = false,
-        .has_resume_sites = Bof3NativeHasResumeSites() != 0,
+        .has_resume_sites = NativeHasResumeSites() != 0,
         .logo_exe_path = "LOGO/LOGO.EXE",
         .logo_movie_path = "LOGO/CAPCOM30.STR",
         .logo_movie_sectors = kLogoMovieSectors,
@@ -218,25 +218,25 @@ const machine::Game& GameDescriptor()
         .resident_pointers = NativePointerSpans(),
         .on_boot = &OnBoot,
         .main = &RunMain,
-        .resume_game_loop = &Bof3ResumeGameLoop,
+        .resume_game_loop = &ResumeGameLoop,
         .open_card_save = &OpenCardSave,
         .card_save_readiness = &ReadCardSaveReadiness,
 
 #ifdef ENHANCED_RETROACHIEVEMENTS
-        .read_area = &Bof3ObservedArea,
+        .read_area = &ObservedArea,
 #endif
         .set_item_rollback_fix = &SetItemRollbackFix,
         .loading_title =
             []()
         {
             const auto sites = psx::CurrentResumeSites();
-            return sites && std::ranges::any_of(*sites, Bof3IsTitleLoad);
+            return sites && std::ranges::any_of(*sites, IsTitleLoad);
         },
         .read_battle_health =
             []()
         {
             machine::BattleHealth health;
-            Bof3BattleHealth(&health.current, &health.maximum);
+            BattleHealthRead(&health.current, &health.maximum);
             return health;
         },
         .set_vanilla_mode = &SetVanillaMode,

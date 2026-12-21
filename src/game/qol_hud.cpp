@@ -55,12 +55,12 @@ static const char* const kDesertCompassNames[kDesertCompassCount] = {
     "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW",
 };
 
-void Bof3QolSetDesertCompass(int enabled)
+void QolSetDesertCompass(int enabled)
 {
     s_desert_compass_enabled = enabled != 0 ? 1 : 0;
 }
 
-int Bof3QolDesertCompassEnabled(void)
+int QolDesertCompassEnabled(void)
 {
     return s_desert_compass_enabled;
 }
@@ -71,13 +71,13 @@ constexpr int kCompassAngleRound = 0x80;
 constexpr unsigned kTileCoordShift = 24U;
 constexpr unsigned kDesertOasisClearedBit = 4U;
 
-const char* Bof3QolCompassName(int dir_idx)
+const char* QolCompassName(int dir_idx)
 {
     return kDesertCompassNames[dir_idx & kCompassDirMask];
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-const char* Bof3QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared)
+const char* QolDesertTargetHint(int tile_x, int tile_y, int oasis_cleared)
 {
     const int target_x = oasis_cleared ? kDesertReturnOasisX : kDesertOasisTargetX;
     const int target_y = oasis_cleared ? kDesertReturnOasisY : kDesertOasisTargetY;
@@ -138,7 +138,7 @@ static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
+int QolReadBattleInspect(QolBattleInspect* out)
 {
     int has_battle;
     int live_battlers;
@@ -156,10 +156,10 @@ int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
         return 0;
     }
     out->in_battle = 1;
-    for (slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kBof3QolEnemyMax; ++slot)
+    for (slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax; ++slot)
     {
         const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
-        Bof3QolEnemyRow* row;
+        QolEnemyRow* row;
         if (!enemy->header.flags || enemy->stats.max_hp == 0)
         {
             continue;
@@ -186,7 +186,7 @@ int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
     return out->enemy_count > 0 ? 1 : 0;
 }
 
-int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
+int QolReadFieldTelemetry(QolFieldTelemetry* out)
 {
     if (out == nullptr)
     {
@@ -223,7 +223,7 @@ int Bof3QolReadFieldTelemetry(Bof3QolFieldTelemetry* out)
     return 1;
 }
 
-int Bof3QolReadCompletion(Bof3QolCompletion* out)
+int QolReadCompletion(QolCompletion* out)
 {
     unsigned i;
     if (out == nullptr)
@@ -263,7 +263,7 @@ static uint8_t s_master_lessons[MASTER_COUNT][MASTER_SKILL_COUNT][2];
 static int s_master_lessons_ready;
 static uint32_t s_master_alerted[CHAR_INDEX_COUNT][ARRAY_COUNT(g_SaveData.learned_abilities)];
 
-int Bof3QolSetMasterLessons(const uint8_t* rows, size_t size)
+int QolSetMasterLessons(const uint8_t* rows, size_t size)
 {
     s_master_lessons_ready = rows != nullptr && size == sizeof(s_master_lessons);
     if (s_master_lessons_ready)
@@ -281,7 +281,7 @@ static int TeachesSkills(u8 master)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out)
+int QolPollMasterAlert(QolMasterAlert* out)
 {
     if (!s_master_lessons_ready || out == nullptr)
     {
@@ -322,7 +322,7 @@ int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out)
     return 0;
 }
 
-void Bof3QolResetTelemetry(void)
+void QolResetTelemetry(void)
 {
     memset(s_master_alerted, 0, sizeof(s_master_alerted));
     s_desert_compass_enabled = 0;
@@ -331,41 +331,41 @@ void Bof3QolResetTelemetry(void)
 /* The info panel: each enemy's HP, steal and drop in battle; encounter danger and desert water on
  * the field. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int Bof3QolFormatPanel(char lines[kBof3QolPanelLines][kBof3QolPanelLineBytes])
+int QolFormatPanel(char lines[kQolPanelLines][kQolPanelLineBytes])
 {
-    Bof3QolBattleInspect battle;
-    Bof3QolFieldTelemetry field;
+    QolBattleInspect battle;
+    QolFieldTelemetry field;
     int count = 0;
-    if (Bof3QolReadBattleInspect(&battle))
+    if (QolReadBattleInspect(&battle))
     {
-        for (int i = 0; i < battle.enemy_count && count < kBof3QolPanelLines; ++i)
+        for (int i = 0; i < battle.enemy_count && count < kQolPanelLines; ++i)
         {
-            const Bof3QolEnemyRow* e = &battle.enemies[i];
-            snprintf(lines[count++], kBof3QolPanelLineBytes, "%s %d/%d  Steal %s  Drop %s", e->name,
+            const QolEnemyRow* e = &battle.enemies[i];
+            snprintf(lines[count++], kQolPanelLineBytes, "%s %d/%d  Steal %s  Drop %s", e->name,
                      e->hp, e->max_hp, e->has_steal ? e->steal_item : "-",
                      e->has_drop ? e->drop_item : "-");
         }
         return count;
     }
-    if (!Bof3QolReadFieldTelemetry(&field))
+    if (!QolReadFieldTelemetry(&field))
     {
         return 0;
     }
-    snprintf(lines[count++], kBof3QolPanelLineBytes, "Encounter %d/%d", field.encounter_steps,
+    snprintf(lines[count++], kQolPanelLineBytes, "Encounter %d/%d", field.encounter_steps,
              field.encounter_threshold);
     if (field.in_desert)
     {
-        snprintf(lines[count++], kBof3QolPanelLineBytes, "Water %d/%d  Day %d %s",
-                 field.desert_water, field.desert_water_max, field.desert_days + 1,
+        snprintf(lines[count++], kQolPanelLineBytes, "Water %d/%d  Day %d %s", field.desert_water,
+                 field.desert_water_max, field.desert_days + 1,
                  field.desert_night ? "night" : "day");
-        if (s_desert_compass_enabled && count + 1 < kBof3QolPanelLines)
+        if (s_desert_compass_enabled && count + 1 < kQolPanelLines)
         {
-            snprintf(lines[count++], kBof3QolPanelLineBytes, "Compass: %s  Go %s  (%d,%d)",
-                     Bof3QolCompassName(field.desert_heading_idx),
-                     Bof3QolDesertTargetHint(field.desert_tile_x, field.desert_tile_y,
-                                             field.desert_oasis_cleared),
+            snprintf(lines[count++], kQolPanelLineBytes, "Compass: %s  Go %s  (%d,%d)",
+                     QolCompassName(field.desert_heading_idx),
+                     QolDesertTargetHint(field.desert_tile_x, field.desert_tile_y,
+                                         field.desert_oasis_cleared),
                      field.desert_tile_x, field.desert_tile_y);
-            snprintf(lines[count++], kBof3QolPanelLineBytes,
+            snprintf(lines[count++], kQolPanelLineBytes,
                      "Route: N (red star gone) -> E 2 nights -> N (Oasis)");
         }
     }

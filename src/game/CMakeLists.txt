@@ -249,14 +249,14 @@ endif()
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_setup_script.c"
     TARGET_DIRECTORY ${_bof3_native_game_target}
-    APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=Bof3RunContiguousSetup
+    APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=RunContiguousSetup
 )
 
 # The START menu submits its wallpaper before sliding the task panels into view.
 set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+state+mode+game_frame.c"
     TARGET_DIRECTORY ${_bof3_native_game_target}
-    APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=Bof3UpdatePanelTasks
+    APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=UpdatePanelTasks
 )
 
 # Item labels retain the record pointer after their shared category sprite is queued.
@@ -267,8 +267,8 @@ set_property(
         "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
     TARGET_DIRECTORY ${_bof3_native_game_target}
     APPEND PROPERTY COMPILE_DEFINITIONS
-        Item_GetRecord=Bof3ItemLabelRecord
-        UI_TextDraw=Bof3DrawItemLabel
+        Item_GetRecord=ItemLabelRecord
+        UI_TextDraw=DrawItemLabel
 )
 
 # Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
@@ -276,8 +276,8 @@ set_property(
     SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"
     TARGET_DIRECTORY ${_bof3_native_game_target}
     APPEND PROPERTY COMPILE_DEFINITIONS
-        Area_RunWalk=Bof3RetailAreaRunWalk
-        Area_SetWalkVelocity=Bof3RetailAreaSetWalkVelocity
+        Area_RunWalk=RetailAreaRunWalk
+        Area_SetWalkVelocity=RetailAreaSetWalkVelocity
 )
 
 # Expose the three static decomp callbacks to the snapshot allowlist without editing decomp.
@@ -289,13 +289,13 @@ file(
     CONFIGURE
     OUTPUT "${_boot_wrapper}"
     CONTENT
-        "#include \"engine+sys+boot+boot.c\"\nvoid (*Bof3BootDrawSyncCallback(void))(void) { return SYS_CaptureDrawTime; }\nint32_t (*Bof3BootExceptionHandler(void))(void) { return (int32_t (*)(void))(void (*)(void))SYS_ShowException; }\n"
+        "#include \"engine+sys+boot+boot.c\"\nvoid (*BootDrawSyncCallback(void))(void) { return SYS_CaptureDrawTime; }\nint32_t (*BootExceptionHandler(void))(void) { return (int32_t (*)(void))(void (*)(void))SYS_ShowException; }\n"
 )
 file(
     CONFIGURE
     OUTPUT "${_xa_wrapper}"
     CONTENT
-        "#include \"engine+sound+xa+xa.c\"\nvoid (*Bof3XaSyncCallback(void))(unsigned char, unsigned char*) { return (void (*)(unsigned char, unsigned char*))(void (*)(void))SND_XASetSyncResult; }\n"
+        "#include \"engine+sound+xa+xa.c\"\nvoid (*XaSyncCallback(void))(unsigned char, unsigned char*) { return (void (*)(unsigned char, unsigned char*))(void (*)(void))SND_XASetSyncResult; }\n"
 )
 foreach(_native_target IN ITEMS native_game native_game_widescreen)
     if(TARGET ${_native_target})

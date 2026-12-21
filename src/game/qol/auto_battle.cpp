@@ -59,7 +59,7 @@ static void PrepareGroupHitSound()
 // BOSS001 clears its temporary dragon flag only for Whelp Breath. A
 // substituted spell can end the encounter or knock out the caster first.
 // Neither case should restore Whelp from an empty Accession template.
-void Bof3PrepareWhelpBattle(void)
+void PrepareWhelpBattle(void)
 {
     if (g_GameMode != GAME_MODE_BATTLE || g_Battle.encounter != BATTLE_ENC_GARY_MOGU ||
         g_Battle.party_count != 1)
@@ -82,7 +82,7 @@ void Bof3PrepareWhelpBattle(void)
     }
 }
 
-bool Bof3AtBattleEntrance(void)
+bool AtBattleEntrance(void)
 {
     return g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate <= kBattleUpdateStep &&
            g_Battle.phase.mode == BATTLE_MODE_ENTRANCE;
@@ -103,20 +103,20 @@ static bool FirstCommandMenu()
            g_UIPanelTasks[0].active == 0;
 }
 
-unsigned Bof3CommandRound(void)
+unsigned CommandRound(void)
 {
     return FirstCommandMenu() ? g_Battle.round : 0;
 }
 
-bool Bof3CanAutoBattle(void)
+bool CanAutoBattle(void)
 {
     return FirstCommandMenu() && BATTLE_IS_RANDOM();
 }
 
-bool Bof3StartAutoBattle(void)
+bool StartAutoBattle(void)
 {
-    if (!Bof3CanAutoBattle() || g_PadStates[0].held || g_PadStates[0].pressed ||
-        g_Battle.panel_slot || g_Battle.selection || g_Battle.cursor.panel_entry)
+    if (!CanAutoBattle() || g_PadStates[0].held || g_PadStates[0].pressed || g_Battle.panel_slot ||
+        g_Battle.selection || g_Battle.cursor.panel_entry)
     {
         return false;
     }
@@ -132,9 +132,9 @@ bool Bof3StartAutoBattle(void)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-bool Bof3FortifyEncounter(unsigned percent)
+bool FortifyEncounter(unsigned percent)
 {
-    if (!Bof3CanAutoBattle() || g_Battle.round != 1 || g_Battle.boss_flags ||
+    if (!CanAutoBattle() || g_Battle.round != 1 || g_Battle.boss_flags ||
         g_Battle.enemy_count > ENCOUNTER_ENEMY_COUNT || percent == 0)
     {
         return false;

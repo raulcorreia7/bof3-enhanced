@@ -24,8 +24,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-void Bof3ApplyMessageSpeed(int multiplier);
-void Bof3CheatsReset(void);
+void ApplyMessageSpeed(int multiplier);
+void CheatsReset(void);
 
 BattleState g_Battle;
 EnemyBattler g_BattleEnemyBattlers[8];
@@ -79,13 +79,13 @@ void Game_UpdatePostBattleProgress(void)
 
 static int TestVictory(void)
 {
-    Bof3Victory win = {0};
+    VictoryState win = {0};
     g_Battle.phase.mode = BATTLE_MODE_RESULT;
     g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
     g_Battle.outcome.reward_exp = 15;
-    Bof3CheatSetRewards(1, 1);
+    CheatSetRewards(1, 1);
     CHECK(g_Battle.outcome.reward_exp == 15);
-    CHECK(!Bof3CheatReadVictory(&win));
+    CHECK(!CheatReadVictory(&win));
     g_Battle.outcome.result = BATTLE_RESULT_VICTORY;
     g_Battle.encounter = 7;
     g_Battle.turn_count = 7;
@@ -99,10 +99,10 @@ static int TestVictory(void)
     g_Game.members[1].chr.stats.max_hp = 10;
     g_Game.members[2].chr.hp = 0;
     g_Game.members[2].chr.stats.max_hp = 10;
-    CHECK(Bof3CheatReadVictory(0) && Bof3CheatReadVictory(&win));
+    CHECK(CheatReadVictory(0) && CheatReadVictory(&win));
     CHECK(win.area == 42 && win.encounter == 7 && win.turns == 3 && win.battle_count == 12);
     CHECK(win.wounded == 1 && win.fallen == 1);
-    Bof3CheatSetRewards(99, 75);
+    CheatSetRewards(99, 75);
     CHECK(g_Battle.outcome.reward_exp == 99 && g_Battle.outcome.reward_zenny == 75);
     CHECK(g_Game.members[0].chr.hp == 5 && g_Game.members[2].chr.hp == 0);
     return 0;
@@ -959,41 +959,41 @@ int main(void)
     g_UIMessageState.cursor = &s_script;
     g_UIMessageState.state = kTick;
     g_UIMessageState.count = 6;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     CHECK(g_UIMessageState.count == 6);
-    Bof3ApplyMessageSpeed(2);
+    ApplyMessageSpeed(2);
     CHECK(g_UIMessageState.count == 5);
-    Bof3ApplyMessageSpeed(4);
+    ApplyMessageSpeed(4);
     CHECK(g_UIMessageState.count == 2);
 
     g_UIMessageState.state = kRun;
     s_next_state = kPage;
-    Bof3ApplyMessageSpeed(4);
+    ApplyMessageSpeed(4);
     CHECK(s_script_calls == 1 && g_UIMessageState.state == kPage);
     CHECK((g_UIMessageState.flags & FRONTEND_FLAG_ADVANCE_REQUEST) == 0);
-    Bof3ApplyMessageSpeed(0);
+    ApplyMessageSpeed(0);
     CHECK((g_UIMessageState.flags & FRONTEND_FLAG_ADVANCE_REQUEST) != 0);
 
     g_UIMessageState.state = kRun;
     s_next_state = kChoiceTimer;
     g_UIMessageState.count = 9;
-    Bof3ApplyMessageSpeed(0);
+    ApplyMessageSpeed(0);
     CHECK(s_script_calls == 2 && g_UIMessageState.state == kChoiceTimer);
     CHECK((g_UIMessageState.flags & FRONTEND_FLAG_ADVANCE_REQUEST) == 0);
     CHECK(g_UIMessageState.count == 9);
     g_UIMessageState.state = kChoice;
-    Bof3ApplyMessageSpeed(4);
-    Bof3ApplyMessageSpeed(0);
+    ApplyMessageSpeed(4);
+    ApplyMessageSpeed(0);
     CHECK(s_script_calls == 2 && g_UIMessageState.state == kChoice);
 
     g_UIPanelTasks[0].mode = 1;
     g_UIMessageState.state = kRun;
-    Bof3ApplyMessageSpeed(0);
+    ApplyMessageSpeed(0);
     CHECK(s_script_calls == 2 && g_SaveData.message_speed == 2);
     CHECK(TestVictory() == 0);
-    Bof3CheatsReset();
+    CheatsReset();
     g_UIMessageState.flags |= FRONTEND_FLAG_ADVANCE_REQUEST;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     CHECK((g_UIMessageState.flags & FRONTEND_FLAG_ADVANCE_REQUEST) != 0);
 
     // A press during reveal completes the current page instead of being ignored;
@@ -1005,24 +1005,24 @@ int main(void)
     g_UIMessageState.state = kTick;
     g_UIMessageState.count = 6;
     g_PadStates[0].pressed = 0;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     CHECK(g_UIMessageState.state == kTick && g_UIMessageState.count == 6);
     g_PadStates[0].pressed = 1;
     s_script_calls = 0;
     s_next_state = kPage;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     CHECK(s_script_calls == 1 && g_UIMessageState.state == kPage);
     g_PadStates[0].pressed = 0;
     g_UIMessageState.state = kPage;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     g_UIMessageState.state = kTick;
     g_UIMessageState.count = 6;
     g_PadStates[0].pressed = 1;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     CHECK(s_script_calls == 1 && g_UIMessageState.state == kTick);
     g_PadStates[0].pressed = 1;
     s_next_state = kPage;
-    Bof3ApplyMessageSpeed(1);
+    ApplyMessageSpeed(1);
     CHECK(s_script_calls == 2 && g_UIMessageState.state == kPage);
     g_PadStates[0].pressed = 0;
     g_UIPanelTasks[0].mode = 1;

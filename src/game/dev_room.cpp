@@ -1519,7 +1519,7 @@ bool DevRoomItem(int category, int id, machine::DevRoomItem& out)
     out = {};
     out.category = category;
     out.id = id;
-    int count = Bof3InventoryEdit(category, id, -1);
+    int count = InventoryEdit(category, id, -1);
     count = std::max(count, 0);
     out.count = count;
     DecodeItemName(category, id, out.name, sizeof(out.name));
@@ -1661,7 +1661,7 @@ bool DevRoomGiveItem(int category, int item, int count)
     {
         return false;
     }
-    return Bof3InventoryEdit(category, item, count) >= 0;
+    return InventoryEdit(category, item, count) >= 0;
 }
 
 bool DevRoomGiveAllItems()
@@ -1672,7 +1672,7 @@ bool DevRoomGiveAllItems()
         for (int id = 1; id < limit; ++id)
         {
             const int count = category == ITEM_CATEGORY_VITAL ? 1 : 255;
-            if (Bof3InventoryEdit(category, id, count) < 0)
+            if (InventoryEdit(category, id, count) < 0)
             {
                 return false;
             }
@@ -1759,7 +1759,7 @@ bool DevRoomSetLevel(int character_index, int level)
     {
         return false;
     }
-    return Bof3PartyEditorSetLevel(character_index, level) != 0;
+    return PartyEditorSetLevel(character_index, level) != 0;
 }
 
 bool DevRoomJoinCharacter(int character_index)
@@ -1816,7 +1816,7 @@ bool DevRoomRefillPartyAp()
 
 bool DevRoomMaxZenny()
 {
-    Bof3PartyEditorWriteZenny(kDevZennyMax);
+    PartyEditorWriteZenny(kDevZennyMax);
     return true;
 }
 
@@ -1953,7 +1953,7 @@ bool DevRoomGiveShopStock(int shop)
             continue;
         }
         const int amount = category == ITEM_CATEGORY_VITAL ? 1 : ITEM_STACK_MAX;
-        if (Bof3InventoryEdit(category, id, amount) < 0)
+        if (InventoryEdit(category, id, amount) < 0)
         {
             return false;
         }
@@ -2002,12 +2002,12 @@ bool DevRoomSetMaster(int character_index, int master_id)
     {
         return false;
     }
-    Bof3PartyEditorSnapshot snapshot{};
-    if (Bof3PartyEditorRead(character_index, &snapshot) == 0)
+    PartyEditorSnapshot snapshot{};
+    if (PartyEditorRead(character_index, &snapshot) == 0)
     {
         return false;
     }
-    Bof3PartyEditorEdit edit{};
+    PartyEditorEdit edit{};
     edit.base_hp = snapshot.base_hp;
     edit.base_ap = snapshot.base_ap;
     edit.base_power = snapshot.base_power;
@@ -2016,7 +2016,7 @@ bool DevRoomSetMaster(int character_index, int master_id)
     edit.base_intelligence = snapshot.base_intelligence;
     edit.master_id = master_id;
     edit.master_level = snapshot.level;
-    return Bof3PartyEditorWrite(character_index, &edit) != 0;
+    return PartyEditorWrite(character_index, &edit) != 0;
 }
 
 bool DevRoomLearnMasterSkills(int character_index, int master_id)
@@ -2041,7 +2041,7 @@ bool DevRoomLearnMasterSkills(int character_index, int master_id)
 
 int DevRoomZenny()
 {
-    return (int)Bof3PartyEditorReadZenny();
+    return (int)PartyEditorReadZenny();
 }
 
 int WrapCycle(int value, int delta, int count)
@@ -2640,7 +2640,7 @@ machine::DevRoom DevRoomServices()
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void Bof3DevRoomTick()
+void DevRoomTick()
 {
     if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaId) &&
         FieldIdle() && g_AreaMapBundle.width == kDevWorldMapWidth &&
