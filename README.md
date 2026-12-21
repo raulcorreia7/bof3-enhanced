@@ -41,7 +41,7 @@ retrieved 2026-12-19.)
    update it in one line (re-run the same line to update the binaries):
 
    ```sh
-   # Linux x64/arm64, macOS x64/arm64
+   # Linux x64, macOS arm64, Windows x86/x64
    curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
    ```
 
@@ -121,8 +121,10 @@ To play, you need your USA disc and an Enhanced archive for Linux, macOS or Wind
 [player guide](docs/play.md) covers startup problems.
 
 To build, you need CMake 3.28+, Ninja, a C++23 compiler (GCC, Clang or MinGW-w64), Python with
-PyYAML and, on Linux, the SDL3 development headers. Run `make doctor` to check your host.
-[Building](docs/building.md#requirements) lists every package and option.
+PyYAML and, on Linux, the SDL3 development headers. Run `make doctor` to check your host. Current
+GCC 16.2 and Clang 23.1 toolchains and CMake 4.5 are tested; Linux release archives keep the Ubuntu
+24.04 glibc 2.39 baseline for SteamOS and Steam Deck. [Building](docs/building.md#requirements)
+lists every package and option.
 
 ## Docs
 
@@ -142,9 +144,10 @@ The tables above route each reader. These pages cover the rest of the port:
 
 This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream. The
 Classic desktop product builds from that source tree. Only the `bof3-classic-headless` runner stays
-here for cross-edition tests. Both source trees have Android build support, but the release
-workflows publish no Android APK assets. Keep the two development histories separate, bring reviewed
-Classic fixes into a topic branch here, and publish only tested artifacts to the
+here for cross-edition tests. Both source trees have Android build support, and the release
+workflows attach test-signed Android APKs (arm64-v8a and x86_64) when the Android runner is
+configured. Keep the two development histories separate, bring reviewed Classic fixes into a topic
+branch here, and publish only tested artifacts to the
 [downloads repository](https://github.com/raulcorreia7/bof3-downloads).
 
 ## License

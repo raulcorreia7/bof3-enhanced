@@ -537,7 +537,7 @@ class ReleasePackagingTest(unittest.TestCase):
             for job in build_jobs.values()
             for row in job.get("strategy", {}).get("matrix", {}).get("include", [])
         ]
-        expected = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64"]
+        expected = ["linux-x64", "windows-x86", "windows-x64", "macos-arm64"]
         self.assertCountEqual([row["target"] for row in rows], expected)
         presets = json.loads((REPO_ROOT / "CMakePresets.json").read_text())
         for group in ("configurePresets", "buildPresets", "testPresets"):

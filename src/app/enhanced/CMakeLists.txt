@@ -63,6 +63,7 @@ else()
         )
     endif()
 endif()
+bof3_strip_release(bof3-enhanced)
 
 if(
     CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
@@ -92,6 +93,7 @@ if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
         ../../launcher/main.cpp
         ../../launcher/ui/window.cpp
     )
+    bof3_strip_release(bof3-launcher)
     target_link_libraries(
         bof3-launcher
         PRIVATE
@@ -121,6 +123,7 @@ if(ENHANCED_SHARED_GAME_MODULE)
         ../../game/title/enhanced.cpp
         ../../game/module_entry.cpp
     )
+    bof3_strip_release(bof3_game_module)
     target_link_libraries(
         bof3_game_module
         PRIVATE

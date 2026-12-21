@@ -10,35 +10,42 @@ run only when their variable is set.
 - Repository-owner runs use the matching `SELF_HOSTED_*_RUNNER` variable when set and otherwise fall
   back to the GitHub-hosted runner listed below. Pull requests from forks run on hosted runners and
   never reach a self-hosted runner.
+- Linux ARM64 checks run natively on GitHub-hosted `ubuntu-26.04-arm`; Linux ARM64 releases are not
+  produced and there is no self-hosted ARM64 or emulation path.
 - `windows-msvc-wine` and the Android jobs are gated on their variable and skip when it is unset.
 - `desktop.yml` jobs run only when `DESKTOP_LINUX_RUNNER` or `DESKTOP_WINDOWS_RUNNER` is set.
 - Third-party actions stay pinned to a full commit SHA.
 
 ## Variables
 
-| Variable                         | Used by                                                                          | Hosted fallback    |
-| -------------------------------- | -------------------------------------------------------------------------------- | ------------------ |
-| `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish and Linux/Windows x64 release builds | `ubuntu-24.04`     |
-| `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux arm64 checks and release arm64 builds                                      | `ubuntu-24.04-arm` |
-| `SELF_HOSTED_WINDOWS_RUNNER`     | Native Windows MinGW check builds                                                | `windows-2025`     |
-| `SELF_HOSTED_MSVC_RUNNER`        | Windows MSVC check builds via Wine                                               | none; job skips    |
-| `SELF_HOSTED_ANDROID_RUNNER`     | Android check builds and `android.yml` APK builds                                | none; job skips    |
-| `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                   | `macos-latest`     |
-| `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                   | none; job skips    |
-| `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run                                                 | none; job skips    |
+| Variable                     | Used by                                                                          | Hosted fallback                                   |
+| ---------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `SELF_HOSTED_LINUX_RUNNER`   | Check builds, lint, release prepare/publish and Linux/Windows x64 release builds | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
+| `SELF_HOSTED_WINDOWS_RUNNER` | Native Windows MinGW check builds                                                | `windows-2025`                                    |
+| `SELF_HOSTED_MSVC_RUNNER`    | Windows MSVC check builds via Wine                                               | none; job skips                                   |
+| `SELF_HOSTED_ANDROID_RUNNER` | Android check builds and release APK builds                                      | none; job skips                                   |
+| `SELF_HOSTED_MACOS_RUNNER`   | macOS check and release builds                                                   | `macos-latest`                                    |
+| `DESKTOP_LINUX_RUNNER`       | Manual `desktop.yml` Linux run                                                   | none; job skips                                   |
+| `DESKTOP_WINDOWS_RUNNER`     | Manual `desktop.yml` Windows run                                                 | none; job skips                                   |
 
 ## Jobs
 
-| Workflow      | Runner selection                                                     | Coverage                                                  |
-| ------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android (gated), macOS | format, static checks, clang-tidy, ASan, builds and tests |
-| `release.yml` | Linux x64/Windows x64 on Linux, Linux arm64, macOS (Darwin host)     | release builds, verification, draft release               |
-| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` (gated)                                 | arm64-v8a and x86_64 APKs on tags/dispatch                |
-| `desktop.yml` | `DESKTOP_LINUX_RUNNER` and `DESKTOP_WINDOWS_RUNNER` (gated)          | manual desktop checks                                     |
+| Workflow      | Runner selection                                                                  | Coverage                                                  |
+| ------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android (gated), macOS              | format, static checks, clang-tidy, ASan, builds and tests |
+| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android gated | release builds, verification, draft release               |
+| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` (gated; called by `release.yml`)                     | arm64-v8a and x86_64 APKs on release/dispatch             |
+| `desktop.yml` | `DESKTOP_LINUX_RUNNER` and `DESKTOP_WINDOWS_RUNNER` (gated)                       | manual desktop checks                                     |
 
-The Linux x64 and arm64 images already provide CMake, Ninja, ccache, mold, Clang, GCC, Python with
-PyYAML, `uv`/`uvx`, and the Rust and documentation tools. Workflows skip `actions/setup-*`, tool
-caches and package installs when `runner.environment == 'self-hosted'`.
+The Linux x64 and arm64 images already provide CMake 4.5.2, Ninja 1.13.2, ccache 4.14.4, mold 3.0.0,
+Clang 22.1, GCC 14.2, Python with PyYAML, `uv`/`uvx` 0.14.0, Rust 1.100.1 and the documentation
+tools. Workflows skip `actions/setup-*`, tool caches and package installs when
+`runner.environment == 'self-hosted'`. GitHub-hosted check jobs use `ubuntu-26.04` with GCC 15 and
+Clang 22; release jobs stay on Ubuntu 24.04 with GCC 14 so the Linux archive keeps the glibc 2.39
+baseline required by SteamOS 3.8 (glibc 2.41). Ubuntu 26.10 ships GCC 15.3/Clang 22.1 and glibc
+2.44; it was built and tested locally, but binaries linked there require `GLIBC_2.44` and cannot be
+used for the Steam Deck release. Latest compilers are for checks and local development unless the
+runtime and sysroot remain on the release baseline.
 
 ## Profile images and mounted data
 
@@ -57,6 +64,10 @@ caches and package installs when `runner.environment == 'self-hosted'`.
   `SELF_HOSTED_MACOS_RUNNER` is unset, both workflows fall back to GitHub-hosted `macos-latest` and
   build macOS natively there.
 - Android builds target arm64-v8a and x86_64.
-- Windows x64 is covered by both MinGW (native and Linux cross-compile) and MSVC via Wine.
+- Windows x64 and Windows x86 are covered by MinGW (native and Linux cross-compile) and MSVC via
+  Wine.
+- Android APKs (arm64-v8a and x86_64) are built by the reusable `android.yml` workflow during
+  releases when `SELF_HOSTED_ANDROID_RUNNER` is configured; Linux ARM64 and macOS x64 releases are
+  not produced.
 - The self-hosted runners default to 2 CPUs and 3.2 GiB of memory; macOS/Android/MSVC jobs are
   serialized by the runner provider.

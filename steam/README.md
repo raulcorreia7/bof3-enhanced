@@ -60,7 +60,24 @@ directory, so clean and offline installs do not need the repository assets; olde
 
 ## Steam Deck
 
-1. Switch to **Desktop mode**, run the installer (or copy an extracted release over).
+The Linux x64 Enhanced archive (`bof3-enhanced-<version>-linux-x64.tar.gz`) is the Steam Deck
+release. Classic, Music Player, Tools and mod packs have separate Deck-compatible Linux x64 assets;
+see [Releases](../../docs/releases.md#steam-deck). Windows, macOS, Linux arm64 and Android builds do
+not target Steam Deck.
+
+SteamOS 3.8 provides glibc 2.41. Release Linux x64 builds therefore stay on the Ubuntu 24.04 glibc
+2.39 baseline (CI installs GCC 14; checks also cover Clang 22/23 and GCC 16) and must pass
+`tools/verify_release.sh`, which rejects x86-64-v2+ ISA notes. Do not build a Steam Deck release on
+Ubuntu 26.04 (glibc 2.43) or with a rolling-distribution static runtime that raises the ISA floor.
+
+1. Switch to **Desktop mode** and run the installer, or extract the release archive into
+   `~/.local/share/bof3-enhanced`.
 1. Add the game in **Steam → Add a Non-Steam Game** and point it at
    `~/.local/share/bof3-enhanced/bof3-launcher`, or launch it from the desktop entry.
-1. Pass your US disc: `bof3-launcher "/path/Breath of Fire III (USA).cue"`, or set `BOF3_DISC`.
+1. Pass your US disc: `bof3-launcher "/path/Breath of Fire III (USA).cue"`, or set `BOF3_DISC`. The
+   first-run setup window also accepts a dropped disc file or extracted folder.
+1. Choose **Display → Look Preset → Steam Deck** (2× rendering, 16:10, nearest sampling). The
+   controller works out of the box; install optional `.pk4` packs into `mods/` (languages into
+   `languages/`) and enable them under **Gameplay → Mods** / **Language**.
+1. Update by re-running the installer or letting `bof3-launcher` update in place; restore the
+   previous install with `bash install.sh --rollback`.

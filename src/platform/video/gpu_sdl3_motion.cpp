@@ -262,7 +262,7 @@ const GpuVertex* PreviousCorner(const FieldMotion::Page& page, std::uint64_t key
     {
         return nullptr;
     }
-    auto index = page.corner_heads[key % page.corner_heads.size()];
+    auto index = page.corner_heads[static_cast<std::size_t>(key % page.corner_heads.size())];
     while (index != 0U)
     {
         const auto& corner = page.corners[index - 1U];
@@ -282,7 +282,7 @@ void TrackCorners(FieldMotion& motion, std::span<const GpuVertex> points)
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const auto key = motion.sources[i];
-        auto& head = page.corner_heads[key % page.corner_heads.size()];
+        auto& head = page.corner_heads[static_cast<std::size_t>(key % page.corner_heads.size())];
         page.corners.push_back({key, head, page.surfaces.size() - 1U, i});
         head = page.corners.size();
         const auto* previous = PreviousCorner(motion.previous, key);

@@ -298,7 +298,7 @@ public:
             m_last = tick;
             if (tick < m_ready)
             {
-                m_visible.swap(m_ring[tick % kAhead]);
+                m_visible.swap(m_ring[static_cast<std::size_t>(tick % kAhead)]);
                 m_used = tick + 1;
             }
             else
@@ -326,7 +326,7 @@ private:
             m_width = frame.width;
             m_height = frame.height;
         }
-        m_source->Exchange(m_ring[tick % kAhead]);
+        m_source->Exchange(m_ring[static_cast<std::size_t>(tick % kAhead)]);
         return true;
     }
 
