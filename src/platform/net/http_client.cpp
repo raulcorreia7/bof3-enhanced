@@ -100,7 +100,11 @@ constexpr std::array<std::string_view, 3> kRedirectHosts = {
         {
             return false;
         }
-        return IsAllowedRepoPath(path.substr(kReposPrefix.size()), "/releases/latest", true);
+        const std::string_view repo_path = path.substr(kReposPrefix.size());
+        // Stable releases use releases/latest; the prerelease channel asks for the newest
+        // releases list (`releases?per_page=1`, with the query stripped before path checks).
+        return IsAllowedRepoPath(repo_path, "/releases/latest", true) ||
+               IsAllowedRepoPath(repo_path, "/releases", true);
     }
     if (std::ranges::find(kRedirectHosts, host) != kRedirectHosts.end())
     {

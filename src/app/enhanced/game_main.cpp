@@ -6,25 +6,19 @@
 #include "console/memcard.h"
 #include "console/snapshot.h"
 
+#include "base/build_info.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/feature_flags.h"
 #include "engine/saves/save_cli.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-
-#include <optional>
-#ifdef ENGINE_MOD_STORE_HTTP
-  #include "engine/update.h"
-#endif
 #include "engine/worker.h"
 #include "platform/video/video.h"
 #include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"
-#include "platform/window/update_process.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "session.h"
@@ -36,6 +30,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -154,22 +149,7 @@ void SaveQuitSuspendState(const Session& app)
 
 void FinishSession(Session& app)
 {
-    const bool restart = app.restart_requested;
-    const bool update_applied = app.update_ui_status.applied;
-    const std::filesystem::path relaunch_exe =
-        !app.update_install_dir.empty() && !app.executable.filename().empty()
-            ? (app.update_install_dir / app.executable.filename())
-            : app.executable;
     ShutdownSession(app, 0, "the game returned");
-    if (!restart || !update_applied)
-    {
-        return;
-    }
-    std::string error;
-    if (!frontend::RelaunchDetached(relaunch_exe, app.launch_args, &error))
-    {
-        std::fprintf(stderr, "bof3-enhanced: could not relaunch updated game: %s\n", error.c_str());
-    }
 }
 
 int RunSession(Session& app, std::chrono::steady_clock::time_point started)
@@ -284,9 +264,6 @@ void ShutdownSession(Session& app, int status, const char* why)
     frontend::SetGpuRebuildCallback(nullptr, nullptr);
     app.features.DisableAll();
     app.overlay.Close();
-#ifdef ENGINE_MOD_STORE_HTTP
-    app.update_worker.reset();
-#endif
     app.machine.reset();
     app.input.Close();
     psx::SetMemCardStore(nullptr);
@@ -334,62 +311,6 @@ int PrintBuildInfo(const std::string& command)
     return 0;
 }
 
-#ifdef ENGINE_MOD_STORE_HTTP
-const char* UpdateStatusText(const UpdateCheck& check)
-{
-    if (check.update_available)
-    {
-        return "update available";
-    }
-    if (CompareVersions(check.latest_version, check.current_version) < 0)
-    {
-        return "ahead of latest release";
-    }
-    return "up to date";
-}
-
-int RunUpdateCli(const Options& options, std::string_view command)
-{
-    const UpdateCheck check = CheckForUpdate();
-    if (!check.ok)
-    {
-        std::fprintf(stderr, "%.*s: update check failed: %s\n", static_cast<int>(command.size()),
-                     command.data(), check.error.c_str());
-        return 1;
-    }
-    if (!options.download_update)
-    {
-        std::printf("%.*s %s (latest %s): %s\n", static_cast<int>(command.size()), command.data(),
-                    check.current_version.c_str(), check.latest_version.c_str(),
-                    UpdateStatusText(check));
-        if (check.update_available)
-        {
-            std::printf("asset: %s\n%s\n", check.asset_name.c_str(), check.asset_url.c_str());
-        }
-        return 0;
-    }
-    const std::filesystem::path dir =
-        options.out_dir.empty() ? std::filesystem::current_path() : options.out_dir;
-    const UpdateDownload download = DownloadUpdate(check, dir, true);
-    if (!download.ok)
-    {
-        if (!check.update_available)
-        {
-            std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
-                        download.message.c_str());
-            return 0;
-        }
-        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
-                     download.message.c_str());
-        return 1;
-    }
-    std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
-                download.message.c_str());
-    std::printf("saved: %s\n", download.path.string().c_str());
-    return 0;
-}
-#endif
-
 std::optional<int> RunInformationalCli(Session& app, const std::string& command,
                                        const machine::Game& game, TextExporter export_text)
 {
@@ -401,12 +322,6 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
     {
         return PrintBuildInfo(command);
     }
-#ifdef ENGINE_MOD_STORE_HTTP
-    if (app.options.check_update || app.options.download_update)
-    {
-        return RunUpdateCli(app.options, command);
-    }
-#endif
     if (app.options.help || app.options.help_all)
     {
         std::fputs(HelpText(app.options.help_all, game, command).c_str(), stdout);

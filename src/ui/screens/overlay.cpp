@@ -210,10 +210,6 @@ bool NeedsOverlayUI(const OverlayState& ov) noexcept
     {
         return true;
     }
-    if (overlay_detail::UpdateCardVisible(ov))
-    {
-        return true;
-    }
     if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
         !ov.cfg.initial_surface.empty() || !ov.toasts.empty() || ov.intro_fade_active ||
         ov.fast_forward_active || !ov.card_save.status_label.empty() ||
@@ -919,10 +915,6 @@ ui::NavMask SampleHeldNav(const OverlayState& ov)
 
 void HandleOverlayHotkeys(OverlayState& ov, RouterOutput router)
 {
-    if (overlay_detail::UpdateCardVisible(ov))
-    {
-        return;
-    }
     // Escape also defaults to the menu toggle. Let navigation unwind one level.
     constexpr ActionMask kMenu = ActionBit(InputAction::Menu);
     if ((ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::PocketGuide) &&
@@ -950,8 +942,7 @@ void UpdateNav(OverlayState& ov, float dt)
     {
         ov.pad_device = PadDeviceForKind(ov.cfg.input->ActivePadKind());
     }
-    if (!overlay_detail::IsInteractiveMode(ov.mode) && ov.boot_phase == BootPhase::Running &&
-        !overlay_detail::UpdateCardVisible(ov))
+    if (!overlay_detail::IsInteractiveMode(ov.mode) && ov.boot_phase == BootPhase::Running)
     {
         return;
     }
@@ -997,7 +988,6 @@ void DrawActiveOverlayLayers(OverlayState& ov)
         overlay_detail::DrawPocketGuideMode(ov);
     }
     DrawGameOverlays(ov, mode_before_menus != OverlayMode::RewindBar);
-    overlay_detail::DrawUpdateOverlay(ov);
 }
 
 void OnOverlayFrame(OverlayState& ov)
@@ -1013,7 +1003,6 @@ void OnOverlayFrame(OverlayState& ov)
                                        0.0F, kMaxFrameDtSec);
     ov.last_tick_ns = now_ns;
     RefreshText(ov);
-    overlay_detail::PollUpdate(ov);
     TickTimersAndToasts(ov, dt);
     PollGameNotices(ov);
     FlushPendingSettingsSave(ov, false, now_ns);
@@ -1348,7 +1337,6 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.title_settings = {};
     ov.menu = ui::MenuState{};
     ov.menu.histories.clear();
-    ov.update = {};
     ov.active_slot = 1;
     ov.menu_alpha = 0.0F;
     ov.ui_anim_sec = 0.0F;
@@ -1554,6 +1542,15 @@ void OverlayController::PollFastForward(const RouterOutput& router)
     }
     overlay_detail::UpdateFastForward(*m_state, router);
     m_state->ff_polled_this_tick = true;
+}
+
+void OverlayController::PollFastRun(const RouterOutput& router)
+{
+    if (!m_state || !m_state->installed)
+    {
+        return;
+    }
+    overlay_detail::UpdateFastRun(*m_state, router);
 }
 
 void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,

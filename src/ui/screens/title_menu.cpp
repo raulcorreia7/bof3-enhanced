@@ -367,15 +367,6 @@ std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
 {
     OverlayState& ov = *m_state;
     TitleSettingsState& input = ov.title_settings;
-    if (overlay_detail::UpdateCardVisible(ov))
-    {
-        input.last_pad = pad;
-        input.selected = false;
-        input.hovered = false;
-        input.clicked = false;
-        overlay_detail::ShowTitleRow(ov);
-        return 0;
-    }
     const machine::TitleMenu menu = overlay_detail::ReadTitleMenu(ov);
     const auto pressed = static_cast<std::uint16_t>(pad & ~std::exchange(input.last_pad, pad));
     input.consumed_pad &= pad;

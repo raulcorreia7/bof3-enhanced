@@ -1,7 +1,6 @@
 set(_engine_sources
     asset_cache.cpp
     asset_source.cpp
-    diagnostics/build_info.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
     feedback/feedback.cpp
@@ -32,7 +31,6 @@ set(_engine_headers
     asset_mount.h
     asset_source.h
     diagnostics/audio_recorder.h
-    diagnostics/build_info.h
     feature_flags.h
     diagnostics/crash.h
     diagnostics/metrics.h
@@ -58,16 +56,9 @@ set(_engine_headers
     settings/settings_detail.h
     settings/settings_meta.h
     settings/settings_table.h
-    update.h
-    update_worker.h
     utf8.h
     worker.h
 )
-
-if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
-    list(APPEND _engine_sources update.cpp update_archive.cpp update_apply.cpp
-        update_worker.cpp)
-endif()
 
 if(ENHANCED_HAS_SDL)
     list(
@@ -92,7 +83,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_engine
-    PUBLIC bof3_machine bof3_psx bof3_core bof3_rewind
+    PUBLIC bof3_machine bof3_psx bof3_core bof3_rewind bof3_build_info
     PRIVATE bof3_toml bof3_warnings
 )
 if(ENHANCED_HAS_PHYSFS)
@@ -116,12 +107,6 @@ if(BOF3_ENABLE_WUFFS)
 endif()
 target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 target_include_directories(bof3_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")
-set_source_files_properties(
-    diagnostics/build_info.cpp
-    PROPERTIES
-        COMPILE_DEFINITIONS
-            "ENHANCED_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";ENHANCED_GIT_COMMIT=\"${ENHANCED_GIT_COMMIT}\";ENHANCED_GIT_COMMIT_FULL=\"${ENHANCED_GIT_COMMIT_FULL}\";ENHANCED_BUILD_TYPE=\"${ENHANCED_BUILD_TYPE_EXPR}\";ENHANCED_COMPILER=\"${ENHANCED_COMPILER_STRING}\";ENHANCED_BUILD_TARGET=\"${ENHANCED_BUILD_TARGET}\""
-)
 if(ENHANCED_HAS_SDL)
     target_link_libraries(
         bof3_engine

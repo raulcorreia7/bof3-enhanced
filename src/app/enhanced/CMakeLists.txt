@@ -61,6 +61,37 @@ else()
     set(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 endif()
 
+if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+    add_library(
+        bof3_launcher_core
+        STATIC
+        ../../launcher/config.cpp
+        ../../launcher/state.cpp
+        ../../launcher/flow.cpp
+        ../../launcher/ui/update_card.cpp
+    )
+    target_link_libraries(
+        bof3_launcher_core
+        PUBLIC bof3_updater bof3_engine bof3_toml
+        PRIVATE SDL3::SDL3 bof3_warnings
+    )
+    add_executable(
+        bof3-launcher
+        ../../launcher/main.cpp
+        ../../launcher/ui/window.cpp
+    )
+    bof3_strip_release(bof3-launcher)
+    target_link_libraries(
+        bof3-launcher
+        PRIVATE
+            bof3_launcher_core
+            bof3_engine
+            ${_bof3_psx_link}
+            SDL3::SDL3
+            bof3_warnings
+    )
+endif()
+
 if(ENHANCED_SHARED_GAME_MODULE)
     bof3_configure_shared_engine(bof3-enhanced)
     bof3_export_runtime(bof3-enhanced bof3_machine bof3_psx psyz bof3_core bof3_platform bof3_sim)

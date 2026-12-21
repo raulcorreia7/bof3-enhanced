@@ -122,13 +122,6 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--build-info", "", "--build-info", "Play",
      "Print version, full commit, build type, compiler and target, then exit", 0,
      SetFlag<&Options::build_info>},
-#ifdef ENGINE_MOD_STORE_HTTP
-    {"--check-update", "", "--check-update", "Play",
-     "Check GitHub for a newer Enhanced release, then exit", 0, SetFlag<&Options::check_update>},
-    {"--download-update", "", "--download-update", "Play",
-     "Download and verify the latest Enhanced release archive into --out (or the current folder)",
-     0, SetFlag<&Options::download_update>},
-#endif
     {"--doctor", "", "--doctor", "Play",
      "Print a plain-English environment and disc diagnostic report, then exit", 0,
      SetFlag<&Options::doctor>},

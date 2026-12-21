@@ -219,18 +219,55 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
 
 [[nodiscard]] const char* GetEnv(const char* name) noexcept;
 
-/// Launch a detached replacement process for updates.
-[[nodiscard]] bool RelaunchProcessDetached(const std::filesystem::path& executable,
-                                           const std::vector<std::string>& args,
+/// Resolve lexical path elements and remove trailing directory separators so sibling paths such
+/// as INSTALL_DIR.update-staging never land inside INSTALL_DIR when SDL_GetBasePath returns one.
+[[nodiscard]] std::filesystem::path NormalizeDirectoryPath(const std::filesystem::path& path);
+
+/// True when child names the same directory as parent or lies inside it.
+[[nodiscard]] bool PathIsSameOrInside(const std::filesystem::path& parent,
+                                      const std::filesystem::path& child) noexcept;
+
+/// Create the directory if needed and verify a regular file can be written inside it.
+[[nodiscard]] bool EnsureDirectoryWritable(const std::filesystem::path& directory,
                                            std::string* error_out = nullptr);
 
-/// On Windows, schedule a hidden helper that waits for this process to exit, swaps the prepared
-/// install directory into place with backup/restore and relaunches it.
-[[nodiscard]] bool ScheduleReplacementDirectorySwap(const std::filesystem::path& install_dir,
-                                                    const std::filesystem::path& new_dir,
-                                                    const std::filesystem::path& backup_dir,
-                                                    const std::filesystem::path& executable,
-                                                    const std::vector<std::string>& args,
-                                                    std::string* error_out = nullptr);
+/// Create a fresh unique directory under parent. Parent must already exist or be creatable.
+[[nodiscard]] bool CreateUniqueDirectory(const std::filesystem::path& parent,
+                                         std::string_view prefix, std::filesystem::path& out,
+                                         std::string* error_out = nullptr);
+
+void RemoveDirectoryQuietly(const std::filesystem::path& path) noexcept;
+
+/// Internal CLI flag emitted when the game binary runs as its own out-of-process update helper.
+inline constexpr std::string_view kUpdateHelperFlag = "--bof3-update-helper";
+
+struct SelfUpdateRequest
+{
+    std::filesystem::path install_dir;
+    std::filesystem::path staging_dir;
+    std::filesystem::path backup_dir;
+    std::filesystem::path source_executable;
+    std::filesystem::path relaunch_executable;
+    std::filesystem::path cleanup_dir;
+    std::vector<std::filesystem::path> helper_temp_roots;
+    std::vector<std::string> relaunch_args;
+};
+
+/// Copy the running executable into a writable temp folder and launch it detached in helper mode.
+/// The helper waits for this process to exit, backs up the install, swaps the prepared directory,
+/// rolls back on failure, cleans stale directories, and relaunches the updated executable.
+[[nodiscard]] bool ScheduleSelfUpdate(const SelfUpdateRequest& request,
+                                      std::string* error_out = nullptr);
+
+/// True when argv selects the out-of-process update helper mode.
+/// Start a replacement process without waiting for it. `args` excludes argv[0].
+[[nodiscard]] bool LaunchProcessDetached(const std::filesystem::path& executable,
+                                         const std::vector<std::string>& args,
+                                         std::string* error_out = nullptr);
+
+[[nodiscard]] bool IsUpdateHelperInvocation(int argc, char** argv) noexcept;
+
+/// Run the self-invoked update helper; call before loading game modules or initializing SDL.
+[[nodiscard]] int RunUpdateHelper(int argc, char** argv) noexcept;
 
 }

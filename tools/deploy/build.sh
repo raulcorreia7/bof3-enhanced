@@ -120,7 +120,7 @@ build_in_container() {
             die "container builds are not supported for $PLATFORM"
             ;;
     esac
-    build_cmd=(cmake --build "$rel" --target bof3-enhanced bof3_game_module -j "$JOBS")
+    build_cmd=(cmake --build "$rel" --target bof3-enhanced bof3_game_module bof3-launcher -j "$JOBS")
     script+="mkdir -p build/.ccache"$'\n'
     local want_lto=ON
     [[ ${DEPLOY_NO_LTO:-0} == 1 ]] && want_lto=OFF
@@ -181,7 +181,7 @@ build_on_host() {
         [[ -n $flags ]] && configure+=("-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags")
     fi
     (cd "$REPO_ROOT" && "${configure[@]}") || die "configure failed"
-    (cd "$REPO_ROOT" && cmake --build "$rel" --target bof3-enhanced bof3_game_module -j "$JOBS") ||
+    (cd "$REPO_ROOT" && cmake --build "$rel" --target bof3-enhanced bof3_game_module bof3-launcher -j "$JOBS") ||
         die "build failed"
 }
 

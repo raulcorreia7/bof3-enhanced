@@ -109,6 +109,7 @@ struct RadialMenuState
     bool open = false;
     bool origin_set = false;
     bool message_speed_adjusted = false;
+    bool fast_run_speed_adjusted = false;
     int hovered = -1;
     ui::Vec2 mouse_origin{0.0F, 0.0F};
 };

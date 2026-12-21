@@ -1,7 +1,9 @@
 # Agent guidance
 
-- Keep the workspace checkout clean. Develop in a worktree and push verified changes directly to
-  Enhanced main. Decomp changes use a pull request in the Decomp repository.
+- Never commit or work directly on `main`; develop in a feature branch or worktree and merge
+  verified changes. Decomp changes use a pull request to `bof3-decomp/main`, then forward-merge
+  into `bof3-decomp/enhanced`. Mod changes prefer a feature branch on `bof3-mods` before release
+  packaging, and never leak the private workspace repository into public repositories.
 - Keep `third_party/bof3-decomp` read-only (refresh upstream via `make sync`).
 - Author commits and PRs as the repository owner only; omit `Co-authored-by` trailers.
 - Run tests silently with `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy`.

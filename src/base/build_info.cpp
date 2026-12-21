@@ -1,4 +1,4 @@
-#include "engine/diagnostics/build_info.h"
+#include "base/build_info.h"
 
 #ifndef ENHANCED_VERSION
   #define ENHANCED_VERSION "0.0.0"

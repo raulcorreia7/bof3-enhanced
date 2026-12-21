@@ -1,8 +1,10 @@
 #include "platform/net/http_client.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <cstdlib>
 #include <format>
 #include <limits>
 #include <string>
@@ -23,6 +25,7 @@
 #include <winhttp.h>
 // clang-format on
 #else
+  #include <SDL3/SDL_error.h>
   #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
   #include <SDL3/SDL_properties.h>
@@ -427,7 +430,9 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     }
     if (!exited || exit_code != 0)
     {
-        return {.ok = false, .body = {}, .error = "curl failed to download the file"};
+        return {.ok = false,
+                .body = {},
+                .error = std::format("curl failed to download the file (exit {})", exit_code)};
     }
     int http_code = 0;
     std::string location;
@@ -450,26 +455,28 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     return result;
 }
 
-[[nodiscard]] auto MakeCurlArgv(const std::string& max_size_str, const std::string& max_time_str,
-                                const std::string& url_str) noexcept
+[[nodiscard]] std::vector<std::string> CurlExecutableCandidates()
 {
-    return std::to_array<const char*>({
-        "curl",
-        "--silent",
-        "--show-error",
-        "--include",
-        "--proto",
-        "=https",
-        "--connect-timeout",
-        "10",
-        "--max-time",
-        max_time_str.c_str(),
-        "--max-filesize",
-        max_size_str.c_str(),
-        "--",
-        url_str.c_str(),
-        nullptr,
-    });
+    std::vector<std::string> candidates;
+    const auto add = [&candidates](std::string_view candidate)
+    {
+        if (!candidate.empty() && std::ranges::find(candidates, candidate) == candidates.end())
+        {
+            candidates.emplace_back(candidate);
+        }
+    };
+    if (const char* override_curl = std::getenv("BOF3_CURL");
+        override_curl != nullptr && override_curl[0] != '\0')
+    {
+        add(override_curl);
+    }
+    add("curl");
+    add("/usr/bin/curl");
+    add("/usr/local/bin/curl");
+    add("/opt/homebrew/bin/curl");
+    add("/opt/local/bin/curl");
+    add("/bin/curl");
+    return candidates;
 }
 
 [[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
@@ -479,38 +486,61 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     const std::string max_size_str = std::to_string(max_bytes);
     const std::string max_time_str = max_bytes > kLargeDownloadBytes ? "300" : "30";
     const std::string url_str(url);
-    auto argv = MakeCurlArgv(max_size_str, max_time_str, url_str);
-
-    const SDL_PropertiesID props = SDL_CreateProperties();
-    if (props == 0U)
+    std::string last_error = "curl was not found; install curl or set BOF3_CURL";
+    for (const std::string& curl_exe : CurlExecutableCandidates())
     {
-        return {.ok = false, .body = {}, .error = "Failed to configure curl process"};
+        const std::array<const char*, 15> argv = {
+            curl_exe.c_str(),
+            "--silent",
+            "--show-error",
+            "--include",
+            "--proto",
+            "=https",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            max_time_str.c_str(),
+            "--max-filesize",
+            max_size_str.c_str(),
+            "--",
+            url_str.c_str(),
+            nullptr,
+        };
+        const SDL_PropertiesID props = SDL_CreateProperties();
+        if (props == 0U)
+        {
+            return {.ok = false, .body = {}, .error = "Failed to configure curl process"};
+        }
+        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
+                               const_cast<void*>(static_cast<const void*>(argv.data())));
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+        SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
+        SDL_DestroyProperties(props);
+        if (proc == nullptr)
+        {
+            last_error =
+                std::format("could not start curl executable \"{}\": {}", curl_exe, SDL_GetError());
+            continue;
+        }
+        const std::size_t pipe_cap =
+            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
+                ? std::numeric_limits<std::size_t>::max()
+                : max_bytes + kMaxHttpHeaderBytes;
+        HttpResult result = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
+        if (!result.ok)
+        {
+            (void)SDL_KillProcess(proc, true);
+        }
+        int exit_code = -1;
+        const bool exited = SDL_WaitProcess(proc, true, &exit_code);
+        SDL_DestroyProcess(proc);
+        return FinalizeCurlHop(std::move(result), exited, exit_code, max_bytes, redirect_out);
     }
-    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
-                           const_cast<void*>(static_cast<const void*>(argv.data())));
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
-    SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
-    SDL_DestroyProperties(props);
-    if (proc == nullptr)
-    {
-        return {.ok = false, .body = {}, .error = "Failed to start curl process"};
-    }
-
-    const std::size_t pipe_cap =
-        max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
-            ? std::numeric_limits<std::size_t>::max()
-            : max_bytes + kMaxHttpHeaderBytes;
-    HttpResult result = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
-    if (!result.ok)
-    {
-        (void)SDL_KillProcess(proc, true);
-    }
-    int exit_code = -1;
-    const bool exited = SDL_WaitProcess(proc, true, &exit_code);
-    SDL_DestroyProcess(proc);
-    return FinalizeCurlHop(std::move(result), exited, exit_code, max_bytes, redirect_out);
+    return {.ok = false,
+            .body = {},
+            .error = std::format("{}; install curl or download with the installer", last_error)};
 }
 
 [[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes, UrlPolicy policy)

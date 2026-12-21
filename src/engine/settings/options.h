@@ -87,8 +87,6 @@ struct Options
     bool version = false;
     bool build_info = false;
     bool doctor = false;
-    bool check_update = false;
-    bool download_update = false;
     bool load_only = false;
     bool list_missing = false;
     std::string save_cmd;
@@ -276,6 +274,12 @@ struct Settings
     bool developer_mode = false;
     bool update_check_automatically = true;
     std::string update_skip_version{};
+    std::string update_channel = "stable";
+    std::string update_target = "auto";
+    std::string update_repository = "raulcorreia7/bof3-enhanced";
+    std::string update_feed_url{};
+    std::string update_download_base{};
+    bool update_allow_custom_source = false;
     bool allow_native_mods = false;
     std::vector<std::string> mod_catalog_urls{};
     std::string memcard_slot1 = "card1.mcr";

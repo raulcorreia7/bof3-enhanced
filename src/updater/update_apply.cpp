@@ -1,5 +1,5 @@
 #include "base/os.h"
-#include "engine/update.h"
+#include "updater/update.h"
 
 #include <algorithm>
 #include <array>
@@ -52,9 +52,19 @@ void MarkExecutable(const std::filesystem::path& path)
 
 std::filesystem::path SiblingPath(const std::filesystem::path& path, std::string_view suffix)
 {
-    std::string text = path.string();
-    text += suffix;
-    return {std::move(text)};
+    const std::filesystem::path clean = core::NormalizeDirectoryPath(path);
+    if (clean.empty())
+    {
+        return {};
+    }
+    const std::string name = clean.filename().string();
+    if (name.empty())
+    {
+        return {};
+    }
+    const std::filesystem::path parent = clean.parent_path();
+    return parent.empty() ? std::filesystem::path(name + std::string(suffix))
+                          : parent / (name + std::string(suffix));
 }
 
 bool HasExecutable(const std::filesystem::path& dir)
@@ -79,8 +89,48 @@ bool DisjointDirectories(const std::filesystem::path& install_dir,
                          const std::filesystem::path& new_dir,
                          const std::filesystem::path& backup_dir)
 {
-    return !install_dir.empty() && !new_dir.empty() && !backup_dir.empty() &&
-           install_dir != new_dir && install_dir != backup_dir && new_dir != backup_dir;
+    if (install_dir.empty() || new_dir.empty() || backup_dir.empty())
+    {
+        return false;
+    }
+    const auto overlaps = [](const std::filesystem::path& lhs, const std::filesystem::path& rhs)
+    {
+        return lhs == rhs || core::PathIsSameOrInside(lhs, rhs) ||
+               core::PathIsSameOrInside(rhs, lhs);
+    };
+    return !overlaps(install_dir, new_dir) && !overlaps(install_dir, backup_dir) &&
+           !overlaps(new_dir, backup_dir);
+}
+
+void RemoveQuietly(const std::filesystem::path& path) noexcept;
+
+bool RemovePathChecked(const std::filesystem::path& path, std::string& error)
+{
+    if (path.empty())
+    {
+        return true;
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    if (ec)
+    {
+        error = std::format("cannot remove \"{}\": {}", path.string(), ec.message());
+        return false;
+    }
+    return true;
+}
+
+void CleanupLegacyUpdateDirs(const std::filesystem::path& install_dir)
+{
+    const std::filesystem::path clean = core::NormalizeDirectoryPath(install_dir);
+    if (clean.empty())
+    {
+        return;
+    }
+    RemoveQuietly(SiblingPath(clean, ".update-new"));
+    RemoveQuietly(clean / ".update-new");
+    RemoveQuietly(SiblingPath(clean, ".rollback-tmp"));
+    RemoveQuietly(SiblingPath(clean, ".update-swap"));
 }
 
 bool CopyRegularEntry(const std::filesystem::path& from, const std::filesystem::path& to,
@@ -283,142 +333,214 @@ void RemoveQuietly(const std::filesystem::path& path) noexcept
 
 } // namespace
 
+UpdateDirectories ResolveUpdateDirectories(const std::filesystem::path& install_dir)
+{
+    const std::filesystem::path clean = core::NormalizeDirectoryPath(install_dir);
+    if (clean.empty())
+    {
+        return {};
+    }
+    return UpdateDirectories{
+        .install_dir = clean,
+        .staging_dir = SiblingPath(clean, ".update-staging"),
+        .backup_dir = SiblingPath(clean, ".previous"),
+    };
+}
+
 UpdateApplyResult PrepareStagedUpdate(const std::filesystem::path& install_dir,
                                       const std::filesystem::path& payload_dir,
                                       const std::filesystem::path& new_dir,
                                       const std::filesystem::path& backup_dir)
 {
-    if (!DisjointDirectories(install_dir, new_dir, backup_dir))
+    const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path payload = core::NormalizeDirectoryPath(payload_dir);
+    const std::filesystem::path staged = core::NormalizeDirectoryPath(new_dir);
+    const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
+    if (!DisjointDirectories(install, staged, backup))
     {
-        return ApplyFailure("invalid update install, staging or backup directory", new_dir,
-                            backup_dir);
+        return ApplyFailure("invalid update install, staging or backup directory", staged, backup);
     }
     std::error_code ec;
-    if (!std::filesystem::is_directory(install_dir, ec))
+    if (!std::filesystem::is_directory(install, ec))
     {
-        return ApplyFailure("current install directory does not exist", new_dir, backup_dir);
+        return ApplyFailure("current install directory does not exist", staged, backup);
     }
-    if (!std::filesystem::is_directory(payload_dir, ec) || !HasExecutable(payload_dir))
+    if (!std::filesystem::is_directory(payload, ec) || !HasExecutable(payload))
     {
-        return ApplyFailure("staged update payload is incomplete", new_dir, backup_dir);
+        return ApplyFailure("staged update payload is incomplete", staged, backup);
     }
-    RemoveQuietly(new_dir);
+    CleanupLegacyUpdateDirs(install);
+    std::string stale_error;
+    if (!RemovePathChecked(staged, stale_error))
+    {
+        return ApplyFailure(
+            std::format("cannot replace stale update staging folder: {}", stale_error), staged,
+            backup);
+    }
+    std::error_code create_ec;
+    std::filesystem::create_directories(staged, create_ec);
+    if (create_ec)
+    {
+        return ApplyFailure(
+            std::format("cannot create update staging folder \"{}\": {}. Move the game to a "
+                        "writable folder or update it with the installer.",
+                        staged.string(), create_ec.message()),
+            staged, backup);
+    }
     std::string error;
-    if (!CopyTree(install_dir, new_dir, error) || !OverlayPayload(payload_dir, new_dir, error) ||
-        !HasExecutable(new_dir))
+    if (!CopyTree(install, staged, error) || !OverlayPayload(payload, staged, error) ||
+        !HasExecutable(staged))
     {
-        RemoveQuietly(new_dir);
+        RemoveQuietly(staged);
         return ApplyFailure(error.empty() ? "staged update is incomplete" : std::move(error),
-                            new_dir, backup_dir);
+                            staged, backup);
     }
     return UpdateApplyResult{.ok = true,
                              .prepared = true,
                              .applied = false,
                              .needs_restart = true,
-                             .new_dir = new_dir,
-                             .backup_dir = backup_dir,
-                             .message = "Prepared update install"};
+                             .new_dir = staged,
+                             .backup_dir = backup,
+                             .message = "Update prepared; restart to install it"};
 }
 
 UpdateApplyResult CommitPreparedUpdate(const std::filesystem::path& install_dir,
                                        const std::filesystem::path& new_dir,
                                        const std::filesystem::path& backup_dir)
 {
-    if (!DisjointDirectories(install_dir, new_dir, backup_dir))
+    const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path staged = core::NormalizeDirectoryPath(new_dir);
+    const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
+    if (!DisjointDirectories(install, staged, backup))
     {
-        return ApplyFailure("invalid update install, staging or backup directory", new_dir,
-                            backup_dir);
+        return ApplyFailure("invalid update install, staging or backup directory", staged, backup);
     }
     std::error_code ec;
-    if (!std::filesystem::is_directory(install_dir, ec) || !HasExecutable(new_dir))
+    if (!std::filesystem::is_directory(install, ec) || !HasExecutable(staged))
     {
-        return ApplyFailure("prepared update install is incomplete", new_dir, backup_dir);
+        return ApplyFailure("prepared update install is incomplete", staged, backup);
     }
-    RemoveQuietly(backup_dir);
-    std::filesystem::rename(install_dir, backup_dir, ec);
+    CleanupLegacyUpdateDirs(install);
+    std::string remove_error;
+    if (!RemovePathChecked(backup, remove_error))
+    {
+        return ApplyFailure(std::format("cannot remove stale backup: {}", remove_error), staged,
+                            backup);
+    }
+    std::filesystem::rename(install, backup, ec);
     if (ec)
     {
-        return ApplyFailure("could not back up the current install", new_dir, backup_dir);
+        return ApplyFailure(std::format("could not back up the current install: {}", ec.message()),
+                            staged, backup);
     }
-    std::filesystem::rename(new_dir, install_dir, ec);
+    ec.clear();
+    std::filesystem::rename(staged, install, ec);
     if (ec)
     {
+        std::string failure = std::format("could not apply update: {}", ec.message());
+        if (ec == std::errc::cross_device_link)
+        {
+            const std::filesystem::path swap_tmp = SiblingPath(install, ".update-swap");
+            RemoveQuietly(swap_tmp);
+            std::string copy_error;
+            bool moved = false;
+            if (CopyTree(staged, swap_tmp, copy_error) && HasExecutable(swap_tmp))
+            {
+                std::error_code swap_ec;
+                std::filesystem::rename(swap_tmp, install, swap_ec);
+                if (!swap_ec)
+                {
+                    moved = true;
+                    RemoveQuietly(staged);
+                }
+                else
+                {
+                    failure = std::format("could not apply update after cross-device copy: {}",
+                                          swap_ec.message());
+                }
+            }
+            else if (!copy_error.empty())
+            {
+                failure =
+                    std::format("could not stage update on the install filesystem: {}", copy_error);
+            }
+            RemoveQuietly(swap_tmp);
+            if (moved)
+            {
+                return UpdateApplyResult{.ok = true,
+                                         .prepared = true,
+                                         .applied = true,
+                                         .needs_restart = true,
+                                         .new_dir = install,
+                                         .backup_dir = backup,
+                                         .message = "Update applied; restart to use it"};
+            }
+        }
         std::error_code restore_ec;
-        std::filesystem::rename(backup_dir, install_dir, restore_ec);
-        return ApplyFailure(restore_ec ? "could not apply update or restore previous install"
-                                       : "could not apply update; restored previous install",
-                            new_dir, backup_dir);
+        std::filesystem::rename(backup, install, restore_ec);
+        if (restore_ec)
+        {
+            return ApplyFailure(std::format("{}; could not restore previous install: {}", failure,
+                                            restore_ec.message()),
+                                staged, backup);
+        }
+        return ApplyFailure(std::format("{}; restored previous install", failure), staged, backup);
     }
     return UpdateApplyResult{.ok = true,
                              .prepared = true,
                              .applied = true,
                              .needs_restart = true,
-                             .new_dir = install_dir,
-                             .backup_dir = backup_dir,
+                             .new_dir = install,
+                             .backup_dir = backup,
                              .message = "Update applied; restart to use it"};
 }
 
 UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                                  const std::filesystem::path& backup_dir)
 {
-    std::error_code ec;
-    if (!std::filesystem::is_directory(backup_dir, ec))
+    const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
+    if (install.empty() || backup.empty() || install == backup ||
+        core::PathIsSameOrInside(install, backup) || core::PathIsSameOrInside(backup, install))
     {
-        return ApplyFailure("no previous install backup was found", {}, backup_dir);
+        return ApplyFailure("invalid update install or backup directory", install, backup);
     }
-    const std::filesystem::path temp_dir = SiblingPath(install_dir, ".rollback-tmp");
-    RemoveQuietly(temp_dir);
-    if (std::filesystem::exists(install_dir, ec))
+    std::error_code ec;
+    if (!std::filesystem::is_directory(backup, ec))
     {
-        std::filesystem::rename(install_dir, temp_dir, ec);
+        return ApplyFailure("no previous install backup was found", install, backup);
+    }
+    const std::filesystem::path temp_dir = SiblingPath(install, ".rollback-tmp");
+    RemoveQuietly(temp_dir);
+    if (std::filesystem::exists(install, ec))
+    {
+        std::filesystem::rename(install, temp_dir, ec);
         if (ec)
         {
-            return ApplyFailure("could not move the current install aside", {}, backup_dir);
+            return ApplyFailure(
+                std::format("could not move the current install aside: {}", ec.message()), install,
+                backup);
         }
     }
-    std::filesystem::rename(backup_dir, install_dir, ec);
+    std::filesystem::rename(backup, install, ec);
     if (ec)
     {
         std::error_code restore_ec;
         if (std::filesystem::exists(temp_dir, restore_ec))
         {
-            std::filesystem::rename(temp_dir, install_dir, restore_ec);
+            std::filesystem::rename(temp_dir, install, restore_ec);
         }
-        return ApplyFailure("could not restore the previous install", {}, backup_dir);
+        return ApplyFailure(std::format("could not restore the previous install: {}", ec.message()),
+                            install, backup);
     }
     RemoveQuietly(temp_dir);
     return UpdateApplyResult{.ok = true,
                              .prepared = false,
                              .applied = false,
                              .needs_restart = true,
-                             .new_dir = install_dir,
-                             .backup_dir = backup_dir,
+                             .new_dir = install,
+                             .backup_dir = backup,
                              .message = "Restored the previous install"};
-}
-
-UpdateApplyResult ApplyStagedUpdate(const std::filesystem::path& install_dir,
-                                    const std::filesystem::path& payload_dir,
-                                    const std::filesystem::path& backup_dir)
-{
-    const std::filesystem::path new_dir = SiblingPath(install_dir, ".update-new");
-    const std::filesystem::path backup =
-        backup_dir.empty() ? SiblingPath(install_dir, ".previous") : backup_dir;
-    UpdateApplyResult prepared = PrepareStagedUpdate(install_dir, payload_dir, new_dir, backup);
-    if (!prepared.ok)
-    {
-        return prepared;
-    }
-#if CORE_PLATFORM_WINDOWS
-    prepared.message = "Update prepared; restart to apply it";
-    return prepared;
-#else
-    UpdateApplyResult committed = CommitPreparedUpdate(install_dir, new_dir, backup);
-    if (!committed.ok)
-    {
-        RemoveQuietly(new_dir);
-    }
-    return committed;
-#endif
 }
 
 } // namespace engine

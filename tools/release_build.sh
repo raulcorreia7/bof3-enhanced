@@ -60,7 +60,7 @@ if [ "$cross" = 1 ]; then
         -DCMAKE_FIND_ROOT_PATH="/usr/$triple" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
         -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
         -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY "${args[@]}"
-    cmake --build "$build" --target bof3-enhanced bof3_game_module
+    cmake --build "$build" --target bof3-enhanced bof3_game_module bof3-launcher
 else
     cmake --preset "$preset" "${args[@]}"
     cmake --build --preset "$preset"

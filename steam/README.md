@@ -45,8 +45,8 @@ repository assets.
 
 1. Switch to **Desktop mode**, run the installer (or copy an extracted release over).
 1. Add the game in **Steam → Add a Non-Steam Game** and point it at
-   `~/.local/share/bof3-enhanced/bof3-enhanced`, or launch it from the desktop entry.
-1. Pass your US disc: `bof3-enhanced "/path/Breath of Fire III (USA).cue"`, or set `BOF3_DISC`.
+   `~/.local/share/bof3-enhanced/bof3-launcher`, or launch it from the desktop entry.
+1. Pass your US disc: `bof3-launcher "/path/Breath of Fire III (USA).cue"`, or set `BOF3_DISC`.
 
 ## Steam store images
 

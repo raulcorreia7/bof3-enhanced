@@ -41,6 +41,7 @@ if [ -e "$ROOT_DIR/bof3-$EDITION.exe" ]; then
     EXE=".exe"
 fi
 BIN_NAME="bof3-$EDITION$EXE"
+LAUNCHER_NAME="bof3-launcher$EXE"
 
 if [ -n "$EXE" ]; then
     GAME_MOD_NAME="game.dll"
@@ -50,7 +51,7 @@ else
     GAME_MOD_NAME="game.so"
 fi
 
-for req in "$BIN_NAME" "$GAME_MOD_NAME" "$GUIDE" NOTICE NOTICE-game; do
+for req in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME" "$GUIDE" NOTICE NOTICE-game; do
     if [ ! -f "$ROOT_DIR/$req" ]; then
         echo "Missing required file in package: $req" >&2
         exit 1
@@ -76,6 +77,10 @@ fi
 
 if [ ! -x "$ROOT_DIR/$BIN_NAME" ]; then
     echo "Packaged binary is not executable: $ROOT_DIR/$BIN_NAME" >&2
+    exit 1
+fi
+if [ ! -x "$ROOT_DIR/$LAUNCHER_NAME" ]; then
+    echo "Packaged launcher is not executable: $ROOT_DIR/$LAUNCHER_NAME" >&2
     exit 1
 fi
 
