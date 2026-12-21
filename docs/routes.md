@@ -64,6 +64,10 @@ One per line. `#` starts a comment, blank lines are ignored, words are lower cas
 | `compare display to reference NAME min R`         | The display area at this point matches the reference renderer in at least R of pixels. `textures` compares the texture pages. Needs `BOF3_REFERENCE=1` and cargo. |
 | `digest audio`                                    | Record the sound and check it against the case's `audio` thresholds.                                                                                              |
 
+In headless runs a missed deadline stops playback immediately with status `2`. A capture can still
+finish at its frame limit while a later input deadline is pending. See [observe.md](observe.md) for
+the report fields.
+
 Statements run in order and each starts where the last ended: a `wait` ends when its event happened,
 a `hold` ends when it releases. Waits on an image start at the later of that moment and the image
 install, so order waits as the game installs the images. A `shot` or `compare` after
