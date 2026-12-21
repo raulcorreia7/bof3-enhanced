@@ -1,5 +1,6 @@
 #include "game/field_camera.h"
 #include "game/hooks.h"
+#include "game/listener.h"
 
 #include "api/hooks/bof3_hook_abi.h"
 
