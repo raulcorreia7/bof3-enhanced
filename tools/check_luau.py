@@ -3,7 +3,7 @@
 
 Enforces the repository contract that those tools do not check on their own:
 `--!strict` on line 1, no `any`, explicit parameter/return types, no anonymous
-inline `{ ... }` table types, and `bof3.d.luau` parity with `docs/`.
+inline `{ ... }` table types, and the SDK declarations in `sdk/luau/bof3.d.luau`.
 """
 
 from __future__ import annotations
