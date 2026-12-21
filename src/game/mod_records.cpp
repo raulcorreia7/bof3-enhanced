@@ -22,6 +22,7 @@ extern "C"
 #include "area/fishing.h"
 #include "battle/functions.h"
 #include "battle/records.h"
+#include "common/geometry.h"
 #include "common/util.h"
 #include "engine/area/encounter/encounter.h"
 #include "engine/party/character/character.h"
@@ -162,14 +163,48 @@ static void BattleView(ModRecord* out)
     READ("turn_cursor", g_Battle.turn_cursor);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void PositionView(ModRecord* out, WorldPos& pos, std::uint8_t& facing,
+                         int last_x = UINT16_MAX, int last_y = UINT16_MAX)
+{
+    FIELD("x", pos.x.part.integer, 0, last_x);
+    FIELD("y", pos.y.part.integer, 0, last_y);
+    FIELD("z", pos.z.part.integer, INT16_MIN, INT16_MAX);
+    FIELD("facing", facing, 0, kMaxWarpDirection);
+}
+
 static void ActorView(ModRecord* out, Actor* actor)
 {
     READ("flags", actor->header.flags);
-    WORD("x", actor->pos.x.part.integer);
-    WORD("y", actor->pos.y.part.integer);
-    FIELD("z", actor->pos.z.part.integer, INT16_MIN, INT16_MAX);
-    FIELD("facing", actor->direction, 0, 7);
+    PositionView(out, actor->pos, actor->direction);
+}
+
+static bool IdleField()
+{
+    return g_GameMode == GAME_MODE_FIELD && g_GameRequest == GAME_REQUEST_IDLE;
+}
+
+// Field movement and battle setup use the party leader. The adjacent script
+// actors are independent, and battle reuses the same PartyMember storage.
+static void LeaderView(ModRecord* out)
+{
+    auto& leader = g_Game.members[0];
+    READ("flags", leader.header.flags);
+    const auto start = out->count;
+    const auto* map =
+        IdleField() && !(g_Game.walk_flags & AREA_WALK_TRANSITION) ? &g_AreaMapBundle : nullptr;
+    // Integer writes preserve the fraction, so a partial step needs its far cell too.
+    const int last_x = map ? map->width - 1 - (leader.pos.x.part.fraction != 0) : -1;
+    const int last_y = map ? map->height - 1 - (leader.pos.y.part.fraction != 0) : -1;
+    PositionView(out, leader.pos, leader.facing, last_x, last_y);
+    if (!map)
+    {
+        // An empty range is read-only. Keep the signed Z decoding intact.
+        for (auto i = start; i < out->count; ++i)
+        {
+            auto& field = out->fields[i];
+            field.maximum = field.minimum - 1;
+        }
+    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -187,7 +222,7 @@ static void AreaView(ModRecord* out)
     FIELD("muted", g_SaveData.bgm_muted, 0, 1);
     FIELD("steps", g_EncounterSteps, 0, INT16_MAX);
     BYTE("water", g_SaveData.desert.reserve);
-    ActorView(out, &g_Actors[ACTOR_COUNT]);
+    LeaderView(out);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -802,8 +837,8 @@ static int CmdEncounter(int a, int b, int c, int d, int execute)
     }
     if (execute)
     {
-        Game_BattleStartEncounter(g_Actors[ACTOR_COUNT].pos.x.fixed,
-                                  g_Actors[ACTOR_COUNT].pos.y.fixed, a);
+        const auto& leader = g_Game.members[0].pos;
+        Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, a);
         Game_BattleStartScripted((u8)a);
     }
     return 1;
@@ -839,8 +874,7 @@ int Bof3ModCommand(const char* action, int a, int b, int c, int d, int execute)
     {
         if (strcmp(action, mod_command.name) == 0)
         {
-            if (mod_command.field_idle_only &&
-                (g_GameMode != GAME_MODE_FIELD || g_GameRequest != GAME_REQUEST_IDLE))
+            if (mod_command.field_idle_only && !IdleField())
             {
                 return 0;
             }

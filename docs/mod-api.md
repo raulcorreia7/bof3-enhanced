@@ -236,10 +236,13 @@ and `party.set_zenny`. `game.time.get()` reads the play clock.
   (`action_type == 4`), `action_id` is the ability table index, even before its hit resolves. Use
   `get`, `patch`, `damage`, `heal` and `status` on live copies. Allies start at slot 0 and enemies
   at 3. Read `order(index)` or `swap_turns(a, b)` within the live order. `start(encounter)` requires
-  an idle field.
-- `game.field` and `game.world` expose area, scenario, request, position, facing, BGM and encounter
-  steps. `actors.get(id)` and `actors.patch(id, fields)` require field mode. Wait for `mode == 2`
-  and `request == 0` before `warp(area, x, y, facing)`. Use valid destinations for that map.
+  an idle field and starts at the party leader's current position.
+- `game.field` and `game.world` expose area, scenario, request, BGM, encounter steps and the live
+  party leader's position and facing. `get().x` and `get().y` are integer map cells. A patch
+  preserves any fractional step and must fit inside the map. Position and facing become read-only
+  during transitions and outside field mode. `actors.get(id)` and `actors.patch(id, fields)` target
+  separate field actors. Wait for `mode == 2` and `request == 0` before `warp(area, x, y, facing)`.
+  Use valid destinations for that map.
 - `game.flags.get(bit)` and `set(bit, enabled)` address event flags. The `story` and `chests`
   subtables use the same methods. `game.genes.unlock(id, enabled)` changes the discovery mask.
   `game.masters.flags` reads or patches saved met and apprenticed bytes. `game.fishing` exposes
