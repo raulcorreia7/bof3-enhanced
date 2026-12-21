@@ -6,6 +6,24 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
+### Added
+
+- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls—Control,
+  World, Bestiary, Inventory and Training—covering live battle, actor, sprite, flag, asset and
+  diagnostics edits, party and inventory actions, and registered mod extensions.
+- A physical Dev Room reachable from any world map through a visible entrance beside the party's
+  arrival point: a five-hall VR training room whose station pads open each hall, with mod-registered
+  stations; stepping off and back onto the hub pad returns to the exact map position.
+- Dev Room mod extensions can supply unbounded rows and physical stations, standard item stacks are
+  given up to 255, and enemy HP edits reach 65,535. The Dev Room remains available regardless of
+  assist locks.
+
+### Fixed
+
+- Battle turn-end AP regeneration now applies the restored AP and plays the heal feedback cue.
+
 ## [0.6.1] - 2026-12-21
 
 ### Added
@@ -615,16 +633,17 @@ All user-visible changes to the port. The format follows
 - Gamepad hot-plug no longer stalls a frame, and Steam's overlay chords no longer reach the game.
 - The macOS build.
 
-[0.1.0]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0
-[0.1.0-rc.1]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.1
-[0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
-[0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.2...v0.1.0-rc.3
-[0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
-[0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
-[0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
-[0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
-[0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
-[0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
-[0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
+[Unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...HEAD
+[0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
+[0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0
+[0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.2...v0.1.0-rc.3
+[0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
+[0.1.0-rc.1]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.1
