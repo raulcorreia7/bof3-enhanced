@@ -20,8 +20,8 @@ ANDROID_PYTHON ?= $(shell command -v python3)
 
 PY_SOURCES = tools
 MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
-CLANG_FORMAT ?= $(if $(shell command -v clang-format 2>/dev/null),clang-format,uvx --quiet clang-format@20.1.8)
-RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,uvx --quiet ruff@0.17.6)
+CLANG_FORMAT ?= $(if $(shell command -v clang-format 2>/dev/null),clang-format,uvx --quiet clang-format@23.1.8)
+RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,uvx --quiet ruff@0.17.8)
 MDFORMAT ?= $(if $(shell command -v mdformat 2>/dev/null),mdformat,uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21)
 GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)

@@ -187,8 +187,9 @@ bool ValidActor(FieldMap map, Record actor, Bytes before, Bytes after)
 std::optional<std::size_t> RecordSize(FieldMap map, Bytes before, Bytes after)
 {
     const auto op = before.front();
-    const auto type = op >> kTypeShift;
-    const auto size = op < kBranch ? kActors[type].size : kControlSize[op - kBranch];
+    const auto type = static_cast<std::size_t>(op >> kTypeShift);
+    const auto size =
+        op < kBranch ? kActors[type].size : kControlSize[static_cast<std::size_t>(op - kBranch)];
     if (size == 0 || size > before.size())
     {
         return {};

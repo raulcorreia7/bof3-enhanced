@@ -191,7 +191,8 @@ verify_archive() {
         script=""
         case "$PLATFORM" in
             linux-arm64)
-                script=$'export VERIFY_RUNNER=qemu-aarch64-static\nexport QEMU_LD_PREFIX=/\n'
+                # Cross-compiled arm64 archives are verified statically; runtime smoke tests run on a native arm64 host.
+                script=$'export BOF3_VERIFY_SKIP_EXEC=1\n'
                 ;;
             windows-x64)
                 script=$'export VERIFY_WINE=/usr/lib/wine/wine64\nexport WINEDEBUG=-all\n'

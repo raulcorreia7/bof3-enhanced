@@ -8,7 +8,11 @@ executable can use the [download releases](https://github.com/raulcorreia7/bof3-
 
 Build with CMake 3.28 or newer, Ninja, a C++23 compiler (GCC, Clang, or MinGW-w64), and Python with
 PyYAML. Install `uv` to run the pinned formatters and linter. Run `make doctor` to see which build
-tools are available on your host.
+tools are available on your host. The tree is tested with GCC 16.2.1 / Clang 23.1.7 and CMake 4.5
+locally, GCC 15.3 / Clang 22.1 on Ubuntu 26.10, and GCC 14 / Clang 22 on the Ubuntu 24.04 release
+baseline. Linux release archives stay on the Ubuntu 24.04 glibc 2.39 baseline for SteamOS and Steam
+Deck compatibility; binaries built on Ubuntu 26.10 require glibc 2.44 and do not start on SteamOS
+3.8.
 
 On Linux, install the host development headers used by SDL3 for desktop video and audio
 (`libx11-dev`, `libxext-dev`, `libxrandr-dev`, `libxcursor-dev`, `libxi-dev`, `libxfixes-dev`,
@@ -79,8 +83,8 @@ cross-build Linux arm64 and Windows x64 (MinGW or MSVC via Wine) archives on a L
 For Linux x64 distribution, build on Ubuntu 24.04 with baseline system libraries. The release
 workflow passes `-march=x86-64 -mtune=generic` for C and C++. Compiler flags cannot lower the
 requirements of prebuilt system archives. `tools/verify_release.sh` rejects ELF notes requiring
-x86-64-v2 or newer. Set `BOF3_CHECK_BASELINE_CPU=1` with `qemu-user` installed to smoke-test each
-executable under an emulated x86-64 CPU. The normal graphics and driver checks still apply.
+x86-64-v2 or newer. Run verification natively on the target CPU; no emulation is used. The normal
+graphics and driver checks still apply.
 
 Run the game with your disc ([README](../README.md#quick-start)):
 

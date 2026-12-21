@@ -17,7 +17,6 @@ namespace
 
 constexpr int kWindowWidth = 960;
 constexpr int kWindowHeight = 600;
-constexpr float kStickThreshold = 0.55F;
 constexpr std::uint64_t kFrameDelayNs = 16'000'000U;
 
 } // namespace

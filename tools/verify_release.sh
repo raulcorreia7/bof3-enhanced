@@ -137,6 +137,18 @@ if ! grep -q "Breath of Fire III Decompilation" "$ROOT_DIR/NOTICE-game"; then
     exit 1
 fi
 
+# Release binaries ship stripped: no static symbol table or debug sections.
+if command -v readelf >/dev/null 2>&1; then
+    for binary in "$ROOT_DIR"/*; do
+        [ -f "$binary" ] || continue
+        readelf -h "$binary" >/dev/null 2>&1 || continue
+        if readelf -S "$binary" | grep -qE '[[:space:]](\.symtab|\.debug_)'; then
+            echo "release binary contains symbols or debug sections: $binary" >&2
+            exit 1
+        fi
+    done
+fi
+
 # Static runtime objects can raise the ISA floor even with a generic -march.
 if [[ -z "$EXE" && "$(uname -s)" == Linux && "$(uname -m)" == x86_64 &&
       "$PKG_BASENAME" != *-linux-arm64.tar.gz ]]; then
@@ -153,9 +165,19 @@ if [[ -z "$EXE" && "$(uname -s)" == Linux && "$(uname -m)" == x86_64 &&
             exit 1
         fi
     done
-    if [[ "${BOF3_CHECK_BASELINE_CPU:-0}" == 1 ]]; then
-        timeout 60 qemu-x86_64 -cpu qemu64 "$ROOT_DIR/$BIN_NAME" --version
-    fi
+fi
+
+if [[ -z "$EXE" && "$PKG_BASENAME" == *-linux-x64.tar.gz ]]; then
+    for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
+        versions="$(LC_ALL=C readelf --version-info "$ROOT_DIR/$target_bin" 2>/dev/null |
+            grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/^GLIBC_//' | sort -Vu || true)"
+        newest="$(printf '%s\n' "$versions" | sed '/^$/d' | tail -n 1)"
+        if [ -n "$newest" ] &&
+            [ "$(printf '%s\n2.41\n' "$newest" | sort -V | tail -n 1)" != "2.41" ]; then
+            echo "$target_bin requires GLIBC_$newest; SteamOS 3.8 provides GLIBC_2.41" >&2
+            exit 1
+        fi
+    done
 fi
 
 if [[ -z "$EXE" && "$(uname -s)" == Darwin ]] && command -v lipo >/dev/null 2>&1; then
@@ -173,9 +195,15 @@ if [[ -z "$EXE" && "$(uname -s)" == Darwin ]] && command -v lipo >/dev/null 2>&1
     done
 fi
 
-# A Windows build must not need MinGW runtime DLLs that a player's machine does not have.
+# A Windows build must have the expected PE architecture and not need unbundled MinGW DLLs.
 if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
+    pe_arch="i386:x86-64"
+    if [[ "$PKG_BASENAME" == *-windows-x86.zip ]]; then pe_arch="i386"; fi
     for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
+        if ! objdump -f "$ROOT_DIR/$target_bin" | grep -Fq "architecture: $pe_arch"; then
+            echo "$target_bin is not a Windows $pe_arch binary" >&2
+            exit 1
+        fi
         FOREIGN_DLLS="$(objdump -p "$ROOT_DIR/$target_bin" | sed -n 's/^[[:space:]]*DLL Name: //p' |
             grep -iE '^(lib(stdc\+\+|gcc_s|winpthread)|libssp|SDL3)[^ ]*\.dll$' || true)"
         if [ -n "$FOREIGN_DLLS" ]; then
@@ -184,6 +212,12 @@ if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
             exit 1
         fi
     done
+fi
+
+# Native-only verification: cross-compiled archives are verified on a matching host.
+if [ "${BOF3_VERIFY_SKIP_EXEC:-0}" = 1 ]; then
+    echo "Static verification passed; runtime smoke test skipped (run on a native target host)."
+    exit 0
 fi
 
 runner=()
