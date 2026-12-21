@@ -129,15 +129,19 @@ build_in_container() {
     script+="fi"$'\n'
     script+="$(quote_command "${build_cmd[@]}")"
     if [[ ${DEPLOY_SYMBOLS:-0} == 1 && $variant == release && $PLATFORM == linux-* ]]; then
-        script+=$'\nmkdir -p '"$(printf '%q' "$rel/dist")"$'\n'
+        local rel_bin rel_dist
+        rel_bin=$(printf '%q' "$rel/bin/")
+        rel_dist=$(printf '%q' "$rel/dist/")
+        script+=$'\n'
+        script+="mkdir -p $rel_dist"$'\n'
         script+=$'for b in bof3-enhanced game.so; do\n'
-        script+=$'  p='"$(printf '%q' "$rel/bin/")"'$b\n'
-        script+=$'  if [[ -f "$p" ]]; then\n'
-        script+=$'    objcopy --only-keep-debug "$p" '"$(printf '%q' "$rel/dist/")"'${b}.debug\n'
+        script+="  p=$rel_bin\$b"$'\n'
+        script+=$'  if [[ -f "$p" ]] && readelf -S "$p" 2>/dev/null | grep -q "debug_info"; then\n'
+        script+="    objcopy --only-keep-debug \"\$p\" $rel_dist\${b}.debug"$'\n'
         script+=$'    objcopy --strip-debug "$p"\n'
-        script+=$'    objcopy --add-gnu-debuglink='"$(printf '%q' "$rel/dist/")"'${b}.debug "$p" 2>/dev/null || true\n'
+        script+="    objcopy --add-gnu-debuglink=$rel_dist\${b}.debug \"\$p\" 2>/dev/null || true"$'\n'
         script+=$'  fi\n'
-        script+=$'done'
+        script+=$'done\n'
     fi
     run_docker "$script" || die "build failed in $CONTAINER"
 }
