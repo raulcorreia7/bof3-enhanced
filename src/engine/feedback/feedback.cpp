@@ -106,19 +106,9 @@ constexpr std::array kUiSort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
 // slow-in/out and follow-through), while triggers stay accents rather than a
 // second full-strength channel.
 constexpr std::array kOutgoingHit{FeedbackStep{0.30F, 0.24F, 0.00F, 0.24F, 0.45F, 60U}};
-constexpr std::array kLightHit{FeedbackStep{0.22F, 0.18F, 0.00F, 0.00F, 0.35F, 55U}};
-constexpr std::array kHeavyHit{
-    FeedbackStep{0.62F, 0.42F, 0.28F, 0.22F, 1.55F, 70U},
-    FeedbackStep{0.24F, 0.10F, 0.00F, 0.00F, 0.35F, 45U},
-};
 constexpr std::array kIncomingHit{
     FeedbackStep{0.42F, 0.22F, 0.32F, 0.00F, 1.15F, 55U},
     FeedbackStep{0.16F, 0.05F, 0.00F, 0.00F, 0.25F, 30U},
-};
-constexpr std::array kCrit{
-    FeedbackStep{0.85F, 0.68F, 0.50F, 0.50F, 2.10F, 45U},
-    FeedbackStep{0.52F, 0.36F, 0.25F, 0.25F, 1.00F, 55U},
-    FeedbackStep{0.20F, 0.06F, 0.00F, 0.00F, 0.30F, 35U},
 };
 constexpr std::array kOutgoingCrit{
     FeedbackStep{0.80F, 0.68F, 0.00F, 0.45F, 1.80F, 45U},
@@ -255,9 +245,6 @@ constexpr bool AllowsSamePriorityPreempt(Cue cue) noexcept
     {
     case Cue::OutgoingHit:
     case Cue::IncomingHit:
-    case Cue::LightHit:
-    case Cue::HeavyHit:
-    case Cue::Crit:
     case Cue::OutgoingCrit:
     case Cue::IncomingCrit:
     case Cue::EnemyDefeat:
@@ -279,9 +266,6 @@ constexpr bool CanSamePriorityPreempt(Cue cue, std::uint8_t priority, std::uint8
 
 constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFeedbackPatterns = {{
     // NOLINTBEGIN(readability-magic-numbers)
-    {Cat::Combat, 4U, 45U, kLightHit},
-    {Cat::Combat, 5U, 55U, kHeavyHit},
-    {Cat::Combat, 7U, 90U, kCrit},
     {Cat::Combat, 4U, 80U, kSpellCast},
     {Cat::Combat, 8U, 250U, kDragonShift},
     {Cat::Combat, 8U, 300U, kBossRoar},
