@@ -254,12 +254,19 @@ Only the source-checked `--asset-pack` route accepts these field edits.
 | `0x80104000` | Four signed corner heights, cell trigger codes, tile grid, tile descriptors and stored cell height bytes | Use known trigger codes and valid tile and UV references. Keep table lengths, dimensions, offsets, object lists and padding unchanged.                        |
 | `0x80032000` | Movement clearance grid                                                                                  | Each cell uses four bits, starting with the high nibble. Preserve all unused cells.                                                                           |
 | `0x800E4000` | Eight encounter formations and pick weights                                                              | Each formation has eight slots (enemy indices 0–7 or 255 for empty) then a byte for the weight. Enemy records stay fixed.                                     |
+| `0x800D3800` | Area animation delays and poses                                                                          | Keep each step in its original clip. Use a delay of 1–127 ticks or 0 for 256. Select a pose defined in that clip.                                             |
 | `0x800E3800` | Scene palette, texture page, vertical offset and texture mode                                            | Choose a palette used by this area, page 7, 9, 11 or 13, an offset divisible by 8 and mode 1–4. Keep IDs and script sections fixed.                           |
 | `0x801F2C00` | Actor positions, facing, scene references and direct exit destinations                                   | Place whole or half cells fully on the map. Use facing 0–7 and a scene from the same script section. Reuse an existing destination from the same source area. |
 
 For a random encounter, the game rolls from 1 to 16. It selects the first formation whose cumulative
 weight reaches the roll and falls back to formation 0 if no row matches. Use weights totaling 16 for
 a predictable split. Each enemy slot then has its own spawn check.
+
+Area animation data occupies at most 64 KiB. One tick is 1/30 of a second. Normal steps store a
+delay followed by a zero-based pose index. Shared slots play the same edited clip. Keep section and
+slot tables, aliases, jumps, empty external poses, frame offsets, sprite cells and padding
+unchanged. For example, in area 090, scene 2, clip 0, changing step 5 from pose 4 to pose 0 changes
+one byte in entry 4. Replay the same save and compare the actor at the same game tick.
 
 Actor and exit edits require `SLUS_004.22` to locate the area's original records. Enhanced makes a
 private copy of the native area record and connects only the checked setup stream and exit rows to
