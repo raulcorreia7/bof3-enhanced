@@ -1,0 +1,109 @@
+# Dev Room
+
+The Dev Room is a developer-mode-only debugging workbench built into Enhanced. It drives the
+live game state and retail area data instead of authoring a separate map, so every action affects
+the current save immediately. Use a disposable save; the screen never writes a save by itself.
+
+It is available when `gameplay.developer_mode` is enabled and assists are not locked (`--vanilla`,
+hardcore retro achievements, or hardcore mode). Open it with:
+
+- `F9` from the field or main menu
+- Developer settings → **Open Dev Room**
+- Console command `devroom` (requires developer mode)
+
+The header always shows `DEV ROOM — live save edits. Use a disposable save.`
+
+## Map and halls
+
+The opening map is a little den with four wings around the central **Control Room**:
+
+| Hall | Tabs | What it is for |
+| --- | --- | --- |
+| **Control Room** (center) | Battle, Actors, Sprites, Flags | Live battle slots and HP, active field actors/NPCs, sprite-sheet fields, and scenario/puzzle flags |
+| **World Hall** (north) | Areas, Battles, Assets, Diagnostics, Mods | Every retail area and local formation, scanned disc archives, live runtime/camera/disc diagnostics, and registered mod extensions |
+| **Bestiary Hall** (east) | Bosses, Enemies | Every scripted/boss battle and every area enemy template with stats and drops |
+| **Inventory Hall** (west) | Items, Shops | Every item/weapon/armor/accessory/vital record and every shop stock |
+| **Training Hall** (south) | Abilities, Masters, Party | Abilities, master bonuses/lessons, character levels, party join/remove, wallet and dragon genes |
+
+Use the arrow keys or `Tab`/`Shift+Tab` on the map to move between halls, `Confirm`/`Enter` to enter
+a hall, and `Back` to return to the map (or close the screen from the map). Inside a hall, the tab
+strip shows only that hall's tabs. Typing filters the current tab; `Backspace` edits the filter;
+`Tab`/`Shift+Tab` cycles the hall's tabs. `Confirm` moves into the action pane, `Back` returns to
+the list, and `Left`/`Right` cycle choice rows.
+
+## Debug coverage
+
+- **Areas**: all 200 areas; warp to a safe walkable cell or launch any of the area's eight local
+  encounter formations without visiting it first. Warps run on the first unpaused frame after the
+  overlay closes.
+- **Battles**: the current field area's formations with weights and enemy names.
+- **Bosses**: all scripted encounters with mapped native area and live boss slot; launch the fight
+  or warp to its area.
+- **Enemies**: enemy templates scanned from the retail disc (or the current area when no disc
+  catalog is loaded), with stats, drops and a direct formation fight link.
+- **Items / Shops**: every valid item record and every shop stock; give/clear individual records,
+  fill the inventory, or copy a shop's stock to the bag.
+- **Abilities / Masters**: learn or replace abilities, clear abilities or the Skill Note, assign a
+  master and teach its lesson abilities.
+- **Party**: levels, party membership, heal HP/AP, refill AP, max zenny and unlock dragon genes.
+- **Battle**: live party/enemy slots, enemy HP clamping, all-enemies-to-1-HP and restore actions.
+- **Actors**: active area actors (NPCs and interactive objects) with flags, mode, sprite sheet,
+  position, script/callback/message IDs; warp the party to an actor, bring an actor to the party,
+  trigger an actor interaction, or hide/show it.
+- **Sprites**: party and active field sprite sheets; cycle sheet page, row, CLUT/palette, 8-bit
+  mode, mirror and facing to find the right sprite quickly.
+- **Flags**: scenario, scene-event, search-spot, chest and game flag bits are individually
+  inspectable and settable. Convenience actions reset the current scenario step, open/clear all
+  chests, and mark/clear all search spots.
+- **Assets**: scanned disc area archives (`BIN/WORLDxx/AREAyyy.EMI`) with size, TOC entry count and
+  enemy-record count; warp directly to the archive's area.
+- **Diagnostics**: runtime mode/request, current area and map size, active actor count, party size,
+  encounter steps, camera and scroll target, scenario progress, and disc serial/description.
+- **Mods**: all rows contributed by registered extensions, alongside rows extensions place
+  directly in any other tab.
+
+## Extending the Dev Room
+
+The overlay is catalog-driven through `machine::DevRoom` in `src/api/runtime/dev_room.h`. Mods that
+are compiled into the game module—or native code linked against the runtime API—can register
+additional searchable rows and optional actions:
+
+```cpp
+#include "runtime/dev_room.h"
+
+machine::DevRoomExtension extension{};
+extension.name = "my_mod";
+extension.context = &my_state;
+extension.count = [](void* ctx) { return static_cast<MyState*>(ctx)->Rows().size(); };
+extension.record = [](void* ctx, int index, machine::DevRoomExtensionRecord& out)
+{
+    auto& row = static_cast<MyState*>(ctx)->Rows()[index];
+    out = {};
+    out.id = row.id.c_str();
+    out.tab = static_cast<int>(machine::DevRoomTab::Extensions); // or any existing tab
+    out.label = row.label.c_str();
+    out.summary = row.summary.c_str();
+    out.detail = row.detail.c_str();
+    out.action_label = row.action.c_str(); // optional
+    out.context = ctx;
+    out.invoke = &MyInvoke;                // optional; fills result text
+    return true;
+};
+machine::DevRoomRegisterExtension(&extension);
+```
+
+Rules and lifecycle:
+
+- Register once during module/mod setup; call `machine::DevRoomUnregisterExtension(&extension)`
+  before unloading code or strings. `DevRoomRegisterExtension` replaces a provider with the same
+  name; `DevRoomClearExtensions` is also called on session reset so stale callbacks cannot survive a
+  reload.
+- Strings are borrowed and must stay valid while registered. Up to 32 providers are kept; each
+  provider is sampled with a bound of 512 records by the overlay.
+- `tab` is a `machine::DevRoomTab` value. Rows targeted at the **Mods** tab (`Extensions`) appear
+  there with the provider name prefix and are also listed in that tab's overview.
+- `invoke` runs synchronously while the overlay is open. Return `true` on success and optionally
+  write a short result line; state-edit rows refresh automatically. Reuse existing
+  `DevRoom` functions or game state directly; do not start modal loops from the callback.
+- The screen shell is intentionally independent of decomp headers. UI code calls only the
+  `machine::DevRoom` table, so mods can contribute new entities without linking decomp internals.

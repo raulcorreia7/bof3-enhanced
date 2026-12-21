@@ -29,6 +29,12 @@ enum class DevRoomTab : std::uint8_t
     Masters,
     Party,
     Battle,
+    Actors,
+    Sprites,
+    Flags,
+    Assets,
+    Diagnostics,
+    Extensions,
     Count,
 };
 
@@ -184,6 +190,90 @@ struct DevRoomMaster
     char name[kDevRoomNameChars];
 };
 
+struct DevRoomActor
+{
+    int index;
+    bool party;
+    bool in_use;
+    bool hidden;
+    int flags;
+    int active_flags;
+    int interaction_flags;
+    int option_flags;
+    int mode;
+    int direction;
+    int sheet_page;
+    int sheet_row;
+    int clut;
+    int palette_mode;
+    int mirror;
+    int x;
+    int y;
+    int z;
+    int script_section;
+    int script_index;
+    int script_record;
+    int callback_index;
+    int message_id;
+    int action_index;
+    char name[kDevRoomNameChars];
+};
+
+struct DevRoomFlag
+{
+    int kind;
+    int group;
+    int bit;
+    bool value;
+    char group_name[kDevRoomNameMax];
+    char label[kDevRoomNameMax];
+};
+
+struct DevRoomScenarioState
+{
+    int scenario_id;
+    int flags;
+    int mode;
+    int step;
+    int sub_step;
+    int timer;
+    int last_encounter_steps;
+};
+
+struct DevRoomAsset
+{
+    int area;
+    int size;
+    int entries;
+    int enemies;
+    char path[kDevRoomNameMax];
+};
+
+struct DevRoomDiagnostics
+{
+    bool field;
+    bool in_world_room;
+    int area;
+    int mode;
+    int request;
+    int scenario;
+    int step;
+    int sub_step;
+    int map_width;
+    int map_height;
+    int actors_active;
+    int party_size;
+    int encounter_steps;
+    int camera_x;
+    int camera_y;
+    int camera_angle_y;
+    int scroll_x;
+    int scroll_y;
+    int bgm;
+    char disc_serial[kDevRoomNameChars];
+    char disc_text[kDevRoomNameMax];
+};
+
 struct DevRoom
 {
     int (*area_count)();
@@ -234,6 +324,25 @@ struct DevRoom
     int (*zenny)();
     int (*extension_count)();
     bool (*extension)(int index, DevRoomExtension& out);
+    int (*actor_count)();
+    bool (*actor)(int index, DevRoomActor& out);
+    bool (*warp_party_to_actor)(int index);
+    bool (*bring_actor_to_party)(int index);
+    bool (*trigger_actor_interaction)(int index);
+    bool (*set_actor_hidden)(int index, bool hidden);
+    bool (*cycle_actor_sprite)(int index, int part, int delta);
+    int (*flag_count)();
+    bool (*flag)(int index, DevRoomFlag& out);
+    bool (*set_flag)(int index, bool value);
+    bool (*scenario_state)(DevRoomScenarioState& out);
+    bool (*reset_scenario_step)();
+    bool (*set_all_chests)(bool opened);
+    bool (*set_all_search_spots)(bool found);
+    int (*asset_count)();
+    bool (*asset)(int index, DevRoomAsset& out);
+    bool (*diagnostics)(DevRoomDiagnostics& out);
+    bool (*enter_world_room)();
+    bool (*exit_world_room)();
 };
 
 } // namespace machine
