@@ -311,7 +311,7 @@ if(ENHANCED_BUILD_GAME)
 
     # Exercise the game's C handlers with the same ABI and prelude as the native bindings.
     # Keep C++ include paths out of the C tests.
-    foreach(name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test calc_test)
+    foreach(name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test calc_test momo_tower_test)
         bof3_add_test(
             ${name}
             game/${name}.c
