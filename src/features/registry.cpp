@@ -700,7 +700,9 @@ void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
 void CFastStoryFeature::OnSettings(const Settings& settings)
 {
     m_message_speed = settings.message_speed;
-    SetEnabled(m_message_speed != 1);
+    // Keep the VBlank hook active at 1x so confirm presses still finish the
+    // current reveal page without dropping the input.
+    SetEnabled(true);
 }
 
 void CBattleFastForwardFeature::ConfigurePrefixes(std::string_view battle_prefix,

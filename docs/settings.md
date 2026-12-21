@@ -150,6 +150,25 @@ coherent cues (see also
 [Vlambeer's Art of Screenshake](https://www.youtube.com/watch?v=AJdEqssNZ-U)) outperform raw
 amplitude.
 
+### Input responsiveness
+
+Overlay navigation acknowledges a fresh press on the first frame and waits 0.36 s (digital pad) or
+0.44 s (analog stick) before hold-repeat, then ramps the repeat interval down to 90 ms. After a view
+or dialog transition, a held direction is buffered and re-engaged after a 300 ms debounce instead of
+being dropped until release; opening the overlay or changing modes keeps the stricter release re-arm
+so the opening press cannot activate a row. Confirm, cancel, and grid-action audio cues are emitted
+before action callbacks run, so slow or view-changing work never delays the acknowledgment.
+Background mod downloads are queued by the store worker and show a pending "Installing..." row
+immediately.
+
+Dialogue text speed follows **Message Speed** (`1x`, `2x`, `4x`, or instant). In addition to the
+game's built-in hold-to-speed-up button, pressing a button while text is revealing now completes the
+current page immediately rather than being discarded; the next page starts armed so the same press
+cannot skip two pages. This follows the 100 ms interactive-feedback target
+([NN/g visibility of system status](https://www.nngroup.com/articles/visibility-system-status),
+[MDN responsiveness goal](https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/How_long_is_too_long),
+[web.dev RAIL](https://web.dev/articles/rail)).
+
 Join buttons with `+` to make a chord. The default **L3 + R3** chord opens the overlay and **Back +
 Start** opens help. The overlay consumes those chords before they reach the game. **Guide** is
 unbound by default so Steam and operating system overlays can use it.
