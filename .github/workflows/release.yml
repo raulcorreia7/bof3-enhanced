@@ -247,7 +247,6 @@ jobs:
       ${{
         needs.prepare.outputs.should_run == 'true'
         && github.actor == github.repository_owner
-        && vars.SELF_HOSTED_ANDROID_RUNNER != ''
       }}
     uses: ./.github/workflows/android.yml
 
@@ -262,7 +261,7 @@ jobs:
         && needs.ci.result == 'success'
         && needs.build.result == 'success'
         && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
-        && (needs.android.result == 'success' || needs.android.result == 'skipped')
+        && needs.android.result == 'success'
       }}
     runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -309,14 +308,12 @@ jobs:
               exit 1
             }
           done
-          if [ "${{ needs.android.result }}" = success ]; then
-            compgen -G "dist/bof3-enhanced-arm64-v8a-*.apk" >/dev/null || {
-              echo "Missing Android arm64 APK" >&2; exit 1
-            }
-            compgen -G "dist/bof3-enhanced-x86_64-*.apk" >/dev/null || {
-              echo "Missing Android x86_64 APK" >&2; exit 1
-            }
-          fi
+          compgen -G "dist/bof3-enhanced-arm64-v8a-*.apk" >/dev/null || {
+            echo "Missing Android arm64 APK" >&2; exit 1
+          }
+          compgen -G "dist/bof3-enhanced-x86_64-*.apk" >/dev/null || {
+            echo "Missing Android x86_64 APK" >&2; exit 1
+          }
       - name: Checksums
         working-directory: dist
         run: |

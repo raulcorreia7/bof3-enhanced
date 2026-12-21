@@ -145,9 +145,9 @@ The tables above route each reader. These pages cover the rest of the port:
 This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream. The
 Classic desktop product builds from that source tree. Only the `bof3-classic-headless` runner stays
 here for cross-edition tests. Both source trees have Android build support, and the release
-workflows attach test-signed Android APKs (arm64-v8a and x86_64) when the Android runner is
-configured. Keep the two development histories separate, bring reviewed Classic fixes into a topic
-branch here, and publish only tested artifacts to the
+workflows attach test-signed Android APKs (arm64-v8a and x86_64) on self-hosted Android runners or
+GitHub-hosted fallback runners. Keep the two development histories separate, bring reviewed Classic
+fixes into a topic branch here, and publish only tested artifacts to the
 [downloads repository](https://github.com/raulcorreia7/bof3-downloads).
 
 ## License

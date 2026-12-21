@@ -1,9 +1,10 @@
 # CI runners
 
 Enhanced workflows prefer self-hosted runners selected through repository variables and fall back to
-GitHub-hosted runners when a variable is empty and a hosted equivalent exists. Jobs without a hosted
-equivalent (`SELF_HOSTED_MSVC_RUNNER`, `SELF_HOSTED_ANDROID_RUNNER`, and the manual desktop runners)
-run only when their variable is set.
+GitHub-hosted runners when a variable is empty and a hosted equivalent exists. Android builds fall
+back to GitHub-hosted `ubuntu-24.04` using `setup-android` and a resolved SDK/NDK. Jobs without a
+hosted equivalent (`SELF_HOSTED_MSVC_RUNNER` and the manual desktop runners) run only when their
+variable is set.
 
 ## Runner policy
 
@@ -12,7 +13,8 @@ run only when their variable is set.
   never reach a self-hosted runner.
 - Linux ARM64 checks run natively on GitHub-hosted `ubuntu-26.04-arm`; Linux ARM64 releases are not
   produced and there is no self-hosted ARM64 or emulation path.
-- `windows-msvc-wine` and the Android jobs are gated on their variable and skip when it is unset.
+- `windows-msvc-wine` is gated on its variable and skips when it is unset. Android check and release
+  jobs run on `SELF_HOSTED_ANDROID_RUNNER` when set and otherwise on GitHub-hosted `ubuntu-24.04`.
 - `desktop.yml` jobs run only when `DESKTOP_LINUX_RUNNER` or `DESKTOP_WINDOWS_RUNNER` is set.
 - Third-party actions stay pinned to a full commit SHA.
 
@@ -23,19 +25,19 @@ run only when their variable is set.
 | `SELF_HOSTED_LINUX_RUNNER`   | Check builds, lint, release prepare/publish and Linux/Windows x64 release builds | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
 | `SELF_HOSTED_WINDOWS_RUNNER` | Native Windows MinGW check builds                                                | `windows-2025`                                    |
 | `SELF_HOSTED_MSVC_RUNNER`    | Windows MSVC check builds via Wine                                               | none; job skips                                   |
-| `SELF_HOSTED_ANDROID_RUNNER` | Android check builds and release APK builds                                      | none; job skips                                   |
+| `SELF_HOSTED_ANDROID_RUNNER` | Android check builds and release APK builds                                      | `ubuntu-24.04`                                    |
 | `SELF_HOSTED_MACOS_RUNNER`   | macOS check and release builds                                                   | `macos-latest`                                    |
 | `DESKTOP_LINUX_RUNNER`       | Manual `desktop.yml` Linux run                                                   | none; job skips                                   |
 | `DESKTOP_WINDOWS_RUNNER`     | Manual `desktop.yml` Windows run                                                 | none; job skips                                   |
 
 ## Jobs
 
-| Workflow      | Runner selection                                                                  | Coverage                                                  |
-| ------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android (gated), macOS              | format, static checks, clang-tidy, ASan, builds and tests |
-| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android gated | release builds, verification, draft release               |
-| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` (gated; called by `release.yml`)                     | arm64-v8a and x86_64 APKs on release/dispatch             |
-| `desktop.yml` | `DESKTOP_LINUX_RUNNER` and `DESKTOP_WINDOWS_RUNNER` (gated)                       | manual desktop checks                                     |
+| Workflow      | Runner selection                                                            | Coverage                                                  |
+| ------------- | --------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android, macOS                | format, static checks, clang-tidy, ASan, builds and tests |
+| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android | release builds, verification, draft release               |
+| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` or `ubuntu-24.04`; called by `release.yml`     | arm64-v8a and x86_64 APKs on release/dispatch             |
+| `desktop.yml` | `DESKTOP_LINUX_RUNNER` and `DESKTOP_WINDOWS_RUNNER` (gated)                 | manual desktop checks                                     |
 
 The Linux x64 and arm64 images already provide CMake 4.5.2, Ninja 1.13.2, ccache 4.14.4, mold 3.0.0,
 Clang 22.1, GCC 14.2, Python with PyYAML, `uv`/`uvx` 0.14.0, Rust 1.100.1 and the documentation
@@ -49,8 +51,10 @@ runtime and sysroot remain on the release baseline.
 
 ## Profile images and mounted data
 
-- The Android image carries the licensed SDK/NDK under `/opt/android-sdk`; builds run with
-  `ANDROID_HOME` and `ANDROID_NDK_HOME` already set.
+- The self-hosted Android image carries the licensed SDK/NDK under `/opt/android-sdk`; builds run
+  with `ANDROID_HOME` and `ANDROID_NDK_HOME` already set. GitHub-hosted Android jobs use
+  `ubuntu-24.04`, install Platform 35, Build Tools 35.0.0, NDK r30 and host JDK/CMake/Ninja, and
+  export `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `ANDROID_NDK_HOME` before building.
 - MSVC runs on a dedicated self-hosted MSVC runner. The licensed MSVC tree is mounted at
   `/opt/msvc`; no Microsoft binaries are baked into the image.
 - macOS runs on a dedicated self-hosted macOS runner with `osxcross`. The Apple SDK is mounted at
@@ -66,8 +70,7 @@ runtime and sysroot remain on the release baseline.
 - Android builds target arm64-v8a and x86_64.
 - Windows x64 and Windows x86 are covered by MinGW (native and Linux cross-compile) and MSVC via
   Wine.
-- Android APKs (arm64-v8a and x86_64) are built by the reusable `android.yml` workflow during
-  releases when `SELF_HOSTED_ANDROID_RUNNER` is configured; Linux ARM64 and macOS x64 releases are
-  not produced.
+- Android APKs (arm64-v8a and x86_64) are built by the reusable `android.yml` workflow during every
+  release and verified by the publish job; Linux ARM64 and macOS x64 releases are not produced.
 - The self-hosted runners default to 2 CPUs and 3.2 GiB of memory; macOS/Android/MSVC jobs are
   serialized by the runner provider.
