@@ -950,7 +950,7 @@ public:
         const auto start = disc.ReadFile(kStartEmiPath);
         const std::span<const std::uint8_t> start_span =
             start ? std::span<const std::uint8_t>(*start) : std::span<const std::uint8_t>{};
-        return game::BakeBof3UISkin(*first, start_span, out);
+        return game::BakeUISkin(*first, start_span, out);
     }
 };
 
@@ -972,8 +972,8 @@ const game::EmiTocEntry* FindTocEntry(std::span<const game::EmiTocEntry> entries
     return nullptr;
 }
 
-bool BakeBof3UISkin(std::span<const std::uint8_t> first_emi,
-                    std::span<const std::uint8_t> start_emi, machine::BakedUISkin& out)
+bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::uint8_t> start_emi,
+                machine::BakedUISkin& out)
 {
     std::vector<game::EmiTocEntry> entries;
     if (!game::ParseEmiToc(first_emi, entries))
@@ -1025,10 +1025,10 @@ bool BakeBof3UISkin(std::span<const std::uint8_t> first_emi,
 
 bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, machine::BakedUISkin& out)
 {
-    return BakeBof3UISkin(first_emi, {}, out);
+    return BakeUISkin(first_emi, {}, out);
 }
 
-const machine::IUISkinProvider& Bof3UISkinProvider()
+const machine::IUISkinProvider& UISkinProvider()
 {
     static const CUISkinProvider s_provider;
     return s_provider;

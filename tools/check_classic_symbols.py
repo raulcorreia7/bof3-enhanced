@@ -32,13 +32,11 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("overlay_ui", re.compile(r"engine::(OverlayController|SessionObserver|CSDLInput)\b")),
     (
         "engine_cheats",
-        re.compile(
-            r"engine::CCheats\b|\bBof3Cheat|\bBof3ApplyFastStory\b|\bBof3ApplyMessageSpeed\b"
-        ),
+        re.compile(r"engine::CCheats\b|\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b"),
     ),
-    ("sim", re.compile(r"\bBof3Sim|game::SimSetupAdapter\b")),
-    ("save_codec", re.compile(r"\bBof3SaveSlotCodec\b|engine::(RunSaveCli|SetSaveSlotCodec)\b")),
-    ("ui_skin", re.compile(r"game::(Bof3UISkinProvider|BakeBof3UISkin|BakeFirstEmiSkin)\b")),
+    ("sim", re.compile(r"\bSim|game::SimSetupAdapter\b")),
+    ("save_codec", re.compile(r"\bSaveSlotCodec\b|engine::(RunSaveCli|SetSaveSlotCodec)\b")),
+    ("ui_skin", re.compile(r"game::(UISkinProvider|BakeUISkin|BakeFirstEmiSkin)\b")),
     ("ui2d", re.compile(r"\bui2d::")),
     ("imgui", re.compile(r"\b(ImGui|ImDrawList|ImFont)\b")),
     ("stb", re.compile(r"\b(stbtt_|stbrp_)")),
@@ -64,9 +62,7 @@ NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     SCRIPT_RUNTIME,
     (
         "game_cheats",
-        re.compile(
-            r"\bBof3Cheat|\bBof3ApplyFastStory\b|\bBof3ApplyMessageSpeed\b|\bBof3ReadPartyPos\b"
-        ),
+        re.compile(r"\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b|\bReadPartyPos\b"),
     ),
     (
         "engine_cheats",

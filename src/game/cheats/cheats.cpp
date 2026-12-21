@@ -25,13 +25,13 @@ extern "C"
 #include <common/util.h>
     // NOLINTNEXTLINE(readability-identifier-naming)
     extern void UI_MessageRunScript(void);
-    void Bof3CheatSetNoEncounters(int enabled);
-    void Bof3CheatsReset(void);
-    void Bof3CheatRestorePartyHpAp(void);
-    void Bof3CheatGrantMaxZenny(void);
+    void CheatSetNoEncounters(int enabled);
+    void CheatsReset(void);
+    void CheatRestorePartyHpAp(void);
+    void CheatGrantMaxZenny(void);
 
-    void Bof3ApplyMessageSpeed(int multiplier);
-    int Bof3ReadPartyPos(s32* x, s32* y);
+    void ApplyMessageSpeed(int multiplier);
+    int ReadPartyPosition(s32* x, s32* y);
 }
 
 enum : std::uint16_t
@@ -52,7 +52,7 @@ constexpr std::uint32_t kZennyCap = 9999999U;
 static int s_instant_message_active = 0;
 static int s_message_reveal_armed = 0;
 
-void Bof3CheatSetNoEncounters(int enabled)
+void CheatSetNoEncounters(int enabled)
 {
     if (enabled)
     {
@@ -60,13 +60,13 @@ void Bof3CheatSetNoEncounters(int enabled)
     }
 }
 
-void Bof3CheatsReset(void)
+void CheatsReset(void)
 {
     s_instant_message_active = 0;
     s_message_reveal_armed = 0;
 }
 
-void Bof3CheatRestorePartyHpAp(void)
+void CheatRestorePartyHpAp(void)
 {
     int i;
     for (i = 0; i < CHAR_INDEX_COUNT; ++i)
@@ -87,12 +87,12 @@ void Bof3CheatRestorePartyHpAp(void)
     }
 }
 
-void Bof3CheatGrantMaxZenny(void)
+void CheatGrantMaxZenny(void)
 {
     g_SaveData.zenny = kZennyCap;
 }
 
-int Bof3CheatReadVictory(Bof3Victory* out)
+int CheatReadVictory(VictoryState* out)
 {
     if (g_Battle.phase.mode != BATTLE_MODE_RESULT || !BATTLE_IS_VICTORY())
     {
@@ -122,7 +122,7 @@ int Bof3CheatReadVictory(Bof3Victory* out)
     return 1;
 }
 
-void Bof3CheatSetRewards(u32 exp, s32 zenny)
+void CheatSetRewards(u32 exp, s32 zenny)
 {
     if (g_Battle.phase.mode == BATTLE_MODE_RESULT && BATTLE_IS_VICTORY())
     {
@@ -198,9 +198,9 @@ static int LeavesRoomForVictoryDrops(const u8* ids, const u8* counts, u8 item_id
     return CanAddItem(pending_ids, pending_counts, item_id, slot);
 }
 
-int Bof3GrantVictoryConsumable(u8 item_id)
+int GrantVictoryConsumable(u8 item_id)
 {
-    if (!Bof3CheatReadVictory(nullptr) || item_id == ITEM_NOTHING || item_id >= ITEM_COUNT)
+    if (!CheatReadVictory(nullptr) || item_id == ITEM_NOTHING || item_id >= ITEM_COUNT)
     {
         return 0;
     }
@@ -252,7 +252,7 @@ static void StepMessageReveal(int steps, int instant)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void Bof3ApplyMessageSpeed(int multiplier)
+void ApplyMessageSpeed(int multiplier)
 {
     const int instant = multiplier == 0;
     int panel_open;
@@ -319,7 +319,7 @@ void Bof3ApplyMessageSpeed(int multiplier)
     }
 }
 
-int Bof3ReadPartyPos(s32* x, s32* y)
+int ReadPartyPosition(s32* x, s32* y)
 {
     if (x == nullptr || y == nullptr)
     {

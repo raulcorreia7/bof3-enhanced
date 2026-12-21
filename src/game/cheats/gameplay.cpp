@@ -24,16 +24,16 @@
 
 extern "C"
 {
-    void Bof3CheatSetNoEncounters(int enabled);
-    void Bof3CheatRestorePartyHpAp(void);
-    void Bof3CheatGrantMaxZenny(void);
+    void CheatSetNoEncounters(int enabled);
+    void CheatRestorePartyHpAp(void);
+    void CheatGrantMaxZenny(void);
     // NOLINTNEXTLINE(readability-identifier-naming)
     void Char_ApplyLevelUps(std::int32_t char_id);
-    void Bof3ApplyMessageSpeed(int multiplier);
-    int Bof3ReadPartyPos(std::int32_t* x, std::int32_t* y);
-    void Bof3SetFastRun(int enabled);
+    void ApplyMessageSpeed(int multiplier);
+    int ReadPartyPosition(std::int32_t* x, std::int32_t* y);
+    void SetFastRun(int enabled);
     void SetFastRunSpeed(int percent);
-    void Bof3CheatsReset(void);
+    void CheatsReset(void);
 }
 
 namespace game
@@ -105,31 +105,30 @@ void ApplyDamageCap(bool uncapped)
 void ApplyCheats(const machine::CheatFrame& raw_frame)
 {
     const machine::CheatFrame frame = IsVanillaMode() ? machine::CheatFrame{} : raw_frame;
-    Bof3CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1
-                                                                                               : 0);
+    CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1 : 0);
     SetFastRunSpeed(frame.fast_run_speed_percent);
-    Bof3SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
+    SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
     if (frame.restore_party)
     {
-        Bof3CheatRestorePartyHpAp();
+        CheatRestorePartyHpAp();
     }
     if (frame.max_currency)
     {
-        Bof3CheatGrantMaxZenny();
+        CheatGrantMaxZenny();
     }
     ApplyDamageCap(frame.uncapped_damage);
-    Bof3QolSetDesertCompass(frame.desert_compass ? 1 : 0);
+    QolSetDesertCompass(frame.desert_compass ? 1 : 0);
     const RewardOptions options = BuildRewardOptions(frame);
     Rewards_SetLevelUpFn(&Char_ApplyLevelUps);
-    Rewards_SetLevelUpNoteFn(&Bof3PartyEditorNoteLevelUp);
-    Rewards_SetAutoSortFn(&Bof3AutoSortApply);
-    Rewards_SetNextLevelExpFn(&Bof3PartyEditorNextLevelExp);
-    Rewards_SetAbilityMagicFn(&Bof3AbilityIsOffensiveMagic);
+    Rewards_SetLevelUpNoteFn(&PartyEditorNoteLevelUp);
+    Rewards_SetAutoSortFn(&AutoSortApply);
+    Rewards_SetNextLevelExpFn(&PartyEditorNextLevelExp);
+    Rewards_SetAbilityMagicFn(&AbilityIsOffensiveMagic);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(),
                        frame.level_lock != 0U ? &Rewards_HandleLevelUpFunc : nullptr);
-    Bof3PartyEditorDropRegrantedAbilities();
+    PartyEditorDropRegrantedAbilities();
 }
 
 void LoadSortOrders(std::span<const int> orders)
@@ -162,19 +161,19 @@ bool PollSortOrders(std::span<int> out)
     return true;
 }
 
-static_assert(kBof3QolPanelLines == machine::kInfoPanelLines &&
-              kBof3QolPanelLineBytes == machine::kInfoPanelLineBytes);
+static_assert(kQolPanelLines == machine::kInfoPanelLines &&
+              kQolPanelLineBytes == machine::kInfoPanelLineBytes);
 
 bool ReadInfoPanel(machine::InfoPanel& out)
 {
-    out.line_count = static_cast<std::size_t>(Bof3QolFormatPanel(out.lines));
+    out.line_count = static_cast<std::size_t>(QolFormatPanel(out.lines));
     return out.line_count != 0U;
 }
 
 bool PollNotice(machine::Notice& out)
 {
-    Bof3QolMasterAlert alert{};
-    if (Bof3QolPollMasterAlert(&alert) == 0)
+    QolMasterAlert alert{};
+    if (QolPollMasterAlert(&alert) == 0)
     {
         return false;
     }
@@ -185,8 +184,8 @@ bool PollNotice(machine::Notice& out)
 
 bool ReadCharacter(int index, machine::CharacterSnapshot& out)
 {
-    Bof3PartyEditorSnapshot snap{};
-    if (Bof3PartyEditorRead(index, &snap) == 0)
+    PartyEditorSnapshot snap{};
+    if (PartyEditorRead(index, &snap) == 0)
     {
         out = {};
         return false;
@@ -220,7 +219,7 @@ bool ReadCharacter(int index, machine::CharacterSnapshot& out)
 
 bool WriteCharacter(int index, const machine::CharacterEdit& edit)
 {
-    const Bof3PartyEditorEdit raw{
+    const PartyEditorEdit raw{
         .base_hp = edit.base_hp,
         .base_ap = edit.base_ap,
         .base_power = edit.base_power,
@@ -230,17 +229,17 @@ bool WriteCharacter(int index, const machine::CharacterEdit& edit)
         .master_id = edit.mentor_id,
         .master_level = edit.mentor_level,
     };
-    return Bof3PartyEditorWrite(index, &raw) != 0;
+    return PartyEditorWrite(index, &raw) != 0;
 }
 
 bool SetCharacterLevel(int index, int target_level)
 {
-    return Bof3PartyEditorSetLevel(index, target_level) != 0;
+    return PartyEditorSetLevel(index, target_level) != 0;
 }
 
 std::string_view MentorName(int mentor_id)
 {
-    const char* name = Bof3PartyEditorMasterName(mentor_id);
+    const char* name = PartyEditorMasterName(mentor_id);
     return name != nullptr ? std::string_view(name) : std::string_view{};
 }
 
@@ -259,7 +258,7 @@ bool AreaFromImage(std::string_view image, std::uint32_t& area)
 
 bool ReadPartyPos(std::int32_t& x, std::int32_t& y)
 {
-    return Bof3ReadPartyPos(&x, &y) != 0;
+    return ReadPartyPosition(&x, &y) != 0;
 }
 
 void ResetGameplay()
@@ -270,11 +269,11 @@ void ResetGameplay()
         s_damage_cap_managed = false;
     }
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
-    Bof3SetFastRun(0);
+    SetFastRun(0);
     SetFastRunSpeed(machine::kFastRunSpeedDefaultPercent);
-    Bof3CheatsReset();
-    Bof3PartyEditorReset();
-    Bof3QolResetTelemetry();
+    CheatsReset();
+    PartyEditorReset();
+    QolResetTelemetry();
     ResetFeedback();
 }
 
@@ -284,24 +283,24 @@ machine::Gameplay GameplayServices() noexcept
 {
     return {
         .apply_cheats = &ApplyCheats,
-        .apply_message_speed = &Bof3ApplyMessageSpeed,
+        .apply_message_speed = &ApplyMessageSpeed,
         .read_party_pos = &ReadPartyPos,
         .reset = &ResetGameplay,
         .area_from_image = &AreaFromImage,
         .party_editor =
             {
-                .character_count = &Bof3PartyEditorCharacterCount,
+                .character_count = &PartyEditorCharacterCount,
                 .read_character = &ReadCharacter,
                 .write_character = &WriteCharacter,
                 .set_character_level = &SetCharacterLevel,
-                .reset_all_to_level_1 = &Bof3PartyEditorResetAllToLevel1,
-                .reset_character_to_defaults = &Bof3PartyEditorResetToDefaults,
-                .reset_all_to_defaults = &Bof3PartyEditorResetAllToDefaults,
-                .stash_character_skills = &Bof3PartyEditorStashSkills,
-                .mentor_count = &Bof3PartyEditorMasterCount,
+                .reset_all_to_level_1 = &PartyEditorResetAllToLevel1,
+                .reset_character_to_defaults = &PartyEditorResetToDefaults,
+                .reset_all_to_defaults = &PartyEditorResetAllToDefaults,
+                .stash_character_skills = &PartyEditorStashSkills,
+                .mentor_count = &PartyEditorMasterCount,
                 .mentor_name = &MentorName,
-                .read_currency = &Bof3PartyEditorReadZenny,
-                .write_currency = &Bof3PartyEditorWriteZenny,
+                .read_currency = &PartyEditorReadZenny,
+                .write_currency = &PartyEditorWriteZenny,
             },
         .read_info_panel = &ReadInfoPanel,
         .poll_notice = &PollNotice,
@@ -326,11 +325,11 @@ void LoadMasterLessons(psx::IDiscSource& disc)
         toc.front().size < kLessonRowsOffset + kLessonRowsBytes ||
         toc.front().data_offset + kLessonRowsOffset + kLessonRowsBytes > archive->size())
     {
-        (void)Bof3QolSetMasterLessons(nullptr, 0U);
+        (void)QolSetMasterLessons(nullptr, 0U);
         return;
     }
-    (void)Bof3QolSetMasterLessons(archive->data() + toc.front().data_offset + kLessonRowsOffset,
-                                  kLessonRowsBytes);
+    (void)QolSetMasterLessons(archive->data() + toc.front().data_offset + kLessonRowsOffset,
+                              kLessonRowsBytes);
 }
 
 } // namespace game

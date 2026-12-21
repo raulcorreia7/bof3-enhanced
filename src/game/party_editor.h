@@ -10,7 +10,7 @@ extern "C"
 {
 #endif
 
-    typedef struct Bof3PartyEditorSnapshot
+    typedef struct PartyEditorSnapshot
     {
         int joined;
         char name[16];
@@ -33,9 +33,9 @@ extern "C"
         int master_id;
         int master_level;
         int skill_count;
-    } Bof3PartyEditorSnapshot;
+    } PartyEditorSnapshot;
 
-    typedef struct Bof3PartyEditorEdit
+    typedef struct PartyEditorEdit
     {
         int base_hp;
         int base_ap;
@@ -45,25 +45,25 @@ extern "C"
         int base_intelligence;
         int master_id;
         int master_level;
-    } Bof3PartyEditorEdit;
+    } PartyEditorEdit;
 
-    int Bof3PartyEditorCharacterCount(void);
-    int Bof3PartyEditorRead(int index, Bof3PartyEditorSnapshot* out);
-    int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit);
-    int Bof3PartyEditorSetLevel(int index, int target_level);
-    int Bof3PartyEditorResetAllToLevel1(void);
-    int Bof3PartyEditorResetToDefaults(int index);
-    int Bof3PartyEditorResetAllToDefaults(void);
-    void Bof3PartyEditorNoteLevelUp(int index);
-    void Bof3PartyEditorReset(void);
-    void Bof3PartyEditorDropRegrantedAbilities(void);
-    int Bof3PartyEditorStashSkills(int index);
-    int Bof3PartyEditorMasterCount(void);
-    const char* Bof3PartyEditorMasterName(int master_id);
-    uint32_t Bof3PartyEditorReadZenny(void);
-    void Bof3PartyEditorWriteZenny(uint32_t amount);
-    uint32_t Bof3PartyEditorNextLevelExp(int index);
-    int Bof3AbilityIsOffensiveMagic(int ability_id);
+    int PartyEditorCharacterCount(void);
+    int PartyEditorRead(int index, PartyEditorSnapshot* out);
+    int PartyEditorWrite(int index, const PartyEditorEdit* edit);
+    int PartyEditorSetLevel(int index, int target_level);
+    int PartyEditorResetAllToLevel1(void);
+    int PartyEditorResetToDefaults(int index);
+    int PartyEditorResetAllToDefaults(void);
+    void PartyEditorNoteLevelUp(int index);
+    void PartyEditorReset(void);
+    void PartyEditorDropRegrantedAbilities(void);
+    int PartyEditorStashSkills(int index);
+    int PartyEditorMasterCount(void);
+    const char* PartyEditorMasterName(int master_id);
+    uint32_t PartyEditorReadZenny(void);
+    void PartyEditorWriteZenny(uint32_t amount);
+    uint32_t PartyEditorNextLevelExp(int index);
+    int AbilityIsOffensiveMagic(int ability_id);
 
     /* Active formula rules used by SetLevel/Write/NextLevelExp. Passing NULL resets to Retail.
      * Invalid rules are rejected and leave the active rules unchanged. */
