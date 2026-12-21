@@ -320,8 +320,10 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
 
 FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed) noexcept
 {
+    constexpr Uint32 kWorld = 1U;
+    constexpr Uint32 kChrysm = 2U;
     return {
-        .flags = world ? 1U : 0U,
+        .flags = world ? (kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U)) : 0U,
         .dither_scale = field.frame,
         .tex_origin_u = field.region == SceneCamp ? 1 : 0,
         .tex_origin_v = field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
@@ -812,7 +814,11 @@ bool IsLantern(const GpuVertex& v)
     constexpr auto kFlameClut = 0x78C7U;
     constexpr auto kLampPage = 0x95U;
     constexpr auto kLampClut = 0x7900U;
-    constexpr std::array<int, 4> kFlame{240, 20, 248, 31};
+    constexpr auto kPlatformClut = 0x7940U;
+    constexpr std::array<int, 4> kFlameFront{240, 20, 248, 31};
+    constexpr std::array<int, 4> kFlameSide{240, 8, 248, 19};
+    constexpr std::array<int, 4> kPlatformLeft{192, 128, 207, 175};
+    constexpr std::array<int, 4> kPlatformRight{208, 128, 223, 175};
     constexpr std::array<int, 4> kLeft{96, 128, 111, 175};
     constexpr std::array<int, 4> kRight{112, 128, 127, 175};
     const auto page = v.tpage & kPageMask;
@@ -821,8 +827,15 @@ bool IsLantern(const GpuVertex& v)
         return false;
     }
     const std::array<int, 4> bounds{v.u_min, v.v_min, v.u_max, v.v_max};
-    return (page == kFlamePage && v.clut == kFlameClut && bounds == kFlame) ||
-           (page == kLampPage && v.clut == kLampClut && (bounds == kLeft || bounds == kRight));
+    if (page == kFlamePage)
+    {
+        return v.clut == kFlameClut && (bounds == kFlameFront || bounds == kFlameSide);
+    }
+    if (v.clut == kPlatformClut)
+    {
+        return bounds == kPlatformLeft || bounds == kPlatformRight;
+    }
+    return v.clut == kLampClut && (bounds == kLeft || bounds == kRight);
 }
 
 void RecordLightSource()
@@ -870,10 +883,43 @@ bool IsUILightSprite(const GpuVertex& v) noexcept
     return battle && page_idx == kBattlePanelPageIdx && v.clut == kBattlePanelClut;
 }
 
-bool IsAdditiveWorldEmitter(const GpuVertex& v) noexcept
+// The lighthouse, Zublo and shrine fans fade to a black rim. Beam ribbons
+// fade to a black edge. These untextured effects also use the font draw page.
+bool IsLightGradient(std::span<const GpuVertex> vertices) noexcept
 {
-    constexpr unsigned kAbrShift = 5U;
-    return ((v.tpage >> kAbrShift) & kTwoBitMask) == 1U && !IsUILightSprite(v);
+    constexpr unsigned kFanPage = 0x3EU;
+    constexpr unsigned kBeamPage = 0x2FU;
+    constexpr unsigned kColumnPage = 0xB5U;
+    const unsigned texture = vertices.front().tpage;
+    const unsigned page = texture & kTpageMask;
+    if ((texture & kTpageNoTextureBit) == 0U ||
+        (page != kFanPage && page != kBeamPage && page != kColumnPage))
+    {
+        return false;
+    }
+    const auto black = [](const GpuVertex& v) { return v.r == 0 && v.g == 0 && v.b == 0; };
+    return std::ranges::count_if(vertices, black) == 2;
+}
+
+void TagLightEffect(std::span<GpuVertex> vertices, bool raised)
+{
+    constexpr unsigned kAdditiveBit = 1U << 5U;
+    if ((vertices.front().tpage & kAdditiveBit) == 0U || IsUILightSprite(vertices.front()))
+    {
+        return;
+    }
+    RecordLightSource();
+    // Keep tags within the semi-transparent range shared with the colour pass.
+    constexpr auto kRaisedEffect = kSemiAlpha + 1;
+    constexpr auto kLightGradient = kSemiAlpha + 2;
+    if (raised)
+    {
+        SetLightTag(vertices, kRaisedEffect);
+    }
+    else if (IsLightGradient(vertices))
+    {
+        SetLightTag(vertices, kLightGradient);
+    }
 }
 
 void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& box)
@@ -891,10 +937,7 @@ void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& 
     }
     if (semi)
     {
-        if (IsAdditiveWorldEmitter(vertices.front()))
-        {
-            RecordLightSource();
-        }
+        TagLightEffect(vertices, owner.raised);
     }
     else if (owner.raised && IsLantern(vertices.front()))
     {
