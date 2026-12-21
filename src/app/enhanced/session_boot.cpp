@@ -390,14 +390,12 @@ std::string SimulationRules(const Session& app)
 {
     const auto& s = app.settings;
     const auto& c = s.cheats;
-    auto rules =
-        std::format("vanilla={} fast_cd={} text={} rollback={} desert={} "
-                    "no_encounters={} exp={} leveling={} monster_scaling={} "
-                    "area_exp={} zenny={} drops={}",
-                    app.options.vanilla, EffectiveFastCdLoad(app.options, s), s.message_speed,
-                    s.fix_item_rollback, s.fix_desert_notes, c.no_random_encounters,
-                    c.exp_multiplier, c.leveling_speed, c.monster_level_scaling, c.area_exp_scaling,
-                    c.zenny_multiplier, c.drop_rate_multiplier);
+    auto rules = std::format("vanilla={} fast_cd={} text={} rollback={} desert={} "
+                             "no_encounters={} leveling={} monster_scaling={} zenny={} drops={}",
+                             app.options.vanilla, EffectiveFastCdLoad(app.options, s),
+                             s.message_speed, s.fix_item_rollback, s.fix_desert_notes,
+                             c.no_random_encounters, c.leveling_speed, c.monster_level_scaling,
+                             c.zenny_multiplier, c.drop_rate_multiplier);
     if (c.item_multiplier > 1)
     {
         rules += std::format(" items={}", c.item_multiplier);
@@ -1825,7 +1823,7 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
         .fast_forward_speed = app.settings.fast_forward_speed,
         .cheat_no_encounters = cheats.no_random_encounters,
         .cheat_fast_run = cheats.fast_run,
-        .cheat_exp_mult = cheats.exp_multiplier,
+        .cheat_leveling_speed = cheats.leveling_speed,
         .cheat_zenny_mult = cheats.zenny_multiplier,
         .cheat_drop_mult = cheats.drop_rate_multiplier,
         .cheat_item_mult = cheats.item_multiplier,

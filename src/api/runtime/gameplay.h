@@ -93,7 +93,6 @@ struct CheatFrame
     int fast_run_speed_percent = kFastRunSpeedDefaultPercent;
     bool restore_party = false;
     bool max_currency = false;
-    int experience_multiplier = 1;
     int leveling_speed = 100;
     int currency_multiplier = 1;
     int drop_rate_multiplier = 1;
@@ -113,7 +112,6 @@ struct CheatFrame
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
     int monster_level_scaling = 0;
-    int area_exp_scaling = 0;
     int field_step_regen = 0;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;

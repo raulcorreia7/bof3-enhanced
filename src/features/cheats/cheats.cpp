@@ -75,7 +75,6 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .no_random_encounters = m_settings.no_random_encounters,
         .fast_run = m_settings.fast_run,
         .fast_run_speed_percent = m_settings.fast_run_speed,
-        .experience_multiplier = m_settings.exp_multiplier,
         .leveling_speed = m_settings.leveling_speed,
         .currency_multiplier = m_settings.zenny_multiplier,
         .drop_rate_multiplier = m_settings.drop_rate_multiplier,
@@ -95,7 +94,6 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .crit_agi_scaling = m_settings.crit_agi_scaling,
         .turn_speed_scaling = m_settings.turn_speed_scaling,
         .monster_level_scaling = m_settings.monster_level_scaling,
-        .area_exp_scaling = m_settings.area_exp_scaling,
         .field_step_regen = m_settings.field_step_regen,
         .ap_cost_percent = m_settings.ap_cost_percent,
         .dragon_ap_percent = m_settings.dragon_ap_percent,
@@ -124,6 +122,7 @@ CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
     neutral.leveling_speed = 100;
+    neutral.monster_level_scaling = 0;
     return neutral;
 }
 
@@ -132,7 +131,6 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     CheatSettings out = settings;
     out.fast_run_speed = core::Clamp(settings.fast_run_speed, machine::kFastRunSpeedMinPercent,
                                      machine::kFastRunSpeedMaxPercent);
-    out.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
     out.leveling_speed =
         core::Clamp(settings.leveling_speed, kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent);
     out.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
@@ -158,7 +156,6 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.turn_speed_scaling = core::Clamp(settings.turn_speed_scaling, 0, kMaxCombatScalingPercent);
     out.monster_level_scaling =
         core::Clamp(settings.monster_level_scaling, 0, kAreaScalingMaxPercent);
-    out.area_exp_scaling = core::Clamp(settings.area_exp_scaling, 0, kAreaScalingMaxPercent);
     out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
     out.ap_cost_percent =
         core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);

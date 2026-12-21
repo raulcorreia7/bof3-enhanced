@@ -86,10 +86,8 @@ constexpr SettingMetadata kMeta[] = {
      false, false, false, false},
 
     // Gameplay cheats and assists
-    {"cheats.exp_multiplier", "cheats.rewards", "", 10, "", "", "exp experience multiplier", "",
-     false, false, false, false},
-    {"cheats.leveling_speed", "cheats.rewards", "", 15, "", "", "leveling level exp speed faster",
-     "", false, false, false, false},
+    {"cheats.leveling_speed", "cheats.rewards", "", 15, "", "",
+     "exp experience leveling level speed multiplier", "", false, false, false, false},
     {"cheats.zenny_multiplier", "cheats.rewards", "", 20, "", "", "zenny money gold multiplier", "",
      false, false, false, false},
     {"cheats.drop_rate_multiplier", "cheats.rewards", "", 30, "", "", "item drop rate", "", false,
@@ -123,9 +121,7 @@ constexpr SettingMetadata kMeta[] = {
     {"cheats.battle_regen_percent", "cheats.scaling", "", 60, "", "", "combat regen hp ap turn", "",
      false, false, false, false},
     {"cheats.monster_level_scaling", "cheats.scaling", "", 70, "", "",
-     "area monster enemy level scale scaling", "", false, false, false, false},
-    {"cheats.area_exp_scaling", "cheats.scaling", "", 80, "", "", "area exp xp reward scaling", "",
-     false, false, false, false},
+     "area monster enemy level scale scaling exp", "", false, false, false, false},
     {"cheats.learn_rate_mode", "cheats.skills", "", 10, "", "", "skill learn enemy", "", false,
      false, false, false},
     {"cheats.steal_rate_mode", "cheats.skills", "", 20, "", "", "steal item chance", "", false,
