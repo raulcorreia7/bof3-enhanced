@@ -25,18 +25,18 @@ representations.
 Dimensions follow the current Steamworks graphical asset requirements (Store Graphical Assets,
 Library Assets, and Community and Client Icons). Header and library header both use 920×430.
 
-| File                            | Size        | Steamworks slot                                         |
-| ------------------------------- | ----------- | ------------------------------------------------------- |
-| `capsule-920x430.png`           | 920×430     | Header Capsule and Library Header Capsule.              |
-| `capsule-460x215.png`           | 460×215     | Legacy/high-DPI header capsule and non-Steam launchers. |
-| `capsule-small-462x174.png`     | 462×174     | Small Capsule.                                          |
-| `capsule-main-1232x706.png`     | 1232×706    | Main Capsule.                                           |
-| `capsule-vertical-748x896.png`  | 748×896     | Vertical Capsule.                                       |
-| `library-capsule-600x900.png`   | 600×900     | Library Capsule (grid/library portrait art).            |
-| `library-hero-3840x1240.png`    | 3840×1240   | Library Hero (text-free key art).                       |
-| `library-logo-1280x720.png`     | 1280×720    | Library Logo (transparent PNG, white title logo).       |
-| `capsule-keyart-460x215.png`    | 460×215     | Alternative key-art capsule.                            |
-| `capsule-keyart-920x430.png`    | 920×430     | High-DPI alternative key-art header capsule.            |
+| File                           | Size      | Steamworks slot                                         |
+| ------------------------------ | --------- | ------------------------------------------------------- |
+| `capsule-920x430.png`          | 920×430   | Header Capsule and Library Header Capsule.              |
+| `capsule-460x215.png`          | 460×215   | Legacy/high-DPI header capsule and non-Steam launchers. |
+| `capsule-small-462x174.png`    | 462×174   | Small Capsule.                                          |
+| `capsule-main-1232x706.png`    | 1232×706  | Main Capsule.                                           |
+| `capsule-vertical-748x896.png` | 748×896   | Vertical Capsule.                                       |
+| `library-capsule-600x900.png`  | 600×900   | Library Capsule (grid/library portrait art).            |
+| `library-hero-3840x1240.png`   | 3840×1240 | Library Hero (text-free key art).                       |
+| `library-logo-1280x720.png`    | 1280×720  | Library Logo (transparent PNG, white title logo).       |
+| `capsule-keyart-460x215.png`   | 460×215   | Alternative key-art capsule.                            |
+| `capsule-keyart-920x430.png`   | 920×430   | High-DPI alternative key-art header capsule.            |
 
 `icon-256.png` or `bof3.ico` is the Steam Shortcut Icon. `app-icon-184x184.jpg` is the Steam App
 Icon. The library capsule and vertical capsule combine the key art with the title logo; the library
@@ -44,15 +44,15 @@ hero contains no text so Steam can overlay the separate transparent library logo
 
 ## Installers
 
-| File         | Use                                     |
-| ------------ | --------------------------------------- |
-| `install.sh` | One-line installer for Linux and macOS. |
-| `install.ps1` | One-line installer for Windows x64.    |
+| File          | Use                                     |
+| ------------- | --------------------------------------- |
+| `install.sh`  | One-line installer for Linux and macOS. |
+| `install.ps1` | One-line installer for Windows x64.     |
 
 ### One-line install and update
 
-Re-run the same line to update: the installers pick the newest published release, verify the
-archive against `SHA256SUMS.txt` (and run `gh attestation verify` when the GitHub CLI is signed in),
+Re-run the same line to update: the installers pick the newest published release, verify the archive
+against `SHA256SUMS.txt` (and run `gh attestation verify` when the GitHub CLI is signed in),
 overwrite the existing files (binaries included) and keep the install directory.
 
 ```sh

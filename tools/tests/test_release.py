@@ -331,9 +331,7 @@ class ReleasePackagingTest(unittest.TestCase):
                 "library-hero-3840x1240.png",
                 "library-logo-1280x720.png",
             }
-            missing_steam = {
-                f"{base}/steam/{asset}" for asset in steam_assets
-            } - set(names)
+            missing_steam = {f"{base}/steam/{asset}" for asset in steam_assets} - set(names)
             self.assertFalse(missing_steam, f"{archive} missing {sorted(missing_steam)}")
             self.assertFalse(
                 any(name.count("/") > 2 for name in names),
@@ -368,9 +366,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertEqual(png_dimensions(data), size, name)
         # The library logo must carry an alpha channel (PNG color type 6).
         self.assertEqual((steam / "library-logo-1280x720.png").read_bytes()[25], 6)
-        self.assertEqual(
-            jpeg_dimensions((steam / "app-icon-184x184.jpg").read_bytes()), (184, 184)
-        )
+        self.assertEqual(jpeg_dimensions((steam / "app-icon-184x184.jpg").read_bytes()), (184, 184))
         self.assertEqual(
             ico_dimensions((steam / "bof3.ico").read_bytes()),
             {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)},
@@ -419,9 +415,7 @@ class ReleasePackagingTest(unittest.TestCase):
             icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512, 1024)
             for size in icon_sizes:
                 shutil.copy2(steam / f"icon-{size}.png", inner / "steam" / f"icon-{size}.png")
-            shutil.copy2(
-                steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop"
-            )
+            shutil.copy2(steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop")
             archive = root / "bof3-enhanced-0.6.0-linux-x64.tar.gz"
             with tarfile.open(archive, "w:gz") as tf:
                 tf.add(inner, arcname=inner.name)
@@ -453,8 +447,8 @@ class ReleasePackagingTest(unittest.TestCase):
                 "while [ $# -gt 0 ]; do\n"
                 '    case "$1" in\n'
                 '        -o) out="$2"; shift 2 ;;\n'
-                '        -H|--header) shift 2 ;;\n'
-                '        -*) shift ;;\n'
+                "        -H|--header) shift 2 ;;\n"
+                "        -*) shift ;;\n"
                 '        *) url="$1"; shift ;;\n'
                 "    esac\n"
                 "done\n"
@@ -494,9 +488,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for size in icon_sizes:
                 installed = (
-                    home
-                    / ".local/share/icons/hicolor"
-                    / f"{size}x{size}/apps/bof3-enhanced.png"
+                    home / ".local/share/icons/hicolor" / f"{size}x{size}/apps/bof3-enhanced.png"
                 )
                 self.assertEqual(
                     installed.read_bytes(),
