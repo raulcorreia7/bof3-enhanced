@@ -149,4 +149,4 @@ Classic fixes into a topic branch here, and publish only tested artifacts to the
 
 ## License
 
-MIT; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the third-party code and its licenses.
+MITNC-1.0; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the third-party code and its licenses.
