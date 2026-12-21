@@ -1525,7 +1525,8 @@ bool ScheduleSelfUpdate(const SelfUpdateRequest& request, std::string* error_out
             }
             execv(helper_exe.c_str(), argv.data());
             const int exec_errno = errno;
-            (void)write(pipe_fds[1], &exec_errno, sizeof(exec_errno));
+            const ssize_t exec_error_bytes = write(pipe_fds[1], &exec_errno, sizeof(exec_errno));
+            (void)exec_error_bytes;
             _exit(kExecFailureExitCode);
         }
         (void)close(pipe_fds[1]);
