@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-port VERSION 0.6.1 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.6.2 LANGUAGES C CXX ASM)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 set(BOF3_PACKAGE_VERSION "" CACHE STRING "Optional release version for binaries and package names, including prerelease suffixes")
