@@ -141,7 +141,7 @@ APIs omit current-thread backtraces. SDL uses OpenSL ES when AAudio is unavailab
 On Linux x64, install the Android NDK (tested with r30), Android SDK Platform 35, SDK Build Tools
 35.0.0 and a JDK with Java 11 support. Run `make setup` first. `make android` configures, builds and
 packages `bof3-enhanced` with test signatures. The standalone Classic source also has Android build
-support, but neither release workflow publishes APK assets.
+support, and Enhanced release drafts attach test-signed APKs for both ABIs.
 
 ```sh
 make android ANDROID_HOME=~/Android/sdk ANDROID_NDK_HOME=/path/to/ndk

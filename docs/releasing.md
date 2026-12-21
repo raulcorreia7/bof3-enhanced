@@ -1,13 +1,15 @@
 # Releasing
 
 Tag a tested revision to have the [release workflow](../.github/workflows/release.yml) build and
-verify Linux x64, Windows x86/x64, macOS arm64 archives, and Android APKs through the reusable
-[android workflow](../.github/workflows/android.yml). The workflow prefers self-hosted runners
-selected by repository variables and falls back to GitHub-hosted runners when a variable is empty;
-see [CI runners](ci.md). It attaches checksums, build provenance and an attested SPDX SBOM, then
-stages a draft in the repository where it runs; published releases are immutable. Linux ARM64 and
-macOS x64 are not released. The public download repository is the player-facing source for approved
-binaries.
+verify Linux x64, Windows x86/x64, macOS arm64 archives, and Android arm64-v8a/x86_64 APKs through
+the reusable [android workflow](../.github/workflows/android.yml). Android is a default release
+target: the job uses `SELF_HOSTED_ANDROID_RUNNER` when configured and otherwise GitHub-hosted
+`ubuntu-24.04`, where `setup-android` installs the SDK and the workflow resolves the NDK toolchain.
+The workflow prefers self-hosted runners selected by repository variables and falls back to
+GitHub-hosted runners when a variable is empty; see [CI runners](ci.md). It attaches checksums,
+build provenance and an attested SPDX SBOM, then stages a draft in the repository where it runs;
+published releases are immutable. Linux ARM64 and macOS x64 are not released. The public download
+repository is the player-facing source for approved binaries.
 
 ## Release cadence
 
@@ -33,12 +35,12 @@ changes directly to the owned repositories outside the Decomp review flow.
 
 Classic (`bof3-classic`) is built and released separately from the `bof3-classic` repository.
 
-Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows; Android APKs are attached when the
-Android runner is configured. None contains game data; `tools/verify_release.sh` fails a package
-that does, or one whose Windows binary needs MinGW DLLs. Each archive also carries the flat `steam/`
-directory (icons, desktop entry and Steam artwork, see [steam/README.md](../steam/README.md));
-Windows embeds `steam/bof3.ico` and Linux installers use the bundled assets before falling back to
-the repository.
+Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows; Android APKs (arm64-v8a and x86_64)
+are always built and attached to release drafts. None contains game data; `tools/verify_release.sh`
+fails a package that does, or one whose Windows binary needs MinGW DLLs. Each archive also carries
+the flat `steam/` directory (icons, desktop entry and Steam artwork, see
+[steam/README.md](../steam/README.md)); Windows embeds `steam/bof3.ico` and Linux installers use the
+bundled assets before falling back to the repository.
 
 ## Tools
 
