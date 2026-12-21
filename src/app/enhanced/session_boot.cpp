@@ -35,6 +35,7 @@
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
+#include "runtime/feedback.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"

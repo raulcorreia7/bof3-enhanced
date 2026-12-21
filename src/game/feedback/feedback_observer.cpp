@@ -2,6 +2,7 @@
 
 #include "game/feedback/feedback_queue.h"
 #include "game/hooks.h"
+#include "game/listener.h"
 
 #include "api/runtime/feedback.h"
 

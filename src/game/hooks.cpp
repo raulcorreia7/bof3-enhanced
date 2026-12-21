@@ -3,6 +3,7 @@
 #include "game/camera_history.h"
 #include "game/emi.h"
 #include "game/field_camera.h"
+#include "game/listener.h"
 #include "game/mod_dispatch.h"
 #include "game/text/text_provider.h"
 
