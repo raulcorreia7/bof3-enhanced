@@ -525,7 +525,17 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
     {
         return value;
     }
-    scaled = (value * level + native_level / 2) / native_level;
+    if (stat == STAT_AGILITY || stat == STAT_INTELLIGENCE)
+    {
+        const double exponent = stat == STAT_AGILITY ? 0.75 : 0.9;
+        scaled =
+            (int64_t)((double)value * std::pow((double)level / (double)native_level, exponent) +
+                      0.5);
+    }
+    else
+    {
+        scaled = (value * level + native_level / 2) / native_level;
+    }
     switch (stat)
     {
     case STAT_HP:
@@ -545,8 +555,9 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
 {
     int native_level;
     int effective;
+    int64_t numerator;
+    int64_t denominator;
     int64_t scaled;
-    double ratio;
     (void)va_arg(context, int);
     (void)va_arg(context, int);
     native_level = va_arg(context, int);
@@ -560,9 +571,10 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
     {
         return value;
     }
-    /* Effective level buys superlinear EXP: (L/L0)^1.5, rounded half up. */
-    ratio = (double)effective / (double)native_level;
-    scaled = (int64_t)((double)value * ratio * std::sqrt(ratio) + 0.5);
+    /* Native enemy EXP grows ~level^2.4; square the effective/native ratio, rounding half up. */
+    numerator = (int64_t)effective * effective;
+    denominator = (int64_t)native_level * native_level;
+    scaled = (value * numerator + denominator / 2) / denominator;
     return Cap(scaled > value ? scaled : value, kEnemyExpCap);
 }
 

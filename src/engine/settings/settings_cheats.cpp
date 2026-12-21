@@ -775,9 +775,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Raise lower-level area enemies toward the party in percent of half the level "
-                "gap (0%-200%, 0% off; 100% closes half, 200% leaves a 1-level lag); stats and "
-                "EXP follow effective level",
-        .default_int = 0,
+                "gap (0%-200%, default 100%; 100% closes half, 200% leaves a 1-level lag); "
+                "stats and EXP follow effective level",
+        .default_int = kAreaScalingDefaultPercent,
         .int_min = kCombatScalingMin,
         .int_max = kAreaScalingMaxPercent,
         .int_step = kCombatScalingStep,

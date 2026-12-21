@@ -22,6 +22,7 @@ inline constexpr int kLevelingSpeedMaxPercent = 300;
 inline constexpr int kLevelingSpeedStepPercent = 25;
 inline constexpr int kLevelingSpeedDefaultPercent = 150;
 inline constexpr int kAreaScalingMaxPercent = 200;
+inline constexpr int kAreaScalingDefaultPercent = 100;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct TurboConfirm
@@ -62,7 +63,7 @@ struct CheatSettings
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
-    int monster_level_scaling = 0;
+    int monster_level_scaling = 100;
     int field_step_regen = 0;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;

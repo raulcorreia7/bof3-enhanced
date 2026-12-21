@@ -122,6 +122,7 @@ CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
     neutral.leveling_speed = 100;
+    neutral.monster_level_scaling = 0;
     return neutral;
 }
 

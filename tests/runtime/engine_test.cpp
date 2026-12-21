@@ -747,7 +747,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.fast_cd_load && def.message_speed == 1 && !def.intro_fade &&
           !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
           def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
-          def.cheats.monster_level_scaling == 0);
+          def.cheats.monster_level_scaling == 100);
 
     CheckRuntimeVideoDefaults(def);
 
@@ -2870,7 +2870,7 @@ void CheckFastRunSpeedSettings()
 void CheckAreaScalingSettings()
 {
     Settings s{};
-    CHECK(s.cheats.leveling_speed == 150 && s.cheats.monster_level_scaling == 0);
+    CHECK(s.cheats.leveling_speed == 150 && s.cheats.monster_level_scaling == 100);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=999"));
@@ -2886,7 +2886,7 @@ void CheckAreaScalingSettings()
 
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.leveling_speed == 150 && modern.cheats.monster_level_scaling == 0);
+    CHECK(modern.cheats.leveling_speed == 150 && modern.cheats.monster_level_scaling == 100);
 
     Settings independent{};
     independent.cheats.leveling_speed = 200;
