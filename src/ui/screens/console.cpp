@@ -289,8 +289,8 @@ struct BuiltinCmd
 void HandleDevRoomCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
 {
     const Settings* settings = ov.cfg.settings;
-    if (settings == nullptr || !settings->developer_mode || overlay_detail::AssistsLocked(ov) ||
-        ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
+    if (settings == nullptr || !settings->developer_mode || ov.cfg.game == nullptr ||
+        ov.cfg.game->dev_room.area_count == nullptr)
     {
         PushOutput(st, "Developer mode required");
         return;

@@ -13,8 +13,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -40,6 +42,7 @@ extern "C"
 #include "engine/area/encounter/encounter.h"
 #include "engine/area/map/map.h"
 #include "engine/game/00/data.h"
+#include "engine/game/00/game_00.h"
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
 #include "engine/party/party/party.h"
@@ -60,6 +63,8 @@ extern "C"
 #include "scenario/state.h"
 #include "sys/actor.h"
 }
+
+#undef g_AreaLoads
 
 namespace
 {
@@ -83,7 +88,6 @@ constexpr int kDevGenesMask = (1U << GENE_ID_COUNT) - 1U;
 constexpr int kDevEnemyRecordSlots = 8;
 constexpr int kDevBaseWorldAreas = 38;
 constexpr int kDevLastWorld = 4;
-constexpr int kDevMaxExtensions = 32;
 constexpr int kDevPositionFixedShift = 16;
 constexpr int kDevEmiPathCap = 64;
 constexpr int kDevAbilityTypeMask = 0x3;
@@ -127,14 +131,18 @@ constexpr u16 kDevWorldTileWall = 1;
 constexpr u16 kDevWorldTileFloor = 2;
 constexpr u16 kDevWorldTileCorridor = 3;
 constexpr u16 kDevWorldTilePad = 4;
+constexpr u16 kDevWorldTileStation = 5;
 constexpr std::size_t kDevAreaMapOffsetUnitBytes = 4U;
 constexpr std::size_t kDevWorldMapArenaBytes = 0x13000U;
 constexpr std::size_t kDevWorldCornerHeightOffset = 0x30U;
 constexpr std::size_t kDevWorldCornerHeightStride = 4U;
-constexpr u32 kDevWorldTileWallColor = 0x0E800000U;
-constexpr u32 kDevWorldTileFloorColor = 0x0C800000U;
-constexpr u32 kDevWorldTileCorridorColor = 0x09800000U;
-constexpr u32 kDevWorldTilePadColor = 0x0F800000U;
+constexpr std::size_t kDevStationResultCap = 192U;
+constexpr int kDevMaxEnemyHp = 65535;
+constexpr u32 kDevWorldTileWallColor = 0x07800000U;
+constexpr u32 kDevWorldTileFloorColor = 0x0E800000U;
+constexpr u32 kDevWorldTileCorridorColor = 0x06800000U;
+constexpr u32 kDevWorldTilePadColor = 0x0D800000U;
+constexpr u32 kDevWorldTileStationColor = 0x0C800000U;
 /// Friendly scenario names for the flag/puzzle browser.
 constexpr std::array<const char*, kDevScenarioCount> kDevScenarioNames = {
     "New Game",      "Cedar Woods", "McNeil Manor", "Wyndia",      "Momo Tower",
@@ -143,23 +151,92 @@ constexpr std::array<const char*, kDevScenarioCount> kDevScenarioNames = {
     "Myria Station", "Title",       "Ending",       "Unused 18",   "Unused 19",
 };
 
-machine::DevRoomExtension g_extensions[kDevMaxExtensions]{};
-const machine::DevRoomExtension* g_extension_keys[kDevMaxExtensions] = {};
-int g_extension_count = 0;
+struct ExtensionEntry
+{
+    machine::DevRoomExtension value{};
+    const machine::DevRoomExtension* key = nullptr;
+};
+
+struct WorldExtensionEntry
+{
+    machine::DevRoomWorldExtension value{};
+    const machine::DevRoomWorldExtension* key = nullptr;
+};
+
+struct WorldRoomStation
+{
+    int room = 0;
+    int x = 0;
+    int y = 0;
+};
+
+constexpr std::array<WorldRoomStation, 5> kDevBuiltInStations = {{
+    {0, 50, 36}, // Control Room
+    {1, 50, 21}, // World Hall
+    {2, 74, 40}, // Bestiary Hall
+    {3, 26, 40}, // Inventory Hall
+    {4, 50, 60}, // Training Hall
+}};
+
+std::vector<ExtensionEntry> g_extensions;
+std::vector<WorldExtensionEntry> g_world_extensions;
+int g_open_request = -1;
+bool g_dev_room_enabled = false;
+int g_station_latched = -1;
+bool g_world_room_map_ready = false;
+
+struct WorldRoomEntrance
+{
+    bool installed = false;
+    int cx = 0;
+    int cy = 0;
+    int landing_x = 0;
+    int landing_y = 0;
+    u16 tile = 0;
+};
+
+std::array<WorldRoomEntrance, AREA_COUNT> g_world_entrances{};
 
 int DevRoomExtensionCount()
 {
-    return g_extension_count;
+    return static_cast<int>(g_extensions.size());
 }
 
 bool DevRoomExtensionAt(int index, machine::DevRoomExtension& out)
 {
-    if (index < 0 || index >= g_extension_count)
+    if (index < 0 || std::cmp_greater_equal(index, g_extensions.size()))
     {
         return false;
     }
-    out = g_extensions[index];
+    out = g_extensions[static_cast<std::size_t>(index)].value;
     return true;
+}
+
+int DevRoomWorldExtensionCount()
+{
+    return static_cast<int>(g_world_extensions.size());
+}
+
+bool DevRoomWorldExtensionAt(int index, machine::DevRoomWorldExtension& out)
+{
+    if (index < 0 || std::cmp_greater_equal(index, g_world_extensions.size()))
+    {
+        return false;
+    }
+    out = g_world_extensions[static_cast<std::size_t>(index)].value;
+    return true;
+}
+
+int TakeDevRoomOpenRequest()
+{
+    const int request = g_open_request;
+    g_open_request = -1;
+    return request;
+}
+
+void SetDevRoomEnabled(bool enabled)
+{
+    g_dev_room_enabled = enabled;
 }
 
 // ---- Queued field/battle actions and world-room state ------------------------
@@ -217,6 +294,8 @@ DevRoomRuntime g_runtime{};
 void ResetWorldRoomState()
 {
     g_runtime.world = {};
+    g_world_room_map_ready = false;
+    g_station_latched = -1;
 }
 
 // ---- Retail catalog and disc scan -------------------------------------------
@@ -495,12 +574,14 @@ void ClearWorldRoomGrid(u8* codes, u16* grid, int cells)
 
 void PaintWorldRoomTiles(u32* tiles)
 {
-    tiles[kDevWorldTileWall] = kDevWorldTileWallColor; // muted stone wall tiles
-    tiles[kDevWorldTileFloor] = kDevWorldTileFloorColor; // warm terracotta room floor
-    tiles[kDevWorldTileCorridor] = kDevWorldTileCorridorColor; // dark slate corridor floor
-    tiles[kDevWorldTilePad] = kDevWorldTilePadColor; // pale cream hub return pad
+    tiles[kDevWorldTileWall] = kDevWorldTileWallColor; // light steel panel walls
+    tiles[kDevWorldTileFloor] = kDevWorldTileFloorColor; // dark VR training grid floor
+    tiles[kDevWorldTileCorridor] = kDevWorldTileCorridorColor; // medium steel corridor grid
+    tiles[kDevWorldTilePad] = kDevWorldTilePadColor; // pale return pad
+    tiles[kDevWorldTileStation] = kDevWorldTileStationColor; // amber station pads
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 void FillWorldRoomCells(u8* codes, u16* grid)
 {
     for (int y = 0; y < kDevWorldMapHeight; ++y)
@@ -522,6 +603,41 @@ void FillWorldRoomCells(u8* codes, u16* grid)
         for (int x = kDevWorldPadX0; x < kDevWorldPadX1; ++x)
         {
             grid[(y * kDevWorldMapWidth) + x] = kDevWorldTilePad;
+        }
+    }
+    for (const WorldRoomStation& station : kDevBuiltInStations)
+    {
+        if (InWorldRoomRect(station.x, station.y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
+        {
+            const int index = (station.y * kDevWorldMapWidth) + station.x;
+            if (codes[index] == (u8)AREA_CELL_OPEN)
+            {
+                grid[index] = kDevWorldTileStation;
+            }
+        }
+    }
+    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
+    {
+        machine::DevRoomWorldExtension provider{};
+        if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
+            provider.station == nullptr)
+        {
+            continue;
+        }
+        const int count = std::max(0, provider.count(provider.context));
+        for (int index = 0; index < count; ++index)
+        {
+            machine::DevRoomWorldStation row{};
+            if (!provider.station(provider.context, index, row) ||
+                !InWorldRoomRect(row.x, row.y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
+            {
+                continue;
+            }
+            const int cell = (row.y * kDevWorldMapWidth) + row.x;
+            if (codes[cell] == (u8)AREA_CELL_OPEN)
+            {
+                grid[cell] = kDevWorldTileStation;
+            }
         }
     }
 }
@@ -559,6 +675,295 @@ void OutlineWorldRoomWalls(const u8* codes, u16* grid)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+bool InExitRecordCell(const AreaLoad* load, int x, int y)
+{
+    if (load == nullptr || load->exits == nullptr)
+    {
+        return false;
+    }
+    const auto* links = reinterpret_cast<const GameLocale*>(load->exits);
+    const int count = static_cast<int>(load->last_exit) + 1;
+    for (int i = 0; i < count; ++i)
+    {
+        const GameLocale& link = links[i];
+        const int span = std::max(1, static_cast<int>(link.span));
+        for (int j = 0; j < span; ++j)
+        {
+            const int cx = static_cast<int>(link.cx) + (link.mode == 0 ? j : 0);
+            const int cy = static_cast<int>(link.cy) + (link.mode == 0 ? 0 : j);
+            if (cx == x && cy == y)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+void EnsureWorldMapEntrance()
+{
+    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD)
+    {
+        return;
+    }
+    const int area = static_cast<int>(g_GameAreaId);
+    if (area < 0 || area >= AREA_COUNT || area == kDevRoomAreaId)
+    {
+        return;
+    }
+    WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
+    AreaLoad* const load = g_AreaLoads[area];
+    if (load == nullptr || (load->flags & AREA_LOAD_FLAG_WORLD_MAP) == 0U ||
+        g_AreaMapBundle.width <= 2 || g_AreaMapBundle.height <= 2 ||
+        g_AreaMap.cell_codes == nullptr)
+    {
+        return;
+    }
+    const int width = g_AreaMapBundle.width;
+    const int height = g_AreaMapBundle.height;
+    u8* const codes = g_AreaMap.cell_codes;
+    auto* const grid = reinterpret_cast<u16*>(
+        reinterpret_cast<u8*>(&g_AreaMapBundle) +
+        (static_cast<std::size_t>(g_AreaMapBundle.grid_offset) * kDevAreaMapOffsetUnitBytes));
+    const auto type_at = [&](int x, int y)
+    { return static_cast<unsigned>(codes[(y * width) + x] & AREA_CELL_TYPE_MASK); };
+    const auto in_map = [&](int x, int y) { return x >= 0 && y >= 0 && x < width && y < height; };
+    const auto open_at = [&](int x, int y)
+    {
+        if (!in_map(x, y))
+        {
+            return false;
+        }
+        const unsigned type = type_at(x, y);
+        return type == AREA_CELL_OPEN || type == AREA_CELL_WALKABLE_60;
+    };
+    if (entrance.installed)
+    {
+        if (in_map(entrance.cx, entrance.cy) &&
+            type_at(entrance.cx, entrance.cy) != AREA_CELL_THRESHOLD)
+        {
+            const int index = (entrance.cy * width) + entrance.cx;
+            codes[index] = static_cast<u8>(AREA_CELL_THRESHOLD);
+            grid[index] = entrance.tile;
+        }
+        return;
+    }
+    const int exit_count = load->exits != nullptr ? static_cast<int>(load->last_exit) + 1 : 0;
+    const auto* links = reinterpret_cast<const GameLocale*>(load->exits);
+    static constexpr std::array<std::array<int, 2>, 4> kDirs = {{
+        {1, 0},
+        {-1, 0},
+        {0, 1},
+        {0, -1},
+    }};
+    int portal_x = 0;
+    int portal_y = 0;
+    int landing_x = 0;
+    int landing_y = 0;
+    u16 portal_grid = 0;
+    for (int y = 0; y < height && portal_grid == 0; ++y)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            if (type_at(x, y) == AREA_CELL_EXIT)
+            {
+                portal_grid = grid[(y * width) + x];
+                break;
+            }
+        }
+    }
+    const int party_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+    const int party_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+    if (portal_grid == 0 && in_map(party_x, party_y))
+    {
+        portal_grid = grid[(party_y * width) + party_x];
+    }
+    bool found = false;
+    for (const auto& dir : kDirs)
+    {
+        const int px = party_x + dir[0];
+        const int py = party_y + dir[1];
+        if (!open_at(px, py) || InExitRecordCell(load, px, py))
+        {
+            continue;
+        }
+        for (const auto& landing_dir : kDirs)
+        {
+            const int lx = px + landing_dir[0];
+            const int ly = py + landing_dir[1];
+            if (!open_at(lx, ly) || InExitRecordCell(load, lx, ly) ||
+                (lx == party_x && ly == party_y))
+            {
+                continue;
+            }
+            portal_x = px;
+            portal_y = py;
+            landing_x = lx;
+            landing_y = ly;
+            found = true;
+            break;
+        }
+        if (found)
+        {
+            break;
+        }
+    }
+    if (!found)
+    {
+        int best_dist = std::numeric_limits<int>::max();
+        for (int i = 0; i < exit_count; ++i)
+        {
+            const GameLocale& link = links[i];
+            const int span = std::max(1, static_cast<int>(link.span));
+            for (int j = 0; j < span; ++j)
+            {
+                const int exit_x = static_cast<int>(link.cx) + (link.mode == 0 ? j : 0);
+                const int exit_y = static_cast<int>(link.cy) + (link.mode == 0 ? 0 : j);
+                if (!in_map(exit_x, exit_y) || type_at(exit_x, exit_y) != AREA_CELL_THRESHOLD)
+                {
+                    continue;
+                }
+                bool candidate = false;
+                int candidate_x = 0;
+                int candidate_y = 0;
+                int candidate_landing_x = 0;
+                int candidate_landing_y = 0;
+                for (const auto& dir : kDirs)
+                {
+                    const int px = exit_x + dir[0];
+                    const int py = exit_y + dir[1];
+                    if (!open_at(px, py) || InExitRecordCell(load, px, py) ||
+                        (px == party_x && py == party_y))
+                    {
+                        continue;
+                    }
+                    for (const auto& landing_dir : kDirs)
+                    {
+                        const int lx = px + landing_dir[0];
+                        const int ly = py + landing_dir[1];
+                        if (!open_at(lx, ly) || InExitRecordCell(load, lx, ly) ||
+                            (lx == exit_x && ly == exit_y))
+                        {
+                            continue;
+                        }
+                        candidate = true;
+                        candidate_x = px;
+                        candidate_y = py;
+                        candidate_landing_x = lx;
+                        candidate_landing_y = ly;
+                        break;
+                    }
+                    if (candidate)
+                    {
+                        break;
+                    }
+                }
+                if (!candidate)
+                {
+                    continue;
+                }
+                const int dist = std::abs(candidate_x - party_x) + std::abs(candidate_y - party_y);
+                if (dist < best_dist)
+                {
+                    best_dist = dist;
+                    found = true;
+                    portal_x = candidate_x;
+                    portal_y = candidate_y;
+                    landing_x = candidate_landing_x;
+                    landing_y = candidate_landing_y;
+                }
+            }
+        }
+    }
+    if (!found)
+    {
+        return;
+    }
+    codes[(portal_y * width) + portal_x] = static_cast<u8>(AREA_CELL_THRESHOLD);
+    grid[(portal_y * width) + portal_x] = portal_grid;
+    entrance = {.installed = true,
+                .cx = portal_x,
+                .cy = portal_y,
+                .landing_x = landing_x,
+                .landing_y = landing_y,
+                .tile = portal_grid};
+    core::Log::Info("dev",
+                    "Dev Room entrance on area {} at cell ({},{}) landing ({},{}); party ({},{})",
+                    area, portal_x, portal_y, landing_x, landing_y, party_x, party_y);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+void UpdateWorldRoomStations()
+{
+    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaId ||
+        !g_world_room_map_ready)
+    {
+        return;
+    }
+    const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+    const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+    for (const WorldRoomStation& station : kDevBuiltInStations)
+    {
+        if (station.x != px || station.y != py)
+        {
+            continue;
+        }
+        const int key = station.room;
+        if (g_station_latched == key)
+        {
+            return;
+        }
+        g_station_latched = key;
+        g_open_request = station.room;
+        core::Log::Info("dev", "Dev Room station entered: room {}", station.room);
+        return;
+    }
+    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
+    {
+        machine::DevRoomWorldExtension provider{};
+        if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
+            provider.station == nullptr)
+        {
+            continue;
+        }
+        const int count = std::max(0, provider.count(provider.context));
+        for (int index = 0; index < count; ++index)
+        {
+            machine::DevRoomWorldStation row{};
+            if (!provider.station(provider.context, index, row) || row.x != px || row.y != py)
+            {
+                continue;
+            }
+            const int key = 1000 + ((i * 256) + index);
+            if (g_station_latched == key)
+            {
+                return;
+            }
+            g_station_latched = key;
+            if (row.invoke != nullptr)
+            {
+                char result[kDevStationResultCap] = {};
+                const bool ok = row.invoke(row.context, result, sizeof(result));
+                const char* detail = ok ? "ok" : "failed";
+                if (ok && result[0] != '\0')
+                {
+                    detail = result;
+                }
+                core::Log::Info("dev", "Dev Room station {} {}", row.id != nullptr ? row.id : "?",
+                                detail);
+            }
+            else
+            {
+                g_open_request = row.room;
+            }
+            return;
+        }
+    }
+    g_station_latched = -1;
+}
+
 bool ClearWorldRoomHeights(u8* base, int cells)
 {
     const std::size_t height_offset =
@@ -573,6 +978,7 @@ bool ClearWorldRoomHeights(u8* base, int cells)
 
 // The retail area 190 slot is unused. Its 100x80 empty map bundle is repurposed
 // at runtime as a walkable plus-shaped Dev Room with five halls around a hub.
+// NOLINTNEXTLINE(readability-function-size)
 bool PrepareWorldRoomMap()
 {
     if (g_AreaMapBundle.width != kDevWorldMapWidth || g_AreaMapBundle.height != kDevWorldMapHeight)
@@ -609,7 +1015,7 @@ bool PrepareWorldRoomMap()
 
     const std::size_t tile_offset =
         grid_offset + (((static_cast<std::size_t>(cells) + 1U) / 2U) * sizeof(u32));
-    if (tile_offset + ((static_cast<std::size_t>(kDevWorldTilePad) + 1U) * sizeof(u32)) >
+    if (tile_offset + ((static_cast<std::size_t>(kDevWorldTileStation) + 1U) * sizeof(u32)) >
         kDevWorldMapArenaBytes)
     {
         return false;
@@ -620,7 +1026,12 @@ bool PrepareWorldRoomMap()
     OutlineWorldRoomWalls(codes, grid);
     // The stub bundle ends at the height table offset; zero the cell heights so
     // the engine's height sampler sees a flat floor instead of adjacent RAM.
-    return ClearWorldRoomHeights(base, cells);
+    if (!ClearWorldRoomHeights(base, cells))
+    {
+        return false;
+    }
+    g_world_room_map_ready = true;
+    return true;
 }
 
 void PrepareAreaChange(int area)
@@ -1260,7 +1671,7 @@ bool DevRoomGiveAllItems()
         const int limit = ItemCategoryLimit(category);
         for (int id = 1; id < limit; ++id)
         {
-            const int count = category == ITEM_CATEGORY_VITAL ? 1 : ITEM_STACK_MAX;
+            const int count = category == ITEM_CATEGORY_VITAL ? 1 : 255;
             if (Bof3InventoryEdit(category, id, count) < 0)
             {
                 return false;
@@ -1423,8 +1834,7 @@ bool DevRoomSetEnemyHp(int enemy_slot, int hp)
         return false;
     }
     EnemyBattler& enemy = g_BattleEnemyBattlers[enemy_slot];
-    const int max_hp = (int)enemy.stats.max_hp;
-    hp = std::clamp(hp, 0, max_hp);
+    hp = std::clamp(hp, 0, kDevMaxEnemyHp);
     enemy.hp = (u16)hp;
     return true;
 }
@@ -1433,7 +1843,15 @@ void DevRoomReset()
 {
     ClearPending();
     ResetWorldRoomState();
+    g_open_request = -1;
+    g_station_latched = -1;
+    g_world_room_map_ready = false;
+    for (WorldRoomEntrance& entrance : g_world_entrances)
+    {
+        entrance = {};
+    }
     machine::DevRoomClearExtensions();
+    machine::DevRoomClearWorldExtensions();
 }
 
 void DevRoomLoadCatalog(psx::IDiscSource* disc)
@@ -2036,6 +2454,37 @@ bool DevRoomDiagnostics(machine::DevRoomDiagnostics& out)
 namespace machine
 {
 
+namespace
+{
+template <typename Entry, typename Key>
+void EraseRegistered(std::vector<Entry>& entries, const Key* key)
+{
+    std::erase_if(entries,
+                  [key](const Entry& entry)
+                  {
+                      return entry.key == key || (key != nullptr && key->name != nullptr &&
+                                                  entry.value.name != nullptr &&
+                                                  std::strcmp(entry.value.name, key->name) == 0);
+                  });
+}
+
+template <typename Entry, typename Value>
+bool RegisterEntry(std::vector<Entry>& entries, const Value* extension)
+{
+    const auto found =
+        std::ranges::find_if(entries, [extension](const Entry& entry)
+                             { return std::strcmp(entry.value.name, extension->name) == 0; });
+    if (found != entries.end())
+    {
+        found->value = *extension;
+        found->key = extension;
+        return true;
+    }
+    entries.push_back(Entry{*extension, extension});
+    return true;
+}
+} // namespace
+
 bool DevRoomRegisterExtension(const DevRoomExtension* extension)
 {
     if (extension == nullptr || extension->name == nullptr || extension->name[0] == '\0' ||
@@ -2043,67 +2492,43 @@ bool DevRoomRegisterExtension(const DevRoomExtension* extension)
     {
         return false;
     }
-    int slot = g_extension_count;
-    for (int i = 0; i < g_extension_count; ++i)
-    {
-        if (std::strcmp(g_extensions[i].name, extension->name) == 0)
-        {
-            slot = i;
-            break;
-        }
-    }
-    if (slot >= kDevMaxExtensions)
-    {
-        return false;
-    }
-    if (slot == g_extension_count)
-    {
-        ++g_extension_count;
-    }
-    g_extensions[slot] = *extension;
-    g_extension_keys[slot] = extension;
-    return true;
+    return RegisterEntry(g_extensions, extension);
 }
 
 void DevRoomUnregisterExtension(const DevRoomExtension* extension)
 {
-    if (extension == nullptr)
+    if (extension != nullptr)
     {
-        return;
+        EraseRegistered(g_extensions, extension);
     }
-    int slot = -1;
-    for (int i = 0; i < g_extension_count; ++i)
-    {
-        if (g_extension_keys[i] == extension ||
-            (extension->name != nullptr && g_extensions[i].name != nullptr &&
-             std::strcmp(g_extensions[i].name, extension->name) == 0))
-        {
-            slot = i;
-            break;
-        }
-    }
-    if (slot < 0)
-    {
-        return;
-    }
-    for (int i = slot; i + 1 < g_extension_count; ++i)
-    {
-        g_extensions[i] = g_extensions[i + 1];
-        g_extension_keys[i] = g_extension_keys[i + 1];
-    }
-    --g_extension_count;
-    g_extensions[g_extension_count] = {};
-    g_extension_keys[g_extension_count] = nullptr;
 }
 
 void DevRoomClearExtensions()
 {
-    for (int i = 0; i < g_extension_count; ++i)
+    g_extensions.clear();
+}
+
+bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension)
+{
+    if (extension == nullptr || extension->name == nullptr || extension->name[0] == '\0' ||
+        extension->count == nullptr || extension->station == nullptr)
     {
-        g_extensions[i] = {};
-        g_extension_keys[i] = nullptr;
+        return false;
     }
-    g_extension_count = 0;
+    return RegisterEntry(g_world_extensions, extension);
+}
+
+void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension)
+{
+    if (extension != nullptr)
+    {
+        EraseRegistered(g_world_extensions, extension);
+    }
+}
+
+void DevRoomClearWorldExtensions()
+{
+    g_world_extensions.clear();
 }
 
 } // namespace machine
@@ -2196,6 +2621,10 @@ void BindStateServices(machine::DevRoom& services)
     services.diagnostics = &DevRoomDiagnostics;
     services.enter_world_room = &EnterWorldRoom;
     services.exit_world_room = &ExitWorldRoom;
+    services.world_extension_count = &DevRoomWorldExtensionCount;
+    services.world_extension = &DevRoomWorldExtensionAt;
+    services.take_open_request = &TakeDevRoomOpenRequest;
+    services.set_enabled = &SetDevRoomEnabled;
 }
 } // namespace
 
@@ -2225,6 +2654,36 @@ void Bof3DevRoomTick()
             PlacePartyAtFixedCell(kDevWorldHubX, kDevWorldHubY);
             Area_InitMapRenderer();
         }
+    }
+    if (g_GameMode == GAME_MODE_FIELD && g_GameAreaId != kDevRoomAreaId && FieldIdle())
+    {
+        EnsureWorldMapEntrance();
+        const int area = static_cast<int>(g_GameAreaId);
+        if (area >= 0 && area < AREA_COUNT)
+        {
+            const WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
+            const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+            const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+            if (g_dev_room_enabled && entrance.installed &&
+                g_runtime.pending.kind == PendingKind::None && px == entrance.cx &&
+                py == entrance.cy)
+            {
+                g_runtime.world.return_area = area;
+                g_runtime.world.return_x =
+                    (entrance.landing_x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+                g_runtime.world.return_y =
+                    (entrance.landing_y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+                g_runtime.world.return_z = g_Game.members[0].pos.z.fixed;
+                g_runtime.world.phase = WorldRoomPhase::Entering;
+                QueuePending(PendingKind::Warp, kDevRoomAreaId, 0, 0, 0);
+                core::Log::Info("dev", "Entering Dev Room from area {} portal ({},{})", area,
+                                entrance.cx, entrance.cy);
+            }
+        }
+    }
+    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaId))
+    {
+        UpdateWorldRoomStations();
     }
     if (g_runtime.pending.kind == PendingKind::None && g_GameMode == GAME_MODE_FIELD &&
         std::cmp_equal(g_GameAreaId, kDevRoomAreaId) && FieldIdle())

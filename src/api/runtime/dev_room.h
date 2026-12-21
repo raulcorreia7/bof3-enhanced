@@ -68,6 +68,34 @@ bool DevRoomRegisterExtension(const DevRoomExtension* extension);
 void DevRoomUnregisterExtension(const DevRoomExtension* extension);
 void DevRoomClearExtensions();
 
+// A provider can place a physical station in the world room. `room` selects the
+// hall (0 Control, 1 World, 2 Bestiary, 3 Inventory, 4 Training); `x` and `y`
+// are cells in the 80x80 Dev Room map. Stepping on the station calls `invoke`;
+// without an invoke callback the matching Dev Room hall opens.
+struct DevRoomWorldStation
+{
+    const char* id = nullptr;
+    int room = 0;
+    int x = 0;
+    int y = 0;
+    const char* label = nullptr;
+    const char* detail = nullptr;
+    void* context = nullptr;
+    bool (*invoke)(void* context, char* result, std::size_t result_cap) = nullptr;
+};
+
+struct DevRoomWorldExtension
+{
+    const char* name = nullptr;
+    void* context = nullptr;
+    int (*count)(void* context) = nullptr;
+    bool (*station)(void* context, int index, DevRoomWorldStation& out) = nullptr;
+};
+
+bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension);
+void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension);
+void DevRoomClearWorldExtensions();
+
 struct DevRoomArea
 {
     int id;
@@ -342,7 +370,15 @@ struct DevRoom
     bool (*asset)(int index, DevRoomAsset& out);
     bool (*diagnostics)(DevRoomDiagnostics& out);
     bool (*enter_world_room)();
+
     bool (*exit_world_room)();
+
+    // World-room extension providers and the UI open request raised by a
+    // world-room station. `set_enabled` gates the physical entrance.
+    int (*world_extension_count)();
+    bool (*world_extension)(int index, DevRoomWorldExtension& out);
+    int (*take_open_request)();
+    void (*set_enabled)(bool enabled);
 };
 
 } // namespace machine
