@@ -38,6 +38,10 @@ struct FieldMap
 // Only bounded record arrays can reach native consumers of g_AreaLoads[area].
 [[nodiscard]] void* BuildFieldTable(std::span<const psx::NativeAsset> assets);
 
+// Only normal animation steps can change timing or select another existing pose.
+[[nodiscard]] bool ValidateFieldAnimations(std::span<const std::uint8_t> original,
+                                           std::span<const std::uint8_t> replacement);
+
 [[nodiscard]] bool ResolveFieldSetup(psx::IDiscSource& disc, std::uint32_t area, FieldMap map,
                                      std::span<const std::uint8_t> original,
                                      std::span<const std::uint8_t> replacement,

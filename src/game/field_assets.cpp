@@ -24,6 +24,7 @@ namespace
 using Bytes = std::span<const std::uint8_t>;
 
 constexpr std::uint32_t kBundle = 0x80104000U;
+constexpr std::uint32_t kAreaScripts = 0x800D3800U;
 constexpr std::uint32_t kScenes = 0x800E3800U;
 constexpr std::uint32_t kBattleGrid = 0x80032000U;
 constexpr std::uint32_t kEncounters = 0x800E4000U;
@@ -300,6 +301,8 @@ bool ResolveFieldAsset(psx::IDiscSource& disc, std::string_view path, std::size_
     {
     case kBundle:
         return ValidateBundle(original, replacement, cells);
+    case kAreaScripts:
+        return ValidateFieldAnimations(original, replacement);
     case kScenes:
         return ValidateScenes(original, replacement);
     case kBattleGrid:

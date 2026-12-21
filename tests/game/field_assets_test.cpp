@@ -84,9 +84,19 @@ Bytes Program()
     return program;
 }
 
-Bytes Archive()
+// The first section has two records and an alias back to the first.
+// The second keeps an unusual step that reads an empty cell list.
+Bytes Animations()
 {
-    const std::array entries = {Map(), Scenes(), Bytes(5000), Bytes(0x488), Program(), Bytes(12)};
+    return {
+        8,  0, 0, 0, 36,   0,    0,  0,  6, 0, 26, 0, 6, 0, 2, 3, 5, 0, 3, 1, 0x80, 1, 4, 0,
+        10, 0, 1, 5, 0xF8, 0xF0, 16, 32, 0, 0, 0,  0, 2, 0, 1, 2, 4, 0, 4, 1, 2,    0, 0, 0,
+    };
+}
+
+Bytes Archive(const Bytes& animations = Bytes(12))
+{
+    const std::array entries = {Map(), Scenes(), Bytes(5000), Bytes(0x488), Program(), animations};
     constexpr std::array kAddresses = {0x80104000U, 0x800E3800U, 0x80032000U,
                                        0x800E4000U, kProgram,    0x800D3800U};
     Bytes archive(kSector);
@@ -194,6 +204,80 @@ TEST_CASE("Field mounts permit cell and material edits but keep section offsets 
     CHECK(disc.Valid(0, map));
     disc.archive[kSector + 2] = 0xFF;
     CHECK_FALSE(disc.Valid(0, map));
+}
+
+TEST_CASE("Area animations allow only the timing and pose of existing normal steps")
+{
+    Disc disc;
+    const auto source = Animations();
+    disc.archive = Archive(source);
+    auto edit = source;
+    edit[16] = 0;
+    edit[17] = 1;
+    edit[18] = 127;
+    edit[40] = 10;
+    CHECK(disc.Valid(5, edit));
+    CHECK_FALSE(disc.Valid(5, edit, "BIN/WORLD01/AREA000.EMI"));
+
+    for (std::size_t at = 0; at < edit.size(); ++at)
+    {
+        if (at == 16 || at == 17 || at == 18 || at == 19 || at == 40)
+        {
+            continue;
+        }
+        auto invalid = edit;
+        invalid[at] ^= 1;
+        CHECK_FALSE(disc.Valid(5, invalid));
+    }
+    edit[16] = 0x80;
+    CHECK_FALSE(disc.Valid(5, edit));
+    edit[16] = 1;
+    edit[17] = 2;
+    CHECK_FALSE(disc.Valid(5, edit));
+    edit.pop_back();
+    CHECK_FALSE(disc.Valid(5, edit));
+}
+
+TEST_CASE("Malformed area script layouts cannot grant a step edit")
+{
+    for (const auto at : {0, 4, 8, 10, 12, 14, 15, 22, 24, 26, 36})
+    {
+        auto source = Animations();
+        source[at] = 0xFF;
+        auto edit = source;
+        edit[16] = 3;
+        CHECK_FALSE(game::ValidateFieldAnimations(source, edit));
+    }
+    auto oversized = Animations();
+    oversized.resize(65537);
+    CHECK_FALSE(game::ValidateFieldAnimations(oversized, oversized));
+}
+
+TEST_CASE("An invalid area animation rejects the complete field pack")
+{
+    machine::Game game;
+    game.resolve_asset = &game::ResolveEmiAsset;
+    game.validate_asset = &game::ValidateEmiAsset;
+    game.resolve_checked_asset = &game::ResolveFieldAsset;
+    auto setup = Program();
+    const auto hash = picosha2::hash256_hex_string(setup);
+    CopyTarget(setup, kExit, kDonor);
+    const auto original = Animations();
+    auto source = std::make_unique<Disc>();
+    source->archive = Archive(original);
+    std::unique_ptr<psx::IDiscSource> disc = std::move(source);
+    std::array entries = {
+        engine::AssetReplacement{std::string(kPath), kProgramEntry, hash, setup},
+        engine::AssetReplacement{std::string(kPath), 5, picosha2::hash256_hex_string(original),
+                                 original},
+    };
+    std::string fingerprint;
+    std::string error;
+    entries[1].bytes[17] = 2;
+    CHECK_FALSE(engine::MountAssets(game, disc, entries, fingerprint, error));
+    CHECK(disc->NativeAssets().empty());
+    entries[1].bytes[17] = 1;
+    CHECK(engine::MountAssets(game, disc, entries, fingerprint, error));
 }
 
 TEST_CASE("Scene material changes keep palette selectors local and preserve script bindings")
