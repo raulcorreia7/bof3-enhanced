@@ -392,10 +392,12 @@ std::string SimulationRules(const Session& app)
     const auto& c = s.cheats;
     auto rules =
         std::format("vanilla={} fast_cd={} text={} rollback={} desert={} "
-                    "no_encounters={} exp={} zenny={} drops={}",
+                    "no_encounters={} exp={} leveling={} monster_scaling={} "
+                    "area_exp={} zenny={} drops={}",
                     app.options.vanilla, EffectiveFastCdLoad(app.options, s), s.message_speed,
                     s.fix_item_rollback, s.fix_desert_notes, c.no_random_encounters,
-                    c.exp_multiplier, c.zenny_multiplier, c.drop_rate_multiplier);
+                    c.exp_multiplier, c.leveling_speed, c.monster_level_scaling, c.area_exp_scaling,
+                    c.zenny_multiplier, c.drop_rate_multiplier);
     if (c.item_multiplier > 1)
     {
         rules += std::format(" items={}", c.item_multiplier);

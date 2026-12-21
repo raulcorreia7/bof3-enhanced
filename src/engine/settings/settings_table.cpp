@@ -352,9 +352,9 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    if (id == "cheats.exp_multiplier" || id == "cheats.zenny_multiplier" ||
-        id == "cheats.drop_rate_multiplier" || id == "cheats.item_multiplier" ||
-        id == "cheats.bench_exp_percent")
+    if (id == "cheats.exp_multiplier" || id == "cheats.leveling_speed" ||
+        id == "cheats.zenny_multiplier" || id == "cheats.drop_rate_multiplier" ||
+        id == "cheats.item_multiplier" || id == "cheats.bench_exp_percent")
     {
         return {"cheats.rewards", key};
     }
@@ -366,7 +366,8 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
     }
     if (id == "cheats.healing_int_scaling" || id == "cheats.skill_pwr_scaling" ||
-        id == "cheats.crit_agi_scaling" || id == "cheats.turn_speed_scaling")
+        id == "cheats.crit_agi_scaling" || id == "cheats.turn_speed_scaling" ||
+        id == "cheats.monster_level_scaling" || id == "cheats.area_exp_scaling")
     {
         return {"cheats.scaling", key};
     }

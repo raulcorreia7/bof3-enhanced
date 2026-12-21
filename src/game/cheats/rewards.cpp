@@ -41,6 +41,13 @@ enum
     kFishingNoSnapThreshold = 0x7FFFFFFF,
     kBattleVictory = 1,
     kPercent = 100,
+    kEnemyHpCap = 65534,
+    kEnemyHpSentinel = 65535,
+    kEnemyApCap = 65535,
+    kEnemyExpCap = 65535,
+    kEnemyLevelCap = 999,
+    kEnemyStatCap = 999,
+    kLevelingSpeedMax = 1000,
     kApCostPercentMax = 200,
     kDamageCapUncapped = 32767,
     kMagicIntDivisor = 200,
@@ -96,6 +103,7 @@ enum
 
 static RewardOptions s_options = {
     .exp_multiplier = 1,
+    .leveling_speed = kPercent,
     .zenny_multiplier = 1,
     .drop_rate_multiplier = 1,
     .item_multiplier = 1,
@@ -240,8 +248,18 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
         out.shop_sell_percent = kPercent;
         out.fairy_speed = 1;
     }
+    if (out.leveling_speed <= 0)
+    {
+        out.leveling_speed = kPercent;
+    }
+    if (out.leveling_speed > kLevelingSpeedMax)
+    {
+        out.leveling_speed = kLevelingSpeedMax;
+    }
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
+    out.monster_level_scaling = ClampApCostPercent(out.monster_level_scaling);
+    out.area_exp_scaling = ClampApCostPercent(out.area_exp_scaling);
     out.healing_int_scaling = ClampApCostPercent(out.healing_int_scaling);
     out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
     out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
@@ -419,6 +437,125 @@ static int64_t Multiply(int64_t value, int32_t multiplier, int64_t ceiling)
     return Cap(value * multiplier, ceiling);
 }
 
+static int64_t ScalePercentRound(int64_t value, int32_t percent, int64_t ceiling)
+{
+    if (value <= 0 || percent <= 0 || percent == kPercent)
+    {
+        return value;
+    }
+    return Cap((value * (int64_t)percent + kPercent / 2) / kPercent, ceiling);
+}
+
+static int PartyAverageLevel(void)
+{
+    int count = g_Battle.party_count > 0 ? (int)g_Battle.party_count : (int)g_Game.party_size;
+    int sum = 0;
+    int i;
+    if (count <= 0)
+    {
+        return 1;
+    }
+    if (count > BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        count = BATTLE_PARTY_CHARACTERS_COUNT;
+    }
+    for (i = 0; i < count; ++i)
+    {
+        const int level = (int)g_Game.members[i].chr.level;
+        sum += level > 0 ? level : 1;
+    }
+    return sum / count > 0 ? sum / count : 1;
+}
+
+static int64_t HandleEnemyLevelHook(int64_t value, va_list context)
+{
+    (void)va_arg(context, int);
+    (void)va_arg(context, int);
+    (void)va_arg(context, int);
+    if (value <= 0 || s_options.monster_level_scaling <= 0)
+    {
+        return value;
+    }
+    {
+        const int64_t native_level = value;
+        const int party_level = PartyAverageLevel();
+        int64_t scaled;
+        if (party_level <= native_level)
+        {
+            return value;
+        }
+        scaled =
+            native_level +
+            ((int64_t)(party_level - native_level) * s_options.monster_level_scaling) / kPercent;
+        return scaled > kEnemyLevelCap ? kEnemyLevelCap : scaled;
+    }
+}
+
+static int64_t HandleEnemyStatHook(int64_t value, va_list context)
+{
+    int stat;
+    int64_t level;
+    int64_t native_level;
+    int64_t scaled;
+    (void)va_arg(context, int);
+    (void)va_arg(context, int);
+    stat = va_arg(context, int);
+    level = va_arg(context, int);
+    native_level = va_arg(context, int);
+    (void)va_arg(context, int);
+    if (value <= 0 || native_level <= 0 || level <= native_level)
+    {
+        return value;
+    }
+    if (stat == STAT_HP && value >= kEnemyHpSentinel)
+    {
+        return value;
+    }
+    scaled = (value * level + native_level / 2) / native_level;
+    switch (stat)
+    {
+    case STAT_HP:
+        scaled = Cap(scaled, kEnemyHpCap);
+        break;
+    case STAT_AP:
+        scaled = Cap(scaled, kEnemyApCap);
+        break;
+    default:
+        scaled = Cap(scaled, kEnemyStatCap);
+        break;
+    }
+    return scaled > value ? scaled : value;
+}
+
+static int64_t HandleEnemyExpHook(int64_t value, va_list context)
+{
+    int64_t native_level;
+    int64_t native_sq;
+    int64_t factor_pct;
+    int64_t scaled;
+    (void)va_arg(context, int);
+    (void)va_arg(context, int);
+    native_level = va_arg(context, int);
+    (void)va_arg(context, int);
+    if (value <= 0 || native_level <= 0 || s_options.area_exp_scaling <= 0)
+    {
+        return value;
+    }
+    {
+        const int party_level = PartyAverageLevel();
+        if (party_level <= native_level)
+        {
+            return value;
+        }
+        native_sq = native_level * native_level;
+        factor_pct = kPercent + (((int64_t)party_level * party_level - native_sq) *
+                                 s_options.area_exp_scaling) /
+                                    native_sq;
+        scaled = (value * factor_pct + kPercent / 2) / kPercent;
+        return Cap(scaled > value ? scaled : value, kEnemyExpCap);
+    }
+}
+
 static int64_t FilterExp(int64_t share, int source)
 {
     if (source == SOURCE_BATTLE)
@@ -428,11 +565,13 @@ static int64_t FilterExp(int64_t share, int source)
         {
             share = g_Battle.outcome.reward_exp;
         }
-        final_share = Multiply(share, s_options.exp_multiplier, kBattleRewardCeiling);
+        final_share = ScalePercentRound(share, s_options.leveling_speed, kBattleRewardCeiling);
+        final_share = Multiply(final_share, s_options.exp_multiplier, kBattleRewardCeiling);
         s_last_battle_exp = final_share;
         return final_share;
     }
-    return Multiply(share, s_options.exp_multiplier, kRewardCeiling);
+    return Multiply(ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling),
+                    s_options.exp_multiplier, kRewardCeiling);
 }
 
 static int64_t FilterZenny(int64_t zenny, int source)
@@ -1081,6 +1220,12 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
     switch (id)
     {
+    case HOOK_ENEMY_LEVEL:
+        return HandleEnemyLevelHook(value, context);
+    case HOOK_ENEMY_STAT:
+        return HandleEnemyStatHook(value, context);
+    case HOOK_ENEMY_EXP:
+        return HandleEnemyExpHook(value, context);
     case HOOK_REWARD_EXP:
         return HandleExpHook(value, context);
     case HOOK_REWARD_ZENNY:
