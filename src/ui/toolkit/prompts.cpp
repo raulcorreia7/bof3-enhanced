@@ -1,11 +1,11 @@
 #include "ui/toolkit/prompts.h"
 
 #include "base/strings.h"
-#include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
 #include <SDL3/SDL_gamepad.h>
@@ -24,10 +24,6 @@ namespace engine::ui
 {
 namespace
 {
-constexpr float kRepeatDelaySec = 0.20F;
-constexpr float kRepeatStartSec = 0.12F;
-constexpr float kRepeatMinSec = 0.05F;
-constexpr float kRepeatDecay = 0.78F;
 constexpr float kKeycapPadFrac = 0.45F;
 constexpr float kKeycapPadTotalFrac = kKeycapPadFrac * 2.0F;
 constexpr float kKeycapMinWidthFrac = 1.6F;
@@ -180,60 +176,6 @@ constexpr std::array<FamilyTokenInfo, 6> kFamilyTokens = {{
     {PadToken::Back, &FamilyGlyphs::select, "SELECT"},
 }};
 
-bool KeyDown(const bool* keys, int count, int code) noexcept
-{
-    return code > 0 && code < count && keys[code];
-}
-
-struct NavKeyCodes
-{
-    int key = 0;
-    int alt = 0;
-};
-
-const std::array<NavKeyCodes, kNavKeyCount>& ResolvedNavKeys()
-{
-    static const auto s_codes = []
-    {
-        std::array<NavKeyCodes, kNavKeyCount> out{};
-        for (std::size_t i = 0; i < kNavKeyCount; ++i)
-        {
-            out[i] = {engine::ResolveKeyName(kNavBindings[i].key),
-                      engine::ResolveKeyName(kNavBindings[i].alt)};
-        }
-        return out;
-    }();
-    return s_codes;
-}
-
-NavMask SampleStick(const PadDeviceState& pad, float deadzone) noexcept
-{
-    const float ax = std::fabs(pad.left_x);
-    const float ay = std::fabs(pad.left_y);
-    if (std::max(ax, ay) < deadzone)
-    {
-        return 0;
-    }
-    if (ax >= ay)
-    {
-        return pad.left_x < 0.0F ? Bit(NavKey::Left) : Bit(NavKey::Right);
-    }
-    return pad.left_y < 0.0F ? Bit(NavKey::Up) : Bit(NavKey::Down);
-}
-
-NavMask CancelOpposites(NavMask held) noexcept
-{
-    for (const auto& [a, b] :
-         {std::pair{NavKey::Up, NavKey::Down}, std::pair{NavKey::Left, NavKey::Right}})
-    {
-        if ((held & Bit(a)) != 0U && (held & Bit(b)) != 0U)
-        {
-            held = static_cast<NavMask>(held & ~(Bit(a) | Bit(b)));
-        }
-    }
-    return held;
-}
-
 const machine::SkinUvRect* FindSkinGlyph(std::span<const machine::SkinUvRect> table,
                                          int idx) noexcept
 {
@@ -334,122 +276,6 @@ void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, 
     c.Text({pos.x, pos.y + ((row_h - size) * kCenterFrac)}, size, Color(label_col), label);
 }
 
-}
-
-NavMask SampleNav(const PadDeviceState& pad, const bool* keys, int key_count, float deadzone)
-{
-    NavMask held = 0;
-    for (std::size_t i = 0; i < kNavKeyCount; ++i)
-    {
-        const NavBinding& b = kNavBindings[i];
-        const NavKeyCodes& codes = ResolvedNavKeys()[i];
-        if ((b.pad != PadToken::None && pad.buttons[static_cast<std::size_t>(b.pad)]) ||
-            KeyDown(keys, key_count, codes.key) || KeyDown(keys, key_count, codes.alt))
-        {
-            held = static_cast<NavMask>(held | (1U << i));
-        }
-    }
-    return CancelOpposites(static_cast<NavMask>(held | SampleStick(pad, deadzone)));
-}
-
-void NavInput::Rearm(NavMask held)
-{
-    m_blocked = held;
-    m_prev = held;
-    m_timer.fill(0.0F);
-    m_repeats.fill(0);
-}
-
-void NavInput::Rearm()
-{
-    Rearm(static_cast<NavMask>(m_prev | m_blocked));
-}
-
-constexpr std::array<NavKey, NavInput::kRepeatKeyCount> kRepeatableNavKeys = {
-    NavKey::Up, NavKey::Down, NavKey::Left, NavKey::Right, NavKey::CoarsePrev, NavKey::CoarseNext,
-};
-
-NavMask NavInput::Update(NavMask held, float dt)
-{
-    m_blocked = static_cast<NavMask>(m_blocked & held);
-    const auto live = static_cast<NavMask>(held & ~m_blocked);
-    auto fired = static_cast<NavMask>(live & ~m_prev);
-    for (std::size_t i = 0; i < m_timer.size(); ++i)
-    {
-        const NavMask bit = Bit(kRepeatableNavKeys[i]);
-        if ((live & bit) == 0U)
-        {
-            m_timer[i] = 0.0F;
-            m_repeats[i] = 0;
-        }
-        else if ((fired & bit) != 0U)
-        {
-            m_timer[i] = kRepeatDelaySec;
-            m_repeats[i] = 0;
-        }
-        else
-        {
-            m_timer[i] -= dt;
-            if (m_timer[i] <= 0.0F)
-            {
-                fired = static_cast<NavMask>(fired | bit);
-                const float interval = std::max(
-                    kRepeatMinSec,
-                    kRepeatStartSec * std::pow(kRepeatDecay, static_cast<float>(++m_repeats[i])));
-                m_timer[i] += interval;
-                if (m_timer[i] <= 0.0F)
-                {
-                    m_timer[i] = interval;
-                }
-            }
-        }
-    }
-    m_prev = live;
-    return fired;
-}
-
-int NavInput::StepMultiplier(NavMask fired) const noexcept
-{
-    constexpr int kMidRampRepeats = 4;
-    constexpr int kFastRampRepeats = 10;
-    constexpr int kCoarseFastRepeats = 6;
-    constexpr int kMidStepMult = 5;
-    constexpr int kFastStepMult = 10;
-    constexpr std::size_t kLeftIdx = 2U;
-    constexpr std::size_t kRightIdx = 3U;
-    constexpr std::size_t kCoarsePrevIdx = 4U;
-    constexpr std::size_t kCoarseNextIdx = 5U;
-    const auto mask = static_cast<unsigned>(fired);
-    const unsigned coarse_mask = static_cast<unsigned>(Bit(NavKey::CoarsePrev)) |
-                                 static_cast<unsigned>(Bit(NavKey::CoarseNext));
-    if ((mask & coarse_mask) != 0U)
-    {
-        const int rep = (mask & static_cast<unsigned>(Bit(NavKey::CoarseNext))) != 0U
-                            ? m_repeats[kCoarseNextIdx]
-                            : m_repeats[kCoarsePrevIdx];
-        return rep >= kCoarseFastRepeats ? kFastStepMult : kMidStepMult;
-    }
-    const unsigned horiz_mask =
-        static_cast<unsigned>(Bit(NavKey::Left)) | static_cast<unsigned>(Bit(NavKey::Right));
-    if ((mask & horiz_mask) != 0U)
-    {
-        const int rep = (mask & static_cast<unsigned>(Bit(NavKey::Right))) != 0U
-                            ? m_repeats[kRightIdx]
-                            : m_repeats[kLeftIdx];
-        if (rep >= kFastRampRepeats)
-        {
-            return kFastStepMult;
-        }
-        if (rep >= kMidRampRepeats)
-        {
-            return kMidStepMult;
-        }
-    }
-    return 1;
-}
-
-namespace
-{
 SDL_GamepadType RepresentativeType(Device device)
 {
     static constexpr std::array<SDL_GamepadType, 3> kTypes = {

@@ -320,6 +320,11 @@ void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out)
     }
     const SDL_Keycode key = event.key.key;
     out.backspace = out.backspace || key == SDLK_BACKSPACE;
+    if (event.key.repeat)
+    {
+        // Held backspace stays useful while editing; discrete commands fire once.
+        return;
+    }
     out.enter = out.enter || key == SDLK_RETURN || key == SDLK_KP_ENTER;
     out.escape = out.escape || key == SDLK_ESCAPE;
     out.tab = out.tab || key == SDLK_TAB;

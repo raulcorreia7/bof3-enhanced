@@ -10,6 +10,7 @@
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
@@ -62,7 +63,6 @@ constexpr float kCardRadiusEm = 0.6F;
 constexpr float kAccentBarPx = 3.0F;
 constexpr float kButtonRadiusEm = 0.4F;
 constexpr float kFooterHintFontEm = 0.9F;
-constexpr float kBootStickThreshold = 0.37F;
 constexpr float kMaxBootDt = 0.1F;
 
 struct BootButton
@@ -257,42 +257,26 @@ void AddBootNavKey(ui::NavMask& dst, bool active, ui::NavKey key)
     }
 }
 
-ui::NavMask PollBootKeyboard()
+ui::NavMask PollBootExtraKeys(std::span<const bool> keys)
 {
-    int count = 0;
-    const bool* keys = SDL_GetKeyboardState(&count);
-    const auto down = [&](SDL_Scancode sc)
-    { return keys != nullptr && static_cast<int>(sc) < count && keys[sc]; };
-    ui::NavMask kb = 0U;
-    AddBootNavKey(kb, down(SDL_SCANCODE_UP) || down(SDL_SCANCODE_W), ui::NavKey::Up);
-    AddBootNavKey(kb, down(SDL_SCANCODE_DOWN) || down(SDL_SCANCODE_S), ui::NavKey::Down);
-    AddBootNavKey(kb, down(SDL_SCANCODE_LEFT) || down(SDL_SCANCODE_A), ui::NavKey::Left);
-    AddBootNavKey(kb, down(SDL_SCANCODE_RIGHT) || down(SDL_SCANCODE_D), ui::NavKey::Right);
-    AddBootNavKey(kb, down(SDL_SCANCODE_RETURN) || down(SDL_SCANCODE_SPACE), ui::NavKey::Confirm);
-    AddBootNavKey(kb, down(SDL_SCANCODE_ESCAPE) || down(SDL_SCANCODE_BACKSPACE), ui::NavKey::Back);
-    return kb;
+    const auto down = [keys](SDL_Scancode sc)
+    { return std::cmp_less(static_cast<std::size_t>(sc), keys.size()) && keys[sc]; };
+    ui::NavMask keyboard = 0U;
+    AddBootNavKey(keyboard, down(SDL_SCANCODE_W), ui::NavKey::Up);
+    AddBootNavKey(keyboard, down(SDL_SCANCODE_S), ui::NavKey::Down);
+    AddBootNavKey(keyboard, down(SDL_SCANCODE_A), ui::NavKey::Left);
+    AddBootNavKey(keyboard, down(SDL_SCANCODE_D), ui::NavKey::Right);
+    return keyboard;
 }
 
-ui::NavMask PollBootPad(const PadDeviceState& snap, bool& saw_pad)
+bool PadRequestsNavigation(const PadDeviceState& pad) noexcept
 {
-    const auto btn = [&snap](PadToken t) { return snap.buttons[static_cast<std::size_t>(t)]; };
-    ui::NavMask pad = 0U;
-    AddBootNavKey(pad, btn(PadToken::DpadUp) || snap.left_y < -kBootStickThreshold, ui::NavKey::Up);
-    AddBootNavKey(pad, btn(PadToken::DpadDown) || snap.left_y > kBootStickThreshold,
-                  ui::NavKey::Down);
-    AddBootNavKey(pad, btn(PadToken::DpadLeft) || snap.left_x < -kBootStickThreshold,
-                  ui::NavKey::Left);
-    AddBootNavKey(pad, btn(PadToken::DpadRight) || snap.left_x > kBootStickThreshold,
-                  ui::NavKey::Right);
-    AddBootNavKey(pad, btn(PadToken::South), ui::NavKey::Confirm);
-    AddBootNavKey(pad, btn(PadToken::East), ui::NavKey::Back);
-    saw_pad = pad != 0U;
-    return pad;
-}
-
-ui::NavMask PollBootNav(const PadDeviceState& snap, bool& saw_pad)
-{
-    return static_cast<ui::NavMask>(PollBootKeyboard() | PollBootPad(snap, saw_pad));
+    return std::ranges::any_of(ui::kNavBindings,
+                               [&pad](const ui::NavBinding& binding)
+                               {
+                                   return binding.pad != PadToken::None &&
+                                          pad.buttons[static_cast<std::size_t>(binding.pad)];
+                               });
 }
 
 void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
@@ -306,24 +290,28 @@ void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
     if (ov.boot.editing_path)
     {
         ov.nav_fired = 0U;
-        bool saw_pad = false;
-        const ui::NavMask pad_nav = PollBootPad(pad, saw_pad);
-        if (saw_pad)
+        const ui::NavSample pad_sample = ov.nav_sampler.Sample(pad);
+        const auto confirm_or_back = static_cast<unsigned>(ui::Bit(ui::NavKey::Confirm)) |
+                                     static_cast<unsigned>(ui::Bit(ui::NavKey::Back));
+        const auto held =
+            static_cast<ui::NavMask>(static_cast<unsigned>(pad_sample.Held()) & confirm_or_back);
+        if (PadRequestsNavigation(pad))
         {
             ov.last_input_gamepad = true;
         }
-        const auto held = static_cast<ui::NavMask>(
-            pad_nav & (ui::Bit(ui::NavKey::Confirm) | ui::Bit(ui::NavKey::Back)));
-        const ui::NavMask fired = ov.nav.Update(held, dt);
+        const ui::NavMask fired = ov.nav.Update(ui::NavSample{.digital = held}, dt);
         if (fired != 0U)
         {
             overlay_detail::HandleDiscPickerPathPad(ov, fired);
         }
         return;
     }
-    bool saw_pad = false;
-    const ui::NavMask held = PollBootNav(pad, saw_pad);
-    if (saw_pad)
+    int count = 0;
+    const bool* keys = SDL_GetKeyboardState(&count);
+    const std::span<const bool> key_state(
+        keys, keys != nullptr && count > 0 ? static_cast<std::size_t>(count) : 0U);
+    const ui::NavSample held = ov.nav_sampler.Sample(pad, key_state, PollBootExtraKeys(key_state));
+    if (PadRequestsNavigation(pad) || held.analog != 0U)
     {
         ov.last_input_gamepad = true;
     }
