@@ -1,8 +1,8 @@
 # Dev Room
 
-The Dev Room is a developer-mode-only debugging workbench built into Enhanced. It drives the
-live game state and retail area data instead of authoring a separate map, so every action affects
-the current save immediately. Use a disposable save; the screen never writes a save by itself.
+The Dev Room is a developer-mode-only debugging workbench built into Enhanced. It drives the live
+game state and retail area data instead of authoring a separate map, so every action affects the
+current save immediately. Use a disposable save; the screen never writes a save by itself.
 
 It is available when `gameplay.developer_mode` is enabled and assists are not locked (`--vanilla`,
 hardcore retro achievements, or hardcore mode). Open it with:
@@ -17,13 +17,13 @@ The header always shows `DEV ROOM — live save edits. Use a disposable save.`
 
 The opening map is a little den with four wings around the central **Control Room**:
 
-| Hall | Tabs | What it is for |
-| --- | --- | --- |
-| **Control Room** (center) | Battle, Actors, Sprites, Flags | Live battle slots and HP, active field actors/NPCs, sprite-sheet fields, and scenario/puzzle flags |
-| **World Hall** (north) | Areas, Battles, Assets, Diagnostics, Mods | Every retail area and local formation, scanned disc archives, live runtime/camera/disc diagnostics, and registered mod extensions |
-| **Bestiary Hall** (east) | Bosses, Enemies | Every scripted/boss battle and every area enemy template with stats and drops |
-| **Inventory Hall** (west) | Items, Shops | Every item/weapon/armor/accessory/vital record and every shop stock |
-| **Training Hall** (south) | Abilities, Masters, Party | Abilities, master bonuses/lessons, character levels, party join/remove, wallet and dragon genes |
+| Hall                      | Tabs                                      | What it is for                                                                                                                    |
+| ------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Control Room** (center) | Battle, Actors, Sprites, Flags            | Live battle slots and HP, active field actors/NPCs, sprite-sheet fields, and scenario/puzzle flags                                |
+| **World Hall** (north)    | Areas, Battles, Assets, Diagnostics, Mods | Every retail area and local formation, scanned disc archives, live runtime/camera/disc diagnostics, and registered mod extensions |
+| **Bestiary Hall** (east)  | Bosses, Enemies                           | Every scripted/boss battle and every area enemy template with stats and drops                                                     |
+| **Inventory Hall** (west) | Items, Shops                              | Every item/weapon/armor/accessory/vital record and every shop stock                                                               |
+| **Training Hall** (south) | Abilities, Masters, Party                 | Abilities, master bonuses/lessons, character levels, party join/remove, wallet and dragon genes                                   |
 
 Use the arrow keys or `Tab`/`Shift+Tab` on the map to move between halls, `Confirm`/`Enter` to enter
 a hall, and `Back` to return to the map (or close the screen from the map). Inside a hall, the tab
@@ -59,8 +59,8 @@ the list, and `Left`/`Right` cycle choice rows.
   enemy-record count; warp directly to the archive's area.
 - **Diagnostics**: runtime mode/request, current area and map size, active actor count, party size,
   encounter steps, camera and scroll target, scenario progress, and disc serial/description.
-- **Mods**: all rows contributed by registered extensions, alongside rows extensions place
-  directly in any other tab.
+- **Mods**: all rows contributed by registered extensions, alongside rows extensions place directly
+  in any other tab.
 
 ## Extending the Dev Room
 
@@ -103,7 +103,7 @@ Rules and lifecycle:
 - `tab` is a `machine::DevRoomTab` value. Rows targeted at the **Mods** tab (`Extensions`) appear
   there with the provider name prefix and are also listed in that tab's overview.
 - `invoke` runs synchronously while the overlay is open. Return `true` on success and optionally
-  write a short result line; state-edit rows refresh automatically. Reuse existing
-  `DevRoom` functions or game state directly; do not start modal loops from the callback.
+  write a short result line; state-edit rows refresh automatically. Reuse existing `DevRoom`
+  functions or game state directly; do not start modal loops from the callback.
 - The screen shell is intentionally independent of decomp headers. UI code calls only the
   `machine::DevRoom` table, so mods can contribute new entities without linking decomp internals.
