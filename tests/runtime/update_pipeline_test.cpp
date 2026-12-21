@@ -1224,7 +1224,8 @@ TEST_CASE("content: changed entries only, stale cleanup and rollback")
     const std::filesystem::path data = root / "data";
     const std::filesystem::path state_file = data / std::string(engine::kContentStateFileName);
     const std::filesystem::path work = root / "work";
-    WriteFile(install / "bof3-enhanced", "old-binary");
+    const std::string exe(engine::ReleaseExecutableName());
+    WriteFile(install / exe, "old-binary");
     WriteFile(install / "saves/keep.sav", "save");
     WriteFile(install / "mods/user.pk4", "user-mod");
     WriteFile(install / "guides/user.md", "user-guide");
@@ -1353,9 +1354,9 @@ target = "languages"
     CHECK(ReadText(install / "mods/pack.pk4") == pack);
     CHECK(ReadText(install / "guides/guide.md") == guide);
     CHECK(ReadText(install / "guides/nested/extra.md") == extra);
-    CHECK(ReadText(install / "languages/bof3-enhanced") == "new-binary");
+    CHECK(ReadText(install / "languages" / exe) == "new-binary");
     CHECK(ReadText(install / "languages/README.md") == "release notes");
-    CHECK(ReadText(install / "bof3-enhanced") == "old-binary");
+    CHECK(ReadText(install / exe) == "old-binary");
     CHECK(ReadText(install / "saves/keep.sav") == "save");
     CHECK(ReadText(install / "mods/user.pk4") == "user-mod");
     CHECK(ReadText(install / "guides/user.md") == "user-guide");
@@ -1438,7 +1439,7 @@ target = "languages"
     transaction.Finalize();
     std::filesystem::remove_all(staged.work_dir);
     CHECK_FALSE(std::filesystem::exists(install / "languages/README.md"));
-    CHECK_FALSE(std::filesystem::exists(install / "languages/bof3-enhanced"));
+    CHECK_FALSE(std::filesystem::exists(install / "languages" / exe));
     CHECK(ReadText(install / "languages/user.pk4") == "user-language");
 
     // URL policy rejects unregistered/custom URLs unless explicitly enabled.
