@@ -76,16 +76,16 @@ if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 endif()
 
-function(bof3_strip_release target)
-    if(
-        CMAKE_BUILD_TYPE STREQUAL "Release"
-        AND NOT MSVC
-        AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
-    )
-        # Shipped executables and modules drop their symbol table; test binaries keep symbols.
-        target_link_options(${target} PRIVATE $<$<CONFIG:Release>:-s>)
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    # Release deliverables retain debug symbols for crash reports and support.
+    if(MSVC)
+        add_compile_options(/Zi)
+        add_link_options(/DEBUG)
+    else()
+        add_compile_options(-g)
+        add_link_options(-g)
     endif()
-endfunction()
+endif()
 
 if(
     CMAKE_BUILD_TYPE STREQUAL "Release"

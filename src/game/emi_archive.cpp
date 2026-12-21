@@ -172,7 +172,8 @@ bool ValidateEmiAsset(std::span<const std::uint8_t> original,
     {
         return false;
     }
-    if (!std::ranges::starts_with(original, kSepMagic))
+    if (original.size() < kSepMagic.size() ||
+        !std::ranges::equal(kSepMagic, original.first(kSepMagic.size())))
     {
         return true;
     }
@@ -220,7 +221,8 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
         }
         break;
     case std::to_underlying(EntryType::SequencePackage):
-        if (!std::ranges::starts_with(archive.subspan(row.data_offset, row.size), kSepMagic) ||
+        if (row.size < kSepMagic.size() ||
+            !std::ranges::equal(kSepMagic, archive.subspan(row.data_offset, kSepMagic.size())) ||
             std::ranges::count_if(toc, paired_header) != 1)
         {
             return false;
