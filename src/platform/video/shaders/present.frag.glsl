@@ -1,24 +1,9 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
-layout(location = 0) in vec2 vUv;
-
-layout(set = 2, binding = 0) uniform sampler2D texSrc;
-
-layout(set = 3, binding = 0) uniform PresentUbo
-{
-    vec4 srcRect;
-    vec4 texSize;
-    vec4 params;
-};
-
-layout(location = 0) out vec4 FragColor;
+#include "post_common.glsl"
 
 const float kPi = 3.14159265358979323846;
-
-vec3 SampleClamped(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
-{
-    return texture(texSrc, clamp(texelPos, minTexel, maxTexel) * invTexSize).rgb;
-}
 
 vec3 SampleSharpBilinear(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
 {

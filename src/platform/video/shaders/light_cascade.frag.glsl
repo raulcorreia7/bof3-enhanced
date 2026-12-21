@@ -10,6 +10,7 @@ layout(set = 3, binding = 0) uniform CascadeUbo
 };
 layout(location = 0) out vec4 result;
 
+const int kBaseRays = 8;
 const float kTwoPi = 6.28318530718;
 
 // Step-length-invariant Beer-Lambert raymarch so cascade transitions never ring or double-count.
@@ -53,45 +54,28 @@ vec3 march(vec2 start, vec2 end, vec3 incident, vec2 invFieldSize, float decayRa
     return sum + transmission * incident;
 }
 
-vec3 sampleFarBilinear(vec2 size, vec2 next, int direction, int totalDirs, bool smoothC0,
-                       vec2 invFarSize)
+vec3 sampleFarBilinear(vec2 size, vec2 next, int direction, vec2 invFarSize)
 {
-    int dir = ((direction % totalDirs) + totalDirs) % totalDirs;
-    float tileX = size.x * float(dir);
+    float tileX = size.x * float(direction);
     vec2 farUv = vec2(clamp(tileX + next.x + 0.5, tileX + 0.5, tileX + size.x - 0.5),
                       next.y + 0.5) * invFarSize;
-    vec3 center = textureLod(farther, farUv, 0.0).rgb;
-    if (!smoothC0)
-        return center;
-    int prevDir = (dir + totalDirs - 1) % totalDirs;
-    int nextDir = (dir + 1) % totalDirs;
-    float prevX = size.x * float(prevDir);
-    float nextX = size.x * float(nextDir);
-    vec3 prevC = textureLod(farther,
-                            vec2(clamp(prevX + next.x + 0.5, prevX + 0.5, prevX + size.x - 0.5),
-                                 next.y + 0.5) * invFarSize,
-                            0.0).rgb;
-    vec3 nextC = textureLod(farther,
-                            vec2(clamp(nextX + next.x + 0.5, nextX + 0.5, nextX + size.x - 0.5),
-                                 next.y + 0.5) * invFarSize,
-                            0.0).rgb;
-    return center * 0.64 + (prevC + nextC) * 0.18;
+    return textureLod(farther, farUv, 0.0).rgb;
 }
 
-vec3 sampleFarCorner(vec2 size, vec2 q, int direction, int totalDirs, bool smoothC0)
+// C0 uses eight directions. Other levels index their own tile directly.
+vec3 sampleFarCorner(vec2 size, vec2 q, int dir, bool smoothC0)
 {
-    int dir = ((direction % totalDirs) + totalDirs) % totalDirs;
     vec3 center = texelFetch(farther, ivec2(size.x * float(dir) + q.x, q.y), 0).rgb;
     if (!smoothC0)
         return center;
-    int prevDir = (dir + totalDirs - 1) % totalDirs;
-    int nextDir = (dir + 1) % totalDirs;
+    int prevDir = (dir + kBaseRays - 1) & (kBaseRays - 1);
+    int nextDir = (dir + 1) & (kBaseRays - 1);
     vec3 prevC = texelFetch(farther, ivec2(size.x * float(prevDir) + q.x, q.y), 0).rgb;
     vec3 nextC = texelFetch(farther, ivec2(size.x * float(nextDir) + q.x, q.y), 0).rgb;
     return center * 0.64 + (prevC + nextC) * 0.18;
 }
 
-vec3 mergeRay(vec2 probe, int direction, float angleJitter, int totalDirs, float invCount,
+vec3 mergeRay(vec2 probe, int direction, float angleJitter, float invCount,
               vec2 invFieldSize, vec2 invFarSize, float decayRate, bool isC0)
 {
     float angle = (float(direction) + 0.5 + angleJitter) * invCount;
@@ -110,7 +94,7 @@ vec3 mergeRay(vec2 probe, int direction, float angleJitter, int totalDirs, float
         // Align march endpoint with the bilinearly interpolated far probe and clamp inside tile.
         vec2 farPos = (next + 0.5) * farStride;
         vec2 endPos = farPos + offset;
-        vec3 farLight = sampleFarBilinear(size, next, direction, totalDirs, false, invFarSize);
+        vec3 farLight = sampleFarBilinear(size, next, direction, invFarSize);
         if (dot(endPos - start, axis) <= 0.0)
             return farLight;
         return march(start, endPos, farLight, invFieldSize, decayRate);
@@ -129,7 +113,7 @@ vec3 mergeRay(vec2 probe, int direction, float angleJitter, int totalDirs, float
         if (w <= 0.0)
             continue;
         vec2 q = min(baseQ + corner, size - 1.0);
-        vec3 farLight = sampleFarCorner(size, q, direction, totalDirs, isC0);
+        vec3 farLight = sampleFarCorner(size, q, direction, isC0);
         vec2 endPos = (q + 0.5) * farStride + offset;
         if (dot(endPos - start, axis) <= 0.0)
             sum += w * farLight;
@@ -144,7 +128,7 @@ void main()
     int tile = int(gl_FragCoord.x / grid.x);
     vec2 probe = (floor(vec2(mod(gl_FragCoord.x, grid.x), gl_FragCoord.y)) + 0.5) * grid.z;
     bool isC0 = grid.w == 1.0;
-    int rays = isC0 ? 8 : 2;
+    int rays = isC0 ? kBaseRays : 2;
     int totalDirs = int(grid.w) * rays;
     float invCount = kTwoPi / float(totalDirs);
     vec2 invFieldSize = 1.0 / vec2(textureSize(field, 0));
@@ -157,9 +141,9 @@ void main()
         // Two angular sub-samples per C1 cone remove discrete 8-ray penumbra striping at C0.
         for (int i = 0; i < rays; ++i)
         {
-            sum += mergeRay(probe, i, -0.25, totalDirs, invCount, invFieldSize, invFarSize,
+            sum += mergeRay(probe, i, -0.25, invCount, invFieldSize, invFarSize,
                             decayRate, true);
-            sum += mergeRay(probe, i, 0.25, totalDirs, invCount, invFieldSize, invFarSize,
+            sum += mergeRay(probe, i, 0.25, invCount, invFieldSize, invFarSize,
                             decayRate, true);
         }
         result = vec4(sum / float(rays * 2), 1.0);
@@ -167,7 +151,7 @@ void main()
     }
     for (int i = 0; i < rays; ++i)
     {
-        sum += mergeRay(probe, tile * rays + i, 0.0, totalDirs, invCount, invFieldSize, invFarSize,
+        sum += mergeRay(probe, tile * rays + i, 0.0, invCount, invFieldSize, invFarSize,
                         decayRate, false);
     }
     result = vec4(sum / float(rays), 1.0);

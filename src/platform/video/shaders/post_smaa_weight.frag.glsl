@@ -1,21 +1,11 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
-layout(location = 0) in vec2 vUv;
-
-layout(set = 2, binding = 0) uniform sampler2D texEdges;
-
-layout(set = 3, binding = 0) uniform PostUbo
-{
-    vec4 srcRect;
-    vec4 texSize;
-    vec4 params;
-};
-
-layout(location = 0) out vec4 FragColor;
+#include "post_common.glsl"
 
 vec2 SampleEdge(vec2 pos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
 {
-    return texture(texEdges, clamp(pos, minTexel, maxTexel) * invTexSize).rg;
+    return SampleClamped(pos, minTexel, maxTexel, invTexSize).rg;
 }
 
 float SearchEdgeRun(vec2 origin, vec2 dir, int channel, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)

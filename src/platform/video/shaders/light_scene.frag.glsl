@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+
 layout(location = 0) in vec2 vUv;
 layout(set = 2, binding = 0) uniform sampler2D scene;
 layout(set = 2, binding = 1) uniform sampler2D mask;
@@ -10,18 +12,8 @@ layout(set = 3, binding = 0) uniform LightUbo
 };
 layout(location = 0) out vec4 light;
 
-// See the reserved LightMask coverage codes in psx.frag.glsl.
-bool weightedEmission(float coverage)
-{
-    int code = int(coverage * 255.0 + 0.5);
-    return (code >= 26 && code < 64) || (code >= 184 && code <= 206) || code == 241 ||
-           code == 253 || code == 254;
-}
-
-vec3 srgbToLinear(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
-}
+#include "light_coverage.glsl"
+#include "color_space.glsl"
 
 void main()
 {
