@@ -24,7 +24,7 @@ namespace
 ModRecord Record(const char* domain, int index = 0)
 {
     ModRecord result{};
-    CHECK(Bof3ModView(domain, index, &result));
+    CHECK(ModView(domain, index, &result));
     return result;
 }
 
@@ -80,7 +80,7 @@ TEST_CASE("Field scripts track the active leader and retain fractional movement"
     CheckReadOnlyLeader();
     g_GameRequest = GAME_REQUEST_IDLE;
     g_Game.party_size = 0;
-    CHECK(Bof3ModCommand("encounter", 2, 0, 0, 0, 1));
+    CHECK(ModCommand("encounter", 2, 0, 0, 0, 1));
     CHECK(g_AreaEncounterPlacement.origin.x.fixed == leader.pos.x.fixed);
     CHECK(g_AreaEncounterPlacement.origin.y.fixed == leader.pos.y.fixed);
     CheckReadOnlyLeader();
@@ -93,8 +93,8 @@ TEST_CASE("Field controls cannot write through live battle slots")
     g_Battle.enemy_count = 1;
     CheckReadOnlyLeader();
     ModRecord actors{};
-    CHECK_FALSE(Bof3ModView("actors", 0, &actors));
-    CHECK_FALSE(Bof3ModCommand("encounter", 2, 0, 0, 0, 0));
+    CHECK_FALSE(ModView("actors", 0, &actors));
+    CHECK_FALSE(ModCommand("encounter", 2, 0, 0, 0, 0));
     CHECK(Find(Record("slots", 0), "hp").address == &g_Game.members[0].chr.hp);
     CHECK(Find(Record("slots", 3), "hp").address == &g_BattleEnemyBattlers[0].hp);
 }

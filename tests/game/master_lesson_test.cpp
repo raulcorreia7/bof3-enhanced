@@ -119,24 +119,24 @@ void CheckAlertOncePerSkill()
     {
         rows[kMygas][static_cast<std::size_t>(i)] = {1, kMasterFixtureAbilities[i]};
     }
-    Check(Bof3QolSetMasterLessons(rows[0][0].data(), sizeof(rows)) == 1);
-    Bof3QolMasterAlert alert{};
+    Check(QolSetMasterLessons(rows[0][0].data(), sizeof(rows)) == 1);
+    QolMasterAlert alert{};
     for (int i = 0; i < kMasterFixtureSkills; ++i)
     {
-        Check(Bof3QolPollMasterAlert(&alert) == 1);
+        Check(QolPollMasterAlert(&alert) == 1);
     }
-    Check(Bof3QolPollMasterAlert(&alert) == 0);
-    Bof3QolResetTelemetry();
+    Check(QolPollMasterAlert(&alert) == 0);
+    QolResetTelemetry();
     MasterFixtureStart();
     CheckLesson(0);
     MasterFixtureFinish();
     for (int i = 1; i < kMasterFixtureSkills; ++i)
     {
-        Check(Bof3QolPollMasterAlert(&alert) == 1);
+        Check(QolPollMasterAlert(&alert) == 1);
     }
-    Check(Bof3QolPollMasterAlert(&alert) == 0);
-    Check(Bof3QolSetMasterLessons(rows[0][0].data(), sizeof(rows) - 1U) == 0);
-    Check(Bof3QolPollMasterAlert(&alert) == 0);
+    Check(QolPollMasterAlert(&alert) == 0);
+    Check(QolSetMasterLessons(rows[0][0].data(), sizeof(rows) - 1U) == 0);
+    Check(QolPollMasterAlert(&alert) == 0);
 }
 }
 

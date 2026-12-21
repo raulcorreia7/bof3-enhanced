@@ -179,8 +179,8 @@ static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t 
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void Bof3AutoSortApply(int list_id, int character_index, int ability_id, const int32_t* orders,
-                       size_t count)
+void AutoSortApply(int list_id, int character_index, int ability_id, const int32_t* orders,
+                   size_t count)
 {
     if (orders == nullptr || count < HOOK_SORT_LIST_COUNT)
     {

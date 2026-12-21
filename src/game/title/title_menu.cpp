@@ -155,7 +155,7 @@ struct TitleSettingsPrims
     SPRT text_sprt;
 };
 
-static Bof3TitleSettingsRow s_settings_row;
+static TitleSettingsRowState s_settings_row;
 static uint32_t s_settings_rgba[kSettingsWidth * kSettingsHeight];
 static u32 s_vram_backup[kSettingsHeight][kSettingsWidth / kPixelsPerWord];
 static u32 s_page[kSettingsHeight][kNewGameSpan / kPixelsPerWord];
@@ -172,12 +172,12 @@ static struct TitleSettingsDrawState
     u8 fade_out_step;
 } s_draw;
 
-static bool IsNativeRow(Bof3TitleSettingsRow row)
+static bool IsNativeRow(TitleSettingsRowState row)
 {
     return row == TITLE_SETTINGS_IDLE || row == TITLE_SETTINGS_LIT;
 }
 
-static bool IsLitRow(Bof3TitleSettingsRow row)
+static bool IsLitRow(TitleSettingsRowState row)
 {
     return row == TITLE_SETTINGS_LIT || row == TITLE_SETTINGS_LIT_LOCALIZED;
 }
@@ -198,7 +198,7 @@ static int LastChoiceY()
     return HasContinue() ? kContinueY : kNewGameOnlyY;
 }
 
-Bof3TitleMenu Bof3ReadTitleMenu(void)
+TitleMenuState TitleMenuRead(void)
 {
     const bool showing = g_MenuCampStep == kShowCampChoice;
     const bool picking = g_MenuCampStep == kPickCampChoice;
@@ -220,7 +220,7 @@ Bof3TitleMenu Bof3ReadTitleMenu(void)
         opacity = (float)remaining / (float)kFadeOutFrames;
     }
 
-    return (Bof3TitleMenu){
+    return (TitleMenuState){
         .ready = ready,
         .first_choice_selected = !HasContinue() || g_TitleChoiceCursor != 0,
         .last_choice_selected = !HasContinue() || g_TitleChoiceCursor == 0,
@@ -461,7 +461,7 @@ static void SubmitNativeSettingsSprite(u8 shade, u8 blend)
     }
 }
 
-bool Bof3ReadTitleSettingsArt(uint32_t* rgba, size_t count)
+bool TitleMenuReadSettingsArt(uint32_t* rgba, size_t count)
 {
     const size_t total = (size_t)kSettingsWidth * (size_t)kSettingsHeight;
     if (rgba == nullptr || count < total || !s_settings_art_ready || !InChoiceMenu())
@@ -475,9 +475,9 @@ bool Bof3ReadTitleSettingsArt(uint32_t* rgba, size_t count)
     return true;
 }
 
-void Bof3ApplyTitleMenuAction(Bof3TitleMenuAction action)
+void TitleMenuApplyAction(TitleMenuInput action)
 {
-    if (!Bof3ReadTitleMenu().ready)
+    if (!TitleMenuRead().ready)
     {
         return;
     }
@@ -510,13 +510,13 @@ void Bof3ApplyTitleMenuAction(Bof3TitleMenuAction action)
     }
 }
 
-void* Bof3TitleSettingsState(size_t* size)
+void* TitleMenuSettingsState(size_t* size)
 {
     *size = sizeof(s_draw);
     return &s_draw;
 }
 
-void Bof3ShowTitleSettings(Bof3TitleSettingsRow row)
+void TitleMenuShowSettings(TitleSettingsRowState row)
 {
     s_settings_row = row;
 }
@@ -612,7 +612,7 @@ static TitleSettingsFrame AdvanceTitleSettings(u8 cur_step, u8 prev_step)
     return FadeOutFrame();
 }
 
-void Bof3DrawTitleSettings()
+void TitleMenuDrawSettings()
 {
     if (!InChoiceMenu())
     {

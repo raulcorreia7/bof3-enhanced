@@ -112,7 +112,7 @@ void CheckCampText(psx::IDiscSource& disc, std::string_view path, std::uint16_t 
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming)
-extern "C" std::uint16_t Bof3ObservedArea(void)
+extern "C" std::uint16_t ObservedArea(void)
 {
     return g_area;
 }

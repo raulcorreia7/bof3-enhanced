@@ -432,7 +432,7 @@ void TestWideEffectUvs()
     }
 }
 
-void TestBof3SpriteAndWindowWrap()
+void TestSpriteAndWindowWrap()
 {
     const auto tex = BuildWrapTestTexture();
     const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
@@ -5720,7 +5720,7 @@ int RunGpuConformanceTest()
     ResetGraph(0);
 
     TestPolygonCornerSampling();
-    TestBof3SpriteAndWindowWrap();
+    TestSpriteAndWindowWrap();
     TestWideEffectUvs();
     TestPolygonRoundsUvToNearest();
     TestDitheringRules();

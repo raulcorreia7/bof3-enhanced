@@ -12,7 +12,7 @@
 #include <span>
 
 // NOLINTNEXTLINE(readability-identifier-naming)
-extern "C" std::uint16_t Bof3ObservedArea(void);
+extern "C" std::uint16_t ObservedArea(void);
 
 namespace game
 {
@@ -35,7 +35,7 @@ constexpr std::array<std::size_t, 2> kWalkingDirectionOffsets{119U, 139U};
 
 void ApplyDesertDirections(bool enabled) noexcept
 {
-    const auto area = Bof3ObservedArea();
+    const auto area = ObservedArea();
     if (area != kFirstDesertCamp && area != kSecondDesertCamp)
     {
         return;

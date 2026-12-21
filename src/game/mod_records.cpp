@@ -347,7 +347,7 @@ static int TableView(ModRecord* out, const char* name, int index)
 
 static u8 s_lesson_levels[MASTER_COUNT][MASTER_SKILL_COUNT];
 
-int Bof3ModLesson(int master, int skill)
+int ModLesson(int master, int skill)
 {
     if (master < 0 || master >= MASTER_COUNT || skill < 0 || skill >= MASTER_SKILL_COUNT)
     {
@@ -502,7 +502,7 @@ static int SaveView(ModRecord* out, const char* name, int index)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int Bof3ModView(const char* name, int index, ModRecord* out)
+int ModView(const char* name, int index, ModRecord* out)
 {
     if (name == nullptr || out == nullptr || index < 0)
     {
@@ -549,9 +549,9 @@ int Bof3ModView(const char* name, int index, ModRecord* out)
     return out->count != 0;
 }
 
-int Bof3ModInventory(int category, int item, int count)
+int ModInventory(int category, int item, int count)
 {
-    return Bof3InventoryEdit(category, item, count);
+    return InventoryEdit(category, item, count);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -592,13 +592,13 @@ static int Lineup(int a, int b, int c, int execute)
 
 static u8 s_level_locks[CHAR_INDEX_COUNT];
 
-void Bof3ModReset(void)
+void ModReset(void)
 {
     memset(s_level_locks, 0, sizeof(s_level_locks));
     memset(s_lesson_levels, 0, sizeof(s_lesson_levels));
 }
 
-int Bof3ModLocked(int slot)
+int ModLocked(int slot)
 {
     if (slot < 0 || slot >= PARTY_SLOT_COUNT)
     {
@@ -609,7 +609,7 @@ int Bof3ModLocked(int slot)
            (s_level_locks[index] != 0 || Rewards_LevelLocked(index));
 }
 
-void Bof3ModVictory(int* values)
+void ModVictory(int* values)
 {
     if (values == nullptr)
     {
@@ -811,7 +811,7 @@ static const ModCommandEntry kModCommands[] = {
     {"encounter", 1, CmdEncounter},
 };
 
-int Bof3ModCommand(const char* action, int a, int b, int c, int d, int execute)
+int ModCommand(const char* action, int a, int b, int c, int d, int execute)
 {
     if (action == nullptr)
     {
@@ -831,7 +831,7 @@ int Bof3ModCommand(const char* action, int a, int b, int c, int d, int execute)
     return 0;
 }
 
-int Bof3ModOriginal(int id, const int64_t* args)
+int ModOriginal(int id, const int64_t* args)
 {
     switch (id)
     {

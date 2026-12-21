@@ -47,7 +47,7 @@ std::vector<std::uint8_t> BuildSampleCard()
     core::WriteLe32(block.data() + kZennyOffset, kInitialZenny);
     block[kLevelOffset] = kInitialLevel;
     core::WriteLe32(block.data() + kExpOffset, kInitialExp);
-    game::UpdateBof3SaveChecksum(block);
+    game::UpdateSaveChecksum(block);
     return card;
 }
 
@@ -81,7 +81,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
     const fs::path exported = dir / spec.exported_name;
     const fs::path out_mcr = dir / spec.out_mcr_name;
 
-    const auto& codec = game::Bof3SaveSlotCodec();
+    const auto& codec = game::SaveSlotCodec();
     std::string err;
     CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
     CHECK(ExportMcrSlot(codec, mcr, exported, spec.export_slot, spec.format, err));
@@ -122,7 +122,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
             CHECK(block[kLevelOffset] == kEditedLevel);
             CHECK(core::ReadLe32(block.data() + kExpOffset) == kInitialExp);
         }
-        CHECK(game::VerifyBof3SaveChecksum(block));
+        CHECK(game::VerifySaveChecksum(block));
     }
     fs::remove_all(dir);
 }
@@ -165,7 +165,7 @@ TEST_CASE("save_cli: format round trips")
 
 TEST_CASE("save_cli: codec and multi-block hardening")
 {
-    const auto& codec = game::Bof3SaveSlotCodec();
+    const auto& codec = game::SaveSlotCodec();
     std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
     int slot = 1;
     std::string filename;
@@ -214,7 +214,7 @@ TEST_CASE("save_cli: codec and multi-block hardening")
 
 TEST_CASE("save_cli: codec bounds and lz4")
 {
-    const auto& codec = game::Bof3SaveSlotCodec();
+    const auto& codec = game::SaveSlotCodec();
     std::vector<std::uint8_t> short_block(16U, 0U);
     int slot = 1;
     std::string filename;

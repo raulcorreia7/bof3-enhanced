@@ -151,7 +151,7 @@ void CheckRealDiscSkin(const char* disc_env)
     }
     CheckRetailArchive(*disc);
     machine::BakedUISkin real_skin;
-    CHECK(game::Bof3UISkinProvider().Bake(*disc, real_skin));
+    CHECK(game::UISkinProvider().Bake(*disc, real_skin));
     CHECK(real_skin.Valid());
     CHECK(real_skin.window_frame.Valid());
     CHECK(real_skin.scrollbar_thumb.Valid());
@@ -410,7 +410,7 @@ void TestEmiSkinBaker()
         machine::BakedUISkin bad_skin;
         CHECK(!game::BakeFirstEmiSkin(bad, bad_skin));
         machine::BakedUISkin fallback;
-        CHECK(game::BakeBof3UISkin(emi, bad, fallback));
+        CHECK(game::BakeUISkin(emi, bad, fallback));
         CHECK(fallback.rgba == skin.rgba);
         CHECK(!fallback.window_frame.Valid());
     }

@@ -7,6 +7,6 @@ valid:
 invalid:
   - 'machine::Game game = bof3::GameDescriptor();'
   - 'void* bof3_host_ptr(std::uint32_t address);'
-  - 'Bof3TitleMenu menu{};'
+  - 'TitleMenuState menu{};'
   - 'namespace bof3 { int x; }'
-  - 'game.save_codec = &Bof3SaveSlotCodec();'
+  - 'game.save_codec = &SaveSlotCodec();'
