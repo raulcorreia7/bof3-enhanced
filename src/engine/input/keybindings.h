@@ -80,9 +80,7 @@ enum class InputAction : std::uint8_t
     MetricsHud = 30,
     FastForwardHold = 31,
     PocketGuide = 32,
-    FastRunSpeedDown = 33,
-    FastRunSpeedUp = 34,
-    Count = 35,
+    Count = 33,
 };
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
@@ -94,6 +92,13 @@ static_assert(kInputActionCount <= std::numeric_limits<ActionMask>::digits,
 {
     return ActionMask{1U} << static_cast<std::size_t>(action);
 }
+
+enum class ActionScope : std::uint8_t
+{
+    Global,
+    Game,
+    Overlay,
+};
 
 using psx::kPadTokenCount;
 using psx::PadDeviceState;
@@ -128,6 +133,7 @@ struct ActionSpec
     std::string_view default_pad;
     std::string_view source;
     bool is_pad_button = false;
+    ActionScope scope = ActionScope::Global;
 };
 
 struct PadChipSpec
@@ -247,12 +253,13 @@ private:
     std::array<std::vector<PadChord>, kInputActionCount> m_pad_chords{};
     StickConfig m_sticks{};
     InputLayer m_layer = InputLayer::Game;
-    std::uint16_t m_last_raw_game_bits = 0;
     std::uint16_t m_suppressed_game_bits = 0;
     ActionMask m_prev_shell = 0;
     std::uint64_t m_recovery_since_ms = 0;
     bool m_recovery_timing = false;
     bool m_recovery_spent = false;
+    bool m_suppress_next_game = false;
+    ActionMask m_suppress_shell_on_switch = 0;
 
     [[nodiscard]] bool MenuRecoveryFired(const PadDeviceState& pad, bool consumed,
                                          std::uint64_t now_ms);
@@ -320,6 +327,8 @@ using EventVBlankFn = std::optional<std::int64_t> (*)(std::string_view event, co
 using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
 
 [[nodiscard]] std::span<const ActionSpec> ActionRegistry();
+
+[[nodiscard]] ActionMask ShellActionsForLayer(InputLayer layer) noexcept;
 
 [[nodiscard]] std::span<const PadChipSpec> PadInputChips();
 

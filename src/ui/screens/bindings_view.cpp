@@ -45,8 +45,6 @@ constexpr auto kBindingLabels = std::to_array<std::pair<InputAction, std::string
     {InputAction::FastForward, "Fast-Forward"},
     {InputAction::FastForwardHold, "Fast-Forward (Hold)"},
     {InputAction::FastForwardCycle, "Cycle Fast-Forward Speed"},
-    {InputAction::FastRunSpeedDown, "Lower Fast Run Speed"},
-    {InputAction::FastRunSpeedUp, "Raise Fast Run Speed"},
     {InputAction::QuickSave, "Quick Save"},
     {InputAction::QuickLoad, "Quick Load"},
     {InputAction::PrevSlot, "Previous Save Slot"},

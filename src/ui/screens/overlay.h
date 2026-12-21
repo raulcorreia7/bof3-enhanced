@@ -191,7 +191,6 @@ public:
     [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept;
     std::uint16_t FilterTitleSettingsPad(std::uint16_t pad);
     void PollFastForward(const RouterOutput& router);
-    void PollFastRun(const RouterOutput& router);
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
                      bool allow_rewind_capture = true);
     void ResetRewindHistory(std::uint64_t current_vsync);

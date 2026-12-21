@@ -294,10 +294,15 @@ ActionMask CSDLInput::ReadShellKeyboardActions(std::span<const bool> state,
                                                std::vector<int>& hidden) const
 {
     ActionMask mask = 0U;
+    const ActionMask allowed = ShellActionsForLayer(m_router.Layer());
     for (const bool multi_key : {true, false})
     {
         for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
         {
+            if ((allowed & (ActionMask{1U} << i)) == 0U)
+            {
+                continue;
+            }
             for (const KeyChord& chord : m_key_chords[i])
             {
                 if (MatchesShellKeyPass(chord, state, multi_key, hidden))

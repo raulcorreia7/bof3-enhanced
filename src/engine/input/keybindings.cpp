@@ -58,7 +58,8 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::Menu, "menu", "Escape", "left_stick+right_stick", "RetroArch / Steam", false},
     {InputAction::Help, "help", "F1", "back+start", "Desktop / RetroArch", false},
     {InputAction::Radial, "radial", "G", "right_stick", "Quick radial menu", false},
-    {InputAction::FastForward, "fast_forward", "Tab", "", "Fast-forward speed toggle/hold", false},
+    {InputAction::FastForward, "fast_forward", "Tab", "", "Fast-forward speed toggle/hold", false,
+     ActionScope::Game},
     {InputAction::QuickSave, "quick_save", "F5", "", "Quick save active state slot", false},
     {InputAction::QuickLoad, "quick_load", "F7", "", "Quick load active state slot", false},
     {InputAction::PrevSlot, "prev_slot", "F2", "", "Previous save state slot", false},
@@ -73,13 +74,9 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
      "Cycle fast-forward multiplier", false},
     {InputAction::MetricsHud, "metrics_hud", "F8", "", "Cycle live metrics HUD mode", false},
     {InputAction::FastForwardHold, "fast_forward_hold", "", "left_stick", "Hold to fast-forward",
-     false},
+     false, ActionScope::Game},
     {InputAction::PocketGuide, "pocket_guide", "F6", "back+north",
      "Open in-overlay BOF3 Pocket Guide", false},
-    {InputAction::FastRunSpeedDown, "fast_run_speed_down", "Q", "left_shoulder",
-     "Lower Fast Run speed", false},
-    {InputAction::FastRunSpeedUp, "fast_run_speed_up", "E", "right_shoulder",
-     "Raise Fast Run speed", false},
 }};
 
 constexpr std::array<PadChipSpec, 14> kPadInputChips = {{
@@ -411,13 +408,18 @@ bool ApplyShellChord(const PadChord& chord, const std::array<bool, kPadTokenCoun
 }
 
 void CollectShellAndHidden(const std::array<std::vector<PadChord>, kInputActionCount>& pad_chords,
-                           const std::array<bool, kPadTokenCount>& tokens, ActionMask& shell_active,
-                           std::array<bool, kPadTokenCount>& hidden)
+                           const std::array<bool, kPadTokenCount>& tokens, InputLayer layer,
+                           ActionMask& shell_active, std::array<bool, kPadTokenCount>& hidden)
 {
+    const ActionMask allowed = ShellActionsForLayer(layer);
     for (const bool multi_token : {true, false})
     {
         for (std::size_t i = kPadButtonCount; i < kInputActionCount; ++i)
         {
+            if ((allowed & (ActionMask{1U} << i)) == 0U)
+            {
+                continue;
+            }
             for (const PadChord& chord : pad_chords[i])
             {
                 if (ApplyShellChord(chord, tokens, hidden, multi_token))
@@ -488,6 +490,34 @@ std::string PadColumn(std::string_view value, std::size_t width)
 
 }
 
+ActionMask ShellActionsForLayer(InputLayer layer) noexcept
+{
+    constexpr std::size_t kLayerCount = static_cast<std::size_t>(InputLayer::Overlay) + 1U;
+    static const std::array<ActionMask, kLayerCount> masks = []()
+    {
+        std::array<ActionMask, kLayerCount> out{};
+        for (const ActionSpec& spec : kActionSpecs)
+        {
+            const std::size_t idx = static_cast<std::size_t>(spec.action);
+            if (idx < kPadButtonCount)
+            {
+                continue;
+            }
+            const bool global = spec.scope == ActionScope::Global;
+            if (global || spec.scope == ActionScope::Game)
+            {
+                out[static_cast<std::size_t>(InputLayer::Game)] |= ActionBit(spec.action);
+            }
+            if (global || spec.scope == ActionScope::Overlay)
+            {
+                out[static_cast<std::size_t>(InputLayer::Overlay)] |= ActionBit(spec.action);
+            }
+        }
+        return out;
+    }();
+    return masks[static_cast<std::size_t>(layer)];
+}
+
 InputRouter::InputRouter()
 {
     Configure(DefaultKeybindings());
@@ -502,9 +532,16 @@ void InputRouter::Configure(const Keybindings& bindings)
 
 void InputRouter::SetLayer(InputLayer layer)
 {
+    if (m_layer == layer)
+    {
+        return;
+    }
+    const ActionMask next_allowed = ShellActionsForLayer(layer);
+    const ActionMask prev_allowed = ShellActionsForLayer(m_layer);
+    m_suppress_shell_on_switch = static_cast<ActionMask>(next_allowed & ~prev_allowed);
     if (m_layer == InputLayer::Overlay && layer == InputLayer::Game)
     {
-        m_suppressed_game_bits = m_last_raw_game_bits;
+        m_suppress_next_game = true;
     }
     m_layer = layer;
 }
@@ -514,7 +551,7 @@ void InputRouter::SuppressCurrentHeld(ActionMask keyboard_action_mask, const Pad
     const auto tokens = EvaluatePadTokens(pad, m_sticks);
     ActionMask shell_active = keyboard_action_mask & ~((ActionMask{1U} << kPadButtonCount) - 1U);
     std::array<bool, kPadTokenCount> hidden{};
-    CollectShellAndHidden(m_pad_chords, tokens, shell_active, hidden);
+    CollectShellAndHidden(m_pad_chords, tokens, m_layer, shell_active, hidden);
     const std::uint16_t raw_game =
         EvalRawGameButtons(m_pad_chords, tokens, hidden, keyboard_action_mask);
     m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits | raw_game);
@@ -556,13 +593,14 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
     const auto tokens = EvaluatePadTokens(pad, m_sticks);
     ActionMask shell_active = keyboard_action_mask & ~((ActionMask{1U} << kPadButtonCount) - 1U);
     std::array<bool, kPadTokenCount> hidden{};
-    CollectShellAndHidden(m_pad_chords, tokens, shell_active, hidden);
+    CollectShellAndHidden(m_pad_chords, tokens, m_layer, shell_active, hidden);
 
     std::uint16_t raw_game = EvalRawGameButtons(m_pad_chords, tokens, hidden, keyboard_action_mask);
     raw_game = CancelOpposites(raw_game);
-    m_last_raw_game_bits = raw_game;
 
     ActionMask shell_triggers = shell_active & ~m_prev_shell;
+    shell_triggers = static_cast<ActionMask>(shell_triggers & ~m_suppress_shell_on_switch);
+    m_suppress_shell_on_switch = 0U;
     m_prev_shell = shell_active;
     if (MenuRecoveryFired(physical != nullptr ? *physical : pad, shell_active != 0U, now_ms))
     {
@@ -581,6 +619,11 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
         };
     }
 
+    if (m_suppress_next_game)
+    {
+        m_suppress_next_game = false;
+        m_suppressed_game_bits = raw_game;
+    }
     m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits & raw_game);
     const auto effective = static_cast<std::uint16_t>(raw_game & ~m_suppressed_game_bits);
     const std::uint16_t ps1_pad = psx::PadBit::FromPsyqMask(effective);

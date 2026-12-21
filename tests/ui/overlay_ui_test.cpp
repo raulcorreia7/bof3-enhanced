@@ -3366,59 +3366,43 @@ void TestRadialCheatsWithoutToasts()
 
 void TestFastRunControls()
 {
+    Gui gui;
     Settings settings{};
     CCheats cheats;
     cheats.BindApply([](const machine::CheatFrame&) {});
-    OverlayState ov;
-    ov.cfg.settings = &settings;
-    ov.cfg.cheats = &cheats;
     const auto temp = test_util::MakeTempDir("bof3-fast-run");
-    ov.cfg.settings_file = temp / "bof3.toml";
-    settings.cheats.fast_run = true;
-    settings.cheats.fast_run_speed = 150;
-    RouterOutput router{};
-    router.shell_triggers = ActionBit(InputAction::FastRunSpeedUp);
-    overlay_detail::UpdateFastRun(ov, router);
-    CHECK(settings.cheats.fast_run_speed == 155);
-    CHECK(!ov.toasts.empty() && ov.toasts.back().text == "Fast Run 155%");
-
-    ov.toasts.clear();
-    settings.cheats.fast_run_speed = 100;
-    router.shell_triggers = ActionBit(InputAction::FastRunSpeedDown);
-    overlay_detail::UpdateFastRun(ov, router);
-    CHECK(settings.cheats.fast_run_speed == 100 && ov.toasts.empty());
-
-    settings.cheats.fast_run = false;
-    settings.cheats.always_run = true;
-    settings.cheats.fast_run_speed = 150;
-    router.shell_triggers = ActionBit(InputAction::FastRunSpeedDown);
-    overlay_detail::UpdateFastRun(ov, router);
-    CHECK(settings.cheats.fast_run_speed == 145);
-
-    ov.cfg.vanilla = true;
-    settings.cheats.fast_run_speed = 150;
-    router.shell_triggers = ActionBit(InputAction::FastRunSpeedUp);
-    overlay_detail::UpdateFastRun(ov, router);
-    CHECK(settings.cheats.fast_run_speed == 150);
-    ov.cfg.vanilla = false;
-
-    settings.cheats.fast_run = true;
-    settings.cheats.always_run = false;
-    settings.cheats.fast_run_speed = 150;
-    Gui gui;
-    gui.Begin({1280.0F, 720.0F});
-    SDL_Event wheel{};
-    wheel.type = SDL_EVENT_MOUSE_WHEEL;
-    wheel.wheel.y = 1.0F;
-    gui.backend->ProcessEvent(wheel);
-    gui.Begin({1280.0F, 720.0F});
+    CFakeInput input;
+    input.Install({});
+    OverlayConfig config;
+    config.settings = &settings;
+    config.cheats = &cheats;
+    config.input = &input;
+    config.settings_file = temp / "bof3.toml";
+    config.offscreen = true;
+    OverlayController controller;
+    controller.Install(config);
+    OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
-    ov.mode = OverlayMode::Hidden;
-    router.shell_triggers = 0;
-    overlay_detail::UpdateFastRun(ov, router);
+    ov.pad_device = ui::Device::PlayStation;
+    CHECK(ov.skin_atlas.LoadFromBaked(gui.backend.get(), MakeTestBakedSkin()));
+
+    settings.cheats.fast_run = true;
+    settings.cheats.fast_run_speed = 150;
+    settings.radial_slots[4] = "fast_run";
+    overlay_detail::SetMode(ov, OverlayMode::Radial);
+    ov.radial.hovered = 4;
+    DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::TabNext));
     CHECK(settings.cheats.fast_run_speed == 155);
+    DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::TabPrev));
+    CHECK(settings.cheats.fast_run_speed == 150);
+    DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::TabNext));
+    CHECK(settings.cheats.fast_run_speed == 155);
+    DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::Confirm));
+    CHECK(ov.mode == OverlayMode::Hidden && settings.cheats.fast_run);
+
+    ov.skin_atlas.Release(gui.backend.get());
     ov.active_backend = nullptr;
-    gui.End();
+    controller.Close();
     std::filesystem::remove_all(temp);
 }
 

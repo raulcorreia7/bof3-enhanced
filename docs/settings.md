@@ -96,10 +96,10 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 
 - On **Fast-Forward**, use **Q/E**, the shoulder buttons or the mouse wheel to change speed. Confirm
   to toggle fast-forward. Back keeps the selected speed without toggling.
-- Fast Run speed defaults to 150% (`qol.fast_run_speed`, range 100–200%). During play, **Fast Run
-  Speed Down/Up** (`Q`/`E`, left/right shoulder buttons, or the mouse wheel while Fast Run or Always
-  Run is active) adjusts it live with a toast, and **Gameplay → Movement & World → Fast Run Speed**
-  changes it persistently. **Always Run** uses the configured speed even when Fast Run is off.
+- Fast Run speed defaults to 150% (`qol.fast_run_speed`, range 100–200%). Change it from the overlay
+  menu: **Gameplay → Movement & World → Fast Run Speed**, or by adjusting the radial **Fast Run**
+  wedge while the overlay is open. It is not changed during play by shoulder buttons, keyboard
+  shortcuts, or the mouse wheel. **Always Run** uses the configured speed even when Fast Run is off.
   Confirm the radial **Fast Run** wedge to toggle Fast Run; adjusting its speed keeps the toggle.
 - On **Text Speed**, use the same controls for **1×**, **2×**, **4×** or **Instant**. Confirm
   without adjusting to toggle Instant on or off. You can also change **Gameplay → Message Speed**.
@@ -112,43 +112,41 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 
 <!-- BEGIN GENERATED:controls -->
 
-| action              | keyboard        | gamepad                           |
-| ------------------- | --------------- | --------------------------------- |
-| up                  | Up              | dpad_up, left_stick_up            |
-| down                | Down            | dpad_down, left_stick_down        |
-| left                | Left            | dpad_left, left_stick_left        |
-| right               | Right           | dpad_right, left_stick_right      |
-| cross               | Z               | south                             |
-| circle              | X               | east                              |
-| square              | A               | west                              |
-| triangle            | S               | north                             |
-| l1                  | Q               | left_shoulder, right_stick_left   |
-| r1                  | W               | right_shoulder, right_stick_right |
-| l2                  | 1               | left_trigger                      |
-| r2                  | 2               | right_trigger                     |
-| l3                  | 3               | left_stick                        |
-| r3                  | 4               | right_stick                       |
-| start               | Return          | start                             |
-| select              | Backspace       | back                              |
-| menu                | Escape          | left_stick+right_stick            |
-| help                | F1              | back+start                        |
-| radial              | G               | right_stick                       |
-| fast_forward        | Tab             | (none)                            |
-| quick_save          | F5              | (none)                            |
-| quick_load          | F7              | (none)                            |
-| prev_slot           | F2              | (none)                            |
-| next_slot           | F3              | (none)                            |
-| rewind              | F4              | (none)                            |
-| fullscreen          | F11, Alt+Return | (none)                            |
-| screenshot          | F12             | (none)                            |
-| pause               | P               | (none)                            |
-| soft_reset          | Ctrl+R          | (none)                            |
-| fast_forward_cycle  | Shift+Tab       | (none)                            |
-| metrics_hud         | F8              | (none)                            |
-| fast_forward_hold   | (none)          | left_stick                        |
-| pocket_guide        | F6              | back+north                        |
-| fast_run_speed_down | Q               | left_shoulder                     |
-| fast_run_speed_up   | E               | right_shoulder                    |
+| action             | keyboard        | gamepad                           |
+| ------------------ | --------------- | --------------------------------- |
+| up                 | Up              | dpad_up, left_stick_up            |
+| down               | Down            | dpad_down, left_stick_down        |
+| left               | Left            | dpad_left, left_stick_left        |
+| right              | Right           | dpad_right, left_stick_right      |
+| cross              | Z               | south                             |
+| circle             | X               | east                              |
+| square             | A               | west                              |
+| triangle           | S               | north                             |
+| l1                 | Q               | left_shoulder, right_stick_left   |
+| r1                 | W               | right_shoulder, right_stick_right |
+| l2                 | 1               | left_trigger                      |
+| r2                 | 2               | right_trigger                     |
+| l3                 | 3               | left_stick                        |
+| r3                 | 4               | right_stick                       |
+| start              | Return          | start                             |
+| select             | Backspace       | back                              |
+| menu               | Escape          | left_stick+right_stick            |
+| help               | F1              | back+start                        |
+| radial             | G               | right_stick                       |
+| fast_forward       | Tab             | (none)                            |
+| quick_save         | F5              | (none)                            |
+| quick_load         | F7              | (none)                            |
+| prev_slot          | F2              | (none)                            |
+| next_slot          | F3              | (none)                            |
+| rewind             | F4              | (none)                            |
+| fullscreen         | F11, Alt+Return | (none)                            |
+| screenshot         | F12             | (none)                            |
+| pause              | P               | (none)                            |
+| soft_reset         | Ctrl+R          | (none)                            |
+| fast_forward_cycle | Shift+Tab       | (none)                            |
+| metrics_hud        | F8              | (none)                            |
+| fast_forward_hold  | (none)          | left_stick                        |
+| pocket_guide       | F6              | back+north                        |
 
 <!-- END GENERATED:controls -->
 
