@@ -1,6 +1,14 @@
 #include "console/memcard.h"
 
+#include "core/abi.h"
 #include "formats/memcard/abi.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace psx
 {
