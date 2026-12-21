@@ -17,7 +17,4 @@
 - Code comments and docstrings (C, C++, Luau, Python) must explain **what** a symbol or invariant
   does in domain terms (and **why** where non-obvious), never narrating **how** the code works
   step-by-step.
-- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and subsystems
-  composable and replaceable at named seams. Use explicit state machines/data tables, validate
-  extension points, use simple domain names without unnecessary `Bof3`/`BOF3_` prefixes, and test
-  observable behavior deterministically.
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks.
