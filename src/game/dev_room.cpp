@@ -623,6 +623,46 @@ bool PrepareWorldRoomMap()
     return ClearWorldRoomHeights(base, cells);
 }
 
+void PrepareAreaChange(int area)
+{
+    if (area == kDevRoomAreaId && std::cmp_not_equal(g_GameAreaId, kDevRoomAreaId))
+    {
+        if (g_runtime.world.phase == WorldRoomPhase::Outside)
+        {
+            g_runtime.world.return_area = (int)g_GameAreaId;
+            g_runtime.world.return_x = g_Game.members[0].pos.x.fixed;
+            g_runtime.world.return_y = g_Game.members[0].pos.y.fixed;
+            g_runtime.world.return_z = g_Game.members[0].pos.z.fixed;
+            g_runtime.world.phase = WorldRoomPhase::Entering;
+        }
+        // Area 190 ships no camera scripts; never carry a scroll script in.
+        g_AreaScrollMode = 0U;
+        g_AreaScrollStep = 0U;
+    }
+    Game_RequestAreaChange((u16)area, (u32)kDevAreaChangeEntry << kDevPositionFixedShift,
+                           (u32)kDevAreaChangeEntry << kDevPositionFixedShift, (u8)kDevFacingRight);
+}
+
+void EnterPreparedArea(int area)
+{
+    if (area != kDevRoomAreaId)
+    {
+        PlacePartyOnSafeCell();
+        Area_InitMapRenderer();
+        return;
+    }
+    if (PrepareWorldRoomMap())
+    {
+        ForceFieldPartyState();
+        PlacePartyAtFixedCell(kDevWorldHubX, kDevWorldHubY);
+        Area_InitMapRenderer();
+        g_runtime.world.phase = WorldRoomPhase::OnPad;
+        return;
+    }
+    core::Log::Warn("dev", "world room bundle unavailable in area {}", area);
+    ResetWorldRoomState();
+}
+
 bool StepAreaWarp(int area)
 {
     if (std::cmp_not_equal(g_GameAreaId, area))
