@@ -37,12 +37,12 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset       | TOML value | Behavior                                                                                                   |
-| ------------ | ---------- | ---------------------------------------------------------------------------------------------------------- |
-| **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                     |
+| Preset       | TOML value | Behavior                                                                                                                 |
+| ------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                   |
 | **Modern**   | `modern`   | Modern RNG, 2x message speed, fast CD load, fast/auto run at 150% speed, light recovery, half master penalties, scaling. |
-| **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.          |
-| **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                       |
+| **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                        |
+| **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                                     |
 
 **Gameplay → Startup & Title → Faster Title Load** shortens the wait between the opening logo and
 intro. Turn it off for the original timing. The movie itself plays at its normal speed.
@@ -75,11 +75,11 @@ navigation: overlay menus, settings, pickers and dialogs use a separate UI stick
 direction hysteresis, immediate first press and calmer hold-to-repeat cadence. The game uses a
 digital pad (`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active
 gamepad for battle impacts, field events, minigames, and menu interactions, plus optional
-present-time visual micro-shake on heavy impacts. Open **Controls → Options** to set
-**Controller Vibration** (`0–100%`, default `0`), toggle the **Combat**, **Field & Minigame**,
-and **Menu & UI** categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click
-**Test Vibration** while paused. Changes apply immediately. Classic and Enhanced's `--vanilla`
-mode do not expose these settings.
+present-time visual micro-shake on heavy impacts. Open **Controls → Options** to set **Controller
+Vibration** (`0–100%`, default `0`), toggle the **Combat**, **Field & Minigame**, and **Menu & UI**
+categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click **Test Vibration**
+while paused. Changes apply immediately. Classic and Enhanced's `--vanilla` mode do not expose these
+settings.
 
 Join buttons with `+` to make a chord. The default **L3 + R3** chord opens the overlay and **Back +
 Start** opens help. The overlay consumes those chords before they reach the game. **Guide** is
@@ -563,4 +563,5 @@ card2 = "card2.mcr"  # Memory card image file name for Slot 2
 [disc]
 path = ""  # The same, as a switch
 ```
+
 <!-- END GENERATED:settings -->

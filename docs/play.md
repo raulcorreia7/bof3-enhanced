@@ -31,7 +31,7 @@ You can also put a disc image or folder next to the executable, or supply a path
 (advanced). This example runs from the extracted folder on Linux or macOS.
 
 ```sh
-./bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
+./bof3-launcher "/path/to/Breath of Fire III (USA).cue"
 ```
 
 ## Update the game
@@ -41,8 +41,8 @@ Start `bof3-launcher` instead of `bof3-enhanced` to check for updates before the
 the game without a card. When a newer release is offered, **Update now** downloads, verifies and
 installs it in one step, preserving saves, mods, `bof3.toml`, guides and language files, and keeps
 the previous install at `INSTALL_DIR.previous` for rollback. **Later** plays the current build; on
-failure the card offers **Try Again** or **Later** without changing the install. The source,
-channel and download base are configurable under `[updates]` and in the launcher's `bof3.toml`.
+failure the card offers **Try Again** or **Later** without changing the install. The source, channel
+and download base are configurable under `[updates]` and in the launcher's `bof3.toml`.
 
 Open **System → Updates** in the game to configure **Check for Updates Automatically**, channel and
 **Skip this version** (`updates.skip_version`); changes apply on the next launcher start. The
@@ -102,8 +102,8 @@ memory cards across builds. [Saves and the overlay](docs/settings.md#saves-and-t
 | What you see                    | What to check                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | The disc setup window reappears | Use the USA release (`SLUS-00422`) and check that all tracks referenced by your `.cue` are present.     |
-| Update check says offline       | No action is needed; play normally and run `bof3-launcher --check-update` or use the installer later.    |
-| Update fails with permissions  | Move the game to a writable folder or update with the installer; no administrator access is required.   |
+| Update check says offline       | No action is needed; play normally and run `bof3-launcher --check-update` or use the installer later.   |
+| Update fails with permissions   | Move the game to a writable folder or update with the installer; no administrator access is required.   |
 | The game window fails to start  | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details. |
 | A "Software rendering" warning  | Vulkan is unavailable. Install or update the graphics driver. `BOF3_RENDERER=vulkan` fails instead.     |
 

@@ -10,9 +10,9 @@ When a newer release is available, the launcher shows a single update card over 
 
 - **Update now** downloads, verifies and installs the release, then starts the updated game.
 - **Later** starts the current build without changing it. The choice is not remembered.
-- If verification, extraction or installation fails, the card explains the problem in plain
-  language with **Try Again** and **Later**. The current install is left usable and the technical
-  detail appears as secondary text.
+- If verification, extraction or installation fails, the card explains the problem in plain language
+  with **Try Again** and **Later**. The current install is left usable and the technical detail
+  appears as secondary text.
 
 The card uses large focusable buttons and works with keyboard (`Left`/`Right` or `Tab`/`Shift+Tab`
 to move, `Enter`/`Space` to confirm, `Escape` to choose Later), controller (D-pad/stick, bottom face
@@ -23,8 +23,8 @@ Steam Deck 1280×800 as well as desktop sizes.
 
 1. Resolves the configured update source and verifies its HTTPS URL policy.
 1. Downloads `SHA256SUMS.txt` and the platform archive for this OS and CPU into a unique writable
-   temporary folder. The temporary root prefers SDL's per-user data path, then platform temp
-   folders (`/tmp`, `%TEMP%`, `%LOCALAPPDATA%`), the game data folder and the install folder.
+   temporary folder. The temporary root prefers SDL's per-user data path, then platform temp folders
+   (`/tmp`, `%TEMP%`, `%LOCALAPPDATA%`), the game data folder and the install folder.
 1. Checks the archive URL allowlist, declared asset size and SHA-256 digest.
 1. Safely extracts the archive into a fresh unique working folder. Traversal paths, absolute paths,
    drive or `:` names, links, unsupported entries, excessive counts, oversized files and
@@ -35,15 +35,15 @@ Steam Deck 1280×800 as well as desktop sizes.
 1. On Linux and macOS the launcher swaps the install and staging folders atomically while the game
    has not started. The previous install stays at `INSTALL_DIR.previous` for rollback. On Windows a
    small self-copied helper in the writable temp root waits for the launcher to exit, performs the
-   same swap with rollback, cleans the temporary folder and starts the updated game.
-   If a swap fails, the previous install is restored before the card reports failure.
+   same swap with rollback, cleans the temporary folder and starts the updated game. If a swap
+   fails, the previous install is restored before the card reports failure.
 1. Temporary staging and download folders are removed; stale `bof3-update-*`,
-   `bof3-update-helper-*`, `.update-new` and old staging/backup siblings are bounded and cleaned.
-   No administrator access is required. A read-only install parent or unavailable writable temp
-   root produces a clear error and manual-installer fallback instead of a half-updated install.
+   `bof3-update-helper-*`, `.update-new` and old staging/backup siblings are bounded and cleaned. No
+   administrator access is required. A read-only install parent or unavailable writable temp root
+   produces a clear error and manual-installer fallback instead of a half-updated install.
 
-To restore the saved previous install, use `bash install.sh --rollback` (or
-`install.ps1 -Rollback` on Windows); it restores `INSTALL_DIR.previous`.
+To restore the saved previous install, use `bash install.sh --rollback` (or `install.ps1 -Rollback`
+on Windows); it restores `INSTALL_DIR.previous`.
 
 ### Configurable update source
 
@@ -66,8 +66,8 @@ Empty `feed_url` and `download_base` values derive the official GitHub API and d
 considered a custom source and requires `allow_custom_source = true`. Custom sources must be HTTPS;
 URL validation rejects credentials, fragments, traversal and encoded traversal, and malformed
 targets or channels. Default sources remain restricted to the project's GitHub repositories and
-release asset hosts. `--set updates.key=value` overrides apply for that launch, and
-`--config FILE` selects another settings file.
+release asset hosts. `--set updates.key=value` overrides apply for that launch, and `--config FILE`
+selects another settings file.
 
 ### Integrity and signing status
 
@@ -88,12 +88,12 @@ bof3-launcher --check-update
 bof3-launcher --download-update --out ~/Downloads
 ```
 
-`--check-update` compares the running version with the release feed and prints the update status
-or the release asset URL. `--download-update` downloads `SHA256SUMS.txt` and the archive for this
-OS and CPU, verifies the digest and writes the archive atomically into `--out` (or the current
-folder). Both commands use the same `[system.updates]` configuration and URL policy as the automatic
-launcher flow. Install a downloaded archive with the one-line installer or re-run the installer to
-update in place:
+`--check-update` compares the running version with the release feed and prints the update status or
+the release asset URL. `--download-update` downloads `SHA256SUMS.txt` and the archive for this OS
+and CPU, verifies the digest and writes the archive atomically into `--out` (or the current folder).
+Both commands use the same `[system.updates]` configuration and URL policy as the automatic launcher
+flow. Install a downloaded archive with the one-line installer or re-run the installer to update in
+place:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
