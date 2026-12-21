@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <format>
 #include <optional>
 #include <string_view>
@@ -53,6 +54,23 @@ std::optional<bool> ParseBoolText(std::string_view raw)
     return std::nullopt;
 }
 
+bool ParseIntText(std::string_view raw, int min_value, int max_value, int& out)
+{
+    const std::string_view text = core::TrimAscii(raw);
+    if (text.empty())
+    {
+        return false;
+    }
+    int value = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || ptr != text.data() + text.size())
+    {
+        return false;
+    }
+    out = std::clamp(value, min_value, max_value);
+    return true;
+}
+
 void ApplySettingText(Settings& settings, std::string_view key, std::string_view raw)
 {
     const std::string value(core::TrimAscii(raw));
@@ -69,6 +87,48 @@ void ApplySettingText(Settings& settings, std::string_view key, std::string_view
         if (const auto parsed = ParseBoolText(value); parsed)
         {
             settings.allow_custom_source = *parsed;
+        }
+        return;
+    }
+    if (key == "prompt_enabled")
+    {
+        if (const auto parsed = ParseBoolText(value); parsed)
+        {
+            settings.prompt_enabled = *parsed;
+        }
+        return;
+    }
+    if (key == "auto_apply")
+    {
+        if (const auto parsed = ParseBoolText(value); parsed)
+        {
+            settings.auto_apply = *parsed;
+        }
+        return;
+    }
+    if (key == "show_changelog")
+    {
+        if (const auto parsed = ParseBoolText(value); parsed)
+        {
+            settings.show_changelog = *parsed;
+        }
+        return;
+    }
+    if (key == "prompt_timeout_seconds")
+    {
+        int parsed = settings.prompt_timeout_seconds;
+        if (ParseIntText(value, 0, 3600, parsed))
+        {
+            settings.prompt_timeout_seconds = parsed;
+        }
+        return;
+    }
+    if (key == "check_frequency_hours")
+    {
+        int parsed = settings.check_frequency_hours;
+        if (ParseIntText(value, 0, 720, parsed))
+        {
+            settings.check_frequency_hours = parsed;
         }
         return;
     }
@@ -98,6 +158,40 @@ void ApplySettingText(Settings& settings, std::string_view key, std::string_view
     }
 }
 
+void ApplyContentSettingText(Settings& settings, std::string_view key, std::string_view raw)
+{
+    const std::string value(core::TrimAscii(raw));
+    if (key == "enabled")
+    {
+        if (const auto parsed = ParseBoolText(value); parsed)
+        {
+            settings.content.enabled = *parsed;
+        }
+    }
+    else if (key == "auto_update")
+    {
+        if (const auto parsed = ParseBoolText(value); parsed)
+        {
+            settings.content.auto_update = *parsed;
+        }
+    }
+    else if (key == "allow_custom_source")
+    {
+        if (const auto parsed = ParseBoolText(value); parsed)
+        {
+            settings.content.allow_custom_source = *parsed;
+        }
+    }
+    else if (key == "manifest_url")
+    {
+        settings.content.manifest_url = value;
+    }
+    else if (key == "manifest_file")
+    {
+        settings.content.manifest_file = value;
+    }
+}
+
 void ApplyArgumentOverrides(Settings& settings, const std::vector<std::string>& args)
 {
     for (std::size_t i = 0U; i < args.size(); ++i)
@@ -121,13 +215,19 @@ void ApplyArgumentOverrides(Settings& settings, const std::vector<std::string>& 
             continue;
         }
         std::string_view key = core::TrimAscii(arg.substr(0U, eq));
-        constexpr std::string_view kPrefix = "updates.";
-        if (!key.starts_with(kPrefix))
+        const std::string_view value = arg.substr(eq + 1U);
+        constexpr std::string_view kUpdatePrefix = "updates.";
+        constexpr std::string_view kContentPrefix = "content.";
+        if (key.starts_with(kUpdatePrefix))
         {
-            continue;
+            key.remove_prefix(kUpdatePrefix.size());
+            ApplySettingText(settings, key, value);
         }
-        key.remove_prefix(kPrefix.size());
-        ApplySettingText(settings, key, arg.substr(eq + 1U));
+        else if (key.starts_with(kContentPrefix))
+        {
+            key.remove_prefix(kContentPrefix.size());
+            ApplyContentSettingText(settings, key, value);
+        }
     }
 }
 
@@ -159,6 +259,18 @@ engine::UpdateSourceConfig Settings::SourceConfig() const
         .feed_url = feed_url,
         .download_base = download_base,
         .allow_custom = allow_custom_source,
+    };
+}
+
+engine::ContentSourceConfig Settings::ContentConfig() const
+{
+    return engine::ContentSourceConfig{
+        .enabled = content.enabled,
+        .allow_custom = content.allow_custom_source,
+        .manifest_url = content.manifest_url,
+        .manifest_file = content.manifest_file.empty()
+                             ? std::filesystem::path{}
+                             : std::filesystem::path(content.manifest_file),
     };
 }
 
@@ -216,6 +328,30 @@ Settings LoadSettings(const std::filesystem::path& file, const std::vector<std::
             {
                 settings.allow_custom_source = *value;
             }
+            if (const auto value = BoolValue(updates.get("prompt_enabled")); value)
+            {
+                settings.prompt_enabled = *value;
+            }
+            if (const auto value = BoolValue(updates.get("auto_apply")); value)
+            {
+                settings.auto_apply = *value;
+            }
+            if (const auto value = BoolValue(updates.get("show_changelog")); value)
+            {
+                settings.show_changelog = *value;
+            }
+            if (const auto* value = updates.get("prompt_timeout_seconds");
+                value != nullptr && value->as_integer() != nullptr)
+            {
+                settings.prompt_timeout_seconds =
+                    std::clamp(static_cast<int>(value->as_integer()->get()), 0, 3600);
+            }
+            if (const auto* value = updates.get("check_frequency_hours");
+                value != nullptr && value->as_integer() != nullptr)
+            {
+                settings.check_frequency_hours =
+                    std::clamp(static_cast<int>(value->as_integer()->get()), 0, 720);
+            }
             const std::array<std::pair<std::string_view, std::string*>, 6> strings = {{
                 {"channel", &settings.channel},
                 {"target", &settings.target},
@@ -230,6 +366,30 @@ Settings LoadSettings(const std::filesystem::path& file, const std::vector<std::
                 {
                     *field = *value;
                 }
+            }
+        }
+        if (parsed && parsed.table()["system"]["content"].is_table())
+        {
+            const toml::table& content = *parsed.table()["system"]["content"].as_table();
+            if (const auto value = BoolValue(content.get("enabled")); value)
+            {
+                settings.content.enabled = *value;
+            }
+            if (const auto value = BoolValue(content.get("auto_update")); value)
+            {
+                settings.content.auto_update = *value;
+            }
+            if (const auto value = BoolValue(content.get("allow_custom_source")); value)
+            {
+                settings.content.allow_custom_source = *value;
+            }
+            if (const auto value = StringValue(content.get("manifest_url")); value)
+            {
+                settings.content.manifest_url = *value;
+            }
+            if (const auto value = StringValue(content.get("manifest_file")); value)
+            {
+                settings.content.manifest_file = *value;
             }
         }
     }

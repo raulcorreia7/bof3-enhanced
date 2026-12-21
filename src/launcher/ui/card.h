@@ -1,5 +1,6 @@
 #pragma once
 
+#include "launcher/flow.h"
 #include "launcher/state.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
@@ -38,6 +39,12 @@ struct Strings
     std::string keep_playing = "Starting Breath of Fire III";
     std::string update_ready = "Update installed";
     std::string update_ready_detail = "Starting the updated game";
+    std::string content_available_badge = "Content update available";
+    std::string content_available_title = "New content is ready";
+    std::string content_available_detail =
+        "Download and install the registered content now, or keep playing and update later.";
+    std::string content_progress_title = "Updating registered content";
+    std::string auto_continue_prefix = "Continuing with the current game in ";
 };
 
 struct CardModel
@@ -76,6 +83,8 @@ struct CardLayout
     float radius = 6.0F;
 };
 
+[[nodiscard]] CardModel BuildCard(const SessionSnapshot& snapshot, const Strings& strings,
+                                  bool show_changelog, int countdown_seconds = 0);
 [[nodiscard]] std::string_view ActionLabel(CardAction action, const Strings& strings) noexcept;
 [[nodiscard]] ui::StatusTone ToneForPage(Page page) noexcept;
 [[nodiscard]] CardLayout LayoutCard(const ui::Canvas& c, const ui::UIFrame& frame,

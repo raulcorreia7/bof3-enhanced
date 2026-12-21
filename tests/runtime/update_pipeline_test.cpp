@@ -1,6 +1,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "platform/window/update_process.h"
+#include "updater/content.h"
 #include "updater/update.h"
 #include <picosha2.h>
 
@@ -1000,4 +1001,495 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
     std::filesystem::remove_all(failed_base);
 }
 #endif
+
+TEST_CASE("content: registry manifest validation and source policy")
+{
+    const std::string sha(64U, 'a');
+    const std::string valid = R"(version = 1
+[[entries]]
+id = "pack"
+type = "pk4"
+revision = "1.0"
+channel = "stable"
+url = "https://content.example.test/pack.pk4"
+size = 42
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target_root = "install"
+target = "mods/pack.pk4"
+
+[[entries]]
+id = "archive"
+type = "archive"
+version = "2026-12-21"
+url = "https://content.example.test/extra.tar.gz"
+size = 100
+sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+target = "content"
+
+[[entries]]
+id = "guides"
+type = "loose"
+revision = "2"
+target_root = "data"
+target = "guides"
+
+[[entries.files]]
+path = "guide.md"
+url = "https://content.example.test/guide.md"
+size = 3
+sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+)";
+    engine::ContentRegistry registry;
+    std::string error;
+    CHECK(engine::ParseContentRegistry(valid, registry, error));
+    CHECK(registry.entries.size() == 3U);
+    CHECK(registry.entries[0].type == engine::ContentType::Pk4);
+    CHECK(registry.entries[0].target == "mods/pack.pk4");
+    CHECK(registry.entries[1].type == engine::ContentType::Archive);
+    CHECK(registry.entries[1].revision == "2026-12-21");
+    CHECK(registry.entries[2].type == engine::ContentType::Files);
+    CHECK(registry.entries[2].root == engine::ContentRoot::Data);
+    CHECK(registry.entries[2].files.size() == 1U);
+
+    const std::array<std::string, 8> bad = {
+        R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "http://example.test/a"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target = "mods/a.pk4"
+)",
+        R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "https://example.test/a"
+size = 1
+sha256 = "not-a-sha"
+target = "mods/a.pk4"
+)",
+        R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "https://example.test/a"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target = "../escape.pk4"
+)",
+        R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "https://example.test/a"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target = "saves/a.pk4"
+)",
+        R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "https://example.test/a"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target = "bof3.toml"
+)",
+        R"([[entries]]
+id = "dup"
+type = "file"
+revision = "1"
+url = "https://example.test/a"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target = "mods/a.pk4"
+[[entries]]
+id = "dup"
+type = "file"
+revision = "1"
+url = "https://example.test/b"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target = "mods/b.pk4"
+)",
+        R"([[entries]]
+id = "bad"
+type = "files"
+revision = "1"
+target = "guides"
+[[entries.files]]
+path = "../guide.md"
+url = "https://example.test/guide.md"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+)",
+        R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "https://example.test/a"
+size = 1
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+target_root = "elsewhere"
+target = "mods/a.pk4"
+)",
+    };
+    for (const std::string& text : bad)
+    {
+        engine::ContentRegistry rejected;
+        CHECK_FALSE(engine::ParseContentRegistry(text, rejected, error));
+        CHECK_FALSE(error.empty());
+    }
+
+    const std::filesystem::path root = MakeTempDir("content_source");
+    const std::filesystem::path install = root / "install";
+    const std::filesystem::path data = root / "data";
+    engine::ResolvedContentSource resolved;
+    engine::ContentSourceConfig config;
+    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK_FALSE(resolved.enabled);
+    WriteFile(install / std::string(engine::kContentRegistryFileName), "entries = []\n");
+    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK(resolved.enabled);
+    CHECK(resolved.local_file);
+    CHECK_FALSE(resolved.custom);
+    config.allow_custom = true;
+    config.manifest_file = "missing.toml";
+    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    config.manifest_file = std::filesystem::path{};
+    config.manifest_url = "http://example.test/content.toml";
+    config.allow_custom = false;
+    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    config.manifest_url = "https://example.test/content.toml";
+    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    config.allow_custom = true;
+    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK(resolved.enabled);
+    CHECK_FALSE(resolved.local_file);
+    CHECK(resolved.custom);
+    config.allow_custom = false;
+    config.manifest_url =
+        "https://github.com/raulcorreia7/bof3-enhanced/releases/latest/download/content.toml";
+    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK(resolved.enabled);
+    CHECK_FALSE(resolved.custom);
+    config.manifest_file = "content.toml";
+    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("content: changed entries only, stale cleanup and rollback")
+{
+    const std::filesystem::path root = MakeTempDir("content_flow");
+    const std::filesystem::path install = root / "install";
+    const std::filesystem::path data = root / "data";
+    const std::filesystem::path state_file = data / std::string(engine::kContentStateFileName);
+    const std::filesystem::path work = root / "work";
+    WriteFile(install / "bof3-enhanced", "old-binary");
+    WriteFile(install / "saves/keep.sav", "save");
+    WriteFile(install / "mods/user.pk4", "user-mod");
+    WriteFile(install / "guides/user.md", "user-guide");
+    WriteFile(install / "languages/user.pk4", "user-language");
+
+    const std::string pack = "pack-content-v1";
+    const std::string guide = "guide-v1\n";
+    const std::string extra = "extra-v1\n";
+    const FixtureArchive archive_fixture = MakeTarFixture();
+    const auto pack_bytes = Bytes(pack);
+    const auto guide_bytes = Bytes(guide);
+    const auto extra_bytes = Bytes(extra);
+    const std::string pack_sha = Sha256Bytes(pack_bytes);
+    const std::string guide_sha = Sha256Bytes(guide_bytes);
+    const std::string extra_sha = Sha256Bytes(extra_bytes);
+    const std::string archive_url = "https://content.example.test/extra.tar.gz";
+    const std::string pack_url = "https://content.example.test/pack.pk4";
+    const std::string guide_url = "https://content.example.test/guide.md";
+    const std::string extra_url = "https://content.example.test/nested/extra.md";
+    const auto make_manifest = [&](std::string_view guide_revision, std::string_view guide_text,
+                                   bool include_archive, std::string_view guide_digest,
+                                   bool include_extra = true)
+    {
+        std::string out =
+            std::format(R"(version = 1
+[[entries]]
+id = "pack"
+type = "pk4"
+revision = "1"
+url = "{}"
+size = {}
+sha256 = "{}"
+target = "mods/pack.pk4"
+[[entries]]
+id = "guides"
+type = "files"
+revision = "{}"
+target = "guides"
+[[entries.files]]
+path = "guide.md"
+url = "{}"
+size = {}
+sha256 = "{}"
+[[entries.files]]
+path = "nested/extra.md"
+url = "{}"
+size = {}
+sha256 = "{}"
+)",
+                        pack_url, pack_bytes.size(), pack_sha, guide_revision, guide_url,
+                        guide_text.size(), guide_digest, extra_url, extra_bytes.size(), extra_sha);
+        if (!include_extra)
+        {
+            const std::size_t extra_pos = out.find("[[entries.files]]\npath = \"nested/extra.md\"");
+            if (extra_pos != std::string::npos)
+            {
+                out.erase(extra_pos);
+            }
+        }
+        if (include_archive)
+        {
+            out += std::format(R"([[entries]]
+id = "archive"
+type = "archive"
+revision = "1"
+url = "{}"
+size = {}
+sha256 = "{}"
+target = "languages"
+)",
+                               archive_url, archive_fixture.bytes.size(), archive_fixture.sha);
+        }
+        return out;
+    };
+
+    engine::ContentRegistry registry;
+    std::string error;
+    CHECK(
+        engine::ParseContentRegistry(make_manifest("1", guide, true, guide_sha), registry, error));
+    engine::ContentState empty_state;
+    engine::ContentPlan plan =
+        engine::PlanContentUpdates(registry, empty_state, install, data, "stable", true);
+    CHECK(plan.ok);
+    CHECK(plan.updates.size() == 3U);
+    CHECK(plan.removals.empty());
+
+    std::vector<std::string> fetched;
+    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    {
+        fetched.emplace_back(url);
+        engine::UpdateFetchResult out{.ok = false, .body = {}, .error = "not found"};
+        if (url == pack_url)
+        {
+            out.ok = true;
+            out.body = pack_bytes;
+        }
+        else if (url == guide_url)
+        {
+            out.ok = true;
+            out.body = guide_bytes;
+        }
+        else if (url == extra_url)
+        {
+            out.ok = true;
+            out.body = extra_bytes;
+        }
+        else if (url == archive_url)
+        {
+            out.ok = true;
+            out.body = archive_fixture.bytes;
+        }
+        return out;
+    };
+    engine::ContentStaged staged =
+        engine::StageContentUpdates(plan, work, fetch, [](engine::UpdatePhase) {});
+    CHECK(staged.ok);
+    CHECK(staged.work_dir != std::filesystem::path{});
+    CHECK(staged.updated.size() == 3U);
+    CHECK(fetched.size() == 4U);
+    CHECK(std::ranges::find(fetched, "https://content.example.test/unregistered") == fetched.end());
+
+    engine::ContentTransaction transaction;
+    CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
+    transaction.Finalize();
+    std::filesystem::remove_all(staged.work_dir);
+    CHECK(ReadText(install / "mods/pack.pk4") == pack);
+    CHECK(ReadText(install / "guides/guide.md") == guide);
+    CHECK(ReadText(install / "guides/nested/extra.md") == extra);
+    CHECK(ReadText(install / "languages/bof3-enhanced") == "new-binary");
+    CHECK(ReadText(install / "languages/README.md") == "release notes");
+    CHECK(ReadText(install / "bof3-enhanced") == "old-binary");
+    CHECK(ReadText(install / "saves/keep.sav") == "save");
+    CHECK(ReadText(install / "mods/user.pk4") == "user-mod");
+    CHECK(ReadText(install / "guides/user.md") == "user-guide");
+    CHECK(ReadText(install / "languages/user.pk4") == "user-language");
+
+    engine::ContentState state;
+    CHECK(engine::LoadContentState(state_file, state, error));
+    CHECK(state.entries.size() == 3U);
+    const engine::ContentPlan unchanged =
+        engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    CHECK(unchanged.ok);
+    CHECK(unchanged.Empty());
+
+    // Removing an installed file makes only that entry eligible for download again.
+    std::filesystem::remove(install / "mods/pack.pk4");
+    plan = engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    CHECK(plan.ok);
+    CHECK(plan.updates.size() == 1U);
+    CHECK(plan.updates[0].entry.id == "pack");
+    fetched.clear();
+    staged = engine::StageContentUpdates(plan, work, fetch, {});
+    CHECK(staged.ok);
+    CHECK(fetched.size() == 1U);
+    CHECK(fetched[0] == pack_url);
+    CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
+    transaction.Finalize();
+    std::filesystem::remove_all(staged.work_dir);
+
+    // Revision change updates only the changed entry and removes its stale owned file.
+    const std::string guide_v2 = "guide-v2\n";
+    const std::string guide_v2_sha = Sha256Bytes(Bytes(guide_v2));
+    CHECK(engine::ParseContentRegistry(make_manifest("2", guide_v2, true, guide_v2_sha, false),
+                                       registry, error));
+    state = {};
+    CHECK(engine::LoadContentState(state_file, state, error));
+    plan = engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    CHECK(plan.ok);
+    CHECK(plan.updates.size() == 1U);
+    CHECK(plan.updates[0].entry.id == "guides");
+    fetched.clear();
+    const auto fetch_v2 = [&](std::string_view url, std::size_t)
+    {
+        fetched.emplace_back(url);
+        engine::UpdateFetchResult out{.ok = true, .body = {}, .error = {}};
+        if (url == guide_url)
+        {
+            out.body = Bytes(guide_v2);
+        }
+        else if (url == extra_url)
+        {
+            out.body = extra_bytes;
+        }
+        else
+        {
+            out.ok = false;
+        }
+        return out;
+    };
+    staged = engine::StageContentUpdates(plan, work, fetch_v2, {});
+    CHECK(staged.ok);
+    CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
+    transaction.Finalize();
+    std::filesystem::remove_all(staged.work_dir);
+    CHECK(ReadText(install / "guides/guide.md") == guide_v2);
+    CHECK_FALSE(std::filesystem::exists(install / "guides/nested/extra.md"));
+    CHECK(ReadText(install / "guides/user.md") == "user-guide");
+
+    // Removing a registered entry deletes only its owned files.
+    CHECK(engine::ParseContentRegistry(make_manifest("2", guide_v2, false, guide_v2_sha, false),
+                                       registry, error));
+    state = {};
+    CHECK(engine::LoadContentState(state_file, state, error));
+    plan = engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    CHECK(plan.ok);
+    CHECK(plan.updates.empty());
+    CHECK(plan.removals.size() == 1U);
+    staged = engine::StageContentUpdates(plan, work, fetch, {});
+    CHECK(staged.ok);
+    CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
+    transaction.Finalize();
+    std::filesystem::remove_all(staged.work_dir);
+    CHECK_FALSE(std::filesystem::exists(install / "languages/README.md"));
+    CHECK_FALSE(std::filesystem::exists(install / "languages/bof3-enhanced"));
+    CHECK(ReadText(install / "languages/user.pk4") == "user-language");
+
+    // URL policy rejects unregistered/custom URLs unless explicitly enabled.
+    engine::ContentRegistry custom_registry;
+    CHECK(engine::ParseContentRegistry(make_manifest("2", guide_v2, false, guide_v2_sha, false),
+                                       custom_registry, error));
+    const engine::ContentPlan rejected =
+        engine::PlanContentUpdates(custom_registry, state, install, data, "stable", false);
+    CHECK_FALSE(rejected.ok);
+
+    // A failure after the first file is rolled back, preserving the previous file and state.
+    const std::filesystem::path rollback_root = MakeTempDir("content_rollback");
+    const std::filesystem::path rb_install = rollback_root / "install";
+    const std::filesystem::path rb_data = rollback_root / "data";
+    const std::filesystem::path rb_state = rb_data / std::string(engine::kContentStateFileName);
+    WriteFile(rb_install / "mods/old.pk4", "old");
+    WriteFile(rb_install / "mods/blocker", "not-a-directory");
+    const std::string new_body = "new";
+    const auto new_bytes = Bytes(new_body);
+    const std::string new_sha = Sha256Bytes(new_bytes);
+    const std::string rb_manifest =
+        std::format(R"(version = 1
+[[entries]]
+id = "first"
+type = "file"
+revision = "1"
+url = "https://content.example.test/new.pk4"
+size = {}
+sha256 = "{}"
+target = "mods/old.pk4"
+[[entries]]
+id = "second"
+type = "file"
+revision = "1"
+url = "https://content.example.test/second.pk4"
+size = {}
+sha256 = "{}"
+target = "mods/blocker/second.pk4"
+)",
+                    new_bytes.size(), new_sha, new_bytes.size(), new_sha);
+    engine::ContentRegistry rb_registry;
+    CHECK(engine::ParseContentRegistry(rb_manifest, rb_registry, error));
+    engine::ContentState rb_empty_state;
+    engine::ContentPlan rb_plan = engine::PlanContentUpdates(rb_registry, rb_empty_state,
+                                                             rb_install, rb_data, "stable", true);
+    CHECK(rb_plan.ok);
+    const engine::UpdateFetchFn rb_fetch = [&](std::string_view, std::size_t)
+    { return engine::UpdateFetchResult{.ok = true, .body = new_bytes, .error = {}}; };
+    engine::ContentStaged rb_staged =
+        engine::StageContentUpdates(rb_plan, rollback_root / "work", rb_fetch, {});
+    CHECK(rb_staged.ok);
+    engine::ContentTransaction rb_tx;
+    CHECK_FALSE(rb_tx.Apply(rb_staged, rb_install, rb_data, rb_state, rb_staged.work_dir / "backup",
+                            error));
+    CHECK(ReadText(rb_install / "mods/old.pk4") == "old");
+    CHECK(ReadText(rb_install / "mods/blocker") == "not-a-directory");
+    CHECK_FALSE(std::filesystem::exists(rb_state));
+    std::filesystem::remove_all(rb_staged.work_dir);
+    std::filesystem::remove_all(rollback_root);
+
+    // Verification failure stops before any install change.
+    const std::filesystem::path bad_root = MakeTempDir("content_bad_sha");
+    const std::string bad_manifest =
+        std::format(R"([[entries]]
+id = "bad"
+type = "file"
+revision = "1"
+url = "https://content.example.test/bad.pk4"
+size = {}
+sha256 = "{}"
+target = "mods/bad.pk4"
+)",
+                    std::string("different").size(), std::string(64U, 'f'));
+    engine::ContentRegistry bad_registry;
+    CHECK(engine::ParseContentRegistry(bad_manifest, bad_registry, error));
+    engine::ContentPlan bad_plan =
+        engine::PlanContentUpdates(bad_registry, engine::ContentState{}, bad_root / "install",
+                                   bad_root / "data", "stable", true);
+    CHECK(bad_plan.ok);
+    const engine::UpdateFetchFn bad_fetch = [](std::string_view, std::size_t)
+    { return engine::UpdateFetchResult{.ok = true, .body = Bytes("different"), .error = {}}; };
+    const engine::ContentStaged bad_staged =
+        engine::StageContentUpdates(bad_plan, bad_root / "work", bad_fetch, {});
+    CHECK_FALSE(bad_staged.ok);
+    CHECK(bad_staged.error.find("SHA-256") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(bad_root / "install/mods/bad.pk4"));
+    std::filesystem::remove_all(bad_root);
+    std::filesystem::remove_all(root);
+}
+
 }

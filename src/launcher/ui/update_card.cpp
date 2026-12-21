@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -442,6 +443,148 @@ void DrawCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& mo
                               .disabled = false},
                              ui_theme);
     }
+}
+
+} // namespace launcher
+
+namespace launcher
+{
+
+CardModel BuildCard(const SessionSnapshot& snapshot, const Strings& strings, bool show_changelog,
+                    int countdown_seconds)
+{
+    CardModel model;
+    model.page = PageForPhase(snapshot.phase);
+    model.progress = snapshot.progress;
+    const bool self_update = snapshot.self_update_available;
+    const bool content_update = snapshot.content_update_available;
+    switch (snapshot.phase)
+    {
+    case Phase::Checking:
+        model.badge = strings.checking_badge;
+        model.heading = strings.checking_title;
+        model.message = strings.checking_detail;
+        model.indeterminate = true;
+        model.actions = {CardAction::Later};
+        break;
+    case Phase::UpdateAvailable:
+        if (self_update)
+        {
+            model.badge = strings.available_badge;
+            model.heading = strings.available_title;
+            model.versions = std::format(
+                "{}  ->  {}",
+                snapshot.check.current_version.empty() ? "installed"
+                                                       : snapshot.check.current_version,
+                snapshot.check.latest_version.empty() ? "new" : snapshot.check.latest_version);
+            model.title = snapshot.check.release_title;
+            model.message = strings.available_detail;
+            model.notes = show_changelog ? snapshot.check.release_notes : std::string{};
+            if (content_update && !snapshot.content_summary.empty())
+            {
+                if (!model.notes.empty())
+                {
+                    model.notes += '\n';
+                }
+                model.notes += "Registered content: " + snapshot.content_summary;
+            }
+        }
+        else
+        {
+            model.badge = strings.content_available_badge;
+            model.heading = strings.content_available_title;
+            model.versions = "Registered content";
+            model.title = snapshot.content_summary;
+            model.message = strings.content_available_detail;
+        }
+        model.actions = {CardAction::UpdateNow, CardAction::Later};
+        break;
+    case Phase::Downloading:
+        model.badge = strings.progress_badge;
+        model.heading = strings.downloading;
+        model.message = self_update ? snapshot.check.release_title : strings.content_progress_title;
+        if (show_changelog && self_update)
+        {
+            model.notes = snapshot.check.release_notes;
+        }
+        if (!self_update && !snapshot.content_summary.empty())
+        {
+            model.notes = snapshot.content_summary;
+        }
+        else if (content_update && !snapshot.content_summary.empty())
+        {
+            if (!model.notes.empty())
+            {
+                model.notes += '\n';
+            }
+            model.notes += "Registered content: " + snapshot.content_summary;
+        }
+        model.actions = {CardAction::Later};
+        break;
+    case Phase::Verifying:
+        model.badge = strings.progress_badge;
+        model.heading = strings.verifying;
+        model.message = self_update ? snapshot.check.release_title : strings.content_progress_title;
+        if (!self_update && !snapshot.content_summary.empty())
+        {
+            model.notes = snapshot.content_summary;
+        }
+        model.actions = {CardAction::Later};
+        break;
+    case Phase::Extracting:
+        model.badge = strings.progress_badge;
+        model.heading = strings.extracting;
+        model.message = self_update ? snapshot.check.release_title : strings.content_progress_title;
+        if (!self_update && !snapshot.content_summary.empty())
+        {
+            model.notes = snapshot.content_summary;
+        }
+        model.actions = {CardAction::Later};
+        break;
+    case Phase::Preparing:
+        model.badge = strings.progress_badge;
+        model.heading = strings.preparing;
+        model.message = self_update ? snapshot.check.release_title : strings.content_progress_title;
+        if (!self_update && !snapshot.content_summary.empty())
+        {
+            model.notes = snapshot.content_summary;
+        }
+        model.actions = {CardAction::Later};
+        break;
+    case Phase::Applying:
+        model.badge = strings.progress_badge;
+        model.heading = strings.applying;
+        model.message = self_update ? snapshot.check.release_title : strings.content_progress_title;
+        if (!self_update && !snapshot.content_summary.empty())
+        {
+            model.notes = snapshot.content_summary;
+        }
+        model.actions = {CardAction::Later};
+        break;
+    case Phase::Failed:
+        model.badge = strings.failed_badge;
+        model.heading = strings.failed_title;
+        model.message = snapshot.error.empty() ? strings.failed_title : snapshot.error;
+        if (!snapshot.technical_detail.empty())
+        {
+            model.notes = std::format("Details: {}", snapshot.technical_detail);
+        }
+        model.actions = {CardAction::TryAgain, CardAction::Later};
+        break;
+    case Phase::UpToDate:
+    case Phase::Launching:
+        break;
+    }
+    if (countdown_seconds > 0 &&
+        (snapshot.phase == Phase::UpdateAvailable || snapshot.phase == Phase::Failed))
+    {
+        if (!model.message.empty())
+        {
+            model.message += ' ';
+        }
+        model.message += std::format("{}{}s.", strings.auto_continue_prefix, countdown_seconds);
+    }
+    return model;
 }
 
 } // namespace launcher

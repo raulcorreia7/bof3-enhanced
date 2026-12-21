@@ -26,82 +26,6 @@ namespace
 constexpr auto kWindowDelay = std::chrono::milliseconds(250);
 constexpr auto kPollDelay = std::chrono::milliseconds(10);
 
-CardModel BuildCard(const SessionSnapshot& snapshot, const Strings& strings)
-{
-    CardModel model;
-    model.page = PageForPhase(snapshot.phase);
-    model.progress = snapshot.progress;
-    switch (snapshot.phase)
-    {
-    case Phase::Checking:
-        model.badge = strings.checking_badge;
-        model.heading = strings.checking_title;
-        model.message = strings.checking_detail;
-        model.indeterminate = true;
-        model.actions = {CardAction::Later};
-        break;
-    case Phase::UpdateAvailable:
-    {
-        model.badge = strings.available_badge;
-        model.heading = strings.available_title;
-        model.versions = std::format(
-            "{}  ->  {}",
-            snapshot.check.current_version.empty() ? "installed" : snapshot.check.current_version,
-            snapshot.check.latest_version.empty() ? "new" : snapshot.check.latest_version);
-        model.title = snapshot.check.release_title;
-        model.message = strings.available_detail;
-        model.notes = snapshot.check.release_notes;
-        model.actions = {CardAction::UpdateNow, CardAction::Later};
-        break;
-    }
-    case Phase::Downloading:
-        model.badge = strings.progress_badge;
-        model.heading = strings.downloading;
-        model.message = snapshot.check.release_title;
-        model.notes = snapshot.check.release_notes;
-        model.actions = {CardAction::Later};
-        break;
-    case Phase::Verifying:
-        model.badge = strings.progress_badge;
-        model.heading = strings.verifying;
-        model.message = snapshot.check.release_title;
-        model.actions = {CardAction::Later};
-        break;
-    case Phase::Extracting:
-        model.badge = strings.progress_badge;
-        model.heading = strings.extracting;
-        model.message = snapshot.check.release_title;
-        model.actions = {CardAction::Later};
-        break;
-    case Phase::Preparing:
-        model.badge = strings.progress_badge;
-        model.heading = strings.preparing;
-        model.message = snapshot.check.release_title;
-        model.actions = {CardAction::Later};
-        break;
-    case Phase::Applying:
-        model.badge = strings.progress_badge;
-        model.heading = strings.applying;
-        model.message = snapshot.check.release_title;
-        model.actions = {CardAction::Later};
-        break;
-    case Phase::Failed:
-        model.badge = strings.failed_badge;
-        model.heading = strings.failed_title;
-        model.message = snapshot.error.empty() ? strings.failed_title : snapshot.error;
-        if (!snapshot.technical_detail.empty())
-        {
-            model.notes = std::format("Details: {}", snapshot.technical_detail);
-        }
-        model.actions = {CardAction::TryAgain, CardAction::Later};
-        break;
-    case Phase::UpToDate:
-    case Phase::Launching:
-        break;
-    }
-    return model;
-}
-
 int LaunchGame(const Invocation& invocation)
 {
     std::string error;
@@ -215,6 +139,10 @@ int RunLauncher(const Invocation& invocation)
     bool window_attempted = false;
     int focus = 0;
     Page last_page = Page::None;
+    Phase last_phase = Phase::Checking;
+    bool phase_initialized = false;
+    bool update_choice_made = false;
+    auto decision_started = std::chrono::steady_clock::now();
     const auto started = std::chrono::steady_clock::now();
 
     for (;;)
@@ -250,7 +178,50 @@ int RunLauncher(const Invocation& invocation)
             }
             return result;
         }
-        const bool delay_elapsed = std::chrono::steady_clock::now() - started >= kWindowDelay;
+        const auto now = std::chrono::steady_clock::now();
+        if (!phase_initialized || snapshot.phase != last_phase)
+        {
+            phase_initialized = true;
+            last_phase = snapshot.phase;
+            update_choice_made = false;
+            decision_started = now;
+        }
+        if (snapshot.phase == Phase::UpdateAvailable && !update_choice_made)
+        {
+            update_choice_made = true;
+            const StartupDecision decision = DecideStartupUpdate(
+                invocation.settings.prompt_enabled, invocation.settings.auto_apply,
+                invocation.settings.content.auto_update, snapshot.self_update_available,
+                snapshot.content_update_available);
+            if (decision == StartupDecision::AutoUpdate)
+            {
+                session.StartUpdate();
+                continue;
+            }
+            if (decision == StartupDecision::Skip)
+            {
+                session.Later();
+                continue;
+            }
+        }
+        int countdown_seconds = 0;
+        if (snapshot.phase == Phase::UpdateAvailable || snapshot.phase == Phase::Failed)
+        {
+            const int timeout = invocation.settings.prompt_timeout_seconds;
+            if (timeout > 0)
+            {
+                const auto elapsed_ms =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(now - decision_started)
+                        .count();
+                if (AutoContinueElapsed(timeout, elapsed_ms))
+                {
+                    session.Later();
+                    continue;
+                }
+                countdown_seconds = CountdownSeconds(timeout, elapsed_ms);
+            }
+        }
+        const bool delay_elapsed = now - started >= kWindowDelay;
         const WindowAction window_action =
             NextWindowAction(snapshot.phase, window_open, window_attempted, delay_elapsed);
         if (window_action == WindowAction::Open)
@@ -280,7 +251,8 @@ int RunLauncher(const Invocation& invocation)
             continue;
         }
 
-        CardModel model = BuildCard(snapshot, strings);
+        const CardModel model =
+            BuildCard(snapshot, strings, invocation.settings.show_changelog, countdown_seconds);
         if (model.page != last_page)
         {
             last_page = model.page;
@@ -358,7 +330,6 @@ int RunLauncher(const Invocation& invocation)
         }
     }
 }
-
 } // namespace
 
 int Main(int argc, char** argv)

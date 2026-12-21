@@ -38,11 +38,15 @@ You can also put a disc image or folder next to the executable, or supply a path
 
 Start `bof3-launcher` instead of `bof3-enhanced` to check for updates before the startup movie.
 **Check for Updates Automatically** is on by default; offline or up-to-date checks go straight to
-the game without a card. When a newer release is offered, **Update now** downloads, verifies and
-installs it in one step, preserving saves, mods, `bof3.toml`, guides and language files, and keeps
-the previous install at `INSTALL_DIR.previous` for rollback. **Later** plays the current build; on
-failure the card offers **Try Again** or **Later** without changing the install. The source, channel
-and download base are configurable under `[updates]` and in the launcher's `bof3.toml`.
+the game without a card. When a newer release or registered content update is offered, the card
+shows the version/content list and changelog, with **Update now** and **Later**. If you do nothing,
+it visibly counts down and continues with the current game after `prompt_timeout_seconds` (default
+10 seconds, 0 waits forever). **Update now** downloads, verifies and installs in one step,
+preserving saves, mods, `bof3.toml`, guides and language files, and keeps the previous install at
+`INSTALL_DIR.previous` for rollback. **Later** plays the current build; on failure the card offers
+**Try Again** or **Later** without changing the install. The source, channel, prompt policy
+(`prompt_enabled`, `auto_apply`, `show_changelog`, timeout, check frequency) and registered content
+manifest are configurable under `[system.updates]` and `[system.content]` in `bof3.toml`.
 
 Open **System → Updates** in the game to configure **Check for Updates Automatically**, channel and
 **Skip this version** (`updates.skip_version`); changes apply on the next launcher start. The

@@ -1084,6 +1084,16 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("updates.feed_url");
     (void)builder.Setting("updates.download_base");
     (void)builder.Setting("updates.allow_custom_source");
+    (void)builder.Setting("updates.prompt_enabled");
+    (void)builder.Setting("updates.auto_apply");
+    (void)builder.Setting("updates.show_changelog");
+    (void)builder.Setting("updates.prompt_timeout_seconds");
+    (void)builder.Setting("updates.check_frequency_hours");
+    (void)builder.Setting("content.enabled");
+    (void)builder.Setting("content.manifest_url");
+    (void)builder.Setting("content.manifest_file");
+    (void)builder.Setting("content.allow_custom_source");
+    (void)builder.Setting("content.auto_update");
     builder.EndGroup();
 }
 
