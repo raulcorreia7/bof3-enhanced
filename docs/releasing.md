@@ -9,6 +9,12 @@ stages a draft in the repository where it runs; published releases are immutable
 macOS x64 are not released. The public download repository is the player-facing source for approved
 binaries.
 
+## Release cadence
+
+Accumulate user-visible changes and cut substantial releases when a meaningful batch is ready. Avoid
+one-change minor or patch releases unless urgent (security, data loss, or a critical regression).
+Keep versions, tags, changelogs, and release notes coherent per repository.
+
 | Repository                                                  | What belongs there                                                                                                |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | [Classic](https://github.com/raulcorreia7/bof3-classic)     | Public Classic desktop source and its CI builds.                                                                  |
