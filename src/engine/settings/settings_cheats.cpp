@@ -663,8 +663,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Combat Regeneration",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "End-of-round HP/AP regeneration in combat (0%-200%, 0% off; scales with DEF, "
-                "INT, missing HP/AP, and Peco's innate regen)",
+        .help = "End-of-round HP/AP regeneration in combat (0%-200%, 0% off; HP scales with "
+                "DEF, AP with INT, stops at full HP/AP, and Peco heals more)",
         .default_int = 0,
         .int_min = 0,
         .int_max = 200,
@@ -684,7 +684,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Modestly boost party HP healing with Intelligence (0%-200%, 0% off; capped at "
-                "+75%)",
+                "+150%)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -704,7 +704,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; "
-                "capped at +60%)",
+                "capped at +120%)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -724,7 +724,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% "
-                "off; capped at +20)",
+                "off; capped at +45)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -744,7 +744,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped "
-                "at +35%)",
+                "at +60%)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -763,7 +763,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Field Step Regen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Recover HP while walking on the field (light, medium, strong)",
+        .help = "Recover HP and AP while walking on the field (light, medium, strong)",
         .default_int = 0,
         .choices = kStepRegenChoices,
         .get_int = &GetCheatInt<&CheatSettings::field_step_regen>,

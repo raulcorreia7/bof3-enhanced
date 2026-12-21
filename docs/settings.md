@@ -481,16 +481,16 @@ uncapped_damage = false  # Raise the 9999 battle damage limit to 32767 (via HOOK
 magic_int_boost = false  # Scale player offensive magic damage more strongly with high Intelligence
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
 post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
-battle_regen_percent = 0  # End-of-round HP/AP regeneration in combat (0%-200%, 0% off; scales with DEF, INT, missing HP/AP, and Peco's innate regen)
+battle_regen_percent = 0  # End-of-round HP/AP regeneration in combat (0%-200%, 0% off; HP scales with DEF, AP with INT, stops at full HP/AP, and Peco heals more)
 ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)
 rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)
 
 [cheats.scaling]
-healing_int_scaling = 0  # Modestly boost party HP healing with Intelligence (0%-200%, 0% off; capped at +75%)
-skill_pwr_scaling = 0  # Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; capped at +60%)
-crit_agi_scaling = 0  # Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% off; capped at +20)
-turn_speed_scaling = 0  # Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped at +35%)
+healing_int_scaling = 0  # Modestly boost party HP healing with Intelligence (0%-200%, 0% off; capped at +150%)
+skill_pwr_scaling = 0  # Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; capped at +120%)
+crit_agi_scaling = 0  # Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% off; capped at +45)
+turn_speed_scaling = 0  # Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped at +60%)
 
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
@@ -503,7 +503,7 @@ master_level_mode = "retail"  # Levels needed per master lesson (retail, half, o
 [cheats.exploration]
 no_random_encounters = false  # Disable random battles on the field and world map
 encounter_rate = 100  # Random battle frequency in percent of retail (0%-300%, default 100%; 0% off)
-field_step_regen = "off"  # Recover HP while walking on the field (light, medium, strong)
+field_step_regen = "off"  # Recover HP and AP while walking on the field (light, medium, strong)
 shop_buy_percent = 100  # Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)
 shop_sell_percent = 100  # Shop selling price multiplier (25%-300%, default 100%; lower or higher)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)
