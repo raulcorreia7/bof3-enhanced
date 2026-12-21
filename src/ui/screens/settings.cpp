@@ -753,7 +753,7 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     const bool changed_view = previous_page != ov.menu.CurrentPageId();
     if (changed_view || had_dialog != ov.menu.dialog)
     {
-        ov.nav.Rearm();
+        ov.nav.RearmForTransition();
     }
     PlayMenuResultSfx(ov, sfx, res, title_settings_open);
     if (res == ui::Result::Close)

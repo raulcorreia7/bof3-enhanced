@@ -65,9 +65,22 @@ void MarkStoreItemState(OverlayState& ov, std::string_view id, bool install)
         entry.installed = install;
         entry.installed_version = install ? entry.version : std::string{};
         entry.update_available = false;
+        entry.install_pending = false;
         if (install || !entry.incompatible)
         {
             entry.badge.clear();
+        }
+    }
+}
+
+void MarkStoreInstallPending(OverlayState& ov, std::string_view id, bool pending)
+{
+    for (ModStoreItem& entry : ov.mod_store_items)
+    {
+        if (entry.id == id)
+        {
+            entry.install_pending = pending;
+            return;
         }
     }
 }
@@ -82,6 +95,7 @@ void ApplyStoreAction(OverlayState& ov, const std::string& id, bool install)
                       ActiveTheme(ov).danger);
             return;
         }
+        MarkStoreInstallPending(ov, id, true);
         PushToast(ov, std::format("Downloading {} in background...", id), ActiveTheme(ov).accent);
         return;
     }
@@ -176,6 +190,19 @@ std::string FormatStoreHelp(const ModStoreItem& item)
     return help;
 }
 
+std::string StoreInstallVerb(const ModStoreItem& item, bool installed, bool update)
+{
+    if (item.install_pending)
+    {
+        return "Installing...";
+    }
+    if (update)
+    {
+        return "Update";
+    }
+    return installed ? "Reinstall" : "Install";
+}
+
 void AppendStoreItem(OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item)
 {
     const std::string id = item.id;
@@ -196,12 +223,21 @@ void AppendStoreItem(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
         builder.Add(std::move(row));
         return;
     }
-    const std::string_view verb_label = installed ? "Reinstall" : "Install";
-    std::string verb(update ? "Update" : verb_label);
+    std::string verb = StoreInstallVerb(item, installed, update);
     const std::string confirm = std::format(
         "{} {} from GitHub? The download is verified against its SHA-256 digest.", verb, name);
     ui::Row row = ui::Action(
-        name, [&ov, id] { ApplyStoreAction(ov, id, true); },
+        name,
+        [&ov, id, pending = item.install_pending]
+        {
+            if (pending)
+            {
+                PushToast(ov, std::format("{} is still downloading in the background", id),
+                          ActiveTheme(ov).accent);
+                return;
+            }
+            ApplyStoreAction(ov, id, true);
+        },
         [label = std::move(verb)] { return label; }, confirm, help, item.badge);
     row.id = "store.install:" + id;
     builder.Add(std::move(row));
@@ -245,6 +281,10 @@ void ApplyInstallUpdate(OverlayState& ov, ModStoreUpdate& update)
     if (update.ok)
     {
         MarkStoreItemState(ov, update.id, true);
+    }
+    else
+    {
+        MarkStoreInstallPending(ov, update.id, false);
     }
 }
 
