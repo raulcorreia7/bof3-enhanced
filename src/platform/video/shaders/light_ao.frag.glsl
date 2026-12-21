@@ -21,10 +21,11 @@ float interleavedGradientNoise(vec2 p)
 }
 
 // See the reserved LightMask coverage codes in psx.frag.glsl.
-bool authoredEmission(float coverage)
+bool weightedEmission(float coverage)
 {
     int code = int(coverage * 255.0 + 0.5);
-    return (code >= 26 && code < 64) || (code >= 184 && code <= 206) || code == 241 || code == 254;
+    return (code >= 26 && code < 64) || (code >= 184 && code <= 206) || code == 241 ||
+           code == 253 || code == 254;
 }
 
 float actorHeight(float tag)
@@ -245,7 +246,7 @@ vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
             break;
         float peak = max(tap.r, max(tap.g, tap.b));
         float emitGate = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
-        if (authoredEmission(tap.a))
+        if (weightedEmission(tap.a))
             emitGate = 1.0;
         scatter += visibility * srgbToLinear(tap.rgb) * emitGate * battleAtten;
         float luma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));

@@ -11,10 +11,11 @@ layout(set = 3, binding = 0) uniform LightUbo
 layout(location = 0) out vec4 light;
 
 // See the reserved LightMask coverage codes in psx.frag.glsl.
-bool authoredEmission(float coverage)
+bool weightedEmission(float coverage)
 {
     int code = int(coverage * 255.0 + 0.5);
-    return (code >= 26 && code < 64) || (code >= 184 && code <= 206) || code == 241 || code == 254;
+    return (code >= 26 && code < 64) || (code >= 184 && code <= 206) || code == 241 ||
+           code == 253 || code == 254;
 }
 
 vec3 srgbToLinear(vec3 c)
@@ -37,7 +38,7 @@ void main()
     bool battle = (int(params.w) & 16) != 0;
     // Only automatic light sources use the luminance threshold.
     float emission = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
-    if (authoredEmission(material.a))
+    if (weightedEmission(material.a))
         emission = peak > 0.0 ? 1.0 : 0.0;
     float opacity = 1.0 - smoothstep(0.012, params.x == 2.0 ? 0.095 : 0.16, luma);
     if (material.a < 0.9)
@@ -47,5 +48,7 @@ void main()
     // Convert emission strictly into linear light space and attenuate battle spell radiance.
     float battleAtten = battle ? 0.25 : 1.0;
     vec3 emitLinear = srgbToLinear(material.rgb) * emission * battleAtten;
-    light = vec4(emitLinear, max(opacity, emission));
+    // A fading spark must transmit the light behind it, even while it still emits.
+    bool translucent = int(material.a * 255.0 + 0.5) == 253;
+    light = vec4(emitLinear, max(opacity, translucent ? peak : emission));
 }

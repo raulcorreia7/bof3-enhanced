@@ -408,7 +408,10 @@ extern "C"
         env->cam_y = (float)s_weather_state.accum_y;
         env->cam_yaw = (float)s_weather_state.accum_yaw;
         env->clock_tick = s_weather_state.clock_tick;
-        env->flags = (uint8_t)(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0));
+        const bool chrysm = g_GameArea.area_id == AREA_ID_DAUNA_MINE_INTRO ||
+                            g_GameArea.area_id == AREA_ID_DAUNA_MINE_WHELP;
+        env->flags = (uint8_t)(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0U) |
+                               (chrysm ? SceneEnvFlagChrysm : 0U));
     }
 
     static unsigned s_field_owner_count;

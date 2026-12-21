@@ -20,7 +20,8 @@ typedef enum
 enum
 {
     SceneEnvFlagPaused = 1 << 0,
-    SceneEnvFlagHasClock = 1 << 1
+    SceneEnvFlagHasClock = 1 << 1,
+    SceneEnvFlagChrysm = 1 << 2
 };
 
 typedef struct
