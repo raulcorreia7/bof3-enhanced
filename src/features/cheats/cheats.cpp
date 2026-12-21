@@ -122,7 +122,7 @@ CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
     neutral.leveling_speed = 100;
-    neutral.monster_level_scaling = 0;
+    neutral.monster_level_scaling = machine::kAreaScalingOff;
     return neutral;
 }
 
@@ -154,8 +154,8 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.skill_pwr_scaling = core::Clamp(settings.skill_pwr_scaling, 0, kMaxCombatScalingPercent);
     out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, 0, kMaxCombatScalingPercent);
     out.turn_speed_scaling = core::Clamp(settings.turn_speed_scaling, 0, kMaxCombatScalingPercent);
-    out.monster_level_scaling =
-        core::Clamp(settings.monster_level_scaling, 0, kAreaScalingMaxPercent);
+    out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
+                                            machine::kAreaScalingOff, machine::kAreaScalingHard);
     out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
     out.ap_cost_percent =
         core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);

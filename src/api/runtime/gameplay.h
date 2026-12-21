@@ -9,6 +9,13 @@
 
 namespace machine
 {
+inline constexpr int kAreaScalingOff = 0;
+inline constexpr int kAreaScalingUnder = 1;
+inline constexpr int kAreaScalingClose = 2;
+inline constexpr int kAreaScalingEqual = 3;
+inline constexpr int kAreaScalingOver = 4;
+inline constexpr int kAreaScalingHard = 5;
+inline constexpr int kAreaScalingDefault = kAreaScalingClose;
 
 inline constexpr std::size_t kPartyEditorNameMax = 16U;
 
