@@ -509,13 +509,18 @@ std::array<ActionMask, 2> BuildShellLayerMasks() noexcept
             continue;
         }
         const ActionMask bit = ActionBit(spec.action);
-        if (spec.scope != ActionScope::Game)
+        switch (spec.scope)
         {
-            masks[kOverlay] |= bit;
-        }
-        if (spec.scope != ActionScope::Overlay)
-        {
+        case ActionScope::Global:
             masks[kGame] |= bit;
+            masks[kOverlay] |= bit;
+            break;
+        case ActionScope::Game:
+            masks[kGame] |= bit;
+            break;
+        case ActionScope::Overlay:
+            masks[kOverlay] |= bit;
+            break;
         }
     }
     return masks;
