@@ -870,14 +870,17 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65535);
     CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 999);
     CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 999);
+    // Agility and intelligence scale softer than the linear combat stats
+    CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 11);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 269);
 
-    // Area EXP follows effective/native level ^ 1.5, capped at u16
+    // Area EXP follows effective/native level squared, capped at u16
     options.monster_level_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 10);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 18);
     options.monster_level_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 21);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 45);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 2);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 2);
     CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);

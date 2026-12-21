@@ -45,20 +45,37 @@ curated gameplay bundle:
 | **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                                     |
 
 Area scaling and Leveling Speed are independent of the presets: switching presets leaves them as
-configured. Each has a neutral value that reproduces retail behavior, and `--vanilla` (or Hardcore
-achievements) forces them off.
+configured. **Leveling Speed defaults to 150%** (100% is retail, with lower and higher values in
+50%-300%) and **Monster Level Scaling (Area) defaults to 100%** (0% is off/retail). Only `--vanilla`
+or Hardcore achievements force both back to neutral (Leveling 100%, Monster 0%).
 
-- **Leveling Speed** (`[cheats.rewards] leveling_speed`, 50%-300%, default 150%; 100% is retail) is
-  the single global EXP multiplier: every EXP reward share is scaled once, rounding half up.
-- **Monster Level Scaling (Area)** (`[cheats.scaling] monster_level_scaling`, 0%-200%, 0% off)
-  raises lower-level enemies toward the active party's average level `P` while keeping a lag:
-  `L = L0 + floor((P - L0) * pct / 200)`, capped at `P - 1` and 999. 100% closes half the gap (the
-  recommended lagged setting); 200% closes it but never matches `P` one-for-one. Enemies already at
-  or above `P` stay unchanged. Base HP, AP, power, defense, agility and intelligence scale by
-  `L / L0`, rounded half up (HP capped at 65534, AP at 65535, combat stats at 999), and enemy EXP
-  scales by `(L / L0)^1.5`, rounded half up and capped at 65535. Retail level costs grow faster than
-  level, so the superlinear 1.5 exponent keeps outleveled areas rewarding without compounding into a
-  runaway reward. Area EXP follows this control, so there is no separate stacked area XP knob.
+| Control / stat         | Baseline         | Formula at percent `pct`                                   | Caps                                              |
+| ---------------------- | ---------------- | ---------------------------------------------------------- | ------------------------------------------------- |
+| Monster level `L`      | `L0` (0% off)    | `L = L0 + floor((P - L0) * pct / 200)`, when `P > L0`      | `L <= P - 1` and 999                              |
+| HP, AP, Power, Defense | native value `v` | `round_half_up(v * L / L0)`                                | HP 65534 (65535 = sentinel), AP 65535, combat 999 |
+| Agility                | native value `v` | `round_half_up(v * (L / L0)^0.75)`                         | 999                                               |
+| Intelligence           | native value `v` | `round_half_up(v * (L / L0)^0.90)`                         | 999                                               |
+| Enemy EXP              | native EXP       | `round_half_up(exp * (L / L0)^2)`                          | 65535                                             |
+| Leveling Speed         | 100% retail      | `round_half_up(exp * leveling_speed / 100)` once per share | 50%-300%; battle ceiling                          |
+
+`P` is the active party's average level. At the default 100% Monster Level Scaling, the enemy closes
+half the gap to `P`; 200% closes it but the `P - 1` cap keeps a one-level lag so enemies never
+become a 1:1 treadmill. Native-level-or-higher enemies stay unchanged.
+
+**Why these formulas:** BOF3's level-growth rows demand superlinear EXP (sampled next-level costs
+`10, 20, 30, 45, 68` early, then `359` at L10, `1,974` at L20 and `20,819` at L40), while scanned
+enemy records (48 unique records from L5-L90) show native stat slopes near 1.0 for HP/power/defense
+(0.8-1.2), about 0.5 for Agility, 0.9 for Intelligence and roughly 2.4 for EXP rewards. The formula
+uses linear scaling for the main combat stats, softer 0.75 Agility and 0.90 Intelligence so scaled
+low-level enemies gain speed and magic pressure without becoming untouchable, and squared EXP with a
+2.0 exponent (below the native 2.4 slope). At the default 100% scaling, a native L4 enemy (HP 10,
+power 15, agility 5, EXP 2) facing a level-20 party loads as L12 with HP 30, power 45, agility 11
+and EXP 18; a scanned native L12 record sits near HP 65, power 53, agility 11 and EXP 30, so the
+scaled enemy dies faster (shorter TTK) while hitting and rewarding close to a native L12 enemy once
+the default 150% Leveling Speed yields 27 EXP. Raising Monster Level Scaling toward 200% closes the
+gap to one level behind the party, pushing scaled stats and EXP closer to native enemies while
+remaining below a 1:1 treadmill.
+
 - Mods can observe or replace these values through the `ENEMY_LEVEL`, `ENEMY_STAT`, and `ENEMY_EXP`
   hooks (`battle.enemy_level`, `battle.enemy_stat`, `battle.enemy_exp` in the
   [Mod API](mod-api.md)).
@@ -510,7 +527,7 @@ healing_int_scaling = 0  # Modestly boost party HP healing with Intelligence (0%
 skill_pwr_scaling = 0  # Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; capped at +120%)
 crit_agi_scaling = 0  # Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% off; capped at +45)
 turn_speed_scaling = 0  # Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped at +60%)
-monster_level_scaling = 0  # Raise lower-level area enemies toward the party in percent of half the level gap (0%-200%, 0% off; 100% closes half, 200% leaves a 1-level lag); stats and EXP follow effective level
+monster_level_scaling = 100  # Raise lower-level area enemies toward the party in percent of half the level gap (0%-200%, default 100%; 100% closes half, 200% leaves a 1-level lag); stats and EXP follow effective level
 
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
