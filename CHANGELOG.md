@@ -6,30 +6,6 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
-## [0.6.2] - 2026-12-21
-
-### Added
-
-- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls—Control,
-  World, Bestiary, Inventory and Training—covering live battle, actor, sprite, flag, asset and
-  diagnostics edits, party and inventory actions, and registered mod extensions.
-- A physical Dev Room reachable from any world map through a visible entrance beside the party's
-  arrival point: a five-hall VR training room whose station pads open each hall, with mod-registered
-  stations; stepping off and back onto the hub pad returns to the exact map position.
-- Dev Room mod extensions can supply unbounded rows and physical stations, standard item stacks are
-  given up to 255, and enemy HP edits reach 65,535. The Dev Room remains available regardless of
-  assist locks.
-- **Leveling Speed** (50%–300%, default 150%; 100% is retail) scales all EXP rewards and stacks with
-  the EXP Multiplier.
-- **Monster Level Scaling (Area)** and **XP Scaling (Area)** (0%–200%, 0% off) raise outleveled
-  enemies toward the party's average level and scale their EXP using the squared party/native level
-  ratio. Both remain independent of gameplay presets and are disabled by `--vanilla` or Hardcore
-  achievements.
-
-### Fixed
-
-- Battle turn-end AP regeneration now applies the restored AP and plays the heal feedback cue.
-
 ## [0.6.1] - 2026-12-21
 
 ### Added
@@ -651,5 +627,4 @@ All user-visible changes to the port. The format follows
 [0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
 [0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
-[0.6.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.2
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.2...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...HEAD
