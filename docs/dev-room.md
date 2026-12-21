@@ -59,8 +59,22 @@ the list, and `Left`/`Right` cycle choice rows.
   enemy-record count; warp directly to the archive's area.
 - **Diagnostics**: runtime mode/request, current area and map size, active actor count, party size,
   encounter steps, camera and scroll target, scenario progress, and disc serial/description.
+  **Teleport into world room** enters the walkable Dev Room world map described below.
 - **Mods**: all rows contributed by registered extensions, alongside rows extensions place directly
   in any other tab.
+
+## Dev Room world map
+
+The Diagnostics tab can teleport into a physical, walkable Dev Room world map in unused retail
+area slot 190. Its placeholder bundle is filled at runtime with a compact plus-shaped den: warm
+stone rooms, darker slate corridors and muted stone wall borders around the center. The party
+spawns on the pale cream pad at the hub center, and ordinary field movement, the menu and battle
+transitions work there.
+
+Each arm leads to a hall (north, east, south or west) for orientation. To get back, walk off the
+pale cream hub pad and step back onto it; the Dev Room returns the party to the exact area and
+position saved on entry. **Return to previous area** in the Diagnostics tab does the same thing
+from the overlay.
 
 ## Extending the Dev Room
 
