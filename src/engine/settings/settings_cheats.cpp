@@ -83,6 +83,17 @@ int NormalizeCheatMult(std::int64_t raw)
         core::Clamp<std::int64_t>(raw, kMinCheatMultiplier, kMaxCheatMultiplier));
 }
 
+int NormalizeLevelingSpeedValue(std::int64_t raw)
+{
+    return static_cast<int>(
+        core::Clamp<std::int64_t>(raw, kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent));
+}
+
+int NormalizeAreaScalingValue(std::int64_t raw)
+{
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kAreaScalingMaxPercent));
+}
+
 constexpr int kEncounterRateMin = 0;
 constexpr int kEncounterRateMax = 300;
 constexpr int kEncounterRateStep = 10;
@@ -329,6 +340,26 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .get_int = &GetCheatInt<&CheatSettings::exp_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::exp_multiplier>,
         .normalize_int = &NormalizeCheatMult,
+    },
+    {
+        .id = "cheats.leveling_speed",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "leveling_speed",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Leveling Speed",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Multiplier applied to all EXP rewards (50%-300%, default 150%; 100% is retail)",
+        .default_int = kLevelingSpeedDefaultPercent,
+        .int_min = kLevelingSpeedMinPercent,
+        .int_max = kLevelingSpeedMaxPercent,
+        .int_step = 25,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::leveling_speed>,
+        .set_int = &SetCheatValue<&CheatSettings::leveling_speed>,
+        .normalize_int = &NormalizeLevelingSpeedValue,
     },
     {
         .id = "cheats.zenny_multiplier",
@@ -752,6 +783,48 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::turn_speed_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::turn_speed_scaling>,
+    },
+    {
+        .id = "cheats.monster_level_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "monster_level_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Monster Level Scaling (Area)",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Scale enemy levels and base stats toward the party average in percent of the "
+                "level gap (0%-200%, 0% off; 100% matches party level)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kAreaScalingMaxPercent,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::monster_level_scaling>,
+        .normalize_int = &NormalizeAreaScalingValue,
+    },
+    {
+        .id = "cheats.area_exp_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "area_exp_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "XP Scaling (Area)",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Boost enemy EXP in outleveled areas by the squared party/native level ratio "
+                "(0%-200%, 0% off; 100% full ratio)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kAreaScalingMaxPercent,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::area_exp_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::area_exp_scaling>,
+        .normalize_int = &NormalizeAreaScalingValue,
     },
     {
         .id = "cheats.field_step_regen",
