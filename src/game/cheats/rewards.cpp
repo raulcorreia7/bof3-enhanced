@@ -27,8 +27,6 @@ extern "C"
 enum
 {
     kRewardCeiling = 9999999,
-    kVictoryPayoutSteps = 30,
-    kBattleRewardCeiling = ((UINT16_MAX + 1U) * kVictoryPayoutSteps) - 1U,
     kChanceCeiling = 255,
     kStealCeiling = 256,
     kStealPitySteps = 4,
@@ -405,7 +403,7 @@ uint32_t Rewards_LevelLockExpCap(int char_index)
     if (s_next_level_exp_fn != nullptr)
     {
         const uint32_t next_exp = s_next_level_exp_fn(char_index);
-        return next_exp > 0U ? next_exp - 1U : 0U;
+        return next_exp > 0U ? next_exp - 1U : (uint32_t)kRewardCeiling;
     }
     return g_SaveData.characters[char_index].exp;
 }
@@ -434,18 +432,26 @@ static int64_t Cap(int64_t value, int64_t ceiling)
 
 static int64_t Multiply(int64_t value, int32_t multiplier, int64_t ceiling)
 {
-    if (value <= 0 || multiplier <= 1 || value >= ceiling)
+    if (value <= 0)
     {
         return value;
+    }
+    if (multiplier <= 1)
+    {
+        return Cap(value, ceiling);
     }
     return Cap(value * multiplier, ceiling);
 }
 
 static int64_t ScalePercentRound(int64_t value, int32_t percent, int64_t ceiling)
 {
-    if (value <= 0 || percent <= 0 || percent == kPercent)
+    if (value <= 0)
     {
         return value;
+    }
+    if (percent <= 0 || percent == kPercent)
+    {
+        return Cap(value, ceiling);
     }
     return Cap((value * (int64_t)percent + kPercent / 2) / kPercent, ceiling);
 }
@@ -603,7 +609,7 @@ static int64_t FilterExp(int64_t share, int source)
         {
             share = g_Battle.outcome.reward_exp;
         }
-        final_share = ScalePercentRound(share, s_options.leveling_speed, kBattleRewardCeiling);
+        final_share = ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling);
         s_last_battle_exp = final_share;
         return final_share;
     }
@@ -612,10 +618,6 @@ static int64_t FilterExp(int64_t share, int source)
 
 static int64_t FilterZenny(int64_t zenny, int source)
 {
-    if (source == SOURCE_BATTLE)
-    {
-        return Multiply(zenny, s_options.zenny_multiplier, kBattleRewardCeiling);
-    }
     return Multiply(zenny, s_options.zenny_multiplier, kRewardCeiling);
 }
 
@@ -822,6 +824,10 @@ static int64_t FilterApCost(int64_t cost, int32_t percent)
         return 0;
     }
     scaled = (cost * percent) / kPercent;
+    if (scaled < 1)
+    {
+        scaled = 1;
+    }
     return Cap(scaled, kApCostCeiling);
 }
 
@@ -837,14 +843,23 @@ static int64_t FilterShopBuy(int64_t price)
     }
 }
 
+static int32_t EffectiveShopSellPercent()
+{
+    /* Live shop buy inputs are already discounted and sell inputs are the retail 50% base;
+     * keeping sell <= buy guarantees no buy-low/sell-high loop. */
+    return s_options.shop_sell_percent <= s_options.shop_buy_percent ? s_options.shop_sell_percent
+                                                                     : s_options.shop_buy_percent;
+}
+
 static int64_t FilterShopSell(int64_t price)
 {
-    if (price <= 0 || s_options.shop_sell_percent == kPercent)
+    const int32_t sell_percent = EffectiveShopSellPercent();
+    if (price <= 0 || sell_percent == kPercent)
     {
         return price;
     }
     {
-        const int64_t scaled = (price * s_options.shop_sell_percent) / kPercent;
+        const int64_t scaled = (price * sell_percent) / kPercent;
         return scaled < 1 ? 1 : Cap(scaled, kRewardCeiling);
     }
 }
@@ -1120,12 +1135,14 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
 {
     const int battler_index = va_arg(context, int);
     (void)va_arg(context, int);
+    const int caster = s_active_ability_attacker;
     if (s_options.healing_int_scaling <= 0 || value <= 0 || battler_index < 0 ||
-        battler_index >= BATTLE_PARTY_CHARACTERS_COUNT)
+        battler_index >= BATTLE_PARTY_CHARACTERS_COUNT || caster < 0 ||
+        caster >= BATTLE_PARTY_CHARACTERS_COUNT)
     {
         return value;
     }
-    const int64_t caster_int = g_Game.members[battler_index].chr.stats.intelligence;
+    const int64_t caster_int = g_Game.members[caster].chr.stats.intelligence;
     const int64_t bonus_pct =
         Cap((caster_int * s_options.healing_int_scaling) / kHealIntDivisor, kHealIntMaxBonusPct);
     if (bonus_pct <= 0)
