@@ -124,7 +124,8 @@ build_in_container() {
     script+="mkdir -p build/.ccache"$'\n'
     local want_lto=ON
     [[ ${DEPLOY_NO_LTO:-0} == 1 ]] && want_lto=OFF
-    script+="if [[ ! -f $(printf '%q' "$rel/build.ninja") ]] || ! grep -qxF 'BOF3_LTO:BOOL=${want_lto}' $(printf '%q' "$rel/CMakeCache.txt") 2>/dev/null; then"$'\n'
+    local want_commit=${commit:-}
+    script+="if [[ ! -f $(printf '%q' "$rel/build.ninja") ]] || ! grep -qxF 'BOF3_LTO:BOOL=${want_lto}' $(printf '%q' "$rel/CMakeCache.txt") 2>/dev/null || ! grep -qxF 'BOF3_BUILD_COMMIT:STRING=${want_commit}' $(printf '%q' "$rel/CMakeCache.txt") 2>/dev/null; then"$'\n'
     script+="  $(quote_command "${configure[@]}")"$'\n'
     script+="fi"$'\n'
     script+="$(quote_command "${build_cmd[@]}")"
