@@ -6,7 +6,7 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
-## [0.6.3] - 2026-12-21
+## [0.6.4] - 2026-12-21
 
 ### Added
 
@@ -26,9 +26,23 @@ All user-visible changes to the port. The format follows
   `L = max(L0, clamp(P + offset, 1, 999))`; HP, AP, Power and Defense scale by `L / L0`, Agility by
   `(L / L0)^0.75`, Intelligence by `(L / L0)^0.90`, and EXP by `(L / L0)^2`.
 
+### Changed
+
+- Haptics and impact feedback are polished: shorter UI ticks, shaped attack/sustain/release combat
+  envelopes with priorities and anti-fatigue cooldowns, distinct trigger accents for outgoing and
+  incoming critical hits, capped and rate-limited mod rumble, and quadratic screen shake capped at
+  2.4 pixels without shaking the UI.
+- UI input, dialogue and mod-store responsiveness improved: confirm and select feedback fires before
+  view-changing actions, confirming during a dialogue reveal completes the page immediately, held
+  navigation resumes after 300 ms across view changes, and background mod installs show an
+  Installing row immediately.
+
 ### Fixed
 
 - Battle turn-end AP regeneration now applies the restored AP and plays the heal feedback cue.
+- Formula and economy fixes: healing scales with the caster's Intelligence, level-locked max-level
+  characters keep their EXP, reward ceilings clamp consistently, shop buy/sell pricing cannot be
+  arbitraged, and positive AP costs floor at 1.
 
 ## [0.6.1] - 2026-12-21
 
@@ -651,5 +665,5 @@ All user-visible changes to the port. The format follows
 [0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
 [0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
-[0.6.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.3
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.3...HEAD
+[0.6.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.4
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...HEAD
