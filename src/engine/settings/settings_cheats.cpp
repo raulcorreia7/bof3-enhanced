@@ -89,11 +89,6 @@ int NormalizeLevelingSpeedValue(std::int64_t raw)
         core::Clamp<std::int64_t>(raw, kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent));
 }
 
-int NormalizeAreaScalingValue(std::int64_t raw)
-{
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kAreaScalingMaxPercent));
-}
-
 constexpr int kEncounterRateMin = 0;
 constexpr int kEncounterRateMax = 300;
 constexpr int kEncounterRateStep = 10;
@@ -139,6 +134,14 @@ constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
     {"cleanse", "Cleanse", 1},
     {"revive", "Revive 1 HP", 2},
     {"full", "Full Heal", 3},
+}};
+constexpr std::array<ChoiceOption, 6> kAreaScalingChoices = {{
+    {"off", "Off", machine::kAreaScalingOff},
+    {"under", "Under (-2)", machine::kAreaScalingUnder},
+    {"close", "Close (-1)", machine::kAreaScalingClose},
+    {"equal", "Equal (0)", machine::kAreaScalingEqual},
+    {"over", "Over (+2)", machine::kAreaScalingOver},
+    {"hard", "Hard (+4)", machine::kAreaScalingHard},
 }};
 constexpr std::array<ChoiceOption, 4> kStepRegenChoices = {{
     {"off", "Off", 0},
@@ -766,7 +769,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "cheats.monster_level_scaling",
-        .type = SettingType::IntRange,
+        .type = SettingType::Choice,
         .section = "cheats",
         .key = "monster_level_scaling",
         .menu_page = SettingPage::Game,
@@ -774,17 +777,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Scaling (Area)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Raise lower-level area enemies toward the party in percent of half the level "
-                "gap (0%-200%, default 100%; 100% closes half, 200% leaves a 1-level lag); "
-                "stats and EXP follow effective level",
-        .default_int = kAreaScalingDefaultPercent,
-        .int_min = kCombatScalingMin,
-        .int_max = kAreaScalingMaxPercent,
-        .int_step = kCombatScalingStep,
-        .unit = "%",
+        .help = "Scale lower-level area enemies to a party-level band (off; under -2, close -1, "
+                "equal, over +2, hard +4); stats and EXP follow effective level",
+        .default_int = machine::kAreaScalingDefault,
+        .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::monster_level_scaling>,
-        .normalize_int = &NormalizeAreaScalingValue,
     },
     {
         .id = "cheats.field_step_regen",
