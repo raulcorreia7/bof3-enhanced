@@ -1287,6 +1287,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
                                                  diag.in_world_room ? "inside" : "outside"));
                 st.details.emplace_back(
                     "Teleport into the plus-shaped den and walk its five halls.");
+                st.details.emplace_back("Step off the pale cream hub pad and back on to return.");
                 if (diag.in_world_room)
                 {
                     AddAction(st, kActExitWorldRoom, "Return to previous area");
