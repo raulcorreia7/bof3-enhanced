@@ -48,18 +48,17 @@ Area scaling and Leveling Speed are independent of the presets: switching preset
 configured. Each has a neutral value that reproduces retail behavior, and `--vanilla` (or Hardcore
 achievements) forces them off.
 
-- **Leveling Speed** (`[cheats.rewards] leveling_speed`, 50%-300%, default 150%; 100% is retail)
-  scales every EXP reward by that percentage, rounding half up. It stacks with the EXP Multiplier.
+- **Leveling Speed** (`[cheats.rewards] leveling_speed`, 50%-300%, default 150%; 100% is retail) is
+  the single global EXP multiplier: every EXP reward share is scaled once, rounding half up.
 - **Monster Level Scaling (Area)** (`[cheats.scaling] monster_level_scaling`, 0%-200%, 0% off)
-  raises enemies in outleveled areas toward the active party's average level `P`. For a native enemy
-  level `L0 < P`, the loaded level is `L = L0 + floor((P - L0) * pct / 100)`; 100% matches the party
-  average, and 200% doubles the gap. Base HP, AP, power, defense, agility and intelligence scale by
-  `L / L0`, rounded half up (HP capped at 65534, AP at 65535, combat stats at 999). Enemies whose
-  native level is at or above `P` stay unchanged.
-- **XP Scaling (Area)** (`[cheats.scaling] area_exp_scaling`, 0%-200%, 0% off) scales enemy EXP by
-  `100 + floor((P^2 - L0^2) * pct / L0^2)` percent when `P > L0`, rounded half up and capped at
-  65535\. It uses the squared party/native level ratio to follow the retail EXP curve, so outleveled
-  areas stay worthwhile for leveling; 0% is retail and native-level-or-higher enemies are unchanged.
+  raises lower-level enemies toward the active party's average level `P` while keeping a lag:
+  `L = L0 + floor((P - L0) * pct / 200)`, capped at `P - 1` and 999. 100% closes half the gap (the
+  recommended lagged setting); 200% closes it but never matches `P` one-for-one. Enemies already at
+  or above `P` stay unchanged. Base HP, AP, power, defense, agility and intelligence scale by
+  `L / L0`, rounded half up (HP capped at 65534, AP at 65535, combat stats at 999), and enemy EXP
+  scales by `(L / L0)^1.5`, rounded half up and capped at 65535. Retail level costs grow faster than
+  level, so the superlinear 1.5 exponent keeps outleveled areas rewarding without compounding into a
+  runaway reward. Area EXP follows this control, so there is no separate stacked area XP knob.
 - Mods can observe or replace these values through the `ENEMY_LEVEL`, `ENEMY_STAT`, and `ENEMY_EXP`
   hooks (`battle.enemy_level`, `battle.enemy_stat`, `battle.enemy_exp` in the
   [Mod API](mod-api.md)).
@@ -490,8 +489,7 @@ fix_desert_notes = false  # Correct two wrong turns in the written desert route
 fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
 
 [cheats.rewards]
-exp_multiplier = 1  # Battle experience point multiplier
-leveling_speed = 150  # Multiplier applied to all EXP rewards (50%-300%, default 150%; 100% is retail)
+leveling_speed = 150  # Global EXP multiplier for all rewards (50%-300%, default 150%; 100% is retail)
 zenny_multiplier = 1  # Battle zenny reward multiplier
 drop_rate_multiplier = 1  # Battle item drop rate multiplier
 item_multiplier = 1  # Multiplier applied to received item quantities
@@ -512,8 +510,7 @@ healing_int_scaling = 0  # Modestly boost party HP healing with Intelligence (0%
 skill_pwr_scaling = 0  # Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; capped at +120%)
 crit_agi_scaling = 0  # Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% off; capped at +45)
 turn_speed_scaling = 0  # Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped at +60%)
-monster_level_scaling = 0  # Scale enemy levels and base stats toward the party average in percent of the level gap (0%-200%, 0% off; 100% matches party level)
-area_exp_scaling = 0  # Boost enemy EXP in outleveled areas by the squared party/native level ratio (0%-200%, 0% off; 100% full ratio)
+monster_level_scaling = 0  # Raise lower-level area enemies toward the party in percent of half the level gap (0%-200%, 0% off; 100% closes half, 200% leaves a 1-level lag); stats and EXP follow effective level
 
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each

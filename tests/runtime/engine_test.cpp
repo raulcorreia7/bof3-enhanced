@@ -747,7 +747,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.fast_cd_load && def.message_speed == 1 && !def.intro_fade &&
           !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
           def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
-          def.cheats.monster_level_scaling == 0 && def.cheats.area_exp_scaling == 0);
+          def.cheats.monster_level_scaling == 0);
 
     CheckRuntimeVideoDefaults(def);
 
@@ -755,16 +755,27 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
     std::ofstream(compat) << "schema_version = 2\n"
                           << "[display.resolution]\ninternal_res = 4\n"
                           << "[display.rendering]\ntexture_scale = \"2x\"\n"
-                          << "[cheats.rewards]\nexp_multiplier = 4\n"
+                          << "[cheats.rewards]\nleveling_speed = 200\n"
+                          << "[cheats.scaling]\nmonster_level_scaling = 75\n"
                           << "[audio.volume]\nvolume = 0.75\n";
     Settings loaded = ReadSettings(compat);
     CHECK(loaded.internal_res == 4U && loaded.texture_scale == 2 &&
-          loaded.cheats.exp_multiplier == 4 && std::abs(loaded.volume - 0.75F) < 0.01F);
+          loaded.cheats.leveling_speed == 200 && loaded.cheats.monster_level_scaling == 75 &&
+          std::abs(loaded.volume - 0.75F) < 0.01F);
     loaded.volume = 0.5F;
     CHECK(SaveSettings(compat, loaded));
     const Settings saved = ReadSettings(compat);
-    CHECK(saved.internal_res == 4U && saved.cheats.exp_multiplier == 4 &&
-          std::abs(saved.volume - 0.5F) < 0.01F);
+    CHECK(saved.internal_res == 4U && saved.cheats.leveling_speed == 200 &&
+          saved.cheats.monster_level_scaling == 75 && std::abs(saved.volume - 0.5F) < 0.01F);
+
+    const fs::path legacy = folder / "legacy_drop.toml";
+    std::ofstream(legacy) << "schema_version = 2\n"
+                          << "[cheats.rewards]\nexp_multiplier = 4\n"
+                          << "[cheats.scaling]\narea_exp_scaling = 75\n";
+    CHECK(ReadSettings(legacy).cheats == Settings{}.cheats);
+    const std::string legacy_text = ReadTestText(legacy);
+    CHECK(legacy_text.find("exp_multiplier") == std::string::npos &&
+          legacy_text.find("area_exp_scaling") == std::string::npos);
 }
 
 void TestCardWriteReportsTheCommit(const fs::path& dir)
@@ -1474,13 +1485,12 @@ void CheckGameplayRules(const fs::path& folder)
         CHECK(untouched.rng_mode == machine::RngMode::Original);
     }
     ReplayHeader replay_scaling;
-    CHECK(ParseReplayHeader("leveling=125 monster_scaling=50 area_exp=75", replay_scaling));
+    CHECK(ParseReplayHeader("leveling=125 monster_scaling=50", replay_scaling));
     Settings replay_settings{};
     Options replay_options{};
     ApplyReplayHeader(replay_scaling, replay_options, replay_settings);
     CHECK(replay_settings.cheats.leveling_speed == 125 &&
-          replay_settings.cheats.monster_level_scaling == 50 &&
-          replay_settings.cheats.area_exp_scaling == 75);
+          replay_settings.cheats.monster_level_scaling == 50);
 
     ReplayHeader replay;
     CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
@@ -2773,7 +2783,7 @@ struct CheatHookSpy
     bool fast_run = false;
     int restore = 0;
     int zenny_req = 0;
-    int exp = 0;
+    int leveling = 0;
     int zenny = 0;
     int drop = 0;
     int item = 0;
@@ -2796,7 +2806,7 @@ constexpr machine::Gameplay kSpyGameplay{
         spy.fast_run = frame.fast_run;
         spy.restore += frame.restore_party ? 1 : 0;
         spy.zenny_req += frame.max_currency ? 1 : 0;
-        spy.exp = frame.experience_multiplier;
+        spy.leveling = frame.leveling_speed;
         spy.zenny = frame.currency_multiplier;
         spy.drop = frame.drop_rate_multiplier;
         spy.item = frame.item_multiplier;
@@ -2860,8 +2870,7 @@ void CheckFastRunSpeedSettings()
 void CheckAreaScalingSettings()
 {
     Settings s{};
-    CHECK(s.cheats.leveling_speed == 150 && s.cheats.monster_level_scaling == 0 &&
-          s.cheats.area_exp_scaling == 0);
+    CHECK(s.cheats.leveling_speed == 150 && s.cheats.monster_level_scaling == 0);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=999"));
@@ -2872,26 +2881,21 @@ void CheckAreaScalingSettings()
     CHECK(s.cheats.monster_level_scaling == 100);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=999"));
     CHECK(s.cheats.monster_level_scaling == 200);
-    CHECK(ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
-    CHECK(s.cheats.area_exp_scaling == 75);
-    CHECK(ApplySettingAssignment(s, "cheats.area_exp_scaling=-5"));
-    CHECK(s.cheats.area_exp_scaling == 0);
+    CHECK(!ApplySettingAssignment(s, "cheats.exp_multiplier=2"));
+    CHECK(!ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
 
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.leveling_speed == 150 && modern.cheats.monster_level_scaling == 0 &&
-          modern.cheats.area_exp_scaling == 0);
+    CHECK(modern.cheats.leveling_speed == 150 && modern.cheats.monster_level_scaling == 0);
 
     Settings independent{};
     independent.cheats.leveling_speed = 200;
     independent.cheats.monster_level_scaling = 75;
-    independent.cheats.area_exp_scaling = 50;
     ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Modern));
     ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Vanilla));
     ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Hardcore));
     CHECK(independent.cheats.leveling_speed == 200 &&
-          independent.cheats.monster_level_scaling == 75 &&
-          independent.cheats.area_exp_scaling == 50);
+          independent.cheats.monster_level_scaling == 75);
 }
 
 void CheckCheatFeatureHooks()
@@ -2910,7 +2914,7 @@ void CheckCheatFeatureHooks()
     s.message_speed = kInstantMessageSpeed;
     s.cheats = CheatSettings{.no_random_encounters = true,
                              .fast_run = true,
-                             .exp_multiplier = 101,
+                             .leveling_speed = 999,
                              .zenny_multiplier = 3,
                              .drop_rate_multiplier = 0,
                              .item_multiplier = 4};
@@ -2926,7 +2930,7 @@ void CheckCheatFeatureHooks()
         FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
     CHECK(spy.no_enc && spy.fast_run && spy.restore == 1 && spy.zenny_req == 1 &&
           spy.story_on == 1);
-    CHECK(spy.exp == kMaxCheatMultiplier && spy.zenny == 3 && spy.drop == kMinCheatMultiplier &&
+    CHECK(spy.leveling == 300 && spy.zenny == 3 && spy.drop == kMinCheatMultiplier &&
           spy.item == 4);
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
@@ -3142,7 +3146,7 @@ void CheckGameplayPresets()
 
     Settings custom{};
     ApplyGameplayPreset(custom, static_cast<int>(GameplayPreset::Modern));
-    custom.cheats.exp_multiplier = 2;
+    custom.cheats.zenny_multiplier = 2;
     CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
 
     Settings untouched{};
@@ -3506,7 +3510,7 @@ void CheckHardenedSettingsBounds()
     fs::create_directories(folder);
     const fs::path path = folder / "bounds.toml";
     std::ofstream(path) << "[window]\nwidth = 999999\nheight = 999999\n"
-                        << "[cheats]\nexp_multiplier = 9223372036854775000\n"
+                        << "[cheats]\nleveling_speed = 9223372036854775000\n"
                         << "[audio]\nvolume = nan\n"
                         << "[saves]\ncard1 = \"../escape\"\n";
     const Settings loaded = ReadSettings(path);

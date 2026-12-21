@@ -12,7 +12,6 @@ extern "C"
 
     typedef struct RewardOptions
     {
-        int32_t exp_multiplier;
         int32_t leveling_speed;
         int32_t zenny_multiplier;
         int32_t drop_rate_multiplier;
@@ -36,7 +35,6 @@ extern "C"
         int32_t crit_agi_scaling;
         int32_t turn_speed_scaling;
         int32_t monster_level_scaling;
-        int32_t area_exp_scaling;
         int32_t field_step_regen;
         int32_t ap_cost_percent;
         int32_t dragon_ap_percent;

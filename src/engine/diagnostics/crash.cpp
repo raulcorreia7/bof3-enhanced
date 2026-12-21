@@ -215,7 +215,7 @@ void AppendSpeedValue(FixedWriter& w, bool unthrottled, bool ff_active, bool ff_
     w.Put("x)");
 }
 
-void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, bool fast_run, int exp_mult,
+void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, bool fast_run, int leveling_speed,
                        int zenny_mult, int drop_mult, int item_mult) noexcept
 {
     if (vanilla)
@@ -223,7 +223,7 @@ void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, bool fast_run,
         w.Put("disabled (vanilla)");
         return;
     }
-    if (!no_enc && !fast_run && exp_mult == 1 && zenny_mult == 1 && drop_mult == 1 &&
+    if (!no_enc && !fast_run && leveling_speed == 100 && zenny_mult == 1 && drop_mult == 1 &&
         item_mult == 1)
     {
         w.Put("none");
@@ -235,8 +235,8 @@ void AppendCheatsValue(FixedWriter& w, bool vanilla, bool no_enc, bool fast_run,
     {
         w.Put(", fast_run=true");
     }
-    w.PutNumField(", exp=", exp_mult);
-    w.PutNumField("x, zenny=", zenny_mult);
+    w.PutNumField(", leveling=", leveling_speed);
+    w.PutNumField("%, zenny=", zenny_mult);
     w.PutNumField("x, drop=", drop_mult);
     w.PutNumField("x, item=", item_mult);
     w.Put("x");
@@ -580,7 +580,7 @@ void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) no
     m_ff_speed.store(settings.fast_forward_speed, std::memory_order_relaxed);
     m_cheat_no_encounters.store(settings.cheat_no_encounters, std::memory_order_relaxed);
     m_cheat_fast_run.store(settings.cheat_fast_run, std::memory_order_relaxed);
-    m_cheat_exp_mult.store(settings.cheat_exp_mult, std::memory_order_relaxed);
+    m_cheat_leveling_speed.store(settings.cheat_leveling_speed, std::memory_order_relaxed);
     m_cheat_zenny_mult.store(settings.cheat_zenny_mult, std::memory_order_relaxed);
     m_cheat_drop_mult.store(settings.cheat_drop_mult, std::memory_order_relaxed);
     m_cheat_item_mult.store(settings.cheat_item_mult, std::memory_order_release);
@@ -778,7 +778,7 @@ void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const 
     AppendCheatsValue(w, m_vanilla.load(std::memory_order_relaxed),
                       m_cheat_no_encounters.load(std::memory_order_relaxed),
                       m_cheat_fast_run.load(std::memory_order_relaxed),
-                      m_cheat_exp_mult.load(std::memory_order_relaxed),
+                      m_cheat_leveling_speed.load(std::memory_order_relaxed),
                       m_cheat_zenny_mult.load(std::memory_order_relaxed),
                       m_cheat_drop_mult.load(std::memory_order_relaxed),
                       m_cheat_item_mult.load(std::memory_order_relaxed));
