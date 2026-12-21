@@ -607,30 +607,41 @@ bool IsAllowedUpdateUrl(std::string_view url, bool custom_source) noexcept
                          : platform::net::IsAllowedReleaseUrl(url);
 }
 
-bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource& out,
-                         std::string& error)
+namespace
 {
-    out = {};
-    error.clear();
-    const std::string repository = config.repository.empty() ? std::string(kDefaultUpdateRepository)
-                                                             : TrimSourceText(config.repository);
+[[nodiscard]] bool ResolveUpdateRepository(const UpdateSourceConfig& config,
+                                           std::string& repository, std::string& error)
+{
+    repository = config.repository.empty() ? std::string(kDefaultUpdateRepository)
+                                           : TrimSourceText(config.repository);
     if (!ValidRepository(repository))
     {
         error =
             std::format(R"(update repository "{}" is not a valid owner/name value)", repository);
         return false;
     }
-    std::string channel = config.channel.empty() ? std::string(kDefaultUpdateChannel)
-                                                 : TrimSourceText(config.channel);
+    return true;
+}
+
+[[nodiscard]] bool ResolveUpdateChannel(const UpdateSourceConfig& config, std::string& channel,
+                                        std::string& error)
+{
+    channel = config.channel.empty() ? std::string(kDefaultUpdateChannel)
+                                     : TrimSourceText(config.channel);
     channel = core::LowerAscii(channel);
     if (channel != "stable" && channel != "prerelease")
     {
         error = std::format(R"(update channel "{}" must be "stable" or "prerelease")", channel);
         return false;
     }
+    return true;
+}
+
+[[nodiscard]] bool ResolveUpdateTarget(const UpdateSourceConfig& config, std::string& target,
+                                       std::string& error)
+{
     const std::string configured_target =
         config.target.empty() ? std::string(kDefaultUpdateTarget) : TrimSourceText(config.target);
-    std::string target;
     if (core::LowerAscii(configured_target) == "auto")
     {
         target = UpdateTargetTriple();
@@ -657,14 +668,20 @@ bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource&
         error = "this platform has no release archive target";
         return false;
     }
-    const std::string default_feed = DefaultFeedUrl(repository, channel);
-    const std::string default_base = DefaultDownloadBase(repository);
-    std::string feed_url = TrimSourceText(config.feed_url);
+    return true;
+}
+
+[[nodiscard]] bool ResolveUpdateUrls(const UpdateSourceConfig& config,
+                                     const std::string& default_feed,
+                                     const std::string& default_base, std::string& feed_url,
+                                     std::string& download_base, std::string& error)
+{
+    feed_url = TrimSourceText(config.feed_url);
     if (feed_url.empty())
     {
         feed_url = default_feed;
     }
-    std::string download_base = TrimSourceText(config.download_base);
+    download_base = TrimSourceText(config.download_base);
     if (download_base.empty())
     {
         download_base = default_base;
@@ -678,9 +695,13 @@ bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource&
     {
         download_base.push_back('/');
     }
-    const bool custom = repository != kDefaultUpdateRepository ||
-                        channel != kDefaultUpdateChannel || feed_url != default_feed ||
-                        download_base != default_base;
+    return true;
+}
+
+[[nodiscard]] bool ValidateUpdateSourcePolicy(const UpdateSourceConfig& config, bool custom,
+                                              std::string_view feed_url,
+                                              std::string_view download_base, std::string& error)
+{
     if (custom && !config.allow_custom)
     {
         error = "custom update sources require updates.allow_custom_source = true";
@@ -698,11 +719,44 @@ bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource&
                        : "update download base is outside the GitHub release allowlist";
         return false;
     }
-    out.repository = repository;
-    out.channel = channel;
-    out.target = target;
-    out.feed_url = feed_url;
-    out.download_base = download_base;
+    return true;
+}
+} // namespace
+
+bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource& out,
+                         std::string& error)
+{
+    out = {};
+    error.clear();
+    std::string repository;
+    std::string channel;
+    std::string target;
+    if (!ResolveUpdateRepository(config, repository, error) ||
+        !ResolveUpdateChannel(config, channel, error) ||
+        !ResolveUpdateTarget(config, target, error))
+    {
+        return false;
+    }
+    const std::string default_feed = DefaultFeedUrl(repository, channel);
+    const std::string default_base = DefaultDownloadBase(repository);
+    std::string feed_url;
+    std::string download_base;
+    if (!ResolveUpdateUrls(config, default_feed, default_base, feed_url, download_base, error))
+    {
+        return false;
+    }
+    const bool custom = repository != kDefaultUpdateRepository ||
+                        channel != kDefaultUpdateChannel || feed_url != default_feed ||
+                        download_base != default_base;
+    if (!ValidateUpdateSourcePolicy(config, custom, feed_url, download_base, error))
+    {
+        return false;
+    }
+    out.repository = std::move(repository);
+    out.channel = std::move(channel);
+    out.target = std::move(target);
+    out.feed_url = std::move(feed_url);
+    out.download_base = std::move(download_base);
     out.custom = custom;
     return true;
 }
@@ -964,67 +1018,97 @@ UpdateDownload DownloadUpdate(const UpdateCheck& check, const std::filesystem::p
                                      MakeUpdateFetcher(check.custom_source));
 }
 
+namespace
+{
+UpdateStaged StageFailure(const UpdateCheck& check, const UpdateProgressFn& progress,
+                          std::string message, const std::filesystem::path& staged_dir = {})
+{
+    if (!staged_dir.empty())
+    {
+        core::RemoveDirectoryQuietly(staged_dir);
+    }
+    if (progress)
+    {
+        progress(UpdatePhase::Failed);
+    }
+    return UpdateStaged{.ok = false,
+                        .version = check.latest_version,
+                        .work_dir = {},
+                        .archive_path = {},
+                        .payload_dir = {},
+                        .message = std::move(message)};
+}
+
+void ReportUpdatePhase(const UpdateProgressFn& progress, UpdatePhase phase)
+{
+    if (progress)
+    {
+        progress(phase);
+    }
+}
+
+[[nodiscard]] std::optional<std::filesystem::path>
+CreateUpdateStagingDirectory(const std::filesystem::path& work_root, std::string& error)
+{
+    std::filesystem::path staged_dir;
+    if (!core::CreateUniqueDirectory(work_root, "bof3-update-", staged_dir, &error))
+    {
+        if (error.empty())
+        {
+            error = "could not create the update staging folder";
+        }
+        return std::nullopt;
+    }
+    return staged_dir;
+}
+
+UpdateStaged StagedUpdateSuccess(const UpdateCheck& check, const std::filesystem::path& staged_dir,
+                                 const std::filesystem::path& archive_path,
+                                 const std::filesystem::path& payload_dir)
+{
+    return UpdateStaged{.ok = true,
+                        .version = check.latest_version,
+                        .work_dir = staged_dir,
+                        .archive_path = archive_path,
+                        .payload_dir = payload_dir,
+                        .message = std::format("Update {} staged", check.latest_version)};
+}
+} // namespace
+
 UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& work_root,
                          const UpdateFetchFn& fetch, const UpdateProgressFn& progress)
 {
     const UpdateFetchFn active_fetch = fetch ? fetch : MakeUpdateFetcher(check.custom_source);
-    auto fail = [&](std::string message, const std::filesystem::path& staged_dir = {})
-    {
-        if (!staged_dir.empty())
-        {
-            core::RemoveDirectoryQuietly(staged_dir);
-        }
-        if (progress)
-        {
-            progress(UpdatePhase::Failed);
-        }
-        return UpdateStaged{.ok = false,
-                            .version = check.latest_version,
-                            .work_dir = {},
-                            .archive_path = {},
-                            .payload_dir = {},
-                            .message = std::move(message)};
-    };
     if (!check.update_available)
     {
-        return fail(check.ok ? "already up to date" : "update check did not succeed");
+        return StageFailure(check, progress,
+                            check.ok ? "already up to date" : "update check did not succeed");
     }
     if (work_root.empty())
     {
-        return fail("no update staging directory");
+        return StageFailure(check, progress, "no update staging directory");
     }
-    std::filesystem::path staged_dir;
     std::string dir_error;
-    if (!core::CreateUniqueDirectory(work_root, "bof3-update-", staged_dir, &dir_error))
+    const auto staged_dir = CreateUpdateStagingDirectory(work_root, dir_error);
+    if (!staged_dir)
     {
-        return fail(dir_error.empty() ? "could not create the update staging folder" : dir_error);
+        return StageFailure(check, progress, std::move(dir_error));
     }
     const UpdateDownload download =
-        DownloadUpdateImpl(check, staged_dir, true, active_fetch, progress);
+        DownloadUpdateImpl(check, *staged_dir, true, active_fetch, progress);
     if (!download.ok)
     {
-        return fail(download.message, staged_dir);
+        return StageFailure(check, progress, download.message, *staged_dir);
     }
-    if (progress)
-    {
-        progress(UpdatePhase::Extracting);
-    }
-    const std::filesystem::path extract_dir = staged_dir / "extracted";
-    UpdateExtractResult extracted = ExtractUpdateArchive(download.path, extract_dir);
+    ReportUpdatePhase(progress, UpdatePhase::Extracting);
+    const std::filesystem::path extract_dir = *staged_dir / "extracted";
+    const UpdateExtractResult extracted = ExtractUpdateArchive(download.path, extract_dir);
     if (!extracted.ok)
     {
-        return fail(extracted.message, staged_dir);
+        return StageFailure(check, progress, extracted.message, *staged_dir);
     }
-    if (progress)
-    {
-        progress(UpdatePhase::Ready);
-    }
-    return UpdateStaged{.ok = true,
-                        .version = check.latest_version,
-                        .work_dir = staged_dir,
-                        .archive_path = download.path,
-                        .payload_dir = extracted.payload_dir,
-                        .message = std::format("Update {} staged", check.latest_version)};
+    ReportUpdatePhase(progress, UpdatePhase::Ready);
+    return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir);
 }
 
 } // namespace engine

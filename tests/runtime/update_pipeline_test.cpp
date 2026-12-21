@@ -9,14 +9,11 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
 #include <filesystem>
 #include <format>
-#include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -800,9 +797,9 @@ TEST_CASE("update_pipeline: configurable update sources")
         CHECK(rejected(bad));
     }
     const std::string current_target = engine::UpdateTargetTriple();
-    const std::array<std::string_view, 5> kTargets = {"linux-x64", "linux-arm64", "macos-x64",
-                                                      "macos-arm64", "windows-x64"};
-    for (const std::string_view candidate : kTargets)
+    const std::array<std::string_view, 5> targets = {"linux-x64", "linux-arm64", "macos-x64",
+                                                     "macos-arm64", "windows-x64"};
+    for (const std::string_view candidate : targets)
     {
         if (candidate != current_target)
         {
@@ -1041,7 +1038,6 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
 
 TEST_CASE("content: registry manifest validation and source policy")
 {
-    const std::string sha(64U, 'a');
     const std::string valid = R"(version = 1
 [[entries]]
 id = "pack"

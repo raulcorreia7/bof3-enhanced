@@ -3,11 +3,22 @@
 #include "base/fs.h"
 
 #include <charconv>
+#include <cstdint>
+#include <filesystem>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace launcher
 {
+namespace
+{
+
+constexpr std::int64_t kMillisecondsPerSecond = 1000;
+constexpr std::int64_t kCountdownRoundingMs = kMillisecondsPerSecond - 1;
+
+} // namespace
 
 Page PageForPhase(Phase phase) noexcept
 {
@@ -104,7 +115,7 @@ bool AutoContinueElapsed(int timeout_seconds, std::int64_t elapsed_ms) noexcept
     {
         return false;
     }
-    return elapsed_ms >= static_cast<std::int64_t>(timeout_seconds) * 1000;
+    return elapsed_ms >= static_cast<std::int64_t>(timeout_seconds) * kMillisecondsPerSecond;
 }
 
 int CountdownSeconds(int timeout_seconds, std::int64_t elapsed_ms) noexcept
@@ -113,13 +124,14 @@ int CountdownSeconds(int timeout_seconds, std::int64_t elapsed_ms) noexcept
     {
         return 0;
     }
-    const std::int64_t total_ms = static_cast<std::int64_t>(timeout_seconds) * 1000;
+    const std::int64_t total_ms =
+        static_cast<std::int64_t>(timeout_seconds) * kMillisecondsPerSecond;
     const std::int64_t remaining_ms = total_ms - elapsed_ms;
     if (remaining_ms <= 0)
     {
         return 0;
     }
-    return static_cast<int>((remaining_ms + 999) / 1000);
+    return static_cast<int>((remaining_ms + kCountdownRoundingMs) / kMillisecondsPerSecond);
 }
 
 namespace

@@ -20,7 +20,7 @@
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/prompts.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>

@@ -4,9 +4,14 @@
 #include "launcher/state.h"
 #include "launcher/ui/card.h"
 #include "ui/toolkit/backend.h"
+#include "ui/toolkit/canvas.h"
+#include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/theme.h"
+#include "updater/content.h"
+#include "updater/update.h"
+#include <SDL3/SDL_process.h>
 #include <picosha2.h>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -17,10 +22,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <ios>
 #include <iterator>
-#include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -33,10 +39,10 @@ namespace theme = engine::theme;
 
 std::filesystem::path MakeTempDir(std::string_view name)
 {
-    static std::atomic<unsigned> counter{0U};
+    static std::atomic<unsigned> s_counter{0U};
     const auto path = std::filesystem::temp_directory_path() /
                       std::format("bof3_launcher_test_{}_{}", name,
-                                  counter.fetch_add(1U, std::memory_order_relaxed));
+                                  s_counter.fetch_add(1U, std::memory_order_relaxed));
     std::error_code ec;
     std::filesystem::remove_all(path, ec);
     std::filesystem::create_directories(path);
@@ -96,7 +102,7 @@ ui::Rect ProbeRect(const ui::Probe& probe, std::string_view name)
     return {};
 }
 
-void CheckCardLayout(const std::string& tag, ui::Vec2 size, launcher::CardModel model,
+void CheckCardLayout(const std::string& tag, ui::Vec2 size, const launcher::CardModel& model,
                      const launcher::Strings& strings = {})
 {
     ui::Backend backend;
@@ -140,6 +146,24 @@ void CheckCardLayout(const std::string& tag, ui::Vec2 size, launcher::CardModel 
         CHECK(area.Inside(card));
     }
     backend.Shutdown();
+}
+
+bool CreateTarArchive(const std::filesystem::path& archive,
+                      const std::filesystem::path& payload_root)
+{
+    const std::string archive_text = archive.string();
+    const std::string payload_text = payload_root.string();
+    const std::array<const char*, 7> args{
+        "tar", "-czf", archive_text.c_str(), "-C", payload_text.c_str(), "pkg", nullptr};
+    SDL_Process* process = SDL_CreateProcess(args.data(), false);
+    if (process == nullptr)
+    {
+        return false;
+    }
+    int exit_code = -1;
+    const bool exited = SDL_WaitProcess(process, true, &exit_code);
+    SDL_DestroyProcess(process);
+    return exited && exit_code == 0;
 }
 
 } // namespace
@@ -295,9 +319,7 @@ TEST_CASE("launcher: end-to-end check, download, verify, stage and apply")
     const std::string target = engine::UpdateTargetTriple();
     const std::string asset = engine::ReleaseAssetName("9.9.9", target);
     const std::filesystem::path archive = root / asset;
-    const std::string tar_cmd =
-        std::format("tar -czf '{}' -C '{}' pkg", archive.string(), payload_root.string());
-    CHECK(std::system(tar_cmd.c_str()) == 0);
+    CHECK(CreateTarArchive(archive, payload_root));
     const std::string digest = Sha256File(archive);
     const std::uintmax_t archive_size = std::filesystem::file_size(archive);
 
@@ -327,7 +349,7 @@ TEST_CASE("launcher: end-to-end check, download, verify, stage and apply")
     const char* previous_curl = std::getenv("BOF3_CURL");
     const std::string saved_curl = previous_curl != nullptr ? previous_curl : "";
     const bool had_curl = previous_curl != nullptr;
-    CHECK(setenv("BOF3_CURL", fake.c_str(), 1) == 0);
+    CHECK(SDL_setenv_unsafe("BOF3_CURL", fake.c_str(), 1) == 0);
 
     launcher::Invocation invocation;
     invocation.install_dir = install;
@@ -368,7 +390,7 @@ TEST_CASE("launcher: end-to-end check, download, verify, stage and apply")
     WriteText(offline_fake, "#!/bin/sh\nexit 1\n");
     std::filesystem::permissions(offline_fake, std::filesystem::perms::owner_all,
                                  std::filesystem::perm_options::replace);
-    CHECK(setenv("BOF3_CURL", offline_fake.c_str(), 1) == 0);
+    CHECK(SDL_setenv_unsafe("BOF3_CURL", offline_fake.c_str(), 1) == 0);
     launcher::Invocation offline_invocation = invocation;
     offline_invocation.settings_file = root / "offline" / "bof3.toml";
     offline_invocation.settings.config_file = offline_invocation.settings_file;
@@ -380,11 +402,11 @@ TEST_CASE("launcher: end-to-end check, download, verify, stage and apply")
 
     if (had_curl)
     {
-        (void)setenv("BOF3_CURL", saved_curl.c_str(), 1);
+        (void)SDL_setenv_unsafe("BOF3_CURL", saved_curl.c_str(), 1);
     }
     else
     {
-        (void)unsetenv("BOF3_CURL");
+        (void)SDL_unsetenv_unsafe("BOF3_CURL");
     }
     std::filesystem::remove_all(root);
 }
@@ -430,7 +452,7 @@ target = "mods/content.pk4"
     const char* previous_curl = std::getenv("BOF3_CURL");
     const std::string saved_curl = previous_curl != nullptr ? previous_curl : "";
     const bool had_curl = previous_curl != nullptr;
-    CHECK(setenv("BOF3_CURL", fake.c_str(), 1) == 0);
+    CHECK(SDL_setenv_unsafe("BOF3_CURL", fake.c_str(), 1) == 0);
 
     launcher::Invocation invocation;
     invocation.install_dir = install;
@@ -506,11 +528,11 @@ target = "mods/content.pk4"
 
     if (had_curl)
     {
-        (void)setenv("BOF3_CURL", saved_curl.c_str(), 1);
+        (void)SDL_setenv_unsafe("BOF3_CURL", saved_curl.c_str(), 1);
     }
     else
     {
-        (void)unsetenv("BOF3_CURL");
+        (void)SDL_unsetenv_unsafe("BOF3_CURL");
     }
     std::filesystem::remove_all(root);
 }

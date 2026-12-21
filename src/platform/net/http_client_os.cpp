@@ -259,6 +259,7 @@ struct WinHttpHandle
 }
 #else
 constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
+constexpr std::size_t kCurlArgCount = 15U;
 
 [[nodiscard]] HttpResult ReadCurlStream(SDL_IOStream* stream, std::size_t max_bytes)
 {
@@ -479,6 +480,30 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     return candidates;
 }
 
+[[nodiscard]] std::array<const char*, kCurlArgCount> MakeCurlArgv(const std::string& curl_exe,
+                                                                  const std::string& max_time_str,
+                                                                  const std::string& max_size_str,
+                                                                  const std::string& url_str)
+{
+    return {
+        curl_exe.c_str(),
+        "--silent",
+        "--show-error",
+        "--include",
+        "--proto",
+        "=https",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        max_time_str.c_str(),
+        "--max-filesize",
+        max_size_str.c_str(),
+        "--",
+        url_str.c_str(),
+        nullptr,
+    };
+}
+
 [[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
                                          std::string& redirect_out)
 {
@@ -489,23 +514,8 @@ constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
     std::string last_error = "curl was not found; install curl or set BOF3_CURL";
     for (const std::string& curl_exe : CurlExecutableCandidates())
     {
-        const std::array<const char*, 15> argv = {
-            curl_exe.c_str(),
-            "--silent",
-            "--show-error",
-            "--include",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            max_time_str.c_str(),
-            "--max-filesize",
-            max_size_str.c_str(),
-            "--",
-            url_str.c_str(),
-            nullptr,
-        };
+        const std::array<const char*, kCurlArgCount> argv =
+            MakeCurlArgv(curl_exe, max_time_str, max_size_str, url_str);
         const SDL_PropertiesID props = SDL_CreateProperties();
         if (props == 0U)
         {

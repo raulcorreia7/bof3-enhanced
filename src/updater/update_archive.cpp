@@ -756,28 +756,83 @@ std::optional<std::filesystem::path> FindContentRoot(const std::filesystem::path
     return top.front();
 }
 
-UpdateExtractResult ExtractArchiveImpl(const std::filesystem::path& archive_path,
-                                       const std::filesystem::path& dest_dir, bool for_game_install)
+enum class ArchiveFormat : std::uint8_t
 {
-    if (archive_path.empty() || dest_dir.empty())
-    {
-        return ExtractFailure(for_game_install ? "no update archive or extraction directory"
-                                               : "no content archive or extraction directory");
-    }
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(archive_path, ec))
-    {
-        return ExtractFailure(for_game_install ? "update archive is missing"
-                                               : "content archive is missing");
-    }
+    Unknown,
+    Zip,
+    TarGzip,
+};
+
+[[nodiscard]] ArchiveFormat DetectArchiveFormat(const std::filesystem::path& archive_path)
+{
     const std::string archive_name = archive_path.filename().string();
     std::string lower_name;
     lower_name.reserve(archive_name.size());
     std::ranges::transform(archive_name, std::back_inserter(lower_name),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    const bool is_zip = lower_name.ends_with(".zip");
-    const bool is_tar_gz = lower_name.ends_with(".tar.gz") || lower_name.ends_with(".tgz");
-    if (!is_zip && !is_tar_gz)
+    if (lower_name.ends_with(".zip"))
+    {
+        return ArchiveFormat::Zip;
+    }
+    if (lower_name.ends_with(".tar.gz") || lower_name.ends_with(".tgz"))
+    {
+        return ArchiveFormat::TarGzip;
+    }
+    return ArchiveFormat::Unknown;
+}
+
+[[nodiscard]] std::string ExtractionInputError(bool for_game_install)
+{
+    return for_game_install ? "no update archive or extraction directory"
+                            : "no content archive or extraction directory";
+}
+
+[[nodiscard]] std::string ExtractionMissingError(bool for_game_install)
+{
+    return for_game_install ? "update archive is missing" : "content archive is missing";
+}
+
+void RemoveExtractionDirectory(const std::filesystem::path& dest_dir)
+{
+    std::error_code ec;
+    std::filesystem::remove_all(dest_dir, ec);
+}
+
+UpdateExtractResult FinalizeExtractedArchive(const std::filesystem::path& dest_dir,
+                                             bool for_game_install)
+{
+    if (for_game_install)
+    {
+        const auto root = FindPayloadRoot(dest_dir);
+        if (!root)
+        {
+            RemoveExtractionDirectory(dest_dir);
+            return ExtractFailure("update archive does not contain a valid bof3-enhanced install");
+        }
+        return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
+    }
+    if (const auto root = FindContentRoot(dest_dir))
+    {
+        return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
+    }
+    RemoveExtractionDirectory(dest_dir);
+    return ExtractFailure("content archive extraction failed");
+}
+
+UpdateExtractResult ExtractArchiveImpl(const std::filesystem::path& archive_path,
+                                       const std::filesystem::path& dest_dir, bool for_game_install)
+{
+    if (archive_path.empty() || dest_dir.empty())
+    {
+        return ExtractFailure(ExtractionInputError(for_game_install));
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(archive_path, ec))
+    {
+        return ExtractFailure(ExtractionMissingError(for_game_install));
+    }
+    const ArchiveFormat format = DetectArchiveFormat(archive_path);
+    if (format == ArchiveFormat::Unknown)
     {
         return ExtractFailure("unsupported update archive format");
     }
@@ -788,30 +843,16 @@ UpdateExtractResult ExtractArchiveImpl(const std::filesystem::path& archive_path
         return ExtractFailure("could not create update extraction directory");
     }
     std::string error;
-    const bool extracted = is_zip ? ExtractZip(archive_path, dest_dir, error)
-                                  : ExtractTarGzip(archive_path, dest_dir, error);
+    const bool extracted = format == ArchiveFormat::Zip
+                               ? ExtractZip(archive_path, dest_dir, error)
+                               : ExtractTarGzip(archive_path, dest_dir, error);
     if (!extracted)
     {
-        std::filesystem::remove_all(dest_dir, ec);
+        RemoveExtractionDirectory(dest_dir);
         return ExtractFailure(error.empty() ? "could not extract update archive"
                                             : std::move(error));
     }
-    if (for_game_install)
-    {
-        const auto root = FindPayloadRoot(dest_dir);
-        if (!root)
-        {
-            std::filesystem::remove_all(dest_dir, ec);
-            return ExtractFailure("update archive does not contain a valid bof3-enhanced install");
-        }
-        return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
-    }
-    if (const auto root = FindContentRoot(dest_dir))
-    {
-        return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
-    }
-    std::filesystem::remove_all(dest_dir, ec);
-    return ExtractFailure("content archive extraction failed");
+    return FinalizeExtractedArchive(dest_dir, for_game_install);
 }
 } // namespace
 
