@@ -26,7 +26,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 5
     outputs:
@@ -76,7 +76,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 10
     steps:
@@ -92,7 +92,7 @@ jobs:
       - name: Format, changelog, Python, and architecture checks
         run: |
           if [ "${{ runner.environment }}" != "self-hosted" ]; then
-            make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@20.1.8"
+            make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@23.1.8"
           else
             make format CHECK=1
           fi
@@ -121,7 +121,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 25
     env:
@@ -144,10 +144,12 @@ jobs:
         if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y ninja-build ccache cmake gcc-15 g++-15 python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+          echo "CC=gcc-15" >> "$GITHUB_ENV"
+          echo "CXX=g++-15" >> "$GITHUB_ENV"
       - id: ccache
         if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -202,7 +204,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 20
     strategy:
@@ -252,7 +254,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 5
     steps:
@@ -279,7 +281,7 @@ jobs:
         include:
           # Keep the release runtime at baseline x86-64.
           - {check: release, os: ubuntu-24.04}
-          # Clang 18 with libstdc++ 13 lacks std::expected on the GitHub-hosted fallback.
+          # Clang 22 with current libstdc++ supports std::expected on the GitHub-hosted fallback.
           - {check: clang, os: ubuntu-26.04}
     runs-on: >-
       ${{
@@ -311,10 +313,23 @@ jobs:
         if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake clang python3-yaml zlib1g-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
-            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+          pkgs=(ninja-build ccache cmake python3-yaml zlib1g-dev
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev
+            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
+            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers)
+          if [ "${{ matrix.check }}" = clang ]; then
+            pkgs+=(clang-22 lld-22)
+          else
+            pkgs+=(gcc-14 g++-14)
+          fi
+          sudo apt-get install -y "${pkgs[@]}"
+          if [ "${{ matrix.check }}" = clang ]; then
+            sudo ln -sfn /usr/bin/clang-22 /usr/local/bin/clang
+            sudo ln -sfn /usr/bin/clang++-22 /usr/local/bin/clang++
+          else
+            echo "CC=gcc-14" >> "$GITHUB_ENV"
+            echo "CXX=g++-14" >> "$GITHUB_ENV"
+          fi
       - id: ccache
         if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -360,7 +375,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 30
     env:
@@ -385,10 +400,12 @@ jobs:
         if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y ninja-build ccache cmake gcc-15 g++-15 python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+          echo "CC=gcc-15" >> "$GITHUB_ENV"
+          echo "CXX=g++-15" >> "$GITHUB_ENV"
       - id: ccache
         if: runner.environment != 'self-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -427,15 +444,7 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_ARM64_RUNNER
-        || 'ubuntu-24.04-arm'
-      }}
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -454,10 +463,12 @@ jobs:
         if: runner.environment != 'self-hosted'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
+          sudo apt-get install -y ninja-build ccache cmake gcc-15 g++-15 python3-yaml zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+          echo "CC=gcc-15" >> "$GITHUB_ENV"
+          echo "CXX=g++-15" >> "$GITHUB_ENV"
       - name: Configure, build, and test (linux-arm64-release, BOF3_GAME=ON)
         run: |
           cmake --preset linux-arm64-release -DBOF3_GAME=ON -DBOF3_PK4=ON
@@ -615,7 +626,7 @@ jobs:
           && !(github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name != github.repository))
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 5
     steps:

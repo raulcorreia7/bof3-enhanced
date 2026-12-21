@@ -187,7 +187,7 @@ TEST_CASE("Field mounts permit cell and material edits but keep section offsets 
     for (auto at : {0U, 4U, 20U, 93U, 114U, 124U, 147U})
     {
         auto bad = map;
-        bad[at] ^= 1;
+        bad[static_cast<std::size_t>(at)] ^= 1;
         CHECK_FALSE(disc.Valid(0, bad));
     }
     map[84] = 0x56;
@@ -243,7 +243,7 @@ TEST_CASE("Malformed area script layouts cannot grant a step edit")
     for (const auto at : {0U, 4U, 8U, 10U, 12U, 14U, 15U, 22U, 24U, 26U, 36U})
     {
         auto source = Animations();
-        source[at] = 0xFF;
+        source[static_cast<std::size_t>(at)] = 0xFF;
         auto edit = source;
         edit[16] = 3;
         CHECK_FALSE(game::ValidateFieldAnimations(source, edit));
@@ -292,7 +292,7 @@ TEST_CASE("Scene material changes keep palette selectors local and preserve scri
     for (auto at : {0U, 4U, 6U, 8U, 9U, 10U, 11U})
     {
         auto invalid = scenes;
-        invalid[at] = 0xFF;
+        invalid[static_cast<std::size_t>(at)] = 0xFF;
         CHECK_FALSE(disc.Valid(1, invalid));
     }
 }

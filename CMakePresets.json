@@ -104,6 +104,20 @@
             }
         },
         {
+            "name": "windows-x86-mingw",
+            "displayName": "Windows x86 (MSYS2 MinGW32 full game + tests)",
+            "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
             "name": "windows-msvc-base",
             "hidden": true,
             "generator": "Ninja",
@@ -294,6 +308,10 @@
             "configurePreset": "windows-x64-mingw"
         },
         {
+            "name": "windows-x86-mingw",
+            "configurePreset": "windows-x86-mingw"
+        },
+        {
             "name": "windows-x64-msvc",
             "configurePreset": "windows-x64-msvc"
         },
@@ -379,6 +397,11 @@
             "name": "windows-x64-mingw",
             "inherits": "test-base",
             "configurePreset": "windows-x64-mingw"
+        },
+        {
+            "name": "windows-x86-mingw",
+            "inherits": "test-base",
+            "configurePreset": "windows-x86-mingw"
         },
         {
             "name": "windows-x64-msvc",

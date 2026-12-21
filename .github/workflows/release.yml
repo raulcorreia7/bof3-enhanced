@@ -1,6 +1,6 @@
 name: release
-# Builds bof3-enhanced on Linux (x64 and arm64) and Windows x64, and on macOS
-# (x64 and arm64) when a macOS runner is available. Triggers on manual
+# Builds bof3-enhanced on Linux x64, Windows x86/x64, macOS arm64, and Android.
+# Linux ARM64 and macOS x64 are not released. Triggers on manual
 # workflow_dispatch or an explicit v* tag push, and always creates a DRAFT GitHub
 # Release for maintainer sign-off (never auto-publishes).
 # Tag releases contain only the Enhanced edition; Classic releases are
@@ -127,6 +127,8 @@ jobs:
             preset: linux-x64-release
           - target: windows-x64
             preset: windows-x64-mingw
+          - target: windows-x86
+            preset: windows-x86-mingw
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
@@ -143,62 +145,24 @@ jobs:
       - name: Install toolchain and libraries (GitHub-hosted fallback)
         if: runner.environment != 'self-hosted'
         run: |
+          if [ "${{ matrix.target }}" = windows-x86 ]; then
+            sudo dpkg --add-architecture i386
+          fi
           sudo apt-get update
-          pkgs=(ninja-build ccache cmake python3-yaml zlib1g-dev
+          pkgs=(ninja-build ccache cmake gcc-14 g++-14 python3-yaml zlib1g-dev
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev
             libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
             libpipewire-0.3-dev libpulse-dev
             libwayland-dev libxkbcommon-dev mesa-vulkan-drivers)
-          if [ "${{ matrix.target }}" = linux-x64 ]; then
-            pkgs+=(qemu-user)
-          fi
           if [ "${{ matrix.target }}" = windows-x64 ]; then
             pkgs+=(mingw-w64 libz-mingw-w64-dev wine)
           fi
+          if [ "${{ matrix.target }}" = windows-x86 ]; then
+            pkgs+=(mingw-w64 libz-mingw-w64-dev wine wine32:i386)
+          fi
           sudo apt-get install -y "${pkgs[@]}"
-      - name: Build, test, package and verify
-        env:
-          BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
-          TARGET: ${{ matrix.target }}
-        run: tools/release_build.sh "$TARGET" enhanced
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bof3-${{ matrix.target }}
-          path: out/*
-          if-no-files-found: error
-          retention-days: ${{ needs.prepare.outputs.stage_draft == 'true' && 30 || 7 }}
-
-  build-linux-arm64:
-    needs: prepare
-    if: needs.prepare.outputs.should_run == 'true'
-    name: build (${{ matrix.target }})
-    runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_ARM64_RUNNER) || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: linux-arm64
-            preset: linux-arm64-release
-    env:
-      SDL_VIDEO_DRIVER: offscreen
-      SDL_AUDIO_DRIVER: dummy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        run: tools/bootstrap.sh
-      - name: Install Linux arm64 toolchain and libraries (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake python3-yaml zlib1g-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
-            libpipewire-0.3-dev libpulse-dev \
-            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
       - name: Build, test, package and verify
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -221,8 +185,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: macos-x64
-            preset: macos-x64
           - target: macos-arm64
             preset: macos-arm64
     env:
@@ -279,8 +241,18 @@ jobs:
     if: needs.prepare.outputs.should_run == 'true'
     uses: ./.github/workflows/check.yml
 
+  android:
+    needs: prepare
+    if: >-
+      ${{
+        needs.prepare.outputs.should_run == 'true'
+        && github.actor == github.repository_owner
+        && vars.SELF_HOSTED_ANDROID_RUNNER != ''
+      }}
+    uses: ./.github/workflows/android.yml
+
   publish:
-    needs: [prepare, ci, build, build-linux-arm64, build-macos]
+    needs: [prepare, ci, build, build-macos, android]
     if: >-
       ${{
         !cancelled()
@@ -289,8 +261,8 @@ jobs:
         && needs.prepare.outputs.stage_draft == 'true'
         && needs.ci.result == 'success'
         && needs.build.result == 'success'
-        && (needs.build-linux-arm64.result == 'success' || needs.build-linux-arm64.result == 'skipped')
         && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
+        && (needs.android.result == 'success' || needs.android.result == 'skipped')
       }}
     runs-on: ${{ (github.actor == github.repository_owner && vars.SELF_HOSTED_LINUX_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -326,9 +298,9 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          for target in linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64; do
+          for target in linux-x64 windows-x86 windows-x64 macos-arm64; do
             case "$target" in
-              windows-x64) ext=zip ;;
+              windows-x86|windows-x64) ext=zip ;;
               *) ext=tar.gz ;;
             esac
             archive="dist/bof3-enhanced-${VERSION}-${target}.${ext}"
@@ -337,6 +309,14 @@ jobs:
               exit 1
             }
           done
+          if [ "${{ needs.android.result }}" = success ]; then
+            compgen -G "dist/bof3-enhanced-arm64-v8a-*.apk" >/dev/null || {
+              echo "Missing Android arm64 APK" >&2; exit 1
+            }
+            compgen -G "dist/bof3-enhanced-x86_64-*.apk" >/dev/null || {
+              echo "Missing Android x86_64 APK" >&2; exit 1
+            }
+          fi
       - name: Checksums
         working-directory: dist
         run: |

@@ -1,11 +1,13 @@
 # Releasing
 
 Tag a tested revision to have the [release workflow](../.github/workflows/release.yml) build and
-verify Linux and macOS x64 and arm64 archives and Windows x64 archives. The workflow prefers
-self-hosted runners selected by repository variables and falls back to GitHub-hosted runners when a
-variable is empty; see [CI runners](ci.md). It attaches checksums, build provenance and an attested
-SPDX SBOM, then stages a draft in the repository where it runs; published releases are immutable.
-The public download repository is the player-facing source for approved binaries.
+verify Linux x64, Windows x86/x64, macOS arm64 archives, and Android APKs through the reusable
+[android workflow](../.github/workflows/android.yml). The workflow prefers self-hosted runners
+selected by repository variables and falls back to GitHub-hosted runners when a variable is empty;
+see [CI runners](ci.md). It attaches checksums, build provenance and an attested SPDX SBOM, then
+stages a draft in the repository where it runs; published releases are immutable. Linux ARM64 and
+macOS x64 are not released. The public download repository is the player-facing source for approved
+binaries.
 
 | Repository                                                  | What belongs there                                                                                                |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -25,11 +27,12 @@ changes directly to the owned repositories outside the Decomp review flow.
 
 Classic (`bof3-classic`) is built and released separately from the `bof3-classic` repository.
 
-Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows. None contains game data;
-`tools/verify_release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.
-Each archive also carries the flat `steam/` directory (icons, desktop entry and Steam artwork, see
-[steam/README.md](../steam/README.md)); Windows embeds `steam/bof3.ico` and Linux installers use the
-bundled assets before falling back to the repository.
+Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows; Android APKs are attached when the
+Android runner is configured. None contains game data; `tools/verify_release.sh` fails a package
+that does, or one whose Windows binary needs MinGW DLLs. Each archive also carries the flat `steam/`
+directory (icons, desktop entry and Steam artwork, see [steam/README.md](../steam/README.md));
+Windows embeds `steam/bof3.ico` and Linux installers use the bundled assets before falling back to
+the repository.
 
 ## Tools
 
@@ -71,6 +74,16 @@ Without `VERSION`, `release-prepare` takes git-cliff's suggestion: `feat` bumps 
 A release candidate is a tag such as `vX.Y.Z-rc.1` on a tree whose CMake version is already `X.Y.Z`.
 The workflow stages it as a draft pre-release, and its notes fall back to `[Unreleased]` until the
 `[X.Y.Z]` section exists.
+
+## Steam Deck
+
+The Linux x64 Enhanced archive is the Steam Deck release target. Keep Linux release builds on the
+Ubuntu 24.04 glibc 2.39 baseline and run `tools/verify_release.sh` before publishing; it enforces
+baseline x86-64 ISA notes and rejects GLIBC symbols newer than 2.41. Ubuntu 26.04 (glibc 2.43) is
+too new for SteamOS 3.8 (glibc 2.41), and rolling-distribution static runtimes can raise the x86-64
+ISA floor. The CI release job installs GCC 14 on Ubuntu 24.04 and keeps the stripped release
+contract. Development and check jobs may use newer compilers (GCC 16.2, Clang 22/23) when linked
+against the baseline runtime.
 
 ## Desktop builds
 

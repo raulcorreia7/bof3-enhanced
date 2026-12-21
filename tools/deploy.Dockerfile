@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 # Shell setup for the persistent build/package/verify container.
-# Ubuntu 24.04 is the newest LTS that runs on SteamOS (glibc 2.41): 26.04 ships glibc 2.43.
+# Ubuntu 24.04 is the newest Ubuntu baseline that runs on SteamOS (glibc 2.41): 26.04 ships glibc 2.43 and 26.10 ships glibc 2.44.
 # Packages stay at the latest 24.04 updates; `tools/deploy.sh image` pulls the latest base.
 FROM ubuntu:24.04
-ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 CC=gcc-14 CXX=g++-14
 RUN dpkg --add-architecture arm64 \
     && rm -f /etc/apt/sources.list.d/ubuntu.sources \
     && printf '%s\n' \
@@ -32,7 +32,7 @@ RUN dpkg --add-architecture arm64 \
       'Architectures: arm64' \
       > /etc/apt/sources.list.d/ubuntu.sources
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential ca-certificates ccache cmake diffutils git ninja-build pkg-config \
+    build-essential gcc-14 g++-14 ca-certificates ccache cmake diffutils git ninja-build pkg-config \
     python3 python3-yaml unzip zlib1g-dev \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
     libxss-dev libxtst-dev libasound2-dev libpipewire-0.3-dev libpulse-dev \
@@ -43,5 +43,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrandr-dev:arm64 libxcursor-dev:arm64 libxi-dev:arm64 libxfixes-dev:arm64 \
     libxss-dev:arm64 libxtst-dev:arm64 libxrender-dev:arm64 \
     gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev \
-    qemu-user-static wine64 \
+    wine64 \
     && rm -rf /var/lib/apt/lists/*
