@@ -4,18 +4,32 @@ The Dev Room is a developer-mode-only debugging workbench built into Enhanced. I
 game state and retail area data instead of authoring a separate map, so every action affects the
 current save immediately. Use a disposable save; the screen never writes a save by itself.
 
-It is available when `gameplay.developer_mode` is enabled and assists are not locked (`--vanilla`,
-hardcore retro achievements, or hardcore mode). Open it with:
+It is available when `gameplay.developer_mode` is enabled; assist locks no longer hide the overlay.
+Open it with:
 
 - `F9` from the field or main menu
 - Developer settings → **Open Dev Room**
 - Console command `devroom` (requires developer mode)
+- Walking onto the physical Dev Room entrance on a world map
 
 The header always shows `DEV ROOM — live save edits. Use a disposable save.`
 
+## Physical world room
+
+On any world map, the first visit installs a visible entrance on a walkable cell beside the party's
+arrival point. Stepping onto it warps into the Dev Room's physical 100×80 area: a VR training-room
+grid with dark steel halls, medium steel corridors, light panel walls, a pale return pad and amber
+station pads. The party starts on the pale return pad; stepping off it and back on returns to the
+world map cell beside the entrance.
+
+The physical room has five walkable halls arranged around the hub; each hall has a visible amber
+station pad. Walking onto a station opens that hall's overlay directly: control in the center, world
+north, bestiary east, inventory west and training south. Mod and native extensions can register
+additional physical stations through `machine::DevRoomRegisterWorldExtension`.
+
 ## Map and halls
 
-The opening map is a little den with four wings around the central **Control Room**:
+The opening overlay map mirrors the physical room: a central **Control Room** with four wings:
 
 | Hall                      | Tabs                                      | What it is for                                                                                                                    |
 | ------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -131,12 +145,41 @@ Rules and lifecycle:
   before unloading code or strings. `DevRoomRegisterExtension` replaces a provider with the same
   name; `DevRoomClearExtensions` is also called on session reset so stale callbacks cannot survive a
   reload.
-- Strings are borrowed and must stay valid while registered. Up to 32 providers are kept; each
-  provider is sampled with a bound of 512 records by the overlay.
+- Strings are borrowed and must stay valid while registered. Provider and record counts are
+  unbounded; the overlay samples every registered provider and record.
 - `tab` is a `machine::DevRoomTab` value. Rows targeted at the **Mods** tab (`Extensions`) appear
   there with the provider name prefix and are also listed in that tab's overview.
 - `invoke` runs synchronously while the overlay is open. Return `true` on success and optionally
   write a short result line; state-edit rows refresh automatically. Reuse existing `DevRoom`
-  functions or game state directly; do not start modal loops from the callback.
+  functions or game state directly; do not start modal loops from the callback. Physical stations
+  use the companion world-extension table:
+
+```cpp
+machine::DevRoomWorldExtension world{};
+world.name = "my_mod_world";
+world.context = &my_state;
+world.count = [](void* ctx) { return static_cast<MyState*>(ctx)->Stations().size(); };
+world.station = [](void* ctx, int index, machine::DevRoomWorldStation& out)
+{
+    auto& row = static_cast<MyState*>(ctx)->Stations()[index];
+    out = {};
+    out.id = row.id.c_str();
+    out.room = row.room; // 0 Control, 1 World, 2 Bestiary, 3 Inventory, 4 Training
+    out.x = row.x;       // 0..99 across, 0..79 down
+    out.y = row.y;
+    out.label = row.label.c_str();
+    out.detail = row.detail.c_str();
+    out.context = ctx;
+    out.invoke = &MyStationInvoke; // optional; fills result text
+    return true;
+};
+machine::DevRoomRegisterWorldExtension(&world);
+```
+
+World station callbacks run when the party steps onto the cell, once per visit or on a rising edge
+after leaving the cell. Without `invoke`, the matching Dev Room hall opens; with it, the callback
+runs directly and an optional result string is logged. Call
+`machine::DevRoomUnregisterWorldExtension(&world)` before unloading code or strings.
+
 - The screen shell is intentionally independent of decomp headers. UI code calls only the
   `machine::DevRoom` table, so mods can contribute new entities without linking decomp internals.
