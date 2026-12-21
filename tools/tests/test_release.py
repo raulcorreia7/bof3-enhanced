@@ -306,33 +306,18 @@ class ReleasePackagingTest(unittest.TestCase):
             expected = {f"bof3-enhanced{exe}", "README.md", "NOTICE", "CHANGELOG.md"}
             self.assertTrue(expected.issubset(leaves), f"{archive} missing {expected - leaves}")
             self.assertNotIn(f"bof3-classic{exe}", leaves)
-            steam_assets = {
-                "bof3-enhanced.desktop",
-                "bof3.ico",
-                "bof3.icns",
-                "app-icon-184x184.jpg",
-                "icon-16.png",
-                "icon-24.png",
-                "icon-32.png",
-                "icon-48.png",
-                "icon-64.png",
-                "icon-128.png",
-                "icon-256.png",
-                "icon-512.png",
-                "icon-1024.png",
-                "capsule-460x215.png",
-                "capsule-920x430.png",
-                "capsule-keyart-460x215.png",
-                "capsule-keyart-920x430.png",
-                "capsule-small-462x174.png",
-                "capsule-main-1232x706.png",
-                "capsule-vertical-748x896.png",
-                "library-capsule-600x900.png",
-                "library-hero-3840x1240.png",
-                "library-logo-1280x720.png",
+            steam_prefix = f"{base}/steam/"
+            archived_steam = {
+                name.removeprefix(steam_prefix)
+                for name in names
+                if name.startswith(steam_prefix) and not name.endswith("/")
             }
-            missing_steam = {f"{base}/steam/{asset}" for asset in steam_assets} - set(names)
-            self.assertFalse(missing_steam, f"{archive} missing {sorted(missing_steam)}")
+            source_steam = {
+                path.name
+                for path in (REPO_ROOT / "steam").iterdir()
+                if path.is_file() and path.suffix in {".png", ".jpg", ".ico", ".icns", ".desktop"}
+            }
+            self.assertEqual(archived_steam, source_steam, archive)
             self.assertFalse(
                 any(name.count("/") > 2 for name in names),
                 f"{archive} contains nested release directories",
@@ -412,9 +397,9 @@ class ReleasePackagingTest(unittest.TestCase):
             binary.chmod(0o755)
             for name in ("game.so", "README.md", "NOTICE", "NOTICE-game"):
                 (inner / name).write_text("x\n", encoding="utf-8")
-            icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512, 1024)
-            for size in icon_sizes:
-                shutil.copy2(steam / f"icon-{size}.png", inner / "steam" / f"icon-{size}.png")
+            icon_files = sorted(steam.glob("icon-*.png"))
+            for icon in icon_files:
+                shutil.copy2(icon, inner / "steam" / icon.name)
             shutil.copy2(steam / "bof3-enhanced.desktop", inner / "steam/bof3-enhanced.desktop")
             archive = root / "bof3-enhanced-0.6.0-linux-x64.tar.gz"
             with tarfile.open(archive, "w:gz") as tf:
@@ -486,15 +471,12 @@ class ReleasePackagingTest(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            for size in icon_sizes:
+            for icon in icon_files:
+                size = icon.stem.removeprefix("icon-")
                 installed = (
                     home / ".local/share/icons/hicolor" / f"{size}x{size}/apps/bof3-enhanced.png"
                 )
-                self.assertEqual(
-                    installed.read_bytes(),
-                    (steam / f"icon-{size}.png").read_bytes(),
-                    size,
-                )
+                self.assertEqual(installed.read_bytes(), icon.read_bytes(), icon.name)
             desktop = home / ".local/share/applications/bof3-enhanced.desktop"
             desktop_text = desktop.read_text(encoding="utf-8")
             self.assertIn(f"Exec={install_dir}/bof3-enhanced", desktop_text)

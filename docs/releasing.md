@@ -27,10 +27,9 @@ Classic (`bof3-classic`) is built and released separately from the `bof3-classic
 
 Archives are `.tar.gz` on Linux and macOS and `.zip` on Windows. None contains game data;
 `tools/verify_release.sh` fails a package that does, or one whose Windows binary needs MinGW DLLs.
-Each archive also carries the flat `steam/` directory with the OS icons, desktop entry and Steam
-artwork documented in [steam/README.md](../steam/README.md); the Windows executable embeds
-`steam/bof3.ico` through the CMake resource build, and Linux installers install the bundled icon set
-and desktop entry instead of fetching them from the repository.
+Each archive also carries the flat `steam/` directory (icons, desktop entry and Steam artwork, see
+[steam/README.md](../steam/README.md)); Windows embeds `steam/bof3.ico` and Linux installers use the
+bundled assets before falling back to the repository.
 
 ## Tools
 
@@ -45,7 +44,7 @@ The release targets wrap two pinned tools that `uvx` fetches on first use:
 | `make release-check [TAG=vX.Y.Z]`  | Validates `CHANGELOG.md`; with `TAG`, also the CMake version and the section.     |
 | `make release-prepare [VERSION=…]` | Moves `[Unreleased]` under `[X.Y.Z] - date`, fixes links, sets the CMake version. |
 | `make release-notes [VERSION=…]`   | Prints the changelog section for a version (default `unreleased`).                |
-| `make package`                     | Builds and packages `bof3-enhanced` locally (CPack), including `steam/` assets.   |
+| `make package`                     | Builds and packages `bof3-enhanced` locally (CPack).                              |
 
 Without `VERSION`, `release-prepare` takes git-cliff's suggestion: `feat` bumps the minor version,
 `fix` the patch, and before 1.0 a breaking change also bumps the minor.
