@@ -92,6 +92,7 @@ struct DevRoomState
 };
 
 void DevRoomInitState(DevRoomState& st, const machine::DevRoom& svc);
+void DevRoomOpenRoom(DevRoomState& st, int room, const machine::DevRoom& svc);
 void DevRoomScroll(DevRoomState& st, const machine::DevRoom& svc, int delta);
 [[nodiscard]] bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
                                  OverlayState& ov);
