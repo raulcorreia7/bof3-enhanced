@@ -19,6 +19,12 @@ All user-visible changes to the port. The format follows
 - Dev Room mod extensions can supply unbounded rows and physical stations, standard item stacks are
   given up to 255, and enemy HP edits reach 65,535. The Dev Room remains available regardless of
   assist locks.
+- **Leveling Speed** (50%–300%, default 150%; 100% is retail) scales all EXP rewards and stacks with
+  the EXP Multiplier.
+- **Monster Level Scaling (Area)** and **XP Scaling (Area)** (0%–200%, 0% off) raise outleveled
+  enemies toward the party's average level and scale their EXP using the squared party/native level
+  ratio. Both remain independent of gameplay presets and are disabled by `--vanilla` or Hardcore
+  achievements.
 
 ### Fixed
 
