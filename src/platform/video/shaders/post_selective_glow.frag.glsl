@@ -1,27 +1,8 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
-layout(location = 0) in vec2 vUv;
-
-layout(set = 2, binding = 0) uniform sampler2D texSrc;
-
-layout(set = 3, binding = 0) uniform PostUbo
-{
-    vec4 srcRect;
-    vec4 texSize;
-    vec4 params;
-};
-
-layout(location = 0) out vec4 FragColor;
-
-vec3 srgbToLinear(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(2.2));
-}
-
-vec3 linearToSrgb(vec3 c)
-{
-    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-}
+#include "post_common.glsl"
+#include "color_space.glsl"
 
 // Compare displayed RGB against authored palette keys. Anti-aliased edges fade
 // smoothly out of the selected range. No extra texture, pass or readback.
@@ -63,7 +44,6 @@ void main()
     vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
     vec2 p = clamp(srcRect.xy + vUv * srcRect.zw, minTexel, maxTexel);
     vec3 baseSrgb = texture(texSrc, p * invTexSize).rgb;
-    vec3 baseLin = srgbToLinear(baseSrgb);
 
     float radius = max(1.0, srcRect.w / 240.0);
     bool keyed = params.x >= 0.0;
@@ -88,6 +68,7 @@ void main()
         FragColor = vec4(baseSrgb, 1.0);
         return;
     }
+    vec3 baseLin = srgbToLinear(baseSrgb);
     float baseLuma = dot(baseSrgb, vec3(0.2126, 0.7152, 0.0722));
     float ceiling = mix(0.0105, 0.055, baseLuma);
     float softPeak = (peak * ceiling) / (peak + ceiling);
