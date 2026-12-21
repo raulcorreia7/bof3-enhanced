@@ -177,7 +177,7 @@ fi
 if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
     for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
         FOREIGN_DLLS="$(objdump -p "$ROOT_DIR/$target_bin" | sed -n 's/^[[:space:]]*DLL Name: //p' |
-            grep -iE '^(lib(stdc\+\+|gcc_s|winpthread)|libssp|SDL3)[^ ]*\.dll$' || true)"
+            grep -iE '^(lib(stdc\+\+|gcc_s|winpthread)|libssp|SDL3|zlib1)[^ ]*\.dll$' || true)"
         if [ -n "$FOREIGN_DLLS" ]; then
             echo "$target_bin depends on DLLs that are not shipped:" >&2
             echo "$FOREIGN_DLLS" >&2
