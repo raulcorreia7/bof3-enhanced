@@ -21,6 +21,7 @@ add_library(bof3_rcheevos STATIC
     "${rcheevos_SOURCE_DIR}/src/rc_version.c"
 )
 set_target_properties(bof3_rcheevos PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON)
+bof3_disable_ipo(bof3_rcheevos)
 target_include_directories(bof3_rcheevos SYSTEM PUBLIC "${rcheevos_SOURCE_DIR}/include")
 target_compile_definitions(bof3_rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH PRIVATE RC_DISABLE_LUA)
 find_package(Threads REQUIRED)
