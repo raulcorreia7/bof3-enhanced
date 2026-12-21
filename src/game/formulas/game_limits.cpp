@@ -40,6 +40,16 @@ int32_t ClampCap(int64_t value)
     }
     return static_cast<int32_t>(value);
 }
+
+int32_t ClampLevelRows(GameLimit limit, int32_t value)
+{
+    const int32_t growth_rows = GameCanonicalCountsGet()->growth_level_count;
+    if (limit == GAME_LIMIT_LEVEL && growth_rows > 0 && value > growth_rows)
+    {
+        return growth_rows;
+    }
+    return value;
+}
 } // namespace
 
 const char* GameLimitKey(GameLimit limit)
@@ -60,7 +70,7 @@ int32_t GameLimitDefault(GameLimit limit)
     }
     if (const game::ModCap* cap = FindCap(key))
     {
-        const int32_t value = ClampCap(cap->default_value);
+        const int32_t value = ClampLevelRows(limit, ClampCap(cap->default_value));
         if (value > 0)
         {
             return value;
@@ -91,7 +101,7 @@ int32_t GameLimitHook(GameLimit limit)
         return 0;
     }
     const int64_t value = GameCanonicalHookCap(key, default_value);
-    return ClampCap(value);
+    return ClampLevelRows(limit, ClampCap(value));
 }
 
 void GameLimitDefaultsGet(GameLimitValues* out)

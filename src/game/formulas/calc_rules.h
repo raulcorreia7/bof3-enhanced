@@ -162,8 +162,6 @@ extern "C"
     {
         int32_t drop_pity_step;
         int32_t drop_pity_max_misses;
-        int32_t steal_pity_step;
-        int32_t steal_pity_max_misses;
         int32_t learn_pity_shift_step;
         int32_t learn_pity_max_shift;
         int32_t escape_double_chance;

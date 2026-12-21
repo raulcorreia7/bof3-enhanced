@@ -93,7 +93,8 @@ static bool CheckPresets(void)
     CHECK(retail.levels.stat_hard_cap == GameLimitDefault(GAME_LIMIT_STAT));
     CHECK(retail.economy.shop_max_price == GameLimitDefault(GAME_LIMIT_ZENNY));
     CHECK(retail.economy.ap_cost_percent == full && retail.economy.ap_cost_cap == UINT8_MAX);
-    CHECK(retail.economy.shop_buy_percent == full && retail.economy.encounter_rate_percent == full);
+    CHECK(retail.economy.shop_buy_percent == full && retail.economy.shop_sell_percent == full / 2 &&
+          retail.economy.encounter_rate_percent == full);
     return true;
 }
 
@@ -351,6 +352,7 @@ static bool CheckChanceAndEconomy(void)
 
     const int32_t shop_min = retail.economy.shop_min_price;
     const int32_t shop_max = retail.economy.shop_max_price;
+    CHECK(CalcShopPrice(ops, &retail, 1, 100) == 50);
     const int32_t reward_cap = GameLimitDefault(GAME_LIMIT_ZENNY);
     CalcRules custom = retail;
     custom.economy.ap_cost_percent = 50;
