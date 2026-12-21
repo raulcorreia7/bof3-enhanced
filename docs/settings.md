@@ -128,6 +128,28 @@ categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click *
 while paused. Changes apply immediately. Classic and Enhanced's `--vanilla` mode do not expose these
 settings.
 
+### Feedback design
+
+Haptic and camera feedback follow three accessibility rules: critical state is always shown and
+heard as well as felt, every category and the master strength can be disabled independently
+([Apple HIG](https://developer.apple.com/design/human-interface-guidelines/playing-haptics),
+[Xbox XAG 110](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/110)),
+and defaults stay gentle (`0%` vibration/shake) so players opt in.
+
+Patterns use short taps for UI and fishing ticks, and attack/sustain/release envelopes for heavy
+impacts, crits, transformations and outcomes, with distinct motor/trigger signatures for incoming
+versus outgoing attacks and the qualitative principles from
+[Juicy Haptic Design (CHI 2021)](https://dl.acm.org/doi/10.1145/3411764.3445463). Priority and
+per-cue cooldowns protect important punctuation (battle start, KO, victory/defeat) and prevent
+sustained rumble fatigue; mod-supplied rumble is capped at 2 seconds with a 16 ms anti-spam
+interval. Screen shake is capped at 2.4 logical pixels at 100% and decays quadratically, reflecting
+the [CHI 2026 hit-feedback adjustment study](https://dl.acm.org/doi/10.1145/3772363.3798911)
+preference for conservative, customizable feedback and the
+[impact-feel findings](https://arxiv.org/html/2208.06155v3) that restrained camera motion and
+coherent cues (see also
+[Vlambeer's Art of Screenshake](https://www.youtube.com/watch?v=AJdEqssNZ-U)) outperform raw
+amplitude.
+
 Join buttons with `+` to make a chord. The default **L3 + R3** chord opens the overlay and **Back +
 Start** opens help. The overlay consumes those chords before they reach the game. **Guide** is
 unbound by default so Steam and operating system overlays can use it.

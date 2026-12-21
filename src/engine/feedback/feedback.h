@@ -109,6 +109,8 @@ private:
 
     std::array<std::uint64_t, kCueCount> m_last_cue_ms{};
     std::array<bool, kCueCount> m_cue_fired{};
+    std::uint64_t m_last_custom_ms = 0U;
+    bool m_custom_fired = false;
 
     std::span<const FeedbackStep> m_active_steps{};
     FeedbackStep m_custom_step{};
