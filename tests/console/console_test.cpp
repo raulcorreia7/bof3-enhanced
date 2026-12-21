@@ -7,6 +7,7 @@
 
 #include "../test_util.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
