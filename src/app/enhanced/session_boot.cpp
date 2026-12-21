@@ -386,16 +386,31 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
     AppendQolFlags(rules, c);
 }
 
+std::string_view AreaScalingModeName(int mode)
+{
+    if (const SettingSpec* spec = FindSetting("cheats.monster_level_scaling"); spec != nullptr)
+    {
+        for (const ChoiceOption& choice : spec->choices)
+        {
+            if (choice.value == mode)
+            {
+                return choice.config_name;
+            }
+        }
+    }
+    return "off";
+}
+
 std::string SimulationRules(const Session& app)
 {
     const auto& s = app.settings;
     const auto& c = s.cheats;
-    auto rules = std::format("vanilla={} fast_cd={} text={} rollback={} desert={} "
-                             "no_encounters={} leveling={} monster_scaling={} zenny={} drops={}",
-                             app.options.vanilla, EffectiveFastCdLoad(app.options, s),
-                             s.message_speed, s.fix_item_rollback, s.fix_desert_notes,
-                             c.no_random_encounters, c.leveling_speed, c.monster_level_scaling,
-                             c.zenny_multiplier, c.drop_rate_multiplier);
+    auto rules = std::format(
+        "vanilla={} fast_cd={} text={} rollback={} desert={} "
+        "no_encounters={} leveling={} monster_scaling={} zenny={} drops={}",
+        app.options.vanilla, EffectiveFastCdLoad(app.options, s), s.message_speed,
+        s.fix_item_rollback, s.fix_desert_notes, c.no_random_encounters, c.leveling_speed,
+        AreaScalingModeName(c.monster_level_scaling), c.zenny_multiplier, c.drop_rate_multiplier);
     if (c.item_multiplier > 1)
     {
         rules += std::format(" items={}", c.item_multiplier);

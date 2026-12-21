@@ -48,7 +48,12 @@ enum
     kEnemyExpCap = 65535,
     kEnemyLevelCap = 999,
     kEnemyStatCap = 999,
-    kAreaScalingScale = 200,
+    kAreaScalingOff = 0,
+    kAreaScalingUnder = 1,
+    kAreaScalingClose = 2,
+    kAreaScalingEqual = 3,
+    kAreaScalingOver = 4,
+    kAreaScalingHard = 5,
     kLevelingSpeedMax = 1000,
     kApCostPercentMax = 200,
     kDamageCapUncapped = 32767,
@@ -255,7 +260,10 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     }
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
-    out.monster_level_scaling = ClampApCostPercent(out.monster_level_scaling);
+    out.monster_level_scaling = out.monster_level_scaling < kAreaScalingOff ? kAreaScalingOff
+                                : out.monster_level_scaling > kAreaScalingHard
+                                    ? kAreaScalingHard
+                                    : out.monster_level_scaling;
     out.healing_int_scaling = ClampApCostPercent(out.healing_int_scaling);
     out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
     out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
@@ -463,34 +471,42 @@ static int PartyAverageLevel(void)
     return sum / count > 0 ? sum / count : 1;
 }
 
+static int AreaScalingLevelOffset(int mode)
+{
+    switch (mode)
+    {
+    case kAreaScalingUnder:
+        return -2;
+    case kAreaScalingClose:
+        return -1;
+    case kAreaScalingEqual:
+        return 0;
+    case kAreaScalingOver:
+        return 2;
+    case kAreaScalingHard:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
 static int EffectiveEnemyLevel(int native_level)
 {
-    int party_level;
-    int64_t scaled;
-    int64_t cap;
-    if (native_level <= 0 || s_options.monster_level_scaling <= 0)
+    int target;
+    if (native_level <= 0 || s_options.monster_level_scaling <= kAreaScalingOff)
     {
         return native_level;
     }
-    party_level = PartyAverageLevel();
-    if (party_level <= native_level)
+    target = PartyAverageLevel() + AreaScalingLevelOffset(s_options.monster_level_scaling);
+    if (target < 1)
     {
-        return native_level;
+        target = 1;
     }
-    /* 100% closes half the gap; 200% closes it but leaves a one-level lag. */
-    scaled =
-        native_level + ((int64_t)(party_level - native_level) * s_options.monster_level_scaling) /
-                           kAreaScalingScale;
-    cap = party_level > 1 ? party_level - 1 : native_level;
-    if (scaled > cap)
+    if (target > kEnemyLevelCap)
     {
-        scaled = cap;
+        target = kEnemyLevelCap;
     }
-    if (scaled > kEnemyLevelCap)
-    {
-        scaled = kEnemyLevelCap;
-    }
-    return scaled > native_level ? (int)scaled : native_level;
+    return target > native_level ? target : native_level;
 }
 
 static int64_t HandleEnemyLevelHook(int64_t value, va_list context)
@@ -562,7 +578,7 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
     (void)va_arg(context, int);
     native_level = va_arg(context, int);
     (void)va_arg(context, int);
-    if (value <= 0 || native_level <= 0 || s_options.monster_level_scaling <= 0)
+    if (value <= 0 || native_level <= 0 || s_options.monster_level_scaling <= kAreaScalingOff)
     {
         return value;
     }
