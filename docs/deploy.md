@@ -74,14 +74,14 @@ needs Bash 4.4 or newer (on macOS, `brew install bash` and run it with that shel
 `--platform` selects the target (default `linux-x64`). Debug and release variants are available for
 every desktop target; the output archive is named `bof3-enhanced-<version>-<platform>.<zip|tar.gz>`.
 
-| Platform           | Build host / toolchain                                                         | Verify               |
-| ------------------ | ------------------------------------------------------------------------------ | -------------------- |
-| `linux-x64`        | Ubuntu 24.04 x64 container; `--native` uses a Linux x64 host                   | runs binary          |
+| Platform           | Build host / toolchain                                                         | Verify                                 |
+| ------------------ | ------------------------------------------------------------------------------ | -------------------------------------- |
+| `linux-x64`        | Ubuntu 24.04 x64 container; `--native` uses a Linux x64 host                   | runs binary                            |
 | `linux-arm64`      | Ubuntu 24.04 container with `aarch64-linux-gnu` cross toolchain and arm64 libs | static checks; runtime on native arm64 |
-| `windows-x64`      | Ubuntu 24.04 container with MinGW-w64 cross toolchain; native on MSYS2         | Wine64 + PE checks   |
-| `windows-x64-msvc` | Ubuntu 24.04 `msvc-wine` container with MSVC and static x64 zlib               | Wine + PE checks     |
-| `macos-x64`        | Native macOS host only (requires macOS SDK and Apple frameworks)               | arm64/x64 arch check |
-| `macos-arm64`      | Native macOS host only (requires macOS SDK and Apple frameworks)               | arm64/x64 arch check |
+| `windows-x64`      | Ubuntu 24.04 container with MinGW-w64 cross toolchain; native on MSYS2         | Wine64 + PE checks                     |
+| `windows-x64-msvc` | Ubuntu 24.04 `msvc-wine` container with MSVC and static x64 zlib               | Wine + PE checks                       |
+| `macos-x64`        | Native macOS host only (requires macOS SDK and Apple frameworks)               | arm64/x64 arch check                   |
+| `macos-arm64`      | Native macOS host only (requires macOS SDK and Apple frameworks)               | arm64/x64 arch check                   |
 
 Example cross-platform builds:
 
