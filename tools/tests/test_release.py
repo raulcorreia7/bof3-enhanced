@@ -389,7 +389,7 @@ class ReleasePackagingTest(unittest.TestCase):
         self.assertTrue(desktop.endswith("\n"))
         self.assertEqual([path for path in steam.iterdir() if path.is_dir()], [])
 
-    @unittest.skipIf(os.name == "nt", "install.sh requires a POSIX shell")
+    @unittest.skipUnless(sys.platform.startswith("linux"), "install.sh asset setup is Linux-only")
     def test_install_sh_uses_bundled_steam_assets(self) -> None:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash)
