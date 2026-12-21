@@ -3554,8 +3554,15 @@ std::uint64_t LightActor(const void* packet, const std::int16_t** anchor)
     return packet == s_light_model ? 2U : 0U;
 }
 
+struct LightPrimitive
+{
+    void* packet = nullptr;
+    std::uint16_t tpage = GetTPage(0, 1, 0, 0);
+};
+
 void DrawLightScene(bool emitter, int source_x = 100, int page = 0,
-                    std::array<unsigned char, 3> actor_color = {240, 240, 240})
+                    std::array<unsigned char, 3> actor_color = {240, 240, 240},
+                    LightPrimitive effect = {})
 {
     DRAWENV draw{};
     SetDefDrawEnv(&draw, 0, page, kSwapBufferWidth, kSwapBufferHeight);
@@ -3578,12 +3585,19 @@ void DrawLightScene(bool emitter, int source_x = 100, int page = 0,
     };
     tile(layers.data(), {108, 108, 20, 12}, {32, 96, 128}, true);
     tile(&layers[1], {128, 0, 8, 240}, {0, 0, 0}, false);
-    tile(&layers[1], {source_x, 100, 10, 10}, {192, 64, 0}, emitter);
+    if (effect.packet)
+    {
+        AddPrim(&layers[1], effect.packet);
+    }
+    else
+    {
+        tile(&layers[1], {source_x, 100, 10, 10}, {192, 64, 0}, emitter);
+    }
     s_light_actor = tile(&layers[1], {180, 90, 12, 24}, actor_color, false);
     s_light_model = tile(&layers[1], {230, 82, 30, 32}, {48, 96, 128}, false);
     tile(&layers[1], {0, 0, 320, 240}, {48, 96, 128}, false);
     auto* mode = AllocPrim<DR_MODE>();
-    SetDrawMode(mode, 0, 0, GetTPage(0, 1, 0, 0), nullptr);
+    SetDrawMode(mode, 0, 0, effect.tpage, nullptr);
     AddPrim(&layers[1], mode);
     psx::SetOrderingTableWorldEnd(
         [](const void* root, FieldEnvironment* field) -> const void*
@@ -3636,6 +3650,118 @@ void TestRadianceCascades()
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == unlit);
         CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
     }
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestEffectLighting()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    // Include the neighbouring column so the two UV windows draw identical green pixels.
+    alignas(std::uint32_t) std::array<std::uint16_t, std::size_t{9} * 32> words{};
+    words.fill(0x1111U);
+    alignas(std::uint32_t) std::array<std::uint16_t, 16> palette{0U, 0x83E0U};
+    RECT tex{704 + 55, 256 + 48, 9, 32};
+    RECT clut{80, 483, 16, 1};
+    LoadImage(&tex, reinterpret_cast<std::uint32_t*>(words.data()));
+    LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
+    DrawSync(0);
+
+    const auto green = [](std::uint8_t u, std::uint8_t shade, int blend)
+    {
+        auto* sprite = AllocPrim<SPRT>();
+        SetSprt(sprite);
+        SetSemiTrans(sprite, 1);
+        SetShadeTex(sprite, 0);
+        sprite->r0 = sprite->g0 = sprite->b0 = shade;
+        sprite->x0 = sprite->y0 = 100;
+        sprite->w = sprite->h = 32;
+        sprite->u0 = u;
+        sprite->v0 = 48;
+        sprite->clut = GetClut(80, 483);
+        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, blend, 704, 256)});
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+    };
+    const auto base = green(224, 72, 1);
+    for (int quality : {1, 2})
+    {
+        frontend::SetSceneLighting(quality, 0);
+        const auto plant = green(224, 72, 1);
+        CHECK(plant > base);
+        CHECK(green(224, 40, 1) < plant);
+        CHECK(green(223, 72, 1) == base);
+        CHECK(green(224, 128, 0) == base);
+        CHECK(green(224, 128, 2) == base);
+        const auto quarter = green(224, 128, 3);
+        CHECK(quarter > base);
+        CHECK(quarter < green(224, 128, 1));
+    }
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestSpellLighting()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    const auto sample = [](SceneEnvironment region, int page_x)
+    {
+        s_field_environment.region = region;
+        auto* star = AllocPrim<POLY_F4>();
+        SetPolyF4(star);
+        SetSemiTrans(star, 1);
+        setRGB0(star, 80, 160, 96);
+        setXY4(star, 100, 100, 112, 100, 100, 112, 112, 112);
+        DrawLightScene(false, 100, 0, {}, {star, GetTPage(0, 1, page_x, 256)});
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+    };
+    const auto base = sample(SceneBattle, 320);
+    frontend::SetSceneLighting(2, 0);
+    CHECK(sample(SceneBattle, 320) > base);
+    CHECK(sample(SceneOutdoorBattle, 320) > base);
+    CHECK(sample(SceneBattle, 384) == base);
+    s_field_environment = {};
+    const auto beam = [](std::uint8_t edge)
+    {
+        auto* ribbon = AllocPrim<POLY_G4>();
+        SetPolyG4(ribbon);
+        SetSemiTrans(ribbon, 1);
+        setRGB0(ribbon, 64, 64, 64);
+        setRGB1(ribbon, edge, edge, edge);
+        setRGB2(ribbon, 64, 64, 64);
+        setRGB3(ribbon, edge, edge, edge);
+        setXY4(ribbon, 100, 100, 112, 100, 100, 112, 112, 112);
+        DrawLightScene(false, 100, 0, {}, {ribbon, GetTPage(0, 1, 960, 0)});
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+    };
+    CHECK(beam(0) > base);
+    CHECK(beam(64) == base);
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
+void TestSpriteLightResponse()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    const auto sample = [](int quality, unsigned char shade)
+    {
+        frontend::SetSceneLighting(quality, 0);
+        DrawLightScene(true, 169, 0, {shade, shade, shade});
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        return image.at(GridIdx(180, 104, kSwapBufferWidth) * 3U);
+    };
+    const auto outline = sample(0, 8);
+    const auto fabric = sample(0, 112);
+    for (int quality : {1, 2})
+    {
+        CHECK(sample(quality, 8) <= outline + 1);
+        CHECK(sample(quality, 112) > fabric);
+    }
+    frontend::SetSceneLighting(0, 0);
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
@@ -5305,6 +5431,9 @@ void TestSemiTransOverlayPreservesActorShadow()
 void TestSceneLighting()
 {
     TestRadianceCascades();
+    TestEffectLighting();
+    TestSpellLighting();
+    TestSpriteLightResponse();
     TestSoftShadows();
     TestPausedShadows();
     TestPausedLightAndSecondaryOt();

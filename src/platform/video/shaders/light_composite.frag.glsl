@@ -235,7 +235,9 @@ void main()
     vec2 invRadSize = params.x > 0.0 ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
 
     float maxBase = max(baseSrgb.r, max(baseSrgb.g, baseSrgb.b));
-    float lumaGate = smoothstep(0.0, 0.06, maxBase);
+    // Keep dark sprite outlines and masonry seams readable under coloured light.
+    float luma = dot(baseSrgb, vec3(0.2126, 0.7152, 0.0722));
+    float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, luma);
 
     float shadow = 0.0;
     if (ground && (params.y > 0.0 || (flags & 2) != 0))
@@ -249,7 +251,9 @@ void main()
         vec3 incomingLin = lightAt(p, radMax, invRadSize) +
                            bounce(p, actor, maskToSrc, radMax, invRadSize);
         float qualityGain = params.x == 2.0 ? 1.12 : 1.0;
-        vec3 rawLight = incomingLin * (0.34 + 0.52 * baseLin) * max(params.z, 0.0) * qualityGain;
+        // Sprites and raised models retain more of their painted surface colour.
+        vec3 reflectance = ground ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
+        vec3 rawLight = incomingLin * reflectance * max(params.z, 0.0) * qualityGain;
         float peak = max(rawLight.r, max(rawLight.g, rawLight.b));
         float ceiling = (flags & 16) != 0 ? 0.10 : 0.18;
         float softPeak = (peak * ceiling) / (peak + ceiling);

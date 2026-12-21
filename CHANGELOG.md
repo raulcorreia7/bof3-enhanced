@@ -6,6 +6,11 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- With Lighting enabled, lanterns, crystals, sparks and spells cast light that follows their
+  animation. Dark outlines on characters and scenery stay clearer near bright effects.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
