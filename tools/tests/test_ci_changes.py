@@ -80,7 +80,10 @@ class WorkflowTest(unittest.TestCase):
         triggers = workflow["on"]
         self.assertNotIn("push", triggers)
         self.assertNotIn("schedule", triggers)
-        self.assertEqual(triggers["pull_request"]["types"], ["labeled"])
+        self.assertEqual(
+            triggers["pull_request"]["types"],
+            ["opened", "synchronize", "reopened", "labeled"],
+        )
         self.assertIn("workflow_dispatch", triggers)
         self.assertIn("workflow_call", triggers)
         changes_job = workflow["jobs"]["changes"]
