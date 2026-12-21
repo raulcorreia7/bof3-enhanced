@@ -130,6 +130,19 @@ constexpr int kDrawAllLines = 999;
 constexpr int kItemCategoryAccessory = 3;
 constexpr int kItemCategoryVital = 4;
 constexpr int kAbilityTypeMask = 3;
+constexpr int kPaletteBits4 = 4;
+constexpr int kPaletteBits8 = 8;
+constexpr int kBytesPerKiB = 1024;
+constexpr int kDiagRowRuntime = 0;
+constexpr int kDiagRowScenarioCamera = 1;
+constexpr int kDiagRowAreaActors = 2;
+constexpr int kDiagRowDiscAssets = 3;
+constexpr int kSpritePartPage = 0;
+constexpr int kSpritePartRow = 1;
+constexpr int kSpritePartClut = 2;
+constexpr int kSpritePartPalette = 3;
+constexpr int kSpritePartMirror = 4;
+constexpr int kSpritePartDirection = 5;
 
 struct RoomInfo
 {
@@ -196,6 +209,16 @@ std::string Lower(std::string_view text)
     return core::LowerAscii(text);
 }
 
+int PaletteBitDepth(int palette_mode)
+{
+    return palette_mode != 0 ? kPaletteBits8 : kPaletteBits4;
+}
+
+int BytesToKiB(int bytes)
+{
+    return (bytes + kBytesPerKiB - 1) / kBytesPerKiB;
+}
+
 int RoomForTab(int tab)
 {
     switch (static_cast<DevRoomTab>(tab))
@@ -249,6 +272,20 @@ std::array<int, static_cast<std::size_t>(kRoomSubCapacity)> TabsForRoom(int room
         return {static_cast<int>(DevRoomTab::Battle), static_cast<int>(DevRoomTab::Actors),
                 static_cast<int>(DevRoomTab::Sprites), static_cast<int>(DevRoomTab::Flags), -1};
     }
+}
+
+int CountRoomTabs(const std::array<int, static_cast<std::size_t>(kRoomSubCapacity)>& tabs)
+{
+    int count = 0;
+    for (const int tab : tabs)
+    {
+        if (tab < 0)
+        {
+            break;
+        }
+        ++count;
+    }
+    return count;
 }
 
 int FirstTabForRoom(int room)
@@ -684,9 +721,10 @@ void RefreshRows(DevRoomState& st, const machine::DevRoom& svc)
             row.id = actor.index;
             row.slot = actor.index;
             row.party = actor.party;
-            row.label = std::format("[{}] {}  sheet {}:{}  clut {}  {}-bit",
-                                    actor.party ? "Party" : "Field", actor.name, actor.sheet_page,
-                                    actor.sheet_row, actor.clut, actor.palette_mode ? 8 : 4);
+            row.label =
+                std::format("[{}] {}  sheet {}:{}  clut {}  {}-bit",
+                            actor.party ? "Party" : "Field", actor.name, actor.sheet_page,
+                            actor.sheet_row, actor.clut, PaletteBitDepth(actor.palette_mode));
             row.search = Lower(std::format("sprite actor party field {} sheet {} {} clut {}", i,
                                            actor.sheet_page, actor.sheet_row, actor.clut));
             st.rows.push_back(std::move(row));
@@ -745,7 +783,7 @@ void RefreshRows(DevRoomState& st, const machine::DevRoom& svc)
             row.area = asset.area;
             row.label =
                 std::format("{:03d}  {}  ·  {} entries  {} KiB", asset.area,
-                            AreaNameFor(st, asset.area), asset.entries, (asset.size + 1023) / 1024);
+                            AreaNameFor(st, asset.area), asset.entries, BytesToKiB(asset.size));
             row.search = Lower(std::format("{} {} {} asset emi disc", asset.path,
                                            AreaNameFor(st, asset.area), asset.area));
             st.rows.push_back(std::move(row));
@@ -765,12 +803,12 @@ void RefreshRows(DevRoomState& st, const machine::DevRoom& svc)
             "Runtime state", "Scenario & camera",   "Current area & actors",
             "Disc & assets", "Dev Room world room",
         };
-        for (int i = 0; i < static_cast<int>(kDiagNames.size()); ++i)
+        for (std::size_t i = 0; i < kDiagNames.size(); ++i)
         {
             DevRoomRow row{};
-            row.id = i;
+            row.id = static_cast<int>(i);
             row.synthetic = true;
-            row.label = kDiagNames[static_cast<std::size_t>(i)];
+            row.label = kDiagNames[i];
             AppendRow(st, std::move(row));
         }
         break;
@@ -1128,14 +1166,14 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
         machine::DevRoomActor actor{};
         if (svc.actor != nullptr && svc.actor(row.id, actor))
         {
-            st.details.push_back(actor.party ? "Party actor" : "Field actor");
+            st.details.emplace_back(actor.party ? "Party actor" : "Field actor");
             st.details.push_back(std::format("{}  slot {:02}", actor.name, actor.index));
             st.details.push_back(std::format("In use: {}  Hidden: {}", actor.in_use ? "yes" : "no",
                                              actor.hidden ? "yes" : "no"));
             st.details.push_back(std::format("Mode {}  Dir {}", actor.mode, actor.direction));
             st.details.push_back(std::format("Sprite {}:{}  Clut {}  {}-bit  Mirror {}",
                                              actor.sheet_page, actor.sheet_row, actor.clut,
-                                             actor.palette_mode ? 8 : 4, actor.mirror));
+                                             PaletteBitDepth(actor.palette_mode), actor.mirror));
             st.details.push_back(std::format("Pos ({}, {})  Z {}  Option {:02X}", actor.x, actor.y,
                                              actor.z, actor.option_flags));
             st.details.push_back(std::format(
@@ -1159,14 +1197,14 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
         machine::DevRoomActor actor{};
         if (svc.actor != nullptr && svc.actor(row.id, actor))
         {
-            st.details.push_back(actor.party ? "Party sprite" : "Field sprite");
+            st.details.emplace_back(actor.party ? "Party sprite" : "Field sprite");
             st.details.push_back(std::format("{}  slot {:02}", actor.name, actor.index));
             st.details.push_back(std::format("Sheet page {}  row {}  Frame {:04X}",
                                              actor.sheet_page, actor.sheet_row,
                                              actor.script_record));
             st.details.push_back(std::format("CLUT {}  Palette {}-bit  Mirror {}  Direction {}",
-                                             actor.clut, actor.palette_mode ? 8 : 4, actor.mirror,
-                                             actor.direction));
+                                             actor.clut, PaletteBitDepth(actor.palette_mode),
+                                             actor.mirror, actor.direction));
             st.details.push_back(std::format("Pos ({}, {})  Z {}  Script {:02X}/{:02X}", actor.x,
                                              actor.y, actor.z, actor.script_index,
                                              actor.script_section));
@@ -1211,12 +1249,12 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
             machine::DevRoomFlag flag{};
             if (svc.flag != nullptr && svc.flag(row.id, flag))
             {
-                st.details.push_back(flag.group_name);
-                st.details.push_back(flag.label);
+                st.details.emplace_back(flag.group_name);
+                st.details.emplace_back(flag.label);
                 static constexpr std::array<const char*, 5> kFlagKinds = {
                     "Scenario flag", "Scene event flag", "Search spot", "Chest flag", "Game flag"};
                 const int kind = std::clamp(flag.kind, 0, 4);
-                st.details.push_back(kFlagKinds[static_cast<std::size_t>(kind)]);
+                st.details.emplace_back(kFlagKinds[static_cast<std::size_t>(kind)]);
                 st.details.push_back(std::format("Bit {}  State: {}  (flag {})", flag.bit,
                                                  flag.value ? "set" : "clear", row.id));
             }
@@ -1234,7 +1272,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
             st.details.push_back(AreaNameFor(st, asset.area));
             st.details.push_back(std::format("Archive: {}", asset.path));
             st.details.push_back(
-                std::format("Size {} bytes  ({} KiB)", asset.size, (asset.size + 1023) / 1024));
+                std::format("Size {} bytes  ({} KiB)", asset.size, BytesToKiB(asset.size)));
             st.details.push_back(
                 std::format("TOC entries {}  Enemy records {}", asset.entries, asset.enemies));
             AddAction(st, kActAssetWarp, "Warp to area");
@@ -1246,7 +1284,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
         machine::DevRoomDiagnostics diag{};
         if (svc.diagnostics != nullptr && svc.diagnostics(diag))
         {
-            if (row.id == 0)
+            if (row.id == kDiagRowRuntime)
             {
                 st.details.emplace_back("Runtime state");
                 st.details.push_back(std::format("Mode {}  Request {}  Field {}", diag.mode,
@@ -1256,7 +1294,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
                 st.details.push_back(
                     std::format("BGM {}  Map {}x{}", diag.bgm, diag.map_width, diag.map_height));
             }
-            else if (row.id == 1)
+            else if (row.id == kDiagRowScenarioCamera)
             {
                 st.details.emplace_back("Scenario & camera");
                 st.details.push_back(std::format("Scenario S{:02}  Step {}  Substep {}",
@@ -1266,7 +1304,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
                 st.details.push_back(
                     std::format("Scroll target ({}, {})", diag.scroll_x, diag.scroll_y));
             }
-            else if (row.id == 2)
+            else if (row.id == kDiagRowAreaActors)
             {
                 st.details.emplace_back("Current area & actors");
                 st.details.push_back(
@@ -1277,7 +1315,7 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
                                                  diag.map_height, diag.encounter_steps));
                 AddAction(st, kActDiagRelocate, "Relocate party to safe cell");
             }
-            else if (row.id == 3)
+            else if (row.id == kDiagRowDiscAssets)
             {
                 st.details.emplace_back("Disc & assets");
                 st.details.push_back(std::format(
@@ -1325,19 +1363,18 @@ void ChangeTab(DevRoomState& st, int delta, const machine::DevRoom& svc)
 {
     const int room = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const auto tabs = TabsForRoom(room);
-    int count = 0;
-    int current = 0;
-    while (count < static_cast<int>(tabs.size()) && tabs[static_cast<std::size_t>(count)] >= 0)
-    {
-        if (tabs[static_cast<std::size_t>(count)] == st.tab)
-        {
-            current = count;
-        }
-        ++count;
-    }
+    const int count = CountRoomTabs(tabs);
     if (count <= 0)
     {
         return;
+    }
+    int current = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        if (tabs[static_cast<std::size_t>(i)] == st.tab)
+        {
+            current = i;
+        }
     }
     const int next = ((current + delta) % count + count) % count;
     st.tab = tabs[static_cast<std::size_t>(next)];
@@ -1714,31 +1751,39 @@ ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const 
         break;
     }
     case kActSpritePagePrev:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 0, -1);
+        ok = svc.cycle_actor_sprite != nullptr &&
+             svc.cycle_actor_sprite(row_id, kSpritePartPage, -1);
         break;
     case kActSpritePageNext:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 0, 1);
+        ok =
+            svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartPage, 1);
         break;
     case kActSpriteRowPrev:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 1, -1);
+        ok =
+            svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartRow, -1);
         break;
     case kActSpriteRowNext:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 1, 1);
+        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartRow, 1);
         break;
     case kActSpriteClutPrev:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 2, -1);
+        ok = svc.cycle_actor_sprite != nullptr &&
+             svc.cycle_actor_sprite(row_id, kSpritePartClut, -1);
         break;
     case kActSpriteClutNext:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 2, 1);
+        ok =
+            svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartClut, 1);
         break;
     case kActSpritePalette:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 3, 1);
+        ok = svc.cycle_actor_sprite != nullptr &&
+             svc.cycle_actor_sprite(row_id, kSpritePartPalette, 1);
         break;
     case kActSpriteMirror:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 4, 1);
+        ok = svc.cycle_actor_sprite != nullptr &&
+             svc.cycle_actor_sprite(row_id, kSpritePartMirror, 1);
         break;
     case kActSpriteDirection:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, 5, 1);
+        ok = svc.cycle_actor_sprite != nullptr &&
+             svc.cycle_actor_sprite(row_id, kSpritePartDirection, 1);
         break;
     case kActFlagSet:
         ok = svc.set_flag != nullptr && svc.set_flag(row_id, true);
@@ -1933,6 +1978,28 @@ float DrawDevRoomHeader(const Canvas& c, const Rect& panel, const DevRoomState& 
     return panel.y0 + pad + font * 2.85F;
 }
 
+void DrawTabButton(const Canvas& c, const Rect& tab, int tab_id, bool selected,
+                   const theme::UITheme& ui_theme, float font, float tab_font, float radius)
+{
+    const Color4 fill = selected ? ui_theme.accent_tint : ui_theme.card;
+    c.Fill(tab, Color(fill, selected ? 0.96F : 0.68F), radius);
+    c.Border(tab, Color(selected ? ui_theme.accent : ui_theme.border, selected ? 1.0F : 0.55F),
+             c.Px(selected ? 1.8F : 1.0F), radius);
+    if (selected)
+    {
+        const float bar_w = std::max(c.Px(2.0F), font * 0.16F);
+        c.Fill({tab.x0 + font * 0.35F, tab.y0 + font * 0.3F, tab.x0 + font * 0.35F + bar_w,
+                tab.y1 - font * 0.3F},
+               Color(ui_theme.accent, 1.0F), bar_w * 0.5F);
+    }
+    const std::string label = FitUIText(c, kTabNames[static_cast<std::size_t>(tab_id)], tab_font,
+                                        tab.W() - font * 1.2F, ui_theme);
+    const Vec2 measured = MeasureUIText(c, label, tab_font, ui_theme);
+    DrawUIText(c, {tab.x0 + (tab.W() - measured.x) * 0.5F, tab.y0 + (tab.H() - measured.y) * 0.5F},
+               tab_font, selected ? ui_theme.text_primary : ui_theme.text_secondary, 1.0F, label,
+               ui_theme, selected);
+}
+
 void DrawTabStrip(const Canvas& c, const DevRoomState& st, const Rect& area,
                   const theme::UITheme& ui_theme, float font)
 {
@@ -1940,11 +2007,7 @@ void DrawTabStrip(const Canvas& c, const DevRoomState& st, const Rect& area,
     const float radius = font * 0.35F;
     const int room = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const auto tabs = TabsForRoom(room);
-    int count = 0;
-    while (count < static_cast<int>(tabs.size()) && tabs[static_cast<std::size_t>(count)] >= 0)
-    {
-        ++count;
-    }
+    const int count = CountRoomTabs(tabs);
     if (count <= 0)
     {
         return;
@@ -1957,25 +2020,7 @@ void DrawTabStrip(const Canvas& c, const DevRoomState& st, const Rect& area,
         const int tab_id = tabs[static_cast<std::size_t>(i)];
         const Rect tab{area.x0 + (tab_w + gap) * static_cast<float>(i), area.y0,
                        area.x0 + (tab_w + gap) * static_cast<float>(i) + tab_w, area.y1};
-        const bool selected = tab_id == st.tab;
-        const Color4 fill = selected ? ui_theme.accent_tint : ui_theme.card;
-        c.Fill(tab, Color(fill, selected ? 0.96F : 0.68F), radius);
-        c.Border(tab, Color(selected ? ui_theme.accent : ui_theme.border, selected ? 1.0F : 0.55F),
-                 c.Px(selected ? 1.8F : 1.0F), radius);
-        if (selected)
-        {
-            const float bar_w = std::max(c.Px(2.0F), font * 0.16F);
-            c.Fill({tab.x0 + font * 0.35F, tab.y0 + font * 0.3F, tab.x0 + font * 0.35F + bar_w,
-                    tab.y1 - font * 0.3F},
-                   Color(ui_theme.accent, 1.0F), bar_w * 0.5F);
-        }
-        const std::string label = FitUIText(c, kTabNames[static_cast<std::size_t>(tab_id)],
-                                            tab_font, tab.W() - font * 1.2F, ui_theme);
-        const Vec2 measured = MeasureUIText(c, label, tab_font, ui_theme);
-        DrawUIText(c,
-                   {tab.x0 + (tab.W() - measured.x) * 0.5F, tab.y0 + (tab.H() - measured.y) * 0.5F},
-                   tab_font, selected ? ui_theme.text_primary : ui_theme.text_secondary, 1.0F,
-                   label, ui_theme, selected);
+        DrawTabButton(c, tab, tab_id, tab_id == st.tab, ui_theme, font, tab_font, radius);
     }
 }
 
@@ -2029,92 +2074,85 @@ void DrawRoomGlyph(const Canvas& c, int room, const Rect& r, const theme::UIThem
     }
 }
 
-// Small vector vignettes in the empty corners of the plus-shaped map keep the
-// screen feeling like a den without competing with the room cards.
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-math-missing-parentheses)
-void DrawCozyCornerArt(const Canvas& c, const Rect& map_rect, float cell, float gap,
-                       const theme::UITheme& ui_theme, float font)
+void DrawCozyDeskCorner(const Canvas& c, const Rect& cell, const theme::UITheme& ui_theme,
+                        float font, float th, float radius)
 {
-    const float gx = map_rect.x0 + (map_rect.W() - cell * 3.0F) * 0.5F;
-    const float gy = map_rect.y0 + (map_rect.H() - cell * 3.0F) * 0.5F;
-    const float half = gap * 0.5F;
-    const float radius = font * 0.5F;
-    const Color4 card_active = ui_theme.card_active;
     const Color4 accent = ui_theme.accent;
     const Color4 tint = ui_theme.accent_tint;
     const Color4 muted = ui_theme.text_secondary;
-    const auto cell_rect = [&](int col, int row)
-    {
-        return Rect{gx + static_cast<float>(col) * cell + half,
-                    gy + static_cast<float>(row) * cell + half,
-                    gx + static_cast<float>(col + 1) * cell - half,
-                    gy + static_cast<float>(row + 1) * cell - half};
-    };
-    const float th = std::max(c.Px(1.0F), font * 0.08F);
-
-    // Top-left: terminal desk with monitor, mug and warm lamp.
-    const Rect tl = cell_rect(0, 0);
-    c.Fill(tl, Color(tint, 0.18F), radius);
-    c.Border(tl, Color(ui_theme.border, 0.45F), th * 0.7F, radius);
-    const float dx0 = tl.x0 + tl.W() * 0.12F;
-    const float dx1 = tl.x1 - tl.W() * 0.12F;
-    c.Fill({dx0, tl.y0 + tl.H() * 0.58F, dx1, tl.y0 + tl.H() * 0.72F}, Color(muted, 0.55F),
+    const Color4 card_active = ui_theme.card_active;
+    c.Fill(cell, Color(tint, 0.18F), radius);
+    c.Border(cell, Color(ui_theme.border, 0.45F), th * 0.7F, radius);
+    const float dx0 = cell.x0 + cell.W() * 0.12F;
+    const float dx1 = cell.x1 - cell.W() * 0.12F;
+    c.Fill({dx0, cell.y0 + cell.H() * 0.58F, dx1, cell.y0 + cell.H() * 0.72F}, Color(muted, 0.55F),
            font * 0.25F);
-    const Rect mon{tl.x0 + tl.W() * 0.22F, tl.y0 + tl.H() * 0.26F, tl.x0 + tl.W() * 0.66F,
-                   tl.y0 + tl.H() * 0.53F};
+    const Rect mon{cell.x0 + cell.W() * 0.22F, cell.y0 + cell.H() * 0.26F,
+                   cell.x0 + cell.W() * 0.66F, cell.y0 + cell.H() * 0.53F};
     c.Fill(mon, Color(ui_theme.card, 0.98F), font * 0.2F);
     c.Border(mon, Color(accent, 0.95F), th, font * 0.2F);
     c.Fill({mon.x0 + mon.W() * 0.12F, mon.y0 + mon.H() * 0.24F, mon.x1 - mon.W() * 0.12F,
             mon.y0 + mon.H() * 0.68F},
            Color(tint, 0.9F), font * 0.12F);
-    c.Line({(mon.x0 + mon.x1) * 0.5F, mon.y1}, {(mon.x0 + mon.x1) * 0.5F, tl.y0 + tl.H() * 0.58F},
-           Color(accent, 0.9F), th);
-    const Vec2 mug{tl.x0 + tl.W() * 0.78F, tl.y0 + tl.H() * 0.56F};
-    c.Fill({mug.x - tl.W() * 0.07F, mug.y, mug.x + tl.W() * 0.07F, mug.y + tl.H() * 0.1F},
+    c.Line({(mon.x0 + mon.x1) * 0.5F, mon.y1},
+           {(mon.x0 + mon.x1) * 0.5F, cell.y0 + cell.H() * 0.58F}, Color(accent, 0.9F), th);
+    const Vec2 mug{cell.x0 + cell.W() * 0.78F, cell.y0 + cell.H() * 0.56F};
+    c.Fill({mug.x - cell.W() * 0.07F, mug.y, mug.x + cell.W() * 0.07F, mug.y + cell.H() * 0.1F},
            Color(accent, 0.85F), font * 0.18F);
-    c.CircleFilled({mug.x + tl.W() * 0.08F, mug.y + tl.H() * 0.05F}, tl.W() * 0.045F,
+    c.CircleFilled({mug.x + cell.W() * 0.08F, mug.y + cell.H() * 0.05F}, cell.W() * 0.045F,
                    Color(accent, 0.85F));
-    c.CircleFilled({mug.x + tl.W() * 0.08F, mug.y + tl.H() * 0.05F}, tl.W() * 0.03F,
+    c.CircleFilled({mug.x + cell.W() * 0.08F, mug.y + cell.H() * 0.05F}, cell.W() * 0.03F,
                    Color(card_active, 1.0F));
-    c.Line({tl.x0 + tl.W() * 0.14F, tl.y0 + tl.H() * 0.25F},
-           {tl.x0 + tl.W() * 0.14F, tl.y0 + tl.H() * 0.63F}, Color(muted, 0.7F), th * 0.9F);
-    c.TriangleFilled({tl.x0 + tl.W() * 0.05F, tl.y0 + tl.H() * 0.25F},
-                     {tl.x0 + tl.W() * 0.14F, tl.y0 + tl.H() * 0.12F},
-                     {tl.x0 + tl.W() * 0.23F, tl.y0 + tl.H() * 0.25F}, Color(accent, 0.7F));
+    c.Line({cell.x0 + cell.W() * 0.14F, cell.y0 + cell.H() * 0.25F},
+           {cell.x0 + cell.W() * 0.14F, cell.y0 + cell.H() * 0.63F}, Color(muted, 0.7F), th * 0.9F);
+    c.TriangleFilled({cell.x0 + cell.W() * 0.05F, cell.y0 + cell.H() * 0.25F},
+                     {cell.x0 + cell.W() * 0.14F, cell.y0 + cell.H() * 0.12F},
+                     {cell.x0 + cell.W() * 0.23F, cell.y0 + cell.H() * 0.25F}, Color(accent, 0.7F));
+}
 
-    // Top-right: tea mug, steam and a few warm sparkles.
-    const Rect tr = cell_rect(2, 0);
-    c.Fill(tr, Color(card_active, 0.35F), radius);
-    c.Border(tr, Color(ui_theme.border, 0.35F), th * 0.7F, radius);
-    const Vec2 cup{tr.x0 + tr.W() * 0.48F, tr.y0 + tr.H() * 0.58F};
-    c.Fill({cup.x - tr.W() * 0.16F, cup.y - tr.H() * 0.11F, cup.x + tr.W() * 0.16F,
-            cup.y + tr.H() * 0.14F},
+void DrawCozyTeaCorner(const Canvas& c, const Rect& cell, const theme::UITheme& ui_theme,
+                       float font, float th, float radius)
+{
+    const Color4 card_active = ui_theme.card_active;
+    const Color4 accent = ui_theme.accent;
+    const Color4 tint = ui_theme.accent_tint;
+    c.Fill(cell, Color(card_active, 0.35F), radius);
+    c.Border(cell, Color(ui_theme.border, 0.35F), th * 0.7F, radius);
+    const Vec2 cup{cell.x0 + cell.W() * 0.48F, cell.y0 + cell.H() * 0.58F};
+    c.Fill({cup.x - cell.W() * 0.16F, cup.y - cell.H() * 0.11F, cup.x + cell.W() * 0.16F,
+            cup.y + cell.H() * 0.14F},
            Color(tint, 0.9F), font * 0.35F);
-    c.Border({cup.x - tr.W() * 0.16F, cup.y - tr.H() * 0.11F, cup.x + tr.W() * 0.16F,
-              cup.y + tr.H() * 0.14F},
+    c.Border({cup.x - cell.W() * 0.16F, cup.y - cell.H() * 0.11F, cup.x + cell.W() * 0.16F,
+              cup.y + cell.H() * 0.14F},
              Color(accent, 0.9F), th, font * 0.35F);
-    c.Border({cup.x + tr.W() * 0.12F, cup.y - tr.H() * 0.03F, cup.x + tr.W() * 0.27F,
-              cup.y + tr.H() * 0.07F},
+    c.Border({cup.x + cell.W() * 0.12F, cup.y - cell.H() * 0.03F, cup.x + cell.W() * 0.27F,
+              cup.y + cell.H() * 0.07F},
              Color(accent, 0.9F), th * 0.9F, font * 0.25F);
     for (int i = 0; i < 3; ++i)
     {
-        const float sx = tr.x0 + tr.W() * (0.24F + 0.17F * static_cast<float>(i));
-        c.Line({sx, tr.y0 + tr.H() * 0.30F}, {sx + tr.W() * 0.03F, tr.y0 + tr.H() * 0.21F},
-               Color(accent, 0.55F), th * 0.8F);
+        const float sx = cell.x0 + cell.W() * (0.24F + 0.17F * static_cast<float>(i));
+        c.Line({sx, cell.y0 + cell.H() * 0.30F},
+               {sx + cell.W() * 0.03F, cell.y0 + cell.H() * 0.21F}, Color(accent, 0.55F),
+               th * 0.8F);
     }
     for (int i = 0; i < 3; ++i)
     {
-        const Vec2 star{tr.x0 + tr.W() * (0.18F + 0.29F * static_cast<float>(i)),
-                        tr.y0 + tr.H() * (0.22F + (i % 2 == 0 ? 0.0F : 0.16F))};
+        const Vec2 star{cell.x0 + cell.W() * (0.18F + 0.29F * static_cast<float>(i)),
+                        cell.y0 + cell.H() * (0.22F + (i % 2 == 0 ? 0.0F : 0.16F))};
         c.CircleFilled(star, std::max(c.Px(1.3F), font * 0.11F), Color(accent, 0.75F));
     }
+}
 
-    // Bottom-left: a plush armchair and floor cushion.
-    const Rect bl = cell_rect(0, 2);
-    c.Fill(bl, Color(tint, 0.16F), radius);
-    c.Border(bl, Color(ui_theme.border, 0.4F), th * 0.7F, radius);
-    const Rect chair{bl.x0 + bl.W() * 0.22F, bl.y0 + bl.H() * 0.3F, bl.x0 + bl.W() * 0.78F,
-                     bl.y0 + bl.H() * 0.76F};
+void DrawCozyArmchairCorner(const Canvas& c, const Rect& cell, const theme::UITheme& ui_theme,
+                            float font, float th, float radius)
+{
+    const Color4 accent = ui_theme.accent;
+    const Color4 tint = ui_theme.accent_tint;
+    const Color4 muted = ui_theme.text_secondary;
+    c.Fill(cell, Color(tint, 0.16F), radius);
+    c.Border(cell, Color(ui_theme.border, 0.4F), th * 0.7F, radius);
+    const Rect chair{cell.x0 + cell.W() * 0.22F, cell.y0 + cell.H() * 0.3F,
+                     cell.x0 + cell.W() * 0.78F, cell.y0 + cell.H() * 0.76F};
     c.Fill(chair, Color(ui_theme.card, 0.98F), font * 0.45F);
     c.Border(chair, Color(accent, 0.8F), th, font * 0.45F);
     c.Fill({chair.x0 + chair.W() * 0.16F, chair.y0 + chair.H() * 0.1F, chair.x1 - chair.W() * 0.16F,
@@ -2126,32 +2164,61 @@ void DrawCozyCornerArt(const Canvas& c, const Rect& map_rect, float cell, float 
     c.Fill({chair.x1 - chair.W() * 0.1F, chair.y0 + chair.H() * 0.42F, chair.x1 + chair.W() * 0.07F,
             chair.y1},
            Color(accent, 0.65F), font * 0.3F);
-    c.CircleFilled({bl.x0 + bl.W() * 0.82F, bl.y0 + bl.H() * 0.78F}, bl.W() * 0.09F,
+    c.CircleFilled({cell.x0 + cell.W() * 0.82F, cell.y0 + cell.H() * 0.78F}, cell.W() * 0.09F,
                    Color(muted, 0.45F));
+}
 
-    // Bottom-right: bookshelf and a leafy plant.
-    const Rect br = cell_rect(2, 2);
-    c.Fill(br, Color(card_active, 0.3F), radius);
-    c.Border(br, Color(ui_theme.border, 0.35F), th * 0.7F, radius);
-    const float bx0 = br.x0 + br.W() * 0.16F;
-    const float bx1 = br.x0 + br.W() * 0.58F;
+void DrawCozyBookshelfCorner(const Canvas& c, const Rect& cell, const theme::UITheme& ui_theme,
+                             float font, float th, float radius)
+{
+    const Color4 card_active = ui_theme.card_active;
+    const Color4 accent = ui_theme.accent;
+    const Color4 tint = ui_theme.accent_tint;
+    const Color4 muted = ui_theme.text_secondary;
+    c.Fill(cell, Color(card_active, 0.3F), radius);
+    c.Border(cell, Color(ui_theme.border, 0.35F), th * 0.7F, radius);
+    const float bx0 = cell.x0 + cell.W() * 0.16F;
+    const float bx1 = cell.x0 + cell.W() * 0.58F;
     for (int i = 0; i < 3; ++i)
     {
-        const float by0 = br.y0 + br.H() * (0.3F + 0.17F * static_cast<float>(i));
-        c.Fill({bx0, by0, bx1, by0 + br.H() * 0.1F}, Color(i == 1 ? accent : tint, 0.8F),
+        const float by0 = cell.y0 + cell.H() * (0.3F + 0.17F * static_cast<float>(i));
+        c.Fill({bx0, by0, bx1, by0 + cell.H() * 0.1F}, Color(i == 1 ? accent : tint, 0.8F),
                font * 0.12F);
     }
-    c.Fill({br.x0 + br.W() * 0.66F, br.y0 + br.H() * 0.64F, br.x0 + br.W() * 0.88F,
-            br.y0 + br.H() * 0.82F},
+    c.Fill({cell.x0 + cell.W() * 0.66F, cell.y0 + cell.H() * 0.64F, cell.x0 + cell.W() * 0.88F,
+            cell.y0 + cell.H() * 0.82F},
            Color(muted, 0.6F), font * 0.2F);
-    c.Line({br.x0 + br.W() * 0.77F, br.y0 + br.H() * 0.64F},
-           {br.x0 + br.W() * 0.77F, br.y0 + br.H() * 0.36F}, Color(accent, 0.8F), th);
+    c.Line({cell.x0 + cell.W() * 0.77F, cell.y0 + cell.H() * 0.64F},
+           {cell.x0 + cell.W() * 0.77F, cell.y0 + cell.H() * 0.36F}, Color(accent, 0.8F), th);
     for (int i = 0; i < 4; ++i)
     {
-        const float leaf_x = br.x0 + br.W() * (0.64F + 0.09F * static_cast<float>(i));
-        const float leaf_y = br.y0 + br.H() * (0.42F - 0.06F * static_cast<float>(i % 2));
-        c.CircleFilled({leaf_x, leaf_y}, br.W() * 0.075F, Color(accent, 0.65F));
+        const float leaf_x = cell.x0 + cell.W() * (0.64F + 0.09F * static_cast<float>(i));
+        const float leaf_y = cell.y0 + cell.H() * (0.42F - 0.06F * static_cast<float>(i % 2));
+        c.CircleFilled({leaf_x, leaf_y}, cell.W() * 0.075F, Color(accent, 0.65F));
     }
+}
+
+// Small vector vignettes in the empty corners of the plus-shaped map keep the
+// screen feeling like a den without competing with the room cards.
+void DrawCozyCornerArt(const Canvas& c, const Rect& map_rect, float cell, float gap,
+                       const theme::UITheme& ui_theme, float font)
+{
+    const float gx = map_rect.x0 + (map_rect.W() - cell * 3.0F) * 0.5F;
+    const float gy = map_rect.y0 + (map_rect.H() - cell * 3.0F) * 0.5F;
+    const float half = gap * 0.5F;
+    const float radius = font * 0.5F;
+    const auto cell_rect = [&](int col, int row)
+    {
+        return Rect{gx + static_cast<float>(col) * cell + half,
+                    gy + static_cast<float>(row) * cell + half,
+                    gx + static_cast<float>(col + 1) * cell - half,
+                    gy + static_cast<float>(row + 1) * cell - half};
+    };
+    const float th = std::max(c.Px(1.0F), font * 0.08F);
+    DrawCozyDeskCorner(c, cell_rect(0, 0), ui_theme, font, th, radius);
+    DrawCozyTeaCorner(c, cell_rect(2, 0), ui_theme, font, th, radius);
+    DrawCozyArmchairCorner(c, cell_rect(0, 2), ui_theme, font, th, radius);
+    DrawCozyBookshelfCorner(c, cell_rect(2, 2), ui_theme, font, th, radius);
 }
 
 Rect RoomRect(const Rect& map_rect, float cell, int room)

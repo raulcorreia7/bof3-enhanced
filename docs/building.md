@@ -56,8 +56,8 @@ toml++ 3.4 or newer and falls back to the pinned source for each missing package
 tests still use the pinned checkout. Keep this option off for distribution builds so the package
 uses the dependencies recorded in the release inventory. Enhanced uses the shared `formats::memcard`
 leaf from an installed `Formats` package, a sibling `formats/` source tree, or the pinned public
-`bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`,
-`BOF3_FORMATS_DIR`, or `CMAKE_PREFIX_PATH` to choose a local package.
+`bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`, `BOF3_FORMATS_DIR`,
+or `CMAKE_PREFIX_PATH` to choose a local package.
 
 Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install zlib development
 headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and

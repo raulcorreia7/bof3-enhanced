@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <ios>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,7 +28,6 @@
 #endif
 
 #if CORE_PLATFORM_LINUX
-  #include <chrono>
   #include <csignal>
   #include <execinfo.h>
   #include <fcntl.h>
@@ -37,7 +37,6 @@
   #include <sys/stat.h>
   #include <sys/types.h>
   #include <sys/uio.h>
-  #include <thread>
   #include <time.h> // NOLINT(modernize-deprecated-headers)
   #include <ucontext.h> // IWYU pragma: keep
   #include <unistd.h>
@@ -52,7 +51,6 @@
   #include <sys/types.h>
   #include <unistd.h>
 #elif CORE_PLATFORM_WINDOWS
-  #include <format>
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
@@ -932,6 +930,15 @@ constexpr int kHelperWaitAttempts = 600;
 constexpr int kSwapAttempts = 20;
 constexpr int kHelperDelayMs = 100;
 constexpr int kUniqueDirectoryAttempts = 100;
+constexpr int kHelperMinArgc = 8;
+constexpr int kHelperPidArgIndex = 2;
+constexpr int kHelperInstallArgIndex = 3;
+constexpr int kHelperStagingArgIndex = 4;
+constexpr int kHelperBackupArgIndex = 5;
+constexpr int kHelperRelaunchExeArgIndex = 6;
+constexpr int kHelperCleanupArgIndex = 7;
+constexpr int kHelperRelaunchArgIndex = 8;
+constexpr std::size_t kHelperFixedArgCount = 7U;
 
 std::atomic<std::uint64_t> s_unique_dir_seq{0U};
 
@@ -1070,7 +1077,7 @@ bool RenameRetry(const std::filesystem::path& from, const std::filesystem::path&
     }
     if (error_out != nullptr)
     {
-        *error_out = std::format("cannot move \"{}\" to \"{}\": {}", from.string(), to.string(),
+        *error_out = std::format(R"(cannot move "{}" to "{}": {})", from.string(), to.string(),
                                  ec.message());
     }
     return false;
@@ -1097,7 +1104,7 @@ bool WaitForParentExit(unsigned long pid) noexcept
     std::this_thread::sleep_for(std::chrono::milliseconds(kHelperDelayMs));
     return true;
 #else
-    const pid_t target = static_cast<pid_t>(pid);
+    const auto target = static_cast<pid_t>(pid);
     for (int attempt = 0; attempt < kHelperWaitAttempts; ++attempt)
     {
         if (::kill(target, 0) != 0 && errno == ESRCH)
@@ -1111,10 +1118,34 @@ bool WaitForParentExit(unsigned long pid) noexcept
 #endif
 }
 
-bool LaunchDetached(const std::filesystem::path& executable, const std::vector<std::string>& args,
-                    bool helper, std::string* error_out)
+#if !CORE_PLATFORM_WINDOWS
+struct ExecArgv
 {
+    std::vector<std::string> strings;
+    std::vector<char*> argv;
+};
+
+ExecArgv MakeExecArgv(const std::filesystem::path& executable, const std::vector<std::string>& args)
+{
+    ExecArgv out;
+    out.strings.reserve(args.size() + 1U);
+    out.strings.push_back(executable.string());
+    out.strings.insert(out.strings.end(), args.begin(), args.end());
+    out.argv.reserve(out.strings.size() + 1U);
+    for (std::string& arg : out.strings)
+    {
+        out.argv.push_back(arg.data());
+    }
+    out.argv.push_back(nullptr);
+    return out;
+}
+#endif
+
 #if CORE_PLATFORM_WINDOWS
+bool LaunchDetachedWindows(const std::filesystem::path& executable,
+                           const std::vector<std::string>& args, bool helper,
+                           std::string* error_out)
+{
     const std::wstring wide_exe = WideFromUtf8(executable.string());
     if (wide_exe.empty())
     {
@@ -1144,24 +1175,13 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    (void)helper;
     return true;
+}
 #else
-    (void)helper;
-    std::vector<std::string> strings;
-    strings.reserve(args.size() + 1U);
-    strings.push_back(executable.string());
-    for (const std::string& arg : args)
-    {
-        strings.push_back(arg);
-    }
-    std::vector<char*> argv;
-    argv.reserve(strings.size() + 1U);
-    for (std::string& arg : strings)
-    {
-        argv.push_back(arg.data());
-    }
-    argv.push_back(nullptr);
+bool LaunchDetachedPosix(const std::filesystem::path& executable,
+                         const std::vector<std::string>& args, std::string* error_out)
+{
+    ExecArgv command = MakeExecArgv(executable, args);
     const pid_t pid = fork();
     if (pid < 0)
     {
@@ -1170,17 +1190,28 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
     }
     if (pid == 0)
     {
-        execv(executable.c_str(), argv.data());
+        execv(executable.c_str(), command.argv.data());
         _exit(kExecFailureExitCode);
     }
     return true;
+}
+#endif
+
+bool LaunchDetached(const std::filesystem::path& executable, const std::vector<std::string>& args,
+                    bool helper, std::string* error_out)
+{
+#if CORE_PLATFORM_WINDOWS
+    return LaunchDetachedWindows(executable, args, helper, error_out);
+#else
+    (void)helper;
+    return LaunchDetachedPosix(executable, args, error_out);
 #endif
 }
 
 std::vector<std::string> MakeHelperArgs(const SelfUpdateRequest& request, unsigned long parent_pid)
 {
     std::vector<std::string> args;
-    args.reserve(7U + request.relaunch_args.size());
+    args.reserve(kHelperFixedArgCount + request.relaunch_args.size());
     args.emplace_back(kUpdateHelperFlag);
     args.emplace_back(std::to_string(parent_pid));
     args.push_back(request.install_dir.string());
@@ -1351,96 +1382,265 @@ bool IsUpdateHelperInvocation(int argc, char** argv) noexcept
            std::string_view(argv[1]) == kUpdateHelperFlag;
 }
 
-int RunUpdateHelper(int argc, char** argv) noexcept
+namespace
 {
-    if (!IsUpdateHelperInvocation(argc, argv) || argc < 8 || argv[7] == nullptr)
-    {
-        return 1;
-    }
+struct UpdateHelperArgs
+{
     unsigned long parent_pid = 0U;
-    const std::string_view pid_text(argv[2] != nullptr ? argv[2] : "");
+    std::filesystem::path install_dir;
+    std::filesystem::path staging_dir;
+    std::filesystem::path backup_dir;
+    std::filesystem::path relaunch_exe;
+    std::filesystem::path cleanup_dir;
+};
+
+const char* HelperArg(char** argv, int index) noexcept
+{
+    return argv[index] != nullptr ? argv[index] : "";
+}
+
+bool ParseUpdateHelperArgs(int argc, char** argv, UpdateHelperArgs& out)
+{
+    if (!IsUpdateHelperInvocation(argc, argv) || argc < kHelperMinArgc ||
+        argv[kHelperCleanupArgIndex] == nullptr)
+    {
+        return false;
+    }
+    const std::string_view pid_text(HelperArg(argv, kHelperPidArgIndex));
     const auto [ptr, ec] =
-        std::from_chars(pid_text.data(), pid_text.data() + pid_text.size(), parent_pid);
+        std::from_chars(pid_text.data(), pid_text.data() + pid_text.size(), out.parent_pid);
     if (ec != std::errc{} || ptr != pid_text.data() + pid_text.size())
     {
-        return 1;
+        return false;
     }
-    const std::filesystem::path install_dir =
-        NormalizeDirectoryPath(argv[3] != nullptr ? argv[3] : "");
-    const std::filesystem::path staging_dir =
-        NormalizeDirectoryPath(argv[4] != nullptr ? argv[4] : "");
-    const std::filesystem::path backup_dir =
-        NormalizeDirectoryPath(argv[5] != nullptr ? argv[5] : "");
-    const std::filesystem::path relaunch_exe =
-        NormalizeDirectoryPath(argv[6] != nullptr ? argv[6] : "");
-    const std::filesystem::path cleanup_dir =
-        argv[7][0] != '\0' ? NormalizeDirectoryPath(argv[7]) : std::filesystem::path{};
-    if (install_dir.empty() || staging_dir.empty() || backup_dir.empty() || relaunch_exe.empty() ||
-        !WaitForParentExit(parent_pid))
-    {
-        return 1;
-    }
+    out.install_dir = NormalizeDirectoryPath(HelperArg(argv, kHelperInstallArgIndex));
+    out.staging_dir = NormalizeDirectoryPath(HelperArg(argv, kHelperStagingArgIndex));
+    out.backup_dir = NormalizeDirectoryPath(HelperArg(argv, kHelperBackupArgIndex));
+    out.relaunch_exe = NormalizeDirectoryPath(HelperArg(argv, kHelperRelaunchExeArgIndex));
+    out.cleanup_dir = argv[kHelperCleanupArgIndex][0] != '\0'
+                          ? NormalizeDirectoryPath(argv[kHelperCleanupArgIndex])
+                          : std::filesystem::path{};
+    return !out.install_dir.empty() && !out.staging_dir.empty() && !out.backup_dir.empty() &&
+           !out.relaunch_exe.empty();
+}
+
+bool InstallStagedUpdate(const UpdateHelperArgs& args)
+{
     std::error_code fs_ec;
-    if (!std::filesystem::is_directory(staging_dir, fs_ec))
+    if (!std::filesystem::is_directory(args.staging_dir, fs_ec))
     {
-        return 1;
+        return false;
     }
-    if (!RemoveAllRetry(backup_dir, nullptr))
+    if (!RemoveAllRetry(args.backup_dir, nullptr))
     {
-        return 1;
+        return false;
     }
-    if (!RenameRetry(install_dir, backup_dir, nullptr))
+    if (!RenameRetry(args.install_dir, args.backup_dir, nullptr))
     {
-        return 1;
+        return false;
     }
-    if (!RenameRetry(staging_dir, install_dir, nullptr))
+    if (!RenameRetry(args.staging_dir, args.install_dir, nullptr))
     {
         std::string restore_error;
-        (void)RenameRetry(backup_dir, install_dir, &restore_error);
-        return 1;
+        (void)RenameRetry(args.backup_dir, args.install_dir, &restore_error);
+        return false;
     }
-    RemoveDirectoryQuietly(install_dir / ".update-new");
-    RemoveDirectoryQuietly(install_dir.parent_path() /
-                           (install_dir.filename().string() + ".update-new"));
-    if (!cleanup_dir.empty())
+    RemoveDirectoryQuietly(args.install_dir / ".update-new");
+    RemoveDirectoryQuietly(args.install_dir.parent_path() /
+                           (args.install_dir.filename().string() + ".update-new"));
+    if (!args.cleanup_dir.empty())
     {
-        RemoveDirectoryQuietly(cleanup_dir);
+        RemoveDirectoryQuietly(args.cleanup_dir);
     }
+    return true;
+}
+
+std::vector<std::string> CollectRelaunchArgs(int argc, char** argv)
+{
     std::vector<std::string> relaunch_args;
-    relaunch_args.reserve(static_cast<std::size_t>(argc - 8));
-    for (int i = 8; i < argc; ++i)
+    relaunch_args.reserve(static_cast<std::size_t>(argc - kHelperRelaunchArgIndex));
+    for (int i = kHelperRelaunchArgIndex; i < argc; ++i)
     {
         if (argv[i] != nullptr)
         {
             relaunch_args.emplace_back(argv[i]);
         }
     }
-    std::string launch_error;
-    if (!LaunchDetached(relaunch_exe, relaunch_args, false, &launch_error))
+    return relaunch_args;
+}
+
+void RollBackFailedRelaunch(const UpdateHelperArgs& args)
+{
+    const std::filesystem::path failed_dir =
+        args.install_dir.parent_path() / (args.install_dir.filename().string() + ".failed-update");
+    RemoveDirectoryQuietly(failed_dir);
+    std::string swap_error;
+    if (RenameRetry(args.install_dir, failed_dir, &swap_error) &&
+        RenameRetry(args.backup_dir, args.install_dir, &swap_error))
     {
-        const std::filesystem::path failed_dir =
-            install_dir.parent_path() / (install_dir.filename().string() + ".failed-update");
         RemoveDirectoryQuietly(failed_dir);
-        std::string swap_error;
-        if (RenameRetry(install_dir, failed_dir, &swap_error) &&
-            RenameRetry(backup_dir, install_dir, &swap_error))
-        {
-            RemoveDirectoryQuietly(failed_dir);
-        }
-        else if (!std::filesystem::exists(install_dir, fs_ec))
-        {
-            (void)RenameRetry(failed_dir, install_dir, nullptr);
-            (void)RenameRetry(staging_dir, install_dir, nullptr);
-        }
-        return 1;
+        return;
     }
+    std::error_code fs_ec;
+    if (!std::filesystem::exists(args.install_dir, fs_ec))
+    {
+        (void)RenameRetry(failed_dir, args.install_dir, nullptr);
+        (void)RenameRetry(args.staging_dir, args.install_dir, nullptr);
+    }
+}
+
 #if !CORE_PLATFORM_WINDOWS
+void RemoveHelperSelfDir(char** argv)
+{
     const std::filesystem::path self_dir =
         std::filesystem::path(argv[0] != nullptr ? argv[0] : "").parent_path();
     if (!self_dir.empty())
     {
         RemoveDirectoryQuietly(self_dir);
     }
+}
+#endif
+
+bool PrepareUpdateHelper(const SelfUpdateRequest& request, const std::filesystem::path& root,
+                         std::filesystem::path& helper_dir, std::filesystem::path& helper_exe,
+                         std::string& error_out)
+{
+    if (!EnsureDirectoryWritable(root, &error_out))
+    {
+        return false;
+    }
+    if (!CreateUniqueDirectory(root, "bof3-update-helper-", helper_dir, &error_out))
+    {
+        return false;
+    }
+    helper_exe = helper_dir / request.source_executable.filename();
+    std::error_code copy_ec;
+    std::filesystem::copy_file(request.source_executable, helper_exe,
+                               std::filesystem::copy_options::overwrite_existing, copy_ec);
+    if (copy_ec)
+    {
+        error_out = std::format("cannot copy the update helper to \"{}\": {}", helper_exe.string(),
+                                copy_ec.message());
+        return false;
+    }
+    MarkExecutable(helper_exe);
+    return true;
+}
+
+#if CORE_PLATFORM_WINDOWS
+bool LaunchHelperProcess(const std::filesystem::path& helper_exe,
+                         const std::vector<std::string>& helper_args, std::string& error_out)
+{
+    return LaunchDetached(helper_exe, helper_args, true, &error_out);
+}
+#else
+void RedirectChildToDevNull() noexcept
+{
+    const int devnull = open("/dev/null", O_RDWR);
+    if (devnull < 0)
+    {
+        return;
+    }
+    (void)dup2(devnull, STDOUT_FILENO);
+    (void)dup2(devnull, STDERR_FILENO);
+    (void)dup2(devnull, STDIN_FILENO);
+    if (devnull > STDERR_FILENO)
+    {
+        (void)close(devnull);
+    }
+}
+
+void RunHelperChild(const ExecArgv& command, const std::filesystem::path& helper_exe, int read_fd,
+                    int error_fd)
+{
+    (void)close(read_fd);
+    (void)setsid();
+    RedirectChildToDevNull();
+    execv(helper_exe.c_str(), command.argv.data());
+    const int exec_errno = errno;
+    const ssize_t written = write(error_fd, &exec_errno, sizeof(exec_errno));
+    (void)written;
+    _exit(kExecFailureExitCode);
+}
+
+bool ReadHelperExecError(pid_t pid, int read_fd, int& exec_errno_out) noexcept
+{
+    ssize_t read_bytes = 0;
+    do
+    {
+        read_bytes = read(read_fd, &exec_errno_out, sizeof(exec_errno_out));
+    } while (read_bytes < 0 && errno == EINTR);
+    (void)close(read_fd);
+    if (read_bytes <= 0)
+    {
+        return false;
+    }
+    int status = 0;
+    (void)waitpid(pid, &status, 0);
+    return true;
+}
+
+bool LaunchHelperPosix(const std::filesystem::path& helper_exe,
+                       const std::vector<std::string>& helper_args, std::string& error_out)
+{
+    ExecArgv command = MakeExecArgv(helper_exe, helper_args);
+    int pipe_fds[2] = {-1, -1};
+    if (pipe(pipe_fds) != 0)
+    {
+        error_out = std::format("cannot start the update helper: {}", std::strerror(errno));
+        return false;
+    }
+    (void)fcntl(pipe_fds[1], F_SETFD, FD_CLOEXEC);
+    const pid_t pid = fork();
+    if (pid < 0)
+    {
+        error_out = std::format("cannot start the update helper: {}", std::strerror(errno));
+        (void)close(pipe_fds[0]);
+        (void)close(pipe_fds[1]);
+        return false;
+    }
+    if (pid == 0)
+    {
+        RunHelperChild(command, helper_exe, pipe_fds[0], pipe_fds[1]);
+    }
+    (void)close(pipe_fds[1]);
+    int exec_errno = 0;
+    if (ReadHelperExecError(pid, pipe_fds[0], exec_errno))
+    {
+        error_out = std::format("cannot start the update helper: {}", std::strerror(exec_errno));
+        return false;
+    }
+    return true;
+}
+
+bool LaunchHelperProcess(const std::filesystem::path& helper_exe,
+                         const std::vector<std::string>& helper_args, std::string& error_out)
+{
+    return LaunchHelperPosix(helper_exe, helper_args, error_out);
+}
+#endif
+} // namespace
+
+int RunUpdateHelper(int argc, char** argv) noexcept
+{
+    UpdateHelperArgs args;
+    if (!ParseUpdateHelperArgs(argc, argv, args) || !WaitForParentExit(args.parent_pid))
+    {
+        return 1;
+    }
+    if (!InstallStagedUpdate(args))
+    {
+        return 1;
+    }
+    const std::vector<std::string> relaunch_args = CollectRelaunchArgs(argc, argv);
+    std::string launch_error;
+    if (!LaunchDetached(args.relaunch_exe, relaunch_args, false, &launch_error))
+    {
+        RollBackFailedRelaunch(args);
+        return 1;
+    }
+#if !CORE_PLATFORM_WINDOWS
+    RemoveHelperSelfDir(argv);
 #endif
     return 0;
 }
@@ -1455,109 +1655,24 @@ bool ScheduleSelfUpdate(const SelfUpdateRequest& request, std::string* error_out
     const unsigned long parent_pid = ProcessIdForNames();
     for (const std::filesystem::path& root : request.helper_temp_roots)
     {
-        std::string root_error;
-        if (!EnsureDirectoryWritable(root, &root_error))
-        {
-            last_error = root_error;
-            continue;
-        }
         std::filesystem::path helper_dir;
-        if (!CreateUniqueDirectory(root, "bof3-update-helper-", helper_dir, &root_error))
+        std::filesystem::path helper_exe;
+        std::string root_error;
+        if (!PrepareUpdateHelper(request, root, helper_dir, helper_exe, root_error))
         {
+            RemoveDirectoryQuietly(helper_dir);
             last_error = root_error;
             continue;
         }
-        const std::filesystem::path helper_exe = helper_dir / request.source_executable.filename();
-        std::error_code copy_ec;
-        std::filesystem::copy_file(request.source_executable, helper_exe,
-                                   std::filesystem::copy_options::overwrite_existing, copy_ec);
-        if (copy_ec)
-        {
-            last_error = std::format("cannot copy the update helper to \"{}\": {}",
-                                     helper_exe.string(), copy_ec.message());
-            RemoveDirectoryQuietly(helper_dir);
-            continue;
-        }
-        MarkExecutable(helper_exe);
         const std::vector<std::string> helper_args = MakeHelperArgs(request, parent_pid);
-#if CORE_PLATFORM_WINDOWS
         std::string launch_error;
-        if (!LaunchDetached(helper_exe, helper_args, true, &launch_error))
+        if (!LaunchHelperProcess(helper_exe, helper_args, launch_error))
         {
+            RemoveDirectoryQuietly(helper_dir);
             last_error = launch_error;
-            RemoveDirectoryQuietly(helper_dir);
             continue;
         }
         return true;
-#else
-        std::vector<std::string> strings;
-        strings.reserve(helper_args.size() + 1U);
-        strings.push_back(helper_exe.string());
-        strings.insert(strings.end(), helper_args.begin(), helper_args.end());
-        std::vector<char*> argv;
-        argv.reserve(strings.size() + 1U);
-        for (std::string& arg : strings)
-        {
-            argv.push_back(arg.data());
-        }
-        argv.push_back(nullptr);
-        int pipe_fds[2] = {-1, -1};
-        if (pipe(pipe_fds) != 0)
-        {
-            last_error = std::format("cannot start the update helper: {}", std::strerror(errno));
-            RemoveDirectoryQuietly(helper_dir);
-            continue;
-        }
-        (void)fcntl(pipe_fds[1], F_SETFD, FD_CLOEXEC);
-        const pid_t pid = fork();
-        if (pid < 0)
-        {
-            last_error = std::format("cannot start the update helper: {}", std::strerror(errno));
-            (void)close(pipe_fds[0]);
-            (void)close(pipe_fds[1]);
-            RemoveDirectoryQuietly(helper_dir);
-            continue;
-        }
-        if (pid == 0)
-        {
-            (void)close(pipe_fds[0]);
-            (void)setsid();
-            const int devnull = open("/dev/null", O_RDWR);
-            if (devnull >= 0)
-            {
-                (void)dup2(devnull, STDOUT_FILENO);
-                (void)dup2(devnull, STDERR_FILENO);
-                (void)dup2(devnull, STDIN_FILENO);
-                if (devnull > STDERR_FILENO)
-                {
-                    (void)close(devnull);
-                }
-            }
-            execv(helper_exe.c_str(), argv.data());
-            const int exec_errno = errno;
-            const ssize_t exec_error_bytes = write(pipe_fds[1], &exec_errno, sizeof(exec_errno));
-            (void)exec_error_bytes;
-            _exit(kExecFailureExitCode);
-        }
-        (void)close(pipe_fds[1]);
-        int exec_errno = 0;
-        ssize_t read_bytes = 0;
-        do
-        {
-            read_bytes = read(pipe_fds[0], &exec_errno, sizeof(exec_errno));
-        } while (read_bytes < 0 && errno == EINTR);
-        (void)close(pipe_fds[0]);
-        if (read_bytes > 0)
-        {
-            int status = 0;
-            (void)waitpid(pid, &status, 0);
-            last_error =
-                std::format("cannot start the update helper: {}", std::strerror(exec_errno));
-            RemoveDirectoryQuietly(helper_dir);
-            continue;
-        }
-        return true;
-#endif
     }
     SetProcessError(error_out,
                     last_error.empty() ? "could not start the update helper" : last_error);

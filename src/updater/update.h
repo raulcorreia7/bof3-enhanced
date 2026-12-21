@@ -180,9 +180,9 @@ struct UpdateApplyResult
 [[nodiscard]] UpdateExtractResult ExtractContentArchive(const std::filesystem::path& archive_path,
                                                         const std::filesystem::path& dest_dir);
 
-/// Download, verify and extract an update into one fresh unique folder under `work_dir`.
+/// Download, verify and extract an update into one fresh unique folder under `work_root`.
 [[nodiscard]] UpdateStaged StageUpdate(const UpdateCheck& check,
-                                       const std::filesystem::path& work_dir,
+                                       const std::filesystem::path& work_root,
                                        const UpdateFetchFn& fetch = {},
                                        const UpdateProgressFn& progress = {});
 

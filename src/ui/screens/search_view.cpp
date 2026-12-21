@@ -6,7 +6,7 @@
 #include "ui/screens/settings_internal.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/prompts.h"
+#include "ui/toolkit/nav_input.h"
 
 #include <cstddef>
 #include <string>

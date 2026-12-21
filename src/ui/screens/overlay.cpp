@@ -26,6 +26,7 @@
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/console.h"
+#include "ui/screens/dev_room.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/pocket_guide.h"
@@ -832,6 +833,18 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
     ov.boot_phase = prev_phase;
 }
 
+void DrawForcedDevRoomCapture(OverlayState& ov)
+{
+    if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.area_count != nullptr)
+    {
+        ui::DevRoomInitState(ov.dev_room, ov.cfg.game->dev_room);
+    }
+    overlay_detail::EnsureSkinAtlasLoaded(ov);
+    const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
+    ui::DrawDevRoom(c, ov.dev_room, overlay_detail::ActiveDevice(ov), ov.bindings,
+                    overlay_detail::ActiveTheme(ov));
+}
+
 bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
 {
     if (s == "crash-recovery")
@@ -853,14 +866,7 @@ bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
     }
     if (s == "dev_room")
     {
-        if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.area_count != nullptr)
-        {
-            ui::DevRoomInitState(ov.dev_room, ov.cfg.game->dev_room);
-        }
-        overlay_detail::EnsureSkinAtlasLoaded(ov);
-        const ui::Canvas c(ov.active_backend, overlay_detail::CurrentFrame(ov));
-        ui::DrawDevRoom(c, ov.dev_room, overlay_detail::ActiveDevice(ov), ov.bindings,
-                        overlay_detail::ActiveTheme(ov));
+        DrawForcedDevRoomCapture(ov);
         return true;
     }
     if (s == "pocket_guide" || s == "pocket_guide_reader")

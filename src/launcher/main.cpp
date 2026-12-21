@@ -5,18 +5,20 @@
 #include "launcher/state.h"
 #include "launcher/ui/card.h"
 #include "launcher/ui/window.h"
+#include "ui/toolkit/canvas.h"
+#include "ui/toolkit/theme.h"
 #include "updater/update.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
-#include <utility>
 
 namespace launcher
 {
@@ -51,37 +53,21 @@ const char* UpdateStatusText(const engine::UpdateCheck& check)
     return "up to date";
 }
 
-int RunUpdateCli(const Invocation& invocation, std::string_view command)
+int PrintUpdateStatus(std::string_view command, const engine::UpdateCheck& check)
 {
-    const engine::UpdateSourceConfig config = invocation.settings.SourceConfig();
-    engine::ResolvedUpdateSource resolved;
-    std::string error;
-    if (!engine::ResolveUpdateSource(config, resolved, error))
+    std::printf("%.*s %s (latest %s): %s\n", static_cast<int>(command.size()), command.data(),
+                check.current_version.c_str(), check.latest_version.c_str(),
+                UpdateStatusText(check));
+    if (check.update_available)
     {
-        std::fprintf(stderr, "%.*s: update source is invalid: %s\n",
-                     static_cast<int>(command.size()), command.data(), error.c_str());
-        return 1;
+        std::printf("asset: %s\n%s\n", check.asset_name.c_str(), check.asset_url.c_str());
     }
-    const engine::UpdateFetchFn fetch = engine::MakeUpdateFetcher(resolved.custom);
-    const engine::UpdateCheck check =
-        engine::CheckForUpdateWithSourceAndFetcher(config, fetch, engine::GetBuildInfo().version);
-    if (!check.ok)
-    {
-        std::fprintf(stderr, "%.*s: update check failed: %s\n", static_cast<int>(command.size()),
-                     command.data(), check.error.c_str());
-        return 1;
-    }
-    if (!invocation.download_update_cli)
-    {
-        std::printf("%.*s %s (latest %s): %s\n", static_cast<int>(command.size()), command.data(),
-                    check.current_version.c_str(), check.latest_version.c_str(),
-                    UpdateStatusText(check));
-        if (check.update_available)
-        {
-            std::printf("asset: %s\n%s\n", check.asset_name.c_str(), check.asset_url.c_str());
-        }
-        return 0;
-    }
+    return 0;
+}
+
+int RunUpdateDownload(const Invocation& invocation, std::string_view command,
+                      const engine::UpdateCheck& check, const engine::UpdateFetchFn& fetch)
+{
     std::error_code ec;
     const std::filesystem::path out =
         invocation.out_dir.empty() ? std::filesystem::current_path(ec) : invocation.out_dir;
@@ -105,6 +91,33 @@ int RunUpdateCli(const Invocation& invocation, std::string_view command)
     return 0;
 }
 
+int RunUpdateCli(const Invocation& invocation, std::string_view command)
+{
+    const engine::UpdateSourceConfig config = invocation.settings.SourceConfig();
+    engine::ResolvedUpdateSource resolved;
+    std::string error;
+    if (!engine::ResolveUpdateSource(config, resolved, error))
+    {
+        std::fprintf(stderr, "%.*s: update source is invalid: %s\n",
+                     static_cast<int>(command.size()), command.data(), error.c_str());
+        return 1;
+    }
+    const engine::UpdateFetchFn fetch = engine::MakeUpdateFetcher(resolved.custom);
+    const engine::UpdateCheck check =
+        engine::CheckForUpdateWithSourceAndFetcher(config, fetch, engine::GetBuildInfo().version);
+    if (!check.ok)
+    {
+        std::fprintf(stderr, "%.*s: update check failed: %s\n", static_cast<int>(command.size()),
+                     command.data(), check.error.c_str());
+        return 1;
+    }
+    if (!invocation.download_update_cli)
+    {
+        return PrintUpdateStatus(command, check);
+    }
+    return RunUpdateDownload(invocation, command, check, fetch);
+}
+
 bool ExecuteAction(CardAction action, UpdateSession& session)
 {
     switch (action)
@@ -124,211 +137,315 @@ bool ExecuteAction(CardAction action, UpdateSession& session)
     return false;
 }
 
+class LauncherRuntime final
+{
+public:
+    explicit LauncherRuntime(const Invocation& invocation)
+        : m_invocation(invocation), m_session(invocation)
+    {
+    }
+
+    int Run()
+    {
+        m_session.StartCheck();
+        m_decision_started = std::chrono::steady_clock::now();
+        m_started = m_decision_started;
+        for (;;)
+        {
+            if (const std::optional<int> result = Step())
+            {
+                return *result;
+            }
+        }
+    }
+
+private:
+    std::optional<int> Step()
+    {
+        const SessionSnapshot snapshot = m_session.Snapshot();
+        if (const std::optional<int> result = HandleTerminalPhase(snapshot))
+        {
+            return result;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        AdvancePhase(snapshot.phase, now);
+        if (HandleStartupDecision(snapshot) || HandleCountdown(snapshot, now))
+        {
+            return std::nullopt;
+        }
+        if (const std::optional<int> result = AdvanceWindow(snapshot, now))
+        {
+            return result;
+        }
+        if (!m_window_open)
+        {
+            std::this_thread::sleep_for(kPollDelay);
+            return std::nullopt;
+        }
+        return HandleCard(snapshot);
+    }
+
+    std::optional<int> HandleTerminalPhase(const SessionSnapshot& snapshot)
+    {
+        if (snapshot.phase == Phase::UpToDate)
+        {
+            if (m_window_open)
+            {
+                m_window.Close();
+            }
+            return LaunchGame(m_invocation);
+        }
+        if (snapshot.phase != Phase::Launching)
+        {
+            return std::nullopt;
+        }
+        if (snapshot.helper_started)
+        {
+            if (m_window_open)
+            {
+                m_window.Close();
+            }
+            return 0;
+        }
+        return FinishLaunch();
+    }
+
+    int FinishLaunch()
+    {
+        const bool busy = m_session.Busy();
+        if (m_window_open && !busy)
+        {
+            m_window.Close();
+        }
+        const int result = LaunchGame(m_invocation);
+        if (busy)
+        {
+            std::_Exit(result);
+        }
+        return result;
+    }
+
+    void AdvancePhase(Phase phase, std::chrono::steady_clock::time_point now)
+    {
+        if (!m_phase_initialized || phase != m_last_phase)
+        {
+            m_phase_initialized = true;
+            m_last_phase = phase;
+            m_update_choice_made = false;
+            m_decision_started = now;
+        }
+    }
+
+    bool HandleStartupDecision(const SessionSnapshot& snapshot)
+    {
+        if (snapshot.phase != Phase::UpdateAvailable || m_update_choice_made)
+        {
+            return false;
+        }
+        m_update_choice_made = true;
+        const StartupDecision decision = DecideStartupUpdate(
+            m_invocation.settings.prompt_enabled, m_invocation.settings.auto_apply,
+            m_invocation.settings.content.auto_update, snapshot.self_update_available,
+            snapshot.content_update_available);
+        if (decision == StartupDecision::AutoUpdate)
+        {
+            m_session.StartUpdate();
+            return true;
+        }
+        if (decision == StartupDecision::Skip)
+        {
+            m_session.Later();
+            return true;
+        }
+        return false;
+    }
+
+    bool HandleCountdown(const SessionSnapshot& snapshot, std::chrono::steady_clock::time_point now)
+    {
+        m_countdown_seconds = 0;
+        if (snapshot.phase != Phase::UpdateAvailable && snapshot.phase != Phase::Failed)
+        {
+            return false;
+        }
+        const int timeout = m_invocation.settings.prompt_timeout_seconds;
+        if (timeout <= 0)
+        {
+            return false;
+        }
+        const auto elapsed_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - m_decision_started).count();
+        if (AutoContinueElapsed(timeout, elapsed_ms))
+        {
+            m_session.Later();
+            return true;
+        }
+        m_countdown_seconds = CountdownSeconds(timeout, elapsed_ms);
+        return false;
+    }
+
+    std::optional<int> AdvanceWindow(const SessionSnapshot& snapshot,
+                                     std::chrono::steady_clock::time_point now)
+    {
+        const bool delay_elapsed = now - m_started >= kWindowDelay;
+        const WindowAction action =
+            NextWindowAction(snapshot.phase, m_window_open, m_window_attempted, delay_elapsed);
+        if (action == WindowAction::Open)
+        {
+            return OpenWindow(snapshot);
+        }
+        if (action == WindowAction::FallbackPlay)
+        {
+            return LaunchGame(m_invocation);
+        }
+        return std::nullopt;
+    }
+
+    std::optional<int> OpenWindow(const SessionSnapshot& snapshot)
+    {
+        m_window_attempted = true;
+        std::string error;
+        if (m_window.Open("Breath of Fire III Enhanced", &error))
+        {
+            m_window_open = true;
+            return std::nullopt;
+        }
+        std::fprintf(stderr, "bof3-launcher: %s\n", error.c_str());
+        if (snapshot.phase == Phase::UpdateAvailable || snapshot.phase == Phase::Failed)
+        {
+            return LaunchGame(m_invocation);
+        }
+        return std::nullopt;
+    }
+
+    std::optional<int> HandleCard(const SessionSnapshot& snapshot)
+    {
+        const CardModel model = BuildCard(snapshot, m_strings, m_invocation.settings.show_changelog,
+                                          m_countdown_seconds);
+        if (model.page != m_last_page)
+        {
+            m_last_page = model.page;
+            m_focus = 0;
+        }
+        const WindowInput input = m_window.PollEvents();
+        if (input.quit)
+        {
+            m_session.Later();
+            return std::nullopt;
+        }
+        UpdateFocusForInput(model, input);
+        std::optional<CardAction> queued = QueuedAction(model, input);
+        DrawCardFrame(model, input, queued);
+        return HandleQueuedAction(queued);
+    }
+
+    void UpdateFocusForInput(const CardModel& model, const WindowInput& input)
+    {
+        if (model.actions.empty())
+        {
+            return;
+        }
+        const int count = static_cast<int>(model.actions.size());
+        m_focus = std::clamp(m_focus, 0, count - 1);
+        if (input.focus_prev)
+        {
+            m_focus = m_focus > 0 ? m_focus - 1 : count - 1;
+        }
+        if (input.focus_next)
+        {
+            m_focus = m_focus + 1 < count ? m_focus + 1 : 0;
+        }
+    }
+
+    [[nodiscard]] std::optional<CardAction> QueuedAction(const CardModel& model,
+                                                         const WindowInput& input) const
+    {
+        if (model.actions.empty())
+        {
+            return std::nullopt;
+        }
+        if (input.back)
+        {
+            return CardAction::Later;
+        }
+        if (input.confirm)
+        {
+            return model.actions[static_cast<std::size_t>(m_focus)];
+        }
+        return std::nullopt;
+    }
+
+    void DrawCardFrame(const CardModel& model, const WindowInput& input,
+                       std::optional<CardAction>& queued)
+    {
+        m_window.Draw(
+            [&](const ui::Canvas& canvas, const ui::UIFrame& frame)
+            {
+                const CardLayout layout = LayoutCard(canvas, frame, model, m_strings, m_ui_theme);
+                ApplyMouseInput(model, input, layout, queued);
+                DrawCard(canvas, frame, model, m_strings, m_focus, input.mouse, m_ui_theme);
+            });
+    }
+
+    void ApplyMouseInput(const CardModel& model, const WindowInput& input, const CardLayout& layout,
+                         std::optional<CardAction>& queued)
+    {
+        if (input.mouse_moved)
+        {
+            const int hit = ActionAt(layout, input.mouse);
+            if (hit >= 0)
+            {
+                m_focus = hit;
+            }
+        }
+        if (input.clicked)
+        {
+            const int hit = ActionAt(layout, input.mouse);
+            if (hit >= 0 && static_cast<std::size_t>(hit) < model.actions.size())
+            {
+                queued = model.actions[static_cast<std::size_t>(hit)];
+            }
+        }
+    }
+
+    std::optional<int> HandleQueuedAction(const std::optional<CardAction>& queued)
+    {
+        if (!queued || !ExecuteAction(*queued, m_session))
+        {
+            return std::nullopt;
+        }
+        const SessionSnapshot snapshot = m_session.Snapshot();
+        if (snapshot.phase != Phase::Launching)
+        {
+            return std::nullopt;
+        }
+        return FinishLaunch();
+    }
+
+    const Invocation& m_invocation;
+    UpdateSession m_session;
+    const Strings m_strings;
+    const theme::UITheme m_ui_theme = theme::MakeNeutralTheme();
+    Window m_window;
+    bool m_window_open = false;
+    bool m_window_attempted = false;
+    int m_focus = 0;
+    Page m_last_page = Page::None;
+    Phase m_last_phase = Phase::Checking;
+    bool m_phase_initialized = false;
+    bool m_update_choice_made = false;
+    int m_countdown_seconds = 0;
+    std::chrono::steady_clock::time_point m_decision_started{};
+    std::chrono::steady_clock::time_point m_started{};
+};
+
 int RunLauncher(const Invocation& invocation)
 {
     if (!invocation.settings.check_automatically)
     {
         return LaunchGame(invocation);
     }
-    UpdateSession session(invocation);
-    session.StartCheck();
-    const Strings strings;
-    const theme::UITheme ui_theme = theme::MakeNeutralTheme();
-    Window window;
-    bool window_open = false;
-    bool window_attempted = false;
-    int focus = 0;
-    Page last_page = Page::None;
-    Phase last_phase = Phase::Checking;
-    bool phase_initialized = false;
-    bool update_choice_made = false;
-    auto decision_started = std::chrono::steady_clock::now();
-    const auto started = std::chrono::steady_clock::now();
-
-    for (;;)
-    {
-        SessionSnapshot snapshot = session.Snapshot();
-        if (snapshot.phase == Phase::UpToDate)
-        {
-            if (window_open)
-            {
-                window.Close();
-            }
-            return LaunchGame(invocation);
-        }
-        if (snapshot.phase == Phase::Launching)
-        {
-            if (snapshot.helper_started)
-            {
-                if (window_open)
-                {
-                    window.Close();
-                }
-                return 0;
-            }
-            const bool busy = session.Busy();
-            if (window_open && !busy)
-            {
-                window.Close();
-            }
-            const int result = LaunchGame(invocation);
-            if (busy)
-            {
-                std::_Exit(result);
-            }
-            return result;
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (!phase_initialized || snapshot.phase != last_phase)
-        {
-            phase_initialized = true;
-            last_phase = snapshot.phase;
-            update_choice_made = false;
-            decision_started = now;
-        }
-        if (snapshot.phase == Phase::UpdateAvailable && !update_choice_made)
-        {
-            update_choice_made = true;
-            const StartupDecision decision = DecideStartupUpdate(
-                invocation.settings.prompt_enabled, invocation.settings.auto_apply,
-                invocation.settings.content.auto_update, snapshot.self_update_available,
-                snapshot.content_update_available);
-            if (decision == StartupDecision::AutoUpdate)
-            {
-                session.StartUpdate();
-                continue;
-            }
-            if (decision == StartupDecision::Skip)
-            {
-                session.Later();
-                continue;
-            }
-        }
-        int countdown_seconds = 0;
-        if (snapshot.phase == Phase::UpdateAvailable || snapshot.phase == Phase::Failed)
-        {
-            const int timeout = invocation.settings.prompt_timeout_seconds;
-            if (timeout > 0)
-            {
-                const auto elapsed_ms =
-                    std::chrono::duration_cast<std::chrono::milliseconds>(now - decision_started)
-                        .count();
-                if (AutoContinueElapsed(timeout, elapsed_ms))
-                {
-                    session.Later();
-                    continue;
-                }
-                countdown_seconds = CountdownSeconds(timeout, elapsed_ms);
-            }
-        }
-        const bool delay_elapsed = now - started >= kWindowDelay;
-        const WindowAction window_action =
-            NextWindowAction(snapshot.phase, window_open, window_attempted, delay_elapsed);
-        if (window_action == WindowAction::Open)
-        {
-            window_attempted = true;
-            std::string error;
-            if (window.Open("Breath of Fire III Enhanced", &error))
-            {
-                window_open = true;
-            }
-            else
-            {
-                std::fprintf(stderr, "bof3-launcher: %s\n", error.c_str());
-                if (snapshot.phase == Phase::UpdateAvailable || snapshot.phase == Phase::Failed)
-                {
-                    return LaunchGame(invocation);
-                }
-            }
-        }
-        else if (window_action == WindowAction::FallbackPlay)
-        {
-            return LaunchGame(invocation);
-        }
-        if (!window_open)
-        {
-            std::this_thread::sleep_for(kPollDelay);
-            continue;
-        }
-
-        const CardModel model =
-            BuildCard(snapshot, strings, invocation.settings.show_changelog, countdown_seconds);
-        if (model.page != last_page)
-        {
-            last_page = model.page;
-            focus = 0;
-        }
-        const WindowInput input = window.PollEvents();
-        if (input.quit)
-        {
-            session.Later();
-            continue;
-        }
-        if (!model.actions.empty())
-        {
-            focus = std::clamp(focus, 0, static_cast<int>(model.actions.size()) - 1);
-            if (input.focus_prev)
-            {
-                focus = focus > 0 ? focus - 1 : static_cast<int>(model.actions.size()) - 1;
-            }
-            if (input.focus_next)
-            {
-                focus = focus + 1 < static_cast<int>(model.actions.size()) ? focus + 1 : 0;
-            }
-        }
-        std::optional<CardAction> queued;
-        if (input.back && !model.actions.empty())
-        {
-            queued = CardAction::Later;
-        }
-        if (input.confirm && !model.actions.empty())
-        {
-            queued = model.actions[static_cast<std::size_t>(focus)];
-        }
-        window.Draw(
-            [&](const ui::Canvas& canvas, const ui::UIFrame& frame)
-            {
-                const CardLayout layout = LayoutCard(canvas, frame, model, strings, ui_theme);
-                if (input.mouse_moved)
-                {
-                    const int hit = ActionAt(layout, input.mouse);
-                    if (hit >= 0)
-                    {
-                        focus = hit;
-                    }
-                }
-                if (input.clicked)
-                {
-                    const int hit = ActionAt(layout, input.mouse);
-                    if (hit >= 0 && hit < static_cast<int>(model.actions.size()))
-                    {
-                        queued = model.actions[static_cast<std::size_t>(hit)];
-                    }
-                }
-                DrawCard(canvas, frame, model, strings, focus, input.mouse, ui_theme);
-            });
-        if (queued)
-        {
-            if (ExecuteAction(*queued, session))
-            {
-                snapshot = session.Snapshot();
-                if (snapshot.phase == Phase::Launching)
-                {
-                    const bool busy = session.Busy();
-                    if (!busy)
-                    {
-                        window.Close();
-                    }
-                    const int result = LaunchGame(invocation);
-                    if (busy)
-                    {
-                        std::_Exit(result);
-                    }
-                    return result;
-                }
-            }
-        }
-    }
+    LauncherRuntime runtime(invocation);
+    return runtime.Run();
 }
 } // namespace
 

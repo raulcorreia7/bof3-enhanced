@@ -349,6 +349,121 @@ UpdateDirectories ResolveUpdateDirectories(const std::filesystem::path& install_
     };
 }
 
+namespace
+{
+[[nodiscard]] bool CreateStagingDirectory(const std::filesystem::path& staged, std::string& error)
+{
+    if (!RemovePathChecked(staged, error))
+    {
+        error = std::format("cannot replace stale update staging folder: {}", error);
+        return false;
+    }
+    std::error_code create_ec;
+    std::filesystem::create_directories(staged, create_ec);
+    if (create_ec)
+    {
+        error = std::format("cannot create update staging folder \"{}\": {}. Move the game to a "
+                            "writable folder or update it with the installer.",
+                            staged.string(), create_ec.message());
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool PrepareCommitDirectories(const std::filesystem::path& install,
+                                            const std::filesystem::path& staged,
+                                            const std::filesystem::path& backup, std::string& error)
+{
+    if (!DisjointDirectories(install, staged, backup))
+    {
+        error = "invalid update install, staging or backup directory";
+        return false;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_directory(install, ec) || !HasExecutable(staged))
+    {
+        error = "prepared update install is incomplete";
+        return false;
+    }
+    CleanupLegacyUpdateDirs(install);
+    std::string remove_error;
+    if (!RemovePathChecked(backup, remove_error))
+    {
+        error = std::format("cannot remove stale backup: {}", remove_error);
+        return false;
+    }
+    return true;
+}
+
+struct CrossDeviceApply
+{
+    bool applied = false;
+    std::string message;
+};
+
+[[nodiscard]] CrossDeviceApply ApplyUpdateAcrossDevices(const std::filesystem::path& install,
+                                                        const std::filesystem::path& staged,
+                                                        std::string failure)
+{
+    const std::filesystem::path swap_tmp = SiblingPath(install, ".update-swap");
+    RemoveQuietly(swap_tmp);
+    std::string copy_error;
+    bool moved = false;
+    if (CopyTree(staged, swap_tmp, copy_error) && HasExecutable(swap_tmp))
+    {
+        std::error_code swap_ec;
+        std::filesystem::rename(swap_tmp, install, swap_ec);
+        if (!swap_ec)
+        {
+            moved = true;
+            RemoveQuietly(staged);
+        }
+        else
+        {
+            failure = std::format("could not apply update after cross-device copy: {}",
+                                  swap_ec.message());
+        }
+    }
+    else if (!copy_error.empty())
+    {
+        failure = std::format("could not stage update on the install filesystem: {}", copy_error);
+    }
+    RemoveQuietly(swap_tmp);
+    if (moved)
+    {
+        return {.applied = true, .message = {}};
+    }
+    return {.applied = false, .message = std::move(failure)};
+}
+
+UpdateApplyResult AppliedUpdateResult(const std::filesystem::path& install,
+                                      const std::filesystem::path& backup)
+{
+    return UpdateApplyResult{.ok = true,
+                             .prepared = true,
+                             .applied = true,
+                             .needs_restart = true,
+                             .new_dir = install,
+                             .backup_dir = backup,
+                             .message = "Update applied; restart to use it"};
+}
+
+UpdateApplyResult RestorePreviousInstall(const std::filesystem::path& install,
+                                         const std::filesystem::path& staged,
+                                         const std::filesystem::path& backup, std::string failure)
+{
+    std::error_code restore_ec;
+    std::filesystem::rename(backup, install, restore_ec);
+    if (restore_ec)
+    {
+        return ApplyFailure(std::format("{}; could not restore previous install: {}", failure,
+                                        restore_ec.message()),
+                            staged, backup);
+    }
+    return ApplyFailure(std::format("{}; restored previous install", failure), staged, backup);
+}
+} // namespace
+
 UpdateApplyResult PrepareStagedUpdate(const std::filesystem::path& install_dir,
                                       const std::filesystem::path& payload_dir,
                                       const std::filesystem::path& new_dir,
@@ -372,22 +487,10 @@ UpdateApplyResult PrepareStagedUpdate(const std::filesystem::path& install_dir,
         return ApplyFailure("staged update payload is incomplete", staged, backup);
     }
     CleanupLegacyUpdateDirs(install);
-    std::string stale_error;
-    if (!RemovePathChecked(staged, stale_error))
+    std::string stage_error;
+    if (!CreateStagingDirectory(staged, stage_error))
     {
-        return ApplyFailure(
-            std::format("cannot replace stale update staging folder: {}", stale_error), staged,
-            backup);
-    }
-    std::error_code create_ec;
-    std::filesystem::create_directories(staged, create_ec);
-    if (create_ec)
-    {
-        return ApplyFailure(
-            std::format("cannot create update staging folder \"{}\": {}. Move the game to a "
-                        "writable folder or update it with the installer.",
-                        staged.string(), create_ec.message()),
-            staged, backup);
+        return ApplyFailure(std::move(stage_error), staged, backup);
     }
     std::string error;
     if (!CopyTree(install, staged, error) || !OverlayPayload(payload, staged, error) ||
@@ -413,22 +516,12 @@ UpdateApplyResult CommitPreparedUpdate(const std::filesystem::path& install_dir,
     const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
     const std::filesystem::path staged = core::NormalizeDirectoryPath(new_dir);
     const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
-    if (!DisjointDirectories(install, staged, backup))
+    std::string prepare_error;
+    if (!PrepareCommitDirectories(install, staged, backup, prepare_error))
     {
-        return ApplyFailure("invalid update install, staging or backup directory", staged, backup);
+        return ApplyFailure(std::move(prepare_error), staged, backup);
     }
     std::error_code ec;
-    if (!std::filesystem::is_directory(install, ec) || !HasExecutable(staged))
-    {
-        return ApplyFailure("prepared update install is incomplete", staged, backup);
-    }
-    CleanupLegacyUpdateDirs(install);
-    std::string remove_error;
-    if (!RemovePathChecked(backup, remove_error))
-    {
-        return ApplyFailure(std::format("cannot remove stale backup: {}", remove_error), staged,
-                            backup);
-    }
     std::filesystem::rename(install, backup, ec);
     if (ec)
     {
@@ -442,59 +535,17 @@ UpdateApplyResult CommitPreparedUpdate(const std::filesystem::path& install_dir,
         std::string failure = std::format("could not apply update: {}", ec.message());
         if (ec == std::errc::cross_device_link)
         {
-            const std::filesystem::path swap_tmp = SiblingPath(install, ".update-swap");
-            RemoveQuietly(swap_tmp);
-            std::string copy_error;
-            bool moved = false;
-            if (CopyTree(staged, swap_tmp, copy_error) && HasExecutable(swap_tmp))
+            CrossDeviceApply cross_device =
+                ApplyUpdateAcrossDevices(install, staged, std::move(failure));
+            if (cross_device.applied)
             {
-                std::error_code swap_ec;
-                std::filesystem::rename(swap_tmp, install, swap_ec);
-                if (!swap_ec)
-                {
-                    moved = true;
-                    RemoveQuietly(staged);
-                }
-                else
-                {
-                    failure = std::format("could not apply update after cross-device copy: {}",
-                                          swap_ec.message());
-                }
+                return AppliedUpdateResult(install, backup);
             }
-            else if (!copy_error.empty())
-            {
-                failure =
-                    std::format("could not stage update on the install filesystem: {}", copy_error);
-            }
-            RemoveQuietly(swap_tmp);
-            if (moved)
-            {
-                return UpdateApplyResult{.ok = true,
-                                         .prepared = true,
-                                         .applied = true,
-                                         .needs_restart = true,
-                                         .new_dir = install,
-                                         .backup_dir = backup,
-                                         .message = "Update applied; restart to use it"};
-            }
+            failure = std::move(cross_device.message);
         }
-        std::error_code restore_ec;
-        std::filesystem::rename(backup, install, restore_ec);
-        if (restore_ec)
-        {
-            return ApplyFailure(std::format("{}; could not restore previous install: {}", failure,
-                                            restore_ec.message()),
-                                staged, backup);
-        }
-        return ApplyFailure(std::format("{}; restored previous install", failure), staged, backup);
+        return RestorePreviousInstall(install, staged, backup, std::move(failure));
     }
-    return UpdateApplyResult{.ok = true,
-                             .prepared = true,
-                             .applied = true,
-                             .needs_restart = true,
-                             .new_dir = install,
-                             .backup_dir = backup,
-                             .message = "Update applied; restart to use it"};
+    return AppliedUpdateResult(install, backup);
 }
 
 UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,

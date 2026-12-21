@@ -6,12 +6,12 @@
 #include "console/psyq/_backend.h"
 #include "console/psyq/kernel.h"
 
-#include "base/bits.h"
 #include "base/endian.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/os.h"
+#include "formats/memcard/abi.h"
 #include "formats/memcard/facade.hpp"
 
 #include <algorithm>
