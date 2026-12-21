@@ -140,7 +140,9 @@ static int TestRewards(void)
     CHECK(Filter(HOOK_REWARD_EXP, 10, SOURCE_CHEST) == 20);
     CHECK(Filter(HOOK_REWARD_ZENNY, 10, SOURCE_EVENT) == 30);
     CHECK(Filter(HOOK_REWARD_ZENNY, 9999990, SOURCE_EVENT) == 9999999);
-    CHECK(Filter(HOOK_REWARD_ZENNY, 1000000, SOURCE_BATTLE) == 1966079);
+    CHECK(Filter(HOOK_REWARD_ZENNY, 1000000, SOURCE_BATTLE) == 3000000);
+    CHECK(Filter(HOOK_REWARD_ZENNY, 5000000, SOURCE_BATTLE) == 9999999);
+    CHECK(Filter(HOOK_REWARD_EXP, 5000000, SOURCE_BATTLE) == 9999999);
     CHECK(Filter(HOOK_DROP_CHANCE, 7, 0, 0) == 255);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_CHEST, ITEM_CATEGORY_ITEM, 3) == 5);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 2, SOURCE_BATTLE, ITEM_CATEGORY_WEAPON, 7) == 10);
@@ -419,6 +421,12 @@ static uint32_t TestNextLevelExp(int char_index)
     return (uint32_t)(1000 + (char_index * 100));
 }
 
+static uint32_t TestMaxLevelExp(int char_index)
+{
+    (void)char_index;
+    return 0U;
+}
+
 static int TestAbilityIsMagic(int ability_id)
 {
     return ability_id == 42 ? 1 : 0;
@@ -485,6 +493,17 @@ static int TestPerCharLevelLockAndQolHooks(void)
         CHECK(Filter(HOOK_LIMIT_EXP, 9999999) == 9999999);
         CHECK(CallLevelUpFunc(kLevelUpFuncId, unlocked) == 0);
     }
+
+    // Max-level characters have no next level: lock must not cap their EXP to zero.
+    Rewards_SetNextLevelExpFn(&TestMaxLevelExp);
+    options.level_lock = (1U << CHAR_INDEX_RYU);
+    Rewards_Configure(&options);
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 0);
+    CHECK(Rewards_LevelLockExpCap(CHAR_INDEX_RYU) == 9999999U);
+    CHECK(Filter(HOOK_LIMIT_EXP, 5000000) == 5000000);
+    CHECK(Filter(HOOK_LIMIT_EXP, 10000000) == 9999999);
+    Rewards_SetNextLevelExpFn(&TestNextLevelExp);
 
     // Bench EXP gives 0 EXP to locked bench character while unlocked gains full bench EXP
     options.level_lock = (1U << CHAR_INDEX_NINA);
@@ -559,6 +578,13 @@ static int TestPerCharLevelLockAndQolHooks(void)
     CHECK(Filter(HOOK_PRICE_BUY, 1) == 1);
     CHECK(Filter(HOOK_PRICE_SELL, 200) == 50);
     CHECK(Filter(HOOK_PRICE_SELL, 1) == 1);
+
+    // No arbitrage: sell multiplier cannot exceed buy multiplier.
+    options.shop_buy_percent = 25;
+    options.shop_sell_percent = 300;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_PRICE_BUY, 200) == 50);
+    CHECK(Filter(HOOK_PRICE_SELL, 200) == 50);
 
     options.shop_buy_percent = 100;
     options.shop_sell_percent = 100;
@@ -639,9 +665,11 @@ static int TestAllRemainingHooks(void)
     CHECK(Filter(HOOK_MASTER_LEVELS, 5) == 1);
     CHECK(Filter(HOOK_MASTER_TEACH_AGAIN, 0) == 1);
 
-    // AP & Dragon AP cost scaling
+    // AP & Dragon AP cost scaling, including positive-cost floor
     CHECK(Filter(HOOK_AP_COST, 20) == 10);
     CHECK(Filter(HOOK_DRAGON_AP_COST, 20) == 5);
+    CHECK(Filter(HOOK_AP_COST, 1) == 1);
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 1) == 1);
 
     // Fishing tension modes: forgiving / relaxed / no snap
     CHECK(Filter(HOOK_FISHING_TENSION, 100) == 150);
@@ -761,17 +789,23 @@ static int TestCombatScaling(void)
     Rewards_ResetRuntime();
     Rewards_SetAbilityMagicFn(&TestAbilityIsMagic);
 
-    // HOOK_HEAL_AMOUNT: party INT scaling, +150% cap, enemy isolation
+    // HOOK_HEAL_AMOUNT: caster INT scaling, +150% cap, enemy/missing-caster isolation
     g_Game.members[0].chr.stats.intelligence = 110;
+    g_Game.members[1].chr.stats.intelligence = 10;
     options.healing_int_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 300);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 300);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 10) == 0);
     CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 200);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 0, 0, 10) == 0);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 0, 1, 10) == 0);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 10) == 0);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 200);
     g_Game.members[0].chr.stats.intelligence = 300;
     options.healing_int_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 500);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 500);
 
     // HOOK_HIT_HP: non-magic party skill_pwr_scaling, +120% cap, magic/enemy isolation
     g_Game.members[0].chr.stats.power = 150;
