@@ -132,6 +132,7 @@ void QueueStoreUpdates(OverlayState& ov, const std::vector<std::string>& ids)
     {
         if (ov.cfg.mod_store_install_async(id))
         {
+            MarkStoreInstallPending(ov, id, true);
             ++queued;
         }
     }
@@ -224,8 +225,12 @@ void AppendStoreItem(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
         return;
     }
     std::string verb = StoreInstallVerb(item, installed, update);
-    const std::string confirm = std::format(
-        "{} {} from GitHub? The download is verified against its SHA-256 digest.", verb, name);
+    std::string confirm;
+    if (!item.install_pending)
+    {
+        confirm = std::format(
+            "{} {} from GitHub? The download is verified against its SHA-256 digest.", verb, name);
+    }
     ui::Row row = ui::Action(
         name,
         [&ov, id, pending = item.install_pending]

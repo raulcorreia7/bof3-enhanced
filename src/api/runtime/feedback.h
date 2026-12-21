@@ -30,11 +30,8 @@ inline constexpr std::uint32_t kFeedbackMaskAll = kFeedbackMaskCombat | kFeedbac
 
 enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
 {
-    // Existing Luau-aligned core (9)
-    LightHit = 0,
-    HeavyHit,
-    Crit,
-    SpellCast,
+    // Core field/battle cues
+    SpellCast = 0,
     DragonShift,
     BossRoar,
     FishingBite,
@@ -111,7 +108,7 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
 
 struct FeedbackEvent
 {
-    FeedbackCueId cue = FeedbackCueId::LightHit;
+    FeedbackCueId cue = FeedbackCueId::SpellCast;
     FeedbackCategory category = FeedbackCategory::Combat;
     std::uint8_t reserved = 0U;
     float intensity = 1.0F;

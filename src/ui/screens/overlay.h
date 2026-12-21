@@ -145,6 +145,7 @@ struct OverlayConfig
     std::function<bool()> mod_store_busy = {};
     std::function<void()> on_settings_changed = {};
     std::function<void()> test_feedback = {};
+    std::function<void(const machine::FeedbackEvent&)> push_feedback = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;

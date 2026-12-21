@@ -93,7 +93,7 @@ TEST_CASE("feedback priority and preemption")
     CHECK(mixer.ActivePriority() == 1U);
     CHECK(sink.motors.size() == 1U);
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Crit), 105U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::PartyKO), 105U));
     CHECK(mixer.ActivePriority() == 7U);
     CHECK(sink.motors.size() == 2U);
 
@@ -101,7 +101,7 @@ TEST_CASE("feedback priority and preemption")
     CHECK(mixer.ActivePriority() == 7U);
     CHECK(sink.motors.size() >= 2U);
 
-    mixer.Step(105U + 160U);
+    mixer.Step(105U + 250U);
     CHECK(!mixer.IsActive());
     CHECK(sink.stops == 1);
 }
@@ -195,10 +195,10 @@ TEST_CASE("feedback category gating and scaling")
     CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiConfirm), 0U));
     CHECK(sink.motors.empty());
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Crit), 100U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::IncomingCrit), 100U));
     CHECK(sink.motors.size() == 1U);
-    // Crit first-step low=0.85 scaled by 0.50 -> ~27852.
-    CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.85F * 0.50F * 65535.0F)));
+    // IncomingCrit first-step low=0.88 scaled by 0.50 -> ~28835.
+    CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.88F * 0.50F * 65535.0F)));
     CHECK(sink.last_shake.first == 0.0F);
     CHECK(sink.last_shake.second == 0.0F);
 
@@ -210,7 +210,7 @@ TEST_CASE("feedback category gating and scaling")
         .field = true,
         .menu_ui = true,
     });
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Crit), 500U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::IncomingCrit), 500U));
     CHECK(sink.motors.size() == 1U);
     CHECK(sink.motors[0].low == 0U);
     CHECK(sink.motors[0].high == 0U);
@@ -297,13 +297,13 @@ TEST_CASE("feedback same-priority combat hit preemption")
 
     // Before cooldown (30ms < 45ms), both same-cue and peer same-priority hit are blocked.
     CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 130U));
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::LightHit), 130U));
+    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 130U));
     CHECK(sink.motors.size() == 1U);
 
-    // At 45ms (cooldown elapsed, envelope still active < 65ms), same-priority combat hits preempt.
+    // At 45ms (cooldown elapsed, envelope still active < 60ms), same-priority hits preempt.
     CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 145U));
     CHECK(sink.motors.size() == 2U);
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::LightHit), 190U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 190U));
     CHECK(sink.motors.size() == 3U);
 
     // Non-combat-hit same-priority cues still do not preempt active envelopes.
@@ -367,7 +367,6 @@ TEST_CASE("feedback patterns stay within design bounds")
 TEST_CASE("feedback heavy event envelopes release and distinguish direction")
 {
     constexpr std::array kCues = {
-        machine::FeedbackCueId::HeavyHit,        machine::FeedbackCueId::Crit,
         machine::FeedbackCueId::OutgoingCrit,    machine::FeedbackCueId::IncomingCrit,
         machine::FeedbackCueId::DragonShift,     machine::FeedbackCueId::BossRoar,
         machine::FeedbackCueId::PartyKO,         machine::FeedbackCueId::Defeat,

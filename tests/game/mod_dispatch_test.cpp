@@ -15,6 +15,17 @@ namespace
 {
 game::HookValueFn s_mod_value = nullptr;
 game::HookEventFn s_mod_event = nullptr;
+game::IListener* s_mod_listener = nullptr;
+
+std::int64_t ModListenerValueThunk(int id, std::int64_t value, std::va_list context)
+{
+    return s_mod_listener != nullptr ? s_mod_listener->OnHookValue(id, value, context) : value;
+}
+
+int ModListenerEventThunk(int id, std::va_list context)
+{
+    return s_mod_listener != nullptr ? s_mod_listener->OnHookEvent(id, context) : 0;
+}
 
 // Keep MinGW's va_list calling convention on the member, as in game/hooks.cpp.
 struct FunctionHandler
@@ -33,8 +44,19 @@ void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
     if (slot == HookSlot::Mod)
     {
+        s_mod_listener = nullptr;
         s_mod_value = value;
         s_mod_event = event;
+    }
+}
+
+void SetHookListener(HookSlot slot, IListener* listener) noexcept
+{
+    if (slot == HookSlot::Mod)
+    {
+        s_mod_listener = listener;
+        s_mod_value = listener != nullptr ? &ModListenerValueThunk : nullptr;
+        s_mod_event = listener != nullptr ? &ModListenerEventThunk : nullptr;
     }
 }
 
@@ -286,7 +308,7 @@ int main()
         &FuncCall,        &Toggle,         nullptr,   nullptr, nullptr, nullptr, nullptr,
     };
     Check(game::SetModHost(&host));
-    Check(s_mod_value == &game::ModHookValue && s_mod_event == &game::ModHookEvent);
+    Check(s_mod_value != nullptr && s_mod_event != nullptr && s_mod_listener != nullptr);
     Check(game::FindModHook(10) != nullptr && game::FindModHook(0) == nullptr);
     Check(game::FindModFunc(0) != nullptr && game::FindModFix(0) != nullptr);
     TestFilterReceivesTypedArgs(recorder);
