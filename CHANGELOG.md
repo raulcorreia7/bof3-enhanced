@@ -6,6 +6,8 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
 ### Added
 
 - A startup launcher (`bof3-launcher`) checks for and installs updates before the intro with
@@ -613,9 +615,16 @@ All user-visible changes to the port. The format follows
 - Gamepad hot-plug no longer stalls a frame, and Steam's overlay chords no longer reach the game.
 - The macOS build.
 
+[0.1.0]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0
 [0.1.0-rc.1]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.1
 [0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
+[0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.2...v0.1.0-rc.3
+[0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
+[0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
+[0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
+[0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
 [0.3.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.2...v0.3.0
 [0.5.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.3.0...v0.5.0
 [0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...HEAD
+[0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...HEAD
