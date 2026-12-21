@@ -10,6 +10,10 @@ All user-visible changes to the port. The format follows
 
 - With Lighting enabled, lanterns, crystals, sparks and spells cast light that follows their
   animation. Dark outlines on characters and scenery stay clearer near bright effects.
+- Overlay menus, settings, pickers and dialogs use calmer digital and analog navigation: immediate
+  first press, slower hold-to-repeat ramping, a UI-only stick deadzone with direction hysteresis,
+  and single-fire key repeats for discrete actions. Dialog navigation also accepts up/down and
+  clicking the scrim cancels safely.
 
 ## [0.6.0] - 2026-12-20
 

@@ -4,7 +4,10 @@ Start in `src/ui/screens/settings.cpp` to change a menu row or its action. Setti
 come from the registry in `src/ui/menu/ui_registry.*` and the page providers in
 `src/ui/screens/settings_pages.cpp`; `menu.cpp` lays out, updates, and draws the menu model.
 Reusable widgets in `src/ui/toolkit/components.*` use `Canvas`, which sends drawing commands to
-`IDrawBackend`. SDL events and GPU resources belong in the adapter.
+`IDrawBackend`. SDL events and GPU resources belong in the adapter. UI navigation input lives in
+`src/ui/toolkit/nav_input.*`: `NavSampler` separates digital buttons/keys from the filtered left
+stick, `NavInput` owns repeat timing, and `MenuInteractionOf` names the active menu interaction
+state used by navigation dispatch.
 
 ```mermaid
 flowchart TD

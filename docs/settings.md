@@ -70,13 +70,16 @@ defaults.
 
 The left stick maps to the game's eight directions (`left_deadzone` and `left_diagonal`). The right
 stick turns the camera (`l1` and `r1`, using `right_deadzone`) and the triggers act as `l2` and `r2`
-(`trigger_threshold`). These adapter settings leave game timing intact. The game uses a digital pad
-(`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active gamepad for
-battle impacts, field events, minigames, and menu interactions, plus optional present-time visual
-micro-shake on heavy impacts. Open **Controls → Options** to set **Controller Vibration** (`0–100%`,
-default `0`), toggle the **Combat**, **Field & Minigame**, and **Menu & UI** categories, adjust
-**Impact Screen Shake** (`0–100%`, default `0`), or click **Test Vibration** while paused. Changes
-apply immediately. Classic and Enhanced's `--vanilla` mode do not expose these settings.
+(`trigger_threshold`). These adapter settings leave game timing intact and do not change menu
+navigation: overlay menus, settings, pickers and dialogs use a separate UI stick deadzone with
+direction hysteresis, immediate first press and calmer hold-to-repeat cadence. The game uses a
+digital pad (`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active
+gamepad for battle impacts, field events, minigames, and menu interactions, plus optional
+present-time visual micro-shake on heavy impacts. Open **Controls → Options** to set
+**Controller Vibration** (`0–100%`, default `0`), toggle the **Combat**, **Field & Minigame**,
+and **Menu & UI** categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click
+**Test Vibration** while paused. Changes apply immediately. Classic and Enhanced's `--vanilla`
+mode do not expose these settings.
 
 Join buttons with `+` to make a chord. The default **L3 + R3** chord opens the overlay and **Back +
 Start** opens help. The overlay consumes those chords before they reach the game. **Guide** is
