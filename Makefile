@@ -60,7 +60,7 @@ $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 
 build: $(BUILD_DIR)/build.ninja ## Build the game binary and module for PRESET into build/<preset>/bin.
-	cmake --build --preset $(PRESET) --target bof3-enhanced $(if $(filter android-%,$(PRESET)),,bof3_game_module) $(if $(JOBS),-j $(JOBS))
+	cmake --build --preset $(PRESET) --target bof3-enhanced $(if $(filter android-%,$(PRESET)),,bof3_game_module bof3-launcher) $(if $(JOBS),-j $(JOBS))
 
 debug: build ## Alias for build (debug preset).
 
