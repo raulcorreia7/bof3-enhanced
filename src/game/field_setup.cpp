@@ -78,7 +78,7 @@ std::optional<std::uint32_t> AreaLoad(psx::IDiscSource& disc, std::uint32_t area
     std::array<std::uint8_t, psx::kRawSectorSize> scratch{};
     const auto header = disc.SectorView(file->lba, scratch);
     if (header.size() < psx::kSectorDataOffset + psx::kSectorSize ||
-        !std::ranges::starts_with(header.subspan(psx::kSectorDataOffset), kMagic))
+        !std::ranges::equal(kMagic, header.subspan(psx::kSectorDataOffset, kMagic.size())))
     {
         return {};
     }
