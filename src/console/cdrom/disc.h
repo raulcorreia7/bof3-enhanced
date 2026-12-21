@@ -83,6 +83,14 @@ public:
     [[nodiscard]] virtual std::string Describe() const = 0;
 };
 
+// Checked replacements for disc data also compiled into native overlays.
+// Each byte view lives as long as its mounted archive.
+struct NativeAsset
+{
+    std::uint32_t key = 0;
+    std::span<const std::uint8_t> bytes{};
+};
+
 class IDiscSource
 {
 public:
@@ -109,6 +117,8 @@ public:
         return ReadSector(lba, scratch.data()) ? std::span<const std::uint8_t>(scratch)
                                                : std::span<const std::uint8_t>{};
     }
+
+    [[nodiscard]] virtual std::span<const NativeAsset> NativeAssets() const { return {}; }
 
     virtual void BindSlotLbas(std::span<const std::uint32_t> /*slot_lbas*/) {}
 

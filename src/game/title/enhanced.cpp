@@ -5,6 +5,7 @@
   #include "game/mod_host_adapter.h"
 #endif
 #include "game/emi.h"
+#include "game/field_assets.h"
 #include "game/hooks.h"
 #include "game/qol/auto_battle.h"
 #include "game/qol/desert_directions.h"
@@ -117,6 +118,7 @@ machine::Game EnhancedGame()
 #endif
     game.resolve_asset = &ResolveEmiAsset;
     game.validate_asset = &ValidateEmiAsset;
+    game.resolve_checked_asset = &ResolveFieldAsset;
     game.save_codec = &Bof3SaveSlotCodec();
 #ifdef PORT_TEXT_HOOKS
     game.has_text = &HasText;

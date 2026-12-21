@@ -1,4 +1,6 @@
+#include "console/cdrom/disc.h"
 #include "game/data_tables.h"
+#include "game/field_assets.h"
 #include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 
@@ -6,12 +8,15 @@
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <source_location>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -37,6 +42,50 @@ void TestDataTablesBindEveryAppliedRow()
         Check(bound != nullptr);
         Check(bound == nullptr || bound->row == table.row);
     }
+}
+
+void TestNativeFieldsAreBoundPerBoot()
+{
+    const DataTable* retail = nullptr;
+    for (const auto& table : game::kModTables)
+    {
+        if (std::string_view(table.api) == "row.area_loads")
+        {
+            retail = DataTables_Find(table.row);
+            break;
+        }
+    }
+    Check(retail != nullptr && retail->count == game::kFieldAreas);
+
+    // The native area 007 table has 17 exit rows. No retail bytes are needed to
+    // verify its span and that the game clones just the patched native record.
+    constexpr std::uint32_t kArea = 7;
+    constexpr std::size_t kCount = 17;
+    constexpr std::array<std::uint8_t, 1> kStream = {0xFF};
+    constexpr std::array<std::uint8_t, kCount * game::kFieldExitBytes> kExits{};
+    const psx::NativeAsset setup{kArea, kStream};
+    const psx::NativeAsset exits{game::kFieldAreas + kArea, kExits};
+    const auto* original = static_cast<const std::uint8_t*>(retail->base);
+    const auto* current =
+        static_cast<const std::uint8_t*>(game::BuildFieldTable(std::array{setup, exits}));
+    Check(current != nullptr);
+    for (std::size_t i = 0; i < retail->count; ++i)
+    {
+        const auto offset = i * retail->size;
+        Check((std::memcmp(original + offset, current + offset, retail->size) != 0) ==
+              (i == kArea));
+    }
+    const auto* reset = game::BuildFieldTable({});
+    Check(reset != nullptr &&
+          std::memcmp(original, reset, static_cast<std::size_t>(retail->count) * retail->size) ==
+              0);
+    Check(game::BuildFieldTable(std::array{setup, setup}) == nullptr);
+    Check(game::BuildFieldTable(std::array{exits, exits}) == nullptr);
+    Check(game::BuildFieldTable(std::array{psx::NativeAsset{exits.key, kStream}}) == nullptr);
+    Check(game::BuildFieldTable(std::array{psx::NativeAsset{setup.key, kExits}}) == nullptr);
+    Check(game::BuildFieldTable(std::array{psx::NativeAsset{game::kFieldAreas * 2, kStream}}) ==
+          nullptr);
+    Check(game::BuildFieldTable(std::array{psx::NativeAsset{}}) == nullptr);
 }
 
 struct OneRow
@@ -100,5 +149,6 @@ int main()
 {
     TestDataTablesBindEveryAppliedRow();
     TestDataTableOverrideSurvivesResidentActivation();
+    TestNativeFieldsAreBoundPerBoot();
     return 0;
 }

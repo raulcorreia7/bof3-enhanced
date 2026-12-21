@@ -1,0 +1,357 @@
+#include "console/cdrom/disc.h"
+#include "game/emi.h"
+#include "game/field_assets.h"
+
+#include "base/endian.h"
+#include "engine/asset_mount.h"
+#include "engine/asset_source.h"
+#include "runtime/game.h"
+#include <picosha2.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <doctest.h>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace
+{
+using Bytes = std::vector<std::uint8_t>;
+constexpr auto kPath = std::string_view("BIN/WORLD00/AREA000.EMI");
+constexpr std::size_t kSector = psx::kSectorSize;
+constexpr std::uint32_t kProgram = 0x801F2C00;
+constexpr std::uint32_t kProgramEntry = 4;
+constexpr std::uint32_t kExit = 8;
+constexpr std::uint32_t kDonor = kExit + game::kFieldExitBytes;
+constexpr std::uint32_t kConditional = kDonor + game::kFieldExitBytes;
+constexpr std::uint32_t kInvalidSpan = kConditional + game::kFieldExitBytes;
+constexpr std::uint32_t kScript = 64;
+constexpr std::size_t kActor = kScript + 3;
+constexpr std::uint32_t kLoad = 96;
+
+// One record of each section for an odd cell count tests both padding and table boundaries.
+Bytes Map()
+{
+    Bytes result(161);
+    result[0] = 3;
+    result[1] = 3;
+    result[2] = 24;
+    result[4] = 31;
+    result[6] = 32;
+    result[8] = 34;
+    result[0x14] = 21;
+    result[0x2A] = 38;
+    return result;
+}
+
+Bytes Scenes()
+{
+    return {3, 0, 0, 0, 1, 0, 1, 0, 7, 0, 1, 0, 2, 0, 2, 0, 9, 8, 2, 0, 3, 0, 3, 0, 11, 16, 3, 1};
+}
+
+void CopyTarget(Bytes& program, std::size_t to, std::size_t from)
+{
+    std::ranges::copy(std::span(program).subspan(from + 2, 6), program.data() + to + 2);
+    program[to + 10] = program[from + 10];
+}
+
+Bytes Program()
+{
+    Bytes program(kLoad + 68);
+    program[0] = 52;
+    const Bytes exits{1, 0, 2, 0, 128, 1, 128,  0, 1, 2, 0x11, 0,   0, 2, 3,    0,
+                      0, 1, 0, 2, 0,   3, 0x23, 0, 2, 2, 255,  255, 0, 0, 0,    0,
+                      0, 1, 0, 0, 2,   0, 4,    0, 0, 1, 0,    1,   0, 2, 0x07, 0};
+    std::ranges::copy(exits, program.data() + kExit);
+    core::WriteLe32(program.data() + kLoad + 0x20, kProgram + kExit);
+    program[kLoad + 0x30] = 3;
+    program[kScript] = 0xF0;
+    program[kScript + 1] = 2;
+    program[kScript + 2] = 0xFF;
+    program[kActor + 2] = 1;
+    program[kActor + 7] = 1;
+    program[kActor + 9] = 2;
+    program[kActor + 17] = 0xFE;
+    program[kActor + 18] = 0xFF;
+    core::WriteLe32(program.data() + kLoad, kProgram + kScript);
+    return program;
+}
+
+Bytes Archive()
+{
+    const std::array entries = {Map(), Scenes(), Bytes(5000), Bytes(0x488), Program(), Bytes(12)};
+    constexpr std::array kAddresses = {0x80104000U, 0x800E3800U, 0x80032000U,
+                                       0x800E4000U, kProgram,    0x800D3800U};
+    Bytes archive(kSector);
+    archive[0] = static_cast<std::uint8_t>(entries.size());
+    std::ranges::copy(std::string_view("MATH_TBL"), archive.begin() + 8);
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        const auto& bytes = entries[i];
+        auto* const row = archive.data() + ((i + 1) * 16);
+        core::WriteLe32(row, static_cast<std::uint32_t>(bytes.size()));
+        core::WriteLe32(row + 4, kAddresses[i]);
+        archive.insert(archive.end(), bytes.begin(), bytes.end());
+        archive.resize(((archive.size() + kSector - 1) / kSector) * kSector);
+    }
+    return archive;
+}
+
+class Disc final : public psx::IDiscSource
+{
+public:
+    Bytes archive = Archive();
+    bool has_exe = true;
+
+    std::optional<psx::DiscFile> Find(std::string_view path) override
+    {
+        if (has_exe && path == "SLUS_004.22")
+        {
+            return psx::DiscFile{0, 2 * kSector};
+        }
+        if (path == kPath)
+        {
+            return psx::DiscFile{2, static_cast<std::uint32_t>(archive.size())};
+        }
+        return {};
+    }
+
+    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
+    {
+        std::array<std::uint8_t, kSector> sector{};
+        if (lba == 0)
+        {
+            std::ranges::copy(std::string_view("PS-X EXE"), sector.begin());
+            core::WriteLe32(sector.data() + 0x18, 0x8017F800);
+        }
+        else if (lba == 1)
+        {
+            core::WriteLe32(sector.data() + 0x174, kProgram + kLoad);
+        }
+        else
+        {
+            const auto start = (lba - 2) * kSector;
+            if (start + kSector > archive.size())
+            {
+                return false;
+            }
+            std::ranges::copy(std::span(archive).subspan(start, kSector), sector.begin());
+        }
+        psx::ComposeSector(lba, sector, raw);
+        return true;
+    }
+
+    [[nodiscard]] std::string Describe() const override { return "field"; }
+
+    bool Valid(std::size_t index, const Bytes& replacement, std::string_view path = kPath)
+    {
+        machine::CheckedAsset resolved;
+        return game::ResolveFieldAsset(*this, path, index, archive, replacement, resolved);
+    }
+};
+
+TEST_CASE("Field mounts permit cell and material edits but keep section offsets and bounds")
+{
+    Disc disc;
+    auto map = Map();
+    map[48] = 0x81;
+    map[84] = 0xA7;
+    map[96] = 1;
+    map[121] = 1;
+    map[122] = 7;
+    map.back() = 0xFF;
+    CHECK(disc.Valid(0, map));
+    CHECK_FALSE(disc.Valid(0, map, "BIN/WORLD01/AREA000.EMI"));
+    CHECK_FALSE(disc.Valid(0, map, "BIN/WORLD00/AREA00.EMI"));
+    CHECK_FALSE(disc.Valid(0, map, "BIN/WORLD00/AREA0a0.EMI"));
+    CHECK_FALSE(disc.Valid(5, Bytes(12)));
+    CHECK_FALSE(disc.Valid(6, map));
+    CHECK_FALSE(disc.Valid(0, Bytes(1)));
+    for (auto at : {0, 4, 20, 93, 114, 124, 147})
+    {
+        auto bad = map;
+        bad[at] ^= 1;
+        CHECK_FALSE(disc.Valid(0, bad));
+    }
+    map[84] = 0x56;
+    CHECK_FALSE(disc.Valid(0, map));
+    map[84] = 0;
+    map[96] = 2;
+    CHECK_FALSE(disc.Valid(0, map));
+    map[96] = 1;
+    map[120] = 1;
+    CHECK_FALSE(disc.Valid(0, map));
+    map[121] = 8;
+    CHECK_FALSE(disc.Valid(0, map));
+    map[120] = 0;
+    CHECK(disc.Valid(0, map));
+    disc.archive[kSector + 2] = 0xFF;
+    CHECK_FALSE(disc.Valid(0, map));
+}
+
+TEST_CASE("Scene material changes keep palette selectors local and preserve script bindings")
+{
+    Disc disc;
+    auto scenes = Scenes();
+    scenes[6] = 2;
+    scenes[8] = 13;
+    scenes[9] = 8;
+    scenes[10] = 4;
+    CHECK(disc.Valid(1, scenes));
+    for (auto at : {0, 4, 6, 8, 9, 10, 11})
+    {
+        auto invalid = scenes;
+        invalid[at] = 0xFF;
+        CHECK_FALSE(disc.Valid(1, invalid));
+    }
+}
+
+TEST_CASE("Battle grid padding and enemy record storage are immutable")
+{
+    Disc disc;
+    Bytes grid(5000);
+    grid[4] = 0xF0;
+    CHECK(disc.Valid(2, grid));
+    grid[4] |= 1;
+    CHECK_FALSE(disc.Valid(2, grid));
+    grid[4] = 0;
+    grid[5] = 1;
+    CHECK_FALSE(disc.Valid(2, grid));
+
+    Bytes encounters(0x488);
+    encounters[0] = 7;
+    encounters[1] = 0xFF;
+    encounters[71] = 250;
+    CHECK(disc.Valid(3, encounters));
+    encounters[0] = 8;
+    CHECK_FALSE(disc.Valid(3, encounters));
+    encounters[0] = 0;
+    encounters[72] = 1;
+    CHECK_FALSE(disc.Valid(3, encounters));
+}
+
+TEST_CASE("Area setup edits never change control flow, pointers or executable bytes")
+{
+    Disc disc;
+    auto setup = Program();
+    setup[kActor] = 7;
+    setup[kActor + 2] = 2;
+    setup[kActor + 6] = 1;
+    setup[kActor + 7] = 2;
+    CHECK_FALSE(disc.Valid(kProgramEntry, setup));
+    setup[kActor + 7] = 1;
+    CHECK(disc.Valid(kProgramEntry, setup));
+    for (auto at :
+         {0U, 4U, kScript, kScript + 1U, kScript + 2U, kScript + 3U, kScript + 4U, kScript + 6U,
+          kScript + 9U, kScript + 10U, kScript + 11U, kScript + 12U, kScript + 20U, kScript + 21U,
+          kScript + 22U, kLoad, kLoad + 0x20, kLoad + 0x30, kLoad + 67U})
+    {
+        auto invalid = setup;
+        invalid[at] ^= 0xFF;
+        CHECK_FALSE(disc.Valid(kProgramEntry, invalid));
+    }
+    setup[kActor + 2] = 3;
+    CHECK_FALSE(disc.Valid(kProgramEntry, setup));
+    setup = Program();
+    setup[kActor] = 8;
+    CHECK_FALSE(disc.Valid(kProgramEntry, setup));
+    setup[kActor] = 1;
+    setup[kActor + 7] = 3;
+    CHECK_FALSE(disc.Valid(kProgramEntry, setup));
+    disc.has_exe = false;
+    CHECK_FALSE(disc.Valid(kProgramEntry, Program()));
+    CHECK(disc.Valid(0, Map()));
+}
+
+TEST_CASE("A field exit can only reuse a whole retail destination from this source area")
+{
+    Disc disc;
+    auto edit = Program();
+    CopyTarget(edit, kExit, kDonor);
+    CHECK(disc.Valid(kProgramEntry, edit));
+    edit[kActor + 7] = 2;
+    CHECK(disc.Valid(kProgramEntry, edit));
+    for (std::size_t byte = 0; byte < game::kFieldExitBytes; ++byte)
+    {
+        auto invalid = edit;
+        invalid[kExit + byte] ^= 1;
+        CHECK_FALSE(disc.Valid(kProgramEntry, invalid));
+    }
+    for (auto row : {kConditional, kInvalidSpan})
+    {
+        auto invalid = Program();
+        CopyTarget(invalid, row, kDonor);
+        CHECK_FALSE(disc.Valid(kProgramEntry, invalid));
+        invalid = Program();
+        CopyTarget(invalid, kExit, row);
+        CHECK_FALSE(disc.Valid(kProgramEntry, invalid));
+    }
+    auto forged = edit;
+    forged[kDonor + 4] ^= 0x80;
+    CopyTarget(forged, kExit, kDonor);
+    CHECK_FALSE(disc.Valid(kProgramEntry, forged));
+    auto reverse = Program();
+    CopyTarget(reverse, kDonor, kExit);
+    CHECK(disc.Valid(kProgramEntry, reverse));
+}
+
+TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing available")
+{
+    for (std::uint32_t address :
+         {0U, kProgram + 2U, kProgram + 20U, kProgram + kScript, kProgram + 2000U})
+    {
+        auto before = Program();
+        core::WriteLe32(before.data() + kLoad + 0x20, address);
+        auto edit = before;
+        edit[kActor] = 5;
+        Disc disc;
+        machine::CheckedAsset resolved;
+        const auto valid = [&]()
+        { return game::ResolveFieldSetup(disc, 0, {3, 3, {}}, before, edit, resolved); };
+        CHECK(valid());
+        CopyTarget(edit, kExit, kDonor);
+        CHECK_FALSE(valid());
+    }
+}
+
+TEST_CASE("The mounted native view carries only hash-checked setup and exit data")
+{
+    machine::Game game;
+    game.resolve_asset = &game::ResolveEmiAsset;
+    game.validate_asset = &game::ValidateEmiAsset;
+    game.resolve_checked_asset = &game::ResolveFieldAsset;
+    std::unique_ptr<psx::IDiscSource> disc = std::make_unique<Disc>();
+    auto setup = Program();
+    const auto hash = picosha2::hash256_hex_string(setup);
+    CopyTarget(setup, kExit, kDonor);
+    setup[kActor + 7] = 2;
+    std::array entries = {engine::AssetReplacement{std::string(kPath), kProgramEntry, "", setup}};
+    std::string fingerprint;
+    std::string error;
+    CHECK_FALSE(engine::MountAssets(game, disc, entries, fingerprint, error));
+    CHECK(disc->NativeAssets().empty());
+    entries[0].sha256 = hash;
+    CHECK(engine::MountAssets(game, disc, entries, fingerprint, error));
+    entries[0].bytes.clear();
+    disc = engine::WrapDiscWithEmiOverrides(std::move(disc), game,
+                                            std::make_shared<engine::AssetSource>(), false);
+    const auto assets = disc->NativeAssets();
+    CHECK(assets.size() == 2);
+    if (assets.size() != 2)
+    {
+        return;
+    }
+    CHECK(assets[0].key == game::kFieldAreas);
+    CHECK(std::ranges::equal(assets[0].bytes,
+                             std::span(setup).subspan(kExit, game::kFieldExitBytes * 4)));
+    CHECK(assets[1].key == 0);
+    CHECK(std::ranges::equal(assets[1].bytes, std::span(setup).subspan(kScript, 22)));
+}
+} // namespace

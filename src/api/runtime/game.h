@@ -6,11 +6,13 @@
 #include "runtime/images.h"
 #include "runtime/save_codec.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace modding::v1
 {
@@ -113,6 +115,13 @@ struct NativeHookSeamOps
     void (*set_emi_load_entry)(EmiLoadEntryFn fn) noexcept = nullptr;
 };
 
+struct CheckedAsset
+{
+    std::uint32_t offset = 0;
+    std::uint32_t size = 0;
+    std::vector<psx::NativeAsset> native{};
+};
+
 struct Game
 {
     std::string_view title{};
@@ -165,6 +174,11 @@ struct Game
     // A same-size replacement may still violate a title's binary format invariants.
     bool (*validate_asset)(std::span<const std::uint8_t> original,
                            std::span<const std::uint8_t> replacement) = nullptr;
+    // Only the source-hash checked manifest may alter title-specific data tables.
+    bool (*resolve_checked_asset)(psx::IDiscSource& disc, std::string_view path, std::size_t entry,
+                                  std::span<const std::uint8_t> archive,
+                                  std::span<const std::uint8_t> replacement,
+                                  CheckedAsset& result) = nullptr;
 };
 
 } // namespace machine

@@ -155,6 +155,12 @@ endif()
 
 if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
     bof3_add_test(opening_test runtime/opening_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(
+        field_assets_test game/field_assets_test.cpp
+        LIBS bof3_engine bof3_game ${_engine_psx_link} SDL3::SDL3
+        DOCTEST
+    )
+    target_include_directories(field_assets_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 endif()
 
 # SDL-backed unit & conformance tests

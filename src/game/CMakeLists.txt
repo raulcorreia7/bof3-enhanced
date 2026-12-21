@@ -28,6 +28,8 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         STATIC
         emi.cpp
         emi_archive.cpp
+        field_assets.cpp
+        field_setup.cpp
         text/text_codec.cpp
         text/text_export.cpp
         text/text_inventory.cpp
@@ -42,6 +44,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
             FILES
                 descriptor.h
                 emi.h
+                field_assets.h
                 text/text_codec.h
                 text/text_export.h
                 text/text_inventory.h
@@ -488,7 +491,7 @@ if(BOF3_SIM)
     )
 endif()
 
-add_library(bof3_native_bindings OBJECT native_bindings.cpp)
+add_library(bof3_native_bindings OBJECT native_bindings.cpp field_runtime.cpp)
 set_target_properties(
     bof3_native_bindings
     PROPERTIES
