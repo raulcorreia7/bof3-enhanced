@@ -26,6 +26,16 @@
 #include <zip.h>
 #include <zlib.h>
 
+#if CORE_PLATFORM_WINDOWS
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <windows.h>
+#endif
+
 namespace
 {
 constexpr std::size_t kTarBlock = 512UZ;
@@ -53,6 +63,34 @@ std::filesystem::path MakeTempDir(std::string_view name)
     std::filesystem::remove_all(root, ec);
     std::filesystem::create_directories(root);
     return root;
+}
+
+void BackdatePath(const std::filesystem::path& path, std::chrono::hours age)
+{
+#if CORE_PLATFORM_WINDOWS
+    // MinGW's std::filesystem::last_write_time cannot open directories for writing.
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER ticks{};
+    ticks.LowPart = now.dwLowDateTime;
+    ticks.HighPart = now.dwHighDateTime;
+    ticks.QuadPart -= static_cast<ULONGLONG>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(age).count() / 100);
+    FILETIME modified{};
+    modified.dwLowDateTime = ticks.LowPart;
+    modified.dwHighDateTime = ticks.HighPart;
+    HANDLE handle = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    CHECK(handle != INVALID_HANDLE_VALUE);
+    if (handle != INVALID_HANDLE_VALUE)
+    {
+        CHECK(SetFileTime(handle, nullptr, nullptr, &modified) != 0);
+        CloseHandle(handle);
+    }
+#else
+    std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now() - age);
+#endif
 }
 
 std::vector<std::byte> Bytes(std::string_view text)
@@ -893,9 +931,8 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
     std::filesystem::create_directories(old_update / "nested");
     std::filesystem::create_directories(old_helper);
     std::filesystem::create_directories(fresh_update);
-    const auto old_time = std::filesystem::file_time_type::clock::now() - std::chrono::hours(25);
-    std::filesystem::last_write_time(old_update, old_time);
-    std::filesystem::last_write_time(old_helper, old_time);
+    BackdatePath(old_update, std::chrono::hours(25));
+    BackdatePath(old_helper, std::chrono::hours(25));
     frontend::CleanupStaleUpdateTempInRoot(stale, std::chrono::hours(24));
     CHECK_FALSE(std::filesystem::exists(old_update));
     CHECK_FALSE(std::filesystem::exists(old_helper));
