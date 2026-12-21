@@ -2,6 +2,7 @@
 
 #include "console/cdrom/disc.h"
 
+#include "runtime/dev_room.h"
 #include "runtime/gameplay.h"
 #include "runtime/images.h"
 #include "runtime/save_codec.h"
@@ -152,6 +153,7 @@ struct Game
     const ISaveSlotCodec* save_codec = nullptr;
     const IUISkinProvider* ui_skin = nullptr;
     Gameplay gameplay{};
+    DevRoom dev_room{};
     std::uint16_t (*read_area)() = nullptr;
     TitleMenu (*read_title_menu)() = nullptr;
     bool (*read_title_settings_art)(std::span<std::uint32_t> rgba) = nullptr;

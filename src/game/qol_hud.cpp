@@ -8,6 +8,7 @@
 #include "battle/records.h"
 #include "cheats/rewards.h"
 #include "common/util.h"
+#include "record_name.h"
 
 #include <cstdint>
 extern "C"
@@ -69,9 +70,6 @@ constexpr int kCompassHeadingOffset = 0x12;
 constexpr int kCompassAngleRound = 0x80;
 constexpr unsigned kTileCoordShift = 24U;
 constexpr unsigned kDesertOasisClearedBit = 4U;
-constexpr u8 kBoF3SpaceByte = 0xFFU;
-constexpr u8 kAsciiPrintableMin = 0x20U;
-constexpr u8 kAsciiPrintableMax = 0x7EU;
 
 const char* Bof3QolCompassName(int dir_idx)
 {
@@ -127,42 +125,6 @@ static int PopCount32(uint32_t v)
     return count;
 }
 
-static void DecodeName(const u8* src, size_t max_in, char* dst, size_t dst_cap)
-{
-    size_t i;
-    size_t out_len = 0;
-    if (dst_cap == 0)
-    {
-        return;
-    }
-    if (src == nullptr)
-    {
-        dst[0] = '\0';
-        return;
-    }
-    for (i = 0; i < max_in && out_len + 1 < dst_cap; ++i)
-    {
-        const u8 ch = src[i];
-        if (ch == 0)
-        {
-            break;
-        }
-        if (ch == kBoF3SpaceByte)
-        {
-            dst[out_len++] = ' ';
-        }
-        else if (ch >= kAsciiPrintableMin && ch <= kAsciiPrintableMax)
-        {
-            dst[out_len++] = (char)ch;
-        }
-    }
-    while (out_len > 0 && dst[out_len - 1] == ' ')
-    {
-        --out_len;
-    }
-    dst[out_len] = '\0';
-}
-
 static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
 {
     const s32 cat = (s32)(packed >> 8);
@@ -172,7 +134,7 @@ static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
         dst[0] = '\0';
         return;
     }
-    DecodeName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
+    game::DecodeRecordName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -204,7 +166,7 @@ int Bof3QolReadBattleInspect(Bof3QolBattleInspect* out)
         }
         row = &out->enemies[out->enemy_count++];
         row->alive = (enemy->hp > 0 && !(enemy->status & STATUS_KO)) ? 1 : 0;
-        DecodeName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
+        game::DecodeRecordName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
         row->hp = enemy->hp;
         row->max_hp = enemy->stats.max_hp;
         row->level = enemy->level;
@@ -352,7 +314,8 @@ int Bof3QolPollMasterAlert(Bof3QolMasterAlert* out)
             }
             BIT_ARRAY_SET(s_master_alerted[index], ability);
             out->master[0] = 0;
-            DecodeName(chr->name, sizeof(chr->name), out->character, sizeof(out->character));
+            game::DecodeRecordName(chr->name, sizeof(chr->name), out->character,
+                                   sizeof(out->character));
             return 1;
         }
     }

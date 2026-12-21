@@ -1554,6 +1554,10 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostV
     {
         app.game->gameplay.reset();
     }
+    if (app.game->dev_room.reset != nullptr)
+    {
+        app.game->dev_room.reset();
+    }
     app.machine = machine::Machine::Create(disc, *app.game, video);
     if (!app.machine)
     {

@@ -131,6 +131,7 @@ machine::Game EnhancedGame()
     game.sim_setup = SimSetupAdapter();
 #endif
     game.gameplay = GameplayServices();
+    game.dev_room = DevRoomServices();
     game.on_frame_boundary = []
     {
         if (!IsVanillaMode())
@@ -138,6 +139,7 @@ machine::Game EnhancedGame()
             Bof3PrepareWhelpBattle();
         }
         Bof3DrawTitleSettings();
+        Bof3DevRoomTick();
     };
     game.on_boot = &BootEnhanced;
     return game;

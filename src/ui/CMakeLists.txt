@@ -19,6 +19,7 @@ target_sources(
         screens/bindings_view.cpp
         screens/boot.cpp
         screens/console.cpp
+        screens/dev_room.cpp
         screens/disc_picker.cpp
         screens/hud.cpp
         screens/memcard_view.cpp

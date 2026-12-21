@@ -260,8 +260,8 @@ void HandleLogCmd(ConsoleState& st, const Args& args, OverlayState& ov)
 void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args,
                    [[maybe_unused]] OverlayState& ov)
 {
-    PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, clear, "
-                   "close");
+    PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, "
+                   "devroom, clear, close");
     std::string actions = "actions:";
     for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
     {
@@ -285,7 +285,19 @@ struct BuiltinCmd
     void (*run)(ConsoleState&, const Args&, OverlayState&);
 };
 
-constexpr std::array<BuiltinCmd, 9> kBuiltinCmds = {{
+void HandleDevRoomCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
+{
+    const Settings* settings = ov.cfg.settings;
+    if (settings == nullptr || !settings->developer_mode || overlay_detail::AssistsLocked(ov) ||
+        ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
+    {
+        PushOutput(st, "Developer mode required");
+        return;
+    }
+    overlay_detail::OpenDevRoom(ov);
+}
+
+constexpr std::array<BuiltinCmd, 10> kBuiltinCmds = {{
     {"help", HandleHelpCmd},
     {"clear", [](ConsoleState& st, const Args&, OverlayState&) { st.output.clear(); }},
     {"close", [](ConsoleState&, const Args&, OverlayState& ov)
@@ -296,6 +308,7 @@ constexpr std::array<BuiltinCmd, 9> kBuiltinCmds = {{
     {"log", HandleLogCmd},
     {"get", HandleGetSet},
     {"set", HandleGetSet},
+    {"devroom", HandleDevRoomCmd},
 }};
 
 std::vector<std::string> CollectLines(const ConsoleState& st)
