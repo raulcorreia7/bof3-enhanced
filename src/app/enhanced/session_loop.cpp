@@ -52,7 +52,6 @@ namespace engine
 {
 namespace
 {
-constexpr int kMaxRumbleStrength = 100;
 constexpr double kAudioFactorEmaTauSeconds = 0.35;
 constexpr double kMinAudioFactor = 1.0;
 constexpr double kSilentAudioFactor = 0.0;
@@ -390,6 +389,8 @@ unsigned TurboSpeed(const Session& app)
 }
 
 #ifdef ENGINE_MOD_MANAGER
+constexpr int kMaxRumbleStrength = 100;
+
 ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 {
     return ScriptHostCallbacks{
