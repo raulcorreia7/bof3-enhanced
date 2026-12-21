@@ -59,12 +59,13 @@ headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) fo
 Release builds use `linux-x64-release`, `linux-arm64-release`, `windows-x64-mingw`, `macos-x64` and
 `macos-arm64` on native runners with `CMAKE_BUILD_TYPE=Release`. Each
 `bof3-<edition>-<version>-<os>-<arch>` archive includes the executable, game module, `NOTICE`,
-`CHANGELOG.md` and either `classic.md` or `README.md`. Release binaries are linked without a symbol
-table (`-s` on Linux/MinGW); `tools/recompress_archive.py` rewrites `.tar.gz` and `.zip` packages at
-the strongest level for each format (gzip 9 / Deflate 9) reproducibly, independent of the CPack
-version. Windows uses ZIP. Linux and macOS use tar.gz. Packaging identical inputs with the same
-CPack version uses a fixed UTC timestamp (1980-01-01 by default, or set `SOURCE_DATE_EPOCH` in
-seconds).
+`CHANGELOG.md`, either `classic.md` or `README.md`, and a flat `steam/` directory with the OS icons,
+desktop entry and Steam artwork from [steam/README.md](../steam/README.md). Release binaries are
+linked without a symbol table (`-s` on Linux/MinGW); `tools/recompress_archive.py` rewrites
+`.tar.gz` and `.zip` packages at the strongest level for each format (gzip 9 / Deflate 9)
+reproducibly, independent of the CPack version. Windows uses ZIP. Linux and macOS use tar.gz.
+Packaging identical inputs with the same CPack version uses a fixed UTC timestamp (1980-01-01 by
+default, or set `SOURCE_DATE_EPOCH` in seconds).
 
 `bof3-enhanced --version` prints the version, short Git commit and build type; `--build-info` adds
 the full commit hash, compiler and build target. The commit is read from Git at configure time and

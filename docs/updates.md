@@ -75,7 +75,9 @@ curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/ste
 ```
 
 The installers save the previous install in `INSTALL_DIR.previous`; restore it with
-`bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows).
+`bash install.sh --rollback` (or `install.ps1 -Rollback` on Windows). On Linux the installer takes
+the icon set and `bof3-enhanced.desktop` from the archive's bundled `steam/` directory, so clean
+installs work offline; only older archives without `steam/` fall back to repository assets.
 
 ## Network implementation
 
