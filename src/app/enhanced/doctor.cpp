@@ -3,8 +3,8 @@
 #include "console/cdrom/disc.h"
 #include "console/memcard.h"
 
+#include "base/build_info.h"
 #include "base/os.h"
-#include "engine/diagnostics/build_info.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/settings/options.h"
 #include "platform/window/host.h"

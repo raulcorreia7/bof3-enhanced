@@ -1,3 +1,19 @@
+add_library(bof3_build_info STATIC build_info.cpp)
+target_sources(
+    bof3_build_info
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES build_info.h
+)
+target_include_directories(bof3_build_info PUBLIC "${PROJECT_SOURCE_DIR}/src")
+set_source_files_properties(
+    build_info.cpp
+    PROPERTIES
+        COMPILE_DEFINITIONS
+            "ENHANCED_VERSION=\"${ENHANCED_DISPLAY_VERSION}\";ENHANCED_GIT_COMMIT=\"${ENHANCED_GIT_COMMIT}\";ENHANCED_GIT_COMMIT_FULL=\"${ENHANCED_GIT_COMMIT_FULL}\";ENHANCED_BUILD_TYPE=\"${ENHANCED_BUILD_TYPE_EXPR}\";ENHANCED_COMPILER=\"${ENHANCED_COMPILER_STRING}\";ENHANCED_BUILD_TARGET=\"${ENHANCED_BUILD_TARGET}\""
+)
+
 add_library(
     bof3_core
     STATIC

@@ -2,11 +2,11 @@
 #include "console/spu/audio.h"
 #include "console/spu/snd_snapshot.h"
 
+#include "base/os.h"
 #include "platform/video/video.h"
 #include "runtime/game_module.h"
 
 #ifdef ENHANCED_SHARED_GAME_MODULE
-  #include "base/os.h"
   #include "platform/window/shared_library.h"
   #include "runtime/game_module_loader.h"
   #include "runtime/machine.h"

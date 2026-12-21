@@ -1,8 +1,9 @@
-#include "engine/update.h"
+#include "updater/update.h"
 
+#include "base/build_info.h"
 #include "base/fs.h"
 #include "base/os.h"
-#include "engine/diagnostics/build_info.h"
+#include "base/strings.h"
 #include "platform/net/http_client.h"
 #include <picosha2.h>
 
@@ -147,9 +148,10 @@ struct ParsedVersion
                                });
 }
 
-[[nodiscard]] std::string ReleaseTagUrl(std::string_view tag, std::string_view file)
+[[nodiscard]] std::string ReleaseTagUrl(std::string_view download_base, std::string_view tag,
+                                        std::string_view file)
 {
-    return std::format("{}{}/{}", kUpdateReleaseDownloadBase, tag, file);
+    return std::format("{}{}/{}", download_base, tag, file);
 }
 
 void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
@@ -401,12 +403,57 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
     ParseAssetMetadata(json, out);
 }
 
-[[nodiscard]] UpdateFetchResult DefaultUpdateFetch(std::string_view url, std::size_t max_bytes)
+[[nodiscard]] std::string TrimSourceText(std::string_view text)
 {
-    platform::net::HttpResult response =
-        platform::net::HttpGet(url, max_bytes, platform::net::UrlPolicy::ReleaseOnly);
-    return {
-        .ok = response.ok, .body = std::move(response.body), .error = std::move(response.error)};
+    return std::string(core::TrimAscii(text));
+}
+
+[[nodiscard]] bool SafeRepositoryComponent(std::string_view part) noexcept
+{
+    if (part.empty() || part == "." || part == ".." || part.front() == '-' || part.back() == '-')
+    {
+        return false;
+    }
+    return std::ranges::all_of(part,
+                               [](char c) noexcept
+                               {
+                                   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                          (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+                                          c == '.';
+                               });
+}
+
+[[nodiscard]] bool ValidRepository(std::string_view repository) noexcept
+{
+    const std::size_t slash = repository.find('/');
+    if (slash == std::string_view::npos || slash == 0U || slash + 1U >= repository.size() ||
+        repository.find('/', slash + 1U) != std::string_view::npos)
+    {
+        return false;
+    }
+    return SafeRepositoryComponent(repository.substr(0U, slash)) &&
+           SafeRepositoryComponent(repository.substr(slash + 1U));
+}
+
+[[nodiscard]] bool KnownUpdateTarget(std::string_view target) noexcept
+{
+    constexpr std::array<std::string_view, 5> kTargets = {"linux-x64", "linux-arm64", "macos-x64",
+                                                          "macos-arm64", "windows-x64"};
+    return std::ranges::find(kTargets, target) != kTargets.end();
+}
+
+[[nodiscard]] std::string DefaultFeedUrl(std::string_view repository, std::string_view channel)
+{
+    if (channel == "prerelease")
+    {
+        return std::format("https://api.github.com/repos/{}/releases?per_page=1", repository);
+    }
+    return std::format("https://api.github.com/repos/{}/releases/latest", repository);
+}
+
+[[nodiscard]] std::string DefaultDownloadBase(std::string_view repository)
+{
+    return std::format("https://github.com/{}/releases/download/", repository);
 }
 
 } // namespace
@@ -541,17 +588,146 @@ std::string_view ReleaseExecutableName() noexcept
 #endif
 }
 
-UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch, std::string_view current_version)
+UpdateFetchFn MakeUpdateFetcher(bool custom_source)
+{
+    const platform::net::UrlPolicy policy = custom_source ? platform::net::UrlPolicy::UserConfigured
+                                                          : platform::net::UrlPolicy::ReleaseOnly;
+    return [policy](std::string_view url, std::size_t max_bytes)
+    {
+        platform::net::HttpResult response = platform::net::HttpGet(url, max_bytes, policy);
+        return UpdateFetchResult{.ok = response.ok,
+                                 .body = std::move(response.body),
+                                 .error = std::move(response.error)};
+    };
+}
+
+bool IsAllowedUpdateUrl(std::string_view url, bool custom_source) noexcept
+{
+    return custom_source ? platform::net::IsAllowedUserSourceUrl(url)
+                         : platform::net::IsAllowedReleaseUrl(url);
+}
+
+bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource& out,
+                         std::string& error)
+{
+    out = {};
+    error.clear();
+    const std::string repository = config.repository.empty() ? std::string(kDefaultUpdateRepository)
+                                                             : TrimSourceText(config.repository);
+    if (!ValidRepository(repository))
+    {
+        error =
+            std::format(R"(update repository "{}" is not a valid owner/name value)", repository);
+        return false;
+    }
+    std::string channel = config.channel.empty() ? std::string(kDefaultUpdateChannel)
+                                                 : TrimSourceText(config.channel);
+    channel = core::LowerAscii(channel);
+    if (channel != "stable" && channel != "prerelease")
+    {
+        error = std::format(R"(update channel "{}" must be "stable" or "prerelease")", channel);
+        return false;
+    }
+    const std::string configured_target =
+        config.target.empty() ? std::string(kDefaultUpdateTarget) : TrimSourceText(config.target);
+    std::string target;
+    if (core::LowerAscii(configured_target) == "auto")
+    {
+        target = UpdateTargetTriple();
+    }
+    else
+    {
+        target = core::LowerAscii(configured_target);
+        if (!KnownUpdateTarget(target))
+        {
+            error = std::format(R"(update target "{}" is not a supported release target)",
+                                configured_target);
+            return false;
+        }
+        const std::string current = UpdateTargetTriple();
+        if (target != current)
+        {
+            error = std::format(R"(update target "{}" does not match this build target "{}")",
+                                configured_target, current);
+            return false;
+        }
+    }
+    if (target.empty())
+    {
+        error = "this platform has no release archive target";
+        return false;
+    }
+    const std::string default_feed = DefaultFeedUrl(repository, channel);
+    const std::string default_base = DefaultDownloadBase(repository);
+    std::string feed_url = TrimSourceText(config.feed_url);
+    if (feed_url.empty())
+    {
+        feed_url = default_feed;
+    }
+    std::string download_base = TrimSourceText(config.download_base);
+    if (download_base.empty())
+    {
+        download_base = default_base;
+    }
+    if (download_base.find_first_of("?#") != std::string::npos)
+    {
+        error = "update download base cannot contain a query or fragment";
+        return false;
+    }
+    if (!download_base.ends_with('/'))
+    {
+        download_base.push_back('/');
+    }
+    const bool custom = repository != kDefaultUpdateRepository ||
+                        channel != kDefaultUpdateChannel || feed_url != default_feed ||
+                        download_base != default_base;
+    if (custom && !config.allow_custom)
+    {
+        error = "custom update sources require updates.allow_custom_source = true";
+        return false;
+    }
+    if (!IsAllowedUpdateUrl(feed_url, custom))
+    {
+        error = custom ? "update feed URL must be a valid HTTPS source"
+                       : "update feed URL is outside the GitHub release allowlist";
+        return false;
+    }
+    if (!IsAllowedUpdateUrl(download_base, custom))
+    {
+        error = custom ? "update download base must be a valid HTTPS source"
+                       : "update download base is outside the GitHub release allowlist";
+        return false;
+    }
+    out.repository = repository;
+    out.channel = channel;
+    out.target = target;
+    out.feed_url = feed_url;
+    out.download_base = download_base;
+    out.custom = custom;
+    return true;
+}
+
+UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
+                                               const UpdateFetchFn& fetch,
+                                               std::string_view current_version)
 {
     UpdateCheck out{};
     out.current_version = current_version.empty() ? std::string(GetBuildInfo().version)
                                                   : std::string(current_version);
-    if (!fetch)
+    ResolvedUpdateSource resolved;
+    std::string source_error;
+    if (!ResolveUpdateSource(source, resolved, source_error))
+    {
+        out.error = std::move(source_error);
+        return out;
+    }
+    const UpdateFetchFn active_fetch = fetch ? fetch : MakeUpdateFetcher(resolved.custom);
+    if (!active_fetch)
     {
         out.error = "update check has no transport";
         return out;
     }
-    const UpdateFetchResult response = fetch(kUpdateReleaseApiUrl, kMaxReleaseMetadataBytes);
+    const UpdateFetchResult response = active_fetch(resolved.feed_url, kMaxReleaseMetadataBytes);
     if (!response.ok)
     {
         out.error = response.error.empty() ? "release check failed" : response.error;
@@ -565,19 +741,15 @@ UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch, std::string_vi
         return out;
     }
     out.latest_version = std::string(StripTagPrefix(out.tag));
-    const std::string target = UpdateTargetTriple();
-    if (target.empty())
+    out.custom_source = resolved.custom;
+    out.asset_name = ReleaseAssetName(out.latest_version, resolved.target);
+    out.asset_url = ReleaseTagUrl(resolved.download_base, out.tag, out.asset_name);
+    out.checksum_url = ReleaseTagUrl(resolved.download_base, out.tag, "SHA256SUMS.txt");
+    if (!IsAllowedUpdateUrl(out.asset_url, resolved.custom) ||
+        !IsAllowedUpdateUrl(out.checksum_url, resolved.custom))
     {
-        out.error = "this platform has no release archive";
-        return out;
-    }
-    out.asset_name = ReleaseAssetName(out.latest_version, target);
-    out.asset_url = ReleaseTagUrl(out.tag, out.asset_name);
-    out.checksum_url = ReleaseTagUrl(out.tag, "SHA256SUMS.txt");
-    if (!platform::net::IsAllowedReleaseUrl(out.asset_url) ||
-        !platform::net::IsAllowedReleaseUrl(out.checksum_url))
-    {
-        out.error = "release asset URL is outside the HTTPS allowlist";
+        out.error = resolved.custom ? "release asset URL is not a valid HTTPS source"
+                                    : "release asset URL is outside the HTTPS allowlist";
         return out;
     }
     ParseReleaseMetadata(body, out);
@@ -586,9 +758,20 @@ UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch, std::string_vi
     return out;
 }
 
+UpdateCheck CheckForUpdateWithSource(const UpdateSourceConfig& source,
+                                     std::string_view current_version)
+{
+    return CheckForUpdateWithSourceAndFetcher(source, {}, current_version);
+}
+
+UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch, std::string_view current_version)
+{
+    return CheckForUpdateWithSourceAndFetcher(UpdateSourceConfig{}, fetch, current_version);
+}
+
 UpdateCheck CheckForUpdate(std::string_view current_version)
 {
-    return CheckForUpdateWithFetcher(&DefaultUpdateFetch, current_version);
+    return CheckForUpdateWithSource(UpdateSourceConfig{}, current_version);
 }
 
 namespace
@@ -601,7 +784,7 @@ UpdateDownload UpdateFailure(std::string message)
 std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
                                                  const UpdateFetchFn& fetch, std::string& error)
 {
-    if (!platform::net::IsAllowedReleaseUrl(check.checksum_url))
+    if (!IsAllowedUpdateUrl(check.checksum_url, check.custom_source))
     {
         error = "checksum URL is outside the HTTPS allowlist";
         return std::nullopt;
@@ -626,7 +809,7 @@ std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
 std::optional<UpdateFetchResult> FetchArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
                                               std::string& error, const UpdateProgressFn& progress)
 {
-    if (!platform::net::IsAllowedReleaseUrl(check.asset_url))
+    if (!IsAllowedUpdateUrl(check.asset_url, check.custom_source))
     {
         error = "archive URL is outside the HTTPS allowlist";
         return std::nullopt;
@@ -699,8 +882,8 @@ std::optional<std::string> DownloadRequestError(const UpdateCheck& check,
         return "no update download directory";
     }
     if (!SafeAssetFileName(check.asset_name) ||
-        !platform::net::IsAllowedReleaseUrl(check.asset_url) ||
-        !platform::net::IsAllowedReleaseUrl(check.checksum_url))
+        !IsAllowedUpdateUrl(check.asset_url, check.custom_source) ||
+        !IsAllowedUpdateUrl(check.checksum_url, check.custom_source))
     {
         return "update URL or asset name is outside the HTTPS allowlist";
     }
@@ -777,21 +960,27 @@ UpdateDownload DownloadUpdateWithFetcher(const UpdateCheck& check,
 UpdateDownload DownloadUpdate(const UpdateCheck& check, const std::filesystem::path& directory,
                               bool redownload_if_current)
 {
-    return DownloadUpdateWithFetcher(check, directory, redownload_if_current, &DefaultUpdateFetch);
+    return DownloadUpdateWithFetcher(check, directory, redownload_if_current,
+                                     MakeUpdateFetcher(check.custom_source));
 }
 
-UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& work_dir,
+UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& work_root,
                          const UpdateFetchFn& fetch, const UpdateProgressFn& progress)
 {
-    const UpdateFetchFn active_fetch = fetch ? fetch : UpdateFetchFn(&DefaultUpdateFetch);
-    auto fail = [&](std::string message)
+    const UpdateFetchFn active_fetch = fetch ? fetch : MakeUpdateFetcher(check.custom_source);
+    auto fail = [&](std::string message, const std::filesystem::path& staged_dir = {})
     {
+        if (!staged_dir.empty())
+        {
+            core::RemoveDirectoryQuietly(staged_dir);
+        }
         if (progress)
         {
             progress(UpdatePhase::Failed);
         }
         return UpdateStaged{.ok = false,
                             .version = check.latest_version,
+                            .work_dir = {},
                             .archive_path = {},
                             .payload_dir = {},
                             .message = std::move(message)};
@@ -800,25 +989,31 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
     {
         return fail(check.ok ? "already up to date" : "update check did not succeed");
     }
-    if (work_dir.empty())
+    if (work_root.empty())
     {
         return fail("no update staging directory");
     }
+    std::filesystem::path staged_dir;
+    std::string dir_error;
+    if (!core::CreateUniqueDirectory(work_root, "bof3-update-", staged_dir, &dir_error))
+    {
+        return fail(dir_error.empty() ? "could not create the update staging folder" : dir_error);
+    }
     const UpdateDownload download =
-        DownloadUpdateImpl(check, work_dir, true, active_fetch, progress);
+        DownloadUpdateImpl(check, staged_dir, true, active_fetch, progress);
     if (!download.ok)
     {
-        return fail(download.message);
+        return fail(download.message, staged_dir);
     }
     if (progress)
     {
         progress(UpdatePhase::Extracting);
     }
-    const std::filesystem::path extract_dir = work_dir / "extracted";
+    const std::filesystem::path extract_dir = staged_dir / "extracted";
     UpdateExtractResult extracted = ExtractUpdateArchive(download.path, extract_dir);
     if (!extracted.ok)
     {
-        return fail(extracted.message);
+        return fail(extracted.message, staged_dir);
     }
     if (progress)
     {
@@ -826,6 +1021,7 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
     }
     return UpdateStaged{.ok = true,
                         .version = check.latest_version,
+                        .work_dir = staged_dir,
                         .archive_path = download.path,
                         .payload_dir = extracted.payload_dir,
                         .message = std::format("Update {} staged", check.latest_version)};

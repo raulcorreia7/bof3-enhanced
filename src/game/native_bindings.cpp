@@ -2,6 +2,7 @@
 
 #include "base/endian.h"
 #include "base/hash.h"
+#include "runtime/gameplay.h"
 
 #include <algorithm>
 #include <array>
@@ -1406,13 +1407,70 @@ extern "C"
     {
         kFieldLeaderFreeMode = 1,
         kFieldSpeedFastRun = 5,
+        kFastRunMemberSlots = 3,
     };
 
     static int s_fast_run = 0;
+    static int s_fast_run_speed = machine::kFastRunSpeedDefaultPercent;
+    static std::array<int, kFastRunMemberSlots> s_fast_run_accum{};
+
+    void ResetFastRunCadence()
+    {
+        s_fast_run_accum.fill(0);
+    }
 
     void Bof3SetFastRun(int enabled)
     {
-        s_fast_run = enabled != 0;
+        const int next = enabled != 0 ? 1 : 0;
+        if (next != s_fast_run)
+        {
+            s_fast_run = next;
+            ResetFastRunCadence();
+        }
+    }
+
+    void SetFastRunSpeed(int percent)
+    {
+        const int clamped =
+            std::clamp(percent, machine::kFastRunSpeedMinPercent, machine::kFastRunSpeedMaxPercent);
+        if (clamped != s_fast_run_speed)
+        {
+            s_fast_run_speed = clamped;
+            ResetFastRunCadence();
+        }
+    }
+
+    int FastRunMemberSlot(const Actor* actor) noexcept
+    {
+        for (int slot = 0; slot < kFastRunMemberSlots; ++slot)
+        {
+            if (actor == (const Actor*)&g_Game.members[slot])
+            {
+                return slot;
+            }
+        }
+        return 0;
+    }
+
+    bool UseFastRunStep(int slot) noexcept
+    {
+        if (s_fast_run_speed <= machine::kFastRunSpeedMinPercent)
+        {
+            return false;
+        }
+        if (s_fast_run_speed >= machine::kFastRunSpeedMaxPercent)
+        {
+            return true;
+        }
+        int& accum = s_fast_run_accum[static_cast<std::size_t>(
+            std::clamp(slot, 0, kFastRunMemberSlots - 1))];
+        accum += s_fast_run_speed - machine::kFastRunSpeedMinPercent;
+        if (accum >= machine::kFastRunSpeedMinPercent)
+        {
+            accum -= machine::kFastRunSpeedMinPercent;
+            return true;
+        }
+        return false;
     }
 
     static int CanBoostRunSpeed(int include_followers)
@@ -1453,7 +1511,9 @@ extern "C"
     {
         if (CanBoostRunSpeed(0))
         {
-            g_Game.current->u.field.counter.unsigned_value = kFieldSpeedFastRun;
+            const int slot = FastRunMemberSlot((const Actor*)g_Self);
+            g_Game.current->u.field.counter.unsigned_value =
+                UseFastRunStep(slot) ? kFieldSpeedFastRun : FIELD_SPEED_RUN;
             Bof3RetailAreaRunWalk();
             g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
             return;
@@ -1465,7 +1525,9 @@ extern "C"
     {
         if (CanBoostRunSpeed(1))
         {
-            g_Game.current->u.field.counter.unsigned_value = kFieldSpeedFastRun;
+            const int slot = FastRunMemberSlot((const Actor*)g_Self);
+            g_Game.current->u.field.counter.unsigned_value =
+                UseFastRunStep(slot) ? kFieldSpeedFastRun : FIELD_SPEED_RUN;
             Bof3RetailAreaSetWalkVelocity();
             g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
             return;

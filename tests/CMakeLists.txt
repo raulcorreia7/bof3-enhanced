@@ -249,13 +249,25 @@ if(ENHANCED_HAS_SDL)
         bof3_add_test(
             update_pipeline_test
             runtime/update_pipeline_test.cpp
-            LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
+            LIBS bof3_engine bof3_updater ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
             DOCTEST
         )
         target_include_directories(
             update_pipeline_test
             SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
         )
+        if(TARGET bof3_launcher_core)
+            bof3_add_test(
+                launcher_test
+                runtime/launcher_test.cpp
+                LIBS bof3_launcher_core ${_engine_psx_link} SDL3::SDL3
+                DOCTEST
+            )
+            target_include_directories(
+                launcher_test
+                SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
+            )
+        endif()
     endif()
     bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
     bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)

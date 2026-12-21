@@ -20,10 +20,6 @@
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
-#ifdef ENGINE_MOD_STORE_HTTP
-  #include "engine/update.h"
-  #include "engine/update_worker.h"
-#endif
 #include "platform/audio/audio_out.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
@@ -157,15 +153,7 @@ struct Session
     std::filesystem::path settings_file;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
-    UpdateUIStatus update_ui_status;
-    std::filesystem::path update_install_dir;
-    std::filesystem::path update_prepared_new_dir;
-    std::filesystem::path update_backup_dir;
     std::vector<std::string> launch_args;
-    bool restart_requested = false;
-#ifdef ENGINE_MOD_STORE_HTTP
-    std::unique_ptr<UpdateWorker> update_worker;
-#endif
     std::vector<bool> dumped;
     CCheats cheats;
     CompositeFeedbackSink feedback_sink;

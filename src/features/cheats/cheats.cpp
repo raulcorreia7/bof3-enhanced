@@ -74,6 +74,7 @@ machine::CheatFrame CCheats::Frame() const noexcept
     return {
         .no_random_encounters = m_settings.no_random_encounters,
         .fast_run = m_settings.fast_run,
+        .fast_run_speed_percent = m_settings.fast_run_speed,
         .experience_multiplier = m_settings.exp_multiplier,
         .currency_multiplier = m_settings.zenny_multiplier,
         .drop_rate_multiplier = m_settings.drop_rate_multiplier,
@@ -119,6 +120,8 @@ namespace
 CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
 {
     CheatSettings out = settings;
+    out.fast_run_speed = core::Clamp(settings.fast_run_speed, machine::kFastRunSpeedMinPercent,
+                                     machine::kFastRunSpeedMaxPercent);
     out.exp_multiplier = ClampCheatMultiplier(settings.exp_multiplier);
     out.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
     out.drop_rate_multiplier = ClampCheatMultiplier(settings.drop_rate_multiplier);

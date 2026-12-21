@@ -338,6 +338,7 @@ static int TestVitalItemCounts(void)
 }
 
 void Bof3SetFastRun(int enabled);
+void SetFastRunSpeed(int percent);
 
 enum
 {
@@ -371,15 +372,45 @@ static int RunsAt(int rate, int frames)
 
 static int TestFastRun(void)
 {
+    SetFastRunSpeed(150);
     Bof3SetFastRun(0);
     ResetRunner(FACING_RIGHT);
     CHECK(RunsAt(RETAIL_RUN_RATE, 2));
 
     Bof3SetFastRun(1);
+    int fast_steps = 0;
+    int slow_steps = 0;
+    for (int step = 0; step < 4; ++step)
+    {
+        ResetRunner(FACING_RIGHT);
+        Area_RunWalk();
+        const int vel = SELF(Actor)->vel.x;
+        if (SELF(Actor)->timer == 1 && vel == g_FacingOffsets[FACING_RIGHT].x * FAST_RUN_RATE)
+        {
+            ++fast_steps;
+        }
+        else
+        {
+            CHECK(SELF(Actor)->timer == 2 &&
+                  vel == g_FacingOffsets[FACING_RIGHT].x * RETAIL_RUN_RATE &&
+                  g_Game.members[0].u.field.counter.unsigned_value == FIELD_SPEED_RUN);
+            ++slow_steps;
+        }
+    }
+    CHECK(fast_steps == 2 && slow_steps == 2);
+
+    SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);
     CHECK(RunsAt(FAST_RUN_RATE, 1) && g_AreaCameraSpeed == 8 * FAST_RUN_RATE);
     ResetRunner(FACING_UP_RIGHT);
     CHECK(RunsAt(FAST_RUN_RATE, 2));
+
+    SetFastRunSpeed(100);
+    ResetRunner(FACING_RIGHT);
+    CHECK(RunsAt(RETAIL_RUN_RATE, 2));
+    SetFastRunSpeed(150);
+    Bof3SetFastRun(0);
+    Bof3SetFastRun(1);
 
     ResetRunner(FACING_RIGHT);
     g_Game.flags |= GAME_FLAG_SCRIPT_ACTIVE;
@@ -395,6 +426,7 @@ static int TestFastRun(void)
     Area_RunWalk();
     CHECK(SELF(Actor)->timer == 4);
 
+    SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);
     g_Game.members[1].header.mode = FIELD_FREE_MODE;
     g_Game.members[1].u.field.counter.unsigned_value = FIELD_SPEED_RUN;
@@ -405,6 +437,7 @@ static int TestFastRun(void)
     CHECK(SELF(Actor)->timer == 1 &&
           SELF(Actor)->vel.x == g_FacingOffsets[FACING_RIGHT].x * FAST_RUN_RATE);
     Bof3SetFastRun(0);
+    SetFastRunSpeed(150);
     SELF_SET(NULL);
     return 0;
 }

@@ -38,6 +38,7 @@ struct CheatSettings
 {
     bool no_random_encounters = false;
     bool fast_run = false;
+    int fast_run_speed = machine::kFastRunSpeedDefaultPercent;
     int exp_multiplier = 1;
     int zenny_multiplier = 1;
     int drop_rate_multiplier = 1;

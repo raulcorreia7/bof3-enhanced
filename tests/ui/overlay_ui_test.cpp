@@ -3364,6 +3364,64 @@ void TestRadialCheatsWithoutToasts()
     CHECK_MSG(ov.toasts.empty(), std::to_string(ov.toasts.size()) + " cheat toasts");
 }
 
+void TestFastRunControls()
+{
+    Settings settings{};
+    CCheats cheats;
+    cheats.BindApply([](const machine::CheatFrame&) {});
+    OverlayState ov;
+    ov.cfg.settings = &settings;
+    ov.cfg.cheats = &cheats;
+    const auto temp = test_util::MakeTempDir("bof3-fast-run");
+    ov.cfg.settings_file = temp / "bof3.toml";
+    settings.cheats.fast_run = true;
+    settings.cheats.fast_run_speed = 150;
+    RouterOutput router{};
+    router.shell_triggers = ActionBit(InputAction::FastRunSpeedUp);
+    overlay_detail::UpdateFastRun(ov, router);
+    CHECK(settings.cheats.fast_run_speed == 155);
+    CHECK(!ov.toasts.empty() && ov.toasts.back().text == "Fast Run 155%");
+
+    ov.toasts.clear();
+    settings.cheats.fast_run_speed = 100;
+    router.shell_triggers = ActionBit(InputAction::FastRunSpeedDown);
+    overlay_detail::UpdateFastRun(ov, router);
+    CHECK(settings.cheats.fast_run_speed == 100 && ov.toasts.empty());
+
+    settings.cheats.fast_run = false;
+    settings.cheats.always_run = true;
+    settings.cheats.fast_run_speed = 150;
+    router.shell_triggers = ActionBit(InputAction::FastRunSpeedDown);
+    overlay_detail::UpdateFastRun(ov, router);
+    CHECK(settings.cheats.fast_run_speed == 145);
+
+    ov.cfg.vanilla = true;
+    settings.cheats.fast_run_speed = 150;
+    router.shell_triggers = ActionBit(InputAction::FastRunSpeedUp);
+    overlay_detail::UpdateFastRun(ov, router);
+    CHECK(settings.cheats.fast_run_speed == 150);
+    ov.cfg.vanilla = false;
+
+    settings.cheats.fast_run = true;
+    settings.cheats.always_run = false;
+    settings.cheats.fast_run_speed = 150;
+    Gui gui;
+    gui.Begin({1280.0F, 720.0F});
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = 1.0F;
+    gui.backend->ProcessEvent(wheel);
+    gui.Begin({1280.0F, 720.0F});
+    ov.active_backend = gui.backend.get();
+    ov.mode = OverlayMode::Hidden;
+    router.shell_triggers = 0;
+    overlay_detail::UpdateFastRun(ov, router);
+    CHECK(settings.cheats.fast_run_speed == 155);
+    ov.active_backend = nullptr;
+    gui.End();
+    std::filesystem::remove_all(temp);
+}
+
 void TestRadialSettingsAndBounds()
 {
     Gui gui;
@@ -3652,52 +3710,6 @@ void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.boot_phase = prev_phase;
 }
 
-void CheckUpdateCardDraw(ui::Backend* backend, OverlayState& ov, int w, int h,
-                         const std::string& tag, const theme::UITheme& ui_theme, bool expect_focus)
-{
-    const ui::Vec2 win(static_cast<float>(w), static_cast<float>(h));
-    backend->BeginFrame(win);
-    ui::Probe probe;
-    const ui::Canvas canvas(backend, ui::MakeFrame(win, 1.0F, {}), &probe);
-    overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
-    backend->EndFrame();
-    VerifyStructuralProbe(backend, w, h, probe, expect_focus, tag);
-    CheckProbeContained(probe, "update-card", tag);
-}
-
-void CheckUpdateCardStates(ui::Backend* backend, OverlayState& ov, int w, int h,
-                           const std::string& pfx, const theme::UITheme& ui_theme)
-{
-    const UpdatePromptState saved = ov.update;
-    ov.update = {};
-    ov.update.status.available = true;
-    ov.update.status.current_version = "0.4.1";
-    ov.update.status.latest_version = "0.5.0";
-    ov.update.status.release_title = "Enhanced 0.5.0";
-    ov.update.status.release_notes = "Disc picker, faster loading and verified one-click updates.";
-    ov.update.status.phase = UpdateUIPhase::Idle;
-    ov.update.prompt_visible = true;
-    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_prompt", ui_theme, true);
-    ov.update.status.release_notes =
-        "Disc picker, faster loading, verified one-click updates, accessibility presets and "
-        "a longer release note line that wraps across several lines in the update card.";
-    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_prompt_long", ui_theme, true);
-    ov.update.prompt_visible = false;
-    ov.update.progress_visible = true;
-    ov.update.status.phase = UpdateUIPhase::Downloading;
-    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_progress", ui_theme, false);
-    ov.update.status.phase = UpdateUIPhase::Failed;
-    ov.update.status.message = "Downloaded archive failed SHA-256 verification";
-    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_failed", ui_theme, true);
-    ov.update.status.phase = UpdateUIPhase::Ready;
-    ov.update.status.ready = true;
-    ov.update.status.applied = true;
-    ov.update.status.needs_restart = true;
-    ov.update.status.message = "Update applied; restart to use it";
-    CheckUpdateCardDraw(backend, ov, w, h, pfx + "update_restart", ui_theme, true);
-    ov.update = saved;
-}
-
 void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
                                   const RuntimeMetrics& metrics, const Keybindings& bindings,
                                   const ui::UIFrame& frame, int w, int h, const std::string& pfx,
@@ -3718,7 +3730,6 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
     CheckStepExtraStructuralSurfaces(backend, ov, metrics, bindings, frame, w, h, pfx, ui_theme);
     CheckBootCardSurfaces(backend, ov, w, h, pfx);
     CheckDiscPickerStates(backend, ov, w, h, pfx, ui_theme);
-    CheckUpdateCardStates(backend, ov, w, h, pfx, ui_theme);
 }
 
 void CheckStructuralCase(ui::Backend* backend, OverlayState& ov, const RuntimeMetrics& metrics,
@@ -5952,130 +5963,6 @@ void TestDiscPickerRecents()
     std::filesystem::remove_all(temp);
 }
 
-struct UpdateUIFixture
-{
-    OverlayState ov;
-    Settings settings;
-    UpdateUIStatus fake;
-    std::filesystem::path temp;
-    int checks = 0;
-    int downloads = 0;
-    int restarts = 0;
-};
-
-void ConfigureUpdateUIFixture(UpdateUIFixture& fx, bool auto_check)
-{
-    fx.settings.update_check_automatically = auto_check;
-    fx.ov.cfg.settings = &fx.settings;
-    fx.temp = test_util::MakeTempDir("bof3-update-ui");
-    fx.ov.cfg.settings_file = fx.temp / "bof3.toml";
-    fx.ov.cfg.update_status = [&fx] { return fx.fake; };
-    fx.ov.cfg.update_check_async = [&fx]
-    {
-        ++fx.checks;
-        fx.fake.phase = UpdateUIPhase::Checking;
-        return true;
-    };
-    fx.ov.cfg.update_download_async = [&fx]
-    {
-        ++fx.downloads;
-        fx.fake.phase = UpdateUIPhase::Downloading;
-        return true;
-    };
-    fx.ov.cfg.update_restart = [&fx]
-    {
-        ++fx.restarts;
-        return true;
-    };
-}
-
-void TestUpdatePromptAndRestart()
-{
-    UpdateUIFixture fx;
-    ConfigureUpdateUIFixture(fx, true);
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(fx.checks == 1 && !fx.ov.update.prompt_visible);
-    fx.fake.available = true;
-    fx.fake.current_version = "0.4.1";
-    fx.fake.latest_version = "0.5.0";
-    fx.fake.release_title = "Enhanced 0.5.0";
-    fx.fake.release_notes = "Usability fixes.";
-    fx.fake.phase = UpdateUIPhase::Idle;
-    fx.ov.mode = OverlayMode::MainMenu;
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(fx.ov.update.prompt_visible && fx.checks == 1);
-    overlay_detail::DismissUpdateCard(fx.ov);
-    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(!fx.ov.update.prompt_visible);
-    fx.fake.phase = UpdateUIPhase::Checking;
-    overlay_detail::BeginManualUpdateCheck(fx.ov);
-    CHECK(fx.ov.update.manual_check_pending);
-    fx.fake.phase = UpdateUIPhase::Idle;
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(fx.ov.update.prompt_visible);
-    overlay_detail::RequestUpdateDownload(fx.ov);
-    CHECK(fx.downloads == 1 && fx.ov.update.progress_visible && !fx.ov.update.prompt_visible);
-    fx.fake.phase = UpdateUIPhase::Ready;
-    fx.fake.applied = true;
-    fx.fake.needs_restart = true;
-    fx.fake.message = "Update applied";
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(fx.ov.update.status.needs_restart);
-    overlay_detail::RequestUpdateRestart(fx.ov);
-    CHECK(fx.restarts == 1 && !fx.ov.update.progress_visible);
-    overlay_detail::SkipUpdateVersion(fx.ov);
-    CHECK(fx.settings.update_skip_version == "0.5.0");
-    std::filesystem::remove_all(fx.temp);
-}
-
-void CheckUpdatePageRows(UpdateUIFixture& fx)
-{
-    ui::Model model;
-    InitManualTabs(model);
-    overlay_detail::NavigateMenuPage(fx.ov, "system.updates");
-    overlay_detail::BuildMenuModel(fx.ov, model);
-    CHECK(std::ranges::find(model.sub_rows, "updates.check_automatically", &ui::Row::setting_id) !=
-          model.sub_rows.end());
-    CHECK(std::ranges::find(model.sub_rows, "updates.restart", &ui::Row::id) !=
-          model.sub_rows.end());
-}
-
-void TestUpdateSkipLaterAndPage()
-{
-    UpdateUIFixture fx;
-    ConfigureUpdateUIFixture(fx, false);
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(fx.checks == 0);
-    fx.fake.available = true;
-    fx.fake.latest_version = "0.5.0";
-    fx.fake.current_version = "0.4.1";
-    fx.fake.phase = UpdateUIPhase::Idle;
-    fx.settings.update_skip_version = "0.5.0";
-    fx.ov.mode = OverlayMode::MainMenu;
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(!fx.ov.update.prompt_visible);
-    overlay_detail::BeginManualUpdateCheck(fx.ov);
-    fx.fake.phase = UpdateUIPhase::Idle;
-    overlay_detail::PollUpdate(fx.ov);
-    CHECK(fx.ov.update.prompt_visible && fx.checks == 1);
-    overlay_detail::SkipUpdateVersion(fx.ov);
-    Settings saved;
-    saved.update_check_automatically = false;
-    saved.update_skip_version = "0.5.0";
-    CHECK(SaveSettings(fx.ov.cfg.settings_file, saved));
-    const Settings loaded = ReadSettings(fx.ov.cfg.settings_file);
-    CHECK(!loaded.update_check_automatically && loaded.update_skip_version == "0.5.0");
-    fx.ov.update = {};
-    fx.ov.update.auto_check_started = true;
-    fx.fake.phase = UpdateUIPhase::Ready;
-    fx.fake.applied = true;
-    fx.fake.needs_restart = true;
-    overlay_detail::PollUpdate(fx.ov);
-    CheckUpdatePageRows(fx);
-    std::filesystem::remove_all(fx.temp);
-}
-
 void SendMouseMotion(ui::Backend* backend, ui::Vec2 pos)
 {
     SDL_Event event{};
@@ -6109,16 +5996,6 @@ void DrawPickerGui(Gui& gui, OverlayState& ov, ui::Vec2 size, const theme::UIThe
     gui.Begin(size);
     ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}), probe);
     overlay_detail::DrawDiscPickerFrame(ov, canvas, &ui_theme);
-    gui.End();
-    ov.nav_fired = 0U;
-}
-
-void DrawUpdateGui(Gui& gui, OverlayState& ov, ui::Vec2 size, const theme::UITheme& ui_theme,
-                   ui::Probe* probe = nullptr)
-{
-    gui.Begin(size);
-    ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}), probe);
-    overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
     gui.End();
     ov.nav_fired = 0U;
 }
@@ -6236,158 +6113,6 @@ void TestDiscPickerAccessibilityAndInput()
     std::filesystem::remove_all(temp);
 }
 
-void ResetUpdateTestStatus(UpdateUIFixture& fx)
-{
-    fx.ov.update = {};
-    fx.fake = {};
-    fx.fake.available = true;
-    fx.fake.current_version = "0.4.1";
-    fx.fake.latest_version = "0.5.0";
-    fx.fake.release_title = "Enhanced 0.5.0";
-    fx.fake.release_notes = "Accessibility presets and an optional compact first-run shortcut.";
-    fx.fake.phase = UpdateUIPhase::Idle;
-    fx.ov.update.status = fx.fake;
-}
-
-void CheckUpdatePromptControls(UpdateUIFixture& fx, Gui& gui, ui::Vec2 size,
-                               const theme::UITheme& ui_theme)
-{
-    ResetUpdateTestStatus(fx);
-    fx.ov.update.prompt_visible = true;
-    ui::Probe probe;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update prompt");
-    CheckProbeContained(probe, "update-card", "update prompt");
-    CHECK(!ProbeRegion(probe, "update-action-0").Empty());
-    CHECK(!ProbeRegion(probe, "update-action-1").Empty());
-    CHECK(!ProbeRegion(probe, "update-action-2").Empty());
-    fx.ov.nav_fired = kR;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(fx.ov.update.focused_button == 1);
-    fx.ov.nav_fired = kOk;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
-
-    ResetUpdateTestStatus(fx);
-    fx.ov.update.prompt_visible = true;
-    fx.ov.nav_fired = kBack;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
-
-    ResetUpdateTestStatus(fx);
-    fx.ov.update.prompt_visible = true;
-    fx.ov.update.focused_button = 2;
-    probe = {};
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    const ui::Rect later_action = ProbeRegion(probe, "update-action-1");
-    CHECK(!later_action.Empty());
-    SendMouseMotion(gui.backend.get(), RectCenter(later_action));
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(fx.ov.update.focused_button == 1);
-    SendMouseClick(gui.backend.get(), RectCenter(later_action));
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.later_dismissed);
-    SendMouseMotion(gui.backend.get(), {1.0F, 1.0F});
-}
-
-void CheckUpdateProgressControls(UpdateUIFixture& fx, Gui& gui, ui::Vec2 size,
-                                 const theme::UITheme& ui_theme)
-{
-    ResetUpdateTestStatus(fx);
-    fx.fake.phase = UpdateUIPhase::Downloading;
-    fx.ov.update.status.phase = UpdateUIPhase::Downloading;
-    fx.ov.update.progress_visible = true;
-    ui::Probe probe;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update downloading");
-    CheckProbeContained(probe, "update-card", "update downloading");
-    CHECK(!ProbeRegion(probe, "update-action-0").Empty());
-    fx.ov.nav_fired = kOk;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!fx.ov.update.progress_visible && fx.ov.update.later_dismissed);
-
-    ResetUpdateTestStatus(fx);
-    fx.fake.phase = UpdateUIPhase::Downloading;
-    fx.ov.update.status.phase = UpdateUIPhase::Downloading;
-    fx.ov.update.progress_visible = true;
-    fx.ov.nav_fired = kBack;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!fx.ov.update.progress_visible && fx.ov.update.later_dismissed);
-
-    ResetUpdateTestStatus(fx);
-    fx.fake.phase = UpdateUIPhase::Failed;
-    fx.fake.message = "Downloaded archive failed SHA-256 verification and was discarded.";
-    fx.ov.update.status = fx.fake;
-    fx.ov.update.progress_visible = true;
-    fx.ov.update.progress_focus = 0;
-    const int downloads_before = fx.downloads;
-    probe = {};
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update failed");
-    CheckProbeContained(probe, "update-card", "update failed");
-    CHECK(!ProbeRegion(probe, "update-action-0").Empty() &&
-          !ProbeRegion(probe, "update-action-1").Empty());
-    fx.ov.nav_fired = kOk;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(fx.downloads == downloads_before + 1 && fx.ov.update.progress_visible &&
-          fx.ov.update.progress_focus == 0);
-}
-
-void CheckUpdateRestartAndStartErrors(UpdateUIFixture& fx, Gui& gui, ui::Vec2 size,
-                                      const theme::UITheme& ui_theme)
-{
-    ResetUpdateTestStatus(fx);
-    fx.fake.phase = UpdateUIPhase::Ready;
-    fx.fake.applied = true;
-    fx.fake.needs_restart = true;
-    fx.fake.message = "Update applied; restart to use it";
-    fx.ov.update.status = fx.fake;
-    fx.ov.update.progress_visible = true;
-    fx.ov.update.progress_focus = 0;
-    const int restarts_before = fx.restarts;
-    ui::Probe probe;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    VerifyStructuralProbe(gui.backend.get(), 1280, 720, probe, true, "update restart");
-    CheckProbeContained(probe, "update-card", "update restart");
-    fx.ov.nav_fired = kOk;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(fx.restarts == restarts_before + 1 && !fx.ov.update.progress_visible);
-
-    ResetUpdateTestStatus(fx);
-    fx.fake.phase = UpdateUIPhase::Failed;
-    fx.fake.available = false;
-    fx.fake.message = "Update checks are not available in this build";
-    fx.ov.update.status = fx.fake;
-    fx.ov.update.progress_visible = true;
-    probe = {};
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!ProbeRegion(probe, "update-action-0").Empty());
-    CHECK(ProbeRegion(probe, "update-action-1").Empty());
-
-    ResetUpdateTestStatus(fx);
-    fx.ov.update.prompt_visible = true;
-    fx.ov.update.focused_button = 0;
-    fx.ov.cfg.update_download_async = [] { return false; };
-    fx.ov.nav_fired = kOk;
-    DrawUpdateGui(gui, fx.ov, size, ui_theme, &probe);
-    CHECK(!fx.ov.update.prompt_visible && fx.ov.update.progress_visible);
-    CHECK(fx.ov.update.status.phase == UpdateUIPhase::Failed);
-    CHECK(fx.ov.update.status.message == "Could not start update download");
-}
-
-void TestUpdateAccessibilityAndControls()
-{
-    UpdateUIFixture fx;
-    ConfigureUpdateUIFixture(fx, false);
-    Gui gui;
-    const ui::Vec2 size{1280.0F, 720.0F};
-    const theme::UITheme ui_theme = theme::MakeNeutralTheme();
-    CheckUpdatePromptControls(fx, gui, size, ui_theme);
-    CheckUpdateProgressControls(fx, gui, size, ui_theme);
-    CheckUpdateRestartAndStartErrors(fx, gui, size, ui_theme);
-    std::filesystem::remove_all(fx.temp);
-}
-
 void CheckPickerResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, float dpi,
                                const std::string& tag, const theme::UITheme& ui_theme)
 {
@@ -6414,57 +6139,6 @@ void CheckPickerResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, float 
     CheckProbeContained(sheet_probe, "accessibility-card", tag + "accessibility");
     ov.boot.accessibility_open = false;
     ov.boot.editing_path = true;
-}
-
-void CheckUpdateResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, float dpi,
-                               const std::string& tag, const theme::UITheme& ui_theme)
-{
-    const ui::UIFrame frame = ui::MakeFrame(size, dpi, {});
-    ov.update = {};
-    ov.update.status.available = true;
-    ov.update.status.current_version = "0.4.1";
-    ov.update.status.latest_version = "0.5.0";
-    ov.update.status.release_title = "Enhanced 0.5.0";
-    ov.update.status.release_notes =
-        "Disc picker, faster loading, verified one-click updates, accessibility presets and a "
-        "longer release note line that wraps across several lines in the card.";
-    ov.update.status.phase = UpdateUIPhase::Idle;
-    ov.update.prompt_visible = true;
-    gui.backend->BeginFrame(size);
-    ui::Probe probe;
-    const ui::Canvas canvas(gui.backend.get(), frame, &probe);
-    overlay_detail::DrawUpdateOverlay(ov, canvas, &ui_theme);
-    gui.backend->EndFrame();
-    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
-                          probe, true, tag + "update prompt");
-    CheckProbeContained(probe, "update-card", tag + "update prompt");
-
-    ov.update.prompt_visible = false;
-    ov.update.progress_visible = true;
-    ov.update.status.phase = UpdateUIPhase::Failed;
-    ov.update.status.message =
-        "Downloaded archive failed SHA-256 verification and the prepared files were removed. Check "
-        "your connection and try again.";
-    ov.update.progress_focus = 0;
-    gui.backend->BeginFrame(size);
-    ui::Probe failed_probe;
-    const ui::Canvas failed_canvas(gui.backend.get(), frame, &failed_probe);
-    overlay_detail::DrawUpdateOverlay(ov, failed_canvas, &ui_theme);
-    gui.backend->EndFrame();
-    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
-                          failed_probe, true, tag + "update failed");
-    CheckProbeContained(failed_probe, "update-card", tag + "update failed");
-
-    ov.update.status.phase = UpdateUIPhase::Downloading;
-    ov.update.status.message = "Downloading update...";
-    gui.backend->BeginFrame(size);
-    ui::Probe progress_probe;
-    const ui::Canvas progress_canvas(gui.backend.get(), frame, &progress_probe);
-    overlay_detail::DrawUpdateOverlay(ov, progress_canvas, &ui_theme);
-    gui.backend->EndFrame();
-    VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
-                          progress_probe, true, tag + "update progress");
-    CheckProbeContained(progress_probe, "update-card", tag + "update progress");
 }
 
 void TestPickerUpdateResponsiveLayout()
@@ -6505,7 +6179,6 @@ void TestPickerUpdateResponsiveLayout()
                 const std::string tag = std::string(name) + "@" + std::to_string(dpi) +
                                         (game_theme ? " game " : " neutral ");
                 CheckPickerResponsiveSize(gui, ov, size, dpi, tag, ui_theme);
-                CheckUpdateResponsiveSize(gui, ov, size, dpi, tag, ui_theme);
             }
         }
     }
@@ -6517,11 +6190,9 @@ void RunCoreOverlayTests()
     TestPageRegistryFoundation();
     TestDiscPickerValidation();
     TestDiscPickerRecents();
-    TestUpdatePromptAndRestart();
-    TestUpdateSkipLaterAndPage();
     TestDiscPickerAccessibilityAndInput();
-    TestUpdateAccessibilityAndControls();
     TestPickerUpdateResponsiveLayout();
+    TestFastRunControls();
     TestSettingsSchemaCoverageAndDynamicVisibility();
     TestGlobalSearchAndNavigation();
     TestSharedComponentScaffolding();
@@ -6760,10 +6431,15 @@ void CheckQolAndSpeedRows(OverlayState& ov, ui::Model& model)
     ov.menu.tab_id = "gameplay";
     overlay_detail::NavigateMenuPage(ov, "gameplay.qol");
     overlay_detail::BuildMenuModel(ov, model);
-    for (const std::string_view id : {"qol.fast_run", "qol.desert_compass", "qol.fairy_speed"})
+    for (const std::string_view id :
+         {"qol.fast_run", "qol.fast_run_speed", "qol.desert_compass", "qol.fairy_speed"})
     {
         CHECK(std::ranges::find(model.sub_rows, id, &ui::Row::setting_id) != model.sub_rows.end());
     }
+    const auto speed_it =
+        std::ranges::find(model.sub_rows, "qol.fast_run_speed", &ui::Row::setting_id);
+    CHECK(speed_it != model.sub_rows.end() && speed_it->min == 100 && speed_it->max == 200 &&
+          speed_it->step == 5 && speed_it->get() == 150);
     overlay_detail::NavigateMenuPage(ov, "gameplay.speed");
     ov.menu.expanders["gameplay.speed:advanced"] = true;
     overlay_detail::BuildMenuModel(ov, model);

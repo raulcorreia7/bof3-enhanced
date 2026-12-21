@@ -37,12 +37,12 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset       | TOML value | Behavior                                                                                                   |
-| ------------ | ---------- | ---------------------------------------------------------------------------------------------------------- |
-| **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                     |
-| **Modern**   | `modern`   | Modern RNG, 2x message speed, fast CD load, fast/auto run, light recovery, half master penalties, scaling. |
-| **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.          |
-| **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                       |
+| Preset       | TOML value | Behavior                                                                                                                 |
+| ------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                   |
+| **Modern**   | `modern`   | Modern RNG, 2x message speed, fast CD load, fast/auto run at 150% speed, light recovery, half master penalties, scaling. |
+| **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                        |
+| **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                                     |
 
 **Gameplay → Startup & Title → Faster Title Load** shortens the wait between the opening logo and
 intro. Turn it off for the original timing. The movie itself plays at its normal speed.
@@ -75,11 +75,11 @@ navigation: overlay menus, settings, pickers and dialogs use a separate UI stick
 direction hysteresis, immediate first press and calmer hold-to-repeat cadence. The game uses a
 digital pad (`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active
 gamepad for battle impacts, field events, minigames, and menu interactions, plus optional
-present-time visual micro-shake on heavy impacts. Open **Controls → Options** to set
-**Controller Vibration** (`0–100%`, default `0`), toggle the **Combat**, **Field & Minigame**,
-and **Menu & UI** categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click
-**Test Vibration** while paused. Changes apply immediately. Classic and Enhanced's `--vanilla`
-mode do not expose these settings.
+present-time visual micro-shake on heavy impacts. Open **Controls → Options** to set **Controller
+Vibration** (`0–100%`, default `0`), toggle the **Combat**, **Field & Minigame**, and **Menu & UI**
+categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click **Test Vibration**
+while paused. Changes apply immediately. Classic and Enhanced's `--vanilla` mode do not expose these
+settings.
 
 Join buttons with `+` to make a chord. The default **L3 + R3** chord opens the overlay and **Back +
 Start** opens help. The overlay consumes those chords before they reach the game. **Guide** is
@@ -96,6 +96,11 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 
 - On **Fast-Forward**, use **Q/E**, the shoulder buttons or the mouse wheel to change speed. Confirm
   to toggle fast-forward. Back keeps the selected speed without toggling.
+- Fast Run speed defaults to 150% (`qol.fast_run_speed`, range 100–200%). During play, **Fast Run
+  Speed Down/Up** (`Q`/`E`, left/right shoulder buttons, or the mouse wheel while Fast Run or Always
+  Run is active) adjusts it live with a toast, and **Gameplay → Movement & World → Fast Run Speed**
+  changes it persistently. **Always Run** uses the configured speed even when Fast Run is off.
+  Confirm the radial **Fast Run** wedge to toggle Fast Run; adjusting its speed keeps the toggle.
 - On **Text Speed**, use the same controls for **1×**, **2×**, **4×** or **Instant**. Confirm
   without adjusting to toggle Instant on or off. You can also change **Gameplay → Message Speed**.
   At 1× the game uses its own text speed.
@@ -107,41 +112,43 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 
 <!-- BEGIN GENERATED:controls -->
 
-| action             | keyboard        | gamepad                           |
-| ------------------ | --------------- | --------------------------------- |
-| up                 | Up              | dpad_up, left_stick_up            |
-| down               | Down            | dpad_down, left_stick_down        |
-| left               | Left            | dpad_left, left_stick_left        |
-| right              | Right           | dpad_right, left_stick_right      |
-| cross              | Z               | south                             |
-| circle             | X               | east                              |
-| square             | A               | west                              |
-| triangle           | S               | north                             |
-| l1                 | Q               | left_shoulder, right_stick_left   |
-| r1                 | W               | right_shoulder, right_stick_right |
-| l2                 | 1               | left_trigger                      |
-| r2                 | 2               | right_trigger                     |
-| l3                 | 3               | left_stick                        |
-| r3                 | 4               | right_stick                       |
-| start              | Return          | start                             |
-| select             | Backspace       | back                              |
-| menu               | Escape          | left_stick+right_stick            |
-| help               | F1              | back+start                        |
-| radial             | G               | right_stick                       |
-| fast_forward       | Tab             | (none)                            |
-| quick_save         | F5              | (none)                            |
-| quick_load         | F7              | (none)                            |
-| prev_slot          | F2              | (none)                            |
-| next_slot          | F3              | (none)                            |
-| rewind             | F4              | (none)                            |
-| fullscreen         | F11, Alt+Return | (none)                            |
-| screenshot         | F12             | (none)                            |
-| pause              | P               | (none)                            |
-| soft_reset         | Ctrl+R          | (none)                            |
-| fast_forward_cycle | Shift+Tab       | (none)                            |
-| metrics_hud        | F8              | (none)                            |
-| fast_forward_hold  | (none)          | left_stick                        |
-| pocket_guide       | F6              | back+north                        |
+| action              | keyboard        | gamepad                           |
+| ------------------- | --------------- | --------------------------------- |
+| up                  | Up              | dpad_up, left_stick_up            |
+| down                | Down            | dpad_down, left_stick_down        |
+| left                | Left            | dpad_left, left_stick_left        |
+| right               | Right           | dpad_right, left_stick_right      |
+| cross               | Z               | south                             |
+| circle              | X               | east                              |
+| square              | A               | west                              |
+| triangle            | S               | north                             |
+| l1                  | Q               | left_shoulder, right_stick_left   |
+| r1                  | W               | right_shoulder, right_stick_right |
+| l2                  | 1               | left_trigger                      |
+| r2                  | 2               | right_trigger                     |
+| l3                  | 3               | left_stick                        |
+| r3                  | 4               | right_stick                       |
+| start               | Return          | start                             |
+| select              | Backspace       | back                              |
+| menu                | Escape          | left_stick+right_stick            |
+| help                | F1              | back+start                        |
+| radial              | G               | right_stick                       |
+| fast_forward        | Tab             | (none)                            |
+| quick_save          | F5              | (none)                            |
+| quick_load          | F7              | (none)                            |
+| prev_slot           | F2              | (none)                            |
+| next_slot           | F3              | (none)                            |
+| rewind              | F4              | (none)                            |
+| fullscreen          | F11, Alt+Return | (none)                            |
+| screenshot          | F12             | (none)                            |
+| pause               | P               | (none)                            |
+| soft_reset          | Ctrl+R          | (none)                            |
+| fast_forward_cycle  | Shift+Tab       | (none)                            |
+| metrics_hud         | F8              | (none)                            |
+| fast_forward_hold   | (none)          | left_stick                        |
+| pocket_guide        | F6              | back+north                        |
+| fast_run_speed_down | Q               | left_shoulder                     |
+| fast_run_speed_up   | E               | right_shoulder                    |
 
 <!-- END GENERATED:controls -->
 
@@ -301,6 +308,13 @@ chose.
 cheats, fast-forward, intro fade, and save-state features. Memory cards stay in memory unless
 `BOF3_SAVE_DIR` names a folder. Switches given after `--vanilla` still apply.
 
+`bof3-launcher` reads `[system.updates]` from the same file before starting the game:
+`check_automatically`, `channel` (`stable` or `prerelease`), `target` (`auto` or a release triple),
+`repository`, `feed_url`, `download_base`, `allow_custom_source` and `skip_version`. In-game
+**System → Updates** edits the same settings for the next launcher start. Custom HTTPS sources
+require `allow_custom_source = true`; URL validation and checksum verification still apply.
+[Updates and mods](updates.md) documents the defaults and launcher command-line overrides.
+
 ## Command line
 
 Run `bof3-enhanced --help-all` for the full flag list, including disc paths, config overrides,
@@ -437,7 +451,8 @@ async_texture_decode = true  # Decode mod replacement textures off-thread into a
 
 [gameplay.qol]
 master_alert = false  # Show a notice when a party member can learn a skill from their master
-fast_run = false  # Double running speed on the field and world map
+fast_run = false  # Run faster on the field and world map using the configured Fast Run speed
+fast_run_speed = 150  # Running speed while Fast Run is enabled (100%-200%, default 150%)
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (1x is retail, up to 5x)
 mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, hardcore, or custom)
@@ -524,7 +539,13 @@ allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugin
 catalog_urls = []  # Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog
 
 [system.updates]
-check_automatically = true  # Check GitHub for a newer Enhanced release after startup without blocking play
+check_automatically = true  # Check the update feed before the startup movie without blocking startup or play
+channel = "stable"  # Release channel: stable (latest release) or prerelease (newest release)
+target = "auto"  # Release target triple; auto matches this platform
+repository = "raulcorreia7/bof3-enhanced"  # GitHub owner/repository for the default feed and download base
+feed_url = ""  # Release API JSON URL; empty uses the official GitHub feed for the repository
+download_base = ""  # Release asset URL prefix ending with /; empty uses the official GitHub URL
+allow_custom_source = false  # Explicitly allow HTTPS update sources outside the official GitHub repository
 skip_version = ""  # Release version skipped by automatic update prompts
 
 [system.log]

@@ -1,74 +1,99 @@
 # Updates, downloads and mods
 
-## In-game updates (recommended)
+## Launcher updates
 
-Launch **Breath of Fire III Enhanced** normally. After the window and game are running, the port
-checks GitHub for a newer release on a background worker, so startup and play never wait for the
-network. Offline or failed checks stay quiet and do not interrupt the game.
+`bof3-launcher` is the normal entry point beside `bof3-enhanced`. It starts before the game window
+and startup movie, checks the release feed, and launches the game immediately when the build is up
+to date or the network is unavailable. Automatic check failures stay quiet and never hold up play.
 
-Open **System → Updates** at any time to:
+When a newer release is available, the launcher shows a single update card over the game artwork:
 
-- turn **Check for Updates Automatically** on or off (`updates.check_automatically` in `bof3.toml`,
-  on by default);
-- choose **Check for Updates** manually and see the current status;
-- choose **Update to `<version>`** when a release is available;
-- **Skip This Version** to remember that release (`updates.skip_version`);
-- choose **Restart to Update** once the verified update is staged.
+- **Update now** downloads, verifies and installs the release, then starts the updated game.
+- **Later** starts the current build without changing it. The choice is not remembered.
+- If verification, extraction or installation fails, the card explains the problem in plain language
+  with **Try Again** and **Later**. The current install is left usable and the technical detail
+  appears as secondary text.
 
-When a newer release is found and not skipped, a themed update card appears only at a safe moment
-(the title screen or while the overlay menu is open, never mid-battle). It shows the version and
-release notes and offers **Update now**, **Later**, and **Skip this version**. Nothing is installed
-until you choose **Update now**. **Later** hides that prompt for the current session; **Skip this
-version** remembers the choice in `bof3.toml`. A manual check still shows the release even when it
-was skipped.
+The card uses large focusable buttons and works with keyboard (`Left`/`Right` or `Tab`/`Shift+Tab`
+to move, `Enter`/`Space` to confirm, `Escape` to choose Later), controller (D-pad/stick, bottom face
+button or Start, right face button/Back) and mouse. Layout constraints are tested at 640×360 and
+Steam Deck 1280×800 as well as desktop sizes.
 
 ### What Update now does
 
-1. Downloads `SHA256SUMS.txt` and the archive for this OS and CPU on a background worker.
-1. Verifies the archive URL is inside the GitHub release allowlist, checks the declared asset size,
-   and rejects a SHA-256 mismatch.
-1. Safely extracts the archive into a staging directory: unsafe paths (`..`, absolute paths, drive
-   or `:` names), symbolic links, unsupported entries, excessive entry counts, oversized files and
+1. Resolves the configured update source and verifies its HTTPS URL policy.
+1. Downloads `SHA256SUMS.txt` and the platform archive for this OS and CPU into a unique writable
+   temporary folder. The temporary root prefers SDL's per-user data path, then platform temp folders
+   (`/tmp`, `%TEMP%`, `%LOCALAPPDATA%`), the game data folder and the install folder.
+1. Checks the archive URL allowlist, declared asset size and SHA-256 digest.
+1. Safely extracts the archive into a fresh unique working folder. Traversal paths, absolute paths,
+   drive or `:` names, links, unsupported entries, excessive counts, oversized files and
    decompression bombs are rejected.
-1. Builds a new install tree beside the current one, then replaces shipped binaries and docs while
-   preserving `saves/`, `mods/`, `guides/`, `languages/` user files, `bof3.toml`, and logs. The
-   previous install is kept at `INSTALL_DIR.previous`.
-1. On Linux and macOS the swap happens immediately with rollback on failure; the game keeps running
-   until you choose **Restart to update** or **Later**. On Windows a hidden post-exit helper waits
-   for the game to close, swaps the prepared tree with backup/restore, and relaunches the game.
+1. Builds a merged install tree in one sibling staging folder (`INSTALL_DIR.update-staging`) while
+   preserving user files (`saves/`, `mods/`, `guides/`, `languages/`, `states/`, `cache/`,
+   `bof3.toml`, `portable.txt` and logs). No recursive `.update-new` folders are created.
+1. On Linux and macOS the launcher swaps the install and staging folders atomically while the game
+   has not started. The previous install stays at `INSTALL_DIR.previous` for rollback. On Windows a
+   small self-copied helper in the writable temp root waits for the launcher to exit, performs the
+   same swap with rollback, cleans the temporary folder and starts the updated game. If a swap
+   fails, the previous install is restored before the card reports failure.
+1. Temporary staging and download folders are removed; stale `bof3-update-*`,
+   `bof3-update-helper-*`, `.update-new` and old staging/backup siblings are bounded and cleaned. No
+   administrator access is required. A read-only install parent or unavailable writable temp root
+   produces a clear error and manual-installer fallback instead of a half-updated install.
 
-The progress card shows download, checksum verification, extraction and installation phases.
-**Later** (or Back) hides the card for this session while a background job finishes; **System →
-Updates** keeps the latest status. If a download, verification or install fails, the current install
-remains usable and the card reports the failure with **Try Again** and **Later**. To restore an
-older install after a completed update, use `bash install.sh --rollback` (or `install.ps1 -Rollback`
+To restore the saved previous install, use `bash install.sh --rollback` (or `install.ps1 -Rollback`
 on Windows); it restores `INSTALL_DIR.previous`.
+
+### Configurable update source
+
+Update behavior is read from `bof3.toml` by the launcher and by System → Updates:
+
+```toml
+[system.updates]
+check_automatically = true
+channel = "stable"              # stable (latest release) or prerelease (newest release)
+target = "auto"                 # auto matches the running platform
+repository = "raulcorreia7/bof3-enhanced"
+feed_url = ""                   # custom release JSON URL
+download_base = ""              # custom release asset base URL
+allow_custom_source = false     # explicit opt-in for non-official HTTPS sources
+skip_version = ""               # release version skipped by automatic prompts
+```
+
+Empty `feed_url` and `download_base` values derive the official GitHub API and download URLs from
+`repository` and `channel`. Any non-default repository, channel, feed URL or download base is
+considered a custom source and requires `allow_custom_source = true`. Custom sources must be HTTPS;
+URL validation rejects credentials, fragments, traversal and encoded traversal, and malformed
+targets or channels. Default sources remain restricted to the project's GitHub repositories and
+release asset hosts. `--set updates.key=value` overrides apply for that launch, and `--config FILE`
+selects another settings file.
 
 ### Integrity and signing status
 
-The updater keeps the release pipeline's existing protections: HTTPS-only URLs restricted to the
-project's GitHub repositories and release asset hosts, `SHA256SUMS.txt` SHA-256 verification, GitHub
-release attestations (`gh attestation verify` in installers), and the SBOM/checksum release
-workflow. Detached Ed25519/minisign release signing still needs a release keypair and CI secret, and
-is intentionally **not** replaced with a custom crypto scheme here. Until that signing step is wired
-into the release pipeline, treat the SHA-256 + GitHub provenance checks as the current authenticity
-boundary and follow [Verifying downloads](verifying.md).
+The updater keeps the release pipeline's protections: HTTPS-only URLs restricted to the project's
+GitHub repositories and release asset hosts for official sources, `SHA256SUMS.txt` SHA-256
+verification, GitHub release attestations (`gh attestation verify` in installers), and the
+SBOM/checksum release workflow. Detached Ed25519/minisign release signing still needs a release
+keypair and CI secret, and is intentionally not replaced with a custom crypto scheme here. Until
+that signing step is wired into the release pipeline, treat SHA-256 and GitHub provenance as the
+current authenticity boundary and follow [Verifying downloads](verifying.md).
 
 ## Command-line update tools
 
-The in-game flow is the normal path; these commands remain for scripts and advanced use. They stage
-verified archives and never replace a running executable:
+The launcher owns update checks and downloads for scripts and advanced use:
 
 ```sh
-bof3-enhanced --check-update
-bof3-enhanced --download-update --out ~/Downloads
+bof3-launcher --check-update
+bof3-launcher --download-update --out ~/Downloads
 ```
 
-`--check-update` compares the running version with the latest release tag from the GitHub API and
-prints the update status or the release asset URL. `--download-update` downloads `SHA256SUMS.txt`
-and the archive for this OS and CPU, verifies the digest and writes the archive atomically into
-`--out` (or the current folder). Install the staged archive with the one-line installer, or re-run
-the same one-line line to update in place:
+`--check-update` compares the running version with the release feed and prints the update status or
+the release asset URL. `--download-update` downloads `SHA256SUMS.txt` and the archive for this OS
+and CPU, verifies the digest and writes the archive atomically into `--out` (or the current folder).
+Both commands use the same `[system.updates]` configuration and URL policy as the automatic launcher
+flow. Install a downloaded archive with the one-line installer or re-run the installer to update in
+place:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
@@ -95,14 +120,6 @@ non-HTTPS schemes, credentials, traversal and encoded traversal, and the `bof3-m
 sources. GitHub API responses and release redirects require the API `Accept`/`User-Agent` headers
 and preserve query strings; signed asset redirect URLs contain percent-encoded characters, so
 traversal checks apply to the URL path only.
-
-### Background worker shutdown
-
-Update checks, downloads and staging run on a background worker so the frame loop never waits for
-HTTP timeouts. Closing the game or leaving the session stops the worker without blocking: queued
-jobs are dropped and an in-flight job finishes on a detached thread that owns shared worker state.
-Late results are discarded after shutdown, and callbacks capture only value data such as the install
-directory, never the session or overlay objects.
 
 ## Mods
 

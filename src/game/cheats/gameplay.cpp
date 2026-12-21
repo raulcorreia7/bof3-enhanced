@@ -32,6 +32,7 @@ extern "C"
     void Bof3ApplyMessageSpeed(int multiplier);
     int Bof3ReadPartyPos(std::int32_t* x, std::int32_t* y);
     void Bof3SetFastRun(int enabled);
+    void SetFastRunSpeed(int percent);
     void Bof3CheatsReset(void);
 }
 
@@ -105,7 +106,8 @@ void ApplyCheats(const machine::CheatFrame& raw_frame)
     const machine::CheatFrame frame = IsVanillaMode() ? machine::CheatFrame{} : raw_frame;
     Bof3CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1
                                                                                                : 0);
-    Bof3SetFastRun(frame.fast_run ? 1 : 0);
+    SetFastRunSpeed(frame.fast_run_speed_percent);
+    Bof3SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
     if (frame.restore_party)
     {
         Bof3CheatRestorePartyHpAp();
@@ -268,6 +270,7 @@ void ResetGameplay()
     }
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     Bof3SetFastRun(0);
+    SetFastRunSpeed(machine::kFastRunSpeedDefaultPercent);
     Bof3CheatsReset();
     Bof3PartyEditorReset();
     Bof3QolResetTelemetry();

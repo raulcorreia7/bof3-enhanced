@@ -76,6 +76,10 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
      false},
     {InputAction::PocketGuide, "pocket_guide", "F6", "back+north",
      "Open in-overlay BOF3 Pocket Guide", false},
+    {InputAction::FastRunSpeedDown, "fast_run_speed_down", "Q", "left_shoulder",
+     "Lower Fast Run speed", false},
+    {InputAction::FastRunSpeedUp, "fast_run_speed_up", "E", "right_shoulder",
+     "Raise Fast Run speed", false},
 }};
 
 constexpr std::array<PadChipSpec, 14> kPadInputChips = {{

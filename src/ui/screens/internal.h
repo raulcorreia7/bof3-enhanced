@@ -138,19 +138,6 @@ struct PendingSlotOperation
     std::optional<machine::StartSnapshot> snapshot{};
 };
 
-struct UpdatePromptState
-{
-    UpdateUIStatus status;
-    bool prompt_visible = false;
-    bool progress_visible = false;
-    bool auto_check_started = false;
-    bool manual_check_pending = false;
-    bool later_dismissed = false;
-    int focused_button = 0;
-    int progress_focus = 0;
-    ui::Vec2 pointer{-1.0F, -1.0F};
-};
-
 struct OverlayState
 {
     OverlayConfig cfg;
@@ -170,8 +157,6 @@ struct OverlayState
     ui::SkinAtlas skin_atlas;
     ui::ConsoleState console;
     ui::PocketGuideState pocket_guide;
-    UpdatePromptState update;
-
     OverlayMode mode = OverlayMode::Hidden;
     TitleSettingsState title_settings;
     ui::MenuState menu;
@@ -359,6 +344,7 @@ void PlayUISfx(OverlayState& ov, machine::SkinSfxId id);
 void DrawRadialMode(OverlayState& ov);
 void HandleHotkeys(OverlayState& ov, const RouterOutput& router);
 void UpdateFastForward(OverlayState& ov, const RouterOutput& router);
+void UpdateFastRun(OverlayState& ov, const RouterOutput& router);
 void UpdateRadial(OverlayState& ov, const RouterOutput& router);
 void UpdateFastForwardAndRadial(OverlayState& ov, const RouterOutput& router);
 
@@ -377,17 +363,6 @@ void SetDiscPickerPathInput(OverlayState& ov, bool active);
 void HandleDiscPickerPathPad(OverlayState& ov, std::uint16_t fired);
 [[nodiscard]] bool TryAcceptPendingBootDisc(OverlayState& ov);
 void PopulateDiscPicker(OverlayState& ov, const machine::Game& game, const Settings* settings);
-[[nodiscard]] bool UpdateCardVisible(const OverlayState& ov) noexcept;
-void PollUpdate(OverlayState& ov);
-void DrawUpdateOverlay(OverlayState& ov);
-void DrawUpdateOverlay(OverlayState& ov, const ui::Canvas& c,
-                       const theme::UITheme* theme_override = nullptr);
-[[nodiscard]] std::string UpdateStatusSummary(const OverlayState& ov);
-void BeginManualUpdateCheck(OverlayState& ov);
-void RequestUpdateDownload(OverlayState& ov);
-void RequestUpdateRestart(OverlayState& ov);
-void DismissUpdateCard(OverlayState& ov);
-void SkipUpdateVersion(OverlayState& ov);
 
 void PollModStore(OverlayState& ov);
 }
