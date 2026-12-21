@@ -100,7 +100,7 @@ void HandleHitHp(int64_t value, va_list context)
     HandleOtherHit(value, is_crit);
 }
 
-void HandleTurnRegenHp(int64_t value, va_list context)
+void HandleTurnRegen(int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
     if (slot < 0 || slot >= kPartyMemberCount)
@@ -195,7 +195,8 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
         HandleHitHp(value, context);
         break;
     case HOOK_TURN_REGEN_HP:
-        HandleTurnRegenHp(value, context);
+    case HOOK_TURN_REGEN_AP:
+        HandleTurnRegen(value, context);
         break;
     case HOOK_STATUS_HIT:
         if (value == 0)
