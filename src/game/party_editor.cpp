@@ -326,12 +326,12 @@ static int CountStashableSkills(int char_idx, const Character* c)
     return count;
 }
 
-int Bof3PartyEditorCharacterCount(void)
+int PartyEditorCharacterCount(void)
 {
     return LEVEL_GROWTH_CHARACTER_COUNT;
 }
 
-int Bof3PartyEditorRead(int index, Bof3PartyEditorSnapshot* out)
+int PartyEditorRead(int index, PartyEditorSnapshot* out)
 {
     if (out == nullptr || !IsEditableCharacter(index))
     {
@@ -364,7 +364,7 @@ int Bof3PartyEditorRead(int index, Bof3PartyEditorSnapshot* out)
     return 1;
 }
 
-int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit)
+int PartyEditorWrite(int index, const PartyEditorEdit* edit)
 {
     if (edit == nullptr || !IsEditableCharacter(index))
     {
@@ -413,7 +413,7 @@ int Bof3PartyEditorWrite(int index, const Bof3PartyEditorEdit* edit)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-int Bof3PartyEditorSetLevel(int index, int target_level)
+int PartyEditorSetLevel(int index, int target_level)
 {
     if (!IsEditableCharacter(index))
     {
@@ -522,12 +522,12 @@ int Bof3PartyEditorSetLevel(int index, int target_level)
     return 1;
 }
 
-int Bof3PartyEditorResetAllToLevel1(void)
+int PartyEditorResetAllToLevel1(void)
 {
     int count = 0;
     for (int i = 0; i < LEVEL_GROWTH_CHARACTER_COUNT; ++i)
     {
-        if (Bof3PartyEditorSetLevel(i, 1) != 0)
+        if (PartyEditorSetLevel(i, 1) != 0)
         {
             ++count;
         }
@@ -538,7 +538,7 @@ int Bof3PartyEditorResetAllToLevel1(void)
 static int ApplyResetToDefaultsUnchecked(int index)
 {
     Character* c = &g_SaveData.characters[index];
-    Bof3PartyEditorStashSkills(index);
+    PartyEditorStashSkills(index);
     if (CountStashableSkills(index, c) > 0)
     {
         return -1;
@@ -564,7 +564,7 @@ static int ApplyResetToDefaultsUnchecked(int index)
     return 1;
 }
 
-int Bof3PartyEditorResetToDefaults(int index)
+int PartyEditorResetToDefaults(int index)
 {
     if (!IsEditableCharacter(index))
     {
@@ -578,7 +578,7 @@ int Bof3PartyEditorResetToDefaults(int index)
     return ApplyResetToDefaultsUnchecked(index);
 }
 
-int Bof3PartyEditorResetAllToDefaults(void)
+int PartyEditorResetAllToDefaults(void)
 {
     int needed = 0;
     int editable = 0;
@@ -610,7 +610,7 @@ int Bof3PartyEditorResetAllToDefaults(void)
     return count;
 }
 
-void Bof3PartyEditorNoteLevelUp(int index)
+void PartyEditorNoteLevelUp(int index)
 {
     if (index < 0 || index >= LEVEL_GROWTH_CHARACTER_COUNT || (s_levelled_up & (1U << index)) != 0U)
     {
@@ -620,12 +620,12 @@ void Bof3PartyEditorNoteLevelUp(int index)
     s_before_level_up[index] = g_SaveData.characters[index].abilities;
 }
 
-void Bof3PartyEditorReset(void)
+void PartyEditorReset(void)
 {
     s_levelled_up = 0U;
 }
 
-void Bof3PartyEditorDropRegrantedAbilities(void)
+void PartyEditorDropRegrantedAbilities(void)
 {
     for (int i = 0; s_levelled_up != 0U; ++i, s_levelled_up >>= 1)
     {
@@ -641,7 +641,7 @@ void Bof3PartyEditorDropRegrantedAbilities(void)
     }
 }
 
-int Bof3PartyEditorStashSkills(int index)
+int PartyEditorStashSkills(int index)
 {
     if (!IsEditableCharacter(index))
     {
@@ -678,12 +678,12 @@ int Bof3PartyEditorStashSkills(int index)
     return moved;
 }
 
-int Bof3PartyEditorMasterCount(void)
+int PartyEditorMasterCount(void)
 {
     return MASTER_COUNT;
 }
 
-const char* Bof3PartyEditorMasterName(int master_id)
+const char* PartyEditorMasterName(int master_id)
 {
     if (master_id < 0 || master_id >= MASTER_COUNT)
     {
@@ -692,18 +692,18 @@ const char* Bof3PartyEditorMasterName(int master_id)
     return kMasterNames[master_id];
 }
 
-uint32_t Bof3PartyEditorReadZenny(void)
+uint32_t PartyEditorReadZenny(void)
 {
     return g_SaveData.zenny;
 }
 
-void Bof3PartyEditorWriteZenny(uint32_t amount)
+void PartyEditorWriteZenny(uint32_t amount)
 {
     const auto max_zenny = (uint32_t)GameLimitDefault(GAME_LIMIT_ZENNY);
     g_SaveData.zenny = amount > max_zenny ? max_zenny : amount;
 }
 
-uint32_t Bof3PartyEditorNextLevelExp(int index)
+uint32_t PartyEditorNextLevelExp(int index)
 {
     if (index < 0 || index >= LEVEL_GROWTH_CHARACTER_COUNT)
     {
@@ -717,7 +717,7 @@ uint32_t Bof3PartyEditorNextLevelExp(int index)
     return CalcNextLevelExp(CalcDefaultOps(), ActiveRules(), index, (int)level);
 }
 
-int Bof3AbilityIsOffensiveMagic(int ability_id)
+int AbilityIsOffensiveMagic(int ability_id)
 {
     if (ability_id <= 0 || ability_id >= ABILITY_COUNT)
     {

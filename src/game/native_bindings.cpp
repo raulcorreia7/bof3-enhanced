@@ -68,7 +68,7 @@ extern "C"
 
     // A record may contain 0xff operands. Only an opcode at a record boundary
     // can terminate a stream. Carry any partial record into the next region.
-    int Bof3SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset)
+    int SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset)
     {
         while (*offset < size)
         {
@@ -419,7 +419,7 @@ extern "C"
     static u32 s_field_owners_frame;
 
     // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-    const void* Bof3WorldEnd(const void* root, FieldEnvironment* environment)
+    const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
         if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
             root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
@@ -486,7 +486,7 @@ extern "C"
     static u32 s_panel_frame;
     static u8 s_panel_buffer;
 
-    void Bof3UpdatePanelTasks(void)
+    void UpdatePanelTasks(void)
     {
         const auto* tail = g_GfxOTHeads[GFX_LAYER_UI];
         UI_PanelUpdateTasks();
@@ -498,7 +498,7 @@ extern "C"
         }
     }
 
-    void Bof3MenuClip(const void* root, const void** begin, const void** end)
+    void MenuClip(const void* root, const void** begin, const void** end)
     {
         if (!g_GfxCurrentBuffer || root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
         {
@@ -583,7 +583,7 @@ extern "C"
     static u32 s_label_frame;
     static u16 s_label_key;
 
-    u8* Bof3ItemLabelRecord(s32 category, s32 id)
+    u8* ItemLabelRecord(s32 category, s32 id)
     {
         u8* record = Item_GetRecord(category, id);
         s_label_record = record;
@@ -640,7 +640,7 @@ extern "C"
         }
     }
 
-    void Bof3DrawItemLabel(s16 x, s16 y, s32 palette, u32 byte_count, u8* text)
+    void DrawItemLabel(s16 x, s16 y, s32 palette, u32 byte_count, u8* text)
     {
         if (s_label_key && text == s_label_record && s_label_frame == g_FrameCount)
         {
@@ -649,7 +649,7 @@ extern "C"
         UI_TextDraw(x, y, palette, byte_count, text);
     }
 
-    u16 Bof3ItemIconKey(const void* packet)
+    u16 ItemIconPacketKey(const void* packet)
     {
         // SYS_Main submits the order table after advancing the frame counter.
         if (g_FrameCount - s_icon_frame <= 1U && s_icon_buffer == g_GfxBufferIndex)
@@ -665,7 +665,7 @@ extern "C"
         return 0;
     }
 
-    size_t Bof3CaptureOwners(u8* out)
+    size_t CaptureOwners(u8* out)
     {
         const size_t bytes = sizeof(u32) + (static_cast<size_t>(s_field_owner_count) * kOwnerBytes);
         if (out)
@@ -689,7 +689,7 @@ extern "C"
         return bytes;
     }
 
-    void Bof3RestoreOwners(const u8* data, size_t bytes)
+    void RestoreOwners(const u8* data, size_t bytes)
     {
         s_panel_start = nullptr;
         s_icon_count = 0;
@@ -1085,7 +1085,7 @@ extern "C"
         return core::Fnv1a64Update(core::Fnv1a64({sample.section, end}), suffix);
     }
 
-    uint64_t Bof3SpriteStepKey(const void* packet, bool* mirror)
+    uint64_t SpriteStepPacketKey(const void* packet, bool* mirror)
     {
         const auto* owner = FindFieldOwner(static_cast<const u8*>(packet));
         if (!owner || !owner->sample.section)
@@ -1101,14 +1101,14 @@ extern "C"
         return sample.key;
     }
 
-    bool Bof3RaisedSurface(uint64_t name)
+    bool RaisedSurface(uint64_t name)
     {
         const unsigned role = name & ((1U << kFieldSurfaceRoleBits) - 1U);
         return (name >> kFieldOwnerNameShift) != 0 || role == kFieldSurfaceEastWall ||
                role == kFieldSurfaceSouthWall;
     }
 
-    uint64_t Bof3FieldOwner(const void* packet, const int16_t** anchor)
+    uint64_t FieldOwnerLookup(const void* packet, const int16_t** anchor)
     {
         const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));
         uint64_t name;
@@ -1125,19 +1125,19 @@ extern "C"
         return name | (uint32_t)((const u8*)packet - owner->begin);
     }
 
-    u16 Bof3ObservedArea(void)
+    u16 ObservedArea(void)
     {
         return g_GameArea.area_id;
     }
 
     // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-    Bof3WorldState Bof3ReadWorld(void)
+    WorldState ReadWorld(void)
     {
         const int has_battle = g_GameMode == GAME_MODE_BATTLE &&
                                g_GameEntrySubstate <= kBattleUpdateStep &&
                                g_Battle.phase.mode <= BATTLE_MODE_RESULT;
         const int live_battlers = has_battle && g_Battle.phase.mode >= BATTLE_MODE_COMMANDS;
-        Bof3WorldState world = {
+        WorldState world = {
             .scenario_id = g_ScenarioState.scenario_id,
             .scenario_step = g_ScenarioState.step,
             .zenny = g_SaveData.zenny,
@@ -1161,7 +1161,7 @@ extern "C"
                 {
                     continue;
                 }
-                world.enemies[world.enemy_count++] = (Bof3WorldEnemy){
+                world.enemies[world.enemy_count++] = (WorldEnemy){
                     .slot = enemy->slot,
                     .type = enemy->enemy_id.byte.type,
                     .hp = enemy->hp,
@@ -1185,7 +1185,7 @@ extern "C"
             {
                 continue;
             }
-            world.party[world.party_count++] = (Bof3WorldPartyMember){
+            world.party[world.party_count++] = (WorldPartyMember){
                 .id = id,
                 .level = member->level,
                 .hp = member->hp,
@@ -1198,7 +1198,7 @@ extern "C"
     }
 
     // Only compare HP during combat. Party setup and post-battle cleanup replace whole rows.
-    void Bof3BattleHealth(u32* current, u32* maximum)
+    void BattleHealthRead(u32* current, u32* maximum)
     {
         *current = 0;
         *maximum = 0;
@@ -1217,7 +1217,7 @@ extern "C"
 
     // NOLINTNEXTLINE(readability-identifier-naming)
 
-    int Bof3NativeIsGpuTag(const void* base, unsigned long offset)
+    int NativeIsGpuTag(const void* base, unsigned long offset)
     {
         if (base == g_AreaCellPrims)
         {
@@ -1236,7 +1236,7 @@ extern "C"
                 offset - offsetof(GfxFrame, ot) < sizeof(g_GfxBuffers[0].ot));
     }
 
-    int Bof3IsTitleLoad(u8 site)
+    int IsTitleLoad(u8 site)
     {
 #ifdef HOOK_RESUME_FIRST_LOAD
         return site == HOOK_RESUME_FIRST_LOAD || site == HOOK_RESUME_GAME_LOAD ||
@@ -1249,7 +1249,7 @@ extern "C"
 
     // Resume immediately after the outer SYS_ThreadWait in Game_UpdateMain.
     // Running its initialization again would erase the restored mode and UI tasks.
-    s32 Bof3ResumeGameLoop(void)
+    s32 ResumeGameLoop(void)
     {
         for (;;)
         {
@@ -1287,7 +1287,7 @@ extern "C"
     };
 
     // NOLINTNEXTLINE(readability-function-size)
-    int Bof3CardSaveReadiness(void)
+    int NativeCardSaveReadiness(void)
     {
         if (g_SysThreads[0].entry != Game_UpdateMain)
         {
@@ -1342,7 +1342,7 @@ extern "C"
         return kCardSaveReady;
     }
 
-    int Bof3OpenCardSave(void)
+    int OpenCardSaveNative(void)
     {
         if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_FIELD ||
             g_GameRequest != GAME_REQUEST_IDLE || !FieldLeaderIsIdle() || WINDOW_EFFECT_BUSY() ||
@@ -1360,7 +1360,7 @@ extern "C"
         return 1;
     }
 
-    int Bof3NativeHasResumeSites(void)
+    int NativeHasResumeSites(void)
     {
 #ifdef HOOK_RESUME_MAIN_LOOP
         return 1;
@@ -1375,33 +1375,33 @@ extern "C"
         *entry = (uint32_t)g_EmiStream.next_slot - 2U;
     }
 
-    u32* Bof3NativeEmiStepPtr(void)
+    u32* NativeEmiStepPointer(void)
     {
         return &g_EmiStep;
     }
 
-    void* Bof3NativeSeqStateA(void)
+    void* NativeSeqStateA(void)
     {
         return D_80148A50;
     }
 
-    void* Bof3NativeSeqStateB(void)
+    void* NativeSeqStateB(void)
     {
         return D_8018E268;
     }
 
-    unsigned long Bof3NativeSeqStride(void)
+    unsigned long NativeSeqStride(void)
     {
         return (unsigned long)SS_SEQ_TABSIZ;
     }
 
-    unsigned long Bof3NativeSeqCount(void)
+    unsigned long NativeSeqCount(void)
     {
         return (unsigned long)(sizeof(D_80148A50) / SS_SEQ_TABSIZ);
     }
 
-    extern void Bof3RetailAreaRunWalk(void);
-    extern void Bof3RetailAreaSetWalkVelocity(void);
+    extern void RetailAreaRunWalk(void);
+    extern void RetailAreaSetWalkVelocity(void);
 
     enum : std::uint8_t
     {
@@ -1419,7 +1419,7 @@ extern "C"
         s_fast_run_accum.fill(0);
     }
 
-    void Bof3SetFastRun(int enabled)
+    void SetFastRun(int enabled)
     {
         const int next = enabled != 0 ? 1 : 0;
         if (next != s_fast_run)
@@ -1514,11 +1514,11 @@ extern "C"
             const int slot = FastRunMemberSlot((const Actor*)g_Self);
             g_Game.current->u.field.counter.unsigned_value =
                 UseFastRunStep(slot) ? kFieldSpeedFastRun : FIELD_SPEED_RUN;
-            Bof3RetailAreaRunWalk();
+            RetailAreaRunWalk();
             g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
             return;
         }
-        Bof3RetailAreaRunWalk();
+        RetailAreaRunWalk();
     }
 
     void Area_SetWalkVelocity(void)
@@ -1528,10 +1528,10 @@ extern "C"
             const int slot = FastRunMemberSlot((const Actor*)g_Self);
             g_Game.current->u.field.counter.unsigned_value =
                 UseFastRunStep(slot) ? kFieldSpeedFastRun : FIELD_SPEED_RUN;
-            Bof3RetailAreaSetWalkVelocity();
+            RetailAreaSetWalkVelocity();
             g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
             return;
         }
-        Bof3RetailAreaSetWalkVelocity();
+        RetailAreaSetWalkVelocity();
     }
 } // extern "C"

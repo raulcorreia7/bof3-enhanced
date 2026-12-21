@@ -299,7 +299,7 @@ bool CheckPurchasedSave(const ShopPurchaseState& expected)
     ShopPurchaseState persisted{};
     if (size == 0 || !TransferSaveFile(saved_file, reopened_file) ||
         !std::ranges::equal(saved_file, reopened_file) ||
-        !game::VerifyBof3SaveChecksum(reopened_file) ||
+        !game::VerifySaveChecksum(reopened_file) ||
         !ShopFixtureReadSavedPurchase(reopened_file.data(), size, &persisted))
     {
         std::fputs("purchase fixture card file did not round-trip with a valid checksum\n", stderr);

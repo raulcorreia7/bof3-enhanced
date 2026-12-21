@@ -236,13 +236,13 @@ std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::
     auto& self = *static_cast<CModHostAdapter*>(context);
     const std::span<const std::int64_t> arg_span(args, hook->argc);
     const FilterRole role = self.RoleForHook(hook->id);
-    if (role == FilterRole::ExpRecipient && Bof3ModLocked(static_cast<int>(args[0])) != 0)
+    if (role == FilterRole::ExpRecipient && ModLocked(static_cast<int>(args[0])) != 0)
     {
         return 0;
     }
     if (role == FilterRole::MasterLevels)
     {
-        const int levels = Bof3ModLesson(static_cast<int>(args[0]), static_cast<int>(args[1]));
+        const int levels = ModLesson(static_cast<int>(args[0]), static_cast<int>(args[1]));
         if (levels != 0)
         {
             value = levels;
@@ -317,7 +317,7 @@ std::int32_t InvokeOriginalWithArgs(const ModHook& hook, const std::int64_t* bas
     {
         forwarded[i] = i < call_args.size() ? call_args[i] : base_args[i];
     }
-    return Bof3ModOriginal(hook.id, forwarded.data());
+    return ModOriginal(hook.id, forwarded.data());
 }
 } // namespace
 
@@ -331,7 +331,7 @@ int CModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t
     }
     modding::v1::OriginalFunc original;
     std::optional<std::int32_t> called;
-    if (Bof3ModOriginal(hook->id, nullptr) != 0)
+    if (ModOriginal(hook->id, nullptr) != 0)
     {
         original = [&](std::span<const std::int64_t> call_args)
         {
@@ -515,7 +515,7 @@ bool BindScripts(modding::v1::IModRuntime* runtime)
     s_adapter.reset();
     if (runtime == nullptr)
     {
-        Bof3ModReset();
+        ModReset();
         return true;
     }
     s_adapter = std::make_unique<CModHostAdapter>(*runtime);
@@ -588,12 +588,12 @@ const modding::v1::ScriptBridge& ScriptServices()
     static const modding::v1::ScriptBridge s_bridge{
         &CModHostAdapter::BuildSpecs,
         &BindScripts,
-        {&Bof3ModView, &Bof3ModInventory, &Bof3ModCommand, &Symbol, &ScriptMemory},
+        {&ModView, &ModInventory, &ModCommand, &Symbol, &ScriptMemory},
         []
         {
             constexpr std::size_t kFacts = 6;
             std::array<int, kFacts> values{};
-            Bof3ModVictory(values.data());
+            ModVictory(values.data());
             const auto [fallen, wounded, turns, battles, enemies, party] = values;
             return modding::v1::VictoryFacts{fallen, wounded, turns, battles, enemies, party};
         }};

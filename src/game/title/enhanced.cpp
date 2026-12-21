@@ -36,19 +36,19 @@ void ApplyTitleMenuAction(machine::TitleMenuAction action)
     switch (action)
     {
     case machine::TitleMenuAction::Move:
-        Bof3ApplyTitleMenuAction(TITLE_MOVE);
+        TitleMenuApplyAction(TITLE_MOVE);
         break;
     case machine::TitleMenuAction::SelectFirst:
-        Bof3ApplyTitleMenuAction(TITLE_SELECT_FIRST);
+        TitleMenuApplyAction(TITLE_SELECT_FIRST);
         break;
     case machine::TitleMenuAction::SelectLast:
-        Bof3ApplyTitleMenuAction(TITLE_SELECT_LAST);
+        TitleMenuApplyAction(TITLE_SELECT_LAST);
         break;
     case machine::TitleMenuAction::Confirm:
-        Bof3ApplyTitleMenuAction(TITLE_CONFIRM);
+        TitleMenuApplyAction(TITLE_CONFIRM);
         break;
     case machine::TitleMenuAction::Cancel:
-        Bof3ApplyTitleMenuAction(TITLE_CANCEL);
+        TitleMenuApplyAction(TITLE_CANCEL);
         break;
     }
 }
@@ -58,19 +58,19 @@ void ShowTitleSettingsRow(machine::TitleSettingsRow row)
     switch (row)
     {
     case machine::TitleSettingsRow::Hidden:
-        Bof3ShowTitleSettings(TITLE_SETTINGS_HIDDEN);
+        TitleMenuShowSettings(TITLE_SETTINGS_HIDDEN);
         break;
     case machine::TitleSettingsRow::Idle:
-        Bof3ShowTitleSettings(TITLE_SETTINGS_IDLE);
+        TitleMenuShowSettings(TITLE_SETTINGS_IDLE);
         break;
     case machine::TitleSettingsRow::Lit:
-        Bof3ShowTitleSettings(TITLE_SETTINGS_LIT);
+        TitleMenuShowSettings(TITLE_SETTINGS_LIT);
         break;
     case machine::TitleSettingsRow::IdleLocalized:
-        Bof3ShowTitleSettings(TITLE_SETTINGS_IDLE_LOCALIZED);
+        TitleMenuShowSettings(TITLE_SETTINGS_IDLE_LOCALIZED);
         break;
     case machine::TitleSettingsRow::LitLocalized:
-        Bof3ShowTitleSettings(TITLE_SETTINGS_LIT_LOCALIZED);
+        TitleMenuShowSettings(TITLE_SETTINGS_LIT_LOCALIZED);
         break;
     }
 }
@@ -79,7 +79,7 @@ void ConnectTitleMenu(machine::Game& game)
 {
     game.read_title_menu = []
     {
-        const Bof3TitleMenu menu = Bof3ReadTitleMenu();
+        const TitleMenuState menu = TitleMenuRead();
         return machine::TitleMenu{
             .ready = menu.ready,
             .first_choice_selected = menu.first_choice_selected,
@@ -93,12 +93,12 @@ void ConnectTitleMenu(machine::Game& game)
         };
     };
     game.read_title_settings_art = [](std::span<std::uint32_t> rgba)
-    { return Bof3ReadTitleSettingsArt(rgba.data(), rgba.size()); };
+    { return TitleMenuReadSettingsArt(rgba.data(), rgba.size()); };
     game.title_menu_action = &ApplyTitleMenuAction;
     game.show_title_settings = &ShowTitleSettingsRow;
 
     std::size_t state_size = 0;
-    void* const state = Bof3TitleSettingsState(&state_size);
+    void* const state = TitleMenuSettingsState(&state_size);
     const machine::StateRegion region{.ptr = state, .size = state_size};
     AppendResidentState(game, {&region, 1U});
 }
@@ -119,13 +119,13 @@ machine::Game EnhancedGame()
     game.resolve_asset = &ResolveEmiAsset;
     game.validate_asset = &ValidateEmiAsset;
     game.resolve_checked_asset = &ResolveFieldAsset;
-    game.save_codec = &Bof3SaveSlotCodec();
+    game.save_codec = &SaveSlotCodec();
 #ifdef PORT_TEXT_HOOKS
     game.has_text = &HasText;
     game.connect_text = &ConnectText;
 #endif
     game.apply_text_fixes = &ApplyDesertDirections;
-    game.ui_skin = &Bof3UISkinProvider();
+    game.ui_skin = &UISkinProvider();
     ConnectTitleMenu(game);
 #ifdef ENHANCED_WITH_SIM
     game.sim_setup = SimSetupAdapter();
@@ -136,10 +136,10 @@ machine::Game EnhancedGame()
     {
         if (!IsVanillaMode())
         {
-            Bof3PrepareWhelpBattle();
+            PrepareWhelpBattle();
         }
-        Bof3DrawTitleSettings();
-        Bof3DevRoomTick();
+        TitleMenuDrawSettings();
+        DevRoomTick();
     };
     game.on_boot = &BootEnhanced;
     return game;

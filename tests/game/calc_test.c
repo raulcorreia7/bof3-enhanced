@@ -432,7 +432,7 @@ static bool CheckLevelProgress(void)
     for (unsigned i = 0; i < sizeof(retail_probes) / sizeof(retail_probes[0]); ++i)
     {
         const int level = retail_probes[i];
-        CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, level) == 1);
+        CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, level) == 1);
         const Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
         CHECK(ryu->level == (u8)level);
         CHECK(ryu->exp == CalcTotalExpForLevel(ops, &retail, CHAR_INDEX_RYU, level));
@@ -444,11 +444,11 @@ static bool CheckLevelProgress(void)
                 expected_next += (uint32_t)g_LevelGrowth[CHAR_INDEX_RYU][row].exp;
             }
             CHECK(CalcNextLevelExp(ops, &retail, CHAR_INDEX_RYU, level) == expected_next);
-            CHECK(Bof3PartyEditorNextLevelExp(CHAR_INDEX_RYU) == expected_next);
+            CHECK(PartyEditorNextLevelExp(CHAR_INDEX_RYU) == expected_next);
         }
         else
         {
-            CHECK(Bof3PartyEditorNextLevelExp(CHAR_INDEX_RYU) == 0U);
+            CHECK(PartyEditorNextLevelExp(CHAR_INDEX_RYU) == 0U);
         }
     }
 
@@ -563,12 +563,12 @@ static bool CheckPartyEditorIntegration(void)
     const int retail_levels = retail.levels.max_level;
     CHECK(PartyEditorSetCalcRules(&retail) == 1);
     CHECK(PartyEditorLevelCap() == retail_levels);
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, retail_levels) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, retail_levels) == 1);
     const Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
     const Stats retail_max = ryu->base;
     const uint32_t retail_max_exp = ryu->exp;
     CHECK(retail_max_exp == CalcTotalExpForLevel(ops, &retail, CHAR_INDEX_RYU, retail_levels));
-    CHECK(Bof3PartyEditorNextLevelExp(CHAR_INDEX_RYU) == 0U);
+    CHECK(PartyEditorNextLevelExp(CHAR_INDEX_RYU) == 0U);
 
     CalcRules extended;
     CalcRulesLoadPreset(&extended, CALC_PRESET_EXTENDED);
@@ -578,7 +578,7 @@ static bool CheckPartyEditorIntegration(void)
     CHECK(memcmp(&loaded, &extended, sizeof(loaded)) == 0);
 
     const int extended_probe = extended.levels.max_level - 30;
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, extended_probe) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, extended_probe) == 1);
     CHECK(ryu->level == (u8)extended_probe);
     CHECK(ryu->exp == CalcTotalExpForLevel(ops, &extended, CHAR_INDEX_RYU, extended_probe));
     CHECK(ryu->exp > retail_max_exp);
@@ -587,7 +587,7 @@ static bool CheckPartyEditorIntegration(void)
     CHECK(ryu->base.power <= extended.levels.stat_hard_cap);
 
     const int32_t over_cap = extended.levels.stat_hard_cap + 5000;
-    Bof3PartyEditorEdit edit = {
+    PartyEditorEdit edit = {
         .base_hp = over_cap,
         .base_ap = over_cap,
         .base_power = over_cap,
@@ -597,7 +597,7 @@ static bool CheckPartyEditorIntegration(void)
         .master_id = -1,
         .master_level = 0,
     };
-    CHECK(Bof3PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
+    CHECK(PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
     CHECK(ryu->base.max_hp == extended.levels.hp_cap && ryu->base.max_ap == extended.levels.ap_cap);
     CHECK(ryu->base.power == extended.levels.stat_hard_cap &&
           ryu->base.intelligence == extended.levels.stat_hard_cap);
@@ -611,7 +611,7 @@ static bool CheckPartyEditorIntegration(void)
 
     CHECK(PartyEditorSetCalcRules(0) == 1);
     CHECK(PartyEditorLevelCap() == retail_levels);
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, extended.levels.max_level + 1) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, extended.levels.max_level + 1) == 1);
     CHECK(ryu->level == (u8)retail_levels && ryu->exp == retail_max_exp);
     CHECK(ryu->base.max_hp == retail_max.max_hp && ryu->base.power == retail_max.power);
     CHECK(PartyEditorGetCalcRules(0) == 0);

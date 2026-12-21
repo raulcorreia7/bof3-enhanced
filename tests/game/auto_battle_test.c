@@ -75,7 +75,7 @@ static bool Vetoed(void)
     MenuPanelTask panels[MENU_PANEL_COUNT];
     memcpy(&before, &g_Battle, sizeof(before));
     memcpy(panels, g_UIPanelTasks, sizeof(panels));
-    return !Bof3StartAutoBattle() && memcmp(&before, &g_Battle, sizeof(before)) == 0 &&
+    return !StartAutoBattle() && memcmp(&before, &g_Battle, sizeof(before)) == 0 &&
            memcmp(panels, g_UIPanelTasks, sizeof(panels)) == 0;
 }
 
@@ -108,7 +108,7 @@ static int FortifyTests(void)
     memcpy(expected, g_BattleEnemyBattlers, sizeof(expected));
     memcpy(records, s_encounterEnemies, sizeof(records));
     memcpy(&battle, &g_Battle, sizeof(battle));
-    CHECK(Bof3FortifyEncounter(50));
+    CHECK(FortifyEncounter(50));
     for (unsigned i = 0; i < 2; ++i)
     {
         expected[i].hp = expected[i].stats.max_hp = expected[i].base.max_hp = 72;
@@ -116,48 +116,48 @@ static int FortifyTests(void)
     CHECK(memcmp(expected, g_BattleEnemyBattlers, sizeof(expected)) == 0);
     CHECK(memcmp(records, s_encounterEnemies, sizeof(records)) == 0);
     CHECK(memcmp(&battle, &g_Battle, sizeof(battle)) == 0);
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     CHECK(memcmp(expected, g_BattleEnemyBattlers, sizeof(expected)) == 0);
 
     FortifyReady(1);
-    CHECK(Bof3FortifyEncounter(1) && g_BattleEnemyBattlers[0].hp == 2);
+    CHECK(FortifyEncounter(1) && g_BattleEnemyBattlers[0].hp == 2);
     FortifyReady(40000);
-    CHECK(Bof3FortifyEncounter(999) && g_BattleEnemyBattlers[0].hp == 65535);
-    CHECK(!Bof3FortifyEncounter(100));
+    CHECK(FortifyEncounter(999) && g_BattleEnemyBattlers[0].hp == 65535);
+    CHECK(!FortifyEncounter(100));
     FortifyReady(48);
     g_BattleEnemyBattlers[1].hp = 47;
-    CHECK(!Bof3FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 48);
+    CHECK(!FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 48);
     FortifyReady(48);
     g_BattleEnemyBattlers[1].base.max_hp = 47;
-    CHECK(!Bof3FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 48);
+    CHECK(!FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 48);
     FortifyReady(48);
     g_BattleEnemyBattlers[0].status = STATUS_KO;
     g_BattleEnemyBattlers[1].header.flags = 0;
-    CHECK(!Bof3FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 48);
+    CHECK(!FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 48);
     FortifyReady(48);
     g_BattleEnemyBattlers[0].hp = 0;
-    CHECK(Bof3FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 0 &&
+    CHECK(FortifyEncounter(50) && g_BattleEnemyBattlers[0].hp == 0 &&
           g_BattleEnemyBattlers[1].hp == 72);
     FortifyReady(48);
     g_Battle.encounter = BATTLE_ENC_MYRIA;
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     FortifyReady(48);
     g_Battle.boss_flags = 1;
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     FortifyReady(48);
     g_Battle.round = 2;
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     FortifyReady(48);
     g_Battle.command_count = 1;
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     FortifyReady(48);
     g_BattleEnemyBattlers[1].type = ENCOUNTER_ENEMY_COUNT;
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     FortifyReady(48);
     g_Battle.enemy_count = ENCOUNTER_ENEMY_COUNT + 1;
-    CHECK(!Bof3FortifyEncounter(50));
+    CHECK(!FortifyEncounter(50));
     FortifyReady(48);
-    CHECK(!Bof3FortifyEncounter(0));
+    CHECK(!FortifyEncounter(0));
     return 0;
 }
 
@@ -170,35 +170,35 @@ static int WhelpResultTests(void)
     actor->chr.character_id = CHAR_ID_WHELP;
     const u32 flags = BATTLER_ACTION_DRAGON_FORM | BATTLER_ACTION_SELECTED;
     actor->u.turn.action_flags.value = flags;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == flags);
     g_Battle.phase.mode = BATTLE_MODE_RESULT;
     g_Battle.phase.step = 0;
     s_BattleBattlerTemplates[0].header.flags = PARTY_MEMBER_FLAG_OCCUPIED;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == flags);
     s_BattleBattlerTemplates[0].header.flags = 0;
     s_BattleBattlerTemplates[0].linked = actor;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == flags);
     s_BattleBattlerTemplates[0].linked = NULL;
     g_Battle.encounter = BATTLE_ENC_RANDOM;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == flags);
     g_Battle.encounter = BATTLE_ENC_GARY_MOGU;
     actor->chr.character_id = CHAR_ID_RYU_YOUNG;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == flags);
     actor->chr.character_id = CHAR_ID_WHELP;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == BATTLER_ACTION_SELECTED);
     g_Battle.phase.mode = BATTLE_MODE_TURNS;
     actor->u.turn.action_flags.value = flags;
     actor->chr.hp = 1;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == flags);
     actor->chr.hp = 0;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(actor->u.turn.action_flags.value == BATTLER_ACTION_SELECTED);
     return 0;
 }
@@ -216,46 +216,46 @@ static int GroupHitTests(void)
     g_Battle.action_id = ABILITY_BONE_DANCE;
     g_Abilities[ABILITY_BONE_DANCE].ability_flags = ABILITY_PHYSICAL;
     g_Battle.target_selector = BATTLE_TARGET_ENEMY_SIDE;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(g_Battle.active_turn == NULL);
     g_BattleEnemyBattlers[1].header.flags = 1;
     g_BattleEnemyBattlers[1].hp = 20;
     g_Battle.action_id = ABILITY_WHELP_BREATH;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(g_Battle.active_turn == NULL);
     g_Battle.action_id = ABILITY_BONE_DANCE;
     g_Battle.target_selector = 3;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(g_Battle.active_turn == NULL);
     g_Battle.target_selector = BATTLE_TARGET_ENEMY_SIDE;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(g_Battle.active_turn == &g_BattleEnemyBattlers[1].turn);
     CHECK(g_Battle.target_selector == BATTLE_TARGET_ENEMY_SIDE);
     g_Battle.active_turn = &g_BattleEnemyBattlers[0].turn;
-    Bof3PrepareWhelpBattle();
+    PrepareWhelpBattle();
     CHECK(g_Battle.active_turn == &g_BattleEnemyBattlers[0].turn);
     return 0;
 }
 
 int main(void)
 {
-    CHECK(!Bof3AtBattleEntrance());
+    CHECK(!AtBattleEntrance());
     g_GameMode = GAME_MODE_BATTLE;
-    CHECK(Bof3AtBattleEntrance() && Vetoed());
+    CHECK(AtBattleEntrance() && Vetoed());
     g_GameEntrySubstate = 5;
-    CHECK(Bof3AtBattleEntrance() && Vetoed());
+    CHECK(AtBattleEntrance() && Vetoed());
     g_GameEntrySubstate = 6;
-    CHECK(!Bof3AtBattleEntrance() && Vetoed());
+    CHECK(!AtBattleEntrance() && Vetoed());
     g_GameEntrySubstate = 7;
-    CHECK(!Bof3AtBattleEntrance() && Vetoed());
+    CHECK(!AtBattleEntrance() && Vetoed());
     g_GameEntrySubstate = 0;
     Ready();
-    CHECK(!Bof3AtBattleEntrance() && Bof3CanAutoBattle());
+    CHECK(!AtBattleEntrance() && CanAutoBattle());
     g_GameMode = GAME_MODE_FIELD;
-    CHECK(!Bof3CanAutoBattle() && Vetoed());
+    CHECK(!CanAutoBattle() && Vetoed());
     Ready();
     g_Battle.encounter = 1;
-    CHECK(!Bof3CanAutoBattle() && Vetoed());
+    CHECK(!CanAutoBattle() && Vetoed());
     Ready();
     g_Battle.flags = BATTLE_STATE_COMMAND_ARMED;
     CHECK(Vetoed());
@@ -296,19 +296,19 @@ int main(void)
     CHECK(Vetoed());
     Ready();
     g_PadStates[0].pressed = 1;
-    CHECK(Bof3CanAutoBattle() && Vetoed());
+    CHECK(CanAutoBattle() && Vetoed());
     Ready();
     g_PadStates[0].held = 1;
-    CHECK(Bof3CanAutoBattle() && Vetoed());
+    CHECK(CanAutoBattle() && Vetoed());
 
     Ready();
-    CHECK(Bof3StartAutoBattle());
+    CHECK(StartAutoBattle());
     CHECK(g_Battle.phase.mode == BATTLE_MODE_COMMANDS);
     CHECK(g_Battle.phase.step == 4 && g_Battle.phase.sub_step == 5 && g_Battle.panel_slot == 5);
     CHECK(g_UIPanelTasks[2].state == 2 && g_UIPanelTasks[3].state == 2);
     CHECK(g_Battle.flags == 0 && g_Battle.command_count == 0);
     CHECK(g_PadStates[0].held == 0 && g_PadStates[0].pressed == 0);
-    CHECK(!Bof3CanAutoBattle() && Vetoed());
+    CHECK(!CanAutoBattle() && Vetoed());
     CHECK(FortifyTests() == 0);
     CHECK(WhelpResultTests() == 0);
     return GroupHitTests();

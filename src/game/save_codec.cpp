@@ -90,7 +90,7 @@ bool HexDecode(std::string_view hex, std::span<std::uint8_t> out)
     return true;
 }
 
-constexpr std::size_t kMinSaveBlockSize = kBof3PayloadOffset + kBof3PayloadLength;
+constexpr std::size_t kMinSaveBlockSize = kPayloadOffset + kPayloadLength;
 
 SaveSlotFields ExtractFields(std::span<const std::uint8_t> block, int slot,
                              std::string_view filename)
@@ -103,8 +103,8 @@ SaveSlotFields ExtractFields(std::span<const std::uint8_t> block, int slot,
     {
         return f;
     }
-    f.checksum = core::ReadLe16(block.data() + kBof3ChecksumOffset);
-    f.checksum_valid = VerifyBof3SaveChecksum(block);
+    f.checksum = core::ReadLe16(block.data() + kChecksumOffset);
+    f.checksum_valid = VerifySaveChecksum(block);
     f.area = block[kAreaOffset];
     f.zenny = core::ReadLe32(block.data() + kZennyOffset);
     f.level = block[kLevelOffset];
@@ -644,24 +644,24 @@ public:
         {
             return false;
         }
-        UpdateBof3SaveChecksum(block);
+        UpdateSaveChecksum(block);
         return true;
     }
 };
 
 }
 
-std::uint16_t ComputeBof3SaveChecksum(std::span<const std::uint8_t> block)
+std::uint16_t ComputeSaveChecksum(std::span<const std::uint8_t> block)
 {
-    if (block.size() < kBof3PayloadOffset + kBof3PayloadLength)
+    if (block.size() < kPayloadOffset + kPayloadLength)
     {
         return 0U;
     }
     std::uint32_t sum = 0U;
-    for (std::uint32_t i = 0; i < kBof3PayloadLength; ++i)
+    for (std::uint32_t i = 0; i < kPayloadLength; ++i)
     {
-        const std::uint32_t off = kBof3PayloadOffset + i;
-        if (off == kBof3ChecksumOffset || off == kBof3ChecksumOffset + 1U)
+        const std::uint32_t off = kPayloadOffset + i;
+        if (off == kChecksumOffset || off == kChecksumOffset + 1U)
         {
             continue;
         }
@@ -670,26 +670,26 @@ std::uint16_t ComputeBof3SaveChecksum(std::span<const std::uint8_t> block)
     return static_cast<std::uint16_t>(sum & kU16Mask);
 }
 
-bool VerifyBof3SaveChecksum(std::span<const std::uint8_t> block)
+bool VerifySaveChecksum(std::span<const std::uint8_t> block)
 {
-    if (block.size() < kBof3PayloadOffset + kBof3PayloadLength)
+    if (block.size() < kPayloadOffset + kPayloadLength)
     {
         return false;
     }
-    const std::uint16_t stored = core::ReadLe16(block.data() + kBof3ChecksumOffset);
-    return stored == ComputeBof3SaveChecksum(block);
+    const std::uint16_t stored = core::ReadLe16(block.data() + kChecksumOffset);
+    return stored == ComputeSaveChecksum(block);
 }
 
-void UpdateBof3SaveChecksum(std::span<std::uint8_t> block)
+void UpdateSaveChecksum(std::span<std::uint8_t> block)
 {
-    if (block.size() < kBof3PayloadOffset + kBof3PayloadLength)
+    if (block.size() < kPayloadOffset + kPayloadLength)
     {
         return;
     }
-    core::WriteLe16(block.data() + kBof3ChecksumOffset, ComputeBof3SaveChecksum(block));
+    core::WriteLe16(block.data() + kChecksumOffset, ComputeSaveChecksum(block));
 }
 
-const machine::ISaveSlotCodec& Bof3SaveSlotCodec() noexcept
+const machine::ISaveSlotCodec& SaveSlotCodec() noexcept
 {
     static const CSaveSlotCodec s_codec{};
     return s_codec;

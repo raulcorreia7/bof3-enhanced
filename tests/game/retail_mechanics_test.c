@@ -196,7 +196,7 @@ static int TestFairyMerchantProgress(void)
     return 0;
 }
 
-void Bof3BattleHealth(u32* current, u32* maximum);
+void BattleHealthRead(u32* current, u32* maximum);
 
 static int TestBattleHealth(void)
 {
@@ -209,19 +209,19 @@ static int TestBattleHealth(void)
     g_Game.members[0].chr.hp = 20;
     g_Game.members[1].chr.stats.max_hp = 30;
     g_Game.members[1].chr.hp = 0;
-    Bof3BattleHealth(&current, &maximum);
+    BattleHealthRead(&current, &maximum);
     CHECK(current == 20 && maximum == 55);
     g_Battle.phase.mode = BATTLE_MODE_RESULT;
-    Bof3BattleHealth(&current, &maximum);
+    BattleHealthRead(&current, &maximum);
     CHECK(current == 0 && maximum == 0);
     g_Battle.phase.mode = BATTLE_MODE_TURNS;
     g_GameMode = 0;
-    Bof3BattleHealth(&current, &maximum);
+    BattleHealthRead(&current, &maximum);
     CHECK(current == 0 && maximum == 0);
     return 0;
 }
 
-int Bof3SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset);
+int SetupPartEndsStream(const u8* bytes, size_t size, size_t* offset);
 extern u8 g_AreaSetupStream__emi_world00_area003_13[];
 extern u8 g_AreaSetupStream__emi_world00_area015_13[];
 extern AreaLoad g_AreaLoad__emi_world01_area045_13;
@@ -234,9 +234,9 @@ static int TestSplitAreaSetup(void)
     const u8 middle[] = {0xff, AREA_SETUP_CONTROL_CHAIN_BRANCH_END};
     const u8 end[] = {AREA_SETUP_CONTROL_CHAIN_END, AREA_SETUP_CONTROL_STREAM_END};
     size_t offset = 0;
-    CHECK(!Bof3SetupPartEndsStream(head, sizeof(head), &offset) && offset == 1);
-    CHECK(!Bof3SetupPartEndsStream(middle, sizeof(middle), &offset) && offset == 0);
-    CHECK(Bof3SetupPartEndsStream(end, sizeof(end), &offset));
+    CHECK(!SetupPartEndsStream(head, sizeof(head), &offset) && offset == 1);
+    CHECK(!SetupPartEndsStream(middle, sizeof(middle), &offset) && offset == 0);
+    CHECK(SetupPartEndsStream(end, sizeof(end), &offset));
 
     // An unmatched scenario skips nested branches across one or two array
     // boundaries. Area 045's stream starts inside an unrelated array. The interpreter clears unused
@@ -337,7 +337,7 @@ static int TestVitalItemCounts(void)
     return 0;
 }
 
-void Bof3SetFastRun(int enabled);
+void SetFastRun(int enabled);
 void SetFastRunSpeed(int percent);
 
 enum
@@ -373,11 +373,11 @@ static int RunsAt(int rate, int frames)
 static int TestFastRun(void)
 {
     SetFastRunSpeed(150);
-    Bof3SetFastRun(0);
+    SetFastRun(0);
     ResetRunner(FACING_RIGHT);
     CHECK(RunsAt(RETAIL_RUN_RATE, 2));
 
-    Bof3SetFastRun(1);
+    SetFastRun(1);
     int fast_steps = 0;
     int slow_steps = 0;
     for (int step = 0; step < 4; ++step)
@@ -409,8 +409,8 @@ static int TestFastRun(void)
     ResetRunner(FACING_RIGHT);
     CHECK(RunsAt(RETAIL_RUN_RATE, 2));
     SetFastRunSpeed(150);
-    Bof3SetFastRun(0);
-    Bof3SetFastRun(1);
+    SetFastRun(0);
+    SetFastRun(1);
 
     ResetRunner(FACING_RIGHT);
     g_Game.flags |= GAME_FLAG_SCRIPT_ACTIVE;
@@ -436,7 +436,7 @@ static int TestFastRun(void)
     Area_SetWalkVelocity();
     CHECK(SELF(Actor)->timer == 1 &&
           SELF(Actor)->vel.x == g_FacingOffsets[FACING_RIGHT].x * FAST_RUN_RATE);
-    Bof3SetFastRun(0);
+    SetFastRun(0);
     SetFastRunSpeed(150);
     SELF_SET(NULL);
     return 0;

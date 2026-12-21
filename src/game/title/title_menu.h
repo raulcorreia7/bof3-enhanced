@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct Bof3TitleMenu
+typedef struct TitleMenuState
 {
     bool ready;
     bool first_choice_selected;
@@ -15,25 +15,25 @@ typedef struct Bof3TitleMenu
     float next_choice_y;
     float opacity;
     float brightness;
-} Bof3TitleMenu;
+} TitleMenuState;
 
-typedef enum Bof3TitleMenuAction
+typedef enum TitleMenuInput
 {
     TITLE_MOVE,
     TITLE_SELECT_FIRST,
     TITLE_SELECT_LAST,
     TITLE_CONFIRM,
     TITLE_CANCEL,
-} Bof3TitleMenuAction;
+} TitleMenuInput;
 
-typedef enum Bof3TitleSettingsRow
+typedef enum TitleSettingsRowState
 {
     TITLE_SETTINGS_HIDDEN,
     TITLE_SETTINGS_IDLE,
     TITLE_SETTINGS_LIT,
     TITLE_SETTINGS_IDLE_LOCALIZED,
     TITLE_SETTINGS_LIT_LOCALIZED,
-} Bof3TitleSettingsRow;
+} TitleSettingsRowState;
 
 enum
 {
@@ -45,12 +45,12 @@ enum
 extern "C"
 {
 #endif
-    Bof3TitleMenu Bof3ReadTitleMenu(void);
-    bool Bof3ReadTitleSettingsArt(uint32_t* rgba, size_t count);
-    void Bof3ApplyTitleMenuAction(Bof3TitleMenuAction action);
-    void Bof3ShowTitleSettings(Bof3TitleSettingsRow row);
-    void Bof3DrawTitleSettings(void);
-    void* Bof3TitleSettingsState(size_t* size);
+    TitleMenuState TitleMenuRead(void);
+    bool TitleMenuReadSettingsArt(uint32_t* rgba, size_t count);
+    void TitleMenuApplyAction(TitleMenuInput action);
+    void TitleMenuShowSettings(TitleSettingsRowState row);
+    void TitleMenuDrawSettings(void);
+    void* TitleMenuSettingsState(size_t* size);
 #ifdef __cplusplus
 }
 #endif

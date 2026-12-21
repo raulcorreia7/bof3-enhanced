@@ -7,7 +7,7 @@ extern "C"
 {
 #endif
 
-    typedef struct Bof3Victory
+    typedef struct VictoryState
     {
         uint32_t area;
         uint32_t encounter;
@@ -19,11 +19,11 @@ extern "C"
         uint32_t fallen;
         uint32_t party_count;
         uint32_t enemy_count;
-    } Bof3Victory;
+    } VictoryState;
 
-    int Bof3CheatReadVictory(Bof3Victory* out);
-    void Bof3CheatSetRewards(uint32_t exp, int32_t zenny);
-    int Bof3GrantVictoryConsumable(uint8_t item_id);
+    int CheatReadVictory(VictoryState* out);
+    void CheatSetRewards(uint32_t exp, int32_t zenny);
+    int GrantVictoryConsumable(uint8_t item_id);
 
 #ifdef __cplusplus
 }

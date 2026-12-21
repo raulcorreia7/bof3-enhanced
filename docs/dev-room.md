@@ -105,8 +105,8 @@ the overlay.
 
 The service runtime state is grouped in `DevRoomRuntime` (queued action plus world-room phase), with
 separate helpers for catalog loading, field placement and state edits. Queued field/battle changes
-run once from `Bof3DevRoomTick` on the frame loop; immediate save/battle edits run while the overlay
-is open. Add new tabs by extending `machine::DevRoom`, `DevRoomTab`, and the
+run once from `DevRoomTick` on the frame loop; immediate save/battle edits run while the overlay is
+open. Add new tabs by extending `machine::DevRoom`, `DevRoomTab`, and the
 `RefreshRows`/`RefreshSelection`/`ExecuteAction` switch groups in the UI.
 
 ## Extending the Dev Room

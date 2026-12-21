@@ -144,7 +144,7 @@ def main() -> None:
             (
                 ("SYS_Main", re.compile(r"\bSYS_Main\b")),
                 ("EnhancedGame", re.compile(r"\bgame::EnhancedGame\b")),
-                ("Bof3SaveSlotCodec", re.compile(r"\bBof3SaveSlotCodec\b")),
+                ("SaveSlotCodec", re.compile(r"\bSaveSlotCodec\b")),
             ),
         )
 

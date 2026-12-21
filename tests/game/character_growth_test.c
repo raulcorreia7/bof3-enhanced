@@ -145,7 +145,7 @@ static bool CheckEditorResetKeepsAbilitiesAndMaster(void)
     g_Game.members[0].chr = *ryu;
 
     ryu->base.willpower = 9;
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 1) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 1) == 1);
     CHECK(ryu->abilities.healing[0] == ABILITY_HEAL && ryu->abilities.healing[1] == ABILITY_NONE);
     CHECK(ryu->abilities.assist[0] == ABILITY_ACCESSION &&
           ryu->abilities.assist[1] == ABILITY_NONE);
@@ -170,15 +170,15 @@ static bool CheckEditorResetKeepsAbilitiesAndMaster(void)
     ryu->abilities.skill[CHARACTER_ABILITY_COUNT - 1] = ryu->abilities.healing[0];
     const AbilitySet with_own_duplicate = ryu->abilities;
     ryu->exp = 60;
-    Bof3PartyEditorNoteLevelUp(CHAR_INDEX_RYU);
+    PartyEditorNoteLevelUp(CHAR_INDEX_RYU);
     Char_ApplyLevelUps(CHAR_INDEX_RYU);
-    Bof3PartyEditorDropRegrantedAbilities();
+    PartyEditorDropRegrantedAbilities();
     CHECK(ryu->level == 4);
     CHECK(memcmp(&ryu->abilities, &with_own_duplicate, sizeof(with_own_duplicate)) == 0);
 
     ryu->base.power += 5;
     const u16 boosted = ryu->base.power;
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 5) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 5) == 1);
     CHECK(ryu->base.power >= boosted);
     return true;
 }
@@ -192,11 +192,11 @@ static bool CheckEditorLevelRoundTrip(void)
         const int idx = join_chars[i];
         const Character orig = g_NewGameCharacters[idx];
 
-        CHECK(Bof3PartyEditorSetLevel(idx, 1) == 1);
+        CHECK(PartyEditorSetLevel(idx, 1) == 1);
         CHECK(g_SaveData.characters[idx].level == 1 && g_SaveData.characters[idx].exp == 0);
         CHECK(g_SaveData.characters[idx].base.max_hp > 0);
 
-        CHECK(Bof3PartyEditorSetLevel(idx, orig.level) == 1);
+        CHECK(PartyEditorSetLevel(idx, orig.level) == 1);
         const Character* cur = &g_SaveData.characters[idx];
         CHECK(cur->level == orig.level);
         CHECK(cur->base.max_hp == orig.base.max_hp);
@@ -213,7 +213,7 @@ static bool CheckEditorResetAll(void)
 {
     ResetAllSaveState();
     g_SaveData.characters[CHAR_INDEX_REI].abilities.skill[0] = ABILITY_BURN;
-    CHECK(Bof3PartyEditorResetAllToLevel1() == LEVEL_GROWTH_CHARACTER_COUNT);
+    CHECK(PartyEditorResetAllToLevel1() == LEVEL_GROWTH_CHARACTER_COUNT);
     for (int i = 0; i < LEVEL_GROWTH_CHARACTER_COUNT; ++i)
     {
         CHECK(g_SaveData.characters[i].level == 1 && g_SaveData.characters[i].exp == 0);
@@ -229,18 +229,18 @@ static bool CheckEditorStashSkills(void)
     garr->abilities.skill[0] = ABILITY_FOCUS;
     garr->abilities.skill[1] = ABILITY_JUMP;
 
-    Bof3PartyEditorSnapshot snap;
-    CHECK(Bof3PartyEditorRead(CHAR_INDEX_GARR, &snap) == 1);
+    PartyEditorSnapshot snap;
+    CHECK(PartyEditorRead(CHAR_INDEX_GARR, &snap) == 1);
     CHECK(snap.skill_count == 2);
 
-    const int moved = Bof3PartyEditorStashSkills(CHAR_INDEX_GARR);
+    const int moved = PartyEditorStashSkills(CHAR_INDEX_GARR);
     CHECK(moved == 2);
     CHECK(garr->abilities.skill[0] == ABILITY_NONE);
     CHECK(g_SaveData.ability_stock[0] == ABILITY_FOCUS);
     CHECK(g_SaveData.ability_stock[1] == ABILITY_JUMP);
     memset(g_SaveData.ability_stock, ABILITY_FOCUS, sizeof(g_SaveData.ability_stock));
     garr->abilities.skill[0] = ABILITY_PILFER;
-    CHECK(Bof3PartyEditorStashSkills(CHAR_INDEX_GARR) == 0);
+    CHECK(PartyEditorStashSkills(CHAR_INDEX_GARR) == 0);
     CHECK(garr->abilities.skill[0] == ABILITY_PILFER);
     return true;
 }
@@ -248,7 +248,7 @@ static bool CheckEditorStashSkills(void)
 static bool CheckEditorWrite(void)
 {
     ResetAllSaveState();
-    Bof3PartyEditorEdit edit = {
+    PartyEditorEdit edit = {
         .base_hp = 50,
         .base_ap = 25,
         .base_power = 30,
@@ -258,7 +258,7 @@ static bool CheckEditorWrite(void)
         .master_id = MASTER_MYGAS,
         .master_level = 0,
     };
-    CHECK(Bof3PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
+    CHECK(PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
     const Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
     CHECK(ryu->base.max_hp == 50 && ryu->base.max_ap == 25);
     CHECK(ryu->base.power == 30 && ryu->base.defense == 22);
@@ -266,13 +266,13 @@ static bool CheckEditorWrite(void)
     CHECK(ryu->level_up_modifiers[1] == 1 && ryu->level_up_modifiers[5] == 2);
 
     edit.master_id = -1;
-    CHECK(Bof3PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
+    CHECK(PartyEditorWrite(CHAR_INDEX_RYU, &edit) == 1);
     CHECK(ryu->master_id == 0xFF && ryu->master_level == 0 && ryu->level_up_modifiers[5] == 0);
 
-    Bof3PartyEditorWriteZenny(123456U);
-    CHECK(Bof3PartyEditorReadZenny() == 123456U);
-    Bof3PartyEditorWriteZenny(99999999U);
-    CHECK(Bof3PartyEditorReadZenny() == 9999999U);
+    PartyEditorWriteZenny(123456U);
+    CHECK(PartyEditorReadZenny() == 123456U);
+    PartyEditorWriteZenny(99999999U);
+    CHECK(PartyEditorReadZenny() == 9999999U);
     return true;
 }
 
@@ -280,18 +280,18 @@ static bool CheckEditorRecomputeMatchesRetail(void)
 {
     ResetAllSaveState();
     Character* ryu = &g_SaveData.characters[CHAR_INDEX_RYU];
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 8) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 8) == 1);
     const uint32_t lv8_exp = ryu->exp;
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 16) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 16) == 1);
     const uint32_t lv16_exp = ryu->exp;
 
     ResetAllSaveState();
     ryu->exp = lv8_exp;
     Char_ApplyLevelUps(CHAR_INDEX_RYU);
     CHECK(ryu->level == 8);
-    Bof3PartyEditorSnapshot snap;
-    CHECK(Bof3PartyEditorRead(CHAR_INDEX_RYU, &snap) == 1);
-    Bof3PartyEditorEdit enroll = {
+    PartyEditorSnapshot snap;
+    CHECK(PartyEditorRead(CHAR_INDEX_RYU, &snap) == 1);
+    PartyEditorEdit enroll = {
         .base_hp = snap.base_hp,
         .base_ap = snap.base_ap,
         .base_power = snap.base_power,
@@ -301,7 +301,7 @@ static bool CheckEditorRecomputeMatchesRetail(void)
         .master_id = MASTER_MYGAS,
         .master_level = 8,
     };
-    CHECK(Bof3PartyEditorWrite(CHAR_INDEX_RYU, &enroll) == 1);
+    CHECK(PartyEditorWrite(CHAR_INDEX_RYU, &enroll) == 1);
     ryu->exp = lv16_exp;
     Char_ApplyLevelUps(CHAR_INDEX_RYU);
     CHECK(ryu->level == 16);
@@ -312,7 +312,7 @@ static bool CheckEditorRecomputeMatchesRetail(void)
     ryu->base.defense = 1;
     ryu->base.agility = 1;
     ryu->base.intelligence = 1;
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 16) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 16) == 1);
     CHECK(ryu->level == 16 && ryu->master_id == MASTER_MYGAS && ryu->master_level == 8);
     CHECK(ryu->base.max_hp == expected_base.max_hp);
     CHECK(ryu->base.max_ap == expected_base.max_ap);
@@ -331,11 +331,11 @@ static bool CheckEditorLevelUpThenDownIdenticalAbilities(void)
     ryu->abilities.skill[1] = ABILITY_JUMP;
     const AbilitySet before = ryu->abilities;
 
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 20) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 20) == 1);
     CHECK(ryu->level == 20);
     CHECK(memcmp(&ryu->abilities, &before, sizeof(before)) != 0);
 
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 1) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 1) == 1);
     CHECK(ryu->level == 1);
     CHECK(memcmp(&ryu->abilities, &before, sizeof(before)) == 0);
     return true;
@@ -360,7 +360,7 @@ static bool CheckEditorResetToDefaults(void)
     memcpy(ryu->name, "Hero", 5);
     ryu->character_id = CHAR_ID_RYU_ADULT;
     ryu->party_flags = PARTY_FLAG_JOINED;
-    CHECK(Bof3PartyEditorSetLevel(CHAR_INDEX_RYU, 16) == 1);
+    CHECK(PartyEditorSetLevel(CHAR_INDEX_RYU, 16) == 1);
     ryu->equip.weapon = WEAPON_DAGGER;
     ryu->equip.armor = ARMOR_CLOTHING;
     ryu->master_id = MASTER_BUNYAN;
@@ -375,12 +375,12 @@ static bool CheckEditorResetToDefaults(void)
     memset(g_SaveData.ability_stock, ABILITY_PILFER, ABILITY_STOCK_SLOT_COUNT - 1);
     g_SaveData.ability_stock[ABILITY_STOCK_SLOT_COUNT - 1] = ABILITY_NONE;
     const Character before_refuse = *ryu;
-    CHECK(Bof3PartyEditorResetToDefaults(CHAR_INDEX_RYU) == -1);
+    CHECK(PartyEditorResetToDefaults(CHAR_INDEX_RYU) == -1);
     CHECK(memcmp(ryu, &before_refuse, sizeof(before_refuse)) == 0);
     CHECK(g_SaveData.ability_stock[ABILITY_STOCK_SLOT_COUNT - 1] == ABILITY_NONE);
 
     g_SaveData.ability_stock[ABILITY_STOCK_SLOT_COUNT - 2] = ABILITY_NONE;
-    CHECK(Bof3PartyEditorResetToDefaults(CHAR_INDEX_RYU) == 1);
+    CHECK(PartyEditorResetToDefaults(CHAR_INDEX_RYU) == 1);
     CHECK(StockContains(ABILITY_FOCUS) && StockContains(ABILITY_JUMP));
     CHECK(memcmp(ryu->name, "Hero", 5) == 0);
     CHECK(ryu->character_id == CHAR_ID_RYU_ADULT);
@@ -400,12 +400,12 @@ static bool CheckEditorResetToDefaults(void)
     g_SaveData.characters[CHAR_INDEX_GARR].abilities.skill[0] = ABILITY_JUMP;
     memset(g_SaveData.ability_stock, ABILITY_PILFER, ABILITY_STOCK_SLOT_COUNT - 1);
     g_SaveData.ability_stock[ABILITY_STOCK_SLOT_COUNT - 1] = ABILITY_NONE;
-    CHECK(Bof3PartyEditorResetAllToDefaults() == -1);
+    CHECK(PartyEditorResetAllToDefaults() == -1);
     CHECK(g_SaveData.characters[CHAR_INDEX_RYU].abilities.skill[0] == ABILITY_FOCUS);
     CHECK(g_SaveData.characters[CHAR_INDEX_GARR].abilities.skill[0] == ABILITY_JUMP);
 
     g_SaveData.ability_stock[ABILITY_STOCK_SLOT_COUNT - 2] = ABILITY_NONE;
-    CHECK(Bof3PartyEditorResetAllToDefaults() == LEVEL_GROWTH_CHARACTER_COUNT);
+    CHECK(PartyEditorResetAllToDefaults() == LEVEL_GROWTH_CHARACTER_COUNT);
     CHECK(StockContains(ABILITY_FOCUS) && StockContains(ABILITY_JUMP));
     return true;
 }
