@@ -10,17 +10,27 @@ COPY web/ /src/web/
 
 RUN emcc --version \
     && mkdir -p /stage/public \
+    && emcc -O3 /src/web/shell_main.c \
+      --shell-file /src/web/index.html \
+      -sFORCE_FILESYSTEM=1 \
+      -lidbfs.js \
+      -sEXPORTED_RUNTIME_METHODS='["FS","IDBFS","ccall","cwrap"]' \
+      -sALLOW_MEMORY_GROWTH=1 \
+      -sNO_EXIT_RUNTIME=1 \
+      -o /stage/public/bof3-enhanced.html \
+    && mv /stage/public/bof3-enhanced.html /stage/public/index.html \
     && cp \
-      /src/web/index.html \
       /src/web/styles.css \
       /src/web/shell.js \
       /src/web/sources.js \
       /src/web/archive_extractor.js \
       /src/web/sources.toml.example \
       /stage/public/ \
-    && for f in /src/web/*.wasm /src/web/*.worker.js; do \
-         if [ -f "$f" ]; then cp "$f" /stage/public/; fi; \
-       done \
+    && test -f /stage/public/index.html \
+    && test -f /stage/public/bof3-enhanced.js \
+    && test -f /stage/public/bof3-enhanced.wasm \
+    && grep -q 'bof3-enhanced.js' /stage/public/index.html \
+    && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html \
     && test ! -e /stage/public/sources.toml \
     && python3 /src/tools/check_release_assets.py /stage/public
 

@@ -53,10 +53,12 @@ images as part of the release asset test suite.
 
 `tools/web.Dockerfile` builds a scratch-based static image on
 `ghcr.io/static-web-server/static-web-server:2` using `web/static-web-server.toml`. The builder
-stage runs `emscripten/emsdk:7.0.5` and `tools/check_release_assets.py` against `/stage/public`,
-copying only allowlisted shell files (`index.html`, `styles.css`, `shell.js`, `sources.js`,
-`archive_extractor.js`, `sources.toml.example`, plus any built `*.wasm` or `*.worker.js` files). No
-retail disc images or `sources.toml` are bundled.
+stage runs `emscripten/emsdk:7.0.5`, compiles `web/shell_main.c` with `emcc` against
+`--shell-file web/index.html` to produce `index.html`, `bof3-enhanced.js`, and `bof3-enhanced.wasm`
+(with `FS`, `IDBFS`, `ccall`, and `cwrap` exported), stages only allowlisted shell files
+(`styles.css`, `shell.js`, `sources.js`, `archive_extractor.js`, `sources.toml.example`), and runs
+`tools/check_release_assets.py` against `/stage/public`. No retail disc images or `sources.toml` are
+bundled.
 
 Server defaults in `web/static-web-server.toml`:
 
