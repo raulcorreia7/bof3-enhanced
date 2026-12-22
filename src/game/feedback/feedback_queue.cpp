@@ -26,27 +26,54 @@ void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
 
 void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uint8_t style)
 {
-    if (category > static_cast<uint8_t>(FB_CAT_MOD))
+    Bof3FeedbackEvent ev{};
+    ev.cue = cue;
+    ev.category = category;
+    ev.style = style;
+    ev.intensity = intensity;
+    ev.abi_version = FB_EVENT_ABI_VERSION;
+    ev.actor_slot = 0xFFU;
+    ev.boss_flag = (style & FB_FLAG_BOSS) != 0U ? 1U : 0U;
+    Bof3FeedbackPushRich(&ev);
+}
+
+void Bof3FeedbackPushRich(const Bof3FeedbackEvent* ev)
+{
+    if (ev == nullptr || ev->category > static_cast<uint8_t>(FB_CAT_MOD))
     {
         return;
     }
-    uint32_t bit = 1u << (uint32_t)category;
-    if ((s_enabled_mask & bit) == 0u)
+    const uint32_t bit = 1U << static_cast<uint32_t>(ev->category);
+    if ((s_enabled_mask & bit) == 0U)
     {
         return;
     }
-    if (intensity < 0.0f)
+    Bof3FeedbackEvent copy = *ev;
+    copy.abi_version = FB_EVENT_ABI_VERSION;
+    if (copy.intensity < 0.0F)
     {
-        intensity = 0.0f;
+        copy.intensity = 0.0F;
     }
-    else if (intensity > 1.0f)
+    else if (copy.intensity > 1.0F)
     {
-        intensity = 1.0f;
+        copy.intensity = 1.0F;
+    }
+    if (copy.damage_ratio < 0.0F)
+    {
+        copy.damage_ratio = 0.0F;
+    }
+    else if (copy.damage_ratio > 1.0F)
+    {
+        copy.damage_ratio = 1.0F;
+    }
+    if ((copy.style & FB_FLAG_BOSS) != 0U)
+    {
+        copy.boss_flag = 1U;
     }
 
     if (s_count == kFbQueueCap)
     {
-        if (category == FB_CAT_MENU_UI)
+        if (copy.category == FB_CAT_MENU_UI)
         {
             return;
         }
@@ -54,10 +81,7 @@ void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uin
         s_count--;
     }
 
-    s_queue[s_tail].cue = cue;
-    s_queue[s_tail].category = category;
-    s_queue[s_tail].style = style;
-    s_queue[s_tail].intensity = intensity;
+    s_queue[s_tail] = copy;
     s_tail = (s_tail + 1U) % kFbQueueCap;
     s_count++;
 }

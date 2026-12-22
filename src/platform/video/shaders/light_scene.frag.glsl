@@ -33,9 +33,13 @@ void main()
     vec3 base = texelFetch(scene, ivec2(srcRect.xy + vUv * srcRect.zw), 0).rgb;
     float luma = luma709(base);
     float peak = max3(material.rgb);
+    float chroma = peak - min(material.r, min(material.g, material.b));
     bool battle = (int(params.w) & 16) != 0;
-    // Only automatic light sources use the luminance threshold.
-    float emission = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
+    // Spectral/chroma-gated automatic light emission: rejects flat neutral white terrain
+    // while lifting warm flames, cool chrysm, and vivid elemental effects naturally.
+    float baseThresh = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
+    float chromaGate = battle ? 1.0 : mix(0.20, 1.0, smoothstep(0.08, 0.28, chroma));
+    float emission = baseThresh * chromaGate;
     if (weightedEmission(material.a))
         emission = peak > 0.0 ? 1.0 : 0.0;
     float opacity = 1.0 - smoothstep(0.012, params.x == 2.0 ? 0.095 : 0.16, luma);

@@ -28,6 +28,32 @@ inline constexpr std::uint32_t kFeedbackMaskAll = kFeedbackMaskCombat | kFeedbac
                                                   kFeedbackMaskMinigame | kFeedbackMaskMenuUI |
                                                   kFeedbackMaskMod;
 
+inline constexpr std::uint16_t kFeedbackEventAbiVersion = 2U;
+
+enum class FeedbackAbilityCategory : std::uint8_t
+{
+    Unknown = 0,
+    Physical = 1,
+    Offensive = 2,
+    Support = 3,
+    Status = 4,
+    Heal = 5,
+    Breath = 6,
+    Dragon = 7,
+};
+
+enum class FeedbackSurfaceType : std::uint8_t
+{
+    Unknown = 0,
+    Stone = 1,
+    Grass = 2,
+    Wood = 3,
+    Water = 4,
+    Sand = 5,
+    Metal = 6,
+    Snow = 7,
+};
+
 enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
 {
     // Core field/battle cues
@@ -103,6 +129,18 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
     UiMasterQuit,
     UiSort,
 
+    // Rich combat, field, and minigame cues (ABI v2)
+    ParryBlock,
+    Miss,
+    SpellImpact,
+    DragonRevert,
+    SuperComboStep,
+    FieldFootstep,
+    FieldDash,
+    DoorWarp,
+    CampInn,
+    FishingNibble,
+
     Count,
 };
 
@@ -137,6 +175,17 @@ struct FeedbackEvent
     FeedbackCategory category = FeedbackCategory::Combat;
     std::uint8_t style = 0U;
     float intensity = 1.0F;
+    std::uint16_t abi_version = kFeedbackEventAbiVersion;
+    std::uint16_t spell_id = 0U;
+    std::uint16_t element_mask = 0U;
+    FeedbackAbilityCategory ability_category = FeedbackAbilityCategory::Unknown;
+    std::uint8_t power = 0U;
+    std::uint8_t combo_step = 0U;
+    std::uint8_t actor_slot = 0xFFU;
+    FeedbackSurfaceType surface_type = FeedbackSurfaceType::Unknown;
+    bool aoe = false;
+    bool boss_flag = false;
+    float damage_ratio = 0.0F;
 };
 
 } // namespace machine

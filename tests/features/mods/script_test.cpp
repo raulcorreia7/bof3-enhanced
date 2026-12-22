@@ -340,4 +340,153 @@ TEST_CASE("mods script: full api.luau two-stage lifecycle and data:extend")
     CHECK(errors.empty());
     CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 42);
 }
+
+TEST_CASE("mods script: structured events, haptics, lighting, error isolation and budget")
+{
+    struct RecordingActions final : public IModActions
+    {
+        [[nodiscard]] bool LevelLocked(int) const override { return false; }
+
+        void SetLevelLocked(int, bool) override {}
+
+        void RestoreParty(int, int) override {}
+
+        void GrantItem(int, int, int) override {}
+
+        void Message(std::string_view) override {}
+
+        void Cue(std::string_view) override {}
+
+        void SetFlag(int, bool) override {}
+
+        [[nodiscard]] VictoryFacts Victory() const override { return {}; }
+
+        void Log(LogSeverity sev, std::string_view msg) override
+        {
+            if (sev == LogSeverity::Error)
+            {
+                errors.emplace_back(msg);
+            }
+        }
+
+        void HapticsPlay(std::string_view profile, float intensity) override
+        {
+            profiles.emplace_back(profile);
+            profile_scales.push_back(intensity);
+        }
+
+        void HapticsPlayEnvelope(const HapticEnvelopeSpec& spec) override
+        {
+            envelopes.push_back(spec);
+        }
+
+        std::uint32_t RenderTriggerImpulse(const RenderLightImpulseSpec& spec) override
+        {
+            impulses.push_back(spec);
+            return static_cast<std::uint32_t>(impulses.size());
+        }
+
+        std::vector<std::string> errors;
+        std::vector<std::string> profiles;
+        std::vector<float> profile_scales;
+        std::vector<HapticEnvelopeSpec> envelopes;
+        std::vector<RenderLightImpulseSpec> impulses;
+    };
+
+    RecordingActions actions;
+    Limits limits{};
+    limits.max_events_per_frame = 2U;
+    auto vm = Vm::Create(VmConfig{.limits = limits, .actions = &actions});
+    CHECK(vm.has_value());
+    if (!vm.has_value())
+    {
+        return;
+    }
+
+    const auto loaded = (*vm)->Load("sdk_events", R"(
+        assert(events ~= nil and haptics ~= nil and lighting ~= nil)
+
+        local seen = 0
+        local last_spell = 0
+        local last_elem = 0
+        local last_boss = false
+
+        local bad_handle = events.on("battle.spell_cast", function(ev)
+            error("intentional listener fault")
+        end)
+        local good_handle = events.on("battle.spell_cast", function(ev)
+            seen += 1
+            last_spell = ev.spell_id
+            last_elem = ev.element_mask
+            last_boss = ev.boss_flag
+            haptics.play("fire_crackle", 0.8)
+            haptics.play({
+                priority = 6,
+                cooldown_ms = 40,
+                duck_background = true,
+                keyframes = {
+                    { low = 0.7, high = 0.3, ms = 30 },
+                    { low = 0.2, high = 0.1, ms = 40 },
+                },
+            })
+            local id = lighting.pulse({ preset = "fire", x = 160, y = 120, scale = 1.25 })
+            assert(id > 0)
+        end)
+        assert(bad_handle > 0 and good_handle > bad_handle)
+
+        local removable = events.on("*", function(ev) end)
+        assert(events.off(removable) == true)
+        assert(events.off(removable) == false)
+
+        mods.storage.get_seen = function() return seen end
+        mods.storage.get_spell = function() return last_spell end
+        mods.storage.get_elem = function() return last_elem end
+        mods.storage.get_boss = function() return last_boss end
+    )");
+    if (!loaded.has_value())
+    {
+        CHECK_MESSAGE(loaded.has_value(), loaded.error());
+        return;
+    }
+    CHECK((*vm)->StructuredListenerCount() == 2U);
+
+    StructuredEvent ev{
+        .kind = "battle.spell_cast",
+        .cue = 0U,
+        .category = 0U,
+        .style = 1U,
+        .intensity = 0.9F,
+        .spell_id = 42U,
+        .element_mask = 0x04U,
+        .ability_category = 2U,
+        .power = 85U,
+        .combo_step = 3U,
+        .actor_slot = 0U,
+        .surface_type = 1U,
+        .aoe = true,
+        .boss_flag = true,
+        .damage_ratio = 0.5F,
+    };
+
+    (*vm)->BeginEventFrame();
+    CHECK((*vm)->DispatchStructuredEvent(ev) == 1U);
+    CHECK((*vm)->DispatchStructuredEvent(ev) == 1U);
+    // Third event hits per-frame budget of 2.
+    CHECK((*vm)->DispatchStructuredEvent(ev) == 0U);
+    CHECK(actions.errors.size() == 2U);
+    CHECK(actions.profiles.size() == 2U);
+    CHECK(actions.profiles[0] == "fire_crackle");
+    CHECK(actions.profile_scales[0] == doctest::Approx(0.8F));
+    CHECK(actions.envelopes.size() == 2U);
+    CHECK(actions.envelopes[0].keyframe_count == 2U);
+    CHECK(actions.envelopes[0].duck_background);
+    CHECK(actions.impulses.size() == 2U);
+    CHECK(actions.impulses[0].preset == "fire");
+    CHECK(actions.impulses[0].x == doctest::Approx(160.0F));
+    CHECK(actions.impulses[0].scale == doctest::Approx(1.25F));
+
+    // New frame resets the budget cleanly.
+    (*vm)->BeginEventFrame();
+    CHECK((*vm)->DispatchStructuredEvent(ev) == 1U);
+}
 } // namespace

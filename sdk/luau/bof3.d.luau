@@ -825,6 +825,78 @@ export type GameApi = {
     victory: () -> VictoryFacts,
 }
 
+export type StructuredEventData = {
+    kind: string,
+    cue: number,
+    category: number,
+    style: number,
+    intensity: number,
+    spell_id: number,
+    element_mask: number,
+    ability_category: number,
+    power: number,
+    combo_step: number,
+    actor_slot: number,
+    surface_type: number,
+    aoe: boolean,
+    boss_flag: boolean,
+    damage_ratio: number,
+}
+export type StructuredEventCallback = (event: StructuredEventData) -> ()
+
+export type EventsApi = {
+    on: (kind: string, callback: StructuredEventCallback) -> number,
+    off: (handle: number) -> boolean,
+}
+
+export type HapticKeyframe = {
+    low: number?,
+    high: number?,
+    trigger_left: number?,
+    trigger_right: number?,
+    shake_amp: number?,
+    ms: number?,
+    duration_ms: number?,
+}
+export type HapticKeyframeList = { HapticKeyframe }
+
+export type HapticEnvelopeSpec = {
+    priority: number?,
+    cooldown_ms: number?,
+    intensity: number?,
+    duck_background: boolean?,
+    keyframes: HapticKeyframeList,
+}
+
+export type HapticsApi = {
+    play: (profile_or_spec: string | HapticEnvelopeSpec, scale: number?) -> (),
+}
+
+export type LightingPulseSpec = {
+    preset: string?,
+    space: (string | number)?,
+    x: number?,
+    y: number?,
+    radius: number?,
+    intensity: number?,
+    peak_intensity: number?,
+    color: number?,
+    color_rgb: number?,
+    duration: number?,
+    duration_sec: number?,
+    attack: number?,
+    attack_sec: number?,
+    decay: number?,
+    decay_power: number?,
+    flicker_amp: number?,
+    flicker_hz: number?,
+    scale: number?,
+}
+
+export type LightingApi = {
+    pulse: (spec: LightingPulseSpec) -> number,
+}
+
 declare function require(path: string): unknown
 declare mods: ModsGlobal
 declare mod: ModGlobal
@@ -841,5 +913,8 @@ declare audio: AudioApi
 declare host: HostApi?
 declare console: ConsoleApi?
 declare render: RenderApi?
+declare events: EventsApi
+declare haptics: HapticsApi
+declare lighting: LightingApi
 declare internals: InternalsApi?
 declare mem: MemoryApi?
