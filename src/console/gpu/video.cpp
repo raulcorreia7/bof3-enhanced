@@ -1,7 +1,10 @@
 #include "console/gpu/video.h"
 
+#include "console/bus/address_space.h"
+
 #include <array>
 #include <cstdint>
+#include <limits>
 
 namespace psx
 {
@@ -53,5 +56,19 @@ void GpuRegisters::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, un
     cur_twin = static_cast<std::uint32_t>(mx) | (static_cast<std::uint32_t>(my) << kByteShift) |
                (static_cast<std::uint32_t>(ox) << kHalfWordShift) |
                (static_cast<std::uint32_t>(oy) << kTopByteShift);
+}
+
+const std::uint16_t* ResolveLoadImagePointer(const std::uint32_t* p) noexcept
+{
+    const auto raw_addr = reinterpret_cast<std::uintptr_t>(p);
+    if (raw_addr <= std::numeric_limits<std::uint32_t>::max())
+    {
+        const auto guest = static_cast<std::uint32_t>(raw_addr);
+        if (InRam(guest) || InScratchpad(guest))
+        {
+            return reinterpret_cast<const std::uint16_t*>(HostPointer(guest));
+        }
+    }
+    return reinterpret_cast<const std::uint16_t*>(p);
 }
 }

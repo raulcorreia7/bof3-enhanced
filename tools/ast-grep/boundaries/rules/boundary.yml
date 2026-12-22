@@ -20,7 +20,7 @@ id: sdl
 language: Cpp
 severity: info
 message: Check SDL use outside its backend.
-ignores: ['src/platform/audio/*.cpp', 'src/platform/input/*.cpp', 'src/platform/net/*.cpp', 'src/platform/video/*.cpp', 'src/platform/window/*.cpp', 'src/runtime/diagnostics/digest_log.cpp', 'src/platform/video/gpu_sdl3_internal.h']
+ignores: ['src/platform/audio/*.cpp', 'src/platform/input/*.cpp', 'src/platform/net/*.cpp', 'src/platform/video/*.cpp', 'src/platform/window/*.cpp', 'src/platform/classic/audio/*.cpp', 'src/platform/classic/input/*.cpp', 'src/platform/classic/video/*.cpp', 'src/platform/classic/window/*.cpp', 'src/platform/classic/video/gpu_sdl3_internal.h', 'src/runtime/diagnostics/digest_log.cpp', 'src/platform/video/gpu_sdl3_internal.h']
 rule:
   any:
     - any:
