@@ -117,19 +117,29 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
 }};
 
 constexpr int kPresetMsgSpeedNormal = 1;
+constexpr int kPresetMsgSpeedInstant = 0;
 constexpr int kPresetMsgSpeedFast = 2;
+constexpr int kPresetMsgSpeedTurbo = 4;
 constexpr int kPresetMultiplier1x = 1;
+constexpr int kPresetMultiplier5x = 5;
+constexpr int kPresetMultiplier100x = 100;
 constexpr int kPresetPercentOff = 0;
+constexpr int kPresetPercentHalf = 50;
 constexpr int kPresetPercentThreeQuarters = 75;
 constexpr int kPresetPercentDefault = 100;
 constexpr int kPresetPercentHigh = 150;
+constexpr int kPresetPercentDouble = 200;
 constexpr int kPresetRecoveryOff = 0;
 constexpr int kPresetRecoveryCleanse = 1;
+constexpr int kPresetRecoveryFull = 3;
 constexpr int kPresetFieldRegenOff = 0;
 constexpr int kPresetFieldRegenLight = 1;
+constexpr int kPresetFieldRegenStrong = 3;
 constexpr int kPresetFieldRegenLightPercent = 50;
+constexpr int kPresetFieldRegenStrongPercent = 200;
 constexpr int kPresetMasterPenaltyRetail = 0;
 constexpr int kPresetMasterPenaltyHalf = 1;
+constexpr int kPresetMasterPenaltyNone = 2;
 
 struct GameplayPresetSpec
 {
@@ -162,7 +172,7 @@ struct GameplayPresetSpec
     int turn_speed_scaling = kPresetPercentOff;
 };
 
-constexpr std::array<GameplayPresetSpec, 3> kGameplayPresets = {{
+constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     {
         .preset = GameplayPreset::Vanilla,
     },
@@ -185,12 +195,91 @@ constexpr std::array<GameplayPresetSpec, 3> kGameplayPresets = {{
         .turn_speed_scaling = kPresetPercentDefault,
     },
     {
+        .preset = GameplayPreset::Story,
+        .rng_mode = runtime::RngMode::Modern,
+        .message_speed = kPresetMsgSpeedInstant,
+        .fast_cd_load = true,
+        .fast_run = true,
+        .always_run = true,
+        .bench_exp_percent = kPresetPercentDefault,
+        .encounter_rate = kPresetPercentOff,
+        .no_random_encounters = true,
+        .post_battle_recovery = kPresetRecoveryFull,
+        .field_step_regen = kPresetFieldRegenStrong,
+        .field_step_regen_percent = kPresetFieldRegenStrongPercent,
+        .ap_cost_percent = kPresetPercentOff,
+        .dragon_ap_percent = kPresetPercentOff,
+        .shop_buy_percent = kPresetPercentHalf,
+        .shop_sell_percent = kPresetPercentHalf,
+        .master_penalty_mode = kPresetMasterPenaltyNone,
+        .free_skill_notes = true,
+        .magic_int_boost = true,
+        .battle_regen_percent = kPresetPercentDefault,
+        .healing_int_scaling = kPresetPercentDefault,
+        .skill_pwr_scaling = kPresetPercentDefault,
+        .crit_agi_scaling = kPresetPercentDefault,
+        .turn_speed_scaling = kPresetPercentDefault,
+    },
+    {
+        .preset = GameplayPreset::FastGrind,
+        .rng_mode = runtime::RngMode::Modern,
+        .message_speed = kPresetMsgSpeedTurbo,
+        .fast_cd_load = true,
+        .fast_run = true,
+        .always_run = true,
+        .zenny_multiplier = kPresetMultiplier5x,
+        .drop_rate_multiplier = kPresetMultiplier5x,
+        .bench_exp_percent = kPresetPercentDefault,
+        .encounter_rate = kPresetPercentDouble,
+        .post_battle_recovery = kPresetRecoveryFull,
+        .field_step_regen = kPresetFieldRegenStrong,
+        .field_step_regen_percent = kPresetFieldRegenStrongPercent,
+        .ap_cost_percent = kPresetPercentOff,
+        .dragon_ap_percent = kPresetPercentOff,
+        .master_penalty_mode = kPresetMasterPenaltyNone,
+        .free_skill_notes = true,
+        .magic_int_boost = true,
+        .battle_regen_percent = kPresetPercentDefault,
+        .healing_int_scaling = kPresetPercentDefault,
+        .skill_pwr_scaling = kPresetPercentDefault,
+        .crit_agi_scaling = kPresetPercentDefault,
+        .turn_speed_scaling = kPresetPercentDefault,
+    },
+    {
         .preset = GameplayPreset::Hardcore,
         .encounter_rate = kPresetPercentHigh,
         .ap_cost_percent = kPresetPercentHigh,
         .dragon_ap_percent = kPresetPercentHigh,
         .shop_buy_percent = kPresetPercentHigh,
         .shop_sell_percent = kPresetPercentThreeQuarters,
+    },
+    {
+        .preset = GameplayPreset::Sandbox,
+        .rng_mode = runtime::RngMode::Modern,
+        .message_speed = kPresetMsgSpeedInstant,
+        .fast_cd_load = true,
+        .fast_run = true,
+        .always_run = true,
+        .zenny_multiplier = kPresetMultiplier100x,
+        .drop_rate_multiplier = kPresetMultiplier100x,
+        .bench_exp_percent = kPresetPercentDefault,
+        .encounter_rate = kPresetPercentOff,
+        .no_random_encounters = true,
+        .post_battle_recovery = kPresetRecoveryFull,
+        .field_step_regen = kPresetFieldRegenStrong,
+        .field_step_regen_percent = kPresetFieldRegenStrongPercent,
+        .ap_cost_percent = kPresetPercentOff,
+        .dragon_ap_percent = kPresetPercentOff,
+        .shop_buy_percent = kPresetPercentOff,
+        .shop_sell_percent = kPresetPercentOff,
+        .master_penalty_mode = kPresetMasterPenaltyNone,
+        .free_skill_notes = true,
+        .magic_int_boost = true,
+        .battle_regen_percent = kPresetPercentDefault,
+        .healing_int_scaling = kPresetPercentDefault,
+        .skill_pwr_scaling = kPresetPercentDefault,
+        .crit_agi_scaling = kPresetPercentDefault,
+        .turn_speed_scaling = kPresetPercentDefault,
     },
 }};
 

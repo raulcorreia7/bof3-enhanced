@@ -59,6 +59,9 @@ struct Row
     int min = 0;
     int max = 1;
     int step = 1;
+    bool has_hard_bounds = false;
+    int hard_min = 0;
+    int hard_max = 1;
     bool slider = false;
     bool toggle = false;
     bool expanded = false;
@@ -87,6 +90,16 @@ struct Row
     }
 
     [[nodiscard]] bool IsLink() const noexcept { return kind == Kind::Link || !link_page.empty(); }
+
+    [[nodiscard]] constexpr int HardMin() const noexcept
+    {
+        return has_hard_bounds ? hard_min : min;
+    }
+
+    [[nodiscard]] constexpr int HardMax() const noexcept
+    {
+        return has_hard_bounds ? hard_max : max;
+    }
 
     [[nodiscard]] std::string_view StableID() const noexcept
     {

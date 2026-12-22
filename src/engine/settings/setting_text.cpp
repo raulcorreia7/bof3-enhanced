@@ -64,6 +64,17 @@ namespace
     return {};
 }
 
+[[nodiscard]] std::string FormatChoiceSettingValue(const SettingSpec& spec,
+                                                   const Settings& settings)
+{
+    const int val = spec.get_int(settings);
+    if (spec.has_hard_int_bounds && MatchSettingChoiceIntValue(spec, val) < 0)
+    {
+        return std::to_string(val);
+    }
+    return std::string(ChoiceConfigName(spec, val));
+}
+
 std::string FormatSettingValue(const Settings& settings, std::string_view id)
 {
     const SettingSpec* spec = FindSetting(id);
@@ -77,7 +88,7 @@ std::string FormatSettingValue(const Settings& settings, std::string_view id)
     }
     if (spec->type == SettingType::Choice && spec->get_int != nullptr)
     {
-        return std::string(ChoiceConfigName(*spec, spec->get_int(settings)));
+        return FormatChoiceSettingValue(*spec, settings);
     }
     if (spec->type == SettingType::IntRange || spec->type == SettingType::FloatRange)
     {

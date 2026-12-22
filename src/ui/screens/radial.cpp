@@ -25,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <numbers>
 #include <span>
@@ -868,13 +869,21 @@ void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int directio
         return;
     }
     const int current = row.get();
-    const int steps = row.max - row.min + 1;
+    const std::int64_t min_v = row.slider ? row.HardMin() : row.min;
+    const std::int64_t max_v = row.slider ? row.HardMax() : row.max;
+    const std::int64_t steps = max_v - min_v + 1;
     if (steps <= 0)
     {
         return;
     }
-    const int next = row.slider ? core::Clamp(current + (direction * row.step), row.min, row.max)
-                                : row.min + core::PosMod(current - row.min + direction, steps);
+    const std::int64_t step = std::max<std::int64_t>(1, row.step);
+    const std::int64_t next64 =
+        row.slider
+            ? core::Clamp<std::int64_t>(static_cast<std::int64_t>(current) +
+                                            (static_cast<std::int64_t>(direction) * step),
+                                        min_v, max_v)
+            : min_v + core::PosMod(static_cast<std::int64_t>(current) - min_v + direction, steps);
+    const int next = static_cast<int>(next64);
     if (next == current)
     {
         return;

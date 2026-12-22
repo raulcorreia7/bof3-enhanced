@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -107,6 +108,9 @@ struct SettingSpec
     int int_min = 0;
     int int_max = 0;
     int int_step = 1;
+    bool has_hard_int_bounds = false;
+    std::int64_t hard_int_min = 0;
+    std::int64_t hard_int_max = 0;
     float float_min = 0.0F;
     float float_max = 1.0F;
     float float_step = kDefaultFloatStep;
@@ -125,6 +129,16 @@ struct SettingSpec
     void (*set_string_list)(Settings&, std::vector<std::string>) = nullptr;
     int (*normalize_int)(std::int64_t) = nullptr;
 };
+
+[[nodiscard]] constexpr std::int64_t SettingHardIntMin(const SettingSpec& spec) noexcept
+{
+    return spec.has_hard_int_bounds ? spec.hard_int_min : static_cast<std::int64_t>(spec.int_min);
+}
+
+[[nodiscard]] constexpr std::int64_t SettingHardIntMax(const SettingSpec& spec) noexcept
+{
+    return spec.has_hard_int_bounds ? spec.hard_int_max : static_cast<std::int64_t>(spec.int_max);
+}
 
 [[nodiscard]] std::span<const SettingSpec> SettingsTable() noexcept;
 
@@ -153,8 +167,11 @@ enum class GameplayPreset : std::uint8_t
 {
     Vanilla = 0,
     Modern = 1,
-    Hardcore = 2,
-    Custom = 3,
+    Story = 2,
+    FastGrind = 3,
+    Hardcore = 4,
+    Sandbox = 5,
+    Custom = 6,
 };
 
 struct HardwareProfile
@@ -178,6 +195,17 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept;
 void ApplyGameplayPreset(Settings& settings, int preset) noexcept;
 
 [[nodiscard]] int DetectGameplayPreset(const Settings& settings) noexcept;
+
+bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Settings& settings,
+                    std::string* error_out = nullptr);
+
+bool LoadPresetFile(const std::filesystem::path& file, Settings& settings,
+                    std::string* error_out = nullptr);
+
+bool LoadPresetFromDirectory(const std::filesystem::path& presets_dir, std::string_view name,
+                             Settings& settings, std::string* error_out = nullptr);
+
+[[nodiscard]] std::vector<std::string> ListCustomPresets(const std::filesystem::path& presets_dir);
 
 void ApplyVanillaSettings(Settings& settings) noexcept;
 

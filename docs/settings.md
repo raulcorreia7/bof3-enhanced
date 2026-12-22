@@ -37,28 +37,38 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset       | TOML value | Behavior                                                                                                                 |
-| ------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Vanilla**  | `vanilla`  | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                   |
-| **Modern**   | `modern`   | Modern RNG, 2x message speed, fast CD load, fast/auto run at 150% speed, light recovery, half master penalties, scaling. |
-| **Hardcore** | `hardcore` | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                        |
-| **Custom**   | `custom`   | Manual gameplay settings that do not match a preset.                                                                     |
+| Preset         | TOML value   | Behavior                                                                                                                 |
+| -------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| **Vanilla**    | `vanilla`    | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                   |
+| **Modern**     | `modern`     | Modern RNG, 2x message speed, fast CD load, fast/auto run at 150% speed, light recovery, half master penalties, scaling. |
+| **Story**      | `story`      | Modern RNG, instant text, no random encounters, full recovery, free AP, 50% shops, no master penalties, scaling.         |
+| **Fast Grind** | `fast_grind` | Modern RNG, 4x text, 5x zenny/drops, 100% bench EXP, 200% encounters, full recovery, free AP, no master penalties.       |
+| **Hardcore**   | `hardcore`   | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                        |
+| **Sandbox**    | `sandbox`    | Modern RNG, instant text, 100x zenny/drops, 100% bench EXP, no random encounters, free AP, free shops, full recovery.    |
+| **Custom**     | `custom`     | Manual gameplay settings that do not match a preset.                                                                     |
+
+Custom `schema = 1` presets can also live in `presets/<name>.toml` files or inline under
+`[presets.<name>]` in `bof3.toml`. Both reuse the canonical settings table and accept any value
+within each setting's hard numeric bounds (outside the ergonomic UI slider range).
+
+UI sliders show comfortable ranges for gamepad navigation, while TOML, `--set`, the Dev Console,
+Luau scripts, and direct UI stepping preserve arbitrary values inside each setting's overflow-safe
+hard bounds without clamping them back down on focus or save.
 
 Area scaling and Leveling Speed are independent of the presets: switching presets leaves them as
-configured. **Leveling Speed defaults to 150%** (10%-10000%; 100% is retail, and values below 100%
-are supported) and **Monster Level Scaling (Area) defaults to Close** (`P - 1`, slightly favoring
-the party). Only `--vanilla` or Hardcore achievements force both back to neutral (Leveling 100%,
-Monster Off).
+configured. **Leveling Speed defaults to 150%** (0% to 1000000%; 0% gives no EXP, 100% is retail)
+and **Monster Level Scaling (Area) defaults to Close** (`P - 1`, slightly favoring the party). Only
+`--vanilla` or Hardcore achievements force both back to neutral (Leveling 100%, Monster Off).
 
-| Scaling mode | Target level relative to party average `P`            |
-| ------------ | ----------------------------------------------------- |
-| Off          | Native level `L0` unchanged                           |
-| Under        | `P - 2`                                               |
-| Close        | `P - 1` (default)                                     |
-| Equal        | `P`                                                   |
-| Over         | `P + 2`                                               |
-| Hard         | `P + 4`                                               |
-| Custom       | `P + offset` (`-999..+999`) or exact target `1..9999` |
+| Scaling mode | Target level relative to party average `P`                       |
+| ------------ | ---------------------------------------------------------------- |
+| Off          | Native level `L0` unchanged                                      |
+| Under        | `P - 2`                                                          |
+| Close        | `P - 1` (default)                                                |
+| Equal        | `P`                                                              |
+| Over         | `P + 2`                                                          |
+| Hard         | `P + 4`                                                          |
+| Custom       | `P + offset` (`-1000000..+1000000`) or exact target `1..1000000` |
 
 Scaling is **bidirectional**: enemies scale both **up** and **down** to `L = clamp(target, 1, 9999)`
 (never forced above their native level), while positive stats and rewards clamp to at least `1`.
@@ -70,7 +80,7 @@ Scaling is **bidirectional**: enemies scale both **up** and **down** to `L = cla
 | Agility                 | `round_half_up(v * (L / L0)^0.55)`                         | 32767                                     |
 | Enemy EXP               | `round_half_up(exp * (L / L0)^2 * 1.10)`                   | 65535                                     |
 | Enemy Zenny             | `round_half_up(zenny * (L / L0)^1.60 * 1.10)`              | 65535                                     |
-| Leveling Speed          | `round_half_up(exp * leveling_speed / 100)` once per share | 10%-10000%; 2,000,000,000 ceiling         |
+| Leveling Speed          | `round_half_up(exp * leveling_speed / 100)` once per share | 0% to 1000000%; 2,000,000,000 ceiling     |
 
 **Research and formula rationale:** RPG scaling sources converge on banding enemies near the party
 rather than 1:1 rubber-banding: FFVIII uses roughly ±20% around party level, NetHack closes only a
@@ -88,16 +98,16 @@ sentinel and cap scaled values at `65534`.
 
 All combat scaling options (`magic_int_scaling`/`magic_int_boost`, `battle_regen_percent`,
 `healing_int_scaling`, `skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) accept
-both **negative and positive** percentages (`-1000%` to `+1000%`), apply symmetrically to both the
-party (`0..2`) and enemies (`3..10`) with soft caps past high stat thresholds (no artificial bonus
-or penalty caps beyond true ABI limits), and grant the party a consistent **+10% edge** (ramping
-`0→10%` with `|percent|` across `0-100%`, capped at `+10%` beyond `100%`). Negative
+both **negative and positive** percentages (`-1000000%` to `+1000000%`), apply symmetrically to both
+the party (`0..2`) and enemies (`3..10`) with soft caps past high stat thresholds (no artificial
+bonus or penalty caps beyond true ABI limits), and grant the party a consistent **+10% edge**
+(ramping `0→10%` with `|percent|` across `0% to 100%`, capped at `+10%` beyond `100%`). Negative
 `battle_regen_percent` and `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`,
 AP stops at `0`; party takes 10% less combat drain and Peco an extra 10% less). `HOOK_CRIT_CHANCE`
 applies the agility critical curve to both party (`0..2`) and enemy (`3..10`) slots whenever invoked
 by battle hooks, preserving the exact retail `RANDOM_MASK(1)` path when unmodified. Field movement
-speed (`qol.fast_run_speed`) spans `15%-400%` for **both walking and running** using an exact
-harmonic Bresenham cadence over `g_RouteSpeedScale[1..5]`.
+speed (`qol.fast_run_speed`) spans `1% to 10000%` for **both walking and running** using an
+overflow-safe harmonic Bresenham cadence over `g_RouteSpeedScale[1..5]`.
 
 At the default **Close** mode, a native L4 enemy (HP 10, power 15, agility 5, EXP 2) facing a
 level-20 party loads as L19 with HP 48, power 71, defense 48, agility 12, intelligence 5 and EXP 50
@@ -508,6 +518,7 @@ change.
 look_preset = "vanilla"  # Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)
 vsync = "off"  # Vertical sync (auto, off, or on). Auto matches the display refresh; On forces driver vsync.
 frame_limit = "vsync"  # Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change game speed; driver VSync or the display can still limit frames.
+battle_occlusion_reveal = "silhouette"  # Reveal battle combatants behind foreground pillars, trees, or walls (off, silhouette, or translucent).
 opening_movie = "auto"  # Choose the opening movie tier when an optional 60fps pack is installed via Browse Mods; falls back to the disc movie otherwise
 
 [display.window]
@@ -526,8 +537,7 @@ texture_scale = "off"  # Upscale sprites and textures with MMPX (off, 2x, 4x, 8x
 aa = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
 texture_policy = "all"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
 precise_geometry = false  # Keep fractional vertex positions and perspective-correct textures above 1x.
-motion_interpolation = "off"  # Smooth compatible 3D field geometry and camera motion between 30 Hz frames (off, standard, smooth, or fluid) for 60 to 360+ Hz VRR displays. Uses hard cuts at discontinuity epochs and keeps 2D HUD crisp and game timing unchanged.
-battle_occlusion_reveal = "silhouette"  # Reveal battle combatants behind foreground pillars, trees, or walls (off, silhouette, or translucent). Disabled under --vanilla.
+motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
 
 [display.filters]
 output_filter = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
@@ -592,7 +602,7 @@ pause_on_focus_loss = false  # Pause simulation when the window loses focus
 fast_forward_audio = "time_stretch"  # Audio while fast-forwarding: time stretch keeps pitch, pitch shift follows speed, mute fades to silence
 
 [gameplay.speed]
-fast_forward_speed = 4  # Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)
+fast_forward_speed = 4  # Fast-forward speed multiplier (0 for uncapped, or 1-10000 exact; quick presets: 2, 3, 4, 8, 16, 32, 0)
 fast_forward_mode = "hold"  # Fast-forward activation mode (hold or toggle)
 fast_cd_load = false  # Accelerate non-streaming CD loads within the game's sector buffer limit ([qol] fast_cd_load)
 battle_fast_forward = false  # Speed up simulation automatically while in battle
@@ -603,13 +613,13 @@ async_texture_decode = true  # Decode mod replacement textures off-thread into a
 [gameplay.qol]
 master_alert = false  # Show a notice when a party member can learn a skill from their master
 fast_run = false  # Run faster on the field and world map using the configured Fast Run speed
-fast_run_speed = 150  # Field walking and running speed (15%-400%, default 150%; exact harmonic cadence)
+fast_run_speed = 150  # Field walking and running speed (1%-10000%, default 150%; exact harmonic cadence)
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
-fairy_speed = 1  # Fairy Village progression ticks per battle (1x is retail, up to 100x)
-mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, hardcore, or custom)
+fairy_speed = 1  # Fairy Village progression ticks per battle (0-100000x; 0 = off, 1x is retail)
+mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, story, fast_grind, hardcore, sandbox, or custom)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
-message_speed = "1"  # Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)
+message_speed = "1"  # Dialogue reveal speed (0/instant, or 1-1000x; quick presets: 1, 2, 4, instant)
 intro_fade = false  # Smoothly fade in the first frame on launch
 skip_logo = false  # Skip the startup publisher logo movie
 quick_title = true  # Shorten the loading pause after the logo without skipping the movie
@@ -620,31 +630,31 @@ fix_desert_notes = false  # Correct two wrong turns in the written desert route
 fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
 
 [cheats.rewards]
-leveling_speed = 150  # Global EXP multiplier for all rewards (10%-10000%, default 150%; 100% is retail)
-zenny_multiplier = 1  # Battle zenny reward multiplier
-drop_rate_multiplier = 1  # Battle item drop rate multiplier
-item_multiplier = 1  # Multiplier applied to received item quantities
-bench_exp_percent = 0  # Share of battle EXP that benched party members earn (0%-1000%)
+leveling_speed = 150  # Global EXP multiplier for all rewards (0%-1000000%, default 150%; 0% = none, 100% is retail)
+zenny_multiplier = 1  # Battle zenny reward multiplier (0-1000000x; 0 = none)
+drop_rate_multiplier = 1  # Battle item drop rate multiplier (0-1000000x; 0 = none)
+item_multiplier = 1  # Multiplier applied to received item quantities (0-1000000x; 0 = none)
+bench_exp_percent = 0  # Share of battle EXP that benched party members earn (0%-1000000%)
 
 [cheats.battle]
 uncapped_damage = false  # Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level (999 -> 9999) limits via HOOK_CAP
-magic_int_boost = false  # Scale offensive magic and dragon damage for party and enemies with soft-capped Intelligence (preset toggle; use Magic INT Scaling for -1000% to +1000%)
+magic_int_boost = false  # Scale offensive magic and dragon damage for party and enemies with soft-capped Intelligence (preset toggle; use Magic INT Scaling for -1000000% to +1000000%)
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
 post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
-battle_regen_percent = 0  # End-of-round HP/AP regen or drain for party and enemies (-1000% to +1000%, 0% off; HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, party +10% edge, Peco extra +10%)
-ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-1000%, default 100%; 0% free, 255 AP cap)
-dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-1000%, default 100%; 0% free, 255 AP cap)
+battle_regen_percent = 0  # End-of-round HP/AP regen or drain for party and enemies (-1000000% to +1000000%, 0% off; HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, party +10% edge, Peco extra +10%)
+ap_cost_percent = 100  # Ability AP cost in percent of retail (0%-1000000%, default 100%; 0% free, 255 AP cap)
+dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (0%-1000000%, default 100%; 0% free, 255 AP cap)
 rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)
 
 [cheats.scaling]
-magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with soft-capped Intelligence (-1000% to +1000%, 0% follows toggle; uncapped curve, party +10% edge)
-healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with soft-capped Intelligence (-1000% to +1000%, 0% off; uncapped curve, party +10% edge)
-skill_pwr_scaling = 0  # Scale physical attacks, skills and breath for party and enemies with soft-capped Power+Agility/2 (-1000% to +1000%, 0% off; uncapped curve, party +10% edge)
-crit_agi_scaling = 0  # Adjust critical and reprisal chance with soft-capped Agility for party and enemies (-1000% to +1000%, 0% off; clamped 0-100%, party +10% edge)
-turn_speed_scaling = 0  # Scale turn-order priority for party and enemies with soft-capped Agility (-1000% to +1000%, 0% off; s16 max 32767, party +10% edge)
+magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with soft-capped Intelligence (-1000000% to +1000000%, 0% follows toggle; uncapped curve, party +10% edge)
+healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with soft-capped Intelligence (-1000000% to +1000000%, 0% off; uncapped curve, party +10% edge)
+skill_pwr_scaling = 0  # Scale physical attacks, skills and breath for party and enemies with soft-capped Power+Agility/2 (-1000000% to +1000000%, 0% off; uncapped curve, party +10% edge)
+crit_agi_scaling = 0  # Adjust critical and reprisal chance with soft-capped Agility for party and enemies (-1000000% to +1000000%, 0% off; clamped 0-100%, party +10% edge)
+turn_speed_scaling = 0  # Scale turn-order priority for party and enemies with soft-capped Agility (-1000000% to +1000000%, 0% off; s16 max 32767, party +10% edge)
 monster_level_scaling = "close"  # Scale area enemies up or down to a party-level band or custom offset/target (off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny
-monster_level_offset = -1  # Relative enemy level offset from party average (-999 to +999; editing switches preset to custom when scaling is active)
-monster_level_target = 0  # Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches preset to custom when scaling is active)
+monster_level_offset = -1  # Relative enemy level offset from party average (-1000000 to +1000000; editing switches preset to custom when scaling is active)
+monster_level_target = 0  # Fixed enemy target level (0 = use offset, 1-1000000 = force level capped at runtime ceiling; switches preset to custom when scaling is active)
 
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
@@ -656,15 +666,15 @@ master_level_mode = "retail"  # Levels needed per master lesson (retail, half, o
 
 [cheats.exploration]
 no_random_encounters = false  # Disable random battles on the field and world map
-encounter_rate = 100  # Random battle frequency in percent of retail (0%-1000%, default 100%; 0% off)
+encounter_rate = 100  # Random battle frequency in percent of retail (0%-1000000%, default 100%; 0% off)
 field_step_regen = "off"  # HP and AP regen/drain preset while walking (off, light 50%, medium 100%, strong 200%, custom)
-field_step_regen_percent = 0  # Exact HP and AP regen/drain rate while walking (-1000% drain to +1000% regen; non-lethal HP floor 1, AP floor 0)
-shop_buy_percent = 100  # Shop buying price multiplier (1%-1000%, default 100%; cheaper or pricier)
-shop_sell_percent = 100  # Shop selling price multiplier (1%-1000%, default 100%; lower or higher)
+field_step_regen_percent = 0  # Exact HP and AP regen/drain rate while walking (-1000000% drain to +1000000% regen; non-lethal HP floor 1, AP floor 0)
+shop_buy_percent = 100  # Shop buying price multiplier (0%-1000000%, default 100%; 0% = free)
+shop_sell_percent = 100  # Shop selling price multiplier (0%-1000000%, default 100%; 0% = 0 sell)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)
 
 [cheats.minigames]
-fish_multiplier = 1  # Multiplier applied to caught fish quantities (1x-1000x, capped by 99 stack)
+fish_multiplier = 1  # Multiplier applied to caught fish quantities (0-1000000x; 0 = none, 99 stack)
 keep_fishing_lure = false  # Keep your equipped lure if the fishing line snaps
 fishing_tension_mode = "retail"  # Line tension before it snaps (retail, forgiving, relaxed, no snap)
 
@@ -679,13 +689,6 @@ vibration_ui = true  # Subtle controller ticks for menu cursors, confirms, error
 screen_shake = 0  # Subtle visual micro-shake on heavy impacts (0 disables)
 turbo_confirm = false  # Rapid-fire confirm button while held
 
-[controls.touch]
-touch_opacity = 65  # Opacity of on-screen virtual touch controls (15%-100%)
-touch_scale = 100  # Size multiplier for on-screen virtual touch controls (75%-135%)
-touch_layout = "standard"  # Spacing preset for on-screen touch controls (compact, standard, spread)
-touch_stick_mode = "dpad"  # Switch between 8-way virtual D-Pad and Analog Stick (dpad, analog)
-touch_haptics = true  # Short tactile pulse when pressing on-screen virtual controls
-
 [controls.prompts]
 glyph_style = "auto"  # Button icons in prompts. Auto matches the connected controller.
 
@@ -696,6 +699,13 @@ slot_3 = "pause"  # Command assigned to radial menu wedge 3 (South-East)
 slot_4 = "fast_forward"  # Command assigned to radial menu wedge 4 (South)
 slot_5 = "fast_story"  # Command assigned to radial menu wedge 5 (South-West)
 slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)
+
+[controls.touch]
+touch_opacity = 65  # Opacity of on-screen virtual touch controls (15%-100%)
+touch_scale = 100  # Size multiplier for on-screen virtual touch controls (75%-135%)
+touch_layout = "standard"  # Spacing preset for on-screen touch controls (Compact, Standard, Spread)
+touch_stick_mode = "dpad"  # Switch between 8-way virtual D-Pad and Analog Stick
+touch_haptics = true  # Short tactile pulse when pressing on-screen virtual controls
 
 [mods]
 allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load

@@ -54,6 +54,7 @@ extern "C"
         uint8_t uncapped_damage;
         uint8_t magic_int_boost;
         uint8_t desert_compass;
+        uint8_t explicit_zeros;
         uint32_t level_lock;
     } RewardOptions;
 

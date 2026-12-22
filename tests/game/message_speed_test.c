@@ -1176,6 +1176,77 @@ static int TestAreaScaling(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_REWARD_EXP, 3, SOURCE_BATTLE) == 3);
 
+    // Explicit zero values and extreme 1,000,000 bounds must never divide by zero or overflow.
+    options = (RewardOptions){
+        .leveling_speed = 0,
+        .zenny_multiplier = 0,
+        .drop_rate_multiplier = 0,
+        .item_multiplier = 0,
+        .fish_multiplier = 0,
+        .encounter_rate_percent = 0,
+        .bench_exp_percent = 0,
+        .ap_cost_percent = 0,
+        .dragon_ap_percent = 0,
+        .shop_buy_percent = 0,
+        .shop_sell_percent = 0,
+        .fairy_speed = 0,
+        .explicit_zeros = 1,
+    };
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_REWARD_EXP, 100, SOURCE_BATTLE) == 0);
+    CHECK(Filter(HOOK_REWARD_ZENNY, 100, SOURCE_BATTLE) == 0);
+    CHECK(Filter(HOOK_DROP_CHANCE, 100, 0, 0) == 0);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 5, SOURCE_CHEST, ITEM_CATEGORY_ITEM, 3) == 0);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 5, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 3) == 0);
+    CHECK(Filter(HOOK_AP_COST, 20) == 0);
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 20) == 0);
+    CHECK(Filter(HOOK_PRICE_BUY, 500) == 0);
+    CHECK(Filter(HOOK_PRICE_SELL, 250) == 0);
+    s_fairy_ticks = 0;
+    CHECK(Event(HOOK_FAIRY_TICK) == 0 && s_fairy_ticks == 0);
+
+    options.leveling_speed = 1000000;
+    options.zenny_multiplier = 1000000;
+    options.drop_rate_multiplier = 1000000;
+    options.item_multiplier = 1000000;
+    options.fish_multiplier = 1000000;
+    options.encounter_rate_percent = 1000000;
+    options.bench_exp_percent = 1000000;
+    options.ap_cost_percent = 1000000;
+    options.dragon_ap_percent = 1000000;
+    options.shop_buy_percent = 1000000;
+    options.shop_sell_percent = 1000000;
+    options.battle_regen_percent = -1000000;
+    options.magic_int_scaling = -1000000;
+    options.healing_int_scaling = 1000000;
+    options.skill_pwr_scaling = 1000000;
+    options.crit_agi_scaling = 1000000;
+    options.turn_speed_scaling = 1000000;
+    options.monster_level_scaling = 6;
+    options.monster_level_offset = -1000000;
+    options.monster_level_target = 0;
+    options.field_step_regen = 4;
+    options.field_step_regen_percent = -1000000;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_REWARD_EXP, 10000, SOURCE_BATTLE) == 100000000);
+    CHECK(Filter(HOOK_REWARD_EXP, 1000000, SOURCE_BATTLE) == 2000000000);
+    CHECK(Filter(HOOK_REWARD_ZENNY, 10000, SOURCE_BATTLE) == 2000000000);
+    CHECK(Filter(HOOK_DROP_CHANCE, 1, 0, 0) == 255);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_CHEST, ITEM_CATEGORY_ITEM, 3) == 99);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_FISHING, ITEM_CATEGORY_ITEM, 3) == 99);
+    CHECK(Filter(HOOK_ENCOUNTER, 100) == 1);
+    CHECK(Filter(HOOK_AP_COST, 10) == 255);
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 10) == 255);
+    CHECK(Filter(HOOK_PRICE_BUY, 500000) == 2000000000);
+    CHECK(Filter(HOOK_PRICE_SELL, 500000) == 2000000000);
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 0, 0, 1) == 1);
+    g_Game.members[0].chr.stats.max_hp = 100;
+    g_Game.members[0].chr.hp = 50;
+    g_Game.members[0].chr.stats.defense = 100;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 49);
+    g_Game.members[0].chr.stats.agility = 100;
+    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 100);
+
     Rewards_ResetRuntime();
     return 0;
 }
