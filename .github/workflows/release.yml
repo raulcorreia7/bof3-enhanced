@@ -314,6 +314,11 @@ jobs:
           compgen -G "dist/bof3-enhanced-x86_64-*.apk" >/dev/null || {
             echo "Missing Android x86_64 APK" >&2; exit 1
           }
+          if compgen -G "dist/*opening-60fps*.pk4" >/dev/null || compgen -G "dist/*opening-*.mpg" >/dev/null; then
+            echo "Forbidden optional opening movie asset found in release dist/" >&2
+            exit 1
+          fi
+          python3 tools/check_release_assets.py dist/*.tar.gz dist/*.zip dist/*.apk
       - name: Checksums
         working-directory: dist
         run: |
