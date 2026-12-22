@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-namespace frontend
+namespace platform
 {
 
 using SharedFunction = void (*)();

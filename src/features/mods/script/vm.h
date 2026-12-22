@@ -23,7 +23,7 @@ namespace modding
 
 inline constexpr std::string_view kInternalsCapability = "internals";
 inline constexpr std::string_view kUnrestrictedCapability = "unrestricted";
-inline constexpr int kApiVersion = 1;
+inline constexpr int kAPIVersion = 1;
 
 struct Limits
 {
@@ -288,7 +288,7 @@ struct RenderDynamicLightSpec
     bool enabled = true;
 };
 
-struct RenderVramLightRuleSpec
+struct RenderVRAMLightRuleSpec
 {
     std::uint32_t id = 0U;
     std::uint16_t page = 0U;
@@ -463,12 +463,12 @@ public:
 
     virtual void RenderClearLights() {}
 
-    virtual std::uint32_t RenderAddVramLightRule(const RenderVramLightRuleSpec& /*rule*/)
+    virtual std::uint32_t RenderAddVRAMLightRule(const RenderVRAMLightRuleSpec& /*rule*/)
     {
         return 0U;
     }
 
-    virtual void RenderClearVramLightRules() {}
+    virtual void RenderClearVRAMLightRules() {}
 
     virtual void RenderSetMaterialProfile(std::string_view /*key*/,
                                           const RenderMaterialSpec& /*mat*/)

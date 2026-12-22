@@ -31,7 +31,7 @@ struct TriggerCall
     std::uint32_t ms = 0U;
 };
 
-class SpyFeedbackSink final : public engine::IFeedbackSink
+class SpyFeedbackSink final : public runtime::IFeedbackSink
 {
 public:
     bool SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept override
@@ -74,12 +74,12 @@ public:
     int stops = 0;
 };
 
-machine::FeedbackEvent MakeEvent(machine::FeedbackCueId cue, float intensity = 1.0F,
+runtime::FeedbackEvent MakeEvent(runtime::FeedbackCueID cue, float intensity = 1.0F,
                                  std::uint8_t style = 0U)
 {
-    return machine::FeedbackEvent{
+    return runtime::FeedbackEvent{
         .cue = cue,
-        .category = engine::GetFeedbackPattern(cue).category,
+        .category = runtime::GetFeedbackPattern(cue).category,
         .style = style,
         .intensity = intensity,
     };
@@ -90,19 +90,19 @@ machine::FeedbackEvent MakeEvent(machine::FeedbackCueId cue, float intensity = 1
 TEST_CASE("feedback priority and preemption")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiCursorMove), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UICursorMove), 100U));
     CHECK(mixer.ActivePriority() == 1U);
     CHECK(sink.motors.size() == 1U);
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::PartyKO), 105U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::PartyKO), 105U));
     CHECK(mixer.ActivePriority() == 7U);
     CHECK(sink.motors.size() == 2U);
 
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiCursorMove), 160U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UICursorMove), 160U));
     CHECK(mixer.ActivePriority() == 7U);
     CHECK(sink.motors.size() >= 2U);
 
@@ -114,14 +114,14 @@ TEST_CASE("feedback priority and preemption")
 TEST_CASE("feedback cooldown and rate limiting")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     int accepted = 0;
     for (std::uint64_t t = 0U; t <= 20U; t += 2U)
     {
-        if (mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiCursorMove), t))
+        if (mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UICursorMove), t))
         {
             ++accepted;
         }
@@ -132,20 +132,20 @@ TEST_CASE("feedback cooldown and rate limiting")
 
     mixer.Step(25U);
     CHECK(!mixer.IsActive());
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiCursorMove), 30U));
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiCursorMove), 50U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UICursorMove), 30U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UICursorMove), 50U));
     CHECK(sink.motors.size() == 2U);
 }
 
 TEST_CASE("feedback multi-step envelopes and shake decay")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
 
     // DragonShift: 70ms attack -> 140ms sustain -> 70ms release -> stop at 280ms.
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::DragonShift), 1000U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::DragonShift), 1000U));
     CHECK(sink.motors.size() == 1U);
     CHECK(sink.motors[0].ms == 70U);
     CHECK((sink.last_shake.first != 0.0F || sink.last_shake.second != 0.0F));
@@ -166,7 +166,7 @@ TEST_CASE("feedback multi-step envelopes and shake decay")
 
     // UiError: 40ms -> 30ms silent -> 50ms -> stop at 120ms.
     sink.Clear();
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiError), 2000U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UIError), 2000U));
     CHECK(sink.motors.size() == 1U);
     mixer.Step(2040U);
     CHECK(sink.motors.size() == 2U);
@@ -185,22 +185,22 @@ TEST_CASE("feedback multi-step envelopes and shake decay")
 TEST_CASE("feedback category gating and scaling")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
 
-    mixer.Configure(engine::FeedbackSettings{
+    mixer.Configure(runtime::FeedbackSettings{
         .master_strength = 50,
         .screen_shake = 0,
         .combat = true,
         .field = true,
         .menu_ui = false,
     });
-    CHECK((mixer.ActiveCategoryMask() & machine::kFeedbackMaskMenuUI) == 0U);
-    CHECK((mixer.ActiveCategoryMask() & machine::kFeedbackMaskMod) != 0U);
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiConfirm), 0U));
+    CHECK((mixer.ActiveCategoryMask() & runtime::kFeedbackMaskMenuUI) == 0U);
+    CHECK((mixer.ActiveCategoryMask() & runtime::kFeedbackMaskMod) != 0U);
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UIConfirm), 0U));
     CHECK(sink.motors.empty());
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::IncomingCrit), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::IncomingCrit), 100U));
     CHECK(sink.motors.size() == 1U);
     // IncomingCrit first-step low=0.88 scaled by 0.50 -> ~28835.
     CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.88F * 0.50F * 65535.0F)));
@@ -208,14 +208,14 @@ TEST_CASE("feedback category gating and scaling")
     CHECK(sink.last_shake.second == 0.0F);
 
     sink.Clear();
-    mixer.Configure(engine::FeedbackSettings{
+    mixer.Configure(runtime::FeedbackSettings{
         .master_strength = 0,
         .screen_shake = 100,
         .combat = true,
         .field = true,
         .menu_ui = true,
     });
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::IncomingCrit), 500U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::IncomingCrit), 500U));
     CHECK(sink.motors.size() == 1U);
     CHECK(sink.motors[0].low == 0U);
     CHECK(sink.motors[0].high == 0U);
@@ -228,16 +228,16 @@ TEST_CASE("feedback category gating and scaling")
 TEST_CASE("feedback preview respects zero strength")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
 
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 0, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 0, .screen_shake = 0});
     CHECK(mixer.ActiveCategoryMask() == 0U);
     CHECK(!mixer.Preview(0U));
     CHECK(sink.motors.empty());
 
     sink.Clear();
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 60, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 60, .screen_shake = 0});
     CHECK(mixer.Preview(100U));
     CHECK(sink.motors.size() == 1U);
     CHECK(sink.motors[0].low == 0U);
@@ -264,26 +264,26 @@ TEST_CASE("feedback preview respects zero strength")
 
 TEST_CASE("feedback expanded cue patterns are valid")
 {
-    const auto revive = engine::GetFeedbackPattern(machine::FeedbackCueId::Revive);
-    CHECK(revive.category == machine::FeedbackCategory::Combat);
+    const auto revive = runtime::GetFeedbackPattern(runtime::FeedbackCueID::Revive);
+    CHECK(revive.category == runtime::FeedbackCategory::Combat);
     CHECK(revive.priority == 6U);
     CHECK(revive.cooldown_ms == 200U);
     CHECK(revive.steps.size() == 3U);
 
-    const auto slack = engine::GetFeedbackPattern(machine::FeedbackCueId::FishingTensionSlack);
-    CHECK(slack.category == machine::FeedbackCategory::Minigame);
+    const auto slack = runtime::GetFeedbackPattern(runtime::FeedbackCueID::FishingTensionSlack);
+    CHECK(slack.category == runtime::FeedbackCategory::Minigame);
     CHECK(slack.priority == 3U);
     CHECK(slack.cooldown_ms == 200U);
     CHECK(slack.steps.size() == 1U);
 
-    const auto master_quit = engine::GetFeedbackPattern(machine::FeedbackCueId::UiMasterQuit);
-    CHECK(master_quit.category == machine::FeedbackCategory::MenuUI);
+    const auto master_quit = runtime::GetFeedbackPattern(runtime::FeedbackCueID::UIMasterQuit);
+    CHECK(master_quit.category == runtime::FeedbackCategory::MenuUI);
     CHECK(master_quit.priority == 3U);
     CHECK(master_quit.cooldown_ms == 150U);
     CHECK(master_quit.steps.size() == 2U);
 
-    const auto sort = engine::GetFeedbackPattern(machine::FeedbackCueId::UiSort);
-    CHECK(sort.category == machine::FeedbackCategory::MenuUI);
+    const auto sort = runtime::GetFeedbackPattern(runtime::FeedbackCueID::UISort);
+    CHECK(sort.category == runtime::FeedbackCategory::MenuUI);
     CHECK(sort.priority == 2U);
     CHECK(sort.cooldown_ms == 80U);
     CHECK(sort.steps.size() == 1U);
@@ -292,57 +292,57 @@ TEST_CASE("feedback expanded cue patterns are valid")
 TEST_CASE("feedback same-priority combat hit preemption")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     // OutgoingHit: pri 4, cooldown 45ms, duration 60ms.
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 100U));
     CHECK(sink.motors.size() == 1U);
 
     // Before cooldown (30ms < 45ms), both same-cue and peer same-priority hit are blocked.
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 130U));
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 130U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 130U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 130U));
     CHECK(sink.motors.size() == 1U);
 
     // At 45ms (cooldown elapsed, envelope still active < 60ms), same-priority hits preempt.
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 145U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 145U));
     CHECK(sink.motors.size() == 2U);
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 190U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 190U));
     CHECK(sink.motors.size() == 3U);
 
     // Non-combat-hit same-priority cues still do not preempt active envelopes.
     mixer.Step(300U);
     CHECK(!mixer.IsActive());
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiSave), 500U));
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::UiMasterQuit), 650U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UISave), 500U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UIMasterQuit), 650U));
 }
 
 TEST_CASE("feedback heartbeat anti-fatigue cooldown")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
-    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::Heartbeat).cooldown_ms == 1800U);
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 1000U));
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::Heartbeat).cooldown_ms == 1800U);
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Heartbeat), 1000U));
     CHECK(sink.motors.size() == 1U);
 
     mixer.Step(1300U);
     CHECK(!mixer.IsActive());
-    CHECK(!mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 2799U));
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Heartbeat), 2800U));
+    CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Heartbeat), 2799U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Heartbeat), 2800U));
     CHECK(sink.motors.size() == 2U);
 }
 
 TEST_CASE("feedback patterns stay within design bounds")
 {
-    constexpr auto kCueCount = static_cast<std::size_t>(machine::FeedbackCueId::Count);
+    constexpr auto kCueCount = static_cast<std::size_t>(runtime::FeedbackCueID::Count);
     for (std::size_t i = 0U; i < kCueCount; ++i)
     {
-        const auto cue = static_cast<machine::FeedbackCueId>(i);
-        const auto pattern = engine::GetFeedbackPattern(cue);
+        const auto cue = static_cast<runtime::FeedbackCueID>(i);
+        const auto pattern = runtime::GetFeedbackPattern(cue);
         CHECK(pattern.priority >= 1U);
         CHECK(pattern.priority <= 8U);
         CHECK(pattern.cooldown_ms >= 10U);
@@ -372,14 +372,14 @@ TEST_CASE("feedback patterns stay within design bounds")
 TEST_CASE("feedback heavy event envelopes release and distinguish direction")
 {
     constexpr std::array kCues = {
-        machine::FeedbackCueId::OutgoingCrit,    machine::FeedbackCueId::IncomingCrit,
-        machine::FeedbackCueId::DragonShift,     machine::FeedbackCueId::BossRoar,
-        machine::FeedbackCueId::PartyKO,         machine::FeedbackCueId::Defeat,
-        machine::FeedbackCueId::FishingLineSnap,
+        runtime::FeedbackCueID::OutgoingCrit,    runtime::FeedbackCueID::IncomingCrit,
+        runtime::FeedbackCueID::DragonShift,     runtime::FeedbackCueID::BossRoar,
+        runtime::FeedbackCueID::PartyKO,         runtime::FeedbackCueID::Defeat,
+        runtime::FeedbackCueID::FishingLineSnap,
     };
     for (const auto cue : kCues)
     {
-        const auto pattern = engine::GetFeedbackPattern(cue);
+        const auto pattern = runtime::GetFeedbackPattern(cue);
         float peak_low = 0.0F;
         float peak_shake = 0.0F;
         for (const auto& step : pattern.steps)
@@ -392,8 +392,8 @@ TEST_CASE("feedback heavy event envelopes release and distinguish direction")
         CHECK(pattern.steps.back().shake_amp < peak_shake);
     }
 
-    const auto outgoing = engine::GetFeedbackPattern(machine::FeedbackCueId::OutgoingCrit);
-    const auto incoming = engine::GetFeedbackPattern(machine::FeedbackCueId::IncomingCrit);
+    const auto outgoing = runtime::GetFeedbackPattern(runtime::FeedbackCueID::OutgoingCrit);
+    const auto incoming = runtime::GetFeedbackPattern(runtime::FeedbackCueID::IncomingCrit);
     CHECK(outgoing.steps.front().trigger_right > outgoing.steps.front().trigger_left);
     CHECK(incoming.steps.front().trigger_left > incoming.steps.front().trigger_right);
     CHECK(outgoing.steps.front().low != incoming.steps.front().low);
@@ -402,32 +402,32 @@ TEST_CASE("feedback heavy event envelopes release and distinguish direction")
 TEST_CASE("feedback battle punctuation priority")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     // Encounter (field, pri 5) must not swallow BattleStart (pri 6).
-    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::BattleStart).priority >
-          engine::GetFeedbackPattern(machine::FeedbackCueId::Encounter).priority);
-    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::PartyKO).priority >
-          engine::GetFeedbackPattern(machine::FeedbackCueId::IncomingCrit).priority);
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Encounter), 100U));
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::BattleStart), 105U));
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::BattleStart).priority >
+          runtime::GetFeedbackPattern(runtime::FeedbackCueID::Encounter).priority);
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::PartyKO).priority >
+          runtime::GetFeedbackPattern(runtime::FeedbackCueID::IncomingCrit).priority);
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Encounter), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::BattleStart), 105U));
     CHECK(mixer.ActivePriority() ==
-          engine::GetFeedbackPattern(machine::FeedbackCueId::BattleStart).priority);
+          runtime::GetFeedbackPattern(runtime::FeedbackCueID::BattleStart).priority);
     CHECK(sink.motors.size() == 2U);
 }
 
 TEST_CASE("feedback screen shake is bounded and decays")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 0, .screen_shake = 100});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 0, .screen_shake = 100});
     const auto magnitude = [&sink]
     { return std::max(std::fabs(sink.last_shake.first), std::fabs(sink.last_shake.second)); };
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::Defeat), 1000U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Defeat), 1000U));
     CHECK(magnitude() > 0.0F);
     CHECK(magnitude() <= 2.4F + 0.0001F);
     mixer.Step(1100U);
@@ -443,9 +443,9 @@ TEST_CASE("feedback screen shake is bounded and decays")
 TEST_CASE("feedback custom rumble is rate limited and capped")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     CHECK(mixer.TriggerCustom(0.50F, 0.50F, 3000U, 6U, 100U));
     CHECK(sink.motors.size() == 1U);
@@ -461,15 +461,15 @@ TEST_CASE("feedback custom rumble is rate limited and capped")
 TEST_CASE("feedback spell cast does not swallow same-tick outgoing hit")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
-    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::SpellCast).priority == 3U);
-    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::OutgoingHit).priority == 4U);
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::SpellCast).priority == 3U);
+    CHECK(runtime::GetFeedbackPattern(runtime::FeedbackCueID::OutgoingHit).priority == 4U);
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellCast), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 100U));
     CHECK(mixer.ActivePriority() == 4U);
     CHECK(sink.motors.size() == 2U);
     CHECK(sink.motors[1].low == static_cast<std::uint16_t>(std::lround(0.42F * 65535.0F)));
@@ -478,13 +478,13 @@ TEST_CASE("feedback spell cast does not swallow same-tick outgoing hit")
 TEST_CASE("feedback rapid multi-hit combo escalates intensity")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.50F), 100U));
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.50F), 150U));
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.50F), 200U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 150U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.50F), 200U));
 
     CHECK(sink.motors.size() == 3U);
     if (sink.motors.size() < 3U)
@@ -501,12 +501,12 @@ TEST_CASE("feedback rapid multi-hit combo escalates intensity")
 TEST_CASE("feedback two-channel bed resumes after foreground impact")
 {
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     // SpellCast runs on bed (130ms: low=0.26, high=0.48).
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellCast), 100U));
     CHECK(sink.motors.size() == 1U);
     if (sink.motors.empty())
     {
@@ -519,7 +519,7 @@ TEST_CASE("feedback two-channel bed resumes after foreground impact")
 
     // OutgoingHit runs on impact (35ms + 20ms = 55ms, ending at 155ms) without blocking or
     // killing SpellCast (ending at 230ms).
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit), 100U));
     CHECK(sink.motors.size() == 2U);
     if (sink.motors.size() < 2U)
     {
@@ -553,10 +553,10 @@ TEST_CASE("feedback elemental and spell-type flavor profiles differentiate feel"
     auto run_cast = [](std::uint8_t style)
     {
         SpyFeedbackSink sink;
-        engine::CFeedbackMixer mixer;
+        runtime::CFeedbackMixer mixer;
         mixer.SetSink(&sink);
-        mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
-        CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast, 0.70F, style), 100U));
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellCast, 0.70F, style), 100U));
         CHECK(sink.motors.size() == 1U);
         if (sink.motors.empty())
         {
@@ -569,15 +569,15 @@ TEST_CASE("feedback elemental and spell-type flavor profiles differentiate feel"
 
     const auto [default_motor, default_shake] = run_cast(0U);
     const auto [earth_motor, earth_shake] =
-        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Earth));
+        run_cast(runtime::MakeFeedbackStyle(runtime::FeedbackFlavor::Earth));
     const auto [frost_motor, frost_shake] =
-        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Frost));
+        run_cast(runtime::MakeFeedbackStyle(runtime::FeedbackFlavor::Frost));
     const auto [elec_motor, elec_shake] =
-        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Electric));
+        run_cast(runtime::MakeFeedbackStyle(runtime::FeedbackFlavor::Electric));
     const auto [breath_motor, breath_shake] =
-        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Breath));
+        run_cast(runtime::MakeFeedbackStyle(runtime::FeedbackFlavor::Breath));
     const auto [heavy_motor, heavy_shake] =
-        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::HeavyVisual));
+        run_cast(runtime::MakeFeedbackStyle(runtime::FeedbackFlavor::HeavyVisual));
     (void)default_shake;
     (void)elec_shake;
 
@@ -611,12 +611,12 @@ TEST_CASE("feedback elemental and spell-type flavor profiles differentiate feel"
 TEST_CASE("feedback boss and severe flags boost weight within shake ceiling")
 {
     auto run_hit =
-        [](machine::FeedbackCueId cue, float intensity, std::uint8_t style, std::uint64_t t_ms)
+        [](runtime::FeedbackCueID cue, float intensity, std::uint8_t style, std::uint64_t t_ms)
     {
         SpyFeedbackSink sink;
-        engine::CFeedbackMixer mixer;
+        runtime::CFeedbackMixer mixer;
         mixer.SetSink(&sink);
-        mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
         CHECK(mixer.Trigger(MakeEvent(cue, intensity, style), t_ms));
         if (sink.motors.empty())
         {
@@ -628,21 +628,21 @@ TEST_CASE("feedback boss and severe flags boost weight within shake ceiling")
     };
 
     const auto [base_low, base_shake] =
-        run_hit(machine::FeedbackCueId::OutgoingHit, 0.50F, 0U, 100U);
+        run_hit(runtime::FeedbackCueID::OutgoingHit, 0.50F, 0U, 100U);
 
-    const std::uint8_t boss_severe = machine::MakeFeedbackStyle(
-        machine::FeedbackFlavor::Earth, machine::kFeedbackFlagBoss | machine::kFeedbackFlagSevere);
+    const std::uint8_t boss_severe = runtime::MakeFeedbackStyle(
+        runtime::FeedbackFlavor::Earth, runtime::kFeedbackFlagBoss | runtime::kFeedbackFlagSevere);
     const auto [boosted_low, boosted_shake] =
-        run_hit(machine::FeedbackCueId::OutgoingHit, 0.50F, boss_severe, 100U);
+        run_hit(runtime::FeedbackCueID::OutgoingHit, 0.50F, boss_severe, 100U);
     CHECK(boosted_low > base_low);
     CHECK(boosted_shake > base_shake);
     CHECK(boosted_shake <= 2.4F + 0.0001F);
 
     // Even Defeat (2.20F peak shake) combined with Breath + Boss + Severe stays <= 2.4F.
-    const std::uint8_t max_style = machine::MakeFeedbackStyle(
-        machine::FeedbackFlavor::Breath, machine::kFeedbackFlagBoss | machine::kFeedbackFlagSevere);
+    const std::uint8_t max_style = runtime::MakeFeedbackStyle(
+        runtime::FeedbackFlavor::Breath, runtime::kFeedbackFlagBoss | runtime::kFeedbackFlagSevere);
     const auto [defeat_low, defeat_shake] =
-        run_hit(machine::FeedbackCueId::Defeat, 1.0F, max_style, 1000U);
+        run_hit(runtime::FeedbackCueID::Defeat, 1.0F, max_style, 1000U);
     (void)defeat_low;
     CHECK(defeat_shake > 0.0F);
     CHECK(defeat_shake <= 2.4F + 0.0001F);
@@ -653,10 +653,10 @@ TEST_CASE("feedback unknown flavor nibble falls back to default")
     auto run_hit = [](std::uint8_t style)
     {
         SpyFeedbackSink sink;
-        engine::CFeedbackMixer mixer;
+        runtime::CFeedbackMixer mixer;
         mixer.SetSink(&sink);
-        mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
-        CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.60F, style), 100U));
+        mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.60F, style), 100U));
         if (sink.motors.empty())
         {
             return std::pair{decltype(sink.motors)::value_type{}, std::pair{0.0F, 0.0F}};
@@ -674,14 +674,14 @@ TEST_CASE("feedback unknown flavor nibble falls back to default")
 
 TEST_CASE("feedback rich event ABI v2 invariants")
 {
-    static_assert(std::is_trivially_copyable_v<machine::FeedbackEvent>);
-    static_assert(machine::kFeedbackEventAbiVersion == 2U);
-    machine::FeedbackEvent ev{};
+    static_assert(std::is_trivially_copyable_v<runtime::FeedbackEvent>);
+    static_assert(runtime::kFeedbackEventABIVersion == 2U);
+    runtime::FeedbackEvent ev{};
     CHECK(ev.abi_version == 2U);
     CHECK(ev.spell_id == 0U);
     CHECK(ev.element_mask == 0U);
-    CHECK(ev.ability_category == machine::FeedbackAbilityCategory::Unknown);
-    CHECK(ev.surface_type == machine::FeedbackSurfaceType::Unknown);
+    CHECK(ev.ability_category == runtime::FeedbackAbilityCategory::Unknown);
+    CHECK(ev.surface_type == runtime::FeedbackSurfaceType::Unknown);
     CHECK(ev.actor_slot == 0xFFU);
     CHECK(!ev.aoe);
     CHECK(!ev.boss_flag);
@@ -697,14 +697,14 @@ TEST_CASE("feedback multi-phase haptic profiles are distinct and bounded")
     };
     for (const char* name : kNames)
     {
-        const engine::HapticEnvelope* env = engine::FindDefaultHapticProfile(name);
+        const runtime::HapticEnvelope* env = runtime::FindDefaultHapticProfile(name);
         CHECK(env != nullptr);
         if (env == nullptr)
         {
             continue;
         }
         CHECK(env->keyframe_count >= 1U);
-        CHECK(env->keyframe_count <= engine::HapticEnvelope::kMaxKeyframes);
+        CHECK(env->keyframe_count <= runtime::HapticEnvelope::kMaxKeyframes);
         CHECK(env->TotalDurationMs() >= 10U);
         CHECK(env->TotalDurationMs() <= 600U);
         const auto mid = env->SampleAt(env->TotalDurationMs() / 2U);
@@ -717,10 +717,10 @@ TEST_CASE("feedback multi-phase haptic profiles are distinct and bounded")
         CHECK(after.high == 0.0F);
     }
 
-    const auto* thunder = engine::FindDefaultHapticProfile("thunder_snap");
-    const auto* earth = engine::FindDefaultHapticProfile("earth_seismic");
-    const auto* nibble = engine::FindDefaultHapticProfile("fishing_nibble");
-    const auto* bite = engine::FindDefaultHapticProfile("fishing_bite");
+    const auto* thunder = runtime::FindDefaultHapticProfile("thunder_snap");
+    const auto* earth = runtime::FindDefaultHapticProfile("earth_seismic");
+    const auto* nibble = runtime::FindDefaultHapticProfile("fishing_nibble");
+    const auto* bite = runtime::FindDefaultHapticProfile("fishing_bite");
     CHECK(thunder != nullptr);
     CHECK(earth != nullptr);
     CHECK(nibble != nullptr);
@@ -737,7 +737,7 @@ TEST_CASE("feedback multi-phase haptic profiles are distinct and bounded")
 
 TEST_CASE("feedback haptic envelope ducking and waveform seam")
 {
-    class WaveformSpySink final : public engine::IFeedbackSink
+    class WaveformSpySink final : public runtime::IFeedbackSink
     {
     public:
         bool SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept override
@@ -768,22 +768,22 @@ TEST_CASE("feedback haptic envelope ducking and waveform seam")
     };
 
     WaveformSpySink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
     // Start background bed (SpellCast: low=0.26, high=0.48, 130ms).
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellCast), 100U));
     const auto bed_low = static_cast<std::uint16_t>(std::lround(0.26F * 65535.0F));
     CHECK(sink.motors.back().low == bed_low);
 
     // Trigger ducking envelope with low=0.10, high=0.10, ms=40 -> bed must duck to 35% (~5964).
-    engine::HapticEnvelope duck{};
-    duck.category = machine::FeedbackCategory::Mod;
+    runtime::HapticEnvelope duck{};
+    duck.category = runtime::FeedbackCategory::Mod;
     duck.priority = 6U;
     duck.duck_background = true;
-    duck.keyframes[0] = engine::FeedbackStep{0.05F, 0.05F, 0.0F, 0.0F, 0.0F, 20U};
-    duck.keyframes[1] = engine::FeedbackStep{0.05F, 0.05F, 0.0F, 0.0F, 0.0F, 20U};
+    duck.keyframes[0] = runtime::FeedbackStep{0.05F, 0.05F, 0.0F, 0.0F, 0.0F, 20U};
+    duck.keyframes[1] = runtime::FeedbackStep{0.05F, 0.05F, 0.0F, 0.0F, 0.0F, 20U};
     duck.keyframe_count = 2U;
     CHECK(mixer.TriggerEnvelope(duck, 1.0F, 100U));
     CHECK(sink.last_waveform_count == 2U);
@@ -803,12 +803,12 @@ TEST_CASE("feedback haptic envelope ducking and waveform seam")
 
 TEST_CASE("feedback schema=1 TOML haptic profile override")
 {
-    engine::HapticProfileRegistry registry;
+    runtime::HapticProfileRegistry registry;
     std::string err;
-    CHECK(!engine::LoadHapticProfilesToml("schema = 2\n", registry, &err));
-    CHECK(!engine::LoadHapticProfilesToml("[profiles.fire_crackle]\nkeyframes = []\n", registry));
+    CHECK(!runtime::LoadHapticProfilesTOML("schema = 2\n", registry, &err));
+    CHECK(!runtime::LoadHapticProfilesTOML("[profiles.fire_crackle]\nkeyframes = []\n", registry));
 
-    constexpr std::string_view kToml = R"(
+    constexpr std::string_view kTOML = R"(
 schema = 1
 
 [profiles.fire_crackle]
@@ -822,7 +822,7 @@ priority = 5
 cooldown_ms = 40
 keyframes = [{ low = 0.77, high = 0.11, duration_ms = 50 }]
 )";
-    CHECK(engine::LoadHapticProfilesToml(kToml, registry, &err));
+    CHECK(runtime::LoadHapticProfilesTOML(kTOML, registry, &err));
     const auto* fire = registry.FindProfile("fire_crackle");
     CHECK(fire != nullptr);
     if (fire == nullptr)
@@ -834,11 +834,11 @@ keyframes = [{ low = 0.77, high = 0.11, duration_ms = 50 }]
     CHECK(fire->keyframes[0].low == doctest::Approx(0.9F));
 
     SpyFeedbackSink sink;
-    engine::CFeedbackMixer mixer;
+    runtime::CFeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.SetProfiles(&registry);
-    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
-    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellCast), 100U));
     CHECK(sink.motors.size() == 1U);
     CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.77F * 65535.0F)));
 }

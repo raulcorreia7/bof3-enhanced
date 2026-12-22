@@ -3,7 +3,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace engine
+namespace runtime
 {
 
 struct Options;

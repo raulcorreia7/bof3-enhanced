@@ -49,11 +49,11 @@ void ConsumeOneVBlank()
     ActiveConsole()->events.ConsumeOneVBlank();
 }
 
-void NoteGpuCycles(std::uint32_t cycles) noexcept
+void NoteGPUCycles(std::uint32_t cycles) noexcept
 {
     if (HasActiveConsole())
     {
-        ActiveConsole()->events.NoteGpuCycles(cycles);
+        ActiveConsole()->events.NoteGPUCycles(cycles);
     }
 }
 

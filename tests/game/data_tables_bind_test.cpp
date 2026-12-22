@@ -32,7 +32,7 @@ void Check(bool ok, std::source_location where = std::source_location::current()
 
 void TestDataTablesBindEveryAppliedRow()
 {
-    for (const ModTable& table : game::kModTables)
+    for (const ModTable& table : bof3::kModTables)
     {
         if (table.apply != MOD_APPLY_BOOT)
         {
@@ -47,7 +47,7 @@ void TestDataTablesBindEveryAppliedRow()
 void TestNativeFieldsAreBoundPerBoot()
 {
     const DataTable* retail = nullptr;
-    for (const auto& table : game::kModTables)
+    for (const auto& table : bof3::kModTables)
     {
         if (std::string_view(table.api) == "row.area_loads")
         {
@@ -55,19 +55,19 @@ void TestNativeFieldsAreBoundPerBoot()
             break;
         }
     }
-    Check(retail != nullptr && retail->count == game::kFieldAreas);
+    Check(retail != nullptr && retail->count == bof3::kFieldAreas);
 
     // The native area 007 table has 17 exit rows. No retail bytes are needed to
     // verify its span and that the game clones just the patched native record.
     constexpr std::uint32_t kArea = 7;
     constexpr std::size_t kCount = 17;
     constexpr std::array<std::uint8_t, 1> kStream = {0xFF};
-    constexpr std::array<std::uint8_t, kCount * game::kFieldExitBytes> kExits{};
+    constexpr std::array<std::uint8_t, kCount * bof3::kFieldExitBytes> kExits{};
     const psx::NativeAsset setup{kArea, kStream};
-    const psx::NativeAsset exits{game::kFieldAreas + kArea, kExits};
+    const psx::NativeAsset exits{bof3::kFieldAreas + kArea, kExits};
     const auto* original = static_cast<const std::uint8_t*>(retail->base);
     const auto* current =
-        static_cast<const std::uint8_t*>(game::BuildFieldTable(std::array{setup, exits}));
+        static_cast<const std::uint8_t*>(bof3::BuildFieldTable(std::array{setup, exits}));
     Check(current != nullptr);
     for (std::size_t i = 0; i < retail->count; ++i)
     {
@@ -75,17 +75,17 @@ void TestNativeFieldsAreBoundPerBoot()
         Check((std::memcmp(original + offset, current + offset, retail->size) != 0) ==
               (i == kArea));
     }
-    const auto* reset = game::BuildFieldTable({});
+    const auto* reset = bof3::BuildFieldTable({});
     Check(reset != nullptr &&
           std::memcmp(original, reset, static_cast<std::size_t>(retail->count) * retail->size) ==
               0);
-    Check(game::BuildFieldTable(std::array{setup, setup}) == nullptr);
-    Check(game::BuildFieldTable(std::array{exits, exits}) == nullptr);
-    Check(game::BuildFieldTable(std::array{psx::NativeAsset{exits.key, kStream}}) == nullptr);
-    Check(game::BuildFieldTable(std::array{psx::NativeAsset{setup.key, kExits}}) == nullptr);
-    Check(game::BuildFieldTable(std::array{psx::NativeAsset{game::kFieldAreas * 2, kStream}}) ==
+    Check(bof3::BuildFieldTable(std::array{setup, setup}) == nullptr);
+    Check(bof3::BuildFieldTable(std::array{exits, exits}) == nullptr);
+    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{exits.key, kStream}}) == nullptr);
+    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{setup.key, kExits}}) == nullptr);
+    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{bof3::kFieldAreas * 2, kStream}}) ==
           nullptr);
-    Check(game::BuildFieldTable(std::array{psx::NativeAsset{}}) == nullptr);
+    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{}}) == nullptr);
 }
 
 struct OneRow
@@ -131,7 +131,7 @@ ModHost MakeRowHost(OneRow& one) noexcept
 
 void TestDataTableOverrideSurvivesResidentActivation()
 {
-    const ModTable& first = game::kModTables.front();
+    const ModTable& first = bof3::kModTables.front();
     const DataTable* table = DataTables_Find(first.row);
     Check(table != nullptr);
     if (table == nullptr)
@@ -151,9 +151,9 @@ void TestDataTableOverrideSurvivesResidentActivation()
     const ModHost host = MakeRowHost(one);
     Check(DataTables_Apply(&host, table) == 1);
 
-    machine::OverlayRegistry overlays(game::NativeProgramImages());
-    overlays.SetSlotHooks(game::NativeSlotHooks());
-    for (const machine::ProgramImage& image : game::NativeProgramImages())
+    runtime::OverlayRegistry overlays(bof3::NativeProgramImages());
+    overlays.SetSlotHooks(bof3::NativeSlotHooks());
+    for (const runtime::ProgramImage& image : bof3::NativeProgramImages())
     {
         if (image.is_resident)
         {

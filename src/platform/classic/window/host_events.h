@@ -4,7 +4,7 @@
 
 union SDL_Event;
 
-namespace classic_host
+namespace platform
 {
 
 enum class HostEventPriority : std::uint8_t

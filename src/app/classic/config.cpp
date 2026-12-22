@@ -14,7 +14,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace classic
+namespace runtime
 {
 namespace
 {
@@ -83,7 +83,7 @@ void ApplyConfigEntry(std::string_view key, std::string_view val, Config& out)
     }
 }
 
-void SetRendererOption(std::string_view raw, Options& opt)
+void SetRendererOption(std::string_view raw, ClassicOptions& opt)
 {
     const std::string v = core::LowerAscii(raw);
     if (IsValidRenderer(v))
@@ -96,7 +96,7 @@ void SetRendererOption(std::string_view raw, Options& opt)
     }
 }
 
-bool TryApplyFlag(std::string_view arg, Options& opt)
+bool TryApplyFlag(std::string_view arg, ClassicOptions& opt)
 {
     if (arg == "-h" || arg == "--help")
     {
@@ -130,7 +130,7 @@ bool TryApplyFlag(std::string_view arg, Options& opt)
 }
 
 bool TryApplyRendererArg(std::string_view arg, std::span<char*> args, std::size_t& index,
-                         Options& opt)
+                         ClassicOptions& opt)
 {
     constexpr std::string_view kRendererPrefix = "--renderer=";
     if (arg.starts_with(kRendererPrefix))
@@ -178,9 +178,9 @@ std::string_view ResolveRenderer(std::string_view cli_renderer, std::string_view
     return "auto";
 }
 
-Options ParseOptions(int argc, char** argv)
+ClassicOptions ParseOptions(int argc, char** argv)
 {
-    Options opt;
+    ClassicOptions opt;
     const std::span<char*> args(argv, argc > 0 ? static_cast<std::size_t>(argc) : 0U);
     for (std::size_t i = 1U; i < args.size(); ++i)
     {
@@ -275,12 +275,12 @@ Config LoadConfig(const std::filesystem::path& exe_dir, const std::filesystem::p
 void ApplyFaithfulDefaults(bool fullscreen, std::string_view title)
 {
     const std::string title_str(title);
-    classic_host::SetHeadlessMode(false);
-    classic_host::SetWindowTitle(title_str.c_str());
+    platform::SetHeadlessMode(false);
+    platform::SetWindowTitle(title_str.c_str());
     psx::SetFastCdLoad(false);
     if (fullscreen)
     {
-        classic_host::SetFullscreen(true);
+        platform::SetFullscreen(true);
     }
 }
 

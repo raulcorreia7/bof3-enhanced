@@ -29,7 +29,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 
 struct Pads
@@ -93,7 +93,7 @@ public:
 
     [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept;
 
-    void SetAsyncAudioReady(psx::SpuAudioReadyFn fn, void* user = nullptr,
+    void SetAsyncAudioReady(psx::SPUAudioReadyFn fn, void* user = nullptr,
                             double factor = 1.0) noexcept
     {
         m_async_audio_fn = fn;
@@ -152,7 +152,7 @@ public:
     [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
 
     static void SetResidentImagePath(const std::filesystem::path& path);
-    [[nodiscard]] static std::uint64_t ResidentImageId() noexcept;
+    [[nodiscard]] static std::uint64_t ResidentImageID() noexcept;
 
 private:
     void NotifyRestored(const std::optional<PluginEvents>& events);
@@ -177,7 +177,7 @@ private:
     psx::IVideo* m_prev_video = nullptr;
     OverlayRegistry m_overlays;
     std::vector<std::int16_t> m_audio;
-    psx::SpuAudioReadyFn m_async_audio_fn = nullptr;
+    psx::SPUAudioReadyFn m_async_audio_fn = nullptr;
     void* m_async_audio_user = nullptr;
     double m_async_audio_factor = 1.0;
     std::uint64_t m_vsync = 0;

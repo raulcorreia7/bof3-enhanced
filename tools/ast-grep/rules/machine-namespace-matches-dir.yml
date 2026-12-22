@@ -1,7 +1,7 @@
 id: machine-namespace-matches-dir
 language: cpp
 severity: error
-message: Code in src/runtime/ must define symbols in namespace machine, not namespace engine.
+message: Code in src/runtime/ must define symbols in namespace runtime, not legacy engine or machine.
 files:
   - "src/api/runtime/**"
   - "src/runtime/game_module_loader.cpp"
@@ -13,4 +13,4 @@ rule:
   kind: namespace_definition
   has:
     field: name
-    regex: '^engine(::|$)'
+    regex: '^(engine|machine)(::|$)'

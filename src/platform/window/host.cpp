@@ -47,18 +47,18 @@
 #include <utility>
 #include <vector>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
-bool InitGpuDevice(SDL_Window* window, bool headless);
-void ShutdownGpuDevice();
-void ResetGpuState();
-void GpuNotifyWindowResized(int width, int height);
-void GpuNotifyDisplayChanged();
-void GpuNotifyLifecycleEvent(bool entering_background);
-void GpuPrepareForSurfaceChange();
+bool InitGPUDevice(SDL_Window* window, bool headless);
+void ShutdownGPUDevice();
+void ResetGPUState();
+void GPUNotifyWindowResized(int width, int height);
+void GPUNotifyDisplayChanged();
+void GPUNotifyLifecycleEvent(bool entering_background);
+void GPUPrepareForSurfaceChange();
 }
 
-namespace frontend
+namespace platform
 {
 std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window);
 
@@ -164,7 +164,7 @@ using UniqueSurface = core::UniqueHandle<SDL_Surface, SdlDeleter<SDL_DestroySurf
 constexpr int kRgbBpp = 3;
 constexpr int kRgbaBpp = 4;
 
-bool SavePngSurface(const std::filesystem::path& path, SDL_PixelFormat format,
+bool SavePNGSurface(const std::filesystem::path& path, SDL_PixelFormat format,
                     std::span<const std::uint8_t> pixels, int stride_bytes, int x, int y, int w,
                     int h, int bpp)
 {
@@ -268,7 +268,7 @@ void ApplyFullscreenState(bool fullscreen)
     }
     SDL_SyncWindow(s_host.window.get());
     SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-    gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+    platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
 }
 
 bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
@@ -281,14 +281,14 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
              event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 1);
-        gpu_detail::GpuNotifyLifecycleEvent(true);
+        platform::gfx::detail::GPUNotifyLifecycleEvent(true);
     }
     else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
         SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
-                                                   static_cast<int>(TimingResetConsumer::Gpu));
-        gpu_detail::GpuNotifyLifecycleEvent(false);
+                                                   static_cast<int>(TimingResetConsumer::GPU));
+        platform::gfx::detail::GPUNotifyLifecycleEvent(false);
     }
     return true;
 }
@@ -300,10 +300,10 @@ void RefreshHostWindowPixels(bool notify_display)
         return;
     }
     SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-    gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+    platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
     if (notify_display)
     {
-        gpu_detail::GpuNotifyDisplayChanged();
+        platform::gfx::detail::GPUNotifyDisplayChanged();
     }
 }
 
@@ -322,7 +322,7 @@ void HandleSystemEvent(const SDL_Event& event)
         break;
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-        gpu_detail::GpuNotifyDisplayChanged();
+        platform::gfx::detail::GPUNotifyDisplayChanged();
         break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         SetHostWindowSizeInPixels(s_host.win_w, s_host.win_h);
@@ -660,7 +660,7 @@ void StopHostVibration() noexcept
 #endif
 }
 
-std::string ProbeGpuDrivers()
+std::string ProbeGPUDrivers()
 {
     const int count = SDL_GetNumGPUDrivers();
     if (count <= 0)
@@ -726,7 +726,7 @@ bool InitHostVideo(bool headless)
         s_host.last_init_error = std::format("Video subsystem failed to start ({}).", err);
         return false;
     }
-    core::SetCpuFeatures({
+    core::SetCPUFeatures({
         .sse2 = SDL_HasSSE2(),
         .sse4_1 = SDL_HasSSE41(),
         .avx2 = SDL_HasAVX2(),
@@ -775,11 +775,11 @@ static bool InitRenderer()
     }
     if (renderer != "software")
     {
-        if (gpu_detail::InitGpuDevice(s_host.window.get(), s_host.headless_mode))
+        if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
         {
             return true;
         }
-        gpu_detail::ShutdownGpuDevice();
+        platform::gfx::detail::ShutdownGPUDevice();
         if (renderer == "vulkan")
         {
             return false;
@@ -823,7 +823,7 @@ bool InitHostPlatform()
     if (s_host.window)
     {
         SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-        gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+        platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
     }
     if (s_host.pending_fullscreen || s_host.fullscreen)
     {
@@ -898,7 +898,7 @@ void ShutdownHostPlatform()
         psx::SetActiveVideo(nullptr);
     }
     s_host.software.reset();
-    gpu_detail::ShutdownGpuDevice();
+    platform::gfx::detail::ShutdownGPUDevice();
     s_host.window.reset();
     s_host.window_visible = false;
     SDL_Quit();
@@ -907,7 +907,7 @@ void ShutdownHostPlatform()
     s_host.last_init_error.clear();
 }
 
-namespace gpu_detail
+namespace gfx::detail
 {
 void SetHostInitError(std::string_view message)
 {
@@ -978,7 +978,7 @@ void ApplyPendingHostFullscreen()
     {
         return;
     }
-    gpu_detail::GpuPrepareForSurfaceChange();
+    platform::gfx::detail::GPUPrepareForSurfaceChange();
     ApplyFullscreenState(s_host.pending_fullscreen);
 }
 
@@ -1046,7 +1046,7 @@ void SetHostWindowSizeInPixels(int width, int height)
     SDL_SetWindowSize(s_host.window.get(),
                       core::RoundAwayFromZero(static_cast<float>(width) / density),
                       core::RoundAwayFromZero(static_cast<float>(height) / density));
-    gpu_detail::GpuNotifyWindowResized(width, height);
+    platform::gfx::detail::GPUNotifyWindowResized(width, height);
 }
 
 void SetHeadlessMode(bool headless)
@@ -1098,17 +1098,17 @@ void ShutdownPlatform()
     ShutdownHostPlatform();
 }
 
-bool SaveRgb24Png(const std::filesystem::path& path, std::span<const std::uint8_t> rgb,
+bool SaveRgb24PNG(const std::filesystem::path& path, std::span<const std::uint8_t> rgb,
                   int stride_w, int x, int y, int w, int h)
 {
-    return SavePngSurface(path, SDL_PIXELFORMAT_RGB24, rgb, stride_w * kRgbBpp, x, y, w, h,
+    return SavePNGSurface(path, SDL_PIXELFORMAT_RGB24, rgb, stride_w * kRgbBpp, x, y, w, h,
                           kRgbBpp);
 }
 
-bool SaveRgba32Png(const std::filesystem::path& path, std::span<const std::uint8_t> rgba, int w,
+bool SaveRgba32PNG(const std::filesystem::path& path, std::span<const std::uint8_t> rgba, int w,
                    int h)
 {
-    return SavePngSurface(path, SDL_PIXELFORMAT_RGBA32, rgba, w * kRgbaBpp, 0, 0, w, h, kRgbaBpp);
+    return SavePNGSurface(path, SDL_PIXELFORMAT_RGBA32, rgba, w * kRgbaBpp, 0, 0, w, h, kRgbaBpp);
 }
 
 std::filesystem::path ExecutableDir()
@@ -1147,7 +1147,7 @@ std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string
     return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
 }
 
-bool OpenDirectoryUrl(const std::filesystem::path& dir)
+bool OpenDirectoryURL(const std::filesystem::path& dir)
 {
     if (dir.empty())
     {
@@ -1157,7 +1157,7 @@ bool OpenDirectoryUrl(const std::filesystem::path& dir)
     return SDL_OpenURL(url.c_str());
 }
 
-bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite)
+bool SaveCapturedFramePNG(const std::filesystem::path& path, bool composite)
 {
     int w = 0;
     int h = 0;
@@ -1167,17 +1167,17 @@ bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite)
     {
         return false;
     }
-    return SaveRgb24Png(path,
+    return SaveRgb24PNG(path,
                         {rgb.get(), static_cast<std::size_t>(w) * static_cast<std::size_t>(h) *
                                         static_cast<std::size_t>(kRgbBpp)},
                         w, 0, 0, w, h);
 }
 
-bool SaveVramPpm(const std::filesystem::path& path, int* width_out, int* height_out)
+bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_out)
 {
     int w = 0;
     int h = 0;
-    const core::UniqueMalloc<unsigned char> rgb(AllocVramDump(w, h));
+    const core::UniqueMalloc<unsigned char> rgb(AllocVRAMDump(w, h));
     if (width_out != nullptr)
     {
         *width_out = w;
@@ -1735,18 +1735,18 @@ extern "C"
 {
     bool InitPlatform(void)
     {
-        return frontend::InitHostPlatform();
+        return platform::InitHostPlatform();
     }
 
     void ResetPlatform(void)
     {
-        frontend::gpu_detail::ResetGpuState();
-        frontend::ShutdownHostPlatform();
+        platform::gfx::detail::ResetGPUState();
+        platform::ShutdownHostPlatform();
     }
 
     void PsxBackend_SetTitle(const char* str)
     {
-        frontend::SetWindowTitle(str);
+        platform::SetWindowTitle(str);
     }
 }
 // NOLINTEND(readability-identifier-naming)

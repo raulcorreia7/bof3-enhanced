@@ -19,7 +19,7 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using GpuPacketWord = std::uint32_t;
+    using GPUPacketWord = std::uint32_t;
 
     void Classic_Draw_Reset(void);
     void Classic_Draw_DisplayEnable(unsigned int on);
@@ -35,10 +35,10 @@ extern "C"
     void Classic_Draw_SetOffset(int x, int y);
     void Classic_Draw_SetMask(int set_mask, int check_mask);
     void Classic_Draw_ClearImage(RECT* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b);
-    void Classic_Draw_LoadImage(RECT* rect, const GpuPacketWord* p);
-    void Classic_Draw_StoreImage(RECT* rect, GpuPacketWord* p);
+    void Classic_Draw_LoadImage(RECT* rect, const GPUPacketWord* p);
+    void Classic_Draw_StoreImage(RECT* rect, GPUPacketWord* p);
     void Classic_Draw_MoveImage(RECT* rect, unsigned int x, unsigned int y);
-    int Classic_Draw_PushPrim(const GpuPacketWord* packets, int max_len);
+    int Classic_Draw_PushPrim(const GPUPacketWord* packets, int max_len);
     void Classic_Draw_FlushBuffer(void);
     void Classic_Draw_ResetBuffer(void);
     int Classic_Draw_ExequeSync(void);
@@ -46,12 +46,12 @@ extern "C"
 }
 // NOLINTEND(readability-identifier-naming)
 
-namespace classic_host
+namespace platform
 {
-namespace gpu_detail
+namespace gfx::detail
 {
 
-struct GpuDeviceDeleter
+struct GPUDeviceDeleter
 {
     void operator()(SDL_GPUDevice* dev) const noexcept
     {
@@ -62,30 +62,30 @@ struct GpuDeviceDeleter
     }
 };
 
-using GpuDeviceHandle = core::UniqueHandle<SDL_GPUDevice, GpuDeviceDeleter>;
-using GpuTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
-using GpuBufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
-using GpuTransferBufferHandle =
+using GPUDeviceHandle = core::UniqueHandle<SDL_GPUDevice, GPUDeviceDeleter>;
+using GPUTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+using GPUBufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
+using GPUTransferBufferHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
-using GpuPipelineHandle =
+using GPUPipelineHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
-using GpuShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
-using GpuSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
-using GpuFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
-using GpuWindowClaimHandle =
+using GPUShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
+using GPUSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
+using GPUFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
+using GPUWindowClaimHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
-inline constexpr int kVramWidth = 1024;
-inline constexpr int kVramHeight = 512;
-inline constexpr std::uint32_t kVramBytes =
-    static_cast<std::uint32_t>(kVramWidth) * kVramHeight * 4U;
+inline constexpr int kVRAMWidth = 1024;
+inline constexpr int kVRAMHeight = 512;
+inline constexpr std::uint32_t kVRAMBytes =
+    static_cast<std::uint32_t>(kVRAMWidth) * kVRAMHeight * 4U;
 inline constexpr int kDefaultWindowWidth = 1280;
 inline constexpr int kDefaultWindowHeight = 960;
 inline constexpr std::uint32_t kUploadAlign = 16U;
 inline constexpr std::size_t kMaxVertices = 4096;
 inline constexpr std::size_t kMaxIndices = (kMaxVertices / 4) * 6;
-inline constexpr std::uint32_t kGpuRingAlign = 16U;
-inline constexpr std::uint32_t kGpuRingSlots = 4U;
+inline constexpr std::uint32_t kGPURingAlign = 16U;
+inline constexpr std::uint32_t kGPURingSlots = 4U;
 inline constexpr std::size_t kMaxPendingStores = 16;
 inline constexpr std::uint32_t kReadbackAlign = 512U;
 inline constexpr std::size_t kMaxFramesInFlight = 2;
@@ -136,8 +136,8 @@ inline constexpr unsigned kTopByteShift = 24U;
 inline constexpr unsigned kTwoBitMask = 3U;
 inline constexpr std::uint32_t kTileWidthMask = 0x3FFU;
 inline constexpr std::uint32_t kTileHeightMask = 0x1FFU;
-inline constexpr std::size_t kVramPixels = static_cast<std::size_t>(kVramWidth) * kVramHeight;
-inline constexpr std::size_t kVramRgb5551Bytes = kVramPixels * sizeof(std::uint16_t);
+inline constexpr std::size_t kVRAMPixels = static_cast<std::size_t>(kVRAMWidth) * kVRAMHeight;
+inline constexpr std::size_t kVRAMRgb5551Bytes = kVRAMPixels * sizeof(std::uint16_t);
 inline constexpr std::uint16_t kStpMask = 0x8000U;
 inline constexpr std::uint8_t kAlphaThreshold = 0x80U;
 inline constexpr int kRgb24BytesPerPixel = 3;
@@ -149,14 +149,14 @@ inline constexpr std::uint32_t kWidth384 = 384;
 inline constexpr std::uint32_t kWidth512 = 512;
 inline constexpr std::uint32_t kWidth640 = 640;
 inline constexpr std::uint32_t kHeight480 = 480;
-inline constexpr std::size_t kVramUploadCacheSlots = 256U;
+inline constexpr std::size_t kVRAMUploadCacheSlots = 256U;
 inline constexpr std::size_t kShadowTileRows = 32U;
-inline constexpr int kVramTileShift = 4;
-inline constexpr int kVramTileCols = kVramWidth >> kVramTileShift;
+inline constexpr int kVRAMTileShift = 4;
+inline constexpr int kVRAMTileCols = kVRAMWidth >> kVRAMTileShift;
 
-using VramTileMask = std::array<std::uint64_t, kShadowTileRows>;
+using VRAMTileMask = std::array<std::uint64_t, kShadowTileRows>;
 
-struct VramUploadEntry
+struct VRAMUploadEntry
 {
     SDL_Rect rect{0, 0, 0, 0};
     std::uint64_t hash = 0U;
@@ -164,7 +164,7 @@ struct VramUploadEntry
     bool valid = false;
 };
 
-struct GpuVertex
+struct GPUVertex
 {
     std::int16_t x = 0;
     std::int16_t y = 0;
@@ -183,7 +183,7 @@ struct GpuVertex
     std::int16_t v_max = 0;
 };
 
-static_assert(std::is_trivially_copyable_v<GpuVertex>);
+static_assert(std::is_trivially_copyable_v<GPUVertex>);
 
 struct ClearVertex
 {
@@ -240,36 +240,36 @@ struct ReadbackEntry
     std::uint32_t offset = 0;
     int w = 0;
     int h = 0;
-    GpuPacketWord* dst = nullptr;
+    GPUPacketWord* dst = nullptr;
 };
 
 }
 
-struct GpuContext
+struct GPUContext
 {
     SDL_Window* window = nullptr;
-    gpu_detail::GpuDeviceHandle device;
-    gpu_detail::GpuWindowClaimHandle window_claim;
+    platform::gfx::detail::GPUDeviceHandle device;
+    platform::gfx::detail::GPUWindowClaimHandle window_claim;
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
     bool initialized = false;
     bool init_ok = false;
 
-    gpu_detail::GpuTextureHandle vram_1x;
-    gpu_detail::GpuTextureHandle vram_sample;
-    gpu_detail::GpuTextureHandle rgb24_tex;
+    platform::gfx::detail::GPUTextureHandle vram_1x;
+    platform::gfx::detail::GPUTextureHandle vram_sample;
+    platform::gfx::detail::GPUTextureHandle rgb24_tex;
     unsigned rgb24_tex_w = 0;
     unsigned rgb24_tex_h = 0;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;
-    gpu_detail::GpuSamplerHandle sampler;
-    gpu_detail::GpuBufferHandle vbuf;
-    gpu_detail::GpuBufferHandle ibuf;
-    gpu_detail::GpuBufferHandle clear_vbuf;
-    gpu_detail::GpuTransferBufferHandle vtx_transfer;
-    gpu_detail::GpuTransferBufferHandle upload_transfer;
-    gpu_detail::GpuTransferBufferHandle download_transfer;
+    platform::gfx::detail::GPUSamplerHandle sampler;
+    platform::gfx::detail::GPUBufferHandle vbuf;
+    platform::gfx::detail::GPUBufferHandle ibuf;
+    platform::gfx::detail::GPUBufferHandle clear_vbuf;
+    platform::gfx::detail::GPUTransferBufferHandle vtx_transfer;
+    platform::gfx::detail::GPUTransferBufferHandle upload_transfer;
+    platform::gfx::detail::GPUTransferBufferHandle download_transfer;
     std::uint32_t upload_used = 0;
     bool upload_needs_cycle = true;
     std::uint32_t vtx_transfer_used = 0;
@@ -280,33 +280,35 @@ struct GpuContext
     bool ibuf_cycle = true;
     std::uint32_t batch_vbuf_offset = 0;
     std::uint32_t batch_ibuf_offset = 0;
-    gpu_detail::GpuPipelineHandle psx_pipe;
-    gpu_detail::GpuPipelineHandle clear_pipe;
-    gpu_detail::GpuPipelineHandle present_pipe;
+    platform::gfx::detail::GPUPipelineHandle psx_pipe;
+    platform::gfx::detail::GPUPipelineHandle clear_pipe;
+    platform::gfx::detail::GPUPipelineHandle present_pipe;
     SDL_GPUTextureFormat present_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUCommandBuffer* cmd = nullptr;
-    std::array<gpu_detail::GpuFenceHandle, gpu_detail::kMaxFramesInFlight> frame_fences{};
+    std::array<platform::gfx::detail::GPUFenceHandle, platform::gfx::detail::kMaxFramesInFlight>
+        frame_fences{};
     std::size_t frame_fence_idx = 0;
 
-    std::array<gpu_detail::ReadbackEntry, gpu_detail::kMaxPendingStores> readbacks{};
+    std::array<platform::gfx::detail::ReadbackEntry, platform::gfx::detail::kMaxPendingStores>
+        readbacks{};
     std::size_t readback_count = 0;
     std::uint32_t readback_used = 0;
-    gpu_detail::GpuFenceHandle readback_fence;
+    platform::gfx::detail::GPUFenceHandle readback_fence;
 
-    std::array<gpu_detail::GpuVertex, gpu_detail::kMaxVertices> vertices{};
-    std::array<std::uint16_t, gpu_detail::kMaxIndices> indices{};
+    std::array<platform::gfx::detail::GPUVertex, platform::gfx::detail::kMaxVertices> vertices{};
+    std::array<std::uint16_t, platform::gfx::detail::kMaxIndices> indices{};
     std::size_t vertex_count = 0;
     std::size_t index_count = 0;
     bool batch_has_texture = false;
     bool batch_has_semitrans = false;
     SDL_Rect pending_box{0, 0, 0, 0};
-    gpu_detail::VramTileMask pending_tiles{};
-    gpu_detail::VramTileMask batch_sample_tiles{};
+    platform::gfx::detail::VRAMTileMask pending_tiles{};
+    platform::gfx::detail::VRAMTileMask batch_sample_tiles{};
     SDL_Rect vram_dirty{0, 0, 0, 0};
-    gpu_detail::VramTileMask vram_dirty_tiles{};
+    platform::gfx::detail::VRAMTileMask vram_dirty_tiles{};
 
     std::uint16_t cur_tpage = 0;
-    std::uint32_t cur_twin = gpu_detail::kDefaultTwin;
+    std::uint32_t cur_twin = platform::gfx::detail::kDefaultTwin;
     bool tex_flip_x = false;
     bool tex_flip_y = false;
     bool dither_flag = false;
@@ -318,48 +320,49 @@ struct GpuContext
     bool display_pal = false;
     int disp_x = 0;
     int disp_y = 0;
-    int disp_w = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
-    int disp_h = static_cast<int>(gpu_detail::kDefaultDisplayHeight);
-    int disp_horiz = static_cast<int>(gpu_detail::kDefaultDisplayWidth);
-    int disp_v_lines = static_cast<int>(gpu_detail::kDefaultDisplayHeight);
+    int disp_w = static_cast<int>(platform::gfx::detail::kDefaultDisplayWidth);
+    int disp_h = static_cast<int>(platform::gfx::detail::kDefaultDisplayHeight);
+    int disp_horiz = static_cast<int>(platform::gfx::detail::kDefaultDisplayWidth);
+    int disp_v_lines = static_cast<int>(platform::gfx::detail::kDefaultDisplayHeight);
     int draw_offset_x = 0;
     int draw_offset_y = 0;
     int area_start_x = 0;
     int area_start_y = 0;
-    int area_end_x = gpu_detail::kVramWidth - 1;
-    int area_end_y = gpu_detail::kVramHeight - 1;
-    SDL_Rect scissor{0, 0, gpu_detail::kVramWidth, gpu_detail::kVramHeight};
+    int area_end_x = platform::gfx::detail::kVRAMWidth - 1;
+    int area_end_y = platform::gfx::detail::kVRAMHeight - 1;
+    SDL_Rect scissor{0, 0, platform::gfx::detail::kVRAMWidth, platform::gfx::detail::kVRAMHeight};
 
-    int win_w = gpu_detail::kDefaultWindowWidth;
-    int win_h = gpu_detail::kDefaultWindowHeight;
+    int win_w = platform::gfx::detail::kDefaultWindowWidth;
+    int win_h = platform::gfx::detail::kDefaultWindowHeight;
     int applied_present_mode = -1;
-    double target_fps = gpu_detail::kNtscFps;
+    double target_fps = platform::gfx::detail::kNtscFps;
     std::vector<std::uint8_t> vram_rgba_scratch;
-    std::array<gpu_detail::VramUploadEntry, gpu_detail::kVramUploadCacheSlots> upload_cache{};
+    std::array<platform::gfx::detail::VRAMUploadEntry, platform::gfx::detail::kVRAMUploadCacheSlots>
+        upload_cache{};
     std::uint64_t upload_cache_clock = 0U;
     std::size_t upload_cache_valid_count = 0U;
-    gpu_detail::VramTileMask shadow_valid_tiles{};
+    platform::gfx::detail::VRAMTileMask shadow_valid_tiles{};
 };
 
-namespace gpu_detail
+namespace gfx::detail
 {
 inline constexpr std::uint32_t kVbufBatchBytes =
-    static_cast<std::uint32_t>(kMaxVertices * sizeof(GpuVertex));
+    static_cast<std::uint32_t>(kMaxVertices * sizeof(GPUVertex));
 inline constexpr std::uint32_t kIbufBatchBytes =
     static_cast<std::uint32_t>(kMaxIndices * sizeof(std::uint16_t));
-inline constexpr std::uint32_t kVbufRingBytes = kVbufBatchBytes * kGpuRingSlots;
-inline constexpr std::uint32_t kIbufRingBytes = kIbufBatchBytes * kGpuRingSlots;
+inline constexpr std::uint32_t kVbufRingBytes = kVbufBatchBytes * kGPURingSlots;
+inline constexpr std::uint32_t kIbufRingBytes = kIbufBatchBytes * kGPURingSlots;
 inline constexpr std::uint32_t kVtxTransferRingBytes =
-    (((kVbufBatchBytes + kGpuRingAlign - 1U) & ~(kGpuRingAlign - 1U)) +
-     ((kIbufBatchBytes + kGpuRingAlign - 1U) & ~(kGpuRingAlign - 1U))) *
-    kGpuRingSlots;
+    (((kVbufBatchBytes + kGPURingAlign - 1U) & ~(kGPURingAlign - 1U)) +
+     ((kIbufBatchBytes + kGPURingAlign - 1U) & ~(kGPURingAlign - 1U))) *
+    kGPURingSlots;
 
 inline Uint32 AlignRingBytes(Uint32 bytes) noexcept
 {
-    return (bytes + kGpuRingAlign - 1U) & ~(kGpuRingAlign - 1U);
+    return (bytes + kGPURingAlign - 1U) & ~(kGPURingAlign - 1U);
 }
 
-inline void AllocGpuRingSlot(Uint32 bytes, Uint32 capacity, Uint32& used, bool& needs_cycle,
+inline void AllocGPURingSlot(Uint32 bytes, Uint32 capacity, Uint32& used, bool& needs_cycle,
                              Uint32& out_offset, bool& out_cycle) noexcept
 {
     const Uint32 aligned_off = AlignRingBytes(used);
@@ -376,7 +379,7 @@ inline void AllocGpuRingSlot(Uint32 bytes, Uint32 capacity, Uint32& used, bool& 
     out_cycle = cycle;
 }
 
-GpuContext& ActiveGpu();
+GPUContext& ActiveGPU();
 
 inline std::uint8_t Color5To8(unsigned c5)
 {
@@ -416,69 +419,69 @@ inline SDL_Rect UnionRect(const SDL_Rect& a, const SDL_Rect& b)
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
-inline SDL_Rect ClampToVram(const SDL_Rect& r)
+inline SDL_Rect ClampToVRAM(const SDL_Rect& r)
 {
-    const int x0 = core::Clamp(r.x, 0, kVramWidth);
-    const int y0 = core::Clamp(r.y, 0, kVramHeight);
-    const int x1 = core::Clamp(r.x + r.w, x0, kVramWidth);
-    const int y1 = core::Clamp(r.y + r.h, y0, kVramHeight);
+    const int x0 = core::Clamp(r.x, 0, kVRAMWidth);
+    const int y0 = core::Clamp(r.y, 0, kVRAMHeight);
+    const int x1 = core::Clamp(r.x + r.w, x0, kVRAMWidth);
+    const int y1 = core::Clamp(r.y + r.h, y0, kVRAMHeight);
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
-inline std::uint64_t VramTileRowMask(int x0, int x1) noexcept
+inline std::uint64_t VRAMTileRowMask(int x0, int x1) noexcept
 {
-    const int t0 = core::Clamp(x0 >> kVramTileShift, 0, kVramTileCols - 1);
-    const int t1 = core::Clamp((x1 - 1) >> kVramTileShift, t0, kVramTileCols - 1);
+    const int t0 = core::Clamp(x0 >> kVRAMTileShift, 0, kVRAMTileCols - 1);
+    const int t1 = core::Clamp((x1 - 1) >> kVRAMTileShift, t0, kVRAMTileCols - 1);
     const int count = t1 - t0 + 1;
-    if (count >= kVramTileCols)
+    if (count >= kVRAMTileCols)
     {
         return ~0ULL;
     }
     return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
 }
 
-inline void MarkTileBits(VramTileMask& tiles, const SDL_Rect& area) noexcept
+inline void MarkTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
-    const SDL_Rect c = ClampToVram(area);
+    const SDL_Rect c = ClampToVRAM(area);
     if (c.w <= 0 || c.h <= 0)
     {
         return;
     }
-    const std::uint64_t mask = VramTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVramTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVramTileShift;
+    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
     for (int row = r0; row <= r1; ++row)
     {
         tiles[static_cast<std::size_t>(row)] |= mask;
     }
 }
 
-inline void ClearTileBits(VramTileMask& tiles, const SDL_Rect& area) noexcept
+inline void ClearTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
-    const SDL_Rect c = ClampToVram(area);
+    const SDL_Rect c = ClampToVRAM(area);
     if (c.w <= 0 || c.h <= 0)
     {
         return;
     }
-    const std::uint64_t mask = VramTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVramTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVramTileShift;
+    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
     for (int row = r0; row <= r1; ++row)
     {
         tiles[static_cast<std::size_t>(row)] &= ~mask;
     }
 }
 
-inline bool AreTileBitsSet(const VramTileMask& tiles, const SDL_Rect& area) noexcept
+inline bool AreTileBitsSet(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
-    const SDL_Rect c = ClampToVram(area);
+    const SDL_Rect c = ClampToVRAM(area);
     if (c.w <= 0 || c.h <= 0)
     {
         return false;
     }
-    const std::uint64_t mask = VramTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVramTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVramTileShift;
+    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
     for (int row = r0; row <= r1; ++row)
     {
         if ((tiles[static_cast<std::size_t>(row)] & mask) != mask)
@@ -489,16 +492,16 @@ inline bool AreTileBitsSet(const VramTileMask& tiles, const SDL_Rect& area) noex
     return true;
 }
 
-inline bool OverlapsTileBits(const VramTileMask& tiles, const SDL_Rect& area) noexcept
+inline bool OverlapsTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
-    const SDL_Rect c = ClampToVram(area);
+    const SDL_Rect c = ClampToVRAM(area);
     if (c.w <= 0 || c.h <= 0)
     {
         return false;
     }
-    const std::uint64_t mask = VramTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVramTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVramTileShift;
+    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
     for (int row = r0; row <= r1; ++row)
     {
         if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
@@ -509,7 +512,7 @@ inline bool OverlapsTileBits(const VramTileMask& tiles, const SDL_Rect& area) no
     return false;
 }
 
-inline bool TilesOverlap(const VramTileMask& a, const VramTileMask& b) noexcept
+inline bool TilesOverlap(const VRAMTileMask& a, const VRAMTileMask& b) noexcept
 {
     for (std::size_t row = 0U; row < kShadowTileRows; ++row)
     {
@@ -527,18 +530,18 @@ void SubmitCmdAndWait();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 void ConfigureVSync();
-bool InitGpuDevice(SDL_Window* window, bool headless);
-void ShutdownGpuDevice();
-void ResetGpuState();
-void GpuNotifyWindowResized(int width, int height);
-void GpuNotifyDisplayChanged();
-void GpuPrepareForSurfaceChange();
+bool InitGPUDevice(SDL_Window* window, bool headless);
+void ShutdownGPUDevice();
+void ResetGPUState();
+void GPUNotifyWindowResized(int width, int height);
+void GPUNotifyDisplayChanged();
+void GPUPrepareForSurfaceChange();
 void SetHostInitError(std::string_view message);
 
 void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels);
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
-void MarkVramDirty(const SDL_Rect& rect);
+void MarkVRAMDirty(const SDL_Rect& rect);
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept;
 [[nodiscard]] bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept;

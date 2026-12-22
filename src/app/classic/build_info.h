@@ -3,10 +3,10 @@
 #include <string>
 #include <string_view>
 
-namespace classic
+namespace runtime
 {
 
-struct BuildInfo
+struct ClassicBuildInfo
 {
     const char* version;
     const char* git_commit;
@@ -16,7 +16,7 @@ struct BuildInfo
     const char* target;
 };
 
-[[nodiscard]] const BuildInfo& GetBuildInfo() noexcept;
+[[nodiscard]] const ClassicBuildInfo& GetBuildInfo() noexcept;
 
 [[nodiscard]] std::string VersionText(std::string_view command = "bof3-classic");
 [[nodiscard]] std::string BuildInfoText(std::string_view command = "bof3-classic");

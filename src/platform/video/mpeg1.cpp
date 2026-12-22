@@ -29,7 +29,7 @@
   #include <arm_neon.h>
 #endif
 
-namespace frontend::media
+namespace platform::media
 {
 namespace
 {
@@ -417,7 +417,7 @@ constexpr std::array<YuvSimdKernels, 4> kYuvSimdTable = {{
 
 YuvSimdIsa SelectYuvSimdIsa() noexcept
 {
-    const core::CpuFeatureSet cpu = core::CpuFeatures();
+    const core::CPUFeatureSet cpu = core::CPUFeatures();
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
     if (cpu.avx2)
     {
@@ -444,7 +444,7 @@ const YuvSimdKernels& ActiveYuvSimd() noexcept
 {
     static std::atomic<std::uint32_t> s_gen{0U};
     static std::atomic<YuvSimdIsa> s_isa{YuvSimdIsa::Scalar};
-    const std::uint32_t gen = core::CpuFeaturesGeneration();
+    const std::uint32_t gen = core::CPUFeaturesGeneration();
     if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
     {
         s_isa.store(SelectYuvSimdIsa(), std::memory_order_release);
@@ -536,7 +536,7 @@ bool IndexStream(std::span<const std::uint8_t> data, PictureOffsets& offsets)
     return count == kFrames;
 }
 
-class MpegMovie final : public frontend::IMovieSource
+class MpegMovie final : public platform::IMovieSource
 {
 public:
     explicit MpegMovie(std::vector<std::byte> bytes) : m_bytes(std::move(bytes)) {}
@@ -569,7 +569,7 @@ public:
         return !Frame(0).pixels.empty();
     }
 
-    frontend::MovieFrame Frame(std::uint64_t tick) override
+    platform::MovieFrame Frame(std::uint64_t tick) override
     {
         if (tick >= kFrames || tick + 1 < m_next)
         {
@@ -680,7 +680,7 @@ private:
     std::vector<std::uint32_t> m_pixels;
 };
 
-class BufferedMovie final : public frontend::IMovieSource
+class BufferedMovie final : public platform::IMovieSource
 {
 public:
     explicit BufferedMovie(std::unique_ptr<MpegMovie> source) : m_source(std::move(source)) {}
@@ -714,7 +714,7 @@ public:
         return true;
     }
 
-    frontend::MovieFrame Frame(std::uint64_t tick) override
+    platform::MovieFrame Frame(std::uint64_t tick) override
     {
         const std::scoped_lock lock(m_mutex);
         if (tick >= kFrames || m_failed || (m_last && tick < *m_last))
@@ -800,7 +800,7 @@ private:
 
 int OpeningDisplayHeight()
 {
-    auto* window = frontend::HostWindow();
+    auto* window = platform::HostWindow();
     if (window == nullptr)
     {
         return kHeight;
@@ -837,7 +837,7 @@ void ConvertYuv420ToRgba(const std::uint8_t* y_plane, int y_stride, const std::u
                             dst_rgba, dst_stride_bytes);
 }
 
-std::unique_ptr<frontend::IMovieSource> OpenMovie(std::vector<std::byte> bytes, int required_height,
+std::unique_ptr<platform::IMovieSource> OpenMovie(std::vector<std::byte> bytes, int required_height,
                                                   bool probe, int limit, bool buffered)
 {
     auto movie = std::make_unique<MpegMovie>(std::move(bytes));

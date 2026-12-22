@@ -396,7 +396,7 @@ bool EnsureDirectoryWritable(const std::filesystem::path& directory, std::string
     }
     const std::uint64_t seq = s_unique_dir_seq.fetch_add(1U, std::memory_order_relaxed);
     const std::filesystem::path probe =
-        target / std::format(".bof3-write-test-{}-{}", detail::ProcessIdForNames(), seq);
+        target / std::format(".bof3-write-test-{}-{}", detail::ProcessIDForNames(), seq);
     {
         std::ofstream file(probe, std::ios::binary | std::ios::trunc);
         if (!file)
@@ -442,7 +442,7 @@ bool CreateUniqueDirectory(const std::filesystem::path& parent, std::string_view
     {
         const std::uint64_t seq = s_unique_dir_seq.fetch_add(1U, std::memory_order_relaxed);
         const std::filesystem::path candidate =
-            clean_parent / std::format("{}{}-{}", prefix, detail::ProcessIdForNames(), seq);
+            clean_parent / std::format("{}{}-{}", prefix, detail::ProcessIDForNames(), seq);
         std::error_code create_ec;
         if (std::filesystem::create_directory(candidate, create_ec))
         {
@@ -507,7 +507,7 @@ bool ScheduleSelfUpdate(const SelfUpdateRequest& request, std::string* error_out
         return false;
     }
     std::string last_error;
-    const unsigned long parent_pid = detail::ProcessIdForNames();
+    const unsigned long parent_pid = detail::ProcessIDForNames();
     for (const std::filesystem::path& root : request.helper_temp_roots)
     {
         std::filesystem::path helper_dir;

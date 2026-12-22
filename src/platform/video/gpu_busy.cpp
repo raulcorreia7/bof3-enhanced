@@ -21,9 +21,9 @@
 #include <system_error>
 #include <utility>
 
-namespace frontend
+namespace platform
 {
-namespace gpu_detail
+namespace gfx::detail
 {
 namespace
 {
@@ -203,21 +203,21 @@ private:
     void* m_device = nullptr;
 };
 
-struct GpuBusyState
+struct GPUBusyState
 {
     std::uint64_t last_ns = 0U;
-    std::optional<GpuBusy> cached;
+    std::optional<GPUBusy> cached;
     DrmBusyTotals totals;
     std::unique_ptr<CNvmlDevice> nvml;
 };
 
-GpuBusyState& BusyState()
+GPUBusyState& BusyState()
 {
-    static GpuBusyState s_state;
+    static GPUBusyState s_state;
     return s_state;
 }
 
-std::optional<GpuBusy> SampleNvml(GpuBusyState& state, std::string_view renderer)
+std::optional<GPUBusy> SampleNvml(GPUBusyState& state, std::string_view renderer)
 {
     if (!state.nvml)
     {
@@ -225,7 +225,7 @@ std::optional<GpuBusy> SampleNvml(GpuBusyState& state, std::string_view renderer
     }
     if (const auto percent = state.nvml->Percent())
     {
-        return GpuBusy{.percent = *percent, .whole_device = true};
+        return GPUBusy{.percent = *percent, .whole_device = true};
     }
     return std::nullopt;
 }
@@ -282,7 +282,7 @@ std::optional<float> DrmBusyPercent(const DrmBusyTotals& before, const DrmBusyTo
                     kFullPercent);
 }
 
-std::optional<GpuBusy> SampleDrm(GpuBusyState& state, std::string_view driver,
+std::optional<GPUBusy> SampleDrm(GPUBusyState& state, std::string_view driver,
                                  std::uint64_t wall_ns)
 {
     auto totals = ReadDrmTotals(driver);
@@ -291,29 +291,29 @@ std::optional<GpuBusy> SampleDrm(GpuBusyState& state, std::string_view driver,
     state.totals = std::move(totals);
     if (percent)
     {
-        return GpuBusy{.percent = *percent, .whole_device = false};
+        return GPUBusy{.percent = *percent, .whole_device = false};
     }
     return std::nullopt;
 }
 
-void ResetGpuBusy()
+void ResetGPUBusy()
 {
     BusyState() = {};
 }
 
 }
 
-std::optional<GpuBusy> SampleGpuBusy()
+std::optional<GPUBusy> SampleGPUBusy()
 {
-    SDL_GPUDevice* device = gpu_detail::ActiveGpu().res.device.get();
+    SDL_GPUDevice* device = platform::gfx::detail::ActiveGPU().res.device.get();
     if (device == nullptr)
     {
         return std::nullopt;
     }
-    gpu_detail::GpuBusyState& state = gpu_detail::BusyState();
+    platform::gfx::detail::GPUBusyState& state = platform::gfx::detail::BusyState();
     const std::uint64_t now = SDL_GetTicksNS();
     const std::uint64_t wall = now - state.last_ns;
-    if (state.last_ns != 0U && wall < gpu_detail::kSampleNs)
+    if (state.last_ns != 0U && wall < platform::gfx::detail::kSampleNs)
     {
         return state.cached;
     }
@@ -324,11 +324,11 @@ std::optional<GpuBusy> SampleGpuBusy()
     state.cached.reset();
     if (driver.find("NVIDIA") != std::string_view::npos)
     {
-        state.cached = gpu_detail::SampleNvml(state, name);
+        state.cached = platform::gfx::detail::SampleNvml(state, name);
     }
-    else if (const std::string_view drm = gpu_detail::DrmDriverFor(driver); !drm.empty())
+    else if (const std::string_view drm = platform::gfx::detail::DrmDriverFor(driver); !drm.empty())
     {
-        state.cached = gpu_detail::SampleDrm(state, drm, wall);
+        state.cached = platform::gfx::detail::SampleDrm(state, drm, wall);
     }
     state.last_ns = now;
     return state.cached;

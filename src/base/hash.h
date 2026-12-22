@@ -47,7 +47,7 @@ template <typename T>
     return hash;
 }
 
-namespace hash_detail
+namespace detail
 {
 inline constexpr std::uint64_t kFastSecret0 = 0xA0761D6478BD642FULL;
 inline constexpr std::uint64_t kFastSecret1 = 0xE7037ED1A0B428DBULL;
@@ -91,7 +91,7 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
 [[nodiscard]] inline std::uint64_t FastHash64(std::span<const std::uint8_t> data,
                                               std::uint64_t seed = 0ULL) noexcept
 {
-    using namespace hash_detail;
+    using namespace detail;
     constexpr std::size_t kStripeBytes = 48U;
     constexpr std::size_t kChunkBytes = 16U;
     constexpr std::size_t kWordBytes = 8U;

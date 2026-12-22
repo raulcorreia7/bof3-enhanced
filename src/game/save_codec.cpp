@@ -22,7 +22,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -79,7 +79,7 @@ SaveSlotFields ExtractFields(std::span<const std::uint8_t> block, int slot,
     return f;
 }
 
-std::string SerializeToml(const SaveSlotFields& f)
+std::string SerializeTOML(const SaveSlotFields& f)
 {
     toml::table tbl;
     tbl.insert("slot", static_cast<std::int64_t>(f.slot));
@@ -99,7 +99,7 @@ std::string SerializeToml(const SaveSlotFields& f)
     return oss.str();
 }
 
-std::string EscapeJsonString(std::string_view input)
+std::string EscapeJSONString(std::string_view input)
 {
     constexpr unsigned char kControlLimit = 0x20U;
     std::string out;
@@ -145,7 +145,7 @@ std::string EscapeJsonString(std::string_view input)
     return out;
 }
 
-std::string SerializeJson(const SaveSlotFields& f)
+std::string SerializeJSON(const SaveSlotFields& f)
 {
     return std::format("{{\n"
                        "  \"slot\": {},\n"
@@ -161,14 +161,14 @@ std::string SerializeJson(const SaveSlotFields& f)
                        "  \"play_time_seconds\": {},\n"
                        "  \"raw_hex\": \"{}\"\n"
                        "}}\n",
-                       f.slot, EscapeJsonString(f.filename), f.checksum,
+                       f.slot, EscapeJSONString(f.filename), f.checksum,
                        f.checksum_valid ? "true" : "false", f.area.value_or(0U),
                        f.zenny.value_or(0U), f.level.value_or(0U), f.exp.value_or(0U),
                        f.play_time_hours.value_or(0U), f.play_time_minutes.value_or(0U),
-                       f.play_time_seconds.value_or(0U), EscapeJsonString(f.raw_hex));
+                       f.play_time_seconds.value_or(0U), EscapeJSONString(f.raw_hex));
 }
 
-bool ReadTomlBounded(toml::node_view<const toml::node> node, std::string_view field_name,
+bool ReadTOMLBounded(toml::node_view<const toml::node> node, std::string_view field_name,
                      std::uint32_t max_val, std::optional<std::uint32_t>& out,
                      std::string& error_out)
 {
@@ -186,7 +186,7 @@ bool ReadTomlBounded(toml::node_view<const toml::node> node, std::string_view fi
     return true;
 }
 
-bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& error_out)
+bool ParseTOMLFields(std::string_view text, SaveSlotFields& out, std::string& error_out)
 {
     toml::parse_result parsed = toml::parse(text);
     if (!parsed)
@@ -211,15 +211,15 @@ bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& er
     }
     out.filename = tbl["filename"].value_or(std::string{});
     constexpr auto kMaxU32 = std::numeric_limits<std::uint32_t>::max();
-    if (!ReadTomlBounded(tbl["area"], "area", kByteMask, out.area, error_out) ||
-        !ReadTomlBounded(tbl["zenny"], "zenny", kMaxU32, out.zenny, error_out) ||
-        !ReadTomlBounded(tbl["level"], "level", kByteMask, out.level, error_out) ||
-        !ReadTomlBounded(tbl["exp"], "exp", kMaxU32, out.exp, error_out) ||
-        !ReadTomlBounded(tbl["play_time_hours"], "play_time_hours", kByteMask, out.play_time_hours,
+    if (!ReadTOMLBounded(tbl["area"], "area", kByteMask, out.area, error_out) ||
+        !ReadTOMLBounded(tbl["zenny"], "zenny", kMaxU32, out.zenny, error_out) ||
+        !ReadTOMLBounded(tbl["level"], "level", kByteMask, out.level, error_out) ||
+        !ReadTOMLBounded(tbl["exp"], "exp", kMaxU32, out.exp, error_out) ||
+        !ReadTOMLBounded(tbl["play_time_hours"], "play_time_hours", kByteMask, out.play_time_hours,
                          error_out) ||
-        !ReadTomlBounded(tbl["play_time_minutes"], "play_time_minutes", kByteMask,
+        !ReadTOMLBounded(tbl["play_time_minutes"], "play_time_minutes", kByteMask,
                          out.play_time_minutes, error_out) ||
-        !ReadTomlBounded(tbl["play_time_seconds"], "play_time_seconds", kByteMask,
+        !ReadTOMLBounded(tbl["play_time_seconds"], "play_time_seconds", kByteMask,
                          out.play_time_seconds, error_out))
     {
         return false;
@@ -228,7 +228,7 @@ bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& er
     return true;
 }
 
-bool DecodeJsonUnicodeEscape(std::string_view text, std::size_t& pos, std::string& out)
+bool DecodeJSONUnicodeEscape(std::string_view text, std::size_t& pos, std::string& out)
 {
     constexpr std::size_t kUnicodeDigits = 4U;
     constexpr char32_t kSurrogateMin = 0xD800U;
@@ -248,11 +248,11 @@ bool DecodeJsonUnicodeEscape(std::string_view text, std::size_t& pos, std::strin
     {
         return false;
     }
-    core::AppendUtf8(out, cp);
+    core::AppendUTF8(out, cp);
     return true;
 }
 
-bool DecodeJsonEscape(std::string_view text, std::size_t& pos, std::string& out)
+bool DecodeJSONEscape(std::string_view text, std::size_t& pos, std::string& out)
 {
     if (pos >= text.size())
     {
@@ -282,13 +282,13 @@ bool DecodeJsonEscape(std::string_view text, std::size_t& pos, std::string& out)
         out.push_back('\t');
         return true;
     case 'u':
-        return DecodeJsonUnicodeEscape(text, pos, out);
+        return DecodeJSONUnicodeEscape(text, pos, out);
     default:
         return false;
     }
 }
 
-std::optional<std::string> ParseJsonString(std::string_view text, std::size_t& pos)
+std::optional<std::string> ParseJSONString(std::string_view text, std::size_t& pos)
 {
     if (pos >= text.size() || text[pos] != '"')
     {
@@ -305,7 +305,7 @@ std::optional<std::string> ParseJsonString(std::string_view text, std::size_t& p
         }
         if (ch == '\\')
         {
-            if (!DecodeJsonEscape(text, pos, out))
+            if (!DecodeJSONEscape(text, pos, out))
             {
                 return std::nullopt;
             }
@@ -316,7 +316,7 @@ std::optional<std::string> ParseJsonString(std::string_view text, std::size_t& p
     return std::nullopt;
 }
 
-void SkipJsonWhitespace(std::string_view text, std::size_t& pos) noexcept
+void SkipJSONWhitespace(std::string_view text, std::size_t& pos) noexcept
 {
     while (pos < text.size() &&
            (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r' || text[pos] == '\n'))
@@ -325,14 +325,14 @@ void SkipJsonWhitespace(std::string_view text, std::size_t& pos) noexcept
     }
 }
 
-void SkipJsonBracketed(std::string_view text, std::size_t& pos)
+void SkipJSONBracketed(std::string_view text, std::size_t& pos)
 {
     int depth = 0;
     while (pos < text.size())
     {
         if (text[pos] == '"')
         {
-            (void)ParseJsonString(text, pos);
+            (void)ParseJSONString(text, pos);
             continue;
         }
         if (text[pos] == '{' || text[pos] == '[')
@@ -348,21 +348,21 @@ void SkipJsonBracketed(std::string_view text, std::size_t& pos)
     }
 }
 
-void SkipJsonValue(std::string_view text, std::size_t& pos)
+void SkipJSONValue(std::string_view text, std::size_t& pos)
 {
-    SkipJsonWhitespace(text, pos);
+    SkipJSONWhitespace(text, pos);
     if (pos >= text.size())
     {
         return;
     }
     if (text[pos] == '"')
     {
-        (void)ParseJsonString(text, pos);
+        (void)ParseJSONString(text, pos);
         return;
     }
     if (text[pos] == '{' || text[pos] == '[')
     {
-        SkipJsonBracketed(text, pos);
+        SkipJSONBracketed(text, pos);
         return;
     }
     while (pos < text.size() && text[pos] != ',' && text[pos] != '}' && text[pos] != ']')
@@ -371,30 +371,30 @@ void SkipJsonValue(std::string_view text, std::size_t& pos)
     }
 }
 
-std::optional<std::string> ParseJsonNextKey(std::string_view text, std::size_t& pos)
+std::optional<std::string> ParseJSONNextKey(std::string_view text, std::size_t& pos)
 {
-    SkipJsonWhitespace(text, pos);
+    SkipJSONWhitespace(text, pos);
     if (pos < text.size() && text[pos] == ',')
     {
         ++pos;
-        SkipJsonWhitespace(text, pos);
+        SkipJSONWhitespace(text, pos);
     }
     if (pos >= text.size() || text[pos] == '}')
     {
         return std::nullopt;
     }
-    auto parsed_key = ParseJsonString(text, pos);
+    auto parsed_key = ParseJSONString(text, pos);
     if (!parsed_key)
     {
         return std::nullopt;
     }
-    SkipJsonWhitespace(text, pos);
+    SkipJSONWhitespace(text, pos);
     if (pos >= text.size() || text[pos] != ':')
     {
         return std::nullopt;
     }
     ++pos;
-    SkipJsonWhitespace(text, pos);
+    SkipJSONWhitespace(text, pos);
     if (pos >= text.size())
     {
         return std::nullopt;
@@ -402,7 +402,7 @@ std::optional<std::string> ParseJsonNextKey(std::string_view text, std::size_t& 
     return parsed_key;
 }
 
-std::optional<std::string> FindJsonValue(std::string_view text, std::string_view key)
+std::optional<std::string> FindJSONValue(std::string_view text, std::string_view key)
 {
     std::size_t pos = text.find('{');
     if (pos == std::string_view::npos)
@@ -412,7 +412,7 @@ std::optional<std::string> FindJsonValue(std::string_view text, std::string_view
     ++pos;
     while (pos < text.size())
     {
-        const auto parsed_key = ParseJsonNextKey(text, pos);
+        const auto parsed_key = ParseJSONNextKey(text, pos);
         if (!parsed_key)
         {
             return std::nullopt;
@@ -421,21 +421,21 @@ std::optional<std::string> FindJsonValue(std::string_view text, std::string_view
         {
             if (text[pos] == '"')
             {
-                return ParseJsonString(text, pos);
+                return ParseJSONString(text, pos);
             }
             const std::size_t end_tok = text.find_first_of(",}\r\n \t", pos);
             return std::string(text.substr(
                 pos, end_tok == std::string_view::npos ? text.size() - pos : end_tok - pos));
         }
-        SkipJsonValue(text, pos);
+        SkipJSONValue(text, pos);
     }
     return std::nullopt;
 }
 
-bool ReadJsonBounded(std::string_view text, std::string_view key, std::uint32_t max_val,
+bool ReadJSONBounded(std::string_view text, std::string_view key, std::uint32_t max_val,
                      std::optional<std::uint32_t>& out, std::string& error_out)
 {
-    const auto val = FindJsonValue(text, key);
+    const auto val = FindJSONValue(text, key);
     if (!val)
     {
         return true;
@@ -451,7 +451,7 @@ bool ReadJsonBounded(std::string_view text, std::string_view key, std::uint32_t 
     return true;
 }
 
-bool ParseJsonFields(std::string_view text, SaveSlotFields& out, std::string& error_out)
+bool ParseJSONFields(std::string_view text, SaveSlotFields& out, std::string& error_out)
 {
     if (text.find('{') == std::string_view::npos)
     {
@@ -459,28 +459,28 @@ bool ParseJsonFields(std::string_view text, SaveSlotFields& out, std::string& er
         return false;
     }
     std::optional<std::uint32_t> slot_val;
-    if (!ReadJsonBounded(text, "slot", static_cast<std::uint32_t>(std::numeric_limits<int>::max()),
+    if (!ReadJSONBounded(text, "slot", static_cast<std::uint32_t>(std::numeric_limits<int>::max()),
                          slot_val, error_out))
     {
         return false;
     }
     out.slot = slot_val ? static_cast<int>(*slot_val) : 0;
-    if (const auto name = FindJsonValue(text, "filename"))
+    if (const auto name = FindJSONValue(text, "filename"))
     {
         out.filename = std::string(*name);
     }
     constexpr auto kMaxU32 = std::numeric_limits<std::uint32_t>::max();
-    if (!ReadJsonBounded(text, "area", kByteMask, out.area, error_out) ||
-        !ReadJsonBounded(text, "zenny", kMaxU32, out.zenny, error_out) ||
-        !ReadJsonBounded(text, "level", kByteMask, out.level, error_out) ||
-        !ReadJsonBounded(text, "exp", kMaxU32, out.exp, error_out) ||
-        !ReadJsonBounded(text, "play_time_hours", kByteMask, out.play_time_hours, error_out) ||
-        !ReadJsonBounded(text, "play_time_minutes", kByteMask, out.play_time_minutes, error_out) ||
-        !ReadJsonBounded(text, "play_time_seconds", kByteMask, out.play_time_seconds, error_out))
+    if (!ReadJSONBounded(text, "area", kByteMask, out.area, error_out) ||
+        !ReadJSONBounded(text, "zenny", kMaxU32, out.zenny, error_out) ||
+        !ReadJSONBounded(text, "level", kByteMask, out.level, error_out) ||
+        !ReadJSONBounded(text, "exp", kMaxU32, out.exp, error_out) ||
+        !ReadJSONBounded(text, "play_time_hours", kByteMask, out.play_time_hours, error_out) ||
+        !ReadJSONBounded(text, "play_time_minutes", kByteMask, out.play_time_minutes, error_out) ||
+        !ReadJSONBounded(text, "play_time_seconds", kByteMask, out.play_time_seconds, error_out))
     {
         return false;
     }
-    if (const auto hex = FindJsonValue(text, "raw_hex"))
+    if (const auto hex = FindJSONValue(text, "raw_hex"))
     {
         out.raw_hex = std::string(*hex);
     }
@@ -526,7 +526,7 @@ bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
     return true;
 }
 
-class CSaveSlotCodec final : public machine::ISaveSlotCodec
+class CSaveSlotCodec final : public runtime::ISaveSlotCodec
 {
 public:
     [[nodiscard]] std::string_view DefaultSlotFilename() const noexcept override
@@ -541,20 +541,20 @@ public:
 
     [[nodiscard]] std::string ExportBlock(std::span<const std::uint8_t> block, int slot,
                                           std::string_view filename,
-                                          machine::SaveFormat format) const override
+                                          runtime::SaveFormat format) const override
     {
         const SaveSlotFields fields = ExtractFields(block, slot, filename);
-        return format == machine::SaveFormat::Json ? SerializeJson(fields) : SerializeToml(fields);
+        return format == runtime::SaveFormat::JSON ? SerializeJSON(fields) : SerializeTOML(fields);
     }
 
-    [[nodiscard]] bool ImportBlock(std::string_view text, machine::SaveFormat format,
+    [[nodiscard]] bool ImportBlock(std::string_view text, runtime::SaveFormat format,
                                    std::span<std::uint8_t> block, int& io_slot,
                                    std::string& io_filename, std::string& error_out) const override
     {
         SaveSlotFields fields{};
-        const bool parsed = (format == machine::SaveFormat::Json)
-                                ? ParseJsonFields(text, fields, error_out)
-                                : ParseTomlFields(text, fields, error_out);
+        const bool parsed = (format == runtime::SaveFormat::JSON)
+                                ? ParseJSONFields(text, fields, error_out)
+                                : ParseTOMLFields(text, fields, error_out);
         if (!parsed)
         {
             return false;
@@ -628,7 +628,7 @@ void UpdateSaveChecksum(std::span<std::uint8_t> block)
     core::WriteLe16(block.data() + kChecksumOffset, ComputeSaveChecksum(block));
 }
 
-const machine::ISaveSlotCodec& SaveSlotCodec() noexcept
+const runtime::ISaveSlotCodec& SaveSlotCodec() noexcept
 {
     static const CSaveSlotCodec s_codec{};
     return s_codec;

@@ -8,7 +8,7 @@
 #include <span>
 #include <string_view>
 
-namespace engine::ui
+namespace ui
 {
 
 inline constexpr float kComponentDefaultFontPx = 16.0F;
@@ -43,11 +43,10 @@ struct StepperValueSpec
     bool editing = false;
 };
 
-void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec,
-                      const theme::UITheme& ui_theme);
+void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec, const ui::UITheme& ui_theme);
 
 void DrawSectionHeader(const Canvas& c, const Rect& area, std::string_view title, float font,
-                       float pad_x, float alpha, const theme::UITheme& ui_theme,
+                       float pad_x, float alpha, const ui::UITheme& ui_theme,
                        bool draw_divider = true, bool note_probe = true);
 
 struct SearchBarSpec
@@ -66,7 +65,7 @@ struct SearchBarSpec
     bool has_matches = false;
 };
 
-void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const theme::UITheme& ui_theme);
+void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const ui::UITheme& ui_theme);
 
 struct FooterHintBarSpec
 {
@@ -83,7 +82,7 @@ struct FooterHintBarSpec
 };
 
 void DrawFooterHintBar(const Canvas& c, const FooterHintBarSpec& spec, Device device,
-                       const Keybindings& bindings, const theme::UITheme& ui_theme);
+                       const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 
 struct ConfirmDialogSpec
 {
@@ -99,7 +98,7 @@ struct ConfirmDialogSpec
 };
 
 void DrawConfirmDialogBox(const Canvas& c, const ConfirmDialogSpec& spec,
-                          const theme::UITheme& ui_theme);
+                          const ui::UITheme& ui_theme);
 
 struct BadgeListSpec
 {
@@ -111,7 +110,7 @@ struct BadgeListSpec
 
 [[nodiscard]] float MeasureBadgeList(const Canvas& c, std::span<const std::string> labels,
                                      float font);
-float DrawBadgeList(const Canvas& c, const BadgeListSpec& spec, const theme::UITheme& ui_theme);
+float DrawBadgeList(const Canvas& c, const BadgeListSpec& spec, const ui::UITheme& ui_theme);
 
 struct GridCardSpec
 {
@@ -133,8 +132,7 @@ struct GridCardSpec
     bool note_title_probe = false;
 };
 
-void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec,
-                           const theme::UITheme& ui_theme);
+void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec, const ui::UITheme& ui_theme);
 
 struct EmptyStateSpec
 {
@@ -148,7 +146,7 @@ struct EmptyStateSpec
     bool note_probe = true;
 };
 
-void DrawEmptyState(const Canvas& c, const EmptyStateSpec& spec, const theme::UITheme& ui_theme);
+void DrawEmptyState(const Canvas& c, const EmptyStateSpec& spec, const ui::UITheme& ui_theme);
 
 struct ProgressBarSpec
 {
@@ -162,7 +160,7 @@ struct ProgressBarSpec
     std::string_view probe_name{};
 };
 
-void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const theme::UITheme& ui_theme);
+void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const ui::UITheme& ui_theme);
 
 enum class StatusTone : std::uint8_t
 {
@@ -182,7 +180,7 @@ struct StatusBadgeSpec
 };
 
 [[nodiscard]] float MeasureStatusBadge(const Canvas& c, std::string_view text, float font);
-float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const theme::UITheme& ui_theme);
+float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const ui::UITheme& ui_theme);
 
 struct ActionButtonSpec
 {
@@ -198,8 +196,7 @@ struct ActionButtonSpec
     bool disabled = false;
 };
 
-void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec,
-                      const theme::UITheme& ui_theme);
+void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec, const ui::UITheme& ui_theme);
 
 struct DropZoneSpec
 {
@@ -214,7 +211,7 @@ struct DropZoneSpec
     std::string_view probe_name{};
 };
 
-void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const theme::UITheme& ui_theme);
+void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const ui::UITheme& ui_theme);
 
 struct SetupCardSpec
 {
@@ -228,7 +225,7 @@ struct SetupCardSpec
     std::string_view probe_name{};
 };
 
-void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const theme::UITheme& ui_theme);
+void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const ui::UITheme& ui_theme);
 
 struct ReaderPanelSpec
 {
@@ -244,6 +241,6 @@ struct ReaderPanelSpec
     std::string_view probe_name{};
 };
 
-void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const theme::UITheme& ui_theme);
+void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const ui::UITheme& ui_theme);
 
 } // namespace engine::ui

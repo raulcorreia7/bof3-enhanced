@@ -15,12 +15,16 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
-struct OverlayState;
 }
 
-namespace engine::ui
+namespace runtime
+{
+struct OverlayState;
+} // namespace runtime
+
+namespace ui
 {
 
 class PageBuilder;
@@ -44,12 +48,12 @@ public:
 
 struct MenuContext
 {
-    Settings* settings = nullptr;
+    runtime::Settings* settings = nullptr;
     const Localization* localization = nullptr;
-    DynamicChoicesRegistry* choices = nullptr;
+    runtime::DynamicChoicesRegistry* choices = nullptr;
     IMenuHost* host = nullptr;
-    OverlayState* overlay = nullptr;
-    SettingConditionContext conditions{};
+    runtime::OverlayState* overlay = nullptr;
+    runtime::SettingConditionContext conditions{};
     std::string page_id{};
     std::string search_query{};
     bool modified_only = false;
@@ -67,7 +71,7 @@ class IMenuContributor
 public:
     virtual ~IMenuContributor() = default;
 
-    [[nodiscard]] virtual std::string_view Id() const noexcept = 0;
+    [[nodiscard]] virtual std::string_view ID() const noexcept = 0;
     virtual void Contribute(MenuContext& context, PageRegistry& registry) = 0;
 };
 
@@ -126,7 +130,7 @@ struct BuiltPage
     GridModel grid{};
     PageLayoutKind layout = PageLayoutKind::List;
     bool apply_changes_on_action = true;
-    std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> custom_draw{};
+    std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> custom_draw{};
 };
 
 struct SearchHit
@@ -158,12 +162,12 @@ public:
 
     void SetLayout(PageLayoutKind layout) noexcept { m_layout = layout; }
 
-    void SetCustomDraw(std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> fn)
+    void SetCustomDraw(std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> fn)
     {
         m_custom_draw = std::move(fn);
     }
 
-    [[nodiscard]] const std::function<void(const Canvas&, const Rect&, const theme::UITheme&)>&
+    [[nodiscard]] const std::function<void(const Canvas&, const Rect&, const ui::UITheme&)>&
     CustomDraw() const noexcept
     {
         return m_custom_draw;
@@ -202,7 +206,7 @@ private:
     std::vector<Row> m_rows;
     std::vector<Row> m_advanced_rows;
     GridModel m_grid;
-    std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> m_custom_draw{};
+    std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> m_custom_draw{};
     std::string m_pending_group_title;
     std::string m_pending_group_id;
 };

@@ -81,14 +81,14 @@ int main()
     constexpr int kOne = ONE;
     constexpr int kSetloc = CdlSetloc;
     constexpr int kTick60 = SS_TICK60;
-    constexpr unsigned kHwCpu = HwCPU;
+    constexpr unsigned kHwCPU = HwCPU;
     constexpr int kPadStable = PadStateStable;
     static_assert(kOne == 4096);
     static_assert(PADstart == 0x0800U);
     static_assert(kSetloc == 0x02);
     static_assert(SPU_KEYCH(23) == 0x00800000U);
     static_assert(kTick60 == 1);
-    static_assert(kHwCpu == 0xf0000010U);
+    static_assert(kHwCPU == 0xf0000010U);
     static_assert(kPadStable == 6);
     static_assert(sizeof(&PsxBackend_GteCommand) == sizeof(void*));
     volatile int neg_nine = -9;

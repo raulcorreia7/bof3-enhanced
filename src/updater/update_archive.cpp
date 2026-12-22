@@ -25,7 +25,7 @@
 #include <zipconf.h>
 #include <zlib.h>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -317,7 +317,7 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
 bool ExtractZip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
                 std::string& error)
 {
-    const std::string text = core::PathUtf8(archive_path);
+    const std::string text = core::PathUTF8(archive_path);
     zip_error_t zip_error;
     zip_error_init(&zip_error);
     zip_source_t* source = zip_source_file_create(text.c_str(), 0, -1, &zip_error);

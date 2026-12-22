@@ -19,12 +19,12 @@
 #include <utility>
 #include <vector>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
 namespace
 {
 
-bool SameSurfaceUvAndTwin(std::span<const GpuVertex> a, std::span<const GpuVertex> b) noexcept
+bool SameSurfaceUvAndTwin(std::span<const GPUVertex> a, std::span<const GPUVertex> b) noexcept
 {
     // A projected seam may collapse or reopen between frames. Its high UV bytes
     // are a sampling correction, not part of the original texture coordinates.
@@ -41,7 +41,7 @@ bool SameSurfaceUvAndTwin(std::span<const GpuVertex> a, std::span<const GpuVerte
     return true;
 }
 
-bool AxisAligned(std::span<const GpuVertex> q)
+bool AxisAligned(std::span<const GPUVertex> q)
 {
     return q.size() == kQuadVertices && q[0].x == q[2].x && q[0].y == q[1].y &&
            q[1].x == q.back().x && q[2].y == q.back().y;
@@ -54,7 +54,7 @@ int UltrawideMotionTravelLimit(int base_travel) noexcept
     return ((base_travel * wide_w) + (kBaseWidth - 1)) / kBaseWidth;
 }
 
-bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
+bool SameSurface(std::span<const GPUVertex> a, std::span<const GPUVertex> b)
 {
     if (a.size() != b.size() || a.front().a != b.front().a)
     {
@@ -89,7 +89,7 @@ bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
 
 bool FractionalModeActive() noexcept
 {
-    return ActiveGpu().motion_state.motion_interpolation_mode >=
+    return ActiveGPU().motion_state.motion_interpolation_mode >=
            static_cast<int>(MotionInterpolationMode::Smooth);
 }
 
@@ -438,9 +438,9 @@ bool EvaluateMotionPoint(const FieldMotion::MotionDelta& d, float alpha,
     return true;
 }
 
-FieldMotion::MotionDelta MakeMatchedDelta(const GpuVertex& origin,
+FieldMotion::MotionDelta MakeMatchedDelta(const GPUVertex& origin,
                                           const FieldMotion::PreProjVertex& origin_pre,
-                                          const GpuVertex& current,
+                                          const GPUVertex& current,
                                           const FieldMotion::PreProjVertex& current_pre,
                                           bool has_sub, bool has_persp) noexcept
 {
@@ -457,7 +457,7 @@ FieldMotion::MotionDelta MakeMatchedDelta(const GpuVertex& origin,
     };
 }
 
-FieldMotion::MotionDelta MakeStaticDelta(const GpuVertex& source,
+FieldMotion::MotionDelta MakeStaticDelta(const GPUVertex& source,
                                          const FieldMotion::PreProjVertex& preproj,
                                          bool is_overlay) noexcept
 {
@@ -485,7 +485,7 @@ std::int16_t MidpointCoord(std::int16_t from, std::int16_t to, bool snap) noexce
     return static_cast<std::int16_t>(snap ? 2 * std::midpoint(from, to) : from + to);
 }
 
-void ApplyPreProjMidpoint(GpuVertex& vertex, const GpuVertex& origin, const GpuVertex& current,
+void ApplyPreProjMidpoint(GPUVertex& vertex, const GPUVertex& origin, const GPUVertex& current,
                           float mx, float my, float mz, bool snap) noexcept
 {
     if (snap)
@@ -503,7 +503,7 @@ void ApplyPreProjMidpoint(GpuVertex& vertex, const GpuVertex& origin, const GpuV
         ProjectedPoint{mx * kHalfPixelScale, my * kHalfPixelScale, mz > 0.0F ? mz : -1.0F};
 }
 
-void ApplyFallbackMidpoint(GpuVertex& vertex, const GpuVertex& origin, const GpuVertex& current,
+void ApplyFallbackMidpoint(GPUVertex& vertex, const GPUVertex& origin, const GPUVertex& current,
                            bool snap, bool has_sub, bool has_persp) noexcept
 {
     const auto& a = origin.projected;
@@ -519,7 +519,7 @@ void ApplyFallbackMidpoint(GpuVertex& vertex, const GpuVertex& origin, const Gpu
     vertex.projected = ProjectedPoint{a.x + b.x, a.y + b.y, depth};
 }
 
-bool DidMidpointMove(const GpuVertex& vertex, const GpuVertex& origin, const GpuVertex& current,
+bool DidMidpointMove(const GPUVertex& vertex, const GPUVertex& origin, const GPUVertex& current,
                      bool has_sub) noexcept
 {
     const bool proj_moved = has_sub && (origin.projected.x != current.projected.x ||
@@ -529,8 +529,8 @@ bool DidMidpointMove(const GpuVertex& vertex, const GpuVertex& origin, const Gpu
     return proj_moved || mid_moved || pos_moved;
 }
 
-bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GpuVertex& origin,
-                         const FieldMotion::PreProjVertex& origin_pre, const GpuVertex& current,
+bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GPUVertex& origin,
+                         const FieldMotion::PreProjVertex& origin_pre, const GPUVertex& current,
                          const FieldMotion::PreProjVertex& current_pre, bool snap, bool record_frac,
                          const CameraPairContext& cam) noexcept
 {
@@ -558,9 +558,9 @@ bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GpuVertex
     return DidMidpointMove(vertex, origin, current, has_sub);
 }
 
-void SetFieldMidpoint(FieldMotion& motion, std::span<const GpuVertex> origin,
+void SetFieldMidpoint(FieldMotion& motion, std::span<const GPUVertex> origin,
                       std::span<const FieldMotion::PreProjVertex> origin_pre,
-                      std::span<const GpuVertex> current,
+                      std::span<const GPUVertex> current,
                       std::span<const FieldMotion::PreProjVertex> current_pre)
 {
     // Use one rounding rule for every shared edge. At 1x stay on the pixel grid
@@ -569,7 +569,7 @@ void SetFieldMidpoint(FieldMotion& motion, std::span<const GpuVertex> origin,
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     const CameraPairContext cam =
         BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha);
-    const std::size_t base = ActiveGpu().batch.vertex_count;
+    const std::size_t base = ActiveGPU().batch.vertex_count;
     bool moved = false;
     for (std::size_t i = 0; i < origin.size(); ++i)
     {
@@ -582,7 +582,7 @@ void SetFieldMidpoint(FieldMotion& motion, std::span<const GpuVertex> origin,
     }
 }
 
-int SurfaceTravel(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
+int SurfaceTravel(std::span<const GPUVertex> a, std::span<const GPUVertex> b)
 {
     int distance = 0;
     for (std::size_t i = 0; i < a.size(); ++i)
@@ -593,7 +593,7 @@ int SurfaceTravel(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
 }
 
 FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size_t bucket,
-                                          std::uint32_t key, std::span<const GpuVertex> points)
+                                          std::uint32_t key, std::span<const GPUVertex> points)
 {
     FieldMotion::Surface* match = nullptr;
     constexpr int kNoMatch = std::numeric_limits<int>::max();
@@ -634,7 +634,7 @@ FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size
 
 bool IsNamedSurfaceCandidate(const FieldMotion::Surface& surface,
                              const FieldMotion::Surface& current,
-                             std::span<const GpuVertex> cur_pts, int& out_distance)
+                             std::span<const GPUVertex> cur_pts, int& out_distance)
 {
     constexpr int kBaseNamedTravel = 28;
     const int max_named_travel = UltrawideMotionTravelLimit(kBaseNamedTravel);
@@ -804,7 +804,7 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
         return;
     }
     ++motion.moved;
-    const std::size_t base = ActiveGpu().batch.vertex_count;
+    const std::size_t base = ActiveGPU().batch.vertex_count;
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     const bool snap = motion.scale == 1U;
     const int dx = static_cast<int>(std::lround(raw_dx)) / 2 * 2;
@@ -823,7 +823,7 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
 
 struct CornerRef
 {
-    const GpuVertex* vertex = nullptr;
+    const GPUVertex* vertex = nullptr;
     const FieldMotion::PreProjVertex* preproj = nullptr;
 };
 
@@ -847,10 +847,10 @@ CornerRef PreviousCorner(const FieldMotion::Page& page, std::uint64_t key)
     return {};
 }
 
-bool TrackCorners(FieldMotion& motion, std::span<const GpuVertex> points,
+bool TrackCorners(FieldMotion& motion, std::span<const GPUVertex> points,
                   std::span<const FieldMotion::PreProjVertex> preproj)
 {
-    std::array<GpuVertex, kQuadVertices> origin{};
+    std::array<GPUVertex, kQuadVertices> origin{};
     std::array<FieldMotion::PreProjVertex, kQuadVertices> origin_pre{};
     auto& page = motion.current;
     bool all_matched = true;
@@ -881,7 +881,7 @@ bool TrackCorners(FieldMotion& motion, std::span<const GpuVertex> points,
     return all_matched;
 }
 
-std::uint32_t ComputeSurfaceKey(const GpuVertex& first) noexcept
+std::uint32_t ComputeSurfaceKey(const GPUVertex& first) noexcept
 {
     constexpr auto kProjectionFlags =
         kTpageTileSeamBit | kTpageSpriteQuadBit | kTpageSpriteQuadFlipUBit;
@@ -893,7 +893,7 @@ std::uint32_t ComputeSurfaceKey(const GpuVertex& first) noexcept
                : (page << kHalfWordShift) | first.clut;
 }
 
-void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
+void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
 {
     const auto& first = points.front();
     const std::uint32_t key = ComputeSurfaceKey(first);
@@ -940,7 +940,7 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
     --motion.previous.remaining;
 }
 
-void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GpuVertex> verts, bool is_overlay)
+void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> verts, bool is_overlay)
 {
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     // Signed 11-bit positions fit in half-pixel units. Unmatched geometry stays at
@@ -962,19 +962,19 @@ void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GpuVertex> ver
     }
 }
 
-bool StageMotionSlice(const GpuVertex* verts, std::size_t vert_count, const std::uint16_t* indices,
+bool StageMotionSlice(const GPUVertex* verts, std::size_t vert_count, const std::uint16_t* indices,
                       std::size_t idx_count, Uint32& out_vtx_xfer, Uint32& out_idx_xfer,
                       Uint32& out_vbuf_off, Uint32& out_ibuf_off, Uint32& out_vtx_bytes,
                       Uint32& out_idx_bytes, bool& out_vbuf_cycle, bool& out_ibuf_cycle)
 {
     constexpr Uint32 kAlign = 16U;
-    GpuContext& gpu = ActiveGpu();
-    out_vtx_bytes = static_cast<Uint32>(vert_count * sizeof(GpuVertex));
+    GPUContext& gpu = ActiveGPU();
+    out_vtx_bytes = static_cast<Uint32>(vert_count * sizeof(GPUVertex));
     out_idx_bytes = static_cast<Uint32>(idx_count * sizeof(std::uint16_t));
     const Uint32 vtx_aligned = (out_vtx_bytes + kAlign - 1U) & ~(kAlign - 1U);
     const Uint32 total_bytes = out_idx_bytes > 0U ? (vtx_aligned + out_idx_bytes) : out_vtx_bytes;
     bool xfer_cycle = true;
-    AllocGpuRingSlot(total_bytes, kVtxTransferRingBytes, gpu.res.vtx_transfer_used,
+    AllocGPURingSlot(total_bytes, kVtxTransferRingBytes, gpu.res.vtx_transfer_used,
                      gpu.res.vtx_transfer_cycle, out_vtx_xfer, xfer_cycle);
     out_idx_xfer = out_vtx_xfer + vtx_aligned;
     auto* mapped = static_cast<std::uint8_t*>(
@@ -989,11 +989,11 @@ bool StageMotionSlice(const GpuVertex* verts, std::size_t vert_count, const std:
         std::memcpy(mapped + out_idx_xfer, indices, out_idx_bytes);
     }
     SDL_UnmapGPUTransferBuffer(gpu.res.device.get(), gpu.res.vtx_transfer.Get());
-    AllocGpuRingSlot(out_vtx_bytes, kVbufRingBytes, gpu.res.vbuf_used, gpu.res.vbuf_cycle,
+    AllocGPURingSlot(out_vtx_bytes, kVbufRingBytes, gpu.res.vbuf_used, gpu.res.vbuf_cycle,
                      out_vbuf_off, out_vbuf_cycle);
     if (out_idx_bytes > 0U)
     {
-        AllocGpuRingSlot(out_idx_bytes, kIbufRingBytes, gpu.res.ibuf_used, gpu.res.ibuf_cycle,
+        AllocGPURingSlot(out_idx_bytes, kIbufRingBytes, gpu.res.ibuf_used, gpu.res.ibuf_cycle,
                          out_ibuf_off, out_ibuf_cycle);
     }
     return true;
@@ -1002,10 +1002,10 @@ bool StageMotionSlice(const GpuVertex* verts, std::size_t vert_count, const std:
 bool StageMotionVertexSlice(Uint32& out_xfer_off, Uint32& out_vbuf_off, Uint32& out_bytes,
                             bool& out_vbuf_cycle)
 {
-    GpuContext& gpu = ActiveGpu();
-    out_bytes = static_cast<Uint32>(gpu.motion_state.motion.vertices.size() * sizeof(GpuVertex));
+    GPUContext& gpu = ActiveGPU();
+    out_bytes = static_cast<Uint32>(gpu.motion_state.motion.vertices.size() * sizeof(GPUVertex));
     bool xfer_cycle = true;
-    AllocGpuRingSlot(out_bytes, kVtxTransferRingBytes, gpu.res.vtx_transfer_used,
+    AllocGPURingSlot(out_bytes, kVtxTransferRingBytes, gpu.res.vtx_transfer_used,
                      gpu.res.vtx_transfer_cycle, out_xfer_off, xfer_cycle);
     auto* mapped = static_cast<std::uint8_t*>(
         SDL_MapGPUTransferBuffer(gpu.res.device.get(), gpu.res.vtx_transfer.Get(), xfer_cycle));
@@ -1015,7 +1015,7 @@ bool StageMotionVertexSlice(Uint32& out_xfer_off, Uint32& out_vbuf_off, Uint32& 
     }
     std::memcpy(mapped + out_xfer_off, gpu.motion_state.motion.vertices.data(), out_bytes);
     SDL_UnmapGPUTransferBuffer(gpu.res.device.get(), gpu.res.vtx_transfer.Get());
-    AllocGpuRingSlot(out_bytes, kVbufRingBytes, gpu.res.vbuf_used, gpu.res.vbuf_cycle, out_vbuf_off,
+    AllocGPURingSlot(out_bytes, kVbufRingBytes, gpu.res.vbuf_used, gpu.res.vbuf_cycle, out_vbuf_off,
                      out_vbuf_cycle);
     return true;
 }
@@ -1026,7 +1026,7 @@ void UploadFieldMidpointPass(SDL_GPUCommandBuffer* cmd, Uint32 xfer_off, Uint32 
                              Uint32 bytes, bool vbuf_cycle, bool needs_dst, int extra,
                              const SDL_Rect& clip, int units_per_pixel)
 {
-    auto& gpu = ActiveGpu();
+    auto& gpu = ActiveGPU();
     auto& motion = gpu.motion_state.motion;
     SDL_GPUTexture* dst_src = nullptr;
     SDL_GPUTexture* dst_copy = nullptr;
@@ -1066,7 +1066,7 @@ struct StagedMotionSlice
 
 struct ScopedBatchState
 {
-    explicit ScopedBatchState(GpuContext& ctx) noexcept
+    explicit ScopedBatchState(GPUContext& ctx) noexcept
         : gpu(ctx), scissor(ctx.batch.scissor), runs(std::move(ctx.batch.batch_runs)),
           tex_runs(std::move(ctx.batch.batch_tex_runs)),
           battle_actor_runs(std::move(ctx.batch.battle_actor_runs)),
@@ -1097,7 +1097,7 @@ struct ScopedBatchState
         gpu.res.batch_ibuf_offset = ibuf_off;
     }
 
-    GpuContext& gpu;
+    GPUContext& gpu;
     SDL_Rect scissor;
     std::vector<BatchDrawRun> runs;
     std::vector<BatchTexRun> tex_runs;
@@ -1113,7 +1113,7 @@ struct ScopedBatchState
     std::uint32_t ibuf_off;
 };
 
-void RecordFractionalBatch(const GpuContext& gpu, FieldMotion& motion, bool needs_dst,
+void RecordFractionalBatch(const GPUContext& gpu, FieldMotion& motion, bool needs_dst,
                            bool draw_upscaled)
 {
     if (!motion.fractional.valid || !FractionalModeActive() ||
@@ -1158,7 +1158,7 @@ void RecordFractionalBatch(const GpuContext& gpu, FieldMotion& motion, bool need
     frac.batches.push_back(std::move(batch));
 }
 
-bool MotionTargetReady(const GpuContext& gpu) noexcept
+bool MotionTargetReady(const GPUContext& gpu) noexcept
 {
     constexpr std::size_t kMatchesPerMiss = 3U;
     const unsigned scale =
@@ -1172,7 +1172,7 @@ bool MotionTargetReady(const GpuContext& gpu) noexcept
     return motion.rendering && motion.moved != 0U && match_ok && size_ok && display_ok;
 }
 
-bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
+bool ResolveFractionalAlpha(const GPUContext& gpu, int mode, std::uint64_t dt,
                             float& out_alpha) noexcept
 {
     const auto& motion = gpu.motion_state.motion;
@@ -1210,7 +1210,7 @@ bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
     return true;
 }
 
-void InterpolateSingleVertex(GpuVertex& v, const FieldMotion::MotionDelta& d, float alpha,
+void InterpolateSingleVertex(GPUVertex& v, const FieldMotion::MotionDelta& d, float alpha,
                              bool snap, bool reproject_unmatched,
                              const CameraPairContext& cam) noexcept
 {
@@ -1280,8 +1280,8 @@ void ClearFractionalTargets(FieldMotion& motion)
     }
 }
 
-void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMotion& motion,
-                           const FieldMotion::MotionBatch& batch, const GpuVertex* vptr,
+void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion,
+                           const FieldMotion::MotionBatch& batch, const GPUVertex* vptr,
                            const SDL_Rect& clip, const StagedMotionSlice& slice)
 {
     SDL_GPUTexture* dst_src = nullptr;
@@ -1311,7 +1311,7 @@ void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMoti
     SDL_EndGPUCopyPass(copy);
 }
 
-void RestoreMotionBatchState(GpuContext& gpu, const FieldMotion::MotionBatch& batch,
+void RestoreMotionBatchState(GPUContext& gpu, const FieldMotion::MotionBatch& batch,
                              Uint32 ibuf_off)
 {
     gpu.batch.scissor = batch.scissor;
@@ -1329,11 +1329,11 @@ void RestoreMotionBatchState(GpuContext& gpu, const FieldMotion::MotionBatch& ba
     gpu.res.batch_ibuf_offset = ibuf_off;
 }
 
-bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMotion& motion,
+bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion,
                            const FieldMotion::MotionBatch& batch)
 {
     const auto& frac = motion.fractional;
-    const GpuVertex* vptr = frac.scratch_vertices.data() + batch.first_vertex;
+    const GPUVertex* vptr = frac.scratch_vertices.data() + batch.first_vertex;
     const std::uint16_t* iptr = frac.indices.data() + batch.first_index;
     StagedMotionSlice slice{};
     if (!StageMotionSlice(vptr, batch.vertex_count, iptr, batch.index_count, slice.vtx_xfer,
@@ -1380,14 +1380,14 @@ bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMoti
     return true;
 }
 
-bool IsOverlayLayer(const GpuContext& gpu, const FieldMotion& motion)
+bool IsOverlayLayer(const GPUContext& gpu, const FieldMotion& motion)
 {
     return gpu.present.scene_layer == psx::SceneLayer::Overlay || motion.in_overlay_layer;
 }
 
 // Opaque flat polygons can back a textured wall tile. They need the same camera motion
 // so the backing stays covered at the midpoint.
-bool IsOpaqueFlatPolygon(const GpuVertex* verts)
+bool IsOpaqueFlatPolygon(const GPUVertex* verts)
 {
     constexpr auto kFlatPolygonMask = kTpagePolygonBit | kTpageCanDitherBit;
     return (verts->tpage & kFlatPolygonMask) == kTpagePolygonBit && verts->a == kOpaqueAlpha;
@@ -1395,9 +1395,9 @@ bool IsOpaqueFlatPolygon(const GpuVertex* verts)
 
 }
 
-void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured)
+void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured)
 {
-    auto& gpu = ActiveGpu();
+    auto& gpu = ActiveGPU();
     auto& motion = gpu.motion_state.motion;
     if (!IsMainDisplayScissor(gpu.batch.scissor) || gpu.batch.scissor.y < motion.page ||
         gpu.batch.scissor.y + gpu.batch.scissor.h > motion.page + kWideBaseHeight / 2)
@@ -1432,7 +1432,7 @@ void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured
 void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled)
 {
     constexpr int kHalfPixelUnits = 2;
-    auto& gpu = ActiveGpu();
+    auto& gpu = ActiveGPU();
     auto& motion = gpu.motion_state.motion;
     Uint32 xfer_off = 0U;
     Uint32 vbuf_off = 0U;
@@ -1473,7 +1473,7 @@ void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upsc
     RecordFractionalBatch(gpu, motion, needs_dst, draw_upscaled);
 }
 
-bool CanPresentFieldMotion(const GpuContext& gpu, float& out_alpha) noexcept
+bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept
 {
     const int mode = gpu.motion_state.motion_interpolation_mode;
     if (mode <= static_cast<int>(MotionInterpolationMode::Off) || !MotionTargetReady(gpu))
@@ -1496,7 +1496,7 @@ bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
     return std::fabs(alpha - rendered) > kAlphaEps;
 }
 
-void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMotion& motion)
+void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion)
 {
     const ScopedBatchState saved(gpu);
     for (const auto& batch : motion.fractional.batches)
@@ -1514,7 +1514,7 @@ void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMo
 
 void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
 {
-    auto& gpu = ActiveGpu();
+    auto& gpu = ActiveGPU();
     float alpha = 0.0F;
     if (!FractionalModeActive() || !CanPresentFieldMotion(gpu, alpha))
     {

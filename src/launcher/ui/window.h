@@ -12,10 +12,8 @@
 
 struct SDL_Gamepad;
 
-namespace launcher
+namespace runtime
 {
-
-namespace ui = engine::ui;
 
 struct WindowInput
 {

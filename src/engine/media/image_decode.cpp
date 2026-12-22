@@ -32,7 +32,7 @@ extern "C"
 }
 #endif
 
-namespace engine::media
+namespace platform::media
 {
 namespace
 {

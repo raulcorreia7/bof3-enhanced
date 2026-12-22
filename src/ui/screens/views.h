@@ -20,12 +20,12 @@
 #include <string>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 class TouchPadController;
 }
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr float kNtscVBlankHz = 59.94F;
@@ -51,7 +51,7 @@ struct RuntimeMetrics
     float vram_used_mb = 0.0F;
     float process_cpu_pct = 0.0F;
     bool cpu_valid = false;
-    std::optional<frontend::GpuBusy> gpu_busy;
+    std::optional<platform::GPUBusy> gpu_busy;
     bool input_gamepad = false;
     int connected_gamepads = 0;
     float gamepad_poll_us = 0.0F;
@@ -135,12 +135,12 @@ struct RewindBarViewData
 struct OsdToast
 {
     std::string text;
-    ui::Color4 accent = theme::kAccent;
+    ui::Color4 accent = ui::kAccent;
     float remaining_sec = 0.0F;
     float total_sec = 0.0F;
 };
 
-struct HudScene
+struct HUDScene
 {
     const RuntimeMetrics* metrics = nullptr;
     int level = 0;
@@ -155,13 +155,13 @@ struct HudScene
     RewindBarViewData* rewind = nullptr;
     ui::Device device = ui::Device::Keyboard;
     const Keybindings* bindings = nullptr;
-    const theme::UITheme* ui_theme = nullptr;
-    const machine::InfoPanel* info_panel = nullptr;
+    const ui::UITheme* ui_theme = nullptr;
+    const runtime::InfoPanel* info_panel = nullptr;
     std::string_view card_save_status;
-    const frontend::TouchPadController* touch_pad = nullptr;
-    const machine::DevRoomHudSnapshot* dev_room_hud = nullptr;
+    const platform::TouchPadController* touch_pad = nullptr;
+    const runtime::DevRoomHUDSnapshot* dev_room_hud = nullptr;
 };
 
-void DrawHudScene(const ui::Canvas& c, const HudScene& scene);
+void DrawHUDScene(const ui::Canvas& c, const HUDScene& scene);
 
 }

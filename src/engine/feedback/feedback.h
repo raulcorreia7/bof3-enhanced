@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace engine
+namespace runtime
 {
 
 struct FeedbackStep
@@ -30,7 +30,7 @@ struct HapticEnvelope
     std::uint8_t keyframe_count = 0U;
     std::uint8_t priority = 3U;
     std::uint32_t cooldown_ms = 50U;
-    machine::FeedbackCategory category = machine::FeedbackCategory::Mod;
+    runtime::FeedbackCategory category = runtime::FeedbackCategory::Mod;
     float intensity_scale = 1.0F;
     bool duck_background = false;
 
@@ -39,7 +39,7 @@ struct HapticEnvelope
                                         float scale = 1.0F) const noexcept;
 };
 
-enum class HapticProfileId : std::uint8_t
+enum class HapticProfileID : std::uint8_t
 {
     FireCrackle = 0,
     ThunderSnap,
@@ -52,7 +52,7 @@ enum class HapticProfileId : std::uint8_t
     MissWhisper,
     FishingNibble,
     FishingBite,
-    UiTick,
+    UITick,
     WindGust,
     PsionicPulse,
     BreathSwell,
@@ -61,9 +61,9 @@ enum class HapticProfileId : std::uint8_t
 
 struct HapticProfileRegistry
 {
-    static constexpr std::size_t kProfileCount = static_cast<std::size_t>(HapticProfileId::Count);
+    static constexpr std::size_t kProfileCount = static_cast<std::size_t>(HapticProfileID::Count);
     static constexpr std::size_t kCueCount =
-        static_cast<std::size_t>(machine::FeedbackCueId::Count);
+        static_cast<std::size_t>(runtime::FeedbackCueID::Count);
 
     std::array<HapticEnvelope, kProfileCount> profiles{};
     std::array<HapticEnvelope, kCueCount> cue_overrides{};
@@ -71,17 +71,17 @@ struct HapticProfileRegistry
 
     void LoadDefaults() noexcept;
     [[nodiscard]] const HapticEnvelope* FindProfile(std::string_view name) const noexcept;
-    [[nodiscard]] const HapticEnvelope& GetProfile(HapticProfileId id) const noexcept;
+    [[nodiscard]] const HapticEnvelope& GetProfile(HapticProfileID id) const noexcept;
 };
 
-[[nodiscard]] const HapticEnvelope& GetDefaultHapticProfile(HapticProfileId id) noexcept;
+[[nodiscard]] const HapticEnvelope& GetDefaultHapticProfile(HapticProfileID id) noexcept;
 [[nodiscard]] const HapticEnvelope* FindDefaultHapticProfile(std::string_view name) noexcept;
-[[nodiscard]] bool LoadHapticProfilesToml(std::string_view text, HapticProfileRegistry& out,
+[[nodiscard]] bool LoadHapticProfilesTOML(std::string_view text, HapticProfileRegistry& out,
                                           std::string* error = nullptr);
 
 struct FeedbackPattern
 {
-    machine::FeedbackCategory category = machine::FeedbackCategory::Combat;
+    runtime::FeedbackCategory category = runtime::FeedbackCategory::Combat;
     std::uint8_t priority = 0U;
     std::uint32_t cooldown_ms = 0U;
     std::span<const FeedbackStep> steps{};
@@ -135,13 +135,13 @@ struct FeedbackSettings
     bool menu_ui = true;
 };
 
-[[nodiscard]] FeedbackPattern GetFeedbackPattern(machine::FeedbackCueId cue) noexcept;
+[[nodiscard]] FeedbackPattern GetFeedbackPattern(runtime::FeedbackCueID cue) noexcept;
 
 class CFeedbackMixer
 {
 public:
     static constexpr std::size_t kCueCount =
-        static_cast<std::size_t>(machine::FeedbackCueId::Count);
+        static_cast<std::size_t>(runtime::FeedbackCueID::Count);
 
     void SetSink(IFeedbackSink* sink) noexcept { m_sink = sink; }
 
@@ -157,7 +157,7 @@ public:
 
     [[nodiscard]] std::uint8_t ActivePriority() const noexcept;
 
-    bool Trigger(const machine::FeedbackEvent& event, std::uint64_t now_ms) noexcept;
+    bool Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept;
     bool TriggerProfile(std::string_view name, float intensity, std::uint8_t priority_override,
                         std::uint64_t now_ms) noexcept;
     bool TriggerEnvelope(const HapticEnvelope& env, float intensity, std::uint64_t now_ms) noexcept;
@@ -188,11 +188,11 @@ private:
         bool any_expired = false;
     };
 
-    [[nodiscard]] bool CategoryEnabled(machine::FeedbackCategory category) const noexcept;
-    [[nodiscard]] bool IsTriggerEligible(const machine::FeedbackEvent& event,
+    [[nodiscard]] bool CategoryEnabled(runtime::FeedbackCategory category) const noexcept;
+    [[nodiscard]] bool IsTriggerEligible(const runtime::FeedbackEvent& event,
                                          std::uint64_t now_ms) const noexcept;
     [[nodiscard]] bool IsChannelBlocked(const ChannelState& channel, bool is_impact,
-                                        machine::FeedbackCueId cue, const FeedbackPattern& pattern,
+                                        runtime::FeedbackCueID cue, const FeedbackPattern& pattern,
                                         std::uint64_t now_ms) const noexcept;
     float ApplyOutgoingComboStreak(float intensity, std::uint64_t now_ms) noexcept;
     static void MixChannelOutput(const ChannelState& ch, float master_scale, std::uint64_t now_ms,

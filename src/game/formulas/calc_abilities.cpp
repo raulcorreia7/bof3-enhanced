@@ -287,7 +287,7 @@ constexpr AbilityScalingSpec kSemanticAbilities[] = {
 
 constexpr std::size_t kSemanticAbilityCount = std::size(kSemanticAbilities);
 constexpr int kSemanticAbilityCountValue = static_cast<int>(kSemanticAbilityCount);
-constexpr int kFirstActualAbilityId = 1;
+constexpr int kFirstActualAbilityID = 1;
 
 std::array<AbilityScalingSpec, kSemanticAbilityCount> BuildAbilityScalingTable()
 {
@@ -298,7 +298,7 @@ std::array<AbilityScalingSpec, kSemanticAbilityCount> BuildAbilityScalingTable()
     }
     const int canonical_count = GameCanonicalAbilityCount();
     const int limit = std::min(canonical_count, kSemanticAbilityCountValue);
-    for (int id = kFirstActualAbilityId; id < limit; ++id)
+    for (int id = kFirstActualAbilityID; id < limit; ++id)
     {
         AbilityScalingSpec& spec = table[static_cast<std::size_t>(id)];
         spec.flags |= GameCanonicalAbilityScalingFlags(id);
@@ -391,7 +391,7 @@ int AbilityScalingValidate(void)
     }
     const auto& table = AbilityScalingTable();
     GameCanonicalAbility canonical{};
-    for (int id = kFirstActualAbilityId; id < canonical_count; ++id)
+    for (int id = kFirstActualAbilityID; id < canonical_count; ++id)
     {
         if (!GameCanonicalAbilityInfo(id, &canonical))
         {

@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {
@@ -783,7 +783,7 @@ struct PixelFontAtlas
 };
 
 SDL_GPUTexture*
-ResolveNativeGpuTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
+ResolveNativeGPUTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
                         const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures)
 {
     if (c.custom_tex != nullptr)
@@ -801,35 +801,35 @@ ResolveNativeGpuTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
     return c.uses_atlas ? atlas_tex : nullptr;
 }
 
-void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex,
+void AppendNativeListToGPU(const NativeDrawList& list, SDL_GPUTexture* atlas_tex,
                            const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
-                           std::vector<frontend::UI2dVertex>& verts,
+                           std::vector<platform::UI2dVertex>& verts,
                            std::vector<std::uint32_t>& idxs,
-                           std::vector<frontend::UI2dDrawCmd>& cmds)
+                           std::vector<platform::UI2dDrawCmd>& cmds)
 {
     const auto base_vtx = static_cast<std::uint32_t>(verts.size());
     const auto base_idx = static_cast<std::uint32_t>(idxs.size());
     verts.reserve(verts.size() + list.vertices.size());
     for (const DrawVertex& v : list.vertices)
     {
-        verts.push_back(frontend::UI2dVertex{v.x, v.y, v.u, v.v, v.col});
+        verts.push_back(platform::UI2dVertex{v.x, v.y, v.u, v.v, v.col});
     }
     idxs.insert(idxs.end(), list.indices.begin(), list.indices.end());
     for (const NativeCmd& c : list.cmds)
     {
-        auto filter = frontend::UITexFilter::Linear;
+        auto filter = platform::UITexFilter::Linear;
         float tex_w = 0.0F;
         float tex_h = 0.0F;
         if (c.managed_tex != kInvalidTexture)
         {
             if (const auto it = textures.find(c.managed_tex); it != textures.end())
             {
-                filter = static_cast<frontend::UITexFilter>(it->second.filter);
+                filter = static_cast<platform::UITexFilter>(it->second.filter);
                 tex_w = static_cast<float>(it->second.width);
                 tex_h = static_cast<float>(it->second.height);
             }
         }
-        cmds.push_back(frontend::UI2dDrawCmd{
+        cmds.push_back(platform::UI2dDrawCmd{
             .clip_x0 = c.clip.x0,
             .clip_y0 = c.clip.y0,
             .clip_x1 = c.clip.x1,
@@ -837,7 +837,7 @@ void AppendNativeListToGpu(const NativeDrawList& list, SDL_GPUTexture* atlas_tex
             .elem_count = c.elem_count,
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
-            .texture = ResolveNativeGpuTexture(c, atlas_tex, textures),
+            .texture = ResolveNativeGPUTexture(c, atlas_tex, textures),
             .tex_w = tex_w,
             .tex_h = tex_h,
             .filter = filter,
@@ -859,7 +859,7 @@ int RegisterNativeCaptureTex(
         return -1;
     }
     const int idx = static_cast<int>(out.textures.size());
-    out.textures.push_back(CpuTextureView{
+    out.textures.push_back(CPUTextureView{
         .pixels = tit->second.rgba.data(),
         .width = tit->second.width,
         .height = tit->second.height,
@@ -911,7 +911,7 @@ struct Backend::Impl
 
     ~Impl() { Shutdown(); }
 
-    bool InitGpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
+    bool InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
     {
         Shutdown();
         if (!m_batcher.Init(device, color_format))
@@ -956,7 +956,7 @@ struct Backend::Impl
         m_ready = false;
     }
 
-    void HandlePointerButton(const frontend::PointerButtonEvent& ptr)
+    void HandlePointerButton(const platform::PointerButtonEvent& ptr)
     {
         m_mouse_pos = {ptr.x, ptr.y};
         if (ptr.is_down)
@@ -1075,8 +1075,8 @@ struct Backend::Impl
         {
             return;
         }
-        frontend::PointerButtonEvent ptr{};
-        if (frontend::ReadPointerButtonEvent(event, ptr))
+        platform::PointerButtonEvent ptr{};
+        if (platform::ReadPointerButtonEvent(event, ptr))
         {
             HandlePointerButton(ptr);
         }
@@ -1155,7 +1155,7 @@ struct Backend::Impl
 
     void EndFrame() {}
 
-    void PrepareGpu(SDL_GPUCommandBuffer* cmd)
+    void PrepareGPU(SDL_GPUCommandBuffer* cmd)
     {
         if (!m_ready || !m_gpu_mode || cmd == nullptr)
         {
@@ -1166,9 +1166,9 @@ struct Backend::Impl
         m_gpu_verts.clear();
         m_gpu_indices.clear();
         m_gpu_cmds.clear();
-        AppendNativeListToGpu(m_bg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
+        AppendNativeListToGPU(m_bg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
                               m_gpu_cmds);
-        AppendNativeListToGpu(m_fg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
+        AppendNativeListToGPU(m_fg, m_atlas_tex, m_textures, m_gpu_verts, m_gpu_indices,
                               m_gpu_cmds);
         if (!m_gpu_cmds.empty())
         {
@@ -1176,9 +1176,9 @@ struct Backend::Impl
         }
     }
 
-    [[nodiscard]] bool HasGpuDrawCommands() const noexcept { return !m_gpu_cmds.empty(); }
+    [[nodiscard]] bool HasGPUDrawCommands() const noexcept { return !m_gpu_cmds.empty(); }
 
-    void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+    void RenderGPU(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     {
         if (!m_ready || !m_gpu_mode || cmd == nullptr || pass == nullptr)
         {
@@ -1288,7 +1288,7 @@ struct Backend::Impl
         while (idx < text.size())
         {
             const std::size_t start = idx;
-            const char32_t cp = NextUtf8Codepoint(text, idx);
+            const char32_t cp = NextUTF8Codepoint(text, idx);
             if (cp == U'\r')
             {
                 continue;
@@ -1336,7 +1336,7 @@ struct Backend::Impl
         }
         static constexpr std::array<std::uint8_t, 4> kWhitePixel = {255U, 255U, 255U, 255U};
         out.textures.push_back(m_atlas.Ready() ? m_atlas.TextureView()
-                                               : CpuTextureView{kWhitePixel.data(), 1, 1, false});
+                                               : CPUTextureView{kWhitePixel.data(), 1, 1, false});
         std::unordered_map<TextureHandle, int> seen;
         AppendNativeListToCapture(m_bg, m_textures, seen, out);
         AppendNativeListToCapture(m_fg, m_textures, seen, out);
@@ -1493,7 +1493,7 @@ struct Backend::Impl
         std::size_t idx = 0U;
         while (idx < text.size())
         {
-            const char32_t cp = NextUtf8Codepoint(text, idx);
+            const char32_t cp = NextUTF8Codepoint(text, idx);
             if (cp == U'\r')
             {
                 continue;
@@ -1748,7 +1748,7 @@ private:
     mutable FontAtlas m_atlas;
     mutable PixelFontAtlas m_pixel_atlas;
     std::uint64_t m_font_revision = 0U;
-    frontend::UI2dBatcher m_batcher;
+    platform::UI2dBatcher m_batcher;
     SDL_Window* m_window = nullptr;
     SDL_GPUTexture* m_atlas_tex = nullptr;
     int m_atlas_tex_w = 0;
@@ -1787,18 +1787,18 @@ private:
     std::vector<Vec2> m_tmp_path;
     std::vector<std::uint32_t> m_tmp_ring;
     std::vector<std::uint32_t> m_tmp_tris;
-    std::vector<frontend::UI2dVertex> m_gpu_verts;
+    std::vector<platform::UI2dVertex> m_gpu_verts;
     std::vector<std::uint32_t> m_gpu_indices;
-    std::vector<frontend::UI2dDrawCmd> m_gpu_cmds;
+    std::vector<platform::UI2dDrawCmd> m_gpu_cmds;
 };
 
 Backend::Backend(const Localization* localization) : m_impl(std::make_unique<Impl>(localization)) {}
 
 Backend::~Backend() = default;
 
-bool Backend::InitGpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
+bool Backend::InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
 {
-    return m_impl->InitGpu(window, device, color_format);
+    return m_impl->InitGPU(window, device, color_format);
 }
 
 bool Backend::InitHeadless()
@@ -1826,19 +1826,19 @@ void Backend::EndFrame()
     m_impl->EndFrame();
 }
 
-void Backend::PrepareGpu(SDL_GPUCommandBuffer* cmd)
+void Backend::PrepareGPU(SDL_GPUCommandBuffer* cmd)
 {
-    m_impl->PrepareGpu(cmd);
+    m_impl->PrepareGPU(cmd);
 }
 
-bool Backend::HasGpuDrawCommands() const noexcept
+bool Backend::HasGPUDrawCommands() const noexcept
 {
-    return m_impl->HasGpuDrawCommands();
+    return m_impl->HasGPUDrawCommands();
 }
 
-void Backend::RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+void Backend::RenderGPU(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 {
-    m_impl->RenderGpu(cmd, pass);
+    m_impl->RenderGPU(cmd, pass);
 }
 
 void Backend::SetLayer(Layer layer)

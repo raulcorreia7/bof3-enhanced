@@ -37,7 +37,7 @@ extern "C"
 namespace
 {
 constexpr std::size_t kChannels = 2U;
-constexpr std::uint64_t kSampleRate = psx::kSpuSampleRate;
+constexpr std::uint64_t kSampleRate = psx::kSPUSampleRate;
 
 struct AudioState
 {
@@ -52,17 +52,17 @@ AudioState s_audio;
 
 void DrainActiveWorker() noexcept;
 
-class AsyncSpuWorker
+class AsyncSPUWorker
 {
 public:
-    AsyncSpuWorker() = default;
+    AsyncSPUWorker() = default;
 
-    ~AsyncSpuWorker() { Shutdown(); }
+    ~AsyncSPUWorker() { Shutdown(); }
 
-    AsyncSpuWorker(const AsyncSpuWorker&) = delete;
-    AsyncSpuWorker& operator=(const AsyncSpuWorker&) = delete;
+    AsyncSPUWorker(const AsyncSPUWorker&) = delete;
+    AsyncSPUWorker& operator=(const AsyncSPUWorker&) = delete;
 
-    void Dispatch(std::vector<std::int16_t>* out, int frames, psx::SpuAudioReadyFn on_ready,
+    void Dispatch(std::vector<std::int16_t>* out, int frames, psx::SPUAudioReadyFn on_ready,
                   void* user, double factor)
     {
         Drain();
@@ -100,7 +100,7 @@ private:
         }
         m_stop = false;
         m_thread = std::thread([this] { Run(); });
-        psx::SetSpuWorkerDrainFn(&DrainActiveWorker);
+        psx::SetSPUWorkerDrainFn(&DrainActiveWorker);
     }
 
     void Shutdown()
@@ -123,7 +123,7 @@ private:
         {
             std::vector<std::int16_t>* out = nullptr;
             int frames = 0;
-            psx::SpuAudioReadyFn on_ready = nullptr;
+            psx::SPUAudioReadyFn on_ready = nullptr;
             void* user = nullptr;
             double factor = 1.0;
             {
@@ -142,7 +142,7 @@ private:
             if (out != nullptr && frames > 0)
             {
                 CORE_ZONE_SCOPED_N("SPU::WorkerPull");
-                psx::GlobalSpu().PullSamples(out->data(), frames, psx::XaPullSamples);
+                psx::GlobalSPU().PullSamples(out->data(), frames, psx::XaPullSamples);
                 if (on_ready != nullptr)
                 {
                     on_ready(*out, factor, user);
@@ -164,22 +164,22 @@ private:
     std::atomic<bool> m_busy{false};
     std::vector<std::int16_t>* m_out = nullptr;
     int m_frames = 0;
-    psx::SpuAudioReadyFn m_on_ready = nullptr;
+    psx::SPUAudioReadyFn m_on_ready = nullptr;
     void* m_user = nullptr;
     double m_factor = 1.0;
     bool m_has_job = false;
     bool m_stop = false;
 };
 
-AsyncSpuWorker& SpuWorker()
+AsyncSPUWorker& SPUWorker()
 {
-    static AsyncSpuWorker s_worker;
+    static AsyncSPUWorker s_worker;
     return s_worker;
 }
 
 void DrainActiveWorker() noexcept
 {
-    SpuWorker().Drain();
+    SPUWorker().Drain();
 }
 
 int FramesForOneVBlank()
@@ -199,90 +199,90 @@ int FramesForOneVBlank()
 namespace psx
 {
 
-void InitSpu()
+void InitSPU()
 {
-    DrainSpuWorker();
+    DrainSPUWorker();
     ActiveConsole()->events.SetVideoModeSource(
         []() -> std::int32_t { return static_cast<std::int32_t>(GetVideoMode()); });
-    GlobalSpu().Init();
+    GlobalSPU().Init();
 }
 
 void ResetAudioClock() noexcept
 {
-    DrainSpuWorker();
+    DrainSPUWorker();
     s_audio.rate_remainder = 0;
 }
 
-void PullSpuSamples(std::int16_t* dst, int frames)
+void PullSPUSamples(std::int16_t* dst, int frames)
 {
-    DrainSpuWorker();
-    GlobalSpu().PullSamples(dst, frames, XaPullSamples);
+    DrainSPUWorker();
+    GlobalSPU().PullSamples(dst, frames, XaPullSamples);
 }
 
-void PullSpuSamplesFloat(float* dst, int frames)
+void PullSPUSamplesFloat(float* dst, int frames)
 {
-    DrainSpuWorker();
-    GlobalSpu().PullSamplesFloat(dst, frames, XaPullSamples);
+    DrainSPUWorker();
+    GlobalSPU().PullSamplesFloat(dst, frames, XaPullSamples);
 }
 
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
 {
     CORE_ZONE_SCOPED_N("SPU::PumpVBlank");
-    DrainSpuWorker();
+    DrainSPUWorker();
     const int frames = FramesForOneVBlank();
     out.resize(static_cast<std::size_t>(frames) * kChannels);
-    GlobalSpu().PullSamples(out.data(), frames, XaPullSamples);
+    GlobalSPU().PullSamples(out.data(), frames, XaPullSamples);
 }
 
-void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SpuAudioReadyFn on_ready, void* user,
+void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SPUAudioReadyFn on_ready, void* user,
                           double factor)
 {
     CORE_ZONE_SCOPED_N("SPU::PumpVBlankAsync");
     const int frames = FramesForOneVBlank();
-    SpuWorker().Dispatch(&out, frames, on_ready, user, factor);
+    SPUWorker().Dispatch(&out, frames, on_ready, user, factor);
 }
 
 void SetAudioMusicVolume(float volume)
 {
-    DrainSpuWorker();
-    GlobalSpu().SetMusicVolume(volume);
+    DrainSPUWorker();
+    GlobalSPU().SetMusicVolume(volume);
 }
 
 void SetAudioSfxVolume(float volume)
 {
-    DrainSpuWorker();
-    GlobalSpu().SetSfxVolume(volume);
+    DrainSPUWorker();
+    GlobalSPU().SetSfxVolume(volume);
 }
 
 void SetAudioVoiceInterpolation(VoiceInterpolation mode) noexcept
 {
-    DrainSpuWorker();
-    GlobalSpu().SetVoiceInterpolation(mode);
+    DrainSPUWorker();
+    GlobalSPU().SetVoiceInterpolation(mode);
 }
 
 void SetAudioMixQuality(MixQuality quality) noexcept
 {
-    DrainSpuWorker();
-    GlobalSpu().SetMixQuality(quality);
+    DrainSPUWorker();
+    GlobalSPU().SetMixQuality(quality);
 }
 
 void SetAudioStereoWidth(float width) noexcept
 {
-    DrainSpuWorker();
-    GlobalSpu().SetStereoWidth(width);
+    DrainSPUWorker();
+    GlobalSPU().SetStereoWidth(width);
 }
 
-std::uint32_t ActiveSpuVoices() noexcept
+std::uint32_t ActiveSPUVoices() noexcept
 {
-    DrainSpuWorker();
-    return GlobalSpu().ActiveVoiceCount();
+    DrainSPUWorker();
+    return GlobalSPU().ActiveVoiceCount();
 }
 
-bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
+bool CaptureSPUSnapshot(std::vector<std::uint8_t>& spu_out)
 {
-    DrainSpuWorker();
-    spu_out.assign(Spu::SnapshotSize(), 0U);
-    if (!GlobalSpu().CaptureSnapshot(spu_out.data(), spu_out.size()))
+    DrainSPUWorker();
+    spu_out.assign(SPU::SnapshotSize(), 0U);
+    if (!GlobalSPU().CaptureSnapshot(spu_out.data(), spu_out.size()))
     {
         spu_out.clear();
         return false;
@@ -290,10 +290,10 @@ bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out)
     return true;
 }
 
-bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in)
+bool RestoreSPUSnapshot(std::span<const std::uint8_t> spu_in)
 {
-    DrainSpuWorker();
-    return GlobalSpu().RestoreSnapshot(spu_in.data(), spu_in.size());
+    DrainSPUWorker();
+    return GlobalSPU().RestoreSnapshot(spu_in.data(), spu_in.size());
 }
 
 void SetSndSnapshotHooks(SndSnapshotSizeFn size_fn, SndCaptureSnapshotFn capture_fn,
@@ -354,16 +354,16 @@ bool RestoreSndSnapshot(std::span<const std::uint8_t> in)
     return true;
 }
 
-void SetSpuWriteObserver(SpuWriteObserverFn observer, void* user)
+void SetSPUWriteObserver(SPUWriteObserverFn observer, void* user)
 {
-    SetGlobalSpuWriteObserver(observer, user);
+    SetGlobalSPUWriteObserver(observer, user);
 }
 
 } // namespace psx
 
 namespace
 {
-struct PsyqSpuVoiceAttr
+struct PsyqSPUVoiceAttr
 {
     std::uint32_t voice;
     std::uint32_t mask;
@@ -388,7 +388,7 @@ struct PsyqSpuVoiceAttr
     std::uint16_t adsr2;
 };
 
-struct PsyqSpuCommonAttr
+struct PsyqSPUCommonAttr
 {
     std::uint32_t mask;
     SpuVolume mvol;
@@ -398,7 +398,7 @@ struct PsyqSpuCommonAttr
     SpuExtAttr ext;
 };
 
-struct PsyqSpuReverbAttr
+struct PsyqSPUReverbAttr
 {
     std::uint32_t mask;
     std::int32_t mode;
@@ -407,13 +407,13 @@ struct PsyqSpuReverbAttr
     std::int32_t feedback;
 };
 
-constexpr std::size_t kPsyqSpuVoiceAttrSize = 64U;
-constexpr std::size_t kPsyqSpuCommonAttrSize = 40U;
-constexpr std::size_t kPsyqSpuReverbAttrSize = 20U;
+constexpr std::size_t kPsyqSPUVoiceAttrSize = 64U;
+constexpr std::size_t kPsyqSPUCommonAttrSize = 40U;
+constexpr std::size_t kPsyqSPUReverbAttrSize = 20U;
 
-static_assert(sizeof(PsyqSpuVoiceAttr) == kPsyqSpuVoiceAttrSize);
-static_assert(sizeof(PsyqSpuCommonAttr) == kPsyqSpuCommonAttrSize);
-static_assert(sizeof(PsyqSpuReverbAttr) == kPsyqSpuReverbAttrSize);
+static_assert(sizeof(PsyqSPUVoiceAttr) == kPsyqSPUVoiceAttrSize);
+static_assert(sizeof(PsyqSPUCommonAttr) == kPsyqSPUCommonAttrSize);
+static_assert(sizeof(PsyqSPUReverbAttr) == kPsyqSPUReverbAttrSize);
 
 template <typename Dst, typename Src> void CopyVoiceAttr(const Src& src, Dst& dst) noexcept
 {
@@ -454,7 +454,7 @@ template <typename Dst, typename Src> void CopyReverbAttr(const Src& src, Dst& d
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void SpuSetVoiceAttr(PsyqSpuVoiceAttr* arg)
+    void SpuSetVoiceAttr(PsyqSPUVoiceAttr* arg)
     {
         if (arg == nullptr)
         {
@@ -465,7 +465,7 @@ extern "C"
         PsxBackend_SpuSetVoiceAttr(&native);
     }
 
-    void SpuGetVoiceAttr(PsyqSpuVoiceAttr* arg)
+    void SpuGetVoiceAttr(PsyqSPUVoiceAttr* arg)
     {
         if (arg == nullptr)
         {
@@ -477,7 +477,7 @@ extern "C"
         CopyVoiceAttr(native, *arg);
     }
 
-    void SpuSetCommonAttr(PsyqSpuCommonAttr* attr)
+    void SpuSetCommonAttr(PsyqSPUCommonAttr* attr)
     {
         if (attr == nullptr)
         {
@@ -494,7 +494,7 @@ extern "C"
         PsxBackend_SpuSetCommonAttr(&native);
     }
 
-    std::int32_t SpuSetReverbModeParam(PsyqSpuReverbAttr* attr)
+    std::int32_t SpuSetReverbModeParam(PsyqSPUReverbAttr* attr)
     {
         if (attr == nullptr)
         {
@@ -505,7 +505,7 @@ extern "C"
         return static_cast<std::int32_t>(PsxBackend_SpuSetReverbModeParam(&native));
     }
 
-    void SpuGetReverbModeParam(PsyqSpuReverbAttr* attr)
+    void SpuGetReverbModeParam(PsyqSPUReverbAttr* attr)
     {
         if (attr == nullptr)
         {
@@ -517,7 +517,7 @@ extern "C"
         CopyReverbAttr(native, *attr);
     }
 
-    std::int32_t SpuSetReverbDepth(PsyqSpuReverbAttr* attr)
+    std::int32_t SpuSetReverbDepth(PsyqSPUReverbAttr* attr)
     {
         if (attr == nullptr)
         {

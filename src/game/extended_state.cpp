@@ -5,7 +5,7 @@
 #include <cstring>
 #include <limits>
 
-namespace game
+namespace bof3
 {
 namespace
 {

@@ -13,8 +13,10 @@
 #include <string>
 #include <string_view>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 

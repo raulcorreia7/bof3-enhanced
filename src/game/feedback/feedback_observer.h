@@ -4,11 +4,11 @@
 
 #include <cstdint>
 
-namespace game
+namespace bof3
 {
 
 void SetFeedbackEnabled(std::uint32_t mask) noexcept;
-bool PollFeedback(machine::FeedbackEvent& out) noexcept;
+bool PollFeedback(runtime::FeedbackEvent& out) noexcept;
 void ResetFeedback() noexcept;
 
 } // namespace game

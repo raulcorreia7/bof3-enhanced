@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace game
+namespace bof3
 {
 
 struct ModHookRange

@@ -32,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -266,7 +266,7 @@ void CRewindFeature::SetAllowAsyncCompress(bool allowed) noexcept
 
 void CRewindFeature::OnSettings(const Settings& settings)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         SetEnabled(false);
         return;
@@ -443,7 +443,7 @@ int CTextureScaleFeature::NormalizeScale(int scale) noexcept
 void CTextureScaleFeature::Disable()
 {
     m_scale = 0;
-    m_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
+    m_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
     if (m_apply != nullptr)
     {
         m_apply(0, m_algo);
@@ -453,7 +453,7 @@ void CTextureScaleFeature::Disable()
 void CTextureScaleFeature::OnSettings(const Settings& settings)
 {
     m_scale = NormalizeScale(settings.texture_scale);
-    m_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
+    m_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
     if (m_apply != nullptr)
     {
         m_apply(m_scale, m_algo);
@@ -545,7 +545,7 @@ void CCrashBackupFeature::Disable()
 
 void CCrashBackupFeature::OnSettings(const Settings& settings)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         SetEnabled(false);
         return;
@@ -726,7 +726,7 @@ void CBattleFastForwardFeature::OnSettings(const Settings& settings)
     SetEnabled(settings.battle_fast_forward);
 }
 
-void CBattleFastForwardFeature::OnImagesChanged(const machine::OverlayRegistry& registry)
+void CBattleFastForwardFeature::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
     if (!IsEnabled())
     {
@@ -734,7 +734,7 @@ void CBattleFastForwardFeature::OnImagesChanged(const machine::OverlayRegistry& 
         return;
     }
     bool found = false;
-    for (const machine::ProgramImage* img : registry.Installed())
+    for (const runtime::ProgramImage* img : registry.Installed())
     {
         if (img == nullptr || img->name == nullptr)
         {
@@ -769,7 +769,7 @@ bool CBattleFastForwardFeature::IsUncapped() const noexcept
     return IsBattleActive() && m_speed == kUncappedFastForwardSpeed;
 }
 
-void CLogoSkipFeature::BindMachine(machine::Machine* machine) noexcept
+void CLogoSkipFeature::BindMachine(runtime::Machine* machine) noexcept
 {
     m_machine = machine;
     if (m_machine != nullptr)
@@ -819,7 +819,7 @@ void CAutoSaveAreaFeature::Disable()
 
 void CAutoSaveAreaFeature::OnSettings(const Settings& settings)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         SetEnabled(false);
         return;
@@ -832,14 +832,14 @@ std::size_t CAutoSaveAreaFeature::HeapBytes() const noexcept
     return m_writer.HeapBytes();
 }
 
-void CAutoSaveAreaFeature::OnImagesChanged(const machine::OverlayRegistry& registry)
+void CAutoSaveAreaFeature::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
     if (!IsEnabled() || m_area_prefix.empty())
     {
         return;
     }
     std::string_view area;
-    for (const machine::ProgramImage* img : registry.Installed())
+    for (const runtime::ProgramImage* img : registry.Installed())
     {
         if (img != nullptr && img->name != nullptr &&
             std::string_view(img->name).starts_with(m_area_prefix))
@@ -934,12 +934,12 @@ constexpr float kCoalesceBoostPerHit = 0.12F;
 std::uint8_t MergeFeedbackStyle(std::uint8_t existing, std::uint8_t incoming) noexcept
 {
     const auto existing_flavor =
-        static_cast<std::uint8_t>(existing & machine::kFeedbackStyleFlavorMask);
+        static_cast<std::uint8_t>(existing & runtime::kFeedbackStyleFlavorMask);
     const auto incoming_flavor =
-        static_cast<std::uint8_t>(incoming & machine::kFeedbackStyleFlavorMask);
+        static_cast<std::uint8_t>(incoming & runtime::kFeedbackStyleFlavorMask);
     const std::uint8_t flavor = existing_flavor != 0U ? existing_flavor : incoming_flavor;
     const auto flags = static_cast<std::uint8_t>(
-        (existing | incoming) & (machine::kFeedbackFlagBoss | machine::kFeedbackFlagSevere));
+        (existing | incoming) & (runtime::kFeedbackFlagBoss | runtime::kFeedbackFlagSevere));
     return static_cast<std::uint8_t>(flavor | flags);
 }
 
@@ -951,8 +951,8 @@ struct CoalescedHit
     float max_intensity = 0.0F;
     std::uint8_t style = 0U;
 
-    void Record(const machine::FeedbackEvent& event, bool is_crit,
-                std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events,
+    void Record(const runtime::FeedbackEvent& event, bool is_crit,
+                std::array<runtime::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events,
                 std::size_t& event_count) noexcept
     {
         if (slot == kMaxFeedbackEventsPerVBlank)
@@ -966,8 +966,8 @@ struct CoalescedHit
         style = MergeFeedbackStyle(style, event.style);
     }
 
-    void Apply(std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events,
-               machine::FeedbackCueId hit_cue, machine::FeedbackCueId crit_cue) const noexcept
+    void Apply(std::array<runtime::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events,
+               runtime::FeedbackCueID hit_cue, runtime::FeedbackCueID crit_cue) const noexcept
     {
         if (slot == kMaxFeedbackEventsPerVBlank)
         {
@@ -977,31 +977,31 @@ struct CoalescedHit
         events[slot].intensity =
             std::min(1.0F, max_intensity + (kCoalesceBoostPerHit * static_cast<float>(count - 1U)));
         events[slot].style = count >= kSevereCoalescedHits
-                                 ? static_cast<std::uint8_t>(style | machine::kFeedbackFlagSevere)
+                                 ? static_cast<std::uint8_t>(style | runtime::kFeedbackFlagSevere)
                                  : style;
     }
 };
 
 std::size_t PollAndCoalesceFeedback(
     CFeedbackFeature::PollFn poll,
-    std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events) noexcept
+    std::array<runtime::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events) noexcept
 {
     std::size_t count = 0U;
     CoalescedHit outgoing{};
     CoalescedHit incoming{};
-    machine::FeedbackEvent event{};
+    runtime::FeedbackEvent event{};
     while (count < kMaxFeedbackEventsPerVBlank && poll(event))
     {
-        if (event.cue == machine::FeedbackCueId::OutgoingHit ||
-            event.cue == machine::FeedbackCueId::OutgoingCrit)
+        if (event.cue == runtime::FeedbackCueID::OutgoingHit ||
+            event.cue == runtime::FeedbackCueID::OutgoingCrit)
         {
-            outgoing.Record(event, event.cue == machine::FeedbackCueId::OutgoingCrit, events,
+            outgoing.Record(event, event.cue == runtime::FeedbackCueID::OutgoingCrit, events,
                             count);
         }
-        else if (event.cue == machine::FeedbackCueId::IncomingHit ||
-                 event.cue == machine::FeedbackCueId::IncomingCrit)
+        else if (event.cue == runtime::FeedbackCueID::IncomingHit ||
+                 event.cue == runtime::FeedbackCueID::IncomingCrit)
         {
-            incoming.Record(event, event.cue == machine::FeedbackCueId::IncomingCrit, events,
+            incoming.Record(event, event.cue == runtime::FeedbackCueID::IncomingCrit, events,
                             count);
         }
         else
@@ -1009,10 +1009,10 @@ std::size_t PollAndCoalesceFeedback(
             events[count++] = event;
         }
     }
-    outgoing.Apply(events, machine::FeedbackCueId::OutgoingHit,
-                   machine::FeedbackCueId::OutgoingCrit);
-    incoming.Apply(events, machine::FeedbackCueId::IncomingHit,
-                   machine::FeedbackCueId::IncomingCrit);
+    outgoing.Apply(events, runtime::FeedbackCueID::OutgoingHit,
+                   runtime::FeedbackCueID::OutgoingCrit);
+    incoming.Apply(events, runtime::FeedbackCueID::IncomingHit,
+                   runtime::FeedbackCueID::IncomingCrit);
     return count;
 }
 } // namespace
@@ -1034,7 +1034,7 @@ void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
     const std::uint64_t now_ms = FeedbackNowMs();
     if (m_poll != nullptr)
     {
-        std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank> events{};
+        std::array<runtime::FeedbackEvent, kMaxFeedbackEventsPerVBlank> events{};
         const std::size_t count = PollAndCoalesceFeedback(m_poll, events);
         for (std::size_t i = 0U; i < count; ++i)
         {
@@ -1066,7 +1066,7 @@ bool CFeedbackFeature::Preview(std::uint64_t now_ms) noexcept
     return m_mixer.Preview(now_ms);
 }
 
-bool CFeedbackFeature::TriggerEvent(const machine::FeedbackEvent& event) noexcept
+bool CFeedbackFeature::TriggerEvent(const runtime::FeedbackEvent& event) noexcept
 {
     if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
     {

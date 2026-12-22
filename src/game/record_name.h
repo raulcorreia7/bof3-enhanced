@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace game
+namespace bof3
 {
 
 // Decodes a fixed-width PSX record name: 0xFF is a space, printable ASCII passes

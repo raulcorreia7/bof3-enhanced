@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace engine::media
+namespace platform::media
 {
 
 TextureDecodeCache::TextureDecodeCache(TextureDecodeCacheConfig config)
@@ -88,7 +88,7 @@ std::function<void()> TextureDecodeCache::PrepareAsyncDecode(std::string key,
 }
 
 bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loader,
-                                            DiskWorker& worker, ImageDecodeLimits limits)
+                                            runtime::DiskWorker& worker, ImageDecodeLimits limits)
 {
     const std::string in_flight_key = key;
     auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits);
@@ -129,7 +129,7 @@ void TextureDecodeCache::Clear()
 
 TextureDecodeCacheStats TextureDecodeCache::Stats() const
 {
-    const BoundedLruStats stats = m_cache.Stats();
+    const runtime::BoundedLruStats stats = m_cache.Stats();
     return TextureDecodeCacheStats{
         .hits = stats.hits,
         .misses = stats.misses,

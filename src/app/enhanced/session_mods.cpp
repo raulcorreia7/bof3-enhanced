@@ -43,7 +43,7 @@
   #include "engine/media/textures.h"
 #endif
 
-namespace engine
+namespace runtime
 {
 struct SessionMods
 {
@@ -70,9 +70,9 @@ SessionMods& EnsureMods(Session& app)
 constexpr int kMaxRumbleStrength = 100;
 constexpr std::size_t kGlowColorSlots = 4U;
 
-frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
+platform::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
 {
-    frontend::RenderAtmosphereOverride out;
+    platform::RenderAtmosphereOverride out;
     if (s.region.has_value())
     {
         out.region = static_cast<SceneEnvironment>(*s.region);
@@ -98,7 +98,7 @@ frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtm
     return out;
 }
 
-modding::RenderAtmosphereSpec ToModAtmosphere(const frontend::RenderAtmosphereOverride& a)
+modding::RenderAtmosphereSpec ToModAtmosphere(const platform::RenderAtmosphereOverride& a)
 {
     modding::RenderAtmosphereSpec out;
     if (a.region.has_value())
@@ -142,24 +142,24 @@ void WireSpellAndGlowCallbacks(Session& app, ScriptHostCallbacks& cb)
         RunIfNotVanilla(app,
                         [&]
                         {
-                            frontend::SetRenderSpellRule(module_id,
+                            platform::SetRenderSpellRule(module_id,
                                                          {.suppress = spec.suppress,
                                                           .gain = spec.gain,
                                                           .color_tint = spec.color_tint});
                         });
     };
     cb.render_clear_spell_rule = [&app](std::uint16_t module_id)
-    { RunIfNotVanilla(app, [&] { frontend::ClearRenderSpellRule(module_id); }); };
+    { RunIfNotVanilla(app, [&] { platform::ClearRenderSpellRule(module_id); }); };
     cb.render_clear_spell_rules = [&app]()
-    { RunIfNotVanilla(app, [] { frontend::ClearRenderSpellRules(); }); };
+    { RunIfNotVanilla(app, [] { platform::ClearRenderSpellRules(); }); };
     cb.render_set_glow_colors = [&app](const std::array<int, kGlowColorSlots>& colors)
     {
         RunIfNotVanilla(app,
                         [&]
                         {
-                            frontend::RenderAtmosphereOverride patch;
+                            platform::RenderAtmosphereOverride patch;
                             patch.glow_colors = colors;
-                            frontend::SetRenderAtmosphereOverride(patch);
+                            platform::SetRenderAtmosphereOverride(patch);
                         });
     };
 }
@@ -167,22 +167,22 @@ void WireSpellAndGlowCallbacks(Session& app, ScriptHostCallbacks& cb)
 void WireAtmosphereCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.render_get_atmosphere = []() -> modding::RenderAtmosphereSpec
-    { return ToModAtmosphere(frontend::GetEffectiveRenderAtmosphere()); };
+    { return ToModAtmosphere(platform::GetEffectiveRenderAtmosphere()); };
     cb.render_set_atmosphere = [&app](const modding::RenderAtmosphereSpec& spec)
     {
         RunIfNotVanilla(app,
-                        [&] { frontend::SetRenderAtmosphereOverride(ToFrontendAtmosphere(spec)); });
+                        [&] { platform::SetRenderAtmosphereOverride(ToFrontendAtmosphere(spec)); });
     };
     cb.render_clear_atmosphere = [&app]()
-    { RunIfNotVanilla(app, [] { frontend::ClearRenderAtmosphereOverride(); }); };
+    { RunIfNotVanilla(app, [] { platform::ClearRenderAtmosphereOverride(); }); };
     cb.render_set_area_atmosphere =
         [&app](std::uint16_t area_id, const modding::RenderAtmosphereSpec& spec)
     {
         RunIfNotVanilla(
-            app, [&] { frontend::SetRenderAreaAtmosphere(area_id, ToFrontendAtmosphere(spec)); });
+            app, [&] { platform::SetRenderAreaAtmosphere(area_id, ToFrontendAtmosphere(spec)); });
     };
     cb.render_clear_area_atmosphere = [&app](std::uint16_t area_id)
-    { RunIfNotVanilla(app, [&] { frontend::ClearRenderAreaAtmosphere(area_id); }); };
+    { RunIfNotVanilla(app, [&] { platform::ClearRenderAreaAtmosphere(area_id); }); };
 }
 
 void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -193,9 +193,9 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
         {
             return 0U;
         }
-        return frontend::UpsertRenderDynamicLight({
+        return platform::UpsertRenderDynamicLight({
             .id = spec.id,
-            .space = static_cast<frontend::LightSpace>(std::clamp(spec.space, 0, 2)),
+            .space = static_cast<platform::LightSpace>(std::clamp(spec.space, 0, 2)),
             .x = spec.x,
             .y = spec.y,
             .radius = spec.radius,
@@ -207,16 +207,16 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
         });
     };
     cb.render_remove_light = [&app](std::uint32_t id) -> bool
-    { return !app.options.vanilla && frontend::RemoveRenderDynamicLight(id); };
+    { return !app.options.vanilla && platform::RemoveRenderDynamicLight(id); };
     cb.render_clear_lights = [&app]()
-    { RunIfNotVanilla(app, [] { frontend::ClearRenderDynamicLights(); }); };
-    cb.render_add_vram_rule = [&app](const modding::RenderVramLightRuleSpec& spec) -> std::uint32_t
+    { RunIfNotVanilla(app, [] { platform::ClearRenderDynamicLights(); }); };
+    cb.render_add_vram_rule = [&app](const modding::RenderVRAMLightRuleSpec& spec) -> std::uint32_t
     {
         if (app.options.vanilla)
         {
             return 0U;
         }
-        return frontend::AddRenderVramLightRule({
+        return platform::AddRenderVRAMLightRule({
             .id = spec.id,
             .page = spec.page,
             .clut = spec.clut,
@@ -232,7 +232,7 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
         });
     };
     cb.render_clear_vram_rules = [&app]()
-    { RunIfNotVanilla(app, [] { frontend::ClearRenderVramLightRules(); }); };
+    { RunIfNotVanilla(app, [] { platform::ClearRenderVRAMLightRules(); }); };
 }
 
 void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -242,7 +242,7 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
         RunIfNotVanilla(app,
                         [&]
                         {
-                            frontend::SetRenderMaterialProfile(
+                            platform::SetRenderMaterialProfile(
                                 key, {
                                          .roughness = spec.roughness,
                                          .metallic = spec.metallic,
@@ -257,12 +257,12 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
                         });
     };
     cb.render_clear_material = [&app](std::string_view key)
-    { RunIfNotVanilla(app, [&] { frontend::ClearRenderMaterialProfile(key); }); };
+    { RunIfNotVanilla(app, [&] { platform::ClearRenderMaterialProfile(key); }); };
     cb.render_clear_materials = [&app]()
-    { RunIfNotVanilla(app, [] { frontend::ClearRenderMaterialProfiles(); }); };
+    { RunIfNotVanilla(app, [] { platform::ClearRenderMaterialProfiles(); }); };
     cb.render_reload = [&app]()
-    { RunIfNotVanilla(app, [] { frontend::ReloadRenderOverrides(); }); };
-    cb.render_clear_all = []() { frontend::ClearRenderModOverrides(); };
+    { RunIfNotVanilla(app, [] { platform::ReloadRenderOverrides(); }); };
+    cb.render_clear_all = []() { platform::ClearRenderModOverrides(); };
 }
 
 void WireHostSettingsCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -304,24 +304,24 @@ void WireHostSettingsCallbacks(Session& app, ScriptHostCallbacks& cb)
 
 void WireDevRoomCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
-    cb.dev_room_register_ext = [&app](const machine::DevRoomExtension* ext) -> bool
+    cb.dev_room_register_ext = [&app](const runtime::DevRoomExtension* ext) -> bool
     {
         return app.game != nullptr && app.game->dev_room.register_extension != nullptr &&
                app.game->dev_room.register_extension(ext);
     };
-    cb.dev_room_unregister_ext = [&app](const machine::DevRoomExtension* ext)
+    cb.dev_room_unregister_ext = [&app](const runtime::DevRoomExtension* ext)
     {
         if (app.game != nullptr && app.game->dev_room.unregister_extension != nullptr)
         {
             app.game->dev_room.unregister_extension(ext);
         }
     };
-    cb.dev_room_register_world_ext = [&app](const machine::DevRoomWorldExtension* ext) -> bool
+    cb.dev_room_register_world_ext = [&app](const runtime::DevRoomWorldExtension* ext) -> bool
     {
         return app.game != nullptr && app.game->dev_room.register_world_extension != nullptr &&
                app.game->dev_room.register_world_extension(ext);
     };
-    cb.dev_room_unregister_world_ext = [&app](const machine::DevRoomWorldExtension* ext)
+    cb.dev_room_unregister_world_ext = [&app](const runtime::DevRoomWorldExtension* ext)
     {
         if (app.game != nullptr && app.game->dev_room.unregister_world_extension != nullptr)
         {
@@ -335,7 +335,7 @@ void WireRumbleAndInfoCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.rumble = [&app](std::uint16_t low, std::uint16_t high, std::uint32_t ms)
     {
         if (Windowed(app.options) && app.options.input_script.empty() &&
-            app.options.soak_seed == 0 && frontend::IsWindowFocused() && !SessionAssistsLocked(app))
+            app.options.soak_seed == 0 && platform::IsWindowFocused() && !SessionAssistsLocked(app))
         {
             const auto now_ms =
                 static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -462,7 +462,7 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     std::string installed_ver = FindInstalledModVersion(mgr, entry.id);
     const std::string installed_sha = ReadInstalledPackSha(pk4, exists);
     const ModUpdateStatus status = CheckModUpdateStatus(entry, installed_ver, exists, installed_sha,
-                                                        modding::kApiRevision, engine_ver);
+                                                        modding::kAPIRevision, engine_ver);
     std::string badge = status.badge;
     if (badge.empty() && !exists && entry.category == "movie")
     {
@@ -581,8 +581,8 @@ void InstallOpeningIfAvailable(const Session& app)
     {
         return;
     }
-    const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
-                          !frontend::IsWindowlessVideoDriver();
+    const bool buffered = !app.options.unthrottled && !platform::IsHeadlessMode() &&
+                          !platform::IsWindowlessVideoDriver();
     // PhysFS mounts are process-wide. A temporary second mount of the same pack
     // would unmount the session's XA and EMI entries when the logo is selected.
     OpeningTier tier = app.options.opening_tier;
@@ -611,7 +611,7 @@ void InstallOpeningIfAvailable(const Session& app)
             break;
         }
     }
-    media::InstallOpening(*app.asset_vfs, tier, buffered);
+    platform::media::InstallOpening(*app.asset_vfs, tier, buffered);
 }
 } // namespace
 
@@ -621,7 +621,7 @@ bool OpenSessionMods(Session& app, const std::filesystem::path& exe_dir,
     auto& mgr = EnsureMods(app).manager;
     if (!app.options.vanilla)
     {
-        frontend::SyncAndroidBundledPacks(exe_dir);
+        platform::SyncAndroidBundledPacks(exe_dir);
     }
     mgr.SetLocalization(app.localization.Layers());
     mgr.SetNativeHooks(app.game != nullptr ? app.game->native_hooks : nullptr);
@@ -744,7 +744,7 @@ void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
             return false;
         }
 #ifdef ENGINE_TEXTURE_PACK
-        frontend::SetTextureModPacks(mgr.TexturePackPaths());
+        platform::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
         return true;
     };

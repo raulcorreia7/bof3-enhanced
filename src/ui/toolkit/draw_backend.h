@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-namespace engine::ui
+namespace ui
 {
 
 using core::Vec2;

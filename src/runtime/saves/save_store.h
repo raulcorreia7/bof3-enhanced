@@ -46,7 +46,7 @@ enum class SaveStoreErrorCode : std::uint8_t
     CorruptData,
     ChecksumMismatch,
     UnsupportedFeature,
-    IoError,
+    IOError,
 };
 
 [[nodiscard]] constexpr std::string_view SaveStoreErrorCodeName(SaveStoreErrorCode code) noexcept
@@ -65,7 +65,7 @@ enum class SaveStoreErrorCode : std::uint8_t
         return "checksum_mismatch";
     case SaveStoreErrorCode::UnsupportedFeature:
         return "unsupported_feature";
-    case SaveStoreErrorCode::IoError:
+    case SaveStoreErrorCode::IOError:
         return "io_error";
     }
     return "unknown";

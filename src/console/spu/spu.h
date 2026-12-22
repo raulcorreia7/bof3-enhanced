@@ -9,14 +9,14 @@
 namespace psx
 {
 
-inline constexpr std::size_t kSpuRamSize = 512U * 1024U;
-inline constexpr std::size_t kSpuNumVoices = 24U;
-inline constexpr std::uint32_t kSpuSampleRate = 44100U;
-inline constexpr std::size_t kSpuRegHalfwords = 0x100U;
-inline constexpr std::size_t kSpuRegBytes = kSpuRegHalfwords * sizeof(std::uint16_t);
+inline constexpr std::size_t kSPURamSize = 512U * 1024U;
+inline constexpr std::size_t kSPUNumVoices = 24U;
+inline constexpr std::uint32_t kSPUSampleRate = 44100U;
+inline constexpr std::size_t kSPURegHalfwords = 0x100U;
+inline constexpr std::size_t kSPURegBytes = kSPURegHalfwords * sizeof(std::uint16_t);
 
-using SpuCdPullFn = std::size_t (*)(std::int16_t* out, std::size_t frames);
-using SpuWriteObserver = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
+using SPUCdPullFn = std::size_t (*)(std::int16_t* out, std::size_t frames);
+using SPUWriteObserver = void (*)(std::uint32_t reg_offset, std::uint16_t value, void* user);
 
 enum class AdsrPhase : std::uint8_t
 {
@@ -61,15 +61,15 @@ struct VolumeSweep
     std::int64_t wait = 0;
 };
 
-inline constexpr std::size_t kSpuVoiceCacheLine = 64U;
-inline constexpr std::size_t kSpuVoiceWideAlign = 8U;
-inline constexpr std::size_t kSpuVoiceWideTailPadding = 62U;
-inline constexpr std::size_t kSpuVoiceNarrowTailPadding = 6U;
-inline constexpr std::size_t kSpuVoiceTailPadding = alignof(std::int64_t) == kSpuVoiceWideAlign
-                                                        ? kSpuVoiceWideTailPadding
-                                                        : kSpuVoiceNarrowTailPadding;
+inline constexpr std::size_t kSPUVoiceCacheLine = 64U;
+inline constexpr std::size_t kSPUVoiceWideAlign = 8U;
+inline constexpr std::size_t kSPUVoiceWideTailPadding = 62U;
+inline constexpr std::size_t kSPUVoiceNarrowTailPadding = 6U;
+inline constexpr std::size_t kSPUVoiceTailPadding = alignof(std::int64_t) == kSPUVoiceWideAlign
+                                                        ? kSPUVoiceWideTailPadding
+                                                        : kSPUVoiceNarrowTailPadding;
 
-struct alignas(kSpuVoiceCacheLine) SpuVoice
+struct alignas(kSPUVoiceCacheLine) SPUVoice
 {
     std::uint32_t cur_addr = 0U;
     std::uint32_t repeat_addr = 0U;
@@ -88,10 +88,10 @@ struct alignas(kSpuVoiceCacheLine) SpuVoice
     bool loop_addr_written = false;
     bool ended = false;
     bool key_off_pending = false;
-    std::array<std::byte, kSpuVoiceTailPadding> padding{};
+    std::array<std::byte, kSPUVoiceTailPadding> padding{};
 };
 
-struct SpuReverbState
+struct SPUReverbState
 {
     std::uint32_t cursor = 0U;
     std::array<std::array<std::array<std::int16_t, 64>, 2>, 2> input_half{};
@@ -99,15 +99,15 @@ struct SpuReverbState
     std::array<std::uint32_t, 2> output_ticks{};
 };
 
-class Spu
+class SPU
 {
 public:
-    Spu();
-    ~Spu();
-    Spu(const Spu&) = delete;
-    Spu& operator=(const Spu&) = delete;
-    Spu(Spu&&) = delete;
-    Spu& operator=(Spu&&) = delete;
+    SPU();
+    ~SPU();
+    SPU(const SPU&) = delete;
+    SPU& operator=(const SPU&) = delete;
+    SPU(SPU&&) = delete;
+    SPU& operator=(SPU&&) = delete;
 
     void Init();
     void Reset(bool hot);
@@ -121,8 +121,8 @@ public:
     void MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const;
     void MemWrite(std::uint32_t offset, const void* src, std::uint32_t size);
 
-    void PullSamples(std::int16_t* out, int frames, SpuCdPullFn cd_pull);
-    void PullSamplesFloat(float* out, int frames, SpuCdPullFn cd_pull);
+    void PullSamples(std::int16_t* out, int frames, SPUCdPullFn cd_pull);
+    void PullSamplesFloat(float* out, int frames, SPUCdPullFn cd_pull);
 
     void SetMusicVolume(float volume) noexcept;
     void SetSfxVolume(float volume) noexcept;
@@ -146,7 +146,7 @@ public:
 
     [[nodiscard]] std::uint8_t* Ram()
     {
-        m_reverb_zero_base = static_cast<std::uint32_t>(kSpuRamSize);
+        m_reverb_zero_base = static_cast<std::uint32_t>(kSPURamSize);
         m_reverb_ram_scanned = false;
         return m_ram.data();
     }
@@ -215,7 +215,7 @@ private:
     int ReverbProcessPairsNeon(const std::int16_t* in_l, const std::int16_t* in_r,
                                std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
                                const ReverbBlockParams& rp) noexcept;
-    using ReverbPairsFn = int (Spu::*)(const std::int16_t*, const std::int16_t*, std::int32_t*,
+    using ReverbPairsFn = int (SPU::*)(const std::int16_t*, const std::int16_t*, std::int32_t*,
                                        std::int32_t*, int, int, const ReverbBlockParams&) noexcept;
     [[nodiscard]] static const std::array<ReverbPairsFn, 4>&
     GetReverbPairsTable(ReverbSimdKernel kernel) noexcept;
@@ -229,8 +229,8 @@ private:
                                     float* out_r, int block, const ReverbBlockParams& rp) noexcept;
     void ReverbProcessBlock(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
                             std::int32_t* out_r, int block, const ReverbBlockParams& rp);
-    void RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull);
-    void RenderBlockFloat(float* out, int block, SpuCdPullFn cd_pull);
+    void RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull);
+    void RenderBlockFloat(float* out, int block, SPUCdPullFn cd_pull);
     struct VoiceBlockCtx;
     struct VoiceBlockCtxFloat;
     struct VoiceBlockParams;
@@ -307,11 +307,11 @@ private:
     void WriteCapture(std::uint32_t idx, std::int16_t value);
 
     static constexpr std::size_t kVoiceWindowSize = 40U;
-    alignas(64) std::array<std::uint8_t, kSpuRamSize> m_ram{};
-    alignas(64) std::array<SpuVoice, kSpuNumVoices> m_voices{};
+    alignas(64) std::array<std::uint8_t, kSPURamSize> m_ram{};
+    alignas(64) std::array<SPUVoice, kSPUNumVoices> m_voices{};
     alignas(
-        64) std::array<std::array<std::int16_t, kVoiceWindowSize>, kSpuNumVoices> m_voice_window{};
-    std::array<std::uint16_t, kSpuRegHalfwords> m_regs{};
+        64) std::array<std::array<std::int16_t, kVoiceWindowSize>, kSPUNumVoices> m_voice_window{};
+    std::array<std::uint16_t, kSPURegHalfwords> m_regs{};
     std::uint16_t* m_external_regs = nullptr;
     std::uint32_t m_active_mask = 0U;
     std::uint32_t m_transfer_addr = 0U;
@@ -321,12 +321,12 @@ private:
     std::int32_t m_noise_timer = 0;
     VolumeSweep m_main_vol_l{};
     VolumeSweep m_main_vol_r{};
-    SpuReverbState m_reverb{};
+    SPUReverbState m_reverb{};
     std::int32_t m_music_gain_q8 = 256;
     std::int32_t m_sfx_gain_q8 = 256;
     std::uint32_t m_music_voice_mask = 0U;
     std::uint32_t m_next_keyon_music_mask = 0U;
-    std::uint32_t m_reverb_zero_base = static_cast<std::uint32_t>(kSpuRamSize);
+    std::uint32_t m_reverb_zero_base = static_cast<std::uint32_t>(kSPURamSize);
     std::uint16_t m_reverb_quiet_in = 0U;
     std::uint8_t m_reverb_quiet_blocks = 0U;
     bool m_reverb_out_zero = false;
@@ -341,9 +341,9 @@ private:
     bool m_initialized = false;
 };
 
-using SpuDrainFn = void (*)() noexcept;
+using SPUDrainFn = void (*)() noexcept;
 
-Spu& GlobalSpu();
+SPU& GlobalSPU();
 [[nodiscard]] ReverbSimdKernel ActiveReverbSimdKernel() noexcept;
 [[nodiscard]] bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept;
 [[nodiscard]] std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples,
@@ -359,8 +359,8 @@ void ApplySoftLimiterFloatForTest(float* samples, std::size_t count,
 void ApplyDcBlockerFloatForTest(float* interleaved_stereo, std::size_t frames,
                                 std::array<float, 2>& x_prev,
                                 std::array<float, 2>& y_prev) noexcept;
-void SetSpuWorkerDrainFn(SpuDrainFn fn) noexcept;
-void DrainSpuWorker() noexcept;
-void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user = nullptr);
+void SetSPUWorkerDrainFn(SPUDrainFn fn) noexcept;
+void DrainSPUWorker() noexcept;
+void SetGlobalSPUWriteObserver(SPUWriteObserver observer, void* user = nullptr);
 
 }

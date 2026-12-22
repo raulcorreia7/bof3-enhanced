@@ -17,8 +17,10 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -79,7 +81,7 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(DevInspectorTab:
         "Reloads",
 };
 
-void DrawDarkBox(const Canvas& c, const Rect& r, const theme::UITheme& ui_theme, float radius)
+void DrawDarkBox(const Canvas& c, const Rect& r, const ui::UITheme& ui_theme, float radius)
 {
     if (ui_theme.HasSkin())
     {
@@ -91,7 +93,7 @@ void DrawDarkBox(const Canvas& c, const Rect& r, const theme::UITheme& ui_theme,
     c.Border(r, Color(ui_theme.border, kBorderFlatAlpha), 1.0F, radius);
 }
 
-void DrawHudLine(const Canvas& c, Vec2 pos, float fh, Color4 col, std::string_view text,
+void DrawHUDLine(const Canvas& c, Vec2 pos, float fh, Color4 col, std::string_view text,
                  bool bold = false)
 {
     c.Text(pos, fh, Color(col), text, bold, true);
@@ -208,11 +210,11 @@ void DrawSubsystemHeader(const Canvas& c, float x0, float x1, float y, float fh)
     constexpr float kFracP99 = 0.72F;
     constexpr float kFracMax = 0.86F;
     const float w = x1 - x0;
-    DrawHudLine(c, {x0, y}, fh, kMutedColor, "Subsystem", true);
-    DrawHudLine(c, {x0 + (w * kFracP50), y}, fh, kMutedColor, "p50", true);
-    DrawHudLine(c, {x0 + (w * kFracP95), y}, fh, kMutedColor, "p95", true);
-    DrawHudLine(c, {x0 + (w * kFracP99), y}, fh, kMutedColor, "p99", true);
-    DrawHudLine(c, {x0 + (w * kFracMax), y}, fh, kMutedColor, "max", true);
+    DrawHUDLine(c, {x0, y}, fh, kMutedColor, "Subsystem", true);
+    DrawHUDLine(c, {x0 + (w * kFracP50), y}, fh, kMutedColor, "p50", true);
+    DrawHUDLine(c, {x0 + (w * kFracP95), y}, fh, kMutedColor, "p95", true);
+    DrawHUDLine(c, {x0 + (w * kFracP99), y}, fh, kMutedColor, "p99", true);
+    DrawHUDLine(c, {x0 + (w * kFracMax), y}, fh, kMutedColor, "max", true);
 }
 
 void DrawSubsystemRow(const Canvas& c, float x0, float x1, float y, float fh,
@@ -224,7 +226,7 @@ void DrawSubsystemRow(const Canvas& c, float x0, float x1, float y, float fh,
     constexpr float kFracMax = 0.86F;
     const float w = x1 - x0;
     const float name_w = (w * kFracP50) - 4.0F;
-    DrawHudLine(c, {x0, y}, fh, name_col, c.Fit(row.name, fh, name_w));
+    DrawHUDLine(c, {x0, y}, fh, name_col, c.Fit(row.name, fh, name_w));
     DrawTabular(c, {x0 + (w * kFracP50), y}, fh, name_col, std::format("{:.2f}", row.p50_ms));
     DrawTabular(c, {x0 + (w * kFracP95), y}, fh,
                 row.p95_ms > kTargetFrameMs ? kWarnColor : name_col,
@@ -234,23 +236,23 @@ void DrawSubsystemRow(const Canvas& c, float x0, float x1, float y, float fh,
 }
 
 void DrawProfilerHeader(const Canvas& c, const Rect& panel, float pad, float fh,
-                        const InspectorSnapshot& snapshot, const theme::UITheme& ui_theme)
+                        const InspectorSnapshot& snapshot, const ui::UITheme& ui_theme)
 {
     const ReloadBadge badge = ComputeReloadBadge(snapshot);
     const float y = panel.y0 + pad;
-    DrawHudLine(c, {panel.x0 + pad, y}, fh, ui_theme.accent, "PROFILER", true);
+    DrawHUDLine(c, {panel.x0 + pad, y}, fh, ui_theme.accent, "PROFILER", true);
     const std::string tag = std::format("Reload: {}", badge.label);
     const float tag_w = c.Measure(tag, fh, true).x;
     const float tag_x = panel.x1 - pad - tag_w;
-    DrawHudLine(c, {tag_x, y}, fh, badge.color, tag, true);
+    DrawHUDLine(c, {tag_x, y}, fh, badge.color, tag, true);
     c.CircleFilled({tag_x - (kStatusDotRadiusPx * kDotSpacingFactor), y + (fh * kHalf)},
                    kStatusDotRadiusPx, Color(badge.color));
 }
 
 void DrawSectionFields(const Canvas& c, const InspectorSection& sec, float x, float& y, float col_w,
-                       float max_y, float fh, float line_h, const theme::UITheme& ui_theme)
+                       float max_y, float fh, float line_h, const ui::UITheme& ui_theme)
 {
-    DrawHudLine(c, {x, y}, fh, ui_theme.accent, c.Fit(sec.title, fh, col_w), true);
+    DrawHUDLine(c, {x, y}, fh, ui_theme.accent, c.Fit(sec.title, fh, col_w), true);
     y += line_h;
     for (const InspectorField& field : sec.fields)
     {
@@ -260,8 +262,8 @@ void DrawSectionFields(const Canvas& c, const InspectorSection& sec, float x, fl
         }
         const float kw =
             std::min(col_w * kFieldKeyMaxFrac, c.Measure(field.key, fh).x + kFieldKeyPadPx);
-        DrawHudLine(c, {x, y}, fh, kMutedColor, c.Fit(field.key, fh, col_w * kFieldKeyFrac));
-        DrawHudLine(c, {x + kw, y}, fh, ui_theme.text_primary,
+        DrawHUDLine(c, {x, y}, fh, kMutedColor, c.Fit(field.key, fh, col_w * kFieldKeyFrac));
+        DrawHUDLine(c, {x + kw, y}, fh, ui_theme.text_primary,
                     c.Fit(field.value, fh, std::max(kFieldMinValPx, col_w - kw)));
         y += line_h;
     }
@@ -269,11 +271,11 @@ void DrawSectionFields(const Canvas& c, const InspectorSection& sec, float x, fl
 }
 
 void DrawFrameTab(const Canvas& c, const Rect& body, float fh, float line_h,
-                  const InspectorSnapshot& snap, const theme::UITheme& ui_theme)
+                  const InspectorSnapshot& snap, const ui::UITheme& ui_theme)
 {
     if (snap.sections.empty())
     {
-        DrawHudLine(c, {body.x0, body.y0}, fh, kMutedColor, "No frame sections reported.");
+        DrawHUDLine(c, {body.x0, body.y0}, fh, kMutedColor, "No frame sections reported.");
         return;
     }
     const bool two_col = body.W() >= kInspectorTwoColMinPx;
@@ -298,7 +300,7 @@ void DrawFrameTab(const Canvas& c, const Rect& body, float fh, float line_h,
 }
 
 void DrawProfilerTab(const Canvas& c, const Rect& body, float fh, float line_h,
-                     const InspectorSnapshot& snap, const theme::UITheme& ui_theme)
+                     const InspectorSnapshot& snap, const ui::UITheme& ui_theme)
 {
     DrawSubsystemHeader(c, body.x0, body.x1, body.y0, fh);
     float y = body.y0 + line_h;
@@ -314,16 +316,16 @@ void DrawProfilerTab(const Canvas& c, const Rect& body, float fh, float line_h,
     }
     if (rows.empty())
     {
-        DrawHudLine(c, {body.x0, y}, fh, kMutedColor, "No subsystem samples yet.");
+        DrawHUDLine(c, {body.x0, y}, fh, kMutedColor, "No subsystem samples yet.");
     }
 }
 
 void DrawEntitiesTab(const Canvas& c, const Rect& body, float fh, float line_h, int scroll,
-                     const InspectorSnapshot& snap, const theme::UITheme& ui_theme)
+                     const InspectorSnapshot& snap, const ui::UITheme& ui_theme)
 {
     if (snap.entities.empty())
     {
-        DrawHudLine(c, {body.x0, body.y0}, fh, kMutedColor, "No active entities reported.");
+        DrawHUDLine(c, {body.x0, body.y0}, fh, kMutedColor, "No active entities reported.");
         return;
     }
     const std::size_t entity_count = snap.entities.size();
@@ -336,7 +338,7 @@ void DrawEntitiesTab(const Canvas& c, const Rect& body, float fh, float line_h, 
         const InspectorEntityRow& e = snap.entities[i];
         const std::string line =
             std::format("#{} {}  {}  {}  {}", e.id, e.name, e.coords, e.state, e.detail);
-        DrawHudLine(c, {body.x0, y}, fh, ui_theme.text_primary, c.Fit(line, fh, body.W()));
+        DrawHUDLine(c, {body.x0, y}, fh, ui_theme.text_primary, c.Fit(line, fh, body.W()));
         y += line_h;
     }
 }
@@ -363,7 +365,7 @@ void DrawWatcherRow(const Canvas& c, const Rect& body, float& y, float fh, float
     const std::string text =
         std::format("[{}] {}  watches={} reloads={}  {}", style.tag, ReloadCategoryName(w.category),
                     w.watch_count, w.reload_count, w.last_message);
-    DrawHudLine(c, {body.x0, y}, fh, style.color, c.Fit(text, fh, body.W()));
+    DrawHUDLine(c, {body.x0, y}, fh, style.color, c.Fit(text, fh, body.W()));
     y += line_h;
 }
 
@@ -374,12 +376,12 @@ void DrawReloadEventRow(const Canvas& c, const Rect& body, float& y, float fh, f
     const std::string_view tag = ev.ok ? "ok" : "err";
     const std::string text = std::format("{} [{}] {}ms: {}", ReloadCategoryName(ev.category), tag,
                                          ev.duration_ms, ev.message);
-    DrawHudLine(c, {body.x0, y}, fh, col, c.Fit(text, fh, body.W()));
+    DrawHUDLine(c, {body.x0, y}, fh, col, c.Fit(text, fh, body.W()));
     y += line_h;
 }
 
 void DrawReloadsTab(const Canvas& c, const Rect& body, float fh, float line_h,
-                    const InspectorSnapshot& snap, const theme::UITheme& ui_theme)
+                    const InspectorSnapshot& snap, const ui::UITheme& ui_theme)
 {
     float y = body.y0;
     for (const ReloadTargetStatus& w : snap.watchers)
@@ -397,12 +399,12 @@ void DrawReloadsTab(const Canvas& c, const Rect& body, float fh, float line_h,
     }
     if (snap.watchers.empty() && snap.recent_reloads.empty())
     {
-        DrawHudLine(c, {body.x0, y}, fh, ui_theme.text_secondary, "No reload targets configured.");
+        DrawHUDLine(c, {body.x0, y}, fh, ui_theme.text_secondary, "No reload targets configured.");
     }
 }
 
 void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, float fh,
-                  const theme::UITheme& ui_theme)
+                  const ui::UITheme& ui_theme)
 {
     constexpr float kTabBgAlpha = 0.95F;
     constexpr float kTabRadiusPx = 3.0F;
@@ -419,7 +421,7 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
         {
             c.Fill({tab.x0, tab.y1 - kTabUnderlinePx, tab.x1, tab.y1}, Color(ui_theme.accent));
         }
-        DrawHudLine(c, {tab.x0 + (fh * kTabPadXEm), tab.y0 + ((tab.H() - fh) * kHalf)}, fh,
+        DrawHUDLine(c, {tab.x0 + (fh * kTabPadXEm), tab.y0 + ((tab.H() - fh) * kHalf)}, fh,
                     sel ? ui_theme.accent : kMutedColor, kTabLabels[i], true);
         x = tab.x1 + kTabGapPx;
     }
@@ -427,14 +429,14 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
     const float hw = c.Measure(hint, fh).x;
     if (x + hw + kTabHintGapPx <= strip.x1)
     {
-        DrawHudLine(c, {strip.x1 - hw, strip.y0 + ((strip.H() - fh) * kHalf)}, fh, kMutedColor,
+        DrawHUDLine(c, {strip.x1 - hw, strip.y0 + ((strip.H() - fh) * kHalf)}, fh, kMutedColor,
                     hint);
     }
 }
 
 } // namespace
 
-void UpdateDevInspector(DevHudState& st, NavMask nav_fired) noexcept
+void UpdateDevInspector(DevHUDState& st, NavMask nav_fired) noexcept
 {
     if (!st.inspector_visible || nav_fired == 0U)
     {
@@ -466,8 +468,7 @@ void UpdateDevInspector(DevHudState& st, NavMask nav_fired) noexcept
 
 void DrawProfilerBody(const Canvas& c, const Rect& panel, float pad, float fh, float line_h,
                       float spark_h, const InspectorSnapshot& snapshot,
-                      std::span<const SubsystemProfileRow* const> rows,
-                      const theme::UITheme& ui_theme)
+                      std::span<const SubsystemProfileRow* const> rows, const ui::UITheme& ui_theme)
 {
     DrawProfilerHeader(c, panel, pad, fh, snapshot, ui_theme);
     const float x0 = panel.x0 + pad;
@@ -492,8 +493,8 @@ void DrawProfilerBody(const Canvas& c, const Rect& panel, float pad, float fh, f
     }
 }
 
-void DrawDevProfilerHud(const Canvas& c, const DevHudState& st, const InspectorSnapshot& snapshot,
-                        const theme::UITheme& ui_theme)
+void DrawDevProfilerHUD(const Canvas& c, const DevHUDState& st, const InspectorSnapshot& snapshot,
+                        const ui::UITheme& ui_theme)
 {
     if (!st.profiler_visible)
     {
@@ -522,8 +523,8 @@ void DrawDevProfilerHud(const Canvas& c, const DevHudState& st, const InspectorS
     c.PopClipRect();
 }
 
-void DrawDevInspectorPanel(const Canvas& c, const DevHudState& st,
-                           const InspectorSnapshot& snapshot, const theme::UITheme& ui_theme)
+void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
+                           const InspectorSnapshot& snapshot, const ui::UITheme& ui_theme)
 {
     if (!st.inspector_visible)
     {

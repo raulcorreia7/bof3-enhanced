@@ -19,7 +19,7 @@ inline constexpr std::size_t kArenaTotalBytes = kArenaRangeEnd - kArenaRangeBase
 inline constexpr std::uint32_t kArenaScratchpadBase = 0x1F800000U;
 inline constexpr std::size_t kArenaScratchpadBytes = 0x400U;
 
-enum class ArenaId : std::uint8_t
+enum class ArenaID : std::uint8_t
 {
     Text = 0,
     GfxPrim = 1,
@@ -42,35 +42,35 @@ enum class ArenaId : std::uint8_t
 
 struct ArenaDesc
 {
-    ArenaId id = ArenaId::Text;
+    ArenaID id = ArenaID::Text;
     std::string_view name{};
     std::uint32_t ps1_base = 0U;
     std::uint32_t size = 0U;
 };
 
 inline constexpr std::array<ArenaDesc, kArenaCount> kArenaTable{{
-    {ArenaId::Text, "text", 0x80010000U, 0x010000U},
-    {ArenaId::GfxPrim, "gfx_prim", 0x80020000U, 0x012000U},
-    {ArenaId::AreaHeight, "area_height", 0x80032000U, 0x001800U},
-    {ArenaId::Palette, "palette", 0x80033800U, 0x004000U},
-    {ArenaId::PaletteWork, "palette_work", 0x80037800U, 0x004000U},
-    {ArenaId::PartySprites, "party_sprites", 0x8003B800U, 0x086EA0U},
-    {ArenaId::SaveSlotRow, "save_slot_row", 0x800C26A0U, 0x001160U},
-    {ArenaId::BmagicScripts, "bmagic_scripts", 0x800C3800U, 0x010000U},
-    {ArenaId::AreaScripts, "area_scripts", 0x800D3800U, 0x010000U},
-    {ArenaId::Scenes, "scenes", 0x800E3800U, 0x000800U},
-    {ArenaId::Encounter, "encounter", 0x800E4000U, 0x000800U},
-    {ArenaId::AreaWork, "area_work", 0x800E4800U, 0x00C000U},
-    {ArenaId::BattleScripts, "battle_scripts", 0x800F0800U, 0x004800U},
-    {ArenaId::AreaCode, "area_code", 0x800F5000U, 0x00F000U},
-    {ArenaId::MapBundle, "map_bundle", 0x80104000U, 0x016000U},
-    {ArenaId::SndHeap, "snd_heap", 0x8011A000U, 0x026000U},
+    {ArenaID::Text, "text", 0x80010000U, 0x010000U},
+    {ArenaID::GfxPrim, "gfx_prim", 0x80020000U, 0x012000U},
+    {ArenaID::AreaHeight, "area_height", 0x80032000U, 0x001800U},
+    {ArenaID::Palette, "palette", 0x80033800U, 0x004000U},
+    {ArenaID::PaletteWork, "palette_work", 0x80037800U, 0x004000U},
+    {ArenaID::PartySprites, "party_sprites", 0x8003B800U, 0x086EA0U},
+    {ArenaID::SaveSlotRow, "save_slot_row", 0x800C26A0U, 0x001160U},
+    {ArenaID::BmagicScripts, "bmagic_scripts", 0x800C3800U, 0x010000U},
+    {ArenaID::AreaScripts, "area_scripts", 0x800D3800U, 0x010000U},
+    {ArenaID::Scenes, "scenes", 0x800E3800U, 0x000800U},
+    {ArenaID::Encounter, "encounter", 0x800E4000U, 0x000800U},
+    {ArenaID::AreaWork, "area_work", 0x800E4800U, 0x00C000U},
+    {ArenaID::BattleScripts, "battle_scripts", 0x800F0800U, 0x004800U},
+    {ArenaID::AreaCode, "area_code", 0x800F5000U, 0x00F000U},
+    {ArenaID::MapBundle, "map_bundle", 0x80104000U, 0x016000U},
+    {ArenaID::SndHeap, "snd_heap", 0x8011A000U, 0x026000U},
 }};
 
 // Host-only transfer metadata. A reference can be queued, but access requires a live borrow.
 struct ArenaReference
 {
-    ArenaId owner;
+    ArenaID owner;
     std::uint32_t address;
     std::size_t size;
     std::size_t alignment;
@@ -115,7 +115,7 @@ public:
 
     // Stamp a guest interval with this timeline. Borrow checks the owner, nonzero extent
     // and power-of-two alignment (up to kArenaAlign) against both guest and host layout.
-    [[nodiscard]] ArenaReference Reference(ArenaId owner, std::uint32_t address, std::size_t size,
+    [[nodiscard]] ArenaReference Reference(ArenaID owner, std::uint32_t address, std::size_t size,
                                            std::size_t alignment = 1U) const noexcept;
     // Invalid references yield an empty byte span. The arena must outlive the borrow,
     // and the borrow must outlive the transfer.
@@ -138,8 +138,8 @@ public:
 
     [[nodiscard]] bool HasOwnSlab() const noexcept { return m_slab != nullptr; }
 
-    [[nodiscard]] std::span<std::uint8_t> Region(ArenaId id) noexcept;
-    [[nodiscard]] std::span<const std::uint8_t> Region(ArenaId id) const noexcept;
+    [[nodiscard]] std::span<std::uint8_t> Region(ArenaID id) noexcept;
+    [[nodiscard]] std::span<const std::uint8_t> Region(ArenaID id) const noexcept;
     [[nodiscard]] std::span<std::uint8_t> Scratchpad() noexcept;
     [[nodiscard]] std::span<const std::uint8_t> Scratchpad() const noexcept;
     [[nodiscard]] std::span<const std::uint8_t> ExternalScratchpad() const noexcept;

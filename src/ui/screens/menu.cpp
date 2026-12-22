@@ -25,8 +25,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kFont = 16.0F;
@@ -223,7 +225,7 @@ float ActiveMenuScroll(const Model& model, const MenuState& st) noexcept
     return st.CurrentFrame().scroll;
 }
 
-float ValueTextWidth(const Canvas& c, const Row& r, float f, const theme::UITheme& ui_theme)
+float ValueTextWidth(const Canvas& c, const Row& r, float f, const ui::UITheme& ui_theme)
 {
     if (r.kind == Row::Kind::Action || r.kind == Row::Kind::Link)
     {
@@ -251,7 +253,7 @@ float ValueTextWidth(const Canvas& c, const Row& r, float f, const theme::UIThem
 }
 
 std::vector<std::string> WrapText(const Canvas& c, const std::string& text, float f, float max_w,
-                                  const theme::UITheme& ui_theme)
+                                  const ui::UITheme& ui_theme)
 {
     std::vector<std::string> lines;
     std::istringstream words(text);
@@ -292,7 +294,7 @@ int NavDelta(NavMask fired, NavKey neg, NavKey pos) noexcept
     return (HasNav(fired, pos) ? 1 : 0) - (HasNav(fired, neg) ? 1 : 0);
 }
 
-void EmitSfx(machine::SkinSfxId* sfx_out, machine::SkinSfxId id) noexcept
+void EmitSfx(runtime::SkinSfxID* sfx_out, runtime::SkinSfxID id) noexcept
 {
     if (sfx_out != nullptr)
     {
@@ -301,20 +303,20 @@ void EmitSfx(machine::SkinSfxId* sfx_out, machine::SkinSfxId id) noexcept
 }
 
 void OpenDialog(MenuState& st, std::string text, std::function<void()> run,
-                machine::SkinSfxId* sfx_out)
+                runtime::SkinSfxID* sfx_out)
 {
     st.dialog = true;
     st.dialog_btn = 0;
     st.dialog_text = std::move(text);
     st.dialog_run = std::move(run);
-    EmitSfx(sfx_out, machine::SkinSfxId::Open);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Open);
 }
 
-Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx_out)
+Result ActivateRow(Row& r, int row_index, MenuState& st, runtime::SkinSfxID* sfx_out)
 {
     if (!r.enabled)
     {
-        EmitSfx(sfx_out, machine::SkinSfxId::Error);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Error);
         return Result::None;
     }
     if (r.IsEditableValue())
@@ -322,18 +324,18 @@ Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx
         if (st.IsEditingRow(row_index))
         {
             st.ClearEdit();
-            EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+            EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
             return Result::None;
         }
         st.BeginEdit(row_index, r.get());
-        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Open);
         return Result::None;
     }
     if (r.IsToggle() && r.get && r.set)
     {
         const int cur = r.get();
         r.set(cur == 0 ? 1 : 0);
-        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return Result::Changed;
     }
     if (r.kind == Row::Kind::Value)
@@ -352,12 +354,12 @@ Result ActivateRow(Row& r, int row_index, MenuState& st, machine::SkinSfxId* sfx
     // Acknowledge the press before running actions that may rebuild the page,
     // close the menu, or wait on a backend operation.
     EmitSfx(sfx_out,
-            r.kind == Row::Kind::Link ? machine::SkinSfxId::Open : machine::SkinSfxId::Confirm);
+            r.kind == Row::Kind::Link ? runtime::SkinSfxID::Open : runtime::SkinSfxID::Confirm);
     r.run();
     return Result::Changed;
 }
 
-Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out, int mult = 1)
+Result AdjustRow(Row& r, int dir, runtime::SkinSfxID* sfx_out, int mult = 1)
 {
     if (!r.enabled || r.kind != Row::Kind::Value || !r.get || !r.set)
     {
@@ -369,11 +371,11 @@ Result AdjustRow(Row& r, int dir, machine::SkinSfxId* sfx_out, int mult = 1)
     const int next = core::Clamp(cur + delta, r.min, r.max);
     if (next == cur)
     {
-        EmitSfx(sfx_out, machine::SkinSfxId::Error);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Error);
         return Result::None;
     }
     r.set(next);
-    EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
     return Result::Changed;
 }
 
@@ -433,7 +435,7 @@ void SyncFocusKey(const Model& model, MenuState& st)
         core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1));
     if (rows[index].Focusable())
     {
-        frame.focus_key = std::string(rows[index].StableId());
+        frame.focus_key = std::string(rows[index].StableID());
     }
     else
     {
@@ -503,7 +505,7 @@ void KeepFocusVisible(const Layout& lay, const Model& model, MenuState& st, bool
     }
 }
 
-Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result NavigateDialog(MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
 {
     const bool move_prev = HasNav(fired, NavKey::Left) || HasNav(fired, NavKey::Up);
     const bool move_next = HasNav(fired, NavKey::Right) || HasNav(fired, NavKey::Down);
@@ -513,7 +515,7 @@ Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
         if (next != st.dialog_btn)
         {
             st.dialog_btn = next;
-            EmitSfx(sfx_out, machine::SkinSfxId::Move);
+            EmitSfx(sfx_out, runtime::SkinSfxID::Move);
         }
     }
     const bool back = HasNav(fired, NavKey::Back);
@@ -531,11 +533,11 @@ Result NavigateDialog(MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
     {
         // Feedback precedes the action so destructive or slow callbacks never
         // delay the confirmation cue.
-        EmitSfx(sfx_out, machine::SkinSfxId::Decide);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Decide);
         run();
         return Result::Changed;
     }
-    EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
     return Result::None;
 }
 
@@ -547,7 +549,7 @@ int ResolveGridActionIndex(const GridModel& grid, const MenuState& st, int actio
 }
 
 bool TryOpenGridConfirm(const GridModel& grid, MenuState& st, const GridCard& card, int card_index,
-                        int action_index, machine::SkinSfxId* sfx_out)
+                        int action_index, runtime::SkinSfxID* sfx_out)
 {
     const GridAction& action = grid.actions[static_cast<std::size_t>(action_index)];
     if (!action.confirm)
@@ -572,7 +574,7 @@ bool TryOpenGridConfirm(const GridModel& grid, MenuState& st, const GridCard& ca
     return true;
 }
 
-Result RunGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_out,
+Result RunGridAction(const Model& model, MenuState& st, runtime::SkinSfxID* sfx_out,
                      int action_override = -1)
 {
     const GridModel& grid = model.grid;
@@ -587,14 +589,14 @@ Result RunGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_
     const GridAction& action = grid.actions[static_cast<std::size_t>(action_index)];
     if (action.enabled && !action.enabled(card))
     {
-        EmitSfx(sfx_out, machine::SkinSfxId::Error);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Error);
         return Result::None;
     }
     if (TryOpenGridConfirm(grid, st, card, card_index, action_index, sfx_out))
     {
         return Result::None;
     }
-    EmitSfx(sfx_out, machine::SkinSfxId::Decide);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Decide);
     if (grid.run)
     {
         grid.run(card_index, action_index);
@@ -602,7 +604,7 @@ Result RunGridAction(const Model& model, MenuState& st, machine::SkinSfxId* sfx_
     return Result::Changed;
 }
 
-Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
 {
     const GridModel& grid = model.grid;
     const int count = static_cast<int>(grid.cards.size());
@@ -623,7 +625,7 @@ Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, machine::S
     st.CurrentFrame().focus_index = core::Clamp(candidate, 0, count - 1);
     if (st.CurrentFrame().focus_index != prev)
     {
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     if (const int act_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); act_dir != 0)
     {
@@ -634,7 +636,7 @@ Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, machine::S
             if (next_act != st.grid_action)
             {
                 st.grid_action = next_act;
-                EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+                EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
             }
         }
     }
@@ -649,9 +651,9 @@ Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, machine::S
     return HasNav(fired, NavKey::Confirm) ? RunGridAction(model, st, sfx_out) : Result::None;
 }
 
-Result HandleBackAction(Model& model, MenuState& st, machine::SkinSfxId* sfx_out)
+Result HandleBackAction(Model& model, MenuState& st, runtime::SkinSfxID* sfx_out)
 {
-    EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
     if (st.IsEditing())
     {
         std::vector<Row>& rows = ActiveRows(model, st);
@@ -675,7 +677,7 @@ Result HandleBackAction(Model& model, MenuState& st, machine::SkinSfxId* sfx_out
 }
 
 void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
-                  machine::SkinSfxId* sfx_out)
+                  runtime::SkinSfxID* sfx_out)
 {
     int& focus = ActiveFocusRef(st);
     int next = focus;
@@ -695,12 +697,12 @@ void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
     {
         st.ClearEdit();
         focus = next;
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
 }
 
 Result NavigateRowHorizontally(Model& model, MenuState& st, NavMask fired,
-                               machine::SkinSfxId* sfx_out)
+                               runtime::SkinSfxID* sfx_out)
 {
     const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
     if (h_dir < 0)
@@ -710,13 +712,13 @@ Result NavigateRowHorizontally(Model& model, MenuState& st, NavMask fired,
             return HandleBackAction(model, st, sfx_out);
         }
         st.in_tabs = true;
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     return Result::None;
 }
 
 Result NavigateEditingRow(std::vector<Row>& rows, MenuState& st, NavMask fired,
-                          machine::SkinSfxId* sfx_out)
+                          runtime::SkinSfxID* sfx_out)
 {
     if (st.editing_row < 0 || !std::cmp_less(st.editing_row, rows.size()) ||
         !rows[static_cast<std::size_t>(st.editing_row)].IsEditableValue())
@@ -728,7 +730,7 @@ Result NavigateEditingRow(std::vector<Row>& rows, MenuState& st, NavMask fired,
     if (HasNav(fired, NavKey::Confirm))
     {
         st.ClearEdit();
-        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
         return Result::None;
     }
     if (const int c_dir = NavDelta(fired, NavKey::CoarsePrev, NavKey::CoarseNext); c_dir != 0)
@@ -743,7 +745,7 @@ Result NavigateEditingRow(std::vector<Row>& rows, MenuState& st, NavMask fired,
     return Result::None;
 }
 
-Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result NavigateRowList(Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
     Row* row = nullptr;
@@ -762,7 +764,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     if (HasNav(fired, NavKey::Secondary) && row != nullptr && row->secondary_run)
     {
         row->secondary_run();
-        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return Result::Changed;
     }
     if ((fired & (Bit(NavKey::Up) | Bit(NavKey::Down) | Bit(NavKey::First) | Bit(NavKey::Last))) !=
@@ -773,7 +775,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, machine::Skin
     return NavigateRowHorizontally(model, st, fired, sfx_out);
 }
 
-Result NavigateTabs(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result NavigateTabs(Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
 {
     const int current = ActiveTabIndex(model, st);
     int to = current + NavDelta(fired, NavKey::Up, NavKey::Down);
@@ -787,25 +789,25 @@ Result NavigateTabs(Model& model, MenuState& st, NavMask fired, machine::SkinSfx
     }
     if (to != current && SwitchTab(st, model, to))
     {
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     if (HasNav(fired, NavKey::Right) || HasNav(fired, NavKey::Confirm))
     {
         st.in_tabs = false;
-        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
     }
     return Result::None;
 }
 
 Result NavigateListPage(Model& model, MenuState& st, MenuInteraction interaction, NavMask fired,
-                        machine::SkinSfxId* sfx_out)
+                        runtime::SkinSfxID* sfx_out)
 {
     if (!model.in_subpage)
     {
         if (HasNav(fired, NavKey::Search) && model.open_search)
         {
             model.open_search();
-            EmitSfx(sfx_out, machine::SkinSfxId::Open);
+            EmitSfx(sfx_out, runtime::SkinSfxID::Open);
             return Result::Changed;
         }
         if (const int tab_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
@@ -814,7 +816,7 @@ Result NavigateListPage(Model& model, MenuState& st, MenuInteraction interaction
             const int next_tab = core::PosMod(ActiveTabIndex(model, st) + tab_dir, tab_count);
             if (SwitchTab(st, model, next_tab))
             {
-                EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+                EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
             }
             return Result::None;
         }
@@ -826,7 +828,7 @@ Result NavigateListPage(Model& model, MenuState& st, MenuInteraction interaction
     return NavigateRowList(model, st, fired, sfx_out);
 }
 
-Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* sfx_out)
+Result Navigate(Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
 {
     const MenuInteraction interaction = MenuInteractionOf(model, st);
     if (interaction == MenuInteraction::Dialog)
@@ -853,12 +855,12 @@ Result Navigate(Model& model, MenuState& st, NavMask fired, machine::SkinSfxId* 
 }
 
 Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
-                             machine::SkinSfxId* sfx_out)
+                             runtime::SkinSfxID* sfx_out)
 {
     if (!st.IsEditingRow(b.index))
     {
         st.BeginEdit(b.index, row.get());
-        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Open);
         return Result::None;
     }
     if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
@@ -872,7 +874,7 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
             return Result::None;
         }
         row.set(v);
-        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return Result::Changed;
     }
     if (b.value.Contains(pos))
@@ -880,11 +882,11 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
         return AdjustRow(row, pos.x < (b.value.x0 + b.value.x1) * kHalf ? -1 : 1, sfx_out);
     }
     st.ClearEdit();
-    EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
     return Result::None;
 }
 
-Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::SkinSfxId* sfx_out)
+Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, runtime::SkinSfxID* sfx_out)
 {
     if (row.IsEditableValue())
     {
@@ -895,7 +897,7 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, machine::Ski
 }
 
 bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
-                        machine::SkinSfxId* sfx_out)
+                        runtime::SkinSfxID* sfx_out)
 {
     const std::size_t action_count = lay.grid_action_btns.size();
     if (action_count == 0U)
@@ -906,7 +908,7 @@ bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
     {
         const int step = m.wheel > 0.0F ? -1 : 1;
         st.grid_action = core::PosMod(st.grid_action + step, static_cast<int>(action_count));
-        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return true;
     }
     for (std::size_t i = 0U; i < action_count; ++i)
@@ -914,7 +916,7 @@ bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
         if (m.ClickedIn(lay.grid_action_btns[i]))
         {
             st.grid_action = static_cast<int>(i);
-            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+            EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
             return true;
         }
     }
@@ -922,7 +924,7 @@ bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
 }
 
 Result HandleGridMouse(const Layout& lay, const Model& model, MenuState& st, const Mouse& m,
-                       bool moved, machine::SkinSfxId* sfx_out)
+                       bool moved, runtime::SkinSfxID* sfx_out)
 {
     if (TryGridActionMouse(lay, st, m, sfx_out))
     {
@@ -949,7 +951,7 @@ bool IsMouseRowTarget(const RowBox& b, std::span<const Row> rows, const MenuStat
 }
 
 Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mouse& m, bool moved,
-                       machine::SkinSfxId* sfx_out)
+                       runtime::SkinSfxID* sfx_out)
 {
     std::vector<Row>& rows = ActiveRows(model, st);
     for (const RowBox& b : lay.rows)
@@ -971,14 +973,14 @@ Result HandleRowsMouse(const Layout& lay, Model& model, MenuState& st, const Mou
     if (m.clicked && st.IsEditing())
     {
         st.ClearEdit();
-        EmitSfx(sfx_out, machine::SkinSfxId::Confirm);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Confirm);
         return Result::None;
     }
     return Result::None;
 }
 
 Result HandleDialogMouse(const Layout& lay, MenuState& st, const Mouse& m, bool moved,
-                         machine::SkinSfxId* sfx_out)
+                         runtime::SkinSfxID* sfx_out)
 {
     for (int i = 0; (moved || m.clicked) && i < 2; ++i)
     {
@@ -1016,7 +1018,7 @@ int TabAt(const Layout& lay, const Model& model, const MenuState& st, Vec2 pos)
 }
 
 bool TryClickTab(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
-                 machine::SkinSfxId* sfx_out)
+                 runtime::SkinSfxID* sfx_out)
 {
     const int i = TabAt(lay, model, st, m.pos);
     if (i < 0 || !m.ClickedIn(lay.tabs[static_cast<std::size_t>(i)]))
@@ -1026,12 +1028,12 @@ bool TryClickTab(const Layout& lay, Model& model, MenuState& st, const Mouse& m,
     st.ClearEdit();
     SwitchTab(st, model, i);
     st.in_tabs = false;
-    EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
     return true;
 }
 
 void ScrollRowsByWheel(const Canvas& c, const Layout& lay, const Model& model, MenuState& st,
-                       float wheel, const theme::UITheme& ui_theme)
+                       float wheel, const ui::UITheme& ui_theme)
 {
     st.ClearEdit();
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -1082,7 +1084,7 @@ bool MouseRequestsBack(const Layout& lay, const Mouse& m)
 }
 
 Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& st, const Mouse& m,
-                   const theme::UITheme& ui_theme, machine::SkinSfxId* sfx_out)
+                   const ui::UITheme& ui_theme, runtime::SkinSfxID* sfx_out)
 {
     const bool moved = m.pos.x != st.last_mouse.x || m.pos.y != st.last_mouse.y;
     switch (MenuInteractionOf(model, st))
@@ -1108,12 +1110,12 @@ Result HandleMouse(const Canvas& c, const Layout& lay, Model& model, MenuState& 
     return HandleRowsMouse(lay, model, st, m, moved, sfx_out);
 }
 
-float GameCursorWidth(const theme::UITheme& ui_theme)
+float GameCursorWidth(const ui::UITheme& ui_theme)
 {
     return static_cast<float>(std::max(ui_theme.cursor.width, ui_theme.cursor_alt.width));
 }
 
-float GameCursorGutter(const theme::UITheme& ui_theme, float scale)
+float GameCursorGutter(const ui::UITheme& ui_theme, float scale)
 {
     return scale * (std::max(GameCursorWidth(ui_theme), kGameIconSizePx) + kGameCursorClearancePx);
 }
@@ -1129,8 +1131,8 @@ float MenuRowsHeight(std::span<const Row> rows, float f, bool gs)
 }
 
 void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st,
-                            const theme::UITheme& ui_theme, float sf, float label_w,
-                            float frame_inset, float tab_units)
+                            const ui::UITheme& ui_theme, float sf, float label_w, float frame_inset,
+                            float tab_units)
 {
     constexpr float kBarPadPx = 10.0F;
     constexpr float kFullBarEm = 1.65F;
@@ -1211,7 +1213,7 @@ Rect PanelRect(const Canvas& c, bool gs)
 }
 
 void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layout& lay,
-                  const theme::UITheme& ui_theme)
+                  const ui::UITheme& ui_theme)
 {
     constexpr float kFrameInsetPx = 8.0F;
     const bool gs = ui_theme.HasGameStyle();
@@ -1318,7 +1320,7 @@ float DynamicRowValueWidth(const Layout& lay, const Row& r, float full_x1, float
 }
 
 RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, const Rect& full,
-                   const theme::UITheme& ui_theme)
+                   const ui::UITheme& ui_theme)
 {
     const float f = lay.font;
     const bool gs = ui_theme.HasGameStyle();
@@ -1398,7 +1400,7 @@ void LayoutGrid(Layout& lay, const GridModel& grid)
 }
 
 float ModernSliderTrackWidth(const Canvas& c, std::span<const Row> rows, const Layout& lay,
-                             const theme::UITheme& ui_theme)
+                             const ui::UITheme& ui_theme)
 {
     constexpr float kMinTrackEm = 3.0F;
     const float f = lay.font;
@@ -1416,8 +1418,8 @@ float ModernSliderTrackWidth(const Canvas& c, std::span<const Row> rows, const L
     return tw < f * kMinTrackEm ? 0.0F : tw;
 }
 
-void FitGameValueColumns(const Canvas& c, Layout& lay, const theme::UITheme& ui_theme,
-                         float label_w, bool has_slider)
+void FitGameValueColumns(const Canvas& c, Layout& lay, const ui::UITheme& ui_theme, float label_w,
+                         bool has_slider)
 {
     constexpr float kMinValueTextEm = 3.0F;
     constexpr float kMinTrackEm = 3.0F;
@@ -1447,7 +1449,7 @@ struct ValueColumnMetrics
 };
 
 ValueColumnMetrics MeasureColumnMetrics(const Canvas& c, std::span<const Row> rows, float font,
-                                        bool game_style, const theme::UITheme& ui_theme)
+                                        bool game_style, const ui::UITheme& ui_theme)
 {
     ValueColumnMetrics metrics;
     for (const Row& r : rows)
@@ -1471,7 +1473,7 @@ ValueColumnMetrics MeasureColumnMetrics(const Canvas& c, std::span<const Row> ro
 }
 
 void MeasureValueColumns(const Canvas& c, std::span<const Row> rows, Layout& lay,
-                         const theme::UITheme& ui_theme)
+                         const ui::UITheme& ui_theme)
 {
     constexpr float kMaxValueColFrac = 0.52F;
     const bool gs = ui_theme.HasGameStyle();
@@ -1488,7 +1490,7 @@ void MeasureValueColumns(const Canvas& c, std::span<const Row> rows, Layout& lay
 }
 
 void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout& lay,
-                bool has_sub_header, const theme::UITheme& ui_theme)
+                bool has_sub_header, const ui::UITheme& ui_theme)
 {
     const bool gs = ui_theme.HasGameStyle();
     const float header_off = has_sub_header ? (lay.font * MetricsFor(gs).header_h) : 0.0F;
@@ -1530,7 +1532,7 @@ void LayoutRows(const Canvas& c, std::span<const Row> rows, float scroll, Layout
     }
 }
 
-void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const theme::UITheme& ui_theme)
+void LayoutDialog(const Canvas& c, const MenuState& st, Layout& lay, const ui::UITheme& ui_theme)
 {
     const float f = lay.font;
     const float dw = std::min(lay.panel.W() * kDialogMaxWidthFrac, f * kDialogWidthFontMult);
@@ -1607,7 +1609,7 @@ MenuFocus DescribeFocus(const Model& model, const MenuState& st)
 struct DrawCtx
 {
     const Canvas& canvas;
-    const theme::UITheme& theme;
+    const ui::UITheme& theme;
     float font;
     float radius;
     float alpha;
@@ -1690,7 +1692,7 @@ void DrawEmblem(const DrawCtx& ctx, Rect rail, float top)
     {
         return;
     }
-    constexpr auto kSide = theme::UITheme::kEmblemSize;
+    constexpr auto kSide = ui::UITheme::kEmblemSize;
     const float step =
         std::floor(std::min({rail.W(), rail.y1 - top, ctx.font * 4.0F}) / (kSide + 2U));
     if (step < 1.0F)
@@ -1839,7 +1841,7 @@ void DrawExpanderIndicator(const DrawCtx& ctx, const RowBox& b, const Row& r, fl
     const std::size_t sym = r.expanded ? kSymDown : kSymRight;
     if (gs && sym < ctx.theme.font_symbols.size() && ctx.theme.font_symbols[sym].Valid())
     {
-        const machine::SkinUvRect& uv = ctx.theme.font_symbols[sym];
+        const runtime::SkinUvRect& uv = ctx.theme.font_symbols[sym];
         const auto sf = static_cast<float>(GameFontScale(ctx.canvas, ctx.font));
         const float w = static_cast<float>(uv.width) * sf;
         const float h = static_cast<float>(uv.height) * sf;
@@ -2301,7 +2303,7 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
     const std::size_t count = SetMenuFooterHints(hints, model, ctx.focus, st, device);
     LocalizeFooterHints(ctx, std::span(hints).first(count));
     const bool gs = ctx.theme.HasGameStyle();
-    const std::string version_status = std::string("v") + engine::GetBuildInfo().version;
+    const std::string version_status = std::string("v") + runtime::GetBuildInfo().version;
     DrawFooterHintBar(ctx.canvas,
                       FooterHintBarSpec{
                           .area = lay.footer,
@@ -2352,7 +2354,7 @@ std::string Row::ValueText(int v) const
 }
 
 Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
-                     const theme::UITheme& ui_theme)
+                     const ui::UITheme& ui_theme)
 {
     Layout lay;
     LayoutPanels(c, model, st, lay, ui_theme);
@@ -2379,7 +2381,7 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
 }
 
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
-              const theme::UITheme& ui_theme, machine::SkinSfxId* sfx_out)
+              const ui::UITheme& ui_theme, runtime::SkinSfxID* sfx_out)
 {
     ClampFocus(st, model);
     const Layout lay = ComputeLayout(c, model, st, ui_theme);
@@ -2394,12 +2396,12 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
     {
         fired = 0U;
     }
-    const std::string shown_page(st.CurrentPageId());
+    const std::string shown_page(st.CurrentPageID());
     const Result res = fired != 0U ? Navigate(model, st, fired, sfx_out)
                                    : HandleMouse(c, lay, model, st, mouse, ui_theme, sfx_out);
     st.last_mouse = mouse.pos;
     // A newly opened page arrives with the next model; clamp against the rows this model owns.
-    if (st.CurrentPageId() != shown_page)
+    if (st.CurrentPageID() != shown_page)
     {
         return res;
     }
@@ -2415,7 +2417,7 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
 
 void Draw(const Canvas& c, const Model& model, const MenuState& st, Device device,
           const Keybindings& bindings, float alpha, std::string_view title,
-          const theme::UITheme& ui_theme)
+          const ui::UITheme& ui_theme)
 {
     constexpr float kGameOpenCutoff = 0.85F;
     const Layout lay = ComputeLayout(c, model, st, ui_theme);

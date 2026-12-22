@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 
 inline constexpr std::string_view kBundledPacksStampFile = ".packs-stamp";

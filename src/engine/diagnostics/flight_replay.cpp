@@ -29,7 +29,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -254,7 +254,7 @@ std::uint64_t ReadUintField(const toml::table& tbl, std::string_view key, bool& 
     return static_cast<std::uint64_t>(*val);
 }
 
-toml::table BuildTomlBuildTable(const FlightBuildIdentity& build)
+toml::table BuildTOMLBuildTable(const FlightBuildIdentity& build)
 {
     toml::table tbl;
     tbl.insert_or_assign("engine_version", build.engine_version);
@@ -267,7 +267,7 @@ toml::table BuildTomlBuildTable(const FlightBuildIdentity& build)
     return tbl;
 }
 
-toml::array BuildTomlModsArray(const std::vector<FlightModEntry>& mods)
+toml::array BuildTOMLModsArray(const std::vector<FlightModEntry>& mods)
 {
     toml::array arr;
     for (const FlightModEntry& mod : mods)
@@ -283,7 +283,7 @@ toml::array BuildTomlModsArray(const std::vector<FlightModEntry>& mods)
     return arr;
 }
 
-toml::array BuildTomlEventsArray(const std::vector<FlightEvent>& events)
+toml::array BuildTOMLEventsArray(const std::vector<FlightEvent>& events)
 {
     toml::array arr;
     for (const FlightEvent& ev : events)
@@ -308,7 +308,7 @@ toml::array BuildTomlEventsArray(const std::vector<FlightEvent>& events)
     return arr;
 }
 
-toml::array BuildTomlCheckpointsArray(const std::vector<FlightCheckpoint>& checkpoints)
+toml::array BuildTOMLCheckpointsArray(const std::vector<FlightCheckpoint>& checkpoints)
 {
     toml::array arr;
     for (const FlightCheckpoint& cp : checkpoints)
@@ -492,7 +492,7 @@ void CompareBuildIdentity(FlightCompatibilityReport& report, const FlightBuildId
 {
     CompareOptionalField(report, FlightMismatchKind::EngineCommit, "build.engine_commit",
                          expected.engine_commit, actual.engine_commit);
-    CompareOptionalField(report, FlightMismatchKind::GameId, "build.game_id", expected.game_id,
+    CompareOptionalField(report, FlightMismatchKind::GameID, "build.game_id", expected.game_id,
                          actual.game_id);
     CompareOptionalField(report, FlightMismatchKind::GameVersion, "build.game_version",
                          expected.game_version, actual.game_version);
@@ -500,7 +500,7 @@ void CompareBuildIdentity(FlightCompatibilityReport& report, const FlightBuildId
                          expected.game_commit, actual.game_commit);
     if (expected.game_abi_version != 0U && expected.game_abi_version != actual.game_abi_version)
     {
-        AddMismatch(report, FlightMismatchKind::GameAbiVersion, "build.game_abi_version",
+        AddMismatch(report, FlightMismatchKind::GameABIVersion, "build.game_abi_version",
                     std::to_string(expected.game_abi_version),
                     std::to_string(actual.game_abi_version),
                     std::format("game ABI mismatch: expected {}, got {}", expected.game_abi_version,
@@ -862,11 +862,11 @@ std::uint64_t ComputeFlightEnvelopeHash(const FlightSessionEnvelope& envelope)
     return hash;
 }
 
-std::string SerializeFlightBundleToml(const FlightBundle& bundle)
+std::string SerializeFlightBundleTOML(const FlightBundle& bundle)
 {
     toml::table root;
     root.insert_or_assign("schema", static_cast<std::int64_t>(bundle.envelope.schema));
-    root.insert_or_assign("build", BuildTomlBuildTable(bundle.envelope.build));
+    root.insert_or_assign("build", BuildTOMLBuildTable(bundle.envelope.build));
 
     toml::table disc;
     disc.insert_or_assign("sha256", bundle.envelope.disc_sha256);
@@ -881,9 +881,9 @@ std::string SerializeFlightBundleToml(const FlightBundle& bundle)
         settings.insert_or_assign(key, value);
     }
     root.insert_or_assign("settings", std::move(settings));
-    root.insert_or_assign("mods", BuildTomlModsArray(bundle.envelope.mod_stack));
-    root.insert_or_assign("events", BuildTomlEventsArray(bundle.events));
-    root.insert_or_assign("checkpoints", BuildTomlCheckpointsArray(bundle.checkpoints));
+    root.insert_or_assign("mods", BuildTOMLModsArray(bundle.envelope.mod_stack));
+    root.insert_or_assign("events", BuildTOMLEventsArray(bundle.events));
+    root.insert_or_assign("checkpoints", BuildTOMLCheckpointsArray(bundle.checkpoints));
 
     toml::table integrity;
     integrity.insert_or_assign("envelope_fnv1a64",
@@ -895,7 +895,7 @@ std::string SerializeFlightBundleToml(const FlightBundle& bundle)
     return out.str();
 }
 
-bool ParseFlightBundleToml(std::string_view text, FlightBundle& out, std::string& error_out)
+bool ParseFlightBundleTOML(std::string_view text, FlightBundle& out, std::string& error_out)
 {
     out = {};
     error_out.clear();
@@ -926,7 +926,7 @@ bool ParseFlightBundleToml(std::string_view text, FlightBundle& out, std::string
 bool SaveFlightBundle(const std::filesystem::path& path, const FlightBundle& bundle,
                       std::string* error_out)
 {
-    const std::string text = SerializeFlightBundleToml(bundle);
+    const std::string text = SerializeFlightBundleTOML(bundle);
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
                                               text.size());
     return core::WriteFileAtomic(path, bytes, error_out);
@@ -941,7 +941,7 @@ bool LoadFlightBundle(const std::filesystem::path& path, FlightBundle& out, std:
     }
     std::string err;
     const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    if (!ParseFlightBundleToml(text, out, err))
+    if (!ParseFlightBundleTOML(text, out, err))
     {
         if (error_out != nullptr)
         {
@@ -964,7 +964,7 @@ FlightCompatibilityReport ValidateFlightCompatibility(const FlightSessionEnvelop
             std::format("schema mismatch: expected {}, got {}", expected.schema, actual.schema));
     }
     CompareBuildIdentity(report, expected.build, actual.build);
-    CompareOptionalField(report, FlightMismatchKind::DiscSha256, "disc.sha256",
+    CompareOptionalField(report, FlightMismatchKind::DiscSHA256, "disc.sha256",
                          expected.disc_sha256, actual.disc_sha256);
     CompareOptionalField(report, FlightMismatchKind::ActiveProfile, "disc.active_profile",
                          expected.active_profile, actual.active_profile);
@@ -1223,7 +1223,7 @@ bool FlightSession::VerifyCheckpoint(std::uint64_t frame, std::uint64_t ram_hash
     }
     else if (expected.vram_hash != vram_hash)
     {
-        m_desync = MakeDesync(frame, FlightHashDomain::Vram, expected.vram_hash, vram_hash);
+        m_desync = MakeDesync(frame, FlightHashDomain::VRAM, expected.vram_hash, vram_hash);
     }
     else if (expected.rng_hash != rng_hash)
     {

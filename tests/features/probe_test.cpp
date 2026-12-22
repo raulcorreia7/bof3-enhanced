@@ -30,12 +30,12 @@
 
 namespace
 {
-using achievements::CanTransition;
-using achievements::Probe;
-using achievements::RestrictedFeature;
-using achievements::State;
-using achievements::StateName;
-using achievements::ToastKind;
+using runtime::CanTransition;
+using runtime::Probe;
+using runtime::RestrictedFeature;
+using runtime::State;
+using runtime::StateName;
+using runtime::ToastKind;
 
 int s_failures = 0;
 
@@ -57,13 +57,13 @@ void CheckAreaReads()
     const auto read = []() -> std::uint16_t { return kValue; };
     std::array<std::uint8_t, 2> data{};
     constexpr std::array<std::uint8_t, 2> kExpected{52, 18};
-    CHECK(achievements::ReadArea(read, kArea, data) == 2U && data == kExpected);
+    CHECK(runtime::ReadArea(read, kArea, data) == 2U && data == kExpected);
     auto one = std::span(data).first(1);
-    CHECK(achievements::ReadArea(read, kArea + 1U, one) == 1U && one[0] == kExpected[1]);
-    CHECK(achievements::ReadArea(read, kArea + 1U, data) == 0U);
-    CHECK(achievements::ReadArea(read, kArea - 1U, data) == 0U);
-    CHECK(achievements::ReadArea(nullptr, kArea, data) == 0U);
-    CHECK(achievements::ReadArea(read, std::numeric_limits<std::uint32_t>::max(), one) == 0U);
+    CHECK(runtime::ReadArea(read, kArea + 1U, one) == 1U && one[0] == kExpected[1]);
+    CHECK(runtime::ReadArea(read, kArea + 1U, data) == 0U);
+    CHECK(runtime::ReadArea(read, kArea - 1U, data) == 0U);
+    CHECK(runtime::ReadArea(nullptr, kArea, data) == 0U);
+    CHECK(runtime::ReadArea(read, std::numeric_limits<std::uint32_t>::max(), one) == 0U);
 }
 
 void CheckFullRamPeek()
@@ -90,28 +90,27 @@ void CheckFullRamPeek()
     std::array<std::uint8_t, 4> buf{};
     // Physical, KSEG0, and KSEG1 aliases all read the same top-of-RAM bytes.
     constexpr std::array<std::uint8_t, 4> kTopExpected{0xDEU, 0xADU, 0xBEU, 0xEFU};
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize - 4U, buf) == 4U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize - 4U, buf) == 4U);
     CHECK(buf == kTopExpected);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, psx::kRamBase + psx::kRamSize - 4U,
-                                   buf) == 4U);
-    CHECK(buf == kTopExpected);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, 0xA0000000U + psx::kRamSize - 4U, buf) ==
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamBase + psx::kRamSize - 4U, buf) ==
           4U);
+    CHECK(buf == kTopExpected);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0xA0000000U + psx::kRamSize - 4U, buf) == 4U);
     CHECK(buf == kTopExpected);
 
     // Cross-boundary read from main_ram (0x8000FFFE) into MemoryArenas (0x80010000).
     constexpr std::array<std::uint8_t, 4> kSeamExpected{0xAAU, 0xBBU, 0xCCU, 0xDDU};
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, 0x8000FFFEU, buf) == 4U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0x8000FFFEU, buf) == 4U);
     CHECK(buf == kSeamExpected);
 
     // Out-of-bounds, unmapped, cross-RAM-boundary, and empty reads must fail cleanly.
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize - 3U, buf) == 0U);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize, buf) == 0U);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, psx::kScratchpadBase, buf) == 0U);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, 0x80200000U, buf) == 0U);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram,
-                                   std::numeric_limits<std::uint32_t>::max(), buf) == 0U);
-    CHECK(achievements::ReadPsxRam(arenas.get(), main_ram, 0U, {}) == 0U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize - 3U, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kScratchpadBase, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0x80200000U, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, std::numeric_limits<std::uint32_t>::max(),
+                              buf) == 0U);
+    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0U, {}) == 0U);
 }
 
 void CheckFsmTransitions()
@@ -150,8 +149,8 @@ void CheckHardcoreGate()
     };
     for (const auto feature : kFeatures)
     {
-        CHECK(!achievements::HardcoreBlocksFeature(false, feature));
-        CHECK(achievements::HardcoreBlocksFeature(true, feature));
+        CHECK(!runtime::HardcoreBlocksFeature(false, feature));
+        CHECK(runtime::HardcoreBlocksFeature(true, feature));
     }
     Probe probe;
     CHECK(!probe.IsHardcoreActive());
@@ -161,13 +160,13 @@ void CheckHardcoreGate()
 void CheckCredentialsStore()
 {
     const auto tmp = std::filesystem::temp_directory_path() / "bof3_ra_cred_test.cred";
-    (void)achievements::ClearCredentials(tmp);
+    (void)runtime::ClearCredentials(tmp);
     const std::string secret_token = "super-secret-ra-token-value";
-    CHECK(!achievements::SaveCredentials(tmp, {"bad\nuser", secret_token}));
-    CHECK(!achievements::SaveCredentials(tmp, {"user", "bad\ntoken"}));
-    CHECK(!achievements::SaveCredentials(tmp, {"", secret_token}));
-    CHECK(achievements::SaveCredentials(tmp, {"TestPlayer", secret_token}));
-    const auto loaded = achievements::LoadCredentials(tmp);
+    CHECK(!runtime::SaveCredentials(tmp, {"bad\nuser", secret_token}));
+    CHECK(!runtime::SaveCredentials(tmp, {"user", "bad\ntoken"}));
+    CHECK(!runtime::SaveCredentials(tmp, {"", secret_token}));
+    CHECK(runtime::SaveCredentials(tmp, {"TestPlayer", secret_token}));
+    const auto loaded = runtime::LoadCredentials(tmp);
     CHECK(loaded.has_value());
     if (loaded)
     {
@@ -181,8 +180,8 @@ void CheckCredentialsStore()
     const auto mode = status.permissions() & std::filesystem::perms::mask;
     CHECK(mode == (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
 #endif
-    CHECK(achievements::ClearCredentials(tmp));
-    CHECK(!achievements::LoadCredentials(tmp).has_value());
+    CHECK(runtime::ClearCredentials(tmp));
+    CHECK(!runtime::LoadCredentials(tmp).has_value());
 }
 
 void CheckToasts(Probe& probe, const std::string& secret_token)
@@ -212,8 +211,8 @@ void CheckAsyncTransportAndToasts()
 
     Probe probe;
     probe.Configure({.enabled = true, .hardcore = false, .notifications = true, .username = "P"});
-    probe.SetHttpPost(
-        [&](const achievements::Request& req) -> achievements::Response
+    probe.SetHTTPPost(
+        [&](const runtime::Request& req) -> runtime::Response
         {
             worker_ran_off_thread.store(std::this_thread::get_id() != main_thread);
             CHECK(req.post_data.contains(secret_token));
@@ -225,7 +224,7 @@ void CheckAsyncTransportAndToasts()
                .post_data = "r=login2&u=P&t=" + secret_token,
                .content_type = "application/x-www-form-urlencoded",
                .user_agent = "bof3-port/test"},
-              [&](achievements::Response resp)
+              [&](runtime::Response resp)
               {
                   callback_ran_on_sim_thread.store(std::this_thread::get_id() == main_thread);
                   got_status.store(resp.status);
@@ -267,7 +266,7 @@ int CheckDiscHash()
     std::array<char, kHashBytes> expected{};
     const bool success = rc_hash_generate(expected.data(), RC_CONSOLE_PLAYSTATION, &original) != 0;
     rc_hash_destroy_iterator(&original);
-    const auto actual = achievements::DiscHash(*disc);
+    const auto actual = runtime::DiscHash(*disc);
     std::printf("CUE %s, mounted %s\n", expected.data(), actual.c_str());
     return success && !actual.empty() && actual == expected.data() ? 0 : 1;
 }

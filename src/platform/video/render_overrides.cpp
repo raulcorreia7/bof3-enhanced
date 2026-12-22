@@ -20,15 +20,15 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace frontend
+namespace platform
 {
 namespace
 {
 
 constexpr std::uint32_t kRgbMask = 0x00FFFFFFU;
-constexpr std::uint16_t kVramPageMask = 0x01FFU;
+constexpr std::uint16_t kVRAMPageMask = 0x01FFU;
 constexpr std::int64_t kMaxU16 = 0xFFFF;
-constexpr int kMaxVramCoord = 255;
+constexpr int kMaxVRAMCoord = 255;
 constexpr std::size_t kGlowColorSlots = 4U;
 constexpr int kMaxWeatherOrGrade = 4;
 constexpr int kDecBase = 10;
@@ -45,7 +45,7 @@ constexpr float kDefaultLightRadius = 32.0F;
 constexpr float kMaxLightIntensity = 4.0F;
 constexpr float kMaxFlickerAmp = 0.5F;
 constexpr float kMaxFlickerHz = 20.0F;
-constexpr float kMaxVramGain = 4.0F;
+constexpr float kMaxVRAMGain = 4.0F;
 constexpr float kMinRoughness = 0.05F;
 constexpr float kDefaultRoughness = 0.82F;
 constexpr float kMaxNormalOrSpec = 2.0F;
@@ -80,7 +80,7 @@ constexpr std::array<std::pair<std::string_view, LightSpace>, 3> kLightSpaces = 
     {"actor", LightSpace::Actor},
 }};
 
-constexpr int kRenderTomlSchemaVersion = 1;
+constexpr int kRenderTOMLSchemaVersion = 1;
 constexpr float kMaxImpulseDurationSec = 10.0F;
 constexpr float kMaxImpulseDecayPower = 8.0F;
 constexpr float kTwoPi = 6.28318530718F;
@@ -231,16 +231,16 @@ void SanitizeDynamicLight(RenderDynamicLight& light) noexcept
     light.flicker_hz = ClampFinite(light.flicker_hz, 0.0F, kMaxFlickerHz, 0.0F);
 }
 
-void SanitizeVramRule(RenderVramLightRule& rule) noexcept
+void SanitizeVRAMRule(RenderVRAMLightRule& rule) noexcept
 {
-    rule.page = static_cast<std::uint16_t>(rule.page & kVramPageMask);
+    rule.page = static_cast<std::uint16_t>(rule.page & kVRAMPageMask);
     rule.color_rgb = MaskRgb(rule.color_rgb);
-    rule.gain = ClampFinite(rule.gain, 0.0F, kMaxVramGain, 1.0F);
+    rule.gain = ClampFinite(rule.gain, 0.0F, kMaxVRAMGain, 1.0F);
     rule.threshold = ClampFinite(rule.threshold, 0.0F, 1.0F, 0.0F);
-    rule.u0 = static_cast<std::int16_t>(std::clamp<int>(rule.u0, 0, kMaxVramCoord));
-    rule.v0 = static_cast<std::int16_t>(std::clamp<int>(rule.v0, 0, kMaxVramCoord));
-    rule.u1 = static_cast<std::int16_t>(std::clamp<int>(rule.u1, rule.u0, kMaxVramCoord));
-    rule.v1 = static_cast<std::int16_t>(std::clamp<int>(rule.v1, rule.v0, kMaxVramCoord));
+    rule.u0 = static_cast<std::int16_t>(std::clamp<int>(rule.u0, 0, kMaxVRAMCoord));
+    rule.v0 = static_cast<std::int16_t>(std::clamp<int>(rule.v0, 0, kMaxVRAMCoord));
+    rule.u1 = static_cast<std::int16_t>(std::clamp<int>(rule.u1, rule.u0, kMaxVRAMCoord));
+    rule.v1 = static_cast<std::int16_t>(std::clamp<int>(rule.v1, rule.v0, kMaxVRAMCoord));
 }
 
 void SanitizeMaterial(RenderMaterialProfile& mat) noexcept
@@ -285,7 +285,7 @@ void MarkRenderOverridesDirty() noexcept
         any_active =
             impulse_active || g_pack_overrides.HasAnyActive() || g_script_overrides.HasAnyActive();
     }
-    auto& gpu = gpu_detail::ActiveGpu();
+    auto& gpu = platform::gfx::detail::ActiveGPU();
     gpu.present.render_overrides_scene = scene_active;
     gpu.present.render_overrides_any = any_active;
     gpu.motion_state.replay_dirty = true;
@@ -350,7 +350,7 @@ void MarkRenderOverridesDirty() noexcept
     return true;
 }
 
-[[nodiscard]] std::optional<std::uint16_t> ParseAreaId(std::string_view text) noexcept
+[[nodiscard]] std::optional<std::uint16_t> ParseAreaID(std::string_view text) noexcept
 {
     if (text.empty())
     {
@@ -520,7 +520,7 @@ void ParseAreaTables(const toml::table* areas, RenderOverrides& out)
     }
     for (const auto& [k, v] : *areas)
     {
-        const auto id = ParseAreaId(k.str());
+        const auto id = ParseAreaID(k.str());
         const auto* tbl = v.as_table();
         if (id && tbl != nullptr)
         {
@@ -529,7 +529,7 @@ void ParseAreaTables(const toml::table* areas, RenderOverrides& out)
     }
 }
 
-bool SetSpellIdField(std::uint16_t& spell_id, bool& has_id, const toml::node& val) noexcept
+bool SetSpellIDField(std::uint16_t& spell_id, bool& has_id, const toml::node& val) noexcept
 {
     const auto* iv = val.as_integer();
     if (iv == nullptr || iv->get() < 0 || iv->get() > kMaxU16)
@@ -546,7 +546,7 @@ void ApplySpellRuleField(RenderSpellRule& rule, std::uint16_t& spell_id, bool& h
 {
     if (key == "module_id" || key == "id")
     {
-        (void)SetSpellIdField(spell_id, has_id, val);
+        (void)SetSpellIDField(spell_id, has_id, val);
         return;
     }
     if (key == "suppress")
@@ -688,7 +688,7 @@ void ParseLightArray(const toml::array* lights, RenderOverrides& out)
     }
 }
 
-void ApplyVramRuleIntField(RenderVramLightRule& r, std::string_view key, std::int64_t iv) noexcept
+void ApplyVRAMRuleIntField(RenderVRAMLightRule& r, std::string_view key, std::int64_t iv) noexcept
 {
     const std::array<std::pair<std::string_view, std::int16_t*>, 4> coords = {{
         {"u0", &r.u0},
@@ -710,7 +710,7 @@ void ApplyVramRuleIntField(RenderVramLightRule& r, std::string_view key, std::in
     }
     else if (key == "page")
     {
-        r.page = static_cast<std::uint16_t>(static_cast<std::uint64_t>(iv) & kVramPageMask);
+        r.page = static_cast<std::uint16_t>(static_cast<std::uint64_t>(iv) & kVRAMPageMask);
     }
     else if (key == "clut")
     {
@@ -722,7 +722,7 @@ void ApplyVramRuleIntField(RenderVramLightRule& r, std::string_view key, std::in
     }
 }
 
-void ApplyVramRuleField(RenderVramLightRule& r, std::string_view key,
+void ApplyVRAMRuleField(RenderVRAMLightRule& r, std::string_view key,
                         const toml::node& val) noexcept
 {
     if (key == "gain")
@@ -743,11 +743,11 @@ void ApplyVramRuleField(RenderVramLightRule& r, std::string_view key,
     }
     else if (const auto* iv = val.as_integer())
     {
-        ApplyVramRuleIntField(r, key, iv->get());
+        ApplyVRAMRuleIntField(r, key, iv->get());
     }
 }
 
-void ParseVramRuleArray(const toml::array* rules, RenderOverrides& out)
+void ParseVRAMRuleArray(const toml::array* rules, RenderOverrides& out)
 {
     if (rules == nullptr)
     {
@@ -760,12 +760,12 @@ void ParseVramRuleArray(const toml::array* rules, RenderOverrides& out)
         {
             continue;
         }
-        RenderVramLightRule rule{};
+        RenderVRAMLightRule rule{};
         for (const auto& [k, v] : *tbl)
         {
-            ApplyVramRuleField(rule, k.str(), v);
+            ApplyVRAMRuleField(rule, k.str(), v);
         }
-        SanitizeVramRule(rule);
+        SanitizeVRAMRule(rule);
         out.vram_light_rules.push_back(rule);
     }
 }
@@ -854,7 +854,7 @@ void SanitizeOverrides(RenderOverrides& o) noexcept
     }
     for (auto& rule : o.vram_light_rules)
     {
-        SanitizeVramRule(rule);
+        SanitizeVRAMRule(rule);
     }
     for (auto& mat : o.surface_materials)
     {
@@ -865,7 +865,7 @@ void SanitizeOverrides(RenderOverrides& o) noexcept
     }
 }
 
-[[nodiscard]] std::uint32_t NextId(std::uint32_t& counter) noexcept
+[[nodiscard]] std::uint32_t NextID(std::uint32_t& counter) noexcept
 {
     const std::uint32_t id = counter++;
     if (counter == 0U)
@@ -1042,7 +1042,7 @@ std::uint32_t UpsertRenderDynamicLight(RenderDynamicLight light)
         auto& list = g_script_overrides.dynamic_lights;
         if (light.id == 0U)
         {
-            light.id = NextId(g_next_light_id);
+            light.id = NextID(g_next_light_id);
         }
         assigned = light.id;
         const auto it = std::ranges::find_if(list, [assigned](const RenderDynamicLight& e)
@@ -1084,16 +1084,16 @@ void ClearRenderDynamicLights()
     MarkRenderOverridesDirty();
 }
 
-std::uint32_t AddRenderVramLightRule(RenderVramLightRule rule)
+std::uint32_t AddRenderVRAMLightRule(RenderVRAMLightRule rule)
 {
-    SanitizeVramRule(rule);
+    SanitizeVRAMRule(rule);
     std::uint32_t assigned = 0U;
     {
         std::lock_guard lock(g_overrides_mutex);
         auto& list = g_script_overrides.vram_light_rules;
         if (rule.id == 0U)
         {
-            rule.id = NextId(g_next_vram_rule_id);
+            rule.id = NextID(g_next_vram_rule_id);
         }
         assigned = rule.id;
         list.push_back(rule);
@@ -1102,7 +1102,7 @@ std::uint32_t AddRenderVramLightRule(RenderVramLightRule rule)
     return assigned;
 }
 
-void ClearRenderVramLightRules()
+void ClearRenderVRAMLightRules()
 {
     {
         std::lock_guard lock(g_overrides_mutex);
@@ -1168,13 +1168,13 @@ void ClearRenderModOverrides()
 
 void ReloadRenderOverrides()
 {
-    auto& gpu = gpu_detail::ActiveGpu();
+    auto& gpu = platform::gfx::detail::ActiveGPU();
     if (gpu.textures)
     {
-        if (const auto toml = gpu.textures->ReadRenderOverridesToml())
+        if (const auto toml = gpu.textures->ReadRenderOverridesTOML())
         {
             RenderOverrides parsed;
-            if (ParseRenderOverridesToml(*toml, parsed))
+            if (ParseRenderOverridesTOML(*toml, parsed))
             {
                 SetPackRenderOverrides(parsed);
             }
@@ -1184,7 +1184,7 @@ void ReloadRenderOverrides()
             SetPackRenderOverrides({});
         }
     }
-    gpu_detail::ReleaseTexScaleCache();
+    platform::gfx::detail::ReleaseTexScaleCache();
     MarkRenderOverridesDirty();
 }
 
@@ -1247,7 +1247,7 @@ bool HasDynamicRenderLights() noexcept
            g_pack_overrides.HasDynamicLights() || g_script_overrides.HasDynamicLights();
 }
 
-bool HasRenderVramLightRules() noexcept
+bool HasRenderVRAMLightRules() noexcept
 {
     std::lock_guard lock(g_overrides_mutex);
     return !g_pack_overrides.vram_light_rules.empty() ||
@@ -1609,7 +1609,7 @@ std::uint32_t TriggerRenderLightImpulse(RenderLightImpulse impulse)
         {
             ++g_active_impulse_count;
         }
-        assigned = NextId(g_next_impulse_id);
+        assigned = NextID(g_next_impulse_id);
         impulse.id = assigned;
         g_impulses[target_idx] = impulse;
     }
@@ -1845,20 +1845,20 @@ GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept
     return std::nullopt;
 }
 
-std::vector<RenderVramLightRule> GetEffectiveVramLightRules()
+std::vector<RenderVRAMLightRule> GetEffectiveVRAMLightRules()
 {
     std::lock_guard lock(g_overrides_mutex);
-    std::vector<RenderVramLightRule> out;
+    std::vector<RenderVRAMLightRule> out;
     out.reserve(g_pack_overrides.vram_light_rules.size() +
                 g_script_overrides.vram_light_rules.size());
-    const auto append = [&out](const std::vector<RenderVramLightRule>& list)
+    const auto append = [&out](const std::vector<RenderVRAMLightRule>& list)
     { out.insert(out.end(), list.begin(), list.end()); };
     append(g_pack_overrides.vram_light_rules);
     append(g_script_overrides.vram_light_rules);
     return out;
 }
 
-bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out)
+bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out)
 {
     out.Clear();
     const toml::parse_result parsed = toml::parse(text);
@@ -1869,7 +1869,7 @@ bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out)
     const toml::table& root = parsed.table();
     if (const auto* schema = root.get_as<std::int64_t>("schema"))
     {
-        if (schema->get() != kRenderTomlSchemaVersion)
+        if (schema->get() != kRenderTOMLSchemaVersion)
         {
             return false;
         }
@@ -1881,7 +1881,7 @@ bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out)
     ParseAreaTables(root["area"].as_table(), out);
     ParseSpellRuleArray(root["spell_rules"].as_array(), out);
     ParseLightArray(root["lights"].as_array(), out);
-    ParseVramRuleArray(root["vram_rules"].as_array(), out);
+    ParseVRAMRuleArray(root["vram_rules"].as_array(), out);
     ParseMaterialTables(root["materials"].as_table(), out);
     ParseImpulseTables(root["impulses"].as_table(), out);
     SanitizeOverrides(out);

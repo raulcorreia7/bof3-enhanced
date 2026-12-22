@@ -9,7 +9,7 @@
 
 struct SDL_Window;
 
-namespace classic_host
+namespace platform
 {
 
 class IHostVideo;
@@ -29,7 +29,7 @@ void ShutdownHostPlatform();
 enum class TimingResetConsumer : std::uint8_t
 {
     Pacer = 1,
-    Gpu = 2,
+    GPU = 2,
 };
 [[nodiscard]] bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept;
 void ApplyPendingHostFullscreen();

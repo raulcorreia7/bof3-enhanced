@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace engine
+namespace runtime
 {
 bool TextLayer::Contains(std::string_view prefix) const
 {
@@ -27,14 +27,14 @@ std::string_view TextLayer::Lookup(std::string_view key) const
     return m_owner.localization.Text(key, {});
 }
 
-machine::TextCluster TextLayer::MeasureNext(std::string_view text) const
+runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
 {
     if (m_owner.active_backend == nullptr)
     {
         return {};
     }
     std::size_t end = 0;
-    const auto cp = ui::NextUtf8Codepoint(text, end);
+    const auto cp = ui::NextUTF8Codepoint(text, end);
     if (cp < U' ' || cp == ui::kReplacementCodepoint)
     {
         return {};
@@ -42,7 +42,7 @@ machine::TextCluster TextLayer::MeasureNext(std::string_view text) const
     while (end < text.size())
     {
         auto after = end;
-        const auto mark = ui::NextUtf8Codepoint(text, after);
+        const auto mark = ui::NextUTF8Codepoint(text, after);
         if (mark < U'\u0300' || mark > U'\u036f')
         {
             break;
@@ -82,8 +82,8 @@ void TextLayer::Render()
         m_runs.clear();
         return;
     }
-    const auto frame = overlay_detail::CurrentFrame(m_owner);
-    const auto vp = frontend::GetDisplayViewport();
+    const auto frame = ui::detail::CurrentFrame(m_owner);
+    const auto vp = platform::GetDisplayViewport();
     if (frame.game.Empty() || vp.disp_w <= 0 || vp.disp_h <= 0)
     {
         return;

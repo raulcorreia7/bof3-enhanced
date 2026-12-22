@@ -110,7 +110,7 @@ std::optional<std::vector<std::string>> Strings(const toml::table& table, std::s
 
 bool ReadDependencies(const toml::table& root, Manifest& manifest)
 {
-    constexpr std::size_t kMaxId = 128;
+    constexpr std::size_t kMaxID = 128;
     constexpr std::string_view kPrefixes = "?!~";
     constexpr std::array kKinds{DependencyKind::Optional, DependencyKind::Incompatible,
                                 DependencyKind::Unordered};
@@ -127,7 +127,7 @@ bool ReadDependencies(const toml::table& root, Manifest& manifest)
             dependency.kind = kKinds.at(kPrefixes.find(entry[0]));
             entry.remove_prefix(2);
         }
-        if (!Name(entry, "-", kMaxId) ||
+        if (!Name(entry, "-", kMaxID) ||
             std::ranges::find(manifest.dependencies, entry, &Dependency::id) !=
                 manifest.dependencies.end())
         {
@@ -559,10 +559,10 @@ bool ValidSymbolName(std::string_view sym)
                                });
 }
 
-bool ValidSha256Hex(std::string_view hex)
+bool ValidSHA256Hex(std::string_view hex)
 {
-    constexpr std::size_t kSha256HexLen = 64U;
-    return hex.size() == kSha256HexLen &&
+    constexpr std::size_t kSHA256HexLen = 64U;
+    return hex.size() == kSHA256HexLen &&
            std::ranges::all_of(hex, [](char c)
                                { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
@@ -591,7 +591,7 @@ bool ReadNativePlatforms(const toml::table& table, NativePluginSpec& spec)
                                                            c == '_';
                                                 });
         auto digest = v.value_exact<std::string>();
-        if (!key_ok || !digest || !ValidSha256Hex(*digest))
+        if (!key_ok || !digest || !ValidSHA256Hex(*digest))
         {
             return false;
         }
@@ -624,7 +624,7 @@ bool ReadOptionalNativeSha(const toml::table& table, std::optional<std::string>&
     {
         return true;
     }
-    if (!ReadOptionalValidatedText(table, "sha256", ValidSha256Hex, sha256))
+    if (!ReadOptionalValidatedText(table, "sha256", ValidSHA256Hex, sha256))
     {
         return false;
     }
@@ -669,8 +669,8 @@ std::optional<Manifest> ReadScript(const toml::table& root)
     }
     Manifest manifest;
     manifest.api =
-        root.contains("api") ? root["api"].value_exact<std::int64_t>().value_or(0) : kApiRevision;
-    if (manifest.api < 1 || manifest.api > kApiRevision || !ReadInternals(root, manifest) ||
+        root.contains("api") ? root["api"].value_exact<std::int64_t>().value_or(0) : kAPIRevision;
+    if (manifest.api < 1 || manifest.api > kAPIRevision || !ReadInternals(root, manifest) ||
         !OptionalText(root, "version", manifest.version) ||
         !OptionalText(root, "author", manifest.author) || !ReadDependencies(root, manifest) ||
         !ReadCapabilities(root, manifest) || !ReadSettings(root, manifest))

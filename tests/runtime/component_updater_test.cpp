@@ -52,15 +52,15 @@ struct ScopedTempDir
     }
 };
 
-std::string Sha256Hex(std::span<const std::uint8_t> bytes)
+std::string SHA256Hex(std::span<const std::uint8_t> bytes)
 {
     return picosha2::hash256_hex_string(bytes.begin(), bytes.end());
 }
 
-std::string Sha256HexString(std::string_view text)
+std::string SHA256HexString(std::string_view text)
 {
     const auto* ptr = reinterpret_cast<const std::uint8_t*>(text.data());
-    return Sha256Hex({ptr, text.size()});
+    return SHA256Hex({ptr, text.size()});
 }
 
 void WriteTextFile(const fs::path& path, std::string_view content)
@@ -122,46 +122,46 @@ std::vector<std::byte> ToBytes(std::string_view text)
 
 TEST_CASE("build info: embeds decomp commit and surfaces active game module metadata")
 {
-    const engine::BuildInfo& build = engine::GetBuildInfo();
+    const runtime::BuildInfo& build = runtime::GetBuildInfo();
     CHECK(build.version != nullptr);
     CHECK(build.git_commit != nullptr);
     CHECK(build.decomp_git_commit != nullptr);
     CHECK(build.decomp_git_commit_full != nullptr);
 
-    const engine::RuntimeModuleInfo saved = engine::GetActiveGameModuleInfo();
-    engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{
+    const runtime::RuntimeModuleInfo saved = runtime::GetActiveGameModuleInfo();
+    runtime::SetActiveGameModuleInfo(runtime::RuntimeModuleInfo{
         .id = "bof3-test-game",
         .version = "9.8.7",
         .git_commit = "abc1234",
         .git_commit_full = "abc1234567890",
         .decomp_git_commit = "def5678",
         .decomp_git_commit_full = "def5678901234",
-        .abi_version = machine::kGameModuleAbiVersion,
+        .abi_version = runtime::kGameModuleABIVersion,
         .edition = "enhanced",
         .path = "/tmp/game.so",
     });
 
-    const std::string ver = engine::VersionText("bof3-enhanced");
+    const std::string ver = runtime::VersionText("bof3-enhanced");
     CHECK(ver.starts_with("bof3-enhanced "));
     CHECK(ver.find("bof3-test-game 9.8.7 (abc1234, ABI 1)") != std::string::npos);
     CHECK(ver.find("Decomp: def5678") != std::string::npos);
 
-    const std::string info = engine::BuildInfoText("bof3-enhanced");
+    const std::string info = runtime::BuildInfoText("bof3-enhanced");
     CHECK(info.find("abc1234567890") != std::string::npos);
     CHECK(info.find("def5678901234") != std::string::npos);
     CHECK(info.find("Game module path: /tmp/game.so") != std::string::npos);
 
-    engine::SetActiveGameModuleInfo(saved);
+    runtime::SetActiveGameModuleInfo(saved);
 }
 
 TEST_CASE("component updater: schema validation, path guards, and forbidden movie rejection")
 {
-    engine::ComponentManifest manifest;
+    runtime::ComponentManifest manifest;
     std::string error;
 
     // Reject schema = 2.
-    CHECK_FALSE(engine::ParseComponentManifest("schema = 2\ncomponents = []\n",
-                                               "file:///tmp/manifest.toml", manifest, error));
+    CHECK_FALSE(runtime::ParseComponentManifest("schema = 2\ncomponents = []\n",
+                                                "file:///tmp/manifest.toml", manifest, error));
 
     // Reject protected user path in engine/assets.
     const std::string bad_protected = std::format(R"(
@@ -174,15 +174,15 @@ url = "save.dat"
 destination = "saves/slot0.mcr"
 sha256 = "{}"
 )",
-                                                  Sha256HexString("x"));
-    CHECK_FALSE(engine::ParseComponentManifest(bad_protected, "file:///tmp/manifest.toml", manifest,
-                                               error));
+                                                  SHA256HexString("x"));
+    CHECK_FALSE(runtime::ParseComponentManifest(bad_protected, "file:///tmp/manifest.toml",
+                                                manifest, error));
 
     // Reject forbidden bundled 60fps opening movie.
-    CHECK(engine::IsForbiddenBundledMoviePath("opening-60fps-1080p.pk4"));
-    CHECK(engine::IsForbiddenBundledMoviePath("mods/bof3-opening-60fps-720p.pk4"));
-    CHECK(engine::IsForbiddenBundledMoviePath("media/movies/opening-1080.mpg"));
-    CHECK_FALSE(engine::IsForbiddenBundledMoviePath("shaders/light_scene.frag.spv"));
+    CHECK(runtime::IsForbiddenBundledMoviePath("opening-60fps-1080p.pk4"));
+    CHECK(runtime::IsForbiddenBundledMoviePath("mods/bof3-opening-60fps-720p.pk4"));
+    CHECK(runtime::IsForbiddenBundledMoviePath("media/movies/opening-1080.mpg"));
+    CHECK_FALSE(runtime::IsForbiddenBundledMoviePath("shaders/light_scene.frag.spv"));
     const std::string bad_movie = std::format(R"(
 schema = 1
 [[components]]
@@ -193,9 +193,9 @@ url = "opening-1080.mpg"
 destination = "media/movies/opening-1080.mpg"
 sha256 = "{}"
 )",
-                                              Sha256HexString("x"));
+                                              SHA256HexString("x"));
     CHECK_FALSE(
-        engine::ParseComponentManifest(bad_movie, "file:///tmp/manifest.toml", manifest, error));
+        runtime::ParseComponentManifest(bad_movie, "file:///tmp/manifest.toml", manifest, error));
 
     // Resolve relative URLs against SFTP catalog URI.
     const std::string valid_toml = std::format(R"(
@@ -209,9 +209,9 @@ url = "assets/shaders.bin"
 destination = "shaders/bundle.bin"
 sha256 = "{}"
 )",
-                                               Sha256HexString("shader-bytes"));
-    CHECK(engine::ParseComponentManifest(valid_toml, "sftp://mirror.example/bof3/manifest.toml",
-                                         manifest, error));
+                                               SHA256HexString("shader-bytes"));
+    CHECK(runtime::ParseComponentManifest(valid_toml, "sftp://mirror.example/bof3/manifest.toml",
+                                          manifest, error));
     CHECK(manifest.components.size() == 1U);
     CHECK(manifest.components[0].url == "sftp://mirror.example/bof3/assets/shaders.bin");
 }
@@ -267,44 +267,44 @@ url = "https://example.org/bof3/cool-mod.pk4"
 destination = "cool-mod.pk4"
 sha256 = "{}"
 )",
-                    Sha256HexString("new-engine"), Sha256HexString("new-shader"),
-                    Sha256HexString("new-mod-pk4"));
+                    SHA256HexString("new-engine"), SHA256HexString("new-shader"),
+                    SHA256HexString("new-mod-pk4"));
 
-    engine::ComponentManifest manifest;
+    runtime::ComponentManifest manifest;
     std::string error;
-    CHECK(engine::ParseComponentManifest(manifest_toml, "", manifest, error));
+    CHECK(runtime::ParseComponentManifest(manifest_toml, "", manifest, error));
 
-    engine::ComponentState state;
-    const std::array<engine::ComponentKind, 1> only_assets{engine::ComponentKind::Assets};
-    const auto asset_plan = engine::PlanComponentUpdates(manifest, state, "", {}, only_assets);
+    runtime::ComponentState state;
+    const std::array<runtime::ComponentKind, 1> only_assets{runtime::ComponentKind::Assets};
+    const auto asset_plan = runtime::PlanComponentUpdates(manifest, state, "", {}, only_assets);
     CHECK(asset_plan.ok);
     CHECK(asset_plan.updates.size() == 1U);
     CHECK(asset_plan.updates[0].id == "shaders");
 
-    const engine::ComponentApplyRoots roots{
+    const runtime::ComponentApplyRoots roots{
         .install_dir = install_dir,
         .data_dir = data_dir,
         .mods_dir = mods_dir,
         .state_file = state_file,
         .backup_dir = backup_dir,
     };
-    const auto asset_staged = engine::StageComponentUpdates(
+    const auto asset_staged = runtime::StageComponentUpdates(
         asset_plan, work_dir, transport, platform::net::TransferPolicy::UserConfigured);
     CHECK(asset_staged.ok);
-    const auto asset_applied = engine::ApplyComponentUpdates(asset_staged, roots);
+    const auto asset_applied = runtime::ApplyComponentUpdates(asset_staged, roots);
     CHECK(asset_applied.ok);
     CHECK(ReadTextFile(install_dir / "shaders/ui.spv") == "new-shader");
     CHECK(ReadTextFile(install_dir / "bof3-enhanced") == "old-engine");
 
     // Atomic full update of remaining components.
-    CHECK(engine::LoadComponentState(state_file, state, error));
-    const auto full_plan = engine::PlanComponentUpdates(manifest, state, "");
+    CHECK(runtime::LoadComponentState(state_file, state, error));
+    const auto full_plan = runtime::PlanComponentUpdates(manifest, state, "");
     CHECK(full_plan.ok);
     CHECK(full_plan.updates.size() == 2U);
-    const auto full_staged = engine::StageComponentUpdates(
+    const auto full_staged = runtime::StageComponentUpdates(
         full_plan, work_dir, transport, platform::net::TransferPolicy::UserConfigured);
     CHECK(full_staged.ok);
-    const auto full_applied = engine::ApplyComponentUpdates(full_staged, roots);
+    const auto full_applied = runtime::ApplyComponentUpdates(full_staged, roots);
     CHECK(full_applied.ok);
 
     CHECK(ReadTextFile(install_dir / "bof3-enhanced") == "new-engine");
@@ -316,7 +316,7 @@ sha256 = "{}"
     CHECK(ReadTextFile(mods_dir / "mod-storage/state.dat") == "keep-storage");
 
     // Explicit rollback restores prior engine, stale mod, and state.
-    CHECK(engine::RollbackComponentUpdate(full_applied, roots, error));
+    CHECK(runtime::RollbackComponentUpdate(full_applied, roots, error));
     CHECK(ReadTextFile(install_dir / "bof3-enhanced") == "old-engine");
     CHECK_FALSE(fs::exists(mods_dir / "cool-mod.pk4"));
     CHECK(ReadTextFile(mods_dir / "bof3-cool-mod.pk4") == "stale-mod");
@@ -324,7 +324,7 @@ sha256 = "{}"
 
     // Tampered SHA-256 must fail staging.
     transport.files["sftp://mirror.example/bof3/ui.spv"] = ToBytes("tampered");
-    const auto tampered = engine::StageComponentUpdates(
+    const auto tampered = runtime::StageComponentUpdates(
         asset_plan, work_dir, transport, platform::net::TransferPolicy::UserConfigured);
     CHECK_FALSE(tampered.ok);
 }
@@ -335,23 +335,23 @@ TEST_CASE("component updater: real game module probe validates ABI and rejects b
     ScopedTempDir tmp("probe");
     const fs::path valid_path = TEST_VALID_GAME_MODULE_PATH;
     const fs::path bad_abi_path = TEST_BAD_ABI_GAME_MODULE_PATH;
-    const machine::SharedLibraryOps ops{
-        .open = &frontend::OpenSharedLibrary,
-        .find_function = &frontend::FindSharedLibraryFunction,
-        .close = &frontend::CloseSharedLibrary,
+    const runtime::SharedLibraryOps ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
     };
-    const machine::GameModuleHost host{.edition = machine::GameModuleEdition::kEnhanced};
+    const runtime::GameModuleHost host{.edition = runtime::GameModuleEdition::kEnhanced};
     std::string error;
-    const auto probed = machine::LoadedGameModule::Probe(valid_path, host, ops, error);
+    const auto probed = runtime::LoadedGameModule::Probe(valid_path, host, ops, error);
     CHECK(probed.has_value());
     CHECK(probed->module_id == "bof3-fixture-game");
     CHECK(probed->module_git_commit == "testmod");
     CHECK(probed->decomp_git_commit == "testdec");
-    CHECK(probed->abi_version == machine::kGameModuleAbiVersion);
+    CHECK(probed->abi_version == runtime::kGameModuleABIVersion);
 
     const auto bad_bytes = core::ReadFileBytes(bad_abi_path);
     CHECK(bad_bytes.has_value());
-    const std::string bad_sha = Sha256Hex(*bad_bytes);
+    const std::string bad_sha = SHA256Hex(*bad_bytes);
     const std::string bad_toml =
         std::format(R"(
 schema = 1
@@ -366,13 +366,13 @@ sha256 = "{}"
 )",
                     platform::net::NormalizeSourceUri(bad_abi_path.string()),
                     bad_abi_path.filename().string(), bad_sha);
-    engine::ComponentManifest manifest;
-    CHECK(engine::ParseComponentManifest(bad_toml, "", manifest, error));
-    const auto plan = engine::PlanComponentUpdates(manifest, {}, "");
+    runtime::ComponentManifest manifest;
+    CHECK(runtime::ParseComponentManifest(bad_toml, "", manifest, error));
+    const auto plan = runtime::PlanComponentUpdates(manifest, {}, "");
     const auto file_transport = platform::net::MakeFileTransport();
-    const auto staged = engine::StageComponentUpdates(plan, tmp.path / "work", *file_transport,
-                                                      platform::net::TransferPolicy::UserConfigured,
-                                                      &ops, machine::GameModuleEdition::kEnhanced);
+    const auto staged = runtime::StageComponentUpdates(
+        plan, tmp.path / "work", *file_transport, platform::net::TransferPolicy::UserConfigured,
+        &ops, runtime::GameModuleEdition::kEnhanced);
     CHECK_FALSE(staged.ok);
 }
 #endif
@@ -382,20 +382,20 @@ struct MockGameModuleState
     bool fail_open = false;
     bool missing_symbol = false;
     bool fail_init = false;
-    machine::GameModuleDescriptor descriptor{};
+    runtime::GameModuleDescriptor descriptor{};
     int token = 0;
 };
 
 MockGameModuleState g_mock_game_module;
 
-bool MockGameBoot(psx::IDiscSource& /*disc*/, machine::OverlayRegistry& /*overlays*/)
+bool MockGameBoot(psx::IDiscSource& /*disc*/, runtime::OverlayRegistry& /*overlays*/)
 {
     return true;
 }
 
 void MockGameMain() {}
 
-bool MockGameModuleInit(const machine::GameModuleHost* /*host*/, machine::GameModuleDescriptor* out)
+bool MockGameModuleInit(const runtime::GameModuleHost* /*host*/, runtime::GameModuleDescriptor* out)
 {
     if (g_mock_game_module.fail_init)
     {
@@ -415,28 +415,28 @@ void* MockLibOpen(const fs::path& /*path*/, std::string& error_out)
     return &g_mock_game_module.token;
 }
 
-machine::SharedLibraryOps::FunctionPtr MockLibFind(void* /*handle*/, const char* symbol_name,
+runtime::SharedLibraryOps::FunctionPtr MockLibFind(void* /*handle*/, const char* symbol_name,
                                                    std::string& error_out)
 {
     if (g_mock_game_module.missing_symbol ||
-        std::strcmp(symbol_name, machine::kGameModuleEntrySymbol) != 0)
+        std::strcmp(symbol_name, runtime::kGameModuleEntrySymbol) != 0)
     {
         error_out = "symbol missing";
         return nullptr;
     }
-    return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(&MockGameModuleInit);
+    return reinterpret_cast<runtime::SharedLibraryOps::FunctionPtr>(&MockGameModuleInit);
 }
 
 void MockLibClose(void* /*handle*/) noexcept {}
 
-machine::GameModuleDescriptor MakeValidMockDescriptor()
+runtime::GameModuleDescriptor MakeValidMockDescriptor()
 {
-    return machine::GameModuleDescriptor{
-        .magic = machine::kGameModuleMagic,
-        .abi_version = machine::kGameModuleAbiVersion,
-        .edition = machine::GameModuleEdition::kEnhanced,
-        .struct_size = sizeof(machine::GameModuleDescriptor),
-        .game_struct_size = sizeof(machine::Game),
+    return runtime::GameModuleDescriptor{
+        .magic = runtime::kGameModuleMagic,
+        .abi_version = runtime::kGameModuleABIVersion,
+        .edition = runtime::GameModuleEdition::kEnhanced,
+        .struct_size = sizeof(runtime::GameModuleDescriptor),
+        .game_struct_size = sizeof(runtime::Game),
         .module_id = "mock-game",
         .module_version = "1.2.3",
         .game = {.title = "Mock", .on_boot = &MockGameBoot, .main = &MockGameMain},
@@ -448,7 +448,7 @@ machine::GameModuleDescriptor MakeValidMockDescriptor()
 TEST_CASE(
     "component updater: rejects missing, zero, negative, non-int, and overflowing abi_version")
 {
-    const std::string dummy_sha = Sha256HexString("game-so");
+    const std::string dummy_sha = SHA256HexString("game-so");
     auto parse_with_abi = [&](std::string_view abi_line)
     {
         const std::string toml = std::format(R"(
@@ -463,9 +463,9 @@ destination = "game.so"
 sha256 = "{}"
 )",
                                              abi_line, dummy_sha);
-        engine::ComponentManifest manifest;
+        runtime::ComponentManifest manifest;
         std::string error;
-        return engine::ParseComponentManifest(toml, "", manifest, error);
+        return runtime::ParseComponentManifest(toml, "", manifest, error);
     };
 
     CHECK_FALSE(parse_with_abi(""));
@@ -481,11 +481,11 @@ sha256 = "{}"
     transport.files["https://example.com/game.so"] = ToBytes("game-so");
     const auto check_prog_entry = [&](std::optional<std::uint32_t> abi)
     {
-        engine::ComponentPlan plan;
+        runtime::ComponentPlan plan;
         plan.ok = true;
-        plan.updates.push_back(engine::ComponentEntry{
+        plan.updates.push_back(runtime::ComponentEntry{
             .id = "game-mod",
-            .kind = engine::ComponentKind::GameModule,
+            .kind = runtime::ComponentKind::GameModule,
             .version = "1.0.0",
             .target = {},
             .abi_version = abi,
@@ -495,72 +495,72 @@ sha256 = "{}"
             .destination = "game.so",
             .is_archive = false,
         });
-        return engine::StageComponentUpdates(plan, tmp.path / "work", transport,
-                                             platform::net::TransferPolicy::UserConfigured);
+        return runtime::StageComponentUpdates(plan, tmp.path / "work", transport,
+                                              platform::net::TransferPolicy::UserConfigured);
     };
     CHECK_FALSE(check_prog_entry(std::nullopt).ok);
     CHECK_FALSE(check_prog_entry(0U).ok);
-    CHECK(check_prog_entry(machine::kGameModuleAbiVersion).ok);
+    CHECK(check_prog_entry(runtime::kGameModuleABIVersion).ok);
 }
 
 TEST_CASE("game module loader: expected overloads return typed GameModuleError codes")
 {
-    const machine::GameModuleHost host{.edition = machine::GameModuleEdition::kEnhanced};
-    const machine::SharedLibraryOps ops{
+    const runtime::GameModuleHost host{.edition = runtime::GameModuleEdition::kEnhanced};
+    const runtime::SharedLibraryOps ops{
         .open = &MockLibOpen,
         .find_function = &MockLibFind,
         .close = &MockLibClose,
     };
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
-    CHECK(machine::LoadedGameModule::Load("", host, ops).error().code ==
-          machine::GameModuleErrorCode::InvalidArgument);
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, {}).error().code ==
-          machine::GameModuleErrorCode::InvalidArgument);
+    CHECK(runtime::LoadedGameModule::Load("", host, ops).error().code ==
+          runtime::GameModuleErrorCode::InvalidArgument);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, {}).error().code ==
+          runtime::GameModuleErrorCode::InvalidArgument);
 
     g_mock_game_module = {.fail_open = true, .descriptor = MakeValidMockDescriptor()};
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::OpenFailed);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::OpenFailed);
 
     g_mock_game_module = {.missing_symbol = true, .descriptor = MakeValidMockDescriptor()};
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::MissingEntrySymbol);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::MissingEntrySymbol);
 
     g_mock_game_module = {.fail_init = true, .descriptor = MakeValidMockDescriptor()};
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::HostAbiRejected);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::HostABIRejected);
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
     g_mock_game_module.descriptor.magic = 0U;
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::MagicMismatch);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::MagicMismatch);
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
-    g_mock_game_module.descriptor.abi_version = machine::kGameModuleAbiVersion + 1U;
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::AbiVersionMismatch);
+    g_mock_game_module.descriptor.abi_version = runtime::kGameModuleABIVersion + 1U;
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::ABIVersionMismatch);
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
-    g_mock_game_module.descriptor.edition = machine::GameModuleEdition::kClassic;
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::EditionMismatch);
+    g_mock_game_module.descriptor.edition = runtime::GameModuleEdition::kClassic;
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::EditionMismatch);
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
     g_mock_game_module.descriptor.struct_size = 0U;
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::StructSizeMismatch);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::StructSizeMismatch);
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
     g_mock_game_module.descriptor.module_id = "";
-    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
-          machine::GameModuleErrorCode::InvalidDescriptor);
+    CHECK(runtime::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          runtime::GameModuleErrorCode::InvalidDescriptor);
 
     g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
-    const auto probed = machine::LoadedGameModule::Probe("mock.so", host, ops);
+    const auto probed = runtime::LoadedGameModule::Probe("mock.so", host, ops);
     CHECK(probed.has_value());
     CHECK(probed->module_id == "mock-game");
-    CHECK(probed->abi_version == machine::kGameModuleAbiVersion);
-    CHECK(machine::GameModuleErrorCodeName(machine::GameModuleErrorCode::MagicMismatch) ==
+    CHECK(probed->abi_version == runtime::kGameModuleABIVersion);
+    CHECK(runtime::GameModuleErrorCodeName(runtime::GameModuleErrorCode::MagicMismatch) ==
           "magic_mismatch");
 }
 

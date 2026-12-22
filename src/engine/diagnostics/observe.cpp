@@ -40,18 +40,18 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 constexpr std::size_t kLogTailLines = 20;
-constexpr int kVramWidth = 1024;
+constexpr int kVRAMWidth = 1024;
 constexpr int kBytesPerPixel = 3;
 constexpr std::string_view kImageEvent = "image:";
 constexpr double kP50 = 0.5;
 constexpr double kP99 = 0.99;
 
-template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& range, Fn&& map)
+template <typename Range, typename Fn> toml::array MapToTOMLArray(const Range& range, Fn&& map)
 {
     toml::array out;
     for (const auto& item : range)
@@ -61,10 +61,10 @@ template <typename Range, typename Fn> toml::array MapToTomlArray(const Range& r
     return out;
 }
 
-bool WritePresentedPng(const std::filesystem::path& path, ShotPresentSize size)
+bool WritePresentedPNG(const std::filesystem::path& path, ShotPresentSize size)
 {
     const auto [width, height] = size;
-    const core::UniqueMalloc<unsigned char> rgb(frontend::AllocCapturedPresentFrame(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(platform::AllocCapturedPresentFrame(width, height));
     if (!rgb || !core::EnsureParentDir(path))
     {
         core::Log::Warn("observe", "cannot capture presented frame at {}x{}", width, height);
@@ -72,24 +72,24 @@ bool WritePresentedPng(const std::filesystem::path& path, ShotPresentSize size)
     }
     const auto bytes =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kBytesPerPixel;
-    return frontend::SaveRgb24Png(path, {rgb.get(), bytes}, width, 0, 0, width, height);
+    return platform::SaveRgb24PNG(path, {rgb.get(), bytes}, width, 0, 0, width, height);
 }
 
-bool WriteVramPng(const std::filesystem::path& path)
+bool WriteVRAMPNG(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(frontend::AllocVramDump(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(platform::AllocVRAMDump(width, height));
     if (!rgb)
     {
         return false;
     }
-    const int scale = std::max(1, width / kVramWidth);
+    const int scale = std::max(1, width / kVRAMWidth);
     const std::span<const std::uint8_t> bytes(rgb.get(), static_cast<std::size_t>(width) *
                                                              static_cast<std::size_t>(height) *
                                                              kBytesPerPixel);
-    return frontend::SaveRgb24Png(path, bytes, width, 0, 0, kVramWidth * scale,
-                                  kVramWidth / 2 * scale);
+    return platform::SaveRgb24PNG(path, bytes, width, 0, 0, kVRAMWidth * scale,
+                                  kVRAMWidth / 2 * scale);
 }
 
 toml::table PercentileTable(const FrametimeRing& samples)
@@ -121,10 +121,10 @@ toml::table FrametimeTable(const FrametimeRing& wall_ms_per_frame,
                        {"vblanks_per_tick", std::move(histogram)}};
 }
 
-std::string FormatActiveImages(const machine::OverlayRegistry& registry)
+std::string FormatActiveImages(const runtime::OverlayRegistry& registry)
 {
     std::string active;
-    for (const machine::ProgramImage& image : registry.All())
+    for (const runtime::ProgramImage& image : registry.All())
     {
         if (!registry.IsInstalled(image))
         {
@@ -251,7 +251,7 @@ void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
 {
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
     const auto& present = m_options->shot_present;
-    if (present ? WritePresentedPng(path, *present) : frontend::SaveCapturedFramePng(path, true))
+    if (present ? WritePresentedPNG(path, *present) : platform::SaveCapturedFramePNG(path, true))
     {
         m_shots.push_back({.at = anchor.event.empty()
                                      ? std::to_string(anchor.offset)
@@ -291,8 +291,8 @@ std::vector<std::string> SessionObserver::LogTail() const
     return {tail.begin(), tail.end()};
 }
 
-void SessionObserver::Start(const Options& options, std::span<const machine::ProgramImage> images,
-                            AudioRecorder* audio_out, frontend::DigestLogger* digest_log)
+void SessionObserver::Start(const Options& options, std::span<const runtime::ProgramImage> images,
+                            AudioRecorder* audio_out, platform::DigestLogger* digest_log)
 {
     m_options = &options;
     m_images = images;
@@ -306,7 +306,7 @@ void SessionObserver::Start(const Options& options, std::span<const machine::Pro
     core::RecordObservedThread();
     if (options.headless)
     {
-        frontend::ForceOffscreenVideo();
+        platform::ForceOffscreenVideo();
     }
     OpenFrametimeLog(m_frametime_stream, frametime_log);
     if (options.out_dir.empty())
@@ -423,7 +423,7 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
     return m_display.Resolve(event);
 }
 
-void SessionObserver::RecordLoadedImage(const machine::ProgramImage& image)
+void SessionObserver::RecordLoadedImage(const runtime::ProgramImage& image)
 {
     // One record per image: reloads must not grow the history without bound,
     // and anchors resolve against the first install.
@@ -435,7 +435,7 @@ void SessionObserver::RecordLoadedImage(const machine::ProgramImage& image)
     }
 }
 
-void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
+void SessionObserver::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
     m_registry = &registry;
     const auto images = registry.All();
@@ -445,7 +445,7 @@ void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
     }
     for (std::size_t i = 0; i < images.size(); ++i)
     {
-        const machine::ProgramImage& image = images[i];
+        const runtime::ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
         if (now && !m_installed[i])
         {
@@ -464,7 +464,7 @@ void SessionObserver::OnImagesChanged(const machine::OverlayRegistry& registry)
     }
 }
 
-void SessionObserver::WriteReportJson(int status, const char* reason) const
+void SessionObserver::WriteReportJSON(int status, const char* reason) const
 {
     const Options& options = *m_options;
     const auto missing = m_registry != nullptr ? m_registry->MissingBodies().size() : 0;
@@ -479,13 +479,13 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
         {"vblanks", m_vblank.load()},
         {"seed", static_cast<std::int64_t>(options.soak_seed)},
         {"images",
-         MapToTomlArray(m_loaded, [](const LoadedImage& x)
+         MapToTOMLArray(m_loaded, [](const LoadedImage& x)
                         { return toml::table{{"vblank", x.vblank}, {"image", x.image}}; })},
-        {"display_on", MapToTomlArray(m_display.edges, [](std::int64_t v) { return v; })},
+        {"display_on", MapToTOMLArray(m_display.edges, [](std::int64_t v) { return v; })},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
                                {"low_read_sites", low_read_sites}}},
         {"low_reads", std::move(low_reads)},
-        {"stubs", MapToTomlArray(psx::StubHits(),
+        {"stubs", MapToTOMLArray(psx::StubHits(),
                                  [](const psx::StubHit& s)
                                  {
                                      return toml::table{
@@ -500,11 +500,11 @@ void SessionObserver::WriteReportJson(int status, const char* reason) const
              : toml::table{}},
         {"audio", std::move(audio_table)},
         {"stack", toml::array{}},
-        {"log_tail", MapToTomlArray(LogTail(), id)},
+        {"log_tail", MapToTOMLArray(LogTail(), id)},
         {"artifacts",
          BuildReportArtifacts(
              m_log.string(), m_vram,
-             MapToTomlArray(
+             MapToTOMLArray(
                  m_shots, [](const Shot& s)
                  { return toml::table{{"at", s.at}, {"vblank", s.vblank}, {"path", s.path}}; }))},
     };
@@ -530,13 +530,13 @@ void SessionObserver::WriteReport(int status, const char* reason)
         if (m_options->vram_dump)
         {
             const auto path = m_options->out_dir / "vram.png";
-            if (WriteVramPng(path))
+            if (WriteVRAMPNG(path))
             {
                 m_vram = path.string();
             }
         }
         std::fflush(nullptr);
-        WriteReportJson(status, reason);
+        WriteReportJSON(status, reason);
     }
     if (m_frametime_stream)
     {
@@ -549,12 +549,12 @@ void SessionObserver::Finish(int status, const char* reason)
     core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
     {
         constexpr double kBytesPerMib = 1024.0 * 1024.0;
-        const frontend::VideoStats vs = frontend::GetVideoStats();
+        const platform::VideoStats vs = platform::GetVideoStats();
         core::Log::Debug(
             "video",
             "observe video: gpu_mem={:.2f} MiB tex_scale={}x hits={} misses={} evictions={} "
             "cache={:.2f} MiB upload_us={:.1f} vblanks={}",
-            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, frontend::GetTextureScale(),
+            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, platform::GetTextureScale(),
             vs.tex_scale_cache_hits, vs.tex_scale_cache_misses, vs.tex_scale_evictions,
             static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
             m_vblank.load());

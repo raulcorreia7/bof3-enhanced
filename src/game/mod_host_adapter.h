@@ -9,7 +9,7 @@
 #include <map>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 
 const modding::ScriptBridge& ScriptServices();
@@ -33,7 +33,7 @@ public:
     Bof3HookResult DispatchGeneric(const Bof3HookEvent& event, Bof3HookPayload& payload);
     static Bof3HookResult OnGenericDispatch(void* registry, const Bof3HookEvent* event,
                                             Bof3HookPayload* payload);
-    [[nodiscard]] Bof3HookRegistryApi GenericApi() noexcept;
+    [[nodiscard]] Bof3HookRegistryApi GenericAPI() noexcept;
 
 private:
     enum class FilterRole : std::uint8_t

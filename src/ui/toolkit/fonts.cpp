@@ -5,14 +5,20 @@
 #include <string>
 #include <string_view>
 
-namespace engine
+namespace runtime
 {
-namespace font_data
+[[nodiscard]] const char* FontInterRegularBase85();
+} // namespace runtime
+
+namespace ui::detail
 {
 [[nodiscard]] std::span<const std::string_view> InterRegularParts() noexcept;
 [[nodiscard]] std::span<const std::string_view> InterSemiBoldParts() noexcept;
 [[nodiscard]] std::span<const std::string_view> PromptIconsParts() noexcept;
-}
+} // namespace ui::detail
+
+namespace runtime
+{
 
 namespace
 {
@@ -37,19 +43,19 @@ std::string JoinParts(std::span<const std::string_view> parts)
 
 const char* FontInterRegularBase85()
 {
-    static const std::string s_joined = JoinParts(font_data::InterRegularParts());
+    static const std::string s_joined = JoinParts(ui::detail::InterRegularParts());
     return s_joined.c_str();
 }
 
 const char* FontInterSemiBoldBase85()
 {
-    static const std::string s_joined = JoinParts(font_data::InterSemiBoldParts());
+    static const std::string s_joined = JoinParts(ui::detail::InterSemiBoldParts());
     return s_joined.c_str();
 }
 
 const char* FontPromptIconsBase85()
 {
-    static const std::string s_joined = JoinParts(font_data::PromptIconsParts());
+    static const std::string s_joined = JoinParts(ui::detail::PromptIconsParts());
     return s_joined.c_str();
 }
 

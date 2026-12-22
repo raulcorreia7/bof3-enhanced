@@ -42,13 +42,13 @@ std::vector<std::byte> BlackOpening()
 int CheckMalformedOpenings(std::vector<std::byte>& input)
 {
     input.front() = std::byte{1};
-    if (frontend::media::OpenMovie(input))
+    if (platform::media::OpenMovie(input))
     {
         return 1;
     }
     input.front() = std::byte{0};
     input.pop_back();
-    if (frontend::media::OpenMovie(input))
+    if (platform::media::OpenMovie(input))
     {
         return 1;
     }
@@ -64,7 +64,7 @@ int CheckMalformedOpenings(std::vector<std::byte>& input)
     };
     for (const auto bytes : malformed)
     {
-        if (frontend::media::OpenMovie(std::vector<std::byte>(bytes.begin(), bytes.end())))
+        if (platform::media::OpenMovie(std::vector<std::byte>(bytes.begin(), bytes.end())))
         {
             return 1;
         }
@@ -78,12 +78,12 @@ int main()
     auto input = BlackOpening();
     constexpr int kWrongHeight = 1440;
     constexpr int kSmallDisplay = 480;
-    if (frontend::media::OpenMovie(input, kWrongHeight) ||
-        frontend::media::OpenMovie(input, 0, false, kSmallDisplay))
+    if (platform::media::OpenMovie(input, kWrongHeight) ||
+        platform::media::OpenMovie(input, 0, false, kSmallDisplay))
     {
         return 5;
     }
-    auto movie = frontend::media::OpenMovie(input);
+    auto movie = platform::media::OpenMovie(input);
     if (!movie)
     {
         return 1;
@@ -99,7 +99,7 @@ int main()
     {
         return 2;
     }
-    auto queued = frontend::media::OpenMovie(input, 0, false, 0, true);
+    auto queued = platform::media::OpenMovie(input, 0, false, 0, true);
     if (!queued || queued->Frame(0).pixels.empty() || queued->Repeats() != 0 ||
         queued->Frame(kFrameCount - 1).pixels.empty() || queued->Repeats() != 1)
     {

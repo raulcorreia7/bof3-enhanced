@@ -19,7 +19,7 @@ struct SDL_GPUDevice;
 struct SDL_GPURenderPass;
 struct SDL_Window;
 
-namespace frontend
+namespace platform
 {
 
 struct TextureSourceInfo
@@ -62,7 +62,7 @@ public:
         return false;
     }
 
-    [[nodiscard]] virtual std::optional<std::string> ReadRenderOverridesToml() const
+    [[nodiscard]] virtual std::optional<std::string> ReadRenderOverridesTOML() const
     {
         return std::nullopt;
     }
@@ -413,14 +413,14 @@ void SetMotionInterpolationMode(int mode);
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
-void SetGpuRebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
+void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous,
                       const psx::FieldCameraSnapshot* camera = nullptr);
 void ResetFieldMotion();
 [[nodiscard]] float GetFlashDampAlpha();
 [[nodiscard]] DisplayViewport GetDisplayViewport();
 [[nodiscard]] psx::FrameInfo GetFrameInfo();
-[[nodiscard]] const char* GetGpuDriverName();
+[[nodiscard]] const char* GetGPUDriverName();
 
 struct ShaderReloadResult
 {
@@ -435,25 +435,25 @@ void SetShaderOverrideDirectory(const std::filesystem::path& dir);
 [[nodiscard]] std::size_t ShaderReloadGeneration() noexcept;
 
 void SetVsyncMode(int mode);
-void SetDebugShowVram(bool show);
+void SetDebugShowVRAM(bool show);
 [[nodiscard]] VideoStats GetVideoStats();
 [[nodiscard]] FrameVideoStats GetFrameVideoStats() noexcept;
 [[nodiscard]] bool IsDriverVsyncActive() noexcept;
 
-struct GpuBusy
+struct GPUBusy
 {
     float percent = 0.0F;
     bool whole_device = false;
 };
 
-[[nodiscard]] std::optional<GpuBusy> SampleGpuBusy();
-void ResetGpuForSoftReset();
-[[nodiscard]] bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out);
-[[nodiscard]] bool CaptureVramAndGpuSnapshot(std::vector<std::uint8_t>& vram_out,
+[[nodiscard]] std::optional<GPUBusy> SampleGPUBusy();
+void ResetGPUForSoftReset();
+[[nodiscard]] bool ReadCanonicalVRAM16(std::span<std::uint8_t> vram_out);
+[[nodiscard]] bool CaptureVRAMAndGPUSnapshot(std::vector<std::uint8_t>& vram_out,
                                              std::vector<std::uint8_t>& gpu_out);
-[[nodiscard]] bool RestoreVramAndGpuSnapshot(std::span<const std::uint8_t> vram_in,
+[[nodiscard]] bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
                                              std::span<const std::uint8_t> gpu_in);
-unsigned char* AllocVramDump(int& width, int& height);
+unsigned char* AllocVRAMDump(int& width, int& height);
 unsigned char* AllocCapturedFrame(int& width, int& height);
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
 unsigned char* AllocCapturedPresentFrame(int width, int height);

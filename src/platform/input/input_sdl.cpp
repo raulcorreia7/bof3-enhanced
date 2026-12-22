@@ -19,7 +19,7 @@
 #include <string>
 #include <string_view>
 
-namespace frontend
+namespace platform
 {
 namespace
 {

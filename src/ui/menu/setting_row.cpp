@@ -16,8 +16,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -158,7 +160,7 @@ Row RangeRow(const SettingSpec& spec, Settings& st)
 std::string_view LocalizedSettingText(const Localization& localization, const SettingSpec& spec,
                                       std::string_view suffix, std::string_view fallback)
 {
-    return localization.Text(SettingTextId(spec.id).append(suffix), fallback);
+    return localization.Text(SettingTextID(spec.id).append(suffix), fallback);
 }
 
 } // namespace
@@ -254,7 +256,7 @@ Row MakeSettingRow(const SettingSpec& spec, Settings& st, const DynamicChoicesRe
     return row;
 }
 
-std::string SettingTextId(std::string_view setting_id)
+std::string SettingTextID(std::string_view setting_id)
 {
     return std::string("setting.").append(setting_id);
 }

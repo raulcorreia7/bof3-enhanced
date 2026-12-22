@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 
 // Minimal headless video backend with zero SDL3/GPU hardware dependency.

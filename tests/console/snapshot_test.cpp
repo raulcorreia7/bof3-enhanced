@@ -52,15 +52,15 @@ std::vector<std::uint8_t> MakeBytes(std::size_t n, std::uint32_t s)
     return out;
 }
 
-void TestGpuRegisters()
+void TestGPURegisters()
 {
     // GPUS v1 with a negative drawing offset, reversed corners and alternating flags.
     const std::vector<std::uint8_t> bytes{4, 0, 0,  0, 5, 0,   0,   0,   64,  1,   0,   0,    240,
                                           0, 0, 0,  0, 1, 0,   0,   255, 255, 255, 255, 7,    0,
                                           0, 0, 80, 0, 0, 0,   90,  0,   0,   0,   8,   0,    0,
                                           0, 9, 0,  0, 0, 255, 255, 0,   0,   24,  1,   0x55, 0};
-    const std::vector<std::uint8_t> vram(kCanonicalVramBytes);
-    const auto state = GpuRegisters::Decode(vram, bytes);
+    const std::vector<std::uint8_t> vram(kCanonicalVRAMBytes);
+    const auto state = GPURegisters::Decode(vram, bytes);
     CHECK(state.has_value());
     if (!state)
     {
@@ -78,7 +78,7 @@ void TestGpuRegisters()
     if (!encoded.empty())
     {
         encoded.back() = 1U;
-        CHECK(!GpuRegisters::Decode(vram, encoded));
+        CHECK(!GPURegisters::Decode(vram, encoded));
     }
 }
 
@@ -127,7 +127,7 @@ void TestSnapshotCrc32Compatibility()
     {
         SnapshotWriter writer;
         const auto prefix = std::span(kDigits).first(i + 1U);
-        CHECK(writer.AddChunk(MakeChunkId('T', 'E', 'S', 'T'), prefix, 1U) == SnapshotError::Ok);
+        CHECK(writer.AddChunk(MakeChunkID('T', 'E', 'S', 'T'), prefix, 1U) == SnapshotError::Ok);
         const auto bytes = writer.Finish();
         SnapshotReader reader;
         CHECK(SnapshotReader::Open(bytes, reader) == SnapshotError::Ok &&
@@ -143,7 +143,7 @@ void TestChunksAndCorruption()
         std::uint32_t count = 3U;
     };
 
-    const std::array<ChunkId, 9> ids = {kChunkRam, kChunkScratch, kChunkVram,  kChunkGpu, kChunkSpu,
+    const std::array<ChunkID, 9> ids = {kChunkRam, kChunkScratch, kChunkVRAM,  kChunkGPU, kChunkSPU,
                                         kChunkCd,  kChunkKernel,  kChunkCoros, kChunkMeta};
     SnapshotWriter w(123456789ULL, 5U);
     for (std::size_t i = 0; i < ids.size(); ++i)
@@ -472,7 +472,7 @@ int RunSnapshotTest()
     TestGameLoopSiteDetection();
     TestSnapshotCrc32Compatibility();
 
-    TestGpuRegisters();
+    TestGPURegisters();
     TestChunksAndCorruption();
     TestEventKernelSnapshotGuards();
     TestCdCallbackAllowlists();

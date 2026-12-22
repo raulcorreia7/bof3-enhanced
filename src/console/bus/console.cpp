@@ -49,8 +49,8 @@ constexpr int kBaseHBlankLine = 0x20;
 constexpr int kHBlankStep = 0x10;
 constexpr int kMaxIdleHBlankLine = 0xC0;
 // PSX-SPX GPU Video Timings: 3413 GPU cycles/HBlank (263 lines) NTSC, 3406 (314 lines) PAL.
-constexpr std::uint64_t kNtscGpuCyclesPerHBlank = 3413ULL;
-constexpr std::uint64_t kPalGpuCyclesPerHBlank = 3406ULL;
+constexpr std::uint64_t kNtscGPUCyclesPerHBlank = 3413ULL;
+constexpr std::uint64_t kPalGPUCyclesPerHBlank = 3406ULL;
 constexpr int kNtscMaxHBlankLine = 262;
 constexpr int kPalMaxHBlankLine = 313;
 
@@ -165,7 +165,7 @@ void EventKernel::ConsumeOneVBlank() noexcept
     }
 }
 
-void EventKernel::NoteGpuCycles(std::uint32_t cycles) noexcept
+void EventKernel::NoteGPUCycles(std::uint32_t cycles) noexcept
 {
     m_gpu_cycles_in_vblank += cycles;
 }
@@ -173,7 +173,7 @@ void EventKernel::NoteGpuCycles(std::uint32_t cycles) noexcept
 int EventKernel::SyntheticHBlank() noexcept
 {
     const bool pal = m_video_mode != nullptr && m_video_mode() == MODE_PAL;
-    const std::uint64_t per_line = pal ? kPalGpuCyclesPerHBlank : kNtscGpuCyclesPerHBlank;
+    const std::uint64_t per_line = pal ? kPalGPUCyclesPerHBlank : kNtscGPUCyclesPerHBlank;
     const int max_line = pal ? kPalMaxHBlankLine : kNtscMaxHBlankLine;
     const int poll_line =
         std::min(kBaseHBlankLine + (m_hblank_queries * kHBlankStep), kMaxIdleHBlankLine);

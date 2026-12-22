@@ -13,7 +13,7 @@
 #include <span>
 #include <string_view>
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -271,7 +271,7 @@ bool ValidExitRows(FieldMap map, std::uint32_t area, Bytes exits, Bytes edit)
 }
 
 bool ResolveExits(FieldMap map, std::uint32_t area, Stream stream, Bytes original, Bytes edit,
-                  machine::CheckedAsset& result)
+                  runtime::CheckedAsset& result)
 {
     constexpr std::size_t kExitTable = 0x20;
     constexpr std::size_t kLastExit = 0x30;
@@ -304,7 +304,7 @@ bool ResolveExits(FieldMap map, std::uint32_t area, Stream stream, Bytes origina
 } // namespace
 
 bool ResolveFieldSetup(psx::IDiscSource& disc, std::uint32_t area, FieldMap map, Bytes original,
-                       Bytes replacement, machine::CheckedAsset& result)
+                       Bytes replacement, runtime::CheckedAsset& result)
 {
     const auto stream = SetupRegion(disc, area, original);
     if (!stream || replacement.size() != original.size())

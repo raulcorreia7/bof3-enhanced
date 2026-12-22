@@ -18,7 +18,7 @@
 #include <system_error>
 #include <vector>
 
-namespace engine::test
+namespace runtime::test
 {
 namespace
 {
@@ -284,12 +284,12 @@ TEST_CASE("inspector model populates core profiler and tracker metrics")
     auto& core_metrics = core::Metrics::Instance();
     core_metrics.Reset();
     core_metrics.BeginFrame();
-    constexpr std::uint64_t kGpuActiveNs = 1'500'000ULL;
-    constexpr std::uint64_t kGpuOps = 12ULL;
-    constexpr std::uint64_t kGpuBytes = 4096ULL;
-    core_metrics.AddActiveNs(core::Subsystem::Gpu, kGpuActiveNs);
-    core_metrics.AddOps(core::Subsystem::Gpu, kGpuOps);
-    core_metrics.AddBytes(core::Subsystem::Gpu, kGpuBytes);
+    constexpr std::uint64_t kGPUActiveNs = 1'500'000ULL;
+    constexpr std::uint64_t kGPUOps = 12ULL;
+    constexpr std::uint64_t kGPUBytes = 4096ULL;
+    core_metrics.AddActiveNs(core::Subsystem::GPU, kGPUActiveNs);
+    core_metrics.AddOps(core::Subsystem::GPU, kGPUOps);
+    core_metrics.AddBytes(core::Subsystem::GPU, kGPUBytes);
     core_metrics.EndFrame();
 
     MetricsTracker tracker;
@@ -315,13 +315,13 @@ TEST_CASE("inspector model populates core profiler and tracker metrics")
     CHECK(snapshot.frametime_samples_ms[0] == doctest::Approx(kSampleTotalMs));
     CHECK(snapshot.subsystems.size() == core::kSubsystemCount);
 
-    const auto gpu_row = snapshot.subsystems[static_cast<std::size_t>(core::Subsystem::Gpu)];
+    const auto gpu_row = snapshot.subsystems[static_cast<std::size_t>(core::Subsystem::GPU)];
     const auto expected_gpu =
-        core_metrics.ComputeSummary().subsystems[static_cast<std::size_t>(core::Subsystem::Gpu)];
+        core_metrics.ComputeSummary().subsystems[static_cast<std::size_t>(core::Subsystem::GPU)];
     CHECK(gpu_row.name == "gpu");
     CHECK(gpu_row.max_ms >= 1.4F);
-    CHECK(gpu_row.ops >= kGpuOps);
-    CHECK(gpu_row.bytes >= kGpuBytes);
+    CHECK(gpu_row.ops >= kGPUOps);
+    CHECK(gpu_row.bytes >= kGPUBytes);
     CHECK(gpu_row.ops == expected_gpu.ops);
     CHECK(gpu_row.bytes == expected_gpu.bytes);
     core_metrics.Reset();

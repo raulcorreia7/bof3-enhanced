@@ -20,7 +20,7 @@ int MenuHelpSkillsTabCount(void)
     return SKILLS_COMMAND_COUNT;
 }
 
-uint16_t MenuHelpSkillsTabMessageId(int tab)
+uint16_t MenuHelpSkillsTabMessageID(int tab)
 {
     memset(&g_PadStates[0], 0, sizeof(g_PadStates[0]));
     memset(&g_UIPanelTasks[MENU_START_PANEL_DESCRIPTION], 0,
@@ -36,7 +36,7 @@ int MenuHelpPartyTabCount(void)
     return MENU_PARTY_TAB_COUNT;
 }
 
-uint16_t MenuHelpPartyTabMessageId(int tab)
+uint16_t MenuHelpPartyTabMessageID(int tab)
 {
     return (uint16_t)(tab + MENU_PARTY_HELP_BASE_ID);
 }
@@ -46,7 +46,7 @@ int MenuHelpItemsTabCount(void)
     return MENU_ITEMS_TAB_COUNT;
 }
 
-uint16_t MenuHelpItemsTabMessageId(int tab)
+uint16_t MenuHelpItemsTabMessageID(int tab)
 {
     return g_StartEquipCommandMessages[tab];
 }
@@ -56,7 +56,7 @@ int MenuHelpEquipTabCount(void)
     return MENU_EQUIP_TAB_COUNT;
 }
 
-uint16_t MenuHelpEquipTabMessageId(int tab)
+uint16_t MenuHelpEquipTabMessageID(int tab)
 {
     return g_StartEquipTargetMessages[tab];
 }

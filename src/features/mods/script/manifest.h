@@ -15,7 +15,7 @@
 namespace modding
 {
 inline constexpr std::int64_t kBaseSchemaVersion = 1;
-inline constexpr std::int64_t kApiRevision = kBaseSchemaVersion;
+inline constexpr std::int64_t kAPIRevision = kBaseSchemaVersion;
 
 enum class Capability : std::uint32_t
 {

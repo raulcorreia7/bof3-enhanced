@@ -45,7 +45,7 @@ constexpr std::uint32_t kRegNonLo = 0x194U;
 constexpr std::uint32_t kRegEonLo = 0x198U;
 constexpr std::uint32_t kRegEndxLo = 0x19CU;
 constexpr std::uint32_t kRegRevBase = 0x1A2U;
-constexpr std::uint32_t kRegSpuCnt = 0x1AAU;
+constexpr std::uint32_t kRegSPUCnt = 0x1AAU;
 constexpr std::uint32_t kRegMainVolL = 0x180U;
 constexpr std::uint32_t kRegMainVolCurL = 0x1B8U;
 constexpr std::uint32_t kRegRevStart = 0x1C0U;
@@ -60,7 +60,7 @@ std::array<std::uint8_t, 16> MakeAdpcmBlock(std::uint8_t shift_filter, std::uint
     return blk;
 }
 
-void SetupBasicVoice(Spu& spu, std::uint32_t voice, std::uint32_t addr, std::uint16_t pitch,
+void SetupBasicVoice(SPU& spu, std::uint32_t voice, std::uint32_t addr, std::uint16_t pitch,
                      std::uint16_t adsr1, std::uint16_t adsr2)
 {
     const std::uint32_t base = voice * kVoiceStride;
@@ -76,8 +76,8 @@ void SetupBasicVoice(Spu& spu, std::uint32_t voice, std::uint32_t addr, std::uin
 std::array<std::int16_t, 128> RenderSingleBlockVoice(std::uint8_t shift_filter,
                                                      std::uint8_t nibble_byte)
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     const auto blk = MakeAdpcmBlock(shift_filter, 0x03U, nibble_byte);
     spu.MemWrite(0x1000U, blk.data(), 16U);
@@ -89,7 +89,7 @@ std::array<std::int16_t, 128> RenderSingleBlockVoice(std::uint8_t shift_filter,
     return out;
 }
 
-void TestSpuAdpcmGoldenAndFullBlock()
+void TestSPUAdpcmGoldenAndFullBlock()
 {
     // Reserved shift 13..15 -> 9; reserved filter 5..15 -> 0.
     const auto out_s15 = RenderSingleBlockVoice(0x0FU, 0x44U);
@@ -99,8 +99,8 @@ void TestSpuAdpcmGoldenAndFullBlock()
     CHECK(RenderSingleBlockVoice(0x74U, 0x22U) == RenderSingleBlockVoice(0x04U, 0x22U));
 
     // Full 28-sample end-block completion (no chop-off at sample 20!).
-    auto spu_end_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu_end = *spu_end_owner;
+    auto spu_end_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu_end = *spu_end_owner;
     spu_end.Init();
     const auto blk_end = MakeAdpcmBlock(0x04U, 0x01U, 0x44U);
     spu_end.MemWrite(0x2000U, blk_end.data(), 16U);
@@ -116,10 +116,10 @@ void TestSpuAdpcmGoldenAndFullBlock()
     CHECK((spu_end.ReadReg(kRegEndxLo) & 1U) != 0U);
 }
 
-void TestSpuGaussAndPitchClamp()
+void TestSPUGaussAndPitchClamp()
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     const auto dc = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     spu.MemWrite(0x1000U, dc.data(), 16U);
@@ -133,10 +133,10 @@ void TestSpuGaussAndPitchClamp()
         CHECK(std::abs(static_cast<int>(pcm[i * 2U]) - 1024) <= 12);
     }
 
-    auto spu_hi_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu_hi = *spu_hi_owner;
-    auto spu_max_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu_max = *spu_max_owner;
+    auto spu_hi_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu_hi = *spu_hi_owner;
+    auto spu_max_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu_max = *spu_max_owner;
     spu_hi.Init();
     spu_max.Init();
     const auto ramp = MakeAdpcmBlock(0x14U, 0x03U, 0x12U);
@@ -155,10 +155,10 @@ void TestSpuGaussAndPitchClamp()
     CHECK(o1 == o2);
 }
 
-void TestSpuAdsrCurve()
+void TestSPUAdsrCurve()
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     const auto dc = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     spu.MemWrite(0x1000U, dc.data(), 16U);
@@ -181,17 +181,17 @@ void TestSpuAdsrCurve()
     CHECK(spu.ActiveVoiceCount() == 0U);
 }
 
-void TestSpuNoisePmonSweep()
+void TestSPUNoisePmonSweep()
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     const auto osc = MakeAdpcmBlock(0x02U, 0x03U, 0x79U);
     spu.MemWrite(0x1100U, osc.data(), 16U);
     std::array<std::int16_t, 512> scratch{};
 
     SetupBasicVoice(spu, 0U, 0x1100U, 0x1000U, 0x00FFU, 0x0000U);
-    spu.WriteReg(kRegSpuCnt, 0xC001U | (15U << 10U));
+    spu.WriteReg(kRegSPUCnt, 0xC001U | (15U << 10U));
     spu.WriteReg(kRegNonLo, 1U);
     spu.WriteReg(kRegKeyOnLo, 1U);
     spu.WriteReg(0x0CU, 0x7FFFU);
@@ -221,7 +221,7 @@ void TestSpuNoisePmonSweep()
     CHECK(spu.ReadReg(kRegMainVolCurL) < cur_before);
 }
 
-void ConfigureRoomReverb(Spu& spu, std::uint16_t base_reg)
+void ConfigureRoomReverb(SPU& spu, std::uint16_t base_reg)
 {
     static constexpr std::array<std::uint16_t, 32> kRoomRegs = {
         0x007DU, 0x005BU, 0x6D80U, 0x54B8U, 0xBED0U, 0x0000U, 0x0000U, 0xBA80U,
@@ -236,14 +236,14 @@ void ConfigureRoomReverb(Spu& spu, std::uint16_t base_reg)
     spu.WriteReg(kRegRevBase, base_reg);
     spu.WriteReg(kRegRevVolL, 0x4000U);
     spu.WriteReg(kRegRevVolR, 0x4000U);
-    spu.WriteReg(kRegSpuCnt, 0xC081U);
+    spu.WriteReg(kRegSPUCnt, 0xC081U);
     spu.WriteReg(kRegEonLo, 1U);
 }
 
-void TestSpuReverbWrapAndSnapshot()
+void TestSPUReverbWrapAndSnapshot()
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     constexpr std::uint16_t kRoomBaseReg = 0xFB28U;
     constexpr std::uint32_t kRoomBaseBytes = static_cast<std::uint32_t>(kRoomBaseReg) << 3U;
@@ -271,29 +271,29 @@ void TestSpuReverbWrapAndSnapshot()
     spu.PullSamples(buf.data(), 256, nullptr);
     CHECK(spu.Ram()[kRoomBaseBytes - 1U] == kSentinel);
 
-    std::vector<std::uint8_t> snap(Spu::SnapshotSize());
+    std::vector<std::uint8_t> snap(SPU::SnapshotSize());
     CHECK(spu.CaptureSnapshot(snap.data(), snap.size()));
     std::array<std::int16_t, 512> ref_next{};
     spu.PullSamples(ref_next.data(), 256, nullptr);
 
-    auto restored_owner = test_util::MakeOnHeap<Spu>();
-    Spu& restored = *restored_owner;
+    auto restored_owner = test_util::MakeOnHeap<SPU>();
+    SPU& restored = *restored_owner;
     CHECK(restored.RestoreSnapshot(snap.data(), snap.size()));
     std::array<std::int16_t, 512> rest_next{};
     restored.PullSamples(rest_next.data(), 256, nullptr);
     CHECK(ref_next == rest_next);
 }
 
-void TestSpuReverbDifferentialBitExact();
-void TestSpuReverbSimdKernelParity();
-void TestSpuReverbStudioHdMode();
+void TestSPUReverbDifferentialBitExact();
+void TestSPUReverbSimdKernelParity();
+void TestSPUReverbStudioHdMode();
 
-void TestSpuMusicSfxBusSeparation()
+void TestSPUMusicSfxBusSeparation()
 {
     // Music vs SFX bus separation: voice 0 marked as SEQ music scales with MusicVolume, not
     // SfxVolume.
-    auto bus_spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& bus_spu = *bus_spu_owner;
+    auto bus_spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& bus_spu = *bus_spu_owner;
     bus_spu.Init();
     const auto tone = MakeAdpcmBlock(0x04U, 0x03U, 0x44U);
     bus_spu.MemWrite(0x1000U, tone.data(), 16U);
@@ -709,11 +709,11 @@ void TestAudioRingResamplerRecoveryFallback()
     CHECK(std::abs(output[std::size_t{kPeriod - 1U} * 2U] - 12000) <= 16);
 }
 
-void TestSpuReverbFirNoQuietBias()
+void TestSPUReverbFirNoQuietBias()
 {
     // Verify the 39-tap reverb FIR accumulates before shifting (no negative-tap bias on small DC).
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     // Configure unity pass-through reverb (mLSAME=1, vIIR=0x7FFF, vCOMB1=0x7FFF, vLIN=0x7FFF).
     spu.WriteReg(0x180U, 0x0000U); // MainVolL = 0 (isolate reverb output)
@@ -1444,7 +1444,7 @@ struct ScalarReverbRef
         20492, -5920, 2664, -1232, 532,  -206, 70,    -20,  4,     -2,
     };
 
-    std::array<std::uint8_t, kSpuRamSize> ram{};
+    std::array<std::uint8_t, kSPURamSize> ram{};
     std::array<std::array<std::array<std::int16_t, 64>, 2>, 2> input_half{};
     std::array<std::array<std::int16_t, 64>, 2> output_ring{};
     std::array<std::uint32_t, 2> output_ticks{};
@@ -1574,9 +1574,9 @@ struct ScalarReverbRef
     {
         regs = preset.regs;
         const std::uint32_t raw = (static_cast<std::uint32_t>(preset.base_reg) << 3U) &
-                                  static_cast<std::uint32_t>(kSpuRamSize - 1U);
-        base = std::min<std::uint32_t>(raw, static_cast<std::uint32_t>(kSpuRamSize - 2U)) & ~1U;
-        span = static_cast<std::int32_t>(kSpuRamSize - base);
+                                  static_cast<std::uint32_t>(kSPURamSize - 1U);
+        base = std::min<std::uint32_t>(raw, static_cast<std::uint32_t>(kSPURamSize - 2U)) & ~1U;
+        span = static_cast<std::int32_t>(kSPURamSize - base);
         cursor = base;
         write_enabled = write_en;
     }
@@ -1606,7 +1606,7 @@ struct ScalarReverbRef
             if (ch == 1)
             {
                 cursor += 2U;
-                if (cursor >= kSpuRamSize || cursor < base)
+                if (cursor >= kSPURamSize || cursor < base)
                 {
                     cursor = base;
                 }
@@ -1665,8 +1665,8 @@ void FillPseudoRandomStereo(std::vector<std::int16_t>& pcm, std::uint32_t seed)
 void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_enabled,
                                     bool odd_start_tick)
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     auto ref_owner = test_util::MakeOnHeap<ScalarReverbRef>();
     ScalarReverbRef& ref = *ref_owner;
     spu.Init();
@@ -1676,7 +1676,7 @@ void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_en
     spu.WriteReg(kRegRevVolR, 0x4000U);
     spu.WriteReg(0x1B0U, 0x7FFFU);
     spu.WriteReg(0x1B2U, 0x7FFFU);
-    spu.WriteReg(kRegSpuCnt, 0xC005U);
+    spu.WriteReg(kRegSPUCnt, 0xC005U);
 
     if (odd_start_tick)
     {
@@ -1691,12 +1691,12 @@ void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_en
         spu.WriteReg(kRegRevStart + static_cast<std::uint32_t>(i * 2U), preset.regs[i]);
     }
     spu.WriteReg(kRegRevBase, preset.base_reg);
-    spu.WriteReg(kRegSpuCnt, write_enabled ? 0xC085U : 0xC005U);
+    spu.WriteReg(kRegSPUCnt, write_enabled ? 0xC085U : 0xC005U);
     ref.Configure(preset, write_enabled);
 
     // Seed reverb RAM with deterministic nonzero content so read-only and wrap paths exercise it.
     std::uint32_t x = 0x9E3779B9U;
-    for (std::uint32_t addr = ref.base; addr < kSpuRamSize; ++addr)
+    for (std::uint32_t addr = ref.base; addr < kSPURamSize; ++addr)
     {
         x = (x * 1664525U) + 1013904223U;
         const auto byte = static_cast<std::uint8_t>(x >> 24U);
@@ -1747,11 +1747,11 @@ void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_en
                      write_enabled ? 1 : 0, odd_start_tick ? 1 : 0, max_lsb_diff);
     }
     CHECK(max_lsb_diff == 0);
-    CHECK(std::memcmp(spu.Ram() + ref.base, ref.ram.data() + ref.base, kSpuRamSize - ref.base) ==
+    CHECK(std::memcmp(spu.Ram() + ref.base, ref.ram.data() + ref.base, kSPURamSize - ref.base) ==
           0);
 }
 
-void TestSpuReverbDifferentialBitExact()
+void TestSPUReverbDifferentialBitExact()
 {
     const std::array<RefReverbPreset, 6> kPresets = {
         kRefRoom, kRefStudioLarge, kRefHall, kRefSpace, kRefTinyWrap, kRefOverlapCapture,
@@ -1768,8 +1768,8 @@ void TestSpuReverbDifferentialBitExact()
     }
 
     // Verify silent dormant fast-path invalidates cleanly on MemWrite, FifoWrite, and Restore.
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     auto ref_owner = test_util::MakeOnHeap<ScalarReverbRef>();
     ScalarReverbRef& ref = *ref_owner;
     spu.Init();
@@ -1784,7 +1784,7 @@ void TestSpuReverbDifferentialBitExact()
     spu.WriteReg(kRegRevVolR, 0x4000U);
     spu.WriteReg(0x1B0U, 0x7FFFU);
     spu.WriteReg(0x1B2U, 0x7FFFU);
-    spu.WriteReg(kRegSpuCnt, 0xC085U);
+    spu.WriteReg(kRegSPUCnt, 0xC085U);
     ref.Configure(kRefRoom, true);
 
     std::array<std::int16_t, 512> opt_buf{};
@@ -1820,7 +1820,7 @@ void TestSpuReverbDifferentialBitExact()
     CHECK(opt_buf == ref_buf);
 }
 
-void TestSpuReverbSimdKernelParity()
+void TestSPUReverbSimdKernelParity()
 {
     const ReverbSimdKernel active = ActiveReverbSimdKernel();
     CHECK(IsReverbSimdKernelSupported(active));
@@ -1875,17 +1875,17 @@ void TestSpuReverbSimdKernelParity()
     }
 
     // Verify dynamic CpuFeatures updates invalidate the cached dispatch selection cleanly.
-    const core::CpuFeatureSet saved = core::CpuFeatures();
-    core::SetCpuFeatures({});
+    const core::CPUFeatureSet saved = core::CPUFeatures();
+    core::SetCPUFeatures({});
     CHECK(ActiveReverbSimdKernel() == ReverbSimdKernel::Scalar);
-    core::SetCpuFeatures(saved);
+    core::SetCPUFeatures(saved);
     CHECK(ActiveReverbSimdKernel() == active);
 }
 
-void TestSpuReverbStudioHdMode()
+void TestSPUReverbStudioHdMode()
 {
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     CHECK(spu.GetReverbQuality() == ReverbQuality::Hardware);
     spu.SetReverbQuality(ReverbQuality::StudioHd);
@@ -1901,7 +1901,7 @@ void TestSpuReverbStudioHdMode()
     spu.WriteReg(kRegRevVolR, 0x7FFFU);
     spu.WriteReg(0x1B0U, 0x7FFFU);
     spu.WriteReg(0x1B2U, 0x7FFFU);
-    spu.WriteReg(kRegSpuCnt, 0xC085U);
+    spu.WriteReg(kRegSPUCnt, 0xC085U);
 
     // Drive stereo impulse then silence; verify lush stereo tail exists and decays.
     std::vector<std::int16_t> cd(std::size_t{256U} * 2U, 16000);
@@ -1929,9 +1929,9 @@ void TestSpuReverbStudioHdMode()
     CHECK(spu.GetReverbQuality() == ReverbQuality::Hardware);
 }
 
-void TestSpuVanillaBitExactness()
+void TestSPUVanillaBitExactness()
 {
-    auto setup_scene = [](Spu& spu)
+    auto setup_scene = [](SPU& spu)
     {
         spu.Init();
         const auto blk0 = MakeAdpcmBlock(0x02U, 0x06U, 0x5AU);
@@ -1941,11 +1941,11 @@ void TestSpuVanillaBitExactness()
         SetupBasicVoice(spu, 0U, 0x1000U, 0x1400U, 0x00FFU, 0x0000U);
         SetupBasicVoice(spu, 1U, 0x1000U, 0x0C80U, 0x00FFU, 0x0000U);
         spu.WriteReg(kRegKeyOnLo, 0x0003U);
-        spu.WriteReg(kRegSpuCnt, 0xC001U);
+        spu.WriteReg(kRegSPUCnt, 0xC001U);
     };
 
-    auto ref_owner = test_util::MakeOnHeap<Spu>();
-    Spu& ref = *ref_owner;
+    auto ref_owner = test_util::MakeOnHeap<SPU>();
+    SPU& ref = *ref_owner;
     setup_scene(ref);
     CHECK(ref.GetVoiceInterpolation() == VoiceInterpolation::Gaussian);
     CHECK(ref.GetMixQuality() == MixQuality::Hardware16);
@@ -1953,8 +1953,8 @@ void TestSpuVanillaBitExactness()
     std::array<std::int16_t, 1024> ref_out{};
     ref.PullSamples(ref_out.data(), 512, nullptr);
 
-    auto test_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *test_owner;
+    auto test_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *test_owner;
     setup_scene(spu);
     spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
     spu.SetMixQuality(MixQuality::StudioFloat32);
@@ -1968,11 +1968,11 @@ void TestSpuVanillaBitExactness()
     CHECK(test_out == ref_out);
 
     // Snapshot round-trip remains deterministic across interpolation/mix mode switches.
-    std::vector<std::uint8_t> snap(Spu::SnapshotSize());
+    std::vector<std::uint8_t> snap(SPU::SnapshotSize());
     spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
     CHECK(spu.CaptureSnapshot(snap.data(), snap.size()));
-    auto restored_owner = test_util::MakeOnHeap<Spu>();
-    Spu& restored = *restored_owner;
+    auto restored_owner = test_util::MakeOnHeap<SPU>();
+    SPU& restored = *restored_owner;
     restored.Init();
     CHECK(restored.RestoreSnapshot(snap.data(), snap.size()));
     std::array<std::int16_t, 512> a{};
@@ -1984,14 +1984,14 @@ void TestSpuVanillaBitExactness()
     CHECK(a == b);
 }
 
-void TestSpuVoiceInterpolationFrequencyResponse()
+void TestSPUVoiceInterpolationFrequencyResponse()
 {
     // Real SPU voice frequency response check (Gaussian vs CubicHermite vs Sinc8 at 12 kHz).
     auto measure_spu_voice = [](VoiceInterpolation mode, double sine_freq_hz,
                                 std::uint16_t pitch) -> double
     {
-        auto spu_owner = test_util::MakeOnHeap<Spu>();
-        Spu& spu = *spu_owner;
+        auto spu_owner = test_util::MakeOnHeap<SPU>();
+        SPU& spu = *spu_owner;
         spu.Init();
         spu.SetVoiceInterpolation(mode);
         spu.SetMixQuality(MixQuality::StudioFloat32);
@@ -2025,7 +2025,7 @@ void TestSpuVoiceInterpolationFrequencyResponse()
         SetupBasicVoice(spu, 0U, 0x2000U, pitch, 0x00FFU, 0x0000U);
         spu.WriteReg(kRegKeyOnLo, 1U);
         spu.WriteReg(0x0CU, 0x7FFFU);
-        spu.WriteReg(kRegSpuCnt, 0xC000U);
+        spu.WriteReg(kRegSPUCnt, 0xC000U);
 
         // Skip initial transient (256 frames), then measure RMS over 1024 frames.
         std::array<float, 512> skip{};
@@ -2111,7 +2111,7 @@ void TestSpuVoiceInterpolationFrequencyResponse()
     CHECK(cubic_nyq < 100.0F);
 }
 
-void TestSpuStudioFloat32HeadroomAndDcBlocker()
+void TestSPUStudioFloat32HeadroomAndDcBlocker()
 {
     // 1) Soft-knee limiter exact linear identity below -1.5 dBFS and smooth compression above.
     constexpr float kThr = 0.84139514F;
@@ -2137,8 +2137,8 @@ void TestSpuStudioFloat32HeadroomAndDcBlocker()
     CHECK(std::fabs(dc_buf[(4095U * 2U) + 1U]) < 0.005F);
 
     // 3) 24-voice full-scale hot chord stays strictly within (-1.0, +1.0) with no hard wrap.
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.Init();
     spu.SetMixQuality(MixQuality::StudioFloat32);
     spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
@@ -2157,7 +2157,7 @@ void TestSpuStudioFloat32HeadroomAndDcBlocker()
     spu.WriteReg(0x19AU, 0x00FFU);
     spu.WriteReg(kRegRevVolL, 0x3FFFU);
     spu.WriteReg(kRegRevVolR, 0x3FFFU);
-    spu.WriteReg(kRegSpuCnt, 0xC080U);
+    spu.WriteReg(kRegSPUCnt, 0xC080U);
     std::array<float, 1024> hot_out{};
     spu.PullSamplesFloat(hot_out.data(), 512, nullptr);
     float peak = 0.0F;
@@ -2173,7 +2173,7 @@ void TestSpuStudioFloat32HeadroomAndDcBlocker()
                 static_cast<double>(peak));
 }
 
-void TestSpuStereoWidthMatrix()
+void TestSPUStereoWidthMatrix()
 {
     constexpr std::size_t kFrames = 17U; // odd count exercises scalar tail
     std::array<float, kFrames * 2U> orig{};
@@ -2212,15 +2212,15 @@ void TestSpuStereoWidthMatrix()
     CHECK(core::NearlyEqual(ratio, 1.5, 1e-5));
 
     // Clamp check on Spu setters
-    auto spu_owner = test_util::MakeOnHeap<Spu>();
-    Spu& spu = *spu_owner;
+    auto spu_owner = test_util::MakeOnHeap<SPU>();
+    SPU& spu = *spu_owner;
     spu.SetStereoWidth(-1.0F);
     CHECK(spu.GetStereoWidth() == 0.0F);
     spu.SetStereoWidth(3.0F);
     CHECK(spu.GetStereoWidth() == 1.5F);
 }
 
-void TestSpuDspSimdKernelParity()
+void TestSPUDspSimdKernelParity()
 {
     constexpr std::array<ReverbSimdKernel, 4> kKernels = {
         ReverbSimdKernel::Scalar,
@@ -2302,22 +2302,22 @@ void TestResamplerPushFloatDirectPath()
 
 int RunAudioTest()
 {
-    TestSpuAdpcmGoldenAndFullBlock();
-    TestSpuGaussAndPitchClamp();
-    TestSpuAdsrCurve();
-    TestSpuNoisePmonSweep();
-    TestSpuReverbWrapAndSnapshot();
-    TestSpuReverbFirNoQuietBias();
-    TestSpuReverbDifferentialBitExact();
-    TestSpuReverbSimdKernelParity();
-    TestSpuReverbStudioHdMode();
-    TestSpuVanillaBitExactness();
-    TestSpuVoiceInterpolationFrequencyResponse();
-    TestSpuStudioFloat32HeadroomAndDcBlocker();
-    TestSpuStereoWidthMatrix();
-    TestSpuDspSimdKernelParity();
+    TestSPUAdpcmGoldenAndFullBlock();
+    TestSPUGaussAndPitchClamp();
+    TestSPUAdsrCurve();
+    TestSPUNoisePmonSweep();
+    TestSPUReverbWrapAndSnapshot();
+    TestSPUReverbFirNoQuietBias();
+    TestSPUReverbDifferentialBitExact();
+    TestSPUReverbSimdKernelParity();
+    TestSPUReverbStudioHdMode();
+    TestSPUVanillaBitExactness();
+    TestSPUVoiceInterpolationFrequencyResponse();
+    TestSPUStudioFloat32HeadroomAndDcBlocker();
+    TestSPUStereoWidthMatrix();
+    TestSPUDspSimdKernelParity();
     TestResamplerPushFloatDirectPath();
-    TestSpuMusicSfxBusSeparation();
+    TestSPUMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();
     TestAudioRingResamplerTrimsOnSmallPulls();

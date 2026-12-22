@@ -24,13 +24,13 @@
 
 namespace
 {
-machine::FieldCameraHost MakeFieldCameraHost() noexcept
+runtime::FieldCameraHost MakeFieldCameraHost() noexcept
 {
     return {
-        .reset_field_motion = &frontend::ResetFieldMotion,
-        .mark_widescreen_world = &frontend::MarkWidescreenWorld,
-        .motion_interpolation_enabled = &frontend::MotionInterpolationEnabled,
-        .queue_field_motion = &frontend::QueueFieldMotion,
+        .reset_field_motion = &platform::ResetFieldMotion,
+        .mark_widescreen_world = &platform::MarkWidescreenWorld,
+        .motion_interpolation_enabled = &platform::MotionInterpolationEnabled,
+        .queue_field_motion = &platform::QueueFieldMotion,
     };
 }
 
@@ -98,39 +98,39 @@ int RunSharedGameModule(int argc, char** argv)
         return 2;
     }
     const std::filesystem::path module_path =
-        machine::LoadedGameModule::ResolvePath(executable, cli_game_module);
-    const machine::GameModuleHost host{
-        .edition = machine::GameModuleEdition::kEnhanced,
+        runtime::LoadedGameModule::ResolvePath(executable, cli_game_module);
+    const runtime::GameModuleHost host{
+        .edition = runtime::GameModuleEdition::kEnhanced,
         .field_camera = MakeFieldCameraHost(),
     };
-    const machine::SharedLibraryOps ops{
-        .open = &frontend::OpenSharedLibrary,
-        .find_function = &frontend::FindSharedLibraryFunction,
-        .close = &frontend::CloseSharedLibrary,
+    const runtime::SharedLibraryOps ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
     };
     std::string error;
-    auto slot = machine::GameModuleSlot::Create(module_path, host, ops, error);
+    auto slot = runtime::GameModuleSlot::Create(module_path, host, ops, error);
     if (!slot || slot->Active() == nullptr)
     {
         std::fprintf(stderr, "bof3-enhanced: %s\n", error.c_str());
         return 2;
     }
-    const machine::LoadedGameModule& module = *slot->Active();
-    machine::Machine::SetResidentImagePath(module.Path());
+    const runtime::LoadedGameModule& module = *slot->Active();
+    runtime::Machine::SetResidentImagePath(module.Path());
     auto copy_cstr = [](const char* text) -> std::string
     { return text != nullptr ? std::string(text) : std::string{}; };
-    engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{
-        .id = copy_cstr(module.ModuleId()),
+    runtime::SetActiveGameModuleInfo(runtime::RuntimeModuleInfo{
+        .id = copy_cstr(module.ModuleID()),
         .version = copy_cstr(module.ModuleVersion()),
         .git_commit = copy_cstr(module.ModuleGitCommit()),
         .git_commit_full = copy_cstr(module.ModuleGitCommitFull()),
         .decomp_git_commit = copy_cstr(module.DecompGitCommit()),
         .decomp_git_commit_full = copy_cstr(module.DecompGitCommitFull()),
-        .abi_version = module.AbiVersion(),
-        .edition = std::string(machine::GameModuleEditionName(module.Edition())),
+        .abi_version = module.ABIVersion(),
+        .edition = std::string(runtime::GameModuleEditionName(module.Edition())),
         .path = slot->SourcePath().string(),
     });
-    return engine::GameMain(argc, argv, *slot);
+    return runtime::GameMain(argc, argv, *slot);
 }
 #endif
 }
@@ -147,20 +147,20 @@ int main(int argc, char** argv)
 #ifdef ENHANCED_SHARED_GAME_MODULE
     return RunSharedGameModule(argc, argv);
 #else
-    const engine::BuildInfo& build = engine::GetBuildInfo();
-    engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{
+    const runtime::BuildInfo& build = runtime::GetBuildInfo();
+    runtime::SetActiveGameModuleInfo(runtime::RuntimeModuleInfo{
         .id = "bof3-enhanced-game",
         .version = build.version,
         .git_commit = build.git_commit,
         .git_commit_full = build.git_commit_full,
         .decomp_git_commit = build.decomp_git_commit,
         .decomp_git_commit_full = build.decomp_git_commit_full,
-        .abi_version = machine::kGameModuleAbiVersion,
+        .abi_version = runtime::kGameModuleABIVersion,
         .edition = "enhanced",
         .path = "static",
     });
-    game::SetFieldCameraHost(MakeFieldCameraHost());
-    const machine::Game game = game::EnhancedGame();
-    return engine::GameMain(argc, argv, game, &game::ExportText);
+    bof3::SetFieldCameraHost(MakeFieldCameraHost());
+    const runtime::Game game = bof3::EnhancedGame();
+    return runtime::GameMain(argc, argv, game, &bof3::ExportText);
 #endif
 }

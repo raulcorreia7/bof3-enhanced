@@ -17,18 +17,18 @@ namespace psx
 {
 namespace
 {
-constexpr int kVramWidth = static_cast<int>(kCanonicalVramWidth);
-constexpr int kVramHeight = static_cast<int>(kCanonicalVramHeight);
+constexpr int kVRAMWidth = static_cast<int>(kCanonicalVRAMWidth);
+constexpr int kVRAMHeight = static_cast<int>(kCanonicalVRAMHeight);
 
-bool RectFitsVram(const VideoRect& rect)
+bool RectFitsVRAM(const VideoRect& rect)
 {
     return rect.x >= 0 && rect.y >= 0 && rect.w > 0 && rect.h > 0 &&
-           rect.x + rect.w <= kVramWidth && rect.y + rect.h <= kVramHeight;
+           rect.x + rect.w <= kVRAMWidth && rect.y + rect.h <= kVRAMHeight;
 }
 
-std::size_t VramOffset(int x, int y)
+std::size_t VRAMOffset(int x, int y)
 {
-    return (static_cast<std::size_t>(y) * kCanonicalVramWidth) + static_cast<std::size_t>(x);
+    return (static_cast<std::size_t>(y) * kCanonicalVRAMWidth) + static_cast<std::size_t>(x);
 }
 
 std::uint16_t PackRgb555(std::uint8_t r, std::uint8_t g, std::uint8_t b)
@@ -147,7 +147,7 @@ public:
 
     void LoadImage(const VideoRect& rect, const std::uint32_t* pixels) override
     {
-        if (pixels == nullptr || !RectFitsVram(rect))
+        if (pixels == nullptr || !RectFitsVRAM(rect))
         {
             return;
         }
@@ -162,7 +162,7 @@ public:
 
     void StoreImage(const VideoRect& rect, std::uint32_t* pixels) override
     {
-        if (pixels == nullptr || !RectFitsVram(rect))
+        if (pixels == nullptr || !RectFitsVRAM(rect))
         {
             return;
         }
@@ -181,8 +181,8 @@ public:
         ForRect(rect,
                 [&](std::size_t offset, std::size_t index) { m_move[index] = m_vram[offset]; });
         const VideoRect destination{
-            .x = static_cast<std::int16_t>(dst_x % kCanonicalVramWidth),
-            .y = static_cast<std::int16_t>(dst_y % kCanonicalVramHeight),
+            .x = static_cast<std::int16_t>(dst_x % kCanonicalVRAMWidth),
+            .y = static_cast<std::int16_t>(dst_y % kCanonicalVRAMHeight),
             .w = rect.w,
             .h = rect.h,
         };
@@ -217,10 +217,10 @@ public:
         {
             return false;
         }
-        vram_out.resize(kCanonicalVramBytes);
+        vram_out.resize(kCanonicalVRAMBytes);
         if constexpr (std::endian::native == std::endian::little)
         {
-            std::memcpy(vram_out.data(), m_vram.data(), kCanonicalVramBytes);
+            std::memcpy(vram_out.data(), m_vram.data(), kCanonicalVRAMBytes);
         }
         else
         {
@@ -236,13 +236,13 @@ public:
     ValidateSnapshot(std::span<const std::uint8_t> vram_in,
                      std::span<const std::uint8_t> gpu_in) const noexcept override
     {
-        return GpuRegisters::Decode(vram_in, gpu_in).has_value();
+        return GPURegisters::Decode(vram_in, gpu_in).has_value();
     }
 
     [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
                                        std::span<const std::uint8_t> gpu_in) override
     {
-        const auto registers = GpuRegisters::Decode(vram_in, gpu_in);
+        const auto registers = GPURegisters::Decode(vram_in, gpu_in);
         if (!registers)
         {
             return false;
@@ -254,7 +254,7 @@ public:
 
 private:
     static constexpr unsigned kCoordBits = 11U;
-    static constexpr GpuRegisters kReset{
+    static constexpr GPURegisters kReset{
         .disp_w = kRetailViewportWidth, .area_end_x = 0, .area_end_y = 0};
 
     void DrawPixel(std::uint32_t command, std::uint32_t position)
@@ -264,37 +264,37 @@ private:
         const int y =
             core::SignExtend<kCoordBits>(position >> kHalfWordShift) + m_gpu.draw_offset_y;
         if (x < m_gpu.area_start_x || x > m_gpu.area_end_x || y < m_gpu.area_start_y ||
-            y > m_gpu.area_end_y || x < 0 || y < 0 || x >= kVramWidth || y >= kVramHeight)
+            y > m_gpu.area_end_y || x < 0 || y < 0 || x >= kVRAMWidth || y >= kVRAMHeight)
         {
             return;
         }
         constexpr unsigned kGreenShift = 8U;
         constexpr unsigned kBlueShift = 16U;
-        m_vram[VramOffset(x, y)] = PackRgb555(static_cast<std::uint8_t>(command),
+        m_vram[VRAMOffset(x, y)] = PackRgb555(static_cast<std::uint8_t>(command),
                                               static_cast<std::uint8_t>(command >> kGreenShift),
                                               static_cast<std::uint8_t>(command >> kBlueShift));
     }
 
     template <typename Fn> static void ForRect(const VideoRect& rect, Fn visit)
     {
-        const auto width = static_cast<std::size_t>(std::clamp<int>(rect.w, 0, kVramWidth));
-        const auto height = static_cast<std::size_t>(std::clamp<int>(rect.h, 0, kVramHeight));
+        const auto width = static_cast<std::size_t>(std::clamp<int>(rect.w, 0, kVRAMWidth));
+        const auto height = static_cast<std::size_t>(std::clamp<int>(rect.h, 0, kVRAMHeight));
         const auto origin_x = static_cast<std::uint16_t>(rect.x);
         const auto origin_y = static_cast<std::uint16_t>(rect.y);
         for (std::size_t row = 0; row < height; ++row)
         {
-            const std::size_t y = (origin_y + row) % kCanonicalVramHeight;
+            const std::size_t y = (origin_y + row) % kCanonicalVRAMHeight;
             for (std::size_t col = 0; col < width; ++col)
             {
-                const std::size_t x = (origin_x + col) % kCanonicalVramWidth;
-                visit((y * kCanonicalVramWidth) + x, (row * width) + col);
+                const std::size_t x = (origin_x + col) % kCanonicalVRAMWidth;
+                visit((y * kCanonicalVRAMWidth) + x, (row * width) + col);
             }
         }
     }
 
-    GpuRegisters m_gpu = kReset;
-    std::array<std::uint16_t, kCanonicalVramWidth * kCanonicalVramHeight> m_vram{};
-    std::array<std::uint16_t, kCanonicalVramWidth * kCanonicalVramHeight> m_move{};
+    GPURegisters m_gpu = kReset;
+    std::array<std::uint16_t, kCanonicalVRAMWidth * kCanonicalVRAMHeight> m_vram{};
+    std::array<std::uint16_t, kCanonicalVRAMWidth * kCanonicalVRAMHeight> m_move{};
 };
 
 } // namespace

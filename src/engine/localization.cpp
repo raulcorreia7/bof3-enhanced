@@ -24,7 +24,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {
@@ -68,7 +68,7 @@ void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)
     HashU64(hash, static_cast<std::uint64_t>(mtime.time_since_epoch().count()));
 }
 
-std::vector<std::filesystem::path> SortedTomlFiles(const std::filesystem::path& directory,
+std::vector<std::filesystem::path> SortedTOMLFiles(const std::filesystem::path& directory,
                                                    std::error_code& error)
 {
     std::vector<std::filesystem::path> files;
@@ -101,7 +101,7 @@ std::uint64_t ComputeTableDirFingerprint(const std::filesystem::path& directory)
 {
     std::uint64_t hash = core::kFnv1a64OffsetBasis;
     std::error_code ec;
-    const auto files = SortedTomlFiles(directory, ec);
+    const auto files = SortedTOMLFiles(directory, ec);
     HashU64(hash, static_cast<std::uint64_t>(files.size()));
     for (const auto& path : files)
     {
@@ -189,7 +189,7 @@ bool ValidTranslation(std::string_view text)
     while (pos < text.size())
     {
         const std::size_t start = pos;
-        const char32_t cp = NextUtf8Codepoint(text, pos);
+        const char32_t cp = NextUTF8Codepoint(text, pos);
         constexpr auto kDelete = 0x7FU;
         constexpr auto kLastControl = 0x9FU;
         if (!IsScalar(static_cast<std::uint32_t>(cp)) || cp < U' ' ||
@@ -437,7 +437,7 @@ bool Localization::LoadTables(const std::filesystem::path& directory)
         return true;
     }
     std::error_code error;
-    const auto files = SortedTomlFiles(directory, error);
+    const auto files = SortedTOMLFiles(directory, error);
     if (error)
     {
         return false;
@@ -465,7 +465,7 @@ void Localization::LoadFromDirectory(const std::filesystem::path& directory)
         core::Log::Warn("localization", "Invalid catalog {}", catalog_path.string());
     }
     std::error_code ec;
-    const auto table_files = SortedTomlFiles(directory / "localization", ec);
+    const auto table_files = SortedTOMLFiles(directory / "localization", ec);
     std::size_t remaining = kMaxTotalTableBytes;
     for (const auto& path : table_files)
     {
@@ -507,7 +507,7 @@ bool Localization::PollDirectoryReload()
         return false;
     }
     std::error_code ec;
-    const auto table_files = SortedTomlFiles(m_watch_directory / "localization", ec);
+    const auto table_files = SortedTOMLFiles(m_watch_directory / "localization", ec);
     if (ec)
     {
         return false;

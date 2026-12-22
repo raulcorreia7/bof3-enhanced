@@ -14,13 +14,13 @@ namespace platform::net
 class ITransport;
 }
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr std::string_view kDefaultUpdateRepository = "raulcorreia7/bof3-enhanced";
 inline constexpr std::string_view kDefaultUpdateChannel = "stable";
 inline constexpr std::string_view kDefaultUpdateTarget = "auto";
-inline constexpr std::string_view kUpdateReleaseApiUrl =
+inline constexpr std::string_view kUpdateReleaseAPIUrl =
     "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest";
 inline constexpr std::string_view kUpdateReleaseDownloadBase =
     "https://github.com/raulcorreia7/bof3-enhanced/releases/download/";
@@ -132,7 +132,7 @@ struct UpdateApplyResult
                                          std::string& hash_out);
 
 /// Compare a SHA-256 hex digest against bytes (case-insensitive hex).
-[[nodiscard]] bool VerifySha256(std::span<const std::byte> data,
+[[nodiscard]] bool VerifySHA256(std::span<const std::byte> data,
                                 std::string_view expected_hex) noexcept;
 
 /// Validate a source configuration, derive default official URLs and apply explicit opt-in for
@@ -142,7 +142,7 @@ struct UpdateApplyResult
 
 /// True when url is allowed for the selected source policy (official GitHub allowlist or the
 /// explicit user-configured HTTPS source policy).
-[[nodiscard]] bool IsAllowedUpdateUrl(std::string_view url, bool custom_source) noexcept;
+[[nodiscard]] bool IsAllowedUpdateURL(std::string_view url, bool custom_source) noexcept;
 
 /// The release target triple for the running platform (linux-x64, macos-arm64, windows-x64).
 [[nodiscard]] std::string UpdateTargetTriple();

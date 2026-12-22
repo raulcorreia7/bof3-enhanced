@@ -20,14 +20,14 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 
 constexpr std::size_t kMaxSaveTextBytes = 1024UZ * 1024UZ;
 
-int FindAutoExportSlot(std::span<const std::uint8_t> card, const machine::ISaveSlotCodec& codec)
+int FindAutoExportSlot(std::span<const std::uint8_t> card, const runtime::ISaveSlotCodec& codec)
 {
     int first_occupied = 0;
     for (int s = 1; std::cmp_less_equal(s, psx::kMemCardSlotCount); ++s)
@@ -49,7 +49,7 @@ int FindAutoExportSlot(std::span<const std::uint8_t> card, const machine::ISaveS
 }
 
 int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
-                      const machine::ISaveSlotCodec& codec)
+                      const runtime::ISaveSlotCodec& codec)
 {
     if (requested_slot == 0)
     {
@@ -62,23 +62,23 @@ int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
     return psx::IsMemCardSlotOccupied(card, requested_slot) ? requested_slot : 0;
 }
 
-std::optional<machine::SaveFormat> ResolveFormat(const Options& options)
+std::optional<runtime::SaveFormat> ResolveFormat(const Options& options)
 {
     const std::string explicit_fmt = core::LowerAscii(core::TrimAscii(options.save_format));
     if (explicit_fmt == "json")
     {
-        return machine::SaveFormat::Json;
+        return runtime::SaveFormat::JSON;
     }
     if (explicit_fmt == "toml")
     {
-        return machine::SaveFormat::Toml;
+        return runtime::SaveFormat::TOML;
     }
     if (!explicit_fmt.empty())
     {
         return std::nullopt;
     }
     const std::string ext = core::LowerAscii(options.save_io.extension().string());
-    return ext == ".json" ? machine::SaveFormat::Json : machine::SaveFormat::Toml;
+    return ext == ".json" ? runtime::SaveFormat::JSON : runtime::SaveFormat::TOML;
 }
 
 bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::uint8_t>& card,
@@ -105,8 +105,8 @@ bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::ui
 
 }
 
-bool ExportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
-                   const std::filesystem::path& out_path, int slot, machine::SaveFormat format,
+bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+                   const std::filesystem::path& out_path, int slot, runtime::SaveFormat format,
                    std::string& error_out)
 {
     if (slot < 0 || std::cmp_greater(slot, psx::kMemCardSlotCount))
@@ -138,8 +138,8 @@ bool ExportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::
     return core::WriteFileAtomic(out_path, bytes, &error_out);
 }
 
-bool ImportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
-                   const std::filesystem::path& in_path, int slot, machine::SaveFormat format,
+bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
+                   const std::filesystem::path& in_path, int slot, runtime::SaveFormat format,
                    std::string& error_out)
 {
     if (slot < 0 || std::cmp_greater(slot, psx::kMemCardSlotCount))
@@ -183,7 +183,7 @@ bool ImportMcrSlot(const machine::ISaveSlotCodec& codec, const std::filesystem::
     return core::WriteFileAtomic(mcr_path, card, &error_out);
 }
 
-int RunSaveCli(const Options& options, const machine::ISaveSlotCodec* codec,
+int RunSaveCli(const Options& options, const runtime::ISaveSlotCodec* codec,
                const std::string& command)
 {
     const std::string cmd = core::LowerAscii(options.save_cmd);

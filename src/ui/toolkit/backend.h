@@ -14,7 +14,7 @@
 struct SDL_Window;
 union SDL_Event;
 
-namespace engine::ui
+namespace ui
 {
 
 class Localization;
@@ -28,7 +28,7 @@ struct DrawVertex
     Color32 col = 0U;
 };
 
-struct CpuTextureView
+struct CPUTextureView
 {
     const std::uint8_t* pixels = nullptr;
     int width = 0;
@@ -47,7 +47,7 @@ struct DrawCommand
 
 struct DrawFrameData
 {
-    std::vector<CpuTextureView> textures;
+    std::vector<CPUTextureView> textures;
     std::vector<DrawVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<DrawCommand> cmds;
@@ -62,16 +62,16 @@ public:
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
 
-    bool InitGpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format);
+    bool InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format);
     bool InitHeadless();
     void Shutdown();
 
     void ProcessEvent(const SDL_Event& event);
     void BeginFrame(Vec2 display_size);
     void EndFrame();
-    void PrepareGpu(SDL_GPUCommandBuffer* cmd);
-    [[nodiscard]] bool HasGpuDrawCommands() const noexcept;
-    void RenderGpu(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
+    void PrepareGPU(SDL_GPUCommandBuffer* cmd);
+    [[nodiscard]] bool HasGPUDrawCommands() const noexcept;
+    void RenderGPU(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
 
     void SetLayer(Layer layer);
     [[nodiscard]] InputState Input() const;

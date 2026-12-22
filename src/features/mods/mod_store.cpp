@@ -33,16 +33,16 @@
 #include <variant>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
-constexpr std::size_t kSha256HexLength = 64UZ;
+constexpr std::size_t kSHA256HexLength = 64UZ;
 constexpr std::size_t kMaxManifestBytes = 64UZ * 1024UZ;
 constexpr std::size_t kMaxStoreArchiveEntries = 1024UZ;
 constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
 
-[[nodiscard]] std::string Sha256Hex(std::span<const std::byte> data)
+[[nodiscard]] std::string SHA256Hex(std::span<const std::byte> data)
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
     return picosha2::hash256_hex_string(begin, begin + data.size());
@@ -179,10 +179,10 @@ void ApplyOptionalRestartFlag(const toml::table& tbl, StorePackEntry& out)
     const std::string sha_lower = core::LowerAscii(*sha);
     const auto policy = custom_source ? platform::net::TransferPolicy::UserConfigured
                                       : platform::net::TransferPolicy::ReleaseOnly;
-    const bool valid = IsValidStorePackId(*id) && ValidModLabel(*name) &&
+    const bool valid = IsValidStorePackID(*id) && ValidModLabel(*name) &&
                        ValidStoreDescription(desc) &&
                        platform::net::IsAllowedTransferUri(resolved_url, policy) &&
-                       core::IsHexDigest(sha_lower, kSha256HexLength, false) && *bytes > 0 &&
+                       core::IsHexDigest(sha_lower, kSHA256HexLength, false) && *bytes > 0 &&
                        !std::cmp_greater(*bytes, kMaxModPackBytes);
     if (!valid || !ReadOptionalEntryMetadata(tbl, out))
     {
@@ -394,9 +394,9 @@ ModUpdateStatus CheckModUpdateStatus(const StorePackEntry& entry,
     return {.state = ModUpdateState::UpToDate};
 }
 
-bool IsValidStorePackId(std::string_view id) noexcept
+bool IsValidStorePackID(std::string_view id) noexcept
 {
-    return ValidModId(id);
+    return ValidModID(id);
 }
 
 StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_source,
@@ -467,7 +467,7 @@ StoreCatalogResult FetchModCatalog(std::string_view url, bool custom_source,
 StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
                                       const std::filesystem::path& mods_dir)
 {
-    if (!IsValidStorePackId(entry.id) || mods_dir.empty())
+    if (!IsValidStorePackID(entry.id) || mods_dir.empty())
     {
         return {.ok = false, .message = "Invalid mod ID or mods directory"};
     }
@@ -475,7 +475,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
-    if (Sha256Hex(data) != core::LowerAscii(entry.sha256))
+    if (SHA256Hex(data) != core::LowerAscii(entry.sha256))
     {
         return {.ok = false, .message = "SHA-256 verification failed"};
     }
@@ -535,7 +535,7 @@ StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
 
 StoreActionResult RemoveInstalledMod(std::string_view id, const std::filesystem::path& mods_dir)
 {
-    if (!IsValidStorePackId(id) || mods_dir.empty())
+    if (!IsValidStorePackID(id) || mods_dir.empty())
     {
         return {.ok = false, .message = "Invalid mod ID or mods directory"};
     }

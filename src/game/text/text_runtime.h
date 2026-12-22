@@ -13,12 +13,12 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 class TextRuntime final : public TextPresentation
 {
 public:
-    explicit TextRuntime(machine::TextOutput& output, int right = psx::kRetailViewportWidth)
+    explicit TextRuntime(runtime::TextOutput& output, int right = psx::kRetailViewportWidth)
         : m_output(output), m_right(right)
     {
     }
@@ -40,7 +40,7 @@ private:
         const TextReplacement* selected = nullptr;
     };
 
-    machine::TextOutput& m_output;
+    runtime::TextOutput& m_output;
     int m_right;
     std::map<std::uint32_t, Message> m_messages;
 };

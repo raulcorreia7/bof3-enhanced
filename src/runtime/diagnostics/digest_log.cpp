@@ -16,7 +16,7 @@
 #include <span>
 #include <system_error>
 
-namespace frontend
+namespace platform
 {
 
 DigestLogger::~DigestLogger()
@@ -39,7 +39,7 @@ bool DigestLogger::Open(const std::filesystem::path& file)
         return false;
     }
     std::fputs("vblank\tram\tscratchpad\tvram\tspu_ram\taudio_pcm\tdisplay\n", m_log.get());
-    m_vram_buf.resize(psx::kCanonicalVramBytes);
+    m_vram_buf.resize(psx::kCanonicalVRAMBytes);
     return true;
 }
 
@@ -56,10 +56,10 @@ void DigestLogger::RecordVBlank(std::uint64_t vblank, std::span<const std::int16
     const std::span<const std::uint8_t> scratchpad = arenas->CanonicalizeScratchpad(sp_buf)
                                                          ? std::span<const std::uint8_t>(sp_buf)
                                                          : std::span<const std::uint8_t>{};
-    const bool vram_ok = ReadCanonicalVram16(m_vram_buf);
+    const bool vram_ok = ReadCanonicalVRAM16(m_vram_buf);
     const std::span<const std::uint8_t> vram =
         vram_ok ? std::span<const std::uint8_t>(m_vram_buf) : std::span<const std::uint8_t>{};
-    const std::span<const std::uint8_t> spu_ram(psx::GlobalSpu().Ram(), psx::kSpuRamSize);
+    const std::span<const std::uint8_t> spu_ram(psx::GlobalSPU().Ram(), psx::kSPURamSize);
 
     const VBlankDigests digests =
         ComputeVBlankDigests(vblank, ram, scratchpad, vram, spu_ram, audio_pcm);

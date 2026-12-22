@@ -60,10 +60,10 @@ std::vector<std::byte> BuildTestPk4(std::string_view id)
 
 TEST_CASE("mod_store: custom catalog sources")
 {
-    CHECK(platform::net::IsAllowedUserSourceUrl("https://example.org/mods/catalog.toml"));
-    CHECK(!platform::net::IsAllowedUserSourceUrl("http://example.org/catalog.toml"));
-    CHECK(!platform::net::IsAllowedUserSourceUrl("https://user@example.org/catalog.toml"));
-    CHECK(!platform::net::IsAllowedUserSourceUrl("https://example.org/../catalog.toml"));
+    CHECK(platform::net::IsAllowedUserSourceURL("https://example.org/mods/catalog.toml"));
+    CHECK(!platform::net::IsAllowedUserSourceURL("http://example.org/catalog.toml"));
+    CHECK(!platform::net::IsAllowedUserSourceURL("https://user@example.org/catalog.toml"));
+    CHECK(!platform::net::IsAllowedUserSourceURL("https://example.org/../catalog.toml"));
 
     constexpr std::string_view kCustomCatalog = R"(
 version = 1
@@ -76,10 +76,10 @@ url = "https://example.org/mods/custom-pack.pk4"
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 512
 )";
-    const auto strict = engine::ParseModCatalog(kCustomCatalog);
+    const auto strict = runtime::ParseModCatalog(kCustomCatalog);
     CHECK(strict.ok);
     CHECK(strict.entries.empty());
-    const auto custom = engine::ParseModCatalog(kCustomCatalog, true);
+    const auto custom = runtime::ParseModCatalog(kCustomCatalog, true);
     CHECK(custom.ok);
     CHECK(custom.entries.size() == 1U);
     if (custom.entries.size() == 1U)
@@ -90,61 +90,61 @@ bytes = 512
 
 TEST_CASE("mod_store: url allowlist")
 {
-    CHECK(platform::net::IsAllowedModStoreUrl(engine::kDefaultModCatalogUrl));
-    CHECK(platform::net::IsAllowedReleaseUrl(engine::kDefaultModCatalogUrl));
-    CHECK(platform::net::IsAllowedModStoreUrl(
+    CHECK(platform::net::IsAllowedModStoreURL(runtime::kDefaultModCatalogURL));
+    CHECK(platform::net::IsAllowedReleaseURL(runtime::kDefaultModCatalogURL));
+    CHECK(platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"));
-    CHECK(platform::net::IsAllowedReleaseUrl(
+    CHECK(platform::net::IsAllowedReleaseURL(
         "https://github.com/raulcorreia7/bof3-enhanced/releases/latest/download/SHA256SUMS.txt"));
-    CHECK(platform::net::IsAllowedReleaseUrl(
+    CHECK(platform::net::IsAllowedReleaseURL(
         "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest"));
-    CHECK(platform::net::IsAllowedReleaseUrl(
+    CHECK(platform::net::IsAllowedReleaseURL(
         "https://objects.githubusercontent.com/github-production-release-asset-2e65be/test"));
-    CHECK(platform::net::IsAllowedReleaseUrl(
+    CHECK(platform::net::IsAllowedReleaseURL(
         "https://release-assets.githubusercontent.com/github-production-release-asset/test"));
-    CHECK(platform::net::IsAllowedReleaseUrl(
+    CHECK(platform::net::IsAllowedReleaseURL(
         "https://github-releases.githubusercontent.com/github-production-release-asset/test"));
-    CHECK(!platform::net::IsAllowedReleaseUrl(
+    CHECK(!platform::net::IsAllowedReleaseURL(
         "https://api.github.com/repos/other/bof3-enhanced/releases/latest"));
-    CHECK(!platform::net::IsAllowedReleaseUrl(
+    CHECK(!platform::net::IsAllowedReleaseURL(
         "https://api.github.com/repos/raulcorreia7/bof3-enhanced/issues"));
-    CHECK(!platform::net::IsAllowedReleaseUrl(
+    CHECK(!platform::net::IsAllowedReleaseURL(
         "https://github.com/raulcorreia7/bof3-enhanced/issues"));
-    CHECK(!platform::net::IsAllowedReleaseUrl(
+    CHECK(!platform::net::IsAllowedReleaseURL(
         "https://github.com/raulcorreia7/other/releases/download/v1/file.pk4"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "http://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml"));
-    CHECK(!platform::net::IsAllowedModStoreUrl("https://evil.example/bof3-mods/catalog.toml"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL("https://evil.example/bof3-mods/catalog.toml"));
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/other/repo/releases/download/v1/bad.pk4"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/../secret"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://user@github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml\n"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/%2e%2e/secret"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/%2fsecret"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/%5csecret"));
-    CHECK(!platform::net::IsAllowedModStoreUrl(
+    CHECK(!platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/%00secret"));
 }
 
 TEST_CASE("mod_store: pack id validation")
 {
-    CHECK(engine::IsValidStorePackId("second-wind"));
-    CHECK(engine::IsValidStorePackId("field-triage"));
-    CHECK(engine::IsValidStorePackId("a1"));
-    CHECK(!engine::IsValidStorePackId(""));
-    CHECK(!engine::IsValidStorePackId("../evil"));
-    CHECK(!engine::IsValidStorePackId("Upper"));
-    CHECK(!engine::IsValidStorePackId("-leading"));
-    CHECK(!engine::IsValidStorePackId("trailing-"));
-    CHECK(!engine::IsValidStorePackId("a/b"));
-    CHECK(!engine::IsValidStorePackId("bad--id"));
+    CHECK(runtime::IsValidStorePackID("second-wind"));
+    CHECK(runtime::IsValidStorePackID("field-triage"));
+    CHECK(runtime::IsValidStorePackID("a1"));
+    CHECK(!runtime::IsValidStorePackID(""));
+    CHECK(!runtime::IsValidStorePackID("../evil"));
+    CHECK(!runtime::IsValidStorePackID("Upper"));
+    CHECK(!runtime::IsValidStorePackID("-leading"));
+    CHECK(!runtime::IsValidStorePackID("trailing-"));
+    CHECK(!runtime::IsValidStorePackID("a/b"));
+    CHECK(!runtime::IsValidStorePackID("bad--id"));
 }
 
 TEST_CASE("mod_store: catalog parsing")
@@ -167,7 +167,7 @@ url = "https://evil.example/bad.pk4"
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 128
 )";
-    const auto parsed = engine::ParseModCatalog(kGoodCatalog);
+    const auto parsed = runtime::ParseModCatalog(kGoodCatalog);
     CHECK(parsed.ok);
     CHECK(parsed.entries.size() == 1U);
     if (parsed.entries.size() == 1U)
@@ -176,7 +176,7 @@ bytes = 128
         CHECK(parsed.entries.front().bytes == 1024U);
     }
 
-    const auto bad_ver = engine::ParseModCatalog("version = 2\npacks = []\n");
+    const auto bad_ver = runtime::ParseModCatalog("version = 2\npacks = []\n");
     CHECK(!bad_ver.ok);
 
     constexpr std::string_view kDupCatalog = R"(
@@ -196,7 +196,7 @@ url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 2048
 )";
-    const auto dup = engine::ParseModCatalog(kDupCatalog);
+    const auto dup = runtime::ParseModCatalog(kDupCatalog);
     CHECK(dup.ok);
     CHECK(dup.entries.size() == 1U);
     if (dup.entries.size() == 1U)
@@ -217,7 +217,7 @@ TEST_CASE("mod_store: offline install and remove")
     std::error_code ec;
     std::filesystem::remove_all(mods_dir, ec);
 
-    engine::StorePackEntry entry{
+    runtime::StorePackEntry entry{
         .id = "second-wind",
         .name = "Second Wind",
         .description = "Test",
@@ -226,27 +226,27 @@ TEST_CASE("mod_store: offline install and remove")
         .bytes = pk4.size(),
     };
 
-    engine::StorePackEntry wrong_size = entry;
+    runtime::StorePackEntry wrong_size = entry;
     wrong_size.bytes = pk4.size() + 1U;
-    CHECK(!engine::InstallModFromBytes(wrong_size, pk4, mods_dir).ok);
+    CHECK(!runtime::InstallModFromBytes(wrong_size, pk4, mods_dir).ok);
 
-    engine::StorePackEntry wrong_sha = entry;
+    runtime::StorePackEntry wrong_sha = entry;
     wrong_sha.sha256 = std::string(64U, '0');
-    CHECK(!engine::InstallModFromBytes(wrong_sha, pk4, mods_dir).ok);
+    CHECK(!runtime::InstallModFromBytes(wrong_sha, pk4, mods_dir).ok);
 
     const std::vector<std::byte> garbage(32U, std::byte{0x41});
     const auto* g_begin = reinterpret_cast<const unsigned char*>(garbage.data());
-    engine::StorePackEntry bad_zip = entry;
+    runtime::StorePackEntry bad_zip = entry;
     bad_zip.bytes = garbage.size();
     bad_zip.sha256 = picosha2::hash256_hex_string(g_begin, g_begin + garbage.size());
-    CHECK(!engine::InstallModFromBytes(bad_zip, garbage, mods_dir).ok);
+    CHECK(!runtime::InstallModFromBytes(bad_zip, garbage, mods_dir).ok);
 
-    const auto installed = engine::InstallModFromBytes(entry, pk4, mods_dir);
+    const auto installed = runtime::InstallModFromBytes(entry, pk4, mods_dir);
     CHECK(installed.ok);
     CHECK(std::filesystem::exists(mods_dir / "second-wind.pk4"));
     CHECK(!std::filesystem::exists(mods_dir / ".second-wind.pk4.tmp"));
 
-    const auto removed = engine::RemoveInstalledMod("second-wind", mods_dir);
+    const auto removed = runtime::RemoveInstalledMod("second-wind", mods_dir);
     CHECK(removed.ok);
     CHECK(!std::filesystem::exists(mods_dir / "second-wind.pk4"));
 
@@ -255,11 +255,11 @@ TEST_CASE("mod_store: offline install and remove")
 
 TEST_CASE("mod_store: semver and update status")
 {
-    const auto a = engine::ParseSemVer("1.0.0-alpha");
-    const auto a1 = engine::ParseSemVer("1.0.0-alpha.1");
-    const auto b = engine::ParseSemVer("1.0.0-beta");
-    const auto rel = engine::ParseSemVer("v1.0.0+build.5");
-    const auto next = engine::ParseSemVer("1.1.0");
+    const auto a = runtime::ParseSemVer("1.0.0-alpha");
+    const auto a1 = runtime::ParseSemVer("1.0.0-alpha.1");
+    const auto b = runtime::ParseSemVer("1.0.0-beta");
+    const auto rel = runtime::ParseSemVer("v1.0.0+build.5");
+    const auto next = runtime::ParseSemVer("1.1.0");
     CHECK(a.has_value());
     CHECK(a1.has_value());
     CHECK(b.has_value());
@@ -267,14 +267,14 @@ TEST_CASE("mod_store: semver and update status")
     CHECK(next.has_value());
     if (a && a1 && b && rel && next)
     {
-        CHECK(engine::CompareSemVer(*a, *a1) < 0);
-        CHECK(engine::CompareSemVer(*a1, *b) < 0);
-        CHECK(engine::CompareSemVer(*b, *rel) < 0);
-        CHECK(engine::CompareSemVer(*rel, *next) < 0);
+        CHECK(runtime::CompareSemVer(*a, *a1) < 0);
+        CHECK(runtime::CompareSemVer(*a1, *b) < 0);
+        CHECK(runtime::CompareSemVer(*b, *rel) < 0);
+        CHECK(runtime::CompareSemVer(*rel, *next) < 0);
     }
-    CHECK(!engine::ParseSemVer("01.0.0").has_value());
-    CHECK(!engine::ParseSemVer("1.0.0-").has_value());
-    CHECK(!engine::ParseSemVer("invalid").has_value());
+    CHECK(!runtime::ParseSemVer("01.0.0").has_value());
+    CHECK(!runtime::ParseSemVer("1.0.0-").has_value());
+    CHECK(!runtime::ParseSemVer("invalid").has_value());
 
     constexpr std::string_view kSemVerCatalog = R"(
 version = 1
@@ -288,27 +288,27 @@ version = "1.1.0"
 api_version = 1
 min_engine_version = "0.2.0"
 )";
-    const auto parsed = engine::ParseModCatalog(kSemVerCatalog);
+    const auto parsed = runtime::ParseModCatalog(kSemVerCatalog);
     CHECK(parsed.ok);
     CHECK(parsed.entries.size() == 1U);
     if (parsed.entries.size() == 1U)
     {
         const auto& entry = parsed.entries.front();
-        const auto upd = engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.5.0");
-        CHECK(upd.state == engine::ModUpdateState::UpdateAvailable);
+        const auto upd = runtime::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.5.0");
+        CHECK(upd.state == runtime::ModUpdateState::UpdateAvailable);
         CHECK(upd.badge == "Update Available");
-        CHECK(engine::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
-              engine::ModUpdateState::UpToDate);
-        engine::StorePackEntry future_entry = entry;
+        CHECK(runtime::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
+              runtime::ModUpdateState::UpToDate);
+        runtime::StorePackEntry future_entry = entry;
         future_entry.api_version = 2;
-        CHECK(engine::CheckModUpdateStatus(future_entry, "1.0.0", true, "", 1, "0.5.0").state ==
-              engine::ModUpdateState::Incompatible);
-        CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
-              engine::ModUpdateState::UpdateAvailable);
-        CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.1.9").state ==
-              engine::ModUpdateState::Incompatible);
-        CHECK(engine::CheckModUpdateStatus(entry, "", false, "", 1, "0.5.0").state ==
-              engine::ModUpdateState::NotInstalled);
+        CHECK(runtime::CheckModUpdateStatus(future_entry, "1.0.0", true, "", 1, "0.5.0").state ==
+              runtime::ModUpdateState::Incompatible);
+        CHECK(runtime::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
+              runtime::ModUpdateState::UpdateAvailable);
+        CHECK(runtime::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.1.9").state ==
+              runtime::ModUpdateState::Incompatible);
+        CHECK(runtime::CheckModUpdateStatus(entry, "", false, "", 1, "0.5.0").state ==
+              runtime::ModUpdateState::NotInstalled);
     }
 
     constexpr std::string_view kMovieCatalog = R"(
@@ -323,7 +323,7 @@ version = "1.0.0"
 category = "movie"
 schema = 1
 )";
-    const auto movie_parsed = engine::ParseModCatalog(kMovieCatalog);
+    const auto movie_parsed = runtime::ParseModCatalog(kMovieCatalog);
     CHECK(movie_parsed.ok);
     CHECK(movie_parsed.entries.size() == 1U);
     if (movie_parsed.entries.size() == 1U)
@@ -333,7 +333,7 @@ schema = 1
         CHECK(movie.restart_required);
         CHECK(movie.api_version == 1);
     }
-    CHECK_FALSE(engine::ParseModCatalog("schema = 2\n[[packs]]\n").ok);
+    CHECK_FALSE(runtime::ParseModCatalog("schema = 2\n[[packs]]\n").ok);
 }
 
 TEST_CASE("mod_store: remove prefixed pack name")
@@ -349,7 +349,7 @@ TEST_CASE("mod_store: remove prefixed pack name")
         out << "stub";
     }
     CHECK(std::filesystem::exists(prefixed));
-    const auto removed = engine::RemoveInstalledMod("sample-pack", mods_dir);
+    const auto removed = runtime::RemoveInstalledMod("sample-pack", mods_dir);
     CHECK(removed.ok);
     CHECK_FALSE(std::filesystem::exists(prefixed));
     std::filesystem::remove_all(mods_dir, ec);
@@ -364,7 +364,7 @@ TEST_CASE("mod_store: async worker lifecycle")
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     {
-        engine::ModStoreWorker worker(dir, {});
+        runtime::ModStoreWorker worker(dir, {});
         CHECK(!worker.Busy());
         CHECK(!worker.RequestInstall("missing-pack"));
         CHECK(worker.Poll().empty());

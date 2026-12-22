@@ -17,7 +17,7 @@ namespace psx
 {
 
 inline constexpr std::size_t kSnapshotMagicSize = 8;
-inline constexpr std::size_t kChunkIdSize = 4;
+inline constexpr std::size_t kChunkIDSize = 4;
 inline constexpr std::array<char, kSnapshotMagicSize> kSnapshotMagic = {'B', 'O', 'F', '3',
                                                                         'S', 'N', 'A', 'P'};
 inline constexpr std::uint32_t kSnapshotFormatVersion = 1;
@@ -41,39 +41,39 @@ EncodeSnapshotMeta(const SnapshotMeta& meta) noexcept;
 [[nodiscard]] bool DecodeSnapshotMeta(std::span<const std::uint8_t> data,
                                       SnapshotMeta& out) noexcept;
 
-struct ChunkId
+struct ChunkID
 {
-    std::array<char, kChunkIdSize> bytes{};
+    std::array<char, kChunkIDSize> bytes{};
 
     [[nodiscard]] constexpr std::string_view View() const { return {bytes.data(), bytes.size()}; }
 
-    [[nodiscard]] constexpr bool operator==(const ChunkId&) const = default;
-    [[nodiscard]] constexpr auto operator<=>(const ChunkId&) const = default;
+    [[nodiscard]] constexpr bool operator==(const ChunkID&) const = default;
+    [[nodiscard]] constexpr auto operator<=>(const ChunkID&) const = default;
 };
 
-[[nodiscard]] constexpr ChunkId MakeChunkId(char a, char b, char c, char d)
+[[nodiscard]] constexpr ChunkID MakeChunkID(char a, char b, char c, char d)
 {
-    return ChunkId{{a, b, c, d}};
+    return ChunkID{{a, b, c, d}};
 }
 
-inline constexpr ChunkId kChunkRam = MakeChunkId('M', 'R', 'A', 'M');
-inline constexpr ChunkId kChunkScratch = MakeChunkId('S', 'C', 'R', 'P');
-inline constexpr ChunkId kChunkVram = MakeChunkId('V', 'R', 'A', 'M');
-inline constexpr ChunkId kChunkGpu = MakeChunkId('G', 'P', 'U', 'S');
-inline constexpr ChunkId kChunkSpu = MakeChunkId('S', 'P', 'U', 'S');
-inline constexpr ChunkId kChunkCd = MakeChunkId('C', 'D', 'R', 'V');
-inline constexpr ChunkId kChunkKernel = MakeChunkId('K', 'R', 'N', 'L');
-inline constexpr ChunkId kChunkCoros = MakeChunkId('C', 'O', 'R', 'O');
-inline constexpr ChunkId kChunkImages = MakeChunkId('I', 'M', 'G', 'S');
-inline constexpr ChunkId kChunkMeta = MakeChunkId('M', 'E', 'T', 'A');
-inline constexpr ChunkId kChunkResident = MakeChunkId('R', 'B', 'S', 'S');
-inline constexpr ChunkId kChunkMemCard = MakeChunkId('M', 'C', 'R', 'D');
-inline constexpr ChunkId kChunkSnd = MakeChunkId('S', 'N', 'D', 'S');
-inline constexpr ChunkId kChunkPluginEvents = MakeChunkId('P', 'E', 'V', 'T');
-inline constexpr ChunkId kChunkRules = MakeChunkId('R', 'U', 'L', 'E');
-inline constexpr ChunkId kChunkLowRam = MakeChunkId('L', 'R', 'A', 'M');
-inline constexpr ChunkId kChunkXa = MakeChunkId('X', 'A', 'D', 'E');
-inline constexpr ChunkId kChunkGpuExt = MakeChunkId('G', 'E', 'X', 'T');
+inline constexpr ChunkID kChunkRam = MakeChunkID('M', 'R', 'A', 'M');
+inline constexpr ChunkID kChunkScratch = MakeChunkID('S', 'C', 'R', 'P');
+inline constexpr ChunkID kChunkVRAM = MakeChunkID('V', 'R', 'A', 'M');
+inline constexpr ChunkID kChunkGPU = MakeChunkID('G', 'P', 'U', 'S');
+inline constexpr ChunkID kChunkSPU = MakeChunkID('S', 'P', 'U', 'S');
+inline constexpr ChunkID kChunkCd = MakeChunkID('C', 'D', 'R', 'V');
+inline constexpr ChunkID kChunkKernel = MakeChunkID('K', 'R', 'N', 'L');
+inline constexpr ChunkID kChunkCoros = MakeChunkID('C', 'O', 'R', 'O');
+inline constexpr ChunkID kChunkImages = MakeChunkID('I', 'M', 'G', 'S');
+inline constexpr ChunkID kChunkMeta = MakeChunkID('M', 'E', 'T', 'A');
+inline constexpr ChunkID kChunkResident = MakeChunkID('R', 'B', 'S', 'S');
+inline constexpr ChunkID kChunkMemCard = MakeChunkID('M', 'C', 'R', 'D');
+inline constexpr ChunkID kChunkSnd = MakeChunkID('S', 'N', 'D', 'S');
+inline constexpr ChunkID kChunkPluginEvents = MakeChunkID('P', 'E', 'V', 'T');
+inline constexpr ChunkID kChunkRules = MakeChunkID('R', 'U', 'L', 'E');
+inline constexpr ChunkID kChunkLowRam = MakeChunkID('L', 'R', 'A', 'M');
+inline constexpr ChunkID kChunkXa = MakeChunkID('X', 'A', 'D', 'E');
+inline constexpr ChunkID kChunkGPUExt = MakeChunkID('G', 'E', 'X', 'T');
 
 enum class SnapshotError : std::uint8_t
 {
@@ -113,14 +113,14 @@ struct SnapshotHeader
 
 struct SnapshotChunkView
 {
-    ChunkId id{};
+    ChunkID id{};
     std::uint32_t version = 0;
     std::span<const std::uint8_t> data;
 };
 
 struct SnapshotChunk
 {
-    ChunkId id{};
+    ChunkID id{};
     std::uint32_t version = 1;
     std::vector<std::uint8_t> data;
 };
@@ -133,12 +133,12 @@ public:
     void AttachBuffer(std::span<std::uint8_t> storage) noexcept;
     void Reset(std::uint64_t vsync_count = 0, std::uint32_t flags = 0);
 
-    [[nodiscard]] SnapshotError AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
+    [[nodiscard]] SnapshotError AddChunk(const ChunkID& id, std::span<const std::uint8_t> data,
                                          std::uint32_t chunk_version = 1);
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] SnapshotError AddPod(const ChunkId& id, const T& value,
+    [[nodiscard]] SnapshotError AddPod(const ChunkID& id, const T& value,
                                        std::uint32_t chunk_version = 1)
     {
         return AddChunk(id, PodToBytes(value), chunk_version);
@@ -156,7 +156,7 @@ public:
 private:
     std::uint64_t m_vsync_count = 0;
     std::uint32_t m_flags = 0;
-    std::vector<ChunkId> m_chunk_ids;
+    std::vector<ChunkID> m_chunk_ids;
     std::vector<std::uint8_t> m_payload;
     std::span<std::uint8_t> m_ext_storage;
     std::size_t m_ext_used = 0U;
@@ -172,11 +172,11 @@ public:
 
     [[nodiscard]] std::span<const SnapshotChunkView> Chunks() const { return m_chunks; }
 
-    [[nodiscard]] std::optional<SnapshotChunkView> FindChunk(const ChunkId& id) const;
+    [[nodiscard]] std::optional<SnapshotChunkView> FindChunk(const ChunkID& id) const;
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] bool ReadPod(const ChunkId& id, T& out,
+    [[nodiscard]] bool ReadPod(const ChunkID& id, T& out,
                                std::uint32_t* out_version = nullptr) const
     {
         const auto chunk = FindChunk(id);
@@ -203,12 +203,12 @@ public:
     SnapshotArchive() = default;
     explicit SnapshotArchive(std::uint64_t vsync_count, std::uint32_t flags = 0);
 
-    [[nodiscard]] SnapshotError AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
+    [[nodiscard]] SnapshotError AddChunk(const ChunkID& id, std::span<const std::uint8_t> data,
                                          std::uint32_t chunk_version = 1);
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] SnapshotError AddPod(const ChunkId& id, const T& value,
+    [[nodiscard]] SnapshotError AddPod(const ChunkID& id, const T& value,
                                        std::uint32_t chunk_version = 1)
     {
         return AddChunk(id, PodToBytes(value), chunk_version);
@@ -218,7 +218,7 @@ public:
 
     [[nodiscard]] std::span<const SnapshotChunk> Chunks() const { return m_chunks; }
 
-    [[nodiscard]] const SnapshotChunk* FindChunk(const ChunkId& id) const;
+    [[nodiscard]] const SnapshotChunk* FindChunk(const ChunkID& id) const;
 
     [[nodiscard]] SnapshotError Serialize(std::vector<std::uint8_t>& out) const;
     [[nodiscard]] static SnapshotError Parse(std::span<const std::uint8_t> bytes,

@@ -16,9 +16,9 @@
 
 namespace
 {
-game::HookValueFn s_mod_value = nullptr;
-game::HookEventFn s_mod_event = nullptr;
-game::IListener* s_mod_listener = nullptr;
+bof3::HookValueFn s_mod_value = nullptr;
+bof3::HookEventFn s_mod_event = nullptr;
+bof3::IListener* s_mod_listener = nullptr;
 
 std::int64_t ModListenerValueThunk(int id, std::int64_t value, std::va_list context)
 {
@@ -33,15 +33,15 @@ int ModListenerEventThunk(int id, std::va_list context)
 // Keep MinGW's va_list calling convention on the member, as in game/hooks.cpp.
 struct FunctionHandler
 {
-    game::HookFuncFn callback;
+    bof3::HookFuncFn callback;
 };
 
-std::array<FunctionHandler, static_cast<std::size_t>(game::kMaxHookFuncId)> s_mod_funcs{};
-std::array<bool, static_cast<std::size_t>(game::kMaxHookFixId)> s_mod_fixes{};
-std::array<bool, static_cast<std::size_t>(game::kMaxHookFeatureId)> s_mod_features{};
+std::array<FunctionHandler, static_cast<std::size_t>(bof3::kMaxHookFuncID)> s_mod_funcs{};
+std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFixID)> s_mod_fixes{};
+std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFeatureID)> s_mod_features{};
 }
 
-namespace game
+namespace bof3
 {
 void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
@@ -65,7 +65,7 @@ void SetHookListener(HookSlot slot, IListener* listener) noexcept
 
 void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
 {
-    if (func_id >= 0 && func_id < kMaxHookFuncId)
+    if (func_id >= 0 && func_id < kMaxHookFuncID)
     {
         s_mod_funcs[static_cast<std::size_t>(func_id)].callback = fn;
     }
@@ -73,7 +73,7 @@ void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
 
 void SetHookFix(int fix_id, bool enabled) noexcept
 {
-    if (fix_id >= 0 && fix_id < kMaxHookFixId)
+    if (fix_id >= 0 && fix_id < kMaxHookFixID)
     {
         s_mod_fixes[static_cast<std::size_t>(fix_id)] = enabled;
     }
@@ -86,7 +86,7 @@ void SetModHookFix(int fix_id, bool enabled) noexcept
 
 void SetModHookFeature(int feature_id, bool enabled) noexcept
 {
-    if (feature_id >= 0 && feature_id < kMaxHookFeatureId)
+    if (feature_id >= 0 && feature_id < kMaxHookFeatureID)
     {
         s_mod_features[static_cast<std::size_t>(feature_id)] = enabled;
     }
@@ -196,7 +196,7 @@ std::int64_t Value(int id, std::int64_t value, ...)
 {
     std::va_list context;
     va_start(context, value);
-    const std::int64_t result = game::ModHookValue(id, value, context);
+    const std::int64_t result = bof3::ModHookValue(id, value, context);
     va_end(context);
     return result;
 }
@@ -206,7 +206,7 @@ int Event(int id, ...)
 {
     std::va_list context;
     va_start(context, id);
-    const int result = game::ModHookEvent(id, context);
+    const int result = bof3::ModHookEvent(id, context);
     va_end(context);
     return result;
 }
@@ -216,7 +216,7 @@ int Func(int id, std::int32_t* out_ret, ...)
 {
     std::va_list context;
     va_start(context, out_ret);
-    const int result = game::ModHookFuncCall(id, out_ret, context);
+    const int result = bof3::ModHookFuncCall(id, out_ret, context);
     va_end(context);
     return result;
 }
@@ -265,14 +265,14 @@ void TestFuncAndToggleDispatch(Recorder& r)
     r = {};
     r.answer = 777;
     std::int32_t ret = 0;
-    Check(s_mod_funcs[0].callback == &game::ModHookFuncCall);
+    Check(s_mod_funcs[0].callback == &bof3::ModHookFuncCall);
     Check(Func(0, &ret, 1, 4, 2) == 1 && ret == 777);
     Check(r.calls == 1 && r.args[0] == 1 && r.args[1] == 4 && r.args[2] == 2);
     r.answer = 0;
     Check(Func(0, &ret, 1, 4, 2) == 0);
     Check(s_mod_fixes[0]);
     r.toggle_answer = 0;
-    game::ApplyModToggles();
+    bof3::ApplyModToggles();
     Check(!s_mod_fixes[0]);
 }
 
@@ -291,14 +291,14 @@ bool UnpackProbe(const ModHook& hook, std::span<std::int64_t> out, std::uint8_t*
 {
     std::va_list context;
     va_start(context, out_count);
-    const bool ok = game::UnpackModHookArgs(hook, context, out, out_count);
+    const bool ok = bof3::UnpackModHookArgs(hook, context, out, out_count);
     va_end(context);
     return ok;
 }
 
 void TestUnpackHelperAndFinders()
 {
-    const ModHook* damage = game::FindModHook(10);
+    const ModHook* damage = bof3::FindModHook(10);
     Check(damage != nullptr);
     if (damage != nullptr)
     {
@@ -309,15 +309,15 @@ void TestUnpackHelperAndFinders()
         Check(UnpackProbe(*damage, buf, &count, -42, 22, -1));
         Check(count == 3U && buf[0] == -42 && buf[1] == 22 && buf[2] == -1);
     }
-    const ModHook* flags = game::FindModHook(224);
+    const ModHook* flags = bof3::FindModHook(224);
     Check(flags != nullptr);
     if (flags != nullptr)
     {
         std::array<std::int64_t, MOD_HOOK_MAX_ARGS> buf{};
         Check(!UnpackProbe(*flags, buf, nullptr, 0, 4));
     }
-    Check(game::FindModFix(0) != nullptr && game::FindModFix(99) == nullptr);
-    Check(game::FindModFeature(99) == nullptr);
+    Check(bof3::FindModFix(0) != nullptr && bof3::FindModFix(99) == nullptr);
+    Check(bof3::FindModFeature(99) == nullptr);
 
     ModHook synthetic{};
     synthetic.has_range = 1U;
@@ -325,21 +325,21 @@ void TestUnpackHelperAndFinders()
     synthetic.range_max = 500;
     synthetic.range_max_arg = 2;
     const std::array<std::int64_t, 2> short_args{99, 100};
-    const game::ModHookRange short_range = game::ResolveModHookRange(synthetic, short_args);
+    const bof3::ModHookRange short_range = bof3::ResolveModHookRange(synthetic, short_args);
     Check(short_range.low == 10 && short_range.high == 500);
     synthetic.range_max_arg = MOD_HOOK_MAX_ARGS + 1;
-    const game::ModHookRange oob_range = game::ResolveModHookRange(synthetic, short_args);
+    const bof3::ModHookRange oob_range = bof3::ResolveModHookRange(synthetic, short_args);
     Check(oob_range.low == 10 && oob_range.high == 500);
     synthetic.range_max_arg = 1;
-    const game::ModHookRange capped_range = game::ResolveModHookRange(synthetic, short_args);
+    const bof3::ModHookRange capped_range = bof3::ResolveModHookRange(synthetic, short_args);
     Check(capped_range.low == 10 && capped_range.high == 100);
     synthetic.has_range = 0U;
-    const game::ModHookRange unbounded = game::ResolveModHookRange(synthetic, short_args);
+    const bof3::ModHookRange unbounded = bof3::ResolveModHookRange(synthetic, short_args);
     Check(unbounded.low == std::numeric_limits<std::int64_t>::min() &&
           unbounded.high == std::numeric_limits<std::int64_t>::max());
 }
 
-void TestModApiValidation()
+void TestModAPIValidation()
 {
     const ModApi valid_api{
         .magic = MOD_ABI_MAGIC,
@@ -377,34 +377,34 @@ void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)
 {
     ModHost wrong = host;
     wrong.version = MOD_HOST_VERSION + 1U;
-    Check(!game::SetModHost(&wrong));
+    Check(!bof3::SetModHost(&wrong));
     ModHost bad_magic = host;
     bad_magic.magic = MOD_ABI_MAGIC ^ 1U;
     Check(ModHostValidate(&bad_magic, MOD_EDITION_ENHANCED) == MOD_STATUS_MAGIC_MISMATCH);
-    Check(!game::SetModHost(&bad_magic));
+    Check(!bof3::SetModHost(&bad_magic));
     ModHost zero_min = host;
     zero_min.min_abi_version = 0U;
     Check(ModHostValidate(&zero_min, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
-    Check(!game::SetModHost(&zero_min));
+    Check(!bof3::SetModHost(&zero_min));
     ModHost min_gt_ver = host;
     min_gt_ver.min_abi_version = min_gt_ver.version + 1U;
     Check(ModHostValidate(&min_gt_ver, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
-    Check(!game::SetModHost(&min_gt_ver));
+    Check(!bof3::SetModHost(&min_gt_ver));
     ModHost unknown_edition = host;
     unknown_edition.edition = MOD_EDITION_UNKNOWN;
     Check(ModHostValidate(&unknown_edition, MOD_EDITION_ENHANCED) == MOD_STATUS_EDITION_MISMATCH);
-    Check(!game::SetModHost(&unknown_edition));
+    Check(!bof3::SetModHost(&unknown_edition));
     ModHost wrong_edition = host;
     wrong_edition.edition = MOD_EDITION_CLASSIC;
     Check(ModHostValidate(&wrong_edition, MOD_EDITION_ENHANCED) == MOD_STATUS_EDITION_MISMATCH);
-    Check(!game::SetModHost(&wrong_edition));
+    Check(!bof3::SetModHost(&wrong_edition));
     ModHost truncated = host;
     truncated.size = sizeof(ModHost) - 1U;
     Check(ModHostValidate(&truncated, MOD_EDITION_ENHANCED) == MOD_STATUS_SIZE_MISMATCH);
-    Check(!game::SetModHost(&truncated));
+    Check(!bof3::SetModHost(&truncated));
     Check(ModHostValidate(nullptr, MOD_EDITION_ENHANCED) == MOD_STATUS_NULL_ARGUMENT);
-    TestModApiValidation();
-    Check(game::SetModHost(nullptr));
+    TestModAPIValidation();
+    Check(bof3::SetModHost(nullptr));
     Check(s_mod_value == nullptr && s_mod_event == nullptr && s_mod_funcs[0].callback == nullptr);
     r = {};
     r.answer = 5;
@@ -436,10 +436,10 @@ int main()
         .script_opcode = nullptr,
         .emi_load_entry = nullptr,
     };
-    Check(game::SetModHost(&host));
+    Check(bof3::SetModHost(&host));
     Check(s_mod_value != nullptr && s_mod_event != nullptr && s_mod_listener != nullptr);
-    Check(game::FindModHook(10) != nullptr && game::FindModHook(0) == nullptr);
-    Check(game::FindModFunc(0) != nullptr && game::FindModFix(0) != nullptr);
+    Check(bof3::FindModHook(10) != nullptr && bof3::FindModHook(0) == nullptr);
+    Check(bof3::FindModFunc(0) != nullptr && bof3::FindModFix(0) != nullptr);
     TestFilterReceivesTypedArgs(recorder);
     TestOutOfRangeIsRejected(recorder);
     TestDynamicRangeFromArg(recorder);

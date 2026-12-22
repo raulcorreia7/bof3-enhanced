@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace frontend
+namespace platform
 {
 
 struct TexWindowParams

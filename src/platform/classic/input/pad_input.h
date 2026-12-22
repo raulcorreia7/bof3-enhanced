@@ -13,7 +13,7 @@
 
 struct SDL_Gamepad;
 
-namespace classic_host
+namespace platform
 {
 
 [[nodiscard]] std::uint16_t PollDefaultKeyboard();
@@ -36,7 +36,7 @@ public:
 
     bool OpenConnected(bool log_events = false);
     void Close();
-    [[nodiscard]] bool HasId(std::uint32_t id) const noexcept;
+    [[nodiscard]] bool HasID(std::uint32_t id) const noexcept;
     SDL_Gamepad* Add(std::uint32_t id, bool log_events = false);
     bool Remove(std::uint32_t id, bool log_events = false);
 

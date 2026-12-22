@@ -8,7 +8,7 @@
 #include <span>
 #include <string_view>
 
-namespace engine::ui
+namespace ui
 {
 
 enum class NavKey : std::uint8_t
@@ -68,20 +68,20 @@ inline constexpr NavMask kNavDirections = static_cast<NavMask>(
     static_cast<unsigned>(Bit(NavKey::Left)) | static_cast<unsigned>(Bit(NavKey::Right)));
 
 // UI navigation uses its own stick curve so gameplay deadzones never affect menu feel.
-inline constexpr float kUiStickPressDeadzone = 0.50F;
-inline constexpr float kUiStickReleaseDeadzone = 0.32F;
-inline constexpr float kUiStickAxisDominance = 1.25F;
+inline constexpr float kUIStickPressDeadzone = 0.50F;
+inline constexpr float kUIStickReleaseDeadzone = 0.32F;
+inline constexpr float kUIStickAxisDominance = 1.25F;
 
 // First press fires immediately; these govern the hold before repeat and the repeat interval.
-inline constexpr float kUiRepeatDelayDigitalSec = 0.36F;
-inline constexpr float kUiRepeatDelayAnalogSec = 0.44F;
-inline constexpr float kUiRepeatIntervalDigitalSec = 0.14F;
-inline constexpr float kUiRepeatIntervalAnalogSec = 0.17F;
-inline constexpr float kUiRepeatMinIntervalSec = 0.09F;
-inline constexpr float kUiRepeatDecay = 0.86F;
+inline constexpr float kUIRepeatDelayDigitalSec = 0.36F;
+inline constexpr float kUIRepeatDelayAnalogSec = 0.44F;
+inline constexpr float kUIRepeatIntervalDigitalSec = 0.14F;
+inline constexpr float kUIRepeatIntervalAnalogSec = 0.17F;
+inline constexpr float kUIRepeatMinIntervalSec = 0.09F;
+inline constexpr float kUIRepeatDecay = 0.86F;
 // Held navigation during a view/dialog transition is buffered, then re-engaged
 // after this short debounce instead of being dropped until the key is released.
-inline constexpr float kUiTransitionBufferSec = 0.30F;
+inline constexpr float kUITransitionBufferSec = 0.30F;
 
 struct NavSample
 {

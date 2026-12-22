@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 struct ModPack
 {
@@ -48,7 +48,7 @@ struct ModPack
 
 inline constexpr std::size_t kMaxCatalogPacks = 256;
 inline constexpr std::size_t kArchiveLimit = 256UZ * 1024 * 1024;
-[[nodiscard]] bool ValidModId(std::string_view id) noexcept;
+[[nodiscard]] bool ValidModID(std::string_view id) noexcept;
 [[nodiscard]] bool ValidModLabel(std::string_view name) noexcept;
 [[nodiscard]] std::optional<ModPack> ReadModFile(const std::filesystem::path& path);
 

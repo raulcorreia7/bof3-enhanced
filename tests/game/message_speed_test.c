@@ -485,7 +485,7 @@ static int TestPerCharLevelLockAndQolHooks(void)
         CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT, CHAR_ID_GARR, CHAR_ID_TEEPO,
         CHAR_ID_REI,       CHAR_ID_MOMO,       CHAR_ID_PECO,
     };
-    const int kLevelUpFuncId = Rewards_CharApplyLevelUpsFuncId();
+    const int kLevelUpFuncID = Rewards_CharApplyLevelUpsFuncId();
     memset(&g_SaveData, 0, sizeof(g_SaveData));
     memset(&g_Game, 0, sizeof(g_Game));
     memset(&g_Battle, 0, sizeof(g_Battle));
@@ -506,12 +506,12 @@ static int TestPerCharLevelLockAndQolHooks(void)
         g_Game.members[0].chr.character_id = (u8)kPlayableIds[i];
         CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 0);
         CHECK(Filter(HOOK_LIMIT_EXP, 9999999) == (int64_t)(TestNextLevelExp(i) - 1U));
-        CHECK(CallLevelUpFunc(kLevelUpFuncId, i) == 1);
+        CHECK(CallLevelUpFunc(kLevelUpFuncID, i) == 1);
         const int unlocked = (i + 1) % 7;
         g_Game.members[0].chr.character_id = (u8)kPlayableIds[unlocked];
         CHECK(Filter(HOOK_EXP_RECIPIENT, 1, 0) == 1);
         CHECK(Filter(HOOK_LIMIT_EXP, 9999999) == 9999999);
-        CHECK(CallLevelUpFunc(kLevelUpFuncId, unlocked) == 0);
+        CHECK(CallLevelUpFunc(kLevelUpFuncID, unlocked) == 0);
     }
 
     // Max-level characters have no next level: lock must not cap their EXP to zero.

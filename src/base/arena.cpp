@@ -6,7 +6,7 @@
 namespace core::detail
 {
 
-std::uint64_t NextArenaOwnerId() noexcept
+std::uint64_t NextArenaOwnerID() noexcept
 {
     static std::atomic<std::uint64_t> s_next_owner_id{1U};
     std::uint64_t id = s_next_owner_id.fetch_add(1U, std::memory_order_relaxed);
