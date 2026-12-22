@@ -3837,6 +3837,73 @@ void CheckPacedLoopHighHzUnlockForSmoothModes()
     platform::SetMotionInterpolationAlpha(0.0F, false);
 }
 
+void CheckPacedLoopFastForwardSmoothAlpha(platform::NullHostVideo& video)
+{
+    // Multi-VBlank fast-forward (speed 2x/3x/4x) keeps Smooth fractional alpha active and leaves
+    // host-present skip cleanly toggleable.
+    for (const unsigned speed : {2U, 3U, 4U})
+    {
+        platform::PacedLoop ff_loop;
+        ff_loop.SetFrameLimit(core::kFrameLimitFps60);
+        platform::PacedPlan ff_plan = ff_loop.BeginTick(speed, false, true);
+        CHECK(ff_plan.vblanks == speed && ff_plan.present);
+        ff_plan.clock_plan.alpha = 0.41;
+        (void)ff_loop.EndTick(video, ff_plan, false, false);
+        CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.41F) < 0.05F);
+    }
+    CHECK(!platform::HostPresentSkipEnabled());
+    platform::SetHostPresentSkip(true);
+    CHECK(platform::HostPresentSkipEnabled());
+    platform::SetHostPresentSkip(false);
+    CHECK(!platform::HostPresentSkipEnabled());
+}
+
+void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
+{
+    platform::NullHostVideo video;
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Smooth));
+
+    // 60 Hz LCD: idle_present stays false, yet fractional interpolation stays active across
+    // jittered and vblanks == 2 catch-up ticks instead of dropping back to Standard mode.
+    platform::PacedLoop deck60;
+    deck60.SetFrameLimit(core::kFrameLimitFps60);
+    const platform::PacedPlan p60 = deck60.BeginTick(1U, false, true);
+    CHECK(!p60.idle_present && p60.present && p60.vblanks == 1U);
+    platform::PacedPlan catchup60 = p60;
+    catchup60.vblanks = 2U;
+    catchup60.clock_plan.alpha = 0.28;
+    (void)deck60.EndTick(video, catchup60, false, false);
+    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.28F) < 0.01F);
+
+    // 90 Hz OLED: idle_present is enabled on mid-VBlank ticks and skips gracefully when the next
+    // simulation VBlank is imminent or overdue so catch-up is never starved.
+    platform::PacedLoop deck90;
+    deck90.SetFrameLimit(core::kFrameLimitFps90);
+    const platform::PacedPlan first90 = deck90.BeginTick(1U, false, true);
+    CHECK(first90.idle_present && first90.present && first90.present_interval_ns == 11'111'111);
+    platform::PacedPlan mid90 = first90;
+    mid90.vblanks = 0U;
+    mid90.clock_plan.alpha = 0.64;
+    (void)deck90.EndTick(video, mid90, false, false);
+    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.64F) < 0.05F);
+
+    deck90.ResetClock();
+    const platform::PacedPlan fresh_idle90 = deck90.BeginTick(1U, false, true);
+    CHECK(fresh_idle90.vblanks == 0U && fresh_idle90.clock_plan.time_to_next_tick_ns > 10'000'000);
+    platform::PacedPlan overdue90 = fresh_idle90;
+    overdue90.vblanks = 0U;
+    overdue90.present = false;
+    overdue90.slept = true;
+    overdue90.clock_plan.time_to_next_tick_ns = 0;
+    const platform::PacedTickTiming t_skip = deck90.EndTick(video, overdue90, false, false);
+    CHECK(!t_skip.presented && t_skip.pace_ms < 2.0F);
+
+    CheckPacedLoopFastForwardSmoothAlpha(video);
+    platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
+    platform::SetMotionInterpolationAlpha(0.0F, false);
+}
+
 void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
 {
     // Decoupled render presents at explicit 120/240 Hz even with Motion Smoothing Off or Standard,
@@ -4178,6 +4245,7 @@ void TestOptions()
     CheckPacedLoopExplicitRateNoSpinAndPresentTiming();
     CheckPacedLoopClearsMotionAlphaWithoutIdlePresent();
     CheckPacedLoopHighHzUnlockForSmoothModes();
+    CheckPacedLoopSteamDeck60HzAnd90HzPacing();
     CheckPacedLoopDecoupledRender();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();

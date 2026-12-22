@@ -544,6 +544,8 @@ struct FieldMotion
     // Each camera update prepares packets for the next page flip.
     std::uint64_t draw_tick = 0;
     std::uint64_t queued_tick = 0;
+    std::uint64_t last_draw_stride = 2U;
+    std::uint64_t last_stride_draw_tick = 0U;
     psx::FieldCameraSnapshot queued_camera{};
     psx::FieldCameraSnapshot prev_camera{};
     psx::FieldCameraSnapshot cur_camera{};
@@ -1027,6 +1029,9 @@ struct GPUMotionState
     int motion_interpolation_mode = 0;
     bool replay_world_layer = false;
     bool replay_dirty = false;
+    bool host_skip_render = false;
+    bool host_skip_dirty = false;
+    unsigned host_skip_readback_guard = 0U;
     platform::gfx::detail::FieldMotion motion;
     platform::gfx::detail::CFrameReplayLog frame_replay;
 };

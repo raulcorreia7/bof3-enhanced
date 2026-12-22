@@ -430,6 +430,8 @@ void SetMotionInterpolationMode(int mode);
 [[nodiscard]] int MotionInterpolationModeValue() noexcept;
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
+void SetHostPresentSkip(bool skip) noexcept;
+[[nodiscard]] bool HostPresentSkipEnabled() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous,

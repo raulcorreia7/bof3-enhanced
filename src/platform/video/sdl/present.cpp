@@ -481,6 +481,21 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
     RenderSwapchainOverlay(cmd, swapchain);
 }
 
+void ReplaySkippedHostFrame()
+{
+    auto& gpu = ActiveGPU();
+    if (!gpu.motion_state.host_skip_dirty)
+    {
+        return;
+    }
+    const bool saved_tracking = gpu.motion_state.motion.tracking;
+    const bool saved_rendering = gpu.motion_state.motion.rendering;
+    gpu.motion_state.host_skip_dirty = false;
+    ReplayRecordedFrames();
+    gpu.motion_state.motion.tracking = saved_tracking;
+    gpu.motion_state.motion.rendering = saved_rendering;
+}
+
 SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
                                     PresentMode mode = PresentMode::Running)
 {
@@ -509,6 +524,10 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
         {
             ReplayRecordedFrames();
         }
+    }
+    else if (mode == PresentMode::Running)
+    {
+        ReplaySkippedHostFrame();
     }
     return (need_rgb24 && ActiveGPU().disp_on && ActiveGPU().display_rgb24 &&
             !ActiveGPU().present.debug_show_vram)
