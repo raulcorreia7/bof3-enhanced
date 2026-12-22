@@ -313,6 +313,29 @@ void OpenDialog(MenuState& st, std::string text, std::function<void()> run,
     EmitSfx(sfx_out, runtime::SkinSfxID::Open);
 }
 
+Result RunRowAction(Row& r, MenuState& st, runtime::SkinSfxID* sfx_out)
+{
+    if (!r.run)
+    {
+        return Result::None;
+    }
+    if (!r.confirm.empty())
+    {
+        OpenDialog(st, r.confirm, r.run, sfx_out);
+        return Result::None;
+    }
+    if (r.kind == Row::Kind::Link)
+    {
+        st.CurrentFrame().focus_key = std::string(r.StableID());
+    }
+    // Acknowledge the press before running actions that may rebuild the page,
+    // close the menu, or wait on a backend operation.
+    EmitSfx(sfx_out,
+            r.kind == Row::Kind::Link ? runtime::SkinSfxID::Open : runtime::SkinSfxID::Confirm);
+    r.run();
+    return Result::Changed;
+}
+
 Result ActivateRow(Row& r, int row_index, MenuState& st, runtime::SkinSfxID* sfx_out)
 {
     if (!r.enabled)
@@ -334,30 +357,11 @@ Result ActivateRow(Row& r, int row_index, MenuState& st, runtime::SkinSfxID* sfx
     }
     if (r.IsToggle() && r.get && r.set)
     {
-        const int cur = r.get();
-        r.set(cur == 0 ? 1 : 0);
+        r.set(r.get() == 0 ? 1 : 0);
         EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return Result::Changed;
     }
-    if (r.kind == Row::Kind::Value)
-    {
-        return Result::None;
-    }
-    if (!r.run)
-    {
-        return Result::None;
-    }
-    if (!r.confirm.empty())
-    {
-        OpenDialog(st, r.confirm, r.run, sfx_out);
-        return Result::None;
-    }
-    // Acknowledge the press before running actions that may rebuild the page,
-    // close the menu, or wait on a backend operation.
-    EmitSfx(sfx_out,
-            r.kind == Row::Kind::Link ? runtime::SkinSfxID::Open : runtime::SkinSfxID::Confirm);
-    r.run();
-    return Result::Changed;
+    return r.kind == Row::Kind::Value ? Result::None : RunRowAction(r, st, sfx_out);
 }
 
 Result AdjustRow(Row& r, int dir, runtime::SkinSfxID* sfx_out, int mult = 1)
@@ -1156,7 +1160,8 @@ void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st
     const float rail_w = std::min(label_w + rail_pad, lay.panel.W() * kGameMetrics.rail_max_frac);
     const float emblem_h = ui_theme.emblem.front() == 0 ? 0.0F : f * kEmblemHeight;
     const float tabs_h = (tab_units * f) + emblem_h;
-    const bool has_sub_header = model.in_subpage && !model.sub_title.empty();
+    const bool has_sub_header =
+        model.in_subpage && (!model.sub_title.empty() || !model.sub_breadcrumb.empty());
     const float sub_header_h = has_sub_header ? f * kGameMetrics.header_h : 0.0F;
     const float rows_h = MenuRowsHeight(ActiveRows(model, st), f, true) + sub_header_h;
     const bool grid_layout = model.in_subpage && model.page_layout == PageLayoutKind::Grid;
@@ -1369,33 +1374,36 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, int index, 
     return b;
 }
 
-void LayoutGrid(Layout& lay, const GridModel& grid)
+void LayoutGrid(Layout& lay, const GridModel& grid, bool has_sub_header, bool game_style)
 {
     const float f = lay.font;
+    const float header_off = has_sub_header ? (f * MetricsFor(game_style).header_h) : 0.0F;
+    const Rect area{lay.list.x0, lay.list.y0 + header_off, lay.list.x1, lay.list.y1};
+    lay.row_area = area;
     const float gap = f * kGridGapFrac;
     const float bar_h = f * kGridBarHeightFrac;
     const std::size_t action_count = grid.actions.size();
     lay.grid_action_btns.clear();
     if (action_count > 0U)
     {
-        const float btn_w = (lay.list.W() - (gap * static_cast<float>(action_count - 1U))) /
+        const float btn_w = (area.W() - (gap * static_cast<float>(action_count - 1U))) /
                             static_cast<float>(action_count);
         lay.grid_action_btns.reserve(action_count);
         for (std::size_t i = 0U; i < action_count; ++i)
         {
-            const float x = lay.list.x0 + (static_cast<float>(i) * (btn_w + gap));
-            lay.grid_action_btns.push_back({x, lay.list.y0, x + btn_w, lay.list.y0 + bar_h});
+            const float x = area.x0 + (static_cast<float>(i) * (btn_w + gap));
+            lay.grid_action_btns.push_back({x, area.y0, x + btn_w, area.y0 + bar_h});
         }
     }
-    const float grid_y0 = lay.list.y0 + (action_count > 0U ? (bar_h + gap) : 0.0F);
+    const float grid_y0 = area.y0 + (action_count > 0U ? (bar_h + gap) : 0.0F);
     const int columns = std::max(1, grid.columns);
     const std::size_t card_count = grid.cards.size();
     const int row_count =
         card_count == 0U ? 1 : (static_cast<int>(card_count) + columns - 1) / columns;
     const float cell_w =
-        (lay.list.W() - (gap * static_cast<float>(columns - 1))) / static_cast<float>(columns);
+        (area.W() - (gap * static_cast<float>(columns - 1))) / static_cast<float>(columns);
     const float cell_h =
-        (std::max(1.0F, lay.list.y1 - grid_y0) - (gap * static_cast<float>(row_count - 1))) /
+        (std::max(1.0F, area.y1 - grid_y0) - (gap * static_cast<float>(row_count - 1))) /
         static_cast<float>(std::max(1, row_count));
     lay.grid_cards.clear();
     lay.grid_cards.reserve(card_count);
@@ -1403,7 +1411,7 @@ void LayoutGrid(Layout& lay, const GridModel& grid)
     {
         const int col = static_cast<int>(idx) % columns;
         const int row = static_cast<int>(idx) / columns;
-        const float x = lay.list.x0 + (static_cast<float>(col) * (cell_w + gap));
+        const float x = area.x0 + (static_cast<float>(col) * (cell_w + gap));
         const float y = grid_y0 + (static_cast<float>(row) * (cell_h + gap));
         lay.grid_cards.push_back({x, y, x + cell_w, y + cell_h});
     }
@@ -1565,7 +1573,21 @@ struct MenuFocus
     const char* confirm = nullptr;
     const char* secondary = nullptr;
     bool adjustable = false;
+    bool numeric_slider = false;
 };
+
+const char* ValueBrowseConfirmLabel(const Row& row) noexcept
+{
+    if (row.toggle)
+    {
+        return "Toggle";
+    }
+    if (row.slider && row.options.empty())
+    {
+        return "Adjust";
+    }
+    return row.options.empty() ? "Edit" : "Choose";
+}
 
 MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
 {
@@ -1577,6 +1599,23 @@ MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
         core::Clamp(st.grid_action, 0, static_cast<int>(model.grid.actions.size()) - 1));
     const GridAction& entry = model.grid.actions[action];
     return {entry.help, entry.label.empty() ? nullptr : entry.label.c_str()};
+}
+
+const char* RowConfirmLabel(const Row& row, bool editing) noexcept
+{
+    if (row.kind == Row::Kind::Value)
+    {
+        return editing ? "Done" : ValueBrowseConfirmLabel(row);
+    }
+    if (row.kind == Row::Kind::Expander)
+    {
+        return row.expanded ? "Collapse" : "Expand";
+    }
+    if (row.id == "action:search")
+    {
+        return "Search";
+    }
+    return row.IsLink() ? "Open" : "Select";
 }
 
 MenuFocus DescribeRowFocus(const Model& model, const MenuState& st)
@@ -1594,12 +1633,9 @@ MenuFocus DescribeRowFocus(const Model& model, const MenuState& st)
     }
     const char* sec =
         (row.secondary_run && !row.secondary_label.empty()) ? row.secondary_label.c_str() : nullptr;
-    if (row.kind == Row::Kind::Value)
-    {
-        const bool editing = st.IsEditingRow(focus);
-        return {row.help, editing ? "Done" : "Select", sec, editing};
-    }
-    return {row.help, row.IsLink() ? "Open" : "Select", sec, false};
+    const bool editing = row.kind == Row::Kind::Value && st.IsEditingRow(focus);
+    const bool slider = row.kind == Row::Kind::Value && row.slider && row.options.empty();
+    return {row.help, RowConfirmLabel(row, editing), sec, editing, slider};
 }
 
 MenuFocus DescribeFocus(const Model& model, const MenuState& st)
@@ -1988,6 +2024,22 @@ void DrawSubViewTitle(const DrawCtx& ctx, const Layout& lay, std::string_view ti
     const Rect header_rect{lay.list.x0, lay.list.y0, lay.list.x1, lay.row_area.y0};
     DrawSectionHeader(ctx.canvas, header_rect, title, hdr_f, ctx.font * kRowInnerPadFrac, ctx.alpha,
                       ctx.theme, false, false);
+    ctx.canvas.Note(ProbeKind::Label, "subpage-breadcrumb", header_rect);
+}
+
+void DrawSubpageHeader(const DrawCtx& ctx, const Layout& lay, const Model& model)
+{
+    if (!model.in_subpage)
+    {
+        return;
+    }
+    constexpr std::size_t kBreadcrumbBufSize = 256U;
+    std::array<char, kBreadcrumbBufSize> buf{};
+    const std::string_view heading = FormatSubpageBreadcrumb(model, buf);
+    if (!heading.empty())
+    {
+        DrawSubViewTitle(ctx, lay, heading, ctx.theme.HasGameStyle());
+    }
 }
 
 void DrawClippedRow(const DrawCtx& ctx, const RowBox& b, const Row& row, bool focused, bool hovered,
@@ -2009,12 +2061,9 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     const std::span<const Row> rows = ActiveRows(model, st);
     const bool is_sub = model.in_subpage && model.page_layout != PageLayoutKind::Grid;
     const bool gs = ctx.theme.HasGameStyle();
-    if (is_sub && !model.sub_title.empty())
+    if (is_sub)
     {
-        const std::string heading = model.sub_breadcrumb.empty()
-                                        ? model.sub_title
-                                        : (model.sub_breadcrumb + " > " + model.sub_title);
-        DrawSubViewTitle(ctx, lay, heading, gs);
+        DrawSubpageHeader(ctx, lay, model);
     }
     ctx.canvas.PushClipRect(lay.row_area, true);
     const int focused_index = ActiveFocusIndex(model, st);
@@ -2060,6 +2109,7 @@ void DrawGridCard(const DrawCtx& ctx, const Rect& card, const GridCard& item, bo
 
 void DrawGrid(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st)
 {
+    DrawSubpageHeader(ctx, lay, model);
     const bool gs = ctx.theme.HasGameStyle();
     for (std::size_t i = 0U; i < lay.grid_action_btns.size() && i < model.grid.actions.size(); ++i)
     {
@@ -2173,8 +2223,6 @@ Rect ResolveFocusedRect(const Layout& lay, const Model& model, const MenuState& 
     return {};
 }
 
-constexpr std::size_t kMaxFooterHints = 6U;
-
 bool EditingNumericSlider(const Model& model, const MenuState& st) noexcept
 {
     if (!st.IsEditing())
@@ -2190,7 +2238,26 @@ bool EditingNumericSlider(const Model& model, const MenuState& st) noexcept
     return row.slider && row.options.empty();
 }
 
-std::size_t SetModalFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, const Model& model,
+std::size_t SetEditingFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints,
+                                  const Model& model, const MenuState& st, Device device)
+{
+    const auto& [select, back, move, tabs, change] = kMenuHints;
+    std::size_t count = 0U;
+    hints[count++] = {.label = "Done", .nav = select.nav};
+    hints[count++] = change;
+    if (EditingNumericSlider(model, st))
+    {
+        hints[count++] =
+            device == Device::Keyboard
+                ? HintSpec{.label = "Coarse", .literal = "Shift"}
+                : HintSpec{.label = "Coarse", .nav = {NavKey::CoarsePrev, NavKey::CoarseNext}};
+        hints[count++] = HintSpec{.label = "Accelerate", .literal = "Hold"};
+    }
+    hints[count++] = {.label = "Cancel", .nav = back.nav};
+    return count;
+}
+
+std::size_t SetModalFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, const Model& model,
                                 const MenuFocus& focus, const MenuState& st, Device device)
 {
     const auto& [select, back, move, tabs, change] = kMenuHints;
@@ -2204,23 +2271,15 @@ std::size_t SetModalFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, co
     if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
         std::ranges::copy(kGridHints, hints.begin());
-        hints.front().label = focus.confirm;
+        if (focus.confirm != nullptr)
+        {
+            hints.front().label = focus.confirm;
+        }
         return kGridHints.size();
     }
     if (st.IsEditing())
     {
-        std::size_t count = 0U;
-        hints[count++] = {.label = "Done", .nav = select.nav};
-        hints[count++] = change;
-        if (EditingNumericSlider(model, st))
-        {
-            hints[count++] =
-                device == Device::Keyboard
-                    ? HintSpec{.label = "Coarse", .literal = "Shift"}
-                    : HintSpec{.label = "Coarse", .nav = {NavKey::CoarsePrev, NavKey::CoarseNext}};
-        }
-        hints[count++] = {.label = "Cancel", .nav = back.nav};
-        return count;
+        return SetEditingFooterHints(hints, model, st, device);
     }
     if (model.in_subpage && model.page_layout == PageLayoutKind::Search && st.search_typing)
     {
@@ -2231,7 +2290,7 @@ std::size_t SetModalFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, co
     return 0U;
 }
 
-std::size_t SetMenuFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, const Model& model,
+std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, const Model& model,
                                const MenuFocus& focus, const MenuState& st, Device device)
 {
     if (const std::size_t modal = SetModalFooterHints(hints, model, focus, st, device); modal != 0U)
@@ -2263,11 +2322,11 @@ std::size_t SetMenuFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, con
     }
     const HintSpec tab_hint =
         device == Device::Keyboard ? HintSpec{.label = "Tabs", .literal = "Tab"} : tabs;
-    if (count < kMaxFooterHints)
+    if (count < kMaxMenuFooterHints)
     {
         hints[count++] = tab_hint;
     }
-    if (model.open_search && count < kMaxFooterHints)
+    if (model.open_search && count < kMaxMenuFooterHints)
     {
         hints[count++] = kSearchHint;
     }
@@ -2277,28 +2336,27 @@ std::size_t SetMenuFooterHints(std::array<HintSpec, kMaxFooterHints>& hints, con
 void LocalizeFooterHints(const DrawCtx& ctx, std::span<HintSpec> hints)
 {
     static constexpr auto kLabels = std::to_array<std::pair<std::string_view, std::string_view>>({
-        {"Select", "menu.hint.select"},
-        {"Back", "menu.hint.back"},
-        {"Move", "menu.hint.move"},
-        {"Tabs", "menu.hint.tabs"},
-        {"Change", "menu.hint.change"},
-        {"Open", "menu.hint.open"},
-        {"Done", "menu.hint.done"},
-        {"Adjust", "menu.hint.adjust"},
-        {"Browse", "menu.hint.browse"},
-        {"Cancel", "menu.hint.cancel"},
-        {"Confirm", "menu.hint.confirm"},
-        {"Load", "menu.hint.load"},
-        {"Save", "menu.hint.save"},
-        {"Delete", "menu.hint.delete"},
-        {"Action", "menu.hint.action"},
-        {"Load/Save", "menu.hint.load_save"},
-        {"Search", "menu.hint.search"},
+        {"Select", "menu.hint.select"},       {"Toggle", "menu.hint.toggle"},
+        {"Choose", "menu.hint.choose"},       {"Edit", "menu.hint.edit"},
+        {"Expand", "menu.hint.expand"},       {"Collapse", "menu.hint.collapse"},
+        {"Coarse", "menu.hint.coarse"},       {"Accelerate", "menu.hint.accelerate"},
+        {"Back", "menu.hint.back"},           {"Move", "menu.hint.move"},
+        {"Tabs", "menu.hint.tabs"},           {"Change", "menu.hint.change"},
+        {"Open", "menu.hint.open"},           {"Done", "menu.hint.done"},
+        {"Adjust", "menu.hint.adjust"},       {"Browse", "menu.hint.browse"},
+        {"Cancel", "menu.hint.cancel"},       {"Confirm", "menu.hint.confirm"},
+        {"Load", "menu.hint.load"},           {"Save", "menu.hint.save"},
+        {"Delete", "menu.hint.delete"},       {"Action", "menu.hint.action"},
+        {"Load/Save", "menu.hint.load_save"}, {"Search", "menu.hint.search"},
         {"Unbind", "menu.hint.unbind"},
     });
     const std::span labels(kLabels);
     for (auto& hint : hints)
     {
+        if (hint.label == nullptr)
+        {
+            continue;
+        }
         const auto found =
             std::ranges::find(labels, hint.label, &decltype(kLabels)::value_type::first);
         if (found != labels.end())
@@ -2311,7 +2369,7 @@ void LocalizeFooterHints(const DrawCtx& ctx, std::span<HintSpec> hints)
 void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, const MenuState& st,
                     Device device, const Keybindings& bindings)
 {
-    std::array<HintSpec, kMaxFooterHints> hints{};
+    std::array<HintSpec, kMaxMenuFooterHints> hints{};
     const std::size_t count = SetMenuFooterHints(hints, model, ctx.focus, st, device);
     LocalizeFooterHints(ctx, std::span(hints).first(count));
     const bool gs = ctx.theme.HasGameStyle();
@@ -2355,6 +2413,40 @@ MenuInteraction MenuInteractionOf(const Model& model, const MenuState& st) noexc
     return MenuInteraction::Rows;
 }
 
+std::string_view FormatSubpageBreadcrumb(const Model& model, std::span<char> buf) noexcept
+{
+    constexpr std::string_view kSep = " > ";
+    if (buf.empty())
+    {
+        return {};
+    }
+    if (model.sub_breadcrumb.empty())
+    {
+        return model.sub_title;
+    }
+    if (model.sub_title.empty())
+    {
+        return model.sub_breadcrumb;
+    }
+    std::size_t out = 0U;
+    auto append = [&](std::string_view part)
+    {
+        const std::size_t copy_n = std::min(part.size(), buf.size() - out);
+        std::ranges::copy_n(part.data(), static_cast<std::ptrdiff_t>(copy_n), buf.data() + out);
+        out += copy_n;
+    };
+    append(model.sub_breadcrumb);
+    append(kSep);
+    append(model.sub_title);
+    return {buf.data(), out};
+}
+
+std::size_t BuildFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, const Model& model,
+                             const MenuState& st, Device device)
+{
+    return SetMenuFooterHints(hints, model, DescribeFocus(model, st), st, device);
+}
+
 std::string Row::ValueText(int v) const
 {
     if (!options.empty())
@@ -2374,13 +2466,14 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
     {
         lay.back = lay.tabs.front();
     }
+    const bool has_sub_hdr =
+        model.in_subpage && (!model.sub_title.empty() || !model.sub_breadcrumb.empty());
     if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
-        LayoutGrid(lay, model.grid);
+        LayoutGrid(lay, model.grid, has_sub_hdr, ui_theme.HasGameStyle());
     }
     else
     {
-        const bool has_sub_hdr = model.in_subpage && !model.sub_title.empty();
         LayoutRows(c, ActiveRows(model, st), ActiveMenuScroll(model, st), lay, has_sub_hdr,
                    ui_theme);
     }
@@ -2467,13 +2560,7 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     }
     else if (model.in_subpage && model.page_layout == PageLayoutKind::Custom && model.custom_draw)
     {
-        if (!model.sub_title.empty())
-        {
-            const std::string heading = model.sub_breadcrumb.empty()
-                                            ? model.sub_title
-                                            : (model.sub_breadcrumb + " > " + model.sub_title);
-            DrawSubViewTitle(ctx, lay, heading, ctx.theme.HasGameStyle());
-        }
+        DrawSubpageHeader(ctx, lay, model);
         model.custom_draw(ctx.canvas, lay.row_area, ctx.theme);
     }
     else
