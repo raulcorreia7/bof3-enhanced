@@ -93,6 +93,54 @@ struct Paint
     int clut;
 };
 
+struct PrimHeader
+{
+    Word code;
+    bool line;
+    bool rect;
+    bool shaded;
+    bool textured;
+    unsigned line_count;
+    unsigned vertices;
+    unsigned words;
+    Paint paint;
+};
+
+unsigned PrimVertexCount(bool rect, bool line, unsigned line_count, Word code) noexcept
+{
+    if (rect)
+    {
+        return 1U;
+    }
+    if (line)
+    {
+        return std::max(2U, line_count);
+    }
+    return (code & 8U) != 0U ? 4U : 3U;
+}
+
+PrimHeader DecodePrimHeader(Word command, bool dither_enabled) noexcept
+{
+    const Word code = command >> 24U;
+    const bool line = (code & 0x60U) == 0x40U;
+    const bool rect = (code & 0x60U) == 0x60U;
+    const bool shaded = !rect && (code & 16U) != 0U;
+    const bool textured = !line && (code & 4U) != 0U;
+    const bool raw = textured && (code & 1U) != 0U;
+    const auto line_count = ((code >> 2U) & 3U) + 1U;
+    const auto vertices = PrimVertexCount(rect, line, line_count, code);
+    const auto words = 1U + vertices + (textured ? vertices : 0U) + (shaded ? vertices - 1U : 0U);
+    const bool dither = dither_enabled && !rect && !raw && (line || textured || shaded);
+    const Paint paint{textured, raw, (code & 2U) != 0U, dither, shaded, 0};
+    return {code, line, rect, shaded, textured, line_count, vertices, words, paint};
+}
+
+bool IsEffectiveRawTriangle(const Paint& paint, const Vertex& a) noexcept
+{
+    return paint.raw || (!paint.shaded && !paint.dither && a.attributes[0] == kNeutralTint &&
+                         a.attributes[1] == kNeutralTint && a.attributes[2] == kNeutralTint);
+}
+
 struct Plane
 {
     std::int64_t base;
@@ -744,6 +792,52 @@ void DrawFlatOpaqueTexturedSpan(Pixel* dst_row, int start, int end, const Raster
     ActiveSimdKernels().shade_flat(dst_row + start, texels.data(), count, r, g, b, st.set_mask);
 }
 
+template <bool Raw, bool Semi, bool Dither, bool Shaded>
+inline void PlotTexturedPixel(Pixel& dest, Pixel texel, int x, const int* dither_row,
+                              const RasterState& st, std::int64_t r_cur, std::int64_t g_cur,
+                              std::int64_t b_cur) noexcept
+{
+    if (texel == 0)
+    {
+        return;
+    }
+    const int cr = Shaded ? static_cast<int>(r_cur >> kFracBits) : static_cast<int>(r_cur);
+    const int cg = Shaded ? static_cast<int>(g_cur >> kFracBits) : static_cast<int>(g_cur);
+    const int cb = Shaded ? static_cast<int>(b_cur >> kFracBits) : static_cast<int>(b_cur);
+    const int d = Dither ? dither_row[x & kDitherMask] : 0;
+    ShadeAndStoreTexel<Raw, Semi, Dither>(dest, texel, cr, cg, cb, d, st);
+}
+
+template <int Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
+void DrawTexturedSpanConstantV(Pixel* dst_row, int start, int end, const int* dither_row,
+                               const RasterState& st, std::int64_t r_cur, std::int64_t r_dx,
+                               std::int64_t g_cur, std::int64_t g_dx, std::int64_t b_cur,
+                               std::int64_t b_dx, std::int64_t u_cur, std::int64_t u_dx,
+                               std::int64_t v_cur) noexcept
+{
+    const int check = st.check_mask;
+    const int v = (static_cast<int>(v_cur >> kFracBits) & st.keep_v) | st.set_v;
+    const Pixel* tex_row = st.vram + (static_cast<std::size_t>((st.page_y + v) & kYMask) * kWidth);
+    for (int x = start; x <= end; ++x)
+    {
+        Pixel& dest = dst_row[x];
+        if (check == 0 || (dest & check) == 0)
+        {
+            const Pixel texel =
+                SampleTexelRow<Depth>(st, tex_row, static_cast<int>(u_cur >> kFracBits));
+            PlotTexturedPixel<Raw, Semi, Dither, Shaded>(dest, texel, x, dither_row, st, r_cur,
+                                                         g_cur, b_cur);
+        }
+        u_cur += u_dx;
+        if constexpr (Shaded)
+        {
+            r_cur += r_dx;
+            g_cur += g_dx;
+            b_cur += b_dx;
+        }
+    }
+}
+
 template <int Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
 void DrawTexturedSpan(Pixel* dst_row, int start, int end, const int* dither_row,
                       const RasterState& st, std::int64_t r_cur, std::int64_t r_dx,
@@ -751,46 +845,20 @@ void DrawTexturedSpan(Pixel* dst_row, int start, int end, const int* dither_row,
                       std::int64_t u_cur, std::int64_t u_dx, std::int64_t v_cur,
                       std::int64_t v_dx) noexcept
 {
-    const int check = st.check_mask;
-    const int flat_r = static_cast<int>(r_cur);
-    const int flat_g = static_cast<int>(g_cur);
-    const int flat_b = static_cast<int>(b_cur);
     if (v_dx == 0)
     {
-        const int v = (static_cast<int>(v_cur >> kFracBits) & st.keep_v) | st.set_v;
-        const Pixel* tex_row =
-            st.vram + (static_cast<std::size_t>((st.page_y + v) & kYMask) * kWidth);
-        for (int x = start; x <= end; ++x)
-        {
-            Pixel& dest = dst_row[x];
-            if (check == 0 || (dest & check) == 0)
-            {
-                const Pixel texel =
-                    SampleTexelRow<Depth>(st, tex_row, static_cast<int>(u_cur >> kFracBits));
-                if (texel != 0)
-                {
-                    const int cr = Shaded ? static_cast<int>(r_cur >> kFracBits) : flat_r;
-                    const int cg = Shaded ? static_cast<int>(g_cur >> kFracBits) : flat_g;
-                    const int cb = Shaded ? static_cast<int>(b_cur >> kFracBits) : flat_b;
-                    const int d = Dither ? dither_row[x & kDitherMask] : 0;
-                    ShadeAndStoreTexel<Raw, Semi, Dither>(dest, texel, cr, cg, cb, d, st);
-                }
-            }
-            u_cur += u_dx;
-            if constexpr (Shaded)
-            {
-                r_cur += r_dx;
-                g_cur += g_dx;
-                b_cur += b_dx;
-            }
-        }
+        DrawTexturedSpanConstantV<Depth, Raw, Semi, Dither, Shaded>(
+            dst_row, start, end, dither_row, st, r_cur, r_dx, g_cur, g_dx, b_cur, b_dx, u_cur, u_dx,
+            v_cur);
         return;
     }
+    const int check = st.check_mask;
     if constexpr (!Raw && !Semi && !Dither && !Shaded)
     {
         if (check == 0)
         {
-            DrawFlatOpaqueTexturedSpan<Depth>(dst_row, start, end, st, flat_r, flat_g, flat_b,
+            DrawFlatOpaqueTexturedSpan<Depth>(dst_row, start, end, st, static_cast<int>(r_cur),
+                                              static_cast<int>(g_cur), static_cast<int>(b_cur),
                                               u_cur, u_dx, v_cur, v_dx);
             return;
         }
@@ -802,14 +870,8 @@ void DrawTexturedSpan(Pixel* dst_row, int start, int end, const int* dither_row,
         {
             const Pixel texel = SampleTexel<Depth>(st, static_cast<int>(u_cur >> kFracBits),
                                                    static_cast<int>(v_cur >> kFracBits));
-            if (texel != 0)
-            {
-                const int cr = Shaded ? static_cast<int>(r_cur >> kFracBits) : flat_r;
-                const int cg = Shaded ? static_cast<int>(g_cur >> kFracBits) : flat_g;
-                const int cb = Shaded ? static_cast<int>(b_cur >> kFracBits) : flat_b;
-                const int d = Dither ? dither_row[x & kDitherMask] : 0;
-                ShadeAndStoreTexel<Raw, Semi, Dither>(dest, texel, cr, cg, cb, d, st);
-            }
+            PlotTexturedPixel<Raw, Semi, Dither, Shaded>(dest, texel, x, dither_row, st, r_cur,
+                                                         g_cur, b_cur);
         }
         u_cur += u_dx;
         v_cur += v_dx;
@@ -881,6 +943,50 @@ void DrawTexturedRectRow(Pixel* dst_row, int x0, int x1, const Pixel* tex_row, i
         {
             ShadeAndStoreTexel<Raw, Semi, false>(dest, texel, cr, cg, cb, 0, st);
         }
+    }
+}
+
+template <int Depth>
+void DrawTexturedRectRowDispatch(Pixel* dst_row, int x0, int x1, const Pixel* tex_row, int u0,
+                                 int du, int cr, int cg, int cb, bool effective_raw, bool semi,
+                                 const RasterState& st) noexcept
+{
+    const unsigned key = (effective_raw ? 2U : 0U) | (semi ? 1U : 0U);
+    switch (key)
+    {
+    case 0U:
+        DrawTexturedRectRow<Depth, false, false>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb, st);
+        break;
+    case 1U:
+        DrawTexturedRectRow<Depth, false, true>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb, st);
+        break;
+    case 2U:
+        DrawTexturedRectRow<Depth, true, false>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb, st);
+        break;
+    default:
+        DrawTexturedRectRow<Depth, true, true>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb, st);
+        break;
+    }
+}
+
+void DrawTexturedRectRowByDepth(Pixel* dst_row, int x0, int x1, const Pixel* tex_row, int u0,
+                                int du, int cr, int cg, int cb, bool effective_raw, bool semi,
+                                const RasterState& st) noexcept
+{
+    if (st.depth == kDepth4)
+    {
+        DrawTexturedRectRowDispatch<kDepth4>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb,
+                                             effective_raw, semi, st);
+    }
+    else if (st.depth == kDepth8)
+    {
+        DrawTexturedRectRowDispatch<kDepth8>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb,
+                                             effective_raw, semi, st);
+    }
+    else
+    {
+        DrawTexturedRectRowDispatch<kDepth16>(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb,
+                                              effective_raw, semi, st);
     }
 }
 
@@ -965,8 +1071,22 @@ private:
     RasterState MakeRasterState(int clut) const noexcept;
     void PlotLinePixel(int x, int y, const Attributes& attr, const Paint& paint,
                        const RasterState& st) noexcept;
+    void FillUntexturedRect(int x0, int x1, int y0, int y1, const Attributes& attr, bool semi,
+                            const RasterState& st) noexcept;
+    void DrawTexturedRect(const Vertex& a, int x0, int x1, int y0, int y1, const Paint& paint,
+                          const RasterState& st) noexcept;
     void Rect(Vertex a, int w, int h, const Paint& paint);
     void Triangle(Vertex a, Vertex b, Vertex c, const Paint& paint);
+    void DispatchTexturedTriangle(const Vertex& a, const Vertex& b, const Vertex& c, int area,
+                                  int y0, int y1, int left, int right, const Paint& paint,
+                                  const RasterState& st);
+    void DispatchUntexturedTriangle(const Vertex& a, const Vertex& b, const Vertex& c, int area,
+                                    int y0, int y1, int left, int right, const Paint& paint,
+                                    const RasterState& st);
+    template <int Depth>
+    void DispatchModulatedTexturedTriangle(const Vertex& a, const Vertex& b, const Vertex& c,
+                                           int area, int y0, int y1, int left, int right,
+                                           const Paint& paint, const RasterState& st);
     template <int Depth>
     void TriangleTexturedDepth(const Vertex& a, const Vertex& b, const Vertex& c, int area, int y0,
                                int y1, int left, int right, const Paint& paint,
@@ -977,6 +1097,10 @@ private:
     template <bool Semi, bool Dither, bool Shaded>
     void RasterUntexturedTriangle(const Vertex& a, const Vertex& b, const Vertex& c, int area,
                                   int y0, int y1, int left, int right, const RasterState& st);
+    int ReadPrimVertices(const Word* packets, const PrimHeader& hdr, Paint& paint,
+                         std::array<Vertex, 4>& v) noexcept;
+    int EmitRectPrim(const Word* packets, int count, int at, Word code, const Vertex& v0,
+                     const Paint& paint);
     void Line(Vertex a, Vertex b, const Paint& paint);
     bool Scanout();
     Word DisplayPixel24(int x, int y) const noexcept;
@@ -1213,6 +1337,57 @@ void SoftwareVideo::PlotLinePixel(int x, int y, const Attributes& attr, const Pa
                       : PackRgb5(r5, g5, b5, st.set_mask);
 }
 
+void SoftwareVideo::FillUntexturedRect(int x0, int x1, int y0, int y1, const Attributes& attr,
+                                       bool semi, const RasterState& st) noexcept
+{
+    const int r5 = ClampTo5(attr[0]);
+    const int g5 = ClampTo5(attr[1]);
+    const int b5 = ClampTo5(attr[2]);
+    if (!semi)
+    {
+        const Pixel solid = PackRgb5(r5, g5, b5, st.set_mask);
+        for (int y = y0; y <= y1; ++y)
+        {
+            Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
+            WriteSolidSpan(dst_row, x0, x1, solid, st.check_mask);
+        }
+        return;
+    }
+    for (int y = y0; y <= y1; ++y)
+    {
+        Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
+        for (int x = x0; x <= x1; ++x)
+        {
+            if (st.check_mask == 0 || (dst_row[x] & st.check_mask) == 0)
+            {
+                dst_row[x] = BlendRgb(st.blend_mode, dst_row[x], r5, g5, b5, st.set_mask);
+            }
+        }
+    }
+}
+
+void SoftwareVideo::DrawTexturedRect(const Vertex& a, int x0, int x1, int y0, int y1,
+                                     const Paint& paint, const RasterState& st) noexcept
+{
+    const int cr = a.attributes[0];
+    const int cg = a.attributes[1];
+    const int cb = a.attributes[2];
+    const bool effective_raw =
+        paint.raw || (cr == kNeutralTint && cg == kNeutralTint && cb == kNeutralTint);
+    const int du = m_flip_x ? -1 : 1;
+    const int u0 = a.attributes[3] + (m_flip_x ? (1 + a.x - x0) : (x0 - a.x));
+    for (int y = y0; y <= y1; ++y)
+    {
+        const int v_raw = a.attributes[4] + (m_flip_y ? (a.y - y) : (y - a.y));
+        const int v = (v_raw & st.keep_v) | st.set_v;
+        const Pixel* tex_row =
+            m_vram.data() + (static_cast<std::size_t>((st.page_y + v) & kYMask) * kWidth);
+        Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
+        DrawTexturedRectRowByDepth(dst_row, x0, x1, tex_row, u0, du, cr, cg, cb, effective_raw,
+                                   paint.semi, st);
+    }
+}
+
 void SoftwareVideo::Rect(Vertex a, int w, int h, const Paint& paint)
 {
     const int y0 = std::max(a.y, m_top);
@@ -1224,91 +1399,12 @@ void SoftwareVideo::Rect(Vertex a, int w, int h, const Paint& paint)
         return;
     }
     const RasterState st = MakeRasterState(paint.clut);
-    const int cr = a.attributes[0];
-    const int cg = a.attributes[1];
-    const int cb = a.attributes[2];
     if (!paint.textured)
     {
-        const int r5 = ClampTo5(cr);
-        const int g5 = ClampTo5(cg);
-        const int b5 = ClampTo5(cb);
-        if (!paint.semi)
-        {
-            const Pixel solid = PackRgb5(r5, g5, b5, st.set_mask);
-            for (int y = y0; y <= y1; ++y)
-            {
-                Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
-                WriteSolidSpan(dst_row, x0, x1, solid, st.check_mask);
-            }
-            return;
-        }
-        for (int y = y0; y <= y1; ++y)
-        {
-            Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
-            for (int x = x0; x <= x1; ++x)
-            {
-                if (st.check_mask == 0 || (dst_row[x] & st.check_mask) == 0)
-                {
-                    dst_row[x] = BlendRgb(st.blend_mode, dst_row[x], r5, g5, b5, st.set_mask);
-                }
-            }
-        }
+        FillUntexturedRect(x0, x1, y0, y1, a.attributes, paint.semi, st);
         return;
     }
-    const bool effective_raw =
-        paint.raw || (cr == kNeutralTint && cg == kNeutralTint && cb == kNeutralTint);
-    const int du = m_flip_x ? -1 : 1;
-    const int u0 = a.attributes[3] + (m_flip_x ? (1 + a.x - x0) : (x0 - a.x));
-    const auto dispatch_row = [&](Pixel* dst_row, const Pixel* tex_row)
-    {
-        const auto run_depth = [&]<int Depth>()
-        {
-            if (effective_raw)
-            {
-                if (paint.semi)
-                {
-                    DrawTexturedRectRow<Depth, true, true>(dst_row, x0, x1, tex_row, u0, du, cr, cg,
-                                                           cb, st);
-                }
-                else
-                {
-                    DrawTexturedRectRow<Depth, true, false>(dst_row, x0, x1, tex_row, u0, du, cr,
-                                                            cg, cb, st);
-                }
-            }
-            else if (paint.semi)
-            {
-                DrawTexturedRectRow<Depth, false, true>(dst_row, x0, x1, tex_row, u0, du, cr, cg,
-                                                        cb, st);
-            }
-            else
-            {
-                DrawTexturedRectRow<Depth, false, false>(dst_row, x0, x1, tex_row, u0, du, cr, cg,
-                                                         cb, st);
-            }
-        };
-        if (st.depth == kDepth4)
-        {
-            run_depth.template operator()<kDepth4>();
-        }
-        else if (st.depth == kDepth8)
-        {
-            run_depth.template operator()<kDepth8>();
-        }
-        else
-        {
-            run_depth.template operator()<kDepth16>();
-        }
-    };
-    for (int y = y0; y <= y1; ++y)
-    {
-        const int v_raw = a.attributes[4] + (m_flip_y ? (a.y - y) : (y - a.y));
-        const int v = (v_raw & st.keep_v) | st.set_v;
-        const Pixel* tex_row =
-            m_vram.data() + (static_cast<std::size_t>((st.page_y + v) & kYMask) * kWidth);
-        Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
-        dispatch_row(dst_row, tex_row);
-    }
+    DrawTexturedRect(a, x0, x1, y0, y1, paint, st);
 }
 
 template <bool Raw, bool Semi, bool Dither, bool Shaded, int Depth>
@@ -1361,27 +1457,11 @@ void SoftwareVideo::RasterTexturedTriangle(const Vertex& a, const Vertex& b, con
 }
 
 template <int Depth>
-void SoftwareVideo::TriangleTexturedDepth(const Vertex& a, const Vertex& b, const Vertex& c,
-                                          int area, int y0, int y1, int left, int right,
-                                          const Paint& paint, const RasterState& st)
+void SoftwareVideo::DispatchModulatedTexturedTriangle(const Vertex& a, const Vertex& b,
+                                                      const Vertex& c, int area, int y0, int y1,
+                                                      int left, int right, const Paint& paint,
+                                                      const RasterState& st)
 {
-    const bool effective_raw =
-        paint.raw || (!paint.shaded && !paint.dither && a.attributes[0] == kNeutralTint &&
-                      a.attributes[1] == kNeutralTint && a.attributes[2] == kNeutralTint);
-    if (effective_raw)
-    {
-        if (paint.semi)
-        {
-            RasterTexturedTriangle<true, true, false, false, Depth>(a, b, c, area, y0, y1, left,
-                                                                    right, st);
-        }
-        else
-        {
-            RasterTexturedTriangle<true, false, false, false, Depth>(a, b, c, area, y0, y1, left,
-                                                                     right, st);
-        }
-        return;
-    }
     const unsigned key =
         (paint.semi ? 4U : 0U) | (paint.dither ? 2U : 0U) | (paint.shaded ? 1U : 0U);
     switch (key)
@@ -1419,6 +1499,28 @@ void SoftwareVideo::TriangleTexturedDepth(const Vertex& a, const Vertex& b, cons
                                                                st);
         break;
     }
+}
+
+template <int Depth>
+void SoftwareVideo::TriangleTexturedDepth(const Vertex& a, const Vertex& b, const Vertex& c,
+                                          int area, int y0, int y1, int left, int right,
+                                          const Paint& paint, const RasterState& st)
+{
+    if (IsEffectiveRawTriangle(paint, a))
+    {
+        if (paint.semi)
+        {
+            RasterTexturedTriangle<true, true, false, false, Depth>(a, b, c, area, y0, y1, left,
+                                                                    right, st);
+        }
+        else
+        {
+            RasterTexturedTriangle<true, false, false, false, Depth>(a, b, c, area, y0, y1, left,
+                                                                     right, st);
+        }
+        return;
+    }
+    DispatchModulatedTexturedTriangle<Depth>(a, b, c, area, y0, y1, left, right, paint, st);
 }
 
 template <bool Semi, bool Dither, bool Shaded>
@@ -1466,6 +1568,59 @@ void SoftwareVideo::RasterUntexturedTriangle(const Vertex& a, const Vertex& b, c
     }
 }
 
+void SoftwareVideo::DispatchTexturedTriangle(const Vertex& a, const Vertex& b, const Vertex& c,
+                                             int area, int y0, int y1, int left, int right,
+                                             const Paint& paint, const RasterState& st)
+{
+    if (st.depth == kDepth4)
+    {
+        TriangleTexturedDepth<kDepth4>(a, b, c, area, y0, y1, left, right, paint, st);
+    }
+    else if (st.depth == kDepth8)
+    {
+        TriangleTexturedDepth<kDepth8>(a, b, c, area, y0, y1, left, right, paint, st);
+    }
+    else
+    {
+        TriangleTexturedDepth<kDepth16>(a, b, c, area, y0, y1, left, right, paint, st);
+    }
+}
+
+void SoftwareVideo::DispatchUntexturedTriangle(const Vertex& a, const Vertex& b, const Vertex& c,
+                                               int area, int y0, int y1, int left, int right,
+                                               const Paint& paint, const RasterState& st)
+{
+    const unsigned key =
+        (paint.semi ? 4U : 0U) | (paint.dither ? 2U : 0U) | (paint.shaded ? 1U : 0U);
+    switch (key)
+    {
+    case 0U:
+        RasterUntexturedTriangle<false, false, false>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    case 1U:
+        RasterUntexturedTriangle<false, false, true>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    case 2U:
+        RasterUntexturedTriangle<false, true, false>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    case 3U:
+        RasterUntexturedTriangle<false, true, true>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    case 4U:
+        RasterUntexturedTriangle<true, false, false>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    case 5U:
+        RasterUntexturedTriangle<true, false, true>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    case 6U:
+        RasterUntexturedTriangle<true, true, false>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    default:
+        RasterUntexturedTriangle<true, true, true>(a, b, c, area, y0, y1, left, right, st);
+        break;
+    }
+}
+
 void SoftwareVideo::Triangle(Vertex a, Vertex b, Vertex c, const Paint& paint)
 {
     const int left = std::min({a.x, b.x, c.x});
@@ -1503,49 +1658,10 @@ void SoftwareVideo::Triangle(Vertex a, Vertex b, Vertex c, const Paint& paint)
     const RasterState st = MakeRasterState(paint.clut);
     if (paint.textured)
     {
-        if (st.depth == kDepth4)
-        {
-            TriangleTexturedDepth<kDepth4>(a, b, c, area, y0, y1, left, right, paint, st);
-        }
-        else if (st.depth == kDepth8)
-        {
-            TriangleTexturedDepth<kDepth8>(a, b, c, area, y0, y1, left, right, paint, st);
-        }
-        else
-        {
-            TriangleTexturedDepth<kDepth16>(a, b, c, area, y0, y1, left, right, paint, st);
-        }
+        DispatchTexturedTriangle(a, b, c, area, y0, y1, left, right, paint, st);
         return;
     }
-    const unsigned key =
-        (paint.semi ? 4U : 0U) | (paint.dither ? 2U : 0U) | (paint.shaded ? 1U : 0U);
-    switch (key)
-    {
-    case 0U:
-        RasterUntexturedTriangle<false, false, false>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    case 1U:
-        RasterUntexturedTriangle<false, false, true>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    case 2U:
-        RasterUntexturedTriangle<false, true, false>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    case 3U:
-        RasterUntexturedTriangle<false, true, true>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    case 4U:
-        RasterUntexturedTriangle<true, false, false>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    case 5U:
-        RasterUntexturedTriangle<true, false, true>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    case 6U:
-        RasterUntexturedTriangle<true, true, false>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    default:
-        RasterUntexturedTriangle<true, true, true>(a, b, c, area, y0, y1, left, right, st);
-        break;
-    }
+    DispatchUntexturedTriangle(a, b, c, area, y0, y1, left, right, paint, st);
 }
 
 void SoftwareVideo::Line(Vertex a, Vertex b, const Paint& paint)
@@ -1581,44 +1697,24 @@ void SoftwareVideo::Line(Vertex a, Vertex b, const Paint& paint)
     }
 }
 
-int SoftwareVideo::PushPrim(const Word* packets, int count)
+int SoftwareVideo::ReadPrimVertices(const Word* packets, const PrimHeader& hdr, Paint& paint,
+                                    std::array<Vertex, 4>& v) noexcept
 {
-    if (!packets || count <= 0)
-    {
-        return 0;
-    }
-    const Word code = packets[0] >> 24U;
-    const bool line = (code & 0x60U) == 0x40U;
-    const bool rect = (code & 0x60U) == 0x60U;
-    const bool shaded = !rect && (code & 16U);
-    const bool textured = !line && (code & 4U);
-    const bool raw = textured && (code & 1U);
-    const auto line_count = ((code >> 2U) & 3U) + 1U;
-    const auto vertices = rect ? 1U : line ? std::max(2U, line_count) : (code & 8U) ? 4U : 3U;
-    const auto words = 1U + vertices + (textured ? vertices : 0U) + (shaded ? vertices - 1U : 0U);
-    if (std::cmp_greater(words, count))
-    {
-        return count;
-    }
-    Paint paint{textured,         raw,
-                (code & 2U) != 0, m_dither && !rect && !raw && (line || textured || shaded),
-                shaded,           0};
-    std::array<Vertex, 4> v{};
     Word rgb = packets[0];
     int at = 1;
-    for (unsigned i = 0; i < vertices; ++i)
+    for (unsigned i = 0; i < hdr.vertices; ++i)
     {
-        if (i && shaded)
+        if (i && hdr.shaded)
         {
             rgb = packets[at++];
         }
         const Word xy = packets[at++];
-        const Word uv = textured ? packets[at++] : 0U;
-        if (textured && i == 0)
+        const Word uv = hdr.textured ? packets[at++] : 0U;
+        if (hdr.textured && i == 0)
         {
             paint.clut = static_cast<int>(uv >> 16U);
         }
-        if (textured && i == 1)
+        if (hdr.textured && i == 1)
         {
             m_page = static_cast<int>((uv >> 16U) & 511U);
         }
@@ -1628,36 +1724,58 @@ int SoftwareVideo::PushPrim(const Word* packets, int count)
                  static_cast<int>((rgb >> 16U) & 255U), static_cast<int>(uv & 255U),
                  static_cast<int>((uv >> 8U) & 255U)}};
     }
-    if (rect)
+    return at;
+}
+
+int SoftwareVideo::EmitRectPrim(const Word* packets, int count, int at, Word code, const Vertex& v0,
+                                const Paint& paint)
+{
+    constexpr std::array kSizes{0, 1, 8, 16};
+    const int size = kSizes[(code >> 3U) & 3U];
+    if (!size && at == count)
     {
-        constexpr std::array kSizes{0, 1, 8, 16};
-        const int size = kSizes[(code >> 3U) & 3U];
-        if (!size && at == count)
-        {
-            return count;
-        }
-        const Word wh = size ? 0U : packets[at++];
-        Rect(v[0], size ? size : static_cast<int>(wh & 1023U),
-             size ? size : static_cast<int>((wh >> 16U) & 511U), paint);
+        return count;
     }
-    else if (line)
+    const Word wh = size ? 0U : packets[at++];
+    Rect(v0, size ? size : static_cast<int>(wh & 1023U),
+         size ? size : static_cast<int>((wh >> 16U) & 511U), paint);
+    return at;
+}
+
+int SoftwareVideo::PushPrim(const Word* packets, int count)
+{
+    if (!packets || count <= 0)
     {
-        for (unsigned i = 1; i < vertices; ++i)
+        return 0;
+    }
+    const PrimHeader hdr = DecodePrimHeader(packets[0], m_dither);
+    if (std::cmp_greater(hdr.words, count))
+    {
+        return count;
+    }
+    Paint paint = hdr.paint;
+    std::array<Vertex, 4> v{};
+    int at = ReadPrimVertices(packets, hdr, paint, v);
+    if (hdr.rect)
+    {
+        return EmitRectPrim(packets, count, at, hdr.code, v[0], paint);
+    }
+    if (hdr.line)
+    {
+        for (unsigned i = 1; i < hdr.vertices; ++i)
         {
             Line(v[i - 1], v[i], paint);
         }
-        if (line_count > 1U && at < count)
+        if (hdr.line_count > 1U && at < count)
         {
             ++at;
         }
+        return at;
     }
-    else
+    Triangle(v[0], v[1], v[2], paint);
+    if (hdr.vertices == 4U)
     {
-        Triangle(v[0], v[1], v[2], paint);
-        if (vertices == 4U)
-        {
-            Triangle(v[1], v[2], v[3], paint);
-        }
+        Triangle(v[1], v[2], v[3], paint);
     }
     return at;
 }
