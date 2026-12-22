@@ -7,6 +7,7 @@
 #include "base/os.h"
 #include "internal.h"
 #include "platform/video/gpu_frame_replay.h"
+#include "platform/video/quad_geometry.h"
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
@@ -422,6 +423,7 @@ void ReleaseGPUResources()
     }
     ActiveGPU().res.weather_pipe.Reset();
     ActiveGPU().res.weather_vbuf.Reset();
+    ActiveGPU().res.weather_ibuf.Reset();
     ActiveGPU().res.weather_vtx_transfer.Reset();
     ReleaseMsaaPipelines();
     ActiveGPU().res.clear_pipe.Reset();
@@ -1043,6 +1045,57 @@ void UpdateTargetFramerate(double fps)
     ConfigureVSync(fps);
 }
 
+namespace
+{
+bool CreateWeatherIndexBuffer()
+{
+    auto& res = ActiveGPU().res;
+    if (res.weather_ibuf)
+    {
+        return true;
+    }
+    SDL_GPUDevice* dev = res.device.get();
+    if (dev == nullptr)
+    {
+        return false;
+    }
+    constexpr std::size_t kIndexCount = kMaxWeatherParticles * kIndicesPerWeatherParticle;
+    constexpr Uint32 kIndexBytes = static_cast<Uint32>(kIndexCount * sizeof(std::uint16_t));
+    const SDL_GPUBufferCreateInfo bi{SDL_GPU_BUFFERUSAGE_INDEX, kIndexBytes, 0U};
+    res.weather_ibuf.Reset(dev, SDL_CreateGPUBuffer(dev, &bi));
+    const SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kIndexBytes, 0U};
+    const GPUTransferBufferHandle xfer(dev, SDL_CreateGPUTransferBuffer(dev, &ti));
+    if (!res.weather_ibuf || !xfer)
+    {
+        res.weather_ibuf.Reset();
+        return false;
+    }
+    auto* mapped = static_cast<std::uint16_t*>(SDL_MapGPUTransferBuffer(dev, xfer.Get(), false));
+    if (mapped == nullptr)
+    {
+        res.weather_ibuf.Reset();
+        return false;
+    }
+    const std::size_t written =
+        FillQuadIndices(std::span<std::uint16_t>(mapped, kIndexCount), kMaxWeatherParticles);
+    SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
+    SDL_GPUCommandBuffer* cmd = written == kIndexCount ? AcquireCmd() : nullptr;
+    SDL_GPUCopyPass* copy = cmd != nullptr ? SDL_BeginGPUCopyPass(cmd) : nullptr;
+    if (copy == nullptr)
+    {
+        res.weather_ibuf.Reset();
+        return false;
+    }
+    const SDL_GPUTransferBufferLocation src{xfer.Get(), 0U};
+    const SDL_GPUBufferRegion dst{res.weather_ibuf.Get(), 0U, kIndexBytes};
+    SDL_UploadToGPUBuffer(copy, &src, &dst, false);
+    SDL_EndGPUCopyPass(copy);
+    SubmitCmdAndWait();
+    return true;
+}
+
+} // namespace
+
 bool InitGPUDevice(SDL_Window* window, bool headless)
 {
     if (ActiveGPU().res.initialized)
@@ -1051,7 +1104,7 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
     }
     ActiveGPU().res.initialized = true;
     if (!CreateDeviceAndSwapchain(window, headless) || !CreateBuffersAndTextures() ||
-        !CreatePipelines())
+        !CreateWeatherIndexBuffer() || !CreatePipelines())
     {
         return false;
     }
@@ -1453,7 +1506,7 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
         return false;
     }
     if (res.weather_pipe && res.weather_pipe_format == target_fmt && res.weather_vbuf &&
-        res.weather_vtx_transfer)
+        res.weather_ibuf && res.weather_vtx_transfer)
     {
         return true;
     }
@@ -1505,7 +1558,8 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
         res.weather_vtx_transfer = GPUTransferBufferHandle{
             res.device.get(), SDL_CreateGPUTransferBuffer(res.device.get(), &ti)};
     }
-    return static_cast<bool>(res.weather_pipe && res.weather_vbuf && res.weather_vtx_transfer);
+    return static_cast<bool>(res.weather_pipe && res.weather_vbuf && res.weather_ibuf &&
+                             res.weather_vtx_transfer);
 }
 
 bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GPUCommandBuffer* cmd)
