@@ -186,7 +186,8 @@ public:
     void Action(std::string label, std::function<void()> run,
                 std::function<std::string()> detail = {}, std::string confirm = {},
                 std::string help = {}, std::string badge = {});
-    void Expander(std::string label, std::string key, bool default_open, std::string help = {});
+    void Expander(std::string label, std::string key, bool default_open, std::string help = {},
+                  std::function<std::string()> detail = {});
     void Empty(std::string title, std::string help = {});
     void ModifiedFilter();
     void FlushAdvanced();

@@ -8095,12 +8095,73 @@ void CheckSubmenuModifiedBadgesAndSectionReset()
     controller.Close();
 }
 
+void CheckCollapseMenuResetAndDirectionalUX()
+{
+    Settings settings{};
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    Gui gui;
+    const ui::UIFrame frame = ui::MakeFrame(ui::Vec2{1280.0F, 720.0F}, 1.0F, {});
+    const ui::Canvas canvas(gui.backend.get(), frame, nullptr);
+
+    // 1. Expanding Advanced on a subpage resets when popped and re-entered.
+    ov.menu.SetTab("display", "display");
+    ov.menu.PushPage("display.rendering");
+    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    ov.menu.ToggleExpander("display.rendering:advanced", false);
+    CHECK(ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    CHECK(ov.menu.PopPage());
+    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    ov.menu.PushPage("display.rendering");
+    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+
+    // 2. Advanced expander shows setting count detail and responds to Right/Left.
+    ui::Model model{};
+    InitManualTabs(model);
+    ui::detail::BuildMenuModel(ov, model);
+    const auto adv = std::ranges::find(model.sub_rows, "ui.advanced", &ui::Row::id);
+    CHECK(adv != model.sub_rows.end());
+    if (adv != model.sub_rows.end())
+    {
+        CHECK(!adv->expanded);
+        CHECK(adv->detail && adv->detail().contains("setting"));
+        ov.menu.CurrentFrame().focus_index = static_cast<int>(adv - model.sub_rows.begin());
+        const ui::Result open_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Right),
+                                               ui::Mouse{}, ui::detail::ActiveTheme(ov));
+        CHECK(open_res == ui::Result::Changed);
+        CHECK(ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+        ui::detail::BuildMenuModel(ov, model);
+        const ui::Result close_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left),
+                                                ui::Mouse{}, ui::detail::ActiveTheme(ov));
+        CHECK(close_res == ui::Result::Changed);
+        CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+        ui::detail::BuildMenuModel(ov, model);
+        (void)ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left), ui::Mouse{},
+                         ui::detail::ActiveTheme(ov));
+        CHECK(!ov.menu.HasSubPage());
+    }
+
+    // 3. Switching tabs clears section expanders and resets Atmosphere defaults.
+    ui::detail::NavigateMenuPage(ov, "display.atmosphere");
+    ov.menu.ToggleExpander("display.atmosphere:section:Time & Weather", false);
+    CHECK(ov.menu.IsExpanderOpen("display.atmosphere:section:Time & Weather", false));
+    ov.menu.SetTab("audio", "audio");
+    CHECK(!ov.menu.IsExpanderOpen("display.atmosphere:section:Time & Weather", false));
+
+    controller.Close();
+}
+
 void TestMenuGamerUXPolish()
 {
     CheckBreadcrumbHeaderAndProbes();
     CheckPerPageCursorAndScrollMemory();
     CheckDynamicRowAwareFooterHints();
     CheckSubmenuModifiedBadgesAndSectionReset();
+    CheckCollapseMenuResetAndDirectionalUX();
 }
 
 void RunInputAndTouchTests()

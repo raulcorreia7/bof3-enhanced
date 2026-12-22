@@ -365,6 +365,7 @@ struct MenuState
 
     void PushPage(std::string_view page_id)
     {
+        ClearExpandersForPage(page_id);
         std::vector<PageFrame>& frames = FramesFor(tab_id);
         if (frames.empty())
         {
@@ -385,6 +386,7 @@ struct MenuState
 
     void ShowPage(std::string_view page_id)
     {
+        ClearExpanders();
         std::vector<PageFrame>& frames = FramesFor(tab_id);
         if (!frames.empty())
         {
@@ -407,8 +409,10 @@ struct MenuState
         {
             return false;
         }
+        const std::string leaving = frames.back().page_id;
         RememberPage(frames.back());
         frames.pop_back();
+        ClearExpandersForPage(leaving);
         return true;
     }
 
@@ -422,6 +426,10 @@ struct MenuState
                 RememberPage(prev_frames.back());
             }
         }
+        if (id != tab_id)
+        {
+            ClearExpanders();
+        }
         tab_id = std::string(id);
         std::vector<PageFrame>& frames = FramesFor(tab_id);
         frames.clear();
@@ -433,6 +441,20 @@ struct MenuState
         RestoreFrame(next);
         frames.push_back(std::move(next));
         ClearEdit();
+    }
+
+    void ClearExpanders() noexcept { expanders.clear(); }
+
+    void ClearExpandersForPage(std::string_view page_id)
+    {
+        std::erase_if(expanders,
+                      [page_id](const auto& entry) noexcept
+                      {
+                          const std::string_view key = entry.first;
+                          return key == page_id ||
+                                 (key.starts_with(page_id) && key.size() > page_id.size() &&
+                                  key[page_id.size()] == ':');
+                      });
     }
 
     [[nodiscard]] bool IsExpanderOpen(std::string_view key, bool default_open = false) const
