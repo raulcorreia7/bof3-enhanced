@@ -863,7 +863,7 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     }
     ov.menu_alpha = 1.0F;
     ov.menu.ResetTransientOnClose();
-    ov.menu.histories.clear();
+    ov.menu.ClearHistory();
     if (const CaptureRoute* route = FindCaptureRoute(s); route != nullptr)
     {
         ApplyCaptureRoute(ov, *route);
@@ -1629,7 +1629,7 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.nav = {};
     ov.nav_fired = 0;
     ov.menu = ui::MenuState{};
-    ov.menu.histories.clear();
+    ov.menu.ClearHistory();
     ov.active_slot = 1;
     ov.menu_alpha = 0.0F;
     ov.ui_anim_sec = 0.0F;

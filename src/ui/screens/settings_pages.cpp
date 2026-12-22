@@ -350,9 +350,30 @@ void AppendSchemaSettings(ui::PageBuilder& builder, ui::MenuContext& context,
     builder.FlushAdvanced();
 }
 
-void BuildSchemaPage(ui::PageBuilder& builder, ui::MenuContext& context, std::string_view page_id)
+void AddResetSectionRow(ui::PageBuilder& builder, ui::MenuContext& context,
+                        std::string_view page_id, std::string_view title)
+{
+    if (context.overlay == nullptr || context.settings == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
+    const std::string group_id(page_id);
+    const std::string label_str(title);
+    ui::Row reset = ui::Action(
+        "Reset " + label_str, [&ov, group_id, label_str]
+        { ResetSettingsGroup(ov, group_id, label_str + " settings reset to defaults"); }, {},
+        "Reset all " + label_str + " settings to their defaults?",
+        "Restore settings in this section to defaults.");
+    reset.id = "action:reset_" + group_id;
+    builder.Add(std::move(reset));
+}
+
+void BuildSchemaPage(ui::PageBuilder& builder, ui::MenuContext& context, std::string_view page_id,
+                     std::string_view title)
 {
     AppendSchemaSettings(builder, context, page_id);
+    AddResetSectionRow(builder, context, page_id, title);
     builder.ModifiedFilter();
 }
 
@@ -491,13 +512,23 @@ void BuildPlayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     AppendLocalizedCommand(builder, ov, "action.exit", kExit, "action:exit");
 }
 
+bool MatchesGroupPrefix(std::string_view menu_group, std::string_view page_id) noexcept
+{
+    if (menu_group == page_id)
+    {
+        return true;
+    }
+    return !page_id.empty() && menu_group.starts_with(page_id) &&
+           menu_group.size() > page_id.size() && menu_group[page_id.size()] == '.';
+}
+
 bool SettingInSummary(const SettingSpec& spec, std::string_view page_id, bool cheat_only) noexcept
 {
     if (cheat_only)
     {
         return spec.cheat && spec.visible_when != "never";
     }
-    return spec.menu_group == page_id && spec.visible_when != "never" &&
+    return MatchesGroupPrefix(spec.menu_group, page_id) && spec.visible_when != "never" &&
            (spec.type != SettingType::Choice || spec.choices.size() > 1U);
 }
 
@@ -509,20 +540,42 @@ std::string SchemaModifiedSummary(const Settings* settings, std::string_view pag
         return {};
     }
     int modified = 0;
-    int total = 0;
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (!SettingInSummary(spec, page_id, cheat_only))
-        {
-            continue;
-        }
-        ++total;
-        if (ui::IsSettingModified(spec, *settings))
+        if (SettingInSummary(spec, page_id, cheat_only) && ui::IsSettingModified(spec, *settings))
         {
             ++modified;
         }
     }
-    return modified > 0 ? std::format("{} of {} on", modified, total) : std::string();
+    return modified > 0 ? std::format("{} modified", modified) : std::string();
+}
+
+void LinkWithModifiedSummary(ui::PageBuilder& builder, ui::MenuContext& context,
+                             std::string_view page_id, bool cheat_only = false)
+{
+    const Settings* settings_view = context.settings;
+    const std::string group_key = cheat_only ? std::string{} : std::string(page_id);
+    LinkIfVisible(builder, context, page_id, {}, [settings_view, group_key, cheat_only]
+                  { return SchemaModifiedSummary(settings_view, group_key, cheat_only); });
+}
+
+std::string SticksModifiedSummary(const OverlayState* ov)
+{
+    if (ov == nullptr)
+    {
+        return {};
+    }
+    constexpr float kStickEps = 0.001F;
+    const StickConfig defaults{};
+    const StickConfig& cur = ov->bindings.sticks;
+    int modified = 0;
+    modified += static_cast<int>(std::fabs(cur.left_deadzone - defaults.left_deadzone) > kStickEps);
+    modified += static_cast<int>(std::fabs(cur.left_diagonal - defaults.left_diagonal) > kStickEps);
+    modified +=
+        static_cast<int>(std::fabs(cur.right_deadzone - defaults.right_deadzone) > kStickEps);
+    modified +=
+        static_cast<int>(std::fabs(cur.trigger_threshold - defaults.trigger_threshold) > kStickEps);
+    return modified > 0 ? std::format("{} modified", modified) : std::string();
 }
 
 constexpr std::array<std::string_view, 7> kLevelLockCharNames = {
@@ -619,14 +672,10 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
         (void)builder.Setting("qol.battle_fast_forward");
         builder.EndGroup();
         builder.Group("Gameplay Options", "group:gameplay_options");
-        const Settings* settings_view = context.settings;
-        LinkIfVisible(builder, context, "gameplay.speed");
-        LinkIfVisible(builder, context, "gameplay.fixes", {}, [settings_view]
-                      { return SchemaModifiedSummary(settings_view, "gameplay.fixes", false); });
-        LinkIfVisible(builder, context, "gameplay.qol", {}, [settings_view]
-                      { return SchemaModifiedSummary(settings_view, "gameplay.qol", false); });
-        LinkIfVisible(builder, context, "gameplay.cheats", {},
-                      [settings_view] { return SchemaModifiedSummary(settings_view, "", true); });
+        LinkWithModifiedSummary(builder, context, "gameplay.speed");
+        LinkWithModifiedSummary(builder, context, "gameplay.fixes");
+        LinkWithModifiedSummary(builder, context, "gameplay.qol");
+        LinkWithModifiedSummary(builder, context, "gameplay.cheats", true);
         if (HasPartyEditor(ov))
         {
             LinkIfVisible(builder, context, "gameplay.party_editor");
@@ -637,7 +686,7 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
             if (HasVisibleSettingsForGroup("gameplay.recovery", context))
             {
                 builder.Group("Saves", "group:saves");
-                LinkIfVisible(builder, context, "gameplay.recovery");
+                LinkWithModifiedSummary(builder, context, "gameplay.recovery");
                 builder.EndGroup();
             }
         }
@@ -673,11 +722,11 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("video.widescreen");
     builder.EndGroup();
     builder.Group("Fine-Tuning", "group:fine_tuning");
-    LinkIfVisible(builder, context, "display.rendering");
-    LinkIfVisible(builder, context, "display.filters");
-    LinkIfVisible(builder, context, "display.atmosphere");
-    LinkIfVisible(builder, context, "display.color");
-    LinkIfVisible(builder, context, "display.hud");
+    LinkWithModifiedSummary(builder, context, "display.rendering");
+    LinkWithModifiedSummary(builder, context, "display.filters");
+    LinkWithModifiedSummary(builder, context, "display.atmosphere");
+    LinkWithModifiedSummary(builder, context, "display.color");
+    LinkWithModifiedSummary(builder, context, "display.hud");
     builder.EndGroup();
     ui::Row reset = LocalizeAction(
         ov.localization, "action.reset_display",
@@ -719,10 +768,10 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Remap", "group:remap");
     LinkIfVisible(builder, context, "controls.gamepad");
     LinkIfVisible(builder, context, "controls.keyboard");
-    LinkIfVisible(builder, context, "controls.radial");
+    LinkWithModifiedSummary(builder, context, "controls.radial");
     builder.EndGroup();
     builder.Group("Options", "group:options");
-    LinkIfVisible(builder, context, "controls.prompts");
+    LinkWithModifiedSummary(builder, context, "controls.prompts");
     (void)builder.Setting("gameplay.vibration_strength");
     (void)builder.Setting("gameplay.vibration_combat");
     (void)builder.Setting("gameplay.vibration_field");
@@ -737,8 +786,9 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         builder.Add(std::move(test_row));
     }
     (void)builder.Setting("gameplay.turbo_confirm");
-    LinkIfVisible(builder, context, "controls.sticks");
-    LinkIfVisible(builder, context, "controls.touch");
+    LinkIfVisible(builder, context, "controls.sticks", {},
+                  [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
+    LinkWithModifiedSummary(builder, context, "controls.touch");
     builder.EndGroup();
     ui::Row reset = LocalizeAction(ov.localization, "action.reset_controls",
                                    ui::Action(
@@ -793,7 +843,20 @@ void BuildControlsSticksPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         return;
     }
-    AddStickSliders(*context.overlay, builder.Rows());
+    OverlayState& ov = *context.overlay;
+    AddStickSliders(ov, builder.Rows());
+    ui::Row reset = ui::Action(
+        "Reset Stick Tuning",
+        [&ov]
+        {
+            ov.bindings.sticks = StickConfig{};
+            ov.bindings_dirty = true;
+            PushToast(ov, "Stick tuning reset to defaults", ActiveTheme(ov).accent);
+        },
+        {}, "Reset stick dead zones and trigger threshold to defaults?",
+        "Restore default analog stick and trigger thresholds.");
+    reset.id = "action:reset_controls.sticks";
+    builder.Add(std::move(reset));
 }
 
 struct ExperimentalSection
@@ -860,6 +923,7 @@ void BuildExperimentalPage(ui::PageBuilder& builder, ui::MenuContext& context)
         AppendExperimentalGroup(builder, context, group);
     }
     builder.FlushAdvanced();
+    AddResetSectionRow(builder, context, "display.atmosphere", "Atmosphere");
     builder.ModifiedFilter();
 }
 
@@ -992,9 +1056,9 @@ void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
     builder.Group("System", "group:system");
     LinkIfVisible(builder, context, "system.achievements");
-    LinkIfVisible(builder, context, "system.updates");
-    LinkIfVisible(builder, context, "system.diagnostics");
-    LinkIfVisible(builder, context, "system.developer");
+    LinkWithModifiedSummary(builder, context, "system.updates");
+    LinkWithModifiedSummary(builder, context, "system.diagnostics");
+    LinkWithModifiedSummary(builder, context, "system.developer");
     builder.EndGroup();
 }
 
@@ -1367,8 +1431,9 @@ ui::PageSpec SchemaPage(std::string id, std::string tab_id, std::string parent_i
     spec.advanced_disclosure = advanced_disclosure;
     spec.visible = std::move(visible);
     const std::string page_id = spec.id;
-    spec.build = [page_id](ui::PageBuilder& builder, ui::MenuContext& context)
-    { BuildSchemaPage(builder, context, page_id); };
+    const std::string page_title = spec.title;
+    spec.build = [page_id, page_title](ui::PageBuilder& builder, ui::MenuContext& context)
+    { BuildSchemaPage(builder, context, page_id, page_title); };
     return spec;
 }
 
@@ -1617,6 +1682,7 @@ void BuildRenderingPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     builder.EndGroup();
     builder.FlushAdvanced();
+    AddResetSectionRow(builder, context, "display.rendering", "Rendering & Textures");
     builder.ModifiedFilter();
 }
 
@@ -1712,7 +1778,7 @@ void RegisterControlWidgetPages(ui::PageRegistry& registry)
         .order = kMenuOrderFifth,
         .visible = [](const ui::MenuContext& context) { return !context.conditions.vanilla; },
         .build = [](ui::PageBuilder& builder, ui::MenuContext& context)
-        { BuildSchemaPage(builder, context, "controls.radial"); },
+        { BuildSchemaPage(builder, context, "controls.radial", "Quick Wheel"); },
     });
 }
 
