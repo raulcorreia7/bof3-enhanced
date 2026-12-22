@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -259,6 +260,49 @@ void PageBuilder::Empty(std::string title, std::string help)
     row.label = std::move(title);
     row.help = std::move(help);
     m_rows.push_back(std::move(row));
+}
+
+void PageBuilder::Filter(std::string id, std::string label,
+                         std::span<const std::string_view> options, std::function<int()> get,
+                         std::function<void(int)> set, std::string help)
+{
+    if (options.empty())
+    {
+        return;
+    }
+    Row row;
+    row.kind = Row::Kind::Value;
+    row.id = std::move(id);
+    row.label = std::move(label);
+    row.help = std::move(help);
+    row.min = 0;
+    row.max = static_cast<int>(options.size()) - 1;
+    row.step = 1;
+    row.options.reserve(options.size());
+    for (const std::string_view option : options)
+    {
+        row.options.emplace_back(option);
+    }
+    row.get = std::move(get);
+    const int max_index = row.max;
+    row.set = [setter = std::move(set), max_index](int next)
+    {
+        if (!setter)
+        {
+            return;
+        }
+        int wrapped = next;
+        if (next < 0)
+        {
+            wrapped = max_index;
+        }
+        else if (next > max_index)
+        {
+            wrapped = 0;
+        }
+        setter(wrapped);
+    };
+    Add(std::move(row));
 }
 
 void PageBuilder::ModifiedFilter()

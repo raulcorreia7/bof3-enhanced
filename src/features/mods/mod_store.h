@@ -1,5 +1,7 @@
 #pragma once
 
+#include "base/state_machine.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -114,7 +116,7 @@ enum class ModStoreTask : std::uint8_t
     InstallPack,
 };
 
-enum class CatalogSyncState : std::uint8_t
+enum class CatalogStatus : std::uint8_t
 {
     Idle,
     Refreshing,
@@ -122,7 +124,7 @@ enum class CatalogSyncState : std::uint8_t
     Error,
 };
 
-enum class ModInstallState : std::uint8_t
+enum class PackStatus : std::uint8_t
 {
     NotInstalled,
     Installing,
@@ -133,149 +135,146 @@ enum class ModInstallState : std::uint8_t
     Failed,
 };
 
-[[nodiscard]] constexpr bool IsModInstallBusy(ModInstallState state) noexcept
+[[nodiscard]] constexpr bool IsBusy(PackStatus state) noexcept
 {
-    return state == ModInstallState::Installing || state == ModInstallState::Updating ||
-           state == ModInstallState::Reinstalling || state == ModInstallState::Removing;
+    return state == PackStatus::Installing || state == PackStatus::Updating ||
+           state == PackStatus::Reinstalling || state == PackStatus::Removing;
 }
 
-[[nodiscard]] inline std::string_view CatalogSyncStateName(CatalogSyncState state) noexcept
+[[nodiscard]] inline std::string_view ToString(CatalogStatus state) noexcept
 {
     switch (state)
     {
-    case CatalogSyncState::Idle:
+    case CatalogStatus::Idle:
         return "Idle";
-    case CatalogSyncState::Refreshing:
+    case CatalogStatus::Refreshing:
         return "Refreshing";
-    case CatalogSyncState::Ready:
+    case CatalogStatus::Ready:
         return "Ready";
-    case CatalogSyncState::Error:
+    case CatalogStatus::Error:
         return "Error";
     }
     return "Idle";
 }
 
-[[nodiscard]] inline std::string_view ModInstallStateName(ModInstallState state) noexcept
+[[nodiscard]] inline std::string_view ToString(PackStatus state) noexcept
 {
     switch (state)
     {
-    case ModInstallState::NotInstalled:
+    case PackStatus::NotInstalled:
         return "Not Installed";
-    case ModInstallState::Installing:
+    case PackStatus::Installing:
         return "Installing...";
-    case ModInstallState::Installed:
+    case PackStatus::Installed:
         return "Installed";
-    case ModInstallState::Updating:
+    case PackStatus::Updating:
         return "Updating...";
-    case ModInstallState::Reinstalling:
+    case PackStatus::Reinstalling:
         return "Reinstalling...";
-    case ModInstallState::Removing:
+    case PackStatus::Removing:
         return "Removing...";
-    case ModInstallState::Failed:
+    case PackStatus::Failed:
         return "Error";
     }
     return "Not Installed";
 }
 
-/// Explicit state machine tracking catalog synchronization and revisioning.
-class CatalogSyncFSM
+[[nodiscard]] constexpr bool CanTransitionCatalog(CatalogStatus from, CatalogStatus to) noexcept
+{
+    return !(from == CatalogStatus::Refreshing && to == CatalogStatus::Refreshing);
+}
+
+/// Tracks catalog refresh status, error message, and revision count.
+class CatalogState
 {
 public:
-    [[nodiscard]] static constexpr bool CanTransition(CatalogSyncState from,
-                                                      CatalogSyncState to) noexcept
+    [[nodiscard]] static constexpr bool CanTransition(CatalogStatus from, CatalogStatus to) noexcept
     {
-        return !(from == CatalogSyncState::Refreshing && to == CatalogSyncState::Refreshing);
+        return CanTransitionCatalog(from, to);
     }
 
-    [[nodiscard]] bool TransitionTo(CatalogSyncState next, std::string error = {})
+    [[nodiscard]] bool Transition(CatalogStatus next, std::string error = {})
     {
-        if (!CanTransition(m_state, next))
+        std::string_view message;
+        if (next == CatalogStatus::Error)
         {
-            return false;
+            message = error.empty() ? std::string_view("Catalog refresh failed")
+                                    : std::string_view(error);
         }
-        m_state = next;
-        if (next == CatalogSyncState::Error)
-        {
-            m_error = error.empty() ? std::string("Catalog refresh failed") : std::move(error);
-        }
-        else
-        {
-            m_error.clear();
-        }
-        ++m_revision;
-        return true;
+        return m_machine.Transition(next, message);
     }
 
-    [[nodiscard]] CatalogSyncState State() const noexcept { return m_state; }
+    [[nodiscard]] CatalogStatus Status() const noexcept { return m_machine.Current(); }
 
-    [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision; }
+    [[nodiscard]] std::uint64_t Revision() const noexcept { return m_machine.Revision(); }
 
-    [[nodiscard]] const std::string& Error() const noexcept { return m_error; }
+    [[nodiscard]] const std::string& Error() const noexcept { return m_machine.Error(); }
 
-    [[nodiscard]] bool Busy() const noexcept { return m_state == CatalogSyncState::Refreshing; }
+    [[nodiscard]] bool IsBusy() const noexcept
+    {
+        return m_machine.Current() == CatalogStatus::Refreshing;
+    }
 
 private:
-    CatalogSyncState m_state = CatalogSyncState::Idle;
-    std::uint64_t m_revision = 0U;
-    std::string m_error{};
+    core::StateMachine<CatalogStatus, CanTransitionCatalog> m_machine{CatalogStatus::Idle};
 };
 
-/// Explicit per-pack lifecycle FSM blocking duplicate jobs and preserving prior stable state.
-class ModPackLifecycle
+/// Tracks a pack's install status, blocking duplicate jobs and preserving the last stable state.
+class PackState
 {
 public:
-    [[nodiscard]] static constexpr bool CanTransition(ModInstallState from, ModInstallState to,
-                                                      ModInstallState prior_stable) noexcept
+    [[nodiscard]] static constexpr bool CanTransition(PackStatus from, PackStatus to,
+                                                      PackStatus prior_stable) noexcept
     {
-        if (IsModInstallBusy(from))
+        if (runtime::IsBusy(from))
         {
-            if (to == ModInstallState::Failed)
+            if (to == PackStatus::Failed)
             {
                 return true;
             }
-            return from == ModInstallState::Removing ? (to == ModInstallState::NotInstalled)
-                                                     : (to == ModInstallState::Installed);
+            return from == PackStatus::Removing ? (to == PackStatus::NotInstalled)
+                                                : (to == PackStatus::Installed);
         }
         switch (from)
         {
-        case ModInstallState::NotInstalled:
-            return to == ModInstallState::Installing || to == ModInstallState::Installed ||
-                   to == ModInstallState::NotInstalled;
-        case ModInstallState::Installed:
-            return to == ModInstallState::Updating || to == ModInstallState::Reinstalling ||
-                   to == ModInstallState::Removing || to == ModInstallState::NotInstalled ||
-                   to == ModInstallState::Installed;
-        case ModInstallState::Failed:
-            if (to == ModInstallState::NotInstalled || to == ModInstallState::Installed)
+        case PackStatus::NotInstalled:
+            return to == PackStatus::Installing || to == PackStatus::Installed ||
+                   to == PackStatus::NotInstalled;
+        case PackStatus::Installed:
+            return to == PackStatus::Updating || to == PackStatus::Reinstalling ||
+                   to == PackStatus::Removing || to == PackStatus::NotInstalled ||
+                   to == PackStatus::Installed;
+        case PackStatus::Failed:
+            if (to == PackStatus::NotInstalled || to == PackStatus::Installed)
             {
                 return true;
             }
-            return prior_stable == ModInstallState::Installed
-                       ? (to == ModInstallState::Updating || to == ModInstallState::Reinstalling ||
-                          to == ModInstallState::Removing)
-                       : (to == ModInstallState::Installing);
+            return prior_stable == PackStatus::Installed
+                       ? (to == PackStatus::Updating || to == PackStatus::Reinstalling ||
+                          to == PackStatus::Removing)
+                       : (to == PackStatus::Installing);
         default:
             return false;
         }
     }
 
-    [[nodiscard]] bool TransitionTo(ModInstallState next, std::string error = {})
+    [[nodiscard]] bool Transition(PackStatus next, std::string error = {})
     {
         if (!CanTransition(m_state, next, m_prior_stable))
         {
             return false;
         }
-        if (m_state == ModInstallState::NotInstalled || m_state == ModInstallState::Installed)
+        if (m_state == PackStatus::NotInstalled || m_state == PackStatus::Installed)
         {
             m_prior_stable = m_state;
         }
         m_state = next;
-        if (next == ModInstallState::Installed || next == ModInstallState::NotInstalled)
+        if (next == PackStatus::Installed || next == PackStatus::NotInstalled)
         {
             m_prior_stable = next;
             m_last_error.clear();
         }
-        else if (next == ModInstallState::Failed)
+        else if (next == PackStatus::Failed)
         {
             m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
         }
@@ -283,32 +282,32 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool BeginInstall() { return TransitionTo(ModInstallState::Installing); }
+    [[nodiscard]] bool StartInstall() { return Transition(PackStatus::Installing); }
 
-    [[nodiscard]] bool BeginUpdate() { return TransitionTo(ModInstallState::Updating); }
+    [[nodiscard]] bool StartUpdate() { return Transition(PackStatus::Updating); }
 
-    [[nodiscard]] bool BeginReinstall() { return TransitionTo(ModInstallState::Reinstalling); }
+    [[nodiscard]] bool StartReinstall() { return Transition(PackStatus::Reinstalling); }
 
-    [[nodiscard]] bool BeginRemove() { return TransitionTo(ModInstallState::Removing); }
+    [[nodiscard]] bool StartRemove() { return Transition(PackStatus::Removing); }
 
-    [[nodiscard]] bool CompleteSuccess()
+    [[nodiscard]] bool Finish()
     {
         if (!IsBusy())
         {
             return false;
         }
-        return TransitionTo(m_state == ModInstallState::Removing ? ModInstallState::NotInstalled
-                                                                 : ModInstallState::Installed);
+        return Transition(m_state == PackStatus::Removing ? PackStatus::NotInstalled
+                                                          : PackStatus::Installed);
     }
 
-    [[nodiscard]] bool CompleteFailure(std::string error)
+    [[nodiscard]] bool Fail(std::string error)
     {
-        return IsBusy() && TransitionTo(ModInstallState::Failed, std::move(error));
+        return IsBusy() && Transition(PackStatus::Failed, std::move(error));
     }
 
-    [[nodiscard]] bool RestorePriorState()
+    [[nodiscard]] bool Revert()
     {
-        if (m_state != ModInstallState::Failed)
+        if (m_state != PackStatus::Failed)
         {
             return false;
         }
@@ -317,59 +316,56 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool RollbackToFailed(ModInstallState prior_stable, std::string error)
+    [[nodiscard]] bool SetFailed(PackStatus prior_stable, std::string error)
     {
-        if (prior_stable != ModInstallState::NotInstalled &&
-            prior_stable != ModInstallState::Installed)
+        if (prior_stable != PackStatus::NotInstalled && prior_stable != PackStatus::Installed)
         {
             return false;
         }
         m_prior_stable = prior_stable;
-        m_state = ModInstallState::Failed;
+        m_state = PackStatus::Failed;
         m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
         ++m_revision;
         return true;
     }
 
-    void SyncObservedInstalled(bool installed)
+    void SyncInstalled(bool installed)
     {
         if (IsBusy())
         {
             return;
         }
-        const ModInstallState target =
-            installed ? ModInstallState::Installed : ModInstallState::NotInstalled;
-        if (m_state == ModInstallState::Failed)
+        const PackStatus target = installed ? PackStatus::Installed : PackStatus::NotInstalled;
+        if (m_state == PackStatus::Failed)
         {
             m_prior_stable = target;
             return;
         }
         if (m_state != target)
         {
-            (void)TransitionTo(target);
+            (void)Transition(target);
         }
     }
 
-    [[nodiscard]] ModInstallState State() const noexcept { return m_state; }
+    [[nodiscard]] PackStatus Status() const noexcept { return m_state; }
 
-    [[nodiscard]] ModInstallState PriorStableState() const noexcept { return m_prior_stable; }
+    [[nodiscard]] PackStatus LastStable() const noexcept { return m_prior_stable; }
 
-    [[nodiscard]] bool IsBusy() const noexcept { return IsModInstallBusy(m_state); }
+    [[nodiscard]] bool IsBusy() const noexcept { return runtime::IsBusy(m_state); }
 
-    [[nodiscard]] bool EffectiveInstalled() const noexcept
+    [[nodiscard]] bool IsInstalled() const noexcept
     {
-        return m_state == ModInstallState::Installed ||
-               ((IsBusy() || m_state == ModInstallState::Failed) &&
-                m_prior_stable == ModInstallState::Installed);
+        return m_state == PackStatus::Installed || ((IsBusy() || m_state == PackStatus::Failed) &&
+                                                    m_prior_stable == PackStatus::Installed);
     }
 
-    [[nodiscard]] const std::string& LastError() const noexcept { return m_last_error; }
+    [[nodiscard]] const std::string& Error() const noexcept { return m_last_error; }
 
     [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision; }
 
 private:
-    ModInstallState m_state = ModInstallState::NotInstalled;
-    ModInstallState m_prior_stable = ModInstallState::NotInstalled;
+    PackStatus m_state = PackStatus::NotInstalled;
+    PackStatus m_prior_stable = PackStatus::NotInstalled;
     std::string m_last_error{};
     std::uint64_t m_revision = 0U;
 };
@@ -379,9 +375,9 @@ struct ModStoreResult
     ModStoreTask task = ModStoreTask::RefreshCatalog;
     bool ok = false;
     bool default_enabled = false;
-    CatalogSyncState catalog_state = CatalogSyncState::Idle;
-    ModInstallState install_state = ModInstallState::NotInstalled;
-    ModInstallState prior_state = ModInstallState::NotInstalled;
+    CatalogStatus catalog_status = CatalogStatus::Idle;
+    PackStatus pack_status = PackStatus::NotInstalled;
+    PackStatus previous_status = PackStatus::NotInstalled;
     std::uint64_t revision = 0U;
     std::string id;
     std::string message;
@@ -415,18 +411,17 @@ public:
 
     [[nodiscard]] bool RequestRefresh();
     [[nodiscard]] bool RequestInstall(std::string_view id,
-                                      ModInstallState intent = ModInstallState::Installing);
+                                      PackStatus intent = PackStatus::Installing);
     [[nodiscard]] std::vector<ModStoreResult> Poll();
 
-    void SyncInstalledPacks(std::span<const std::string> installed_ids);
-    void ReportInstallReloadFailure(std::string_view id, std::string error,
-                                    ModInstallState prior_state);
-    void ReportRemoved(std::string_view id);
+    void SetInstalled(std::span<const std::string> installed_ids);
+    void FailInstall(std::string_view id, std::string error, PackStatus previous_status);
+    void MarkRemoved(std::string_view id);
 
-    [[nodiscard]] CatalogSyncState SyncState() const noexcept;
+    [[nodiscard]] CatalogStatus Status() const noexcept;
     [[nodiscard]] std::uint64_t Revision() const noexcept;
-    [[nodiscard]] ModPackLifecycle PackState(std::string_view id) const;
-    [[nodiscard]] std::vector<StorePackEntry> CachedCatalog() const;
+    [[nodiscard]] PackState Pack(std::string_view id) const;
+    [[nodiscard]] std::vector<StorePackEntry> Entries() const;
 
     [[nodiscard]] bool Busy() const noexcept
     {
@@ -442,13 +437,13 @@ private:
     struct Job
     {
         ModStoreTask task = ModStoreTask::RefreshCatalog;
-        ModInstallState intent = ModInstallState::Installing;
+        PackStatus intent = PackStatus::Installing;
         StorePackEntry entry{};
     };
 
     void Run();
     [[nodiscard]] ModStoreResult RunRefresh();
-    [[nodiscard]] ModStoreResult RunInstall(const StorePackEntry& entry, ModInstallState intent);
+    [[nodiscard]] ModStoreResult RunInstall(const StorePackEntry& entry, PackStatus intent);
 
     std::filesystem::path m_mods_dir;
     std::vector<std::shared_ptr<const CatalogProvider>> m_providers;
@@ -458,8 +453,8 @@ private:
     std::vector<ModStoreResult> m_results;
     std::vector<StorePackEntry> m_catalog;
     std::map<std::string, std::shared_ptr<const CatalogProvider>> m_entry_providers;
-    CatalogSyncFSM m_catalog_fsm;
-    std::map<std::string, ModPackLifecycle> m_pack_states;
+    CatalogState m_catalog_state;
+    std::map<std::string, PackState> m_packs;
     std::uint64_t m_revision = 0U;
     bool m_stop = false;
     std::atomic<std::size_t> m_pending{0U};
