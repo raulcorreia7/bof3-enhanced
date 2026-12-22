@@ -217,7 +217,7 @@ const platform::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexc
 
 bool ReadDevRoomHUD(const OverlayState& ov, runtime::DevRoomHUDSnapshot& out) noexcept
 {
-    out = {};
+    out = runtime::DevRoomHUDSnapshot{};
     if (ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr ||
         ov.cfg.game->dev_room.hud_snapshot == nullptr)
     {
