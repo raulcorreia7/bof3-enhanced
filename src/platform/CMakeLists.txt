@@ -68,6 +68,7 @@ target_sources(
             window/update_process.h
             video/hdr_color.h
             video/null_video.h
+            video/quad_geometry.h
             video/render_overrides.h
             video/shader_hot_reload.h
             video/weather_particles.h

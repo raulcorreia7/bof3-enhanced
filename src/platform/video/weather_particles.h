@@ -1,10 +1,12 @@
 #pragma once
 
+#include "platform/video/quad_geometry.h"
 #include "platform/video/render_overrides.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -13,7 +15,11 @@ namespace platform
 
 inline constexpr std::size_t kMaxWeatherParticles = 1024U;
 inline constexpr std::size_t kMaxWeatherParticleLights = 8U;
-inline constexpr std::size_t kVerticesPerWeatherParticle = 6U;
+inline constexpr std::size_t kVerticesPerWeatherParticle = kQuadVertices;
+inline constexpr std::size_t kIndicesPerWeatherParticle = kQuadIndices;
+static_assert(kMaxWeatherParticles * kVerticesPerWeatherParticle <=
+                  std::numeric_limits<std::uint16_t>::max(),
+              "Weather particle vertex indices must fit in uint16_t");
 
 enum class WeatherPreset : std::uint8_t
 {
@@ -131,8 +137,9 @@ std::size_t EmitParticles(const ParticleEmitParams& params) noexcept;
 // Steps active weather spawner and particle physics by dt_sec for the active area.
 void StepWeatherParticles(float dt_sec, std::uint16_t area_id = 0U) noexcept;
 
-// Writes depth-sorted billboard triangles (Effect first, then EffectFront) into out.
-// Returns vertex count (always a multiple of 6). Zero allocations.
+// Writes depth-sorted billboard quad vertices (Effect first, then EffectFront) into out.
+// Returns vertex count (always a multiple of 4). Pair with FillQuadIndices for drawing.
+// Zero allocations.
 std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacity, float view_w,
                                  float view_h) noexcept;
 

@@ -330,8 +330,6 @@ void EmitQuad(WeatherParticleVertex* out, std::size_t& written, float cx, float 
     out[written++] = {x0, y0, 0.0F, 0.0F, r, g, b, a, kind, emissive};
     out[written++] = {x1, y0, 1.0F, 0.0F, r, g, b, a, kind, emissive};
     out[written++] = {x1, y1, 1.0F, 1.0F, r, g, b, a, kind, emissive};
-    out[written++] = {x0, y0, 0.0F, 0.0F, r, g, b, a, kind, emissive};
-    out[written++] = {x1, y1, 1.0F, 1.0F, r, g, b, a, kind, emissive};
     out[written++] = {x0, y1, 0.0F, 1.0F, r, g, b, a, kind, emissive};
 }
 

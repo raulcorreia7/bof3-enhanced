@@ -887,8 +887,9 @@ void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::ui
     const auto view_h = static_cast<float>(src.rect.h);
     const std::size_t vcount =
         FillParticleVertices(s_weather_vertices.data(), s_weather_vertices.size(), view_w, view_h);
+    const auto quad_count = static_cast<Uint32>(vcount / kVerticesPerWeatherParticle);
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
-    if (vcount == 0U || !EnsureWeatherPipeline(post_fmt))
+    if (quad_count == 0U || !EnsureWeatherPipeline(post_fmt))
     {
         return;
     }
@@ -962,9 +963,12 @@ void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::ui
         SDL_SetGPUScissor(pass, &target_rect);
         const SDL_GPUBufferBinding vb{gpu.res.weather_vbuf.Get(), 0U};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+        const SDL_GPUBufferBinding ib{gpu.res.weather_ibuf.Get(), 0U};
+        SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
         const WeatherParticleUbo ubo{view_w, view_h, 0.0F, 0.0F};
         SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
-        SDL_DrawGPUPrimitives(pass, static_cast<Uint32>(vcount), 1, 0, 0);
+        SDL_DrawGPUIndexedPrimitives(
+            pass, quad_count * static_cast<Uint32>(kIndicesPerWeatherParticle), 1U, 0U, 0, 0U);
         SDL_EndGPURenderPass(pass);
     }
     src.tex = target_tex;
