@@ -44,6 +44,7 @@ extern "C"
         int32_t monster_level_scaling;
         int32_t monster_level_offset;
         int32_t monster_level_target;
+        int32_t world_tier;
         int32_t field_step_regen;
         int32_t field_step_regen_percent;
         int32_t ap_cost_percent;
@@ -63,6 +64,8 @@ extern "C"
         uint32_t level_lock;
     } RewardOptions;
 
+    typedef struct CalcAbilityInfo CalcAbilityInfo;
+    typedef struct Character Character;
     typedef void (*RewardsLevelUpFn)(int char_id);
     typedef void (*RewardsExtendedLevelUpFn)(int char_id, int max_level, int scaling_curve);
     typedef void (*RewardsAutoSortFn)(int list_id, int character_index, int ability_id,
@@ -70,7 +73,9 @@ extern "C"
     typedef uint32_t (*RewardsNextLevelExpFn)(int char_index);
     typedef int (*RewardsAbilityMagicFn)(int ability_id);
     typedef int (*RewardsAbilityCategoryFn)(int ability_id);
+    typedef bool (*RewardsAbilityInfoFn)(int ability_id, CalcAbilityInfo* out);
     typedef void (*RewardsQueueEnemySpawnFn)(uint16_t enemy_index, int32_t x, int32_t y);
+    typedef void (*RewardsRebuildStatsFn)(Character* target);
 
     // NOLINTBEGIN(readability-identifier-naming)
     void Rewards_Configure(const RewardOptions* options);
@@ -81,7 +86,9 @@ extern "C"
     void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn);
     void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn);
     void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn);
+    void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn);
     void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
+    void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn);
     void Rewards_ResetRuntime(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);

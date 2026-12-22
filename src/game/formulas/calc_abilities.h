@@ -3,6 +3,7 @@
 
 #include "calc_rules.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -41,9 +42,18 @@ extern "C"
         uint8_t secondary_stat; /* CalcSource alternate/secondary axis */
     } AbilityScalingSpec;
 
+    typedef struct CalcAbilityInfo
+    {
+        uint8_t category; /* CalcValue */
+        uint32_t flags; /* AbilityFlag bitmask */
+        uint8_t primary_stat; /* CalcSource */
+        uint8_t secondary_stat; /* CalcSource */
+    } CalcAbilityInfo;
+
     int AbilityScalingCount(void);
     const AbilityScalingSpec* AbilityScalingSpecFor(int ability_id);
     int AbilityScalingCategoryFor(int ability_id);
+    bool CalcAbilityLookup(int ability_id, CalcAbilityInfo* out);
     /* Returns 1 when all 1..227 abilities are classified with at least one semantic flag. */
     int AbilityScalingValidate(void);
 
