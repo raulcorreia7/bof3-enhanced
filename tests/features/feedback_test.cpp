@@ -746,7 +746,8 @@ TEST_CASE("feedback haptic envelope ducking and waveform seam")
             return true;
         }
 
-        bool SetTriggers(std::uint16_t, std::uint16_t, std::uint32_t) noexcept override
+        bool SetTriggers(std::uint16_t /*left*/, std::uint16_t /*right*/,
+                         std::uint32_t /*ms*/) noexcept override
         {
             return true;
         }
@@ -758,7 +759,7 @@ TEST_CASE("feedback haptic envelope ducking and waveform seam")
             return durations.size() == amplitudes.size() && !durations.empty();
         }
 
-        void SetShake(float, float) noexcept override {}
+        void SetShake(float /*left*/, float /*right*/) noexcept override {}
 
         void StopAll() noexcept override { ++stops; }
 

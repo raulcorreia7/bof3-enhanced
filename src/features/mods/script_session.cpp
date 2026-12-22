@@ -1,5 +1,6 @@
 #include "features/mods/script_session.h"
 
+#include "api/runtime/dev_room.h"
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
@@ -21,7 +22,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <expected>
+#include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -69,37 +74,28 @@ ui::Color32 PackRgb(std::uint32_t rgb, std::uint8_t alpha) noexcept
                       alpha);
 }
 
-void Paint(const ui::Canvas& canvas, const DrawCommand& command, int& clip_depth)
+void PaintRect(const ui::Canvas& canvas, const DrawCommand& command, float x, float y, float w,
+               float h, float scale, ui::Color32 color)
 {
-    constexpr float kWidth = 1280.0F;
-    constexpr float kHeight = 720.0F;
     constexpr float kMaxFont = 96.0F;
-    const auto safe = canvas.Frame().Safe();
-    const float scale = std::min(safe.W() / kWidth, safe.H() / kHeight);
-    const float ox = safe.x0 + ((safe.W() - (kWidth * scale)) / 2.0F);
-    const float oy = safe.y0 + ((safe.H() - (kHeight * scale)) / 2.0F);
-    const float x = ox + (static_cast<float>(command.x) * scale);
-    const float y = oy + (static_cast<float>(command.y) * scale);
-    const float w = static_cast<float>(command.width) * scale;
-    const float h = static_cast<float>(command.height) * scale;
-    const float x2 = ox + (static_cast<float>(command.x2) * scale);
-    const float y2 = oy + (static_cast<float>(command.y2) * scale);
-    const float x3 = ox + (static_cast<float>(command.x3) * scale);
-    const float y3 = oy + (static_cast<float>(command.y3) * scale);
-    const auto color = PackRgb(command.color, command.alpha);
+    if (command.text.empty())
+    {
+        canvas.Fill({x, y, x + w, y + h}, color, std::max(0.0F, command.rounding * scale));
+        return;
+    }
+    canvas.Text({x, y}, std::min(static_cast<float>(command.height), kMaxFont) * scale, color,
+                command.text, command.bold, command.outline);
+}
 
+void PaintShape(const ui::Canvas& canvas, const DrawCommand& command, float x, float y, float w,
+                float h, float x2, float y2, float x3, float y3, float scale, ui::Color32 color,
+                int& clip_depth)
+{
+    constexpr float kMaxFont = 96.0F;
     switch (command.kind)
     {
     case DrawKind::Rect:
-        if (command.text.empty())
-        {
-            canvas.Fill({x, y, x + w, y + h}, color, std::max(0.0F, command.rounding * scale));
-        }
-        else
-        {
-            canvas.Text({x, y}, std::min(static_cast<float>(command.height), kMaxFont) * scale,
-                        color, command.text, command.bold, command.outline);
-        }
+        PaintRect(canvas, command, x, y, w, h, scale, color);
         break;
     case DrawKind::Text:
         canvas.Text({x, y}, std::min(static_cast<float>(command.height), kMaxFont) * scale, color,
@@ -136,6 +132,26 @@ void Paint(const ui::Canvas& canvas, const DrawCommand& command, int& clip_depth
         }
         break;
     }
+}
+
+void Paint(const ui::Canvas& canvas, const DrawCommand& command, int& clip_depth)
+{
+    constexpr float kWidth = 1280.0F;
+    constexpr float kHeight = 720.0F;
+    const auto safe = canvas.Frame().Safe();
+    const float scale = std::min(safe.W() / kWidth, safe.H() / kHeight);
+    const float ox = safe.x0 + ((safe.W() - (kWidth * scale)) / 2.0F);
+    const float oy = safe.y0 + ((safe.H() - (kHeight * scale)) / 2.0F);
+    const float x = ox + (static_cast<float>(command.x) * scale);
+    const float y = oy + (static_cast<float>(command.y) * scale);
+    const float w = static_cast<float>(command.width) * scale;
+    const float h = static_cast<float>(command.height) * scale;
+    const float x2 = ox + (static_cast<float>(command.x2) * scale);
+    const float y2 = oy + (static_cast<float>(command.y2) * scale);
+    const float x3 = ox + (static_cast<float>(command.x3) * scale);
+    const float y3 = oy + (static_cast<float>(command.y3) * scale);
+    PaintShape(canvas, command, x, y, w, h, x2, y2, x3, y3, scale,
+               PackRgb(command.color, command.alpha), clip_depth);
 }
 
 std::uint32_t FallbackToastColor(std::string_view style) noexcept
@@ -284,7 +300,7 @@ std::string ScriptSession::LoadStoredData(std::string_view id) const
     {
         return {};
     }
-    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
 void ScriptSession::SaveStorage()
@@ -320,6 +336,42 @@ void ScriptSession::SaveStorage()
     }
 }
 
+struct GrantBacking
+{
+    std::vector<std::string_view> grants;
+    std::vector<std::string_view> paths;
+    std::string storage;
+};
+
+VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBacking& stored,
+                         bool allow_internals, std::uint64_t rng_seed,
+                         const std::vector<HookSpec>& specs, IModActions* actions,
+                         const ScriptBridge& bridge,
+                         const std::shared_ptr<ui::LocalizationLayers>& localization,
+                         MenuBindings menu)
+{
+    constexpr std::size_t kMiB = 1024UZ * 1024;
+    const bool unrestricted = allow_internals && HasUnrestrictedCap(mod);
+    const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
+    return VmConfig{
+        .limits = Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
+                                    static_cast<std::uint32_t>(mod.interrupts), failure_limit),
+        .grants = {stored.grants, !stored.paths.empty() && allow_internals, stored.paths},
+        .specs = specs,
+        .actions = actions,
+        .rng_seed = rng_seed,
+        .records = &bridge.records,
+        .extended = bridge.extended,
+        .scripts = &pack.scripts,
+        .storage = stored.storage,
+        .id = pack.id,
+        .menu = std::move(menu),
+        .lookup = [layers = localization](std::string_view key)
+        { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
+        .valid_text = &ui::Localization::ValidEntry,
+    };
+}
+
 bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t index,
                         std::uint32_t seed)
 {
@@ -336,32 +388,18 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
         .source_path = pack.source_path,
         .from_archive = pack.from_archive,
     };
-    const std::vector<std::string_view> grants(mod.grants.begin(), mod.grants.end());
-    const std::vector<std::string_view> paths(mod.internals.begin(), mod.internals.end());
     const auto* old = m_runtime.FindVm(pack.id);
-    const std::string storage = old != nullptr ? old->SerializeStorage() : LoadStoredData(pack.id);
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
-    constexpr std::size_t kMiB = 1024UZ * 1024;
-    const bool unrestricted = manager.UnrestrictedMods() || HasUnrestrictedCap(mod);
-    const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
-    const VmConfig config{
-        .limits = Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
-                                    static_cast<std::uint32_t>(mod.interrupts), failure_limit),
-        .grants = {grants, !paths.empty() && !manager.NeedsConsent(index), paths},
-        .specs = m_specs,
-        .actions = this,
-        .rng_seed =
-            old != nullptr ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
-        .records = &m_bridge.records,
-        .extended = m_bridge.extended,
-        .scripts = &pack.scripts,
-        .storage = storage,
-        .id = pack.id,
-        .menu = BindMenu(manager, index),
-        .lookup = [layers = m_localization](std::string_view key)
-        { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
-        .valid_text = &ui::Localization::ValidEntry,
+    const GrantBacking stored{
+        .grants = {mod.grants.begin(), mod.grants.end()},
+        .paths = {mod.internals.begin(), mod.internals.end()},
+        .storage = old != nullptr ? old->SerializeStorage() : LoadStoredData(pack.id),
     };
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
+    const std::uint64_t rng_seed =
+        old != nullptr ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed;
+    const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
+    auto config = MakeModVmConfig(pack, mod, stored, allow_internals, rng_seed, m_specs, this,
+                                  m_bridge, m_localization, BindMenu(manager, index));
     auto loaded = next.ReloadMod({
         .id = pack.id,
         .version = mod.version.value_or("0"),
@@ -384,6 +422,71 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
     return true;
 }
 
+void MarkLoadedMods(ModManager& manager, const std::vector<std::size_t>& indices,
+                    const CModRuntime& next)
+{
+    for (const auto index : indices)
+    {
+        auto& item = manager.Items()[index];
+        if (!item.pack.mod)
+        {
+            continue;
+        }
+        auto& mod = *item.pack.mod;
+        item.started = next.FindVm(item.pack.id) != nullptr;
+        if (!item.started)
+        {
+            mod.settings.resize(mod.declared);
+            continue;
+        }
+        core::Log::Info("mods", "pack={} api={} scripts={} status=started", item.pack.id, mod.api,
+                        item.pack.scripts.size());
+    }
+}
+
+template <typename StorageFn, typename RegisterAssetFn>
+void StageLoadRequests(ModManager& manager, const std::vector<std::size_t>& order,
+                       std::uint32_t seed, const std::vector<HookSpec>& specs, IModActions* actions,
+                       const ScriptBridge& bridge,
+                       const std::shared_ptr<ui::LocalizationLayers>& localization,
+                       StorageFn&& load_storage, RegisterAssetFn&& register_asset,
+                       std::vector<std::size_t>& indices, std::vector<GrantBacking>& backings,
+                       std::vector<ModLoadRequest>& requests)
+{
+    for (const auto index : order)
+    {
+        auto& item = manager.Items()[index];
+        if (!item.pack.mod)
+        {
+            continue;
+        }
+        auto& mod = *item.pack.mod;
+        mod.settings.resize(mod.declared);
+        register_asset(item.pack);
+        backings.push_back(GrantBacking{
+            .grants = {mod.grants.begin(), mod.grants.end()},
+            .paths = {mod.internals.begin(), mod.internals.end()},
+            .storage = load_storage(item.pack.id),
+        });
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(item.pack.id.data());
+        const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
+        const auto rng_seed = core::Fnv1a64({bytes, item.pack.id.size()}) ^ seed;
+        auto config =
+            MakeModVmConfig(item.pack, mod, backings.back(), allow_internals, rng_seed, specs,
+                            actions, bridge, localization, BindMenu(manager, index));
+        indices.push_back(index);
+        requests.push_back(ModLoadRequest{
+            .id = item.pack.id,
+            .version = mod.version.value_or("0"),
+            .control_source = ControlSource(item.pack),
+            .data_source = Source(item.pack, "data.luau"),
+            .data_updates_source = Source(item.pack, "data-updates.luau"),
+            .data_final_fixes_source = Source(item.pack, "data-final-fixes.luau"),
+            .config = config,
+        });
+    }
+}
+
 void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
 {
     SaveStorage();
@@ -396,14 +499,6 @@ void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
         m_runtime.Clear();
         return;
     }
-
-    struct GrantBacking
-    {
-        std::vector<std::string_view> grants;
-        std::vector<std::string_view> paths;
-        std::string storage;
-    };
-
     const auto order = manager.LoadOrder();
     std::vector<std::size_t> indices;
     std::vector<GrantBacking> backings;
@@ -411,79 +506,24 @@ void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
     indices.reserve(order.size());
     backings.reserve(order.size());
     requests.reserve(order.size());
-    constexpr std::size_t kMiB = 1024UZ * 1024;
-    for (const auto index : order)
-    {
-        auto& item = manager.Items()[index];
-        const auto& pack = item.pack;
-        if (!item.pack.mod)
+    StageLoadRequests(
+        manager, order, seed, m_specs, this, m_bridge, m_localization,
+        [this](std::string_view id) { return LoadStoredData(id); },
+        [this](const ModPack& pack)
         {
-            continue;
-        }
-        auto& mod = *item.pack.mod;
-        mod.settings.resize(mod.declared);
-        m_pack_assets[pack.id] = PackAssetSource{
-            .id = pack.id,
-            .source_path = pack.source_path,
-            .from_archive = pack.from_archive,
-        };
-        GrantBacking backing;
-        backing.grants.assign(mod.grants.begin(), mod.grants.end());
-        backing.paths.assign(mod.internals.begin(), mod.internals.end());
-        backing.storage = LoadStoredData(pack.id);
-        backings.push_back(std::move(backing));
-        auto& stored = backings.back();
-        const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
-        const bool unrestricted = manager.UnrestrictedMods() || HasUnrestrictedCap(mod);
-        const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
-        const VmConfig config{
-            .limits = Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
-                                        static_cast<std::uint32_t>(mod.interrupts), failure_limit),
-            .grants = {stored.grants, !stored.paths.empty() && !manager.NeedsConsent(index),
-                       stored.paths},
-            .specs = m_specs,
-            .actions = this,
-            .rng_seed = core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
-            .records = &m_bridge.records,
-            .extended = m_bridge.extended,
-            .scripts = &pack.scripts,
-            .storage = stored.storage,
-            .id = pack.id,
-            .menu = BindMenu(manager, index),
-            .lookup = [layers = m_localization](std::string_view key)
-            { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
-            .valid_text = &ui::Localization::ValidEntry,
-        };
-        indices.push_back(index);
-        requests.push_back(ModLoadRequest{
-            .id = pack.id,
-            .version = mod.version.value_or("0"),
-            .control_source = ControlSource(pack),
-            .data_source = Source(pack, "data.luau"),
-            .data_updates_source = Source(pack, "data-updates.luau"),
-            .data_final_fixes_source = Source(pack, "data-final-fixes.luau"),
-            .config = config,
-        });
-    }
+            m_pack_assets[pack.id] = PackAssetSource{
+                .id = pack.id,
+                .source_path = pack.source_path,
+                .from_archive = pack.from_archive,
+            };
+        },
+        indices, backings, requests);
     CModRuntime next;
-    const auto errors = next.LoadAll(std::move(requests));
-    for (const auto& err : errors)
+    for (const auto& err : next.LoadAll(std::move(requests)))
     {
         core::Log::Error("mods", "pack={} stage={} error={}", err.id, err.stage, err.message);
     }
-    for (const auto index : indices)
-    {
-        auto& item = manager.Items()[index];
-        auto& mod = *item.pack.mod;
-        item.started = next.FindVm(item.pack.id) != nullptr;
-        if (!item.started)
-        {
-            mod.settings.resize(mod.declared);
-            continue;
-        }
-        core::Log::Info("mods", "pack={} api={} scripts={} status=started", item.pack.id, mod.api,
-                        item.pack.scripts.size());
-    }
+    MarkLoadedMods(manager, indices, next);
     m_runtime = std::move(next);
     PublishText(manager);
     if (m_runtime.ModCount() != 0 && !m_bridge.bind(&m_runtime))
@@ -985,6 +1025,7 @@ void ScriptSession::RenderClearSpellRules()
     }
 }
 
+// NOLINTNEXTLINE(readability-magic-numbers)
 void ScriptSession::RenderSetGlowColors(const std::array<int, 4>& colors)
 {
     if (m_callbacks.render_set_glow_colors)
@@ -1197,7 +1238,7 @@ std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view
     if (!m_repl_vm)
     {
         static constexpr std::array<std::string_view, 1> kUnrestricted = {"unrestricted"};
-        static const std::map<std::string, std::string> kEmptyScripts{};
+        static const std::map<std::string, std::string> s_empty_scripts{};
         const VmConfig config{
             .limits = Limits::Unblocked(),
             .grants = {kUnrestricted, true, kUnrestricted},
@@ -1206,7 +1247,7 @@ std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view
             .rng_seed = 0x5245504CULL,
             .records = &m_bridge.records,
             .extended = m_bridge.extended,
-            .scripts = &kEmptyScripts,
+            .scripts = &s_empty_scripts,
             .id = "repl",
             .lookup = [layers = m_localization](std::string_view key)
             { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },

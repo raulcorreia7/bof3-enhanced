@@ -99,7 +99,8 @@ public:
     [[nodiscard]] std::vector<ModInfo> LoadedMods() const;
     [[nodiscard]] Vm* FindVm(std::string_view id) const;
     [[nodiscard]] std::expected<std::string, std::string>
-    CallModExport(std::string_view target_id, std::string_view name, std::string_view encoded_args);
+    CallModExport(std::string_view target_id, std::string_view name,
+                  std::string_view encoded_args) const;
 
     [[nodiscard]] const DataStageState& DataStage() const { return *m_data_stage; }
 

@@ -5,6 +5,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "features/mods/script/manifest.h"
 #ifdef ENGINE_MOD_MANAGER
   #include "features/mods/mod_manager.h"
   #include "features/mods/script_session.h"
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace
