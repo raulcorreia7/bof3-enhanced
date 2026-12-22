@@ -1,11 +1,29 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <type_traits>
 
 namespace core
 {
+
+template <std::floating_point T> inline constexpr T kEpsilon = static_cast<T>(1e-5);
+template <> inline constexpr double kEpsilon<double> = 1e-9;
+template <> inline constexpr long double kEpsilon<long double> = 1e-12L;
+
+template <std::floating_point T>
+[[nodiscard]] constexpr bool NearZero(T value, T eps = kEpsilon<T>) noexcept
+{
+    return (value < static_cast<T>(0) ? -value : value) <= eps;
+}
+
+template <std::floating_point T>
+[[nodiscard]] constexpr bool NearlyEqual(T a, T b, T eps = kEpsilon<T>) noexcept
+{
+    const T diff = a - b;
+    return (diff < static_cast<T>(0) ? -diff : diff) <= eps;
+}
 
 template <typename T>
     requires std::integral<T> || std::floating_point<T>

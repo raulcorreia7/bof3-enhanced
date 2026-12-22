@@ -1,5 +1,6 @@
 #include "console/memcard.h"
 
+#include "base/bits.h"
 #include "base/endian.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace psx
@@ -29,19 +31,9 @@ constexpr std::size_t kDirNameOffset = 0x0AU;
 constexpr std::size_t kSlotNameBytes = 20U;
 constexpr std::size_t kFrameChecksumOffset = kMemCardFrameSize - 1U;
 
-std::uint8_t ComputeFrameChecksum(const std::uint8_t* frame) noexcept
-{
-    std::uint8_t checksum = 0U;
-    for (std::size_t i = 0; i < kFrameChecksumOffset; ++i)
-    {
-        checksum = static_cast<std::uint8_t>(checksum ^ frame[i]);
-    }
-    return checksum;
-}
-
 void UpdateFrameChecksum(std::uint8_t* frame) noexcept
 {
-    frame[kFrameChecksumOffset] = ComputeFrameChecksum(frame);
+    frame[kFrameChecksumOffset] = core::XorChecksum({frame, kFrameChecksumOffset});
 }
 
 std::uint8_t* FrameAt(std::uint8_t* card, std::size_t frame) noexcept
@@ -51,7 +43,7 @@ std::uint8_t* FrameAt(std::uint8_t* card, std::size_t frame) noexcept
 
 const std::uint8_t* SlotFrame(std::span<const std::uint8_t> card, int slot) noexcept
 {
-    if (card.size() != kMemCardSize || slot < 1 || slot > static_cast<int>(kMemCardSlotCount))
+    if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount))
     {
         return nullptr;
     }
@@ -60,7 +52,7 @@ const std::uint8_t* SlotFrame(std::span<const std::uint8_t> card, int slot) noex
 
 std::uint8_t* SlotFrame(std::span<std::uint8_t> card, int slot) noexcept
 {
-    if (card.size() != kMemCardSize || slot < 1 || slot > static_cast<int>(kMemCardSlotCount))
+    if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount))
     {
         return nullptr;
     }
@@ -85,7 +77,7 @@ void WriteDirFrame(std::uint8_t* frame, std::uint32_t state, std::uint32_t size,
 
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame)
 {
-    return ComputeFrameChecksum(frame.data());
+    return core::XorChecksum(frame.first<kFrameChecksumOffset>());
 }
 
 bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept
