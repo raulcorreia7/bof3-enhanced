@@ -54,7 +54,6 @@ constexpr double kRngFloatScale = 0x1p-53;
 constexpr std::size_t kRngMethodCount = 4U;
 constexpr int kMaxRumbleMs = 5000;
 constexpr int kMaxSeId = 65535;
-constexpr unsigned kMaxCustomDepth = 8U;
 constexpr int kArgThird = 3;
 constexpr int kMaxPercent = 100;
 constexpr int kMinArgIdx = 1;
