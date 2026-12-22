@@ -10,6 +10,7 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_table.h"
+#include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
 #include "features/mods/mod_store.h"
 #include "features/mods/script/manifest.h"
@@ -34,6 +35,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -244,6 +246,85 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
     { RunIfNotVanilla(app, [] { platform::ClearRenderVRAMLightRules(); }); };
 }
 
+platform::WeatherConfig ToFrontendWeatherConfig(const modding::WeatherSpec& spec)
+{
+    const platform::WeatherPreset preset =
+        platform::FindWeatherPreset(spec.preset).value_or(platform::WeatherPreset::Clear);
+    platform::WeatherConfig cfg = platform::MakeDefaultWeatherConfig(preset, spec.intensity);
+    if (spec.wind_x != 0.0F)
+    {
+        cfg.wind_x = spec.wind_x;
+    }
+    if (spec.wind_y != 0.0F)
+    {
+        cfg.wind_y = spec.wind_y;
+    }
+    cfg.tint_rgb = spec.tint_rgb;
+    cfg.light_gain = spec.light_gain;
+    cfg.enabled = spec.enabled && preset != platform::WeatherPreset::Clear;
+    return cfg;
+}
+
+void WireParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
+{
+    cb.particles_emit = [&app](const modding::ParticleEmitSpec& spec) -> std::size_t
+    {
+        if (app.options.vanilla)
+        {
+            return 0U;
+        }
+        const auto kind =
+            platform::FindParticleKind(spec.kind).value_or(platform::ParticleKind::Ember);
+        const auto layer = spec.layer == "effect_front" ? platform::ParticleLayer::EffectFront
+                                                        : platform::ParticleLayer::Effect;
+        return platform::EmitParticles({
+            .kind = kind,
+            .layer = layer,
+            .count = spec.count,
+            .origin_x = spec.origin_x,
+            .origin_y = spec.origin_y,
+            .spread_x = spec.spread_x,
+            .spread_y = spec.spread_y,
+            .speed = spec.speed,
+            .size = spec.size,
+            .life_sec = spec.life_sec,
+            .emissive = spec.emissive,
+            .color_rgb = spec.color_rgb,
+        });
+    };
+    cb.particles_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearParticles(); }); };
+    cb.particles_count = []() { return platform::ActiveParticleCount(); };
+}
+
+void WireWeatherAndParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
+{
+    cb.weather_set = [&app](const modding::WeatherSpec& spec)
+    { RunIfNotVanilla(app, [&] { platform::SetWeatherOverride(ToFrontendWeatherConfig(spec)); }); };
+    cb.weather_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearWeatherOverride(); }); };
+    cb.weather_get = [](std::uint16_t area_id)
+    {
+        const platform::WeatherConfig cfg = platform::GetEffectiveWeather(area_id);
+        return modding::WeatherSpec{
+            .preset = std::string(platform::WeatherPresetName(cfg.preset)),
+            .intensity = cfg.intensity,
+            .wind_x = cfg.wind_x,
+            .wind_y = cfg.wind_y,
+            .tint_rgb = cfg.tint_rgb,
+            .light_gain = cfg.light_gain,
+            .enabled = cfg.enabled,
+        };
+    };
+    cb.weather_set_area = [&app](std::uint16_t area_id, const modding::WeatherSpec& spec)
+    {
+        RunIfNotVanilla(
+            app, [&] { platform::SetAreaWeatherOverride(area_id, ToFrontendWeatherConfig(spec)); });
+    };
+    cb.weather_clear_area = [&app](std::uint16_t area_id)
+    { RunIfNotVanilla(app, [&] { platform::ClearAreaWeatherOverride(area_id); }); };
+    cb.weather_clear_all = []() { platform::ClearWeatherModOverrides(); };
+    WireParticleCallbacks(app, cb);
+}
+
 void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.render_set_material = [&app](std::string_view key, const modding::RenderMaterialSpec& spec)
@@ -272,76 +353,7 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.render_reload = [&app]()
     { RunIfNotVanilla(app, [] { platform::ReloadRenderOverrides(); }); };
     cb.render_clear_all = []() { platform::ClearRenderModOverrides(); };
-    const auto to_weather_cfg = [](const modding::WeatherSpec& spec)
-    {
-        const platform::WeatherPreset preset =
-            platform::FindWeatherPreset(spec.preset).value_or(platform::WeatherPreset::Clear);
-        platform::WeatherConfig cfg = platform::MakeDefaultWeatherConfig(preset, spec.intensity);
-        if (spec.wind_x != 0.0F)
-        {
-            cfg.wind_x = spec.wind_x;
-        }
-        if (spec.wind_y != 0.0F)
-        {
-            cfg.wind_y = spec.wind_y;
-        }
-        cfg.tint_rgb = spec.tint_rgb;
-        cfg.light_gain = spec.light_gain;
-        cfg.enabled = spec.enabled && preset != platform::WeatherPreset::Clear;
-        return cfg;
-    };
-    cb.weather_set = [&app, to_weather_cfg](const modding::WeatherSpec& spec)
-    { RunIfNotVanilla(app, [&] { platform::SetWeatherOverride(to_weather_cfg(spec)); }); };
-    cb.weather_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearWeatherOverride(); }); };
-    cb.weather_get = [](std::uint16_t area_id)
-    {
-        const platform::WeatherConfig cfg = platform::GetEffectiveWeather(area_id);
-        return modding::WeatherSpec{
-            .preset = std::string(platform::WeatherPresetName(cfg.preset)),
-            .intensity = cfg.intensity,
-            .wind_x = cfg.wind_x,
-            .wind_y = cfg.wind_y,
-            .tint_rgb = cfg.tint_rgb,
-            .light_gain = cfg.light_gain,
-            .enabled = cfg.enabled,
-        };
-    };
-    cb.weather_set_area =
-        [&app, to_weather_cfg](std::uint16_t area_id, const modding::WeatherSpec& spec)
-    {
-        RunIfNotVanilla(app,
-                        [&] { platform::SetAreaWeatherOverride(area_id, to_weather_cfg(spec)); });
-    };
-    cb.weather_clear_area = [&app](std::uint16_t area_id)
-    { RunIfNotVanilla(app, [&] { platform::ClearAreaWeatherOverride(area_id); }); };
-    cb.particles_emit = [&app](const modding::ParticleEmitSpec& spec) -> std::size_t
-    {
-        if (app.options.vanilla)
-        {
-            return 0U;
-        }
-        const auto kind =
-            platform::FindParticleKind(spec.kind).value_or(platform::ParticleKind::Ember);
-        const auto layer = spec.layer == "effect_front" ? platform::ParticleLayer::EffectFront
-                                                        : platform::ParticleLayer::Effect;
-        return platform::EmitParticles({
-            .kind = kind,
-            .layer = layer,
-            .count = spec.count,
-            .origin_x = spec.origin_x,
-            .origin_y = spec.origin_y,
-            .spread_x = spec.spread_x,
-            .spread_y = spec.spread_y,
-            .speed = spec.speed,
-            .size = spec.size,
-            .life_sec = spec.life_sec,
-            .emissive = spec.emissive,
-            .color_rgb = spec.color_rgb,
-        });
-    };
-    cb.particles_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearParticles(); }); };
-    cb.particles_count = []() { return platform::ActiveParticleCount(); };
-    cb.weather_clear_all = []() { platform::ClearWeatherModOverrides(); };
+    WireWeatherAndParticleCallbacks(app, cb);
 }
 
 void WireHostSettingsCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -543,7 +555,11 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     const ModUpdateStatus status = CheckModUpdateStatus(entry, installed_ver, exists, installed_sha,
                                                         modding::kAPIRevision, engine_ver);
     std::string badge = status.badge;
-    if (badge.empty() && !exists && entry.category == "movie")
+    if (badge.empty() && !exists && entry.default_enabled)
+    {
+        badge = "Default On";
+    }
+    else if (badge.empty() && !exists && entry.category == "movie")
     {
         badge = "Optional";
     }
@@ -566,6 +582,31 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     };
 }
 
+std::vector<ModStoreItem> BuildCatalogItems(const Session& app,
+                                            const std::vector<StorePackEntry>& entries)
+{
+    std::vector<ModStoreItem> items;
+    items.reserve(entries.size());
+    const std::filesystem::path dir = app.mods->manager.Directory();
+    const std::string_view engine_ver = GetBuildInfo().version;
+    for (const StorePackEntry& entry : entries)
+    {
+        items.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
+    }
+    return items;
+}
+
+std::vector<std::string> CollectInstalledModIDs(const ModManager& mgr)
+{
+    std::vector<std::string> ids;
+    ids.reserve(mgr.Items().size());
+    for (const InstalledMod& item : mgr.Items())
+    {
+        ids.push_back(item.pack.id);
+    }
+    return ids;
+}
+
 ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
 {
     ModStoreUpdate update{
@@ -579,16 +620,122 @@ ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
     {
         return update;
     }
-    const std::filesystem::path dir = app.mods->manager.Directory();
-    const std::string_view engine_ver = GetBuildInfo().version;
-    for (const StorePackEntry& entry : result.catalog)
-    {
-        update.items.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
-    }
+    update.items = BuildCatalogItems(app, result.catalog);
     return update;
 }
 
-ModStoreUpdate MakeInstallUpdate(Session& app, const ModStoreResult& result)
+[[nodiscard]] bool ShouldAutoRefreshModStore(const Session& app) noexcept
+{
+    return !app.options.vanilla && !app.options.headless && !app.options.offscreen &&
+           !platform::IsHeadlessMode() && !platform::IsWindowlessVideoDriver() &&
+           app.settings.content_enabled;
+}
+
+[[nodiscard]] std::optional<std::size_t> FindModIndex(const ModManager& mgr, std::string_view id)
+{
+    const auto& items = mgr.Items();
+    for (std::size_t i = 0U; i < items.size(); ++i)
+    {
+        if (items[i].pack.id == id)
+        {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool ReloadFreshPack(ModManager& mgr, std::string_view id,
+                                   const std::filesystem::path& pk4,
+                                   std::span<const std::uint8_t> bytes, ModStoreUpdate& update)
+{
+    const std::filesystem::path staged = mgr.Directory() / std::format(".{}.pk4.staging", id);
+    std::error_code ec;
+    std::filesystem::remove(staged, ec);
+    ec.clear();
+    std::filesystem::rename(pk4, staged, ec);
+    const bool staged_ok = !ec;
+    if (mgr.Install(id, bytes))
+    {
+        if (staged_ok)
+        {
+            std::filesystem::remove(staged, ec);
+        }
+        return true;
+    }
+    if (staged_ok && !ReadBundleFile(staged).empty())
+    {
+        ec.clear();
+        std::filesystem::rename(staged, pk4, ec);
+        if (!ec)
+        {
+            update.ok = true;
+            if (!update.message.contains("restart"))
+            {
+                update.message += " (restart to apply)";
+            }
+            return false;
+        }
+    }
+    std::filesystem::remove(staged, ec);
+    std::filesystem::remove(pk4, ec);
+    update.ok = false;
+    update.message = "Downloaded pack could not be loaded";
+    return false;
+}
+
+[[nodiscard]] bool ReloadExistingPack(ModManager& mgr, std::size_t existing_index,
+                                      std::string_view id, const std::filesystem::path& pk4,
+                                      std::span<const std::uint8_t> bytes, ModStoreUpdate& update)
+{
+    const std::filesystem::path existing_path = mgr.Items()[existing_index].pack.source_path;
+    std::error_code ec;
+    if (!mgr.Install(id, bytes))
+    {
+        if (existing_path != pk4)
+        {
+            std::filesystem::remove(pk4, ec);
+        }
+        update.ok = false;
+        update.message = "Downloaded pack could not be loaded";
+        return false;
+    }
+    if (const auto updated_index = FindModIndex(mgr, id))
+    {
+        if (mgr.Items()[*updated_index].pack.source_path != pk4)
+        {
+            std::filesystem::remove(pk4, ec);
+        }
+    }
+    return true;
+}
+
+void ActivateInstalledPackIfDefault(Session& app, std::string_view id, bool was_present,
+                                    bool catalog_default_enabled)
+{
+    ModManager& mgr = app.mods->manager;
+    const auto idx = FindModIndex(mgr, id);
+    if (!idx)
+    {
+        return;
+    }
+    const InstalledMod& item = mgr.Items()[*idx];
+    const bool asset_default = (item.pack.default_enabled || catalog_default_enabled) &&
+                               !item.pack.mod.has_value() && item.pack.scripts.empty() &&
+                               !item.pack.native.has_value();
+    if (!was_present && !item.enabled && !app.options.vanilla && !SessionAssistsLocked(app) &&
+        asset_default)
+    {
+        (void)mgr.Toggle(*idx, app.settings, app.launch_overrides);
+    }
+#ifdef ENGINE_TEXTURE_PACK
+    if (mgr.Items()[*idx].enabled && mgr.Items()[*idx].pack.textures)
+    {
+        platform::SetTextureModPacks(mgr.TexturePackPaths());
+    }
+#endif
+}
+
+ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const ModStoreResult& result)
 {
     ModStoreUpdate update{
         .kind = ModStoreUpdateKind::Install,
@@ -599,28 +746,88 @@ ModStoreUpdate MakeInstallUpdate(Session& app, const ModStoreResult& result)
     };
     if (!result.ok)
     {
+        if (update.message.empty())
+        {
+            update.message = std::format("Failed to install {}", result.id);
+        }
+        update.items = BuildCatalogItems(app, worker.CachedCatalog());
         return update;
     }
-    const std::filesystem::path pk4 =
-        app.mods->manager.Directory() / std::format("{}.pk4", result.id);
+    ModManager& mgr = app.mods->manager;
+    const std::filesystem::path pk4 = mgr.Directory() / std::format("{}.pk4", result.id);
     const auto bytes = core::ReadFileBytes(pk4);
-    if (!bytes || !app.mods->manager.Install(result.id, *bytes))
+    if (!bytes)
     {
         update.ok = false;
-        update.message = "Downloaded pack could not be loaded";
+        update.message = "Downloaded pack could not be read";
+        worker.ReportInstallReloadFailure(result.id, update.message, result.prior_state);
+        update.items = BuildCatalogItems(app, worker.CachedCatalog());
+        return update;
     }
+    const auto existing_index = FindModIndex(mgr, result.id);
+    const bool was_present = existing_index.has_value();
+    const bool reloaded =
+        was_present ? ReloadExistingPack(mgr, *existing_index, result.id, pk4, *bytes, update)
+                    : ReloadFreshPack(mgr, result.id, pk4, *bytes, update);
+    if (reloaded)
+    {
+        ActivateInstalledPackIfDefault(app, result.id, was_present, result.default_enabled);
+        worker.SyncInstalledPacks(CollectInstalledModIDs(mgr));
+    }
+    else if (!update.ok)
+    {
+        worker.ReportInstallReloadFailure(result.id, update.message, result.prior_state);
+    }
+    update.items = BuildCatalogItems(app, worker.CachedCatalog());
     return update;
 }
 
-std::vector<ModStoreUpdate> PollModStoreUpdates(Session& app, ModStoreWorker& worker)
+ModStoreUpdate MapWorkerResult(Session& app, ModStoreWorker& worker, const ModStoreResult& result)
+{
+    if (result.task == ModStoreTask::RefreshCatalog)
+    {
+        if (result.ok)
+        {
+            worker.SyncInstalledPacks(CollectInstalledModIDs(app.mods->manager));
+        }
+        return MakeCatalogUpdate(app, result);
+    }
+    return MakeInstallUpdate(app, worker, result);
+}
+
+void MaybeEmitRevisionCatalog(const Session& app, const ModStoreWorker& worker,
+                              std::uint64_t& last_revision, std::vector<ModStoreUpdate>& updates)
+{
+    const std::uint64_t current_rev = worker.Revision();
+    if (!updates.empty() || current_rev <= last_revision)
+    {
+        last_revision = std::max(last_revision, current_rev);
+        return;
+    }
+    const auto catalog = worker.CachedCatalog();
+    if (!catalog.empty() && worker.SyncState() == CatalogSyncState::Ready)
+    {
+        updates.push_back(ModStoreUpdate{
+            .kind = ModStoreUpdateKind::Catalog,
+            .ok = true,
+            .id = {},
+            .message = {},
+            .items = BuildCatalogItems(app, catalog),
+        });
+    }
+    last_revision = current_rev;
+}
+
+std::vector<ModStoreUpdate> PollModStoreUpdates(Session& app, ModStoreWorker& worker,
+                                                std::uint64_t& last_revision)
 {
     std::vector<ModStoreUpdate> updates;
     for (const ModStoreResult& result : worker.Poll())
     {
-        updates.push_back(result.task == ModStoreTask::RefreshCatalog
-                              ? MakeCatalogUpdate(app, result)
-                              : MakeInstallUpdate(app, result));
+        updates.push_back(MapWorkerResult(app, worker, result));
+        last_revision = std::max(last_revision, result.revision);
     }
+    MaybeEmitRevisionCatalog(app, worker, last_revision, updates);
     return updates;
 }
 
@@ -636,22 +843,33 @@ void ConnectModStore(OverlayConfig& config, Session& app)
     }
     auto worker =
         std::make_shared<ModStoreWorker>(app.mods->manager.Directory(), std::move(sources));
+    worker->SyncInstalledPacks(CollectInstalledModIDs(app.mods->manager));
+    auto last_revision = std::make_shared<std::uint64_t>(0U);
     config.mod_store_refresh_async = [worker] { return worker->RequestRefresh(); };
     config.mod_store_install_async = [worker](std::string_view id)
     { return worker->RequestInstall(id); };
     config.mod_store_busy = [worker] { return worker->Busy(); };
-    config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
+    config.mod_store_remove = [&app, worker](std::string_view id) -> std::pair<bool, std::string>
     {
         auto& mgr = EnsureMods(app).manager;
         const bool removed_mgr = mgr.Remove(id, app.settings, app.launch_overrides);
         const StoreActionResult res = RemoveInstalledMod(id, mgr.Directory());
         if (removed_mgr || res.ok)
         {
+#ifdef ENGINE_TEXTURE_PACK
+            platform::SetTextureModPacks(mgr.TexturePackPaths());
+#endif
+            worker->ReportRemoved(id);
             return {true, res.ok ? res.message : std::format("Removed {}.pk4", id)};
         }
         return {false, res.message};
     };
-    config.mod_store_poll = [&app, worker] { return PollModStoreUpdates(app, *worker); };
+    config.mod_store_poll = [&app, worker, last_revision]
+    { return PollModStoreUpdates(app, *worker, *last_revision); };
+    if (ShouldAutoRefreshModStore(app))
+    {
+        (void)worker->RequestRefresh();
+    }
 }
 
 void InstallOpeningIfAvailable(const Session& app)
