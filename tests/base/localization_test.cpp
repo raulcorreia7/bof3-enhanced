@@ -444,7 +444,8 @@ void DrawFontSpecimenScene(const Canvas& c)
     {
         const float col_x = i < 4 ? 88.0F : 640.0F;
         const float row_y = 526.0F + (static_cast<float>(i % 4) * 30.0F);
-        DrawPixelShadowed(c, {col_x, row_y}, 24.0F, GameTextPaletteColor(i), kNames[i]);
+        DrawPixelShadowed(c, {col_x, row_y}, 24.0F, GameTextPaletteColor(i),
+                          kNames[static_cast<std::size_t>(i)]);
     }
 }
 
