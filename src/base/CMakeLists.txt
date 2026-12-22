@@ -105,6 +105,11 @@ if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 endif()
 
 add_library(bof3_platform STATIC os.cpp os_symbolize.cpp)
+if(WIN32)
+    target_sources(bof3_platform PRIVATE os_win32.cpp)
+else()
+    target_sources(bof3_platform PRIVATE os_posix.cpp)
+endif()
 target_sources(
     bof3_platform
     PUBLIC

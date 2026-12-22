@@ -49,24 +49,16 @@ const ModHook* FindModEntryById(std::span<const ModHook> entries, int id) noexce
     }
     return nullptr;
 }
-} // namespace
 
-namespace
+const ModHook* FindIndexedModEntry(std::span<const std::int16_t> index,
+                                   std::span<const ModHook> entries, int id) noexcept
 {
-void UninstallModHost() noexcept
-{
-    game::SetHookListener(game::HookSlot::Mod, nullptr);
-    for (const ModHook& func : game::kModFuncs)
+    if (id < 0 || static_cast<std::size_t>(id) >= index.size())
     {
-        game::SetHookFuncHandler(func.id, nullptr);
+        return nullptr;
     }
-    game::SetHookTableBaseHandler(nullptr);
-    game::SetHookCapHandler(nullptr);
-    game::SetHookOverlayDispatchHandler(nullptr);
-    game::SetHookScriptOpcodeHandler(nullptr);
-    game::SetHookEmiLoadEntryHandler(nullptr);
-    game::ClearModHookOverrides();
-    core::Log::Debug("hooks", "uninstalled ModHost");
+    const int position = index[static_cast<std::size_t>(id)];
+    return position < 0 ? nullptr : &entries[static_cast<std::size_t>(position)];
 }
 
 void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
@@ -87,107 +79,6 @@ void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
 namespace game
 {
 
-IListener& ModListenerInstance() noexcept;
-
-bool SetModHost(const ModHost* host) noexcept
-{
-    if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
-    {
-        core::Log::Warn("hooks",
-                        "rejected ModHost version={} size={} (expected version={} size>={})",
-                        host->version, host->size, MOD_HOST_VERSION, sizeof(ModHost));
-        return false;
-    }
-    s_host = host;
-    if (host == nullptr)
-    {
-        UninstallModHost();
-        return true;
-    }
-    ReapplyModHost();
-    core::Log::Debug("hooks", "installed ModHost (hooks={} funcs={} fixes={} features={})",
-                     kModHooks.size(), kModFuncs.size(), kModFixes.size(), kModFeatures.size());
-    return true;
-}
-
-void ReapplyModHost() noexcept
-{
-    if (s_host == nullptr)
-    {
-        return;
-    }
-    SetHookListener(HookSlot::Mod, &ModListenerInstance());
-    for (const ModHook& func : kModFuncs)
-    {
-        SetHookFuncHandler(func.id, s_host->func_call != nullptr ? &ModHookFuncCall : nullptr);
-    }
-    SetHookTableBaseHandler(s_host->table_base != nullptr ? &ModHookTableBase : nullptr);
-    SetHookCapHandler(s_host->cap != nullptr ? &ModHookCap : nullptr);
-    SetHookOverlayDispatchHandler(s_host->overlay_dispatch != nullptr ? &ModHookOverlayDispatch
-                                                                      : nullptr);
-    SetHookScriptOpcodeHandler(s_host->script_opcode != nullptr ? &ModHookScriptOpcode : nullptr);
-    SetHookEmiLoadEntryHandler(s_host->emi_load_entry != nullptr ? &ModHookEmiLoadEntry : nullptr);
-    ApplyModToggles();
-}
-
-const ModHost* InstalledModHost() noexcept
-{
-    return s_host;
-}
-
-const ModHook* FindModHook(int id) noexcept
-{
-    if (id < 0 || static_cast<std::size_t>(id) >= kModHookIndex.size())
-    {
-        return nullptr;
-    }
-    const int position = kModHookIndex[static_cast<std::size_t>(id)];
-    return position < 0 ? nullptr : &kModHooks[static_cast<std::size_t>(position)];
-}
-
-const ModHook* FindModFunc(int id) noexcept
-{
-    if (id < 0 || static_cast<std::size_t>(id) >= kModFuncIndex.size())
-    {
-        return nullptr;
-    }
-    const int position = kModFuncIndex[static_cast<std::size_t>(id)];
-    return position < 0 ? nullptr : &kModFuncs[static_cast<std::size_t>(position)];
-}
-
-const ModHook* FindModFix(int id) noexcept
-{
-    return FindModEntryById(kModFixes, id);
-}
-
-const ModHook* FindModFeature(int id) noexcept
-{
-    return FindModEntryById(kModFeatures, id);
-}
-
-bool UnpackModHookArgs(const ModHook& hook, std::va_list args, std::span<std::int64_t> out,
-                       std::uint8_t* out_count) noexcept
-{
-    const std::size_t count = hook.argc;
-    if (count > out.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        if (hook.arg_types[i] == MOD_ARG_FLAGS)
-        {
-            return false;
-        }
-        out[i] = va_arg(args, int);
-    }
-    if (out_count != nullptr)
-    {
-        *out_count = static_cast<std::uint8_t>(count);
-    }
-    return true;
-}
-
 class ModListener final : public IListener
 {
 public:
@@ -195,24 +86,17 @@ public:
     {
         const ModHook* hook = FindModHook(id);
         std::array<std::int64_t, MOD_HOOK_MAX_ARGS> args{};
+        std::uint8_t argc = 0U;
         if (s_host == nullptr || s_host->filter == nullptr || hook == nullptr ||
-            hook->kind != MOD_HOOK_VALUE || !UnpackModHookArgs(*hook, context, args))
+            hook->kind != MOD_HOOK_VALUE || !UnpackModHookArgs(*hook, context, args, &argc))
         {
             return value;
         }
-        std::int64_t low = std::numeric_limits<std::int64_t>::min();
-        std::int64_t high = std::numeric_limits<std::int64_t>::max();
-        if (hook->has_range != 0U)
-        {
-            low = hook->range_min;
-            high = hook->range_max_arg == MOD_HOOK_NO_ARG
-                       ? hook->range_max
-                       : std::min(hook->range_max, args[hook->range_max_arg]);
-        }
+        const ModHookRange range = ResolveModHookRange(*hook, std::span(args).first(argc));
         const std::int64_t result =
-            s_host->filter(s_host->context, hook, value, args.data(), low, high);
+            s_host->filter(s_host->context, hook, value, args.data(), range.low, range.high);
         // Retail sentinels such as 0xff (no dragon form) can lie outside the writable range.
-        if (result != value && (result < low || result > high))
+        if (result != value && (result < range.low || result > range.high))
         {
             if (s_host->reject != nullptr)
             {
@@ -245,10 +129,138 @@ public:
     }
 };
 
+namespace
+{
 IListener& ModListenerInstance() noexcept
 {
     static ModListener s_listener;
     return s_listener;
+}
+
+void SetAllFuncHandlers(HookFuncFn fn) noexcept
+{
+    for (const ModHook& func : kModFuncs)
+    {
+        SetHookFuncHandler(func.id, fn);
+    }
+}
+
+void BindModHandlers(const ModHost* host) noexcept
+{
+    if (host == nullptr)
+    {
+        SetHookListener(HookSlot::Mod, nullptr);
+        SetAllFuncHandlers(nullptr);
+        SetHookTableBaseHandler(nullptr);
+        SetHookCapHandler(nullptr);
+        SetHookOverlayDispatchHandler(nullptr);
+        SetHookScriptOpcodeHandler(nullptr);
+        SetHookEmiLoadEntryHandler(nullptr);
+        return;
+    }
+    SetHookListener(HookSlot::Mod, &ModListenerInstance());
+    SetAllFuncHandlers(host->func_call != nullptr ? &ModHookFuncCall : nullptr);
+    SetHookTableBaseHandler(host->table_base != nullptr ? &ModHookTableBase : nullptr);
+    SetHookCapHandler(host->cap != nullptr ? &ModHookCap : nullptr);
+    SetHookOverlayDispatchHandler(host->overlay_dispatch != nullptr ? &ModHookOverlayDispatch
+                                                                    : nullptr);
+    SetHookScriptOpcodeHandler(host->script_opcode != nullptr ? &ModHookScriptOpcode : nullptr);
+    SetHookEmiLoadEntryHandler(host->emi_load_entry != nullptr ? &ModHookEmiLoadEntry : nullptr);
+}
+} // namespace
+
+bool SetModHost(const ModHost* host) noexcept
+{
+    if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
+    {
+        core::Log::Warn("hooks",
+                        "rejected ModHost version={} size={} (expected version={} size>={})",
+                        host->version, host->size, MOD_HOST_VERSION, sizeof(ModHost));
+        return false;
+    }
+    s_host = host;
+    if (host == nullptr)
+    {
+        BindModHandlers(nullptr);
+        ClearModHookOverrides();
+        core::Log::Debug("hooks", "uninstalled ModHost");
+        return true;
+    }
+    ReapplyModHost();
+    core::Log::Debug("hooks", "installed ModHost (hooks={} funcs={} fixes={} features={})",
+                     kModHooks.size(), kModFuncs.size(), kModFixes.size(), kModFeatures.size());
+    return true;
+}
+
+void ReapplyModHost() noexcept
+{
+    if (s_host == nullptr)
+    {
+        return;
+    }
+    BindModHandlers(s_host);
+    ApplyModToggles();
+}
+
+const ModHost* InstalledModHost() noexcept
+{
+    return s_host;
+}
+
+const ModHook* FindModHook(int id) noexcept
+{
+    return FindIndexedModEntry(kModHookIndex, kModHooks, id);
+}
+
+const ModHook* FindModFunc(int id) noexcept
+{
+    return FindIndexedModEntry(kModFuncIndex, kModFuncs, id);
+}
+
+const ModHook* FindModFix(int id) noexcept
+{
+    return FindModEntryById(kModFixes, id);
+}
+
+const ModHook* FindModFeature(int id) noexcept
+{
+    return FindModEntryById(kModFeatures, id);
+}
+
+ModHookRange ResolveModHookRange(const ModHook& hook, std::span<const std::int64_t> args) noexcept
+{
+    if (hook.has_range == 0U)
+    {
+        return {std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max()};
+    }
+    const std::int64_t high = (hook.range_max_arg != MOD_HOOK_NO_ARG &&
+                               static_cast<std::size_t>(hook.range_max_arg) < args.size())
+                                  ? std::min(hook.range_max, args[hook.range_max_arg])
+                                  : hook.range_max;
+    return {hook.range_min, high};
+}
+
+bool UnpackModHookArgs(const ModHook& hook, std::va_list args, std::span<std::int64_t> out,
+                       std::uint8_t* out_count) noexcept
+{
+    const std::size_t count = hook.argc;
+    if (count > out.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        if (hook.arg_types[i] == MOD_ARG_FLAGS)
+        {
+            return false;
+        }
+        out[i] = va_arg(args, int);
+    }
+    if (out_count != nullptr)
+    {
+        *out_count = static_cast<std::uint8_t>(count);
+    }
+    return true;
 }
 
 std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context)

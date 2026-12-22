@@ -18,6 +18,9 @@ ignores:
   - "src/app/enhanced/main.cpp"
   - "src/base/os.cpp"
   - "src/base/os.h"
+  - "src/base/os_internal.h"
+  - "src/base/os_posix.cpp"
+  - "src/base/os_win32.cpp"
   - "src/base/os_symbolize.cpp"
   # Base metrics/trace seam reads env directly; platform seam cleanup is tracked separately.
   - "src/base/metrics.*"

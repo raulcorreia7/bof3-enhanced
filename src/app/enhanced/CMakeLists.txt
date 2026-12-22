@@ -15,6 +15,11 @@ if(TARGET bof3_engine)
                 session_boot.cpp
                 session_loop.cpp
         )
+        if(BOF3_PK4 AND BOF3_ENHANCED)
+            target_sources(bof3_engine PRIVATE session_mods.cpp)
+        else()
+            target_sources(bof3_engine PRIVATE session_mods_stub.cpp)
+        endif()
     endif()
 endif()
 

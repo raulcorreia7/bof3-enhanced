@@ -307,97 +307,75 @@ extern "C"
                region == SceneWater;
     }
 
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-    static void UpdateWeatherAndClock(FieldEnvironment* env, int paused, int has_camera)
+    static double WrapYaw(double yaw)
     {
         const double k_pi2 = 6.283185307179586;
         const double k_yaw_wrap_limit = k_pi2 * 512.0;
         const double k_yaw_wrap_step = k_pi2 * 256.0;
+        while (yaw > k_yaw_wrap_limit)
+        {
+            yaw -= k_yaw_wrap_step;
+        }
+        while (yaw < -k_yaw_wrap_limit)
+        {
+            yaw += k_yaw_wrap_step;
+        }
+        return yaw;
+    }
+
+    static void AccumulateWeatherCameraMotion()
+    {
+        const double k_pi2 = 6.283185307179586;
         const double k_focal = 1000.0;
         const double k_default_depth = 4500.0;
         const double k_min_depth = 512.0;
         const double k_fixed_scale = 1.0 / 4096.0;
         const double k_scroll_to_gte = 1.0 / 512.0;
         const double k_max_world_step = 4096.0;
-        const uint32_t frame = g_FrameCount;
-        const int same_area =
-            s_weather_state.valid && s_weather_state.last_area == g_GameArea.area_id;
-        const int monotonic = s_weather_state.valid && frame >= s_weather_state.last_frame;
-        const uint32_t dt = monotonic ? (frame - s_weather_state.last_frame) : 0U;
-
-        if (!same_area || !monotonic)
+        // Camera_Update smoothly glides g_AreaCamera.x/y toward scroll_x/y; the Desert map
+        // bypasses Camera_Update so track continuous 16.16 scroll_x/y there.
+        const double dc_x = (double)(g_AreaCamera.x - s_weather_state.cam_x) * 0.5;
+        const double dc_y = (double)(s32)(g_AreaCamera.y - s_weather_state.cam_y) * 0.5;
+        const double ds_x =
+            -(double)(g_AreaCamera.scroll_x.fixed - s_weather_state.scroll_x) * k_scroll_to_gte;
+        const double ds_y =
+            -(double)(g_AreaCamera.scroll_y.fixed - s_weather_state.scroll_y) * k_scroll_to_gte;
+        const int use_scroll = g_GameArea.area_id == AREA_ID_DESERT_OF_DEATH_MAP;
+        const double dx_w = use_scroll ? ds_x : dc_x;
+        const double dy_w = use_scroll ? ds_y : dc_y;
+        const double dz_w = (double)(g_AreaCamera.height - s_weather_state.cam_height) * 0.5;
+        if (dx_w < -k_max_world_step || dx_w > k_max_world_step || dy_w < -k_max_world_step ||
+            dy_w > k_max_world_step || dz_w < -k_max_world_step || dz_w > k_max_world_step)
         {
-            s_weather_state.accum_x = 0.0;
-            s_weather_state.accum_y = 0.0;
-            s_weather_state.accum_yaw =
-                (double)(g_AreaCamera.angle.vz & ANGLE_MASK) * (k_pi2 * k_fixed_scale);
+            return;
         }
+        const double m00 = (double)g_AreaCamera.matrix.m[0][0] * k_fixed_scale;
+        const double m01 = (double)g_AreaCamera.matrix.m[0][1] * k_fixed_scale;
+        const double m02 = (double)g_AreaCamera.matrix.m[0][2] * k_fixed_scale;
+        const double m10 = (double)g_AreaCamera.matrix.m[1][0] * k_fixed_scale;
+        const double m11 = (double)g_AreaCamera.matrix.m[1][1] * k_fixed_scale;
+        const double m12 = (double)g_AreaCamera.matrix.m[1][2] * k_fixed_scale;
+        const double dcam_x = (m00 * dx_w) + (m01 * dy_w) + (m02 * dz_w) +
+                              (double)(g_AreaCameraOffsetX - s_weather_state.off_x);
+        const double dcam_y = (m10 * dx_w) + (m11 * dy_w) + (m12 * dz_w) +
+                              (double)(g_AreaCameraOffsetY - s_weather_state.off_y);
+        // True target depth in Camera_Update is 0x1194 + offset_z (matrix.t[2] includes
+        // the large rotated view origin offset and varies wildly with yaw/position).
+        const double z = std::max(k_default_depth + (double)g_AreaCameraOffsetZ, k_min_depth);
+        const double proj = k_focal / z;
+        const int dyaw_u =
+            ((g_AreaCamera.angle.vz - s_weather_state.yaw + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
+        const int dpitch_u =
+            ((g_AreaCamera.angle.vx - s_weather_state.pitch + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
+        const double dyaw = (double)dyaw_u * (k_pi2 * k_fixed_scale);
+        const double dpitch = (double)dpitch_u * (k_pi2 * k_fixed_scale);
+        s_weather_state.accum_x += dcam_x * proj;
+        s_weather_state.accum_y += dcam_y * proj + dpitch * kPitchScreenScale;
+        s_weather_state.accum_yaw = WrapYaw(s_weather_state.accum_yaw + dyaw);
+    }
 
-        if (dt > 0U && dt <= kMaxWeatherFrameDelta)
-        {
-            if (RegionIsOutdoor(env->region) && !paused)
-            {
-                s_weather_state.clock_tick += dt;
-            }
-            if (has_camera && same_area && s_weather_state.had_camera)
-            {
-                // Camera_Update smoothly glides g_AreaCamera.x/y toward scroll_x/y; the Desert map
-                // bypasses Camera_Update so track continuous 16.16 scroll_x/y there.
-                const double dc_x = (double)(g_AreaCamera.x - s_weather_state.cam_x) * 0.5;
-                const double dc_y = (double)(s32)(g_AreaCamera.y - s_weather_state.cam_y) * 0.5;
-                const double ds_x =
-                    -(double)(g_AreaCamera.scroll_x.fixed - s_weather_state.scroll_x) *
-                    k_scroll_to_gte;
-                const double ds_y =
-                    -(double)(g_AreaCamera.scroll_y.fixed - s_weather_state.scroll_y) *
-                    k_scroll_to_gte;
-                const int use_scroll = g_GameArea.area_id == AREA_ID_DESERT_OF_DEATH_MAP;
-                const double dx_w = use_scroll ? ds_x : dc_x;
-                const double dy_w = use_scroll ? ds_y : dc_y;
-                const double dz_w =
-                    (double)(g_AreaCamera.height - s_weather_state.cam_height) * 0.5;
-                if (dx_w >= -k_max_world_step && dx_w <= k_max_world_step &&
-                    dy_w >= -k_max_world_step && dy_w <= k_max_world_step &&
-                    dz_w >= -k_max_world_step && dz_w <= k_max_world_step)
-                {
-                    const double m00 = (double)g_AreaCamera.matrix.m[0][0] * k_fixed_scale;
-                    const double m01 = (double)g_AreaCamera.matrix.m[0][1] * k_fixed_scale;
-                    const double m02 = (double)g_AreaCamera.matrix.m[0][2] * k_fixed_scale;
-                    const double m10 = (double)g_AreaCamera.matrix.m[1][0] * k_fixed_scale;
-                    const double m11 = (double)g_AreaCamera.matrix.m[1][1] * k_fixed_scale;
-                    const double m12 = (double)g_AreaCamera.matrix.m[1][2] * k_fixed_scale;
-                    const double dcam_x = (m00 * dx_w) + (m01 * dy_w) + (m02 * dz_w) +
-                                          (double)(g_AreaCameraOffsetX - s_weather_state.off_x);
-                    const double dcam_y = (m10 * dx_w) + (m11 * dy_w) + (m12 * dz_w) +
-                                          (double)(g_AreaCameraOffsetY - s_weather_state.off_y);
-                    // True target depth in Camera_Update is 0x1194 + offset_z (matrix.t[2] includes
-                    // the large rotated view origin offset and varies wildly with yaw/position).
-                    double z = k_default_depth + (double)g_AreaCameraOffsetZ;
-                    z = std::max(z, k_min_depth);
-                    const double proj = k_focal / z;
-                    const int dyaw_u =
-                        ((g_AreaCamera.angle.vz - s_weather_state.yaw + ANGLE_180) & ANGLE_MASK) -
-                        ANGLE_180;
-                    const int dpitch_u =
-                        ((g_AreaCamera.angle.vx - s_weather_state.pitch + ANGLE_180) & ANGLE_MASK) -
-                        ANGLE_180;
-                    const double dyaw = (double)dyaw_u * (k_pi2 * k_fixed_scale);
-                    const double dpitch = (double)dpitch_u * (k_pi2 * k_fixed_scale);
-                    s_weather_state.accum_x += dcam_x * proj;
-                    s_weather_state.accum_y += dcam_y * proj + dpitch * kPitchScreenScale;
-                    s_weather_state.accum_yaw += dyaw;
-                    while (s_weather_state.accum_yaw > k_yaw_wrap_limit)
-                    {
-                        s_weather_state.accum_yaw -= k_yaw_wrap_step;
-                    }
-                    while (s_weather_state.accum_yaw < -k_yaw_wrap_limit)
-                    {
-                        s_weather_state.accum_yaw += k_yaw_wrap_step;
-                    }
-                }
-            }
-        }
-
+    static void StoreWeatherCameraState(uint32_t frame, int has_camera)
+    {
         s_weather_state.last_frame = frame;
         s_weather_state.last_area = g_GameArea.area_id;
         s_weather_state.had_camera = (u8)(has_camera != 0);
@@ -411,16 +389,66 @@ extern "C"
         s_weather_state.yaw = g_AreaCamera.angle.vz;
         s_weather_state.pitch = g_AreaCamera.angle.vx;
         s_weather_state.valid = 1;
+    }
+
+    static uint8_t ComputeEnvironmentFlags(int paused)
+    {
+        uint8_t flags = SceneEnvFlagHasClock;
+        if (paused != 0)
+        {
+            flags |= SceneEnvFlagPaused;
+        }
+        if (g_GameArea.area_id == AREA_ID_DAUNA_MINE_INTRO ||
+            g_GameArea.area_id == AREA_ID_DAUNA_MINE_WHELP)
+        {
+            flags |= SceneEnvFlagChrysm;
+        }
+        return flags;
+    }
+
+    static void AdvanceWeatherClock(SceneEnvironment region, uint32_t dt, int paused,
+                                    int has_camera, int same_area)
+    {
+        if (dt == 0U || dt > kMaxWeatherFrameDelta)
+        {
+            return;
+        }
+        if (RegionIsOutdoor(region) && !paused)
+        {
+            s_weather_state.clock_tick += dt;
+        }
+        if (has_camera && same_area && s_weather_state.had_camera)
+        {
+            AccumulateWeatherCameraMotion();
+        }
+    }
+
+    static void UpdateWeatherAndClock(FieldEnvironment* env, int paused, int has_camera)
+    {
+        constexpr double kPi2 = 6.283185307179586;
+        constexpr double kFixedScale = 1.0 / 4096.0;
+        const uint32_t frame = g_FrameCount;
+        const int same_area =
+            s_weather_state.valid && s_weather_state.last_area == g_GameArea.area_id;
+        const int monotonic = s_weather_state.valid && frame >= s_weather_state.last_frame;
+        const uint32_t dt = monotonic ? (frame - s_weather_state.last_frame) : 0U;
+
+        if (!same_area || !monotonic)
+        {
+            s_weather_state.accum_x = 0.0;
+            s_weather_state.accum_y = 0.0;
+            s_weather_state.accum_yaw =
+                (double)(g_AreaCamera.angle.vz & ANGLE_MASK) * (kPi2 * kFixedScale);
+        }
+        AdvanceWeatherClock(env->region, dt, paused, has_camera, same_area);
+        StoreWeatherCameraState(frame, has_camera);
 
         env->cam_x = (float)s_weather_state.accum_x;
         env->cam_y = (float)s_weather_state.accum_y;
         env->cam_yaw = (float)s_weather_state.accum_yaw;
         env->clock_tick = s_weather_state.clock_tick;
         env->area_id = (uint16_t)g_GameArea.area_id;
-        const bool chrysm = g_GameArea.area_id == AREA_ID_DAUNA_MINE_INTRO ||
-                            g_GameArea.area_id == AREA_ID_DAUNA_MINE_WHELP;
-        env->flags = (uint8_t)(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0U) |
-                               (chrysm ? SceneEnvFlagChrysm : 0U));
+        env->flags = ComputeEnvironmentFlags(paused);
     }
 
     static unsigned s_field_owner_count;
@@ -505,7 +533,47 @@ extern "C"
         }
     }
 
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+    static const void* PopulateFieldEnvironment(FieldEnvironment* environment, int world_menu_fade)
+    {
+        const PartyMember* leader = &g_Game.members[0];
+        const int is_field = g_GameMode == GAME_MODE_FIELD;
+        const int paused =
+            !is_field || ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
+            ((g_Game.walk_flags &
+              (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
+        environment->region = FieldRegion();
+        environment->frame = g_FrameCount;
+        environment->active_bmagic_id = 0U;
+        UpdateWeatherAndClock(environment, paused,
+                              environment->region != SceneMap && !world_menu_fade);
+        if (environment->region == SceneMap)
+        {
+            return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
+        }
+        environment->foot_x = leader->screen_x.signed_value;
+        environment->foot_y = leader->screen_y.signed_value;
+        environment->walking = is_field && leader->header.mode == 1 && leader->header.step == 2 &&
+                               leader->u.field.mode.unsigned_value == 1 && !paused;
+        return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+    }
+
+    static const void* PopulateBattleEnvironment(FieldEnvironment* environment)
+    {
+        const SceneEnvironment region = FieldRegion();
+        environment->frame = g_FrameCount;
+        environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
+        UpdateWeatherAndClock(environment, 0, 1);
+        const uint32_t active_bmagic = (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U
+                                           ? NativeActiveBattleMagicModuleId()
+                                           : 0U;
+        environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
+        if (active_bmagic != 0U && IsNonLuminousBattleMagicModule(active_bmagic))
+        {
+            environment->flags |= SceneEnvFlagNoEffectLight;
+        }
+        return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+    }
+
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
         if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
@@ -535,48 +603,13 @@ extern "C"
             g_GameMode == GAME_MODE_SCENE_CAMERA || g_GameMode == GAME_MODE_AREA_LOAD ||
             world_menu_fade || battle_transition)
         {
-            const PartyMember* leader = &g_Game.members[0];
-            const int is_field = g_GameMode == GAME_MODE_FIELD;
-            const int paused =
-                !is_field ||
-                ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
-                ((g_Game.walk_flags &
-                  (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
-            environment->region = FieldRegion();
-            environment->frame = g_FrameCount;
-            environment->active_bmagic_id = 0U;
-            UpdateWeatherAndClock(environment, paused,
-                                  environment->region != SceneMap && !world_menu_fade);
-            if (environment->region == SceneMap)
-            {
-                return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
-            }
-            environment->foot_x = leader->screen_x.signed_value;
-            environment->foot_y = leader->screen_y.signed_value;
-            environment->walking = is_field && leader->header.mode == 1 &&
-                                   leader->header.step == 2 &&
-                                   leader->u.field.mode.unsigned_value == 1 && !paused;
+            return PopulateFieldEnvironment(environment, world_menu_fade);
         }
-        else if (g_GameMode == GAME_MODE_BATTLE)
+        if (g_GameMode == GAME_MODE_BATTLE)
         {
-            const SceneEnvironment region = FieldRegion();
-            environment->frame = g_FrameCount;
-            environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
-            UpdateWeatherAndClock(environment, 0, 1);
-            const uint32_t active_bmagic = (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U
-                                               ? NativeActiveBattleMagicModuleId()
-                                               : 0U;
-            environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
-            if (active_bmagic != 0U && IsNonLuminousBattleMagicModule(active_bmagic))
-            {
-                environment->flags |= SceneEnvFlagNoEffectLight;
-            }
+            return PopulateBattleEnvironment(environment);
         }
-        else
-        {
-            return nullptr;
-        }
-        return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+        return nullptr;
     }
 
     // START panels park at x=-100 and x=320. Keep the wallpaper in the
@@ -1168,19 +1201,32 @@ extern "C"
         }
     }
 
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity)
+    static void ResetSurfaceCache()
+    {
+        Port_ClearFieldCameraFrame();
+        s_index_buffer = -1;
+        s_field_surfaces_frame = ~g_FrameCount;
+        s_field_owner_count = 0;
+        s_part_count = 0;
+        s_field_owner_open = 0;
+        s_top = nullptr;
+        memset(s_surfaces, 0, sizeof(s_surfaces));
+    }
+
+    static void ApplyStripSurfaceCorners(Projection* surface, const PreciseVertex* screen,
+                                         bool east)
+    {
+        surface->corners[0] = s_top->corners[east ? kQuadCornerLast : 2];
+        surface->corners[1] = s_top->corners[east ? 1 : kQuadCornerLast];
+        surface->corners[2] = screen[east ? 2 : 1];
+        surface->corners[kQuadCornerLast] = screen[east ? 1 : 2];
+    }
+
     void RecordSurface(const void* first, const PreciseVertex* screen)
     {
         if (!first)
         {
-            Port_ClearFieldCameraFrame();
-            s_index_buffer = -1;
-            s_field_surfaces_frame = ~g_FrameCount;
-            s_field_owner_count = 0;
-            s_part_count = 0;
-            s_field_owner_open = 0;
-            s_top = nullptr;
-            memset(s_surfaces, 0, sizeof(s_surfaces));
+            ResetSurfaceCache();
             return;
         }
         const size_t offset = SurfaceOffset(first);
@@ -1199,11 +1245,7 @@ extern "C"
         }
         else if (s_top && (field == offsetof(POLY_FT4, x2) || field == offsetof(POLY_FT4, x3)))
         {
-            const int east = field == offsetof(POLY_FT4, x3);
-            surface->corners[0] = s_top->corners[east ? kQuadCornerLast : 2];
-            surface->corners[1] = s_top->corners[east ? 1 : kQuadCornerLast];
-            surface->corners[2] = screen[east ? 2 : 1];
-            surface->corners[kQuadCornerLast] = screen[east ? 1 : 2];
+            ApplyStripSurfaceCorners(surface, screen, field == offsetof(POLY_FT4, x3));
         }
     }
 
@@ -1426,46 +1468,32 @@ extern "C"
         return g_GameArea.area_id;
     }
 
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-    WorldState ReadWorld(void)
+    static void ReadWorldEnemies(WorldState& world)
     {
-        const int has_battle = g_GameMode == GAME_MODE_BATTLE &&
-                               g_GameEntrySubstate <= kBattleUpdateStep &&
-                               g_Battle.phase.mode <= BATTLE_MODE_RESULT;
-        const int live_battlers = has_battle && g_Battle.phase.mode >= BATTLE_MODE_COMMANDS;
-        WorldState world = {
-            .scenario_id = g_ScenarioState.scenario_id,
-            .scenario_step = g_ScenarioState.step,
-            .zenny = g_SaveData.zenny,
-            .battle_count = g_SaveData.battle_count,
-            .has_battle = has_battle,
-            .has_position = g_GameMode == GAME_MODE_FIELD,
-        };
-        if (world.has_battle)
+        if (g_Battle.enemy_count > kWorldEnemyCapacity)
         {
-            world.encounter = g_Battle.encounter;
-            // The entrance hook can run before the battle overlay initializes the round counter.
-            world.round = live_battlers ? g_Battle.round : 0;
+            return;
         }
-        if (live_battlers && g_Battle.enemy_count <= kWorldEnemyCapacity)
+        world.is_random = BATTLE_IS_RANDOM();
+        for (unsigned slot = 0; slot < g_Battle.enemy_count; ++slot)
         {
-            world.is_random = BATTLE_IS_RANDOM();
-            for (unsigned slot = 0; slot < g_Battle.enemy_count; ++slot)
+            const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
+            if (!enemy->header.flags || enemy->stats.max_hp == 0)
             {
-                const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
-                if (!enemy->header.flags || enemy->stats.max_hp == 0)
-                {
-                    continue;
-                }
-                world.enemies[world.enemy_count++] = (WorldEnemy){
-                    .slot = enemy->slot,
-                    .type = enemy->enemy_id.byte.type,
-                    .hp = enemy->hp,
-                    .max_hp = enemy->stats.max_hp,
-                    .status = enemy->status,
-                };
+                continue;
             }
+            world.enemies[world.enemy_count++] = (WorldEnemy){
+                .slot = enemy->slot,
+                .type = enemy->enemy_id.byte.type,
+                .hp = enemy->hp,
+                .max_hp = enemy->stats.max_hp,
+                .status = enemy->status,
+            };
         }
+    }
+
+    static void ReadWorldParty(WorldState& world, int has_battle, int live_battlers)
+    {
         const unsigned party_count = live_battlers ? g_Battle.party_count : g_Game.party_size;
         const u8* ids = g_SaveData.party.order[has_battle ? PARTY_ORDER_BATTLE : PARTY_ORDER_FIELD];
         for (unsigned slot = 0; slot < party_count && slot < kWorldPartyCapacity; ++slot)
@@ -1490,6 +1518,33 @@ extern "C"
                 .max_ap = member->stats.max_ap,
             };
         }
+    }
+
+    WorldState ReadWorld(void)
+    {
+        const int has_battle = g_GameMode == GAME_MODE_BATTLE &&
+                               g_GameEntrySubstate <= kBattleUpdateStep &&
+                               g_Battle.phase.mode <= BATTLE_MODE_RESULT;
+        const int live_battlers = has_battle && g_Battle.phase.mode >= BATTLE_MODE_COMMANDS;
+        WorldState world = {
+            .scenario_id = g_ScenarioState.scenario_id,
+            .scenario_step = g_ScenarioState.step,
+            .zenny = g_SaveData.zenny,
+            .battle_count = g_SaveData.battle_count,
+            .has_battle = has_battle,
+            .has_position = g_GameMode == GAME_MODE_FIELD,
+        };
+        if (world.has_battle)
+        {
+            world.encounter = g_Battle.encounter;
+            // The entrance hook can run before the battle overlay initializes the round counter.
+            world.round = live_battlers ? g_Battle.round : 0;
+        }
+        if (live_battlers)
+        {
+            ReadWorldEnemies(world);
+        }
+        ReadWorldParty(world, has_battle, live_battlers);
         return world;
     }
 
@@ -1510,8 +1565,6 @@ extern "C"
             *maximum += g_Game.members[i].chr.stats.max_hp;
         }
     }
-
-    // NOLINTNEXTLINE(readability-identifier-naming)
 
     int NativeIsGpuTag(const void* base, unsigned long offset)
     {
@@ -1577,13 +1630,8 @@ extern "C"
         kCardSaveUnavailable = 9,
     };
 
-    // NOLINTNEXTLINE(readability-function-size)
-    int NativeCardSaveReadiness(void)
+    static int ModeCardSaveReadiness()
     {
-        if (g_SysThreads[0].entry != Game_UpdateMain)
-        {
-            return kCardSaveUnavailable;
-        }
         switch (g_GameMode)
         {
         case GAME_MODE_BATTLE:
@@ -1604,9 +1652,22 @@ extern "C"
         case GAME_MODE_NEW_GAME:
             return kCardSaveSettleNeutral;
         case GAME_MODE_FIELD:
-            break;
+            return kCardSaveReady;
         default:
             return kCardSaveUnavailable;
+        }
+    }
+
+    int NativeCardSaveReadiness(void)
+    {
+        if (g_SysThreads[0].entry != Game_UpdateMain)
+        {
+            return kCardSaveUnavailable;
+        }
+        const int mode_status = ModeCardSaveReadiness();
+        if (mode_status != kCardSaveReady)
+        {
+            return mode_status;
         }
         if (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP)
         {

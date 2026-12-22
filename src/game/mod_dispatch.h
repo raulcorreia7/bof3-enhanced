@@ -9,12 +9,20 @@
 namespace game
 {
 
+struct ModHookRange
+{
+    std::int64_t low;
+    std::int64_t high;
+};
+
 bool SetModHost(const ModHost* host) noexcept;
 [[nodiscard]] const ModHost* InstalledModHost() noexcept;
 [[nodiscard]] const ModHook* FindModHook(int id) noexcept;
 [[nodiscard]] const ModHook* FindModFunc(int id) noexcept;
 [[nodiscard]] const ModHook* FindModFix(int id) noexcept;
 [[nodiscard]] const ModHook* FindModFeature(int id) noexcept;
+[[nodiscard]] ModHookRange ResolveModHookRange(const ModHook& hook,
+                                               std::span<const std::int64_t> args) noexcept;
 [[nodiscard]] bool UnpackModHookArgs(const ModHook& hook, std::va_list args,
                                      std::span<std::int64_t> out,
                                      std::uint8_t* out_count = nullptr) noexcept;
