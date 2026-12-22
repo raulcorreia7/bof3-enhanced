@@ -2,6 +2,7 @@
 #include "base/bits.h"
 #include "base/clock.h"
 #include "base/endian.h"
+#include "base/file_watcher.h"
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
@@ -1124,6 +1125,106 @@ void TestMemory()
     CheckSprintf();
 }
 
+void WriteTextFile(const fs::path& path, std::string_view text)
+{
+    std::string err;
+    const std::vector<std::uint8_t> bytes(text.begin(), text.end());
+    CHECK(u::WriteFileAtomic(path, bytes, &err));
+}
+
+void CheckFileWatcherModifyAndDebounce(const fs::path& dir)
+{
+    const fs::path target = dir / "config.toml";
+    WriteTextFile(target, "a=1\n");
+    u::FileWatcher watcher;
+    constexpr std::uint32_t kDebounceMs = 150U;
+    const std::uint64_t id = watcher.AddFile("config", target, kDebounceMs);
+    CHECK(id != 0U && watcher.Count() == 1U);
+    CHECK(watcher.Poll(100U).empty());
+
+    WriteTextFile(target, "a=12345\n");
+    CHECK(watcher.Poll(200U).empty());
+    auto snap = watcher.Snapshot();
+    CHECK(snap.size() == 1U && snap[0].pending && !snap[0].missing);
+
+    CHECK(watcher.Poll(300U).empty());
+    const auto fired = watcher.Poll(350U);
+    CHECK(fired.size() == 1U && fired[0] == id);
+    CHECK(watcher.Poll(500U).empty());
+
+    snap = watcher.Snapshot();
+    CHECK(!snap[0].pending && snap[0].change_count == 1U);
+}
+
+void CheckFileWatcherCreateDeleteAndForce(const fs::path& dir)
+{
+    const fs::path target = dir / "later.txt";
+    u::FileWatcher watcher;
+    constexpr std::uint32_t kZeroDebounceMs = 0U;
+    const std::uint64_t id = watcher.AddFile("later", target, kZeroDebounceMs);
+    CHECK(watcher.Snapshot()[0].missing);
+    CHECK(watcher.Poll(10U).empty());
+
+    WriteTextFile(target, "created");
+    const auto created = watcher.Poll(20U);
+    CHECK(created.size() == 1U && created[0] == id && !watcher.Snapshot()[0].missing);
+
+    std::error_code ec;
+    fs::remove(target, ec);
+    const auto removed = watcher.Poll(30U);
+    CHECK(removed.size() == 1U && removed[0] == id && watcher.Snapshot()[0].missing);
+
+    CHECK(watcher.ForceTrigger(id));
+    CHECK(!watcher.ForceTrigger(9999U));
+    const auto forced = watcher.Poll(31U);
+    CHECK(forced.size() == 1U && forced[0] == id);
+    CHECK(watcher.Remove(id) && !watcher.Remove(id) && watcher.Count() == 0U);
+}
+
+void CheckFileWatcherDirectoryFilters(const fs::path& dir)
+{
+    const fs::path sub = dir / "nested";
+    std::error_code ec;
+    fs::create_directories(sub, ec);
+    u::FileWatcher watcher;
+    constexpr std::uint32_t kZeroDebounceMs = 0U;
+    const std::uint64_t flat_id =
+        watcher.AddDirectory("flat", dir, {"lua"}, false, kZeroDebounceMs);
+    const std::uint64_t deep_id =
+        watcher.AddDirectory("deep", dir, {".LUA"}, true, kZeroDebounceMs);
+    CHECK(watcher.Poll(10U).empty());
+
+    WriteTextFile(dir / "ignore.txt", "nope");
+    CHECK(watcher.Poll(20U).empty());
+
+    WriteTextFile(sub / "inner.lua", "return 1");
+    const auto nested_hit = watcher.Poll(30U);
+    CHECK(nested_hit.size() == 1U && nested_hit[0] == deep_id);
+
+    WriteTextFile(dir / "root.lua", "return 2");
+    const auto both_hit = watcher.Poll(40U);
+    CHECK(both_hit.size() == 2U);
+    CHECK(both_hit[0] == flat_id && both_hit[1] == deep_id);
+
+    watcher.Clear();
+    CHECK(watcher.Count() == 0U);
+}
+
+void TestFileWatcher()
+{
+    std::error_code ec;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path dir = fs::temp_directory_path(ec) / ("bof3-watch-test-" + std::to_string(stamp));
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+
+    CheckFileWatcherModifyAndDebounce(dir);
+    CheckFileWatcherCreateDeleteAndForce(dir);
+    CheckFileWatcherDirectoryFilters(dir);
+
+    fs::remove_all(dir, ec);
+}
+
 }
 }
 
@@ -1142,5 +1243,6 @@ int main()
     core::test::TestInteractionLatency();
     core::test::TestTaskPool();
     core::test::TestMemory();
+    core::test::TestFileWatcher();
     return core::test::g_failures == 0 ? 0 : 1;
 }

@@ -13,6 +13,8 @@ bool StubBoot([[maybe_unused]] psx::IDiscSource& disc,
 }
 
 void StubMain() {}
+
+void StubShutdown() {}
 }
 
 extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
@@ -58,6 +60,7 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* 
         .module_git_commit_full = "testmodfull",
         .decomp_git_commit = "testdec",
         .decomp_git_commit_full = "testdecfull",
+        .on_shutdown = &StubShutdown,
     };
     return true;
 }
