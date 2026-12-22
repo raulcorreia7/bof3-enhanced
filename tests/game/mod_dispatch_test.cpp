@@ -339,14 +339,71 @@ void TestUnpackHelperAndFinders()
           unbounded.high == std::numeric_limits<std::int64_t>::max());
 }
 
+void TestModApiValidation()
+{
+    const ModApi valid_api{
+        .magic = MOD_ABI_MAGIC,
+        .version = MOD_API_VERSION,
+        .min_abi_version = MOD_API_MIN_ABI_VERSION,
+        .edition = MOD_EDITION_ENHANCED,
+        .size = sizeof(ModApi),
+    };
+    Check(ModApiValidate(nullptr, MOD_EDITION_ENHANCED) == MOD_STATUS_NULL_ARGUMENT);
+    Check(ModApiValidate(&valid_api, MOD_EDITION_ENHANCED) == MOD_STATUS_OK);
+    ModApi bad_api = valid_api;
+    bad_api.magic = 0U;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_MAGIC_MISMATCH);
+    bad_api = valid_api;
+    bad_api.version = MOD_API_VERSION + 1U;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
+    bad_api = valid_api;
+    bad_api.min_abi_version = 0U;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
+    bad_api = valid_api;
+    bad_api.min_abi_version = bad_api.version + 1U;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
+    bad_api = valid_api;
+    bad_api.edition = MOD_EDITION_UNKNOWN;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_EDITION_MISMATCH);
+    bad_api = valid_api;
+    bad_api.edition = MOD_EDITION_CLASSIC;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_EDITION_MISMATCH);
+    bad_api = valid_api;
+    bad_api.size = sizeof(ModApi) - 1U;
+    Check(ModApiValidate(&bad_api, MOD_EDITION_ENHANCED) == MOD_STATUS_SIZE_MISMATCH);
+}
+
 void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)
 {
     ModHost wrong = host;
     wrong.version = MOD_HOST_VERSION + 1U;
     Check(!game::SetModHost(&wrong));
+    ModHost bad_magic = host;
+    bad_magic.magic = MOD_ABI_MAGIC ^ 1U;
+    Check(ModHostValidate(&bad_magic, MOD_EDITION_ENHANCED) == MOD_STATUS_MAGIC_MISMATCH);
+    Check(!game::SetModHost(&bad_magic));
+    ModHost zero_min = host;
+    zero_min.min_abi_version = 0U;
+    Check(ModHostValidate(&zero_min, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
+    Check(!game::SetModHost(&zero_min));
+    ModHost min_gt_ver = host;
+    min_gt_ver.min_abi_version = min_gt_ver.version + 1U;
+    Check(ModHostValidate(&min_gt_ver, MOD_EDITION_ENHANCED) == MOD_STATUS_ABI_MISMATCH);
+    Check(!game::SetModHost(&min_gt_ver));
+    ModHost unknown_edition = host;
+    unknown_edition.edition = MOD_EDITION_UNKNOWN;
+    Check(ModHostValidate(&unknown_edition, MOD_EDITION_ENHANCED) == MOD_STATUS_EDITION_MISMATCH);
+    Check(!game::SetModHost(&unknown_edition));
+    ModHost wrong_edition = host;
+    wrong_edition.edition = MOD_EDITION_CLASSIC;
+    Check(ModHostValidate(&wrong_edition, MOD_EDITION_ENHANCED) == MOD_STATUS_EDITION_MISMATCH);
+    Check(!game::SetModHost(&wrong_edition));
     ModHost truncated = host;
     truncated.size = sizeof(ModHost) - 1U;
+    Check(ModHostValidate(&truncated, MOD_EDITION_ENHANCED) == MOD_STATUS_SIZE_MISMATCH);
     Check(!game::SetModHost(&truncated));
+    Check(ModHostValidate(nullptr, MOD_EDITION_ENHANCED) == MOD_STATUS_NULL_ARGUMENT);
+    TestModApiValidation();
     Check(game::SetModHost(nullptr));
     Check(s_mod_value == nullptr && s_mod_event == nullptr && s_mod_funcs[0].callback == nullptr);
     r = {};
@@ -360,8 +417,24 @@ int main()
     Recorder recorder;
     recorder.toggle_answer = 1;
     const ModHost host{
-        MOD_HOST_VERSION, sizeof(ModHost), &recorder, &Filter, &Notify, &Reject, nullptr, nullptr,
-        &FuncCall,        &Toggle,         nullptr,   nullptr, nullptr, nullptr, nullptr,
+        .magic = MOD_ABI_MAGIC,
+        .version = MOD_HOST_VERSION,
+        .min_abi_version = MOD_HOST_MIN_ABI_VERSION,
+        .edition = MOD_EDITION_ENHANCED,
+        .size = sizeof(ModHost),
+        .context = &recorder,
+        .filter = &Filter,
+        .notify = &Notify,
+        .reject = &Reject,
+        .rows = nullptr,
+        .reject_rows = nullptr,
+        .func_call = &FuncCall,
+        .toggle = &Toggle,
+        .table_base = nullptr,
+        .cap = nullptr,
+        .overlay_dispatch = nullptr,
+        .script_opcode = nullptr,
+        .emi_load_entry = nullptr,
     };
     Check(game::SetModHost(&host));
     Check(s_mod_value != nullptr && s_mod_event != nullptr && s_mod_listener != nullptr);

@@ -171,12 +171,21 @@ void BindModHandlers(const ModHost* host) noexcept
 
 bool SetModHost(const ModHost* host) noexcept
 {
-    if (host != nullptr && (host->version != MOD_HOST_VERSION || host->size < sizeof(ModHost)))
+    if (host != nullptr)
     {
-        core::Log::Warn("hooks",
-                        "rejected ModHost version={} size={} (expected version={} size>={})",
-                        host->version, host->size, MOD_HOST_VERSION, sizeof(ModHost));
-        return false;
+        const enum ModStatus status = ModHostValidate(host, MOD_EDITION_ENHANCED);
+        if (status != MOD_STATUS_OK)
+        {
+            core::Log::Warn(
+                "hooks",
+                "rejected ModHost status={} magic={:#x} version={} min_abi={} edition={} size={} "
+                "(expected magic={:#x} version={} min_abi>={} edition={} size>={})",
+                static_cast<int>(status), host->magic, host->version, host->min_abi_version,
+                host->edition, host->size, MOD_ABI_MAGIC, MOD_HOST_VERSION,
+                MOD_HOST_MIN_ABI_VERSION, static_cast<unsigned>(MOD_EDITION_ENHANCED),
+                sizeof(ModHost));
+            return false;
+        }
     }
     s_host = host;
     if (host == nullptr)

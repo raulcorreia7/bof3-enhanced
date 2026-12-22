@@ -105,6 +105,30 @@ std::uint32_t OneRowOf(void* context, std::uint16_t row, const ModRowOverride** 
     return 1;
 }
 
+ModHost MakeRowHost(OneRow& one) noexcept
+{
+    return ModHost{
+        .magic = MOD_ABI_MAGIC,
+        .version = MOD_HOST_VERSION,
+        .min_abi_version = MOD_HOST_MIN_ABI_VERSION,
+        .edition = MOD_EDITION_ENHANCED,
+        .size = sizeof(ModHost),
+        .context = &one,
+        .filter = nullptr,
+        .notify = nullptr,
+        .reject = nullptr,
+        .rows = &OneRowOf,
+        .reject_rows = nullptr,
+        .func_call = nullptr,
+        .toggle = nullptr,
+        .table_base = nullptr,
+        .cap = nullptr,
+        .overlay_dispatch = nullptr,
+        .script_opcode = nullptr,
+        .emi_load_entry = nullptr,
+    };
+}
+
 void TestDataTableOverrideSurvivesResidentActivation()
 {
     const ModTable& first = game::kModTables.front();
@@ -124,10 +148,7 @@ void TestDataTableOverrideSurvivesResidentActivation()
     }
     changed.front() ^= std::numeric_limits<std::uint8_t>::max();
     OneRow one{{changed.data(), 0, table->size}, first.row};
-    const ModHost host{
-        MOD_HOST_VERSION, sizeof(ModHost), &one,    nullptr, nullptr, nullptr, &OneRowOf, nullptr,
-        nullptr,          nullptr,         nullptr, nullptr, nullptr, nullptr, nullptr,
-    };
+    const ModHost host = MakeRowHost(one);
     Check(DataTables_Apply(&host, table) == 1);
 
     machine::OverlayRegistry overlays(game::NativeProgramImages());

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -57,44 +58,56 @@ void RemoveShadowFileQuietly(const std::filesystem::path& path) noexcept
     std::filesystem::remove(path, ec);
 }
 
-bool ValidateDescriptor(const std::filesystem::path& module_path, const GameModuleHost& host,
-                        const GameModuleDescriptor& descriptor, std::string& error_out)
+std::expected<void, GameModuleError> ValidateDescriptor(const std::filesystem::path& module_path,
+                                                        const GameModuleHost& host,
+                                                        const GameModuleDescriptor& descriptor)
 {
     const std::string display_path = core::PathUtf8(module_path);
     if (descriptor.magic != kGameModuleMagic)
     {
-        error_out = std::format(R"(game module "{}" magic mismatch (expected {:#x}, got {:#x}))",
-                                display_path, kGameModuleMagic, descriptor.magic);
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::MagicMismatch,
+            .message = std::format(R"(game module "{}" magic mismatch (expected {:#x}, got {:#x}))",
+                                   display_path, kGameModuleMagic, descriptor.magic),
+        });
     }
     if (descriptor.abi_version != kGameModuleAbiVersion)
     {
-        error_out = std::format(R"(game module "{}" ABI version mismatch (expected {}, got {}))",
-                                display_path, kGameModuleAbiVersion, descriptor.abi_version);
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::AbiVersionMismatch,
+            .message = std::format(R"(game module "{}" ABI version mismatch (expected {}, got {}))",
+                                   display_path, kGameModuleAbiVersion, descriptor.abi_version),
+        });
     }
     if (descriptor.edition == GameModuleEdition::kUnknown || descriptor.edition != host.edition)
     {
-        error_out = std::format(R"(game module "{}" edition mismatch (expected {}, got {}))",
-                                display_path, GameModuleEditionName(host.edition),
-                                GameModuleEditionName(descriptor.edition));
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::EditionMismatch,
+            .message = std::format(R"(game module "{}" edition mismatch (expected {}, got {}))",
+                                   display_path, GameModuleEditionName(host.edition),
+                                   GameModuleEditionName(descriptor.edition)),
+        });
     }
     if (descriptor.struct_size != sizeof(GameModuleDescriptor) ||
         descriptor.game_struct_size != sizeof(Game))
     {
-        error_out = std::format(R"(game module "{}" layout size mismatch (descriptor={} game={}))",
-                                display_path, descriptor.struct_size, descriptor.game_struct_size);
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::StructSizeMismatch,
+            .message =
+                std::format(R"(game module "{}" layout size mismatch (descriptor={} game={}))",
+                            display_path, descriptor.struct_size, descriptor.game_struct_size),
+        });
     }
     if (descriptor.module_id == nullptr || descriptor.module_id[0] == '\0' ||
         descriptor.game.main == nullptr || descriptor.game.on_boot == nullptr)
     {
-        error_out =
-            std::format(R"(game module "{}" returned incomplete game descriptor)", display_path);
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::InvalidDescriptor,
+            .message = std::format(R"(game module "{}" returned incomplete game descriptor)",
+                                   display_path),
+        });
     }
-    return true;
+    return {};
 }
 }
 
@@ -194,9 +207,10 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
 
 namespace
 {
-bool ResolveDescriptor(const std::filesystem::path& module_path, void* handle,
-                       const GameModuleHost& host, const SharedLibraryOps& ops,
-                       GameModuleDescriptor& descriptor_out, std::string& error_out)
+std::expected<void, GameModuleError> ResolveDescriptor(const std::filesystem::path& module_path,
+                                                       void* handle, const GameModuleHost& host,
+                                                       const SharedLibraryOps& ops,
+                                                       GameModuleDescriptor& descriptor_out)
 {
     std::string loader_error;
     const SharedLibraryOps::FunctionPtr raw_symbol =
@@ -204,51 +218,58 @@ bool ResolveDescriptor(const std::filesystem::path& module_path, void* handle,
     const std::string display_path = core::PathUtf8(module_path);
     if (raw_symbol == nullptr)
     {
-        error_out = std::format(R"(game module "{}" is missing entry symbol "{}": {})",
-                                display_path, kGameModuleEntrySymbol, loader_error);
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::MissingEntrySymbol,
+            .message = std::format(R"(game module "{}" is missing entry symbol "{}": {})",
+                                   display_path, kGameModuleEntrySymbol, loader_error),
+        });
     }
     const auto init_fn = reinterpret_cast<GameModuleInitFn>(raw_symbol);
     if (!init_fn(&host, &descriptor_out))
     {
-        error_out = std::format(
-            R"(game module "{}" rejected host ABI (edition={} magic={:#x} version={} host_size={} game_size={}))",
-            display_path, GameModuleEditionName(host.edition), kGameModuleMagic,
-            kGameModuleAbiVersion, sizeof(GameModuleHost), sizeof(Game));
-        return false;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::HostAbiRejected,
+            .message = std::format(
+                R"(game module "{}" rejected host ABI (edition={} magic={:#x} version={} host_size={} game_size={}))",
+                display_path, GameModuleEditionName(host.edition), kGameModuleMagic,
+                kGameModuleAbiVersion, sizeof(GameModuleHost), sizeof(Game)),
+        });
     }
-    return ValidateDescriptor(module_path, host, descriptor_out, error_out);
+    return ValidateDescriptor(module_path, host, descriptor_out);
 }
 } // namespace
 
-std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::path& module_path,
-                                                       const GameModuleHost& host,
-                                                       const SharedLibraryOps& ops,
-                                                       std::string& error_out)
+std::expected<LoadedGameModule, GameModuleError>
+LoadedGameModule::Load(const std::filesystem::path& module_path, const GameModuleHost& host,
+                       const SharedLibraryOps& ops)
 {
-    error_out.clear();
     if (module_path.empty() || ops.open == nullptr || ops.find_function == nullptr ||
         ops.close == nullptr)
     {
-        error_out = module_path.empty() ? "game module path is empty"
-                                        : "shared library backend is not configured";
-        return std::nullopt;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::InvalidArgument,
+            .message = module_path.empty() ? "game module path is empty"
+                                           : "shared library backend is not configured",
+        });
     }
 
     std::string loader_error;
     void* const handle = ops.open(module_path, loader_error);
     if (handle == nullptr)
     {
-        error_out = std::format(R"(failed to load game module "{}": {})",
-                                core::PathUtf8(module_path), loader_error);
-        return std::nullopt;
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::OpenFailed,
+            .message = std::format(R"(failed to load game module "{}": {})",
+                                   core::PathUtf8(module_path), loader_error),
+        });
     }
 
     GameModuleDescriptor descriptor{};
-    if (!ResolveDescriptor(module_path, handle, host, ops, descriptor, error_out))
+    auto resolved = ResolveDescriptor(module_path, handle, host, ops, descriptor);
+    if (!resolved)
     {
         ops.close(handle);
-        return std::nullopt;
+        return std::unexpected(std::move(resolved.error()));
     }
 
     LoadedGameModule loaded;
@@ -258,6 +279,21 @@ std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::pa
     loaded.m_path = module_path;
     loaded.m_source_path = module_path;
     return loaded;
+}
+
+std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::path& module_path,
+                                                       const GameModuleHost& host,
+                                                       const SharedLibraryOps& ops,
+                                                       std::string& error_out)
+{
+    auto loaded = Load(module_path, host, ops);
+    if (!loaded)
+    {
+        error_out = std::move(loaded.error().message);
+        return std::nullopt;
+    }
+    error_out.clear();
+    return std::move(*loaded);
 }
 
 std::optional<LoadedGameModule>
@@ -297,15 +333,14 @@ LoadedGameModule::LoadShadowCopy(const std::filesystem::path& source_path,
     return loaded;
 }
 
-std::optional<GameModuleProbeInfo> LoadedGameModule::Probe(const std::filesystem::path& module_path,
-                                                           const GameModuleHost& host,
-                                                           const SharedLibraryOps& ops,
-                                                           std::string& error_out)
+std::expected<GameModuleProbeInfo, GameModuleError>
+LoadedGameModule::Probe(const std::filesystem::path& module_path, const GameModuleHost& host,
+                        const SharedLibraryOps& ops)
 {
-    auto loaded = Load(module_path, host, ops, error_out);
+    auto loaded = Load(module_path, host, ops);
     if (!loaded)
     {
-        return std::nullopt;
+        return std::unexpected(std::move(loaded.error()));
     }
     auto copy_or_empty = [](const char* text) -> std::string
     { return text != nullptr ? std::string(text) : std::string{}; };
@@ -320,6 +355,21 @@ std::optional<GameModuleProbeInfo> LoadedGameModule::Probe(const std::filesystem
         .edition = loaded->Edition(),
         .path = loaded->Path(),
     };
+}
+
+std::optional<GameModuleProbeInfo> LoadedGameModule::Probe(const std::filesystem::path& module_path,
+                                                           const GameModuleHost& host,
+                                                           const SharedLibraryOps& ops,
+                                                           std::string& error_out)
+{
+    auto probed = Probe(module_path, host, ops);
+    if (!probed)
+    {
+        error_out = std::move(probed.error().message);
+        return std::nullopt;
+    }
+    error_out.clear();
+    return std::move(*probed);
 }
 
 GameModuleSlot::GameModuleSlot(std::filesystem::path source_path, GameModuleHost host,

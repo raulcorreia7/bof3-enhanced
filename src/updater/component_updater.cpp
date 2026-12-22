@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -236,18 +237,47 @@ bool ValidateComponentDestination(const ComponentEntry& entry, std::string& erro
     return true;
 }
 
-void ApplyOptionalComponentFields(const toml::table& table, ComponentEntry& entry)
+bool ApplyOptionalAbiVersion(const toml::table& table, ComponentEntry& entry, std::string& error)
+{
+    if (const toml::node* abi_node = table.get("abi_version"); abi_node != nullptr)
+    {
+        const auto abi = abi_node->value<std::int64_t>();
+        if (!abi || *abi <= 0 || !std::in_range<std::uint32_t>(*abi))
+        {
+            error = std::format("component '{}' has invalid abi_version (expected integer 1..{})",
+                                entry.id, std::numeric_limits<std::uint32_t>::max());
+            return false;
+        }
+        entry.abi_version = static_cast<std::uint32_t>(*abi);
+    }
+    if (entry.kind == ComponentKind::GameModule && !entry.abi_version.has_value())
+    {
+        error = std::format("game_module component '{}' must specify abi_version", entry.id);
+        return false;
+    }
+    return true;
+}
+
+bool ApplyOptionalComponentFields(const toml::table& table, ComponentEntry& entry,
+                                  std::string& error)
 {
     if (const auto target = table["target"].value<std::string>())
     {
         entry.target = *target;
     }
-    if (const auto abi = table["abi_version"].value<std::int64_t>(); abi && *abi >= 0)
+    if (!ApplyOptionalAbiVersion(table, entry, error))
     {
-        entry.abi_version = static_cast<std::uint32_t>(*abi);
+        return false;
     }
-    if (const auto sz = table["size"].value<std::int64_t>(); sz && *sz >= 0)
+    if (const toml::node* size_node = table.get("size"); size_node != nullptr)
     {
+        const auto sz = size_node->value<std::int64_t>();
+        if (!sz || *sz < 0)
+        {
+            error = std::format("component '{}' has invalid size (expected non-negative integer)",
+                                entry.id);
+            return false;
+        }
         entry.size = static_cast<std::uint64_t>(*sz);
     }
     if (const auto arch = table["archive"].value<bool>())
@@ -256,6 +286,7 @@ void ApplyOptionalComponentFields(const toml::table& table, ComponentEntry& entr
     }
     const auto dest = table["destination"].value<std::string>();
     entry.destination = dest ? NormalizeSlashes(*dest) : DefaultDestinationFor(entry);
+    return true;
 }
 
 bool ParseComponentIdentity(const toml::table& table, ComponentEntry& entry, std::string& error)
@@ -303,7 +334,10 @@ bool ParseComponentTable(const toml::table& table, std::string_view manifest_uri
     entry.sha256 = ToLowerAscii(entry.sha256);
     entry.url =
         manifest_uri.empty() ? raw_url : platform::net::ResolveRelativeUri(manifest_uri, raw_url);
-    ApplyOptionalComponentFields(table, entry);
+    if (!ApplyOptionalComponentFields(table, entry, error))
+    {
+        return false;
+    }
     return ValidateComponentDestination(entry, error);
 }
 
@@ -394,10 +428,13 @@ bool ProbeGameModuleStaged(const ComponentEntry& entry,
     {
         return true;
     }
-    if (entry.abi_version != 0U && entry.abi_version != machine::kGameModuleAbiVersion)
+    if (!entry.abi_version.has_value() || *entry.abi_version != machine::kGameModuleAbiVersion)
     {
-        error = std::format("game module '{}' ABI version {} does not match host ABI {}", entry.id,
-                            entry.abi_version, machine::kGameModuleAbiVersion);
+        error = entry.abi_version.has_value()
+                    ? std::format("game module '{}' ABI version {} does not match host ABI {}",
+                                  entry.id, *entry.abi_version, machine::kGameModuleAbiVersion)
+                    : std::format("game module '{}' is missing required ABI version (expected {})",
+                                  entry.id, machine::kGameModuleAbiVersion);
         return false;
     }
     if (ops == nullptr)
@@ -414,13 +451,12 @@ bool ProbeGameModuleStaged(const ComponentEntry& entry,
         return false;
     }
     const machine::GameModuleHost host{.edition = edition};
-    const auto probed = machine::LoadedGameModule::Probe(it->staged_path, host, *ops, error);
+    const auto probed = machine::LoadedGameModule::Probe(it->staged_path, host, *ops);
     if (!probed)
     {
-        if (error.empty())
-        {
-            error = std::format("game module '{}' failed ABI probe", entry.id);
-        }
+        error = probed.error().message.empty()
+                    ? std::format("game module '{}' failed ABI probe", entry.id)
+                    : probed.error().message;
         return false;
     }
     return true;
