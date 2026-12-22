@@ -71,8 +71,9 @@ desktop entry and Steam artwork from [steam/README.md](../steam/README.md). Rele
 linked without a symbol table (`-s` on Linux/MinGW); `tools/recompress_archive.py` rewrites
 `.tar.gz` and `.zip` packages at the strongest level for each format (gzip 9 / Deflate 9)
 reproducibly, independent of the CPack version. Windows uses ZIP. Linux and macOS use tar.gz.
-Packaging identical inputs with the same CPack version uses a fixed UTC timestamp (1980-01-01 by
-default, or set `SOURCE_DATE_EPOCH` in seconds).
+Packaging identical inputs with the same CPack version uses the source commit timestamp as
+`SOURCE_DATE_EPOCH` by default (or the current time outside Git); set `SOURCE_DATE_EPOCH` in seconds
+to pin it.
 
 `bof3-enhanced --version` prints the version, short Git commit and build type; `--build-info` adds
 the full commit hash, compiler and build target. The commit is read from Git at build time, so a new
