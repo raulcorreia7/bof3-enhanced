@@ -1,6 +1,8 @@
 #include "base/file_watcher.h"
 
+#include "base/endian.h"
 #include "base/hash.h"
+#include "base/strings.h"
 
 #include <algorithm>
 #include <array>
@@ -19,30 +21,8 @@ namespace core
 namespace
 {
 
-constexpr unsigned kByteBits = 8U;
-constexpr std::uint64_t kByteMask = 0xFFULL;
 constexpr std::uint8_t kFieldSeparator = 0x1FU;
 constexpr std::uint8_t kRecordSeparator = 0x1EU;
-
-[[nodiscard]] char LowerAsciiChar(char ch) noexcept
-{
-    if (ch >= 'A' && ch <= 'Z')
-    {
-        return static_cast<char>(ch + ('a' - 'A'));
-    }
-    return ch;
-}
-
-[[nodiscard]] std::string LowerAsciiCopy(std::string_view text)
-{
-    std::string out;
-    out.reserve(text.size());
-    for (const char ch : text)
-    {
-        out.push_back(LowerAsciiChar(ch));
-    }
-    return out;
-}
 
 [[nodiscard]] std::vector<std::string>
 NormalizeExtensions(const std::vector<std::string>& extensions)
@@ -55,7 +35,7 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
         {
             continue;
         }
-        std::string lower = LowerAsciiCopy(ext);
+        std::string lower = LowerAscii(ext);
         if (lower.front() != '.')
         {
             lower.insert(lower.begin(), '.');
@@ -74,20 +54,19 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
 [[nodiscard]] std::uint64_t HashU64(std::uint64_t hash, std::uint64_t value) noexcept
 {
     std::array<std::uint8_t, sizeof(std::uint64_t)> buf{};
-    for (std::size_t i = 0U; i < buf.size(); ++i)
-    {
-        buf[i] = static_cast<std::uint8_t>((value >> (i * kByteBits)) & kByteMask);
-    }
+    WriteInt<std::uint64_t, false>(buf.data(), value);
     return Fnv1a64Update(hash, buf);
 }
 
 [[nodiscard]] std::uint64_t HashText(std::uint64_t hash, std::string_view text) noexcept
 {
-    for (const char ch : text)
+    if (text.empty())
     {
-        hash = HashByte(hash, static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+        return hash;
     }
-    return hash;
+    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
+                                              text.size());
+    return Fnv1a64Update(hash, bytes);
 }
 
 struct FileSignature
@@ -110,7 +89,7 @@ struct ProbeResult
     {
         return true;
     }
-    const std::string ext = LowerAsciiCopy(path.extension().generic_string());
+    const std::string ext = LowerAscii(path.extension().generic_string());
     return std::ranges::find(extensions, ext) != extensions.end();
 }
 

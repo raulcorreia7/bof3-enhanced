@@ -131,6 +131,12 @@ bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint
 
 }
 
+std::string PathUtf8(const std::filesystem::path& path)
+{
+    const std::u8string u8 = path.u8string();
+    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
+}
+
 bool EnsureParentDir(const std::filesystem::path& file_path, std::string* error_out)
 {
     const std::filesystem::path parent = file_path.parent_path();

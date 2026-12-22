@@ -2,6 +2,7 @@
 
 #include "base/fs.h"
 #include "base/log.h"
+#include "base/strings.h"
 #ifdef __ANDROID__
   #include "base/raii.h"
   #include <SDL3/SDL_iostream.h>
@@ -26,21 +27,6 @@ namespace
 {
 constexpr std::size_t kMaxStampBytes = 4096UZ;
 
-std::string_view TrimAscii(std::string_view text) noexcept
-{
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' ||
-                             text.front() == '\n'))
-    {
-        text.remove_prefix(1U);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' ||
-                             text.back() == '\n'))
-    {
-        text.remove_suffix(1U);
-    }
-    return text;
-}
-
 bool NeedsExtraction(const std::filesystem::path& stamp_file, std::string_view expected_stamp)
 {
     if (expected_stamp.empty())
@@ -54,7 +40,7 @@ bool NeedsExtraction(const std::filesystem::path& stamp_file, std::string_view e
     }
     const std::string_view current(reinterpret_cast<const char*>(existing->data()),
                                    existing->size());
-    return TrimAscii(current) != TrimAscii(expected_stamp);
+    return core::TrimAscii(current) != core::TrimAscii(expected_stamp);
 }
 
 bool WriteStamp(const std::filesystem::path& stamp_file, std::string_view stamp)
@@ -75,7 +61,7 @@ std::set<std::string> CollectBundledNames(std::string_view asset_prefix,
     std::set<std::string> bundled;
     for (const std::string& entry : manifest_entries)
     {
-        const std::string_view trimmed = TrimAscii(entry);
+        const std::string_view trimmed = core::TrimAscii(entry);
         if (!trimmed.starts_with(asset_prefix))
         {
             continue;
@@ -172,28 +158,6 @@ std::optional<std::vector<std::uint8_t>> ReadSdlAsset(std::string_view asset_pat
     const auto* bytes = static_cast<const std::uint8_t*>(raw);
     return std::vector<std::uint8_t>(bytes, bytes + size);
 }
-
-std::vector<std::string> SplitLines(std::span<const std::uint8_t> bytes)
-{
-    std::vector<std::string> lines;
-    std::string_view rest(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    while (!rest.empty())
-    {
-        const std::size_t nl = rest.find('\n');
-        const std::string_view line = nl == std::string_view::npos ? rest : rest.substr(0U, nl);
-        const std::string_view trimmed = TrimAscii(line);
-        if (!trimmed.empty())
-        {
-            lines.emplace_back(trimmed);
-        }
-        if (nl == std::string_view::npos)
-        {
-            break;
-        }
-        rest.remove_prefix(nl + 1U);
-    }
-    return lines;
-}
 #endif
 } // namespace
 
@@ -246,7 +210,18 @@ void SyncAndroidBundledPacks([[maybe_unused]] const std::filesystem::path& files
         .list_packs = []() -> std::vector<std::string>
         {
             const auto bytes = ReadSdlAsset("PACKS", kMaxStampBytes);
-            return bytes ? SplitLines(*bytes) : std::vector<std::string>{};
+            if (!bytes)
+            {
+                return {};
+            }
+            const std::string_view text(reinterpret_cast<const char*>(bytes->data()),
+                                        bytes->size());
+            std::vector<std::string> lines;
+            for (const std::string_view line : core::SplitTrimmed(text, '\n'))
+            {
+                lines.emplace_back(line);
+            }
+            return lines;
         },
         .read_pack = [](std::string_view asset_path)
         { return ReadSdlAsset(asset_path, kMaxPackAssetBytes); },

@@ -1,5 +1,6 @@
 #include "runtime/game_module_loader.h"
 
+#include "base/fs.h"
 #include "base/os.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
@@ -21,12 +22,6 @@ namespace
 {
 std::atomic<std::uint64_t> s_shadow_seq{0U};
 
-std::string PathUtf8(const std::filesystem::path& path)
-{
-    const std::u8string u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
-
 std::filesystem::path MakeShadowCopyPath(const std::filesystem::path& source_path,
                                          std::uint64_t generation, std::string& error_out)
 {
@@ -40,15 +35,15 @@ std::filesystem::path MakeShadowCopyPath(const std::filesystem::path& source_pat
     std::filesystem::create_directories(dir, ec);
     if (ec)
     {
-        error_out = std::format(R"(failed to create shadow copy directory "{}": {})", PathUtf8(dir),
-                                ec.message());
+        error_out = std::format(R"(failed to create shadow copy directory "{}": {})",
+                                core::PathUtf8(dir), ec.message());
         return {};
     }
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::uint64_t seq = s_shadow_seq.fetch_add(1U, std::memory_order_relaxed);
     const std::string filename =
-        std::format("{}.reload-{}-{}-{}{}", PathUtf8(source_path.stem()), stamp, generation, seq,
-                    PathUtf8(source_path.extension()));
+        std::format("{}.reload-{}-{}-{}{}", core::PathUtf8(source_path.stem()), stamp, generation,
+                    seq, core::PathUtf8(source_path.extension()));
     return dir / filename;
 }
 
@@ -65,7 +60,7 @@ void RemoveShadowFileQuietly(const std::filesystem::path& path) noexcept
 bool ValidateDescriptor(const std::filesystem::path& module_path, const GameModuleHost& host,
                         const GameModuleDescriptor& descriptor, std::string& error_out)
 {
-    const std::string display_path = PathUtf8(module_path);
+    const std::string display_path = core::PathUtf8(module_path);
     if (descriptor.magic != kGameModuleMagic)
     {
         error_out = std::format(R"(game module "{}" magic mismatch (expected {:#x}, got {:#x}))",
@@ -206,7 +201,7 @@ bool ResolveDescriptor(const std::filesystem::path& module_path, void* handle,
     std::string loader_error;
     const SharedLibraryOps::FunctionPtr raw_symbol =
         ops.find_function(handle, kGameModuleEntrySymbol, loader_error);
-    const std::string display_path = PathUtf8(module_path);
+    const std::string display_path = core::PathUtf8(module_path);
     if (raw_symbol == nullptr)
     {
         error_out = std::format(R"(game module "{}" is missing entry symbol "{}": {})",
@@ -244,8 +239,8 @@ std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::pa
     void* const handle = ops.open(module_path, loader_error);
     if (handle == nullptr)
     {
-        error_out = std::format(R"(failed to load game module "{}": {})", PathUtf8(module_path),
-                                loader_error);
+        error_out = std::format(R"(failed to load game module "{}": {})",
+                                core::PathUtf8(module_path), loader_error);
         return std::nullopt;
     }
 
@@ -287,8 +282,8 @@ LoadedGameModule::LoadShadowCopy(const std::filesystem::path& source_path,
                                std::filesystem::copy_options::overwrite_existing, copy_ec);
     if (copy_ec)
     {
-        error_out = std::format(R"(failed to load game module "{}": {})", PathUtf8(source_path),
-                                copy_ec.message());
+        error_out = std::format(R"(failed to load game module "{}": {})",
+                                core::PathUtf8(source_path), copy_ec.message());
         return std::nullopt;
     }
     auto loaded = Load(shadow_path, host, ops, error_out);

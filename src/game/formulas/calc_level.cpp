@@ -71,14 +71,10 @@ bool ValidCharacter(int character_index)
     return character_index >= 0 && character_index < CharacterCount();
 }
 
-int ClampInt(int value, int low, int high)
-{
-    return std::clamp(value, low, high);
-}
-
 int MaxLevel(const CalcLevelRules* levels)
 {
-    return ClampInt(levels->max_level, kMinLevel, std::numeric_limits<uint8_t>::max());
+    return std::clamp(levels->max_level, kMinLevel,
+                      static_cast<int>(std::numeric_limits<uint8_t>::max()));
 }
 
 void DecodeVanillaRow(const LevelGrowthRow& row, CalcLevelGains& out)
@@ -168,7 +164,7 @@ uint32_t TotalExpForLevel(int character_index, int level, const CalcLevelRules* 
     {
         return 0U;
     }
-    const int target = ClampInt(level, kMinLevel, MaxLevel(levels));
+    const int target = std::clamp(level, kMinLevel, MaxLevel(levels));
     const uint64_t ceiling = levels->exp_ceiling;
     uint64_t total = 0U;
     for (int row = 1; row < target; ++row)

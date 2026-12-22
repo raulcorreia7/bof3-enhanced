@@ -78,6 +78,7 @@ target_link_libraries(
     PUBLIC bof3_psx bof3_core
     PRIVATE
         bof3_psx_backend_headers
+        bof3_toml
         SDL3::SDL3
         bof3_warnings
 )

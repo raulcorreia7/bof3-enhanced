@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -88,7 +89,7 @@ int EventKernel::MixModern(std::uint32_t seed) noexcept
     constexpr unsigned kShiftA = 30U;
     constexpr unsigned kShiftB = 27U;
     constexpr unsigned kShiftFinal = 31U;
-    constexpr unsigned kRotlAmount = 23U;
+    constexpr int kRotlAmount = 23;
     constexpr unsigned kOutputShift = 49U;
     constexpr std::uint64_t kRandMask = 0x7FFFULL;
     std::uint64_t splitmix_state = seed;
@@ -103,8 +104,7 @@ int EventKernel::MixModern(std::uint32_t seed) noexcept
     (void)splitmix_next();
     (void)splitmix_next();
     const std::uint64_t s3 = splitmix_next();
-    const std::uint64_t sum = s0 + s3;
-    const std::uint64_t result = ((sum << kRotlAmount) | (sum >> (64U - kRotlAmount))) + s0;
+    const std::uint64_t result = std::rotl(s0 + s3, kRotlAmount) + s0;
     return static_cast<int>((result >> kOutputShift) & kRandMask);
 }
 
@@ -282,12 +282,7 @@ void EventKernel::ServicePending()
     {
         if (const unsigned ready = m_irq_latched & m_irq_mask & kValidIrqMask; ready != 0U)
         {
-            int line = 0;
-            while ((ready & (1U << static_cast<unsigned>(line))) == 0U)
-            {
-                ++line;
-            }
-            ServiceLine(line);
+            ServiceLine(std::countr_zero(ready));
         }
         else if (m_pending_len > 0U)
         {

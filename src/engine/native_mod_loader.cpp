@@ -2,6 +2,7 @@
 
 #include "base/fs.h"
 #include "base/os.h"
+#include "base/strings.h"
 #include "engine/asset_source.h"
 #include "engine/pack_archive.h"
 #include "features/mods/script/manifest.h"
@@ -9,7 +10,6 @@
 #include "runtime/game_module_loader.h"
 #include <picosha2.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -28,12 +28,6 @@ namespace
 {
 constexpr std::size_t kMaxNativeBinaryBytes = 64UZ * 1024UZ * 1024UZ;
 
-std::string PathUtf8(const std::filesystem::path& path)
-{
-    const std::u8string u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
-
 std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesystem::path& mod_root,
                                                             std::string_view relative_lib,
                                                             std::string& error_out)
@@ -48,8 +42,8 @@ std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesyste
     const auto root_canon = std::filesystem::canonical(mod_root, ec);
     if (ec || !std::filesystem::is_directory(root_canon, ec))
     {
-        error_out =
-            std::format("native mod root \"{}\" is not a valid directory", PathUtf8(mod_root));
+        error_out = std::format("native mod root \"{}\" is not a valid directory",
+                                core::PathUtf8(mod_root));
         return std::nullopt;
     }
     const std::filesystem::path joined = root_canon / *normalized;
@@ -58,13 +52,13 @@ std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesyste
         !std::filesystem::is_regular_file(link_status))
     {
         error_out = std::format("native library \"{}\" is missing, a symlink, or not a file",
-                                PathUtf8(joined));
+                                core::PathUtf8(joined));
         return std::nullopt;
     }
     auto resolved = std::filesystem::canonical(joined, ec);
     if (ec)
     {
-        error_out = std::format("cannot resolve native library \"{}\"", PathUtf8(joined));
+        error_out = std::format("cannot resolve native library \"{}\"", core::PathUtf8(joined));
         return std::nullopt;
     }
     const auto rel = resolved.lexically_relative(root_canon).generic_string();
@@ -79,7 +73,7 @@ std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesyste
 bool ValidateDescriptor(const std::filesystem::path& path, const NativeModDescriptor& descriptor,
                         std::string& error_out)
 {
-    const std::string display = PathUtf8(path);
+    const std::string display = core::PathUtf8(path);
     if (descriptor.magic != kNativeModMagic)
     {
         error_out = std::format("native mod \"{}\" magic mismatch (expected {:#x}, got {:#x})",
@@ -116,13 +110,14 @@ bool VerifyLibrarySha256(const std::filesystem::path& library_path,
     const auto bytes = core::ReadFileBytes(library_path, &read_err, kMaxNativeBinaryBytes);
     if (!bytes)
     {
-        error_out =
-            std::format(R"(cannot hash native library "{}": {})", PathUtf8(library_path), read_err);
+        error_out = std::format(R"(cannot hash native library "{}": {})",
+                                core::PathUtf8(library_path), read_err);
         return false;
     }
     if (picosha2::hash256_hex_string(*bytes) != *expected_sha256)
     {
-        error_out = std::format(R"(native library "{}" SHA-256 mismatch)", PathUtf8(library_path));
+        error_out =
+            std::format(R"(native library "{}" SHA-256 mismatch)", core::PathUtf8(library_path));
         return false;
     }
     return true;
@@ -141,7 +136,7 @@ bool InitializeNativePlugin(const std::filesystem::path& library_path, std::stri
     if (raw_symbol == nullptr)
     {
         error_out = std::format(R"(native mod "{}" is missing entry symbol "{}": {})",
-                                PathUtf8(library_path), entry_symbol, loader_error);
+                                core::PathUtf8(library_path), entry_symbol, loader_error);
         return false;
     }
 
@@ -153,7 +148,8 @@ bool InitializeNativePlugin(const std::filesystem::path& library_path, std::stri
     const auto init_fn = reinterpret_cast<NativeModInitFn>(raw_symbol);
     if (!init_fn(&host, &descriptor_out))
     {
-        error_out = std::format(R"(native mod "{}" rejected host ABI)", PathUtf8(library_path));
+        error_out =
+            std::format(R"(native mod "{}" rejected host ABI)", core::PathUtf8(library_path));
         return false;
     }
     if (!ValidateDescriptor(library_path, descriptor_out, error_out))
@@ -268,8 +264,8 @@ LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mo
     void* const handle = ops.open(*library_path, loader_error);
     if (handle == nullptr)
     {
-        error_out = std::format(R"(failed to load native mod "{}": {})", PathUtf8(*library_path),
-                                loader_error);
+        error_out = std::format(R"(failed to load native mod "{}": {})",
+                                core::PathUtf8(*library_path), loader_error);
         return std::nullopt;
     }
 
@@ -323,13 +319,6 @@ namespace
 #ifdef ENHANCED_PK4
 constexpr std::size_t kNativeSha256HexLen = 64U;
 
-bool IsValidNativeSha256(std::string_view sha) noexcept
-{
-    return sha.size() == kNativeSha256HexLen &&
-           std::ranges::all_of(sha, [](char ch) noexcept
-                               { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); });
-}
-
 bool HasAllowedNativeExtension(std::string_view entry) noexcept
 {
     return entry.ends_with(".so") || entry.ends_with(".dll") || entry.ends_with(".dylib");
@@ -341,7 +330,7 @@ bool RejectSymlink(const std::filesystem::path& path, std::string& error_out)
     const auto st = core::LinkStatus(path, ec);
     if (!ec && std::filesystem::is_symlink(st))
     {
-        error_out = std::format(R"(refusing symlink in native cache: "{}")", PathUtf8(path));
+        error_out = std::format(R"(refusing symlink in native cache: "{}")", core::PathUtf8(path));
         return false;
     }
     return true;
@@ -354,8 +343,8 @@ bool ApplyOwnerOnlyPerms(const std::filesystem::path& path, std::string& error_o
                                  std::filesystem::perm_options::replace, ec);
     if (ec)
     {
-        error_out =
-            std::format(R"(cannot restrict permissions on "{}": {})", PathUtf8(path), ec.message());
+        error_out = std::format(R"(cannot restrict permissions on "{}": {})", core::PathUtf8(path),
+                                ec.message());
         return false;
     }
     return true;
@@ -375,7 +364,8 @@ std::optional<std::string> ResolvePlatformSha(const modding::NativePluginSpec& s
 std::optional<std::string> ValidateNativeEntry(const NativeExtractRequest& request,
                                                std::string& error_out)
 {
-    if (request.cache_root.empty() || !IsValidNativeSha256(request.expected_sha256))
+    if (request.cache_root.empty() ||
+        !core::IsHexDigest(request.expected_sha256, kNativeSha256HexLen, false))
     {
         error_out = "PK4 native extraction requires a cache directory and pinned SHA-256";
         return std::nullopt;
@@ -418,14 +408,15 @@ std::optional<std::vector<std::byte>> ReadVerifiedPk4Native(const NativeExtractR
     const auto archive = PackArchive::Open(request.archive_path);
     if (!archive)
     {
-        error_out = std::format(R"(cannot open PK4 archive "{}")", PathUtf8(request.archive_path));
+        error_out =
+            std::format(R"(cannot open PK4 archive "{}")", core::PathUtf8(request.archive_path));
         return std::nullopt;
     }
     auto bytes = archive->ReadAll(normalized, kMaxNativeBinaryBytes);
     if (!bytes || bytes->empty())
     {
         error_out = std::format(R"(missing native binary "{}" in "{}")", normalized,
-                                PathUtf8(request.archive_path));
+                                core::PathUtf8(request.archive_path));
         return std::nullopt;
     }
     const auto* raw = reinterpret_cast<const unsigned char*>(bytes->data());
