@@ -308,13 +308,63 @@ struct BuiltinCmd
     void (*run)(ConsoleState&, const Args&, OverlayState&);
 };
 
-void HandleDevRoomCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
+bool TryEnterDevRoomHall(const machine::DevRoom& svc, OverlayState& ov)
+{
+    if (svc.enter_world_room != nullptr && svc.enter_world_room())
+    {
+        overlay_detail::CloseAllMenus(ov);
+        return true;
+    }
+    return false;
+}
+
+bool TryHandleDevRoomSubcommand(ConsoleState& st, const Args& args, const machine::DevRoom& svc,
+                                OverlayState& ov)
+{
+    constexpr std::size_t kHallArgIndex = 2U;
+    const std::string sub = args.size() > 1U ? core::LowerAscii(args[1]) : std::string{};
+    if (sub == "menu" || sub == "overlay")
+    {
+        overlay_detail::OpenDevRoom(ov);
+        return true;
+    }
+    if (sub == "exit" || sub == "leave")
+    {
+        if (svc.exit_world_room != nullptr && svc.exit_world_room())
+        {
+            overlay_detail::CloseAllMenus(ov);
+            return true;
+        }
+        PushOutput(st, "Not inside the Dev Room hall");
+        return true;
+    }
+    if (sub == "hall" && args.size() > kHallArgIndex)
+    {
+        char* end = nullptr;
+        const long room = std::strtol(args[kHallArgIndex].c_str(), &end, 10);
+        if (end != args[kHallArgIndex].c_str() && *end == '\0')
+        {
+            overlay_detail::OpenDevRoom(ov, static_cast<int>(room));
+            return true;
+        }
+        PushOutput(st, "Invalid hall index");
+        return true;
+    }
+    return false;
+}
+
+void HandleDevRoomCmd(ConsoleState& st, const Args& args, OverlayState& ov)
 {
     const Settings* settings = ov.cfg.settings;
     if (settings == nullptr || !settings->developer_mode || ov.cfg.game == nullptr ||
         ov.cfg.game->dev_room.area_count == nullptr)
     {
         PushOutput(st, "Developer mode required");
+        return;
+    }
+    const machine::DevRoom& svc = ov.cfg.game->dev_room;
+    if (TryHandleDevRoomSubcommand(st, args, svc, ov) || TryEnterDevRoomHall(svc, ov))
+    {
         return;
     }
     overlay_detail::OpenDevRoom(ov);

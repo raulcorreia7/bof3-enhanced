@@ -384,6 +384,17 @@ struct DevRoom
     void (*unregister_extension)(const DevRoomExtension* extension) = nullptr;
     bool (*register_world_extension)(const DevRoomWorldExtension* extension) = nullptr;
     void (*unregister_world_extension)(const DevRoomWorldExtension* extension) = nullptr;
+
+    // Extended testing and hall-introspection hooks (defaulted for ABI safety).
+    bool (*warp_area_at)(int area, int x, int y) = nullptr;
+    bool (*set_bgm)(int bgm_id) = nullptr;
+    bool (*set_encounter_steps)(int steps) = nullptr;
+    bool (*set_party_stats)(int character_index, int hp, int ap) = nullptr;
+    bool (*set_zenny)(int amount) = nullptr;
+    bool (*set_battle_all_enemies_hp)(int hp) = nullptr;
+    bool (*set_battle_party_full)() = nullptr;
+    int (*hall_station_count)() = nullptr;
+    bool (*hall_station)(int index, DevRoomWorldStation& out) = nullptr;
 };
 
 } // namespace machine
