@@ -102,6 +102,7 @@ int main()
   #if defined(ENGINE_MOD_STORE_HTTP)
     #include "platform/video/mpeg1.h"
   #endif
+  #include "platform/video/hdr_color.h"
   #include "platform/video/render_overrides.h"
   #include "platform/video/sdl/internal.h"
   #include "platform/video/tex_upscale.h"
@@ -124,6 +125,7 @@ int main()
   #include <span>
   #include <string>
   #include <string_view>
+  #include <system_error>
   #include <utility>
   #include <vector>
 
@@ -4731,7 +4733,7 @@ void TestMmpxScratchMatchesOwned()
 
     // Exercise the parallel row-band path (>= 128x128 input).
     constexpr int kLargeDim = 128;
-    constexpr std::size_t kLargeW = static_cast<std::size_t>(kLargeDim);
+    constexpr auto kLargeW = static_cast<std::size_t>(kLargeDim);
     std::vector<std::uint32_t> large_src(kLargeW * kLargeW, kRedStp);
     std::vector<std::uint32_t> large_dst(kLargeW * kScale2U * kLargeW * kScale2U, 0U);
     platform::UpscaleTextureRgba(large_src, kLargeDim, kLargeDim, 2, no_win, large_dst,
@@ -5210,50 +5212,54 @@ void TestGPUBusyCounters()
     CHECK(!detail::DrmBusyPercent(before, {{"a", 600U}, {"b", 1U}}, 1000U));
 }
 
+std::vector<std::uint8_t> RenderDaylightScene(int mode, std::uint32_t frame,
+                                              SceneEnvironment region,
+                                              std::uint32_t clock_tick = 0U,
+                                              std::uint8_t flags = 0U)
+{
+    s_field_environment = {
+        .region = region,
+        .frame = frame,
+        .foot_x = 0,
+        .foot_y = 0,
+        .walking = 0,
+        .cam_x = 0.0F,
+        .cam_y = 0.0F,
+        .cam_yaw = 0.0F,
+        .clock_tick = clock_tick,
+        .flags = flags,
+        .area_id = 0U,
+        .active_bmagic_id = 0U,
+    };
+    platform::SetFieldEffects({.day_night_cycle = mode});
+    DrawLightScene(false);
+    return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+}
+
 void TestDaylight()
 {
     BeginCanvas(1U);
     platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
-    const auto render = [](int mode, std::uint32_t frame, SceneEnvironment region,
-                           std::uint32_t clock_tick = 0U, std::uint8_t flags = 0U)
-    {
-        s_field_environment = {
-            .region = region,
-            .frame = frame,
-            .foot_x = 0,
-            .foot_y = 0,
-            .walking = 0,
-            .cam_x = 0.0F,
-            .cam_y = 0.0F,
-            .cam_yaw = 0.0F,
-            .clock_tick = clock_tick,
-            .flags = flags,
-            .area_id = 0U,
-            .active_bmagic_id = 0U,
-        };
-        platform::SetFieldEffects({.day_night_cycle = mode});
-        DrawLightScene(false);
-        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    };
-    const auto noon = render(2, 0, SceneRoad);
-    const auto night = render(4, 0, SceneRoad);
-    const auto golden = render(7, 0, SceneRoad);
+    const auto noon = RenderDaylightScene(2, 0, SceneRoad);
+    const auto night = RenderDaylightScene(4, 0, SceneRoad);
+    const auto golden = RenderDaylightScene(7, 0, SceneRoad);
     CHECK(noon != night);
     CHECK(golden != noon && golden != night);
-    CHECK(render(5, 2250, SceneRoad) == noon);
-    CHECK(render(5, 6750, SceneRoad, 2250U, SceneEnvFlagHasClock | SceneEnvFlagPaused) == noon);
-    CHECK(render(4, 0, SceneMap) == night);
-    CHECK(render(4, 0, SceneOutdoorBattle) == night);
-    CHECK(render(4, 0, SceneBattle) != night);
-    CHECK(render(5, 6750, SceneRoad) == night);
-    CHECK(render(6, 27000, SceneRoad) == night);
-    CHECK(render(5, 0, SceneRoad) == render(5, 9000, SceneRoad));
-    CHECK(render(1, 0, SceneMine) == render(4, 0, SceneMine));
+    CHECK(RenderDaylightScene(5, 2250, SceneRoad) == noon);
+    CHECK(RenderDaylightScene(5, 6750, SceneRoad, 2250U,
+                              SceneEnvFlagHasClock | SceneEnvFlagPaused) == noon);
+    CHECK(RenderDaylightScene(4, 0, SceneMap) == night);
+    CHECK(RenderDaylightScene(4, 0, SceneOutdoorBattle) == night);
+    CHECK(RenderDaylightScene(4, 0, SceneBattle) != night);
+    CHECK(RenderDaylightScene(5, 6750, SceneRoad) == night);
+    CHECK(RenderDaylightScene(6, 27000, SceneRoad) == night);
+    CHECK(RenderDaylightScene(5, 0, SceneRoad) == RenderDaylightScene(5, 9000, SceneRoad));
+    CHECK(RenderDaylightScene(1, 0, SceneMine) == RenderDaylightScene(4, 0, SceneMine));
     const auto ui_pixel = GridIdx(110, 110, kSwapBufferWidth) * 3U;
     CHECK(noon.at(ui_pixel) == night.at(ui_pixel));
     platform::SetSceneLighting(0, 2);
-    const auto dawn = render(1, 0, SceneRoad);
-    const auto dusk = render(3, 0, SceneRoad);
+    const auto dawn = RenderDaylightScene(1, 0, SceneRoad);
+    const auto dusk = RenderDaylightScene(3, 0, SceneRoad);
     const auto left = GridIdx(178, 118, kSwapBufferWidth) * 3U;
     const auto right = GridIdx(193, 118, kSwapBufferWidth) * 3U;
     CHECK(dawn.at(left) > dawn.at(right));
@@ -6245,13 +6251,27 @@ void EmitDepthQuad(std::uint64_t owner, float view_x, float view_y, float view_z
     SubmitPrim(q);
 }
 
+void EmitFluidCameraRotationScene(int page_height, std::int16_t yaw)
+{
+    const auto cam0 = MakeTestFieldCamera(0, 1U);
+    const auto cam1 = MakeTestFieldCamera(yaw, 1U);
+    BeginMotionCameraPage(0, page_height, false, cam0);
+    EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
+    EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
+    EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
+    BeginMotionCameraPage(page_height, page_height, true, cam1);
+    EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
+    EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
+    EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
+    // Newly entering outer-edge quad present only on cam1: must reproject via SE(3) cam(alpha).
+    EmitCameraWorldQuad(4U, 250.0F, 0.0F, -2000.0F, 12.0F, cam1, 0U, 255U, 0U);
+}
+
 void TestFluidCameraRotationBackfill()
 {
     constexpr int kPageHeight = 240;
     constexpr int kScale = 4;
     constexpr std::int16_t kYaw = 128;
-    const auto cam0 = MakeTestFieldCamera(0, 1U);
-    const auto cam1 = MakeTestFieldCamera(kYaw, 1U);
     BeginCanvas(static_cast<unsigned>(kScale));
     psx::SetPrecision(true);
     psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
@@ -6259,16 +6279,7 @@ void TestFluidCameraRotationBackfill()
     platform::SetMotionInterpolationMode(
         static_cast<int>(platform::MotionInterpolationMode::Fluid));
     s_rot_entries.clear();
-    BeginMotionCameraPage(0, kPageHeight, false, cam0);
-    EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
-    EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
-    EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
-    BeginMotionCameraPage(kPageHeight, kPageHeight, true, cam1);
-    EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
-    EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
-    EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
-    // Newly entering outer-edge quad present only on cam1: must reproject via SE(3) cam(alpha).
-    EmitCameraWorldQuad(4U, 250.0F, 0.0F, -2000.0F, 12.0F, cam1, 0U, 255U, 0U);
+    EmitFluidCameraRotationScene(kPageHeight, kYaw);
     int w = 0;
     int h = 0;
     ConsumeOneVBlank();
@@ -6455,6 +6466,81 @@ void EmitSolidTile(int x, int y, int w, int h, std::uint8_t r, std::uint8_t g, s
     SubmitPrim(t);
 }
 
+void CheckWidescreenUltraWings(int height, int max_extra, int presented_w)
+{
+    int cw = 0;
+    int ch = 0;
+    constexpr int kExtra32x9 = 267;
+    platform::KeepWidescreenOverscan(false);
+    platform::SetWidescreenExtraCols(kExtra32x9);
+    CHECK(psx::WidescreenHostExtraCols() == kExtra32x9 + psx::kWidescreenRenderGuardCols);
+    constexpr int kW32x9 = 320 + (2 * kExtra32x9);
+    EmitSolidTile(-kExtra32x9, 0, kW32x9, height, 0U, 180U, 220U);
+    DrawSync(0);
+    const auto wide_32x9 = CaptureFrameVec(cw, ch);
+    CHECK(cw == kW32x9 && ch == height && !wide_32x9.empty());
+    if (cw == kW32x9 && ch == height && !wide_32x9.empty())
+    {
+        const auto left_px = SampleRgbPixel(wide_32x9, cw, 0, 120);
+        const auto right_px = SampleRgbPixel(wide_32x9, cw, cw - 1, 120);
+        CHECK(left_px[1] > 140U && left_px[2] > 180U && left_px[0] < 32U);
+        CHECK(right_px[1] > 140U && right_px[2] > 180U && right_px[0] < 32U);
+    }
+
+    constexpr int kMaxRenderW = 320 + (2 * psx::kMaxWidescreenRenderExtraCols);
+    platform::SetWidescreenExtraCols(max_extra);
+    EmitSolidTile(-psx::kMaxWidescreenRenderExtraCols, 0, kMaxRenderW, height, 30U, 200U, 90U);
+    DrawSync(0);
+    const auto full_max = CaptureFrameVec(cw, ch);
+    CHECK(cw == presented_w && ch == height && !full_max.empty());
+    if (cw == presented_w && ch == height && !full_max.empty())
+    {
+        const auto l = SampleRgbPixel(full_max, cw, 0, 120);
+        const auto r = SampleRgbPixel(full_max, cw, cw - 1, 120);
+        CHECK(l[1] > 160U && r[1] > 160U);
+    }
+}
+
+void CheckWidescreenOverscanEdges(int height, int max_extra, int presented_w)
+{
+    platform::MarkWidescreenWorld(VSyncCount());
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, height);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, height);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    SetDispMask(1);
+
+    EmitSolidTile(-max_extra, 0, presented_w, height, 0U, 240U, 0U);
+    EmitSolidTile(-max_extra - 8, 0, 8, height, 240U, 0U, 0U);
+    DrawSync(0);
+    int cw = 0;
+    int ch = 0;
+    const auto cropped = CaptureFrameVec(cw, ch);
+    CHECK(cw == presented_w && ch == height && !cropped.empty());
+    if (cw == presented_w && ch == height && !cropped.empty())
+    {
+        const auto edge = SampleRgbPixel(cropped, cw, 0, 120);
+        const auto right_edge = SampleRgbPixel(cropped, cw, cw - 1, 120);
+        CHECK(edge[1] > 200U && edge[0] < 32U && edge[2] < 32U);
+        CHECK(right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U);
+    }
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetScreenShakeOffset(2.0F, 0.0F);
+    const auto shaken = CapturePresentVec(presented_w, height);
+    CHECK(!shaken.empty());
+    if (!shaken.empty())
+    {
+        const auto left_guard = SampleRgbPixel(shaken, presented_w, 0, 120);
+        const auto interior = SampleRgbPixel(shaken, presented_w, 10, 120);
+        CHECK(left_guard[0] > 200U && left_guard[1] < 32U && left_guard[2] < 32U);
+        CHECK(interior[1] > 200U && interior[0] < 32U && interior[2] < 32U);
+    }
+}
+
 void TestWidescreenRenderGuardAndOverscanShake()
 {
     constexpr int kMaxExtra = psx::kMaxWidescreenExtraCols;
@@ -6466,75 +6552,8 @@ void TestWidescreenRenderGuardAndOverscanShake()
     CHECK(psx::kWidescreenRenderGuardCols == 48);
     CHECK(psx::WidescreenHostExtraCols() == psx::kMaxWidescreenRenderExtraCols);
     CHECK(psx::kMaxWidescreenRenderExtraCols == psx::kMaxWidescreenExtraCols + 48);
-    platform::MarkWidescreenWorld(VSyncCount());
-    DISPENV disp{};
-    SetDefDispEnv(&disp, 0, 0, 320, kHeight);
-    PutDispEnv(&disp);
-    DRAWENV draw{};
-    SetDefDrawEnv(&draw, 0, 0, 320, kHeight);
-    draw.isbg = 1;
-    PutDrawEnv(&draw);
-    SetDispMask(1);
-
-    EmitSolidTile(-kMaxExtra, 0, kPresentedW, kHeight, 0U, 240U, 0U);
-    EmitSolidTile(-kMaxExtra - 8, 0, 8, kHeight, 240U, 0U, 0U);
-    DrawSync(0);
-    int cw = 0;
-    int ch = 0;
-    const auto cropped = CaptureFrameVec(cw, ch);
-    CHECK(cw == kPresentedW && ch == kHeight && !cropped.empty());
-    if (cw == kPresentedW && ch == kHeight && !cropped.empty())
-    {
-        const auto edge = SampleRgbPixel(cropped, cw, 0, 120);
-        const auto right_edge = SampleRgbPixel(cropped, cw, cw - 1, 120);
-        CHECK(edge[1] > 200U && edge[0] < 32U && edge[2] < 32U);
-        CHECK(right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U);
-    }
-    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
-    platform::SetScreenShakeOffset(2.0F, 0.0F);
-    const auto shaken = CapturePresentVec(kPresentedW, kHeight);
-    CHECK(!shaken.empty());
-    if (!shaken.empty())
-    {
-        const auto left_guard = SampleRgbPixel(shaken, kPresentedW, 0, 120);
-        const auto interior = SampleRgbPixel(shaken, kPresentedW, 10, 120);
-        CHECK(left_guard[0] > 200U && left_guard[1] < 32U && left_guard[2] < 32U);
-        CHECK(interior[1] > 200U && interior[0] < 32U && interior[2] < 32U);
-    }
-    // Verify 32:9 Odyssey G9 (267 extra cols/side) and full 4:1+ width tiles (>1024 cols) render
-    // without width-mask wrap or span culling.
-    constexpr int kExtra32x9 = 267;
-    platform::KeepWidescreenOverscan(false);
-    platform::SetWidescreenExtraCols(kExtra32x9);
-    CHECK(psx::WidescreenHostExtraCols() == kExtra32x9 + psx::kWidescreenRenderGuardCols);
-    constexpr int kW32x9 = 320 + (2 * kExtra32x9);
-    EmitSolidTile(-kExtra32x9, 0, kW32x9, kHeight, 0U, 180U, 220U);
-    DrawSync(0);
-    const auto wide_32x9 = CaptureFrameVec(cw, ch);
-    CHECK(cw == kW32x9 && ch == kHeight && !wide_32x9.empty());
-    if (cw == kW32x9 && ch == kHeight && !wide_32x9.empty())
-    {
-        const auto left_px = SampleRgbPixel(wide_32x9, cw, 0, 120);
-        const auto right_px = SampleRgbPixel(wide_32x9, cw, cw - 1, 120);
-        CHECK(left_px[1] > 140U && left_px[2] > 180U && left_px[0] < 32U);
-        CHECK(right_px[1] > 140U && right_px[2] > 180U && right_px[0] < 32U);
-    }
-
-    // Verify battle-region overscan + menu backdrop tiling cover left and right 32:9 wings.
-    constexpr int kMaxRenderW = 320 + (2 * psx::kMaxWidescreenRenderExtraCols);
-    platform::SetWidescreenExtraCols(kMaxExtra);
-    EmitSolidTile(-psx::kMaxWidescreenRenderExtraCols, 0, kMaxRenderW, kHeight, 30U, 200U, 90U);
-    DrawSync(0);
-    const auto full_max = CaptureFrameVec(cw, ch);
-    CHECK(cw == kPresentedW && ch == kHeight && !full_max.empty());
-    if (cw == kPresentedW && ch == kHeight && !full_max.empty())
-    {
-        const auto l = SampleRgbPixel(full_max, cw, 0, 120);
-        const auto r = SampleRgbPixel(full_max, cw, cw - 1, 120);
-        CHECK(l[1] > 160U && r[1] > 160U);
-    }
-
+    CheckWidescreenOverscanEdges(kHeight, kMaxExtra, kPresentedW);
+    CheckWidescreenUltraWings(kHeight, kMaxExtra, kPresentedW);
     platform::SetScreenShakeOffset(0.0F, 0.0F);
     platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
     platform::SetWidescreenExtraCols(0);
@@ -6837,11 +6856,10 @@ struct CompanionPbrSource final : platform::ITextureSource
     bool called = false;
 };
 
-void TestRenderOverridesAndCompanionPbr()
+void CheckRenderOverrideTOMLAndLayering()
 {
     platform::ClearRenderModOverrides();
     platform::SetPackRenderOverrides({});
-
     platform::RenderOverrides parsed{};
     constexpr std::string_view kTOML = "[atmosphere]\n"
                                        "fog_density = 0.2\n"
@@ -6877,8 +6895,6 @@ void TestRenderOverridesAndCompanionPbr()
     CHECK(platform::HasRenderMaterialOverrides());
     CHECK(platform::ResolveAtmosphereForArea(42U).fog_density.value_or(0.0F) > 0.45F);
     CHECK(platform::ResolveAtmosphereForArea(1U).fog_density.value_or(0.0F) < 0.25F);
-
-    // Script layer overrides pack layer without clobbering it after ClearRenderModOverrides().
     platform::SetRenderSpellRule(0x16DU, {.suppress = true, .gain = 0.5F});
     const auto s_rule = platform::ResolveRenderSpellRule(0x16DU);
     CHECK(s_rule.has_value() && s_rule->suppress.has_value() && *s_rule->suppress);
@@ -6887,62 +6903,10 @@ void TestRenderOverridesAndCompanionPbr()
     CHECK(p_rule.has_value() && p_rule->suppress.has_value() && !*p_rule->suppress);
     platform::SetPackRenderOverrides({});
     CHECK(!platform::HasAnyRenderOverrides());
+}
 
-    // Render with dynamic light + atmosphere fog + material override + companion normal/ORM.
-    BeginCanvas(2U);
-    platform::SetSceneLighting(1, 0, {.light_intensity = 80, .light_reach = 90});
-    std::uint16_t clut = 0;
-    std::uint16_t unused = 0;
-    UploadDiag4bppPageAndCluts(clut, unused);
-    s_field_environment = MakeFieldEnv(SceneWoods, 10U);
-    s_field_environment.area_id = 7U;
-    auto emit_scene = [&]()
-    {
-        DrawLightScene(false);
-        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    };
-    const auto base_frame = emit_scene();
-    std::vector<std::uint8_t> vram_base;
-    std::vector<std::uint8_t> gpu_base;
-    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_base, gpu_base));
-
-    auto pbr_src = std::make_unique<CompanionPbrSource>();
-    platform::SetTextureSource(std::move(pbr_src));
-    platform::SetTextureScale(4);
-    const std::uint32_t light_id =
-        platform::UpsertRenderDynamicLight({.space = platform::LightSpace::Screen,
-                                            .x = 160.0F,
-                                            .y = 120.0F,
-                                            .radius = 64.0F,
-                                            .intensity = 2.0F,
-                                            .color_rgb = 0xFFBB66U});
-    CHECK(light_id != 0U);
-    platform::RenderAtmosphereOverride atmo_patch;
-    atmo_patch.fog_density = 0.15F;
-    atmo_patch.fog_color = 0x112233U;
-    platform::SetRenderAtmosphereOverride(atmo_patch);
-    platform::RenderMaterialProfile mat_patch;
-    mat_patch.roughness = 0.3F;
-    mat_patch.metallic = 0.2F;
-    mat_patch.normal_strength = 0.9F;
-    mat_patch.specular_strength = 0.8F;
-    platform::SetRenderMaterialProfile("ground", mat_patch);
-    const auto mod_frame = emit_scene();
-    std::vector<std::uint8_t> vram_mod;
-    std::vector<std::uint8_t> gpu_mod;
-    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_mod, gpu_mod));
-    CHECK(mod_frame != base_frame);
-    CHECK(vram_mod == vram_base);
-    CHECK(gpu_mod == gpu_base);
-
-    // Clearing overrides removes dynamic light and restores baseline rendering.
-    CHECK(platform::RemoveRenderDynamicLight(light_id));
-    platform::ClearRenderModOverrides();
-    platform::SetTextureScale(0);
-    platform::SetTextureSource(nullptr);
-    CHECK(emit_scene() == base_frame);
-
-    // CPU-side registries retain >16 lights and VRAM rules while GPU UBO upload stays clamped.
+void CheckRenderOverrideBulkRegistries()
+{
     constexpr std::size_t kExtraEntries = 4U;
     const std::size_t total_lights = platform::kMaxDynamicLights + kExtraEntries;
     const std::size_t total_rules = platform::kMaxVRAMLightRules + kExtraEntries;
@@ -6960,7 +6924,6 @@ void TestRenderOverridesAndCompanionPbr()
     CHECK(platform::ParseRenderOverridesTOML(bulk_toml, bulk_parsed));
     CHECK(bulk_parsed.dynamic_lights.size() == total_lights);
     CHECK(bulk_parsed.vram_light_rules.size() == total_rules);
-
     std::vector<std::uint32_t> added_lights;
     for (std::size_t i = 0U; i < total_lights; ++i)
     {
@@ -6984,16 +6947,76 @@ void TestRenderOverridesAndCompanionPbr()
     const auto after_remove = platform::GetEffectiveDynamicLights();
     CHECK(after_remove.size() == total_lights - 1U);
     CHECK(after_remove.back().id == added_lights.back());
-    (void)emit_scene();
+}
 
+std::uint32_t ApplyCompanionPbrSceneOverrides()
+{
+    auto pbr_src = std::make_unique<CompanionPbrSource>();
+    platform::SetTextureSource(std::move(pbr_src));
+    platform::SetTextureScale(4);
+    const std::uint32_t light_id =
+        platform::UpsertRenderDynamicLight({.space = platform::LightSpace::Screen,
+                                            .x = 160.0F,
+                                            .y = 120.0F,
+                                            .radius = 64.0F,
+                                            .intensity = 2.0F,
+                                            .color_rgb = 0xFFBB66U});
+    CHECK(light_id != 0U);
+    platform::RenderAtmosphereOverride atmo_patch;
+    atmo_patch.fog_density = 0.15F;
+    atmo_patch.fog_color = 0x112233U;
+    platform::SetRenderAtmosphereOverride(atmo_patch);
+    platform::RenderMaterialProfile mat_patch;
+    mat_patch.roughness = 0.3F;
+    mat_patch.metallic = 0.2F;
+    mat_patch.normal_strength = 0.9F;
+    mat_patch.specular_strength = 0.8F;
+    platform::SetRenderMaterialProfile("ground", mat_patch);
+    return light_id;
+}
+
+void TestRenderOverridesAndCompanionPbr()
+{
+    CheckRenderOverrideTOMLAndLayering();
+    BeginCanvas(2U);
+    platform::SetSceneLighting(1, 0, {.light_intensity = 80, .light_reach = 90});
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    s_field_environment = MakeFieldEnv(SceneWoods, 10U);
+    s_field_environment.area_id = 7U;
+    auto emit_scene = [&]()
+    {
+        DrawLightScene(false);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto base_frame = emit_scene();
+    std::vector<std::uint8_t> vram_base;
+    std::vector<std::uint8_t> gpu_base;
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_base, gpu_base));
+
+    const std::uint32_t light_id = ApplyCompanionPbrSceneOverrides();
+    const auto mod_frame = emit_scene();
+    std::vector<std::uint8_t> vram_mod;
+    std::vector<std::uint8_t> gpu_mod;
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_mod, gpu_mod));
+    CHECK(mod_frame != base_frame && vram_mod == vram_base && gpu_mod == gpu_base);
+
+    CHECK(platform::RemoveRenderDynamicLight(light_id));
+    platform::ClearRenderModOverrides();
+    platform::SetTextureScale(0);
+    platform::SetTextureSource(nullptr);
+    CHECK(emit_scene() == base_frame);
+    CheckRenderOverrideBulkRegistries();
+    (void)emit_scene();
     platform::ClearRenderModOverrides();
     platform::SetSceneLighting(0, 0);
 }
 
 std::uint64_t TestBattleOwnerLookup(const void* packet, const std::int16_t** anchor)
 {
-    static const std::int16_t kPartyAnchor[2] = {120, 140};
-    static const std::int16_t kEnemyAnchor[2] = {200, 140};
+    static const std::int16_t s_party_anchor[2] = {120, 140};
+    static const std::int16_t s_enemy_anchor[2] = {200, 140};
     const auto* tag = static_cast<const std::uint32_t*>(packet);
     if (tag == nullptr)
     {
@@ -7005,14 +7028,14 @@ std::uint64_t TestBattleOwnerLookup(const void* packet, const std::int16_t** anc
         const auto x0 = static_cast<std::int16_t>(tag[1] & 0xFFFFU);
         if (x0 < 160)
         {
-            *anchor = kPartyAnchor;
+            *anchor = s_party_anchor;
             return 1ULL << 32U;
         }
         if (x0 >= 230)
         {
             return 4ULL << 32U; // Unanchored/raised battle combatant model.
         }
-        *anchor = kEnemyAnchor;
+        *anchor = s_enemy_anchor;
         return 2ULL << 32U;
     }
     if (code == 0x28U)
@@ -7045,7 +7068,7 @@ std::uint8_t TestBattleRole(std::uint64_t name)
 void EmitBattleTexturedQuadToOt(OT_TYPE* ot, std::int16_t x, std::int16_t y, std::int16_t w,
                                 std::int16_t h, std::uint16_t clut, std::uint16_t tpage)
 {
-    POLY_FT4* q = AllocPrim<POLY_FT4>();
+    auto* q = AllocPrim<POLY_FT4>();
     setPolyFT4(q);
     q->r0 = 128;
     q->g0 = 128;
@@ -7115,7 +7138,7 @@ void EmitBattleTestScene(int page_y, std::uint16_t clut, std::uint16_t tpage, in
     std::array<std::uint64_t, 2> layers{};
     ClearOTagR(layers.data(), static_cast<int>(layers.size()));
     // ClearOTagR / AddPrim is LIFO per slot; overlay goes in layers[0] (drawn last).
-    EmitBattleFlatQuadToOt(&layers[0], 96, 220, 130, 146, 20, 40, 120);
+    EmitBattleFlatQuadToOt(layers.data(), 96, 220, 130, 146, 20, 40, 120);
     // Foreground pillars covering party right side, enemy left side, and raised model right side.
     EmitBattleFlatQuadToOt(&layers[1], 118, 200, 90, 150, 80, 80, 80);
     EmitBattleFlatQuadToOt(&layers[1], 264, 284, 90, 150, 80, 80, 80);
@@ -7198,7 +7221,16 @@ struct BattleRevealCase
     const char* tag = "";
 };
 
-void RunBattleRevealCase(const BattleRevealCase& cfg)
+void DumpBattleRevealShots(const char* tag, const std::vector<std::uint8_t>& off_frame,
+                           const std::vector<std::uint8_t>& sil_frame,
+                           const std::vector<std::uint8_t>& trn_frame, int out_w)
+{
+    WriteBattleOcclusionShotIfRequested((std::string(tag) + "_off").c_str(), off_frame, out_w, 240);
+    WriteBattleOcclusionShotIfRequested((std::string(tag) + "_sil").c_str(), sil_frame, out_w, 240);
+    WriteBattleOcclusionShotIfRequested((std::string(tag) + "_trn").c_str(), trn_frame, out_w, 240);
+}
+
+void ConfigureBattleRevealState(const BattleRevealCase& cfg)
 {
     BeginCanvas(cfg.scale);
     platform::SetWidescreenExtraCols(cfg.extra_cols);
@@ -7211,6 +7243,11 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
         fx.ambient_particles = true;
     }
     platform::SetFieldEffects(fx);
+}
+
+void RunBattleRevealCase(const BattleRevealCase& cfg)
+{
+    ConfigureBattleRevealState(cfg);
     auto& gpu = platform::gfx::detail::ActiveGPU();
     const auto prev_hdr_mode = gpu.present.active_hdr_mode;
     const auto prev_hdr_cfg = platform::GetHdrConfig();
@@ -7227,14 +7264,12 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
     UploadDiag4bppPageAndCluts(clut, unused);
     const std::uint16_t tpage = getTPage(0, 0, 320, 0);
     const int out_w = 320 + (2 * cfg.extra_cols);
-
     auto render_mode = [&](platform::BattleOcclusionMode mode)
     {
         platform::SetBattleOcclusionReveal(mode);
         EmitBattleTestScene(cfg.page_y, clut, tpage);
         return CapturePresentVec(out_w, 240);
     };
-
     const auto off_frame = render_mode(platform::BattleOcclusionMode::Off);
     std::vector<std::uint8_t> vram_off;
     std::vector<std::uint8_t> gpu_off;
@@ -7245,61 +7280,23 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
     std::vector<std::uint8_t> vram_sil;
     std::vector<std::uint8_t> gpu_sil;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_sil, gpu_sil));
-    CHECK(vram_sil == vram_off);
-    CHECK(gpu_sil == gpu_off);
-    CHECK(off_again == off_frame);
-
+    CHECK(vram_sil == vram_off && gpu_sil == gpu_off && off_again == off_frame);
     if (cfg.hdr_linear)
     {
-        const auto& reveal_slot =
-            platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal);
-        CHECK(reveal_slot.target_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+        CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal)
+                  .target_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
         gpu.present.active_hdr_mode = prev_hdr_mode;
         platform::SetHdrConfig(prev_hdr_cfg);
     }
-
     if (cfg.dump_shots)
     {
-        WriteBattleOcclusionShotIfRequested((std::string(cfg.tag) + "_off").c_str(), off_frame,
-                                            out_w, 240);
-        WriteBattleOcclusionShotIfRequested((std::string(cfg.tag) + "_sil").c_str(), sil_frame,
-                                            out_w, 240);
-        WriteBattleOcclusionShotIfRequested((std::string(cfg.tag) + "_trn").c_str(), trn_frame,
-                                            out_w, 240);
+        DumpBattleRevealShots(cfg.tag, off_frame, sil_frame, trn_frame, out_w);
     }
     VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, out_w, cfg.extra_cols);
 }
 
-void TestBattleOcclusionMoveImageAndMotion()
+void CheckBattleOcclusionMotionReplay(std::uint16_t clut, std::uint16_t unused, std::uint16_t tpage)
 {
-    // MoveImage mirroring of BattleActor from page 0 to page 1 (before battle_actor_dst exists).
-    BeginCanvas(1U);
-    platform::SetWidescreenExtraCols(0);
-    platform::SetSceneLighting(1, 2);
-    platform::SetFieldEffects({});
-    platform::gfx::detail::ActiveGPU().targets.battle_actor_dst.Reset();
-    platform::gfx::detail::ActiveGPU().targets.battle_actor_dst_w = 0U;
-    std::uint16_t clut = 0;
-    std::uint16_t unused = 0;
-    UploadDiag4bppPageAndCluts(clut, unused);
-    const std::uint16_t tpage = getTPage(0, 0, 320, 0);
-    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
-    EmitBattleTestScene(0, clut, tpage);
-    const auto off_p0 = CapturePresentVec(320, 240);
-    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
-    EmitBattleTestScene(0, clut, tpage);
-    const auto sil_p0 = CapturePresentVec(320, 240);
-    RECT src{0, 0, 320, 240};
-    MoveImage(&src, 0, 240);
-    DISPENV disp{};
-    SetDefDispEnv(&disp, 0, 240, 320, 240);
-    PutDispEnv(&disp);
-    DrawSync(0);
-    const auto sil_p1_moved = CapturePresentVec(320, 240);
-    CHECK(sil_p1_moved == sil_p0);
-    CHECK(sil_p1_moved != off_p0);
-
-    // Fractional / midpoint motion replay with BattleActorMidpoint allocation & clearing.
     BeginCanvas(2U);
     platform::SetWidescreenExtraCols(0);
     platform::SetSceneLighting(1, 2);
@@ -7310,7 +7307,6 @@ void TestBattleOcclusionMoveImageAndMotion()
     platform::SetMotionInterpolationMode(
         static_cast<int>(platform::MotionInterpolationMode::Smooth));
     UploadDiag4bppPageAndCluts(clut, unused);
-
     auto run_motion_mode = [&](platform::BattleOcclusionMode mode)
     {
         platform::SetBattleOcclusionReveal(mode);
@@ -7339,14 +7335,38 @@ void TestBattleOcclusionMoveImageAndMotion()
     platform::SetMotionInterpolationAlpha(0.0F);
 }
 
-void TestBattleOcclusionRevealAndOverdraw()
+void TestBattleOcclusionMoveImageAndMotion()
 {
-    const FieldEnvironment prev_env = s_field_environment;
-    const platform::HdrConfig prev_hdr = platform::GetHdrConfig();
-    psx::SetPrimitiveOwner(&TestBattleOwnerLookup,
-                           {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
-    s_field_environment = MakeFieldEnv(SceneBattle, 1U);
+    BeginCanvas(1U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetSceneLighting(1, 2);
+    platform::SetFieldEffects({});
+    platform::gfx::detail::ActiveGPU().targets.battle_actor_dst.Reset();
+    platform::gfx::detail::ActiveGPU().targets.battle_actor_dst_w = 0U;
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    const std::uint16_t tpage = getTPage(0, 0, 320, 0);
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
+    EmitBattleTestScene(0, clut, tpage);
+    const auto off_p0 = CapturePresentVec(320, 240);
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
+    EmitBattleTestScene(0, clut, tpage);
+    const auto sil_p0 = CapturePresentVec(320, 240);
+    RECT src{0, 0, 320, 240};
+    MoveImage(&src, 0, 240);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 240, 320, 240);
+    PutDispEnv(&disp);
+    DrawSync(0);
+    const auto sil_p1_moved = CapturePresentVec(320, 240);
+    CHECK(sil_p1_moved == sil_p0);
+    CHECK(sil_p1_moved != off_p0);
+    CheckBattleOcclusionMotionReplay(clut, unused, tpage);
+}
 
+void RunBattleRevealMatrix()
+{
     RunBattleRevealCase({.scale = 1U, .page_y = 0, .tag = "1x_p0_nolight"});
     RunBattleRevealCase({.scale = 1U, .page_y = 240, .tag = "1x_p1_nolight"});
     RunBattleRevealCase(
@@ -7378,9 +7398,17 @@ void TestBattleOcclusionRevealAndOverdraw()
                          .field_fx = true,
                          .hdr_linear = true,
                          .tag = "2x_16x9_p1_hdr"});
-    TestBattleOcclusionMoveImageAndMotion();
+}
 
-    // Verify expanded 48-px guardband calculation without breaking 4:3/software.
+void TestBattleOcclusionRevealAndOverdraw()
+{
+    const FieldEnvironment prev_env = s_field_environment;
+    const platform::HdrConfig prev_hdr = platform::GetHdrConfig();
+    psx::SetPrimitiveOwner(&TestBattleOwnerLookup,
+                           {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
+    s_field_environment = MakeFieldEnv(SceneBattle, 1U);
+    RunBattleRevealMatrix();
+    TestBattleOcclusionMoveImageAndMotion();
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(0, false, false) == 0);
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(53, false, false) ==
           53 + psx::kWidescreenRenderGuardCols);
@@ -7391,7 +7419,6 @@ void TestBattleOcclusionRevealAndOverdraw()
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(
               psx::kMaxWidescreenExtraCols, false, false) == psx::kMaxWidescreenRenderExtraCols);
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, true, true) == 0);
-
     platform::SetWidescreenExtraCols(0);
     platform::SetSceneLighting(0, 0);
     platform::SetFieldEffects({});
@@ -7450,23 +7477,45 @@ void EmitSemiTile(OT_TYPE* ot, int x0, int y0, int x1, int y1, std::uint8_t r, s
     AddPrim(ot, dt);
 }
 
-void TestZLayerIsolationAndWeather()
+std::vector<std::uint8_t> RenderZLayerScene(platform::LayerIsolationDebugMode mode,
+                                            const char* shot_name)
 {
-    BeginCanvas(1U);
-    DRAWENV draw{};
-    SetDefDrawEnv(&draw, 0, 0, 320, 240);
-    draw.isbg = 1U;
-    PutDrawEnv(&draw);
-    DISPENV disp{};
-    SetDefDispEnv(&disp, 0, 0, 320, 240);
-    PutDispEnv(&disp);
-    SetDispMask(1);
-    DrawSync(0);
-    platform::KeepWidescreenOverscan(true);
-    platform::SetSceneLighting(1, 0);
-    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::Fxaa));
-    platform::ClearWeatherModOverrides();
-    platform::SetWeatherVanillaDisabled(false);
+    platform::SetLayerIsolationDebugMode(mode);
+    s_prim_pool_used = 0U;
+    OT_TYPE ot[8]{};
+    ClearOTagR(ot, 8);
+    EmitBattleFlatQuadToOt(&ot[7], 0, 320, 0, 240, 20, 26, 54);
+    EmitBattleFlatQuadToOt(&ot[6], 140, 180, 60, 180, 90, 74, 60);
+    EmitBattleFlatQuadToOt(&ot[6], 0, 320, 140, 240, 34, 62, 42);
+    EmitSemiTile(&ot[1], 24, 184, 72, 220, 200, 100, 40, 0);
+    EmitSemiTile(&ot[1], 88, 184, 136, 220, 60, 80, 40, 1);
+    EmitSemiTile(&ot[1], 152, 184, 200, 220, 16, 32, 64, 2);
+    EmitSemiTile(&ot[1], 216, 184, 264, 220, 80, 80, 80, 3);
+    EmitBattleFlatQuadToOt(&ot[1], 16, 304, 176, 228, 28, 52, 128);
+    EmitSemiTile(&ot[0], 270, 12, 308, 32, 120, 40, 20, 3);
+    s_test_ot_buckets.valid = true;
+    for (std::size_t i = 0; i < 8U; ++i)
+    {
+        s_test_ot_buckets.heads[i] = &ot[i];
+    }
+    DrawOTag(ot + 7);
+    int cap_w = 0;
+    int cap_h = 0;
+    unsigned char* raw = platform::AllocCapturedCompositeFrame(cap_w, cap_h);
+    CHECK(raw != nullptr && cap_w == 320 && cap_h == 240);
+    std::vector<std::uint8_t> out;
+    if (raw != nullptr && cap_w > 0 && cap_h > 0)
+    {
+        out.assign(raw,
+                   raw + (static_cast<std::size_t>(cap_w) * static_cast<std::size_t>(cap_h) * 3U));
+        WriteZLayerShotIfRequested(shot_name, out, cap_w, cap_h);
+        std::free(raw);
+    }
+    return out;
+}
+
+void EmitZLayerWeatherParticles()
+{
     platform::SeedWeatherParticles(4242U);
     platform::SetWeatherOverride(
         platform::MakeDefaultWeatherConfig(platform::WeatherPreset::Rain, 1.4F));
@@ -7499,7 +7548,56 @@ void TestZLayerIsolationAndWeather()
         .emissive = 1.5F,
         .color_rgb = 0xFF9030U,
     });
+}
 
+void VerifyZLayerCompositeOutputs(const std::vector<std::uint8_t>& world_only,
+                                  const std::vector<std::uint8_t>& ui_only,
+                                  const std::vector<std::uint8_t>& composite)
+{
+    if (world_only.empty() || ui_only.empty() || composite.empty())
+    {
+        CHECK(!world_only.empty() && !ui_only.empty() && !composite.empty());
+        return;
+    }
+    const auto px_at = [](const std::vector<std::uint8_t>& f, int x, int y)
+    {
+        const auto off = GridIdx(x, y, 320) * 3U;
+        return std::array<int, 3>{f[off], f[off + 1], f[off + 2]};
+    };
+    const auto world_hud = px_at(world_only, 40, 224);
+    const auto comp_hud = px_at(composite, 40, 224);
+    CHECK(world_hud[2] < comp_hud[2]);
+    CHECK(comp_hud[0] == 28 || std::abs(comp_hud[0] - 28) <= 8);
+    CHECK(comp_hud[1] == 52 || std::abs(comp_hud[1] - 52) <= 8);
+    CHECK(comp_hud[2] == 128 || std::abs(comp_hud[2] - 128) <= 8);
+    CHECK(px_at(composite, 48, 200)[0] > comp_hud[0]);
+    CHECK(px_at(composite, 112, 200)[1] > comp_hud[1]);
+    CHECK(px_at(composite, 176, 200)[2] < comp_hud[2]);
+    CHECK(px_at(composite, 240, 200)[0] > comp_hud[0]);
+    const auto ui_pill = px_at(ui_only, 288, 22);
+    const auto comp_pill = px_at(composite, 288, 22);
+    CHECK(comp_pill[0] > px_at(world_only, 288, 22)[0]);
+    CHECK(ui_pill[0] != comp_pill[0] || ui_pill[2] != comp_pill[2]);
+}
+
+void TestZLayerIsolationAndWeather()
+{
+    BeginCanvas(1U);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1U;
+    PutDrawEnv(&draw);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+    DrawSync(0);
+    platform::KeepWidescreenOverscan(true);
+    platform::SetSceneLighting(1, 0);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::Fxaa));
+    platform::ClearWeatherModOverrides();
+    platform::SetWeatherVanillaDisabled(false);
+    EmitZLayerWeatherParticles();
     const FieldEnvironment prev_env = s_field_environment;
     s_field_environment = MakeFieldEnv(SceneDefault, 1U);
     platform::SetRenderAtmosphereOverride({
@@ -7516,98 +7614,11 @@ void TestZLayerIsolationAndWeather()
             *field = s_field_environment;
             return static_cast<const OT_TYPE*>(root) - 6;
         });
-
-    const auto render_scene = [&](platform::LayerIsolationDebugMode mode,
-                                  const char* shot_name) -> std::vector<std::uint8_t>
-    {
-        platform::SetLayerIsolationDebugMode(mode);
-        s_prim_pool_used = 0U;
-        OT_TYPE ot[8]{};
-        ClearOTagR(ot, 8);
-
-        // Backdrop (ot[7]): dark night indigo sky.
-        EmitBattleFlatQuadToOt(&ot[7], 0, 320, 0, 240, 20, 26, 54);
-        // FieldScene (ot[6]): LIFO order -> add pillar first so mossy ground draws behind it.
-        EmitBattleFlatQuadToOt(&ot[6], 140, 180, 60, 180, 90, 74, 60);
-        EmitBattleFlatQuadToOt(&ot[6], 0, 320, 140, 240, 34, 62, 42);
-        // GameUI (ot[1]): LIFO order -> add 4 swatches first so opaque blue panel draws behind.
-        EmitSemiTile(&ot[1], 24, 184, 72, 220, 200, 100, 40, 0); // ABR 0: Mix50
-        EmitSemiTile(&ot[1], 88, 184, 136, 220, 60, 80, 40, 1); // ABR 1: Add
-        EmitSemiTile(&ot[1], 152, 184, 200, 220, 16, 32, 64, 2); // ABR 2: Sub
-        EmitSemiTile(&ot[1], 216, 184, 264, 220, 80, 80, 80, 3); // ABR 3: Add25
-        EmitBattleFlatQuadToOt(&ot[1], 16, 304, 176, 228, 28, 52, 128);
-        // TopFade (ot[0]): top-right red status indicator pill (semi-trans Add25).
-        EmitSemiTile(&ot[0], 270, 12, 308, 32, 120, 40, 20, 3);
-
-        s_test_ot_buckets.valid = true;
-        for (std::size_t i = 0; i < 8U; ++i)
-        {
-            s_test_ot_buckets.heads[i] = &ot[i];
-        }
-        DrawOTag(ot + 7);
-        int cap_w = 0;
-        int cap_h = 0;
-        unsigned char* raw = platform::AllocCapturedCompositeFrame(cap_w, cap_h);
-        CHECK(raw != nullptr);
-        CHECK(cap_w == 320);
-        CHECK(cap_h == 240);
-        std::vector<std::uint8_t> out;
-        if (raw != nullptr && cap_w > 0 && cap_h > 0)
-        {
-            out.assign(raw, raw + (static_cast<std::size_t>(cap_w) *
-                                   static_cast<std::size_t>(cap_h) * 3U));
-            WriteZLayerShotIfRequested(shot_name, out, cap_w, cap_h);
-            std::free(raw);
-        }
-        return out;
-    };
-
-    const auto world_only =
-        render_scene(platform::LayerIsolationDebugMode::WorldOnly, "zlayer_world_only");
-    const auto ui_only =
-        render_scene(platform::LayerIsolationDebugMode::GameUIOnly, "zlayer_ui_only");
-    const auto composite =
-        render_scene(platform::LayerIsolationDebugMode::Composite, "zlayer_composite_weather");
-
-    if (!world_only.empty() && !ui_only.empty() && !composite.empty())
-    {
-        const auto px_at = [](const std::vector<std::uint8_t>& f, int x, int y)
-        {
-            const auto off = GridIdx(x, y, 320) * 3U;
-            return std::array<int, 3>{f[off], f[off + 1], f[off + 2]};
-        };
-
-        // Opaque GameUI panel (40, 224) is isolated: absent in WorldOnly, crisp blue in Composite.
-        const auto world_hud = px_at(world_only, 40, 224);
-        const auto comp_hud = px_at(composite, 40, 224);
-        CHECK(world_hud[2] < comp_hud[2]);
-        CHECK(comp_hud[0] == 28 || std::abs(comp_hud[0] - 28) <= 8);
-        CHECK(comp_hud[1] == 52 || std::abs(comp_hud[1] - 52) <= 8);
-        CHECK(comp_hud[2] == 128 || std::abs(comp_hud[2] - 128) <= 8);
-
-        // Verify all 4 PS1 affine blend swatches inside GameUI (Mix50, Add, Sub, Add25).
-        const auto mix50 = px_at(composite, 48, 200);
-        const auto add = px_at(composite, 112, 200);
-        const auto sub = px_at(composite, 176, 200);
-        const auto add25 = px_at(composite, 240, 200);
-        CHECK(mix50[0] > comp_hud[0]);
-        CHECK(add[1] > comp_hud[1]);
-        CHECK(sub[2] < comp_hud[2]);
-        CHECK(add25[0] > comp_hud[0]);
-
-        // TopFade pill (288, 22) appears in Composite and is absent from GameUIOnly.
-        const auto ui_pill = px_at(ui_only, 288, 22);
-        const auto comp_pill = px_at(composite, 288, 22);
-        CHECK(comp_pill[0] > px_at(world_only, 288, 22)[0]);
-        CHECK(ui_pill[0] != comp_pill[0] || ui_pill[2] != comp_pill[2]);
-    }
-    else
-    {
-        CHECK(!world_only.empty());
-        CHECK(!ui_only.empty());
-        CHECK(!composite.empty());
-    }
-
+    VerifyZLayerCompositeOutputs(
+        RenderZLayerScene(platform::LayerIsolationDebugMode::WorldOnly, "zlayer_world_only"),
+        RenderZLayerScene(platform::LayerIsolationDebugMode::GameUIOnly, "zlayer_ui_only"),
+        RenderZLayerScene(platform::LayerIsolationDebugMode::Composite,
+                          "zlayer_composite_weather"));
     psx::SetOrderingTableWorldEnd(nullptr);
     psx::SetOrderingTableBuckets(nullptr);
     s_field_environment = prev_env;
@@ -7650,20 +7661,173 @@ void TestShaderHotReloadAtomicSwap()
     std::filesystem::remove_all(dir, ec);
 }
 
+struct SimdTier
+{
+    bool supported;
+    core::CPUFeatureSet features;
+    const char* vram_name;
+    const char* yuv_name;
+    const char* tex_name;
+};
+
+struct SimdParityInputs
+{
+    std::vector<std::uint16_t> all_words;
+    std::vector<std::uint8_t> rgba_ref;
+    std::vector<std::uint8_t> back_ref;
+    std::vector<std::uint8_t> sweep;
+    std::vector<std::uint8_t> sref;
+    std::vector<std::uint16_t> vram;
+    std::uint16_t clut = 0U;
+};
+
+SimdParityInputs MakeSimdParityInputs()
+{
+    SimdParityInputs in;
+    in.all_words.resize(65536U);
+    for (std::size_t i = 0; i < in.all_words.size(); ++i)
+    {
+        in.all_words[i] = static_cast<std::uint16_t>(i);
+    }
+    in.rgba_ref.resize(in.all_words.size() * 4U);
+    platform::gfx::detail::ConvertRgb5551ToRgbaScalar(in.all_words.data(), in.rgba_ref.data(),
+                                                      in.all_words.size());
+    in.back_ref.resize(in.all_words.size() * 2U);
+    platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(in.rgba_ref.data(), in.back_ref.data(),
+                                                          in.all_words.size());
+    in.sweep.resize(std::size_t{512U} * 4U);
+    for (std::size_t i = 0; i < 512U; ++i)
+    {
+        const auto c = static_cast<std::uint8_t>(i & 0xFFU);
+        in.sweep[i * 4U] = c;
+        in.sweep[(i * 4U) + 1U] = static_cast<std::uint8_t>(255U - c);
+        in.sweep[(i * 4U) + 2U] = static_cast<std::uint8_t>(((c * 7U) + 3U) & 0xFFU);
+        in.sweep[(i * 4U) + 3U] = i >= 256U ? 128U : 127U;
+    }
+    in.sref.resize(std::size_t{512U} * 2U);
+    platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(in.sweep.data(), in.sref.data(), 512U);
+    in.vram.resize(std::size_t{1024U} * 512U);
+    std::uint32_t vram_rng = 0xCAFEBABEU;
+    for (std::size_t i = 0; i < in.vram.size(); ++i)
+    {
+        vram_rng = (vram_rng * 1664525U) + 1013904223U;
+        in.vram[i] = (i % 13U == 0U) ? 0U : static_cast<std::uint16_t>(vram_rng >> 16U);
+    }
+    in.clut = static_cast<std::uint16_t>((480U << 6U) | 2U);
+    return in;
+}
+
+void CheckYuvSimdTierParity()
+{
+  #if defined(ENGINE_MOD_STORE_HTTP)
+    std::uint32_t rng = 0x12345678U;
+    auto next_byte = [&]() -> std::uint8_t
+    {
+        rng = (rng * 1664525U) + 1013904223U;
+        return static_cast<std::uint8_t>(rng >> 24U);
+    };
+    constexpr std::array<std::uint8_t, 6> kExtremes{{0U, 16U, 128U, 235U, 240U, 255U}};
+    for (auto [w, h] : {std::pair{2, 2}, std::pair{6, 4}, std::pair{14, 6}, std::pair{16, 4},
+                        std::pair{18, 6}, std::pair{32, 4}, std::pair{34, 6}, std::pair{64, 32}})
+    {
+        const int y_stride = w + 3;
+        const int c_stride = (w / 2) + 2;
+        std::vector<std::uint8_t> y(static_cast<std::size_t>(y_stride * h));
+        std::vector<std::uint8_t> cb(static_cast<std::size_t>(c_stride * (h / 2)));
+        std::vector<std::uint8_t> cr(static_cast<std::size_t>(c_stride * (h / 2)));
+        for (std::size_t i = 0; i < y.size(); ++i)
+        {
+            y[i] = i < 12U ? kExtremes[i % kExtremes.size()] : next_byte();
+        }
+        for (std::size_t i = 0; i < cb.size(); ++i)
+        {
+            cb[i] = i < 6U ? kExtremes[i] : next_byte();
+            cr[i] = i < 6U ? kExtremes[5U - i] : next_byte();
+        }
+        const int dst_stride = (w * 4) + 8;
+        std::vector<std::uint8_t> ref(static_cast<std::size_t>(dst_stride * h), 0xAAU);
+        std::vector<std::uint8_t> simd(static_cast<std::size_t>(dst_stride * h), 0xAAU);
+        platform::media::ConvertYuv420ToRgbaScalar(y.data(), y_stride, cb.data(), cr.data(),
+                                                   c_stride, w, h, ref.data(), dst_stride);
+        platform::media::ConvertYuv420ToRgba(y.data(), y_stride, cb.data(), cr.data(), c_stride, w,
+                                             h, simd.data(), dst_stride);
+        CHECK(simd == ref);
+    }
+  #endif
+}
+
+void CheckDecodeRegionSimdTierParity(const SimdParityInputs& in)
+{
+    for (int bpp : {0, 1, 2})
+    {
+        for (int w : {1, 3, 7, 8, 15, 16, 17, 31, 32, 33, 64, 256})
+        {
+            for (int u0 : {0, 1, 2, 3})
+            {
+                constexpr int kH = 5;
+                std::vector<std::uint32_t> ref(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
+                std::vector<std::uint32_t> simd(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
+                platform::DecodePsxRegionToRgbaScalar(in.vram, 128, 64, bpp, in.clut, u0, 10, w, kH,
+                                                      ref);
+                platform::DecodePsxRegionToRgba(in.vram, 128, 64, bpp, in.clut, u0, 10, w, kH,
+                                                simd);
+                CHECK(simd == ref);
+            }
+        }
+        std::vector<std::uint32_t> ref(std::size_t{48U} * 4U);
+        std::vector<std::uint32_t> simd(std::size_t{48U} * 4U);
+        platform::DecodePsxRegionToRgbaScalar(in.vram, 1020, 510, bpp, in.clut, 0, 0, 48, 4, ref);
+        platform::DecodePsxRegionToRgba(in.vram, 1020, 510, bpp, in.clut, 0, 0, 48, 4, simd);
+        CHECK(simd == ref);
+    }
+}
+
+void CheckSimdTierParity(const SimdTier& tier, const SimdParityInputs& in)
+{
+    core::SetCPUFeatures(tier.features);
+    CHECK(std::strcmp(platform::gfx::detail::ActiveVRAMSimdName(), tier.vram_name) == 0);
+  #if defined(ENGINE_MOD_STORE_HTTP)
+    CHECK(std::strcmp(platform::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
+  #else
+    (void)tier.yuv_name;
+  #endif
+    CHECK(std::strcmp(platform::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
+
+    std::vector<std::uint8_t> rgba_simd(in.all_words.size() * 4U);
+    platform::gfx::detail::ConvertRgb5551ToRgba(in.all_words.data(), rgba_simd.data(),
+                                                in.all_words.size());
+    CHECK(rgba_simd == in.rgba_ref);
+    std::vector<std::uint8_t> back_simd(in.all_words.size() * 2U);
+    platform::gfx::detail::ConvertRgbaToRgb5551Le16(in.rgba_ref.data(), back_simd.data(),
+                                                    in.all_words.size());
+    CHECK(back_simd == in.back_ref);
+    std::vector<std::uint8_t> ssimd(std::size_t{512U} * 2U);
+    platform::gfx::detail::ConvertRgbaToRgb5551Le16(in.sweep.data(), ssimd.data(), 512U);
+    CHECK(ssimd == in.sref);
+    for (std::size_t n : {0U, 1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 31U, 32U, 33U, 64U})
+    {
+        std::vector<std::uint8_t> r1((n * 4U) + 1U);
+        std::vector<std::uint8_t> s1((n * 4U) + 1U);
+        platform::gfx::detail::ConvertRgb5551ToRgbaScalar(in.all_words.data() + 1U, r1.data() + 1U,
+                                                          n);
+        platform::gfx::detail::ConvertRgb5551ToRgba(in.all_words.data() + 1U, s1.data() + 1U, n);
+        CHECK(s1 == r1);
+        std::vector<std::uint8_t> r2((n * 2U) + 1U);
+        std::vector<std::uint8_t> s2((n * 2U) + 1U);
+        platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(in.sweep.data() + 4U, r2.data() + 1U,
+                                                              n);
+        platform::gfx::detail::ConvertRgbaToRgb5551Le16(in.sweep.data() + 4U, s2.data() + 1U, n);
+        CHECK(s2 == r2);
+    }
+    CheckYuvSimdTierParity();
+    CheckDecodeRegionSimdTierParity(in);
+}
+
 void TestRuntimeSimdParity()
 {
     const core::CPUFeatureSet saved = core::CPUFeatures();
-
-    struct SimdTier
-    {
-        bool supported;
-        core::CPUFeatureSet features;
-        const char* vram_name;
-        const char* yuv_name;
-        const char* tex_name;
-    };
   #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    const std::array<SimdTier, 4> kTiers = {{
+    const std::array<SimdTier, 4> tiers = {{
         {true, {}, "scalar", "scalar", "scalar"},
         {saved.sse2, {.sse2 = true}, "sse2", "scalar", "sse2"},
         {saved.sse2 && saved.sse4_1, {.sse2 = true, .sse4_1 = true}, "sse2", "sse4.1", "sse4.1"},
@@ -7674,158 +7838,23 @@ void TestRuntimeSimdParity()
          "avx2"},
     }};
   #elif defined(__ARM_NEON)
-    const std::array<SimdTier, 2> kTiers = {{
+    const std::array<SimdTier, 2> tiers = {{
         {true, {}, "scalar", "scalar", "scalar"},
         {saved.neon, {.neon = true}, "neon", "neon", "neon"},
     }};
   #else
-    const std::array<SimdTier, 1> kTiers = {{
+    const std::array<SimdTier, 1> tiers = {{
         {true, {}, "scalar", "scalar", "scalar"},
     }};
   #endif
-
-    // Precompute deterministic test inputs once across every supported ISA tier.
-    std::vector<std::uint16_t> all_words(65536U);
-    for (std::size_t i = 0; i < all_words.size(); ++i)
+    const SimdParityInputs in = MakeSimdParityInputs();
+    for (const SimdTier& tier : tiers)
     {
-        all_words[i] = static_cast<std::uint16_t>(i);
-    }
-    std::vector<std::uint8_t> rgba_ref(all_words.size() * 4U);
-    platform::gfx::detail::ConvertRgb5551ToRgbaScalar(all_words.data(), rgba_ref.data(),
-                                                      all_words.size());
-    std::vector<std::uint8_t> back_ref(all_words.size() * 2U);
-    platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(rgba_ref.data(), back_ref.data(),
-                                                          all_words.size());
-
-    std::vector<std::uint8_t> sweep(512U * 4U);
-    for (std::size_t i = 0; i < 512U; ++i)
-    {
-        const auto c = static_cast<std::uint8_t>(i & 0xFFU);
-        sweep[i * 4U] = c;
-        sweep[(i * 4U) + 1U] = static_cast<std::uint8_t>(255U - c);
-        sweep[(i * 4U) + 2U] = static_cast<std::uint8_t>((c * 7U + 3U) & 0xFFU);
-        sweep[(i * 4U) + 3U] = i >= 256U ? 128U : 127U;
-    }
-    std::vector<std::uint8_t> sref(512U * 2U);
-    platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data(), sref.data(), 512U);
-
-    std::vector<std::uint16_t> vram(1024U * 512U);
-    std::uint32_t vram_rng = 0xCAFEBABEU;
-    for (std::size_t i = 0; i < vram.size(); ++i)
-    {
-        vram_rng = (vram_rng * 1664525U) + 1013904223U;
-        vram[i] = (i % 13U == 0U) ? 0U : static_cast<std::uint16_t>(vram_rng >> 16U);
-    }
-    const auto clut = static_cast<std::uint16_t>((480U << 6U) | 2U);
-
-    for (const SimdTier& tier : kTiers)
-    {
-        if (!tier.supported)
+        if (tier.supported)
         {
-            continue;
-        }
-        core::SetCPUFeatures(tier.features);
-        CHECK(std::strcmp(platform::gfx::detail::ActiveVRAMSimdName(), tier.vram_name) == 0);
-  #if defined(ENGINE_MOD_STORE_HTTP)
-        CHECK(std::strcmp(platform::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
-  #else
-        (void)tier.yuv_name;
-  #endif
-        CHECK(std::strcmp(platform::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
-
-        // 1. Exhaustive VRAM RGB5551 <-> RGBA8888 parity (all 65536 words + edges + misaligned).
-        std::vector<std::uint8_t> rgba_simd(all_words.size() * 4U);
-        platform::gfx::detail::ConvertRgb5551ToRgba(all_words.data(), rgba_simd.data(),
-                                                    all_words.size());
-        CHECK(rgba_simd == rgba_ref);
-
-        std::vector<std::uint8_t> back_simd(all_words.size() * 2U);
-        platform::gfx::detail::ConvertRgbaToRgb5551Le16(rgba_ref.data(), back_simd.data(),
-                                                        all_words.size());
-        CHECK(back_simd == back_ref);
-
-        std::vector<std::uint8_t> ssimd(512U * 2U);
-        platform::gfx::detail::ConvertRgbaToRgb5551Le16(sweep.data(), ssimd.data(), 512U);
-        CHECK(ssimd == sref);
-
-        for (std::size_t n : {0U, 1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 31U, 32U, 33U, 64U})
-        {
-            std::vector<std::uint8_t> r1(n * 4U + 1U);
-            std::vector<std::uint8_t> s1(n * 4U + 1U);
-            platform::gfx::detail::ConvertRgb5551ToRgbaScalar(all_words.data() + 1U, r1.data() + 1U,
-                                                              n);
-            platform::gfx::detail::ConvertRgb5551ToRgba(all_words.data() + 1U, s1.data() + 1U, n);
-            CHECK(s1 == r1);
-            std::vector<std::uint8_t> r2(n * 2U + 1U);
-            std::vector<std::uint8_t> s2(n * 2U + 1U);
-            platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data() + 4U, r2.data() + 1U,
-                                                                  n);
-            platform::gfx::detail::ConvertRgbaToRgb5551Le16(sweep.data() + 4U, s2.data() + 1U, n);
-            CHECK(s2 == r2);
-        }
-
-  #if defined(ENGINE_MOD_STORE_HTTP)
-        // 2. MPEG-1 BT.601 YCbCr 4:2:0 -> RGBA8888 parity across edge widths and extremes.
-        std::uint32_t rng = 0x12345678U;
-        auto next_byte = [&]() -> std::uint8_t
-        {
-            rng = (rng * 1664525U) + 1013904223U;
-            return static_cast<std::uint8_t>(rng >> 24U);
-        };
-        constexpr std::array<std::uint8_t, 6> kExtremes{{0U, 16U, 128U, 235U, 240U, 255U}};
-        for (auto [w, h] :
-             {std::pair{2, 2}, std::pair{6, 4}, std::pair{14, 6}, std::pair{16, 4},
-              std::pair{18, 6}, std::pair{32, 4}, std::pair{34, 6}, std::pair{64, 32}})
-        {
-            const int y_stride = w + 3;
-            const int c_stride = (w / 2) + 2;
-            std::vector<std::uint8_t> y(static_cast<std::size_t>(y_stride * h));
-            std::vector<std::uint8_t> cb(static_cast<std::size_t>(c_stride * (h / 2)));
-            std::vector<std::uint8_t> cr(static_cast<std::size_t>(c_stride * (h / 2)));
-            for (std::size_t i = 0; i < y.size(); ++i)
-            {
-                y[i] = i < 12U ? kExtremes[i % kExtremes.size()] : next_byte();
-            }
-            for (std::size_t i = 0; i < cb.size(); ++i)
-            {
-                cb[i] = i < 6U ? kExtremes[i] : next_byte();
-                cr[i] = i < 6U ? kExtremes[5U - i] : next_byte();
-            }
-            const int dst_stride = (w * 4) + 8;
-            std::vector<std::uint8_t> ref(static_cast<std::size_t>(dst_stride * h), 0xAAU);
-            std::vector<std::uint8_t> simd(static_cast<std::size_t>(dst_stride * h), 0xAAU);
-            platform::media::ConvertYuv420ToRgbaScalar(y.data(), y_stride, cb.data(), cr.data(),
-                                                       c_stride, w, h, ref.data(), dst_stride);
-            platform::media::ConvertYuv420ToRgba(y.data(), y_stride, cb.data(), cr.data(), c_stride,
-                                                 w, h, simd.data(), dst_stride);
-            CHECK(simd == ref);
-        }
-  #endif
-
-        // 3. DecodePsxRegionToRgba parity across 4bpp/8bpp/16bpp, alignment, wrapping, and v==0.
-        for (int bpp : {0, 1, 2})
-        {
-            for (int w : {1, 3, 7, 8, 15, 16, 17, 31, 32, 33, 64, 256})
-            {
-                for (int u0 : {0, 1, 2, 3})
-                {
-                    constexpr int kH = 5;
-                    std::vector<std::uint32_t> ref(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
-                    std::vector<std::uint32_t> simd(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
-                    platform::DecodePsxRegionToRgbaScalar(vram, 128, 64, bpp, clut, u0, 10, w, kH,
-                                                          ref);
-                    platform::DecodePsxRegionToRgba(vram, 128, 64, bpp, clut, u0, 10, w, kH, simd);
-                    CHECK(simd == ref);
-                }
-            }
-            std::vector<std::uint32_t> ref(48U * 4U);
-            std::vector<std::uint32_t> simd(48U * 4U);
-            platform::DecodePsxRegionToRgbaScalar(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, ref);
-            platform::DecodePsxRegionToRgba(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, simd);
-            CHECK(simd == ref);
+            CheckSimdTierParity(tier, in);
         }
     }
-
     core::SetCPUFeatures(saved);
 }
 

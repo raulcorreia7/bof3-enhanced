@@ -6,6 +6,7 @@
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
 #include "features/cheats/cheats.h"
+#include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
 #include "runtime/machine.h"
 

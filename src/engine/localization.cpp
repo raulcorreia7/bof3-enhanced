@@ -534,6 +534,24 @@ void Localization::LoadFromDirectory(const std::filesystem::path& directory)
     m_layers->BumpRevision();
 }
 
+namespace
+{
+
+bool ReloadCandidateCatalog(const std::filesystem::path& watch_dir, Localization& candidate)
+{
+    const auto catalog_path = watch_dir / "localization.toml";
+    if (const auto catalog = ReadBoundedFile(catalog_path, Localization::kMaxCatalogBytes);
+        catalog && !candidate.LoadCatalog(*catalog))
+    {
+        core::Log::Warn("localization", "Keeping active catalog; invalid reload of {}",
+                        catalog_path.string());
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 bool Localization::PollDirectoryReload()
 {
     if (m_watch_directory.empty())
@@ -547,12 +565,8 @@ bool Localization::PollDirectoryReload()
     }
     m_dir_fingerprint = next_fp;
     Localization candidate;
-    const auto catalog_path = m_watch_directory / "localization.toml";
-    if (const auto catalog = ReadBoundedFile(catalog_path, kMaxCatalogBytes);
-        catalog && !candidate.LoadCatalog(*catalog))
+    if (!ReloadCandidateCatalog(m_watch_directory, candidate))
     {
-        core::Log::Warn("localization", "Keeping active catalog; invalid reload of {}",
-                        catalog_path.string());
         return false;
     }
     std::error_code ec;

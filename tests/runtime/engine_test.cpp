@@ -1572,6 +1572,29 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     CheckInvalidSettingsOverwrite(folder);
 }
 
+void CheckGameplayReplayHeaders()
+{
+    ReplayHeader replay_scaling;
+    CHECK(ParseReplayHeader("leveling=125 monster_scaling=over", replay_scaling));
+    Settings replay_settings{};
+    Options replay_options{};
+    ApplyReplayHeader(replay_scaling, replay_options, replay_settings);
+    CHECK(replay_settings.cheats.leveling_speed == 125 &&
+          replay_settings.cheats.monster_level_scaling == runtime::kAreaScalingOver);
+
+    ReplayHeader replay;
+    CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
+    CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
+    CHECK(ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::Modern));
+    CHECK(ParseReplayHeader("rng=lucky", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::Lucky));
+    CHECK(ParseReplayHeader("rng=raw_modern", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::RawModern));
+    CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::Original));
+}
+
 void CheckGameplayRules(const fs::path& folder)
 {
     Settings settings;
@@ -1612,25 +1635,7 @@ void CheckGameplayRules(const fs::path& folder)
         CHECK(!ApplySettingAssignment(untouched, std::format("cheats.rng_mode={}", alias)));
         CHECK(untouched.rng_mode == runtime::RngMode::Original);
     }
-    ReplayHeader replay_scaling;
-    CHECK(ParseReplayHeader("leveling=125 monster_scaling=over", replay_scaling));
-    Settings replay_settings{};
-    Options replay_options{};
-    ApplyReplayHeader(replay_scaling, replay_options, replay_settings);
-    CHECK(replay_settings.cheats.leveling_speed == 125 &&
-          replay_settings.cheats.monster_level_scaling == runtime::kAreaScalingOver);
-
-    ReplayHeader replay;
-    CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
-    CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
-    CHECK(ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::Modern));
-    CHECK(ParseReplayHeader("rng=lucky", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::Lucky));
-    CHECK(ParseReplayHeader("rng=raw_modern", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::RawModern));
-    CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::Original));
+    CheckGameplayReplayHeaders();
 }
 
 void CheckVibrationAccessibilityPresets()
@@ -3035,6 +3040,23 @@ void CheckFastRunSpeedSettings()
           modern.cheats.fast_run_speed == 150);
 }
 
+void CheckAreaScalingPresets()
+{
+    Settings modern{};
+    ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
+    CHECK(modern.cheats.leveling_speed == 150 &&
+          modern.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
+
+    Settings independent{};
+    independent.cheats.leveling_speed = 200;
+    independent.cheats.monster_level_scaling = runtime::kAreaScalingUnder;
+    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Modern));
+    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Vanilla));
+    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Hardcore));
+    CHECK(independent.cheats.leveling_speed == 200 &&
+          independent.cheats.monster_level_scaling == runtime::kAreaScalingUnder);
+}
+
 void CheckAreaScalingSettings()
 {
     Settings s{};
@@ -3079,20 +3101,7 @@ void CheckAreaScalingSettings()
     CHECK(!ApplySettingAssignment(s, "cheats.monster_level_scaling=bogus"));
     CHECK(!ApplySettingAssignment(s, "cheats.exp_multiplier=2"));
     CHECK(!ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
-
-    Settings modern{};
-    ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.leveling_speed == 150 &&
-          modern.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
-
-    Settings independent{};
-    independent.cheats.leveling_speed = 200;
-    independent.cheats.monster_level_scaling = runtime::kAreaScalingUnder;
-    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Modern));
-    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Vanilla));
-    ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Hardcore));
-    CHECK(independent.cheats.leveling_speed == 200 &&
-          independent.cheats.monster_level_scaling == runtime::kAreaScalingUnder);
+    CheckAreaScalingPresets();
 }
 
 void CheckCheatFeatureHooks()
@@ -3136,6 +3145,46 @@ void CheckCheatFeatureHooks()
     reg.DisableAll();
 }
 
+void CheckScalingRateSettingsAndHardcoreLock()
+{
+    namespace sc = runtime::detail;
+    Settings rate_settings{};
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.rng_mode=lucky"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.learn_rate_mode=fast"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_mode=pity"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.learn_rate_percent=250"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.steal_rate_percent=300"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_percent=175"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.scaling_curve=revamped"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.max_level=200"));
+    CHECK(rate_settings.rng_mode == runtime::RngMode::Lucky &&
+          rate_settings.cheats.learn_rate_mode == 4 && rate_settings.cheats.escape_rate_mode == 3 &&
+          rate_settings.cheats.learn_rate_percent == 250 &&
+          rate_settings.cheats.steal_rate_percent == 300 &&
+          rate_settings.cheats.escape_rate_percent == 175 &&
+          rate_settings.cheats.scaling_curve == 1 && rate_settings.cheats.max_level == 200);
+    CCheats rng_cheats;
+    rng_cheats.OnSettings(rate_settings);
+    CHECK(rng_cheats.RngMode() == static_cast<int>(runtime::RngMode::Lucky));
+    rng_cheats.SetHardcoreLocked(true);
+    rng_cheats.OnSettings(rate_settings);
+    CHECK(rng_cheats.RngMode() == 0);
+
+    std::uint64_t acc = 0U;
+    CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 10U, 100U, true, 1U) == 5U);
+    CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 15U, 100U, true, 1U) == 6U);
+    acc = 0U;
+    CHECK(sc::StepFixedPointPool(acc, 999999U, sc::kFixedPointScale, 5U, 100U, false, 1U) == 4U);
+    CHECK(sc::StepFixedPointPool(acc, 999999U, sc::kFixedPointScale, 5U, 100U, false, 0U) == 5U);
+
+    CHECK(sc::AreaPresetOffset(sc::kAreaScalingHard) == 4);
+    CHECK(sc::FieldRegenModeForPercent(200) == sc::kFieldStepRegenStrong);
+    CHECK(sc::FieldRegenModeForPercent(-100) == sc::kFieldStepRegenCustom);
+    CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenOff, 50) == 0);
+    CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenCustom, -250) == -250);
+    CHECK(NextLevelingSpeed(150) == 175 && NextLevelingSpeed(1000) == 50);
+}
+
 void CheckScalingMathPrimitives()
 {
     namespace sc = runtime::detail;
@@ -3175,43 +3224,7 @@ void CheckScalingMathPrimitives()
     CHECK(sc::ApplyLearnRatePercent(48, 0) == 0 && sc::ApplyLearnRatePercent(48, 1) == 255);
     CHECK(sc::ApplyEscapeRatePercent(32, 0) == -1 && sc::ApplyEscapeRatePercent(40, 200) == 64);
     CHECK(sc::ApplyStealRatePercent(16, 0) == 0 && sc::ApplyStealRatePercent(200, 200) == 256);
-
-    // Rate settings & CCheats rng_mode forwarding + hardcore lockout.
-    Settings rate_settings{};
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.rng_mode=lucky"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.learn_rate_mode=fast"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_mode=pity"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.learn_rate_percent=250"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.steal_rate_percent=300"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_percent=175"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.scaling_curve=revamped"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.max_level=200"));
-    CHECK(rate_settings.rng_mode == runtime::RngMode::Lucky &&
-          rate_settings.cheats.learn_rate_mode == 4 && rate_settings.cheats.escape_rate_mode == 3 &&
-          rate_settings.cheats.learn_rate_percent == 250 &&
-          rate_settings.cheats.steal_rate_percent == 300 &&
-          rate_settings.cheats.escape_rate_percent == 175 &&
-          rate_settings.cheats.scaling_curve == 1 && rate_settings.cheats.max_level == 200);
-    CCheats rng_cheats;
-    rng_cheats.OnSettings(rate_settings);
-    CHECK(rng_cheats.RngMode() == static_cast<int>(runtime::RngMode::Lucky));
-    rng_cheats.SetHardcoreLocked(true);
-    rng_cheats.OnSettings(rate_settings);
-    CHECK(rng_cheats.RngMode() == 0);
-
-    std::uint64_t acc = 0U;
-    CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 10U, 100U, true, 1U) == 5U);
-    CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 15U, 100U, true, 1U) == 6U);
-    acc = 0U;
-    CHECK(sc::StepFixedPointPool(acc, 999999U, sc::kFixedPointScale, 5U, 100U, false, 1U) == 4U);
-    CHECK(sc::StepFixedPointPool(acc, 999999U, sc::kFixedPointScale, 5U, 100U, false, 0U) == 5U);
-
-    CHECK(sc::AreaPresetOffset(sc::kAreaScalingHard) == 4);
-    CHECK(sc::FieldRegenModeForPercent(200) == sc::kFieldStepRegenStrong);
-    CHECK(sc::FieldRegenModeForPercent(-100) == sc::kFieldStepRegenCustom);
-    CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenOff, 50) == 0);
-    CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenCustom, -250) == -250);
-    CHECK(NextLevelingSpeed(150) == 175 && NextLevelingSpeed(1000) == 50);
+    CheckScalingRateSettingsAndHardcoreLock();
 }
 
 void CheckHarmonicSpeedCadence()
@@ -3388,6 +3401,24 @@ void CheckVanillaLookPresetMatchesVanilla()
     CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Vanilla));
 }
 
+void CheckLookPresetDetection()
+{
+    for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
+    {
+        Settings ps{};
+        ps.widescreen_mode = 2;
+        ApplyLookPreset(ps, preset);
+        CHECK(ps.widescreen_mode == 4);
+        CHECK(DetectLookPreset(ps) == preset);
+    }
+    Settings custom{};
+    ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
+    custom.post_aa_mode = 0;
+    custom.display_effect = 3;
+    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
+    CheckVanillaLookPresetMatchesVanilla();
+}
+
 void CheckFeatureBehaviors()
 {
     CheckGameplayReset();
@@ -3429,21 +3460,124 @@ void CheckFeatureBehaviors()
     CHECK(s_ws_extra == CWidescreenFeature::kExtraCols32x9);
     host_reg.OnSettingsAll(s, true);
     CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1);
+    CheckLookPresetDetection();
+}
 
-    for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
+void AssignUnboundScalingCheats(Settings& s)
+{
+    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-9999"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=9999"));
+    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=0"));
+    CHECK(s.cheats.fairy_speed == 0);
+    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1000"));
+    CHECK(s.cheats.fairy_speed == 1000);
+    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=-10000"));
+    CHECK(s.cheats.encounter_rate == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=-10000"));
+    CHECK(s.cheats.bench_exp_percent == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=-10000"));
+    CHECK(s.cheats.ap_cost_percent == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=-10000"));
+    CHECK(s.cheats.dragon_ap_percent == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=10000"));
+}
+
+void CheckCustomPresetTOMLLoading(const fs::path& tmp, const fs::path& cfg)
+{
+    const std::string_view preset_toml = R"(
+schema = 1
+name = "Extreme"
+description = "Test unlocked values"
+
+[cheats.rewards]
+leveling_speed = -5000
+zenny_multiplier = 0
+
+[gameplay.speed]
+fast_forward_speed = 50
+)";
+    Settings preset_out{};
+    std::string err;
+    CHECK(LoadPresetToml(preset_toml, {}, preset_out, &err));
+    CHECK(preset_out.cheats.leveling_speed == -5000 && preset_out.cheats.zenny_multiplier == 0);
+    CHECK(preset_out.fast_forward_speed == 50U);
+    const std::string_view inline_presets = R"(
+schema = 1
+
+[presets.mega]
+"cheats.zenny_multiplier" = 250
+"qol.message_speed" = 16
+)";
+    CHECK(LoadPresetToml(inline_presets, "mega", preset_out, &err));
+    CHECK(preset_out.cheats.zenny_multiplier == 250 && preset_out.message_speed == 16);
+    Settings unchanged = preset_out;
+    CHECK(!LoadPresetToml("schema = 2\n[cheats.rewards]\nzenny_multiplier = 9\n", {}, unchanged,
+                          &err));
+    CHECK(!LoadPresetToml("schema = 1\n[cheats.rewards]\nbogus_key = 1\n", {}, unchanged, &err));
+    CHECK(unchanged.cheats.zenny_multiplier == 250);
+    const fs::path pfile = tmp / "presets" / "turbo.toml";
+    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 777\n";
+    CHECK(core::WriteFileAtomic(
+        pfile, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
+                                             pbody.size())));
+    const auto names = ListCustomPresets(tmp / "presets");
+    CHECK(names.size() == 1U && names[0] == "turbo");
+    CHECK(LoadPresetFromDirectory(tmp / "presets", "turbo", preset_out, &err));
+    CHECK(preset_out.cheats.item_multiplier == 777);
+    CHECK(!LoadPresetFromDirectory(tmp / "presets", "../escape", preset_out, &err));
+    const std::string cfg_with_preset =
+        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 4200\n";
+    CHECK(core::WriteFileAtomic(
+        cfg,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(cfg_with_preset.data()),
+                                      cfg_with_preset.size())));
+    CHECK(LoadPresetToml(cfg_with_preset, "custom_run", preset_out, &err));
+    CHECK(preset_out.cheats.leveling_speed == 4200);
+}
+
+void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
+{
+    const fs::path tmp = fs::temp_directory_path() / "bof3-unbound-presets-test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp / "presets");
+    const fs::path cfg = tmp / "bof3.toml";
+    CHECK(SaveSettings(cfg, s));
+    const Settings loaded = ReadSettings(cfg);
+    CHECK(loaded.fast_forward_speed == 77U && loaded.message_speed == 32);
+    CHECK(loaded.cheats.zenny_multiplier == 1000 && loaded.cheats.drop_rate_multiplier == 1000);
+    CHECK(loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 1000);
+    CHECK(loaded.cheats.shop_buy_percent == 0 && loaded.cheats.shop_sell_percent == 10000);
+    CHECK(loaded.cheats.magic_int_scaling == -5000 && loaded.cheats.battle_regen_percent == 5000);
+    CHECK(loaded.cheats.monster_level_offset == -9999 &&
+          loaded.cheats.monster_level_target == 9999);
+    CHECK(loaded.cheats.fairy_speed == 1000);
+    if constexpr (runtime::kSaveStatesEnabled)
     {
-        Settings ps{};
-        ps.widescreen_mode = 2;
-        ApplyLookPreset(ps, preset);
-        CHECK(ps.widescreen_mode == 4);
-        CHECK(DetectLookPreset(ps) == preset);
+        CHECK(loaded.rewind_memory_mb == 4096 && loaded.crash_backup_minutes == 1440);
     }
-    Settings custom{};
-    ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
-    custom.post_aa_mode = 0;
-    custom.display_effect = 3;
-    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
-    CheckVanillaLookPresetMatchesVanilla();
+    Settings vanilla = loaded;
+    ApplyVanillaSettings(vanilla);
+    CHECK(vanilla.cheats.zenny_multiplier == 1 && vanilla.cheats.leveling_speed == 150);
+    CHECK(vanilla.cheats.shop_buy_percent == 100 && vanilla.cheats.magic_int_scaling == 0);
+    CHECK(vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1);
+    CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
+    CCheats cheats;
+    cheats.SetHardcoreLocked(true);
+    cheats.SetSettings(loaded.cheats);
+    cheats.Enable();
+    CHECK(cheats.IsHardcoreLocked() && !cheats.IsEnabled());
+    CheckCustomPresetTOMLLoading(tmp, cfg);
+    fs::remove_all(tmp);
 }
 
 void CheckUnboundCheatsAndCustomPresets()
@@ -3474,31 +3608,7 @@ void CheckUnboundCheatsAndCustomPresets()
     CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=0"));
     CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=10000"));
     CHECK(s.cheats.shop_buy_percent == 0 && s.cheats.shop_sell_percent == 10000);
-    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-9999"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=9999"));
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=0"));
-    CHECK(s.cheats.fairy_speed == 0);
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1000"));
-    CHECK(s.cheats.fairy_speed == 1000);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=-10000"));
-    CHECK(s.cheats.encounter_rate == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=10000"));
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=-10000"));
-    CHECK(s.cheats.bench_exp_percent == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=10000"));
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=-10000"));
-    CHECK(s.cheats.ap_cost_percent == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=10000"));
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=-10000"));
-    CHECK(s.cheats.dragon_ap_percent == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=10000"));
+    AssignUnboundScalingCheats(s);
     if constexpr (runtime::kSaveStatesEnabled)
     {
         CHECK(ApplySettingAssignment(s, "gameplay.rewind_memory_mb=0"));
@@ -3508,113 +3618,7 @@ void CheckUnboundCheatsAndCustomPresets()
         CHECK(ApplySettingAssignment(s, "gameplay.crash_backup_minutes=1440"));
         CHECK(s.crash_backup_minutes == 1440);
     }
-
-    // TOML round-trip preserves values outside UI slider hints.
-    const fs::path tmp = fs::temp_directory_path() / "bof3-unbound-presets-test";
-    fs::remove_all(tmp);
-    fs::create_directories(tmp / "presets");
-    const fs::path cfg = tmp / "bof3.toml";
-    CHECK(SaveSettings(cfg, s));
-    const Settings loaded = ReadSettings(cfg);
-    CHECK(loaded.fast_forward_speed == 77U);
-    CHECK(loaded.message_speed == 32);
-    CHECK(loaded.cheats.zenny_multiplier == 1000);
-    CHECK(loaded.cheats.drop_rate_multiplier == 1000);
-    CHECK(loaded.cheats.item_multiplier == 0);
-    CHECK(loaded.cheats.fish_multiplier == 1000);
-    CHECK(loaded.cheats.shop_buy_percent == 0);
-    CHECK(loaded.cheats.shop_sell_percent == 10000);
-    CHECK(loaded.cheats.magic_int_scaling == -5000);
-    CHECK(loaded.cheats.battle_regen_percent == 5000);
-    CHECK(loaded.cheats.monster_level_offset == -9999);
-    CHECK(loaded.cheats.monster_level_target == 9999);
-    CHECK(loaded.cheats.fairy_speed == 1000);
-    if constexpr (runtime::kSaveStatesEnabled)
-    {
-        CHECK(loaded.rewind_memory_mb == 4096);
-        CHECK(loaded.crash_backup_minutes == 1440);
-    }
-
-    // --vanilla resets every vanilla_off setting and cheat back to retail.
-    Settings vanilla = loaded;
-    ApplyVanillaSettings(vanilla);
-    CHECK(vanilla.cheats.zenny_multiplier == 1);
-    CHECK(vanilla.cheats.leveling_speed == 150);
-    CHECK(vanilla.cheats.shop_buy_percent == 100);
-    CHECK(vanilla.cheats.magic_int_scaling == 0);
-    CHECK(vanilla.cheats.fairy_speed == 1);
-    CHECK(vanilla.message_speed == 1);
-    CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
-
-    // Hardcore lock stays 100% enforced even with extreme CheatSettings.
-    CCheats cheats;
-    cheats.SetHardcoreLocked(true);
-    cheats.SetSettings(loaded.cheats);
-    cheats.Enable();
-    CHECK(cheats.IsHardcoreLocked() && !cheats.IsEnabled());
-
-    // Data-driven schema = 1 custom preset loading (flat, [presets.<name>], directory, errors).
-    const std::string_view preset_toml = R"(
-schema = 1
-name = "Extreme"
-description = "Test unlocked values"
-
-[cheats.rewards]
-leveling_speed = -5000
-zenny_multiplier = 0
-
-[gameplay.speed]
-fast_forward_speed = 50
-)";
-    Settings preset_out{};
-    std::string err;
-    CHECK(LoadPresetToml(preset_toml, {}, preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == -5000);
-    CHECK(preset_out.cheats.zenny_multiplier == 0);
-    CHECK(preset_out.fast_forward_speed == 50U);
-
-    const std::string_view inline_presets = R"(
-schema = 1
-
-[presets.mega]
-"cheats.zenny_multiplier" = 250
-"qol.message_speed" = 16
-)";
-    CHECK(LoadPresetToml(inline_presets, "mega", preset_out, &err));
-    CHECK(preset_out.cheats.zenny_multiplier == 250);
-    CHECK(preset_out.message_speed == 16);
-
-    // Reject schema mismatch and preserve target settings atomically on error.
-    Settings unchanged = preset_out;
-    CHECK(!LoadPresetToml("schema = 2\n[cheats.rewards]\nzenny_multiplier = 9\n", {}, unchanged,
-                          &err));
-    CHECK(unchanged.cheats.zenny_multiplier == 250);
-    CHECK(!LoadPresetToml("schema = 1\n[cheats.rewards]\nbogus_key = 1\n", {}, unchanged, &err));
-    CHECK(unchanged.cheats.zenny_multiplier == 250);
-
-    // Directory listing and safe path loading.
-    const fs::path pfile = tmp / "presets" / "turbo.toml";
-    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 777\n";
-    CHECK(core::WriteFileAtomic(
-        pfile, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
-                                             pbody.size())));
-    const auto names = ListCustomPresets(tmp / "presets");
-    CHECK(names.size() == 1U && names[0] == "turbo");
-    CHECK(LoadPresetFromDirectory(tmp / "presets", "turbo", preset_out, &err));
-    CHECK(preset_out.cheats.item_multiplier == 777);
-    CHECK(!LoadPresetFromDirectory(tmp / "presets", "../escape", preset_out, &err));
-
-    // Inline [presets.<name>] inside bof3.toml passes canonical schema validation.
-    const std::string cfg_with_preset =
-        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 4200\n";
-    CHECK(core::WriteFileAtomic(
-        cfg,
-        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(cfg_with_preset.data()),
-                                      cfg_with_preset.size())));
-    CHECK(LoadPresetToml(cfg_with_preset, "custom_run", preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == 4200);
-
-    fs::remove_all(tmp);
+    CheckUnboundTomlRoundTripAndLocks(s);
 }
 
 void CheckGameplayPresets()

@@ -704,7 +704,9 @@ std::optional<float> NodeAsFloat(const toml::node& node) noexcept
 
 bool ParseKeyframeArray(const toml::array& arr, FeedbackStep& out) noexcept
 {
-    if (arr.size() < 3U)
+    constexpr std::size_t kMinKeyframeElems = 3U;
+    constexpr std::size_t kShakeElemCount = 4U;
+    if (arr.size() < kMinKeyframeElems)
     {
         return false;
     }
@@ -719,7 +721,7 @@ bool ParseKeyframeArray(const toml::array& arr, FeedbackStep& out) noexcept
     out.high = std::clamp(*high, 0.0F, 1.0F);
     out.ms = static_cast<std::uint32_t>(
         std::clamp<std::int64_t>(ms->get(), 1, static_cast<std::int64_t>(kMaxKeyframeMs)));
-    if (arr.size() >= 4U)
+    if (arr.size() >= kShakeElemCount)
     {
         if (const auto shake = NodeAsFloat(arr[3]))
         {
@@ -774,17 +776,22 @@ bool ParseKeyframeNode(const toml::node& node, FeedbackStep& out) noexcept
 
 bool ParseEnvelopeTable(const toml::table& tbl, HapticEnvelope& env) noexcept
 {
+    constexpr std::int64_t kMaxPriority = 255;
+    constexpr std::int64_t kMaxCooldownMs = 10000;
+    constexpr float kMaxIntensityScale = 2.0F;
     if (const auto* p = tbl.get_as<std::int64_t>("priority"))
     {
-        env.priority = static_cast<std::uint8_t>(std::clamp<std::int64_t>(p->get(), 1, 255));
+        env.priority =
+            static_cast<std::uint8_t>(std::clamp<std::int64_t>(p->get(), 1, kMaxPriority));
     }
     if (const auto* c = tbl.get_as<std::int64_t>("cooldown_ms"))
     {
-        env.cooldown_ms = static_cast<std::uint32_t>(std::clamp<std::int64_t>(c->get(), 0, 10000));
+        env.cooldown_ms =
+            static_cast<std::uint32_t>(std::clamp<std::int64_t>(c->get(), 0, kMaxCooldownMs));
     }
     if (const auto* s = tbl.get("intensity_scale"))
     {
-        env.intensity_scale = std::clamp(NodeAsFloat(*s).value_or(1.0F), 0.0F, 2.0F);
+        env.intensity_scale = std::clamp(NodeAsFloat(*s).value_or(1.0F), 0.0F, kMaxIntensityScale);
     }
     if (const auto* d = tbl.get_as<bool>("duck_background"))
     {
@@ -895,88 +902,107 @@ const HapticEnvelope* HapticProfileRegistry::FindProfile(std::string_view name) 
     return nullptr;
 }
 
+namespace
+{
+
+void SetTOMLError(std::string* error, std::string_view message)
+{
+    if (error != nullptr)
+    {
+        *error = std::string(message);
+    }
+}
+
+bool LoadHapticProfileSection(const toml::table& prof_tbl, HapticProfileRegistry& out,
+                              std::string* error)
+{
+    for (const auto& [key, node] : prof_tbl)
+    {
+        const auto* tbl = node.as_table();
+        if (tbl == nullptr)
+        {
+            continue;
+        }
+        for (std::size_t i = 0U; i < kProfileNames.size(); ++i)
+        {
+            if (kProfileNames[i] != key.str())
+            {
+                continue;
+            }
+            HapticEnvelope env = out.profiles[i];
+            if (!ParseEnvelopeTable(*tbl, env))
+            {
+                SetTOMLError(error, "invalid haptic profile entry");
+                return false;
+            }
+            out.profiles[i] = env;
+            break;
+        }
+    }
+    return true;
+}
+
+bool LoadHapticCueSection(const toml::table& cue_tbl, HapticProfileRegistry& out,
+                          std::string* error)
+{
+    for (const auto& [key, node] : cue_tbl)
+    {
+        const auto* tbl = node.as_table();
+        if (tbl == nullptr)
+        {
+            continue;
+        }
+        for (const auto& [alias, cue] : kCueNameAliases)
+        {
+            if (alias != key.str())
+            {
+                continue;
+            }
+            HapticEnvelope env{};
+            env.category = GetFeedbackPattern(cue).category;
+            env.priority = GetFeedbackPattern(cue).priority;
+            env.cooldown_ms = GetFeedbackPattern(cue).cooldown_ms;
+            if (!ParseEnvelopeTable(*tbl, env))
+            {
+                SetTOMLError(error, "invalid haptic cue override entry");
+                return false;
+            }
+            const auto idx = static_cast<std::size_t>(cue);
+            out.cue_overrides[idx] = env;
+            out.has_cue_override[idx] = true;
+            break;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 bool LoadHapticProfilesTOML(std::string_view text, HapticProfileRegistry& out, std::string* error)
 {
     out.LoadDefaults();
     const toml::parse_result parsed = toml::parse(text);
     if (!parsed)
     {
-        if (error != nullptr)
-        {
-            *error = std::string(parsed.error().description());
-        }
+        SetTOMLError(error, parsed.error().description());
         return false;
     }
     const toml::table& root = parsed.table();
     const auto* schema = root.get_as<std::int64_t>("schema");
     if (schema == nullptr || schema->get() != kHapticTOMLSchemaVersion)
     {
-        if (error != nullptr)
-        {
-            *error = "haptic profile TOML requires schema = 1";
-        }
+        SetTOMLError(error, "haptic profile TOML requires schema = 1");
         return false;
     }
-    if (const auto* prof_tbl = root["profiles"].as_table())
+    if (const auto* prof_tbl = root["profiles"].as_table();
+        prof_tbl != nullptr && !LoadHapticProfileSection(*prof_tbl, out, error))
     {
-        for (const auto& [key, node] : *prof_tbl)
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                continue;
-            }
-            for (std::size_t i = 0U; i < kProfileNames.size(); ++i)
-            {
-                if (kProfileNames[i] == key.str())
-                {
-                    HapticEnvelope env = out.profiles[i];
-                    if (!ParseEnvelopeTable(*tbl, env))
-                    {
-                        if (error != nullptr)
-                        {
-                            *error = "invalid haptic profile entry";
-                        }
-                        return false;
-                    }
-                    out.profiles[i] = env;
-                    break;
-                }
-            }
-        }
+        return false;
     }
-    if (const auto* cue_tbl = root["cues"].as_table())
+    if (const auto* cue_tbl = root["cues"].as_table();
+        cue_tbl != nullptr && !LoadHapticCueSection(*cue_tbl, out, error))
     {
-        for (const auto& [key, node] : *cue_tbl)
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                continue;
-            }
-            for (const auto& [alias, cue] : kCueNameAliases)
-            {
-                if (alias == key.str())
-                {
-                    HapticEnvelope env{};
-                    env.category = GetFeedbackPattern(cue).category;
-                    env.priority = GetFeedbackPattern(cue).priority;
-                    env.cooldown_ms = GetFeedbackPattern(cue).cooldown_ms;
-                    if (!ParseEnvelopeTable(*tbl, env))
-                    {
-                        if (error != nullptr)
-                        {
-                            *error = "invalid haptic cue override entry";
-                        }
-                        return false;
-                    }
-                    const auto idx = static_cast<std::size_t>(cue);
-                    out.cue_overrides[idx] = env;
-                    out.has_cue_override[idx] = true;
-                    break;
-                }
-            }
-        }
+        return false;
     }
     return true;
 }
@@ -1108,6 +1134,79 @@ bool CFeedbackMixer::IsChannelBlocked(const ChannelState& channel, bool is_impac
     return blocked_by_channel || blocked_by_impact;
 }
 
+namespace
+{
+
+bool IsCooldownElapsed(bool fired, std::uint64_t last_ms, std::uint64_t now_ms,
+                       std::uint32_t cooldown_ms) noexcept
+{
+    return !fired || now_ms < last_ms || (now_ms - last_ms) >= cooldown_ms;
+}
+
+void SubmitEnvelopeWaveform(IFeedbackSink& sink, std::span<const FeedbackStep> steps, float clamped,
+                            int master_strength) noexcept
+{
+    constexpr float kMaxAmplitude = 255.0F;
+    constexpr long kMaxAmplitudeLong = 255L;
+    std::array<std::uint32_t, HapticEnvelope::kMaxKeyframes> durations{};
+    std::array<std::uint8_t, HapticEnvelope::kMaxKeyframes> amps{};
+    const float master_scale = static_cast<float>(master_strength) / 100.0F;
+    for (std::size_t i = 0U; i < steps.size(); ++i)
+    {
+        durations[i] = steps[i].ms;
+        const float peak = std::max(steps[i].low, steps[i].high) * clamped * master_scale;
+        amps[i] = static_cast<std::uint8_t>(
+            std::clamp(std::lround(peak * kMaxAmplitude), 0L, kMaxAmplitudeLong));
+    }
+    (void)sink.SetWaveform(std::span<const std::uint32_t>(durations.data(), steps.size()),
+                           std::span<const std::uint8_t>(amps.data(), steps.size()));
+}
+
+std::span<const FeedbackStep>
+CopyEnvelopeSteps(const HapticEnvelope& env,
+                  std::array<FeedbackStep, HapticEnvelope::kMaxKeyframes>& dst) noexcept
+{
+    const std::size_t n = std::min<std::size_t>(env.keyframe_count, HapticEnvelope::kMaxKeyframes);
+    std::copy_n(env.keyframes.begin(), n, dst.begin());
+    return {dst.data(), n};
+}
+
+bool IsEnvelopeActive(const HapticEnvelope& env, const FeedbackSettings& settings, bool category_ok,
+                      float clamped) noexcept
+{
+    const bool any_output = settings.master_strength != 0 || settings.screen_shake != 0;
+    return any_output && env.keyframe_count > 0U && category_ok && clamped > 0.0F;
+}
+
+struct CueRecord
+{
+    bool fired = false;
+    std::uint64_t last_ms = 0U;
+};
+
+CueRecord NextCueRecord(bool prev_fired, std::uint64_t prev_ms, bool triggered,
+                        std::uint64_t now_ms) noexcept
+{
+    return {prev_fired || triggered, triggered ? now_ms : prev_ms};
+}
+
+bool HasCueOverride(const HapticProfileRegistry* profiles, std::size_t cue_index) noexcept
+{
+    return profiles != nullptr && profiles->has_cue_override[cue_index];
+}
+
+bool CanTriggerCueOverride(bool category_ok, bool cooled, float scaled) noexcept
+{
+    return category_ok && cooled && scaled > 0.0F;
+}
+
+bool ShouldFlushAdvance(bool any_advanced, bool any_expired) noexcept
+{
+    return any_advanced || any_expired;
+}
+
+} // namespace
+
 bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept
 {
     if (!IsTriggerEligible(event, now_ms))
@@ -1115,41 +1214,36 @@ bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t 
         return false;
     }
     const auto cue_index = static_cast<std::size_t>(event.cue);
-    if (m_profiles != nullptr && m_profiles->has_cue_override[cue_index])
+    if (HasCueOverride(m_profiles, cue_index))
     {
         const HapticEnvelope& env = m_profiles->cue_overrides[cue_index];
-        if (!CategoryEnabled(env.category))
-        {
-            return false;
-        }
-        const bool cooled = !m_cue_fired[cue_index] || now_ms < m_last_cue_ms[cue_index] ||
-                            (now_ms - m_last_cue_ms[cue_index]) >= env.cooldown_ms;
-        if (!cooled)
-        {
-            return false;
-        }
+        const bool cooled = IsCooldownElapsed(m_cue_fired[cue_index], m_last_cue_ms[cue_index],
+                                              now_ms, env.cooldown_ms);
         const float scaled = std::clamp(event.intensity, 0.0F, 1.0F);
-        if (scaled <= 0.0F)
+        if (!CanTriggerCueOverride(CategoryEnabled(env.category), cooled, scaled))
         {
             return false;
         }
-        if (TriggerEnvelope(env, scaled, now_ms))
-        {
-            m_cue_fired[cue_index] = true;
-            m_last_cue_ms[cue_index] = now_ms;
-            return true;
-        }
-        return false;
+        const bool ok = TriggerEnvelope(env, scaled, now_ms);
+        const CueRecord rec =
+            NextCueRecord(m_cue_fired[cue_index], m_last_cue_ms[cue_index], ok, now_ms);
+        m_cue_fired[cue_index] = rec.fired;
+        m_last_cue_ms[cue_index] = rec.last_ms;
+        return ok;
     }
-    const auto cue_index_checked = cue_index;
-    (void)cue_index_checked;
     const FeedbackPattern pattern = GetFeedbackPattern(event.cue);
     const AdvanceResult adv = AdvanceChannels(now_ms);
     const bool is_impact = IsImpactCue(event.cue);
     ChannelState& channel = is_impact ? m_impact : m_bed;
-    if (IsChannelBlocked(channel, is_impact, event.cue, pattern, now_ms))
+    float intensity = std::clamp(event.intensity, 0.0F, 1.0F);
+    const bool blocked = IsChannelBlocked(channel, is_impact, event.cue, pattern, now_ms);
+    if (blocked || intensity <= 0.0F)
     {
-        if (adv.any_advanced || adv.any_expired)
+        const CueRecord rec =
+            NextCueRecord(m_cue_fired[cue_index], m_last_cue_ms[cue_index], !blocked, now_ms);
+        m_cue_fired[cue_index] = rec.fired;
+        m_last_cue_ms[cue_index] = rec.last_ms;
+        if (ShouldFlushAdvance(adv.any_advanced, adv.any_expired))
         {
             FlushOutput(now_ms, false);
         }
@@ -1157,19 +1251,8 @@ bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t 
     }
     m_cue_fired[cue_index] = true;
     m_last_cue_ms[cue_index] = now_ms;
-    float intensity = std::clamp(event.intensity, 0.0F, 1.0F);
-    if (intensity <= 0.0F)
-    {
-        if (adv.any_advanced || adv.any_expired)
-        {
-            FlushOutput(now_ms, false);
-        }
-        return false;
-    }
-    if (event.cue == Cue::OutgoingHit)
-    {
-        intensity = ApplyOutgoingComboStreak(intensity, now_ms);
-    }
+    intensity =
+        event.cue == Cue::OutgoingHit ? ApplyOutgoingComboStreak(intensity, now_ms) : intensity;
     StartChannel(channel, pattern.steps, pattern.priority, intensity, event.style, now_ms);
     FlushOutput(now_ms, true);
     return true;
@@ -1178,53 +1261,31 @@ bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t 
 bool CFeedbackMixer::TriggerEnvelope(const HapticEnvelope& env, float intensity,
                                      std::uint64_t now_ms) noexcept
 {
-    if (m_settings.master_strength == 0 && m_settings.screen_shake == 0)
-    {
-        return false;
-    }
-    if (env.keyframe_count == 0U || !CategoryEnabled(env.category))
-    {
-        return false;
-    }
+    constexpr std::uint8_t kImpactPriorityFloor = 4U;
     const float clamped = std::clamp(intensity * env.intensity_scale, 0.0F, 1.0F);
-    if (clamped <= 0.0F)
+    if (!IsEnvelopeActive(env, m_settings, CategoryEnabled(env.category), clamped))
     {
         return false;
     }
     const AdvanceResult adv = AdvanceChannels(now_ms);
     const std::uint8_t priority = env.priority > 0U ? env.priority : kDefaultEnvelopePriority;
-    const bool is_impact = env.duck_background || priority >= 4U;
+    const bool is_impact = env.duck_background || priority >= kImpactPriorityFloor;
     ChannelState& channel = is_impact ? m_impact : m_bed;
-    if (channel.active && priority < channel.priority)
+    const bool blocked = channel.active && priority < channel.priority;
+    if (blocked && (adv.any_advanced || adv.any_expired))
     {
-        if (adv.any_advanced || adv.any_expired)
-        {
-            FlushOutput(now_ms, false);
-        }
+        FlushOutput(now_ms, false);
+    }
+    if (blocked)
+    {
         return false;
     }
-    auto& dst_steps = is_impact ? m_custom_envelope : m_bed_envelope;
-    const std::size_t n = std::min<std::size_t>(env.keyframe_count, HapticEnvelope::kMaxKeyframes);
-    for (std::size_t i = 0U; i < n; ++i)
-    {
-        dst_steps[i] = env.keyframes[i];
-    }
-    StartChannel(channel, std::span<const FeedbackStep>(dst_steps.data(), n), priority, clamped, 0U,
-                 now_ms);
+    const auto steps = CopyEnvelopeSteps(env, is_impact ? m_custom_envelope : m_bed_envelope);
+    StartChannel(channel, steps, priority, clamped, 0U, now_ms);
     channel.duck_background = env.duck_background;
-    if (m_sink != nullptr && n > 1U)
+    if (m_sink != nullptr && steps.size() > 1U)
     {
-        std::array<std::uint32_t, HapticEnvelope::kMaxKeyframes> durations{};
-        std::array<std::uint8_t, HapticEnvelope::kMaxKeyframes> amps{};
-        for (std::size_t i = 0U; i < n; ++i)
-        {
-            durations[i] = dst_steps[i].ms;
-            const float peak = std::max(dst_steps[i].low, dst_steps[i].high) * clamped *
-                               (static_cast<float>(m_settings.master_strength) / 100.0F);
-            amps[i] = static_cast<std::uint8_t>(std::clamp(std::lround(peak * 255.0F), 0L, 255L));
-        }
-        (void)m_sink->SetWaveform(std::span<const std::uint32_t>(durations.data(), n),
-                                  std::span<const std::uint8_t>(amps.data(), n));
+        SubmitEnvelopeWaveform(*m_sink, steps, clamped, m_settings.master_strength);
     }
     FlushOutput(now_ms, true);
     return true;

@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -497,7 +498,7 @@ void DrawUIFontModesScene(const Canvas& c)
     }
 }
 
-bool CheckGameHQUpscalingAndCache()
+bool CheckGameHQGlyphRaster()
 {
     const auto* glyph_a = LookupGamePixelGlyph(U'A');
     const auto* glyph_x = LookupGamePixelGlyph(U'X');
@@ -512,15 +513,11 @@ bool CheckGameHQUpscalingAndCache()
     if (hq_a.width != glyph_a->width * kGameHQScale ||
         hq_a.height != kGamePixelGlyphHeight * kGameHQScale ||
         hq_a.bearing_x != glyph_a->bearing_x * kGameHQScale ||
-        hq_a.advance != glyph_a->advance * kGameHQScale)
+        hq_a.advance != glyph_a->advance * kGameHQScale ||
+        hq_x.width != glyph_x->width * kGameHQScale || hq_slash.height != 24)
     {
         return false;
     }
-    if (hq_x.width != glyph_x->width * kGameHQScale || hq_slash.height != 24)
-    {
-        return false;
-    }
-
     // Crisp straight edge preservation: solid 3x3 block keeps interior and straight edges intact;
     // Scale2x/EPX chamfers only the four outer 1px corners.
     GamePixelGlyph block{};
@@ -536,14 +533,12 @@ bool CheckGameHQUpscalingAndCache()
         {
             const bool inside = x >= 2 && x < 8 && y >= 4 && y < 10;
             const bool corner = (x == 2 || x == 7) && (y == 4 || y == 9);
-            const bool expected = inside && !corner;
-            if (hq_block.Pixel(x, y) != expected)
+            if (hq_block.Pixel(x, y) != (inside && !corner))
             {
                 return false;
             }
         }
     }
-
     // Diagonal smoothing: a 2-pixel staircase should round the inner corner via EPX.
     GamePixelGlyph diag{};
     diag.width = 4;
@@ -551,12 +546,15 @@ bool CheckGameHQUpscalingAndCache()
     diag.rows[1] = 0b01000000U;
     diag.rows[2] = 0b00100000U;
     const UpscaledGlyphMask hq_diag = UpscaleGameGlyph2x(diag);
-    // At (1, 1): A=0, B=0, C=0, D=1 -> unchanged; at (2, 1): C=1(1,1), D=1(2,2) -> E2(4,3) set.
-    if (!hq_diag.Pixel(4, 3) || !hq_diag.Pixel(3, 4))
+    return hq_diag.Pixel(4, 3) && hq_diag.Pixel(3, 4);
+}
+
+bool CheckGameHQUpscalingAndCache()
+{
+    if (!CheckGameHQGlyphRaster())
     {
         return false;
     }
-
     // Backend cache stability and invalidation across HQ toggle and FontRevision bump.
     Localization locale;
     Backend backend(&locale);
@@ -575,7 +573,6 @@ bool CheckGameHQUpscalingAndCache()
         backend.Shutdown();
         return false;
     }
-
     backend.SetPixelFontHQ(true);
     const Vec2 m_hq = backend.MeasureGameTextFallback(kSample, 24.0F, false);
     const std::uint32_t gen_hq = backend.PixelAtlasGeneration();
@@ -587,7 +584,6 @@ bool CheckGameHQUpscalingAndCache()
         backend.Shutdown();
         return false;
     }
-
     // Switching back to 1x keeps the cached 1x atlas intact without resetting it.
     backend.SetPixelFontHQ(false);
     if (backend.PixelFontHQ() || backend.PixelAtlasGeneration() != gen_pixel)
@@ -595,7 +591,6 @@ bool CheckGameHQUpscalingAndCache()
         backend.Shutdown();
         return false;
     }
-
     // Bump FontRevision and ensure next frame invalidates both pixel atlases cleanly.
     (void)locale.ApplyModCatalog("version = 1\n[strings]\n\"ui.hq\" = \"OK\"\n");
     backend.BeginFrame({640.0F, 480.0F});
@@ -606,20 +601,67 @@ bool CheckGameHQUpscalingAndCache()
     return gen_pixel_after > gen_pixel && gen_hq_after > gen_hq;
 }
 
+bool WriteFontBytes(const std::filesystem::path& p, const std::vector<std::uint8_t>& data)
+{
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(data.data()),
+              static_cast<std::streamsize>(data.size()));
+    return out.good();
+}
+
+bool CheckCustomTtfReloadCycle(const std::filesystem::path& temp_path,
+                               const std::filesystem::path& fonts_dir,
+                               const std::vector<std::uint8_t>& valid_ttf)
+{
+    // 2. Valid ui.ttf + ui_bold.ttf hot-reload via FontRevision() and activate.
+    Localization locale;
+    locale.LoadFromDirectory(temp_path);
+    FontAtlas fallback_atlas(&locale);
+    if (!fallback_atlas.Init() || !fallback_atlas.Ready() ||
+        fallback_atlas.UsingCustomRegularFont() || fallback_atlas.UsingCustomBoldFont())
+    {
+        return false;
+    }
+    const std::uint64_t rev_before = locale.FontRevision();
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    if (!WriteFontBytes(fonts_dir / "ui.ttf", valid_ttf) ||
+        !WriteFontBytes(fonts_dir / "ui_bold.ttf", valid_ttf))
+    {
+        return false;
+    }
+    if (!locale.PollDirectoryReload() || locale.FontRevision() <= rev_before)
+    {
+        return false;
+    }
+    FontAtlas custom_atlas(&locale);
+    if (!custom_atlas.Init() || !custom_atlas.UsingCustomRegularFont() ||
+        !custom_atlas.UsingCustomBoldFont() ||
+        custom_atlas.MeasureText("Settings", 18.0F, false, FontLayout::Default).x <= 0.0F)
+    {
+        return false;
+    }
+    // 3. Removing custom fonts hot-reloads cleanly back to built-in Inter.
+    const std::uint64_t rev_custom = locale.FontRevision();
+    std::error_code ec;
+    std::filesystem::remove(fonts_dir / "ui.ttf", ec);
+    std::filesystem::remove(fonts_dir / "ui_bold.ttf", ec);
+    if (!locale.PollDirectoryReload() || locale.FontRevision() <= rev_custom)
+    {
+        return false;
+    }
+    custom_atlas.Reset();
+    return custom_atlas.Init() && !custom_atlas.UsingCustomRegularFont() &&
+           !custom_atlas.UsingCustomBoldFont();
+}
+
 bool CheckCustomModernTtfOverride()
 {
     namespace fs = std::filesystem;
-    if (FontAtlas::ValidateOutlineFont({}))
-    {
-        return false;
-    }
     const std::array<std::uint8_t, 8> garbage = {0xDEU, 0xADU, 0xBEU, 0xEFU, 1U, 2U, 3U, 4U};
-    if (FontAtlas::ValidateOutlineFont(garbage))
+    if (FontAtlas::ValidateOutlineFont({}) || FontAtlas::ValidateOutlineFont(garbage))
     {
         return false;
     }
-
-    // Extract a real deterministic valid TTF buffer from the built-in Inter face.
     FontAtlas builtin;
     if (!builtin.Init() || builtin.UsingCustomRegularFont() || builtin.UsingCustomBoldFont())
     {
@@ -631,71 +673,15 @@ bool CheckCustomModernTtfOverride()
     {
         return false;
     }
-
     const test_util::ScopedTempDir temp("bof3-custom-ttf");
     const fs::path fonts_dir = temp.path() / "localization/fonts";
     std::error_code ec;
     fs::create_directories(fonts_dir, ec);
-    if (ec)
+    if (ec || !WriteFontBytes(fonts_dir / "ui.ttf", {garbage.begin(), garbage.end()}))
     {
         return false;
     }
-    const auto write_bytes = [](const fs::path& p, const std::vector<std::uint8_t>& data)
-    {
-        std::ofstream out(p, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(data.data()),
-                  static_cast<std::streamsize>(data.size()));
-        return out.good();
-    };
-
-    // 1. Corrupt ui.ttf falls back seamlessly to built-in Inter.
-    if (!write_bytes(fonts_dir / "ui.ttf", {garbage.begin(), garbage.end()}))
-    {
-        return false;
-    }
-    Localization locale;
-    locale.LoadFromDirectory(temp.path());
-    FontAtlas fallback_atlas(&locale);
-    if (!fallback_atlas.Init() || !fallback_atlas.Ready() ||
-        fallback_atlas.UsingCustomRegularFont() || fallback_atlas.UsingCustomBoldFont())
-    {
-        return false;
-    }
-
-    // 2. Valid ui.ttf + ui_bold.ttf hot-reload via FontRevision() and activate.
-    const std::uint64_t rev_before = locale.FontRevision();
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    if (!write_bytes(fonts_dir / "ui.ttf", valid_ttf) ||
-        !write_bytes(fonts_dir / "ui_bold.ttf", valid_ttf))
-    {
-        return false;
-    }
-    if (!locale.PollDirectoryReload() || locale.FontRevision() <= rev_before)
-    {
-        return false;
-    }
-    FontAtlas custom_atlas(&locale);
-    if (!custom_atlas.Init() || !custom_atlas.UsingCustomRegularFont() ||
-        !custom_atlas.UsingCustomBoldFont())
-    {
-        return false;
-    }
-    if (custom_atlas.MeasureText("Settings", 18.0F, false, FontLayout::Default).x <= 0.0F)
-    {
-        return false;
-    }
-
-    // 3. Removing custom fonts hot-reloads cleanly back to built-in Inter.
-    const std::uint64_t rev_custom = locale.FontRevision();
-    fs::remove(fonts_dir / "ui.ttf", ec);
-    fs::remove(fonts_dir / "ui_bold.ttf", ec);
-    if (!locale.PollDirectoryReload() || locale.FontRevision() <= rev_custom)
-    {
-        return false;
-    }
-    custom_atlas.Reset();
-    return custom_atlas.Init() && !custom_atlas.UsingCustomRegularFont() &&
-           !custom_atlas.UsingCustomBoldFont();
+    return CheckCustomTtfReloadCycle(temp.path(), fonts_dir, valid_ttf);
 }
 
 void DrawDialogueL10nScene(const Canvas& c)

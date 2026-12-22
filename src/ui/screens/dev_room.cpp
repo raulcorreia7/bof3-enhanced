@@ -1378,6 +1378,47 @@ void SelectDiagnosticDiscAssets(DevRoomState& st, const runtime::DevRoom& svc,
     AddAction(st, kActGoAssets, "Open asset browser");
 }
 
+void SelectDiagnosticRuntime(DevRoomState& st, const runtime::DevRoomDiagnostics& diag)
+{
+    st.details.emplace_back("Runtime state");
+    st.details.push_back(std::format("Mode {}  Request {}  Field {}", diag.mode, diag.request,
+                                     diag.field ? "yes" : "no"));
+    st.details.push_back(std::format("Area {:03d}  Party {}  Encounters {}", diag.area,
+                                     diag.party_size, diag.encounter_steps));
+    st.details.push_back(
+        std::format("BGM {}  Map {}x{}", diag.bgm, diag.map_width, diag.map_height));
+    AddAction(st, kActBgmPrev, "Previous BGM track");
+    AddAction(st, kActBgmNext, "Next BGM track");
+    AddAction(st, kActBgmStop, "Stop BGM");
+    AddAction(st, kActEncountersZero, "Clear encounter steps");
+    AddAction(st, kActEncountersNormal, "Set encounter steps (100)");
+    AddAction(st, kActZennyZero, "Set zenny to 0");
+    AddAction(st, kActZenny10k, "Set zenny to 10000");
+    AddAction(st, kActPartyLowHp, "Set leader low HP (1 HP)");
+    AddAction(st, kActWarpHub, "Warp to hall hub (50, 40)");
+}
+
+void SelectDiagnosticBuildInfo(DevRoomState& st)
+{
+    const BuildInfo& build = GetBuildInfo();
+    const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
+    const std::string_view mod_commit = mod.git_commit.empty() ? std::string_view(build.git_commit)
+                                                               : std::string_view(mod.git_commit);
+    const std::string_view decomp_commit = mod.decomp_git_commit.empty()
+                                               ? std::string_view(build.decomp_git_commit)
+                                               : std::string_view(mod.decomp_git_commit);
+    st.details.emplace_back("Build & modules");
+    st.details.push_back(
+        std::format("Engine: {} ({}, {})", build.version, build.git_commit, build.build_type));
+    st.details.push_back(std::format("Game module: {} {} ({}, ABI {})", mod.id, mod.version,
+                                     mod_commit, mod.abi_version));
+    st.details.push_back(std::format("Decomp: {}", decomp_commit));
+    if (!mod.path.empty())
+    {
+        st.details.push_back(std::format("Module path: {}", mod.path));
+    }
+}
+
 void SelectDiagnosticRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row)
 {
     runtime::DevRoomDiagnostics diag{};
@@ -1387,22 +1428,7 @@ void SelectDiagnosticRow(DevRoomState& st, const runtime::DevRoom& svc, const De
     }
     if (row.id == kDiagRowRuntime)
     {
-        st.details.emplace_back("Runtime state");
-        st.details.push_back(std::format("Mode {}  Request {}  Field {}", diag.mode, diag.request,
-                                         diag.field ? "yes" : "no"));
-        st.details.push_back(std::format("Area {:03d}  Party {}  Encounters {}", diag.area,
-                                         diag.party_size, diag.encounter_steps));
-        st.details.push_back(
-            std::format("BGM {}  Map {}x{}", diag.bgm, diag.map_width, diag.map_height));
-        AddAction(st, kActBgmPrev, "Previous BGM track");
-        AddAction(st, kActBgmNext, "Next BGM track");
-        AddAction(st, kActBgmStop, "Stop BGM");
-        AddAction(st, kActEncountersZero, "Clear encounter steps");
-        AddAction(st, kActEncountersNormal, "Set encounter steps (100)");
-        AddAction(st, kActZennyZero, "Set zenny to 0");
-        AddAction(st, kActZenny10k, "Set zenny to 10000");
-        AddAction(st, kActPartyLowHp, "Set leader low HP (1 HP)");
-        AddAction(st, kActWarpHub, "Warp to hall hub (50, 40)");
+        SelectDiagnosticRuntime(st, diag);
     }
     else if (row.id == kDiagRowScenarioCamera)
     {
@@ -1429,24 +1455,7 @@ void SelectDiagnosticRow(DevRoomState& st, const runtime::DevRoom& svc, const De
     }
     else if (row.id == kDiagRowBuildInfo)
     {
-        const BuildInfo& build = GetBuildInfo();
-        const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-        const std::string_view mod_commit = mod.git_commit.empty()
-                                                ? std::string_view(build.git_commit)
-                                                : std::string_view(mod.git_commit);
-        const std::string_view decomp_commit = mod.decomp_git_commit.empty()
-                                                   ? std::string_view(build.decomp_git_commit)
-                                                   : std::string_view(mod.decomp_git_commit);
-        st.details.emplace_back("Build & modules");
-        st.details.push_back(
-            std::format("Engine: {} ({}, {})", build.version, build.git_commit, build.build_type));
-        st.details.push_back(std::format("Game module: {} {} ({}, ABI {})", mod.id, mod.version,
-                                         mod_commit, mod.abi_version));
-        st.details.push_back(std::format("Decomp: {}", decomp_commit));
-        if (!mod.path.empty())
-        {
-            st.details.push_back(std::format("Module path: {}", mod.path));
-        }
+        SelectDiagnosticBuildInfo(st);
     }
     else
     {
@@ -1954,6 +1963,38 @@ bool SetAllEnemiesHp(const runtime::DevRoom& svc, bool one_hp)
     return ok && found;
 }
 
+bool TryExecuteSpritePartAction(const runtime::DevRoom& svc, int row_id, int id, bool& ok)
+{
+    struct SpriteCmd
+    {
+        int id;
+        int part;
+        int delta;
+    };
+
+    static constexpr std::array<SpriteCmd, 9> kSpriteCmds{{
+        {kActSpritePagePrev, kSpritePartPage, -1},
+        {kActSpritePageNext, kSpritePartPage, 1},
+        {kActSpriteRowPrev, kSpritePartRow, -1},
+        {kActSpriteRowNext, kSpritePartRow, 1},
+        {kActSpriteClutPrev, kSpritePartClut, -1},
+        {kActSpriteClutNext, kSpritePartClut, 1},
+        {kActSpritePalette, kSpritePartPalette, 1},
+        {kActSpriteMirror, kSpritePartMirror, 1},
+        {kActSpriteDirection, kSpritePartDirection, 1},
+    }};
+    for (const SpriteCmd& cmd : kSpriteCmds)
+    {
+        if (cmd.id == id)
+        {
+            ok = svc.cycle_actor_sprite != nullptr &&
+                 svc.cycle_actor_sprite(row_id, cmd.part, cmd.delta);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool TryExecuteActorSpriteAction(const runtime::DevRoom& svc, const DevRoomRow& row, int id,
                                  bool& ok)
 {
@@ -1979,35 +2020,7 @@ bool TryExecuteActorSpriteAction(const runtime::DevRoom& svc, const DevRoomRow& 
              svc.set_actor_hidden(row.id, !actor.hidden);
         return true;
     }
-
-    struct SpriteCmd
-    {
-        int id;
-        int part;
-        int delta;
-    };
-
-    static constexpr std::array<SpriteCmd, 9> kSpriteCmds{{
-        {kActSpritePagePrev, kSpritePartPage, -1},
-        {kActSpritePageNext, kSpritePartPage, 1},
-        {kActSpriteRowPrev, kSpritePartRow, -1},
-        {kActSpriteRowNext, kSpritePartRow, 1},
-        {kActSpriteClutPrev, kSpritePartClut, -1},
-        {kActSpriteClutNext, kSpritePartClut, 1},
-        {kActSpritePalette, kSpritePartPalette, 1},
-        {kActSpriteMirror, kSpritePartMirror, 1},
-        {kActSpriteDirection, kSpritePartDirection, 1},
-    }};
-    for (const SpriteCmd& cmd : kSpriteCmds)
-    {
-        if (cmd.id == id)
-        {
-            ok = svc.cycle_actor_sprite != nullptr &&
-                 svc.cycle_actor_sprite(row.id, cmd.part, cmd.delta);
-            return true;
-        }
-    }
-    return false;
+    return TryExecuteSpritePartAction(svc, row.id, id, ok);
 }
 
 bool ToggleSingleFlag(const runtime::DevRoom& svc, int flag_id)
@@ -2047,6 +2060,12 @@ bool TryExecuteFlagAction(const runtime::DevRoom& svc, const DevRoomRow& row, in
 
 bool TryExecuteLabAction(const runtime::DevRoom& svc, int id, bool& ok)
 {
+    constexpr int kMaxBgmTrack = 255;
+    constexpr int kDefaultEncounterSteps = 100;
+    constexpr int kLabZennyPreset = 10000;
+    constexpr int kHallHubArea = 190;
+    constexpr int kHallHubX = 50;
+    constexpr int kHallHubY = 40;
     runtime::DevRoomDiagnostics diag{};
     switch (id)
     {
@@ -2056,7 +2075,7 @@ bool TryExecuteLabAction(const runtime::DevRoom& svc, int id, bool& ok)
         return true;
     case kActBgmNext:
         ok = svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.set_bgm != nullptr &&
-             svc.set_bgm(std::min(255, diag.bgm + 1));
+             svc.set_bgm(std::min(kMaxBgmTrack, diag.bgm + 1));
         return true;
     case kActBgmStop:
         ok = svc.set_bgm != nullptr && svc.set_bgm(0);
@@ -2065,19 +2084,19 @@ bool TryExecuteLabAction(const runtime::DevRoom& svc, int id, bool& ok)
         ok = svc.set_encounter_steps != nullptr && svc.set_encounter_steps(0);
         return true;
     case kActEncountersNormal:
-        ok = svc.set_encounter_steps != nullptr && svc.set_encounter_steps(100);
+        ok = svc.set_encounter_steps != nullptr && svc.set_encounter_steps(kDefaultEncounterSteps);
         return true;
     case kActZennyZero:
         ok = svc.set_zenny != nullptr && svc.set_zenny(0);
         return true;
     case kActZenny10k:
-        ok = svc.set_zenny != nullptr && svc.set_zenny(10000);
+        ok = svc.set_zenny != nullptr && svc.set_zenny(kLabZennyPreset);
         return true;
     case kActPartyLowHp:
         ok = svc.set_party_stats != nullptr && svc.set_party_stats(0, 1, -1);
         return true;
     case kActWarpHub:
-        ok = svc.warp_area_at != nullptr && svc.warp_area_at(190, 50, 40);
+        ok = svc.warp_area_at != nullptr && svc.warp_area_at(kHallHubArea, kHallHubX, kHallHubY);
         return true;
     case kActReturnToHall:
         ok = svc.return_to_hall != nullptr && svc.return_to_hall();

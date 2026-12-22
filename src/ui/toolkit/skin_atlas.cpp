@@ -467,41 +467,59 @@ void SkinAtlas::Release(Backend* backend)
 namespace ui
 {
 
-UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_time_sec) noexcept
+namespace
 {
-    if (skin == nullptr || !skin->Loaded())
+
+void ApplyGameThemeColors(UITheme& t, bool game_style) noexcept
+{
+    if (game_style)
     {
-        return MakeNeutralTheme();
+        t.backdrop = kGameNativeBackdrop;
+        t.rail = kGameNativeRail;
+        t.card = kGameNativeCard;
+        t.card_active = kGameNativeCardActive;
+        t.border = kGameNativeBorder;
+        t.accent = kGameNativeGold;
+        t.surface_elevated = kGameNativeCardActive;
+        t.surface_top = kGameSurfaceTop;
+        t.surface_bottom = kGameSurfaceBottom;
+        t.warning = kGameNativeGold;
+        t.code_bg = kGameCodeBg;
+        t.quote_rail = kGameNativeGold;
+        t.table_stripe = kGameTableStripe;
     }
-    UITheme t;
-    t.game_skin = true;
-    t.game_style = game_style;
-    t.anim_time_sec = anim_time_sec;
-    t.backdrop = game_style ? kGameNativeBackdrop : kGameBackdrop;
-    t.rail = game_style ? kGameNativeRail : kGameRail;
-    t.card = game_style ? kGameNativeCard : kGameCard;
-    t.card_active = game_style ? kGameNativeCardActive : kGameCardActive;
-    t.border = game_style ? kGameNativeBorder : kGameBorder;
-    t.accent = game_style ? kGameNativeGold : kGameAccent;
+    else
+    {
+        t.backdrop = kGameBackdrop;
+        t.rail = kGameRail;
+        t.card = kGameCard;
+        t.card_active = kGameCardActive;
+        t.border = kGameBorder;
+        t.accent = kGameAccent;
+        t.surface_elevated = kGameCardActive;
+        t.surface_top = kGameCard;
+        t.surface_bottom = kGameBackdrop;
+        t.warning = kGameAccent;
+        t.code_bg = kGameBackdrop;
+        t.quote_rail = kGameAccent;
+        t.table_stripe = kGameAccentTint;
+    }
     t.accent_tint = kGameAccentTint;
     t.text_primary = kGameTextPrimary;
     t.text_secondary = kGameTextSecondary;
     t.text_muted = kGameTextMuted;
     t.danger = kDanger;
-    t.surface_elevated = game_style ? kGameNativeCardActive : kGameCardActive;
     t.shadow = kShadow;
-    t.surface_top = game_style ? kGameSurfaceTop : kGameCard;
-    t.surface_bottom = game_style ? kGameSurfaceBottom : kGameBackdrop;
     t.info = kToneInfo;
     t.success = kToneSuccess;
-    t.warning = game_style ? kGameNativeGold : kGameAccent;
     t.error = kToneError;
-    t.code_bg = game_style ? kGameCodeBg : kGameBackdrop;
     t.code_text = kGameTextPrimary;
-    t.quote_rail = game_style ? kGameNativeGold : kGameAccent;
-    t.table_stripe = game_style ? kGameTableStripe : kGameAccentTint;
-    t.skin_tex = skin->Texture();
-    const runtime::SkinNineSlice& f = skin->Frame();
+}
+
+void AttachGameSkinAssets(UITheme& t, const ui::SkinAtlas& skin) noexcept
+{
+    t.skin_tex = skin.Texture();
+    const runtime::SkinNineSlice& f = skin.Frame();
     t.frame = ui::NineSlice{
         .uv_min = {f.u0, f.v0},
         .uv_max = {f.u1, f.v1},
@@ -512,17 +530,33 @@ UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_tim
         .border_r = f.border_r,
         .border_b = f.border_b,
     };
-    t.window_frame = skin->WindowFrame();
-    t.scrollbar_thumb = skin->ScrollbarThumb();
-    t.panel_tile = skin->PanelTile();
-    t.panel_tiles = skin->PanelTiles();
-    t.cursor = skin->Cursor();
-    t.cursor_alt = skin->CursorAlt();
-    t.ps_buttons = skin->PsButtons();
-    t.font_ascii = skin->FontAscii();
-    t.font_symbols = skin->FontSymbols();
-    t.icons8 = skin->Icons8();
-    t.icons16 = skin->Icons16();
+    t.window_frame = skin.WindowFrame();
+    t.scrollbar_thumb = skin.ScrollbarThumb();
+    t.panel_tile = skin.PanelTile();
+    t.panel_tiles = skin.PanelTiles();
+    t.cursor = skin.Cursor();
+    t.cursor_alt = skin.CursorAlt();
+    t.ps_buttons = skin.PsButtons();
+    t.font_ascii = skin.FontAscii();
+    t.font_symbols = skin.FontSymbols();
+    t.icons8 = skin.Icons8();
+    t.icons16 = skin.Icons16();
+}
+
+} // namespace
+
+UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_time_sec) noexcept
+{
+    if (skin == nullptr || !skin->Loaded())
+    {
+        return MakeNeutralTheme();
+    }
+    UITheme t;
+    t.game_skin = true;
+    t.game_style = game_style;
+    t.anim_time_sec = anim_time_sec;
+    ApplyGameThemeColors(t, game_style);
+    AttachGameSkinAssets(t, *skin);
     return t;
 }
 
