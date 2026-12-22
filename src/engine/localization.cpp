@@ -26,7 +26,6 @@ namespace engine::ui
 {
 namespace
 {
-constexpr std::size_t kKibibyte = 1024U;
 constexpr std::size_t kMaxTranslationBytes = 8192U;
 constexpr std::size_t kMaxIdentifierBytes = 256U;
 constexpr std::size_t kMaxGlyphs = 120000U;

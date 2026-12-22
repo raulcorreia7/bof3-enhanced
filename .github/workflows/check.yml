@@ -19,19 +19,18 @@ jobs:
         || contains(github.event.pull_request.labels.*.name, 'ci')
         || contains(github.event.pull_request.labels.*.name, 'full-ci')
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
       full_ci: ${{ steps.filter.outputs.full_ci }}
+      linux: ${{ steps.runners.outputs.linux }}
+      linux_release: ${{ steps.runners.outputs.linux_release }}
+      linux_arm64: ${{ steps.runners.outputs.linux_arm64 }}
+      windows: ${{ steps.runners.outputs.windows }}
+      msvc: ${{ steps.runners.outputs.msvc }}
+      android: ${{ steps.runners.outputs.android }}
+      macos: ${{ steps.runners.outputs.macos }}
     steps:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,19 +64,102 @@ jobs:
               print(f"docs_only={str(only_docs).lower()}", file=output)
               print(f"full_ci={str(full_ci).lower()}", file=output)
           PY
+      - name: Resolve runners with online probe and hosted fallback
+        id: runners
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IS_OWNER: ${{ github.actor == github.repository_owner }}
+          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_PROBE_TOKEN: ${{ secrets.RUNNER_PROBE_TOKEN }}
+          RUNNER_API_URL: ${{ github.api_url }}
+          SELF_HOSTED_LINUX_RUNNER: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+          SELF_HOSTED_LINUX_ARM64_RUNNER: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
+          SELF_HOSTED_WINDOWS_RUNNER: ${{ vars.SELF_HOSTED_WINDOWS_RUNNER }}
+          SELF_HOSTED_MSVC_RUNNER: ${{ vars.SELF_HOSTED_MSVC_RUNNER }}
+          SELF_HOSTED_ANDROID_RUNNER: ${{ vars.SELF_HOSTED_ANDROID_RUNNER }}
+          SELF_HOSTED_MACOS_RUNNER: ${{ vars.SELF_HOSTED_MACOS_RUNNER }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          eligible = (
+              os.environ.get("IS_OWNER") == "true"
+              and os.environ.get("IS_FORK") != "true"
+              and os.environ.get("EVENT_NAME") != "pull_request_target"
+          )
+
+          online_label_sets = None
+          token = os.environ.get("RUNNER_PROBE_TOKEN", "").strip()
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+          api_url = os.environ.get("RUNNER_API_URL", "https://api.github.com").rstrip("/")
+          if eligible and token and repo:
+              url = f"{api_url}/repos/{repo}/actions/runners?per_page=100"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "bof3-ci-runner-resolver",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=5) as resp:
+                      if resp.status == 200:
+                          payload = json.loads(resp.read().decode("utf-8"))
+                          online_label_sets = [
+                              {label["name"].lower() for label in runner.get("labels", []) if "name" in label}
+                              for runner in payload.get("runners", [])
+                              if runner.get("status") == "online"
+                          ]
+              except Exception:
+                  print("::notice title=Runner probe::Could not query runner status; using configured runner variables.")
+
+          def candidate_labels(raw: str) -> set[str]:
+              raw = raw.strip()
+              if raw.startswith("["):
+                  try:
+                      parsed = json.loads(raw)
+                      if isinstance(parsed, list):
+                          return {str(item).lower() for item in parsed}
+                  except Exception:
+                      pass
+              return {raw.lower()}
+
+          def pick(slot: str, candidates: list[str], hosted: str) -> str:
+              if eligible:
+                  for var_name in candidates:
+                      val = os.environ.get(var_name, "").strip()
+                      if not val:
+                          continue
+                      if online_label_sets is None:
+                          return val
+                      required = candidate_labels(val)
+                      if any(required <= labels for labels in online_label_sets):
+                          return val
+              print(f"::notice title=Runner fallback::Slot {slot} using GitHub-hosted {hosted}.")
+              return hosted
+
+          resolved = {
+              "linux": pick("linux", ["SELF_HOSTED_LINUX_RUNNER"], "ubuntu-26.04"),
+              "linux_release": pick("linux_release", ["SELF_HOSTED_LINUX_RUNNER"], "ubuntu-24.04"),
+              "linux_arm64": pick("linux_arm64", ["SELF_HOSTED_LINUX_ARM64_RUNNER"], "ubuntu-26.04-arm"),
+              "windows": pick("windows", ["SELF_HOSTED_WINDOWS_RUNNER"], "windows-2025"),
+              "msvc": pick("msvc", ["SELF_HOSTED_MSVC_RUNNER"], "windows-2025"),
+              "android": pick("android", ["SELF_HOSTED_ANDROID_RUNNER", "SELF_HOSTED_LINUX_RUNNER"], "ubuntu-24.04"),
+              "macos": pick("macos", ["SELF_HOSTED_MACOS_RUNNER"], "macos-latest"),
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              for key, value in resolved.items():
+                  print(f"{key}={value}", file=output)
+          PY
 
   linux-static:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +180,11 @@ jobs:
           fi
           make release-check
           python3 tools/check_luau.py --allow-missing-tools
+          if python3 -c "import yaml" >/dev/null 2>&1; then
+            python3 -m unittest discover -s tools/tests
+          else
+            uvx --quiet --with pyyaml python -m unittest discover -s tools/tests
+          fi
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
             ast-grep scan --config tools/ast-grep/sgconfig.yml src/
@@ -114,15 +201,7 @@ jobs:
         !cancelled() && needs.changes.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
     timeout-minutes: 25
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -132,42 +211,23 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Point ccache at the workspace cache (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-      - name: Install native 64-bit toolchain and libraries (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake gcc-15 g++-15 python3-yaml zlib1g-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
-            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
-          echo "CC=gcc-15" >> "$GITHUB_ENV"
-          echo "CXX=g++-15" >> "$GITHUB_ENV"
-      - id: ccache
-        if: runner.environment != 'self-hosted'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/setup-linux-deps
         with:
-          path: .ccache
-          key: ccache-linux-build-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-linux-build-${{ steps.pin.outputs.rev }}-
-            ccache-linux-build-
+          profile: gcc15
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: linux-build
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset linux-x64
-          cmake --build --preset linux-x64 --target all_verify_interface_header_sets
+          cmake --build --preset linux-x64 --target all all_verify_interface_header_sets
           ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)"
       - name: Pack lint configure context
         run: |
-          tar -czf lint-context.tar.gz \
+          GZIP=-1 tar -czf lint-context.tar.gz \
             --exclude='*.o' --exclude='*.a' --exclude='*.so' --exclude='*.map' \
             --exclude='*.gch' --exclude='*.pch' --exclude='build.ninja' --exclude='.ninja_*' \
             --exclude='dist' --exclude='bof3-enhanced' --exclude='*_test' --exclude='*_tests' \
@@ -184,11 +244,11 @@ jobs:
           cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF
           cmake --build build/host-none --target all all_verify_interface_header_sets
           ctest --test-dir build/host-none --no-tests=error --output-on-failure
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
         with:
-          path: .ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   linux-lint:
     needs: [changes, linux-build]
@@ -197,15 +257,7 @@ jobs:
         !cancelled() && needs.linux-build.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -224,13 +276,9 @@ jobs:
           name: linux-lint-context
       - name: Extract configure context from linux-build
         run: tar -xzf lint-context.tar.gz
-      - name: Install system headers needed by clang-tidy (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zlib1g-dev libx11-dev libxext-dev libxrandr-dev \
-            libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
-            libasound2-dev libwayland-dev libxkbcommon-dev
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: lint-headers
       - if: runner.environment != 'self-hosted'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -247,15 +295,7 @@ jobs:
   linux:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, linux-static, linux-build, linux-lint]
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
     timeout-minutes: 5
     steps:
       - run: |
@@ -283,15 +323,7 @@ jobs:
           - {check: release, os: ubuntu-24.04}
           # Clang 22 with current libstdc++ supports std::expected on the GitHub-hosted fallback.
           - {check: clang, os: ubuntu-26.04}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || matrix.os
-      }}
+    runs-on: ${{ matrix.check == 'release' && (needs.changes.outputs.linux_release || 'ubuntu-24.04') || (needs.changes.outputs.linux || 'ubuntu-26.04') }}
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -301,44 +333,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Point ccache at the workspace cache (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-      - name: Install toolchain and libraries (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          pkgs=(ninja-build ccache cmake python3-yaml zlib1g-dev
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev
-            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers)
-          if [ "${{ matrix.check }}" = clang ]; then
-            pkgs+=(clang-22 lld-22)
-          else
-            pkgs+=(gcc-14 g++-14)
-          fi
-          sudo apt-get install -y "${pkgs[@]}"
-          if [ "${{ matrix.check }}" = clang ]; then
-            sudo ln -sfn /usr/bin/clang-22 /usr/local/bin/clang
-            sudo ln -sfn /usr/bin/clang++-22 /usr/local/bin/clang++
-          else
-            echo "CC=gcc-14" >> "$GITHUB_ENV"
-            echo "CXX=g++-14" >> "$GITHUB_ENV"
-          fi
-      - id: ccache
-        if: runner.environment != 'self-hosted'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/setup-linux-deps
         with:
-          path: .ccache
-          key: ccache-linux-${{ matrix.check }}-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-linux-${{ matrix.check }}-${{ steps.pin.outputs.rev }}-
-            ccache-linux-${{ matrix.check }}-
+          profile: ${{ matrix.check == 'clang' && 'clang22' || 'gcc14-release' }}
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: linux-${{ matrix.check }}
       - name: Package & verify Release LTO (linux-x64-release)
         if: matrix.check == 'release'
         run: |
@@ -355,11 +358,11 @@ jobs:
           for test_name in core_test engine_test psx_test; do
             ctest --preset linux-x64-clang --output-on-failure --no-tests=error -R "^${test_name}$"
           done
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
         with:
-          path: .ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   linux-asan:
     needs: [changes]
@@ -368,15 +371,7 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -388,33 +383,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Point ccache at the workspace cache (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-      - name: Install native 64-bit toolchain and libraries (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake gcc-15 g++-15 python3-yaml zlib1g-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
-            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
-          echo "CC=gcc-15" >> "$GITHUB_ENV"
-          echo "CXX=g++-15" >> "$GITHUB_ENV"
-      - id: ccache
-        if: runner.environment != 'self-hosted'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/setup-linux-deps
         with:
-          path: .ccache
-          key: ccache-linux-asan-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-linux-asan-${{ steps.pin.outputs.rev }}-
-            ccache-linux-asan-
+          profile: gcc15
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: linux-asan
       - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
         env:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
@@ -431,11 +408,11 @@ jobs:
           cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF
           cmake --build build/host-asan --target all all_verify_interface_header_sets
           ctest --test-dir build/host-asan --no-tests=error --output-on-failure
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
         with:
-          path: .ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   linux-arm64:
     needs: [changes]
@@ -444,7 +421,7 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ubuntu-26.04-arm
+    runs-on: ${{ needs.changes.outputs.linux_arm64 || 'ubuntu-26.04-arm' }}
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -456,25 +433,23 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Point ccache at the workspace cache (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-      - name: Install Linux arm64 toolchain and libraries (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache cmake gcc-15 g++-15 python3-yaml zlib1g-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxfixes-dev libxss-dev libxtst-dev libasound2-dev \
-            libwayland-dev libxkbcommon-dev mesa-vulkan-drivers
-          echo "CC=gcc-15" >> "$GITHUB_ENV"
-          echo "CXX=g++-15" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: gcc15
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: linux-arm64
       - name: Configure, build, and test (linux-arm64-release, BOF3_GAME=ON)
         run: |
           cmake --preset linux-arm64-release -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset linux-arm64-release
-          cmake --build --preset linux-arm64-release --target all_verify_interface_header_sets
+          cmake --build --preset linux-arm64-release --target all all_verify_interface_header_sets
           ctest --preset linux-arm64-release -L "small|medium" --output-on-failure
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   windows-build:
     needs: [changes]
@@ -483,15 +458,7 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_WINDOWS_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_WINDOWS_RUNNER
-        || 'windows-2025'
-      }}
+    runs-on: ${{ needs.changes.outputs.windows || 'windows-2025' }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
@@ -527,29 +494,12 @@ jobs:
             git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
             mingw-w64-x86_64-cmake mingw-w64-x86_64-python
             mingw-w64-x86_64-ccache
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: tools/bootstrap.sh
-      - name: Reuse persistent runner ccache when present
-        if: runner.environment == 'self-hosted'
-        run: |
-          if [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
-            mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
-            echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
-          fi
       - id: ccache
-        if: runner.environment != 'self-hosted'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/ccache-restore
         with:
-          path: .ccache
-          key: ccache-win-x64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-win-x64-${{ steps.pin.outputs.rev }}-
-            ccache-win-x64-
+          prefix: win-x64
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
@@ -569,14 +519,13 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
-          cmake --build --preset windows-x64-mingw
-          cmake --build --preset windows-x64-mingw --target all_verify_interface_header_sets
+          cmake --build --preset windows-x64-mingw --target all all_verify_interface_header_sets
           ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure
-      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
         with:
-          path: .ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   windows-msvc-wine:
     needs: [changes]
@@ -584,13 +533,8 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && github.event_name != 'pull_request_target'
-        && github.actor == github.repository_owner
-        && !(github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
-        && vars.SELF_HOSTED_MSVC_RUNNER != ''
       }}
-    runs-on: ${{ vars.SELF_HOSTED_MSVC_RUNNER }}
+    runs-on: ${{ needs.changes.outputs.msvc || 'windows-2025' }}
     timeout-minutes: 45
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -601,33 +545,47 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
+        shell: bash
         run: tools/bootstrap.sh
       - name: Check licensed MSVC toolchain is mounted
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           test -d /opt/msvc/bin/x64 || {
             echo "::error title=Licensed MSVC tree missing::Mount the licensed MSVC toolchain at /opt/msvc." >&2
             exit 1
           }
       - name: Configure, build and test (windows-x64-msvc-wine, BOF3_GAME=ON)
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           export PATH="/opt/msvc/bin/x64:$PATH"
           cmake --preset windows-x64-msvc-wine -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset windows-x64-msvc-wine
-          cmake --build --preset windows-x64-msvc-wine --target all_verify_interface_header_sets
+          cmake --build --preset windows-x64-msvc-wine --target all all_verify_interface_header_sets
           ctest --preset windows-x64-msvc-wine -L "small|medium" --output-on-failure
+      - name: Configure, build and test (native Windows MSVC fallback, BOF3_GAME=ON)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $install) { throw "Visual Studio C++ build tools not found." }
+          $vcvars = Join-Path $install "VC\Auxiliary\Build\vcvars64.bat"
+          cmd /c "`"$vcvars`" && set" | ForEach-Object {
+            if ($_ -match "^([^=]+)=(.*)$") {
+              [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
+            }
+          }
+          python -m venv build/py
+          build/py/Scripts/python.exe -m pip install --no-warn-script-location pyyaml
+          cmake --preset windows-x64-msvc -DBOF3_GAME=ON -DBOF3_PK4=ON -DPython3_EXECUTABLE="$PWD/build/py/Scripts/python.exe"
+          cmake --build --preset windows-x64-msvc --target all all_verify_interface_header_sets
+          ctest --preset windows-x64-msvc -L "small|medium" --output-on-failure
 
   windows:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, windows-build]
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_LINUX_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
     timeout-minutes: 5
     steps:
       - run: |
@@ -652,96 +610,34 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
-        && github.event_name != 'pull_request_target'
-        && github.actor == github.repository_owner
-        && !(github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
       }}
-    runs-on: ${{ vars.SELF_HOSTED_ANDROID_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.android || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: false
-      - name: Install Android host tools (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake default-jdk-headless
-      - name: Set up Android SDK (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - uses: ./.github/actions/setup-android
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
         with:
-          packages: 'platforms;android-35 build-tools;35.0.0 ndk;30.0.16248370 platform-tools'
-      - name: Resolve Android SDK and NDK
-        run: |
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$sdk" ]; then
-            echo "ANDROID_HOME or ANDROID_SDK_ROOT must be set" >&2
-            exit 1
-          fi
-          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
-          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          missing=()
-          if ! find "$sdk/platforms" -mindepth 2 -maxdepth 2 -name android.jar -print -quit 2>/dev/null | grep -q .; then
-            missing+=("platforms;android-35")
-          fi
-          if ! find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -print -quit 2>/dev/null | grep -q .; then
-            missing+=("build-tools;35.0.0")
-          fi
-          if [ ${#missing[@]} -gt 0 ]; then
-            if [ ! -x "$sdkmanager" ]; then
-              echo "sdkmanager is missing at $sdkmanager" >&2
-              exit 1
-            fi
-            yes | "$sdkmanager" --licenses >/dev/null || true
-            "$sdkmanager" "${missing[@]}"
-          fi
-          ndk="${ANDROID_NDK_HOME:-}"
-          if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
-            ndk=""
-            if [ -d "$sdk/ndk" ]; then
-              while IFS= read -r candidate; do
-                if [ -f "$candidate/build/cmake/android.toolchain.cmake" ]; then
-                  ndk="$candidate"
-                fi
-              done < <(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V)
-            fi
-          fi
-          if [ -z "$ndk" ]; then
-            if [ "${{ runner.environment }}" != "self-hosted" ] && [ -x "$sdkmanager" ]; then
-              yes | "$sdkmanager" --licenses >/dev/null || true
-              "$sdkmanager" "ndk;30.0.16248370"
-              ndk="$sdk/ndk/30.0.16248370"
-            fi
-          fi
-          if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
-            echo "Android NDK is missing under $sdk/ndk" >&2
-            exit 1
-          fi
-          if ! command -v cmake >/dev/null 2>&1 && [ -x "$sdkmanager" ] && [ "${{ runner.environment }}" != "self-hosted" ]; then
-            yes | "$sdkmanager" --licenses >/dev/null || true
-            "$sdkmanager" "cmake;3.31.6"
-          fi
-          if ! command -v cmake >/dev/null 2>&1 && [ -d "$sdk/cmake" ]; then
-            cmake_bin="$(find "$sdk/cmake" -mindepth 2 -maxdepth 2 -type d -name bin | sort -V | tail -n 1)"
-            [ -n "$cmake_bin" ] && echo "$cmake_bin" >> "$GITHUB_PATH"
-          fi
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          test -f "$ndk/build/cmake/android.toolchain.cmake"
+          prefix: android
       - name: Fetch port submodules
         run: tools/bootstrap.sh
       - name: Test Android disc import
         run: make android-test
       - name: Build Enhanced Android APKs (arm64-v8a and x86_64)
         run: |
-          make android JOBS=2 ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
-          make android JOBS=2 ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3
+          make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
+          make android ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3
           test -n "$(find build/android-arm64-v8a -name '*.apk' -print -quit)"
           test -n "$(find build/android-x86_64 -name '*.apk' -print -quit)"
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
 
   macos:
     needs: [changes]
@@ -750,15 +646,7 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: >-
-      ${{
-        (github.actor == github.repository_owner
-          && vars.SELF_HOSTED_MACOS_RUNNER != ''
-          && !(github.event_name == 'pull_request'
-            && github.event.pull_request.head.repo.full_name != github.repository))
-        && vars.SELF_HOSTED_MACOS_RUNNER
-        || 'macos-latest'
-      }}
+    runs-on: ${{ needs.changes.outputs.macos || 'macos-latest' }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
@@ -792,13 +680,9 @@ jobs:
           echo "SDL_VULKAN_LIBRARY=$libs/libvulkan.dylib" >> "$GITHUB_ENV"
       - id: ccache
         if: steps.macos_host.outputs.native == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/ccache-restore
         with:
-          path: .ccache
-          key: ccache-macos-arm64-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-macos-arm64-${{ steps.pin.outputs.rev }}-
-            ccache-macos-arm64-
+          prefix: macos-arm64
       - name: Install the Python packages
         if: steps.macos_host.outputs.native == 'true'
         run: |
@@ -810,11 +694,10 @@ jobs:
           cmake --preset macos-arm64 \
             -DBOF3_GAME=ON \
             -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
-          cmake --build --preset macos-arm64
-          cmake --build --preset macos-arm64 --target all_verify_interface_header_sets
+          cmake --build --preset macos-arm64 --target all all_verify_interface_header_sets
           ctest --preset macos-arm64 --output-on-failure
-      - if: github.ref == 'refs/heads/main' && steps.macos_host.outputs.native == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}
         with:
-          path: .ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}

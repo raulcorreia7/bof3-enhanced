@@ -554,7 +554,13 @@ class ReleasePackagingTest(unittest.TestCase):
                 self.assertIn(row["preset"], names, group)
         for name, job in build_jobs.items():
             self.assertIn("needs.prepare.outputs.should_run == 'true'", job["if"], name)
-            self.assertRegex(job["runs-on"], r"vars\.SELF_HOSTED_", name)
+            self.assertIn("needs.prepare.outputs.", job["runs-on"], name)
+        prepare_step = next(
+            step for step in release["jobs"]["prepare"]["steps"] if step.get("id") == "runners"
+        )
+        self.assertIn("SELF_HOSTED_LINUX_RUNNER", prepare_step["env"])
+        self.assertIn("SELF_HOSTED_MACOS_RUNNER", prepare_step["env"])
+        self.assertEqual(release["jobs"]["prepare"]["runs-on"], "ubuntu-24.04")
 
     @unittest.skipIf(yaml is None, "PyYAML required to inspect the desktop workflow")
     def test_desktop_builds_require_owner_dispatch_on_main(self) -> None:
@@ -563,14 +569,24 @@ class ReleasePackagingTest(unittest.TestCase):
         self.assertEqual(list(triggers), ["workflow_dispatch"])
         self.assertEqual(workflow["name"], "Desktop builds")
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        for name, platform in (
-            ("desktop", "linux"),
-            ("windows-native", "windows"),
+        resolver = workflow["jobs"]["resolve-runners"]
+        self.assertEqual(resolver["runs-on"], "ubuntu-24.04")
+        self.assertIn("github.repository_id == '1497039262'", resolver["if"])
+        self.assertIn("github.event_name == 'workflow_dispatch'", resolver["if"])
+        self.assertIn("github.ref == 'refs/heads/main'", resolver["if"])
+        self.assertIn("github.actor == github.repository_owner", resolver["if"])
+        self.assertIn("github.triggering_actor == github.repository_owner", resolver["if"])
+        for name, platform, hosted in (
+            ("desktop", "linux", "ubuntu-24.04"),
+            ("windows-native", "windows", "windows-2025"),
         ):
             job = workflow["jobs"][name]
-            variable = f"vars.DESKTOP_{platform.upper()}_RUNNER"
-            self.assertEqual(job["runs-on"], "${{ " + variable + " }}")
-            self.assertIn(f"{variable} != ''", job["if"])
+            self.assertIn("resolve-runners", job["needs"])
+            self.assertEqual(
+                job["runs-on"],
+                "${{ needs.resolve-runners.outputs." + platform + " || '" + hosted + "' }}",
+            )
+            self.assertNotIn(f"vars.DESKTOP_{platform.upper()}_RUNNER", job["if"])
             self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
             self.assertEqual(job["concurrency"]["group"], f"desktop-{platform}")
             self.assertIn("github.ref == 'refs/heads/main'", job["if"])
