@@ -6,6 +6,7 @@ set(_engine_sources
     dev/inspector_model.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
+    diagnostics/flight_replay.cpp
     feedback/feedback.cpp
     input/input_script.cpp
     input/keybindings.cpp
@@ -40,6 +41,7 @@ set(_engine_headers
     diagnostics/audio_recorder.h
     feature_flags.h
     diagnostics/crash.h
+    diagnostics/flight_replay.h
     diagnostics/metrics.h
     diagnostics/observe.h
     diagnostics/spu_log.h

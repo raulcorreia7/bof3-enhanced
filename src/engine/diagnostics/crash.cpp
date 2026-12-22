@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "base/raii.h"
+#include "engine/diagnostics/flight_replay.h"
 #include "engine/input/keybindings.h"
 
 #include <algorithm>
@@ -407,6 +408,7 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     {
         m_watchdog = std::thread(&CCrashReporter::WatchdogLoop, this);
     }
+    (void)TransitionTo(ReplayState::Recording);
 }
 
 void CCrashReporter::Stop()
@@ -446,6 +448,7 @@ void CCrashReporter::Stop()
         std::vector<std::uint8_t>().swap(buf);
     }
     m_scratch_lease.Release();
+    (void)TransitionTo(ReplayState::Idle);
 }
 
 void CCrashReporter::PushSpan(const RoutePress& span)
@@ -882,6 +885,20 @@ std::string_view CCrashReporter::DumpFault(const char* reason,
     WriteReplayFileRaw(m_bundle_dir.data(), cmd);
     AnnounceFaultRaw(reason, LastBundleDir(), cmd);
     return LastBundleDir();
+}
+
+bool CCrashReporter::TransitionTo(ReplayState next) noexcept
+{
+    ReplayState current = m_state.load(std::memory_order_acquire);
+    while (CanTransitionReplayState(current, next))
+    {
+        if (m_state.compare_exchange_weak(current, next, std::memory_order_acq_rel,
+                                          std::memory_order_acquire))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::string_view CCrashReporter::LastBundleDir() const noexcept
