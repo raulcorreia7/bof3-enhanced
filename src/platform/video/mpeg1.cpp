@@ -182,14 +182,14 @@ ConvertYuv420ToRgbaSse41(const std::uint8_t* y_plane, int y_stride, const std::u
             const __m128i b = _mm_srai_epi32(_mm_mullo_epi32(cbv, cb_b), 16);
             const __m128i r_lo = _mm_unpacklo_epi32(r, r);
             const __m128i r_hi = _mm_unpackhi_epi32(r, r);
-            const __m128i g_lo = _mm_unpacklo_epi32(g, g);
-            const __m128i g_hi = _mm_unpackhi_epi32(g, g);
+            const __m128i green_lo = _mm_unpacklo_epi32(g, g);
+            const __m128i green_hi = _mm_unpackhi_epi32(g, g);
             const __m128i b_lo = _mm_unpacklo_epi32(b, b);
             const __m128i b_hi = _mm_unpackhi_epi32(b, b);
             const std::ptrdiff_t x = static_cast<std::ptrdiff_t>(col) * kYuvRowPair;
             const std::ptrdiff_t dst_off = x * kRgbaBytes;
-            ConvertYuv420RowSse41(y0 + x, d0 + dst_off, r_lo, r_hi, g_lo, g_hi, b_lo, b_hi);
-            ConvertYuv420RowSse41(y1 + x, d1 + dst_off, r_lo, r_hi, g_lo, g_hi, b_lo, b_hi);
+            ConvertYuv420RowSse41(y0 + x, d0 + dst_off, r_lo, r_hi, green_lo, green_hi, b_lo, b_hi);
+            ConvertYuv420RowSse41(y1 + x, d1 + dst_off, r_lo, r_hi, green_lo, green_hi, b_lo, b_hi);
         }
         if (col < cols)
         {

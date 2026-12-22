@@ -219,4 +219,4 @@ struct UpdateDirectories
 [[nodiscard]] UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                                                const std::filesystem::path& backup_dir);
 
-} // namespace engine
+} // namespace runtime

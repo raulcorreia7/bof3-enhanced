@@ -521,4 +521,4 @@ struct DevRoom
     void (*unregister_station)(const DevRoomCustomStation* station) = nullptr;
 };
 
-} // namespace machine
+} // namespace runtime

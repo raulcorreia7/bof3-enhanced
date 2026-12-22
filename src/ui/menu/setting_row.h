@@ -38,4 +38,4 @@ void ApplySettingPreset(const runtime::SettingPreset& preset, runtime::Settings&
 
 void ResetSettingToDefault(const runtime::SettingSpec& spec, runtime::Settings& st);
 
-} // namespace engine::ui
+} // namespace ui

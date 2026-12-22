@@ -196,4 +196,4 @@ private:
     float m_pending_input_step_ms = 0.0F;
 };
 
-} // namespace frontend
+} // namespace platform

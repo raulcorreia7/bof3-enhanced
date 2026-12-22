@@ -1376,4 +1376,4 @@ bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)
     return cmd != nullptr &&
            UploadPixelsToTexture(cmd, texture, frame.width, frame.height, frame.pixels);
 }
-} // namespace frontend::gpu_detail
+} // namespace platform::gfx::detail

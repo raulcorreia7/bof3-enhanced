@@ -179,4 +179,4 @@ struct Gameplay
     void (*reset_feedback)() = nullptr;
 };
 
-} // namespace machine
+} // namespace runtime

@@ -143,4 +143,4 @@ private:
 [[nodiscard]] std::string FormatUnboundCall(const OverlayRegistry* registry, std::uint32_t address,
                                             const char* name);
 
-} // namespace machine
+} // namespace runtime

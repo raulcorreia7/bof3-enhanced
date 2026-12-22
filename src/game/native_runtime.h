@@ -16,4 +16,4 @@ namespace bof3
 [[nodiscard]] std::uint32_t* NativeEmiStepPtr();
 void NativeResetAll();
 
-} // namespace game
+} // namespace bof3

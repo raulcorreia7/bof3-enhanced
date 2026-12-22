@@ -284,4 +284,4 @@ void ApplyFaithfulDefaults(bool fullscreen, std::string_view title)
     }
 }
 
-} // namespace classic
+} // namespace runtime

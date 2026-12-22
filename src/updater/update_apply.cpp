@@ -597,4 +597,4 @@ UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                              .message = "Restored the previous install"};
 }
 
-} // namespace engine
+} // namespace runtime

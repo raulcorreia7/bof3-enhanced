@@ -31,7 +31,7 @@ struct WorkerSlot
     std::uint32_t rng = kRngSeedBase;
 };
 
-thread_local WorkerSlot g_worker_slot{};
+thread_local WorkerSlot s_worker_slot{};
 
 std::uint32_t NextVictimSeed(std::uint32_t& state) noexcept
 {
@@ -349,7 +349,7 @@ bool TaskPool::SubmitNode(JobNode* job, TaskPriority priority) noexcept
 
 std::size_t TaskPool::CurrentWorkerIndex() const noexcept
 {
-    return g_worker_slot.pool == this ? g_worker_slot.index : kExternalWorkerIndex;
+    return s_worker_slot.pool == this ? s_worker_slot.index : kExternalWorkerIndex;
 }
 
 TaskPool::JobNode* TaskPool::TrySteal(std::size_t thief_index) noexcept
@@ -359,7 +359,7 @@ TaskPool::JobNode* TaskPool::TrySteal(std::size_t thief_index) noexcept
     {
         return nullptr;
     }
-    const std::size_t start = static_cast<std::size_t>(NextVictimSeed(g_worker_slot.rng)) % count;
+    const std::size_t start = static_cast<std::size_t>(NextVictimSeed(s_worker_slot.rng)) % count;
     for (std::size_t offset = 0U; offset < count; ++offset)
     {
         const std::size_t victim = (start + offset) % count;
@@ -467,9 +467,9 @@ void TaskPool::NotifyWorker() noexcept
 
 void TaskPool::WorkerLoop(std::size_t worker_index)
 {
-    g_worker_slot.pool = this;
-    g_worker_slot.index = worker_index;
-    g_worker_slot.rng = kRngSeedBase ^ static_cast<std::uint32_t>(worker_index + 1U);
+    s_worker_slot.pool = this;
+    s_worker_slot.index = worker_index;
+    s_worker_slot.rng = kRngSeedBase ^ static_cast<std::uint32_t>(worker_index + 1U);
 
     for (;;)
     {
@@ -495,8 +495,8 @@ void TaskPool::WorkerLoop(std::size_t worker_index)
         m_sleeping_workers.fetch_sub(1U, std::memory_order_relaxed);
     }
 
-    g_worker_slot.pool = nullptr;
-    g_worker_slot.index = kExternalWorkerIndex;
+    s_worker_slot.pool = nullptr;
+    s_worker_slot.index = kExternalWorkerIndex;
 }
 
 void TaskPool::Drain()

@@ -22,4 +22,4 @@ public:
     virtual int OnHookEvent(int /*id*/, std::va_list /*context*/) noexcept { return 0; }
 };
 
-} // namespace game
+} // namespace bof3

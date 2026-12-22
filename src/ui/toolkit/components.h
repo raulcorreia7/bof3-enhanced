@@ -243,4 +243,4 @@ struct ReaderPanelSpec
 
 void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const ui::UITheme& ui_theme);
 
-} // namespace engine::ui
+} // namespace ui

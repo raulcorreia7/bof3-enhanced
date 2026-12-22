@@ -26,9 +26,6 @@
   #include <SDL3/SDL_process.h>
   #include <SDL3/SDL_properties.h>
   #include <SDL3/SDL_timer.h>
-  #ifndef _WIN32
-    #include <unistd.h>
-  #endif
 #endif
 
 namespace platform
@@ -79,16 +76,7 @@ constexpr std::string_view kExeSuffix;
 
 bool IsExecutableFile(const std::filesystem::path& path) noexcept
 {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec))
-    {
-        return false;
-    }
-  #ifdef _WIN32
-    return true;
-  #else
-    return ::access(path.c_str(), X_OK) == 0;
-  #endif
+    return core::IsExecutableFile(path);
 }
 
 std::string_view ExtractStage(std::string_view stem) noexcept
@@ -513,4 +501,4 @@ void BumpShaderReloadGeneration() noexcept
 
 } // namespace gpu_detail
 
-} // namespace frontend
+} // namespace platform

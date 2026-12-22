@@ -39,4 +39,4 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                  const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 
-} // namespace engine::ui
+} // namespace ui

@@ -860,4 +860,4 @@ UpdateExtractResult ExtractContentArchive(const std::filesystem::path& archive_p
 {
     return ExtractArchiveImpl(archive_path, dest_dir, false);
 }
-} // namespace engine
+} // namespace runtime

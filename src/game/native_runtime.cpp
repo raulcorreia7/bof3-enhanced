@@ -362,4 +362,4 @@ void NativeResetAll()
     native_state_reset_all();
 }
 
-} // namespace game
+} // namespace bof3

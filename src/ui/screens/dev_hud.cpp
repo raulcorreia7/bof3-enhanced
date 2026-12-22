@@ -567,4 +567,4 @@ void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
     c.PopClipRect();
 }
 
-} // namespace engine::ui
+} // namespace ui

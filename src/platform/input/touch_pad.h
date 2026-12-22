@@ -146,4 +146,4 @@ private:
     bool m_gamepad = false;
 };
 
-} // namespace frontend
+} // namespace platform

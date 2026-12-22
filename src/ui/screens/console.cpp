@@ -1215,4 +1215,4 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
     DrawConsoleFooter(c, footer, f, device, bindings, ui_theme);
 }
 
-} // namespace engine::ui
+} // namespace ui

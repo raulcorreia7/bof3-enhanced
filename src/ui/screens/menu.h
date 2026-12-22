@@ -485,4 +485,4 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
                           std::string badge = {});
 [[nodiscard]] Row Header(std::string label);
 
-} // namespace engine::ui
+} // namespace ui

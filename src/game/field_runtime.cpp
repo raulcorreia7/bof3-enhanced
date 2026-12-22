@@ -88,4 +88,4 @@ void* BuildFieldTable(std::span<const psx::NativeAsset> assets)
     }
     return static_cast<void*>(s_entries.data());
 }
-} // namespace game
+} // namespace bof3

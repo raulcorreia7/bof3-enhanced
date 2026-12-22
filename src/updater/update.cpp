@@ -1112,4 +1112,4 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
     return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir);
 }
 
-} // namespace engine
+} // namespace runtime

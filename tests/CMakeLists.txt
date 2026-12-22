@@ -204,7 +204,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             game/hook_unblock_seams_test.cpp
             LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_game_cheats modding ${_engine_psx_link} SDL3::SDL3
         )
-        target_include_directories(hook_unblock_seams_test PRIVATE "${PROJECT_SOURCE_DIR}/third_party/bof3-decomp/include")
+        target_include_directories(hook_unblock_seams_test PRIVATE "${_bof3_decomp_resolved}/include")
         bof3_add_test(
             field_records_test game/field_records_test.cpp
             LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_game_cheats modding bof3_psyq_compat ${_engine_psx_link} SDL3::SDL3

@@ -136,4 +136,4 @@ void ResetFeedback() noexcept
     Bof3FeedbackReset();
 }
 
-} // namespace game
+} // namespace bof3

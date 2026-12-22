@@ -180,6 +180,11 @@ std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::
     return std::filesystem::symlink_status(path, ec);
 }
 
+bool IsExecutableFile(const std::filesystem::path& /*path*/) noexcept
+{
+    return false;
+}
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     return mode != nullptr ? std::fopen(file_path.c_str(), mode) : nullptr;

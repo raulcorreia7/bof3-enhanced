@@ -160,4 +160,4 @@ void BoundedByteLruCache::CompletePrefetch(const std::string& key,
     m_cache.FinishAsync(key);
 }
 
-} // namespace engine
+} // namespace runtime

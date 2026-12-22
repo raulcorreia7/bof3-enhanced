@@ -175,4 +175,4 @@ PlanComponentUpdates(const ComponentManifest& manifest, const ComponentState& st
 [[nodiscard]] bool RollbackComponentUpdate(const ComponentApplyResult& applied,
                                            const ComponentApplyRoots& roots, std::string& error);
 
-} // namespace engine
+} // namespace runtime

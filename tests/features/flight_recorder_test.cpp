@@ -50,10 +50,7 @@ std::filesystem::path MakeTempDir(std::string_view tag)
 
 std::string ReadText(const std::filesystem::path& path)
 {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    return test_util::ReadText(path);
 }
 
 TEST_CASE("flight_recorder: input round trip")

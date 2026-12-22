@@ -2060,4 +2060,4 @@ void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
                       device, bindings, ui_theme);
 }
 
-} // namespace engine::ui
+} // namespace ui

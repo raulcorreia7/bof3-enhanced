@@ -38,4 +38,4 @@ void RemoveLastUTF8Codepoint(std::string_view& text) noexcept
     text.remove_suffix(static_cast<std::size_t>(start + text.size() - end));
 }
 
-} // namespace engine::ui
+} // namespace ui

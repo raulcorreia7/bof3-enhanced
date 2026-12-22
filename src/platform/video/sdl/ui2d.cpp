@@ -1,9 +1,8 @@
-#include "platform/video/ui2d_sdl3.h"
-
 #include "base/log.h"
 #include "base/math.h"
 #include "base/raii.h"
 #include "platform/video/shaders/psx_spv.h"
+#include "platform/video/ui2d_sdl3.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
@@ -466,4 +465,4 @@ void UI2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
     }
 }
 
-} // namespace frontend
+} // namespace platform

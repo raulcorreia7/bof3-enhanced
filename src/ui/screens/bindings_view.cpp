@@ -176,4 +176,4 @@ void BuildBindingsPage(ui::PageBuilder& builder, ui::MenuContext& context, bool 
     AppendBindingGroup(ov, pad, false, builder);
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail
