@@ -56,19 +56,50 @@ int MatchChoiceInt(std::int64_t raw, const SettingSpec& spec)
     return -1;
 }
 
-int ChoiceValueFromNode(const SettingSpec& spec, const toml::node& node)
+std::optional<std::int64_t> ParseStrictInt64(std::string_view text) noexcept
 {
-    if (spec.config_as_int)
+    if (text.empty())
     {
-        const auto* raw = node.as_integer();
-        return raw == nullptr ? -1 : MatchChoiceInt(raw->get(), spec);
+        return std::nullopt;
     }
-    const auto* text = node.as_string();
-    if (text == nullptr)
+    std::int64_t num = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), num);
+    if (ec != std::errc{} || ptr != text.data() + text.size())
+    {
+        return std::nullopt;
+    }
+    return num;
+}
+
+int ChoiceValueFromString(const SettingSpec& spec, std::string_view raw)
+{
+    const std::string trimmed = core::LowerAscii(core::TrimAscii(raw));
+    if (const int matched = MatchChoiceString(trimmed, spec); matched >= 0)
+    {
+        return matched;
+    }
+    if (!spec.has_hard_int_bounds)
     {
         return -1;
     }
-    return MatchChoiceString(core::LowerAscii(core::TrimAscii(text->get())), spec);
+    const auto num = ParseStrictInt64(trimmed);
+    return (num && *num >= spec.hard_int_min && *num <= spec.hard_int_max) ? static_cast<int>(*num)
+                                                                           : -1;
+}
+
+int ChoiceValueFromNode(const SettingSpec& spec, const toml::node& node)
+{
+    if (const auto* raw = node.as_integer())
+    {
+        const std::int64_t num = raw->get();
+        if (spec.has_hard_int_bounds && num >= spec.hard_int_min && num <= spec.hard_int_max)
+        {
+            return static_cast<int>(num);
+        }
+        return spec.config_as_int ? MatchChoiceInt(num, spec) : -1;
+    }
+    const auto* text = spec.config_as_int ? nullptr : node.as_string();
+    return text == nullptr ? -1 : ChoiceValueFromString(spec, text->get());
 }
 
 int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
@@ -77,7 +108,8 @@ int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
     {
         return spec.normalize_int(raw);
     }
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, spec.int_min, spec.int_max));
+    return static_cast<int>(
+        core::Clamp<std::int64_t>(raw, SettingHardIntMin(spec), SettingHardIntMax(spec)));
 }
 
 std::string DottedPath(std::string_view section, std::string_view key)
@@ -219,8 +251,8 @@ bool ApplyChoiceNode(const SettingSpec& spec, const toml::node& node, Settings& 
 bool ApplyIntRangeNode(const SettingSpec& spec, const toml::node& node, Settings& out)
 {
     const auto* value = node.as_integer();
-    if (value == nullptr || value->get() < spec.int_min || value->get() > spec.int_max ||
-        spec.set_int == nullptr)
+    if (value == nullptr || value->get() < SettingHardIntMin(spec) ||
+        value->get() > SettingHardIntMax(spec) || spec.set_int == nullptr)
     {
         return false;
     }
@@ -411,6 +443,66 @@ bool HasCanonicalSchemaVersion(const toml::table& root)
     return true;
 }
 
+bool IsPresetMetaKey(std::string_view prefix, std::string_view key) noexcept
+{
+    return prefix.empty() &&
+           (key == "schema" || key == "schema_version" || key == "name" || key == "description");
+}
+
+bool ValidatePresetMetaNode(std::string_view key, const toml::node& node) noexcept
+{
+    return (key != "name" && key != "description") || node.is_string();
+}
+
+const SettingSpec* FindPresetSpec(std::string_view prefix, std::string_view key,
+                                  std::string_view path) noexcept
+{
+    const SettingSpec* spec = prefix.empty() ? FindSetting(key) : FindCanonicalSetting(prefix, key);
+    return spec != nullptr ? spec : FindSetting(path);
+}
+
+bool ValidatePresetLeaf(std::string_view prefix, std::string_view key, std::string_view path,
+                        const toml::node& node, Settings& scratch)
+{
+    const SettingSpec* spec = FindPresetSpec(prefix, key, path);
+    return spec != nullptr && ApplySettingNode(*spec, node, scratch);
+}
+
+bool ValidatePresetSubtable(const toml::table& table, std::string_view prefix, Settings& scratch)
+{
+    for (const auto& [name, node] : table)
+    {
+        const std::string_view key = name.str();
+        if (IsPresetMetaKey(prefix, key))
+        {
+            if (!ValidatePresetMetaNode(key, node))
+            {
+                return false;
+            }
+            continue;
+        }
+        const std::string path = prefix.empty() ? std::string(key) : DottedPath(prefix, key);
+        const bool ok = node.is_table() ? ValidatePresetSubtable(*node.as_table(), path, scratch)
+                                        : ValidatePresetLeaf(prefix, key, path, node, scratch);
+        if (!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ValidatePresetsTable(const toml::table& table, Settings& scratch)
+{
+    return std::ranges::all_of(table,
+                               [&scratch](const auto& entry)
+                               {
+                                   const auto* child = entry.second.as_table();
+                                   return child != nullptr &&
+                                          ValidatePresetSubtable(*child, {}, scratch);
+                               });
+}
+
 bool ValidateRootEntry(std::string_view key, const toml::node& node, Settings& scratch)
 {
     const auto* table = node.as_table();
@@ -421,6 +513,10 @@ bool ValidateRootEntry(std::string_view key, const toml::node& node, Settings& s
     if (key == "input")
     {
         return ValidateInputTable(*table);
+    }
+    if (key == "presets")
+    {
+        return ValidatePresetsTable(*table, scratch);
     }
     return IsCanonicalTablePrefix(key) && ValidateCanonicalSubtable(*table, key, scratch);
 }
@@ -547,7 +643,7 @@ void WriteChoiceToTOML(toml::table& section, const SettingSpec& spec, const Sett
     {
         value = spec.normalize_int(value);
     }
-    if (spec.config_as_int)
+    if (spec.config_as_int || (spec.has_hard_int_bounds && MatchChoiceInt(value, spec) < 0))
     {
         section.insert_or_assign(SettingConfigKey(spec), static_cast<std::int64_t>(value));
         return;
@@ -812,6 +908,11 @@ bool AssignChoiceIntValue(const SettingSpec& spec, std::int64_t num, std::string
         spec.set_int(settings, value);
         return true;
     }
+    if (spec.has_hard_int_bounds && num >= spec.hard_int_min && num <= spec.hard_int_max)
+    {
+        spec.set_int(settings, static_cast<int>(num));
+        return true;
+    }
     return SetAssignmentError(error_out,
                               std::format(R"(invalid choice "{}" for "{}")", trimmed, spec.id));
 }
@@ -1068,6 +1169,97 @@ bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std
     return AssignScalarValue(*spec, trimmed, settings, error_out);
 }
 
+namespace
+{
+
+bool FormatTomlLeafAssignment(const toml::node& node, std::string& out)
+{
+    if (const auto* b = node.as_boolean())
+    {
+        out = b->get() ? "true" : "false";
+        return true;
+    }
+    if (const auto* i = node.as_integer())
+    {
+        out = std::to_string(i->get());
+        return true;
+    }
+    if (const auto* f = node.as_floating_point())
+    {
+        if (!std::isfinite(f->get()))
+        {
+            return false;
+        }
+        out = std::format("{}", f->get());
+        return true;
+    }
+    if (const auto* s = node.as_string())
+    {
+        out = s->get();
+        return true;
+    }
+    if (const auto* arr = node.as_array())
+    {
+        std::ostringstream ss;
+        ss << *arr;
+        out = ss.str();
+        return true;
+    }
+    return false;
+}
+
+bool ApplyPresetLeaf(std::string_view prefix, std::string_view key, std::string_view path,
+                     const toml::node& node, Settings& out, std::string* error_out)
+{
+    const SettingSpec* spec = FindPresetSpec(prefix, key, path);
+    if (spec == nullptr)
+    {
+        return SetAssignmentError(error_out, std::format(R"(unknown preset setting "{}")", path));
+    }
+    std::string value_text;
+    if (!FormatTomlLeafAssignment(node, value_text))
+    {
+        return SetAssignmentError(error_out,
+                                  std::format(R"(unsupported value type for "{}")", path));
+    }
+    return ApplySettingAssignment(out, std::format("{}={}", spec->id, value_text), error_out);
+}
+
+bool ApplyPresetSubtable(const toml::table& table, std::string_view prefix, Settings& out,
+                         std::string* error_out)
+{
+    for (const auto& [name, node] : table)
+    {
+        const std::string_view key = name.str();
+        if (IsPresetMetaKey(prefix, key))
+        {
+            if (!ValidatePresetMetaNode(key, node))
+            {
+                return SetAssignmentError(
+                    error_out, std::format(R"(preset metadata "{}" must be a string)", key));
+            }
+            continue;
+        }
+        const std::string path = prefix.empty() ? std::string(key) : DottedPath(prefix, key);
+        const bool ok = node.is_table()
+                            ? ApplyPresetSubtable(*node.as_table(), path, out, error_out)
+                            : ApplyPresetLeaf(prefix, key, path, node, out, error_out);
+        if (!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IsSafePresetName(std::string_view name) noexcept
+{
+    return !name.empty() && name.find('/') == std::string_view::npos &&
+           name.find('\\') == std::string_view::npos && name.find("..") == std::string_view::npos;
+}
+
+} // namespace
+
 bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::string* error_out)
 {
     bool ok = true;
@@ -1092,6 +1284,104 @@ bool ApplyCliSettingOverrides(const Options& options, Settings& settings, std::s
         }
     }
     return ok;
+}
+
+bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Settings& settings,
+                    std::string* error_out)
+{
+    toml::parse_result parsed = toml::parse(toml_text);
+    if (!parsed)
+    {
+        return SetAssignmentError(error_out, std::string(parsed.error().description()));
+    }
+    const toml::table& root = parsed.table();
+    if (!HasCanonicalSchemaVersion(root))
+    {
+        return SetAssignmentError(
+            error_out, std::format("preset requires schema = {}", kSettingsSchemaVersion));
+    }
+    const toml::table* target = &root;
+    if (!preset_name.empty())
+    {
+        const toml::table* presets = root["presets"].as_table();
+        if (presets == nullptr)
+        {
+            return SetAssignmentError(
+                error_out,
+                std::format(R"(preset "{}" not found (missing [presets]))", preset_name));
+        }
+        target = (*presets)[preset_name].as_table();
+        if (target == nullptr)
+        {
+            return SetAssignmentError(error_out,
+                                      std::format(R"(preset "{}" not found)", preset_name));
+        }
+    }
+    else if (const toml::table* nested = root["settings"].as_table(); nested != nullptr)
+    {
+        target = nested;
+    }
+    Settings candidate = settings;
+    if (!ApplyPresetSubtable(*target, {}, candidate, error_out))
+    {
+        return false;
+    }
+    settings = std::move(candidate);
+    return true;
+}
+
+bool LoadPresetFile(const std::filesystem::path& file, Settings& settings, std::string* error_out)
+{
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec))
+    {
+        return SetAssignmentError(error_out,
+                                  std::format(R"(preset file "{}" not found)", file.string()));
+    }
+    std::string error;
+    const auto bytes = core::ReadFileBytes(file, &error);
+    if (!bytes)
+    {
+        return SetAssignmentError(
+            error_out, std::format(R"(cannot read preset file "{}": {})", file.string(), error));
+    }
+    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    return LoadPresetToml(text, {}, settings, error_out);
+}
+
+bool LoadPresetFromDirectory(const std::filesystem::path& presets_dir, std::string_view name,
+                             Settings& settings, std::string* error_out)
+{
+    if (!IsSafePresetName(name))
+    {
+        return SetAssignmentError(error_out, std::format(R"(invalid preset name "{}")", name));
+    }
+    std::filesystem::path file = presets_dir / std::format("{}.toml", name);
+    return LoadPresetFile(file, settings, error_out);
+}
+
+std::vector<std::string> ListCustomPresets(const std::filesystem::path& presets_dir)
+{
+    std::vector<std::string> names;
+    std::error_code ec;
+    if (presets_dir.empty() || !std::filesystem::is_directory(presets_dir, ec))
+    {
+        return names;
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(presets_dir, ec))
+    {
+        if (ec || !entry.is_regular_file())
+        {
+            continue;
+        }
+        const std::filesystem::path& path = entry.path();
+        if (path.extension() == ".toml")
+        {
+            names.push_back(path.stem().string());
+        }
+    }
+    std::ranges::sort(names);
+    return names;
 }
 
 }

@@ -10,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -121,11 +123,24 @@ Row ChoiceRow(const SettingSpec& spec, Settings& st)
     return row;
 }
 
+void ApplyHardIntBounds(Row& row, const SettingSpec& spec) noexcept
+{
+    if (!spec.has_hard_int_bounds)
+    {
+        return;
+    }
+    row.has_hard_bounds = true;
+    row.hard_min = static_cast<int>(std::clamp<std::int64_t>(
+        spec.hard_int_min, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+    row.hard_max = static_cast<int>(std::clamp<std::int64_t>(
+        spec.hard_int_max, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+}
+
 Row RangeRow(const SettingSpec& spec, Settings& st)
 {
     if (spec.type == SettingType::IntRange)
     {
-        return Slider(
+        Row row = Slider(
             std::string(spec.label), spec.int_min, spec.int_max, spec.int_step,
             std::string(spec.unit),
             [&st, &spec] { return spec.get_int != nullptr ? spec.get_int(st) : spec.default_int; },
@@ -137,6 +152,8 @@ Row RangeRow(const SettingSpec& spec, Settings& st)
                 }
             },
             std::string(spec.help));
+        ApplyHardIntBounds(row, spec);
+        return row;
     }
     return Slider(
         std::string(spec.label), static_cast<int>(std::lround(spec.float_min * kPercentF)),

@@ -3329,13 +3329,17 @@ void CheckRadialSettingBounds(const Gui& gui, OverlayState& ov, Settings& settin
     const SettingSpec* spec = FindSetting("gameplay.crash_backup_minutes");
     if (spec != nullptr && ui::detail::IsRadialSetting(*spec))
     {
+        const int hard_max = static_cast<int>(SettingHardIntMax(*spec));
         settings.radial_slots[3] = "setting:gameplay.crash_backup_minutes";
         settings.crash_backup_minutes = spec->int_max;
         ov.radial.hovered = 3;
         DrawRadialStep(gui, ov, kNext);
-        CHECK(settings.crash_backup_minutes == spec->int_max);
+        CHECK(settings.crash_backup_minutes == spec->int_max + 1);
+        settings.crash_backup_minutes = hard_max;
+        DrawRadialStep(gui, ov, kNext);
+        CHECK(settings.crash_backup_minutes == hard_max);
         DrawRadialStep(gui, ov, kPrev);
-        CHECK(settings.crash_backup_minutes == spec->int_max - 1);
+        CHECK(settings.crash_backup_minutes == hard_max - 1);
     }
     DrawRadialStep(gui, ov, kBack);
     CHECK(ov.mode == OverlayMode::Hidden);
@@ -6499,11 +6503,13 @@ void CheckShopPriceSliders(const ui::Model& model, Settings& settings)
     const auto sell =
         std::ranges::find(model.sub_rows, "cheats.shop_sell_percent", &ui::Row::setting_id);
     CHECK(buy != model.sub_rows.end() && sell != model.sub_rows.end());
-    CHECK(buy->min == 1 && buy->max == 1000 && buy->get() == 100);
-    CHECK(sell->min == 1 && sell->max == 1000 && sell->get() == 100);
-    buy->set(1);
-    sell->set(1);
-    CHECK(settings.cheats.shop_buy_percent == 1 && settings.cheats.shop_sell_percent == 1);
+    CHECK(buy->min == 0 && buy->max == 500 && buy->HardMin() == 0 && buy->HardMax() == 1000000 &&
+          buy->get() == 100);
+    CHECK(sell->min == 0 && sell->max == 500 && sell->HardMin() == 0 &&
+          sell->HardMax() == 1000000 && sell->get() == 100);
+    buy->set(0);
+    sell->set(0);
+    CHECK(settings.cheats.shop_buy_percent == 0 && settings.cheats.shop_sell_percent == 0);
     buy->set(1000);
     sell->set(1000);
     CHECK(settings.cheats.shop_buy_percent == 1000 && settings.cheats.shop_sell_percent == 1000);
@@ -6573,7 +6579,8 @@ void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
     ui::detail::BuildMenuModel(ov, model);
     const auto enc =
         std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
-    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 1000);
+    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 500 &&
+          enc->HardMin() == 0 && enc->HardMax() == 1000000);
     for (const int rate : {0, 50, 100, 200, 300, 1000})
     {
         enc->set(rate);
@@ -7194,6 +7201,30 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
             hit_mid = hit_mid || (m == 5);
             hit_fast = hit_fast || (m == 10);
         }
+    }
+    // Unlocked IntRange settings keep UI slider hints separate from hard bounds and never snap
+    // out-of-range values back down on focus, step, or draw.
+    const auto* leveling = FindSetting("cheats.leveling_speed");
+    CHECK(leveling != nullptr);
+    if (leveling != nullptr)
+    {
+        Settings profile;
+        profile.cheats.leveling_speed = 500000;
+        const auto row = ui::MakeSettingRow(*leveling, profile);
+        CHECK(row.min == leveling->int_min && row.max == leveling->int_max);
+        CHECK(row.has_hard_bounds && row.HardMin() == 0 && row.HardMax() == 1000000);
+        ui::Model model;
+        ui::Tab tab{.id = "play", .root_page = "play", .name = "Play", .help = {}, .rows = {row}};
+        model.tabs.push_back(std::move(tab));
+        model.tab_count = 1;
+        ui::MenuState st;
+        st.tab_id = "play";
+        SetFocus(st, 0);
+        st.BeginEdit(0, row.get());
+        CHECK(ui::Update(canvas, model, st, kRight, {}) == ui::Result::Changed);
+        CHECK(profile.cheats.leveling_speed == 500000 + row.step);
+        CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
+        CHECK(profile.cheats.leveling_speed == 500000);
     }
     CHECK(hit_mid && hit_fast);
     CHECK(nav.Update({}, 0.016F) == 0U);

@@ -206,6 +206,17 @@ static int32_t ClampCombatScaling(int32_t value)
 
 static void NormalizeRewardMultipliers(RewardOptions& out)
 {
+    if (out.explicit_zeros != 0U)
+    {
+        out.zenny_multiplier = std::max(out.zenny_multiplier, 0);
+        out.drop_rate_multiplier = std::max(out.drop_rate_multiplier, 0);
+        out.item_multiplier = std::max(out.item_multiplier, 0);
+        out.fish_multiplier = std::max(out.fish_multiplier, 0);
+        out.shop_buy_percent = std::max(out.shop_buy_percent, 0);
+        out.shop_sell_percent = std::max(out.shop_sell_percent, 0);
+        out.encounter_rate_percent = std::max(out.encounter_rate_percent, 0);
+        return;
+    }
     if (out.zenny_multiplier <= 0)
     {
         out.zenny_multiplier = 1;
@@ -230,7 +241,7 @@ static void NormalizeRewardMultipliers(RewardOptions& out)
         out.dragon_ap_percent = sc::kPercent;
         out.shop_buy_percent = sc::kPercent;
         out.shop_sell_percent = sc::kPercent;
-        out.fairy_speed = sc::kFairySpeedMin;
+        out.fairy_speed = 1;
     }
 }
 
@@ -263,15 +274,25 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
 {
     RewardOptions out = *in;
     NormalizeRewardMultipliers(out);
-    if (out.leveling_speed <= 0)
+    if (out.explicit_zeros != 0U)
     {
-        out.leveling_speed = sc::kPercent;
+        out.leveling_speed = std::clamp<int32_t>(out.leveling_speed, sc::kLevelingSpeedMinPercent,
+                                                 sc::kLevelingSpeedMaxPercent);
+        out.fairy_speed =
+            std::clamp<int32_t>(out.fairy_speed, sc::kFairySpeedMin, sc::kFairySpeedMax);
     }
-    out.leveling_speed = std::min<int32_t>(out.leveling_speed, sc::kLevelingSpeedMaxPercent);
+    else
+    {
+        if (out.leveling_speed <= 0)
+        {
+            out.leveling_speed = sc::kPercent;
+        }
+        out.leveling_speed = std::min<int32_t>(out.leveling_speed, sc::kLevelingSpeedMaxPercent);
+        out.fairy_speed = std::clamp<int32_t>(out.fairy_speed, 1, sc::kFairySpeedMax);
+    }
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
     NormalizeScalingOptions(out);
-    out.fairy_speed = std::max(out.fairy_speed, sc::kFairySpeedMin);
     return out;
 }
 
@@ -724,8 +745,15 @@ static int64_t ClampScaledItemCount(int64_t count, int64_t scaled, int category,
 
 static int64_t FilterItemCount(int64_t count, int category, int item_id)
 {
-    if (count <= 0 || s_options.item_multiplier <= 1 || category < ITEM_CATEGORY_ITEM ||
-        category >= ITEM_CATEGORY_VITAL)
+    if (count <= 0 || category < ITEM_CATEGORY_ITEM || category >= ITEM_CATEGORY_VITAL)
+    {
+        return count;
+    }
+    if (s_options.item_multiplier <= 0)
+    {
+        return 0;
+    }
+    if (s_options.item_multiplier == 1)
     {
         return count;
     }
@@ -890,6 +918,10 @@ static int64_t FilterApCost(int64_t cost, int32_t percent)
     {
         return 0;
     }
+    if (cost > std::numeric_limits<int64_t>::max() / percent)
+    {
+        return sc::kApCostCeiling;
+    }
     const int64_t scaled = (cost * percent) / sc::kPercent;
     return std::clamp<int64_t>(scaled, 1, sc::kApCostCeiling);
 }
@@ -902,7 +934,11 @@ static int64_t FilterShopPrice(int64_t price, int32_t percent)
     }
     if (percent <= 0)
     {
-        return 1;
+        return 0;
+    }
+    if (price > std::numeric_limits<int64_t>::max() / percent)
+    {
+        return sc::kSafeRewardCeiling;
     }
     const int64_t scaled = (price * percent) / sc::kPercent;
     return std::clamp<int64_t>(scaled, 1, sc::kSafeRewardCeiling);
@@ -978,11 +1014,18 @@ static int64_t HandleItemCountHook(int64_t value, va_list context)
     {
         s_steal_misses[s_last_steal_slot] = 0;
     }
-    if (source == SOURCE_FISHING && s_options.fish_multiplier > 1)
+    if (source == SOURCE_FISHING)
     {
-        const int64_t scaled =
-            sc::MultiplyCapped(value, s_options.fish_multiplier, sc::kItemStackCeiling);
-        return ClampScaledItemCount(value, scaled, category, item_id);
+        if (s_options.fish_multiplier <= 0)
+        {
+            return 0;
+        }
+        if (s_options.fish_multiplier > 1)
+        {
+            const int64_t scaled =
+                sc::MultiplyCapped(value, s_options.fish_multiplier, sc::kItemStackCeiling);
+            return ClampScaledItemCount(value, scaled, category, item_id);
+        }
     }
     return FilterItemCount(value, category, item_id);
 }
@@ -1268,7 +1311,11 @@ static int64_t HandleCritChanceHook(int64_t value, va_list context)
     }
     const int64_t eff_agi = sc::SoftCap(stats->agility, kCritAgiSoftCap);
     const int64_t mag = std::abs(static_cast<int64_t>(s_options.crit_agi_scaling));
-    const int64_t delta = (eff_agi * mag + kCritAgiDivisor / 2) / kCritAgiDivisor;
+    constexpr int64_t kHalfDiv = kCritAgiDivisor / 2;
+    const int64_t delta =
+        (eff_agi > 0 && mag > 0 && eff_agi > (std::numeric_limits<int64_t>::max() - kHalfDiv) / mag)
+            ? (std::numeric_limits<int64_t>::max() / 4)
+            : ((eff_agi * mag + kHalfDiv) / kCritAgiDivisor);
     const int64_t symmetric = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
     if (symmetric <= 0)
     {
@@ -1360,6 +1407,41 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
     return rate_bp;
 }
 
+static uint64_t ComputeRegenPerRoundFp(uint64_t max_val, uint64_t rate_bp, uint64_t mag) noexcept
+{
+    if (max_val == 0U || rate_bp == 0U || mag == 0U)
+    {
+        return 0U;
+    }
+    constexpr uint64_t kSatFp = std::numeric_limits<uint64_t>::max() / sc::kPercent;
+    if (max_val > std::numeric_limits<uint64_t>::max() / rate_bp)
+    {
+        return kSatFp;
+    }
+    const uint64_t base_fp = max_val * rate_bp;
+    if (base_fp > std::numeric_limits<uint64_t>::max() / mag)
+    {
+        return kSatFp;
+    }
+    return (base_fp * mag) / sc::kPercent;
+}
+
+static int64_t ApplyCombatRegenDelta(const CombatPoolState& pool, uint64_t amount, bool healing,
+                                     int64_t value) noexcept
+{
+    if (healing)
+    {
+        const uint64_t room = pool.max_val - pool.current;
+        const auto clamped = static_cast<int64_t>(std::min(amount, room));
+        /* Negative turn hp_change/ap_change represents healing in Battle_ApplyTurnDamage. */
+        return value - clamped;
+    }
+    const uint64_t max_drain_u = pool.current - pool.drain_floor;
+    const auto clamped = static_cast<int64_t>(std::min(amount, max_drain_u));
+    const auto max_drain = static_cast<int64_t>(max_drain_u);
+    return std::min(value + clamped, max_drain);
+}
+
 static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
 {
     if (s_options.battle_regen_percent == 0 || !IsValidCombatant(slot))
@@ -1368,12 +1450,12 @@ static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
     }
     const bool healing = s_options.battle_regen_percent > 0;
     SyncBattleRegenSign(healing ? 1 : -1);
-    const bool is_party = IsPartySlot(slot);
     const Stats* stats = BattlerStatsFor(slot);
     if (stats == nullptr)
     {
         return value;
     }
+    const bool is_party = IsPartySlot(slot);
     const CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
     uint64_t& acc = is_hp ? s_battle_hp_regen_acc[slot] : s_battle_ap_regen_acc[slot];
     if (pool.hp == 0U || pool.max_val == 0U || pool.max_val >= pool.sentinel)
@@ -1384,18 +1466,11 @@ static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
     const uint64_t rate_bp = ComputeCombatRegenRateBp(slot, is_party, is_hp, healing, *stats);
     const auto mag =
         static_cast<uint64_t>(std::abs(static_cast<int64_t>(s_options.battle_regen_percent)));
-    const uint64_t per_round_fp = (pool.max_val * rate_bp * mag) / sc::kPercent;
+    const uint64_t per_round_fp = ComputeRegenPerRoundFp(pool.max_val, rate_bp, mag);
     const uint64_t amount =
         sc::StepFixedPointPool(acc, per_round_fp, sc::kFixedPointScale, pool.current, pool.max_val,
                                healing, pool.drain_floor);
-    if (healing)
-    {
-        /* Negative turn hp_change/ap_change represents healing in Battle_ApplyTurnDamage. */
-        return value - static_cast<int64_t>(amount);
-    }
-    const int64_t next = value + static_cast<int64_t>(amount);
-    const auto max_drain = static_cast<int64_t>(pool.current - pool.drain_floor);
-    return next > max_drain ? max_drain : next;
+    return ApplyCombatRegenDelta(pool, amount, healing, value);
 }
 
 static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
@@ -1545,13 +1620,22 @@ static bool IsCharacterInBattle(u8 character_id)
     return false;
 }
 
+static int64_t ComputeBenchExpGain(int64_t last_exp, int32_t bench_pct) noexcept
+{
+    if (bench_pct <= 0 || last_exp <= 0)
+    {
+        return 0;
+    }
+    if (last_exp > std::numeric_limits<int64_t>::max() / bench_pct)
+    {
+        return sc::kSafeRewardCeiling;
+    }
+    return (last_exp * bench_pct) / sc::kPercent;
+}
+
 static void ApplyBenchExpShare()
 {
-    if (s_options.bench_exp_percent <= 0 || s_last_battle_exp <= 0)
-    {
-        return;
-    }
-    const int64_t gain = (s_last_battle_exp * s_options.bench_exp_percent) / sc::kPercent;
+    const int64_t gain = ComputeBenchExpGain(s_last_battle_exp, s_options.bench_exp_percent);
     if (gain <= 0)
     {
         return;
@@ -1582,8 +1666,10 @@ static void ApplyBenchExpShare()
 static void StepFieldPool(u16& value, u16 max_val, uint64_t& acc, uint64_t base_rate,
                           uint64_t base_flat, uint64_t mag, bool healing, uint64_t drain_floor)
 {
-    const uint64_t step_fp =
-        ((static_cast<uint64_t>(max_val) * base_rate) + base_flat) * mag / sc::kPercent;
+    const uint64_t base_fp = (static_cast<uint64_t>(max_val) * base_rate) + base_flat;
+    const uint64_t step_fp = (mag > 0U && base_fp > std::numeric_limits<uint64_t>::max() / mag)
+                                 ? (std::numeric_limits<uint64_t>::max() / sc::kPercent)
+                                 : ((base_fp * mag) / sc::kPercent);
     const uint64_t delta = sc::StepFixedPointPool(acc, step_fp, sc::kFixedPointScale, value,
                                                   max_val, healing, drain_floor);
     if (delta > 0U)
@@ -1676,6 +1762,10 @@ static void HandleFairyTickEvent(va_list context)
 {
     int tick;
     (void)context;
+    if (s_options.fairy_speed <= 0)
+    {
+        return;
+    }
     for (tick = 1; tick < s_options.fairy_speed; ++tick)
     {
         Game_UpdatePostBattleProgress();

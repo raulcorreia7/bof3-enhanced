@@ -1525,8 +1525,10 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     // rate, while the batch cap bounds the burst delivered to the audio ring.
     m_clock.SetMaxCatchupTicks(kPlanCatchupTicks);
     out.clock_plan = m_clock.Advance(dt_ns);
+    const std::uint64_t scaled =
+        static_cast<std::uint64_t>(out.clock_plan.vblanks) * static_cast<std::uint64_t>(mult);
     out.vblanks = out.clock_plan.vblanks > 0U
-                      ? std::min(out.clock_plan.vblanks * mult, kMaxBatchVBlanks)
+                      ? static_cast<unsigned>(std::min<std::uint64_t>(scaled, kMaxBatchVBlanks))
                       : 0U;
     const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
     const bool driver_vsync = IsDriverVsyncActive();

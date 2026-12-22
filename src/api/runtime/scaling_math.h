@@ -40,11 +40,16 @@ inline constexpr int kAreaScalingOver = 4;
 inline constexpr int kAreaScalingHard = 5;
 inline constexpr int kAreaScalingCustom = 6;
 inline constexpr int kAreaScalingDefault = kAreaScalingClose;
-inline constexpr int kAreaScalingOffsetMin = -999;
-inline constexpr int kAreaScalingOffsetMax = 999;
+inline constexpr int kAreaScalingOffsetMin = -1'000'000;
+inline constexpr int kAreaScalingOffsetMax = 1'000'000;
 inline constexpr int kAreaScalingOffsetDefault = -1;
 inline constexpr int kAreaScalingTargetMin = 0;
-inline constexpr int kAreaScalingTargetMax = kEnemyLevelCap;
+inline constexpr int kAreaScalingTargetMax = 1'000'000;
+
+inline constexpr int kAreaScalingOffsetUiMin = -50;
+inline constexpr int kAreaScalingOffsetUiMax = 50;
+inline constexpr int kAreaScalingTargetUiMin = 0;
+inline constexpr int kAreaScalingTargetUiMax = 999;
 
 struct ModeValue
 {
@@ -66,8 +71,10 @@ inline constexpr int kFieldStepRegenLight = 1;
 inline constexpr int kFieldStepRegenMedium = 2;
 inline constexpr int kFieldStepRegenStrong = 3;
 inline constexpr int kFieldStepRegenCustom = 4;
-inline constexpr int kFieldStepRegenPercentMin = -1000;
-inline constexpr int kFieldStepRegenPercentMax = 1000;
+inline constexpr int kFieldStepRegenPercentMin = -1'000'000;
+inline constexpr int kFieldStepRegenPercentMax = 1'000'000;
+inline constexpr int kFieldStepRegenPercentUiMin = -500;
+inline constexpr int kFieldStepRegenPercentUiMax = 500;
 
 inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenOff, 0},
@@ -76,44 +83,57 @@ inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenStrong, 200},
 }};
 
-// Lifted user-configurable setting bounds.
-inline constexpr int kCombatScalingMinPercent = -1000;
-inline constexpr int kCombatScalingMaxPercent = 1000;
+// Lifted user-configurable setting bounds (hard bounds vs ergonomic UI slider hints).
+inline constexpr int kCombatScalingMinPercent = -1'000'000;
+inline constexpr int kCombatScalingMaxPercent = 1'000'000;
+inline constexpr int kCombatScalingUiMinPercent = -500;
+inline constexpr int kCombatScalingUiMaxPercent = 500;
 inline constexpr int kCombatScalingStepPercent = 5;
 
-inline constexpr int kFastRunSpeedMinPercent = 15;
-inline constexpr int kFastRunSpeedMaxPercent = 400;
+inline constexpr int kFastRunSpeedMinPercent = 1;
+inline constexpr int kFastRunSpeedMaxPercent = 10'000;
+inline constexpr int kFastRunSpeedUiMinPercent = 15;
+inline constexpr int kFastRunSpeedUiMaxPercent = 400;
 inline constexpr int kFastRunSpeedDefaultPercent = 150;
 
-inline constexpr int kLevelingSpeedMinPercent = 10;
-inline constexpr int kLevelingSpeedMaxPercent = 10000;
+inline constexpr int kLevelingSpeedMinPercent = 0;
+inline constexpr int kLevelingSpeedMaxPercent = 1'000'000;
+inline constexpr int kLevelingSpeedUiMinPercent = 10;
+inline constexpr int kLevelingSpeedUiMaxPercent = 1000;
 inline constexpr int kLevelingSpeedStepPercent = 25;
 inline constexpr int kLevelingSpeedNeutralPercent = 100;
 inline constexpr int kLevelingSpeedDefaultPercent = 150;
 
-inline constexpr int kMinCheatMultiplier = 1;
-inline constexpr int kMaxCheatMultiplier = 1000;
-inline constexpr int kMaxFishMultiplier = 1000;
+inline constexpr int kMinCheatMultiplier = 0;
+inline constexpr int kMaxCheatMultiplier = 1'000'000;
+inline constexpr int kCheatMultiplierUiMax = 100;
+inline constexpr int kMaxFishMultiplier = 1'000'000;
+inline constexpr int kFishMultiplierUiMax = 100;
 
 inline constexpr int kEncounterRateMinPercent = 0;
-inline constexpr int kEncounterRateMaxPercent = 1000;
+inline constexpr int kEncounterRateMaxPercent = 1'000'000;
+inline constexpr int kEncounterRateUiMaxPercent = 500;
 inline constexpr int kEncounterRateStepPercent = 10;
 
 inline constexpr int kBenchExpMinPercent = 0;
-inline constexpr int kBenchExpMaxPercent = 1000;
+inline constexpr int kBenchExpMaxPercent = 1'000'000;
+inline constexpr int kBenchExpUiMaxPercent = 500;
 inline constexpr int kBenchExpStepPercent = 25;
 
 inline constexpr int kApCostPercentMin = 0;
-inline constexpr int kApCostPercentMax = 1000;
+inline constexpr int kApCostPercentMax = 1'000'000;
+inline constexpr int kApCostPercentUiMax = 500;
 inline constexpr int kApCostPercentDefault = 100;
 inline constexpr int kApCostPercentStep = 25;
 
-inline constexpr int kShopPricePercentMin = 1;
-inline constexpr int kShopPricePercentMax = 1000;
+inline constexpr int kShopPricePercentMin = 0;
+inline constexpr int kShopPricePercentMax = 1'000'000;
+inline constexpr int kShopPricePercentUiMax = 500;
 inline constexpr int kShopPricePercentStep = 5;
 
-inline constexpr int kFairySpeedMin = 1;
-inline constexpr int kFairySpeedMax = 100;
+inline constexpr int kFairySpeedMin = 0;
+inline constexpr int kFairySpeedMax = 100'000;
+inline constexpr int kFairySpeedUiMax = 100;
 
 [[nodiscard]] constexpr int AreaPresetOffset(int mode, bool& matched) noexcept
 {
@@ -208,13 +228,21 @@ inline constexpr int kFairySpeedMax = 100;
     {
         return value;
     }
-    if (multiplier <= 1)
+    if (multiplier <= 0)
     {
-        return std::min(value, ceiling);
+        return 0;
+    }
+    if (multiplier == 1)
+    {
+        return ceiling > 0 ? std::min(value, ceiling) : value;
     }
     if (ceiling > 0 && value > ceiling / multiplier)
     {
         return ceiling;
+    }
+    if (value > std::numeric_limits<std::int64_t>::max() / multiplier)
+    {
+        return ceiling > 0 ? ceiling : std::numeric_limits<std::int64_t>::max();
     }
     const std::int64_t product = value * multiplier;
     return ceiling > 0 ? std::min(product, ceiling) : product;
@@ -227,7 +255,11 @@ inline constexpr int kFairySpeedMax = 100;
     {
         return value;
     }
-    if (percent <= 0 || percent == kPercent)
+    if (percent <= 0)
+    {
+        return 0;
+    }
+    if (percent == kPercent)
     {
         return std::min(value, ceiling);
     }
@@ -408,14 +440,15 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     {
         return base_idx;
     }
-    const auto idx_pct_x2 = [base_idx](int idx) constexpr noexcept -> int
+    const auto idx_pct_x2 = [base_idx](int idx) constexpr noexcept -> std::int64_t
     {
         const int shift = idx - base_idx;
-        return shift >= 0 ? ((kPercent * 2) << shift) : ((kPercent * 2) >> (-shift));
+        constexpr std::int64_t kBaseX2 = kPercent * 2;
+        return shift >= 0 ? (kBaseX2 << shift) : (kBaseX2 >> (-shift));
     };
-    const int s = speed_pct * 2;
-    const int min_pct_x2 = idx_pct_x2(min_idx);
-    const int max_pct_x2 = idx_pct_x2(max_idx);
+    const std::int64_t s = static_cast<std::int64_t>(speed_pct) * 2;
+    const std::int64_t min_pct_x2 = idx_pct_x2(min_idx);
+    const std::int64_t max_pct_x2 = idx_pct_x2(max_idx);
     if (s <= min_pct_x2)
     {
         return min_idx;
@@ -425,7 +458,7 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
         return max_idx;
     }
     int lo_idx = min_idx;
-    int lo_x2 = min_pct_x2;
+    std::int64_t lo_x2 = min_pct_x2;
     while (lo_idx + 1 < max_idx && lo_x2 * 2 <= s)
     {
         ++lo_idx;
@@ -436,12 +469,13 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     {
         return lo_idx;
     }
-    accum += 2 * (s - lo_x2);
-    if (accum >= s)
+    const std::int64_t next_acc = static_cast<std::int64_t>(accum) + (2 * (s - lo_x2));
+    if (next_acc >= s)
     {
-        accum -= s;
+        accum = static_cast<int>(next_acc - s);
         return hi_idx;
     }
+    accum = static_cast<int>(next_acc);
     return lo_idx;
 }
 

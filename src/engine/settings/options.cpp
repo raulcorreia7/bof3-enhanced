@@ -250,8 +250,8 @@ constexpr OptionSpec kOptionSpecs[] = {
          }
      }},
     {"--turbo", "", "--turbo N", "Developer",
-     "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla", 1,
-     [](Options& o, std::span<const char* const> a)
+     "Step N VBlanks per tick (1..10000) with the sound sped up to match; ignored with --vanilla",
+     1, [](Options& o, std::span<const char* const> a)
      { ParseOptionInt(o, "--turbo", a[0], 0U, kMaxFastForwardSpeed, o.turbo); }},
     {"--frames", "", "--frames N", "Developer", "Stop after N VBlanks (default: run until closed)",
      1,

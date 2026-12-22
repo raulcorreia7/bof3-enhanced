@@ -303,7 +303,7 @@ static void FinishInstantMessage()
 
 void ApplyMessageSpeed(int multiplier)
 {
-    const int instant = multiplier == 0;
+    const int instant = multiplier <= 0;
     if (!instant && s_instant_message_active)
     {
         g_UIMessageState.flags &= (u16)~FRONTEND_FLAG_ADVANCE_REQUEST;
@@ -323,7 +323,8 @@ void ApplyMessageSpeed(int multiplier)
     {
         return;
     }
-    StepMessageReveal(instant ? kFastStoryMaxScriptSteps : multiplier - 1, instant);
+    const int steps = std::min(multiplier - 1, static_cast<int>(kFastStoryMaxScriptSteps));
+    StepMessageReveal(instant ? kFastStoryMaxScriptSteps : steps, instant);
     if (instant)
     {
         FinishInstantMessage();

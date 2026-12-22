@@ -115,6 +115,7 @@ RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
         .uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage),
         .magic_int_boost = static_cast<std::uint8_t>(frame.magic_int_boost),
         .desert_compass = static_cast<std::uint8_t>(frame.desert_compass),
+        .explicit_zeros = 1U,
         .level_lock = frame.level_lock,
     };
 }
