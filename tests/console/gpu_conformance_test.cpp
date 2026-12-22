@@ -99,7 +99,9 @@ int main()
 
   #include "base/cpu.h"
   #include "base/math.h"
-  #include "platform/video/mpeg1.h"
+  #if defined(ENGINE_MOD_STORE_HTTP)
+    #include "platform/video/mpeg1.h"
+  #endif
   #include "platform/video/render_overrides.h"
   #include "platform/video/sdl/internal.h"
   #include "platform/video/tex_upscale.h"
@@ -7724,7 +7726,11 @@ void TestRuntimeSimdParity()
         }
         core::SetCPUFeatures(tier.features);
         CHECK(std::strcmp(platform::gfx::detail::ActiveVRAMSimdName(), tier.vram_name) == 0);
+  #if defined(ENGINE_MOD_STORE_HTTP)
         CHECK(std::strcmp(platform::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
+  #else
+        (void)tier.yuv_name;
+  #endif
         CHECK(std::strcmp(platform::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
 
         // 1. Exhaustive VRAM RGB5551 <-> RGBA8888 parity (all 65536 words + edges + misaligned).
@@ -7758,6 +7764,7 @@ void TestRuntimeSimdParity()
             CHECK(s2 == r2);
         }
 
+  #if defined(ENGINE_MOD_STORE_HTTP)
         // 2. MPEG-1 BT.601 YCbCr 4:2:0 -> RGBA8888 parity across edge widths and extremes.
         std::uint32_t rng = 0x12345678U;
         auto next_byte = [&]() -> std::uint8_t
@@ -7793,6 +7800,7 @@ void TestRuntimeSimdParity()
                                                  w, h, simd.data(), dst_stride);
             CHECK(simd == ref);
         }
+  #endif
 
         // 3. DecodePsxRegionToRgba parity across 4bpp/8bpp/16bpp, alignment, wrapping, and v==0.
         for (int bpp : {0, 1, 2})
