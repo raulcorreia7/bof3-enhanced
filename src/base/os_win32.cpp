@@ -371,7 +371,7 @@ namespace detail
 {
 unsigned long ProcessIDForNames() noexcept
 {
-    return static_cast<unsigned long>(GetCurrentProcessID());
+    return static_cast<unsigned long>(GetCurrentProcessId());
 }
 
 void MarkExecutable(const std::filesystem::path& /*path*/) noexcept {}
