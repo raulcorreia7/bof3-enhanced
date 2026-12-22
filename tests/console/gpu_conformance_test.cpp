@@ -5691,11 +5691,55 @@ void TestTransitionShaderPersistence()
     platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
+void TestNightSpellLightingSmoothness()
+{
+    const FieldEnvironment prev_env = s_field_environment;
+    BeginCanvas(2U);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    s_field_environment = MakeFieldEnv(SceneOutdoorBattle, 1U);
+    platform::SetSceneLighting(2, 0);
+    platform::FieldEffects fx{};
+    fx.weather = 2;
+    fx.day_night_cycle = 4;
+    platform::SetFieldEffects(fx);
+
+    auto* spell = AllocPrim<POLY_G4>();
+    SetPolyG4(spell);
+    SetSemiTrans(spell, 1);
+    setRGB0(spell, 0, 0, 0);
+    setRGB1(spell, 255, 255, 255);
+    setRGB2(spell, 64, 64, 64);
+    setRGB3(spell, 255, 255, 255);
+    setXY4(spell, 20, 40, 100, 40, 20, 120, 100, 120);
+    DrawLightScene(false, 100, 0, {}, {spell, GetTPage(0, 1, 320, 256)});
+    const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    auto luma_at = [&image](int x, int y)
+    {
+        const auto off = GridIdx(x, y, kSwapBufferWidth) * 3U;
+        return (2126 * static_cast<int>(image.at(off))) +
+               (7152 * static_cast<int>(image.at(off + 1U))) +
+               (722 * static_cast<int>(image.at(off + 2U)));
+    };
+    const int outside_luma = luma_at(16, 60);
+    const int skirt_luma = luma_at(22, 60);
+    const int core_luma = luma_at(94, 80);
+    // Faint translucent skirt must blend smoothly with night ground without a harsh daytime box.
+    CHECK(std::abs(skirt_luma - outside_luma) < 350000);
+    // Bright spell core must stay vividly brighter than the night-darkened ground.
+    CHECK(core_luma > outside_luma + 800000);
+
+    platform::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+    s_field_environment = prev_env;
+}
+
 void TestSceneLighting()
 {
     TestRadianceCascades();
     TestEffectLighting();
     TestSpellLighting();
+    TestNightSpellLightingSmoothness();
     TestSpriteLightResponse();
     TestSoftShadows();
     TestPausedShadows();

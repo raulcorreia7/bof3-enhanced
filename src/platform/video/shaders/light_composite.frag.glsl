@@ -331,7 +331,8 @@ void main()
     if (hdrActive && any(greaterThan(material.rgb, vec3(0.02))))
     {
         float emGain = max(hdrShadowParams.w, 0.0);
-        vec3 emBoost = srgbToLinear(material.rgb) * emGain * (hdrHeadroom - 1.0) * 0.45;
+        float hdrGlowGate = smoothstep(0.25, 0.80, maxBase);
+        vec3 emBoost = srgbToLinear(material.rgb) * emGain * (hdrHeadroom - 1.0) * 0.45 * hdrGlowGate;
         litLin = min(litLin + emBoost, vec3(hdrHeadroom));
     }
 
