@@ -6,6 +6,17 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed battle behind-occluder reveal (`display.battle_occlusion_reveal`) producing corrupted output
+  or false positives in `silhouette` and `translucent` modes: refreshed `srcRect` from the active
+  post-pass source before sampling on odd display pages and scaled renders, tagged opaque battle
+  combatant primitives (including unanchored/raised models) before raised-surface checks so visible
+  combatants never trigger reveal, tracked and ensured `BattleActorMidpoint` allocation and clearing
+  for fractional/HFR motion replay, kept `LightMask`/`LightMidpoint` alive when lighting is off and
+  battle reveal is active, resolved `MoveImage` optional mask destinations after allocation, and
+  preserved HDR headroom when HDR output is active.
+
 ## [0.7.0-rc.1] - 2026-12-22
 
 ### Added

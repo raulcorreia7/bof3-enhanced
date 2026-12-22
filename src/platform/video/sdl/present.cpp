@@ -875,7 +875,11 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     int cap_h = 0;
     SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     const auto& gpu = ActiveGPU();
-    const auto page_idx = DisplayPageIndex(gpu.disp_y);
+    float motion_alpha = 0.0F;
+    const int active_page_y = gfx::detail::CanPresentFieldMotion(gpu, motion_alpha)
+                                  ? gpu.motion_state.motion.page
+                                  : gpu.disp_y;
+    const auto page_idx = DisplayPageIndex(active_page_y);
     const bool battle_reveal =
         gpu.present.BattleRevealActiveFor(gpu.present.environment[page_idx].region);
     const bool layer_or_weather =
