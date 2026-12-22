@@ -2494,7 +2494,16 @@ void TestWidescreenViewportGeometry()
     CHECK(frontend::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
     CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
     CHECK(frontend::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
-    CHECK(frontend::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 120);
+    CHECK(frontend::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 127);
+    CHECK(frontend::ResolveWidescreenExtraCols(3840, 1200, kBaseAspect) == 224);
+    CHECK(frontend::ResolveWidescreenExtraCols(3840, 1080, kBaseAspect) == 267);
+    CHECK(frontend::ResolveWidescreenExtraCols(5120, 1440, kBaseAspect) == 267);
+    CHECK(frontend::ResolveWidescreenExtraCols(3840, 960, kBaseAspect) == 320);
+    const float console_par = frontend::ConsoleDisplayAspect(256, 240, false);
+    CHECK(frontend::ResolveWidescreenExtraCols(5120, 1440, console_par) == 307);
+    CHECK(frontend::ResolveWidescreenExtraCols(3840, 960, console_par) == 365);
+    CHECK(frontend::ResolveWidescreenExtraCols(6000, 1000, kBaseAspect) ==
+          psx::kMaxWidescreenExtraCols);
     CHECK(frontend::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
     CHECK(frontend::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
     CHECK(frontend::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
@@ -6428,7 +6437,9 @@ void TestWidescreenRenderGuardAndOverscanShake()
     BeginCanvas(1U);
     frontend::KeepWidescreenOverscan(true);
     frontend::SetWidescreenExtraCols(kMaxExtra);
+    CHECK(psx::kWidescreenRenderGuardCols == 48);
     CHECK(psx::WidescreenHostExtraCols() == psx::kMaxWidescreenRenderExtraCols);
+    CHECK(psx::kMaxWidescreenRenderExtraCols == psx::kMaxWidescreenExtraCols + 48);
     frontend::MarkWidescreenWorld(VSyncCount());
     DISPENV disp{};
     SetDefDispEnv(&disp, 0, 0, 320, kHeight);
@@ -6449,7 +6460,9 @@ void TestWidescreenRenderGuardAndOverscanShake()
     if (cw == kPresentedW && ch == kHeight && !cropped.empty())
     {
         const auto edge = SampleRgbPixel(cropped, cw, 0, 120);
+        const auto right_edge = SampleRgbPixel(cropped, cw, cw - 1, 120);
         CHECK(edge[1] > 200U && edge[0] < 32U && edge[2] < 32U);
+        CHECK(right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U);
     }
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
     frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
@@ -6463,6 +6476,39 @@ void TestWidescreenRenderGuardAndOverscanShake()
         CHECK(left_guard[0] > 200U && left_guard[1] < 32U && left_guard[2] < 32U);
         CHECK(interior[1] > 200U && interior[0] < 32U && interior[2] < 32U);
     }
+    // Verify 32:9 Odyssey G9 (267 extra cols/side) and full 4:1+ width tiles (>1024 cols) render
+    // without width-mask wrap or span culling.
+    constexpr int kExtra32x9 = 267;
+    frontend::KeepWidescreenOverscan(false);
+    frontend::SetWidescreenExtraCols(kExtra32x9);
+    CHECK(psx::WidescreenHostExtraCols() == kExtra32x9 + psx::kWidescreenRenderGuardCols);
+    constexpr int kW32x9 = 320 + (2 * kExtra32x9);
+    EmitSolidTile(-kExtra32x9, 0, kW32x9, kHeight, 0U, 180U, 220U);
+    DrawSync(0);
+    const auto wide_32x9 = CaptureFrameVec(cw, ch);
+    CHECK(cw == kW32x9 && ch == kHeight && !wide_32x9.empty());
+    if (cw == kW32x9 && ch == kHeight && !wide_32x9.empty())
+    {
+        const auto left_px = SampleRgbPixel(wide_32x9, cw, 0, 120);
+        const auto right_px = SampleRgbPixel(wide_32x9, cw, cw - 1, 120);
+        CHECK(left_px[1] > 140U && left_px[2] > 180U && left_px[0] < 32U);
+        CHECK(right_px[1] > 140U && right_px[2] > 180U && right_px[0] < 32U);
+    }
+
+    // Verify battle-region overscan + menu backdrop tiling cover left and right 32:9 wings.
+    constexpr int kMaxRenderW = 320 + (2 * psx::kMaxWidescreenRenderExtraCols);
+    frontend::SetWidescreenExtraCols(kMaxExtra);
+    EmitSolidTile(-psx::kMaxWidescreenRenderExtraCols, 0, kMaxRenderW, kHeight, 30U, 200U, 90U);
+    DrawSync(0);
+    const auto full_max = CaptureFrameVec(cw, ch);
+    CHECK(cw == kPresentedW && ch == kHeight && !full_max.empty());
+    if (cw == kPresentedW && ch == kHeight && !full_max.empty())
+    {
+        const auto l = SampleRgbPixel(full_max, cw, 0, 120);
+        const auto r = SampleRgbPixel(full_max, cw, cw - 1, 120);
+        CHECK(l[1] > 160U && r[1] > 160U);
+    }
+
     frontend::SetScreenShakeOffset(0.0F, 0.0F);
     frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
     frontend::SetWidescreenExtraCols(0);
@@ -6872,6 +6918,195 @@ void TestRenderOverridesAndCompanionPbr()
     frontend::SetSceneLighting(0, 0);
 }
 
+std::uint64_t TestBattleOwnerLookup(const void* packet, const std::int16_t** anchor)
+{
+    static const std::int16_t kPartyAnchor[2] = {120, 140};
+    static const std::int16_t kEnemyAnchor[2] = {200, 140};
+    const auto* tag = static_cast<const std::uint32_t*>(packet);
+    if (tag == nullptr)
+    {
+        return 0U;
+    }
+    const auto code = static_cast<std::uint8_t>((tag[0] >> 24U) & 0xFFU);
+    if (code == 0x2CU)
+    {
+        const auto x0 = static_cast<std::int16_t>(tag[1] & 0xFFFFU);
+        if (x0 < 160)
+        {
+            *anchor = kPartyAnchor;
+            return 1ULL << 32U;
+        }
+        *anchor = kEnemyAnchor;
+        return 2ULL << 32U;
+    }
+    if (code == 0x28U)
+    {
+        return 3ULL << 32U;
+    }
+    return 0U;
+}
+
+bool TestBattleRaisedSurface(std::uint64_t name)
+{
+    return (name >> 32U) == 3ULL;
+}
+
+std::uint8_t TestBattleRole(std::uint64_t name)
+{
+    const auto key = name >> 32U;
+    if (key == 1ULL)
+    {
+        return 1U;
+    }
+    if (key == 2ULL)
+    {
+        return 2U;
+    }
+    return 0U;
+}
+
+void EmitBattleTexturedQuadToOt(OT_TYPE* ot, std::int16_t x, std::int16_t y, std::int16_t w,
+                                std::int16_t h, std::uint16_t clut, std::uint16_t tpage)
+{
+    POLY_FT4* q = AllocPrim<POLY_FT4>();
+    setPolyFT4(q);
+    q->r0 = 128;
+    q->g0 = 128;
+    q->b0 = 128;
+    q->tpage = tpage;
+    q->clut = clut;
+    q->x0 = x;
+    q->y0 = y;
+    q->x1 = static_cast<std::int16_t>(x + w);
+    q->y1 = y;
+    q->x2 = x;
+    q->y2 = static_cast<std::int16_t>(y + h);
+    q->x3 = static_cast<std::int16_t>(x + w);
+    q->y3 = static_cast<std::int16_t>(y + h);
+    q->u0 = 0;
+    q->v0 = 0;
+    q->u1 = 8;
+    q->v1 = 0;
+    q->u2 = 0;
+    q->v2 = 8;
+    q->u3 = 8;
+    q->v3 = 8;
+    AddPrim(ot, q);
+}
+
+void EmitBattleFlatQuadToOt(OT_TYPE* ot, int x0, int x1, int y0, int y1, std::uint8_t r,
+                            std::uint8_t g, std::uint8_t b)
+{
+    auto* q = AllocPrim<POLY_F4>();
+    SetPolyF4(q);
+    setRGB0(q, r, g, b);
+    setXY4(q, static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y1),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y1));
+    AddPrim(ot, q);
+}
+
+void TestBattleOcclusionRevealAndOverdraw()
+{
+    BeginCanvas(1U);
+    frontend::SetSceneLighting(0, 0);
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    const std::uint16_t tpage = getTPage(0, 0, 320, 0);
+
+    const FieldEnvironment prev_env = s_field_environment;
+    psx::SetPrimitiveOwner(&TestBattleOwnerLookup,
+                           {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
+    s_field_environment = MakeFieldEnv(SceneBattle, 1U);
+
+    auto render_mode = [&](frontend::BattleOcclusionMode mode)
+    {
+        frontend::SetBattleOcclusionReveal(mode);
+        DISPENV disp{};
+        SetDefDispEnv(&disp, 0, 0, 320, 240);
+        PutDispEnv(&disp);
+        DRAWENV draw{};
+        SetDefDrawEnv(&draw, 0, 0, 320, 240);
+        draw.isbg = 1;
+        PutDrawEnv(&draw);
+        SetDispMask(1);
+
+        std::array<std::uint64_t, 2> layers{};
+        ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+        // ClearOTagR / AddPrim is LIFO per slot; overlay goes in layers[0] (drawn last).
+        EmitBattleFlatQuadToOt(&layers[0], 96, 220, 130, 146, 20, 40, 120);
+        EmitBattleFlatQuadToOt(&layers[1], 118, 200, 90, 150, 80, 80, 80);
+        EmitBattleTexturedQuadToOt(&layers[1], 180, 100, 36, 40, clut, tpage);
+        EmitBattleTexturedQuadToOt(&layers[1], 100, 100, 36, 40, clut, tpage);
+        EmitBattleFlatQuadToOt(&layers[1], 0, 320, 0, 240, 0, 0, 0);
+        psx::SetOrderingTableWorldEnd(
+            [](const void* root, FieldEnvironment* field) -> const void*
+            {
+                *field = s_field_environment;
+                return static_cast<const OT_TYPE*>(root) - 1;
+            });
+        DrawOTag(&layers[1]);
+        psx::SetOrderingTableWorldEnd(nullptr);
+        DrawSync(0);
+        return CapturePresentVec(320, 240);
+    };
+
+    const auto off_frame = render_mode(frontend::BattleOcclusionMode::Off);
+    std::vector<std::uint8_t> vram_off;
+    std::vector<std::uint8_t> gpu_off;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
+    const auto sil_frame = render_mode(frontend::BattleOcclusionMode::Silhouette);
+    const auto trn_frame = render_mode(frontend::BattleOcclusionMode::Translucent);
+    std::vector<std::uint8_t> vram_sil;
+    std::vector<std::uint8_t> gpu_sil;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_sil, gpu_sil));
+    CHECK(vram_sil == vram_off);
+    CHECK(gpu_sil == gpu_off);
+
+    auto px_diff =
+        [](const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, int x, int y)
+    {
+        const auto off = GridIdx(x, y, 320) * 3U;
+        return a[off] != b[off] || a[off + 1] != b[off + 1] || a[off + 2] != b[off + 2];
+    };
+    // Occluded party (126, 112) and occluded enemy (190, 112) both reveal in Silhouette &
+    // Translucent.
+    CHECK(px_diff(off_frame, sil_frame, 126, 112));
+    CHECK(px_diff(off_frame, sil_frame, 190, 112));
+    CHECK(px_diff(off_frame, trn_frame, 126, 112));
+    CHECK(px_diff(off_frame, trn_frame, 190, 112));
+    CHECK(sil_frame != trn_frame);
+    // Visible party (106, 112) and UI overlay (126, 138) remain identical.
+    CHECK(!px_diff(off_frame, sil_frame, 106, 112));
+    CHECK(!px_diff(off_frame, sil_frame, 126, 138));
+    CHECK(!px_diff(off_frame, trn_frame, 126, 138));
+    // Party tint is cooler (higher B-R delta) than enemy tint.
+    auto b_minus_r = [](const std::vector<std::uint8_t>& f, int x, int y)
+    {
+        const auto off = GridIdx(x, y, 320) * 3U;
+        return static_cast<int>(f[off + 2]) - static_cast<int>(f[off]);
+    };
+    CHECK(b_minus_r(sil_frame, 126, 112) > b_minus_r(sil_frame, 190, 112));
+
+    // Verify expanded 48-px guardband calculation without breaking 4:3/software.
+    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(0, false, false) == 0);
+    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(53, false, false) ==
+          53 + psx::kWidescreenRenderGuardCols);
+    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(120, false, false) ==
+          120 + psx::kWidescreenRenderGuardCols);
+    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(120, true, false) ==
+          psx::kMaxWidescreenRenderExtraCols);
+    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(
+              psx::kMaxWidescreenExtraCols, false, false) == psx::kMaxWidescreenRenderExtraCols);
+    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(120, true, true) == 0);
+
+    psx::SetPrimitiveOwner(nullptr, {});
+    s_field_environment = prev_env;
+    frontend::SetBattleOcclusionReveal(frontend::BattleOcclusionMode::Silhouette);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -6912,6 +7147,7 @@ int RunGpuConformanceTest()
     TestGpuComputeUpscalersMatchCpu();
     TestGpuBusyCounters();
     TestRenderOverridesAndCompanionPbr();
+    TestBattleOcclusionRevealAndOverdraw();
     TestPresentationPipeline();
     frontend::ShutdownPlatform();
 

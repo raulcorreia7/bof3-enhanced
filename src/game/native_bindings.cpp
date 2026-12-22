@@ -1339,6 +1339,30 @@ extern "C"
                role == kFieldSurfaceSouthWall;
     }
 
+    uint8_t BattleCombatantRole(uint64_t name)
+    {
+        if (g_GameMode != GAME_MODE_BATTLE || name == 0U)
+        {
+            return 0U;
+        }
+        const auto addr = static_cast<uint32_t>(name >> kFieldOwnerNameShift);
+        const uint32_t party_begin = PSX_GUEST_ADDR(&g_Game.members[0]);
+        const uint32_t party_end =
+            party_begin + (sizeof(g_Game.members[0]) * BATTLE_PARTY_CHARACTERS_COUNT);
+        if (addr >= party_begin && addr < party_end)
+        {
+            return 1U;
+        }
+        const uint32_t enemy_begin = PSX_GUEST_ADDR(&g_BattleEnemyBattlers[0]);
+        const uint32_t enemy_end =
+            enemy_begin + (sizeof(g_BattleEnemyBattlers[0]) * BATTLE_ENEMY_SLOT_COUNT);
+        if (addr >= enemy_begin && addr < enemy_end)
+        {
+            return 2U;
+        }
+        return 0U;
+    }
+
     uint64_t FieldOwnerLookup(const void* packet, const int16_t** anchor)
     {
         const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));

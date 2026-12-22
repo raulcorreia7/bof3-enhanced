@@ -28,6 +28,8 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("psx.vert.glsl", "kPsxVertSpv", ()),
     ("psx.frag.glsl", "kPsxFragSpv", ()),
     ("light_mask.frag.glsl", "kLightMaskSpv", ()),
+    ("battle_actor.frag.glsl", "kBattleActorSpv", ()),
+    ("battle_reveal.frag.glsl", "kBattleRevealSpv", ()),
     ("material_normal.frag.glsl", "kMaterialNormalSpv", ()),
     ("field_effects.frag.glsl", "kFieldEffectsSpv", ()),
     ("light_scene.frag.glsl", "kLightSceneSpv", ()),

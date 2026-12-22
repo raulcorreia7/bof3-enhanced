@@ -1867,6 +1867,8 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
     frontend::SetMotionInterpolationMode(settings.motion_interpolation);
     frontend::SetGlowColors(settings.glow_colors);
     frontend::SetTextureFilter(settings.tex_3d_filter);
+    frontend::SetBattleOcclusionReveal(
+        static_cast<frontend::BattleOcclusionMode>(settings.battle_occlusion_reveal));
     frontend::SetTexturePolicy(settings.texture_policy);
     frontend::SetDitherMode(settings.dither_mode);
     frontend::SetColor24Bit(settings.color_24bit);

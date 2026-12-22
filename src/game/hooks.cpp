@@ -1177,6 +1177,26 @@ extern "C"
         return psx::kRetailViewportWidth + psx::WidescreenHostExtraCols();
     }
 
+    int Port_RingInset(int inset)
+    {
+        if (s_hooks.vanilla)
+        {
+            return inset;
+        }
+        const int margin = psx::WidescreenHostExtraCols();
+        if (margin <= 0)
+        {
+            // Expand the 4:3 terrain ring slightly so diagonal yaw and pitch rotations do not
+            // clip corner cells; original g_AreaRingInset still drives plume RNG.
+            constexpr int kRotationRingGuardCells = 2;
+            return inset > kRotationRingGuardCells ? inset - kRotationRingGuardCells : 0;
+        }
+        constexpr int kRingOverdrawMarginPx = 64;
+        constexpr int kPixelsPerCell = 20;
+        const int cells = (margin + kRingOverdrawMarginPx + (kPixelsPerCell - 1)) / kPixelsPerCell;
+        return inset > cells ? inset - cells : 0;
+    }
+
     int Port_PlayLogoMovie(void)
     {
         return machine::Machine::PlayLogoMovie() ? 1 : 0;

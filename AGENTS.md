@@ -23,6 +23,12 @@
   [docs/mod-api.md](docs/mod-api.md), and [docs/packs.md](docs/packs.md). Keep
   `src/features/mods/script/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
   `src/app/enhanced/session_loop.cpp`).
+- For battle behind-occluder reveal (`display.battle_occlusion_reveal`), super-ultrawide (32:9 /
+  32:10 / up to 4:1, `kMaxWidescreenExtraCols = 368`), and the 48-px widescreen/rotation overdraw
+  guardband (`kWidescreenRenderGuardCols`, `Port_RingInset`), start at
+  [src/platform/video/shaders/battle_reveal.frag.glsl](src/platform/video/shaders/battle_reveal.frag.glsl),
+  [src/console/gpu/video.h](src/console/gpu/video.h), and
+  [src/game/hooks.cpp](src/game/hooks.cpp).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
   [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, decomposition, and
   language/ABI boundary standards.
