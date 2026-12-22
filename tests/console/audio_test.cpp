@@ -5,6 +5,7 @@
 
 #include "../test_util.h"
 #include "base/bits.h"
+#include "base/cpu.h"
 #include "base/math.h"
 
 #include <algorithm>
@@ -284,6 +285,7 @@ void TestSpuReverbWrapAndSnapshot()
 }
 
 void TestSpuReverbDifferentialBitExact();
+void TestSpuReverbSimdKernelParity();
 void TestSpuReverbStudioHdMode();
 
 void TestSpuMusicSfxBusSeparation()
@@ -1815,6 +1817,68 @@ void TestSpuReverbDifferentialBitExact()
     CHECK(opt_buf == ref_buf);
 }
 
+void TestSpuReverbSimdKernelParity()
+{
+    const ReverbSimdKernel active = ActiveReverbSimdKernel();
+    CHECK(IsReverbSimdKernelSupported(active));
+    const std::array<ReverbSimdKernel, 5> kKernels = {
+        ReverbSimdKernel::Auto, ReverbSimdKernel::Scalar, ReverbSimdKernel::Sse2,
+        ReverbSimdKernel::Avx2, ReverbSimdKernel::Neon,
+    };
+
+    const auto check_window = [&](const std::array<std::int16_t, 20>& win)
+    {
+        const std::int32_t expected = ReverbFirDot20ForTest(win.data(), ReverbSimdKernel::Scalar);
+        for (const ReverbSimdKernel kernel : kKernels)
+        {
+            if (IsReverbSimdKernelSupported(kernel))
+            {
+                CHECK(ReverbFirDot20ForTest(win.data(), kernel) == expected);
+            }
+        }
+    };
+
+    std::array<std::int16_t, 20> win{};
+    check_window(win);
+    win.fill(-32768);
+    check_window(win);
+    win.fill(32767);
+    check_window(win);
+    for (std::size_t i = 0U; i < win.size(); ++i)
+    {
+        win[i] = (i & 1U) == 0U ? std::int16_t{-32768} : std::int16_t{32767};
+    }
+    check_window(win);
+    for (std::size_t tap = 0U; tap < win.size(); ++tap)
+    {
+        win.fill(0);
+        win[tap] = -32768;
+        check_window(win);
+        win[tap] = 32767;
+        check_window(win);
+    }
+
+    std::uint32_t x = 0x51A7C3D9U;
+    for (int iter = 0; iter < 4096; ++iter)
+    {
+        for (std::int16_t& s : win)
+        {
+            x ^= x << 13U;
+            x ^= x >> 17U;
+            x ^= x << 5U;
+            s = static_cast<std::int16_t>(x & 0xFFFFU);
+        }
+        check_window(win);
+    }
+
+    // Verify dynamic CpuFeatures updates invalidate the cached dispatch selection cleanly.
+    const core::CpuFeatureSet saved = core::CpuFeatures();
+    core::SetCpuFeatures({});
+    CHECK(ActiveReverbSimdKernel() == ReverbSimdKernel::Scalar);
+    core::SetCpuFeatures(saved);
+    CHECK(ActiveReverbSimdKernel() == active);
+}
+
 void TestSpuReverbStudioHdMode()
 {
     auto spu_owner = test_util::MakeOnHeap<Spu>();
@@ -1873,6 +1937,7 @@ int RunAudioTest()
     TestSpuReverbWrapAndSnapshot();
     TestSpuReverbFirNoQuietBias();
     TestSpuReverbDifferentialBitExact();
+    TestSpuReverbSimdKernelParity();
     TestSpuReverbStudioHdMode();
     TestSpuMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();

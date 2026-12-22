@@ -33,6 +33,15 @@ enum class ReverbQuality : std::uint8_t
     StudioHd = 1,
 };
 
+enum class ReverbSimdKernel : std::uint8_t
+{
+    Auto = 0,
+    Scalar = 1,
+    Sse2 = 2,
+    Avx2 = 3,
+    Neon = 4,
+};
+
 struct VolumeSweep
 {
     std::int16_t current = 0;
@@ -160,14 +169,30 @@ private:
     void AdvanceDormantReverb(int block, const ReverbBlockParams& rp) noexcept;
     [[nodiscard]] bool TrySkipDormantReverb(std::int32_t* out_l, std::int32_t* out_r, int block,
                                             const ReverbBlockParams& rp, bool in_zero) noexcept;
-    template <bool WriteEnabled, bool ZeroInput>
+    template <bool WriteEnabled, bool ZeroInput, auto FirFn>
     std::int32_t ReverbProcessChunk(std::size_t pairs, const std::int16_t* in_l,
                                     const std::int16_t* in_r, std::int32_t* out_l,
                                     std::int32_t* out_r, const ReverbBlockParams& rp) noexcept;
     template <bool WriteEnabled, bool ZeroInput>
-    int ReverbProcessPairs(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
-                           std::int32_t* out_r, int pos, int block,
-                           const ReverbBlockParams& rp) noexcept;
+    int ReverbProcessPairsScalar(const std::int16_t* in_l, const std::int16_t* in_r,
+                                 std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
+                                 const ReverbBlockParams& rp) noexcept;
+    template <bool WriteEnabled, bool ZeroInput>
+    int ReverbProcessPairsSse2(const std::int16_t* in_l, const std::int16_t* in_r,
+                               std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
+                               const ReverbBlockParams& rp) noexcept;
+    template <bool WriteEnabled, bool ZeroInput>
+    int ReverbProcessPairsAvx2(const std::int16_t* in_l, const std::int16_t* in_r,
+                               std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
+                               const ReverbBlockParams& rp) noexcept;
+    template <bool WriteEnabled, bool ZeroInput>
+    int ReverbProcessPairsNeon(const std::int16_t* in_l, const std::int16_t* in_r,
+                               std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
+                               const ReverbBlockParams& rp) noexcept;
+    using ReverbPairsFn = int (Spu::*)(const std::int16_t*, const std::int16_t*, std::int32_t*,
+                                       std::int32_t*, int, int, const ReverbBlockParams&) noexcept;
+    [[nodiscard]] static const std::array<ReverbPairsFn, 4>&
+    GetReverbPairsTable(ReverbSimdKernel kernel) noexcept;
     void ReverbProcessHardware(const std::int16_t* in_l, const std::int16_t* in_r,
                                std::int32_t* out_l, std::int32_t* out_r, int block,
                                const ReverbBlockParams& rp);
@@ -255,6 +280,10 @@ private:
 using SpuDrainFn = void (*)() noexcept;
 
 Spu& GlobalSpu();
+[[nodiscard]] ReverbSimdKernel ActiveReverbSimdKernel() noexcept;
+[[nodiscard]] bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept;
+[[nodiscard]] std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples,
+                                                 ReverbSimdKernel kernel) noexcept;
 void SetSpuWorkerDrainFn(SpuDrainFn fn) noexcept;
 void DrainSpuWorker() noexcept;
 void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user = nullptr);

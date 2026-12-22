@@ -7,6 +7,7 @@
 #include "console/spu/audio.h"
 
 #include "base/bits.h"
+#include "base/cpu.h"
 #include "base/endian.h"
 #include "base/math.h"
 #include "base/memory.h"
@@ -25,9 +26,18 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+  #define REVERB_ARCH_X86 1
   #include <immintrin.h>
-#elif defined(__ARM_NEON)
+  #if defined(__GNUC__) || defined(__clang__)
+    #define REVERB_TARGET_SSE2 __attribute__((target("sse2")))
+    #define REVERB_TARGET_AVX2 __attribute__((target("avx2")))
+  #else
+    #define REVERB_TARGET_SSE2
+    #define REVERB_TARGET_AVX2
+  #endif
+#elif defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+  #define REVERB_ARCH_ARM 1
   #include <arm_neon.h>
 #endif
 
@@ -303,9 +313,22 @@ inline void StoreRamLeS16Ptr(std::uint8_t* ptr, std::int32_t value) noexcept
     }
 }
 
-[[nodiscard]] inline std::int32_t ReverbFirDot20(const std::int16_t* samples) noexcept
+[[nodiscard]] inline std::int32_t ReverbFirDot20Scalar(const std::int16_t* samples) noexcept
 {
-#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+    std::int32_t acc = 0;
+    for (int i = 0; i < kReverbHalfTaps; ++i)
+    {
+        acc += static_cast<std::int32_t>(kReverbFirTaps20[static_cast<std::size_t>(i)]) *
+               (static_cast<std::int32_t>(samples[i]) +
+                static_cast<std::int32_t>(samples[kReverbUpTaps - 1 - i]));
+    }
+    return acc;
+}
+
+#if defined(REVERB_ARCH_X86)
+[[nodiscard]] REVERB_TARGET_SSE2 inline std::int32_t
+ReverbFirDot20Sse2(const std::int16_t* samples) noexcept
+{
     constexpr std::size_t kVecHalf = 8U;
     constexpr std::size_t kVecTail = 16U;
     constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
@@ -323,7 +346,30 @@ inline void StoreRamLeS16Ptr(std::uint8_t* ptr, std::int32_t value) noexcept
     acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
     acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
     return _mm_cvtsi128_si32(acc);
-#elif defined(__ARM_NEON)
+}
+
+[[nodiscard]] REVERB_TARGET_AVX2 inline std::int32_t
+ReverbFirDot20Avx2(const std::int16_t* samples) noexcept
+{
+    constexpr std::size_t kVecTail = 16U;
+    constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
+    constexpr int kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
+    const __m256i s01 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(samples));
+    const __m256i t01 =
+        _mm256_load_si256(reinterpret_cast<const __m256i*>(kReverbFirTaps20.data()));
+    const __m256i prod = _mm256_madd_epi16(s01, t01);
+    __m128i acc = _mm_add_epi32(_mm256_castsi256_si128(prod), _mm256_extracti128_si256(prod, 1));
+    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
+    const __m128i t2 =
+        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
+    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
+    return _mm_cvtsi128_si32(acc);
+}
+#elif defined(REVERB_ARCH_ARM)
+[[nodiscard]] inline std::int32_t ReverbFirDot20Neon(const std::int16_t* samples) noexcept
+{
     constexpr std::size_t kVecHalf = 8U;
     constexpr std::size_t kVecTail = 16U;
     const int16x8_t s0 = vld1q_s16(samples);
@@ -337,22 +383,62 @@ inline void StoreRamLeS16Ptr(std::uint8_t* ptr, std::int32_t value) noexcept
     acc = vmlal_s16(acc, vget_low_s16(s1), vget_low_s16(t1));
     acc = vmlal_s16(acc, vget_high_s16(s1), vget_high_s16(t1));
     acc = vmlal_s16(acc, s2, t2);
-  #if defined(__aarch64__)
+  #if defined(__aarch64__) || defined(_M_ARM64)
     return vaddvq_s32(acc);
   #else
     const int32x2_t pair = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
     return vget_lane_s32(vpadd_s32(pair, pair), 0);
   #endif
-#else
-    std::int32_t acc = 0;
-    for (int i = 0; i < kReverbHalfTaps; ++i)
-    {
-        acc += static_cast<std::int32_t>(kReverbFirTaps20[static_cast<std::size_t>(i)]) *
-               (static_cast<std::int32_t>(samples[i]) +
-                static_cast<std::int32_t>(samples[kReverbUpTaps - 1 - i]));
-    }
-    return acc;
+}
 #endif
+
+[[nodiscard]] inline ReverbSimdKernel SelectReverbSimdKernel() noexcept
+{
+    const core::CpuFeatureSet& cpu = core::CpuFeatures();
+#if defined(REVERB_ARCH_X86)
+    if (cpu.avx2)
+    {
+        return ReverbSimdKernel::Avx2;
+    }
+    if (cpu.sse2)
+    {
+        return ReverbSimdKernel::Sse2;
+    }
+#elif defined(REVERB_ARCH_ARM)
+    if (cpu.neon)
+    {
+        return ReverbSimdKernel::Neon;
+    }
+#endif
+    (void)cpu;
+    return ReverbSimdKernel::Scalar;
+}
+
+using ReverbFirDot20Fn = std::int32_t (*)(const std::int16_t*) noexcept;
+
+[[nodiscard]] inline ReverbFirDot20Fn GetReverbFirKernel(ReverbSimdKernel kernel) noexcept
+{
+    switch (kernel)
+    {
+#if defined(REVERB_ARCH_X86)
+    case ReverbSimdKernel::Avx2:
+        return &ReverbFirDot20Avx2;
+    case ReverbSimdKernel::Sse2:
+        return &ReverbFirDot20Sse2;
+#elif defined(REVERB_ARCH_ARM)
+    case ReverbSimdKernel::Neon:
+        return &ReverbFirDot20Neon;
+#endif
+    case ReverbSimdKernel::Scalar:
+    case ReverbSimdKernel::Auto:
+    default:
+        return &ReverbFirDot20Scalar;
+    }
+}
+
+[[nodiscard]] inline std::int32_t ReverbFirDot20(const std::int16_t* samples) noexcept
+{
+    return GetReverbFirKernel(ActiveReverbSimdKernel())(samples);
 }
 
 [[nodiscard]] inline std::int32_t Mul15Coeff(std::int32_t sample, std::int32_t coeff) noexcept
@@ -1413,6 +1499,7 @@ StepReverbNetworkPtrs(const ReverbChannelPtrs& p, const ReverbGains& g, std::int
            IsBufferAllZeroS16(rev.output_ring[1].data(), kReverbOutSize);
 }
 
+template <auto FirFn>
 [[nodiscard]] inline std::int32_t
 DownsampleFromHalf(const std::array<std::array<std::int16_t, kReverbInSize>, 2>& halves,
                    std::uint32_t centre, std::uint32_t tap_parity) noexcept
@@ -1420,13 +1507,14 @@ DownsampleFromHalf(const std::array<std::array<std::int16_t, kReverbInSize>, 2>&
     const std::uint32_t first_slot = (centre - kReverbDownDelay) & kReverbInMask;
     const std::uint32_t start = first_slot >> 1U;
     const std::uint32_t center_slot = (centre & kReverbInMask) >> 1U;
-    const std::int32_t fir_acc = ReverbFirDot20(&halves[tap_parity][start]);
+    const std::int32_t fir_acc = FirFn(&halves[tap_parity][start]);
     const std::int64_t acc =
         (static_cast<std::int64_t>(halves[tap_parity ^ 1U][center_slot]) << kFractionBits) +
         static_cast<std::int64_t>(fir_acc);
     return core::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
 }
 
+template <auto FirFn>
 [[nodiscard]] inline std::int32_t UpsampleFromRing(const std::int16_t* ring, std::uint32_t t,
                                                    bool on_output_frame) noexcept
 {
@@ -1435,7 +1523,7 @@ DownsampleFromHalf(const std::array<std::array<std::int16_t, kReverbInSize>, 2>&
         return ring[(t - kReverbUpDelay) & kReverbOutMask];
     }
     const std::uint32_t start = (t - static_cast<std::uint32_t>(kReverbUpTaps)) & kReverbOutMask;
-    return core::Clamp16(ReverbFirDot20(ring + start) >> kFractionBits);
+    return core::Clamp16(FirFn(ring + start) >> kFractionBits);
 }
 
 inline void WriteInputHalfMirror(std::array<std::array<std::int16_t, kReverbInSize>, 2>& halves,
@@ -1489,7 +1577,7 @@ std::uint32_t PrepareReverbChannelPtrs(std::uint8_t* ram_base, std::int32_t rel,
     return safe_pairs;
 }
 
-template <bool WriteEnabled, bool ZeroInput>
+template <bool WriteEnabled, bool ZeroInput, auto FirFn>
 inline std::int16_t
 StepReverbPairChannel(std::size_t ch, std::uint32_t n, std::uint32_t h0, std::int16_t in_sample_l,
                       std::int16_t in_sample_r,
@@ -1507,8 +1595,8 @@ StepReverbPairChannel(std::size_t ch, std::uint32_t n, std::uint32_t h0, std::in
     std::int32_t ds = 0;
     if constexpr (WriteEnabled && !ZeroInput)
     {
-        ds = DownsampleFromHalf((ch == 0U) ? in_h0 : in_h1, n - kReverbDownDelay,
-                                static_cast<std::uint32_t>(ch));
+        ds = DownsampleFromHalf<FirFn>((ch == 0U) ? in_h0 : in_h1, n - kReverbDownDelay,
+                                       static_cast<std::uint32_t>(ch));
     }
     const std::int16_t rev_out = StepReverbNetworkPtrs<WriteEnabled>(p, g, ds, off, wrote_or);
     WriteOutputRingMirror(out_ring, (t_ch++) & kReverbOutMask, rev_out);
@@ -1685,7 +1773,7 @@ bool Spu::TrySkipDormantReverb(std::int32_t* out_l, std::int32_t* out_r, int blo
     return true;
 }
 
-template <bool WriteEnabled, bool ZeroInput>
+template <bool WriteEnabled, bool ZeroInput, auto FirFn>
 std::int32_t Spu::ReverbProcessChunk(std::size_t pairs, const std::int16_t* in_l,
                                      const std::int16_t* in_r, std::int32_t* out_l,
                                      std::int32_t* out_r, const ReverbBlockParams& rp) noexcept
@@ -1707,21 +1795,21 @@ std::int32_t Spu::ReverbProcessChunk(std::size_t pairs, const std::int16_t* in_l
         const std::size_t i0 = static_cast<std::size_t>(p) * 2U;
         const std::size_t i1 = i0 + 1U;
         const std::uint32_t h0 = (n >> 1U) & kReverbHalfMask;
-        const std::int16_t rev0 = StepReverbPairChannel<WriteEnabled, ZeroInput>(
+        const std::int16_t rev0 = StepReverbPairChannel<WriteEnabled, ZeroInput, FirFn>(
             0U, n, h0, in_l[i0], in_r[i0], m_reverb.input_half[0], m_reverb.input_half[1], ptrs[0],
             g0, i0, m_reverb.output_ring[0].data(), m_reverb.output_ticks[0], wrote_or);
-        out_l[i0] =
-            UpsampleFromRing(m_reverb.output_ring[0].data(), m_reverb.output_ticks[0], false);
+        out_l[i0] = UpsampleFromRing<FirFn>(m_reverb.output_ring[0].data(),
+                                            m_reverb.output_ticks[0], false);
         out_r[i0] =
-            UpsampleFromRing(m_reverb.output_ring[1].data(), m_reverb.output_ticks[1], true);
+            UpsampleFromRing<FirFn>(m_reverb.output_ring[1].data(), m_reverb.output_ticks[1], true);
         ++n;
-        const std::int16_t rev1 = StepReverbPairChannel<WriteEnabled, ZeroInput>(
+        const std::int16_t rev1 = StepReverbPairChannel<WriteEnabled, ZeroInput, FirFn>(
             1U, n, h0, in_l[i1], in_r[i1], m_reverb.input_half[0], m_reverb.input_half[1], ptrs[1],
             g1, i0, m_reverb.output_ring[1].data(), m_reverb.output_ticks[1], wrote_or);
         out_l[i1] =
-            UpsampleFromRing(m_reverb.output_ring[0].data(), m_reverb.output_ticks[0], true);
-        out_r[i1] =
-            UpsampleFromRing(m_reverb.output_ring[1].data(), m_reverb.output_ticks[1], false);
+            UpsampleFromRing<FirFn>(m_reverb.output_ring[0].data(), m_reverb.output_ticks[0], true);
+        out_r[i1] = UpsampleFromRing<FirFn>(m_reverb.output_ring[1].data(),
+                                            m_reverb.output_ticks[1], false);
         ++n;
         rev_out_or |= static_cast<std::int32_t>(rev0) | static_cast<std::int32_t>(rev1);
     }
@@ -1740,18 +1828,122 @@ std::int32_t Spu::ReverbProcessChunk(std::size_t pairs, const std::int16_t* in_l
 }
 
 template <bool WriteEnabled, bool ZeroInput>
-int Spu::ReverbProcessPairs(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
-                            std::int32_t* out_r, int pos, int block,
-                            const ReverbBlockParams& rp) noexcept
+int Spu::ReverbProcessPairsScalar(const std::int16_t* in_l, const std::int16_t* in_r,
+                                  std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
+                                  const ReverbBlockParams& rp) noexcept
 {
     while (pos + 2 <= block)
     {
         const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
-        pos += ReverbProcessChunk<WriteEnabled, ZeroInput>(rem_pairs, in_l + pos, in_r + pos,
-                                                           out_l + pos, out_r + pos, rp) *
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Scalar>(
+                   rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
                2;
     }
     return pos;
+}
+
+#if defined(REVERB_ARCH_X86)
+template <bool WriteEnabled, bool ZeroInput>
+REVERB_TARGET_SSE2 int Spu::ReverbProcessPairsSse2(const std::int16_t* in_l,
+                                                   const std::int16_t* in_r, std::int32_t* out_l,
+                                                   std::int32_t* out_r, int pos, int block,
+                                                   const ReverbBlockParams& rp) noexcept
+{
+    while (pos + 2 <= block)
+    {
+        const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Sse2>(
+                   rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
+               2;
+    }
+    return pos;
+}
+
+template <bool WriteEnabled, bool ZeroInput>
+REVERB_TARGET_AVX2 int Spu::ReverbProcessPairsAvx2(const std::int16_t* in_l,
+                                                   const std::int16_t* in_r, std::int32_t* out_l,
+                                                   std::int32_t* out_r, int pos, int block,
+                                                   const ReverbBlockParams& rp) noexcept
+{
+    while (pos + 2 <= block)
+    {
+        const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Avx2>(
+                   rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
+               2;
+    }
+    return pos;
+}
+#endif
+
+#if defined(REVERB_ARCH_ARM)
+template <bool WriteEnabled, bool ZeroInput>
+int Spu::ReverbProcessPairsNeon(const std::int16_t* in_l, const std::int16_t* in_r,
+                                std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
+                                const ReverbBlockParams& rp) noexcept
+{
+    while (pos + 2 <= block)
+    {
+        const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Neon>(
+                   rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
+               2;
+    }
+    return pos;
+}
+#endif
+
+constexpr std::size_t kReverbDispatchModes = 4U;
+
+const std::array<Spu::ReverbPairsFn, kReverbDispatchModes>&
+Spu::GetReverbPairsTable(ReverbSimdKernel kernel) noexcept
+{
+    static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kScalarTable = {
+        &Spu::ReverbProcessPairsScalar<false, false>,
+        &Spu::ReverbProcessPairsScalar<false, true>,
+        &Spu::ReverbProcessPairsScalar<true, false>,
+        &Spu::ReverbProcessPairsScalar<true, true>,
+    };
+    switch (kernel)
+    {
+#if defined(REVERB_ARCH_X86)
+    case ReverbSimdKernel::Avx2:
+    {
+        static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kAvx2Table = {
+            &Spu::ReverbProcessPairsAvx2<false, false>,
+            &Spu::ReverbProcessPairsAvx2<false, true>,
+            &Spu::ReverbProcessPairsAvx2<true, false>,
+            &Spu::ReverbProcessPairsAvx2<true, true>,
+        };
+        return kAvx2Table;
+    }
+    case ReverbSimdKernel::Sse2:
+    {
+        static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kSse2Table = {
+            &Spu::ReverbProcessPairsSse2<false, false>,
+            &Spu::ReverbProcessPairsSse2<false, true>,
+            &Spu::ReverbProcessPairsSse2<true, false>,
+            &Spu::ReverbProcessPairsSse2<true, true>,
+        };
+        return kSse2Table;
+    }
+#elif defined(REVERB_ARCH_ARM)
+    case ReverbSimdKernel::Neon:
+    {
+        static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kNeonTable = {
+            &Spu::ReverbProcessPairsNeon<false, false>,
+            &Spu::ReverbProcessPairsNeon<false, true>,
+            &Spu::ReverbProcessPairsNeon<true, false>,
+            &Spu::ReverbProcessPairsNeon<true, true>,
+        };
+        return kNeonTable;
+    }
+#endif
+    case ReverbSimdKernel::Scalar:
+    case ReverbSimdKernel::Auto:
+    default:
+        return kScalarTable;
+    }
 }
 
 void Spu::ReverbProcessHardware(const std::int16_t* in_l, const std::int16_t* in_r,
@@ -1780,16 +1972,10 @@ void Spu::ReverbProcessHardware(const std::int16_t* in_l, const std::int16_t* in
         ++pos;
     }
     const bool zero_in = in_zero && (m_reverb_quiet_in >= kReverbInSize);
-    using PairsFn = int (Spu::*)(const std::int16_t*, const std::int16_t*, std::int32_t*,
-                                 std::int32_t*, int, int, const ReverbBlockParams&) noexcept;
-    constexpr std::array<PairsFn, 4> kDispatch = {
-        &Spu::ReverbProcessPairs<false, false>,
-        &Spu::ReverbProcessPairs<false, true>,
-        &Spu::ReverbProcessPairs<true, false>,
-        &Spu::ReverbProcessPairs<true, true>,
-    };
+    const std::array<ReverbPairsFn, kReverbDispatchModes>& dispatch =
+        GetReverbPairsTable(ActiveReverbSimdKernel());
     const std::size_t mode = (rp.write_enabled ? 2U : 0U) | (zero_in ? 1U : 0U);
-    pos = (this->*kDispatch[mode])(in_l, in_r, out_l, out_r, pos, block, rp);
+    pos = (this->*dispatch[mode])(in_l, in_r, out_l, out_r, pos, block, rp);
     if (pos < block)
     {
         const auto [rl, rr] = ReverbTick(in_l[pos], in_r[pos], rp);
@@ -2739,6 +2925,64 @@ bool Spu::RestoreSnapshot(const void* src, std::size_t size)
 Spu& GlobalSpu()
 {
     return ActiveConsole()->spu;
+}
+
+ReverbSimdKernel ActiveReverbSimdKernel() noexcept
+{
+    static std::atomic<std::uint32_t> s_gen{0U};
+    static std::atomic<ReverbSimdKernel> s_active{ReverbSimdKernel::Scalar};
+    const std::uint32_t gen = core::CpuFeaturesGeneration();
+    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
+    {
+        s_active.store(SelectReverbSimdKernel(), std::memory_order_release);
+        s_gen.store(gen, std::memory_order_release);
+    }
+    return s_active.load(std::memory_order_acquire);
+}
+
+bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept
+{
+    const core::CpuFeatureSet& cpu = core::CpuFeatures();
+    switch (kernel)
+    {
+    case ReverbSimdKernel::Auto:
+    case ReverbSimdKernel::Scalar:
+        return true;
+#if defined(REVERB_ARCH_X86)
+    case ReverbSimdKernel::Sse2:
+        return cpu.sse2;
+    case ReverbSimdKernel::Avx2:
+        return cpu.avx2;
+    case ReverbSimdKernel::Neon:
+        return false;
+#elif defined(REVERB_ARCH_ARM)
+    case ReverbSimdKernel::Neon:
+        return cpu.neon;
+    case ReverbSimdKernel::Sse2:
+    case ReverbSimdKernel::Avx2:
+        return false;
+#else
+    case ReverbSimdKernel::Sse2:
+    case ReverbSimdKernel::Avx2:
+    case ReverbSimdKernel::Neon:
+        return false;
+#endif
+    }
+    (void)cpu;
+    return false;
+}
+
+std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples, ReverbSimdKernel kernel) noexcept
+{
+    if (kernel == ReverbSimdKernel::Auto)
+    {
+        return ReverbFirDot20(samples);
+    }
+    if (!IsReverbSimdKernelSupported(kernel))
+    {
+        return ReverbFirDot20Scalar(samples);
+    }
+    return GetReverbFirKernel(kernel)(samples);
 }
 
 void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user)
