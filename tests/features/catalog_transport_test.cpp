@@ -363,8 +363,28 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
                 const std::string header = std::format(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.size());
-                (void)write(client, header.data(), header.size());
-                (void)write(client, body.data(), body.size());
+                const auto write_all =
+                    [client](const void* payload_data, std::size_t total_bytes) noexcept
+                {
+                    const auto* ptr = static_cast<const char*>(payload_data);
+                    std::size_t written = 0U;
+                    while (written < total_bytes)
+                    {
+                        const ssize_t rc = write(client, ptr + written, total_bytes - written);
+                        if (rc <= 0)
+                        {
+                            return false;
+                        }
+                        written += static_cast<std::size_t>(rc);
+                    }
+                    return true;
+                };
+                if (!write_all(header.data(), header.size()) ||
+                    !write_all(body.data(), body.size()))
+                {
+                    close(client);
+                    break;
+                }
                 close(client);
             }
         });

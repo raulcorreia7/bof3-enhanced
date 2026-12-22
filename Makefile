@@ -170,10 +170,10 @@ bench: ## Run local gameplay benchmarks on BENCH_PRESET.
 
 ##@ Check
 format: ## Format C++, Python, and Markdown; CHECK=1 only verifies.
-	$(DEV_TASKS) format $(if $(filter 1,$(CHECK)),--check) --jobs $(JOBS)
+	$(if $(CLANG_FORMAT),CLANG_FORMAT="$(CLANG_FORMAT)") $(DEV_TASKS) format $(if $(filter 1,$(CHECK)),--check) --jobs $(JOBS)
 
 format-check: ## Verify formatting without modifying files.
-	$(DEV_TASKS) format --check --jobs $(JOBS)
+	$(if $(CLANG_FORMAT),CLANG_FORMAT="$(CLANG_FORMAT)") $(DEV_TASKS) format --check --jobs $(JOBS)
 
 check-boundaries: ## Enforce layer boundaries, namespaces, and generic prefixes.
 	$(DEV_TASKS) check-boundaries --boundary-base "$(BOUNDARY_BASE)"

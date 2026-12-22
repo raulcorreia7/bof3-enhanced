@@ -614,14 +614,20 @@ namespace
                                            std::string_view content_type,
                                            std::string_view user_agent, std::size_t max_bytes)
 {
-    std::string host;
-    std::string path;
-    if (!SplitHttpsURL(url, host, path))
+    const std::wstring wurl = ToWideAscii(url);
+    URL_COMPONENTS comps{};
+    comps.dwStructSize = sizeof(comps);
+    std::array<wchar_t, 256> host_buf{};
+    std::array<wchar_t, 2048> path_buf{};
+    comps.lpszHostName = host_buf.data();
+    comps.dwHostNameLength = static_cast<DWORD>(host_buf.size());
+    comps.lpszUrlPath = path_buf.data();
+    comps.dwUrlPathLength = static_cast<DWORD>(path_buf.size());
+    if (WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0U, &comps) == FALSE ||
+        comps.nScheme != INTERNET_SCHEME_HTTPS || host_buf[0] == L'\0')
     {
         return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
     }
-    const std::wstring whost = ToWideAscii(host);
-    const std::wstring wpath = ToWideAscii(path);
     const WinHttpHandle session{WinHttpOpen(L"bof3-enhanced", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                             WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0U)};
     if (session.handle == nullptr)
@@ -632,13 +638,12 @@ namespace
     constexpr int kRequestTimeoutMs = 30000;
     WinHttpSetTimeouts(session.handle, kConnectTimeoutMs, kConnectTimeoutMs, kRequestTimeoutMs,
                        kRequestTimeoutMs);
-    const WinHttpHandle conn{
-        WinHttpConnect(session.handle, whost.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0U)};
+    const WinHttpHandle conn{WinHttpConnect(session.handle, host_buf.data(), comps.nPort, 0U)};
     if (conn.handle == nullptr)
     {
         return {.ok = false, .status = 0, .body = {}, .error = "Failed to connect over HTTPS"};
     }
-    const WinHttpHandle req{WinHttpOpenRequest(conn.handle, L"POST", wpath.c_str(), nullptr,
+    const WinHttpHandle req{WinHttpOpenRequest(conn.handle, L"POST", path_buf.data(), nullptr,
                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                WINHTTP_FLAG_SECURE)};
     if (req.handle == nullptr)

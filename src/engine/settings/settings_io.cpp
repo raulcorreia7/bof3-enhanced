@@ -9,10 +9,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -964,10 +967,17 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
         spec.set_int(settings, NormalizedIntValue(num, spec));
         return true;
     }
-    float val = 0.0F;
-    const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), val);
-    if (trimmed.empty() || ec != std::errc{} || ptr != trimmed.data() + trimmed.size() ||
-        !std::isfinite(val) || spec.set_float == nullptr)
+    if (trimmed.empty() || std::isspace(static_cast<unsigned char>(trimmed.front())) != 0 ||
+        spec.set_float == nullptr)
+    {
+        return SetAssignmentError(
+            error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
+    }
+    const std::string buf(trimmed);
+    char* end = nullptr;
+    errno = 0;
+    const float val = std::strtof(buf.c_str(), &end);
+    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val))
     {
         return SetAssignmentError(
             error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));

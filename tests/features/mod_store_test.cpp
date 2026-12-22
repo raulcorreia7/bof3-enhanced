@@ -116,6 +116,20 @@ class MockStoreTransport final : public platform::net::ITransport
 {
 public:
     std::map<std::string, std::vector<std::byte>> files;
+    std::string gate_uri;
+    mutable std::mutex gate_mutex;
+    mutable std::condition_variable gate_cv;
+    mutable bool gate_entered = false;
+    bool gate_released = true;
+
+    void ReleaseGate() noexcept
+    {
+        {
+            std::lock_guard lock(gate_mutex);
+            gate_released = true;
+        }
+        gate_cv.notify_all();
+    }
 
     [[nodiscard]] bool Supports(platform::net::TransportScheme scheme) const noexcept override
     {
@@ -138,6 +152,13 @@ public:
         if (it->second.size() > max_bytes)
         {
             return {.ok = false, .body = {}, .error = "too large"};
+        }
+        if (!gate_uri.empty() && uri == gate_uri)
+        {
+            std::unique_lock lock(gate_mutex);
+            gate_entered = true;
+            gate_cv.notify_all();
+            gate_cv.wait(lock, [this] { return gate_released; });
         }
         return {.ok = true, .body = it->second, .error = {}};
     }
@@ -610,9 +631,24 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
         CHECK(refreshed[0].catalog[0].default_enabled);
         CHECK(refreshed[0].catalog[1].default_enabled);
 
+        {
+            std::lock_guard lock(transport->gate_mutex);
+            transport->gate_uri = "https://example.org/bof3/script-default.pk4";
+            transport->gate_entered = false;
+            transport->gate_released = false;
+        }
+
+        struct GateGuard
+        {
+            MockStoreTransport* t;
+
+            ~GateGuard() { t->ReleaseGate(); }
+        } gate_guard{transport.get()};
+
         CHECK(worker.RequestInstall("script-default"));
         CHECK_FALSE(worker.RequestInstall("script-default"));
         CHECK(worker.RequestInstall("widescreen-hud"));
+        transport->ReleaseGate();
         const auto installed = WaitForWorkerResults(worker, 2U);
         CHECK(installed.size() == 2U);
         if (installed.size() != 2U)

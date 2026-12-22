@@ -9,7 +9,7 @@ import re
 import sys
 import tomllib
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -35,11 +35,11 @@ def _zip_date_time() -> tuple[int, int, int, int, int, int]:
     moment = None
     if raw:
         try:
-            moment = datetime.fromtimestamp(int(raw), tz=timezone.utc)
+            moment = datetime.fromtimestamp(int(raw), tz=UTC)
         except (ValueError, OverflowError, OSError):
             moment = None
     if moment is None:
-        moment = datetime.now(tz=timezone.utc)
+        moment = datetime.now(tz=UTC)
     if moment.year < 1980:
         moment = moment.replace(year=1980, month=1, day=1, hour=0, minute=0, second=0)
     return (moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
