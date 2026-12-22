@@ -13,11 +13,21 @@ import gzip
 import os
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
-GZIP_MTIME = 315532800  # 1980-01-01 UTC, matching SOURCE_DATE_EPOCH defaults
 COMPRESSION_LEVEL = 9
+
+
+def _gzip_mtime() -> int:
+    raw = os.environ.get("SOURCE_DATE_EPOCH")
+    if raw:
+        try:
+            return max(int(raw), 0)
+        except ValueError:
+            pass
+    return int(time.time())
 
 
 def recompress_gzip(path: Path) -> bool:
@@ -25,7 +35,7 @@ def recompress_gzip(path: Path) -> bool:
     if not raw:
         return False
     tar_bytes = gzip.decompress(raw)
-    rewritten = gzip.compress(tar_bytes, compresslevel=COMPRESSION_LEVEL, mtime=GZIP_MTIME)
+    rewritten = gzip.compress(tar_bytes, compresslevel=COMPRESSION_LEVEL, mtime=_gzip_mtime())
     if len(rewritten) >= len(raw):
         return False
     path.write_bytes(rewritten)

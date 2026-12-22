@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import tomllib
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -26,6 +28,21 @@ SETTING_SPEC_RE = re.compile(
     r'\.id\s*=\s*"([a-z0-9._-]+)".*?\.label\s*=\s*"((?:[^"\\]|\\.)*)".*?\.help\s*=\s*"((?:[^"\\]|\\.)*)"',
     re.DOTALL,
 )
+
+
+def _zip_date_time() -> tuple[int, int, int, int, int, int]:
+    raw = os.environ.get("SOURCE_DATE_EPOCH")
+    moment = None
+    if raw:
+        try:
+            moment = datetime.fromtimestamp(int(raw), tz=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            moment = None
+    if moment is None:
+        moment = datetime.now(tz=timezone.utc)
+    if moment.year < 1980:
+        moment = moment.replace(year=1980, month=1, day=1, hour=0, minute=0, second=0)
+    return (moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
 
 
 def _is_unicode_scalar(cp: int) -> bool:
@@ -443,7 +460,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
 
         def write_det(arcname: str, data: bytes) -> None:
-            info = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
+            info = zipfile.ZipInfo(arcname, date_time=_zip_date_time())
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, data)
 

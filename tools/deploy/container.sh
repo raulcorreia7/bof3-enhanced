@@ -45,16 +45,19 @@ cmd_image() {
 
 container_exec() {
     ensure_container
+    local epoch="${SOURCE_DATE_EPOCH:-}"
+    if [[ -z $epoch ]] && git -C "$REPO_ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+        epoch="$(git -C "$REPO_ROOT" log -1 --format=%ct)"
+    fi
     local -a args=(
         run --rm
         --user "$(id -u):$(id -g)"
         -e HOME=/tmp/home
         -e CCACHE_DIR=/src/build/.ccache
         -e LANG=C.UTF-8
-        -v "$REPO_ROOT:/src"
-        -w /src
-        "$CONTAINER"
     )
+    [[ -n $epoch ]] && args+=(-e "SOURCE_DATE_EPOCH=$epoch")
+    args+=(-v "$REPO_ROOT:/src" -w /src "$CONTAINER")
     docker "${args[@]}" "$@"
 }
 
