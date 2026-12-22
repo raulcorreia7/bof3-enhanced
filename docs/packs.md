@@ -166,6 +166,26 @@ Enable 4x replacements and select radiance cascades or Selective Glow to see the
 draws contribute. Paint each animation frame separately. Draws without a mask retain the usual
 palette and brightness rules. A mask counts as another file toward the archive limits.
 
+#### Companion PBR maps and render overrides
+
+Texture and hybrid packs can layer companion lighting and PBR maps independently across packs or on
+top of vanilla VRAM without duplicating albedo PNGs:
+
+- `media/normals/<id>.png`: tangent-space normal map at native (`1x`) or `4x` resolution.
+- `media/orm/<id>.png`: packed material map (R: AO, G: roughness, B: metallic) at `1x` or `4x`.
+- `media/emissive/<id>.png`: native-size grayscale emission mask (alias alongside `media/brightmaps/`).
+
+For palette-animated textures whose RGBA hash changes per frame, name any albedo or companion file
+with the CLUT-independent raw VRAM hash key `tex-<width>x<height>-<raw_hash>`. Packs may also ship
+`media/materials/render.toml` to supply declarative defaults under `[atmosphere]`, `[area.<id>]`,
+`[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and `[materials.<class>]`. Script calls from
+the [`render.*` API](mod-api.md#render-lighting-and-material-hooks) layer above pack defaults and
+clear independently.
+
+Limitations: canonical 1x VRAM stays unmodified, `--vanilla` disables all texture and render
+overrides, and normal/ORM G-buffer passes allocate only when at least one draw binds authored
+companion maps.
+
 A theme accepts `[ui]` with `style = "modern"` and 24-bit RGB integers for `backdrop`, `rail`,
 `card`, `card_active`, `border`, `accent`, `text_primary`, `text_secondary`, `text_muted` and
 `danger`. The optional `emblem` is a row-major 16×16 string. Digits 0 through 3 select transparency,

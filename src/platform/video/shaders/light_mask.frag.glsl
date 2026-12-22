@@ -6,6 +6,14 @@
 #include "color_space.glsl"
 
 layout(set = 2, binding = 1) uniform sampler2D texEmission;
+layout(set = 3, binding = 1) uniform LightMaskModUbo
+{
+    vec4 spellMod;
+    ivec4 ruleHeader;
+    ivec4 ruleMatch[16];
+    vec4 ruleEmit[16];
+    vec4 ruleExtra[16];
+};
 
 void main()
 {
@@ -93,6 +101,8 @@ void main()
         return;
     }
     bool keyed = any(greaterThan(keyedLight, vec3(0.0)));
+    bool battle = texScaleRect.y != 0;
+    bool hasSpellMod = battle && ruleHeader.y != 0;
     if (additive && !keyed)
     {
         float gain;
@@ -104,6 +114,11 @@ void main()
         }
         else
             gain = effectGain(pageKey, int(round(tag)), color);
+        if (hasSpellMod && gain >= 0.0)
+        {
+            color *= spellMod.rgb;
+            gain *= spellMod.a;
+        }
         if (gain >= 0.0)
         {
             if (gain * max3(color) < 0.035)
@@ -113,6 +128,7 @@ void main()
             return;
         }
     }
+    bool ruleMatched = false;
     if (keyed)
     {
         additive = true;
@@ -120,9 +136,42 @@ void main()
     }
     else
         applyFieldSources(pageKey, tag, additive, color);
+    if (ruleHeader.x > 0)
+    {
+        float peak = max3(color);
+        for (int i = 0; i < ruleHeader.x && i < 16; ++i)
+        {
+            ivec4 rm = ruleMatch[i];
+            if (uint(rm.x) != pageKey)
+                continue;
+            if (rm.y >= 0 && uint(rm.y) != clut)
+                continue;
+            int u0 = rm.z & 0xffff;
+            int v0 = (rm.z >> 16) & 0xffff;
+            int u1 = rm.w & 0xffff;
+            int v1 = (rm.w >> 16) & 0xffff;
+            if (uvBounds.x > u1 || uvBounds.z < u0 || uvBounds.y > v1 || uvBounds.w < v0)
+                continue;
+            vec4 re = ruleExtra[i];
+            if (re.y > 0.5 && !battle)
+                continue;
+            if (re.z > 0.5 && battle)
+                continue;
+            if (peak < re.x)
+                continue;
+            additive = true;
+            color = clamp(ruleEmit[i].rgb * ruleEmit[i].a, vec3(0.0), vec3(1.0));
+            ruleMatched = true;
+            break;
+        }
+    }
+    if (hasSpellMod && additive && !ruleMatched)
+    {
+        color = clamp(color * spellMod.rgb * spellMod.a, vec3(0.0), vec3(1.0));
+    }
     // Non-emitting translucent overlays must preserve the underlying height tag.
     float emitThreshold = texScaleRect.y != 0 ? 0.72 : 0.62;
-    if (semi && (!additive || max3(color) < emitThreshold))
+    if (semi && (!additive || (!ruleMatched && max3(color) < emitThreshold)))
         discard;
     FragColor = vec4(additive ? color : vec3(0.0), coverage);
 }

@@ -647,6 +647,128 @@ export type ConsoleApi = {
     register: (name: string, help: string, callback: ConsoleCommandCallback) -> boolean,
 }
 
+export type RenderRegionName =
+    "default"
+    | "mine"
+    | "woods"
+    | "road"
+    | "camp"
+    | "water"
+    | "desert"
+    | "battle"
+    | "map"
+    | "outdoor"
+    | "outdoor_battle"
+
+export type RenderLightSpace = "screen" | "world" | "actor"
+
+export type RenderSpellRule = {
+    suppress: boolean?,
+    gain: number?,
+    color_tint: number?,
+    tint: number?,
+}
+
+export type RenderAtmosphereSpec = {
+    region: (RenderRegionName | number)?,
+    day_phase: number?,
+    sun_azimuth: number?,
+    radiance_gain: number?,
+    radiance_reach: number?,
+    shadow_strength: number?,
+    ao_strength: number?,
+    rim_strength: number?,
+    shaft_strength: number?,
+    fog_density: number?,
+    fog_color: number?,
+    weather: number?,
+    color_grade: number?,
+    ambient_particles: boolean?,
+    environment_light: boolean?,
+    water_effects: boolean?,
+    mist: boolean?,
+    scene_detail: boolean?,
+    glow_colors: NumberList?,
+}
+
+export type RenderDynamicLightSpec = {
+    id: number?,
+    space: (RenderLightSpace | number)?,
+    x: number?,
+    y: number?,
+    radius: number?,
+    intensity: number?,
+    color_rgb: number?,
+    color: number?,
+    flicker_amp: number?,
+    flicker_hz: number?,
+    enabled: boolean?,
+}
+
+export type RenderVramLightRuleSpec = {
+    page: number,
+    clut: number?,
+    u0: number?,
+    v0: number?,
+    u1: number?,
+    v1: number?,
+    color_rgb: number?,
+    color: number?,
+    gain: number?,
+    threshold: number?,
+    battle_only: boolean?,
+    field_only: boolean?,
+}
+
+export type RenderMaterialProfile = {
+    roughness: number?,
+    metallic: number?,
+    normal_strength: number?,
+    specular_strength: number?,
+    emissive_gain: number?,
+    rim_gain: number?,
+    ao_gain: number?,
+    albedo_tint: number?,
+}
+
+export type RenderLightingApi = {
+    set_spell_rule: (module_id: number, rule: RenderSpellRule) -> (),
+    clear_spell_rule: (module_id: number) -> (),
+    clear_spell_rules: () -> (),
+    set_glow_colors: (colors: NumberList) -> (),
+}
+
+export type RenderAtmosphereApi = {
+    get: () -> RenderAtmosphereSpec,
+    override: (patch: RenderAtmosphereSpec) -> (),
+    clear: () -> (),
+    set_area_profile: (area_id: number, patch: RenderAtmosphereSpec) -> (),
+    clear_area_profile: (area_id: number) -> (),
+}
+
+export type RenderLightsApi = {
+    add_emitter: (spec: RenderDynamicLightSpec) -> number,
+    update_emitter: (id: number, spec: RenderDynamicLightSpec) -> boolean,
+    remove_emitter: (id: number) -> boolean,
+    clear: () -> (),
+    add_vram_rule: (spec: RenderVramLightRuleSpec) -> number,
+    clear_vram_rules: () -> (),
+}
+
+export type RenderMaterialsApi = {
+    set_profile: (key: string, mat: RenderMaterialProfile) -> (),
+    clear_profile: (key: string) -> (),
+    clear_profiles: () -> (),
+    reload: () -> (),
+}
+
+export type RenderApi = {
+    lighting: RenderLightingApi,
+    atmosphere: RenderAtmosphereApi,
+    lights: RenderLightsApi,
+    materials: RenderMaterialsApi,
+}
+
 export type InternalsApi = {
     has: (path: string) -> boolean,
 }
@@ -706,5 +828,6 @@ declare input: InputApi
 declare audio: AudioApi
 declare host: HostApi?
 declare console: ConsoleApi?
+declare render: RenderApi?
 declare internals: InternalsApi?
 declare mem: MemoryApi?

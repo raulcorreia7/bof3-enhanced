@@ -736,35 +736,72 @@ GpuTextureHandle BuildCpuUpscaledTexture(SDL_GPUCommandBuffer* cmd, GpuContext& 
         gpu.tex_cache.tex_scale_dst_scratch);
 }
 
-GpuTextureHandle ReplacementTexture(SDL_GPUCommandBuffer* cmd, GpuContext& gpu,
-                                    const SDL_Rect& rect, std::size_t dst_pixels,
-                                    const SampledPageSpec& spec, std::uint16_t clut,
-                                    std::uint16_t item_key, bool& authored)
+struct ReplacementResult
 {
+    GpuTextureHandle albedo;
+    GpuTextureHandle normal;
+    GpuTextureHandle orm;
+    bool authored_brightmap = false;
+};
+
+ReplacementResult ReplacementTexture(SDL_GPUCommandBuffer* cmd, GpuContext& gpu,
+                                     const SDL_Rect& rect, std::size_t dst_pixels,
+                                     const SampledPageSpec& spec, std::uint16_t clut,
+                                     std::uint16_t item_key, std::uint64_t raw_vram_hash)
+{
+    ReplacementResult out{};
     if (!gpu.textures || gpu.present.texture_scale != kScale4x)
     {
-        return {};
+        return out;
     }
     gpu.tex_cache.tex_scale_dst_scratch.resize(dst_pixels);
+    gpu.tex_cache.tex_scale_normal_scratch.clear();
+    gpu.tex_cache.tex_scale_orm_scratch.clear();
+    bool has_normal = false;
+    bool has_orm = false;
+    bool companion_only = false;
     const frontend::TextureSourceInfo info{
         .page_x = spec.page_x,
         .page_y = spec.page_y,
         .bpp = spec.bpp,
         .clut = clut,
-        .authored_brightmap = &authored,
+        .authored_brightmap = &out.authored_brightmap,
         .item_key = item_key,
+        .raw_vram_hash = raw_vram_hash,
+        .normal_rgba = &gpu.tex_cache.tex_scale_normal_scratch,
+        .orm_rgba = &gpu.tex_cache.tex_scale_orm_scratch,
+        .has_normal = &has_normal,
+        .has_orm = &has_orm,
+        .companion_only = &companion_only,
     };
     if (!gpu.textures->Resolve(rect.w, rect.h, info, gpu.tex_cache.tex_scale_src_scratch,
                                gpu.tex_cache.tex_scale_dst_scratch))
     {
+        return out;
+    }
+    const auto up_w = static_cast<unsigned>(rect.w * kScale4x);
+    const auto up_h = static_cast<unsigned>(rect.h * kScale4x);
+    out.albedo =
+        CreateAndUploadUpscaledTexture(cmd, up_w, up_h, gpu.tex_cache.tex_scale_dst_scratch);
+    if (!out.albedo)
+    {
         return {};
     }
-    return CreateAndUploadUpscaledTexture(cmd, static_cast<unsigned>(rect.w * kScale4x),
-                                          static_cast<unsigned>(rect.h * kScale4x),
-                                          gpu.tex_cache.tex_scale_dst_scratch);
+    if (has_normal && gpu.tex_cache.tex_scale_normal_scratch.size() == dst_pixels)
+    {
+        out.normal =
+            CreateAndUploadUpscaledTexture(cmd, up_w, up_h, gpu.tex_cache.tex_scale_normal_scratch);
+    }
+    if (has_orm && gpu.tex_cache.tex_scale_orm_scratch.size() == dst_pixels)
+    {
+        out.orm =
+            CreateAndUploadUpscaledTexture(cmd, up_w, up_h, gpu.tex_cache.tex_scale_orm_scratch);
+    }
+    return out;
 }
 
 const TexScaleEntry* InsertCacheEntry(GpuContext& gpu, const TexScaleKey& key, GpuTextureHandle tex,
+                                      GpuTextureHandle normal_tex, GpuTextureHandle orm_tex,
                                       std::uint64_t entry_bytes, bool authored)
 {
     gpu.tex_cache.tex_scale_lru.push_back(key);
@@ -772,6 +809,8 @@ const TexScaleEntry* InsertCacheEntry(GpuContext& gpu, const TexScaleKey& key, G
     const auto entry =
         gpu.tex_cache.tex_scale_cache.emplace(key, TexScaleEntry{
                                                        std::move(tex),
+                                                       std::move(normal_tex),
+                                                       std::move(orm_tex),
                                                        entry_bytes,
                                                        ++gpu.tex_cache.tex_scale_clock,
                                                        lru_it,
@@ -785,9 +824,10 @@ bool CanBuildUpscaledMiss(GpuContext& gpu) noexcept
 {
     // Amortize cold-cache upscaling across frames in live windowed play so area transitions do
     // not stall on dozens of synchronous CPU decodes and GPU compute dispatches in one frame.
-    constexpr unsigned kMaxLiveMissesPerFrame = 6U;
+    // Allow a higher ceiling when replacement packs are installed so authored assets load quickly.
+    const unsigned max_misses = gpu.textures != nullptr ? 12U : 6U;
     if (!gpu.res.headless_mode && gpu.res.window_claim &&
-        gpu.tex_cache.tex_scale_frame_misses >= kMaxLiveMissesPerFrame)
+        gpu.tex_cache.tex_scale_frame_misses >= max_misses)
     {
         return false;
     }
@@ -820,11 +860,14 @@ const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const Sampled
                       gpu.tex_cache.tex_scale_src_scratch);
     const TexWindowParams twin_params = BuildTexWindowParams(spec, v, texel_rect);
 
-    const auto entry_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
-    EvictForBudget(entry_bytes, pinned_clock);
-    bool authored = false;
-    auto tex =
-        ReplacementTexture(cmd, gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key, authored);
+    const auto base_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
+    EvictForBudget(base_bytes, pinned_clock);
+    auto rep = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key,
+                                  key.tex_hash);
+    bool authored = rep.authored_brightmap;
+    GpuTextureHandle tex = std::move(rep.albedo);
+    GpuTextureHandle normal_tex = std::move(rep.normal);
+    GpuTextureHandle orm_tex = std::move(rep.orm);
     if (!tex)
     {
         authored = false;
@@ -846,7 +889,10 @@ const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const Sampled
     {
         return nullptr;
     }
-    return InsertCacheEntry(gpu, key, std::move(tex), entry_bytes, authored);
+    const std::uint64_t entry_bytes =
+        base_bytes * (1ULL + (normal_tex ? 1ULL : 0ULL) + (orm_tex ? 1ULL : 0ULL));
+    return InsertCacheEntry(gpu, key, std::move(tex), std::move(normal_tex), std::move(orm_tex),
+                            entry_bytes, authored);
 }
 
 std::uint8_t TextureAlgorithm(int /*setting*/, bool /*isolated*/)
@@ -1141,6 +1187,10 @@ void ReleaseTexScaleCache(bool gpu_already_idle)
     gpu.tex_cache.tex_scale_mid_scratch.shrink_to_fit();
     gpu.tex_cache.tex_scale_dst_scratch.clear();
     gpu.tex_cache.tex_scale_dst_scratch.shrink_to_fit();
+    gpu.tex_cache.tex_scale_normal_scratch.clear();
+    gpu.tex_cache.tex_scale_normal_scratch.shrink_to_fit();
+    gpu.tex_cache.tex_scale_orm_scratch.clear();
+    gpu.tex_cache.tex_scale_orm_scratch.shrink_to_fit();
     gpu.batch.batch_tex_runs.clear();
     gpu.batch.batch_tex_runs.shrink_to_fit();
 }
@@ -1182,13 +1232,16 @@ void AppendBatchTexRun(std::size_t index_start, const TexScaleEntry* entry, cons
                        int run_scale, PsxBlendMode blend)
 {
     auto* tex = entry ? entry->texture.Get() : nullptr;
+    auto* normal_tex = entry ? entry->normal_tex.Get() : nullptr;
+    auto* orm_tex = entry ? entry->orm_tex.Get() : nullptr;
     auto& runs = ActiveGpu().batch.batch_tex_runs;
     if (!runs.empty())
     {
         BatchTexRun& last = runs.back();
-        if (last.blend == blend && last.tex == tex && last.scale == run_scale &&
-            last.texel_rect.x == rect.x && last.texel_rect.y == rect.y &&
-            last.texel_rect.w == rect.w && last.texel_rect.h == rect.h)
+        if (last.blend == blend && last.tex == tex && last.normal_tex == normal_tex &&
+            last.orm_tex == orm_tex && last.scale == run_scale && last.texel_rect.x == rect.x &&
+            last.texel_rect.y == rect.y && last.texel_rect.w == rect.w &&
+            last.texel_rect.h == rect.h)
         {
             last.index_count += static_cast<std::uint32_t>(kTriIndices);
             return;
@@ -1198,6 +1251,8 @@ void AppendBatchTexRun(std::size_t index_start, const TexScaleEntry* entry, cons
         static_cast<std::uint32_t>(index_start),
         static_cast<std::uint32_t>(kTriIndices),
         tex,
+        normal_tex,
+        orm_tex,
         rect,
         run_scale,
         blend,

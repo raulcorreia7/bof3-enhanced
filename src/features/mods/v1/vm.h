@@ -3,6 +3,7 @@
 #include "features/mods/v1/manifest.h"
 #include "features/mods/v1/records.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -184,6 +185,78 @@ struct HostInfo
     bool hardcore = false;
 };
 
+struct RenderSpellRuleSpec
+{
+    std::optional<bool> suppress = std::nullopt;
+    float gain = 1.0F;
+    std::optional<std::uint32_t> color_tint = std::nullopt;
+};
+
+struct RenderAtmosphereSpec
+{
+    std::optional<int> region = std::nullopt;
+    std::optional<float> day_phase = std::nullopt;
+    std::optional<float> sun_azimuth = std::nullopt;
+    std::optional<float> radiance_gain = std::nullopt;
+    std::optional<float> radiance_reach = std::nullopt;
+    std::optional<float> shadow_strength = std::nullopt;
+    std::optional<float> ao_strength = std::nullopt;
+    std::optional<float> rim_strength = std::nullopt;
+    std::optional<float> shaft_strength = std::nullopt;
+    std::optional<float> fog_density = std::nullopt;
+    std::optional<std::uint32_t> fog_color = std::nullopt;
+    std::optional<int> weather = std::nullopt;
+    std::optional<int> color_grade = std::nullopt;
+    std::optional<bool> ambient_particles = std::nullopt;
+    std::optional<bool> environment_light = std::nullopt;
+    std::optional<bool> water_effects = std::nullopt;
+    std::optional<bool> mist = std::nullopt;
+    std::optional<bool> scene_detail = std::nullopt;
+    std::optional<std::array<int, 4>> glow_colors = std::nullopt;
+};
+
+struct RenderDynamicLightSpec
+{
+    std::uint32_t id = 0U;
+    int space = 0;
+    float x = 0.0F;
+    float y = 0.0F;
+    float radius = 32.0F;
+    float intensity = 1.0F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float flicker_amp = 0.0F;
+    float flicker_hz = 0.0F;
+    bool enabled = true;
+};
+
+struct RenderVramLightRuleSpec
+{
+    std::uint32_t id = 0U;
+    std::uint16_t page = 0U;
+    std::int32_t clut = -1;
+    std::int16_t u0 = 0;
+    std::int16_t v0 = 0;
+    std::int16_t u1 = 255;
+    std::int16_t v1 = 255;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float gain = 1.0F;
+    float threshold = 0.0F;
+    bool battle_only = false;
+    bool field_only = false;
+};
+
+struct RenderMaterialSpec
+{
+    float roughness = 0.82F;
+    float metallic = 0.0F;
+    float normal_strength = 0.0F;
+    float specular_strength = 0.0F;
+    float emissive_gain = 1.0F;
+    float rim_gain = 1.0F;
+    float ao_gain = 1.0F;
+    std::uint32_t albedo_tint = 0xFFFFFFU;
+};
+
 struct ModInfo
 {
     std::string id;
@@ -291,6 +364,54 @@ public:
     {
         return false;
     }
+
+    virtual void RenderSetSpellRule(std::uint16_t /*module_id*/,
+                                    const RenderSpellRuleSpec& /*rule*/)
+    {
+    }
+
+    virtual void RenderClearSpellRule(std::uint16_t /*module_id*/) {}
+
+    virtual void RenderClearSpellRules() {}
+
+    virtual void RenderSetGlowColors(const std::array<int, 4>& /*colors*/) {}
+
+    [[nodiscard]] virtual RenderAtmosphereSpec RenderGetAtmosphere() const { return {}; }
+
+    virtual void RenderSetAtmosphereOverride(const RenderAtmosphereSpec& /*patch*/) {}
+
+    virtual void RenderClearAtmosphereOverride() {}
+
+    virtual void RenderSetAreaAtmosphere(std::uint16_t /*area_id*/,
+                                         const RenderAtmosphereSpec& /*patch*/)
+    {
+    }
+
+    virtual void RenderClearAreaAtmosphere(std::uint16_t /*area_id*/) {}
+
+    virtual std::uint32_t RenderUpsertLight(const RenderDynamicLightSpec& /*light*/) { return 0U; }
+
+    virtual bool RenderRemoveLight(std::uint32_t /*id*/) { return false; }
+
+    virtual void RenderClearLights() {}
+
+    virtual std::uint32_t RenderAddVramLightRule(const RenderVramLightRuleSpec& /*rule*/)
+    {
+        return 0U;
+    }
+
+    virtual void RenderClearVramLightRules() {}
+
+    virtual void RenderSetMaterialProfile(std::string_view /*key*/,
+                                          const RenderMaterialSpec& /*mat*/)
+    {
+    }
+
+    virtual void RenderClearMaterialProfile(std::string_view /*key*/) {}
+
+    virtual void RenderClearMaterialProfiles() {}
+
+    virtual void RenderReloadOverrides() {}
 };
 
 struct RowOverride

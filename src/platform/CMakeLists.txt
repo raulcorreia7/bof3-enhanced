@@ -19,6 +19,7 @@ add_library(
     video/gpu_sdl3_present.cpp
     video/gpu_sdl3_texcache.cpp
     video/gpu_sdl3_vram.cpp
+    video/render_overrides.cpp
     window/shared_library.cpp
     window/update_process.cpp
     video/software_video.cpp
@@ -64,6 +65,7 @@ target_sources(
             window/shared_library.h
             window/update_process.h
             video/null_video.h
+            video/render_overrides.h
             video/touch_overlay.h
             input/touch_pad.h
             video/ui2d_sdl3.h

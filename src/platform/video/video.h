@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,13 @@ struct TextureSourceInfo
     bool* authored_brightmap = nullptr;
     // Some lists use one generic tile for many records. Zero selects the ordinary render key.
     std::uint16_t item_key = 0;
+    // Raw VRAM texel hash (CLUT-independent) for animated palette companion lookup.
+    std::uint64_t raw_vram_hash = 0;
+    std::vector<std::uint32_t>* normal_rgba = nullptr;
+    std::vector<std::uint32_t>* orm_rgba = nullptr;
+    bool* has_normal = nullptr;
+    bool* has_orm = nullptr;
+    bool* companion_only = nullptr;
 };
 
 class ITextureSource
@@ -51,6 +59,11 @@ public:
     [[nodiscard]] virtual bool SetModPacks(std::span<const std::filesystem::path> /*packs*/)
     {
         return false;
+    }
+
+    [[nodiscard]] virtual std::optional<std::string> ReadRenderOverridesToml() const
+    {
+        return std::nullopt;
     }
 };
 

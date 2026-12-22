@@ -6,11 +6,20 @@ layout(set = 2, binding = 0) uniform sampler2D scene;
 layout(set = 2, binding = 1) uniform sampler2D mask;
 layout(set = 2, binding = 2) uniform sampler2D radiance;
 layout(set = 2, binding = 3) uniform sampler2D gather;
+layout(set = 2, binding = 4) uniform sampler2D texMaterial;
 layout(set = 3, binding = 0) uniform LightUbo
 {
     vec4 srcRect;
     vec4 maskRect;
     vec4 params;
+};
+layout(set = 3, binding = 1) uniform LightCompositeModUbo
+{
+    vec4 matGround;
+    vec4 matActor;
+    vec4 matRaised;
+    vec4 gainRimAo;
+    vec4 sunDirPad;
 };
 layout(location = 0) out vec4 result;
 
@@ -235,6 +244,59 @@ void main()
         // Sprites and raised models retain more of their painted surface colour.
         vec3 reflectance = ground ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
         vec3 rawLight = incomingLin * reflectance * max(params.z, 0.0) * qualityGain;
+        vec4 matProfile = ground ? matGround : (actor ? matActor : matRaised);
+        float normalStrength = matProfile.z;
+        float specStrength = matProfile.w;
+        float roughness = clamp(matProfile.x, 0.05, 1.0);
+        float metallic = clamp(matProfile.y, 0.0, 1.0);
+        vec3 surfNormal = vec3(0.0, 0.0, 1.0);
+        bool hasNormal = false;
+        if (sunDirPad.z > 0.5)
+        {
+            vec2 matUv = clamp(p, vec2(0.5), vec2(textureSize(texMaterial, 0)) - 0.5) /
+                         max(vec2(textureSize(texMaterial, 0)), vec2(1.0));
+            vec4 matTex = textureLod(texMaterial, matUv, 0.0);
+            if (matTex.a >= 0.5)
+            {
+                vec2 nxy = matTex.xy * 2.0 - 1.0;
+                float nz = sqrt(max(1.0 - dot(nxy, nxy), 0.05));
+                surfNormal = normalize(vec3(nxy, nz));
+                roughness = clamp(matTex.z, 0.05, 1.0);
+                metallic = clamp((matTex.a - 0.5) * 2.0, 0.0, 1.0);
+                normalStrength = max(normalStrength, 0.85);
+                hasNormal = true;
+            }
+        }
+        if (!hasNormal && normalStrength > 0.001)
+        {
+            float lL = luma709(texelFetch(scene, clamp(fragPx + ivec2(-1, 0), srcMin, srcMax), 0).rgb);
+            float lR = luma709(texelFetch(scene, clamp(fragPx + ivec2(1, 0), srcMin, srcMax), 0).rgb);
+            float lU = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, -1), srcMin, srcMax), 0).rgb);
+            float lD = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, 1), srcMin, srcMax), 0).rgb);
+            vec2 grad = vec2(lL - lR, lU - lD) * 2.2;
+            surfNormal = normalize(vec3(grad, 1.0));
+            hasNormal = true;
+        }
+        if (hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
+        {
+            float gx = max3(lightAtSingle(p + vec2(3.0, 0.0), radMax, invRadSize)) -
+                       max3(lightAtSingle(p - vec2(3.0, 0.0), radMax, invRadSize));
+            float gy = max3(lightAtSingle(p + vec2(0.0, 3.0), radMax, invRadSize)) -
+                       max3(lightAtSingle(p - vec2(0.0, 3.0), radMax, invRadSize));
+            vec3 L = normalize(vec3(vec2(gx, gy) * 18.0 + sunDirPad.xy, 0.72));
+            float ndl = max(dot(surfNormal, L), 0.0);
+            float diffMod = mix(1.0, clamp(0.55 + 0.65 * ndl, 0.35, 1.35), clamp(normalStrength, 0.0, 2.0) * 0.65);
+            rawLight *= diffMod;
+            if (specStrength > 0.001)
+            {
+                vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+                float shininess = mix(4.0, 64.0, (1.0 - roughness) * (1.0 - roughness));
+                float spec = pow(max(dot(surfNormal, H), 0.0), shininess) * specStrength *
+                             (1.0 - roughness * 0.75);
+                vec3 specTint = mix(vec3(1.0), baseLin, metallic);
+                rawLight += incomingLin * specTint * spec * 0.35;
+            }
+        }
         float peak = max3(rawLight);
         float ceiling = (flags & 16) != 0 ? 0.10 : 0.18;
         float softPeak = (peak * ceiling) / (peak + ceiling);
@@ -245,7 +307,7 @@ void main()
     if (doRim)
     {
         litLin += (1.0 - litLin) * rim(p, fragPx, srcMin, srcMax, baseSrgb, radMax, invRadSize) *
-                  smoothstep(0.04, 0.22, maxBase);
+                  smoothstep(0.04, 0.22, maxBase) * max(gainRimAo.x, 0.0);
     }
 
     if (doShafts)

@@ -11,6 +11,11 @@ layout(set = 3, binding = 0) uniform FieldUbo
     vec4 params;
     vec4 camera;
 };
+layout(set = 3, binding = 1) uniform FieldModUbo
+{
+    vec4 fogParams;
+    vec4 tintParams;
+};
 layout(location = 0) out vec4 result;
 
 #include "light_surface.glsl"
@@ -501,5 +506,14 @@ void main()
         base += (region == 2 ? vec3(0.12, 0.18, 0.03) : vec3(0.22, 0.17, 0.11)) * flecks * (1.0 - age);
     }
 
+    if (fogParams.a > 0.001)
+    {
+        float heightFactor = clamp(1.0 - vUv.y * 0.55, 0.25, 1.0);
+        base = mix(base, fogParams.rgb, clamp(fogParams.a * heightFactor, 0.0, 0.90));
+    }
+    if (any(notEqual(tintParams.rgb, vec3(1.0))))
+    {
+        base *= tintParams.rgb;
+    }
     result.rgb = mix(result.rgb, clamp(base, 0.0, 1.0), visibility);
 }

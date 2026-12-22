@@ -310,10 +310,9 @@ available via `mem.symbols()` and `mem.sym(name)`. Prefer `data.patch` for valid
   pack-local files safely with `mod.read_asset(path)` and `mod.list_assets(prefix?)` (rejects `..`,
   absolute paths, NUL bytes, and symlinks).
 - **Capabilities & developer override:** Manifest capabilities now include `field.write`,
-  `audio.write`, `settings.write`, `input.write`, `render.write` (reserved for upcoming scene
-  lighting/atmosphere hooks), `dev.write`, `asset.read`, and `unrestricted` (or `"*"`). Launch with
-  `--unrestricted-mods` to bypass per-mod consent prompts outside `--vanilla` and RetroAchievements
-  Hardcore.
+  `audio.write`, `settings.write`, `input.write`, `render.write`, `dev.write`, `asset.read`, and
+  `unrestricted` (or `"*"`). Launch with `--unrestricted-mods` to bypass per-mod consent prompts
+  outside `--vanilla` and RetroAchievements Hardcore.
 - **Lifted ceilings & defaults:** Default script budgets are 32 MiB heap (configurable 1-512 MiB),
   1,000,000 interrupts (0 disables the interrupt limit), 1024 settings/lists, 2048 settings rows,
   4096 draw commands per frame, 1024 timers per pack, 256 hooks/API, 1024 registered functions,
@@ -361,6 +360,39 @@ available via `mem.symbols()` and `mem.sym(name)`. Prefer `data.patch` for valid
     packs.
 - **Additional strict-typed SDK modules (`sdk/luau/bof3/`):** `bof3/constants`, `bof3/color`,
   `bof3/codec`, `bof3/canvas`, and `bof3/dev` join the existing seven embedded modules.
-- **Planned render hook seam (`render.write`):** `render.lighting.set_spell_rule`,
-  `render.atmosphere`, `render.lights`, and `render.materials` are reserved follow-up hooks to wire
-  after the PGXP/lighting/shader PR lands.
+
+## Render, lighting and material hooks
+
+All mutating `render.*` calls require the `render.write` capability (or `unrestricted`) and stay
+dormant under `--vanilla`. `render.atmosphere.get()` is read-only. Active script overrides clear
+automatically when a script session reloads or exits so stale lighting state never persists.
+
+- `render.lighting`: `set_spell_rule(module_id, rule)`, `clear_spell_rule(module_id)`,
+  `clear_spell_rules()`, and `set_glow_colors(colors)`. Spell rules accept `suppress` (overrides
+  the default battle spell exclusion for `module_id`), `gain` (`0.0..4.0`), and `color_tint` /
+  `tint` (`0xRRGGBB`). Module ID `0` acts as a wildcard fallback.
+- `render.atmosphere`: `get()`, `override(patch)`, `clear()`, `set_area_profile(area_id, patch)`,
+  and `clear_area_profile(area_id)`. Supported patch fields: `region`, `day_phase`, `sun_azimuth`,
+  `radiance_gain`, `radiance_reach`, `shadow_strength`, `ao_strength`, `rim_strength`,
+  `shaft_strength`, `fog_density`, `fog_color`, `weather`, `color_grade`, `ambient_particles`,
+  `environment_light`, `water_effects`, `mist`, `scene_detail`, and `glow_colors`.
+- `render.lights`: `add_emitter(spec)`, `update_emitter(id, spec)`, `remove_emitter(id)`,
+  `clear()`, `add_vram_rule(spec)`, and `clear_vram_rules()`. Emitters support `space` (`"screen"`,
+  `"world"`, or `"actor"`), `x`, `y`, `radius` (`1..240`), `intensity` (`0..4`), `color_rgb` /
+  `color`, `flicker_amp`, `flicker_hz`, and `enabled`. VRAM rules match `page`, `clut` (`-1` for
+  wildcard), `u0`/`v0`/`u1`/`v1`, `threshold`, `battle_only`, and `field_only`.
+- `render.materials`: `set_profile(key, mat)`, `clear_profile(key)`, `clear_profiles()`, and
+  `reload()`. Class keys `"global"`, `"ground"`, `"actor"`, and `"raised"` tune `roughness`,
+  `metallic`, `normal_strength`, `specular_strength`, `emissive_gain`, `rim_gain`, `ao_gain`, and
+  `albedo_tint`.
+
+Limits and invariants:
+
+- Up to 16 active dynamic emitters, 16 VRAM light rules, and 4 `glow_colors` swatches are evaluated
+  per frame.
+- Canonical 1x VRAM stays unmodified; all lighting, fog, and material effects run strictly in the
+  presentation passes and honor the existing UI guard band and battle radiance limiter (`<= 0.10`
+  linear).
+- Pack-level declarative defaults and companion PBR textures (`media/normals/`, `media/orm/`,
+  `media/emissive/`, and `media/materials/render.toml`) are documented in
+  [Enhanced mods and PK4 packs](packs.md#companion-pbr-maps-and-render-overrides).

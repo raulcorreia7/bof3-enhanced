@@ -7,6 +7,7 @@
 #include "base/os.h"
 #include "base/profile.h"
 #include "gpu_sdl3_internal.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 
@@ -294,8 +295,66 @@ SDL_GPUViewport MakeBatchViewport(const BatchTargetSpec& spec) noexcept
     };
 }
 
-void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo, Uint32 first,
-                  Uint32 count, const BatchTexRun* run)
+struct LightMaskModUbo
+{
+    std::array<float, 4> spell_mod{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<std::int32_t, 4> rule_header{0, 0, 0, 0};
+    std::array<std::array<std::int32_t, 4>, kMaxVramLightRules> rule_match{};
+    std::array<std::array<float, 4>, kMaxVramLightRules> rule_emit{};
+    std::array<std::array<float, 4>, kMaxVramLightRules> rule_extra{};
+};
+
+static_assert(sizeof(LightMaskModUbo) == 800U);
+
+LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vram_rules)
+{
+    LightMaskModUbo mod{};
+    if (const auto rule = ResolveRenderSpellRule(field.active_bmagic_id))
+    {
+        float r = 1.0F;
+        float g = 1.0F;
+        float b = 1.0F;
+        if (rule->color_tint.has_value())
+        {
+            const std::uint32_t c = *rule->color_tint;
+            r = static_cast<float>((c >> kHalfWordShift) & kByteMask) / 255.0F;
+            g = static_cast<float>((c >> kByteShift) & kByteMask) / 255.0F;
+            b = static_cast<float>(c & kByteMask) / 255.0F;
+        }
+        mod.spell_mod = {r, g, b, rule->gain};
+        mod.rule_header[1] = 1;
+    }
+    const auto rules = GetEffectiveVramLightRules();
+    const int count = static_cast<int>(std::min(rules.size(), kMaxVramLightRules));
+    mod.rule_header[0] = count;
+    has_vram_rules = count > 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& r = rules[static_cast<std::size_t>(i)];
+        const auto idx = static_cast<std::size_t>(i);
+        mod.rule_match[idx] = {
+            static_cast<std::int32_t>(r.page),
+            r.clut,
+            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u0) |
+                                      (static_cast<std::uint32_t>(r.v0) << 16U)),
+            static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u1) |
+                                      (static_cast<std::uint32_t>(r.v1) << 16U)),
+        };
+        mod.rule_emit[idx] = {
+            static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) / 255.0F,
+            static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / 255.0F,
+            static_cast<float>(r.color_rgb & kByteMask) / 255.0F,
+            r.gain,
+        };
+        mod.rule_extra[idx] = {r.threshold, r.battle_only ? 1.0F : 0.0F, r.field_only ? 1.0F : 0.0F,
+                               0.0F};
+    }
+    return mod;
+}
+
+void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo,
+                  const LightMaskModUbo& mod_ubo, Uint32 first, Uint32 count,
+                  const BatchTexRun* run)
 {
     if (count == 0U)
     {
@@ -316,6 +375,7 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
     };
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
+    SDL_PushGPUFragmentUniformData(cmd, 1, &mod_ubo, sizeof(mod_ubo));
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 }
 
@@ -343,7 +403,9 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
     const bool radiance = world && gpu.present.radiance_cascades != 0;
     const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
-    if (keyed)
+    bool has_vram_rules = false;
+    const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
+    if (keyed || (world && has_vram_rules))
     {
         ActiveGpu().present.light_sources[page] = true;
     }
@@ -357,14 +419,66 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
             if (run.authored_brightmap)
             {
                 ActiveGpu().present.light_sources[page] = true;
-                EmitLightRun(pass, cmd, base, first, run.first_index - first, nullptr);
-                EmitLightRun(pass, cmd, base, run.first_index, run.index_count, &run);
+                EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
+                EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
                 first = run.first_index + run.index_count;
             }
         }
     }
-    EmitLightRun(pass, cmd, base, first, static_cast<Uint32>(gpu.batch.index_count) - first,
-                 nullptr);
+    EmitLightRun(pass, cmd, base, mod_ubo, first,
+                 static_cast<Uint32>(gpu.batch.index_count) - first, nullptr);
+}
+
+void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ubo, Uint32 first,
+                     Uint32 count, const BatchTexRun* run)
+{
+    if (count == 0U)
+    {
+        return;
+    }
+    const auto& gpu = ActiveGpu();
+    auto* vram = gpu.targets.vram_sample.Get();
+    auto* fallback = gpu.targets.normal_fallback_tex ? gpu.targets.normal_fallback_tex.Get() : vram;
+    int map_flags = 0;
+    if (run)
+    {
+        ubo.set_mask = static_cast<Uint32>(run->texel_rect.x);
+        ubo.check_mask = static_cast<Uint32>(run->texel_rect.y);
+        map_flags = (run->normal_tex ? 1 : 0) | (run->orm_tex ? 2 : 0);
+        ubo.tex_width = map_flags;
+        ubo.tex_height = run->scale;
+    }
+    const std::array bindings{
+        SDL_GPUTextureSamplerBinding{vram, gpu.res.sampler.Get()},
+        SDL_GPUTextureSamplerBinding{run && run->normal_tex ? run->normal_tex : fallback,
+                                     gpu.res.sampler.Get()},
+        SDL_GPUTextureSamplerBinding{run && run->orm_tex ? run->orm_tex : fallback,
+                                     gpu.res.sampler.Get()},
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
+    SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
+    SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
+}
+
+void EmitMaterialNormal(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                        SDL_GPUGraphicsPipeline* pipe)
+{
+    const auto& gpu = ActiveGpu();
+    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
+    const FragUbo base{.flags = world ? 1U : 0U};
+    Uint32 first = 0U;
+    for (const auto& run : gpu.batch.batch_tex_runs)
+    {
+        if (run.normal_tex != nullptr || run.orm_tex != nullptr)
+        {
+            EmitMaterialRun(pass, cmd, base, first, run.first_index - first, nullptr);
+            EmitMaterialRun(pass, cmd, base, run.first_index, run.index_count, &run);
+            first = run.first_index + run.index_count;
+        }
+    }
+    EmitMaterialRun(pass, cmd, base, first, static_cast<Uint32>(gpu.batch.index_count) - first,
+                    nullptr);
 }
 
 void ComputeSampleRects(std::uint16_t tpage, std::uint16_t clut, SDL_Rect& page_out,
@@ -930,8 +1044,15 @@ void TagLightEffect(std::span<GpuVertex> vertices, bool raised)
     const auto& gpu = ActiveGpu();
     const auto page_idx =
         static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
-    if ((gpu.present.environment[page_idx].flags & SceneEnvFlagNoEffectLight) != 0U &&
-        IsBattleEffectLightPage(vertices.front().tpage))
+    bool suppress_effect =
+        (gpu.present.environment[page_idx].flags & SceneEnvFlagNoEffectLight) != 0U;
+    if (const auto rule =
+            ResolveRenderSpellRule(gpu.present.environment[page_idx].active_bmagic_id);
+        rule && rule->suppress.has_value())
+    {
+        suppress_effect = *rule->suppress;
+    }
+    if (suppress_effect && IsBattleEffectLightPage(vertices.front().tpage))
     {
         SetLightTag(vertices, kNoLightEffect);
         return;
@@ -1393,6 +1514,10 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     {
         EmitLightMask(pass, cmd, spec.light_mask);
     }
+    else if (spec.material_normal)
+    {
+        EmitMaterialNormal(pass, cmd, spec.material_normal);
+    }
     else if (spec.use_upscaled && !ActiveGpu().batch.batch_tex_runs.empty())
     {
         EmitUpscaledBatchRuns(pass, cmd, spec, use_msaa, use_msaa_blend);
@@ -1700,6 +1825,54 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
                             .units_per_pixel = units});
 }
 
+void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units)
+{
+    auto& gpu = ActiveGpu();
+    auto* pipe = PostPass(PostSlot::MaterialNormal).pipe.Get();
+    if (!pipe || !IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        return;
+    }
+    const bool batch_has_maps =
+        std::ranges::any_of(gpu.batch.batch_tex_runs, [](const BatchTexRun& r)
+                            { return r.normal_tex != nullptr || r.orm_tex != nullptr; });
+    const auto page =
+        static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
+    if (!batch_has_maps && !gpu.present.material_normal_pages[page])
+    {
+        return;
+    }
+    const auto width = static_cast<unsigned>(WideLogicalWidth());
+    auto& target_slot = PostPass(slot);
+    const bool freshly_allocated = !target_slot.target || target_slot.target_w != width;
+    auto* target = EnsurePostTarget(target_slot, width, kWideBaseHeight);
+    if (!target)
+    {
+        return;
+    }
+    if (freshly_allocated || !gpu.present.material_normal_pages[page])
+    {
+        constexpr int kPageHeight = kWideBaseHeight / 2;
+        const SDL_Rect clear{0, static_cast<int>(page) * kPageHeight, WideLogicalWidth(),
+                             kPageHeight};
+        FillTargetRect(target, width, kWideBaseHeight, clear, 128, 128, 217);
+        if (slot == PostSlot::MaterialNormal)
+        {
+            gpu.present.material_normal_pages[page] = true;
+        }
+    }
+    const int extra = psx::WidescreenHostExtraCols();
+    DrawBatchToTarget(cmd, {.target = target,
+                            .vbuf_offset = offset,
+                            .ibuf_offset = gpu.res.batch_ibuf_offset,
+                            .offset_x_extra = extra,
+                            .target_w = WideLogicalWidth(),
+                            .target_h = kWideBaseHeight,
+                            .scissor_1x = BatchWideClip(extra),
+                            .material_normal = pipe,
+                            .units_per_pixel = units});
+}
+
 psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets)
 {
     const auto& gpu = ActiveGpu();
@@ -1984,6 +2157,7 @@ extern "C"
         if (gpu.present.scene_layer != psx::SceneLayer::Inactive)
         {
             DispatchLightMask(cmd, PostSlot::LightMask, gpu.res.batch_vbuf_offset, 1.0F);
+            DispatchMaterialNormal(cmd, PostSlot::MaterialNormal, gpu.res.batch_vbuf_offset, 1.0F);
         }
     }
 

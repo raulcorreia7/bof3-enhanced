@@ -1,8 +1,11 @@
 #ifdef ENGINE_MOD_MANAGER
+  #include "console/gpu/scene.h"
+
   #include "base/build_info.h"
   #include "base/strings.h"
   #include "engine/settings/settings_table.h"
   #include "features/mods/script_session.h"
+  #include "features/mods/v1/vm.h"
 #endif
 #include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
@@ -27,6 +30,7 @@
 #include "engine/worker.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -36,6 +40,7 @@
 #include "ui/screens/overlay.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -460,9 +465,240 @@ bool ApplyScriptSettingValue(const SettingSpec& spec, Settings& s, std::string_v
 } // namespace
 
 #ifdef ENGINE_MOD_MANAGER
+namespace
+{
+frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::v1::RenderAtmosphereSpec& s)
+{
+    frontend::RenderAtmosphereOverride out;
+    if (s.region.has_value())
+    {
+        out.region = static_cast<SceneEnvironment>(*s.region);
+    }
+    out.day_phase = s.day_phase;
+    out.sun_azimuth = s.sun_azimuth;
+    out.radiance_gain = s.radiance_gain;
+    out.radiance_reach = s.radiance_reach;
+    out.shadow_strength = s.shadow_strength;
+    out.ao_strength = s.ao_strength;
+    out.rim_strength = s.rim_strength;
+    out.shaft_strength = s.shaft_strength;
+    out.fog_density = s.fog_density;
+    out.fog_color = s.fog_color;
+    out.weather = s.weather;
+    out.color_grade = s.color_grade;
+    out.ambient_particles = s.ambient_particles;
+    out.environment_light = s.environment_light;
+    out.water_effects = s.water_effects;
+    out.mist = s.mist;
+    out.scene_detail = s.scene_detail;
+    out.glow_colors = s.glow_colors;
+    return out;
+}
+
+modding::v1::RenderAtmosphereSpec ToModAtmosphere(const frontend::RenderAtmosphereOverride& a)
+{
+    modding::v1::RenderAtmosphereSpec out;
+    if (a.region.has_value())
+    {
+        out.region = static_cast<int>(*a.region);
+    }
+    out.day_phase = a.day_phase;
+    out.sun_azimuth = a.sun_azimuth;
+    out.radiance_gain = a.radiance_gain;
+    out.radiance_reach = a.radiance_reach;
+    out.shadow_strength = a.shadow_strength;
+    out.ao_strength = a.ao_strength;
+    out.rim_strength = a.rim_strength;
+    out.shaft_strength = a.shaft_strength;
+    out.fog_density = a.fog_density;
+    out.fog_color = a.fog_color;
+    out.weather = a.weather;
+    out.color_grade = a.color_grade;
+    out.ambient_particles = a.ambient_particles;
+    out.environment_light = a.environment_light;
+    out.water_effects = a.water_effects;
+    out.mist = a.mist;
+    out.scene_detail = a.scene_detail;
+    out.glow_colors = a.glow_colors;
+    return out;
+}
+
+constexpr std::size_t kGlowColorSlots = 4U;
+
+void WireRenderCallbacks(Session& app, ScriptHostCallbacks& cb)
+{
+    cb.render_set_spell_rule =
+        [&app](std::uint16_t module_id, const modding::v1::RenderSpellRuleSpec& spec)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::SetRenderSpellRule(
+                module_id,
+                {.suppress = spec.suppress, .gain = spec.gain, .color_tint = spec.color_tint});
+        }
+    };
+    cb.render_clear_spell_rule = [&app](std::uint16_t module_id)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderSpellRule(module_id);
+        }
+    };
+    cb.render_clear_spell_rules = [&app]()
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderSpellRules();
+        }
+    };
+    cb.render_set_glow_colors = [&app](const std::array<int, kGlowColorSlots>& colors)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::RenderAtmosphereOverride patch;
+            patch.glow_colors = colors;
+            frontend::SetRenderAtmosphereOverride(patch);
+        }
+    };
+    cb.render_get_atmosphere = []() -> modding::v1::RenderAtmosphereSpec
+    { return ToModAtmosphere(frontend::GetEffectiveRenderAtmosphere()); };
+    cb.render_set_atmosphere = [&app](const modding::v1::RenderAtmosphereSpec& spec)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::SetRenderAtmosphereOverride(ToFrontendAtmosphere(spec));
+        }
+    };
+    cb.render_clear_atmosphere = [&app]()
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderAtmosphereOverride();
+        }
+    };
+    cb.render_set_area_atmosphere =
+        [&app](std::uint16_t area_id, const modding::v1::RenderAtmosphereSpec& spec)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::SetRenderAreaAtmosphere(area_id, ToFrontendAtmosphere(spec));
+        }
+    };
+    cb.render_clear_area_atmosphere = [&app](std::uint16_t area_id)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderAreaAtmosphere(area_id);
+        }
+    };
+}
+
+void WireRenderSceneCallbacks(Session& app, ScriptHostCallbacks& cb)
+{
+    cb.render_upsert_light =
+        [&app](const modding::v1::RenderDynamicLightSpec& spec) -> std::uint32_t
+    {
+        if (app.options.vanilla)
+        {
+            return 0U;
+        }
+        return frontend::UpsertRenderDynamicLight({
+            .id = spec.id,
+            .space = static_cast<frontend::LightSpace>(std::clamp(spec.space, 0, 2)),
+            .x = spec.x,
+            .y = spec.y,
+            .radius = spec.radius,
+            .intensity = spec.intensity,
+            .color_rgb = spec.color_rgb,
+            .flicker_amp = spec.flicker_amp,
+            .flicker_hz = spec.flicker_hz,
+            .enabled = spec.enabled,
+        });
+    };
+    cb.render_remove_light = [&app](std::uint32_t id) -> bool
+    { return !app.options.vanilla && frontend::RemoveRenderDynamicLight(id); };
+    cb.render_clear_lights = [&app]()
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderDynamicLights();
+        }
+    };
+    cb.render_add_vram_rule =
+        [&app](const modding::v1::RenderVramLightRuleSpec& spec) -> std::uint32_t
+    {
+        if (app.options.vanilla)
+        {
+            return 0U;
+        }
+        return frontend::AddRenderVramLightRule({
+            .id = spec.id,
+            .page = spec.page,
+            .clut = spec.clut,
+            .u0 = spec.u0,
+            .v0 = spec.v0,
+            .u1 = spec.u1,
+            .v1 = spec.v1,
+            .color_rgb = spec.color_rgb,
+            .gain = spec.gain,
+            .threshold = spec.threshold,
+            .battle_only = spec.battle_only,
+            .field_only = spec.field_only,
+        });
+    };
+    cb.render_clear_vram_rules = [&app]()
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderVramLightRules();
+        }
+    };
+    cb.render_set_material =
+        [&app](std::string_view key, const modding::v1::RenderMaterialSpec& spec)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::SetRenderMaterialProfile(key, {
+                                                        .roughness = spec.roughness,
+                                                        .metallic = spec.metallic,
+                                                        .normal_strength = spec.normal_strength,
+                                                        .specular_strength = spec.specular_strength,
+                                                        .emissive_gain = spec.emissive_gain,
+                                                        .rim_gain = spec.rim_gain,
+                                                        .ao_gain = spec.ao_gain,
+                                                        .albedo_tint = spec.albedo_tint,
+                                                        .active = true,
+                                                    });
+        }
+    };
+    cb.render_clear_material = [&app](std::string_view key)
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderMaterialProfile(key);
+        }
+    };
+    cb.render_clear_materials = [&app]()
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ClearRenderMaterialProfiles();
+        }
+    };
+    cb.render_reload = [&app]()
+    {
+        if (!app.options.vanilla)
+        {
+            frontend::ReloadRenderOverrides();
+        }
+    };
+    cb.render_clear_all = []() { frontend::ClearRenderModOverrides(); };
+}
+} // namespace
+
 ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 {
-    return ScriptHostCallbacks{
+    ScriptHostCallbacks cb{
         .rumble =
             [&app](std::uint16_t low, std::uint16_t high, std::uint32_t ms)
         {
@@ -556,6 +792,9 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
             }
         },
     };
+    WireRenderCallbacks(app, cb);
+    WireRenderSceneCallbacks(app, cb);
+    return cb;
 }
 #endif
 
