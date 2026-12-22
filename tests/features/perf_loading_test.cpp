@@ -2,6 +2,7 @@
 #include "console/psyq/libcd.h"
 
 #include "../test_util.h"
+#include "base/task_pool.h"
 #include "engine/asset_cache.h"
 #include "engine/asset_source.h"
 #include "engine/feature_flags.h"
@@ -305,6 +306,41 @@ TEST_CASE("perf_loading: texture decode cache")
 
     cache->SetEnabled(false);
     CHECK(cache->Stats().entry_count == 0U);
+}
+
+TEST_CASE("perf_loading: texture decode cache parallel task pool")
+{
+    if (engine::media::ActiveImageDecoderBackend() == engine::media::ImageDecoderBackend::None)
+    {
+        return;
+    }
+    constexpr std::size_t kTextureCount = 16U;
+    auto cache = std::make_shared<engine::media::TextureDecodeCache>(
+        engine::media::TextureDecodeCacheConfig{.max_bytes = 64UZ * 1024UZ, .max_entries = 64U});
+
+    core::TaskPool pool(4U, 64U);
+    for (std::size_t i = 0U; i < kTextureCount; ++i)
+    {
+        const bool queued = cache->RequestAsyncDecode(
+            "pool_tex_" + std::to_string(i), []()
+            { return std::vector<std::uint8_t>(kRedPixelPng.begin(), kRedPixelPng.end()); }, pool);
+        CHECK(queued);
+    }
+    pool.Shutdown();
+
+    CHECK(cache->Stats().async_completed == kTextureCount);
+    for (std::size_t i = 0U; i < kTextureCount; ++i)
+    {
+        const auto img = cache->TryGet("pool_tex_" + std::to_string(i));
+        CHECK(img != nullptr);
+        if (img != nullptr)
+        {
+            CHECK(img->width == 1);
+            CHECK(img->height == 1);
+            CHECK(img->rgba[0] == 255U);
+            CHECK(img->rgba[3] == 255U);
+        }
+    }
 }
 
 TEST_CASE("perf_loading: async rewind compression parity")

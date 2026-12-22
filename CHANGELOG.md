@@ -81,6 +81,11 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Upgraded `core::TaskPool` into a work-stealing job system with per-worker Chase-Lev deques,
+  cache-line padded atomics, `PoolState` shutdown serialization, `TaskCounter` and `JobHandle`
+  completion waits with caller participation, and `ParallelFor` range dispatch; added the
+  `linux-x64-tsan` CMake preset, wired `ParallelFor` into large CPU MMPX texture upscales (128x128
+  and larger), and added a `core::TaskPool` overload to `TextureDecodeCache::RequestAsyncDecode`.
 - Added a minimal SDL-free CPU feature store (`src/base/cpu.h`) populated from SDL3's
   `SDL_HasSSE2`/`SDL_HasSSE41`/`SDL_HasAVX2`/`SDL_HasNEON` at host init (with compiler-builtin
   fallback for standalone builds) and generation-tracked runtime SIMD dispatch for the SPU reverb
