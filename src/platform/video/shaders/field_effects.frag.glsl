@@ -430,6 +430,54 @@ vec3 gradeAndDaylight(vec3 base, int palette, float sunPhase, float sunSin, floa
     return linearToSrgb(outLin);
 }
 
+float sampleEmitLin(vec2 p)
+{
+    vec4 s = surfaceClamped(p);
+    if (s.a < 0.1)
+        return -1.0;
+    float pk = max3(s.rgb);
+    return pk * pk;
+}
+
+float smoothEmitEnergy(vec2 p)
+{
+    vec2 base = floor(p - 0.5) + 0.5;
+    vec2 f = clamp(p - 0.5 - floor(p - 0.5), vec2(0.0), vec2(1.0));
+    float bSum = 0.0;
+    float bW = 0.0;
+    float bw[4] = float[4]((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
+                           (1.0 - f.x) * f.y, f.x * f.y);
+    const vec2 bo[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+    for (int i = 0; i < 4; ++i)
+    {
+        float e = sampleEmitLin(base + bo[i]);
+        if (e >= 0.0)
+        {
+            bSum += e * bw[i];
+            bW += bw[i];
+        }
+    }
+    float sum = 0.0;
+    float wSum = 0.0;
+    if (bW > 1e-4)
+    {
+        sum += (bSum / bW) * 0.56;
+        wSum += 0.56;
+    }
+    const vec2 cardinals[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0),
+                                      vec2(0.0, 1.0), vec2(0.0, -1.0));
+    for (int i = 0; i < 4; ++i)
+    {
+        float e = sampleEmitLin(p + cardinals[i]);
+        if (e >= 0.0)
+        {
+            sum += e * 0.11;
+            wSum += 0.11;
+        }
+    }
+    return wSum > 1e-4 ? (sum / wSum) : 0.0;
+}
+
 void main()
 {
     vec2 p = vUv * maskRect.zw;
@@ -464,8 +512,9 @@ void main()
     int palette = (flags >> 11) & 7;
     float sunPhase = camera.w;
     float sunSin = sunPhase >= 0.0 ? sin(sunPhase * kTwoPi) : 1.0;
+    bool spellEmit = abs(tag.a - (253.0 / 255.0)) <= 0.003;
     bool actor = tag.a < 0.9;
-    bool ground = tag.a > 0.98;
+    bool ground = tag.a > 0.98 && !spellEmit;
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
     float outScale = max(maskToSrc.y, 1.0);
     float aa = 1.0 / outScale;
@@ -481,7 +530,11 @@ void main()
         float dayMix = 0.0;
         if (sunPhase >= 0.0)
         {
-            float emitProtect = 1.0 - smoothstep(0.04, 0.25, max3(tag.rgb));
+            float emitLin = smoothEmitEnergy(p);
+            float pixelGlow = smoothstep(0.28, 0.85, max3(base));
+            float protect = smoothstep(0.05, 0.55, emitLin) * pixelGlow;
+            float coreGlow = smoothstep(0.72, 0.98, max3(base)) * smoothstep(0.008, 0.12, emitLin);
+            float emitProtect = 1.0 - max(protect, coreGlow * 0.85);
             dayMix = (actor ? 0.62 : 1.0) * emitProtect;
         }
         base = gradeAndDaylight(base, palette, sunPhase, sunSin, dayMix);
