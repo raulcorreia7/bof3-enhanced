@@ -5,6 +5,10 @@
 #include "bof3_light_sources.glsl"
 #include "color_space.glsl"
 
+#ifndef LIGHT_MASK_DEPTH_MRT
+#define LIGHT_MASK_DEPTH_MRT 1
+#endif
+
 layout(set = 2, binding = 1) uniform sampler2D texEmission;
 layout(set = 3, binding = 1) uniform LightMaskModUbo
 {
@@ -14,6 +18,18 @@ layout(set = 3, binding = 1) uniform LightMaskModUbo
     vec4 ruleEmit[16];
     vec4 ruleExtra[16];
 };
+
+#if LIGHT_MASK_DEPTH_MRT
+layout(location = 1) out vec4 outSceneDepth;
+void writeSceneDepth(float d)
+{
+    outSceneDepth = vec4(d > 0.0 ? d : 0.0, 0.0, 0.0, 1.0);
+}
+#else
+void writeSceneDepth(float d)
+{
+}
+#endif
 
 void main()
 {
@@ -28,6 +44,7 @@ void main()
         if (texScaleRect.z == 0)
         {
             FragColor = vec4(0.0);
+            writeSceneDepth(0.0);
             return;
         }
         if (isTransparentOverlay(pageKey))
@@ -47,6 +64,7 @@ void main()
     if (overlay || isInterfaceSprite(pageKey))
     {
         FragColor = vec4(0.0);
+        writeSceneDepth(0.0);
         return;
     }
     vec3 color = vertexColor.rgb;
@@ -98,6 +116,7 @@ void main()
             code = height < 38.0 ? 26.0 + height : 184.0 + (height - 38.0);
         }
         FragColor = vec4(keyedLight, code / 255.0);
+        writeSceneDepth(vViewDepth);
         return;
     }
     bool keyed = any(greaterThan(keyedLight, vec3(0.0)));
@@ -125,6 +144,7 @@ void main()
                 discard;
             // Code 253 carries weighted light through translucent effects.
             FragColor = vec4(color * pow(gain, 1.0 / 2.2), 253.0 / 255.0);
+            writeSceneDepth(vViewDepth);
             return;
         }
     }
@@ -180,7 +200,9 @@ void main()
         if (softGain * peak < 0.015)
             discard;
         FragColor = vec4(color * pow(softGain, 1.0 / 2.2), 253.0 / 255.0);
+        writeSceneDepth(vViewDepth);
         return;
     }
     FragColor = vec4(additive ? color : vec3(0.0), coverage);
+    writeSceneDepth(vViewDepth);
 }

@@ -101,21 +101,28 @@ SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
     return state;
 }
 
-GPUPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                         SDL_GPUTextureFormat format, SDL_GPUPrimitiveType prim,
-                                         Uint32 pitch,
-                                         std::span<const SDL_GPUVertexAttribute> attribs,
-                                         SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
-                                         SDL_GPUColorTargetBlendState blend = {})
+GPUPipelineHandle
+CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureFormat format,
+                       SDL_GPUPrimitiveType prim, Uint32 pitch,
+                       std::span<const SDL_GPUVertexAttribute> attribs,
+                       SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
+                       SDL_GPUColorTargetBlendState blend = {},
+                       SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID)
 {
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     const SDL_GPUVertexBufferDescription vb_desc{.slot = 0,
                                                  .pitch = pitch,
                                                  .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
                                                  .instance_step_rate = 0};
-    SDL_GPUColorTargetDescription target{};
-    target.format = format;
-    target.blend_state = blend;
+    std::array<SDL_GPUColorTargetDescription, 2> targets{};
+    targets[0].format = format;
+    targets[0].blend_state = blend;
+    Uint32 num_targets = 1U;
+    if (extra_color_format != SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        targets[1].format = extra_color_format;
+        num_targets = 2U;
+    }
     SDL_GPUGraphicsPipelineCreateInfo info{};
     info.vertex_shader = vs;
     info.fragment_shader = fs;
@@ -128,8 +135,8 @@ GPUPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     }
     info.primitive_type = prim;
     info.multisample_state.sample_count = sample_count;
-    info.target_info.color_target_descriptions = &target;
-    info.target_info.num_color_targets = 1;
+    info.target_info.color_target_descriptions = targets.data();
+    info.target_info.num_color_targets = num_targets;
     info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUGraphicsPipeline* pipe = SDL_CreateGPUGraphicsPipeline(dev, &info);
     if (pipe == nullptr)
@@ -140,9 +147,11 @@ GPUPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     return {dev, pipe};
 }
 
-GPUPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                    SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
-                                    PsxBlendMode blend = PsxBlendMode::Opaque)
+GPUPipelineHandle
+CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
+                  SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1,
+                  PsxBlendMode blend = PsxBlendMode::Opaque,
+                  SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID)
 {
     static constexpr std::array<SDL_GPUVertexAttribute, 7> kAttribs = {{
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
@@ -157,7 +166,7 @@ GPUPipelineHandle CreatePsxPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     }};
     return CreateGraphicsPipeline(vs, fs, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                                   SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kAttribs,
-                                  sample_count, PsxBlendStateFor(blend));
+                                  sample_count, PsxBlendStateFor(blend), extra_color_format);
 }
 
 bool CreatePsxPipelineSet(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUSampleCount sample_count,
@@ -174,16 +183,17 @@ bool CreatePsxPipelineSet(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUSampleCou
     return true;
 }
 
-GPUPipelineHandle CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
+GPUPipelineHandle
+CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
+                    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
 {
     static constexpr std::array<SDL_GPUVertexAttribute, 2> kAttribs = {{
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(ClearVertex, x))},
         {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
          static_cast<Uint32>(offsetof(ClearVertex, r))},
     }};
-    return CreateGraphicsPipeline(vs, fs, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                  SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, sizeof(ClearVertex),
-                                  kAttribs);
+    return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
+                                  sizeof(ClearVertex), kAttribs);
 }
 
 GPUPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
@@ -404,6 +414,10 @@ void ReleasePostAndPresentTargets()
     ActiveGPU().targets.material_normal_dst_w = 0U;
     ActiveGPU().targets.battle_actor_dst.Reset();
     ActiveGPU().targets.battle_actor_dst_w = 0U;
+    ActiveGPU().targets.scene_depth_dst.Reset();
+    ActiveGPU().targets.scene_depth_dst_w = 0U;
+    ActiveGPU().targets.depth_fallback_tex.Reset();
+    ActiveGPU().res.clear_depth_pipe.Reset();
     ActiveGPU().targets.normal_fallback_tex.Reset();
     for (GPUComputePipelineHandle& pipe : ActiveGPU().tex_cache.upscale_compute_pipes)
     {
@@ -637,14 +651,40 @@ EnsureCachedFullscreenPipeline(GPUPipelineHandle& pipe, SDL_GPUTextureFormat& ca
     return pipe.Get();
 }
 
+void FillWantedLightSlots(std::array<bool, kPostSlotCount>& want, const GPUContext& g) noexcept
+{
+    const bool battle_reveal_active =
+        g.present.BattleRevealActiveFor(g.present.environment[0].region) ||
+        g.present.BattleRevealActiveFor(g.present.environment[1].region);
+    const bool want_light = g.LightingEnabled() || battle_reveal_active;
+    const bool interp = g.motion_state.motion_interpolation_mode > 0;
+    const bool want_depth = want_light && g.targets.scene_depth_mrt_supported;
+    const bool want_mat = g.LightingEnabled() && (g.present.material_normal_pages[0] ||
+                                                  g.present.material_normal_pages[1]);
+    want[static_cast<std::size_t>(PostSlot::LightMask)] = want_light;
+    want[static_cast<std::size_t>(PostSlot::LightMidpoint)] = want_light && interp;
+    want[static_cast<std::size_t>(PostSlot::SceneDepth)] = want_depth;
+    want[static_cast<std::size_t>(PostSlot::SceneDepthMidpoint)] = want_depth && interp;
+    want[static_cast<std::size_t>(PostSlot::MaterialNormal)] = want_mat;
+    want[static_cast<std::size_t>(PostSlot::MaterialNormalMidpoint)] = want_mat && interp;
+    want[static_cast<std::size_t>(PostSlot::BattleActor)] = battle_reveal_active;
+    want[static_cast<std::size_t>(PostSlot::BattleActorMidpoint)] = battle_reveal_active && interp;
+    want[static_cast<std::size_t>(PostSlot::BattleReveal)] = battle_reveal_active;
+    want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
+    want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
+    want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.present.field_effects.Enabled();
+    const bool want_cascade = g.present.radiance_cascades != 0 || g.present.render_overrides_scene;
+    for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
+    {
+        want[static_cast<std::size_t>(slot)] = want_cascade;
+    }
+}
+
 std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
 {
     const GPUContext& g = ActiveGPU();
-    const bool want_fxaa = (g.present.post_aa_mode == PostAaMode::Fxaa);
     const bool want_smaa = (g.present.post_aa_mode == PostAaMode::Smaa);
-    const bool want_disp_post = (g.present.display_effect != DisplayEffect::None);
-    const bool want_disp_mid = (g.present.display_effect == DisplayEffect::NtscCrt ||
-                                g.present.display_effect == DisplayEffect::NtscCrtHeavy);
+    const bool want_cmaa2 = (g.present.post_aa_mode == PostAaMode::Cmaa2);
     const bool want_fsr = (g.present.present_shader == static_cast<int>(OutputFilter::Fsr1));
     std::array<bool, kPostSlotCount> want{};
     want[static_cast<std::size_t>(PostSlot::Downsample)] =
@@ -652,40 +692,20 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::Chroma)] = g.present.chroma_smooth;
     want[static_cast<std::size_t>(PostSlot::Deband)] =
         (g.present.dither_setting == static_cast<int>(DitherMode::Deband));
-    want[static_cast<std::size_t>(PostSlot::Fxaa)] = want_fxaa;
+    want[static_cast<std::size_t>(PostSlot::Fxaa)] = (g.present.post_aa_mode == PostAaMode::Fxaa);
     want[static_cast<std::size_t>(PostSlot::SmaaEdge)] = want_smaa;
     want[static_cast<std::size_t>(PostSlot::SmaaWeight)] = want_smaa;
     want[static_cast<std::size_t>(PostSlot::SmaaBlend)] = want_smaa;
+    want[static_cast<std::size_t>(PostSlot::Cmaa2Edge)] = want_cmaa2;
+    want[static_cast<std::size_t>(PostSlot::Cmaa2Blend)] = want_cmaa2;
     want[static_cast<std::size_t>(PostSlot::FsrEasu)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
-    want[static_cast<std::size_t>(PostSlot::DisplayPre)] = want_disp_post;
-    want[static_cast<std::size_t>(PostSlot::DisplayMid)] = want_disp_mid;
-    const bool battle_reveal_active =
-        g.present.BattleRevealActiveFor(g.present.environment[0].region) ||
-        g.present.BattleRevealActiveFor(g.present.environment[1].region);
-    want[static_cast<std::size_t>(PostSlot::LightMidpoint)] =
-        (g.LightingEnabled() || battle_reveal_active) &&
-        g.motion_state.motion_interpolation_mode > 0;
-    want[static_cast<std::size_t>(PostSlot::LightMask)] =
-        g.LightingEnabled() || battle_reveal_active;
-    want[static_cast<std::size_t>(PostSlot::MaterialNormal)] =
-        g.LightingEnabled() &&
-        (g.present.material_normal_pages[0] || g.present.material_normal_pages[1]);
-    want[static_cast<std::size_t>(PostSlot::MaterialNormalMidpoint)] =
-        want[static_cast<std::size_t>(PostSlot::MaterialNormal)] &&
-        g.motion_state.motion_interpolation_mode > 0;
-    want[static_cast<std::size_t>(PostSlot::BattleActor)] = battle_reveal_active;
-    want[static_cast<std::size_t>(PostSlot::BattleActorMidpoint)] =
-        battle_reveal_active && g.motion_state.motion_interpolation_mode > 0;
-    want[static_cast<std::size_t>(PostSlot::BattleReveal)] = battle_reveal_active;
-    want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
-    want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
-    want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.present.field_effects.Enabled();
-    for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
-    {
-        want[static_cast<std::size_t>(slot)] =
-            g.present.radiance_cascades != 0 || g.present.render_overrides_scene;
-    }
+    want[static_cast<std::size_t>(PostSlot::DisplayPre)] =
+        (g.present.display_effect != DisplayEffect::None);
+    want[static_cast<std::size_t>(PostSlot::DisplayMid)] =
+        (g.present.display_effect == DisplayEffect::NtscCrt ||
+         g.present.display_effect == DisplayEffect::NtscCrtHeavy);
+    FillWantedLightSlots(want, g);
     return want;
 }
 }
@@ -734,9 +754,9 @@ void WarmDeferredPipelines()
     // during the first gameplay frame that enables them.
     constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     constexpr std::uint32_t kLightSceneSamplers = 2U;
-    constexpr std::uint32_t kLightAoSamplers = 3U;
-    constexpr std::uint32_t kLightCompositeSamplers = 5U;
-    constexpr std::uint32_t kFieldEffectsSamplers = 2U;
+    constexpr std::uint32_t kLightAoSamplers = 4U;
+    constexpr std::uint32_t kLightCompositeSamplers = 6U;
+    constexpr std::uint32_t kFieldEffectsSamplers = 3U;
     constexpr std::uint32_t kLightCascadeSamplers = 2U;
     constexpr std::uint32_t kModUbos = 2U;
     const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
@@ -1299,8 +1319,14 @@ float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects)
     constexpr int kFastMode = 5;
     constexpr int kSlowMode = 6;
     constexpr int kGoldenMode = 7;
+    constexpr int kBlueHourMode = 8;
+    constexpr int kOvercastMode = 9;
+    constexpr int kBloodMoonMode = 10;
     constexpr float kQuarterTurn = 0.25F;
     constexpr float kGoldenPhase = 0.41F;
+    constexpr float kBlueHourPhase = 0.54F;
+    constexpr float kNoonPhase = 0.25F;
+    constexpr float kNightPhase = 0.75F;
     constexpr std::uint32_t kFastPeriod = 30U * 60U * 5U;
     constexpr std::uint32_t kSlowPeriod = 4U * kFastPeriod;
     if (effects.day_night_cycle <= 0)
@@ -1310,6 +1336,18 @@ float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects)
     if (effects.day_night_cycle == kGoldenMode)
     {
         return kGoldenPhase;
+    }
+    if (effects.day_night_cycle == kBlueHourMode)
+    {
+        return kBlueHourPhase;
+    }
+    if (effects.day_night_cycle == kOvercastMode)
+    {
+        return kNoonPhase;
+    }
+    if (effects.day_night_cycle == kBloodMoonMode)
+    {
+        return kNightPhase;
     }
     if (effects.day_night_cycle < kFastMode)
     {
@@ -1379,44 +1417,112 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
     return flags == 0 ? 0 : flags | static_cast<unsigned>(field.region);
 }
 
-void PrepareLightPipeline(PostPassResource& slot)
+SDL_GPUTextureFormat SelectSceneDepthFormat() noexcept
 {
+    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    if (dev == nullptr)
+    {
+        return SDL_GPU_TEXTUREFORMAT_INVALID;
+    }
+    constexpr SDL_GPUTextureUsageFlags kUsage =
+        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    // Prefer R16_FLOAT for half bandwidth and reliable MRT pairing with R8G8B8A8_UNORM.
+    constexpr std::array<SDL_GPUTextureFormat, 3> kCandidates = {{
+        SDL_GPU_TEXTUREFORMAT_R16_FLOAT,
+        SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+        SDL_GPU_TEXTUREFORMAT_R32_FLOAT,
+    }};
+    for (const SDL_GPUTextureFormat fmt : kCandidates)
+    {
+        if (SDL_GPUTextureSupportsFormat(dev, fmt, SDL_GPU_TEXTURETYPE_2D, kUsage))
+        {
+            return fmt;
+        }
+    }
+    return SDL_GPU_TEXTUREFORMAT_INVALID;
+}
+
+void EnsureLightMaskPipeline(PostPassResource& slot, GPUContext& gpu)
+{
+    if (slot.pipe)
+    {
+        return;
+    }
+    const auto vs =
+        CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    gpu.targets.scene_depth_format = SelectSceneDepthFormat();
+    gpu.targets.scene_depth_mrt_supported = false;
+    if (!vs)
+    {
+        return;
+    }
+    if (gpu.targets.scene_depth_format != SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        if (const auto fs_mrt = CreateSpvShader(
+                {kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
+        {
+            slot.pipe = CreatePsxPipeline(vs.Get(), fs_mrt.Get(), SDL_GPU_SAMPLECOUNT_1,
+                                          PsxBlendMode::Opaque, gpu.targets.scene_depth_format);
+            gpu.targets.scene_depth_mrt_supported = static_cast<bool>(slot.pipe);
+        }
+    }
     if (!slot.pipe)
     {
-        const auto vs =
-            CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-        const auto fs =
-            CreateSpvShader({kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2});
-        if (!vs || !fs)
+        if (const auto fs_nomrt = CreateSpvShader({kLightMaskNoDepthSpv, kLightMaskNoDepthSpvLen,
+                                                   SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2}))
         {
-            return;
+            slot.pipe = CreatePsxPipeline(vs.Get(), fs_nomrt.Get());
         }
+    }
+}
+
+void EnsureClearDepthPipeline(GPUContext& gpu)
+{
+    if (!gpu.targets.scene_depth_mrt_supported || gpu.res.clear_depth_pipe)
+    {
+        return;
+    }
+    const auto cvs =
+        CreateSpvShader({kClearVertSpv, kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const auto cfs =
+        CreateSpvShader({kClearFragSpv, kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+    if (cvs && cfs)
+    {
+        gpu.res.clear_depth_pipe =
+            CreateClearPipeline(cvs.Get(), cfs.Get(), gpu.targets.scene_depth_format);
+    }
+}
+
+void EnsureSimplePsxPassPipeline(PostSlot slot_id, const std::uint8_t* spv, std::size_t len,
+                                 Uint32 samplers, Uint32 ubos)
+{
+    auto& slot = PostPass(slot_id);
+    if (slot.pipe)
+    {
+        return;
+    }
+    const auto vs =
+        CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const auto fs = CreateSpvShader({spv, len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
+    if (vs && fs)
+    {
         slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
     }
-    auto& mat_slot = PostPass(PostSlot::MaterialNormal);
-    if (!mat_slot.pipe)
-    {
-        const auto vs =
-            CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-        const auto fs = CreateSpvShader(
-            {kMaterialNormalSpv, kMaterialNormalSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
-        if (vs && fs)
-        {
-            mat_slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
-        }
-    }
-    auto& actor_slot = PostPass(PostSlot::BattleActor);
-    if (!actor_slot.pipe)
-    {
-        const auto vs =
-            CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-        const auto fs = CreateSpvShader(
-            {kBattleActorSpv, kBattleActorSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 2});
-        if (vs && fs)
-        {
-            actor_slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
-        }
-    }
+}
+
+void PrepareLightPipeline(PostPassResource& slot)
+{
+    constexpr Uint32 kMaterialNormalSamplers = 3U;
+    constexpr Uint32 kMaterialNormalUbos = 1U;
+    constexpr Uint32 kBattleActorSamplers = 1U;
+    constexpr Uint32 kBattleActorUbos = 2U;
+    auto& gpu = ActiveGPU();
+    EnsureLightMaskPipeline(slot, gpu);
+    EnsureClearDepthPipeline(gpu);
+    EnsureSimplePsxPassPipeline(PostSlot::MaterialNormal, kMaterialNormalSpv, kMaterialNormalSpvLen,
+                                kMaterialNormalSamplers, kMaterialNormalUbos);
+    EnsureSimplePsxPassPipeline(PostSlot::BattleActor, kBattleActorSpv, kBattleActorSpvLen,
+                                kBattleActorSamplers, kBattleActorUbos);
 }
 
 void ClearLightPages() noexcept
@@ -1427,6 +1533,8 @@ void ClearLightPages() noexcept
     gpu.present.material_normal_pages = {};
     gpu.present.battle_reveal_pages = {};
     gpu.present.battle_reveal_midpoint_pages = {};
+    gpu.present.scene_depth_pages = {};
+    gpu.present.scene_depth_midpoint_pages = {};
     gpu.present.game_ui_pages = {};
     gpu.present.top_fade_pages = {};
     gpu.present.game_ui_cleared = {};
@@ -1640,6 +1748,44 @@ void ReleaseLightMaskDstIfWidthChanged(unsigned width) noexcept
         targets.battle_actor_dst.Reset();
         targets.battle_actor_dst_w = 0U;
     }
+    if (targets.scene_depth_dst && targets.scene_depth_dst_w != width)
+    {
+        targets.scene_depth_dst.Reset();
+        targets.scene_depth_dst_w = 0U;
+    }
+}
+
+void ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
+{
+    auto& gpu = ActiveGPU();
+    if (!gpu.targets.scene_depth_mrt_supported ||
+        gpu.targets.scene_depth_format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return;
+    }
+    auto* target =
+        EnsurePostTarget(PostPass(slot), width, kWideBaseHeight, gpu.targets.scene_depth_format);
+    if (target == nullptr)
+    {
+        return;
+    }
+    if (gpu.res.clear_depth_pipe)
+    {
+        FillTargetRectWithPipe(target, width, kWideBaseHeight, clear, 0, 0, 0,
+                               gpu.res.clear_depth_pipe.Get());
+    }
+    else if (SDL_GPUCommandBuffer* cmd = AcquireCmd())
+    {
+        SDL_GPUColorTargetInfo color{};
+        color.texture = target;
+        color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
+        color.load_op = SDL_GPU_LOADOP_CLEAR;
+        color.store_op = SDL_GPU_STOREOP_STORE;
+        if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr))
+        {
+            SDL_EndGPURenderPass(pass);
+        }
+    }
 }
 
 void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
@@ -1647,6 +1793,33 @@ void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
     if (auto* target = EnsurePostTarget(PostPass(slot), width, kWideBaseHeight))
     {
         FillTargetRect(target, width, kWideBaseHeight, clear, 0, 0, 0);
+    }
+}
+
+void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, const SDL_Rect& clear,
+                        const FieldEnvironment& environment, bool midpoint)
+{
+    if (gpu.targets.scene_depth_mrt_supported)
+    {
+        ClearSceneDepthPage(PostSlot::SceneDepth, width, clear);
+        gpu.present.scene_depth_pages[index] = true;
+        if (midpoint)
+        {
+            ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, width, clear);
+            gpu.present.scene_depth_midpoint_pages[index] = true;
+        }
+    }
+    if (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region))
+    {
+        ClearPostPage(PostSlot::BattleActor, width, clear);
+        if (midpoint)
+        {
+            ClearPostPage(PostSlot::BattleActorMidpoint, width, clear);
+        }
+    }
+    if (midpoint)
+    {
+        ClearPostPage(PostSlot::LightMidpoint, width, clear);
     }
 }
 
@@ -1678,24 +1851,14 @@ void BeginLightPage(FieldEnvironment environment)
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
     gpu.present.battle_reveal_midpoint_pages[index] = false;
+    gpu.present.scene_depth_pages[index] = false;
+    gpu.present.scene_depth_midpoint_pages[index] = false;
     gpu.present.game_ui_pages[index] = false;
     gpu.present.top_fade_pages[index] = false;
     gpu.present.game_ui_cleared[index] = false;
     gpu.present.top_fade_cleared[index] = false;
     gpu.present.environment[index] = environment;
-    const bool midpoint = gpu.motion_state.motion.rendering;
-    if (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region))
-    {
-        ClearPostPage(PostSlot::BattleActor, width, clear);
-        if (midpoint)
-        {
-            ClearPostPage(PostSlot::BattleActorMidpoint, width, clear);
-        }
-    }
-    if (midpoint)
-    {
-        ClearPostPage(PostSlot::LightMidpoint, width, clear);
-    }
+    ClearAuxLightPages(gpu, index, width, clear, environment, gpu.motion_state.motion.rendering);
 }
 
 void ActivateWorldLightPage(FieldEnvironment environment)

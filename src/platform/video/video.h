@@ -169,6 +169,7 @@ enum class PostAaMode : int
     None = 0,
     Fxaa = 1,
     Smaa = 2,
+    Cmaa2 = 3,
 };
 
 enum class DisplayEffect : int
