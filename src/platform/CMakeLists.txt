@@ -27,7 +27,8 @@ add_library(
     video/ui2d_sdl3.cpp
 )
 if(BOF3_PK4 AND BOF3_ENHANCED)
-    add_library(bof3_http STATIC net/http_client.cpp net/http_client_os.cpp)
+    option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
+    add_library(bof3_http STATIC net/http_client.cpp net/http_client_os.cpp net/transport.cpp)
     target_link_libraries(
         bof3_http
         PUBLIC bof3_core
@@ -36,6 +37,14 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     target_include_directories(bof3_http PUBLIC "${PROJECT_SOURCE_DIR}/src")
     if(WIN32)
         target_link_libraries(bof3_http PRIVATE winhttp)
+    endif()
+    if(BOF3_USE_LIBCURL AND NOT ANDROID AND NOT WIN32)
+        find_package(CURL QUIET)
+        if(CURL_FOUND)
+            target_sources(bof3_http PRIVATE net/transport_curl.cpp)
+            target_link_libraries(bof3_http PRIVATE CURL::libcurl)
+            target_compile_definitions(bof3_http PRIVATE BOF3_HAVE_LIBCURL=1)
+        endif()
     endif()
 endif()
 target_sources(
