@@ -7109,6 +7109,37 @@ void TestBattleOcclusionRevealAndOverdraw()
 
 }
 
+void TestShaderHotReloadAtomicSwap()
+{
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "bof3_shader_hot_reload_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    frontend::SetShaderOverrideDirectory(dir);
+    const std::size_t gen_before = frontend::ShaderReloadGeneration();
+    const frontend::ShaderReloadResult ok_res = frontend::ReloadShaders();
+    CHECK(ok_res.ok);
+    CHECK(frontend::ShaderReloadGeneration() == gen_before + 1U);
+
+    // Corrupt override SPIR-V must fail cleanly and preserve the active generation/pipelines.
+    const std::filesystem::path bad_spv = dir / "psx.frag.spv";
+    if (std::FILE* fp = std::fopen(bad_spv.string().c_str(), "wb"))
+    {
+        const std::array<std::uint8_t, 8> garbage{{1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U}};
+        (void)std::fwrite(garbage.data(), 1U, garbage.size(), fp);
+        std::fclose(fp);
+    }
+    const std::size_t gen_mid = frontend::ShaderReloadGeneration();
+    const frontend::ShaderReloadResult bad_res = frontend::ReloadShaders();
+    CHECK(!bad_res.ok);
+    CHECK(!bad_res.error.empty());
+    CHECK(frontend::ShaderReloadGeneration() == gen_mid);
+
+    frontend::SetShaderOverrideDirectory({});
+    std::filesystem::remove_all(dir, ec);
+}
+
 int RunGpuConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
@@ -7148,6 +7179,7 @@ int RunGpuConformanceTest()
     TestGpuBusyCounters();
     TestRenderOverridesAndCompanionPbr();
     TestBattleOcclusionRevealAndOverdraw();
+    TestShaderHotReloadAtomicSwap();
     TestPresentationPipeline();
     frontend::ShutdownPlatform();
 

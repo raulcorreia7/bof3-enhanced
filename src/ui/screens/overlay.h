@@ -38,6 +38,8 @@ class Machine;
 
 namespace engine
 {
+struct InspectorSnapshot;
+
 namespace ui
 {
 class Canvas;
@@ -171,6 +173,10 @@ struct OverlayConfig
     std::vector<std::string> languages = {};
     std::function<int()> language_index = {};
     std::function<bool(int)> select_language = {};
+    std::function<std::pair<bool, std::string>(std::string_view)> dev_reload = {};
+    std::function<std::string(std::string_view)> dev_watch_cmd = {};
+    std::function<InspectorSnapshot()> read_dev_inspector = {};
+    std::function<void()> dev_metrics_reset = {};
 };
 
 class OverlayController

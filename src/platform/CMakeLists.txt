@@ -20,6 +20,7 @@ add_library(
     video/gpu_sdl3_texcache.cpp
     video/gpu_sdl3_vram.cpp
     video/render_overrides.cpp
+    video/shader_hot_reload.cpp
     window/shared_library.cpp
     window/update_process.cpp
     video/software_video.cpp
@@ -66,6 +67,7 @@ target_sources(
             window/update_process.h
             video/null_video.h
             video/render_overrides.h
+            video/shader_hot_reload.h
             video/touch_overlay.h
             input/touch_pad.h
             video/ui2d_sdl3.h
@@ -118,6 +120,19 @@ else()
 endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_frontend PRIVATE -Wno-array-bounds)
+endif()
+if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+    target_precompile_headers(
+        bof3_frontend
+        PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:<algorithm>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<array>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<cmath>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<span>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
+    )
 endif()
 
 add_library(bof3_post_filters STATIC video/gpu_sdl3_filters.cpp)

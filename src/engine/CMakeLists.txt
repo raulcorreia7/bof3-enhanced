@@ -1,6 +1,9 @@
 set(_engine_sources
     asset_cache.cpp
     asset_source.cpp
+    dev/console_registry.cpp
+    dev/hot_reload.cpp
+    dev/inspector_model.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
     feedback/feedback.cpp
@@ -12,6 +15,7 @@ set(_engine_sources
     diagnostics/metrics.cpp
     perf_loading.cpp
     settings/options.cpp
+    settings/setting_text.cpp
     saves/save_cli.cpp
     saves/saves.cpp
     settings/settings_audio.cpp
@@ -30,6 +34,9 @@ set(_engine_headers
     asset_cache.h
     asset_mount.h
     asset_source.h
+    dev/console_registry.h
+    dev/hot_reload.h
+    dev/inspector_model.h
     diagnostics/audio_recorder.h
     feature_flags.h
     diagnostics/crash.h
@@ -53,6 +60,7 @@ set(_engine_headers
     saves/save_cli.h
     saves/saves.h
     settings/options.h
+    settings/setting_text.h
     settings/settings_detail.h
     settings/settings_meta.h
     settings/settings_table.h
@@ -118,12 +126,12 @@ if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     target_precompile_headers(
         bof3_engine
         PRIVATE
-            <algorithm>
-            <cstdint>
-            <memory>
-            <string>
-            <string_view>
-            <vector>
+            "$<$<COMPILE_LANGUAGE:CXX>:<algorithm>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<memory>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<string_view>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
     )
 endif()
 
@@ -134,7 +142,6 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             pack_archive.cpp
             asset_mount.cpp
     )
-    target_include_directories(bof3_engine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
     if(ENHANCED_HAS_SDL)
         target_sources(
             bof3_engine

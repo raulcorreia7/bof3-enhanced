@@ -20,6 +20,7 @@
 #include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
+#include "runtime/game_module_loader.h"
 #include "runtime/machine.h"
 #include "session.h"
 #include "ui/screens/overlay.h"
@@ -347,13 +348,14 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
     }
     return std::nullopt;
 }
-}
 
-int GameMain(int argc, char** argv, const machine::Game& game, TextExporter export_text)
+int RunGameMainImpl(int argc, char** argv, const machine::Game& game, TextExporter export_text,
+                    machine::GameModuleSlot* slot)
 {
     const auto started = std::chrono::steady_clock::now();
     auto app = std::make_unique<Session>();
     app->game = &game;
+    app->game_module_slot = slot;
     app->executable = (argc > 0 && argv != nullptr && argv[0] != nullptr)
                           ? std::filesystem::path(argv[0])
                           : std::filesystem::path(kEnhancedCommand);
@@ -384,6 +386,18 @@ int GameMain(int argc, char** argv, const machine::Game& game, TextExporter expo
     app->observer.SetCrashReporter([ptr = app.get()]() -> CCrashReporter*
                                    { return ptr->flight.Reporter(); });
     return RunSession(*app, started);
+}
+}
+
+int GameMain(int argc, char** argv, const machine::Game& game, TextExporter export_text)
+{
+    return RunGameMainImpl(argc, argv, game, export_text, nullptr);
+}
+
+int GameMain(int argc, char** argv, machine::GameModuleSlot& module_slot)
+{
+    return RunGameMainImpl(argc, argv, module_slot.GameDescriptor(), module_slot.TextExporter(),
+                           &module_slot);
 }
 
 } // namespace engine

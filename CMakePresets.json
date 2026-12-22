@@ -30,8 +30,12 @@
                 "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
                 "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
                 "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+                "BOF3_CLASSIC": "OFF",
                 "BOF3_PCH": "ON",
                 "BOF3_SPLIT_DWARF": "ON",
+                "BOF3_LTO": "OFF",
+                "BOF3_FAST_LINKER": "ON",
+                "BOF3_CCACHE": "ON",
                 "BOF3_PREFER_SYSTEM_LIBS": "ON"
             }
         },

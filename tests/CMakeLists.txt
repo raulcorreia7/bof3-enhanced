@@ -87,6 +87,13 @@ if(TARGET bof3_engine)
         LIBS bof3_engine bof3_game_save
         DOCTEST
     )
+    bof3_add_test(
+        dev_mode_test
+        SOURCES runtime/dev_mode_test.cpp
+        LIBS bof3_engine bof3_core
+        LABEL small
+        DOCTEST
+    )
     if(TARGET modding)
         bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
         target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
@@ -144,27 +151,9 @@ add_test(NAME psyq_compat_cpp_test COMMAND psyq_compat_cpp_test)
 set_tests_properties(psyq_compat_cpp_test PROPERTIES LABELS small)
 
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    set(_psx_provider_libs bof3_psx bof3_psx_backend bof3_frontend)
-    if(
-        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-    )
-        list(JOIN _psx_provider_libs "," _psx_provider_group)
-        set(_engine_psx_link "$<LINK_GROUP:RESCAN,${_psx_provider_group}>")
-    else()
-        set(_engine_psx_link ${_psx_provider_libs})
-    endif()
+    format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 elseif(ENHANCED_BUILD_GAME)
-    if(
-        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-    )
-        set(_engine_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
-    else()
-        set(_engine_psx_link bof3_psx bof3_psx_backend)
-    endif()
+    format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend)
 endif()
 
 if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
@@ -643,15 +632,7 @@ if(TARGET bof3-enhanced)
 endif()
 
 if(TARGET bof3_classic_config AND TARGET bof3_host_classic)
-    if(
-        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-    )
-        set(_classic_parity_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend,bof3_host_classic>")
-    else()
-        set(_classic_parity_psx_link bof3_psx bof3_psx_backend bof3_host_classic)
-    endif()
+    format_rescan_group(_classic_parity_psx_link bof3_psx bof3_psx_backend bof3_host_classic)
     bof3_add_test(
         classic_vanilla_parity_test
         app/classic_vanilla_parity_test.cpp

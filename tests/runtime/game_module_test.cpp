@@ -1,9 +1,12 @@
+#include "console/cdrom/disc.h"
+
 #include "platform/window/shared_library.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 #include "runtime/game_module_loader.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -73,7 +76,220 @@ bool TestValidModule(const std::filesystem::path& valid_path, const machine::Gam
         return false;
     }
     const machine::LoadedGameModule moved = std::move(*loaded);
-    return moved.GameDescriptor().title == "Fixture Game" && moved.Path() == valid_path;
+    return moved.GameDescriptor().title == "Fixture Game" && moved.Path() == valid_path &&
+           moved.SourcePath() == valid_path;
+}
+
+bool TestShadowCopyLoad(const std::filesystem::path& valid_path,
+                        const machine::GameModuleHost& host, const machine::SharedLibraryOps& ops)
+{
+    std::string error;
+    std::filesystem::path shadow_path;
+    {
+        auto loaded = machine::LoadedGameModule::LoadShadowCopy(valid_path, host, ops, error, 1U);
+        if (!loaded.has_value())
+        {
+            std::fprintf(stderr, "FAIL [shadow]: load failed (%s)\n", error.c_str());
+            return false;
+        }
+        shadow_path = loaded->Path();
+        std::error_code ec;
+        if (loaded->SourcePath() != valid_path || shadow_path == valid_path ||
+            !std::filesystem::exists(shadow_path, ec))
+        {
+            std::fprintf(stderr, "FAIL [shadow]: unexpected shadow path state\n");
+            return false;
+        }
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(shadow_path, ec))
+    {
+        std::fprintf(stderr, "FAIL [shadow]: shadow copy was not removed on destroy\n");
+        return false;
+    }
+    return true;
+}
+
+bool TestSlotReloadFailures(machine::GameModuleSlot& slot,
+                            const std::filesystem::path& staging_path,
+                            const std::filesystem::path& bad_abi_path)
+{
+    std::error_code ec;
+    std::filesystem::copy_file(bad_abi_path, staging_path,
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        std::fprintf(stderr, "FAIL [slot-bad-abi]: copy failed (%s)\n", ec.message().c_str());
+        return false;
+    }
+    std::string error;
+    if (slot.TryReload(error) || error.find("ABI version mismatch") == std::string::npos ||
+        slot.Generation() != 1U || slot.GameDescriptor().title != "Fixture Game")
+    {
+        std::fprintf(stderr, "FAIL [slot-bad-abi]: expected preserved active module (%s)\n",
+                     error.c_str());
+        return false;
+    }
+    std::filesystem::remove(staging_path, ec);
+    error.clear();
+    if (slot.TryReload(error) || slot.Generation() != 1U ||
+        slot.GameDescriptor().title != "Fixture Game")
+    {
+        std::fprintf(stderr, "FAIL [slot-missing]: expected preserved active module\n");
+        return false;
+    }
+    return true;
+}
+
+bool TestSlotReloadLifecycle(const std::filesystem::path& valid_path,
+                             const std::filesystem::path& bad_abi_path,
+                             const machine::GameModuleHost& host,
+                             const machine::SharedLibraryOps& ops)
+{
+    const std::filesystem::path staging_path =
+        valid_path.parent_path() / "slot_reload_staging_fixture.tmp";
+    std::error_code ec;
+    std::filesystem::copy_file(valid_path, staging_path,
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    std::string error;
+    auto slot = machine::GameModuleSlot::Create(staging_path, host, ops, error, true);
+    if (!slot || slot->Generation() != 1U || slot->SourcePath() != staging_path)
+    {
+        std::fprintf(stderr, "FAIL [slot-create]: %s\n", error.c_str());
+        std::filesystem::remove(staging_path, ec);
+        return false;
+    }
+    const std::filesystem::path first_shadow = slot->Active()->Path();
+    bool ok = TestSlotReloadFailures(*slot, staging_path, bad_abi_path);
+    std::filesystem::copy_file(valid_path, staging_path,
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    if (ok &&
+        (!slot->TryReload(error) || slot->Generation() != 2U ||
+         slot->Active()->SourcePath() != staging_path || slot->Active()->Path() == first_shadow))
+    {
+        std::fprintf(stderr, "FAIL [slot-reload]: %s\n", error.c_str());
+        ok = false;
+    }
+    const std::filesystem::path second_shadow = slot->Active()->Path();
+    if (ok && std::filesystem::exists(first_shadow, ec))
+    {
+        std::fprintf(stderr, "FAIL [slot-reload]: old shadow copy was not removed\n");
+        ok = false;
+    }
+    slot.reset();
+    std::filesystem::remove(staging_path, ec);
+    if (ok && std::filesystem::exists(second_shadow, ec))
+    {
+        std::fprintf(stderr, "FAIL [slot-destroy]: shadow copy was not removed\n");
+        ok = false;
+    }
+    return ok;
+}
+
+struct MockModuleState
+{
+    bool fail_init = false;
+    std::string events;
+    int token = 0;
+};
+
+MockModuleState s_mock_state;
+
+bool MockBoot([[maybe_unused]] psx::IDiscSource& disc,
+              [[maybe_unused]] machine::OverlayRegistry& overlays)
+{
+    return true;
+}
+
+void MockMain() {}
+
+void MockShutdown()
+{
+    s_mock_state.events.push_back('S');
+}
+
+bool MockInit([[maybe_unused]] const machine::GameModuleHost* host,
+              machine::GameModuleDescriptor* out)
+{
+    s_mock_state.events.push_back('I');
+    if (s_mock_state.fail_init)
+    {
+        return false;
+    }
+    *out = machine::GameModuleDescriptor{
+        .magic = machine::kGameModuleMagic,
+        .abi_version = machine::kGameModuleAbiVersion,
+        .edition = machine::GameModuleEdition::kEnhanced,
+        .struct_size = sizeof(machine::GameModuleDescriptor),
+        .game_struct_size = sizeof(machine::Game),
+        .module_id = "mock-game",
+        .module_version = "1.0.0",
+        .game = {.title = "Mock Game", .on_boot = &MockBoot, .main = &MockMain},
+        .on_shutdown = &MockShutdown,
+    };
+    return true;
+}
+
+void* MockOpen([[maybe_unused]] const std::filesystem::path& path,
+               [[maybe_unused]] std::string& error_out)
+{
+    s_mock_state.events.push_back('O');
+    return &s_mock_state.token;
+}
+
+machine::SharedLibraryOps::FunctionPtr MockFindFunction([[maybe_unused]] void* handle,
+                                                        const char* symbol_name,
+                                                        [[maybe_unused]] std::string& error_out)
+{
+    if (std::strcmp(symbol_name, machine::kGameModuleEntrySymbol) == 0)
+    {
+        return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(&MockInit);
+    }
+    return nullptr;
+}
+
+void MockClose([[maybe_unused]] void* handle) noexcept
+{
+    s_mock_state.events.push_back('C');
+}
+
+bool TestSlotShutdownOrder(const std::filesystem::path& dir, const machine::GameModuleHost& host)
+{
+    s_mock_state = {};
+    const std::filesystem::path dummy = dir / "mock_slot_module.tmp";
+    {
+        std::ofstream out(dummy, std::ios::binary | std::ios::trunc);
+        out << "mock";
+    }
+    const machine::SharedLibraryOps mock_ops{
+        .open = &MockOpen,
+        .find_function = &MockFindFunction,
+        .close = &MockClose,
+    };
+    std::string error;
+    auto slot = machine::GameModuleSlot::Create(dummy, host, mock_ops, error, true);
+    s_mock_state.fail_init = true;
+    const bool fail_ok = slot && !slot->TryReload(error) && s_mock_state.events == "OIOIC";
+    s_mock_state.fail_init = false;
+    const bool reload_ok = fail_ok && slot->TryReload(error) && slot->Generation() == 2U &&
+                           s_mock_state.events == "OIOICOISC";
+    slot.reset();
+    std::error_code ec;
+    std::filesystem::remove(dummy, ec);
+    return reload_ok && s_mock_state.events == "OIOICOISCSC";
+}
+
+bool TestDefaultModuleFilename()
+{
+    const std::string resolved_name =
+        machine::LoadedGameModule::ResolvePath("/tmp/bof3-enhanced").filename().string();
+    if (resolved_name != "game.so" && resolved_name != "game.dylib" && resolved_name != "game.dll")
+    {
+        std::fprintf(stderr, "FAIL [resolve-name]: unexpected default module filename \"%s\"\n",
+                     resolved_name.c_str());
+        return false;
+    }
+    return true;
 }
 }
 
@@ -112,15 +328,9 @@ int main(int argc, char** argv)
         ExpectLoadFailure(valid_path, bad_host, ops, "rejected host ABI", "bad_host") &&
         ExpectLoadFailure(valid_path, wrong_edition_host, ops, "rejected host ABI",
                           "wrong_edition") &&
-        TestValidModule(valid_path, host, ops);
-    const std::string resolved_name =
-        machine::LoadedGameModule::ResolvePath("/tmp/bof3-enhanced").filename().string();
-    if (resolved_name != "game.so" && resolved_name != "game.dylib" && resolved_name != "game.dll")
-    {
-        std::fprintf(stderr, "FAIL [resolve-name]: unexpected default module filename \"%s\"\n",
-                     resolved_name.c_str());
-        return 1;
-    }
+        TestValidModule(valid_path, host, ops) && TestShadowCopyLoad(valid_path, host, ops) &&
+        TestSlotReloadLifecycle(valid_path, bad_abi_path, host, ops) &&
+        TestSlotShutdownOrder(valid_path.parent_path(), host) && TestDefaultModuleFilename();
     if (!ok)
     {
         return 1;

@@ -7,6 +7,7 @@
 #include "base/build_info.h"
 #include "base/geometry.h"
 #include "base/raii.h"
+#include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/input/actions.h"
@@ -32,6 +33,7 @@
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
+#include "ui/screens/dev_hud.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
@@ -7706,11 +7708,79 @@ void TestDevRoomHudRendersProbes()
     }
 }
 
+void TestDevModeConsoleTabAndOverlays()
+{
+    Settings settings{};
+    settings.developer_mode = true;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.dev_reload = [](std::string_view target) -> std::pair<bool, std::string>
+    { return {true, std::string("reloaded:") + std::string(target)}; };
+    cfg.dev_watch_cmd = [](std::string_view args) -> std::string
+    { return std::string("watch:") + std::string(args); };
+    InspectorSnapshot snap{};
+    snap.fps = 60.0F;
+    snap.frame_ms = 16.4F;
+    snap.frame_index = 1234U;
+    snap.gpu_batches = 42U;
+    snap.gpu_tris = 1890U;
+    snap.gpu_hazards = 1U;
+    snap.frametime_samples_ms = {15.8F, 16.2F, 16.6F, 16.1F, 17.5F, 16.3F, 16.0F, 16.4F};
+    snap.subsystems.push_back({"Frame", 12.1F, 15.8F, 16.9F, 18.2F, 120U, 0U});
+    snap.subsystems.push_back({"Gpu", 3.4F, 4.9F, 5.8F, 6.4F, 42U, 65536U});
+    snap.sections.push_back({"Session", {{"frame", "1234"}, {"area", "190"}, {"module_gen", "2"}}});
+    snap.entities.push_back({0U, "Ryu", "(120, 84)", "active", "sheet 4"});
+    snap.entities.push_back({1U, "Nina", "(136, 88)", "active", "sheet 7"});
+    snap.watchers.push_back({ReloadCategory::Shaders, true, true, 1U, 3U, true, "ok", 100U});
+    snap.recent_reloads.push_back({ReloadCategory::Shaders, true, 100U, 12U, "reloaded 2"});
+    cfg.read_dev_inspector = [&snap]() { return snap; };
+
+    OverlayController controller;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ui::ConsoleState con{};
+    con.input = "prof";
+    ui::TextInputEvent tab_ev{};
+    tab_ev.tab = true;
+    (void)ui::UpdateConsole(con, tab_ev, 0U, ov);
+    CHECK(con.input == "profiler");
+    ui::ExecuteConsoleCommand(con, "reload shaders", ov);
+    CHECK(!con.output.empty() && con.output.back().contains("reloaded:shaders"));
+    ui::ExecuteConsoleCommand(con, "watch status", ov);
+    CHECK(!con.output.empty() && con.output.back().contains("watch:status"));
+    ui::ExecuteConsoleCommand(con, "find volume", ov);
+    CHECK(!con.output.empty());
+    ui::ExecuteConsoleCommand(con, "profiler on", ov);
+    CHECK(ov.dev_hud.profiler_visible);
+    ui::ExecuteConsoleCommand(con, "inspector on", ov);
+    CHECK(ov.dev_hud.inspector_visible);
+    if (const char* dir = std::getenv("TEST_UI_SHOTS"))
+    {
+        Gui gui;
+        const ui::Vec2 size{1280.0F, 720.0F};
+        const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+        const theme::UITheme ui_theme = theme::MakeNeutralTheme();
+        gui.Begin(size);
+        const ui::Canvas c(gui.backend.get(), frame);
+        ui::DrawDevProfilerHud(c, ov.dev_hud, snap, ui_theme);
+        ui::DrawDevInspectorPanel(c, ov.dev_hud, snap, ui_theme);
+        Shot(dir, "dev_profiler_inspector", gui.backend.get(), size);
+        gui.End();
+        gui.Begin(size);
+        ui::DrawConsole(ui::Canvas(gui.backend.get(), frame), con, ui::Device::Keyboard,
+                        ov.bindings, ui_theme);
+        Shot(dir, "dev_console", gui.backend.get(), size);
+        gui.End();
+    }
+    controller.Close();
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
     TestTouchGamepadFeaturesAndScroll();
     TestDevRoomHudRendersProbes();
+    TestDevModeConsoleTabAndOverlays();
     TestFontAtlasCacheFitAndDirtyRect();
     TestPerCharLevelLockAndQolToggles();
     TestHardcoreAndVanillaLockout();
