@@ -64,6 +64,7 @@ target_sources(
             arena.h
             bits.h
             clock.h
+            cpu.h
             endian.h
             file_watcher.h
             fs.h
