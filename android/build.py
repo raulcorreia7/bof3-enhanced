@@ -89,8 +89,22 @@ def collect_locale_packs(locales_dir: Path) -> list[Path]:
     return sorted(path for path in locales_dir.glob("languages.pk4") if path.is_file())
 
 
+FORBIDDEN_MOVIE_SUFFIXES = (".mp4", ".mkv", ".webm", ".y4m", ".avi", ".mov")
+FORBIDDEN_MOVIE_TOKENS = ("60fps", "movie", "opening")
+
+
+def is_forbidden_movie_asset(name: str) -> bool:
+    """Return True for video/movie assets that must never be bundled in the Android APK."""
+    if is_forbidden_asset_name(name):
+        return True
+    lower = Path(name).name.lower()
+    if lower.endswith(FORBIDDEN_MOVIE_SUFFIXES):
+        return True
+    return any(token in lower for token in FORBIDDEN_MOVIE_TOKENS)
+
+
 def _is_forbidden_pack(path: Path) -> bool:
-    return is_forbidden_asset_name(path.name) or bool(check_pk4_file(path))
+    return is_forbidden_movie_asset(path.name) or bool(check_pk4_file(path))
 
 
 def collect_mod_packs(mods_dir: Path) -> list[Path]:
@@ -179,7 +193,8 @@ def package(
     template = (HERE / manifest.name).read_text()
     manifest.write_text(template.replace("PACKAGE_VERSION", version))
     apk = work / f"{stem}.apk"
-    run(
+    res_dir = HERE / "res"
+    link_args = [
         tools / "aapt2",
         "link",
         "-I",
@@ -192,7 +207,12 @@ def package(
         str(target_api),
         "-o",
         apk,
-    )
+    ]
+    if res_dir.is_dir():
+        res_zip = work / "res.zip"
+        run(tools / "aapt2", "compile", "--dir", res_dir, "-o", res_zip)
+        link_args.append(res_zip)
+    run(*link_args)
     strip = find_ndk_strip(Path(os.environ["ANDROID_NDK_HOME"]))
     with zipfile.ZipFile(apk, "a", compression=zipfile.ZIP_DEFLATED) as out:
         out.write(work / "classes.dex", "classes.dex")

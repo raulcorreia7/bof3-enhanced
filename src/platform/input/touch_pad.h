@@ -34,12 +34,20 @@ enum class TouchControl : std::uint8_t
 
 inline constexpr std::size_t kTouchControlCount = static_cast<std::size_t>(TouchControl::Count);
 
+enum class TouchStickMode : std::uint8_t
+{
+    DPad = 0,
+    Analog = 1,
+};
+
 struct TouchLayoutInput
 {
     core::Vec2 size{};
     core::Insets safe{};
     float units_per_point = 1.0F;
     bool shortcuts = false;
+    float scale = 1.0F;
+    int layout_preset = 1; // 0 = compact, 1 = standard, 2 = spread
 };
 
 struct TouchLayout
@@ -75,6 +83,24 @@ public:
     void Latch() noexcept;
     void SetGamepadConnected(bool connected) noexcept;
 
+    void SetStickMode(TouchStickMode mode) noexcept { m_stick_mode = mode; }
+
+    [[nodiscard]] TouchStickMode StickMode() const noexcept { return m_stick_mode; }
+
+    void SetOpacity(float opacity) noexcept;
+
+    [[nodiscard]] float BaseOpacity() const noexcept { return m_base_opacity; }
+
+    void TickFade(float dt_sec) noexcept;
+
+    [[nodiscard]] float EffectiveOpacity() const noexcept { return m_base_opacity * m_pad_fade; }
+
+    [[nodiscard]] bool GamepadConnected() const noexcept { return m_gamepad; }
+
+    [[nodiscard]] core::Vec2 StickOffset() const noexcept { return m_stick_offset; }
+
+    [[nodiscard]] bool TakeTactilePulse() noexcept;
+
     [[nodiscard]] bool Shown() const noexcept { return m_shown && !m_gamepad; }
 
     [[nodiscard]] bool Visible(TouchControl control) const noexcept;
@@ -109,6 +135,12 @@ private:
     TouchPointer m_latched{};
     psx::PadDeviceState m_state{};
     psx::PadDeviceState m_held{};
+    core::Vec2 m_stick_offset{};
+    TouchStickMode m_stick_mode = TouchStickMode::DPad;
+    float m_base_opacity = 0.65F;
+    float m_pad_fade = 1.0F;
+    std::uint32_t m_prev_active_mask = 0U;
+    bool m_tactile_pulse = false;
     bool m_menu_held = false;
     bool m_shown = true;
     bool m_gamepad = false;

@@ -12,6 +12,8 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_touch.h>
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -764,11 +767,95 @@ struct Backend::Impl
         }
     }
 
+    void ResetTouchFinger() noexcept
+    {
+        m_touch_finger_id.reset();
+        m_touch_dragging = false;
+        m_left_pressed = false;
+    }
+
+    void HandleTouchMotion(Vec2 pos) noexcept
+    {
+        constexpr float kTouchDragSlopPx = 10.0F;
+        constexpr float kTouchScrollStepPx = 28.0F;
+        m_mouse_pos = pos;
+        const float dx = pos.x - m_touch_start.x;
+        const float dy_start = pos.y - m_touch_start.y;
+        const float slop = kTouchDragSlopPx * m_dpi;
+        if (!m_touch_dragging && ((dx * dx) + (dy_start * dy_start)) >= (slop * slop))
+        {
+            m_touch_dragging = true;
+            m_left_pressed = false;
+        }
+        if (m_touch_dragging)
+        {
+            m_pending_wheel += (pos.y - m_touch_last.y) / (kTouchScrollStepPx * m_dpi);
+        }
+        m_touch_last = pos;
+    }
+
+    void HandleTouchEvent(const SDL_Event& event) noexcept
+    {
+        const SDL_TouchFingerEvent& f = event.tfinger;
+        const Vec2 pos{f.x * m_display_size.x, f.y * m_display_size.y};
+        if (event.type == SDL_EVENT_FINGER_DOWN)
+        {
+            if (!m_touch_finger_id.has_value())
+            {
+                m_touch_finger_id = f.fingerID;
+                m_touch_start = m_touch_last = m_mouse_pos = m_left_press_pos = pos;
+                m_touch_dragging = false;
+                m_left_pressed = true;
+            }
+            return;
+        }
+        if (m_touch_finger_id != f.fingerID)
+        {
+            return;
+        }
+        if (event.type == SDL_EVENT_FINGER_MOTION)
+        {
+            HandleTouchMotion(pos);
+            return;
+        }
+        if (event.type == SDL_EVENT_FINGER_UP && !m_touch_dragging)
+        {
+            m_mouse_pos = pos;
+            m_pending_left_click = true;
+            m_pending_left_press_pos = m_left_press_pos;
+        }
+        ResetTouchFinger();
+    }
+
+    static bool IsTouchFingerEvent(std::uint32_t type) noexcept
+    {
+        return type == SDL_EVENT_FINGER_DOWN || type == SDL_EVENT_FINGER_MOTION ||
+               type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED;
+    }
+
+    static bool IsSyntheticTouchMouseEvent(const SDL_Event& event) noexcept
+    {
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
+        {
+            return event.button.which == SDL_TOUCH_MOUSEID;
+        }
+        return event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which == SDL_TOUCH_MOUSEID;
+    }
+
     void ProcessEvent(const SDL_Event& event)
     {
         if (m_text_input_active)
         {
             CaptureTextInputEvent(event, m_text_input);
+        }
+        if (IsTouchFingerEvent(event.type))
+        {
+            HandleTouchEvent(event);
+            return;
+        }
+        if (IsSyntheticTouchMouseEvent(event))
+        {
+            return;
         }
         frontend::PointerButtonEvent ptr{};
         if (frontend::ReadPointerButtonEvent(event, ptr))
@@ -789,7 +876,8 @@ struct Backend::Impl
         {
             UpdateArrowKey(event.key.key, event.type == SDL_EVENT_KEY_DOWN);
         }
-        else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+        else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+                 event.type == SDL_EVENT_WILL_ENTER_BACKGROUND)
         {
             ClearTransientInput();
         }
@@ -917,6 +1005,8 @@ struct Backend::Impl
         m_pending_right_click = false;
         m_pending_left_press_pos = {-1.0F, -1.0F};
         m_pending_wheel = 0.0F;
+        m_touch_finger_id.reset();
+        m_touch_dragging = false;
         m_frame_left_click = false;
         m_frame_right_click = false;
         m_frame_left_press_pos = {-1.0F, -1.0F};
@@ -1322,6 +1412,10 @@ private:
     bool m_frame_left_click = false;
     bool m_pending_right_click = false;
     bool m_frame_right_click = false;
+    std::optional<SDL_FingerID> m_touch_finger_id;
+    Vec2 m_touch_start{-1.0F, -1.0F};
+    Vec2 m_touch_last{-1.0F, -1.0F};
+    bool m_touch_dragging = false;
     bool m_text_input_active = false;
     TextInputEvent m_text_input;
     decltype(InputState::arrow_down) m_arrow_down{};

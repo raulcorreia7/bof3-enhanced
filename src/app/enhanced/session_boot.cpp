@@ -907,6 +907,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .guides_dir = app.data_dir / "guides",
         .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
+        .open_menu = app.options.open_menu,
     };
 #ifdef ENGINE_MOD_MANAGER
     ConnectMods(config, app);

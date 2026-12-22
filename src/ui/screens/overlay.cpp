@@ -6,6 +6,7 @@
 #include "console/kernel/vsync.h"
 #include "console/spu/audio.h"
 
+#include "base/geometry.h"
 #include "base/math.h"
 #include "base/sys_stats.h"
 #include "base/trace.h"
@@ -18,6 +19,7 @@
 #include "engine/settings/video_settings.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
+#include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
@@ -206,6 +208,11 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     UpdateWarnings(ov, now_ns);
 }
 
+const frontend::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
+{
+    return ov.cfg.input != nullptr ? ov.cfg.input->TouchPad() : nullptr;
+}
+
 bool NeedsOverlayUI(const OverlayState& ov) noexcept
 {
     if (ov.cfg.script_hud_visible && ov.cfg.script_hud_visible())
@@ -220,9 +227,10 @@ bool NeedsOverlayUI(const OverlayState& ov) noexcept
         return true;
     }
     const Settings* st = ov.cfg.settings;
-    return st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
-                             (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass) ||
-                             st->flash_reduction);
+    return ActiveTouchPad(ov) != nullptr ||
+           (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
+                              (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass) ||
+                              st->flash_reduction));
 }
 
 bool EnsureOverlayBackend(OverlayState& ov)
@@ -492,11 +500,6 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Setti
                      static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
             ui::Color(ui::Color4(0.0F, 0.0F, 0.0F,
                                  core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
-}
-
-const frontend::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
-{
-    return ov.cfg.input != nullptr ? ov.cfg.input->TouchPad() : nullptr;
 }
 
 bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
@@ -847,6 +850,69 @@ void DrawForcedDevRoomCapture(OverlayState& ov)
                     overlay_detail::ActiveTheme(ov));
 }
 
+void DrawForcedTouchHudCapture(OverlayState& ov, bool analog)
+{
+    frontend::TouchPadController demo_pad;
+    const ui::UIFrame frame = overlay_detail::CurrentFrame(ov);
+    const auto* st = ov.cfg.settings;
+    const float scale = st != nullptr ? static_cast<float>(st->touch_scale) / 100.0F : 1.0F;
+    const int layout = st != nullptr ? st->touch_layout : 1;
+    const float opacity = st != nullptr ? static_cast<float>(st->touch_opacity) / 100.0F : 0.65F;
+    demo_pad.Configure(frontend::TouchLayoutInput{
+        .size = frame.size,
+        .safe = {},
+        .units_per_point = frame.dpi,
+        .shortcuts = true,
+        .scale = scale,
+        .layout_preset = layout,
+    });
+    demo_pad.SetOpacity(opacity);
+    demo_pad.SetStickMode(analog ? frontend::TouchStickMode::Analog
+                                 : frontend::TouchStickMode::DPad);
+    const core::Rect dpad = demo_pad.Layout().Rect(frontend::TouchControl::DPad);
+    const core::Rect cross = demo_pad.Layout().Rect(frontend::TouchControl::Cross);
+    const core::Vec2 dpad_pt =
+        analog ? core::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
+               : core::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
+    (void)demo_pad.FingerDown(1U, dpad_pt);
+    (void)demo_pad.FingerDown(2U, cross.Centre());
+    demo_pad.Latch();
+    overlay_detail::EnsureSkinAtlasLoaded(ov);
+    const theme::UITheme ui_theme = overlay_detail::ActiveTheme(ov);
+    HudScene scene{};
+    scene.fast_forward = analog;
+    scene.ui_theme = &ui_theme;
+    scene.touch_pad = &demo_pad;
+    DrawHudScene(ui::Canvas(ov.active_backend, frame), scene);
+}
+
+bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
+{
+    if (s == "pocket_guide" || s == "pocket_guide_reader")
+    {
+        DrawForcedPocketGuideCapture(ov, s == "pocket_guide_reader");
+        return true;
+    }
+    if (s == "touch_hud" || s == "touch_hud_analog")
+    {
+        DrawForcedTouchHudCapture(ov, s == "touch_hud_analog");
+        return true;
+    }
+    if (s == "toast")
+    {
+        if (ov.toasts.empty())
+        {
+            overlay_detail::PushToast(ov, "Saved State — Slot 1",
+                                      overlay_detail::ActiveTheme(ov).accent);
+            constexpr float kToastMidLifeFrac = 0.5F;
+            ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * kToastMidLifeFrac;
+        }
+        DrawGameOverlays(ov);
+        return true;
+    }
+    return false;
+}
+
 bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
 {
     if (s == "crash-recovery")
@@ -871,24 +937,7 @@ bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
         DrawForcedDevRoomCapture(ov);
         return true;
     }
-    if (s == "pocket_guide" || s == "pocket_guide_reader")
-    {
-        DrawForcedPocketGuideCapture(ov, s == "pocket_guide_reader");
-        return true;
-    }
-    if (s == "toast")
-    {
-        if (ov.toasts.empty())
-        {
-            overlay_detail::PushToast(ov, "Saved State — Slot 1",
-                                      overlay_detail::ActiveTheme(ov).accent);
-            constexpr float kToastMidLifeFrac = 0.5F;
-            ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * kToastMidLifeFrac;
-        }
-        DrawGameOverlays(ov);
-        return true;
-    }
-    return false;
+    return TryDrawForcedOverlaySurface(ov, s);
 }
 
 bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
@@ -1048,6 +1097,25 @@ void DrawActiveOverlayLayers(OverlayState& ov)
                      mode_before_menus != OverlayMode::Hidden);
 }
 
+void ConsumePendingOpenMenu(OverlayState& ov)
+{
+    if (ov.boot_phase != BootPhase::Running || ov.pending_open_menu.empty() ||
+        ov.mode != OverlayMode::Hidden)
+    {
+        return;
+    }
+    const std::string target = std::exchange(ov.pending_open_menu, {});
+    if (const CaptureRoute* route = FindCaptureRoute(target); route != nullptr)
+    {
+        ApplyCaptureRoute(ov, *route);
+        overlay_detail::SetMode(ov, OverlayMode::MainMenu);
+    }
+    else if (target == "settings")
+    {
+        overlay_detail::OpenMenuOnTab(ov, "display");
+    }
+}
+
 void OnOverlayFrame(OverlayState& ov)
 {
     if (ov.device == nullptr)
@@ -1060,6 +1128,11 @@ void OnOverlayFrame(OverlayState& ov)
                          : core::Clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec,
                                        0.0F, kMaxFrameDtSec);
     ov.last_tick_ns = now_ns;
+    if (ov.cfg.input != nullptr)
+    {
+        ov.cfg.input->TickTouchFade(dt);
+    }
+    ConsumePendingOpenMenu(ov);
     RefreshText(ov);
     TickTimersAndToasts(ov, dt);
     PollGameNotices(ov);
@@ -1263,6 +1336,14 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov)
         return;
     }
     ApplyRuntimeSettings(*ov.cfg.settings, ov.cfg.audio);
+    if (ov.cfg.input != nullptr)
+    {
+        ov.cfg.input->ApplyTouchSettings(
+            static_cast<float>(ov.cfg.settings->touch_scale) / 100.0F,
+            ov.cfg.settings->touch_layout,
+            static_cast<float>(ov.cfg.settings->touch_opacity) / 100.0F,
+            ov.cfg.settings->touch_stick_mode, ov.cfg.settings->touch_haptics);
+    }
     SyncEffectiveAudio(ov);
     psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load);
     if (ov.cfg.on_settings_changed)
@@ -1412,6 +1493,8 @@ void OverlayController::Install(const OverlayConfig& config)
     {
         ov.localization.LoadFromDirectory(config.settings_file.parent_path());
     }
+    ov.pending_screenshot = false;
+    ov.pending_open_menu = config.open_menu;
     ov.installed = true;
     ov.mode = OverlayMode::Hidden;
     ov.title_settings = {};

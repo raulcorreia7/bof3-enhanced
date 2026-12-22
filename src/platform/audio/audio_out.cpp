@@ -296,28 +296,59 @@ void AudioOut::MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
     }
 }
 
+void AudioOut::RecoverForegroundStream()
+{
+    SetPaused(false);
+    const std::scoped_lock lock(m_stream_mutex);
+    if (m_initialized && !m_output_muted.load(std::memory_order_acquire) &&
+        (!m_stream || !SDL_ResumeAudioStreamDevice(m_stream.get())))
+    {
+        m_stream.reset();
+        (void)OpenStream();
+    }
+}
+
+void AudioOut::RecoverDefaultDeviceIfLost()
+{
+    const std::scoped_lock lock(m_stream_mutex);
+    if (m_initialized && m_device_name.empty() && !m_output_muted.load(std::memory_order_acquire) &&
+        !m_stream)
+    {
+        (void)OpenStream();
+    }
+}
+
 bool AudioOut::HandleAppEvent(std::uint32_t event_type)
 {
     if (event_type == SDL_EVENT_TERMINATING)
     {
         SetPaused(true);
+        return true;
     }
-    else if (event_type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
-             event_type == SDL_EVENT_DID_ENTER_BACKGROUND)
+    if (event_type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+        event_type == SDL_EVENT_DID_ENTER_BACKGROUND)
     {
         if (!m_in_background.exchange(true, std::memory_order_acq_rel))
         {
             m_resume_after_background.store(!IsPaused(), std::memory_order_release);
         }
         SetPaused(true);
+        return true;
     }
-    else if (event_type == SDL_EVENT_DID_ENTER_FOREGROUND)
+    if (event_type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         m_in_background.store(false, std::memory_order_release);
         if (m_resume_after_background.exchange(false, std::memory_order_acq_rel))
         {
-            SetPaused(false);
+            RecoverForegroundStream();
         }
+        return true;
+    }
+    if ((event_type == SDL_EVENT_AUDIO_DEVICE_REMOVED ||
+         event_type == SDL_EVENT_AUDIO_DEVICE_ADDED) &&
+        !m_in_background.load(std::memory_order_acquire))
+    {
+        RecoverDefaultDeviceIfLost();
     }
     return true;
 }

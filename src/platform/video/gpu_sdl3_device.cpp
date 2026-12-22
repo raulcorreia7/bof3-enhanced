@@ -942,6 +942,36 @@ void GpuNotifyDisplayChanged()
     }
 }
 
+void GpuNotifyLifecycleEvent(bool entering_background)
+{
+    auto& gpu = ActiveGpu();
+    if (!gpu.res.device || !gpu.res.init_ok)
+    {
+        return;
+    }
+    if (entering_background)
+    {
+        // Note: OnAppEvent may fire from the Android UI thread; defer heavy flush/wait to the
+        // render thread while clearing stale acquire warnings and flagging swapchain refresh.
+        gpu.res.swapchain_acquire_warned = false;
+        gpu.present.vsync_dirty = true;
+        return;
+    }
+    gpu.res.swapchain_acquire_warned = false;
+    gpu.present.vsync_dirty = true;
+    if (gpu.res.window != nullptr)
+    {
+        int w = 0;
+        int h = 0;
+        SDL_GetWindowSizeInPixels(gpu.res.window, &w, &h);
+        if (w > 0 && h > 0)
+        {
+            gpu.present.win_w = w;
+            gpu.present.win_h = h;
+        }
+    }
+}
+
 void GpuPrepareForSurfaceChange()
 {
     if (!ActiveGpu().res.device || !ActiveGpu().res.init_ok)

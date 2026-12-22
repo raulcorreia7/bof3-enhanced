@@ -107,6 +107,8 @@ public:
                 core::Vec2 normalized);
     void WindowChanged(std::uint32_t window_id);
     void ConfigureFromHostWindow();
+    void ApplyPreferences(float scale, int layout_preset, float opacity,
+                          TouchStickMode stick_mode) noexcept;
 
     void Back() noexcept { m_back = true; }
 
@@ -127,6 +129,8 @@ private:
     std::unique_ptr<IEventListener> m_events;
     std::uint32_t m_window = 0U;
     core::Vec2 m_size{};
+    float m_scale = 1.0F;
+    int m_layout_preset = 1;
     bool m_shortcuts = false;
     bool m_active = false;
     bool m_back = false;
