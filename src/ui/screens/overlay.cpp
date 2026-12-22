@@ -1849,9 +1849,12 @@ void SyncDevRoomRequests(OverlayState& ov)
         return;
     }
     const int requested_room = ov.cfg.game->dev_room.take_open_request();
+    const int requested_tab = ov.cfg.game->dev_room.take_open_tab_request != nullptr
+                                  ? ov.cfg.game->dev_room.take_open_tab_request()
+                                  : -1;
     if (requested_room >= 0)
     {
-        overlay_detail::OpenDevRoom(ov, requested_room);
+        overlay_detail::OpenDevRoom(ov, requested_room, requested_tab);
     }
 }
 } // namespace

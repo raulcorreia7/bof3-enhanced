@@ -16,6 +16,21 @@ inline constexpr int kDevRoomFormationCount = 8;
 inline constexpr int kDevRoomNameChars = 16;
 inline constexpr int kDevRoomMasterSkillCount = 6;
 
+inline constexpr int kDevRoomGrandHallId = 0;
+inline constexpr int kDevRoomCustomIdBase = 100;
+inline constexpr std::uint32_t kDevRoomDefaultAccentRgba = 0x52B5D9FFU;
+inline constexpr std::uint32_t kDevRoomDefaultTileSwatch = 0x0F800000U;
+
+// Explicit state-machine phase shared by the world Dev Room, HUD and workbench.
+enum class DevRoomPhase : std::uint8_t
+{
+    Inactive = 0,
+    GrandHall,
+    SubRoom,
+    BattlePreview,
+    Transitioning,
+};
+
 // Stable tab order shared by the Dev Room UI, built-in catalogs and extensions.
 enum class DevRoomTab : std::uint8_t
 {
@@ -95,6 +110,50 @@ struct DevRoomWorldExtension
 bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension);
 void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension);
 void DevRoomClearWorldExtensions();
+
+// Data-driven custom room descriptor for the Modder Sandbox registry.
+// Custom rooms must use ids >= kDevRoomCustomIdBase. Strings are borrowed and
+// must remain valid while registered; session reset clears registrations.
+// Uses void* + fn-ptr to match DevRoomExtension across the cross-module ABI (no STL types).
+struct DevRoomCustomRoom
+{
+    int id = 0;
+    const char* name = nullptr;
+    const char* subtitle = nullptr;
+    int home_wing = 8;
+    int workbench_room = 1;
+    int default_tab = static_cast<int>(DevRoomTab::Extensions);
+    std::uint32_t accent_rgba = kDevRoomDefaultAccentRgba;
+    std::uint32_t tile_color = kDevRoomDefaultTileSwatch;
+    void* context = nullptr;
+    bool (*on_enter)(void* context, char* result, std::size_t result_cap) = nullptr;
+};
+
+// Data-driven station descriptor targeting either the Grand Hall (room_id = 0)
+// or a built-in/custom content room. Negative (x, y) coordinates auto-slot cleanly.
+// Uses void* + fn-ptr to match DevRoomWorldExtension across the cross-module ABI.
+struct DevRoomCustomStation
+{
+    const char* id = nullptr;
+    int room_id = kDevRoomGrandHallId;
+    int x = -1;
+    int y = -1;
+    int workbench_room = 0;
+    int default_tab = static_cast<int>(DevRoomTab::Extensions);
+    const char* label = nullptr;
+    const char* detail = nullptr;
+    std::uint32_t accent_rgba = kDevRoomDefaultAccentRgba;
+    void* context = nullptr;
+    bool (*invoke)(void* context, char* result, std::size_t result_cap) = nullptr;
+};
+
+bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room);
+void DevRoomUnregisterCustomRoom(const DevRoomCustomRoom* room);
+void DevRoomClearCustomRooms();
+
+bool DevRoomRegisterStation(const DevRoomCustomStation* station);
+void DevRoomUnregisterStation(const DevRoomCustomStation* station);
+void DevRoomClearCustomStations();
 
 struct DevRoomArea
 {
@@ -303,6 +362,7 @@ struct DevRoomDiagnostics
 };
 
 inline constexpr int kDevRoomMaxHudStations = 24;
+inline constexpr int kDevRoomMaxHudDoorways = 12;
 
 struct DevRoomHudStation
 {
@@ -312,6 +372,17 @@ struct DevRoomHudStation
     bool is_modder = false;
     char label[kDevRoomNameMax]{};
     char detail[kDevRoomNameMax]{};
+};
+
+struct DevRoomHudDoorway
+{
+    int x = 0;
+    int y = 0;
+    int target_room_id = kDevRoomGrandHallId;
+    std::uint32_t accent_rgba = 0U;
+    bool is_return = false;
+    bool is_retail_preview = false;
+    char label[kDevRoomNameMax]{};
 };
 
 struct DevRoomHudSnapshot
@@ -329,6 +400,16 @@ struct DevRoomHudSnapshot
     int return_pad_y = 0;
     int station_count = 0;
     DevRoomHudStation stations[kDevRoomMaxHudStations]{};
+    DevRoomPhase phase = DevRoomPhase::Inactive;
+    int active_room_id = kDevRoomGrandHallId;
+    int return_wing = -1;
+    char room_name[kDevRoomNameMax]{};
+    char room_subtitle[kDevRoomNameMax]{};
+    bool has_return_doorway = false;
+    int return_doorway_x = 0;
+    int return_doorway_y = 0;
+    int doorway_count = 0;
+    DevRoomHudDoorway doorways[kDevRoomMaxHudDoorways]{};
 };
 
 struct DevRoom
@@ -425,6 +506,19 @@ struct DevRoom
     int (*hall_station_count)() = nullptr;
     bool (*hall_station)(int index, DevRoomWorldStation& out) = nullptr;
     bool (*hud_snapshot)(DevRoomHudSnapshot& out) = nullptr;
+
+    // Content-room FSM, doorway navigation, and data-driven room/station registries.
+    DevRoomPhase (*phase)() = nullptr;
+    int (*active_room_id)() = nullptr;
+    int (*room_count)() = nullptr;
+    bool (*room_info)(int index, DevRoomCustomRoom& out) = nullptr;
+    bool (*enter_room)(int room_id) = nullptr;
+    bool (*return_to_hall)() = nullptr;
+    int (*take_open_tab_request)() = nullptr;
+    bool (*register_custom_room)(const DevRoomCustomRoom* room) = nullptr;
+    void (*unregister_custom_room)(const DevRoomCustomRoom* room) = nullptr;
+    bool (*register_station)(const DevRoomCustomStation* station) = nullptr;
+    void (*unregister_station)(const DevRoomCustomStation* station) = nullptr;
 };
 
 } // namespace machine

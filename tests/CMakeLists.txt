@@ -53,6 +53,7 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test base/core_test.cpp LIBS bof3_core)
 bof3_add_test(dev_room_layout_test DOCTEST game/dev_room_layout_test.cpp LIBS bof3_core)
+target_include_directories(dev_room_layout_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
 set(_mod_hook_fixture "${CMAKE_CURRENT_BINARY_DIR}/generated/game/mod_hook_table.h")
 add_custom_command(
     OUTPUT "${_mod_hook_fixture}"

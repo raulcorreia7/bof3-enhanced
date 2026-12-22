@@ -1146,6 +1146,59 @@ inline constexpr std::array<MinimapRect, 21> kDevRoomMinimapRects = {{
     {58, 59, 66, 63, 0x535D6BFFU, false},
 }};
 
+constexpr float kDevMapDoorDiamond = 2.8F;
+constexpr float kDevSubRoomX0 = 30.0F;
+constexpr float kDevSubRoomY0 = 24.0F;
+constexpr float kDevSubRoomX1 = 70.0F;
+constexpr float kDevSubRoomY1 = 56.0F;
+constexpr ui::Color4 kDevDoorwayColor{0.36F, 0.92F, 0.68F, 1.0F};
+constexpr ui::Color4 kDevRetailDoorColor{0.96F, 0.84F, 0.34F, 1.0F};
+
+const char* DevRoomPhaseBadge(machine::DevRoomPhase phase) noexcept
+{
+    switch (phase)
+    {
+    case machine::DevRoomPhase::GrandHall:
+        return "Grand Hall";
+    case machine::DevRoomPhase::SubRoom:
+        return "SubRoom";
+    case machine::DevRoomPhase::BattlePreview:
+        return "Battle Preview";
+    case machine::DevRoomPhase::Transitioning:
+        return "Transitioning";
+    case machine::DevRoomPhase::Inactive:
+        return "Dev Room";
+    }
+    return "Dev Room";
+}
+
+ui::Color4 DoorwayMarkerColor(const machine::DevRoomHudDoorway& dw) noexcept
+{
+    if (dw.is_return)
+    {
+        return kDevReturnBeaconColor;
+    }
+    if (dw.is_retail_preview)
+    {
+        return kDevRetailDoorColor;
+    }
+    return kDevDoorwayColor;
+}
+
+void DrawDevRoomDoorwayMarkers(const ui::Canvas& c, const machine::DevRoomHudSnapshot& snap,
+                               float ox, float oy, float sx, float sy)
+{
+    for (int i = 0; i < snap.doorway_count && i < machine::kDevRoomMaxHudDoorways; ++i)
+    {
+        const machine::DevRoomHudDoorway& dw = snap.doorways[i];
+        const float dx = ox + (static_cast<float>(dw.x) * sx);
+        const float dy = oy + (static_cast<float>(dw.y) * sy);
+        c.Fill({dx - kDevMapDoorDiamond, dy - kDevMapDoorDiamond, dx + kDevMapDoorDiamond,
+                dy + kDevMapDoorDiamond},
+               ui::Color(DoorwayMarkerColor(dw)), 1.0F);
+    }
+}
+
 void DrawDevRoomMinimapMarkers(const ui::Canvas& c, const machine::DevRoomHudSnapshot& snap,
                                float ox, float oy, float sx, float sy)
 {
@@ -1154,6 +1207,7 @@ void DrawDevRoomMinimapMarkers(const ui::Canvas& c, const machine::DevRoomHudSna
     c.Fill({rpx - kDevMapReturnRadius, rpy - kDevMapReturnRadius, rpx + kDevMapReturnRadius,
             rpy + kDevMapReturnRadius},
            ui::Color(kDevReturnBeaconColor), kDevMapReturnRound);
+    DrawDevRoomDoorwayMarkers(c, snap, ox, oy, sx, sy);
     for (int i = 0; i < snap.station_count && i < machine::kDevRoomMaxHudStations; ++i)
     {
         const machine::DevRoomHudStation& st = snap.stations[i];
@@ -1188,21 +1242,34 @@ void DrawDevRoomMinimap(const ui::Canvas& c, const HudScene& s, ui::Placer& plac
     {
         return;
     }
+    const bool in_sub_room = snap.phase == machine::DevRoomPhase::SubRoom;
+    const std::string_view map_title = in_sub_room ? "Room Map" : "Grand Hall Map";
     DrawHudBox(c, box, ui_theme, kDevHudBgAlpha, f * kCardRadiusEm);
     DrawHudText(c, {box.x0 + pad, box.y0 + (pad * kDevHudSubPadMul)}, f * kDevHudTitleScale,
-                theme::kTextPrimary, "Grand Hall Map", true);
+                theme::kTextPrimary, map_title, true);
     const float ox = box.x0 + pad;
     const float oy = box.y0 + pad + title_h;
     const float sx = map_w / kDevMapGridW;
     const float sy = map_h / kDevMapGridH;
     c.Fill({ox, oy, ox + map_w, oy + map_h}, ui::Color(kDevMapWellColor), f * kDevMapWellRadiusEm);
-    for (const MinimapRect& mr : kDevRoomMinimapRects)
+    if (in_sub_room)
     {
-        const Rect cell{
-            ox + (static_cast<float>(mr.x0) * sx), oy + (static_cast<float>(mr.y0) * sy),
-            ox + (static_cast<float>(mr.x1) * sx), oy + (static_cast<float>(mr.y1) * sy)};
-        const float alpha = mr.is_wing ? kDevMapWingAlpha : kDevMapCorridorAlpha;
-        c.Fill(cell, ui::Color(ColorFromRgba(mr.rgba, alpha)), 0.0F);
+        const std::uint32_t room_col =
+            snap.wing_color != 0U ? snap.wing_color : kDevDefaultWingRgba;
+        c.Fill({ox + (kDevSubRoomX0 * sx), oy + (kDevSubRoomY0 * sy), ox + (kDevSubRoomX1 * sx),
+                oy + (kDevSubRoomY1 * sy)},
+               ui::Color(ColorFromRgba(room_col, kDevMapWingAlpha)), f * kSmallRadiusEm);
+    }
+    else
+    {
+        for (const MinimapRect& mr : kDevRoomMinimapRects)
+        {
+            const Rect cell{
+                ox + (static_cast<float>(mr.x0) * sx), oy + (static_cast<float>(mr.y0) * sy),
+                ox + (static_cast<float>(mr.x1) * sx), oy + (static_cast<float>(mr.y1) * sy)};
+            const float alpha = mr.is_wing ? kDevMapWingAlpha : kDevMapCorridorAlpha;
+            c.Fill(cell, ui::Color(ColorFromRgba(mr.rgba, alpha)), 0.0F);
+        }
     }
     DrawDevRoomMinimapMarkers(c, snap, ox, oy, sx, sy);
     c.Note(ui::ProbeKind::Region, "dev-room-minimap", box);
@@ -1226,8 +1293,12 @@ void DrawDevRoomNameplate(const ui::Canvas& c, const HudScene& s, ui::Placer& pl
 {
     const machine::DevRoomHudSnapshot& snap = *s.dev_room_hud;
     const theme::UITheme& ui_theme = ResolveTheme(s);
-    const std::string title =
-        std::format("{}   ({}, {})", snap.wing_name, snap.player_x, snap.player_y);
+    const std::string_view label =
+        (snap.phase == machine::DevRoomPhase::SubRoom && snap.room_name[0] != '\0')
+            ? std::string_view(snap.room_name)
+            : std::string_view(snap.wing_name);
+    const std::string title = std::format("[{}] {}   ({}, {})", DevRoomPhaseBadge(snap.phase),
+                                          label, snap.player_x, snap.player_y);
     const std::string prompt = FormatNearbyPrompt(snap);
     const bool has_prompt = !prompt.empty();
     const float title_w = c.Measure(title, f).x;
@@ -1261,7 +1332,7 @@ void DrawDevRoomQuickBar(const ui::Canvas& c, const HudScene& s, ui::Placer& pla
                          float pad, float margin)
 {
     const theme::UITheme& ui_theme = ResolveTheme(s);
-    const std::string_view hint = "1-9 Wings    R Return    F9 Workbench";
+    const std::string_view hint = "1-9 Rooms    H Hall    R Return    F9 Workbench";
     const float qf = f * kDevHudTitleScale;
     const ui::Vec2 sz = c.Measure(hint, qf);
     const Rect box = placer.Place(

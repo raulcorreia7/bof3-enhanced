@@ -108,6 +108,8 @@ enum ActionId : std::uint8_t
     kActZenny10k,
     kActPartyLowHp,
     kActWarpHub,
+    kActReturnToHall,
+    kActCycleBattleReveal,
 };
 
 enum class ActionResult : std::uint8_t
@@ -1175,6 +1177,7 @@ void SelectLiveBattleRow(DevRoomState& st, const machine::DevRoom& svc, const De
         AddAction(st, kActRefillPartyAp, "Refill party AP");
         AddAction(st, kActAllEnemies1Hp, "All enemies to 1 HP");
         AddAction(st, kActRestoreAllEnemies, "Restore all enemies");
+        AddAction(st, kActCycleBattleReveal, "Cycle battle reveal mode");
         return;
     }
     st.details.push_back(row.label);
@@ -1311,14 +1314,48 @@ void SelectAssetRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoom
     AddAction(st, kActAssetWarp, "Warp to area");
 }
 
-void SelectDiagnosticWorldRoom(DevRoomState& st, const machine::DevRoomDiagnostics& diag)
+const char* DevRoomPhaseText(machine::DevRoomPhase phase) noexcept
+{
+    switch (phase)
+    {
+    case machine::DevRoomPhase::Inactive:
+        return "Inactive";
+    case machine::DevRoomPhase::GrandHall:
+        return "Grand Hall";
+    case machine::DevRoomPhase::SubRoom:
+        return "SubRoom";
+    case machine::DevRoomPhase::BattlePreview:
+        return "Battle Preview";
+    case machine::DevRoomPhase::Transitioning:
+        return "Transitioning";
+    }
+    return "Unknown";
+}
+
+void SelectDiagnosticWorldRoom(DevRoomState& st, const machine::DevRoom& svc,
+                               const machine::DevRoomDiagnostics& diag)
 {
     st.details.emplace_back("Dev Room world room");
-    st.details.emplace_back("A real field map in the unused retail area slot 190.");
+    st.details.emplace_back("Walk-in 3x3 Grand Hall and specialized content rooms.");
     st.details.push_back(
         std::format("Party is {} the world room.", diag.in_world_room ? "inside" : "outside"));
-    st.details.emplace_back("Teleport into the plus-shaped den and walk its five halls.");
-    st.details.emplace_back("Step off the pale cream hub pad and back on to return.");
+    if (svc.phase != nullptr)
+    {
+        const machine::DevRoomPhase phase = svc.phase();
+        const int room_id = svc.active_room_id != nullptr ? svc.active_room_id() : 0;
+        st.details.push_back(
+            std::format("FSM phase: {}  (room {})", DevRoomPhaseText(phase), room_id));
+    }
+    if (svc.room_count != nullptr)
+    {
+        st.details.push_back(std::format("Registered content rooms: {}", svc.room_count()));
+    }
+    st.details.emplace_back("Step onto wing doorways to enter rooms; step on return doorway to "
+                            "exit.");
+    if (svc.phase != nullptr && svc.phase() == machine::DevRoomPhase::SubRoom)
+    {
+        AddAction(st, kActReturnToHall, "Return to Grand Hall");
+    }
     if (diag.in_world_room)
     {
         AddAction(st, kActExitWorldRoom, "Return to previous area");
@@ -1411,7 +1448,7 @@ void SelectDiagnosticRow(DevRoomState& st, const machine::DevRoom& svc, const De
     }
     else
     {
-        SelectDiagnosticWorldRoom(st, diag);
+        SelectDiagnosticWorldRoom(st, svc, diag);
     }
 }
 
@@ -1575,7 +1612,7 @@ std::string ItemActionSuccessMessage(int action_id, const DevRoomRow& row,
                       : std::format("Set {} to {}.", name, count);
 }
 
-constexpr std::array<std::pair<int, const char*>, 48> kActionSuccessMessages{{
+constexpr std::array<std::pair<int, const char*>, 49> kActionSuccessMessages{{
     {kActGiveAll, "Filled all item/equipment records."},
     {kActGiveShopStock, "Added shop stock to the bag."},
     {kActSetMaster, "Assigned master to target."},
@@ -1624,6 +1661,7 @@ constexpr std::array<std::pair<int, const char*>, 48> kActionSuccessMessages{{
     {kActZenny10k, "Set zenny to 10000."},
     {kActPartyLowHp, "Set leader HP to 1 for low-HP testing."},
     {kActWarpHub, "Warped to Grand Hall hub (50, 40)."},
+    {kActReturnToHall, "Returned to the Grand Hall."},
 }};
 
 std::string ActionSuccessMessage(int action_id, const DevRoomRow& row, const machine::DevRoom& svc)
@@ -2039,6 +2077,9 @@ bool TryExecuteLabAction(const machine::DevRoom& svc, int id, bool& ok)
     case kActWarpHub:
         ok = svc.warp_area_at != nullptr && svc.warp_area_at(190, 50, 40);
         return true;
+    case kActReturnToHall:
+        ok = svc.return_to_hall != nullptr && svc.return_to_hall();
+        return true;
     default:
         return false;
     }
@@ -2084,6 +2125,22 @@ ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const 
     if (id == kActExtension)
     {
         return ExecuteExtensionAction(st, svc, row, ov);
+    }
+    if (id == kActCycleBattleReveal)
+    {
+        if (ov.cfg.settings == nullptr)
+        {
+            st.result = "Settings unavailable.";
+            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
+            return ActionResult::Failed;
+        }
+        static constexpr std::array<const char*, 3> kRevealLabels = {"Off", "Silhouette", "Cutout"};
+        const int next = (ov.cfg.settings->battle_occlusion_reveal + 1) % 3;
+        ov.cfg.settings->battle_occlusion_reveal = next;
+        st.result = std::format("Battle occlusion reveal: {}",
+                                kRevealLabels[static_cast<std::size_t>(next)]);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
+        return ActionResult::Done;
     }
     bool ok = false;
     if (TryExecuteQueuedAction(st, svc, row, id, ok))
@@ -2850,6 +2907,22 @@ void DevRoomOpenRoom(DevRoomState& st, int room, const machine::DevRoom& svc)
     EnterRoom(st, room, svc);
 }
 
+void DevRoomOpenRoomAtTab(DevRoomState& st, int room, int tab, const machine::DevRoom& svc)
+{
+    if (!st.initialized)
+    {
+        DevRoomInitState(st, svc);
+    }
+    if (tab >= 0 && tab < static_cast<int>(DevRoomTab::Count))
+    {
+        st.tab = tab;
+        const int resolved_room = RoomForTab(tab);
+        EnterRoom(st, resolved_room, svc);
+        return;
+    }
+    EnterRoom(st, room, svc);
+}
+
 void DevRoomScroll(DevRoomState& st, const machine::DevRoom& svc, int delta)
 {
     if (st.map_view || st.visible.empty() || delta == 0)
@@ -3237,7 +3310,7 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
 namespace engine::overlay_detail
 {
 
-void OpenDevRoom(OverlayState& ov, int room)
+void OpenDevRoom(OverlayState& ov, int room, int tab)
 {
     const Settings* settings = ov.cfg.settings;
     const machine::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
@@ -3252,7 +3325,11 @@ void OpenDevRoom(OverlayState& ov, int room)
         svc->load_catalog(ov.cfg.disc);
     }
     ui::DevRoomInitState(ov.dev_room, *svc);
-    if (room >= 0)
+    if (tab >= 0)
+    {
+        ui::DevRoomOpenRoomAtTab(ov.dev_room, room, tab, *svc);
+    }
+    else if (room >= 0)
     {
         ui::DevRoomOpenRoom(ov.dev_room, room, *svc);
     }

@@ -25,6 +25,7 @@
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/dev_room.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
@@ -7637,10 +7638,13 @@ machine::DevRoomHudSnapshot MakeSampleDevRoomHud()
 {
     machine::DevRoomHudSnapshot snap{};
     snap.in_dev_room = true;
+    snap.phase = machine::DevRoomPhase::GrandHall;
+    snap.active_room_id = machine::kDevRoomGrandHallId;
     snap.player_x = 24;
     snap.player_y = 60;
     snap.active_wing = 8;
     std::snprintf(snap.wing_name, sizeof(snap.wing_name), "Modder Wing");
+    std::snprintf(snap.room_name, sizeof(snap.room_name), "Grand Hall");
     snap.wing_color = 0x52B5D9FFU;
     snap.nearby_station_index = 8;
     std::snprintf(snap.nearby_label, sizeof(snap.nearby_label), "Modder Wing");
@@ -7661,6 +7665,45 @@ machine::DevRoomHudSnapshot MakeSampleDevRoomHud()
     snap.stations[9].y = 57;
     snap.stations[9].is_modder = true;
     snap.station_count = 10;
+    constexpr std::uint32_t kCombatRedRgba = 0xC45B4BFFU;
+    constexpr std::uint32_t kWorldEmeraldRgba = 0x47A37DFFU;
+    snap.doorways[0] = {82, 40, 1, kCombatRedRgba, false, false, "Combat & Enemy Lab"};
+    snap.doorways[1] = {50, 15, 9, kWorldEmeraldRgba, false, true, "Retail Area Preview"};
+    snap.doorway_count = 2;
+    return snap;
+}
+
+machine::DevRoomHudSnapshot MakeSampleSubRoomHud()
+{
+    machine::DevRoomHudSnapshot snap{};
+    snap.in_dev_room = true;
+    snap.phase = machine::DevRoomPhase::SubRoom;
+    snap.active_room_id = 1;
+    snap.return_wing = 2;
+    snap.player_x = 50;
+    snap.player_y = 50;
+    snap.active_wing = 2;
+    std::snprintf(snap.wing_name, sizeof(snap.wing_name), "Combat & Enemy Lab");
+    std::snprintf(snap.room_name, sizeof(snap.room_name), "Combat & Enemy Lab");
+    std::snprintf(snap.room_subtitle, sizeof(snap.room_subtitle),
+                  "Bosses, encounters, battle reveal & auto-return");
+    constexpr std::uint32_t kCombatRedRgba = 0xC45B4BFFU;
+    constexpr std::uint32_t kReturnBeaconRgba = 0xE0EBF8FFU;
+    snap.wing_color = kCombatRedRgba;
+    snap.has_return_doorway = true;
+    snap.return_doorway_x = 50;
+    snap.return_doorway_y = 53;
+    snap.return_pad_x = 50;
+    snap.return_pad_y = 53;
+    std::snprintf(snap.nearby_label, sizeof(snap.nearby_label), "Return Doorway");
+    std::snprintf(snap.nearby_detail, sizeof(snap.nearby_detail),
+                  "Step on pad to return to Grand Hall");
+    snap.stations[0] = {38, 32, 2, false, "Boss Encounters", "Launch scripted bosses"};
+    snap.stations[1] = {50, 32, 2, false, "Enemy Catalog", "Inspect stats & drops"};
+    snap.stations[2] = {62, 32, 0, false, "Battle Controls", "Toggle battle reveal"};
+    snap.station_count = 3;
+    snap.doorways[0] = {50, 53, 0, kReturnBeaconRgba, true, false, "Return to Grand Hall"};
+    snap.doorway_count = 1;
     return snap;
 }
 
@@ -7704,6 +7747,14 @@ void TestDevRoomHudRendersProbes()
         gui.Begin(size);
         DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
         Shot(dir, "dev_room_hud", gui.backend.get(), size);
+        gui.End();
+
+        const machine::DevRoomHudSnapshot sub_snap = MakeSampleSubRoomHud();
+        HudScene sub_scene{};
+        sub_scene.dev_room_hud = &sub_snap;
+        gui.Begin(size);
+        DrawHudScene(ui::Canvas(gui.backend.get(), frame), sub_scene);
+        Shot(dir, "dev_room_subroom_hud", gui.backend.get(), size);
         gui.End();
     }
 }
