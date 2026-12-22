@@ -290,9 +290,12 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
 {
     constexpr int kMidRampRepeats = 6;
     constexpr int kFastRampRepeats = 14;
+    constexpr int kUltraRampRepeats = 24;
     constexpr int kCoarseFastRepeats = 8;
+    constexpr int kCoarseUltraRepeats = 16;
     constexpr int kMidStepMult = 5;
     constexpr int kFastStepMult = 10;
+    constexpr int kUltraStepMult = 25;
     constexpr std::size_t kLeftIdx = 2U;
     constexpr std::size_t kRightIdx = 3U;
     constexpr std::size_t kCoarsePrevIdx = 4U;
@@ -305,7 +308,12 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
         const auto idx = (mask & static_cast<unsigned>(Bit(NavKey::CoarseNext))) != 0U
                              ? kCoarseNextIdx
                              : kCoarsePrevIdx;
-        return m_repeat[idx].repeat_count >= kCoarseFastRepeats ? kFastStepMult : kMidStepMult;
+        const int repeats = m_repeat[idx].repeat_count;
+        if (repeats >= kCoarseUltraRepeats)
+        {
+            return kUltraStepMult;
+        }
+        return repeats >= kCoarseFastRepeats ? kFastStepMult : kMidStepMult;
     }
     const auto horiz_mask =
         static_cast<unsigned>(Bit(NavKey::Left)) | static_cast<unsigned>(Bit(NavKey::Right));
@@ -314,6 +322,10 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
         const auto idx =
             (mask & static_cast<unsigned>(Bit(NavKey::Right))) != 0U ? kRightIdx : kLeftIdx;
         const int repeats = m_repeat[idx].repeat_count;
+        if (repeats >= kUltraRampRepeats)
+        {
+            return kUltraStepMult;
+        }
         if (repeats >= kFastRampRepeats)
         {
             return kFastStepMult;
