@@ -222,6 +222,10 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             hdr_color_test platform/hdr_color_test.cpp
             LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3 DOCTEST
         )
+        bof3_add_test(
+            renderer_selection_test platform/renderer_selection_test.cpp
+            LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3 DOCTEST
+        )
     endif()
     if(TARGET bof3-enhanced)
         bof3_add_test(

@@ -21,6 +21,7 @@
 #include "base/os.h"
 #include "base/profile.h"
 #include "base/raii.h"
+#include "base/strings.h"
 #include "base/trace.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/video.h"
@@ -39,6 +40,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <ratio>
 #include <span>
 #include <string>
@@ -60,7 +62,8 @@ void GPUPrepareForSurfaceChange();
 
 namespace platform
 {
-std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window);
+std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window, const char* renderer_driver,
+                                                std::string* active_driver_out);
 
 std::uint64_t CurrentVideoTick() noexcept
 {
@@ -212,6 +215,9 @@ struct HostPlatformState
     int win_w = kDefaultWindowWidth;
     int win_h = kDefaultWindowHeight;
     std::string last_init_error;
+    std::optional<RendererMode> preferred_renderer;
+    ActiveRendererBackend active_renderer = ActiveRendererBackend::None;
+    std::string active_renderer_name;
     std::array<char, kTitleCapacity> title{"PSY-Z"};
 
     SDL_AtomicInt quit_requested{0};
@@ -764,39 +770,224 @@ bool SoftwareRendering() noexcept
     return s_host.software != nullptr;
 }
 
-static bool InitRenderer()
+std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
 {
-    const char* setting = core::GetEnv("BOF3_RENDERER");
-    const std::string_view renderer = setting != nullptr ? setting : "auto";
-    if (renderer != "auto" && renderer != "vulkan" && renderer != "software")
+    const std::string_view trimmed = core::TrimAscii(text);
+    if (core::EqualsIgnoreCaseAscii(trimmed, "auto"))
     {
-        s_host.last_init_error = "BOF3_RENDERER must be auto, vulkan or software.";
-        return false;
+        return RendererMode::Auto;
     }
-    if (renderer != "software")
+    if (core::EqualsIgnoreCaseAscii(trimmed, "vulkan"))
     {
-        if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
-        {
-            return true;
-        }
-        platform::gfx::detail::ShutdownGPUDevice();
-        if (renderer == "vulkan")
-        {
-            return false;
-        }
-        core::Log::Warn("video", "Vulkan unavailable ({}), trying software rendering",
-                        s_host.last_init_error);
+        return RendererMode::Vulkan;
     }
-    s_host.software = CreateSoftwareVideo(s_host.window.get());
+    if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
+        core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
+        core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
+    {
+        return RendererMode::OpenGLES;
+    }
+    if (core::EqualsIgnoreCaseAscii(trimmed, "software"))
+    {
+        return RendererMode::Software;
+    }
+    return std::nullopt;
+}
+
+std::string_view RendererModeName(RendererMode mode) noexcept
+{
+    switch (mode)
+    {
+    case RendererMode::Auto:
+        return "auto";
+    case RendererMode::Vulkan:
+        return "vulkan";
+    case RendererMode::OpenGLES:
+        return "opengles";
+    case RendererMode::Software:
+        return "software";
+    }
+    return "auto";
+}
+
+std::optional<RendererMode> ResolveRequestedRenderer(std::optional<RendererMode> cli_override,
+                                                     const char* env_value) noexcept
+{
+    if (cli_override.has_value())
+    {
+        return cli_override;
+    }
+    if (env_value == nullptr)
+    {
+        return RendererMode::Auto;
+    }
+    const std::string_view trimmed = core::TrimAscii(env_value);
+    if (trimmed.empty())
+    {
+        return RendererMode::Auto;
+    }
+    return ParseRendererMode(trimmed);
+}
+
+void SetPreferredRenderer(std::optional<RendererMode> mode) noexcept
+{
+    s_host.preferred_renderer = mode;
+}
+
+std::optional<RendererMode> PreferredRenderer() noexcept
+{
+    return s_host.preferred_renderer;
+}
+
+ActiveRendererBackend ActiveRenderer() noexcept
+{
+    return s_host.active_renderer;
+}
+
+std::string_view ActiveRendererName() noexcept
+{
+    return s_host.active_renderer_name;
+}
+
+namespace
+{
+std::unique_ptr<IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
+                                             std::string& active_driver_out, std::string& error_out)
+{
+    std::string active;
+    auto video = CreateSoftwareVideo(window, candidate, &active);
+    if (!video)
+    {
+        const char* err = SDL_GetError();
+        error_out = (err != nullptr && err[0] != '\0') ? err : "driver unavailable";
+        return nullptr;
+    }
+    if (core::EqualsIgnoreCaseAscii(active, "software"))
+    {
+        error_out = "driver resolved to software rasterizer";
+        return nullptr;
+    }
+    active_driver_out = active.empty() ? std::string(candidate) : std::move(active);
+    return video;
+}
+
+std::unique_ptr<IHostVideo> TryHardwareGlesVideo(SDL_Window* window, std::string& active_driver_out,
+                                                 std::string& error_out)
+{
+    if (window == nullptr)
+    {
+        error_out = "OpenGL ES requires a game window.";
+        return nullptr;
+    }
+#ifdef __ANDROID__
+    constexpr std::array<const char*, 1> kCandidates{"opengles2"};
+#else
+    constexpr std::array<const char*, 2> kCandidates{"opengl", "opengles2"};
+#endif
+    std::string last_err;
+    for (const char* candidate : kCandidates)
+    {
+        if (auto video = TryGlesCandidate(window, candidate, active_driver_out, last_err))
+        {
+            return video;
+        }
+    }
+    error_out = last_err.empty() ? "no hardware OpenGL ES/OpenGL driver available" : last_err;
+    return nullptr;
+}
+
+bool InitSoftwareFallback(RendererMode mode)
+{
+    std::string active_driver;
+    s_host.software = CreateSoftwareVideo(s_host.window.get(), "software", &active_driver);
     if (!s_host.software)
     {
         s_host.last_init_error = std::format("Software renderer failed ({}).", SDL_GetError());
         return false;
     }
     s_host.last_init_error.clear();
+    s_host.active_renderer = ActiveRendererBackend::Software;
+    s_host.active_renderer_name = active_driver.empty() ? "software" : std::move(active_driver);
     psx::SetWidescreenHostExtraCols(0);
-    core::Log::Info("video", "Using software rendering");
+    core::Log::Info("video", "Active renderer backend: {} (mode={})", s_host.active_renderer_name,
+                    RendererModeName(mode));
     return true;
+}
+
+bool InitHardwareGlesFallback(RendererMode mode)
+{
+    std::string active_driver;
+    std::string gles_err;
+    auto gles = TryHardwareGlesVideo(s_host.window.get(), active_driver, gles_err);
+    if (!gles)
+    {
+        s_host.last_init_error = std::format("OpenGL ES renderer failed ({}).", gles_err);
+        if (mode == RendererMode::OpenGLES)
+        {
+            return false;
+        }
+        core::Log::Warn("video", "Hardware OpenGL ES unavailable ({}), trying software rendering",
+                        gles_err);
+        return InitSoftwareFallback(mode);
+    }
+    s_host.software = std::move(gles);
+    s_host.last_init_error.clear();
+    s_host.active_renderer = ActiveRendererBackend::HardwareGLES;
+    s_host.active_renderer_name = std::move(active_driver);
+    psx::SetWidescreenHostExtraCols(0);
+    core::Log::Info("video", "Active renderer backend: {} (hardware compatibility, mode={})",
+                    s_host.active_renderer_name, RendererModeName(mode));
+    return true;
+}
+
+bool TryInitVulkanBackend(RendererMode mode)
+{
+    if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
+    {
+        const char* gpu_driver = GetGPUDriverName();
+        s_host.active_renderer = ActiveRendererBackend::Vulkan;
+        s_host.active_renderer_name =
+            (gpu_driver != nullptr && gpu_driver[0] != '\0') ? gpu_driver : "vulkan";
+        core::Log::Info("video", "Active renderer backend: {} (SDL_GPU, mode={})",
+                        s_host.active_renderer_name, RendererModeName(mode));
+        return true;
+    }
+    platform::gfx::detail::ShutdownGPUDevice();
+    return false;
+}
+} // namespace
+
+static bool InitRenderer()
+{
+    s_host.active_renderer = ActiveRendererBackend::None;
+    s_host.active_renderer_name.clear();
+    const std::optional<RendererMode> resolved =
+        ResolveRequestedRenderer(s_host.preferred_renderer, core::GetEnv("BOF3_RENDERER"));
+    if (!resolved.has_value())
+    {
+        s_host.last_init_error =
+            "Renderer must be auto, vulkan, opengles (or gles/opengl), or software.";
+        return false;
+    }
+    const RendererMode mode = *resolved;
+    if (mode == RendererMode::Auto || mode == RendererMode::Vulkan)
+    {
+        if (TryInitVulkanBackend(mode))
+        {
+            return true;
+        }
+        if (mode == RendererMode::Vulkan)
+        {
+            return false;
+        }
+        core::Log::Warn("video", "Vulkan unavailable ({}), trying hardware OpenGL ES",
+                        s_host.last_init_error);
+    }
+    if (mode == RendererMode::Auto || mode == RendererMode::OpenGLES)
+    {
+        return InitHardwareGlesFallback(mode);
+    }
+    return InitSoftwareFallback(mode);
 }
 
 bool InitHostPlatform()
@@ -886,6 +1077,12 @@ void ShowHostWarningDialog(std::string_view title, std::string_view message)
     ShowHostDialog(SDL_MESSAGEBOX_WARNING, title, message);
 }
 
+void ShowHostInfoDialog(std::string_view title, std::string_view message)
+{
+    core::Log::Info("platform", "{}: {}", title, message);
+    ShowHostDialog(SDL_MESSAGEBOX_INFORMATION, title, message);
+}
+
 void ShutdownHostPlatform()
 {
     if (s_host.event_watch_installed)
@@ -904,6 +1101,8 @@ void ShutdownHostPlatform()
     SDL_Quit();
     s_host.initialized = false;
     s_host.init_ok = false;
+    s_host.active_renderer = ActiveRendererBackend::None;
+    s_host.active_renderer_name.clear();
     s_host.last_init_error.clear();
 }
 

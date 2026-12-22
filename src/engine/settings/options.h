@@ -128,6 +128,7 @@ struct Options
     unsigned turbo = 0;
     std::string ui_open;
     std::string open_menu;
+    std::string renderer;
     std::int64_t frames = 0;
     std::string until_image;
     std::vector<VBlankAnchor> shots;

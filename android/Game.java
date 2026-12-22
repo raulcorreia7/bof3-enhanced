@@ -15,7 +15,10 @@ import android.window.OnBackInvokedDispatcher;
 import org.libsdl.app.SDLActivity;
 
 public final class Game extends SDLActivity {
+    static final String PREFS_NAME = "bof3_launcher_prefs";
+    static final String PREF_RENDERER = "renderer_mode";
     static final String EXTRA_OPEN_MENU = "org.bof3.port.OPEN_MENU";
+    static final String EXTRA_RENDERER = "org.bof3.port.RENDERER";
 
     private Object backCallback;
 
@@ -25,11 +28,14 @@ public final class Game extends SDLActivity {
 
     @Override protected String[] getArguments() {
         String disc = Disc.cue(getFilesDir()).getAbsolutePath();
+        String renderer = resolveRendererArg(getIntent());
         String menu = safeMenuTarget(getIntent());
         if (menu != null) {
-            return new String[] {"--disc", disc, "--fullscreen", "--open-menu", menu};
+            return new String[] {
+                "--disc", disc, "--fullscreen", "--renderer=" + renderer, "--open-menu", menu
+            };
         }
-        return new String[] {"--disc", disc, "--fullscreen"};
+        return new String[] {"--disc", disc, "--fullscreen", "--renderer=" + renderer};
     }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -48,6 +54,16 @@ public final class Game extends SDLActivity {
     @Override protected void onDestroy() {
         unregisterBackGesture();
         super.onDestroy();
+    }
+
+    private String resolveRendererArg(Intent intent) {
+        String extra = intent != null ? intent.getStringExtra(EXTRA_RENDERER) : null;
+        if (extra != null && !extra.trim().isEmpty()) {
+            return Disc.sanitizeRendererMode(extra);
+        }
+        String stored = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getString(PREF_RENDERER, "auto");
+        return Disc.sanitizeRendererMode(stored);
     }
 
     private static String safeMenuTarget(Intent intent) {

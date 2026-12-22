@@ -1,7 +1,11 @@
 package org.bof3.port;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ConfigurationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -36,8 +40,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class Launcher extends Activity {
     private static final int PICK_FOLDER = 1;
     private static final int PICK_FILES = 2;
+    private static final int VULKAN_1_0 = 0x00400000;
+    private static final int VULKAN_1_1 = 0x00401000;
+    private static final int VULKAN_1_2 = 0x00402000;
+    private static final int VULKAN_1_3 = 0x00403000;
+    private static final int GLES_3_0 = 0x00030000;
+
+    private static final String[] RENDERER_MODES = {"auto", "vulkan", "opengles", "software"};
+    private static final String[] RENDERER_LABELS = {"Auto", "Vulkan", "OpenGL ES", "Software"};
 
     private LauncherTheme theme;
+    private SharedPreferences prefs;
+    private String selectedRenderer = "auto";
+    private String gpuVulkanLabel;
+    private String gpuGlesLabel = "Unavailable";
+    private int gpuGlesVersion;
     private ExecutorService worker;
     private Future<?> activeTask;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -65,6 +82,9 @@ public final class Launcher extends Activity {
     private Button pickFilesButton;
     private Button verifyButton;
     private Button replaceButton;
+    private TextView gpuBadge;
+    private TextView rendererNote;
+    private Button[] rendererButtons;
     private LinearLayout progressCard;
     private TextView progressHeading;
     private TextView progressDetail;
@@ -82,6 +102,9 @@ public final class Launcher extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         theme = new LauncherTheme(this);
+        prefs = getSharedPreferences(Game.PREFS_NAME, MODE_PRIVATE);
+        selectedRenderer = Disc.sanitizeRendererMode(prefs.getString(Game.PREF_RENDERER, "auto"));
+        probeGpuCapabilities();
         worker = Executors.newSingleThreadExecutor();
         configureEdgeToEdge();
         buildUi();
@@ -192,6 +215,7 @@ public final class Launcher extends Activity {
 
         primaryCol.addView(buildHeroCard());
         primaryCol.addView(buildLaunchCard());
+        primaryCol.addView(buildRendererCard());
 
         progressCard = buildProgressCard();
         secondaryCol.addView(progressCard);
@@ -264,7 +288,7 @@ public final class Launcher extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Android Vulkan Edition · Redump US");
+        subtitle.setText("Android Edition · Redump US");
         subtitle.setTextColor(LauncherTheme.TEXT_SECONDARY);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         titleCol.addView(subtitle);
@@ -339,7 +363,7 @@ public final class Launcher extends Activity {
 
     private LinearLayout buildLaunchCard() {
         LinearLayout card = theme.makeCard(LauncherTheme.CARD_BG, LauncherTheme.CARD_BORDER, 16);
-        launchButton = theme.makePrimaryButton("Launch Breath of Fire III", v -> openGame(null));
+        launchButton = theme.makePrimaryButton("Play Breath of Fire III", v -> openGame(null));
         card.addView(launchButton, theme.matchButtonLp(54, 0));
 
         TextView hint = new TextView(this);
@@ -352,6 +376,48 @@ public final class Launcher extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintLp.topMargin = theme.dp(10);
         card.addView(hint, hintLp);
+        return card;
+    }
+
+    private LinearLayout buildRendererCard() {
+        LinearLayout card = theme.makeCard(LauncherTheme.CARD_BG, LauncherTheme.CARD_BORDER, 16);
+        card.addView(theme.makeSectionTitle("GRAPHICS & RENDERER"));
+
+        gpuBadge = new TextView(this);
+        gpuBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.0f);
+        gpuBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        gpuBadge.setPadding(theme.dp(10), theme.dp(4), theme.dp(10), theme.dp(4));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.topMargin = theme.dp(10);
+        card.addView(gpuBadge, badgeLp);
+
+        LinearLayout pickerRow = new LinearLayout(this);
+        pickerRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = theme.dp(12);
+
+        rendererButtons = new Button[RENDERER_MODES.length];
+        for (int i = 0; i < RENDERER_MODES.length; i++) {
+            final String mode = RENDERER_MODES[i];
+            Button btn = theme.makeSecondaryButton(RENDERER_LABELS[i], v -> selectRenderer(mode));
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.0f);
+            rendererButtons[i] = btn;
+            int rightGap = i + 1 < RENDERER_MODES.length ? 6 : 0;
+            pickerRow.addView(btn, theme.weightedButtonLp(40, rightGap));
+        }
+        card.addView(pickerRow, rowLp);
+
+        rendererNote = new TextView(this);
+        rendererNote.setTextColor(LauncherTheme.TEXT_SECONDARY);
+        rendererNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        rendererNote.setLineSpacing(theme.dp(2), 1.0f);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noteLp.topMargin = theme.dp(8);
+        card.addView(rendererNote, noteLp);
+
         return card;
     }
 
@@ -432,7 +498,8 @@ public final class Launcher extends Activity {
         TextView desc = new TextView(this);
         desc.setText("Import the Redump US Breath of Fire III CUE and both BIN tracks ("
             + Disc.formatMb(Disc.totalBytes())
-            + "). Verified by exact size and SHA-1 into private app storage.");
+            + "). Folders are scanned 1 level deep and verified by exact size and SHA-1 into "
+            + "private app storage.");
         desc.setTextColor(LauncherTheme.TEXT_SECONDARY);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         desc.setLineSpacing(theme.dp(2), 1.0f);
@@ -447,8 +514,9 @@ public final class Launcher extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowLp.topMargin = theme.dp(12);
 
-        pickFolderButton = theme.makeSecondaryButton("Choose Folder", v -> startFolderPicker());
-        pickFilesButton = theme.makeSecondaryButton("Pick CUE + BIN", v -> startFilesPicker());
+        pickFolderButton = theme.makeSecondaryButton("Select Folder", v -> startFolderPicker());
+        pickFilesButton =
+            theme.makeSecondaryButton("Select Files (.cue/.bin)", v -> startFilesPicker());
         importRow.addView(pickFolderButton, theme.weightedButtonLp(44, 8));
         importRow.addView(pickFilesButton, theme.weightedButtonLp(44, 0));
         card.addView(importRow, rowLp);
@@ -484,6 +552,7 @@ public final class Launcher extends Activity {
         statusSummary.setText(disc.summary);
 
         boolean canLaunch = disc.installed && !busy;
+        launchButton.setText(disc.installed ? "Play Breath of Fire III" : "Import Disc to Play");
         LauncherTheme.setButtonEnabled(launchButton, canLaunch);
         LauncherTheme.setButtonEnabled(settingsButton, canLaunch);
         LauncherTheme.setButtonEnabled(modsButton, canLaunch);
@@ -496,7 +565,8 @@ public final class Launcher extends Activity {
         int maintVis = disc.presentTracks > 0 ? View.VISIBLE : View.GONE;
         verifyButton.setVisibility(maintVis);
         replaceButton.setVisibility(maintVis);
-        pickFolderButton.setText(disc.installed ? "Import Folder" : "Choose Folder");
+        pickFolderButton.setText("Select Folder");
+        refreshRendererCard();
 
         progressCard.setVisibility(busy ? View.VISIBLE : View.GONE);
         if (busy) {
@@ -542,12 +612,103 @@ public final class Launcher extends Activity {
         bannerBody.setText(bannerMessage);
     }
 
+    private void probeGpuCapabilities() {
+        PackageManager pm = getPackageManager();
+        boolean hasLevel = false;
+        boolean has10 = false;
+        boolean has11 = false;
+        boolean has12 = false;
+        boolean has13 = false;
+        if (pm != null && Build.VERSION.SDK_INT >= 24) {
+            hasLevel = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL);
+            has10 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_0);
+            has11 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1);
+            has12 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_2);
+            has13 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_3);
+        }
+        gpuVulkanLabel = Disc.formatVulkanVersion(has13, has12, has11, has10, hasLevel);
+
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null) {
+            ConfigurationInfo info = am.getDeviceConfigurationInfo();
+            if (info != null) {
+                gpuGlesVersion = info.reqGlEsVersion;
+                gpuGlesLabel = Disc.formatGlEsVersion(gpuGlesVersion);
+            }
+        }
+    }
+
+    private void selectRenderer(String mode) {
+        selectedRenderer = Disc.sanitizeRendererMode(mode);
+        if (prefs != null) {
+            prefs.edit().putString(Game.PREF_RENDERER, selectedRenderer).apply();
+        }
+        refreshRendererCard();
+    }
+
+    private void refreshRendererCard() {
+        if (gpuBadge == null || rendererButtons == null || rendererNote == null) {
+            return;
+        }
+        String upperGles = gpuGlesLabel.toUpperCase(Locale.ROOT);
+        if (gpuVulkanLabel != null) {
+            gpuBadge.setText(gpuVulkanLabel.toUpperCase(Locale.ROOT) + " · " + upperGles);
+            gpuBadge.setTextColor(LauncherTheme.OK_EMERALD);
+            gpuBadge.setBackground(LauncherTheme.roundedRect(
+                LauncherTheme.OK_BG, LauncherTheme.OK_EMERALD, theme.dp(1), theme.dp(20)));
+        } else if (gpuGlesVersion >= GLES_3_0) {
+            gpuBadge.setText(upperGles + " · NO VULKAN");
+            gpuBadge.setTextColor(LauncherTheme.ACCENT_AZURE);
+            gpuBadge.setBackground(LauncherTheme.roundedRect(
+                LauncherTheme.AZURE_BG, LauncherTheme.ACCENT_AZURE, theme.dp(1), theme.dp(20)));
+        } else {
+            gpuBadge.setText(upperGles + " · SOFTWARE FALLBACK");
+            gpuBadge.setTextColor(LauncherTheme.WARN_AMBER);
+            gpuBadge.setBackground(LauncherTheme.roundedRect(
+                LauncherTheme.WARN_BG, LauncherTheme.WARN_AMBER, theme.dp(1), theme.dp(20)));
+        }
+
+        for (int i = 0; i < RENDERER_MODES.length; i++) {
+            Button btn = rendererButtons[i];
+            boolean selected = RENDERER_MODES[i].equals(selectedRenderer);
+            if (selected) {
+                btn.setTextColor(LauncherTheme.TEXT_ON_GOLD);
+                btn.setBackground(LauncherTheme.roundedRect(
+                    LauncherTheme.ACCENT_GOLD, LauncherTheme.ACCENT_GOLD_DARK,
+                    theme.dp(1), theme.dp(10)));
+            } else {
+                btn.setTextColor(LauncherTheme.TEXT_PRIMARY);
+                btn.setBackground(LauncherTheme.roundedRect(
+                    LauncherTheme.CARD_ELEVATED, LauncherTheme.CARD_BORDER,
+                    theme.dp(1), theme.dp(10)));
+            }
+            LauncherTheme.setButtonEnabled(btn, !busy);
+        }
+
+        if ("vulkan".equals(selectedRenderer)) {
+            rendererNote.setText(
+                "Vulkan only: enables overlay, widescreen, upscaling, shaders, and motion "
+                + "smoothing.");
+        } else if ("opengles".equals(selectedRenderer)) {
+            rendererNote.setText(
+                "Hardware OpenGL ES compatibility mode: native gameplay without Vulkan-only "
+                + "post-FX or overlay.");
+        } else if ("software".equals(selectedRenderer)) {
+            rendererNote.setText(
+                "Software rasterizer: maximum compatibility for troubleshooting or older GPUs.");
+        } else {
+            rendererNote.setText(
+                "Auto: prefers Vulkan, falls back to hardware OpenGL ES, then software.");
+        }
+    }
+
     private void openGame(String menuTarget) {
         if (busy || !Disc.inspect(getFilesDir()).installed) {
             return;
         }
         Intent intent = new Intent(this, Game.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra(Game.EXTRA_RENDERER, selectedRenderer);
         if (menuTarget != null) {
             intent.putExtra(Game.EXTRA_OPEN_MENU, menuTarget);
         }

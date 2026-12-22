@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,11 +51,37 @@ void ForceOffscreenVideo();
 [[nodiscard]] bool ShowHostConfirmation(const char* title, const char* message, const char* confirm,
                                         const char* cancel);
 
+enum class RendererMode : std::uint8_t
+{
+    Auto = 0,
+    Vulkan = 1,
+    OpenGLES = 2,
+    Software = 3,
+};
+
+enum class ActiveRendererBackend : std::uint8_t
+{
+    None = 0,
+    Vulkan = 1,
+    HardwareGLES = 2,
+    Software = 3,
+};
+
+[[nodiscard]] std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept;
+[[nodiscard]] std::string_view RendererModeName(RendererMode mode) noexcept;
+[[nodiscard]] std::optional<RendererMode>
+ResolveRequestedRenderer(std::optional<RendererMode> cli_override, const char* env_value) noexcept;
+void SetPreferredRenderer(std::optional<RendererMode> mode) noexcept;
+[[nodiscard]] std::optional<RendererMode> PreferredRenderer() noexcept;
+[[nodiscard]] ActiveRendererBackend ActiveRenderer() noexcept;
+[[nodiscard]] std::string_view ActiveRendererName() noexcept;
+
 [[nodiscard]] bool InitHostVideo(bool headless);
 [[nodiscard]] bool InitHostPlatform();
 [[nodiscard]] std::string_view LastHostInitError() noexcept;
 void ShowHostErrorDialog(std::string_view title, std::string_view message);
 void ShowHostWarningDialog(std::string_view title, std::string_view message);
+void ShowHostInfoDialog(std::string_view title, std::string_view message);
 void ShutdownHostPlatform();
 
 [[nodiscard]] bool IsHeadlessMode() noexcept;
