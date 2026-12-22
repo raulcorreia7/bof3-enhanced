@@ -250,6 +250,9 @@ void ReleasePostAndPresentTargets()
     }
     ActiveGpu().targets.light_mask_dst.Reset();
     ActiveGpu().targets.light_mask_dst_w = 0U;
+    ActiveGpu().targets.material_normal_dst.Reset();
+    ActiveGpu().targets.material_normal_dst_w = 0U;
+    ActiveGpu().targets.normal_fallback_tex.Reset();
     for (GpuComputePipelineHandle& pipe : ActiveGpu().tex_cache.upscale_compute_pipes)
     {
         pipe.Reset();
@@ -449,7 +452,7 @@ SDL_GPUGraphicsPipeline*
 EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe, SDL_GPUTextureFormat& cached_fmt,
                                const std::uint8_t** cached_spv, const std::uint8_t* frag_spv,
                                std::size_t frag_spv_len, SDL_GPUTextureFormat format,
-                               std::uint32_t samplers)
+                               std::uint32_t samplers, std::uint32_t ubos = 1U)
 {
     if (!ActiveGpu().res.device || format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
@@ -464,7 +467,7 @@ EnsureCachedFullscreenPipeline(GpuPipelineHandle& pipe, SDL_GPUTextureFormat& ca
         CreateSpvShader({frontend::kPresentVertSpv, frontend::kPresentVertSpvLen,
                          SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GpuShaderHandle fs =
-        CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, 1});
+        CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
     pipe = (vs && fs) ? CreatePresentPipeline(vs.Get(), fs.Get(), format) : GpuPipelineHandle{};
     cached_fmt = pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
     if (cached_spv != nullptr)
@@ -500,12 +503,19 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::LightMidpoint)] =
         g.LightingEnabled() && g.motion_state.motion_interpolation_mode > 0;
     want[static_cast<std::size_t>(PostSlot::LightMask)] = g.LightingEnabled();
+    want[static_cast<std::size_t>(PostSlot::MaterialNormal)] =
+        g.LightingEnabled() &&
+        (g.present.material_normal_pages[0] || g.present.material_normal_pages[1]);
+    want[static_cast<std::size_t>(PostSlot::MaterialNormalMidpoint)] =
+        want[static_cast<std::size_t>(PostSlot::MaterialNormal)] &&
+        g.motion_state.motion_interpolation_mode > 0;
     want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.present.field_effects.Enabled();
     for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
     {
-        want[static_cast<std::size_t>(slot)] = g.present.radiance_cascades != 0;
+        want[static_cast<std::size_t>(slot)] =
+            g.present.radiance_cascades != 0 || g.present.render_overrides_scene;
     }
     return want;
 }
@@ -543,10 +553,10 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
 
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
-                                            std::uint32_t samplers)
+                                            std::uint32_t samplers, std::uint32_t ubos)
 {
     return EnsureCachedFullscreenPipeline(slot.pipe, slot.pipe_format, &slot.pipe_spv, spv, spv_len,
-                                          format, samplers);
+                                          format, samplers, ubos);
 }
 
 void WarmDeferredPipelines()
@@ -556,22 +566,23 @@ void WarmDeferredPipelines()
     constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     constexpr std::uint32_t kLightSceneSamplers = 2U;
     constexpr std::uint32_t kLightAoSamplers = 3U;
-    constexpr std::uint32_t kLightCompositeSamplers = 4U;
+    constexpr std::uint32_t kLightCompositeSamplers = 5U;
     constexpr std::uint32_t kFieldEffectsSamplers = 2U;
     constexpr std::uint32_t kLightCascadeSamplers = 2U;
+    constexpr std::uint32_t kModUbos = 2U;
     const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
     (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
-                             light_fmt, kLightSceneSamplers);
+                             light_fmt, kLightSceneSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen, kPostFmt,
-                             kLightAoSamplers);
+                             kLightAoSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
-                             kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers);
+                             kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
-                             kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers);
+                             kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
-                             light_fmt, kLightCascadeSamplers);
+                             light_fmt, kLightCascadeSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
-                             light_fmt, kLightCascadeSamplers);
+                             light_fmt, kLightCascadeSamplers, 1U);
 }
 
 SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
@@ -1090,12 +1101,24 @@ void PrepareLightPipeline(PostPassResource& slot)
         const auto vs =
             CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
         const auto fs =
-            CreateSpvShader({kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
+            CreateSpvShader({kLightMaskSpv, kLightMaskSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2});
         if (!vs || !fs)
         {
             return;
         }
         slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
+    }
+    auto& mat_slot = PostPass(PostSlot::MaterialNormal);
+    if (!mat_slot.pipe)
+    {
+        const auto vs =
+            CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        const auto fs = CreateSpvShader(
+            {kMaterialNormalSpv, kMaterialNormalSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
+        if (vs && fs)
+        {
+            mat_slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
+        }
     }
 }
 
@@ -1104,6 +1127,7 @@ void ClearLightPages() noexcept
     auto& gpu = ActiveGpu();
     gpu.present.light_pages = {};
     gpu.present.light_sources = {};
+    gpu.present.material_normal_pages = {};
     gpu.present.environment = {};
     gpu.present.light_page_tick = {};
     gpu.present.pending_world_layer = false;
@@ -1116,6 +1140,11 @@ void ReleaseLightMaskDstIfWidthChanged(unsigned width) noexcept
     {
         targets.light_mask_dst.Reset();
         targets.light_mask_dst_w = 0U;
+    }
+    if (targets.material_normal_dst && targets.material_normal_dst_w != width)
+    {
+        targets.material_normal_dst.Reset();
+        targets.material_normal_dst_w = 0U;
     }
 }
 
@@ -1142,6 +1171,7 @@ void BeginLightPage(FieldEnvironment environment)
         gpu.present.light_pages[index] = true;
         gpu.present.light_page_tick[index] = CurrentVideoTick();
         gpu.present.light_sources[index] = environment.region == SceneCamp;
+        gpu.present.material_normal_pages[index] = false;
         gpu.present.environment[index] = environment;
         if (gpu.motion_state.motion.rendering)
         {

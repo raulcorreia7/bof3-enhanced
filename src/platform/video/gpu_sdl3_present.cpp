@@ -156,6 +156,16 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
                            Uint32 ubo_size)
 {
+    DrawFullscreenPassUbos(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo,
+                           ubo_size, nullptr, 0U);
+}
+
+void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                            SDL_GPUTexture* target_tex, bool clear_target,
+                            const SDL_Rect& viewport_rect,
+                            std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size)
+{
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target_tex;
     color_target.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
@@ -173,7 +183,11 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
     };
     SDL_SetGPUViewport(pass, &viewport);
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
-    SDL_PushGPUFragmentUniformData(cmd, 0, ubo, ubo_size);
+    SDL_PushGPUFragmentUniformData(cmd, 0, ubo0, ubo0_size);
+    if (ubo1 != nullptr && ubo1_size > 0U)
+    {
+        SDL_PushGPUFragmentUniformData(cmd, 1, ubo1, ubo1_size);
+    }
     SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
 }

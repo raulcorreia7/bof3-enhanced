@@ -1,0 +1,166 @@
+#pragma once
+
+#include "console/gpu/scene.h"
+
+#include "platform/video/video.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace frontend
+{
+
+inline constexpr std::size_t kMaxDynamicLights = 16U;
+inline constexpr std::size_t kMaxVramLightRules = 16U;
+
+struct RenderSpellRule
+{
+    std::optional<bool> suppress = std::nullopt;
+    float gain = 1.0F;
+    std::optional<std::uint32_t> color_tint = std::nullopt;
+};
+
+struct RenderAtmosphereOverride
+{
+    std::optional<SceneEnvironment> region = std::nullopt;
+    std::optional<float> day_phase = std::nullopt;
+    std::optional<float> sun_azimuth = std::nullopt;
+    std::optional<float> radiance_gain = std::nullopt;
+    std::optional<float> radiance_reach = std::nullopt;
+    std::optional<float> shadow_strength = std::nullopt;
+    std::optional<float> ao_strength = std::nullopt;
+    std::optional<float> rim_strength = std::nullopt;
+    std::optional<float> shaft_strength = std::nullopt;
+    std::optional<float> fog_density = std::nullopt;
+    std::optional<std::uint32_t> fog_color = std::nullopt;
+    std::optional<int> weather = std::nullopt;
+    std::optional<int> color_grade = std::nullopt;
+    std::optional<bool> ambient_particles = std::nullopt;
+    std::optional<bool> environment_light = std::nullopt;
+    std::optional<bool> water_effects = std::nullopt;
+    std::optional<bool> mist = std::nullopt;
+    std::optional<bool> scene_detail = std::nullopt;
+    std::optional<std::array<int, 4>> glow_colors = std::nullopt;
+
+    [[nodiscard]] bool Empty() const noexcept;
+    void MergeFrom(const RenderAtmosphereOverride& patch) noexcept;
+};
+
+enum class LightSpace : std::uint8_t
+{
+    Screen = 0,
+    World = 1,
+    Actor = 2,
+};
+
+struct RenderDynamicLight
+{
+    std::uint32_t id = 0U;
+    LightSpace space = LightSpace::Screen;
+    float x = 0.0F;
+    float y = 0.0F;
+    float radius = 32.0F;
+    float intensity = 1.0F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float flicker_amp = 0.0F;
+    float flicker_hz = 0.0F;
+    bool enabled = true;
+};
+
+struct RenderVramLightRule
+{
+    std::uint32_t id = 0U;
+    std::uint16_t page = 0U;
+    std::int32_t clut = -1;
+    std::int16_t u0 = 0;
+    std::int16_t v0 = 0;
+    std::int16_t u1 = 255;
+    std::int16_t v1 = 255;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float gain = 1.0F;
+    float threshold = 0.0F;
+    bool battle_only = false;
+    bool field_only = false;
+};
+
+enum class MaterialSurfaceClass : std::uint8_t
+{
+    Global = 0,
+    Ground = 1,
+    Actor = 2,
+    Raised = 3,
+};
+
+struct RenderMaterialProfile
+{
+    float roughness = 0.82F;
+    float metallic = 0.0F;
+    float normal_strength = 0.0F;
+    float specular_strength = 0.0F;
+    float emissive_gain = 1.0F;
+    float rim_gain = 1.0F;
+    float ao_gain = 1.0F;
+    std::uint32_t albedo_tint = 0xFFFFFFU;
+    bool active = false;
+};
+
+struct RenderOverrides
+{
+    std::unordered_map<std::uint16_t, RenderSpellRule> spell_rules;
+    RenderAtmosphereOverride global_atmosphere;
+    std::unordered_map<std::uint16_t, RenderAtmosphereOverride> area_atmosphere;
+    std::vector<RenderDynamicLight> dynamic_lights;
+    std::vector<RenderVramLightRule> vram_light_rules;
+    std::array<RenderMaterialProfile, 4> surface_materials{};
+
+    [[nodiscard]] bool HasAnyActive() const noexcept;
+    [[nodiscard]] bool HasDynamicLights() const noexcept;
+    [[nodiscard]] bool HasMaterialOverrides() const noexcept;
+    void Clear() noexcept;
+};
+
+void SetRenderSpellRule(std::uint16_t module_id, const RenderSpellRule& rule);
+void ClearRenderSpellRule(std::uint16_t module_id);
+void ClearRenderSpellRules();
+
+void SetRenderAtmosphereOverride(const RenderAtmosphereOverride& patch);
+void ClearRenderAtmosphereOverride();
+void SetRenderAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereOverride& patch);
+void ClearRenderAreaAtmosphere(std::uint16_t area_id);
+[[nodiscard]] RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept;
+[[nodiscard]] RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept;
+
+[[nodiscard]] std::uint32_t UpsertRenderDynamicLight(RenderDynamicLight light);
+bool RemoveRenderDynamicLight(std::uint32_t id);
+void ClearRenderDynamicLights();
+
+[[nodiscard]] std::uint32_t AddRenderVramLightRule(RenderVramLightRule rule);
+void ClearRenderVramLightRules();
+
+void SetRenderMaterialProfile(std::string_view key, const RenderMaterialProfile& profile);
+void ClearRenderMaterialProfile(std::string_view key);
+void ClearRenderMaterialProfiles();
+
+void SetPackRenderOverrides(const RenderOverrides& pack_overrides);
+void ClearRenderModOverrides();
+void ReloadRenderOverrides();
+
+[[nodiscard]] std::optional<RenderSpellRule> ResolveRenderSpellRule(std::uint16_t module_id);
+[[nodiscard]] RenderMaterialProfile
+ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
+[[nodiscard]] bool HasAnyRenderOverrides() noexcept;
+[[nodiscard]] bool HasDynamicRenderLights() noexcept;
+[[nodiscard]] bool HasRenderVramLightRules() noexcept;
+[[nodiscard]] bool HasRenderMaterialOverrides() noexcept;
+[[nodiscard]] std::vector<RenderDynamicLight> GetEffectiveDynamicLights();
+[[nodiscard]] std::vector<RenderVramLightRule> GetEffectiveVramLightRules();
+
+[[nodiscard]] bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out);
+
+} // namespace frontend

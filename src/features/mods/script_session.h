@@ -4,6 +4,7 @@
 #include "features/mods/v1/vm.h"
 #include "runtime/dev_room.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -54,6 +55,30 @@ struct ScriptHostCallbacks
     std::function<void(const machine::DevRoomExtension*)> dev_room_unregister_ext;
     std::function<bool(const machine::DevRoomWorldExtension*)> dev_room_register_world_ext;
     std::function<void(const machine::DevRoomWorldExtension*)> dev_room_unregister_world_ext;
+    std::function<void(std::uint16_t, const modding::v1::RenderSpellRuleSpec&)>
+        render_set_spell_rule = {};
+    std::function<void(std::uint16_t)> render_clear_spell_rule = {};
+    std::function<void()> render_clear_spell_rules = {};
+    std::function<void(const std::array<int, 4>&)> render_set_glow_colors = {};
+    std::function<modding::v1::RenderAtmosphereSpec()> render_get_atmosphere = {};
+    std::function<void(const modding::v1::RenderAtmosphereSpec&)> render_set_atmosphere = {};
+    std::function<void()> render_clear_atmosphere = {};
+    std::function<void(std::uint16_t, const modding::v1::RenderAtmosphereSpec&)>
+        render_set_area_atmosphere = {};
+    std::function<void(std::uint16_t)> render_clear_area_atmosphere = {};
+    std::function<std::uint32_t(const modding::v1::RenderDynamicLightSpec&)> render_upsert_light =
+        {};
+    std::function<bool(std::uint32_t)> render_remove_light = {};
+    std::function<void()> render_clear_lights = {};
+    std::function<std::uint32_t(const modding::v1::RenderVramLightRuleSpec&)> render_add_vram_rule =
+        {};
+    std::function<void()> render_clear_vram_rules = {};
+    std::function<void(std::string_view, const modding::v1::RenderMaterialSpec&)>
+        render_set_material = {};
+    std::function<void(std::string_view)> render_clear_material = {};
+    std::function<void()> render_clear_materials = {};
+    std::function<void()> render_reload = {};
+    std::function<void()> render_clear_all = {};
 };
 
 class ScriptSession final : public modding::v1::IModActions
@@ -160,6 +185,27 @@ private:
                                 int callback_id) override;
     bool RegisterConsoleCommand(std::string_view mod_id, std::string_view name,
                                 std::string_view help, int callback_id) override;
+    void RenderSetSpellRule(std::uint16_t module_id,
+                            const modding::v1::RenderSpellRuleSpec& rule) override;
+    void RenderClearSpellRule(std::uint16_t module_id) override;
+    void RenderClearSpellRules() override;
+    void RenderSetGlowColors(const std::array<int, 4>& colors) override;
+    [[nodiscard]] modding::v1::RenderAtmosphereSpec RenderGetAtmosphere() const override;
+    void RenderSetAtmosphereOverride(const modding::v1::RenderAtmosphereSpec& patch) override;
+    void RenderClearAtmosphereOverride() override;
+    void RenderSetAreaAtmosphere(std::uint16_t area_id,
+                                 const modding::v1::RenderAtmosphereSpec& patch) override;
+    void RenderClearAreaAtmosphere(std::uint16_t area_id) override;
+    std::uint32_t RenderUpsertLight(const modding::v1::RenderDynamicLightSpec& light) override;
+    bool RenderRemoveLight(std::uint32_t id) override;
+    void RenderClearLights() override;
+    std::uint32_t RenderAddVramLightRule(const modding::v1::RenderVramLightRuleSpec& rule) override;
+    void RenderClearVramLightRules() override;
+    void RenderSetMaterialProfile(std::string_view key,
+                                  const modding::v1::RenderMaterialSpec& mat) override;
+    void RenderClearMaterialProfile(std::string_view key) override;
+    void RenderClearMaterialProfiles() override;
+    void RenderReloadOverrides() override;
 
     static int DevRecordCount(void* context);
     static bool DevRecordAt(void* context, int index, machine::DevRoomExtensionRecord& out);

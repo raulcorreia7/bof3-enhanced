@@ -8,6 +8,17 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Added the `render.*` modding API (`render.lighting`, `render.atmosphere`, `render.lights`, and
+  `render.materials`, gated by `render.write` and dormant under `--vanilla`) covering per-spell
+  lighting overrides, global and per-area atmosphere profiles (including fog density/color, solar
+  azimuth, daylight phase, AO/rim/shaft/shadow multipliers, and glow swatches), up to 16 dynamic
+  screen/world/actor point emitters with flicker, up to 16 data-driven VRAM light rules, and surface
+  material profiles.
+- Added companion PBR texture pack namespaces (`media/normals/`, `media/orm/`, `media/emissive/`),
+  CLUT-independent raw VRAM hash fallback (`tex-<width>x<height>-<raw_hash>`), standalone
+  companion-only resolution over vanilla VRAM, optional `MaterialNormal` G-buffer pass (mirrored
+  across `MoveImage` and `FieldMotion` midpoints), and declarative `media/materials/render.toml`
+  pack overrides with hot reload.
 - Overhauled the in-game Dev Room into a connected 3x3 grand VR hall loop (Control Room hub, four
   cardinal halls, and four corner labs linked by perimeter corridors with generous 3x3 amber station
   pads), made Developer settings **Enter Dev Room** and console `devroom` warp straight into the
@@ -60,6 +71,8 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Fixed `WorldEnd` clearing `SceneEnvFlagNoEffectLight` when `UpdateWeatherAndClock` rewrote
+  `environment->flags` in battle.
 - Eliminated widescreen camera-rotation edge artifacts with a 16-pixel overscan render guard band,
   overscan-panning screen shake, proper `bypass_clip` fade wings, and stale margin clears.
 - Fixed scene lighting and atmosphere shaders dropping out during screen fades, menus, area loads,

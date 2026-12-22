@@ -37,4 +37,6 @@ typedef struct
     float cam_yaw;
     uint32_t clock_tick;
     uint8_t flags;
+    uint16_t area_id;
+    uint16_t active_bmagic_id;
 } FieldEnvironment;

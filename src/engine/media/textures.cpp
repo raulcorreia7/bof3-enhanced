@@ -11,6 +11,7 @@
 #include "engine/pack_archive.h"
 #include "engine/perf_loading.h"
 #include "engine/settings/options.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 
@@ -94,24 +95,46 @@ OffsetTable ReadOffsets(const PackArchive& pack)
     return offsets;
 }
 
-// Only two fixed-depth namespaces can be queried by the renderer. Canonical
-// path views stay valid for the lifetime of the selected immutable archives.
+// Fixed-depth namespaces queried by the renderer. Canonical path views stay
+// valid for the lifetime of the selected immutable archives.
 class TextureIndex
 {
 public:
     void Mount(const std::shared_ptr<const PackArchive>& archive)
     {
-        const auto render = archive->Find("media/render");
-        const auto items = archive->Find("media/items");
-        if (render == PackEntry::Hidden || render == PackEntry::File)
+        static constexpr std::array<std::string_view, 6> kFolders = {{
+            "media/render",
+            "media/items",
+            "media/normals",
+            "media/orm",
+            "media/emissive",
+            "media/brightmaps",
+        }};
+        bool has_any = false;
+        for (const auto folder : kFolders)
         {
-            Hide("media/render/");
+            const auto entry = archive->Find(folder);
+            if (entry == PackEntry::Hidden || entry == PackEntry::File)
+            {
+                Hide(std::string(folder) + "/");
+            }
+            else if (entry == PackEntry::Directory)
+            {
+                has_any = true;
+            }
         }
-        if (items == PackEntry::Hidden || items == PackEntry::File)
+        const auto render_toml_entry = archive->Find("media/materials/render.toml");
+        if (render_toml_entry == PackEntry::File)
         {
-            Hide("media/items/");
+            m_render_toml = archive.get();
+            has_any = true;
         }
-        if (render != PackEntry::Directory && items != PackEntry::Directory)
+        else if (render_toml_entry == PackEntry::Hidden)
+        {
+            m_render_toml = nullptr;
+            m_render_toml_hidden = true;
+        }
+        if (!has_any)
         {
             return;
         }
@@ -127,6 +150,26 @@ public:
             {
                 ClaimItem(file, archive.get());
             }
+            else if (file.starts_with("media/normals/"))
+            {
+                Claim(file, std::string_view("media/normals/").size(), archive.get());
+                m_companions = true;
+            }
+            else if (file.starts_with("media/orm/"))
+            {
+                Claim(file, std::string_view("media/orm/").size(), archive.get());
+                m_companions = true;
+            }
+            else if (file.starts_with("media/emissive/"))
+            {
+                Claim(file, std::string_view("media/emissive/").size(), archive.get());
+                m_companions = true;
+            }
+            else if (file.starts_with("media/brightmaps/"))
+            {
+                Claim(file, std::string_view("media/brightmaps/").size(), archive.get());
+                m_companions = true;
+            }
         }
     }
 
@@ -134,7 +177,22 @@ public:
 
     [[nodiscard]] bool HasIcons() const noexcept { return m_icons; }
 
-    [[nodiscard]] bool Empty() const noexcept { return m_files.empty(); }
+    [[nodiscard]] bool HasCompanions() const noexcept { return m_companions; }
+
+    [[nodiscard]] bool Empty() const noexcept { return m_files.empty() && !m_render_toml; }
+
+    [[nodiscard]] const PackArchive* RenderOverridesPack(const TextureIndex* base = nullptr) const
+    {
+        if (m_render_toml)
+        {
+            return m_render_toml;
+        }
+        if (m_render_toml_hidden || !base)
+        {
+            return nullptr;
+        }
+        return base->RenderOverridesPack();
+    }
 
     [[nodiscard]] const PackArchive* Resolve(std::string_view path,
                                              const TextureIndex* base = nullptr) const
@@ -185,8 +243,11 @@ private:
     std::vector<std::shared_ptr<const PackArchive>> m_archives;
     std::unordered_map<std::string_view, const PackArchive*> m_files;
     std::set<std::string, std::less<>> m_hidden;
+    const PackArchive* m_render_toml = nullptr;
+    bool m_render_toml_hidden = false;
     bool m_raw = false;
     bool m_icons = false;
+    bool m_companions = false;
 };
 
 class TexturePack final : public frontend::ITextureSource
@@ -221,7 +282,26 @@ public:
                 }
             }
         }
-        (void)SetModPacks(mod_packs);
+        if (!SetModPacks(mod_packs))
+        {
+            ApplyPackRenderOverrides();
+        }
+    }
+
+    [[nodiscard]] std::optional<std::string> ReadRenderOverridesToml() const override
+    {
+        const PackArchive* pack = m_mods.RenderOverridesPack(&m_base);
+        if (!pack)
+        {
+            return std::nullopt;
+        }
+        constexpr std::size_t kMaxRenderTomlBytes = 256UZ * 1024UZ;
+        const auto bytes = pack->ReadAll("media/materials/render.toml", kMaxRenderTomlBytes);
+        if (!bytes || bytes->empty())
+        {
+            return std::nullopt;
+        }
+        return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     }
 
     [[nodiscard]] psx::SpriteOffset SpriteOffsetFor(const void* packet) const noexcept override
@@ -275,6 +355,7 @@ public:
         }
         m_reported = false;
         m_reported_item = false;
+        ApplyPackRenderOverrides();
         return true;
     }
 
@@ -284,6 +365,18 @@ public:
         if (info.authored_brightmap)
         {
             *info.authored_brightmap = false;
+        }
+        if (info.has_normal)
+        {
+            *info.has_normal = false;
+        }
+        if (info.has_orm)
+        {
+            *info.has_orm = false;
+        }
+        if (info.companion_only)
+        {
+            *info.companion_only = false;
         }
         if (m_base.Empty() && m_mods.Empty() && m_dump.empty())
         {
@@ -303,23 +396,86 @@ public:
         {
             return true;
         }
-        const auto [pack, path] = RenderFile(id);
-        const bool raw = path.ends_with(".rgba");
-        if (!pack || !(raw ? ResolveRawRgba(*pack, path, id, output)
-                           : ResolvePng(*pack, width, height, path, output)))
+        std::string raw_id;
+        if (info.raw_vram_hash != 0U)
+        {
+            raw_id = std::format("tex-{}x{}-{:016x}", width, height, info.raw_vram_hash);
+        }
+        auto [pack, path] = RenderFile(id);
+        std::string_view chosen_id = id;
+        if (!pack && !raw_id.empty())
+        {
+            auto [raw_pack, raw_path] = RenderFile(raw_id);
+            if (raw_pack)
+            {
+                pack = raw_pack;
+                path = std::move(raw_path);
+                chosen_id = raw_id;
+            }
+        }
+        const bool has_albedo = pack != nullptr;
+        const bool raw = has_albedo && path.ends_with(".rgba");
+        if (has_albedo && !(raw ? ResolveRawRgba(*pack, path, chosen_id, output)
+                                : ResolvePng(*pack, width, height, path, output)))
         {
             return false;
         }
+        // Legacy brightmaps stay paired with the albedo archive so mixed packs keep
+        // exact ownership and PackSet hiding. New companion maps (emissive/normals/orm)
+        // layer across packs or standalone over vanilla VRAM.
         media::TextureDecodeCache::ImagePtr mask;
+        if (has_albedo && info.authored_brightmap)
+        {
+            mask = ReadMask(*pack, "brightmaps", width, height, chosen_id);
+        }
+        if (!mask && (info.authored_brightmap || !has_albedo))
+        {
+            mask = ResolveCompanionMask(pack, "emissive", width, height, id, raw_id);
+        }
+        const bool want_normal = info.normal_rgba != nullptr || !has_albedo;
+        const bool want_orm = info.orm_rgba != nullptr || !has_albedo;
+        const auto normal_img =
+            want_normal ? ResolveCompanionMap(pack, "normals", width, height, id, raw_id) : nullptr;
+        const auto orm_img =
+            want_orm ? ResolveCompanionMap(pack, "orm", width, height, id, raw_id) : nullptr;
+        if (!has_albedo)
+        {
+            if (!mask && !normal_img && !orm_img)
+            {
+                return false;
+            }
+            NearestUpscale(static_cast<std::size_t>(width), original, output);
+            if (info.companion_only)
+            {
+                *info.companion_only = true;
+            }
+        }
         if (info.authored_brightmap)
         {
-            mask = ReadMask(*pack, "brightmaps", width, height, id);
             *info.authored_brightmap = mask != nullptr;
         }
-        const auto coverage = ReadMask(*pack, "coverage", width * kScale, height * kScale, id);
+        if (normal_img && info.normal_rgba)
+        {
+            ExpandMapToScaled(*normal_img, width, height, *info.normal_rgba);
+            if (info.has_normal)
+            {
+                *info.has_normal = true;
+            }
+        }
+        if (orm_img && info.orm_rgba)
+        {
+            ExpandMapToScaled(*orm_img, width, height, *info.orm_rgba);
+            if (info.has_orm)
+            {
+                *info.has_orm = true;
+            }
+        }
+        const auto coverage =
+            has_albedo ? ReadMask(*pack, "coverage", width * kScale, height * kScale, chosen_id)
+                       : nullptr;
         RestoreCoverage(static_cast<std::size_t>(width), original, output, mask.get(),
                         coverage.get());
-        if (!m_reported)
+        if (has_albedo && !m_reported)
         {
             core::Log::Info("disc", "Using replacement texture {}", path);
             m_reported = true;
@@ -430,6 +586,137 @@ private:
             m_reported_item = true;
         }
         return true;
+    }
+
+    void ApplyPackRenderOverrides() const
+    {
+        if (const auto toml = ReadRenderOverridesToml())
+        {
+            frontend::RenderOverrides parsed;
+            if (frontend::ParseRenderOverridesToml(*toml, parsed))
+            {
+                frontend::SetPackRenderOverrides(parsed);
+            }
+            else
+            {
+                core::Log::Warn("disc", "Failed to parse media/materials/render.toml");
+            }
+        }
+        else
+        {
+            frontend::SetPackRenderOverrides({});
+        }
+    }
+
+    [[nodiscard]] media::TextureDecodeCache::ImagePtr
+    ResolveCompanionMask(const PackArchive* preferred, std::string_view folder, int width,
+                         int height, std::string_view id, std::string_view raw_id) const
+    {
+        if (!m_base.HasCompanions() && !m_mods.HasCompanions() && !preferred)
+        {
+            return {};
+        }
+        const auto try_id = [&](std::string_view key) -> media::TextureDecodeCache::ImagePtr
+        {
+            const auto path = std::format("media/{}/{}.png", folder, key);
+            const PackArchive* pack = m_mods.Resolve(path, &m_base);
+            if (!pack && preferred && preferred->FileSize(path))
+            {
+                pack = preferred;
+            }
+            if (!pack)
+            {
+                return {};
+            }
+            return ReadMask(*pack, folder, width, height, key);
+        };
+        if (auto img = try_id(id))
+        {
+            return img;
+        }
+        return raw_id.empty() ? nullptr : try_id(raw_id);
+    }
+
+    [[nodiscard]] media::TextureDecodeCache::ImagePtr
+    ResolveCompanionMap(const PackArchive* preferred, std::string_view folder, int width,
+                        int height, std::string_view id, std::string_view raw_id) const
+    {
+        if (!m_base.HasCompanions() && !m_mods.HasCompanions())
+        {
+            return {};
+        }
+        const auto try_id = [&](std::string_view key) -> media::TextureDecodeCache::ImagePtr
+        {
+            const auto path = std::format("media/{}/{}.png", folder, key);
+            const PackArchive* pack = m_mods.Resolve(path, &m_base);
+            if (!pack && preferred && preferred->FileSize(path))
+            {
+                pack = preferred;
+            }
+            if (!pack)
+            {
+                return {};
+            }
+            const int max_w = width * kScale;
+            const int max_h = height * kScale;
+            auto image = ReadImage(*pack, path, {.max_width = max_w, .max_height = max_h});
+            if (!image)
+            {
+                return {};
+            }
+            const bool native_ok = image->width == width && image->height == height;
+            const bool scaled_ok = image->width == max_w && image->height == max_h;
+            if (!native_ok && !scaled_ok)
+            {
+                core::Log::Warn("disc", "Invalid companion map {}, expected {}x{} or {}x{}", path,
+                                width, height, max_w, max_h);
+                return {};
+            }
+            return image;
+        };
+        if (auto img = try_id(id))
+        {
+            return img;
+        }
+        return raw_id.empty() ? nullptr : try_id(raw_id);
+    }
+
+    static void NearestUpscale(std::size_t pitch, std::span<const std::uint32_t> original,
+                               std::span<std::uint32_t> output) noexcept
+    {
+        const std::size_t out_pitch = pitch * kScale;
+        for (std::size_t i = 0; i < original.size(); ++i)
+        {
+            const std::size_t sx = i % pitch;
+            const std::size_t sy = i / pitch;
+            const std::uint32_t px = original[i];
+            for (std::size_t ry = 0; ry < kScale; ++ry)
+            {
+                auto row = output.subspan(((sy * kScale + ry) * out_pitch) + (sx * kScale), kScale);
+                for (std::uint32_t& dst : row)
+                {
+                    dst = px;
+                }
+            }
+        }
+    }
+
+    static void ExpandMapToScaled(const media::DecodedImage& img, int width, int height,
+                                  std::vector<std::uint32_t>& out)
+    {
+        const auto out_w = static_cast<std::size_t>(width) * kScale;
+        const auto out_h = static_cast<std::size_t>(height) * kScale;
+        out.resize(out_w * out_h);
+        if (img.width == width * kScale && img.height == height * kScale)
+        {
+            std::memcpy(out.data(), img.rgba.data(), out.size() * sizeof(std::uint32_t));
+            return;
+        }
+        const auto* src = reinterpret_cast<const std::uint32_t*>(img.rgba.data());
+        NearestUpscale(static_cast<std::size_t>(width),
+                       std::span<const std::uint32_t>(src, static_cast<std::size_t>(width) *
+                                                               static_cast<std::size_t>(height)),
+                       out);
     }
 
     [[nodiscard]] media::TextureDecodeCache::ImagePtr ReadMask(const PackArchive& pack,
