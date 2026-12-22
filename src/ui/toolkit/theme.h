@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace engine::ui
 {
@@ -30,6 +31,19 @@ inline constexpr ui::Color4 kDanger{0.722F, 0.353F, 0.353F, 1.0F};
 inline constexpr ui::Color4 kDangerFill{0.275F, 0.133F, 0.141F, 0.92F};
 inline constexpr ui::Color4 kDangerHover{0.369F, 0.173F, 0.184F, 1.0F};
 
+inline constexpr ui::Color4 kSurfaceElevated{0.135F, 0.150F, 0.182F, 0.99F};
+inline constexpr ui::Color4 kShadow{0.0F, 0.0F, 0.0F, 0.42F};
+inline constexpr ui::Color4 kSurfaceTop{0.122F, 0.136F, 0.162F, 0.98F};
+inline constexpr ui::Color4 kSurfaceBottom{0.088F, 0.098F, 0.118F, 0.98F};
+inline constexpr ui::Color4 kToneInfo{0.376F, 0.647F, 0.980F, 1.0F};
+inline constexpr ui::Color4 kToneSuccess{0.345F, 0.784F, 0.525F, 1.0F};
+inline constexpr ui::Color4 kToneWarning{0.941F, 0.725F, 0.314F, 1.0F};
+inline constexpr ui::Color4 kToneError{0.878F, 0.388F, 0.388F, 1.0F};
+inline constexpr ui::Color4 kCodeBg{0.060F, 0.068F, 0.084F, 0.96F};
+inline constexpr ui::Color4 kCodeText{0.816F, 0.875F, 0.960F, 1.0F};
+inline constexpr ui::Color4 kQuoteRail{0.784F, 0.737F, 0.659F, 0.85F};
+inline constexpr ui::Color4 kTableStripe{0.145F, 0.160F, 0.192F, 0.55F};
+
 inline constexpr ui::Color4 kGameBackdrop{0.067F, 0.094F, 0.169F, 0.92F};
 inline constexpr ui::Color4 kGameRail{0.086F, 0.122F, 0.220F, 0.96F};
 inline constexpr ui::Color4 kGameCard{0.110F, 0.153F, 0.275F, 0.96F};
@@ -47,6 +61,24 @@ inline constexpr ui::Color4 kGameNativeCard{0.196F, 0.196F, 0.157F, 0.95F};
 inline constexpr ui::Color4 kGameNativeCardActive{0.286F, 0.278F, 0.212F, 1.0F};
 inline constexpr ui::Color4 kGameNativeBorder{0.620F, 0.592F, 0.467F, 1.0F};
 inline constexpr ui::Color4 kGameNativeGold{0.953F, 0.867F, 0.369F, 1.0F};
+
+inline constexpr ui::Color4 kGameSurfaceTop{0.220F, 0.216F, 0.168F, 0.96F};
+inline constexpr ui::Color4 kGameSurfaceBottom{0.132F, 0.130F, 0.104F, 0.96F};
+inline constexpr ui::Color4 kGameCodeBg{0.072F, 0.078F, 0.068F, 0.96F};
+inline constexpr ui::Color4 kGameTableStripe{0.240F, 0.236F, 0.188F, 0.50F};
+
+struct ThemeSpriteOverrides
+{
+    std::string panel;
+    std::string card;
+    std::string button;
+    std::string badge;
+    std::string banner;
+    float panel_border = 0.0F;
+    float card_border = 0.0F;
+    float button_border = 0.0F;
+    float badge_border = 0.0F;
+};
 
 enum class UiFontMode : std::uint8_t
 {
@@ -74,6 +106,29 @@ struct UITheme
     ui::Color4 text_secondary = kTextSecondary;
     ui::Color4 text_muted = kTextMuted;
     ui::Color4 danger = kDanger;
+
+    ui::Color4 surface_elevated = kSurfaceElevated;
+    ui::Color4 shadow = kShadow;
+    ui::Color4 surface_top = kSurfaceTop;
+    ui::Color4 surface_bottom = kSurfaceBottom;
+    ui::Color4 info = kToneInfo;
+    ui::Color4 success = kToneSuccess;
+    ui::Color4 warning = kToneWarning;
+    ui::Color4 error = kToneError;
+    ui::Color4 code_bg = kCodeBg;
+    ui::Color4 code_text = kCodeText;
+    ui::Color4 quote_rail = kQuoteRail;
+    ui::Color4 table_stripe = kTableStripe;
+
+    float radius_sm = 4.0F;
+    float radius_md = 6.0F;
+    float radius_lg = 10.0F;
+    float space_xs = 4.0F;
+    float space_sm = 8.0F;
+    float space_md = 12.0F;
+    float space_lg = 20.0F;
+
+    std::shared_ptr<const ThemeSpriteOverrides> sprite_overrides{};
 
     ui::TextureHandle skin_tex = ui::kInvalidTexture;
     ui::NineSlice frame{};
