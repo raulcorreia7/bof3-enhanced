@@ -7,6 +7,8 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:allowBackup="false" android:label="BoF3 Enhanced"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:banner="@drawable/tv_banner"
         android:extractNativeLibs="true" android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Bof3Enhanced">
         <meta-data android:name="SDL_ENV.SDL_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight"/>
