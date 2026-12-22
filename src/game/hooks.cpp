@@ -9,6 +9,7 @@
 #include "game/field_camera.h"
 #include "game/listener.h"
 #include "game/mod_dispatch.h"
+#include "game/mod_hook_table.h"
 #include "game/text/text_service.h"
 
 #include "api/hooks/bof3_hook_abi.h"
@@ -138,11 +139,6 @@ struct GenericHookEntry
     void* userdata = nullptr;
 };
 
-constexpr std::array<std::string_view, 12> kKnownTableNames{
-    "accessories",   "armors",  "enemies", "items",  "level_growth", "master_modifiers",
-    "master_skills", "masters", "shops",   "spells", "vital_items",  "weapons",
-};
-
 constexpr std::array<std::string_view, 9> kKnownCapNames{
     "ap", "damage", "enemy_level", "exp", "hp", "level", "stack", "stat", "zenny",
 };
@@ -260,8 +256,8 @@ struct HookRegistry
     std::array<ValueSlot, kHookSlotCount> values{};
     std::array<EventSlot, kHookSlotCount> events{};
     std::array<game::IListener*, kHookSlotCount> listeners{};
-    NamedOverrideStore<void*, kKnownTableNames.size()> table_bases{kKnownTableNames};
-    NamedOverrideStore<std::uint32_t, kKnownTableNames.size()> table_counts{kKnownTableNames};
+    NamedOverrideStore<void*, game::kModBaseKeys.size()> table_bases{game::kModBaseKeys};
+    NamedOverrideStore<std::uint32_t, game::kModBaseKeys.size()> table_counts{game::kModBaseKeys};
     NamedOverrideStore<std::int64_t, kKnownCapNames.size()> caps{kKnownCapNames};
     std::vector<OverlayReplacement> overlay_replacements;
     std::shared_ptr<const std::vector<GenericHookEntry>> generic_hooks;
