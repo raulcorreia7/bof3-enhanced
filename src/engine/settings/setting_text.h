@@ -18,4 +18,4 @@ bool ApplySettingText(Settings& settings, std::string_view id, std::string_view 
 
 [[nodiscard]] std::vector<std::string_view> SearchSettingIds(std::string_view query);
 
-} // namespace engine
+} // namespace runtime

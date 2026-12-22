@@ -19,4 +19,4 @@ using TextExporter = bool (*)(psx::IDiscSource&, psx::DiscCatalog, const std::fi
 int GameMain(int argc, char** argv, const runtime::Game& game, TextExporter export_text);
 int GameMain(int argc, char** argv, runtime::GameModuleSlot& module_slot);
 
-} // namespace engine
+} // namespace runtime

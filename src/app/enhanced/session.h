@@ -230,4 +230,4 @@ void TrySaveSuspendState(const Session& app, const runtime::Machine& machine);
 bool TryWriteSaveSnapshot(const Session& app, int status);
 void ShutdownSession(Session& app, int status, const char* why);
 
-} // namespace engine
+} // namespace runtime

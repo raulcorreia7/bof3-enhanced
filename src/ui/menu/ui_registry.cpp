@@ -872,4 +872,4 @@ std::vector<SearchHit> PageRegistry::Search(std::string_view query,
     return hits;
 }
 
-} // namespace engine::ui
+} // namespace ui

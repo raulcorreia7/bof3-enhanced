@@ -6,7 +6,6 @@
 #include "runtime/game_module.h"
 
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -40,7 +39,7 @@ std::filesystem::path MakeShadowCopyPath(const std::filesystem::path& source_pat
                                 core::PathUTF8(dir), ec.message());
         return {};
     }
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::int64_t stamp = core::WallClockSecondsPlatform();
     const std::uint64_t seq = s_shadow_seq.fetch_add(1U, std::memory_order_relaxed);
     const std::string filename =
         std::format("{}.reload-{}-{}-{}{}", core::PathUTF8(source_path.stem()), stamp, generation,

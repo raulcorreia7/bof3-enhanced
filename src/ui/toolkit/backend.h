@@ -118,4 +118,4 @@ private:
 
 void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out);
 
-} // namespace engine::ui
+} // namespace ui

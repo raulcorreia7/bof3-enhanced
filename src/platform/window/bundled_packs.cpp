@@ -230,4 +230,4 @@ void SyncAndroidBundledPacks([[maybe_unused]] const std::filesystem::path& files
 #endif
 }
 
-} // namespace frontend
+} // namespace platform

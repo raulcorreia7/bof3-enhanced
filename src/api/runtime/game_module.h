@@ -12,7 +12,7 @@
 
 // ABI contract: the engine executable and its game module (game.so / game.dylib / game.dll) are
 // built as a matched pair by the same toolchain, C++ standard library, and CRT (dynamic CRT on
-// MSVC, shared ucrt/msvcrt heap on MinGW) so standard types in machine::Game callbacks (save codec,
+// MSVC, shared ucrt/msvcrt heap on MinGW) so standard types in runtime::Game callbacks (save codec,
 // UI skin, text exporter) share layout and heap ownership.
 namespace psx
 {

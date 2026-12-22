@@ -702,4 +702,4 @@ bool Localization::HasTranslations() const noexcept
     return !m_strings.empty() || m_layers->HasTranslations();
 }
 
-} // namespace engine::ui
+} // namespace ui

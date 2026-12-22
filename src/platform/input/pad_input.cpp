@@ -783,4 +783,4 @@ std::uint16_t DefaultPadHost::PollPort1()
     return mask;
 }
 
-} // namespace frontend
+} // namespace platform

@@ -87,14 +87,14 @@ Every default is fixed at hardware behaviour and guarded by an automated test or
 ## Host policies (where host hardware differs)
 
 - **Display refresh != 59.826 Hz:** Pace strictly to deterministic machine time via
-  `frontend::PacedLoop` (`kVsyncOff`), never to host display VSync.
+  `platform::PacedLoop` (`kVsyncOff`), never to host display VSync.
 - **Audio device rate != 44.1 kHz:** SPU renders natively at 44.1 kHz; resampling occurs only at the
-  host audio device boundary (`frontend::AudioOut`).
+  host audio device boundary (`platform::AudioOut`).
 - **Touch-only devices (iOS / Android):** A fixed minimal on-screen PS1 pad is active only on touch
   input when no physical controller is connected, and costs nothing otherwise.
-- **Single GPU backend & shader set:** `src/platform/video/gpu_sdl3_device.cpp` requests SDL3's
-  Vulkan driver everywhere with SPIR-V shaders only (Linux, Windows, Android natively; macOS and iOS
-  via MoltenVK). The macOS archive requires a separately installed Vulkan loader and MoltenVK. If an
+- **Single GPU backend & shader set:** `src/platform/video/sdl/device.cpp` requests SDL3's Vulkan
+  driver everywhere with SPIR-V shaders only (Linux, Windows, Android natively; macOS and iOS via
+  MoltenVK). The macOS archive requires a separately installed Vulkan loader and MoltenVK. If an
   Apple target cannot ship MoltenVK, the smallest fallback is SDL's Metal driver with shaders
   cross-compiled from the same SPIR-V at build time (`SDL_shadercross` / `spirv-cross`), with no
   second hand-written shader set.
@@ -108,12 +108,12 @@ requires implementing only these narrow host interfaces (SDL3 is the first imple
 - **Video (`psx::IVideo`, `src/console/gpu/video.h`; presentation controls in
   `src/platform/video/video.h`):** VRAM transfers, GP0 primitives, display mode/range, and 1x
   nearest presentation.
-- **Audio (`frontend::AudioOut`, `src/platform/audio/audio_out.h`):** 44.1 kHz stereo PCM sink with
+- **Audio (`platform::AudioOut`, `src/platform/audio/audio_out.h`):** 44.1 kHz stereo PCM sink with
   device-boundary resampling.
-- **Input (`frontend::DefaultPadHost`, `src/platform/input/pad_input.h`):** Port-1 digital button
+- **Input (`platform::DefaultPadHost`, `src/platform/input/pad_input.h`):** Port-1 digital button
   mask (`psx::PadBit`) plus quit and fullscreen triggers.
 - **Window, events & time (`src/platform/window/host.h`, `src/base/os.h`):** Event pump, fullscreen
-  toggle, monotonic clock / sleep (`frontend::PacedLoop`), and sandbox-safe executable/pref paths.
+  toggle, monotonic clock / sleep (`platform::PacedLoop`), and sandbox-safe executable/pref paths.
 - **Storage (`psx::ICardStore`, `src/console/memcard.h`; `src/base/fs.h`):** Read-only disc access
   and atomic 128 KB memory card persistence.
 

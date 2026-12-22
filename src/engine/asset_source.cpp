@@ -675,7 +675,7 @@ std::unique_ptr<psx::IDiscSource> WrapDiscWithEmiOverrides(std::unique_ptr<psx::
     return std::make_unique<VFSEmiDiscDecorator>(std::move(disc), game, std::move(vfs));
 }
 
-} // namespace engine
+} // namespace runtime
 
 namespace runtime::detail
 {

@@ -40,4 +40,4 @@ void ParsePlainConfig(std::string_view text, Config& out);
                                 const std::filesystem::path& cfg_dir);
 void ApplyFaithfulDefaults(bool fullscreen, std::string_view title);
 
-} // namespace classic
+} // namespace runtime

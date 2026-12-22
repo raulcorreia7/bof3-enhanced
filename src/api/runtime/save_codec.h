@@ -30,4 +30,4 @@ public:
                                            std::string& error_out) const = 0;
 };
 
-} // namespace machine
+} // namespace runtime

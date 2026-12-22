@@ -383,4 +383,4 @@ void ResetSettingToDefault(const SettingSpec& spec, Settings& st)
     }
 }
 
-} // namespace engine::ui
+} // namespace ui

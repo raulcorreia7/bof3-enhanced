@@ -785,4 +785,4 @@ const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, 
     return &face.glyphs.emplace(cp, g).first->second;
 }
 
-} // namespace engine::ui
+} // namespace ui

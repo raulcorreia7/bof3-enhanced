@@ -11,4 +11,4 @@ void SetFeedbackEnabled(std::uint32_t mask) noexcept;
 bool PollFeedback(runtime::FeedbackEvent& out) noexcept;
 void ResetFeedback() noexcept;
 
-} // namespace game
+} // namespace bof3

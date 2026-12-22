@@ -148,4 +148,4 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     return submit && !cancel;
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

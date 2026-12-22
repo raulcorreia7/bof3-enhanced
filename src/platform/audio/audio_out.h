@@ -147,4 +147,4 @@ void ApplyAudioLowPassFloat(std::span<float> stereo, float alpha,
 void ApplyAudioLowPassS16(std::span<std::int16_t> stereo, float alpha,
                           std::array<float, 2>& state) noexcept;
 
-} // namespace frontend
+} // namespace platform

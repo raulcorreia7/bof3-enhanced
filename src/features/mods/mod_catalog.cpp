@@ -1049,4 +1049,4 @@ std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool d
     std::erase_if(mods, [&](const ModPack& mod) { return duplicates.contains(mod.id); });
     return mods;
 }
-} // namespace engine
+} // namespace runtime

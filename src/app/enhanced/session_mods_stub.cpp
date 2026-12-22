@@ -70,4 +70,4 @@ std::vector<std::filesystem::path> SessionTexturePackPaths(const Session& /*app*
 }
 
 void ResetSessionScripts(Session& /*app*/) {}
-} // namespace engine
+} // namespace runtime

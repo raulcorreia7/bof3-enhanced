@@ -21,7 +21,7 @@
 - For render, lighting, atmosphere, material, and companion PBR pack hooks, start at
   [src/platform/video/render_overrides.h](src/platform/video/render_overrides.h),
   [docs/mod-api.md](docs/mod-api.md), and [docs/packs.md](docs/packs.md). Keep
-  `src/features/mods/script/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
+  `src/features/mods/script/` STL-only per `arch_rules.txt` (bridge to `platform::` in
   `src/app/enhanced/session_loop.cpp`).
 - For battle behind-occluder reveal (`display.battle_occlusion_reveal`), super-ultrawide (32:9 /
   32:10 / up to 4:1, `kMaxWidescreenExtraCols = 368`), and the 48-px widescreen/rotation overdraw

@@ -796,4 +796,4 @@ void ResetExtendedState() noexcept
     ActiveExtendedState().Clear();
 }
 
-} // namespace game
+} // namespace bof3

@@ -33,4 +33,4 @@ private:
     std::uint64_t m_frames_written = 0;
 };
 
-} // namespace engine
+} // namespace runtime

@@ -45,7 +45,7 @@ doorways, SubRoom bounds, and no overlap with the return pad).
 
 ### Explicit state machine
 
-All Dev Room navigation flows through `game::dev_room_layout::Fsm` using `machine::DevRoomPhase`:
+All Dev Room navigation flows through `bof3::detail::Fsm` using `runtime::DevRoomPhase`:
 
 - `Inactive`: party is in normal retail play outside area 190.
 - `GrandHall`: party is inside the 3x3 Grand Hall (`active_room_id = 0`).
@@ -75,12 +75,12 @@ and a guaranteed **Return Doorway** at `(50, 53)` back to the exact wing entranc
 
 Custom rooms and stations can be registered through native C++ hooks:
 
-- `machine::DevRoomRegisterCustomRoom` / `DevRoomUnregisterCustomRoom` (IDs `>= 100`)
-- `machine::DevRoomRegisterStation` / `DevRoomUnregisterStation` (targeting Grand Hall `0` or any
+- `runtime::DevRoomRegisterCustomRoom` / `DevRoomUnregisterCustomRoom` (IDs `>= 100`)
+- `runtime::DevRoomRegisterStation` / `DevRoomUnregisterStation` (targeting Grand Hall `0` or any
   built-in/custom content room; negative `(x, y)` coordinates auto-slot cleanly)
 
 Mod and native extensions can also register legacy physical stations through
-`machine::DevRoomRegisterWorldExtension`. The Luau scripting surface remains intentionally narrow on
+`runtime::DevRoomRegisterWorldExtension`. The Luau scripting surface remains intentionally narrow on
 `ui.dev_room.add_record` and `ui.dev_room.add_station`.
 
 ### In-world HUD and quick jumps
@@ -101,7 +101,7 @@ slot onto open pedestal positions inside the Southwest **Modder Wing** (`kModder
 
 ### Extended testing hooks
 
-`machine::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks, all
+`runtime::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks, all
 wired into the Diagnostics lab actions and quick-jump controls:
 
 - `warp_area_at(area, x, y)`: exact cell warp in the field
@@ -181,7 +181,7 @@ the overlay.
 
 | File                            | Responsibility                                                                                         |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `src/api/runtime/dev_room.h`    | Fixed-layout `machine::DevRoom` ABI and native extension registration API                              |
+| `src/api/runtime/dev_room.h`    | Fixed-layout `runtime::DevRoom` ABI and native extension registration API                              |
 | `src/game/dev_room.cpp`         | Service catalog, pending-action queue, direct state edits, actor/flag/asset diagnostics and frame tick |
 | `src/game/dev_room_catalog.inc` | Static area, scripted encounter, master and shop names                                                 |
 | `src/game/inventory_edit.*`     | Shared inventory record query/write helper used by both mod records and the Dev Room                   |
@@ -193,28 +193,28 @@ the overlay.
 The service runtime state is grouped in `DevRoomRuntime` (queued action plus world-room phase), with
 separate helpers for catalog loading, field placement and state edits. Queued field/battle changes
 run once from `DevRoomTick` on the frame loop; immediate save/battle edits run while the overlay is
-open. Add new tabs by extending `machine::DevRoom`, `DevRoomTab`, and the
+open. Add new tabs by extending `runtime::DevRoom`, `DevRoomTab`, and the
 `RefreshRows`/`RefreshSelection`/`ExecuteAction` switch groups in the UI.
 
 ## Extending the Dev Room
 
-The overlay is catalog-driven through `machine::DevRoom` in `src/api/runtime/dev_room.h`. Mods that
+The overlay is catalog-driven through `runtime::DevRoom` in `src/api/runtime/dev_room.h`. Mods that
 are compiled into the game module (or native code linked against the runtime API) can register
 additional searchable rows and optional actions:
 
 ```cpp
 #include "runtime/dev_room.h"
 
-machine::DevRoomExtension extension{};
+runtime::DevRoomExtension extension{};
 extension.name = "my_mod";
 extension.context = &my_state;
 extension.count = [](void* ctx) { return static_cast<MyState*>(ctx)->Rows().size(); };
-extension.record = [](void* ctx, int index, machine::DevRoomExtensionRecord& out)
+extension.record = [](void* ctx, int index, runtime::DevRoomExtensionRecord& out)
 {
     auto& row = static_cast<MyState*>(ctx)->Rows()[index];
     out = {};
     out.id = row.id.c_str();
-    out.tab = static_cast<int>(machine::DevRoomTab::Extensions); // or any existing tab
+    out.tab = static_cast<int>(runtime::DevRoomTab::Extensions); // or any existing tab
     out.label = row.label.c_str();
     out.summary = row.summary.c_str();
     out.detail = row.detail.c_str();
@@ -223,18 +223,18 @@ extension.record = [](void* ctx, int index, machine::DevRoomExtensionRecord& out
     out.invoke = &MyInvoke;                // optional; fills result text
     return true;
 };
-machine::DevRoomRegisterExtension(&extension);
+runtime::DevRoomRegisterExtension(&extension);
 ```
 
 Rules and lifecycle:
 
-- Register once during module/mod setup; call `machine::DevRoomUnregisterExtension(&extension)`
+- Register once during module/mod setup; call `runtime::DevRoomUnregisterExtension(&extension)`
   before unloading code or strings. `DevRoomRegisterExtension` replaces a provider with the same
   name; `DevRoomClearExtensions` is also called on session reset so stale callbacks cannot survive a
   reload.
 - Strings are borrowed and must stay valid while registered. Provider and record counts are
   unbounded; the overlay samples every registered provider and record.
-- `tab` is a `machine::DevRoomTab` value. Rows targeted at the **Mods** tab (`Extensions`) appear
+- `tab` is a `runtime::DevRoomTab` value. Rows targeted at the **Mods** tab (`Extensions`) appear
   there with the provider name prefix and are also listed in that tab's overview.
 - `invoke` runs synchronously while the overlay is open. Return `true` on success and optionally
   write a short result line; state-edit rows refresh automatically. Reuse existing `DevRoom`
@@ -242,11 +242,11 @@ Rules and lifecycle:
   use the companion world-extension table:
 
 ```cpp
-machine::DevRoomWorldExtension world{};
+runtime::DevRoomWorldExtension world{};
 world.name = "my_mod_world";
 world.context = &my_state;
 world.count = [](void* ctx) { return static_cast<MyState*>(ctx)->Stations().size(); };
-world.station = [](void* ctx, int index, machine::DevRoomWorldStation& out)
+world.station = [](void* ctx, int index, runtime::DevRoomWorldStation& out)
 {
     auto& row = static_cast<MyState*>(ctx)->Stations()[index];
     out = {};
@@ -260,13 +260,13 @@ world.station = [](void* ctx, int index, machine::DevRoomWorldStation& out)
     out.invoke = &MyStationInvoke; // optional; fills result text
     return true;
 };
-machine::DevRoomRegisterWorldExtension(&world);
+runtime::DevRoomRegisterWorldExtension(&world);
 ```
 
 World station callbacks run when the party steps onto the cell, once per visit or on a rising edge
 after leaving the cell. Without `invoke`, the matching Dev Room hall opens; with it, the callback
 runs directly and an optional result string is logged. Call
-`machine::DevRoomUnregisterWorldExtension(&world)` before unloading code or strings.
+`runtime::DevRoomUnregisterWorldExtension(&world)` before unloading code or strings.
 
 - The screen shell is intentionally independent of decomp headers. UI code calls only the
-  `machine::DevRoom` table, so mods can contribute new entities without linking decomp internals.
+  `runtime::DevRoom` table, so mods can contribute new entities without linking decomp internals.

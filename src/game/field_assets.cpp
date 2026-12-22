@@ -316,4 +316,4 @@ bool ResolveFieldAsset(psx::IDiscSource& disc, std::string_view path, std::size_
         return false;
     }
 }
-} // namespace game
+} // namespace bof3

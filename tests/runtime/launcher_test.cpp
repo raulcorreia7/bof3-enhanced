@@ -1,3 +1,4 @@
+#include "../test_util.h"
 #include "base/os.h"
 #include "launcher/config.h"
 #include "launcher/flow.h"
@@ -37,32 +38,18 @@ namespace
 
 std::filesystem::path MakeTempDir(std::string_view name)
 {
-    static std::atomic<unsigned> s_counter{0U};
-    const auto path = std::filesystem::temp_directory_path() /
-                      std::format("bof3_launcher_test_{}_{}", name,
-                                  s_counter.fetch_add(1U, std::memory_order_relaxed));
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
-    std::filesystem::create_directories(path);
-    return path;
+    return test_util::MakeTempDir("bof3_launcher_test_" + std::string(name));
 }
 
 void WriteText(const std::filesystem::path& path, std::string_view text)
 {
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    CHECK(out.good());
-    out << text;
+    CHECK(test_util::WriteText(path, text));
 }
 
 #if !CORE_PLATFORM_WINDOWS
 std::string ReadText(const std::filesystem::path& path)
 {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
+    return test_util::ReadText(path);
 }
 
 std::string SHA256File(const std::filesystem::path& path)

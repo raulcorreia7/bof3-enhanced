@@ -124,15 +124,15 @@ constexpr std::array<std::string_view, 12> kNonEmissiveSpellNames = {{
     "weak",
 }};
 
-std::mutex g_overrides_mutex;
-RenderOverrides g_pack_overrides;
-RenderOverrides g_script_overrides;
-std::array<RenderLightImpulse, kMaxActiveLightImpulses> g_impulses{};
-std::size_t g_active_impulse_count = 0U;
-bool g_impulses_enabled = true;
-std::uint32_t g_next_light_id = 1U;
-std::uint32_t g_next_vram_rule_id = 1U;
-std::uint32_t g_next_impulse_id = 1U;
+std::mutex s_overrides_mutex;
+RenderOverrides s_pack_overrides;
+RenderOverrides s_script_overrides;
+std::array<RenderLightImpulse, kMaxActiveLightImpulses> s_impulses{};
+std::size_t s_active_impulse_count = 0U;
+bool s_impulses_enabled = true;
+std::uint32_t s_next_light_id = 1U;
+std::uint32_t s_next_vram_rule_id = 1U;
+std::uint32_t s_next_impulse_id = 1U;
 
 [[nodiscard]] float ClampFinite(float v, float lo, float hi, float fallback) noexcept
 {
@@ -283,15 +283,15 @@ void MarkRenderOverridesDirty() noexcept
     bool scene_active = false;
     bool any_active = false;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        const bool impulse_active = g_impulses_enabled && g_active_impulse_count > 0U;
+        std::lock_guard lock(s_overrides_mutex);
+        const bool impulse_active = s_impulses_enabled && s_active_impulse_count > 0U;
         scene_active =
-            impulse_active || g_pack_overrides.HasDynamicLights() ||
-            g_script_overrides.HasDynamicLights() || !g_pack_overrides.vram_light_rules.empty() ||
-            !g_script_overrides.vram_light_rules.empty() ||
-            g_pack_overrides.HasMaterialOverrides() || g_script_overrides.HasMaterialOverrides();
+            impulse_active || s_pack_overrides.HasDynamicLights() ||
+            s_script_overrides.HasDynamicLights() || !s_pack_overrides.vram_light_rules.empty() ||
+            !s_script_overrides.vram_light_rules.empty() ||
+            s_pack_overrides.HasMaterialOverrides() || s_script_overrides.HasMaterialOverrides();
         any_active =
-            impulse_active || g_pack_overrides.HasAnyActive() || g_script_overrides.HasAnyActive();
+            impulse_active || s_pack_overrides.HasAnyActive() || s_script_overrides.HasAnyActive();
     }
     auto& gpu = platform::gfx::detail::ActiveGPU();
     gpu.present.render_overrides_scene = scene_active;
@@ -963,8 +963,8 @@ void SetRenderSpellRule(std::uint16_t module_id, const RenderSpellRule& rule)
     RenderSpellRule clean = rule;
     SanitizeSpellRule(clean);
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.spell_rules[module_id] = clean;
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.spell_rules[module_id] = clean;
     }
     MarkRenderOverridesDirty();
 }
@@ -972,8 +972,8 @@ void SetRenderSpellRule(std::uint16_t module_id, const RenderSpellRule& rule)
 void ClearRenderSpellRule(std::uint16_t module_id)
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.spell_rules.erase(module_id);
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.spell_rules.erase(module_id);
     }
     MarkRenderOverridesDirty();
 }
@@ -981,8 +981,8 @@ void ClearRenderSpellRule(std::uint16_t module_id)
 void ClearRenderSpellRules()
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.spell_rules.clear();
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.spell_rules.clear();
     }
     MarkRenderOverridesDirty();
 }
@@ -992,8 +992,8 @@ void SetRenderAtmosphereOverride(const RenderAtmosphereOverride& patch)
     RenderAtmosphereOverride clean = patch;
     SanitizeAtmosphere(clean);
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.global_atmosphere.MergeFrom(clean);
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.global_atmosphere.MergeFrom(clean);
     }
     MarkRenderOverridesDirty();
 }
@@ -1001,8 +1001,8 @@ void SetRenderAtmosphereOverride(const RenderAtmosphereOverride& patch)
 void ClearRenderAtmosphereOverride()
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.global_atmosphere = {};
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.global_atmosphere = {};
     }
     MarkRenderOverridesDirty();
 }
@@ -1012,8 +1012,8 @@ void SetRenderAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereOverri
     RenderAtmosphereOverride clean = patch;
     SanitizeAtmosphere(clean);
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.area_atmosphere[area_id].MergeFrom(clean);
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.area_atmosphere[area_id].MergeFrom(clean);
     }
     MarkRenderOverridesDirty();
 }
@@ -1021,32 +1021,32 @@ void SetRenderAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereOverri
 void ClearRenderAreaAtmosphere(std::uint16_t area_id)
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.area_atmosphere.erase(area_id);
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.area_atmosphere.erase(area_id);
     }
     MarkRenderOverridesDirty();
 }
 
 RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    RenderAtmosphereOverride out = g_pack_overrides.global_atmosphere;
-    out.MergeFrom(g_script_overrides.global_atmosphere);
+    std::lock_guard lock(s_overrides_mutex);
+    RenderAtmosphereOverride out = s_pack_overrides.global_atmosphere;
+    out.MergeFrom(s_script_overrides.global_atmosphere);
     return out;
 }
 
 RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    RenderAtmosphereOverride out = g_pack_overrides.global_atmosphere;
-    if (const auto it = g_pack_overrides.area_atmosphere.find(area_id);
-        it != g_pack_overrides.area_atmosphere.end())
+    std::lock_guard lock(s_overrides_mutex);
+    RenderAtmosphereOverride out = s_pack_overrides.global_atmosphere;
+    if (const auto it = s_pack_overrides.area_atmosphere.find(area_id);
+        it != s_pack_overrides.area_atmosphere.end())
     {
         out.MergeFrom(it->second);
     }
-    out.MergeFrom(g_script_overrides.global_atmosphere);
-    if (const auto it = g_script_overrides.area_atmosphere.find(area_id);
-        it != g_script_overrides.area_atmosphere.end())
+    out.MergeFrom(s_script_overrides.global_atmosphere);
+    if (const auto it = s_script_overrides.area_atmosphere.find(area_id);
+        it != s_script_overrides.area_atmosphere.end())
     {
         out.MergeFrom(it->second);
     }
@@ -1058,11 +1058,11 @@ std::uint32_t UpsertRenderDynamicLight(RenderDynamicLight light)
     SanitizeDynamicLight(light);
     std::uint32_t assigned = 0U;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        auto& list = g_script_overrides.dynamic_lights;
+        std::lock_guard lock(s_overrides_mutex);
+        auto& list = s_script_overrides.dynamic_lights;
         if (light.id == 0U)
         {
-            light.id = NextID(g_next_light_id);
+            light.id = NextID(s_next_light_id);
         }
         assigned = light.id;
         const auto it = std::ranges::find_if(list, [assigned](const RenderDynamicLight& e)
@@ -1084,8 +1084,8 @@ bool RemoveRenderDynamicLight(std::uint32_t id)
 {
     bool removed = false;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        removed = std::erase_if(g_script_overrides.dynamic_lights,
+        std::lock_guard lock(s_overrides_mutex);
+        removed = std::erase_if(s_script_overrides.dynamic_lights,
                                 [id](const RenderDynamicLight& e) { return e.id == id; }) > 0U;
     }
     if (removed)
@@ -1098,8 +1098,8 @@ bool RemoveRenderDynamicLight(std::uint32_t id)
 void ClearRenderDynamicLights()
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.dynamic_lights.clear();
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.dynamic_lights.clear();
     }
     MarkRenderOverridesDirty();
 }
@@ -1109,11 +1109,11 @@ std::uint32_t AddRenderVRAMLightRule(RenderVRAMLightRule rule)
     SanitizeVRAMRule(rule);
     std::uint32_t assigned = 0U;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        auto& list = g_script_overrides.vram_light_rules;
+        std::lock_guard lock(s_overrides_mutex);
+        auto& list = s_script_overrides.vram_light_rules;
         if (rule.id == 0U)
         {
-            rule.id = NextID(g_next_vram_rule_id);
+            rule.id = NextID(s_next_vram_rule_id);
         }
         assigned = rule.id;
         list.push_back(rule);
@@ -1125,8 +1125,8 @@ std::uint32_t AddRenderVRAMLightRule(RenderVRAMLightRule rule)
 void ClearRenderVRAMLightRules()
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.vram_light_rules.clear();
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.vram_light_rules.clear();
     }
     MarkRenderOverridesDirty();
 }
@@ -1137,10 +1137,10 @@ void SetRenderMaterialProfile(std::string_view key, const RenderMaterialProfile&
     SanitizeMaterial(clean);
     clean.active = true;
     {
-        std::lock_guard lock(g_overrides_mutex);
+        std::lock_guard lock(s_overrides_mutex);
         if (const auto cls = LookupEnum(kSurfaceClasses, key))
         {
-            g_script_overrides.surface_materials[static_cast<std::size_t>(*cls)] = clean;
+            s_script_overrides.surface_materials[static_cast<std::size_t>(*cls)] = clean;
         }
     }
     MarkRenderOverridesDirty();
@@ -1149,10 +1149,10 @@ void SetRenderMaterialProfile(std::string_view key, const RenderMaterialProfile&
 void ClearRenderMaterialProfile(std::string_view key)
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
+        std::lock_guard lock(s_overrides_mutex);
         if (const auto cls = LookupEnum(kSurfaceClasses, key))
         {
-            g_script_overrides.surface_materials[static_cast<std::size_t>(*cls)] = {};
+            s_script_overrides.surface_materials[static_cast<std::size_t>(*cls)] = {};
         }
     }
     MarkRenderOverridesDirty();
@@ -1161,8 +1161,8 @@ void ClearRenderMaterialProfile(std::string_view key)
 void ClearRenderMaterialProfiles()
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.surface_materials = {};
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.surface_materials = {};
     }
     MarkRenderOverridesDirty();
 }
@@ -1170,9 +1170,9 @@ void ClearRenderMaterialProfiles()
 void SetPackRenderOverrides(const RenderOverrides& pack_overrides)
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_pack_overrides = pack_overrides;
-        SanitizeOverrides(g_pack_overrides);
+        std::lock_guard lock(s_overrides_mutex);
+        s_pack_overrides = pack_overrides;
+        SanitizeOverrides(s_pack_overrides);
     }
     MarkRenderOverridesDirty();
 }
@@ -1180,8 +1180,8 @@ void SetPackRenderOverrides(const RenderOverrides& pack_overrides)
 void ClearRenderModOverrides()
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_script_overrides.Clear();
+        std::lock_guard lock(s_overrides_mutex);
+        s_script_overrides.Clear();
     }
     MarkRenderOverridesDirty();
 }
@@ -1210,7 +1210,7 @@ void ReloadRenderOverrides()
 
 std::optional<RenderSpellRule> ResolveRenderSpellRule(std::uint16_t module_id)
 {
-    std::lock_guard lock(g_overrides_mutex);
+    std::lock_guard lock(s_overrides_mutex);
     const auto lookup = [module_id](const RenderOverrides& o) -> std::optional<RenderSpellRule>
     {
         if (const auto it = o.spell_rules.find(module_id); it != o.spell_rules.end())
@@ -1226,23 +1226,23 @@ std::optional<RenderSpellRule> ResolveRenderSpellRule(std::uint16_t module_id)
         }
         return std::nullopt;
     };
-    if (auto s = lookup(g_script_overrides))
+    if (auto s = lookup(s_script_overrides))
     {
         return s;
     }
-    return lookup(g_pack_overrides);
+    return lookup(s_pack_overrides);
 }
 
 RenderMaterialProfile ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
+    std::lock_guard lock(s_overrides_mutex);
     const auto idx = static_cast<std::size_t>(surface_class);
     const auto global_idx = static_cast<std::size_t>(MaterialSurfaceClass::Global);
     const std::array<const RenderMaterialProfile*, kGlowColorSlots> chain = {{
-        &g_script_overrides.surface_materials[idx],
-        &g_script_overrides.surface_materials[global_idx],
-        &g_pack_overrides.surface_materials[idx],
-        &g_pack_overrides.surface_materials[global_idx],
+        &s_script_overrides.surface_materials[idx],
+        &s_script_overrides.surface_materials[global_idx],
+        &s_pack_overrides.surface_materials[idx],
+        &s_pack_overrides.surface_materials[global_idx],
     }};
     for (const auto* candidate : chain)
     {
@@ -1256,33 +1256,33 @@ RenderMaterialProfile ResolveRenderMaterialForClass(MaterialSurfaceClass surface
 
 bool HasAnyRenderOverrides() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return g_pack_overrides.HasAnyActive() || g_script_overrides.HasAnyActive();
+    std::lock_guard lock(s_overrides_mutex);
+    return s_pack_overrides.HasAnyActive() || s_script_overrides.HasAnyActive();
 }
 
 bool HasDynamicRenderLights() noexcept
 {
     bool has_override_lights = false;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        has_override_lights = (g_impulses_enabled && g_active_impulse_count > 0U) ||
-                              g_pack_overrides.HasDynamicLights() ||
-                              g_script_overrides.HasDynamicLights();
+        std::lock_guard lock(s_overrides_mutex);
+        has_override_lights = (s_impulses_enabled && s_active_impulse_count > 0U) ||
+                              s_pack_overrides.HasDynamicLights() ||
+                              s_script_overrides.HasDynamicLights();
     }
     return has_override_lights || HasActiveParticleLights();
 }
 
 bool HasRenderVRAMLightRules() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return !g_pack_overrides.vram_light_rules.empty() ||
-           !g_script_overrides.vram_light_rules.empty();
+    std::lock_guard lock(s_overrides_mutex);
+    return !s_pack_overrides.vram_light_rules.empty() ||
+           !s_script_overrides.vram_light_rules.empty();
 }
 
 bool HasRenderMaterialOverrides() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return g_pack_overrides.HasMaterialOverrides() || g_script_overrides.HasMaterialOverrides();
+    std::lock_guard lock(s_overrides_mutex);
+    return s_pack_overrides.HasMaterialOverrides() || s_script_overrides.HasMaterialOverrides();
 }
 
 namespace
@@ -1434,17 +1434,17 @@ std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacit
             out[weakest] = l;
         }
     };
-    for (const auto& l : g_pack_overrides.dynamic_lights)
+    for (const auto& l : s_pack_overrides.dynamic_lights)
     {
         push(l);
     }
-    for (const auto& l : g_script_overrides.dynamic_lights)
+    for (const auto& l : s_script_overrides.dynamic_lights)
     {
         push(l);
     }
-    if (g_impulses_enabled && g_active_impulse_count > 0U)
+    if (s_impulses_enabled && s_active_impulse_count > 0U)
     {
-        for (const auto& imp : g_impulses)
+        for (const auto& imp : s_impulses)
         {
             if (!imp.active)
             {
@@ -1476,10 +1476,10 @@ std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacit
 
 std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
 {
-    std::lock_guard lock(g_overrides_mutex);
+    std::lock_guard lock(s_overrides_mutex);
     std::vector<RenderDynamicLight> out;
-    out.reserve(g_pack_overrides.dynamic_lights.size() + g_script_overrides.dynamic_lights.size() +
-                (g_impulses_enabled ? g_active_impulse_count : 0U));
+    out.reserve(s_pack_overrides.dynamic_lights.size() + s_script_overrides.dynamic_lights.size() +
+                (s_impulses_enabled ? s_active_impulse_count : 0U));
     const auto append = [&out](const std::vector<RenderDynamicLight>& list)
     {
         for (const auto& l : list)
@@ -1490,11 +1490,11 @@ std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
             }
         }
     };
-    append(g_pack_overrides.dynamic_lights);
-    append(g_script_overrides.dynamic_lights);
-    if (g_impulses_enabled && g_active_impulse_count > 0U)
+    append(s_pack_overrides.dynamic_lights);
+    append(s_script_overrides.dynamic_lights);
+    if (s_impulses_enabled && s_active_impulse_count > 0U)
     {
-        for (const auto& imp : g_impulses)
+        for (const auto& imp : s_impulses)
         {
             if (!imp.active)
             {
@@ -1525,7 +1525,7 @@ std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out, std::size_t capa
 {
     std::size_t count = 0U;
     {
-        std::lock_guard lock(g_overrides_mutex);
+        std::lock_guard lock(s_overrides_mutex);
         count = FillDynamicLightsLocked(out, capacity);
     }
     if (out != nullptr && count < capacity)
@@ -1538,12 +1538,12 @@ std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out, std::size_t capa
 void SetRenderImpulsesEnabled(bool enabled) noexcept
 {
     {
-        std::lock_guard lock(g_overrides_mutex);
-        g_impulses_enabled = enabled;
+        std::lock_guard lock(s_overrides_mutex);
+        s_impulses_enabled = enabled;
         if (!enabled)
         {
-            g_impulses = {};
-            g_active_impulse_count = 0U;
+            s_impulses = {};
+            s_active_impulse_count = 0U;
         }
     }
     MarkRenderOverridesDirty();
@@ -1551,8 +1551,8 @@ void SetRenderImpulsesEnabled(bool enabled) noexcept
 
 bool AreRenderImpulsesEnabled() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return g_impulses_enabled;
+    std::lock_guard lock(s_overrides_mutex);
+    return s_impulses_enabled;
 }
 
 const RenderImpulseProfile& GetDefaultLightImpulseProfile(LightImpulsePreset preset) noexcept
@@ -1611,40 +1611,40 @@ std::uint32_t TriggerRenderLightImpulse(RenderLightImpulse impulse)
     }
     std::uint32_t assigned = 0U;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        if (!g_impulses_enabled)
+        std::lock_guard lock(s_overrides_mutex);
+        if (!s_impulses_enabled)
         {
             return 0U;
         }
-        std::size_t target_idx = g_impulses.size();
+        std::size_t target_idx = s_impulses.size();
         float highest_progress = -1.0F;
         std::size_t evict_idx = 0U;
-        for (std::size_t i = 0U; i < g_impulses.size(); ++i)
+        for (std::size_t i = 0U; i < s_impulses.size(); ++i)
         {
-            if (!g_impulses[i].active)
+            if (!s_impulses[i].active)
             {
                 target_idx = i;
                 break;
             }
             const float prog =
-                g_impulses[i].elapsed_sec / std::max(0.001F, g_impulses[i].duration_sec);
+                s_impulses[i].elapsed_sec / std::max(0.001F, s_impulses[i].duration_sec);
             if (prog > highest_progress)
             {
                 highest_progress = prog;
                 evict_idx = i;
             }
         }
-        if (target_idx >= g_impulses.size())
+        if (target_idx >= s_impulses.size())
         {
             target_idx = evict_idx;
         }
         else
         {
-            ++g_active_impulse_count;
+            ++s_active_impulse_count;
         }
-        assigned = NextID(g_next_impulse_id);
+        assigned = NextID(s_next_impulse_id);
         impulse.id = assigned;
-        g_impulses[target_idx] = impulse;
+        s_impulses[target_idx] = impulse;
     }
     MarkRenderOverridesDirty();
     return assigned;
@@ -1665,15 +1665,15 @@ std::uint32_t TriggerRenderLightImpulsePreset(std::string_view preset_name, floa
     }
     RenderImpulseProfile profile{};
     {
-        std::lock_guard lock(g_overrides_mutex);
+        std::lock_guard lock(s_overrides_mutex);
         const auto idx = static_cast<std::size_t>(*preset);
-        if (g_script_overrides.has_impulse_override[idx])
+        if (s_script_overrides.has_impulse_override[idx])
         {
-            profile = g_script_overrides.impulse_profiles[idx];
+            profile = s_script_overrides.impulse_profiles[idx];
         }
-        else if (g_pack_overrides.has_impulse_override[idx])
+        else if (s_pack_overrides.has_impulse_override[idx])
         {
-            profile = g_pack_overrides.impulse_profiles[idx];
+            profile = s_pack_overrides.impulse_profiles[idx];
         }
         else
         {
@@ -1703,13 +1703,13 @@ void StepRenderLightImpulses(float dt_sec) noexcept
     }
     bool changed = false;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        if (g_active_impulse_count == 0U)
+        std::lock_guard lock(s_overrides_mutex);
+        if (s_active_impulse_count == 0U)
         {
             return;
         }
         std::size_t active = 0U;
-        for (auto& imp : g_impulses)
+        for (auto& imp : s_impulses)
         {
             if (!imp.active)
             {
@@ -1727,7 +1727,7 @@ void StepRenderLightImpulses(float dt_sec) noexcept
                 changed = true;
             }
         }
-        g_active_impulse_count = active;
+        s_active_impulse_count = active;
     }
     if (changed)
     {
@@ -1739,10 +1739,10 @@ void ClearRenderLightImpulses() noexcept
 {
     bool had_any = false;
     {
-        std::lock_guard lock(g_overrides_mutex);
-        had_any = g_active_impulse_count > 0U;
-        g_impulses = {};
-        g_active_impulse_count = 0U;
+        std::lock_guard lock(s_overrides_mutex);
+        had_any = s_active_impulse_count > 0U;
+        s_impulses = {};
+        s_active_impulse_count = 0U;
     }
     if (had_any)
     {
@@ -1752,8 +1752,8 @@ void ClearRenderLightImpulses() noexcept
 
 std::size_t ActiveRenderLightImpulseCount() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return g_active_impulse_count;
+    std::lock_guard lock(s_overrides_mutex);
+    return s_active_impulse_count;
 }
 
 bool IsNonEmissiveSpellName(std::string_view spell_name) noexcept
@@ -1880,14 +1880,14 @@ GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept
 
 std::vector<RenderVRAMLightRule> GetEffectiveVRAMLightRules()
 {
-    std::lock_guard lock(g_overrides_mutex);
+    std::lock_guard lock(s_overrides_mutex);
     std::vector<RenderVRAMLightRule> out;
-    out.reserve(g_pack_overrides.vram_light_rules.size() +
-                g_script_overrides.vram_light_rules.size());
+    out.reserve(s_pack_overrides.vram_light_rules.size() +
+                s_script_overrides.vram_light_rules.size());
     const auto append = [&out](const std::vector<RenderVRAMLightRule>& list)
     { out.insert(out.end(), list.begin(), list.end()); };
-    append(g_pack_overrides.vram_light_rules);
-    append(g_script_overrides.vram_light_rules);
+    append(s_pack_overrides.vram_light_rules);
+    append(s_script_overrides.vram_light_rules);
     return out;
 }
 
@@ -1921,4 +1921,4 @@ bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out)
     return true;
 }
 
-} // namespace frontend
+} // namespace platform

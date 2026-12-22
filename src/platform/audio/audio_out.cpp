@@ -799,4 +799,4 @@ psx::AudioStats AudioOut::Stats() const
     };
 }
 
-} // namespace frontend
+} // namespace platform

@@ -21,4 +21,4 @@ struct ClassicBuildInfo
 [[nodiscard]] std::string VersionText(std::string_view command = "bof3-classic");
 [[nodiscard]] std::string BuildInfoText(std::string_view command = "bof3-classic");
 
-} // namespace classic
+} // namespace runtime

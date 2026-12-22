@@ -158,4 +158,4 @@ private:
     std::unique_ptr<IOverlayHooks> m_overlay;
 };
 
-} // namespace frontend
+} // namespace platform

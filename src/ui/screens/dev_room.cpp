@@ -3305,7 +3305,7 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
 
 // NOLINTEND(readability-magic-numbers, readability-math-missing-parentheses)
 
-} // namespace engine::ui
+} // namespace ui
 
 // ---- Overlay entry and mode integration ---------------------------------------
 
@@ -3377,4 +3377,4 @@ void DrawDevRoomMode(OverlayState& ov)
                     ov.bindings, ActiveTheme(ov));
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

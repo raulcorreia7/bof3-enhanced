@@ -191,4 +191,4 @@ public:
     [[nodiscard]] virtual bool Bake(psx::IDiscSource& disc, BakedUISkin& out) const = 0;
 };
 
-} // namespace machine
+} // namespace runtime

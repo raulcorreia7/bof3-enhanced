@@ -424,7 +424,7 @@ void OverlayRegistry::Forget(const ProgramImage& image)
     std::erase(m_installed, &image);
 }
 
-} // namespace machine
+} // namespace runtime
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" [[noreturn]] void machine_unbound_call(std::uint32_t address, const char* name)

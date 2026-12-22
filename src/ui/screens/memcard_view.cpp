@@ -372,4 +372,4 @@ void BuildSaveStatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Grid() = std::move(grid);
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

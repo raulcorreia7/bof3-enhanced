@@ -1,3 +1,4 @@
+#include "../test_util.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_store.h"
 #include "platform/net/transport.h"
@@ -88,9 +89,7 @@ void WriteBytes(const std::filesystem::path& path, const std::vector<std::byte>&
 
 void WriteText(const std::filesystem::path& path, std::string_view text)
 {
-    std::filesystem::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    CHECK(test_util::WriteText(path, text));
 }
 
 std::vector<std::byte> ToBytes(std::string_view text)
