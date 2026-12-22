@@ -25,13 +25,35 @@ bool isUiOrEdge(ivec2 px, ivec2 maxPx)
            texelFetch(mask, clamp(px + ivec2(0, 1), ivec2(0), maxPx), 0).a < 0.1;
 }
 
-float actorRim(ivec2 px, ivec2 maxPx)
+float sampleActorAlpha(ivec2 px, ivec2 maxPx)
 {
-    float nL = texelFetch(texBattleActor, clamp(px + ivec2(-1, 0), ivec2(0), maxPx), 0).a;
-    float nR = texelFetch(texBattleActor, clamp(px + ivec2(1, 0), ivec2(0), maxPx), 0).a;
-    float nU = texelFetch(texBattleActor, clamp(px + ivec2(0, -1), ivec2(0), maxPx), 0).a;
-    float nD = texelFetch(texBattleActor, clamp(px + ivec2(0, 1), ivec2(0), maxPx), 0).a;
-    return (nL < 0.4 || nR < 0.4 || nU < 0.4 || nD < 0.4) ? 1.0 : 0.0;
+    return texelFetch(texBattleActor, clamp(px, ivec2(0), maxPx), 0).a;
+}
+
+vec2 actorOutlineMetrics(ivec2 px, ivec2 maxPx)
+{
+    bool cMissing =
+        sampleActorAlpha(px + ivec2(-1, 0), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(1, 0), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(0, -1), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(0, 1), maxPx) < 0.4;
+    if (cMissing)
+        return vec2(1.0, 0.0);
+
+    bool dMissing =
+        sampleActorAlpha(px + ivec2(-1, -1), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(1, -1), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(-1, 1), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(1, 1), maxPx) < 0.4;
+    if (dMissing)
+        return vec2(0.80, 0.0);
+
+    bool innerMissing =
+        sampleActorAlpha(px + ivec2(-2, 0), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(2, 0), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(0, -2), maxPx) < 0.4 ||
+        sampleActorAlpha(px + ivec2(0, 2), maxPx) < 0.4;
+    return vec2(0.0, innerMissing ? 1.0 : 0.0);
 }
 
 void main()
@@ -69,20 +91,39 @@ void main()
     if (maskA <= 0.91 || abs(maskA - (253.0 / 255.0)) <= 0.003)
         return;
 
-    // Cool cyan-azure for party (0.6), warm amber-coral for enemies (1.0).
-    vec3 tint = actor.a < 0.8 ? vec3(0.42, 0.78, 1.0) : vec3(1.0, 0.54, 0.38);
-    float rim = actorRim(apx, actorMax);
+    bool isParty = actor.a < 0.8;
+    // Party: deep sapphire-to-azure fill, luminous ice-cyan rim, midnight contrast keyline.
+    // Enemy: deep crimson-to-ember fill, vivid amber-vermilion rim, dark crimson keyline.
+    vec3 fillDark = isParty ? vec3(0.08, 0.24, 0.56) : vec3(0.46, 0.08, 0.09);
+    vec3 fillLight = isParty ? vec3(0.24, 0.66, 0.98) : vec3(0.96, 0.34, 0.16);
+    vec3 rimColor = isParty ? vec3(0.46, 0.93, 1.00) : vec3(1.00, 0.54, 0.22);
+    vec3 keyline = isParty ? vec3(0.03, 0.09, 0.22) : vec3(0.18, 0.03, 0.04);
+
+    vec2 outline = actorOutlineMetrics(apx, actorMax);
+    float rim = outline.x;
+    float innerBevel = outline.y;
+    float bgLuma = luma709(clamp(base.rgb, vec3(0.0), vec3(1.0)));
+    float brightBgBoost = smoothstep(0.45, 0.90, bgLuma);
+    float hdrRimGain = params.w > 0.5 ? 1.08 : 1.0;
 
     vec3 outRgb;
     if (mode == 1)
     {
-        vec3 fill = tint * (0.35 + 0.65 * luma709(actor.rgb));
-        outRgb = mix(base.rgb, fill, 0.46) + tint * (rim * 0.40);
+        vec3 fill = mix(fillDark, fillLight, 0.24 + 0.76 * luma709(actor.rgb));
+        float fillAlpha = mix(0.56, 0.70, brightBgBoost);
+        vec3 body = mix(base.rgb, fill, fillAlpha);
+        body = mix(body, keyline, innerBevel * mix(0.32, 0.48, brightBgBoost));
+        vec3 rimBase = mix(body, keyline, brightBgBoost * 0.25);
+        outRgb = mix(rimBase, rimColor * hdrRimGain, rim * 0.88);
     }
     else
     {
-        vec3 tinted = mix(actor.rgb, actor.rgb * tint * 1.15, 0.22);
-        outRgb = mix(base.rgb, tinted, 0.54) + tint * (rim * 0.28);
+        vec3 spriteColor = mix(actor.rgb, actor.rgb * mix(vec3(1.0), fillLight, 0.35), 0.20);
+        float bodyAlpha = mix(0.56, 0.64, brightBgBoost);
+        vec3 body = mix(base.rgb, spriteColor, bodyAlpha);
+        body = mix(body, keyline, innerBevel * mix(0.28, 0.44, brightBgBoost));
+        vec3 rimBase = mix(body, keyline, brightBgBoost * 0.30);
+        outRgb = mix(rimBase, rimColor * hdrRimGain, rim * 0.84);
     }
     result.rgb = params.w > 0.5 ? max(outRgb, vec3(0.0)) : clamp(outRgb, vec3(0.0), vec3(1.0));
 }

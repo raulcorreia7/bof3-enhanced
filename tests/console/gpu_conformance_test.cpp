@@ -7169,6 +7169,32 @@ bool BattlePixelDiff(const std::vector<std::uint8_t>& a, const std::vector<std::
     return a[off] != b[off] || a[off + 1] != b[off + 1] || a[off + 2] != b[off + 2];
 }
 
+void VerifyBattleRevealRims(const std::vector<std::uint8_t>& sil_frame,
+                            const std::vector<std::uint8_t>& trn_frame, int out_w, int sx)
+{
+    auto b_minus_r = [out_w](const std::vector<std::uint8_t>& f, int x, int y)
+    {
+        const auto off = GridIdx(x, y, out_w) * 3U;
+        return static_cast<int>(f[off + 2]) - static_cast<int>(f[off]);
+    };
+    auto pixel_luma = [out_w](const std::vector<std::uint8_t>& f, int x, int y)
+    {
+        const auto off = GridIdx(x, y, out_w) * 3U;
+        return (2126 * static_cast<int>(f[off])) + (7152 * static_cast<int>(f[off + 1])) +
+               (722 * static_cast<int>(f[off + 2]));
+    };
+    // Sculpted rim pixels must stand brighter than their interiors and keep strong hue separation.
+    CHECK(pixel_luma(sil_frame, 135 + sx, 112) > pixel_luma(sil_frame, 126 + sx, 112));
+    CHECK(pixel_luma(sil_frame, 180 + sx, 112) > pixel_luma(sil_frame, 190 + sx, 112));
+    CHECK(b_minus_r(trn_frame, 135 + sx, 112) > b_minus_r(trn_frame, 180 + sx, 112));
+    // 32 keeps HDR scRGB 8-bit readback covered while ensuring rim pixels avoid gray washout.
+    constexpr int kMinRimChroma = 32;
+    CHECK(std::abs(b_minus_r(sil_frame, 135 + sx, 112)) >= kMinRimChroma);
+    CHECK(std::abs(b_minus_r(sil_frame, 180 + sx, 112)) >= kMinRimChroma);
+    CHECK(std::abs(b_minus_r(trn_frame, 135 + sx, 112)) >= kMinRimChroma);
+    CHECK(std::abs(b_minus_r(trn_frame, 180 + sx, 112)) >= kMinRimChroma);
+}
+
 void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
                              const std::vector<std::uint8_t>& sil_frame,
                              const std::vector<std::uint8_t>& trn_frame, int out_w, int extra_cols)
@@ -7207,6 +7233,7 @@ void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
     };
     CHECK(b_minus_r(sil_frame, 126 + sx, 112) > b_minus_r(sil_frame, 190 + sx, 112));
     CHECK(b_minus_r(sil_frame, 126 + sx, 112) > b_minus_r(sil_frame, 270 + sx, 112));
+    VerifyBattleRevealRims(sil_frame, trn_frame, out_w, sx);
 }
 
 struct BattleRevealCase
