@@ -25,7 +25,6 @@ namespace
 {
 
 constexpr float kHalf = 0.5F;
-constexpr float kDouble = 2.0F;
 constexpr float kDefaultBaseFont = 15.0F;
 constexpr float kDefaultBadgeFontScale = 0.84F;
 constexpr float kBadgePadXEm = 1.1F;
@@ -102,8 +101,6 @@ constexpr float kWideMarginPx = 22.0F;
 constexpr float kUltrawideMarginPx = 28.0F;
 constexpr float kCompactFontScale = 0.94F;
 constexpr float kUltrawideFontScale = 1.04F;
-constexpr float kDefaultGapPx = 8.0F;
-constexpr float kDefaultGridGapPx = 10.0F;
 constexpr float kDefaultCardPadPx = 12.0F;
 constexpr float kDefaultCardGapPx = 6.0F;
 constexpr std::uint8_t kFullAlphaByte = 255U;

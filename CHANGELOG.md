@@ -23,6 +23,8 @@ All user-visible changes to the port. The format follows
   release binaries link `md4c` statically instead of depending on host `libmd4c.so.0`.
 - Checked `write()` return values with a `write_all` loop in
   `tests/features/catalog_transport_test.cpp` to clear `-Werror=unused-result`.
+- Removed three unused constants (`kDouble`, `kDefaultGapPx`, `kDefaultGridGapPx`) in
+  `src/ui/toolkit/ui_node.cpp` to clear Clang `-Werror,-Wunused-const-variable`.
 
 ## [0.7.0-rc.1] - 2026-12-22
 
