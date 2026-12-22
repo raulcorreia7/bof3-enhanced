@@ -20,6 +20,7 @@ extern "C"
         GAME_LIMIT_ZENNY,
         GAME_LIMIT_EXP,
         GAME_LIMIT_STACK,
+        GAME_LIMIT_ENEMY_LEVEL,
         GAME_LIMIT_COUNT
     } GameLimit;
 
@@ -31,6 +32,9 @@ extern "C"
     const char* GameLimitKey(GameLimit limit);
     int32_t GameLimitDefault(GameLimit limit);
     int32_t GameLimitHook(GameLimit limit);
+    /* Wide 64-bit variants for Enhanced++ caps above PS1 32-bit limits. */
+    int64_t GameLimitDefaultWide(GameLimit limit);
+    int64_t GameLimitHookWide(GameLimit limit);
     void GameLimitDefaultsGet(GameLimitValues* out);
     void GameLimitHooksGet(GameLimitValues* out);
 

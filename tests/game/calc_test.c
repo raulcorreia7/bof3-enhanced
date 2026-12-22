@@ -19,7 +19,7 @@
 #include <string.h>
 
 extern Character g_NewGameCharacters[CHAR_INDEX_COUNT];
-extern int CalcTestSetHookCap(const char* name, int value);
+extern int CalcTestSetHookCap(const char* name, int64_t value);
 extern int CalcTestClearHookCap(const char* name);
 
 /* Non-retail preset tuning assertions. */
@@ -115,7 +115,7 @@ static bool CheckCanonicalValuesAndHooks(void)
     CHECK(GameCanonicalPercentFull() == PERCENT_FULL);
 
     static const char* const keys[GAME_LIMIT_COUNT] = {
-        "hp", "ap", "stat", "level", "damage", "zenny", "exp", "stack",
+        "hp", "ap", "stat", "level", "damage", "zenny", "exp", "stack", "enemy_level",
     };
     for (int i = 0; i < GAME_LIMIT_COUNT; ++i)
     {
@@ -145,6 +145,14 @@ static bool CheckCanonicalValuesAndHooks(void)
     CHECK(CalcTestClearHookCap("hp") == 1);
     CHECK(GameLimitHook(GAME_LIMIT_HP) == defaults.values[GAME_LIMIT_HP]);
     CHECK(CalcTestSetHookCap(0, 1) == 0 && CalcTestClearHookCap(0) == 0);
+    /* Wide 64-bit caps and unlocked level caps above retail 99. */
+    const int64_t huge_exp = 5000000000LL;
+    CHECK(CalcTestSetHookCap("exp", huge_exp) == 1);
+    CHECK(GameLimitHookWide(GAME_LIMIT_EXP) == huge_exp);
+    CHECK(CalcTestClearHookCap("exp") == 1);
+    CHECK(CalcTestSetHookCap("level", 250) == 1);
+    CHECK(GameLimitHookWide(GAME_LIMIT_LEVEL) == 250);
+    CHECK(CalcTestClearHookCap("level") == 1);
     return true;
 }
 

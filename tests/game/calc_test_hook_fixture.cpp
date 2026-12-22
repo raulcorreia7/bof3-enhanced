@@ -1,6 +1,6 @@
 #include "game/hooks.h"
 
-extern "C" int CalcTestSetHookCap(const char* name, int value)
+extern "C" int CalcTestSetHookCap(const char* name, std::int64_t value)
 {
     if (name == nullptr)
     {
