@@ -6917,6 +6917,52 @@ void TestRenderOverridesAndCompanionPbr()
     frontend::SetTextureScale(0);
     frontend::SetTextureSource(nullptr);
     CHECK(emit_scene() == base_frame);
+
+    // CPU-side registries retain >16 lights and VRAM rules while GPU UBO upload stays clamped.
+    constexpr std::size_t kExtraEntries = 4U;
+    const std::size_t total_lights = frontend::kMaxDynamicLights + kExtraEntries;
+    const std::size_t total_rules = frontend::kMaxVramLightRules + kExtraEntries;
+    std::string bulk_toml;
+    for (std::size_t i = 0U; i < total_lights; ++i)
+    {
+        bulk_toml += "[[lights]]\nx = " + std::to_string(i) +
+                     ".0\ny = 10.0\nradius = 32.0\nintensity = 1.0\n";
+    }
+    for (std::size_t i = 0U; i < total_rules; ++i)
+    {
+        bulk_toml += "[[vram_rules]]\npage = " + std::to_string(i) + "\nclut = -1\ngain = 1.0\n";
+    }
+    frontend::RenderOverrides bulk_parsed{};
+    CHECK(frontend::ParseRenderOverridesToml(bulk_toml, bulk_parsed));
+    CHECK(bulk_parsed.dynamic_lights.size() == total_lights);
+    CHECK(bulk_parsed.vram_light_rules.size() == total_rules);
+
+    std::vector<std::uint32_t> added_lights;
+    for (std::size_t i = 0U; i < total_lights; ++i)
+    {
+        const std::uint32_t id =
+            frontend::UpsertRenderDynamicLight({.space = frontend::LightSpace::Screen,
+                                                .x = static_cast<float>(i),
+                                                .y = 12.0F,
+                                                .radius = 24.0F,
+                                                .intensity = 1.0F});
+        CHECK(id != 0U);
+        added_lights.push_back(id);
+    }
+    for (std::size_t i = 0U; i < total_rules; ++i)
+    {
+        CHECK(frontend::AddRenderVramLightRule(
+                  {.page = static_cast<std::uint16_t>(i), .clut = -1, .gain = 1.0F}) != 0U);
+    }
+    CHECK(frontend::GetEffectiveDynamicLights().size() == total_lights);
+    CHECK(frontend::GetEffectiveVramLightRules().size() == total_rules);
+    CHECK(frontend::RemoveRenderDynamicLight(added_lights.front()));
+    const auto after_remove = frontend::GetEffectiveDynamicLights();
+    CHECK(after_remove.size() == total_lights - 1U);
+    CHECK(after_remove.back().id == added_lights.back());
+    (void)emit_scene();
+
+    frontend::ClearRenderModOverrides();
     frontend::SetSceneLighting(0, 0);
 }
 
