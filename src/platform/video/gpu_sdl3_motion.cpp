@@ -902,6 +902,12 @@ void ClearFractionalTargets(FieldMotion& motion)
         FillTargetRect(midpoint_mask, motion.width, kWideBaseHeight,
                        {0, motion.page, static_cast<int>(motion.width), kPageHeight}, 0, 0, 0);
     }
+    if (auto* midpoint_mat = PostPass(PostSlot::MaterialNormalMidpoint).target.Get())
+    {
+        FillTargetRect(midpoint_mat, motion.width, kWideBaseHeight,
+                       {0, motion.page, static_cast<int>(motion.width), kPageHeight}, 128, 128,
+                       217);
+    }
 }
 
 void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMotion& motion,
@@ -983,6 +989,7 @@ bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMoti
     if (batch.scene_layer != psx::SceneLayer::Inactive && gpu.LightingEnabled())
     {
         DispatchLightMask(cmd, PostSlot::LightMidpoint, slice.vbuf_off, 1.0F);
+        DispatchMaterialNormal(cmd, PostSlot::MaterialNormalMidpoint, slice.vbuf_off, 1.0F);
     }
     return true;
 }
@@ -1065,6 +1072,7 @@ void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upsc
     if (gpu.present.scene_layer != psx::SceneLayer::Inactive)
     {
         DispatchLightMask(cmd, PostSlot::LightMidpoint, vbuf_off, kHalfPixelUnits);
+        DispatchMaterialNormal(cmd, PostSlot::MaterialNormalMidpoint, vbuf_off, kHalfPixelUnits);
     }
     RecordFractionalBatch(gpu, motion, needs_dst, draw_upscaled);
 }

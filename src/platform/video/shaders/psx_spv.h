@@ -11,6 +11,8 @@ extern const std::uint8_t kPsxFragSpv[];
 extern const std::size_t kPsxFragSpvLen;
 extern const std::uint8_t kLightMaskSpv[];
 extern const std::size_t kLightMaskSpvLen;
+extern const std::uint8_t kMaterialNormalSpv[];
+extern const std::size_t kMaterialNormalSpvLen;
 extern const std::uint8_t kFieldEffectsSpv[];
 extern const std::size_t kFieldEffectsSpvLen;
 extern const std::uint8_t kLightSceneSpv[];

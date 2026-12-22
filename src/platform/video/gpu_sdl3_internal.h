@@ -262,6 +262,8 @@ struct TexScaleKeyHash
 struct TexScaleEntry
 {
     GpuTextureHandle texture;
+    GpuTextureHandle normal_tex;
+    GpuTextureHandle orm_tex;
     std::uint64_t bytes = 0U;
     std::uint64_t last_used = 0U;
     std::list<TexScaleKey>::iterator lru_it;
@@ -273,6 +275,8 @@ struct BatchTexRun
     std::uint32_t first_index = 0U;
     std::uint32_t index_count = 0U;
     SDL_GPUTexture* tex = nullptr;
+    SDL_GPUTexture* normal_tex = nullptr;
+    SDL_GPUTexture* orm_tex = nullptr;
     SDL_Rect texel_rect{0, 0, 0, 0};
     int scale = 0;
     PsxBlendMode blend = PsxBlendMode::Opaque;
@@ -301,6 +305,8 @@ enum class PostSlot : std::size_t
     DisplayCoolShadows,
     LightMask,
     LightMidpoint,
+    MaterialNormal,
+    MaterialNormalMidpoint,
     LightScene,
     LightEven,
     LightOdd,
@@ -691,6 +697,9 @@ struct GpuVramTargets
     gpu_detail::GpuTextureHandle wide_dst;
     gpu_detail::GpuTextureHandle light_mask_dst;
     unsigned light_mask_dst_w = 0;
+    gpu_detail::GpuTextureHandle material_normal_dst;
+    unsigned material_normal_dst_w = 0;
+    gpu_detail::GpuTextureHandle normal_fallback_tex;
     gpu_detail::GpuTextureHandle wide_msaa_target;
     gpu_detail::GpuTextureHandle wide_msaa_dst;
     SDL_Rect wide_msaa_dirty_rect{0, 0, 0, 0};
@@ -785,6 +794,8 @@ struct GpuTexScaleCache
     std::vector<std::uint32_t> tex_scale_src_scratch;
     std::vector<std::uint32_t> tex_scale_mid_scratch;
     std::vector<std::uint32_t> tex_scale_dst_scratch;
+    std::vector<std::uint32_t> tex_scale_normal_scratch;
+    std::vector<std::uint32_t> tex_scale_orm_scratch;
 };
 
 struct GpuPresentConfig
@@ -803,6 +814,7 @@ struct GpuPresentConfig
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     std::array<bool, 2> light_pages{};
     std::array<bool, 2> light_sources{};
+    std::array<bool, 2> material_normal_pages{};
     std::array<std::optional<std::uint64_t>, 2> light_page_tick{};
     bool pending_world_layer = false;
     FieldEnvironment pending_world_env{};
@@ -811,14 +823,18 @@ struct GpuPresentConfig
     bool scene_fade_valid = false;
     SceneEnvironment scene_fade_region = SceneDefault;
 
+    bool render_overrides_scene = false;
+    bool render_overrides_any = false;
+
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
-        return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled();
+        return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled() ||
+               render_overrides_scene;
     }
 
     [[nodiscard]] bool LightingEnabled() const noexcept
     {
-        return SceneEffectsEnabled() || field_effects.Enabled();
+        return SceneEffectsEnabled() || field_effects.Enabled() || render_overrides_any;
     }
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
@@ -1142,7 +1158,7 @@ void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
-                                            std::uint32_t samplers = 1U);
+                                            std::uint32_t samplers = 1U, std::uint32_t ubos = 1U);
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
@@ -1274,6 +1290,11 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            const SDL_Rect& viewport_rect,
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
                            Uint32 ubo_size);
+void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                            SDL_GPUTexture* target_tex, bool clear_target,
+                            const SDL_Rect& viewport_rect,
+                            std::span<const SDL_GPUTextureSamplerBinding> bindings,
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size);
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,
@@ -1305,6 +1326,7 @@ struct BatchTargetSpec
     bool canonical = false;
     bool needs_dst = false;
     SDL_GPUGraphicsPipeline* light_mask = nullptr;
+    SDL_GPUGraphicsPipeline* material_normal = nullptr;
     float units_per_pixel = 1.0F;
 };
 
@@ -1333,6 +1355,7 @@ void PlanSingleDstCopy(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GP
                        bool& msaa_needs_resolve, SDL_GPUTexture*& out_src,
                        SDL_GPUTexture*& out_dst);
 void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
+void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
 
 void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured);
 void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled);

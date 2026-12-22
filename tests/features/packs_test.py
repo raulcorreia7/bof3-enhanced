@@ -55,6 +55,27 @@ def texture_packs(root: Path) -> None:
     write_zip(root / "raw.pk4", {f"media/render/{stem}.rgba": bytes([5, 6, 7, 255]) * 16})
     write_zip(root / "directory.pk4", {f"{image}/nested": "hidden"})
     write_zip(root / "blocked.pk4", {"media/render": "hidden"})
+    raw_stem = "tex-1x1-00000000deadbeef"
+    write_zip(
+        root / "companion.pk4",
+        {
+            f"media/normals/{raw_stem}.png": png(1, bytes([128, 128, 255, 255])),
+            f"media/orm/{raw_stem}.png": png(1, bytes([255, 180, 64, 255])),
+            f"media/emissive/{raw_stem}.png": png(1, bytes([200, 0, 0, 255])),
+            "media/materials/render.toml": (
+                "[atmosphere]\n"
+                "fog_density = 0.25\n"
+                "fog_color = 0x334455\n"
+                "[materials.ground]\n"
+                "roughness = 0.45\n"
+                "metallic = 0.15\n"
+                "[[spell_rules]]\n"
+                "module_id = 0x16d\n"
+                "suppress = false\n"
+                "gain = 1.5\n"
+            ),
+        },
+    )
 
 
 def main() -> None:

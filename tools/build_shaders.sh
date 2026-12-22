@@ -41,6 +41,7 @@ entries=(
     "psx.vert:kPsxVertSpv"
     "psx.frag:kPsxFragSpv"
     "light_mask.frag:kLightMaskSpv"
+    "material_normal.frag:kMaterialNormalSpv"
     "field_effects.frag:kFieldEffectsSpv"
     "light_scene.frag:kLightSceneSpv"
     "light_cascade.frag:kLightCascadeSpv"

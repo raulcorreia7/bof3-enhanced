@@ -99,6 +99,7 @@ int main()
 
   #include "base/math.h"
   #include "platform/video/gpu_sdl3_internal.h"
+  #include "platform/video/render_overrides.h"
   #include "platform/video/tex_upscale.h"
   #include "platform/video/video.h"
   #include "platform/window/host.h"
@@ -3986,6 +3987,8 @@ FieldEnvironment MakeFieldEnv(SceneEnvironment region, std::uint32_t frame, std:
         .cam_yaw = cam_yaw,
         .clock_tick = 0U,
         .flags = 0U,
+        .area_id = 0U,
+        .active_bmagic_id = 0U,
     };
 }
 
@@ -5190,6 +5193,8 @@ void TestDaylight()
             .cam_yaw = 0.0F,
             .clock_tick = clock_tick,
             .flags = flags,
+            .area_id = 0U,
+            .active_bmagic_id = 0U,
         };
         frontend::SetFieldEffects({.day_night_cycle = mode});
         DrawLightScene(false);
@@ -6466,6 +6471,155 @@ void TestGouraudLineAndDeferredMsaa()
     frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
 }
 
+struct CompanionPbrSource final : frontend::ITextureSource
+{
+    bool Resolve(int width, int height, const frontend::TextureSourceInfo& info,
+                 std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
+    {
+        if (info.authored_brightmap)
+        {
+            *info.authored_brightmap = false;
+        }
+        const std::size_t out_n =
+            static_cast<std::size_t>(width * 4) * static_cast<std::size_t>(height * 4);
+        if (output.size() < out_n || original.empty())
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < out_n; ++i)
+        {
+            output[i] = 0xFF808080U;
+        }
+        if (info.normal_rgba)
+        {
+            info.normal_rgba->assign(out_n, 0xFFFFB0C0U);
+            if (info.has_normal)
+            {
+                *info.has_normal = true;
+            }
+        }
+        if (info.orm_rgba)
+        {
+            info.orm_rgba->assign(out_n, 0xFF4060FFU);
+            if (info.has_orm)
+            {
+                *info.has_orm = true;
+            }
+        }
+        called = true;
+        return true;
+    }
+
+    bool called = false;
+};
+
+void TestRenderOverridesAndCompanionPbr()
+{
+    frontend::ClearRenderModOverrides();
+    frontend::SetPackRenderOverrides({});
+
+    frontend::RenderOverrides parsed{};
+    constexpr std::string_view kToml = "[atmosphere]\n"
+                                       "fog_density = 0.2\n"
+                                       "fog_color = 0x223344\n"
+                                       "radiance_gain = 1.4\n"
+                                       "[area.42]\n"
+                                       "fog_density = 0.5\n"
+                                       "[[spell_rules]]\n"
+                                       "module_id = 0x16d\n"
+                                       "suppress = false\n"
+                                       "gain = 2.0\n"
+                                       "[[lights]]\n"
+                                       "x = 160.0\n"
+                                       "y = 120.0\n"
+                                       "radius = 48.0\n"
+                                       "intensity = 1.5\n"
+                                       "color = 0xffaa44\n"
+                                       "[[vram_rules]]\n"
+                                       "page = 0x35\n"
+                                       "clut = -1\n"
+                                       "color = 0x00ff88\n"
+                                       "gain = 1.2\n"
+                                       "[materials.ground]\n"
+                                       "roughness = 0.35\n"
+                                       "metallic = 0.4\n"
+                                       "normal_strength = 0.8\n"
+                                       "specular_strength = 0.6\n";
+    CHECK(frontend::ParseRenderOverridesToml(kToml, parsed));
+    frontend::SetPackRenderOverrides(parsed);
+    CHECK(frontend::HasAnyRenderOverrides());
+    CHECK(frontend::HasDynamicRenderLights());
+    CHECK(frontend::HasRenderVramLightRules());
+    CHECK(frontend::HasRenderMaterialOverrides());
+    CHECK(frontend::ResolveAtmosphereForArea(42U).fog_density.value_or(0.0F) > 0.45F);
+    CHECK(frontend::ResolveAtmosphereForArea(1U).fog_density.value_or(0.0F) < 0.25F);
+
+    // Script layer overrides pack layer without clobbering it after ClearRenderModOverrides().
+    frontend::SetRenderSpellRule(0x16DU, {.suppress = true, .gain = 0.5F});
+    const auto s_rule = frontend::ResolveRenderSpellRule(0x16DU);
+    CHECK(s_rule.has_value() && s_rule->suppress.has_value() && *s_rule->suppress);
+    frontend::ClearRenderModOverrides();
+    const auto p_rule = frontend::ResolveRenderSpellRule(0x16DU);
+    CHECK(p_rule.has_value() && p_rule->suppress.has_value() && !*p_rule->suppress);
+    frontend::SetPackRenderOverrides({});
+    CHECK(!frontend::HasAnyRenderOverrides());
+
+    // Render with dynamic light + atmosphere fog + material override + companion normal/ORM.
+    BeginCanvas(2U);
+    frontend::SetSceneLighting(1, 0, {.light_intensity = 80, .light_reach = 90});
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    s_field_environment = MakeFieldEnv(SceneWoods, 10U);
+    s_field_environment.area_id = 7U;
+    auto emit_scene = [&]()
+    {
+        DrawLightScene(false);
+        return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    };
+    const auto base_frame = emit_scene();
+    std::vector<std::uint8_t> vram_base;
+    std::vector<std::uint8_t> gpu_base;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_base, gpu_base));
+
+    auto pbr_src = std::make_unique<CompanionPbrSource>();
+    frontend::SetTextureSource(std::move(pbr_src));
+    frontend::SetTextureScale(4);
+    const std::uint32_t light_id =
+        frontend::UpsertRenderDynamicLight({.space = frontend::LightSpace::Screen,
+                                            .x = 160.0F,
+                                            .y = 120.0F,
+                                            .radius = 64.0F,
+                                            .intensity = 2.0F,
+                                            .color_rgb = 0xFFBB66U});
+    CHECK(light_id != 0U);
+    frontend::RenderAtmosphereOverride atmo_patch;
+    atmo_patch.fog_density = 0.15F;
+    atmo_patch.fog_color = 0x112233U;
+    frontend::SetRenderAtmosphereOverride(atmo_patch);
+    frontend::RenderMaterialProfile mat_patch;
+    mat_patch.roughness = 0.3F;
+    mat_patch.metallic = 0.2F;
+    mat_patch.normal_strength = 0.9F;
+    mat_patch.specular_strength = 0.8F;
+    frontend::SetRenderMaterialProfile("ground", mat_patch);
+    const auto mod_frame = emit_scene();
+    std::vector<std::uint8_t> vram_mod;
+    std::vector<std::uint8_t> gpu_mod;
+    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_mod, gpu_mod));
+    CHECK(mod_frame != base_frame);
+    CHECK(vram_mod == vram_base);
+    CHECK(gpu_mod == gpu_base);
+
+    // Clearing overrides removes dynamic light and restores baseline rendering.
+    CHECK(frontend::RemoveRenderDynamicLight(light_id));
+    frontend::ClearRenderModOverrides();
+    frontend::SetTextureScale(0);
+    frontend::SetTextureSource(nullptr);
+    CHECK(emit_scene() == base_frame);
+    frontend::SetSceneLighting(0, 0);
+}
+
 }
 
 int RunGpuConformanceTest()
@@ -6505,6 +6659,7 @@ int RunGpuConformanceTest()
     TestGouraudLineAndDeferredMsaa();
     TestGpuComputeUpscalersMatchCpu();
     TestGpuBusyCounters();
+    TestRenderOverridesAndCompanionPbr();
     TestPresentationPipeline();
     frontend::ShutdownPlatform();
 

@@ -252,6 +252,10 @@ void ScriptSession::ClearExtensions()
     m_ext_records.clear();
     m_ext_stations.clear();
     m_console_cmds.clear();
+    if (m_callbacks.render_clear_all)
+    {
+        m_callbacks.render_clear_all();
+    }
 }
 
 std::string ScriptSession::LoadStoredData(std::string_view id) const
@@ -849,6 +853,143 @@ bool ScriptSession::RegisterConsoleCommand(std::string_view mod_id, std::string_
         .callback_id = callback_id,
     });
     return true;
+}
+
+void ScriptSession::RenderSetSpellRule(std::uint16_t module_id,
+                                       const modding::v1::RenderSpellRuleSpec& rule)
+{
+    if (m_callbacks.render_set_spell_rule)
+    {
+        m_callbacks.render_set_spell_rule(module_id, rule);
+    }
+}
+
+void ScriptSession::RenderClearSpellRule(std::uint16_t module_id)
+{
+    if (m_callbacks.render_clear_spell_rule)
+    {
+        m_callbacks.render_clear_spell_rule(module_id);
+    }
+}
+
+void ScriptSession::RenderClearSpellRules()
+{
+    if (m_callbacks.render_clear_spell_rules)
+    {
+        m_callbacks.render_clear_spell_rules();
+    }
+}
+
+void ScriptSession::RenderSetGlowColors(const std::array<int, 4>& colors)
+{
+    if (m_callbacks.render_set_glow_colors)
+    {
+        m_callbacks.render_set_glow_colors(colors);
+    }
+}
+
+modding::v1::RenderAtmosphereSpec ScriptSession::RenderGetAtmosphere() const
+{
+    return m_callbacks.render_get_atmosphere ? m_callbacks.render_get_atmosphere()
+                                             : modding::v1::RenderAtmosphereSpec{};
+}
+
+void ScriptSession::RenderSetAtmosphereOverride(const modding::v1::RenderAtmosphereSpec& patch)
+{
+    if (m_callbacks.render_set_atmosphere)
+    {
+        m_callbacks.render_set_atmosphere(patch);
+    }
+}
+
+void ScriptSession::RenderClearAtmosphereOverride()
+{
+    if (m_callbacks.render_clear_atmosphere)
+    {
+        m_callbacks.render_clear_atmosphere();
+    }
+}
+
+void ScriptSession::RenderSetAreaAtmosphere(std::uint16_t area_id,
+                                            const modding::v1::RenderAtmosphereSpec& patch)
+{
+    if (m_callbacks.render_set_area_atmosphere)
+    {
+        m_callbacks.render_set_area_atmosphere(area_id, patch);
+    }
+}
+
+void ScriptSession::RenderClearAreaAtmosphere(std::uint16_t area_id)
+{
+    if (m_callbacks.render_clear_area_atmosphere)
+    {
+        m_callbacks.render_clear_area_atmosphere(area_id);
+    }
+}
+
+std::uint32_t ScriptSession::RenderUpsertLight(const modding::v1::RenderDynamicLightSpec& light)
+{
+    return m_callbacks.render_upsert_light ? m_callbacks.render_upsert_light(light) : 0U;
+}
+
+bool ScriptSession::RenderRemoveLight(std::uint32_t id)
+{
+    return m_callbacks.render_remove_light && m_callbacks.render_remove_light(id);
+}
+
+void ScriptSession::RenderClearLights()
+{
+    if (m_callbacks.render_clear_lights)
+    {
+        m_callbacks.render_clear_lights();
+    }
+}
+
+std::uint32_t
+ScriptSession::RenderAddVramLightRule(const modding::v1::RenderVramLightRuleSpec& rule)
+{
+    return m_callbacks.render_add_vram_rule ? m_callbacks.render_add_vram_rule(rule) : 0U;
+}
+
+void ScriptSession::RenderClearVramLightRules()
+{
+    if (m_callbacks.render_clear_vram_rules)
+    {
+        m_callbacks.render_clear_vram_rules();
+    }
+}
+
+void ScriptSession::RenderSetMaterialProfile(std::string_view key,
+                                             const modding::v1::RenderMaterialSpec& mat)
+{
+    if (m_callbacks.render_set_material)
+    {
+        m_callbacks.render_set_material(key, mat);
+    }
+}
+
+void ScriptSession::RenderClearMaterialProfile(std::string_view key)
+{
+    if (m_callbacks.render_clear_material)
+    {
+        m_callbacks.render_clear_material(key);
+    }
+}
+
+void ScriptSession::RenderClearMaterialProfiles()
+{
+    if (m_callbacks.render_clear_materials)
+    {
+        m_callbacks.render_clear_materials();
+    }
+}
+
+void ScriptSession::RenderReloadOverrides()
+{
+    if (m_callbacks.render_reload)
+    {
+        m_callbacks.render_reload();
+    }
 }
 
 std::optional<std::string> ScriptSession::ExecuteConsoleCommand(std::string_view name,

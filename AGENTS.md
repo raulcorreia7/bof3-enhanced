@@ -18,6 +18,11 @@
 - Code comments and docstrings (C, C++, Luau, Python) must explain **what** a symbol or invariant
   does in domain terms (and **why** where non-obvious), never narrating **how** the code works
   step-by-step.
+- For render, lighting, atmosphere, material, and companion PBR pack hooks, start at
+  [src/platform/video/render_overrides.h](src/platform/video/render_overrides.h),
+  [docs/mod-api.md](docs/mod-api.md), and [docs/packs.md](docs/packs.md). Keep
+  `src/features/mods/v1/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
+  `src/app/enhanced/session_loop.cpp`).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks.
 - Start documentation lookup at [docs/README.md](docs/README.md) (index of all pages and owner
   subsystems) and [llms.txt](llms.txt) (curated discovery guide). Keep one fact in one home and link
