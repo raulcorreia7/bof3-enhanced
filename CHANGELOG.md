@@ -8,6 +8,13 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Added the `game_hq` (`Game HQ`) choice to `video.ui_font` (`[display.hud] ui_font = "game_hq"`,
+  reset to `game` under `--vanilla`), rendering 2x Scale2x/EPX edge-smoothed BOF3 pixel glyphs with
+  cached per-glyph atlas storage and original palette colors and drop-shadows.
+- Added optional drop-in custom modern TTF/OTF overrides (`localization/fonts/ui.ttf` and
+  `ui_bold.ttf`, or `fonts/ui.ttf` and `ui_bold.ttf` in mod/language packs; `.otf` also supported),
+  validated via `stbtt_InitFont` before swapping with automatic fallback to Inter and hot-reload via
+  `FontRevision()`.
 - Quarantined SDL3 GPU video backend files under `src/platform/video/sdl/` (enforced by
   `arch_rules.txt`), keeping `<SDL3/SDL_gpu.h>` out of sibling video modules.
 - Exact 8-bucket PS1 ordering-table Z-layer tracking (`Backdrop` through `TopFade`) with isolated
@@ -24,9 +31,9 @@ All user-visible changes to the port. The format follows
   world lighting, weather sparks, and companion brightmaps (`_e.png`, `_brightmap.png`,
   `_emissive.png`) bloom into HDR headroom.
 - Schema 1 `render_overrides` and shader controls for Radiance Cascades shadow-casting / contact
-  shadows (`shadow_strength`, `shadow_softness`) and water/wet-floor screen-space planar
-  reflections (`reflection_strength`, `reflection_ripple`, `reflection_zone_mask`), strictly
-  behind `GameUI` and off under `--vanilla`.
+  shadows (`shadow_strength`, `shadow_softness`) and water/wet-floor screen-space planar reflections
+  (`reflection_strength`, `reflection_ripple`, `reflection_zone_mask`), strictly behind `GameUI` and
+  off under `--vanilla`.
 - Audio Studio DSP quality options under `[audio.output]` (locked to hardware defaults under
   `--vanilla`): selectable SPU voice interpolation (`voice_interpolation`: `gaussian`,
   `cubic_hermite`, or 8-tap Kaiser windowed `sinc8` with precomputed lookup table), 32-bit float

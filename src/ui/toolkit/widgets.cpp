@@ -198,6 +198,7 @@ std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const ui
 Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const ui::UITheme& theme,
                     bool bold, const GameTextPaint* paint = nullptr)
 {
+    c.SetPixelFontHQ(theme.UsesGameHQFont());
     const auto sf = static_cast<float>(scale);
     const float height = kGlyphBaseH * sf;
     const Vec2 origin = paint != nullptr

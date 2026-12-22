@@ -594,11 +594,14 @@ struct PixelFontAtlas
     static constexpr int kPad = 1;
     static constexpr std::size_t kRgbaBytes = 4U;
 
+    explicit PixelFontAtlas(bool is_hq = false) noexcept : hq(is_hq) {}
+
     int height = kInitialHeight;
     int cursor_x = kPad;
     int cursor_y = kPad;
     int row_h = 0;
     bool dirty = true;
+    bool hq = false;
     std::uint32_t generation = 0U;
     std::vector<std::uint8_t> rgba;
     std::unordered_map<char32_t, PackedPixelGlyph> cache;
@@ -610,8 +613,10 @@ struct PixelFontAtlas
         cursor_x = kPad;
         cursor_y = kPad;
         row_h = 0;
-        rgba.assign(
-            static_cast<std::size_t>(kWidth) * static_cast<std::size_t>(height) * kRgbaBytes, 0U);
+        const std::size_t bytes =
+            static_cast<std::size_t>(kWidth) * static_cast<std::size_t>(height) * kRgbaBytes;
+        rgba.resize(bytes);
+        std::ranges::fill(rgba, std::uint8_t{0U});
         cache.clear();
         dirty = true;
         ++generation;
@@ -669,8 +674,56 @@ struct PixelFontAtlas
         rgba[off + kAlphaChannelOffset] = kOpaque;
     }
 
+    PackedPixelGlyph PackUpscaledGlyph(const UpscaledGlyphMask& glyph)
+    {
+        PackedPixelGlyph out{
+            .width = glyph.width,
+            .height = glyph.height,
+            .bearing_x = glyph.bearing_x,
+            .advance = glyph.advance,
+        };
+        bool any = false;
+        for (int y = 0; y < glyph.height && !any; ++y)
+        {
+            any = glyph.rows[static_cast<std::size_t>(y)] != 0U;
+        }
+        if (!any)
+        {
+            return out;
+        }
+        int px = 0;
+        int py = 0;
+        if (!EnsureSpace(glyph.width, glyph.height, px, py))
+        {
+            return out;
+        }
+        for (int y = 0; y < glyph.height; ++y)
+        {
+            for (int x = 0; x < glyph.width; ++x)
+            {
+                if (glyph.Pixel(x, y))
+                {
+                    PutPixel(px + x, py + y);
+                }
+            }
+        }
+        const float inv_w = 1.0F / static_cast<float>(kWidth);
+        const float inv_h = 1.0F / static_cast<float>(height);
+        out.u0 = static_cast<float>(px) * inv_w;
+        out.v0 = static_cast<float>(py) * inv_h;
+        out.u1 = static_cast<float>(px + glyph.width) * inv_w;
+        out.v1 = static_cast<float>(py + glyph.height) * inv_h;
+        out.visible = true;
+        dirty = true;
+        return out;
+    }
+
     PackedPixelGlyph PackBitmap(const BitmapGlyph& bitmap)
     {
+        if (hq)
+        {
+            return PackUpscaledGlyph(UpscaleBitmapGlyph2x(bitmap.rows, bitmap.width));
+        }
         constexpr int kH = static_cast<int>(BitmapGlyph::kHeight);
         PackedPixelGlyph out{.width = bitmap.width, .height = kH, .advance = bitmap.width};
         if (std::ranges::all_of(bitmap.rows, [](std::uint16_t r) { return r == 0U; }))
@@ -707,6 +760,10 @@ struct PixelFontAtlas
 
     PackedPixelGlyph PackGameGlyph(const GamePixelGlyph& glyph)
     {
+        if (hq)
+        {
+            return PackUpscaledGlyph(UpscaleGameGlyph2x(glyph));
+        }
         PackedPixelGlyph out{
             .width = glyph.width,
             .height = kGamePixelGlyphHeight,
@@ -1108,7 +1165,8 @@ struct Backend::Impl
         if (m_font_revision != current_rev)
         {
             m_atlas.Reset();
-            m_pixel_atlas.Reset();
+            m_pixel_atlases[0].Reset();
+            m_pixel_atlases[1].Reset();
             m_font_revision = current_rev;
         }
         if (m_gpu_mode && m_window != nullptr)
@@ -1265,6 +1323,20 @@ struct Backend::Impl
 
     [[nodiscard]] TextInputEvent ConsumeTextInput() { return std::exchange(m_text_input, {}); }
 
+    void SetPixelFontHQ(bool enabled) noexcept { m_pixel_hq = enabled; }
+
+    [[nodiscard]] bool PixelFontHQ() const noexcept { return m_pixel_hq; }
+
+    [[nodiscard]] std::uint32_t PixelAtlasGeneration() const noexcept
+    {
+        return ActivePixelAtlas().generation;
+    }
+
+    [[nodiscard]] PixelFontAtlas& ActivePixelAtlas() const noexcept
+    {
+        return m_pixel_atlases[m_pixel_hq ? 1U : 0U];
+    }
+
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold,
                                    FontLayout layout) const
     {
@@ -1300,7 +1372,7 @@ struct Backend::Impl
                 total_h += size;
                 continue;
             }
-            if (const auto* pg = m_pixel_atlas.LookupOrPack(cp, m_localization))
+            if (const auto* pg = ActivePixelAtlas().LookupOrPack(cp, m_localization))
             {
                 const float scale = size / static_cast<float>(pg->height);
                 line_w += static_cast<float>(pg->advance) * scale;
@@ -1559,60 +1631,60 @@ struct Backend::Impl
     }
 
 private:
-    void EnsurePixelTexture()
+    void EnsurePixelTexture(PixelFontAtlas& atlas)
     {
-        if (m_pixel_atlas.tex_handle == kInvalidTexture)
+        if (atlas.tex_handle == kInvalidTexture)
         {
-            if (m_pixel_atlas.rgba.empty())
+            if (atlas.rgba.empty())
             {
-                m_pixel_atlas.Reset();
+                atlas.Reset();
             }
-            m_pixel_atlas.tex_handle = m_next_tex_handle++;
+            atlas.tex_handle = m_next_tex_handle++;
             ManagedNativeTexture tex;
             tex.width = PixelFontAtlas::kWidth;
-            tex.height = m_pixel_atlas.height;
+            tex.height = atlas.height;
             tex.filter = Backend::TexFilter::Nearest;
-            tex.rgba = m_pixel_atlas.rgba;
+            tex.rgba = atlas.rgba;
             tex.uploaded = false;
-            m_textures.emplace(m_pixel_atlas.tex_handle, std::move(tex));
-            m_pixel_atlas.dirty = false;
+            m_textures.emplace(atlas.tex_handle, std::move(tex));
+            atlas.dirty = false;
             return;
         }
-        if (!m_pixel_atlas.dirty)
+        if (!atlas.dirty)
         {
             return;
         }
-        if (const auto it = m_textures.find(m_pixel_atlas.tex_handle); it != m_textures.end())
+        if (const auto it = m_textures.find(atlas.tex_handle); it != m_textures.end())
         {
-            if (it->second.height != m_pixel_atlas.height)
+            if (it->second.height != atlas.height)
             {
                 m_batcher.ReleaseTexture(it->second.gpu_tex);
-                it->second.height = m_pixel_atlas.height;
+                it->second.height = atlas.height;
             }
-            it->second.rgba = m_pixel_atlas.rgba;
+            it->second.rgba = atlas.rgba;
             it->second.uploaded = false;
         }
-        m_pixel_atlas.dirty = false;
+        atlas.dirty = false;
     }
 
     void EmitGameGlyph(NativeDrawList& dl, char32_t cp, float size, float baked_size, bool bold,
                        float scale, Color32 col, float& x, float y)
     {
-        const std::uint32_t prev_gen = m_pixel_atlas.generation;
-        const int prev_h = m_pixel_atlas.height;
-        const auto* pg = m_pixel_atlas.LookupOrPack(cp, m_localization);
+        PixelFontAtlas& atlas = ActivePixelAtlas();
+        const std::uint32_t prev_gen = atlas.generation;
+        const int prev_h = atlas.height;
+        const auto* pg = atlas.LookupOrPack(cp, m_localization);
         if (pg == nullptr)
         {
             EmitGlyph(dl, cp, baked_size, bold, FontLayout::Game, scale, col, x, y);
             return;
         }
-        EnsurePixelTexture();
-        if (m_pixel_atlas.generation != prev_gen && m_pixel_atlas.height > prev_h)
+        EnsurePixelTexture(atlas);
+        if (atlas.generation != prev_gen && atlas.height > prev_h)
         {
-            const float factor =
-                static_cast<float>(prev_h) / static_cast<float>(m_pixel_atlas.height);
-            m_bg.RescaleManagedTexV(m_pixel_atlas.tex_handle, factor);
-            m_fg.RescaleManagedTexV(m_pixel_atlas.tex_handle, factor);
+            const float factor = static_cast<float>(prev_h) / static_cast<float>(atlas.height);
+            m_bg.RescaleManagedTexV(atlas.tex_handle, factor);
+            m_fg.RescaleManagedTexV(atlas.tex_handle, factor);
         }
         const float cell_scale = size / static_cast<float>(pg->height);
         if (pg->visible)
@@ -1621,7 +1693,7 @@ private:
             const float gw = static_cast<float>(pg->width) * cell_scale;
             const float gh = static_cast<float>(pg->height) * cell_scale;
             dl.PushQuad({gx, y}, {gx + gw, y + gh}, {pg->u0, pg->v0}, {pg->u1, pg->v1}, col, col,
-                        col, col, nullptr, m_pixel_atlas.tex_handle, false);
+                        col, col, nullptr, atlas.tex_handle, false);
         }
         x += static_cast<float>(pg->advance) * cell_scale;
     }
@@ -1721,9 +1793,12 @@ private:
 
     void SyncManagedTextures(SDL_GPUCommandBuffer* cmd)
     {
-        if (m_pixel_atlas.dirty && m_pixel_atlas.tex_handle != kInvalidTexture)
+        for (PixelFontAtlas& atlas : m_pixel_atlases)
         {
-            EnsurePixelTexture();
+            if (atlas.dirty && atlas.tex_handle != kInvalidTexture)
+            {
+                EnsurePixelTexture(atlas);
+            }
         }
         for (auto& [handle, tex] : m_textures)
         {
@@ -1746,7 +1821,11 @@ private:
 
     const Localization* m_localization = nullptr;
     mutable FontAtlas m_atlas;
-    mutable PixelFontAtlas m_pixel_atlas;
+    mutable std::array<PixelFontAtlas, 2> m_pixel_atlases{{
+        PixelFontAtlas{false},
+        PixelFontAtlas{true},
+    }};
+    bool m_pixel_hq = false;
     std::uint64_t m_font_revision = 0U;
     platform::UI2dBatcher m_batcher;
     SDL_Window* m_window = nullptr;
@@ -1864,6 +1943,21 @@ void Backend::ClearTransientInput()
 TextInputEvent Backend::ConsumeTextInput()
 {
     return m_impl->ConsumeTextInput();
+}
+
+void Backend::SetPixelFontHQ(bool enabled)
+{
+    m_impl->SetPixelFontHQ(enabled);
+}
+
+bool Backend::PixelFontHQ() const noexcept
+{
+    return m_impl->PixelFontHQ();
+}
+
+std::uint32_t Backend::PixelAtlasGeneration() const noexcept
+{
+    return m_impl->PixelAtlasGeneration();
 }
 
 Vec2 Backend::MeasureText(std::string_view text, float size, bool bold) const

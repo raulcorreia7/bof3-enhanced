@@ -749,18 +749,40 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     {
         return false;
     }
+    const bool has_outline_fonts = !pack.font_ui_ttf.empty() || !pack.font_ui_bold_ttf.empty();
     if (!pack.localization.empty())
     {
-        const bool loc_ok =
-            m_localization == nullptr
-                ? (item.enabled ||
-                   ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex))
-                : (item.enabled
-                       ? m_localization->ApplyModCatalog({})
-                       : m_localization->ApplyModCatalog(pack.localization, pack.font_hex));
+        bool loc_ok = false;
+        if (m_localization == nullptr)
+        {
+            loc_ok = item.enabled ||
+                     ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex);
+        }
+        else if (item.enabled)
+        {
+            loc_ok = m_localization->ApplyModCatalog({});
+        }
+        else
+        {
+            loc_ok = m_localization->ApplyModCatalog(
+                pack.localization, pack.font_hex, {},
+                ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
+        }
         if (!loc_ok)
         {
             return false;
+        }
+    }
+    else if (has_outline_fonts && m_localization != nullptr)
+    {
+        if (item.enabled)
+        {
+            m_localization->SetModOutlineFonts({});
+        }
+        else
+        {
+            m_localization->SetModOutlineFonts(
+                ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
         }
     }
     if (!pack.profile.empty())

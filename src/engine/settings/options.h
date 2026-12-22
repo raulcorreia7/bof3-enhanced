@@ -241,7 +241,8 @@ struct Settings
     bool debug_vram = false;
     int hud_opacity = kDefaultHUDOpacity;
     int hud_corner = 0;
-    int ui_font = 0; // 0 = game (disc + BOF3 pixel), 1 = pixel (BOF3), 2 = modern (Inter)
+    int ui_font =
+        0; // 0 = game (disc + BOF3 pixel), 1 = pixel (BOF3), 2 = modern (Inter), 3 = game_hq
     bool precise_geometry = false;
     int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
 

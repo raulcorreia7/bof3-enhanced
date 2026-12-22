@@ -4039,8 +4039,8 @@ void CheckUIFontSettingsRoundTrip()
     Settings defaults{};
     CHECK(defaults.ui_font == 0);
 
-    constexpr std::array<std::pair<std::string_view, int>, 3> kModes = {
-        {{"game", 0}, {"pixel", 1}, {"modern", 2}}};
+    constexpr std::array<std::pair<std::string_view, int>, 4> kModes = {
+        {{"game", 0}, {"pixel", 1}, {"modern", 2}, {"game_hq", 3}}};
     for (const auto& [name, value] : kModes)
     {
         std::ofstream(file) << "schema_version = 1\n[display.hud]\n"
@@ -4053,6 +4053,11 @@ void CheckUIFontSettingsRoundTrip()
         CHECK(SaveSettings(file, s));
         CHECK(ReadSettings(file).ui_font == value);
     }
+
+    Settings vanilla{};
+    vanilla.ui_font = 3;
+    ApplyVanillaSettings(vanilla);
+    CHECK(vanilla.ui_font == 0);
 
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_font = \"bogus\"\n";
     CHECK(ReadSettings(file).ui_font == 0);

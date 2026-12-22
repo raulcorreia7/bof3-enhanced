@@ -137,8 +137,9 @@ bool ModManager::ApplyLanguage(int index)
                             : m_language_file.parent_path() / "locales" /
                                   (selected == kEnglish ? "locale-en" : pack.id);
     if (m_localization != nullptr &&
-        !m_localization->ApplyLanguage(pack.localization, pack.font_hex, tables,
-                                       pack.localization_tables))
+        !m_localization->ApplyLanguage(
+            pack.localization, pack.font_hex, tables, pack.localization_tables,
+            ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf}))
     {
         return false;
     }

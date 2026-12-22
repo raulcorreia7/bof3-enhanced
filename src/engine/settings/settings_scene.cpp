@@ -70,10 +70,11 @@ constexpr std::array<ChoiceOption, 5> kGradeChoices = {{
     {"pastel", "Pastel", 4},
 }};
 
-constexpr std::array<ChoiceOption, 3> kUIFontChoices = {{
+constexpr std::array<ChoiceOption, 4> kUIFontChoices = {{
     {"game", "Game (Disc + BOF3 Pixel)", 0},
     {"pixel", "BOF3 Pixel", 1},
     {"modern", "Modern (Inter)", 2},
+    {"game_hq", "Game HQ", 3},
 }};
 
 constexpr std::array<ChoiceOption, 5> kOpeningMovieChoices = {{
@@ -854,9 +855,10 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Basic,
         .label = "UI Font",
         .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
         .help = "Font used for Enhanced menus and localized text (game matches the disc skin with "
                 "BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern "
-                "uses Inter)",
+                "uses Inter or a custom TTF override, game_hq uses 2x smoothed BOF3 glyphs)",
         .default_int = 0,
         .choices = kUIFontChoices,
         .get_int = &GetIntField<&Settings::ui_font>,

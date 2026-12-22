@@ -78,6 +78,9 @@ public:
     void SetTextInputActive(bool active);
     void ClearTransientInput();
     [[nodiscard]] TextInputEvent ConsumeTextInput();
+    void SetPixelFontHQ(bool enabled);
+    [[nodiscard]] bool PixelFontHQ() const noexcept;
+    [[nodiscard]] std::uint32_t PixelAtlasGeneration() const noexcept;
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
     [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size, bool bold) const;
     [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w,

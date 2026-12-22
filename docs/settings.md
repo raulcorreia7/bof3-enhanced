@@ -51,18 +51,17 @@ Custom `schema = 1` presets can also live in `presets/<name>.toml` files or inli
 `[presets.<name>]` in `bof3.toml`. Both reuse the canonical settings table and accept any value
 within each setting's hard numeric bounds (outside the ergonomic UI slider range).
 
-UI sliders show comfortable ranges for gamepad navigation with clean step increments and
-hold-repeat acceleration (`1x -> 5x -> 10x -> 25x` on D-pad Left/Right; `5x -> 10x -> 25x` on
-L2/R2), while L1/R1 stay mapped to tab switching. TOML, `--set`, the Dev Console, Luau scripts,
-and direct UI stepping accept signed negative and positive values on scaling, reward, economy, and
-offset settings inside each setting's overflow-safe hard bounds without clamping them back down on
-focus or save.
+UI sliders show comfortable ranges for gamepad navigation with clean step increments and hold-repeat
+acceleration (`1x -> 5x -> 10x -> 25x` on D-pad Left/Right; `5x -> 10x -> 25x` on L2/R2), while
+L1/R1 stay mapped to tab switching. TOML, `--set`, the Dev Console, Luau scripts, and direct UI
+stepping accept signed negative and positive values on scaling, reward, economy, and offset settings
+inside each setting's overflow-safe hard bounds without clamping them back down on focus or save.
 
 Area scaling and Leveling Speed are independent of the presets: switching presets leaves them as
 configured. **Leveling Speed defaults to 150%** (-10000% to +10000%; 0% or lower gives no EXP, 100%
 is retail) and **Monster Level Scaling (Area) defaults to Close** (`P - 1`, slightly favoring the
-party). Only `--vanilla` or Hardcore achievements force both back to neutral (Leveling 100%,
-Monster Off).
+party). Only `--vanilla` or Hardcore achievements force both back to neutral (Leveling 100%, Monster
+Off).
 
 | Scaling mode | Target level relative to party average `P`              |
 | ------------ | ------------------------------------------------------- |
@@ -102,10 +101,10 @@ sentinel and cap scaled values at `65534`.
 
 All combat scaling options (`magic_int_scaling`/`magic_int_boost`, `battle_regen_percent`,
 `healing_int_scaling`, `skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) accept
-both **negative and positive** percentages (`-5000%` to `+5000%`), apply symmetrically to both
-the party (`0..2`) and enemies (`3..10`) with soft caps past high stat thresholds (no artificial
-bonus or penalty caps beyond true ABI limits), and grant the party a consistent **+10% edge**
-(ramping `0→10%` with `|percent|` across `0% to 100%`, capped at `+10%` beyond `100%`). Negative
+both **negative and positive** percentages (`-5000%` to `+5000%`), apply symmetrically to both the
+party (`0..2`) and enemies (`3..10`) with soft caps past high stat thresholds (no artificial bonus
+or penalty caps beyond true ABI limits), and grant the party a consistent **+10% edge** (ramping
+`0→10%` with `|percent|` across `0% to 100%`, capped at `+10%` beyond `100%`). Negative
 `battle_regen_percent` and `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`,
 AP stops at `0`; party takes 10% less combat drain and Peco an extra 10% less). `HOOK_CRIT_CHANCE`
 applies the agility critical curve to both party (`0..2`) and enemy (`3..10`) slots whenever invoked
@@ -563,7 +562,7 @@ hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
-ui_font = "game"  # Font used for Enhanced menus and localized text (game matches the disc skin with BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern uses Inter)
+ui_font = "game"  # Font used for Enhanced menus and localized text (game matches the disc skin with BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern uses Inter or a custom TTF/OTF override, game_hq uses 2x smoothed BOF3 glyphs)
 
 [display.accessibility]
 flash_reduction = false  # Soften full-screen white flashes
