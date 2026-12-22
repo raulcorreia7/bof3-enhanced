@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Single-color dragon crest and Roman numeral III inside 24..84 adaptive safe zone -->
+    <path
+        android:pathData="M54,28 L60,33 L54,38 L48,33 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M31,40 L77,40 L73,44 L35,44 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M38,46 L44,46 L44,64 L38,64 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M51,45 L57,45 L57,65 L51,65 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M64,46 L70,46 L70,64 L64,64 Z"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M35,66 L73,66 L77,70 L31,70 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>
