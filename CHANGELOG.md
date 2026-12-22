@@ -61,6 +61,10 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Accelerated the SPU reverb hot path with wrap-free block pointer chunking, strict-aliasing-safe
+  little-endian 16-bit loads/stores, dormant silent-buffer skipping, and SSE2/NEON-vectorized
+  20-tap half-band FIR resampling (with a portable scalar fallback), preserving 1:1 bit-exact
+  hardware output alongside an optional `ReverbQuality::StudioHd` float32 stereo reverb mode.
 - Consolidated `tools/build_shaders.sh` and `tools/build_classic_shaders.py` into cross-platform
   `tools/build_shaders.py` (removing `bash`/`xxd` requirements), replaced `tools/doctor.sh` with
   portable `tools/doctor.cmake`, inlined `tools/bootstrap.sh` into direct `git submodule update`
