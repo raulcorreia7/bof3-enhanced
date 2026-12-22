@@ -240,6 +240,9 @@ struct Settings
     int audio_latency_mode = 1;
     bool audio_low_pass = false;
     int audio_character = 0;
+    int audio_voice_interpolation = 0;
+    int audio_mix_quality = 0;
+    float audio_stereo_width = 1.0F;
     bool muted = false;
     bool mute_output = false;
     bool mute_on_focus_loss = false;

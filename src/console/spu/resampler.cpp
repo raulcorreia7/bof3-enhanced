@@ -65,6 +65,7 @@ static_assert(std::atomic<float>::is_always_lock_free,
 constexpr float kGainStep = 1.0F / static_cast<float>(AudioRingResampler::kFadeFrames);
 constexpr float kMinSample16 = -32768.0F;
 constexpr float kMaxSample16 = 32767.0F;
+constexpr float kSample16Scale = 32768.0F;
 constexpr float kInvSample16Scale = 1.0F / 32768.0F;
 constexpr float kMsPerSecondF = 1000.0F;
 constexpr float kPercentScale = 100.0F;
@@ -112,16 +113,18 @@ std::int16_t ClampSample(float v)
     return static_cast<std::int16_t>(core::RoundAwayFromZero(clamped));
 }
 
-void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame)
+void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame, bool float_mode)
 {
-    dst[0] = ClampSample(frame[0]);
-    dst[1] = ClampSample(frame[1]);
+    const float scale = float_mode ? kSample16Scale : 1.0F;
+    dst[0] = ClampSample(frame[0] * scale);
+    dst[1] = ClampSample(frame[1] * scale);
 }
 
-void WriteStereoFrame(float* dst, const std::array<float, 2>& frame)
+void WriteStereoFrame(float* dst, const std::array<float, 2>& frame, bool float_mode)
 {
-    dst[0] = core::Clamp(frame[0] * kInvSample16Scale, -1.0F, 1.0F);
-    dst[1] = core::Clamp(frame[1] * kInvSample16Scale, -1.0F, 1.0F);
+    const float scale = float_mode ? 1.0F : kInvSample16Scale;
+    dst[0] = core::Clamp(frame[0] * scale, -1.0F, 1.0F);
+    dst[1] = core::Clamp(frame[1] * scale, -1.0F, 1.0F);
 }
 
 } // namespace
@@ -192,6 +195,8 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_recovery_pending = false;
     m_seen_recovery_epoch = m_recovery_epoch.load(std::memory_order_relaxed);
     std::ranges::fill(m_ring, 0);
+    std::ranges::fill(m_float_ring, 0.0F);
+    m_float_mode.store(false, std::memory_order_relaxed);
     m_hist = {};
     m_primed = false;
     m_has_played = false;
@@ -455,6 +460,43 @@ std::uint32_t AudioRingResampler::WriteRing(const std::int16_t* src, std::uint32
         core::MemoryCopy(m_ring.data(), src + (static_cast<std::size_t>(first_chunk) * kChannels),
                          static_cast<std::size_t>(second_chunk) * kBytesPerFrame);
     }
+    m_float_mode.store(false, std::memory_order_release);
+    m_write_pos.store(w + count, std::memory_order_release);
+    return count;
+}
+
+std::uint32_t AudioRingResampler::WriteRingFloat(const float* src, std::uint32_t frames)
+{
+    if (src == nullptr || frames == 0U)
+    {
+        return 0U;
+    }
+    const std::uint32_t w = m_write_pos.load(std::memory_order_relaxed);
+    const std::uint32_t r = m_read_pos.load(std::memory_order_acquire);
+    const std::uint32_t free_frames = kRingFrames - (w - r);
+    const std::uint32_t count = std::min(frames, free_frames);
+    if (count < frames)
+    {
+        m_overflow_count.fetch_add(1U, std::memory_order_relaxed);
+        m_dropped_frames.fetch_add(frames - count, std::memory_order_relaxed);
+    }
+    if (count == 0U)
+    {
+        return 0U;
+    }
+    constexpr std::size_t kBytesPerFrame = kChannels * sizeof(float);
+    const std::uint32_t first_idx = w & kRingMask;
+    const std::uint32_t first_chunk = std::min(count, kRingFrames - first_idx);
+    core::MemoryCopy(&m_float_ring[static_cast<std::size_t>(first_idx) * kChannels], src,
+                     static_cast<std::size_t>(first_chunk) * kBytesPerFrame);
+    const std::uint32_t second_chunk = count - first_chunk;
+    if (second_chunk > 0U)
+    {
+        core::MemoryCopy(m_float_ring.data(),
+                         src + (static_cast<std::size_t>(first_chunk) * kChannels),
+                         static_cast<std::size_t>(second_chunk) * kBytesPerFrame);
+    }
+    m_float_mode.store(true, std::memory_order_release);
     m_write_pos.store(w + count, std::memory_order_release);
     return count;
 }
@@ -467,6 +509,16 @@ std::uint32_t AudioRingResampler::Push(const std::int16_t* src, std::uint32_t fr
     }
     MarkInputMode(InputMode::Pcm, 1U);
     return WriteRing(src, frames);
+}
+
+std::uint32_t AudioRingResampler::PushFloat(const float* src, std::uint32_t frames)
+{
+    if (src == nullptr || frames == 0U)
+    {
+        return 0U;
+    }
+    MarkInputMode(InputMode::Pcm, 1U);
+    return WriteRingFloat(src, frames);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
@@ -754,15 +806,24 @@ AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float r
     return {left * m_cur_gain, right * m_cur_gain};
 }
 
-void AudioRingResampler::PrimeFilter(std::uint32_t w, std::uint32_t& r) noexcept
+AudioRingResampler::Frame AudioRingResampler::ReadRingFrame(std::uint32_t idx,
+                                                            bool float_mode) const noexcept
+{
+    const std::size_t ring_base = static_cast<std::size_t>(idx & kRingMask) * kChannels;
+    if (float_mode)
+    {
+        return {m_float_ring[ring_base], m_float_ring[ring_base + 1U]};
+    }
+    return {static_cast<float>(m_ring[ring_base]), static_cast<float>(m_ring[ring_base + 1U])};
+}
+
+void AudioRingResampler::PrimeFilter(std::uint32_t w, std::uint32_t& r, bool float_mode) noexcept
 {
     (void)w;
     for (std::size_t i = 0U; i < kResampleTaps; ++i)
     {
         const std::uint32_t idx = r + static_cast<std::uint32_t>(i);
-        const std::size_t ring_base = static_cast<std::size_t>(idx & kRingMask) * kChannels;
-        const Frame sample{static_cast<float>(m_ring[ring_base]),
-                           static_cast<float>(m_ring[ring_base + 1U])};
+        const Frame sample = ReadRingFrame(idx, float_mode);
         const std::size_t slot = idx & kResampleHistoryMask;
         m_hist[slot] = sample;
         if (slot < kResampleTaps)
@@ -1061,7 +1122,7 @@ double AudioRingResampler::PrepareCallback(std::uint32_t w, std::uint32_t& r, bo
 // NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
 AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w, std::uint32_t& r,
                                                                  bool paused, float target_gain,
-                                                                 double step)
+                                                                 double step, bool float_mode)
 {
     if (paused)
     {
@@ -1088,7 +1149,7 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
         }
         m_in_underrun = false;
         m_has_played = true;
-        PrimeFilter(w, r);
+        PrimeFilter(w, r, float_mode);
         StartCalibration();
         StartCrossfade();
     }
@@ -1102,7 +1163,7 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
         }
         m_in_underrun = false;
         m_has_played = true;
-        PrimeFilter(w, r);
+        PrimeFilter(w, r, float_mode);
         StartCalibration();
         StartCrossfade();
     }
@@ -1119,9 +1180,7 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
             EnterUnderrun(false);
             return NextUnderrunFrame(target_gain);
         }
-        const std::size_t ring_base = static_cast<std::size_t>(r & kRingMask) * kChannels;
-        const Frame sample{static_cast<float>(m_ring[ring_base]),
-                           static_cast<float>(m_ring[ring_base + 1U])};
+        const Frame sample = ReadRingFrame(r, float_mode);
         const std::size_t slot = r & kResampleHistoryMask;
         m_hist[slot] = sample;
         if (slot < kResampleTaps)
@@ -1171,13 +1230,15 @@ void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool p
         ReserveCallbackFrames(out_frames);
     }
     const std::uint32_t w = m_write_pos.load(std::memory_order_acquire);
+    const bool float_mode = m_float_mode.load(std::memory_order_acquire);
     std::uint32_t r = m_read_pos.load(std::memory_order_relaxed);
     ApplyPendingRequests(w, r);
     const double step = PrepareCallback(w, r, paused);
     for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
     {
         WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],
-                         NextResampledFrame(w, r, paused, target_gain, step));
+                         NextResampledFrame(w, r, paused, target_gain, step, float_mode),
+                         float_mode);
     }
     m_callback_frames_remaining -= out_frames;
     m_read_pos.store(r, std::memory_order_release);

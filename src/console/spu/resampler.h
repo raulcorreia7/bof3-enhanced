@@ -53,6 +53,7 @@ public:
     void ReserveCallbackFrames(std::uint32_t frames);
 
     std::uint32_t Push(const std::int16_t* src, std::uint32_t frames);
+    std::uint32_t PushFloat(const float* src, std::uint32_t frames);
     std::uint32_t PushDecimated(const std::int16_t* src, std::uint32_t frames, unsigned factor);
     std::uint32_t PushPitchShifted(const std::int16_t* src, std::uint32_t frames, double factor);
     std::uint32_t PushTimeStretched(const std::int16_t* src, std::uint32_t frames, double factor);
@@ -107,7 +108,9 @@ private:
     void MarkDiscontinuity(std::uint32_t position) noexcept;
     void LoadDiscontinuities() noexcept;
     std::uint32_t WriteRing(const std::int16_t* src, std::uint32_t frames);
-    void PrimeFilter(std::uint32_t w, std::uint32_t& r) noexcept;
+    std::uint32_t WriteRingFloat(const float* src, std::uint32_t frames);
+    [[nodiscard]] Frame ReadRingFrame(std::uint32_t idx, bool float_mode) const noexcept;
+    void PrimeFilter(std::uint32_t w, std::uint32_t& r, bool float_mode) noexcept;
     [[nodiscard]] Frame ComputeResampled(std::uint32_t pos, double frac) const noexcept;
     [[nodiscard]] float BoundaryGain(std::uint32_t pos, double frac, double step) noexcept;
     [[nodiscard]] Frame NextUnderrunFrame(float target_gain);
@@ -122,7 +125,7 @@ private:
     void StartCrossfade() noexcept;
     void EnterUnderrun(bool paused);
     [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
-                                           float target_gain, double step);
+                                           float target_gain, double step, bool float_mode);
     template <typename SampleT>
     void PullImpl(SampleT* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
@@ -163,6 +166,9 @@ private:
 
     std::vector<std::int16_t> m_ring =
         std::vector<std::int16_t>(static_cast<std::size_t>(kRingFrames) * kChannels, 0);
+    std::vector<float> m_float_ring =
+        std::vector<float>(static_cast<std::size_t>(kRingFrames) * kChannels, 0.0F);
+    std::atomic<bool> m_float_mode{false};
 
     // Consumer-side windowed-sinc interpolator state.
     std::vector<float> m_coeff = std::vector<float>(
