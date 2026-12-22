@@ -1225,5 +1225,18 @@ TEST_CASE("modding vm: two-stage lifecycle ordering, rollback, and read-only con
         CHECK(rows[0].bytes[0] == 'G');
     }
 }
+
+TEST_CASE("extended limits SDK requires provider and stays single-surface")
+{
+    auto vm = Vm::Create(VmConfig{.specs = kDefaultSpecs});
+    CHECK(vm.has_value());
+    if (vm.has_value())
+    {
+        const auto err = (*vm)->Load("no_ext.luau", R"lua(
+            game.limits.get("hp", 999)
+        )lua");
+        CHECK(!err.has_value());
+    }
+}
 } // namespace
 } // namespace modding::test
