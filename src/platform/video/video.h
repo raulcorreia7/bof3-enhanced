@@ -379,6 +379,7 @@ void SetMotionInterpolationMode(int mode);
 [[nodiscard]] bool MotionInterpolationEnabled() noexcept;
 [[nodiscard]] int MotionInterpolationModeValue() noexcept;
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
+[[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
 void SetGpuRebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous);

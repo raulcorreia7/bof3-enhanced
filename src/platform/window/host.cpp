@@ -1075,7 +1075,7 @@ bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool allow_idle_present, bool 
 {
     const bool idle_present_due = plan.idle_present && plan.present_interval_ns > 0 &&
                                   (next_present == SteadyTp{} || plan.sim_start >= next_present);
-    const bool idle_vsync = allow_idle_present && driver_vsync;
+    const bool idle_vsync = plan.idle_present && allow_idle_present && driver_vsync;
     if (plan.vblanks != 0U || idle_vsync || idle_present_due ||
         plan.clock_plan.time_to_next_tick_ns <= 0)
     {
@@ -1196,10 +1196,10 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
 void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                                 std::int64_t vblank_ns)
 {
-    out.present = true;
     out.present_interval_ns =
         ComputeHighHzPresentIntervalNs(allow_idle_present, driver_vsync, vblank_ns, m_display_hz);
     out.idle_present = out.present_interval_ns > 0;
+    out.present = out.idle_present || out.vblanks > 0U;
     out.slept =
         SleepIfIdleBeforeTick(out, allow_idle_present, driver_vsync, m_next_present_tp, vblank_ns);
 }
@@ -1385,7 +1385,7 @@ void UpdateMotionAlpha(const core::FrameClock& clock, int frame_limit, double di
                                      static_cast<double>(clock.VBlankDurationNs()))
                                   : 60.0;
     const bool high_hz_present =
-        !uncapped &&
+        !uncapped && plan.idle_present &&
         (plan.vblanks == 0U || (plan.driver_vsync && frame_limit == core::kFrameLimitFollowVsync &&
                                 display_hz > console_hz * 1.05));
     SetMotionInterpolationAlpha(high_hz_present ? static_cast<float>(plan.clock_plan.alpha) : 0.0F,

@@ -676,22 +676,22 @@ bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
         return false;
     }
     const float va = core::Clamp(motion.pending_alpha, 0.0F, 1.0F);
-    float raw = dt == 1U ? (kMidpointAlpha * va) : (kMidpointAlpha + (kMidpointAlpha * va));
-    constexpr float kSkipMinAlpha = 0.02F;
+    const float raw = dt == 1U ? (kMidpointAlpha * va) : (kMidpointAlpha + (kMidpointAlpha * va));
+    constexpr float kSkipMinAlpha = 0.005F;
     constexpr float kMaxAlpha = 0.99F;
     if (raw < kSkipMinAlpha)
     {
         return false;
     }
-    raw = std::min(raw, kMaxAlpha);
+    const float clamped = std::min(raw, kMaxAlpha);
     const bool has_frac = motion.fractional.valid &&
                           motion.fractional.tex_cache_gen == gpu.tex_cache.tex_scale_generation;
     constexpr float kMidEps = 0.05F;
-    if (!has_frac && std::fabs(raw - kMidpointAlpha) > kMidEps)
+    if (!has_frac && std::fabs(clamped - kMidpointAlpha) > kMidEps)
     {
         return false;
     }
-    out_alpha = has_frac ? raw : kMidpointAlpha;
+    out_alpha = has_frac ? clamped : kMidpointAlpha;
     return true;
 }
 
