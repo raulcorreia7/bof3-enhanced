@@ -19,9 +19,9 @@ namespace runtime
 
 namespace
 {
-constexpr int kMaxLearnRateMode = 3;
+constexpr int kMaxLearnRateMode = 4;
 constexpr int kMaxStealRateMode = 4;
-constexpr int kMaxEscapeRateMode = 2;
+constexpr int kMaxEscapeRateMode = 3;
 constexpr int kMaxMasterPenaltyMode = 2;
 constexpr int kMaxMasterLevelMode = 2;
 constexpr int kMaxPostBattleRecovery = 3;
@@ -78,6 +78,12 @@ runtime::CheatFrame CCheats::Frame() const noexcept
         .learn_rate_mode = m_settings.learn_rate_mode,
         .steal_rate_mode = m_settings.steal_rate_mode,
         .escape_rate_mode = m_settings.escape_rate_mode,
+        .learn_rate_percent = m_settings.learn_rate_percent,
+        .steal_rate_percent = m_settings.steal_rate_percent,
+        .escape_rate_percent = m_settings.escape_rate_percent,
+        .rng_mode = m_hardcore_locked ? 0 : m_rng_mode,
+        .scaling_curve = m_settings.scaling_curve,
+        .max_level = m_settings.max_level,
         .master_penalty_mode = m_settings.master_penalty_mode,
         .master_level_mode = m_settings.master_level_mode,
         .post_battle_recovery = m_settings.post_battle_recovery,
@@ -107,7 +113,6 @@ runtime::CheatFrame CCheats::Frame() const noexcept
         .master_learn_all = m_settings.master_learn_all,
         .free_skill_notes = m_settings.free_skill_notes,
         .uncapped_damage = m_settings.uncapped_damage,
-        .magic_int_boost = m_settings.magic_int_boost,
         .desert_compass = m_settings.desert_compass,
         .level_lock = static_cast<std::uint32_t>(m_settings.level_lock),
     };
@@ -159,6 +164,18 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
     out.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
     out.steal_rate_mode = core::Clamp(settings.steal_rate_mode, 0, kMaxStealRateMode);
     out.escape_rate_mode = core::Clamp(settings.escape_rate_mode, 0, kMaxEscapeRateMode);
+    out.learn_rate_percent =
+        core::Clamp(settings.learn_rate_percent, runtime::detail::kRatePercentMin,
+                    runtime::detail::kLearnRatePercentMax);
+    out.steal_rate_percent =
+        core::Clamp(settings.steal_rate_percent, runtime::detail::kRatePercentMin,
+                    runtime::detail::kStealRatePercentMax);
+    out.escape_rate_percent =
+        core::Clamp(settings.escape_rate_percent, runtime::detail::kRatePercentMin,
+                    runtime::detail::kEscapeRatePercentMax);
+    out.scaling_curve = core::Clamp(settings.scaling_curve, 0, runtime::detail::kMaxScaleCurve);
+    out.max_level = core::Clamp(settings.max_level, runtime::detail::kMaxLevelRetail,
+                                runtime::detail::kMaxLevelUnlocked);
     out.master_penalty_mode = core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
     out.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
     out.post_battle_recovery =
@@ -222,8 +239,8 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
     {
         m_apply(Frame());
     }
-    m_enabled =
-        !(m_settings == NeutralCheatSettings()) || m_restore_party_pending || m_max_zenny_pending;
+    m_enabled = !(m_settings == NeutralCheatSettings()) || m_rng_mode != 0 ||
+                m_restore_party_pending || m_max_zenny_pending;
 }
 
 void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
@@ -269,7 +286,7 @@ void CCheats::BeforeFrame()
             }
         }
     }
-    if (m_settings == NeutralCheatSettings())
+    if (m_settings == NeutralCheatSettings() && m_rng_mode == 0)
     {
         m_enabled = false;
     }
@@ -285,6 +302,9 @@ void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
 
 void CCheats::OnSettings(const runtime::Settings& settings)
 {
+    m_rng_mode = m_hardcore_locked ? 0
+                                   : core::Clamp(static_cast<int>(settings.rng_mode), 0,
+                                                 runtime::detail::kMaxRngMode);
     SetSettings(settings.cheats);
 }
 

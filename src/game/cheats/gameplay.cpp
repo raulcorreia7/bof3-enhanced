@@ -62,12 +62,19 @@ struct ManagedHookCap
     }
 };
 
-constexpr std::size_t kManagedCapCount = 3;
+constexpr std::size_t kCapDamage = 0;
+constexpr std::size_t kCapStat = 1;
+constexpr std::size_t kCapEnemyLevel = 2;
+constexpr std::size_t kCapHp = 3;
+constexpr std::size_t kCapAp = 4;
+constexpr std::size_t kManagedCapCount = 5;
 
 std::array<ManagedHookCap, kManagedCapCount> s_managed_caps = {{
     {"damage"},
     {"stat"},
     {"enemy_level"},
+    {"hp"},
+    {"ap"},
 }};
 
 RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
@@ -87,6 +94,12 @@ RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
         .learn_rate_mode = frame.learn_rate_mode,
         .steal_rate_mode = frame.steal_rate_mode,
         .escape_rate_mode = frame.escape_rate_mode,
+        .learn_rate_percent = frame.learn_rate_percent,
+        .steal_rate_percent = frame.steal_rate_percent,
+        .escape_rate_percent = frame.escape_rate_percent,
+        .rng_mode = frame.rng_mode,
+        .scaling_curve = frame.scaling_curve,
+        .max_level = frame.max_level,
         .master_penalty_mode = frame.master_penalty_mode,
         .master_level_mode = frame.master_level_mode,
         .post_battle_recovery = frame.post_battle_recovery,
@@ -113,7 +126,6 @@ RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
         .free_skill_notes = static_cast<std::uint8_t>(frame.free_skill_notes),
         .always_sort = static_cast<std::uint8_t>(frame.always_sort),
         .uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage),
-        .magic_int_boost = static_cast<std::uint8_t>(frame.magic_int_boost),
         .desert_compass = static_cast<std::uint8_t>(frame.desert_compass),
         .explicit_zeros = 1U,
         .level_lock = frame.level_lock,
@@ -122,11 +134,14 @@ RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
 
 void ApplyManagedCaps(const runtime::CheatFrame& frame)
 {
-    const bool lift_battle_caps =
-        frame.uncapped_damage || frame.monster_level_scaling > runtime::kAreaScalingOff;
-    s_managed_caps[0].Apply(frame.uncapped_damage, runtime::detail::kDamageCapUncapped);
-    s_managed_caps[1].Apply(lift_battle_caps, runtime::detail::kBattleStatCap);
-    s_managed_caps[2].Apply(lift_battle_caps, runtime::detail::kEnemyLevelCap);
+    const bool unlocked_levels = frame.max_level > runtime::detail::kMaxLevelRetail;
+    const bool lift_battle_caps = frame.uncapped_damage || unlocked_levels ||
+                                  frame.monster_level_scaling > runtime::kAreaScalingOff;
+    s_managed_caps[kCapDamage].Apply(frame.uncapped_damage, runtime::detail::kDamageCapUncapped);
+    s_managed_caps[kCapStat].Apply(lift_battle_caps, runtime::detail::kBattleStatCap);
+    s_managed_caps[kCapEnemyLevel].Apply(lift_battle_caps, runtime::detail::kEnemyLevelCap);
+    s_managed_caps[kCapHp].Apply(unlocked_levels, runtime::detail::kEnemyHpCap);
+    s_managed_caps[kCapAp].Apply(unlocked_levels, runtime::detail::kEnemyApCap);
 }
 
 void ApplyCheats(const runtime::CheatFrame& raw_frame)
@@ -148,14 +163,17 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     const RewardOptions options = BuildRewardOptions(frame);
     Rewards_SetLevelUpFn(&Char_ApplyLevelUps);
     Rewards_SetLevelUpNoteFn(&PartyEditorNoteLevelUp);
+    Rewards_SetExtendedLevelUpFn(&PartyEditorApplyExtendedLevelUps);
     Rewards_SetAutoSortFn(&AutoSortApply);
     Rewards_SetNextLevelExpFn(&PartyEditorNextLevelExp);
     Rewards_SetAbilityMagicFn(&AbilityIsOffensiveMagic);
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
+    const bool hook_level_up =
+        frame.level_lock != 0U || frame.max_level > runtime::detail::kMaxLevelRetail;
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(),
-                       frame.level_lock != 0U ? &Rewards_HandleLevelUpFunc : nullptr);
+                       hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
     PartyEditorDropRegrantedAbilities();
 }
 

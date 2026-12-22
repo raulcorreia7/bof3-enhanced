@@ -17,8 +17,10 @@ extern "C"
 #include "engine/party/item/item.h"
 }
 #include "formulas/calc.h"
+#include "formulas/game_canonical.h"
 #include "formulas/game_limits.h"
 #include "menu/save_data.h"
+#include "runtime/scaling_math.h"
 
 #include <algorithm>
 #include <cstring>
@@ -715,6 +717,93 @@ void PartyEditorWriteZenny(uint32_t amount)
 {
     const auto max_zenny = (uint32_t)GameLimitDefault(GAME_LIMIT_ZENNY);
     g_SaveData.zenny = amount > max_zenny ? max_zenny : amount;
+}
+
+static CalcRules ResolveExtendedLevelRules(int max_level, runtime::detail::ScaleCurve curve)
+{
+    constexpr int kSurgePostCapEffPct = 80;
+    constexpr int kRevampedPostCapEffPct = 65;
+    CalcRules rules{};
+    CalcRulesLoadPreset(&rules, CALC_PRESET_UNBOUNDED);
+    rules.levels.max_level =
+        std::clamp(max_level, runtime::detail::kMaxLevelRetail, runtime::detail::kMaxLevelUnlocked);
+    if (curve != runtime::detail::ScaleCurve::Classic)
+    {
+        rules.levels.post_cap_efficiency_pct = curve == runtime::detail::ScaleCurve::Surge
+                                                   ? kSurgePostCapEffPct
+                                                   : kRevampedPostCapEffPct;
+    }
+    return rules;
+}
+
+static int ComputeTargetLevelForExp(const CalcOps* ops, const CalcRules& rules, int char_id,
+                                    uint64_t current_exp, runtime::detail::ScaleCurve curve)
+{
+    const int capped_max = rules.levels.max_level;
+    const int vanilla_rows = GameCanonicalCountsGet()->growth_level_count;
+    uint64_t required = 0U;
+    int new_level = 1;
+    while (new_level < capped_max)
+    {
+        uint32_t step_exp = CalcLevelUpExp(ops, &rules, char_id, new_level);
+        if (new_level >= vanilla_rows && curve != runtime::detail::ScaleCurve::Classic)
+        {
+            step_exp = runtime::detail::EvalPostTableExp(
+                new_level, vanilla_rows, rules.levels.past_table_exp_base,
+                rules.levels.past_table_exp_step, rules.levels.exp_ceiling, curve);
+        }
+        required += step_exp;
+        if (current_exp < required)
+        {
+            break;
+        }
+        ++new_level;
+    }
+    return new_level;
+}
+
+void PartyEditorApplyExtendedLevelUps(int char_id, int max_level, int scaling_curve)
+{
+    if (char_id < 0 || char_id >= LEVEL_GROWTH_CHARACTER_COUNT)
+    {
+        return;
+    }
+    const auto curve = static_cast<runtime::detail::ScaleCurve>(
+        std::clamp(scaling_curve, 0, runtime::detail::kMaxScaleCurve));
+    const CalcRules rules = ResolveExtendedLevelRules(max_level, curve);
+    const CalcOps* ops = CalcDefaultOps();
+    Character* c = &g_SaveData.characters[char_id];
+    const int current_level = static_cast<int>(c->level);
+    if (current_level <= 0 || current_level >= rules.levels.max_level)
+    {
+        return;
+    }
+    const int new_level = ComputeTargetLevelForExp(ops, rules, char_id, c->exp, curve);
+    if (new_level <= current_level)
+    {
+        return;
+    }
+    BaseStats stats{.hp = static_cast<int>(c->base.max_hp),
+                    .ap = static_cast<int>(c->base.max_ap),
+                    .power = static_cast<int>(c->base.power),
+                    .defense = static_cast<int>(c->base.defense),
+                    .agility = static_cast<int>(c->base.agility),
+                    .intel = static_cast<int>(c->base.intelligence)};
+    for (int lvl = current_level; lvl < new_level; ++lvl)
+    {
+        PartyEditorNoteLevelUp(char_id);
+        CalcLevelGains row{};
+        CalcLevelUpGains(ops, &rules, char_id, lvl, &row);
+        const bool with_master =
+            c->master_id < MASTER_COUNT && std::cmp_greater_equal(lvl, c->master_level);
+        AccumulateLevelUpGains(stats, row, c, with_master);
+        EnsureNaturalAbility(char_id, row.ability);
+        EnsureNaturalAbility(char_id, row.extra_ability);
+    }
+    c->level = static_cast<u8>(new_level);
+    StoreCappedBaseStats(c, ops, &rules, stats);
+    Char_RebuildStats(c);
+    SyncActivePartyMirror(char_id);
 }
 
 uint32_t PartyEditorNextLevelExp(int index)
