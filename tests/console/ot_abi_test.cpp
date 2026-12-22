@@ -135,7 +135,7 @@ void ReplayOrderingTable(MemoryArenas& source, const OT_TYPE* original)
 
     MemoryArenas target;
     auto* previous = SetActiveArenas(&target);
-    constexpr auto kOwner = ArenaId::GfxPrim;
+    constexpr auto kOwner = ArenaID::GfxPrim;
     constexpr auto kIndex = static_cast<std::size_t>(kOwner);
     constexpr auto kBase = kArenaTable[kIndex].ps1_base;
     const auto queued = target.Reference(kOwner, kBase, sizeof(OT_TYPE));
@@ -153,7 +153,7 @@ void ReplayOrderingTable(MemoryArenas& source, const OT_TYPE* original)
         DrawOTag(&ot[3]);
     }
     CHECK(s_gp0_words == expected);
-    CHECK(!HasGpuTagHostFallback());
+    CHECK(!HasGPUTagHostFallback());
     const auto& stats = target.Diagnostics();
     CHECK(stats.high_water_bytes[kIndex] == kExtent);
     CHECK(stats.stale_references == 1U);
@@ -169,12 +169,12 @@ TEST_CASE("ot_abi: arena ordering table uses guest addresses")
     Console& console = *console_owner;
     Console* prev = SetActiveConsole(&console);
 
-    const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaId::GfxPrim);
+    const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaID::GfxPrim);
     auto* ot = reinterpret_cast<OT_TYPE*>(prim_arena.data());
     auto* quad = reinterpret_cast<POLY_FT4*>(prim_arena.data() + 0x100U);
     auto* tile = reinterpret_cast<TILE*>(prim_arena.data() + 0x200U);
 
-    ClearGpuTagHostFallback();
+    ClearGPUTagHostFallback();
     ClearOTagR(ot, 4);
     CHECK(isendprim(&ot[0]));
     CHECK(getaddr(&ot[1]) == 0x80020000ULL);
@@ -356,7 +356,7 @@ TEST_CASE("ot_abi: four-byte aligned GPU packets")
     Console& console = *console_owner;
     Console* prev = SetActiveConsole(&console);
 
-    const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaId::GfxPrim);
+    const std::span<std::uint8_t> prim_arena = console.arenas.Region(ArenaID::GfxPrim);
     auto* ot = reinterpret_cast<OT_TYPE*>(prim_arena.data() + 0x04U);
     auto* quad = reinterpret_cast<POLY_FT4*>(prim_arena.data() + 0x104U);
     auto* twin = reinterpret_cast<DR_TWIN*>(prim_arena.data() + 0x204U);

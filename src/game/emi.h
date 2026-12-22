@@ -12,13 +12,13 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 class OverlayRegistry;
 struct ProgramImage;
 }
 
-namespace game
+namespace bof3
 {
 
 struct EmiLoaderBindings
@@ -35,7 +35,7 @@ struct EmiLoaderBindings
 class EmiLoader
 {
 public:
-    bool Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
+    bool Install(runtime::OverlayRegistry& registry, psx::IDiscSource& disc,
                  const EmiLoaderBindings& bindings);
     void ResetPending();
     int OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
@@ -48,12 +48,12 @@ private:
     void SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
                               std::uint32_t bytes_left);
 
-    machine::OverlayRegistry* m_registry = nullptr;
+    runtime::OverlayRegistry* m_registry = nullptr;
     EmiLoaderBindings m_bindings{};
-    const machine::ProgramImage* m_entry_image = nullptr;
+    const runtime::ProgramImage* m_entry_image = nullptr;
 };
 
-bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool InstallEmiLoader(runtime::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings);
 void ResetEmiPending();
 

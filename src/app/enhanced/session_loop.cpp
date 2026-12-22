@@ -50,7 +50,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -68,12 +68,12 @@ int EffectiveMotionMode(const Session& app) noexcept
     return app.settings.motion_interpolation;
 }
 
-bool DumpVram(const Session& app, const VBlankAnchor& at)
+bool DumpVRAM(const Session& app, const VBlankAnchor& at)
 {
     int width = 0;
     int height = 0;
     const std::string file = core::FormatAnchorPath(app.options.dump_path, at);
-    if (frontend::SaveVramPpm(file, &width, &height))
+    if (platform::SaveVRAMPpm(file, &width, &height))
     {
         core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, file);
         return true;
@@ -82,7 +82,7 @@ bool DumpVram(const Session& app, const VBlankAnchor& at)
     return false;
 }
 
-void DumpDueVram(Session& app, std::int64_t vblank)
+void DumpDueVRAM(Session& app, std::int64_t vblank)
 {
     const std::vector<VBlankAnchor>& dumps = app.options.dump_at;
     app.dumped.resize(dumps.size(), false);
@@ -92,7 +92,7 @@ void DumpDueVram(Session& app, std::int64_t vblank)
         if (!app.dumped[i] && base && vblank >= *base + dumps[i].offset)
         {
             app.dumped[i] = true;
-            app.dump_failed = !DumpVram(app, dumps[i]) || app.dump_failed;
+            app.dump_failed = !DumpVRAM(app, dumps[i]) || app.dump_failed;
         }
     }
     if (!dumps.empty() && std::ranges::all_of(app.dumped, [](bool done) { return done; }))
@@ -102,7 +102,7 @@ void DumpDueVram(Session& app, std::int64_t vblank)
     }
 }
 
-machine::Pads SoakInput(Session& app)
+runtime::Pads SoakInput(Session& app)
 {
     constexpr std::uint32_t kHoldMask = 0x0FU;
     constexpr unsigned kXorshiftA = 13U;
@@ -117,10 +117,10 @@ machine::Pads SoakInput(Session& app)
         x ^= x >> kXorshiftB;
         x ^= x << kXorshiftC;
         app.soak_buttons = static_cast<std::uint16_t>(x >> kUpperWordShift);
-        if ((app.soak_buttons & (psx::PadBit::kSelect | psx::PadBit::kStart)) ==
-            (psx::PadBit::kSelect | psx::PadBit::kStart))
+        if ((app.soak_buttons & (psx::detail::kSelect | psx::detail::kStart)) ==
+            (psx::detail::kSelect | psx::detail::kStart))
         {
-            app.soak_buttons &= static_cast<std::uint16_t>(~psx::PadBit::kSelect);
+            app.soak_buttons &= static_cast<std::uint16_t>(~psx::detail::kSelect);
         }
         app.soak_hold = static_cast<int>(x & kHoldMask);
     }
@@ -133,13 +133,13 @@ std::optional<std::int64_t> LookupObserverEventVBlank(std::string_view event, co
     return observer != nullptr ? observer->EventVBlank(event) : std::nullopt;
 }
 
-machine::Pads ScriptInput(const Session& app)
+runtime::Pads ScriptInput(const Session& app)
 {
     return {.port1 = SampleInputScript(app.script, app.vsyncs, &LookupObserverEventVBlank,
                                        &app.observer, app.game->gameplay.read_party_pos)};
 }
 
-machine::Pads ResolveScriptOrSoakPads(Session& app, const machine::Pads& fallback)
+runtime::Pads ResolveScriptOrSoakPads(Session& app, const runtime::Pads& fallback)
 {
     if (app.options.soak_seed != 0)
     {
@@ -157,8 +157,8 @@ machine::Pads ResolveScriptOrSoakPads(Session& app, const machine::Pads& fallbac
     return fallback;
 }
 
-bool ReadyToRestoreStartSnapshot(const machine::StartSnapshot& pending,
-                                 const machine::Machine& machine, bool suspend, bool crash_backup)
+bool ReadyToRestoreStartSnapshot(const runtime::StartSnapshot& pending,
+                                 const runtime::Machine& machine, bool suspend, bool crash_backup)
 {
     if (pending.sites)
     {
@@ -188,7 +188,7 @@ constexpr std::string_view kResumeHint =
     "Return to the game mode where the state was saved. For field slots, enter gameplay "
     "first, then use Play > Save States.";
 
-bool SnapshotCallersMismatch(const machine::Machine& machine, const machine::StartSnapshot& pending)
+bool SnapshotCallersMismatch(const runtime::Machine& machine, const runtime::StartSnapshot& pending)
 {
     return pending.sites && machine.CanSnapshot() && !machine.CanResume(pending);
 }
@@ -210,7 +210,7 @@ void FinishSuspendRestore(Session& app, psx::SnapshotError result, std::string_v
     }
 }
 
-void NotifyStartSnapshotRestored(Session& app, machine::Machine& machine)
+void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
 {
     SyncRestoredRng(machine, &app.settings, app.options.vanilla);
     app.live_audio.Flush();
@@ -222,8 +222,8 @@ void NotifyStartSnapshotRestored(Session& app, machine::Machine& machine)
     }
 }
 
-void ApplyStartSnapshot(Session& app, machine::Machine& machine,
-                        const machine::StartSnapshot& pending, bool suspend)
+void ApplyStartSnapshot(Session& app, runtime::Machine& machine,
+                        const runtime::StartSnapshot& pending, bool suspend)
 {
     const bool mismatch = SnapshotCallersMismatch(machine, pending);
     const auto result =
@@ -260,7 +260,7 @@ void ApplyStartSnapshot(Session& app, machine::Machine& machine,
     }
 }
 
-void MaybeApplyStartSnapshotAndSimSetup(Session& app, machine::Machine& machine)
+void MaybeApplyStartSnapshotAndSimSetup(Session& app, runtime::Machine& machine)
 {
     const bool suspend = app.options.load_snapshot.empty();
     // Event-relative scripts need their boot history. Absolute recordings can jump directly.
@@ -287,7 +287,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, machine::Machine& machine)
     }
 }
 
-bool CaptureMachineSnapshot(const machine::Machine& machine, SnapshotFileWriter& writer,
+bool CaptureMachineSnapshot(const runtime::Machine& machine, SnapshotFileWriter& writer,
                             const std::filesystem::path& path, DiskWorker* worker)
 {
     if (path.empty())
@@ -306,8 +306,8 @@ bool CaptureMachineSnapshot(const machine::Machine& machine, SnapshotFileWriter&
     return writer.Commit(path, worker, view);
 }
 
-void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machine,
-                                     const machine::VBlankStep& step)
+void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machine,
+                                     const runtime::VBlankStep& step)
 {
     if (!step.presented || !machine.CanSnapshot() || app.start_snapshot)
     {
@@ -338,17 +338,17 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const machine::Machine& machi
     }
 }
 
-void RecordVBlankDigest(Session& app, const machine::Machine& machine,
-                        const machine::VBlankStep& step)
+void RecordVBlankDigest(Session& app, const runtime::Machine& machine,
+                        const runtime::VBlankStep& step)
 {
-    if (frontend::DigestLogger* digest = app.digest_log.Logger();
+    if (platform::DigestLogger* digest = app.digest_log.Logger();
         digest != nullptr && digest->IsOpen())
     {
         digest->RecordVBlank(step.vsync, machine.Audio());
     }
 }
 
-void ObserveVBlank(Session& app, const machine::Machine& machine, const machine::VBlankStep& step)
+void ObserveVBlank(Session& app, const runtime::Machine& machine, const runtime::VBlankStep& step)
 {
     const auto vblank = static_cast<std::int64_t>(step.vsync);
     if (const auto& pending = app.start_snapshot; pending && !app.options.load_snapshot.empty() &&
@@ -378,7 +378,7 @@ void ObserveVBlank(Session& app, const machine::Machine& machine, const machine:
         }
     }
     app.observer.OnVBlank(vblank, machine.Frame().display_on);
-    DumpDueVram(app, vblank);
+    DumpDueVRAM(app, vblank);
 }
 
 unsigned TurboSpeed(const Session& app)
@@ -395,13 +395,13 @@ unsigned TurboSpeed(const Session& app)
 namespace
 {
 
-machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
+runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const runtime::Pads& pads)
 {
     CORE_ZONE_SCOPED_N("Session::RunGameStep");
     StepSessionScripts(app, pads.port1);
     SyncSessionAssistPolicy(app);
     ApplyGameFixes(app);
-    machine::Pads effective_pads = pads;
+    runtime::Pads effective_pads = pads;
     effective_pads.port1 = ApplySessionScriptInputs(app, pads.port1);
     const auto step = machine.RunVBlank(effective_pads);
     if (step.running)
@@ -410,11 +410,11 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
         for (const auto& toast : app.achievements.TakePendingToasts())
         {
             std::string_view style = "info";
-            if (toast.kind == achievements::ToastKind::Success)
+            if (toast.kind == runtime::ToastKind::Success)
             {
                 style = "success";
             }
-            else if (toast.kind == achievements::ToastKind::Error)
+            else if (toast.kind == runtime::ToastKind::Error)
             {
                 style = "error";
             }
@@ -425,7 +425,7 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
     return step;
 }
 
-void UpdateSnapshotTimeline(Session& app, machine::Machine& machine, machine::VBlankStep& step)
+void UpdateSnapshotTimeline(Session& app, runtime::Machine& machine, runtime::VBlankStep& step)
 {
     // A restore replaces the state for step.vsync. Standalone sim setup still belongs
     // in the digest of the step that applies it.
@@ -446,7 +446,7 @@ void UpdateSnapshotTimeline(Session& app, machine::Machine& machine, machine::VB
     }
 }
 
-void TraceVBlankEvent(const Session& app, const machine::VBlankStep& step, double audio_factor,
+void TraceVBlankEvent(const Session& app, const runtime::VBlankStep& step, double audio_factor,
                       std::int64_t step_ns)
 {
     constexpr double kNsPerMicrosecond = 1000.0;
@@ -488,10 +488,10 @@ void TraceTickBegin(unsigned vblanks, double audio_factor)
 
 void PushAsyncAudio(std::span<const std::int16_t> pcm, double factor, void* user)
 {
-    static_cast<frontend::AudioOut*>(user)->PushVBlank(pcm, factor);
+    static_cast<platform::AudioOut*>(user)->PushVBlank(pcm, factor);
 }
 
-bool ConfigureAsyncSpu(Session& app, machine::Machine& machine, double audio_factor)
+bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, double audio_factor)
 {
     const bool use_async = !app.audio_out.IsOpen() && (app.digest_log.Logger() == nullptr ||
                                                        !app.digest_log.Logger()->IsOpen());
@@ -506,12 +506,12 @@ bool ConfigureAsyncSpu(Session& app, machine::Machine& machine, double audio_fac
     return use_async;
 }
 
-void FinishStepAudio(Session& app, machine::Machine& machine, machine::VBlankStep& step,
+void FinishStepAudio(Session& app, runtime::Machine& machine, runtime::VBlankStep& step,
                      bool use_async_spu, double audio_factor, float step_us)
 {
     if (!use_async_spu)
     {
-        app.live_audio.SetStepStats(step_us, psx::ActiveSpuVoices());
+        app.live_audio.SetStepStats(step_us, psx::ActiveSPUVoices());
         if (step.running)
         {
             const std::span<const std::int16_t> pcm = machine.Audio();
@@ -527,8 +527,8 @@ void FinishStepAudio(Session& app, machine::Machine& machine, machine::VBlankSte
     }
 }
 
-machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
-                                  const machine::Pads& pads, double audio_factor)
+runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
+                                  const runtime::Pads& pads, double audio_factor)
 {
     if (std::ranges::binary_search(app.script.card_saves,
                                    static_cast<std::int64_t>(machine.VSync())) &&
@@ -544,10 +544,10 @@ machine::VBlankStep StepOneVBlank(Session& app, machine::Machine& machine,
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
     }
-    const bool use_async_spu = ConfigureAsyncSpu(app, machine, audio_factor);
+    const bool use_async_spu = ConfigureAsyncSPU(app, machine, audio_factor);
     constexpr float kNsPerUs = 1000.0F;
     const auto step_t0 = std::chrono::steady_clock::now();
-    machine::VBlankStep step = RunGameStep(app, machine, pads);
+    runtime::VBlankStep step = RunGameStep(app, machine, pads);
     const auto step_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                              std::chrono::steady_clock::now() - step_t0)
                              .count();
@@ -609,10 +609,10 @@ bool IsFastForwardUncapped(const Session& app)
            (app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped());
 }
 
-FrameSample CaptureFrameSample(const Session& app, const frontend::PacedTickTiming& timing,
+FrameSample CaptureFrameSample(const Session& app, const platform::PacedTickTiming& timing,
                                unsigned vblanks, unsigned audio_factor)
 {
-    const frontend::FrameVideoStats vs = frontend::GetFrameVideoStats();
+    const platform::FrameVideoStats vs = platform::GetFrameVideoStats();
     const psx::AudioStats as = app.live_audio.Stats();
     const auto gpu_ms = timing.presented ? static_cast<float>(vs.draw_time_ms) : 0.0F;
     return FrameSample{
@@ -658,7 +658,7 @@ struct TickPacingPolicy
 TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboPlan& loading_turbo)
 {
     const bool explicit_uncapped = app.options.unthrottled || IsFastForwardUncapped(app) ||
-                                   app.settings.vsync_mode == frontend::kVsyncLimitless;
+                                   app.settings.vsync_mode == platform::kVsyncLimitless;
     const unsigned ff_speed = FastForwardSpeed(app);
     if (explicit_uncapped)
     {
@@ -698,32 +698,32 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
 class IHost
 {
 public:
-    IHost(frontend::IHostVideo& video, bool is_pal, std::chrono::steady_clock::time_point started)
+    IHost(platform::IHostVideo& video, bool is_pal, std::chrono::steady_clock::time_point started)
         : m_video(video), m_started(started), m_loop(is_pal)
     {
     }
 
     virtual ~IHost() = default;
 
-    [[nodiscard]] virtual bool ShouldQuit() const { return frontend::QuitRequested(); }
+    [[nodiscard]] virtual bool ShouldQuit() const { return platform::QuitRequested(); }
 
     virtual bool HandlePaused(Session& /*app*/) { return false; }
 
     virtual unsigned PlanTicks(Session& app, bool& should_sleep) = 0;
     [[nodiscard]] virtual double AudioDecimation() const = 0;
-    virtual machine::Pads PollInput(Session& app) = 0;
+    virtual runtime::Pads PollInput(Session& app) = 0;
 
-    virtual void AfterStep(const machine::VBlankStep& /*step*/) {}
+    virtual void AfterStep(const runtime::VBlankStep& /*step*/) {}
 
     virtual FrameSample Present(Session& app, unsigned vblanks,
-                                const machine::VBlankStep& step) = 0;
-    virtual void AfterTick(Session& app, const machine::VBlankStep& step, unsigned vblanks,
+                                const runtime::VBlankStep& step) = 0;
+    virtual void AfterTick(Session& app, const runtime::VBlankStep& step, unsigned vblanks,
                            const FrameSample& sample) = 0;
 
 protected:
     FrameSample PresentWithTiming(Session& app, unsigned vblanks, bool uncapped, bool presented)
     {
-        const frontend::PacedTickTiming timing =
+        const platform::PacedTickTiming timing =
             m_loop.EndTick(m_video, m_plan, uncapped, presented);
         return CaptureFrameSample(app, timing, vblanks,
                                   static_cast<unsigned>(std::lround(AudioDecimation())));
@@ -731,17 +731,17 @@ protected:
 
     void LogReadyIfFirst(bool presented) { LogFirstFrame(m_first_frame, presented, m_started); }
 
-    frontend::IHostVideo& m_video;
+    platform::IHostVideo& m_video;
     std::chrono::steady_clock::time_point m_started;
-    frontend::PacedLoop m_loop;
-    frontend::PacedPlan m_plan{};
+    platform::PacedLoop m_loop;
+    platform::PacedPlan m_plan{};
     bool m_first_frame = true;
 };
 
 class CWindowHost final : public IHost
 {
 public:
-    CWindowHost(frontend::IHostVideo& video, bool is_pal,
+    CWindowHost(platform::IHostVideo& video, bool is_pal,
                 std::chrono::steady_clock::time_point started)
         : IHost(video, is_pal, started)
     {
@@ -751,14 +751,14 @@ public:
     {
         if (m_ff_vsync_overridden)
         {
-            frontend::SetVsyncMode(m_saved_vsync_mode);
+            platform::SetVsyncMode(m_saved_vsync_mode);
         }
     }
 
     [[nodiscard]] bool ShouldQuit() const override
     {
-        frontend::PollHostEvents();
-        return frontend::QuitRequested();
+        platform::PollHostEvents();
+        return platform::QuitRequested();
     }
 
     bool HandlePaused(Session& app) override
@@ -776,9 +776,9 @@ public:
                 m_was_paused = false;
                 m_loop.ResetClock();
                 const int motion_mode = EffectiveMotionMode(app);
-                frontend::SetMotionInterpolationAlpha(0.0F);
+                platform::SetMotionInterpolationAlpha(0.0F);
                 psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
-                frontend::SetMotionInterpolationMode(motion_mode);
+                platform::SetMotionInterpolationMode(motion_mode);
             }
             return false;
         }
@@ -809,7 +809,7 @@ public:
 
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
-        const std::uint64_t input_source_ns = frontend::TakePendingInputTimestampNs();
+        const std::uint64_t input_source_ns = platform::TakePendingInputTimestampNs();
         if (input_source_ns != 0U)
         {
             if (m_pending_interaction != 0U)
@@ -844,7 +844,7 @@ public:
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
-        frontend::SetMotionInterpolationMode(motion_mode);
+        platform::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
         m_plan = m_loop.BeginTick(m_pacing.speed, m_pacing.uncapped_sim, true);
         m_plan.input_done = input_done;
@@ -857,17 +857,17 @@ public:
         return m_plan.vblanks;
     }
 
-    machine::Pads PollInput(Session& app) override
+    runtime::Pads PollInput(Session& app) override
     {
-        machine::Pads pads{};
+        runtime::Pads pads{};
         if (app.options.soak_seed != 0 || !app.options.input_script.empty())
         {
-            pads = ResolveScriptOrSoakPads(app, machine::Pads{.port1 = m_router.game_pad});
+            pads = ResolveScriptOrSoakPads(app, runtime::Pads{.port1 = m_router.game_pad});
         }
         else
         {
             m_latched_port1 = static_cast<std::uint16_t>(m_latched_port1 | m_router.game_pad);
-            pads = machine::Pads{.port1 = m_latched_port1};
+            pads = runtime::Pads{.port1 = m_latched_port1};
         }
         if (m_pending_interaction != 0U)
         {
@@ -876,7 +876,7 @@ public:
         return pads;
     }
 
-    void AfterStep(const machine::VBlankStep& step) override
+    void AfterStep(const runtime::VBlankStep& step) override
     {
         if (m_pending_interaction != 0U)
         {
@@ -885,7 +885,7 @@ public:
         m_latched_port1 = step.presented ? 0U : m_latched_port1;
     }
 
-    FrameSample Present(Session& app, unsigned vblanks, const machine::VBlankStep& step) override
+    FrameSample Present(Session& app, unsigned vblanks, const runtime::VBlankStep& step) override
     {
         if (m_loading_turbo.active && m_loading_turbo.skip_present)
         {
@@ -915,7 +915,7 @@ public:
         return sample;
     }
 
-    void AfterTick(Session& app, const machine::VBlankStep& step, unsigned vblanks,
+    void AfterTick(Session& app, const runtime::VBlankStep& step, unsigned vblanks,
                    const FrameSample& sample) override
     {
         if (vblanks > 0U)
@@ -976,7 +976,7 @@ private:
         m_last_plan_tp = now;
         m_has_plan_time = true;
         const auto max_factor =
-            static_cast<double>(std::min(speed, frontend::PacedLoop::kMaxBatchVBlanks));
+            static_cast<double>(std::min(speed, platform::PacedLoop::kMaxBatchVBlanks));
         if (!m_audio_ema_valid || speed != m_audio_speed)
         {
             m_audio_factor = max_factor;
@@ -1009,7 +1009,7 @@ private:
             {
                 m_saved_vsync_mode = app.settings.vsync_mode;
             }
-            frontend::SetVsyncMode(frontend::kVsyncLimitless);
+            platform::SetVsyncMode(platform::kVsyncLimitless);
             m_ff_vsync_overridden = true;
             return;
         }
@@ -1018,7 +1018,7 @@ private:
             return;
         }
         m_ff_vsync_overridden = false;
-        frontend::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
+        platform::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
     }
 
     LoadingTurboController m_loading_controller;
@@ -1035,14 +1035,14 @@ private:
     unsigned m_audio_speed = kNoAudioSpeed;
     std::chrono::steady_clock::time_point m_last_plan_tp{};
     bool m_has_plan_time = false;
-    int m_saved_vsync_mode = frontend::kVsyncOff;
+    int m_saved_vsync_mode = platform::kVsyncOff;
     core::InteractionToken m_pending_interaction = 0U;
 };
 
 class CHeadlessHost final : public IHost
 {
 public:
-    CHeadlessHost(frontend::IHostVideo& video, std::chrono::steady_clock::time_point started)
+    CHeadlessHost(platform::IHostVideo& video, std::chrono::steady_clock::time_point started)
         : IHost(video, false, started)
     {
     }
@@ -1057,15 +1057,15 @@ public:
 
     [[nodiscard]] double AudioDecimation() const override { return kSilentAudioFactor; }
 
-    machine::Pads PollInput(Session& app) override { return ResolveScriptOrSoakPads(app, m_pads); }
+    runtime::Pads PollInput(Session& app) override { return ResolveScriptOrSoakPads(app, m_pads); }
 
     FrameSample Present(Session& app, unsigned vblanks,
-                        const machine::VBlankStep& /*step*/) override
+                        const runtime::VBlankStep& /*step*/) override
     {
         return PresentWithTiming(app, vblanks, true, true);
     }
 
-    void AfterTick(Session& app, const machine::VBlankStep& step, unsigned /*vblanks*/,
+    void AfterTick(Session& app, const runtime::VBlankStep& step, unsigned /*vblanks*/,
                    const FrameSample& sample) override
     {
         app.vsyncs = static_cast<std::int64_t>(step.vsync);
@@ -1078,7 +1078,7 @@ public:
     }
 
 private:
-    machine::Pads m_pads{};
+    runtime::Pads m_pads{};
     unsigned m_turbo = 1U;
 };
 
@@ -1118,7 +1118,7 @@ public:
         }
         core::Metrics& metrics = core::Metrics::Instance();
         metrics.BeginFrame();
-        machine::VBlankStep step{
+        runtime::VBlankStep step{
             .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
             .frame = m_app.frame,
             .presented = false,
@@ -1142,7 +1142,7 @@ private:
         m_app.frame = m_app.machine->FrameCount();
     }
 
-    bool RunTickSteps(machine::VBlankStep& step, unsigned vblanks)
+    bool RunTickSteps(runtime::VBlankStep& step, unsigned vblanks)
     {
         if (vblanks > 0U)
         {
@@ -1160,9 +1160,9 @@ private:
         return true;
     }
 
-    machine::Pads PollStepInput()
+    runtime::Pads PollStepInput()
     {
-        machine::Pads step_pads = m_host.PollInput(m_app);
+        runtime::Pads step_pads = m_host.PollInput(m_app);
         const bool live_input = m_app.options.input_script.empty() && m_app.options.soak_seed == 0;
         if (live_input && !m_app.options.vanilla)
         {
@@ -1176,11 +1176,11 @@ private:
             m_turbo_confirm.Apply(step_pads.port1,
                                   !SessionAssistsLocked(m_app) && live_input &&
                                       Windowed(m_app.options) && m_app.settings.turbo_confirm,
-                                  m_app.frame, psx::PadBit::kCross);
+                                  m_app.frame, psx::detail::kCross);
         return step_pads;
     }
 
-    bool StepVBlanks(unsigned vblanks, machine::VBlankStep& step)
+    bool StepVBlanks(unsigned vblanks, runtime::VBlankStep& step)
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
         bool any_presented = false;
@@ -1242,7 +1242,7 @@ void ApplyGameFixes(const Session& app)
     }
 }
 
-void RunGameLoop(Session& app, frontend::IHostVideo& video,
+void RunGameLoop(Session& app, platform::IHostVideo& video,
                  std::chrono::steady_clock::time_point started)
 {
     if (Windowed(app.options))

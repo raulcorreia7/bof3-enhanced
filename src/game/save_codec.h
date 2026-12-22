@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace game
+namespace bof3
 {
 
 inline constexpr std::uint32_t kPayloadOffset = 0x200U;
@@ -16,6 +16,6 @@ inline constexpr std::uint32_t kChecksumOffset = 0x270U;
 [[nodiscard]] bool VerifySaveChecksum(std::span<const std::uint8_t> block);
 void UpdateSaveChecksum(std::span<std::uint8_t> block);
 
-[[nodiscard]] const machine::ISaveSlotCodec& SaveSlotCodec() noexcept;
+[[nodiscard]] const runtime::ISaveSlotCodec& SaveSlotCodec() noexcept;
 
 }

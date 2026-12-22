@@ -38,7 +38,7 @@
   #include <unistd.h>
 #endif
 
-namespace engine::test
+namespace runtime::test
 {
 namespace
 {
@@ -678,15 +678,15 @@ TEST_CASE("flight_replay: envelope round trip and integrity check")
     CHECK(LoadFlightBundle(path, loaded, &err));
     CHECK(loaded == recorder.Bundle());
 
-    std::string tampered = SerializeFlightBundleToml(recorder.Bundle());
+    std::string tampered = SerializeFlightBundleTOML(recorder.Bundle());
     const std::size_t pos = tampered.find("SLUS-00422");
     CHECK(pos != std::string::npos);
     tampered.replace(pos, 10U, "SLUS-99999");
     FlightBundle bad{};
-    CHECK(!ParseFlightBundleToml(tampered, bad, err));
+    CHECK(!ParseFlightBundleTOML(tampered, bad, err));
     CHECK(err.find("integrity") != std::string::npos);
 
-    CHECK(!ParseFlightBundleToml("schema = 99\n", bad, err));
+    CHECK(!ParseFlightBundleTOML("schema = 99\n", bad, err));
     CHECK(err.find("schema") != std::string::npos);
 
     std::error_code ec;
@@ -698,7 +698,7 @@ TEST_CASE("flight_replay: settings snapshot captures and reapplies")
     Settings src{};
     src.cheats.no_random_encounters = true;
     src.cheats.fast_run = true;
-    src.rng_mode = machine::RngMode::Modern;
+    src.rng_mode = runtime::RngMode::Modern;
     src.internal_res = 3U;
 
     const auto snap = CaptureSettingsSnapshot(src);
@@ -712,7 +712,7 @@ TEST_CASE("flight_replay: settings snapshot captures and reapplies")
     ApplySettingsSnapshot(snap, dst, &errors);
     CHECK(dst.cheats.no_random_encounters);
     CHECK(dst.cheats.fast_run);
-    CHECK(dst.rng_mode == machine::RngMode::Modern);
+    CHECK(dst.rng_mode == runtime::RngMode::Modern);
     CHECK(dst.internal_res == 3U);
 }
 
@@ -782,8 +782,8 @@ TEST_CASE("flight_replay: compatibility mismatch diagnostics")
         return std::ranges::any_of(report.mismatches,
                                    [kind](const FlightMismatch& m) { return m.kind == kind; });
     };
-    CHECK(has_kind(FlightMismatchKind::GameAbiVersion));
-    CHECK(has_kind(FlightMismatchKind::DiscSha256));
+    CHECK(has_kind(FlightMismatchKind::GameABIVersion));
+    CHECK(has_kind(FlightMismatchKind::DiscSHA256));
     CHECK(has_kind(FlightMismatchKind::ActiveProfile));
     CHECK(has_kind(FlightMismatchKind::ModOrder));
     CHECK(has_kind(FlightMismatchKind::SettingValue));
@@ -817,13 +817,13 @@ TEST_CASE("flight_replay: first-frame desync detection by domain")
     CHECK(replayer.State() == ReplayState::Diverged);
     CHECK(replayer.DesyncReport().diverged);
     CHECK(replayer.DesyncReport().frame == 20U);
-    CHECK(replayer.DesyncReport().domain == FlightHashDomain::Vram);
+    CHECK(replayer.DesyncReport().domain == FlightHashDomain::VRAM);
     CHECK(replayer.DesyncReport().expected_hash == 500U);
     CHECK(replayer.DesyncReport().actual_hash == 999U);
     // Later checkpoint mismatches preserve the first desync frame and domain.
     CHECK(!replayer.VerifyCheckpoint(30U, 1U, 2U, 3U));
     CHECK(replayer.DesyncReport().frame == 20U);
-    CHECK(replayer.DesyncReport().domain == FlightHashDomain::Vram);
+    CHECK(replayer.DesyncReport().domain == FlightHashDomain::VRAM);
 
     FlightSession rng_replayer;
     CHECK(rng_replayer.BeginReplay(recorder.Bundle(), env));
@@ -857,7 +857,7 @@ TEST_CASE("flight_replay: redacts secrets tokens usernames and paths")
     recorder.RecordSettingChange(4U, "password", "hunter2");
     CHECK(recorder.FinishRecording());
 
-    const std::string toml = SerializeFlightBundleToml(recorder.Bundle());
+    const std::string toml = SerializeFlightBundleTOML(recorder.Bundle());
     for (const std::string_view secret :
          {"ghp_superSecretToken123", "sk-live-secret", "alice", "/home/alice",
           "/opt/private/disc.cue", "mysecretvalue", "hunter2"})
@@ -868,7 +868,7 @@ TEST_CASE("flight_replay: redacts secrets tokens usernames and paths")
 
     FlightBundle parsed{};
     std::string parse_err;
-    CHECK(ParseFlightBundleToml(toml, parsed, parse_err));
+    CHECK(ParseFlightBundleTOML(toml, parsed, parse_err));
     CHECK(parsed.envelope.initial_settings.at("cheats.no_random_encounters") == "true");
     CHECK(parsed.envelope.initial_settings.at("auth.token") == "<REDACTED>");
     CHECK(parsed.envelope.initial_settings.at("local.save_dir") == "<PATH>");

@@ -34,7 +34,7 @@ class Layer3BAcronymCodemodTest(unittest.TestCase):
             "ActiveGpu": "ActiveGPU",
             "kCpuHz": "kCPUHz",
             "SetCpuFeatures": "SetCPUFeatures",
-            "SpuVoice": "SPUVoice",
+            "SpuChannel": "SPUChannel",
             "GlobalSpu": "GlobalSPU",
             "HudScene": "HUDScene",
             "DrawHudBox": "DrawHUDBox",

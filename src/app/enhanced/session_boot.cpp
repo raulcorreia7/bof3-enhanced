@@ -66,14 +66,14 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 struct LoggedRngState
 {
-    const machine::Machine* machine = nullptr;
-    machine::RngMode mode = machine::RngMode::Original;
+    const runtime::Machine* machine = nullptr;
+    runtime::RngMode mode = runtime::RngMode::Original;
 };
 
 LoggedRngState s_logged_rng{};
@@ -83,17 +83,17 @@ void SyncEffectiveMotion(const Session& app) noexcept
     const bool blocked = app.options.vanilla || app.achievements.Hardcore();
     const int mode = blocked ? 0 : app.settings.motion_interpolation;
     psx::SetPrecision(app.settings.precise_geometry, mode > 0);
-    frontend::SetMotionInterpolationMode(mode);
+    platform::SetMotionInterpolationMode(mode);
 }
 
-std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const machine::Game& game)
+std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& game)
 {
     const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
     return res.ok ? std::string{} : WrongDiscSentence(res.found_serial, game, res.reason);
 }
 
 std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
-                                             const machine::Game& game, std::string& problem)
+                                             const runtime::Game& game, std::string& problem)
 {
     const std::array one = {path};
     auto disc = psx::LocateDisc(one, game.boot_exe, game.catalog);
@@ -169,7 +169,7 @@ void ConfigureLogging(const Session& app, const std::filesystem::path& exe_dir,
 std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
                                                      const std::filesystem::path& exe_dir,
                                                      const std::filesystem::path& settings_dir,
-                                                     const machine::Game& game,
+                                                     const runtime::Game& game,
                                                      std::string& problem)
 {
     std::error_code cwd_error;
@@ -223,7 +223,7 @@ Settings VanillaSettings()
     return settings;
 }
 
-std::filesystem::path WritableSettingsFile(const Options& options, const machine::Game& game,
+std::filesystem::path WritableSettingsFile(const Options& options, const runtime::Game& game,
                                            const std::filesystem::path& settings_path,
                                            const std::filesystem::path& preferred_dir)
 {
@@ -263,7 +263,7 @@ void ApplyRuntimeCliHints(Session& app)
 {
     if (app.options.offscreen)
     {
-        frontend::PreferOffscreenVideo();
+        platform::PreferOffscreenVideo();
     }
     if (app.options.dev_mode)
     {
@@ -271,7 +271,7 @@ void ApplyRuntimeCliHints(Session& app)
     }
 }
 
-void OnSessionImagesChanged(const machine::OverlayRegistry& registry, void* user)
+void OnSessionImagesChanged(const runtime::OverlayRegistry& registry, void* user)
 {
     if (auto* app = static_cast<Session*>(user); app != nullptr)
     {
@@ -303,14 +303,14 @@ void SyncMemCardSelection(Session& app)
     }
 }
 
-machine::Machine* ResetMachineForOverlay(Session& app, psx::IDiscSource& disc,
-                                         frontend::IHostVideo& video)
+runtime::Machine* ResetMachineForOverlay(Session& app, psx::IDiscSource& disc,
+                                         platform::IHostVideo& video)
 {
     return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr;
 }
 
-machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
-                                         frontend::IHostVideo& video)
+runtime::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
+                                         platform::IHostVideo& video)
 {
     if (!CreateOrResetMachine(app, disc, video))
     {
@@ -320,12 +320,12 @@ machine::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
     return app.machine.get();
 }
 
-const char* RngModeLogName(machine::RngMode mode)
+const char* RngModeLogName(runtime::RngMode mode)
 {
-    return mode == machine::RngMode::Modern ? "modern" : "original";
+    return mode == runtime::RngMode::Modern ? "modern" : "original";
 }
 
-void LogRngModeIfChanged(const machine::Machine* machine, machine::RngMode mode)
+void LogRngModeIfChanged(const runtime::Machine* machine, runtime::RngMode mode)
 {
     if (s_logged_rng.machine != machine || s_logged_rng.mode != mode)
     {
@@ -469,7 +469,7 @@ void ApplySessionRules(const Session& app)
     const bool locked = SessionAssistsLocked(app);
     if (app.machine)
     {
-        const machine::RngMode mode = locked ? machine::RngMode::Original : app.settings.rng_mode;
+        const runtime::RngMode mode = locked ? runtime::RngMode::Original : app.settings.rng_mode;
         app.machine->SetRngMode(mode);
         const bool strict_replay =
             !app.options.input_script.empty() || !app.options.record_input.empty();
@@ -491,9 +491,9 @@ void ApplySessionRules(const Session& app)
 namespace
 {
 
-achievements::ProbeConfig BuildAchievementsConfig(const Session& app)
+runtime::ProbeConfig BuildAchievementsConfig(const Session& app)
 {
-    achievements::ProbeConfig cfg{};
+    runtime::ProbeConfig cfg{};
     cfg.enabled = !app.options.vanilla && app.settings.achievements_enabled;
     cfg.hardcore = cfg.enabled && app.settings.achievements_hardcore;
     cfg.notifications = app.settings.achievements_notifications;
@@ -530,7 +530,7 @@ void OnOverlaySettingsChanged(Session& app)
 
 bool SaveSuspendNow(Session& app)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         return false;
     }
@@ -602,9 +602,9 @@ ReloadOutcome ReloadLocalesTarget(Session& app)
 
 ReloadOutcome ReloadTexturesTarget(Session& app)
 {
-    frontend::ReloadRenderOverrides();
+    platform::ReloadRenderOverrides();
 #ifdef ENGINE_TEXTURE_PACK
-    frontend::SetTextureModPacks(SessionTexturePackPaths(app));
+    platform::SetTextureModPacks(SessionTexturePackPaths(app));
 #else
     (void)app;
 #endif
@@ -616,20 +616,20 @@ ReloadOutcome ReloadShadersTarget(Session& app)
     const std::filesystem::path dir = ResolveShaderOverrideDir(app);
     if (!dir.empty())
     {
-        frontend::SetShaderOverrideDirectory(dir);
+        platform::SetShaderOverrideDirectory(dir);
     }
-    const frontend::ShaderReloadResult res = frontend::ReloadShaders();
+    const platform::ShaderReloadResult res = platform::ReloadShaders();
     if (!res.ok)
     {
         return {false, res.error.empty() ? "shader reload failed" : res.error};
     }
     return {true, std::format("reloaded {} shader override(s) (gen {})", res.reloaded_count,
-                              frontend::ShaderReloadGeneration())};
+                              platform::ShaderReloadGeneration())};
 }
 
-void UpdateModuleInfoFromSlot(const machine::GameModuleSlot& slot)
+void UpdateModuleInfoFromSlot(const runtime::GameModuleSlot& slot)
 {
-    const machine::LoadedGameModule* active = slot.Active();
+    const runtime::LoadedGameModule* active = slot.Active();
     if (active == nullptr)
     {
         return;
@@ -637,17 +637,17 @@ void UpdateModuleInfoFromSlot(const machine::GameModuleSlot& slot)
     auto copy_cstr = [](const char* text) -> std::string
     { return text != nullptr ? std::string(text) : std::string{}; };
     SetActiveGameModuleInfo(RuntimeModuleInfo{
-        .id = copy_cstr(active->ModuleId()),
+        .id = copy_cstr(active->ModuleID()),
         .version = copy_cstr(active->ModuleVersion()),
         .git_commit = copy_cstr(active->ModuleGitCommit()),
         .git_commit_full = copy_cstr(active->ModuleGitCommitFull()),
         .decomp_git_commit = copy_cstr(active->DecompGitCommit()),
         .decomp_git_commit_full = copy_cstr(active->DecompGitCommitFull()),
-        .abi_version = active->AbiVersion(),
-        .edition = std::string(machine::GameModuleEditionName(active->Edition())),
+        .abi_version = active->ABIVersion(),
+        .edition = std::string(runtime::GameModuleEditionName(active->Edition())),
         .path = slot.SourcePath().string(),
     });
-    machine::Machine::SetResidentImagePath(active->Path());
+    runtime::Machine::SetResidentImagePath(active->Path());
 }
 
 bool CanReloadGameModule(const Session& app, std::string& reason)
@@ -692,7 +692,7 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         return {false, reason.empty() ? "failed to load game module candidate" : reason};
     }
     app.disk_worker.Flush();
-    psx::DrainSpuWorker();
+    psx::DrainSPUWorker();
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
     ResetSessionScripts(app);
@@ -730,7 +730,7 @@ void RegisterHotReloadWatches(Session& app)
     const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
     if (!shader_dir.empty())
     {
-        frontend::SetShaderOverrideDirectory(shader_dir);
+        platform::SetShaderOverrideDirectory(shader_dir);
         (void)app.hot_reload.WatchDirectory(ReloadCategory::Shaders, "shaders", shader_dir,
                                             {".spv", ".glsl"}, false, kFastDebounceMs);
     }
@@ -831,7 +831,7 @@ void PopulateInspectorEntities(const Session& app, InspectorSnapshot& out)
     out.entities.reserve(static_cast<std::size_t>(std::max(0, count)));
     for (int i = 0; i < count; ++i)
     {
-        machine::DevRoomActor actor{};
+        runtime::DevRoomActor actor{};
         if (!app.game->dev_room.actor(i, actor))
         {
             continue;
@@ -858,10 +858,10 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
                            ? std::to_string(app.game_module_slot->Generation())
                            : "static"});
     session_sec.fields.push_back(
-        {"shader_gen", std::to_string(frontend::ShaderReloadGeneration())});
+        {"shader_gen", std::to_string(platform::ShaderReloadGeneration())});
     if (app.game != nullptr && app.game->dev_room.diagnostics != nullptr)
     {
-        machine::DevRoomDiagnostics diag{};
+        runtime::DevRoomDiagnostics diag{};
         if (app.game->dev_room.diagnostics(diag))
         {
             session_sec.fields.push_back({"area", std::to_string(diag.area)});
@@ -877,7 +877,7 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
     return snap;
 }
 
-OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
+OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.active_disc = &disc;
     app.active_video = &video;
@@ -894,9 +894,9 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .disk_worker = &app.disk_worker,
         .crash_reporter = [&app]() -> CCrashReporter* { return app.flight.Reporter(); },
         .localization = &app.localization,
-        .reset_machine = [&app, &disc, &video]() -> machine::Machine*
+        .reset_machine = [&app, &disc, &video]() -> runtime::Machine*
         { return ResetMachineForOverlay(app, disc, video); },
-        .reset_to_title = [&app, &disc, &video]() -> machine::Machine*
+        .reset_to_title = [&app, &disc, &video]() -> runtime::Machine*
         { return ResetToTitleForOverlay(app, disc, video); },
         .open_card_save = [&app]() { return OpenCardSave(app); },
         .save_suspend = [&app]() { return SaveSuspendNow(app); },
@@ -904,7 +904,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
         .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
         .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
-        .push_feedback = [&app](const machine::FeedbackEvent& event)
+        .push_feedback = [&app](const runtime::FeedbackEvent& event)
         { (void)app.feedback.TriggerEvent(event); },
         .settings_file = app.settings_file,
         .launch_overrides = &app.launch_overrides,
@@ -930,7 +930,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
     return config;
 }
 
-void PrefetchHotVfsAssets(Session& app)
+void PrefetchHotVFSAssets(Session& app)
 {
     if (!app.asset_cache || !app.asset_vfs ||
         !PerfRuntimePolicy::Resolve(app.options, app.settings).asset_cache)
@@ -958,10 +958,10 @@ void PrefetchHotVfsAssets(Session& app)
     }
 }
 
-void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
+void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.disk_worker.Start();
-    PrefetchHotVfsAssets(app);
+    PrefetchHotVFSAssets(app);
     if (!app.save_dir.empty())
     {
         app.async_card_store.Configure(app.save_dir, &app.disk_worker);
@@ -982,7 +982,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, frontend::IHo
         (void)app.live_audio.Open();
     }
     // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
-    if (!frontend::SoftwareRendering())
+    if (!platform::SoftwareRendering())
     {
         app.overlay.Install(MakeOverlayConfig(app, disc, video));
     }
@@ -998,7 +998,7 @@ void HoldHangWatch(Session& app, bool held) noexcept
 
 bool PromptResumeBeforeCrash()
 {
-    return frontend::ShowHostConfirmation(
+    return platform::ShowHostConfirmation(
         "Recover Session",
         "The previous session ended unexpectedly. Resume from the last automatic backup?",
         "Resume before crash", "Start fresh");
@@ -1009,7 +1009,7 @@ std::filesystem::path ResolveCrashRoot(const Session& app);
 bool CanPromptCrashRecovery(const Options& options) noexcept
 {
     return options.load_snapshot.empty() && Windowed(options) && !options.offscreen &&
-           !frontend::IsHeadlessMode() && !frontend::IsWindowlessVideoDriver();
+           !platform::IsHeadlessMode() && !platform::IsWindowlessVideoDriver();
 }
 
 std::filesystem::path WriteCrashRecoveryZip(const Session& app,
@@ -1062,7 +1062,7 @@ bool HasExistingFile(const std::filesystem::path& path) noexcept
 
 void MaybePromptAndRestoreCrashBackup(Session& app)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         return;
     }
@@ -1107,7 +1107,7 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
 
 void BeginCrashBackupSession(Session& app)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         return;
     }
@@ -1115,7 +1115,7 @@ void BeginCrashBackupSession(Session& app)
     if (app.crash_backup.MarkerUnwritable())
     {
         HoldHangWatch(app, true);
-        frontend::ShowHostWarningDialog(
+        platform::ShowHostWarningDialog(
             "Automatic Backups", std::format("Automatic backups are off: can't write to {}.",
                                              app.crash_backup.MarkerPath().parent_path().string()));
         HoldHangWatch(app, false);
@@ -1125,12 +1125,12 @@ void BeginCrashBackupSession(Session& app)
 
 void ApplyVideoFilters(const VideoFilterState& state)
 {
-    frontend::SetTextureFilter(state.texture_filter);
-    frontend::SetTexturePolicy(state.texture_policy);
-    frontend::SetOutputFilter(state.output_filter);
-    frontend::SetPostAaMode(state.post_aa_mode);
-    frontend::SetDisplayEffect(state.display_effect);
-    frontend::SetSceneLighting(state.radiance_cascades, state.soft_shadows,
+    platform::SetTextureFilter(state.texture_filter);
+    platform::SetTexturePolicy(state.texture_policy);
+    platform::SetOutputFilter(state.output_filter);
+    platform::SetPostAaMode(state.post_aa_mode);
+    platform::SetDisplayEffect(state.display_effect);
+    platform::SetSceneLighting(state.radiance_cascades, state.soft_shadows,
                                {
                                    .light_intensity = state.light_intensity,
                                    .light_reach = state.light_reach,
@@ -1139,7 +1139,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
                                    .rim_lighting = state.rim_lighting,
                                    .light_shafts = state.light_shafts,
                                });
-    frontend::SetFieldEffects({
+    platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
         .environment_light = state.environment_light,
         .water_effects = state.water_effects,
@@ -1150,32 +1150,32 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .mist = state.mist,
         .scene_detail = state.scene_detail,
     });
-    frontend::SetPresentLinearFilter(state.linear_filter);
-    frontend::SetAntiAliasMode(state.aa_mode);
-    frontend::SetDitherMode(state.dither_mode);
-    frontend::SetColor24Bit(state.color_24bit);
-    frontend::SetChromaSmoothing(state.chroma_smooth);
+    platform::SetPresentLinearFilter(state.linear_filter);
+    platform::SetAntiAliasMode(state.aa_mode);
+    platform::SetDitherMode(state.dither_mode);
+    platform::SetColor24Bit(state.color_24bit);
+    platform::SetChromaSmoothing(state.chroma_smooth);
 }
 
 void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
-    frontend::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
-    frontend::SetBattleOcclusionReveal(
+    platform::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
+    platform::SetBattleOcclusionReveal(
         app.options.vanilla
-            ? frontend::BattleOcclusionMode::Off
-            : static_cast<frontend::BattleOcclusionMode>(app.settings.battle_occlusion_reveal));
+            ? platform::BattleOcclusionMode::Off
+            : static_cast<platform::BattleOcclusionMode>(app.settings.battle_occlusion_reveal));
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
-                                 frontend::SetAspectMode(aspect_mode);
-                                 frontend::SetWidescreenMode(
+                                 platform::SetAspectMode(aspect_mode);
+                                 platform::SetWidescreenMode(
                                      extra_cols, extra_cols == CWidescreenFeature::kExtraColsAuto);
                              });
     app.video_filters.BindApply(&ApplyVideoFilters);
     app.texture_scale.BindApply(+[](int scale, int algo)
                                 {
-                                    frontend::SetTextureScaleAlgo(algo);
-                                    frontend::SetTextureScale(scale);
+                                    platform::SetTextureScaleAlgo(algo);
+                                    platform::SetTextureScale(scale);
                                 });
     app.audio_filters.BindApply(
         +[](void* user, bool low_pass, int character, const std::string& device)
@@ -1184,12 +1184,12 @@ void BindVideoAudioFeatureCallbacks(Session& app)
             {
                 audio->SetLowPassEnabled(low_pass);
                 audio->SetCharacter(character);
-                psx::DrainSpuWorker();
+                psx::DrainSPUWorker();
                 audio->SetDeviceName(device);
             }
         },
         &app.live_audio);
-    frontend::SetGpuRebuildCallback(
+    platform::SetGPURebuildCallback(
         +[](void* user) noexcept
         {
             if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
@@ -1217,13 +1217,13 @@ void BindFeatureCallbacks(Session& app)
     app.feedback.Bind(
         &app.feedback_sink, feedback_allowed ? app.game->gameplay.set_feedback_enabled : nullptr,
         feedback_allowed ? app.game->gameplay.poll_feedback : nullptr,
-        feedback_allowed ? app.game->gameplay.reset_feedback : nullptr, &frontend::IsWindowFocused);
+        feedback_allowed ? app.game->gameplay.reset_feedback : nullptr, &platform::IsWindowFocused);
     app.feedback.SetAllowed(feedback_allowed);
     BindVideoAudioFeatureCallbacks(app);
     if (app.game != nullptr)
     {
         app.battle_ff.ConfigurePrefixes(app.game->battle_image_prefix, app.game->boss_image_prefix);
-        if constexpr (engine::kSaveStatesEnabled)
+        if constexpr (runtime::kSaveStatesEnabled)
         {
             app.auto_save_area.Configure(app.data_dir, app.game->area_image_prefix);
         }
@@ -1334,7 +1334,7 @@ std::filesystem::path ResolveBackupDir(const Session& app)
 
 bool InitialSnapshotRequested(const Options& options) noexcept
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         return !options.load_snapshot.empty();
     }
@@ -1347,7 +1347,7 @@ bool PrepareInitialSnapshot(Session& app)
     {
         return true;
     }
-    const bool suspend = engine::kSaveStatesEnabled && app.options.load_snapshot.empty();
+    const bool suspend = runtime::kSaveStatesEnabled && app.options.load_snapshot.empty();
     if (suspend && (!Windowed(app.options) || !app.settings.suspend_on_quit))
     {
         return true;
@@ -1419,7 +1419,7 @@ void CDigestLogFeature::Enable()
     }
     if (!m_logger)
     {
-        m_logger = std::make_unique<frontend::DigestLogger>();
+        m_logger = std::make_unique<platform::DigestLogger>();
     }
     if (!m_logger->IsOpen() && !m_logger->Open(m_path))
     {
@@ -1474,7 +1474,7 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
-static void LoadLaunchSettings(Session& app, const machine::Game& game,
+static void LoadLaunchSettings(Session& app, const runtime::Game& game,
                                const std::filesystem::path& exe_dir,
                                const std::filesystem::path& settings_dir)
 {
@@ -1488,7 +1488,7 @@ static void LoadLaunchSettings(Session& app, const machine::Game& game,
         app.options.vanilla ? VanillaSettings() : ReadLaunchSettings(app.options, settings_path);
     if (app.first_run_defaults)
     {
-        const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+        const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
         ApplyHardwareDefaultSettings(app.settings, {.logical_cpus = hw.logical_cpus,
                                                     .system_ram_mib = hw.system_ram_mib,
                                                     .software_renderer = false,
@@ -1520,14 +1520,14 @@ static void LoadLaunchSettings(Session& app, const machine::Game& game,
                                              settings_dir.empty() ? exe_dir : settings_dir);
 }
 
-void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const machine::Game& game,
+void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const runtime::Game& game,
                      std::unique_ptr<psx::IDiscSource>& disc)
 {
     if (app.options.vanilla)
     {
         return;
     }
-    const auto android_ctx = frontend::GetAndroidPlatformContext();
+    const auto android_ctx = platform::GetAndroidPlatformContext();
     AssetSource::SetAndroidInitContext(
         {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
 
@@ -1550,7 +1550,7 @@ void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const m
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
         if (perf.asset_cache)
         {
-            const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+            const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
             app.asset_cache = std::make_shared<BoundedByteLruCache>(
                 AssetCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
             vfs->SetCache(app.asset_cache);
@@ -1562,7 +1562,7 @@ void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const m
 
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
-    const machine::Game& game = *app.game;
+    const runtime::Game& game = *app.game;
     const std::filesystem::path exe_dir = ExecutableDir();
     LoadLaunchSettings(app, game, exe_dir, settings_dir);
     std::string problem;
@@ -1597,14 +1597,14 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     {
         return nullptr;
     }
-    app.disc_sha256 = ComputeDiscIdentitySha256(*disc, game.boot_exe);
+    app.disc_sha256 = ComputeDiscIdentitySHA256(*disc, game.boot_exe);
     app.achievements.Configure(BuildAchievementsConfig(app));
 #ifdef BOF3_HAS_HTTP
-    app.achievements.SetHttpPost(
-        [](const achievements::Request& req) -> achievements::Response
+    app.achievements.SetHTTPPost(
+        [](const runtime::Request& req) -> runtime::Response
         {
             const auto res =
-                platform::net::HttpPost(req.url, req.post_data, req.content_type, req.user_agent);
+                platform::net::HTTPPost(req.url, req.post_data, req.content_type, req.user_agent);
             return {.status = res.status, .body = res.body};
         });
 #endif
@@ -1665,7 +1665,7 @@ bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
         .record_input_out = app.options.record_input,
         .replay_rules = rules,
         .backup_state_path = backup_path,
-        .image_id = machine::Machine::ResidentImageId(),
+        .image_id = runtime::Machine::ResidentImageID(),
         .source_kind = source_kind,
         .asset_fingerprint = source_kind == "mixed" ? "unknown" : "",
         .hang_timeout_seconds = app.options.hang_timeout,
@@ -1679,7 +1679,7 @@ bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
     return app.features.Start(app.flight);
 }
 
-bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
+bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
@@ -1696,7 +1696,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostV
     {
         app.game->dev_room.set_enabled(app.settings.developer_mode && !SessionAssistsLocked(app));
     }
-    app.machine = machine::Machine::Create(disc, *app.game, video);
+    app.machine = runtime::Machine::Create(disc, *app.game, video);
     if (!app.machine)
     {
         return false;
@@ -1722,7 +1722,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostV
     return true;
 }
 
-void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
+void ReportMissingBodies(const runtime::OverlayRegistry& overlays, bool list)
 {
     const auto missing = overlays.MissingBodies();
     if (missing.empty())
@@ -1730,7 +1730,7 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
         return;
     }
     std::size_t total = 0;
-    for (const machine::ProgramImage& image : overlays.All())
+    for (const runtime::ProgramImage& image : overlays.All())
     {
         total += image.functions.size();
     }
@@ -1739,7 +1739,7 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
                      missing.size(), total);
     if (list)
     {
-        for (const machine::ImageFunction* f : missing)
+        for (const runtime::ImageFunction* f : missing)
         {
             core::Log::Info("game", "no native body for \"{}\" at 0x{:08X}", f->name, f->address);
         }
@@ -1749,13 +1749,13 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list)
 // The machine was created before platform init chose the software renderer.
 static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
 {
-    if (!frontend::SoftwareRendering())
+    if (!platform::SoftwareRendering())
     {
         return true;
     }
     if (app.first_run_defaults && !app.options.vanilla)
     {
-        const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
+        const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
         ApplyHardwareDefaultSettings(app.settings, {.logical_cpus = hw.logical_cpus,
                                                     .system_ram_mib = hw.system_ram_mib,
                                                     .software_renderer = true,
@@ -1763,11 +1763,11 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
         (void)ApplyCliSettingOverrides(app.options, app.settings);
         app.launch_overrides.launch = app.settings;
     }
-    if (!CreateOrResetMachine(app, disc, frontend::HostVideo()))
+    if (!CreateOrResetMachine(app, disc, platform::HostVideo()))
     {
         return false;
     }
-    frontend::ShowHostWarningDialog(
+    platform::ShowHostWarningDialog(
         "Software rendering",
         "Vulkan is unavailable or BOF3_RENDERER=software is set, so this session uses software "
         "rendering. The settings menu and overlay, widescreen, upscaling, video filters and frame "
@@ -1779,7 +1779,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
 
 static bool PrepareHost(Session& app, psx::IDiscSource& disc)
 {
-    if (!frontend::InitHostPlatform() || !AdoptHostRenderer(app, disc))
+    if (!platform::InitHostPlatform() || !AdoptHostRenderer(app, disc))
     {
         return false;
     }
@@ -1788,22 +1788,22 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
 
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
 {
-    frontend::RegisterPostFilters();
-    frontend::RegisterTextureUpscaler();
+    platform::RegisterPostFilters();
+    platform::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
     if (app.options.internal_res_given)
     {
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
-    frontend::SetHeadlessMode(!Windowed(app.options));
+    platform::SetHeadlessMode(!Windowed(app.options));
     ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
     SyncEffectiveMotion(app);
     app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
                                   app.settings.mute_output);
-    frontend::SetWindowTitle(std::string(app.game->title).c_str());
+    platform::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {
-        frontend::SetVsyncMode(frontend::kVsyncLimitless);
+        platform::SetVsyncMode(platform::kVsyncLimitless);
     }
     if (!PrepareHost(app, disc) || !EnableRunFeatures(app))
     {
@@ -1811,7 +1811,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     }
     if (Windowed(app.options))
     {
-        InstallWindowedServices(app, disc, frontend::HostVideo());
+        InstallWindowedServices(app, disc, platform::HostVideo());
         SyncEffectiveMotion(app);
     }
     if (!OpenTelemetryOutputs(app))
@@ -1820,10 +1820,10 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     }
     BeginCrashBackupSession(app);
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
-    const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
-    frontend::SetTextureScaleCacheBudgetBytes(
+    const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
+    platform::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
-    frontend::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    platform::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
     return true;
 }
@@ -1855,7 +1855,7 @@ bool PrepareInitialSimOptions(Session& app)
 
 std::string SetupFailureMessage(std::string_view command)
 {
-    const std::string_view init_err = frontend::LastHostInitError();
+    const std::string_view init_err = platform::LastHostInitError();
     if (!init_err.empty())
     {
         return std::string(init_err);
@@ -1907,7 +1907,7 @@ void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_
         restart_required ? "Couldn't resume from the automatic backup. Please restart the game."
                          : "Couldn't resume from the automatic backup. Starting fresh.";
     HoldHangWatch(app, true);
-    frontend::ShowHostWarningDialog("Recover Session", message);
+    platform::ShowHostWarningDialog("Recover Session", message);
     HoldHangWatch(app, false);
 }
 
@@ -1919,13 +1919,13 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
         return;
     }
     const CheatSettings cheats = app.cheats.Settings();
-    machine::RngMode rng_mode = machine::RngMode::Original;
+    runtime::RngMode rng_mode = runtime::RngMode::Original;
     if (!app.options.vanilla)
     {
         rng_mode = app.machine ? app.machine->GetRngMode() : app.settings.rng_mode;
     }
     reporter->SetRuntimeSettings(CrashRuntimeSettings{
-        .internal_res = frontend::GetInternalResolution(),
+        .internal_res = platform::GetInternalResolution(),
         .fast_cd_load = psx::IsFastCdLoadEnabled(),
         .vanilla = app.options.vanilla,
         .unthrottled = app.options.unthrottled,

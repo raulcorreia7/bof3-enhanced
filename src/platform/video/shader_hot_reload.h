@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
 
 inline constexpr std::uint32_t kSpirvMagic = 0x07230203U;

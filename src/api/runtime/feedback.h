@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace machine
+namespace runtime
 {
 
 enum class FeedbackCategory : std::uint8_t
@@ -28,7 +28,7 @@ inline constexpr std::uint32_t kFeedbackMaskAll = kFeedbackMaskCombat | kFeedbac
                                                   kFeedbackMaskMinigame | kFeedbackMaskMenuUI |
                                                   kFeedbackMaskMod;
 
-inline constexpr std::uint16_t kFeedbackEventAbiVersion = 2U;
+inline constexpr std::uint16_t kFeedbackEventABIVersion = 2U;
 
 enum class FeedbackAbilityCategory : std::uint8_t
 {
@@ -54,7 +54,7 @@ enum class FeedbackSurfaceType : std::uint8_t
     Snow = 7,
 };
 
-enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
+enum class FeedbackCueID : std::uint16_t // NOLINT(performance-enum-size)
 {
     // Core field/battle cues
     SpellCast = 0,
@@ -112,22 +112,22 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
     FairyNews,
 
     // Menu / UI / Common SE
-    UiCursorMove,
-    UiCursorTab,
-    UiPanelOpen,
-    UiConfirm,
-    UiPrimaryConfirm,
-    UiTitleConfirm,
-    UiCancel,
-    UiError,
-    UiEquip,
-    UiSave,
-    UiLoad,
-    UiItemUse,
-    UiSkillLearn,
-    UiMasterEnroll,
-    UiMasterQuit,
-    UiSort,
+    UICursorMove,
+    UICursorTab,
+    UIPanelOpen,
+    UIConfirm,
+    UIPrimaryConfirm,
+    UITitleConfirm,
+    UICancel,
+    UIError,
+    UIEquip,
+    UISave,
+    UILoad,
+    UIItemUse,
+    UISkillLearn,
+    UIMasterEnroll,
+    UIMasterQuit,
+    UISort,
 
     // Rich combat, field, and minigame cues (ABI v2)
     ParryBlock,
@@ -171,11 +171,11 @@ constexpr std::uint8_t MakeFeedbackStyle(FeedbackFlavor flavor, std::uint8_t fla
 
 struct FeedbackEvent
 {
-    FeedbackCueId cue = FeedbackCueId::SpellCast;
+    FeedbackCueID cue = FeedbackCueID::SpellCast;
     FeedbackCategory category = FeedbackCategory::Combat;
     std::uint8_t style = 0U;
     float intensity = 1.0F;
-    std::uint16_t abi_version = kFeedbackEventAbiVersion;
+    std::uint16_t abi_version = kFeedbackEventABIVersion;
     std::uint16_t spell_id = 0U;
     std::uint16_t element_mask = 0U;
     FeedbackAbilityCategory ability_category = FeedbackAbilityCategory::Unknown;

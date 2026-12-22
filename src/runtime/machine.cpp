@@ -41,7 +41,7 @@
 #include <utility>
 #include <vector>
 
-namespace machine
+namespace runtime
 {
 namespace
 {
@@ -111,7 +111,7 @@ constexpr std::uint64_t kResidentRelocVersion = 3U;
 constexpr std::uint64_t kRelocPtrMagic = 0xB0F30000ULL;
 constexpr unsigned kRelocPtrShift = 32U;
 constexpr std::uint64_t kRelocGuestMask = 0xFFFFFFFFULL;
-constexpr std::uint64_t kGpuTagTermMask = 0x00FFFFFFFFFFFFFFULL;
+constexpr std::uint64_t kGPUTagTermMask = 0x00FFFFFFFFFFFFFFULL;
 constexpr unsigned kGuestAddrShift = 32U;
 
 std::size_t ResidentStateTotalBytes(std::span<const StateRegion> regions) noexcept
@@ -130,15 +130,15 @@ std::filesystem::path& ResidentImagePathStorage()
     return s_path;
 }
 
-std::uint64_t& ResidentImageIdCache() noexcept
+std::uint64_t& ResidentImageIDCache() noexcept
 {
     static std::uint64_t s_id = 0U;
     return s_id;
 }
 
-std::uint64_t ResidentImageId() noexcept
+std::uint64_t ResidentImageID() noexcept
 {
-    std::uint64_t& cached = ResidentImageIdCache();
+    std::uint64_t& cached = ResidentImageIDCache();
     if (cached != 0U)
     {
         return cached;
@@ -168,7 +168,7 @@ std::uint64_t ResidentImageId() noexcept
 ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
                                         std::span<const StatePointerSpan> pointers) noexcept
 {
-    std::uint64_t layout_hash = ResidentImageId();
+    std::uint64_t layout_hash = ResidentImageID();
     if (layout_hash == 0U)
     {
         return {};
@@ -252,7 +252,7 @@ bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
     }
     if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
     {
-        if (raw == kGpuTagTermMask)
+        if (raw == kGPUTagTermMask)
         {
             return true;
         }
@@ -332,7 +332,7 @@ bool ValidResidentPointerSlot(std::uintptr_t raw) noexcept
     }
     if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
     {
-        if (raw == kGpuTagTermMask)
+        if (raw == kGPUTagTermMask)
         {
             return true;
         }
@@ -382,8 +382,8 @@ bool ValidResidentTags(const StatePointerSpan& span, std::span<const std::uint8_
         }
         core::MemoryCopy(&tag, region.data() + offset, sizeof(tag));
         // The high byte holds the packet length. The link must already be portable.
-        const auto address = tag & kGpuTagTermMask;
-        if (address != 0U && address != kGpuTagTermMask &&
+        const auto address = tag & kGPUTagTermMask;
+        if (address != 0U && address != kGPUTagTermMask &&
             ((address >> kGuestAddrShift) != 0U ||
              psx::HostPointer(static_cast<std::uint32_t>(address)) == nullptr))
         {
@@ -548,7 +548,7 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
 constexpr std::uint32_t kSndChunkVersion = 2U;
 
 psx::SnapshotError AddCapturedChunk(psx::SnapshotWriter& sink, bool captured,
-                                    const psx::ChunkId& id, const std::vector<std::uint8_t>& buf,
+                                    const psx::ChunkID& id, const std::vector<std::uint8_t>& buf,
                                     std::uint32_t version = 1U)
 {
     return captured ? sink.AddChunk(id, buf, version) : psx::SnapshotError::InvalidPayload;
@@ -558,7 +558,7 @@ psx::SnapshotError AppendAudioCdChunksTo(psx::SnapshotWriter& sink, psx::Console
                                          std::vector<std::uint8_t>& scratch)
 {
     if (const auto err =
-            AddCapturedChunk(sink, psx::CaptureSpuSnapshot(scratch), psx::kChunkSpu, scratch);
+            AddCapturedChunk(sink, psx::CaptureSPUSnapshot(scratch), psx::kChunkSPU, scratch);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -585,7 +585,7 @@ psx::SnapshotError AppendAudioCdChunksTo(psx::SnapshotWriter& sink, psx::Console
                             scratch);
 }
 
-constexpr auto kSceneChunk = psx::MakeChunkId('L', 'I', 'T', 'E');
+constexpr auto kSceneChunk = psx::MakeChunkID('L', 'I', 'T', 'E');
 
 psx::SnapshotError AppendScene(psx::SnapshotWriter& sink, psx::IVideo& video,
                                std::vector<std::uint8_t>& scratch)
@@ -602,19 +602,19 @@ psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Consol
     {
         return psx::SnapshotError::InvalidPayload;
     }
-    if (const auto err = sink.AddChunk(psx::kChunkVram, scratch); err != psx::SnapshotError::Ok)
+    if (const auto err = sink.AddChunk(psx::kChunkVRAM, scratch); err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    if (const auto err = sink.AddChunk(psx::kChunkGpu, gpu_tmp); err != psx::SnapshotError::Ok)
+    if (const auto err = sink.AddChunk(psx::kChunkGPU, gpu_tmp); err != psx::SnapshotError::Ok)
     {
         return err;
     }
-    if (!psx::CaptureGpuGlobalsSnapshot(scratch))
+    if (!psx::CaptureGPUGlobalsSnapshot(scratch))
     {
         return psx::SnapshotError::InvalidPayload;
     }
-    if (const auto err = sink.AddChunk(psx::kChunkGpuExt, scratch); err != psx::SnapshotError::Ok)
+    if (const auto err = sink.AddChunk(psx::kChunkGPUExt, scratch); err != psx::SnapshotError::Ok)
     {
         return err;
     }
@@ -632,14 +632,14 @@ psx::SnapshotError AppendHardwareChunksTo(psx::SnapshotWriter& sink, psx::Consol
 
 bool ValidateHardwareChunks(const psx::SnapshotReader& reader, const psx::IVideo& video) noexcept
 {
-    const auto vram = reader.FindChunk(psx::kChunkVram);
-    const auto gpu = reader.FindChunk(psx::kChunkGpu);
+    const auto vram = reader.FindChunk(psx::kChunkVRAM);
+    const auto gpu = reader.FindChunk(psx::kChunkGPU);
     if (!vram || !gpu || vram->version != 1U || gpu->version != 1U ||
         !video.ValidateSnapshot(vram->data, gpu->data))
     {
         return false;
     }
-    const auto valid = [&reader](const psx::ChunkId& id, auto check, std::uint32_t version = 1U)
+    const auto valid = [&reader](const psx::ChunkID& id, auto check, std::uint32_t version = 1U)
     {
         const auto chunk = reader.FindChunk(id);
         return chunk && chunk->version == version && check(chunk->data);
@@ -647,18 +647,18 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader, const psx::IVideo
     const auto sized = [](std::size_t size)
     { return [size](auto data) { return data.size() == size; }; };
     return valid(psx::kChunkLowRam, sized(psx::LowGuestRam().size())) &&
-           valid(psx::kChunkSpu, sized(psx::Spu::SnapshotSize())) &&
+           valid(psx::kChunkSPU, sized(psx::SPU::SnapshotSize())) &&
            valid(psx::kChunkCd, psx::CdDrive::ValidateSnapshot) &&
            valid(psx::kChunkMemCard, psx::MemoryCards::ValidateSnapshot) &&
            valid(psx::kChunkXa, psx::XaDecoder::ValidateSnapshot) &&
-           valid(psx::kChunkGpuExt, psx::ValidateGpuGlobalsSnapshot) &&
+           valid(psx::kChunkGPUExt, psx::ValidateGPUGlobalsSnapshot) &&
            valid(psx::kChunkSnd, psx::ValidateSndSnapshot, kSndChunkVersion) &&
            valid(psx::kChunkKernel, [&reader](auto data)
                  { return psx::ValidateVSyncSnapshot(data, reader.Header().vsync_count); });
 }
 
 template <typename RestoreFn>
-bool RestoreChunk(const psx::SnapshotReader& reader, const psx::ChunkId& id, RestoreFn restore)
+bool RestoreChunk(const psx::SnapshotReader& reader, const psx::ChunkID& id, RestoreFn restore)
 {
     const auto chunk = reader.FindChunk(id);
     return chunk && restore(chunk->data);
@@ -675,16 +675,16 @@ void RestoreSceneChunk(const psx::SnapshotReader& reader, psx::IVideo& video)
 bool RestoreVideo(const psx::SnapshotReader& reader, psx::IVideo& video)
 {
     // A backend may reject a valid snapshot while a readback is still in flight.
-    const auto vram = reader.FindChunk(psx::kChunkVram);
-    const auto gpu = reader.FindChunk(psx::kChunkGpu);
+    const auto vram = reader.FindChunk(psx::kChunkVRAM);
+    const auto gpu = reader.FindChunk(psx::kChunkGPU);
     return vram && gpu && video.RestoreSnapshot(vram->data, gpu->data);
 }
 
 bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console)
 {
     return RestoreChunk(reader, psx::kChunkLowRam, psx::RestoreLowGuestRam) &&
-           RestoreChunk(reader, psx::kChunkGpuExt, psx::RestoreGpuGlobalsSnapshot) &&
-           RestoreChunk(reader, psx::kChunkSpu, psx::RestoreSpuSnapshot) &&
+           RestoreChunk(reader, psx::kChunkGPUExt, psx::RestoreGPUGlobalsSnapshot) &&
+           RestoreChunk(reader, psx::kChunkSPU, psx::RestoreSPUSnapshot) &&
            RestoreChunk(reader, psx::kChunkSnd, psx::RestoreSndSnapshot) &&
            RestoreChunk(reader, psx::kChunkCd, psx::RestoreCdSnapshot) &&
            RestoreChunk(reader, psx::kChunkXa,
@@ -824,11 +824,11 @@ void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Gam
     console.xa.Reset();
     psx::ResetGuestRam();
     video.HardReset();
-    psx::ResetGpuGlobals();
-    psx::ClearGpuTagHostFallback();
+    psx::ResetGPUGlobals();
+    psx::ClearGPUTagHostFallback();
     psx::ResetStubs();
     psx::SetPalVideoMode(game.is_pal);
-    psx::InitSpu();
+    psx::InitSPU();
     psx::ResetAudioClock();
 }
 
@@ -859,7 +859,7 @@ Machine::Machine(const Game& game, psx::IVideo& video)
 
 Machine::~Machine()
 {
-    psx::DrainSpuWorker();
+    psx::DrainSPUWorker();
     psx::ShutdownKernel();
     psx::SetProgramRunner(nullptr);
     m_console.Shutdown();
@@ -936,13 +936,13 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
 
 std::span<const std::int16_t> Machine::Audio() const noexcept
 {
-    psx::DrainSpuWorker();
+    psx::DrainSPUWorker();
     return m_audio;
 }
 
 VBlankStep Machine::RunVBlank(const Pads& pads)
 {
-    psx::DrainSpuWorker();
+    psx::DrainSPUWorker();
     if (!m_running)
     {
         m_audio.clear();
@@ -989,7 +989,7 @@ Machine::FrameInfo Machine::Frame() const
 
 bool Machine::CanSnapshot() const
 {
-    return m_running && !m_console.arenas.HasBorrows() && !psx::HasPendingGpuStores() &&
+    return m_running && !m_console.arenas.HasBorrows() && !psx::HasPendingGPUStores() &&
            m_overlays.CanSnapshot() && psx::ActiveThreadIndex() == 0 &&
            psx::LastYieldMode() == kMainLoopYieldMode;
 }
@@ -1102,7 +1102,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
     {
         return psx::SnapshotError::NotAtBoundary;
     }
-    if (psx::HasGpuTagHostFallback())
+    if (psx::HasGPUTagHostFallback())
     {
         core::Log::Warn("state",
                         "rejecting snapshot: ordering-table tag fell back to a raw host pointer");
@@ -1226,7 +1226,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     {
         return StopAfterFailedRestore();
     }
-    psx::ClearGpuTagHostFallback();
+    psx::ClearGPUTagHostFallback();
     if (plan.sites && !psx::RestoreWorkers(*plan.sites, m_game.resume_game_loop))
     {
         return StopAfterFailedRestore();
@@ -1280,12 +1280,12 @@ void Machine::OnFrameBoundary()
 void Machine::SetResidentImagePath(const std::filesystem::path& path)
 {
     ResidentImagePathStorage() = path;
-    ResidentImageIdCache() = 0U;
+    ResidentImageIDCache() = 0U;
 }
 
-std::uint64_t Machine::ResidentImageId() noexcept
+std::uint64_t Machine::ResidentImageID() noexcept
 {
-    return ::machine::ResidentImageId();
+    return ::runtime::ResidentImageID();
 }
 
 } // namespace machine

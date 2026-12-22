@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace machine
+namespace runtime
 {
 
 struct ImageFunction

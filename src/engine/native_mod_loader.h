@@ -11,19 +11,19 @@
 #include <string>
 #include <string_view>
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr std::uint32_t kNativeModMagic = 0x424F4E4DU; // "BONM"
-inline constexpr std::uint32_t kNativeModAbiVersion = 1U;
+inline constexpr std::uint32_t kNativeModABIVersion = 1U;
 
 struct NativeModHost
 {
     std::uint32_t magic = kNativeModMagic;
-    std::uint32_t abi_version = kNativeModAbiVersion;
+    std::uint32_t abi_version = kNativeModABIVersion;
     std::uint32_t struct_size = sizeof(NativeModHost);
     const char* mod_id = nullptr;
-    const machine::NativeHookSeamOps* hooks = nullptr;
+    const runtime::NativeHookSeamOps* hooks = nullptr;
 };
 
 struct NativeModDescriptor
@@ -85,14 +85,14 @@ public:
     [[nodiscard]] static std::optional<LoadedNativeMod>
     Load(const std::filesystem::path& mod_root, std::string_view mod_id,
          const modding::NativePluginSpec& spec, const NativeModPolicy& policy,
-         const machine::SharedLibraryOps& ops, std::string& error_out,
-         const machine::NativeHookSeamOps* hooks = nullptr);
+         const runtime::SharedLibraryOps& ops, std::string& error_out,
+         const runtime::NativeHookSeamOps* hooks = nullptr);
 
     [[nodiscard]] static std::optional<LoadedNativeMod>
     LoadFromPk4(const std::filesystem::path& archive_path, const std::filesystem::path& cache_root,
                 std::string_view mod_id, const modding::NativePluginSpec& spec,
-                const NativeModPolicy& policy, const machine::SharedLibraryOps& ops,
-                std::string& error_out, const machine::NativeHookSeamOps* hooks = nullptr);
+                const NativeModPolicy& policy, const runtime::SharedLibraryOps& ops,
+                std::string& error_out, const runtime::NativeHookSeamOps* hooks = nullptr);
 
     [[nodiscard]] const char* PluginName() const noexcept { return m_descriptor.plugin_name; }
 
@@ -104,7 +104,7 @@ private:
     void Release() noexcept;
 
     void* m_handle = nullptr;
-    machine::SharedLibraryOps m_ops{};
+    runtime::SharedLibraryOps m_ops{};
     NativeModDescriptor m_descriptor{};
     std::filesystem::path m_path;
 };

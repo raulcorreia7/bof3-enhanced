@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace engine
+namespace runtime
 {
 
 bool GamepadRumbleSink::SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept
@@ -29,12 +29,12 @@ void GamepadRumbleSink::StopAll() noexcept
 
 void ScreenShakeSink::SetShake(float dx_norm, float dy_norm) noexcept
 {
-    frontend::SetScreenShakeOffset(dx_norm, dy_norm);
+    platform::SetScreenShakeOffset(dx_norm, dy_norm);
 }
 
 void ScreenShakeSink::StopAll() noexcept
 {
-    frontend::SetScreenShakeOffset(0.0F, 0.0F);
+    platform::SetScreenShakeOffset(0.0F, 0.0F);
 }
 
 bool CompositeFeedbackSink::SetMotors(std::uint16_t low, std::uint16_t high,

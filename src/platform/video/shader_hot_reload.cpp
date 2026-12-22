@@ -31,7 +31,7 @@
   #endif
 #endif
 
-namespace frontend
+namespace platform
 {
 namespace
 {
@@ -53,14 +53,14 @@ bool LoadAndValidateSpvFile(const std::filesystem::path& path, std::vector<std::
     if (!bytes)
     {
         error_out =
-            std::format(R"(failed to read shader file "{}": {})", core::PathUtf8(path), error_out);
+            std::format(R"(failed to read shader file "{}": {})", core::PathUTF8(path), error_out);
         return false;
     }
     std::string spv_error;
-    if (!gpu_detail::ValidateSpirvBytes(*bytes, spv_error))
+    if (!platform::gfx::detail::ValidateSpirvBytes(*bytes, spv_error))
     {
         out.clear();
-        error_out = std::format(R"(invalid SPIR-V "{}": {})", core::PathUtf8(path), spv_error);
+        error_out = std::format(R"(invalid SPIR-V "{}": {})", core::PathUTF8(path), spv_error);
         return false;
     }
     out = std::move(*bytes);
@@ -226,27 +226,27 @@ std::vector<std::string> BuildCompilerArgs(const ShaderCompiler& compiler, std::
                                            const std::filesystem::path& glsl_path,
                                            const std::filesystem::path& spv_out)
 {
-    const std::string inc_flag = "-I" + core::PathUtf8(glsl_path.parent_path());
+    const std::string inc_flag = "-I" + core::PathUTF8(glsl_path.parent_path());
     if (compiler.is_glslc)
     {
-        return {core::PathUtf8(compiler.path),
+        return {core::PathUTF8(compiler.path),
                 "--target-env=vulkan1.0",
                 std::format("-fshader-stage={}", stage),
                 inc_flag,
-                core::PathUtf8(glsl_path),
+                core::PathUTF8(glsl_path),
                 "-o",
-                core::PathUtf8(spv_out)};
+                core::PathUTF8(spv_out)};
     }
-    return {core::PathUtf8(compiler.path),
+    return {core::PathUTF8(compiler.path),
             "-V",
             "--target-env",
             "vulkan1.0",
             "-S",
             std::string(stage),
             inc_flag,
-            core::PathUtf8(glsl_path),
+            core::PathUTF8(glsl_path),
             "-o",
-            core::PathUtf8(spv_out)};
+            core::PathUTF8(spv_out)};
 }
 
 bool CompileGlslToSpvBytes(std::string_view stem, const std::filesystem::path& glsl_path,
@@ -260,7 +260,7 @@ bool CompileGlslToSpvBytes(std::string_view stem, const std::filesystem::path& g
             stage.empty()
                 ? std::format(R"(cannot infer shader stage from "{}")", stem)
                 : std::format(R"(cannot compile "{}": glslc or glslangValidator not found on PATH)",
-                              core::PathUtf8(glsl_path));
+                              core::PathUTF8(glsl_path));
         return false;
     }
     std::error_code ec;
@@ -282,7 +282,7 @@ bool CompileGlslToSpvBytes(std::string_view stem, const std::filesystem::path& g
     }
     if (exit_code != 0)
     {
-        error_out = std::format(R"(failed to compile "{}": {})", core::PathUtf8(glsl_path), output);
+        error_out = std::format(R"(failed to compile "{}": {})", core::PathUTF8(glsl_path), output);
         std::filesystem::remove(temp_spv, ec);
         return false;
     }
@@ -363,14 +363,15 @@ bool ExtractShaderStemFromFilename(std::string_view filename, std::string_view& 
 bool ValidateOverrideEntry(const std::filesystem::path& dir,
                            const std::filesystem::directory_entry& entry,
                            std::unordered_set<std::string>& seen, std::size_t& valid_count_out,
-                           gpu_detail::CompiledShaderCache* cache_out, std::string& error_out)
+                           platform::gfx::detail::CompiledShaderCache* cache_out,
+                           std::string& error_out)
 {
     std::error_code ec;
     if (!entry.is_regular_file(ec))
     {
         return true;
     }
-    const std::string filename = core::PathUtf8(entry.path().filename());
+    const std::string filename = core::PathUTF8(entry.path().filename());
     std::string_view stem;
     if (!ExtractShaderStemFromFilename(filename, stem))
     {
@@ -417,7 +418,7 @@ std::size_t ShaderReloadGeneration() noexcept
     return s_reload_generation.load(std::memory_order_acquire);
 }
 
-namespace gpu_detail
+namespace gfx::detail
 {
 
 bool ValidateSpirvBytes(std::span<const std::uint8_t> bytes, std::string& error_out)
@@ -484,7 +485,7 @@ bool ValidateShaderOverrideDirectory(const std::filesystem::path& dir, std::size
     if (!std::filesystem::is_directory(dir, ec))
     {
         error_out =
-            std::format(R"(shader override directory "{}" does not exist)", core::PathUtf8(dir));
+            std::format(R"(shader override directory "{}" does not exist)", core::PathUTF8(dir));
         return false;
     }
     std::unordered_set<std::string> seen;
@@ -494,7 +495,7 @@ bool ValidateShaderOverrideDirectory(const std::filesystem::path& dir, std::size
         if (ec)
         {
             error_out = std::format(R"(failed to scan shader override directory "{}": {})",
-                                    core::PathUtf8(dir), ec.message());
+                                    core::PathUTF8(dir), ec.message());
             return false;
         }
         if (!ValidateOverrideEntry(dir, entry, seen, valid_count_out, cache_out, error_out))

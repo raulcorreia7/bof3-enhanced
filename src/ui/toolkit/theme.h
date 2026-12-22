@@ -8,12 +8,12 @@
 #include <memory>
 #include <string>
 
-namespace engine::ui
+namespace ui
 {
 class SkinAtlas;
 }
 
-namespace engine::theme
+namespace ui
 {
 inline constexpr ui::Color4 kBackdrop{0.055F, 0.063F, 0.075F, 0.86F};
 inline constexpr ui::Color4 kBackdropOpaque{0.055F, 0.063F, 0.075F, 1.0F};
@@ -80,7 +80,7 @@ struct ThemeSpriteOverrides
     float badge_border = 0.0F;
 };
 
-enum class UiFontMode : std::uint8_t
+enum class UIFontMode : std::uint8_t
 {
     Game = 0,
     Pixel = 1,
@@ -93,7 +93,7 @@ struct UITheme
     std::array<char, kEmblemSize * kEmblemSize> emblem{};
     bool game_skin = false;
     bool game_style = false;
-    UiFontMode ui_font = UiFontMode::Game;
+    UIFontMode ui_font = UIFontMode::Game;
     float anim_time_sec = 0.0F;
     ui::Color4 backdrop = kBackdrop;
     ui::Color4 rail = kRail;
@@ -132,17 +132,17 @@ struct UITheme
 
     ui::TextureHandle skin_tex = ui::kInvalidTexture;
     ui::NineSlice frame{};
-    machine::SkinWindowFrame window_frame{};
-    machine::SkinUvRect scrollbar_thumb{};
-    machine::SkinUvRect panel_tile{};
-    std::array<machine::SkinUvRect, machine::kSkinWindowStyleCount> panel_tiles{};
-    machine::SkinUvRect cursor{};
-    machine::SkinUvRect cursor_alt{};
-    std::array<machine::SkinUvRect, machine::kSkinPsButtonCount> ps_buttons{};
-    std::array<machine::SkinGlyph, machine::kSkinAsciiCount> font_ascii{};
-    std::array<machine::SkinUvRect, machine::kSkinSymbolCount> font_symbols{};
-    std::array<machine::SkinUvRect, machine::kSkinIcon8Count> icons8{};
-    std::array<machine::SkinUvRect, machine::kSkinIcon16Count> icons16{};
+    runtime::SkinWindowFrame window_frame{};
+    runtime::SkinUvRect scrollbar_thumb{};
+    runtime::SkinUvRect panel_tile{};
+    std::array<runtime::SkinUvRect, runtime::kSkinWindowStyleCount> panel_tiles{};
+    runtime::SkinUvRect cursor{};
+    runtime::SkinUvRect cursor_alt{};
+    std::array<runtime::SkinUvRect, runtime::kSkinPsButtonCount> ps_buttons{};
+    std::array<runtime::SkinGlyph, runtime::kSkinAsciiCount> font_ascii{};
+    std::array<runtime::SkinUvRect, runtime::kSkinSymbolCount> font_symbols{};
+    std::array<runtime::SkinUvRect, runtime::kSkinIcon8Count> icons8{};
+    std::array<runtime::SkinUvRect, runtime::kSkinIcon16Count> icons16{};
 
     [[nodiscard]] bool HasSkin() const noexcept
     {
@@ -153,11 +153,11 @@ struct UITheme
 
     [[nodiscard]] bool HasGameFont() const noexcept
     {
-        if (ui_font == UiFontMode::Pixel)
+        if (ui_font == UIFontMode::Pixel)
         {
             return true;
         }
-        if (ui_font == UiFontMode::Modern)
+        if (ui_font == UIFontMode::Modern)
         {
             return false;
         }
@@ -166,8 +166,8 @@ struct UITheme
 
     [[nodiscard]] bool UsesSkinFont() const noexcept
     {
-        return ui_font == UiFontMode::Game && HasGameStyle() &&
-               font_ascii[static_cast<std::size_t>('A') - machine::kSkinAsciiStart].Valid();
+        return ui_font == UIFontMode::Game && HasGameStyle() &&
+               font_ascii[static_cast<std::size_t>('A') - runtime::kSkinAsciiStart].Valid();
     }
 };
 

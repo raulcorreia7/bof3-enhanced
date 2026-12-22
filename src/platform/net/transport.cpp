@@ -37,7 +37,7 @@ namespace platform::net
 namespace
 {
 constexpr std::string_view kHttpsPrefix = "https://";
-constexpr std::string_view kHttpPrefix = "http://";
+constexpr std::string_view kHTTPPrefix = "http://";
 constexpr std::string_view kSftpPrefix = "sftp://";
 constexpr std::string_view kFilePrefix = "file://";
 constexpr unsigned kMaxPort = 65535U;
@@ -128,7 +128,7 @@ constexpr unsigned kMaxPort = 65535U;
     return path.contains("..") || HasEncodedTraversal(path);
 }
 
-[[nodiscard]] bool IsAllowedUserHttpsUrl(std::string_view url) noexcept
+[[nodiscard]] bool IsAllowedUserHttpsURL(std::string_view url) noexcept
 {
     if (!url.starts_with(kHttpsPrefix) || HasForbiddenChars(url))
     {
@@ -360,7 +360,7 @@ public:
             return true;
         }
 #ifndef _WIN32
-        return scheme == TransportScheme::Http || scheme == TransportScheme::Sftp;
+        return scheme == TransportScheme::HTTP || scheme == TransportScheme::Sftp;
 #else
         return false;
 #endif
@@ -376,14 +376,14 @@ public:
         }
         if (scheme == TransportScheme::Https)
         {
-            const UrlPolicy url_policy = policy == TransferPolicy::UserConfigured
-                                             ? UrlPolicy::UserConfigured
-                                             : UrlPolicy::ReleaseOnly;
-            HttpResult res = HttpGet(uri, max_bytes, url_policy);
+            const URLPolicy url_policy = policy == TransferPolicy::UserConfigured
+                                             ? URLPolicy::UserConfigured
+                                             : URLPolicy::ReleaseOnly;
+            HTTPResult res = HTTPGet(uri, max_bytes, url_policy);
             return {.ok = res.ok, .body = std::move(res.body), .error = std::move(res.error)};
         }
 #ifndef _WIN32
-        if (scheme == TransportScheme::Http)
+        if (scheme == TransportScheme::HTTP)
         {
             return FetchViaCurlSubprocess(uri, "http", max_bytes);
         }
@@ -445,9 +445,9 @@ TransportScheme DetectScheme(std::string_view uri) noexcept
     {
         return TransportScheme::Https;
     }
-    if (core::StartsWithIgnoreCaseAscii(uri, kHttpPrefix))
+    if (core::StartsWithIgnoreCaseAscii(uri, kHTTPPrefix))
     {
-        return TransportScheme::Http;
+        return TransportScheme::HTTP;
     }
     if (core::StartsWithIgnoreCaseAscii(uri, kSftpPrefix))
     {
@@ -460,13 +460,13 @@ TransportScheme DetectScheme(std::string_view uri) noexcept
     return TransportScheme::Unknown;
 }
 
-bool IsLoopbackHttpUrl(std::string_view uri) noexcept
+bool IsLoopbackHTTPURL(std::string_view uri) noexcept
 {
-    if (!uri.starts_with(kHttpPrefix) || HasForbiddenChars(uri))
+    if (!uri.starts_with(kHTTPPrefix) || HasForbiddenChars(uri))
     {
         return false;
     }
-    const std::string_view rest = uri.substr(kHttpPrefix.size());
+    const std::string_view rest = uri.substr(kHTTPPrefix.size());
     const std::size_t slash = rest.find('/');
     if (slash == std::string_view::npos || slash == 0U)
     {
@@ -507,7 +507,7 @@ bool IsLoopbackHttpUrl(std::string_view uri) noexcept
     return true;
 }
 
-bool IsAllowedSftpUrl(std::string_view uri) noexcept
+bool IsAllowedSftpURL(std::string_view uri) noexcept
 {
     if (!uri.starts_with(kSftpPrefix) || HasForbiddenChars(uri))
     {
@@ -550,9 +550,9 @@ bool IsAllowedTransferUri(std::string_view uri, TransferPolicy policy) noexcept
 {
     if (policy == TransferPolicy::ReleaseOnly)
     {
-        return IsAllowedReleaseUrl(uri);
+        return IsAllowedReleaseURL(uri);
     }
-    return IsAllowedUserHttpsUrl(uri) || IsLoopbackHttpUrl(uri) || IsAllowedSftpUrl(uri) ||
+    return IsAllowedUserHttpsURL(uri) || IsLoopbackHTTPURL(uri) || IsAllowedSftpURL(uri) ||
            IsAllowedFileUri(uri);
 }
 

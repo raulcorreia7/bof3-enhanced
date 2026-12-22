@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace frontend
+namespace platform
 {
 
 // Minimal gamepad/input source contract for swappable host/headless input backends.

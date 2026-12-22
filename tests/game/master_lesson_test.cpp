@@ -47,10 +47,10 @@ int CountSkillLearned(int id, std::va_list context)
 
 void Configure(bool learn_all)
 {
-    machine::CheatFrame frame{};
+    runtime::CheatFrame frame{};
     frame.master_learn_all = learn_all;
-    game::GameplayServices().apply_cheats(frame);
-    game::SetHookSlot(game::HookSlot::Observer, nullptr, &CountSkillLearned);
+    bof3::GameplayServices().apply_cheats(frame);
+    bof3::SetHookSlot(bof3::HookSlot::Observer, nullptr, &CountSkillLearned);
     s_learned_events = 0;
 }
 

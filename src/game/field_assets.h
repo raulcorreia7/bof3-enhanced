@@ -5,7 +5,7 @@
 #include <span>
 #include <string_view>
 
-namespace machine
+namespace runtime
 {
 struct CheckedAsset;
 }
@@ -16,7 +16,7 @@ class IDiscSource;
 struct NativeAsset;
 }
 
-namespace game
+namespace bof3
 {
 
 // Native keys 0..199 identify setup streams. The following 200 identify exit tables.
@@ -33,7 +33,7 @@ struct FieldMap
 [[nodiscard]] bool ResolveFieldAsset(psx::IDiscSource& disc, std::string_view path,
                                      std::size_t entry, std::span<const std::uint8_t> archive,
                                      std::span<const std::uint8_t> replacement,
-                                     machine::CheckedAsset& result);
+                                     runtime::CheckedAsset& result);
 
 // Only bounded record arrays can reach native consumers of g_AreaLoads[area].
 [[nodiscard]] void* BuildFieldTable(std::span<const psx::NativeAsset> assets);
@@ -45,6 +45,6 @@ struct FieldMap
 [[nodiscard]] bool ResolveFieldSetup(psx::IDiscSource& disc, std::uint32_t area, FieldMap map,
                                      std::span<const std::uint8_t> original,
                                      std::span<const std::uint8_t> replacement,
-                                     machine::CheckedAsset& result);
+                                     runtime::CheckedAsset& result);
 
 } // namespace game

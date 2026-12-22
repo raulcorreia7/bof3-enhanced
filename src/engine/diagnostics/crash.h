@@ -18,7 +18,7 @@
 #include <thread>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr int kDefaultHangTimeoutSeconds = 20;
@@ -124,7 +124,7 @@ class CCrashReporter
 {
 public:
     static constexpr std::size_t kPathBufSize = 4096U;
-    static constexpr std::size_t kBuildIdBufSize = 128U;
+    static constexpr std::size_t kBuildIDBufSize = 128U;
     static constexpr std::size_t kImagesBufSize = 8192U;
     static constexpr std::size_t kLogBufSize = std::size_t{64U} * 1024U;
     static constexpr std::size_t kReplayBufSize = 16384U;
@@ -192,10 +192,10 @@ private:
     std::array<char, kPathBufSize> m_crash_root{};
     std::array<char, kPathBufSize> m_executable{};
     std::array<char, kPathBufSize> m_binary_path{};
-    std::array<char, kBuildIdBufSize> m_build_id{};
-    std::array<char, kBuildIdBufSize> m_image_id_hex{};
-    std::array<char, kBuildIdBufSize> m_source_kind{};
-    std::array<char, kBuildIdBufSize> m_asset_fingerprint{};
+    std::array<char, kBuildIDBufSize> m_build_id{};
+    std::array<char, kBuildIDBufSize> m_image_id_hex{};
+    std::array<char, kBuildIDBufSize> m_source_kind{};
+    std::array<char, kBuildIDBufSize> m_asset_fingerprint{};
     std::array<char, kPathBufSize> m_disc{};
     std::array<char, kPathBufSize> m_backup_state{};
     std::array<char, kPathBufSize> m_bundle_dir{};

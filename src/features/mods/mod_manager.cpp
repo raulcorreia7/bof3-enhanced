@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -241,7 +241,7 @@ void ModManager::Discover(const std::filesystem::path& override_dir,
                           const std::filesystem::path& exe_dir,
                           const std::filesystem::path& settings_dir)
 {
-    const auto bundled = frontend::BundledModsDir(exe_dir);
+    const auto bundled = platform::BundledModsDir(exe_dir);
     const auto& user_root = settings_dir.empty() ? exe_dir : settings_dir;
     m_directory = override_dir.empty() ? user_root / "mods" : override_dir;
     std::set<std::string> ids;
@@ -296,7 +296,7 @@ bool ModManager::RefreshScripts(const std::function<bool(std::size_t)>& reload)
 
 bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> bytes)
 {
-    if (!CanInstall() || !ValidModId(id) || bytes.empty() || bytes.size() > kArchiveLimit)
+    if (!CanInstall() || !ValidModID(id) || bytes.empty() || bytes.size() > kArchiveLimit)
     {
         return false;
     }
@@ -375,7 +375,7 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
 
 bool ModManager::Remove(std::string_view id, Settings& settings, LaunchOverrides& overrides)
 {
-    if (!CanInstall() || !ValidModId(id))
+    if (!CanInstall() || !ValidModID(id))
     {
         return false;
     }
@@ -640,10 +640,10 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
         .from_untrusted_pack = pack.from_archive && !has_pinned_sha,
         .hardcore = m_hardcore,
     };
-    const machine::SharedLibraryOps ops{
-        .open = &frontend::OpenSharedLibrary,
-        .find_function = &frontend::FindSharedLibraryFunction,
-        .close = &frontend::CloseSharedLibrary,
+    const runtime::SharedLibraryOps ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
     };
     std::string error;
     auto loaded =

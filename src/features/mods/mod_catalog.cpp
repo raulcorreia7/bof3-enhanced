@@ -28,7 +28,7 @@
 #include <variant>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -100,7 +100,7 @@ std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path
 
 } // namespace
 
-bool ValidModId(std::string_view id) noexcept
+bool ValidModID(std::string_view id) noexcept
 {
     return !id.empty() && id.size() <= kNameLimit && !id.starts_with('-') && !id.ends_with('-') &&
            !id.contains("--") &&
@@ -191,7 +191,7 @@ bool ReadLanguage(const PackArchive& pack, const modding::PackManifest& manifest
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool TextureFileName(std::string_view name) noexcept
 {
-    constexpr std::size_t kPngSuffixLength = 4U;
+    constexpr std::size_t kPNGSuffixLength = 4U;
     constexpr std::size_t kRgbaSuffixLength = 5U;
     constexpr std::size_t kTextureHashLength = 16U;
     const bool png = name.ends_with(".png");
@@ -199,7 +199,7 @@ bool TextureFileName(std::string_view name) noexcept
     {
         return false;
     }
-    name.remove_suffix(png ? kPngSuffixLength : kRgbaSuffixLength);
+    name.remove_suffix(png ? kPNGSuffixLength : kRgbaSuffixLength);
     const auto sep = name.find('x');
     if (sep == std::string_view::npos || sep == 0U || sep + 1U >= name.size())
     {
@@ -225,15 +225,15 @@ bool TextureFileName(std::string_view name) noexcept
                                { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
-bool PngFormat(std::span<const std::uint8_t> bytes, std::uint8_t color_type)
+bool PNGFormat(std::span<const std::uint8_t> bytes, std::uint8_t color_type)
 {
-    constexpr std::size_t kPngDepthOffset = 24;
-    constexpr std::size_t kPngColorTypeOffset = 25;
+    constexpr std::size_t kPNGDepthOffset = 24;
+    constexpr std::size_t kPNGColorTypeOffset = 25;
     constexpr std::uint8_t kDepth = 8;
     constexpr std::string_view kSignature = "\x89PNG\r\n\x1a\n";
     const std::string_view encoded(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    return bytes.size() > kPngColorTypeOffset && encoded.starts_with(kSignature) &&
-           bytes[kPngDepthOffset] == kDepth && bytes[kPngColorTypeOffset] == color_type;
+    return bytes.size() > kPNGColorTypeOffset && encoded.starts_with(kSignature) &&
+           bytes[kPNGDepthOffset] == kDepth && bytes[kPNGColorTypeOffset] == color_type;
 }
 
 bool ItemFileName(std::string_view name) noexcept
@@ -262,12 +262,12 @@ bool ValidItem(std::string_view name, std::span<const std::uint8_t> bytes)
 {
     constexpr std::uint8_t kRgba = 6;
     constexpr int kIconExtent = 32;
-    if (!ItemFileName(name) || !PngFormat(bytes, kRgba))
+    if (!ItemFileName(name) || !PNGFormat(bytes, kRgba))
     {
         return false;
     }
     const auto image =
-        media::DecodeRgba(bytes, {.max_width = kIconExtent, .max_height = kIconExtent});
+        platform::media::DecodeRgba(bytes, {.max_width = kIconExtent, .max_height = kIconExtent});
     return image && image->width == kIconExtent && image->height == kIconExtent;
 }
 
@@ -277,7 +277,7 @@ bool ValidMask(const PackArchive& pack, std::string_view name, int scale,
 {
     constexpr int kPageExtent = 256;
     const int extent = kPageExtent * scale;
-    if (!name.ends_with(".png") || !PngFormat(bytes, 0))
+    if (!name.ends_with(".png") || !PNGFormat(bytes, 0))
     {
         return false;
     }
@@ -287,7 +287,8 @@ bool ValidMask(const PackArchive& pack, std::string_view name, int scale,
     {
         return false;
     }
-    const auto image = media::DecodeRgba(bytes, {.max_width = extent, .max_height = extent});
+    const auto image =
+        platform::media::DecodeRgba(bytes, {.max_width = extent, .max_height = extent});
     return image && image->width % scale == 0 && image->height % scale == 0 &&
            key.starts_with(std::format("{}x{}-", image->width / scale, image->height / scale));
 }
@@ -295,14 +296,14 @@ bool ValidMask(const PackArchive& pack, std::string_view name, int scale,
 bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string_view prefix,
                      picosha2::hash256_one_by_one& hasher)
 {
-    constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
+    constexpr std::size_t kMaxEncodedPNGBytes = 16UZ * 1024UZ * 1024UZ;
     const auto name = path.substr(prefix.size());
     if (prefix != kItemPrefix && !TextureFileName(name))
     {
         return false;
     }
     const auto bytes =
-        pack.ReadAll(path, prefix == kRenderPrefix ? kArchiveLimit : kMaxEncodedPngBytes);
+        pack.ReadAll(path, prefix == kRenderPrefix ? kArchiveLimit : kMaxEncodedPNGBytes);
     if (!bytes || bytes->empty())
     {
         return false;
@@ -496,7 +497,7 @@ std::optional<ModPack> ReadBundleEntry(const PackArchive& pack, const modding::B
     mod.filename = filename;
     mod.id = entry.id;
     mod.name = entry.name;
-    if (!ValidModId(mod.id) || !ValidModLabel(mod.name))
+    if (!ValidModID(mod.id) || !ValidModLabel(mod.name))
     {
         return std::nullopt;
     }
@@ -508,7 +509,7 @@ std::optional<ModPack> ReadBundleEntry(const PackArchive& pack, const modding::B
 
 bool ValidBundleHeader(const modding::BundleManifest& bundle)
 {
-    return ValidModId(bundle.id) && ValidModLabel(bundle.name) &&
+    return ValidModID(bundle.id) && ValidModLabel(bundle.name) &&
            (!bundle.description || ValidModLabel(*bundle.description));
 }
 
@@ -534,7 +535,7 @@ bool ReadIdentity(const modding::PackManifest& manifest, ModPack& mod)
     mod.min_engine_version = manifest.min_engine_version.value_or(std::string{});
     mod.movie = manifest.movie;
     mod.media = manifest.media;
-    return (!manifest.description || ValidModLabel(mod.description)) && ValidModId(mod.id) &&
+    return (!manifest.description || ValidModLabel(mod.description)) && ValidModID(mod.id) &&
            ValidModLabel(mod.name);
 }
 

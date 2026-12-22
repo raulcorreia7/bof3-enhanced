@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 struct TextSlot
 {

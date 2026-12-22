@@ -19,11 +19,11 @@ namespace psx
 struct FieldCameraSnapshot;
 }
 
-namespace machine
+namespace runtime
 {
 
 inline constexpr std::uint32_t kGameModuleMagic = 0x474D4F44U;
-inline constexpr std::uint32_t kGameModuleAbiVersion = 1U;
+inline constexpr std::uint32_t kGameModuleABIVersion = 1U;
 inline constexpr const char* kGameModuleEntrySymbol = "EngineGameModuleInit";
 inline constexpr std::string_view kDefaultGameModuleStem = "game";
 
@@ -53,9 +53,9 @@ enum class GameModuleErrorCode : std::uint8_t
     InvalidArgument = 0U,
     OpenFailed,
     MissingEntrySymbol,
-    HostAbiRejected,
+    HostABIRejected,
     MagicMismatch,
-    AbiVersionMismatch,
+    ABIVersionMismatch,
     EditionMismatch,
     StructSizeMismatch,
     InvalidDescriptor,
@@ -71,11 +71,11 @@ enum class GameModuleErrorCode : std::uint8_t
         return "open_failed";
     case GameModuleErrorCode::MissingEntrySymbol:
         return "missing_entry_symbol";
-    case GameModuleErrorCode::HostAbiRejected:
+    case GameModuleErrorCode::HostABIRejected:
         return "host_abi_rejected";
     case GameModuleErrorCode::MagicMismatch:
         return "magic_mismatch";
-    case GameModuleErrorCode::AbiVersionMismatch:
+    case GameModuleErrorCode::ABIVersionMismatch:
         return "abi_version_mismatch";
     case GameModuleErrorCode::EditionMismatch:
         return "edition_mismatch";
@@ -105,7 +105,7 @@ struct FieldCameraHost
 struct GameModuleHost
 {
     std::uint32_t magic = kGameModuleMagic;
-    std::uint32_t abi_version = kGameModuleAbiVersion;
+    std::uint32_t abi_version = kGameModuleABIVersion;
     GameModuleEdition edition = GameModuleEdition::kUnknown;
     std::size_t struct_size = sizeof(GameModuleHost);
     std::size_t game_struct_size = sizeof(Game);

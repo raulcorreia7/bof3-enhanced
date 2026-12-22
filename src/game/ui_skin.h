@@ -5,13 +5,13 @@
 #include <cstdint>
 #include <span>
 
-namespace game
+namespace bof3
 {
 
 [[nodiscard]] bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi,
-                                    machine::BakedUISkin& out);
+                                    runtime::BakedUISkin& out);
 [[nodiscard]] bool BakeUISkin(std::span<const std::uint8_t> first_emi,
-                              std::span<const std::uint8_t> start_emi, machine::BakedUISkin& out);
-[[nodiscard]] const machine::IUISkinProvider& UISkinProvider();
+                              std::span<const std::uint8_t> start_emi, runtime::BakedUISkin& out);
+[[nodiscard]] const runtime::IUISkinProvider& UISkinProvider();
 
 } // namespace game

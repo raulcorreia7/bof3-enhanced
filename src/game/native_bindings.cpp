@@ -61,7 +61,7 @@ extern "C"
 #include <platform/native/types.h>
 #include <scenario/state.h>
 
-    uint32_t NativeActiveBattleMagicModuleId(void);
+    uint32_t NativeActiveBattleMagicModuleID(void);
 
     constexpr unsigned kNibbleBits = 4U;
     constexpr std::size_t kSetupConditionBytes = 3U;
@@ -564,7 +564,7 @@ extern "C"
         environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
         UpdateWeatherAndClock(environment, 0, 1);
         const uint32_t active_bmagic = (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U
-                                           ? NativeActiveBattleMagicModuleId()
+                                           ? NativeActiveBattleMagicModuleID()
                                            : 0U;
         environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
         if (active_bmagic != 0U && IsNonLuminousBattleMagicModule(active_bmagic))
@@ -1325,7 +1325,7 @@ extern "C"
 
     static uint64_t SpriteSampleKey(const SpriteSample& sample)
     {
-        constexpr auto kArena = psx::kArenaTable[static_cast<size_t>(psx::ArenaId::PartySprites)];
+        constexpr auto kArena = psx::kArenaTable[static_cast<size_t>(psx::ArenaID::PartySprites)];
         constexpr size_t kHeader = 16;
         constexpr size_t kScripts = 8;
         constexpr size_t kDispatch = 12;
@@ -1566,7 +1566,7 @@ extern "C"
         }
     }
 
-    int NativeIsGpuTag(const void* base, unsigned long offset)
+    int NativeIsGPUTag(const void* base, unsigned long offset)
     {
         if (base == g_AreaCellPrims)
         {
@@ -1761,7 +1761,7 @@ extern "C"
     };
 
     static int s_fast_run = 0;
-    static int s_fast_run_speed = machine::kFastRunSpeedDefaultPercent;
+    static int s_fast_run_speed = runtime::kFastRunSpeedDefaultPercent;
     static std::array<int, kFastRunMemberSlots> s_fast_run_accum{};
 
     void ResetFastRunCadence()
@@ -1782,7 +1782,7 @@ extern "C"
     void SetFastRunSpeed(int percent)
     {
         const int clamped =
-            std::clamp(percent, machine::kFastRunSpeedMinPercent, machine::kFastRunSpeedMaxPercent);
+            std::clamp(percent, runtime::kFastRunSpeedMinPercent, runtime::kFastRunSpeedMaxPercent);
         if (clamped != s_fast_run_speed)
         {
             s_fast_run_speed = clamped;
@@ -1806,9 +1806,9 @@ extern "C"
     {
         int& accum = s_fast_run_accum[static_cast<std::size_t>(
             std::clamp(slot, 0, kFastRunMemberSlots - 1))];
-        return machine::scaling::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
-                                                          static_cast<int>(kFieldSpeedMin),
-                                                          static_cast<int>(kFieldSpeedFastRun));
+        return runtime::detail::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
+                                                         static_cast<int>(kFieldSpeedMin),
+                                                         static_cast<int>(kFieldSpeedFastRun));
     }
 
     static bool IsFreeFieldActor(const Actor* self, int include_followers) noexcept
@@ -1826,7 +1826,7 @@ extern "C"
 
     static int CanBoostRunSpeed(int include_followers)
     {
-        if (!s_fast_run || s_fast_run_speed == machine::scaling::kPercent)
+        if (!s_fast_run || s_fast_run_speed == runtime::detail::kPercent)
         {
             return 0;
         }

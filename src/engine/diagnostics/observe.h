@@ -19,12 +19,12 @@
 #include <utility>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 class DigestLogger;
 }
 
-namespace engine
+namespace runtime
 {
 class AudioRecorder;
 class CCrashReporter;
@@ -41,10 +41,10 @@ public:
     SessionObserver(const SessionObserver&) = delete;
     SessionObserver& operator=(const SessionObserver&) = delete;
 
-    void Start(const Options& options, std::span<const machine::ProgramImage> images,
-               AudioRecorder* audio_out = nullptr, frontend::DigestLogger* digest_log = nullptr);
+    void Start(const Options& options, std::span<const runtime::ProgramImage> images,
+               AudioRecorder* audio_out = nullptr, platform::DigestLogger* digest_log = nullptr);
 
-    void SetDigestLogger(frontend::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
+    void SetDigestLogger(platform::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
 
     void SetCrashReporter(std::function<CCrashReporter*()> provider)
     {
@@ -54,7 +54,7 @@ public:
     void OnVBlank(std::int64_t vblank, bool display_on);
     void OnTick(const FrameSample& sample, bool presented);
     [[nodiscard]] std::optional<std::int64_t> EventVBlank(std::string_view event) const;
-    void OnImagesChanged(const machine::OverlayRegistry& registry);
+    void OnImagesChanged(const runtime::OverlayRegistry& registry);
     [[noreturn]] void Finish(int status, const char* reason);
     void WriteReport(int status, const char* reason);
 
@@ -72,16 +72,16 @@ private:
         std::string path;
     };
 
-    void RecordLoadedImage(const machine::ProgramImage& image);
+    void RecordLoadedImage(const runtime::ProgramImage& image);
     void WriteShot(const VBlankAnchor& anchor, std::int64_t vblank);
     [[nodiscard]] std::vector<std::string> LogTail() const;
-    void WriteReportJson(int status, const char* reason) const;
+    void WriteReportJSON(int status, const char* reason) const;
 
     const Options* m_options = nullptr;
-    std::span<const machine::ProgramImage> m_images;
-    const machine::OverlayRegistry* m_registry = nullptr;
+    std::span<const runtime::ProgramImage> m_images;
+    const runtime::OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
-    frontend::DigestLogger* m_digest_log = nullptr;
+    platform::DigestLogger* m_digest_log = nullptr;
     std::function<CCrashReporter*()> m_crash_reporter;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;

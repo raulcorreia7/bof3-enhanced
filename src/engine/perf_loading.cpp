@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <chrono>
 
-namespace engine
+namespace runtime
 {
 
 bool PerfRuntimePolicy::IsDeterministicMode(const Options& options) noexcept

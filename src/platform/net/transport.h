@@ -18,7 +18,7 @@ enum class TransportScheme : std::uint8_t
 {
     Unknown,
     Https,
-    Http,
+    HTTP,
     Sftp,
     File,
 };
@@ -57,8 +57,8 @@ public:
 };
 
 [[nodiscard]] TransportScheme DetectScheme(std::string_view uri) noexcept;
-[[nodiscard]] bool IsLoopbackHttpUrl(std::string_view uri) noexcept;
-[[nodiscard]] bool IsAllowedSftpUrl(std::string_view uri) noexcept;
+[[nodiscard]] bool IsLoopbackHTTPURL(std::string_view uri) noexcept;
+[[nodiscard]] bool IsAllowedSftpURL(std::string_view uri) noexcept;
 [[nodiscard]] bool IsAllowedFileUri(std::string_view uri) noexcept;
 [[nodiscard]] bool IsAllowedTransferUri(std::string_view uri, TransferPolicy policy) noexcept;
 

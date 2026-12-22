@@ -10,11 +10,8 @@
 #include <string_view>
 #include <vector>
 
-namespace launcher
+namespace runtime
 {
-
-namespace ui = engine::ui;
-namespace theme = engine::theme;
 
 struct Strings
 {
@@ -89,9 +86,9 @@ struct CardLayout
 [[nodiscard]] ui::StatusTone ToneForPage(Page page) noexcept;
 [[nodiscard]] CardLayout LayoutCard(const ui::Canvas& c, const ui::UIFrame& frame,
                                     const CardModel& model, const Strings& strings,
-                                    const theme::UITheme& ui_theme);
+                                    const ui::UITheme& ui_theme);
 [[nodiscard]] int ActionAt(const CardLayout& layout, ui::Vec2 point) noexcept;
 void DrawCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& model,
-              const Strings& strings, int focus, ui::Vec2 mouse, const theme::UITheme& ui_theme);
+              const Strings& strings, int focus, ui::Vec2 mouse, const ui::UITheme& ui_theme);
 
 } // namespace launcher

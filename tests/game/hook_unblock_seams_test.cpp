@@ -31,7 +31,7 @@ extern "C"
                                                   std::int32_t),
                               std::uint8_t* enemy_count, std::uint8_t* living_count,
                               std::uint32_t max_slots);
-    game::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, game::HookOverlayFn fn);
+    bof3::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, bof3::HookOverlayFn fn);
     int Port_HookScriptOpcode(void* ctx, int op);
     int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
                              std::uint32_t bytes_left);
@@ -92,10 +92,10 @@ std::int64_t DynamicCap(const char* name, std::int64_t current)
     return current;
 }
 
-game::HookOverlayFn DynamicOverlayDispatch(int overlay_id, game::HookOverlayFn fn)
+bof3::HookOverlayFn DynamicOverlayDispatch(int overlay_id, bof3::HookOverlayFn fn)
 {
-    constexpr int kSpecialOverlayId = 77;
-    return overlay_id == kSpecialOverlayId ? &DynamicOverlayFn : fn;
+    constexpr int kSpecialOverlayID = 77;
+    return overlay_id == kSpecialOverlayID ? &DynamicOverlayFn : fn;
 }
 
 int CustomOpcodeHandler(void* ctx, int op)
@@ -122,8 +122,8 @@ int CustomEmiHandler(std::uint32_t load_arg, [[maybe_unused]] std::uint32_t firs
 
 void TestTableBaseAndVanillaBypass()
 {
-    game::ClearAllUnblockHooks();
-    game::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
 
     int retail_items = 1;
     int expanded_items = 2;
@@ -133,39 +133,39 @@ void TestTableBaseAndVanillaBypass()
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
 
-    game::SetHookTableBase("items", &expanded_items);
-    game::SetHookTableCount("items", 512U);
+    bof3::SetHookTableBase("items", &expanded_items);
+    bof3::SetHookTableCount("items", 512U);
     Check(Port_HookTableBase("items", &retail_items) == &expanded_items);
     Check(Port_HookTableCount("items", 92U) == 512U);
 
-    game::SetHookTableBase("custom_mod_table", &custom_table);
-    game::SetHookTableCount("custom_mod_table", 1024U);
+    bof3::SetHookTableBase("custom_mod_table", &custom_table);
+    bof3::SetHookTableCount("custom_mod_table", 1024U);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &custom_table);
     Check(Port_HookTableCount("custom_mod_table", 16U) == 1024U);
 
-    game::SetHookTableBaseHandler(&DynamicTableBase);
+    bof3::SetHookTableBaseHandler(&DynamicTableBase);
     Check(Port_HookTableBase("spells", &retail_spells) != &retail_spells);
 
     // --vanilla strictly bypasses all table-base and table-count redirects
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
     Check(Port_HookTableBase("spells", &retail_spells) == &retail_spells);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &retail_items);
     Check(Port_HookTableCount("custom_mod_table", 16U) == 16U);
 
-    game::SetVanillaMode(false);
-    game::ClearHookTableBase("items");
-    game::ClearHookTableCount("items");
+    bof3::SetVanillaMode(false);
+    bof3::ClearHookTableBase("items");
+    bof3::ClearHookTableCount("items");
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
-    game::ClearAllUnblockHooks();
+    bof3::ClearAllUnblockHooks();
     Check(Port_HookTableCount("custom_mod_table", 16U) == 16U);
 }
 
 void TestGeneratedRowBindings()
 {
-    const auto specs = game::CModHostAdapter::BuildSpecs();
+    const auto specs = bof3::CModHostAdapter::BuildSpecs();
     modding::CModRuntime runtime;
     std::string script;
     for (const auto& spec : specs)
@@ -181,7 +181,7 @@ void TestGeneratedRowBindings()
     const auto loaded = runtime.AddMod(
         {.id = "expand", .version = "1.0", .data_source = script, .config = {.specs = specs}});
     Check(loaded.has_value());
-    game::CModHostAdapter adapter(runtime);
+    bof3::CModHostAdapter adapter(runtime);
     Check(adapter.Install());
     int fallback = 0;
     for (const char* name : {"shops", "level_growth", "items", "vital_items", "spells", "armors",
@@ -200,14 +200,14 @@ void TestGeneratedRowBindings()
     {
         Check(Port_HookTableBase(alias, &fallback) == &fallback);
     }
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookTableBase("shops", &fallback) == &fallback);
-    game::SetVanillaMode(false);
+    bof3::SetVanillaMode(false);
 }
 
 void TestRetailRowBindings()
 {
-    const auto specs = game::CModHostAdapter::BuildSpecs();
+    const auto specs = bof3::CModHostAdapter::BuildSpecs();
     modding::CModRuntime runtime;
     const auto loaded = runtime.AddMod({
         .id = "retail",
@@ -222,10 +222,10 @@ void TestRetailRowBindings()
             data.override("data.level_growth",1,string.rep(string.char(0),8))
             data.override("data.shops",40,string.char(12)..string.rep(string.char(0),22))
         )",
-        .config = {.specs = specs, .records = &game::ScriptServices().records},
+        .config = {.specs = specs, .records = &bof3::ScriptServices().records},
     });
     Check(loaded.has_value());
-    game::CModHostAdapter adapter(runtime);
+    bof3::CModHostAdapter adapter(runtime);
     Check(adapter.Install());
     int fallback = 0;
     // In-range overrides and invalid stock must both leave the retail base in use.
@@ -235,8 +235,8 @@ void TestRetailRowBindings()
 
 void TestCapAndVanillaBypass()
 {
-    game::ClearAllUnblockHooks();
-    game::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
 
     constexpr std::int64_t kRetailHp = 999;
     constexpr std::int64_t kExpandedHp = 9999;
@@ -244,51 +244,51 @@ void TestCapAndVanillaBypass()
 
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
 
-    game::SetHookCap("hp", kExpandedHp);
+    bof3::SetHookCap("hp", kExpandedHp);
     Check(Port_HookCap("hp", kRetailHp) == kExpandedHp);
 
-    game::SetHookCapHandler(&DynamicCap);
+    bof3::SetHookCapHandler(&DynamicCap);
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage * 10);
 
     // --vanilla strictly bypasses all cap overrides
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
 
-    game::SetVanillaMode(false);
-    game::ClearHookCap("hp");
+    bof3::SetVanillaMode(false);
+    bof3::ClearHookCap("hp");
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
 
     // Uncapped 32767 damage cap toggle via HOOK_CAP("damage", 9999) + --vanilla bypass
     constexpr std::int64_t kUncappedDamage = 32767;
-    game::ClearAllUnblockHooks();
+    bof3::ClearAllUnblockHooks();
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
-    game::SetHookCap("damage", kUncappedDamage);
+    bof3::SetHookCap("damage", kUncappedDamage);
     Check(Port_HookCap("damage", kRetailDamage) == kUncappedDamage);
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
-    game::SetVanillaMode(false);
-    game::ClearHookCap("damage");
+    bof3::SetVanillaMode(false);
+    bof3::ClearHookCap("damage");
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
 
     // Item stack cap seam (shop/item_add HOOK_CAP(stack, ITEM_STACK_MAX)) + --vanilla bypass
     constexpr std::int64_t kRetailStack = 99;
     constexpr std::int64_t kExpandedStack = 255;
     Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
-    game::SetHookCap("stack", kExpandedStack);
+    bof3::SetHookCap("stack", kExpandedStack);
     Check(Port_HookCap("stack", kRetailStack) == kExpandedStack);
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
-    game::SetVanillaMode(false);
-    game::ClearHookCap("stack");
+    bof3::SetVanillaMode(false);
+    bof3::ClearHookCap("stack");
     Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
-    game::ClearAllUnblockHooks();
+    bof3::ClearAllUnblockHooks();
 }
 
 void TestOverlayDispatchAndVanillaBypass()
 {
-    game::ClearAllUnblockHooks();
-    game::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
 
     constexpr int kBattleOverlay = 12;
     constexpr int kSpecialOverlay = 77;
@@ -298,8 +298,8 @@ void TestOverlayDispatchAndVanillaBypass()
 
     Check(Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn) == &RetailOverlayFn);
 
-    game::RegisterOverlayReplacement(kBattleOverlay, &RetailOverlayFn, &ReplacementOverlayFn);
-    game::SetHookOverlayDispatchHandler(&DynamicOverlayDispatch);
+    bof3::RegisterOverlayReplacement(kBattleOverlay, &RetailOverlayFn, &ReplacementOverlayFn);
+    bof3::SetHookOverlayDispatchHandler(&DynamicOverlayDispatch);
 
     Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn)();
     Check(s_overlay_replacement_calls == 1 && s_overlay_target_calls == 0);
@@ -308,20 +308,20 @@ void TestOverlayDispatchAndVanillaBypass()
     Check(s_overlay_dynamic_calls == 1);
 
     // --vanilla strictly bypasses all overlay dispatch hooks
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn) == &RetailOverlayFn);
     Check(Port_HookOverlayDispatch(kSpecialOverlay, &RetailOverlayFn) == &RetailOverlayFn);
     Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn)();
     Check(s_overlay_target_calls == 1 && s_overlay_replacement_calls == 1);
 
-    game::SetVanillaMode(false);
-    game::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
 }
 
 void TestScriptOpcodeAndVanillaBypass()
 {
-    game::ClearAllUnblockHooks();
-    game::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
 
     constexpr int kCustomOp = 0xE1;
     constexpr int kFallbackOp = 0xE2;
@@ -331,7 +331,7 @@ void TestScriptOpcodeAndVanillaBypass()
     s_opcode_fallback_calls = 0;
 
     Check(Port_HookScriptOpcode(&fake_ctx, kCustomOp) == 0);
-    const auto& ops = game::NativeHookBindings();
+    const auto& ops = bof3::NativeHookBindings();
     Check(ops.register_script_opcode != nullptr);
     Check(ops.set_script_opcode_handler != nullptr);
     ops.register_script_opcode(kCustomOp, &CustomOpcodeHandler);
@@ -343,27 +343,27 @@ void TestScriptOpcodeAndVanillaBypass()
     Check(s_opcode_fallback_calls == 1);
     Check(Port_HookScriptOpcode(&fake_ctx, kRetailOp) == 0);
 
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     const int opcode_calls_before = s_opcode_calls;
     Check(Port_HookScriptOpcode(&fake_ctx, kCustomOp) == 0);
     Check(Port_HookScriptOpcode(&fake_ctx, kFallbackOp) == 0);
     Check(s_opcode_calls == opcode_calls_before);
 
-    game::SetVanillaMode(false);
-    game::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
 }
 
 void TestEmiLoadEntryAndVanillaBypass()
 {
-    game::ClearAllUnblockHooks();
-    game::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
 
     constexpr std::uint32_t kInterceptAddr = 0x80120000U;
     constexpr std::uint32_t kOtherAddr = 0x80130000U;
     s_emi_calls = 0;
 
     Check(Port_ActivateOverlay(kInterceptAddr, 0U, 2048U) == 0);
-    const auto& ops = game::NativeHookBindings();
+    const auto& ops = bof3::NativeHookBindings();
     Check(ops.set_emi_load_entry != nullptr);
     ops.set_emi_load_entry(&CustomEmiHandler);
 
@@ -371,13 +371,13 @@ void TestEmiLoadEntryAndVanillaBypass()
     Check(Port_ActivateOverlay(kOtherAddr, 0U, 2048U) == 0);
     Check(s_emi_calls == 2);
 
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     const int emi_calls_before = s_emi_calls;
     Check(Port_ActivateOverlay(kInterceptAddr, 0U, 2048U) == 0);
     Check(s_emi_calls == emi_calls_before);
 
-    game::SetVanillaMode(false);
-    game::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
+    bof3::ClearAllUnblockHooks();
 }
 
 void TestLuauVmCapAndOpcodeSeams()
@@ -432,7 +432,7 @@ void TestTableAliasesAndModOriginalProbe()
 
 void TestScriptSymbolAndMemoryBounds()
 {
-    const auto& records = game::ScriptServices().records;
+    const auto& records = bof3::ScriptServices().records;
     Check(records.symbol(nullptr) == 0U);
     const char* name = nullptr;
     Check(records.symbol_at(-1, &name) == 0U);
@@ -459,11 +459,11 @@ void TestScriptSymbolAndMemoryBounds()
 
 void TestExtendedStateAndEnemyScaling()
 {
-    game::ResetExtendedState();
-    game::ClearAllUnblockHooks();
-    game::SetVanillaMode(false);
+    bof3::ResetExtendedState();
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
 
-    auto& state = game::ActiveExtendedState();
+    auto& state = bof3::ActiveExtendedState();
     state.Reserve(4U, 4U, 4U, 4U, 4U);
 
     // Wide 64-bit entity stats & float attrs (well beyond PS1 u16/u8 limits).
@@ -490,13 +490,13 @@ void TestExtendedStateAndEnemyScaling()
     state.SetAbilityCount(700U, 50000LL);
 
     // Enemy scaling (global default + per-enemy override) & combat math.
-    game::EnemyScaleSpec global{};
+    bof3::EnemyScaleSpec global{};
     global.hp = {2.0, 100, 0};
     global.phys_out_mult = 1.5;
     global.exp_mult = 2.0;
     state.SetGlobalEnemyScale(global);
 
-    game::EnemyScaleSpec boss{};
+    bof3::EnemyScaleSpec boss{};
     boss.level = {1.5, 10, 500};
     boss.hp = {10.0, 5000, 0};
     boss.phys_out_mult = 2.5;
@@ -515,13 +515,13 @@ void TestExtendedStateAndEnemyScaling()
     Check(state.ScaleEnemyDamage(717U, 100, false, true) == 50);
     Check(state.ScaleEnemyExp(717U, 500) == 2500);
     Check(state.ScaleEnemyZenny(717U, 250) == 1000);
-    static_assert(std::is_trivially_copyable_v<game::StatScale>);
-    static_assert(std::is_trivially_copyable_v<game::EnemyScaleSpec>);
-    static_assert(std::is_trivially_copyable_v<game::EnemySpawnRequest>);
-    static_assert(std::is_trivially_copyable_v<game::ExtendedCountEntry>);
+    static_assert(std::is_trivially_copyable_v<bof3::StatScale>);
+    static_assert(std::is_trivially_copyable_v<bof3::EnemyScaleSpec>);
+    static_assert(std::is_trivially_copyable_v<bof3::EnemySpawnRequest>);
+    static_assert(std::is_trivially_copyable_v<bof3::ExtendedCountEntry>);
     static_assert(std::is_trivially_copyable_v<modding::ExtendedEnemyScaleSpec>);
     static_assert(std::is_trivially_copyable_v<modding::ExtendedSpawnSpec>);
-    game::ExtendedStats enemy_stats{};
+    bof3::ExtendedStats enemy_stats{};
     enemy_stats.hp = 1000;
     enemy_stats.max_hp = 1000;
     enemy_stats.level = 40;
@@ -532,7 +532,7 @@ void TestExtendedStateAndEnemyScaling()
     std::vector<std::uint8_t> blob;
     state.Serialize(blob);
     Check(!blob.empty());
-    game::ExtendedState restored;
+    bof3::ExtendedState restored;
     Check(restored.Deserialize(blob));
     Check(restored.FindEntity("ryu_ex") != nullptr);
     Check(restored.FindEntity("ryu_ex")->stats.exp == 9000000000LL);
@@ -553,7 +553,7 @@ void TestExtendedStateAndEnemyScaling()
     Check(restored.FindEntity("ryu_ex") != nullptr);
 
     // Live Luau SDK wiring through game::ScriptServices() (zero separate API surface!).
-    const auto& bridge = game::ScriptServices();
+    const auto& bridge = bof3::ScriptServices();
     Check(bridge.extended != nullptr);
     const std::array<std::string_view, 1> caps{"unrestricted"};
     auto vm = modding::Vm::Create(modding::VmConfig{
@@ -595,18 +595,18 @@ void TestExtendedStateAndEnemyScaling()
         assert(battle.pending_spawns() == 1)
     )lua");
     Check(loaded.has_value());
-    Check(game::GetHookCap("hp", 999) == 5000000LL);
-    Check(game::GetHookTableCount("items", 99U) == 512U);
+    Check(bof3::GetHookCap("hp", 999) == 5000000LL);
+    Check(bof3::GetHookTableCount("items", 99U) == 512U);
     Check(state.FindEntity("custom_boss") != nullptr);
     Check(state.PendingSpawns().size() == 1U);
 
     // --vanilla strictly bypasses all limit/table/entity/scale/spawn reads and writes.
-    game::SetVanillaMode(true);
-    Check(game::GetHookCap("hp", 999) == 999);
-    Check(game::GetHookTableCount("items", 99U) == 99U);
+    bof3::SetVanillaMode(true);
+    Check(bof3::GetHookCap("hp", 999) == 999);
+    Check(bof3::GetHookTableCount("items", 99U) == 99U);
     Check(bridge.extended->entity_count() == 0U);
     Check(bridge.extended->pending_spawn_count() == 0U);
-    game::SetVanillaMode(false);
+    bof3::SetVanillaMode(false);
 
     // Live HOOK_BATTLE_POLL_SPAWN + HOOK_ROUND_START dequeue + HOOK_ENEMY_* scaling + cleanup.
     static int s_spawn_calls = 0;
@@ -640,12 +640,12 @@ void TestExtendedStateAndEnemyScaling()
     Check(Port_HookValue(HOOK_ENEMY_EXP, 500, 0, 717, 70, 1) == 2500);
 
     // --vanilla strictly bypasses both live scaling and live spawn dequeue.
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Check(Port_HookValue(HOOK_ENEMY_STAT, 1000, 0, 717, STAT_HP, 70, 40, 1) == 1000);
     state.QueueEnemySpawn({.enemy_id = 555U});
     Port_HookEvent(HOOK_ROUND_START);
     Check(s_spawn_calls == 2);
-    game::SetVanillaMode(false);
+    bof3::SetVanillaMode(false);
 
     // HOOK_BATTLE_END clears the bound overlay callback cleanly (no dangling pointers).
     Port_HookEvent(HOOK_BATTLE_END);
@@ -655,8 +655,8 @@ void TestExtendedStateAndEnemyScaling()
     // Clear() retains capacity (zero unnecessary re-allocation on reset).
     const std::size_t cap_before = state.Entities().size();
     (void)cap_before;
-    game::ResetExtendedState();
-    game::ClearAllUnblockHooks();
+    bof3::ResetExtendedState();
+    bof3::ClearAllUnblockHooks();
     Check(state.Entities().empty());
     Check(state.PendingSpawns().empty());
 }

@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 struct Settings;
@@ -76,7 +76,7 @@ enum class FlightHashDomain : std::uint8_t
 {
     None = 0,
     Ram = 1,
-    Vram = 2,
+    VRAM = 2,
     Rng = 3,
 };
 
@@ -88,7 +88,7 @@ enum class FlightHashDomain : std::uint8_t
         return "none";
     case FlightHashDomain::Ram:
         return "ram";
-    case FlightHashDomain::Vram:
+    case FlightHashDomain::VRAM:
         return "vram";
     case FlightHashDomain::Rng:
         return "rng";
@@ -100,12 +100,12 @@ enum class FlightMismatchKind : std::uint8_t
 {
     SchemaVersion = 0,
     EngineCommit = 1,
-    GameId = 2,
+    GameID = 2,
     GameVersion = 3,
     GameCommit = 4,
-    GameAbiVersion = 5,
+    GameABIVersion = 5,
     DecompCommit = 6,
-    DiscSha256 = 7,
+    DiscSHA256 = 7,
     ActiveProfile = 8,
     ModCount = 9,
     ModOrder = 10,
@@ -248,8 +248,8 @@ void ApplySettingsSnapshot(const std::map<std::string, std::string>& snapshot, S
 
 [[nodiscard]] std::uint64_t ComputeFlightEnvelopeHash(const FlightSessionEnvelope& envelope);
 
-[[nodiscard]] std::string SerializeFlightBundleToml(const FlightBundle& bundle);
-[[nodiscard]] bool ParseFlightBundleToml(std::string_view text, FlightBundle& out,
+[[nodiscard]] std::string SerializeFlightBundleTOML(const FlightBundle& bundle);
+[[nodiscard]] bool ParseFlightBundleTOML(std::string_view text, FlightBundle& out,
                                          std::string& error_out);
 
 [[nodiscard]] bool SaveFlightBundle(const std::filesystem::path& path, const FlightBundle& bundle,

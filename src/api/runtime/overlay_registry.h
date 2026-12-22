@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace machine
+namespace runtime
 {
 class OverlayRegistry
 {

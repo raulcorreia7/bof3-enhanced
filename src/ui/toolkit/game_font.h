@@ -5,7 +5,7 @@
 #include <array>
 #include <cstdint>
 
-namespace engine::ui
+namespace ui
 {
 
 inline constexpr int kGamePixelGlyphWidth = 8;

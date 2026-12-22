@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <string>
 
-namespace classic_host
+namespace platform
 {
 
 void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_out)

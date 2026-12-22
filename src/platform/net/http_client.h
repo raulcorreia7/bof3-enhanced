@@ -11,14 +11,14 @@ namespace platform::net
 
 inline constexpr std::size_t kDefaultMaxDownloadBytes = 16UZ * 1024UZ * 1024UZ;
 
-struct HttpResult
+struct HTTPResult
 {
     bool ok = false;
     std::vector<std::byte> body;
     std::string error;
 };
 
-enum class UrlPolicy : std::uint8_t
+enum class URLPolicy : std::uint8_t
 {
     /// Release assets, API metadata and catalogs from the project's GitHub repositories.
     ReleaseOnly,
@@ -26,12 +26,12 @@ enum class UrlPolicy : std::uint8_t
     UserConfigured,
 };
 
-[[nodiscard]] bool IsAllowedUrl(std::string_view url, UrlPolicy policy) noexcept;
-[[nodiscard]] bool IsAllowedReleaseUrl(std::string_view url) noexcept;
-[[nodiscard]] bool IsAllowedModStoreUrl(std::string_view url) noexcept;
-[[nodiscard]] bool IsAllowedUserSourceUrl(std::string_view url) noexcept;
+[[nodiscard]] bool IsAllowedURL(std::string_view url, URLPolicy policy) noexcept;
+[[nodiscard]] bool IsAllowedReleaseURL(std::string_view url) noexcept;
+[[nodiscard]] bool IsAllowedModStoreURL(std::string_view url) noexcept;
+[[nodiscard]] bool IsAllowedUserSourceURL(std::string_view url) noexcept;
 
-struct HttpResponse
+struct HTTPResponse
 {
     bool ok = false;
     int status = 0;
@@ -39,11 +39,11 @@ struct HttpResponse
     std::string error;
 };
 
-[[nodiscard]] HttpResult HttpGet(std::string_view url,
+[[nodiscard]] HTTPResult HTTPGet(std::string_view url,
                                  std::size_t max_bytes = kDefaultMaxDownloadBytes,
-                                 UrlPolicy policy = UrlPolicy::ReleaseOnly);
+                                 URLPolicy policy = URLPolicy::ReleaseOnly);
 // Sends an HTTPS POST without following redirects and never logs request or response bodies.
-[[nodiscard]] HttpResponse HttpPost(std::string_view url, std::string_view post_data,
+[[nodiscard]] HTTPResponse HTTPPost(std::string_view url, std::string_view post_data,
                                     std::string_view content_type, std::string_view user_agent,
                                     std::size_t max_bytes = kDefaultMaxDownloadBytes);
 

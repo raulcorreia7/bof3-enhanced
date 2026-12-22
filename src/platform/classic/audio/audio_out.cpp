@@ -19,7 +19,7 @@
 #include <cstdint>
 #include <span>
 
-namespace classic_host
+namespace platform
 {
 namespace
 {

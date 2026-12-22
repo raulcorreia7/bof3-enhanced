@@ -63,7 +63,7 @@ public:
     void SetLastYieldMode(int mode) noexcept { m_last_yield_mode = mode; }
 
     void ConsumeOneVBlank() noexcept;
-    void NoteGpuCycles(std::uint32_t cycles) noexcept;
+    void NoteGPUCycles(std::uint32_t cycles) noexcept;
     [[nodiscard]] int SyntheticHBlank() noexcept;
 
     void SetPadBuffers(char* buf_a, int len_a, char* buf_b, int len_b) noexcept;
@@ -214,7 +214,7 @@ void ResetVSyncState();
 [[nodiscard]] int LastYieldMode();
 
 void ConsumeOneVBlank();
-void NoteGpuCycles(std::uint32_t cycles) noexcept;
+void NoteGPUCycles(std::uint32_t cycles) noexcept;
 
 [[nodiscard]] int SyntheticHBlank();
 

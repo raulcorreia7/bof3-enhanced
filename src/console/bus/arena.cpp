@@ -284,13 +284,13 @@ bool MemoryArenas::TryReset() noexcept
     return true;
 }
 
-std::span<std::uint8_t> MemoryArenas::Region(ArenaId id) noexcept
+std::span<std::uint8_t> MemoryArenas::Region(ArenaID id) noexcept
 {
     const auto view = static_cast<const MemoryArenas*>(this)->Region(id);
     return {const_cast<std::uint8_t*>(view.data()), view.size()};
 }
 
-std::span<const std::uint8_t> MemoryArenas::Region(ArenaId id) const noexcept
+std::span<const std::uint8_t> MemoryArenas::Region(ArenaID id) const noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
     if (idx >= kArenaCount)
@@ -345,7 +345,7 @@ std::uint32_t ScratchGuestToHostOffset(std::uint32_t off, bool external) noexcep
 }
 } // namespace
 
-ArenaReference MemoryArenas::Reference(ArenaId owner, std::uint32_t address, std::size_t size,
+ArenaReference MemoryArenas::Reference(ArenaID owner, std::uint32_t address, std::size_t size,
                                        std::size_t alignment) const noexcept
 {
     return {owner, address, size, alignment, m_generation};
@@ -378,13 +378,13 @@ ArenaBorrow MemoryArenas::Borrow(ArenaReference ref) noexcept
         return {};
     }
     const auto idx = static_cast<std::size_t>(ref.owner);
-    if (idx >= kArenaCount && ref.owner != ArenaId::Scratchpad)
+    if (idx >= kArenaCount && ref.owner != ArenaID::Scratchpad)
     {
         return {};
     }
-    constexpr ArenaDesc kScratch{ArenaId::Scratchpad, "scratchpad", kArenaScratchpadBase,
+    constexpr ArenaDesc kScratch{ArenaID::Scratchpad, "scratchpad", kArenaScratchpadBase,
                                  kArenaScratchpadBytes};
-    const auto& desc = ref.owner == ArenaId::Scratchpad ? kScratch : kArenaTable[idx];
+    const auto& desc = ref.owner == ArenaID::Scratchpad ? kScratch : kArenaTable[idx];
     const auto offset = ref.address - desc.ps1_base;
     if (offset >= desc.size || ref.size > desc.size - offset)
     {
@@ -552,7 +552,7 @@ extern "C"
         {
             return nullptr;
         }
-        return psx::ActiveArenas()->Region(static_cast<psx::ArenaId>(arena_id)).data();
+        return psx::ActiveArenas()->Region(static_cast<psx::ArenaID>(arena_id)).data();
     }
 
     std::uint32_t Psx_ArenaSize(std::uint32_t arena_id)

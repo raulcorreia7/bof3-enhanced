@@ -202,10 +202,10 @@ void SubmitRawGp0(std::uint32_t word)
 void BeginCanvas(std::uint32_t scale, bool dither = false)
 {
     s_prim_pool_used = 0U;
-    frontend::SetInternalResolution(scale);
-    frontend::SetDitherMode(0);
-    frontend::PresentDisplay(true);
-    frontend::ResetGpuForSoftReset();
+    platform::SetInternalResolution(scale);
+    platform::SetDitherMode(0);
+    platform::PresentDisplay(true);
+    platform::ResetGPUForSoftReset();
 
     DRAWENV draw{};
     SetDefDrawEnv(&draw, 0, 0, kCanvasSize, kCanvasSize);
@@ -220,7 +220,7 @@ void BeginCanvas(std::uint32_t scale, bool dither = false)
     DrawSync(0);
 }
 
-std::vector<std::uint16_t> ReadVram(int x, int y, int w, int h)
+std::vector<std::uint16_t> ReadVRAM(int x, int y, int w, int h)
 {
     std::vector<std::uint16_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0U);
     RECT r{static_cast<std::int16_t>(x), static_cast<std::int16_t>(y), static_cast<std::int16_t>(w),
@@ -313,7 +313,7 @@ void CheckCapturedNoRedAndHasColor(int x0, int y0, int w, int h, int scale, bool
 {
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -374,9 +374,9 @@ void TestPolygonCornerSampling()
     }
 }
 
-void CheckVramRectColor(int x0, int y0, int w, int h, bool want_blue)
+void CheckVRAMRectColor(int x0, int y0, int w, int h, bool want_blue)
 {
-    const auto fb = ReadVram(x0, y0, w, h);
+    const auto fb = ReadVRAM(x0, y0, w, h);
     int hits = 0;
     int red_leaks = 0;
     for (const std::uint16_t px : fb)
@@ -434,7 +434,7 @@ void TestWideEffectUvs()
         EmitFt4(192, 0, 256, 0, 192, 64, 256, 64, 8U, 96U, 248U, 112U, page);
         for (int x = 32; x < kCanvasSize; x += 64)
         {
-            CheckVramRectColor(x - 2, 30, 4, 4, false);
+            CheckVRAMRectColor(x - 2, 30, 4, 4, false);
         }
     }
 }
@@ -454,12 +454,12 @@ void TestSpriteAndWindowWrap()
         EmitFt4(16, 48, 160, 48, 16, 64, 160, 64, 15U, 0U, 255U, 16U, tpage);
         EmitFt4(16, 80, 48, 80, 16, 96, 48, 96, 224U, 0U, 0U, 16U, tpage);
 
-        CheckVramRectColor(16, 16, 16, 16, false);
-        CheckVramRectColor(48, 16, 16, 16, false);
-        CheckVramRectColor(80, 16, 16, 16, false);
-        CheckVramRectColor(112, 16, 16, 16, false);
-        CheckVramRectColor(16, 48, 132, 16, false);
-        CheckVramRectColor(16, 80, 32, 16, true);
+        CheckVRAMRectColor(16, 16, 16, 16, false);
+        CheckVRAMRectColor(48, 16, 16, 16, false);
+        CheckVRAMRectColor(80, 16, 16, 16, false);
+        CheckVRAMRectColor(112, 16, 16, 16, false);
+        CheckVRAMRectColor(16, 48, 132, 16, false);
+        CheckVRAMRectColor(16, 80, 32, 16, true);
 
         const int s = static_cast<int>(scale);
         CheckCapturedNoRedAndHasColor(16, 16, 112, 16, s, false);
@@ -467,7 +467,7 @@ void TestSpriteAndWindowWrap()
         CheckCapturedNoRedAndHasColor(16, 80, 32, 16, s, true);
 
         EmitFt4(16, 120, 80, 120, 16, 136, 80, 136, 0U, 0U, 255U, 16U, tpage);
-        const auto full_page = ReadVram(16, 120, 64, 16);
+        const auto full_page = ReadVRAM(16, 120, 64, 16);
         const auto red_count = std::ranges::count_if(full_page, IsRedRgb555);
         CHECK(red_count > 500);
     }
@@ -493,7 +493,7 @@ std::vector<int> CapturedColumnRow(int y, int scale, int pixels)
     std::vector<int> columns;
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -557,7 +557,7 @@ void EmitTile(std::int16_t x, std::int16_t y, std::int16_t w, std::int16_t h, st
 
 bool BlockHasDitherVariance(int x0, int y0, int w, int h)
 {
-    const auto fb = ReadVram(x0, y0, w, h);
+    const auto fb = ReadVRAM(x0, y0, w, h);
     const std::uint16_t first = fb[0];
     return std::ranges::any_of(fb, [first](std::uint16_t px) { return px != first; });
 }
@@ -704,7 +704,7 @@ void TestMoveImageOverlapAndSetDrawEnv()
     MoveImage(&move_rect, 16, 17);
     DrawSync(0);
 
-    const auto moved = ReadVram(16, 16, 16, 8);
+    const auto moved = ReadVRAM(16, 16, 16, 8);
     const std::uint16_t cyan = Rgb5551(0U, 31U, 31U);
     for (const std::uint16_t px : moved)
     {
@@ -721,8 +721,8 @@ void TestMoveImageOverlapAndSetDrawEnv()
     SetDrawEnv(dr_env, &sub_env);
     SubmitPrim(dr_env);
 
-    CheckVramRectColor(64, 64, 16, 16, false);
-    const auto outside = ReadVram(63, 64, 1, 1);
+    CheckVRAMRectColor(64, 64, 16, 16, false);
+    const auto outside = ReadVRAM(63, 64, 1, 1);
     CHECK(!IsGreenRgb555(outside[0]));
 }
 
@@ -772,7 +772,7 @@ struct ShadeSpec
     int v = 0;
 };
 
-struct RefGpu
+struct RefGPU
 {
     int scale = 1;
     std::vector<std::uint16_t> fb;
@@ -796,7 +796,7 @@ struct RefGpu
     int abr = 0;
     int tp = 2;
 
-    explicit RefGpu(int s)
+    explicit RefGPU(int s)
         : scale(s),
           fb(static_cast<std::size_t>(kRuleCanvas * s) * static_cast<std::size_t>(kRuleCanvas * s),
              0U),
@@ -1109,7 +1109,7 @@ std::vector<std::uint16_t> BuildUniqueTex15()
     return tex;
 }
 
-void SyncDrawMode(RefGpu& ref, int tp, int abr, bool dither, bool flip_x, bool flip_y)
+void SyncDrawMode(RefGPU& ref, int tp, int abr, bool dither, bool flip_x, bool flip_y)
 {
     ref.tp = tp;
     ref.abr = abr;
@@ -1122,14 +1122,14 @@ void SyncDrawMode(RefGpu& ref, int tp, int abr, bool dither, bool flip_x, bool f
     SubmitRawGp0(word);
 }
 
-void SyncMaskBits(RefGpu& ref, bool set_mask, bool check_mask)
+void SyncMaskBits(RefGPU& ref, bool set_mask, bool check_mask)
 {
     ref.set_mask = set_mask;
     ref.check_mask = check_mask;
     SubmitRawGp0(0xE6000000U | (set_mask ? 1U : 0U) | (check_mask ? 2U : 0U));
 }
 
-void SyncClip(RefGpu& ref, int x0, int y0, int x1, int y1)
+void SyncClip(RefGPU& ref, int x0, int y0, int x1, int y1)
 {
     ref.clip_x0 = x0;
     ref.clip_y0 = y0;
@@ -1141,7 +1141,7 @@ void SyncClip(RefGpu& ref, int x0, int y0, int x1, int y1)
                  static_cast<std::uint32_t>(x1 & 0x3FF));
 }
 
-void SyncOffset(RefGpu& ref, int ox, int oy)
+void SyncOffset(RefGPU& ref, int ox, int oy)
 {
     ref.off_x = ox;
     ref.off_y = oy;
@@ -1149,7 +1149,7 @@ void SyncOffset(RefGpu& ref, int ox, int oy)
                  static_cast<std::uint32_t>(ox & 0x7FF));
 }
 
-void EmitAndRefTile(RefGpu& ref, int x, int y, int w, int h, std::uint8_t r, std::uint8_t g,
+void EmitAndRefTile(RefGPU& ref, int x, int y, int w, int h, std::uint8_t r, std::uint8_t g,
                     std::uint8_t b, bool semi = false)
 {
     auto* t = AllocPrim<TILE>();
@@ -1166,7 +1166,7 @@ void EmitAndRefTile(RefGpu& ref, int x, int y, int w, int h, std::uint8_t r, std
     ref.DrawRect(x, y, w, h, 0, 0, r, g, b, false, true, semi);
 }
 
-void EmitAndRefSprt(RefGpu& ref, int x, int y, int w, int h, int u, int v, std::uint16_t clut,
+void EmitAndRefSprt(RefGPU& ref, int x, int y, int w, int h, int u, int v, std::uint16_t clut,
                     bool shade, bool semi, std::uint8_t r = 128U, std::uint8_t g = 128U,
                     std::uint8_t b = 128U)
 {
@@ -1188,7 +1188,7 @@ void EmitAndRefSprt(RefGpu& ref, int x, int y, int w, int h, int u, int v, std::
     ref.DrawRect(x, y, w, h, u, v, r, g, b, true, shade, semi);
 }
 
-void EmitAndRefLine(RefGpu& ref, int x0, int y0, int x1, int y1, std::uint8_t r, std::uint8_t g,
+void EmitAndRefLine(RefGPU& ref, int x0, int y0, int x1, int y1, std::uint8_t r, std::uint8_t g,
                     std::uint8_t b, bool semi = false)
 {
     auto* l = AllocPrim<LINE_F2>();
@@ -1205,7 +1205,7 @@ void EmitAndRefLine(RefGpu& ref, int x0, int y0, int x1, int y1, std::uint8_t r,
     ref.DrawLine(x0, y0, x1, y1, r, g, b, semi);
 }
 
-void EmitAndRefPolyF3(RefGpu& ref, RefVertex v0, RefVertex v1, RefVertex v2)
+void EmitAndRefPolyF3(RefGPU& ref, RefVertex v0, RefVertex v1, RefVertex v2)
 {
     auto* p = AllocPrim<POLY_F3>();
     SetPolyF3(p);
@@ -1222,7 +1222,7 @@ void EmitAndRefPolyF3(RefGpu& ref, RefVertex v0, RefVertex v1, RefVertex v2)
     ref.DrawTri(v0, v1, v2, false, true, false, false);
 }
 
-void EmitAndRefPolyFt4(RefGpu& ref, std::array<RefVertex, 4> v, std::uint16_t tpage,
+void EmitAndRefPolyFt4(RefGPU& ref, std::array<RefVertex, 4> v, std::uint16_t tpage,
                        std::uint16_t clut, bool shade, bool semi)
 {
     auto* p = AllocPrim<POLY_FT4>();
@@ -1255,7 +1255,7 @@ void EmitAndRefPolyFt4(RefGpu& ref, std::array<RefVertex, 4> v, std::uint16_t tp
     ref.DrawTri(v[1], v[3], v[2], true, shade, semi, shade);
 }
 
-void RowPolyFlatAndTex(RefGpu& ref)
+void RowPolyFlatAndTex(RefGPU& ref)
 {
     ref.tex = BuildUniqueTex15();
     UploadTexPage16(ref.tex);
@@ -1278,7 +1278,7 @@ void RowPolyFlatAndTex(RefGpu& ref)
     EmitAndRefPolyFt4(ref, q, tpage, 0U, false, false);
 }
 
-void RowSpritesAndRects(RefGpu& ref)
+void RowSpritesAndRects(RefGPU& ref)
 {
     ref.tex = BuildUniqueTex15();
     UploadTexPage16(ref.tex);
@@ -1303,7 +1303,7 @@ void RowSpritesAndRects(RefGpu& ref)
     EmitAndRefSprt(ref, 24, 16, 12, 10, 15, 15, 0U, false, false);
 }
 
-void RowLines(RefGpu& ref)
+void RowLines(RefGPU& ref)
 {
     SyncDrawMode(ref, 2, 0, false, false, false);
     EmitAndRefLine(ref, 4, 4, 19, 4, 240U, 32U, 32U);
@@ -1313,7 +1313,7 @@ void RowLines(RefGpu& ref)
     EmitAndRefLine(ref, 34, 10, 34, 10, 240U, 32U, 240U);
 }
 
-void RowLinesDiagonal(RefGpu& ref)
+void RowLinesDiagonal(RefGPU& ref)
 {
     SyncDrawMode(ref, 2, 0, false, false, false);
     EmitAndRefLine(ref, 4, 4, 14, 5, 240U, 120U, 32U);
@@ -1323,7 +1323,7 @@ void RowLinesDiagonal(RefGpu& ref)
     EmitAndRefLine(ref, 40, 20, 45, 5, 240U, 224U, 64U);
 }
 
-void UploadSemiBandTexture(RefGpu& ref)
+void UploadSemiBandTexture(RefGPU& ref)
 {
     for (int y = 0; y < 12; ++y)
     {
@@ -1348,7 +1348,7 @@ void UploadSemiBandTexture(RefGpu& ref)
     UploadTexPage16(ref.tex);
 }
 
-void RowSemiTransparency(RefGpu& ref)
+void RowSemiTransparency(RefGPU& ref)
 {
     EmitAndRefTile(ref, 0, 0, kRuleCanvas, 40, 128U, 128U, 128U);
     for (int abr = 0; abr < 4; ++abr)
@@ -1383,7 +1383,7 @@ void RowSemiTransparency(RefGpu& ref)
     EmitAndRefSprt(ref, 4, 22, 16, 10, 0, 0, 0U, false, true);
 }
 
-void RowFadeSemi5Bit(RefGpu& ref)
+void RowFadeSemi5Bit(RefGPU& ref)
 {
     // Verify PS1 fade-pass blend maths: 8-bit -> 5-bit truncation (>> 3) before blending, clamping
     // at [0, 31], undithered TILE fade passes, and dithered semi-transparent POLY_G4 across abr
@@ -1423,7 +1423,7 @@ void RowFadeSemi5Bit(RefGpu& ref)
     }
 }
 
-void RowTextureWindow(RefGpu& ref)
+void RowTextureWindow(RefGPU& ref)
 {
     ref.tex = BuildUniqueTex15();
     UploadTexPage16(ref.tex);
@@ -1449,7 +1449,7 @@ void RowTextureWindow(RefGpu& ref)
     EmitAndRefSprt(ref, 40, 4, 20, 20, 0, 0, 0U, false, false);
 }
 
-void RowMaskBit(RefGpu& ref)
+void RowMaskBit(RefGPU& ref)
 {
     SyncDrawMode(ref, 2, 0, false, false, false);
     SyncMaskBits(ref, true, false);
@@ -1460,7 +1460,7 @@ void RowMaskBit(RefGpu& ref)
     EmitAndRefTile(ref, 8, 12, 16, 12, 0U, 0U, 248U);
 }
 
-void EmitFlatGouraudQuad(RefGpu& ref, int x0, int y0, std::uint8_t r, std::uint8_t g,
+void EmitFlatGouraudQuad(RefGPU& ref, int x0, int y0, std::uint8_t r, std::uint8_t g,
                          std::uint8_t b)
 {
     auto* p = AllocPrim<POLY_G4>();
@@ -1485,7 +1485,7 @@ void EmitFlatGouraudQuad(RefGpu& ref, int x0, int y0, std::uint8_t r, std::uint8
     ref.DrawTri(v1, v3, v2, false, true, false, true);
 }
 
-void RowDithering(RefGpu& ref)
+void RowDithering(RefGPU& ref)
 {
     std::ranges::fill(ref.tex, Rgb5551(31U, 31U, 31U, false));
     UploadTexPage16(ref.tex);
@@ -1510,7 +1510,7 @@ void RowDithering(RefGpu& ref)
     EmitFlatGouraudQuad(ref, 4, 24, kR, kG, kB);
 }
 
-void RowOffsetAndClip(RefGpu& ref)
+void RowOffsetAndClip(RefGPU& ref)
 {
     SyncDrawMode(ref, 2, 0, false, false, false);
     SyncClip(ref, 12, 12, 35, 31);
@@ -1527,7 +1527,7 @@ void RowOffsetAndClip(RefGpu& ref)
     EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 248U, 0U, 0U);
 }
 
-void DrawClut4Sample(RefGpu& ref)
+void DrawClut4Sample(RefGPU& ref)
 {
     std::array<std::uint16_t, 16> clut4{};
     for (int i = 1; i < 16; ++i)
@@ -1559,7 +1559,7 @@ void DrawClut4Sample(RefGpu& ref)
     EmitAndRefSprt(ref, 4, 4, 16, 16, 0, 0, GetClut(0, kClut4Y), false, false);
 }
 
-void DrawClut8Sample(RefGpu& ref)
+void DrawClut8Sample(RefGPU& ref)
 {
     std::array<std::uint16_t, 256> clut8{};
     for (int i = 1; i < 256; ++i)
@@ -1586,7 +1586,7 @@ void DrawClut8Sample(RefGpu& ref)
     EmitAndRefSprt(ref, 24, 4, 16, 16, 0, 0, GetClut(0, kClut8Y), false, false);
 }
 
-void RowClutFormats(RefGpu& ref)
+void RowClutFormats(RefGPU& ref)
 {
     DrawClut4Sample(ref);
     DrawClut8Sample(ref);
@@ -1596,7 +1596,7 @@ void RowClutFormats(RefGpu& ref)
     EmitAndRefSprt(ref, 44, 4, 16, 16, 0, 0, 0U, false, false);
 }
 
-void RowSpriteBoundsClip(RefGpu& ref)
+void RowSpriteBoundsClip(RefGPU& ref)
 {
     ref.tex = BuildUniqueTex15();
     UploadTexPage16(ref.tex);
@@ -1630,9 +1630,9 @@ struct DiffSummary
     std::uint16_t actual = 0;
 };
 
-DiffSummary CompareVram1x(const RefGpu& ref)
+DiffSummary CompareVRAM1x(const RefGPU& ref)
 {
-    const auto actual = ReadVram(0, 0, kRuleCanvas, kRuleCanvas);
+    const auto actual = ReadVRAM(0, 0, kRuleCanvas, kRuleCanvas);
     DiffSummary diff{};
     for (int y = 0; y < kRuleCanvas; ++y)
     {
@@ -1655,12 +1655,12 @@ DiffSummary CompareVram1x(const RefGpu& ref)
     return diff;
 }
 
-DiffSummary CompareCapturedNx(const RefGpu& ref)
+DiffSummary CompareCapturedNx(const RefGPU& ref)
 {
     DiffSummary diff{};
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1695,19 +1695,19 @@ DiffSummary CompareCapturedNx(const RefGpu& ref)
 struct ConformanceRow
 {
     const char* name = nullptr;
-    void (*run)(RefGpu&) = nullptr;
+    void (*run)(RefGPU&) = nullptr;
 };
 
 void RunConformanceRow(const ConformanceRow& row)
 {
     BeginCanvas(1U);
-    RefGpu ref1(1);
+    RefGPU ref1(1);
     row.run(ref1);
-    const DiffSummary d1_vram = CompareVram1x(ref1);
+    const DiffSummary d1_vram = CompareVRAM1x(ref1);
     const DiffSummary d1_cap = CompareCapturedNx(ref1);
 
     BeginCanvas(4U);
-    RefGpu ref4(4);
+    RefGPU ref4(4);
     row.run(ref4);
     const DiffSummary d4 = CompareCapturedNx(ref4);
 
@@ -1748,9 +1748,9 @@ void TestPs1RuleConformanceTable()
 
 void TestScaledTargetRetry()
 {
-    namespace detail = frontend::gpu_detail;
+    namespace detail = platform::gfx::detail;
     BeginCanvas(2U);
-    auto& gpu = detail::ActiveGpu();
+    auto& gpu = detail::ActiveGPU();
     const unsigned scale = gpu.targets.requested_nx_scale;
     const SDL_GPUSampleCount samples = gpu.targets.requested_samples;
     gpu.targets.requested_samples = SDL_GPU_SAMPLECOUNT_2;
@@ -1767,7 +1767,7 @@ void TestLazyDstNxAllocation()
 {
     constexpr std::uint64_t kOneMiB = 1024ULL * 1024ULL;
     BeginCanvas(1U);
-    const std::uint64_t bytes_1x = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_1x = platform::GetVideoStats().vram_used_bytes;
     CHECK(bytes_1x < 16ULL * kOneMiB);
 
     BeginCanvas(8U);
@@ -1776,7 +1776,7 @@ void TestLazyDstNxAllocation()
     setRGB0(opaque, 0x80, 0x40, 0x20);
     setXY4(opaque, 0, 0, 32, 0, 0, 32, 32, 32);
     SubmitPrim(opaque);
-    const std::uint64_t bytes_8x_opaque = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_8x_opaque = platform::GetVideoStats().vram_used_bytes;
     CHECK(bytes_8x_opaque < 160ULL * kOneMiB);
 
     auto* semi = AllocPrim<POLY_F4>();
@@ -1785,11 +1785,11 @@ void TestLazyDstNxAllocation()
     setRGB0(semi, 0x40, 0x40, 0x40);
     setXY4(semi, 8, 8, 24, 8, 8, 24, 24, 24);
     SubmitPrim(semi);
-    const std::uint64_t bytes_8x_semi = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_8x_semi = platform::GetVideoStats().vram_used_bytes;
     CHECK(bytes_8x_semi >= bytes_8x_opaque + (120ULL * kOneMiB));
 
     BeginCanvas(1U);
-    const std::uint64_t bytes_back_1x = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_back_1x = platform::GetVideoStats().vram_used_bytes;
     CHECK(bytes_back_1x == bytes_1x);
 }
 
@@ -1808,20 +1808,20 @@ void TestLoadImageContentHashDedup()
     RECT upload_rect{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY),
                      static_cast<std::int16_t>(kUploadW), static_cast<std::int16_t>(kUploadH)};
 
-    const frontend::VideoStats s0 = frontend::GetVideoStats();
+    const platform::VideoStats s0 = platform::GetVideoStats();
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const frontend::VideoStats s1 = frontend::GetVideoStats();
+    const platform::VideoStats s1 = platform::GetVideoStats();
     CHECK(s1.vram_upload_total == s0.vram_upload_total + 1U);
     CHECK(s1.vram_upload_skips == s0.vram_upload_skips);
 
     // Repeat identical LoadImage at same rect -> skipped by content hash.
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const frontend::VideoStats s2 = frontend::GetVideoStats();
+    const platform::VideoStats s2 = platform::GetVideoStats();
     CHECK(s2.vram_upload_total == s1.vram_upload_total + 1U);
     CHECK(s2.vram_upload_skips == s1.vram_upload_skips + 1U);
-    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+    CHECK(ReadVRAM(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
 
     // Overwrite overlapping VRAM via ClearImage -> subsequent identical LoadImage MUST NOT skip.
     RECT clobber{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY), 4, 4};
@@ -1829,26 +1829,26 @@ void TestLoadImageContentHashDedup()
     DrawSync(0);
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const frontend::VideoStats s3 = frontend::GetVideoStats();
+    const platform::VideoStats s3 = platform::GetVideoStats();
     CHECK(s3.vram_upload_total == s2.vram_upload_total + 1U);
     CHECK(s3.vram_upload_skips == s2.vram_upload_skips);
-    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+    CHECK(ReadVRAM(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
 
     // Flip 1 pixel -> content hash changes -> NOT skipped and updates VRAM.
     pixels[17] = kPatB;
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const frontend::VideoStats s4 = frontend::GetVideoStats();
+    const platform::VideoStats s4 = platform::GetVideoStats();
     CHECK(s4.vram_upload_total == s3.vram_upload_total + 1U);
     CHECK(s4.vram_upload_skips == s3.vram_upload_skips);
-    CHECK(ReadVram(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
+    CHECK(ReadVRAM(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
 }
 
 struct PresentBorderCase
 {
     int win_w;
     int win_h;
-    frontend::AspectMode mode;
+    platform::AspectMode mode;
     int dst_x;
     int dst_y;
     int dst_w;
@@ -1895,8 +1895,8 @@ void UploadBorderTestFrame()
 
 void CheckPresentBorderCase(const PresentBorderCase& c)
 {
-    frontend::SetAspectMode(static_cast<int>(c.mode));
-    unsigned char* rgb = frontend::AllocCapturedPresentFrame(c.win_w, c.win_h);
+    platform::SetAspectMode(static_cast<int>(c.mode));
+    unsigned char* rgb = platform::AllocCapturedPresentFrame(c.win_w, c.win_h);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1929,30 +1929,30 @@ void CheckPresentBorderCase(const PresentBorderCase& c)
 
 void TestPresentAspectModes()
 {
-    frontend::SetInternalResolution(1U);
-    frontend::SetPresentShader(1);
+    platform::SetInternalResolution(1U);
+    platform::SetPresentShader(1);
     UploadBorderTestFrame();
     constexpr std::array<PresentBorderCase, 8> kCases = {{
-        {640, 360, frontend::AspectMode::FourThree, 80, 0, 480, 360, false},
-        {640, 360, frontend::AspectMode::Integer, 160, 60, 320, 240, false},
-        {640, 360, frontend::AspectMode::Stretch, 0, 0, 640, 360, false},
-        {640, 360, frontend::AspectMode::Crop16x9, 0, 0, 640, 360, true},
-        {1280, 720, frontend::AspectMode::FourThree, 160, 0, 960, 720, false},
-        {1280, 720, frontend::AspectMode::Integer, 160, 0, 960, 720, false},
-        {1280, 720, frontend::AspectMode::Stretch, 0, 0, 1280, 720, false},
-        {1280, 720, frontend::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
+        {640, 360, platform::AspectMode::FourThree, 80, 0, 480, 360, false},
+        {640, 360, platform::AspectMode::Integer, 160, 60, 320, 240, false},
+        {640, 360, platform::AspectMode::Stretch, 0, 0, 640, 360, false},
+        {640, 360, platform::AspectMode::Crop16x9, 0, 0, 640, 360, true},
+        {1280, 720, platform::AspectMode::FourThree, 160, 0, 960, 720, false},
+        {1280, 720, platform::AspectMode::Integer, 160, 0, 960, 720, false},
+        {1280, 720, platform::AspectMode::Stretch, 0, 0, 1280, 720, false},
+        {1280, 720, platform::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
     }};
     for (const PresentBorderCase& c : kCases)
     {
         CheckPresentBorderCase(c);
     }
-    frontend::SetAspectMode(0);
-    frontend::SetPresentShader(0);
+    platform::SetAspectMode(0);
+    platform::SetPresentShader(0);
 }
 
 std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
 {
-    unsigned char* raw = frontend::AllocCapturedFrame(w, h);
+    unsigned char* raw = platform::AllocCapturedFrame(w, h);
     CHECK(raw != nullptr);
     if (raw == nullptr)
     {
@@ -1966,7 +1966,7 @@ std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
 
 std::vector<unsigned char> CapturePresentVec(int w, int h)
 {
-    unsigned char* raw = frontend::AllocCapturedPresentFrame(w, h);
+    unsigned char* raw = platform::AllocCapturedPresentFrame(w, h);
     CHECK(raw != nullptr);
     if (raw == nullptr)
     {
@@ -2031,12 +2031,12 @@ std::vector<std::uint16_t> BuildFilterTestTexture()
 }
 
 std::vector<unsigned char> RenderTexFilterScene(const std::vector<std::uint16_t>& tex,
-                                                frontend::TextureFilter mode, int& cw, int& ch)
+                                                platform::TextureFilter mode, int& cw, int& ch)
 {
     const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
     BeginCanvas(4U);
     UploadTexPage16(tex);
-    frontend::SetTextureFilter(static_cast<int>(mode));
+    platform::SetTextureFilter(static_cast<int>(mode));
 
     EmitFt4(8, 8, 24, 8, 8, 24, 24, 24, 32U, 32U, 39U, 39U, tpage);
 
@@ -2083,11 +2083,11 @@ void TestTextureFilterSelectors()
     const auto tex = BuildFilterTestTexture();
     int cw = 0;
     int ch = 0;
-    const auto nearest = RenderTexFilterScene(tex, frontend::TextureFilter::Nearest, cw, ch);
-    const auto bilinear = RenderTexFilterScene(tex, frontend::TextureFilter::Bilinear, cw, ch);
-    const auto sharp = RenderTexFilterScene(tex, frontend::TextureFilter::SharpBilinear, cw, ch);
-    const auto pixel_aa = RenderTexFilterScene(tex, frontend::TextureFilter::PixelArtAA, cw, ch);
-    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
+    const auto nearest = RenderTexFilterScene(tex, platform::TextureFilter::Nearest, cw, ch);
+    const auto bilinear = RenderTexFilterScene(tex, platform::TextureFilter::Bilinear, cw, ch);
+    const auto sharp = RenderTexFilterScene(tex, platform::TextureFilter::SharpBilinear, cw, ch);
+    const auto pixel_aa = RenderTexFilterScene(tex, platform::TextureFilter::PixelArtAA, cw, ch);
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
 
     CheckTexFilterBand(nearest, cw, false);
     CheckTexFilterBand(bilinear, cw, true);
@@ -2229,7 +2229,7 @@ void TestSubpixelSlope()
             static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
         DrawSlopeTile(10);
         DrawSlopeTile(26);
-        return ReadVram(0, 0, kCanvasSize, kCanvasSize);
+        return ReadVRAM(0, 0, kCanvasSize, kCanvasSize);
     };
     const auto reference = render(1, false);
     for (int scale : {1, 2, 3, 4})
@@ -2274,7 +2274,7 @@ void TestWallTileSeamSampling()
         EmitFt4(30, 8, 30, 8, 29, 60, 30, 48, kLeftU, 0, kRightU, 36, tpage);
         EmitFt4(36, 8, 36, 8, 36, 48, 37, 60, kLeftU, 0, kRightU, 36, tpage);
         EmitFt4(46, 8, 46, 8, 41, 60, 46, 48, kLeftU, 0, kRightU, 36, tpage);
-        return ReadVram(0, 0, kCanvasSize, kCanvasSize);
+        return ReadVRAM(0, 0, kCanvasSize, kCanvasSize);
     };
     const auto native = render(1U);
     CHECK(render(kScale) == native);
@@ -2289,7 +2289,7 @@ void TestWallTileSeamSampling()
         CHECK(AnalyzeGreenBand(scaled, width, 41 * kScale, 8 * kScale, 6 * kScale, 52 * kScale)
                   .red_leaks > 0);
     }
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void UploadStripePatternFrame()
@@ -2320,8 +2320,8 @@ void UploadStripePatternFrame()
 void TestOutputFilterSelectors()
 {
     BeginCanvas(1U);
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     UploadStripePatternFrame();
 
     int gw = 0;
@@ -2330,24 +2330,24 @@ void TestOutputFilterSelectors()
     constexpr int kOutW = 800;
     constexpr int kOutH = 600;
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
     const auto out_nearest = CapturePresentVec(kOutW, kOutH);
     const auto game_nearest = CaptureFrameVec(gw, gh);
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Bilinear));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Bilinear));
     const auto out_bilinear = CapturePresentVec(kOutW, kOutH);
     const auto game_bilinear = CaptureFrameVec(gw, gh);
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
     const auto out_sharp = CapturePresentVec(kOutW, kOutH);
     const auto game_sharp = CaptureFrameVec(gw, gh);
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Bicubic));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Bicubic));
     const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
     const auto game_bicubic = CaptureFrameVec(gw, gh);
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 
     // Each output filter pass produces a distinct result.
     CHECK(out_nearest != out_bilinear);
@@ -2389,9 +2389,9 @@ void UploadDiagonalEdgeFrame()
 void TestPostFilterChainAndLazyMemory()
 {
     BeginCanvas(1U);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     UploadDiagonalEdgeFrame();
 
     constexpr int kOutW = 640;
@@ -2400,36 +2400,36 @@ void TestPostFilterChainAndLazyMemory()
     int gh = 0;
     const auto base_game = CaptureFrameVec(gw, gh);
     const auto out_none = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_off = platform::GetVideoStats().vram_used_bytes;
 
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Fxaa));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::Fxaa));
     const auto out_fxaa = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_fxaa = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_fxaa = platform::GetVideoStats().vram_used_bytes;
     CHECK(out_fxaa != out_none);
     CHECK(bytes_fxaa > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Crt));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::Crt));
     const auto out_crt = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_crt = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_crt = platform::GetVideoStats().vram_used_bytes;
     CHECK(out_crt != out_none && out_crt != out_fxaa);
     CHECK(bytes_crt > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::FxaaCrt));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::FxaaCrt));
     const auto out_both = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_both = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_both = platform::GetVideoStats().vram_used_bytes;
     CHECK(out_both != out_none && out_both != out_fxaa && out_both != out_crt);
     CHECK(bytes_both > bytes_crt);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
     // Deselecting releases every post-filter target and returns GPU memory to exact baseline.
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
     CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void EmitWidescreenTestScene()
@@ -2493,31 +2493,31 @@ void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int 
 void TestWidescreenViewportGeometry()
 {
     constexpr float kBaseAspect = 4.0F / 3.0F;
-    CHECK(frontend::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
-    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
-    CHECK(frontend::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
-    CHECK(frontend::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 127);
-    CHECK(frontend::ResolveWidescreenExtraCols(3840, 1200, kBaseAspect) == 224);
-    CHECK(frontend::ResolveWidescreenExtraCols(3840, 1080, kBaseAspect) == 267);
-    CHECK(frontend::ResolveWidescreenExtraCols(5120, 1440, kBaseAspect) == 267);
-    CHECK(frontend::ResolveWidescreenExtraCols(3840, 960, kBaseAspect) == 320);
-    const float console_par = frontend::ConsoleDisplayAspect(256, 240, false);
-    CHECK(frontend::ResolveWidescreenExtraCols(5120, 1440, console_par) == 307);
-    CHECK(frontend::ResolveWidescreenExtraCols(3840, 960, console_par) == 365);
-    CHECK(frontend::ResolveWidescreenExtraCols(6000, 1000, kBaseAspect) ==
+    CHECK(platform::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
+    CHECK(platform::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
+    CHECK(platform::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
+    CHECK(platform::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 127);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 1200, kBaseAspect) == 224);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 1080, kBaseAspect) == 267);
+    CHECK(platform::ResolveWidescreenExtraCols(5120, 1440, kBaseAspect) == 267);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 960, kBaseAspect) == 320);
+    const float console_par = platform::ConsoleDisplayAspect(256, 240, false);
+    CHECK(platform::ResolveWidescreenExtraCols(5120, 1440, console_par) == 307);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 960, console_par) == 365);
+    CHECK(platform::ResolveWidescreenExtraCols(6000, 1000, kBaseAspect) ==
           psx::kMaxWidescreenExtraCols);
-    CHECK(frontend::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
-    CHECK(frontend::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
-    CHECK(frontend::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
-    CHECK(frontend::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
-    constexpr frontend::PresentRect kWideSource{0, 240, 560, 240};
-    constexpr frontend::PresentRect kCropped{66, 240, 427, 240};
-    const auto crop = frontend::ComputePresentLayout(frontend::AspectMode::Crop16x9, 1280, 720,
+    CHECK(platform::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
+    CHECK(platform::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
+    CHECK(platform::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
+    CHECK(platform::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+    constexpr platform::PresentRect kWideSource{0, 240, 560, 240};
+    constexpr platform::PresentRect kCropped{66, 240, 427, 240};
+    const auto crop = platform::ComputePresentLayout(platform::AspectMode::Crop16x9, 1280, 720,
                                                      kWideSource, 560, 240, 21.0F / 9.0F);
     CHECK(crop.src == kCropped);
-    constexpr frontend::PresentRect kSafe{20, 10, 760, 420};
-    constexpr frontend::PresentRect kScaledSafe{40, 20, 1520, 840};
-    CHECK(frontend::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
+    constexpr platform::PresentRect kSafe{20, 10, 760, 420};
+    constexpr platform::PresentRect kScaledSafe{40, 20, 1520, 840};
+    CHECK(platform::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
 }
 
 void CheckWidescreenLayerClip(int extra)
@@ -2558,18 +2558,18 @@ void CheckWidescreenLayerClip(int extra)
 void TestLeavingWideSceneAllocatesScaledTarget()
 {
     BeginCanvas(1U);
-    frontend::SetWidescreenExtraCols(54);
+    platform::SetWidescreenExtraCols(54);
     EmitWidescreenTestScene();
-    frontend::SetInternalResolution(2U);
-    frontend::PresentDisplay(true);
+    platform::SetInternalResolution(2U);
+    platform::PresentDisplay(true);
     DISPENV disp{};
     SetDefDispEnv(&disp, 0, 0, 256, 240);
     PutDispEnv(&disp);
-    frontend::PresentDisplay(true);
-    const auto& gpu = frontend::gpu_detail::ActiveGpu();
+    platform::PresentDisplay(true);
+    const auto& gpu = platform::gfx::detail::ActiveGPU();
     CHECK(gpu.targets.display_nx && gpu.targets.display_nx_scale == 2U);
-    frontend::SetWidescreenExtraCols(0);
-    frontend::SetInternalResolution(1U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetInternalResolution(1U);
 }
 
 void TestWidescreenWideTargetAndSnapshot()
@@ -2580,8 +2580,8 @@ void TestWidescreenWideTargetAndSnapshot()
     constexpr std::size_t kSentinelPixels = std::size_t{16U} * std::size_t{16U};
 
     BeginCanvas(1U);
-    frontend::SetWidescreenExtraCols(0);
-    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+    platform::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_off = platform::GetVideoStats().vram_used_bytes;
 
     std::vector<std::uint16_t> sentinel(kSentinelPixels, Rgb5551(31U, 0U, 31U));
     RECT tex_r{320, 0, 16, 16};
@@ -2590,13 +2590,13 @@ void TestWidescreenWideTargetAndSnapshot()
 
     std::vector<std::uint8_t> vram_43;
     std::vector<std::uint8_t> gpu_43;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_43, gpu_43));
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_43, gpu_43));
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 
-    frontend::SetWidescreenExtraCols(kExtra16x9);
-    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
+    platform::SetWidescreenExtraCols(kExtra16x9);
+    CHECK(platform::GetWidescreenExtraCols() == kExtra16x9);
     EmitWidescreenTestScene();
-    CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
+    CHECK(platform::GetVideoStats().vram_used_bytes > bytes_off);
 
     int cw = 0;
     int ch = 0;
@@ -2606,15 +2606,15 @@ void TestWidescreenWideTargetAndSnapshot()
 
     std::vector<std::uint8_t> vram_wide;
     std::vector<std::uint8_t> gpu_wide;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_wide, gpu_wide));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_wide, gpu_wide));
     CHECK(vram_wide == vram_43 && gpu_wide == gpu_43);
 
     CheckWidescreenLayerClip(kExtra16x9);
-    CHECK(frontend::RestoreVramAndGpuSnapshot(vram_43, gpu_43));
+    CHECK(platform::RestoreVRAMAndGPUSnapshot(vram_43, gpu_43));
 
-    frontend::SetWidescreenExtraCols(0);
-    CHECK(frontend::GetWidescreenExtraCols() == 0);
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::SetWidescreenExtraCols(0);
+    CHECK(platform::GetWidescreenExtraCols() == 0);
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
 void ClipOrderingTableLayerOne(const void* root, const void** begin, const void** end)
@@ -2730,7 +2730,7 @@ void CheckWidescreenClippedLayerMargins(const std::vector<unsigned char>& rgb, i
 void CheckWidescreenClippedLayerForExtra(int extra, const std::vector<std::uint8_t>& ref_vram,
                                          const std::vector<std::uint8_t>& ref_gpu)
 {
-    frontend::SetWidescreenExtraCols(extra);
+    platform::SetWidescreenExtraCols(extra);
     int cw = 0;
     int ch = 0;
     const auto rgb = RenderClippedClearAndSlide(extra, cw, ch);
@@ -2738,7 +2738,7 @@ void CheckWidescreenClippedLayerForExtra(int extra, const std::vector<std::uint8
 
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram, gpu));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram, gpu));
     CHECK(vram == ref_vram && gpu == ref_gpu);
 
     constexpr std::array<unsigned char, 3> kBlack{0U, 0U, 0U};
@@ -2757,7 +2757,7 @@ void CheckWidescreenClippedLayerForExtra(int extra, const std::vector<std::uint8
 void TestWidescreenClippedLayerFullViewportPrimitives()
 {
     BeginCanvas(1U);
-    frontend::SetWidescreenExtraCols(0);
+    platform::SetWidescreenExtraCols(0);
     EmitWidescreenTestScene();
     std::array<uint64_t, 2> ref_layers{};
     ClearOTagR(ref_layers.data(), static_cast<int>(ref_layers.size()));
@@ -2783,14 +2783,14 @@ void TestWidescreenClippedLayerFullViewportPrimitives()
     DrawSync(0);
     std::vector<std::uint8_t> ref_vram;
     std::vector<std::uint8_t> ref_gpu;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(ref_vram, ref_gpu));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(ref_vram, ref_gpu));
 
     constexpr std::array<int, 3> kExtras = {0, 54, 120};
     for (int extra : kExtras)
     {
         CheckWidescreenClippedLayerForExtra(extra, ref_vram, ref_gpu);
     }
-    frontend::SetWidescreenExtraCols(0);
+    platform::SetWidescreenExtraCols(0);
 }
 
 void TestWidescreenOutputFilters()
@@ -2799,19 +2799,19 @@ void TestWidescreenOutputFilters()
     constexpr int kWidth = 840;
     constexpr int kHeight = 360;
     BeginCanvas(1U);
-    frontend::SetWidescreenExtraCols(kExtra);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetWidescreenExtraCols(kExtra);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
     EmitWidescreenTestScene();
     // A sky strip spanning both margins, with a different colour at each edge.
     EmitTile(-kExtra, 0, 280, 16, 240U, 0U, 0U);
     EmitTile(160, 0, 280, 16, 0U, 0U, 240U);
     for (const auto filter :
-         {frontend::OutputFilter::SharpBilinear, frontend::OutputFilter::Nearest,
-          frontend::OutputFilter::Bilinear, frontend::OutputFilter::Bicubic,
-          frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
-          frontend::OutputFilter::Cas, frontend::OutputFilter::Fsr1})
+         {platform::OutputFilter::SharpBilinear, platform::OutputFilter::Nearest,
+          platform::OutputFilter::Bilinear, platform::OutputFilter::Bicubic,
+          platform::OutputFilter::PixelArtAA, platform::OutputFilter::Lanczos,
+          platform::OutputFilter::Cas, platform::OutputFilter::Fsr1})
     {
-        frontend::SetOutputFilter(static_cast<int>(filter));
+        platform::SetOutputFilter(static_cast<int>(filter));
         const auto rgb = CapturePresentVec(kWidth, kHeight);
         if (!rgb.empty())
         {
@@ -2821,8 +2821,8 @@ void TestWidescreenOutputFilters()
             CHECK(rgb.back() > 16U);
         }
     }
-    frontend::SetWidescreenExtraCols(0);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    platform::SetWidescreenExtraCols(0);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
 }
 
 void TestSmaaTargetReuse()
@@ -2834,8 +2834,8 @@ void TestSmaaTargetReuse()
     {
         const unsigned scale = extra == 0 ? 1U : 4U;
         BeginCanvas(scale);
-        frontend::SetWidescreenExtraCols(extra);
-        frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
+        platform::SetWidescreenExtraCols(extra);
+        platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
         if (extra == 0)
         {
             UploadDiagonalEdgeFrame();
@@ -2845,21 +2845,21 @@ void TestSmaaTargetReuse()
             EmitWidescreenTestScene();
         }
         const auto base = CapturePresentVec(kOutW, kOutH);
-        const auto before = frontend::GetVideoStats().vram_used_bytes;
-        frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::Smaa));
+        const auto before = platform::GetVideoStats().vram_used_bytes;
+        platform::SetPostFilter(static_cast<int>(platform::PostFilter::Smaa));
         const auto filtered = CapturePresentVec(kOutW, kOutH);
         const auto width = 320U + (2U * static_cast<std::uint64_t>(extra));
         const auto target_bytes = width * 240U * scale * scale * kRgbaBytes;
-        const auto used = frontend::GetVideoStats().vram_used_bytes - before;
+        const auto used = platform::GetVideoStats().vram_used_bytes - before;
         CHECK(used == 2U * target_bytes);
         CHECK(filtered.size() == base.size() && !filtered.empty());
         CHECK(CapturePresentVec(kOutW, kOutH) == filtered);
-        frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-        CHECK(frontend::GetVideoStats().vram_used_bytes == before);
+        platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+        CHECK(platform::GetVideoStats().vram_used_bytes == before);
         CHECK(CapturePresentVec(kOutW, kOutH) == base);
-        frontend::SetWidescreenExtraCols(0);
+        platform::SetWidescreenExtraCols(0);
     }
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void TestWidescreenReleases43Targets()
@@ -2867,32 +2867,32 @@ void TestWidescreenReleases43Targets()
     constexpr int kExtra16x9 = 54;
     constexpr unsigned kScale4 = 4U;
     BeginCanvas(kScale4);
-    frontend::SetWidescreenExtraCols(0);
-    const std::uint64_t bytes_43_4x = frontend::GetVideoStats().vram_used_bytes;
-    frontend::SetWidescreenMode(kExtra16x9, false);
-    CHECK(frontend::GetWidescreenExtraCols() == 0);
-    frontend::PresentDisplay(true);
-    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
+    platform::SetWidescreenExtraCols(0);
+    const std::uint64_t bytes_43_4x = platform::GetVideoStats().vram_used_bytes;
+    platform::SetWidescreenMode(kExtra16x9, false);
+    CHECK(platform::GetWidescreenExtraCols() == 0);
+    platform::PresentDisplay(true);
+    CHECK(platform::GetWidescreenExtraCols() == kExtra16x9);
     EmitWidescreenTestScene();
-    const std::uint64_t bytes_wide_4x = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_wide_4x = platform::GetVideoStats().vram_used_bytes;
     CHECK(bytes_wide_4x < bytes_43_4x);
-    frontend::SetWidescreenMode(0, false);
-    CHECK(frontend::GetWidescreenExtraCols() == kExtra16x9);
-    frontend::PresentDisplay(true);
-    CHECK(frontend::GetWidescreenExtraCols() == 0);
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_43_4x);
-    frontend::SetInternalResolution(1U);
+    platform::SetWidescreenMode(0, false);
+    CHECK(platform::GetWidescreenExtraCols() == kExtra16x9);
+    platform::PresentDisplay(true);
+    CHECK(platform::GetWidescreenExtraCols() == 0);
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_43_4x);
+    platform::SetInternalResolution(1U);
 }
 
 std::vector<unsigned char> CaptureWidescreenScene(int extra, unsigned scale)
 {
     BeginCanvas(scale);
-    frontend::SetWidescreenExtraCols(extra);
+    platform::SetWidescreenExtraCols(extra);
     EmitWidescreenTestScene();
     int width = 0;
     int height = 0;
     auto rgb = CaptureFrameVec(width, height);
-    frontend::SetWidescreenExtraCols(0);
+    platform::SetWidescreenExtraCols(0);
     return rgb;
 }
 
@@ -2907,19 +2907,19 @@ void TestPausedWidescreenAndScale()
     const auto scaled_wide_reference = CaptureWidescreenScene(kExtra, kScale);
     const auto scaled_native_reference = CaptureWidescreenScene(0, kScale);
     BeginCanvas(1U);
-    frontend::SetWidescreenExtraCols(0);
+    platform::SetWidescreenExtraCols(0);
     EmitWidescreenTestScene();
     const auto vblank = VSyncCount();
     std::vector<std::uint8_t> vram_before;
     std::vector<std::uint8_t> gpu_before;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_before, gpu_before));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_before, gpu_before));
 
     int width = 0;
     int height = 0;
     const auto native = CaptureFrameVec(width, height);
     CHECK(!native.empty() && width == kNativeWidth && height == kNativeHeight);
-    frontend::SetWidescreenMode(kExtra, false);
-    frontend::PresentPausedFrame();
+    platform::SetWidescreenMode(kExtra, false);
+    platform::PresentPausedFrame();
     const auto wide = CaptureFrameVec(width, height);
     CHECK(!wide.empty() && width == kWideWidth && height == kNativeHeight);
     CHECK(wide == wide_reference);
@@ -2928,25 +2928,25 @@ void TestPausedWidescreenAndScale()
         CheckWidescreenFramePixels(wide, width, kExtra);
     }
 
-    frontend::SetInternalResolution(kScale);
-    frontend::PresentPausedFrame();
+    platform::SetInternalResolution(kScale);
+    platform::PresentPausedFrame();
     const auto scaled_wide = CaptureFrameVec(width, height);
     CHECK(width == 2 * kWideWidth && height == 2 * kNativeHeight);
     CHECK(scaled_wide == scaled_wide_reference);
-    CHECK(frontend::GetInternalResolution() == kScale);
+    CHECK(platform::GetInternalResolution() == kScale);
 
-    frontend::SetWidescreenMode(0, false);
-    frontend::PresentPausedFrame();
+    platform::SetWidescreenMode(0, false);
+    platform::PresentPausedFrame();
     const auto scaled_native = CaptureFrameVec(width, height);
     CHECK(width == 2 * kNativeWidth && height == 2 * kNativeHeight);
     CHECK(scaled_native == scaled_native_reference);
 
     std::vector<std::uint8_t> vram_after;
     std::vector<std::uint8_t> gpu_after;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_after, gpu_after));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_after, gpu_after));
     CHECK(vram_before == vram_after && gpu_before == gpu_after);
     CHECK(VSyncCount() == vblank);
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void TestPausedWidescreenRetainsGeometry()
@@ -2954,49 +2954,49 @@ void TestPausedWidescreenRetainsGeometry()
     constexpr int kNativeWidth = 320;
     constexpr int kNativeHeight = 240;
     BeginCanvas(1U);
-    frontend::SetWidescreenExtraCols(0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetWidescreenExtraCols(0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
     EmitWidescreenTestScene();
     int width = 0;
     int height = 0;
     const auto native = CaptureFrameVec(width, height);
     CHECK(!native.empty() && width == kNativeWidth && height == kNativeHeight);
 
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenMode(54, false);
-    frontend::PresentPausedFrame();
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenMode(54, false);
+    platform::PresentPausedFrame();
     CHECK(CaptureFrameVec(width, height) == native);
 
-    frontend::SetWidescreenExtraCols(0);
-    frontend::MarkWidescreenWorld(VSyncCount());
+    platform::SetWidescreenExtraCols(0);
+    platform::MarkWidescreenWorld(VSyncCount());
     EmitWidescreenTestScene();
     CHECK(CaptureFrameVec(width, height) == native);
     const auto vblank = VSyncCount();
-    const auto vram_bytes = frontend::GetVideoStats().vram_used_bytes;
+    const auto vram_bytes = platform::GetVideoStats().vram_used_bytes;
     for (const int extra : {32, 54, 120})
     {
-        frontend::SetWidescreenMode(extra, false);
-        frontend::PresentPausedFrame();
+        platform::SetWidescreenMode(extra, false);
+        platform::PresentPausedFrame();
         const auto wide = CaptureFrameVec(width, height);
         CHECK(!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight);
         if (!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight)
         {
             CheckWidescreenFramePixels(wide, width, extra);
         }
-        CHECK(frontend::GetVideoStats().vram_used_bytes == vram_bytes);
+        CHECK(platform::GetVideoStats().vram_used_bytes == vram_bytes);
     }
 
-    frontend::SetWidescreenMode(32, false);
-    frontend::PresentPausedFrame();
+    platform::SetWidescreenMode(32, false);
+    platform::PresentPausedFrame();
     const auto composite = CapturePresentVec(824, 360);
-    const auto viewport = frontend::GetDisplayViewport();
+    const auto viewport = platform::GetDisplayViewport();
     CHECK(!composite.empty() && viewport.x == 124 && viewport.w == 576 && viewport.h == 360);
 
-    frontend::SetWidescreenMode(0, false);
-    frontend::PresentPausedFrame();
+    platform::SetWidescreenMode(0, false);
+    platform::PresentPausedFrame();
     CHECK(CaptureFrameVec(width, height) == native);
     CHECK(VSyncCount() == vblank);
-    frontend::KeepWidescreenOverscan(false);
+    platform::KeepWidescreenOverscan(false);
 }
 
 void TestPausedWidescreenRescalesGeometry()
@@ -3004,15 +3004,15 @@ void TestPausedWidescreenRescalesGeometry()
     constexpr int kExtra = 54;
     constexpr int kWideWidth = 320 + (2 * kExtra);
     BeginCanvas(1U);
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenExtraCols(kExtra);
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenExtraCols(kExtra);
     const auto vblank = VSyncCount();
-    frontend::MarkWidescreenWorld(vblank);
+    platform::MarkWidescreenWorld(vblank);
     EmitWidescreenTestScene();
     for (const int scale : {2, 1})
     {
-        frontend::SetInternalResolution(static_cast<unsigned>(scale));
-        frontend::PresentPausedFrame();
+        platform::SetInternalResolution(static_cast<unsigned>(scale));
+        platform::PresentPausedFrame();
         int width = 0;
         int height = 0;
         const auto wide = CaptureFrameVec(width, height);
@@ -3024,8 +3024,8 @@ void TestPausedWidescreenRescalesGeometry()
         }
     }
     CHECK(VSyncCount() == vblank);
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
 }
 
 void TestWidescreenHoldsWhileGuestIdle()
@@ -3034,9 +3034,9 @@ void TestWidescreenHoldsWhileGuestIdle()
     constexpr int kWideWidth = 320 + (2 * kExtra);
     constexpr int kIdleVblanks = 30;
     BeginCanvas(1U);
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenExtraCols(kExtra);
-    frontend::MarkWidescreenWorld(VSyncCount());
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenExtraCols(kExtra);
+    platform::MarkWidescreenWorld(VSyncCount());
     EmitWidescreenTestScene();
     int width = 0;
     int height = 0;
@@ -3057,8 +3057,8 @@ void TestWidescreenHoldsWhileGuestIdle()
     EmitWidescreenTestScene();
     (void)CaptureFrameVec(width, height);
     CHECK(width == 320);
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
 }
 
 constexpr int kSwapBufferWidth = 320;
@@ -3108,8 +3108,8 @@ SwapFrames DrawSwapFrames(unsigned capture_scale, unsigned paused_scale)
     DrawSync(0);
     if (paused_scale != capture_scale)
     {
-        frontend::SetInternalResolution(paused_scale);
-        frontend::PresentPausedFrame();
+        platform::SetInternalResolution(paused_scale);
+        platform::PresentPausedFrame();
     }
     int width = 0;
     int height = 0;
@@ -3129,7 +3129,7 @@ void TestPausedResolutionRedrawsLastFrames()
     CHECK(!reference.shown.empty() && paused.shown == reference.shown);
     CHECK(!reference.next.empty() && paused.next == reference.next);
     CHECK(reference.shown != reference.next);
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void TestTexUpscaleAlgorithm()
@@ -3148,18 +3148,18 @@ void TestTexUpscaleAlgorithm()
             src[idx] = (x >= y) ? kRedStp : 0U;
         }
     }
-    const frontend::TexWindowParams no_win{};
+    const platform::TexWindowParams no_win{};
     const auto wu = static_cast<std::size_t>(kW);
     const auto hu = static_cast<std::size_t>(kH);
     std::vector<std::uint32_t> out2(wu * 2U * hu * 2U, 0U);
-    frontend::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
+    platform::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
     for (std::uint32_t px : out2)
     {
         CHECK(px == 0U || px == kRedStp);
     }
 
     std::vector<std::uint32_t> out4(wu * 4U * hu * 4U, 0U);
-    frontend::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
+    platform::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
     for (std::uint32_t px : out4)
     {
         CHECK(px == 0U || px == kRedStp);
@@ -3175,11 +3175,11 @@ void TestTexUpscaleAlgorithm()
     win_src[wu] = kRedStp; // (0, 1)
     win_src[(2U * wu) + 1U] = kRedStp; // (1, 2)
     win_src[((hu - 1U) * wu) + 6U] = kRedStp; // (6, 7)
-    const frontend::TexWindowParams wrapped{0x07U, 0x07U, 0U, 0U, 0, 0, true};
+    const platform::TexWindowParams wrapped{0x07U, 0x07U, 0U, 0U, 0, 0, true};
     std::vector<std::uint32_t> clamp_out(wu * 2U * hu * 2U, 0U);
     std::vector<std::uint32_t> win_out(wu * 2U * hu * 2U, 0U);
-    frontend::UpscaleTextureRgba(win_src, kW, kH, 2, no_win, clamp_out);
-    frontend::UpscaleTextureRgba(win_src, kW, kH, 2, wrapped, win_out);
+    platform::UpscaleTextureRgba(win_src, kW, kH, 2, no_win, clamp_out);
+    platform::UpscaleTextureRgba(win_src, kW, kH, 2, wrapped, win_out);
     const std::size_t bl_at_origin = wu * 2U; // (x=0, y=1) in 2x
     CHECK(clamp_out[bl_at_origin] == kBlueOpaque);
     CHECK(win_out[bl_at_origin] != kBlueOpaque);
@@ -3243,7 +3243,7 @@ void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
     clut_b = getClut(16, 480);
 }
 
-struct ItemSource final : frontend::ITextureSource
+struct ItemSource final : platform::ITextureSource
 {
     [[nodiscard]] bool HasItemIcons() const noexcept override { return active; }
 
@@ -3253,7 +3253,7 @@ struct ItemSource final : frontend::ITextureSource
         return true;
     }
 
-    bool Resolve(int /*width*/, int /*height*/, const frontend::TextureSourceInfo& info,
+    bool Resolve(int /*width*/, int /*height*/, const platform::TextureSourceInfo& info,
                  std::span<const std::uint32_t> /*original*/,
                  std::span<std::uint32_t> /*output*/) override
     {
@@ -3269,7 +3269,7 @@ void TestPausedItemIcon()
 {
     constexpr std::uint16_t kItem = 0x0102;
     BeginCanvas(4U);
-    frontend::SetTextureScale(0);
+    platform::SetTextureScale(0);
     ShowBuffer(0);
     ShowBuffer(0);
     std::uint16_t clut = 0;
@@ -3291,31 +3291,31 @@ void TestPausedItemIcon()
     // Enabling replacements while paused must retain identity after the game drops its tags.
     auto source = std::make_unique<ItemSource>();
     const auto* observer = source.get();
-    frontend::SetTextureSource(std::move(source));
-    frontend::SetTextureScale(4);
-    frontend::PresentPausedFrame();
+    platform::SetTextureSource(std::move(source));
+    platform::SetTextureScale(4);
+    platform::PresentPausedFrame();
     CHECK(observer->seen == kItem);
 
-    frontend::SetTextureModPacks({});
-    frontend::PresentPausedFrame();
+    platform::SetTextureModPacks({});
+    platform::PresentPausedFrame();
     CHECK(observer->seen == 0);
-    frontend::SetTextureScale(0);
-    frontend::SetTextureSource(nullptr);
+    platform::SetTextureScale(0);
+    platform::SetTextureSource(nullptr);
 }
 
 void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
 {
-    const std::uint64_t saved_budget = frontend::GetTextureScaleCacheBudgetBytes();
+    const std::uint64_t saved_budget = platform::GetTextureScaleCacheBudgetBytes();
     constexpr std::uint64_t kTinyBudget = 96ULL * 1024ULL;
-    frontend::SetTextureScaleCacheBudgetBytes(kTinyBudget);
-    frontend::SetTextureScale(4);
+    platform::SetTextureScaleCacheBudgetBytes(kTinyBudget);
+    platform::SetTextureScale(4);
     EmitTexScaleDiagSprite(clut_a);
     EmitTexScaleDiagSprite(clut_b);
-    const frontend::VideoStats st = frontend::GetVideoStats();
+    const platform::VideoStats st = platform::GetVideoStats();
     CHECK(st.tex_scale_evictions >= 1U);
     CHECK(st.tex_scale_cache_bytes <= kTinyBudget);
-    frontend::SetTextureScale(0);
-    frontend::SetTextureScaleCacheBudgetBytes(saved_budget);
+    platform::SetTextureScale(0);
+    platform::SetTextureScaleCacheBudgetBytes(saved_budget);
 }
 
 void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& rgb_off,
@@ -3326,13 +3326,13 @@ void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& 
     int h_4x = 0;
     std::vector<std::uint8_t> vram_4x;
     std::vector<std::uint8_t> gpu_4x;
-    frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+    platform::SetTextureScaleAlgo(static_cast<int>(platform::TextureScaleAlgo::Mmpx));
     for (const int scale : {2, 4, 8, 16})
     {
-        frontend::SetTextureScale(scale);
+        platform::SetTextureScale(scale);
         EmitTexScaleDiagSprite(clut_a);
         CHECK(CaptureFrameVec(w_4x, h_4x) != rgb_off);
-        CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+        CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_4x, gpu_4x));
         CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
     }
 }
@@ -3340,9 +3340,9 @@ void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& 
 void TestTextureScalingCacheAndInvariance()
 {
     BeginCanvas(4U);
-    frontend::SetTextureScale(0);
-    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
-    CHECK(frontend::GetVideoStats().tex_scale_cache_bytes == 0U);
+    platform::SetTextureScale(0);
+    const std::uint64_t bytes_off = platform::GetVideoStats().vram_used_bytes;
+    CHECK(platform::GetVideoStats().tex_scale_cache_bytes == 0U);
 
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
@@ -3351,20 +3351,20 @@ void TestTextureScalingCacheAndInvariance()
     EmitTexScaleDiagSprite(clut_a);
     std::vector<std::uint8_t> vram_off;
     std::vector<std::uint8_t> gpu_off;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_off, gpu_off));
     int w_off = 0;
     int h_off = 0;
     const auto rgb_off = CaptureFrameVec(w_off, h_off);
 
-    frontend::SetTextureScale(4);
+    platform::SetTextureScale(4);
     EmitTexScaleDiagSprite(clut_a);
-    const frontend::VideoStats st1 = frontend::GetVideoStats();
+    const platform::VideoStats st1 = platform::GetVideoStats();
     CHECK(st1.tex_scale_cache_misses == 1U && st1.tex_scale_cache_bytes > 0U);
     CHECK(st1.vram_used_bytes > bytes_off);
 
     std::vector<std::uint8_t> vram_4x;
     std::vector<std::uint8_t> gpu_4x;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_4x, gpu_4x));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_4x, gpu_4x));
     CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
     int w_4x = 0;
     int h_4x = 0;
@@ -3372,22 +3372,22 @@ void TestTextureScalingCacheAndInvariance()
     CHECK(w_4x == w_off && h_4x == h_off && rgb_4x != rgb_off);
 
     EmitTexScaleDiagSprite(clut_a);
-    const frontend::VideoStats st2 = frontend::GetVideoStats();
+    const platform::VideoStats st2 = platform::GetVideoStats();
     CHECK(st2.tex_scale_cache_misses == 1U && st2.tex_scale_cache_hits > st1.tex_scale_cache_hits);
 
     EmitTexScaleDiagSprite(clut_b);
-    CHECK(frontend::GetVideoStats().tex_scale_cache_misses == 2U);
+    CHECK(platform::GetVideoStats().tex_scale_cache_misses == 2U);
 
     CheckTextureScalers(clut_a, rgb_off, vram_off, gpu_off);
     TestTexScaleEviction(clut_a, clut_b);
-    CHECK(frontend::GetVideoStats().tex_scale_cache_bytes == 0U);
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    CHECK(platform::GetVideoStats().tex_scale_cache_bytes == 0U);
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
 void TestShadowHashInvalidation()
 {
     BeginCanvas(4U);
-    frontend::SetTextureScale(4);
+    platform::SetTextureScale(4);
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
@@ -3415,7 +3415,7 @@ void TestShadowHashInvalidation()
     CHECK(capture(clut_a) != striped);
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
     CHECK(capture(clut_a) == original);
-    frontend::SetTextureScale(0);
+    platform::SetTextureScale(0);
 }
 
 void TestGlowPalette()
@@ -3423,20 +3423,20 @@ void TestGlowPalette()
     BeginCanvas(1U);
     EmitTile(0, 0, kCanvasSize, kCanvasSize, 192, 0, 0);
     DrawSync(0);
-    const auto raw = ReadVram(0, 0, kCanvasSize, kCanvasSize);
-    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
+    const auto raw = ReadVRAM(0, 0, kCanvasSize, kCanvasSize);
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::SelectiveGlow));
     const auto neutral = CapturePresentVec(320, 240);
-    const auto bytes = frontend::GetVideoStats().vram_used_bytes;
-    frontend::SetGlowColors({0x0000C0, -1, -1, -1});
+    const auto bytes = platform::GetVideoStats().vram_used_bytes;
+    platform::SetGlowColors({0x0000C0, -1, -1, -1});
     CHECK(CapturePresentVec(320, 240) == neutral);
-    frontend::SetGlowColors({0x0000C0, 0xC00000, -1, -1});
+    platform::SetGlowColors({0x0000C0, 0xC00000, -1, -1});
     const auto red = CapturePresentVec(320, 240);
     CHECK(!neutral.empty() && red.size() == neutral.size() && red != neutral);
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
-    CHECK(ReadVram(0, 0, kCanvasSize, kCanvasSize) == raw);
-    frontend::SetGlowColors({-1, -1, -1, -1});
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes);
+    CHECK(ReadVRAM(0, 0, kCanvasSize, kCanvasSize) == raw);
+    platform::SetGlowColors({-1, -1, -1, -1});
     CHECK(CapturePresentVec(320, 240) == neutral);
-    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::None));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::None));
 }
 
 constexpr int kBrightmapPageX = 512;
@@ -3515,52 +3515,52 @@ void TestTextureBrightmap()
     struct RenderCase
     {
         int scale;
-        frontend::TextureFilter filter;
+        platform::TextureFilter filter;
         bool color24;
     };
 
     constexpr std::array<RenderCase, 3> kCases{{
-        {4, frontend::TextureFilter::Nearest, false},
-        {2, frontend::TextureFilter::SharpBilinear, true},
-        {4, frontend::TextureFilter::Bilinear, false},
+        {4, platform::TextureFilter::Nearest, false},
+        {2, platform::TextureFilter::SharpBilinear, true},
+        {4, platform::TextureFilter::Bilinear, false},
     }};
-    constexpr frontend::GlowColors kNoKeys{-1, -1, -1, -1};
-    constexpr frontend::GlowColors kRedKey{0xC60000, -1, -1, -1};
-    constexpr frontend::GlowColors kShadedRedKey{0x630000, -1, -1, -1};
-    constexpr int kGlow = static_cast<int>(frontend::DisplayEffect::SelectiveGlow);
+    constexpr platform::GlowColors kNoKeys{-1, -1, -1, -1};
+    constexpr platform::GlowColors kRedKey{0xC60000, -1, -1, -1};
+    constexpr platform::GlowColors kShadedRedKey{0x630000, -1, -1, -1};
+    constexpr int kGlow = static_cast<int>(platform::DisplayEffect::SelectiveGlow);
     BeginCanvas(4U);
     UploadBrightmapSprite();
-    frontend::SetDisplayEffect(kGlow);
+    platform::SetDisplayEffect(kGlow);
     for (const auto& test : kCases)
     {
-        frontend::SetTextureScale(test.scale);
-        frontend::SetTextureFilter(static_cast<int>(test.filter));
-        frontend::SetColor24Bit(test.color24);
-        frontend::SetGlowColors(kNoKeys);
+        platform::SetTextureScale(test.scale);
+        platform::SetTextureFilter(static_cast<int>(test.filter));
+        platform::SetColor24Bit(test.color24);
+        platform::SetGlowColors(kNoKeys);
         const auto base = CaptureBrightmapSprite(64U);
-        const auto vram = ReadVram(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8);
+        const auto vram = ReadVRAM(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8);
         // The darker red appears after lighting and has no source texel with that color.
-        frontend::SetGlowColors(kShadedRedKey);
+        platform::SetGlowColors(kShadedRedKey);
         CHECK(CaptureBrightmapSprite(64U) == base);
-        frontend::SetGlowColors(kRedKey);
+        platform::SetGlowColors(kRedKey);
         CheckBrightmapSprite(base, CaptureBrightmapSprite(64U));
-        CHECK(ReadVram(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8) == vram);
-        frontend::SetDisplayEffect(0);
+        CHECK(ReadVRAM(kBrightmapSpritePos, kBrightmapSpritePos, 16, 8) == vram);
+        platform::SetDisplayEffect(0);
         CHECK(CaptureBrightmapSprite(64U) == base);
-        frontend::SetDisplayEffect(kGlow);
+        platform::SetDisplayEffect(kGlow);
     }
     const auto neutral = CaptureBrightmapSprite(128U);
-    frontend::SetGlowColors(kNoKeys);
+    platform::SetGlowColors(kNoKeys);
     CHECK(CaptureBrightmapSprite(128U) == neutral);
     BeginCanvas(1U);
     UploadBrightmapSprite();
     const auto one_x = CaptureBrightmapSprite(64U);
-    frontend::SetGlowColors(kRedKey);
+    platform::SetGlowColors(kRedKey);
     CHECK(CaptureBrightmapSprite(64U) == one_x);
-    frontend::SetGlowColors(kNoKeys);
-    frontend::SetDisplayEffect(0);
-    frontend::SetTextureFilter(0);
-    frontend::SetTextureScale(0);
+    platform::SetGlowColors(kNoKeys);
+    platform::SetDisplayEffect(0);
+    platform::SetTextureFilter(0);
+    platform::SetTextureScale(0);
 }
 
 FieldEnvironment s_field_environment{};
@@ -3641,19 +3641,19 @@ void DrawLightScene(bool emitter, int source_x = 100, int page = 0,
 void TestRadianceCascades()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
     DrawLightScene(true);
     const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    const auto original = ReadVram(0, 0, kSwapBufferWidth, kSwapBufferHeight);
-    const auto bytes = frontend::GetVideoStats().vram_used_bytes;
+    const auto original = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    const auto bytes = platform::GetVideoStats().vram_used_bytes;
     for (int quality : {1, 2})
     {
-        frontend::SetSceneLighting(quality, 0);
+        platform::SetSceneLighting(quality, 0);
         DrawLightScene(true);
         const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(ReadVram(0, 0, kSwapBufferWidth, kSwapBufferHeight) == original);
-        CHECK(frontend::GetVideoStats().vram_used_bytes > bytes);
+        CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == original);
+        CHECK(platform::GetVideoStats().vram_used_bytes > bytes);
         const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
         const auto blocked_pixel = GridIdx(137, 104, kSwapBufferWidth) * 3U;
         CHECK(lit.at(near_pixel) > base.at(near_pixel));
@@ -3670,17 +3670,17 @@ void TestRadianceCascades()
         ShowBuffer(0);
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
         ShowBuffer(kSwapBufferHeight);
-        frontend::SetSceneLighting(0, 0);
+        platform::SetSceneLighting(0, 0);
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == unlit);
-        CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
+        CHECK(platform::GetVideoStats().vram_used_bytes == bytes);
     }
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestEffectLighting()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     // Include the neighbouring column so the two UV windows draw identical green pixels.
     alignas(std::uint32_t) std::array<std::uint16_t, std::size_t{9} * 32> words{};
     words.fill(0x1111U);
@@ -3710,7 +3710,7 @@ void TestEffectLighting()
     const auto base = green(224, 72, 1);
     for (int quality : {1, 2})
     {
-        frontend::SetSceneLighting(quality, 0);
+        platform::SetSceneLighting(quality, 0);
         const auto plant = green(224, 72, 1);
         CHECK(plant > base);
         CHECK(green(224, 40, 1) < plant);
@@ -3723,8 +3723,8 @@ void TestEffectLighting()
         CHECK(quarter > base);
         CHECK(quarter < green(224, 128, 1));
     }
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void CheckSuppressedSpellLighting(const auto& sample, std::uint8_t base)
@@ -3743,7 +3743,7 @@ void CheckSuppressedSpellLighting(const auto& sample, std::uint8_t base)
 void TestSpellLighting()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     const auto sample = [](SceneEnvironment region, int page_x, std::uint8_t green = 160)
     {
         s_field_environment.region = region;
@@ -3757,7 +3757,7 @@ void TestSpellLighting()
         return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
     };
     const auto base = sample(SceneBattle, 320);
-    frontend::SetSceneLighting(2, 0);
+    platform::SetSceneLighting(2, 0);
     CHECK(sample(SceneBattle, 320) > base);
     CHECK(sample(SceneOutdoorBattle, 320) > base);
     CHECK(sample(SceneBattle, 384) == base);
@@ -3784,17 +3784,17 @@ void TestSpellLighting()
     };
     CHECK(beam(0) > base);
     CHECK(beam(64) == base);
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestSpriteLightResponse()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     const auto sample = [](int quality, unsigned char shade)
     {
-        frontend::SetSceneLighting(quality, 0);
+        platform::SetSceneLighting(quality, 0);
         DrawLightScene(true, 169, 0, {shade, shade, shade});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
         return image.at(GridIdx(180, 104, kSwapBufferWidth) * 3U);
@@ -3806,20 +3806,20 @@ void TestSpriteLightResponse()
         CHECK(sample(quality, 8) <= outline + 1);
         CHECK(sample(quality, 112) > fabric);
     }
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestSoftShadows()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     DrawLightScene(false);
     const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    const auto bytes = frontend::GetVideoStats().vram_used_bytes;
+    const auto bytes = platform::GetVideoStats().vram_used_bytes;
     for (int quality : {1, 2})
     {
-        frontend::SetSceneLighting(0, quality);
+        platform::SetSceneLighting(0, quality);
         DrawLightScene(false);
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
         const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
@@ -3830,80 +3830,80 @@ void TestSoftShadows()
         CHECK(image.at(model) == base.at(model));
         CHECK(image.at(feet) < base.at(feet));
         CHECK(image.at(actor) == base.at(actor));
-        frontend::SetSceneLighting(0, 0);
+        platform::SetSceneLighting(0, 0);
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == base);
-        CHECK(frontend::GetVideoStats().vram_used_bytes == bytes);
+        CHECK(platform::GetVideoStats().vram_used_bytes == bytes);
     }
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestRestoredLighting()
 {
     BeginCanvas(1U);
-    frontend::SetSceneLighting(2, 2);
+    platform::SetSceneLighting(2, 2);
     DrawLightScene(true);
     const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
     std::vector<std::uint8_t> scene;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram, gpu));
-    frontend::HostVideo().CaptureScene(scene);
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram, gpu));
+    platform::HostVideo().CaptureScene(scene);
     CHECK(!scene.empty());
     DrawLightScene(true, 220);
-    CHECK(frontend::RestoreVramAndGpuSnapshot(vram, gpu));
+    CHECK(platform::RestoreVRAMAndGPUSnapshot(vram, gpu));
     const auto plain = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(plain != lit);
-    frontend::HostVideo().RestoreScene(gpu);
+    platform::HostVideo().RestoreScene(gpu);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == plain);
-    frontend::HostVideo().RestoreScene(scene);
+    platform::HostVideo().RestoreScene(scene);
     std::vector<std::uint8_t> restored;
-    frontend::HostVideo().CaptureScene(restored);
+    platform::HostVideo().CaptureScene(restored);
     CHECK(restored == scene);
     const auto loaded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(std::ranges::equal(loaded, lit, [](int a, int b) { return std::abs(a - b) <= 1; }));
-    CHECK(frontend::RestoreVramAndGpuSnapshot(vram, gpu));
-    frontend::HostVideo().RestoreScene(restored);
+    CHECK(platform::RestoreVRAMAndGPUSnapshot(vram, gpu));
+    platform::HostVideo().RestoreScene(restored);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == loaded);
-    frontend::SetSceneLighting(0, 0);
-    frontend::HostVideo().CaptureScene(scene);
+    platform::SetSceneLighting(0, 0);
+    platform::HostVideo().CaptureScene(scene);
     CHECK(scene.empty());
 }
 
 void TestPausedShadows()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetSceneLighting(0, 2);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetSceneLighting(0, 2);
     DrawLightScene(false, 100, kSwapBufferHeight);
     DrawLightScene(false);
-    frontend::SetInternalResolution(2U);
-    frontend::PresentPausedFrame();
+    platform::SetInternalResolution(2U);
+    platform::PresentPausedFrame();
     const auto resized = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     DrawLightScene(false);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == resized);
-    frontend::SetSceneLighting(0, 0);
+    platform::SetSceneLighting(0, 0);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) > resized.at(feet));
-    frontend::SetInternalResolution(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetInternalResolution(1U);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestLightControls()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    const auto render = [](int light, int shadows, frontend::LightControls controls,
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    const auto render = [](int light, int shadows, platform::LightControls controls,
                            std::array<unsigned char, 3> actor_color = {240, 240, 240})
     {
-        frontend::SetSceneLighting(light, shadows, controls);
+        platform::SetSceneLighting(light, shadows, controls);
         DrawLightScene(true, 100, 0, actor_color);
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
     const auto base = render(0, 0, {});
     const auto base_mid = render(0, 0, {}, {144, 144, 144});
-    for (const auto& controls : {frontend::LightControls{.ambient_occlusion = true},
-                                 frontend::LightControls{.rim_lighting = true},
-                                 frontend::LightControls{.light_shafts = true}})
+    for (const auto& controls : {platform::LightControls{.ambient_occlusion = true},
+                                 platform::LightControls{.rim_lighting = true},
+                                 platform::LightControls{.light_shafts = true}})
     {
         const std::array<unsigned char, 3> color =
             controls.rim_lighting ? std::array<unsigned char, 3>{144, 144, 144}
@@ -3921,18 +3921,18 @@ void TestLightControls()
     CHECK(render(2, 0, {.light_reach = 150}) != render(2, 0, {.light_reach = 50}));
     CHECK(render(0, 2, {.shadow_strength = 150}).at(feet) <
           render(0, 2, {.shadow_strength = 50}).at(feet));
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestSceneLightLimits()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     const auto render = [](SceneEnvironment region, int quality, bool occlusion)
     {
         s_field_environment.region = region;
-        frontend::SetSceneLighting(quality, 0, {.ambient_occlusion = occlusion});
+        platform::SetSceneLighting(quality, 0, {.ambient_occlusion = occlusion});
         DrawLightScene(true);
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
@@ -3960,20 +3960,20 @@ void TestSceneLightLimits()
         CHECK(battle.at(near) < lit.at(near));
     }
     s_field_environment = {};
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestLightDirection()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     const auto shade = [](int source_x)
     {
-        frontend::SetSceneLighting(2, 0);
+        platform::SetSceneLighting(2, 0);
         DrawLightScene(true, source_x);
         const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        frontend::SetSceneLighting(2, 2);
+        platform::SetSceneLighting(2, 2);
         DrawLightScene(true, source_x);
         const auto cast = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
         int difference = 0;
@@ -3989,8 +3989,8 @@ void TestLightDirection()
     };
     CHECK(shade(162) > 0);
     CHECK(shade(200) < 0);
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 FieldEnvironment MakeFieldEnv(SceneEnvironment region, std::uint32_t frame, std::int16_t foot_x = 0,
@@ -4017,7 +4017,7 @@ void TestWorldAnchoredWeather()
 {
     for (int weather_mode : {2, 3})
     {
-        frontend::SetFieldEffects({.weather = weather_mode});
+        platform::SetFieldEffects({.weather = weather_mode});
         s_field_environment = MakeFieldEnv(SceneRoad, 64U, 0, 0, 0, 0.0F, 0.0F, 0.0F);
         DrawLightScene(false);
         const auto w0 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
@@ -4035,13 +4035,13 @@ void TestWorldAnchoredWeather()
 void TestFieldEffects()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     DrawLightScene(false);
     const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    const auto check = [&](frontend::FieldEffects effects, FieldEnvironment field, bool changed)
+    const auto check = [&](platform::FieldEffects effects, FieldEnvironment field, bool changed)
     {
         s_field_environment = field;
-        frontend::SetFieldEffects(effects);
+        platform::SetFieldEffects(effects);
         DrawLightScene(false);
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
         CHECK((image != base) == changed);
@@ -4064,78 +4064,78 @@ void TestFieldEffects()
     check({.water_effects = true}, MakeFieldEnv(SceneRoad, 64U), false);
     check({.footstep_particles = true}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 1), true);
     check({.footstep_particles = true}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 0), false);
-    frontend::SetFieldEffects({});
+    platform::SetFieldEffects({});
     s_field_environment = {};
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestSelectiveGlow()
 {
     BeginCanvas(1U);
-    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::None));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::None));
     UploadDiagonalEdgeFrame();
     const auto base = CapturePresentVec(640, 480);
-    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::SelectiveGlow));
     const auto lit = CapturePresentVec(640, 480);
     CHECK(!base.empty() && base.size() == lit.size() && base != lit);
     for (std::size_t i = 0; i < std::min(base.size(), lit.size()); ++i)
     {
         CHECK(lit[i] >= base[i] && lit[i] - base[i] <= 34);
     }
-    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::CoolShadows));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::CoolShadows));
     const auto dark = CapturePresentVec(640, 480);
     CHECK(dark.size() == base.size() && dark != base && dark != lit);
     for (std::size_t i = 0; i < std::min(base.size(), dark.size()); ++i)
     {
         CHECK(dark[i] <= base[i]);
     }
-    frontend::SetDisplayEffect(static_cast<int>(frontend::DisplayEffect::None));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::None));
     CHECK(CapturePresentVec(640, 480) == base);
 }
 
 void TestExtendedOutputAndPostMethods()
 {
     BeginCanvas(1U);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     UploadDiagonalEdgeFrame();
 
     constexpr int kOutW = 800;
     constexpr int kOutH = 600;
     const auto base = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_off = platform::GetVideoStats().vram_used_bytes;
 
-    for (const frontend::OutputFilter of :
-         {frontend::OutputFilter::PixelArtAA, frontend::OutputFilter::Lanczos,
-          frontend::OutputFilter::Cas, frontend::OutputFilter::Fsr1})
+    for (const platform::OutputFilter of :
+         {platform::OutputFilter::PixelArtAA, platform::OutputFilter::Lanczos,
+          platform::OutputFilter::Cas, platform::OutputFilter::Fsr1})
     {
-        frontend::SetOutputFilter(static_cast<int>(of));
+        platform::SetOutputFilter(static_cast<int>(of));
         CHECK(CapturePresentVec(kOutW, kOutH) != base);
     }
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 
-    for (const frontend::PostFilter pf :
-         {frontend::PostFilter::Smaa, frontend::PostFilter::CrtHeavy, frontend::PostFilter::Ntsc,
-          frontend::PostFilter::Lcd, frontend::PostFilter::SmaaCrt,
-          frontend::PostFilter::SmaaCrtHeavy})
+    for (const platform::PostFilter pf :
+         {platform::PostFilter::Smaa, platform::PostFilter::CrtHeavy, platform::PostFilter::Ntsc,
+          platform::PostFilter::Lcd, platform::PostFilter::SmaaCrt,
+          platform::PostFilter::SmaaCrtHeavy})
     {
-        frontend::SetPostFilter(static_cast<int>(pf));
+        platform::SetPostFilter(static_cast<int>(pf));
         const auto img = CapturePresentVec(kOutW, kOutH);
         CHECK(img != base);
-        CHECK(frontend::GetVideoStats().vram_used_bytes > bytes_off);
+        CHECK(platform::GetVideoStats().vram_used_bytes > bytes_off);
     }
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Deband));
     (void)CapturePresentVec(kOutW, kOutH);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void EmitDiagGouraudPoly()
@@ -4167,46 +4167,46 @@ void EmitDiagGouraudPoly()
     DrawSync(0);
 }
 
-void TestAaAndCanonicalVramInvariance()
+void TestAaAndCanonicalVRAMInvariance()
 {
     BeginCanvas(1U);
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
-    frontend::SetColor24Bit(false);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
-    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
-    frontend::SetTextureScale(0);
-    const std::uint64_t bytes_off = frontend::GetVideoStats().vram_used_bytes;
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
+    platform::SetColor24Bit(false);
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    platform::SetTextureScale(0);
+    const std::uint64_t bytes_off = platform::GetVideoStats().vram_used_bytes;
 
     EmitDiagGouraudPoly();
     std::vector<std::uint8_t> vram_base;
     std::vector<std::uint8_t> gpu_base;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_base, gpu_base));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_base, gpu_base));
 
-    for (const frontend::AntiAliasMode aa :
-         {frontend::AntiAliasMode::Msaa2x, frontend::AntiAliasMode::Msaa4x,
-          frontend::AntiAliasMode::Ssaa2x})
+    for (const platform::AntiAliasMode aa :
+         {platform::AntiAliasMode::Msaa2x, platform::AntiAliasMode::Msaa4x,
+          platform::AntiAliasMode::Ssaa2x})
     {
         BeginCanvas(1U);
-        frontend::SetAntiAliasMode(static_cast<int>(aa));
-        frontend::SetColor24Bit(true);
-        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
-        frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::PixelArtAA));
-        frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
-        frontend::SetTextureScale(2);
+        platform::SetAntiAliasMode(static_cast<int>(aa));
+        platform::SetColor24Bit(true);
+        platform::SetDitherMode(static_cast<int>(platform::DitherMode::Deband));
+        platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtAA));
+        platform::SetTextureScaleAlgo(static_cast<int>(platform::TextureScaleAlgo::Mmpx));
+        platform::SetTextureScale(2);
         EmitDiagGouraudPoly();
         std::vector<std::uint8_t> vram_cur;
         std::vector<std::uint8_t> gpu_cur;
-        CHECK(frontend::CaptureVramAndGpuSnapshot(vram_cur, gpu_cur));
+        CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_cur, gpu_cur));
         CHECK(vram_cur == vram_base && gpu_cur == gpu_base);
     }
 
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
-    frontend::SetColor24Bit(false);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
-    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
-    frontend::SetTextureScale(0);
-    frontend::SetTextureScaleAlgo(0);
-    CHECK(frontend::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
+    platform::SetColor24Bit(false);
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    platform::SetTextureScale(0);
+    platform::SetTextureScaleAlgo(0);
+    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
 }
 
 void UploadBorderedSpriteAtlas()
@@ -4244,7 +4244,7 @@ void TestSpriteMsaaNoEdgeBoxArtifact()
     constexpr std::uint8_t kNeutral = 128U;
     constexpr int kCyanBThresh = 120;
     BeginCanvas(kScale4);
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Msaa4x));
     UploadBorderedSpriteAtlas();
     auto* q = AllocPrim<POLY_FT4>();
     SetPolyFT4(q);
@@ -4279,7 +4279,7 @@ void TestSpriteMsaaNoEdgeBoxArtifact()
         }
     }
     CHECK(cyan_leaks == 0);
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
 }
 
 POLY_G4* MakeAdditiveQuad(std::uint8_t value, std::int16_t x0, std::int16_t y0, std::int16_t x1,
@@ -4322,15 +4322,15 @@ int CountOverbrightPixels(const std::vector<std::uint8_t>& rgb, int w, int x0, i
     return overbright;
 }
 
-void CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode mode)
+void CheckMsaaAdditiveQuadSeam(platform::AntiAliasMode mode)
 {
     constexpr unsigned kScale4 = 4U;
     constexpr std::uint8_t kBg = 64U;
     constexpr std::uint8_t kAdd = 80U;
     constexpr std::uint8_t kMaxAllowed = kBg + kAdd + 4U;
     BeginCanvas(kScale4);
-    frontend::SetColor24Bit(true);
-    frontend::SetAntiAliasMode(static_cast<int>(mode));
+    platform::SetColor24Bit(true);
+    platform::SetAntiAliasMode(static_cast<int>(mode));
 
     auto* bg = AllocPrim<POLY_F4>();
     SetPolyF4(bg);
@@ -4361,14 +4361,14 @@ void CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode mode)
     const auto rgb = CaptureFrameVec(w, h);
     const int s = static_cast<int>(kScale4);
     CHECK(CountOverbrightPixels(rgb, w, 35 * s, 22 * s, 65 * s, 58 * s, kMaxAllowed) == 0);
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
-    frontend::SetColor24Bit(false);
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
+    platform::SetColor24Bit(false);
 }
 
 void TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam()
 {
-    CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode::Msaa2x);
-    CheckMsaaAdditiveQuadSeam(frontend::AntiAliasMode::Msaa4x);
+    CheckMsaaAdditiveQuadSeam(platform::AntiAliasMode::Msaa2x);
+    CheckMsaaAdditiveQuadSeam(platform::AntiAliasMode::Msaa4x);
 }
 
 constexpr int kSpriteAtlasOffset = 5;
@@ -4453,7 +4453,7 @@ std::vector<std::uint8_t> CaptureSpriteAtlas(std::uint16_t outside, int span = k
 void TestSpriteAtlasIsolation()
 {
     BeginCanvas(4U);
-    frontend::SetTextureScale(0);
+    platform::SetTextureScale(0);
     for (const int growth : {-1, 1, 4})
     {
         const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
@@ -4461,8 +4461,8 @@ void TestSpriteAtlasIsolation()
     }
     for (const int scale : {2, 4})
     {
-        frontend::SetTextureScale(scale);
-        frontend::SetTextureScaleAlgo(static_cast<int>(frontend::TextureScaleAlgo::Mmpx));
+        platform::SetTextureScale(scale);
+        platform::SetTextureScaleAlgo(static_cast<int>(platform::TextureScaleAlgo::Mmpx));
         const auto sprite = CaptureSpriteAtlas(3U);
         CHECK(!sprite.empty() && CaptureSpriteAtlas(4U) == sprite);
         for (const int growth : {-1, 1})
@@ -4471,8 +4471,8 @@ void TestSpriteAtlasIsolation()
             CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
         }
     }
-    frontend::SetTextureScale(0);
-    frontend::SetTextureScaleAlgo(0);
+    platform::SetTextureScale(0);
+    platform::SetTextureScaleAlgo(0);
 }
 
 void TestTexUpscaleTransparentAndEdgeRules()
@@ -4481,15 +4481,15 @@ void TestTexUpscaleTransparentAndEdgeRules()
     constexpr std::size_t kOut2Pixels = static_cast<std::size_t>(kSize) * 2U * kSize * 2U;
     constexpr std::uint32_t kBrown = 0x00284068U;
     constexpr std::uint32_t kCyan = 0x00E0E020U;
-    const frontend::TexWindowParams no_twin{};
+    const platform::TexWindowParams no_twin{};
 
     std::vector<std::uint32_t> src(static_cast<std::size_t>(kSize) * kSize, 0U);
     src[GridIdx(3, 2, kSize)] = kBrown;
     src[GridIdx(2, 3, kSize)] = kCyan;
     src[GridIdx(3, 3, kSize)] = kBrown;
     std::vector<std::uint32_t> dst(kOut2Pixels, 0U);
-    frontend::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst,
-                                 frontend::TextureScaleAlgo::Mmpx);
+    platform::UpscaleTextureRgba(src, kSize, kSize, 2, no_twin, dst,
+                                 platform::TextureScaleAlgo::Mmpx);
     CHECK(dst[GridIdx(5, 5, kSize * 2)] == 0U);
 }
 
@@ -4500,7 +4500,7 @@ void TestForcedDitherSkipsRects()
     constexpr int kRectY = 40;
     constexpr int kRectSize = 16;
     BeginCanvas(1U);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::On));
     auto* tile = AllocPrim<TILE>();
     SetTile(tile);
     tile->r0 = tile->g0 = tile->b0 = kMidColor;
@@ -4531,7 +4531,7 @@ void TestForcedDitherSkipsRects()
         }
     }
     CHECK(uniform_rect);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
 }
 
 void TestWidescreenDitherPhaseMatches4x3()
@@ -4550,15 +4550,15 @@ void TestWidescreenDitherPhaseMatches4x3()
         DISPENV disp{};
         SetDefDispEnv(&disp, 0, 0, kDispW, kDispH);
         PutDispEnv(&disp);
-        frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::On));
+        platform::SetDitherMode(static_cast<int>(platform::DitherMode::On));
         EmitDiagGouraudPoly();
     };
-    frontend::SetWidescreenExtraCols(0);
+    platform::SetWidescreenExtraCols(0);
     setup_scene();
     int w43 = 0;
     int h43 = 0;
     const auto img43 = CaptureFrameVec(w43, h43);
-    frontend::SetWidescreenExtraCols(kWideExtraCols);
+    platform::SetWidescreenExtraCols(kWideExtraCols);
     setup_scene();
     int w169 = 0;
     int h169 = 0;
@@ -4575,8 +4575,8 @@ void TestWidescreenDitherPhaseMatches4x3()
                                    static_cast<std::size_t>(w43) * 3U) == 0;
     }
     CHECK(center_match);
-    frontend::SetWidescreenExtraCols(0);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    platform::SetWidescreenExtraCols(0);
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
 }
 
 double MeasureGreenLocalDiffSum(const std::vector<unsigned char>& rgb, int w, int x0, int y0,
@@ -4609,10 +4609,10 @@ void TestDebandReducesDitherVariance()
     constexpr std::uint8_t kLoG = 120U;
     constexpr std::uint8_t kHiG = 128U;
     BeginCanvas(1U, true);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
     auto* g = AllocPrim<POLY_G4>();
     SetPolyG4(g);
     g->x0 = g->x2 = 0;
@@ -4629,29 +4629,29 @@ void TestDebandReducesDitherVariance()
     const auto img_auto = CapturePresentVec(kOutW, kOutH);
     const double var_auto =
         MeasureGreenLocalDiffSum(img_auto, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Deband));
     const auto img_deband = CapturePresentVec(kOutW, kOutH);
     const double var_deband =
         MeasureGreenLocalDiffSum(img_deband, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
     CHECK(var_auto > 0.0 && var_deband * 2.0 < var_auto);
 }
 
-void TestScaledDeband(frontend::AntiAliasMode aa)
+void TestScaledDeband(platform::AntiAliasMode aa)
 {
     constexpr int kScale = 4;
     constexpr int kWidth = kCanvasSize * kScale;
     BeginCanvas(kScale);
-    frontend::SetAntiAliasMode(static_cast<int>(aa));
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Deband));
+    platform::SetAntiAliasMode(static_cast<int>(aa));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Deband));
     EmitTile(0, 0, 16, 16, 0U, 120U, 0U);
     EmitTile(8, 0, 1, 16, 0U, 128U, 0U);
     EmitTile(16, 0, 16, 16, 0U, 248U, 0U);
     const auto rgb = CapturePresentVec(kWidth, 240 * kScale);
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
-    frontend::SetInternalResolution(1U);
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
+    platform::SetInternalResolution(1U);
     if (rgb.empty())
     {
         return;
@@ -4669,7 +4669,7 @@ void TestScaledDeband(frontend::AntiAliasMode aa)
 void TestTexturedGouraudPrecision()
 {
     BeginCanvas(1U);
-    frontend::SetColor24Bit(true);
+    platform::SetColor24Bit(true);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31U, 31U, 31U)));
     auto* p = AllocPrim<POLY_GT4>();
@@ -4691,7 +4691,7 @@ void TestTexturedGouraudPrecision()
             CHECK(rgb[offset] > rgb[offset - 3U]);
         }
     }
-    frontend::SetColor24Bit(false);
+    platform::SetColor24Bit(false);
 }
 
 void TestMmpxScratchMatchesOwned()
@@ -4714,16 +4714,16 @@ void TestMmpxScratchMatchesOwned()
             }
         }
     }
-    const frontend::TexWindowParams no_win{};
+    const platform::TexWindowParams no_win{};
     const auto wu = static_cast<std::size_t>(kW);
     const auto hu = static_cast<std::size_t>(kH);
     std::vector<std::uint32_t> mmpx_owned(wu * kScale4U * hu * kScale4U, 0U);
     std::vector<std::uint32_t> mmpx_scratch_out(wu * kScale4U * hu * kScale4U, 0U);
     std::vector<std::uint32_t> mmpx_scratch(wu * kScale2U * hu * kScale2U, 0U);
-    frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_owned,
-                                 frontend::TextureScaleAlgo::Mmpx);
-    frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_scratch_out,
-                                 frontend::TextureScaleAlgo::Mmpx, mmpx_scratch);
+    platform::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_owned,
+                                 platform::TextureScaleAlgo::Mmpx);
+    platform::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_scratch_out,
+                                 platform::TextureScaleAlgo::Mmpx, mmpx_scratch);
     CHECK(mmpx_owned == mmpx_scratch_out);
 
     // Exercise the parallel row-band path (>= 128x128 input).
@@ -4731,8 +4731,8 @@ void TestMmpxScratchMatchesOwned()
     constexpr std::size_t kLargeW = static_cast<std::size_t>(kLargeDim);
     std::vector<std::uint32_t> large_src(kLargeW * kLargeW, kRedStp);
     std::vector<std::uint32_t> large_dst(kLargeW * kScale2U * kLargeW * kScale2U, 0U);
-    frontend::UpscaleTextureRgba(large_src, kLargeDim, kLargeDim, 2, no_win, large_dst,
-                                 frontend::TextureScaleAlgo::Mmpx);
+    platform::UpscaleTextureRgba(large_src, kLargeDim, kLargeDim, 2, no_win, large_dst,
+                                 platform::TextureScaleAlgo::Mmpx);
     CHECK(large_dst.front() == kRedStp);
     CHECK(large_dst[large_dst.size() / 2U] == kRedStp);
     CHECK(large_dst.back() == kRedStp);
@@ -4742,30 +4742,30 @@ void TestFaithfulMatchesOff()
 {
     constexpr int kOutW = 256;
     constexpr int kOutH = 256;
-    frontend::SetDitherMode(static_cast<int>(frontend::DitherMode::Auto));
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    platform::SetDitherMode(static_cast<int>(platform::DitherMode::Auto));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
     const auto img_off = CapturePresentVec(kOutW, kOutH);
-    frontend::SetInternalResolution(1U);
-    frontend::SetAntiAliasMode(0);
-    frontend::SetTextureScale(0);
-    frontend::SetTextureScaleAlgo(0);
-    frontend::SetTextureFilter(0);
-    frontend::SetOutputFilter(0);
-    frontend::SetPostFilter(0);
-    frontend::SetDitherMode(0);
-    frontend::SetColor24Bit(false);
-    frontend::SetChromaSmoothing(false);
-    frontend::SetPresentLinearFilter(false);
-    frontend::SetWidescreenExtraCols(0);
+    platform::SetInternalResolution(1U);
+    platform::SetAntiAliasMode(0);
+    platform::SetTextureScale(0);
+    platform::SetTextureScaleAlgo(0);
+    platform::SetTextureFilter(0);
+    platform::SetOutputFilter(0);
+    platform::SetPostFilter(0);
+    platform::SetDitherMode(0);
+    platform::SetColor24Bit(false);
+    platform::SetChromaSmoothing(false);
+    platform::SetPresentLinearFilter(false);
+    platform::SetWidescreenExtraCols(0);
     CHECK(CapturePresentVec(kOutW, kOutH) == img_off);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void DrawScrollingPage(int page, int start, bool scrolling, int spacing = 24, int slope = 0,
                        bool backing = false)
 {
     constexpr int kPageHeight = 240;
-    frontend::QueueFieldMotion(VSyncCount(), scrolling);
+    platform::QueueFieldMotion(VSyncCount(), scrolling);
     ConsumeOneVBlank();
     ConsumeOneVBlank();
     DISPENV display{};
@@ -4805,12 +4805,12 @@ void TestFieldMotion()
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    CHECK(!frontend::MotionInterpolationEnabled());
-    frontend::SetMotionInterpolation(true);
+    CHECK(!platform::MotionInterpolationEnabled());
+    platform::SetMotionInterpolation(true);
     // Green backing quads stay hidden when they scroll with the red wall tiles.
     DrawScrollingPage(0, 10, false, 24, 0, true);
     DrawScrollingPage(240, 18, true, 24, 0, true);
-    const auto pages = ReadVram(0, 0, 320, 480);
+    const auto pages = ReadVRAM(0, 0, 320, 480);
     ConsumeOneVBlank();
     int w = 0;
     int h = 0;
@@ -4828,8 +4828,8 @@ void TestFieldMotion()
             CHECK(midpoint[idx + 1U] == 0U);
         }
     }
-    CHECK(ReadVram(0, 0, 320, 480) == pages);
-    frontend::SetMotionInterpolation(false);
+    CHECK(ReadVRAM(0, 0, 320, 480) == pages);
+    platform::SetMotionInterpolation(false);
     CHECK(CaptureFrameVec(w, h) == endpoint);
 }
 
@@ -4882,7 +4882,7 @@ void TestDiagonalFieldMotion()
             texture[GridIdx(32, y, kTexPageSize)] = Rgb5551(0, 31, 0);
         }
         UploadTexPage16(texture);
-        frontend::SetMotionInterpolation(true);
+        platform::SetMotionInterpolation(true);
         DrawDiagonalFieldPage(0, 0);
         DrawDiagonalFieldPage(240, 7);
         ConsumeOneVBlank();
@@ -4906,10 +4906,10 @@ void TestDiagonalFieldMotion()
         {
             CheckCapturedNoRedAndHasColor(103, 44, 3, 32, 4, false);
         }
-        frontend::SetMotionInterpolation(false);
+        platform::SetMotionInterpolation(false);
         CHECK(CaptureFrameVec(w, h) == endpoint);
     }
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void TestRepeatedTerrainMotion()
@@ -4917,7 +4917,7 @@ void TestRepeatedTerrainMotion()
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolation(true);
+    platform::SetMotionInterpolation(true);
     // Each tile scrolls four pixels. Its identical neighbor is ten pixels away.
     DrawScrollingPage(0, 10, false, 14, 2);
     DrawScrollingPage(240, 14, true, 14, 2);
@@ -4937,7 +4937,7 @@ void TestRepeatedTerrainMotion()
             CHECK(midpoint[idx] == (x >= 12 ? 255U : 0U));
         }
     }
-    frontend::SetMotionInterpolation(false);
+    platform::SetMotionInterpolation(false);
 }
 
 std::uint64_t s_first_surface_name = 0;
@@ -4965,7 +4965,7 @@ void TestNamedTerrainMotion()
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolation(true);
+    platform::SetMotionInterpolation(true);
     psx::SetPrimitiveOwner(&NameSurfacesInDrawOrder);
     s_first_surface_name = 1U;
     DrawNamedPage(0, kStart, false, kSpacing);
@@ -4995,7 +4995,7 @@ void TestNamedTerrainMotion()
     ConsumeOneVBlank();
     CHECK(CaptureFrameVec(w, h) == renamed);
     psx::SetPrimitiveOwner(nullptr);
-    frontend::SetMotionInterpolation(false);
+    platform::SetMotionInterpolation(false);
 }
 
 void TestTurningSurfaceMotion()
@@ -5008,7 +5008,7 @@ void TestTurningSurfaceMotion()
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolation(true);
+    platform::SetMotionInterpolation(true);
     psx::SetPrimitiveOwner(&NameSurfacesInDrawOrder);
     s_first_surface_name = 1U;
     DrawNamedPage(0, kStart, false, kSpacing, 0);
@@ -5030,7 +5030,7 @@ void TestTurningSurfaceMotion()
         CHECK(endpoint[idx] == 0U);
     }
     psx::SetPrimitiveOwner(nullptr);
-    frontend::SetMotionInterpolation(false);
+    platform::SetMotionInterpolation(false);
 }
 
 std::array<std::int16_t, 2> s_sprite_anchor{};
@@ -5057,7 +5057,7 @@ void CheckAnchoredSpriteMotion(int scale)
     BeginCanvas(static_cast<unsigned>(scale));
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolation(true);
+    platform::SetMotionInterpolation(true);
     psx::SetPrimitiveOwner(&AnchorEveryPrimitive);
     DrawAnchoredPage(0, kStart, kSpacing);
     DrawAnchoredPage(240, kStart + kStep, kSpacing);
@@ -5078,7 +5078,7 @@ void CheckAnchoredSpriteMotion(int scale)
         }
     }
     psx::SetPrimitiveOwner(nullptr);
-    frontend::SetMotionInterpolation(false);
+    platform::SetMotionInterpolation(false);
 }
 
 void TestAnchoredSpriteMotion()
@@ -5094,7 +5094,7 @@ void TestFieldMotionFallbacks()
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolation(true);
+    platform::SetMotionInterpolation(true);
     int w = 0;
     int h = 0;
     const auto check_repeat = [&]
@@ -5116,13 +5116,13 @@ void TestFieldMotionFallbacks()
     DrawScrollingPage(0, 10, false, 14);
     DrawScrollingPage(240, 14, true, 14); // Repeated axis-aligned sprites.
     check_repeat();
-    frontend::SetMotionInterpolation(false);
+    platform::SetMotionInterpolation(false);
 }
 
-class CCpuOnlyUpscalerAdapter final : public frontend::ITextureUpscaler
+class CCpuOnlyUpscalerAdapter final : public platform::ITextureUpscaler
 {
 public:
-    explicit CCpuOnlyUpscalerAdapter(const frontend::ITextureUpscaler* inner) noexcept
+    explicit CCpuOnlyUpscalerAdapter(const platform::ITextureUpscaler* inner) noexcept
         : m_inner(inner)
     {
     }
@@ -5138,7 +5138,7 @@ public:
         return m_inner != nullptr ? m_inner->ScratchPixels(width, height, scale) : 0U;
     }
 
-    void Upscale(const frontend::TextureUpscaleRequest& req) const noexcept override
+    void Upscale(const platform::TextureUpscaleRequest& req) const noexcept override
     {
         if (m_inner != nullptr)
         {
@@ -5147,50 +5147,50 @@ public:
     }
 
 private:
-    const frontend::ITextureUpscaler* m_inner = nullptr;
+    const platform::ITextureUpscaler* m_inner = nullptr;
 };
 
-void TestGpuComputeUpscalersMatchCpu()
+void TestGPUComputeUpscalersMatchCPU()
 {
     BeginCanvas(4U);
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
-    for (const auto algo : {frontend::TextureScaleAlgo::Mmpx})
+    for (const auto algo : {platform::TextureScaleAlgo::Mmpx})
     {
-        const frontend::ITextureUpscaler* default_impl = frontend::FindTextureUpscaler(algo);
+        const platform::ITextureUpscaler* default_impl = platform::FindTextureUpscaler(algo);
         CHECK(default_impl != nullptr &&
-              default_impl->ComputeKind() != frontend::UpscalerComputeKind::None);
+              default_impl->ComputeKind() != platform::UpscalerComputeKind::None);
         const CCpuOnlyUpscalerAdapter cpu_only(default_impl);
-        frontend::SetTextureScaleAlgo(static_cast<int>(algo));
+        platform::SetTextureScaleAlgo(static_cast<int>(algo));
         for (const int scale : {2, 4, 8, 16})
         {
-            frontend::SetTextureScale(0);
-            frontend::SetTextureScale(scale);
+            platform::SetTextureScale(0);
+            platform::SetTextureScale(scale);
             EmitTexScaleDiagSprite(clut_a);
             int wg = 0;
             int hg = 0;
             const auto gpu_rgb = CaptureFrameVec(wg, hg);
 
-            frontend::RegisterTextureUpscalerImpl(algo, &cpu_only);
-            frontend::SetTextureScale(0);
-            frontend::SetTextureScale(scale);
+            platform::RegisterTextureUpscalerImpl(algo, &cpu_only);
+            platform::SetTextureScale(0);
+            platform::SetTextureScale(scale);
             EmitTexScaleDiagSprite(clut_a);
             int wc = 0;
             int hc = 0;
             const auto cpu_rgb = CaptureFrameVec(wc, hc);
 
-            frontend::RegisterTextureUpscalerImpl(algo, nullptr);
+            platform::RegisterTextureUpscalerImpl(algo, nullptr);
             CHECK(!gpu_rgb.empty() && wg == wc && hg == hc && gpu_rgb == cpu_rgb);
         }
     }
-    frontend::SetTextureScale(0);
-    frontend::SetTextureScaleAlgo(0);
+    platform::SetTextureScale(0);
+    platform::SetTextureScaleAlgo(0);
 }
 
-void TestGpuBusyCounters()
+void TestGPUBusyCounters()
 {
-    namespace detail = frontend::gpu_detail;
+    namespace detail = platform::gfx::detail;
     constexpr std::string_view kInfo = "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t7\n"
                                        "drm-pdev:\t0000:79:00.0\ndrm-engine-gfx:\t250 ns\n";
     const auto client = detail::ParseDrmFdinfo(kInfo, "amdgpu");
@@ -5210,7 +5210,7 @@ void TestGpuBusyCounters()
 void TestDaylight()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     const auto render = [](int mode, std::uint32_t frame, SceneEnvironment region,
                            std::uint32_t clock_tick = 0U, std::uint8_t flags = 0U)
     {
@@ -5228,7 +5228,7 @@ void TestDaylight()
             .area_id = 0U,
             .active_bmagic_id = 0U,
         };
-        frontend::SetFieldEffects({.day_night_cycle = mode});
+        platform::SetFieldEffects({.day_night_cycle = mode});
         DrawLightScene(false);
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
@@ -5248,30 +5248,30 @@ void TestDaylight()
     CHECK(render(1, 0, SceneMine) == render(4, 0, SceneMine));
     const auto ui_pixel = GridIdx(110, 110, kSwapBufferWidth) * 3U;
     CHECK(noon.at(ui_pixel) == night.at(ui_pixel));
-    frontend::SetSceneLighting(0, 2);
+    platform::SetSceneLighting(0, 2);
     const auto dawn = render(1, 0, SceneRoad);
     const auto dusk = render(3, 0, SceneRoad);
     const auto left = GridIdx(178, 118, kSwapBufferWidth) * 3U;
     const auto right = GridIdx(193, 118, kSwapBufferWidth) * 3U;
     CHECK(dawn.at(left) > dawn.at(right));
     CHECK(dusk.at(left) < dusk.at(right));
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
     s_field_environment = {};
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestPausedLightAndSecondaryOt()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetSceneLighting(0, 0);
     s_field_environment = MakeFieldEnv(SceneCamp, 1U);
     DrawLightScene(false, 100, 0);
     const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     // Toggle shadows ON while paused and confirm live replay updates the displayed frame.
-    frontend::SetSceneLighting(0, 2);
-    frontend::PresentPausedFrame();
+    platform::SetSceneLighting(0, 2);
+    platform::PresentPausedFrame();
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
 
@@ -5294,9 +5294,9 @@ void TestPausedLightAndSecondaryOt()
     DrawSync(0);
     ShowBuffer(0);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
-    frontend::SetSceneLighting(0, 0);
+    platform::SetSceneLighting(0, 0);
     s_field_environment = {};
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void DrawDeferredActorOt()
@@ -5342,12 +5342,12 @@ void DrawDeferredActorOt()
 void TestDeferredLightAndWidescreenRetention()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetSceneLighting(0, 0);
     s_field_environment = MakeFieldEnv(SceneCamp, 1U);
     DrawLightScene(false, 100, 0);
     const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    frontend::SetSceneLighting(0, 2);
+    platform::SetSceneLighting(0, 2);
     // Deferred BeginLightPage: OT starts while scissor is offscreen, then DR_AREA binds page 0.
     DrawDeferredActorOt();
     ShowBuffer(0);
@@ -5356,9 +5356,9 @@ void TestDeferredLightAndWidescreenRetention()
 
     // SetSceneLayer(World) refreshes widescreen across >4 VBlanks without Port_OnFieldCamera.
     constexpr int kExtra = 54;
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenExtraCols(kExtra);
-    frontend::MarkWidescreenWorld(VSyncCount());
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenExtraCols(kExtra);
+    platform::MarkWidescreenWorld(VSyncCount());
     for (int i = 0; i < 6; ++i)
     {
         ConsumeOneVBlank();
@@ -5368,41 +5368,41 @@ void TestDeferredLightAndWidescreenRetention()
     int h = 0;
     (void)CaptureFrameVec(w, h);
     CHECK(w == 320 + (2 * kExtra));
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
-    frontend::SetSceneLighting(0, 0);
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
+    platform::SetSceneLighting(0, 0);
     s_field_environment = {};
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestFractionalMotionModes()
 {
-    for (const int mode : {static_cast<int>(frontend::MotionInterpolationMode::Smooth),
-                           static_cast<int>(frontend::MotionInterpolationMode::Fluid)})
+    for (const int mode : {static_cast<int>(platform::MotionInterpolationMode::Smooth),
+                           static_cast<int>(platform::MotionInterpolationMode::Fluid)})
     {
         BeginCanvas(4U);
         UploadTexPage16(std::vector<std::uint16_t>(
             static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-        frontend::SetMotionInterpolationMode(mode);
-        CHECK(frontend::MotionInterpolationModeValue() == mode);
-        frontend::SetMotionInterpolationAlpha(0.0F);
+        platform::SetMotionInterpolationMode(mode);
+        CHECK(platform::MotionInterpolationModeValue() == mode);
+        platform::SetMotionInterpolationAlpha(0.0F);
         DrawScrollingPage(0, 10, false, 24, 0, true);
         DrawScrollingPage(240, 18, true, 24, 0, true);
         int w = 0;
         int h = 0;
         ConsumeOneVBlank();
         const auto a0 = CaptureFrameVec(w, h);
-        frontend::SetMotionInterpolationAlpha(0.5F);
+        platform::SetMotionInterpolationAlpha(0.5F);
         const auto a25 = CaptureFrameVec(w, h);
         ConsumeOneVBlank();
-        frontend::SetMotionInterpolationAlpha(0.0F);
+        platform::SetMotionInterpolationAlpha(0.0F);
         const auto a50 = CaptureFrameVec(w, h);
-        frontend::SetMotionInterpolationAlpha(0.5F);
+        platform::SetMotionInterpolationAlpha(0.5F);
         const auto a75 = CaptureFrameVec(w, h);
         CHECK(!a0.empty() && !a25.empty() && !a50.empty() && !a75.empty());
         CHECK(a25 != a0 && a25 != a50 && a75 != a50 && a75 != a25);
         // On a 60 Hz cadence (va == 0.0), dt == 1 must stay at the endpoint without backward jumps.
-        frontend::SetMotionInterpolationAlpha(0.0F);
+        platform::SetMotionInterpolationAlpha(0.0F);
         DrawScrollingPage(0, 10, false, 24, 0, true);
         DrawScrollingPage(240, 18, true, 24, 0, true);
         ConsumeOneVBlank();
@@ -5411,34 +5411,34 @@ void TestFractionalMotionModes()
         ConsumeOneVBlank();
         const auto mid = CaptureFrameVec(w, h);
         CHECK(hold0 == hold1 && mid != hold0);
-        frontend::SetMotionInterpolationMode(0);
-        frontend::SetMotionInterpolationAlpha(0.0F);
+        platform::SetMotionInterpolationMode(0);
+        platform::SetMotionInterpolationAlpha(0.0F);
     }
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void TestInternalResNoOpDoesNotRebuild()
 {
     BeginCanvas(2U);
     int rebuilds = 0;
-    frontend::SetGpuRebuildCallback(
+    platform::SetGPURebuildCallback(
         +[](void* user) noexcept { ++(*static_cast<int*>(user)); }, &rebuilds);
-    frontend::PresentDisplay(false);
+    platform::PresentDisplay(false);
     const int baseline = rebuilds;
-    frontend::SetDitherMode(1);
-    frontend::SetColor24Bit(true);
-    frontend::SetTextureFilter(1);
-    frontend::SetSceneLighting(1, 1);
-    frontend::SetFieldEffects({.color_grade = 1});
-    frontend::PresentDisplay(false);
+    platform::SetDitherMode(1);
+    platform::SetColor24Bit(true);
+    platform::SetTextureFilter(1);
+    platform::SetSceneLighting(1, 1);
+    platform::SetFieldEffects({.color_grade = 1});
+    platform::PresentDisplay(false);
     CHECK(rebuilds == baseline);
-    frontend::SetGpuRebuildCallback(nullptr, nullptr);
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({});
-    frontend::SetDitherMode(0);
-    frontend::SetColor24Bit(false);
-    frontend::SetTextureFilter(0);
-    frontend::SetInternalResolution(1U);
+    platform::SetGPURebuildCallback(nullptr, nullptr);
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
+    platform::SetDitherMode(0);
+    platform::SetColor24Bit(false);
+    platform::SetTextureFilter(0);
+    platform::SetInternalResolution(1U);
 }
 
 TILE* AddTestTile(OT_TYPE* ot, int x, int y, int w, int h, std::uint8_t r, std::uint8_t g,
@@ -5477,12 +5477,12 @@ void DrawWorldOt(OT_TYPE* root, const std::uint8_t* actor_rgb)
 void TestSemiTransOverlayPreservesActorShadow()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
     s_field_environment = MakeFieldEnv(SceneOutdoorBattle, 1U);
-    frontend::SetSceneLighting(0, 0);
+    platform::SetSceneLighting(0, 0);
     DrawLightScene(false, 100, 0);
     const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    frontend::SetSceneLighting(0, 2);
+    platform::SetSceneLighting(0, 2);
     std::array<std::uint64_t, 2> ot{};
     ClearOTagR(ot.data(), 2);
     // Battle flash/afterimage companion sprite drawn semi-transparently over the opaque actor.
@@ -5493,9 +5493,9 @@ void TestSemiTransOverlayPreservesActorShadow()
     ShowBuffer(0);
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
-    frontend::SetSceneLighting(0, 0);
+    platform::SetSceneLighting(0, 0);
     s_field_environment = {};
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void DrawOverlayFadeScene(bool semi, std::uint8_t shade, int page = 0)
@@ -5546,7 +5546,7 @@ void DrawWorldDimScene()
 
 void DrawWideFadeScene(int extra, int wide_w)
 {
-    frontend::MarkWidescreenWorld(VSyncCount());
+    platform::MarkWidescreenWorld(VSyncCount());
     DRAWENV draw{};
     SetDefDrawEnv(&draw, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
     draw.isbg = 1;
@@ -5562,7 +5562,7 @@ void DrawWideFadeScene(int extra, int wide_w)
     DrawWorldOt(&ot[1], nullptr);
 }
 
-void CheckUiTileMatches(const std::vector<std::uint8_t>& actual,
+void CheckUITileMatches(const std::vector<std::uint8_t>& actual,
                         const std::vector<std::uint8_t>& expected)
 {
     for (int y = 108; y < 120; ++y)
@@ -5575,13 +5575,13 @@ void CheckUiTileMatches(const std::vector<std::uint8_t>& actual,
 
 void TestOverlayFadePreservesShaders()
 {
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
     DrawOverlayFadeScene(true, 32);
     const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
 
-    frontend::SetSceneLighting(2, 2);
-    frontend::SetFieldEffects({});
+    platform::SetSceneLighting(2, 2);
+    platform::SetFieldEffects({});
     DrawOverlayFadeScene(true, 32);
     const auto faded_lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
@@ -5589,21 +5589,21 @@ void TestOverlayFadePreservesShaders()
     CHECK(faded_lit != base);
     CHECK(faded_lit.at(near_pixel) > base.at(near_pixel));
     CHECK(faded_lit.at(feet_pixel) < base.at(feet_pixel));
-    CheckUiTileMatches(faded_lit, base);
+    CheckUITileMatches(faded_lit, base);
 
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({.weather = 3, .color_grade = 1});
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({.weather = 3, .color_grade = 1});
     DrawOverlayFadeScene(true, 32);
     const auto faded_fx = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(faded_fx != base);
-    CheckUiTileMatches(faded_fx, base);
+    CheckUITileMatches(faded_fx, base);
 
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
     DrawOverlayFadeScene(false, 0);
     const auto blackout_base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    frontend::SetSceneLighting(2, 2);
-    frontend::SetFieldEffects({.weather = 3, .color_grade = 1});
+    platform::SetSceneLighting(2, 2);
+    platform::SetFieldEffects({.weather = 3, .color_grade = 1});
     DrawOverlayFadeScene(false, 0);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == blackout_base);
 }
@@ -5613,14 +5613,14 @@ void TestWideFadeWingsPreserveEffects()
     constexpr int kExtra = 54;
     const int wide_w = kSwapBufferWidth + (2 * kExtra);
     s_field_environment = MakeFieldEnv(SceneRoad, 64U);
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenExtraCols(kExtra);
-    frontend::MarkWidescreenWorld(VSyncCount());
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({});
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenExtraCols(kExtra);
+    platform::MarkWidescreenWorld(VSyncCount());
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
     DrawWideFadeScene(kExtra, wide_w);
     const auto wide_base = CapturePresentVec(wide_w, kSwapBufferHeight);
-    frontend::SetFieldEffects({.color_grade = 1});
+    platform::SetFieldEffects({.color_grade = 1});
     DrawWideFadeScene(kExtra, wide_w);
     const auto wide_lit = CapturePresentVec(wide_w, kSwapBufferHeight);
     for (const int x : {16, wide_w / 2, wide_w - 16})
@@ -5628,8 +5628,8 @@ void TestWideFadeWingsPreserveEffects()
         const auto px = GridIdx(x, 120, wide_w) * 3U;
         CHECK(std::memcmp(wide_lit.data() + px, wide_base.data() + px, 3U) != 0);
     }
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
 }
 
 void TestWorldDimAndMoveImagePreserveShaders()
@@ -5637,27 +5637,27 @@ void TestWorldDimAndMoveImagePreserveShaders()
     const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
     const auto feet_pixel = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     s_field_environment = MakeFieldEnv(SceneCamp, 64U);
-    frontend::SetFieldEffects({});
-    frontend::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
     DrawWorldDimScene();
     const auto world_dim_base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    frontend::SetSceneLighting(0, 2);
+    platform::SetSceneLighting(0, 2);
     DrawWorldDimScene();
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet_pixel) <
           world_dim_base.at(feet_pixel));
 
-    frontend::SetSceneLighting(2, 2);
-    frontend::SetFieldEffects({});
+    platform::SetSceneLighting(2, 2);
+    platform::SetFieldEffects({});
     DrawLightScene(true, 100, 0);
     RECT copy_src{0, 0, kSwapBufferWidth, kSwapBufferHeight};
     MoveImage(&copy_src, 0, kSwapBufferHeight);
     DrawSync(0);
     ShowBuffer(kSwapBufferHeight);
     const auto moved_lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    frontend::SetFieldEffects({.color_grade = 1});
-    frontend::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({.color_grade = 1});
+    platform::SetSceneLighting(0, 0);
     const auto moved_fx = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    frontend::SetFieldEffects({});
+    platform::SetFieldEffects({});
     const auto moved_unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(moved_lit != moved_unlit);
     CHECK(moved_lit.at(near_pixel) > moved_unlit.at(near_pixel));
@@ -5668,18 +5668,18 @@ void TestWorldDimAndMoveImagePreserveShaders()
 void TestTransitionShaderPersistence()
 {
     BeginCanvas(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
     s_field_environment = MakeFieldEnv(SceneCamp, 64U);
     TestOverlayFadePreservesShaders();
     TestWideFadeWingsPreserveEffects();
     TestWorldDimAndMoveImagePreserveShaders();
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
-    frontend::SetSceneLighting(0, 0);
-    frontend::SetFieldEffects({});
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
     s_field_environment = {};
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
 }
 
 void TestSceneLighting()
@@ -5704,15 +5704,15 @@ void TestSceneLighting()
 
 void TestMotionDirectionReversal()
 {
-    for (const int mode : {static_cast<int>(frontend::MotionInterpolationMode::Standard),
-                           static_cast<int>(frontend::MotionInterpolationMode::Smooth),
-                           static_cast<int>(frontend::MotionInterpolationMode::Fluid)})
+    for (const int mode : {static_cast<int>(platform::MotionInterpolationMode::Standard),
+                           static_cast<int>(platform::MotionInterpolationMode::Smooth),
+                           static_cast<int>(platform::MotionInterpolationMode::Fluid)})
     {
         BeginCanvas(4U);
         UploadTexPage16(std::vector<std::uint16_t>(
             static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-        frontend::SetMotionInterpolationMode(mode);
-        frontend::SetMotionInterpolationAlpha(0.0F, true);
+        platform::SetMotionInterpolationMode(mode);
+        platform::SetMotionInterpolationAlpha(0.0F, true);
         // Move +8 px (10 -> 18) then reverse -8 px (18 -> 10).
         DrawScrollingPage(0, 10, false, 24, 0, true);
         DrawScrollingPage(240, 18, true, 24, 0, true);
@@ -5720,9 +5720,9 @@ void TestMotionDirectionReversal()
         int w = 0;
         int h = 0;
         ConsumeOneVBlank();
-        if (mode != static_cast<int>(frontend::MotionInterpolationMode::Standard))
+        if (mode != static_cast<int>(platform::MotionInterpolationMode::Standard))
         {
-            frontend::SetMotionInterpolationAlpha(0.5F, true);
+            platform::SetMotionInterpolationAlpha(0.5F, true);
             const auto q25 = CaptureFrameVec(w, h);
             CHECK(w == 320 * 4 && h == 240 * 4 && !q25.empty());
             if (w == 320 * 4 && h == 240 * 4 && !q25.empty())
@@ -5734,7 +5734,7 @@ void TestMotionDirectionReversal()
             }
         }
         ConsumeOneVBlank();
-        frontend::SetMotionInterpolationAlpha(0.0F, true);
+        platform::SetMotionInterpolationAlpha(0.0F, true);
         const auto mid = CaptureFrameVec(w, h);
         CHECK(w == 320 * 4 && h == 240 * 4 && !mid.empty());
         if (w == 320 * 4 && h == 240 * 4 && !mid.empty())
@@ -5745,22 +5745,22 @@ void TestMotionDirectionReversal()
             CHECK(mid[px(19)] == 0U);
             CHECK(mid[px(21)] == 0U);
         }
-        frontend::SetMotionInterpolationMode(0);
-        frontend::SetMotionInterpolationAlpha(0.0F, true);
+        platform::SetMotionInterpolationMode(0);
+        platform::SetMotionInterpolationAlpha(0.0F, true);
     }
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void TestFixed60HzCadenceLocksAlpha()
 {
-    for (const int mode : {static_cast<int>(frontend::MotionInterpolationMode::Smooth),
-                           static_cast<int>(frontend::MotionInterpolationMode::Fluid)})
+    for (const int mode : {static_cast<int>(platform::MotionInterpolationMode::Smooth),
+                           static_cast<int>(platform::MotionInterpolationMode::Fluid)})
     {
         BeginCanvas(4U);
         UploadTexPage16(std::vector<std::uint16_t>(
             static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-        frontend::SetMotionInterpolationMode(mode);
-        frontend::SetMotionInterpolationAlpha(0.0F, false);
+        platform::SetMotionInterpolationMode(mode);
+        platform::SetMotionInterpolationAlpha(0.0F, false);
         DrawScrollingPage(0, 10, false, 24, 0, true);
         DrawScrollingPage(240, 18, true, 24, 0, true);
         int w = 0;
@@ -5770,22 +5770,22 @@ void TestFixed60HzCadenceLocksAlpha()
         CHECK(!endpoint.empty());
         for (const float va : {0.25F, 0.5F, 0.75F, 0.99F})
         {
-            frontend::SetMotionInterpolationAlpha(va, false);
+            platform::SetMotionInterpolationAlpha(va, false);
             CHECK(CaptureFrameVec(w, h) == endpoint);
         }
         ConsumeOneVBlank();
-        frontend::SetMotionInterpolationAlpha(0.0F, false);
+        platform::SetMotionInterpolationAlpha(0.0F, false);
         const auto midpoint = CaptureFrameVec(w, h);
         CHECK(!midpoint.empty() && midpoint != endpoint);
         for (const float va : {0.25F, 0.5F, 0.75F, 0.99F})
         {
-            frontend::SetMotionInterpolationAlpha(va, false);
+            platform::SetMotionInterpolationAlpha(va, false);
             CHECK(CaptureFrameVec(w, h) == midpoint);
         }
-        frontend::SetMotionInterpolationMode(0);
-        frontend::SetMotionInterpolationAlpha(0.0F, true);
+        platform::SetMotionInterpolationMode(0);
+        platform::SetMotionInterpolationAlpha(0.0F, true);
     }
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 std::vector<std::uint8_t> RenderStripedQuadAtDepth(const std::vector<std::uint16_t>& stripes,
@@ -5794,7 +5794,7 @@ std::vector<std::uint8_t> RenderStripedQuadAtDepth(const std::vector<std::uint16
     BeginCanvas(scale);
     UploadTexPage16(stripes);
     const auto tpage = static_cast<std::uint16_t>(GetTPage(2, 0, kTexPageX, kTexPageY) | 0x2000U);
-    std::array<frontend::gpu_detail::GpuVertex, 4> q{};
+    std::array<platform::gfx::detail::GPUVertex, 4> q{};
     constexpr std::array<std::int16_t, 4> kXs{16, 32, 16, 32};
     constexpr std::array<std::int16_t, 4> kYs{16, 16, 32, 32};
     constexpr std::array<std::int16_t, 4> kUs{0, 16, 0, 16};
@@ -5808,18 +5808,18 @@ std::vector<std::uint8_t> RenderStripedQuadAtDepth(const std::vector<std::uint16
         q[i].tpage = tpage;
         q[i].r = q[i].g = q[i].b = 128U;
         q[i].a = 255U;
-        q[i].twin = frontend::gpu_detail::kDefaultTwin;
+        q[i].twin = platform::gfx::detail::kDefaultTwin;
         q[i].u_max = 16;
         q[i].v_max = 16;
         q[i].projected =
-            depth != 0.0F ? frontend::gpu_detail::ProjectedPoint{static_cast<float>(kXs[i]),
-                                                                 static_cast<float>(kYs[i]), depth}
-                          : frontend::gpu_detail::ProjectedPoint{};
+            depth != 0.0F ? platform::gfx::detail::ProjectedPoint{static_cast<float>(kXs[i]),
+                                                                  static_cast<float>(kYs[i]), depth}
+                          : platform::gfx::detail::ProjectedPoint{};
     }
     constexpr std::array<std::uint16_t, 6> kIdx = {0, 1, 2, 2, 1, 3};
-    frontend::gpu_detail::AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), true, false,
-                                         frontend::gpu_detail::PsxBlendMode::Opaque,
-                                         {16, 16, 16, 16}, {0, 0, 0, 0});
+    platform::gfx::detail::AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), true, false,
+                                          platform::gfx::detail::PsxBlendMode::Opaque,
+                                          {16, 16, 16, 16}, {0, 0, 0, 0});
     Draw_FlushBuffer();
     int w = 0;
     int h = 0;
@@ -5841,7 +5841,7 @@ void TestSubpixelOrthographicUvMatchesInteger()
     const auto integer_frame = RenderStripedQuadAtDepth(stripes, kScale, 0.0F);
     const auto subpixel_ortho = RenderStripedQuadAtDepth(stripes, kScale, -1.0F);
     CHECK(!integer_frame.empty() && subpixel_ortho == integer_frame);
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void CheckAllPositiveDepth(std::span<const PreciseVertex> verts)
@@ -5852,15 +5852,15 @@ void CheckAllPositiveDepth(std::span<const PreciseVertex> verts)
     }
 }
 
-void CheckPgxpCpuOverwriteAndClamp(POLY_F4* f4)
+void CheckPgxpCPUOverwriteAndClamp(POLY_F4* f4)
 {
     int32_t p = 0;
     int32_t flag = 0;
     f4->x0 = static_cast<std::int16_t>(f4->x0 + 4);
     Draw_ResetBuffer();
     (void)Draw_PushPrim(reinterpret_cast<const std::uint32_t*>(&f4->r0), 5, 0U);
-    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertex_count == 4U);
-    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertices[0].projected.depth == 0.0F);
+    CHECK(platform::gfx::detail::ActiveGPU().batch.vertex_count == 4U);
+    CHECK(platform::gfx::detail::ActiveGPU().batch.vertices[0].projected.depth == 0.0F);
     Draw_ResetBuffer();
 
     SVECTOR off0{-1500, -10, 0, 0};
@@ -5879,9 +5879,9 @@ void CheckPgxpCpuOverwriteAndClamp(POLY_F4* f4)
     Draw_SetOffset(512, 0);
     Draw_ResetBuffer();
     (void)Draw_PushPrim(reinterpret_cast<const std::uint32_t*>(&clamped->r0), 5, 0U);
-    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertex_count == 4U);
-    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertices[0].projected.depth > 0.0F);
-    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertices[0].projected.x < -1024.0F);
+    CHECK(platform::gfx::detail::ActiveGPU().batch.vertex_count == 4U);
+    CHECK(platform::gfx::detail::ActiveGPU().batch.vertices[0].projected.depth > 0.0F);
+    CHECK(platform::gfx::detail::ActiveGPU().batch.vertices[0].projected.x < -1024.0F);
     Draw_ResetBuffer();
     Draw_SetOffset(0, 0);
 }
@@ -5945,13 +5945,13 @@ void TestPgxpMemoryCaptureAndClamping()
     std::array<PreciseVertex, 4> avg_out{};
     CHECK(psx::FindProjectedVertices(avg_addrs.data(), 4U, avg_out.data()));
     CheckAllPositiveDepth(avg_out);
-    CheckPgxpCpuOverwriteAndClamp(f4);
+    CheckPgxpCPUOverwriteAndClamp(f4);
     psx::InvalidateTransientProjections();
     psx::InvalidateTransientProjections();
     CHECK(!psx::FindProjectedVertices(avg_addrs.data(), 4U, avg_out.data()));
     psx::SetPrecision(false);
     psx::SetProjectionHooks({});
-    frontend::SetInternalResolution(1U);
+    platform::SetInternalResolution(1U);
 }
 
 void EmitFlatQuad(int x0, int x1, int y0, int y1, std::uint8_t r, std::uint8_t g, std::uint8_t b,
@@ -5974,9 +5974,9 @@ void TestWideBypassClipSemiTransMargins()
     constexpr int kFullW = 320 + (2 * kExtra);
     constexpr int kHeight = 240;
     BeginCanvas(1U);
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenExtraCols(kExtra);
-    frontend::MarkWidescreenWorld(VSyncCount());
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenExtraCols(kExtra);
+    platform::MarkWidescreenWorld(VSyncCount());
     DISPENV disp{};
     SetDefDispEnv(&disp, 0, 0, 320, kHeight);
     PutDispEnv(&disp);
@@ -5985,9 +5985,9 @@ void TestWideBypassClipSemiTransMargins()
     draw.tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
     PutDrawEnv(&draw);
 
-    frontend::DefaultVideo().SetViewportClip(false);
+    platform::DefaultVideo().SetViewportClip(false);
     EmitFlatQuad(-kExtra, 320 + kExtra, 0, kHeight, 0U, 0U, 198U, false);
-    frontend::DefaultVideo().SetViewportClip(true);
+    platform::DefaultVideo().SetViewportClip(true);
     EmitFlatQuad(0, 319, 0, 239, 198U, 0U, 0U, true);
     int w = 0;
     int h = 0;
@@ -6001,9 +6001,9 @@ void TestWideBypassClipSemiTransMargins()
             CHECK(frame_a[idx] > 60U && frame_a[idx + 1U] < 16U && frame_a[idx + 2U] > 60U);
         }
     }
-    frontend::DefaultVideo().SetViewportClip(false);
+    platform::DefaultVideo().SetViewportClip(false);
     EmitFlatQuad(-kExtra, 320 + kExtra, 0, kHeight, 0U, 198U, 0U, false);
-    frontend::DefaultVideo().SetViewportClip(true);
+    platform::DefaultVideo().SetViewportClip(true);
     EmitFlatQuad(-kExtra, 320 + kExtra, 0, 239, 198U, 0U, 0U, true);
     const auto frame_b = CaptureFrameVec(w, h);
     CHECK(w == kFullW && h == kHeight && !frame_b.empty());
@@ -6015,9 +6015,9 @@ void TestWideBypassClipSemiTransMargins()
             CHECK(frame_b[idx] > 60U && frame_b[idx + 1U] > 60U && frame_b[idx + 2U] < 16U);
         }
     }
-    frontend::DefaultVideo().SetViewportClip(false);
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
+    platform::DefaultVideo().SetViewportClip(false);
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
 }
 
 std::uint64_t FixedModelOwner([[maybe_unused]] const void* packet,
@@ -6029,7 +6029,7 @@ std::uint64_t FixedModelOwner([[maybe_unused]] const void* packet,
 
 void BeginMotionPage(int page, int page_height, bool scrolling)
 {
-    frontend::QueueFieldMotion(VSyncCount(), scrolling);
+    platform::QueueFieldMotion(VSyncCount(), scrolling);
     ConsumeOneVBlank();
     ConsumeOneVBlank();
     DISPENV display{};
@@ -6047,7 +6047,7 @@ void TestNamedModelCullShiftNoWarp()
     BeginCanvas(1U);
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolation(true);
+    platform::SetMotionInterpolation(true);
     psx::SetPrimitiveOwner(&FixedModelOwner);
     const auto tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
 
@@ -6078,7 +6078,7 @@ void TestNamedModelCullShiftNoWarp()
         CHECK(mid[GridIdx(129, 48, w) * 3U] == 255U);
     }
     psx::SetPrimitiveOwner(nullptr);
-    frontend::SetMotionInterpolation(false);
+    platform::SetMotionInterpolation(false);
 }
 
 struct RotationTestEntry
@@ -6127,7 +6127,7 @@ void SaveMotionPpmIfRequested(const char* name, int w, int h, const std::vector<
 void BeginMotionCameraPage(int page, int page_height, bool scrolling,
                            const psx::FieldCameraSnapshot& camera)
 {
-    frontend::QueueFieldMotion(VSyncCount(), scrolling, &camera);
+    platform::QueueFieldMotion(VSyncCount(), scrolling, &camera);
     ConsumeOneVBlank();
     ConsumeOneVBlank();
     DISPENV display{};
@@ -6253,8 +6253,8 @@ void TestFluidCameraRotationBackfill()
     psx::SetPrecision(true);
     psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
     psx::SetPrimitiveOwner(&RotationModelOwner);
-    frontend::SetMotionInterpolationMode(
-        static_cast<int>(frontend::MotionInterpolationMode::Fluid));
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Fluid));
     s_rot_entries.clear();
     BeginMotionCameraPage(0, kPageHeight, false, cam0);
     EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
@@ -6270,7 +6270,7 @@ void TestFluidCameraRotationBackfill()
     int h = 0;
     ConsumeOneVBlank();
     // At dt=1, pending_alpha=0.0 must hold alpha=0.0 (not flash cam1 at alpha=1.0).
-    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    platform::SetMotionInterpolationAlpha(0.0F, true);
     const auto q0 = CaptureFrameVec(w, h);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q0.empty());
     if (w == 320 * kScale && h == kPageHeight * kScale && !q0.empty())
@@ -6278,7 +6278,7 @@ void TestFluidCameraRotationBackfill()
         CHECK(q0[(GridIdx((259 * kScale) + 2, (115 * kScale) + 2, w) * 3U) + 1U] == 255U);
         CHECK(q0[(GridIdx((259 * kScale) + 2, (145 * kScale) + 2, w) * 3U) + 1U] == 0U);
     }
-    frontend::SetMotionInterpolationAlpha(0.5F, true);
+    platform::SetMotionInterpolationAlpha(0.5F, true);
     const auto q25 = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_se3_rotation_q25", w, h, q25);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
@@ -6292,9 +6292,9 @@ void TestFluidCameraRotationBackfill()
     psx::SetPrimitiveOwner(nullptr);
     psx::SetProjectionHooks({});
     psx::SetPrecision(false);
-    frontend::SetMotionInterpolationMode(0);
-    frontend::SetMotionInterpolationAlpha(0.0F, true);
-    frontend::SetInternalResolution(1U);
+    platform::SetMotionInterpolationMode(0);
+    platform::SetMotionInterpolationAlpha(0.0F, true);
+    platform::SetInternalResolution(1U);
 }
 
 void TestPreProjectionPerspectiveMidpoint()
@@ -6305,8 +6305,8 @@ void TestPreProjectionPerspectiveMidpoint()
     psx::SetPrecision(true);
     psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
     psx::SetPrimitiveOwner(&RotationModelOwner);
-    frontend::SetMotionInterpolationMode(
-        static_cast<int>(frontend::MotionInterpolationMode::Smooth));
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Smooth));
     s_rot_entries.clear();
     BeginMotionPage(0, kPageHeight, false);
     EmitDepthQuad(10U, 20.0F, 0.0F, 200.0F, 10.0F, 255U, 80U, 0U);
@@ -6316,7 +6316,7 @@ void TestPreProjectionPerspectiveMidpoint()
     int h = 0;
     ConsumeOneVBlank();
     ConsumeOneVBlank();
-    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    platform::SetMotionInterpolationAlpha(0.0F, true);
     const auto mid = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_preproj_persp_mid", w, h, mid);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !mid.empty());
@@ -6330,9 +6330,9 @@ void TestPreProjectionPerspectiveMidpoint()
     psx::SetPrimitiveOwner(nullptr);
     psx::SetProjectionHooks({});
     psx::SetPrecision(false);
-    frontend::SetMotionInterpolationMode(0);
-    frontend::SetMotionInterpolationAlpha(0.0F, true);
-    frontend::SetInternalResolution(1U);
+    platform::SetMotionInterpolationMode(0);
+    platform::SetMotionInterpolationAlpha(0.0F, true);
+    platform::SetInternalResolution(1U);
 }
 
 void TestDiscontinuityEpochSuppressesCutBlend()
@@ -6345,8 +6345,8 @@ void TestDiscontinuityEpochSuppressesCutBlend()
     psx::SetPrecision(true);
     psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
     psx::SetPrimitiveOwner(&RotationModelOwner);
-    frontend::SetMotionInterpolationMode(
-        static_cast<int>(frontend::MotionInterpolationMode::Smooth));
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Smooth));
     s_rot_entries.clear();
     BeginMotionCameraPage(0, kPageHeight, false, cam_a);
     EmitCameraWorldQuad(1U, -200.0F, 0.0F, -2000.0F, 40.0F, cam_a, 255U, 0U, 0U);
@@ -6359,7 +6359,7 @@ void TestDiscontinuityEpochSuppressesCutBlend()
     int w = 0;
     int h = 0;
     ConsumeOneVBlank();
-    frontend::SetMotionInterpolationAlpha(0.5F, true);
+    platform::SetMotionInterpolationAlpha(0.5F, true);
     const auto cut = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_epoch_hard_cut", w, h, cut);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !cut.empty());
@@ -6375,9 +6375,9 @@ void TestDiscontinuityEpochSuppressesCutBlend()
     psx::SetPrimitiveOwner(nullptr);
     psx::SetProjectionHooks({});
     psx::SetPrecision(false);
-    frontend::SetMotionInterpolationMode(0);
-    frontend::SetMotionInterpolationAlpha(0.0F, true);
-    frontend::SetInternalResolution(1U);
+    platform::SetMotionInterpolationMode(0);
+    platform::SetMotionInterpolationAlpha(0.0F, true);
+    platform::SetInternalResolution(1U);
 }
 
 const void* s_test_world_end = nullptr;
@@ -6387,15 +6387,15 @@ const void* TestOverlayWorldEnd(const void* /*root*/, FieldEnvironment* /*env*/)
     return s_test_world_end;
 }
 
-void TestOverlayHudStaysCrispDuringMotion()
+void TestOverlayHUDStaysCrispDuringMotion()
 {
     constexpr int kPageHeight = 240;
     constexpr int kScale = 4;
     BeginCanvas(static_cast<unsigned>(kScale));
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
-    frontend::SetMotionInterpolationMode(
-        static_cast<int>(frontend::MotionInterpolationMode::Fluid));
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Fluid));
     psx::SetOrderingTableWorldEnd(&TestOverlayWorldEnd);
 
     const auto emit_frame = [&](int page, bool scrolling, int field_x)
@@ -6421,7 +6421,7 @@ void TestOverlayHudStaysCrispDuringMotion()
     int w = 0;
     int h = 0;
     ConsumeOneVBlank();
-    frontend::SetMotionInterpolationAlpha(0.5F, true);
+    platform::SetMotionInterpolationAlpha(0.5F, true);
     const auto q25 = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_hud_crisp_q25", w, h, q25);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
@@ -6433,9 +6433,9 @@ void TestOverlayHudStaysCrispDuringMotion()
     }
     s_test_world_end = nullptr;
     psx::SetOrderingTableWorldEnd(nullptr);
-    frontend::SetMotionInterpolationMode(0);
-    frontend::SetMotionInterpolationAlpha(0.0F, true);
-    frontend::SetInternalResolution(1U);
+    platform::SetMotionInterpolationMode(0);
+    platform::SetMotionInterpolationAlpha(0.0F, true);
+    platform::SetInternalResolution(1U);
 }
 
 void EmitSolidTile(int x, int y, int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b)
@@ -6458,12 +6458,12 @@ void TestWidescreenRenderGuardAndOverscanShake()
     constexpr int kPresentedW = 320 + (2 * kMaxExtra);
     constexpr int kHeight = 240;
     BeginCanvas(1U);
-    frontend::KeepWidescreenOverscan(true);
-    frontend::SetWidescreenExtraCols(kMaxExtra);
+    platform::KeepWidescreenOverscan(true);
+    platform::SetWidescreenExtraCols(kMaxExtra);
     CHECK(psx::kWidescreenRenderGuardCols == 48);
     CHECK(psx::WidescreenHostExtraCols() == psx::kMaxWidescreenRenderExtraCols);
     CHECK(psx::kMaxWidescreenRenderExtraCols == psx::kMaxWidescreenExtraCols + 48);
-    frontend::MarkWidescreenWorld(VSyncCount());
+    platform::MarkWidescreenWorld(VSyncCount());
     DISPENV disp{};
     SetDefDispEnv(&disp, 0, 0, 320, kHeight);
     PutDispEnv(&disp);
@@ -6487,9 +6487,9 @@ void TestWidescreenRenderGuardAndOverscanShake()
         CHECK(edge[1] > 200U && edge[0] < 32U && edge[2] < 32U);
         CHECK(right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U);
     }
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetScreenShakeOffset(2.0F, 0.0F);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetScreenShakeOffset(2.0F, 0.0F);
     const auto shaken = CapturePresentVec(kPresentedW, kHeight);
     CHECK(!shaken.empty());
     if (!shaken.empty())
@@ -6502,8 +6502,8 @@ void TestWidescreenRenderGuardAndOverscanShake()
     // Verify 32:9 Odyssey G9 (267 extra cols/side) and full 4:1+ width tiles (>1024 cols) render
     // without width-mask wrap or span culling.
     constexpr int kExtra32x9 = 267;
-    frontend::KeepWidescreenOverscan(false);
-    frontend::SetWidescreenExtraCols(kExtra32x9);
+    platform::KeepWidescreenOverscan(false);
+    platform::SetWidescreenExtraCols(kExtra32x9);
     CHECK(psx::WidescreenHostExtraCols() == kExtra32x9 + psx::kWidescreenRenderGuardCols);
     constexpr int kW32x9 = 320 + (2 * kExtra32x9);
     EmitSolidTile(-kExtra32x9, 0, kW32x9, kHeight, 0U, 180U, 220U);
@@ -6520,7 +6520,7 @@ void TestWidescreenRenderGuardAndOverscanShake()
 
     // Verify battle-region overscan + menu backdrop tiling cover left and right 32:9 wings.
     constexpr int kMaxRenderW = 320 + (2 * psx::kMaxWidescreenRenderExtraCols);
-    frontend::SetWidescreenExtraCols(kMaxExtra);
+    platform::SetWidescreenExtraCols(kMaxExtra);
     EmitSolidTile(-psx::kMaxWidescreenRenderExtraCols, 0, kMaxRenderW, kHeight, 30U, 200U, 90U);
     DrawSync(0);
     const auto full_max = CaptureFrameVec(cw, ch);
@@ -6532,10 +6532,10 @@ void TestWidescreenRenderGuardAndOverscanShake()
         CHECK(l[1] > 160U && r[1] > 160U);
     }
 
-    frontend::SetScreenShakeOffset(0.0F, 0.0F);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
-    frontend::SetWidescreenExtraCols(0);
-    frontend::KeepWidescreenOverscan(false);
+    platform::SetScreenShakeOffset(0.0F, 0.0F);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
+    platform::SetWidescreenExtraCols(0);
+    platform::KeepWidescreenOverscan(false);
 }
 
 void TestFieldMotionAndResNoOp()
@@ -6551,7 +6551,7 @@ void TestFieldMotionAndResNoOp()
     TestFluidCameraRotationBackfill();
     TestPreProjectionPerspectiveMidpoint();
     TestDiscontinuityEpochSuppressesCutBlend();
-    TestOverlayHudStaysCrispDuringMotion();
+    TestOverlayHUDStaysCrispDuringMotion();
     TestWidescreenRenderGuardAndOverscanShake();
     TestInternalResNoOpDoesNotRebuild();
 }
@@ -6585,7 +6585,7 @@ void TestPresentationPipeline()
     TestSelectiveGlow();
     TestGlowPalette();
     TestTextureBrightmap();
-    TestAaAndCanonicalVramInvariance();
+    TestAaAndCanonicalVRAMInvariance();
     TestSpriteMsaaNoEdgeBoxArtifact();
     TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam();
     TestSpriteAtlasIsolation();
@@ -6594,8 +6594,8 @@ void TestPresentationPipeline()
     TestWidescreenDitherPhaseMatches4x3();
     TestDebandReducesDitherVariance();
     TestFaithfulMatchesOff();
-    TestScaledDeband(frontend::AntiAliasMode::Off);
-    TestScaledDeband(frontend::AntiAliasMode::Ssaa2x);
+    TestScaledDeband(platform::AntiAliasMode::Off);
+    TestScaledDeband(platform::AntiAliasMode::Ssaa2x);
     TestTexturedGouraudPrecision();
     TestSmaaTargetReuse();
     TestWidescreenReleases43Targets();
@@ -6608,7 +6608,7 @@ void TestPresentationPipeline()
     TestMmpxScratchMatchesOwned();
 }
 
-void EmitHwBlendStack(OT_TYPE& ot, RefGpu& ref, std::uint16_t tpage, int x0, std::uint8_t r,
+void EmitHwBlendStack(OT_TYPE& ot, RefGPU& ref, std::uint16_t tpage, int x0, std::uint8_t r,
                       std::uint8_t g, std::uint8_t b, int abr)
 {
     ref.abr = abr;
@@ -6633,11 +6633,11 @@ void EmitHwBlendStack(OT_TYPE& ot, RefGpu& ref, std::uint16_t tpage, int x0, std
     }
 }
 
-void TestHwBlendChainedExactnessForMode(std::uint32_t scale, frontend::AntiAliasMode aa)
+void TestHwBlendChainedExactnessForMode(std::uint32_t scale, platform::AntiAliasMode aa)
 {
-    frontend::SetAntiAliasMode(static_cast<int>(aa));
+    platform::SetAntiAliasMode(static_cast<int>(aa));
     BeginCanvas(scale);
-    RefGpu ref(static_cast<int>(scale));
+    RefGPU ref(static_cast<int>(scale));
 
     SyncDrawMode(ref, 2, 0, false, false, false);
     EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 0U, 248U, 0U);
@@ -6650,16 +6650,16 @@ void TestHwBlendChainedExactnessForMode(std::uint32_t scale, frontend::AntiAlias
     EmitHwBlendStack(ot, ref, GetTPage(2, 3, kTexPageX, kTexPageY), 44, 64U, 0U, 0U, 3);
     DrawOTag(&ot);
     DrawSync(0);
-    frontend::PresentDisplay(true);
+    platform::PresentDisplay(true);
 
-    const frontend::VideoStats stats = frontend::GetVideoStats();
+    const platform::VideoStats stats = platform::GetVideoStats();
     CHECK(stats.gpu_hazard_flushes == 0U);
     if (scale == 1U)
     {
-        CHECK(CompareVram1x(ref).count == 0);
+        CHECK(CompareVRAM1x(ref).count == 0);
     }
     CHECK(CompareCapturedNx(ref).count == 0);
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
 }
 
 void TestFoldedTexturedQuad()
@@ -6671,7 +6671,7 @@ void TestFoldedTexturedQuad()
     constexpr std::uint16_t kTransparent = 0;
     constexpr std::array kPairs{std::pair{kBlended, kBlended}, std::pair{kOpaque, kBlended},
                                 std::pair{kBlended, kOpaque}, std::pair{kBlended, kTransparent}};
-    RefGpu ref(1);
+    RefGPU ref(1);
     for (const auto& [first, last] : kPairs)
     {
         BeginCanvas(1U);
@@ -6690,7 +6690,7 @@ void TestFoldedTexturedQuad()
                 SyncMaskBits(ref, false, check_mask);
                 const auto page = GetTPage(2, static_cast<int>(abr), kTexPageX, kTexPageY);
                 EmitFt4(8, 8, 32, 8, 8, 32, 12, 12, 0, 0, 16, 16, page, 0, true);
-                return ReadVram(0, 0, 40, 40);
+                return ReadVRAM(0, 0, 40, 40);
             };
             const auto actual = render(false);
             CHECK(actual == render(true));
@@ -6704,7 +6704,7 @@ void TestFoldedTexturedQuad()
 void TestHwBlendTexturedMixedStp()
 {
     BeginCanvas(4U);
-    RefGpu ref(4);
+    RefGPU ref(4);
     SyncDrawMode(ref, 2, 0, false, false, false);
     EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 64U, 64U, 64U);
     UploadSemiBandTexture(ref);
@@ -6746,9 +6746,9 @@ void UploadDisjointPalettes()
 
 void TestGouraudLineAndDeferredMsaa()
 {
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Msaa4x));
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Msaa4x));
     BeginCanvas(4U);
-    RefGpu ref(4);
+    RefGPU ref(4);
     SyncDrawMode(ref, 2, 1, false, false, false);
     EmitAndRefTile(ref, 0, 0, kRuleCanvas, kRuleCanvas, 16U, 16U, 32U);
 
@@ -6765,9 +6765,9 @@ void TestGouraudLineAndDeferredMsaa()
     setRGB3(lg, 8U, 8U, 8U);
     setXY4(lg, 8, 8, 40, 24, 56, 24, 56, 48);
     SubmitPrim(lg);
-    frontend::PresentDisplay(true);
+    platform::PresentDisplay(true);
 
-    const auto vram = ReadVram(0, 0, kRuleCanvas, kRuleCanvas);
+    const auto vram = ReadVRAM(0, 0, kRuleCanvas, kRuleCanvas);
     // Start pixel (8,8): base (2,2,4) + (6,6,6) = (8,8,10).
     CHECK(vram[GridIdx(8, 8, kRuleCanvas)] == Rgb5551(8U, 8U, 10U, false));
     // End pixel (56,48): base (2,2,4) + (1,1,1) = (3,3,5).
@@ -6777,7 +6777,7 @@ void TestGouraudLineAndDeferredMsaa()
 
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = frontend::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb != nullptr)
     {
@@ -6789,12 +6789,12 @@ void TestGouraudLineAndDeferredMsaa()
               Rgb5551(8U, 8U, 10U, false));
         std::free(rgb);
     }
-    frontend::SetAntiAliasMode(static_cast<int>(frontend::AntiAliasMode::Off));
+    platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
 }
 
-struct CompanionPbrSource final : frontend::ITextureSource
+struct CompanionPbrSource final : platform::ITextureSource
 {
-    bool Resolve(int width, int height, const frontend::TextureSourceInfo& info,
+    bool Resolve(int width, int height, const platform::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
     {
         if (info.authored_brightmap)
@@ -6836,11 +6836,11 @@ struct CompanionPbrSource final : frontend::ITextureSource
 
 void TestRenderOverridesAndCompanionPbr()
 {
-    frontend::ClearRenderModOverrides();
-    frontend::SetPackRenderOverrides({});
+    platform::ClearRenderModOverrides();
+    platform::SetPackRenderOverrides({});
 
-    frontend::RenderOverrides parsed{};
-    constexpr std::string_view kToml = "[atmosphere]\n"
+    platform::RenderOverrides parsed{};
+    constexpr std::string_view kTOML = "[atmosphere]\n"
                                        "fog_density = 0.2\n"
                                        "fog_color = 0x223344\n"
                                        "radiance_gain = 1.4\n"
@@ -6866,28 +6866,28 @@ void TestRenderOverridesAndCompanionPbr()
                                        "metallic = 0.4\n"
                                        "normal_strength = 0.8\n"
                                        "specular_strength = 0.6\n";
-    CHECK(frontend::ParseRenderOverridesToml(kToml, parsed));
-    frontend::SetPackRenderOverrides(parsed);
-    CHECK(frontend::HasAnyRenderOverrides());
-    CHECK(frontend::HasDynamicRenderLights());
-    CHECK(frontend::HasRenderVramLightRules());
-    CHECK(frontend::HasRenderMaterialOverrides());
-    CHECK(frontend::ResolveAtmosphereForArea(42U).fog_density.value_or(0.0F) > 0.45F);
-    CHECK(frontend::ResolveAtmosphereForArea(1U).fog_density.value_or(0.0F) < 0.25F);
+    CHECK(platform::ParseRenderOverridesTOML(kTOML, parsed));
+    platform::SetPackRenderOverrides(parsed);
+    CHECK(platform::HasAnyRenderOverrides());
+    CHECK(platform::HasDynamicRenderLights());
+    CHECK(platform::HasRenderVRAMLightRules());
+    CHECK(platform::HasRenderMaterialOverrides());
+    CHECK(platform::ResolveAtmosphereForArea(42U).fog_density.value_or(0.0F) > 0.45F);
+    CHECK(platform::ResolveAtmosphereForArea(1U).fog_density.value_or(0.0F) < 0.25F);
 
     // Script layer overrides pack layer without clobbering it after ClearRenderModOverrides().
-    frontend::SetRenderSpellRule(0x16DU, {.suppress = true, .gain = 0.5F});
-    const auto s_rule = frontend::ResolveRenderSpellRule(0x16DU);
+    platform::SetRenderSpellRule(0x16DU, {.suppress = true, .gain = 0.5F});
+    const auto s_rule = platform::ResolveRenderSpellRule(0x16DU);
     CHECK(s_rule.has_value() && s_rule->suppress.has_value() && *s_rule->suppress);
-    frontend::ClearRenderModOverrides();
-    const auto p_rule = frontend::ResolveRenderSpellRule(0x16DU);
+    platform::ClearRenderModOverrides();
+    const auto p_rule = platform::ResolveRenderSpellRule(0x16DU);
     CHECK(p_rule.has_value() && p_rule->suppress.has_value() && !*p_rule->suppress);
-    frontend::SetPackRenderOverrides({});
-    CHECK(!frontend::HasAnyRenderOverrides());
+    platform::SetPackRenderOverrides({});
+    CHECK(!platform::HasAnyRenderOverrides());
 
     // Render with dynamic light + atmosphere fog + material override + companion normal/ORM.
     BeginCanvas(2U);
-    frontend::SetSceneLighting(1, 0, {.light_intensity = 80, .light_reach = 90});
+    platform::SetSceneLighting(1, 0, {.light_intensity = 80, .light_reach = 90});
     std::uint16_t clut = 0;
     std::uint16_t unused = 0;
     UploadDiag4bppPageAndCluts(clut, unused);
@@ -6901,48 +6901,48 @@ void TestRenderOverridesAndCompanionPbr()
     const auto base_frame = emit_scene();
     std::vector<std::uint8_t> vram_base;
     std::vector<std::uint8_t> gpu_base;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_base, gpu_base));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_base, gpu_base));
 
     auto pbr_src = std::make_unique<CompanionPbrSource>();
-    frontend::SetTextureSource(std::move(pbr_src));
-    frontend::SetTextureScale(4);
+    platform::SetTextureSource(std::move(pbr_src));
+    platform::SetTextureScale(4);
     const std::uint32_t light_id =
-        frontend::UpsertRenderDynamicLight({.space = frontend::LightSpace::Screen,
+        platform::UpsertRenderDynamicLight({.space = platform::LightSpace::Screen,
                                             .x = 160.0F,
                                             .y = 120.0F,
                                             .radius = 64.0F,
                                             .intensity = 2.0F,
                                             .color_rgb = 0xFFBB66U});
     CHECK(light_id != 0U);
-    frontend::RenderAtmosphereOverride atmo_patch;
+    platform::RenderAtmosphereOverride atmo_patch;
     atmo_patch.fog_density = 0.15F;
     atmo_patch.fog_color = 0x112233U;
-    frontend::SetRenderAtmosphereOverride(atmo_patch);
-    frontend::RenderMaterialProfile mat_patch;
+    platform::SetRenderAtmosphereOverride(atmo_patch);
+    platform::RenderMaterialProfile mat_patch;
     mat_patch.roughness = 0.3F;
     mat_patch.metallic = 0.2F;
     mat_patch.normal_strength = 0.9F;
     mat_patch.specular_strength = 0.8F;
-    frontend::SetRenderMaterialProfile("ground", mat_patch);
+    platform::SetRenderMaterialProfile("ground", mat_patch);
     const auto mod_frame = emit_scene();
     std::vector<std::uint8_t> vram_mod;
     std::vector<std::uint8_t> gpu_mod;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_mod, gpu_mod));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_mod, gpu_mod));
     CHECK(mod_frame != base_frame);
     CHECK(vram_mod == vram_base);
     CHECK(gpu_mod == gpu_base);
 
     // Clearing overrides removes dynamic light and restores baseline rendering.
-    CHECK(frontend::RemoveRenderDynamicLight(light_id));
-    frontend::ClearRenderModOverrides();
-    frontend::SetTextureScale(0);
-    frontend::SetTextureSource(nullptr);
+    CHECK(platform::RemoveRenderDynamicLight(light_id));
+    platform::ClearRenderModOverrides();
+    platform::SetTextureScale(0);
+    platform::SetTextureSource(nullptr);
     CHECK(emit_scene() == base_frame);
 
     // CPU-side registries retain >16 lights and VRAM rules while GPU UBO upload stays clamped.
     constexpr std::size_t kExtraEntries = 4U;
-    const std::size_t total_lights = frontend::kMaxDynamicLights + kExtraEntries;
-    const std::size_t total_rules = frontend::kMaxVramLightRules + kExtraEntries;
+    const std::size_t total_lights = platform::kMaxDynamicLights + kExtraEntries;
+    const std::size_t total_rules = platform::kMaxVRAMLightRules + kExtraEntries;
     std::string bulk_toml;
     for (std::size_t i = 0U; i < total_lights; ++i)
     {
@@ -6953,8 +6953,8 @@ void TestRenderOverridesAndCompanionPbr()
     {
         bulk_toml += "[[vram_rules]]\npage = " + std::to_string(i) + "\nclut = -1\ngain = 1.0\n";
     }
-    frontend::RenderOverrides bulk_parsed{};
-    CHECK(frontend::ParseRenderOverridesToml(bulk_toml, bulk_parsed));
+    platform::RenderOverrides bulk_parsed{};
+    CHECK(platform::ParseRenderOverridesTOML(bulk_toml, bulk_parsed));
     CHECK(bulk_parsed.dynamic_lights.size() == total_lights);
     CHECK(bulk_parsed.vram_light_rules.size() == total_rules);
 
@@ -6962,7 +6962,7 @@ void TestRenderOverridesAndCompanionPbr()
     for (std::size_t i = 0U; i < total_lights; ++i)
     {
         const std::uint32_t id =
-            frontend::UpsertRenderDynamicLight({.space = frontend::LightSpace::Screen,
+            platform::UpsertRenderDynamicLight({.space = platform::LightSpace::Screen,
                                                 .x = static_cast<float>(i),
                                                 .y = 12.0F,
                                                 .radius = 24.0F,
@@ -6972,19 +6972,19 @@ void TestRenderOverridesAndCompanionPbr()
     }
     for (std::size_t i = 0U; i < total_rules; ++i)
     {
-        CHECK(frontend::AddRenderVramLightRule(
+        CHECK(platform::AddRenderVRAMLightRule(
                   {.page = static_cast<std::uint16_t>(i), .clut = -1, .gain = 1.0F}) != 0U);
     }
-    CHECK(frontend::GetEffectiveDynamicLights().size() == total_lights);
-    CHECK(frontend::GetEffectiveVramLightRules().size() == total_rules);
-    CHECK(frontend::RemoveRenderDynamicLight(added_lights.front()));
-    const auto after_remove = frontend::GetEffectiveDynamicLights();
+    CHECK(platform::GetEffectiveDynamicLights().size() == total_lights);
+    CHECK(platform::GetEffectiveVRAMLightRules().size() == total_rules);
+    CHECK(platform::RemoveRenderDynamicLight(added_lights.front()));
+    const auto after_remove = platform::GetEffectiveDynamicLights();
     CHECK(after_remove.size() == total_lights - 1U);
     CHECK(after_remove.back().id == added_lights.back());
     (void)emit_scene();
 
-    frontend::ClearRenderModOverrides();
-    frontend::SetSceneLighting(0, 0);
+    platform::ClearRenderModOverrides();
+    platform::SetSceneLighting(0, 0);
 }
 
 std::uint64_t TestBattleOwnerLookup(const void* packet, const std::int16_t** anchor)
@@ -7079,7 +7079,7 @@ void EmitBattleFlatQuadToOt(OT_TYPE* ot, int x0, int x1, int y0, int y1, std::ui
 void TestBattleOcclusionRevealAndOverdraw()
 {
     BeginCanvas(1U);
-    frontend::SetSceneLighting(0, 0);
+    platform::SetSceneLighting(0, 0);
     std::uint16_t clut = 0;
     std::uint16_t unused = 0;
     UploadDiag4bppPageAndCluts(clut, unused);
@@ -7090,9 +7090,9 @@ void TestBattleOcclusionRevealAndOverdraw()
                            {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
     s_field_environment = MakeFieldEnv(SceneBattle, 1U);
 
-    auto render_mode = [&](frontend::BattleOcclusionMode mode)
+    auto render_mode = [&](platform::BattleOcclusionMode mode)
     {
-        frontend::SetBattleOcclusionReveal(mode);
+        platform::SetBattleOcclusionReveal(mode);
         DISPENV disp{};
         SetDefDispEnv(&disp, 0, 0, 320, 240);
         PutDispEnv(&disp);
@@ -7122,15 +7122,15 @@ void TestBattleOcclusionRevealAndOverdraw()
         return CapturePresentVec(320, 240);
     };
 
-    const auto off_frame = render_mode(frontend::BattleOcclusionMode::Off);
+    const auto off_frame = render_mode(platform::BattleOcclusionMode::Off);
     std::vector<std::uint8_t> vram_off;
     std::vector<std::uint8_t> gpu_off;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_off, gpu_off));
-    const auto sil_frame = render_mode(frontend::BattleOcclusionMode::Silhouette);
-    const auto trn_frame = render_mode(frontend::BattleOcclusionMode::Translucent);
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_off, gpu_off));
+    const auto sil_frame = render_mode(platform::BattleOcclusionMode::Silhouette);
+    const auto trn_frame = render_mode(platform::BattleOcclusionMode::Translucent);
     std::vector<std::uint8_t> vram_sil;
     std::vector<std::uint8_t> gpu_sil;
-    CHECK(frontend::CaptureVramAndGpuSnapshot(vram_sil, gpu_sil));
+    CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_sil, gpu_sil));
     CHECK(vram_sil == vram_off);
     CHECK(gpu_sil == gpu_off);
 
@@ -7160,20 +7160,20 @@ void TestBattleOcclusionRevealAndOverdraw()
     CHECK(b_minus_r(sil_frame, 126, 112) > b_minus_r(sil_frame, 190, 112));
 
     // Verify expanded 48-px guardband calculation without breaking 4:3/software.
-    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(0, false, false) == 0);
-    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(53, false, false) ==
+    CHECK(platform::gfx::detail::ComputeRenderExtraCols(0, false, false) == 0);
+    CHECK(platform::gfx::detail::ComputeRenderExtraCols(53, false, false) ==
           53 + psx::kWidescreenRenderGuardCols);
-    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(120, false, false) ==
+    CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, false, false) ==
           120 + psx::kWidescreenRenderGuardCols);
-    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(120, true, false) ==
+    CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, true, false) ==
           psx::kMaxWidescreenRenderExtraCols);
-    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(
+    CHECK(platform::gfx::detail::ComputeRenderExtraCols(
               psx::kMaxWidescreenExtraCols, false, false) == psx::kMaxWidescreenRenderExtraCols);
-    CHECK(frontend::gpu_detail::ComputeRenderExtraCols(120, true, true) == 0);
+    CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, true, true) == 0);
 
     psx::SetPrimitiveOwner(nullptr, {});
     s_field_environment = prev_env;
-    frontend::SetBattleOcclusionReveal(frontend::BattleOcclusionMode::Silhouette);
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
 }
 
 }
@@ -7185,11 +7185,11 @@ void TestShaderHotReloadAtomicSwap()
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
-    frontend::SetShaderOverrideDirectory(dir);
-    const std::size_t gen_before = frontend::ShaderReloadGeneration();
-    const frontend::ShaderReloadResult ok_res = frontend::ReloadShaders();
+    platform::SetShaderOverrideDirectory(dir);
+    const std::size_t gen_before = platform::ShaderReloadGeneration();
+    const platform::ShaderReloadResult ok_res = platform::ReloadShaders();
     CHECK(ok_res.ok);
-    CHECK(frontend::ShaderReloadGeneration() == gen_before + 1U);
+    CHECK(platform::ShaderReloadGeneration() == gen_before + 1U);
 
     // Corrupt override SPIR-V must fail cleanly and preserve the active generation/pipelines.
     const std::filesystem::path bad_spv = dir / "psx.frag.spv";
@@ -7199,24 +7199,24 @@ void TestShaderHotReloadAtomicSwap()
         (void)std::fwrite(garbage.data(), 1U, garbage.size(), fp);
         std::fclose(fp);
     }
-    const std::size_t gen_mid = frontend::ShaderReloadGeneration();
-    const frontend::ShaderReloadResult bad_res = frontend::ReloadShaders();
+    const std::size_t gen_mid = platform::ShaderReloadGeneration();
+    const platform::ShaderReloadResult bad_res = platform::ReloadShaders();
     CHECK(!bad_res.ok);
     CHECK(!bad_res.error.empty());
-    CHECK(frontend::ShaderReloadGeneration() == gen_mid);
+    CHECK(platform::ShaderReloadGeneration() == gen_mid);
 
-    frontend::SetShaderOverrideDirectory({});
+    platform::SetShaderOverrideDirectory({});
     std::filesystem::remove_all(dir, ec);
 }
 
 void TestRuntimeSimdParity()
 {
-    const core::CpuFeatureSet saved = core::CpuFeatures();
+    const core::CPUFeatureSet saved = core::CPUFeatures();
 
     struct SimdTier
     {
         bool supported;
-        core::CpuFeatureSet features;
+        core::CPUFeatureSet features;
         const char* vram_name;
         const char* yuv_name;
         const char* tex_name;
@@ -7250,11 +7250,11 @@ void TestRuntimeSimdParity()
         all_words[i] = static_cast<std::uint16_t>(i);
     }
     std::vector<std::uint8_t> rgba_ref(all_words.size() * 4U);
-    frontend::gpu_detail::ConvertRgb5551ToRgbaScalar(all_words.data(), rgba_ref.data(),
-                                                     all_words.size());
+    platform::gfx::detail::ConvertRgb5551ToRgbaScalar(all_words.data(), rgba_ref.data(),
+                                                      all_words.size());
     std::vector<std::uint8_t> back_ref(all_words.size() * 2U);
-    frontend::gpu_detail::ConvertRgbaToRgb5551Le16Scalar(rgba_ref.data(), back_ref.data(),
-                                                         all_words.size());
+    platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(rgba_ref.data(), back_ref.data(),
+                                                          all_words.size());
 
     std::vector<std::uint8_t> sweep(512U * 4U);
     for (std::size_t i = 0; i < 512U; ++i)
@@ -7266,7 +7266,7 @@ void TestRuntimeSimdParity()
         sweep[(i * 4U) + 3U] = i >= 256U ? 128U : 127U;
     }
     std::vector<std::uint8_t> sref(512U * 2U);
-    frontend::gpu_detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data(), sref.data(), 512U);
+    platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data(), sref.data(), 512U);
 
     std::vector<std::uint16_t> vram(1024U * 512U);
     std::uint32_t vram_rng = 0xCAFEBABEU;
@@ -7283,39 +7283,39 @@ void TestRuntimeSimdParity()
         {
             continue;
         }
-        core::SetCpuFeatures(tier.features);
-        CHECK(std::strcmp(frontend::gpu_detail::ActiveVramSimdName(), tier.vram_name) == 0);
-        CHECK(std::strcmp(frontend::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
-        CHECK(std::strcmp(frontend::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
+        core::SetCPUFeatures(tier.features);
+        CHECK(std::strcmp(platform::gfx::detail::ActiveVRAMSimdName(), tier.vram_name) == 0);
+        CHECK(std::strcmp(platform::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
+        CHECK(std::strcmp(platform::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
 
         // 1. Exhaustive VRAM RGB5551 <-> RGBA8888 parity (all 65536 words + edges + misaligned).
         std::vector<std::uint8_t> rgba_simd(all_words.size() * 4U);
-        frontend::gpu_detail::ConvertRgb5551ToRgba(all_words.data(), rgba_simd.data(),
-                                                   all_words.size());
+        platform::gfx::detail::ConvertRgb5551ToRgba(all_words.data(), rgba_simd.data(),
+                                                    all_words.size());
         CHECK(rgba_simd == rgba_ref);
 
         std::vector<std::uint8_t> back_simd(all_words.size() * 2U);
-        frontend::gpu_detail::ConvertRgbaToRgb5551Le16(rgba_ref.data(), back_simd.data(),
-                                                       all_words.size());
+        platform::gfx::detail::ConvertRgbaToRgb5551Le16(rgba_ref.data(), back_simd.data(),
+                                                        all_words.size());
         CHECK(back_simd == back_ref);
 
         std::vector<std::uint8_t> ssimd(512U * 2U);
-        frontend::gpu_detail::ConvertRgbaToRgb5551Le16(sweep.data(), ssimd.data(), 512U);
+        platform::gfx::detail::ConvertRgbaToRgb5551Le16(sweep.data(), ssimd.data(), 512U);
         CHECK(ssimd == sref);
 
         for (std::size_t n : {0U, 1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 31U, 32U, 33U, 64U})
         {
             std::vector<std::uint8_t> r1(n * 4U + 1U);
             std::vector<std::uint8_t> s1(n * 4U + 1U);
-            frontend::gpu_detail::ConvertRgb5551ToRgbaScalar(all_words.data() + 1U, r1.data() + 1U,
-                                                             n);
-            frontend::gpu_detail::ConvertRgb5551ToRgba(all_words.data() + 1U, s1.data() + 1U, n);
+            platform::gfx::detail::ConvertRgb5551ToRgbaScalar(all_words.data() + 1U, r1.data() + 1U,
+                                                              n);
+            platform::gfx::detail::ConvertRgb5551ToRgba(all_words.data() + 1U, s1.data() + 1U, n);
             CHECK(s1 == r1);
             std::vector<std::uint8_t> r2(n * 2U + 1U);
             std::vector<std::uint8_t> s2(n * 2U + 1U);
-            frontend::gpu_detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data() + 4U, r2.data() + 1U,
-                                                                 n);
-            frontend::gpu_detail::ConvertRgbaToRgb5551Le16(sweep.data() + 4U, s2.data() + 1U, n);
+            platform::gfx::detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data() + 4U, r2.data() + 1U,
+                                                                  n);
+            platform::gfx::detail::ConvertRgbaToRgb5551Le16(sweep.data() + 4U, s2.data() + 1U, n);
             CHECK(s2 == r2);
         }
 
@@ -7348,9 +7348,9 @@ void TestRuntimeSimdParity()
             const int dst_stride = (w * 4) + 8;
             std::vector<std::uint8_t> ref(static_cast<std::size_t>(dst_stride * h), 0xAAU);
             std::vector<std::uint8_t> simd(static_cast<std::size_t>(dst_stride * h), 0xAAU);
-            frontend::media::ConvertYuv420ToRgbaScalar(y.data(), y_stride, cb.data(), cr.data(),
+            platform::media::ConvertYuv420ToRgbaScalar(y.data(), y_stride, cb.data(), cr.data(),
                                                        c_stride, w, h, ref.data(), dst_stride);
-            frontend::media::ConvertYuv420ToRgba(y.data(), y_stride, cb.data(), cr.data(), c_stride,
+            platform::media::ConvertYuv420ToRgba(y.data(), y_stride, cb.data(), cr.data(), c_stride,
                                                  w, h, simd.data(), dst_stride);
             CHECK(simd == ref);
         }
@@ -7365,34 +7365,34 @@ void TestRuntimeSimdParity()
                     constexpr int kH = 5;
                     std::vector<std::uint32_t> ref(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
                     std::vector<std::uint32_t> simd(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
-                    frontend::DecodePsxRegionToRgbaScalar(vram, 128, 64, bpp, clut, u0, 10, w, kH,
+                    platform::DecodePsxRegionToRgbaScalar(vram, 128, 64, bpp, clut, u0, 10, w, kH,
                                                           ref);
-                    frontend::DecodePsxRegionToRgba(vram, 128, 64, bpp, clut, u0, 10, w, kH, simd);
+                    platform::DecodePsxRegionToRgba(vram, 128, 64, bpp, clut, u0, 10, w, kH, simd);
                     CHECK(simd == ref);
                 }
             }
             std::vector<std::uint32_t> ref(48U * 4U);
             std::vector<std::uint32_t> simd(48U * 4U);
-            frontend::DecodePsxRegionToRgbaScalar(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, ref);
-            frontend::DecodePsxRegionToRgba(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, simd);
+            platform::DecodePsxRegionToRgbaScalar(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, ref);
+            platform::DecodePsxRegionToRgba(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, simd);
             CHECK(simd == ref);
         }
     }
 
-    core::SetCpuFeatures(saved);
+    core::SetCPUFeatures(saved);
 }
 
-int RunGpuConformanceTest()
+int RunGPUConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
-    frontend::RegisterPostFilters();
-    frontend::RegisterTextureUpscaler();
-    frontend::SetHeadlessMode(true);
-    if (!InitPlatform() || frontend::SoftwareRendering())
+    platform::RegisterPostFilters();
+    platform::RegisterTextureUpscaler();
+    platform::SetHeadlessMode(true);
+    if (!InitPlatform() || platform::SoftwareRendering())
     {
-        if (frontend::SoftwareRendering())
+        if (platform::SoftwareRendering())
         {
-            frontend::ShutdownPlatform();
+            platform::ShutdownPlatform();
         }
         std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
         constexpr int kSkipReturnCode = 77;
@@ -7411,20 +7411,20 @@ int RunGpuConformanceTest()
     TestLazyDstNxAllocation();
     TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
-    TestHwBlendChainedExactnessForMode(1U, frontend::AntiAliasMode::Off);
-    TestHwBlendChainedExactnessForMode(4U, frontend::AntiAliasMode::Off);
-    TestHwBlendChainedExactnessForMode(4U, frontend::AntiAliasMode::Msaa4x);
+    TestHwBlendChainedExactnessForMode(1U, platform::AntiAliasMode::Off);
+    TestHwBlendChainedExactnessForMode(4U, platform::AntiAliasMode::Off);
+    TestHwBlendChainedExactnessForMode(4U, platform::AntiAliasMode::Msaa4x);
     TestFoldedTexturedQuad();
     TestHwBlendTexturedMixedStp();
     TestGouraudLineAndDeferredMsaa();
-    TestGpuComputeUpscalersMatchCpu();
-    TestGpuBusyCounters();
+    TestGPUComputeUpscalersMatchCPU();
+    TestGPUBusyCounters();
     TestRenderOverridesAndCompanionPbr();
     TestBattleOcclusionRevealAndOverdraw();
     TestRuntimeSimdParity();
     TestShaderHotReloadAtomicSwap();
     TestPresentationPipeline();
-    frontend::ShutdownPlatform();
+    platform::ShutdownPlatform();
 
     if (s_failures != 0)
     {
@@ -7437,7 +7437,7 @@ int RunGpuConformanceTest()
 
 int main()
 {
-    return psx::test::RunGpuConformanceTest();
+    return psx::test::RunGPUConformanceTest();
 }
 
 #endif

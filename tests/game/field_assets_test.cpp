@@ -29,9 +29,9 @@ constexpr std::size_t kSector = psx::kSectorSize;
 constexpr std::uint32_t kProgram = 0x801F2C00;
 constexpr std::uint32_t kProgramEntry = 4;
 constexpr std::uint32_t kExit = 8;
-constexpr std::uint32_t kDonor = kExit + game::kFieldExitBytes;
-constexpr std::uint32_t kConditional = kDonor + game::kFieldExitBytes;
-constexpr std::uint32_t kInvalidSpan = kConditional + game::kFieldExitBytes;
+constexpr std::uint32_t kDonor = kExit + bof3::kFieldExitBytes;
+constexpr std::uint32_t kConditional = kDonor + bof3::kFieldExitBytes;
+constexpr std::uint32_t kInvalidSpan = kConditional + bof3::kFieldExitBytes;
 constexpr std::uint32_t kScript = 64;
 constexpr std::size_t kActor = kScript + 3;
 constexpr std::uint32_t kLoad = 96;
@@ -162,8 +162,8 @@ public:
 
     bool Valid(std::size_t index, const Bytes& replacement, std::string_view path = kPath)
     {
-        machine::CheckedAsset resolved;
-        return game::ResolveFieldAsset(*this, path, index, archive, replacement, resolved);
+        runtime::CheckedAsset resolved;
+        return bof3::ResolveFieldAsset(*this, path, index, archive, replacement, resolved);
     }
 };
 
@@ -246,19 +246,19 @@ TEST_CASE("Malformed area script layouts cannot grant a step edit")
         source.at(static_cast<std::size_t>(at)) = 0xFF;
         auto edit = source;
         edit.at(16) = 3;
-        CHECK_FALSE(game::ValidateFieldAnimations(source, edit));
+        CHECK_FALSE(bof3::ValidateFieldAnimations(source, edit));
     }
     auto oversized = Animations();
     oversized.resize(65537);
-    CHECK_FALSE(game::ValidateFieldAnimations(oversized, oversized));
+    CHECK_FALSE(bof3::ValidateFieldAnimations(oversized, oversized));
 }
 
 TEST_CASE("An invalid area animation rejects the complete field pack")
 {
-    machine::Game game;
-    game.resolve_asset = &game::ResolveEmiAsset;
-    game.validate_asset = &game::ValidateEmiAsset;
-    game.resolve_checked_asset = &game::ResolveFieldAsset;
+    runtime::Game game;
+    game.resolve_asset = &bof3::ResolveEmiAsset;
+    game.validate_asset = &bof3::ValidateEmiAsset;
+    game.resolve_checked_asset = &bof3::ResolveFieldAsset;
     auto setup = Program();
     const auto hash = picosha2::hash256_hex_string(setup);
     CopyTarget(setup, kExit, kDonor);
@@ -267,17 +267,17 @@ TEST_CASE("An invalid area animation rejects the complete field pack")
     source->archive = Archive(original);
     std::unique_ptr<psx::IDiscSource> disc = std::move(source);
     std::array entries = {
-        engine::AssetReplacement{std::string(kPath), kProgramEntry, hash, setup},
-        engine::AssetReplacement{std::string(kPath), 5, picosha2::hash256_hex_string(original),
-                                 original},
+        runtime::AssetReplacement{std::string(kPath), kProgramEntry, hash, setup},
+        runtime::AssetReplacement{std::string(kPath), 5, picosha2::hash256_hex_string(original),
+                                  original},
     };
     std::string fingerprint;
     std::string error;
     entries[1].bytes[17] = 2;
-    CHECK_FALSE(engine::MountAssets(game, disc, entries, fingerprint, error));
+    CHECK_FALSE(runtime::MountAssets(game, disc, entries, fingerprint, error));
     CHECK(disc->NativeAssets().empty());
     entries[1].bytes[17] = 1;
-    CHECK(engine::MountAssets(game, disc, entries, fingerprint, error));
+    CHECK(runtime::MountAssets(game, disc, entries, fingerprint, error));
 }
 
 TEST_CASE("Scene material changes keep palette selectors local and preserve script bindings")
@@ -362,7 +362,7 @@ TEST_CASE("A field exit can only reuse a whole retail destination from this sour
     CHECK(disc.Valid(kProgramEntry, edit));
     edit.at(kActor + 7) = 2;
     CHECK(disc.Valid(kProgramEntry, edit));
-    for (std::size_t byte = 0; byte < game::kFieldExitBytes; ++byte)
+    for (std::size_t byte = 0; byte < bof3::kFieldExitBytes; ++byte)
     {
         auto invalid = edit;
         invalid[kExit + byte] ^= 1;
@@ -396,9 +396,9 @@ TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing av
         auto edit = before;
         edit.at(kActor) = 5;
         Disc disc;
-        machine::CheckedAsset resolved;
+        runtime::CheckedAsset resolved;
         const auto valid = [&]()
-        { return game::ResolveFieldSetup(disc, 0, {3, 3, {}}, before, edit, resolved); };
+        { return bof3::ResolveFieldSetup(disc, 0, {3, 3, {}}, before, edit, resolved); };
         CHECK(valid());
         CopyTarget(edit, kExit, kDonor);
         CHECK_FALSE(valid());
@@ -407,34 +407,34 @@ TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing av
 
 TEST_CASE("The mounted native view carries only hash-checked setup and exit data")
 {
-    machine::Game game;
-    game.resolve_asset = &game::ResolveEmiAsset;
-    game.validate_asset = &game::ValidateEmiAsset;
-    game.resolve_checked_asset = &game::ResolveFieldAsset;
+    runtime::Game game;
+    game.resolve_asset = &bof3::ResolveEmiAsset;
+    game.validate_asset = &bof3::ValidateEmiAsset;
+    game.resolve_checked_asset = &bof3::ResolveFieldAsset;
     std::unique_ptr<psx::IDiscSource> disc = std::make_unique<Disc>();
     auto setup = Program();
     const auto hash = picosha2::hash256_hex_string(setup);
     CopyTarget(setup, kExit, kDonor);
     setup[kActor + 7] = 2;
-    std::array entries = {engine::AssetReplacement{std::string(kPath), kProgramEntry, "", setup}};
+    std::array entries = {runtime::AssetReplacement{std::string(kPath), kProgramEntry, "", setup}};
     std::string fingerprint;
     std::string error;
-    CHECK_FALSE(engine::MountAssets(game, disc, entries, fingerprint, error));
+    CHECK_FALSE(runtime::MountAssets(game, disc, entries, fingerprint, error));
     CHECK(disc->NativeAssets().empty());
     entries[0].sha256 = hash;
-    CHECK(engine::MountAssets(game, disc, entries, fingerprint, error));
+    CHECK(runtime::MountAssets(game, disc, entries, fingerprint, error));
     entries[0].bytes.clear();
-    disc = engine::WrapDiscWithEmiOverrides(std::move(disc), game,
-                                            std::make_shared<engine::AssetSource>(), false);
+    disc = runtime::WrapDiscWithEmiOverrides(std::move(disc), game,
+                                             std::make_shared<runtime::AssetSource>(), false);
     const auto assets = disc->NativeAssets();
     CHECK(assets.size() == 2);
     if (assets.size() != 2)
     {
         return;
     }
-    CHECK(assets[0].key == game::kFieldAreas);
+    CHECK(assets[0].key == bof3::kFieldAreas);
     CHECK(std::ranges::equal(assets[0].bytes,
-                             std::span(setup).subspan(kExit, game::kFieldExitBytes * 4)));
+                             std::span(setup).subspan(kExit, bof3::kFieldExitBytes * 4)));
     CHECK(assets[1].key == 0);
     CHECK(std::ranges::equal(assets[1].bytes, std::span(setup).subspan(kScript, 22)));
 }

@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace engine
+namespace runtime
 {
 // Discovery only accepts complete modern palettes. An empty profile is a reset
 // command for ApplyModTheme, never a valid theme file.

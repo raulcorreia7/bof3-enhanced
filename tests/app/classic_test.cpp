@@ -18,9 +18,9 @@
 #include <string>
 #include <string_view>
 
-#define CHECK(expr) ::classic::test::Check((expr), #expr, __FILE__, __LINE__)
+#define CHECK(expr) ::runtime::test::Check((expr), #expr, __FILE__, __LINE__)
 
-namespace classic::test
+namespace runtime::test
 {
 namespace
 {
@@ -69,7 +69,7 @@ void TestConfigRendererAndCli()
     char arg_fs[] = "--fullscreen";
     char arg_ren[] = "--renderer=software";
     char* argv_ok[] = {arg0, arg_disc, arg_fs, arg_ren};
-    const Options ok = ParseOptions(4, argv_ok);
+    const ClassicOptions ok = ParseOptions(4, argv_ok);
     CHECK(!ok.invalid && !ok.help && !ok.version && ok.fullscreen);
     CHECK(ok.disc == std::filesystem::path("/tmp/disc.cue"));
     CHECK(ok.renderer == "software");
@@ -85,7 +85,7 @@ void TestConfigRendererAndCli()
     char arg_ren_flag[] = "--renderer";
     char arg_auto[] = "auto";
     char* argv_two[] = {arg0, arg_ren_flag, arg_auto};
-    const Options two = ParseOptions(3, argv_two);
+    const ClassicOptions two = ParseOptions(3, argv_two);
     CHECK(!two.invalid && two.renderer == "auto");
 
     char arg_bad_ren[] = "--renderer=opengl";
@@ -114,14 +114,14 @@ void TestConfigRendererAndCli()
 void TestControllerHotplugAndDefaults()
 {
     ApplyFaithfulDefaults(false, "Breath of Fire III (Classic)");
-    CHECK(!classic_host::IsDriverVsyncActive());
+    CHECK(!platform::IsDriverVsyncActive());
     CHECK(psx::kMemCardSize == std::size_t{128U} * 1024U);
-    classic_host::AudioOut audio;
+    platform::AudioOut audio;
     CHECK(!audio.IsOutputMuted());
     CHECK(!audio.IsLowPassEnabled());
 
     // Verify plug-and-play gamepad pool lifecycle handles add/remove events cleanly with no device.
-    classic_host::DefaultPadHost pad_host;
+    platform::DefaultPadHost pad_host;
     SDL_Event removed{};
     removed.type = SDL_EVENT_GAMEPAD_REMOVED;
     removed.gdevice.which = 9999U;
@@ -130,22 +130,22 @@ void TestControllerHotplugAndDefaults()
 
     psx::PadDeviceState state{};
     state.buttons[static_cast<std::size_t>(psx::PadToken::South)] = true;
-    CHECK((classic_host::PadStateToDigital(state) & psx::PadBit::kCross) != 0U);
+    CHECK((platform::PadStateToDigital(state) & psx::detail::kCross) != 0U);
 }
 
 void TestSoftwareVideo()
 {
-    classic_host::SetPreferredRenderer("software");
-    const bool ready = classic_host::InitHostPlatform();
+    platform::SetPreferredRenderer("software");
+    const bool ready = platform::InitHostPlatform();
     CHECK(ready);
     if (!ready)
     {
-        std::fprintf(stderr, "%s\n", std::string(classic_host::LastHostInitError()).c_str());
-        classic_host::ShutdownHostPlatform();
+        std::fprintf(stderr, "%s\n", std::string(platform::LastHostInitError()).c_str());
+        platform::ShutdownHostPlatform();
         return;
     }
-    auto& video = classic_host::HostVideo();
-    CHECK(&video != &classic_host::DefaultVideo());
+    auto& video = platform::HostVideo();
+    CHECK(&video != &platform::DefaultVideo());
     CHECK(psx::ActiveVideo() == &video);
     video.HardReset();
     const auto pixel = [&video](std::int16_t x, std::int16_t y)
@@ -163,8 +163,8 @@ void TestSoftwareVideo()
     video.SetDisplayMode({.horizontal_resolution = 1});
     video.DisplayEnable(true);
     video.Present(true);
-    CHECK(!classic_host::QuitRequested());
-    classic_host::ShutdownHostPlatform();
+    CHECK(!platform::QuitRequested());
+    platform::ShutdownHostPlatform();
     CHECK(psx::ActiveVideo() == nullptr);
 }
 
@@ -176,9 +176,9 @@ int main(int argc, char** argv)
     const bool software_only = argc > 1 && std::string_view(argv[1]) == "--software";
     if (!software_only)
     {
-        classic::test::TestConfigRendererAndCli();
-        classic::test::TestControllerHotplugAndDefaults();
+        runtime::test::TestConfigRendererAndCli();
+        runtime::test::TestControllerHotplugAndDefaults();
     }
-    classic::test::TestSoftwareVideo();
-    return classic::test::g_failures == 0 ? 0 : 1;
+    runtime::test::TestSoftwareVideo();
+    return runtime::test::g_failures == 0 ? 0 : 1;
 }

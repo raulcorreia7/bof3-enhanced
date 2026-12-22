@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -95,10 +95,10 @@ std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& 
     return locale_packs;
 }
 
-class VfsEmiDiscDecorator final : public psx::IDiscSource
+class VFSEmiDiscDecorator final : public psx::IDiscSource
 {
 public:
-    VfsEmiDiscDecorator(std::unique_ptr<psx::IDiscSource> source, const machine::Game& game,
+    VFSEmiDiscDecorator(std::unique_ptr<psx::IDiscSource> source, const runtime::Game& game,
                         std::shared_ptr<const AssetSource> vfs)
         : m_source(std::move(source)), m_resolve_asset(game.resolve_asset),
           m_validate_asset(game.validate_asset), m_vfs(std::move(vfs))
@@ -333,8 +333,8 @@ private:
     }
 
     std::unique_ptr<psx::IDiscSource> m_source;
-    decltype(machine::Game::resolve_asset) m_resolve_asset = nullptr;
-    decltype(machine::Game::validate_asset) m_validate_asset = nullptr;
+    decltype(runtime::Game::resolve_asset) m_resolve_asset = nullptr;
+    decltype(runtime::Game::validate_asset) m_validate_asset = nullptr;
     std::shared_ptr<const AssetSource> m_vfs;
     std::set<std::string> m_scanned_archives;
     std::vector<OverrideRange> m_ranges;
@@ -664,7 +664,7 @@ std::optional<std::vector<std::uint8_t>> AssetSource::FindEmiOverride(std::strin
 }
 
 std::unique_ptr<psx::IDiscSource> WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc,
-                                                           const machine::Game& game,
+                                                           const runtime::Game& game,
                                                            std::shared_ptr<const AssetSource> vfs,
                                                            bool vanilla)
 {
@@ -672,7 +672,7 @@ std::unique_ptr<psx::IDiscSource> WrapDiscWithEmiOverrides(std::unique_ptr<psx::
     {
         return disc;
     }
-    return std::make_unique<VfsEmiDiscDecorator>(std::move(disc), game, std::move(vfs));
+    return std::make_unique<VFSEmiDiscDecorator>(std::move(disc), game, std::move(vfs));
 }
 
 } // namespace engine
@@ -687,7 +687,7 @@ void SetError(std::string* error_out, std::string message)
     }
 }
 
-std::optional<std::string> ResolveMountUtf8(const std::filesystem::path& path,
+std::optional<std::string> ResolveMountUTF8(const std::filesystem::path& path,
                                             std::string* error_out)
 {
     std::error_code ec;
@@ -697,15 +697,15 @@ std::optional<std::string> ResolveMountUtf8(const std::filesystem::path& path,
     {
         SetError(error_out,
                  std::format(R"(cannot mount "{}": missing, symlink, or unsupported type)",
-                             core::PathUtf8(path)));
+                             core::PathUTF8(path)));
         return std::nullopt;
     }
     const std::filesystem::path canonical = std::filesystem::canonical(path, ec);
     if (ec)
     {
-        SetError(error_out, std::format(R"(cannot resolve mount path "{}")", core::PathUtf8(path)));
+        SetError(error_out, std::format(R"(cannot resolve mount path "{}")", core::PathUTF8(path)));
         return std::nullopt;
     }
-    return core::PathUtf8(canonical);
+    return core::PathUTF8(canonical);
 }
 } // namespace runtime::detail

@@ -108,7 +108,7 @@ std::string TextU8(const std::vector<std::uint8_t>& bytes)
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-std::string Sha256Bytes(std::span<const std::byte> bytes)
+std::string SHA256Bytes(std::span<const std::byte> bytes)
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(bytes.data());
     return picosha2::hash256_hex_string(begin, begin + bytes.size());
@@ -194,13 +194,13 @@ FixtureArchive MakeTarFixture()
     std::vector<std::byte> tar;
     const std::string root = "bof3-enhanced-0.5.0";
     AppendTarEntry(tar, root + "/", '5', kModeDir, {});
-    AppendTarEntry(tar, root + "/" + std::string(engine::ReleaseExecutableName()), '0', kModeExec,
+    AppendTarEntry(tar, root + "/" + std::string(runtime::ReleaseExecutableName()), '0', kModeExec,
                    "new-binary");
     AppendTarEntry(tar, root + "/README.md", '0', kModeFile, "release notes");
     FixtureArchive out;
     out.payload = Text(tar);
     out.bytes = GzipCompress(tar);
-    out.sha = Sha256Bytes(out.bytes);
+    out.sha = SHA256Bytes(out.bytes);
     return out;
 }
 
@@ -242,7 +242,7 @@ FixtureArchive MakeZipFixture()
     if (archive != nullptr)
     {
         CHECK(zip_dir_add(archive, (root + "/").c_str(), 0) >= 0);
-        AddZipEntry(archive, root + "/" + std::string(engine::ReleaseExecutableName()),
+        AddZipEntry(archive, root + "/" + std::string(runtime::ReleaseExecutableName()),
                     "new-binary");
         AddZipEntry(archive, root + "/README.md", "release notes");
         CHECK(zip_close(archive) == 0);
@@ -254,7 +254,7 @@ FixtureArchive MakeZipFixture()
         out.bytes.resize(bytes->size());
         std::ranges::transform(*bytes, out.bytes.begin(),
                                [](std::uint8_t value) { return static_cast<std::byte>(value); });
-        out.sha = Sha256Bytes(out.bytes);
+        out.sha = SHA256Bytes(out.bytes);
     }
     std::filesystem::remove_all(work);
     return out;
@@ -274,17 +274,18 @@ std::string MakeCheckSums(std::string_view name, std::string_view sha)
     return std::format("{}  {}\n", sha, name);
 }
 
-engine::UpdateCheck MakeFakeCheck(const std::string& asset, std::size_t size)
+runtime::UpdateCheck MakeFakeCheck(const std::string& asset, std::size_t size)
 {
-    engine::UpdateCheck check;
+    runtime::UpdateCheck check;
     check.ok = true;
     check.update_available = true;
     check.current_version = "0.4.1";
     check.latest_version = "0.5.0";
     check.tag = "v0.5.0";
     check.asset_name = asset;
-    check.asset_url = std::format("{}v0.5.0/{}", engine::kUpdateReleaseDownloadBase, asset);
-    check.checksum_url = std::format("{}v0.5.0/SHA256SUMS.txt", engine::kUpdateReleaseDownloadBase);
+    check.asset_url = std::format("{}v0.5.0/{}", runtime::kUpdateReleaseDownloadBase, asset);
+    check.checksum_url =
+        std::format("{}v0.5.0/SHA256SUMS.txt", runtime::kUpdateReleaseDownloadBase);
     check.release_title = "Enhanced 0.5.0";
     check.release_notes = "Update notes";
     check.asset_size = size;
@@ -293,37 +294,38 @@ engine::UpdateCheck MakeFakeCheck(const std::string& asset, std::size_t size)
 
 TEST_CASE("update_pipeline: version tag and checksum helpers")
 {
-    CHECK(engine::CompareVersions("0.3.0", "0.3.0") == 0);
-    CHECK(engine::CompareVersions("0.3.0", "v0.3.0") == 0);
-    CHECK(engine::CompareVersions("0.3.0", "0.4.0") < 0);
-    CHECK(engine::CompareVersions("1.2.0", "1.10.0") < 0);
-    CHECK(engine::CompareVersions("0.3.0-rc.1", "0.3.0") < 0);
-    CHECK(engine::CompareVersions("0.3.0", "0.3.0-rc.1") > 0);
+    CHECK(runtime::CompareVersions("0.3.0", "0.3.0") == 0);
+    CHECK(runtime::CompareVersions("0.3.0", "v0.3.0") == 0);
+    CHECK(runtime::CompareVersions("0.3.0", "0.4.0") < 0);
+    CHECK(runtime::CompareVersions("1.2.0", "1.10.0") < 0);
+    CHECK(runtime::CompareVersions("0.3.0-rc.1", "0.3.0") < 0);
+    CHECK(runtime::CompareVersions("0.3.0", "0.3.0-rc.1") > 0);
 
     std::string tag;
-    CHECK(engine::ParseLatestReleaseTag(
+    CHECK(runtime::ParseLatestReleaseTag(
         R"({"name":"Enhanced 0.4.0","tag_name":"v0.4.0","prerelease":false})", tag));
     CHECK(tag == "v0.4.0");
-    CHECK_FALSE(engine::ParseLatestReleaseTag(R"({"name":"no tag"})", tag));
-    CHECK_FALSE(engine::ParseLatestReleaseTag(R"({"tag_name":"../evil"})", tag));
+    CHECK_FALSE(runtime::ParseLatestReleaseTag(R"({"name":"no tag"})", tag));
+    CHECK_FALSE(runtime::ParseLatestReleaseTag(R"({"tag_name":"../evil"})", tag));
 
     std::string hash;
     constexpr std::string_view kSums =
         "2c8452c4e59878b7b35ea526cfcf04e158d2509127f01e74add15fa15845eeb4  a.tar.gz\n"
         "AC790F93B1AB0C880A1DCA56AEC38E18C38B7FCC05BA3DBD4F73B9D348218D7E *b.tar.gz\n";
-    CHECK(engine::ParseChecksumForAsset(kSums, "b.tar.gz", hash));
+    CHECK(runtime::ParseChecksumForAsset(kSums, "b.tar.gz", hash));
     CHECK(hash == "ac790f93b1ab0c880a1dca56aec38e18c38b7fcc05ba3dbd4f73b9d348218d7e");
-    CHECK_FALSE(engine::ParseChecksumForAsset(kSums, "c.tar.gz", hash));
-    CHECK_FALSE(engine::ParseChecksumForAsset("not-a-hash  a.tar.gz\n", "a.tar.gz", hash));
-    CHECK(engine::ParseChecksumForAsset(
+    CHECK_FALSE(runtime::ParseChecksumForAsset(kSums, "c.tar.gz", hash));
+    CHECK_FALSE(runtime::ParseChecksumForAsset("not-a-hash  a.tar.gz\n", "a.tar.gz", hash));
+    CHECK(runtime::ParseChecksumForAsset(
         "2c8452c4e59878b7b35ea526cfcf04e158d2509127f01e74add15fa15845eeb4  a.tar.gz\r\n",
         "a.tar.gz", hash));
     CHECK(hash == "2c8452c4e59878b7b35ea526cfcf04e158d2509127f01e74add15fa15845eeb4");
 
-    CHECK(engine::ReleaseAssetName("0.4.0", "linux-x64") == "bof3-enhanced-0.4.0-linux-x64.tar.gz");
-    CHECK(engine::ReleaseAssetName("v0.4.0", "macos-arm64") ==
+    CHECK(runtime::ReleaseAssetName("0.4.0", "linux-x64") ==
+          "bof3-enhanced-0.4.0-linux-x64.tar.gz");
+    CHECK(runtime::ReleaseAssetName("v0.4.0", "macos-arm64") ==
           "bof3-enhanced-0.4.0-macos-arm64.tar.gz");
-    CHECK(engine::ReleaseAssetName("0.4.0", "windows-x64") ==
+    CHECK(runtime::ReleaseAssetName("0.4.0", "windows-x64") ==
           "bof3-enhanced-0.4.0-windows-x64.zip");
 }
 
@@ -331,13 +333,13 @@ TEST_CASE("update_pipeline: release check parsing")
 {
     const std::string json =
         R"({"tag_name":"v0.5.0","name":"Enhanced 0.5.0","body":"Line 1\nLine \"2\"","assets":[{"name":")" +
-        engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple()) + R"(","size":1234}]})";
-    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+        runtime::ReleaseAssetName("0.5.0", runtime::UpdateTargetTriple()) + R"(","size":1234}]})";
+    const runtime::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
     {
-        CHECK(url == engine::kUpdateReleaseApiUrl);
-        return engine::UpdateFetchResult{.ok = true, .body = Bytes(json), .error = {}};
+        CHECK(url == runtime::kUpdateReleaseAPIUrl);
+        return runtime::UpdateFetchResult{.ok = true, .body = Bytes(json), .error = {}};
     };
-    const engine::UpdateCheck check = engine::CheckForUpdateWithFetcher(fetch, "0.4.1");
+    const runtime::UpdateCheck check = runtime::CheckForUpdateWithFetcher(fetch, "0.4.1");
     CHECK(check.ok);
     CHECK(check.update_available);
     CHECK(check.latest_version == "0.5.0");
@@ -345,67 +347,67 @@ TEST_CASE("update_pipeline: release check parsing")
     CHECK(check.release_notes.find("Line \"2\"") != std::string::npos);
     CHECK(check.asset_size == 1234U);
 
-    const engine::UpdateFetchFn fail = [](std::string_view, std::size_t)
-    { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; };
-    CHECK_FALSE(engine::CheckForUpdateWithFetcher(fail, "0.4.1").ok);
-    const engine::UpdateFetchFn bad_tag = [](std::string_view, std::size_t)
+    const runtime::UpdateFetchFn fail = [](std::string_view, std::size_t)
+    { return runtime::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; };
+    CHECK_FALSE(runtime::CheckForUpdateWithFetcher(fail, "0.4.1").ok);
+    const runtime::UpdateFetchFn bad_tag = [](std::string_view, std::size_t)
     {
-        return engine::UpdateFetchResult{
+        return runtime::UpdateFetchResult{
             .ok = true, .body = Bytes(R"({"tag_name":"../bad"})"), .error = {}};
     };
-    CHECK_FALSE(engine::CheckForUpdateWithFetcher(bad_tag, "0.4.1").ok);
+    CHECK_FALSE(runtime::CheckForUpdateWithFetcher(bad_tag, "0.4.1").ok);
 }
 
 TEST_CASE("update_pipeline: download verification and allowlist")
 {
     const FixtureArchive fixture = MakeReleaseFixture();
-    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
-    const engine::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
+    const std::string asset = runtime::ReleaseAssetName("0.5.0", runtime::UpdateTargetTriple());
+    const runtime::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
     const auto sums = Bytes(MakeCheckSums(asset, fixture.sha));
-    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    const runtime::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
     {
         if (url == check.checksum_url)
         {
-            return engine::UpdateFetchResult{.ok = true, .body = sums, .error = {}};
+            return runtime::UpdateFetchResult{.ok = true, .body = sums, .error = {}};
         }
         if (url == check.asset_url)
         {
-            return engine::UpdateFetchResult{.ok = true, .body = fixture.bytes, .error = {}};
+            return runtime::UpdateFetchResult{.ok = true, .body = fixture.bytes, .error = {}};
         }
-        return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "unexpected URL"};
+        return runtime::UpdateFetchResult{.ok = false, .body = {}, .error = "unexpected URL"};
     };
     const std::filesystem::path work = MakeTempDir("download");
-    const engine::UpdateDownload ok = engine::DownloadUpdateWithFetcher(check, work, true, fetch);
+    const runtime::UpdateDownload ok = runtime::DownloadUpdateWithFetcher(check, work, true, fetch);
     CHECK(ok.ok);
     CHECK(std::filesystem::exists(ok.path));
 
-    engine::UpdateFetchFn bad_hash_fetch = fetch;
+    runtime::UpdateFetchFn bad_hash_fetch = fetch;
     bad_hash_fetch = [&](std::string_view url, std::size_t limit)
     {
         if (url == check.checksum_url)
         {
-            return engine::UpdateFetchResult{.ok = true,
-                                             .body =
-                                                 Bytes(MakeCheckSums(asset, std::string(64U, 'a'))),
-                                             .error = {}};
+            return runtime::UpdateFetchResult{
+                .ok = true,
+                .body = Bytes(MakeCheckSums(asset, std::string(64U, 'a'))),
+                .error = {}};
         }
         return fetch(url, limit);
     };
-    CHECK_FALSE(engine::DownloadUpdateWithFetcher(check, work, true, bad_hash_fetch).ok);
+    CHECK_FALSE(runtime::DownloadUpdateWithFetcher(check, work, true, bad_hash_fetch).ok);
 
-    engine::UpdateCheck bad_url = check;
+    runtime::UpdateCheck bad_url = check;
     bad_url.asset_url = "https://evil.example/" + asset;
-    const engine::UpdateFetchFn should_not_run = [](std::string_view, std::size_t)
+    const runtime::UpdateFetchFn should_not_run = [](std::string_view, std::size_t)
     {
         CHECK(false);
-        return engine::UpdateFetchResult{};
+        return runtime::UpdateFetchResult{};
     };
-    CHECK_FALSE(engine::DownloadUpdateWithFetcher(bad_url, work, true, should_not_run).ok);
-    engine::UpdateCheck bad_size = check;
+    CHECK_FALSE(runtime::DownloadUpdateWithFetcher(bad_url, work, true, should_not_run).ok);
+    runtime::UpdateCheck bad_size = check;
     bad_size.asset_size = fixture.bytes.size() + 1U;
-    CHECK_FALSE(engine::DownloadUpdateWithFetcher(bad_size, work, true, fetch).ok);
-    CHECK(engine::VerifySha256(fixture.bytes, fixture.sha));
-    CHECK_FALSE(engine::VerifySha256(fixture.bytes, std::string(64U, 'b')));
+    CHECK_FALSE(runtime::DownloadUpdateWithFetcher(bad_size, work, true, fetch).ok);
+    CHECK(runtime::VerifySHA256(fixture.bytes, fixture.sha));
+    CHECK_FALSE(runtime::VerifySHA256(fixture.bytes, std::string(64U, 'b')));
     std::filesystem::remove_all(work);
 }
 
@@ -413,14 +415,14 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
 {
     const FixtureArchive fixture = MakeTarFixture();
     const std::filesystem::path work = MakeTempDir("tar");
-    const std::string exe(engine::ReleaseExecutableName());
+    const std::string exe(runtime::ReleaseExecutableName());
     const auto archive = work / "update.tar.gz";
     CHECK(core::WriteFileAtomic(
         archive,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fixture.bytes.data()),
                                       fixture.bytes.size())));
-    const engine::UpdateExtractResult extracted =
-        engine::ExtractUpdateArchive(archive, work / "out");
+    const runtime::UpdateExtractResult extracted =
+        runtime::ExtractUpdateArchive(archive, work / "out");
     CHECK(extracted.ok);
     CHECK(std::filesystem::exists(extracted.payload_dir / exe));
     const auto readme = core::ReadFileBytes(extracted.payload_dir / "README.md");
@@ -439,7 +441,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
         evil_archive,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(evil_bytes.data()),
                                       evil_bytes.size())));
-    CHECK(!engine::ExtractUpdateArchive(evil_archive, work / "evil_out").ok);
+    CHECK(!runtime::ExtractUpdateArchive(evil_archive, work / "evil_out").ok);
     CHECK(!std::filesystem::exists(work / "evil_out"));
 
     constexpr std::array<std::string_view, 4> kUnsafeNames = {
@@ -460,7 +462,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
             std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t*>(unsafe_bytes.data()), unsafe_bytes.size())));
         const auto unsafe_out = work / std::format("unsafe_out_{}", i);
-        CHECK(!engine::ExtractUpdateArchive(unsafe_archive, unsafe_out).ok);
+        CHECK(!runtime::ExtractUpdateArchive(unsafe_archive, unsafe_out).ok);
         CHECK(!std::filesystem::exists(unsafe_out));
     }
 
@@ -472,7 +474,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
         symlink_archive,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(symlink_bytes.data()),
                                       symlink_bytes.size())));
-    CHECK(!engine::ExtractUpdateArchive(symlink_archive, work / "symlink_out").ok);
+    CHECK(!runtime::ExtractUpdateArchive(symlink_archive, work / "symlink_out").ok);
     std::filesystem::remove_all(work);
 }
 
@@ -480,7 +482,7 @@ TEST_CASE("update_pipeline: zip extraction")
 {
     const std::filesystem::path work = MakeTempDir("zip");
     const auto archive_path = work / "update.zip";
-    const std::string name = std::string(engine::ReleaseExecutableName());
+    const std::string name = std::string(runtime::ReleaseExecutableName());
     const std::string content = "zip-binary";
     zip_t* archive = OpenZipForWrite(archive_path);
     CHECK(archive != nullptr);
@@ -494,8 +496,8 @@ TEST_CASE("update_pipeline: zip extraction")
         }
         CHECK(zip_close(archive) == 0);
     }
-    const engine::UpdateExtractResult extracted =
-        engine::ExtractUpdateArchive(archive_path, work / "out");
+    const runtime::UpdateExtractResult extracted =
+        runtime::ExtractUpdateArchive(archive_path, work / "out");
     CHECK(extracted.ok);
     CHECK(extracted.payload_dir == work / "out");
     const auto binary = core::ReadFileBytes(work / "out" / name);
@@ -517,7 +519,7 @@ TEST_CASE("update_pipeline: zip extraction")
         }
         CHECK(zip_close(evil) == 0);
     }
-    CHECK_FALSE(engine::ExtractUpdateArchive(work / "evil.zip", work / "evil_out").ok);
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "evil.zip", work / "evil_out").ok);
 
     const FixtureArchive fixture = MakeZipFixture();
     const auto nested = work / "nested.zip";
@@ -525,47 +527,47 @@ TEST_CASE("update_pipeline: zip extraction")
         nested,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fixture.bytes.data()),
                                       fixture.bytes.size())));
-    const engine::UpdateExtractResult nested_out =
-        engine::ExtractUpdateArchive(nested, work / "nested_out");
+    const runtime::UpdateExtractResult nested_out =
+        runtime::ExtractUpdateArchive(nested, work / "nested_out");
     CHECK(nested_out.ok);
     CHECK(nested_out.payload_dir == work / "nested_out" / "bof3-enhanced-0.5.0");
-    CHECK(std::filesystem::exists(nested_out.payload_dir / engine::ReleaseExecutableName()));
+    CHECK(std::filesystem::exists(nested_out.payload_dir / runtime::ReleaseExecutableName()));
     std::filesystem::remove_all(work);
 }
 
 TEST_CASE("update_pipeline: stage update")
 {
     const FixtureArchive fixture = MakeReleaseFixture();
-    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
-    const engine::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
+    const std::string asset = runtime::ReleaseAssetName("0.5.0", runtime::UpdateTargetTriple());
+    const runtime::UpdateCheck check = MakeFakeCheck(asset, fixture.bytes.size());
     const auto sums = Bytes(MakeCheckSums(asset, fixture.sha));
-    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    const runtime::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
     {
         if (url == check.checksum_url)
         {
-            return engine::UpdateFetchResult{.ok = true, .body = sums, .error = {}};
+            return runtime::UpdateFetchResult{.ok = true, .body = sums, .error = {}};
         }
-        return engine::UpdateFetchResult{.ok = true, .body = fixture.bytes, .error = {}};
+        return runtime::UpdateFetchResult{.ok = true, .body = fixture.bytes, .error = {}};
     };
     const std::filesystem::path work = MakeTempDir("stage");
-    std::vector<engine::UpdatePhase> phases;
-    const engine::UpdateStaged staged =
-        engine::StageUpdate(check, work / "updates", fetch,
-                            [&](engine::UpdatePhase phase) { phases.push_back(phase); });
+    std::vector<runtime::UpdatePhase> phases;
+    const runtime::UpdateStaged staged =
+        runtime::StageUpdate(check, work / "updates", fetch,
+                             [&](runtime::UpdatePhase phase) { phases.push_back(phase); });
     CHECK(staged.ok);
-    CHECK(std::filesystem::exists(staged.payload_dir / engine::ReleaseExecutableName()));
+    CHECK(std::filesystem::exists(staged.payload_dir / runtime::ReleaseExecutableName()));
     CHECK(staged.work_dir.parent_path() == work / "updates");
     CHECK(staged.archive_path.parent_path() == staged.work_dir);
     CHECK(std::filesystem::exists(staged.archive_path));
     CHECK(std::filesystem::is_directory(staged.work_dir / "extracted"));
-    CHECK(std::ranges::find(phases, engine::UpdatePhase::Downloading) != phases.end());
-    CHECK(std::ranges::find(phases, engine::UpdatePhase::Verifying) != phases.end());
-    CHECK(std::ranges::find(phases, engine::UpdatePhase::Extracting) != phases.end());
-    CHECK(phases.back() == engine::UpdatePhase::Ready);
+    CHECK(std::ranges::find(phases, runtime::UpdatePhase::Downloading) != phases.end());
+    CHECK(std::ranges::find(phases, runtime::UpdatePhase::Verifying) != phases.end());
+    CHECK(std::ranges::find(phases, runtime::UpdatePhase::Extracting) != phases.end());
+    CHECK(phases.back() == runtime::UpdatePhase::Ready);
     const std::filesystem::path failed_root = work / "failed";
-    const engine::UpdateStaged failed = engine::StageUpdate(
+    const runtime::UpdateStaged failed = runtime::StageUpdate(
         check, failed_root, [](std::string_view, std::size_t)
-        { return engine::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; });
+        { return runtime::UpdateFetchResult{.ok = false, .body = {}, .error = "offline"}; });
     CHECK_FALSE(failed.ok);
     CHECK_FALSE(failed.message.empty());
     bool failed_empty = !std::filesystem::exists(failed_root);
@@ -634,14 +636,14 @@ void CheckAppliedInstall(const std::filesystem::path& install, const std::filesy
 void CheckRollbackAndBadPayload(const std::filesystem::path& install,
                                 const std::filesystem::path& backup, const std::string& exe)
 {
-    const auto rolled = engine::RollbackUpdate(install, backup);
+    const auto rolled = runtime::RollbackUpdate(install, backup);
     CHECK(rolled.ok);
     CHECK(ReadText(install / exe) == "old-binary");
     CHECK(ReadText(install / "bof3.toml") == "keep=config");
     const std::filesystem::path bad_payload = MakeTempDir("bad_payload");
     WriteFile(bad_payload / "README.md", "no exe");
     CHECK_FALSE(
-        engine::PrepareStagedUpdate(install, bad_payload, install.string() + ".bad-new", backup)
+        runtime::PrepareStagedUpdate(install, bad_payload, install.string() + ".bad-new", backup)
             .ok);
     CHECK(ReadText(install / exe) == "old-binary");
     std::filesystem::remove_all(bad_payload);
@@ -653,15 +655,15 @@ TEST_CASE("update_pipeline: apply preserves files and rolls back")
     const std::filesystem::path install = base / "game";
     const std::filesystem::path payload = MakeTempDir("payload");
     std::filesystem::create_directories(install);
-    const std::string exe = std::string(engine::ReleaseExecutableName());
+    const std::string exe = std::string(runtime::ReleaseExecutableName());
     WriteApplyFixture(install, payload, exe);
     CHECK(std::filesystem::is_directory(install));
-    const engine::UpdateDirectories dirs = engine::ResolveUpdateDirectories(install);
+    const runtime::UpdateDirectories dirs = runtime::ResolveUpdateDirectories(install);
     CHECK(dirs.install_dir == install);
     CHECK(dirs.staging_dir == base / "game.update-staging");
     CHECK(dirs.backup_dir == base / "game.previous");
     const auto prepared =
-        engine::PrepareStagedUpdate(install, payload, dirs.staging_dir, dirs.backup_dir);
+        runtime::PrepareStagedUpdate(install, payload, dirs.staging_dir, dirs.backup_dir);
     CHECK(prepared.ok);
     CHECK(prepared.prepared);
     CHECK_FALSE(prepared.applied);
@@ -671,7 +673,7 @@ TEST_CASE("update_pipeline: apply preserves files and rolls back")
     CHECK(ReadText(prepared.new_dir / exe) == "new-binary");
     CHECK(ReadText(prepared.new_dir / "saves/slot.sav") == "keep-save");
     const auto committed =
-        engine::CommitPreparedUpdate(install, prepared.new_dir, prepared.backup_dir);
+        runtime::CommitPreparedUpdate(install, prepared.new_dir, prepared.backup_dir);
     CHECK(committed.ok);
     CHECK(committed.prepared);
     CHECK(committed.applied);
@@ -685,7 +687,7 @@ TEST_CASE("update_pipeline: apply preserves files and rolls back")
     std::filesystem::remove_all(payload);
 }
 
-std::string ReleaseJson(std::string_view tag, std::string_view asset, std::size_t size = 1234U)
+std::string ReleaseJSON(std::string_view tag, std::string_view asset, std::size_t size = 1234U)
 {
     return std::format(
         R"({{"tag_name":"{}","name":"Enhanced 0.5.0","body":"Update notes","assets":[{{"name":"{}","size":{}}}]}})",
@@ -694,82 +696,82 @@ std::string ReleaseJson(std::string_view tag, std::string_view asset, std::size_
 
 TEST_CASE("update_pipeline: configurable update sources")
 {
-    engine::ResolvedUpdateSource resolved;
+    runtime::ResolvedUpdateSource resolved;
     std::string error;
-    CHECK(engine::ResolveUpdateSource(engine::UpdateSourceConfig{}, resolved, error));
-    CHECK(resolved.repository == engine::kDefaultUpdateRepository);
+    CHECK(runtime::ResolveUpdateSource(runtime::UpdateSourceConfig{}, resolved, error));
+    CHECK(resolved.repository == runtime::kDefaultUpdateRepository);
     CHECK(resolved.channel == "stable");
-    CHECK(resolved.target == engine::UpdateTargetTriple());
-    CHECK(resolved.feed_url == engine::kUpdateReleaseApiUrl);
-    CHECK(resolved.download_base == engine::kUpdateReleaseDownloadBase);
+    CHECK(resolved.target == runtime::UpdateTargetTriple());
+    CHECK(resolved.feed_url == runtime::kUpdateReleaseAPIUrl);
+    CHECK(resolved.download_base == runtime::kUpdateReleaseDownloadBase);
     CHECK_FALSE(resolved.custom);
-    CHECK(engine::IsAllowedUpdateUrl(resolved.feed_url, false));
-    CHECK(engine::IsAllowedUpdateUrl(resolved.download_base, false));
+    CHECK(runtime::IsAllowedUpdateURL(resolved.feed_url, false));
+    CHECK(runtime::IsAllowedUpdateURL(resolved.download_base, false));
 
-    const std::string asset = engine::ReleaseAssetName("0.5.0", engine::UpdateTargetTriple());
+    const std::string asset = runtime::ReleaseAssetName("0.5.0", runtime::UpdateTargetTriple());
     std::string requested_url;
-    const engine::UpdateFetchFn default_fetch = [&](std::string_view url, std::size_t)
+    const runtime::UpdateFetchFn default_fetch = [&](std::string_view url, std::size_t)
     {
         requested_url = std::string(url);
-        return engine::UpdateFetchResult{
-            .ok = true, .body = Bytes(ReleaseJson("v0.5.0", asset)), .error = {}};
+        return runtime::UpdateFetchResult{
+            .ok = true, .body = Bytes(ReleaseJSON("v0.5.0", asset)), .error = {}};
     };
-    const engine::UpdateCheck default_check = engine::CheckForUpdateWithSourceAndFetcher(
-        engine::UpdateSourceConfig{}, default_fetch, "0.4.1");
+    const runtime::UpdateCheck default_check = runtime::CheckForUpdateWithSourceAndFetcher(
+        runtime::UpdateSourceConfig{}, default_fetch, "0.4.1");
     CHECK(default_check.ok);
     CHECK_FALSE(default_check.custom_source);
-    CHECK(requested_url == engine::kUpdateReleaseApiUrl);
+    CHECK(requested_url == runtime::kUpdateReleaseAPIUrl);
     CHECK(default_check.asset_url ==
-          std::format("{}v0.5.0/{}", engine::kUpdateReleaseDownloadBase, asset));
+          std::format("{}v0.5.0/{}", runtime::kUpdateReleaseDownloadBase, asset));
     CHECK(default_check.checksum_url ==
-          std::format("{}v0.5.0/SHA256SUMS.txt", engine::kUpdateReleaseDownloadBase));
+          std::format("{}v0.5.0/SHA256SUMS.txt", runtime::kUpdateReleaseDownloadBase));
 
-    engine::UpdateSourceConfig custom;
+    runtime::UpdateSourceConfig custom;
     custom.repository = "example/mirror";
     custom.channel = "prerelease";
     custom.feed_url = "https://updates.example.org/bof3/releases.json";
     custom.download_base = "https://downloads.example.org/bof3";
-    CHECK_FALSE(engine::ResolveUpdateSource(custom, resolved, error));
+    CHECK_FALSE(runtime::ResolveUpdateSource(custom, resolved, error));
     CHECK(error.find("allow_custom_source") != std::string::npos);
     custom.allow_custom = true;
-    CHECK(engine::ResolveUpdateSource(custom, resolved, error));
+    CHECK(runtime::ResolveUpdateSource(custom, resolved, error));
     CHECK(resolved.custom);
     CHECK(resolved.feed_url == custom.feed_url);
     CHECK(resolved.download_base == "https://downloads.example.org/bof3/");
     std::string custom_requested;
-    const engine::UpdateFetchFn custom_fetch = [&](std::string_view url, std::size_t)
+    const runtime::UpdateFetchFn custom_fetch = [&](std::string_view url, std::size_t)
     {
         custom_requested = std::string(url);
-        return engine::UpdateFetchResult{
-            .ok = true, .body = Bytes(ReleaseJson("v0.5.0", asset)), .error = {}};
+        return runtime::UpdateFetchResult{
+            .ok = true, .body = Bytes(ReleaseJSON("v0.5.0", asset)), .error = {}};
     };
-    const engine::UpdateCheck custom_check =
-        engine::CheckForUpdateWithSourceAndFetcher(custom, custom_fetch, "0.4.1");
+    const runtime::UpdateCheck custom_check =
+        runtime::CheckForUpdateWithSourceAndFetcher(custom, custom_fetch, "0.4.1");
     CHECK(custom_check.ok);
     CHECK(custom_check.custom_source);
     CHECK(custom_requested == custom.feed_url);
     CHECK(custom_check.asset_url == "https://downloads.example.org/bof3/v0.5.0/" + asset);
     CHECK(custom_check.checksum_url == "https://downloads.example.org/bof3/v0.5.0/SHA256SUMS.txt");
 
-    engine::UpdateSourceConfig derived;
+    runtime::UpdateSourceConfig derived;
     derived.repository = "someone/port";
     derived.channel = "prerelease";
     derived.allow_custom = true;
-    CHECK(engine::ResolveUpdateSource(derived, resolved, error));
+    CHECK(runtime::ResolveUpdateSource(derived, resolved, error));
     CHECK(resolved.feed_url == "https://api.github.com/repos/someone/port/releases?per_page=1");
     CHECK(resolved.download_base == "https://github.com/someone/port/releases/download/");
 
-    const auto rejected = [](const engine::UpdateSourceConfig& config)
+    const auto rejected = [](const runtime::UpdateSourceConfig& config)
     {
-        engine::ResolvedUpdateSource out;
+        runtime::ResolvedUpdateSource out;
         std::string why;
-        return !engine::ResolveUpdateSource(config, out, why) && !why.empty();
+        return !runtime::ResolveUpdateSource(config, out, why) && !why.empty();
     };
     for (const char* bad_feed :
          {"http://updates.example.org/feed", "https://user:pass@updates.example.org/feed",
           "https://updates.example.org/../feed", "https://updates.example.org/feed#fragment"})
     {
-        engine::UpdateSourceConfig bad;
+        runtime::UpdateSourceConfig bad;
         bad.allow_custom = true;
         bad.feed_url = bad_feed;
         bad.download_base = "https://downloads.example.org/bof3/";
@@ -778,37 +780,37 @@ TEST_CASE("update_pipeline: configurable update sources")
     for (const char* bad_repo :
          {"../evil", "owner/repo/extra", "owner/..", "-bad/repo", "owner/repo name"})
     {
-        engine::UpdateSourceConfig bad;
+        runtime::UpdateSourceConfig bad;
         bad.allow_custom = true;
         bad.repository = bad_repo;
         CHECK(rejected(bad));
     }
     {
-        engine::UpdateSourceConfig bad;
+        runtime::UpdateSourceConfig bad;
         bad.allow_custom = true;
         bad.channel = "nightly";
         CHECK(rejected(bad));
     }
     {
-        engine::UpdateSourceConfig bad;
+        runtime::UpdateSourceConfig bad;
         bad.allow_custom = true;
         bad.download_base = "https://downloads.example.org/bof3?token=1";
         CHECK(rejected(bad));
     }
     {
-        engine::UpdateSourceConfig bad;
+        runtime::UpdateSourceConfig bad;
         bad.allow_custom = true;
         bad.target = "not-a-target";
         CHECK(rejected(bad));
     }
-    const std::string current_target = engine::UpdateTargetTriple();
+    const std::string current_target = runtime::UpdateTargetTriple();
     const std::array<std::string_view, 5> targets = {"linux-x64", "linux-arm64", "macos-x64",
                                                      "macos-arm64", "windows-x64"};
     for (const std::string_view candidate : targets)
     {
         if (candidate != current_target)
         {
-            engine::UpdateSourceConfig bad;
+            runtime::UpdateSourceConfig bad;
             bad.allow_custom = true;
             bad.target = candidate;
             CHECK(rejected(bad));
@@ -823,7 +825,7 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
     const std::filesystem::path install = base / "game";
     const std::filesystem::path payload = MakeTempDir("layout_payload");
     std::filesystem::create_directories(install);
-    const std::string exe = std::string(engine::ReleaseExecutableName());
+    const std::string exe = std::string(runtime::ReleaseExecutableName());
     WriteFile(install / exe, "old-binary");
     WriteFile(install / "saves/slot.sav", "keep-save");
     WriteFile(payload / exe, "new-binary");
@@ -832,7 +834,8 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
         std::filesystem::path(std::string(1, std::filesystem::path::preferred_separator));
     CHECK(install_with_separator.string().size() == install.string().size() + 1U);
 
-    const engine::UpdateDirectories dirs = engine::ResolveUpdateDirectories(install_with_separator);
+    const runtime::UpdateDirectories dirs =
+        runtime::ResolveUpdateDirectories(install_with_separator);
     CHECK(dirs.install_dir == install);
     CHECK(dirs.staging_dir == base / "game.update-staging");
     CHECK(dirs.backup_dir == base / "game.previous");
@@ -846,8 +849,8 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
     WriteFile(base / "game.update-new" / "old.txt", "stale sibling");
     WriteFile(install / ".update-new" / ".update-new" / "deep.txt", "stale recursive");
 
-    const auto first = engine::PrepareStagedUpdate(install_with_separator, payload,
-                                                   dirs.staging_dir, dirs.backup_dir);
+    const auto first = runtime::PrepareStagedUpdate(install_with_separator, payload,
+                                                    dirs.staging_dir, dirs.backup_dir);
     CHECK(first.ok);
     CHECK(ReadText(install / exe) == "old-binary");
     CHECK(ReadText(dirs.staging_dir / exe) == "new-binary");
@@ -883,8 +886,8 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
     CHECK(staging_siblings == 1U);
 
     WriteFile(dirs.staging_dir / "stale.txt", "stale staging");
-    const auto second = engine::PrepareStagedUpdate(install_with_separator, payload,
-                                                    dirs.staging_dir, dirs.backup_dir);
+    const auto second = runtime::PrepareStagedUpdate(install_with_separator, payload,
+                                                     dirs.staging_dir, dirs.backup_dir);
     CHECK(second.ok);
     CHECK_FALSE(std::filesystem::exists(dirs.staging_dir / "stale.txt"));
     std::size_t second_staging_siblings = 0U;
@@ -916,13 +919,13 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
     CHECK_FALSE(std::filesystem::exists(first));
 
     const std::filesystem::path data_dir = MakeTempDir("temp_data");
-    const std::vector<std::filesystem::path> roots = frontend::UpdateTempRootCandidates(data_dir);
+    const std::vector<std::filesystem::path> roots = platform::UpdateTempRootCandidates(data_dir);
     CHECK(!roots.empty());
     CHECK(std::ranges::any_of(roots, [&](const std::filesystem::path& candidate)
                               { return candidate == data_dir / "updates"; }));
     std::string temp_error;
     const std::filesystem::path writable_root =
-        frontend::ResolveWritableUpdateTempRoot(data_dir, &temp_error);
+        platform::ResolveWritableUpdateTempRoot(data_dir, &temp_error);
     CHECK_FALSE(writable_root.empty());
     CHECK(core::EnsureDirectoryWritable(writable_root, &temp_error));
 
@@ -935,7 +938,7 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
     std::filesystem::create_directories(fresh_update);
     BackdatePath(old_update, std::chrono::hours(25));
     BackdatePath(old_helper, std::chrono::hours(25));
-    frontend::CleanupStaleUpdateTempInRoot(stale, std::chrono::hours(24));
+    platform::CleanupStaleUpdateTempInRoot(stale, std::chrono::hours(24));
     CHECK_FALSE(std::filesystem::exists(old_update));
     CHECK_FALSE(std::filesystem::exists(old_helper));
     CHECK(std::filesystem::exists(fresh_update));
@@ -946,10 +949,10 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
     const std::filesystem::path install = base / "game";
     const std::filesystem::path payload = MakeTempDir("readonly_payload");
     std::filesystem::create_directories(install);
-    const std::string exe = std::string(engine::ReleaseExecutableName());
+    const std::string exe = std::string(runtime::ReleaseExecutableName());
     WriteFile(install / exe, "old-binary");
     WriteFile(payload / exe, "new-binary");
-    const engine::UpdateDirectories dirs = engine::ResolveUpdateDirectories(install);
+    const runtime::UpdateDirectories dirs = runtime::ResolveUpdateDirectories(install);
     std::error_code perm_ec;
     std::filesystem::permissions(
         base,
@@ -959,7 +962,7 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
         std::filesystem::perm_options::replace, perm_ec);
     CHECK_FALSE(perm_ec);
     const auto failed =
-        engine::PrepareStagedUpdate(install, payload, dirs.staging_dir, dirs.backup_dir);
+        runtime::PrepareStagedUpdate(install, payload, dirs.staging_dir, dirs.backup_dir);
     CHECK_FALSE(failed.ok);
     CHECK(failed.message.find("cannot create update staging folder") != std::string::npos);
     CHECK(failed.message.find("writable folder") != std::string::npos);
@@ -982,7 +985,7 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
     const std::filesystem::path staging = base / "game.update-staging";
     const std::filesystem::path backup = base / "game.previous";
     const std::filesystem::path cleanup = base / "cleanup";
-    const std::string exe = std::string(engine::ReleaseExecutableName());
+    const std::string exe = std::string(runtime::ReleaseExecutableName());
     WriteFile(install / exe, "old-binary");
     WriteFile(staging / exe, "new-binary");
     WriteFile(staging / "README.md", "new-readme");
@@ -1077,16 +1080,16 @@ url = "https://content.example.test/guide.md"
 size = 3
 sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 )";
-    engine::ContentRegistry registry;
+    runtime::ContentRegistry registry;
     std::string error;
-    CHECK(engine::ParseContentRegistry(valid, registry, error));
+    CHECK(runtime::ParseContentRegistry(valid, registry, error));
     CHECK(registry.entries.size() == 3U);
-    CHECK(registry.entries[0].type == engine::ContentType::Pk4);
+    CHECK(registry.entries[0].type == runtime::ContentType::Pk4);
     CHECK(registry.entries[0].target == "mods/pack.pk4");
-    CHECK(registry.entries[1].type == engine::ContentType::Archive);
+    CHECK(registry.entries[1].type == runtime::ContentType::Archive);
     CHECK(registry.entries[1].revision == "2026-12-21");
-    CHECK(registry.entries[2].type == engine::ContentType::Files);
-    CHECK(registry.entries[2].root == engine::ContentRoot::Data);
+    CHECK(registry.entries[2].type == runtime::ContentType::Files);
+    CHECK(registry.entries[2].root == runtime::ContentRoot::Data);
     CHECK(registry.entries[2].files.size() == 1U);
 
     const std::array<std::string, 8> bad = {
@@ -1176,45 +1179,45 @@ target = "mods/a.pk4"
     };
     for (const std::string& text : bad)
     {
-        engine::ContentRegistry rejected;
-        CHECK_FALSE(engine::ParseContentRegistry(text, rejected, error));
+        runtime::ContentRegistry rejected;
+        CHECK_FALSE(runtime::ParseContentRegistry(text, rejected, error));
         CHECK_FALSE(error.empty());
     }
 
     const std::filesystem::path root = MakeTempDir("content_source");
     const std::filesystem::path install = root / "install";
     const std::filesystem::path data = root / "data";
-    engine::ResolvedContentSource resolved;
-    engine::ContentSourceConfig config;
-    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    runtime::ResolvedContentSource resolved;
+    runtime::ContentSourceConfig config;
+    CHECK(runtime::ResolveContentSource(config, install, data, resolved, error));
     CHECK_FALSE(resolved.enabled);
-    WriteFile(install / std::string(engine::kContentRegistryFileName), "entries = []\n");
-    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    WriteFile(install / std::string(runtime::kContentRegistryFileName), "entries = []\n");
+    CHECK(runtime::ResolveContentSource(config, install, data, resolved, error));
     CHECK(resolved.enabled);
     CHECK(resolved.local_file);
     CHECK_FALSE(resolved.custom);
     config.allow_custom = true;
     config.manifest_file = "missing.toml";
-    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK_FALSE(runtime::ResolveContentSource(config, install, data, resolved, error));
     config.manifest_file = std::filesystem::path{};
     config.manifest_url = "http://example.test/content.toml";
     config.allow_custom = false;
-    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK_FALSE(runtime::ResolveContentSource(config, install, data, resolved, error));
     config.manifest_url = "https://example.test/content.toml";
-    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK_FALSE(runtime::ResolveContentSource(config, install, data, resolved, error));
     config.allow_custom = true;
-    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK(runtime::ResolveContentSource(config, install, data, resolved, error));
     CHECK(resolved.enabled);
     CHECK_FALSE(resolved.local_file);
     CHECK(resolved.custom);
     config.allow_custom = false;
     config.manifest_url =
         "https://github.com/raulcorreia7/bof3-enhanced/releases/latest/download/content.toml";
-    CHECK(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK(runtime::ResolveContentSource(config, install, data, resolved, error));
     CHECK(resolved.enabled);
     CHECK_FALSE(resolved.custom);
     config.manifest_file = "content.toml";
-    CHECK_FALSE(engine::ResolveContentSource(config, install, data, resolved, error));
+    CHECK_FALSE(runtime::ResolveContentSource(config, install, data, resolved, error));
     std::filesystem::remove_all(root);
 }
 
@@ -1223,9 +1226,9 @@ TEST_CASE("content: changed entries only, stale cleanup and rollback")
     const std::filesystem::path root = MakeTempDir("content_flow");
     const std::filesystem::path install = root / "install";
     const std::filesystem::path data = root / "data";
-    const std::filesystem::path state_file = data / std::string(engine::kContentStateFileName);
+    const std::filesystem::path state_file = data / std::string(runtime::kContentStateFileName);
     const std::filesystem::path work = root / "work";
-    const std::string exe(engine::ReleaseExecutableName());
+    const std::string exe(runtime::ReleaseExecutableName());
     WriteFile(install / exe, "old-binary");
     WriteFile(install / "saves/keep.sav", "save");
     WriteFile(install / "mods/user.pk4", "user-mod");
@@ -1239,9 +1242,9 @@ TEST_CASE("content: changed entries only, stale cleanup and rollback")
     const auto pack_bytes = Bytes(pack);
     const auto guide_bytes = Bytes(guide);
     const auto extra_bytes = Bytes(extra);
-    const std::string pack_sha = Sha256Bytes(pack_bytes);
-    const std::string guide_sha = Sha256Bytes(guide_bytes);
-    const std::string extra_sha = Sha256Bytes(extra_bytes);
+    const std::string pack_sha = SHA256Bytes(pack_bytes);
+    const std::string guide_sha = SHA256Bytes(guide_bytes);
+    const std::string extra_sha = SHA256Bytes(extra_bytes);
     const std::string archive_url = "https://content.example.test/extra.tar.gz";
     const std::string pack_url = "https://content.example.test/pack.pk4";
     const std::string guide_url = "https://content.example.test/guide.md";
@@ -1302,22 +1305,22 @@ target = "languages"
         return out;
     };
 
-    engine::ContentRegistry registry;
+    runtime::ContentRegistry registry;
     std::string error;
     CHECK(
-        engine::ParseContentRegistry(make_manifest("1", guide, true, guide_sha), registry, error));
-    engine::ContentState empty_state;
-    engine::ContentPlan plan =
-        engine::PlanContentUpdates(registry, empty_state, install, data, "stable", true);
+        runtime::ParseContentRegistry(make_manifest("1", guide, true, guide_sha), registry, error));
+    runtime::ContentState empty_state;
+    runtime::ContentPlan plan =
+        runtime::PlanContentUpdates(registry, empty_state, install, data, "stable", true);
     CHECK(plan.ok);
     CHECK(plan.updates.size() == 3U);
     CHECK(plan.removals.empty());
 
     std::vector<std::string> fetched;
-    const engine::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
+    const runtime::UpdateFetchFn fetch = [&](std::string_view url, std::size_t)
     {
         fetched.emplace_back(url);
-        engine::UpdateFetchResult out{.ok = false, .body = {}, .error = "not found"};
+        runtime::UpdateFetchResult out{.ok = false, .body = {}, .error = "not found"};
         if (url == pack_url)
         {
             out.ok = true;
@@ -1340,15 +1343,15 @@ target = "languages"
         }
         return out;
     };
-    engine::ContentStaged staged =
-        engine::StageContentUpdates(plan, work, fetch, [](engine::UpdatePhase) {});
+    runtime::ContentStaged staged =
+        runtime::StageContentUpdates(plan, work, fetch, [](runtime::UpdatePhase) {});
     CHECK(staged.ok);
     CHECK(staged.work_dir != std::filesystem::path{});
     CHECK(staged.updated.size() == 3U);
     CHECK(fetched.size() == 4U);
     CHECK(std::ranges::find(fetched, "https://content.example.test/unregistered") == fetched.end());
 
-    engine::ContentTransaction transaction;
+    runtime::ContentTransaction transaction;
     CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
     transaction.Finalize();
     std::filesystem::remove_all(staged.work_dir);
@@ -1363,22 +1366,22 @@ target = "languages"
     CHECK(ReadText(install / "guides/user.md") == "user-guide");
     CHECK(ReadText(install / "languages/user.pk4") == "user-language");
 
-    engine::ContentState state;
-    CHECK(engine::LoadContentState(state_file, state, error));
+    runtime::ContentState state;
+    CHECK(runtime::LoadContentState(state_file, state, error));
     CHECK(state.entries.size() == 3U);
-    const engine::ContentPlan unchanged =
-        engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    const runtime::ContentPlan unchanged =
+        runtime::PlanContentUpdates(registry, state, install, data, "stable", true);
     CHECK(unchanged.ok);
     CHECK(unchanged.Empty());
 
     // Removing an installed file makes only that entry eligible for download again.
     std::filesystem::remove(install / "mods/pack.pk4");
-    plan = engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    plan = runtime::PlanContentUpdates(registry, state, install, data, "stable", true);
     CHECK(plan.ok);
     CHECK(plan.updates.size() == 1U);
     CHECK(plan.updates[0].entry.id == "pack");
     fetched.clear();
-    staged = engine::StageContentUpdates(plan, work, fetch, {});
+    staged = runtime::StageContentUpdates(plan, work, fetch, {});
     CHECK(staged.ok);
     CHECK(fetched.size() == 1U);
     CHECK(fetched[0] == pack_url);
@@ -1388,12 +1391,12 @@ target = "languages"
 
     // Revision change updates only the changed entry and removes its stale owned file.
     const std::string guide_v2 = "guide-v2\n";
-    const std::string guide_v2_sha = Sha256Bytes(Bytes(guide_v2));
-    CHECK(engine::ParseContentRegistry(make_manifest("2", guide_v2, true, guide_v2_sha, false),
-                                       registry, error));
+    const std::string guide_v2_sha = SHA256Bytes(Bytes(guide_v2));
+    CHECK(runtime::ParseContentRegistry(make_manifest("2", guide_v2, true, guide_v2_sha, false),
+                                        registry, error));
     state = {};
-    CHECK(engine::LoadContentState(state_file, state, error));
-    plan = engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    CHECK(runtime::LoadContentState(state_file, state, error));
+    plan = runtime::PlanContentUpdates(registry, state, install, data, "stable", true);
     CHECK(plan.ok);
     CHECK(plan.updates.size() == 1U);
     CHECK(plan.updates[0].entry.id == "guides");
@@ -1401,7 +1404,7 @@ target = "languages"
     const auto fetch_v2 = [&](std::string_view url, std::size_t)
     {
         fetched.emplace_back(url);
-        engine::UpdateFetchResult out{.ok = true, .body = {}, .error = {}};
+        runtime::UpdateFetchResult out{.ok = true, .body = {}, .error = {}};
         if (url == guide_url)
         {
             out.body = Bytes(guide_v2);
@@ -1416,7 +1419,7 @@ target = "languages"
         }
         return out;
     };
-    staged = engine::StageContentUpdates(plan, work, fetch_v2, {});
+    staged = runtime::StageContentUpdates(plan, work, fetch_v2, {});
     CHECK(staged.ok);
     CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
     transaction.Finalize();
@@ -1426,15 +1429,15 @@ target = "languages"
     CHECK(ReadText(install / "guides/user.md") == "user-guide");
 
     // Removing a registered entry deletes only its owned files.
-    CHECK(engine::ParseContentRegistry(make_manifest("2", guide_v2, false, guide_v2_sha, false),
-                                       registry, error));
+    CHECK(runtime::ParseContentRegistry(make_manifest("2", guide_v2, false, guide_v2_sha, false),
+                                        registry, error));
     state = {};
-    CHECK(engine::LoadContentState(state_file, state, error));
-    plan = engine::PlanContentUpdates(registry, state, install, data, "stable", true);
+    CHECK(runtime::LoadContentState(state_file, state, error));
+    plan = runtime::PlanContentUpdates(registry, state, install, data, "stable", true);
     CHECK(plan.ok);
     CHECK(plan.updates.empty());
     CHECK(plan.removals.size() == 1U);
-    staged = engine::StageContentUpdates(plan, work, fetch, {});
+    staged = runtime::StageContentUpdates(plan, work, fetch, {});
     CHECK(staged.ok);
     CHECK(transaction.Apply(staged, install, data, state_file, staged.work_dir / "backup", error));
     transaction.Finalize();
@@ -1444,23 +1447,23 @@ target = "languages"
     CHECK(ReadText(install / "languages/user.pk4") == "user-language");
 
     // URL policy rejects unregistered/custom URLs unless explicitly enabled.
-    engine::ContentRegistry custom_registry;
-    CHECK(engine::ParseContentRegistry(make_manifest("2", guide_v2, false, guide_v2_sha, false),
-                                       custom_registry, error));
-    const engine::ContentPlan rejected =
-        engine::PlanContentUpdates(custom_registry, state, install, data, "stable", false);
+    runtime::ContentRegistry custom_registry;
+    CHECK(runtime::ParseContentRegistry(make_manifest("2", guide_v2, false, guide_v2_sha, false),
+                                        custom_registry, error));
+    const runtime::ContentPlan rejected =
+        runtime::PlanContentUpdates(custom_registry, state, install, data, "stable", false);
     CHECK_FALSE(rejected.ok);
 
     // A failure after the first file is rolled back, preserving the previous file and state.
     const std::filesystem::path rollback_root = MakeTempDir("content_rollback");
     const std::filesystem::path rb_install = rollback_root / "install";
     const std::filesystem::path rb_data = rollback_root / "data";
-    const std::filesystem::path rb_state = rb_data / std::string(engine::kContentStateFileName);
+    const std::filesystem::path rb_state = rb_data / std::string(runtime::kContentStateFileName);
     WriteFile(rb_install / "mods/old.pk4", "old");
     WriteFile(rb_install / "mods/blocker", "not-a-directory");
     const std::string new_body = "new";
     const auto new_bytes = Bytes(new_body);
-    const std::string new_sha = Sha256Bytes(new_bytes);
+    const std::string new_sha = SHA256Bytes(new_bytes);
     const std::string rb_manifest =
         std::format(R"(version = 1
 [[entries]]
@@ -1481,18 +1484,18 @@ sha256 = "{}"
 target = "mods/blocker/second.pk4"
 )",
                     new_bytes.size(), new_sha, new_bytes.size(), new_sha);
-    engine::ContentRegistry rb_registry;
-    CHECK(engine::ParseContentRegistry(rb_manifest, rb_registry, error));
-    engine::ContentState rb_empty_state;
-    engine::ContentPlan rb_plan = engine::PlanContentUpdates(rb_registry, rb_empty_state,
-                                                             rb_install, rb_data, "stable", true);
+    runtime::ContentRegistry rb_registry;
+    CHECK(runtime::ParseContentRegistry(rb_manifest, rb_registry, error));
+    runtime::ContentState rb_empty_state;
+    runtime::ContentPlan rb_plan = runtime::PlanContentUpdates(rb_registry, rb_empty_state,
+                                                               rb_install, rb_data, "stable", true);
     CHECK(rb_plan.ok);
-    const engine::UpdateFetchFn rb_fetch = [&](std::string_view, std::size_t)
-    { return engine::UpdateFetchResult{.ok = true, .body = new_bytes, .error = {}}; };
-    engine::ContentStaged rb_staged =
-        engine::StageContentUpdates(rb_plan, rollback_root / "work", rb_fetch, {});
+    const runtime::UpdateFetchFn rb_fetch = [&](std::string_view, std::size_t)
+    { return runtime::UpdateFetchResult{.ok = true, .body = new_bytes, .error = {}}; };
+    runtime::ContentStaged rb_staged =
+        runtime::StageContentUpdates(rb_plan, rollback_root / "work", rb_fetch, {});
     CHECK(rb_staged.ok);
-    engine::ContentTransaction rb_tx;
+    runtime::ContentTransaction rb_tx;
     CHECK_FALSE(rb_tx.Apply(rb_staged, rb_install, rb_data, rb_state, rb_staged.work_dir / "backup",
                             error));
     CHECK(ReadText(rb_install / "mods/old.pk4") == "old");
@@ -1514,16 +1517,16 @@ sha256 = "{}"
 target = "mods/bad.pk4"
 )",
                     std::string("different").size(), std::string(64U, 'f'));
-    engine::ContentRegistry bad_registry;
-    CHECK(engine::ParseContentRegistry(bad_manifest, bad_registry, error));
-    engine::ContentPlan bad_plan =
-        engine::PlanContentUpdates(bad_registry, engine::ContentState{}, bad_root / "install",
-                                   bad_root / "data", "stable", true);
+    runtime::ContentRegistry bad_registry;
+    CHECK(runtime::ParseContentRegistry(bad_manifest, bad_registry, error));
+    runtime::ContentPlan bad_plan =
+        runtime::PlanContentUpdates(bad_registry, runtime::ContentState{}, bad_root / "install",
+                                    bad_root / "data", "stable", true);
     CHECK(bad_plan.ok);
-    const engine::UpdateFetchFn bad_fetch = [](std::string_view, std::size_t)
-    { return engine::UpdateFetchResult{.ok = true, .body = Bytes("different"), .error = {}}; };
-    const engine::ContentStaged bad_staged =
-        engine::StageContentUpdates(bad_plan, bad_root / "work", bad_fetch, {});
+    const runtime::UpdateFetchFn bad_fetch = [](std::string_view, std::size_t)
+    { return runtime::UpdateFetchResult{.ok = true, .body = Bytes("different"), .error = {}}; };
+    const runtime::ContentStaged bad_staged =
+        runtime::StageContentUpdates(bad_plan, bad_root / "work", bad_fetch, {});
     CHECK_FALSE(bad_staged.ok);
     CHECK(bad_staged.error.find("SHA-256") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(bad_root / "install/mods/bad.pk4"));

@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-namespace engine::test
+namespace runtime::test
 {
 namespace
 {

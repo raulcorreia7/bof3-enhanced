@@ -23,7 +23,7 @@ extern "C"
 
 namespace
 {
-constexpr int kHookIdBattleStart = 22;
+constexpr int kHookIDBattleStart = 22;
 constexpr std::int64_t kStartValue = 10;
 constexpr std::int64_t kTripleFactor = 3;
 constexpr std::int64_t kExpectedWithMod = 33;
@@ -93,7 +93,7 @@ int OnObserverEvent([[maybe_unused]] int id, [[maybe_unused]] std::va_list conte
     return 0;
 }
 
-class ListenerProbe final : public game::IListener
+class ListenerProbe final : public bof3::IListener
 {
 public:
     std::int64_t OnHookValue([[maybe_unused]] int id, std::int64_t value,
@@ -116,33 +116,33 @@ void TestHookToggleIsolation()
     // Verify fix IDs 0..7 remain isolated under user toggles, mod overrides, and clears.
     for (int id = 0; id < 8; ++id)
     {
-        game::SetHookFix(id, (id % 2) == 0);
+        bof3::SetHookFix(id, (id % 2) == 0);
     }
     for (int id = 0; id < 8; ++id)
     {
         Check(Port_HookFix(id) == ((id % 2) == 0 ? 1 : 0));
     }
-    game::SetModHookFix(0, false);
-    game::SetModHookFix(3, true);
-    game::SetModHookFix(7, true);
+    bof3::SetModHookFix(0, false);
+    bof3::SetModHookFix(3, true);
+    bof3::SetModHookFix(7, true);
     Check(Port_HookFix(0) == 0 && Port_HookFix(1) == 0 && Port_HookFix(2) == 1 &&
           Port_HookFix(3) == 1 && Port_HookFix(7) == 1);
-    game::ClearModHookOverrides();
+    bof3::ClearModHookOverrides();
     for (int id = 0; id < 8; ++id)
     {
         Check(Port_HookFix(id) == ((id % 2) == 0 ? 1 : 0));
     }
     for (int id = 0; id < 8; ++id)
     {
-        game::SetHookFix(id, false);
+        bof3::SetHookFix(id, false);
         Check(Port_HookFix(id) == 0);
     }
 
-    game::SetHookFeature(0, false);
+    bof3::SetHookFeature(0, false);
     Check(Port_HookFeature(0) == 0);
-    game::SetModHookFeature(0, true);
+    bof3::SetModHookFeature(0, true);
     Check(Port_HookFeature(0) == 1);
-    game::ClearModHookOverrides();
+    bof3::ClearModHookOverrides();
     Check(Port_HookFeature(0) == 0);
 }
 
@@ -236,14 +236,14 @@ void TestGenericHookReentrancy(const Bof3HookRegistryApi& api)
     Check(state.self_calls == 1 && state.added_calls == 0);
     Check(api.dispatch(api.registry, &ev, &re_payload) == BOF3_HOOK_CONTINUE);
     Check(state.self_calls == 1 && state.added_calls == 1);
-    Check(api.unregister_hook(api.registry, state.added_handle) == 1 && !game::HasGenericHooks());
+    Check(api.unregister_hook(api.registry, state.added_handle) == 1 && !bof3::HasGenericHooks());
 }
 
-void TestGenericHookAbiAndDomains()
+void TestGenericHookABIAndDomains()
 {
     TestGenericHookDomains();
-    game::ClearAllGenericHooks();
-    auto api = game::GenericHookRegistryApi();
+    bof3::ClearAllGenericHooks();
+    auto api = bof3::GenericHookRegistryAPI();
     int trace = 0;
     std::int64_t observed_final = -1;
     const auto r_obs = Bof3HookMakeRegistration(BOF3_HOOK_DRAGON_FORM, BOF3_HOOK_PRIORITY_OBSERVER,
@@ -261,58 +261,58 @@ void TestGenericHookAbiAndDomains()
     Bof3HookPayload payload = Bof3HookMakePayload(10, 0U);
     Check(api.dispatch(api.registry, &ev, &payload) == BOF3_HOOK_MODIFY);
     Check(trace == 12 && payload.value == 30 && observed_final == 30);
-    game::SetVanillaMode(true);
+    bof3::SetVanillaMode(true);
     Bof3HookPayload vanilla_payload = Bof3HookMakePayload(10, 0U);
     Check(api.dispatch(api.registry, &ev, &vanilla_payload) == BOF3_HOOK_CONTINUE &&
           vanilla_payload.value == 10);
-    game::SetVanillaMode(false);
+    bof3::SetVanillaMode(false);
     TestGenericHookCancelAndReadOnly(api);
     Check(api.unregister_hook(api.registry, h_obs) == 1 &&
           api.unregister_hook(api.registry, h_qol) == 1 &&
-          api.unregister_hook(api.registry, h_fix) == 1 && !game::HasGenericHooks());
+          api.unregister_hook(api.registry, h_fix) == 1 && !bof3::HasGenericHooks());
     TestGenericHookReentrancy(api);
 }
 }
 
 int main()
 {
-    game::SetHookSlot(game::HookSlot::Observer, &Observe, &OnObserverEvent);
-    game::SetHookSlot(game::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
-    game::SetHookSlot(game::HookSlot::Mod, &AddOne, &OnModEvent);
+    bof3::SetHookSlot(bof3::HookSlot::Observer, &Observe, &OnObserverEvent);
+    bof3::SetHookSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
+    bof3::SetHookSlot(bof3::HookSlot::Mod, &AddOne, &OnModEvent);
     Check(Port_HookValue(0, kStartValue) == kExpectedWithMod);
     Check(s_observed == kExpectedWithMod);
-    Check(Port_HookEvent(kHookIdBattleStart) == 0);
+    Check(Port_HookEvent(kHookIDBattleStart) == 0);
     Check(s_mod_event_seq == 1 && s_gameplay_event_seq == 2 && s_observer_event_seq == kThirdSeq);
-    game::SetFieldCameraHost({
+    bof3::SetFieldCameraHost({
         .reset_field_motion = &ResetMotion,
         .mark_widescreen_world = &MarkWideWorld,
     });
     Port_ResetFieldCamera();
     Check(s_reset_calls == 1);
     Check(s_wide_world_calls == 1);
-    game::SetFieldCameraHost({});
+    bof3::SetFieldCameraHost({});
 
-    game::SetHookSlot(game::HookSlot::Mod, nullptr, nullptr);
+    bof3::SetHookSlot(bof3::HookSlot::Mod, nullptr, nullptr);
     s_observed = 0;
     s_event_order = 0;
     s_observer_event_seq = 0;
     Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod &&
           s_observed == kExpectedWithoutMod);
-    Check(Port_HookEvent(kHookIdBattleStart) == 0 && s_observer_event_seq == 2);
+    Check(Port_HookEvent(kHookIDBattleStart) == 0 && s_observer_event_seq == 2);
     TestHookToggleIsolation();
-    TestGenericHookAbiAndDomains();
+    TestGenericHookABIAndDomains();
 
-    game::SetHookSlot(game::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
+    bof3::SetHookSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
     ListenerProbe listener;
-    game::SetHookListener(game::HookSlot::Observer, &listener);
+    bof3::SetHookListener(bof3::HookSlot::Observer, &listener);
     s_observed = 0;
     s_event_order = 0;
     s_gameplay_event_seq = 0;
     s_observer_event_seq = 0;
     Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod &&
           s_observed == kExpectedWithoutMod);
-    Check(Port_HookEvent(kHookIdBattleStart) == 0 && s_gameplay_event_seq == 1 &&
+    Check(Port_HookEvent(kHookIDBattleStart) == 0 && s_gameplay_event_seq == 1 &&
           s_observer_event_seq == 2);
-    game::SetHookListener(game::HookSlot::Observer, nullptr);
+    bof3::SetHookListener(bof3::HookSlot::Observer, nullptr);
     return 0;
 }

@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-namespace launcher
+namespace runtime
 {
 
 struct SessionSnapshot
@@ -18,7 +18,7 @@ struct SessionSnapshot
     Phase phase = Phase::Checking;
     std::string error;
     std::string technical_detail;
-    engine::UpdateCheck check;
+    runtime::UpdateCheck check;
     bool self_update_available = false;
     bool content_update_available = false;
     std::size_t content_update_count = 0U;
@@ -50,8 +50,9 @@ public:
 private:
     struct Shared;
     void SpawnCheck();
-    void SpawnUpdate(engine::UpdateCheck check, bool self_update, engine::ContentPlan content_plan,
-                     engine::ResolvedContentSource content_source);
+    void SpawnUpdate(runtime::UpdateCheck check, bool self_update,
+                     runtime::ContentPlan content_plan,
+                     runtime::ResolvedContentSource content_source);
 
     Invocation m_invocation;
     std::shared_ptr<Shared> m_shared;

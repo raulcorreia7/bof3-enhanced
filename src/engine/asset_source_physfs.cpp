@@ -142,7 +142,7 @@ struct BackendState
         mount_root = std::format("/vfs_{}", id);
     }
 
-    [[nodiscard]] std::string FullVfsPath(std::string_view normalized) const
+    [[nodiscard]] std::string FullVFSPath(std::string_view normalized) const
     {
         if (normalized.empty())
         {
@@ -186,7 +186,7 @@ void UnmountAll(BackendState& state)
 bool Mount(BackendState& state, const AssetLimits& limits, const std::filesystem::path& path,
            MountPriority priority, std::string* error_out)
 {
-    const auto utf8 = ResolveMountUtf8(path, error_out);
+    const auto utf8 = ResolveMountUTF8(path, error_out);
     if (!utf8)
     {
         return false;
@@ -219,7 +219,7 @@ std::size_t MountCount(const BackendState& state) noexcept
 
 bool Exists(const BackendState& state, std::string_view normalized)
 {
-    const std::string vfs_path = state.FullVfsPath(normalized);
+    const std::string vfs_path = state.FullVFSPath(normalized);
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
@@ -231,7 +231,7 @@ bool Exists(const BackendState& state, std::string_view normalized)
 
 std::optional<std::uint64_t> FileSize(const BackendState& state, std::string_view normalized)
 {
-    const std::string vfs_path = state.FullVfsPath(normalized);
+    const std::string vfs_path = state.FullVFSPath(normalized);
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
@@ -249,7 +249,7 @@ std::optional<std::uint64_t> FileSize(const BackendState& state, std::string_vie
 std::optional<std::vector<std::uint8_t>>
 ReadEntry(const BackendState& state, std::string_view normalized, std::uint64_t effective_limit)
 {
-    const std::string vfs_path = state.FullVfsPath(normalized);
+    const std::string vfs_path = state.FullVFSPath(normalized);
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
@@ -273,7 +273,7 @@ std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& 
                                   std::string_view normalized, std::uint64_t offset,
                                   std::span<std::uint8_t> out)
 {
-    const std::string vfs_path = state.FullVfsPath(normalized);
+    const std::string vfs_path = state.FullVFSPath(normalized);
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
@@ -304,7 +304,7 @@ std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& 
 std::vector<std::string> Enumerate(const BackendState& state, std::string_view normalized_dir)
 {
     const std::string dir_path =
-        normalized_dir.empty() ? state.mount_root : state.FullVfsPath(normalized_dir);
+        normalized_dir.empty() ? state.mount_root : state.FullVFSPath(normalized_dir);
     const std::scoped_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {

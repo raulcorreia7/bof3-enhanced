@@ -20,7 +20,7 @@
 namespace
 {
 namespace fs = std::filesystem;
-using namespace engine;
+using namespace runtime;
 using ManifestStatus = SaveSlotModManifestStatus;
 
 constexpr std::array<std::uint8_t, 4> kSnapshotBytes{1U, 2U, 3U, 4U};

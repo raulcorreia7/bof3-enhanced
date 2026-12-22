@@ -7,18 +7,18 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 struct OverlayState;
 
-class TextLayer final : public machine::TextOutput
+class TextLayer final : public runtime::TextOutput
 {
 public:
     explicit TextLayer(OverlayState& owner) : m_owner(owner) {}
 
     [[nodiscard]] bool Contains(std::string_view prefix) const override;
     [[nodiscard]] std::string_view Lookup(std::string_view key) const override;
-    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view text) const override;
+    [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override;
     bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override;
     void Render();
 

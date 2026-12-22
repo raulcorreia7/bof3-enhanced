@@ -13,7 +13,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 
 inline constexpr std::size_t kSkinPsButtonCount = 4U;
@@ -54,7 +54,7 @@ inline constexpr std::size_t kSkinRgbaBytesPerPixel = 4U;
            end > start;
 }
 
-enum class SkinSfxId : std::uint8_t
+enum class SkinSfxID : std::uint8_t
 {
     Move = 0,
     Toggle = 1,

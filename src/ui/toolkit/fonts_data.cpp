@@ -2,7 +2,7 @@
 #include <span>
 #include <string_view>
 
-namespace engine::font_data
+namespace ui::detail
 {
 namespace
 {

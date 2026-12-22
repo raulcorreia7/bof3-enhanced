@@ -11,7 +11,7 @@
 
 struct SDL_AudioStream;
 
-namespace classic_host
+namespace platform
 {
 
 struct AudioStreamDeleter

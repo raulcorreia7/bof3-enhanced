@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -179,7 +179,7 @@ bool HasUnrestrictedCap(const Manifest& mod) noexcept
 
 std::filesystem::path StorageFilePath(const std::filesystem::path& dir, std::string_view id)
 {
-    if (dir.empty() || !ValidModId(id))
+    if (dir.empty() || !ValidModID(id))
     {
         return {};
     }
@@ -652,8 +652,8 @@ void ScriptSession::Rumble(float low, float high, std::uint32_t ms)
 
 void ScriptSession::PlaySe(int id)
 {
-    constexpr int kMaxSeId = 65535;
-    if (!AssistsLocked() && id >= 0 && id <= kMaxSeId)
+    constexpr int kMaxSeID = 65535;
+    if (!AssistsLocked() && id >= 0 && id <= kMaxSeID)
     {
         m_bridge.records.command("se", id, 0, 0, 0, 1);
     }
@@ -778,7 +778,7 @@ int ScriptSession::DevRecordCount(void* context)
     return self != nullptr ? static_cast<int>(self->m_ext_records.size()) : 0;
 }
 
-bool ScriptSession::DevRecordAt(void* context, int index, machine::DevRoomExtensionRecord& out)
+bool ScriptSession::DevRecordAt(void* context, int index, runtime::DevRoomExtensionRecord& out)
 {
     auto* self = static_cast<ScriptSession*>(context);
     if (self == nullptr || index < 0 ||
@@ -834,7 +834,7 @@ int ScriptSession::DevStationCount(void* context)
     return self != nullptr ? static_cast<int>(self->m_ext_stations.size()) : 0;
 }
 
-bool ScriptSession::DevStationAt(void* context, int index, machine::DevRoomWorldStation& out)
+bool ScriptSession::DevStationAt(void* context, int index, runtime::DevRoomWorldStation& out)
 {
     auto* self = static_cast<ScriptSession*>(context);
     if (self == nullptr || index < 0 ||
@@ -1046,12 +1046,12 @@ void ScriptSession::RenderClearLights()
     }
 }
 
-std::uint32_t ScriptSession::RenderAddVramLightRule(const modding::RenderVramLightRuleSpec& rule)
+std::uint32_t ScriptSession::RenderAddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& rule)
 {
     return m_callbacks.render_add_vram_rule ? m_callbacks.render_add_vram_rule(rule) : 0U;
 }
 
-void ScriptSession::RenderClearVramLightRules()
+void ScriptSession::RenderClearVRAMLightRules()
 {
     if (m_callbacks.render_clear_vram_rules)
     {

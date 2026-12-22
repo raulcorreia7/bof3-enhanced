@@ -126,7 +126,7 @@ enum : std::uint8_t
 
 static std::int64_t DynamicCap(const char* name, std::int64_t floor_val, std::int64_t type_max)
 {
-    return std::clamp<std::int64_t>(game::ModHookCap(name, floor_val), floor_val, type_max);
+    return std::clamp<std::int64_t>(bof3::ModHookCap(name, floor_val), floor_val, type_max);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -1126,7 +1126,7 @@ static int CmdLearnAbility(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.learn_ability && (!execute || dev.learn_ability(a, b)) ? 1 : 0;
 }
 
@@ -1134,7 +1134,7 @@ static int CmdEquipAbility(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.equip_ability && (!execute || dev.equip_ability(a, b)) ? 1 : 0;
 }
 
@@ -1143,7 +1143,7 @@ static int CmdClearAbilities(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.clear_abilities && (!execute || dev.clear_abilities(a)) ? 1 : 0;
 }
 
@@ -1151,7 +1151,7 @@ static int CmdSetLevel(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.set_level && (!execute || dev.set_level(a, b)) ? 1 : 0;
 }
 
@@ -1159,7 +1159,7 @@ static int CmdSetMaster(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.set_master && (!execute || dev.set_master(a, b)) ? 1 : 0;
 }
 
@@ -1167,7 +1167,7 @@ static int CmdLearnMasterSkills(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.learn_master_skills && (!execute || dev.learn_master_skills(a, b)) ? 1 : 0;
 }
 
@@ -1176,7 +1176,7 @@ static int CmdJoinChar(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.join_character && (!execute || dev.join_character(a)) ? 1 : 0;
 }
 
@@ -1185,7 +1185,7 @@ static int CmdRemoveChar(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.remove_character && (!execute || dev.remove_character(a)) ? 1 : 0;
 }
 
@@ -1193,7 +1193,7 @@ static int CmdEncounterFormation(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.fight_formation && (!execute || dev.fight_formation(a, b)) ? 1 : 0;
 }
 
@@ -1230,7 +1230,7 @@ static int CmdRefillAp(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.refill_party_ap && (!execute || dev.refill_party_ap()) ? 1 : 0;
 }
 
@@ -1248,7 +1248,7 @@ static int CmdActorHide(int a, int b, int c, int d, int execute)
 {
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.set_actor_hidden && (!execute || dev.set_actor_hidden(a, b != 0)) ? 1 : 0;
 }
 
@@ -1257,7 +1257,7 @@ static int CmdActorInteract(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.trigger_actor_interaction && (!execute || dev.trigger_actor_interaction(a)) ? 1 : 0;
 }
 
@@ -1266,7 +1266,7 @@ static int CmdActorWarpTo(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.warp_party_to_actor && (!execute || dev.warp_party_to_actor(a)) ? 1 : 0;
 }
 
@@ -1275,7 +1275,7 @@ static int CmdActorBring(int a, int b, int c, int d, int execute)
     (void)b;
     (void)c;
     (void)d;
-    const auto dev = game::DevRoomServices();
+    const auto dev = bof3::DevRoomServices();
     return dev.bring_actor_to_party && (!execute || dev.bring_actor_to_party(a)) ? 1 : 0;
 }
 

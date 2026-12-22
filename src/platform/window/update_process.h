@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 
 inline constexpr std::chrono::hours kStaleUpdateTempAge{24};

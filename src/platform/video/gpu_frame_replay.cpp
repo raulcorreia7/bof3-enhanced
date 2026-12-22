@@ -10,7 +10,7 @@
 #include <utility>
 #include <variant>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
 
 void CFrameReplayLog::Segment::Reset(bool at_display_frame) noexcept
@@ -130,7 +130,7 @@ struct ReplayVisitor
 
     void operator()(const PrimCommand& c) const
     {
-        ActiveGpu().motion_state.motion.owner = {
+        ActiveGPU().motion_state.motion.owner = {
             .anchor_y = c.anchor_y, .anchored = c.anchored, .raised = c.raised, .offset = c.offset};
         (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()), c.item_key);
     }
@@ -145,7 +145,7 @@ void ReplayCommandNow(const ReplayCommand& command, std::span<const std::uint32_
 
 RasterSettings CurrentRasterSettings() noexcept
 {
-    const GpuContext& gpu = ActiveGpu();
+    const GPUContext& gpu = ActiveGPU();
     return RasterSettings{
         .internal_res = gpu.present.internal_res,
         .display_scale = gpu.targets.display_nx_scale,
@@ -167,7 +167,7 @@ RasterSettings CurrentRasterSettings() noexcept
 
 void ReplayRecordedFrames()
 {
-    GpuContext& gpu = ActiveGpu();
+    GPUContext& gpu = ActiveGPU();
     if (!gpu.motion_state.frame_replay.CanReplay() || !gpu.res.device || !gpu.res.init_ok)
     {
         return;

@@ -35,7 +35,7 @@
 namespace
 {
 
-namespace pad = psx::PadBit;
+namespace pad = psx::detail;
 
 constexpr int kSkipExitCode = 77;
 constexpr std::int64_t kDefaultFrames = 960;
@@ -83,15 +83,15 @@ bool BootFrameMatches(std::uint64_t vsync, bool display, std::size_t samples)
     }
 }
 
-bool RunParityLoop(machine::Machine& machine, frontend::CSDL3Video& video,
-                   frontend::DigestLogger& digest, std::int64_t max_frames, std::int64_t shot_frame,
+bool RunParityLoop(runtime::Machine& machine, platform::CSDL3Video& video,
+                   platform::DigestLogger& digest, std::int64_t max_frames, std::int64_t shot_frame,
                    const char* shot_path, bool retail_image)
 {
     bool shot_ok = !HasEnv(shot_path);
     bool saw_display = false;
     for (std::int64_t i = 0; i < max_frames; ++i)
     {
-        const machine::VBlankStep step = machine.RunVBlank({});
+        const runtime::VBlankStep step = machine.RunVBlank({});
         if (!step.running)
         {
             break;
@@ -109,7 +109,7 @@ bool RunParityLoop(machine::Machine& machine, frontend::CSDL3Video& video,
         }
         if (!shot_ok && std::cmp_greater_equal(step.vsync, shot_frame))
         {
-            shot_ok = frontend::SaveCapturedFramePng(shot_path);
+            shot_ok = platform::SaveCapturedFramePNG(shot_path);
         }
     }
     return saw_display && shot_ok;
@@ -234,41 +234,41 @@ std::filesystem::path ParseEnhancedBinArg(int argc, char** argv)
 
 void ApplyFaithfulDefaults()
 {
-    frontend::SetWindowTitle("Breath of Fire III (Vanilla Reference)");
-    frontend::SetInternalResolution(1U);
-    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::ConsolePar));
-    frontend::SetPresentLinearFilter(false);
-    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
-    frontend::SetPostFilter(static_cast<int>(frontend::PostFilter::None));
-    frontend::SetDitherMode(0);
-    frontend::SetColor24Bit(false);
-    frontend::SetChromaSmoothing(false);
-    frontend::SetAntiAliasMode(0);
-    frontend::SetTextureFilter(static_cast<int>(frontend::TextureFilter::Nearest));
-    frontend::SetTextureScaleAlgo(0);
-    frontend::SetTextureScale(0);
-    frontend::SetFlashReduction(false);
+    platform::SetWindowTitle("Breath of Fire III (Vanilla Reference)");
+    platform::SetInternalResolution(1U);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::ConsolePar));
+    platform::SetPresentLinearFilter(false);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
+    platform::SetDitherMode(0);
+    platform::SetColor24Bit(false);
+    platform::SetChromaSmoothing(false);
+    platform::SetAntiAliasMode(0);
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    platform::SetTextureScaleAlgo(0);
+    platform::SetTextureScale(0);
+    platform::SetFlashReduction(false);
     psx::SetFastCdLoad(false);
 }
 
-std::unique_ptr<machine::Machine> StartClassicMachine(psx::IDiscSource& disc,
-                                                      const machine::Game& game)
+std::unique_ptr<runtime::Machine> StartClassicMachine(psx::IDiscSource& disc,
+                                                      const runtime::Game& game)
 {
     ApplyFaithfulDefaults();
-    frontend::SetHeadlessMode(true);
-    frontend::SetVsyncMode(frontend::kVsyncLimitless);
-    if (!frontend::InitHostPlatform())
+    platform::SetHeadlessMode(true);
+    platform::SetVsyncMode(platform::kVsyncLimitless);
+    if (!platform::InitHostPlatform())
     {
         return nullptr;
     }
-    return machine::Machine::Create(disc, game, frontend::DefaultVideo());
+    return runtime::Machine::Create(disc, game, platform::DefaultVideo());
 }
 
-bool RunClassicReference(psx::IDiscSource& disc, const machine::Game& game,
+bool RunClassicReference(psx::IDiscSource& disc, const runtime::Game& game,
                          const std::filesystem::path& ref_digest, std::int64_t max_frames,
                          std::int64_t shot_frame)
 {
-    const auto shutdown = core::MakeScopeExit(frontend::ShutdownPlatform);
+    const auto shutdown = core::MakeScopeExit(platform::ShutdownPlatform);
     auto machine = StartClassicMachine(disc, game);
     if (!machine)
     {
@@ -276,9 +276,9 @@ bool RunClassicReference(psx::IDiscSource& disc, const machine::Game& game,
     }
     psx::ConfigureMemCards({});
 
-    frontend::DigestLogger digest;
+    platform::DigestLogger digest;
     return digest.Open(ref_digest) &&
-           RunParityLoop(*machine, frontend::DefaultVideo(), digest, max_frames, shot_frame,
+           RunParityLoop(*machine, platform::DefaultVideo(), digest, max_frames, shot_frame,
                          core::GetEnv("TEST_CLASSIC_SHOT"), !disc.Cue().empty());
 }
 
@@ -292,9 +292,9 @@ struct PadStep
     const char* until_image = nullptr;
 };
 
-bool RunPadStep(machine::Machine& machine, const PadStep& step)
+bool RunPadStep(runtime::Machine& machine, const PadStep& step)
 {
-    const machine::ProgramImage* target = nullptr;
+    const runtime::ProgramImage* target = nullptr;
     if (step.until_image != nullptr)
     {
         target = machine.Images().Named(step.until_image);
@@ -305,7 +305,7 @@ bool RunPadStep(machine::Machine& machine, const PadStep& step)
         }
     }
 
-    frontend::CSDL3Video& video = frontend::DefaultVideo();
+    platform::CSDL3Video& video = platform::DefaultVideo();
     for (unsigned i = 0; i < step.vblanks; ++i)
     {
         if (target != nullptr && machine.Images().IsInstalled(*target))
@@ -327,7 +327,7 @@ bool RunPadStep(machine::Machine& machine, const PadStep& step)
     return false;
 }
 
-bool ContinueToCamp(machine::Machine& machine)
+bool ContinueToCamp(runtime::Machine& machine)
 {
     // The title and memory-card inputs from h3-start, with the original CD timing enabled.
     constexpr std::array kSteps = {
@@ -354,10 +354,10 @@ bool ContinueToCamp(machine::Machine& machine)
                                { return RunPadStep(machine, step); });
 }
 
-bool WalkFromCampToWorldMap(machine::Machine& machine)
+bool WalkFromCampToWorldMap(runtime::Machine& machine)
 {
-    const machine::ProgramImage* camp = machine.Images().Named(kCampImage);
-    const machine::ProgramImage* world_map = machine.Images().Named(kWorldMapImage);
+    const runtime::ProgramImage* camp = machine.Images().Named(kCampImage);
+    const runtime::ProgramImage* world_map = machine.Images().Named(kWorldMapImage);
     if (camp == nullptr || world_map == nullptr || !machine.Images().IsInstalled(*camp) ||
         machine.Images().IsInstalled(*world_map) || !machine.Frame().display_on)
     {
@@ -365,7 +365,7 @@ bool WalkFromCampToWorldMap(machine::Machine& machine)
         return false;
     }
     const char* shot_path = core::GetEnv("TEST_CLASSIC_CAMP_SHOT");
-    if (HasEnv(shot_path) && !frontend::SaveCapturedFramePng(shot_path))
+    if (HasEnv(shot_path) && !platform::SaveCapturedFramePNG(shot_path))
     {
         return false;
     }
@@ -385,7 +385,7 @@ bool WalkFromCampToWorldMap(machine::Machine& machine)
     return true;
 }
 
-bool VerifyCampContinue(psx::IDiscSource& disc, const machine::Game& game,
+bool VerifyCampContinue(psx::IDiscSource& disc, const runtime::Game& game,
                         const std::filesystem::path& fixture)
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -404,7 +404,7 @@ bool VerifyCampContinue(psx::IDiscSource& disc, const machine::Game& game,
                      fixture.string().c_str());
         return false;
     }
-    const auto shutdown = core::MakeScopeExit(frontend::ShutdownPlatform);
+    const auto shutdown = core::MakeScopeExit(platform::ShutdownPlatform);
     auto machine = StartClassicMachine(disc, game);
     if (!machine)
     {
@@ -415,7 +415,7 @@ bool VerifyCampContinue(psx::IDiscSource& disc, const machine::Game& game,
     return ContinueToCamp(*machine) && WalkFromCampToWorldMap(*machine);
 }
 
-bool VerifyClassicParity(psx::IDiscSource& disc, const machine::Game& game,
+bool VerifyClassicParity(psx::IDiscSource& disc, const runtime::Game& game,
                          const std::filesystem::path& disc_path,
                          const std::filesystem::path& enhanced_bin)
 {
@@ -459,7 +459,7 @@ int main(int argc, char** argv)
         return kSkipExitCode;
     }
     const std::array<std::filesystem::path, 1> candidates = {std::filesystem::path(disc_env)};
-    const machine::Game& game = game::GameDescriptor();
+    const runtime::Game& game = bof3::GameDescriptor();
     const auto disc = psx::LocateDisc(candidates, game.boot_exe);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
     {

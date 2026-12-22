@@ -29,7 +29,7 @@
 
 namespace
 {
-using namespace engine::ui;
+using namespace ui;
 
 constexpr std::string_view kCatalog = "version = 1\n[strings]\n"
                                       "\"tab.game.label\" = \"遊戲\"\n"
@@ -198,10 +198,10 @@ bool CheckDecoder()
                                        "A𠀀";
     std::size_t pos = 0U;
     std::string_view tail = "A𠀀";
-    RemoveLastUtf8Codepoint(tail);
-    return tail == "A" && NextUtf8Codepoint(kText, pos) == kReplacementCodepoint &&
-           NextUtf8Codepoint(kText, pos) == kReplacementCodepoint &&
-           NextUtf8Codepoint(kText, pos) == U'A' && NextUtf8Codepoint(kText, pos) == U'𠀀' &&
+    RemoveLastUTF8Codepoint(tail);
+    return tail == "A" && NextUTF8Codepoint(kText, pos) == kReplacementCodepoint &&
+           NextUTF8Codepoint(kText, pos) == kReplacementCodepoint &&
+           NextUTF8Codepoint(kText, pos) == U'A' && NextUTF8Codepoint(kText, pos) == U'𠀀' &&
            pos == kText.size();
 }
 
@@ -252,13 +252,13 @@ bool CheckFont()
     }
     backend.BeginFrame({640.0F, 480.0F});
     const Canvas canvas(&backend, MakeFrame({640.0F, 480.0F}, 1.0F, {}));
-    engine::theme::UITheme theme;
+    ui::UITheme theme;
     constexpr std::array<std::uint8_t, 4U> kWhitePixel{255U, 255U, 255U, 255U};
     theme.skin_tex = backend.CreateTextureRgba8(1, 1, kWhitePixel);
     theme.game_skin = true;
     theme.game_style = true;
-    theme.ui_font = engine::theme::UiFontMode::Game;
-    constexpr auto kLetterIndex = static_cast<std::size_t>('A') - machine::kSkinAsciiStart;
+    theme.ui_font = ui::UIFontMode::Game;
+    constexpr auto kLetterIndex = static_cast<std::size_t>('A') - runtime::kSkinAsciiStart;
     theme.font_ascii[kLetterIndex] = {
         .uv = {.u0 = 0.0F, .v0 = 0.0F, .u1 = 1.0F, .v1 = 1.0F, .width = 1, .height = 1},
         .advance = 6U};
@@ -315,7 +315,7 @@ bool CheckGameFallbackMetrics()
            std::abs(bitmap_vertices[kBottomRight].y - kCell) < kTolerance;
 }
 
-bool DownloadAndSaveGpuTarget(SDL_GPUDevice* device, SDL_GPUTexture* target, int w, int h,
+bool DownloadAndSaveGPUTarget(SDL_GPUDevice* device, SDL_GPUTexture* target, int w, int h,
                               const std::filesystem::path& out_path)
 {
     constexpr Uint32 kBytesPerPixel = 4U;
@@ -351,7 +351,7 @@ bool DownloadAndSaveGpuTarget(SDL_GPUDevice* device, SDL_GPUTexture* target, int
         if (mapped != nullptr)
         {
             const auto* px = static_cast<const std::uint8_t*>(mapped);
-            saved = frontend::SaveRgba32Png(out_path, {px, total_bytes}, w, h);
+            saved = platform::SaveRgba32PNG(out_path, {px, total_bytes}, w, h);
             SDL_UnmapGPUTransferBuffer(device, transfer);
         }
     }
@@ -383,20 +383,20 @@ bool RenderShot(SDL_GPUDevice* device, Backend& backend, int w, int h,
     backend.EndFrame();
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
-    backend.PrepareGpu(cmd);
+    backend.PrepareGPU(cmd);
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target;
     color_target.clear_color = {0.06F, 0.08F, 0.13F, 1.0F};
     color_target.load_op = SDL_GPU_LOADOP_CLEAR;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1U, nullptr);
-    backend.RenderGpu(cmd, pass);
+    backend.RenderGPU(cmd, pass);
     SDL_EndGPURenderPass(pass);
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     SDL_WaitForGPUFences(device, true, &fence, 1U);
     SDL_ReleaseGPUFence(device, fence);
 
-    const bool ok = DownloadAndSaveGpuTarget(device, target, w, h, out_path);
+    const bool ok = DownloadAndSaveGPUTarget(device, target, w, h, out_path);
     SDL_ReleaseGPUTexture(device, target);
     return ok;
 }
@@ -458,14 +458,14 @@ void DrawFontSpecimenScene(const Canvas& c)
     }
 }
 
-void DrawUiFontModesScene(const Canvas& c)
+void DrawUIFontModesScene(const Canvas& c)
 {
     DrawRpgPanel(c, {40, 44, 620, 676});
     DrawRpgPanel(c, {660, 44, 1240, 676});
-    engine::theme::UITheme pixel_theme;
-    pixel_theme.ui_font = engine::theme::UiFontMode::Pixel;
-    engine::theme::UITheme modern_theme;
-    modern_theme.ui_font = engine::theme::UiFontMode::Modern;
+    ui::UITheme pixel_theme;
+    pixel_theme.ui_font = ui::UIFontMode::Pixel;
+    ui::UITheme modern_theme;
+    modern_theme.ui_font = ui::UIFontMode::Modern;
     static constexpr std::array<std::string_view, 8> kRows{{
         "Configurações / Settings",
         "Idioma: Português (BR)",
@@ -552,7 +552,7 @@ int RenderVulkanShots(const std::filesystem::path& out_dir)
     Localization locale;
     (void)locale.ApplyModCatalog(kCatalog, kSampleCjkHex);
     Backend backend(&locale);
-    if (!backend.InitGpu(nullptr, device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
+    if (!backend.InitGPU(nullptr, device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
     {
         std::fprintf(stderr, "Backend::InitGpu failed\n");
         SDL_DestroyGPUDevice(device);
@@ -565,7 +565,7 @@ int RenderVulkanShots(const std::filesystem::path& out_dir)
     const bool s1 = RenderShot(device, backend, kW, kH, out_dir / "bof3_font_specimen.png",
                                DrawFontSpecimenScene);
     const bool s2 = RenderShot(device, backend, kW, kH, out_dir / "bof3_ui_font_modes.png",
-                               DrawUiFontModesScene);
+                               DrawUIFontModesScene);
     const bool s3 = RenderShot(device, backend, kW, kH, out_dir / "bof3_ingame_dialogue_l10n.png",
                                DrawDialogueL10nScene);
 

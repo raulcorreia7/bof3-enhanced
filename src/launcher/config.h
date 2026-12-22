@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace launcher
+namespace runtime
 {
 
 struct ContentSettings
@@ -20,7 +20,7 @@ struct ContentSettings
     std::string manifest_file;
 };
 
-struct Settings
+struct LauncherSettings
 {
     bool check_automatically = true;
     bool allow_custom_source = false;
@@ -29,17 +29,17 @@ struct Settings
     bool show_changelog = true;
     int prompt_timeout_seconds = 10;
     int check_frequency_hours = 0;
-    std::string channel = std::string(engine::kDefaultUpdateChannel);
-    std::string target = std::string(engine::kDefaultUpdateTarget);
-    std::string repository = std::string(engine::kDefaultUpdateRepository);
+    std::string channel = std::string(runtime::kDefaultUpdateChannel);
+    std::string target = std::string(runtime::kDefaultUpdateTarget);
+    std::string repository = std::string(runtime::kDefaultUpdateRepository);
     std::string feed_url;
     std::string download_base;
     std::string skip_version;
     ContentSettings content;
     std::filesystem::path config_file;
 
-    [[nodiscard]] engine::UpdateSourceConfig SourceConfig() const;
-    [[nodiscard]] engine::ContentSourceConfig ContentConfig() const;
+    [[nodiscard]] runtime::UpdateSourceConfig SourceConfig() const;
+    [[nodiscard]] runtime::ContentSourceConfig ContentConfig() const;
 };
 
 struct Invocation
@@ -52,14 +52,14 @@ struct Invocation
     bool check_update_cli = false;
     bool download_update_cli = false;
     std::filesystem::path out_dir;
-    Settings settings;
+    LauncherSettings settings;
 };
 
 [[nodiscard]] std::filesystem::path LauncherInstallDir(std::string_view argv0);
 [[nodiscard]] std::filesystem::path ResolveSettingsFile(const std::filesystem::path& install_dir,
                                                         const std::vector<std::string>& args);
-[[nodiscard]] Settings LoadSettings(const std::filesystem::path& file,
-                                    const std::vector<std::string>& args);
+[[nodiscard]] LauncherSettings LoadSettings(const std::filesystem::path& file,
+                                            const std::vector<std::string>& args);
 [[nodiscard]] Invocation ParseInvocation(int argc, char** argv);
 
 } // namespace launcher

@@ -72,7 +72,7 @@ std::vector<std::byte> BuildSamplePk4(std::string_view id)
     return bytes;
 }
 
-std::string Sha256Hex(const std::vector<std::byte>& bytes)
+std::string SHA256Hex(const std::vector<std::byte>& bytes)
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(bytes.data());
     return picosha2::hash256_hex_string(begin, begin + bytes.size());
@@ -99,10 +99,10 @@ std::vector<std::byte> ToBytes(std::string_view text)
     return std::vector<std::byte>(raw, raw + text.size());
 }
 
-std::vector<engine::ModStoreResult> WaitForResults(engine::ModStoreWorker& worker,
-                                                   std::size_t count)
+std::vector<runtime::ModStoreResult> WaitForResults(runtime::ModStoreWorker& worker,
+                                                    std::size_t count)
 {
-    std::vector<engine::ModStoreResult> out;
+    std::vector<runtime::ModStoreResult> out;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (out.size() < count && std::chrono::steady_clock::now() < deadline)
     {
@@ -156,37 +156,37 @@ TEST_CASE("catalog_transport: URI scheme and security policies")
 {
     using platform::net::DetectScheme;
     using platform::net::IsAllowedFileUri;
-    using platform::net::IsAllowedSftpUrl;
+    using platform::net::IsAllowedSftpURL;
     using platform::net::IsAllowedTransferUri;
-    using platform::net::IsLoopbackHttpUrl;
+    using platform::net::IsLoopbackHTTPURL;
     using platform::net::ResolveRelativeUri;
     using platform::net::TransferPolicy;
     using platform::net::TransportScheme;
 
     CHECK(DetectScheme("https://example.org/catalog.toml") == TransportScheme::Https);
-    CHECK(DetectScheme("http://127.0.0.1:8080/catalog.toml") == TransportScheme::Http);
+    CHECK(DetectScheme("http://127.0.0.1:8080/catalog.toml") == TransportScheme::HTTP);
     CHECK(DetectScheme("sftp://mods@example.org:2222/bof3/catalog.toml") == TransportScheme::Sftp);
     CHECK(DetectScheme("file:///tmp/mods/catalog.toml") == TransportScheme::File);
     CHECK(DetectScheme("ftp://example.org/catalog.toml") == TransportScheme::Unknown);
 
     // Loopback HTTP allowed for UserConfigured, remote plaintext HTTP rejected.
-    CHECK(IsLoopbackHttpUrl("http://127.0.0.1:8080/catalog.toml"));
-    CHECK(IsLoopbackHttpUrl("http://localhost/mods/catalog.toml"));
-    CHECK(IsLoopbackHttpUrl("http://[::1]:9000/catalog.toml"));
-    CHECK(!IsLoopbackHttpUrl("http://example.org/catalog.toml"));
-    CHECK(!IsLoopbackHttpUrl("http://user@127.0.0.1/catalog.toml"));
-    CHECK(!IsLoopbackHttpUrl("http://127.0.0.1/../secret"));
+    CHECK(IsLoopbackHTTPURL("http://127.0.0.1:8080/catalog.toml"));
+    CHECK(IsLoopbackHTTPURL("http://localhost/mods/catalog.toml"));
+    CHECK(IsLoopbackHTTPURL("http://[::1]:9000/catalog.toml"));
+    CHECK(!IsLoopbackHTTPURL("http://example.org/catalog.toml"));
+    CHECK(!IsLoopbackHTTPURL("http://user@127.0.0.1/catalog.toml"));
+    CHECK(!IsLoopbackHTTPURL("http://127.0.0.1/../secret"));
     CHECK(!IsAllowedTransferUri("http://127.0.0.1:8080/catalog.toml", TransferPolicy::ReleaseOnly));
     CHECK(
         IsAllowedTransferUri("http://127.0.0.1:8080/catalog.toml", TransferPolicy::UserConfigured));
     CHECK(!IsAllowedTransferUri("http://example.org/catalog.toml", TransferPolicy::UserConfigured));
 
     // SFTP allowed without embedded passwords.
-    CHECK(IsAllowedSftpUrl("sftp://example.org/bof3/catalog.toml"));
-    CHECK(IsAllowedSftpUrl("sftp://alice@example.org:2222/bof3/catalog.toml"));
-    CHECK(!IsAllowedSftpUrl("sftp://alice:secret@example.org/bof3/catalog.toml"));
-    CHECK(!IsAllowedSftpUrl("sftp://example.org/bof3/../etc/passwd"));
-    CHECK(!IsAllowedSftpUrl("sftp://example.org/bof3/%2e%2e/secret"));
+    CHECK(IsAllowedSftpURL("sftp://example.org/bof3/catalog.toml"));
+    CHECK(IsAllowedSftpURL("sftp://alice@example.org:2222/bof3/catalog.toml"));
+    CHECK(!IsAllowedSftpURL("sftp://alice:secret@example.org/bof3/catalog.toml"));
+    CHECK(!IsAllowedSftpURL("sftp://example.org/bof3/../etc/passwd"));
+    CHECK(!IsAllowedSftpURL("sftp://example.org/bof3/%2e%2e/secret"));
     CHECK(
         !IsAllowedTransferUri("sftp://example.org/bof3/catalog.toml", TransferPolicy::ReleaseOnly));
 
@@ -220,7 +220,7 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
 
     const auto pk4 = BuildSamplePk4("local-sample");
     WriteBytes(source_dir / "packs" / "local-sample.pk4", pk4);
-    const std::string good_hash = Sha256Hex(pk4);
+    const std::string good_hash = SHA256Hex(pk4);
     WriteText(source_dir / "catalog.toml", std::format("schema = 1\n"
                                                        "[[packs]]\n"
                                                        "id = \"local-sample\"\n"
@@ -232,10 +232,10 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
                                                        "bytes = {}\n",
                                                        good_hash, pk4.size()));
 
-    auto provider = std::make_shared<engine::TransportCatalogProvider>(
-        engine::CatalogSource{.uri = source_dir.string(), .label = "Local", .official = false},
+    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
+        runtime::CatalogSource{.uri = source_dir.string(), .label = "Local", .official = false},
         platform::net::MakeFileTransport());
-    engine::ModStoreWorker worker(mods_dir, engine::CatalogProviders({provider}));
+    runtime::ModStoreWorker worker(mods_dir, runtime::CatalogProviders({provider}));
     CHECK(worker.RequestRefresh());
     const auto refreshed = WaitForResults(worker, 1U);
     CHECK(refreshed.size() == 1U);
@@ -269,8 +269,8 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
     {
         const auto fetched = provider->FetchPack(bad_catalog.entries[0]);
         CHECK(fetched.ok);
-        const auto fail =
-            engine::InstallModFromBytes(bad_catalog.entries[0], fetched.body, root / "bad-install");
+        const auto fail = runtime::InstallModFromBytes(bad_catalog.entries[0], fetched.body,
+                                                       root / "bad-install");
         CHECK(!fail.ok);
     }
 
@@ -284,14 +284,14 @@ TEST_CASE("catalog_transport: SFTP provider and GitHub adapter via mock transpor
     const std::string sftp_catalog =
         std::format("schema = 1\n[[packs]]\nid = \"sftp-sample\"\nname = \"SFTP Sample\"\n"
                     "url = \"sftp-sample.pk4\"\nsha256 = \"{}\"\nbytes = {}\n",
-                    Sha256Hex(sftp_pk4), sftp_pk4.size());
+                    SHA256Hex(sftp_pk4), sftp_pk4.size());
     mock->files["sftp://alice@files.example.org/bof3/catalog.toml"] = ToBytes(sftp_catalog);
     mock->files["sftp://alice@files.example.org/bof3/sftp-sample.pk4"] = sftp_pk4;
 
-    auto sftp_provider = std::make_shared<engine::TransportCatalogProvider>(
-        engine::CatalogSource{.uri = "sftp://alice@files.example.org/bof3/catalog.toml",
-                              .label = "SFTP",
-                              .official = false},
+    auto sftp_provider = std::make_shared<runtime::TransportCatalogProvider>(
+        runtime::CatalogSource{.uri = "sftp://alice@files.example.org/bof3/catalog.toml",
+                               .label = "SFTP",
+                               .official = false},
         mock);
     const auto sftp_res = sftp_provider->FetchCatalog();
     CHECK(sftp_res.ok);
@@ -310,9 +310,9 @@ TEST_CASE("catalog_transport: SFTP provider and GitHub adapter via mock transpor
         "url = "
         "\"https://github.com/raulcorreia7/bof3-mods/releases/download/v1.0.0/gh-sample.pk4\"\n"
         "sha256 = \"{}\"\nbytes = {}\n",
-        Sha256Hex(gh_pk4), gh_pk4.size());
-    mock->files[std::string(engine::kDefaultModCatalogUrl)] = ToBytes(gh_catalog);
-    auto gh_provider = engine::GitHubReleasesProvider::Official(mock);
+        SHA256Hex(gh_pk4), gh_pk4.size());
+    mock->files[std::string(runtime::kDefaultModCatalogURL)] = ToBytes(gh_catalog);
+    auto gh_provider = runtime::GitHubReleasesProvider::Official(mock);
     const auto gh_res = gh_provider->FetchCatalog();
     CHECK(gh_res.ok);
     CHECK(gh_res.entries.size() == 1U);
@@ -325,7 +325,7 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
     const std::string catalog_toml =
         std::format("schema = 1\n[[packs]]\nid = \"http-sample\"\nname = \"HTTP Sample\"\n"
                     "url = \"http-sample.pk4\"\nsha256 = \"{}\"\nbytes = {}\n",
-                    Sha256Hex(pk4), pk4.size());
+                    SHA256Hex(pk4), pk4.size());
 
     const int server_fd = socket(AF_INET, SOCK_STREAM, 0);
     CHECK(server_fd >= 0);
@@ -371,8 +371,8 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
         });
 
     const std::string base_url = std::format("http://127.0.0.1:{}/catalog.toml", port);
-    auto provider = std::make_shared<engine::TransportCatalogProvider>(
-        engine::CatalogSource{.uri = base_url, .label = "Loopback HTTP", .official = false},
+    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
+        runtime::CatalogSource{.uri = base_url, .label = "Loopback HTTP", .official = false},
         platform::net::MakeDefaultTransport());
     const auto catalog = provider->FetchCatalog();
     CHECK(catalog.ok);

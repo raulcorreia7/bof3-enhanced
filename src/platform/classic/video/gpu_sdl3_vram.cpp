@@ -18,21 +18,21 @@
 #include <utility>
 #include <vector>
 
-namespace classic_host
+namespace platform
 {
-namespace gpu_detail
+namespace gfx::detail
 {
 namespace
 {
-GpuTextureHandle CreateVramTexture(unsigned width, unsigned height, SDL_GPUTextureUsageFlags usage)
+GPUTextureHandle CreateVRAMTexture(unsigned width, unsigned height, SDL_GPUTextureUsageFlags usage)
 {
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    SDL_GPUDevice* dev = ActiveGPU().device.get();
     return {dev, CreateTexture2D(dev, width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, usage)};
 }
 
-GpuSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
+GPUSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
 {
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    SDL_GPUDevice* dev = ActiveGPU().device.get();
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = filter;
     info.mag_filter = filter;
@@ -44,28 +44,28 @@ GpuSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
     return {dev, SDL_CreateGPUSampler(dev, &info)};
 }
 
-bool CreateVramAndSampler()
+bool CreateVRAMAndSampler()
 {
     const SDL_GPUTextureUsageFlags rw_usage =
         SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    ActiveGpu().vram_1x = CreateVramTexture(kVramWidth, kVramHeight, rw_usage);
-    ActiveGpu().vram_sample =
-        CreateVramTexture(kVramWidth, kVramHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    ActiveGpu().sampler = CreateClampedSampler(SDL_GPU_FILTER_NEAREST);
+    ActiveGPU().vram_1x = CreateVRAMTexture(kVRAMWidth, kVRAMHeight, rw_usage);
+    ActiveGPU().vram_sample =
+        CreateVRAMTexture(kVRAMWidth, kVRAMHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    ActiveGPU().sampler = CreateClampedSampler(SDL_GPU_FILTER_NEAREST);
     ReleaseRgb24Shadow();
     ClearUploadCache();
-    if (ActiveGpu().display_rgb24)
+    if (ActiveGPU().display_rgb24)
     {
-        ActiveGpu().rgb24_shadow.assign(kVramPixels, 0U);
-        ActiveGpu().rgb24_shadow_valid = true;
-        MarkShadowTilesValid({0, 0, kVramWidth, kVramHeight});
+        ActiveGPU().rgb24_shadow.assign(kVRAMPixels, 0U);
+        ActiveGPU().rgb24_shadow_valid = true;
+        MarkShadowTilesValid({0, 0, kVRAMWidth, kVRAMHeight});
     }
-    return ActiveGpu().vram_1x && ActiveGpu().vram_sample && ActiveGpu().sampler;
+    return ActiveGPU().vram_1x && ActiveGPU().vram_sample && ActiveGPU().sampler;
 }
 
 bool HasRgb24Shadow() noexcept
 {
-    return ActiveGpu().rgb24_shadow_valid && ActiveGpu().rgb24_shadow.size() == kVramPixels;
+    return ActiveGPU().rgb24_shadow_valid && ActiveGPU().rgb24_shadow.size() == kVRAMPixels;
 }
 
 void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
@@ -77,7 +77,7 @@ void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
     for (int y = area.y; y < area.y + area.h; ++y)
     {
         auto* row =
-            ActiveGpu().rgb24_shadow.data() + (static_cast<std::size_t>(y) * kVramWidth) + area.x;
+            ActiveGPU().rgb24_shadow.data() + (static_cast<std::size_t>(y) * kVRAMWidth) + area.x;
         std::fill_n(row, area.w, word);
     }
 }
@@ -94,7 +94,7 @@ void UpdateRgb24ShadowLoad(const RECT& rect, const SDL_Rect& area, const std::ui
         const std::size_t src_y =
             static_cast<std::size_t>(area.y - rect.y) + static_cast<std::size_t>(row);
         const auto src_x = static_cast<std::size_t>(area.x - rect.x);
-        std::memcpy(ActiveGpu().rgb24_shadow.data() + (dst_y * kVramWidth) + area.x,
+        std::memcpy(ActiveGPU().rgb24_shadow.data() + (dst_y * kVRAMWidth) + area.x,
                     src + (src_y * static_cast<std::size_t>(rect.w)) + src_x,
                     static_cast<std::size_t>(area.w) * sizeof(std::uint16_t));
     }
@@ -113,25 +113,25 @@ void UpdateRgb24ShadowMove(const SDL_Rect& src_r, int dst_x, int dst_y)
         const int row = reverse_y ? (src_r.h - 1 - i) : i;
         const auto sy = static_cast<std::size_t>(src_r.y) + static_cast<std::size_t>(row);
         const auto dy = static_cast<std::size_t>(dst_y) + static_cast<std::size_t>(row);
-        std::memmove(ActiveGpu().rgb24_shadow.data() + (dy * kVramWidth) + dst_x,
-                     ActiveGpu().rgb24_shadow.data() + (sy * kVramWidth) + src_r.x, row_bytes);
+        std::memmove(ActiveGPU().rgb24_shadow.data() + (dy * kVRAMWidth) + dst_x,
+                     ActiveGPU().rgb24_shadow.data() + (sy * kVRAMWidth) + src_r.x, row_bytes);
     }
 }
 
 void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
 {
-    const auto width_u = static_cast<std::size_t>(ActiveGpu().disp_w);
-    const auto height_u = static_cast<std::size_t>(ActiveGpu().disp_h);
+    const auto width_u = static_cast<std::size_t>(ActiveGPU().disp_w);
+    const auto height_u = static_cast<std::size_t>(ActiveGPU().disp_h);
     std::memset(dst, 0, width_u * height_u * kRgbaBytesPerPixel);
-    if (ActiveGpu().disp_x < 0 || ActiveGpu().disp_x >= kVramWidth ||
-        ActiveGpu().disp_y >= kVramHeight || ActiveGpu().disp_y <= -ActiveGpu().disp_h)
+    if (ActiveGPU().disp_x < 0 || ActiveGPU().disp_x >= kVRAMWidth ||
+        ActiveGPU().disp_y >= kVRAMHeight || ActiveGPU().disp_y <= -ActiveGPU().disp_h)
     {
         return;
     }
-    const int words = std::min(((ActiveGpu().disp_w * kRgb24BytesPerPixel) + 1) / 2,
-                               kVramWidth - ActiveGpu().disp_x);
-    const int first = ActiveGpu().disp_y < 0 ? -ActiveGpu().disp_y : 0;
-    const int last = std::min(ActiveGpu().disp_h, kVramHeight - ActiveGpu().disp_y);
+    const int words = std::min(((ActiveGPU().disp_w * kRgb24BytesPerPixel) + 1) / 2,
+                               kVRAMWidth - ActiveGPU().disp_x);
+    const int first = ActiveGPU().disp_y < 0 ? -ActiveGPU().disp_y : 0;
+    const int last = std::min(ActiveGPU().disp_h, kVRAMHeight - ActiveGPU().disp_y);
     const std::size_t row_bytes =
         std::min(static_cast<std::size_t>(words) * 2U, width_u * kRgb24BytesPerPixel);
     const auto le16_byte = [](const std::uint16_t* words_ptr, std::size_t byte_idx) noexcept
@@ -142,9 +142,9 @@ void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
     };
     for (int row = first; row < last; ++row)
     {
-        const auto* src_words = ActiveGpu().rgb24_shadow.data() +
-                                (static_cast<std::size_t>(ActiveGpu().disp_y + row) * kVramWidth) +
-                                ActiveGpu().disp_x;
+        const auto* src_words = ActiveGPU().rgb24_shadow.data() +
+                                (static_cast<std::size_t>(ActiveGPU().disp_y + row) * kVRAMWidth) +
+                                ActiveGPU().disp_x;
         auto* out_row = dst + (static_cast<std::size_t>(row) * width_u * kRgbaBytesPerPixel);
         const std::size_t pixels = row_bytes / kRgb24BytesPerPixel;
         for (std::size_t p = 0; p < pixels; ++p)
@@ -161,7 +161,7 @@ void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
 bool StageRgb24Pixels(Uint32& offset)
 {
     const std::size_t count =
-        static_cast<std::size_t>(ActiveGpu().disp_w) * static_cast<std::size_t>(ActiveGpu().disp_h);
+        static_cast<std::size_t>(ActiveGPU().disp_w) * static_cast<std::size_t>(ActiveGPU().disp_h);
     const auto bytes = static_cast<Uint32>(count * kRgbaBytesPerPixel);
     if (!EnsureRgb24Shadow())
     {
@@ -173,11 +173,11 @@ bool StageRgb24Pixels(Uint32& offset)
         return false;
     }
     UnpackRgb24ShadowToRgba(mapped);
-    SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
+    SDL_UnmapGPUTransferBuffer(ActiveGPU().device.get(), ActiveGPU().upload_transfer.Get());
     return true;
 }
 
-bool EnsureSamplerTexture(GpuTextureHandle& tex, unsigned& tw, unsigned& th, unsigned w, unsigned h)
+bool EnsureSamplerTexture(GPUTextureHandle& tex, unsigned& tw, unsigned& th, unsigned w, unsigned h)
 {
     if (w == 0U || h == 0U || (tex && tw == w && th == h))
     {
@@ -187,7 +187,7 @@ bool EnsureSamplerTexture(GpuTextureHandle& tex, unsigned& tw, unsigned& th, uns
     {
         tex.Reset();
     }
-    tex = CreateVramTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    tex = CreateVRAMTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
     tw = tex ? w : 0U;
     th = tex ? h : 0U;
     return true;
@@ -297,7 +297,7 @@ void ConvertRgbaToRgb5551Le16(const std::uint8_t* src, std::uint8_t* dst_le16, s
     }
 }
 
-void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GpuPacketWord* dst, std::size_t pixels)
+void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GPUPacketWord* dst, std::size_t pixels)
 {
     const std::size_t pairs = pixels / 2U;
     for (std::size_t i = 0; i < pairs; ++i)
@@ -305,7 +305,7 @@ void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GpuPacketWord* dst, std:
         const std::uint16_t lo = PackRgbaPixelToRgb5551(src);
         const std::uint16_t hi = PackRgbaPixelToRgb5551(src + kRgbaBytesPerPixel);
         dst[i] =
-            static_cast<GpuPacketWord>(lo) | (static_cast<GpuPacketWord>(hi) << kHalfWordShift);
+            static_cast<GPUPacketWord>(lo) | (static_cast<GPUPacketWord>(hi) << kHalfWordShift);
         src += std::size_t{kRgbaBytesPerPixel} * 2U;
     }
     if ((pixels & 1U) != 0U)
@@ -318,29 +318,29 @@ void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GpuPacketWord* dst, std:
 
 bool Rgb24Overlaps(const SDL_Rect& r)
 {
-    if (!ActiveGpu().display_rgb24 || r.w <= 0 || r.h <= 0)
+    if (!ActiveGPU().display_rgb24 || r.w <= 0 || r.h <= 0)
     {
         return false;
     }
-    const int words = ((ActiveGpu().disp_w * kRgb24BytesPerPixel) + 1) / 2;
-    const SDL_Rect rgb_rect{ActiveGpu().disp_x, ActiveGpu().disp_y,
-                            std::min(words, kVramWidth - ActiveGpu().disp_x), ActiveGpu().disp_h};
+    const int words = ((ActiveGPU().disp_w * kRgb24BytesPerPixel) + 1) / 2;
+    const SDL_Rect rgb_rect{ActiveGPU().disp_x, ActiveGPU().disp_y,
+                            std::min(words, kVRAMWidth - ActiveGPU().disp_x), ActiveGPU().disp_h};
     return RectsIntersect(rgb_rect, r);
 }
 
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
 {
-    if (ActiveGpu().upload_cache_valid_count == 0U)
+    if (ActiveGPU().upload_cache_valid_count == 0U)
     {
         return;
     }
-    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    for (VRAMUploadEntry& entry : ActiveGPU().upload_cache)
     {
         if (entry.valid && RectsIntersect(entry.rect, dirty))
         {
             entry.valid = false;
-            --ActiveGpu().upload_cache_valid_count;
-            if (ActiveGpu().upload_cache_valid_count == 0U)
+            --ActiveGPU().upload_cache_valid_count;
+            if (ActiveGPU().upload_cache_valid_count == 0U)
             {
                 return;
             }
@@ -350,12 +350,12 @@ void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
 
 bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
-    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    for (VRAMUploadEntry& entry : ActiveGPU().upload_cache)
     {
         if (entry.valid && entry.hash == hash && entry.rect.x == area.x && entry.rect.y == area.y &&
             entry.rect.w == area.w && entry.rect.h == area.h)
         {
-            entry.last_used = ++ActiveGpu().upload_cache_clock;
+            entry.last_used = ++ActiveGPU().upload_cache_clock;
             return true;
         }
     }
@@ -364,8 +364,8 @@ bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
-    VramUploadEntry* victim = ActiveGpu().upload_cache.data();
-    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    VRAMUploadEntry* victim = ActiveGPU().upload_cache.data();
+    for (VRAMUploadEntry& entry : ActiveGPU().upload_cache)
     {
         if (!entry.valid)
         {
@@ -379,42 +379,42 @@ void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
     }
     if (!victim->valid)
     {
-        ++ActiveGpu().upload_cache_valid_count;
+        ++ActiveGPU().upload_cache_valid_count;
     }
     victim->rect = area;
     victim->hash = hash;
-    victim->last_used = ++ActiveGpu().upload_cache_clock;
+    victim->last_used = ++ActiveGPU().upload_cache_clock;
     victim->valid = true;
 }
 
 void ClearUploadCache()
 {
-    for (VramUploadEntry& entry : ActiveGpu().upload_cache)
+    for (VRAMUploadEntry& entry : ActiveGPU().upload_cache)
     {
         entry.valid = false;
     }
-    ActiveGpu().upload_cache_clock = 0U;
-    ActiveGpu().upload_cache_valid_count = 0U;
+    ActiveGPU().upload_cache_clock = 0U;
+    ActiveGPU().upload_cache_valid_count = 0U;
 }
 
 void MarkShadowTilesValid(const SDL_Rect& rect) noexcept
 {
-    MarkTileBits(ActiveGpu().shadow_valid_tiles, rect);
+    MarkTileBits(ActiveGPU().shadow_valid_tiles, rect);
 }
 
 void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept
 {
-    ClearTileBits(ActiveGpu().shadow_valid_tiles, rect);
+    ClearTileBits(ActiveGPU().shadow_valid_tiles, rect);
 }
 
 bool AreShadowTilesValid(const SDL_Rect& rect) noexcept
 {
-    return AreTileBitsSet(ActiveGpu().shadow_valid_tiles, rect);
+    return AreTileBitsSet(ActiveGPU().shadow_valid_tiles, rect);
 }
 
-void MarkVramDirty(const SDL_Rect& rect)
+void MarkVRAMDirty(const SDL_Rect& rect)
 {
-    const SDL_Rect clamped = ClampToVram(rect);
+    const SDL_Rect clamped = ClampToVRAM(rect);
     if (clamped.w <= 0 || clamped.h <= 0)
     {
         return;
@@ -422,39 +422,39 @@ void MarkVramDirty(const SDL_Rect& rect)
     InvalidateUploadCache(clamped);
     if (Rgb24Overlaps(clamped))
     {
-        ActiveGpu().rgb24_dirty = true;
+        ActiveGPU().rgb24_dirty = true;
     }
-    ActiveGpu().vram_dirty = UnionRect(ActiveGpu().vram_dirty, clamped);
-    MarkTileBits(ActiveGpu().vram_dirty_tiles, clamped);
+    ActiveGPU().vram_dirty = UnionRect(ActiveGPU().vram_dirty, clamped);
+    MarkTileBits(ActiveGPU().vram_dirty_tiles, clamped);
 }
 
 bool CreateBuffersAndTextures()
 {
-    if (!CreateVramAndSampler())
+    if (!CreateVRAMAndSampler())
     {
         return false;
     }
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
-    const auto make_buf = [dev](SDL_GPUBufferUsageFlags usage, std::size_t bytes) -> GpuBufferHandle
+    SDL_GPUDevice* dev = ActiveGPU().device.get();
+    const auto make_buf = [dev](SDL_GPUBufferUsageFlags usage, std::size_t bytes) -> GPUBufferHandle
     {
         const SDL_GPUBufferCreateInfo info{usage, static_cast<Uint32>(bytes), 0};
         return {dev, SDL_CreateGPUBuffer(dev, &info)};
     };
     const auto make_xfer = [dev](SDL_GPUTransferBufferUsage usage,
-                                 std::size_t bytes) -> GpuTransferBufferHandle
+                                 std::size_t bytes) -> GPUTransferBufferHandle
     {
         const SDL_GPUTransferBufferCreateInfo info{usage, static_cast<Uint32>(bytes), 0};
         return {dev, SDL_CreateGPUTransferBuffer(dev, &info)};
     };
-    ActiveGpu().vbuf = make_buf(SDL_GPU_BUFFERUSAGE_VERTEX, kVbufRingBytes);
-    ActiveGpu().ibuf = make_buf(SDL_GPU_BUFFERUSAGE_INDEX, kIbufRingBytes);
-    ActiveGpu().clear_vbuf =
+    ActiveGPU().vbuf = make_buf(SDL_GPU_BUFFERUSAGE_VERTEX, kVbufRingBytes);
+    ActiveGPU().ibuf = make_buf(SDL_GPU_BUFFERUSAGE_INDEX, kIbufRingBytes);
+    ActiveGPU().clear_vbuf =
         make_buf(SDL_GPU_BUFFERUSAGE_VERTEX, kQuadVertices * sizeof(ClearVertex));
-    ActiveGpu().vtx_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kVtxTransferRingBytes);
-    ActiveGpu().upload_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kVramBytes);
-    ActiveGpu().download_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, kVramBytes);
-    return ActiveGpu().vbuf && ActiveGpu().ibuf && ActiveGpu().clear_vbuf &&
-           ActiveGpu().vtx_transfer && ActiveGpu().upload_transfer && ActiveGpu().download_transfer;
+    ActiveGPU().vtx_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kVtxTransferRingBytes);
+    ActiveGPU().upload_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kVRAMBytes);
+    ActiveGPU().download_transfer = make_xfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, kVRAMBytes);
+    return ActiveGPU().vbuf && ActiveGPU().ibuf && ActiveGPU().clear_vbuf &&
+           ActiveGPU().vtx_transfer && ActiveGPU().upload_transfer && ActiveGPU().download_transfer;
 }
 
 bool EnsureRgb24Shadow()
@@ -463,26 +463,26 @@ bool EnsureRgb24Shadow()
     {
         return true;
     }
-    ActiveGpu().rgb24_shadow.assign(kVramPixels, 0U);
-    ActiveGpu().rgb24_shadow_valid = true;
-    ActiveGpu().shadow_valid_tiles.fill(0ULL);
-    if (ActiveGpu().init_ok && ActiveGpu().vram_1x && ActiveGpu().device)
+    ActiveGPU().rgb24_shadow.assign(kVRAMPixels, 0U);
+    ActiveGPU().rgb24_shadow_valid = true;
+    ActiveGPU().shadow_valid_tiles.fill(0ULL);
+    if (ActiveGPU().init_ok && ActiveGPU().vram_1x && ActiveGPU().device)
     {
-        std::vector<std::uint8_t> raw(kVramRgb5551Bytes);
-        if (ReadCanonicalVram16(raw))
+        std::vector<std::uint8_t> raw(kVRAMRgb5551Bytes);
+        if (ReadCanonicalVRAM16(raw))
         {
-            core::CopyLe16ToNative(raw, ActiveGpu().rgb24_shadow);
+            core::CopyLe16ToNative(raw, ActiveGPU().rgb24_shadow);
         }
     }
-    MarkShadowTilesValid({0, 0, kVramWidth, kVramHeight});
+    MarkShadowTilesValid({0, 0, kVRAMWidth, kVRAMHeight});
     return true;
 }
 
 void ReleaseRgb24Shadow() noexcept
 {
-    std::vector<std::uint16_t>{}.swap(ActiveGpu().rgb24_shadow);
-    ActiveGpu().rgb24_shadow_valid = false;
-    ActiveGpu().shadow_valid_tiles.fill(0ULL);
+    std::vector<std::uint16_t>{}.swap(ActiveGPU().rgb24_shadow);
+    ActiveGPU().rgb24_shadow_valid = false;
+    ActiveGPU().shadow_valid_tiles.fill(0ULL);
 }
 
 void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, const SDL_Rect& d,
@@ -529,24 +529,24 @@ void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h
         {static_cast<std::int16_t>(area.x + area.w), static_cast<std::int16_t>(area.y + area.h), r,
          g, b, 0},
     }};
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
+    SDL_GPUDevice* dev = ActiveGPU().device.get();
     Uint32 xfer_off = 0U;
     bool xfer_cycle = true;
-    AllocGpuRingSlot(static_cast<Uint32>(sizeof(quad)), kVtxTransferRingBytes,
-                     ActiveGpu().vtx_transfer_used, ActiveGpu().vtx_transfer_cycle, xfer_off,
+    AllocGPURingSlot(static_cast<Uint32>(sizeof(quad)), kVtxTransferRingBytes,
+                     ActiveGPU().vtx_transfer_used, ActiveGPU().vtx_transfer_cycle, xfer_off,
                      xfer_cycle);
     auto* mapped = static_cast<std::uint8_t*>(
-        SDL_MapGPUTransferBuffer(dev, ActiveGpu().vtx_transfer.Get(), xfer_cycle));
+        SDL_MapGPUTransferBuffer(dev, ActiveGPU().vtx_transfer.Get(), xfer_cycle));
     if (mapped == nullptr)
     {
         return;
     }
     std::memcpy(mapped + xfer_off, quad.data(), sizeof(quad));
-    SDL_UnmapGPUTransferBuffer(dev, ActiveGpu().vtx_transfer.Get());
+    SDL_UnmapGPUTransferBuffer(dev, ActiveGPU().vtx_transfer.Get());
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTransferBufferLocation src{ActiveGpu().vtx_transfer.Get(), xfer_off};
-    const SDL_GPUBufferRegion dst{ActiveGpu().clear_vbuf.Get(), 0,
+    const SDL_GPUTransferBufferLocation src{ActiveGPU().vtx_transfer.Get(), xfer_off};
+    const SDL_GPUBufferRegion dst{ActiveGPU().clear_vbuf.Get(), 0,
                                   static_cast<Uint32>(sizeof(quad))};
     SDL_UploadToGPUBuffer(copy, &src, &dst, true);
     SDL_EndGPUCopyPass(copy);
@@ -556,10 +556,10 @@ void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h
     color_target.load_op = SDL_GPU_LOADOP_LOAD;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, ActiveGpu().clear_pipe.Get());
+    SDL_BindGPUGraphicsPipeline(pass, ActiveGPU().clear_pipe.Get());
     const ClearUbo ubo{static_cast<float>(target_w), static_cast<float>(target_h), 0.0F, 0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
-    const SDL_GPUBufferBinding vb{ActiveGpu().clear_vbuf.Get(), 0};
+    const SDL_GPUBufferBinding vb{ActiveGPU().clear_vbuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_DrawGPUPrimitives(pass, kClearQuadVertices, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
@@ -607,7 +607,7 @@ bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixe
         return false;
     }
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTextureTransferInfo src{ActiveGpu().upload_transfer.Get(), offset, pixels_per_row,
+    const SDL_GPUTextureTransferInfo src{ActiveGPU().upload_transfer.Get(), offset, pixels_per_row,
                                          static_cast<Uint32>(dst_rect.h)};
     const SDL_GPUTextureRegion dst{dst_tex,
                                    0,
@@ -625,55 +625,55 @@ bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixe
 
 std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset)
 {
-    if (bytes > kVramBytes)
+    if (bytes > kVRAMBytes)
     {
         return nullptr;
     }
-    Uint32 aligned = (ActiveGpu().upload_used + kUploadAlign - 1U) & ~(kUploadAlign - 1U);
-    bool cycle = ActiveGpu().upload_needs_cycle;
-    if (cycle || aligned + bytes > kVramBytes)
+    Uint32 aligned = (ActiveGPU().upload_used + kUploadAlign - 1U) & ~(kUploadAlign - 1U);
+    bool cycle = ActiveGPU().upload_needs_cycle;
+    if (cycle || aligned + bytes > kVRAMBytes)
     {
         aligned = 0;
         cycle = true;
     }
     auto* base = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(
-        ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get(), cycle));
+        ActiveGPU().device.get(), ActiveGPU().upload_transfer.Get(), cycle));
     if (base == nullptr)
     {
         return nullptr;
     }
-    ActiveGpu().upload_used = aligned + bytes;
-    ActiveGpu().upload_needs_cycle = false;
+    ActiveGPU().upload_used = aligned + bytes;
+    ActiveGPU().upload_needs_cycle = false;
     out_offset = aligned;
     return base + aligned;
 }
 
 SDL_GPUTexture* PrepareRgb24()
 {
-    const auto w = static_cast<unsigned>(std::max(1, ActiveGpu().disp_w));
-    const auto h = static_cast<unsigned>(std::max(1, ActiveGpu().disp_h));
-    if (EnsureSamplerTexture(ActiveGpu().rgb24_tex, ActiveGpu().rgb24_tex_w,
-                             ActiveGpu().rgb24_tex_h, w, h))
+    const auto w = static_cast<unsigned>(std::max(1, ActiveGPU().disp_w));
+    const auto h = static_cast<unsigned>(std::max(1, ActiveGPU().disp_h));
+    if (EnsureSamplerTexture(ActiveGPU().rgb24_tex, ActiveGPU().rgb24_tex_w,
+                             ActiveGPU().rgb24_tex_h, w, h))
     {
-        ActiveGpu().rgb24_dirty = true;
+        ActiveGPU().rgb24_dirty = true;
     }
-    if (ActiveGpu().rgb24_tex && !ActiveGpu().rgb24_dirty)
+    if (ActiveGPU().rgb24_tex && !ActiveGPU().rgb24_dirty)
     {
-        return ActiveGpu().rgb24_tex.Get();
+        return ActiveGPU().rgb24_tex.Get();
     }
     Uint32 offset = 0;
-    if (!ActiveGpu().rgb24_tex || !StageRgb24Pixels(offset))
+    if (!ActiveGPU().rgb24_tex || !StageRgb24Pixels(offset))
     {
         return nullptr;
     }
-    const SDL_Rect dst{0, 0, ActiveGpu().disp_w, ActiveGpu().disp_h};
-    if (!UploadTransferToTexture(ActiveGpu().rgb24_tex.Get(), offset,
-                                 static_cast<Uint32>(ActiveGpu().disp_w), dst))
+    const SDL_Rect dst{0, 0, ActiveGPU().disp_w, ActiveGPU().disp_h};
+    if (!UploadTransferToTexture(ActiveGPU().rgb24_tex.Get(), offset,
+                                 static_cast<Uint32>(ActiveGPU().disp_w), dst))
     {
         return nullptr;
     }
-    ActiveGpu().rgb24_dirty = false;
-    return ActiveGpu().rgb24_tex.Get();
+    ActiveGPU().rgb24_dirty = false;
+    return ActiveGPU().rgb24_tex.Get();
 }
 
 bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out)
@@ -685,10 +685,10 @@ bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std:
     {
         return false;
     }
-    SDL_GPUDevice* dev = ActiveGpu().device.get();
-    GpuTransferBufferHandle temp_buf;
-    SDL_GPUTransferBuffer* buf = ActiveGpu().download_transfer.Get();
-    if (bytes > kVramBytes)
+    SDL_GPUDevice* dev = ActiveGPU().device.get();
+    GPUTransferBufferHandle temp_buf;
+    SDL_GPUTransferBuffer* buf = ActiveGPU().download_transfer.Get();
+    if (bytes > kVRAMBytes)
     {
         const SDL_GPUTransferBufferCreateInfo info{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, bytes, 0};
         temp_buf.Reset(dev, SDL_CreateGPUTransferBuffer(dev, &info));
@@ -724,11 +724,11 @@ bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std:
 
 void HandleRgb24ModeTransition(bool prev_rgb24)
 {
-    if (!prev_rgb24 && ActiveGpu().display_rgb24)
+    if (!prev_rgb24 && ActiveGPU().display_rgb24)
     {
         (void)EnsureRgb24Shadow();
     }
-    else if (prev_rgb24 && !ActiveGpu().display_rgb24)
+    else if (prev_rgb24 && !ActiveGPU().display_rgb24)
     {
         ReleaseRgb24Shadow();
     }
@@ -752,12 +752,12 @@ void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTe
 bool IsValidLoadImageRect(const RECT* rect) noexcept
 {
     return rect != nullptr && rect->w > 0 && rect->h > 0 &&
-           rect->w * rect->h <= kVramWidth * kVramHeight;
+           rect->w * rect->h <= kVRAMWidth * kVRAMHeight;
 }
 
 bool CanCacheLoadImage(const RECT& rect, const SDL_Rect& area) noexcept
 {
-    return !ActiveGpu().display_rgb24 && area.x == rect.x && area.y == rect.y && area.w == rect.w &&
+    return !ActiveGPU().display_rgb24 && area.x == rect.x && area.y == rect.y && area.w == rect.w &&
            area.h == rect.h;
 }
 
@@ -773,22 +773,22 @@ std::uint64_t HashLoadImageWords(const std::uint16_t* src_words, std::size_t pix
 
 }
 
-using namespace gpu_detail;
+using namespace platform::gfx::detail;
 
-bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out)
+bool ReadCanonicalVRAM16(std::span<std::uint8_t> vram_out)
 {
-    if (!ActiveGpu().init_ok || !ActiveGpu().vram_1x || vram_out.size() != kVramRgb5551Bytes)
+    if (!ActiveGPU().init_ok || !ActiveGPU().vram_1x || vram_out.size() != kVRAMRgb5551Bytes)
     {
         return false;
     }
     Classic_Draw_FlushBuffer();
-    ActiveGpu().vram_rgba_scratch.resize(kVramBytes);
-    if (!DownloadTextureRegion(ActiveGpu().vram_1x.Get(), 0, 0, kVramWidth, kVramHeight,
-                               ActiveGpu().vram_rgba_scratch.data()))
+    ActiveGPU().vram_rgba_scratch.resize(kVRAMBytes);
+    if (!DownloadTextureRegion(ActiveGPU().vram_1x.Get(), 0, 0, kVRAMWidth, kVRAMHeight,
+                               ActiveGPU().vram_rgba_scratch.data()))
     {
         return false;
     }
-    ConvertRgbaToRgb5551Le16(ActiveGpu().vram_rgba_scratch.data(), vram_out.data(), kVramPixels);
+    ConvertRgbaToRgb5551Le16(ActiveGPU().vram_rgba_scratch.data(), vram_out.data(), kVRAMPixels);
     return true;
 }
 
@@ -797,7 +797,7 @@ bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    using namespace classic_host::gpu_detail;
+    using namespace platform::gfx::detail;
 
     void Classic_Draw_ClearImage(RECT* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b)
     {
@@ -805,7 +805,7 @@ extern "C"
         {
             return;
         }
-        if (!ActiveGpu().device && !Classic_InitPlatform())
+        if (!ActiveGPU().device && !Classic_InitPlatform())
         {
             return;
         }
@@ -813,13 +813,13 @@ extern "C"
         const std::uint8_t r5 = To15BitChannel(r);
         const std::uint8_t g5 = To15BitChannel(g);
         const std::uint8_t b5 = To15BitChannel(b);
-        const SDL_Rect area = ClampToVram({rect->x, rect->y, rect->w, rect->h});
+        const SDL_Rect area = ClampToVRAM({rect->x, rect->y, rect->w, rect->h});
         if (area.w <= 0 || area.h <= 0)
         {
             return;
         }
-        FillTargetRect(ActiveGpu().vram_1x.Get(), kVramWidth, kVramHeight, area, r5, g5, b5);
-        if (ActiveGpu().rgb24_shadow_valid)
+        FillTargetRect(ActiveGPU().vram_1x.Get(), kVRAMWidth, kVRAMHeight, area, r5, g5, b5);
+        if (ActiveGPU().rgb24_shadow_valid)
         {
             constexpr unsigned kShiftG = 5U;
             constexpr unsigned kShiftB = 10U;
@@ -830,10 +830,10 @@ extern "C"
             UpdateRgb24ShadowFill(area, word);
             MarkShadowTilesValid(area);
         }
-        MarkVramDirty(area);
+        MarkVRAMDirty(area);
     }
 
-    const std::uint16_t* ResolveLoadImageSource(const GpuPacketWord* p)
+    const std::uint16_t* ResolveLoadImageSource(const GPUPacketWord* p)
     {
         return psx::ResolveLoadImagePointer(p);
     }
@@ -849,37 +849,37 @@ extern "C"
             return false;
         }
         ConvertRgb5551ToRgba(src_words, mapped, pixels);
-        SDL_UnmapGPUTransferBuffer(ActiveGpu().device.get(), ActiveGpu().upload_transfer.Get());
+        SDL_UnmapGPUTransferBuffer(ActiveGPU().device.get(), ActiveGPU().upload_transfer.Get());
 
         const auto offset =
             base_offset + static_cast<Uint32>((((area.y - rect.y) * rect.w) + (area.x - rect.x)) *
                                               kRgbaBytesPerPixel);
-        if (!UploadTransferToTexture(ActiveGpu().vram_1x.Get(), offset, static_cast<Uint32>(rect.w),
+        if (!UploadTransferToTexture(ActiveGPU().vram_1x.Get(), offset, static_cast<Uint32>(rect.w),
                                      area))
         {
             return false;
         }
-        if (ActiveGpu().rgb24_shadow_valid)
+        if (ActiveGPU().rgb24_shadow_valid)
         {
             UpdateRgb24ShadowLoad(rect, area, src_words);
             MarkShadowTilesValid(area);
         }
-        MarkVramDirty(area);
+        MarkVRAMDirty(area);
         return true;
     }
 
-    void Classic_Draw_LoadImage(RECT* rect, const GpuPacketWord* p)
+    void Classic_Draw_LoadImage(RECT* rect, const GPUPacketWord* p)
     {
         if (!IsValidLoadImageRect(rect) || p == nullptr)
         {
             return;
         }
-        if (!ActiveGpu().device && !Classic_InitPlatform())
+        if (!ActiveGPU().device && !Classic_InitPlatform())
         {
             return;
         }
         Classic_Draw_FlushBuffer();
-        const SDL_Rect area = ClampToVram({rect->x, rect->y, rect->w, rect->h});
+        const SDL_Rect area = ClampToVRAM({rect->x, rect->y, rect->w, rect->h});
         if (area.w <= 0 || area.h <= 0)
         {
             return;
@@ -899,18 +899,18 @@ extern "C"
         }
     }
 
-    void Classic_Draw_StoreImage(RECT* rect, GpuPacketWord* p)
+    void Classic_Draw_StoreImage(RECT* rect, GPUPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 || rect->x < 0 ||
-            rect->y < 0 || rect->x + rect->w > kVramWidth || rect->y + rect->h > kVramHeight ||
-            !ActiveGpu().device || !ActiveGpu().vram_1x)
+            rect->y < 0 || rect->x + rect->w > kVRAMWidth || rect->y + rect->h > kVRAMHeight ||
+            !ActiveGPU().device || !ActiveGPU().vram_1x)
         {
             return;
         }
         const Uint32 bytes =
             static_cast<Uint32>(rect->w) * static_cast<Uint32>(rect->h) * kRgbaBytesPerPixel;
-        if (ActiveGpu().readback_count == kMaxPendingStores ||
-            ActiveGpu().readback_used + bytes > kVramBytes)
+        if (ActiveGPU().readback_count == kMaxPendingStores ||
+            ActiveGPU().readback_used + bytes > kVRAMBytes)
         {
             Classic_Draw_ExequeSync();
         }
@@ -921,7 +921,7 @@ extern "C"
             return;
         }
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureRegion region{ActiveGpu().vram_1x.Get(),
+        const SDL_GPUTextureRegion region{ActiveGPU().vram_1x.Get(),
                                           0,
                                           0,
                                           static_cast<Uint32>(rect->x),
@@ -931,50 +931,50 @@ extern "C"
                                           static_cast<Uint32>(rect->h),
                                           1};
         const SDL_GPUTextureTransferInfo transfer{
-            ActiveGpu().download_transfer.Get(), ActiveGpu().readback_used,
+            ActiveGPU().download_transfer.Get(), ActiveGPU().readback_used,
             static_cast<Uint32>(rect->w), static_cast<Uint32>(rect->h)};
         SDL_DownloadFromGPUTexture(copy, &region, &transfer);
         SDL_EndGPUCopyPass(copy);
-        SDL_GPUDevice* dev = ActiveGpu().device.get();
-        ActiveGpu().readback_fence.Reset(
-            dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGpu().cmd));
-        ActiveGpu().cmd = nullptr;
-        ActiveGpu().upload_used = 0;
-        ActiveGpu().upload_needs_cycle = true;
-        ActiveGpu().readbacks[ActiveGpu().readback_count++] = {ActiveGpu().readback_used, rect->w,
+        SDL_GPUDevice* dev = ActiveGPU().device.get();
+        ActiveGPU().readback_fence.Reset(
+            dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGPU().cmd));
+        ActiveGPU().cmd = nullptr;
+        ActiveGPU().upload_used = 0;
+        ActiveGPU().upload_needs_cycle = true;
+        ActiveGPU().readbacks[ActiveGPU().readback_count++] = {ActiveGPU().readback_used, rect->w,
                                                                rect->h, p};
-        ActiveGpu().readback_used =
-            (ActiveGpu().readback_used + bytes + kReadbackAlign - 1U) & ~(kReadbackAlign - 1U);
+        ActiveGPU().readback_used =
+            (ActiveGPU().readback_used + bytes + kReadbackAlign - 1U) & ~(kReadbackAlign - 1U);
     }
 
     int Classic_Draw_ExequeSync(void)
     {
-        if (ActiveGpu().readback_count == 0)
+        if (ActiveGPU().readback_count == 0)
         {
             return 0;
         }
-        SDL_GPUDevice* dev = ActiveGpu().device.get();
-        if (ActiveGpu().readback_fence)
+        SDL_GPUDevice* dev = ActiveGPU().device.get();
+        if (ActiveGPU().readback_fence)
         {
-            SDL_GPUFence* raw = ActiveGpu().readback_fence.Get();
+            SDL_GPUFence* raw = ActiveGPU().readback_fence.Get();
             SDL_WaitForGPUFences(dev, true, &raw, 1);
-            ActiveGpu().readback_fence.Reset();
+            ActiveGPU().readback_fence.Reset();
         }
         const auto* mapped = static_cast<const std::uint8_t*>(
-            SDL_MapGPUTransferBuffer(dev, ActiveGpu().download_transfer.Get(), false));
+            SDL_MapGPUTransferBuffer(dev, ActiveGPU().download_transfer.Get(), false));
         if (mapped != nullptr)
         {
-            for (std::size_t i = 0; i < ActiveGpu().readback_count; ++i)
+            for (std::size_t i = 0; i < ActiveGPU().readback_count; ++i)
             {
-                const ReadbackEntry& entry = ActiveGpu().readbacks[i];
+                const ReadbackEntry& entry = ActiveGPU().readbacks[i];
                 ConvertRgbaToRgb5551Words(mapped + entry.offset, entry.dst,
                                           static_cast<std::size_t>(entry.w) *
                                               static_cast<std::size_t>(entry.h));
             }
-            SDL_UnmapGPUTransferBuffer(dev, ActiveGpu().download_transfer.Get());
+            SDL_UnmapGPUTransferBuffer(dev, ActiveGPU().download_transfer.Get());
         }
-        ActiveGpu().readback_count = 0;
-        ActiveGpu().readback_used = 0;
+        ActiveGPU().readback_count = 0;
+        ActiveGPU().readback_used = 0;
         return 0;
     }
 
@@ -985,14 +985,14 @@ extern "C"
             return;
         }
         Classic_Draw_FlushBuffer();
-        const int sx = core::Clamp(static_cast<int>(rect->x), 0, kVramWidth - 1);
-        const int sy = core::Clamp(static_cast<int>(rect->y), 0, kVramHeight - 1);
-        const int dx = core::Clamp(static_cast<int>(x), 0, kVramWidth - 1);
-        const int dy = core::Clamp(static_cast<int>(y), 0, kVramHeight - 1);
+        const int sx = core::Clamp(static_cast<int>(rect->x), 0, kVRAMWidth - 1);
+        const int sy = core::Clamp(static_cast<int>(rect->y), 0, kVRAMHeight - 1);
+        const int dx = core::Clamp(static_cast<int>(x), 0, kVRAMWidth - 1);
+        const int dy = core::Clamp(static_cast<int>(y), 0, kVRAMHeight - 1);
         const int cw =
-            core::Clamp(static_cast<int>(rect->w), 0, std::min(kVramWidth - sx, kVramWidth - dx));
+            core::Clamp(static_cast<int>(rect->w), 0, std::min(kVRAMWidth - sx, kVRAMWidth - dx));
         const int ch =
-            core::Clamp(static_cast<int>(rect->h), 0, std::min(kVramHeight - sy, kVramHeight - dy));
+            core::Clamp(static_cast<int>(rect->h), 0, std::min(kVRAMHeight - sy, kVRAMHeight - dy));
         if (cw <= 0 || ch <= 0)
         {
             return;
@@ -1006,7 +1006,7 @@ extern "C"
         const SDL_Rect src_r{sx, sy, cw, ch};
         const SDL_Rect dst_r{dx, dy, cw, ch};
         const bool overlaps = RectsIntersect(src_r, dst_r);
-        CopyMoveImageTarget(copy, ActiveGpu().vram_1x.Get(), ActiveGpu().vram_sample.Get(), src_r,
+        CopyMoveImageTarget(copy, ActiveGPU().vram_1x.Get(), ActiveGPU().vram_sample.Get(), src_r,
                             dx, dy, overlaps, 1);
         SDL_EndGPUCopyPass(copy);
         UpdateRgb24ShadowMove(src_r, dx, dy);
@@ -1018,7 +1018,7 @@ extern "C"
         {
             MarkShadowTilesInvalid(dst_r);
         }
-        MarkVramDirty(dst_r);
+        MarkVRAMDirty(dst_r);
     }
 }
 // NOLINTEND(readability-identifier-naming)

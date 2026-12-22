@@ -18,14 +18,14 @@
 #include <string_view>
 #include <system_error>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 
 const char* PlatformName()
 {
-    return frontend::HostPlatformName();
+    return platform::HostPlatformName();
 }
 
 const char* ArchName()
@@ -42,7 +42,7 @@ const char* ArchName()
 }
 
 bool PrintDiscStatus(const Options& options, const Settings& settings,
-                     const std::filesystem::path& exe_dir, const machine::Game& game)
+                     const std::filesystem::path& exe_dir, const runtime::Game& game)
 {
     std::error_code cwd_ec;
     const auto candidates =
@@ -83,7 +83,7 @@ std::filesystem::path ResolveDoctorCrashDir(const Options& options,
 
 } // namespace
 
-int RunDoctor(const Options& options, const machine::Game& game)
+int RunDoctor(const Options& options, const runtime::Game& game)
 {
     const std::filesystem::path exe_dir = ExecutableDir();
     const bool portable = IsPortableMode();
@@ -113,8 +113,8 @@ int RunDoctor(const Options& options, const machine::Game& game)
         std::printf("Build ID:      %s\n", bin_info.build_id.c_str());
     }
     std::printf("Platform:      %s %s (%s build)\n", PlatformName(), ArchName(), build.build_type);
-    std::printf("SDL3 GPU:      %s\n", frontend::ProbeGpuDrivers().c_str());
-    std::printf("Audio:         %s\n", frontend::ProbeAudioDevice().c_str());
+    std::printf("SDL3 GPU:      %s\n", platform::ProbeGPUDrivers().c_str());
+    std::printf("Audio:         %s\n", platform::ProbeAudioDevice().c_str());
     std::printf("Portable mode: %s\n", portable ? "enabled (portable.txt)" : "disabled");
     std::printf("Config path:   %s\n",
                 config_name.empty() ? "(none)" : config_name.string().c_str());

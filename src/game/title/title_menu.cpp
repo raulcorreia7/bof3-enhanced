@@ -266,7 +266,7 @@ static uint32_t DecodeClutColor(u16 entry)
     return r8 | (g8 << kGreenByteShift) | (b8 << kBlueByteShift) | kOpaqueAlphaMask;
 }
 
-static void CaptureSettingsVram()
+static void CaptureSettingsVRAM()
 {
     RECT rect;
     setRECT(&rect, kChoicePageX, kChoicePageY, kNewGameSpan / kBitsPerPixel, kSettingsHeight);
@@ -399,14 +399,14 @@ static void UploadSettingsArt()
 static void CaptureAndUploadSettingsArt()
 {
     uint32_t palette[kClutColors];
-    CaptureSettingsVram();
+    CaptureSettingsVRAM();
     DecodeSettingsPalette(palette);
     ClearSettingsBuffers();
     s_settings_art_ready = CompositeSettingsArt(palette);
     UploadSettingsArt();
 }
 
-static void RestoreSettingsVram()
+static void RestoreSettingsVRAM()
 {
     if (!s_vram_uploaded)
     {
@@ -616,7 +616,7 @@ void TitleMenuDrawSettings()
 {
     if (!InChoiceMenu())
     {
-        RestoreSettingsVram();
+        RestoreSettingsVRAM();
         s_settings_art_ready = false;
         s_draw.shade = 0;
         s_draw.prev_step = 0;

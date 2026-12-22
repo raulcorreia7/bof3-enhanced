@@ -18,7 +18,7 @@
 #include <thread>
 #include <utility>
 
-namespace launcher
+namespace runtime
 {
 namespace
 {
@@ -37,47 +37,47 @@ std::int64_t NowUnix()
         .count();
 }
 
-Phase PhaseForCore(engine::UpdatePhase phase) noexcept
+Phase PhaseForCore(runtime::UpdatePhase phase) noexcept
 {
     switch (phase)
     {
-    case engine::UpdatePhase::Checking:
+    case runtime::UpdatePhase::Checking:
         return Phase::Checking;
-    case engine::UpdatePhase::Downloading:
+    case runtime::UpdatePhase::Downloading:
         return Phase::Downloading;
-    case engine::UpdatePhase::Verifying:
+    case runtime::UpdatePhase::Verifying:
         return Phase::Verifying;
-    case engine::UpdatePhase::Extracting:
+    case runtime::UpdatePhase::Extracting:
         return Phase::Extracting;
-    case engine::UpdatePhase::Applying:
-    case engine::UpdatePhase::Ready:
+    case runtime::UpdatePhase::Applying:
+    case runtime::UpdatePhase::Ready:
         return Phase::Preparing;
-    case engine::UpdatePhase::Failed:
+    case runtime::UpdatePhase::Failed:
         return Phase::Failed;
-    case engine::UpdatePhase::Idle:
+    case runtime::UpdatePhase::Idle:
         break;
     }
     return Phase::Downloading;
 }
 
-float FractionForCore(engine::UpdatePhase phase) noexcept
+float FractionForCore(runtime::UpdatePhase phase) noexcept
 {
     switch (phase)
     {
-    case engine::UpdatePhase::Checking:
+    case runtime::UpdatePhase::Checking:
         return kCheckProgress;
-    case engine::UpdatePhase::Downloading:
+    case runtime::UpdatePhase::Downloading:
         return kDownloadProgress;
-    case engine::UpdatePhase::Verifying:
+    case runtime::UpdatePhase::Verifying:
         return kVerifyProgress;
-    case engine::UpdatePhase::Extracting:
+    case runtime::UpdatePhase::Extracting:
         return kExtractProgress;
-    case engine::UpdatePhase::Applying:
+    case runtime::UpdatePhase::Applying:
         return kPrepareProgress;
-    case engine::UpdatePhase::Ready:
+    case runtime::UpdatePhase::Ready:
         return kApplyProgress;
-    case engine::UpdatePhase::Failed:
-    case engine::UpdatePhase::Idle:
+    case runtime::UpdatePhase::Failed:
+    case runtime::UpdatePhase::Idle:
         break;
     }
     return kDownloadProgress;
@@ -123,8 +123,8 @@ struct UpdateSession::Shared
     SessionSnapshot snapshot;
     bool check_busy = false;
     bool update_busy = false;
-    engine::ContentPlan content_plan;
-    engine::ResolvedContentSource content_source;
+    runtime::ContentPlan content_plan;
+    runtime::ResolvedContentSource content_source;
 
     void FailCheck(std::string plain, std::string detail)
     {
@@ -152,31 +152,32 @@ struct UpdateSession::Shared
         snapshot.technical_detail = std::move(detail);
     }
 
-    bool CheckForSelfUpdate(const Settings& settings, engine::UpdateCheck& check)
+    bool CheckForSelfUpdate(const LauncherSettings& settings, runtime::UpdateCheck& check)
     {
-        const engine::UpdateSourceConfig source_config = settings.SourceConfig();
-        engine::ResolvedUpdateSource resolved;
+        const runtime::UpdateSourceConfig source_config = settings.SourceConfig();
+        runtime::ResolvedUpdateSource resolved;
         std::string source_error;
-        if (!engine::ResolveUpdateSource(source_config, resolved, source_error))
+        if (!runtime::ResolveUpdateSource(source_config, resolved, source_error))
         {
             FailCheck("The update source settings are not valid. Check bof3.toml or play "
                       "without updating.",
                       std::move(source_error));
             return false;
         }
-        const engine::UpdateFetchFn self_fetch = engine::MakeUpdateFetcher(resolved.custom);
-        check = engine::CheckForUpdateWithSourceAndFetcher(source_config, self_fetch,
-                                                           engine::GetBuildInfo().version);
+        const runtime::UpdateFetchFn self_fetch = runtime::MakeUpdateFetcher(resolved.custom);
+        check = runtime::CheckForUpdateWithSourceAndFetcher(source_config, self_fetch,
+                                                            runtime::GetBuildInfo().version);
         return true;
     }
 
-    bool ResolveContentForCheck(const Settings& settings, const std::filesystem::path& install_dir,
+    bool ResolveContentForCheck(const LauncherSettings& settings,
+                                const std::filesystem::path& install_dir,
                                 const std::filesystem::path& data_root,
-                                engine::ResolvedContentSource& resolved_content)
+                                runtime::ResolvedContentSource& resolved_content)
     {
         std::string content_error;
-        if (!engine::ResolveContentSource(settings.ContentConfig(), install_dir, data_root,
-                                          resolved_content, content_error))
+        if (!runtime::ResolveContentSource(settings.ContentConfig(), install_dir, data_root,
+                                           resolved_content, content_error))
         {
             FailCheck("The registered content settings are not valid. Check bof3.toml or "
                       "play without updating.",
@@ -186,10 +187,11 @@ struct UpdateSession::Shared
         return true;
     }
 
-    bool BuildContentPlan(const Settings& settings, const std::filesystem::path& install_dir,
-                          const std::filesystem::path& data_root, const engine::UpdateCheck& check,
-                          const engine::ResolvedContentSource& resolved_content,
-                          engine::ContentPlan& plan, bool& content_loaded)
+    bool BuildContentPlan(const LauncherSettings& settings,
+                          const std::filesystem::path& install_dir,
+                          const std::filesystem::path& data_root, const runtime::UpdateCheck& check,
+                          const runtime::ResolvedContentSource& resolved_content,
+                          runtime::ContentPlan& plan, bool& content_loaded)
     {
         plan.ok = true;
         content_loaded = false;
@@ -198,10 +200,10 @@ struct UpdateSession::Shared
             return true;
         }
         std::string content_error;
-        engine::ContentRegistry registry;
-        const engine::UpdateFetchFn content_fetch =
-            engine::MakeUpdateFetcher(resolved_content.custom);
-        if (!engine::LoadContentRegistry(resolved_content, content_fetch, registry, content_error))
+        runtime::ContentRegistry registry;
+        const runtime::UpdateFetchFn content_fetch =
+            runtime::MakeUpdateFetcher(resolved_content.custom);
+        if (!runtime::LoadContentRegistry(resolved_content, content_fetch, registry, content_error))
         {
             if (resolved_content.local_file || check.ok)
             {
@@ -212,17 +214,17 @@ struct UpdateSession::Shared
             }
             return true;
         }
-        engine::ContentState state;
-        if (!engine::LoadContentState(data_root / engine::kContentStateFileName, state,
-                                      content_error))
+        runtime::ContentState state;
+        if (!runtime::LoadContentState(data_root / runtime::kContentStateFileName, state,
+                                       content_error))
         {
             FailCheck("The registered content state could not be read. You can keep playing "
                       "or update with the installer.",
                       std::move(content_error));
             return false;
         }
-        plan = engine::PlanContentUpdates(registry, state, install_dir, data_root, settings.channel,
-                                          resolved_content.custom);
+        plan = runtime::PlanContentUpdates(registry, state, install_dir, data_root,
+                                           settings.channel, resolved_content.custom);
         if (!plan.ok)
         {
             FailCheck("Registered content updates could not be prepared for this launcher.",
@@ -233,10 +235,10 @@ struct UpdateSession::Shared
         return true;
     }
 
-    void FinishCheck(const Settings& settings, std::int64_t now_unix,
-                     const std::filesystem::path& data_root, const engine::UpdateCheck& check,
-                     const engine::ContentPlan& plan,
-                     engine::ResolvedContentSource resolved_content, bool content_loaded)
+    void FinishCheck(const LauncherSettings& settings, std::int64_t now_unix,
+                     const std::filesystem::path& data_root, const runtime::UpdateCheck& check,
+                     const runtime::ContentPlan& plan,
+                     runtime::ResolvedContentSource resolved_content, bool content_loaded)
     {
         const bool skipped = !settings.skip_version.empty() && check.ok &&
                              settings.skip_version == check.latest_version;
@@ -245,7 +247,7 @@ struct UpdateSession::Shared
         const std::scoped_lock lock(mutex);
         check_busy = false;
         snapshot.check = check;
-        snapshot.content_summary = engine::ContentPlanSummary(plan);
+        snapshot.content_summary = runtime::ContentPlanSummary(plan);
         snapshot.content_update_count = plan.updates.size() + plan.removals.size();
         snapshot.self_update_available = self_available;
         snapshot.content_update_available = content_available;
@@ -273,7 +275,7 @@ struct UpdateSession::Shared
         }
     }
 
-    void RunCheck(const Settings& settings, const std::filesystem::path& install_dir,
+    void RunCheck(const LauncherSettings& settings, const std::filesystem::path& install_dir,
                   const std::filesystem::path& data_root)
     {
         const std::int64_t now_unix = NowUnix();
@@ -285,17 +287,17 @@ struct UpdateSession::Shared
             snapshot.technical_detail = "automatic update check skipped by frequency";
             return;
         }
-        engine::UpdateCheck check;
+        runtime::UpdateCheck check;
         if (!CheckForSelfUpdate(settings, check))
         {
             return;
         }
-        engine::ResolvedContentSource resolved_content;
+        runtime::ResolvedContentSource resolved_content;
         if (!ResolveContentForCheck(settings, install_dir, data_root, resolved_content))
         {
             return;
         }
-        engine::ContentPlan plan;
+        runtime::ContentPlan plan;
         bool content_loaded = false;
         if (!BuildContentPlan(settings, install_dir, data_root, check, resolved_content, plan,
                               content_loaded))
@@ -306,7 +308,7 @@ struct UpdateSession::Shared
                     content_loaded);
     }
 
-    void OnUpdateProgress(engine::UpdatePhase phase)
+    void OnUpdateProgress(runtime::UpdatePhase phase)
     {
         const Phase next = PhaseForCore(phase);
         if (next == Phase::Failed)
@@ -323,7 +325,7 @@ struct UpdateSession::Shared
             return;
         }
         snapshot.progress = FractionForCore(phase);
-        snapshot.indeterminate = phase == engine::UpdatePhase::Checking;
+        snapshot.indeterminate = phase == runtime::UpdatePhase::Checking;
     }
 
     struct UpdateJob
@@ -331,20 +333,20 @@ struct UpdateSession::Shared
         Shared* shared = nullptr;
         Invocation invocation;
         std::filesystem::path data_root;
-        engine::UpdateCheck check;
+        runtime::UpdateCheck check;
         bool self_update = false;
-        engine::ContentPlan content_plan;
-        engine::ResolvedContentSource content_source;
+        runtime::ContentPlan content_plan;
+        runtime::ResolvedContentSource content_source;
         bool content_requested = false;
-        engine::ContentStaged staged_content;
-        engine::UpdateStaged staged_self;
-        engine::UpdateFetchFn self_fetch;
-        engine::UpdateProgressFn progress;
-        engine::ContentTransaction transaction;
+        runtime::ContentStaged staged_content;
+        runtime::UpdateStaged staged_self;
+        runtime::UpdateFetchFn self_fetch;
+        runtime::UpdateProgressFn progress;
+        runtime::ContentTransaction transaction;
         bool transaction_applied = false;
         std::filesystem::path state_file;
         std::filesystem::path backup_dir;
-        engine::UpdateDirectories layout;
+        runtime::UpdateDirectories layout;
 
         void Fail(std::string plain, std::string detail) const
         {
@@ -390,15 +392,15 @@ struct UpdateSession::Shared
             {
                 return true;
             }
-            engine::ResolvedUpdateSource resolved;
+            runtime::ResolvedUpdateSource resolved;
             std::string source_error;
-            if (!engine::ResolveUpdateSource(invocation.settings.SourceConfig(), resolved,
-                                             source_error))
+            if (!runtime::ResolveUpdateSource(invocation.settings.SourceConfig(), resolved,
+                                              source_error))
             {
                 Fail("The update source settings are not valid.", std::move(source_error));
                 return false;
             }
-            self_fetch = engine::MakeUpdateFetcher(resolved.custom);
+            self_fetch = runtime::MakeUpdateFetcher(resolved.custom);
             return true;
         }
 
@@ -408,10 +410,10 @@ struct UpdateSession::Shared
             {
                 return true;
             }
-            const engine::UpdateFetchFn content_fetch =
-                engine::MakeUpdateFetcher(content_source.custom);
+            const runtime::UpdateFetchFn content_fetch =
+                runtime::MakeUpdateFetcher(content_source.custom);
             staged_content =
-                engine::StageContentUpdates(content_plan, temp_root, content_fetch, progress);
+                runtime::StageContentUpdates(content_plan, temp_root, content_fetch, progress);
             if (staged_content.ok)
             {
                 return true;
@@ -430,7 +432,7 @@ struct UpdateSession::Shared
             {
                 return true;
             }
-            staged_self = engine::StageUpdate(check, temp_root, self_fetch, progress);
+            staged_self = runtime::StageUpdate(check, temp_root, self_fetch, progress);
             if (staged_self.ok)
             {
                 return true;
@@ -520,7 +522,7 @@ struct UpdateSession::Shared
 
         bool PrepareSelfPayload()
         {
-            const engine::UpdateApplyResult prepared = engine::PrepareStagedUpdate(
+            const runtime::UpdateApplyResult prepared = runtime::PrepareStagedUpdate(
                 layout.install_dir, staged_self.payload_dir, layout.staging_dir, layout.backup_dir);
             if (!staged_self.work_dir.empty())
             {
@@ -562,7 +564,7 @@ struct UpdateSession::Shared
         {
 #if CORE_PLATFORM_WINDOWS
             std::string schedule_error;
-            if (!frontend::ScheduleSelfUpdate(layout.install_dir, layout.staging_dir,
+            if (!platform::ScheduleSelfUpdate(layout.install_dir, layout.staging_dir,
                                               layout.backup_dir, invocation.game_executable,
                                               invocation.launcher_executable, {}, data_root,
                                               invocation.game_args, &schedule_error))
@@ -584,7 +586,7 @@ struct UpdateSession::Shared
                 (void)EnterPhase(shared->snapshot.phase, Phase::Launching);
             }
 #else
-            const engine::UpdateApplyResult applied = engine::CommitPreparedUpdate(
+            const runtime::UpdateApplyResult applied = runtime::CommitPreparedUpdate(
                 layout.install_dir, layout.staging_dir, layout.backup_dir);
             if (!applied.ok)
             {
@@ -598,7 +600,7 @@ struct UpdateSession::Shared
             }
             FinishContentTransaction();
             CleanupWork();
-            frontend::CleanupStaleUpdateTemps(data_root);
+            platform::CleanupStaleUpdateTemps(data_root);
             {
                 const std::scoped_lock lock(shared->mutex);
                 shared->update_busy = false;
@@ -620,7 +622,7 @@ struct UpdateSession::Shared
             }
             FinishContentTransaction();
             CleanupWork();
-            frontend::CleanupStaleUpdateTemps(data_root);
+            platform::CleanupStaleUpdateTemps(data_root);
             {
                 const std::scoped_lock lock(shared->mutex);
                 shared->update_busy = false;
@@ -655,8 +657,8 @@ struct UpdateSession::Shared
             {
                 return;
             }
-            layout = engine::ResolveUpdateDirectories(invocation.install_dir);
-            state_file = data_root / engine::kContentStateFileName;
+            layout = runtime::ResolveUpdateDirectories(invocation.install_dir);
+            state_file = data_root / runtime::kContentStateFileName;
             backup_dir = staged_content.work_dir.empty() ? std::filesystem::path{}
                                                          : staged_content.work_dir / "backup";
             if (self_update)
@@ -669,10 +671,10 @@ struct UpdateSession::Shared
 
         void Run()
         {
-            frontend::CleanupStaleUpdateTemps(data_root);
+            platform::CleanupStaleUpdateTemps(data_root);
             std::string temp_error;
             const std::filesystem::path temp_root =
-                frontend::ResolveWritableUpdateTempRoot(data_root, &temp_error);
+                platform::ResolveWritableUpdateTempRoot(data_root, &temp_error);
             if (temp_root.empty())
             {
                 Fail("No writable folder is available for the update. You can keep playing and "
@@ -685,7 +687,7 @@ struct UpdateSession::Shared
             {
                 return;
             }
-            progress = [shared = shared](engine::UpdatePhase phase)
+            progress = [shared = shared](runtime::UpdatePhase phase)
             { shared->OnUpdateProgress(phase); };
             if (!StageContent(temp_root) || !StageSelf(temp_root))
             {
@@ -725,7 +727,7 @@ void UpdateSession::StartCheck()
 void UpdateSession::SpawnCheck()
 {
     const auto shared = m_shared;
-    const Settings settings = m_invocation.settings;
+    const LauncherSettings settings = m_invocation.settings;
     const std::filesystem::path install_dir = m_invocation.install_dir;
     const std::filesystem::path data_root = m_invocation.settings_file.parent_path();
     std::thread([shared, settings, install_dir, data_root]()
@@ -735,9 +737,9 @@ void UpdateSession::SpawnCheck()
 
 void UpdateSession::StartUpdate()
 {
-    engine::UpdateCheck check;
-    engine::ContentPlan plan;
-    engine::ResolvedContentSource content_source;
+    runtime::UpdateCheck check;
+    runtime::ContentPlan plan;
+    runtime::ResolvedContentSource content_source;
     bool self_update = false;
     {
         const std::scoped_lock lock(m_shared->mutex);
@@ -767,9 +769,9 @@ void UpdateSession::StartUpdate()
     SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source));
 }
 
-void UpdateSession::SpawnUpdate(engine::UpdateCheck check, bool self_update,
-                                engine::ContentPlan content_plan,
-                                engine::ResolvedContentSource content_source)
+void UpdateSession::SpawnUpdate(runtime::UpdateCheck check, bool self_update,
+                                runtime::ContentPlan content_plan,
+                                runtime::ResolvedContentSource content_source)
 {
     const auto shared = m_shared;
     Invocation invocation = m_invocation;
@@ -795,8 +797,8 @@ void UpdateSession::SpawnUpdate(engine::UpdateCheck check, bool self_update,
 void UpdateSession::Retry()
 {
     SessionSnapshot snapshot;
-    engine::ContentPlan plan;
-    engine::ResolvedContentSource content_source;
+    runtime::ContentPlan plan;
+    runtime::ResolvedContentSource content_source;
     {
         const std::scoped_lock lock(m_shared->mutex);
         snapshot = m_shared->snapshot;

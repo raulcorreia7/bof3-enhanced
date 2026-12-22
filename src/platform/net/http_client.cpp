@@ -12,7 +12,7 @@ namespace
 {
 constexpr std::string_view kHttpsPrefix = "https://";
 constexpr std::string_view kGithubHost = "github.com";
-constexpr std::string_view kGithubApiHost = "api.github.com";
+constexpr std::string_view kGithubAPIHost = "api.github.com";
 constexpr std::string_view kGithubOwnerPrefix = "/raulcorreia7/";
 constexpr std::array<std::string_view, 4> kReleaseRepos = {
     "bof3-mods",
@@ -93,7 +93,7 @@ constexpr std::array<std::string_view, 3> kRedirectHosts = {
     {
         return IsAllowedRepoPath(path, "/releases/", false);
     }
-    if (host == kGithubApiHost)
+    if (host == kGithubAPIHost)
     {
         constexpr std::string_view kReposPrefix = "/repos";
         if (!path.starts_with(kReposPrefix))
@@ -117,13 +117,13 @@ constexpr std::array<std::string_view, 3> kRedirectHosts = {
 
 namespace
 {
-struct ParsedHttpsUrl
+struct ParsedHttpsURL
 {
     std::string_view authority;
     std::string_view path;
 };
 
-[[nodiscard]] std::optional<ParsedHttpsUrl> ParseHttpsUrl(std::string_view url) noexcept
+[[nodiscard]] std::optional<ParsedHttpsURL> ParseHttpsURL(std::string_view url) noexcept
 {
     if (!url.starts_with(kHttpsPrefix) || HasForbiddenChars(url))
     {
@@ -144,31 +144,31 @@ struct ParsedHttpsUrl
     {
         return std::nullopt;
     }
-    return ParsedHttpsUrl{.authority = authority, .path = path_only};
+    return ParsedHttpsURL{.authority = authority, .path = path_only};
 }
 }
 
-bool IsAllowedReleaseUrl(std::string_view url) noexcept
+bool IsAllowedReleaseURL(std::string_view url) noexcept
 {
-    const auto parsed = ParseHttpsUrl(url);
+    const auto parsed = ParseHttpsURL(url);
     return parsed && IsAllowedHostAndPath(parsed->authority, parsed->path);
 }
 
-bool IsAllowedUserSourceUrl(std::string_view url) noexcept
+bool IsAllowedUserSourceURL(std::string_view url) noexcept
 {
-    const auto parsed = ParseHttpsUrl(url);
+    const auto parsed = ParseHttpsURL(url);
     return parsed && parsed->path.starts_with('/');
 }
 
-bool IsAllowedUrl(std::string_view url, UrlPolicy policy) noexcept
+bool IsAllowedURL(std::string_view url, URLPolicy policy) noexcept
 {
-    return policy == UrlPolicy::UserConfigured ? IsAllowedUserSourceUrl(url)
-                                               : IsAllowedReleaseUrl(url);
+    return policy == URLPolicy::UserConfigured ? IsAllowedUserSourceURL(url)
+                                               : IsAllowedReleaseURL(url);
 }
 
-bool IsAllowedModStoreUrl(std::string_view url) noexcept
+bool IsAllowedModStoreURL(std::string_view url) noexcept
 {
-    return IsAllowedReleaseUrl(url);
+    return IsAllowedReleaseURL(url);
 }
 
 }

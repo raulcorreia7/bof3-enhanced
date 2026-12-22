@@ -9,15 +9,15 @@
 #include <span>
 #include <utility>
 
-namespace engine::settings_detail
+namespace runtime::detail
 {
 namespace
 {
 
-int NormalizeHudOpacity(std::int64_t raw)
+int NormalizeHUDOpacity(std::int64_t raw)
 {
-    constexpr std::int64_t kMaxHudOpacity = 100;
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHudOpacity));
+    constexpr std::int64_t kMaxHUDOpacity = 100;
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHUDOpacity));
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
@@ -70,7 +70,7 @@ constexpr std::array<ChoiceOption, 5> kGradeChoices = {{
     {"pastel", "Pastel", 4},
 }};
 
-constexpr std::array<ChoiceOption, 3> kUiFontChoices = {{
+constexpr std::array<ChoiceOption, 3> kUIFontChoices = {{
     {"game", "Game (Disc + BOF3 Pixel)", 0},
     {"pixel", "BOF3 Pixel", 1},
     {"modern", "Modern (Inter)", 2},
@@ -234,7 +234,7 @@ constexpr std::array<ChoiceOption, 4> kDitherChoices = {{
     {"deband", "Deband", 3},
 }};
 
-constexpr std::array<ChoiceOption, 4> kHudCornerChoices = {{
+constexpr std::array<ChoiceOption, 4> kHUDCornerChoices = {{
     {"top_left", "Top Left", 0},
     {"top_right", "Top Right", 1},
     {"bottom_left", "Bottom Left", 2},
@@ -679,14 +679,14 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "HUD Opacity",
         .apply_mode = ApplyMode::Immediate,
         .help = "HUD background opacity percent",
-        .default_int = kDefaultHudOpacity,
+        .default_int = kDefaultHUDOpacity,
         .int_min = 0,
         .int_max = 100,
         .int_step = 5,
         .unit = "%",
         .get_int = &GetIntField<&Settings::hud_opacity>,
         .set_int = &SetIntField<&Settings::hud_opacity>,
-        .normalize_int = &NormalizeHudOpacity,
+        .normalize_int = &NormalizeHUDOpacity,
     },
     {
         .id = "video.hud_corner",
@@ -699,7 +699,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .help = "Corner for the performance HUD",
         .default_int = 0,
-        .choices = kHudCornerChoices,
+        .choices = kHUDCornerChoices,
         .get_int = &GetIntField<&Settings::hud_corner>,
         .set_int = &SetIntField<&Settings::hud_corner>,
     },
@@ -777,7 +777,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
                 "BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern "
                 "uses Inter)",
         .default_int = 0,
-        .choices = kUiFontChoices,
+        .choices = kUIFontChoices,
         .get_int = &GetIntField<&Settings::ui_font>,
         .set_int = &SetIntField<&Settings::ui_font>,
     },

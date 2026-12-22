@@ -23,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::test
+namespace runtime::test
 {
 namespace
 {
@@ -50,7 +50,7 @@ std::vector<std::uint8_t> BuildSampleCard()
     core::WriteLe32(block.data() + kZennyOffset, kInitialZenny);
     block[kLevelOffset] = kInitialLevel;
     core::WriteLe32(block.data() + kExpOffset, kInitialExp);
-    game::UpdateSaveChecksum(block);
+    bof3::UpdateSaveChecksum(block);
     return card;
 }
 
@@ -69,7 +69,7 @@ struct RoundTripSpec
     const char* out_mcr_name;
     int export_slot;
     int import_slot;
-    machine::SaveFormat format;
+    runtime::SaveFormat format;
     std::string_view find_zenny;
     std::string_view replace_zenny;
     std::string_view find_level;
@@ -84,7 +84,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
     const fs::path exported = dir / spec.exported_name;
     const fs::path out_mcr = dir / spec.out_mcr_name;
 
-    const auto& codec = game::SaveSlotCodec();
+    const auto& codec = bof3::SaveSlotCodec();
     std::string err;
     CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
     CHECK(ExportMcrSlot(codec, mcr, exported, spec.export_slot, spec.format, err));
@@ -125,7 +125,7 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
             CHECK(block[kLevelOffset] == kEditedLevel);
             CHECK(core::ReadLe32(block.data() + kExpOffset) == kInitialExp);
         }
-        CHECK(game::VerifySaveChecksum(block));
+        CHECK(bof3::VerifySaveChecksum(block));
     }
     fs::remove_all(dir);
 }
@@ -139,7 +139,7 @@ TEST_CASE("save_cli: format round trips")
             .out_mcr_name = "card1_out.mcr",
             .export_slot = 0,
             .import_slot = 2,
-            .format = machine::SaveFormat::Toml,
+            .format = runtime::SaveFormat::TOML,
             .find_zenny = "zenny = 12345",
             .replace_zenny = "zenny = 999999",
             .find_level = "level = 7",
@@ -152,7 +152,7 @@ TEST_CASE("save_cli: format round trips")
             .out_mcr_name = "card1_json.mcr",
             .export_slot = 2,
             .import_slot = 1,
-            .format = machine::SaveFormat::Json,
+            .format = runtime::SaveFormat::JSON,
             .find_zenny = "\"zenny\": 12345",
             .replace_zenny = "\"zenny\": 999999",
             .find_level = "",
@@ -168,22 +168,22 @@ TEST_CASE("save_cli: format round trips")
 
 TEST_CASE("save_cli: codec and multi-block hardening")
 {
-    const auto& codec = game::SaveSlotCodec();
+    const auto& codec = bof3::SaveSlotCodec();
     std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
     int slot = 1;
     std::string filename;
     std::string err;
-    CHECK(codec.ImportBlock("slot = 1\nfilename = \"TEST\"\n", machine::SaveFormat::Toml, block,
+    CHECK(codec.ImportBlock("slot = 1\nfilename = \"TEST\"\n", runtime::SaveFormat::TOML, block,
                             slot, filename, err));
-    CHECK(codec.ImportBlock("{\"slot\": 1, \"filename\": \"TEST\"}", machine::SaveFormat::Json,
+    CHECK(codec.ImportBlock("{\"slot\": 1, \"filename\": \"TEST\"}", runtime::SaveFormat::JSON,
                             block, slot, filename, err));
 
     const std::string escaped_json =
-        codec.ExportBlock(block, 1, R"(BASLUS-"QUOTED"\01)", machine::SaveFormat::Json);
+        codec.ExportBlock(block, 1, R"(BASLUS-"QUOTED"\01)", runtime::SaveFormat::JSON);
     std::vector<std::uint8_t> decoded(psx::kMemCardBlockSize, 0U);
     int dec_slot = 0;
     std::string dec_name;
-    CHECK(codec.ImportBlock(escaped_json, machine::SaveFormat::Json, decoded, dec_slot, dec_name,
+    CHECK(codec.ImportBlock(escaped_json, runtime::SaveFormat::JSON, decoded, dec_slot, dec_name,
                             err));
     CHECK(dec_name == "BASLUS-\"QUOTED\"\\01");
 
@@ -191,7 +191,7 @@ TEST_CASE("save_cli: codec and multi-block hardening")
     const fs::path mcr = dir / "multi.mcr";
     const fs::path exported = dir / "slot2.toml";
     CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
-    CHECK(ExportMcrSlot(codec, mcr, exported, 2, machine::SaveFormat::Toml, err));
+    CHECK(ExportMcrSlot(codec, mcr, exported, 2, runtime::SaveFormat::TOML, err));
 
     psx::ConfigureMemCards(dir);
     std::vector<std::uint8_t> multi_card;
@@ -209,27 +209,27 @@ TEST_CASE("save_cli: codec and multi-block hardening")
     cont[127] = psx::MemCardFrameChecksum(cont);
     std::ranges::copy(cont, multi_card.begin() + (2 * psx::kMemCardFrameSize));
     CHECK(core::WriteFileAtomic(mcr, multi_card, &err));
-    CHECK(!ImportMcrSlot(codec, mcr, exported, 1, machine::SaveFormat::Toml, err));
-    CHECK(!ImportMcrSlot(codec, mcr, exported, 2, machine::SaveFormat::Toml, err));
+    CHECK(!ImportMcrSlot(codec, mcr, exported, 1, runtime::SaveFormat::TOML, err));
+    CHECK(!ImportMcrSlot(codec, mcr, exported, 2, runtime::SaveFormat::TOML, err));
     psx::ConfigureMemCards({});
     fs::remove_all(dir);
 }
 
 TEST_CASE("save_cli: codec bounds and lz4")
 {
-    const auto& codec = game::SaveSlotCodec();
+    const auto& codec = bof3::SaveSlotCodec();
     std::vector<std::uint8_t> short_block(16U, 0U);
     int slot = 1;
     std::string filename;
     std::string err;
-    CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\n", machine::SaveFormat::Toml,
+    CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\n", runtime::SaveFormat::TOML,
                              short_block, slot, filename, err));
 
     std::vector<std::uint8_t> block(psx::kMemCardBlockSize, 0U);
     CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\nlevel = 300\n",
-                             machine::SaveFormat::Toml, block, slot, filename, err));
+                             runtime::SaveFormat::TOML, block, slot, filename, err));
     CHECK(!codec.ImportBlock("slot = 1\nfilename = \"TEST\"\nzenny = -1\n",
-                             machine::SaveFormat::Toml, block, slot, filename, err));
+                             runtime::SaveFormat::TOML, block, slot, filename, err));
 
     Options bad_slot_opts;
     bad_slot_opts.save_mcr = "card1.mcr";

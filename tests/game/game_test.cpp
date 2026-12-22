@@ -40,24 +40,24 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace game
+namespace bof3
 {
-std::span<const machine::ProgramImage> NativeProgramImages()
-{
-    return {};
-}
-
-std::span<const machine::StateRegion> NativeStateRegions()
+std::span<const runtime::ProgramImage> NativeProgramImages()
 {
     return {};
 }
 
-std::span<const machine::StatePointerSpan> NativePointerSpans()
+std::span<const runtime::StateRegion> NativeStateRegions()
 {
     return {};
 }
 
-machine::OverlayRegistry::SlotHooks NativeSlotHooks()
+std::span<const runtime::StatePointerSpan> NativePointerSpans()
+{
+    return {};
+}
+
+runtime::OverlayRegistry::SlotHooks NativeSlotHooks()
 {
     return {};
 }
@@ -126,8 +126,8 @@ void CheckRetailArchive(psx::IDiscSource& disc)
     {
         return;
     }
-    std::vector<game::EmiTocEntry> entries;
-    CHECK(game::ParseEmiToc(*bytes, entries));
+    std::vector<bof3::EmiTocEntry> entries;
+    CHECK(bof3::ParseEmiToc(*bytes, entries));
     std::array<std::uint8_t, psx::kRawSectorSize> raw{};
     std::array<std::uint8_t, psx::kRawSectorSize> scratch{};
     for (std::uint32_t i = 0; i < file->size / psx::kSectorSize; ++i)
@@ -150,8 +150,8 @@ void CheckRealDiscSkin(const char* disc_env)
         return;
     }
     CheckRetailArchive(*disc);
-    machine::BakedUISkin real_skin;
-    CHECK(game::UISkinProvider().Bake(*disc, real_skin));
+    runtime::BakedUISkin real_skin;
+    CHECK(bof3::UISkinProvider().Bake(*disc, real_skin));
     CHECK(real_skin.Valid());
     CHECK(real_skin.window_frame.Valid());
     CHECK(real_skin.scrollbar_thumb.Valid());
@@ -159,12 +159,12 @@ void CheckRealDiscSkin(const char* disc_env)
     CHECK(real_skin.icons8[0].Valid());
     CHECK(real_skin.icons16[0].Valid());
     CHECK(real_skin.font_symbols[0].Valid());
-    CHECK(real_skin.font_ascii[static_cast<std::size_t>('(') - machine::kSkinAsciiStart].ink_w >
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>('(') - runtime::kSkinAsciiStart].ink_w >
           0U);
-    CHECK(real_skin.font_ascii[static_cast<std::size_t>(':') - machine::kSkinAsciiStart].ink_w >
+    CHECK(real_skin.font_ascii[static_cast<std::size_t>(':') - runtime::kSkinAsciiStart].ink_w >
           0U);
     CHECK(real_skin.SfxBytes() > 0U);
-    for (const machine::SkinSfxClip& clip : real_skin.sfx)
+    for (const runtime::SkinSfxClip& clip : real_skin.sfx)
     {
         CHECK(clip.Valid());
     }
@@ -179,7 +179,7 @@ void TestSequenceAsset(std::vector<std::uint8_t> seq, std::uint32_t offset, std:
     std::uint32_t size = 0;
     seq[type_offset] = 10;
     std::memcpy(seq.data() + offset, "pQES", 4);
-    CHECK(game::ResolveEmiAsset("BIN/TEST.EMI", 3, seq, offset, size));
+    CHECK(bof3::ResolveEmiAsset("BIN/TEST.EMI", 3, seq, offset, size));
     std::array<std::uint8_t, 6U + (4U * 17U)> original{};
     std::memcpy(original.data(), "pQES", 4);
     for (std::uint8_t i = 0; i < 4; i++)
@@ -195,15 +195,15 @@ void TestSequenceAsset(std::vector<std::uint8_t> seq, std::uint32_t offset, std:
     auto edit = original;
     edit[10] = 8;
     edit[61] = 9;
-    CHECK(game::ValidateEmiAsset(original, edit));
+    CHECK(bof3::ValidateEmiAsset(original, edit));
     edit[10] = 0;
-    CHECK(!game::ValidateEmiAsset(original, edit));
+    CHECK(!bof3::ValidateEmiAsset(original, edit));
     edit[10] = 8;
     edit.back() = 1;
-    CHECK(!game::ValidateEmiAsset(original, edit));
-    CHECK(!game::ValidateEmiAsset(original, std::span(original).first(7)));
+    CHECK(!bof3::ValidateEmiAsset(original, edit));
+    CHECK(!bof3::ValidateEmiAsset(original, std::span(original).first(7)));
     original[18] = 255;
-    CHECK(!game::ValidateEmiAsset(original, original));
+    CHECK(!bof3::ValidateEmiAsset(original, original));
 }
 
 void TestEmiAssets()
@@ -212,12 +212,12 @@ void TestEmiAssets()
     std::uint32_t offset = 0;
     std::uint32_t size = 0;
     const auto resolve = [&](std::size_t slot)
-    { return game::ResolveEmiAsset("BIN/TEST.EMI", slot, emi, offset, size); };
+    { return bof3::ResolveEmiAsset("BIN/TEST.EMI", slot, emi, offset, size); };
     CHECK(resolve(0) && offset == psx::kSectorSize);
     const auto second = offset + size;
     CHECK(resolve(1) && offset == second);
     CHECK(!resolve(2) && !resolve(4));
-    CHECK(!game::ResolveEmiAsset("BIN/TEST.STR", 0, emi, offset, size));
+    CHECK(!bof3::ResolveEmiAsset("BIN/TEST.STR", 0, emi, offset, size));
 
     constexpr std::size_t kRowBytes = 16;
     constexpr std::size_t kType = 12;
@@ -237,7 +237,7 @@ void TestEmiAssets()
     // Variable-sized VEMI synthesis: grow entry 0 past one sector and replace a non-VRAM entry.
     const std::vector<std::uint8_t> grown_entry0(psx::kSectorSize + 128U, 0x5AU);
     const std::vector<std::uint8_t> patched_entry2(64U, 0xA5U);
-    const std::array<game::EmiEntryReplacement, 2> overrides = {
+    const std::array<bof3::EmiEntryReplacement, 2> overrides = {
         {
             {.entry = 0U, .bytes = grown_entry0},
             {.entry = 2U, .bytes = patched_entry2},
@@ -245,10 +245,10 @@ void TestEmiAssets()
     };
     std::vector<std::uint8_t> vemi;
     std::string vemi_error;
-    CHECK(game::BuildVirtualEmi(emi, overrides, vemi, vemi_error));
+    CHECK(bof3::BuildVirtualEmi(emi, overrides, vemi, vemi_error));
     CHECK(vemi_error.empty());
-    std::vector<game::EmiTocEntry> vemi_toc;
-    CHECK(game::ParseEmiToc(vemi, vemi_toc));
+    std::vector<bof3::EmiTocEntry> vemi_toc;
+    CHECK(bof3::ParseEmiToc(vemi, vemi_toc));
     CHECK(vemi_toc.size() == 4U);
     CHECK(vemi_toc[0].size == grown_entry0.size());
     CHECK(vemi_toc[0].data_offset == psx::kSectorSize);
@@ -264,18 +264,18 @@ void TestEmiRanges()
     constexpr std::size_t kLastEntrySize = 512U;
     const auto truncated =
         std::span(emi).first(emi.size() - psx::kSectorSize + kLastEntrySize - 1U);
-    std::vector<game::EmiTocEntry> entries;
-    CHECK(game::ParseEmiToc(emi, entries));
-    CHECK(!game::ParseEmiToc(truncated, entries) && entries.empty());
+    std::vector<bof3::EmiTocEntry> entries;
+    CHECK(bof3::ParseEmiToc(emi, entries));
+    CHECK(!bof3::ParseEmiToc(truncated, entries) && entries.empty());
 
     constexpr std::size_t kFirstSize = 16U;
     constexpr std::uint32_t kNextSector = 3U;
     core::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize, psx::kSectorSize + 1U);
-    CHECK(game::ParseEmiToc(emi, entries));
+    CHECK(bof3::ParseEmiToc(emi, entries));
     CHECK(entries.size() > 1U && entries[1].data_offset == kNextSector * psx::kSectorSize);
     core::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize,
                                          std::numeric_limits<std::uint32_t>::max());
-    CHECK(!game::ParseEmiToc(emi, entries) && entries.empty());
+    CHECK(!bof3::ParseEmiToc(emi, entries) && entries.empty());
 }
 
 void TestFieldCameraSampling()
@@ -354,13 +354,13 @@ void TestFontCorners()
     core::WriteLe16(emi.data() + kPalette, 0U);
     emi[kFirstDigit] = 0x01;
     emi[kFirstDigit + 64U] = 0x10;
-    machine::BakedUISkin skin;
-    if (!game::BakeFirstEmiSkin(emi, skin))
+    runtime::BakedUISkin skin;
+    if (!bof3::BakeFirstEmiSkin(emi, skin))
     {
         CHECK(false);
         return;
     }
-    const auto& digit = skin.font_ascii[static_cast<std::size_t>('0') - machine::kSkinAsciiStart];
+    const auto& digit = skin.font_ascii[static_cast<std::size_t>('0') - runtime::kSkinAsciiStart];
     const auto x = static_cast<int>(digit.uv.u0 * static_cast<float>(skin.width));
     const auto y = static_cast<int>(digit.uv.v0 * static_cast<float>(skin.height));
     const auto alpha = [&](int dx, int dy)
@@ -377,24 +377,24 @@ void TestFontCorners()
     CHECK(alpha(3, 3) > 0U);
 }
 
-void TestSkinValidationGuards(const machine::BakedUISkin& skin)
+void TestSkinValidationGuards(const runtime::BakedUISkin& skin)
 {
-    CHECK(!machine::CheckedSkinRgbaBytes(0, 64).has_value());
-    CHECK(!machine::CheckedSkinRgbaBytes(64, -1).has_value());
-    CHECK(machine::CheckedSkinRgbaBytes(64, 64) == 64U * 64U * 4U);
-    machine::BakedUISkin huge_dims = skin;
+    CHECK(!runtime::CheckedSkinRgbaBytes(0, 64).has_value());
+    CHECK(!runtime::CheckedSkinRgbaBytes(64, -1).has_value());
+    CHECK(runtime::CheckedSkinRgbaBytes(64, 64) == 64U * 64U * 4U);
+    runtime::BakedUISkin huge_dims = skin;
     huge_dims.width = std::numeric_limits<int>::max();
     huge_dims.height = std::numeric_limits<int>::max();
     CHECK(!huge_dims.Valid());
-    machine::BakedUISkin bad_rgba = skin;
+    runtime::BakedUISkin bad_rgba = skin;
     bad_rgba.rgba.pop_back();
     CHECK(!bad_rgba.Valid());
     bad_rgba.rgba.push_back(0U);
     bad_rgba.rgba.push_back(0U);
     CHECK(!bad_rgba.Valid());
-    const machine::SkinUvRect good_uv{0.0F, 0.0F, 0.5F, 0.5F, 8, 8};
+    const runtime::SkinUvRect good_uv{0.0F, 0.0F, 0.5F, 0.5F, 8, 8};
     CHECK(good_uv.Valid());
-    machine::SkinUvRect bad_uv = good_uv;
+    runtime::SkinUvRect bad_uv = good_uv;
     bad_uv.u0 = std::numeric_limits<float>::quiet_NaN();
     CHECK(!bad_uv.Valid());
     bad_uv = good_uv;
@@ -407,7 +407,7 @@ void TestSkinValidationGuards(const machine::BakedUISkin& skin)
     bad_uv = good_uv;
     bad_uv.v1 = 1.25F;
     CHECK(!bad_uv.Valid());
-    machine::SkinNineSlice bad_ns = skin.frame;
+    runtime::SkinNineSlice bad_ns = skin.frame;
     bad_ns.inner_u0 = bad_ns.inner_u1 + 0.01F;
     CHECK(!bad_ns.Valid());
     bad_ns = skin.frame;
@@ -420,11 +420,11 @@ void TestEmiSkinBaker()
     TestEmiRanges();
     TestEmiAssets();
     const std::vector<std::uint8_t> emi = MakeSyntheticFirstEmi();
-    std::vector<game::EmiTocEntry> entries;
-    CHECK(game::ParseEmiToc(emi, entries));
+    std::vector<bof3::EmiTocEntry> entries;
+    CHECK(bof3::ParseEmiToc(emi, entries));
     CHECK(entries.size() == 4U);
-    machine::BakedUISkin skin;
-    CHECK(game::BakeFirstEmiSkin(emi, skin));
+    runtime::BakedUISkin skin;
+    CHECK(bof3::BakeFirstEmiSkin(emi, skin));
     CHECK(skin.Valid());
     CHECK(skin.panel_tile.Valid());
     CHECK(skin.cursor.Valid());
@@ -443,16 +443,16 @@ void TestEmiSkinBaker()
         CHECK(glyph.uv.u0 >= 0.0F && glyph.uv.u1 <= 1.0F);
         CHECK(glyph.uv.v0 >= 0.0F && glyph.uv.v1 <= 1.0F);
     }
-    CHECK(!skin.font_ascii[static_cast<std::size_t>('~') - machine::kSkinAsciiStart].Valid());
+    CHECK(!skin.font_ascii[static_cast<std::size_t>('~') - runtime::kSkinAsciiStart].Valid());
     std::vector<std::uint8_t> bad = emi;
     CHECK(bad.size() > 8U);
     if (bad.size() > 8U)
     {
         bad[8] = 'X';
-        machine::BakedUISkin bad_skin;
-        CHECK(!game::BakeFirstEmiSkin(bad, bad_skin));
-        machine::BakedUISkin fallback;
-        CHECK(game::BakeUISkin(emi, bad, fallback));
+        runtime::BakedUISkin bad_skin;
+        CHECK(!bof3::BakeFirstEmiSkin(bad, bad_skin));
+        runtime::BakedUISkin fallback;
+        CHECK(bof3::BakeUISkin(emi, bad, fallback));
         CHECK(fallback.rgba == skin.rgba);
         CHECK(!fallback.window_frame.Valid());
     }
@@ -467,13 +467,13 @@ void TestAppendedResidentState()
     std::array<std::uint8_t, 4> native{};
     std::array<std::uint8_t, 2> first{};
     std::array<std::uint8_t, 8> second{};
-    const std::array<machine::StateRegion, 1> base = {{{.ptr = native.data(), .size = 4U}}};
-    machine::Game game{};
+    const std::array<runtime::StateRegion, 1> base = {{{.ptr = native.data(), .size = 4U}}};
+    runtime::Game game{};
     game.resident_state = base;
-    const machine::StateRegion one{.ptr = first.data(), .size = first.size()};
-    game::AppendResidentState(game, {&one, 1U});
-    const machine::StateRegion two{.ptr = second.data(), .size = second.size()};
-    game::AppendResidentState(game, {&two, 1U});
+    const runtime::StateRegion one{.ptr = first.data(), .size = first.size()};
+    bof3::AppendResidentState(game, {&one, 1U});
+    const runtime::StateRegion two{.ptr = second.data(), .size = second.size()};
+    bof3::AppendResidentState(game, {&two, 1U});
     CHECK(game.resident_state.size() == 3U);
     if (game.resident_state.size() == 3U)
     {

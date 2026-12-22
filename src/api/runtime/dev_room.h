@@ -8,7 +8,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 
 inline constexpr std::size_t kDevRoomNameMax = 48;
@@ -16,8 +16,8 @@ inline constexpr int kDevRoomFormationCount = 8;
 inline constexpr int kDevRoomNameChars = 16;
 inline constexpr int kDevRoomMasterSkillCount = 6;
 
-inline constexpr int kDevRoomGrandHallId = 0;
-inline constexpr int kDevRoomCustomIdBase = 100;
+inline constexpr int kDevRoomGrandHallID = 0;
+inline constexpr int kDevRoomCustomIDBase = 100;
 inline constexpr std::uint32_t kDevRoomDefaultAccentRgba = 0x52B5D9FFU;
 inline constexpr std::uint32_t kDevRoomDefaultTileSwatch = 0x0F800000U;
 
@@ -135,7 +135,7 @@ struct DevRoomCustomRoom
 struct DevRoomCustomStation
 {
     const char* id = nullptr;
-    int room_id = kDevRoomGrandHallId;
+    int room_id = kDevRoomGrandHallID;
     int x = -1;
     int y = -1;
     int workbench_room = 0;
@@ -361,10 +361,10 @@ struct DevRoomDiagnostics
     char disc_text[kDevRoomNameMax];
 };
 
-inline constexpr int kDevRoomMaxHudStations = 24;
-inline constexpr int kDevRoomMaxHudDoorways = 12;
+inline constexpr int kDevRoomMaxHUDStations = 24;
+inline constexpr int kDevRoomMaxHUDDoorways = 12;
 
-struct DevRoomHudStation
+struct DevRoomHUDStation
 {
     int x = 0;
     int y = 0;
@@ -374,18 +374,18 @@ struct DevRoomHudStation
     char detail[kDevRoomNameMax]{};
 };
 
-struct DevRoomHudDoorway
+struct DevRoomHUDDoorway
 {
     int x = 0;
     int y = 0;
-    int target_room_id = kDevRoomGrandHallId;
+    int target_room_id = kDevRoomGrandHallID;
     std::uint32_t accent_rgba = 0U;
     bool is_return = false;
     bool is_retail_preview = false;
     char label[kDevRoomNameMax]{};
 };
 
-struct DevRoomHudSnapshot
+struct DevRoomHUDSnapshot
 {
     bool in_dev_room = false;
     int player_x = 0;
@@ -399,9 +399,9 @@ struct DevRoomHudSnapshot
     int return_pad_x = 0;
     int return_pad_y = 0;
     int station_count = 0;
-    DevRoomHudStation stations[kDevRoomMaxHudStations]{};
+    DevRoomHUDStation stations[kDevRoomMaxHUDStations]{};
     DevRoomPhase phase = DevRoomPhase::Inactive;
-    int active_room_id = kDevRoomGrandHallId;
+    int active_room_id = kDevRoomGrandHallID;
     int return_wing = -1;
     char room_name[kDevRoomNameMax]{};
     char room_subtitle[kDevRoomNameMax]{};
@@ -409,7 +409,7 @@ struct DevRoomHudSnapshot
     int return_doorway_x = 0;
     int return_doorway_y = 0;
     int doorway_count = 0;
-    DevRoomHudDoorway doorways[kDevRoomMaxHudDoorways]{};
+    DevRoomHUDDoorway doorways[kDevRoomMaxHUDDoorways]{};
 };
 
 struct DevRoom
@@ -505,7 +505,7 @@ struct DevRoom
     bool (*set_battle_party_full)() = nullptr;
     int (*hall_station_count)() = nullptr;
     bool (*hall_station)(int index, DevRoomWorldStation& out) = nullptr;
-    bool (*hud_snapshot)(DevRoomHudSnapshot& out) = nullptr;
+    bool (*hud_snapshot)(DevRoomHUDSnapshot& out) = nullptr;
 
     // Content-room FSM, doorway navigation, and data-driven room/station registries.
     DevRoomPhase (*phase)() = nullptr;

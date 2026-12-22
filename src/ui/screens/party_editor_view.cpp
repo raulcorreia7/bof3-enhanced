@@ -14,12 +14,14 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
-[[nodiscard]] machine::CharacterEdit EditFromSnapshot(const machine::CharacterSnapshot& s) noexcept
+[[nodiscard]] runtime::CharacterEdit EditFromSnapshot(const runtime::CharacterSnapshot& s) noexcept
 {
     return {
         .base_hp = s.base_hp,
@@ -38,7 +40,7 @@ void ToastParty(OverlayState& ov, std::string message)
     PushToast(ov, std::move(message), ActiveTheme(ov).accent);
 }
 
-[[nodiscard]] ui::Row PartyLevelRow(OverlayState& ov, const machine::PartyEditor& pe, int char_idx)
+[[nodiscard]] ui::Row PartyLevelRow(OverlayState& ov, const runtime::PartyEditor& pe, int char_idx)
 {
     constexpr int kMinLevel = 1;
     constexpr int kMaxLevel = 99;
@@ -46,12 +48,12 @@ void ToastParty(OverlayState& ov, std::string message)
         "Level (Recalc Stats & Spells)", kMinLevel, kMaxLevel, 1, "",
         [pe, char_idx]
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             return pe.read_character(char_idx, s) ? s.level : kMinLevel;
         },
         [&ov, pe, char_idx](int target_lvl)
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             if (pe.set_character_level(char_idx, target_lvl) && pe.read_character(char_idx, s))
             {
                 ToastParty(ov, std::format("{} set to Lv.{}", s.name, s.level));
@@ -61,7 +63,7 @@ void ToastParty(OverlayState& ov, std::string message)
         "and removes natural abilities above the new level while keeping master and enemy skills.");
 }
 
-[[nodiscard]] ui::Row PartyResetDefaultsRow(OverlayState& ov, const machine::PartyEditor& pe,
+[[nodiscard]] ui::Row PartyResetDefaultsRow(OverlayState& ov, const runtime::PartyEditor& pe,
                                             int char_idx, const std::string& char_name)
 {
     return ui::Action(
@@ -90,7 +92,7 @@ void ToastParty(OverlayState& ov, std::string message)
         "this character's starting level, stats, and master.");
 }
 
-[[nodiscard]] ui::Row PartyStashRow(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
+[[nodiscard]] ui::Row PartyStashRow(OverlayState& ov, const runtime::PartyEditor& pe, int char_idx,
                                     const std::string& char_name)
 {
     return ui::Action(
@@ -104,7 +106,7 @@ void ToastParty(OverlayState& ov, std::string message)
         },
         [pe, char_idx]
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             const int n = pe.read_character(char_idx, s) ? s.skill_count : 0;
             return n > 0 ? std::format("{} equipped", n) : std::string("None");
         },
@@ -137,7 +139,7 @@ void ToastParty(OverlayState& ov, std::string message)
         "Masters).");
 }
 
-void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
+void AppendPartyEditorLevelRows(OverlayState& ov, const runtime::PartyEditor& pe, int char_idx,
                                 const std::string& char_name, std::vector<ui::Row>& rows)
 {
     rows.push_back(ui::Header("Level & Growth"));
@@ -160,7 +162,7 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
     }
 }
 
-[[nodiscard]] ui::Row PartyMasterRow(OverlayState& ov, const machine::PartyEditor& pe, int char_idx)
+[[nodiscard]] ui::Row PartyMasterRow(OverlayState& ov, const runtime::PartyEditor& pe, int char_idx)
 {
     std::vector<std::string> labels{std::string(ov.localization.Text("value.none", "None"))};
     for (int i = 0; i < pe.mentor_count(); ++i)
@@ -172,17 +174,17 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
         "Current Master", std::move(labels),
         [pe, char_idx]
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             return pe.read_character(char_idx, s) && s.mentor_id >= 0 ? s.mentor_id + 1 : 0;
         },
         [&ov, pe, char_idx](int choice)
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             if (!pe.read_character(char_idx, s))
             {
                 return;
             }
-            machine::CharacterEdit edit = EditFromSnapshot(s);
+            runtime::CharacterEdit edit = EditFromSnapshot(s);
             edit.mentor_id = choice - 1;
             if (pe.write_character(char_idx, edit))
             {
@@ -196,23 +198,23 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
         "Assign or clear this character's Master and apply its level-up growth modifiers.");
 }
 
-[[nodiscard]] ui::Row PartyMasterSinceRow(const machine::PartyEditor& pe, int char_idx, int level)
+[[nodiscard]] ui::Row PartyMasterSinceRow(const runtime::PartyEditor& pe, int char_idx, int level)
 {
     return ui::Slider(
         "Master Since Level", 1, std::max(1, level), 1, "",
         [pe, char_idx]
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             return pe.read_character(char_idx, s) ? std::max(1, s.mentor_level) : 1;
         },
         [pe, char_idx](int mlvl)
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             if (!pe.read_character(char_idx, s) || s.mentor_id < 0)
             {
                 return;
             }
-            machine::CharacterEdit edit = EditFromSnapshot(s);
+            runtime::CharacterEdit edit = EditFromSnapshot(s);
             edit.mentor_level = mlvl;
             pe.write_character(char_idx, edit);
         },
@@ -220,14 +222,14 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
         "every level-up from this level onward.");
 }
 
-[[nodiscard]] ui::Row PartyRecomputeRow(OverlayState& ov, const machine::PartyEditor& pe,
+[[nodiscard]] ui::Row PartyRecomputeRow(OverlayState& ov, const runtime::PartyEditor& pe,
                                         int char_idx, int level)
 {
     return ui::Action(
         "Recompute Stats for Current Level",
         [&ov, pe, char_idx]
         {
-            machine::CharacterSnapshot s{};
+            runtime::CharacterSnapshot s{};
             if (pe.read_character(char_idx, s) && pe.set_character_level(char_idx, s.level))
             {
                 ToastParty(ov, std::format("Recomputed {} stats for Lv.{}", s.name, s.level));
@@ -238,8 +240,8 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
         "active Master modifiers from Master Since Level onward.");
 }
 
-void AppendPartyEditorMasterRows(OverlayState& ov, const machine::PartyEditor& pe, int char_idx,
-                                 const machine::CharacterSnapshot& cur, std::vector<ui::Row>& rows)
+void AppendPartyEditorMasterRows(OverlayState& ov, const runtime::PartyEditor& pe, int char_idx,
+                                 const runtime::CharacterSnapshot& cur, std::vector<ui::Row>& rows)
 {
     if (pe.write_character == nullptr || pe.mentor_count == nullptr || pe.mentor_name == nullptr)
     {
@@ -257,8 +259,8 @@ void AppendPartyEditorMasterRows(OverlayState& ov, const machine::PartyEditor& p
     }
 }
 
-void AppendPartyEditorStatRows(const machine::PartyEditor& pe, int char_idx,
-                               const machine::CharacterSnapshot& cur, std::vector<ui::Row>& rows)
+void AppendPartyEditorStatRows(const runtime::PartyEditor& pe, int char_idx,
+                               const runtime::CharacterSnapshot& cur, std::vector<ui::Row>& rows)
 {
     if (pe.write_character == nullptr)
     {
@@ -270,45 +272,45 @@ void AppendPartyEditorStatRows(const machine::PartyEditor& pe, int char_idx,
         cur.max_ap, cur.live_power, cur.live_defense, cur.live_agility, cur.live_intelligence);
     rows.push_back(ui::Header("Base Stats"));
 
-    auto add_stat_slider = [&](const char* label, int min_v, int machine::CharacterSnapshot::* r,
-                               int machine::CharacterEdit::* w)
+    auto add_stat_slider = [&](const char* label, int min_v, int runtime::CharacterSnapshot::* r,
+                               int runtime::CharacterEdit::* w)
     {
         rows.push_back(ui::Slider(
             label, min_v, kStatMax, 1, "",
             [pe, char_idx, r, min_v]
             {
-                machine::CharacterSnapshot s{};
+                runtime::CharacterSnapshot s{};
                 return pe.read_character(char_idx, s) ? s.*r : min_v;
             },
             [pe, char_idx, w](int val)
             {
-                machine::CharacterSnapshot s{};
+                runtime::CharacterSnapshot s{};
                 if (!pe.read_character(char_idx, s))
                 {
                     return;
                 }
-                machine::CharacterEdit edit = EditFromSnapshot(s);
+                runtime::CharacterEdit edit = EditFromSnapshot(s);
                 edit.*w = val;
                 pe.write_character(char_idx, edit);
             },
             live_help));
     };
 
-    add_stat_slider("Base Max HP", 1, &machine::CharacterSnapshot::base_hp,
-                    &machine::CharacterEdit::base_hp);
-    add_stat_slider("Base Max AP", 0, &machine::CharacterSnapshot::base_ap,
-                    &machine::CharacterEdit::base_ap);
-    add_stat_slider("Base Power", 1, &machine::CharacterSnapshot::base_power,
-                    &machine::CharacterEdit::base_power);
-    add_stat_slider("Base Defense", 1, &machine::CharacterSnapshot::base_defense,
-                    &machine::CharacterEdit::base_defense);
-    add_stat_slider("Base Agility", 1, &machine::CharacterSnapshot::base_agility,
-                    &machine::CharacterEdit::base_agility);
-    add_stat_slider("Base Intelligence", 1, &machine::CharacterSnapshot::base_intelligence,
-                    &machine::CharacterEdit::base_intelligence);
+    add_stat_slider("Base Max HP", 1, &runtime::CharacterSnapshot::base_hp,
+                    &runtime::CharacterEdit::base_hp);
+    add_stat_slider("Base Max AP", 0, &runtime::CharacterSnapshot::base_ap,
+                    &runtime::CharacterEdit::base_ap);
+    add_stat_slider("Base Power", 1, &runtime::CharacterSnapshot::base_power,
+                    &runtime::CharacterEdit::base_power);
+    add_stat_slider("Base Defense", 1, &runtime::CharacterSnapshot::base_defense,
+                    &runtime::CharacterEdit::base_defense);
+    add_stat_slider("Base Agility", 1, &runtime::CharacterSnapshot::base_agility,
+                    &runtime::CharacterEdit::base_agility);
+    add_stat_slider("Base Intelligence", 1, &runtime::CharacterSnapshot::base_intelligence,
+                    &runtime::CharacterEdit::base_intelligence);
 }
 
-[[nodiscard]] ui::Row PartyResetAllDefaultsRow(OverlayState& ov, const machine::PartyEditor& pe)
+[[nodiscard]] ui::Row PartyResetAllDefaultsRow(OverlayState& ov, const runtime::PartyEditor& pe)
 {
     return ui::Action(
         "Reset All Characters to Defaults",
@@ -336,7 +338,7 @@ void AppendPartyEditorStatRows(const machine::PartyEditor& pe, int char_idx,
         "restore every character's starting level, stats, and master.");
 }
 
-void AppendPartyEditorPartyRows(OverlayState& ov, const machine::PartyEditor& pe,
+void AppendPartyEditorPartyRows(OverlayState& ov, const runtime::PartyEditor& pe,
                                 std::vector<ui::Row>& rows)
 {
     rows.push_back(ui::Header("Party"));
@@ -371,12 +373,12 @@ struct PartyRoster
     std::vector<std::string> labels;
 };
 
-[[nodiscard]] PartyRoster ReadPartyRoster(const machine::PartyEditor& pe)
+[[nodiscard]] PartyRoster ReadPartyRoster(const runtime::PartyEditor& pe)
 {
     PartyRoster roster;
     for (int i = 0; i < pe.character_count(); ++i)
     {
-        machine::CharacterSnapshot snap{};
+        runtime::CharacterSnapshot snap{};
         if (pe.read_character(i, snap) && snap.valid)
         {
             const std::string_view name =
@@ -388,7 +390,7 @@ struct PartyRoster
     return roster;
 }
 
-void AppendPartyEditorCharacterRows(OverlayState& ov, const machine::PartyEditor& pe,
+void AppendPartyEditorCharacterRows(OverlayState& ov, const runtime::PartyEditor& pe,
                                     PartyRoster roster, std::vector<ui::Row>& rows)
 {
     const auto found = std::ranges::find(roster.indices, ov.party_editor_char);
@@ -397,7 +399,7 @@ void AppendPartyEditorCharacterRows(OverlayState& ov, const machine::PartyEditor
     const int char_idx = roster.indices[static_cast<std::size_t>(pos)];
     ov.party_editor_char = char_idx;
 
-    machine::CharacterSnapshot cur{};
+    runtime::CharacterSnapshot cur{};
     pe.read_character(char_idx, cur);
     const std::string name = cur.name[0] != '\0' ? std::string(cur.name) : "Character";
     rows.push_back(ui::Choice(
@@ -439,7 +441,7 @@ void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context)
         builder.Empty("Party editor unavailable", "Party editing is disabled in this mode.");
         return;
     }
-    const machine::PartyEditor& pe = ov.cfg.game->gameplay.party_editor;
+    const runtime::PartyEditor& pe = ov.cfg.game->gameplay.party_editor;
     PartyRoster roster = ReadPartyRoster(pe);
     if (roster.indices.empty())
     {

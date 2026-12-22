@@ -23,6 +23,6 @@ namespace core
 [[nodiscard]] bool IsHexDigest(std::string_view text, std::size_t expected_len,
                                bool allow_upper = true) noexcept;
 [[nodiscard]] std::optional<std::vector<std::uint8_t>> HexDecode(std::string_view hex);
-void AppendUtf8(std::string& out, char32_t codepoint);
+void AppendUTF8(std::string& out, char32_t codepoint);
 
 }

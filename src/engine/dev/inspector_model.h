@@ -6,12 +6,12 @@
 #include <string>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 class MetricsTracker;
 } // namespace engine
 
-namespace engine
+namespace runtime
 {
 
 struct SubsystemProfileRow

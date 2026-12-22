@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -278,7 +278,7 @@ bool ValidateScenes(Bytes original, Bytes edit)
 } // namespace
 
 bool ResolveFieldAsset(psx::IDiscSource& disc, std::string_view path, std::size_t entry,
-                       Bytes archive, Bytes replacement, machine::CheckedAsset& result)
+                       Bytes archive, Bytes replacement, runtime::CheckedAsset& result)
 {
     const auto area = AreaNumber(path);
     std::vector<EmiTocEntry> toc;

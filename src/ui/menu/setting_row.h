@@ -8,13 +8,9 @@
 #include <string>
 #include <string_view>
 
-namespace engine
+namespace ui
 {
 class Localization;
-}
-
-namespace engine::ui
-{
 
 struct SettingRowFlags
 {
@@ -22,24 +18,24 @@ struct SettingRowFlags
     bool assists_locked = false;
 };
 
-[[nodiscard]] bool HasRealChoice(const SettingSpec& spec, const Settings& st,
-                                 const DynamicChoicesRegistry* choices = nullptr);
+[[nodiscard]] bool HasRealChoice(const runtime::SettingSpec& spec, const runtime::Settings& st,
+                                 const runtime::DynamicChoicesRegistry* choices = nullptr);
 
-[[nodiscard]] Row MakeSettingRow(const SettingSpec& spec, Settings& st,
-                                 const DynamicChoicesRegistry* choices = nullptr,
+[[nodiscard]] Row MakeSettingRow(const runtime::SettingSpec& spec, runtime::Settings& st,
+                                 const runtime::DynamicChoicesRegistry* choices = nullptr,
                                  const SettingRowFlags& flags = {});
 
-[[nodiscard]] std::vector<std::string> SettingBadges(const SettingSpec& spec,
+[[nodiscard]] std::vector<std::string> SettingBadges(const runtime::SettingSpec& spec,
                                                      bool assists_locked = false);
 
-[[nodiscard]] std::string SettingTextId(std::string_view setting_id);
+[[nodiscard]] std::string SettingTextID(std::string_view setting_id);
 
 void LocalizeSettingRows(const Localization& localization, std::span<Row> rows);
 
-[[nodiscard]] bool IsSettingModified(const SettingSpec& spec, const Settings& st);
+[[nodiscard]] bool IsSettingModified(const runtime::SettingSpec& spec, const runtime::Settings& st);
 
-void ApplySettingPreset(const SettingPreset& preset, Settings& st);
+void ApplySettingPreset(const runtime::SettingPreset& preset, runtime::Settings& st);
 
-void ResetSettingToDefault(const SettingSpec& spec, Settings& st);
+void ResetSettingToDefault(const runtime::SettingSpec& spec, runtime::Settings& st);
 
 } // namespace engine::ui

@@ -5,12 +5,16 @@
 
 #include <cstdint>
 
-namespace engine
+namespace runtime
 {
-struct InspectorSnapshot;
 }
 
-namespace engine::ui
+namespace runtime
+{
+struct InspectorSnapshot;
+} // namespace runtime
+
+namespace ui
 {
 
 using NavMask = std::uint16_t;
@@ -24,7 +28,7 @@ enum class DevInspectorTab : std::uint8_t
     Count,
 };
 
-struct DevHudState
+struct DevHUDState
 {
     bool profiler_visible = false;
     bool inspector_visible = false;
@@ -32,10 +36,10 @@ struct DevHudState
     int entity_scroll = 0;
 };
 
-void UpdateDevInspector(DevHudState& st, NavMask nav_fired) noexcept;
-void DrawDevProfilerHud(const Canvas& c, const DevHudState& st, const InspectorSnapshot& snapshot,
-                        const theme::UITheme& ui_theme);
-void DrawDevInspectorPanel(const Canvas& c, const DevHudState& st,
-                           const InspectorSnapshot& snapshot, const theme::UITheme& ui_theme);
+void UpdateDevInspector(DevHUDState& st, NavMask nav_fired) noexcept;
+void DrawDevProfilerHUD(const Canvas& c, const DevHUDState& st,
+                        const runtime::InspectorSnapshot& snapshot, const ui::UITheme& ui_theme);
+void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
+                           const runtime::InspectorSnapshot& snapshot, const ui::UITheme& ui_theme);
 
 } // namespace engine::ui

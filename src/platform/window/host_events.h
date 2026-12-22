@@ -4,7 +4,7 @@
 
 union SDL_Event;
 
-namespace frontend
+namespace platform
 {
 
 using HostEvent = SDL_Event;

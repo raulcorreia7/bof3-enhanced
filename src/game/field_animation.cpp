@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {

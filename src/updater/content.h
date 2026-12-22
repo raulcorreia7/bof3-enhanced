@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr std::string_view kContentRegistryFileName = "content-registry.toml";

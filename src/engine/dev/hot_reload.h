@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr std::size_t kMaxReloadEvents = 32U;

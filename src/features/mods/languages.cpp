@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -101,8 +101,8 @@ void ModManager::OpenLanguages(const std::filesystem::path& directory,
         m_language_file = config / "language.txt";
         if (const auto file = core::OpenFile(m_language_file, "rb"))
         {
-            constexpr std::size_t kMaxIdBytes = 128;
-            std::array<char, kMaxIdBytes> buffer{};
+            constexpr std::size_t kMaxIDBytes = 128;
+            std::array<char, kMaxIDBytes> buffer{};
             const auto length = std::fread(buffer.data(), 1U, buffer.size(), file.get());
             const std::string_view id(buffer.data(), length);
             index = id == "locale-en" ? kEnglish : FindPack(m_languages, id);

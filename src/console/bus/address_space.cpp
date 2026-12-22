@@ -29,7 +29,7 @@ constexpr std::uint32_t kModuleStaticBase = 0x38000000U;
 constexpr std::uint32_t kStaticWindowHalf = 0x08000000U;
 constexpr std::uint32_t kStaticWindowCount = 2U;
 constexpr std::uint32_t kStaticCombinedSpan = kStaticWindowCount * 2U * kStaticWindowHalf;
-constexpr std::uint64_t kGpuTagTermAddr = 0x00FFFFFFFFFFFFFFULL;
+constexpr std::uint64_t kGPUTagTermAddr = 0x00FFFFFFFFFFFFFFULL;
 constexpr unsigned kHighWordShift = 32U;
 
 alignas(kGuestRamAlign) std::uint8_t s_static_anchor = 0U;
@@ -284,17 +284,17 @@ std::uint32_t PackableGuestAddress(const void* host) noexcept
     return PackStaticAddress(reinterpret_cast<std::uintptr_t>(host));
 }
 
-std::uint64_t EncodeGpuTagAddress(const void* host) noexcept
+std::uint64_t EncodeGPUTagAddress(const void* host) noexcept
 {
     const auto raw = reinterpret_cast<std::uintptr_t>(host);
     if (raw == 0U)
     {
         return 0ULL;
     }
-    const auto masked = static_cast<std::uint64_t>(raw) & kGpuTagTermAddr;
-    if (masked == kGpuTagTermAddr || raw == std::numeric_limits<std::uintptr_t>::max())
+    const auto masked = static_cast<std::uint64_t>(raw) & kGPUTagTermAddr;
+    if (masked == kGPUTagTermAddr || raw == std::numeric_limits<std::uintptr_t>::max())
     {
-        return kGpuTagTermAddr;
+        return kGPUTagTermAddr;
     }
     if (const std::uint32_t guest = PackableGuestAddress(host); guest != 0U)
     {
@@ -310,20 +310,20 @@ std::uint64_t EncodeGpuTagAddress(const void* host) noexcept
     return masked;
 }
 
-bool HasGpuTagHostFallback() noexcept
+bool HasGPUTagHostFallback() noexcept
 {
     return s_gpu_tag_host_fallback;
 }
 
-void ClearGpuTagHostFallback() noexcept
+void ClearGPUTagHostFallback() noexcept
 {
     s_gpu_tag_host_fallback = false;
 }
 
-void* DecodeGpuTagAddress(std::uint64_t addr) noexcept
+void* DecodeGPUTagAddress(std::uint64_t addr) noexcept
 {
-    const std::uint64_t masked = addr & kGpuTagTermAddr;
-    if (masked == kGpuTagTermAddr || masked == 0ULL)
+    const std::uint64_t masked = addr & kGPUTagTermAddr;
+    if (masked == kGPUTagTermAddr || masked == 0ULL)
     {
         return nullptr;
     }
@@ -389,12 +389,12 @@ extern "C"
 
     std::uint64_t psx_ot_encode_addr(std::uintptr_t addr)
     {
-        return psx::EncodeGpuTagAddress(reinterpret_cast<const void*>(addr));
+        return psx::EncodeGPUTagAddress(reinterpret_cast<const void*>(addr));
     }
 
     void* psx_ot_decode_addr(std::uint64_t addr)
     {
-        return psx::DecodeGpuTagAddress(addr);
+        return psx::DecodeGPUTagAddress(addr);
     }
 }
 // NOLINTEND(readability-identifier-naming)

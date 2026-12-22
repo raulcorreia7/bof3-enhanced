@@ -268,7 +268,7 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
     out.root = path;
 #ifdef ENHANCED_PK4
     int zip_err = 0;
-    UniqueZipArchive archive(zip_open(core::PathUtf8(path).c_str(), ZIP_RDONLY, &zip_err));
+    UniqueZipArchive archive(zip_open(core::PathUTF8(path).c_str(), ZIP_RDONLY, &zip_err));
     if (!archive)
     {
         return false;
@@ -436,7 +436,7 @@ void EnumerateFallbackDir(const std::filesystem::path& root, std::string_view pr
         const auto st = core::LinkStatus(it->path(), ec);
         if (!ec && !std::filesystem::is_symlink(st))
         {
-            names.insert(core::PathUtf8(it->path().filename()));
+            names.insert(core::PathUTF8(it->path().filename()));
         }
     }
 }
@@ -489,7 +489,7 @@ void UnmountAll(BackendState& state)
 bool Mount(BackendState& state, const AssetLimits& limits, const std::filesystem::path& path,
            MountPriority priority, std::string* error_out)
 {
-    const auto utf8 = ResolveMountUtf8(path, error_out);
+    const auto utf8 = ResolveMountUTF8(path, error_out);
     std::error_code ec;
     const std::filesystem::path canonical =
         utf8 ? std::filesystem::canonical(path, ec) : std::filesystem::path{};

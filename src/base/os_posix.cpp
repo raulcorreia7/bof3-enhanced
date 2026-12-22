@@ -303,7 +303,7 @@ bool ParseU64Token(std::string_view field, std::uint64_t& out) noexcept
     return ec == std::errc{} && end == field.data() + field.size();
 }
 
-double ReadLinuxCpuSeconds() noexcept
+double ReadLinuxCPUSeconds() noexcept
 {
     std::ifstream stat_file("/proc/self/stat");
     std::string line;
@@ -646,7 +646,7 @@ RawProcessCounters ReadProcessCountersPlatform() noexcept
 #elif CORE_PLATFORM_LINUX
     return RawProcessCounters{
         .rss_bytes = ReadLinuxRssBytes(),
-        .cpu_time_sec = ReadLinuxCpuSeconds(),
+        .cpu_time_sec = ReadLinuxCPUSeconds(),
     };
 #else
     return RawProcessCounters{};
@@ -706,7 +706,7 @@ std::string_view SharedLibraryExtension() noexcept
 
 namespace detail
 {
-unsigned long ProcessIdForNames() noexcept
+unsigned long ProcessIDForNames() noexcept
 {
     return static_cast<unsigned long>(getpid());
 }

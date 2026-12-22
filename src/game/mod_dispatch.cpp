@@ -28,17 +28,17 @@ constexpr bool AllIdsBelow(std::span<const ModHook> entries, int limit) noexcept
 }
 
 constexpr int kToggleBitMaskBits = 64;
-static_assert(game::kMaxHookFixId <= kToggleBitMaskBits &&
-                  game::kMaxHookFeatureId <= kToggleBitMaskBits,
+static_assert(bof3::kMaxHookFixID <= kToggleBitMaskBits &&
+                  bof3::kMaxHookFeatureID <= kToggleBitMaskBits,
               "ToggleMaskState stores fix and feature flags in uint64_t bitmasks");
-static_assert(AllIdsBelow(game::kModFixes, game::kMaxHookFixId),
+static_assert(AllIdsBelow(bof3::kModFixes, bof3::kMaxHookFixID),
               "generated fix id exceeds game::kMaxHookFixId");
-static_assert(AllIdsBelow(game::kModFeatures, game::kMaxHookFeatureId),
+static_assert(AllIdsBelow(bof3::kModFeatures, bof3::kMaxHookFeatureID),
               "generated feature id exceeds game::kMaxHookFeatureId");
-static_assert(AllIdsBelow(game::kModFuncs, game::kMaxHookFuncId),
+static_assert(AllIdsBelow(bof3::kModFuncs, bof3::kMaxHookFuncID),
               "generated func id exceeds game::kMaxHookFuncId");
 
-const ModHook* FindModEntryById(std::span<const ModHook> entries, int id) noexcept
+const ModHook* FindModEntryByID(std::span<const ModHook> entries, int id) noexcept
 {
     for (const ModHook& entry : entries)
     {
@@ -76,7 +76,7 @@ void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
 }
 } // namespace
 
-namespace game
+namespace bof3
 {
 
 class ModListener final : public IListener
@@ -228,12 +228,12 @@ const ModHook* FindModFunc(int id) noexcept
 
 const ModHook* FindModFix(int id) noexcept
 {
-    return FindModEntryById(kModFixes, id);
+    return FindModEntryByID(kModFixes, id);
 }
 
 const ModHook* FindModFeature(int id) noexcept
 {
-    return FindModEntryById(kModFeatures, id);
+    return FindModEntryByID(kModFeatures, id);
 }
 
 ModHookRange ResolveModHookRange(const ModHook& hook, std::span<const std::int64_t> args) noexcept

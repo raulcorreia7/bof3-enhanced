@@ -28,9 +28,9 @@ namespace runtime
 namespace
 {
 constexpr std::array<std::uint8_t, 8> kModernSaveMagic = {'B', 'O', 'F', '3', 'S', 'A', 'V', '\0'};
-constexpr std::size_t kSha256Bytes = 32U;
+constexpr std::size_t kSHA256Bytes = 32U;
 constexpr std::size_t kHeaderBytes =
-    kModernSaveMagic.size() + sizeof(std::uint32_t) + sizeof(std::uint32_t) + kSha256Bytes;
+    kModernSaveMagic.size() + sizeof(std::uint32_t) + sizeof(std::uint32_t) + kSHA256Bytes;
 constexpr std::uint32_t kModernSaveFlags = 0U;
 constexpr std::string_view kPortableSlotPrefix = "slot_";
 constexpr std::string_view kModernCardMarkerContents = "BOF3CARD\n";
@@ -173,9 +173,9 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
                          std::format("unsupported modern save schema version {}", schema));
     }
     const std::size_t digest_off = schema_off + sizeof(std::uint32_t) + sizeof(std::uint32_t);
-    const std::span<const std::uint8_t> expected_digest = bytes.subspan(digest_off, kSha256Bytes);
+    const std::span<const std::uint8_t> expected_digest = bytes.subspan(digest_off, kSHA256Bytes);
     body_out = bytes.subspan(kHeaderBytes);
-    std::array<std::uint8_t, kSha256Bytes> actual_digest{};
+    std::array<std::uint8_t, kSHA256Bytes> actual_digest{};
     picosha2::hash256(body_out.begin(), body_out.end(), actual_digest.begin(), actual_digest.end());
     if (!std::equal(expected_digest.begin(), expected_digest.end(), actual_digest.begin()))
     {
@@ -436,20 +436,20 @@ ReadValidatedMemCard(const std::filesystem::path& path)
     if (!std::filesystem::exists(path, ec))
     {
         return MakeError(SaveStoreErrorCode::NotFound,
-                         std::format("memory card not found: {}", core::PathUtf8(path)));
+                         std::format("memory card not found: {}", core::PathUTF8(path)));
     }
     std::string io_err;
     auto bytes = core::ReadFileBytes(path, &io_err, psx::kMemCardSize);
     if (!bytes)
     {
-        return MakeError(SaveStoreErrorCode::IoError,
+        return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to read memory card" : std::move(io_err));
     }
     if (!psx::ValidateMemCardImage(*bytes))
     {
         return MakeError(
             SaveStoreErrorCode::CorruptData,
-            std::format("invalid or corrupted PS1 memory card: {}", core::PathUtf8(path)));
+            std::format("invalid or corrupted PS1 memory card: {}", core::PathUTF8(path)));
     }
     return std::move(*bytes);
 }
@@ -489,7 +489,7 @@ std::expected<void, SaveStoreError> WriteMemCardAtomic(const std::filesystem::pa
     std::string io_err;
     if (!core::WriteFileAtomic(path, card, &io_err))
     {
-        return MakeError(SaveStoreErrorCode::IoError,
+        return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to write memory card" : std::move(io_err));
     }
     return {};
@@ -570,7 +570,7 @@ SerializeModernSave(const SaveRecord& record)
         core::AppendLe<std::uint32_t>(body, section.schema_version);
         AppendLengthPrefixedBytes(body, section.payload);
     }
-    std::array<std::uint8_t, kSha256Bytes> digest{};
+    std::array<std::uint8_t, kSHA256Bytes> digest{};
     picosha2::hash256(body.begin(), body.end(), digest.begin(), digest.end());
 
     std::vector<std::uint8_t> out;
@@ -810,7 +810,7 @@ std::expected<SaveRecord, SaveStoreError> ModernSaveStore::LoadSlot(std::string_
     auto bytes = core::ReadFileBytes(path, &io_err);
     if (!bytes)
     {
-        return MakeError(SaveStoreErrorCode::IoError,
+        return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to read save file" : std::move(io_err));
     }
     return DeserializeModernSave(*bytes);
@@ -831,7 +831,7 @@ std::expected<void, SaveStoreError> ModernSaveStore::SaveSlot(const SaveRecord& 
     std::string io_err;
     if (!core::WriteFileAtomic(path, *encoded, &io_err))
     {
-        return MakeError(SaveStoreErrorCode::IoError,
+        return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to write save file" : std::move(io_err));
     }
     return {};
@@ -849,7 +849,7 @@ std::expected<void, SaveStoreError> ModernSaveStore::DeleteSlot(std::string_view
     {
         if (ec)
         {
-            return MakeError(SaveStoreErrorCode::IoError, ec.message());
+            return MakeError(SaveStoreErrorCode::IOError, ec.message());
         }
         return MakeError(SaveStoreErrorCode::NotFound,
                          std::format("save slot not found: {}", slot_id));
@@ -953,7 +953,7 @@ BackupSaveSlot(const ISaveStore& store, std::string_view slot_id, const BackupOp
     std::string io_err;
     if (!core::WriteFileAtomic(backup_path, *encoded, &io_err))
     {
-        return MakeError(SaveStoreErrorCode::IoError,
+        return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to write save backup" : std::move(io_err));
     }
     return backup_path;
@@ -1084,7 +1084,7 @@ ListModernCardStores(const std::filesystem::path& cards_root)
     {
         if (ec)
         {
-            return MakeError(SaveStoreErrorCode::IoError, ec.message());
+            return MakeError(SaveStoreErrorCode::IOError, ec.message());
         }
         if (entry.is_directory(ec) && DirectoryContainsModernSave(entry.path()))
         {
@@ -1117,7 +1117,7 @@ CreateModernCardStore(const std::filesystem::path& cards_root, std::string_view 
     std::string io_err;
     if (!core::WriteFileAtomic(marker, raw, &io_err))
     {
-        return MakeError(SaveStoreErrorCode::IoError,
+        return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to create modern card" : std::move(io_err));
     }
     return card_dir;

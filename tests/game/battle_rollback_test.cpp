@@ -31,42 +31,42 @@ constexpr int kRouteBudget = 70000;
 
 std::optional<std::int64_t> Event(std::string_view event, const void* user)
 {
-    return static_cast<const engine::SessionObserver*>(user)->EventVBlank(event);
+    return static_cast<const runtime::SessionObserver*>(user)->EventVBlank(event);
 }
 
-bool VisitBattleCommandMenu(psx::IDiscSource& disc, const engine::InputScript& route,
+bool VisitBattleCommandMenu(psx::IDiscSource& disc, const runtime::InputScript& route,
                             bool expect_fix)
 {
-    engine::SessionObserver observer;
-    auto machine = machine::Machine::Create(disc, game::GameDescriptor(), frontend::DefaultVideo());
+    runtime::SessionObserver observer;
+    auto machine = runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::DefaultVideo());
     if (!machine)
     {
         return false;
     }
     if (expect_fix)
     {
-        game::GameDescriptor().set_item_rollback_fix(true);
+        bof3::GameDescriptor().set_item_rollback_fix(true);
     }
     psx::SetFastCdLoad(true);
     machine->SetOnImagesChanged(
-        [](const machine::OverlayRegistry& images, void* user)
-        { static_cast<engine::SessionObserver*>(user)->OnImagesChanged(images); }, &observer);
+        [](const runtime::OverlayRegistry& images, void* user)
+        { static_cast<runtime::SessionObserver*>(user)->OnImagesChanged(images); }, &observer);
     const auto* battle = machine->Images().Named("emi/battle/battle/15");
     if (battle == nullptr)
     {
         return false;
     }
-    const auto party_pos = game::GameplayServices().read_party_pos;
+    const auto party_pos = bof3::GameplayServices().read_party_pos;
     for (int tick = 0; tick < kRouteBudget; ++tick)
     {
         const auto now = static_cast<std::int64_t>(machine->VSync());
-        const auto pad = engine::SampleInputScript(route, now, Event, &observer, party_pos);
+        const auto pad = runtime::SampleInputScript(route, now, Event, &observer, party_pos);
         if (route.failed || !machine->RunVBlank({pad}).running)
         {
             std::fprintf(stderr, "battle route stopped at tick %d\n", tick);
             return false;
         }
-        frontend::DefaultVideo().Present();
+        platform::DefaultVideo().Present();
         observer.OnVBlank(static_cast<std::int64_t>(machine->VSync()), machine->Frame().display_on);
         if (machine->Images().IsInstalled(*battle) && BattleRollbackReady())
         {
@@ -88,9 +88,9 @@ int main(int argc, char** argv)
         std::puts("battle rollback skipped (BOF3_DISC unavailable)");
         return kSkipExitCode;
     }
-    engine::InputScript route;
+    runtime::InputScript route;
     std::string error;
-    if (argc != 3 || !engine::ParseInputScript(argv[1], route, error))
+    if (argc != 3 || !runtime::ParseInputScript(argv[1], route, error))
     {
         std::fprintf(stderr, "expected flattened route and retail/fixed: %s\n", error.c_str());
         return 1;
@@ -100,7 +100,7 @@ int main(int argc, char** argv)
     {
         return 1;
     }
-    const auto& game = game::GameDescriptor();
+    const auto& game = bof3::GameDescriptor();
     const std::array<std::filesystem::path, 1> candidates{path};
     const auto disc = psx::LocateDisc(candidates, game.boot_exe, game.catalog);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
@@ -108,8 +108,8 @@ int main(int argc, char** argv)
         std::fputs("battle rollback requires the US disc\n", stderr);
         return 1;
     }
-    frontend::SetHeadlessMode(true);
+    platform::SetHeadlessMode(true);
     const bool success = VisitBattleCommandMenu(*disc, route, mode == "fixed");
-    frontend::ShutdownPlatform();
+    platform::ShutdownPlatform();
     return success ? 0 : 1;
 }

@@ -20,8 +20,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kKeycapPadFrac = 0.45F;
@@ -49,10 +51,10 @@ constexpr Color32 kXYellow = Rgba32(244U, 200U, 52U, 255U);
 constexpr char32_t kGlyphDefaultFace = 0x21D3;
 constexpr char32_t kGlyphDefaultPlain = 0x21CE;
 
-std::string Utf8(char32_t cp)
+std::string UTF8(char32_t cp)
 {
     std::string out;
-    core::AppendUtf8(out, cp);
+    core::AppendUTF8(out, cp);
     return out;
 }
 
@@ -171,7 +173,7 @@ constexpr std::array<FamilyTokenInfo, 6> kFamilyTokens = {{
     {PadToken::Back, &FamilyGlyphs::select, "SELECT"},
 }};
 
-const machine::SkinUvRect* FindSkinGlyph(std::span<const machine::SkinUvRect> table,
+const runtime::SkinUvRect* FindSkinGlyph(std::span<const runtime::SkinUvRect> table,
                                          int idx) noexcept
 {
     if (idx >= 0 && std::cmp_less(idx, table.size()) &&
@@ -192,7 +194,7 @@ bool IsIconOnlyChip(const Chip& chip) noexcept
     return !chip.keycap && chip.game_symbol_index < 0;
 }
 
-float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::UITheme& theme)
+float GameChipWidth(const Canvas& c, const Chip& chip, float size, const ui::UITheme& theme)
 {
     if (IsIconOnlyChip(chip))
     {
@@ -201,7 +203,7 @@ float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::
     const auto sf = static_cast<float>(GameFontScale(c, size));
     const float pad = sf * kGameChipPadPx;
     const float min_w = sf * kGameChipMinPx;
-    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
+    if (const runtime::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
         uv != nullptr)
     {
         return std::max((static_cast<float>(uv->width) * sf) + pad, min_w);
@@ -210,7 +212,7 @@ float GameChipWidth(const Canvas& c, const Chip& chip, float size, const theme::
 }
 
 float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip,
-                   const theme::UITheme& theme)
+                   const ui::UITheme& theme)
 {
     if (IsIconOnlyChip(chip))
     {
@@ -223,7 +225,7 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
     const Rect r{std::floor(pos.x), std::floor(pos.y), std::floor(pos.x + w),
                  std::floor(pos.y + chip_h)};
     DrawGameSubBox(c, r, theme, 1.0F, false, false);
-    if (const machine::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
+    if (const runtime::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
         uv != nullptr)
     {
         const float gw = static_cast<float>(uv->width) * sf;
@@ -260,7 +262,7 @@ float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const 
 }
 
 void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, Color4 label_col,
-                   std::string_view label, const theme::UITheme* ui_theme)
+                   std::string_view label, const ui::UITheme* ui_theme)
 {
     if (ui_theme != nullptr)
     {
@@ -299,7 +301,7 @@ Chip KeyChip(std::string_view name)
     {
         if (lower == a.lower)
         {
-            return Chip{Utf8(a.glyph), kNeutral, true, a.sym, {}};
+            return Chip{UTF8(a.glyph), kNeutral, true, a.sym, {}};
         }
     }
     const std::string label = lower == "return" ? std::string("Enter") : std::string(name);
@@ -315,7 +317,7 @@ Chip PadChip(Device device, PadToken token)
             const auto label =
                 SDL_GetGamepadButtonLabelForType(RepresentativeType(device), ft.button);
             const Face f = FaceFor(label, device == Device::Xbox);
-            return Chip{Utf8(f.glyph), f.color, false, -1, {}};
+            return Chip{UTF8(f.glyph), f.color, false, -1, {}};
         }
     }
     const FamilyGlyphs& fam = kFamilies[DeviceFamilyIndex(device)];
@@ -323,17 +325,17 @@ Chip PadChip(Device device, PadToken token)
     {
         if (fam_tok.token == token)
         {
-            return Chip{Utf8(fam.*(fam_tok.field)), kNeutral, false, -1, fam_tok.game_label};
+            return Chip{UTF8(fam.*(fam_tok.field)), kNeutral, false, -1, fam_tok.game_label};
         }
     }
     for (const PlainTokenInfo& pt : kPlainTokens)
     {
         if (pt.token == token)
         {
-            return Chip{Utf8(pt.glyph), kNeutral, false, pt.symbol_index, pt.game_label};
+            return Chip{UTF8(pt.glyph), kNeutral, false, pt.symbol_index, pt.game_label};
         }
     }
-    return Chip{Utf8(kGlyphDefaultPlain), kNeutral, false, -1, "?"};
+    return Chip{UTF8(kGlyphDefaultPlain), kNeutral, false, -1, "?"};
 }
 
 std::vector<Chip> NavChips(NavKey key, Device device)
@@ -388,7 +390,7 @@ std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings, D
 }
 
 float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
-                 const theme::UITheme* ui_theme)
+                 const ui::UITheme* ui_theme)
 {
     const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
     float w = 0.0F;
@@ -412,7 +414,7 @@ float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
 }
 
 float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
-                const theme::UITheme* ui_theme)
+                const ui::UITheme* ui_theme)
 {
     const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
     float x = pos.x;
@@ -428,15 +430,14 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
 }
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
-               const Keybindings& bindings, Device device, bool draw,
-               const theme::UITheme* ui_theme)
+               const Keybindings& bindings, Device device, bool draw, const ui::UITheme* ui_theme)
 {
     const float gap = size * kHintGapFrac;
     const float label_gap = size * kHintLabelGapFrac;
     float x = area.x0;
     const float row_h = size * kChipHeightFrac;
     const float y = area.y0 + ((area.H() - row_h) * kCenterFrac);
-    const Color4 label_col = ui_theme != nullptr ? ui_theme->text_secondary : theme::kTextSecondary;
+    const Color4 label_col = ui_theme != nullptr ? ui_theme->text_secondary : ui::kTextSecondary;
     for (const HintSpec& h : hints)
     {
         const auto chips = HintChips(h, bindings, device);

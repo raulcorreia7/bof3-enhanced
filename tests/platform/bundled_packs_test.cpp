@@ -46,11 +46,11 @@ std::string ReadText(const std::filesystem::path& path)
 
 void TestPackNameFilters()
 {
-    Check(frontend::IsLanguagePackName("languages.pk4"));
-    Check(!frontend::IsLanguagePackName("mod.pk4"));
-    Check(frontend::IsModPackName("balance.pk4"));
-    Check(!frontend::IsModPackName("languages.pk4"));
-    Check(!frontend::IsModPackName("readme.txt"));
+    Check(platform::IsLanguagePackName("languages.pk4"));
+    Check(!platform::IsLanguagePackName("mod.pk4"));
+    Check(platform::IsModPackName("balance.pk4"));
+    Check(!platform::IsModPackName("languages.pk4"));
+    Check(!platform::IsModPackName("readme.txt"));
 }
 
 void TestPackSyncAndPruning()
@@ -74,7 +74,7 @@ void TestPackSyncAndPruning()
     };
     std::atomic<int> opens{0};
 
-    const frontend::BundledPackSource source{
+    const platform::BundledPackSource source{
         .read_stamp = [&] { return stamp; },
         .list_packs = [&] { return manifest; },
         .read_pack = [&](std::string_view asset_path) -> std::optional<std::vector<std::uint8_t>>
@@ -85,19 +85,19 @@ void TestPackSyncAndPruning()
         },
     };
 
-    Check(frontend::SyncBundledPacks(root, source));
+    Check(platform::SyncBundledPacks(root, source));
     Check(opens.load() == 3);
     Check(ReadText(root / "languages/languages.pk4") == "lang-v1");
     Check(ReadText(root / "bundled-mods/alpha.pk4") == "alpha-v1");
     Check(ReadText(root / "bundled-mods/beta.pk4") == "beta-v1");
 
-    Check(!frontend::SyncBundledPacks(root, source));
+    Check(!platform::SyncBundledPacks(root, source));
     Check(opens.load() == 3);
 
     stamp = "4:2000";
     manifest = {"languages/languages.pk4", "mods/alpha.pk4"};
     files["mods/alpha.pk4"] = Bytes("alpha-v2");
-    Check(frontend::SyncBundledPacks(root, source));
+    Check(platform::SyncBundledPacks(root, source));
     Check(opens.load() == 5);
     Check(ReadText(root / "bundled-mods/alpha.pk4") == "alpha-v2");
     Check(!std::filesystem::exists(root / "bundled-mods/beta.pk4", ec));

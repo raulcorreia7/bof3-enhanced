@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace launcher
+namespace runtime
 {
 namespace
 {
@@ -75,7 +75,7 @@ float FontPx(float base, float f) noexcept
 }
 
 std::string FitLine(const ui::Canvas& c, std::string_view text, float size, float max_w,
-                    const theme::UITheme& theme, bool bold)
+                    const ui::UITheme& theme, bool bold)
 {
     return ui::FitUIText(c, text, size, max_w, theme, bold);
 }
@@ -86,8 +86,7 @@ bool IsSeparator(char ch) noexcept
 }
 
 void FlushWord(const ui::Canvas& c, std::string& line, std::string& word,
-               std::vector<std::string>& lines, float size, float max_w,
-               const theme::UITheme& theme)
+               std::vector<std::string>& lines, float size, float max_w, const ui::UITheme& theme)
 {
     if (word.empty())
     {
@@ -108,7 +107,7 @@ void FlushWord(const ui::Canvas& c, std::string& line, std::string& word,
 
 void HandleSeparator(char ch, const ui::Canvas& c, std::string& line, std::string& word,
                      std::vector<std::string>& lines, float size, float max_w,
-                     const theme::UITheme& theme)
+                     const ui::UITheme& theme)
 {
     FlushWord(c, line, word, lines, size, max_w, theme);
     if (ch == '\n' && !line.empty())
@@ -119,7 +118,7 @@ void HandleSeparator(char ch, const ui::Canvas& c, std::string& line, std::strin
 }
 
 std::vector<std::string> Wrap(const ui::Canvas& c, std::string_view text, float size, float max_w,
-                              const theme::UITheme& theme)
+                              const ui::UITheme& theme)
 {
     std::vector<std::string> lines;
     if (text.empty() || max_w <= 1.0F)
@@ -146,7 +145,7 @@ std::vector<std::string> Wrap(const ui::Canvas& c, std::string_view text, float 
 }
 
 float WrappedHeight(const ui::Canvas& c, const std::vector<std::string>& lines, float size,
-                    const theme::UITheme& theme)
+                    const ui::UITheme& theme)
 {
     if (lines.empty())
     {
@@ -169,7 +168,7 @@ ButtonPlan PlanButtons(const ui::Canvas& c, const CardModel& model, const String
     for (const CardAction action : model.actions)
     {
         const std::string_view label = ActionLabel(action, strings);
-        const float text_w = ui::MeasureUIText(c, label, font, theme::MakeNeutralTheme(), true).x;
+        const float text_w = ui::MeasureUIText(c, label, font, ui::MakeNeutralTheme(), true).x;
         const float want =
             std::min(inner_w, std::max(text_w + (font * kButtonTextPadScale), kButtonMinWidthPx));
         plan.sizes.emplace_back(want, button_h);
@@ -250,7 +249,7 @@ struct SectionMetrics
 
 SectionMetrics MeasureSections(const ui::Canvas& c, const CardModel& model,
                                const CardLayout& layout, const CardMetrics& metrics,
-                               float button_area_h, const theme::UITheme& theme)
+                               float button_area_h, const ui::UITheme& theme)
 {
     SectionMetrics s;
     s.badge_h = std::max(layout.badge_font * kBadgeHeightScale, kBadgeMinHeightPx);
@@ -279,7 +278,7 @@ struct BodyPlan
 
 BodyPlan PlanBody(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
                   const CardMetrics& metrics, const SectionMetrics& sections,
-                  const theme::UITheme& theme)
+                  const ui::UITheme& theme)
 {
     BodyPlan plan;
     plan.message_lines = Wrap(c, model.message, layout.body_font, metrics.inner_w, theme);
@@ -368,7 +367,7 @@ void PlaceActionRects(CardLayout& out, const ButtonPlan& button_plan, const Card
 }
 
 CardLayout ComputeLayout(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& model,
-                         const Strings& strings, const theme::UITheme& theme)
+                         const Strings& strings, const ui::UITheme& theme)
 {
     CardLayout out;
     const CardMetrics metrics = ComputeCardMetrics(c, frame);
@@ -399,7 +398,7 @@ CardLayout ComputeLayout(const ui::Canvas& c, const ui::UIFrame& frame, const Ca
 }
 
 void DrawWrapped(const ui::Canvas& c, const ui::Rect& area, std::string_view text, float size,
-                 ui::Color4 color, float alpha, const theme::UITheme& theme, std::string_view probe)
+                 ui::Color4 color, float alpha, const ui::UITheme& theme, std::string_view probe)
 {
     if (area.Empty() || text.empty())
     {
@@ -435,7 +434,7 @@ void DrawWrapped(const ui::Canvas& c, const ui::Rect& area, std::string_view tex
 }
 
 void DrawCardChrome(const ui::Canvas& c, const ui::UIFrame& frame, const CardLayout& layout,
-                    const theme::UITheme& ui_theme)
+                    const ui::UITheme& ui_theme)
 {
     c.Fill(frame.Window(), ui::Color(kScrimColor));
     ui::DrawThemedPanel(c, layout.card, ui_theme, 1.0F, layout.radius);
@@ -444,7 +443,7 @@ void DrawCardChrome(const ui::Canvas& c, const ui::UIFrame& frame, const CardLay
 }
 
 void DrawCardHeader(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
-                    const theme::UITheme& ui_theme)
+                    const ui::UITheme& ui_theme)
 {
     const std::string badge =
         FitLine(c, model.badge, layout.badge_font, layout.inner.W(), ui_theme, true);
@@ -469,7 +468,7 @@ void DrawCardHeader(const ui::Canvas& c, const CardModel& model, const CardLayou
 }
 
 void DrawCardTitles(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
-                    const theme::UITheme& ui_theme)
+                    const ui::UITheme& ui_theme)
 {
     if (!layout.versions.Empty() && !model.versions.empty())
     {
@@ -496,7 +495,7 @@ void DrawCardTitles(const ui::Canvas& c, const CardModel& model, const CardLayou
 }
 
 void DrawCardProgress(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
-                      const theme::UITheme& ui_theme)
+                      const ui::UITheme& ui_theme)
 {
     if (layout.progress.Empty())
     {
@@ -517,8 +516,7 @@ void DrawCardProgress(const ui::Canvas& c, const CardModel& model, const CardLay
 }
 
 void DrawCardActions(const ui::Canvas& c, const CardModel& model, const CardLayout& layout,
-                     const Strings& strings, int focus, ui::Vec2 mouse,
-                     const theme::UITheme& ui_theme)
+                     const Strings& strings, int focus, ui::Vec2 mouse, const ui::UITheme& ui_theme)
 {
     for (std::size_t i = 0U; i < model.actions.size() && i < layout.actions.size(); ++i)
     {
@@ -578,7 +576,7 @@ ui::StatusTone ToneForPage(Page page) noexcept
 }
 
 CardLayout LayoutCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& model,
-                      const Strings& strings, const theme::UITheme& ui_theme)
+                      const Strings& strings, const ui::UITheme& ui_theme)
 {
     return ComputeLayout(c, frame, model, strings, ui_theme);
 }
@@ -596,7 +594,7 @@ int ActionAt(const CardLayout& layout, ui::Vec2 point) noexcept
 }
 
 void DrawCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& model,
-              const Strings& strings, int focus, ui::Vec2 mouse, const theme::UITheme& ui_theme)
+              const Strings& strings, int focus, ui::Vec2 mouse, const ui::UITheme& ui_theme)
 {
     const CardLayout layout = LayoutCard(c, frame, model, strings, ui_theme);
     DrawCardChrome(c, frame, layout, ui_theme);
@@ -617,7 +615,7 @@ void DrawCard(const ui::Canvas& c, const ui::UIFrame& frame, const CardModel& mo
 
 } // namespace launcher
 
-namespace launcher
+namespace runtime
 {
 namespace
 {

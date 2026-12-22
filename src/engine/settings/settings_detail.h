@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::settings_detail
+namespace runtime::detail
 {
 
 template <bool Settings::* Field> bool GetBoolField(const Settings& s)

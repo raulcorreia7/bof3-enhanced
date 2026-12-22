@@ -14,8 +14,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -112,7 +114,7 @@ void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context)
 
 bool EditingSearch(const OverlayState& ov) noexcept
 {
-    return ov.menu.CurrentPageId() == kSearchPageId && ov.menu.search_typing;
+    return ov.menu.CurrentPageID() == kSearchPageID && ov.menu.search_typing;
 }
 
 bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
@@ -124,7 +126,7 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     while (pos < input.text.size())
     {
         const auto start = pos;
-        const auto cp = ui::NextUtf8Codepoint(input.text, pos);
+        const auto cp = ui::NextUTF8Codepoint(input.text, pos);
         if (cp >= U' ' && cp != ui::kReplacementCodepoint &&
             query.size() + pos - start <= kMaxSearchBytes)
         {
@@ -134,7 +136,7 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     if (input.backspace && !query.empty())
     {
         std::string_view text = query;
-        ui::RemoveLastUtf8Codepoint(text);
+        ui::RemoveLastUTF8Codepoint(text);
         query.resize(text.size());
     }
     const auto pad = ov.last_input_gamepad ? ov.nav_fired : 0U;

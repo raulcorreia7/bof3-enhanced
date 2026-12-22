@@ -20,9 +20,9 @@ extern "C"
     void Area_RunSetupStream(std::uint8_t* script);
     int SetupPartEndsStream(const std::uint8_t* bytes, std::size_t size, std::size_t* offset);
     void RunContiguousSetup(std::uint8_t* script);
-    int NativeIsGpuTag(const void* base, unsigned long offset);
+    int NativeIsGPUTag(const void* base, unsigned long offset);
     std::uint32_t* NativeEmiStepPointer(void);
-    std::uint32_t NativeActiveBattleMagicModuleId(void);
+    std::uint32_t NativeActiveBattleMagicModuleID(void);
     void* NativeSeqStateA(void);
     void* NativeSeqStateB(void);
     unsigned long NativeSeqStride(void);
@@ -31,7 +31,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -45,12 +45,12 @@ struct RegionIndexEntry
 
 struct NativeTables
 {
-    std::vector<machine::ProgramImage> images;
-    std::vector<machine::StateRegion> regions;
-    std::vector<machine::StatePointerSpan> pointers;
+    std::vector<runtime::ProgramImage> images;
+    std::vector<runtime::StateRegion> regions;
+    std::vector<runtime::StatePointerSpan> pointers;
 };
 
-void AppendImageRegions(const NativeImage& img, std::vector<machine::StateRegion>& regions,
+void AppendImageRegions(const NativeImage& img, std::vector<runtime::StateRegion>& regions,
                         std::vector<RegionIndexEntry>& index)
 {
     for (int c = 0; c < img.state_chunk_count; ++c)
@@ -65,7 +65,7 @@ void AppendImageRegions(const NativeImage& img, std::vector<machine::StateRegion
             }
             const auto reg_idx = static_cast<std::uint32_t>(regions.size());
             const auto size = static_cast<std::size_t>(reg.size);
-            regions.push_back(machine::StateRegion{.ptr = reg.ptr, .size = size});
+            regions.push_back(runtime::StateRegion{.ptr = reg.ptr, .size = size});
             const auto begin = reinterpret_cast<std::uintptr_t>(reg.ptr);
             index.push_back({.begin = begin, .end = begin + size, .region_index = reg_idx});
         }
@@ -73,7 +73,7 @@ void AppendImageRegions(const NativeImage& img, std::vector<machine::StateRegion
 }
 
 void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionIndexEntry> index,
-                       std::vector<machine::StatePointerSpan>& out)
+                       std::vector<runtime::StatePointerSpan>& out)
 {
     if (span.base == nullptr || span.count == 0UL)
     {
@@ -110,17 +110,17 @@ void AppendPointerSpan(const NativePointerSpan& span, std::span<const RegionInde
     {
         return;
     }
-    out.push_back(machine::StatePointerSpan{
+    out.push_back(runtime::StatePointerSpan{
         .region_index = entry.region_index,
         .base_offset = static_cast<std::uint32_t>(base_offset),
         .stride = static_cast<std::uint32_t>(stride),
         .count = static_cast<std::uint32_t>(count),
-        .gpu_tag = NativeIsGpuTag(span.base, span.field_offset) != 0,
+        .gpu_tag = NativeIsGPUTag(span.base, span.field_offset) != 0,
     });
 }
 
 void AppendSeqPointerSpans(std::span<const RegionIndexEntry> index,
-                           std::vector<machine::StatePointerSpan>& out)
+                           std::vector<runtime::StatePointerSpan>& out)
 {
     constexpr std::size_t kSeqPointerSlots = 4U;
     const unsigned long stride = NativeSeqStride();
@@ -142,7 +142,7 @@ void AppendSeqPointerSpans(std::span<const RegionIndexEntry> index,
 }
 
 void AppendImagePointers(const NativeImage& img, std::span<const RegionIndexEntry> index,
-                         std::vector<machine::StatePointerSpan>& out)
+                         std::vector<runtime::StatePointerSpan>& out)
 {
     for (int c = 0; c < img.pointer_chunk_count; ++c)
     {
@@ -164,7 +164,7 @@ NativeTables BuildNativeTables()
     for (int i = 0; i < native_image_count; ++i)
     {
         const NativeImage& img = native_images[i];
-        tables.images.push_back(machine::ProgramImage{
+        tables.images.push_back(runtime::ProgramImage{
             .name = img.id,
             .disc_id = img.disc_id,
             .destination = static_cast<std::uint32_t>(img.lo),
@@ -240,9 +240,9 @@ void OnSlotForgetAll()
 } // namespace
 
 // NOLINTNEXTLINE(readability-identifier-naming)
-extern "C" std::uint32_t NativeActiveBattleMagicModuleId(void)
+extern "C" std::uint32_t NativeActiveBattleMagicModuleID(void)
 {
-    return game::s_active_bmagic_module_id;
+    return bof3::s_active_bmagic_module_id;
 }
 
 namespace
@@ -328,22 +328,22 @@ extern "C" void Area_RunSetupStream(std::uint8_t* script)
     RunContiguousSetup(script);
 }
 
-std::span<const machine::ProgramImage> NativeProgramImages()
+std::span<const runtime::ProgramImage> NativeProgramImages()
 {
     return Tables().images;
 }
 
-std::span<const machine::StateRegion> NativeStateRegions()
+std::span<const runtime::StateRegion> NativeStateRegions()
 {
     return Tables().regions;
 }
 
-std::span<const machine::StatePointerSpan> NativePointerSpans()
+std::span<const runtime::StatePointerSpan> NativePointerSpans()
 {
     return Tables().pointers;
 }
 
-machine::OverlayRegistry::SlotHooks NativeSlotHooks()
+runtime::OverlayRegistry::SlotHooks NativeSlotHooks()
 {
     return {
         .on_activate = &OnSlotActivate,

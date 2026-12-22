@@ -28,7 +28,7 @@ extern "C"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
-namespace sc = machine::scaling;
+namespace sc = runtime::detail;
 
 enum
 {
@@ -352,7 +352,7 @@ void Rewards_ResetRuntime(void)
     s_active_ability_id = 0;
 }
 
-static int CharacterSlotFromId(int char_id)
+static int CharacterSlotFromID(int char_id)
 {
     switch (char_id)
     {
@@ -1100,7 +1100,7 @@ static int BattleSlotCharacterIndex(int battler_index)
     {
         return -1;
     }
-    slot = CharacterSlotFromId(g_Game.members[battler_index].chr.character_id);
+    slot = CharacterSlotFromID(g_Game.members[battler_index].chr.character_id);
     if (slot >= 0)
     {
         return slot;

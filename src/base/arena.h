@@ -37,7 +37,7 @@ inline constexpr bool kArenaAsanEnabled = (CORE_ARENA_HAS_ASAN != 0);
 namespace detail
 {
 
-[[nodiscard]] std::uint64_t NextArenaOwnerId() noexcept;
+[[nodiscard]] std::uint64_t NextArenaOwnerID() noexcept;
 
 inline void PoisonRegion(const void* addr, std::size_t size) noexcept
 {
@@ -189,10 +189,10 @@ private:
 class Arena
 {
 public:
-    Arena() noexcept : m_owner_id(detail::NextArenaOwnerId()) {}
+    Arena() noexcept : m_owner_id(detail::NextArenaOwnerID()) {}
 
     Arena(std::byte* storage, std::size_t capacity) noexcept
-        : m_owner_id(detail::NextArenaOwnerId())
+        : m_owner_id(detail::NextArenaOwnerID())
     {
         BindStorage(storage, capacity);
     }
@@ -490,7 +490,7 @@ protected:
           m_offset(std::exchange(other.m_offset, 0U)), m_peak(std::exchange(other.m_peak, 0U)),
           m_last_alloc(std::exchange(other.m_last_alloc, nullptr)),
           m_generation(other.m_generation),
-          m_owner_id(std::exchange(other.m_owner_id, detail::NextArenaOwnerId()))
+          m_owner_id(std::exchange(other.m_owner_id, detail::NextArenaOwnerID()))
     {
         other.BumpGeneration();
     }
@@ -506,7 +506,7 @@ protected:
             m_peak = std::exchange(other.m_peak, 0U);
             m_last_alloc = std::exchange(other.m_last_alloc, nullptr);
             m_generation = other.m_generation;
-            m_owner_id = std::exchange(other.m_owner_id, detail::NextArenaOwnerId());
+            m_owner_id = std::exchange(other.m_owner_id, detail::NextArenaOwnerID());
             other.BumpGeneration();
         }
         return *this;
@@ -530,7 +530,7 @@ protected:
         m_peak = std::exchange(other.m_peak, 0U);
         m_last_alloc = std::exchange(other.m_last_alloc, nullptr);
         m_generation = other.m_generation;
-        m_owner_id = std::exchange(other.m_owner_id, detail::NextArenaOwnerId());
+        m_owner_id = std::exchange(other.m_owner_id, detail::NextArenaOwnerID());
         other.m_base = nullptr;
         other.m_capacity = 0U;
         other.BumpGeneration();

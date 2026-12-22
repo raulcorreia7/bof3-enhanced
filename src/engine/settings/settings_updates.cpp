@@ -5,7 +5,7 @@
 #include <array>
 #include <span>
 
-namespace engine::settings_detail
+namespace runtime::detail
 {
 namespace
 {

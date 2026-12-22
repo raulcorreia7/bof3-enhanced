@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace engine::media
+namespace platform::media
 {
 
 struct DecodedImage

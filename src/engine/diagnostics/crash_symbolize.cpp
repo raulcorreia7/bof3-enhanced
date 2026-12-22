@@ -24,7 +24,7 @@
   #include <zip.h>
 #endif
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -477,7 +477,7 @@ std::string ComputeReplayableValue(std::string_view history, std::string_view st
     return "unknown";
 }
 
-std::string EscapeTomlString(std::string_view raw)
+std::string EscapeTOMLString(std::string_view raw)
 {
     std::string out;
     out.reserve(raw.size());
@@ -496,7 +496,7 @@ std::string EscapeTomlString(std::string_view raw)
     return out;
 }
 
-std::string BuildReportToml(std::string_view bt, std::string_view replayable)
+std::string BuildReportTOML(std::string_view bt, std::string_view replayable)
 {
     return std::format("[build]\n"
                        "commit = \"{}\"\n"
@@ -515,19 +515,19 @@ std::string BuildReportToml(std::string_view bt, std::string_view replayable)
                        "history = \"{}\"\n"
                        "start = \"{}\"\n"
                        "replayable = {}\n",
-                       EscapeTomlString(ExtractHeaderField(bt, "commit: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "build_id: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "build_type: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "compiler: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "image_id: ", "0")),
-                       EscapeTomlString(ExtractHeaderField(bt, "source_kind: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "asset_fingerprint: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "vsync: ", "0")),
-                       EscapeTomlString(ExtractHeaderField(bt, "vanilla: ", "false")),
-                       EscapeTomlString(ExtractHeaderField(bt, "fast_cd_load: ", "false")),
-                       EscapeTomlString(ExtractHeaderField(bt, "rng_mode: ", "original")),
-                       EscapeTomlString(ExtractHeaderField(bt, "history: ")),
-                       EscapeTomlString(ExtractHeaderField(bt, "start: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "commit: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "build_id: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "build_type: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "compiler: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "image_id: ", "0")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "source_kind: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "asset_fingerprint: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "vsync: ", "0")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "vanilla: ", "false")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "fast_cd_load: ", "false")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "rng_mode: ", "original")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "history: ")),
+                       EscapeTOMLString(ExtractHeaderField(bt, "start: ")),
                        replayable == "unknown" ? std::string("\"unknown\"")
                                                : std::string(replayable));
 }
@@ -627,7 +627,7 @@ bool PopulateShareZipEntries(zip_t* archive, const std::filesystem::path& bundle
         ExtractHeaderField(raw_bt, "history: "), ExtractHeaderField(raw_bt, "start: "),
         ExtractHeaderField(raw_bt, "source_kind: "));
     ok =
-        ok && AddZipTextEntry(archive, "report.toml", BuildReportToml(raw_bt, replayable), storage);
+        ok && AddZipTextEntry(archive, "report.toml", BuildReportTOML(raw_bt, replayable), storage);
     return ok &&
            AddZipTextEntry(archive, "README.txt", BuildShareReadme(raw_bt, replayable), storage);
 }

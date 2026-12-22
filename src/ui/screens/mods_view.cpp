@@ -19,8 +19,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -477,35 +479,35 @@ std::string FormatModCardSubtitle(const ModStoreItem& item)
 {
     auto [tone, status_label] = ResolveModItemBadge(item, state);
     ::ui::UINode header = ::ui::HStack(
-        {::ui::Badge(std::move(status_label), tone).Id("mod.status_badge")}, kModHeaderGapPx);
+        {::ui::Badge(std::move(status_label), tone).ID("mod.status_badge")}, kModHeaderGapPx);
     if (!item.badge.empty())
     {
-        header.Add(::ui::Badge(item.badge, ::ui::Tone::Accent).Id("mod.tag_badge"));
+        header.Add(::ui::Badge(item.badge, ::ui::Tone::Accent).ID("mod.tag_badge"));
     }
     std::vector<::ui::UINode> body;
     if (!item.banner_sprite.empty())
     {
         body.push_back(::ui::Image(item.banner_sprite, ::ui::ImageFit::Cover, kModBannerAspect)
-                           .Id("mod.banner"));
+                           .ID("mod.banner"));
     }
     else if (!item.thumbnail_sprite.empty())
     {
         body.push_back(::ui::Image(item.thumbnail_sprite, ::ui::ImageFit::Contain, kModThumbAspect)
                            .MaxSize(kModThumbMaxW, kModThumbMaxH)
-                           .Id("mod.thumbnail"));
+                           .ID("mod.thumbnail"));
     }
     body.push_back(std::move(header));
     const std::string md = item.description.empty()
                                ? std::string("Verified **PK4** pack ready for installation.")
                                : item.description;
-    body.push_back(::ui::Markdown(md).Id("mod.description"));
+    body.push_back(::ui::Markdown(md).ID("mod.description"));
     return ::ui::Card(item.name, FormatModCardSubtitle(item), std::move(body), tone)
         .Elevated(true)
-        .Id("mod.detail_card");
+        .ID("mod.detail_card");
 }
 
 void DrawModDetailCard(const ui::Canvas& c, const ui::Rect& bounds, const ModStoreItem& item,
-                       ::ui::ViewState state, const theme::UITheme& ui_theme,
+                       ::ui::ViewState state, const ui::UITheme& ui_theme,
                        const ::ui::UITextureBank* textures, ::ui::MarkdownLayoutCache* md_cache)
 {
     const ::ui::UINode card = BuildModDetailCardNode(item, state);

@@ -18,12 +18,13 @@
 #include <utility>
 #include <vector>
 
-namespace engine
-{
 namespace ui
 {
 class LocalizationLayers;
-}
+} // namespace ui
+
+namespace runtime
+{
 
 struct InstalledMod
 {
@@ -43,7 +44,7 @@ public:
         m_localization = std::move(localization);
     }
 
-    void SetNativeHooks(const machine::NativeHookSeamOps* native_hooks) noexcept
+    void SetNativeHooks(const runtime::NativeHookSeamOps* native_hooks) noexcept
     {
         m_native_hooks = native_hooks;
     }
@@ -164,7 +165,7 @@ private:
     std::set<std::pair<std::size_t, std::size_t>> m_changes;
     std::map<std::string, LoadedNativeMod> m_native_mods;
     std::filesystem::path m_native_cache_dir;
-    const machine::NativeHookSeamOps* m_native_hooks = nullptr;
+    const runtime::NativeHookSeamOps* m_native_hooks = nullptr;
     bool m_has_scripts = false;
     bool m_start_pending = false;
     bool m_allow_native_mods = false;

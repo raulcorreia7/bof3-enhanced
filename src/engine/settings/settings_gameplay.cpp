@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace engine::settings_detail
+namespace runtime::detail
 {
 namespace
 {
@@ -25,8 +25,8 @@ int GetRngModeField(const Settings& s)
 
 void SetRngModeField(Settings& s, int v)
 {
-    s.rng_mode = v == static_cast<int>(machine::RngMode::Modern) ? machine::RngMode::Modern
-                                                                 : machine::RngMode::Original;
+    s.rng_mode = v == static_cast<int>(runtime::RngMode::Modern) ? runtime::RngMode::Modern
+                                                                 : runtime::RngMode::Original;
 }
 
 template <int Port, std::string Settings::* Field>
@@ -53,8 +53,8 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 2> kRngChoices = {{
-    {"original", "Random: Original", static_cast<int>(machine::RngMode::Original)},
-    {"modern", "Random: Modern", static_cast<int>(machine::RngMode::Modern)},
+    {"original", "Random: Original", static_cast<int>(runtime::RngMode::Original)},
+    {"modern", "Random: Modern", static_cast<int>(runtime::RngMode::Modern)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -358,7 +358,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Random: Original uses the retail PS1 generator; Random: Modern uses "
                 "xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)",
-        .default_int = static_cast<int>(machine::RngMode::Original),
+        .default_int = static_cast<int>(runtime::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,
         .set_int = &SetRngModeField,

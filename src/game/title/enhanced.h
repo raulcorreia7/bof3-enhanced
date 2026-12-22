@@ -2,9 +2,9 @@
 
 #include "runtime/game.h"
 
-namespace game
+namespace bof3
 {
 
-[[nodiscard]] machine::Game EnhancedGame();
+[[nodiscard]] runtime::Game EnhancedGame();
 
 }

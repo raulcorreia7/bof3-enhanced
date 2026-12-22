@@ -15,15 +15,15 @@ class IDiscSource;
 class IVideo;
 }
 
-namespace engine
+namespace runtime
 {
 class DiskWorker;
 
 inline constexpr int kSaveStateSlotCount = 10;
 inline constexpr std::uint32_t kSaveThumbWidth = 160U;
 inline constexpr std::uint32_t kSaveThumbHeight = 120U;
-inline constexpr psx::ChunkId kChunkSlot = psx::MakeChunkId('S', 'L', 'O', 'T');
-inline constexpr psx::ChunkId kChunkEnvelope = psx::MakeChunkId('E', 'N', 'V', 'L');
+inline constexpr psx::ChunkID kChunkSlot = psx::MakeChunkID('S', 'L', 'O', 'T');
+inline constexpr psx::ChunkID kChunkEnvelope = psx::MakeChunkID('E', 'N', 'V', 'L');
 
 struct SaveStateEnvelope
 {
@@ -96,7 +96,7 @@ enum class SuspendStateStatus : std::uint8_t
                                                 const SnapshotSlotMeta& meta,
                                                 std::vector<std::uint8_t>& out_bytes);
 
-[[nodiscard]] std::string ComputeDiscIdentitySha256(psx::IDiscSource& disc,
+[[nodiscard]] std::string ComputeDiscIdentitySHA256(psx::IDiscSource& disc,
                                                     std::string_view boot_exe = {});
 [[nodiscard]] std::string ComputeTogglesDigest(std::string_view rules_text);
 [[nodiscard]] psx::SnapshotError AttachSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,

@@ -78,7 +78,7 @@ struct ResponsiveMetrics
     bool portrait = false;
 };
 
-[[nodiscard]] ResponsiveMetrics ComputeResponsiveMetrics(const engine::ui::UIFrame& frame) noexcept;
+[[nodiscard]] ResponsiveMetrics ComputeResponsiveMetrics(const ui::UIFrame& frame) noexcept;
 
 struct Insets
 {
@@ -141,7 +141,7 @@ struct UINode
     LayoutStyle style{};
     std::vector<UINode> children;
 
-    UINode& Id(std::string v)
+    UINode& ID(std::string v)
     {
         id = std::move(v);
         return *this;
@@ -342,14 +342,14 @@ struct LayoutResult
         scratch_text.clear();
     }
 
-    [[nodiscard]] const LayoutBox* FindById(std::string_view id) const noexcept;
+    [[nodiscard]] const LayoutBox* FindByID(std::string_view id) const noexcept;
     [[nodiscard]] const LayoutBox* FindForNode(const UINode* node) const noexcept;
 };
 
 struct LayoutContext
 {
-    const engine::ui::Canvas* canvas = nullptr;
-    const engine::theme::UITheme* theme = nullptr;
+    const ui::Canvas* canvas = nullptr;
+    const ui::UITheme* theme = nullptr;
     const UIDataStore* store = nullptr;
     MarkdownLayoutCache* md_cache = nullptr;
     float base_font_px = 15.0F;
@@ -363,8 +363,8 @@ void ComputeLayout(const UINode& root, const core::Rect& bounds, const LayoutCon
 [[nodiscard]] LayoutResult ComputeLayout(const UINode& root, const core::Rect& bounds,
                                          const LayoutContext& ctx);
 
-void RenderUITree(const engine::ui::Canvas& canvas, const UINode& root, const LayoutResult& layout,
-                  const engine::theme::UITheme& theme, const UITextureBank* textures = nullptr,
+void RenderUITree(const ui::Canvas& canvas, const UINode& root, const LayoutResult& layout,
+                  const ui::UITheme& theme, const UITextureBank* textures = nullptr,
                   const UIDataStore* store = nullptr, MarkdownLayoutCache* md_cache = nullptr);
 
 static_assert(sizeof(NodeKind) == 1U);

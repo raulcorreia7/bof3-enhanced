@@ -5,13 +5,13 @@
 #include <string>
 #include <string_view>
 
-namespace machine
+namespace runtime
 {
 
 enum class SaveFormat : std::uint8_t
 {
-    Toml = 0,
-    Json = 1,
+    TOML = 0,
+    JSON = 1,
 };
 
 class ISaveSlotCodec

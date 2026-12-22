@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 
-namespace launcher
+namespace runtime
 {
 
 enum class Phase : std::uint8_t

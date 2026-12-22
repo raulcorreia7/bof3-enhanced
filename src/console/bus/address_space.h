@@ -36,10 +36,10 @@ inline bool InScratchpad(std::uint32_t address)
 std::uint8_t* HostPointer(std::uint32_t address) noexcept;
 std::uint32_t GuestAddress(const void* host) noexcept;
 std::uint32_t PackableGuestAddress(const void* host) noexcept;
-std::uint64_t EncodeGpuTagAddress(const void* host) noexcept;
-void* DecodeGpuTagAddress(std::uint64_t addr) noexcept;
-[[nodiscard]] bool HasGpuTagHostFallback() noexcept;
-void ClearGpuTagHostFallback() noexcept;
+std::uint64_t EncodeGPUTagAddress(const void* host) noexcept;
+void* DecodeGPUTagAddress(std::uint64_t addr) noexcept;
+[[nodiscard]] bool HasGPUTagHostFallback() noexcept;
+void ClearGPUTagHostFallback() noexcept;
 
 inline constexpr std::size_t kDefaultCallbackAllowlistCap = 32U;
 

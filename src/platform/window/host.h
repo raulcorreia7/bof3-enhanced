@@ -13,7 +13,7 @@
 
 struct SDL_Window;
 
-namespace frontend
+namespace platform
 {
 // Identifies the simulation tick for frame matching, including paused and batched presentations.
 [[nodiscard]] std::uint64_t CurrentVideoTick() noexcept;
@@ -41,7 +41,7 @@ struct AndroidPlatformContext
 
 [[nodiscard]] HostHardwareInfo ProbeHostHardware() noexcept;
 [[nodiscard]] AndroidPlatformContext GetAndroidPlatformContext() noexcept;
-[[nodiscard]] std::string ProbeGpuDrivers();
+[[nodiscard]] std::string ProbeGPUDrivers();
 [[nodiscard]] std::string ProbeAudioDevice();
 void PreferOffscreenVideo();
 void ForceOffscreenVideo();
@@ -76,7 +76,7 @@ struct SafeFraction
 enum class TimingResetConsumer : int
 {
     Pacer = 1,
-    Gpu = 2,
+    GPU = 2,
 };
 [[nodiscard]] bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept;
 void ApplyPendingHostFullscreen();
@@ -102,15 +102,15 @@ void StopHostVibration() noexcept;
 [[nodiscard]] std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir);
 [[nodiscard]] std::filesystem::path ResolveConfigDir(std::string_view config_name,
                                                      std::string_view extra_marker = {});
-[[nodiscard]] bool OpenDirectoryUrl(const std::filesystem::path& dir);
+[[nodiscard]] bool OpenDirectoryURL(const std::filesystem::path& dir);
 
-[[nodiscard]] bool SaveRgb24Png(const std::filesystem::path& path,
+[[nodiscard]] bool SaveRgb24PNG(const std::filesystem::path& path,
                                 std::span<const std::uint8_t> rgb, int stride_w, int x, int y,
                                 int w, int h);
-[[nodiscard]] bool SaveRgba32Png(const std::filesystem::path& path,
+[[nodiscard]] bool SaveRgba32PNG(const std::filesystem::path& path,
                                  std::span<const std::uint8_t> rgba, int w, int h);
-[[nodiscard]] bool SaveCapturedFramePng(const std::filesystem::path& path, bool composite = false);
-[[nodiscard]] bool SaveVramPpm(const std::filesystem::path& path, int* width_out = nullptr,
+[[nodiscard]] bool SaveCapturedFramePNG(const std::filesystem::path& path, bool composite = false);
+[[nodiscard]] bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out = nullptr,
                                int* height_out = nullptr);
 
 struct PacedTickTiming

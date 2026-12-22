@@ -27,7 +27,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -141,8 +141,8 @@ bool ApplySortOrdersNode(const toml::node& node, Settings& out)
     for (std::size_t i = 0; i < orders->size(); ++i)
     {
         const auto* entry = (*orders)[i].as_integer();
-        if (entry == nullptr || entry->get() < machine::kSortOrderNone ||
-            entry->get() > machine::kMaxSortOrder)
+        if (entry == nullptr || entry->get() < runtime::kSortOrderNone ||
+            entry->get() > runtime::kMaxSortOrder)
         {
             return false;
         }
@@ -540,7 +540,7 @@ void ErasePath(toml::table& table, std::string_view section, std::string_view ke
     (void)ErasePathFromTable(table, section, key);
 }
 
-void WriteChoiceToToml(toml::table& section, const SettingSpec& spec, const Settings& settings)
+void WriteChoiceToTOML(toml::table& section, const SettingSpec& spec, const Settings& settings)
 {
     int value = spec.get_int(settings);
     if (spec.normalize_int != nullptr)
@@ -555,7 +555,7 @@ void WriteChoiceToToml(toml::table& section, const SettingSpec& spec, const Sett
     section.insert_or_assign(SettingConfigKey(spec), ChoiceConfigName(spec, value));
 }
 
-void WriteScalarSettingToToml(toml::table& section, const SettingSpec& spec,
+void WriteScalarSettingToTOML(toml::table& section, const SettingSpec& spec,
                               const Settings& settings)
 {
     switch (spec.type)
@@ -569,7 +569,7 @@ void WriteScalarSettingToToml(toml::table& section, const SettingSpec& spec,
     case SettingType::Choice:
         if (spec.get_int != nullptr)
         {
-            WriteChoiceToToml(section, spec, settings);
+            WriteChoiceToTOML(section, spec, settings);
         }
         break;
     case SettingType::IntRange:
@@ -599,7 +599,7 @@ void WriteScalarSettingToToml(toml::table& section, const SettingSpec& spec,
     }
 }
 
-void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Settings& settings)
+void WriteSettingToTOML(toml::table& table, const SettingSpec& spec, const Settings& settings)
 {
     toml::table& section = SubTablePath(table, SettingConfigSection(spec));
     if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
@@ -612,7 +612,7 @@ void WriteSettingToToml(toml::table& table, const SettingSpec& spec, const Setti
         section.insert_or_assign(SettingConfigKey(spec), std::move(values));
         return;
     }
-    WriteScalarSettingToToml(section, spec, settings);
+    WriteScalarSettingToTOML(section, spec, settings);
 }
 
 bool SameSettingValue(const SettingSpec& spec, const Settings& lhs, const Settings& rhs);
@@ -627,7 +627,7 @@ void WriteSavedSetting(toml::table& table, const SettingSpec& spec, const Settin
         ErasePath(table, SettingConfigSection(spec), SettingConfigKey(spec));
         if (DetectLookPreset(normalized) != static_cast<int>(LookPreset::Custom))
         {
-            WriteSettingToToml(table, spec, normalized);
+            WriteSettingToTOML(table, spec, normalized);
         }
         return;
     }
@@ -636,13 +636,13 @@ void WriteSavedSetting(toml::table& table, const SettingSpec& spec, const Settin
         ErasePath(table, SettingConfigSection(spec), SettingConfigKey(spec));
         if (DetectGameplayPreset(normalized) != static_cast<int>(GameplayPreset::Custom))
         {
-            WriteSettingToToml(table, spec, normalized);
+            WriteSettingToTOML(table, spec, normalized);
         }
         return;
     }
     if (spec.save_in_bulk && !KeepsLaunchOverride(spec, normalized, overrides))
     {
-        WriteSettingToToml(table, spec, normalized);
+        WriteSettingToTOML(table, spec, normalized);
     }
 }
 
@@ -675,10 +675,10 @@ void WriteSavedGlowColors(toml::table& table, const Settings& normalized)
 void WriteSortOrdersToTable(toml::table& table, std::span<const int> orders)
 {
     std::size_t active_len = 0U;
-    const std::size_t limit = std::min(orders.size(), machine::kMaxSortLists);
+    const std::size_t limit = std::min(orders.size(), runtime::kMaxSortLists);
     for (std::size_t i = 0U; i < limit; ++i)
     {
-        if (orders[i] >= 0 && orders[i] <= machine::kMaxSortOrder)
+        if (orders[i] >= 0 && orders[i] <= runtime::kMaxSortOrder)
         {
             active_len = i + 1U;
         }
@@ -692,9 +692,9 @@ void WriteSortOrdersToTable(toml::table& table, std::span<const int> orders)
     for (std::size_t i = 0U; i < active_len; ++i)
     {
         const int value =
-            (orders[i] >= machine::kSortOrderNone && orders[i] <= machine::kMaxSortOrder)
+            (orders[i] >= runtime::kSortOrderNone && orders[i] <= runtime::kMaxSortOrder)
                 ? orders[i]
-                : machine::kSortOrderNone;
+                : runtime::kSortOrderNone;
         encoded.push_back(static_cast<std::int64_t>(value));
     }
     SubTablePath(table, "gameplay.qol").insert_or_assign("sort_orders", std::move(encoded));
@@ -704,8 +704,8 @@ bool SameSettingValue(const SettingSpec& spec, const Settings& lhs, const Settin
 {
     toml::table lhs_table;
     toml::table rhs_table;
-    WriteSettingToToml(lhs_table, spec, lhs);
-    WriteSettingToToml(rhs_table, spec, rhs);
+    WriteSettingToTOML(lhs_table, spec, lhs);
+    WriteSettingToTOML(rhs_table, spec, rhs);
     return lhs_table == rhs_table;
 }
 
@@ -989,8 +989,8 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
                   const LaunchOverrides* overrides)
 {
     Settings normalized = settings;
-    constexpr int kMaxHudMode = 2;
-    normalized.metrics_hud_mode = core::Clamp(normalized.metrics_hud_mode, 0, kMaxHudMode);
+    constexpr int kMaxHUDMode = 2;
+    normalized.metrics_hud_mode = core::Clamp(normalized.metrics_hud_mode, 0, kMaxHUDMode);
     return UpdateSettingsFile(file,
                               [&](toml::table& table)
                               {

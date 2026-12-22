@@ -21,7 +21,7 @@
 #include <system_error>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 namespace
 {

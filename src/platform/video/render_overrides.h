@@ -13,11 +13,11 @@
 #include <unordered_map>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 
 inline constexpr std::size_t kMaxDynamicLights = 16U;
-inline constexpr std::size_t kMaxVramLightRules = 16U;
+inline constexpr std::size_t kMaxVRAMLightRules = 16U;
 inline constexpr std::size_t kMaxActiveLightImpulses = 32U;
 
 enum class LightImpulsePreset : std::uint8_t
@@ -118,7 +118,7 @@ struct RenderLightImpulse
     bool active = false;
 };
 
-struct RenderVramLightRule
+struct RenderVRAMLightRule
 {
     std::uint32_t id = 0U;
     std::uint16_t page = 0U;
@@ -161,7 +161,7 @@ struct RenderOverrides
     RenderAtmosphereOverride global_atmosphere;
     std::unordered_map<std::uint16_t, RenderAtmosphereOverride> area_atmosphere;
     std::vector<RenderDynamicLight> dynamic_lights;
-    std::vector<RenderVramLightRule> vram_light_rules;
+    std::vector<RenderVRAMLightRule> vram_light_rules;
     std::array<RenderMaterialProfile, 4> surface_materials{};
     std::array<RenderImpulseProfile, 9> impulse_profiles{};
     std::array<bool, 9> has_impulse_override{};
@@ -187,8 +187,8 @@ void ClearRenderAreaAtmosphere(std::uint16_t area_id);
 bool RemoveRenderDynamicLight(std::uint32_t id);
 void ClearRenderDynamicLights();
 
-[[nodiscard]] std::uint32_t AddRenderVramLightRule(RenderVramLightRule rule);
-void ClearRenderVramLightRules();
+[[nodiscard]] std::uint32_t AddRenderVRAMLightRule(RenderVRAMLightRule rule);
+void ClearRenderVRAMLightRules();
 
 void SetRenderMaterialProfile(std::string_view key, const RenderMaterialProfile& profile);
 void ClearRenderMaterialProfile(std::string_view key);
@@ -203,12 +203,12 @@ void ReloadRenderOverrides();
 ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
 [[nodiscard]] bool HasAnyRenderOverrides() noexcept;
 [[nodiscard]] bool HasDynamicRenderLights() noexcept;
-[[nodiscard]] bool HasRenderVramLightRules() noexcept;
+[[nodiscard]] bool HasRenderVRAMLightRules() noexcept;
 [[nodiscard]] bool HasRenderMaterialOverrides() noexcept;
 [[nodiscard]] std::vector<RenderDynamicLight> GetEffectiveDynamicLights();
 [[nodiscard]] std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out,
                                                      std::size_t capacity) noexcept;
-[[nodiscard]] std::vector<RenderVramLightRule> GetEffectiveVramLightRules();
+[[nodiscard]] std::vector<RenderVRAMLightRule> GetEffectiveVRAMLightRules();
 
 void SetRenderImpulsesEnabled(bool enabled) noexcept;
 [[nodiscard]] bool AreRenderImpulsesEnabled() noexcept;
@@ -232,6 +232,6 @@ void ClearRenderLightImpulses() noexcept;
 [[nodiscard]] std::optional<RenderAtmosphereOverride>
 GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept;
 
-[[nodiscard]] bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out);
+[[nodiscard]] bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out);
 
 } // namespace frontend

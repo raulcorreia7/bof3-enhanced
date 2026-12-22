@@ -17,8 +17,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -54,7 +56,7 @@ constexpr auto kBindingLabels = std::to_array<std::pair<InputAction, std::string
     {InputAction::Screenshot, "Screenshot"},
     {InputAction::Pause, "Quick Pause"},
     {InputAction::SoftReset, "Soft Reset"},
-    {InputAction::MetricsHud, "Cycle Performance HUD"},
+    {InputAction::MetricsHUD, "Cycle Performance HUD"},
     {InputAction::PocketGuide, "Pocket Guide"},
 });
 

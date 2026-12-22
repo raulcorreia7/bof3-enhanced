@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 #ifdef PORT_HAS_EMI_CODEC
 static_assert(content::retail::emi_sector_size == psx::kSectorSize);
@@ -111,7 +111,7 @@ namespace
 {
 enum class EntryType : std::uint8_t
 {
-    Vram = 3,
+    VRAM = 3,
     VabHeader = 6,
     VabBody = 7,
     SequencePackage = 10,
@@ -214,7 +214,7 @@ bool ResolveEmiAsset(std::string_view path, std::size_t entry,
     };
     switch (row.type)
     {
-    case std::to_underlying(EntryType::Vram):
+    case std::to_underlying(EntryType::VRAM):
         if (row.size % psx::kSectorSize != 0)
         {
             return false;

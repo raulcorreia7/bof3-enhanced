@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-namespace classic_host
+namespace platform
 {
 
 using SharedFunction = void (*)();
