@@ -27,8 +27,7 @@
   32:10 / up to 4:1, `kMaxWidescreenExtraCols = 368`), and the 48-px widescreen/rotation overdraw
   guardband (`kWidescreenRenderGuardCols`, `Port_RingInset`), start at
   [src/platform/video/shaders/battle_reveal.frag.glsl](src/platform/video/shaders/battle_reveal.frag.glsl),
-  [src/console/gpu/video.h](src/console/gpu/video.h), and
-  [src/game/hooks.cpp](src/game/hooks.cpp).
+  [src/console/gpu/video.h](src/console/gpu/video.h), and [src/game/hooks.cpp](src/game/hooks.cpp).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
   [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, decomposition, and
   language/ABI boundary standards.
@@ -89,7 +88,11 @@
   - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
   - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)
   - Android host: `android/` (see [docs/building.md](docs/building.md#android-cross-build))
-  - Build and check entry points: `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `justfile`
+  - Build and check entry points: `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `Makefile`,
+    `justfile`
+  - Developer tooling docs: [docs/developer-mode.md](docs/developer-mode.md) (hotkeys, hot reload,
+    console, Profiler HUD, Inspector) and fast preset `linux-dev` in
+    [docs/building.md](docs/building.md#fast-iterative-preset-linux-dev)
 - **Public cross-project links:** Pack sources live in
   [bof3-modpacks](https://github.com/raulcorreia7/bof3-modpacks), published packs and `catalog.toml`
   live in [bof3-mods](https://github.com/raulcorreia7/bof3-mods), retail fixes go through

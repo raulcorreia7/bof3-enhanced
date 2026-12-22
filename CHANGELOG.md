@@ -8,15 +8,21 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Developer mode tooling (`--dev-mode`): top-right Profiler HUD (`F10`) with rolling frame-time
+  sparkline, GPU batch/triangle/hazard counters, subsystem percentiles (`p50`/`p95`/`p99`/`max`),
+  and hot-reload badge; bottom Developer Inspector panel (`F11`) with `Frame`, `Profiler`,
+  `Entities`, and `Reloads` tabs; upgraded Developer Console (`` ` ``) backed by `ConsoleRegistry`
+  with severity-colored output, `Tab` completion hints, and `find`, `reload`, `watch`, `profiler`,
+  `inspector`, and `metrics` commands; plus documentation in `docs/developer-mode.md`.
 - In-world Dev Room HUD (top-center wing nameplate and nearby station prompt, top-right live 3x3
   Grand Hall minimap with built-in and modder pedestals plus return beacon, bottom quick-jump strip
   with `1-9` wing warps and `R` return), per-wing floor palettes, auto-slotted Southwest Modder Wing
   pedestals when `dev.add_station` omits `x, y`, and Diagnostics lab workbench actions wired to all
   extended runtime testing hooks.
 - Added behind-occluder reveal in battle (`display.battle_occlusion_reveal`: `silhouette` default,
-  `translucent`, or `off`; disabled under `--vanilla`), drawing occluded party and enemy pixels
-  with team-tinted silhouettes and subtle 1-texel rims behind foreground pillars, trees, and walls
-  while keeping foreground art and battle UI untouched.
+  `translucent`, or `off`; disabled under `--vanilla`), drawing occluded party and enemy pixels with
+  team-tinted silhouettes and subtle 1-texel rims behind foreground pillars, trees, and walls while
+  keeping foreground art and battle UI untouched.
 - Added `Port_RingInset` (`DECOMP_WS_RING_INSET`) to expand terrain ring overdraw margins alongside
   widescreen rendering.
 - Added super-ultrawide widescreen presets (`32_10`, `32_9`) and raised the horizontal extension cap
@@ -72,9 +78,9 @@ All user-visible changes to the port. The format follows
 ### Changed
 
 - Accelerated the SPU reverb hot path with wrap-free block pointer chunking, strict-aliasing-safe
-  little-endian 16-bit loads/stores, dormant silent-buffer skipping, and SSE2/NEON-vectorized
-  20-tap half-band FIR resampling (with a portable scalar fallback), preserving 1:1 bit-exact
-  hardware output alongside an optional `ReverbQuality::StudioHd` float32 stereo reverb mode.
+  little-endian 16-bit loads/stores, dormant silent-buffer skipping, and SSE2/NEON-vectorized 20-tap
+  half-band FIR resampling (with a portable scalar fallback), preserving 1:1 bit-exact hardware
+  output alongside an optional `ReverbQuality::StudioHd` float32 stereo reverb mode.
 - Consolidated `tools/build_shaders.sh` and `tools/build_classic_shaders.py` into cross-platform
   `tools/build_shaders.py` (removing `bash`/`xxd` requirements), replaced `tools/doctor.sh` with
   portable `tools/doctor.cmake`, inlined `tools/bootstrap.sh` into direct `git submodule update`
