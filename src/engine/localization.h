@@ -154,4 +154,4 @@ private:
     std::uint64_t m_dir_fingerprint = 0U;
 };
 
-} // namespace engine::ui
+} // namespace ui

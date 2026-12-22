@@ -68,4 +68,4 @@ private:
     std::vector<std::uint8_t> m_vram_buf;
 };
 
-} // namespace frontend
+} // namespace platform

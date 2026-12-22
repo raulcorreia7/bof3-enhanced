@@ -54,7 +54,7 @@ character, a palette change or an effect.
 ## Evidence missing from the trace
 
 - **Displayed content.** `PutDispEnv` in `src/console/gpu/gpu.cpp` selects a region. `GetFrameInfo`
-  in `src/platform/video/gpu_sdl3_device.cpp` exposes its origin, dimensions and mode. Both
+  in `src/platform/video/sdl/device.cpp` exposes its origin, dimensions and mode. Both
   `src/runtime/diagnostics/digest_log.cpp` and `tools/reference/src/bin/digest.rs` record the
   display-enable bit and a hash of all VRAM. Comparing displayed content requires the selected
   region and its pixels or content digest. Even a pixel change cannot establish an actor's pose
@@ -66,14 +66,14 @@ character, a palette change or an effect.
 - **Host presents.** `src/app/enhanced/session_loop.cpp` combines resume flags across a batch.
   `PacedLoop::EndTick` in `src/platform/window/host.cpp` calls `Present` even with flushing
   disabled. `PresentCount` counts calls before swapchain acquisition. The visible path in
-  `src/platform/video/gpu_sdl3_present.cpp` can skip acquisition or get no texture. The trace lacks
+  `src/platform/video/sdl/present.cpp` can skip acquisition or get no texture. The trace lacks
   successful swapchain submissions linked to VBlanks and any evidence of physical scanout.
 - **Stalls and pauses.** A paused overlay can call `PresentPausedFrame` without another VBlank row.
   A wall-clock stall can precede consecutive rows. The [run report](observe.md) aggregates
   nonzero-VBlank ticks and uses the resume flag for wall-time samples. It preserves neither event
   order nor pause and clock-reset boundaries. Measuring these intervals requires timestamps and
   explicit boundaries. Digest capture itself flushes and waits for readback in
-  `src/platform/video/gpu_sdl3_vram.cpp`, which can affect host timing.
+  `src/platform/video/sdl/vram.cpp`, which can affect host timing.
 
 ## Trace field camera samples
 

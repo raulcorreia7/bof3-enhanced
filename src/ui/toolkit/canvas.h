@@ -125,4 +125,4 @@ private:
     std::vector<Rect> m_placed;
 };
 
-} // namespace engine::ui
+} // namespace ui

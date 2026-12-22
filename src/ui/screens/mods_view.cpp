@@ -613,4 +613,4 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
     AppendStorePackGroups(ov, builder);
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

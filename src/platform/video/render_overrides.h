@@ -238,4 +238,4 @@ GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept;
 
 [[nodiscard]] bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out);
 
-} // namespace frontend
+} // namespace platform

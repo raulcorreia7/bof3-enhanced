@@ -42,4 +42,4 @@ void DrawDevProfilerHUD(const Canvas& c, const DevHUDState& st,
 void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
                            const runtime::InspectorSnapshot& snapshot, const ui::UITheme& ui_theme);
 
-} // namespace engine::ui
+} // namespace ui

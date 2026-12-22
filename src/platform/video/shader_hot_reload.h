@@ -41,4 +41,4 @@ using CompiledShaderCache = std::unordered_map<std::string, std::vector<std::uin
 
 void BumpShaderReloadGeneration() noexcept;
 
-} // namespace frontend::gpu_detail
+} // namespace platform::gfx::detail

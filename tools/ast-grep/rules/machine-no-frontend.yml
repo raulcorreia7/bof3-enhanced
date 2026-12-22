@@ -24,6 +24,8 @@ rule:
                 regex: '^"(app/enhanced/|engine/|features/registry\.h|features/cheats/cheats\.h|features/mods/(mod_catalog|mod_manager|mod_profile)\.h|ui/|platform/|runtime/diagnostics/digest_log\.h)'
               - not:
                   regex: '^"engine/(area|game|input/pad|party|slus|state)/'
+              - not:
+                  regex: '^"platform/native/'
           - kind: system_lib_string
             regex: '^<SDL3/'
     - kind: namespace_identifier

@@ -1,3 +1,4 @@
+#include "../test_util.h"
 #include "base/fs.h"
 #include "base/os.h"
 #include "platform/window/update_process.h"
@@ -52,14 +53,7 @@ constexpr int kChecksumFieldWidth = 6;
 
 std::filesystem::path MakeTempDir(std::string_view name)
 {
-    static std::atomic<unsigned> s_counter{0U};
-    const unsigned id = s_counter.fetch_add(1U, std::memory_order_relaxed);
-    const auto root =
-        std::filesystem::temp_directory_path() / std::format("bof3_update_test_{}_{}", name, id);
-    std::error_code ec;
-    std::filesystem::remove_all(root, ec);
-    std::filesystem::create_directories(root);
-    return root;
+    return test_util::MakeTempDir("bof3_update_test_" + std::string(name));
 }
 
 void BackdatePath(const std::filesystem::path& path, std::chrono::hours age)

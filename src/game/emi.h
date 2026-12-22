@@ -89,4 +89,4 @@ struct EmiEntryReplacement
                                    std::span<const EmiEntryReplacement> overrides,
                                    std::vector<std::uint8_t>& out_archive, std::string& error);
 
-} // namespace game
+} // namespace bof3

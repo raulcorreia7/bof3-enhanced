@@ -77,4 +77,4 @@ private:
     std::uint64_t m_flushes = 0U;
 };
 
-} // namespace frontend
+} // namespace platform

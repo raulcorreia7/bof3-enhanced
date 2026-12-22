@@ -115,4 +115,4 @@ private:
     bool m_display_enabled = false;
 };
 
-} // namespace frontend
+} // namespace platform

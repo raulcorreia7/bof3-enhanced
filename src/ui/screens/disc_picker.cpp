@@ -1537,4 +1537,4 @@ void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
     DrawPickerMainFrame(ov, c, ui_theme, f, main_controls, in, pointer_moved);
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

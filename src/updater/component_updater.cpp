@@ -1086,4 +1086,4 @@ bool RollbackComponentUpdate(const ComponentApplyResult& applied, const Componen
     return ok;
 }
 
-} // namespace engine
+} // namespace runtime

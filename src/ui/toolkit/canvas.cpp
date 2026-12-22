@@ -334,4 +334,4 @@ void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out)
     out.page_down = out.page_down || key == SDLK_PAGEDOWN;
 }
 
-} // namespace engine::ui
+} // namespace ui

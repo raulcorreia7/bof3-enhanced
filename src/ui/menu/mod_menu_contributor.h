@@ -31,4 +31,4 @@ private:
     runtime::OverlayState* m_overlay;
 };
 
-} // namespace engine::ui
+} // namespace ui

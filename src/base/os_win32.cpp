@@ -202,6 +202,12 @@ std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::
     return std::filesystem::symlink_status(path, ec);
 }
 
+bool IsExecutableFile(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    return !path.empty() && std::filesystem::is_regular_file(path, ec);
+}
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     if (mode == nullptr)

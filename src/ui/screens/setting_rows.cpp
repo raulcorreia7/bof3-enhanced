@@ -150,4 +150,4 @@ ui::Row LocalizeAction(const ui::Localization& localization, std::string_view id
     return row;
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

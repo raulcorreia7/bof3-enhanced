@@ -39,4 +39,4 @@ void CleanupStaleUpdateTemps(const std::filesystem::path& data_dir);
     const std::filesystem::path& data_dir, const std::vector<std::string>& relaunch_args,
     std::string* error_out = nullptr);
 
-} // namespace frontend
+} // namespace platform

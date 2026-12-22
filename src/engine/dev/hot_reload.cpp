@@ -282,4 +282,4 @@ void HotReloadManager::RecordEvent(const ReloadEvent& event)
     m_events.push_back(event);
 }
 
-} // namespace engine
+} // namespace runtime

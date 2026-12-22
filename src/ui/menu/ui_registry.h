@@ -259,4 +259,4 @@ private:
     std::uint64_t m_next_sequence = 0U;
 };
 
-} // namespace engine::ui
+} // namespace ui

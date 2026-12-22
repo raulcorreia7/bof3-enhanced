@@ -2023,4 +2023,4 @@ std::string_view CurrentMenuPage(const OverlayState& ov) noexcept
     return ov.menu.CurrentPageID();
 }
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

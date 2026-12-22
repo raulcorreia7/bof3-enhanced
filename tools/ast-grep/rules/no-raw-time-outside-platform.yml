@@ -20,6 +20,7 @@ ignores:
   - "src/base/os.h"
   - "src/base/os_internal.h"
   - "src/base/os_posix.cpp"
+  - "src/base/os_wasm.cpp"
   - "src/base/os_win32.cpp"
   - "src/base/os_symbolize.cpp"
   - "src/features/achievements/client.cpp"

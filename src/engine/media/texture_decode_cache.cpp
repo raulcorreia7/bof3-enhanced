@@ -152,4 +152,4 @@ void TextureDecodeCache::CompleteAsyncDecode(const std::string& key,
     m_cache.FinishAsync(key);
 }
 
-} // namespace engine::media
+} // namespace platform::media

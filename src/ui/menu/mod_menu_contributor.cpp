@@ -619,4 +619,4 @@ void ModMenuContributor::Contribute(MenuContext& context, PageRegistry& registry
     ContributeNativeSecurity(registry, ov);
 }
 
-} // namespace engine::ui
+} // namespace ui

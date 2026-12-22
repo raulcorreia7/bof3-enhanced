@@ -220,4 +220,4 @@ bool ScheduleSelfUpdate(const std::filesystem::path& install_dir,
     return core::ScheduleSelfUpdate(request, error_out);
 }
 
-} // namespace frontend
+} // namespace platform

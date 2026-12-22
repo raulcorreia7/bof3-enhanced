@@ -141,4 +141,4 @@ bool ValidateFieldAnimations(Bytes original, Bytes replacement)
     }
     return ValidateSection(original.subspan(first), replacement.subspan(first));
 }
-} // namespace game
+} // namespace bof3

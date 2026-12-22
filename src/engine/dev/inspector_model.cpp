@@ -75,4 +75,4 @@ void PopulateCoreProfilerMetrics(InspectorSnapshot& out, const MetricsTracker* t
     out.fps = out.frame_ms > 0.0F ? kMsPerSecond / out.frame_ms : 0.0F;
 }
 
-} // namespace engine
+} // namespace runtime

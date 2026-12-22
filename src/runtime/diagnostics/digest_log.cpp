@@ -81,4 +81,4 @@ void DigestLogger::Close()
     }
 }
 
-} // namespace frontend
+} // namespace platform

@@ -41,4 +41,4 @@ enum class ImageDecoderBackend : std::uint8_t
 [[nodiscard]] std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
                                                      const ImageDecodeLimits& limits = {});
 
-} // namespace engine::media
+} // namespace platform::media

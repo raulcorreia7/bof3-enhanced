@@ -8,9 +8,9 @@ and release archives ship it as `steam/`.
 
 | File                            | Size / format          | Use                                                                |
 | ------------------------------- | ---------------------- | ------------------------------------------------------------------ |
-| `icon-16.png` … `icon-1024.png` | PNG, 16–1024 square    | Linux hicolor theme, Steam client/library and launcher icons.      |
-| `bof3.ico`                      | ICO, 16–256 multi-size | Windows executable icon, embedded by CMake `WIN32` resource build. |
-| `bof3.icns`                     | ICNS, 16–1024          | macOS bundle/application icon.                                     |
+| `icon-16.png` … `icon-1024.png` | PNG, 16-1024 square    | Linux hicolor theme, Steam client/library and launcher icons.      |
+| `bof3.ico`                      | ICO, 16-256 multi-size | Windows executable icon, embedded by CMake `WIN32` resource build. |
+| `bof3.icns`                     | ICNS, 16-1024          | macOS bundle/application icon.                                     |
 | `app-icon-184x184.jpg`          | JPEG, 184×184          | Steamworks App Icon.                                               |
 | `bof3-enhanced.desktop`         | Desktop Entry          | Linux/SteamOS menu launcher (icon `bof3-enhanced`).                |
 | `capsule-920x430.png`           | PNG, 920×430           | Header Capsule and Library Header Capsule.                         |
@@ -26,8 +26,8 @@ and release archives ship it as `steam/`.
 
 Steamworks slots follow the current Store Graphical Assets, Library Assets, and Community and Client
 Icons requirements; `icon-256.png` or `bof3.ico` is the Steam Shortcut Icon. Linux icons cover
-16–1024 pixels (16, 24, 32, 48, 64, 128, 256, 512, 1024), the Windows `.ico` covers 16–256
-(including 24), and the macOS `.icns` covers 16–1024. The library capsule and vertical capsule
+16-1024 pixels (16, 24, 32, 48, 64, 128, 256, 512, 1024), the Windows `.ico` covers 16-256
+(including 24), and the macOS `.icns` covers 16-1024. The library capsule and vertical capsule
 combine the key art with the title logo; the library hero contains no text so Steam can overlay the
 separate transparent library logo.
 
@@ -62,7 +62,7 @@ directory, so clean and offline installs do not need the repository assets; olde
 
 The Linux x64 Enhanced archive (`bof3-enhanced-<version>-linux-x64.tar.gz`) is the Steam Deck
 release. Classic, Music Player, Tools and mod packs have separate Deck-compatible Linux x64 assets;
-see [Releases](../../docs/releases.md#steam-deck). Windows, macOS, Linux arm64 and Android builds do
+see [Releasing](../docs/releasing.md#steam-deck). Windows, macOS, Linux arm64 and Android builds do
 not target Steam Deck.
 
 SteamOS 3.8 provides glibc 2.41. Release Linux x64 builds therefore stay on the Ubuntu 24.04 glibc

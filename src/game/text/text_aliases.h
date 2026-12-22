@@ -17,4 +17,4 @@ namespace bof3
 /// stored inside the given disc archive path (e.g. "BIN/ETC/GAME.EMI").
 [[nodiscard]] std::vector<std::string> ArchiveSemanticPrefixes(std::string_view archive_path);
 
-} // namespace game
+} // namespace bof3

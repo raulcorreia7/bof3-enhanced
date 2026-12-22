@@ -13,4 +13,4 @@ inline constexpr char32_t kReplacementCodepoint = U'\uFFFD';
 
 void RemoveLastUTF8Codepoint(std::string_view& text) noexcept;
 
-} // namespace engine::ui
+} // namespace ui

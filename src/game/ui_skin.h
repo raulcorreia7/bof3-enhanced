@@ -14,4 +14,4 @@ namespace bof3
                               std::span<const std::uint8_t> start_emi, runtime::BakedUISkin& out);
 [[nodiscard]] const runtime::IUISkinProvider& UISkinProvider();
 
-} // namespace game
+} // namespace bof3

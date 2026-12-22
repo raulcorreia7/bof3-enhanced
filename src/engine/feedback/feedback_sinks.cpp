@@ -60,4 +60,4 @@ void CompositeFeedbackSink::StopAll() noexcept
     m_shake.StopAll();
 }
 
-} // namespace engine
+} // namespace runtime

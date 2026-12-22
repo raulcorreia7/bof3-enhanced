@@ -1257,4 +1257,4 @@ void RunGameLoop(Session& app, platform::IHostVideo& video,
     }
 }
 
-} // namespace engine
+} // namespace runtime

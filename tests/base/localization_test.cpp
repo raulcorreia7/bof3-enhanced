@@ -1,3 +1,4 @@
+#include "../test_util.h"
 #include "engine/localization.h"
 #include "engine/utf8.h"
 #include "platform/window/host.h"
@@ -105,29 +106,18 @@ bool CheckLargeAndNestedCatalogs()
            locale.Text("game.dialogue.big.5999", "").starts_with("Translated line number 5999");
 }
 
-bool WriteTextFile(const std::filesystem::path& path, std::string_view content)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    return out.good();
-}
-
 bool CheckHotReloadAndSubfolder()
 {
     namespace fs = std::filesystem;
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path root = fs::temp_directory_path() / ("l10n-reload-" + std::to_string(stamp));
-    std::error_code ec;
-    fs::create_directories(root / "localization", ec);
+    const test_util::ScopedTempDir temp_dir("l10n-reload");
+    const fs::path& root = temp_dir.path();
     const bool setup_ok =
-        !ec &&
-        WriteTextFile(root / "localization.toml",
-                      "version = 1\n[strings]\n\"title.settings\" = \"First\"\n") &&
-        WriteTextFile(root / "localization/items.toml",
-                      "version = 1\n[game.item]\n\"1\" = \"Herb\"\n");
+        test_util::WriteText(root / "localization.toml",
+                             "version = 1\n[strings]\n\"title.settings\" = \"First\"\n") &&
+        test_util::WriteText(root / "localization/items.toml",
+                             "version = 1\n[game.item]\n\"1\" = \"Herb\"\n");
     if (!setup_ok)
     {
-        fs::remove_all(root, ec);
         return false;
     }
     Localization locale;
@@ -138,17 +128,16 @@ bool CheckHotReloadAndSubfolder()
                             !locale.PollDirectoryReload();
 
     std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    const bool write_ok = WriteTextFile(root / "localization/items.toml",
-                                        "version = 1\n[game.item]\n\"1\" = \"Erva\"\n");
+    const bool write_ok = test_util::WriteText(root / "localization/items.toml",
+                                               "version = 1\n[game.item]\n\"1\" = \"Erva\"\n");
     const bool reloaded = write_ok && locale.PollDirectoryReload() &&
                           locale.FontRevision() != rev0 && locale.Text("game.item.1", "") == "Erva";
 
     std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    (void)WriteTextFile(root / "localization/items.toml", "version = 999 broken");
+    (void)test_util::WriteText(root / "localization/items.toml", "version = 999 broken");
     const bool kept_previous =
         !locale.PollDirectoryReload() && locale.Text("game.item.1", "") == "Erva";
 
-    fs::remove_all(root, ec);
     return initial_ok && reloaded && kept_previous;
 }
 

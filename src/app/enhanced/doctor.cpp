@@ -135,4 +135,4 @@ int RunDoctor(const Options& options, const runtime::Game& game)
     return options.disc.empty() || disc_ok ? 0 : 1;
 }
 
-} // namespace engine
+} // namespace runtime

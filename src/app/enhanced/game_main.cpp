@@ -383,4 +383,4 @@ int GameMain(int argc, char** argv, runtime::GameModuleSlot& module_slot)
                            &module_slot);
 }
 
-} // namespace engine
+} // namespace runtime

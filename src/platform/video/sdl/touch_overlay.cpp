@@ -4,8 +4,8 @@
 
 #include "base/geometry.h"
 #include "base/log.h"
-#include "platform/input/touch_pad.h"
 #include "internal.h"
+#include "platform/input/touch_pad.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL_error.h>
@@ -626,4 +626,4 @@ std::unique_ptr<IOverlayHooks> MakeTouchOverlay(const TouchPadController& pad)
     return std::make_unique<TouchOverlay>(pad);
 }
 
-} // namespace frontend
+} // namespace platform

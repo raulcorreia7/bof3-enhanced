@@ -57,4 +57,4 @@ private:
     ScreenShakeSink m_shake;
 };
 
-} // namespace engine
+} // namespace runtime

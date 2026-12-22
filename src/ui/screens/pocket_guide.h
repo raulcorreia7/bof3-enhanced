@@ -166,4 +166,4 @@ void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
                      const runtime::Keybindings& bindings,
                      const ui::UITheme& ui_theme = ui::MakeNeutralTheme());
 
-} // namespace engine::ui
+} // namespace ui

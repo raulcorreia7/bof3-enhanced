@@ -28,4 +28,4 @@ bool TryDispatchTextEvent(TextPresentation* /*presentation*/, int /*id*/, std::v
 {
     return false;
 }
-} // namespace game
+} // namespace bof3
