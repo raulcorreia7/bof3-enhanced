@@ -29,6 +29,10 @@ All user-visible changes to the port. The format follows
   `src/ui/toolkit/ui_node.cpp` to clear Clang `-Werror,-Wunused-const-variable`.
 - Replaced undefined `SplitHttpsURL` in WinHTTP `HTTPPostWindows`
   (`src/platform/net/http_client_os.cpp`) with `WinHttpCrackUrl` and HTTPS scheme validation.
+- Replaced `std::pair<bof3::HookValueFn, bof3::HookEventFn>` with `ListenerThunkPair` in
+  `src/game/hooks.cpp` to clear MinGW `-Werror=ignored-attributes`.
+- Renamed `write_all` lambda parameters in `tests/features/catalog_transport_test.cpp` to clear
+  `-Werror=shadow`.
 
 ## [0.7.0-rc.1] - 2026-12-22
 

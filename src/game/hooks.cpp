@@ -366,14 +366,17 @@ template <bof3::HookSlot Slot> int ListenerEventThunk(int id, std::va_list conte
     return listener != nullptr ? listener->OnHookEvent(id, context) : 0;
 }
 
-constexpr std::array<std::pair<bof3::HookValueFn, bof3::HookEventFn>, kHookSlotCount>
-    kListenerThunks{{
-        {&ListenerValueThunk<bof3::HookSlot::Gameplay>,
-         &ListenerEventThunk<bof3::HookSlot::Gameplay>},
-        {&ListenerValueThunk<bof3::HookSlot::Observer>,
-         &ListenerEventThunk<bof3::HookSlot::Observer>},
-        {&ListenerValueThunk<bof3::HookSlot::Mod>, &ListenerEventThunk<bof3::HookSlot::Mod>},
-    }};
+struct ListenerThunkPair
+{
+    bof3::HookValueFn value = nullptr;
+    bof3::HookEventFn event = nullptr;
+};
+
+constexpr std::array<ListenerThunkPair, kHookSlotCount> kListenerThunks{{
+    {&ListenerValueThunk<bof3::HookSlot::Gameplay>, &ListenerEventThunk<bof3::HookSlot::Gameplay>},
+    {&ListenerValueThunk<bof3::HookSlot::Observer>, &ListenerEventThunk<bof3::HookSlot::Observer>},
+    {&ListenerValueThunk<bof3::HookSlot::Mod>, &ListenerEventThunk<bof3::HookSlot::Mod>},
+}};
 
 bool TraceCamera()
 {
