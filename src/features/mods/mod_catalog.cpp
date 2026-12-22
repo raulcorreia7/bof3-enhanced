@@ -360,13 +360,53 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     return true;
 }
 
+bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& manifest,
+                         ModPack& mod)
+{
+    if (manifest.ui_layout)
+    {
+        mod.ui_layout = ReadText(pack, *manifest.ui_layout, kDocumentLimit);
+        if (mod.ui_layout.empty())
+        {
+            return false;
+        }
+    }
+    if (manifest.brightmaps)
+    {
+        mod.brightmaps = ReadText(pack, *manifest.brightmaps, kDocumentLimit);
+        if (mod.brightmaps.empty())
+        {
+            return false;
+        }
+    }
+    if (manifest.mapping)
+    {
+        mod.mapping = ReadText(pack, *manifest.mapping, kDocumentLimit);
+        if (mod.mapping.empty())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasAuxiliaryPayload(const ModPack& mod) noexcept
+{
+    return !mod.ui_layout.empty() || !mod.brightmaps.empty() || !mod.mapping.empty() ||
+           mod.session_media;
+}
+
 bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
+    if (!ReadAuxiliaryAssets(pack, manifest, mod))
+    {
+        return false;
+    }
     if (manifest.movie || manifest.media)
     {
         mod.movie = manifest.movie;
         mod.media = manifest.media;
-        mod.session_media = mod.session_media || manifest.movie || manifest.media;
+        mod.session_media = true;
     }
     if (manifest.textures)
     {
@@ -395,7 +435,7 @@ bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest,
     {
         return ReadLanguage(pack, manifest, mod);
     }
-    return false;
+    return HasAuxiliaryPayload(mod);
 }
 
 constexpr std::size_t kMaxScripts = 128;
@@ -533,6 +573,7 @@ bool ReadIdentity(const modding::PackManifest& manifest, ModPack& mod)
     mod.version = manifest.version.value_or(std::string{});
     mod.category = manifest.category.value_or(std::string{});
     mod.min_engine_version = manifest.min_engine_version.value_or(std::string{});
+    mod.default_enabled = manifest.default_enabled;
     mod.movie = manifest.movie;
     mod.media = manifest.media;
     return (!manifest.description || ValidModLabel(mod.description)) && ValidModID(mod.id) &&
@@ -621,7 +662,18 @@ bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& mani
     {
         return false;
     }
-    return true;
+    return ReadAuxiliaryAssets(pack, manifest, mod);
+}
+
+bool ReadLooseAsset(const std::filesystem::path& path, const std::optional<std::string>& rel,
+                    std::string& out)
+{
+    if (!rel)
+    {
+        return true;
+    }
+    out = ReadLoose(path / *rel, kDocumentLimit);
+    return !out.empty();
 }
 
 bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
@@ -660,7 +712,9 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
             }
         }
     }
-    return true;
+    return ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) &&
+           ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) &&
+           ReadLooseAsset(path, manifest.mapping, mod.mapping);
 }
 
 std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
@@ -695,7 +749,13 @@ std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
     if (entry->movie || entry->media)
     {
         mod.session_media = true;
-        return mod;
+        return ReadDevelopmentHybridAssets(path, *entry, mod) ? std::optional{std::move(mod)}
+                                                              : std::nullopt;
+    }
+    if (entry->ui_layout || entry->brightmaps || entry->mapping)
+    {
+        return ReadDevelopmentHybridAssets(path, *entry, mod) ? std::optional{std::move(mod)}
+                                                              : std::nullopt;
     }
     return std::nullopt;
 }

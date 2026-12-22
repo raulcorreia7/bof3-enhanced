@@ -117,6 +117,15 @@ bytes.
 | Script mod      | `scripts = true` (or `api = 1`) and `scripts/control.luau` | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
 | Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                                                                |
 | Opening movie   | `movie = true` (optional `media = true`)                   | Optional downloadable 60fps MPEG-1 opening video pack (`media/movies/opening-{720,1080,1440}.mpg`, up to 256 MiB). Never bundled in release binaries or APKs.                                                                      |
+| Widescreen HUD  | `ui_layout = "hud_layout.toml"`                            | Supply `schema = 1` continuous Hor+ HUD, dialog, menu, title, and save framing profiles (`4:3`, `16:10`, `16:9`, `18:9`, `21:9`, `32:9`, or custom ratios).                                                                        |
+| Brightmaps      | `brightmaps = "brightmaps.toml"`                           | Declare a pack-local brightmap metadata manifest for emission masks.                                                                                                                                                               |
+| Texture mapping | `mapping = "mapping.toml"`                                 | Declare a pack-local texture mapping manifest.                                                                                                                                                                                     |
+
+Pure asset packs (no scripts and no native plugin) may set `default_enabled = true` so Enhanced
+activates them automatically on launch. Turning a default-enabled pack off records `!<id>` in
+`mods.enabled` beside `bof3.toml`, persisting the opt-out across restarts. Script packs and native
+plugins are never auto-enabled even if they set `default_enabled = true`, and `--vanilla` disables
+all packs including default-enabled ones.
 
 A texture pack stores 4x RGB or RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw

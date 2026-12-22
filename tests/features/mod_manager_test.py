@@ -99,6 +99,30 @@ def scripted_packs(root: Path) -> None:
         write_pack(directory / f"{key}.pk4", manifest, **{"scripts/control.luau": "return"})
 
 
+def default_asset_packs(root: Path) -> None:
+    directory = root / "defaults/mods"
+    directory.mkdir(parents=True)
+    hud_manifest = (
+        'schema = 1\nid = "widescreen-hud"\nname = "Widescreen HUD"\n'
+        'default_enabled = true\nui_layout = "hud_layout.toml"\n'
+    )
+    hud_layout = 'schema = 1\n[profiles."16:9"]\ndialog_max_width = 0.66\n'
+    write_pack(
+        directory / "widescreen-hud.pk4",
+        hud_manifest,
+        **{"hud_layout.toml": hud_layout},
+    )
+    script_manifest = (
+        'schema = 1\napi = 1\nid = "script-default"\n'
+        'name = "Script Default"\ndefault_enabled = true\n'
+    )
+    write_pack(
+        directory / "script-default.pk4",
+        script_manifest,
+        **{"scripts/control.luau": "return\n"},
+    )
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -106,6 +130,7 @@ def main() -> None:
         scripted_packs(root)
         texture_packs(root)
         media_packs(root)
+        default_asset_packs(root)
         for directory, key, label in (
             ("bundle/mods", "bundled", "Bundled pack"),
             ("bundle/mods", "shared", "Bundled version"),

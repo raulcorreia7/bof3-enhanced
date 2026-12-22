@@ -23,9 +23,13 @@ struct ModPack
     std::string localization;
     std::vector<std::string> localization_tables;
     std::string font_hex;
+    std::string ui_layout;
+    std::string brightmaps;
+    std::string mapping;
     std::string version;
     std::string category;
     std::string min_engine_version;
+    bool default_enabled = false;
     bool textures = false;
     bool movie = false;
     bool media = false;

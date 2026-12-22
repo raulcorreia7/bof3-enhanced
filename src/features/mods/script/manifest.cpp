@@ -487,13 +487,13 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 26> kKeys{
-        "schema",       "api_version",  "id",        "name",     "description",
-        "api",          "scripts",      "internals", "version",  "dependencies",
-        "settings",     "capabilities", "author",    "category", "min_engine_version",
-        "heap_mb",      "interrupts",   "native",    "theme",    "profile",
-        "localization", "emblem",       "font",      "textures", "movie",
-        "media"};
+    constexpr std::array<std::string_view, 30> kKeys{
+        "schema",       "api_version",     "id",        "name",       "description",
+        "api",          "scripts",         "internals", "version",    "dependencies",
+        "settings",     "capabilities",    "author",    "category",   "min_engine_version",
+        "heap_mb",      "interrupts",      "native",    "theme",      "profile",
+        "localization", "emblem",          "font",      "textures",   "movie",
+        "media",        "default_enabled", "ui_layout", "brightmaps", "mapping"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
 }
@@ -526,7 +526,7 @@ bool HasScriptSection(const toml::table& root)
     return root.contains("scripts") && root["scripts"].value_exact<bool>() == true;
 }
 
-bool ValidRelativeLibraryPath(std::string_view path)
+bool ValidRelativePath(std::string_view path)
 {
     constexpr auto kDelete = 0x7F;
     if (path.empty() || path.size() > kMaxText || path.front() == '/' || path.back() == '/' ||
@@ -536,6 +536,38 @@ bool ValidRelativeLibraryPath(std::string_view path)
     }
     return std::ranges::none_of(path, [](char c)
                                 { return static_cast<unsigned char>(c) < ' ' || c == kDelete; });
+}
+
+bool OptionalSafePath(const toml::table& root, std::string_view key,
+                      std::optional<std::string>& out)
+{
+    if (!root.contains(key))
+    {
+        return true;
+    }
+    auto value = root[key].value_exact<std::string>();
+    if (!value || !ValidRelativePath(*value))
+    {
+        return false;
+    }
+    out = std::move(*value);
+    return true;
+}
+
+bool ReadOptionalPackMeta(const toml::table& root, PackManifest& pack)
+{
+    if (root.contains("default_enabled"))
+    {
+        const auto enabled = root["default_enabled"].value_exact<bool>();
+        if (!enabled)
+        {
+            return false;
+        }
+        pack.default_enabled = *enabled;
+    }
+    return OptionalSafePath(root, "ui_layout", pack.ui_layout) &&
+           OptionalSafePath(root, "brightmaps", pack.brightmaps) &&
+           OptionalSafePath(root, "mapping", pack.mapping);
 }
 
 bool ValidSymbolName(std::string_view sym)
@@ -648,7 +680,7 @@ std::optional<NativePluginSpec> ReadNative(const toml::table& root)
         return std::nullopt;
     }
     NativePluginSpec spec;
-    if (!ReadOptionalValidatedText(*table, "library", ValidRelativeLibraryPath, spec.library) ||
+    if (!ReadOptionalValidatedText(*table, "library", ValidRelativePath, spec.library) ||
         !ReadOptionalValidatedText(*table, "entry", ValidSymbolName, spec.entry) ||
         !ReadOptionalNativeSha(*table, spec.sha256) || !ReadNativePlatforms(*table, spec))
     {
@@ -711,20 +743,31 @@ template <typename Identity> bool ReadIdentity(const toml::table& root, Identity
 
 bool PackShape(const toml::table& root)
 {
-    constexpr std::size_t kFieldCount = 4;
+    constexpr std::size_t kIdentityFieldCount = 3;
     const bool asset = root.contains("emblem") || root.contains("font");
     const bool textures = root.contains("textures");
     const bool movie = root.contains("movie");
     const bool media = root.contains("media");
+    const auto primary = static_cast<std::size_t>(root.contains("theme")) +
+                         static_cast<std::size_t>(root.contains("profile")) +
+                         static_cast<std::size_t>(root.contains("localization")) +
+                         static_cast<std::size_t>(textures) + static_cast<std::size_t>(movie);
+    const auto aux = static_cast<std::size_t>(root.contains("ui_layout")) +
+                     static_cast<std::size_t>(root.contains("brightmaps")) +
+                     static_cast<std::size_t>(root.contains("mapping")) +
+                     static_cast<std::size_t>(root.contains("media"));
     const auto meta = static_cast<std::size_t>(root.contains("description")) +
                       static_cast<std::size_t>(root.contains("version")) +
                       static_cast<std::size_t>(root.contains("author")) +
                       static_cast<std::size_t>(root.contains("category")) +
-                      static_cast<std::size_t>(root.contains("min_engine_version"));
-    const auto count = kFieldCount + meta + static_cast<std::size_t>(asset) +
-                       static_cast<std::size_t>(textures && root.contains("profile")) +
-                       static_cast<std::size_t>(movie && media);
-    return root.size() == count && (!root.contains("emblem") || root.contains("theme")) &&
+                      static_cast<std::size_t>(root.contains("min_engine_version")) +
+                      static_cast<std::size_t>(root.contains("default_enabled"));
+    const bool valid_primary = (primary == 1U) ||
+                               (primary == 2U && textures && root.contains("profile")) ||
+                               (primary == 0U && aux >= 1U);
+    const auto count = kIdentityFieldCount + meta + primary + aux + static_cast<std::size_t>(asset);
+    return valid_primary && root.size() == count &&
+           (!root.contains("emblem") || root.contains("theme")) &&
            (!root.contains("font") || root.contains("localization")) &&
            (!textures || (root["textures"].value_exact<bool>() == true && !root.contains("theme") &&
                           !root.contains("localization") && !asset)) &&
@@ -819,8 +862,9 @@ std::size_t NextReady(std::span<const Node> mods, std::span<const std::vector<st
 
 bool HasPayloadKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 6> kPayloadKeys{"theme",  "profile", "localization",
-                                                           "emblem", "font",    "textures"};
+    constexpr std::array<std::string_view, 9> kPayloadKeys{
+        "theme",    "profile",   "localization", "emblem", "font",
+        "textures", "ui_layout", "brightmaps",   "mapping"};
     return std::ranges::any_of(kPayloadKeys, [&](const auto key) { return root.contains(key); });
 }
 
@@ -901,7 +945,8 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
         !OptionalText(root, "version", pack.version) ||
         !OptionalText(root, "author", pack.author) ||
         !OptionalText(root, "category", pack.category) ||
-        !OptionalText(root, "min_engine_version", pack.min_engine_version))
+        !OptionalText(root, "min_engine_version", pack.min_engine_version) ||
+        !ReadOptionalPackMeta(root, pack))
     {
         return std::nullopt;
     }

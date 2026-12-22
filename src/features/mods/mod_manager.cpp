@@ -12,6 +12,7 @@
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
+#include "ui/screens/hud_layout.h"
 #include "ui/screens/mod_theme.h"
 #include <picosha2.h>
 
@@ -52,6 +53,23 @@ std::vector<std::filesystem::path> ArchivePaths(std::span<const InstalledMod> it
     return paths;
 }
 
+std::pair<std::string_view, std::string_view> AuxiliaryKey(const ModPack& pack) noexcept
+{
+    if (!pack.ui_layout.empty())
+    {
+        return {"ui_layout", pack.ui_layout};
+    }
+    if (!pack.brightmaps.empty())
+    {
+        return {"brightmaps", pack.brightmaps};
+    }
+    if (!pack.mapping.empty())
+    {
+        return {"mapping", pack.mapping};
+    }
+    return {"profile", pack.profile};
+}
+
 std::string SelectionKey(const ModPack& pack)
 {
     std::string_view kind = "profile";
@@ -80,9 +98,7 @@ std::string SelectionKey(const ModPack& pack)
     else if (pack.textures)
     {
         kind = "textures";
-        source = pack.profile;
-        source.push_back('\0');
-        source += pack.texture_digest;
+        source = pack.profile + '\0' + pack.texture_digest;
         data = source;
     }
     else if (pack.native)
@@ -90,11 +106,21 @@ std::string SelectionKey(const ModPack& pack)
         kind = "native";
         data = pack.manifest_text;
     }
+    else
+    {
+        const auto [aux_kind, aux_data] = AuxiliaryKey(pack);
+        kind = aux_kind;
+        data = aux_data;
+    }
     std::string combined;
-    combined.reserve(data.size() + 1U + pack.font_hex.size());
-    combined.append(data);
-    combined.push_back('\0');
+    combined.reserve(data.size() + 2U + pack.font_hex.size() + pack.ui_layout.size());
+    combined.append(data).push_back('\0');
     combined.append(pack.font_hex);
+    if (kind != "ui_layout" && !pack.ui_layout.empty())
+    {
+        combined.push_back('\0');
+        combined.append(pack.ui_layout);
+    }
     std::string digest;
     picosha2::hash256_hex_string(combined, digest);
     return std::format("{} {} {}", pack.id, kind, digest);
@@ -133,9 +159,16 @@ std::set<std::string> ReadSelection(const std::filesystem::path& file,
     return keys;
 }
 
+bool IsDefaultAutoEnableEligible(const ModPack& pack) noexcept
+{
+    return pack.default_enabled && !pack.mod.has_value() && pack.scripts.empty() &&
+           !pack.native.has_value();
+}
+
 bool ValidDisplayPayload(const ModPack& pack)
 {
     return (pack.theme.empty() || ValidateModTheme(pack.theme)) &&
+           (pack.ui_layout.empty() || ValidateWidescreenHUDLayout(pack.ui_layout)) &&
            (pack.localization.empty() ||
             ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex));
 }
@@ -155,7 +188,8 @@ bool SameSlot(const ModPack& lhs, const ModPack& rhs)
 {
     return (!lhs.theme.empty() && !rhs.theme.empty()) ||
            (!lhs.profile.empty() && !rhs.profile.empty()) ||
-           (!lhs.localization.empty() && !rhs.localization.empty());
+           (!lhs.localization.empty() && !rhs.localization.empty()) ||
+           (!lhs.ui_layout.empty() && !rhs.ui_layout.empty());
 }
 } // namespace
 
@@ -170,6 +204,11 @@ ModManager::~ModManager()
                             { return item.enabled && !item.pack.theme.empty(); }))
     {
         (void)ApplyModTheme({});
+    }
+    if (std::ranges::any_of(m_items, [](const auto& item)
+                            { return item.enabled && !item.pack.ui_layout.empty(); }))
+    {
+        (void)ApplyWidescreenHUDLayout({});
     }
     if (m_localization != nullptr &&
         std::ranges::any_of(m_items, [](const auto& item)
@@ -406,11 +445,30 @@ bool ModManager::Remove(std::string_view id, Settings& settings, LaunchOverrides
     return removed_a || removed_b;
 }
 
+std::set<std::string> ParseOptedOutIDs(const std::set<std::string>& saved)
+{
+    std::set<std::string> opted_out;
+    for (const auto& line : saved)
+    {
+        if (line.size() > 1U && line.front() == '!')
+        {
+            const std::string_view opted_id(line.data() + 1U, line.size() - 1U);
+            if (ValidModID(opted_id))
+            {
+                opted_out.emplace(opted_id);
+            }
+        }
+    }
+    return opted_out;
+}
+
 bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
 {
     auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
     const auto saved = ReadSelection(m_selection);
+    m_opted_out = ParseOptedOutIDs(saved);
     std::vector<std::pair<std::size_t, bool>> pending;
+    std::vector<std::size_t> auto_defaults;
     for (std::size_t i = 0; i < m_items.size(); ++i)
     {
         const auto& pack = m_items[i].pack;
@@ -418,6 +476,11 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
         if (explicit_id || saved.contains(SelectionKey(pack)))
         {
             pending.emplace_back(i, explicit_id);
+        }
+        else if (options.mod_ids.empty() && IsDefaultAutoEnableEligible(pack) &&
+                 !m_opted_out.contains(pack.id))
+        {
+            auto_defaults.push_back(i);
         }
     }
     const auto enable = [&](const auto& entry)
@@ -428,6 +491,13 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     };
     while (std::erase_if(pending, enable) != 0)
     {
+    }
+    for (const std::size_t i : auto_defaults)
+    {
+        if (!ConflictsWithActive(m_items[i].pack) && DependenciesAllow(i))
+        {
+            (void)Change(i, settings, overrides);
+        }
     }
     if (!ReportUnresolved(pending))
     {
@@ -674,6 +744,11 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     {
         return false;
     }
+    if (!pack.ui_layout.empty() &&
+        !ApplyWidescreenHUDLayout(item.enabled ? std::string_view{} : pack.ui_layout))
+    {
+        return false;
+    }
     if (!pack.localization.empty())
     {
         const bool loc_ok =
@@ -788,7 +863,12 @@ std::string ModManager::ActiveModSetToken() const
 
 bool ModManager::SaveSelection() const
 {
-    return WriteLines(m_selection, Manifest());
+    std::string contents = Manifest();
+    for (const auto& opted_id : m_opted_out)
+    {
+        contents += "!" + opted_id + "\n";
+    }
+    return WriteLines(m_selection, contents);
 }
 
 bool ModManager::Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides)
@@ -797,6 +877,18 @@ bool ModManager::Toggle(std::size_t index, Settings& settings, LaunchOverrides& 
         !DependenciesAllow(index) || !Change(index, settings, overrides))
     {
         return false;
+    }
+    const auto& item = m_items[index];
+    if (IsDefaultAutoEnableEligible(item.pack))
+    {
+        if (item.enabled)
+        {
+            m_opted_out.erase(item.pack.id);
+        }
+        else
+        {
+            m_opted_out.insert(item.pack.id);
+        }
     }
     if (!m_selection.empty() && !SaveSelection())
     {
