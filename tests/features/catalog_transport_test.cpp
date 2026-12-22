@@ -26,7 +26,6 @@
 #ifndef _WIN32
   #include <netinet/in.h>
   #include <sys/socket.h>
-  #include <sys/types.h>
   #include <unistd.h>
 #endif
 
@@ -371,7 +370,7 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
                     std::size_t written = 0U;
                     while (written < total_bytes)
                     {
-                        const ssize_t rc = write(client, ptr + written, total_bytes - written);
+                        const auto rc = write(client, ptr + written, total_bytes - written);
                         if (rc <= 0)
                         {
                             return false;

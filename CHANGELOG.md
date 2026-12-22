@@ -10,9 +10,9 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
-- Added shared `src/platform/video/quad_geometry.h` helper, switched `weather_particles` to
-  4-vertex indexed rendering with a static GPU `u16` index buffer (reducing per-frame vertex upload
-  by 33.3%), and deduplicated `UI2dBatcher::Render` sampler and UBO bindings (`#156`).
+- Added shared `src/platform/video/quad_geometry.h` helper, switched `weather_particles` to 4-vertex
+  indexed rendering with a static GPU `u16` index buffer (reducing per-frame vertex upload by
+  33.3%), and deduplicated `UI2dBatcher::Render` sampler and UBO bindings (`#156`).
 
 ### Fixed
 
@@ -44,10 +44,10 @@ All user-visible changes to the port. The format follows
   sign-conversion and Windows filesystem mtime bump, added an RAII fetch gate in
   `mod_store_test.cpp`, and switched `ui_components_markdown_test.cpp` to `ScopedTempDir` with
   closed file handles (`#155`).
-- Cleared full-tree `clang-tidy 20.1.0` diagnostics across 75 source and test files (`#157`
-  through `#161`), including unchecked optional guards (`src/game/hooks.cpp`,
-  `src/platform/video/sdl/device.cpp`, `tests/features/`), a Lua stack pop balance fix on key
-  decode failure (`src/features/mods/script/vm_codec.cpp`), explicit `!= nullptr` guards on
+- Cleared full-tree `clang-tidy 20.1.0` diagnostics across 75 source and test files (`#157` through
+  `#161`), including unchecked optional guards (`src/game/hooks.cpp`,
+  `src/platform/video/sdl/device.cpp`, `tests/features/`), a Lua stack pop balance fix on key decode
+  failure (`src/features/mods/script/vm_codec.cpp`), explicit `!= nullptr` guards on
   `TextureSourceInfo` out-parameters (`src/engine/media/textures.cpp`), and a null-game guard in
   `src/app/enhanced/session_loop.cpp`.
 
