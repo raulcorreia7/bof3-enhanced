@@ -6,6 +6,12 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Scene presets now offer **2D HD** (low lighting and shadows) and **2D HD+** (high). Both keep the
+  original palette, enable ambient occlusion and environmental light, and leave water effects off.
+  **HD-2D Warm** is replaced by **2D HD**; its old config key remains an accepted alias.
+
 ## [0.6.4] - 2026-12-21
 
 ### Added

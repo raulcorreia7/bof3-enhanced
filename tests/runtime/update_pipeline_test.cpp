@@ -315,6 +315,10 @@ TEST_CASE("update_pipeline: version tag and checksum helpers")
     CHECK(hash == "ac790f93b1ab0c880a1dca56aec38e18c38b7fcc05ba3dbd4f73b9d348218d7e");
     CHECK_FALSE(engine::ParseChecksumForAsset(kSums, "c.tar.gz", hash));
     CHECK_FALSE(engine::ParseChecksumForAsset("not-a-hash  a.tar.gz\n", "a.tar.gz", hash));
+    CHECK(engine::ParseChecksumForAsset(
+        "2c8452c4e59878b7b35ea526cfcf04e158d2509127f01e74add15fa15845eeb4  a.tar.gz\r\n",
+        "a.tar.gz", hash));
+    CHECK(hash == "2c8452c4e59878b7b35ea526cfcf04e158d2509127f01e74add15fa15845eeb4");
 
     CHECK(engine::ReleaseAssetName("0.4.0", "linux-x64") == "bof3-enhanced-0.4.0-linux-x64.tar.gz");
     CHECK(engine::ReleaseAssetName("v0.4.0", "macos-arm64") ==
@@ -602,6 +606,7 @@ void WriteApplyFixture(const std::filesystem::path& install, const std::filesyst
     WriteFile(payload / "game.so", "new-module");
     WriteFile(payload / "README.md", "new-readme");
     WriteFile(payload / "saves/slot.sav", "overwrite-attempt");
+    WriteFile(payload / "mods/custom.pk4", "overwrite-attempt");
     WriteFile(payload / "bof3.toml", "overwrite-config");
     WriteFile(payload / "languages/languages.pk4", "new-bundled");
 }

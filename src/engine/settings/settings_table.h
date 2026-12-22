@@ -51,6 +51,7 @@ struct ChoiceOption
     std::string_view config_name{};
     std::string_view label{};
     int value = 0;
+    std::string_view legacy_name{};
 };
 
 struct DynamicChoice

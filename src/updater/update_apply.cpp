@@ -15,7 +15,8 @@ namespace engine
 {
 namespace
 {
-constexpr std::string_view kProtectedDirs[] = {"saves", "guides", "states", "crashes", "cache"};
+constexpr std::string_view kProtectedDirs[] = {"saves",  "mods",    "guides",
+                                               "states", "crashes", "cache"};
 constexpr std::string_view kProtectedFiles[] = {
     "bof3.toml",         "portable.txt",          "bof3.log",
     "bof3.previous.log", "content-registry.toml", "content-state.toml",

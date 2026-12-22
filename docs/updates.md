@@ -184,6 +184,10 @@ keypair and CI secret, and is intentionally not replaced with a custom crypto sc
 that signing step is wired into the release pipeline, treat SHA-256 and GitHub provenance as the
 current authenticity boundary and follow [Verifying downloads](verifying.md).
 
+In-game, **System → Updates** shows the installed build version and commit and edits the launcher
+update settings. The launcher performs the check, download, verification and install before the game
+starts; it exposes the same flow as `--check-update` and `--download-update`.
+
 ## Command-line update tools
 
 The launcher owns update checks and downloads for scripts and advanced use:

@@ -544,8 +544,12 @@ bool ParseChecksumForAsset(std::string_view sums, std::string_view asset, std::s
     while (pos < sums.size())
     {
         const std::size_t end = sums.find('\n', pos);
-        const std::string_view line =
+        std::string_view line =
             sums.substr(pos, end == std::string_view::npos ? sums.size() - pos : end - pos);
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.remove_suffix(1U);
+        }
         pos = end == std::string_view::npos ? sums.size() : end + 1U;
         if (ParseChecksumLine(line, asset, hash_out))
         {

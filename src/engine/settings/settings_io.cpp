@@ -38,7 +38,7 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 {
     for (const ChoiceOption& opt : spec.choices)
     {
-        if (opt.config_name == lower)
+        if (opt.config_name == lower || (!opt.legacy_name.empty() && opt.legacy_name == lower))
         {
             return opt.value;
         }
