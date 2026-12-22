@@ -10,21 +10,33 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/keep-cache \
     && apt-get update && apt-get install -y --no-install-recommends \
     binutils ca-certificates ccache cmake curl diffutils git msitools ninja-build procps \
-    python3 python3-yaml unzip wine winbind
-RUN mkdir -p /opt/msvc \
-    && curl -fsSL "https://github.com/mstorsjo/msvc-wine/archive/${MSVC_WINE_COMMIT}.tar.gz" \
-        | tar -xz --strip-components=1 -C /opt/msvc \
+    python3 python3-yaml unzip wine winbind \
+    && mkdir -p /ccache \
+    && chmod 1777 /ccache
+RUN --mount=type=cache,id=bof3-msvc-downloads,target=/var/cache/msvc-downloads \
+    mkdir -p /opt/msvc /var/cache/msvc-downloads/vs \
+    && if [ ! -f "/var/cache/msvc-downloads/msvc-wine-${MSVC_WINE_COMMIT}.tar.gz" ]; then \
+         curl -fsSL "https://github.com/mstorsjo/msvc-wine/archive/${MSVC_WINE_COMMIT}.tar.gz" \
+           -o "/var/cache/msvc-downloads/msvc-wine-${MSVC_WINE_COMMIT}.tar.gz"; \
+       fi \
+    && tar -xz --strip-components=1 -C /opt/msvc \
+        -f "/var/cache/msvc-downloads/msvc-wine-${MSVC_WINE_COMMIT}.tar.gz" \
     && cd /opt/msvc \
-    && PYTHONUNBUFFERED=1 ./vsdownload.py --accept-license --major 17 --architecture x64 --dest /opt/msvc \
+    && PYTHONUNBUFFERED=1 ./vsdownload.py --accept-license --major 17 --architecture x64 \
+        --cache /var/cache/msvc-downloads/vs --dest /opt/msvc \
     && ./install.sh /opt/msvc \
     && rm -rf lowercase fixinclude install.sh vsdownload.py msvctricks.cpp \
         msvcenv-native.sh wdk-download.sh LICENSE.txt README.md \
         Dockerfile Dockerfile.clang Dockerfile.hello patches test wrappers .github
-RUN rm -rf /root/.wine \
+RUN --mount=type=cache,id=bof3-msvc-downloads,target=/var/cache/msvc-downloads \
+    rm -rf /root/.wine \
     && wineboot --init >/dev/null 2>&1 \
     && wineserver -w \
-    && curl -fsSL "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" \
-        | tar -xz -C /tmp \
+    && if [ ! -f "/var/cache/msvc-downloads/zlib-${ZLIB_VERSION}.tar.gz" ]; then \
+         curl -fsSL "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" \
+           -o "/var/cache/msvc-downloads/zlib-${ZLIB_VERSION}.tar.gz"; \
+       fi \
+    && tar -xz -C /tmp -f "/var/cache/msvc-downloads/zlib-${ZLIB_VERSION}.tar.gz" \
     && export PATH="/opt/msvc/bin/x64:$PATH" WINEDEBUG=-all \
     && mkdir -p /opt/zlib-msvc/include /opt/zlib-msvc/lib \
     && cd "/tmp/zlib-${ZLIB_VERSION}" \
