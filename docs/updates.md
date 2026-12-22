@@ -175,7 +175,10 @@ updated tree, and a self-update failure rolls content back too; user data is pre
 Selected content sources/archives and downloadable mod packs (including optional 60fps opening movie
 packs) are capped at 256 MiB, 4096 installed files and 1 GiB extracted bytes. Mod store updates
 atomically replace installed `.pk4` files (cleaning any stale `bof3-<id>.pk4` copy) after SHA-256
-and manifest validation.
+and manifest validation. Custom mod catalogs support `https://`, `sftp://` (no embedded password),
+`file://` (or local folder/file paths), and loopback `http://` sources through
+`platform::net::ITransport` (`CURL::libcurl` where enabled, with platform fallbacks). Remote
+plaintext `http://` sources, embedded SFTP passwords, symlinks, and path traversal are rejected.
 
 ### Integrity and signing status
 

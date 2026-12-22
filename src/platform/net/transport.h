@@ -1,0 +1,77 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace platform::net
+{
+
+inline constexpr std::size_t kDefaultMaxTransferBytes = 16UZ * 1024UZ * 1024UZ;
+
+enum class TransportScheme : std::uint8_t
+{
+    Unknown,
+    Https,
+    Http,
+    Sftp,
+    File,
+};
+
+enum class TransferPolicy : std::uint8_t
+{
+    /// Release assets, API metadata, and catalogs from the official release allowlist.
+    ReleaseOnly,
+    /// User-configured sources: HTTPS, loopback HTTP, SFTP (no embedded password), or file://.
+    UserConfigured,
+};
+
+struct TransferResult
+{
+    bool ok = false;
+    std::vector<std::byte> body;
+    std::string error;
+};
+
+/// Abstract byte-transfer contract for catalog and pack consumers.
+class ITransport
+{
+public:
+    ITransport() = default;
+    virtual ~ITransport() = default;
+
+    ITransport(const ITransport&) = delete;
+    ITransport& operator=(const ITransport&) = delete;
+    ITransport(ITransport&&) = delete;
+    ITransport& operator=(ITransport&&) = delete;
+
+    [[nodiscard]] virtual bool Supports(TransportScheme scheme) const noexcept = 0;
+    [[nodiscard]] virtual TransferResult
+    Fetch(std::string_view uri, std::size_t max_bytes = kDefaultMaxTransferBytes,
+          TransferPolicy policy = TransferPolicy::ReleaseOnly) const = 0;
+};
+
+[[nodiscard]] TransportScheme DetectScheme(std::string_view uri) noexcept;
+[[nodiscard]] bool IsLoopbackHttpUrl(std::string_view uri) noexcept;
+[[nodiscard]] bool IsAllowedSftpUrl(std::string_view uri) noexcept;
+[[nodiscard]] bool IsAllowedFileUri(std::string_view uri) noexcept;
+[[nodiscard]] bool IsAllowedTransferUri(std::string_view uri, TransferPolicy policy) noexcept;
+
+/// Converts an absolute or existing local filesystem path into a file:// URI; leaves URIs intact.
+[[nodiscard]] std::string NormalizeSourceUri(std::string_view raw);
+/// Decodes a validated file:// URI to a filesystem path.
+[[nodiscard]] std::optional<std::filesystem::path> ResolveFileUri(std::string_view uri);
+/// Resolves a relative pack reference against a catalog URI; leaves full URIs unchanged.
+[[nodiscard]] std::string ResolveRelativeUri(std::string_view base_uri,
+                                             std::string_view target_uri);
+
+[[nodiscard]] std::shared_ptr<const ITransport> MakeFileTransport();
+[[nodiscard]] std::shared_ptr<const ITransport> MakeDefaultTransport();
+[[nodiscard]] const ITransport& DefaultTransport();
+
+} // namespace platform::net

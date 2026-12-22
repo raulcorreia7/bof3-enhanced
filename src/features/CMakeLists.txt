@@ -22,6 +22,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         target_sources(
             bof3_engine
             PRIVATE
+                mods/catalog_provider.cpp
                 mods/mod_manager.cpp
                 mods/mod_store.cpp
                 mods/languages.cpp
